@@ -4483,7 +4483,12 @@ the development host, which makes the peer side scripted: its
 controller is an nRF52840 dongle running Zephyr's HCI USB firmware,
 which Bumble opens over its `usb:` transport, in place of the QEMU
 suite's virtual controller (that the pair carries a Secure Connections
-pairing is unverified until its first run); and with a Mac as a second
+pairing is unverified until its first run), and
+`tools/ble_bumble_check.rb` runs `test/bt/board_peer.py` through a
+connection, discovery, a read or a refused read of every characteristic,
+a write of every writable one, a subscription to every notifying one, a
+Pairing Request and a disconnection, and judges the table and the
+advertising against `abi/gatt`; and with a Mac as a second
 scripted peer: `tools/ble_board_check.rb` drives
 `blew`, a macOS command-line tool over CoreBluetooth, to scan, connect and
 discover, write and read Nordic's UART service, one `blew` run per step

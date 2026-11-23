@@ -277,11 +277,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   The Bluetooth domain and its grant stay out of QEMU virt's development manifest (docs/plan.md); the Raspberry Pi 4's
   board part runs the domain on UART0, where it has brought the controller up and advertised to a phone's scan.
   On the board a Mac connects and reconnects, and its log shows an MTU of 185 and GAP and GATT; blew
-  (`tools/ble_board_check.rb`) discovers NUS and has a read of NUS RX refused (erxos-history, pi4/2026-11-23-ble-gatt, commit 6de9bf7). Still open on the board: the echo
+  (`tools/ble_board_check.rb`) discovers NUS and has a read of NUS RX refused (erxos-history, pi4/2026-11-23-ble-gatt, commit 6de9bf7).
+  A Bumble peer on an nRF52840 dongle (`tools/ble_bumble_check.rb`) connects, discovers the declared table,
+  reads every characteristic and subscribes to the notifying ones (its writes are answered Unlikely Error without an
+  app), and has its Pairing Request answered Pairing Failed, Pairing Not Supported (a run before stage 4's pairing).
+  Still open on the board: the echo
   through decision 7's planned `bleuart` service (the serial item above); a NUS write
   and its notification answered by it; and pairing, which needs a characteristic that asks for encryption or a
-  peer that starts pairing itself (whether macOS starts pairing only at an Insufficient Authentication answer is unverified, and blew has no
-  pairing command).
+  peer that starts pairing itself, as the Bumble peer's Pairing Request does (whether macOS starts pairing only at an
+  Insufficient Authentication answer is unverified, and blew has no pairing command).
 * [Medium] bluetooth, the line device's record (`liberx/backend/core/boot_manifest.c`, `tools/lib/erx/manifest.rb`
   `check_serial_devices`): the `serial` kind row makes the root write a given record for every placed serial device,
   so rule serial-device-granted refuses an ungranted one by exclusion. Choosing the line's record by the grant's index
@@ -362,3 +366,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `write` and `subscribed` name the characteristic without its service, though a handler may handle several
   services whose characteristics share a name.
   Settle it in the design: the key in the events, or one service a handler.
+* [Low] Bluetooth tests, the Bumble environment's USB transport (`tools/lib/erx/bumble.rb`): the environment pins
+  only what Bumble's codecs and TCP transports import, so `tools/ble_bumble_check.rb` reaches a USB HCI dongle
+  through `bumble-hci-bridge tcp-server:_:PORT usb:VID:PID` run from an environment outside the tree. Pinning
+  what Bumble's USB transport imports (libusb1 3.4.0, LGPL-2.1-or-later by its metadata, allowed as a test tool
+  that is never shipped; libusb-package 1.0.26.4, Apache-2.0 by its metadata, which bundles libusb) would let the
+  check open the dongle itself.
