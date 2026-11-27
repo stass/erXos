@@ -16,14 +16,19 @@ module Erx
   module PeerBench
     # A run of one of these times the benchmark's cells of the boot named.
     BOOTS = { 'nullcall' => 'native', 'vm' => 'native', 'wake' => 'native', 'sched' => 'native',
-              'xdomain' => 'xdomain', 'posix' => 'posix' }.freeze
-    # The boots whose runs calibrate CPU 0 against the last on more than one CPU; an
-    # xdomain run is not pinned.
+              'xdomain' => 'xdomain', 'posix' => 'posix', 'rate' => 'posix' }.freeze
+    # The boots whose runs calibrate CPU 0 against the last on more than one CPU, when
+    # their threads are pinned.
     CALIBRATED = %w[native posix].freeze
+    # The benchmarks whose runs bind no thread to a CPU on any system: an xdomain run's,
+    # and a rate run's, whose copies the system places (docs/design-bench.md, "A rate cell").
+    UNPINNED = %w[xdomain rate].freeze
     # The program's one C file, which every system's build compiles.
     SOURCE = 'bench/peer/erx_peer_bench.c'
-    # A run ends by SIGALRM this long after it starts under HVF or on a board, so a stalled
-    # side ends it (docs/design-bench.md, "The program's deadline").
+    # A run ends by SIGALRM this long after it starts under HVF or on a board, plus the
+    # plans of its rate cells, so a stalled side ends it (docs/design-bench.md, "The
+    # program's deadline", "Its boots and its deadline"): the bound of its sample-counted
+    # cells and of every run's setup.
     RUN_DEADLINE_SECONDS = 300
     # How many times RUN_DEADLINE_SECONDS a run is given under each accelerator: TCG
     # translates every instruction, so a run that takes most of the base deadline under
@@ -33,21 +38,37 @@ module Erx
     module_function
 
     # Whether a run of benchmark name binds its threads to CPUs, given pinned (false for a
-    # posix run told "unpinned"): every run but an xdomain run's pins.
-    def pins?(name, pinned: true) = BOOTS.fetch(name) != 'xdomain' && pinned
-
-    # The seconds a run under accel (a key of DEADLINE_FACTORS) is given before its alarm.
-    def run_deadline(accel)
-      RUN_DEADLINE_SECONDS * DEADLINE_FACTORS.fetch(accel) { raise Error, "bench: no run deadline under #{accel}" }
+    # posix run told "unpinned"): every run but an xdomain or rate run's pins.
+    def pins?(name, pinned: true)
+      BOOTS.fetch(name) { raise Error, "bench: #{name} has no peer counterpart" }
+      !UNPINNED.include?(name) && pinned
     end
 
-    # The -D flags of the source's build for runs under accel: the landing profiles' sizes
-    # and the xdomain cells' parameters, as their declarations give them, the run's
-    # deadline under accel, and the shape of the corpus the posix workloads read.
-    def flags(accel:)
+    # The seconds a run of benchmark under accel (a key of DEADLINE_FACTORS) is given
+    # before its alarm: RUN_DEADLINE_SECONDS and its rate cells' plans at the landing sizes
+    # the program is built with, times the accelerator's factor.
+    def run_deadline(accel, benchmark:)
+      factor = DEADLINE_FACTORS.fetch(accel) { raise Error, "bench: no run deadline under #{accel}" }
+      (RUN_DEADLINE_SECONDS + rate_plans_seconds(benchmark)) * factor
+    end
+
+    # The seconds the plans of benchmark's rate cells take, each a warm-up and its windows
+    # of its window-ms, rounded up to the second.
+    def rate_plans_seconds(benchmark)
+      rate = NativeBench::LANDING_PROFILES.fetch('rate')
+      declared = BenchSuite.benchmark(benchmark)
+      ms = declared.landing.values.flatten.select { |cell| declared.operations.fetch(cell.operation).profile == 'rate' }
+                   .sum { |cell| rate.warmup + (rate.samples * cell.parameters.fetch('window-ms')) }
+      (ms + 999) / 1000
+    end
+
+    # The -D flags of the source's build for runs of benchmark under accel: the landing
+    # profiles' sizes and the xdomain cells' parameters, as their declarations give them,
+    # the run's deadline, and the shape of the corpus the posix workloads read.
+    def flags(accel:, benchmark:)
       bytes, encoded = xdomain_parameters.values_at('bytes', 'encoded')
-      [*NativeBench.profile_flags, "-DERX_PEER_XDOMAIN_BYTES=#{bytes}u",
-       "-DERX_PEER_XDOMAIN_ENCODED=#{encoded}u", "-DERX_PEER_RUN_DEADLINE_S=#{run_deadline(accel)}u", *BenchCorpus.flags].freeze
+      [*NativeBench.profile_flags, "-DERX_PEER_XDOMAIN_BYTES=#{bytes}u", "-DERX_PEER_XDOMAIN_ENCODED=#{encoded}u",
+       "-DERX_PEER_RUN_DEADLINE_S=#{run_deadline(accel, benchmark: benchmark)}u", *BenchCorpus.flags].freeze
     end
 
     # The program's arguments for a run of benchmark name on cpus CPUs: a posix run is given
@@ -68,7 +89,7 @@ module Erx
     # CPU 0 and the last, on more than one CPU when its threads are pinned.
     def asked(name, cpus:, clock:, pinned: true)
       boot = BOOTS.fetch(name) { raise Error, "bench: #{name} has no peer counterpart" }
-      pairs = CALIBRATED.include?(boot) && cpus > 1 && pinned ? [[0, cpus - 1]] : []
+      pairs = CALIBRATED.include?(boot) && cpus > 1 && pins?(name, pinned: pinned) ? [[0, cpus - 1]] : []
       BenchMeasurement::Asked.new(benchmarks: [NativeBench.wanted(BenchSuite.benchmark(name), boot: boot)],
                                   clock: clock, pairs: pairs,
                                   arguments: arguments(name, cpus: cpus, pinned: pinned))
@@ -90,6 +111,6 @@ module Erx
       cells.first
     end
 
-    private_class_method :xdomain_parameters
+    private_class_method :xdomain_parameters, :rate_plans_seconds
   end
 end

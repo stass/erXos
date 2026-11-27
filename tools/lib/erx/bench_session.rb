@@ -69,7 +69,7 @@ module Erx
       steps = order(systems, rounds: ROUNDS).each_with_index.flat_map do |turned, round|
         turned.flat_map { |system| booted.select { |entry| entry.first == system } }.flat_map do |system, boot|
           picked = guest.call(system, boot)
-          counts.fetch(picked).map do |cpus|
+          booted_counts(benchmark, counts.fetch(picked), boot: boot).map do |cpus|
             Step.new(round: round, system: system, guest: picked, boot: boot, cells: cells(benchmark, boot, system),
                      cpus: cpus)
           end
@@ -103,6 +103,16 @@ module Erx
       end.to_h
     end
     private_class_method :accelerator, :forms
+
+    # The CPU counts a guest boots benchmark in, of its counts: all of them, but a rate
+    # benchmark's runs take the boot's full count alone, both copy counts from that one
+    # boot, and the one-CPU form runs neither (docs/design-bench.md, "Its boots and its
+    # deadline").
+    def booted_counts(benchmark, counts, boot:)
+      return counts unless benchmark.operations.values.all? { |operation| operation.profile == 'rate' }
+
+      counts & [BenchSuite::BOOTS.fetch(boot).cpus]
+    end
 
     def check_systems(systems, guests)
       raise Error, 'bench: --systems lists no system' if systems.empty?

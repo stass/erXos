@@ -43,3 +43,17 @@ erx_bench_window_empty(uint64_t length, uint64_t lost_after)
 	gap_of(&window, length, lost_after);
 	return (window);
 }
+
+bool
+erx_bench_rate_pass(const erx_bench_rate_plan_t *plan, uint64_t *counts, uint64_t now)
+{
+	uint64_t window;
+
+	if (now < plan->first)
+		return (true);
+	window = (now - plan->first) / plan->length;
+	if (window >= plan->windows)
+		return (false);
+	counts[window]++;
+	return (true);
+}

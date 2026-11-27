@@ -51,7 +51,7 @@ share_cell(void)
 
 	cell.params = share_params;
 	cell.nparams = sizeof(share_params) / sizeof(share_params[0]);
-	cell.sustained = true;
+	cell.windowed = true;
 	return (cell);
 }
 

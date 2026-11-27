@@ -121,6 +121,16 @@ class BenchSessionTest < Minitest::Test
     assert_equal [1], one_cpu.steps.map(&:cpus)
   end
 
+  # A rate run takes the posix boot's four CPUs alone, both copy counts from that one
+  # boot; Genode, whose C library no rate row names, is not booted for it.
+  def test_a_rate_run_boots_only_the_full_cpu_count
+    rate = Erx::BenchSuite.benchmark('rate')
+    guests = [Guest.new('erxos', boot: 'posix'), Guest.new('linux', boot: 'posix'), Guest.new('genode-hw', boot: 'posix')]
+    plan = Session.plan(rate, systems: %w[erxos linux genode-hw], guests: guests)
+    assert_equal [%w[erxos 4], %w[linux 4]], plan.steps.map { |step| [step.system, step.cpus.to_s] }
+    assert_equal 16, plan.steps.first.cells.size
+  end
+
   # Genode runs every posix row through its C library and its own services
   # (docs/design-bench.md, "The operations and their paths"), so its posix boot asks every
   # cell erXos's does.

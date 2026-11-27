@@ -36,6 +36,9 @@ module Erx
   module GenodeBuild
     LABEL = "Genode's build"
     TAG = 'genode-build'
+    # The one benchmark Genode's guest runs: the posix boot's program rows, whose run
+    # deadline and arguments its image is built with.
+    BENCHMARK = 'posix'
     IMAGE_ID = 'oracle-toolchain-amd64'
     PLATFORM = 'linux/amd64'
     SCRIPT = 'bench/genode/build.sh'
@@ -93,7 +96,7 @@ module Erx
     def output(cpus) = File.join(OUTPUT, "#{cpus}cpu")
 
     # The program's arguments in the image: a posix run on MACHINE's CPUs, pinned as it allows.
-    def arguments = PeerBench.arguments('posix', cpus: MACHINE.cpus, pinned: MACHINE.pinned)
+    def arguments = PeerBench.arguments(BENCHMARK, cpus: MACHINE.cpus, pinned: MACHINE.pinned)
 
     # Genode's run script for erx_peer_bench given arguments: the depot's archives the
     # probe of Genode's tools built, the component built from erXos's target description,
@@ -175,13 +178,13 @@ module Erx
       sources = SOURCES.flat_map { |path| tree_files(root, path) }
                        .to_h { |path| ["#{app}/root/#{path}", tree_file(root, path)] }
       { 'build.sh' => tree_file(root, SCRIPT), "#{app}/target.mk" => tree_file(root, TARGET),
-        "#{app}/flags.mk" => "CC_OPT += #{[*PeerBench.flags(accel: deadline_accelerator), "-DERX_PEER_PIECE_BYTES=#{MACHINE.piece_bytes}u"].join(' ')}\n",
+        "#{app}/flags.mk" => "CC_OPT += #{[*PeerBench.flags(accel: deadline_accelerator, benchmark: BENCHMARK), "-DERX_PEER_PIECE_BYTES=#{MACHINE.piece_bytes}u"].join(' ')}\n",
         "repo/run/#{PROGRAM}.run" => run_script(arguments: arguments, cpus: cpus), **sources }.sort.to_h
     end
 
     # The accelerator whose run deadline the program is built with: the image is built
     # once for MACHINE, so its alarm is the longest deadline of MACHINE's accelerators.
-    def deadline_accelerator = MACHINE.accelerators.max_by { |accel| PeerBench.run_deadline(accel) }
+    def deadline_accelerator = MACHINE.accelerators.max_by { |accel| PeerBench.run_deadline(accel, benchmark: BENCHMARK) }
 
     # The SHA-256 of a staged map: each path with its bytes' SHA-256.
     def staged_sha256(staged)

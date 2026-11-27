@@ -85,12 +85,16 @@ module Erx
     PAIRS = 64
     CPU = (0..255)
     OFFSET = (-(1 << 63)..((1 << 63) - 1))
-    # A sustained cell's WINDOW line (docs/design-bench.md, "A sustained cell"): one
-    # thread's window, the whole line at most WINDOW_LINE_BYTES.
+    # A windowed cell's WINDOW line (docs/design-bench.md, "A sustained cell", "A rate
+    # cell"): one worker's window, a sustained cell's thread or a rate cell's copy, with
+    # the counts its profile keeps (BenchRecord::WINDOWED), the whole line at most
+    # WINDOW_LINE_BYTES.
     WINDOW_LINE_BYTES = 160
-    WINDOW_PLACE = %w[window thread].freeze
-    WINDOW_COUNTS = BenchRecord::WINDOW_COUNTS
+    WINDOW_PLACE = %w[window worker].freeze
+    WINDOW_COUNTS = BenchRecord::WINDOWED.values.flatten.uniq.freeze
     THREADS = (1..8)
+    # A rate cell's copies: one, or one for each CPU of a boot of at most 256.
+    COPIES = (1..256)
     WINDOW_MS = (1..60_000)
     # Every BENCH, CLOCK and WINDOW line ends with its checksum (docs/design-bench.md, "A
     # benchmark"): a space and eight lowercase hexadecimal digits, the CRC-32 of the line's
@@ -105,26 +109,36 @@ module Erx
     # lines between the boot's previous BENCH line and this one.
     def cell(text, asked, windows: []) = refusing('BENCH') { bench_cell(unsealed(text, 'BENCH'), asked, windows: windows) }
 
-    # One thread's window from a WINDOW line: its window and thread, and its passes,
-    # longest gap, lost turns and the ticks they took. Raises Erx::Error naming the first
+    # One worker's window from a WINDOW line: its window and worker, and the counts of one
+    # windowed profile: a sustained thread's passes, longest gap, lost turns and the ticks
+    # they took, or a rate copy's passes. Raises Erx::Error naming the first
     # wrong field; the line's text is never quoted.
     def window(text) = refusing('WINDOW') { window_sample(unsealed(text, 'WINDOW')) }
 
-    # A sustained cell's windows from its WINDOW lines: exactly one for each of windows
-    # windows and threads threads, window by window and thread by thread, in the order
-    # written. By window, each thread's counts. Raises Erx::Error naming the first line that
-    # is missing, misplaced or one too many.
-    def windows(lines, windows:, threads:)
-      places = (0...windows).to_a.product((0...threads).to_a)
-      refusing('WINDOW') { need(lines.size <= places.size, 'past the last window and thread is one too many') }
+    # A windowed cell's windows from its WINDOW lines: exactly one for each of windows
+    # windows and workers workers, window by window and worker by worker, in the order
+    # written, each with the counts of profile. By window, each worker's counts. Raises
+    # Erx::Error naming the first line that is missing, misplaced, of another profile or
+    # one too many.
+    def windows(lines, windows:, workers:, profile: 'sustained')
+      places = (0...windows).to_a.product((0...workers).to_a)
+      counts = BenchRecord::WINDOWED.fetch(profile)
+      refusing('WINDOW') { need(lines.size <= places.size, 'past the last window and worker is one too many') }
       samples = lines.map { |text| window(text) }
       refusing('WINDOW') do
-        places.each_with_index do |(window, thread), index|
-          need(samples[index], "for window #{window}, thread #{thread} is missing")
-          need(samples[index].values_at(*WINDOW_PLACE) == [window, thread], "for window #{window}, thread #{thread} is misplaced")
+        places.each_with_index do |(window, worker), index|
+          need(samples[index], "for window #{window}, worker #{worker} is missing")
+          need(samples[index].values_at(*WINDOW_PLACE) == [window, worker], "for window #{window}, worker #{worker} is misplaced")
+          need(samples[index].keys.sort == (WINDOW_PLACE + counts).sort,
+               "for window #{window}, worker #{worker} does not hold a #{profile} cell's counts")
         end
       end
-      BenchRecord.frozen(samples.map { |sample| sample.slice(*WINDOW_COUNTS) }.each_slice(threads).to_a)
+      BenchRecord.frozen(samples.map { |sample| sample.slice(*counts) }.each_slice(workers).to_a)
+    end
+
+    # The first copy of a rate cell's windows that completed no pass in any window, or nil.
+    def passless(windows)
+      windows.transpose.index { |copy| copy.all? { |kept| kept.fetch('iterations').zero? } }
     end
 
     # The first [window, thread] in which a thread made no pass, or nil.
@@ -386,11 +400,11 @@ module Erx
       status = fields['status']
       need(GUEST_STATUSES.include?(status), 'field status is not one a guest reports')
       need(frequency?(fields['frequency_hz']), 'field frequency_hz is not a frequency')
-      if profile.name == 'sustained'
-        return sustained_cell(fields, benchmark: wanted.benchmark.name, operation: operation, profile: profile, lines: windows)
+      if BenchRecord::WINDOWED.key?(profile.name)
+        return windowed_cell(fields, benchmark: wanted.benchmark.name, operation: operation, profile: profile, lines: windows)
       end
 
-      need(windows.empty?, 'follows WINDOW lines but is not a sustained cell')
+      need(windows.empty?, 'follows WINDOW lines but is not a windowed cell')
       need((TICKED - fields.keys).empty?, 'lacks a required field')
       # The cell itself holds a measured cell to every sample, the reason to its
       # character set and the extremes to their buckets, whether read from a line or a file.
@@ -400,31 +414,55 @@ module Erx
                             detail: detail(fields, profile: profile.name, samples: samples, swept: swept))
     end
 
-    # A sustained cell (docs/design-bench.md, "A sustained cell"): its samples are its
-    # windows, each thread's counts from the WINDOW lines before it, and it carries no tick
-    # statistic. A measured cell in which a thread made no pass in a window is failed.
-    def sustained_cell(fields, benchmark:, operation:, profile:, lines:)
-      need((fields.keys & TICK_STATISTICS).empty?, 'holds a tick statistic, which a sustained cell has none of')
+    # A windowed cell (docs/design-bench.md, "A sustained cell", "A rate cell"): its
+    # samples are its windows, each worker's counts from the WINDOW lines before it, and it
+    # carries no tick statistic. Its workers are a sustained cell's threads or a rate cell's
+    # copies. A measured sustained cell in which a thread made no pass in a window is
+    # failed; a measured rate cell one of whose copies completed no pass in the whole plan
+    # is partial, since a score of zero would be a wrong answer.
+    def windowed_cell(fields, benchmark:, operation:, profile:, lines:)
+      need((fields.keys & TICK_STATISTICS).empty?, "holds a tick statistic, which a #{profile.name} cell has none of")
       conditions = conditions(fields['conditions'])
-      threads, window_ms = conditions.parameters.values_at('threads', 'window-ms')
-      need(threads.is_a?(Integer) && THREADS.cover?(threads), 'field conditions.parameters.threads is not a thread count')
+      workers = windowed_workers(conditions, profile: profile.name)
+      window_ms = conditions.parameters['window-ms']
       need(window_ms.is_a?(Integer) && WINDOW_MS.cover?(window_ms),
            'field conditions.parameters.window-ms is not a window length')
-      kept = windows(lines, windows: fields['samples'], threads: threads)
+      kept = windows(lines, windows: fields['samples'], workers: workers, profile: profile.name)
       status, reason = fields.values_at('status', 'reason')
-      idle = idle(kept) if status == 'measured'
-      status, reason = 'failed', "thread #{idle.last} made no pass in window #{idle.first}" if idle
+      status, reason = windowed_verdict(kept, profile: profile.name) || [status, reason] if status == 'measured'
       BenchRecord::Cell.new(benchmark: benchmark, operation: operation, conditions: conditions, profile: profile,
                             status: status, reason: reason, counts: counts(fields['counts']),
                             detail: { 'frequency_hz' => fields['frequency_hz'], 'windows' => kept })
     end
 
+    # The workers a windowed cell's conditions name: a sustained cell's threads, a rate
+    # cell's copies.
+    def windowed_workers(conditions, profile:)
+      name, range = profile == 'rate' ? ['copies', COPIES] : ['threads', THREADS]
+      workers = conditions.parameters[name]
+      need(workers.is_a?(Integer) && range.cover?(workers), "field conditions.parameters.#{name} is not a count of #{name}")
+      workers
+    end
+
+    # A measured windowed cell's status and reason from its windows, or nil where they stand.
+    def windowed_verdict(kept, profile:)
+      if profile == 'rate'
+        copy = passless(kept)
+        return copy && ['partial', "copy #{copy} completed no pass"]
+      end
+      idle = idle(kept)
+      idle && ['failed', "thread #{idle.last} made no pass in window #{idle.first}"]
+    end
+
     def window_sample(text)
       need(text.is_a?(String) && text.bytesize <= WINDOW_LINE_BYTES, "is longer than #{WINDOW_LINE_BYTES} bytes")
-      fields = decode(text, kind: 'WINDOW', required: WINDOW_PLACE + WINDOW_COUNTS, known: WINDOW_PLACE + WINDOW_COUNTS,
+      fields = decode(text, kind: 'WINDOW', required: WINDOW_PLACE + %w[iterations], known: WINDOW_PLACE + WINDOW_COUNTS,
                             max_bytes: WINDOW_LINE_BYTES)
-      need(WINDOW_PLACE.all? { |name| count?(fields[name]) }, 'field window or thread is not a count')
-      need(WINDOW_COUNTS.all? { |name| tick?(fields[name]) }, 'field iterations, longest, lost or waited is not a 64-bit count')
+      need(WINDOW_PLACE.all? { |name| count?(fields[name]) }, 'field window or worker is not a count')
+      need(BenchRecord::WINDOWED.values.any? { |counts| (fields.keys - WINDOW_PLACE).sort == counts.sort },
+           "holds neither a sustained nor a rate cell's counts")
+      need(WINDOW_COUNTS.all? { |name| !fields.key?(name) || tick?(fields[name]) },
+           'field iterations, longest, lost or waited is not a 64-bit count')
       fields
     end
 
@@ -577,7 +615,8 @@ module Erx
     def need(valid, reason) = valid || raise(BenchRecord::Invalid, reason)
 
     private_class_method :measured, :judged, :verdict, :clock_free_failure?, :stripped, :refusing, :bench_cell,
-                         :clock_group, :decode, :line_of?, :with_windows, :sustained_cell, :window_sample, :asked_cell, :calibrated, :arguments_refusal, :unreported, :handshake?, :quantized,
+                         :clock_group, :decode, :line_of?, :with_windows, :windowed_cell, :windowed_workers, :windowed_verdict, :window_sample, :asked_cell,
+                         :calibrated, :arguments_refusal, :unreported, :handshake?, :quantized,
                          :parsed, :conditions, :tick?, :count?, :frequency?, :pairs, :cpu_pair?, :interval?, :ends?,
                          :parameter?, :counts, :detail, :histogram, :largest, :raw, :phases, :need
   end

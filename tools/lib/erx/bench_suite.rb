@@ -53,9 +53,10 @@ module Erx
     end
 
     # A placement names where a cell's work runs; its value is the CPUs an environment
-    # needs for it. A cell on two CPUs is expected unsupported where there is one.
+    # needs for it. A cell on two CPUs is expected unsupported where there is one. An
+    # unbound cell binds nothing to a CPU and lets the system place its copies.
     PLACEMENTS = {
-      'same-cpu' => 1, 'cross-cpu' => 2, 'service-cpu' => 1, 'other-cpu' => 2, 'runtime' => 1
+      'same-cpu' => 1, 'cross-cpu' => 2, 'service-cpu' => 1, 'other-cpu' => 2, 'runtime' => 1, 'unbound' => 1
     }.freeze
 
     # One cell of the landing matrix: an operation under a load cell, a placement and

@@ -255,15 +255,23 @@ design does not have, to be deleted so no side-by-side table can show it under s
   environment map, the per-boot directory name and the compiler's version line are each written by more than
   one guest (`linux_guest.rb`, `l4re_bench.rb`, `bench_landing.rb`, `bench_g3.rb`, `bench_g5.rb`).
 * [Medium] benchmarks, the common OS benchmarks' operations ([design-bench.md](design-bench.md#the-common-os-benchmarks-operations)):
-  the `rate` profile, its `WINDOW` lines, score and placement `unbound`; the `rate` and `erl-rate`
-  benchmarks (`tools/lib/erx/benches/rate.rb`, `erl_rate.rb`), the program's copy mode, start and
-  `exec-loop` mode in `bench/peer/erx_peer_bench.c`, and the Erlang module (`bench/erx_erl_bench.erl`,
-  not yet written); `PeerBench.run_deadline` derived from a run's rate cells; `-DERX_PEER_NO_FORK` and
-  `-DERX_PEER_NO_EXECVE` from the `llvm-nm` listing of the `libc.a` each static build links; the shell
-  script, its input and expected output from the generator, and toybox's `sort`, `sed` and `sh` in
-  Linux's initramfs; every cell removing its own files, and `erl` and `erl-rate` at root's session's Erlang shell; the index in
-  `Erx::BenchSideBySide`; and the other suites' rows
-  ([design-bench.md](design-bench.md#the-other-suites-operations)) are designed and not built.
+  the `rate` benchmark (`tools/lib/erx/benches/rate.rb`, `rate_cells` in `bench/peer/erx_peer_bench.c`)
+  runs `pipe-self` and the three `copy-blocks` shapes at one copy and at N; its other rows' acts,
+  `pipe-rtt`'s process form, `spawn-wait`, `exec-loop` with the program's `exec-loop` mode, and
+  `shell-script`, are not written, and the program reports each of their cells `unsupported` ("erx_peer_bench
+  has no act for this row"). Also not built: `-DERX_PEER_NO_FORK` and `-DERX_PEER_NO_EXECVE` from the
+  `llvm-nm` listing of the `libc.a` each static build links (no row calls `fork` or `execve` until
+  `exec-loop` and `fork-wait` do); the shell script, its input and expected output from the generator,
+  and toybox's `sort`, `sed` and `sh` in Linux's initramfs; every `posix` cell removing its own files (the
+  `copy-blocks` rate cells remove theirs); each rate operation's `shape`, the UnixBench test it is shaped
+  on, and the index in `Erx::BenchSideBySide` derived from it; the comparison's mirrored verdict for a
+  score, where higher is faster; the full form's ten 2,000 ms windows (the cells declare `window-ms` 1,000
+  and every guest is built with the landing profiles only); the `erl-rate` benchmark (`erl_rate.rb`) and
+  the Erlang module (`bench/erx_erl_bench.erl`), with `erl` and `erl-rate` at root's session's Erlang
+  shell; and the other suites' rows
+  ([design-bench.md](design-bench.md#the-other-suites-operations)). `rate_cells` repeats `rate.rb`'s
+  parameters, as `posix_cells` repeats `posix.rb`'s (the item below). On erXos `posix_spawn` answers
+  `ENOSYS` (`liberx/program/spawn.h`), so every N-copy cell is `unsupported` there.
 * [Low] benchmarks, FreeBSD as a compared system ([design-bench.md](design-bench.md#the-common-benchmarks-rows)):
   a design of its own once the common benchmarks' rows run on Linux, in QEMU under HVF first and on the
   Raspberry Pi 4 only if FreeBSD's support for the board holds: its boot on QEMU's `virt`, the program's

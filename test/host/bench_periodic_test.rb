@@ -23,7 +23,7 @@ class BenchPeriodicTest < Minitest::Test
                test/guest/bench/bench_line.c test/guest/bench/bench_window.c
                test/fixtures/bench_cores_driver.c].freeze
   EXPECTED = ['hist ok', 'stall ok', 'early ok', 'sweep ok', 'tick ok', 'offset ok', 'cell ok', 'drift ok', 'reads ok',
-              'median ok', 'rounds ok', 'window ok'].freeze
+              'median ok', 'rounds ok', 'window ok', 'rate-window ok'].freeze
 
   # name => [file, original, replacement]; each must turn a line of EXPECTED into a failure.
   MUTANTS = {
@@ -55,7 +55,10 @@ class BenchPeriodicTest < Minitest::Test
     'a gap of exactly half the slice counted lost' =>
       ['test/guest/bench/bench_window.c', 'if (gap > lost_after) {', 'if (gap >= lost_after) {'],
     'a pass counted for a gap from before the window to past its end' =>
-      ['test/guest/bench/bench_window.c', 'if (last >= start || now < end)', 'if (start <= end)']
+      ['test/guest/bench/bench_window.c', 'if (last >= start || now < end)', 'if (start <= end)'],
+    'a rate pass counted in the window before the one it ended in' =>
+      ['test/guest/bench/bench_window.c', 'window = (now - plan->first) / plan->length;',
+       'window = (now - plan->first - (now > plan->first)) / plan->length;']
   }.freeze
 
   def setup

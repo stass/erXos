@@ -3584,7 +3584,7 @@ record verifies.
 the program; no cell starts a peer process, and none counts acts in a
 fixed time. The record knows four profiles (`PROFILES`,
 `tools/lib/erx/bench_record.rb:30`), and only a sustained cell reports
-windows, read as `WINDOW` lines whose place is a window and a thread
+windows, read as `WINDOW` lines whose place is a window and a worker
 (`WINDOW_PLACE`, `tools/lib/erx/bench_measurement.rb:84`). Every run of
 the program ends at one deadline, `PeerBench::RUN_DEADLINE_SECONDS`,
 300 s under HVF and on a board (`tools/lib/erx/peer_bench.rb:26-41`),

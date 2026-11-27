@@ -265,7 +265,7 @@ erx_bench_line_cell(char *buf, size_t size, const erx_bench_cell_t *cell)
 	string(&t, "status", cell->status);
 	if (cell->reason != NULL)
 		string(&t, "reason", cell->reason);
-	if (cell->sustained) {
+	if (cell->windowed) {
 		number(&t, "samples", cell->windows);
 		counts(&t, cell);
 		return (finish(&t));
@@ -347,16 +347,27 @@ erx_bench_line_clock(char *buf, size_t size, const erx_bench_calibration_t *cloc
 }
 
 size_t
-erx_bench_line_window(char *buf, size_t size, uint32_t window, uint32_t thread, const erx_bench_window_t *kept)
+erx_bench_line_window(char *buf, size_t size, uint32_t window, uint32_t worker, const erx_bench_window_t *kept)
 {
 	text_t t = start(buf, size, "WINDOW");
 
 	number(&t, "window", window);
-	number(&t, "thread", thread);
+	number(&t, "worker", worker);
 	number(&t, "iterations", kept->iterations);
 	number(&t, "longest", kept->longest);
 	number(&t, "lost", kept->lost);
 	number(&t, "waited", kept->waited);
+	return (finish(&t));
+}
+
+size_t
+erx_bench_line_rate_window(char *buf, size_t size, uint32_t window, uint32_t worker, uint64_t passes)
+{
+	text_t t = start(buf, size, "WINDOW");
+
+	number(&t, "window", window);
+	number(&t, "worker", worker);
+	number(&t, "iterations", passes);
 	return (finish(&t));
 }
 

@@ -90,44 +90,49 @@ module Erx
       development.with(memory_mib: platform.memory_mib + GROWTH_MIB)
     end
 
-    # The program's flags beyond the tree's for runs under accel: erXos's define,
-    # PeerBench's and seeded, a seeded fault's.
-    def flags(accel:, seeded: []) = [ERXOS_FLAG, *PeerBench.flags(accel: accel), *seeded].freeze
+    # The program's flags beyond the tree's for runs of benchmark under accel: erXos's
+    # define, PeerBench's and seeded, a seeded fault's.
+    def flags(accel:, benchmark:, seeded: [])
+      [ERXOS_FLAG, *PeerBench.flags(accel: accel, benchmark: benchmark), *seeded].freeze
+    end
 
-    # The line typed at root's command shell: the program's posix benchmark at the boot's
-    # CPU count, which the program places its threads by and never asks the system for.
-    def command(cpus) = "#{[PROGRAM, *PeerBench.arguments('posix', cpus: cpus)].join(' ')}\r"
+    # The line typed at root's command shell: the program's benchmark (posix or rate) at
+    # the boot's CPU count, which the program places its threads and copies by and never
+    # asks the system for.
+    def command(benchmark, cpus) = "#{[PROGRAM, *PeerBench.arguments(benchmark, cpus: cpus)].join(' ')}\r"
 
     # The boot's checkpoints: the production boot to the system's command shell (points),
     # root's session's command shell, which the command is typed at, and the program's
     # first and last lines, its last due within its own deadline under accel and
     # NativeBench's margin.
-    def checkpoints(points, cpus:, accel:)
-      [*points, SessionDomain.session_shell('root-shell', command(cpus)),
+    def checkpoints(points, benchmark:, cpus:, accel:)
+      [*points, SessionDomain.session_shell('root-shell', command(benchmark, cpus)),
        { name: 'bench-timing', pattern: /\Aerx: bench: timing/n, seconds: 60 },
        { name: 'bench-done', pattern: /\Aerx: bench: done/n,
-         seconds: PeerBench.run_deadline(accel) + NativeBench::DEADLINE_MARGIN_SECONDS }].freeze
+         seconds: PeerBench.run_deadline(accel, benchmark: benchmark) + NativeBench::DEADLINE_MARGIN_SECONDS }].freeze
     end
 
-    # Builds the image under OUTPUT on platform for runs under accel, with Fiasco as last
+    # Builds the image under OUTPUT on platform for runs of benchmark under accel, with Fiasco as last
     # built. Answers the built image, its machine and manifest, and the program's flags,
     # SHA-256 and compiler (PeerBench.compiler_version, as Linux's record names it).
-    def build(root:, runner:, compiler:, linker:, platform:, accel:, seeded: [], added: nil)
+    def build(root:, runner:, compiler:, linker:, platform:, accel:, benchmark:, seeded: [], added: nil)
       named = PeerBench.compiler_version(runner, compiler)
       on = machine(platform)
       source = manifest(platform.manifest_source(root))
       built, programs = Programs.test_image(root: root, runner: runner, compiler: compiler, linker: linker, machine: on,
                                             fiasco: Fiasco.new(root: root, runner: runner, compiler: compiler),
-                                            build: File.join(root, OUTPUT), programs: { PROGRAM => PeerBench::SOURCE },
-                                            manifest_source: source, flags: flags(accel: accel, seeded: seeded),
-                                            added: added)
-      { built: built, machine: on, manifest: source, flags: flags(accel: accel, seeded: seeded),
+                                            build: File.join(root, OUTPUT, benchmark), programs: { PROGRAM => PeerBench::SOURCE },
+                                            manifest_source: source,
+                                            flags: flags(accel: accel, benchmark: benchmark, seeded: seeded), added: added)
+      { built: built, machine: on, manifest: source, benchmark: benchmark,
+        flags: flags(accel: accel, benchmark: benchmark, seeded: seeded),
         program_sha256: Digest::SHA256.file(programs.fetch(PROGRAM).fetch(:program)).hexdigest,
         compiler: named }.freeze
     end
 
     # One boot of the built image (build's answer) at cpus CPUs under accel with the kernel
-    # command line command_line, its serial log in directory: QEMU's report.
+    # command line command_line, running the benchmark it was built for, its serial log in
+    # directory: QEMU's report.
     def boot(root:, runner:, built:, cpus:, accel:, directory:, command_line:)
       machine = built.fetch(:machine)
       image = built.fetch(:built)
@@ -136,8 +141,8 @@ module Erx
                                                        memory_mib: machine.memory_mib, test_image: true)
       Qemu.new(root: root, runner: runner)
           .run(platform: machine.platform, accel: accel, cpus: cpus, image: image.single, memory_mib: machine.memory_mib,
-               checkpoints: checkpoints(points, cpus: cpus, accel: accel), directory: directory,
-               command_line: command_line)
+               checkpoints: checkpoints(points, benchmark: built.fetch(:benchmark), cpus: cpus, accel: accel),
+               directory: directory, command_line: command_line)
     end
 
     # erXos's posix guest for a comparison session (BenchSystem): one boot of the image,
@@ -164,21 +169,22 @@ module Erx
 
       def call(benchmark, cells:, cpus:, accel:)
         # A session boots every guest under one accelerator (BenchSession), so the image
-        # built for the first boot's is every boot's.
-        @built ||= PosixBench.build(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
-                                    accel: accel)
+        # built for the first boot of a benchmark is every boot's of it.
+        built = (@built ||= {})[benchmark.name] ||=
+          PosixBench.build(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
+                           accel: accel, benchmark: benchmark.name)
         directory = File.join(@root, 'build/qemu', "posix-bench-#{accel}-#{cpus}cpu-#{Process.pid}-#{Random.bytes(8).unpack1('H*')}")
         # Every benchmark boot's words with the caller's (bench --kernel-words), which the run's record keeps.
         line = KernelWords.bench_line(ProductionImage::Run::COMMAND_LINES[accel], @kernel_words)
-        report = PosixBench.boot(root: @root, runner: @runner, built: @built, cpus: cpus, accel: accel, directory: directory,
+        report = PosixBench.boot(root: @root, runner: @runner, built: built, cpus: cpus, accel: accel, directory: directory,
                                  command_line: line)
         serial = report.fetch('serial_log')
         answer = BenchMeasurement.boot(NativeBench.guest_lines(File.binread(serial)),
                                        PeerBench.asked(benchmark.name, cpus: cpus, clock: 'counter'))
-        measured = { serial: serial, image_sha256: report.fetch('image_sha256'), flags: @built.fetch(:flags),
-                     compiler: @built.fetch(:compiler), workloads: { PROGRAM => @built.fetch(:program_sha256) },
+        measured = { serial: serial, image_sha256: report.fetch('image_sha256'), flags: built.fetch(:flags),
+                     compiler: built.fetch(:compiler), workloads: { PROGRAM => built.fetch(:program_sha256) },
                      qemu_version: report['qemu_version'], command_line: line, reused_from: report['reused_from'] }
-        BenchLanding.booted(measured, answer, memory_mib: @built.fetch(:machine).memory_mib, pinned: PeerBench.pins?(benchmark.name))
+        BenchLanding.booted(measured, answer, memory_mib: built.fetch(:machine).memory_mib, pinned: PeerBench.pins?(benchmark.name))
       end
     end
   end

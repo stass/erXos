@@ -134,17 +134,20 @@ module Erx
       "CLOCK #{JSON.generate(fields.merge(overrides.transform_keys(&:to_s)))}"
     end
 
-    # A valid WINDOW line, a thread's window as a spinner writes it, and overrides merged over it.
+    # A valid WINDOW line, a sustained thread's window as a spinner writes it, and overrides merged over it.
     def window_line(**overrides) = MEASUREMENT.sealed(unsealed_window_line(**overrides))
 
     def unsealed_window_line(**overrides)
-      fields = { 'window' => 0, 'thread' => 2, 'iterations' => 81_234_567, 'longest' => 98_765, 'lost' => 250,
+      fields = { 'window' => 0, 'worker' => 2, 'iterations' => 81_234_567, 'longest' => 98_765, 'lost' => 250,
                  'waited' => 18_000_000 }
       "WINDOW #{JSON.generate(fields.merge(overrides.transform_keys(&:to_s)))}"
     end
 
+    # A valid rate WINDOW line without its checksum: one copy's passes in one window, and no interval.
+    def unsealed_rate_window_line = "WINDOW #{JSON.generate('window' => 2, 'worker' => 3, 'iterations' => 12_345)}"
+
     # The longest WINDOW line a spinner writes: its last window and thread, every count at its most.
-    def unsealed_longest_window_line = unsealed_window_line(window: 9, thread: 7, **MEASUREMENT::WINDOW_COUNTS.to_h { |name| [name, (1 << 64) - 1] })
+    def unsealed_longest_window_line = unsealed_window_line(window: 9, worker: 7, **MEASUREMENT::WINDOW_COUNTS.to_h { |name| [name, (1 << 64) - 1] })
     def longest_window_line = MEASUREMENT.sealed(unsealed_longest_window_line)
 
     # A sealed line with its bytes before the checksum changed by the block and sealed again.
@@ -159,7 +162,7 @@ module Erx
 
     # Each operation's line, the two-CPU calibration, an Erlang guest's: 1 GHz, its wait
     # rounding 1 ms, cycles unknown, no pair, and a failed cell with samples; and WINDOW
-    # lines, a typical one and the longest; and a boot of a console that splits lines, at
+    # lines, a typical one, the longest and a rate copy's; and a boot of a console that splits lines, at
     # Genode's piece size, and a line near its bound whose first piece holds its histogram.
     # A single line's seed is its bytes without the checksum, which exercise adds after
     # mutating them, so the fuzzer reaches the validator behind the checksum; a boot's
@@ -172,7 +175,7 @@ module Erx
          unsealed_clock_line(frequency_hz: 1_000_000_000, increment: 41, wait_rounding: 1_000_000, pairs: []),
          unsealed_line('erlang-timer', frequency_hz: 1_000_000_000, status: 'failed', reason: 'a timer message did not come',
                                     counts: { 'lost' => 1, 'early' => 0, 'missed' => 3 }),
-         unsealed_window_line, unsealed_longest_window_line, board_log,
+         unsealed_window_line, unsealed_longest_window_line, unsealed_rate_window_line, board_log,
          "#1 2.000000 debug space 7: erx_blk: SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz, cache off\r\n"]
     end
 

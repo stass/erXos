@@ -243,12 +243,12 @@ module Erx
         build = File.join(@root, 'build', "typed-bench-#{@platform.name}")
         code = OutputDirectory.prepare(root: @root, path: ProductionImage.clear_directory(root: @root, path: File.join(build, 'code')))
         built = PosixBench.build(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
-                                 accel: accel, added: added_entries(code))
+                                 accel: accel, benchmark: name, added: added_entries(code))
         directory = OutputDirectory.fresh(root: @root, path: File.join(@root, NativeBench::BoardSets::DIRECTORY, 'typed'))
         set = BootPartition.lay_out_set(root: @root, runner: @runner, platform: @platform, build_kind: BuildKind::DEVELOPMENT,
                                         bootable: built.fetch(:built).single, directory: directory, compiler: @compiler,
                                         linker: @linker, kernel_words: @words)
-        Laid.new(set: set, image: built.fetch(:built), deadline_seconds: PeerBench.run_deadline(accel), root_flags: nil,
+        Laid.new(set: set, image: built.fetch(:built), deadline_seconds: PeerBench.run_deadline(accel, benchmark: name), root_flags: nil,
                  image_beams: { STARTER => Digest::SHA256.file(File.join(code, "#{STARTER}.beam")).hexdigest })
       end
 

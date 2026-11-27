@@ -195,7 +195,7 @@ class SystemBenchTest < Minitest::Test
     platform = Erx::Platform.load(root: File.expand_path('../..', __dir__), name: 'raspi4b')
     flags = {}
     build = lambda do |accel:, added:, **|
-      flags[accel] = Erx::PosixBench.flags(accel: accel) if added == :added
+      flags[accel] = Erx::PosixBench.flags(accel: accel, benchmark: 'posix') if added == :added
       { built: Struct.new(:single).new('bootable') }
     end
     laid = replaced(Erx::PosixBench, :build, build) do

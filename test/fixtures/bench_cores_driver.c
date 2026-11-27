@@ -412,6 +412,9 @@ print_lines(void)
 
 	if (erx_bench_line_window(line, sizeof(line), 9, 7, &most) != 0)
 		printf("%s\n", line);
+	/* The longest WINDOW line a rate copy writes: the last window and copy, every pass counted. */
+	if (erx_bench_line_rate_window(line, sizeof(line), 9, 255, UINT64_MAX) != 0)
+		printf("%s\n", line);
 }
 
 /*
@@ -437,6 +440,26 @@ window_case(void)
 	    empty.lost == 1 && empty.waited == UINT64_C(24000000) && starved.iterations == 0 && starved.longest == 1501);
 }
 
+/*
+ * A rate plan of three windows of 100 ticks from tick 1000: a pass ending in the warm-up
+ * counts nowhere, one ending on a window's first tick counts there, so the pass that crossed
+ * window 0's end into window 1 counts in window 1, and the first read past the plan's end
+ * counts nothing and ends the passes.
+ */
+static bool
+rate_window_case(void)
+{
+	const erx_bench_rate_plan_t plan = { .first = 1000, .length = 100, .windows = 3 };
+	const uint64_t ends[] = { 400, 999, 1000, 1099, 1100, 1150, 1250, 1299 };
+	uint64_t counts[3] = { 0, 0, 0 };
+	bool going = true;
+
+	for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++)
+		going = going && erx_bench_rate_pass(&plan, counts, ends[i]);
+	return (going && !erx_bench_rate_pass(&plan, counts, 1300) && counts[0] == 2 && counts[1] == 2 &&
+	    counts[2] == 2);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -452,6 +475,7 @@ main(int argc, char **argv)
 		{ "sweep", sweep_case }, { "tick", tick_case }, { "offset", offset_case },
 		{ "cell", cell_case }, { "drift", drift_case }, { "reads", reads_case },
 		{ "median", median_case }, { "rounds", rounds_case }, { "window", window_case },
+		{ "rate-window", rate_window_case },
 	};
 
 	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)

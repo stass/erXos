@@ -27,7 +27,10 @@ module Erx
     FORMAT = 3
     STATUSES = %w[measured partial timed_out unsupported failed rejected not_run].freeze
     CLOCKS = %w[counter host virtual monotonic cycles].freeze
-    PROFILES = %w[fast expensive periodic sustained].freeze
+    PROFILES = %w[fast expensive periodic sustained rate].freeze
+    # The profiles whose samples are windows, each worker's counts in each, which WINDOW lines
+    # carry, and what each window counts (docs/design-bench.md, "A sustained cell", "A rate cell").
+    WINDOWED = { 'sustained' => %w[iterations longest lost waited].freeze, 'rate' => %w[iterations].freeze }.freeze
     SYSTEMS = %w[erxos l4re linux genode-hw].freeze
     # A benchmark, operation, load cell or placement name, as a declaration gives it.
     NAME = /\A[a-z][a-z0-9-]{0,31}\z/
@@ -294,6 +297,7 @@ module Erx
         return {} if NO_SUMMARY.include?(status)
         return detail.slice(*MEAN_FIELDS) if form == 'mean'
         return BenchRecord.sustained_summary(self) if profile.name == 'sustained'
+        return BenchRecord.rate_summary(self) if profile.name == 'rate'
 
         histogram = detail.fetch('histogram', [])
         samples = histogram.sum { |_, _, count| count }
@@ -314,9 +318,9 @@ module Erx
             counts.values.all? { |count| count.is_a?(Integer) && !count.negative? },
             'counts are not lost, early and missed')
       check(histogram?(detail.fetch('histogram', [])), 'histogram is not ascending [low, last, count] buckets')
-      check(windows?(detail.fetch('windows', [])),
-            'windows are not counts by window and thread, the same threads in every window')
-      check(profile.name == 'sustained' || !detail.key?('windows'), 'a cell that is not sustained has windows')
+      check(WINDOWED.key?(profile.name) || !detail.key?('windows'), 'a cell whose profile has no windows has windows')
+      check(windows?(detail.fetch('windows', []), counts: WINDOWED.fetch(profile.name, [])),
+            "windows are not each worker's counts by window, the same workers in every window")
       check(status != 'measured' || samples(profile, detail) == profile.samples,
             'a measured cell lacks samples its profile asked for: it holds every sample or is partial')
       extremes(detail)
@@ -428,21 +432,19 @@ module Erx
 
     def percentiles(histogram) = PERCENTILES.transform_values { |p| percentile(histogram, p) }
 
-    WINDOW_COUNTS = %w[iterations longest lost waited].freeze
-
-    # A cell's samples: a sustained cell's windows, any other's histogram's samples.
+    # A cell's samples: a windowed cell's windows, any other's histogram's samples.
     def samples(profile, detail)
-      return detail.fetch('windows', []).size if profile.name == 'sustained'
+      return detail.fetch('windows', []).size if WINDOWED.key?(profile.name)
 
       detail.fetch('histogram', []).sum { |_, _, count| count }
     end
 
-    # By window, each thread's counts, the same number of threads in every window.
-    def windows?(value)
-      value.is_a?(Array) && value.all? { |threads| threads.is_a?(Array) && !threads.empty? } &&
+    # By window, each worker's counts, the same number of workers in every window.
+    def windows?(value, counts:)
+      value.is_a?(Array) && value.all? { |workers| workers.is_a?(Array) && !workers.empty? } &&
         value.map(&:size).uniq.size <= 1 &&
         value.flatten(1).all? do |kept|
-          kept.is_a?(Hash) && kept.keys.sort == WINDOW_COUNTS.sort && kept.values.all? { |count| count.is_a?(Integer) && !count.negative? }
+          kept.is_a?(Hash) && kept.keys.sort == counts.sort && kept.values.all? { |count| count.is_a?(Integer) && !count.negative? }
         end
     end
 
@@ -466,6 +468,29 @@ module Erx
       summary.merge('windows' => by_window,
                     'longest' => { 'value' => windows.flatten(1).map { |kept| kept.fetch('longest') }.max })
     end
+
+    # A rate cell's summary (docs/design-bench.md, "A rate cell"): its score, every copy's
+    # passes over all windows divided by the windows' length in seconds, which the plan fixes
+    # (their count times window-ms, never the warm-up), so it divides by no measured
+    # interval; beside it the lowest and highest window's summed rate and each copy's share
+    # of the passes. The passes and seconds are kept whole, so the score is exact.
+    def rate_summary(cell)
+      windows = cell.detail.fetch('windows', [])
+      summary = { 'samples' => windows.size, 'partial' => cell.status != 'measured' }
+      return summary if windows.empty?
+
+      window_ms = cell.conditions.parameters.fetch('window-ms')
+      passes = windows.flatten(1).sum { |kept| kept.fetch('iterations') }
+      rates = windows.map { |copies| copies.sum { |kept| kept.fetch('iterations') } * 1000r / window_ms }
+      shares = windows.transpose.map { |copy| copy.sum { |kept| kept.fetch('iterations') } }
+                      .map { |copy| passes.zero? ? 0.0 : (copy.to_r / passes).to_f.round(6) }
+      summary.merge('passes' => passes, 'window_ms' => window_ms,
+                    'score' => { 'value' => rate_score(passes, windows: windows.size, window_ms: window_ms).to_f },
+                    'lowest' => rates.min.to_f, 'highest' => rates.max.to_f, 'shares' => shares)
+    end
+
+    # Passes over windows windows of window_ms each, per second, exact.
+    def rate_score(passes, windows:, window_ms:) = passes * 1000r / (windows * window_ms)
 
     # The history repository records are written to: ERX_BENCH_HISTORY, or
     # ~/erxos-history (docs/design-bench.md, "The record").

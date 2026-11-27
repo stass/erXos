@@ -84,10 +84,11 @@ typedef struct {
 	/* A periodic cell's classification, whose late histogram is hist; NULL otherwise. */
 	const erx_bench_periodic_t *periodic;
 	/*
-	 * A sustained cell: its samples are its windows, which its WINDOW lines carry, and it has
-	 * no histogram, extremes or largest samples (docs/design-bench.md, "A sustained cell").
+	 * A windowed cell, sustained or rate: its samples are its windows, which its WINDOW lines
+	 * carry, and it has no histogram, extremes or largest samples (docs/design-bench.md, "A
+	 * sustained cell", "A rate cell").
 	 */
-	bool sustained;
+	bool windowed;
 	uint64_t windows;
 } erx_bench_cell_t;
 
@@ -129,9 +130,14 @@ typedef struct {
  */
 size_t erx_bench_line_cell(char *buf, size_t size, const erx_bench_cell_t *cell);
 size_t erx_bench_line_clock(char *buf, size_t size, const erx_bench_calibration_t *clock);
-/* A sustained cell's WINDOW line for thread's window (docs/design-bench.md, "A sustained cell"). */
-size_t erx_bench_line_window(char *buf, size_t size, uint32_t window, uint32_t thread,
+/* A sustained cell's WINDOW line for worker's window, worker a thread (docs/design-bench.md, "A sustained cell"). */
+size_t erx_bench_line_window(char *buf, size_t size, uint32_t window, uint32_t worker,
     const erx_bench_window_t *kept);
+/*
+ * A rate cell's WINDOW line for worker's window, worker a copy: the passes that ended in it,
+ * and no interval (docs/design-bench.md, "A rate cell").
+ */
+size_t erx_bench_line_rate_window(char *buf, size_t size, uint32_t window, uint32_t worker, uint64_t passes);
 /*
  * Fills cell's histogram, extremes and largest samples from n samples: hist, cleared and
  * filled here, becomes cell's histogram, and top, of ERX_BENCH_LARGEST entries, its

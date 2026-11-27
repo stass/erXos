@@ -125,7 +125,10 @@ module Erx
       'expensive' => BenchRecord::Profile.new(name: 'expensive', warmup: 10, samples: 100, runs: 1),
       'periodic' => BenchRecord::Profile.new(name: 'periodic', warmup: 0, samples: 2000, runs: 1),
       # Three 1 s windows after a 2 s warm-up, in milliseconds (docs/design-bench.md, "Profiles").
-      'sustained' => BenchRecord::Profile.new(name: 'sustained', warmup: 2000, samples: 3, runs: 1)
+      'sustained' => BenchRecord::Profile.new(name: 'sustained', warmup: 2000, samples: 3, runs: 1),
+      # Three windows of the cell's window-ms after a 1 s warm-up, in milliseconds
+      # (docs/design-bench.md, "A rate cell").
+      'rate' => BenchRecord::Profile.new(name: 'rate', warmup: 1000, samples: 3, runs: 1)
     }.freeze
     # The guest's deadline in the landing form, from the start of its cells
     # (docs/design-bench.md, "The guest's deadline"), which the root is built with (flags);
@@ -202,11 +205,13 @@ module Erx
     # The landing profiles' sizes as -D flags, which every bench guest's C, and the peer
     # bench's, takes from them alone.
     def profile_flags
-      fast, expensive, periodic, sustained = LANDING_PROFILES.values_at('fast', 'expensive', 'periodic', 'sustained')
+      fast, expensive, periodic, sustained, rate = LANDING_PROFILES.values_at('fast', 'expensive', 'periodic', 'sustained',
+                                                                             'rate')
       ["-DERX_BENCH_FAST_WARMUP=#{fast.warmup}u", "-DERX_BENCH_FAST_SAMPLES=#{fast.samples}u",
        "-DERX_BENCH_EXPENSIVE_WARMUP=#{expensive.warmup}u", "-DERX_BENCH_EXPENSIVE_SAMPLES=#{expensive.samples}u",
        "-DERX_BENCH_PERIODIC_SAMPLES=#{periodic.samples}u", "-DERX_BENCH_SUSTAINED_SAMPLES=#{sustained.samples}u",
-       "-DERX_BENCH_SUSTAINED_WARMUP_MS=#{sustained.warmup}u"].freeze
+       "-DERX_BENCH_SUSTAINED_WARMUP_MS=#{sustained.warmup}u", "-DERX_BENCH_RATE_SAMPLES=#{rate.samples}u",
+       "-DERX_BENCH_RATE_WARMUP_MS=#{rate.warmup}u"].freeze
     end
 
     # The profile each operation of benchmark ran at, in its landing form.

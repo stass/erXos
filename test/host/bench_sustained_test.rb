@@ -24,7 +24,7 @@ class BenchSustainedTest < Minitest::Test
   def window_lines(longest: Array.new(3) { [72_000, 72_000, 72_000, 72_000] }, iterations:)
     (0...3).flat_map do |window|
       (0...4).map do |thread|
-        Fuzz.window_line(window: window, thread: thread, iterations: iterations.call(window, thread),
+        Fuzz.window_line(window: window, worker: thread, iterations: iterations.call(window, thread),
                          longest: longest[window][thread], lost: 250, waited: HZ * 3 / 4)
       end
     end
@@ -87,7 +87,7 @@ class BenchSustainedTest < Minitest::Test
     [lines.drop(1), [lines[1], lines[0], *lines.drop(2)], [*lines, lines.last]].each do |windows|
       answer = boot([*windows, bench_line])
       assert_equal 'rejected', answer.fetch(:cells).first.status
-      assert_match(/\AWINDOW line (?:for window 0, thread 0 is (?:missing|misplaced)|past the last window and thread)/,
+      assert_match(/\AWINDOW line (?:for window 0, worker 0 is (?:missing|misplaced)|past the last window and worker)/,
                    answer.fetch(:refused).first)
     end
   end
@@ -104,7 +104,7 @@ class BenchSustainedTest < Minitest::Test
     error = assert_raises(Erx::Error) do
       Measurement.cell(Fuzz.line('wake-same-cpu'), Fuzz::ASKED, windows: [Fuzz.window_line])
     end
-    assert_equal 'BENCH line follows WINDOW lines but is not a sustained cell', error.message
+    assert_equal 'BENCH line follows WINDOW lines but is not a windowed cell', error.message
   end
 
   def test_a_sustained_line_with_a_tick_statistic_is_refused
@@ -137,10 +137,10 @@ class BenchSustainedTest < Minitest::Test
 
   def test_the_share_case_holds_its_lines_to_its_sizes
     lines = window_lines(iterations: every_pass)
-    assert_equal 3, Measurement.windows(lines, windows: 3, threads: 4).size
-    assert_raises(Erx::Error) { Measurement.windows(lines.take(11), windows: 3, threads: 4) }
+    assert_equal 3, Measurement.windows(lines, windows: 3, workers: 4).size
+    assert_raises(Erx::Error) { Measurement.windows(lines.take(11), windows: 3, workers: 4) }
     assert_equal [1, 2], Measurement.idle(Measurement.windows(window_lines(iterations: lambda { |window, thread|
       [window, thread] == [1, 2] ? 0 : 1
-    }), windows: 3, threads: 4))
+    }), windows: 3, workers: 4))
   end
 end

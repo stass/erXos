@@ -37,9 +37,9 @@ class BenchGuestLinesTest < Minitest::Test
   end
 
   def test_the_guests_lines_pass_the_hosts_validator
-    fast, periodic, costly, clock, boundary, window = guest_lines
+    fast, periodic, costly, clock, boundary, window, rate_window = guest_lines
     # Each line ends with a space and zlib's CRC-32 of its bytes before it, in lowercase hex.
-    [fast, periodic, costly, clock, window].each do |line|
+    [fast, periodic, costly, clock, window, rate_window].each do |line|
       body, checksum = line.b.split(/ (?=[0-9a-f]{8}\z)/n)
       assert_equal format('%08x', Zlib.crc32(body)), checksum
     end
@@ -58,6 +58,9 @@ class BenchGuestLinesTest < Minitest::Test
                  calibration.fetch('pairs').flat_map { |pair| pair.values_at('before', 'after') }
     assert_equal 'boundary ok', boundary
     assert_operator window.bytesize - Erx::BenchMeasurement::CHECKSUM_BYTES, :<=, Erx::BenchMeasurement::WINDOW_LINE_BYTES
-    assert_equal [9, 7, (1 << 64) - 1], Erx::BenchMeasurement.window(window).values_at('window', 'thread', 'waited')
+    assert_equal [9, 7, (1 << 64) - 1], Erx::BenchMeasurement.window(window).values_at('window', 'worker', 'waited')
+    # A rate copy's line carries its passes and no interval.
+    assert_operator rate_window.bytesize - Erx::BenchMeasurement::CHECKSUM_BYTES, :<=, Erx::BenchMeasurement::WINDOW_LINE_BYTES
+    assert_equal({ 'window' => 9, 'worker' => 255, 'iterations' => (1 << 64) - 1 }, Erx::BenchMeasurement.window(rate_window))
   end
 end

@@ -50,8 +50,8 @@ class GenodeBenchTest < Minitest::Test
                             .fetch('repo/src/app/erx_peer_bench/flags.mk')
     assert_includes flags.split, '-DERX_PEER_PIECE_BYTES=230u'
     # The program and QEMU's checkpoint both take TCG's deadline, its one accelerator's.
-    assert_includes flags.split, "-DERX_PEER_RUN_DEADLINE_S=#{Erx::PeerBench.run_deadline('tcg')}u"
-    assert_equal Erx::PeerBench.run_deadline('tcg') + Erx::NativeBench::DEADLINE_MARGIN_SECONDS,
+    assert_includes flags.split, "-DERX_PEER_RUN_DEADLINE_S=#{Erx::PeerBench.run_deadline('tcg', benchmark: 'posix')}u"
+    assert_equal Erx::PeerBench.run_deadline('tcg', benchmark: 'posix') + Erx::NativeBench::DEADLINE_MARGIN_SECONDS,
                  Erx::GenodeBench.checkpoints.last.fetch(:seconds)
     guest = Erx::GenodeBench::Guest.new(root: Dir.pwd, runner: nil, platform: nil)
     assert_equal [%w[tcg], [4], [4]], [guest.accelerators, guest.forms(1), guest.forms(4)]

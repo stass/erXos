@@ -1612,7 +1612,7 @@ share_equal(void)
 
 	cell.params = params;
 	cell.nparams = sizeof(params) / sizeof(params[0]);
-	cell.sustained = true;
+	cell.windowed = true;
 	if (cpus == 1) {
 		cell.status = "unsupported";
 		cell.reason = ONE_CPU;
@@ -3232,13 +3232,20 @@ applet_cells_run(void)
 	}
 }
 
+/* The pattern every file and stream is made of. */
+static void
+pattern_fill(void)
+{
+	for (size_t at = 0; at < sizeof(pattern); at++)
+		pattern[at] = (uint8_t)(at * 131u + (at >> 8) + 7u);
+}
+
 static void
 posix_run(void)
 {
 	erx_bench_pair_t pair;
 
-	for (size_t at = 0; at < sizeof(pattern); at++)
-		pattern[at] = (uint8_t)(at * 131u + (at >> 8) + 7u);
+	pattern_fill();
 	pin_to(0);
 	for (size_t at = 0; at < sizeof(posix_cells) / sizeof(posix_cells[0]); at++)
 		posix_cell_run(&posix_cells[at]);
@@ -3257,13 +3264,489 @@ posix_run(void)
 	print_clock(&pair, 1);
 }
 
+/*
+ * The rate benchmark (docs/design-bench.md, "A rate cell", "The C rows"): each cell runs
+ * one act over and over by one copy, or by one for each CPU the run is given, and counts
+ * the passes each copy ends in each window of a fixed plan. Copy 0 is the program; copies
+ * 1 to N-1 are the program started with posix_spawn in its copy mode, a pipe from copy 0
+ * on standard input and one to copy 0 on standard output. No copy is bound to a CPU. Each
+ * copy sets up, writes copy 0 one byte, and waits for the plan's start on its input; at
+ * the plan's end it writes its report and exits 0. A row whose act the program does not
+ * have is reported unsupported, never left out.
+ */
+
+#define RATE_SELF_BYTES	512u
+#define RATE_BLOCK_BYTES	UINT64_C(1024)
+#define RATE_BUFFER_MAX	4096u
+#define RATE_COPIES_MAX	256u
+#define RATE_NO_ACT	"erx_peer_bench has no act for this row"
+#define RATE_FILE	"/tmp/erx_peer_bench.rate.%u.%c"
+
+#if !defined(ERX_BENCH_RATE_SAMPLES) || !defined(ERX_BENCH_RATE_WARMUP_MS)
+#error "the build passes the rate profile's landing sizes"
+#endif
+
+/*
+ * One rate cell: its operation and parameters as the declaration gives them, n_copies 0
+ * for the N-copy form, and its act: set up for a copy, one pass and its check, and the
+ * untimed end of the plan, which checks what the passes left and removes the copy's
+ * files. A row with no act (act NULL) is reported unsupported.
+ */
+typedef struct {
+	const char *operation;
+	uint32_t n_copies;
+	uint64_t buffer;
+	uint64_t blocks;
+	uint64_t scripts;
+	uint32_t window_ms;
+	bool (*begin)(uint32_t copy);
+	bool (*act)(uint64_t pass);
+	bool (*end)(uint64_t passes);
+} rate_cell_t;
+
+/* What a copy tells copy 0 at the plan's end: whether its passes held, and its windows. */
+typedef struct {
+	uint32_t failed;	/* 1 when a pass, its set-up or its end failed */
+	uint32_t late;		/* 1 when it read the start after the warm-up ended */
+	uint64_t late_ticks;	/* how far into window 0 it read the start */
+	uint64_t failed_pass;
+	uint64_t counts[ERX_BENCH_RATE_SAMPLES];
+} rate_report_t;
+
+/* The running copy's state, set afresh for each cell. */
+static struct {
+	uint64_t bytes;		/* copy-blocks' file length */
+	uint64_t buffer;	/* copy-blocks' transfer */
+	uint64_t transfers;	/* copy-blocks' transfers per sweep */
+	int fds[2];		/* pipe-self's pipe, or copy-blocks' files A and B */
+	char paths[2][48];	/* copy-blocks' files */
+	uint8_t data[RATE_BUFFER_MAX];
+} rate;
+
+/* The program's own path, which a copy is started from, and the environment it is given. */
+static const char *self_path;
+extern char **environ;
+
+static bool
+rate_self_begin(uint32_t copy)
+{
+	(void)copy;
+	return (pipe(rate.fds) == 0);
+}
+
+/* Writes 512 bytes, the pass number in the first 8, and reads them back equal. */
+static bool
+rate_self_act(uint64_t pass)
+{
+	uint8_t back[RATE_SELF_BYTES];
+
+	memcpy(rate.data, pattern, RATE_SELF_BYTES);
+	memcpy(rate.data, &pass, sizeof(pass));
+	return (write_full(rate.fds[1], rate.data, RATE_SELF_BYTES) && read_full(rate.fds[0], back, RATE_SELF_BYTES) &&
+	    memcmp(back, rate.data, RATE_SELF_BYTES) == 0);
+}
+
+static bool
+rate_self_end(uint64_t passes)
+{
+	(void)passes;
+	return (close(rate.fds[0]) == 0 && close(rate.fds[1]) == 0);
+}
+
+/* The pattern of copy-blocks' file A: each 8-byte word holds its own offset. */
+static void
+rate_words(uint8_t *buf, uint64_t offset, uint64_t bytes)
+{
+	for (uint64_t at = 0; at < bytes; at += sizeof(uint64_t)) {
+		const uint64_t word = offset + at;
+
+		memcpy(buf + at, &word, sizeof(word));
+	}
+}
+
+static bool
+rate_words_hold(const uint8_t *buf, uint64_t offset, uint64_t bytes)
+{
+	for (uint64_t at = 0; at < bytes; at += sizeof(uint64_t)) {
+		uint64_t word;
+
+		memcpy(&word, buf + at, sizeof(word));
+		if (word != offset + at)
+			return (false);
+	}
+	return (true);
+}
+
+static bool rate_blocks_end(uint64_t passes);
+
+/* Files A, holding the pattern, and B, empty, of blocks KiB each, under the copy's own names. */
+static bool
+rate_blocks_begin(uint32_t copy)
+{
+	bool made = true;
+
+	rate.fds[0] = rate.fds[1] = -1;
+	snprintf(rate.paths[0], sizeof(rate.paths[0]), RATE_FILE, copy, 'a');
+	snprintf(rate.paths[1], sizeof(rate.paths[1]), RATE_FILE, copy, 'b');
+	rate.fds[0] = open(rate.paths[0], O_RDWR | O_CREAT | O_TRUNC, 0600);
+	rate.fds[1] = open(rate.paths[1], O_RDWR | O_CREAT | O_TRUNC, 0600);
+	for (uint64_t at = 0; made && rate.fds[0] >= 0 && at < rate.bytes; at += rate.buffer) {
+		rate_words(rate.data, at, rate.buffer);
+		made = pwrite(rate.fds[0], rate.data, rate.buffer, (off_t)at) == (ssize_t)rate.buffer;
+	}
+	if (!made || rate.fds[0] < 0 || rate.fds[1] < 0) {
+		(void)rate_blocks_end(0);
+		return (false);
+	}
+	return (true);
+}
+
+/* One transfer: buffer bytes of A at the pass's offset in the sweep, written to B there. */
+static bool
+rate_blocks_act(uint64_t pass)
+{
+	const off_t offset = (off_t)((pass % rate.transfers) * rate.buffer);
+
+	return (pread(rate.fds[0], rate.data, rate.buffer, offset) == (ssize_t)rate.buffer &&
+	    pwrite(rate.fds[1], rate.data, rate.buffer, offset) == (ssize_t)rate.buffer);
+}
+
+/* Finishes the sweep the passes ended in, untimed, so B is whole, then B equals A. */
+static bool
+rate_blocks_end(uint64_t passes)
+{
+	bool held = rate.fds[0] >= 0 && rate.fds[1] >= 0;
+
+	for (uint64_t pass = passes; held && pass % rate.transfers != 0; pass++)
+		held = rate_blocks_act(pass);
+	for (uint64_t at = 0; held && passes > 0 && at < rate.bytes; at += rate.buffer)
+		held = pread(rate.fds[1], rate.data, rate.buffer, (off_t)at) == (ssize_t)rate.buffer &&
+		    rate_words_hold(rate.data, at, rate.buffer);
+	for (int i = 0; i < 2; i++) {
+		if (rate.fds[i] >= 0)
+			(void)close(rate.fds[i]);
+		/* unlink may be refused where the program layer lacks it; the file then stays in /tmp. */
+		(void)unlink(rate.paths[i]);
+	}
+	return (held);
+}
+
+#define RATE_ACT(name, n, ms)	{ name, n, 0, 0, 0, ms, NULL, NULL, NULL }
+#define RATE_SELF(n)		{ "pipe-self", n, 0, 0, 0, 1000, rate_self_begin, rate_self_act, rate_self_end }
+#define RATE_BLOCKS(n, buf, blk)	\
+	{ "copy-blocks", n, buf, blk, 0, 1000, rate_blocks_begin, rate_blocks_act, rate_blocks_end }
+
+/* rate's cells, as the declaration (tools/lib/erx/benches/rate.rb) gives them. */
+static const rate_cell_t rate_cells[] = {
+	RATE_SELF(1), RATE_SELF(0),
+	RATE_ACT("pipe-rtt", 1, 1000), RATE_ACT("pipe-rtt", 0, 1000),
+	RATE_ACT("spawn-wait", 1, 1000), RATE_ACT("spawn-wait", 0, 1000),
+	RATE_ACT("exec-loop", 1, 1000), RATE_ACT("exec-loop", 0, 1000),
+	RATE_BLOCKS(1, 256, 500), RATE_BLOCKS(1, 1024, 2000), RATE_BLOCKS(1, 4096, 8000),
+	RATE_BLOCKS(0, 256, 500), RATE_BLOCKS(0, 1024, 2000), RATE_BLOCKS(0, 4096, 8000),
+	{ "shell-script", 1, 0, 0, 1, 5000, NULL, NULL, NULL },
+	{ "shell-script", 1, 0, 0, 8, 5000, NULL, NULL, NULL },
+};
+
+static uint32_t
+rate_copies(const rate_cell_t *cell)
+{
+	return (cell->n_copies == 0 ? cpus : cell->n_copies);
+}
+
+/* The cell's state for a copy: copy-blocks' transfer, sweep and file length. */
+static void
+rate_load(const rate_cell_t *cell)
+{
+	rate.bytes = cell->blocks * RATE_BLOCK_BYTES;
+	rate.buffer = cell->buffer;
+	rate.transfers = cell->buffer == 0 ? 0 : rate.bytes / cell->buffer;
+}
+
+/*
+ * One copy's plan from start: its set-up is done, so it acts until the first read past the
+ * plan's end, counting each pass in the window its last read fell in; then the untimed end.
+ */
+static void
+rate_plan_run(const rate_cell_t *cell, uint64_t start, rate_report_t *report)
+{
+	const erx_bench_rate_plan_t plan = { .first = start + clock_hz * ERX_BENCH_RATE_WARMUP_MS / MS_PER_SECOND,
+		.length = clock_hz * cell->window_ms / MS_PER_SECOND, .windows = ERX_BENCH_RATE_SAMPLES };
+	const uint64_t began = clock_read();
+	uint64_t pass = 0;
+
+	report->late = began >= plan.first;
+	report->late_ticks = report->late ? began - plan.first : 0;
+	do {
+		if (!cell->act(pass)) {
+			report->failed = 1;
+			report->failed_pass = pass;
+			break;
+		}
+		pass++;
+	} while (erx_bench_rate_pass(&plan, report->counts, clock_read()));
+	if (!cell->end(report->failed ? 0 : pass) && !report->failed) {
+		report->failed = 1;
+		report->failed_pass = pass;
+	}
+}
+
+/* Copy mode: the copy's set-up, its ready byte, the start, its plan and its report. */
+static _Noreturn void
+rate_copy_main(const rate_cell_t *cell, uint32_t copy)
+{
+	rate_report_t report;
+	uint64_t start;
+	const uint8_t ready = 1;
+
+	memset(&report, 0, sizeof(report));
+	rate_load(cell);
+	if (!cell->begin(copy))
+		_exit(3);
+	if (!write_full(STDOUT_FILENO, &ready, 1) || !read_full(STDIN_FILENO, &start, sizeof(start))) {
+		/* Copy 0 stopped the cell before the start: undo the set-up, its files included. */
+		(void)cell->end(0);
+		_exit(4);
+	}
+	rate_plan_run(cell, start, &report);
+	_exit(write_full(STDOUT_FILENO, &report, sizeof(report)) ? 0 : 5);
+}
+
+/* A started copy: its id and copy 0's ends of its two pipes. */
+typedef struct {
+	pid_t pid;
+	int to;
+	int from;
+} rate_copy_t;
+
+/*
+ * Starts copy number copy of the cell at index: its arguments name the cell and the copy,
+ * and its standard input and output are the two pipes. 0, or the error posix_spawn or a
+ * pipe answered.
+ */
+static int
+rate_spawn(size_t index, uint32_t copy, rate_copy_t *started)
+{
+	char cell_arg[16], copy_arg[16];
+	char *argv[] = { (char *)self_path, (char *)"rate-copy", cell_arg, copy_arg, NULL };
+	posix_spawn_file_actions_t actions;
+	int there[2], back[2], error;
+
+	if (pipe(there) != 0)
+		return (errno);
+	if (pipe(back) != 0) {
+		error = errno;
+		(void)close(there[0]);
+		(void)close(there[1]);
+		return (error);
+	}
+	/* Copy 0's ends stay out of every copy, so a copy's end shows as the end of its pipes. */
+	(void)fcntl(there[1], F_SETFD, FD_CLOEXEC);
+	(void)fcntl(back[0], F_SETFD, FD_CLOEXEC);
+	snprintf(cell_arg, sizeof(cell_arg), "%zu", index);
+	snprintf(copy_arg, sizeof(copy_arg), "%u", copy);
+	error = posix_spawn_file_actions_init(&actions);
+	if (error == 0) {
+		error = posix_spawn_file_actions_adddup2(&actions, there[0], STDIN_FILENO);
+		if (error == 0)
+			error = posix_spawn_file_actions_adddup2(&actions, back[1], STDOUT_FILENO);
+		/* The copy keeps its two ends only as its standard input and output. */
+		if (error == 0 && there[0] != STDIN_FILENO)
+			error = posix_spawn_file_actions_addclose(&actions, there[0]);
+		if (error == 0 && back[1] != STDOUT_FILENO)
+			error = posix_spawn_file_actions_addclose(&actions, back[1]);
+		/* A bare name, as erXos's shell gives argv[0], is found on PATH, as the shell found it. */
+		if (error == 0 && strchr(self_path, '/') == NULL)
+			error = posix_spawnp(&started->pid, self_path, &actions, NULL, argv, environ);
+		else if (error == 0)
+			error = posix_spawn(&started->pid, self_path, &actions, NULL, argv, environ);
+		(void)posix_spawn_file_actions_destroy(&actions);
+	}
+	(void)close(there[0]);
+	(void)close(back[1]);
+	started->to = there[1];
+	started->from = back[0];
+	if (error != 0) {
+		(void)close(there[1]);
+		(void)close(back[0]);
+	}
+	return (error);
+}
+
+/* Prints the cell's BENCH line, with status and reason, after its WINDOW lines if any. */
+static void
+rate_print(const rate_cell_t *cell, const char *status, const char *reason, uint64_t windows)
+{
+	erx_bench_param_t params[4];
+	size_t n = 0;
+	erx_bench_cell_t line_cell = peer_cell(cell->operation, "unbound");
+
+	params[n++] = (erx_bench_param_t){ "copies", NULL, rate_copies(cell) };
+	if (cell->buffer != 0) {
+		params[n++] = (erx_bench_param_t){ "buffer", NULL, cell->buffer };
+		params[n++] = (erx_bench_param_t){ "blocks", NULL, cell->blocks };
+	}
+	if (cell->scripts != 0)
+		params[n++] = (erx_bench_param_t){ "scripts", NULL, cell->scripts };
+	params[n++] = (erx_bench_param_t){ "window-ms", NULL, cell->window_ms };
+	line_cell.params = params;
+	line_cell.nparams = n;
+	line_cell.windowed = true;
+	line_cell.windows = windows;
+	line_cell.status = status;
+	line_cell.reason = reason;
+	peer_print_line(erx_bench_line_cell(line, sizeof(line), &line_cell));
+}
+
+/* Waits for a started copy and names how it ended other than by exiting 0, or NULL. */
+static const char *
+rate_reap(pid_t pid, uint32_t copy)
+{
+	static char ended[64];
+	int status;
+
+	if (waitpid(pid, &status, 0) != pid)
+		snprintf(ended, sizeof(ended), "copy %u could not be waited for", copy);
+	else if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
+		return (NULL);
+	else if (WIFEXITED(status))
+		snprintf(ended, sizeof(ended), "copy %u exited with status %d", copy, WEXITSTATUS(status));
+	else
+		snprintf(ended, sizeof(ended), "copy %u ended by signal %d", copy, WIFSIGNALED(status) ? WTERMSIG(status) : 0);
+	return (ended);
+}
+
+/*
+ * One cell: start copies 1 to N-1, the first start its probe; copy 0's own set-up; every
+ * ready byte; the start, written to every copy; copy 0's plan; every report and every
+ * copy's end; then the WINDOW lines, window by window and copy by copy, and the BENCH line.
+ */
+static void
+rate_cell_run(size_t index)
+{
+	static rate_copy_t started[RATE_COPIES_MAX];
+	static rate_report_t reports[RATE_COPIES_MAX];
+	static char reason[96];
+	const rate_cell_t *cell = &rate_cells[index];
+	const uint32_t copies = rate_copies(cell);
+	const char *status = "measured", *why = NULL;
+	uint32_t spawned = 1;
+	bool begun = false;
+	uint64_t start;
+	uint8_t ready;
+
+	if (cell->act == NULL) {
+		rate_print(cell, "unsupported", RATE_NO_ACT, 0);
+		return;
+	}
+	memset(reports, 0, sizeof(reports[0]) * copies);
+	rate_load(cell);
+	for (; spawned < copies; spawned++) {
+		const int error = rate_spawn(index, spawned, &started[spawned]);
+
+		if (error != 0) {
+			snprintf(reason, sizeof(reason), "posix_spawn answered %s",
+			    error == ENOSYS ? "ENOSYS" : error == ENOTSUP ? "ENOTSUP" : strerror(error));
+			status = spawned == 1 && (error == ENOSYS || error == ENOTSUP) ? "unsupported" : "failed";
+			why = reason;
+			break;
+		}
+	}
+	if (why == NULL && !cell->begin(0))
+		status = "failed", why = "copy 0's set-up failed";
+	else if (why == NULL)
+		begun = true;
+	for (uint32_t copy = 1; why == NULL && copy < copies; copy++)
+		if (!read_full(started[copy].from, &ready, 1)) {
+			snprintf(reason, sizeof(reason), "copy %u ended before it was ready", copy);
+			status = "failed", why = reason;
+		}
+	/* Copy 0's plan ends with its own untimed end; a cell stopped before it undoes the set-up. */
+	if (why != NULL && begun)
+		(void)cell->end(0);
+	if (why == NULL) {
+		start = clock_read();
+		for (uint32_t copy = 1; copy < copies; copy++)
+			(void)write_full(started[copy].to, &start, sizeof(start));
+		rate_plan_run(cell, start, &reports[0]);
+		for (uint32_t copy = 1; copy < copies; copy++)
+			if (!read_full(started[copy].from, &reports[copy], sizeof(reports[copy])) && why == NULL) {
+				snprintf(reason, sizeof(reason), "copy %u's windows did not reach copy 0", copy);
+				status = "failed", why = reason;
+			}
+	}
+	for (uint32_t copy = 1; copy < spawned; copy++) {
+		const char *ended;
+
+		(void)close(started[copy].to);
+		(void)close(started[copy].from);
+		ended = rate_reap(started[copy].pid, copy);
+		if (ended != NULL && why == NULL) {
+			snprintf(reason, sizeof(reason), "%s", ended);
+			status = "failed", why = reason;
+		}
+	}
+	for (uint32_t copy = 0; why == NULL && copy < copies; copy++) {
+		if (reports[copy].failed) {
+			snprintf(reason, sizeof(reason), "copy %u failed pass %llu", copy,
+			    (unsigned long long)reports[copy].failed_pass);
+			status = "failed", why = reason;
+		}
+	}
+	for (uint32_t copy = 0; why == NULL && copy < copies; copy++) {
+		if (reports[copy].late) {
+			snprintf(reason, sizeof(reason), "copy %u began %llu ms into window 0", copy,
+			    (unsigned long long)(reports[copy].late_ticks * MS_PER_SECOND / clock_hz));
+			status = "partial", why = reason;
+		}
+	}
+	if (why != NULL && strcmp(status, "partial") != 0) {
+		rate_print(cell, status, why, 0);
+		return;
+	}
+	for (uint32_t window = 0; window < ERX_BENCH_RATE_SAMPLES; window++)
+		for (uint32_t copy = 0; copy < copies; copy++)
+			peer_print_line(erx_bench_line_rate_window(line, sizeof(line), window, copy,
+			    reports[copy].counts[window]));
+	rate_print(cell, status, why, ERX_BENCH_RATE_SAMPLES);
+}
+
+static void
+rate_run(void)
+{
+	pattern_fill();
+	if (cpus > RATE_COPIES_MAX)
+		peer_fail("more CPUs than a rate cell has copies");
+	for (size_t at = 0; at < sizeof(rate_cells) / sizeof(rate_cells[0]); at++)
+		rate_cell_run(at);
+	/* The copies are bound to no CPU and the run calibrates no pair. */
+	print_clock(NULL, 0);
+}
+
+/* Copy mode's arguments: the cell's index and the copy's, each within its bound. */
+static long
+rate_number(const char *text, unsigned long below)
+{
+	char *end;
+	unsigned long value;
+
+	if (text[0] < '0' || text[0] > '9')
+		return (-1);
+	errno = 0;
+	value = strtoul(text, &end, 10);
+	return (errno == 0 && *end == '\0' && value < below ? (long)value : -1);
+}
+
 #if !defined(ERX_PEER_ERXOS)
 static void nullcall_run(void) { calibrated(nullcall_cells); }
 static void vm_run(void) { calibrated(vm_cells); }
 static void sched_run(void) { calibrated(share_equal); }
 #endif
 
-/* The benchmarks; posix is given the CPU count, and may be told to pin nothing; the others ask the system. */
+/*
+ * The benchmarks; posix and rate are given the CPU count, and posix may be told to pin
+ * nothing; the others ask the system.
+ */
 static const struct {
 	const char *name;
 	void (*run)(void);
@@ -3277,6 +3760,7 @@ static const struct {
 	{ "xdomain", xdomain_run, false },
 #endif
 	{ "posix", posix_run, true },
+	{ "rate", rate_run, true },
 };
 
 /* Whether text is a boot's name: thirty-two lowercase hexadecimal digits. */
@@ -3323,6 +3807,23 @@ main(int argc, char **argv)
 	/* A child the posix benchmark started runs its mode and nothing else. */
 	if (argc >= 2 && strcmp(argv[1], CHILD) == 0)
 		return (child_run(argc, argv));
+	self_path = argv[0];
+#if defined(__linux__)
+	/* Linux's /init mounts /proc and starts the program under another argv[0]. */
+	self_path = "/proc/self/exe";
+#endif
+	if (argc == 4 && strcmp(argv[1], "rate-copy") == 0) {
+		const long index = rate_number(argv[2], sizeof(rate_cells) / sizeof(rate_cells[0]));
+		const long copy = rate_number(argv[3], RATE_COPIES_MAX);
+
+		if (index < 0 || copy < 1 || rate_cells[index].act == NULL)
+			return (2);
+		signal(SIGPIPE, SIG_IGN);
+		alarm(ERX_PEER_RUN_DEADLINE_S);
+		clock_choose();
+		pattern_fill();
+		rate_copy_main(&rate_cells[index], (uint32_t)copy);
+	}
 	for (size_t at = 0; argc >= 2 && at < count; at++)
 		if (strcmp(argv[1], benchmarks[at].name) == 0)
 			chosen = at;
@@ -3345,6 +3846,7 @@ main(int argc, char **argv)
 #endif
 		fputs("usage: erx_peer_bench posix CPUS [unpinned] [NAME], CPUS from 1 to 256, NAME 32 hex digits\n",
 		    stderr);
+		fputs("usage: erx_peer_bench rate CPUS [NAME], CPUS from 1 to 256, NAME 32 hex digits\n", stderr);
 		return (2);
 	}
 	if (!benchmarks[chosen].given_cpus)

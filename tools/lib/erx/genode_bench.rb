@@ -67,7 +67,7 @@ module Erx
     def checkpoints
       [{ name: 'bench-timing', pattern: /\A#{Regexp.escape(LABEL)}erx: bench: timing/n, seconds: 120 },
        { name: 'bench-done', pattern: /\A#{Regexp.escape(LABEL)}erx: bench: done/n,
-         seconds: PeerBench.run_deadline(GenodeBuild.deadline_accelerator) + NativeBench::DEADLINE_MARGIN_SECONDS }]
+         seconds: PeerBench.run_deadline(GenodeBuild.deadline_accelerator, benchmark: GenodeBuild::BENCHMARK) + NativeBench::DEADLINE_MARGIN_SECONDS }]
     end
 
     # Genode's guest for the posix boot (BenchSystem): one boot of the image built for its
@@ -98,7 +98,7 @@ module Erx
         raise Error, "genode's guest has no image: run `tools/erx build genode`" unless build.built?
 
         subject = build.record
-        raise Error, "genode's guest runs only the posix benchmark, not #{benchmark.name}" unless benchmark.name == 'posix'
+        raise Error, "genode's guest runs only the posix benchmark, not #{benchmark.name}" unless benchmark.name == GenodeBuild::BENCHMARK
         # What the tree stages for this run, its arguments and CPU count in the run script,
         # is what the image was built from, or the image is stale.
         staged = GenodeBuild.staged_inputs(@root, arguments: GenodeBuild.arguments, cpus: cpus)
