@@ -12,8 +12,9 @@ mounts at `/media/raw`. Its tree's name is `media_raw`; a grant reaches one tree
 * A walk of `diskN` asks the drive process for its medium, as the media tree's does, so
   the listing that follows names every raw file: `data`, the medium whole, while the
   drive holds a medium whose sectors are served, and `sN.data` for each volume its table
-  lists but an extended entry, served or not. A medium whose table is refused, or whose
-  whole is held by a writer of `data`, lists `data` alone.
+  lists but an extended entry, served or not. A medium whose table is refused or could
+  not be read, or whose whole is held by a writer of `data`, lists `data` alone; the
+  drive process answers the list with the medium (erx_media_drive:medium/1).
 * Every open of a raw file goes to the medium's raw process (erx_media_raw), which the
   drive process starts at the first: a reading open is answered at once, a writing open
   takes the file's volumes out of service. Reads and writes are its waiting requests,
@@ -151,15 +152,11 @@ rename(_Dir, _Name, _NewDir, _NewName, _Fs) -> {error, eacces}.
 drives() ->
     lists:sort([N || {drive, N} <- maps:keys(erx:caps()), is_integer(N), N >= 0]).
 
-%% Drive N's raw files, from its medium as the drive process answers it.
+%% Drive N's raw files, as the drive process answers them with its medium.
 files(N) ->
     case medium(N) of
-        {ok, #{table := {_Scheme, Volumes, _Unserved}}} ->
-            [data | [Number || {#{number := Number}, Pid} <- Volumes, Pid =/= extended]];
-        {ok, #{table := Table}} when Table =:= raw; element(1, Table) =:= refused ->
-            [data];
-        _None ->
-            []
+        {ok, #{raw := Files}} -> Files;
+        _None -> []
     end.
 
 %% A raw file's length in sectors: the window's capacity for data, the table's entry

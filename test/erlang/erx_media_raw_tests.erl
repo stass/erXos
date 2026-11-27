@@ -69,7 +69,8 @@ after_event(finish, M) -> M#{finishing := true, finished := true}.
 %% The rule's properties for the actions one event answered:
 %% * a hand-back happens only with no writer, nothing sent, no flush on its way and no
 %%   finish, gives back everything held, and only after a flush when a write was sent;
-%% * the barrier flushes only when it wrote, the finish flushes once nothing is sent;
+%% * the barrier flushes only when it wrote; the finish, once nothing is sent, flushes
+%%   when it wrote and otherwise answers ok at once;
 %% * a failed barrier flush fails the process; a finish's flush answers the finish;
 %% * once nothing blocks the barrier, nothing stays held without a flush on its way.
 checked(Actions, Event, Model, Barrier) ->
@@ -79,8 +80,7 @@ checked(Actions, Event, Model, Barrier) ->
     ?assertEqual(H, erx_media_raw_barrier:holds(Barrier)),
     case {W, S, H, F, Finishing} of
         {0, 0, [_ | _], none, false} when not Finished -> erlang:error({held_with_barrier_open, Event, Next});
-        {_, 0, _, none, true} when not Failed, Actions =/= [], element(1, hd(Actions)) =/= finished ->
-            erlang:error({finish_not_flushed, Next});
+        {_, 0, _, none, true} when not Failed -> erlang:error({finish_unanswered, Event, Next});
         _ -> Next
     end.
 
@@ -88,8 +88,10 @@ acted({hand_back, Covers}, _Event, #{writers := 0, sent := 0, flush := none, fin
     M#{held := []};
 acted(flush, _Event, #{writers := 0, sent := 0, flush := none, finishing := false, wrote := true, held := [_ | _]} = M) ->
     M#{sent := 1, flush := barrier, wrote := false};
-acted(flush, _Event, #{sent := 0, flush := none, finishing := true} = M) ->
+acted(flush, _Event, #{sent := 0, flush := none, finishing := true, wrote := true} = M) ->
     M#{sent := 1, flush := finish};
+acted({finished, ok}, _Event, #{sent := 0, flush := none, finishing := true, wrote := false} = M) ->
+    M#{finishing := false};
 acted({fail, {flush, {error, eio}}}, {flushed, {error, eio}}, #{flush := none} = M) ->
     M#{failed := true, finished := true};
 acted({finished, Answer}, {flushed, Answer}, #{finishing := true} = M) ->
@@ -145,16 +147,19 @@ medium() ->
     iolist_to_binary([Sector0 | [<<Lba:32, 0:(508 * 8)>> || Lba <- lists:seq(1, ?CAPACITY - 1)]]).
 
 %% A fake window: sectors of Medium, every write and flush told to the test, and, while
-%% asked to, a write held until released and a flush answered from a list. Reads are
-%% not told: each volume probes its sectors on its own whenever it starts, so its reads
-%% would land among the writes and flushes a case waits for, and no case asserts a read.
+%% asked to, a write held until released, a flush answered from a list and reads of the
+%% listed sectors failed. Reads are not told: each volume probes its sectors on its own
+%% whenever it starts, so its reads would land among the writes and flushes a case waits
+%% for, and no case asserts a read.
 window(Test, Medium) ->
-    serve(Test, #{medium => Medium, hold => false, held => none, flushes => []}).
+    serve(Test, #{medium => Medium, hold => false, held => none, flushes => [], unreadable => #{}}).
 
-serve(Test, #{medium := Medium, held := Held, flushes := Flushes} = State) ->
+serve(Test, #{medium := Medium, held := Held, flushes := Flushes, unreadable := Unreadable} = State) ->
     receive
         {'$gen_call', From, info} ->
             gen:reply(From, {ok, #{role => drive, sectors => ?CAPACITY, max_sectors => 8}}), serve(Test, State);
+        {'$gen_call', From, {read, Lba, N}} when is_map_key(Lba, Unreadable) ->
+            gen:reply(From, {error, eio}), serve(Test, State);
         {'$gen_call', From, {read, Lba, N}} ->
             gen:reply(From, {ok, binary:part(Medium, Lba * ?SECTOR, N * ?SECTOR)}), serve(Test, State);
         {'$gen_call', From, {write, Lba, Bytes}} when map_get(hold, State) ->
@@ -169,6 +174,7 @@ serve(Test, #{medium := Medium, held := Held, flushes := Flushes} = State) ->
             gen:reply(From, Answer), serve(Test, State#{flushes := Rest});
         hold -> serve(Test, State#{hold := true});
         {flushes, Answers} -> serve(Test, State#{flushes := Answers});
+        {unreadable, Lbas} -> serve(Test, State#{unreadable := maps:from_keys(Lbas, true)});
         release when Held =/= none ->
             {From, Lba, Bytes} = Held,
             tell({window, {write, Lba}}),
@@ -261,6 +267,14 @@ raw_tree_test_() ->
                           {"a grant's end is a close behind its held write", fun grant_end/1},
                           {"eject finishes the raw process", fun eject/1},
                           {"the raw process's end ends the medium", fun raw_killed/1},
+                          {"a failed barrier flush ends the medium with its cause", fun barrier_flush_failed/1},
+{"a medium whose table read failed serves data", fun failed_table/1},
+{"a volume whose boot sector is unreadable has its sN.data", fun unreadable_volume/1},
+{"a writing open of data mounts the medium afresh at its close", fun data_writer/1},
+{"two writers closing in both orders", fun two_writers/1},
+{"a write held while its writer clunks", fun held_while_clunked/1},
+{"a write held while its holder ends", fun holder_end/1},
+{"a finish after reads alone sends no flush", fun eject_after_reads/1},
                           {"a media grant reaches no sector", fun media_reaches_no_sector/1}]]}.
 
 listing_and_placement(_F) ->
@@ -386,17 +400,28 @@ raw_killed(_F) ->
     {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
     [Drive] = [P || {{drive, 0}, P, _, _} <- supervisor:which_children(erx_media_sup)],
     #{medium := #{raw := {RawPid, _}}} = sys:get_state(Drive),
-    exit(RawPid, kill),
-    ?assertEqual(ok, failed_medium(250)),
+    %% A reason that carries bytes shows as its leading atom alone.
+    exit(RawPid, {killed, <<"queued write bytes">>}),
+    ?assertEqual(ok, failed_medium(killed, 250)),
     ?assertEqual([], names(Raw, 3, [<<"disk0">>])).
 
 %% Once drive 0's medium shows the raw process's end: polled every 20 ms.
-failed_medium(0) -> timeout;
-failed_medium(Rounds) ->
+failed_medium(_Cause, 0) -> timeout;
+failed_medium(Cause, Rounds) ->
     case erx_media_drive:medium(0) of
-        {ok, #{table := {failed, {raw, killed}}}} -> ok;
-        _ -> timer:sleep(20), failed_medium(Rounds - 1)
+        {ok, #{table := {failed, {raw, Cause}}}} -> ok;
+        _ -> timer:sleep(20), failed_medium(Cause, Rounds - 1)
     end.
+
+%% The barrier's flush that fails at the last close ends the medium, its status naming
+%% the flush and its errno.
+barrier_flush_failed(#{window := Window}) ->
+    Raw = grant(erx_media_raw_tree, media_raw),
+    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    ?assertMatch({ok, 512, _}, call(Raw, {write, 2, 0, <<7:4096>>})),
+    Window ! {flushes, [{error, eio}]},
+    ok = call(Raw, {clunk, 2}),
+    ?assertEqual(ok, failed_medium({flush, eio}, 250)).
 
 media_reaches_no_sector(_F) ->
     Media = grant(erx_media_tree, media),
@@ -406,9 +431,113 @@ media_reaches_no_sector(_F) ->
     ?assertMatch({ok, [_]}, call(Media, {walk, 1, 2, [<<"disk0">>, <<"data">>]})),
     ?assertMatch({ok, [_]}, call(Media, {walk, 1, 3, [<<"raw">>, <<"disk0">>]})).
 
+%% A medium whose table read failed keeps its sectors served: `data` alone is listed,
+%% and reads.
+failed_table(#{window := Window}) ->
+    Window ! {unreadable, [0]},
+    Raw = grant(erx_media_raw_tree, media_raw),
+    ?assertEqual([<<"data">>], names(Raw, 2, [<<"disk0">>])),
+    ?assertMatch({ok, #{table := {failed, _}}}, erx_media_drive:medium(0)),
+    {ok, _, _} = opened(Raw, 3, [<<"disk0">>, <<"data">>], 0),
+    ?assertMatch({ok, <<1:32, _/binary>>}, call(Raw, {read, 3, 512, 512})),
+    ok = call(Raw, {clunk, 3}).
+
+%% A volume whose boot sector cannot be read is still listed, and its sectors read.
+unreadable_volume(#{window := Window}) ->
+    Window ! {unreadable, [64]},
+    Raw = grant(erx_media_raw_tree, media_raw),
+    ?assertEqual([<<"data">>, <<"s1.data">>, <<"s2.data">>], names(Raw, 2, [<<"disk0">>])),
+    {ok, _, _} = opened(Raw, 3, [<<"disk0">>, <<"s1.data">>], 0),
+    ?assertMatch({ok, <<65:32, _/binary>>}, call(Raw, {read, 3, 512, 512})),
+    ok = call(Raw, {clunk, 3}).
+
+%% A writing open of data takes the whole medium, which lists data alone; its last close
+%% mounts the medium afresh, its table read again.
+data_writer(_F) ->
+    Raw = grant(erx_media_raw_tree, media_raw),
+    Before = volume(1),
+    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"data">>], ?ERX_P9_O_RDWR),
+    ?assertEqual(raw, volume(1)),
+    ?assertEqual([<<"data">>], names(Raw, 3, [<<"disk0">>])),
+    flush_window(),
+    ok = call(Raw, {clunk, 2}),
+    ok = returned(1),
+    ?assertNotEqual(Before, volume(1)),
+    ?assert(lists:member({read, 0, 1}, windows())).
+
+%% Of two writers of s1.data, s1 returns only at the second close, whichever closes first.
+two_writers(_F) ->
+    Raw = grant(erx_media_raw_tree, media_raw),
+    [begin
+         {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+         {ok, _, _} = opened(Raw, 3, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+         ok = call(Raw, {clunk, First}),
+         timer:sleep(100),
+         ?assertEqual(raw, volume(1)),
+         ok = call(Raw, {clunk, Second}),
+         ok = returned(1)
+     end || {First, Second} <- [{2, 3}, {3, 2}]].
+
+%% A clunk settles its fid's held write first: s1 returns after the write is answered
+%% and the window flushed.
+held_while_clunked(#{window := Window}) ->
+    Raw = grant(erx_media_raw_tree, media_raw),
+    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    flush_window(),
+    Window ! hold,
+    Write = send(Raw, {write, 2, 0, <<7:4096>>}),
+    ?assertEqual({held, 64}, next_window()),
+    Clunk = send(Raw, {clunk, 2}),
+    timer:sleep(100),
+    ?assertEqual(raw, volume(1)),
+    Window ! release,
+    ?assertMatch({ok, 512, _}, reply(Write)),
+    ?assertEqual(ok, reply(Clunk)),
+    ?assertEqual({write, 64}, next_window()),
+    ?assertEqual(flush, next_window()),
+    ok = returned(1).
+
+%% The end of the process holding a writing fid closes it, as its clunk would, behind its
+%% held write.
+holder_end(#{window := Window}) ->
+    Raw = grant(erx_media_raw_tree, media_raw),
+    Test = self(),
+    Holder = spawn(fun() ->
+                           {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+                           Window ! hold,
+                           _ = send(Raw, {write, 2, 0, <<7:4096>>}),
+                           Test ! sent,
+                           receive after infinity -> ok end
+                   end),
+    receive sent -> ok after ?BOUND -> erlang:error(not_sent) end,
+    ?assertEqual(ok, until_window({held, 64})),
+    exit(Holder, kill),
+    timer:sleep(100),
+    ?assertEqual(raw, volume(1)),
+    Window ! release,
+    ?assertEqual({write, 64}, next_window()),
+    ?assertEqual(flush, next_window()),
+    ok = returned(1).
+
+%% A finish after raw reads alone sends no flush, so a window whose flush answers enotsup
+%% ejects cleanly.
+eject_after_reads(#{window := Window}) ->
+    Raw = grant(erx_media_raw_tree, media_raw),
+    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], 0),
+    ?assertMatch({ok, <<64:32, _/binary>>}, call(Raw, {read, 2, 0, 512})),
+    Window ! {flushes, [{error, enotsup}]},
+    ?assertEqual(ok, erx_media_drive:eject(0)),
+    ?assertEqual([], [W || W <- windows(), W =:= flush]).
+
 %% The window's requests the test has been told of so far, in order.
 windows() -> receive {window, R} -> [R | windows()] after 200 -> [] end.
 
+%% The window's next write, held write or flush; reads are skipped, since a volume's mount
+%% reads at its own pace beside the raw process's requests.
 next_window() -> receive {window, R} -> R after ?BOUND -> none end.
 
 last_window() -> lists:last([none | windows()]).
+
+%% Once the window has told Request, skipping what it told before.
+until_window(Request) ->
+    receive {window, Request} -> ok; {window, _Other} -> until_window(Request) after ?BOUND -> timeout end.

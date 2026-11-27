@@ -41,7 +41,7 @@ the_facet_s_proxy_is_the_medium_until_it_ends_test() ->
     Proxy = spawn(fun proxy/0),
     Drive = start(fun() -> Facet end),
     try
-        Idle = {ok, #{proxy => Proxy, table => {failed, {info, {error, eio}}}}},
+        Idle = {ok, #{proxy => Proxy, table => {failed, {info, {error, eio}}}, raw => [data]}},
         ?assertEqual(Idle, answered(Drive, {ok, Proxy})),
         ?assertEqual(Idle, gen_server:call(Drive, medium)),
         ?assertEqual({ok, <<7:4096>>}, gen_server:call(Proxy, {read, 7, 1})),

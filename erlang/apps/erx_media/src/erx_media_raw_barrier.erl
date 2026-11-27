@@ -14,13 +14,14 @@ count: closed by a clunk, by its holder's or its grant's end, or refused. The **
 are the requests the raw process has queued for the window and not yet seen answered:
 a client's read or write, an open's flush, an fsync, the barrier's own flush and the
 finish's. **Wrote** says whether a write has reached the window since the barrier last
-flushed, or since the raw process took what it holds.
+flushed.
 
 The one rule: when no writer remains, nothing sent is unanswered and the raw process
 holds something, it hands everything back, after a flush when it wrote. A flush that
 answers anything but `ok` fails the raw process, which ends the medium. A finish (an
 eject or the ordered end) closes the barrier for good: nothing is handed back, and once
-nothing sent is unanswered the finish's flush is sent and its answer is the finish's.
+nothing sent is unanswered the finish's flush is sent, when it wrote, and its answer is
+the finish's; with no write to flush the finish answers `ok` at once.
 
 Events:
 
@@ -103,8 +104,10 @@ step(finish, #barrier{finishing = no} = B) ->
 %% The one rule, tested after every event that can open the barrier.
 test(#barrier{flushing = Flushing} = B) when Flushing =/= none ->
     {[], B};
-test(#barrier{finishing = yes, sent = 0} = B) ->
+test(#barrier{finishing = yes, sent = 0, wrote = true} = B) ->
     {[flush], B#barrier{sent = 1, flushing = finish}};
+test(#barrier{finishing = yes, sent = 0, wrote = false} = B) ->
+    {[{finished, ok}], B#barrier{finishing = done}};
 test(#barrier{finishing = Finishing} = B) when Finishing =/= no ->
     {[], B};
 test(#barrier{writers = 0, sent = 0, held = Held, wrote = true} = B) when Held =/= [] ->

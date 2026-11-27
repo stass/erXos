@@ -277,12 +277,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   [todo-performance.md](todo-performance.md). Logs: `~/erxos-history/pi-stick-fat32-profile-2026-11-28`
   (host/, the counts; the ranked costs), `~/erxos-history/pi-xhci-imod-2026-11-28` (the board numbers, on a
   tree with IMOD written and the profile's timing probe).
-* [Medium] storage, a medium whose table read failed lists no raw file (`erx_media_raw_tree:files/1`, `erx_media_drive:started_raw`): the drive keeps such a medium's supervisor so its sectors stay served, but the tree's copy of which raw files exist matches no `{failed, _}` table, so `data` answers `enoent` on the medium `dd` and `fsck_fat` are for. Have the drive's answer carry the raw file list, derived once, and the tree list exactly that.
 * [Medium] storage, the raw barrier's counters (`erx_media_raw_barrier`): `writers` and `sent` copy what the raw process's opens, queue and current request already hold, so every site that queues or answers a request must feed the barrier its event; a forgotten `answered` hands volumes back early. Make the barrier's test read the derived facts instead.
-* [Medium] storage, raw host cases the design names but the suite lacks (`test/erlang/erx_media_raw_tests.erl`): a writing open of `data` whose last close mounts the medium afresh, two writers closing in both orders, the holder's end as distinct from the grant's, a write held while its writer clunks, and an unreadable boot sector's `sN.data`.
 * [Medium] storage, a raw write to `s1.data` of a medium served whole leaves the table unread (`erx_media_raw:cover/1`, `erx_media_drive:volume_returned/2`): a medium with no table, or with an MBR that lists no entry, is served as one volume over sector 0, and a writing open of `s1.data` takes only that volume, so a table written through it (fdisk or `gpart` pointed at the file) is not read until the medium is put back, and `status` shows the old table meanwhile. Derive the cover from the volume's range: a volume over a sector the table occupies takes the medium, as a writing open of `data` does.
-* [Low] storage, a finish after reads alone flushes (`erx_media_raw_barrier`): `eject` after only raw reads on a window whose flush answers `enotsup` answers `enotsup`; flush at the finish only after a write.
-* [Low] storage, the raw process's exit reason in a drive's `status` (`erx_media_drive`, `{failed, {raw, Why}}`): a crash's reason can carry queued write bytes into `/media/diskN/status`; store only `erx_report:reason_name/1` of it.
 * [Medium] storage, the FAT server's long-name runs (`erx_fat_dir`,
   [design-fsck-fat.md](design-fsck-fat.md#can-erxoss-own-batches-leave-a-long-name-run-without-its-short-entry)):
   a name's long-name entries and its short entry are written in one step, so a cut that lands one of
@@ -827,7 +823,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `fsck_fat` has run on real sticks.
 * [Medium] storage, `fsck_fat` and `fsck -t fat` ([design-fsck-fat.md](design-fsck-fat.md)): the two
   Erlang commands, the FreeBSD 15.1 oracle runs and the `usb` suite case, over the checker and its
-  repair writer, which are built. It needs the drives' raw sectors (the item below).
+  repair writer, and the drives' raw sectors at `/media/raw`, which are built.
 * [Medium] storage, `erx_fat_check` review findings left open: a lost chain is named beside a long
   name of the same digits, since only short names are noted (keep the chain when a long name of
   `LOST.DIR` is its decimal name); entry 1's repair value, the FAT32 reserved-bit patch and the
@@ -863,14 +859,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   batch with nothing waiting, and setting it again before the next change, would leave a stick pulled
   while idle clean and keep "a volume whose flag is clear has no change half made"; it costs two
   flushes for each burst of writes and wear on the FAT's first sector, neither measured.
-* [Medium] storage, a drive's raw sectors ([design-drives.md](design-drives.md#raw-sectors)): the
-  service `media_raw` of the `media` interface in `abi/services`, the development manifests' grants and
-  the Raspberry Pi 4 and QEMU release manifests' rows,
-  its tree at `/media/raw` with `data` and `sN.data` and the media root's empty `raw` directory,
-  `erx_media_raw` and its barrier (no writing open and no unanswered request before the volumes
-  return), the flush that admits a writing open, `in_flight` raised to 9, the raw request check with
-  short reads at the end and requests split to the window's size and its fuzz target, and the host and
-  `usb` cases. `fsck_fat` needs it.
 * [Low] storage, compressed EROFS images on drives ([design-drives.md](design-drives.md#erofs-unauthenticated)):
   the media domain serves uncompressed EROFS volumes only and refuses a compressed one by name. LZ4 first,
   then LZMA, DEFLATE and Zstandard, the other algorithms EROFS defines, would make the images Linux's

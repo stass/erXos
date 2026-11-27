@@ -51,8 +51,10 @@ behind it:
 -define(ASK_TIMEOUT, 60000).
 
 %% The table as a walk sees it: raw while the raw process holds the whole medium, and raw
-%% in place of a volume's process while the raw process holds that volume.
--type medium() :: #{proxy := pid(), table := erx_media_medium:table() | ejected | raw}.
+%% in place of a volume's process while the raw process holds that volume; and the raw
+%% files a walk of /media/raw finds.
+-type medium() :: #{proxy := pid(), table := erx_media_medium:table() | ejected | raw,
+                    raw := [erx_media_raw:file()]}.
 
 -doc """
 The medium of the drive the registry holds as `{drive, N}`: `{ok, Medium}`, its window
@@ -168,7 +170,7 @@ handle_info({raw_hand_back, Raw, Covers}, #{medium := #{raw := {Raw, _}} = Held}
 handle_info({'DOWN', Monitor, process, _Raw, Why}, #{medium := #{raw := {_, Monitor}} = Held} = State) ->
     case Held of
         #{taken := []} -> {noreply, State#{medium := Held#{raw := none}}};
-        #{} -> {noreply, State#{medium := ended(Held#{raw := none}, {failed, {raw, Why}})}}
+        #{} -> {noreply, State#{medium := ended(Held#{raw := none}, {failed, {raw, cause(Why)}})}}
     end;
 %% The proxy's end is the medium's, and its supervisor's.
 handle_info({'DOWN', Monitor, process, _Proxy, _Reason}, #{medium := #{monitor := Monitor} = Held} = State) ->
@@ -184,18 +186,44 @@ handle_info(_Other, State) ->
 held(Proxy) ->
     Monitor = monitor(process, Proxy),
     {ok, Sup} = erx_media_medium:start_link(),
-    Table = erx_media_medium:read(Sup, Proxy),
-    Served = case Table of
-                 {failed, _Why} -> stop(Sup), {ok, Empty} = erx_media_medium:start_link(), Empty;
-                 _Read -> Sup
-             end,
+    {Table, Served} = case erx_media_medium:read(Sup, Proxy) of
+                          {failed, Why} -> stop(Sup), {ok, Empty} = erx_media_medium:start_link(), {{failed, cause(Why)}, Empty};
+                          Read -> {Read, Sup}
+                      end,
     #{proxy => Proxy, table => Table, monitor => Monitor, sup => Served, raw => none, taken => []}.
 
+%% A failure's cause as a drive's status shows it: a window's errno with what it answered
+%% (its capacity, a sector or the raw process's flush), or else the reason's leading atom,
+%% so no byte of the medium or of a client's write reaches a listing.
+cause({info, {error, Errno}}) when is_atom(Errno) -> {info, {error, Errno}};
+cause({read, Lba, {error, Errno}}) when is_integer(Lba), is_atom(Errno) -> {read, Lba, {error, Errno}};
+cause({flush, Errno}) when is_atom(Errno) -> {flush, Errno};
+cause(Why) -> erx_report:reason_name(Why).
+
 %% The medium as a walk sees it: the whole medium taken shows as the table raw, with no
-%% volume; a volume taken shows raw in its process's place.
+%% volume; a volume taken shows raw in its process's place; and the raw files a walk of
+%% /media/raw finds.
 answer(#{taken := Taken} = Held) ->
     #{proxy := Proxy, table := Table} = Held,
-    #{proxy => Proxy, table => shown(Table, Taken)}.
+    #{proxy => Proxy, table => shown(Table, Taken), raw => raw_files(Held)}.
+
+%% The raw files of the held medium: none once its sectors are no longer served (ejected,
+%% or ended by a failure), `data` alone while the raw process holds the whole medium, and
+%% otherwise `data` and each of raw_volumes/1, a table refused or failed included.
+raw_files(#{sup := Sup}) when not is_pid(Sup) ->
+    [];
+raw_files(#{taken := Taken} = Held) ->
+    case lists:member(medium, Taken) of
+        true -> [data];
+        false -> [data | [N || #{number := N} <- raw_volumes(Held)]]
+    end.
+
+%% The volumes the raw process serves: every entry the table lists but an extended one,
+%% served or not; none for a table refused or failed.
+raw_volumes(#{table := {_Scheme, Listed, _Unserved}}) ->
+    [V || {V, P} <- Listed, P =/= extended];
+raw_volumes(#{}) ->
+    [].
 
 shown(_Table, [medium | _]) ->
     raw;
@@ -211,10 +239,9 @@ volumes(#{table := {_Scheme, Volumes, _Unserved}}) ->
 volumes(#{}) ->
     [].
 
-%% The raw process, started now if none runs and the media service has not frozen. One
-%% that ran at the freeze was finished with erofs by it, since this process takes the
-%% freeze only after the ask that started it. The volumes it serves are every volume the
-%% table lists but an extended entry.
+%% The raw process, started now if none runs and the media service has not frozen,
+%% serving raw_volumes/1. One that ran at the freeze was finished with erofs by it, since
+%% this process takes the freeze only after the ask that started it.
 started_raw(#{raw := {Raw, _}} = Held) ->
     {ok, Raw, Held};
 started_raw(#{} = Held) ->
@@ -223,12 +250,8 @@ started_raw(#{} = Held) ->
         false -> new_raw(Held)
     end.
 
-new_raw(#{sup := Sup, proxy := Proxy, table := Table} = Held) ->
-    Volumes = case Table of
-                  {_Scheme, Listed, _Unserved} -> [V || {V, P} <- Listed, P =/= extended];
-                  _Refused -> []
-              end,
-    Spec = #{id => raw, start => {erx_media_raw, start_link, [self(), Proxy, Volumes]}, restart => temporary},
+new_raw(#{sup := Sup, proxy := Proxy} = Held) ->
+    Spec = #{id => raw, start => {erx_media_raw, start_link, [self(), Proxy, raw_volumes(Held)]}, restart => temporary},
     case supervisor:start_child(Sup, Spec) of
         {ok, Raw} -> {ok, Raw, Held#{raw := {Raw, monitor(process, Raw)}}};
         {error, _Why} -> {error, eio}

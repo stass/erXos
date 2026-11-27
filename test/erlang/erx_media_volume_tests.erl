@@ -322,7 +322,7 @@ eject_finishes_every_volume_then_ends_the_medium_test() ->
         ?assertEqual(ok, gen_server:call(Drive, eject, 5000)),
         [?assertEqual(shutdown, receive {'DOWN', M, process, V, Why} -> Why after 2000 -> running end)
          || {V, M} <- Watched],
-        ?assertEqual({ok, #{proxy => Proxy, table => ejected}}, gen_server:call(Drive, medium, 5000)),
+        ?assertEqual({ok, #{proxy => Proxy, table => ejected, raw => []}}, gen_server:call(Drive, medium, 5000)),
         ?assertEqual({error, enxio}, gen_server:call(Drive, eject, 5000)),
         ?assertEqual({links, []}, process_info(Drive, links)),
         ?assertEqual({error, enxio}, gen_server:call(Empty, eject, 5000))
@@ -343,7 +343,7 @@ an_eject_over_an_ended_volume_answers_eio_test() ->
         true = ended(One),
         ?assertEqual({error, eio}, gen_server:call(Drive, eject, 5000)),
         ?assertNot(is_process_alive(Two)),
-        ?assertEqual({ok, #{proxy => Proxy, table => ejected}}, gen_server:call(Drive, medium, 5000))
+        ?assertEqual({ok, #{proxy => Proxy, table => ejected, raw => []}}, gen_server:call(Drive, medium, 5000))
     after
         [exit(P, kill) || P <- [Drive, Facet, Proxy]]
     end.

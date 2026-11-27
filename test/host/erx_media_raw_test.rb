@@ -51,7 +51,15 @@ class ErxMediaRawTest < Minitest::Test
     Fault.new(name: 'the open answered before the finish of its volume', path: DRIVE,
               from: '    Answer = first_failure(answers([gen_server:send_request(Pid, finish) || {_N, Pid} <- Finished])),',
               to: '    Answer = ok,',
-              caught_by: 'a refused open hands nothing back')
+              caught_by: 'a refused open hands nothing back'),
+    Fault.new(name: 'the finish flushing after reads alone', path: BARRIER,
+              from: "wrote = false} = B) ->\n    {[{finished, ok}], B#barrier{finishing = done}};",
+              to: "wrote = false} = B) ->\n    {[flush], B#barrier{sent = 1, flushing = finish}};",
+              caught_by: 'a finish after reads alone sends no flush'),
+    Fault.new(name: 'the finish left unanswered after reads alone', path: BARRIER,
+              from: "wrote = false} = B) ->\n    {[{finished, ok}], B#barrier{finishing = done}};",
+              to: "wrote = false} = B) ->\n    {[], B};",
+              caught_by: 'the_barrier_holds_its_rule_over_every_sequence_test')
   ].freeze
 
   def test_the_cases_pass

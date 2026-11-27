@@ -27,10 +27,12 @@ volume the table lists, each placed by erx_media_table:place/3.
   flush.
 * **The barrier.** Whatever the raw process holds returns behind the barrier alone
   (`{raw_hand_back, ...}`), and a flush the barrier sends that fails ends the process,
+  `{flush, Errno}`,
   which the drive process, monitoring it, takes as the end of the medium.
 * **The finish.** The drive process's finish, at an eject (`eio`) or the ordered end
   (`erofs`), answers every later request and every queued request not yet sent with that
-  errno, and is answered once nothing sent is unanswered and the window has flushed.
+  errno, and is answered once nothing sent is unanswered and, when it wrote, the window
+  has flushed.
 """.
 
 -behaviour(gen_server).
@@ -394,8 +396,9 @@ act(flush, #{queue := Queue} = State) ->
 act({hand_back, Covers}, #{drive := Drive} = State) ->
     Drive ! {raw_hand_back, self(), Covers},
     State;
-act({fail, Why}, _State) ->
-    exit({raw, Why});
+act({fail, {flush, Answer}}, _State) ->
+    {error, Errno} = failure(Answer),
+    exit({flush, Errno});
 act({finished, Answer}, #{finish := {_Errno, From}} = State) ->
     gen_server:reply(From, finish_answer(Answer)),
     State.
