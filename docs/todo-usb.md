@@ -12,8 +12,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `xhci_command_abort_deadline_ms` in `abi/formats/xhci.txt` (and `xhci_command_deadline_ms`'s comment), the
   NIF's `erx_device:abort_command/1` and the form's abort state and acceptance of the Command Ring Stopped
   completion (host-tested in `test/fixtures/erx_device_trb_form_harness.c` and `erx_device_xhci_harness.c`),
-  then the core's `aborting` state (first test: a command left unanswered ends one slot while the controller
-  and other slots go on; seed: abort skipped).
+  the abort's end as the command ring's inactive initialisation (zeroed, `CRCR` at its first TRB with `RCS` 1), then
+  the core's `aborting` state, the aborted Address Device's answer after its code's cleanup, and `activity/3` no
+  longer counting a reset's Stop Endpoint in flight as a stopped queue (first test: a command left unanswered
+  ends one slot while the controller and other slots go on; seed: abort skipped).
 * [Low] USB, an INQUIRY's peripheral qualifier 001b (`erx_usb_bot.erl`, `unit/2`): a unit whose qualifier says
   capable but not connected now is refused for good as `{qualifier, 1}`. Decide from what readers report whether
   001b is refused or polled.

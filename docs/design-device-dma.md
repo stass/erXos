@@ -512,7 +512,7 @@ is placed free (virtio's descriptors), in order by the sequencer alone
 next positions: its last record is the sequencer's link, which a run
 takes where it reaches it, and where it ends just before it, so the
 position never rests there; the cycle state at a position is 1 on the
-lap a binding started and toggles with each lap. The room rule asks
+lap an inactive initialisation started and toggles with each lap. The room rule asks
 every position a run takes, its links included, to be unheld, so a wrap
 never reuses a held TRB, and a ring that takes no commands to hold fewer
 holdings than its pool has buffers before a run, so a run that names no
@@ -584,9 +584,9 @@ any part of it, every register record that names a table, at install:
 virtio's queue registers, GENET's ring registers and standing
 descriptors, xHCI's `DCBAAP`, `CONFIG`, `ERSTSZ`, `ERSTBA`, `ERDP` and
 `CRCR`; each count among them is its table's declared count, never its
-region's size. `CRCR` is written again at the end of an xHCI command
-abort, at the ledger's next position on the command ring
-([design-usb.md](design-usb.md#aborting-a-command)). It writes ADMA2's `adma_address` at every post, and the
+region's size. `CRCR` is written again, as at install, at the end of an
+xHCI command abort, after the command ring's inactive initialisation
+(below; [design-usb.md](design-usb.md#aborting-a-command)). It writes ADMA2's `adma_address` at every post, and the
 records that tie
 tables together (the DCBAA, the scratchpad array, the segment table,
 each TRB ring's link), and every activation and doorbell.
@@ -695,11 +695,17 @@ records behind it, so no record of a run, whole or half written, is live
 before the activation, and no record is rewritten while a holding holds
 it.
 
-**Inactive initialisation.** At install, and whenever a TRB ring is
-bound to an endpoint, the sequencer zeroes the ring, writes its link and
-sets its position to the first record with cycle state 1, so the
-controller acts on no zeroed TRB, whose cycle bit is 0, and no zeroed
-record needs a meaning. A zeroed virtio descriptor is read only through
+**Inactive initialisation.** At install, whenever a TRB ring is bound
+to an endpoint, and, for the command ring, at the end of an xHCI command
+abort, the sequencer zeroes the ring, writes its link and sets its
+position to the first record with cycle state 1, so the controller acts
+on no zeroed TRB, whose cycle bit is 0, and no zeroed record needs a
+meaning. The abort's is the install's, `CRCR` written again at the
+ring's first TRB, and comes only once the ring has stopped, `CRCR.CRR`
+reading clear, with no command held, so no record it zeroes is held
+and none is one the controller may still fetch; it is the one way the
+command ring's position moves back, since `CRCR` can name only a
+64-byte-aligned TRB ([design-usb.md](design-usb.md#aborting-a-command)). A zeroed virtio descriptor is read only through
 a chain an available entry names, and a GENET descriptor only inside its
 indexes' window.
 
