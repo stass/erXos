@@ -1048,7 +1048,7 @@ typedef struct xhci_registers {
 	const erx_device_field_t	*hch, *cnr;
 	/* The registers the NIF owns (erx/hw/device_owned.h), which only this file writes. */
 	xhci_reg_t			usbcmd, config, erstsz, imod, iman, dcbaap[2], erstba[2], erdp[2], crcr[2];
-	const erx_device_field_t	*rs, *hcrst, *inte, *max_slots_en, *erst_size, *imodi, *imodc, *ie, *rcs;
+	const erx_device_field_t	*rs, *hcrst, *inte, *max_slots_en, *erst_size, *imodi, *imodc, *ie, *rcs, *ca, *crr;
 	const erx_device_field_t	*dcbaap_field[2], *erstba_field[2], *erdp_field[2], *crcr_field[2];
 	/* Written by each post (a doorbell, element n slot n's, 0 the command ring's) and each completion (ERDP's busy bit). */
 	const erx_device_register_t	*db;
@@ -2381,7 +2381,7 @@ static bool
 xhci_registers(const erx_device_t *device, xhci_registers_t *regs)
 {
 	const uint32_t doorbell = erx_device_register_named(device->peripheral, "db");
-	const erx_device_field_t *fields[20];
+	const erx_device_field_t *fields[22];
 	uint32_t count = 0;
 
 	if (!xhci_register(device, "hcsparams1", &regs->hcsparams1) || !xhci_register(device, "hcsparams2", &regs->hcsparams2) ||
@@ -2414,6 +2414,8 @@ xhci_registers(const erx_device_t *device, xhci_registers_t *regs)
 	fields[count++] = regs->imodc = xhci_field(device, regs->imod, "imodc");
 	fields[count++] = regs->ie = xhci_field(device, regs->iman, "ie");
 	fields[count++] = regs->rcs = xhci_field(device, regs->crcr[0], "rcs");
+	fields[count++] = regs->ca = xhci_field(device, regs->crcr[0], "ca");
+	fields[count++] = regs->crr = xhci_field(device, regs->crcr[0], "crr");
 	fields[count++] = regs->ehb = xhci_field(device, regs->erdp[0], "ehb");
 	regs->db = &device->peripheral->registers[doorbell];
 	fields[count++] = regs->db_target = xhci_field(device, (xhci_reg_t){ .reg = regs->db }, "target");
@@ -3171,6 +3173,60 @@ erx_device_post_many(const erx_device_t *device, uint32_t queue, const erx_devic
 	return (status);
 }
 
+/*
+ * abort_command/1 (docs/design-usb.md, "Aborting a command"): CRCR_LO read once, then the step the
+ * form decides from CRR (erx_trb_form_abort), every word composed before any is stored. The abort
+ * writes CRCR's two words, low first (xHCI 1.2, 5.1), CA alone set and every other field 0, as
+ * FreeBSD writes them (xhci.c:263-267); the restart applies the ring's zeroing and link, then CRCR
+ * at its first TRB with RCS 1, as the install does.
+ */
+int
+erx_device_trb_abort_command(const erx_device_t *device)
+{
+	static const int answers[] = { [ERX_TRB_ABORT_BUSY] = ERX_EBUSY, [ERX_TRB_ABORT_DONE] = ERX_OK,
+	    [ERX_TRB_ABORT_BROKEN] = ERX_ECORRUPT, [ERX_TRB_ABORT_IDLE] = ERX_EINVAL };
+	xhci_word_t ask[2], words[2u * ERX_DMA_REGISTERS_MAX];
+	const xhci_registers_t *regs;
+	queue_record_t *record;
+	erx_trb_abort_next_t next;
+	uint64_t running;
+	uint32_t count = 0;
+	int status;
+
+	if (!trb_ring_device(device))
+		return (ERX_ENOTSUP);
+	status = trb_record(device, &record);
+	if (status != ERX_OK)
+		return (status);
+	regs = &record->trb.regs;
+	if (!xhci_field_of(regs->crcr[0], regs->crr, load(device, regs->crcr[0].reg, regs->crcr[0].offset), &running) ||
+	    !field_word(device, regs->crcr[0], regs->ca, 1, &ask[0]) ||
+	    !field_word(device, regs->crcr[1], regs->crcr_field[1], 0, &ask[1]))
+		return (ERX_EINVAL);
+	status = erx_trb_form_abort(&record->trb.form, running != 0, &next, &ring_sequence);
+	if (status != ERX_OK)
+		return (status);
+	switch (next.effect) {
+	case ERX_TRB_ABORT_NOTHING:
+	case ERX_TRB_ABORT_BREAK:
+		break;
+	case ERX_TRB_ABORT_ASK:
+		words[count++] = ask[0];
+		words[count++] = ask[1];
+		break;
+	case ERX_TRB_ABORT_RESTART:
+		for (uint32_t at = 0; at < ring_sequence.register_count; at++) {
+			if (!install_words(device, regs, ring_sequence.registers[at], words, &count))
+				return (ERX_EINVAL);
+		}
+		apply_memory(record, &ring_sequence, NULL);
+		break;
+	}
+	for (uint32_t at = 0; at < count; at++)
+		store(device, words[at].r.reg, words[at].r.offset, words[at].word);
+	return (answers[next.answer]);
+}
+
 int
 erx_device_post(const erx_device_t *device, uint32_t queue, uint64_t tag, const erx_device_piece_t *requested,
     uint32_t count)
@@ -3421,10 +3477,3 @@ erx_device_stand_in_receive(const erx_device_t *device, const erx_device_frame_t
 	return (ERX_OK);
 }
 #endif
-
-int
-erx_device_trb_abort_command(const erx_device_t *device)
-{
-	(void)device;
-	return (ERX_EINVAL);
-}

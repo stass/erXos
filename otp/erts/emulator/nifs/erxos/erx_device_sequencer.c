@@ -34,6 +34,11 @@ _Static_assert(SPLIT_RING_TABLES <= ERX_DMA_ZEROS_MAX && SPLIT_RING_TABLES <= ER
  */
 #define XHCI_MODERATION_INTERVAL	500u
 
+#ifdef ERX_DMA_SEED_RESTART_UNZEROED
+#define SEED_RESTART_UNZEROED	true
+#else
+#define SEED_RESTART_UNZEROED	false
+#endif
 #ifdef ERX_DMA_SEED_CYCLE_INVERTED
 #define SEED_CYCLE_INVERTED	true
 #else
@@ -484,6 +489,14 @@ table_address(const erx_dma_layout_t *layout, int table)
 	return (layout->device_base + layout->tables[table].region);
 }
 
+/* CRCR at ring `ring`'s position with its cycle state in RCS, as the install and an abort's end write it. */
+static erx_dma_register_write_t
+command_ring_register(const erx_dma_ledger_t *ledger, uint32_t ring)
+{
+	return ((erx_dma_register_write_t){ ERX_DMA_XHCI_COMMAND_RING,
+	    ring_position_address(ledger, ring) | erx_dma_ledger_cycle(ledger, ring) });
+}
+
 /*
  * The install of virtio's split ring, which the check found idle: every table's region zeroed and
  * cleaned, then the queue's size and its three rings' addresses from the layout, and the ready bit
@@ -629,9 +642,25 @@ erx_dma_install_controller(const erx_dma_ledger_t *ledger, const erx_device_trb_
 	out.registers[out.register_count++] = (erx_dma_register_write_t){ ERX_DMA_XHCI_SEGMENT_TABLE,
 	    region_address(controller, controller->segment_table) };
 	out.registers[out.register_count++] = (erx_dma_register_write_t){ ERX_DMA_XHCI_INTERRUPTER_ENABLE, 1 };
-	out.registers[out.register_count++] = (erx_dma_register_write_t){ ERX_DMA_XHCI_COMMAND_RING,
-	    ring_position_address(ledger, (uint32_t)command) | erx_dma_ledger_cycle(ledger, (uint32_t)command) };
+	out.registers[out.register_count++] = command_ring_register(ledger, (uint32_t)command);
 	out.activation = (erx_dma_activation_t){ .kind = ERX_DMA_ACTIVATE_REGISTER, .reg = { ERX_DMA_XHCI_RUN, 1 } };
+	*sequence = out;
+	return (ERX_DMA_PASSES);
+}
+
+erx_dma_verdict_t
+erx_dma_restart_command_ring(erx_dma_ledger_t *ledger, erx_dma_sequence_t *sequence)
+{
+	const int command = erx_dma_ledger_table(ledger, ERX_STRUCTURE_XHCI_COMMAND_RING);
+	erx_dma_sequence_t out = { 0 };
+
+	if (command < 0 || !bind_ring(erx_dma_ledger_layout(ledger), (uint32_t)command, &out))
+		return (ERX_DMA_BREAKS_MEANINGS);
+	if (SEED_RESTART_UNZEROED)
+		out.zero_count = 0;
+	if (!erx_dma_ledger_rewind(ledger, (uint32_t)command))
+		return (ERX_DMA_BREAKS_CALLS);
+	out.registers[out.register_count++] = command_ring_register(ledger, (uint32_t)command);
 	*sequence = out;
 	return (ERX_DMA_PASSES);
 }

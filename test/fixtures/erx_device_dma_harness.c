@@ -28,6 +28,7 @@
 #include "liberx/backend/core/device_check.h"
 #include "otp/erts/emulator/nifs/erxos/erx_device.h"
 #include "otp/erts/emulator/nifs/erxos/erx_device_ledger.h"
+#include "otp/erts/emulator/nifs/erxos/erx_device_xhci.h"
 #include "otp/erts/emulator/nifs/erxos/erx_dma_arch.h"
 #include "test/fixtures/erx_dma_arch_counting.h"
 
@@ -533,6 +534,8 @@ check_negotiate(const erx_device_t *device, uint32_t queue)
 	CHECK(erx_device_negotiate(device, 0, true, &accepted) == ERX_EINVAL && *reg("status") == running);
 	/* The stop without the install is the register ring's alone: refused, the running device kept. */
 	CHECK(erx_device_stop_register_ring(device) == ERX_ENOTSUP && *reg("status") == running);
+	/* The command abort is the TRB form's alone. */
+	CHECK(erx_device_trb_abort_command(device) == ERX_ENOTSUP && *reg("status") == running);
 	/* VERSION_1 and an offered ACCESS_PLATFORM always, and only what the driver wants of the rest. */
 	CHECK(erx_device_negotiate(device, bit(3), false, &accepted) == ERX_OK && accepted == (bit(3) | always));
 	CHECK(erx_device_negotiate(device, 0, false, &accepted) == ERX_OK && accepted == always);

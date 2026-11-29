@@ -173,6 +173,18 @@ erx_dma_verdict_t	erx_dma_install_controller(const erx_dma_ledger_t *ledger, con
 			    erx_dma_sequence_t *sequence);
 
 /*
+ * The end of an xHCI command abort (docs/design-usb.md, "Aborting a command"), once the ring has
+ * stopped and CRCR.CRR reads clear, into `sequence`: the command ring's inactive initialisation
+ * (docs/design-device-dma.md, "Inactive initialisation") as the install gives it, the ring zeroed,
+ * its link written on lap 0 and the ring cleaned, the ledger's position rewound to its first TRB
+ * with cycle state 1 (erx_dma_ledger_rewind), then CRCR written there with that cycle state, as
+ * the install writes it. No activation: the next command's doorbell restarts the ring. BREAKS_CALLS,
+ * changing nothing, for a command ring that holds a command, which the controller may still fetch;
+ * BREAKS_MEANINGS for a layout with no command ring, or one whose link the encoder refuses.
+ */
+erx_dma_verdict_t	erx_dma_restart_command_ring(erx_dma_ledger_t *ledger, erx_dma_sequence_t *sequence);
+
+/*
  * erx_dma_publish for an xHCI controller laid out as `controller`, with the slot's device context
  * (docs/design-usb.md, "Bindings and holdings"). The controller owns slot k's device context
  * exactly while EP0 of slot k is bound: Address Device must bind EP0, the check binds no endpoint

@@ -125,6 +125,25 @@
 #define SEED_SLOT_ENTRY_CLEARED_AT_PUBLICATION	false
 #endif
 
+/* A second Command Ring Stopped completion for one abort accepted. */
+#ifdef ERX_TRB_FORM_SEED_SECOND_RING_STOPPED
+#define SEED_SECOND_RING_STOPPED	true
+#else
+#define SEED_SECOND_RING_STOPPED	false
+#endif
+/* A Command Ring Stopped completion naming the live command accepted without ending its holding. */
+#ifdef ERX_TRB_FORM_SEED_RING_STOPPED_KEEPS_COMMAND
+#define SEED_RING_STOPPED_KEEPS_COMMAND	true
+#else
+#define SEED_RING_STOPPED_KEEPS_COMMAND	false
+#endif
+/* A Command Ring Stopped completion accepted on the TRB past a live command. */
+#ifdef ERX_TRB_FORM_SEED_RING_STOPPED_PAST_LIVE
+#define SEED_RING_STOPPED_PAST_LIVE	true
+#else
+#define SEED_RING_STOPPED_PAST_LIVE	false
+#endif
+
 /* The form's device addresses: every address place of its TRBs and contexts is 64 bits wide. */
 #define ADDRESS_BITS	64u
 
@@ -521,6 +540,9 @@ erx_trb_form_command(erx_trb_form_t *form, const erx_trb_command_t *command, uin
 	if ((uint32_t)command->kind >= ERX_TRB_COMMAND_KINDS || command->add_count > ERX_DMA_BINDS_MAX ||
 	    !parameters_valid(form, command))
 		return (ERX_DEVICE_TRB_REFUSE_BADARG);
+	/* An abort unfinished holds the command ring, as a command in flight does (erx_trb_form_abort). */
+	if (form->abort != ERX_TRB_ABORT_NONE)
+		return (ERX_DEVICE_TRB_REFUSE_FULL);
 	record.meaning = command_meanings[command->kind];
 	if (erx_dma_carries_input_context(record.meaning)) {
 		contexts_of(form, command, &contexts);
@@ -798,12 +820,40 @@ transfer_event(erx_trb_form_t *form, const erx_report_record_t *event, erx_trb_a
 }
 
 /*
+ * The abort's Command Ring Stopped completion with no command live: it names the command ring's
+ * next position, or the link TRB just before it, where the controller rests past the last command
+ * it ran (xHCI 1.2, 4.6.1.1, p. 105). The record names no holding, so the form judges it here and
+ * the ledger passes it, ending nothing; with a command held it is refused.
+ */
+static bool
+ring_stopped_between(erx_trb_form_t *form, const erx_report_record_t *event)
+{
+	const erx_dma_layout_t *const layout = erx_dma_ledger_layout(&form->ledger);
+	const int ring = erx_dma_ledger_table(&form->ledger, ERX_STRUCTURE_XHCI_COMMAND_RING);
+	erx_dma_position_t next;
+	erx_dma_place_t place;
+
+	if (ring < 0 || !erx_dma_layout_place(layout, ERX_STRUCTURE_XHCI_COMMAND_RING, event->xhci_trb_command_event.pointer,
+	    &place) || place.table != (uint32_t)ring ||
+	    (erx_dma_ledger_holdings_on(&form->ledger, (uint32_t)ring) != 0 && !SEED_RING_STOPPED_PAST_LIVE))
+		return (false);
+	next = erx_dma_ledger_position(&form->ledger, (uint32_t)ring);
+	return ((place.index == next.index || (next.index == 0 && place.index == layout->tables[ring].count - 1u)) &&
+	    erx_dma_ledger_pass(&form->ledger, event_ring(form)));
+}
+
+/*
  * A command completion naming the live command: its holding ends on every code, and its reach
  * acts on success, or its own bindings end on failure, as erx_dma_ledger_complete_command says.
  * Its answers: each transfer its success retires that no error answered already, `stopped` with
  * no bytes under its own tag, then the command's, so a caller waiting on the command sees every
  * transfer of the ring it restarts or removes answered first; their count goes to *answered. A
- * Disable Slot's success adds the clear of the slot's DCBAA entry to `memory`.
+ * Disable Slot's success adds the clear of the slot's DCBAA entry to `memory`. While an abort is
+ * asked a failure keeps the command's bindings, their endpoints disabled, until its slot's Disable
+ * Slot (docs/design-usb.md, "Aborting a command"). A Command Ring Stopped completion is accepted
+ * only then, once: the form is stopped, and with no command live the completion ends nothing
+ * (ring_stopped_between), while with one live it must name the command's TRB and ends it as any
+ * failing completion does. An abort stopped by a completion refused here is moot: the form breaks.
  */
 static bool
 command_event(erx_trb_form_t *form, const erx_report_record_t *event, erx_trb_answer_t *answers, uint32_t *answered,
@@ -813,11 +863,22 @@ command_event(erx_trb_form_t *form, const erx_report_record_t *event, erx_trb_an
 	const uint32_t code = erx_xhci_trb_command_event_status_code_get(record->status);
 	const uint32_t slot = erx_xhci_trb_command_event_control_slot_get(record->control);
 	const erx_dma_found_t found = erx_dma_report_holding(&form->ledger, event_ring(form), event);
+	const bool asked = form->abort == ERX_TRB_ABORT_ASKED;
 	erx_dma_place_t retired[ERX_DMA_HOLDINGS_MAX];
 	uint32_t retired_count;
 
+	*answered = 0;
+	if (code == ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED) {
+		if (!asked && !(SEED_SECOND_RING_STOPPED && form->abort == ERX_TRB_ABORT_STOPPED))
+			return (false);
+		form->abort = ERX_TRB_ABORT_STOPPED;
+		if (erx_dma_ledger_command(&form->ledger).holding == NULL || (SEED_RING_STOPPED_PAST_LIVE && found.holding == NULL))
+			return (ring_stopped_between(form, event));
+		if (SEED_RING_STOPPED_KEEPS_COMMAND)
+			return (erx_dma_ledger_pass(&form->ledger, event_ring(form)));
+	}
 	if (found.holding == NULL || !erx_dma_ledger_complete_command(&form->ledger, event_ring(form), found,
-	    code == ERX_XHCI_COMPLETION_SUCCESS, retired, &retired_count))
+	    code == ERX_XHCI_COMPLETION_SUCCESS, asked, retired, &retired_count))
 		return (false);
 	/*
 	 * The slot's state: an Enable Slot's success enables the slot its completion names, one of the
@@ -944,6 +1005,7 @@ erx_trb_form_reset(erx_trb_form_t *form)
 	bzero(form->transfers, sizeof(form->transfers));
 	bzero(&form->command, sizeof(form->command));
 	form->command_tag = 0;
+	form->abort = ERX_TRB_ABORT_NONE;
 	form->stop_event = false;
 	form->broken = false;
 }
@@ -982,16 +1044,46 @@ erx_trb_form_start_next(erx_trb_start_step_t step, bool continues, erx_trb_start
 erx_trb_abort_next_t
 erx_trb_form_abort_next(erx_trb_abort_state_t state, bool command_live, bool running)
 {
-	(void)state;
-	(void)command_live;
-	(void)running;
-	return ((erx_trb_abort_next_t){ ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_IDLE });
+	switch (state) {
+	case ERX_TRB_ABORT_NONE:
+		if (!command_live)
+			return ((erx_trb_abort_next_t){ ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_IDLE });
+		/* The doorbell that posted the command set CRR, and only a stop or an abort clears it (Table 5-24, p. 402). */
+		if (!running)
+			return ((erx_trb_abort_next_t){ ERX_TRB_ABORT_BREAK, ERX_TRB_ABORT_BROKEN });
+		return ((erx_trb_abort_next_t){ ERX_TRB_ABORT_ASK, ERX_TRB_ABORT_BUSY });
+	case ERX_TRB_ABORT_ASKED:
+		/* A second CA while CRR is set would bring a second Command Ring Stopped completion. */
+		return ((erx_trb_abort_next_t){ ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY });
+	case ERX_TRB_ABORT_STOPPED:
+		break;
+	}
+	/* CRCR is written only while the ring is stopped, CRR clear; before, its pointer is ignored (p. 403). */
+	if (running)
+		return ((erx_trb_abort_next_t){ ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY });
+	return ((erx_trb_abort_next_t){ ERX_TRB_ABORT_RESTART, ERX_TRB_ABORT_DONE });
 }
 
 int
 erx_trb_form_abort(erx_trb_form_t *form, bool running, erx_trb_abort_next_t *next, erx_dma_sequence_t *sequence)
 {
-	(void)sequence;
-	*next = erx_trb_form_abort_next(form->abort, false, running);
+	if (form->broken)
+		return (ERX_ECORRUPT);
+	*next = erx_trb_form_abort_next(form->abort, erx_dma_ledger_command(&form->ledger).holding != NULL, running);
+	switch (next->effect) {
+	case ERX_TRB_ABORT_NOTHING:
+		break;
+	case ERX_TRB_ABORT_ASK:
+		form->abort = ERX_TRB_ABORT_ASKED;
+		break;
+	case ERX_TRB_ABORT_BREAK:
+		form->broken = true;
+		break;
+	case ERX_TRB_ABORT_RESTART:
+		if (erx_dma_restart_command_ring(&form->ledger, sequence) != ERX_DMA_PASSES)
+			return (ERX_EINVAL);
+		form->abort = ERX_TRB_ABORT_NONE;
+		break;
+	}
 	return (ERX_OK);
 }

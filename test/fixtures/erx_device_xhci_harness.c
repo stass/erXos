@@ -548,6 +548,28 @@ test_refusals(void)
 static erx_device_trb_layout_t layout;		/* the record's, derived again from what the controller reports */
 static uint32_t event_index;			/* the next event the harness's controller writes */
 
+/*
+ * A negotiation of `device` from its first step to started, the record made by its first call,
+ * the form refusing commands until it has started; the install leaves the event ring at its first entry.
+ */
+static void
+start(const erx_device_t *device)
+{
+	const erx_trb_command_t enable = { .kind = ERX_TRB_COMMAND_ENABLE_SLOT };
+	erx_device_trb_verdict_t verdict;
+
+	CHECK(negotiate(device, false, 1) == ERX_EBUSY);
+	CHECK(erx_device_trb_command(device, &enable, 1, &verdict) == ERX_ECORRUPT);	/* not started */
+	set_field("usbsts", "hch", 1);
+	CHECK(negotiate(device, true, 1) == ERX_EBUSY);
+	set_field("usbcmd", "hcrst", 0);
+	CHECK(negotiate(device, true, 0) == ERX_DEVICE_RESET_DONE);
+	CHECK(negotiate(device, true, 13) == ERX_EBUSY);
+	set_field("usbsts", "hch", 0);
+	CHECK(negotiate(device, true, 0) == ERX_OK);
+	event_index = 0;
+}
+
 /* A controller started by negotiate's steps, its record's layout, and the event ring at its first entry. */
 static const erx_device_t *
 started(void)
@@ -561,18 +583,9 @@ started(void)
 	uint64_t base;
 
 	CHECK(erx_device_trb_command(device, &enable, 1, &verdict) == ERX_EINVAL);	/* no record yet */
-	CHECK(negotiate(device, false, 1) == ERX_EBUSY);
-	CHECK(erx_device_trb_command(device, &enable, 1, &verdict) == ERX_ECORRUPT);	/* not started */
-	set_field("usbsts", "hch", 1);
-	CHECK(negotiate(device, true, 1) == ERX_EBUSY);
-	set_field("usbcmd", "hcrst", 0);
-	CHECK(negotiate(device, true, 0) == ERX_DEVICE_RESET_DONE);
-	CHECK(negotiate(device, true, 13) == ERX_EBUSY);
-	set_field("usbsts", "hch", 0);
-	CHECK(negotiate(device, true, 0) == ERX_OK);
+	start(device);
 	CHECK(erx_mem_dma_addr(memory, 0, &base) == ERX_OK &&
 	    erx_device_trb_layout(&layout, &erx_device_trb_shape, &controller, base, erx_dma_granule(), DEVICE_MEMORY));
-	event_index = 0;
 	return (device);
 }
 
@@ -911,7 +924,7 @@ reuse_slot(const erx_device_t *device)
  * refused with nothing written, and ERDP written after a lone event that breaks the form, on a slot
  * reused first.
  */
-static void
+static const erx_device_t *
 test_out_transfer(void)
 {
 	const erx_device_t *const device = started();
@@ -940,6 +953,7 @@ test_out_transfer(void)
 	/* A lone event that breaks the form answers nothing, and ERDP still moves to it. */
 	put_command_event(8, ERX_XHCI_COMPLETION_SUCCESS, 1);
 	CHECK(complete(device, 0, 1) == ERX_ECORRUPT);
+	return (device);
 }
 
 /*
@@ -950,7 +964,7 @@ test_out_transfer(void)
  * reads set, and no command is posted meanwhile; the call that ends writes both words at the
  * command ring's first TRB with RCS 1 while CRR reads clear, after the ring's zeroing, and the
  * next command's doorbell follows its TRB there. A first call reading CRR clear with a command in
- * flight writes nothing and breaks the form.
+ * flight writes nothing and breaks the form. A negotiation over an abort asked ends the abort.
  */
 static int
 abort_call(const erx_device_t *device, bool running, uint32_t expected_writes)
@@ -975,13 +989,14 @@ field_alone(const char *name, const char *field, uint32_t value)
 	return ((uint32_t)((uint64_t)value << xhci->fields[r->first_field + at].shift));
 }
 
+/* Over `device`, negotiated afresh, its form whole again, since each open takes one of the NIF's few records. */
 static void
-test_abort_command(void)
+test_abort_command(const erx_device_t *device)
 {
-	const erx_device_t *const device = started();
 	const erx_trb_command_t enable = { .kind = ERX_TRB_COMMAND_ENABLE_SLOT };
 	uint64_t ring;
 
+	start(device);
 	CHECK(abort_call(device, true, 0) == ERX_EINVAL);	/* no command in flight */
 	CHECK(command(device, enable, 5, 0) == ERX_DEVICE_TRB_ACCEPTED);
 	put_command_event(0, ERX_XHCI_COMPLETION_SUCCESS, 1);
@@ -1022,6 +1037,12 @@ test_abort_command(void)
 	/* CRR clear with a command in flight and no abort asked: nothing written, the form broken. */
 	CHECK(command(device, enable, 9, 1) == ERX_DEVICE_TRB_ACCEPTED);
 	CHECK(abort_call(device, false, 0) == ERX_ECORRUPT && abort_call(device, true, 0) == ERX_ECORRUPT);
+
+	/* A negotiation over an abort asked, as a restarted controller process begins, ends it: commands post again. */
+	start(device);
+	CHECK(command(device, enable, 10, 0) == ERX_DEVICE_TRB_ACCEPTED && abort_call(device, true, 2) == ERX_EBUSY);
+	start(device);
+	CHECK(command(device, enable, 11, 0) == ERX_DEVICE_TRB_ACCEPTED);
 }
 
 /*
@@ -1042,8 +1063,7 @@ main(int argc, char **argv)
 	test_refusals();
 	test_start();
 	test_runs();
-	test_out_transfer();
-	test_abort_command();
+	test_abort_command(test_out_transfer());
 	test_restart();
 	printf("erx_device_xhci done\n");
 	return (0);

@@ -107,6 +107,37 @@ class ErxDeviceQueueTest < Minitest::Test
     define_method(:"test_a_trb_ring_seeded_with_#{name}_fails_the_harness") { xhci_output(seed) }
   end
 
+  # The command ring's rewind and the CRCR write after it, at the abort's end (erx_device_sequencer.c).
+  RESTART_REWIND = "\tif (!erx_dma_ledger_rewind(ledger, (uint32_t)command))\n\t\treturn (ERX_DMA_BREAKS_CALLS);\n"
+  RESTART_CRCR = "\tout.registers[out.register_count++] = command_ring_register(ledger, (uint32_t)command);\n"
+
+  # The command abort's seeds, each in the file that makes the decision, each failing the xHCI
+  # harness: CA written again at every call, as stop_register_ring/1 writes its stop, so two CA
+  # writes reach one abort; the CRR read skipped at the end, so CRCR is written while the ring
+  # runs; the first call's CRR read ignored, so CRCR is written while the ring is stopped with a
+  # command in flight; and CRCR written at the ledger's position from before the abort, a pointer
+  # with bits 5:4 set, which CRCR cannot hold; and the abort state kept by the form's reset, so a
+  # negotiation over an abort asked leaves every command refused full.
+  XHCI_ABORT_SEEDS = {
+    abort_asked_again: ['erx_device_trb_form.c',
+                        "\t\treturn ((erx_trb_abort_next_t){ ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY });\n" \
+                        "\tcase ERX_TRB_ABORT_STOPPED:",
+                        "\t\treturn ((erx_trb_abort_next_t){ ERX_TRB_ABORT_ASK, ERX_TRB_ABORT_BUSY });\n" \
+                        "\tcase ERX_TRB_ABORT_STOPPED:"],
+    abort_end_unread: ['erx_device_trb_form.c',
+                       "\tif (running)\n\t\treturn ((erx_trb_abort_next_t){ ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY });\n", ''],
+    abort_first_unread: ['erx_device_trb_form.c',
+                         "\t\tif (!running)\n" \
+                         "\t\t\treturn ((erx_trb_abort_next_t){ ERX_TRB_ABORT_BREAK, ERX_TRB_ABORT_BROKEN });\n", ''],
+    abort_kept_by_reset: ['erx_device_trb_form.c', "\tform->abort = ERX_TRB_ABORT_NONE;\n\tform->stop_event = false;\n",
+                          "\tform->stop_event = false;\n"],
+    abort_crcr_stale: ['erx_device_sequencer.c', RESTART_REWIND + RESTART_CRCR, RESTART_CRCR + RESTART_REWIND]
+  }.freeze
+
+  XHCI_ABORT_SEEDS.each do |name, (file, *seed)|
+    define_method(:"test_a_command_abort_seeded_with_#{name}_fails_the_harness") { xhci_output(seed, file: file) }
+  end
+
   def test_the_register_ring_on_a_device
     assert_match(/^erx_device_genet done$/, genet_output)
   end
@@ -274,17 +305,20 @@ end
 
   XHCI_HARNESS = File.join(ROOT, 'test/fixtures/erx_device_xhci_harness.c')
 
-  # The xHCI harness's output over erx_device.c, run with `args`, with `seed` applied, which must fail it.
-  def xhci_output(seed = nil, args: [])
+  # The xHCI harness's output over the cores, run with `args`, with `seed` applied to `file`, one
+  # of them, which must fail it.
+  def xhci_output(seed = nil, args: [], file: 'erx_device.c')
     Dir.mktmpdir('erx-device-xhci-') do |directory|
-      source = File.join(NIFS, 'erx_device.c')
+      original = File.join(NIFS, file)
+      sources = device_sources
       if seed
-        text = File.read(source)
+        text = File.read(original)
         assert_includes text, seed.first
-        source = File.join(directory, 'erx_device.c')
-        File.write(source, text.sub(*seed))
+        seeded = File.join(directory, file)
+        File.write(seeded, text.sub(*seed))
+        sources = sources.map { |path| path == original ? seeded : path }
       end
-      output, status = harness_output(XHCI_HARNESS, *device_sources(source),
+      output, status = harness_output(XHCI_HARNESS, *sources,
                                       includes: [File.join(ROOT, 'test/fixtures/device_model')], args: args)
       assert_equal seed.nil?, status.success?, output
       output

@@ -2273,9 +2273,13 @@ check_abort(uint32_t at, uint32_t kind, uint32_t order)
 	abort_call(&state, true, ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY, &sequence);
 	EXPECT(erx_trb_form_command(&state.form, &noop, 1, &sequence) == ERX_DEVICE_TRB_REFUSE_FULL,
 	    "the command ring takes no command while the abort is asked");
-	copy = state;
-	refused(&copy, command_completion(next.index, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED),
-	    "a Command Ring Stopped completion past the live command");
+	for (uint32_t index = 0; index < RING; index++) {
+		if (index == head)
+			continue;
+		copy = state;
+		refused(&copy, command_completion(index, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED),
+		    "a Command Ring Stopped completion naming any TRB but the live command's");
+	}
 	if (order == ABORT_RING_STOPPED_FIRST) {
 		event = command_completion(head, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED);
 		EXPECT(deliver(&state, &event, 1, 1, answers, &answered) == ERX_OK && answered == 1 &&
@@ -2290,9 +2294,13 @@ check_abort(uint32_t at, uint32_t kind, uint32_t order)
 
 		abort_own_completion(&state, kind, code);
 		EXPECT(state.form.abort == ERX_TRB_ABORT_ASKED, "the command's own completion leaves the abort asked");
-		copy = state;
-		refused(&copy, command_completion(head, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED),
-		    "a Command Ring Stopped completion naming the command that completed");
+		for (uint32_t index = 0; index < RING; index++) {
+			if (index == next.index || (next.index == 0 && index == RING - 1u))
+				continue;
+			copy = state;
+			refused(&copy, command_completion(index, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED),
+			    "with no command live, a Command Ring Stopped completion naming any TRB but the next or the link before it");
+		}
 		/* The controller rests on the next position, or on the link just before it. */
 		event = command_completion(order == ABORT_ABORTED_FIRST && next.index == 0 ? RING - 1u : next.index,
 		    ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED);

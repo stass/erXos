@@ -486,12 +486,20 @@ bool				erx_dma_ledger_reach_allows(const erx_dma_ledger_t *ledger,
  * transfers, and its own bindings' endpoints run; a disable retires every transfer on its group's
  * rings and ends their bindings. The head of each transfer retired goes to `retired`, their count
  * to `*retired_count`. On failure its own bindings end, but a failed Address Device's, which stays
- * with EP0 disabled. False, changing nothing, as erx_dma_ledger_release_holding refuses but for the
+ * with EP0 disabled, and those of a command whose failure `keeps` them, an aborted one's
+ * (docs/design-usb.md, "Aborting a command"), which stay with their endpoints disabled; either
+ * kind ends at its group's disable. False, changing nothing, as erx_dma_ledger_release_holding refuses but for the
  * live command, or for a
  * holding that is not the live command.
  */
 bool	erx_dma_ledger_complete_command(erx_dma_ledger_t *ledger, uint32_t reports, erx_dma_found_t found, bool success,
-	    erx_dma_place_t retired[ERX_DMA_HOLDINGS_MAX], uint32_t *retired_count);
+	    bool keeps, erx_dma_place_t retired[ERX_DMA_HOLDINGS_MAX], uint32_t *retired_count);
+/*
+ * The inactive initialisation's position of ring `table` (docs/design-device-dma.md, "Inactive
+ * initialisation"): its first record on lap 0, of cycle state 1, the one way the command ring's
+ * position moves back. False, changing nothing, for a table that takes no commands or holds a record.
+ */
+bool	erx_dma_ledger_rewind(erx_dma_ledger_t *ledger, uint32_t table);
 /*
  * Halts the endpoint ring `table` is bound to, on a consumed transfer event with an error code
  * (xHCI 1.2, 4.10.2): it takes no transfer until a Reset Endpoint succeeds. False, changing

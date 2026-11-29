@@ -720,6 +720,27 @@ stop_register_ring_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	return (enif_make_atom(env, "ok"));
 }
 
+/*
+ * abort_command(Dev): one step of the xHCI command abort (erx_device_trb_abort_command); ok once
+ * the command ring has stopped and restarts at its first TRB.
+ */
+static ERL_NIF_TERM
+abort_command_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
+{
+	const erx_device_t *const device = device_of(env, argv[0]);
+	int status;
+
+	(void)argc;
+	if (device == NULL)
+		return (enif_make_badarg(env));
+	enif_mutex_lock(device_lock);
+	status = erx_device_trb_abort_command(device);
+	enif_mutex_unlock(device_lock);
+	if (status != ERX_OK)
+		return (status_error(env, status));
+	return (enif_make_atom(env, "ok"));
+}
+
 /* region(Dev, Index, Bytes) */
 static ERL_NIF_TERM
 region_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
@@ -1823,6 +1844,7 @@ static ErlNifFunc nif_funcs[] = {
 	{ "negotiate", 2, negotiate_nif, 0 },
 	{ "stop_register_ring", 1, stop_register_ring_nif, 0 },
 	{ "post", 3, post_many_nif, 0 },
+	{ "abort_command", 1, abort_command_nif, 0 },
 	{ "post", 4, post_nif, 0 },
 	{ "post_frame", 4, post_frame_many_nif, 0 },
 	{ "post_frame", 5, post_frame_nif, 0 },

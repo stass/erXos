@@ -45,7 +45,11 @@ class ErxDeviceTrbFormTest < Minitest::Test
   # written while HCRST or CNR reads set; the install made straight after the reset, before the
   # driver could master its function; a slot's device context handed over at its first Address
   # Device unzeroed; a disabled slot's DCBAA entry left naming its context; and the entry cleared
-  # at Disable Slot's publication, while the controller still holds the slot, not at its success.
+  # at Disable Slot's publication, while the controller still holds the slot, not at its success. And
+  # the command abort's: a second Command Ring Stopped completion for one abort accepted; one naming
+  # the live command accepted without ending its holding; one accepted on the TRB past a live
+  # command; an aborted Configure Endpoint's bindings ended at its failure; the abort's end leaving
+  # the command ring unzeroed; and the ledger's position left where the abort found it.
   SEEDS = %w[DMA_SEED_DEQUEUE_OTHER_RING DMA_SEED_DROP_MISSING DMA_SEED_CONFIGURE_ADDS_EP0
              DEVICE_TRB_SEED_BURST_UNCHECKED TRB_FORM_SEED_HIGHEST_BUFFER TRB_FORM_SEED_NO_OUT_FILL TRB_FORM_SEED_TAG_AT_FIRST
              TRB_FORM_SEED_NO_REQUEST_CHECK TRB_FORM_SEED_OTHER_POOL TRB_FORM_SEED_ANY_ENDPOINT
@@ -59,7 +63,9 @@ class ErxDeviceTrbFormTest < Minitest::Test
              TRB_FORM_SEED_RESET_RUNNING TRB_FORM_SEED_INSTALL_NOT_READY TRB_FORM_SEED_STARTED_HALTED
              TRB_FORM_SEED_BEGIN_RESUMES TRB_FORM_SEED_BEGIN_WRITES_RESETTING
              TRB_FORM_SEED_INSTALL_UNMASTERED DMA_SEED_SLOT_CONTEXT_UNZEROED TRB_FORM_SEED_SLOT_ENTRY_KEPT
-             TRB_FORM_SEED_SLOT_ENTRY_CLEARED_AT_PUBLICATION].freeze
+             TRB_FORM_SEED_SLOT_ENTRY_CLEARED_AT_PUBLICATION TRB_FORM_SEED_SECOND_RING_STOPPED
+             TRB_FORM_SEED_RING_STOPPED_KEEPS_COMMAND TRB_FORM_SEED_RING_STOPPED_PAST_LIVE
+             DMA_SEED_ABORTED_BINDINGS_END DMA_SEED_RESTART_UNZEROED DMA_SEED_RESTART_POSITION_KEPT].freeze
 
   def test_layout_endpoints_posts_and_releases
     output, status = run_harness

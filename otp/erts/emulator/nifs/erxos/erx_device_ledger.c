@@ -53,6 +53,16 @@
 #else
 #define SEED_RETIRE_NOTHING	false
 #endif
+#ifdef ERX_DMA_SEED_ABORTED_BINDINGS_END
+#define SEED_ABORTED_BINDINGS_END	true
+#else
+#define SEED_ABORTED_BINDINGS_END	false
+#endif
+#ifdef ERX_DMA_SEED_RESTART_POSITION_KEPT
+#define SEED_RESTART_POSITION_KEPT	true
+#else
+#define SEED_RESTART_POSITION_KEPT	false
+#endif
 #ifdef ERX_DMA_SEED_KEEP_FAILED_BINDING
 #define SEED_KEEP_FAILED_BINDING	true
 #else
@@ -1245,7 +1255,7 @@ retire(erx_dma_ledger_t *ledger, uint32_t table, erx_dma_place_t retired[ERX_DMA
 
 bool
 erx_dma_ledger_complete_command(erx_dma_ledger_t *ledger, uint32_t reports, erx_dma_found_t found, bool success,
-    erx_dma_place_t retired[ERX_DMA_HOLDINGS_MAX], uint32_t *retired_count)
+    bool keeps, erx_dma_place_t retired[ERX_DMA_HOLDINGS_MAX], uint32_t *retired_count)
 {
 	const erx_dma_found_t live = erx_dma_ledger_command(ledger);
 	erx_dma_holding_t command;
@@ -1264,7 +1274,7 @@ erx_dma_ledger_complete_command(erx_dma_ledger_t *ledger, uint32_t reports, erx_
 
 		/* Its endpoints were closed since its publication, so its own rings hold nothing. */
 		if (!success) {
-			if (own && rule->failure_keeps && !SEED_FAILED_ADDRESS_UNBINDS)
+			if (own && ((rule->failure_keeps && !SEED_FAILED_ADDRESS_UNBINDS) || (keeps && !SEED_ABORTED_BINDINGS_END)))
 				ledger->states[table] = ERX_DMA_ENDPOINT_DISABLED;
 			else if (own && !SEED_KEEP_FAILED_BINDING)
 				unbind(ledger, table);
@@ -1290,6 +1300,17 @@ erx_dma_ledger_complete_command(erx_dma_ledger_t *ledger, uint32_t reports, erx_
 			break;
 		}
 	}
+	return (true);
+}
+
+bool
+erx_dma_ledger_rewind(erx_dma_ledger_t *ledger, uint32_t table)
+{
+	if (table >= ledger->layout.table_count || !takes_commands(&ledger->layout, table) ||
+	    erx_dma_ledger_holdings_on(ledger, table) != 0)
+		return (false);
+	if (!SEED_RESTART_POSITION_KEPT)
+		ledger->positions[table] = (erx_dma_position_t){ .index = 0, .lap = 0 };
 	return (true);
 }
 

@@ -57,8 +57,8 @@
 -export([open/1, elements/2, config_read/4, config_write/5]).
 -export([read/2, write/3, read_field/3, write_field/4, field/4, read_fifo/4, write_fifo/3, command/2]).
 -export([irq_bind/2, irq_bind_owner/2, irq_holder/2, irq_ack/2]).
--export([queue_create/4, negotiate/2, stop_register_ring/1, post/3, post/4, post_frame/4, post_frame/5,
-         complete/2, queue_state/2, region/3, framebuffer/0]).
+-export([queue_create/4, negotiate/2, stop_register_ring/1, abort_command/1, post/3, post/4, post_frame/4,
+         post_frame/5, complete/2, queue_state/2, region/3, framebuffer/0]).
 -export([stand_in_fire/2, stand_in_used/3, stand_in_transmitted/1, stand_in_receive/2]).
 
 -export_type([device/0, register_name/0, spec/0, queue/0, region/0, framebuffer/0, segment/0, frame/0]).
@@ -284,6 +284,19 @@ negotiate(_Dev, _Wanted) ->
 %% `{error, enotsup}` for a device that is not GENET.
 -spec stop_register_ring(device()) -> ok | {error, atom() | {status, integer()}}.
 stop_register_ring(_Dev) ->
+    erlang:nif_error(undef).
+
+%% One step of an xHCI controller's command abort (docs/design-usb.md, "Aborting a command"),
+%% called again every `xhci_poll_ms` while it answers `{error, ebusy}`: the first call writes
+%% CRCR.CA, and every call answers ebusy until the abort's Command Ring Stopped completion has
+%% been consumed by complete/2 and CRCR.CRR reads clear; then the command ring is zeroed and
+%% restarts at its first TRB, `ok`, and the TRB form takes commands again. post/4 answers a
+%% command `{error, full}` until then. `{error, broken}` when CRR reads clear with a command in
+%% flight and no abort asked, the form broken until negotiate/2; `{error, einval}` with no
+%% command in flight and no abort unfinished; `{error, enotsup}` for a device that is not an
+%% xHCI controller.
+-spec abort_command(device()) -> ok | {error, atom() | {status, integer()}}.
+abort_command(_Dev) ->
     erlang:nif_error(undef).
 
 %% The device's region Index (docs/design-runtime.md, "Regions"): Bytes rounded up to whole
