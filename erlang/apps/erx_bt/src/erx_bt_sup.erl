@@ -12,12 +12,13 @@ asks it for the address. Every child is temporary and `significant` and the supe
 `auto_shutdown` is `any_significant`, so the end of any of them ends `erx_bt_sup` and so
 the domain, and every facet and every grant of the control tree with the mints: no
 handler stays attached to a registry that has forgotten it, no grant serves from a
-window process that has ended, and none needs telling. The group restarts itself, at
-most 5 times in 60 s; a group that gives up ends the domain, which the domain service
-restarts within its row's intensity, and is never restarted here under OTP's default
-intensity. A group's own restart, the one a radio peer's traffic can cause beyond its
-own link, leaves the store, its address, the handlers' attachments and the pairing
-wait alone.
+window process that has ended, and none needs telling. The controller group restarts
+itself at the pace of its hold for as long as the controller fails (`erx_bt_host_sup`),
+so its own end is a start that fails at every attempt, which ends the domain, whose next
+start the domain service paces (docs/design-recovery.md, "Restarts are paced"). No child
+is ever restarted here, so the supervisor's intensity never comes into play. A group's
+own restart, the one a radio peer's traffic can cause beyond its own link, leaves the
+store, its address, the handlers' attachments and the pairing wait alone.
 
 The incarnation's counters (erx_bt_counters) are made in init/1, before the first child
 starts, and kept by this process, whose end ends the domain.

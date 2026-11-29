@@ -233,6 +233,18 @@ limit bt_patch_download_minidriver u16 0xfc2e
 # supervision timeout, 32 s, plus one longest connection interval, 4 s (Vol 4 Part E,
 # 7.7.65.1), so a termination already under way has ended by then.
 limit bt_disconnect_timeout_ms u32 45000
+# The idle probe (docs/design-recovery.md, the Bluetooth table): a ready core with no
+# command outstanding for this long sends one that only reads, under
+# bt_command_timeout_ms, so a controller that dies while only advertising is noticed
+# within the two.
+limit bt_probe_interval_ms u32 5000
+# The least each process of the controller group lives once its start has returned,
+# whatever ends it but the group's own stop, so a controller that fails at every
+# bring-up restarts the group at most once per hold; erx_bt_host_sup counts restarts
+# over bt_group_restart_period_s, its intensity the most starts a hold apart that fit in
+# it (docs/design-recovery.md, "A driver lives at least its hold").
+limit bt_controller_hold_ms u32 1000
+limit bt_group_restart_period_s u32 60
 
 # The host's side of the LE-U link (docs/design-bluetooth.md, "Links: the fixed channels").
 # An ACL packet's Packet_Boundary_Flag (Vol 4 Part E, 5.4.2): the host starts a frame it

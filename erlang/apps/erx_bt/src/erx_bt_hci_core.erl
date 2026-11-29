@@ -19,7 +19,16 @@ distinct from the first ones, so the bring-up patches at most once.
 **The slot** holds the one thing a deadline guards, with that deadline, so a bring-up
 wait and a command are never both active and leaving a state drops its deadline:
 
-- `idle`: nothing, and no deadline;
+- `idle`: nothing, and no deadline, in the bring-up only;
+- `{quiet, ProbeAt}`: ready, with nothing outstanding since `bt_probe_interval_ms` before
+  `ProbeAt`. At `ProbeAt` the idle probe (docs/design-recovery.md, the Bluetooth table)
+  is asked: Read Local Version Information, a command that only reads, due after every
+  other command and sent as any command is, so a controller that dies while the core
+  only advertises stops the core at the probe's command deadline as at any other, and
+  so does a probe it fails. Any command's answer starts a new interval; a due slot
+  whose command stops being due turns quiet with the deadline it fell due with, so
+  traffic cannot put the probe off. A taken disconnect is outstanding too: its own
+  deadline guards the controller, and the probe's waits until its Disconnection Complete;
 - `{line_reset, Deadline}`: the line is being reset, until `line_ready`; the process
   does not wait on the reset, so its deadline can pass while the line service holds it;
 - `{wait, Deadline}`: a bring-up wait, which ends when its deadline passes;
@@ -162,8 +171,9 @@ slice): this core sends what it is given.
     manufacturer :: none | 0..16#FFFF,
     plan :: [step()],                          % the bring-up steps left; [] once ready
     stage = bringup :: bringup | ready,
-    slot = idle :: idle | {line_reset, time()} | {wait, time()} | {due, time()}  % moduledoc
+    slot = idle :: idle | {quiet, time()} | {line_reset, time()} | {wait, time()} | {due, time()}  % moduledoc
                  | {sent, Label :: term(), erx_hci:command(), Opcode :: 0..16#FFFF, time()},
+    probe = false :: boolean(),                % the idle probe asked and not yet taken
     allowed = 1 :: byte(),                     % Num_HCI_Command_Packets
     writer = idle :: idle | busy,
     out = [] :: [{handle(), binary()}],        % ACL packets for the writer, in order, each with its handle
@@ -250,14 +260,17 @@ next_deadline(Core) ->
 %% Every deadline the state holds, each with what it guards: the slot's, if it holds one,
 %% and each taken disconnect's.
 deadlines(#core{slot = Slot, disconnects = Disconnects}) ->
-    [{slot, Deadline} || Deadline <- slot_deadline(Slot)] ++
-        [{{disconnect, Handle}, Deadline} || {Handle, {taken, Deadline}} <- Disconnects].
+    Taken = [{{disconnect, Handle}, Deadline} || {Handle, {taken, Deadline}} <- Disconnects],
+    [{slot, Deadline} || Deadline <- slot_deadline(Slot, Taken)] ++ Taken.
 
-slot_deadline(idle) -> [];
-slot_deadline({line_reset, Deadline}) -> [Deadline];
-slot_deadline({wait, Deadline}) -> [Deadline];
-slot_deadline({due, Deadline}) -> [Deadline];
-slot_deadline({sent, _Label, _Command, _Opcode, Deadline}) -> [Deadline].
+%% The quiet slot's probe waits while a taken disconnect's deadline guards the controller.
+slot_deadline(idle, _Taken) -> [];
+slot_deadline({quiet, ProbeAt}, []) -> [ProbeAt];
+slot_deadline({quiet, _ProbeAt}, _Taken) -> [];
+slot_deadline({line_reset, Deadline}, _Taken) -> [Deadline];
+slot_deadline({wait, Deadline}, _Taken) -> [Deadline];
+slot_deadline({due, Deadline}, _Taken) -> [Deadline];
+slot_deadline({sent, _Label, _Command, _Opcode, Deadline}, _Taken) -> [Deadline].
 
 input(start, Now, #core{plan = [line_reset | Plan], slot = idle} = Core) ->
     {[line_reset], Core#core{plan = Plan, slot = {line_reset, Now + ?ERX_BT_LINE_RESET_TIMEOUT_MS}}};
@@ -282,6 +295,9 @@ expired(slot, _Now, #core{slot = {line_reset, _}}) ->
     stop(line_reset_timeout);
 expired(slot, _Now, #core{slot = {wait, _}} = Core) ->
     {[], Core#core{slot = idle}};
+%% Nothing outstanding for the probe interval: the probe falls due (command/2).
+expired(slot, _Now, #core{slot = {quiet, _}} = Core) ->
+    {[], Core#core{probe = true}};
 %% A due slot outlives its command only while the line could take none (command/2), so
 %% with none due then, no command was written through the whole deadline.
 expired(slot, Now, #core{slot = {due, _}} = Core) ->
@@ -574,7 +590,7 @@ next_step(_Now, Core) ->
 %% reply removed). Only feed/2 keeps that state; the other callers ask only whether a
 %% command is due. In the bring-up, its next step; once ready, the first disconnect asked
 %% for and not yet taken, else the first Long Term Key reply, else new advertising data,
-%% else advertising while connections are below the limit.
+%% else advertising while connections are below the limit, else the idle probe.
 due(_Now, #core{stage = bringup, plan = [{command, Label, Command} | Plan]} = Core) ->
     {Label, Command, Core#core{plan = Plan}};
 due(Now, #core{stage = ready, disconnects = Disconnects} = Core) ->
@@ -607,26 +623,39 @@ advertising_data(#core{advertising_data = Data} = Core) ->
 
 advertise(#core{advertising = false, links = Links, limit = Limit} = Core) when map_size(Links) < Limit ->
     {advertise, {le_set_advertising_enable, true}, Core};
-advertise(_Core) ->
-    none.
+advertise(Core) ->
+    probe(Core).
+
+probe(#core{probe = true} = Core) -> {probe, read_local_version, Core#core{probe = false}};
+probe(_Core) -> none.
 
 %% The slot, when free or due: a command falling due starts its deadline, which runs
 %% until the command is sent, or until the line would take a command and none is due,
 %% when the slot empties and the deadline goes with it. While the line takes none, a
 %% command that stops being due and falls due again keeps the deadline it first fell due
 %% with, so connections that come and go cannot hold off a controller that allows none.
+%% A ready core's free slot is quiet: its probe interval starts at an answer, and a due
+%% slot that empties keeps its deadline for the probe.
 command(Now, #core{slot = idle} = Core) ->
-    case due(Now, Core) of
-        none -> {[], Core};
-        _ -> {[], Core#core{slot = {due, Now + ?ERX_BT_COMMAND_TIMEOUT_MS}}}
-    end;
-command(Now, #core{slot = {due, _}} = Core) ->
+    fall_due(Now, quiet(Now, Core));
+command(Now, #core{slot = {quiet, _}} = Core) ->
+    fall_due(Now, Core);
+command(Now, #core{slot = {due, Deadline}} = Core) ->
     case due(Now, Core) =:= none andalso line_takes_command(Core) of
-        true -> {[], Core#core{slot = idle}};
+        true -> {[], Core#core{slot = {quiet, Deadline}}};
         false -> {[], Core}
     end;
 command(_Now, Core) ->
     {[], Core}.
+
+fall_due(Now, Core) ->
+    case due(Now, Core) of
+        none -> {[], Core};
+        _ -> {[], Core#core{slot = {due, Now + ?ERX_BT_COMMAND_TIMEOUT_MS}}}
+    end.
+
+quiet(Now, #core{stage = ready} = Core) -> Core#core{slot = {quiet, Now + ?ERX_BT_PROBE_INTERVAL_MS}};
+quiet(_Now, Core) -> Core#core{slot = idle}.
 
 %% Whether the line takes a command now: the writer is idle and the controller allows one.
 line_takes_command(#core{writer = Writer, allowed = Allowed}) -> Writer =:= idle andalso Allowed > 0.

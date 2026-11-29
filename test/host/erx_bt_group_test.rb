@@ -19,6 +19,7 @@ class ErxBtGroupTest < Minitest::Test
   HOST_BYTES = { 'erlang/apps/erx/src/erx_bytes.erl' => 'test/erlang/host_bytes/erx_bytes.erl' }.freeze
   DEADLINE_SECONDS = '120'
   RX = 'erlang/apps/erx_bt/src/erx_bt_line_rx.erl'
+  TX = 'erlang/apps/erx_bt/src/erx_bt_line_tx.erl'
   HCI = 'erlang/apps/erx_bt/src/erx_bt_hci.erl'
   CORE = 'erlang/apps/erx_bt/src/erx_bt_hci_core.erl'
 
@@ -37,8 +38,8 @@ class ErxBtGroupTest < Minitest::Test
              catching_case: 'counts_survive_the_controller_and_the_link_test'),
     Seed.new(fault: 'the reader reading at its start, so its read meets the reset',
              module_path: RX,
-             anchor: '{ok, Data} -> {ok, Data};',
-             replacement: '{ok, Data} -> self() ! {read, self()}, {ok, Data};',
+             anchor: '{ok, Data} -> {ok, #{data => Data, started => erx_driver_hold:started()}};',
+             replacement: '{ok, Data} -> self() ! {read, self()}, {ok, #{data => Data, started => erx_driver_hold:started()}};',
              catching_case: 'group_reaches_ready_and_keeps_the_address_test'),
     Seed.new(fault: 'the controller process making the address itself, so it changes across the restart',
              module_path: HCI,
@@ -64,7 +65,24 @@ class ErxBtGroupTest < Minitest::Test
              module_path: 'erlang/apps/erx_bt/src/erx_bt_store.erl',
              anchor: 'case erx_smp_crypto:static_random(Address) of',
              replacement: 'case erx_smp_crypto:static_random(<<2#11:2, 1:46>>) of',
-             catching_case: 'static_addresses_test')
+             catching_case: 'static_addresses_test'),
+    # docs/design-recovery.md, "A driver lives at least its hold": the Bluetooth table's
+    # controller row, its rung the group's restart, held.
+    Seed.new(fault: "the writer's hold removed, so a reset that fails at once spends the group's intensity",
+             module_path: TX,
+             anchor: "terminate(_Reason, \#{started := Started}) ->\n    erx_driver_hold:wait(Started, ?ERX_BT_CONTROLLER_HOLD_MS).",
+             replacement: "terminate(_Reason, _Writer) ->\n    ok.",
+             catching_case: 'a_failing_reset_restarts_the_group_once_per_hold_test_'),
+    Seed.new(fault: "the group's intensity not derived from the hold, so a held controller is given up",
+             module_path: 'erlang/apps/erx_bt/src/erx_bt_host_sup.erl',
+             anchor: 'intensity => erx_driver_hold:starts_within(Period, ?ERX_BT_CONTROLLER_HOLD_MS)},',
+             replacement: 'intensity => 5},',
+             catching_case: 'a_failing_reset_restarts_the_group_once_per_hold_test_'),
+    Seed.new(fault: "the controller process's hold removed, so garbage from the controller spends the group's intensity",
+             module_path: HCI,
+             anchor: "terminate(_Reason, #hci{started = Started}) ->\n    erx_driver_hold:wait(Started, ?ERX_BT_CONTROLLER_HOLD_MS).",
+             replacement: "terminate(_Reason, _State) ->\n    ok.",
+             catching_case: 'garbage_from_the_controller_restarts_the_group_at_its_pace_test_')
   ].freeze
 
   def test_group_cases_pass_under_eunit

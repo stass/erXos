@@ -469,18 +469,19 @@ whole domain, and every handler in an app's session stops
 with its facet and attaches again, rather than staying attached to a
 registry that has forgotten it. The
 group, `erx_bt_host_sup`, is
-`one_for_all`, at most five restarts in 60 seconds, over the link
+`one_for_all`, each process held a second before an end of its own, over the link
 supervisor, the line's reader and writer, and the controller process,
 so all four always belong to one run of the core. Links are temporary
 children, never restarted: a link that ends is a disconnection.
 
 | What fails | What ends | What the next state is |
 | --- | --- | --- |
-| a malformed or unanswered exchange with the controller, or a failed read, write or `reset` of the line | the controller group | the line reset, the controller reset, a fresh bring-up |
+| a malformed or unanswered exchange with the controller, or a failed read, write or `reset` of the line | the controller group | the line reset, the controller reset, a fresh bring-up, at most once per one-second hold, for as long as the controller fails |
+| a controller that dies while the stack only advertises | the controller group, at the idle probe: a read-only command sent once nothing has been outstanding for five seconds, unanswered | as above |
 | a link process crashes | that link | the core disconnects its handle with reason Remote User Terminated Connection; the phone may reconnect |
 | a late request from a link that has gone | nothing | the core ignores it |
 | storage that did not answer the store's start, which waited for its grant up to five seconds | nothing at first: the store runs without bonds and refuses pairing | the store reads again at each installation of a grant and on a paced timer, from half a second doubling to 30 seconds; the first read storage answers ends the store and so the domain, whose restart reads the bonds and the address in one bring-up |
-| more than five group restarts in 60 seconds | the group, and with it `erx_bt_sup` and the domain | the domain service restarts the domain within its row's intensity |
+| a group start that fails at every attempt, past the intensity its hold gives | the group, a significant child, so `erx_bt_sup` and the domain | the domain service starts the domain again at its own pace |
 
 A restart costs one bring-up without advertising, and every
 connection. The alternative is a case for each half-finished state a

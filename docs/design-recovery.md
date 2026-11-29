@@ -753,13 +753,21 @@ The gaps between the code and this model, by stack:
   retried. Each window is bound to the device process it first reached
   and answers `eio` once that process ends
   ([design-storage.md](design-storage.md#read-write-storage)).
-* **Bluetooth.** Deadlines are in state (`erx_bt_hci_core.erl:14-30`);
-  the controller group restarts with a power cycle, 5 in 60 s
-  (`erx_bt_host_sup.erl:36`); the store waits for its grant at start and,
-  `unknown` because storage did not answer, reads again at each
-  installation and paced, and ends the domain at the first answer
-  (`erx_bt_store.erl`, `recover/2`). No idle probe: the core's
-  `idle` slot has no deadline (`erx_bt_hci_core.erl:22`).
+* **Bluetooth.** As the model, except as follows: deadlines are in state, a ready core's
+  free slot is quiet with the idle probe's deadline
+  (`erx_bt_hci_core.erl`), the controller group's processes live their
+  hold, `bt_controller_hold_ms`, and the group's intensity is derived from
+  it (`erx_bt_host_sup.erl`), and the group is a significant child of
+  `erx_bt_sup`, so only a start that fails at every attempt ends the
+  domain; the store waits for its grant at start and, `unknown` because
+  storage did not answer, reads again at each installation and paced, and
+  ends the domain at the first answer (`erx_bt_store.erl`, `recover/2`).
+  The rung-to-fault-to-seed table is in
+  `test/erlang/erx_bt_group_tests.erl`. Missing: the `line_silent` relay
+  and its QEMU cell; a final verdict (`patch_for_other_controller`, the
+  boot's failed power notification) that ends the ladder rather than
+  restarting once per hold; and the cases' checks of the rung in the
+  inspection record, its log line and the clients reattached.
 * **Networking.** As the model, except two points: no transmit watchdog
   in `erx_genet.erl` or `erx_genet_core.erl`, and a transport whose
   `init` fails is not held (`erx_net_driver.erl:38-40`), so a medium

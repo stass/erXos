@@ -27,13 +27,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   registry first, so a running stack answers, but a facet asked before `erx_bt_sup` starts, or after
   its registry ends and before the domain does, still answers `unavailable`.
   Retry an `unavailable` attach, paced, until the facet's end.
-* [Medium] Bluetooth, `erx_bt_line_tx` and `erx_bt_host_sup` (`erlang/apps/erx_bt/src/`): the line's
-  writer ends at its first failed write of `data` or `ctl` within milliseconds of its start, and nothing
-  holds it, so a controller that never answers, as on QEMU's `raspi4b` model, which has no Bluetooth chip
-  behind UART0, spends the host group's 5 restarts in 60 s in about half a second and ends the domain at
-  each start. docs/design-recovery.md, "A driver lives at least its hold" and the Bluetooth table, asks
-  for the group's restart to be held; give the controller group a hold, as `erx_net_driver` has, and
-  derive the supervisor's intensity from it.
 * [Medium] bleuart, `erx_bleuart` (`erlang/apps/erx_bleuart/src/erx_bleuart.erl:10-12`) and the start
   rows (`erlang/apps/erx_starter/src/erx_starter_row.erl:29-33`): `erx_gatt_serial`'s attach answered
   `unavailable` while the Bluetooth domain restarts ends `nus`'s handler, which ends the permanent
@@ -324,14 +317,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   buffer empty, but not flush answers or the order of writes and resets, which only hand-picked cases cover; the reset waits for the old driver through the link the start makes rather
   than a monitor it takes; a driver's start runs inside the keeper's step, so it blocks the keeper while it programs
   the UART; and the heap bound's slack (`start_link/2`) is a round number, not derived from the grant's largest write.
-* [Medium] bluetooth, `erx_bt_sup`'s restart intensity (`erlang/apps/erx_bt/src/erx_bt_sup.erl`;
-  docs/design-bluetooth.md "Concurrency" and "Failure handling"): the design gives none, so OTP's default of
-  one restart in 5 s applies; a controller group that exhausts its own 5 restarts in 60 s about every 30 s is
-  restarted by `erx_bt_sup` each time, and the domain never ends as the failure table says. On the Raspberry Pi 4's
-  development boot a controller that never answers is reset and power-cycled without end, two firmware requests
-  each time on the device service's one worker, and a line tree's restart leaves `/line` answering `eio` until
-  the next boot, since only a new grant recovers it. Making the group
-  `significant` with `auto_shutdown => any_significant`, or a chosen intensity, settles it in the design first.
+* [Medium] bluetooth, final verdicts in the controller group (`erlang/apps/erx_bt/src/erx_bt_hci_core.erl`,
+  `erx_bt_host_sup.erl`; docs/design-recovery.md "What ends a ladder"): the group restarts once per hold for as long
+  as its bring-up fails, so a verdict that can never change, `patch_for_other_controller` or the boot's failed power
+  notification, power-cycles the controller and asks the device service for firmware about once a second without end,
+  where the recovery model ends the ladder and shows the verdict. design-bluetooth.md's failure rows for them still
+  say the domain ends at its intensity. Settle in the design which stops are verdicts and what shows them.
+* [Medium] bluetooth, the controller group's recovery cases (`test/erlang/erx_bt_hci_tests.erl`,
+  `erx_bt_group_tests.erl`): the explored case lets the idle probe fall due only with no link live and makes no
+  connection after it, so the probe never meets a live link there (the sent slot at LE Connection Complete, a queued
+  disconnect or Long Term Key reply), and design-bluetooth.md's verification row for the exploration does not name the
+  probe; the probe's deadline withheld while a disconnect is taken (`erx_bt_hci_core.erl`, `slot_deadline/2`) exists
+  only to keep that walk finite, slows detection to `bt_disconnect_timeout_ms` and has no case or seed: drop it with a
+  smaller explored configuration for the probe with links; the reader's hold (`erx_bt_line_rx.erl`) has no case or
+  seeded fault (a model `data` read answering `eio` outside a reset); and "a due slot that empties keeps its deadline"
+  has no seed.
 * [High] bluetooth, the `ble` facet's side in other domains (docs/design-bluetooth.md "The `ble` facet",
   "Declarations: `abi/gatt`"): `erx_ble_facet` admits a grantee's operations and forwards them to the registry,
   and the Bluetooth suite's echo domain uses it for `nus`. Whether the

@@ -11,26 +11,34 @@
 %%     model is made with `ctl => eio`; the receive buffer is emptied before the answer;
 %%   * `data`: a read waits while nothing is buffered and answers everything buffered; a
 %%     read waiting at a reset, or made during one, answers `{error, eio}`.
-%% The controller behind `data` answers every command well (Command Complete with the
-%% return parameters a sound controller gives; Disconnect with Command Status and then
-%% Disconnection Complete), and the test adds bytes from it with inject/2. Every reset,
-%% read and write is kept in order in a log the test reads with log/1.
+%% The controller behind `data` answers as its mode says, which the model is made with
+%% (`answers`, default `good`) and the test changes with answers/2 (docs/design-recovery.md,
+%% "Four places to inject", the Bluetooth line's stand-in):
+%%   * `good`: every command well (Command Complete with the return parameters a sound
+%%     controller gives; Disconnect with Command Status and then Disconnection Complete);
+%%   * `silent`: no command at all, as a controller that has died;
+%%   * `garbage`: every command with a byte no H4 packet starts with.
+%% The test adds bytes from it with inject/2. Every reset, refused reset, read and write is
+%% kept in order in a log the test reads with log/1.
 -module(erx_bt_line_model).
 
--export([start/1, open/1, inject/2, log/1, stop/1]).
+-export([start/1, open/1, inject/2, answers/2, log/1, stop/1]).
 
 -record(model, {
     delay :: non_neg_integer() | eio,          % ctl's answer: after Delay ms, or eio
     credits :: pos_integer(),                  % LE Read Buffer Size's count
+    answers :: good | silent | garbage,        % the controller's mode
     rx = <<>> :: binary(),
     read = none :: none | {pid(), term()},     % the read waiting
     resetting = false :: boolean(),
     log = [] :: [term()]                       % newest first
 }).
 
-%% A model with options `ctl` (milliseconds or `eio`, default 20) and `credits` (default 2).
+%% A model with options `ctl` (milliseconds or `eio`, default 20), `credits` (default 2)
+%% and `answers` (default `good`).
 start(Options) ->
-    Model = #model{delay = maps:get(ctl, Options, 20), credits = maps:get(credits, Options, 2)},
+    Model = #model{delay = maps:get(ctl, Options, 20), credits = maps:get(credits, Options, 2),
+                   answers = maps:get(answers, Options, good)},
     spawn(fun() -> loop(Model) end).
 
 %% The group's Open over the model: the file's I/O device, linked to the opener.
@@ -41,6 +49,9 @@ open(Model) ->
     end.
 
 inject(Model, Bytes) -> Model ! {inject, Bytes}, ok.
+
+%% The controller's mode from now on.
+answers(Model, Mode) when Mode =:= good; Mode =:= silent; Mode =:= garbage -> Model ! {answers, Mode}, ok.
 
 log(Model) ->
     Ref = make_ref(),
@@ -68,6 +79,8 @@ loop(Model) ->
         {reset_done, From, ReplyAs} ->
             reply(From, ReplyAs, ok),
             loop(logged(reset_done, Model#model{resetting = false, rx = <<>>}));
+        {answers, Mode} ->
+            loop(Model#model{answers = Mode});
         {inject, Bytes} ->
             loop(deliver(Model#model{rx = <<(Model#model.rx)/binary, Bytes/binary>>}));
         {log, Asker, Ref} ->
@@ -83,7 +96,7 @@ read(From, ReplyAs, Model) ->
 
 reset(From, ReplyAs, #model{delay = eio} = Model) ->
     reply(From, ReplyAs, {error, eio}),
-    Model;
+    logged(reset_refused, Model);
 reset(From, ReplyAs, #model{delay = Delay, read = Read} = Model) ->
     case Read of
         {Reader, ReaderAs} -> reply(Reader, ReaderAs, {error, eio});
@@ -103,6 +116,10 @@ reply(To, ReplyAs, Reply) -> To ! {io_reply, ReplyAs, Reply}.
 logged(Event, #model{log = Log} = Model) -> Model#model{log = [Event | Log]}.
 
 %% The controller: a command's answers go to the receive buffer; an ACL packet is taken.
+answer(<<1, _/binary>>, #model{answers = silent} = Model) ->
+    Model;
+answer(<<1, _/binary>>, #model{answers = garbage} = Model) ->
+    deliver(Model#model{rx = <<(Model#model.rx)/binary, 16#FF>>});
 answer(<<1, 16#0406:16/little, 3, Handle:16/little, _Reason>>, Model) ->
     deliver(Model#model{rx = <<(Model#model.rx)/binary, 4, 16#0F, 4, 0, 1, 16#0406:16/little,
                                4, 16#05, 4, 0, Handle:16/little, 16#16>>});

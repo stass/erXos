@@ -8,6 +8,7 @@
 %% not at all, and checks the core's invariants on every transition.
 -module(erx_bt_hci_tests).
 
+-include("generated/erx_abi.hrl").
 -include_lib("eunit/include/eunit.hrl").
 
 -define(READY_CONFIG(Limit), config(Limit)).
@@ -372,8 +373,9 @@ a_disconnect_is_asked_once_and_a_failure_other_than_gone_or_ending_stops_test() 
 %% was handed to the writer, past the longest supervision timeout, stops, whether the
 %% disconnect was answered Command Disallowed for a connection that is not ending (as
 %% Zephyr's is with no procedure context free) or its Disconnection Complete failed.
-%% Nothing is written before then, and a successful Disconnection Complete drops the
-%% deadline. The deadline counts from the moment the writer takes the disconnect, 1000.
+%% Nothing but the idle probe is written before then, and a successful Disconnection
+%% Complete drops the deadline. The deadline counts from the moment the writer takes the
+%% disconnect, 1000.
 a_disconnect_not_completed_by_its_deadline_stops_test() ->
     {Link, Core} = linked(1, 16#40),
     At = fun(Time, Input, Before) -> erx_bt_hci_core:step(Input, Time, Before) end,
@@ -384,15 +386,14 @@ a_disconnect_not_completed_by_its_deadline_stops_test() ->
     {Succeeded, []} = At(1200, {event, {command_status, 0, 1, 16#0406}}, Written),
     {Failed, []} = At(1300, {event, {disconnection_complete, 16#0C, 16#40, 16#13}}, Succeeded),
     [begin
-         ?assertEqual(46000, erx_bt_hci_core:next_deadline(Refused)),
-         ?assertEqual({Refused, []}, At(45999, expired, Refused)),
-         ?assertMatch({_, [{stop, {disconnect_not_completed, 16#40}}]}, At(46000, expired, Refused))
+         ?assertMatch({_, []}, answering_probes(45999, Refused)),
+         ?assertMatch({_, [{stop, {disconnect_not_completed, 16#40}}]}, answering_probes(46000, Refused))
      end || Refused <- [Disallowed, Failed]],
     {Gone, [{link_down, Link}, {write, <<1, 16#0A, 16#20, 1, 1>>}]} =
         At(2000, {event, {disconnection_complete, 0, 16#40, 16#16}}, Failed),
     {Advertising, []} = At(2100, written, Gone),
     {Quiet, []} = At(2200, {event, complete(16#200A, <<0>>)}, Advertising),
-    ?assertEqual(infinity, erx_bt_hci_core:next_deadline(Quiet)).
+    ?assertEqual(2200 + ?ERX_BT_PROBE_INTERVAL_MS, erx_bt_hci_core:next_deadline(Quiet)).
 
 %% New advertising data (docs/design-bluetooth.md, "Advertising"): written with LE Set
 %% Advertising Data at the next free command slot; two inputs before the slot frees write
@@ -407,7 +408,7 @@ advertising_data_is_written_at_the_next_free_slot_test() ->
     {Answered, Next} = going(answer(Taken, complete(16#2008, <<0>>))),
     ?assertEqual([{write, set_advertising_data(<<2, 1, 7>>)}], Next),
     {Idle, []} = going(answer(element(1, going(step(written, Answered))), complete(16#2008, <<0>>))),
-    ?assertEqual(infinity, erx_bt_hci_core:next_deadline(Idle)),
+    ?assertEqual(?ERX_BT_PROBE_INTERVAL_MS, erx_bt_hci_core:next_deadline(Idle)),
     {BringUp, _} = going(step(start, new(1))),
     {Given, []} = going(step({advertising_data, <<2, 1, 9>>}, BringUp)),
     {Core1, Actions1} = going(step(line_ready, Given)),
@@ -560,7 +561,8 @@ a_command_the_controller_never_allows_stops_on_its_deadline_test() ->
 %% end in turn make the advertising enable due, not due and due again: its deadline runs
 %% from the moment it first fell due through every refill, so the controller process stops
 %% on it, by its label when it is due then and as no command taken when it is not. Only
-%% a controller allowing a command while none is due empties the slot.
+%% a controller allowing a command while none is due empties the slot, which keeps the
+%% deadline as the idle probe's, so the traffic has not put the probe off.
 a_command_due_again_keeps_its_deadline_test() ->
     {_, Core} = connected(1, 16#40),
     At = fun(Now, Event, Before) -> going(erx_bt_hci_core:step({event, Event}, Now, Before)) end,
@@ -574,7 +576,27 @@ a_command_due_again_keeps_its_deadline_test() ->
     ?assertEqual(6000, erx_bt_hci_core:next_deadline(Again)),
     ?assertMatch({_, [{stop, {command_timeout, advertise}}]}, erx_bt_hci_core:step(expired, 6000, Again)),
     {Allowed, []} = At(4000, {command_complete, 1, 0, <<>>}, Full),
-    ?assertEqual(infinity, erx_bt_hci_core:next_deadline(Allowed)).
+    ?assertEqual(6000, erx_bt_hci_core:next_deadline(Allowed)),
+    ?assertMatch({_, [{write, <<1, 16#01, 16#10, 0>>}]}, erx_bt_hci_core:step(expired, 6000, Allowed)).
+
+%% The idle probe (docs/design-recovery.md, the Bluetooth table): a ready core with no
+%% command outstanding for bt_probe_interval_ms writes Read Local Version Information, a
+%% command that only reads, under its command deadline; no answer by then stops the core,
+%% and its answer quiets the core for another interval.
+an_idle_core_probes_the_controller_test() ->
+    {_, Ready} = ready(1),
+    Probe = ?ERX_BT_PROBE_INTERVAL_MS,
+    ?assertEqual(Probe, erx_bt_hci_core:next_deadline(Ready)),
+    ?assertEqual({Ready, []}, erx_bt_hci_core:step(expired, Probe - 1, Ready)),
+    {Sent, [{write, <<1, 16#01, 16#10, 0>>}]} = going(erx_bt_hci_core:step(expired, Probe, Ready)),
+    ?assertEqual(Probe + ?ERX_BT_COMMAND_TIMEOUT_MS, erx_bt_hci_core:next_deadline(Sent)),
+    {Written, []} = going(erx_bt_hci_core:step(written, Probe, Sent)),
+    ?assertMatch({_, [{stop, {command_timeout, probe}}]},
+                 erx_bt_hci_core:step(expired, Probe + ?ERX_BT_COMMAND_TIMEOUT_MS, Written)),
+    ?assertMatch({_, [{stop, {step_failed, probe, _}}]},
+                 erx_bt_hci_core:step({event, complete(16#1001, <<16#1F>>)}, Probe + 10, Written)),
+    {Answered, []} = going(erx_bt_hci_core:step({event, complete(16#1001, version(15))}, Probe + 10, Written)),
+    ?assertEqual(Probe + 10 + Probe, erx_bt_hci_core:next_deadline(Answered)).
 
 %% Number Of Completed Packets passes each live handle's count to its link, named in
 %% full, so the link counts its own share back.
@@ -697,9 +719,11 @@ a_malformed_reply_stops_without_its_key_test() ->
 %% disconnect was asked for since they connected and whether it was written, each live link's identity from its
 %% link_up, the identities of the links gone, and the connections made. The clock starts
 %% at 0 and moves only to the core's deadline, when it passes; only a bring-up wait's
-%% passing leaves the core running, so the clock takes one value more than the waits (at
-%% most three, with the patch's two), and every deadline is one of those values plus a
-%% timeout. A link's identity is new with every connection, so a path makes at most
+%% passing and the idle probe's falling due leave the core running, and a path lets the
+%% probe fall due once, with no link live, and makes no connection after it and ends at
+%% its answer, a deadline passing afterwards only to stop the core, so the
+%% clock takes at most two values more than the waits (four, with the patch's two), and
+%% every deadline is one of those values plus a timeout. A link's identity is new with every connection, so a path makes at most
 %% ?EXPLORE_CONNECTIONS connections on a handle not live, enough for a handle to be given
 %% a new peer while the other handle is live, and the states are finite. From start, at
 %% each state the line, the controller and the clock may: finish the line's reset; take
@@ -724,7 +748,8 @@ a_malformed_reply_stops_without_its_key_test() ->
 %% the limit in force, and at quiescence it is on exactly while connections are below
 %% it.
 -record(world, {core, line = none, writer = idle, command = none, now = 0, asked = #{}, patches = 0,
-                ready = false, names = #{}, gone = [], connections = 0, replied = #{}, replies = false}).
+                ready = false, names = #{}, gone = [], connections = 0, replied = #{}, replies = false,
+                probed = false}).
 
 %% The connections on a handle not live that one path makes.
 -define(EXPLORE_CONNECTIONS, 3).
@@ -754,7 +779,7 @@ explore(Config) ->
                               #{ready => 0, stops => #{}, clocks => #{}, reused => 0}, ?EXPLORE_BUDGET),
     ?assert(maps:get(ready, Stats) > 0),
     ?assert(maps:get(reused, Stats) > 0),
-    ?assert(map_size(maps:get(clocks, Stats)) =< 3),
+    ?assert(map_size(maps:get(clocks, Stats)) =< 4),
     maps:keys(maps:get(stops, Stats)).
 
 walk(Queue, Seen, Stats, Budget) ->
@@ -786,6 +811,9 @@ visit(#world{core = Before, now = Now} = World, Input, {Queue, Seen, Stats}) ->
             ?assertNotMatch({unexpected_request, _}, Reason),
             {Queue, Seen, Stats#{stops := maps:update_with(element(1, tuple(Reason)), fun(N) -> N + 1 end, 1,
                                                           maps:get(stops, Stats))}};
+        {_, _} when element(1, Input) =:= expired, World#world.probed;
+                    element(1, Input) =:= expired, World#world.ready, World#world.names =/= #{} ->
+            {Queue, Seen, Stats};
         {Stepped1, Actions} ->
             Core = acknowledged(Actions, Now, Stepped1),
             check_deadline_kept(Input, World),
@@ -795,7 +823,7 @@ visit(#world{core = Before, now = Now} = World, Input, {Queue, Seen, Stats}) ->
             Next = observe(Actions, (consume(Input, World))#world{core = Core}),
             check(Next),
             Key = key(Next),
-            case sets:is_element(Key, Seen) of
+            case sets:is_element(Key, Seen) orelse probe_answered(World, Next) of
                 true -> {Queue, Seen, Stats};
                 false -> {queue:in(Next, Queue), sets:add_element(Key, Seen), Stats}
             end
@@ -811,12 +839,17 @@ acknowledged(Actions, Now, Core) ->
                    (_, Acc) -> Acc
                 end, Core, Actions).
 
+%% The probe's answer returns the core to a quiet state the walk has explored, but for its
+%% clock: the walk does not go on from there.
+probe_answered(#world{probed = true, command = {16#1001, _}}, #world{command = none}) -> true;
+probe_answered(_Before, _After) -> false.
+
 tuple(Reason) when is_tuple(Reason) -> Reason;
 tuple(Reason) -> {Reason}.
 
 key(#world{core = Core, line = Line, writer = Writer, command = Command, now = Now, asked = Asked,
-           patches = Patches, gone = Gone, replied = Replied}) ->
-    {Core, Line, Writer, Command, Now, Asked, Patches, Gone, Replied}.
+           patches = Patches, gone = Gone, replied = Replied, probed = Probed}) ->
+    {Core, Line, Writer, Command, Now, Asked, Patches, Gone, Replied, Probed}.
 
 count_ready(#world{ready = true}, #{ready := N} = Stats) -> Stats#{ready := N + 1};
 count_ready(_, Stats) -> Stats.
@@ -833,8 +866,18 @@ count_reused(#world{names = Ids, gone = Gone}, #{reused := N} = Stats) ->
 %% not yet written, which a case gives; events with a failed status except Disconnection Complete, the link events
 %% other than Encryption Change, and completions of several handles or of no packet,
 %% none of which the core reads beyond passing it on or ignoring it.
-inputs(#world{core = Core, line = Line, writer = Writer, command = Command, ready = Ready, names = Ids,
-              connections = Connections, replied = Replied, replies = Replies}) ->
+%% Once the probe has fallen due the walk makes no connection: the probe meets links only
+%% through the command slot, which the walk explores with every other command.
+inputs(#world{probed = true} = World) ->
+    [Input || Input <- offered(World), not is_connection(Input)];
+inputs(World) ->
+    offered(World).
+
+is_connection({event, {le_connection_complete, _Handle, _Peer}}) -> true;
+is_connection(_Input) -> false.
+
+offered(#world{core = Core, line = Line, writer = Writer, command = Command, ready = Ready, names = Ids,
+               connections = Connections, replied = Replied, replies = Replies}) ->
     #{links := Links, limit := Limit} = erx_bt_hci_core:facts(Core),
     Deadline = erx_bt_hci_core:next_deadline(Core),
     [line_ready || Line =:= resetting] ++
@@ -919,7 +962,8 @@ consume({request, {Handle, _}, {ltk_reply, Key}}, #world{replied = Replied} = Wo
     World#world{replied = maps:merge(#{Handle => Key}, Replied)};
 consume({event, {disconnection_complete, 0, Handle, _}}, #world{asked = Asked, replied = Replied} = World) ->
     World#world{asked = maps:remove(Handle, Asked), replied = maps:remove(Handle, Replied)};
-consume({expired, Deadline}, World) -> World#world{now = Deadline};
+%% Once ready, the one deadline that leaves the core running is the idle probe's.
+consume({expired, Deadline}, #world{ready = Ready} = World) -> World#world{now = Deadline, probed = Ready};
 consume({event, {command_complete, _, Opcode, _}}, #world{command = {Opcode, _}} = World) -> World#world{command = none};
 consume({event, {command_status, _, _, Opcode}}, #world{command = {Opcode, _}} = World) -> World#world{command = none};
 consume(_, World) -> World.
@@ -1038,15 +1082,16 @@ check_progress(_) ->
 %% With nothing written, in flight or due, a ready core advertises exactly while
 %% connections are below the limit in force. No command is due when a controller
 %% allowing one would be written none: the idle writer takes a due command at once. Then,
-%% the controller allowing one, every deadline left is a live handle's disconnect, so with
-%% no live handle there is none; until then a slot whose command stopped being due keeps
-%% its deadline.
+%% the controller allowing one, every deadline left is a live handle's disconnect or the
+%% idle probe's, so with no live handle there is the probe's alone, within its interval;
+%% until then a slot whose command stopped being due keeps its deadline.
 check_quiescent(#world{ready = true, writer = idle, command = none, core = Core, now = Now}) ->
     #{links := Links, advertising := Advertising, limit := Limit} = erx_bt_hci_core:facts(Core),
     case erx_bt_hci_core:step({event, {command_complete, 1, 0, <<>>}}, Now, Core) of
         {Allowed, []} ->
             ?assertEqual(map_size(Links) < Limit, Advertising),
-            ?assert(map_size(Links) > 0 orelse erx_bt_hci_core:next_deadline(Allowed) =:= infinity);
+            ?assert(map_size(Links) > 0 orelse erx_bt_hci_core:next_deadline(Allowed) =<
+                                                   Now + max(?ERX_BT_PROBE_INTERVAL_MS, ?ERX_BT_COMMAND_TIMEOUT_MS));
         {_, _Due} -> ok
     end;
 check_quiescent(_) ->
@@ -1089,6 +1134,19 @@ config(Limit) ->
       scan_response_data => <<>>, patch => none}.
 
 complete(Opcode, Return) -> {command_complete, 1, Opcode, Return}.
+
+%% Steps `expired` at Time, every idle probe due before then written and answered well at
+%% its deadline.
+answering_probes(Time, Core) ->
+    case erx_bt_hci_core:next_deadline(Core) of
+        Probe when Probe < Time ->
+            {Sent, [{write, <<1, 16#01, 16#10, 0>>}]} = going(erx_bt_hci_core:step(expired, Probe, Core)),
+            {Written, []} = going(erx_bt_hci_core:step(written, Probe, Sent)),
+            {Answered, []} = going(erx_bt_hci_core:step({event, complete(16#1001, version(15))}, Probe, Written)),
+            answering_probes(Time, Answered);
+        _ ->
+            erx_bt_hci_core:step(expired, Time, Core)
+    end.
 
 version(Company) -> <<0, 9, 0, 0, 9, Company:16/little, 0, 0>>.
 

@@ -5,6 +5,21 @@
 %% controller group's row, the link's backlog through the group and the identity
 %% address's), over erx_bt_line_model, the real store and no GATT table, and of erx_bt_adv. test/host/erx_bt_group_test.rb runs them on
 %% stock's emulator, with erx_bytes's host stand-in, and seeds the rows' faults.
+%%
+%% The Bluetooth ladder (docs/design-recovery.md, the Bluetooth table, and "Order of
+%% work"): each rung, deadline and bound, the fault that triggers it, where it is
+%% injected and the seed that removes it (test/host/erx_bt_hci_test.rb and
+%% erx_bt_group_test.rb hold the seeds).
+%%   rung or bound                  fault                       layer: case                                      seed
+%%   command deadline               a command not answered      1: a_command_the_controller_never_allows_...     the deadline armed only once the controller allows the command
+%%   line reset deadline            ctl never answers           1: a_line_reset_that_never_ends_stops_test       the line's reset under no deadline
+%%   disconnect deadline            no Disconnection Complete   1: a_disconnect_not_completed_by_its_deadline_.. the taken deadline never armed
+%%   idle probe                     controller silent at ready  1: an_idle_core_probes_the_controller_test       the idle probe removed
+%%                                                              2: a_silent_controller_is_noticed_by_the_probe_  (the core's seed)
+%%   the group's hold               ctl answers eio at once     2: a_failing_reset_restarts_the_group_once_..    the writer's hold removed
+%%                                  garbage from the controller 2: garbage_from_the_controller_restarts_the_...  the controller process's hold removed
+%%   the group's intensity          ctl answers eio at once     2: a_failing_reset_restarts_the_group_once_..    the intensity not derived from the hold
+%%   QEMU: line_silent              the relay stops forwarding  3: the bluetooth suite's cell, to write          the idle probe removed
 -module(erx_bt_group_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -130,19 +145,63 @@ a_link_held_at_its_start_is_cut_at_its_backlog_test() ->
         end)
     end).
 
-%% A ctl that answers eio ends the writer at every start, so the group ends at its
-%% intensity.
-a_failing_reset_ends_the_group_test() ->
-    with_store(fun() ->
-        Model = erx_bt_line_model:start(#{ctl => eio}),
-        {ok, Group} = erx_bt_host_sup:start_link(erx_bt_line_model:open(Model)),
-        unlink(Group),
-        Monitor = monitor(process, Group),
-        receive {'DOWN', Monitor, process, Group, Reason} -> ?assertEqual(shutdown, Reason)
-        after ?WAIT_MS -> error(group_not_ended)
-        end,
-        erx_bt_line_model:stop(Model)
-    end).
+%% A ctl that answers eio ends the writer at every start (docs/design-recovery.md, "A
+%% driver lives at least its hold"): the writer lives its hold first, so the group starts
+%% at most once per hold, and the group's intensity, derived from the hold, never gives
+%% up; over seven and a half holds the group is still up and has reset the line eight
+%% times at the most.
+a_failing_reset_restarts_the_group_once_per_hold_test_() ->
+    {timeout, 30, fun() ->
+        with_store(fun() ->
+            Model = erx_bt_line_model:start(#{ctl => eio}),
+            {ok, Group} = erx_bt_host_sup:start_link(erx_bt_line_model:open(Model)),
+            unlink(Group),
+            timer:sleep(7 * ?ERX_BT_CONTROLLER_HOLD_MS + ?ERX_BT_CONTROLLER_HOLD_MS div 2),
+            Refused = length([E || reset_refused = E <- erx_bt_line_model:log(Model)]),
+            ?assert(is_process_alive(Group)),
+            ?assert(Refused >= 6),
+            ?assert(Refused =< 8),
+            end_group(Group),
+            erx_bt_line_model:stop(Model)
+        end)
+    end}.
+
+%% A controller that dies while the group is ready and only advertising
+%% (docs/design-recovery.md, the Bluetooth table): once nothing has been outstanding for
+%% the probe interval the probe, Read Local Version Information, is written; it meets no
+%% answer, so at its deadline the controller process stops and the group starts again,
+%% which reaches ready once the controller answers.
+a_silent_controller_is_noticed_by_the_probe_test_() ->
+    {timeout, 60, fun() ->
+        with_group(#{}, fun(Model) ->
+            await(fun() -> lists:member({write, <<1, 16#200A:16/little, 1, 1>>}, erx_bt_line_model:log(Model)) end),
+            erx_bt_line_model:answers(Model, silent),
+            Probes = fun() -> [W || {write, <<1, 16#1001:16/little, 0>> = W} <- erx_bt_line_model:log(Model)] end,
+            %% The bring-up wrote the same command once, to identify the controller.
+            await_within(?ERX_BT_PROBE_INTERVAL_MS + 1000, fun() -> length(Probes()) =:= 2 end),
+            erx_bt_line_model:answers(Model, good),
+            await_within(?ERX_BT_COMMAND_TIMEOUT_MS + ?ERX_BT_CONTROLLER_HOLD_MS + 1000,
+                         fun() -> resets(Model) =:= 2 end),
+            await(fun is_ready/0)
+        end)
+    end}.
+
+%% A controller that answers garbage: the controller process stops at the first byte no
+%% H4 packet starts with, every bring-up meets the same, and the group starts again once
+%% per hold without giving up; it is ready again once the controller answers well.
+garbage_from_the_controller_restarts_the_group_at_its_pace_test_() ->
+    {timeout, 30, fun() ->
+        with_group(#{}, fun(Model) ->
+            erx_bt_line_model:answers(Model, garbage),
+            erx_bt_line_model:inject(Model, <<16#FF>>),
+            timer:sleep(3 * ?ERX_BT_CONTROLLER_HOLD_MS + ?ERX_BT_CONTROLLER_HOLD_MS div 2),
+            Resets = resets(Model),
+            ?assert(Resets >= 3),
+            ?assert(Resets =< 5),
+            erx_bt_line_model:answers(Model, good),
+            await_within(2 * ?ERX_BT_CONTROLLER_HOLD_MS + 1000, fun is_ready/0)
+        end)
+    end}.
 
 %% Ending the group leaves none of its registered processes behind: the helper returns
 %% only once the supervisor, the link supervisor, the line's reader and writer and the
@@ -330,6 +389,11 @@ disconnect(Handle, Reason) -> <<1, 16#0406:16/little, 3, Handle:16/little, Reaso
 acl_writes(Model) -> length([W || {write, <<2, _/binary>> = W} <- erx_bt_line_model:log(Model)]).
 
 await(Done) -> await(Done, ?WAIT_MS div 10).
+
+await_within(Milliseconds, Done) -> await(Done, Milliseconds div 10).
+
+%% The line resets the model has answered or begun, one per start of the group.
+resets(Model) -> length([reset || reset <- erx_bt_line_model:log(Model)]).
 
 await(_Done, 0) -> error(timeout);
 await(Done, Tries) ->

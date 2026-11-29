@@ -31,13 +31,18 @@ ends it, and the group's restart resets the line and the controller.
   and every link is in the group, which ends with the core.
 - **Time.** One wake-up timer, at the core's deadline, is only a hint: `expired` changes
   nothing before the deadline, so a stale or early wake-up costs one look.
+- **The hold** (docs/design-recovery.md, "A driver lives at least its hold"): a stop
+  sooner than `bt_controller_hold_ms` after the start waits out the rest in
+  `terminate/2` (`erx_driver_hold`), as the line's reader and writer do, so a
+  controller that fails at every bring-up restarts the group at most once per hold.
+  The process does not trap exits, so the group's own stop ends it at once.
 """.
 -behaviour(gen_server).
 
 -include("generated/erx_abi.hrl").
 
 -export([start_link/0, facts/0, facts/1]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
+-export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
 
 -record(hci, {
     core :: erx_bt_hci_core:core(),
@@ -45,7 +50,8 @@ ends it, and the group's restart resets the line and the controller.
     links = #{} :: #{erx_bt_hci_core:link() => pid()},
     monitors = #{} :: #{reference() => erx_bt_hci_core:link()},
     timer = none :: none | {reference(), erx_bt_hci_core:time()},
-    ready = none :: none | map()               % the bring-up's facts, for /proc/bt
+    ready = none :: none | map(),              % the bring-up's facts, for /proc/bt
+    started :: erx_driver_hold:started()       % when init ran, for the hold
 }).
 
 -doc "Starts the controller process, last in the controller group.".
@@ -65,7 +71,7 @@ facts(Timeout) ->
 
 init([]) ->
     Core = erx_bt_hci_core:new(config()),
-    steps([start], #hci{core = Core}).
+    steps([start], #hci{core = Core, started = erx_driver_hold:started()}).
 
 %% The core's configuration (docs/design-bluetooth.md, "The controller process's effects",
 %% "Configuration").
@@ -126,6 +132,9 @@ handle_call(facts, _From, #hci{core = Core, ready = Ready} = State) ->
 
 handle_cast(_Message, State) ->
     {noreply, State}.
+
+terminate(_Reason, #hci{started = Started}) ->
+    erx_driver_hold:wait(Started, ?ERX_BT_CONTROLLER_HOLD_MS).
 
 %% A crash report shows sizes, never a packet's or a peer's bytes: the last read and
 %% the incomplete packet are untrusted, and from pairing on they may carry keys. A link's
