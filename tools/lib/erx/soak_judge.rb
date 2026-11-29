@@ -17,7 +17,8 @@ module Erx
   # console log to a report, every check passed, failed or unknown and the soak's answer
   # passed, failed or incomplete. Nothing here runs a command or reads a clock, so a kept
   # record is judged again by a corrected judge and every decision is tested over records
-  # a test makes.
+  # a test makes. The driver asks the same per-round findings after each round, so it
+  # stops at the first round the judge fails (round_failure).
   #
   # Every byte the machine printed is untrusted: each reader bounds what it takes, a text
   # that is not what it should be leaves its figure a gap or its round unreadable, never a
@@ -32,9 +33,6 @@ module Erx
     COUNTS = %w[processes atoms ets_tables modules threads].freeze
     # The rule needs quarters of at least 30 rounds.
     MIN_ROUNDS = 120
-    # A median moves by at most this many units, KiB for free memory, between quarters
-    # of a stationary series.
-    ALLOWANCE = 1
     CLOCK_SECONDS = 60
     TOP_ROWS = 18
     QUOTED_BYTES = 200
@@ -44,8 +42,10 @@ module Erx
       'qemu' => { 'btc' => %w[stale {status,503}], 'eth' => ['fresh', nil], 'spx' => ['fresh', nil] },
       'board' => { 'btc' => ['fresh', nil], 'eth' => ['fresh', nil], 'spx' => ['fresh', nil] }
     }.freeze
-    LOGINS = %w[setup inspect write read].freeze
-    STATES = %w[succeeded failed timed_out host_error].freeze
+    KINDS = %w[setup inspect write read].freeze
+    STATES = %i[succeeded failed timed_out host_error].freeze
+    # The checks every inspect answers, in the order the report lists them.
+    ROUND_CHECKS = %w[readable ps top clock kiosk domains reset].freeze
     UNITS = 'KMGTPE'
     RESET = /erx: end reset\r?$/n
     NOT_REPORTED = '[not reported]'
@@ -55,27 +55,46 @@ module Erx
     # A check's outcome: its name, :passed, :failed or :unknown, and for a failure or an
     # unknown the round, the host's time and the evidence, already escaped.
     Check = Data.define(:name, :status, :round, :at, :evidence)
-    # A figure: a number, or a gap (value nil) with the reason the machine printed.
-    Figure = Data.define(:value, :reason, :partial)
-    # One inspect's readings: its round and host time, and each part's reading, or nil for
-    # a part the output lacked; unreadable names the first part that is not what it
-    # should be.
-    Inspect = Data.define(:round, :at, :ps, :top, :status, :apps, :dashboard, :domains, :unreadable)
+    # What one round says of one check when it does not pass: :failed or :unknown, and
+    # the evidence, not yet escaped.
+    Finding = Data.define(:status, :evidence)
+    # A figure: a number, or a gap (value nil) with the reason the machine printed; partial
+    # names the reporter of a partial figure, and step is one unit of the figure as the
+    # machine printed it, 1 for a count and 1024 for free memory printed in M.
+    Figure = Data.define(:value, :reason, :partial, :step)
+    # A /proc status file: its figures by name, or, when the file is a gap (`[unsupported]`,
+    # `[error]`, missing or unreadable), no figures and the gap's reason.
+    StatusFile = Data.define(:fields, :gap)
+    # top -b's display: the time of day of its first line in seconds (nil when it printed
+    # none), whether it printed a Mem line, free memory in KiB and its count of process rows.
+    Top = Data.define(:time, :mem, :free, :rows)
+    # One inspect's readings: its round and host end time, ps's text and top's display (nil
+    # for a part the output lacked), each status file, the domains' by id, and the first
+    # part that is not what it should be.
+    Inspect = Data.define(:round, :ended, :ps, :top, :status, :apps, :dashboard, :domains, :unreadable)
+    # What a read-back returned, kept instead of its bytes.
+    Readback = Data.define(:size, :sha256, :first_difference)
+    # One login of the record: its round, kind (KINDS), state (STATES), exit status and
+    # host end time; an inspect's output bytes, a read-back's evidence, and a failed
+    # login's error output and raw output, both already escaped.
+    Login = Data.define(:round, :kind, :state, :exit, :ended, :output, :readback, :error, :raw)
+    # The parsed record: its target, its logins, and whether the driver ran every round
+    # and the closing round.
+    Record = Data.define(:target, :logins, :whole)
     Report = Data.define(:answer, :checks, :notes)
+
+    MISSING = StatusFile.new(fields: {}.freeze, gap: 'missing')
+    UNREADABLE = 'unreadable'
 
     module_function
 
-    # The report for record, a Hash of the record directory's parsed files ('record',
-    # 'logins', 'end'), and console, the console log's bytes or nil.
+    # The report for record, a Record, and console, the console log's bytes or nil.
     def judge(record, console:)
-      meta = record.fetch('record')
-      logins = record.fetch('logins')
-      inspects = logins.select { |login| login['login'] == 'inspect' && login['state'] == 'succeeded' }
-                       .map { |login| read_inspect(login) }
-      checks = [login_check(logins), *round_checks(inspects), data_check(logins),
-                quotes_check(console, target: meta.fetch('target')), growth_check(inspects)]
-      notes = [*attribution(console, logins), *partial_notes(inspects), *unreported_notes(inspects)]
-      Report.new(answer: answer(checks, record), checks: checks.freeze, notes: notes.freeze)
+      inspects = record.logins.select { |login| login.kind == 'inspect' && login.state == :succeeded }.map { |login| inspect_of(login) }
+      checks = [login_check(record.logins), *round_checks(inspects), data_check(record.logins),
+                quotes_check(console, target: record.target), growth_check(inspects)]
+      notes = [*attribution(console, record.logins), *partial_notes(inspects), *unreported_notes(inspects)]
+      Report.new(answer: answer(checks, whole: record.whole), checks: checks.freeze, notes: notes.freeze)
     end
 
     # The report as text, one line per check and note and the answer last.
@@ -89,24 +108,25 @@ module Erx
 
     # The answer: failed when a check failed, passed only when every check passed and the
     # driver ran every round and the closing round, and otherwise incomplete.
-    def answer(checks, record)
+    def answer(checks, whole:)
       return :failed if checks.any? { |check| check.status == :failed }
 
-      finish = record['end']
-      whole = finish.is_a?(Hash) && finish['closing'] == true && finish['stop'].nil?
       whole && checks.all? { |check| check.status == :passed } ? :passed : :incomplete
     end
 
     # The parsed record of a record directory's file texts, refusing any file that does
     # not parse with its name and line.
     def parse(files)
-      record = json_object(files.fetch('record.json'), name: 'record.json')
-      raise Refused, "record.json: target is not one of #{QUOTE_STATES.keys.join(', ')}" unless QUOTE_STATES.key?(record['target'])
+      meta = json_object(files.fetch('record.json'), name: 'record.json')
+      raise Refused, "record.json: target is not one of #{QUOTE_STATES.keys.join(', ')}" unless QUOTE_STATES.key?(meta['target'])
+
       logins = files.fetch('logins.jsonl').each_line.with_index(1).map do |line, number|
-        login_row(json_object(line, name: "logins.jsonl line #{number}"), name: "logins.jsonl line #{number}")
+        name = "logins.jsonl line #{number}"
+        login_of(json_object(line, name: name), name: name)
       end
       finish = files['end.json'] && json_object(files['end.json'], name: 'end.json')
-      { 'record' => record, 'logins' => logins.freeze, 'end' => finish }.freeze
+      whole = !finish.nil? && finish['closing'] == true && finish['stop'].nil?
+      Record.new(target: meta['target'], logins: logins.freeze, whole: whole)
     end
 
     def json_object(text, name:)
@@ -118,72 +138,114 @@ module Erx
       raise Refused, "#{name}: #{e.message.lines.first.to_s.strip}"
     end
 
-    def login_row(row, name:)
+    # A login of a logins.jsonl row, which the driver wrote with row_of.
+    def login_of(row, name:)
       fields = { 'round' => Integer, 'login' => String, 'state' => String, 'ended' => String }
       fields.each { |key, type| raise Refused, "#{name}: #{key} is not a #{type}" unless row[key].is_a?(type) }
-      raise Refused, "#{name}: login #{row['login'].dump} is not one of #{LOGINS.join(', ')}" unless LOGINS.include?(row['login'])
-      raise Refused, "#{name}: state #{row['state'].dump} is not one of #{STATES.join(', ')}" unless STATES.include?(row['state'])
+      raise Refused, "#{name}: login #{row['login'].dump} is not one of #{KINDS.join(', ')}" unless KINDS.include?(row['login'])
 
-      raise Refused, "#{name}: output is not a String" unless row['output'].nil? || row['output'].is_a?(String)
-      raise Refused, "#{name}: readback is not an object" unless row['readback'].nil? || row['readback'].is_a?(Hash)
-      Time.iso8601(row['ended'])
-      row
+      state = STATES.find { |known| known.to_s == row['state'] }
+      raise Refused, "#{name}: state #{row['state'].dump} is not one of #{STATES.join(', ')}" unless state
+
+      %w[output error raw].each { |key| raise Refused, "#{name}: #{key} is not a String" unless row[key].nil? || row[key].is_a?(String) }
+      raise Refused, "#{name}: exit is not an Integer" unless row['exit'].nil? || row['exit'].is_a?(Integer)
+      raise Refused, "#{name}: ended is not an ISO 8601 time" unless iso8601?(row['ended'])
+
+      Login.new(round: row['round'], kind: row['login'], state: state, exit: row['exit'], ended: row['ended'],
+                output: row['output'] && decode(row['output'], name: name),
+                readback: readback_of(row, name: name), error: row['error'], raw: row['raw'])
+    end
+
+    def iso8601?(text)
+      Time.iso8601(text)
+      true
     rescue ArgumentError
-      raise Refused, "#{name}: ended is not an ISO 8601 time"
+      false
+    end
+
+    def decode(text, name:)
+      Base64.strict_decode64(text)
+    rescue ArgumentError
+      raise Refused, "#{name}: output is not base64"
+    end
+
+    # A succeeded read-back's row holds its evidence; any other row holds none.
+    def readback_of(row, name:)
+      back = row['readback']
+      return nil if back.nil? && !(row['login'] == 'read' && row['state'] == 'succeeded')
+
+      sound = back.is_a?(Hash) && back['size'].is_a?(Integer) && back['sha256'].is_a?(String) &&
+              (back['first_difference'].nil? || back['first_difference'].is_a?(Integer))
+      raise Refused, "#{name}: readback is not a size, a sha256 and a first_difference" unless sound
+
+      Readback.new(size: back['size'], sha256: back['sha256'], first_difference: back['first_difference'])
+    end
+
+    # The logins.jsonl row of a login: the driver's one writer of the format login_of reads.
+    def row_of(login)
+      { 'round' => login.round, 'login' => login.kind, 'state' => login.state.to_s, 'exit' => login.exit, 'ended' => login.ended,
+        'output' => login.output && Base64.strict_encode64(login.output),
+        'readback' => login.readback&.to_h&.transform_keys(&:to_s), 'error' => login.error, 'raw' => login.raw }.compact
     end
 
     # login: every login was admitted and ended in time with status 0; one the host's own
     # tools failed decides nothing about the machine.
     def login_check(logins)
-      failed = logins.find { |login| %w[failed timed_out].include?(login['state']) }
-      return fail_check('login', failed, "#{failed['login']} #{failed['state']} (exit #{failed['exit'].inspect}): #{failed['error']}") if failed
+      bad = logins.find { |login| %i[failed timed_out].include?(login.state) }
+      return check_of('login', bad, failed("#{bad.kind} #{bad.state} (exit #{bad.exit.inspect}): #{bad.error}")) if bad
       return Check.new(name: 'login', status: :unknown, round: nil, at: nil, evidence: 'no login ran') if logins.empty?
 
-      host = logins.find { |login| login['state'] == 'host_error' }
-      return unknown_check('login', host, "the host's tools failed: #{host['error']}") if host
+      host = logins.find { |login| login.state == :host_error }
+      return check_of('login', host, unknown("the host's tools failed: #{host.error}")) if host
 
       passed('login')
     end
 
-    # The checks every inspect answers, each over the rounds in order: the first failure
-    # decides, and otherwise any round that could not tell makes the check unknown.
+    # Each of ROUND_CHECKS over the rounds in order: the first failure decides, and
+    # otherwise any round that could not tell makes the check unknown.
     def round_checks(inspects)
-      first = inspects.first
-      previous = previous_rounds(inspects)
-      checks = {
-        'readable' => inspects.map { |round| round.unreadable && [:failed, round, "unreadable #{round.unreadable}"] },
-        'ps' => inspects.map { |round| ps_finding(round) },
-        'top' => inspects.map { |round| top_finding(round) },
-        'clock' => inspects.map { |round| clock_finding(round) },
-        'kiosk' => inspects.map { |round| kiosk_finding(round) },
-        'domains' => inspects.map { |round| domains_finding(round, first: first) },
-        'reset' => inspects.zip(previous).map { |round, before| reset_finding(round, before) }
-      }
-      checks.map do |name, findings|
-        next Check.new(name: name, status: :unknown, round: nil, at: nil, evidence: 'no inspect ran') if inspects.empty?
-
-        found = findings.compact
-        decided = found.find { |status, _, _| status == :failed } || found.find { |status, _, _| status == :unknown }
-        decided ? Check.new(name: name, status: decided[0], round: decided[1].round, at: decided[1].at, evidence: escape(decided[2])) : passed(name)
+      if inspects.empty?
+        return ROUND_CHECKS.map { |name| Check.new(name: name, status: :unknown, round: nil, at: nil, evidence: 'no inspect ran') }
       end
+
+      found = inspects.zip(previous_rounds(inspects)).map { |round, before| [round, round_findings(round, first: inspects.first, before: before)] }
+      ROUND_CHECKS.map do |name|
+        rounds = found.filter_map { |round, findings| findings[name] && [round, findings[name]] }
+        decided = rounds.find { |_, finding| finding.status == :failed } || rounds.find { |_, finding| finding.status == :unknown }
+        decided ? check_of(name, *decided) : passed(name)
+      end
+    end
+
+    # What one round says of each of ROUND_CHECKS, nil for a check it passes, against the
+    # first round (domain ids) and the round before (uptime, nil for the first).
+    def round_findings(round, first:, before:)
+      { 'readable' => round.unreadable && Finding.new(status: :failed, evidence: "unreadable #{round.unreadable}"),
+        'ps' => ps_finding(round), 'top' => top_finding(round), 'clock' => clock_finding(round),
+        'kiosk' => kiosk_finding(round), 'domains' => domains_finding(round, first: first),
+        'reset' => reset_finding(round, before) }
+    end
+
+    # The first check one round fails, as [name, Finding], or nil: the driver stops there.
+    def round_failure(round, first:, before:)
+      round_findings(round, first: first, before: before).find { |_, finding| finding&.status == :failed }
     end
 
     # Each round's round before, against which its uptime is compared.
     def previous_rounds(inspects) = [nil, *inspects]
 
     def ps_finding(round)
-      return [:unknown, round, 'no ps output'] unless round.ps
+      return unknown('no ps output') unless round.ps
 
       commands = round.ps.lines.drop(1).map { |line| line.split[4] }
       missing = %w[rc ps].reject { |name| commands.include?(name) }
-      missing.empty? ? nil : [:failed, round, "ps lists no #{missing.join(' and no ')}"]
+      missing.empty? ? nil : failed("ps lists no #{missing.join(' and no ')}")
     end
 
     def top_finding(round)
       top = round.top
-      return [:unknown, round, 'no top output'] unless top
-      return [:failed, round, 'top printed no Mem line'] unless top[:mem]
-      return [:failed, round, "top printed #{top[:rows]} process rows, more than #{TOP_ROWS}"] if top[:rows] > TOP_ROWS
+      return unknown('no top output') unless top
+      return failed('top printed no Mem line') unless top.mem
+      return failed("top printed #{top.rows} process rows, more than #{TOP_ROWS}") if top.rows > TOP_ROWS
 
       nil
     end
@@ -191,53 +253,72 @@ module Erx
     # The machine's time of day against the host's at the login's end, counted around
     # midnight, so 23:59:50 and 00:00:20 are 30 s apart.
     def clock_finding(round)
-      shown = round.top && round.top[:time]
-      return [:unknown, round, 'top printed no time of day'] unless shown
+      shown = round.top&.time
+      return unknown('top printed no time of day') unless shown
 
-      host = Time.iso8601(round.at).utc
+      host = Time.iso8601(round.ended).utc
       distance = (shown - ((host.hour * 3600) + (host.min * 60) + host.sec)) % 86_400
       apart = [distance, 86_400 - distance].min
-      apart > CLOCK_SECONDS ? [:failed, round, "the machine read #{clock_text(shown)}, #{apart} s from the host's #{host.strftime('%H:%M:%S')}"] : nil
+      apart > CLOCK_SECONDS ? failed("the machine read #{clock_text(shown)}, #{apart} s from the host's #{host.strftime('%H:%M:%S')}") : nil
     end
 
     def clock_text(seconds) = format('%02d:%02d:%02d', seconds / 3600, seconds / 60 % 60, seconds % 60)
 
     def kiosk_finding(round)
-      record = round.dashboard
-      return [:unknown, round, "the dashboard's record is #{record ? record[:status] : 'missing'}"] unless record.is_a?(Hash) && record[:fields]
+      file = round.dashboard
+      return unknown("the dashboard's record is #{file.gap}") if file.gap
 
-      state = record[:fields]['state']
-      ends = number(record[:fields]['ends'])
-      return [:unknown, round, "the dashboard's state is a gap: #{state&.reason}"] if state.nil? || state.value.nil?
-      return [:failed, round, "the dashboard's state is #{state.value}"] unless state.value == 'running'
-      return [:unknown, round, "the dashboard's ends is a gap: #{record[:fields]['ends']&.reason}"] if ends.nil?
-      return [:failed, round, "the dashboard's ends is #{ends}"] if ends.positive?
+      state = figure(file, 'state')
+      ends = figure(file, 'ends')
+      return unknown("the dashboard's state is a gap: #{state.reason}") if state.value.nil?
+      return failed("the dashboard's state is #{state.value}") unless state.value == 'running'
+      return unknown("the dashboard's ends is a gap: #{ends.reason || 'not a number'}") unless ends.value.is_a?(Integer)
+      return failed("the dashboard's ends is #{ends.value}") if ends.value.positive?
 
       nil
     end
 
     # Each configured domain, by boot_order's names, has exactly one running domain, under
-    # the id it had in the first round.
+    # the id it had in the first round. A gap in this round's domain records, or in the
+    # first round's, leaves the round unknown: a domain whose state or name is a gap may be
+    # the one that is running.
     def domains_finding(round, first:)
       names = boot_order(round)
-      return [:unknown, round, 'no readable boot_order'] unless names
-      return [:unknown, round, 'a domain record is a gap'] if round.domains.any? { |_id, record| record[:fields].nil? }
+      return unknown('no readable boot_order') unless names
 
-      running = round.domains.select { |_id, record| record[:fields]['state']&.value == 'running' }
-                     .group_by { |_id, record| record[:fields]['name']&.value }.transform_values { |rows| rows.map(&:first) }
+      gap = domain_gap(round)
+      return unknown(gap) if gap
+
+      gap = domain_gap(first)
+      return unknown("in the first round, #{gap}") if gap
+
+      now = running(round)
+      was = running(first)
       names.each do |name|
-        ids = running.fetch(name, [])
-        return [:failed, round, "#{name} has #{ids.size} running domains"] unless ids.size == 1
-
-        was = first && first.domains.find { |_id, record| record[:fields] && record[:fields]['name']&.value == name }&.first
-        return [:failed, round, "#{name} runs as domain #{ids.first}, not #{was.inspect} as in the first round"] unless was == ids.first
+        ids = now.fetch(name, [])
+        return failed("#{name} has #{ids.size} running domains") unless ids.size == 1
+        return failed("#{name} runs as domain #{ids.first}, not #{was.fetch(name, []).first.inspect} as in the first round") unless was[name] == ids
       end
       nil
     end
 
+    # The first domain record of round whose name or state is a gap, described, or nil.
+    def domain_gap(round)
+      id, file = round.domains.find { |_id, record| %w[name state].any? { |name| figure(record, name).value.nil? } }
+      return nil unless id
+
+      file.gap ? "domain #{id}'s record is #{file.gap}" : "domain #{id}'s name or state is a gap"
+    end
+
+    # The ids of round's running domains by name.
+    def running(round)
+      round.domains.select { |_id, file| figure(file, 'state').value == 'running' }
+           .group_by { |_id, file| figure(file, 'name').value }.transform_values { |rows| rows.map(&:first) }
+    end
+
     # boot_order as /proc prints a list of names, [<<"a">>,<<"b">>], or nil.
     def boot_order(round)
-      value = round.apps.is_a?(Hash) && round.apps[:fields] && round.apps[:fields]['boot_order']&.value
+      value = figure(round.apps, 'boot_order').value
       return nil unless value.is_a?(String) && /\A\[(?:<<"[a-z0-9_]+">>(?:,<<"[a-z0-9_]+">>)*)?\]\z/.match?(value)
 
       value.scan(/<<"([a-z0-9_]+)">>/).flatten
@@ -247,28 +328,32 @@ module Erx
     # round before, not the first, so a late reset shows.
     def reset_finding(round, before)
       now = uptime(round)
-      return [:unknown, round, 'no uptime'] if now.nil?
+      return unknown('no uptime') if now.nil?
       return nil if before.nil?
 
       was = uptime(before)
       return nil if was.nil?
 
-      now < was ? [:failed, round, "uptime #{now} ns is below the previous round's #{was} ns"] : nil
+      now < was ? failed("uptime #{now} ns is below the previous round's #{was} ns") : nil
     end
 
-    def uptime(round) = round.status.is_a?(Hash) && round.status[:fields] ? number(round.status[:fields]['uptime']) : nil
+    def uptime(round) = figure(round.status, 'uptime').value.then { |value| value.is_a?(Integer) ? value : nil }
 
     # /data: each read-back returned exactly payload M, judged by its digest against the
     # payload made again from its number.
     def data_check(logins)
-      reads = logins.select { |login| login['login'] == 'read' && login['state'] == 'succeeded' }
+      reads = logins.select { |login| login.kind == 'read' && login.state == :succeeded }
       return Check.new(name: 'data', status: :unknown, round: nil, at: nil, evidence: 'no read-back ran') if reads.empty?
 
-      wrong = reads.find { |login| login.dig('readback', 'sha256') != digest(payload(login['round'] - 1)) }
-      return passed('data') unless wrong
+      wrong = reads.lazy.filter_map { |login| readback_finding(login.readback, number: login.round - 1)&.then { |finding| [login, finding] } }.first
+      wrong ? check_of('data', *wrong) : passed('data')
+    end
 
-      back = wrong['readback'] || {}
-      fail_check('data', wrong, "file #{wrong['round'] - 1} returned #{back['size'].inspect} bytes, differing from its payload at offset #{back['first_difference'].inspect}")
+    # A read-back of file number that is not exactly its payload, as a failed Finding, or nil.
+    def readback_finding(readback, number:)
+      return nil if readback.sha256 == digest(payload(number))
+
+      failed("file #{number} returned #{readback.size} bytes, differing from its payload at offset #{readback.first_difference.inspect}")
     end
 
     # Payload N, the 256 KiB the write login of round N types: the block suite's
@@ -281,28 +366,26 @@ module Erx
     # The read-back's evidence: what the record keeps of bytes instead of the bytes.
     def readback(bytes, number:)
       expected = payload(number)
-      return { 'size' => bytes.bytesize, 'sha256' => digest(bytes), 'first_difference' => nil } if bytes == expected
-
       offset = (0...[bytes.bytesize, expected.bytesize].min).find { |index| bytes.getbyte(index) != expected.getbyte(index) }
       offset ||= bytes.bytesize == expected.bytesize ? nil : [bytes.bytesize, expected.bytesize].min
-      { 'size' => bytes.bytesize, 'sha256' => digest(bytes), 'first_difference' => offset }
+      Readback.new(size: bytes.bytesize, sha256: digest(bytes), first_difference: offset)
     end
 
     # quotes: within the console's one whole span, from the last `erx_syslog: start` to the
     # `soak: end` mark, each quote's last line is in its target's expected state.
     def quotes_check(console, target:)
-      return Check.new(name: 'quotes', status: :unknown, round: nil, at: nil, evidence: 'no console log') unless console
+      return quotes_check_of(unknown('no console log')) unless console
 
       lines = console_lines(console)
       start = lines.rindex { |line| line.include?('erx_syslog: start') }
-      return quotes_unknown('the console has no erx_syslog: start line') unless start
+      return quotes_check_of(unknown('the console has no erx_syslog: start line')) unless start
 
       finish = (start...lines.size).find { |index| lines[index] == 'soak: end' }
-      return quotes_unknown('the console has no soak: end mark after the log service started') unless finish
+      return quotes_check_of(unknown('the console has no soak: end mark after the log service started')) unless finish
 
       span = lines[(start + 1)...finish]
       loss = span.find { |line| line.include?('erx_syslog:') }
-      return quotes_unknown("the console span has a log service line: #{loss}") if loss
+      return quotes_check_of(unknown("the console span has a log service line: #{loss}")) if loss
 
       last = {}
       span.each do |line|
@@ -310,7 +393,7 @@ module Erx
         next unless index
 
         words = line[(index + 8)..].split(' ')
-        return quotes_unknown("a quotes line does not parse: #{line}") unless words.size == 4
+        return quotes_check_of(unknown("a quotes line does not parse: #{line}")) unless words.size == 4
 
         last[words[0]] = words
       end
@@ -318,33 +401,31 @@ module Erx
         seen = last[name]
         next if seen && seen[1] == state && (reason.nil? || seen[3] == reason)
 
-        return Check.new(name: 'quotes', status: :failed, round: nil, at: nil,
-                         evidence: escape(seen ? "quotes: #{seen.join(' ')}, not #{[state, *reason].join(' ')}" : "no quotes line for #{name}"))
+        return quotes_check_of(failed(seen ? "quotes: #{seen.join(' ')}, not #{[state, *reason].join(' ')}" : "no quotes line for #{name}"))
       end
       passed('quotes')
     end
 
-    def quotes_unknown(evidence) = Check.new(name: 'quotes', status: :unknown, round: nil, at: nil, evidence: escape(evidence))
+    def quotes_check_of(finding) = Check.new(name: 'quotes', status: finding.status, round: nil, at: nil, evidence: escape(finding.evidence))
 
-    # The console's lines without their line ends, each bounded, as binary text.
+    # The console's lines without their line ends, as binary text.
     def console_lines(console) = console.b.split("\n").map { |line| line.delete_suffix("\r") }
 
     # growth: no followed series moves one way between the second quarter and the last.
     def growth_check(inspects)
-      if inspects.size < MIN_ROUNDS
-        return Check.new(name: 'growth', status: :unknown, round: nil, at: nil,
-                         evidence: "#{inspects.size} rounds, fewer than the #{MIN_ROUNDS} the rule needs")
-      end
+      return growth_check_of(unknown("#{inspects.size} rounds, fewer than the #{MIN_ROUNDS} the rule needs")) if inspects.size < MIN_ROUNDS
 
       verdicts = series(inspects).map { |name, figures| [name, *grown(figures, memory: name == 'memory_free')] }
-      failed = verdicts.find { |_, verdict, _| verdict == :failed }
-      return Check.new(name: 'growth', status: :failed, round: nil, at: nil, evidence: escape("#{failed[0]}: #{failed[2]}")) if failed
+      grew = verdicts.find { |_, verdict, _| verdict == :failed }
+      return growth_check_of(failed("#{grew[0]}: #{grew[2]}")) if grew
 
       unjudged = verdicts.find { |name, verdict, _| verdict == :unknown || (name == 'memory_free' && verdict == :not_reported) }
-      return Check.new(name: 'growth', status: :unknown, round: nil, at: nil, evidence: escape("#{unjudged[0]}: #{unjudged[2]}")) if unjudged
+      return growth_check_of(unknown("#{unjudged[0]}: #{unjudged[2]}")) if unjudged
 
       passed('growth')
     end
+
+    def growth_check_of(finding) = Check.new(name: 'growth', status: finding.status, round: nil, at: nil, evidence: escape(finding.evidence))
 
     # The series by name: free memory, and each count of each configured domain and of
     # the dashboard's domain, a figure per round (a gap when the round lacks it).
@@ -353,26 +434,21 @@ module Erx
       followed = names.map { |name| [name, ->(round) { domain_record(round, name) }] }
       followed << ['dashboard', ->(round) { dashboard_domain(round) }]
       counts = followed.flat_map do |name, find|
-        COUNTS.map { |count| ["#{name}.#{count}", inspects.map { |round| figure_of(find.call(round), count) }] }
+        COUNTS.map { |count| ["#{name}.#{count}", inspects.map { |round| count_of(find.call(round), count) }] }
       end
-      [['memory_free', inspects.map { |round| round.top ? round.top[:free] : gap('no top output') }], *counts]
+      [['memory_free', inspects.map { |round| round.top ? round.top.free : gap('no top output') }], *counts]
     end
 
-    def domain_record(round, name)
-      round.domains.find { |_id, record| record[:fields] && record[:fields]['name']&.value == name }&.last
-    end
+    def domain_record(round, name) = round.domains.values.find { |file| figure(file, 'name').value == name } || MISSING
 
     def dashboard_domain(round)
-      id = round.dashboard.is_a?(Hash) && round.dashboard[:fields] && round.dashboard[:fields]['domain']&.value
-      id && round.domains[id.to_s]
+      id = figure(round.dashboard, 'domain').value
+      id ? round.domains.fetch(id.to_s, MISSING) : MISSING
     end
 
-    def figure_of(record, name)
-      return gap('the record is missing') unless record
-      return gap(record[:status]) unless record[:fields]
-
-      figure = record[:fields].fetch(name) { gap(NOT_REPORTED) }
-      figure.value.nil? || figure.value.is_a?(Integer) ? figure : gap('a count that is not a number')
+    def count_of(file, name)
+      count = figure(file, name)
+      count.value.nil? || count.value.is_a?(Integer) ? count : gap('a count that is not a number')
     end
 
     # :passed, :failed, :unknown or :not_reported, with the evidence, for one series.
@@ -390,8 +466,12 @@ module Erx
       before = median(second.filter_map(&:value))
       after = median(last.filter_map(&:value))
       moved = memory ? before - after : after - before
-      moved > ALLOWANCE ? [:failed, "median #{before} in the second quarter, #{after} in the last"] : [:passed, nil]
+      moved > allowance([*second, *last]) ? [:failed, "median #{before} in the second quarter, #{after} in the last"] : [:passed, nil]
     end
+
+    # One step of the unit the machine printed: 1 for a count, and for free memory the
+    # coarsest unit of the compared figures, 1024 KiB when one was printed in M.
+    def allowance(figures) = figures.filter_map { |figure| figure.value && figure.step }.max || 1
 
     # The second and last of four quarters, at floor(size * k / 4); the first is warm-up
     # and the third the distance between them, neither compared.
@@ -410,13 +490,13 @@ module Erx
     end
 
     def partial_notes(inspects)
-      partial = inspects.any? { |round| round.top&.dig(:free)&.partial }
-      partial ? ["memory_free is partial, reporter #{inspects.filter_map { |round| round.top&.dig(:free)&.partial }.first}"] : []
+      reporter = inspects.filter_map { |round| round.top&.free&.partial }.first
+      reporter ? ["memory_free is partial, reporter #{reporter}"] : []
     end
 
     # What the console says of a failure: from the soak's boot to the next boot line.
     def attribution(console, logins)
-      return [] unless console && logins.any? { |login| %w[failed timed_out].include?(login['state']) }
+      return [] unless console && logins.any? { |login| %i[failed timed_out].include?(login.state) }
 
       bytes = console.b
       boots = bytes.enum_for(:scan, /^erXos\r?\n/n).map { Regexp.last_match.begin(0) }
@@ -439,19 +519,20 @@ module Erx
       'a hang nothing reset: no boot line after the soak\'s'
     end
 
-    # One inspect login's readings, its output split at its `soak: SECTION` lines.
-    def read_inspect(login)
-      output = Base64.strict_decode64(login.fetch('output', ''))
-      sections = sections(output)
-      domains = sections.filter_map { |name, text| [name.delete_prefix('domain /proc/domains/'), status_file(text)] if name.start_with?('domain ') }.to_h
-      parts = %w[status apps dashboard].to_h { |name| [name.to_sym, status_file(sections[name])] }
-      bad = parts.find { |_, part| part == :unreadable }&.first || domains.find { |_, part| part == :unreadable }&.first&.then { |id| "domain /proc/domains/#{id}" }
-      Inspect.new(round: login['round'], at: login['ended'], ps: sections['ps'], top: sections['top']&.then { |text| top(text) },
-                  **parts.transform_values { |part| part == :unreadable ? nil : part },
-                  domains: domains.reject { |_, part| part == :unreadable }.freeze, unreadable: bad && "#{bad} #{quote(sections[bad.to_s])}")
-    rescue ArgumentError
-      Inspect.new(round: login['round'], at: login['ended'], ps: nil, top: nil, status: nil, apps: nil, dashboard: nil,
-                  domains: {}.freeze, unreadable: 'output that is not base64')
+    # One inspect login's readings.
+    def inspect_of(login) = read_inspect(round: login.round, ended: login.ended, output: login.output.to_s)
+
+    # The readings of an inspect's output, split at its `soak: SECTION` lines.
+    def read_inspect(round:, ended:, output:)
+      parts = sections(output)
+      files = parts.select { |name, _| %w[status apps dashboard].include?(name) || name.start_with?('domain ') }
+                   .transform_values { |text| status_file(text) }
+      bad = files.find { |_, file| file.gap == UNREADABLE }&.first
+      domains = files.filter_map { |name, file| [name.delete_prefix('domain /proc/domains/'), file] if name.start_with?('domain ') }.to_h
+      Inspect.new(round: round, ended: ended, ps: parts['ps'], top: parts['top']&.then { |text| top(text) },
+                  status: files.fetch('status', MISSING), apps: files.fetch('apps', MISSING),
+                  dashboard: files.fetch('dashboard', MISSING), domains: domains.freeze,
+                  unreadable: bad && "#{bad} #{quote(parts[bad])}")
     end
 
     def sections(output)
@@ -465,38 +546,38 @@ module Erx
     end
 
     # A /proc status file: tab-separated name, value and reporter per line; or one
-    # `[unsupported]` or `[error]` line; or :unreadable. nil for a missing part.
+    # `[unsupported]` or `[error]` line, a gap; anything else a gap that is UNREADABLE.
     def status_file(text)
-      return nil if text.nil?
-      return { status: text.strip } if ["[unsupported]\n", "[error]\n"].include?(text)
+      return StatusFile.new(fields: {}.freeze, gap: text.strip) if ["[unsupported]\n", "[error]\n"].include?(text)
 
       lines = text.split("\n")
       rows = lines.map { |line| line.split("\t", -1) }
-      return :unreadable if lines.empty? || rows.any? { |row| row.size != 3 || !/\A[a-z_]+\z/.match?(row[0]) }
+      return StatusFile.new(fields: {}.freeze, gap: UNREADABLE) if lines.empty? || rows.any? { |row| row.size != 3 || !/\A[a-z_]+\z/.match?(row[0]) }
 
-      { fields: rows.to_h { |name, value, _reporter| [name, value_of(value)] }.freeze }
+      StatusFile.new(fields: rows.to_h { |name, value, _reporter| [name, value_of(value)] }.freeze, gap: nil)
     end
+
+    # A file's figure of name: a gap with the file's own reason when the file is a gap,
+    # and NOT_REPORTED when the file holds no such line.
+    def figure(file, name) = file.gap ? gap(file.gap) : file.fields.fetch(name) { gap(NOT_REPORTED) }
 
     def value_of(text)
       return gap(text) if GAP.match?(text)
 
-      Figure.new(value: /\A-?[0-9]{1,30}\z/.match?(text) ? text.to_i : text, reason: nil, partial: nil)
+      Figure.new(value: /\A-?[0-9]{1,30}\z/.match?(text) ? text.to_i : text, reason: nil, partial: nil, step: 1)
     end
 
-    def number(figure) = figure&.value.is_a?(Integer) ? figure.value : nil
+    def gap(reason) = Figure.new(value: nil, reason: reason, partial: nil, step: 1)
 
-    def gap(reason) = Figure.new(value: nil, reason: reason, partial: nil)
-
-    # top -b's display: the time of day of its first line, its Mem line's free memory in
-    # KiB, and its count of process rows.
+    # top -b's display.
     def top(text)
       lines = text.split("\n")
       clock = lines.first&.match(/ ([0-9]{2}):([0-9]{2}):([0-9]{2})\z/)
       header = lines.index { |line| line.split.first == 'PID' }
       mem = lines.find { |line| line.start_with?('Mem') }
-      { time: clock && ((clock[1].to_i * 3600) + (clock[2].to_i * 60) + clock[3].to_i),
-        mem: !mem.nil?, free: mem ? free_memory(mem) : gap('no Mem line'),
-        rows: header ? lines.drop(header + 1).count { |line| !line.strip.empty? } : 0 }
+      Top.new(time: clock && ((clock[1].to_i * 3600) + (clock[2].to_i * 60) + clock[3].to_i),
+              mem: !mem.nil?, free: mem ? free_memory(mem) : gap('no Mem line'),
+              rows: header ? lines.drop(header + 1).count { |line| !line.strip.empty? } : 0)
     end
 
     # Free memory from a Mem line, normalized to KiB: `1500M Free`, partial when the
@@ -506,15 +587,21 @@ module Erx
       found = line.match(/(?:\A|, |: )([0-9]{1,4})([KMGTPE]) Free(?: \(([a-z ]{1,40})\))?/)
       return gap(line[/- Free( \[[a-z ]{1,40}\])?/, 1]&.strip || line[/\AMem (\[[a-z ]{1,40}\])/, 1] || 'unreadable Mem line') unless found
 
-      Figure.new(value: kib(found[1].to_i, found[2]), reason: nil, partial: found[3] || label)
+      Figure.new(value: kib(found[1].to_i, found[2]), reason: nil, partial: found[3] || label, step: kib(1, found[2]))
     end
 
     # A count of top's units, each 1024 of the one before, in KiB.
     def kib(count, unit) = count * (1024**UNITS.index(unit))
 
+    def failed(evidence) = Finding.new(status: :failed, evidence: evidence)
+    def unknown(evidence) = Finding.new(status: :unknown, evidence: evidence)
     def passed(name) = Check.new(name: name, status: :passed, round: nil, at: nil, evidence: nil)
-    def fail_check(name, login, evidence) = Check.new(name: name, status: :failed, round: login['round'], at: login['ended'], evidence: escape(evidence))
-    def unknown_check(name, login, evidence) = Check.new(name: name, status: :unknown, round: login['round'], at: login['ended'], evidence: escape(evidence))
+
+    # The check of a finding of one round or login.
+    def check_of(name, where, finding)
+      Check.new(name: name, status: finding.status, round: where.round, at: where.ended, evidence: escape(finding.evidence))
+    end
+
     def quote(text) = text.to_s.byteslice(0, QUOTED_BYTES).dump
     def escape(text) = LineEscape.escape(text.to_s.byteslice(0, 4 * QUOTED_BYTES))
   end

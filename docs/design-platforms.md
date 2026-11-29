@@ -1983,15 +1983,17 @@ and the `processes`, `atoms`, `ets_tables`, `modules` and `threads` of each
 configured domain and of the dashboard's domain. The rounds split into four
 quarters; the first is warm-up and is not judged. A series fails when the
 median of its last quarter stands beyond the median of its second quarter
-by more than one unit, in the bad direction: above it for a count, below it
-for free memory (the median of an even number of values is the lower middle
-one, so it is always a value that was observed; free memory is normalized
-to KiB before comparing). The third quarter is not compared: it is the
+by more than one step of the unit the machine printed, in the bad direction:
+above it for a count, by more than 1, and below it for free memory, by more
+than the coarsest unit of the figures compared, 1024 KiB when one was printed
+in M, since `top` rounds to the unit it prints (the median of an even number
+of values is the lower middle one, so it is always a value that was
+observed; free memory is normalized to KiB before comparing). The third quarter is not compared: it is the
 distance between the two that are, so a leak has half the soak to move them
 apart. A median is not moved by a minority of rounds, so a transient
 process or a spike neither hides a rise nor makes one. The rule assumes
 warm-up ends within the first quarter and that a stationary series' median
-is steady to within one unit from quarter to quarter, which holds for
+is steady to within one step from quarter to quarter, which holds for
 quarters of at least 30 rounds, so the judge needs 120 rounds; a series
 still settling after the first quarter fails, and the remedy is a longer
 soak, never a looser rule.
@@ -2082,7 +2084,10 @@ and 10 s on QEMU; an overrunning round is followed at once by the next and
 the overrun is recorded. Elapsed time ends the soak, not a count: the last
 round is the first that ends once the length has passed since round 1
 started. Each login runs under `Erx::Runner` with a 60 s deadline, and the
-driver stops at the first failed round.
+driver stops at the first failed round: a round with a login that did not
+succeed, or one that a per-round check below fails, which the driver asks
+the judge's own per-round findings after each login, so a soak that has
+failed stops there rather than running on for the rest of its length.
 
 **The set-time command** is the preview's way to set the clock, FreeBSD's
 `date` with a time argument, specified in [design-time.md](design-time.md).
@@ -2094,7 +2099,12 @@ soak before round 1; one that fails for a reason it did not cause (no
 set-time command, an error of a host tool) leaves it incomplete.
 
 **The checks.** Each reads one source and gives passed, failed or unknown:
-login (a non-zero exit, the deadline, or a changed host key fails); `ps` and
+login (a non-zero exit, the deadline, or a changed host key fails; a login
+that a tool of the host's failed is unknown: `gtimeout` that could not run
+`ssh`, exiting 125 to 127 with a line of its own, or `ssh` exiting 255 with
+no output and with none of the messages of a machine that refused it or did
+not answer, a changed host key, a refused key, a refused, reset, closed or
+timed-out connection); `ps` and
 `top` (`ps` lacking `rc` or `ps`, `top` with no `Mem` line or more than 18
 process rows); clock (`top`'s time of day against the host's UTC time of day
 at the login's end, more than 60 s apart, counted around midnight; erXos
@@ -2103,7 +2113,9 @@ unverified); kiosk (`state` other than `running` or `ends` above 0; unknown
 when the round's record is `[unsupported]` or `[error]`); domains (each
 name in `boot_order` of `/proc/svc/status` must have exactly one domain in
 state `running` under the id it had in round 1, since ids are never reused
-and a restarted domain shows a new one; the field name is unverified);
+and a restarted domain shows a new one; a domain record, this round's or
+round 1's, whose name or state is a gap leaves the round unknown, since that
+domain may be the one running; the field name is unverified);
 reset (`uptime` in `/proc/status` below the previous round's: the machine
 booted between them; the field name is unverified); `/data` (file M's
 SHA-256 is not payload M's, reporting the first differing offset); quotes
@@ -2158,11 +2170,13 @@ settles after warm-up passes, and judging the warm-up quarter fails it; a
 spike that hides a rise, where comparing least and greatest values instead
 of medians passes it; an even quarter, where taking the upper middle value
 fails it; free memory printed in K and in M, where comparing the printed
-numbers fails it; two quarters of the same noise, where comparing with no
-allowance fails them; a falling `partial` figure, where dropping partial
+numbers passes it; two quarters of the same noise, where comparing with no
+allowance fails them; free memory one M apart, where an allowance of 1 KiB
+fails it; a falling `partial` figure, where dropping partial
 figures leaves the check unknown; a count that stops being reported, where
 treating it as not reported passes the soak; `-` read as 0); the status-only
-records; a domain under a new id; an `uptime` below the previous round's,
+records; a domain under a new id; a domain whose state is a gap, where
+skipping the gap fails it; an `uptime` below the previous round's,
 where comparing with round 1's misses a late reset; the clock across
 midnight; the console span with a loss line or without its end mark;
 attribution of each row of the hangs table from generated console logs and

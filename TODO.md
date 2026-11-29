@@ -207,12 +207,10 @@ document's "residual risks accepted" paragraph.
   development login key, which adds its builder to `Checks::LOGIN_KEY_BUILDERS`, the SSH forward, a
   fresh data medium, the fixture answering `/btc` with 503 after five answers, the end mark) and
   `tools/erx soak board --address A` (`DevKey.ssh_argv` reaches only 127.0.0.1) do not, nor the
-  ETS-leaking fixture of the plumbing proof. Open in the judge: the driver stops only at a failed
-  login, not at a round the judge fails; a host tool's failure (gtimeout 125-127, ssh's local
-  errors) and a missing set-time command count as the machine's; a gap in a domain's `state` or a
-  round-1 record that is a gap fails the domains check rather than leaving it unknown; free memory
-  printed in M moves by 1024 KiB steps against a 1 KiB allowance; the inspect login reads
-  `/proc/apps`, which the design names `/proc/svc`; the fuzz target never reaches the growth rule.
+  ETS-leaking fixture of the plumbing proof. Open in the judge: a missing set-time command (rc's
+  exit for a command it cannot find is unverified) counts as the machine's failure, not the host's;
+  the inspect login reads `/proc/apps`, which the design names `/proc/svc`
+  (docs/design-app-trees.md); the fuzz target never reaches the growth rule.
 * [Runtime](docs/todo-runtime.md#planned-features): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
   15 items (8 Medium, 7 Low).
 * [erXos's kernel](docs/todo-kernel.md#planned-features): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.

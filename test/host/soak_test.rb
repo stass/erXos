@@ -65,7 +65,7 @@ class SoakTest < Minitest::Test
 
   # One inspect's output, as the machine's commands print it.
   def self.inspect_output(time, free: '1500M', mem: nil, ets: 10, uptime: nil, state: 'running', ends: 0, domains: nil,
-                          shown: time, rows: 3, dashboard: nil)
+                          shown: time, rows: 3, dashboard: nil, states: {}, texts: {})
     domains ||= { '2' => 'net', '3' => 'display', '5' => 'dashboard' }
     top = ["run queue: 0;  up 0+00:05:12    #{shown.strftime('%H:%M:%S')}", '57 processes:  2 running, 55 sleeping',
            mem || "Mem: 1906M Total, #{free} Free", '', '  PID RES STATE TIME WCPU COMMAND',
@@ -76,8 +76,10 @@ class SoakTest < Minitest::Test
              "soak: apps\n#{status('boot_order' => '[<<"net">>,<<"display">>]', 'rc_conf' => 'read')}",
              "soak: dashboard\n#{dashboard || status('state' => state, 'domain' => 5, 'ends' => ends)}",
              *domains.map do |id, name|
-               "soak: domain /proc/domains/#{id}\n#{status('name' => name, 'state' => 'running', 'processes' => 40, 'atoms' => 900,
-                                                           'ets_tables' => name == 'dashboard' ? ets : 12, 'modules' => 80, 'threads' => 4)}"
+               "soak: domain /proc/domains/#{id}\n#{texts.fetch(id) do
+                 status('name' => name, 'state' => states.fetch(id, 'running'), 'processes' => 40, 'atoms' => 900,
+                        'ets_tables' => name == 'dashboard' ? ets : 12, 'modules' => 80, 'threads' => 4)
+               end}"
              end]
     parts.join
   end
@@ -98,12 +100,20 @@ class SoakTest < Minitest::Test
       File.binwrite(log, console)
       yield_report = Soak.judge_directory(record.directory, console: log)
       @kept = Dir.children(record.directory).sort
+      @finish = JSON.parse(File.read(record.path('end.json')))
       @modes = [record.directory, record.path('logins.jsonl')].map { |path| File.stat(path).mode & 0o777 }
       yield_report
     end
   end
 
   def check(report, name) = report.checks.find { |check| check.name == name }
+
+  def login(round:, kind:, state:, **fields)
+    Judge::Login.new(round: round, kind: kind, state: state, exit: nil, ended: START.iso8601, output: nil, readback: nil,
+                     error: nil, raw: nil).with(**fields)
+  end
+
+  def record(logins) = Judge::Record.new(target: 'qemu', logins: logins, whole: false)
 
   # Plants a seeded fault: method of the judge answers by replacement for the block.
   def seeded(method, replacement)
@@ -162,8 +172,9 @@ class SoakTest < Minitest::Test
   end
 
   def test_free_memory_in_k_and_m_is_compared_in_kib
-    # 10M is 10,240 KiB, so 9999K is a fall of 241 KiB, which the printed 10 and 9999 hide.
-    units = ->(round) { { free: round > 90 ? '9999K' : '10M' } }
+    # 10M is 10,240 KiB, so 8999K is a fall of 1,241 KiB, more than the 1,024 KiB step of
+    # an M figure, which the printed 10 and 8999 hide.
+    units = ->(round) { { free: round > 90 ? '8999K' : '10M' } }
     assert_equal :failed, check(soak(&units), 'growth').status
     seeded(:kib, ->(count, _unit) { count }) { assert_equal :passed, check(soak(&units), 'growth').status }
   end
@@ -229,11 +240,12 @@ class SoakTest < Minitest::Test
   end
 
   def test_the_clock_is_compared_around_midnight
-    round = Judge::Inspect.new(round: 1, at: '2026-11-29T00:00:20Z', ps: nil, top: { time: (23 * 3600) + (59 * 60) + 50 },
-                               status: nil, apps: nil, dashboard: nil, domains: {}, unreadable: nil)
+    top = Judge::Top.new(time: (23 * 3600) + (59 * 60) + 50, mem: true, free: Judge.gap('test'), rows: 0)
+    round = Judge::Inspect.new(round: 1, ended: '2026-11-29T00:00:20Z', ps: nil, top: top, status: Judge::MISSING,
+                               apps: Judge::MISSING, dashboard: Judge::MISSING, domains: {}, unreadable: nil)
     assert_nil Judge.clock_finding(round)
-    off = round.with(top: { time: 23 * 3600 })
-    assert_equal :failed, Judge.clock_finding(off).first
+    off = round.with(top: top.with(time: 23 * 3600))
+    assert_equal :failed, Judge.clock_finding(off).status
   end
 
   def test_the_console_span_needs_its_end_mark_and_no_loss_line
@@ -249,13 +261,11 @@ class SoakTest < Minitest::Test
   def test_a_read_back_differing_at_200000_fails_where_hashing_64_kib_passes
     wrong = Judge.payload(1).dup
     wrong.setbyte(200_000, wrong.getbyte(200_000) ^ 1)
-    login = { 'round' => 2, 'login' => 'read', 'state' => 'succeeded', 'ended' => START.iso8601,
-              'readback' => Judge.readback(wrong, number: 1) }
-    assert_equal 200_000, login['readback']['first_difference']
-    assert_equal :failed, Judge.data_check([login]).status
+    read = login(round: 2, kind: 'read', state: :succeeded, readback: Judge.readback(wrong, number: 1))
+    assert_equal 200_000, read.readback.first_difference
+    assert_equal :failed, Judge.data_check([read]).status
     seeded(:digest, ->(bytes) { Digest::SHA256.hexdigest(bytes.byteslice(0, 65_536)) }) do
-      login['readback'] = Judge.readback(wrong, number: 1)
-      assert_equal :passed, Judge.data_check([login]).status
+      assert_equal :passed, Judge.data_check([read.with(readback: Judge.readback(wrong, number: 1))]).status
     end
   end
 
@@ -265,19 +275,17 @@ class SoakTest < Minitest::Test
   end
 
   def test_fewer_than_120_rounds_leave_growth_unknown
-    record = { 'record' => { 'target' => 'qemu' }, 'logins' => [], 'end' => nil }
-    report = Judge.judge(record, console: nil)
+    report = Judge.judge(record([]), console: nil)
     assert_equal :incomplete, report.answer
     assert_equal :unknown, check(report, 'growth').status
   end
 
   def test_a_failed_login_fails_the_soak_and_a_host_error_leaves_it_incomplete
-    failed = { 'round' => 4, 'login' => 'write', 'state' => 'timed_out', 'ended' => START.iso8601, 'exit' => nil, 'error' => "\e[2J" }
-    report = Judge.judge({ 'record' => { 'target' => 'qemu' }, 'logins' => [failed], 'end' => nil }, console: nil)
+    failed = login(round: 4, kind: 'write', state: :timed_out, error: "\e[2J")
+    report = Judge.judge(record([failed]), console: nil)
     assert_equal :failed, report.answer
     refute_includes check(report, 'login').evidence, "\e"
-    host = failed.merge('state' => 'host_error')
-    assert_equal :unknown, Judge.login_check([host]).status
+    assert_equal :unknown, Judge.login_check([failed.with(state: :host_error)]).status
   end
 
   def test_a_record_file_that_does_not_parse_is_refused_with_its_line
@@ -300,9 +308,47 @@ class SoakTest < Minitest::Test
       "erXos\nboot\nerXos\n" => 'a reset nobody logged',
       "erXos\nboot\n" => 'a hang nothing reset'
     }
-    failed = [{ 'round' => 9, 'login' => 'inspect', 'state' => 'timed_out', 'ended' => START.iso8601 }]
+    failed = [login(round: 9, kind: 'inspect', state: :timed_out)]
     rows.each do |console, said|
       assert_includes Judge.attribution(console, failed).first, said, console.dump
     end
+  end
+  def test_free_memory_moves_by_one_step_of_its_printed_unit
+    noise = ->(round) { { free: round > 90 ? '1499M' : '1500M' } }
+    assert_equal :passed, check(soak(&noise), 'growth').status
+    seeded(:allowance, ->(_figures) { 1 }) { assert_equal :failed, check(soak(&noise), 'growth').status }
+  end
+
+  def test_a_gap_in_a_domain_state_or_in_round_one_leaves_domains_unknown
+    state_gap = soak { |round| round == 50 ? { states: { '3' => '[unknown]' } } : {} }
+    assert_equal :unknown, check(state_gap, 'domains').status
+    assert_equal 50, check(state_gap, 'domains').round
+    seeded(:domain_gap, ->(_round) {}) do
+      assert_equal :failed, check(soak { |round| round == 50 ? { states: { '3' => '[unknown]' } } : {} }, 'domains').status
+    end
+    first_gap = soak { |round| round == 1 ? { texts: { '3' => "[unsupported]\n" } } : {} }
+    assert_equal :unknown, check(first_gap, 'domains').status
+    refute_equal :failed, first_gap.answer
+  end
+
+  def test_a_host_tools_failure_is_the_hosts
+    state = ->(exit, error, state: 'failed', output: '') { Soak.login_state(state: state, exit: exit, output: output, error: error) }
+    assert_equal :host_error, state.call(127, "gtimeout: failed to run command 'ssh': No such file or directory\n")
+    assert_equal :host_error, state.call(125, "gtimeout: invalid time interval\n")
+    assert_equal :host_error, state.call(255, "ssh: Could not resolve hostname x: nodename nor servname provided\n")
+    assert_equal :failed, state.call(255, "Host key verification failed.\n")
+    assert_equal :failed, state.call(255, "Connection timed out during banner exchange\n")
+    assert_equal :failed, state.call(255, "root@127.0.0.1: Permission denied (publickey).\n")
+    assert_equal :failed, state.call(255, '', output: 'partial')
+    assert_equal :failed, state.call(127, "rc: date: not found\n")
+    assert_equal :timed_out, state.call(124, '', state: 'timed_out')
+    assert_equal :host_error, state.call(nil, '', state: 'setup_error')
+  end
+
+  def test_the_driver_stops_at_the_first_round_the_judge_fails
+    report = soak { |round| { ends: round >= 5 ? 1 : 0 } }
+    assert_equal :failed, report.answer
+    assert_equal({ 'cause' => 'machine', 'round' => 5, 'login' => 'inspect', 'check' => 'kiosk' }, @finish['stop'])
+    assert_equal 5, @finish['rounds']
   end
 end

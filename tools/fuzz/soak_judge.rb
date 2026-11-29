@@ -4,7 +4,6 @@
 # frozen_string_literal: true
 # erx-gate: fuzz timed
 
-require 'base64'
 require 'optparse'
 require_relative '../lib/erx/error'
 require_relative '../lib/erx/line_escape'
@@ -63,11 +62,11 @@ module Erx
 
     def exercise(output, console)
       logins = Array.new(3) do |index|
-        { 'round' => index + 1, 'login' => 'inspect', 'state' => 'succeeded', 'ended' => '2026-11-28T12:00:01Z',
-          'output' => Base64.strict_encode64(output) }
+        SoakJudge::Login.new(round: index + 1, kind: 'inspect', state: :succeeded, exit: 0, ended: '2026-11-28T12:00:01Z',
+                             output: output, readback: nil, error: nil, raw: nil)
       end
-      logins << logins.first.merge('state' => 'timed_out', 'error' => output)
-      report = SoakJudge.judge({ 'record' => { 'target' => 'qemu' }, 'logins' => logins, 'end' => nil }, console: console)
+      logins << logins.first.with(state: :timed_out, output: nil, error: LineEscape.escape(output))
+      report = SoakJudge.judge(SoakJudge::Record.new(target: 'qemu', logins: logins, whole: true), console: console)
       raise Error, "an answer of #{report.answer}" unless %i[passed failed incomplete].include?(report.answer)
 
       report.checks.each do |check|

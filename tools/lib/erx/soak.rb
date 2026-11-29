@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-require 'base64'
 require 'fileutils'
 require 'json'
 require 'time'
@@ -45,7 +44,32 @@ module Erx
     # and its error output's.
     Outcome = Data.define(:state, :exit, :output, :error)
 
+    # Error output of ssh's that shows it reached the machine, or tried to and the machine
+    # did not answer: a failure with one of these is the machine's.
+    MACHINE_SIGNS = ['Host key verification failed', 'REMOTE HOST IDENTIFICATION HAS CHANGED', 'Permission denied (',
+                     'Connection refused', 'Connection reset', 'Connection closed', 'timed out',
+                     'kex_exchange_identification', 'Broken pipe'].freeze
+    # A line gtimeout writes of its own failure: it could not start or run the command.
+    TIMEOUT_TOOL = /^g?timeout: /
+
     module_function
+
+    # Whose a finished login's outcome is, from Erx::Runner's state, the exit status and
+    # what the login printed: :timed_out at its deadline; :host_error when a tool of the
+    # host failed, gtimeout's own failure (125 to 127 with its own line) or ssh's local
+    # error (255 with no output and no sign of the machine); and :failed otherwise, the
+    # machine's non-zero exit, ssh refused or not answered among them.
+    def login_state(state:, exit:, output:, error:)
+      case state
+      when 'succeeded' then :succeeded
+      when 'timed_out' then :timed_out
+      when 'failed'
+        tool = (125..127).cover?(exit) && TIMEOUT_TOOL.match?(error)
+        local = exit == 255 && output.empty? && MACHINE_SIGNS.none? { |sign| error.include?(sign) }
+        tool || local ? :host_error : :failed
+      else :host_error
+      end
+    end
 
     # The set-time command of the setup login: FreeBSD's date with a UTC time to the second.
     def set_time(time) = "date -u #{time.utc.strftime('%Y%m%d%H%M.%S')}"
@@ -92,7 +116,7 @@ module Erx
                                                   'slot_seconds' => slot, 'length_seconds' => length) + "\n")
       end
 
-      def login(row) = File.open(path('logins.jsonl'), 'a', 0o600) { |file| file.puts(JSON.generate(row)) }
+      def login(login) = File.open(path('logins.jsonl'), 'a', 0o600) { |file| file.puts(JSON.generate(SoakJudge.row_of(login))) }
 
       def finish(row) = write('end.json', JSON.pretty_generate(row) + "\n")
 
@@ -113,7 +137,7 @@ module Erx
     # ends the soak: the last round is the first that ends once length seconds have
     # passed since round 1 started, and a closing round then makes the inspect and
     # read-back logins of the next round. The first round with a login that did not
-    # succeed stops the rounds.
+    # succeed, or that the judge's per-round findings fail, stops the rounds.
     class Rounds
       def initialize(record:, login:, clock:, slot:, length:)
         raise Error, "a soak lasts at least #{MIN_SLOTS} slots of #{slot} s" unless length.is_a?(Integer) && length >= MIN_SLOTS * slot
@@ -124,6 +148,8 @@ module Erx
         @slot = slot
         @length = length
         @overruns = []
+        @first = nil
+        @before = nil
       end
 
       # Runs the setup login, the rounds and the closing round and writes the record's
@@ -165,22 +191,37 @@ module Erx
       # Runs one login and records it; returns the stop it makes, or nil.
       def run(kind, round:, command:, input: nil)
         outcome = @login.call(name: "soak-#{kind}-#{round}", command: command, input: input)
-        @record.login(row(kind, round, outcome))
-        return nil if outcome.state == :succeeded
+        login = login_of(kind, round, outcome)
+        @record.login(login)
+        return { 'cause' => outcome.state == :host_error ? 'host' : 'machine', 'round' => round, 'login' => kind } unless outcome.state == :succeeded
 
-        { 'cause' => outcome.state == :host_error ? 'host' : 'machine', 'round' => round, 'login' => kind }
+        check, = failure(login)
+        check && { 'cause' => 'machine', 'round' => round, 'login' => kind, 'check' => check }
       end
 
-      def row(kind, round, outcome)
-        row = { 'round' => round, 'login' => kind, 'state' => outcome.state.to_s, 'exit' => outcome.exit,
-                'ended' => @clock.now.utc.iso8601(3) }
-        row['output'] = Base64.strict_encode64(outcome.output.to_s) if kind == 'inspect' && outcome.state == :succeeded
-        row['readback'] = SoakJudge.readback(outcome.output.to_s, number: round - 1) if kind == 'read' && outcome.state == :succeeded
-        unless outcome.state == :succeeded
-          row['error'] = LineEscape.escape(outcome.error.to_s.byteslice(0, MAX_ERROR))
-          row['raw'] = LineEscape.escape(outcome.output.to_s.byteslice(0, MAX_ERROR)) unless kind == 'read'
+      # The check the judge fails a succeeded login's round on, or nil: an inspect against
+      # the first and the previous inspect, a read-back against its payload.
+      def failure(login)
+        case login.kind
+        when 'inspect'
+          inspect = SoakJudge.inspect_of(login)
+          found = SoakJudge.round_failure(inspect, first: @first || inspect, before: @before)
+          @first ||= inspect
+          @before = inspect
+          found
+        when 'read' then SoakJudge.readback_finding(login.readback, number: login.round - 1)&.then { |finding| ['data', finding] }
         end
-        row
+      end
+
+      def login_of(kind, round, outcome)
+        done = outcome.state == :succeeded
+        SoakJudge::Login.new(
+          round: round, kind: kind, state: outcome.state, exit: outcome.exit, ended: @clock.now.utc.iso8601(3),
+          output: done && kind == 'inspect' ? outcome.output.to_s.b : nil,
+          readback: done && kind == 'read' ? SoakJudge.readback(outcome.output.to_s, number: round - 1) : nil,
+          error: done ? nil : LineEscape.escape(outcome.error.to_s.byteslice(0, MAX_ERROR)),
+          raw: done || kind == 'read' ? nil : LineEscape.escape(outcome.output.to_s.byteslice(0, MAX_ERROR))
+        )
       end
 
       def finish(stop:, closing:, rounds:)
@@ -226,8 +267,10 @@ module Erx
             Outcome.new(state: :succeeded, exit: 0, output: read(stdout), error: nil)
           rescue CommandError => e
             result = e.result
-            state = result.fetch('state') == 'timed_out' ? :timed_out : :failed
-            Outcome.new(state: state, exit: result['exit_status'], output: read(stdout), error: read(result.fetch('log')))
+            output = read(stdout)
+            error = read(result.fetch('log'))
+            state = Soak.login_state(state: result.fetch('state'), exit: result['exit_status'], output: output, error: error)
+            Outcome.new(state: state, exit: result['exit_status'], output: output, error: error)
           rescue Error, SystemCallError => e
             Outcome.new(state: :host_error, exit: nil, output: nil, error: e.message)
           end
