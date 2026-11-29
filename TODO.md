@@ -215,7 +215,14 @@ document's "residual risks accepted" paragraph.
   (`rc` and `ps` listed) fails. Open in the judge: a missing set-time command (rc's
   exit for a command it cannot find is unverified) counts as the machine's failure, not the host's;
   the inspect login reads `/proc/apps`, which the design names `/proc/svc`
-  (docs/design-app-trees.md); the fuzz target never reaches the growth rule.
+  (docs/design-app-trees.md); a `--leak` run is judged and exits like a plain one, so its report
+  neither names the seed nor says whether growth failed on `dashboard.ets_tables` [Medium]; a
+  login's Runner log and report stay in build/logs when Runner raises a plain Error or the soak
+  is interrupted (a Runner whose log directory is the login's own temporary directory would
+  remove them on every exit); the address pattern over-matches `::` runs and times and keeps
+  three octets of an IPv4-mapped address, and the tree root outside `$HOME` is not redacted;
+  the leak flag is a boolean each layer derives its own facts from, where one seed value would
+  do; the fuzz target never reaches the growth rule.
 * [Runtime](docs/todo-runtime.md#planned-features): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
   15 items (8 Medium, 7 Low).
 * [erXos's kernel](docs/todo-kernel.md#planned-features): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.

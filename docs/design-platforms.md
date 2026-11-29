@@ -1986,7 +1986,8 @@ median of its last quarter stands beyond the median of its second quarter
 by more than one step of the unit the machine printed, in the bad direction:
 above it for a count, by more than 1, and below it for free memory, by more
 than the coarser unit the two medians were printed in, 1024 KiB when either
-was printed in M (one round printed in M widens nothing), since `top` rounds to the unit it prints (the median of an even number
+was printed in M (a round printed in M widens it only when its value is a
+median), since `top` rounds to the unit it prints (the median of an even number
 of values is the lower middle one, so it is always a value that was
 observed; free memory is normalized to KiB before comparing). The third quarter is not compared: it is the
 distance between the two that are, so a leak has half the soak to move them
