@@ -207,8 +207,12 @@ module Erx
        'blk: done']
     end
 
-    # The power-cut files' content: DATA_BYTES bytes, byte I holding (I + seed) mod 251.
-    def data_content(seed) = (0...DATA_BYTES).map { |index| (index + seed) % 251 }.pack('C*')
+    # The power-cut files' content: bytes bytes, DATA_BYTES unless named, byte I holding
+    # (I + seed) mod 251. The soak's files follow the same rule (SoakJudge.payload).
+    def data_content(seed, bytes: DATA_BYTES)
+      cycle = (0...251).map { |index| (index + seed) % 251 }.pack('C*')
+      (cycle * ((bytes / 251) + 1)).byteslice(0, bytes)
+    end
 
     # The lines of a good first power-cut boot, cut on its last.
     def write_expected_lines

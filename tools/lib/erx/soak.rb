@@ -1,0 +1,242 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+require 'base64'
+require 'fileutils'
+require 'json'
+require 'time'
+require 'tmpdir'
+require_relative 'dev_key'
+require_relative 'error'
+require_relative 'line_escape'
+require_relative 'runner'
+require_relative 'soak_judge'
+
+module Erx
+  # The soak's driver (docs/design-platforms.md, "The soak"): rounds of logins run against
+  # the machine as its user would, over SSH as root, each a command of the command shell
+  # (Rounds), their record kept in a directory of their own (Record), and the judge run
+  # over that record and the machine's console log (judge_directory). The machine runs
+  # nothing for the soak; what a login prints is untrusted and kept for the judge as it
+  # came, except the read-back's bytes, of which only their evidence is kept.
+  module Soak
+    # Rounds start one slot apart: 10 s on QEMU, 60 s on the board.
+    SLOTS = { 'qemu' => 10, 'board' => 60 }.freeze
+    # The growth rule needs quarters of at least 30 rounds.
+    MIN_SLOTS = SoakJudge::MIN_ROUNDS
+    LOGIN_DEADLINE = 60
+    # What a login's output may hold before it is cut: the read-back's payload with room.
+    MAX_OUTPUT = 1 << 20
+    MAX_ERROR = 4096
+    DIRECTORY = 'soak'
+    # The start table and the dashboard's record. The tree's /proc serves the start table
+    # at /proc/apps, which docs/design-platforms.md names /proc/svc.
+    START_TABLE = '/proc/apps/status'
+    DASHBOARD = '/proc/apps/dashboard/status'
+    # The inspect login: each part after an `echo soak: SECTION` line, so the judge splits
+    # the output at them (SoakJudge.sections).
+    INSPECT = ['echo soak: ps; ps', 'echo soak: top; top -b', 'echo soak: status; cat /proc/status',
+               "echo soak: apps; cat #{START_TABLE}", "echo soak: dashboard; cat #{DASHBOARD}",
+               'for (d in /proc/domains/*) { echo soak: domain $d; cat $d/status }'].join('; ')
+
+    # A login's outcome: :succeeded, :failed (a non-zero exit), :timed_out (its deadline)
+    # or :host_error (a tool of the host's failed), its exit status, its output's bytes
+    # and its error output's.
+    Outcome = Data.define(:state, :exit, :output, :error)
+
+    module_function
+
+    # The set-time command of the setup login: FreeBSD's date with a UTC time to the second.
+    def set_time(time) = "date -u #{time.utc.strftime('%Y%m%d%H%M.%S')}"
+
+    def write_command(number) = "cat > /data/soak/#{number}"
+    def read_command(number) = "cat /data/soak/#{number} && rm /data/soak/#{number}"
+
+    # The judge's report for the record at directory and the console log at console (nil
+    # when there is none), written to the record as report.txt and returned.
+    def judge_directory(directory, console:)
+      files = %w[record.json logins.jsonl end.json].to_h { |name| [name, read_kept(File.join(directory, name))] }
+      raise SoakJudge::Refused, "#{directory}: no record.json or logins.jsonl" unless files['record.json'] && files['logins.jsonl']
+
+      text = console && File.binread(console)
+      report = SoakJudge.judge(SoakJudge.parse(files), console: text)
+      File.open(File.join(directory, 'report.txt'), 'w', 0o600) { |file| file.write(SoakJudge.text(report)) }
+      report
+    end
+
+    def read_kept(path) = File.file?(path) ? File.read(path, encoding: Encoding::UTF_8) : nil
+
+    # A soak's record directory: made new, readable by its owner alone, refusing one that
+    # already holds files.
+    class Record
+      attr_reader :directory
+
+      def initialize(directory:)
+        if File.directory?(directory) && !Dir.empty?(directory)
+          raise Error, "the soak record #{Terminal.escape(directory)} already holds files"
+        end
+
+        FileUtils.mkdir_p(directory, mode: 0o700)
+        File.chmod(0o700, directory)
+        @directory = directory
+      end
+
+      def path(name) = File.join(@directory, name)
+      def known_hosts = path(DevKey::KNOWN_HOSTS)
+
+      # Writes the record's facts: target, commit and the image's SHA-256, never the
+      # machine's address.
+      def start(target:, commit:, image_sha256:, slot:, length:)
+        write('record.json', JSON.pretty_generate('target' => target, 'commit' => commit, 'image_sha256' => image_sha256,
+                                                  'slot_seconds' => slot, 'length_seconds' => length) + "\n")
+      end
+
+      def login(row) = File.open(path('logins.jsonl'), 'a', 0o600) { |file| file.puts(JSON.generate(row)) }
+
+      def finish(row) = write('end.json', JSON.pretty_generate(row) + "\n")
+
+      # Copies the console log into the record.
+      def console(source)
+        FileUtils.cp(source, path('console.log'))
+        File.chmod(0o600, path('console.log'))
+        path('console.log')
+      end
+
+      private
+
+      def write(name, text) = File.open(path(name), 'w', 0o600) { |file| file.write(text) }
+    end
+
+    # The rounds of one soak: login is a callable (name:, command:, input:) returning an
+    # Outcome; clock answers now, the host's UTC time, and sleep(seconds). Elapsed time
+    # ends the soak: the last round is the first that ends once length seconds have
+    # passed since round 1 started, and a closing round then makes the inspect and
+    # read-back logins of the next round. The first round with a login that did not
+    # succeed stops the rounds.
+    class Rounds
+      def initialize(record:, login:, clock:, slot:, length:)
+        raise Error, "a soak lasts at least #{MIN_SLOTS} slots of #{slot} s" unless length.is_a?(Integer) && length >= MIN_SLOTS * slot
+
+        @record = record
+        @login = login
+        @clock = clock
+        @slot = slot
+        @length = length
+        @overruns = []
+      end
+
+      # Runs the setup login, the rounds and the closing round and writes the record's
+      # end; returns the end row.
+      def call
+        stop = run('setup', round: 0, command: "mkdir /data/soak && #{Soak.set_time(@clock.now)}")
+        return finish(stop: stop, closing: false, rounds: 0) if stop
+
+        started = @clock.now
+        number = 1
+        loop do
+          stop = round(number)
+          return finish(stop: stop, closing: false, rounds: number) if stop
+          break if @clock.now - started >= @length
+
+          wait(started + (number * @slot), number: number)
+          number += 1
+        end
+        stop = run('inspect', round: number + 1, command: INSPECT) || run_read(number + 1)
+        finish(stop: stop, closing: stop.nil?, rounds: number)
+      end
+
+      private
+
+      def round(number)
+        run('inspect', round: number, command: INSPECT) ||
+          run('write', round: number, command: Soak.write_command(number), input: SoakJudge.payload(number)) ||
+          (number >= 2 ? run_read(number) : nil)
+      end
+
+      def run_read(number) = run('read', round: number, command: Soak.read_command(number - 1))
+
+      # Waits for the next slot, or records the overrun when the round ran past it.
+      def wait(at, number:)
+        late = @clock.now - at
+        late.positive? ? @overruns << { 'round' => number, 'seconds' => late.round(3) } : @clock.sleep(-late)
+      end
+
+      # Runs one login and records it; returns the stop it makes, or nil.
+      def run(kind, round:, command:, input: nil)
+        outcome = @login.call(name: "soak-#{kind}-#{round}", command: command, input: input)
+        @record.login(row(kind, round, outcome))
+        return nil if outcome.state == :succeeded
+
+        { 'cause' => outcome.state == :host_error ? 'host' : 'machine', 'round' => round, 'login' => kind }
+      end
+
+      def row(kind, round, outcome)
+        row = { 'round' => round, 'login' => kind, 'state' => outcome.state.to_s, 'exit' => outcome.exit,
+                'ended' => @clock.now.utc.iso8601(3) }
+        row['output'] = Base64.strict_encode64(outcome.output.to_s) if kind == 'inspect' && outcome.state == :succeeded
+        row['readback'] = SoakJudge.readback(outcome.output.to_s, number: round - 1) if kind == 'read' && outcome.state == :succeeded
+        unless outcome.state == :succeeded
+          row['error'] = LineEscape.escape(outcome.error.to_s.byteslice(0, MAX_ERROR))
+          row['raw'] = LineEscape.escape(outcome.output.to_s.byteslice(0, MAX_ERROR)) unless kind == 'read'
+        end
+        row
+      end
+
+      def finish(stop:, closing:, rounds:)
+        row = { 'ended' => @clock.now.utc.iso8601(3), 'rounds' => rounds, 'closing' => closing, 'stop' => stop,
+                'overruns' => @overruns }
+        @record.finish(row)
+        row
+      end
+    end
+
+    # The host's clock for the rounds.
+    module HostClock
+      module_function
+
+      def now = Time.now.utc
+      def sleep(seconds) = Kernel.sleep(seconds)
+    end
+
+    # A login as root over SSH with the development login key, through the host's
+    # loopback port that reaches the machine's daemon, each under Erx::Runner with the
+    # login deadline. The host key the first login sees is kept in the record's
+    # known-hosts file, and ssh refuses a changed one, which fails that login.
+    class SshLogin
+      OPTIONS = ['-T', '-e', 'none', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30', '-o', 'LogLevel=ERROR'].freeze
+
+      def initialize(pair:, port:, known_hosts:, runner:)
+        DevKey.plain_path(pair.private_path, what: 'the identity file')
+        DevKey.plain_path(known_hosts, what: 'the known-hosts file')
+        @pair = pair
+        @port = port
+        @known_hosts = known_hosts
+        @runner = runner
+      end
+
+      def call(name:, command:, input:)
+        Dir.mktmpdir('erx-soak-login') do |work|
+          stdin = File.join(work, 'input')
+          File.binwrite(stdin, input.to_s)
+          stdout = File.join(work, 'output')
+          argv = DevKey.ssh_argv(pair: @pair, port: @port, known_hosts: @known_hosts, options: OPTIONS, command: command)
+          begin
+            @runner.run(argv, name: name, deadline: LOGIN_DEADLINE, stdin: stdin, stdout: stdout, output_limit: MAX_OUTPUT)
+            Outcome.new(state: :succeeded, exit: 0, output: read(stdout), error: nil)
+          rescue CommandError => e
+            result = e.result
+            state = result.fetch('state') == 'timed_out' ? :timed_out : :failed
+            Outcome.new(state: state, exit: result['exit_status'], output: read(stdout), error: read(result.fetch('log')))
+          rescue Error, SystemCallError => e
+            Outcome.new(state: :host_error, exit: nil, output: nil, error: e.message)
+          end
+        end
+      end
+
+      private
+
+      def read(path) = File.file?(path) ? File.binread(path, MAX_OUTPUT) || '' : ''
+    end
+  end
+end
