@@ -98,16 +98,18 @@ module Erx
     # build/soak/RUN, the kiosk's soak boot (Kiosk::Run#soak) with the rounds in its command
     # shell's verify (qemu_points), then the judge over the record and the boot's serial
     # log, whatever the boot's end. Returns the report and the harness's error, or nil.
-    def qemu(root:, run:, length:, kiosk:, runner:, build: true)
+    # leak boots the leaking fixture (Kiosk.leaking), which record.json names.
+    def qemu(root:, run:, length:, kiosk:, runner:, build: true, leak: false)
       slot = SLOTS.fetch('qemu')
       check_length(length, slot: slot)
       record = Record.new(directory: File.join(root, 'build', DIRECTORY, run))
       revision = SourceRevision.read(root: root, runner: runner)
       serial = nil
       begin
-        kiosk.soak(build: build) do |shell, key:, port:, image:, serial_log:|
+        kiosk.soak(build: build, leak: leak) do |shell, key:, port:, image:, serial_log:|
           serial = serial_log
-          record.start(target: 'qemu', commit: revision&.to_s, image_sha256: Digest::SHA256.file(image).hexdigest, slot: slot, length: length)
+          record.start(target: 'qemu', commit: revision&.to_s, image_sha256: Digest::SHA256.file(image).hexdigest, slot: slot, length: length,
+                       seed: leak ? 'leaking' : nil)
           login = SshLogin.new(pair: key, port: port, known_hosts: record.known_hosts, runner: runner)
           rounds = Rounds.new(record: record, login: login, clock: HostClock, slot: slot, length: length)
           qemu_points(shell, rounds: rounds, admitted: -> { await_admission(login, clock: HostClock) }, length: length)
@@ -185,10 +187,11 @@ module Erx
       def known_hosts = path(DevKey::KNOWN_HOSTS)
 
       # Writes the record's facts: target, commit and the image's SHA-256, never the
-      # machine's address.
-      def start(target:, commit:, image_sha256:, slot:, length:)
-        write('record.json', JSON.pretty_generate('target' => target, 'commit' => commit, 'image_sha256' => image_sha256,
-                                                  'slot_seconds' => slot, 'length_seconds' => length) + "\n")
+      # machine's address, and the seeded fault the image carries, if any.
+      def start(target:, commit:, image_sha256:, slot:, length:, seed: nil)
+        facts = { 'target' => target, 'commit' => commit, 'image_sha256' => image_sha256, 'slot_seconds' => slot,
+                  'length_seconds' => length, 'seed' => seed }.compact
+        write('record.json', JSON.pretty_generate(facts) + "\n")
       end
 
       def login(login) = File.open(path('logins.jsonl'), 'a', 0o600) { |file| file.puts(JSON.generate(SoakJudge.row_of(login))) }

@@ -2151,7 +2151,7 @@ the board, a build record whose SHA-256 is not the card's the operator
 names. The judge refuses a record whose files do not parse, with a
 diagnostic naming the file and line, and gives no answer for it.
 
-**On QEMU,** `tools/erx soak qemu [--length SECONDS] [--run NAME]` builds
+**On QEMU,** `tools/erx soak qemu [--length SECONDS] [--run NAME] [--leak]` builds
 the image of the kiosk suite's quotes cell (`Kiosk::QUOTES`) with the
 clone's development login key, which makes its builder, `Kiosk::Run`, one
 of `Checks::LOGIN_KEY_BUILDERS` ([design-ssh.md](design-ssh.md#login-keys)),
@@ -2198,10 +2198,14 @@ attribution of each row of the hangs table from generated console logs and
 records made with `Erx::CrashFrame`'s codec; a read-back differing at
 offset 200,000, where hashing only the first 64 KiB passes it; and the
 18-row `top`. The driver's plumbing is proven by the QEMU run with its seed,
-a 20-minute run of 120 rounds that passes, and a quotes fixture built to
-make an ETS table for each answer and never delete it, which must fail the
-growth rule on the fixture's domain's `ets_tables`: that proves the rounds
-read `/proc`, the record kept it and the judge read the record.
+a 20-minute run of 120 rounds that passes, and the same run with `--leak`,
+which boots the leaking fixture, a seeded copy of the dashboard package
+whose `erx_quotes` makes an ETS table for each answer it reads and never
+deletes it (`Kiosk.leaking`, which changes only the packer's copy), and
+which must fail the growth rule on `dashboard.ets_tables`, the dashboard's
+domain's count: that proves the rounds read `/proc`, the record kept it
+and the judge read the record. The record of a seeded run names its seed
+in `record.json`.
 
 
 **Length and the claim.** The board's soak lasts a day at one round a

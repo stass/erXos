@@ -149,7 +149,24 @@ module Erx
     FRONT_GAP_SECONDS = 1
     FRONT_LINE_SECONDS = 60
     FRONT_WAIT_SECONDS = 30
+    # The soak's leaking fixture (docs/design-platforms.md, "The soak's own tests"): a
+    # seeded copy of the dashboard whose erx_quotes makes an ETS table for each answer it
+    # reads and never deletes it, so the dashboard's domain's ets_tables climbs by about one
+    # a quote's period.
+    LEAK_SOURCE = 'lib/erx_dashboard/src/erx_quotes.erl'
+    LEAK_ANCHOR = "    Wall = os:system_time(second),\n"
+    LEAK_LINE = "    _ = ets:new(erx_soak_leak, []),\n"
     module_function
+
+    # Plants the leak in the dashboard copy at app (ImageApps.packed's seed); raises when
+    # erx_quotes no longer reads its answers where the seed expects.
+    def leaking(app)
+      path = File.join(app, LEAK_SOURCE)
+      source = File.read(path)
+      raise Error, "#{LEAK_SOURCE} has no #{LEAK_ANCHOR.strip.inspect} line for the leak" unless source.scan(LEAK_ANCHOR).size == 1
+
+      File.write(path, source.sub(LEAK_ANCHOR, LEAK_LINE + LEAK_ANCHOR))
+    end
 
     # The package at path with one bit of its header's root_hash flipped, written into
     # directory, as an ImageApps::Package whose sha256 is the altered header's.
@@ -375,12 +392,14 @@ module Erx
       # forward beside the quotes relay, the fixture answering SOAK_ANSWERS. points is
       # given the command shell's checkpoint, the development login key, the host's port of
       # the SSH forward, the boot's slot image and its serial log's path, and answers the points from the shell on (Soak.qemu_points).
-      def soak(jobs: 4, build: true, &points)
+      # leak boots the leaking fixture (Kiosk.leaking) instead, in a work directory of its
+      # own, so the two soaks can run side by side.
+      def soak(jobs: 4, build: true, leak: false, &points)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
-        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-soak'))
+        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, leak ? 'build/kiosk-soak-leak' : 'build/kiosk-soak'))
         kiosk = ImageApps.packed_kiosk(FileUtils.mkdir_p(File.join(work, 'kiosk')).first, root: @root, runner: @runner,
-                                                                                         compiler: @compiler, linker: @linker)
+                                       compiler: @compiler, linker: @linker, seed: leak ? Kiosk.method(:leaking) : nil)
         key = DevKey.ensure(directory: DevKey.directory(root: @root, runner: @runner), runner: @runner)
         forward = QemuPlan::Forward.new(host: NetDevice.free_tcp_port, guest: DevKey::PORT)
         quotes_boot("hvf-1cpu#{QUOTES}", kiosk.package, fiasco, work, answers: SOAK_ANSWERS, login_key: key.public_line,

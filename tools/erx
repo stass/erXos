@@ -871,7 +871,7 @@ module Erx
     end
 
     def self.help(_arguments)
-      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build]')
+      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]')
       0
     end
 
@@ -1142,9 +1142,10 @@ module Erx
     # record's own copy, writes its report.txt and prints the report. Exits 0 only for a
     # soak that passed.
     #
-    # `soak qemu [--length SECONDS] [--run NAME] [--no-build]` runs the soak on QEMU
+    # `soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]` runs the soak on QEMU
     # (docs/design-platforms.md, "On QEMU"), four hours unless --length says otherwise,
-    # into build/soak/NAME, by default qemu- and the host's UTC time, and prints the report.
+    # into build/soak/NAME, by default qemu- and the host's UTC time, and prints the report;
+    # --leak boots the leaking fixture (Kiosk.leaking), whose soak the growth rule must fail.
     def self.soak(input_arguments)
       arguments = input_arguments.dup
       require_relative 'lib/erx/soak'
@@ -1152,14 +1153,16 @@ module Erx
       length = 4 * 3600
       run = "qemu-#{Time.now.utc.strftime('%Y%m%dT%H%M%SZ')}"
       build = true
+      leak = false
       OptionParser.new do |flags|
         flags.on('--console FILE', 'The console log of the machine') { |value| console = value }
+        flags.on('--leak', 'Boot the leaking fixture, which the growth rule must fail') { leak = true }
         flags.on('--length SECONDS', Integer, 'How long the rounds run') { |value| length = value }
         flags.on('--run NAME', /\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/, 'The record directory under build/soak') { |value| run = value }
         flags.on('--no-build', 'Use the Fiasco build already made') { build = false }
       end.permute!(arguments)
-      usage = 'usage: tools/erx soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build]'
-      return soak_qemu(run: run, length: length, build: build) if arguments == ['qemu']
+      usage = 'usage: tools/erx soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]'
+      return soak_qemu(run: run, length: length, build: build, leak: leak) if arguments == ['qemu']
       raise Error, usage unless arguments.size == 2 && arguments.first == 'judge'
 
       # RUN names a record under build/soak, or is the path of one kept elsewhere.
@@ -1171,11 +1174,11 @@ module Erx
       report.answer == :passed ? 0 : 1
     end
 
-    def self.soak_qemu(run:, length:, build:)
+    def self.soak_qemu(run:, length:, build:, leak:)
       require_relative 'lib/erx/kiosk'
       runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
       report, harness = Soak.qemu(root: ROOT, run: run, length: length, kiosk: Kiosk::Run.new(root: ROOT, runner: runner),
-                                  runner: runner, build: build)
+                                  runner: runner, build: build, leak: leak)
       $stdout.write(SoakJudge.text(report))
       $stdout.puts("harness: #{harness}") if harness
       $stdout.puts("record: build/#{Soak::DIRECTORY}/#{run}")

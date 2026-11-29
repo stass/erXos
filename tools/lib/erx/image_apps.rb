@@ -145,8 +145,10 @@ module Erx
     end
 
     # The kiosk (KIOSK) of the tree at root as the card and the kiosk suite take it, as
-    # packed packs it.
-    def packed_kiosk(work, root:, runner:, compiler:, linker:) = packed(work, example: KIOSK, root:, runner:, compiler:, linker:)
+    # packed packs it, seed as packed takes it.
+    def packed_kiosk(work, root:, runner:, compiler:, linker:, seed: nil)
+      packed(work, example: KIOSK, root:, runner:, compiler:, linker:, seed:)
+    end
 
     # The app example at example of the tree at root (KIOSK, ECHO) as an image takes it, a
     # Packed, in the empty directory work: a copy of example at work/app, so the packer's
@@ -154,11 +156,14 @@ module Erx
     # work/sdk (exported_sdk) into work/packages, and sealed by the published package key
     # (PackageKey.published), so no builder's own key enters the bytes: every builder of
     # one clean tree packs the same package (the copy takes example as it lies on disk).
-    def packed(work, example:, root:, runner:, compiler:, linker:)
+    # seed, a test's seeded fault, is called with the copy's path before it is packed and
+    # changes only the copy (Kiosk.leaking).
+    def packed(work, example:, root:, runner:, compiler:, linker:, seed: nil)
       raise Error, "#{work} is not an empty directory" unless Dir.exist?(work) && Dir.empty?(work)
 
       app = File.join(work, 'app')
       FileUtils.cp_r(File.join(root, example), app)
+      seed&.call(app)
       sdk = exported_sdk(FileUtils.mkdir_p(File.join(work, 'sdk')).first, root: root, runner: runner, compiler: compiler,
                                                                    linker: linker)
       package, = gather([app], into: FileUtils.mkdir_p(File.join(work, 'packages')).first, sdk: sdk,

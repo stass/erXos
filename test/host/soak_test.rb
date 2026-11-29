@@ -5,6 +5,7 @@
 require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/soak'
+require_relative '../../tools/lib/erx/kiosk'
 require_relative '../../tools/fuzz/crash_frame'
 require_relative '../../tools/lib/erx/platform'
 require_relative '../../tools/lib/erx/root_fault'
@@ -428,5 +429,19 @@ class SoakTest < Minitest::Test
     assert_equal %i[passed passed], %w[domains readable].map { |name| check(report, name).status }
     no_header = Judge.read_inspect(round: 1, ended: START.iso8601, output: "soak: top\nMem: 1M Total, 1M Free\n")
     assert_equal :failed, Judge.top_finding(no_header).status
+  end
+  # The leaking fixture plants its table in a copy of the dashboard as the tree has it,
+  # and refuses a source whose answers it no longer finds.
+  def test_the_leaking_fixture_seeds_a_copy_of_the_dashboard
+    Dir.mktmpdir('soak-leak') do |work|
+      app = File.join(work, 'app')
+      FileUtils.cp_r(File.join(__dir__, '../../examples/dashboard'), app)
+      Erx::Kiosk.leaking(app)
+      source = File.read(File.join(app, Erx::Kiosk::LEAK_SOURCE))
+      assert_includes source, Erx::Kiosk::LEAK_LINE + Erx::Kiosk::LEAK_ANCHOR
+      refute_includes File.read(File.join(__dir__, '../../examples/dashboard', Erx::Kiosk::LEAK_SOURCE)), 'erx_soak_leak'
+      File.write(File.join(app, Erx::Kiosk::LEAK_SOURCE), source.sub(Erx::Kiosk::LEAK_ANCHOR, ''))
+      assert_raises(Erx::Error) { Erx::Kiosk.leaking(app) }
+    end
   end
 end
