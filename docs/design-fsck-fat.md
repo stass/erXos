@@ -645,7 +645,7 @@ cannot write must not look like a repair.
 | --- | --- |
 | 0 | the run found nothing, or wrote a repair after which nothing it found is left |
 | 8 | something the run found is left: repairs not made (`-n`, or the question answered no), lost chains kept, a fatal finding, a refusal, or a read, write or flush that failed |
-| 1 | a usage error |
+| `usage` | a usage error, with the usage line, as every Erlang command of the shell gives it ([design-shell.md](design-shell.md#commands)) |
 
 0 and 8 are FreeBSD's codes and keep their sense, "nothing left to
 repair" and "something left", over what the run read. A `-n` run through
@@ -702,9 +702,11 @@ or of none the probe knows, prints `fsck: PATH: no checker for NAME
 volumes` or `fsck: PATH: unknown format; give -t`, and counts as status
 8. A session that holds no `media_raw` grant has no
 `/media/raw/diskN`, and `fsck` says so: `fsck: PATH: no raw sectors in
-this session`. With no volume named, `fsck` refuses with `fsck: name a
-volume`, since erXos has no fstab to take a list from. Other options are
-usage errors.
+this session`. A path that names no drive's volume prints `fsck: PATH:
+not a drive's volume; name it /media/diskN/sN`, and counts as status 8.
+With no volume named, `fsck` refuses with `fsck: name a volume`, since
+erXos has no fstab to take a list from, and its status is 8. Other
+options are usage errors.
 
 ### Other programs
 
@@ -766,7 +768,7 @@ running the command again.
 
 ## Refusals and error results
 
-* Usage (exit 1): an unknown option, `-n` with `-y`, no file.
+* Usage (status `usage`): an unknown option, `-n` with `-y`, no file.
 * Exit 8, nothing written: a directory or a file that cannot be opened;
   a writing open the drive refuses; a volume `erx_fat` does not admit,
   with the reason, a volume longer than its file among them; FAT12;
@@ -774,8 +776,9 @@ running the command again.
   [Bounds](#bounds); a repair after which the ownership check would
   still fail (`not_writable`); a first `fsync` that fails; a fatal
   finding.
-* `fsck`: no volume named; a format with no checker; an unknown format
-  without `-t`; no raw sectors in the session.
+* `fsck`: no volume named; a path that is not a drive's volume; a
+  format with no checker; an unknown format without `-t`; no raw sectors
+  in the session.
 
 ## Security
 

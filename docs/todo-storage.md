@@ -821,9 +821,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   ([design-fsck-fat.md](design-fsck-fat.md#clearing-the-flag-at-mount)): `erx_fat_check`'s
   first-finding mode in the volume process, the clean write, and its host test. Build it once
   `fsck_fat` has run on real sticks.
-* [Medium] storage, `fsck_fat` and `fsck -t fat` ([design-fsck-fat.md](design-fsck-fat.md)): the two
-  Erlang commands, the FreeBSD 15.1 oracle runs and the `usb` suite case, over the checker and its
-  repair writer, and the drives' raw sectors at `/media/raw`, which are built.
+* [Medium] storage, `fsck_fat` and `fsck -t fat` ([design-fsck-fat.md](design-fsck-fat.md)): the
+  commands are built (`erx_cmd_fsck_fat`, `erx_cmd_fsck`) with their host cases. Left: the FreeBSD
+  15.1 oracle runs ("The oracle") and the `usb` suite case ("QEMU case"); the report's line under
+  each finding saying what its repair changes and the bytes a file loses, and its summary line of
+  files and free clusters ("The report"), both of which need `erx_fat_check` to answer them, since
+  its findings carry neither; and the release build reading `-erx_heap(16)`, which both commands
+  declare and nothing reads yet ([design-shell.md](design-shell.md), "A command's heap").
 * [Medium] storage, `erx_fat_check` review findings left open: a lost chain is named beside a long
   name of the same digits, since only short names are noted (keep the chain when a long name of
   `LOST.DIR` is its decimal name); entry 1's repair value, the FAT32 reserved-bit patch and the
