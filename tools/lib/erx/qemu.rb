@@ -166,16 +166,18 @@ module Erx
     # port port starts `nc 127.0.0.1 relay_port`, with the connection as its standard
     # input and output and its arguments split without a shell (src/misc.c:212-248), so
     # the connection reaches the harness's server at that loopback port. Nothing else the
-    # guest sends leaves the host (the dashboard example's README, "The QEMU cell").
-    Relay = Data.define(:network, :address, :port, :relay_port) do
-      def initialize(network:, address:, port:, relay_port:)
+    # guest sends leaves the host (the dashboard example's README, "The QEMU cell"). A
+    # relay with a forward (Forward) has one host forward as well, as a Nic's has.
+    Relay = Data.define(:network, :address, :port, :relay_port, :forward) do
+      def initialize(network:, address:, port:, relay_port:, forward: nil)
         range = IPAddr.new(network)
         unless range.ipv4? && network.include?('/') && address.match?(/\A[0-9.]+\z/) && range.include?(IPAddr.new(address)) &&
                [port, relay_port].all? { |number| number.is_a?(Integer) && number.between?(1, 65_535) }
           raise Error, 'a relay forwards an address inside its IPv4 network and a port to a loopback port'
         end
+        raise Error, 'a relay forwards through a QemuPlan::Forward' unless forward.nil? || forward.is_a?(Forward)
 
-        super(network: network.dup.freeze, address: address.dup.freeze, port: port, relay_port: relay_port)
+        super(network: network.dup.freeze, address: address.dup.freeze, port: port, relay_port: relay_port, forward: forward)
       rescue IPAddr::Error
         raise Error, 'a relay names an IPv4 network and an address'
       end
@@ -515,11 +517,12 @@ module Erx
       end
     end
 
-    # A Relay's user networking, with its one `cmd:` guest forward, on the hub the device
-    # joins.
+    # A Relay's user networking, with its one `cmd:` guest forward and its host forward
+    # when it has one, on the hub the device joins.
     def relay_arguments(relay)
+      host_forward = relay.forward ? ",hostfwd=tcp:127.0.0.1:#{relay.forward.host}-:#{relay.forward.guest}" : ''
       ['-netdev', "user,id=nic_user,restrict=on,net=#{relay.network}," \
-                  "guestfwd=tcp:#{relay.address}:#{relay.port}-cmd:nc 127.0.0.1 #{relay.relay_port}",
+                  "guestfwd=tcp:#{relay.address}:#{relay.port}-cmd:nc 127.0.0.1 #{relay.relay_port}#{host_forward}",
        '-netdev', 'hubport,id=nic_hub_user,hubid=0,netdev=nic_user',
        '-netdev', 'hubport,id=nic_hub_guest,hubid=0']
     end

@@ -36,11 +36,12 @@ module Erx
     CLOCK_SECONDS = 60
     TOP_ROWS = 18
     QUOTED_BYTES = 200
-    # Each quote's expected last state at the end, per target: on QEMU the fixture
+    # Each quote of erx_quotes_table and its expected last state at the end, per target: on
+    # QEMU the fixture
     # answers btc with 503 after its first answers (docs/design-platforms.md, "On QEMU").
     QUOTE_STATES = {
-      'qemu' => { 'btc' => %w[stale {status,503}], 'eth' => ['fresh', nil], 'spx' => ['fresh', nil] },
-      'board' => { 'btc' => ['fresh', nil], 'eth' => ['fresh', nil], 'spx' => ['fresh', nil] }
+      'qemu' => { 'btc' => %w[stale {status,503}], 'eth' => ['fresh', nil], 'sol' => ['fresh', nil] },
+      'board' => { 'btc' => ['fresh', nil], 'eth' => ['fresh', nil], 'sol' => ['fresh', nil] }
     }.freeze
     KINDS = %w[setup inspect write read].freeze
     STATES = %i[succeeded failed timed_out host_error].freeze

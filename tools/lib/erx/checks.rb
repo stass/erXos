@@ -125,11 +125,11 @@ module Erx
     TEST_IMAGE_ENTRY = /\bbuild_test_image\b|\btest_code:\s*true\b/
     # The development login key admits its holder as root (docs/design-ssh.md, "Login
     # keys"), and the images the website offers carry none. So only the QEMU harnesses
-    # that serve SSH (LOGIN_KEY_BUILDERS) pass the production image's login_key keyword,
+    # that serve SSH (LOGIN_KEY_BUILDERS, the kiosk's for the soak's quotes cell) pass the production image's login_key keyword,
     # which LOGIN_KEY_DEFINER defines; the website's builders, the interactive boot
     # (`tools/erx boot --without-web`) and `tools/erx pack`, are not among them, so the
     # images they make have no key. The check reads lines, as the test image one does.
-    LOGIN_KEY_BUILDERS = %w[tools/lib/erx/network_domain.rb].freeze
+    LOGIN_KEY_BUILDERS = %w[tools/lib/erx/network_domain.rb tools/lib/erx/kiosk.rb].freeze
     LOGIN_KEY_DEFINER = 'tools/lib/erx/production_image.rb'
     LOGIN_KEY_ENTRY = /\blogin_key:/
     # Root files a test image adds to its trust store make it a test image

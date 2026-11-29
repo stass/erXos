@@ -203,11 +203,12 @@ document's "residual risks accepted" paragraph.
 ## Planned features
 
 * [High] Soak (tools/lib/erx/soak.rb, docs/design-platforms.md "The soak"): the judge, the record, the
-  rounds and `tools/erx soak judge` exist; `tools/erx soak qemu` (the kiosk quotes cell with the
-  development login key, which adds its builder to `Checks::LOGIN_KEY_BUILDERS`, the SSH forward, a
-  fresh data medium, the fixture answering `/btc` with 503 after five answers, the end mark) and
-  `tools/erx soak board --address A` (`DevKey.ssh_argv` reaches only 127.0.0.1) do not, nor the
-  ETS-leaking fixture of the plumbing proof. Open in the judge: a missing set-time command (rc's
+  rounds, `tools/erx soak judge` and `tools/erx soak qemu` exist; `tools/erx soak board --address A`
+  (`DevKey.ssh_argv` reaches only 127.0.0.1) does not, nor the QEMU soak's two screenshots, nor the
+  ETS-leaking fixture of the plumbing proof: the design puts the leak in "the fixture's domain",
+  but the tree's quotes fixture runs on the host (QuotesFixture::Server), so the leak needs a
+  guest component, such as a seeded copy of the dashboard package that keeps an ETS table per
+  answer, judged on `dashboard.ets_tables`. Open in the judge: a missing set-time command (rc's
   exit for a command it cannot find is unverified) counts as the machine's failure, not the host's;
   the inspect login reads `/proc/apps`, which the design names `/proc/svc`
   (docs/design-app-trees.md); the fuzz target never reaches the growth rule.

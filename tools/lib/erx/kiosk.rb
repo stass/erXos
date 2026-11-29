@@ -5,9 +5,11 @@
 require 'digest'
 require 'fileutils'
 require_relative 'dashboard_screen'
+require_relative 'dev_key'
 require_relative 'display_domain'
 require_relative 'image_apps'
 require_relative 'medium_boot'
+require_relative 'net_device'
 require_relative 'quotes_fixture'
 require_relative 'screen_reference'
 require_relative 'source_revision'
@@ -95,6 +97,10 @@ module Erx
     # The fixture's answers: sol's first too big, every other its price.
     QUOTES_ANSWERS = { 'sol' => %i[too_big body] }.freeze
     QUOTES_TOO_BIG = 'quotes: sol no_data -- too_big'
+    # The soak's answers (docs/design-platforms.md, "On QEMU"): btc's first five its price,
+    # then 503 for the rest of the soak, so btc runs the failure path and its backoff while
+    # eth and sol run the success path.
+    SOAK_ANSWERS = { 'btc' => [*Array.new(5, :body), :unavailable] }.freeze
     QUOTE_LINE = /quotes: [^\r\n]*/n
     # How long the harness waits after the command shell for every quote's lines: the
     # first round, sol's retry after its failure and the TLS handshakes of each.
@@ -426,22 +432,46 @@ module Erx
                                    inputs: program.fetch(:inputs), imports: {}.freeze)
       end
 
-      # The quotes cell's boot against the fixture, its root in the image's store unless
-      # trusted is false, when the store takes another root in its place.
-      def quotes_boot(cell, package, fiasco, work, trusted:)
+      # The soak on QEMU (docs/design-platforms.md, "On QEMU"): the quotes cell's image with
+      # the clone's development login key, booted on a fresh data medium with the SSH
+      # forward beside the quotes relay, the fixture answering SOAK_ANSWERS. points is
+      # given the command shell's checkpoint, the development login key, the host's port of
+      # the SSH forward, the boot's slot image and its serial log's path, and answers the points from the shell on (Soak.qemu_points).
+      def soak(jobs: 4, build: true, &points)
+        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
+        fiasco.build(jobs: jobs) if build
+        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-soak'))
+        kiosk = ImageApps.packed_kiosk(FileUtils.mkdir_p(File.join(work, 'kiosk')).first, root: @root, runner: @runner,
+                                                                                         compiler: @compiler, linker: @linker)
+        key = DevKey.ensure(directory: DevKey.directory(root: @root, runner: @runner), runner: @runner)
+        forward = QemuPlan::Forward.new(host: NetDevice.free_tcp_port, guest: DevKey::PORT)
+        quotes_boot("hvf-1cpu#{QUOTES}", kiosk.package, fiasco, work, answers: SOAK_ANSWERS, login_key: key.public_line,
+                                                                      forward: forward) do |shell, serial, _socket, directory|
+          points.call(shell, key: key, port: forward.host, image: File.join(directory, 'slot.boot'), serial_log: serial)
+        end
+      end
+
+      # The quotes cell's boot against the fixture answering answers, its root in the
+      # image's store unless trusted is false, when the store takes another root in its
+      # place; with login_key and the relay's forward when given (the soak's). The block
+      # answers the points from the shell on, as boot's does, by default the quotes
+      # cell's check of every quote's lines.
+      def quotes_boot(cell, package, fiasco, work, trusted: true, answers: QUOTES_ANSWERS, login_key: nil, forward: nil, &points)
         roots = FileUtils.mkdir_p(File.join(work, "#{cell}-roots")).first
         context = QuotesFixture.chain(File.join(roots, 'fixture.pem'))
         QuotesFixture.chain(File.join(roots, 'other.pem')) unless trusted
-        server = QuotesFixture::Server.new(context: context, answers: QUOTES_ANSWERS)
+        server = QuotesFixture::Server.new(context: context, answers: answers)
+        points ||= lambda do |shell, serial, _socket, _directory|
+          Kiosk.at_shell(shell) do
+            Kiosk.check_quotes(serial: serial, lines: trusted ? [QUOTES_TOO_BIG, *QuotesFixture.fresh_lines] : QuotesFixture.refused_lines)
+          end
+        end
         begin
-          relay = QemuPlan::Relay.new(network: QUOTES_NETWORK, address: QUOTES_ADDRESS, port: QUOTES_PORT, relay_port: server.start.port)
+          relay = QemuPlan::Relay.new(network: QUOTES_NETWORK, address: QUOTES_ADDRESS, port: QUOTES_PORT, relay_port: server.start.port,
+                                      forward: forward)
           root = TrustStore::TestRoot.new(path: File.join(roots, trusted ? 'fixture.pem' : 'other.pem'), source: File.join(@root, FIXTURE))
           kind = ProductionImage::MediumKind.test(test_roots: [root])
-          boot(cell, package, fiasco, work, kind: kind, nic: relay) do |shell, serial, _socket, _directory|
-            Kiosk.at_shell(shell) do
-              Kiosk.check_quotes(serial: serial, lines: trusted ? [QUOTES_TOO_BIG, *QuotesFixture.fresh_lines] : QuotesFixture.refused_lines)
-            end
-          end
+          boot(cell, package, fiasco, work, kind: kind, nic: relay, login_key: login_key, &points)
         rescue Error => e
           raise Error, "#{e.message} (fixture requests: #{server.requests})"
         ensure
@@ -450,16 +480,17 @@ module Erx
       end
 
       # Boots package on the image's release medium at one CPU under HVF, built from
-      # manifest, with nic when given, as a medium of kind (ProductionImage::MediumKind):
+      # manifest, with nic and root's login key login_key (DevKey::Pair#public_line) when given, as a medium of kind (ProductionImage::MediumKind):
       # the development medium, or a test medium whose trust store adds its roots or whose
       # domain release adds its programs. The block is given the command shell's
       # checkpoint, its wait raised for the longest cell's checks, with the serial log's
       # path, the QMP socket and the cell's directory, and answers the points from the
       # shell on.
-      def boot(cell, package, fiasco, work, manifest: @manifest, kind: ProductionImage::MediumKind.development, nic: nil, &points)
+      def boot(cell, package, fiasco, work, manifest: @manifest, kind: ProductionImage::MediumKind.development, nic: nil,
+               login_key: nil, &points)
         directory = OutputDirectory.prepare(root: @root, mode: 0o700, path: File.join(work, cell))
         production = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
-                                         fiasco: fiasco)
+                                         fiasco: fiasco, login_key: login_key)
         apps = ImageApps.plan([package], enable: [NAME], signers: [], local: false)
         built, written = production.build_medium(directory: File.join(directory, 'image'), manifest_source: manifest, apps: apps,
                                                  kind: kind)

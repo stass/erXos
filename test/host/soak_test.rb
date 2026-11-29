@@ -85,7 +85,7 @@ class SoakTest < Minitest::Test
   end
 
   def quotes_console(lines = ['quotes: btc stale 61000.0 {status,503}', 'quotes: eth fresh 3456.78 kraken_eth',
-                              'quotes: spx fresh 5900.1 kraken_spx'])
+                              'quotes: sol fresh 142.75 kraken_sol'])
     "erXos\r\nerx_syslog: start 0.2\r\n#{lines.map { |line| "#12 3.0 info space 5: #{line}\r\n" }.join}% echo soak: end\r\nsoak: end\r\n"
   end
 
@@ -254,7 +254,7 @@ class SoakTest < Minitest::Test
     assert_equal :unknown, check(soak(console: no_end), 'quotes').status
     lost = quotes_console.sub('% echo', "erx_syslog: 3 kernel log records lost\r\n% echo")
     assert_equal :unknown, check(soak(console: lost), 'quotes').status
-    fresh_btc = quotes_console(['quotes: btc fresh 1.0 kraken_btc', 'quotes: eth fresh 1.0 kraken_eth', 'quotes: spx fresh 1.0 kraken_spx'])
+    fresh_btc = quotes_console(['quotes: btc fresh 1.0 kraken_btc', 'quotes: eth fresh 1.0 kraken_eth', 'quotes: sol fresh 1.0 kraken_sol'])
     assert_equal :failed, check(soak(console: fresh_btc), 'quotes').status
   end
 
@@ -350,5 +350,26 @@ class SoakTest < Minitest::Test
     assert_equal :failed, report.answer
     assert_equal({ 'cause' => 'machine', 'round' => 5, 'login' => 'inspect', 'check' => 'kiosk' }, @finish['stop'])
     assert_equal 5, @finish['rounds']
+  end
+  # On QEMU the command shell's verify waits for the daemon, then runs the rounds; the end
+  # mark is typed after, and only its output line, not its echo, ends the boot.
+  def test_the_qemu_points_run_the_rounds_in_the_shells_verify_and_wait_for_the_mark
+    ran = []
+    shell = { name: 'release-shell', pattern: /%/, seconds: 30 }.freeze
+    points = Soak.qemu_points(shell, rounds: -> { ran << :rounds }, admitted: -> { ran << :admitted }, length: 1200)
+    points.first.fetch(:verify).call('% ')
+    assert_equal %i[admitted rounds], ran
+    assert_equal [Soak::END_MARK, 1200 + Soak::TAIL_SECONDS], points.first.values_at(:type, :verify_seconds)
+    assert_match points.last.fetch(:pattern), "soak: end\r\n"
+    refute_match points.last.fetch(:pattern), "% echo soak: end\r\n"
+  end
+
+  def test_admission_waits_for_a_login_and_gives_up_after_its_seconds
+    clock = Clock.new(START)
+    answers = [:failed, :host_error, :succeeded]
+    login = ->(**) { Outcome.new(state: answers.shift, exit: nil, output: '', error: '') }
+    assert_equal 3, Soak.await_admission(login, clock: clock)
+    never = ->(**) { clock.advance(30) && Outcome.new(state: :failed, exit: 255, output: '', error: 'Connection refused') }
+    assert_raises(Erx::Error) { Soak.await_admission(never, clock: Clock.new(START)) }
   end
 end

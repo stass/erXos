@@ -2140,18 +2140,22 @@ the board, a build record whose SHA-256 is not the card's the operator
 names. The judge refuses a record whose files do not parse, with a
 diagnostic naming the file and line, and gives no answer for it.
 
-**On QEMU,** `tools/erx soak qemu` builds the image of the
-`display_domain/quotes` cell with the clone's development login key, which
-makes its builder one of `Checks::LOGIN_KEY_BUILDERS`
-([design-ssh.md](design-ssh.md#login-keys)), and boots it through
-`Erx::Qemu.run` under HVF with the SSH port forward and a fresh data
-medium. The rounds run in the `verify` of the checkpoint at which the SSH
-daemon is up; the checkpoint after them is given the soak's length plus a
-fixed 600 s, which covers the logins outside the length, two screenshots
-taken 61 s apart for a person to look at (not judged) and the end mark. At
-the end `eth` and `spx` read `fresh` and `btc` reads `stale` with
-`{status,503}`, since the fixture answers `/btc` with 503 after its first
-five answers. If `Erx::Qemu.run` ends timed out or failed, the driver maps
+**On QEMU,** `tools/erx soak qemu [--length SECONDS] [--run NAME]` builds
+the image of the kiosk suite's quotes cell (`Kiosk::QUOTES`) with the
+clone's development login key, which makes its builder, `Kiosk::Run`, one
+of `Checks::LOGIN_KEY_BUILDERS` ([design-ssh.md](design-ssh.md#login-keys)),
+and boots it through `Erx::Qemu.run` under HVF on a fresh data medium, its
+restricted network carrying the quotes relay to the host's fixture and the
+SSH port forward and nothing else. The rounds run in the `verify` of the
+command shell's checkpoint, which first waits up to 240 s for the SSH
+daemon to admit a login that only echoes and counts in no round; that
+verify is given the soak's length plus a fixed 600 s, which covers the
+logins outside the length and two screenshots taken 61 s apart for a
+person to look at (not judged), and once it returns the end mark is typed at
+the shell and the last checkpoint waits for its line. At the end `eth` and
+`sol` read `fresh` and `btc` reads `stale` with `{status,503}`, since the
+fixture answers btc's ticker with 503 after its first five answers. If
+`Erx::Qemu.run` ends timed out or failed, the driver maps
 it to incomplete, or to failed if a login had already failed, and still
 judges the serial log and the record it kept. That the cell's console
 offers the `%` prompt is unverified; without it the end mark never comes,

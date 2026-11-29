@@ -33,6 +33,7 @@ module Erx
     NOT_AFTER = Time.utc(9999, 12, 31, 23, 59, 59)
     # The longest request head the server reads before it gives up on a connection.
     MAX_HEAD = 8 * 1024
+    REASONS = { 200 => 'OK', 404 => 'Not Found', 503 => 'Service Unavailable' }.freeze
 
     module_function
 
@@ -86,12 +87,13 @@ module Erx
     # The TLS server on a loopback port: each connection's one request is answered and the
     # connection closed. A request for a quote's pair with a Host of HOST gets the next of
     # that quote's answers, the last one again once they run out: by default its body;
-    # :too_big the TOO_BIG body. Anything else gets a 404. A connection the guest abandons,
+    # :too_big the TOO_BIG body; :unavailable a 503, as a source in an outage answers. Anything
+    # else gets a 404. A connection the guest abandons,
     # a refused handshake among them, ends that connection alone.
     class Server
       attr_reader :port
 
-      # answers maps a quote's name to its answers in order, each :body or :too_big.
+      # answers maps a quote's name to its answers in order, each :body, :too_big or :unavailable.
       def initialize(context:, answers: {})
         @context = context
         @answers = QUOTES.to_h { |quote| [quote.pair, [quote, answers.fetch(quote.name, [:body]).dup]] }
@@ -150,11 +152,13 @@ module Erx
           @requests[pair] += 1
           queue.size > 1 ? queue.shift : queue.first
         end
+        return reply(503, 'unavailable') if answer == :unavailable
+
         reply(200, answer == :too_big ? 'x' * TOO_BIG : QuotesFixture.body(quote))
       end
 
       def reply(status, body)
-        "HTTP/1.1 #{status} #{status == 200 ? 'OK' : 'Not Found'}\r\ncontent-type: application/json\r\n" \
+        "HTTP/1.1 #{status} #{REASONS.fetch(status)}\r\ncontent-type: application/json\r\n" \
           "content-length: #{body.bytesize}\r\nconnection: close\r\n\r\n#{body}"
       end
     end

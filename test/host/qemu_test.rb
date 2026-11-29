@@ -262,6 +262,17 @@ class QemuTest < Minitest::Test
   # address inside that network, to nc at the harness's loopback port, and nothing else:
   # no frames link and no host forward. An address outside the network, or one that is
   # not a plain address, is refused before QEMU sees it.
+  # The soak's relay carries the SSH host forward too, after its one guest forward.
+  def test_a_relay_with_a_forward_adds_one_host_forward
+    forward = Erx::QemuPlan::Forward.new(host: 5006, guest: 2222)
+    relay = Erx::QemuPlan::Relay.new(network: '104.16.0.0/16', address: '104.16.14.28', port: 443, relay_port: 5005, forward: forward)
+    argv = Erx::QemuPlan.argv(platform: PLATFORM, accel: 'hvf', image: 'image', serial: 'serial', nic: relay)
+    netdevs = argv.each_cons(2).select { |flag, _| flag == '-netdev' }.map(&:last)
+    assert_equal 'user,id=nic_user,restrict=on,net=104.16.0.0/16,guestfwd=tcp:104.16.14.28:443-cmd:nc 127.0.0.1 5005,' \
+                 'hostfwd=tcp:127.0.0.1:5006-:2222', netdevs.first
+    assert_raises(Erx::Error) { relay.with(forward: 2222) }
+  end
+
   def test_a_relay_forwards_one_address_inside_its_network_to_nc_at_loopback
     relay = Erx::QemuPlan::Relay.new(network: '104.16.0.0/16', address: '104.16.14.28', port: 443, relay_port: 5005)
     argv = Erx::QemuPlan.argv(platform: PLATFORM, accel: 'hvf', image: 'image', serial: 'serial', nic: relay)

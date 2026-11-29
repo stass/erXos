@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'digest'
 require 'fileutils'
 require 'json'
 require 'time'
@@ -10,6 +11,7 @@ require_relative 'dev_key'
 require_relative 'error'
 require_relative 'line_escape'
 require_relative 'runner'
+require_relative 'source_revision'
 require_relative 'soak_judge'
 
 module Erx
@@ -29,6 +31,18 @@ module Erx
     MAX_OUTPUT = 1 << 20
     MAX_ERROR = 4096
     DIRECTORY = 'soak'
+    # On QEMU: what the operator would type at the console's `%` prompt after the closing
+    # round, the console line it prints, which no echo of the typed line matches, and how
+    # long the command shell checkpoint's verify, which runs the rounds, may take beyond the
+    # soak's length (the setup and closing logins, the wait for the daemon, the end mark).
+    END_MARK = "echo soak: end\r"
+    END_LINE = /\Asoak: end\r*\n/n
+    TAIL_SECONDS = 600
+    END_SECONDS = 60
+    # How long the driver waits for the machine's SSH daemon to admit root, probing every
+    # ADMISSION_PAUSE s with a login that only echoes.
+    ADMISSION_SECONDS = 240
+    ADMISSION_PAUSE = 5
     # The start table and the dashboard's record. The tree's /proc serves the start table
     # at /proc/apps, which docs/design-platforms.md names /proc/svc.
     START_TABLE = '/proc/apps/status'
@@ -73,6 +87,61 @@ module Erx
 
     # The set-time command of the setup login: FreeBSD's date with a UTC time to the second.
     def set_time(time) = "date -u #{time.utc.strftime('%Y%m%d%H%M.%S')}"
+
+    # Refuses a length under MIN_SLOTS slots: the growth rule needs quarters of 30 rounds.
+    def check_length(length, slot:)
+      raise Error, "a soak lasts at least #{MIN_SLOTS} slots of #{slot} s" unless length.is_a?(Integer) && length >= MIN_SLOTS * slot
+    end
+
+    # `tools/erx soak qemu` (docs/design-platforms.md, "On QEMU"): a new record at
+    # build/soak/RUN, the kiosk's soak boot (Kiosk::Run#soak) with the rounds in its command
+    # shell's verify (qemu_points), then the judge over the record and the boot's serial
+    # log, whatever the boot's end. Returns the report and the harness's error, or nil.
+    def qemu(root:, run:, length:, kiosk:, runner:, build: true)
+      slot = SLOTS.fetch('qemu')
+      check_length(length, slot: slot)
+      record = Record.new(directory: File.join(root, 'build', DIRECTORY, run))
+      revision = SourceRevision.read(root: root, runner: runner)
+      serial = nil
+      begin
+        kiosk.soak(build: build) do |shell, key:, port:, image:, serial_log:|
+          serial = serial_log
+          record.start(target: 'qemu', commit: revision&.to_s, image_sha256: Digest::SHA256.file(image).hexdigest, slot: slot, length: length)
+          login = SshLogin.new(pair: key, port: port, known_hosts: record.known_hosts, runner: runner)
+          rounds = Rounds.new(record: record, login: login, clock: HostClock, slot: slot, length: length)
+          qemu_points(shell, rounds: rounds, admitted: -> { await_admission(login, clock: HostClock) }, length: length)
+        end
+      rescue Error => e
+        harness = LineEscape.escape(e.message.byteslice(0, MAX_ERROR))
+      end
+      raise Error, harness || 'the soak boot ran no rounds' unless File.file?(record.path('record.json'))
+
+      console = serial && File.file?(serial) ? record.console(serial) : nil
+      [judge_directory(record.directory, console: console), harness]
+    end
+
+    # The QEMU points from the command shell's on: its verify waits for the daemon to admit
+    # root and runs the rounds, and the end mark is typed once it returns; the last point
+    # waits for the mark's line.
+    def qemu_points(shell, rounds:, admitted:, length:)
+      [shell.merge(verify: lambda { |_line|
+        admitted.call
+        rounds.call
+      }, verify_seconds: length + TAIL_SECONDS, type: END_MARK).freeze,
+       { name: 'soak-end', pattern: END_LINE, seconds: END_SECONDS }.freeze]
+    end
+
+    # Waits until a login that only echoes succeeds, which no round counts; raises when none
+    # has within ADMISSION_SECONDS.
+    def await_admission(login, clock:)
+      started = clock.now
+      (1..).each do |attempt|
+        return attempt if login.call(name: "soak-probe-#{attempt}", command: 'echo soak: up', input: nil).state == :succeeded
+        raise Error, "the machine's SSH daemon admitted no login within #{ADMISSION_SECONDS} s" if clock.now - started >= ADMISSION_SECONDS
+
+        clock.sleep(ADMISSION_PAUSE)
+      end
+    end
 
     def write_command(number) = "cat > /data/soak/#{number}"
     def read_command(number) = "cat /data/soak/#{number} && rm /data/soak/#{number}"
@@ -140,7 +209,7 @@ module Erx
     # succeed, or that the judge's per-round findings fail, stops the rounds.
     class Rounds
       def initialize(record:, login:, clock:, slot:, length:)
-        raise Error, "a soak lasts at least #{MIN_SLOTS} slots of #{slot} s" unless length.is_a?(Integer) && length >= MIN_SLOTS * slot
+        Soak.check_length(length, slot: slot)
 
         @record = record
         @login = login

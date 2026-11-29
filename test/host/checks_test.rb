@@ -225,6 +225,7 @@ class ChecksTest < Minitest::Test
   def test_only_the_development_ssh_boots_pass_a_login_key
     write('tools/lib/erx/production_image.rb', "def initialize(login_key: nil)\nend\n")
     write('tools/lib/erx/network_domain.rb', "ProductionImage.new(login_key: key)\n")
+    write('tools/lib/erx/kiosk.rb', "ProductionImage.new(login_key: key)\n")
     assert checks.run
     { 'tools/build_site.rb' => "ProductionImage.new(login_key: key)\n",
       'tools/lib/erx/interactive_boot.rb' => "ProductionImage.new(login_key: key)\n",
