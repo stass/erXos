@@ -709,7 +709,11 @@ schema's field order.
 
 A path's SEGMENTs are literal segments, identifiers that become atoms of
 `erx_schema`, and variable segments `*TYPE`, each one segment holding a
-value of TYPE, which is an integer, text or `proc_id` type; a path has at
+value of TYPE, which is an integer, text or `proc_id` type, or the built-in
+`device`, a device of the device service's table by the name `/dev` gives
+it, of at most 255 bytes, whose owner is the domain that holds the device
+([design-usb.md](design-usb.md#the-construction-a-devices-paths-belong-to-its-holder));
+a path has at
 most 16 segments and a text segment type a MAX of at most 256, the web's
 bounds ([design-web.md](design-web.md#the-protocol)). `path machine`,
 with no segments, declares the root `[]`. The built-in kind `listing` has
@@ -722,7 +726,7 @@ path's variable segment has the type of its prefix's at that position,
 and no variable segment holds the empty text, which a path's text cannot
 write. A path's text is its segments joined by `/`, with an optional
 leading `/`: a `proc_id()` as `D.N.S`, an integer in canonical decimal and a
-text in `/proc`'s name encoding
+text or a device in `/proc`'s name encoding
 ([design-live.md](design-live.md#the-proc-tree)); `erx_schema` reads only
 that spelling of each path, with or without the leading `/`, and has a fuzz target, since the text
 comes from `/proc` and the host. A record's children are derived from the declarations: the literal

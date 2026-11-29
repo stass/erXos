@@ -101,7 +101,8 @@ value({flags, Names}) -> [Name || Name <- Names, rand:uniform(2) =:= 1];
 value({list, Element, Maximum}) -> [value(Element) || _ <- lists:seq(1, rand:uniform(min(Maximum, 3) + 1) - 1)];
 value({tuple, Elements}) -> list_to_tuple([value(Element) || Element <- Elements]);
 value(boolean) -> pick([true, false]);
-value(proc_id) -> {pid, part(), part(), part()}.
+value(proc_id) -> {pid, part(), part(), part()};
+value(device) -> value({text, 255, bytes}).
 
 part() -> pick([0, ?U32, rand:uniform(?U32 + 1) - 1]).
 

@@ -236,7 +236,7 @@ class AbiInspectionTest < Minitest::Test
     devices = model(with("path listing devices\npath listing devices *device")).inspection
     named = devices.paths.find { |item| item.segments.map(&:literal) == ['devices', nil] }
     assert_equal 'device', named.segments.last.type
-    assert_equal ['text', 255, false], devices.types.fetch('device').then { |type| [type.form, type.maximum, type.utf8] }
+    assert_equal ['device', 255], devices.types.fetch('device').then { |type| [type.form, type.maximum] }
     deep = (1..17).map { |count| "path listing #{(['a'] * count).join(' ')}" }.join("\n")
     assert_refused(with(deep), /at most 16 segments/)
     model(with("text short 256\npath listing names\npath listing names *short\npath listing procs\npath listing procs *proc_id"))

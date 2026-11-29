@@ -136,7 +136,25 @@ class ErxInspectorTest < Minitest::Test
     Fault.new(name: 'the bound on a path\'s length removed', file: QUERY,
               from: 'path([Segment | Rest], Count, Literals) when Count < ?ERX_INSPECT_PATH_MAX ->',
               to: 'path([Segment | Rest], Count, Literals) when is_integer(Count) ->',
-              tests: 'erx_inspect_facet_tests', caught_by: 'decoder_refuses_everything_else_test')
+              tests: 'erx_inspect_facet_tests', caught_by: 'decoder_refuses_everything_else_test'),
+    Fault.new(name: 'a device name the table does not hold taken as a device', file: WORKER,
+              from: "        [] -> nothing\n", to: "        [] -> named\n",
+              tests: 'erx_inspect_worker_tests', caught_by: 'a_device_path_names_only_what_the_table_holds_test'),
+    Fault.new(name: 'a usb tree below a device of any role', file: WORKER,
+              from: 'role_child(_Role, [usb | _]) -> nothing;', to: 'role_child(_Role, [usb | _]) -> named;',
+              tests: 'erx_inspect_worker_tests', caught_by: 'the_usb_literal_follows_the_device_role_test'),
+    Fault.new(name: 'an unreadable device table read as no device', file: WORKER,
+              from: "device_named({_Device, _Rest}, \#{table := unavailable}) ->\n    unknown;",
+              to: "device_named({_Device, _Rest}, \#{table := unavailable}) ->\n    nothing;",
+              tests: 'erx_inspect_worker_tests', caught_by: 'an_unreadable_device_table_fails_the_query_test'),
+    Fault.new(name: 'a device checked before the scope check', file: WORKER,
+              from: '{{ok, _Owner}, {ok, #{pattern := Pattern}}} -> device_segment(Pattern, Path);',
+              to: '{_Reach, {ok, #{pattern := Pattern}}} -> device_segment(Pattern, Path);',
+              tests: 'erx_inspect_worker_tests', caught_by: 'a_scoped_caller_reaches_no_device_path_test'),
+    Fault.new(name: 'a path visible all open to a scoped caller', file: INSPECTOR,
+              from: "        true -> error;\n        false -> reachable(Path, Scope)",
+              to: "        true -> {ok, machine};\n        false -> reachable(Path, Scope)",
+              tests: 'erx_inspect_worker_tests', caught_by: 'a_scoped_caller_reaches_no_device_path_test')
   ].freeze
 
   def test_kernel_record_cases_pass_under_eunit

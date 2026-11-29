@@ -14,7 +14,8 @@
 schema_test() ->
     ?assertEqual(1, erx_schema:schema()),
     ?assertEqual([machine, cpu, group, budget, domain, thread, process, log, module, start_table, app, clock, bt,
-                  bt_connection, bt_bond, cpu_clock, listing], erx_schema:kinds()).
+                  bt_connection, bt_bond, cpu_clock, usb_controller, usb_port, usb_device, usb_function, usb_unit,
+                  listing], erx_schema:kinds()).
 
 %% The configured domain that serves a top-level path, inherited below it
 %% (docs/design-live.md, "A path a configured domain serves"); no other path has one.
@@ -84,7 +85,9 @@ sample({integer, Minimum, _Maximum, _Multiple}) ->
 sample({text, _Maximum, _Encoding}) ->
     {<<"lists.erl">>, <<"lists%2Eerl">>};
 sample(proc_id) ->
-    {{pid, 4, 85, 0}, <<"4.85.0">>}.
+    {{pid, 4, 85, 0}, <<"4.85.0">>};
+sample(device) ->
+    {<<"9-pci1b36,000d">>, <<"9-pci1b36,000d">>}.
 
 samples(Pattern) ->
     lists:unzip([case Element of
@@ -104,7 +107,7 @@ match(_, _) -> false.
 
 every_path_resolves_to_exactly_one_declaration_test() ->
     Declarations = erx_schema:declarations(),
-    ?assertEqual(30, length(Declarations)),
+    ?assertEqual(length(Declarations), length(lists:usort([Pattern || #{pattern := Pattern} <- Declarations]))),
     [begin
          {Path, Texts} = samples(Pattern),
          ?assertEqual([Declaration], matching(Path)),
@@ -200,3 +203,16 @@ derived_test() ->
     ?assertMatch({ok, #{derived := [used, carved, lent]}}, erx_schema:attribute(budget, spending)),
     ?assertMatch({ok, #{derived := []}}, erx_schema:attribute(budget, used)),
     ?assertMatch({ok, #{derived := []}}, erx_schema:attribute(thread, state)).
+
+%% A device segment is its own descriptor, as proc_id is: a /dev name of
+%% at most 255 bytes (docs/design-usb.md, "The construction: a device's
+%% paths belong to its holder"), so the query worker finds a path's device
+%% in its declaration's pattern.
+a_device_segment_is_its_own_descriptor_test() ->
+    Usb = <<"9-pci1b36,000d">>,
+    ?assertMatch({ok, #{pattern := [devices, {variable, device}, usb]}}, erx_schema:resolve([devices, Usb, usb])),
+    ?assertMatch({ok, [devices, Usb, usb], _}, erx_schema:resolve_text(<<"devices/9-pci1b36,000d/usb">>)),
+    ?assert(erx_schema:valid(device, binary:copy(<<"a">>, 255))),
+    ?assertNot(erx_schema:valid(device, binary:copy(<<"a">>, 256))),
+    ?assertNot(erx_schema:valid(device, 9)),
+    ?assertEqual({error, unknown_path}, erx_schema:resolve([devices, binary:copy(<<"a">>, 256)])).

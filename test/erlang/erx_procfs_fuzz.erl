@@ -104,6 +104,10 @@ value({integer, Minimum, Maximum, 1}) ->
 value({text, Maximum, utf8}) ->
     Points = [lists:nth(rand:uniform(6), [$a, $., $%, $/, 16#e9, 16#1F600]) || _ <- lists:seq(1, rand:uniform(min(Maximum, 12)))],
     unicode:characters_to_binary(Points);
+value({text, Maximum, bytes}) ->
+    << <<(lists:nth(rand:uniform(6), [$a, $-, $%, $/, 0, 16#ff]))>> || _ <- lists:seq(1, rand:uniform(min(Maximum, 12))) >>;
+value(device) ->
+    value({text, 255, bytes});
 value(proc_id) ->
     {pid, part(), part(), part()}.
 

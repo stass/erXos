@@ -470,20 +470,76 @@ a_served_path_is_the_machines_test() ->
     ?assertEqual({error, scope},
                  erx_inspect_worker:call({inspect, [bt], #{}}, {principal, 1}, options([bt(?D, Own, true)]))).
 
-%% A device's usb is a literal decided from the device service's table
-%% alone (docs/design-usb.md, "The root"): it is named for a device of role
-%% usb whose holder is down, with no agent to ask, never for a device of
-%% another role or a name the table does not hold, and only at scope all.
-the_usb_literal_follows_the_device_role_test() ->
+%% A USB controller whose holder is down, a block device and a device of
+%% no kind, as the device service's table gives them.
+device_options() ->
     Table = [#{index => 9, compatible => <<"pci1b36,000d">>, role => usb, holder => ?D},
              #{index => 3, compatible => <<"virtio,mmio">>, role => block, holder => system},
              #{index => 4, compatible => none, role => none, holder => none}],
-    Options = (options([]))#{devices => fun() -> {ok, Table} end},
-    Literals = fun(Scope, Path) -> erx_inspect_worker:call({literals, Path}, Scope, Options) end,
+    (options([]))#{devices => fun() -> {ok, Table} end}.
+
+%% A device's usb is a literal decided from the device service's table
+%% alone (docs/design-usb.md, "The root"): it is named for a device of role
+%% usb whose holder is down, with no agent to ask, never for a device of
+%% another role, and only at scope all.
+the_usb_literal_follows_the_device_role_test() ->
+    Literals = fun(Scope, Path) -> erx_inspect_worker:call({literals, Path}, Scope, device_options()) end,
     ?assertEqual({ok, [usb]}, Literals(all, [devices, <<"9-pci1b36,000d">>])),
     ?assertEqual({ok, []}, Literals(all, [devices, <<"3-virtio,mmio">>])),
     ?assertEqual({ok, []}, Literals(all, [devices, <<"4">>])),
-    ?assertEqual({ok, []}, Literals(all, [devices, <<"9-pci1b36,000e">>])),
-    ?assertEqual({ok, []}, erx_inspect_worker:call({literals, [devices, <<"9-pci1b36,000d">>]}, all,
-                                                   Options#{devices => fun() -> {error, enotsup} end})),
+    ?assertEqual({ok, [ports, devices]}, Literals(all, [devices, <<"9-pci1b36,000d">>, usb])),
     ?assertEqual({error, scope}, Literals({principal, 7}, [devices, <<"9-pci1b36,000d">>])).
+
+%% Below [devices] a path names something only for a device the table
+%% holds, and a device's usb tree only for a device of role usb
+%% (docs/design-usb.md, "The tree"): inspect and entries of any other
+%% answer {error, scope}, as every path that names nothing does, and its
+%% literals {ok, []}, as a domain's that ended do (docs/design-live.md,
+%% "The inspect service"). A held device answers as the core does.
+a_device_path_names_only_what_the_table_holds_test() ->
+    Options = device_options(),
+    Ask = fun(Query) -> erx_inspect_worker:call(Query, all, Options) end,
+    Refused = [[devices, <<"9-pci1b36,000e">>], [devices, <<"9-pci1b36,000e">>, usb],
+               [devices, <<"3-virtio,mmio">>, usb], [devices, <<"3-virtio,mmio">>, usb, ports],
+               [devices, <<"4">>, usb, devices, <<"2">>, functions]],
+    [?assertEqual({Path, [{error, scope}, {error, scope}, {ok, []}]}, {Path, [Ask(Query) || Query <- queries(Path)]})
+     || Path <- Refused],
+    ?assertEqual([{error, unsupported}, {error, unsupported}, {ok, []}],
+                 [Ask(Query) || Query <- queries([devices, <<"3-virtio,mmio">>])]),
+    ?assertEqual([{error, unsupported}, {error, unsupported}, {ok, [functions]}],
+                 [Ask(Query) || Query <- queries([devices, <<"9-pci1b36,000d">>, usb, devices, <<"2">>])]).
+
+%% A table that cannot be read fails a query below a device, as an unknown
+%% view does, rather than read as a machine without the device. Only a
+%% query through a device reads the table, once; the root's literals and a
+%% domain's record never wait on the domain library.
+an_unreadable_device_table_fails_the_query_test() ->
+    Test = self(),
+    Unread = (device_options())#{devices => fun() -> Test ! table_read, unavailable end},
+    [?assertEqual({Query, {error, failed}, 1}, {Query, erx_inspect_worker:call(Query, all, Unread), reads()})
+     || Path <- [[devices, <<"9-pci1b36,000d">>], [devices, <<"9-pci1b36,000d">>, usb, ports]],
+        Query <- queries(Path)],
+    ?assertMatch({ok, [_ | _]}, erx_inspect_worker:call({literals, []}, all, Unread)),
+    ?assertMatch({ok, [_ | _]}, erx_inspect_worker:call({literals, [devices, <<"9-pci1b36,000d">>, usb]}, all,
+                                                        device_options())),
+    ?assertEqual(0, reads()).
+
+%% The table reads a query made, each a table_read message.
+reads() ->
+    receive table_read -> 1 + reads()
+    after 0 -> 0
+    end.
+
+%% No path of the device tree is reachable below scope all: a scoped
+%% caller, the USB domain's own sessions among them, reaches none of it,
+%% whether or not the table can be read (docs/design-usb.md, "The
+%% construction"), and the table is never read for it.
+a_scoped_caller_reaches_no_device_path_test() ->
+    Unread = (device_options())#{devices => fun() -> unavailable end},
+    [?assertEqual({Query, {error, scope}}, {Query, erx_inspect_worker:call(Query, {principal, 7}, Options)})
+     || Options <- [device_options(), Unread],
+        Path <- [[devices], [devices, <<"9-pci1b36,000d">>], [devices, <<"9-pci1b36,000d">>, usb],
+                 [devices, <<"9-pci1b36,000d">>, usb, devices]],
+        Query <- queries(Path)].
+
+queries(Path) -> [{inspect, Path, #{}}, {entries, Path}, {literals, Path}].

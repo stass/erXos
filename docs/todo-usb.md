@@ -37,6 +37,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] USB, a unit's media counts (`erx_usb_bot.erl`, the unit's `media` and `other_media`): design-usb.md's "A unit's
   medium lines" keeps the count of a unit's later media, and of its media of another block length, in its record,
   and the function's status shows them only in a crash report. Show them where the USB inspection record lands (the `usb` kind of `abi/inspection.txt` the design leaves open).
+* [Low] USB inspection, the device segment's bound (`tools/lib/erx/abi_inspection.rb` `DEVICE_NAME_MAX`): 255
+  is written by hand beside `abi/erx_abi.txt`'s `limit name_max`, and the fuzz targets and
+  `erx_schema_tests` copy it again. Derive it from the root limit (the inspection forms fixture's root
+  needs the limit too) and give the tests the generated bound.
+* [Low] USB inspection, `erx_inspect_worker:role_child/2`: that `usb` below a device exists only for role
+  `usb` is one clause for one role word; a second role-named subtree would exist for every held device.
+  Make it hold by construction (a child that is a role word exists only for that role, or the schema
+  marks the role a child belongs to) when a second one is declared: design-live.md's `[devices, Name, line]`,
+  a line service's counters for a device of role `line`, is the next.
+* [Low] USB inspection, docs/design-usb.md "The construction": "every kind, listing and literal of the
+  tree is `visible all`", while `abi/inspection.txt` marks only `[devices]` so; the deeper paths are
+  closed to scoped callers by `erx_inspector`'s `scoped_machine_path/1` allow-list. Mark them, or say so.
 * [Medium] USB, the Pi 4's SanDisk Cruzer Fit (0781:5571) after trouble: its port's reset is its only
   recovery (`no_bot_reset`, design-usb.md, "Recovery") and every BOT function's restart path. A forced
   `reset_port` end on a healthy stick brought it back as its next instance, writing rightly

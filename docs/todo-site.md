@@ -151,9 +151,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `pci` device, its scope those devices. State them beside the driver-control facet's rule; the check's `pci_bus`
   half is an entry of `PCIE_DOMAIN_REFERENCES` (`tools/lib/erx/manifest.rb`), which refuses every other record that
   names the domain `pcie`.
-* [Low] docs, design-system.md "Devices": `erx_domain_lib:devices/0` gives each entry's `role` as `block`, `net` or
-  `none`, while the manifest's `mf_device_role` (`abi/manifest.txt`) has thirteen values, `network` rather than `net`,
-  and `usb` among them. Say which roles `devices/0` reports, from the one table.
 * [Low] docs, design-live.md "The /proc tree": `/proc/sensors/status` is not among its paths
   ([design-board-sensors.md](design-board-sensors.md#procsensors-and-the-inspector)).
 * [Low] docs, design-scheduler.md "Service work" (under the review freeze): a call a service's process makes on a dirty

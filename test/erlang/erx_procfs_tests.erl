@@ -91,7 +91,7 @@ a_literal_listing_asks_one_question_test() ->
 
 root_lists_what_the_scope_reaches_test() ->
     ?assertEqual([<<"status">>, <<"cpus">>, <<"groups">>, <<"budgets">>, <<"domains">>, <<"processes">>,
-                  <<"apps">>, <<"time">>, <<"cpufreq">>, <<"bt">>, <<"kernel">>],
+                  <<"apps">>, <<"time">>, <<"cpufreq">>, <<"bt">>, <<"devices">>, <<"kernel">>],
                  names(erx_procfs_core:listing([], none, fun every/1))),
     ?assertEqual([<<"status">>, <<"processes">>], names(erx_procfs_core:listing([], none, fun processes_only/1))).
 
@@ -349,7 +349,7 @@ the_root_listing_gathers_no_record_test() ->
     ?assertMatch({ok, {dir, [processes]}, _}, Walked),
     {ok, Entries} = erx_procfs:readdir(Handle, 0, 256, Fs),
     ?assertEqual([<<"status">>, <<"cpus">>, <<"groups">>, <<"budgets">>, <<"domains">>, <<"processes">>,
-                  <<"apps">>, <<"time">>, <<"cpufreq">>, <<"kernel">>],
+                  <<"apps">>, <<"time">>, <<"cpufreq">>, <<"devices">>, <<"kernel">>],
                  [Name || {_, _, _, Name} <- Entries]),
     ?assertEqual([], [Call || {trace, _Pid, call, _} = Call <- flush()]).
 
@@ -365,13 +365,19 @@ literals_name_what_each_child_s_query_names_test() ->
                                              {11, ended, #{name => <<"old">>, principal => 7, state => ended}}],
                                   configured => []}} end,
     Kernel = fun(Object, Domain) -> kernel_record(Object, Domain) end,
-    Options = #{view => View, kernel => Kernel},
+    %% A USB controller, a block device and a name the table does not hold.
+    Devices = fun() -> {ok, [#{index => 9, compatible => <<"pci1b36,000d">>, role => usb},
+                             #{index => 3, compatible => <<"virtio,mmio">>, role => block}]} end,
+    Options = #{view => View, kernel => Kernel, devices => Devices},
     Ask = fun(Query, Scope) -> erx_inspect_worker:call(Query, Scope, Options) end,
     System = erx_kernel_records:system_domain(),
     %% Every declared path with literal children, each domain id as the
     %% system domain, a living domain, an ended one and one the view does
     %% not hold; a literal parent below another variable needs its values here.
     Values = fun({variable, {type, domain_id}}) -> [System, 10, 11, 12];
+                ({variable, device}) -> [<<"9-pci1b36,000d">>, <<"3-virtio,mmio">>, <<"5">>];
+                ({variable, {type, usb_route}}) -> [<<"2-3">>];
+                ({variable, {type, usb_byte}}) -> [0];
                 (Literal) when is_atom(Literal) -> [Literal]
              end,
     Paths = lists:usort([Path || #{pattern := Pattern} = Declaration <- erx_schema:declarations(),

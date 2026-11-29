@@ -193,6 +193,8 @@ module Erx
             is_binary(Value) andalso byte_size(Value) =< Maximum;
         valid({text, Maximum, utf8}, Value) when is_integer(Maximum) ->
             is_binary(Value) andalso byte_size(Value) =< Maximum andalso utf8(Value);
+        valid(device, Value) ->
+            is_binary(Value) andalso byte_size(Value) =< ?DEVICE_NAME_MAX;
         valid({atoms, Atoms}, Value) when is_list(Atoms) ->
             is_atom(Value) andalso lists:member(Value, Atoms);
         valid({flags, Names}, Value) when is_list(Names) ->
@@ -319,6 +321,8 @@ module Erx
             typed(Type, unescape(Part, <<>>));
         segment(proc_id, Part) ->
             proc_id_text(Part);
+        segment(device, Part) ->
+            typed(device, unescape(Part, <<>>));
         segment(_Type, _Part) ->
             error.
 
@@ -462,6 +466,8 @@ module Erx
 
           -define(PAGE, #{Inspection::MAX_LIST}).
           -define(MAX_SEGMENTS, #{Inspection::MAX_SEGMENTS}).
+          %% The longest name of a device segment, a /dev name.
+          -define(DEVICE_NAME_MAX, #{Inspection::DEVICE_NAME_MAX}).
           %% Sixteen segments of the longest text, each byte encoded as three.
           -define(MAX_PATH_TEXT, #{Inspection::MAX_SEGMENTS * (Inspection::MAX_SEGMENT_TEXT * 3 + 1)}).
           -define(U32, 16#ffffffff).
@@ -483,7 +489,7 @@ module Erx
           -type class() :: #{union(Inspection::VISIBILITY.map { |name| atom(name) })}.
           -type descriptor() :: {type, atom()} | {integer, integer(), integer(), pos_integer()}
                               | {text, pos_integer(), bytes | utf8} | {atoms, [atom()]} | {flags, [atom()]}
-                              | {list, descriptor(), pos_integer()} | {tuple, [descriptor()]} | boolean | proc_id.
+                              | {list, descriptor(), pos_integer()} | {tuple, [descriptor()]} | boolean | proc_id | device.
           -type declaration() :: \#{kind := kind(), pattern := [atom() | {variable, descriptor()}],
                                    visible := [class()], entries := none | {descriptor(), pos_integer()},
                                    append_only := boolean(),

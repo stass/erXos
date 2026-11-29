@@ -7,9 +7,11 @@ require_relative 'abi_source'
 module Erx
   module ABI
     # A value type of the inspection schema, resolved. FORM is one of
-    # integer, text, atoms, flags, list, tuple, boolean and proc_id, a process
+    # integer, text, atoms, flags, list, tuple, boolean, proc_id, a process
     # named as data by the three numbers of its pid's text (docs/design-live.md,
-    # "Names travel as data"). NAME is the member's name, or for a type the
+    # "Names travel as data"), and device, a /dev name of at most MAXIMUM bytes
+    # (Inspection::DEVICE_NAME_MAX), its own form as proc_id is so a reader
+    # finds a path's device in its declaration's pattern. NAME is the member's name, or for a type the
     # schema does not declare itself the reference that names it: `boolean`,
     # `proc_id`, `device`, `rights`, `object_type`,
     # `status` or `@root_name`. ELEMENT and ELEMENTS name other types by
@@ -338,8 +340,8 @@ module Erx
         def reference_type(reference, line)
           case reference
           when 'boolean', 'proc_id' then InspectionType.new(name: reference, form: reference, member: false)
-          when 'device' then InspectionType.new(name: reference, form: 'text', maximum: DEVICE_NAME_MAX,
-                                                utf8: false, member: false)
+          when 'device' then InspectionType.new(name: reference, form: reference, maximum: DEVICE_NAME_MAX,
+                                                member: false)
           when 'rights' then atoms_type(reference, 'flags', @root.fetch(:rights))
           when 'object_type' then atoms_type(reference, 'atoms', @root.fetch(:objects))
           when 'status' then atoms_type(reference, 'atoms', @root.fetch(:statuses))

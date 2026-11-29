@@ -80,11 +80,11 @@ calls reach the system domain's own domain library.
 %% for a test; kernel collects a domain's group or budget, for a test;
 %% system gives the domain service's report of the system domain
 %% (erx_inspector:system_report/0), for a test; devices reads the device
-%% service's table, for a test.
+%% service's table, erx_inspector:devices/0 by default, for a test.
 -type options() :: #{view := fun((all | {principal, pos_integer()}) -> {ok, view()} | unavailable),
                      kernel => fun((group | budget, pos_integer()) -> erx_schema:record()),
                      system => fun(() -> {ok, erx_domain_core:system_report()} | none | unavailable),
-                     devices => fun(() -> {ok, [erx_domain_lib:device()]} | erx_domain_lib:error()),
+                     devices => fun(() -> {ok, [erx_domain_lib:device()]} | unavailable),
                      agent_wait => pos_integer(), query_max => pos_integer()}.
 -type answer() :: erx_inspector:answer() | erx_inspector:entries() | erx_inspector:literals().
 -type worker() :: {pid(), reference(), reference()}.
@@ -193,7 +193,7 @@ context(Scope, Options, Owner) ->
     #{until => Until, query_max => QueryMax, agent_wait => maps:get(agent_wait, Options, ?ERX_INSPECT_AGENT_WAIT),
       owner => Owner, kernel => maps:get(kernel, Options, fun kernel_record/2),
       system => maps:get(system, Options, fun erx_inspector:system_report/0),
-      devices => maps:get(devices, Options, fun erx_domain_lib:devices/0),
+      devices => maps:get(devices, Options, fun erx_inspector:devices/0),
       scope => Resolved, domains => Domains, known => Known, configured => configured(Answer),
       machine => machine(ViewScope, Answer, View), self => erx_inspector:runtime_domain()}.
 
@@ -219,14 +219,26 @@ configured(unavailable) -> unknown.
 machine(all, Answer, _View) -> fun() -> Answer end;
 machine(_ViewScope, _Answer, View) -> fun() -> View(all) end.
 
-%% A query of a path absent from this machine names nothing (absent/2),
-%% decided here once for every kind of query.
+%% A query of a path that names nothing on this machine, a path a
+%% configured domain serves where none is configured (absent/2) or a path
+%% through a device the device service's table does not hold
+%% (device_named/2), answers as a path outside the scope does, decided
+%% here once for every kind of query; literals of a path through a device
+%% the table does not hold are none, as a domain's that ended are. The
+%% table is read once, only for a query through a device, and while it
+%% cannot be read the query fails.
 answer(_Query, #{scope := unknown}) ->
     {error, failed};
 answer(Query, Context) ->
-    case absent(queried(Query), Context) of
-        true -> {error, scope};
-        false -> present(Query, Context)
+    Path = queried(Query),
+    Through = through_device(Path, Context),
+    Read = Context#{table => device_table(Through, Context)},
+    case {absent(Path, Read), device_named(Through, Read), Query} of
+        {true, _Named, _Query} -> {error, scope};
+        {false, named, _Query} -> present(Query, Read);
+        {false, nothing, {literals, _}} -> {ok, []};
+        {false, nothing, _Query} -> {error, scope};
+        {false, unknown, _Query} -> {error, failed}
     end.
 
 queried({inspect, Path, _Options}) -> Path;
@@ -270,19 +282,21 @@ present({literals, Path}, #{scope := Scope} = Context) ->
 
 %% Whether the literal path Path, which the scope reaches, names something
 %% where the query would answer it, decided before anything is collected:
-%% a domain's group or budget while the view holds the domain living
-%% (root_object/3); a device's usb exactly while the device service's
-%% table gives the device the role usb, whether or not its holder runs, so
-%% no agent is asked (device_role/2); every other path as the core decides
-%% it (erx_inspector:collects/1). route/2 sends a domain's agent only a
+%% a path through a device as device_named/2 decides it, so a device's usb
+%% exists exactly while the device service's table gives the device the
+%% role usb, whether or not its holder runs, and no agent is asked; a
+%% domain's group or budget while the view holds the domain living
+%% (root_object/3); every other path as the core decides it
+%% (erx_inspector:collects/1). route/2 sends a domain's agent only a
 %% process's or a domain's own record, neither a literal path; one would be
 %% the agent's domain's while the view holds it living. A served path names
 %% something unless it is absent from this machine (absent/2): its record,
-%% or a stand-in's while no agent answers (served/4).
-exists([devices, Device, usb], Context) ->
-    device_role(Device, Context) =:= {ok, usb};
+%% or a stand-in's while no agent answers (served/4). A literal child adds
+%% a literal to its parent, so a child goes through a device only where its
+%% parent does, and the parent's query has read the table.
 exists(Path, Context) ->
     not absent(Path, Context) andalso
+        device_named(through_device(Path, Context), Context) =:= named andalso
         case route(Path, Context) of
             {root_object, Domain, _Object} -> living(Domain, Context);
             {agent, Domain} -> living(Domain, Context);
@@ -290,19 +304,47 @@ exists(Path, Context) ->
             local -> erx_inspector:collects(Path)
         end.
 
-%% The role the device service's table gives the device named Device, as
-%% /dev names it (erx_inspector:device_name/1); error for a name the table
-%% does not hold, and while the table cannot be read.
-device_role(Device, #{devices := Devices}) ->
-    case Devices() of
-        {ok, Table} ->
-            case [Role || #{role := Role} = Entry <- Table, erx_inspector:device_name(Entry) =:= Device] of
-                [Role] -> {ok, Role};
-                _None -> error
-            end;
-        {error, _Reason} ->
-            error
+%% The device segment of Path and the segments after it, where the scope
+%% reaches Path and its declaration holds {variable, device}; none for a
+%% path through no device, and for one the scope does not reach, which the
+%% query's own scope check answers.
+through_device(Path, #{scope := Scope}) ->
+    Declaration = erx_schema:resolve(Path),
+    case {erx_inspector:declared_reachable(Path, Declaration, Scope), Declaration} of
+        {{ok, _Owner}, {ok, #{pattern := Pattern}}} -> device_segment(Pattern, Path);
+        _Unreached -> none
     end.
+
+device_segment([{variable, device} | _Pattern], [Device | Rest]) -> {Device, Rest};
+device_segment([_Segment | Pattern], [_ | Path]) -> device_segment(Pattern, Path);
+device_segment([], []) -> none.
+
+%% The device service's table, read once for a query through a device and
+%% never for any other, so a query that names no device does not wait on
+%% the domain library.
+device_table(none, _Context) -> none;
+device_table({_Device, _Rest}, #{devices := Devices}) -> Devices().
+
+%% What a path through a device names (docs/design-usb.md, "The tree"):
+%% named for a device the table holds, and below it every child but usb,
+%% which a device of role usb alone has; nothing for any other, which
+%% answers as every path that names nothing does; unknown while the table
+%% cannot be read, so the query fails rather than answer as if the machine
+%% had no such device. A path through no device is named, for the query to
+%% decide. Device names are unique, each led by its catalogue index.
+device_named(none, _Context) ->
+    named;
+device_named({_Device, _Rest}, #{table := unavailable}) ->
+    unknown;
+device_named({Device, Rest}, #{table := {ok, Table}}) ->
+    case [Role || #{role := Role} = Entry <- Table, erx_inspector:device_name(Entry) =:= Device] of
+        [Role] -> role_child(Role, Rest);
+        [] -> nothing
+    end.
+
+role_child(usb, _Rest) -> named;
+role_child(_Role, [usb | _]) -> nothing;
+role_child(_Role, _Rest) -> named.
 
 %% Where Path, within the scope, is answered when another runtime than this
 %% one knows it:

@@ -74,7 +74,7 @@ that has no collector here is
 -export([inspect/1, inspect/2, entries/1, literals/1, overview/0]).
 -export([inspect/3, entries/2, literals/2, literals/3, collects/1, route/4, proc_id/1, runtime_domain/0, is_system_runtime/0]).
 -export([scoped/3, declared_reachable/3, listing/2, children/2, collects_domain/2]).
--export([page/0, page_add/2, page_full/1, page_entries/2, view/1, system_report/0, device_name/1]).
+-export([page/0, page_add/2, page_full/1, page_entries/2, view/1, system_report/0, devices/0, device_name/1]).
 -export_type([scope/0, query_scope/0, answer/0, entries/0, literals/0, page/0]).
 
 -include("generated/erx_abi.hrl").
@@ -227,6 +227,26 @@ system_report() ->
             end;
         _ ->
             none
+    end.
+
+-doc """
+The device service's table (docs/design-system.md, "Devices"), from the
+domain library on erXos; a host runtime has no catalogue, so its table
+is unavailable, as is one the library cannot read or refuses with
+badarg. The worker's default, read once by a query below a device, which
+fails without it rather than answer as if the machine had no devices.
+""".
+-spec devices() -> {ok, [erx_domain_lib:device()]} | unavailable.
+devices() ->
+    case erlang:system_info(os_type) of
+        {unix, erxos} ->
+            try erx_domain_lib:devices() of
+                {ok, Table} -> {ok, Table};
+                {error, _Reason} -> unavailable
+            catch error:badarg -> unavailable
+            end;
+        _ ->
+            unavailable
     end.
 
 -doc """

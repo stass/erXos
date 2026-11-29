@@ -66,7 +66,7 @@ module Erx
       def value_depth(schema, reference)
         type = schema.types.fetch(reference)
         case type.form
-        when 'integer', 'text', 'atoms', 'boolean' then 0
+        when 'integer', 'text', 'device', 'atoms', 'boolean' then 0
         when 'flags', 'proc_id' then 1
         when 'list' then 1 + value_depth(schema, type.element)
         when 'tuple' then 1 + type.elements.map { |element| value_depth(schema, element) }.max
@@ -111,7 +111,7 @@ module Erx
         type = schema.types.fetch(reference)
         case type.form
         when 'integer' then [type.minimum, type.maximum].map { |bound| integer_size(bound) }.max
-        when 'text' then 5 + type.maximum
+        when 'text', 'device' then 5 + type.maximum
         when 'atoms' then type.atoms.map { |atom| atom_size(atom) }.max
         when 'flags' then list_size(type.atoms.map { |atom| atom_size(atom) })
         when 'boolean' then atom_size('false')

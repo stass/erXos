@@ -122,6 +122,10 @@ value({integer, Minimum, Maximum, 1}) ->
     pick([Minimum, Maximum, Minimum + rand:uniform(Maximum - Minimum + 1) - 1]);
 value({text, Maximum, utf8}) ->
     pick([<<>>, binary:copy(<<"a">>, min(Maximum, ?MAX_TEXT)), <<"init">>]);
+value({text, Maximum, bytes}) ->
+    pick([<<>>, binary:copy(<<"a">>, min(Maximum, ?MAX_TEXT)), <<"2-3">>, <<0, 16#ff>>]);
+value(device) ->
+    pick([<<>>, <<"9-pci1b36,000d">>, <<"3">>, binary:copy(<<"a">>, 256)]);
 value(proc_id) ->
     {pid, part(), part(), part()}.
 
