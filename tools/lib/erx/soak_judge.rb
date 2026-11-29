@@ -474,12 +474,14 @@ module Erx
       before = median(second.filter_map(&:value))
       after = median(last.filter_map(&:value))
       moved = memory ? before - after : after - before
-      moved > allowance([*second, *last]) ? [:failed, "median #{before} in the second quarter, #{after} in the last"] : [:passed, nil]
+      moved > allowance([*second, *last], medians: [before, after]) ? [:failed, "median #{before} in the second quarter, #{after} in the last"] : [:passed, nil]
     end
 
-    # One step of the unit the machine printed: 1 for a count, and for free memory the
-    # coarsest unit of the compared figures, 1024 KiB when one was printed in M.
-    def allowance(figures) = figures.filter_map { |figure| figure.value && figure.step }.max || 1
+    # One step of the unit the machine printed the two medians in: 1 for a count, and for
+    # free memory the coarser of the medians' units, 1024 KiB when either was printed in
+    # M. A median is an observed value; where it was printed in more than one unit, the
+    # coarsest counts, since each of those figures stands for it.
+    def allowance(figures, medians:) = figures.filter_map { |figure| figure.step if medians.include?(figure.value) }.max
 
     # The second and last of four quarters, at floor(size * k / 4); the first is warm-up
     # and the third the distance between them, neither compared.

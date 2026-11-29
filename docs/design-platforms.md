@@ -1985,8 +1985,8 @@ quarters; the first is warm-up and is not judged. A series fails when the
 median of its last quarter stands beyond the median of its second quarter
 by more than one step of the unit the machine printed, in the bad direction:
 above it for a count, by more than 1, and below it for free memory, by more
-than the coarsest unit of the figures compared, 1024 KiB when one was printed
-in M, since `top` rounds to the unit it prints (the median of an even number
+than the coarser unit the two medians were printed in, 1024 KiB when either
+was printed in M (one round printed in M widens nothing), since `top` rounds to the unit it prints (the median of an even number
 of values is the lower middle one, so it is always a value that was
 observed; free memory is normalized to KiB before comparing). The third quarter is not compared: it is the
 distance between the two that are, so a leak has half the soak to move them
@@ -2146,7 +2146,8 @@ login, on a record directory that holds files; an identity file or
 known-hosts path that `ssh` would not read as written (`DevKey`'s
 `plain_path` rule); a machine address that is not a host name or an IP
 address, so an address cannot become an `ssh` option; a length under 120
-slots, since the growth rule needs quarters of at least 30 rounds; and, on
+slots, since the growth rule needs quarters of at least 30 rounds, or over a
+day, the longest soak, refused before anything is built; and, on
 the board, a build record whose SHA-256 is not the card's the operator
 names. The judge refuses a record whose files do not parse, with a
 diagnostic naming the file and line, and gives no answer for it.
@@ -2187,7 +2188,8 @@ of medians passes it; an even quarter, where taking the upper middle value
 fails it; free memory printed in K and in M, where comparing the printed
 numbers passes it; two quarters of the same noise, where comparing with no
 allowance fails them; free memory one M apart, where an allowance of 1 KiB
-fails it; a falling `partial` figure, where dropping partial
+fails it; a fall of 1,000 KiB printed in K beside one round printed in M,
+where taking the coarsest unit of every compared figure passes it; a falling `partial` figure, where dropping partial
 figures leaves the check unknown; a count that stops being reported, where
 treating it as not reported passes the soak; `-` read as 0); the status-only
 records; a domain under a new id; a domain whose state is a gap, where

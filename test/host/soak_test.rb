@@ -189,6 +189,11 @@ class SoakTest < Minitest::Test
       record = Soak::Record.new(directory: File.join(work, 'run'))
       assert_raises(Erx::Error) { Soak::Rounds.new(record: record, login: nil, clock: Clock.new(START), slot: 10, length: 1190) }
     end
+    # Over a day is refused before anything is built: Soak.qemu checks the length first.
+    assert_raises(Erx::Error) { Soak.check_length(86_401, slot: 10) }
+    Soak.check_length(86_400, slot: 60)
+    refused = assert_raises(Erx::Error) { Soak.qemu(root: '/nonexistent', run: 'x', length: 86_401, kiosk: nil, runner: nil) }
+    assert_match(/at most/, refused.message)
   end
 
   def test_a_series_that_settles_after_warm_up_passes_unless_warm_up_is_judged
@@ -362,7 +367,16 @@ class SoakTest < Minitest::Test
   def test_free_memory_moves_by_one_step_of_its_printed_unit
     noise = ->(round) { { free: round > 90 ? '1499M' : '1500M' } }
     assert_equal :passed, check(soak(&noise), 'growth').status
-    seeded(:allowance, ->(_figures) { 1 }) { assert_equal :failed, check(soak(&noise), 'growth').status }
+    seeded(:allowance, ->(_figures, medians:) { 1 }) { assert_equal :failed, check(soak(&noise), 'growth').status }
+  end
+
+  # The allowance is the unit the two medians were printed in, not the coarsest of any
+  # compared figure: one round printed in M does not let a fall of 1,000 KiB printed in K pass.
+  def test_the_allowance_is_the_medians_unit
+    fall = ->(round) { { free: if round == 40 then '10M' elsif round > 90 then '8000K' else '9000K' end } }
+    assert_equal :failed, check(soak(&fall), 'growth').status
+    coarsest = ->(figures, medians:) { figures.filter_map { |figure| figure.value && figure.step }.max }
+    seeded(:allowance, coarsest) { assert_equal :passed, check(soak(&fall), 'growth').status }
   end
 
   def test_a_gap_in_a_domain_state_or_in_round_one_leaves_domains_unknown

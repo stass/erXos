@@ -26,6 +26,9 @@ module Erx
     SLOTS = { 'qemu' => 10, 'board' => 60 }.freeze
     # The growth rule needs quarters of at least 30 rounds.
     MIN_SLOTS = SoakJudge::MIN_ROUNDS
+    # The longest soak the design names, the board's day: a longer length is a typing
+    # error, refused before anything is built.
+    MAX_LENGTH = 86_400
     LOGIN_DEADLINE = 60
     # What a login's output may hold before it is cut: the read-back's payload with room.
     MAX_OUTPUT = 1 << 20
@@ -89,9 +92,12 @@ module Erx
     # The set-time command of the setup login: FreeBSD's date with a UTC time to the second.
     def set_time(time) = "date -u #{time.utc.strftime('%Y%m%d%H%M.%S')}"
 
-    # Refuses a length under MIN_SLOTS slots: the growth rule needs quarters of 30 rounds.
+    # Refuses a length under MIN_SLOTS slots, since the growth rule needs quarters of 30
+    # rounds, or over MAX_LENGTH.
     def check_length(length, slot:)
-      raise Error, "a soak lasts at least #{MIN_SLOTS} slots of #{slot} s" unless length.is_a?(Integer) && length >= MIN_SLOTS * slot
+      return if length.is_a?(Integer) && length.between?(MIN_SLOTS * slot, MAX_LENGTH)
+
+      raise Error, "a soak lasts at least #{MIN_SLOTS} slots of #{slot} s and at most #{MAX_LENGTH} s"
     end
 
     # `tools/erx soak qemu` (docs/design-platforms.md, "On QEMU"): a new record at
