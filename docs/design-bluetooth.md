@@ -3344,51 +3344,57 @@ malformed or oversized input with a fuzz target, since what a store
 returns is untrusted wherever a medium can be written. The store keeps
 the whole state through one seam, taken with all its results:
 `get() -> {ok, Generation, Blob | none} | {error, unavailable}` and
-`put(Generation, Blob) -> ok | {error, too_large | unavailable}`, the
-blob replaced whole. Every put names a **generation**, one above the
-highest the store has read or put; `get` answers the blob of the
-highest generation put, whatever order the puts completed in, or `none`
-before the first, and the highest generation the store names, counting
-every put that may still complete. So a put that completes after a
-later one, as a put cut off by its deadline may (below), lands beneath
-it and is never read, and no forgotten bond comes back that way. The
-stores behind the seam answer with exactly these results:
+`put(Generation, Blob) -> {ok, Generation} | {error, stale | too_large |
+unavailable}`, the blob replaced whole. A **generation** names the blob
+a `get` answered or a confirmed `put` made, and is opaque to the store,
+which never computes one: each `put` names the generation of the state
+it was built from, the one the store last read or confirmed, and the
+store behind the seam replaces the blob only while it is still the one
+that generation names, answering `stale` otherwise and a confirmed `put`
+with the generation of the new blob. So every blob the store keeps was
+built from the blob it replaced: a `put` that completes after a later
+one, as a `put` cut off by its deadline may (below), or one sent by an
+incarnation of the domain that has ended since, names a generation the
+store has left and never lands, and no forgotten bond comes back that
+way. The stores behind the seam answer with exactly these results:
 
 * **in a development build**, files in the Bluetooth domain's
   directory on the data partition, one per generation, as the SSH
   domain keeps its host key before the vault
-  ([design-ssh.md](design-ssh.md#host-keys)): a put of generation `N`
-  writes `bonds.N.new`, created exclusively, syncs it, renames it to
-  `bonds.N` and syncs the directory, whose fsync answers once the
-  medium holds its entries
-  ([design-files.md](design-files.md#the-file-protocol)), so the rename is
-  on the medium before the put answers and before any deletion, then deletes every
-  name of a lower generation; `get`
-  answers `bonds.N` of the highest `N` and the highest `N` any name
-  carries, `.new` included, `none` when the directory lists and holds no `bonds.N`, and
-  `unavailable` when the directory cannot be listed or the newest file
-  cannot be opened or read: an I/O error says nothing of the bytes, so
-  it is never a blob that does not decode, which only bytes are, and the
-  store reads again rather than leave a transient failure for `forget
-  all`; a put answers
-  `unavailable` when any step fails. A put renames only once its
-  `.new` name has answered, so every put that may still land is
-  counted by every listing made after its process ended. That rests on
-  the files protocol's rename and exclusive `lcreate` each being one
-  step, and on each tree making its requests atomic, so a listing
-  shows every name an answered request made
+  ([design-ssh.md](design-ssh.md#host-keys)). `get` answers `bonds.N`
+  of the highest `N` and, as its generation, the highest `N` any name
+  carries, `.new` included, `none` when the directory lists and holds no
+  `bonds.N`, and `unavailable` when the directory cannot be listed or
+  the newest file cannot be opened or read: an I/O error says nothing
+  of the bytes, so it is never a blob that does not decode, which only
+  bytes are, and the store reads again rather than leave a transient
+  failure for `forget all`. A `put` of
+  generation `N` creates `bonds.M.new`, with `M` one above `N`,
+  exclusively, and answers `stale` when the name exists; it writes and
+  syncs it, renames it to `bonds.M` and syncs the directory, whose
+  fsync answers once the medium holds its entries
+  ([design-files.md](design-files.md#the-file-protocol)), so the rename
+  is on the medium before the put answers and before any deletion, then
+  deletes every name of a lower generation and answers `{ok, M}`; it
+  answers `unavailable` when any other step fails. So at most one live
+  put of each generation gets past its create, and a put cut off after
+  its create leaves a `.new` name that every later listing counts, so
+  the next put names the generation above it. That rests on the files
+  protocol's rename and exclusive `lcreate` each being one step, and on
+  each tree making its requests atomic, so a listing shows every name an
+  answered request made
   ([design-files.md](design-files.md#serving-the-erx_fs-behaviour));
   and, across a store restart, on the short-lived process of a dying
   store's backend call sending at most one more request, since the
-  store's kill takes effect at that process's next receive;
+  store's kill takes effect at that process's next receive: a cut-off
+  put whose create and rename both came after a later put of its
+  generation was confirmed would replace that put's file;
 * **in a release build**, the vault's state slot `{state, "bt"}`
-  ([design-system.md](design-system.md#state-slots)), which must take
-  the seam's generation: its `put` refuses a generation not strictly
-  above the one it keeps, and its `get` answers the kept blob and
-  generation, reflecting every put the domain sent before it. The slot
-  as [design-system.md](design-system.md#state-slots) defines it takes
-  no generation yet, a gap that blocks the release store; the release
-  manifest check refuses a `bt` row whose store is the development one.
+  ([design-system.md](design-system.md#state-slots)), whose owner
+  publishes a `put` only while the slot still has the generation the
+  `put` names, so it rests on no order of arrival and on no process's
+  blocking; the release manifest check refuses a `bt` row whose store is
+  the development one.
 
 What `get` returns is untrusted wherever the medium can be written:
 `erx_bt_state` decodes it, and a blob that does not decode is not a
@@ -3400,11 +3406,11 @@ storage domain may stall. So the store makes each `get` and `put` from
 a short-lived process of its own that it monitors, and ends that
 process at `bt_store_timeout_ms`, 5 s. A `get` not answered by then is
 `{error, unavailable}`, and a `put` not answered by then is
-unconfirmed, as any `put` that does not answer `ok` is (below): it may
-yet complete, so the store becomes `unknown` and the next change reads
-first. A put cut off may still complete inside the storage domain or
-the vault after a later put; its generation, counted when it was made,
-is below the later one's, so it never wins. Those are results the store
+unconfirmed, as any `put` that does not answer `{ok, Generation}` is
+(below): it may yet complete, so the store becomes `unknown` and the
+next change reads first. A put cut off may still reach the storage
+domain or the vault after a later put; it names the generation the
+later put replaced, so it is refused `stale` and never wins. Those are results the store
 already takes, so the deadline adds no state. The store waits on
 nothing else, so it answers every request
 it takes, a pairing's `keep` and a link's `subscriptions` included,
@@ -3416,7 +3422,8 @@ phone reconnects.
 
 **The domain changes only a state it has read.** The store process
 holds the store in one of three states: `read`, the state last read or
-confirmed; `unknown` since its start, whose read gave no state; or
+confirmed together with its generation, the one a change's `put` names,
+so no put can name a generation other than its state's; `unknown` since its start, whose read gave no state; or
 `unknown` since a put it could not confirm. Its start returns at once,
 so neither `erx_bt_sup`'s start nor the domain's ready report waits on
 storage ([design-startup.md](design-startup.md#starts-and-devices)).
@@ -3432,9 +3439,9 @@ within the store's bound of a read and a put:
 
 | `get` answers | The store | The bonds | The identity address | Reason at `/proc/bt` and in the log |
 | --- | --- | --- | --- | --- |
-| `none` | `read`, empty | none | made now, kept by the first `put` | none |
-| `{ok, Blob}` that decodes | `read` | the blob's | the blob's | none |
-| `{ok, Blob}` that does not decode | `unknown` | none | made now, for this start only | `store_unreadable` |
+| `{ok, Generation, none}` | `read`, empty | none | made now, kept by the first `put` | none |
+| `{ok, Generation, Blob}` that decodes | `read` | the blob's | the blob's | none |
+| `{ok, Generation, Blob}` that does not decode | `unknown` | none | made now, for this start only | `store_unreadable` |
 | `{error, unavailable}` | `unknown` | none | made now, for this start only | `store_unavailable` |
 
 A store that is `unknown` after the start's read refuses every change
@@ -3461,15 +3468,18 @@ could not read. The one write that does not start from a read state is
 `forget all`: it puts an empty state with the identity address in use,
 whatever the store holds, the explicit way past a blob that does not
 decode, and a confirmed answer makes the store `read` and the address
-kept. It calls `get` first, for the highest generation, which a start
-whose read was unavailable never learned, and fails `eio` when that
+kept. It calls `get` first, for the generation its `put` must name,
+which a start whose read was unavailable never learned, and fails `eio` when that
 `get` is unavailable; a blob that does not decode still names its
 generation.
 
-**Publication.** A `put` that answers `ok` is confirmed: the store holds
-the new state and the domain's `read` value is it. Any other answer
-leaves the change unconfirmed: the medium may keep the old blob or the
-new, each complete, as for every change to the vault's files that fails
+**Publication.** A `put` that answers `{ok, Generation}` is confirmed:
+the store holds the new state and the domain's `read` value is it,
+under the generation answered. Any other answer leaves the change
+unconfirmed. After `stale` the medium keeps a newer blob than the
+change was built from, one an earlier unconfirmed put left, and the
+store shows `store_stale`; after `unavailable` or a deadline it may
+keep the old blob or the new, each complete, as for every change to the vault's files that fails
 before its checkpoint answers
 ([design-system.md](design-system.md#the-vault), One owner per file),
 and as for a development file whose rename may or may not have reached
@@ -3505,7 +3515,7 @@ subscribed to it ([Reconnection](#reconnection)). The link's key
 is a kept bond's once the store answered `{ok, Bond}`, which `connected`
 tells the handlers with the bond's id; the link's level does not wait on
 the store ([One table, one gate](#one-table-one-gate)). A pairing whose
-store is `unknown`, or whose `put` is not `ok`, fails `failed ...
+store is `unknown`, or whose `put` is not confirmed, fails `failed ...
 unavailable`, its keys are discarded and the link ends. On a trial boot
 both stores are read-only, since every file system mounts read-only
 ([design-storage.md](design-storage.md#system-updates)), so a `put`
@@ -4190,7 +4200,7 @@ and stops in the reverse order, the controller process first.
 | the registry's end, or the store's | `erx_bt_sup`, which shuts down at either | the domain, as the mint's end does: every facet, attachment and link | the domain service restarts the domain within its intensity; every handler stops at its facet's end, and its supervisor's restart attaches through the facet the new incarnation mints ([The client](#the-client)) |
 | the end of either mint, or of the window process | `erx_bt_top`; for the window process, `erx_bt_sup`, which shuts down at it | the domain: every facet and every grant of the control tree ends with its mint | the domain service restarts the domain within its intensity, and its mints mint every grant anew |
 | a handler that ends | the registry's monitor | the handler's attachment: its services' values return to the declared ones, the writes handed to it are left to the links' deadlines, and what phones sent under it reaches no one | the app's supervisor restarts the handler, which attaches again through `erx_gatt`'s retry and sets its values ([The client](#the-client)) |
-| the store answers `unavailable`, returns a blob that does not decode, or leaves a `put` unconfirmed, a backend call past `bt_store_timeout_ms` included | the store | the pairing; at start, the bonds: the domain runs without them and refuses pairing; the configuration write; `forget` | `/proc/bt` and the log say `store_unavailable` or `store_unreadable`; the store is `unknown`; after an unconfirmed `put` a change reads first and fails unless the read succeeds; after a start's read that storage did not answer, the store reads again at each installation of a grant and paced, and the first answer ends the domain, whose restart reads it; `forget all` alone replaces a blob that does not decode ([Bonds and the store](#bonds-and-the-store)) |
+| the store answers `unavailable`, returns a blob that does not decode, refuses a `put` `stale` or leaves one unconfirmed, a backend call past `bt_store_timeout_ms` included | the store | the pairing; at start, the bonds: the domain runs without them and refuses pairing; the configuration write; `forget` | `/proc/bt` and the log say `store_unavailable`, `store_unreadable` or `store_stale`; the store is `unknown`; after an unconfirmed `put` a change reads first and fails unless the read succeeds; after a start's read that storage did not answer, the store reads again at each installation of a grant and paced, and the first answer ends the domain, whose restart reads it; `forget all` alone replaces a blob that does not decode ([Bonds and the store](#bonds-and-the-store)) |
 | a broken line, its driver's start failed included | the line service | reads of `data`; with no driver, writes too | the controller group's restart writes `reset`, which starts the driver again |
 | a line tree or the host link ends, or line 153's owner | its line group's supervisor | for a service, that service alone: a tree's fids or the host link's session; for the owner, the group after it, on the Pi 4 the tree's fids and the host link's session | the service restarts once it has lived its hold, `uart_service_hold_ms`, within an intensity the holds never exhaust; the owner's end restarts the group, its owner first; the console, in no group, is untouched. The Bluetooth domain's `line` grant ended with the tree, and a grant of a system domain's service comes only in a facets answer, so `/dev/line` answers `eio` to the controller group's restarts until the domain ends at its intensity; the domain service restarts it, and its facets answer brings a grant of the new tree |
 | a power notification answered other than `ERX_OK` or `ERX_ETIMEDOUT` | `reset`'s answer, `eio` | the bring-up; the line, left broken with no driver, the holding one ended | the group's restart, once per `bt_controller_hold_ms` |
@@ -4282,7 +4292,7 @@ Each core's test is paired with the seeded faults it must catch.
 | `erx_pl011:program/1` | `fresh` writes `CR` 0 first, clears `FEN` before the divisors, drains the receive side within 33 reads, writes the divisors before `LCR_H` and `CR` whole last with the flow enables; under flow `none` no step sets `RTSEN` or `RTS`, and under `rts_cts` only the last sets `RTSEN`; `keep` clears no FIFO and programs the divisors only of an unprogrammed UART | `LCR_H` before the divisors, so the rate never latches; `fresh` keeping the boot's divisors; `RTS` set under flow `none` |
 | `erx_smp_crypto` | SMP Appendix D's sample data for `f4`, `f5`, `f6` and `ah` | the AES-CMAC key byte order reversed |
 | `erx_bt_state` | a state round-trips; another version, a truncation and an oversized count are refused; the largest state the declared table allows encodes in at most 4 KiB | the bond count read without its bound |
-| the store's table, against a scripted fake store and a development file over a fake data tree that fails a chosen step | a start reading `unavailable` or an undecodable blob runs with no bonds and refuses pairing, configuration writes and `forget BOND`, and `forget all` replaces the bad blob; a start reading `none` makes the identity address; a `put` that reached the medium but answered `unavailable` fails the pairing, and the next pairing reads first and keeps its bond; after every confirmed change and read the domain's bonds are the store's; over the development file, a pairing's `put` that the storage completes after its deadline and after a confirmed `forget` of a bond it holds does not bring the bond back at the next start; a lower generation landing late, a `.new` name and names not the store's leave `get`'s blob the highest generation's | `unavailable` read as `none` (a pairing overwrites the stored bonds); the pre-put state kept after an unconfirmed `put` (the failed pairing's bond lost); the development file read at its lowest generation, and an unconfirmed `put` not counted in the next generation (each brings the forgotten bond back); a `.new` name not counted; `forget all` put without reading the generation |
+| the store's table, against a scripted fake store and a development file over a fake data tree that fails a chosen step | a start reading `unavailable` or an undecodable blob runs with no bonds and refuses pairing, configuration writes and `forget BOND`, and `forget all` replaces the bad blob; a start reading `none` makes the identity address; a `put` that reached the medium but answered `unavailable` fails the pairing, and the next pairing reads first and keeps its bond; after every confirmed change and read the domain's bonds are the store's; over the development file, a pairing's `put` that the storage completes after its deadline and after a confirmed `forget` of a bond it holds does not bring the bond back at the next start; a lower generation landing late, a `.new` name and names not the store's leave `get`'s blob the highest generation's; a `put` refused `stale` fails the change, shows `store_stale` and reads before the next; against a fake slot that publishes only at the generation named, a `put` computed before a confirmed `forget` and delivered after it, from a killed call or a store started again, is refused and the bond stays forgotten; over the development file, two puts of one generation, the second's create while the first's `.new` name stands, land only the first | `unavailable` read as `none` (a pairing overwrites the stored bonds); the pre-put state kept after an unconfirmed `put` (the failed pairing's bond lost); the development file read at its lowest generation, its create not exclusive, and the fake slot ignoring the generation named (each brings the forgotten bond back); the store naming one above the generation it read (every `put` to the fake slot refused); `stale` taken as confirmed (the domain's bonds not the store's); a `.new` name not counted; `forget all` put without reading the generation |
 | the line's `ctl` grammar | `reset`, with or without newline; everything else `einval` | a prefix match accepting `resetx` |
 | the line service's reset, over a model driver and device service | the five steps in order: the driver started with flow `none` before the off notification, the off and on notifications with their times between, and the driver started with the grant's flow only after the on time; input during the power cycle never reaches a reader; a power `{error, _}` at the off or the on notification ends the holding driver before the next step and, once it has ended, answers `etimedout` for `{error, etimedout}` and `eio` for any other, leaves the line broken with no driver and answers `eio` to a write that arrived during the reset; with no power line, steps 1 and 5 alone | the grant's flow passed to the holding start, so RTS is asserted as the controller powers up; the second start made before the on time has passed; the holding start dropped, so the old driver's settings meet the power-up; the failure path that skips ending the holding driver, so a write queued during the reset reaches the controller under flow `none`; a timed-out notification answered `eio` |
 | the line keeper's core (`erx_line_core`), explored | from a fresh line, with and without a power line, every event in every reachable state up to three requests and two power-cycling resets, each start both answering and refusing and each notification answering `ok`, an error or `etimedout`: no driver of flow `none` outside a reset, the one live driver of the grant's flow the core's and the only one sent bytes, a reset always waiting on an event still to come, `ok` only at the fresh start, `eio` or `etimedout` only with the line broken, and `etimedout` exactly when the reset's notification timed out | a failed reset answered while its holding driver still runs; a failing reset that never takes its holding driver's end |
@@ -4729,7 +4739,8 @@ list ([todo-performance.md](todo-performance.md)):
    boot before anyone logs in, and sent whole to the controller in use,
    so any store gives sealing at rest and one owner, not containment.
    The vault keeps it as one blob of purpose `{state, "bt"}` in the
-   machine's file, sealed as machine keys are, with `get` and `put`; it
+   machine's file, sealed as machine keys are, with `get` and a `put`
+   published only at the generation it names; it
    parses nothing of the blob and learns no Bluetooth structure, and the
    Bluetooth domain's `erx_bt_state` decodes it as untrusted input
    ([design-system.md](design-system.md#state-slots)). The slot is

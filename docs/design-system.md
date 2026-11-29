@@ -5321,11 +5321,13 @@ hands the secret to hardware or sends it whole, keeps it in a **state
 slot**: one opaque blob of the purpose `{state, Service}`, which the
 vault stores and never parses. Bluetooth's bonds, whose keys the
 controller needs in each LE Long Term Key Request Reply
-([design-bluetooth.md](design-bluetooth.md#bonds-and-the-store)), and
-the Wi-Fi design's network keys, which the chip needs, are its
-consumers. A key facet would not serve them: the secret leaves the vault
-at every use, so what the vault adds is sealing at rest and one owner
-for the bytes, not containment.
+([design-bluetooth.md](design-bluetooth.md#bonds-and-the-store)), are its
+consumer; the Wi-Fi design keeps its network keys behind a key facet
+instead, since a PMK never has to leave the vault
+([design-wifi.md](design-wifi.md#decisions), 1). A key facet would not
+serve the bonds: their key leaves the vault at every use, so what the
+vault adds is sealing at rest and one owner for the bytes, not
+containment.
 
 * **Grant.** A configured domain's manifest row holds the **state
   facet** of its purpose, as the SSH domain's holds its host key facet;
@@ -5335,31 +5337,62 @@ for the bytes, not containment.
 * **Where it lives.** Each slot is a **state section** of the machine's
   file, sealed with AES-256-GCM under a key that HKDF-SHA-256 derives
   from the machine's master key with a label naming the purpose, and
-  binding as associated data the file's format version and the purpose,
-  as a login-key section is bound to its principal. So a section copied
-  to another purpose does not open, a medium read away from the machine
-  opens none under `device` or `tpm`, and under `none` whoever reads or
-  writes the medium reads or writes every slot, as with every machine
-  key. A medium rolled back to an older machine file brings back an
-  older blob with every other machine secret, the rollback that
-  [Risks and open questions](#risks-and-open-questions) weighs.
-* **Operations.** `get() -> {ok, Blob} | none | {error, unavailable}`
-  returns the blob whole, or `none` before the first `put`, and the vault
-  logs each release with the grantee's domain and the purpose, as it
-  logs a token's. `put(Blob) -> ok | {error, too_large | unavailable}`
-  replaces it whole through the machine file's owner, and answers `ok`
-  only once the publication's checkpoint has answered, as every change
-  to the file does (One owner per file, above), so a blob the vault
-  confirmed survives a power cut. On a trial boot `put` answers
-  `unavailable`.
+  binding as associated data the file's format version, the purpose and
+  the slot's generation (below), which the section's clear header
+  carries, as a login-key section is bound to its principal. So a
+  section copied to another purpose, or whose generation was changed,
+  does not open, a medium read away from the machine opens none under
+  `device` or `tpm`, and under `none` whoever reads or writes the medium
+  reads or writes every slot, as with every machine key. A medium rolled
+  back to an older machine file brings back an older blob and its
+  generation with every other machine secret, the rollback that
+  [Risks and open questions](#risks-and-open-questions) weighs: the
+  generation orders the grantee's own writes and is no defence against a
+  writer of the medium.
+* **Generation.** Each slot has a **generation** of its own, an unsigned
+  64-bit count that is 0 before the first `put` and that each published
+  `put` raises by one, modulo 2^64. It is the slot's and not the file's,
+  so a change to another section, a re-wrap or another slot's `put`,
+  leaves it as it is. A `put` names the generation of the blob it was
+  computed from, as every change to the file is computed from the file
+  at one generation (One owner per file, above), and the file's owner
+  publishes it only while the slot still has that generation. So every
+  blob a slot has published was computed from the blob it replaced, and
+  no `put` computed from an older blob replaces a newer one, whatever
+  sent it and whenever it arrives: a caller its grantee cut off at a
+  deadline, an incarnation of the grantee's domain that has ended since,
+  a request the system domain's front passed on late. Each names a
+  generation the slot has left and is refused `stale`. The vault keeps
+  no record of which requests may still be in flight, in what order
+  they arrive, or which incarnation of its grantee sent one; the owner's
+  one comparison is the whole mechanism. A count that wrapped would let
+  a `put` computed 2^64 publications earlier match again, which no
+  grantee reaches.
+* **Operations.** `get() -> {ok, Generation, Blob | none} | {error,
+  unavailable}` returns the slot's generation and its blob whole, or
+  `none` at generation 0 before the first `put`; a section that does not
+  open answers its header's generation and an empty blob, which no
+  grantee's decoder accepts, so its grantee can still replace it. The
+  vault logs each release with the grantee's domain and the purpose, as
+  it logs a token's. `put(Generation, Blob) -> {ok, Generation} | {error,
+  stale | too_large | unavailable}` replaces the blob whole through the
+  machine file's owner when `Generation` is the slot's, and answers the
+  slot's new generation only once the publication's checkpoint has
+  answered, as every change to the file does (One owner per file, above),
+  so a blob the vault confirmed survives a power cut. A `put` naming any
+  other generation answers `stale` and changes nothing. A `put` that
+  answers `unavailable` is unconfirmed: the medium may keep the old blob
+  or the new, each with its own generation, and the grantee reads before
+  it builds on either. On a trial boot `put` answers `unavailable`.
 * **Bounds.** A blob is at most `vault_state_max`, 4 KiB, and the
   machine's file holds at most one section per purpose the manifest
   names, so what the slots cost the vault's partition is fixed by the
   manifest. A section whose purpose no row names stays in the file and
   is released to no one.
-* **No structure.** The vault checks the blob's length alone. Its
-  grantee decodes it as untrusted input, with a versioned decoder and a
-  fuzz target of its own, since under `none` a medium can be written.
+* **No structure.** The vault checks the blob's length and the
+  generation alone. Its grantee decodes the blob as untrusted input,
+  with a versioned decoder and a fuzz target of its own, since under
+  `none` a medium can be written.
 
 
 ## Interfaces
@@ -5761,7 +5794,20 @@ seeded faults.
   reserve for local lines, an altered response failing its HMAC, a
   substituted storage key refused before any value is sent, and no
   stored lockout authorization; on each board, a file copied to another
-  board opening no slot.
+  board opening no slot. State slots, on the host over the owner's
+  core: a `put` naming the slot's generation published and answered
+  with the next, a `put` naming any other answered `stale` with the
+  slot unchanged, and a `put` computed before a confirmed one and
+  delivered after it, as a killed caller's or an ended incarnation's
+  would be, refused; a re-wrap and another slot's `put` leaving the
+  generation as it was; a section whose header generation was changed
+  not opening, answered at that generation with an empty blob and
+  replaced by a `put` naming it; and under QEMU a confirmed `put`
+  surviving a power cut with its generation. Seeds: the owner comparing
+  the file's generation instead of the slot's (a re-wrap makes the next
+  `put` fail); the comparison dropped (the late `put` replaces the
+  confirmed one); the generation left out of the associated data (the
+  changed header opens).
 * **Identifiers.** `erx_ident`'s property test against a reference
   regular expression, every byte value at every position, lengths 0, 1,
   63 and 64. Seed: a record built outside its owning module.
@@ -5778,7 +5824,7 @@ seeded faults.
   boot image is untrusted until the boot validator has checked it; the
   domain library's specification and request decoder; the PCIe
   enumerator's configuration parser, over snapshots of configuration space
-  and their mutations; the vault's file decoder, its header and slots,
+  and their mutations; the vault's file decoder, its header, slots and state sections,
   over files sealed under known passphrases and their mutations; the TPM
   client's response decoder, over the responses to each command the vault
   sends and their mutations; and each key facet's purpose check, over its
@@ -5937,6 +5983,21 @@ a defect could use the secret only on the board while the vault runs
 the application. It loses: a defect in any network-facing domain would
 give away its principal's keys, where a key facet gives away only
 signatures for one purpose while the grant lives.
+
+**A state slot that keeps the highest generation put.** Each `put` would
+carry a generation its grantee chose, and the slot would take one only
+when it is above the generation it keeps, so a late `put` of a lower
+generation lands beneath the newer blob. That is safe only if the
+grantee's next generation is above every `put` that may still arrive,
+so every `get` would have to reflect every `put` its grantee sent before
+it: an ordering promise across the grantee's cut-off callers, the end
+and restart of its domain and the system domain's front, which each new
+path into the vault would have to keep. A `put` that names the
+generation it was computed from needs no such promise, since the owner
+compares it with the one value it alone holds. Using the file's own
+generation as that value would make every re-wrap or other slot's `put`
+fail the next state `put` and tell the grantee how often the file
+changes, so each slot counts its own.
 
 **Budgets that outlive the domain until their objects go.** A domain's
 budget would stay alive while any object charged to it lived, draining

@@ -678,8 +678,13 @@ core; the window, the control tree and the bond store, `erx_bt_store`,
 are processes of `erx_bt_sup`. All are built, with host tests and fuzz
 targets (`erx_bt_smp_tests`, `erx_bt_window_tests`, `erx_bt_store_tests`,
 `erx_bt_smp_fuzz`, `erx_bt_window_mode_fuzz`). The store keeps its bonds in a
-development state file; a store behind the system's vault is designed
-and not built.
+development state file. In a release they go in a state slot of the
+system's vault, which replaces the stored blob only when a write names
+the generation of the blob it was built from, so a write cut off by its
+deadline, or sent by a Bluetooth domain that has since restarted, can
+never put back a bond that was forgotten after it. The vault's slot is
+designed and not built
+([design-system.md, State slots](../design-system.md#state-slots)).
 
 ## 19.7 Testing a radio without a lab
 
