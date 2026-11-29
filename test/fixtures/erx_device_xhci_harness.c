@@ -56,6 +56,10 @@ static uint32_t write_offsets[WRITES_MAX], write_values[WRITES_MAX];
 static uint32_t writes;
 static const uint8_t *doorbell_watch;	/* the control word a doorbell must find activated */
 static bool doorbell_saw_cycle;
+static const uint8_t *crcr_watch;	/* a TRB's control word that must read zeroed when CRCR_LO is written */
+static bool crcr_saw_zeroed;
+
+static uint32_t offset_of(const char *name);
 
 static uint64_t
 make_memory(uint64_t size)
@@ -194,6 +198,8 @@ erx_device_access_store32(volatile uint8_t *at, uint64_t offset, uint32_t value)
 	write_values[writes++] = value;
 	if (doorbell_watch != NULL && offset >= DOORBELLS && offset < DOORBELLS + 1024u)
 		doorbell_saw_cycle = (doorbell_watch[0] & 1u) != 0;
+	if (crcr_watch != NULL && offset == offset_of("crcr_lo"))
+		crcr_saw_zeroed = (crcr_watch[0] & 1u) == 0;
 }
 
 /* xHCI's registers the NIF reaches are 32 bits wide or narrower. */
@@ -937,6 +943,88 @@ test_out_transfer(void)
 }
 
 /*
+ * abort_command's register effects (docs/design-usb.md, "Aborting a command"): CRCR_LO read once a
+ * call, the harness holding CRR as it chooses. No command in flight: refused, nothing written. The
+ * first call over a command in flight writes CRCR's two words, low first, with CA alone set;
+ * every later call writes nothing while the Command Ring Stopped completion is unconsumed or CRR
+ * reads set, and no command is posted meanwhile; the call that ends writes both words at the
+ * command ring's first TRB with RCS 1 while CRR reads clear, after the ring's zeroing, and the
+ * next command's doorbell follows its TRB there. A first call reading CRR clear with a command in
+ * flight writes nothing and breaks the form.
+ */
+static int
+abort_call(const erx_device_t *device, bool running, uint32_t expected_writes)
+{
+	int status;
+
+	set_field("crcr_lo", "crr", running);
+	writes = 0;
+	status = erx_device_trb_abort_command(device);
+	CHECK(writes == expected_writes);
+	return (status);
+}
+
+/* The word of register `name` with field `field` alone set to `value`. */
+static uint32_t
+field_alone(const char *name, const char *field, uint32_t value)
+{
+	const erx_device_register_t *const r = &xhci->registers[erx_device_register_named(xhci, name)];
+	const uint32_t at = erx_device_field_named(xhci, r, field);
+
+	CHECK(at < r->field_count);
+	return ((uint32_t)((uint64_t)value << xhci->fields[r->first_field + at].shift));
+}
+
+static void
+test_abort_command(void)
+{
+	const erx_device_t *const device = started();
+	const erx_trb_command_t enable = { .kind = ERX_TRB_COMMAND_ENABLE_SLOT };
+	uint64_t ring;
+
+	CHECK(abort_call(device, true, 0) == ERX_EINVAL);	/* no command in flight */
+	CHECK(command(device, enable, 5, 0) == ERX_DEVICE_TRB_ACCEPTED);
+	put_command_event(0, ERX_XHCI_COMPLETION_SUCCESS, 1);
+	CHECK(complete(device, 1, 0) == ERX_OK);
+	CHECK(command(device, enable, 6, 1) == ERX_DEVICE_TRB_ACCEPTED && trb_cycle(layout.command_ring, 1));
+
+	/* The first call: CA alone, low word then high. */
+	CHECK(abort_call(device, true, 2) == ERX_EBUSY);
+	CHECK(write_offsets[0] == offset_of("crcr_lo") && write_values[0] == field_alone("crcr_lo", "ca", 1) &&
+	    write_offsets[1] == offset_of("crcr_hi") && write_values[1] == 0);
+	CHECK(abort_call(device, true, 0) == ERX_EBUSY && abort_call(device, false, 0) == ERX_EBUSY);
+	writes = 0;
+	CHECK(command(device, enable, 7, 2) == ERX_DEVICE_TRB_REFUSE_FULL);
+
+	/* The Command Ring Stopped completion naming the live command answers it; CRR still set writes nothing. */
+	put_command_event(1, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED, 0);
+	CHECK(complete(device, 1, 0) == ERX_OK &&
+	    answered(0, ERX_TRB_ANSWER_COMMAND, 6, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED, 0));
+	CHECK(abort_call(device, true, 0) == ERX_EBUSY);
+
+	/* CRR clear: the ring zeroed, then CRCR at its first TRB with RCS 1. */
+	crcr_watch = memory_at(trb_at(layout.command_ring, 1) + 12u, 4);
+	crcr_saw_zeroed = false;
+	CHECK(abort_call(device, false, 2) == ERX_OK && crcr_saw_zeroed);
+	crcr_watch = NULL;
+	ring = (uint64_t)*reg("crcr_hi") << 32 | (uint64_t)get_field("crcr_lo", "pointer_lo") << 6;
+	CHECK(write_offsets[0] == offset_of("crcr_lo") && write_offsets[1] == offset_of("crcr_hi") &&
+	    ring == trb_at(layout.command_ring, 0));
+	CHECK(get_field("crcr_lo", "rcs") == 1 && get_field("crcr_lo", "cs") == 0 && get_field("crcr_lo", "ca") == 0);
+	CHECK(!trb_cycle(layout.command_ring, 0) && !trb_cycle(layout.command_ring, 1));
+	CHECK(abort_call(device, true, 0) == ERX_EINVAL);	/* ended: no command in flight */
+
+	/* The next command at the first TRB, its doorbell after its cycle bit. */
+	CHECK(command(device, enable, 8, 0) == ERX_DEVICE_TRB_ACCEPTED);
+	put_command_event(0, ERX_XHCI_COMPLETION_SUCCESS, 2);
+	CHECK(complete(device, 1, 0) == ERX_OK && answered(0, ERX_TRB_ANSWER_COMMAND, 8, ERX_XHCI_COMPLETION_SUCCESS, 0));
+
+	/* CRR clear with a command in flight and no abort asked: nothing written, the form broken. */
+	CHECK(command(device, enable, 9, 1) == ERX_DEVICE_TRB_ACCEPTED);
+	CHECK(abort_call(device, false, 0) == ERX_ECORRUPT && abort_call(device, true, 0) == ERX_ECORRUPT);
+}
+
+/*
  * The cases, or with `msix` the MSI-X cases, a run of their own, since each open takes one of the
  * NIF's few records for the run.
  */
@@ -955,6 +1043,7 @@ main(int argc, char **argv)
 	test_start();
 	test_runs();
 	test_out_transfer();
+	test_abort_command();
 	test_restart();
 	printf("erx_device_xhci done\n");
 	return (0);

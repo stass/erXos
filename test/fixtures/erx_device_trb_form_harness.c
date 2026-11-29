@@ -2071,6 +2071,270 @@ test_start(void)
 	}
 }
 
+/*
+ * The command abort (docs/design-usb.md, "Aborting a command"; erx_trb_form_abort): the decision
+ * over every abort state, command in flight and CRR reading; then, on a small form with the IN
+ * block left free, a command of each kind that reaches a different part of the ledger (No Op
+ * reaching nothing, Stop Endpoint an endpoint, Configure Endpoint a binding of the IN block,
+ * Disable Slot the slot) live at every position of the command ring on two laps of each cycle
+ * state, and the abort asked over it, then each order of its answers: the Command Ring Stopped
+ * completion naming the command's TRB before any completion of its own, or the command's own
+ * completion, a success or Command Aborted, before a Command Ring Stopped completion naming the
+ * ring's next position or the link TRB just before it. And what breaks the form: a Command Ring
+ * Stopped completion with no abort asked, one past the live command, one naming the TRB of the
+ * command that already completed, and a second one for one abort.
+ */
+enum { ABORT_NOOP, ABORT_STOP, ABORT_CONFIGURE, ABORT_DISABLE, ABORT_KINDS };
+enum { ABORT_RING_STOPPED_FIRST, ABORT_SUCCESS_FIRST, ABORT_ABORTED_FIRST, ABORT_ORDERS };
+
+static erx_trb_command_t
+aborted_command(uint32_t kind)
+{
+	switch (kind) {
+	case ABORT_STOP:
+		return (naming(ERX_TRB_COMMAND_STOP_ENDPOINT, OUT_BLOCK));
+	case ABORT_CONFIGURE:
+		return (binding(SLOT, block_dci[IN_BLOCK], IN_BLOCK));
+	case ABORT_DISABLE:
+		return ((erx_trb_command_t){ .kind = ERX_TRB_COMMAND_DISABLE_SLOT, .slot = SLOT });
+	default:
+		return ((erx_trb_command_t){ .kind = ERX_TRB_COMMAND_NOOP });
+	}
+}
+
+/* The command ring's next position, as the ledger has it. */
+static erx_dma_position_t
+command_position(const state_t *state)
+{
+	return (erx_dma_ledger_position(&state->form.ledger, COMMANDS));
+}
+
+/* A command completion of `code` naming command ring TRB `index`, the slot field 0. */
+static erx_report_record_t
+command_completion(uint32_t index, uint32_t code)
+{
+	return (event_trb(ERX_XHCI_TRB_TYPE_COMMAND_COMPLETION_EVENT, BASE + command_offset(index), code, 0, 0));
+}
+
+/* One abort call reading CRR as `running`: the decision `effect` and `answer`, and ERX_OK. */
+static void
+abort_call(state_t *state, bool running, erx_trb_abort_effect_t effect, erx_trb_abort_answer_t answer,
+    erx_dma_sequence_t *sequence)
+{
+	erx_trb_abort_next_t next;
+
+	EXPECT(erx_trb_form_abort(&state->form, running, &next, sequence) == ERX_OK && next.effect == effect &&
+	    next.answer == answer, "an abort call decides as the table in erx_device_trb_form.h has it");
+}
+
+/* A form with every block's ring bound but the IN block's, its command ring `at` commands from its first, No Ops between. */
+static void
+make_aborting(state_t *state, uint32_t at)
+{
+	memset(state, 0, sizeof(*state));
+	EXPECT(erx_device_trb_layout(&trb, &small_shape, &controller, BASE, 64, UINT64_C(1) << 20) &&
+	    erx_trb_form_make(&state->form, &trb, &no_regions), "a form over the small layout");
+	model_idle(&state->model);
+	enable_slot(state, SLOT, ERX_XHCI_COMPLETION_SUCCESS);
+	bind(state, CONTROL_BLOCK, erx_trb_form_endpoint(SLOT, block_dci[CONTROL_BLOCK]), ERX_XHCI_COMPLETION_SUCCESS);
+	bind(state, OUT_BLOCK, erx_trb_form_endpoint(SLOT, block_dci[OUT_BLOCK]), ERX_XHCI_COMPLETION_SUCCESS);
+	while (command_position(state).lap * (RING - 1u) + command_position(state).index < at) {
+		check_command(state, (erx_trb_command_t){ .kind = ERX_TRB_COMMAND_NOOP });
+		check_command_end(state, true);
+	}
+}
+
+/*
+ * The end of the abort once its Command Ring Stopped completion is consumed: busy while CRR reads
+ * set; then the command ring's inactive initialisation, zeroed and cleaned whole, its link written,
+ * CRCR at its first TRB with RCS 1, and the ledger's position there on lap 0; the next command
+ * posted at that TRB with cycle bit 1.
+ */
+static void
+check_abort_end(state_t *state)
+{
+	const erx_dma_range_t ring = { trb.regions[trb.command_ring].offset, trb.regions[trb.command_ring].length };
+	erx_dma_sequence_t sequence;
+
+	abort_call(state, true, ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY, &sequence);
+	abort_call(state, false, ERX_TRB_ABORT_RESTART, ERX_TRB_ABORT_DONE, &sequence);
+	EXPECT(has_range(sequence.zeros, sequence.zero_count, ring.offset, ring.length) &&
+	    has_range(sequence.cleans, sequence.clean_count, ring.offset, ring.length),
+	    "the abort's end zeroes and cleans the whole command ring, so no TRB of an earlier lap carries a cycle bit 1");
+	EXPECT(sequence.store_count == 1 && stored_at(&sequence, command_offset(RING - 1u)) != NULL,
+	    "its one store is the ring's link");
+	EXPECT(sequence.register_count == 1 && sequence.registers[0].reg == ERX_DMA_XHCI_COMMAND_RING &&
+	    sequence.registers[0].value == (BASE + command_offset(0) | 1u), "CRCR is written at the first TRB with RCS 1");
+	EXPECT(command_position(state).index == 0 && command_position(state).lap == 0 && state->form.abort == ERX_TRB_ABORT_NONE,
+	    "the ledger's position is the first TRB on lap 0, and the form takes commands again");
+	{
+		const erx_trb_command_t noop = { .kind = ERX_TRB_COMMAND_NOOP };
+
+		EXPECT(erx_trb_form_command(&state->form, &noop, state->model.next_tag, &sequence) == ERX_DEVICE_TRB_ACCEPTED &&
+		    sequence.activation.kind == ERX_DMA_ACTIVATE_STORE && sequence.activation.store.offset ==
+		    command_offset(0) + 12u && (sequence.activation.store.bytes[0] & 1u) != 0,
+		    "the next command is published at the first TRB with cycle bit 1");
+		state->model.command = (model_command_t){ .live = true, .command = noop, .head = 0, .tag = state->model.next_tag++ };
+		check_command_end(state, true);
+	}
+}
+
+static void
+test_abort_decisions(void)
+{
+	static const struct { erx_trb_abort_state_t state; bool live, running; erx_trb_abort_next_t next; } table[] = {
+		{ ERX_TRB_ABORT_NONE, true, true, { ERX_TRB_ABORT_ASK, ERX_TRB_ABORT_BUSY } },
+		{ ERX_TRB_ABORT_NONE, true, false, { ERX_TRB_ABORT_BREAK, ERX_TRB_ABORT_BROKEN } },
+		{ ERX_TRB_ABORT_NONE, false, true, { ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_IDLE } },
+		{ ERX_TRB_ABORT_NONE, false, false, { ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_IDLE } },
+		{ ERX_TRB_ABORT_ASKED, true, true, { ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY } },
+		{ ERX_TRB_ABORT_ASKED, true, false, { ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY } },
+		{ ERX_TRB_ABORT_ASKED, false, true, { ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY } },
+		{ ERX_TRB_ABORT_ASKED, false, false, { ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY } },
+		{ ERX_TRB_ABORT_STOPPED, false, true, { ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY } },
+		{ ERX_TRB_ABORT_STOPPED, false, false, { ERX_TRB_ABORT_RESTART, ERX_TRB_ABORT_DONE } },
+	};
+
+	for (uint32_t k = 0; k < sizeof(table) / sizeof(table[0]); k++) {
+		const erx_trb_abort_next_t next = erx_trb_form_abort_next(table[k].state, table[k].live, table[k].running);
+
+		EXPECT(next.effect == table[k].next.effect && next.answer == table[k].next.answer,
+		    "the abort's decision is the table's");
+	}
+}
+
+/* The aborted command's own completion with `code`: its holding ends and its tag is answered with the code. */
+static void
+abort_own_completion(state_t *state, uint32_t kind, uint32_t code)
+{
+	model_t *const model = &state->model;
+	erx_report_record_t event = command_completion(model->command.head, code);
+	erx_trb_answer_t answers[ERX_TRB_FORM_ANSWERS_MAX(1)];
+	uint32_t answered;
+
+	EXPECT(deliver(state, &event, 1, 1, answers, &answered) == ERX_OK && answered == 1 &&
+	    answers[0].kind == ERX_TRB_ANSWER_COMMAND && answers[0].tag == model->command.tag && answers[0].code == code &&
+	    erx_dma_ledger_live(&state->form.ledger) == 0, "the aborted command's own completion ends it on any code");
+	if (code == ERX_XHCI_COMPLETION_SUCCESS && kind == ABORT_STOP)
+		model->state[OUT_BLOCK] = ERX_DMA_ENDPOINT_STOPPED;
+	if (code == ERX_XHCI_COMPLETION_SUCCESS && kind == ABORT_CONFIGURE)
+		model->state[IN_BLOCK] = ERX_DMA_ENDPOINT_RUNNING;
+	if (code == ERX_XHCI_COMPLETION_SUCCESS && kind == ABORT_DISABLE) {
+		for (uint32_t block = 0; block < BLOCKS; block++)
+			model->state[block] = ERX_DMA_ENDPOINT_DISABLED;
+	}
+	model->command = (model_command_t){ 0 };
+}
+
+/*
+ * After the abort: an aborted Configure Endpoint that failed keeps the IN block bound to its
+ * endpoint, disabled, until Disable Slot's success ends it; every other endpoint is as the model's.
+ */
+static void
+check_abort_bindings(state_t *state, uint32_t kind, bool success)
+{
+	const uint32_t in = erx_trb_form_endpoint(SLOT, block_dci[IN_BLOCK]);
+	const bool kept = kind == ABORT_CONFIGURE && !success;
+
+	for (uint32_t block = 0; block < BLOCKS; block++)
+		EXPECT(erx_dma_ledger_endpoint_state(&state->form.ledger, erx_trb_form_endpoint(SLOT, block_dci[block])) ==
+		    state->model.state[block], "each endpoint's state is the model's after the abort");
+	EXPECT(erx_dma_ledger_binding(&state->form.ledger, IN_BLOCK) ==
+	    (kept || (kind == ABORT_CONFIGURE && success) ? in : 0),
+	    "an aborted binding command's bindings stay on a failure, their endpoints disabled, until Disable Slot");
+	if (!kept)
+		return;
+	check_command(state, (erx_trb_command_t){ .kind = ERX_TRB_COMMAND_DISABLE_SLOT, .slot = SLOT });
+	check_command_end(state, true);
+	EXPECT(erx_dma_ledger_binding(&state->form.ledger, IN_BLOCK) == 0, "the slot's Disable Slot ends the kept binding");
+}
+
+/* The abort of a command of `kind` posted `at` commands from the ring's first, its answers in `order`. */
+static void
+check_abort(uint32_t at, uint32_t kind, uint32_t order)
+{
+	static state_t state, copy;
+	erx_trb_answer_t answers[ERX_TRB_FORM_ANSWERS_MAX(1)];
+	erx_dma_sequence_t sequence;
+	erx_dma_position_t next;
+	erx_report_record_t event;
+	uint32_t answered, head;
+	const erx_trb_command_t noop = { .kind = ERX_TRB_COMMAND_NOOP };
+
+	make_aborting(&state, at);
+	abort_call(&state, true, ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_IDLE, &sequence);
+	EXPECT(check_command(&state, aborted_command(kind)), "the command to abort is posted");
+	head = state.model.command.head;
+	next = command_position(&state);
+	copy = state;
+	refused(&copy, command_completion(head, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED),
+	    "a Command Ring Stopped completion with no abort asked");
+	abort_call(&state, true, ERX_TRB_ABORT_ASK, ERX_TRB_ABORT_BUSY, &sequence);
+	abort_call(&state, true, ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_BUSY, &sequence);
+	EXPECT(erx_trb_form_command(&state.form, &noop, 1, &sequence) == ERX_DEVICE_TRB_REFUSE_FULL,
+	    "the command ring takes no command while the abort is asked");
+	copy = state;
+	refused(&copy, command_completion(next.index, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED),
+	    "a Command Ring Stopped completion past the live command");
+	if (order == ABORT_RING_STOPPED_FIRST) {
+		event = command_completion(head, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED);
+		EXPECT(deliver(&state, &event, 1, 1, answers, &answered) == ERX_OK && answered == 1 &&
+		    answers[0].kind == ERX_TRB_ANSWER_COMMAND && answers[0].tag == state.model.command.tag &&
+		    answers[0].code == ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED && erx_dma_ledger_live(&state.form.ledger) == 0,
+		    "a Command Ring Stopped completion naming the live command ends it as a failing command, under its tag");
+		state.model.command = (model_command_t){ 0 };
+		copy = state;
+		refused(&copy, command_completion(head, ERX_XHCI_COMPLETION_SUCCESS), "the stopped command's own completion");
+	} else {
+		const uint32_t code = order == ABORT_SUCCESS_FIRST ? ERX_XHCI_COMPLETION_SUCCESS : ERX_XHCI_COMPLETION_COMMAND_ABORTED;
+
+		abort_own_completion(&state, kind, code);
+		EXPECT(state.form.abort == ERX_TRB_ABORT_ASKED, "the command's own completion leaves the abort asked");
+		copy = state;
+		refused(&copy, command_completion(head, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED),
+		    "a Command Ring Stopped completion naming the command that completed");
+		/* The controller rests on the next position, or on the link just before it. */
+		event = command_completion(order == ABORT_ABORTED_FIRST && next.index == 0 ? RING - 1u : next.index,
+		    ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED);
+		EXPECT(deliver(&state, &event, 1, 1, answers, &answered) == ERX_OK && answered == 0,
+		    "with no command live, the Command Ring Stopped completion naming the ring's next position ends nothing");
+	}
+	EXPECT(state.form.abort == ERX_TRB_ABORT_STOPPED, "the abort's one Command Ring Stopped completion stops it");
+	copy = state;
+	refused(&copy, command_completion(command_position(&state).index, ERX_XHCI_COMPLETION_COMMAND_RING_STOPPED),
+	    "a second Command Ring Stopped completion for one abort");
+	EXPECT(erx_trb_form_command(&state.form, &noop, 1, &sequence) == ERX_DEVICE_TRB_REFUSE_FULL,
+	    "the command ring takes no command while the abort is stopped");
+	check_abort_end(&state);
+	check_abort_bindings(&state, kind, order == ABORT_SUCCESS_FIRST);
+}
+
+static void
+test_abort(void)
+{
+	static state_t state;
+	erx_dma_sequence_t sequence;
+
+	test_abort_decisions();
+	/* From the third command, past the setup's three, through each index on two laps of each cycle state. */
+	for (uint32_t at = 3; at < 3u + 2u * (RING - 1u); at++) {
+		for (uint32_t kind = 0; kind < ABORT_KINDS; kind++) {
+			for (uint32_t order = 0; order < ABORT_ORDERS; order++)
+				check_abort(at, kind, order);
+		}
+	}
+	/* CRR clear with a command in flight and no abort asked breaks the form, which refuses every later call. */
+	make_aborting(&state, 3);
+	check_command(&state, (erx_trb_command_t){ .kind = ERX_TRB_COMMAND_NOOP });
+	abort_call(&state, false, ERX_TRB_ABORT_BREAK, ERX_TRB_ABORT_BROKEN, &sequence);
+	{
+		erx_trb_abort_next_t next;
+
+		EXPECT(erx_trb_form_broken(&state.form) && erx_trb_form_abort(&state.form, true, &next, &sequence) == ERX_ECORRUPT,
+		    "CRR clear with a command in flight breaks the form");
+	}
+}
+
 int
 main(void)
 {
@@ -2082,6 +2346,7 @@ main(void)
 	test_endpoints_and_requests();
 	test_refusals();
 	test_commands();
+	test_abort();
 	check_input_contexts();
 	make_small(&start);
 	explore(&start, 0);

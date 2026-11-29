@@ -978,3 +978,20 @@ erx_trb_form_start_next(erx_trb_start_step_t step, bool continues, erx_trb_start
 	}
 	return ((erx_trb_start_next_t){ .effect = ERX_TRB_START_NOTHING, .step = ERX_TRB_START_BEGIN });
 }
+
+erx_trb_abort_next_t
+erx_trb_form_abort_next(erx_trb_abort_state_t state, bool command_live, bool running)
+{
+	(void)state;
+	(void)command_live;
+	(void)running;
+	return ((erx_trb_abort_next_t){ ERX_TRB_ABORT_NOTHING, ERX_TRB_ABORT_IDLE });
+}
+
+int
+erx_trb_form_abort(erx_trb_form_t *form, bool running, erx_trb_abort_next_t *next, erx_dma_sequence_t *sequence)
+{
+	(void)sequence;
+	*next = erx_trb_form_abort_next(form->abort, false, running);
+	return (ERX_OK);
+}

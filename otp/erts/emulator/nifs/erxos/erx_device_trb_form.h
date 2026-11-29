@@ -127,6 +127,17 @@ typedef struct erx_trb_command {
 } erx_trb_command_t;
 
 /*
+ * The command ring's abort (docs/design-usb.md, "Aborting a command"): none; asked, CRCR.CA
+ * written; stopped, the abort's one Command Ring Stopped completion consumed. Outside none the
+ * command ring takes no command.
+ */
+typedef enum erx_trb_abort_state {
+	ERX_TRB_ABORT_NONE,
+	ERX_TRB_ABORT_ASKED,
+	ERX_TRB_ABORT_STOPPED,
+} erx_trb_abort_state_t;
+
+/*
  * One controller's rings. Its fields are the module's: callers read the ledger through
  * erx_trb_form_ledger and change the form only through the calls below. A transfer is live while
  * a holding has its position as its head. A broken form answers every acquisition and completion
@@ -145,6 +156,7 @@ typedef struct erx_trb_form {
 	erx_trb_transfer_t	transfers[ERX_DEVICE_TRB_BLOCKS_MAX][ERX_DEVICE_TRB_RING_TRBS];	/* by head */
 	erx_trb_command_t	command;	/* the command in flight, while the command ring holds one */
 	uint64_t		command_tag;
+	erx_trb_abort_state_t	abort;		/* the command ring's abort, ERX_TRB_ABORT_NONE but between its CA write and its end */
 	bool			stop_event;	/* the Stop Endpoint in flight has had its stop's event */
 	bool			broken;
 } erx_trb_form_t;
@@ -326,6 +338,64 @@ int	erx_trb_form_complete(erx_trb_form_t *form, const erx_report_record_t *event
  * left from before the reset carries the first lap's cycle bit and would be acquired.
  */
 void	erx_trb_form_reset(erx_trb_form_t *form);
+
+/*
+ * The command abort, which erx_device:abort_command/1 takes one step a call (docs/design-usb.md,
+ * "Aborting a command"; xHCI 1.2, 4.6.1.2, p. 106, and 5.4.5, Table 5-24, pp. 402-403). Each call
+ * reads CRCR_LO once, before it writes anything, and its decision is a pure function of the
+ * form's abort state, whether a command is in flight and CRCR.CRR:
+ *   none, a command in flight, CRR set     CA written, the form asked; busy;
+ *   none, a command in flight, CRR clear   nothing written, the form broken: the doorbell that
+ *                                          posted the command set CRR, so the controller
+ *                                          contradicts its own state; broken;
+ *   none, no command in flight             nothing written; idle, the caller's mistake;
+ *   asked                                  nothing written, since a second CA while CRR is set
+ *                                          would bring a second Command Ring Stopped completion; busy;
+ *   stopped, CRR set                       nothing written; busy;
+ *   stopped, CRR clear                     the command ring's inactive initialisation
+ *                                          (erx_dma_restart_command_ring): zeroed, its link
+ *                                          written, the ledger's position on its first TRB with
+ *                                          cycle state 1, and CRCR there with RCS 1; the form
+ *                                          none again; done.
+ * While the form is asked, the live command's completion ends its holding on any code, as at any
+ * other time, but a failure keeps the bindings it made, their endpoints disabled, until its slot's
+ * Disable Slot succeeds; and one Command Ring Stopped completion is accepted, the form becoming
+ * stopped: with the command still live it must name the command's TRB, which never ran, and ends
+ * it as a failing command, answered with its tag and that code; with none live it must name the
+ * command ring's next position or the link TRB just before it, and ends nothing. A Command Ring
+ * Stopped completion at any other time, or naming any other TRB, breaks the form.
+ */
+typedef enum erx_trb_abort_effect {
+	ERX_TRB_ABORT_NOTHING,
+	ERX_TRB_ABORT_ASK,		/* CRCR's two words, low first, CA alone set */
+	ERX_TRB_ABORT_BREAK,		/* nothing written; the form broken */
+	ERX_TRB_ABORT_RESTART,		/* erx_trb_form_abort's sequence: its memory, then CRCR's two words */
+} erx_trb_abort_effect_t;
+
+typedef enum erx_trb_abort_answer {
+	ERX_TRB_ABORT_BUSY,		/* `{error, ebusy}`: call again */
+	ERX_TRB_ABORT_DONE,		/* `ok`: the ring restarts at the next command's doorbell */
+	ERX_TRB_ABORT_BROKEN,		/* `{error, broken}` */
+	ERX_TRB_ABORT_IDLE,		/* `{error, einval}`: no command in flight and no abort unfinished */
+} erx_trb_abort_answer_t;
+
+typedef struct erx_trb_abort_next {
+	erx_trb_abort_effect_t	effect;
+	erx_trb_abort_answer_t	answer;
+} erx_trb_abort_next_t;
+
+/* The decision, as the table above has it, from the call's one reading of CRCR.CRR, `running`. */
+erx_trb_abort_next_t	erx_trb_form_abort_next(erx_trb_abort_state_t state, bool command_live, bool running);
+
+/*
+ * One call's decision over `form`, into `*next`, and its change of the form: asked for
+ * ERX_TRB_ABORT_ASK, broken for ERX_TRB_ABORT_BREAK; for ERX_TRB_ABORT_RESTART the command ring's
+ * inactive initialisation into `sequence`, which the effect layer applies as
+ * erx_device_sequencer.h says, with no activation, and the form none again. ERX_ECORRUPT for a
+ * broken form and ERX_EINVAL for a restart the sequencer refuses, a bug of this core, both
+ * changing nothing; ERX_OK otherwise.
+ */
+int	erx_trb_form_abort(erx_trb_form_t *form, bool running, erx_trb_abort_next_t *next, erx_dma_sequence_t *sequence);
 
 /*
  * The controller's reset and start, which erx_device:negotiate/2 takes one step a call

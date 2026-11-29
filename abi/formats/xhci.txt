@@ -47,10 +47,15 @@ limit xhci_segment_table_align u32 64
 limit xhci_scratchpad_array_align u32 64
 
 
-# A command the controller has not answered within this many milliseconds fails the
-# controller, whose restart resets it (design-usb.md, "The controller process"), an erXos
-# choice.
+# A command the controller has not answered within this many milliseconds is aborted, and the
+# abort ends only its slot; a command of a slot's teardown fails the controller instead
+# (design-usb.md, "Aborting a command"), an erXos choice.
 limit xhci_command_deadline_ms u32 5000
+
+# An abort whose Command Ring Stopped completion has not been consumed, or whose CRCR.CRR still
+# reads set, this many milliseconds after its CA write fails the controller: xHCI 1.2, 4.6.1.2,
+# p. 107, suggests 5 s (design-usb.md, "Aborting a command").
+limit xhci_command_abort_deadline_ms u32 5000
 
 # A control transfer the controller has not completed within this many milliseconds is
 # aborted, answered `timeout` once EP0 is stopped and moved past it (design-usb.md,

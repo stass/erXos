@@ -53,4 +53,14 @@ int	erx_device_trb_complete(const erx_device_t *device, erx_device_trb_sink_t *s
 int	erx_device_trb_queue_state(const erx_device_t *device, uint32_t slot, uint32_t dci,
 	    erx_trb_queue_state_t *state);
 
+/*
+ * abort_command/1 (docs/design-usb.md, "Aborting a command"): CRCR_LO read once, then the one step
+ * erx_trb_form_abort decides from it. ERX_OK once the ring has stopped, its Command Ring Stopped
+ * completion consumed and CRR read clear, the command ring zeroed and CRCR written at its first TRB
+ * with RCS 1; ERX_EBUSY until then, CA written by the first call alone; ERX_ECORRUPT for a broken
+ * form, the one CRR clear with a command in flight breaks among them; ERX_EINVAL for no command in
+ * flight and no abort unfinished, or a device that is not an xHCI controller or has no record yet.
+ */
+int	erx_device_trb_abort_command(const erx_device_t *device);
+
 #endif /* ERX_DEVICE_XHCI_H */

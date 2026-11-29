@@ -3421,3 +3421,10 @@ erx_device_stand_in_receive(const erx_device_t *device, const erx_device_frame_t
 	return (ERX_OK);
 }
 #endif
+
+int
+erx_device_trb_abort_command(const erx_device_t *device)
+{
+	(void)device;
+	return (ERX_EINVAL);
+}
