@@ -229,9 +229,14 @@ class AbiInspectionTest < Minitest::Test
                    /differs in type from its prefix/)
     assert_refused(with('path nothing things'), /undefined kind "nothing"/)
     assert_refused(with("atoms shade a b\npath listing shades\npath listing shades *shade"),
-                   /an integer, a text of at most 256 bytes or a proc_id/)
+                   /an integer, a text of at most 256 bytes, a proc_id or a device/)
     assert_refused(with("text long 257\npath listing names\npath listing names *long"),
-                   /an integer, a text of at most 256 bytes or a proc_id/)
+                   /an integer, a text of at most 256 bytes, a proc_id or a device/)
+    # A device segment is the built-in device type, a text of a /dev name.
+    devices = model(with("path listing devices\npath listing devices *device")).inspection
+    named = devices.paths.find { |item| item.segments.map(&:literal) == ['devices', nil] }
+    assert_equal 'device', named.segments.last.type
+    assert_equal ['text', 255, false], devices.types.fetch('device').then { |type| [type.form, type.maximum, type.utf8] }
     deep = (1..17).map { |count| "path listing #{(['a'] * count).join(' ')}" }.join("\n")
     assert_refused(with(deep), /at most 16 segments/)
     model(with("text short 256\npath listing names\npath listing names *short\npath listing procs\npath listing procs *proc_id"))
@@ -447,7 +452,7 @@ class AbiInspectionTest < Minitest::Test
     stopgap = inspection.stopgaps.fetch('liberx_pool')
     assert_equal %w[kernel root\ pool], [stopgap.category, stopgap.label]
     assert_equal %w[machine cpu group budget domain thread process log module start_table app clock bt bt_connection bt_bond
-                    cpu_clock],
+                    cpu_clock usb_controller usb_port usb_device usb_function usb_unit],
                  inspection.kinds.keys
     derived = inspection.kinds.fetch('budget').reject { |attr| attr.derived.empty? }.map(&:key)
     assert_equal %w[spending borrowing room deficit give_back], derived

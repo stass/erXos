@@ -621,7 +621,6 @@ module Erx
 
       def member_descriptor(inspection, type)
         case type.form
-        when 'text' then "{text, #{type.maximum}, #{type.utf8 ? 'utf8' : 'bytes'}}"
         when 'list' then "{list, #{descriptor(inspection, type.element)}, #{type.maximum}}"
         when 'tuple' then "{tuple, #{list(type.elements.map { |item| descriptor(inspection, item) }, 31)}}"
         else inline_descriptor(type)
@@ -631,6 +630,7 @@ module Erx
       def inline_descriptor(type)
         case type.form
         when 'integer' then "{integer, #{type.minimum}, #{type.maximum}, #{type.multiple}}"
+        when 'text' then "{text, #{type.maximum}, #{type.utf8 ? 'utf8' : 'bytes'}}"
         when 'atoms', 'flags' then "{#{type.form}, #{list(type.atoms.map { |name| atom(name) }, 18)}}"
         else type.form
         end

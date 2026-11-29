@@ -74,7 +74,7 @@ that has no collector here is
 -export([inspect/1, inspect/2, entries/1, literals/1, overview/0]).
 -export([inspect/3, entries/2, literals/2, literals/3, collects/1, route/4, proc_id/1, runtime_domain/0, is_system_runtime/0]).
 -export([scoped/3, declared_reachable/3, listing/2, children/2, collects_domain/2]).
--export([page/0, page_add/2, page_full/1, page_entries/2, view/1, system_report/0]).
+-export([page/0, page_add/2, page_full/1, page_entries/2, view/1, system_report/0, device_name/1]).
 -export_type([scope/0, query_scope/0, answer/0, entries/0, literals/0, page/0]).
 
 -include("generated/erx_abi.hrl").
@@ -520,6 +520,18 @@ served(Name, Function, Path) ->
         {module, Module} -> Module:Function(Path);
         {error, _Absent} -> {error, unavailable}
     end.
+
+-doc """
+The name /dev and /proc give Device: its catalogue index, and after a "-"
+its compatible string when it has one, such as <<"9-pci1b36,000d">>
+(docs/design-system.md, "The /dev tree"). Each sink encodes it as it
+shows names.
+""".
+-spec device_name(erx_domain_lib:device()) -> binary().
+device_name(#{index := Index, compatible := none}) ->
+    integer_to_binary(Index);
+device_name(#{index := Index, compatible := Compatible}) ->
+    <<(integer_to_binary(Index))/binary, $-, Compatible/binary>>.
 
 -doc """
 The `proc_id()` of Pid as this runtime names it (docs/design-live.md,

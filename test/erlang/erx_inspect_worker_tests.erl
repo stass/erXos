@@ -469,3 +469,21 @@ a_served_path_is_the_machines_test() ->
     Own = agent(?D, fun(_Query) -> {ok, bt_record({pid, ?D, 3, 0})} end),
     ?assertEqual({error, scope},
                  erx_inspect_worker:call({inspect, [bt], #{}}, {principal, 1}, options([bt(?D, Own, true)]))).
+
+%% A device's usb is a literal decided from the device service's table
+%% alone (docs/design-usb.md, "The root"): it is named for a device of role
+%% usb whose holder is down, with no agent to ask, never for a device of
+%% another role or a name the table does not hold, and only at scope all.
+the_usb_literal_follows_the_device_role_test() ->
+    Table = [#{index => 9, compatible => <<"pci1b36,000d">>, role => usb, holder => ?D},
+             #{index => 3, compatible => <<"virtio,mmio">>, role => block, holder => system},
+             #{index => 4, compatible => none, role => none, holder => none}],
+    Options = (options([]))#{devices => fun() -> {ok, Table} end},
+    Literals = fun(Scope, Path) -> erx_inspect_worker:call({literals, Path}, Scope, Options) end,
+    ?assertEqual({ok, [usb]}, Literals(all, [devices, <<"9-pci1b36,000d">>])),
+    ?assertEqual({ok, []}, Literals(all, [devices, <<"3-virtio,mmio">>])),
+    ?assertEqual({ok, []}, Literals(all, [devices, <<"4">>])),
+    ?assertEqual({ok, []}, Literals(all, [devices, <<"9-pci1b36,000e">>])),
+    ?assertEqual({ok, []}, erx_inspect_worker:call({literals, [devices, <<"9-pci1b36,000d">>]}, all,
+                                                   Options#{devices => fun() -> {error, enotsup} end})),
+    ?assertEqual({error, scope}, Literals({principal, 7}, [devices, <<"9-pci1b36,000d">>])).

@@ -104,6 +104,34 @@ inspection 1
   atoms cpu_chooser service platform
   tuple cpu_range cpu_level cpu_level
   integer rate 0 0xffffffffffffffff unit hz
+  # The USB stack's tree (docs/design-usb.md, "Inspection"): a port's route,
+  # its port numbers from the root joined by "-", at most a root port of 255
+  # and six hub ports of 15; a device's string, the most UTF-8 126 UTF-16
+  # code units decode to; a reason the collector renders from the stack's own
+  # atoms; a place, "input N" or "drive N".
+  unit ma "mA"
+  text usb_route 21
+  text usb_string 378 utf8
+  text usb_reason 255 utf8
+  text usb_place 16
+  integer usb_id 0 0xffff
+  integer usb_byte 0 255
+  integer usb_slot 1 @usb_devices_max
+  integer usb_address 1 127
+  integer usb_power 0 2040 unit ma
+  integer usb_lun 0 15
+  atoms usb_controller_state waiting starting running
+  atoms usb_port_state off empty settling waiting resetting disabling recovering enumerating running disabled
+  atoms usb_failure_step enabling_slot addressing address_settle device_head ep0_packet device config_head configuration set_configuration set_interface hub_descriptor configuring_endpoints reset none
+  atoms usb_device_state enumerating running
+  atoms usb_speed low full high super
+  atoms usb_function_kind hid hub bot
+  atoms usb_function_state running resetting unusable
+  atoms usb_pipe_state open halted resetting draining
+  atoms usb_medium probing none ready unserved
+  list usb_blocks_free count 16
+  tuple usb_pipe usb_byte usb_pipe_state
+  list usb_pipes usb_pipe 32
 
   stopgap liberx_pool kernel "root pool" "pages of the root's pool: those handed out, carved budgets' included, and the pool's total and free; not the kernel's or sigma0's memory, page tables or mapping records"
   stopgap liberx_trace kernel "liberx trace" "the root's parks, wakes, IRQ deliveries and task starts and ends; not test tasks' parks or the kernel's events"
@@ -289,6 +317,64 @@ inspection 1
     attr sets count reporters service visible any build all projections shell,host,proc,web
     attr set_duration duration reporters service visible any build all projections shell,host,proc,web
 
+  # The USB stack's records, below a controller's [devices, C, usb]; every
+  # value but a controller's domain is its holder's runtime's word.
+  kind usb_controller
+    attr domain domain_id reporters service visible all build all projections shell,host,proc,web
+    attr state usb_controller_state reporters runtime visible all build all projections shell,host,proc,web
+    attr ports count reporters runtime visible all build all projections shell,host,proc,web
+    attr slots_used count reporters runtime visible all build all projections shell,host,proc,web
+    attr slots_tearing_down count reporters runtime visible all build all projections shell,host,proc,web
+    attr blocks_free usb_blocks_free reporters runtime visible all build all projections shell,host,proc,web
+
+  kind usb_port
+    attr state usb_port_state reporters runtime visible all build all projections shell,host,proc,web
+    attr attempts count reporters runtime visible all build all projections shell,host,proc,web
+    attr held_for duration reporters runtime visible all build all projections shell,host,proc,web
+    attr over_current_changes count reporters runtime visible all build all projections shell,host,proc,web
+    attr failure_step usb_failure_step reporters runtime visible all build all projections shell,host,proc,web
+    attr failure usb_reason reporters runtime visible all build all projections shell,host,proc,web
+
+  kind usb_device
+    attr state usb_device_state reporters runtime visible all build all projections shell,host,proc,web
+    attr speed usb_speed reporters runtime visible all build all projections shell,host,proc,web
+    attr vendor usb_id reporters runtime visible all build all projections shell,host,proc,web
+    attr product_id usb_id reporters runtime visible all build all projections shell,host,proc,web
+    attr release usb_id reporters runtime visible all build all projections shell,host,proc,web
+    attr class usb_byte reporters runtime visible all build all projections shell,host,proc,web
+    attr subclass usb_byte reporters runtime visible all build all projections shell,host,proc,web
+    attr protocol usb_byte reporters runtime visible all build all projections shell,host,proc,web
+    attr manufacturer usb_string reporters runtime visible all build all projections shell,host,proc,web
+    attr product usb_string reporters runtime visible all build all projections shell,host,proc,web
+    attr serial usb_string reporters runtime visible all build all projections shell,host,proc,web
+    attr slot usb_slot reporters runtime visible all build all projections shell,host,proc,web
+    attr address usb_address reporters runtime visible all build all projections shell,host,proc,web
+    attr configuration usb_byte reporters runtime visible all build all projections shell,host,proc,web
+    attr max_power usb_power reporters runtime visible all build all projections shell,host,proc,web
+
+  kind usb_function
+    attr kind usb_function_kind reporters runtime visible all build all projections shell,host,proc,web
+    attr state usb_function_state reporters runtime visible all build all projections shell,host,proc,web
+    attr run count reporters runtime visible all build all projections shell,host,proc,web
+    attr ends count reporters runtime visible all build all projections shell,host,proc,web
+    attr held_for duration reporters runtime visible all build all projections shell,host,proc,web
+    attr place usb_place reporters runtime visible all build all projections shell,host,proc,web
+    attr reason usb_reason reporters runtime visible all build all projections shell,host,proc,web
+    attr pipes usb_pipes reporters runtime visible all build all projections shell,host,proc,web
+    attr keys_unmapped count reporters runtime visible all build all projections shell,host,proc,web
+    attr reports_short count reporters runtime visible all build all projections shell,host,proc,web
+    attr reports_unknown_id count reporters runtime visible all build all projections shell,host,proc,web
+    attr breaks count reporters runtime visible all build all projections shell,host,proc,web
+    attr break_held_for duration reporters runtime visible all build all projections shell,host,proc,web
+
+  kind usb_unit
+    attr medium usb_medium reporters runtime visible all build all projections shell,host,proc,web
+    attr refusal usb_reason reporters runtime visible all build all projections shell,host,proc,web
+    attr place usb_place reporters runtime visible all build all projections shell,host,proc,web
+    attr blocks count reporters runtime visible all build all projections shell,host,proc,web
+    attr block_length byte_count reporters runtime visible all build all projections shell,host,proc,web
+    attr flushes boolean reporters runtime visible all build all projections shell,host,proc,web
+
   path machine
   path listing cpus
   path cpu cpus *cpu_index
@@ -328,6 +414,20 @@ inspection 1
   path bt_connection bt connections *bt_connection_id
   path listing bt bonds
   path bt_bond bt bonds *bt_bond_id
+  # The machine's devices, named as /dev names them; a device of role usb has
+  # its stack's tree below it (docs/design-usb.md, "The root").
+  path listing devices
+    visible all
+  path listing devices *device
+  path usb_controller devices *device usb
+  path listing devices *device usb ports
+  path usb_port devices *device usb ports *usb_route
+  path listing devices *device usb devices
+  path usb_device devices *device usb devices *usb_route
+  path listing devices *device usb devices *usb_route functions
+  path usb_function devices *device usb devices *usb_route functions *usb_byte
+  path listing devices *device usb devices *usb_route functions *usb_byte units
+  path usb_unit devices *device usb devices *usb_route functions *usb_byte units *usb_lun
   path listing kernel
     visible all
   # The kernel log from any sequence number on; its ring holds fewer than

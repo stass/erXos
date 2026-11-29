@@ -43,10 +43,8 @@ is tested with made-up catalogues.
 
 -doc "The directory name of Device.".
 -spec name(erx_domain_lib:device()) -> binary().
-name(#{index := Index, compatible := none}) ->
-    integer_to_binary(Index);
-name(#{index := Index, compatible := Compatible}) ->
-    <<(integer_to_binary(Index))/binary, $-, (erx_schema:segment_text(Compatible))/binary>>.
+name(Device) ->
+    erx_schema:segment_text(erx_inspector:device_name(Device)).
 
 -doc "The device of Devices that Name, a walk's untrusted name, names, or error.".
 -spec find(binary(), [erx_domain_lib:device()]) -> {ok, erx_domain_lib:device()} | error.

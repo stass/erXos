@@ -79,10 +79,12 @@ calls reach the system domain's own domain library.
 %% (erx_inspector:inspect/2) or a test; agent_wait narrows an agent's wait
 %% for a test; kernel collects a domain's group or budget, for a test;
 %% system gives the domain service's report of the system domain
-%% (erx_inspector:system_report/0), for a test.
+%% (erx_inspector:system_report/0), for a test; devices reads the device
+%% service's table, for a test.
 -type options() :: #{view := fun((all | {principal, pos_integer()}) -> {ok, view()} | unavailable),
                      kernel => fun((group | budget, pos_integer()) -> erx_schema:record()),
                      system => fun(() -> {ok, erx_domain_core:system_report()} | none | unavailable),
+                     devices => fun(() -> {ok, [erx_domain_lib:device()]} | erx_domain_lib:error()),
                      agent_wait => pos_integer(), query_max => pos_integer()}.
 -type answer() :: erx_inspector:answer() | erx_inspector:entries() | erx_inspector:literals().
 -type worker() :: {pid(), reference(), reference()}.
@@ -191,6 +193,7 @@ context(Scope, Options, Owner) ->
     #{until => Until, query_max => QueryMax, agent_wait => maps:get(agent_wait, Options, ?ERX_INSPECT_AGENT_WAIT),
       owner => Owner, kernel => maps:get(kernel, Options, fun kernel_record/2),
       system => maps:get(system, Options, fun erx_inspector:system_report/0),
+      devices => maps:get(devices, Options, fun erx_domain_lib:devices/0),
       scope => Resolved, domains => Domains, known => Known, configured => configured(Answer),
       machine => machine(ViewScope, Answer, View), self => erx_inspector:runtime_domain()}.
 
@@ -268,12 +271,16 @@ present({literals, Path}, #{scope := Scope} = Context) ->
 %% Whether the literal path Path, which the scope reaches, names something
 %% where the query would answer it, decided before anything is collected:
 %% a domain's group or budget while the view holds the domain living
-%% (root_object/3), every other path as the core decides it
-%% (erx_inspector:collects/1). route/2 sends a domain's agent only a
+%% (root_object/3); a device's usb exactly while the device service's
+%% table gives the device the role usb, whether or not its holder runs, so
+%% no agent is asked (device_role/2); every other path as the core decides
+%% it (erx_inspector:collects/1). route/2 sends a domain's agent only a
 %% process's or a domain's own record, neither a literal path; one would be
 %% the agent's domain's while the view holds it living. A served path names
 %% something unless it is absent from this machine (absent/2): its record,
 %% or a stand-in's while no agent answers (served/4).
+exists([devices, Device, usb], Context) ->
+    device_role(Device, Context) =:= {ok, usb};
 exists(Path, Context) ->
     not absent(Path, Context) andalso
         case route(Path, Context) of
@@ -282,6 +289,20 @@ exists(Path, Context) ->
             {served, _Name} -> true;
             local -> erx_inspector:collects(Path)
         end.
+
+%% The role the device service's table gives the device named Device, as
+%% /dev names it (erx_inspector:device_name/1); error for a name the table
+%% does not hold, and while the table cannot be read.
+device_role(Device, #{devices := Devices}) ->
+    case Devices() of
+        {ok, Table} ->
+            case [Role || #{role := Role} = Entry <- Table, erx_inspector:device_name(Entry) =:= Device] of
+                [Role] -> {ok, Role};
+                _None -> error
+            end;
+        {error, _Reason} ->
+            error
+    end.
 
 %% Where Path, within the scope, is answered when another runtime than this
 %% one knows it:

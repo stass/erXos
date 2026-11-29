@@ -11,7 +11,7 @@ module Erx
     # named as data by the three numbers of its pid's text (docs/design-live.md,
     # "Names travel as data"). NAME is the member's name, or for a type the
     # schema does not declare itself the reference that names it: `boolean`,
-    # `proc_id`, `rights`, `object_type`,
+    # `proc_id`, `device`, `rights`, `object_type`,
     # `status` or `@root_name`. ELEMENT and ELEMENTS name other types by
     # such references, which key InspectionSchema#types.
     # NUMBERS, for an ABI enum's atoms only, maps each atom to its number.
@@ -55,7 +55,12 @@ module Erx
       VISIBILITY = %w[any owner all system_shell].freeze
       BUILDS = %w[all development].freeze
       PROJECTIONS = %w[shell host proc web].freeze
-      BUILTIN_TYPES = %w[boolean proc_id rights object_type status].freeze
+      BUILTIN_TYPES = %w[boolean proc_id device rights object_type status].freeze
+      # A device of the device service's table, named as /dev names it: its
+      # catalogue index and compatible string, "9-pci1b36,000d"
+      # (docs/design-usb.md, "The construction: a device's paths belong to its
+      # holder"). Its owner is the domain the device service installed it in.
+      DEVICE_NAME_MAX = 255
       VALUE_MEMBERS = %w[integer text atoms list tuple].freeze
       RESERVED = (CATEGORIES + BUILTIN_TYPES + %w[listing none]).freeze
       NAME = /\A[a-z][a-z0-9_]{0,62}\z/.freeze
@@ -333,6 +338,8 @@ module Erx
         def reference_type(reference, line)
           case reference
           when 'boolean', 'proc_id' then InspectionType.new(name: reference, form: reference, member: false)
+          when 'device' then InspectionType.new(name: reference, form: 'text', maximum: DEVICE_NAME_MAX,
+                                                utf8: false, member: false)
           when 'rights' then atoms_type(reference, 'flags', @root.fetch(:rights))
           when 'object_type' then atoms_type(reference, 'atoms', @root.fetch(:objects))
           when 'status' then atoms_type(reference, 'atoms', @root.fetch(:statuses))
@@ -524,9 +531,9 @@ module Erx
           type = reference(name, line)
           types[type] ||= reference_type(type, line)
           resolved = types.fetch(type)
-          unless resolved.form == 'proc_id' || (resolved.member && resolved.form == 'integer') ||
+          unless %w[proc_id device].include?(resolved.name) || (resolved.member && resolved.form == 'integer') ||
                  (resolved.member && resolved.form == 'text' && resolved.maximum <= MAX_SEGMENT_TEXT)
-            line.fail!("a variable segment is an integer, a text of at most #{MAX_SEGMENT_TEXT} bytes or a proc_id")
+            line.fail!("a variable segment is an integer, a text of at most #{MAX_SEGMENT_TEXT} bytes, a proc_id or a device")
           end
           InspectionSegment.new(type: type)
         end
