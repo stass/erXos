@@ -273,10 +273,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   level since the shell keeps bindings, keep one tracer, and give `UsbDevice` an optional port so it replaces the
   strings. The line test parses each line alone; linting them in order with the shell's accumulated bindings
   (`erl_lint:exprs/2`) would catch a binding one line leaves that a later one matches.
-* [Medium] USB, `abi/inspection.txt` ([design-usb.md](design-usb.md#inspection-procusb)): no `usb` kind. Declare
-  the kinds, types and paths of "Inspection: `/proc/usb`", the `device` segment type and AT1's device clause,
-  and write `erx_usb_inspect` and the agent's device check, once the design's open decision on the owner of a
-  device's paths is taken. Without these paths a device that never enumerates leaves no trace: on the Raspberry
+* [Medium] USB, `abi/inspection.txt` ([design-usb.md](design-usb.md#inspection)): no `usb` kind. Declare
+  the kinds, types and paths of its "Inspection", the `device` segment type and AT1's device clause, keep the
+  three facts it names in their processes, and write `erx_usb_inspect` and the agent's device check, once the
+  design's open decision on the stack's root is taken. Without these paths a device that never enumerates leaves no trace: on the Raspberry
   Pi 4 a dead stick showed only as silence after the PCIe lines and `medium none` at `/media/disk0/status`,
   which a stalled controller, a lost grant or a regression would show the same way.
 * [Medium] USB, `docs/design-usb.md` ([The TRB ring form](design-usb.md#the-trb-ring-form)): the design names

@@ -4442,37 +4442,63 @@ mounts, the same as if the medium had gone after the request.
 | the PCIe domain ends | the domain service | the enumerator and the bridge driver | the domain restarts; with the link up and the VL805's firmware present the bridge driver resets nothing and running functions are unchanged; otherwise it turns the link off cleanly, brings the bridge up again and asks for the firmware |
 | an over-current change | the port's status | nothing | cleared and logged once per attempt; the port follows its status |
 
-Each row's state, its reason, its hold and its count are shown at
-`/proc/usb` ([Inspection: `/proc/usb`](#inspection-procusb)).
+What each row leaves in the stack's state, a port's failure and hold, a
+function's run and ends, a unit's refusal, is shown in the stack's tree
+in `/proc` ([Inspection](#inspection)).
 
-## Inspection: `/proc/usb`
+## Inspection
 
 A stick that never enumerates must leave a trace a reader can find. On
 the Raspberry Pi 4 a dead stick showed only as silence after the PCIe
 lines and `medium none` at `/media/disk0/status`; a controller that
 stalled, a `pci` facet that never came, or a regression in the bus
-core would have shown the same. `/proc/usb` tells those cases apart:
-each controller's state, each port's state and last failure, each
-device's identity and enumeration result, each function's run and
-hold, and each unit's medium. Every value comes from the process that
+core would have shown the same. The stack's tree in `/proc` tells those
+cases apart: each controller's state, each port's state and last
+failure, each device's identity, each function's run, and each unit's
+medium or why it is not served. Every value comes from the process that
 decides it, and each one it cannot give shows its status instead.
 
 ### What the code does today
 
-`abi/inspection.txt` declares no `usb` kind and no `[usb]` path. The
-bus core already keeps what the records show and exports it for
-inspection: `erx_usb_bus_core:ports/1`, `histories/1` and `devices/1`
-(`erx_usb_bus_core.erl:349-358`, `:414-416`) give every port's state,
-its attempts and over-current changes, and every device with its route,
-speed, slot, descriptors, functions and runs (`:225-330`). Nothing reads
-them. The bus core reads no string descriptor: step 3 of the
-enumeration ([Ports, hubs and devices](#ports-hubs-and-devices-the-bus-core))
-is not in the code, so until it is, every string below reads `unknown`.
+`abi/inspection.txt` declares no USB kind, type or path. The stack
+already holds most of what the records show, each fact in one process,
+and nothing reads it for inspection:
+
+| Fact | Held by | Where |
+| --- | --- | --- |
+| every port's state, a `disabling` or `disabled` port's reason among them | the bus core | `port_state()`, `erx_usb_bus_core.erl:209-215`, exported by `ports/1` (`:349-352`) |
+| every port's attempts in the window and over-current changes | the bus core | `port_history()` (`:225-226`), exported by `histories/1` (`:354-357`) |
+| every device's route, speed, slot, decoded device descriptor, functions and runs, each run's state, number and ends | the bus core | `device()` and `run()` (`:311-318`, `:328-329`), exported by `devices/1` (`:414-416`) |
+| each living function instance's device reference, interface and run number | the bus process | `instance()` in `erx_usb_bus.erl:72` |
+| each slot's device reference and address, and each pipe's state | the controller process | `slot_record()` and `pipe_record()`, `erx_xhci_core.erl:381`, `:369-372`, `:248` |
+| a HID function's unmapped keys, short reports and reports of an unknown id | the HID function | `counts()`, `erx_hid_core.erl:69` |
+| each unit's course, and the reason a unit is not served | the BOT function | `unit()`, `erx_usb_bot.erl:98-102`, set `{unserved, Reason}` at `:332`, `:334` and `:382` |
+
+`erx_usb_pipe` holds only its pipe's handle; the controller owns the
+pipe's state. The bus core drops the address the controller assigns
+(`erx_usb_bus_core.erl:505-506`) and keeps no copy of it: the
+controller's slot record is its one holder. The bus group's restart
+count is OTP's supervisor's own and is not exported.
+
+Three facts this section shows are held by no process yet, and the
+design gives each to the process that decides it:
+
+* **A device's three strings**, kept by the bus core in the device's
+  record at step 3 of the enumeration
+  ([Ports, hubs and devices](#ports-hubs-and-devices-the-bus-core)),
+  which the code does not perform, so until it does every string reads
+  `unknown`.
+* **A port's last failure**, its step and reason, kept by the bus core
+  in the port's history, set in the same update that moves the port
+  into `disabling`, and replaced only by the port's next failure. The
+  port's state holds the reason only while the port is disabled, and a
+  port that settles and tries again is the case a reader most needs to
+  explain.
+* **A BOT function's breaks within its window**, the history no
+  success clears ([Recovery](#recovery)), kept by the BOT function.
+
 The runtime agent answers only `[domains, Self | _]` and its own
-processes' paths ([design-live.md](design-live.md#the-runtime-agent)),
-and the schema generator's check AT1 refuses a kind reported by
-`runtime` at any other path
-([design-app-trees.md](design-app-trees.md#invariants)).
+processes' paths ([design-live.md](design-live.md#the-runtime-agent)).
 
 ### The construction: a device's paths belong to its holder
 
@@ -4492,133 +4518,177 @@ From that one rule:
 
 * **The reporter is `runtime`.** The USB stack's values are the USB
   domain's runtime's word about what it holds, exactly as a process's
-  heap size is its runtime's word. No fourth category is needed, and
+  heap size is its runtime's word. No fourth reporter is needed, and
   the record still says who spoke: the reporter `runtime`, and the
-  `[usb, C]` record's `domain` attribute, from the device service.
-* **AT1 holds, widened by one owner.** The generator accepts a kind
+  controller record's `domain` attribute, which the service side fills.
+* **AT1 is widened by one owner.** The generator accepts a kind
   reported by `runtime` at a path under a domain id, a process id or a
-  device, and refuses it anywhere else; a runtime still reports only
-  about what it owns. `[devices, Name, registers]`, which
-  [design-live.md](design-live.md#paths) already gives to the runtime of
-  the driver's domain, is declared under the same rule, which as AT1 is
-  written today it would fail.
-* **The inspector asks the holder.** For a path `[usb, C | _]` the
-  query worker looks C up in the device service's table, asks the
-  holder's agent as it asks any agent, under `inspect_agent_wait`, and
-  takes the answer only from the envelope of that domain. A device of
-  no domain, or one whose holder is down, gets `unknown` runtime
-  attributes and the service attributes alone.
+  device, and refuses it anywhere else
+  ([design-app-trees.md](design-app-trees.md#invariants),
+  [design-live.md](design-live.md#the-proc-tree), "What a runtime
+  reports"). `[devices, Name, registers]`, which
+  [design-live.md](design-live.md#paths) gives to the runtime of the
+  driver's domain, is declared under the same rule.
+* **The inspector asks the holder, and believes only the holder.** For
+  a path below a controller C the query worker resolves C in the device
+  service's table to its holder and, through the domain service, to the
+  holder's current incarnation, and asks that domain's agent as it asks
+  any agent, under `inspect_agent_wait`. It takes the answer only by its
+  existing checks ([design-live.md](design-live.md#the-runtime-agent),
+  "What the inspector believes"): to the question's alias while the
+  question is outstanding, in the envelope of the domain asked, at
+  exactly the path asked, of the kind and id the schema gives that path,
+  with only the attributes the schema lets `runtime` report, and passing
+  `erx_schema:validate_record/1`. The worker fills `domain` itself and
+  marks every attribute it takes `runtime`, whatever the frame says. So
+  a domain can lie about its own controller, but cannot report another
+  holder's, or a controller after its holder's incarnation ended. A
+  device of no domain, or one whose holder is down, gets `unknown`
+  runtime attributes and the service attributes alone.
 * **The agent answers only for its devices.** `erx_inspect_agent`
-  answers a question under `[usb, C]` for a C its domain's boot
-  information names, and any other `{error, scope}`, as it answers a
-  path of another domain.
+  answers a question below C for a C its domain's boot information
+  names, and any other `{error, scope}`, as it answers a path of
+  another domain.
 
-`[usb]` is a machine tree and is marked `visible all`, as `[devices]`
-is reached only at scope `all`: which devices the machine has, and their
-serial numbers, are facts about the machine, not about a principal's
-domains ([design-live.md](design-live.md#inspection), "Scopes").
+Reporting and reading are separate authorities. Holding a device lets
+its holder's runtime report at the device's paths; it does not let
+anyone read them. Every kind, listing and literal of the tree is
+`visible all`, as `[devices]` is reached only at scope `all`: which
+devices the machine has, and their serial numbers, are facts about the
+machine, not about a principal's domains
+([design-live.md](design-live.md#inspection), "Scopes"). So `inspect`,
+`entries` and `literals` of any path of the tree answer `{error, scope}`
+below scope `all`, the USB domain's own sessions included.
+
+### The root
+
+Every path of the tree begins at the stack's root for a controller C,
+written `U` below; its file is written `U/` in the same way. The root is
+one of two paths, the last of this section's open decisions, and
+nothing else here depends on which:
+
+* `U` is `[usb, C]`, its file `/proc/usb/C`, and `[usb]`, at
+  `/proc/usb/`, lists every device of kind `usb` in the device service's
+  table, whether or not its holder runs; or
+* `U` is `[devices, C, usb]`, its file `/proc/devices/C/usb`, a literal
+  child of `[devices, C]` that exists exactly for a device of kind
+  `usb`, a fact of the device service's table the query worker holds
+  before it collects, as it holds whether a domain lives.
 
 ### The tree
 
-| Path | `/proc` file | Kind | Entries |
+| Path | File | Kind | Entries |
 | --- | --- | --- | --- |
-| `[usb]` | `/proc/usb/` | listing | every device of kind `usb` in the device service's table, whether or not its holder runs |
-| `[usb, C]` | `/proc/usb/C/status` | `usb_controller` | |
-| `[usb, C, ports]` | `/proc/usb/C/ports/` | listing | every port the bus holds, the root hub's and every hub's |
-| `[usb, C, ports, R]` | `/proc/usb/C/ports/R/status` | `usb_port` | |
-| `[usb, C, ports, R, device]` | `/proc/usb/C/ports/R/device/status` | `usb_device` | present while the port holds a device |
-| `[usb, C, ports, R, device, functions]` | `.../device/functions/` | listing | each claimed interface by its number |
-| `[usb, C, ports, R, device, functions, I]` | `.../functions/I/status` | `usb_function` | |
-| `[usb, C, ports, R, device, functions, I, units]` | `.../functions/I/units/` | listing | a BOT function's units by LUN; empty for other kinds |
-| `[usb, C, ports, R, device, functions, I, units, L]` | `.../units/L/status` | `usb_unit` | |
+| `U` | `U/status` | `usb_controller` | |
+| `U ++ [ports]` | `U/ports/` | listing | every port the bus holds, the root hub's and every hub's, the `off` ports of a hub too deep to power among them |
+| `U ++ [ports, R]` | `U/ports/R/status` | `usb_port` | |
+| `U ++ [devices]` | `U/devices/` | listing | every device the bus holds, by its port's route |
+| `U ++ [devices, R]` | `U/devices/R/status` | `usb_device` | |
+| `U ++ [devices, R, functions]` | `U/devices/R/functions/` | listing | each claimed interface by its number |
+| `U ++ [devices, R, functions, I]` | `.../functions/I/status` | `usb_function` | |
+| `U ++ [devices, R, functions, I, units]` | `.../functions/I/units/` | listing | a BOT function's units by LUN; empty for other kinds |
+| `U ++ [devices, R, functions, I, units, L]` | `.../units/L/status` | `usb_unit` | |
 
-`C` is the controller's device name. `R` is the port's **route**, its
+`ports` and `devices` are literal children of `U` and exist whenever
+`U` does. What comes and goes is an entry: a device is an entry of
+`devices` exactly while the bus holds it, as a process is an entry of
+its domain's `processes`, so `literals` needs no fact of the bus. A path
+`U ++ [devices, R | _]` whose route holds no device names nothing and
+answers `{error, scope}`, as every such path does.
+
+`C` is the controller's device name. `R` is a port's **route**, its
 port numbers from the root joined by `-`: `2` for root port 2, `2-3`
-for port 3 of the hub on root port 2, at most a root port and five
-tiers below it, which `usb_hub_depth_max` bounds, so at most 18 bytes.
-`-` is one of `/proc`'s plain name bytes
-([design-live.md](design-live.md#the-proc-tree)), so a route needs no
-quoting at the shell. A route names a place, not a device: it stays the
-same across replugs and port resets, as a drive's number and an input
-number do ([Reattach](#reattach)). The bus renders its own routes and
-compares the asked one with them, so no route is parsed. A device has no
-path of its own beside its port's: it lives at a port, its path exists
-exactly while the port holds it, and a port reset that brings it back
-under a fresh reference keeps the path.
+for port 3 of the hub on root port 2. A device is addressed at most
+`usb_hub_depth_max` tiers below its root port, and a hub at that depth
+is configured with every port `off` (`erx_usb_bus_core.erl:835-842`),
+whose ports the listing still shows, so a route has at most
+`usb_hub_depth_max` + 2 numbers, a root port up to 255 and six hub
+ports up to 15: `255-15-15-15-15-15-15`, 21 bytes. `-` is one of
+`/proc`'s plain name bytes ([design-live.md](design-live.md#the-proc-tree)),
+so a route needs no quoting at the shell. A route names a place, not a
+device: it stays the same across replugs and port resets, as a drive's
+number and an input number do ([Reattach](#reattach)), and a port reset
+that brings a device back under a fresh reference keeps its path. The
+bus renders its own routes and compares the asked one with them, so no
+route is parsed.
 
-Listings stay within one page: at most 255 root ports and 15 ports on
-each of at most `usb_devices_max` hubs, 495 ports, and at most
-`usb_endpoints_max` functions a device.
+A listing holds at most 255 root ports and 15 ports on each of at most
+`usb_devices_max` hubs, 495 ports; at most `usb_devices_max` devices;
+at most `usb_endpoints_max` functions a device; and at most 16 units a
+BOT function. The inspector cuts a listing at its page or at
+`inspect_reply_max` and marks it `partial`, as it cuts every listing
+([design-live.md](design-live.md#the-inspect-service)); nothing here
+relies on a listing fitting.
 
 ### The records
 
 New types, each declared in `abi/inspection.txt`: `usb_route`, text of
-at most 18 bytes; `usb_string`, text of at most 378 bytes and `utf8`,
+at most 21 bytes; `usb_string`, text of at most 378 bytes and `utf8`,
 the most UTF-8 the 126 UTF-16 code units of a 255-byte string
-descriptor decode to, each code unit at most three bytes; `usb_reason`,
-text of at most 255 bytes and `utf8`; `usb_id`, an integer 0 to
-0xffff; `usb_place`, text of at most 16 bytes; the unit `mA`; and the atom sets below.
+descriptor decode to, each code unit at most three bytes
+(`erx_usb_desc.erl:315-320`); `usb_reason`, text of at most 255 bytes
+and `utf8`; `usb_id`, an integer 0 to 0xffff; `usb_place`, text of at
+most 16 bytes; the unit `mA`; and the atom sets below.
 
-**`usb_controller`**, at `[usb, C]`:
+**`usb_controller`**, at `U`:
 
 | Attribute | Type | Reporter | Meaning |
 | --- | --- | --- | --- |
 | `domain` | `domain_id` | service | the holder's current incarnation, from the device service and the domain service |
-| `state` | `waiting`, `starting`, `running`, `restarting` | runtime | no `pci` facet yet; `negotiate/2` under way; running; the bus group restarting, or its controller process waiting out its hold |
-| `held_for` | `duration` | runtime | while `restarting`, the rest of `usb_controller_hold_ms` before the bus group starts again; 0 otherwise |
-| `restarts` | `count` | runtime | the bus group's restarts in this incarnation of the domain |
+| `state` | `waiting`, `starting`, `running` | runtime | no `pci` facet yet; `negotiate/2` under way; running |
 | `ports` | `count` | runtime | the root hub's ports |
 | `slots_used`, `slots_tearing_down` | `count` | runtime | slots enabled, and slots whose teardown the controller has not reported |
 | `blocks_free` | list of `count` | runtime | queue blocks free of each kind, in the kinds' order of [The TRB ring form](#the-trb-ring-form) |
 
-**`usb_port`**, at `[usb, C, ports, R]`:
+**`usb_port`**, at `U ++ [ports, R]`:
 
 | Attribute | Type | Reporter | Meaning |
 | --- | --- | --- | --- |
-| `state` | the port states of [Ports, hubs and devices](#ports-hubs-and-devices-the-bus-core) | runtime | |
-| `speed` | `low`, `full`, `high`, `super`, `none` | runtime | the speed the port's reset gave; `none` before one |
-| `over_current` | `boolean` | runtime | the port's status bit as last read |
+| `state` | `off`, `empty`, `settling`, `waiting`, `resetting`, `disabling`, `recovering`, `enumerating`, `running`, `disabled` | runtime | the tag of the port's `port_state()` |
 | `attempts` | `count` | runtime | enumeration attempts started in the last `usb_port_attempt_window_ms` |
 | `held_for` | `duration` | runtime | how long a settled port still waits for its oldest attempt to leave the window; 0 when it does not wait |
 | `over_current_changes` | `count` | runtime | counted over the port's life in this bus |
-| `failure_step` | `address`, `device_descriptor`, `strings`, `configuration`, `claim`, `configure`, `hub_setup`, `endpoints`, `start`, `reset`, `none` | runtime | the step of the port's last failure, the enumeration's numbered steps and the port's reset |
-| `failure` | `usb_reason` | runtime | its reason: a refusal of [Refusals](#refusals-and-error-results) by its words, a pipe's error by its name, a final verdict's; the empty text when `failure_step` is `none` |
+| `failure_step` | the tags of the bus core's `step()`, `reset` and `none` | runtime | the step the port's last failure ended: the enumeration's step it had reached, or the port's reset; `none` before any failure in this bus |
+| `failure` | `usb_reason` | runtime | that failure's reason: a refusal of [Refusals](#refusals-and-error-results) by its words, a pipe's error by its name, a final verdict's; the empty text when `failure_step` is `none` |
 
-**`usb_device`**, at `[usb, C, ports, R, device]`:
+**`usb_device`**, at `U ++ [devices, R]`:
 
 | Attribute | Type | Reporter | Meaning |
 | --- | --- | --- | --- |
+| `state` | `enumerating`, `running` | runtime | the state of the port that holds it |
+| `speed` | `low`, `full`, `high`, `super` | runtime | the speed the port's reset gave it |
 | `vendor`, `product_id`, `release` | `usb_id` | runtime | `idVendor`, `idProduct`, `bcdDevice` |
 | `class`, `subclass`, `protocol` | integer 0 to 255 | runtime | the device descriptor's |
 | `manufacturer`, `product`, `serial` | `usb_string` | runtime | the three strings |
-| `address` | integer 1 to 127 | runtime | the address the controller assigned |
-| `configuration` | integer 0 to 255 | runtime | the configuration value set, 0 before step 6 |
+| `slot` | integer 1 to `usb_devices_max` | runtime | the slot the controller enabled for it |
+| `address` | integer 1 to 127 | runtime | the address the controller assigned, from the controller's slot record |
+| `configuration` | integer 0 to 255 | runtime | the configuration value set, 0 before it is set |
 | `max_power` | integer 0 to 2,040, unit `mA` | runtime | `bMaxPower` of the active configuration, in its speed's units |
-| `state` | `enumerating`, `running`, `detaching` | runtime | |
-| `port_resets` | `count` | runtime | port resets its functions asked for in this bus, carried across a reattach of the same device |
 
-**`usb_function`**, at `[..., functions, I]`, `I` the interface number:
+**`usb_function`**, at `U ++ [devices, R, functions, I]`, `I` the
+interface number:
 
 | Attribute | Type | Reporter | Meaning |
 | --- | --- | --- | --- |
 | `kind` | `hid`, `hub`, `bot` | runtime | the claim |
-| `state` | `running`, `resetting`, `held`, `unusable` | runtime | the run's state; `held` while a restart waits for the oldest end to leave `usb_function_restart_window_ms` |
+| `state` | `running`, `resetting`, `unusable` | runtime | the run's state |
 | `run` | `count` | runtime | the instance number, 1 for the first start |
-| `ends` | `count` | runtime | counted ends within the restart window |
-| `held_for` | `duration` | runtime | while `held`, the rest of the wait; 0 otherwise |
-| `place` | `usb_place` | runtime | `input N` or `drive N` for a function that took one; the empty text for a hub or a function that holds none |
-| `reason` | `usb_reason` | runtime | why it is `unusable`, or its last end's reason; the empty text before any end |
-| `pipes` | list of tuples of an endpoint address and `open`, `halted`, `resetting` or `stopped` | runtime | each of its pipes, as `erx_usb_pipe` holds it |
-| `reports_dropped`, `keys_unmapped` | `count` | runtime | a HID function's counters |
-| `breaks` | `count` | runtime | a BOT function's breaks within its window, the history no success clears ([design-recovery.md](design-recovery.md#restarts-are-paced), "Every break is admitted") |
+| `ends` | `count` | runtime | its ends within `usb_function_restart_window_ms` |
+| `held_for` | `duration` | runtime | how long a start again would wait for the oldest end to leave the window, from the run's ends; 0 when it would not wait |
+| `place` | `usb_place` | runtime | `input N` for a HID function that took one; the empty text otherwise |
+| `reason` | `usb_reason` | runtime | why it is `unusable`; the empty text otherwise |
+| `pipes` | list of tuples of an endpoint address and `open`, `halted`, `resetting` or `draining` | runtime | each of its pipes, as the controller holds it |
+| `keys_unmapped`, `reports_short`, `reports_unknown_id` | `count` | runtime | a HID function's counts |
+| `breaks` | `count` | runtime | a BOT function's breaks within its window ([design-recovery.md](design-recovery.md#restarts-are-paced), "Every break is admitted") |
 | `break_held_for` | `duration` | runtime | how long a break the window refused still waits; 0 when none waits |
 
-**`usb_unit`**, at `[..., units, L]`:
+**`usb_unit`**, at `U ++ [devices, R, functions, I, units, L]`:
 
 | Attribute | Type | Reporter | Meaning |
 | --- | --- | --- | --- |
-| `medium` | `none`, `probing`, `ready` | runtime | the unit's readiness sequence ([Media and drives](#media-and-drives)) |
-| `place` | `usb_place` | runtime | `drive N`, or the empty text for a unit shown as `no drive` |
+| `medium` | `probing`, `none`, `ready`, `unserved` | runtime | the unit's course ([Media and drives](#media-and-drives)): its INQUIRY or readiness sequence under way; waiting to poll or polling, no medium ready; serving a medium; refused |
+| `refusal` | `usb_reason` | runtime | why an `unserved` unit is not served: `no drive`, `type T qualifier Q` for a unit that is not a direct-access block device, or its INQUIRY's error by name; the empty text otherwise |
+| `place` | `usb_place` | runtime | `drive N` for a ready medium; the empty text otherwise |
 | `blocks`, `block_length` | `count`, `byte_count` | runtime | READ CAPACITY's answer for the ready medium |
 | `flushes` | `boolean` | runtime | whether the readiness SYNCHRONIZE CACHE succeeded |
 
@@ -4629,25 +4699,48 @@ remaining wait is the one figure a reader can use as it reads.
 
 ### Who reports each value
 
-The agent hands a question under `[usb, C]` to one collector,
+The agent hands a question below `U` to one collector,
 `erx_usb_inspect:collect(Path, Deadline)`, which `erx_usb` provides and
 which alone turns the stack's state into records, so no other module
-spells a `usb_*` record. It asks at most three kinds of process, one at
-a time, each by a call with the rest of a 400 ms budget, below the
+spells a `usb_*` record. It asks three kinds of process, one at a
+time, each by a call with the rest of a 400 ms budget, below the
 agent's 500 ms wait:
 
-1. **The bus process**, for one snapshot of its core: the ports, the
-   histories and the devices, through the accessors the core already
-   exports. Every port, device, run, hold and failure attribute comes
-   from that one snapshot, so a record never mixes two moments of the
-   topology. The bus answers from its state and touches no device.
+1. **The bus process**, for one view: `erx_usb_inspect:view/2` of its
+   core and its instance map, a pure function the bus process runs on
+   its own state, touching no device. The view holds only what the
+   records show: each port's state and history, each device's route,
+   speed, slot, decoded descriptor fields, strings and runs, and each
+   living function instance's pid beside its device's reference, its
+   interface and its run number. No descriptor bytes and no kept
+   identity leave the bus process, so what the collector copies is
+   bounded by the limits above, at most 495 ports and
+   `usb_devices_max` devices of three strings each, whatever the
+   devices send. Every port, device, run and failure attribute comes
+   from that one view, so a record never mixes two moments of the
+   topology.
 2. **The controller process**, for its state, slots and blocks free,
-   from its own state, touching no register. `held_for` and `restarts`
-   come from the bus group's supervisor's view, which `erx_usb` keeps.
-3. **A function process**, for the counters only it holds: a HID
-   function's dropped reports and unmapped keys, a BOT function's
-   breaks, its break wait and its units. A listing of functions asks
-   each in turn.
+   and for each slot its device's reference, its address and its
+   pipes' states, from its own state, touching no register. The
+   collector joins that answer to the view by device reference. A
+   reference names one device for its life and is never reused, so a
+   slot that a replacement device enabled after the view joins nothing
+   in it, and the replaced device's `address` and `pipes` read
+   `unknown` rather than the replacement's.
+3. **A function process**, by the pid the view recorded for that
+   device, interface and run, for the counters only it holds: a HID
+   function's counts, a BOT function's breaks, its break wait and its
+   units. A pid names one instance, so a replacement started after the
+   view is another process, which the collector never asks; an instance
+   that ended since answers no call, and its attributes read `unknown`.
+   A listing of functions asks each in turn.
+
+Nothing more binds the three: no generation counter and no snapshot
+across processes. When the bus group restarts, its processes are gone
+or answer nothing (the controller process waits out its hold in
+`terminate/2`), so the calls find no process or time out; the collector
+catches each and reports its status, and never ends the agent's
+question.
 
 ### Statuses
 
@@ -4656,36 +4749,42 @@ Nothing is shown as a value that is not one ([design-live.md](design-live.md#ins
 | Status | When | Set by |
 | --- | --- | --- |
 | `unknown` | the holder is down or booting, or has no agent: every runtime attribute | the inspector |
-| `unknown` | the bus group is restarting: every attribute but `state`, `held_for` and `restarts` of the controller, and the ports listing | the collector |
-| `unknown` | a string whose read failed, or not yet read; `flushes`, `blocks` and `block_length` before the readiness sequence ends | the collector, from the core's absent value |
+| `unknown` | the bus process is not there, while the bus group restarts: every attribute but `domain`, and the listings | the collector |
+| `unknown` | a string whose read failed, or not yet read; `flushes`, `blocks` and `block_length` before the readiness sequence ends; a device's `address` and `pipes` when no slot of the controller's answer names its reference; the attributes of a function instance that ended after the view | the collector |
 | `unsupported` | a string the device declares none of, its index 0; a counter of another function kind (`breaks` on a HID function, `keys_unmapped` on a BOT one) | the collector |
 | `{timeout, N}` | the agent does not answer in 500 ms: every runtime attribute | the inspector |
-| `{timeout, N}` | the controller or a function does not answer within its share of the 400 ms: that process's attributes, N its share in milliseconds | the collector |
-| `{error, invalid}` | an answer that fails the inspector's checks; a value outside its type | the inspector, `erx_schema` |
-| `partial` | a listing cut at a page, which the bounds above keep from happening | the inspector |
+| `{timeout, N}` | the bus, the controller or a function does not answer within its share of the 400 ms: that process's attributes, N its share in milliseconds | the collector |
+| `{error, invalid}` | an answer that fails the inspector's checks, a value outside its type among them: every runtime attribute of the answer, which is dropped whole | the inspector |
+| `partial` | a listing cut at the inspector's page or at `inspect_reply_max` | the inspector |
 
 So a reader tells the Pi 4's cases apart: a domain that is down reads
 `[unknown]` everywhere but `domain`; a domain alive whose `pci` facet
 never came reads `state waiting`; a controller that stalled reads
-`[timeout N]` on its own attributes beside a bus snapshot that answers;
-a stick that never answers reads a port in `settling` with `attempts`
-and `held_for`, or `disabled` with its `failure_step` and `failure`.
+`[timeout N]` on its own attributes beside a bus view that answers; a
+stick that never answers reads a port in `settling` with `attempts`,
+`held_for` and its last failure, or `disabled` with them; a stick whose
+medium is refused reads its unit `unserved` with its `refusal`.
 
 ### Text from a device
 
 The three strings are bytes a device chose. The bus keeps them as the
 descriptor decoder leaves them, valid UTF-8 with every unpaired
 surrogate replaced ([Descriptors](#descriptors)), and the record holds
-them as they are: the USB domain escapes nothing. Each sink escapes
-with its own one function: `/proc` writes every field through the field
-escape ([design-live.md](design-live.md#attributed-text)), so a product
-string holding ESC, a newline, a tab or U+202E reads as one escaped
-field on one line; the shell's printers, the host tool and the web do
-the same with theirs. `usb_string` is `utf8`, so a string that is not
-valid UTF-8, which only a defect could make, is `{error, invalid}` for
-that attribute alone. `failure` and `reason` are text the collector
-renders from the stack's own atoms and numbers, never from device
-bytes.
+them as they are: the USB domain escapes nothing, and the collector
+checks nothing the decoder made. Each sink escapes with its own one
+function: `/proc` writes every field through the field escape
+([design-live.md](design-live.md#attributed-text)), so a product string
+holding ESC, a newline, a tab or U+202E reads as one escaped field on
+one line; the shell's printers, the host tool and the web do the same
+with theirs. A string that is not valid UTF-8 can reach the inspector
+only from a defect or from a runtime that lies; `usb_string` is `utf8`,
+so the answer fails `erx_schema:validate_record/1` and the inspector
+drops it whole, as it drops every answer that fails its checks, and
+every runtime attribute of the record reads `{error, invalid}`. No rule
+of this design recovers a single attribute. `failure`, `reason` and
+`refusal` are text the collector renders from the stack's own atoms and
+numbers, never from device bytes; the INQUIRY's vendor and product text
+is not shown.
 
 ### What a FreeBSD user expects
 
@@ -4693,7 +4792,7 @@ FreeBSD's `usbconfig` (`usr.sbin/usbconfig` at release/15.1.0,
 `dump.c:526-566`) names a device `ugenB.A`, its bus and address, and
 `dump_info` prints `ugen0.2: <product vendor> at usbus0, cfg=0 md=HOST
 spd=HIGH (480Mbps) pwr=ON (500mA)`; `show_ifdrv` lists each
-interface's driver. `/proc/usb` gives each of those facts a field:
+interface's driver. The tree gives each of those facts a field:
 `configuration`, `speed`, `max_power`, the strings, and each function's
 `kind` and `place`. Deliberately different:
 
@@ -4701,15 +4800,15 @@ interface's driver. `/proc/usb` gives each of those facts a field:
   names the socket it is plugged into and stays across a replug; its
   USB address, which the controller assigns afresh at each
   enumeration, is an attribute.
-* **No `usbconfig` command.** `/proc/usb` is read with `cat`, `ls` and
+* **No `usbconfig` command.** The tree is read with `cat`, `ls` and
   `grep`. erXos ships nothing named `usbconfig`, because its commands
   (`set_config`, `reset`, `power_off`, `suspend`, `add_quirk`,
   `do_request`) change the machine, and the tree is read-only
   ([design-live.md](design-live.md#system-values-one-tree-many-views)).
 * **Failures and holds are shown.** FreeBSD lists only devices that
-  enumerated. A port whose device failed shows its last failure, and
-  every pace the stack keeps, a port's attempts, a function's restarts,
-  a BOT function's breaks and a controller's hold, shows how long it
+  enumerated. Every port is listed, a port whose device failed shows its
+  last failure, and every pace the stack keeps, a port's attempts, a
+  function's restarts and a BOT function's breaks, shows how long it
   still waits.
 
 ### Tests
@@ -4722,30 +4821,45 @@ that answer late or not at all, and check each with
 | Test | Seeded fault that must fail it |
 | --- | --- |
 | a port in `settling` past its attempts shows `attempts 3` and a nonzero `held_for` | `held_for` taken as the deadline itself rather than the rest of it |
-| a port `disabled` by `malformed descriptor` at step 4 shows that step and those words | the failure read from the device's record, which the detach removed |
-| a bus group restarting shows the controller `restarting`, its hold, and `unknown` on the rest | the collector calls the dead bus process and crashes the agent's question |
-| a controller process that does not answer leaves `{timeout, N}` on its attributes and the bus's answer intact | one timeout taken as the whole record's |
+| a port that failed with `malformed descriptor` at step `device` and settles to try again still shows that step and those words | the last failure cleared when the port leaves `disabled` |
+| an `off` port of a hub `usb_hub_depth_max` tiers below the root renders its 21-byte route, which validates | `usb_route` bounded at 18 bytes |
+| the view of a device with a 4 KiB configuration holds no binary longer than a `usb_string` | the view copying the device's identity |
+| with no bus process the record is `unknown` but for `domain`, and the agent's question ends normally | the collector's call to the bus not caught, so the question crashes |
+| a controller process that does not answer leaves `{timeout, N}` on its attributes, `address` and `pipes`, and the bus view intact | one timeout taken as the whole record's |
+| a slot whose reference is a replacement's leaves the replaced device's `address` and `pipes` `unknown` | the join made by slot number instead of reference |
+| a function instance that ended after the view leaves its counters `unknown`, while its replacement runs | the function looked up by route and interface at the call, so the replacement's counters show under the old run |
 | a device of index-0 serial shows `unsupported`; one whose product read failed shows `unknown` | both shown as the empty text |
 | a HID function's `breaks` is `unsupported` | a missing counter shown as 0 |
 | a BOT function with a refused break shows `breaks` and `break_held_for` | the history cleared by a success, so `breaks` falls |
+| a unit left `{unserved, no_drive}` shows `medium unserved` and `refusal no drive` | `unserved` shown as `none` |
 | a product string of ESC `[2J`, a newline and U+202E renders in its `/proc` `status` file as one escaped line | the field rendered without the field escape |
-| the agent answers `{error, scope}` for `[usb, C]` of a device its domain does not hold | the agent's device check removed |
-| the inspector drops an answer for `[usb, C]` from a domain other than C's holder | the envelope check against the device service's holder removed |
+
+Inspector and agent tests, with a fake device service and two fake
+agents:
+
+| Test | Seeded fault that must fail it |
+| --- | --- |
+| the agent answers `{error, scope}` for a controller its domain does not hold | the agent's device check removed |
+| the inspector drops an answer for `U` from a domain other than C's holder, and from the holder's ended incarnation | the envelope check against the device service's holder removed |
+| an answer claiming `domain` and a `kernel` reporter shows the worker's `domain` and `runtime` | the answer's attributes taken as the frame gives them |
+| an answer holding a string that is not UTF-8 reads `{error, invalid}` on every runtime attribute | the answer validated attribute by attribute and the rest kept |
+| a principal below scope `all`, the USB domain's own session among them, gets `{error, scope}` from `inspect`, `entries` and `literals` of `U` and its listings | `visible all` missing on a listing |
 | the generator refuses a `runtime` kind at a machine path that holds no device segment | AT1's device clause accepting any text segment |
 
 One row of the `usb` QEMU suite, on its 1-CPU cell: with a keyboard and
-a stick on `qemu-xhci`, `cat /proc/usb/C/ports/*/device/status` shows
-both devices with the strings QEMU gives them, and the stick's unit
-shows `ready` with its place; with the stick removed by QMP, its port
-reads `empty` and its path is gone. Seeded fault: the collector's
-device clause answering from the reference instead of the port, so the
-path of the removed stick still answers.
+a stick on `qemu-xhci`, `cat U/devices/*/status` shows both devices
+with the strings QEMU gives them, and the stick's unit shows `ready`
+with its place; with the stick removed by QMP, its port reads `empty`
+and `U/devices/` holds no entry of its route. Seeded fault: the
+`devices` listing built from the ports' histories instead of the bus's
+devices, so the removed stick is still listed.
 
 ### Not designed here
 
-* Raw descriptor dumps, as `usbconfig dump_all_desc` prints: the bytes
-  are in the bus's identity of each device and an `entries` path could
-  show them; no reader needs them yet.
+* Raw descriptor dumps, as `usbconfig dump_all_desc` prints: the view
+  leaves descriptor bytes in the bus process, and no reader needs them.
+* The bus group's restart count, which OTP's supervisor keeps and does
+  not export; the log records each restart.
 * The quirks applied to a device, whose names live in the quirk table
   ([Device quirks](#device-quirks)).
 * Transfer statistics per pipe, as `dump_stats` prints.
@@ -4756,19 +4870,21 @@ path of the removed stick still answers.
 
 ### Open decisions
 
-* **The owner of a device's paths (D-U3).** The design above makes
-  `device` a built-in segment type whose owner is its holder, widening
-  AT1 by that one owner, and keeps the reporter `runtime`. The
-  alternative is a fourth reporter category for a configured domain,
-  which every renderer, validator and reporter list would learn, for
-  the same trust. Recommendation: the segment type; it also gives
-  `[devices, Name, registers]` the rule it already needs. Editing AT1's
-  row in design-app-trees.md and design-live.md's "What a runtime
-  reports" follows the decision.
-* **`[usb, C]` or `[devices, C, usb]`.** Hanging the stack's tree below
-  the device's own record keeps one place per device; `/proc/usb` keeps
-  every USB device of the machine in one directory, as `usbconfig list`
-  does. Recommendation: `[usb]`.
+* **The stack's root: `[usb, C]` or `[devices, C, usb]`.** `[usb, C]`
+  gives every USB controller of the machine one directory, as
+  `usbconfig list` gives one list, and short paths such as
+  `/proc/usb/xhci0/devices/2-3/status`; it costs a second machine-level
+  index of controllers beside `[devices]`, with a listing of its own
+  that the device service's table already determines.
+  `[devices, C, usb]` keeps a controller's identity, holder, registers
+  and stack state below one path and adds no index, discovery being
+  `ls -d /proc/devices/*/usb`; it costs a literal child of
+  `[devices, Name]` that exists only for a device of kind `usb`, one
+  more fact `literals` takes from the device service's table, and
+  longer paths. Recommendation: `[devices, C, usb]`, since no reader
+  named here needs a second index, and one place per device is the
+  simpler model. [The root](#the-root) is the one place the choice is
+  written.
 
 ## Refusals and error results
 

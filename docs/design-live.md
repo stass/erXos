@@ -2517,11 +2517,19 @@ memory and work, charged to it.
   domain it lists are dropped, so a lying runtime can describe only its
   own processes ([The runtime agent](#the-runtime-agent)). The schema
   declares a kind whose reporter is `runtime` only at paths under a
-  domain id or a process id, or under a top-level path a configured
-  domain serves (below), and its generator refuses any other, so
-  `/proc` holds what the system observes, the kernel's, the system
-  services', the configured domains' and each runtime's about its own
-  processes, and no service's own words. A service speaks in a tree of its
+  domain id, a process id or a device, or under a top-level path a
+  configured domain serves (below), and its generator refuses any
+  other. A device is a built-in segment type naming an entry of the
+  device service's table, owned by the domain the device service
+  installed it in: the worker asks only that domain's current
+  incarnation about a device's path and takes the answer only by the
+  checks of "What the inspector believes", filling the `domain`
+  attribute itself ([design-usb.md](design-usb.md#inspection)). Owning
+  a device lets a runtime report at its paths, never read them: who
+  reads is the kinds' visibility alone. So `/proc` holds what the
+  system observes, the kernel's, the system services', the configured
+  domains' and each runtime's about its own processes and the devices
+  installed in its domain, and no service's own words. A service speaks in a tree of its
   own, at `/svc/NAME`, whatever serves it
   ([design-app-trees.md](design-app-trees.md)); of an app,
   `/proc` shows the start table's record at `/proc/svc/NAME` and its
