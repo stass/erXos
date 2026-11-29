@@ -538,7 +538,7 @@ module Erx
       files = parts.select { |name, text| %w[status apps dashboard].include?(name) || (name.start_with?('domain ') && !text.empty?) }
                    .transform_values { |text| status_file(text) }
       bad = files.find { |_, file| file.gap == UNREADABLE }&.first
-      domains = files.filter_map { |name, file| [name.delete_prefix('domain /proc/domains/'), file] if name.start_with?('domain ') }.to_h
+      domains = files.filter_map { |name, file| [name.delete_prefix('domain /proc/domains/').delete_suffix('/status'), file] if name.start_with?('domain ') }.to_h
       Inspect.new(round: round, ended: ended, ps: parts['ps'], top: parts['top']&.then { |text| top(text) },
                   status: files.fetch('status', MISSING), apps: files.fetch('apps', MISSING),
                   dashboard: files.fetch('dashboard', MISSING), domains: domains.freeze,

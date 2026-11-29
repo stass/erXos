@@ -51,7 +51,7 @@ module Erx
     # the output at them (SoakJudge.sections).
     INSPECT = ['echo soak: ps; ps', 'echo soak: top; top -b', 'echo soak: status; cat /proc/status',
                "echo soak: apps; cat #{START_TABLE}", "echo soak: dashboard; cat #{DASHBOARD}",
-               'for (d in /proc/domains/*) { echo soak: domain $d; cat $d/status }'].join('; ')
+               'for (d in /proc/domains/*/status) { echo soak: domain $d; cat $d }'].join('; ')
 
     # A login's outcome: :succeeded, :failed (a non-zero exit), :timed_out (its deadline)
     # or :host_error (a tool of the host's failed), its exit status, its output's bytes

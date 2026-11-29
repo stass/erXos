@@ -35,7 +35,7 @@ module Erx
       state\trunning\tservice
       domain\t5\tservice
       ends\t[partial]\tservice
-      soak: domain /proc/domains/5
+      soak: domain /proc/domains/5/status
       name\tnet\tservice
       state\trunning\tservice
       ets_tables\t12\truntime

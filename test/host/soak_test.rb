@@ -76,7 +76,7 @@ class SoakTest < Minitest::Test
              "soak: apps\n#{status('boot_order' => '[<<"net">>,<<"display">>]', 'rc_conf' => 'read')}",
              "soak: dashboard\n#{dashboard || status('state' => state, 'domain' => 5, 'ends' => ends)}",
              *domains.map do |id, name|
-               "soak: domain /proc/domains/#{id}\n#{texts.fetch(id) do
+               "soak: domain /proc/domains/#{id}/status\n#{texts.fetch(id) do
                  status('name' => name, 'state' => states.fetch(id, 'running'), 'processes' => 40, 'atoms' => 900,
                         'ets_tables' => name == 'dashboard' ? ets : 12, 'modules' => 80, 'threads' => 4)
                end}"
