@@ -115,8 +115,9 @@ module Erx
     # client, erx_bt_client, a library that starts no process, before it: its btpair reads
     # the pairing window through erx_bt_pair (docs/design-bluetooth.md, "The pairing
     # window"), and an app granted `ble` reaches the facet through erx_gatt
-    # ("The client"). No session script takes erx_bt, the stack.
-    SESSION_BASE = [*DOMAIN_BASE, 'erx_bt_client', 'erx_shell', 'erx_session'].freeze
+    # ("The client"). No session script takes erx_bt, the stack. It takes the FAT server's
+    # library, erx_fat, too, whose checker fsck_fat runs (docs/design-fsck-fat.md).
+    SESSION_BASE = [*DOMAIN_BASE, 'erx_fat', 'erx_bt_client', 'erx_shell', 'erx_session'].freeze
     # The applications the system release ships, in release order: an allow-list, so an
     # application reaches the system domain only by being named here: OTP's, the base
     # every domain boots, the applications the system domain runs, and erx_session, which

@@ -159,7 +159,7 @@ kept_lost_chain_exits_8_test() ->
         {Status, Out, _} = run_line(<<"fsck_fat -y img">>, Dir),
         ?assertEqual(<<"8">>, Status),
         ?assertNotEqual(nomatch, at(Out, <<"kept: no /LOST.DIR">>)),
-        ?assertNotEqual(nomatch, at(Out, <<"1 lost chain kept; the volume is writable">>)),
+        ?assertNotEqual(nomatch, at(Out, <<"1 lost chain kept; the volume is writable; to name it, make /LOST.DIR, then run fsck_fat again\n">>)),
         %% What is left is the kept chain alone.
         ?assertMatch({ok, [{lost_chain, _, 2, no_lost_dir}], _}, checked(read_image(Dir)))
     end).
@@ -266,6 +266,16 @@ fsck_takes_the_format_from_status_test() ->
         ?assertEqual({<<"8">>, <<>>, <<"fsck: ", Media/binary, "/disk0/s1: no checker for erofs volumes\n">>},
                      run_line(<<"fsckin -y disk0/s1">>, Media)),
         ?assertEqual(Image, raw_image(Media))
+    end).
+
+fsck_status_text_is_escaped_test() ->
+    %% The status file is another domain's text: a control byte in a format name
+    %% reaches standard error only escaped.
+    with_media(<<"s1\tero", 27, "]52;x", 7, "fs\n">>, dirty(), true, fun(Media, _Image) ->
+        {Status, <<>>, Err} = run_line(<<"fsckin -n disk0/s1">>, Media),
+        ?assertEqual(<<"8">>, Status),
+        ?assertNotEqual(nomatch, at(Err, <<"no checker for ero">>)),
+        ?assertEqual(nomatch, binary:match(Err, [<<27>>, <<7>>]))
     end).
 
 fsck_unknown_format_needs_t_test() ->

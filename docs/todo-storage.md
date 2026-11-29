@@ -827,7 +827,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   each finding saying what its repair changes and the bytes a file loses, and its summary line of
   files and free clusters ("The report"), both of which need `erx_fat_check` to answer them, since
   its findings carry neither; and the release build reading `-erx_heap(16)`, which both commands
-  declare and nothing reads yet ([design-shell.md](design-shell.md), "A command's heap").
+  declare and nothing reads yet ([design-shell.md](design-shell.md), "A command's heap"). Review findings left open: the report's first line reads the boot sector again for the type, which `erx_fat_check:check/2` should answer with its findings; a refused read names its sector, not its cause (`PATH: read failed: CAUSE`); `fsck` checks a volume path's shape, not that `/media/diskN/sN` exists, so a missing drive reads as `no raw sectors in this session`; an answer line over 64 KiB or a closed standard input ends `fsck_fat` with that error, not 8 (nothing is written); and the report path in `erx_cmd_fsck_fat` decides and prints in the same functions, where a pure decision of lines and status would be clearer.
 * [Medium] storage, `erx_fat_check` review findings left open: a lost chain is named beside a long
   name of the same digits, since only short names are noted (keep the chain when a long name of
   `LOST.DIR` is its decimal name); entry 1's repair value, the FAT32 reserved-bit patch and the

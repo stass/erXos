@@ -45,22 +45,19 @@ run(Args, Ctx, Media) ->
         {error, usage} -> {error, usage}
     end.
 
-%% -n or -y or neither, and -t's format, the status's when absent.
+%% fsck_fat's mode, and -t's format, the status's when absent.
 options(Args) ->
     case erx_cmd:getopt(Args, "nyt:") of
         {ok, Flags, Volumes} ->
             Type = lists:foldl(fun({$t, Name}, _) -> {given, Name}; (_, Acc) -> Acc end, status, Flags),
-            case {lists:member($n, Flags), lists:member($y, Flags)} of
-                {true, true} -> {error, usage};
-                {true, false} -> {ok, n, Type, Volumes};
-                {false, true} -> {ok, y, Type, Volumes};
-                {false, false} -> {ok, ask, Type, Volumes}
+            case erx_cmd_fsck_fat:mode(Flags) of
+                {ok, Mode} -> {ok, Mode, Type, Volumes};
+                {error, usage} -> {error, usage}
             end;
         {error, usage} -> {error, usage}
     end.
 
-exited(0) -> ok;
-exited(Status) -> {error, {reported, integer_to_binary(Status)}}.
+exited(Status) -> erx_cmd_fsck_fat:exited(Status).
 
 checked(Mode, Type, Volume, Ctx, Media) ->
     Path = erx_cmd:path(Ctx, Volume),
@@ -71,7 +68,7 @@ checked(Mode, Type, Volume, Ctx, Media) ->
                 {ok, #file_info{type = directory}} ->
                     case format(Type, Media, Disk, Slot) of
                         {ok, <<"fat">>} ->
-                            erx_cmd_fsck_fat:checked(Mode, <<Raw/binary, "/s", Slot/binary, ".data">>,
+                            erx_cmd_fsck_fat:checked(Mode, erx_cmd_fsck_fat:raw_path(Media, Disk, Slot),
                                                      Ctx#{name := <<"fsck_fat">>}, Media);
                         {ok, Name} -> failed(Ctx, Path, [<<"no checker for ">>, Name, <<" volumes">>]);
                         unknown -> failed(Ctx, Path, <<"unknown format; give -t">>)
@@ -82,12 +79,14 @@ checked(Mode, Type, Volume, Ctx, Media) ->
     end.
 
 %% The volume's format: -t's, or the drive's status line sN, a name of the probe's
-%% table, field-escaped; `unknown` when the probe knew none or no line reads.
+%% table; `unknown` when the probe knew none or no line reads. Either is escaped
+%% here, at the one place a diagnostic takes it, since the status file is another
+%% domain's text.
 format({given, Name}, _Media, _Disk, _Slot) -> {ok, erx_text:escape_field(Name)};
 format(status, Media, Disk, Slot) ->
     case erx_cmd_fsck_fat:drive_status(Media, Disk, <<"s", Slot/binary>>) of
         {ok, <<"unknown">>} -> unknown;
-        {ok, Name} -> {ok, Name};
+        {ok, Name} -> {ok, erx_text:escape_field(Name)};
         error -> unknown
     end.
 

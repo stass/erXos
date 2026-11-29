@@ -10,7 +10,7 @@
 %% layer, which runs the shell on the console. It starts nothing of its own:
 %% erx_shell_script:run/2 runs a source in a process of the caller's.
 %%
-%% Its applications are those its modules call. Four are optional: erx_net_client,
+%% Its applications are those its modules call. Five are optional: erx_net_client,
 %% whose sockets ifconfig, ping, host and ntpctl open, ships in every release that
 %% runs a shell but answers eacces where the domain holds no `net` facet; and
 %% erx_domain and erx_starter, whose trees reboot, halt and service reach

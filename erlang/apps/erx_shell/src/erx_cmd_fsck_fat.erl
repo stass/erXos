@@ -38,7 +38,7 @@ FAT server can change the volume beneath the reads.
 -erx_heap(16).
 
 -export([run/2]).
--export([run/3, checked/4, medium_checked/4, volume/2, drive_status/3]).
+-export([run/3, mode/1, exited/1, checked/4, medium_checked/4, volume/2, raw_path/3, drive_status/3]).
 
 -include_lib("kernel/include/file.hrl").
 
@@ -67,19 +67,28 @@ run(Args, Ctx, Media) ->
         _ -> {error, usage}
     end.
 
-%% -n, -y or neither, with at least one file; -n with -y is a usage error.
 options(Args) ->
     case erx_cmd:getopt(Args, "ny") of
         {ok, Flags, Files} ->
-            case {lists:member($n, Flags), lists:member($y, Flags)} of
-                {true, true} -> {error, usage};
-                {true, false} -> {ok, n, Files};
-                {false, true} -> {ok, y, Files};
-                {false, false} -> {ok, ask, Files}
+            case mode(Flags) of
+                {ok, Mode} -> {ok, Mode, Files};
+                {error, usage} -> {error, usage}
             end;
         {error, usage} -> {error, usage}
     end.
 
+-doc "The mode of getopt's flags: -n, -y or neither; -n with -y is a usage error.".
+-spec mode([char() | {char(), binary()}]) -> {ok, mode()} | {error, usage}.
+mode(Flags) ->
+    case {lists:member($n, Flags), lists:member($y, Flags)} of
+        {true, true} -> {error, usage};
+        {true, false} -> {ok, n};
+        {false, true} -> {ok, y};
+        {false, false} -> {ok, ask}
+    end.
+
+-doc "A run's result from the largest status of its files: `ok` for 0.".
+-spec exited(0 | 8) -> ok | {error, {reported, binary()}}.
 exited(0) -> ok;
 exited(Status) -> {error, {reported, integer_to_binary(Status)}}.
 
@@ -92,7 +101,8 @@ command of Ctx; `fsck` hands its volumes here under fsck_fat's name.
 -spec checked(mode(), binary(), erx_cmd:ctx(), binary()) -> 0 | 8.
 checked(Mode, File, Ctx, Media) ->
     Path = erx_cmd:path(Ctx, File),
-    case file:read_file_info(Path) of
+    case code:ensure_loaded(erx_fat_check) =:= {module, erx_fat_check} andalso file:read_file_info(Path) of
+        false -> failed(Ctx, File, <<"no FAT checker in this release">>);
         {ok, #file_info{type = directory}} -> failed(Ctx, File, directory_text(Path, Media));
         {ok, #file_info{size = Size}} -> opened(Mode, File, Path, Size, Ctx, Media);
         {error, Why} -> failed(Ctx, File, erx_cmd:format_error(Why))
@@ -164,13 +174,24 @@ medium_checked(Mode, {File, Note}, Medium = #{read := Read, sectors := Sectors},
 %% The report's first line: the volume's FAT type, and the copies that differ and
 %% the dirty flag when they are findings.
 kind(Read, Findings, Repair) ->
-    {ok, Boot} = Read(0),
-    {fat, Type} = erx_fat_read:boot_sector(Boot),
-    [<<"FAT">>, integer_to_binary(Type), differing(length([K || {fat_copy_differs, K} <- Findings]), Repair),
+    [fat_type(Read), differing(length([K || {fat_copy_differs, K} <- Findings]), Repair),
      case lists:member(dirty, Findings) of
          true -> <<", dirty">>;
          false -> <<>>
      end].
+
+%% The type the boot sector the check admitted gives; read again, so a sector that
+%% changed or stopped reading since, under -n on a mounted volume or a pulled
+%% stick, shows as plain FAT.
+fat_type(Read) ->
+    case Read(0) of
+        {ok, Boot} ->
+            case erx_fat_read:boot_sector(Boot) of
+                {fat, Type} when Type =:= 16; Type =:= 32 -> [<<"FAT">>, integer_to_binary(Type)];
+                _ -> <<"FAT">>
+            end;
+        {error, _} -> <<"FAT">>
+    end.
 
 differing(0, _Repair) -> <<>>;
 differing(1, #{layout := #{fats := Fats}}) -> io_lib:format(", 1 FAT copy of ~b differs", [Fats]);
@@ -184,8 +205,8 @@ reported(Mode, File, Findings, Repair, Medium, Ctx) ->
                           erx_cmd:write(Ctx, [integer_to_binary(Index), <<". ">>,
                                               escape(erx_fat_check:message(Finding)), $\n])
                   end, lists:enumerate(Findings)),
-    Kept = length([kept || {lost_chain, _, _, Fate} <- Findings, Fate =/= named]),
-    case length(Findings) - Kept of
+    Kept = [Fate || {lost_chain, _, _, Fate} <- Findings, Fate =/= named],
+    case length(Findings) - length(Kept) of
         0 -> kept(Kept, Ctx);
         Repairs -> decided(Mode, File, Repairs, Kept, Repair, Medium, Ctx)
     end.
@@ -214,7 +235,7 @@ written(File, Repairs, Kept, Repair, #{read := Read, write := Write, flush := Fl
                 ok ->
                     erx_cmd:write(Ctx, [repairs(Repairs), <<" written">>]),
                     case Kept of
-                        0 -> erx_cmd:write(Ctx, <<"; nothing left to repair\n">>), 0;
+                        [] -> erx_cmd:write(Ctx, <<"; nothing left to repair\n">>), 0;
                         _ -> erx_cmd:write(Ctx, <<"\n">>), kept(Kept, Ctx)
                     end;
                 {error, Why} ->
@@ -224,13 +245,27 @@ written(File, Repairs, Kept, Repair, #{read := Read, write := Write, flush := Fl
             failed(Ctx, File, [<<"cannot flush (">>, cause(Why), <<"); nothing written">>])
     end.
 
-%% Lost chains kept unnamed: the volume is writable, and naming them waits for room
-%% in /LOST.DIR.
+%% Lost chains kept unnamed, by their fates: the volume is writable, and what lets
+%% a second run name them is said for each fate that allows it.
 kept(Kept, Ctx) ->
-    erx_cmd:write(Ctx, [integer_to_binary(Kept), <<" lost chain">>, plural(Kept),
-                        <<" kept; the volume is writable; make room in /LOST.DIR and run fsck_fat again to name ">>,
-                        case Kept of 1 -> <<"it">>; _ -> <<"them">> end, $\n]),
+    Count = length(Kept),
+    Fates = lists:usort(Kept),
+    Advice = [advice(Fate) || Fate <- Fates, Fate =/= too_large],
+    erx_cmd:write(Ctx, [integer_to_binary(Count), <<" lost chain">>, plural(Count), <<" kept; the volume is writable">>,
+                        case Advice of
+                            [] -> <<>>;
+                            _ -> [<<"; to name ">>, case Count of 1 -> <<"it">>; _ -> <<"them">> end, <<", ">>,
+                                  lists:join(<<" and ">>, Advice), <<", then run fsck_fat again">>]
+                        end,
+                        case lists:member(too_large, Fates) of
+                            true -> <<"; a chain over 4 GiB cannot be named">>;
+                            false -> <<>>
+                        end, $\n]),
     ?FSCK_FAILED.
+
+advice(no_lost_dir) -> <<"make /LOST.DIR">>;
+advice(no_slot) -> <<"free a slot in /LOST.DIR">>;
+advice(name_taken) -> <<"rename the /LOST.DIR files the findings name">>.
 
 repairs(N) -> [integer_to_binary(N), <<" repair">>, plural(N)].
 
@@ -298,6 +333,8 @@ numbered(Disk, Slot) ->
 number(<<>>) -> false;
 number(Digits) -> lists:all(fun(C) -> C >= $0 andalso C =< $9 end, binary_to_list(Digits)).
 
+-doc "The raw file of drive Disk's volume Slot under Media: Media/raw/diskN/sN.data.".
+-spec raw_path(binary(), binary(), binary()) -> binary().
 raw_path(Media, Disk, Slot) -> <<Media/binary, "/raw/disk", Disk/binary, "/s", Slot/binary, ".data">>.
 
 -doc """
