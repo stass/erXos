@@ -274,11 +274,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   strings. The line test parses each line alone; linting them in order with the shell's accumulated bindings
   (`erl_lint:exprs/2`) would catch a binding one line leaves that a later one matches.
 * [Medium] USB, `abi/inspection.txt` ([design-usb.md](design-usb.md#inspection)): no `usb` kind. Declare
-  the kinds, types and paths of its "Inspection", the `device` segment type and AT1's device clause, keep the
-  three facts it names in their processes, and write `erx_usb_inspect` and the agent's device check, once the
-  design's open decision on the stack's root is taken. Without these paths a device that never enumerates leaves no trace: on the Raspberry
+  the kinds, types and paths of its "Inspection" below `[devices, C, usb]`, the `device` segment type and
+  AT1's device clause, give `literals` of `[devices, C]` the device's role from the device service's table,
+  keep the three facts it names in their processes, and write `erx_usb_inspect` and the agent's device check.
+  Without these paths a device that never enumerates leaves no trace: on the Raspberry
   Pi 4 a dead stick showed only as silence after the PCIe lines and `medium none` at `/media/disk0/status`,
   which a stalled controller, a lost grant or a regression would show the same way.
+* [Low] USB, `erx_domain_lib:devices/0`'s type (`erlang/apps/erx/src/erx_domain_lib.erl:160`,
+  [design-system.md](design-system.md#devices)): both give a device's `role` as `block | net | none`, while
+  `include/erx/device_kinds.h` gives the xHCI kinds the role word `usb`, and other kinds `gpu`, `input`,
+  `line`, `i2c`, `spi`, `rtc` and `configuration`. The `usb` literal below `[devices, C]` ([design-usb.md](design-usb.md#the-root)) reads that
+  role. Unverified which atoms the call returns for those kinds; widen the type and the design's list to the
+  role words the kinds table holds.
 * [Medium] USB, `docs/design-usb.md` ([The TRB ring form](design-usb.md#the-trb-ring-form)): the design names
   neither `complete/2`'s second argument nor `negotiate/2`'s wanted value and answer for the TRB form. `erx_xhci`
   assumes `complete(Dev, events)` and `negotiate(Dev, 0)` answering `{ok, _}`, all in its section "The device NIF's TRB

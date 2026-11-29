@@ -373,10 +373,10 @@ adding attributes keeps it.
 | `[devices]`, `[devices, Name]`, `[devices, Name, registers]` | device: the domain that holds it and its driver process, interrupt bindings, DMA profile (service, from the device service's table); registers read by the driver's domain through the device NIF at the device service's request and decoded field by field from the device's SVD description (runtime of the driver's domain); a register whose read has side effects is `unsupported` | each attribute marked |
 | `[devices, Name, trace]` | a snapshot of the device's register accesses among the 256 newest of its domain's access trace, oldest first, each with its sequence number, register and element, read or write, width, value and whether its completion was recorded, a read's value `unknown` without it; in scope `all` alone; `unsupported` in a release build and for a device of a domain without a crash area ([design-runtime.md](design-runtime.md#the-device-access-trace)) | runtime of the driver's domain, at the device service's request |
 | `[devices, Name, line]` | for a device the line service drives ([design-bluetooth.md](design-bluetooth.md#inspection)), its line: bytes received and sent, breaks, resets, each counted since `since`, the monotonic time in seconds at which the line's process started, as the clock's `record_since` is; `breaks` `unsupported` on a line that has none, as virtio's console | service, kept by the line's process |
+| `[devices, Name, usb]` and below | for a device of role `usb`, an xHCI controller: the controller, its ports, the devices on them, their functions and a mass-storage function's units ([design-usb.md](design-usb.md#inspection)); the holder's domain id (service, from the device service's and domain service's tables) | runtime of the driver's domain, its current incarnation asked |
 | `[bt]` | the Bluetooth controller: bring-up state, manufacturer, versions, the patch applied, the address it reports and the identity address; the domain's counters of framing errors, dropped events and frames, refused PDUs, and failed pairings by reason, and the process that keeps those counters, which names the incarnation that counted them ([design-bluetooth.md](design-bluetooth.md#inspection)) | runtime, of the Bluetooth domain, which serves the path |
 | `[bt, connections]`, `[bt, connections, Conn]` | a connection, `Conn` its number: the peer's address, the bond's id and identity when resolved, the level, the MTU, subscriptions | runtime, of the Bluetooth domain |
 | `[bt, bonds]`, `[bt, bonds, Id]` | a bond: id, identity address, level; never a key | runtime, of the Bluetooth domain |
-| `[usb]` and the paths below it | the USB stack's controllers, ports and devices ([design-usb.md](design-usb.md#failure-handling)) | runtime, of the USB domain, which serves the path |
 | `[cpufreq]`, `[cpufreq, Clock]` | a CPU clock, `Clock` its name: its CPUs, its levels and the sustained one, the highest floor, the lowest cap and the shortest wake limit held on it, the range asked of the platform, the range the platform says is in force, the level and the rate it reports the CPUs running at, whether it holds the clock down and, on a clock that follows the load, its busiest CPU's load; empty on a machine with no clock erXos sets ([design-frequency.md](design-frequency.md#the-inspection-record)) | service, from the CPU frequency service |
 | `[budgets]`, `[budgets, Id]` | budget: kind (wall or elastic), guarantee, cap, used, carved, lent, pinned and threshold, the watch's threshold, as the kernel reports them; from them the inspector derives and shows spending (`used + carved + lent`), borrowing (spending above the guarantee, else 0), room (cap less spending, saturating at 0), deficit (spending above the cap after a shrink, else 0) and what a destroy would give back to the parent (`guarantee + borrowing - pinned`, exact, since a pin counts the record pages it keeps when it is made), never an unsigned difference that could wrap, with a test for a budget whose spending stands above its cap; a dead budget is not shown, since the kernel refuses every capability to it from its close, and what it still holds is in its nearest live ancestor's `used` and `pinned` ([design-kernel.md](design-kernel.md#budgets)); the funded domain (service) | kernel; the funded domain, service |
 | `[kernel, trace]`, `[kernel, log]` | trace records and log lines | kernel |
@@ -2076,8 +2076,9 @@ this section. Its three operations are the inspector's three queries:
 `literals` answers which of a path's declared children exist for the
 caller without collecting any record: from the schema, the scope check
 of `inspect` and the facts the query worker holds before it collects,
-whether a domain is living in the domain service's view and whether
-this runtime collects a domain's records. A literal path names something
+whether a domain is living in the domain service's view, whether
+this runtime collects a domain's records, and each device's role in
+the device service's table, fixed at boot. A literal path names something
 exactly where the scope reaches it and those facts admit it, since no
 collector of a literal path answers `{error, scope}`: a collector that
 cannot answer says `unsupported` or `failed`, which a `status` file
@@ -2089,7 +2090,10 @@ or one within the scope that names nothing, such as a domain that ended,
 answers `{ok, []}`. Below `[domains, D]` the facts differ by child: a
 domain's `group` and `budget` exist while the domain lives, and its
 `threads`, `modules` and `processes` only where the system domain's
-runtime collects them, for the system domain itself.
+runtime collects them, for the system domain itself. Below
+`[devices, Name]`, `usb` exists for every device of role `usb`,
+whether its holder runs or not, and for no other device
+([design-usb.md](design-usb.md#the-root)).
 
 A path is data, so a value someone needs to read is a path of
 `abi/inspection.txt` and never an operation, a facet or a validator of

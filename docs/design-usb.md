@@ -4562,18 +4562,27 @@ below scope `all`, the USB domain's own sessions included.
 
 ### The root
 
-Every path of the tree begins at the stack's root for a controller C,
-written `U` below; its file is written `U/` in the same way. The root is
-one of two paths, the last of this section's open decisions, and
-nothing else here depends on which:
+The stack's tree for a controller C hangs below the controller's own
+device path: its root is `[devices, C, usb]`, its directory
+`/proc/devices/C/usb/`; below, the path is written `U` and the
+directory `U/`. So a controller's
+identity, its holder, its registers, its access trace and its stack's
+state sit below one path, `/proc/devices/C`, and no second index of
+controllers is kept; `ls -d /proc/devices/*/usb` lists the machine's
+USB controllers.
 
-* `U` is `[usb, C]`, its file `/proc/usb/C`, and `[usb]`, at
-  `/proc/usb/`, lists every device of kind `usb` in the device service's
-  table, whether or not its holder runs; or
-* `U` is `[devices, C, usb]`, its file `/proc/devices/C/usb`, a literal
-  child of `[devices, C]` that exists exactly for a device of kind
-  `usb`, a fact of the device service's table the query worker holds
-  before it collects, as it holds whether a domain lives.
+`usb` is a literal child of `[devices, C]`, and it exists for every
+device whose role in the device service's table is `usb`, the role
+`include/erx/device_kinds.h` gives each xHCI kind, whether or not its
+holder runs, and for no other device. The role is fixed by the
+catalogue at boot and is a fact the query worker holds before it
+collects, as it holds whether a domain lives, so `literals` of
+`[devices, C]` names `usb` from the table alone and never asks the USB
+domain ([design-live.md](design-live.md#the-inspect-service)). A
+controller whose holder is down still has its `usb` directory, and its
+`status` reads `unknown` but for `domain` ([Statuses](#statuses)):
+nothing the USB domain does or fails to do makes the directory come or
+go.
 
 ### The tree
 
@@ -4845,14 +4854,17 @@ agents:
 | an answer holding a string that is not UTF-8 reads `{error, invalid}` on every runtime attribute | the answer validated attribute by attribute and the rest kept |
 | a principal below scope `all`, the USB domain's own session among them, gets `{error, scope}` from `inspect`, `entries` and `literals` of `U` and its listings | `visible all` missing on a listing |
 | the generator refuses a `runtime` kind at a machine path that holds no device segment | AT1's device clause accepting any text segment |
+| `literals` of `[devices, C]` names `usb` for a device of role `usb` whose holder is down, with no agent asked, and names no `usb` for a device of role `block` | the `usb` literal decided by asking the holder's agent, so it vanishes while the holder is down |
 
 One row of the `usb` QEMU suite, on its 1-CPU cell: with a keyboard and
-a stick on `qemu-xhci`, `cat U/devices/*/status` shows both devices
-with the strings QEMU gives them, and the stick's unit shows `ready`
-with its place; with the stick removed by QMP, its port reads `empty`
-and `U/devices/` holds no entry of its route. Seeded fault: the
-`devices` listing built from the ports' histories instead of the bus's
-devices, so the removed stick is still listed.
+a stick on `qemu-xhci`, `ls -d /proc/devices/*/usb` names the one
+controller C, and `cat /proc/devices/C/usb/devices/*/status` shows
+both devices with the strings QEMU gives them, and the stick's unit
+shows `ready` with its place; with the stick removed by QMP, its port
+reads `empty` and `/proc/devices/C/usb/devices/` holds no entry of its
+route. Seeded fault: the `devices` listing built from the ports'
+histories instead of the bus's devices, so the removed stick is still
+listed.
 
 ### Not designed here
 
@@ -4867,24 +4879,6 @@ devices, so the removed stick is still listed.
   configuration would be a `ctl` file of its own design
   ([design-app-trees.md](design-app-trees.md)).
 * The DWC2 controller's paths, which follow when DWC2 does ([DWC2](#dwc2)).
-
-### Open decisions
-
-* **The stack's root: `[usb, C]` or `[devices, C, usb]`.** `[usb, C]`
-  gives every USB controller of the machine one directory, as
-  `usbconfig list` gives one list, and short paths such as
-  `/proc/usb/xhci0/devices/2-3/status`; it costs a second machine-level
-  index of controllers beside `[devices]`, with a listing of its own
-  that the device service's table already determines.
-  `[devices, C, usb]` keeps a controller's identity, holder, registers
-  and stack state below one path and adds no index, discovery being
-  `ls -d /proc/devices/*/usb`; it costs a literal child of
-  `[devices, Name]` that exists only for a device of kind `usb`, one
-  more fact `literals` takes from the device service's table, and
-  longer paths. Recommendation: `[devices, C, usb]`, since no reader
-  named here needs a second index, and one place per device is the
-  simpler model. [The root](#the-root) is the one place the choice is
-  written.
 
 ## Refusals and error results
 
@@ -5223,6 +5217,13 @@ then settles three rules this design records:
   QEMU's tablet and every absolute pointer would be lost.
 * **UAS**: FreeBSD has no UAS driver at the pin to translate, and the
   specification is T10's, not obtained.
+* **A tree of its own, `/proc/usb/C`**, every USB controller in one
+  directory as `usbconfig list` gives one list, with shorter paths: a
+  second machine-level index of controllers beside `[devices]`, whose
+  listing the device service's table already determines, and a
+  controller's state split from its identity, holder, registers and
+  trace. No reader named here needs that index, and
+  `ls -d /proc/devices/*/usb` gives the list.
 
 ## References
 
