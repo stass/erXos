@@ -101,7 +101,7 @@ class SoakTest < Minitest::Test
       yield_report = Soak.judge_directory(record.directory, console: log)
       @kept = Dir.children(record.directory).sort
       @finish = JSON.parse(File.read(record.path('end.json')))
-      @modes = [record.directory, record.path('logins.jsonl')].map { |path| File.stat(path).mode & 0o777 }
+      @modes = [record.directory, record.path('logins.jsonl'), record.known_hosts].map { |path| File.stat(path).mode & 0o777 }
       yield_report
     end
   end
@@ -127,8 +127,53 @@ class SoakTest < Minitest::Test
   def test_a_steady_soak_passes_and_keeps_its_record_owner_only
     report = soak
     assert_equal :passed, report.answer, Judge.text(report)
-    assert_equal %w[end.json logins.jsonl record.json report.txt], @kept
-    assert_equal [0o700, 0o600], @modes
+    assert_equal %w[end.json known_hosts logins.jsonl record.json report.txt], @kept
+    assert_equal [0o700, 0o600, 0o600], @modes
+  end
+
+  # A runner that fails every login as ssh would, its error output in a log and its
+  # report beside it, as Erx::Runner leaves them in build/logs.
+  class FailingSsh
+    attr_reader :kept
+
+    def initialize(directory, error)
+      @directory = directory
+      @error = error
+      @kept = []
+    end
+
+    def run(_argv, name:, **)
+      log = File.join(@directory, "#{name}.log")
+      report = File.join(@directory, "#{name}.json")
+      File.binwrite(log, @error)
+      File.write(report, '{}')
+      @kept = [log, report]
+      raise Erx::CommandError, { 'state' => 'failed', 'exit_status' => 255, 'log' => log, 'report' => report }
+    end
+  end
+
+  # ssh's error output names the identity file, the known-hosts file, the home directory
+  # and the machine's address; none of them reaches the outcome the record keeps, and the
+  # login's log and report do not stay behind it.
+  def test_a_logins_error_output_keeps_no_path_or_address_and_its_logs_go
+    Dir.mktmpdir('soak-ssh') do |work|
+      record = Soak::Record.new(directory: File.join(work, 'run'))
+      pair = Erx::DevKey::Pair.new(directory: File.join(work, 'key'), public_line: 'ssh-ed25519 AAAA')
+      home = ENV.fetch('HOME')
+      error = %(Load key "#{pair.private_path}": invalid format\n) +
+              "Offending ED25519 key in #{record.known_hosts}:1\n" \
+              "Could not create directory '#{home}/.ssh'.\n" \
+              "ssh: connect to host 192.168.1.20 port 22: Connection refused\n" \
+              "Connection closed by fe80::1%en0 port 22\n"
+      runner = FailingSsh.new(work, error)
+      outcome = Soak::SshLogin.new(pair: pair, port: 2222, known_hosts: record.known_hosts, runner: runner)
+                              .call(name: 'soak-inspect-1', command: 'echo', input: nil)
+      [pair.private_path, record.known_hosts, home, '192.168.1.20', 'fe80::1'].each { |word| refute_includes outcome.error, word }
+      assert_includes outcome.error, 'Load key "IDENTITY"'
+      assert_includes outcome.error, 'connect to host MACHINE port 22'
+      assert_equal :host_error, outcome.state
+      assert_equal [], runner.kept.select { |path| File.exist?(path) }
+    end
   end
 
   def test_a_record_directory_that_holds_files_is_refused

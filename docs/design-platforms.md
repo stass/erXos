@@ -2048,10 +2048,18 @@ suites read records with.
 **The record.** The driver writes a new directory, `build/soak/RUN/`, and
 refuses one that already holds files; it makes the directory and each file
 in it readable by its owner alone, since a record holds what the machine
-printed. It holds the target, the commit and the image's SHA-256 (but not
-the machine's address), the round log, the host key the first login saw
-(under `DevKey`'s alias, so no address), a copy of the console log and the
-judge's report. The bytes a read-back returned are not kept: payload M is
+printed, and makes the known-hosts file empty before the first login so
+that `ssh` does not create it with the umask's mode. It holds the target,
+the commit and the image's SHA-256 (but not the machine's address), the
+round log, the host key the first login saw (under `DevKey`'s alias, so no
+address), a copy of the console log and the judge's report. A failed
+login's error output is `ssh`'s, which names what it was given: before
+anything is written, the identity file's path, the known-hosts file's and
+the record's, the home directory and every IPv4 or IPv6 address in it are
+replaced by `IDENTITY`, `KNOWN_HOSTS`, `RECORD`, `~` and `MACHINE`, and
+the login's own log and report in the host tools' log directory, which hold
+the same text and the command line, are removed once read. The bytes a
+read-back returned are not kept: payload M is
 made again from its number, so its hash judges the file again, and nothing
 a storage fault returned in its place, another file's blocks with the SSH
 host key among them, is written down. The record stays on the development

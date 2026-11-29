@@ -165,7 +165,8 @@ module Erx
     def read_kept(path) = File.file?(path) ? File.read(path, encoding: Encoding::UTF_8) : nil
 
     # A soak's record directory: made new, readable by its owner alone, refusing one that
-    # already holds files.
+    # already holds files. Its known-hosts file is made empty and owner-only before any
+    # login, since ssh would create it with the umask's mode.
     class Record
       attr_reader :directory
 
@@ -177,6 +178,7 @@ module Erx
         FileUtils.mkdir_p(directory, mode: 0o700)
         File.chmod(0o700, directory)
         @directory = directory
+        File.open(known_hosts, File::WRONLY | File::CREAT | File::EXCL, 0o600) {}
       end
 
       def path(name) = File.join(@directory, name)
@@ -316,9 +318,16 @@ module Erx
     # A login as root over SSH with the development login key, through the host's
     # loopback port that reaches the machine's daemon, each under Erx::Runner with the
     # login deadline. The host key the first login sees is kept in the record's
-    # known-hosts file, and ssh refuses a changed one, which fails that login.
+    # known-hosts file, and ssh refuses a changed one, which fails that login. ssh's
+    # error output names what it was given and where it went (the identity file, the
+    # known-hosts file, the home directory it looked in, the machine's address); each is
+    # replaced by the name of what it was before the outcome leaves the login, so no
+    # record keeps one, and the login's log and report in Erx::Runner's log directory,
+    # which hold the same text and the command line, are removed once read.
     class SshLogin
       OPTIONS = ['-T', '-e', 'none', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=30', '-o', 'LogLevel=ERROR'].freeze
+      # An IPv4 address, or an IPv6 one with its zone: what ssh prints of the machine's.
+      ADDRESS = /\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%[0-9A-Za-z]+)?/n
 
       def initialize(pair:, port:, known_hosts:, runner:)
         DevKey.plain_path(pair.private_path, what: 'the identity file')
@@ -327,6 +336,10 @@ module Erx
         @port = port
         @known_hosts = known_hosts
         @runner = runner
+        # Longest first, so a path is replaced before the home directory it lies under.
+        @names = { pair.private_path => 'IDENTITY', known_hosts => 'KNOWN_HOSTS', File.dirname(known_hosts) => 'RECORD',
+                   ENV.fetch('HOME', '') => '~' }.reject { |word, _| word.length < 2 }
+                                              .sort_by { |word, _| -word.length }.map { |word, name| [word.b, name] }
       end
 
       def call(name:, command:, input:)
@@ -336,21 +349,28 @@ module Erx
           stdout = File.join(work, 'output')
           argv = DevKey.ssh_argv(pair: @pair, port: @port, known_hosts: @known_hosts, options: OPTIONS, command: command)
           begin
-            @runner.run(argv, name: name, deadline: LOGIN_DEADLINE, stdin: stdin, stdout: stdout, output_limit: MAX_OUTPUT)
+            forget(@runner.run(argv, name: name, deadline: LOGIN_DEADLINE, stdin: stdin, stdout: stdout, output_limit: MAX_OUTPUT))
             Outcome.new(state: :succeeded, exit: 0, output: read(stdout), error: nil)
           rescue CommandError => e
             result = e.result
             output = read(stdout)
-            error = read(result.fetch('log'))
+            error = redact(read(result.fetch('log')))
+            forget(result)
             state = Soak.login_state(state: result.fetch('state'), exit: result['exit_status'], output: output, error: error)
             Outcome.new(state: state, exit: result['exit_status'], output: output, error: error)
           rescue Error, SystemCallError => e
-            Outcome.new(state: :host_error, exit: nil, output: nil, error: e.message)
+            Outcome.new(state: :host_error, exit: nil, output: nil, error: redact(e.message))
           end
         end
       end
 
       private
+
+      def redact(text)
+        @names.reduce(text.b) { |kept, (word, name)| kept.gsub(word, name) }.gsub(ADDRESS, 'MACHINE')
+      end
+
+      def forget(result) = FileUtils.rm_f(result.values_at('log', 'report').compact)
 
       def read(path) = File.file?(path) ? File.binread(path, MAX_OUTPUT) || '' : ''
     end
