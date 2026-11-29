@@ -39,7 +39,7 @@ module Erx
     TOP_ROWS = 18
     QUOTED_BYTES = 200
     # Each quote's expected last state at the end, per target: on QEMU the fixture
-    # answers btc with 503 after its first answers (Kiosk::SOAK_ANSWERS).
+    # answers btc with 503 after its first answers (docs/design-platforms.md, "On QEMU").
     QUOTE_STATES = {
       'qemu' => { 'btc' => %w[stale {status,503}], 'eth' => ['fresh', nil], 'spx' => ['fresh', nil] },
       'board' => { 'btc' => ['fresh', nil], 'eth' => ['fresh', nil], 'spx' => ['fresh', nil] }
@@ -48,6 +48,7 @@ module Erx
     STATES = %w[succeeded failed timed_out host_error].freeze
     UNITS = 'KMGTPE'
     RESET = /erx: end reset\r?$/n
+    NOT_REPORTED = '[not reported]'
     # A value /proc prints for a figure with no number (erx_render:value/1).
     GAP = /\A\[(?:partial|unknown|unsupported|error|timeout [0-9]{1,20})\]\z/
 
@@ -100,6 +101,7 @@ module Erx
     # not parse with its name and line.
     def parse(files)
       record = json_object(files.fetch('record.json'), name: 'record.json')
+      raise Refused, "record.json: target is not one of #{QUOTE_STATES.keys.join(', ')}" unless QUOTE_STATES.key?(record['target'])
       logins = files.fetch('logins.jsonl').each_line.with_index(1).map do |line, number|
         login_row(json_object(line, name: "logins.jsonl line #{number}"), name: "logins.jsonl line #{number}")
       end
@@ -122,6 +124,8 @@ module Erx
       raise Refused, "#{name}: login #{row['login'].dump} is not one of #{LOGINS.join(', ')}" unless LOGINS.include?(row['login'])
       raise Refused, "#{name}: state #{row['state'].dump} is not one of #{STATES.join(', ')}" unless STATES.include?(row['state'])
 
+      raise Refused, "#{name}: output is not a String" unless row['output'].nil? || row['output'].is_a?(String)
+      raise Refused, "#{name}: readback is not an object" unless row['readback'].nil? || row['readback'].is_a?(Hash)
       Time.iso8601(row['ended'])
       row
     rescue ArgumentError
@@ -204,7 +208,8 @@ module Erx
 
       state = record[:fields]['state']
       ends = number(record[:fields]['ends'])
-      return [:failed, round, "the dashboard's state is #{state&.value.inspect}"] unless state&.value == 'running'
+      return [:unknown, round, "the dashboard's state is a gap: #{state&.reason}"] if state.nil? || state.value.nil?
+      return [:failed, round, "the dashboard's state is #{state.value}"] unless state.value == 'running'
       return [:unknown, round, "the dashboard's ends is a gap: #{record[:fields]['ends']&.reason}"] if ends.nil?
       return [:failed, round, "the dashboard's ends is #{ends}"] if ends.positive?
 
@@ -322,7 +327,7 @@ module Erx
     def quotes_unknown(evidence) = Check.new(name: 'quotes', status: :unknown, round: nil, at: nil, evidence: escape(evidence))
 
     # The console's lines without their line ends, each bounded, as binary text.
-    def console_lines(console) = console.b.split("\n").map { |line| line.delete_suffix("\r").byteslice(0, 4096) }
+    def console_lines(console) = console.b.split("\n").map { |line| line.delete_suffix("\r") }
 
     # growth: no followed series moves one way between the second quarter and the last.
     def growth_check(inspects)
@@ -366,12 +371,17 @@ module Erx
       return gap('the record is missing') unless record
       return gap(record[:status]) unless record[:fields]
 
-      record[:fields].fetch(name) { gap('[not reported]') }
+      figure = record[:fields].fetch(name) { gap(NOT_REPORTED) }
+      figure.value.nil? || figure.value.is_a?(Integer) ? figure : gap('a count that is not a number')
     end
 
     # :passed, :failed, :unknown or :not_reported, with the evidence, for one series.
     def grown(figures, memory:)
-      return [:not_reported, 'no number in any round'] if figures.none?(&:value)
+      # Not reported only when no round's record holds the figure at all; a series that
+      # is a gap for any other reason in every round, or whose record is missing, is unknown.
+      if figures.none?(&:value)
+        return figures.all? { |figure| figure.reason == NOT_REPORTED } ? [:not_reported, 'no number in any round'] : [:unknown, 'no number in any round']
+      end
 
       second, last = quarters(figures)
       short = [second, last].any? { |quarter| quarter.count(&:value) * 2 < quarter.size }
@@ -435,7 +445,7 @@ module Erx
       sections = sections(output)
       domains = sections.filter_map { |name, text| [name.delete_prefix('domain /proc/domains/'), status_file(text)] if name.start_with?('domain ') }.to_h
       parts = %w[status apps dashboard].to_h { |name| [name.to_sym, status_file(sections[name])] }
-      bad = parts.find { |_, part| part == :unreadable }&.first || domains.find { |_, part| part == :unreadable }&.first&.then { |id| "domain #{id}" }
+      bad = parts.find { |_, part| part == :unreadable }&.first || domains.find { |_, part| part == :unreadable }&.first&.then { |id| "domain /proc/domains/#{id}" }
       Inspect.new(round: login['round'], at: login['ended'], ps: sections['ps'], top: sections['top']&.then { |text| top(text) },
                   **parts.transform_values { |part| part == :unreadable ? nil : part },
                   domains: domains.reject { |_, part| part == :unreadable }.freeze, unreadable: bad && "#{bad} #{quote(sections[bad.to_s])}")

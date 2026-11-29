@@ -98,6 +98,7 @@ class SoakTest < Minitest::Test
       File.binwrite(log, console)
       yield_report = Soak.judge_directory(record.directory, console: log)
       @kept = Dir.children(record.directory).sort
+      @modes = [record.directory, record.path('logins.jsonl')].map { |path| File.stat(path).mode & 0o777 }
       yield_report
     end
   end
@@ -117,6 +118,7 @@ class SoakTest < Minitest::Test
     report = soak
     assert_equal :passed, report.answer, Judge.text(report)
     assert_equal %w[end.json logins.jsonl record.json report.txt], @kept
+    assert_equal [0o700, 0o600], @modes
   end
 
   def test_a_record_directory_that_holds_files_is_refused
@@ -183,9 +185,18 @@ class SoakTest < Minitest::Test
   end
 
   def test_a_count_that_stops_being_reported_is_unknown_and_a_dash_is_no_zero
-    stops = ->(round) { round > 90 ? { mem: 'Mem: 1906M Total, - Free [unknown]' } : {} }
+    stops = ->(round) { round > 90 ? { ets: '[unknown]' } : {} }
     report = soak(&stops)
     assert_equal :unknown, check(report, 'growth').status
+    seeded(:grown, ->(figures, memory:) { figures.count(&:value) * 2 < figures.size ? [:not_reported, 'seeded'] : [:passed, nil] }) do
+      assert_equal :passed, soak(&stops).answer
+    end
+    lost = soak { |round| round > 90 ? { mem: 'Mem: 1906M Total, - Free [unknown]' } : {} }
+    assert_equal :unknown, check(lost, 'growth').status
+    odd = soak { |round| round == 100 ? { ets: '12x' } : {} }
+    assert_equal :passed, check(odd, 'growth').status
+    lost_dashboard = soak { |round| { dashboard: SoakTest.status('state' => 'running', 'ends' => 0), ets: round } }
+    assert_equal :unknown, check(lost_dashboard, 'growth').status, 'a dashboard with no domain is no series not reported'
     assert_equal :incomplete, report.answer
     assert_nil Judge.free_memory('Mem: 1906M Total, - Free [unknown]').value
   end
@@ -271,7 +282,7 @@ class SoakTest < Minitest::Test
 
   def test_a_record_file_that_does_not_parse_is_refused_with_its_line
     error = assert_raises(Judge::Refused) do
-      Judge.parse('record.json' => '{}', 'logins.jsonl' => "{\"round\":1}\n")
+      Judge.parse('record.json' => '{"target":"qemu"}', 'logins.jsonl' => "{\"round\":1}\n")
     end
     assert_match(/logins.jsonl line 1/, error.message)
   end

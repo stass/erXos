@@ -1146,10 +1146,11 @@ module Erx
       require_relative 'lib/erx/soak'
       console = nil
       OptionParser.new { |flags| flags.on('--console FILE', 'The console log of the machine') { |value| console = value } }
-                  .order!(arguments)
+                  .permute!(arguments)
       raise Error, 'usage: tools/erx soak judge RUN [--console FILE]' unless arguments.size == 2 && arguments.first == 'judge'
 
-      directory = arguments.last
+      # RUN names a record under build/soak, or is the path of one kept elsewhere.
+      directory = File.directory?(arguments.last) ? arguments.last : File.join(ROOT, 'build', Soak::DIRECTORY, arguments.last)
       kept = File.join(directory, 'console.log')
       console ||= kept if File.file?(kept)
       report = Soak.judge_directory(directory, console: console)
