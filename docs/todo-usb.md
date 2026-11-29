@@ -280,12 +280,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   Without these paths a device that never enumerates leaves no trace: on the Raspberry
   Pi 4 a dead stick showed only as silence after the PCIe lines and `medium none` at `/media/disk0/status`,
   which a stalled controller, a lost grant or a regression would show the same way.
-* [Low] USB, `erx_domain_lib:devices/0`'s type (`erlang/apps/erx/src/erx_domain_lib.erl:160`,
-  [design-system.md](design-system.md#devices)): both give a device's `role` as `block | net | none`, while
-  `include/erx/device_kinds.h` gives the xHCI kinds the role word `usb`, and other kinds `gpu`, `input`,
-  `line`, `i2c`, `spi`, `rtc` and `configuration`. The `usb` literal below `[devices, C]` ([design-usb.md](design-usb.md#the-root)) reads that
-  role. Unverified which atoms the call returns for those kinds; widen the type and the design's list to the
-  role words the kinds table holds.
 * [Medium] USB, `docs/design-usb.md` ([The TRB ring form](design-usb.md#the-trb-ring-form)): the design names
   neither `complete/2`'s second argument nor `negotiate/2`'s wanted value and answer for the TRB form. `erx_xhci`
   assumes `complete(Dev, events)` and `negotiate(Dev, 0)` answering `{ok, _}`, all in its section "The device NIF's TRB

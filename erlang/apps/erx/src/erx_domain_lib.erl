@@ -56,8 +56,8 @@ notification or a power line's phase, whose caller is the device service.
 
 -include("generated/erx_abi.hrl").
 
--export_type([spec/0, created/0, error/0, cpu_clock/0, configured/0, template/0, apps/0, device/0, pci_place/0,
-              pci_catalogue/0, pci_layout/0]).
+-export_type([spec/0, created/0, error/0, cpu_clock/0, configured/0, template/0, apps/0, device/0, role/0,
+              pci_place/0, pci_catalogue/0, pci_layout/0]).
 
 -type error() :: {error, atom() | {status, integer()}}.
 %% A group's grant (erx_grant_t): its quota_ns, cpuset and slice_us, and its
@@ -158,13 +158,20 @@ other device.
 """.
 -type device() :: #{index := non_neg_integer(), unit := non_neg_integer(),
                     unit_name := binary(),
-                    row := non_neg_integer() | system, role := block | net | none,
+                    row := non_neg_integer() | system, role := role(),
                     compatible := binary() | none,
                     registers := {Address :: non_neg_integer(), Bytes :: pos_integer()} | unknown,
                     ranges := [{Base :: non_neg_integer(), Bytes :: pos_integer()}],
                     lines := [non_neg_integer()], confined := boolean(),
                     holder := pos_integer() | system | none,
                     place := pci_place() | none, setting := erx_abi_layout:erx_pcie_setting() | none}.
+
+-doc """
+A device's role: the role word of its kind's row in include/erx/device_kinds.h,
+which the domain library's boot view gives each driven device, or none for a
+device of no kind.
+""".
+-type role() :: block | net | gpu | input | line | i2c | spi | rtc | usb | configuration | none.
 
 -doc "A PCIe function's place: its host bridge's device row, and its bus, device and function there.".
 -type pci_place() :: {Bridge :: non_neg_integer(), Bus :: 0..255, Device :: 0..31, Function :: 0..7}.

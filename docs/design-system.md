@@ -4078,7 +4078,9 @@ holder's end the window, line, resource and DMA objects are destroyed
 and the record names no holder. `erx_domain_lib:devices/0` returns the
 catalogue with each entry's holder: `{ok, [#{index, unit, row, role,
 holder}]}`, where `row` is a configured row or `system`, `role` is
-`block`, `net` or `none`, and `holder` is a domain id, `system` or
+the role word of the device's kind in `include/erx/device_kinds.h`
+(`block`, `net`, `gpu`, `input`, `line`, `i2c`, `spi`, `rtc`, `usb` or
+`configuration`), or `none` for a device of no kind, and `holder` is a domain id, `system` or
 `none`. The `PHYS` right on contiguous memory goes only to the domain of
 the device the memory is for, and is stripped from every other
 capability to that memory. A device the manifest does not name goes to
