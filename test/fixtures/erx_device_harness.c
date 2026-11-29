@@ -557,6 +557,12 @@ check_open(const char *name, uint64_t block_bytes)
 	spec.line_count = ERX_DEVICE_LINES_MAX + 1;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 
+	/* A peripheral whose clusters sit at a record's regions opens no spec, given or stand-in, until the open binds regions. */
+	spec = spec_of("virtio_pci_blk", 0x9000000);
+	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
+	spec.form = ERX_DEVICE_FORM_STAND_IN;
+	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
+
 	/* No build but a hosted runtime's has a stand-in. */
 	spec = spec_of(name, 0x9000000);
 	spec.form = ERX_DEVICE_FORM_STAND_IN;

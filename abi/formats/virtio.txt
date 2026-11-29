@@ -52,7 +52,7 @@ limit virtio_blk_s_unsupp u8 2
 # The network device (section 5.1): its receive queue is queue 0 and its transmit queue
 # queue 1; each buffer starts with the 12-byte virtio_net_hdr a VERSION_1 device uses
 # (5.1.6), all zero on transmit, since no offload is negotiated. Its configuration space
-# is the registers of peripheral VIRTIO_NET (hw/svd/virtio_mmio/virtio_mmio.svd).
+# is cluster NET_CONFIG (hw/svd/virtio/virtio.svd), which both transports place.
 limit virtio_net_f_mtu u32 3
 limit virtio_net_f_mac u32 5
 limit virtio_net_f_status u32 16
@@ -210,8 +210,8 @@ layout erx_virtio_gpu_mem_entry wire_le 8 16
 # at release/15.1.0 gives it. The driver posts each buffer of its event queue, queue 0, at
 # exactly the size of one erx_virtio_input_event (section 5.8.6.1 asks for at least that),
 # so the device writes one event into each; queue 1 carries status the driver sends, such as keyboard
-# LEDs. Its configuration space is the registers of peripheral VIRTIO_INPUT
-# (hw/svd/virtio_mmio/virtio_mmio.svd), select's values among them: the driver writes
+# LEDs. Its configuration space is cluster INPUT_CONFIG of peripheral VIRTIO_INPUT
+# (hw/svd/virtio/virtio.svd), select's values among them: the driver writes
 # select and subsel, then reads size and the answer (section 5.8.4). An ABS_INFO answer
 # is one struct virtio_input_absinfo, of five 32-bit words, whose first two, min and max,
 # the driver reads. Every value the device writes is untrusted input.

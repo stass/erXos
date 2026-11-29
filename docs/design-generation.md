@@ -238,15 +238,15 @@ as the virtio specification asks of a device's configuration fields (OASIS
 Virtio 1.2, sections 4.2.2.2 and 4.1.3.1).
 
 One file may describe several peripherals. A group of registers several
-peripherals share is written once, as a `cluster` leading one peripheral, and each
-other peripheral copies it with a cluster `derivedFrom="PERIPHERAL.CLUSTER"` as its
-own first element, at the same offset and adding nothing, then declares registers
-of its own. That is CMSIS-SVD's derivation (svd-spec v1.3.9,
+peripherals share is written once, as the `cluster`s of one peripheral, and each
+other peripheral copies them with clusters `derivedFrom="PERIPHERAL.CLUSTER"` as its
+own first elements, in order, each in its own place and adding nothing, then
+declares registers of its own. That is CMSIS-SVD's derivation (svd-spec v1.3.9,
 `doxygen/src/svd_schema.txt`, the cluster element): a derived section copies its
 source, and anything it restates overrides what it inherits; the specification
 defines no merge of a peripheral's register list, so derivation is of a cluster,
 never of a peripheral that then adds registers. The profile has one cluster level,
-no cluster arrays and no derivation from a derived peripheral, and a cluster's
+no cluster arrays and no transport that derives from another, and a cluster's
 registers keep their own names. The copied registers lead both tables at the same
 indices, and the table records the peripheral a kind derives from, so the device NIF
 treats every kind as its transport. The virtio-mmio transport is such a cluster, and

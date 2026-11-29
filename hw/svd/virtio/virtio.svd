@@ -1,0 +1,518 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+     SPDX-License-Identifier: BSD-2-Clause
+
+     virtio's two transports and the configuration of each device type erXos drives,
+     written by erXos from the OASIS Virtual I/O Device (VIRTIO) Version 1.2
+     specification: virtio-mmio version 2 (the non-legacy interface), section 4.2.2
+     "MMIO Device Register Layout", and the PCI transport's structures, section 4.1.4.
+     Only the registers a split-queue driver uses are described; virtio-mmio's
+     shared-memory region registers of 0x0ac..0x0bc, QUEUE_RESET at 0x0c0, the PCI
+     configuration access, shared memory and vendor data capabilities, the common
+     configuration's queue_notify_data and queue_reset at 0x38 and 0x3a, and the legacy
+     interface are not.
+
+     The virtio-mmio transport is cluster TRANSPORT of VIRTIO_MMIO. Each device type's
+     configuration fields its driver uses are one cluster, BLK_CONFIG, NET_CONFIG or
+     INPUT_CONFIG, declared once where it leads its virtio-mmio kind's own elements, at
+     0x100 after that kind's copy of TRANSPORT, each register at its field's width and
+     access, since the driver must access a field at its own width (sections 4.1.3.1 and
+     4.2.2.2). A field a kind does not declare cannot be read or written. The GPU's
+     driver and the console read no configuration field, so their records name
+     VIRTIO_MMIO or VIRTIO_PCI itself.
+
+     The PCI transport is VIRTIO_PCI's clusters COMMON, NOTIFY and ISR, each at the
+     start of the region of its name that the PCIe domain decoded from the function's
+     virtio capabilities (regionFrom, docs/design-virtio-pci.md, "Placing the
+     clusters"); nothing of it is at a fixed offset, so its address block is empty. A
+     PCI kind copies the three, then its device type's configuration cluster, which it
+     places at the device region; so each configuration field has one declaration that
+     both transports place (docs/design-generation.md, "Register inputs").
+
+     ownedByNif marks the registers erx_device writes only in sequences of its own: the
+     device's status and features, a queue's selector, size, vectors, ready bit and
+     doorbell, and the rings' addresses. -->
+<device schemaVersion="1.3">
+  <name>VIRTIO</name><version>1.2</version>
+  <description>virtio over memory-mapped I/O and over a PCI function, and its device types</description>
+  <addressUnitBits>8</addressUnitBits><width>32</width>
+  <peripherals>
+    <peripheral>
+      <name>VIRTIO_MMIO</name><baseAddress>0</baseAddress>
+      <addressBlock><offset>0</offset><size>0x200</size><usage>registers</usage></addressBlock>
+      <registers>
+        <cluster>
+          <name>TRANSPORT</name>
+          <description>The transport registers every device kind shares, 0x000..0x0fc</description>
+          <addressOffset>0</addressOffset>
+          <register>
+            <name>MAGIC</name><ownedByNif>false</ownedByNif>
+            <description>Magic value, 0x74726976 ("virt" in little-endian order)</description>
+            <addressOffset>0x000</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>VERSION</name><ownedByNif>false</ownedByNif>
+            <description>Device version number, 2 for the non-legacy interface</description>
+            <addressOffset>0x004</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DEVICE_ID</name><ownedByNif>false</ownedByNif>
+            <description>Virtio subsystem device ID, 0 for a transport with no device</description>
+            <addressOffset>0x008</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>VENDOR_ID</name><ownedByNif>false</ownedByNif>
+            <description>Virtio subsystem vendor ID</description>
+            <addressOffset>0x00c</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DEVICE_FEATURES</name><ownedByNif>false</ownedByNif>
+            <description>The 32 feature bits of the word DEVICE_FEATURES_SEL selects</description>
+            <addressOffset>0x010</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DEVICE_FEATURES_SEL</name><ownedByNif>true</ownedByNif>
+            <description>Selects the word of the device's feature bits DEVICE_FEATURES shows</description>
+            <addressOffset>0x014</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DRIVER_FEATURES</name><ownedByNif>true</ownedByNif>
+            <description>The 32 feature bits the driver accepts, of the word DRIVER_FEATURES_SEL selects</description>
+            <addressOffset>0x020</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DRIVER_FEATURES_SEL</name><ownedByNif>true</ownedByNif>
+            <description>Selects the word of the driver's feature bits DRIVER_FEATURES writes</description>
+            <addressOffset>0x024</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_SEL</name><ownedByNif>true</ownedByNif>
+            <description>Selects the queue the QUEUE_ registers below address</description>
+            <addressOffset>0x030</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_NUM_MAX</name><ownedByNif>false</ownedByNif>
+            <description>The largest size of the selected queue, 0 when the queue is not available</description>
+            <addressOffset>0x034</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_NUM</name><ownedByNif>true</ownedByNif>
+            <description>The size of the selected queue, a power of two up to QUEUE_NUM_MAX</description>
+            <addressOffset>0x038</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_READY</name><ownedByNif>true</ownedByNif>
+            <description>Whether the device may use the selected queue</description>
+            <addressOffset>0x044</addressOffset><access>read-write</access>
+            <fields><field><name>READY</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_NOTIFY</name><ownedByNif>true</ownedByNif>
+            <description>The doorbell: the index of a queue with new available buffers</description>
+            <addressOffset>0x050</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>INTERRUPT_STATUS</name><ownedByNif>false</ownedByNif>
+            <description>Why the device raised its interrupt</description>
+            <addressOffset>0x060</addressOffset><access>read-only</access>
+            <fields>
+              <field><name>USED_BUFFER</name><description>a queue's used ring changed</description><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>CONFIG_CHANGE</name><description>the configuration space changed</description><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+            </fields>
+          </register>
+          <register>
+            <name>INTERRUPT_ACK</name><ownedByNif>false</ownedByNif>
+            <description>Acknowledges the interrupt causes written as ones</description>
+            <addressOffset>0x064</addressOffset><access>write-only</access>
+            <fields>
+              <field><name>USED_BUFFER</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth><modifiedWriteValues>oneToClear</modifiedWriteValues></field>
+              <field><name>CONFIG_CHANGE</name><bitOffset>1</bitOffset><bitWidth>1</bitWidth><modifiedWriteValues>oneToClear</modifiedWriteValues></field>
+            </fields>
+          </register>
+          <register>
+            <name>STATUS</name><ownedByNif>true</ownedByNif>
+            <description>Device status; writing zero resets the device</description>
+            <addressOffset>0x070</addressOffset><access>read-write</access>
+            <fields>
+              <field><name>ACKNOWLEDGE</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>DRIVER</name><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>DRIVER_OK</name><bitOffset>2</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>FEATURES_OK</name><bitOffset>3</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>DEVICE_NEEDS_RESET</name><bitOffset>6</bitOffset><bitWidth>1</bitWidth><access>read-only</access></field>
+              <field><name>FAILED</name><bitOffset>7</bitOffset><bitWidth>1</bitWidth></field>
+            </fields>
+          </register>
+          <register>
+            <name>QUEUE_DESC_LOW</name><ownedByNif>true</ownedByNif>
+            <description>Low half of the selected queue's descriptor table address</description>
+            <addressOffset>0x080</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DESC_HIGH</name><ownedByNif>true</ownedByNif>
+            <description>High half of the selected queue's descriptor table address</description>
+            <addressOffset>0x084</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DRIVER_LOW</name><ownedByNif>true</ownedByNif>
+            <description>Low half of the selected queue's available ring address</description>
+            <addressOffset>0x090</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DRIVER_HIGH</name><ownedByNif>true</ownedByNif>
+            <description>High half of the selected queue's available ring address</description>
+            <addressOffset>0x094</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DEVICE_LOW</name><ownedByNif>true</ownedByNif>
+            <description>Low half of the selected queue's used ring address</description>
+            <addressOffset>0x0a0</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DEVICE_HIGH</name><ownedByNif>true</ownedByNif>
+            <description>High half of the selected queue's used ring address</description>
+            <addressOffset>0x0a4</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>CONFIG_GENERATION</name><ownedByNif>false</ownedByNif>
+            <description>Changes whenever the configuration space changes</description>
+            <addressOffset>0x0fc</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+        </cluster>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>VIRTIO_BLK</name>
+      <description>The block device (section 5.2): the transport and struct virtio_blk_config (5.2.4)</description>
+      <baseAddress>0</baseAddress>
+      <addressBlock><offset>0</offset><size>0x200</size><usage>registers</usage></addressBlock>
+      <registers>
+        <cluster derivedFrom="VIRTIO_MMIO.TRANSPORT">
+          <name>TRANSPORT</name><description>The virtio-mmio transport</description><addressOffset>0</addressOffset>
+        </cluster>
+        <cluster>
+          <name>BLK_CONFIG</name>
+          <description>The fields of struct virtio_blk_config (5.2.4) the driver uses, at 0x100 on virtio-mmio</description>
+          <addressOffset>0x100</addressOffset>
+          <register>
+            <name>CAPACITY_LOW</name><ownedByNif>false</ownedByNif>
+            <description>Low half of the capacity in 512-byte sectors, a 64-bit field read as two 32-bit words</description>
+            <addressOffset>0x000</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>CAPACITY_HIGH</name><ownedByNif>false</ownedByNif>
+            <description>High half of the capacity in 512-byte sectors</description>
+            <addressOffset>0x004</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+        </cluster>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>VIRTIO_NET</name>
+      <description>The network device (section 5.1): the transport and the fields of struct virtio_net_config (5.1.4) the driver reads</description>
+      <baseAddress>0</baseAddress>
+      <addressBlock><offset>0</offset><size>0x200</size><usage>registers</usage></addressBlock>
+      <registers>
+        <cluster derivedFrom="VIRTIO_MMIO.TRANSPORT">
+          <name>TRANSPORT</name><description>The virtio-mmio transport</description><addressOffset>0</addressOffset>
+        </cluster>
+        <cluster>
+          <name>NET_CONFIG</name>
+          <description>The fields of struct virtio_net_config (5.1.4) the driver uses, at 0x100 on virtio-mmio</description>
+          <addressOffset>0x100</addressOffset>
+          <register>
+            <name>MAC[%s]</name><ownedByNif>false</ownedByNif><size>8</size><dim>6</dim><dimIncrement>1</dimIncrement>
+            <description>The device's MAC address, one byte each, valid when VIRTIO_NET_F_MAC is offered</description>
+            <addressOffset>0x000</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>8</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>LINK_STATUS</name><ownedByNif>false</ownedByNif><size>16</size>
+            <description>The link status, the specification's status field, valid when VIRTIO_NET_F_STATUS is offered</description>
+            <addressOffset>0x006</addressOffset><access>read-only</access>
+            <fields>
+              <field><name>LINK_UP</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>ANNOUNCE</name><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+            </fields>
+          </register>
+          <register>
+            <name>MTU</name><ownedByNif>false</ownedByNif><size>16</size>
+            <description>The largest MTU the driver should use, valid when VIRTIO_NET_F_MTU is offered</description>
+            <addressOffset>0x00a</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+        </cluster>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>VIRTIO_INPUT</name>
+      <description>The input device (section 5.8): the transport and the fields of struct virtio_input_config (5.8.4) the driver uses</description>
+      <baseAddress>0</baseAddress>
+      <addressBlock><offset>0</offset><size>0x200</size><usage>registers</usage></addressBlock>
+      <registers>
+        <cluster derivedFrom="VIRTIO_MMIO.TRANSPORT">
+          <name>TRANSPORT</name><description>The virtio-mmio transport</description><addressOffset>0</addressOffset>
+        </cluster>
+        <cluster>
+          <name>INPUT_CONFIG</name>
+          <description>The fields of struct virtio_input_config (5.8.4) the driver uses, at 0x100 on virtio-mmio</description>
+          <addressOffset>0x100</addressOffset>
+          <register>
+            <name>SELECT</name><ownedByNif>false</ownedByNif><size>8</size>
+            <description>What the configuration answers, with SUBSEL; the driver sets both (5.8.5.1)</description>
+            <addressOffset>0x000</addressOffset><access>read-write</access>
+            <fields>
+              <field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>8</bitWidth>
+                <enumeratedValues>
+                  <enumeratedValue><name>UNSET</name><value>0x00</value></enumeratedValue>
+                  <enumeratedValue><name>ID_NAME</name><value>0x01</value></enumeratedValue>
+                  <enumeratedValue><name>ID_SERIAL</name><value>0x02</value></enumeratedValue>
+                  <enumeratedValue><name>ID_DEVIDS</name><value>0x03</value></enumeratedValue>
+                  <enumeratedValue><name>PROP_BITS</name><value>0x10</value></enumeratedValue>
+                  <enumeratedValue><name>EV_BITS</name><value>0x11</value></enumeratedValue>
+                  <enumeratedValue><name>ABS_INFO</name><value>0x12</value></enumeratedValue>
+                </enumeratedValues>
+              </field>
+            </fields>
+          </register>
+          <register>
+            <name>SUBSEL</name><ownedByNif>false</ownedByNif><size>8</size>
+            <description>The item SELECT asks about, such as an axis's evdev code</description>
+            <addressOffset>0x001</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>8</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>SIZE</name><ownedByNif>false</ownedByNif><size>8</size>
+            <description>The bytes of the answer, 0 when the device has none for SELECT and SUBSEL</description>
+            <addressOffset>0x002</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>8</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>ABS_MIN</name><ownedByNif>false</ownedByNif>
+            <description>An ABS_INFO answer's min, the first word of struct virtio_input_absinfo, signed</description>
+            <addressOffset>0x008</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>ABS_MAX</name><ownedByNif>false</ownedByNif>
+            <description>An ABS_INFO answer's max, signed</description>
+            <addressOffset>0x00c</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+        </cluster>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>VIRTIO_PCI</name>
+      <description>virtio over a PCI function (section 4.1): the common, notify and ISR structures, each in the record's region</description>
+      <baseAddress>0</baseAddress>
+      <addressBlock><offset>0</offset><size>0</size><usage>registers</usage></addressBlock>
+      <registers>
+        <cluster>
+          <name>COMMON</name>
+          <description>struct virtio_pci_common_cfg (4.1.4.3)</description>
+          <addressOffset>0</addressOffset><regionFrom>common</regionFrom>
+          <register>
+            <name>DEVICE_FEATURE_SELECT</name><ownedByNif>true</ownedByNif>
+            <description>Which 32 bits of the device's features DEVICE_FEATURE shows</description>
+            <addressOffset>0x000</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DEVICE_FEATURE</name><ownedByNif>false</ownedByNif>
+            <description>The 32 bits of the device's features DEVICE_FEATURE_SELECT names</description>
+            <addressOffset>0x004</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DRIVER_FEATURE_SELECT</name><ownedByNif>true</ownedByNif>
+            <description>Which 32 bits of the accepted features DRIVER_FEATURE takes</description>
+            <addressOffset>0x008</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DRIVER_FEATURE</name><ownedByNif>true</ownedByNif>
+            <description>The 32 bits of the accepted features DRIVER_FEATURE_SELECT names</description>
+            <addressOffset>0x00c</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>CONFIG_MSIX_VECTOR</name><ownedByNif>true</ownedByNif><size>16</size>
+            <description>The MSI-X table entry configuration changes raise, 0xffff for none; read back after a write</description>
+            <addressOffset>0x010</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>NUM_QUEUES</name><ownedByNif>false</ownedByNif><size>16</size>
+            <description>The most queues the device has</description>
+            <addressOffset>0x012</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>DEVICE_STATUS</name><ownedByNif>true</ownedByNif><size>8</size>
+            <description>The device status; writing 0 resets the device, which reads 0 when done</description>
+            <addressOffset>0x014</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>8</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>CONFIG_GENERATION</name><ownedByNif>false</ownedByNif><size>8</size>
+            <description>Changes whenever the configuration changes</description>
+            <addressOffset>0x015</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>8</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_SELECT</name><ownedByNif>true</ownedByNif><size>16</size>
+            <description>The queue the queue registers below name</description>
+            <addressOffset>0x016</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_SIZE</name><ownedByNif>true</ownedByNif><size>16</size>
+            <description>The selected queue's largest size, 0 for no queue; the driver may write a smaller power of two</description>
+            <addressOffset>0x018</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_MSIX_VECTOR</name><ownedByNif>true</ownedByNif><size>16</size>
+            <description>The MSI-X table entry the selected queue raises, 0xffff for none; read back after a write</description>
+            <addressOffset>0x01a</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_ENABLE</name><ownedByNif>true</ownedByNif><size>16</size>
+            <description>Whether the selected queue is in use; the driver writes 1 last</description>
+            <addressOffset>0x01c</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_NOTIFY_OFF</name><ownedByNif>false</ownedByNif><size>16</size>
+            <description>The selected queue's doorbell, in multiples of the notify region's stride from its start</description>
+            <addressOffset>0x01e</addressOffset><access>read-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DESC_LOW</name><ownedByNif>true</ownedByNif>
+            <description>Low half of the selected queue's descriptor table address</description>
+            <addressOffset>0x020</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DESC_HIGH</name><ownedByNif>true</ownedByNif>
+            <description>High half of the selected queue's descriptor table address</description>
+            <addressOffset>0x024</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DRIVER_LOW</name><ownedByNif>true</ownedByNif>
+            <description>Low half of the selected queue's available ring address</description>
+            <addressOffset>0x028</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DRIVER_HIGH</name><ownedByNif>true</ownedByNif>
+            <description>High half of the selected queue's available ring address</description>
+            <addressOffset>0x02c</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DEVICE_LOW</name><ownedByNif>true</ownedByNif>
+            <description>Low half of the selected queue's used ring address</description>
+            <addressOffset>0x030</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+          <register>
+            <name>QUEUE_DEVICE_HIGH</name><ownedByNif>true</ownedByNif>
+            <description>High half of the selected queue's used ring address</description>
+            <addressOffset>0x034</addressOffset><access>read-write</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field></fields>
+          </register>
+        </cluster>
+        <cluster>
+          <name>NOTIFY</name>
+          <description>The notification structure (4.1.4.4): one doorbell per queue, where the queue's QUEUE_NOTIFY_OFF puts it</description>
+          <addressOffset>0</addressOffset><regionFrom>notify</regionFrom>
+          <register>
+            <name>QUEUE_NOTIFY</name><ownedByNif>true</ownedByNif><size>16</size>
+            <description>A queue's doorbell: the driver writes the queue's index at that queue's element, which the NIF computes</description>
+            <addressOffset>0x000</addressOffset><access>write-only</access>
+            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field></fields>
+          </register>
+        </cluster>
+        <cluster>
+          <name>ISR</name>
+          <description>The ISR status (4.1.4.5)</description>
+          <addressOffset>0</addressOffset><regionFrom>isr</regionFrom>
+          <register>
+            <name>ISR_STATUS</name><ownedByNif>false</ownedByNif><size>8</size>
+            <description>Why the device interrupted; a read clears it</description>
+            <addressOffset>0x000</addressOffset><access>read-only</access><readAction>clear</readAction>
+            <fields>
+              <field><name>QUEUE</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>CONFIG</name><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+            </fields>
+          </register>
+        </cluster>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>VIRTIO_PCI_BLK</name>
+      <description>The block device (section 5.2) over a PCI function: the transport and struct virtio_blk_config, in the device region</description>
+      <baseAddress>0</baseAddress>
+      <addressBlock><offset>0</offset><size>0</size><usage>registers</usage></addressBlock>
+      <registers>
+        <cluster derivedFrom="VIRTIO_PCI.COMMON">
+          <name>COMMON</name><addressOffset>0</addressOffset><regionFrom>common</regionFrom>
+        </cluster>
+        <cluster derivedFrom="VIRTIO_PCI.NOTIFY">
+          <name>NOTIFY</name><addressOffset>0</addressOffset><regionFrom>notify</regionFrom>
+        </cluster>
+        <cluster derivedFrom="VIRTIO_PCI.ISR">
+          <name>ISR</name><addressOffset>0</addressOffset><regionFrom>isr</regionFrom>
+        </cluster>
+        <cluster derivedFrom="VIRTIO_BLK.BLK_CONFIG">
+          <name>BLK_CONFIG</name><addressOffset>0</addressOffset><regionFrom>device</regionFrom>
+        </cluster>
+      </registers>
+    </peripheral>
+    <peripheral>
+      <name>VIRTIO_PCI_NET</name>
+      <description>The network device (section 5.1) over a PCI function: the transport and struct virtio_net_config, in the device region</description>
+      <baseAddress>0</baseAddress>
+      <addressBlock><offset>0</offset><size>0</size><usage>registers</usage></addressBlock>
+      <registers>
+        <cluster derivedFrom="VIRTIO_PCI.COMMON">
+          <name>COMMON</name><addressOffset>0</addressOffset><regionFrom>common</regionFrom>
+        </cluster>
+        <cluster derivedFrom="VIRTIO_PCI.NOTIFY">
+          <name>NOTIFY</name><addressOffset>0</addressOffset><regionFrom>notify</regionFrom>
+        </cluster>
+        <cluster derivedFrom="VIRTIO_PCI.ISR">
+          <name>ISR</name><addressOffset>0</addressOffset><regionFrom>isr</regionFrom>
+        </cluster>
+        <cluster derivedFrom="VIRTIO_NET.NET_CONFIG">
+          <name>NET_CONFIG</name><addressOffset>0</addressOffset><regionFrom>device</regionFrom>
+        </cluster>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

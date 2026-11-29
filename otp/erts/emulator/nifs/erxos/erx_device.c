@@ -317,11 +317,26 @@ lines_distinct(const erx_device_spec_t *spec)
  * and the pages a window's mapping covers. A stand-in has none. Memory is a given device's
  * alone, and whole pages.
  */
+/*
+ * Whether a cluster of the peripheral sits at a region of a PCIe function's record, as
+ * virtio-pci's do (docs/design-virtio-pci.md, "Placing the clusters"). The open does not
+ * bind regions yet, so no spec fits such a peripheral and its open is refused.
+ */
+static bool
+region_placed(const erx_device_peripheral_t *peripheral)
+{
+	for (uint32_t at = 0; at < peripheral->base_count; at++) {
+		if (peripheral->bases[at].region != NULL)
+			return (true);
+	}
+	return (false);
+}
+
 static bool
 spec_fits(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral, erx_device_pages_t *pages)
 {
 	*pages = (erx_device_pages_t){ 0 };
-	if (peripheral == NULL || spec->line_count > ERX_DEVICE_LINES_MAX || !lines_distinct(spec) ||
+	if (peripheral == NULL || region_placed(peripheral) || spec->line_count > ERX_DEVICE_LINES_MAX || !lines_distinct(spec) ||
 	    (spec->form != ERX_DEVICE_FORM_GIVEN && spec->memory_size != 0) || (spec->memory_size & (ERX_PAGE_SIZE - 1)) != 0)
 		return (false);
 	return (spec->form == ERX_DEVICE_FORM_STAND_IN ||

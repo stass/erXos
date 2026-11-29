@@ -42,7 +42,7 @@ erx_device_peripheral_find(const char *name, size_t length)
 /*
  * Whether the peripheral is the one named or derives from it: a kind whose table begins
  * with that peripheral's registers, at their indices there (tools/lib/erx/hardware.rb,
- * derived_cluster).
+ * derived_clusters).
  */
 bool
 erx_device_peripheral_is(const erx_device_peripheral_t *peripheral, const char *name)
@@ -111,6 +111,13 @@ erx_device_space_offset(const erx_device_space_t *space, uint64_t size, bool ind
 #define LIST_NEXT_MASK	UINT64_C(0xff)
 #define LIST_WORD_BYTES	4u
 
+/* Whether the cluster's base is a field of a register at a fixed offset: neither a capability's entry nor a region. */
+static bool
+field_base(const erx_device_base_t *base)
+{
+	return (base->capability == 0 && base->region == NULL);
+}
+
 /* Whether the register at `index` is read before the walk: a base, a count or the list's head comes from it. */
 static bool
 is_source(const erx_device_peripheral_t *peripheral, uint32_t index)
@@ -118,7 +125,7 @@ is_source(const erx_device_peripheral_t *peripheral, uint32_t index)
 	if (peripheral->listed && peripheral->list_reg == index)
 		return (true);
 	for (uint32_t at = 0; at < peripheral->base_count; at++) {
-		if (peripheral->bases[at].capability == 0 && peripheral->bases[at].reg == index)
+		if (field_base(&peripheral->bases[at]) && peripheral->bases[at].reg == index)
 			return (true);
 	}
 	for (uint32_t at = 0; at < peripheral->register_count; at++) {
@@ -138,7 +145,7 @@ take_source(const erx_device_peripheral_t *peripheral, erx_device_layout_t *layo
 	for (uint32_t at = 0; at < peripheral->base_count; at++) {
 		const erx_device_base_t *const base = &peripheral->bases[at];
 
-		if (base->capability == 0 && base->reg == index)
+		if (field_base(base) && base->reg == index)
 			layout->slot[base->first] = word & peripheral->fields[base->field].mask;
 	}
 	for (uint32_t at = 0; at < peripheral->register_count; at++) {

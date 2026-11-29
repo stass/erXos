@@ -14,6 +14,8 @@ class HardwareTest < Minitest::Test
     @root = Dir.mktmpdir('erx-hardware-')
     FileUtils.mkdir_p(File.join(@root, 'hw/svd/pl011'))
     File.binwrite(File.join(@root, 'hw/svd/pl011/pl011.svd'), @source)
+    # The regions a cluster's regionFrom names come from the ABI's PCIe function record.
+    FileUtils.cp_r(File.join(@repository, 'abi'), @root)
   end
 
   def teardown
@@ -177,7 +179,7 @@ class HardwareTest < Minitest::Test
   end
 
   # A transport, as one cluster, and a kind that copies it and adds its own narrow registers:
-  # the shape of hw/svd/virtio_mmio/virtio_mmio.svd, small enough to break one rule at a time.
+  # the shape of hw/svd/virtio/virtio.svd's virtio-mmio kinds, small enough to break one rule at a time.
   KINDS = <<~SVD
     <?xml version="1.0" encoding="UTF-8"?>
     <device schemaVersion="1.3">
@@ -246,11 +248,11 @@ class HardwareTest < Minitest::Test
             '<bitWidth>32</bitWidth></field></fields></register>'
     {
       KINDS.sub('derivedFrom="BASE.TRANSPORT"', 'derivedFrom="NONE.TRANSPORT"') => /no earlier peripheral/,
-      KINDS.sub('derivedFrom="BASE.TRANSPORT"', 'derivedFrom="BASE.OTHER"') => /no leading cluster/,
+      KINDS.sub('derivedFrom="BASE.TRANSPORT"', 'derivedFrom="BASE.OTHER"') => /no cluster its source declares/,
       KINDS.sub('derivedFrom="BASE.TRANSPORT"', 'derivedFrom="TRANSPORT"') => /no earlier peripheral/,
       KINDS.sub('derivedFrom="BASE.TRANSPORT"', 'derivedFrom="KIND.TRANSPORT"') => /no earlier peripheral/,
-      last.call(KINDS.sub("#{derived}\n", ''), '</registers>', "#{derived}</registers>") => /first element/,
-      KINDS.sub('<addressOffset>0</addressOffset></cluster>', '<addressOffset>8</addressOffset></cluster>') => /no leading cluster/,
+      last.call(KINDS.sub("#{derived}\n", ''), '</registers>', "#{derived}</registers>") => /before its peripheral's own elements/,
+      KINDS.sub('<addressOffset>0</addressOffset></cluster>', '<addressOffset>8</addressOffset></cluster>') => /whole table in its places/,
       KINDS.sub('</addressOffset></cluster>', '</addressOffset><register/></cluster>') => /unsupported SVD element/,
       KINDS.sub(%r{</cluster>(\s*</registers>)}) { "</cluster>#{extra}#{Regexp.last_match(1)}" } => /whole table/,
       copy_only => /outside its aligned block/,
@@ -540,7 +542,7 @@ class HardwareTest < Minitest::Test
     table = Erx::Hardware.device_table_header([device])
     assert_match(/\.name = "usbcmd", .*\.owned_by_nif = false, .*\.owned = UINT32_C\(0x38f\), \.base = 1,/, table)
     assert_match(/\.name = "revision", .*\.count = 8, \.stride = 0, .*\.base = 5,/, table)
-    assert_match(/\{ \.name = "protocol", \.reg = 0, \.field = 0, \.capability = 2, \.instances = 8, \.first = 4 \}/, table)
+    assert_match(/\{ \.name = "protocol", \.reg = 0, \.field = 0, \.capability = 2, \.region = NULL, \.instances = 8, \.first = 4 \}/, table)
     assert_match(/\.base_count = 5, \.listed = true, \.list_reg = 5, \.list_field = 25, \.spaces = NULL, \.space_count = 0 \}/, table)
     assert_includes Erx::Hardware.device_types_header([device]), '#define ERX_DEVICE_SLOTS_MAX 12u'
     # A span for each register, and for REVISION and PORTS one in each of the eight protocol instances.
@@ -548,9 +550,117 @@ class HardwareTest < Minitest::Test
     assert_match(/\.name = "portsc", .*\.base = 1, \.counted = true, \.count_register = 2, \.count_field = 4, \.count_plus = 0 \}/, table)
     # The doorbells: MaxSlots + 1, one for each slot and the command ring's.
     assert_match(/\.name = "db", .*\.base = 3, \.counted = true, \.count_register = 2, \.count_field = 2, \.count_plus = 1 \}/, table)
-    assert_match(/\{ \.name = "runtime", \.reg = 7, \.field = 27, \.capability = 0, \.instances = 1, \.first = 1 \}/, table)
+    assert_match(/\{ \.name = "runtime", \.reg = 7, \.field = 27, \.capability = 0, \.region = NULL, \.instances = 1, \.first = 1 \}/, table)
     assert_match(/\.name = "xhci", .*\.bases = erx_device_xhci_bases, \.base_count = 5, /, table)
     assert_includes Erx::Hardware.device_owned_header([device]), "#define ERX_DEVICE_OWNED_XHCI_IMAN\t19u"
+  end
+
+  # The regions a virtio-pci cluster's regionFrom names, as the ABI's PCIe function record gives them.
+  REGIONS = %w[common notify isr device].freeze
+
+  # Two transports and one device type's configuration, declared once and placed by each: the
+  # shape of hw/svd/virtio/virtio.svd, small enough to break one rule at a time.
+  def self.field(name, offset, access, owned: false, size: 32)
+    "<register><name>#{name}</name><ownedByNif>#{owned}</ownedByNif><size>#{size}</size><addressOffset>#{offset}</addressOffset>" \
+      "<access>#{access}</access><fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>#{size}</bitWidth>" \
+      '</field></fields></register>'
+  end
+
+  def self.peripheral(name, size, body)
+    "<peripheral><name>#{name}</name><baseAddress>0</baseAddress><addressBlock><offset>0</offset><size>#{size}</size>" \
+      "<usage>registers</usage></addressBlock><registers>\n#{body}</registers></peripheral>\n"
+  end
+
+  TRANSPORTS = <<~SVD
+    <?xml version="1.0" encoding="UTF-8"?>
+    <device schemaVersion="1.3">
+      <name>T</name><version>1</version><description>t</description>
+      <addressUnitBits>8</addressUnitBits><width>32</width>
+      <peripherals>
+    #{peripheral('MMIO', '0x200', "<cluster><name>TRANSPORT</name><addressOffset>0</addressOffset>#{field('STATUS', 0, 'read-write', owned: true)}</cluster>\n")}
+    #{peripheral('BLK', '0x200', "<cluster derivedFrom=\"MMIO.TRANSPORT\"><name>TRANSPORT</name><addressOffset>0</addressOffset></cluster>\n" \
+                                 "<cluster><name>BLK_CONFIG</name><addressOffset>0x100</addressOffset>#{field('CAPACITY_LOW', 0, 'read-only')}" \
+                                 "#{field('CAPACITY_HIGH', 4, 'read-only')}</cluster>\n")}
+    #{peripheral('PCI', '0', "<cluster><name>COMMON</name><addressOffset>0</addressOffset><regionFrom>common</regionFrom>" \
+                             "#{field('DEVICE_STATUS', 0x14, 'read-write', owned: true, size: 8)}</cluster>\n" \
+                             "<cluster><name>NOTIFY</name><addressOffset>0</addressOffset><regionFrom>notify</regionFrom>" \
+                             "#{field('QUEUE_NOTIFY', 0, 'write-only', owned: true, size: 16)}</cluster>\n")}
+    #{peripheral('PCI_BLK', '0', "<cluster derivedFrom=\"PCI.COMMON\"><name>COMMON</name><addressOffset>0</addressOffset><regionFrom>common</regionFrom></cluster>\n" \
+                                 "<cluster derivedFrom=\"PCI.NOTIFY\"><name>NOTIFY</name><addressOffset>0</addressOffset><regionFrom>notify</regionFrom></cluster>\n" \
+                                 "<cluster derivedFrom=\"BLK.BLK_CONFIG\"><name>BLK_CONFIG</name><addressOffset>0</addressOffset><regionFrom>device</regionFrom></cluster>\n")}
+      </peripherals>
+    </device>
+  SVD
+
+  def test_each_transport_places_the_one_configuration_cluster
+    mmio, blk, pci, pci_blk = Erx::Hardware.parse_peripherals(TRANSPORTS, regions: REGIONS)
+    assert_equal %w[STATUS CAPACITY_LOW CAPACITY_HIGH], blk.registers.map(&:name)
+    assert_equal [0, 0x100, 0x104], blk.registers.map(&:offset)
+    assert_equal [nil, nil, nil], blk.registers.map(&:cluster)
+    assert_equal 'MMIO', blk.derived_from
+    assert_equal pci.registers, pci_blk.registers.first(2)
+    assert_equal 'PCI', pci_blk.derived_from
+    capacity = pci_blk.registers.drop(2)
+    assert_equal blk.registers.drop(1).map { |register| [register.name, register.width, register.access, register.fields] },
+                 capacity.map { |register| [register.name, register.width, register.access, register.fields] }
+    assert_equal [0, 4], capacity.map(&:offset)
+    assert_equal %w[device device], capacity.map { |register| register.cluster.region }
+    assert_equal %w[COMMON NOTIFY BLK_CONFIG], pci_blk.bases.map(&:cluster)
+    table = Erx::Hardware.device_table_header([mmio, blk, pci, pci_blk])
+    assert_match(/\{ \.name = "blk_config", \.reg = 0, \.field = 0, \.capability = 0, \.region = "device",/, table)
+    assert_match(/\.name = "capacity_low", .*\.offset = 0, .*\.base = 3,/, table)
+    assert_match(/\.name = "pci_blk", .*\.derived_from = "pci"/, table)
+    assert_includes Erx::Hardware.device_header(pci_blk), "its base is the start of the record's region device. */"
+  end
+
+  # Each rule of a region's cluster and of a copy's placement, broken once.
+  def test_a_region_or_a_copy_outside_the_profile_is_refused
+    config = '<cluster derivedFrom="BLK.BLK_CONFIG"><name>BLK_CONFIG</name><addressOffset>0</addressOffset><regionFrom>device</regionFrom></cluster>'
+    common = '<cluster derivedFrom="PCI.COMMON"><name>COMMON</name><addressOffset>0</addressOffset><regionFrom>common</regionFrom></cluster>'
+    again = HardwareTest.field('CAPACITY_LOW', 8, 'read-only')
+    {
+      # A region the ABI's record does not name, a second placement, and a region's cluster off its start.
+      TRANSPORTS.sub('<regionFrom>notify</regionFrom>', '<regionFrom>doorbell</regionFrom>') => /names no region of erx_pcie_function: "doorbell"/,
+      TRANSPORTS.sub('<regionFrom>common</regionFrom>', '<regionFrom>common</regionFrom><baseFrom>X.Y</baseFrom>') => /one of baseFrom, capabilityId and regionFrom/,
+      TRANSPORTS.sub('<addressOffset>0x100</addressOffset>', '<addressOffset>0x100</addressOffset><regionFrom>device</regionFrom>') => /movable cluster sits at offset 0/,
+      TRANSPORTS.sub('<regionFrom>notify</regionFrom>', '<regionFrom>common</regionFrom>') => /regions take one cluster each/,
+      # A copy that restates a register, renames its source, or places a transport's cluster outside its own region.
+      TRANSPORTS.sub(config, config.sub('</cluster>', "#{again}</cluster>")) => /unsupported SVD element/,
+      TRANSPORTS.sub(config, config.sub('<name>BLK_CONFIG</name>', '<name>BLK</name>')) => /keeps its source's name/,
+      TRANSPORTS.sub(common, common.sub('<regionFrom>common</regionFrom>', '<regionFrom>isr</regionFrom>')) => /whole table in its places/,
+      TRANSPORTS.sub(common, common.sub('<regionFrom>common</regionFrom>', '')) => /whole table in its places/,
+      TRANSPORTS.sub(config, config.sub('BLK.BLK_CONFIG', 'BLK.TRANSPORT')) => /names no cluster its source declares/,
+      # A configuration field duplicated: declared again beside its copy, or copied twice.
+      TRANSPORTS.sub("#{config}\n", "#{config}\n<cluster><name>EXTRA</name><addressOffset>0</addressOffset>" \
+                     "<regionFrom>isr</regionFrom>#{again}</cluster>\n") => /register names collide/,
+      TRANSPORTS.sub("#{config}\n", "#{config}\n#{config}\n") => /one configuration cluster after its transport/,
+      TRANSPORTS.sub("#{common}\n", '') => /whole table in its places/,
+      # A transport that is itself a kind, a configuration copied from a transport, and a cluster name declared twice.
+      TRANSPORTS.sub(/<cluster derivedFrom="PCI\.COMMON">.*?<\/cluster>\n<cluster derivedFrom="PCI\.NOTIFY">.*?<\/cluster>\n/m, '') => /transport from a derived peripheral/,
+      TRANSPORTS.sub(config, config.sub('BLK.BLK_CONFIG">', 'MMIO.TRANSPORT">').sub('<name>BLK_CONFIG</name>', '<name>TRANSPORT</name>')) => /from another kind, not from a transport/,
+      TRANSPORTS.sub("BLK_CONFIG</name><addressOffset>0x100</addressOffset>", "BLK_CONFIG</name><addressOffset>0x100</addressOffset>#{again}</cluster><cluster><name>BLK_CONFIG</name><addressOffset>0x180</addressOffset>") => /cluster names collide/
+    }.each_with_index do |(bytes, reason), index|
+      refute_equal TRANSPORTS, bytes, "case #{index} changed nothing"
+      error = assert_raises(Erx::Error, "case #{index}") { Erx::Hardware.parse_peripherals(bytes, regions: REGIONS) }
+      assert_match reason, error.message, "case #{index}"
+    end
+  end
+
+  # The tree's virtio source: each device type's configuration fields have one declaration,
+  # and the PCI kinds have them by the mmio kinds' names and widths, at the device region.
+  def test_the_virtio_source_declares_each_configuration_once
+    devices = Erx::Hardware.devices(root: @repository).to_h { |device| [device.name, device] }
+    shape = ->(registers) { registers.map { |register| [register.name, register.width, register.access] } }
+    { 'VIRTIO_BLK' => 'VIRTIO_PCI_BLK', 'VIRTIO_NET' => 'VIRTIO_PCI_NET' }.each do |mmio, pci|
+      config = devices.fetch(mmio).registers.drop(devices.fetch('VIRTIO_MMIO').registers.size)
+      placed = devices.fetch(pci).registers.drop(devices.fetch('VIRTIO_PCI').registers.size)
+      assert_equal shape.call(config), shape.call(placed), pci
+      assert(config.all? { |register| register.cluster.nil? && register.offset >= 0x100 }, mmio)
+      assert(placed.all? { |register| register.cluster.region == 'device' && register.offset < 0x100 }, pci)
+      assert_equal 'VIRTIO_PCI', devices.fetch(pci).derived_from
+    end
+    assert_equal %w[common notify isr], devices.fetch('VIRTIO_PCI').bases.map(&:region)
+    assert_equal REGIONS, Erx::Hardware.region_names(root: @repository)
   end
 
   # Each rule of a movable cluster, an array's count, a field's mark and mixed write semantics, broken once.
@@ -584,7 +694,7 @@ class HardwareTest < Minitest::Test
       source.sub('<capabilityId>2</capabilityId>', '<capabilityId>0</capabilityId>') => /1\.\.255/,
       source.sub("      <capabilitiesFrom>HCCPARAMS1.XECP</capabilitiesFrom>\n", '') => /needs its peripheral's capabilitiesFrom/,
       source.sub('<capabilitiesFrom>HCCPARAMS1.XECP<', '<capabilitiesFrom>HCCPARAMS1.NONE<') => /capabilitiesFrom names no readable field/,
-      source.sub('<capabilityId>1</capabilityId>', "<capabilityId>1</capabilityId><baseFrom>DBOFF.OFFSET</baseFrom>") => /baseFrom or capabilityId, not both/,
+      source.sub('<capabilityId>1</capabilityId>', "<capabilityId>1</capabilityId><baseFrom>DBOFF.OFFSET</baseFrom>") => /one of baseFrom, capabilityId and regionFrom/,
       source.sub('<dim>8</dim>', '<dim>8</dim><dimIncrement>0x10</dimIncrement>') => /no dimIncrement/,
       source.sub('<name>PROTOCOL[%s]</name>', '<name>PROTOCOL</name>') => /capability cluster NAME\[%s\]/,
       source.sub('<name>LEGACY</name>', '<name>LEGACY[%s]</name><dim>2</dim>').sub('<capabilityId>1</capabilityId>', '') => /capability cluster NAME\[%s\]/,

@@ -17,6 +17,8 @@ require_relative '../../test/fixtures/sysreg_fixture'
 module Erx
   module HostMetadataFuzz
     TARGETS = %w[tlc roster origin attribution dependencies svd toolchain arch_terms sysreg_specification sysreg_source].freeze
+    # The regions a cluster's regionFrom may name, read once from the repository's ABI.
+    SVD_REGIONS = Hardware.region_names(root: File.expand_path('../..', __dir__))
     module_function
 
     def mutate(bytes, random:)
@@ -48,7 +50,7 @@ module Erx
         'roster' => JSON.generate('version' => 1, 'entries' => [entry]),
         'origin' => JSON.generate(origin), 'attribution' => "/* SPDX-License-Identifier: MIT OR BSD-2-Clause */\n",
         'dependencies' => JSON.generate('version' => 1, 'sources' => [source]),
-        'svd' => File.binread(File.expand_path('../../hw/svd/virtio_mmio/virtio_mmio.svd', __dir__)),
+        'svd' => File.binread(File.expand_path('../../hw/svd/virtio/virtio.svd', __dir__)),
         'toolchain' => JSON.generate(toolchain), 'arch_terms' => "word EL1\nprefix ICC_\ncase-sensitive word SVC\ninstruction svc\n",
         'sysreg_specification' => File.binread(File.expand_path('../../hw/sysreg/aarch64.json', __dir__)),
         'sysreg_source' => JSON.generate([SysregFixture.record]) }.freeze
@@ -74,7 +76,7 @@ module Erx
       when 'dependencies'
         DependencySchema.parse(bytes)
       when 'svd'
-        Hardware.parse_peripherals(bytes).map { |device| Hardware.device_header(device) }
+        Hardware.parse_peripherals(bytes, regions: SVD_REGIONS).map { |device| Hardware.device_header(device) }
       when 'toolchain'
         File.binwrite(File.join(root, 'profile.json'), bytes)
         ToolchainProvenance.registry(profile: File.join(root, 'profile.json'), installation: root)

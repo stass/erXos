@@ -7,6 +7,7 @@ require 'digest'
 require_relative 'json_input'
 require_relative 'bounded_file'
 require_relative 'generation_plan'
+require_relative 'abi'
 
 module Erx
   module Hardware
@@ -31,25 +32,36 @@ module Erx
     end
     # A field of a register at a fixed offset of the same peripheral, by their SVD names.
     FieldRef = Data.define(:register, :field)
-    # A cluster whose base the device reports: its name, and where the base comes from, either
-    # `from`, the field whose value in place is the cluster's offset in the window, or
+    # A cluster whose base the device or its record reports: its name, and where the base comes
+    # from, one of `from`, the field whose value in place is the cluster's offset in the window,
     # `capability`, the ID of the extended capability whose entry the device NIF's walk of the
-    # peripheral's list finds it at. `instances` is 1, or for an array cluster the most entries
-    # with that ID it binds, each instance at its own entry.
-    Movable = Data.define(:cluster, :from, :capability, :instances) do
+    # peripheral's list finds it at, or `region`, the name of the record's region the cluster
+    # sits at the start of. `instances` is 1, or for an array cluster the most entries with that
+    # ID it binds, each instance at its own entry.
+    Movable = Data.define(:cluster, :from, :capability, :region, :instances) do
       # What decides where the cluster lies: clusters at one field's base share it, and a
-      # capability's cluster is placed alone.
+      # capability's or a region's cluster is placed alone.
       def place = from || cluster
     end
-    # derived_from names the peripheral whose leading cluster this one's registers begin with;
-    # leading is this one's own leading cluster, its name, offset and register count, or nil;
-    # capabilities is the field that gives the head of its extended-capability list, or nil.
-    # spaces are its configuration spaces (Space), empty for a peripheral of registers alone.
-    Device = Struct.new(:name, :size, :registers, :derived_from, :leading, :capabilities, :spaces, keyword_init: true) do
+    # A cluster a peripheral declares itself, which a later peripheral may copy: its name, its
+    # offset in the block (0 for a movable cluster), its Movable or nil for a cluster at a fixed
+    # offset, and its registers as this peripheral has them.
+    Cluster = Data.define(:name, :offset, :movable, :registers)
+    # derived_from names the peripheral, its transport, whose clusters this one's registers
+    # begin with, or nil; clusters are the clusters it declares itself, in order, which later
+    # peripherals may copy; capabilities is the field that gives the head of its
+    # extended-capability list, or nil. spaces are its configuration spaces (Space), empty for a
+    # peripheral of registers alone.
+    Device = Struct.new(:name, :size, :registers, :derived_from, :clusters, :capabilities, :spaces, keyword_init: true) do
       # Each movable cluster of the device once, in the order its registers first appear.
       def bases = registers.filter_map(&:cluster).uniq
     end
-    Leading = Data.define(:name, :offset, :count)
+    # The layout of the PCIe function record whose fields of type REGION_TYPE are the regions a
+    # cluster's regionFrom names, each field REGION_PREFIX and the region's name
+    # (abi/formats/pcie.txt; docs/design-virtio-pci.md, "Regions").
+    REGION_LAYOUT = 'erx_pcie_function'
+    REGION_TYPE = 'erx_pcie_region'
+    REGION_PREFIX = 'virtio_'
     # A configuration space, the erXos extension for a PCIe bridge's configuration window
     # (docs/design-generation.md, "Register inputs"): `count` blocks of `size` bytes, one
     # function's configuration space each, one after another from `offset`. The device NIF
@@ -205,16 +217,17 @@ module Erx
     end
 
     # The one peripheral of an SVD file that describes one, as most do.
-    def parse_svd(bytes)
-      devices = parse_peripherals(bytes)
+    def parse_svd(bytes, regions: [])
+      devices = parse_peripherals(bytes, regions: regions)
       raise Error, 'SVD input describes more than one peripheral' unless devices.size == 1
 
       devices.first
     end
 
     # Every peripheral of one SVD file, in order. A peripheral's registers are its own, and
-    # those of a cluster it derives from an earlier peripheral of the file (see derived_cluster).
-    def parse_peripherals(bytes)
+    # those of the clusters it copies from earlier peripherals of the file (see derived_clusters).
+    # regions are the names a cluster's regionFrom may name, region_names's.
+    def parse_peripherals(bytes, regions: [])
       root = xml(bytes)
       raise Error, 'SVD root must be device' unless root.name == 'device'
       raise Error, 'unsupported SVD schema version' unless root.attributes['schemaVersion'] == '1.3'
@@ -227,11 +240,11 @@ module Erx
         raise Error, "SVD input profile requires 1..#{PERIPHERALS_MAX} peripherals"
       end
       peripherals.children.each_with_object([]) do |node, parsed|
-        parsed << parse_peripheral(node, default_width: default_width, earlier: parsed)
+        parsed << parse_peripheral(node, default_width: default_width, earlier: parsed, regions: regions)
       end.freeze
     end
 
-    def parse_peripheral(peripheral, default_width:, earlier:)
+    def parse_peripheral(peripheral, default_width:, earlier:, regions:)
       known_elements(peripheral, allowed: %w[name description baseAddress addressBlock capabilitiesFrom registers
                                              configurationSpace])
       raise Error, 'SVD peripheral base must be relative zero' unless number(text(peripheral, 'baseAddress')) == 0
@@ -247,13 +260,12 @@ module Erx
 
       known_elements(registers, allowed: %w[register cluster])
       parsed = peripheral_registers(registers.children, default_width: default_width, block_size: size, earlier: earlier,
-                                                        enumerations: peripheral_enumerations(registers))
+                                                        enumerations: peripheral_enumerations(registers), regions: regions)
       list = parsed.list
       raise Error, 'SVD requires 1..4096 registers' unless list.size.between?(1, 4096)
       names = list.map { |register| register.name.downcase }
       raise Error, 'SVD register names collide' unless names.uniq == names
       fixed = list.reject(&:cluster)
-      raise Error, 'SVD peripheral requires a register at a fixed offset' if fixed.empty?
 
       # Registers at fixed offsets share the block; movable clusters' share the base they are
       # reported at, and where that falls is the device NIF's to check against the window at open.
@@ -261,6 +273,8 @@ module Erx
       unless clusters.map(&:cluster).uniq.size == clusters.size && clusters.size < 256
         raise Error, 'SVD movable clusters need distinct names, fewer than 256'
       end
+      placed = clusters.filter_map(&:region)
+      raise Error, 'SVD regions take one cluster each' unless placed.uniq == placed
       list_head = text(peripheral, 'capabilitiesFrom', default: '')
       capabilities = list_head.empty? ? nil : field_reference(list_head)
       check_capabilities(clusters, capabilities)
@@ -270,7 +284,7 @@ module Erx
         end
       end
       # Every fixed register, a copied one included, lies inside this peripheral's own block.
-      raise Error, 'SVD register is outside its aligned block' if element_ranges(fixed).map(&:end).max > size
+      raise Error, 'SVD register is outside its aligned block' if element_ranges(fixed).any? { |range| range.end > size }
       check_spaces(spaces, ranges: element_ranges(fixed), names: names)
       check_references(list, fixed, capabilities)
       # Field lists and shared enumerations multiply what the file spells out; this bounds
@@ -280,7 +294,7 @@ module Erx
       end
 
       Device.new(name: identifier(text(peripheral, 'name')), size: size, registers: list.freeze,
-                 derived_from: parsed.derived_from, leading: parsed.leading,
+                 derived_from: parsed.derived_from, clusters: parsed.clusters,
                  capabilities: capabilities, spaces: spaces).freeze.then do |device|
         validate_symbols(device)
         device
@@ -325,77 +339,87 @@ module Erx
 
       check_spaces(spaces, ranges: [], names: [])
       Device.new(name: identifier(text(peripheral, 'name')), size: size, registers: [].freeze, derived_from: nil,
-                 leading: nil, capabilities: nil, spaces: spaces).freeze.then do |device|
+                 clusters: [].freeze, capabilities: nil, spaces: spaces).freeze.then do |device|
         validate_symbols(device)
         device
       end
     end
 
     # What a peripheral's register list holds: its registers in order, a cluster's flattened in
-    # its place under their own names; the peripheral whose cluster it copies, or nil; and its
-    # own leading cluster, which a later peripheral may copy, or nil.
-    Registers = Data.define(:list, :derived_from, :leading)
+    # its place under their own names; its transport, the peripheral whose clusters it copies
+    # first, or nil; and the clusters it declares itself, which later peripherals may copy.
+    Registers = Data.define(:list, :derived_from, :clusters)
 
-    # Only the first element may be a derived cluster or the leading cluster a later
-    # peripheral copies; the rest are registers and plain clusters.
-    def peripheral_registers(nodes, default_width:, block_size:, earlier:, enumerations:)
+    # A peripheral's copies come first (derived_clusters); the rest are its own registers and
+    # clusters.
+    def peripheral_registers(nodes, default_width:, block_size:, earlier:, enumerations:, regions:)
       raise Error, 'SVD requires 1..4096 registers' if nodes.empty?
 
-      head, *rest = nodes
+      copies = nodes.take_while { |node| node.attributes.key?('derivedFrom') }
+      own = nodes.drop(copies.size)
+      if own.any? { |node| node.attributes.key?('derivedFrom') }
+        raise Error, "an SVD derived cluster comes before its peripheral's own elements"
+      end
       shape = { default_width: default_width, block_size: block_size, enumerations: enumerations }
-      tail = rest.flat_map do |node|
-        raise Error, "an SVD derived cluster must be its peripheral's first element" if node.attributes.key?('derivedFrom')
-
-        element_registers(node, **shape)
+      elements = own.map do |node|
+        node.name == 'cluster' ? parse_cluster(node, regions: regions, **shape) : parse_register(node, **shape)
       end
-      case head
-      in { name: 'cluster', attributes: } if attributes.key?('derivedFrom')
-        source, copied = derived_cluster(head, earlier: earlier)
-        Registers.new(list: copied + tail, derived_from: source, leading: nil)
-      in { name: 'cluster' }
-        members = cluster_registers(head, **shape)
-        leading = Leading.new(name: text(head, 'name'), offset: number(text(head, 'addressOffset')), count: members.size)
-        Registers.new(list: members + tail, derived_from: nil, leading: leading)
-      else
-        Registers.new(list: element_registers(head, **shape) + tail, derived_from: nil, leading: nil)
-      end
-    end
-
-    def element_registers(node, **shape)
-      return cluster_registers(node, **shape) if node.name == 'cluster'
-
-      [parse_register(node, **shape)]
+      clusters = elements.grep(Cluster).freeze
+      raise Error, 'SVD cluster names collide' unless clusters.map(&:name).uniq.size == clusters.size
+      transport, copied = derived_clusters(copies, earlier: earlier, block_size: block_size, regions: regions)
+      list = copied + elements.flat_map { |element| element.is_a?(Cluster) ? element.registers : [element] }
+      Registers.new(list: list, derived_from: transport, clusters: clusters)
     end
 
     # A cluster of the profile: one level, its registers at offsets from its own. A cluster
-    # whose base the device reports is movable, and sits at offset 0 with its registers at
-    # offsets from that base, within MOVABLE_SPAN_MAX. Its base comes from one of two erXos
-    # extensions. baseFrom, as xHCI's operational, runtime and doorbell registers have it (xHCI
-    # 1.2, 5.3.1, 5.3.7 and 5.3.8, pp. 381-388), names REGISTER.FIELD, a field of a register at
-    # a fixed offset whose bits in place are the cluster's byte offset in the window;
-    # capabilityId, as xHCI's legacy support and supported protocol capabilities have it (7,
-    # p. 517), is the ID of the extended capability whose entry the cluster lies at. A
-    # capability's cluster may be an array, NAME[%s] with a dim and no dimIncrement: one
-    # instance for each entry with that ID, up to dim, each at its own entry. check_references
-    # resolves the names (docs/design-usb.md, "Registers at offsets the controller reports").
-    def cluster_registers(node, block_size:, **shape)
-      known_elements(node, allowed: %w[name description addressOffset baseFrom capabilityId dim dimIncrement register])
-      from = text(node, 'baseFrom', default: '')
-      capability = text(node, 'capabilityId', default: '')
+    # whose base the device or its record reports is movable, and sits at offset 0 with its
+    # registers at offsets from that base, within MOVABLE_SPAN_MAX. Its base comes from one of
+    # three erXos extensions. baseFrom, as xHCI's operational, runtime and doorbell registers
+    # have it (xHCI 1.2, 5.3.1, 5.3.7 and 5.3.8, pp. 381-388), names REGISTER.FIELD, a field of
+    # a register at a fixed offset whose bits in place are the cluster's byte offset in the
+    # window; capabilityId, as xHCI's legacy support and supported protocol capabilities have it
+    # (7, p. 517), is the ID of the extended capability whose entry the cluster lies at; and
+    # regionFrom, as virtio-pci's structures have it (virtio 1.2, 4.1.4), names the region of
+    # the PCIe function's record the cluster sits at the start of (region_of). A capability's
+    # cluster may be an array, NAME[%s] with a dim and no dimIncrement: one instance for each
+    # entry with that ID, up to dim, each at its own entry. check_references resolves the names
+    # (docs/design-usb.md, "Registers at offsets the controller reports").
+    def parse_cluster(node, block_size:, regions:, **shape)
+      known_elements(node, allowed: %w[name description addressOffset baseFrom capabilityId regionFrom dim dimIncrement
+                                       register])
+      from, capability, region = %w[baseFrom capabilityId regionFrom].map { |mark| text(node, mark, default: '') }
       base = number(text(node, 'addressOffset'), maximum: block_size)
       members = children(node, 'register')
       raise Error, 'SVD cluster requires registers' if members.empty?
-      raise Error, 'an SVD cluster takes baseFrom or capabilityId, not both' unless from.empty? || capability.empty?
+      unless [from, capability, region].count { |mark| !mark.empty? } <= 1
+        raise Error, 'an SVD cluster takes one of baseFrom, capabilityId and regionFrom, not two'
+      end
       raise Error, 'an SVD cluster takes no dimIncrement: an array cluster\'s instances lie at their own entries' if child(node, 'dimIncrement', required: false)
       name, instances = cluster_shape(node, capability: !capability.empty?)
-      if from.empty? && capability.empty?
-        return members.map { |member| parse_register(member, block_size: block_size, base: base, **shape) }
+      movable = region_of(node, name: name, regions: regions)
+      if movable.nil? && from.empty? && capability.empty?
+        registers = members.map { |member| parse_register(member, block_size: block_size, base: base, **shape) }
+        return Cluster.new(name: name, offset: base, movable: nil, registers: registers.freeze)
       end
       raise Error, 'an SVD movable cluster sits at offset 0' unless base.zero?
 
-      movable = Movable.new(cluster: name, from: from.empty? ? nil : field_reference(from),
-                            capability: capability.empty? ? nil : number(capability), instances: instances)
-      members.map { |member| parse_register(member, block_size: MOVABLE_SPAN_MAX, movable: movable, **shape) }
+      movable ||= Movable.new(cluster: name, from: from.empty? ? nil : field_reference(from),
+                              capability: capability.empty? ? nil : number(capability), region: nil,
+                              instances: instances)
+      registers = members.map { |member| parse_register(member, block_size: MOVABLE_SPAN_MAX, movable: movable, **shape) }
+      Cluster.new(name: name, offset: 0, movable: movable, registers: registers.freeze)
+    end
+
+    # The Movable of a cluster whose regionFrom names the region of the PCIe function's record
+    # it sits at the start of, its base and its window the region's, or nil for a cluster
+    # without one. The names are region_names's, so the set is closed and has one source
+    # (docs/design-virtio-pci.md, "Placing the clusters").
+    def region_of(node, name:, regions:)
+      region = text(node, 'regionFrom', default: '')
+      return nil if region.empty?
+      raise Error, "SVD regionFrom names no region of #{REGION_LAYOUT}: #{region.inspect}" unless regions.include?(region)
+
+      Movable.new(cluster: name, from: nil, capability: nil, region: region, instances: 1)
     end
 
     # A cluster's name and its instances: one, or for NAME[%s] with a dim, which only a
@@ -477,29 +501,69 @@ module Erx
       end.freeze
     end
 
-    # A cluster derivedFrom "PERIPHERAL.CLUSTER" copies that cluster whole, as CMSIS-SVD's
-    # derivation copies a section, and adds nothing: elements a derived section restates
-    # override what it inherits, and the specification defines no merge of a register list
-    # (svd-spec v1.3.9, doxygen/src/svd_schema.txt, cluster and peripheral derivedFrom). The
-    # cluster it names leads an earlier peripheral of the file, derives from none and is that
-    # peripheral's whole register list, and the copy is the first element of its own
-    # peripheral at the same offset, so every register of the source keeps its index in the
-    # copy's table, which the device NIF relies on for the registers it owns.
-    def derived_cluster(node, earlier:)
-      known_elements(node, allowed: %w[name description addressOffset])
-      identifier(text(node, 'name'))
+    # The clusters a kind copies, each derivedFrom "PERIPHERAL.CLUSTER", a cluster an earlier
+    # peripheral of the file declares itself. CMSIS-SVD's derivation copies a section, and what
+    # a copy restates overrides what it inherits; the specification defines no merge of a
+    # register list (svd-spec v1.3.9, doxygen/src/svd_schema.txt, cluster and peripheral
+    # derivedFrom), so a copy restates its placement alone, an addressOffset or a regionFrom.
+    # The first copies are its transport's: every cluster of a peripheral that derives from
+    # none, in order and each in its own place, so that every register of the transport keeps
+    # its index and place in the kind's table, which the device NIF relies on for the registers
+    # it owns. After them a kind may copy one cluster more, its device type's configuration,
+    # declared once by another peripheral, and place it where its own transport puts the
+    # configuration (docs/design-generation.md, "Register inputs"). Answers the transport's
+    # name, or nil for a peripheral that copies nothing, and the registers copied.
+    def derived_clusters(nodes, earlier:, block_size:, regions:)
+      return [nil, []] if nodes.empty?
+
+      copies = nodes.map { |node| derived_cluster(node, earlier: earlier, block_size: block_size, regions: regions) }
+      transport = copies.first.source
+      ours = copies.take_while { |copy| copy.source.equal?(transport) }
+      configuration = copies.drop(ours.size)
+      raise Error, 'SVD cluster derives its transport from a derived peripheral' unless transport.derived_from.nil?
+      unless ours.flat_map(&:registers) == transport.registers
+        raise Error, "SVD derived clusters are not their transport's whole table in its places"
+      end
+      raise Error, 'an SVD kind copies one configuration cluster after its transport' if configuration.size > 1
+      # A device type's configuration is declared by a kind, a peripheral that has a transport.
+      if configuration.any? { |copy| copy.source.derived_from.nil? }
+        raise Error, 'an SVD kind copies its configuration from another kind, not from a transport'
+      end
+
+      [transport.name, copies.flat_map(&:registers).freeze]
+    end
+
+    # One copy: the peripheral it copies from, and the cluster's registers in the place the
+    # copy restates.
+    Copy = Data.define(:source, :registers)
+
+    # The Copy one node makes, its registers in the place the
+    # copy restates, at an offset of the block or at the start of a region. Only a cluster at a
+    # fixed offset or at a region is copied, so a register's offset from its cluster is all
+    # that places it.
+    def derived_cluster(node, earlier:, block_size:, regions:)
+      known_elements(node, allowed: %w[name description addressOffset regionFrom])
       path = node.attributes.fetch('derivedFrom').split('.', -1)
       source = earlier.find { |device| device.name == path.first } if path.size == 2
       raise Error, 'SVD cluster derives from no earlier peripheral' if source.nil?
-      raise Error, 'SVD cluster derives from a derived peripheral' unless source.derived_from.nil?
 
-      leading = source.leading
-      unless leading&.name == path.last && leading.offset == number(text(node, 'addressOffset'))
-        raise Error, 'SVD derived cluster names no leading cluster at its offset'
+      cluster = source.clusters.find { |candidate| candidate.name == path.last }
+      raise Error, 'SVD derived cluster names no cluster its source declares' if cluster.nil?
+      raise Error, "an SVD derived cluster keeps its source's name" unless text(node, 'name') == cluster.name
+      unless cluster.movable.nil? || cluster.movable.region
+        raise Error, 'an SVD derived cluster copies a cluster at a fixed offset or a region'
       end
-      raise Error, "SVD derived cluster is not its source peripheral's whole table" unless leading.count == source.registers.size
+      offset = number(text(node, 'addressOffset'), maximum: block_size)
+      movable = region_of(node, name: cluster.name, regions: regions)
+      raise Error, 'an SVD movable cluster sits at offset 0' unless movable.nil? || offset.zero?
 
-      [source.name, source.registers.first(leading.count)]
+      registers = cluster.registers.map do |register|
+        place = offset + register.offset - cluster.offset
+        raise Error, 'SVD register is outside its aligned block' unless (place % (register.width / 8)).zero?
+
+        Register.new(**register.to_h.merge(offset: place, cluster: movable)).freeze
+      end
+      Copy.new(source: source, registers: registers.freeze)
     end
 
     # The byte range of each register, one for each element of an array, in address order.
@@ -820,6 +884,7 @@ module Erx
     # Where a movable cluster's base comes from, in words for the generated comments.
     def base_words(movable)
       return "whose base #{movable.from.register}.#{movable.from.field} reports" if movable.from
+      return "whose base is the start of the record's region #{movable.region}" if movable.region
 
       "at the extended capability with ID #{movable.capability}"
     end
@@ -1042,17 +1107,21 @@ module Erx
         } erx_device_register_t;
 
         /*
-         * A cluster whose base the device reports. With `capability` 0, its registers' offsets
-         * are from the value of field `field` (an index in the peripheral's fields), in place, of
-         * register `reg`, a register at a fixed offset; otherwise from the entry with that ID of
-         * the peripheral's extended-capability list, one instance for each such entry up to
-         * `instances`. Its instances' bases are a record's slots from `first`.
+         * A cluster whose base the device or its record reports. With `region` NULL and
+         * `capability` 0, its registers' offsets are from the value of field `field` (an index in
+         * the peripheral's fields), in place, of register `reg`, a register at a fixed offset;
+         * with `capability` set, from the entry with that ID of the peripheral's
+         * extended-capability list, one instance for each such entry up to `instances`; with
+         * `region` set, from the start of the record's region of that name, which `reg`,
+         * `field` and `capability` (0) do not name. Its instances' bases are a record's slots
+         * from `first`.
          */
         typedef struct erx_device_base {
         \tconst char\t*name;
         \tuint32_t\treg;
         \tuint32_t\tfield;
         \tuint8_t\t\tcapability;
+        \tconst char\t*region;
         \tuint32_t\tinstances;
         \tuint32_t\tfirst;
         } erx_device_base_t;
@@ -1129,7 +1198,8 @@ module Erx
       bases = device.bases.zip(firsts).map do |movable, first|
         register, field = movable.from ? table_indexes(device, movable.from) : [0, 0]
         "\t{ .name = \"#{movable.cluster.downcase}\", .reg = #{register}, .field = #{field}, " \
-          ".capability = #{movable.capability || 0}, .instances = #{movable.instances}, .first = #{first} },"
+          ".capability = #{movable.capability || 0}, .region = #{movable.region ? %("#{movable.region}") : 'NULL'}, " \
+          ".instances = #{movable.instances}, .first = #{first} },"
       end
       spaces = device.spaces.map do |space|
         "\t{ .name = \"#{space.name.downcase}\", .offset = #{space.offset}, .size = #{space.size}, .count = #{space.count} },"
@@ -1205,16 +1275,40 @@ module Erx
 
     # All parsing and rendering completes before the first output is written.
     # The directory is owned by this frontend, making orphan checks explicit.
-    def output_plan(root:) = render_outputs(parse_devices(svd_inputs(root: root)))
+    def output_plan(root:) = render_outputs(devices(root: root))
 
     # The plan in the shape Erx::Generated publishes into the build tree: the
-    # SVD files are discovered by SVD_GLOB, so its expansion is recorded too.
+    # SVD files are discovered by SVD_GLOB, so its expansion is recorded too, and
+    # the ABI sources the region names come from are read as well.
     def generation(root:)
       inputs = svd_inputs(root: root)
-      GenerationPlan.new(files: render_outputs(parse_devices(inputs)),
-                         reads: inputs.transform_values { |bytes| Digest::SHA256.hexdigest(bytes) },
+      regions = region_source(root: root)
+      GenerationPlan.new(files: render_outputs(parse_devices(inputs, regions: regions.names)),
+                         reads: inputs.merge(regions.inputs).transform_values { |bytes| Digest::SHA256.hexdigest(bytes) },
                          globs: { SVD_GLOB => inputs.keys })
     end
+
+    # The names a cluster's regionFrom may name, and the ABI sources they were read from: each
+    # field of REGION_LAYOUT of type REGION_TYPE, named REGION_PREFIX and the region's name.
+    RegionSource = Data.define(:names, :inputs)
+
+    def region_names(root:) = region_source(root: root).names
+
+    def region_source(root:)
+      source = ABI::Sources.read(root: root)
+      layout = ABI::Model.validate(source).types[REGION_LAYOUT]
+      raise Error, "the ABI declares no layout #{REGION_LAYOUT} for the regions of a cluster" unless layout.is_a?(ABI::Layout)
+
+      names = layout.fields.select { |field| field.type.name == REGION_TYPE }.map do |field|
+        unless field.name.start_with?(REGION_PREFIX)
+          raise Error, "#{REGION_LAYOUT}'s region #{field.name} is not named #{REGION_PREFIX}NAME"
+        end
+
+        field.name.delete_prefix(REGION_PREFIX).freeze
+      end
+      RegionSource.new(names: names.freeze, inputs: source.inputs)
+    end
+    private_class_method :region_source
 
     def render_outputs(devices)
       names = devices.map { |device| device.name.downcase }
@@ -1241,7 +1335,7 @@ module Erx
     private_class_method :render_outputs
 
     # Every device the SVD inventory describes, parsed, in path order.
-    def devices(root:) = parse_devices(svd_inputs(root: root))
+    def devices(root:) = parse_devices(svd_inputs(root: root), regions: region_names(root: root))
 
     # The bytes of every SVD file, keyed by its path relative to the root.
     def svd_inputs(root:)
@@ -1257,7 +1351,7 @@ module Erx
     end
     private_class_method :svd_inputs
 
-    def parse_devices(inputs) = inputs.values.flat_map { |bytes| parse_peripherals(bytes) }
+    def parse_devices(inputs, regions:) = inputs.values.flat_map { |bytes| parse_peripherals(bytes, regions: regions) }
     private_class_method :parse_devices
 
     # The generated header of one device's accessors, relative to the root.
