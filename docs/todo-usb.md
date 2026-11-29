@@ -273,18 +273,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   level since the shell keeps bindings, keep one tracer, and give `UsbDevice` an optional port so it replaces the
   strings. The line test parses each line alone; linting them in order with the shell's accumulated bindings
   (`erl_lint:exprs/2`) would catch a binding one line leaves that a later one matches.
-* [Medium] USB, `abi/inspection.txt` ([design-usb.md](design-usb.md#failure-handling)): no `usb` kind. Declare
-  `[usb, Controller]`, `[usb, Controller, ports, Route]`, `[usb, Controller, devices, Route]` and the other paths
-  Failure handling lists, shown under `/proc/usb`, with the controller and bus processes that report them. The
-  design leaves open the reporter category of a top-level path a configured domain other than the system domain
-  reports (the schema's `service` and `runtime` do not fit as declared), the key types of `Controller` and
-  `Route`, and the shape of a device's functions, each a kind with an input number or a drive, which the schema's
-  types have no alternative for. Without these paths a device that never enumerates leaves no trace: the USB
-  domain logs a medium only once it is ready, and nothing for a controller with no ports up or a port whose
-  device never answers, so on the Raspberry Pi 4 a dead stick showed only as silence after the PCIe lines and
-  `medium none` at `/media/disk0/status`, which a stalled controller, a lost grant or a regression would show
-  the same way. The paths must show each controller's state, each port's connect and link state, and each
-  device's enumeration result and units, so `cat /proc/usb/...` tells those cases apart.
+* [Medium] USB, `abi/inspection.txt` ([design-usb.md](design-usb.md#inspection-procusb)): no `usb` kind. Declare
+  the kinds, types and paths of "Inspection: `/proc/usb`", the `device` segment type and AT1's device clause,
+  and write `erx_usb_inspect` and the agent's device check, once the design's open decision on the owner of a
+  device's paths is taken. Without these paths a device that never enumerates leaves no trace: on the Raspberry
+  Pi 4 a dead stick showed only as silence after the PCIe lines and `medium none` at `/media/disk0/status`,
+  which a stalled controller, a lost grant or a regression would show the same way.
 * [Medium] USB, `docs/design-usb.md` ([The TRB ring form](design-usb.md#the-trb-ring-form)): the design names
   neither `complete/2`'s second argument nor `negotiate/2`'s wanted value and answer for the TRB form. `erx_xhci`
   assumes `complete(Dev, events)` and `negotiate(Dev, 0)` answering `{ok, _}`, all in its section "The device NIF's TRB
