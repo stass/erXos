@@ -204,11 +204,15 @@ document's "residual risks accepted" paragraph.
 
 * [High] Soak (tools/lib/erx/soak.rb, docs/design-platforms.md "The soak"): the judge, the record, the
   rounds, `tools/erx soak judge` and `tools/erx soak qemu` exist; `tools/erx soak board --address A`
-  (`DevKey.ssh_argv` reaches only 127.0.0.1) does not, nor the QEMU soak's two screenshots, nor the
-  ETS-leaking fixture of the plumbing proof: the design puts the leak in "the fixture's domain",
-  but the tree's quotes fixture runs on the host (QuotesFixture::Server), so the leak needs a
-  guest component, such as a seeded copy of the dashboard package that keeps an ETS table per
-  answer, judged on `dashboard.ets_tables`. Open in the judge: a missing set-time command (rc's
+  (`DevKey.ssh_argv` reaches only 127.0.0.1) does not, nor the QEMU soak's two screenshots. The
+  20-minute QEMU run (HVF, 1 CPU) stops at round 1 on three gaps of the tree, so no QEMU soak can
+  pass, and the leaking run (`--leak`) cannot reach `dashboard.ets_tables` until the first is
+  closed: `/proc/apps/dashboard/status` reports `domain` and `ends` `[unsupported]`
+  (erx_app_records:attributes/1), which leaves the kiosk check and the dashboard's series
+  unknown; one domain record (id 4 in that boot, 138 processes) has `name`, `principal` and
+  `state` `[unsupported]`, which leaves the domains check unknown; and `ps` over SSH lists the
+  root session domain's processes with rc and the command as `erlang:apply/2`, so the ps check
+  (`rc` and `ps` listed) fails. Open in the judge: a missing set-time command (rc's
   exit for a command it cannot find is unverified) counts as the machine's failure, not the host's;
   the inspect login reads `/proc/apps`, which the design names `/proc/svc`
   (docs/design-app-trees.md); the fuzz target never reaches the growth rule.
