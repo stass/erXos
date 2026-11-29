@@ -584,7 +584,9 @@ any part of it, every register record that names a table, at install:
 virtio's queue registers, GENET's ring registers and standing
 descriptors, xHCI's `DCBAAP`, `CONFIG`, `ERSTSZ`, `ERSTBA`, `ERDP` and
 `CRCR`; each count among them is its table's declared count, never its
-region's size. It writes ADMA2's `adma_address` at every post, and the
+region's size. `CRCR` is written again at the end of an xHCI command
+abort, at the ledger's next position on the command ring
+([design-usb.md](design-usb.md#aborting-a-command)). It writes ADMA2's `adma_address` at every post, and the
 records that tie
 tables together (the DCBAA, the scratchpad array, the segment table,
 each TRB ring's link), and every activation and doorbell.

@@ -2258,20 +2258,9 @@ behind the reset change, both the end of a reset
 SuperSpeed link that failed to come up, behind the enable change.
 
 **Commands** run one at a time, each a post on the command queue whose
-completion is the next command's start. A command not answered in 5 s is aborted (xHCI 4.6.1.2, pp. 105-106): the
-process writes `CA` to `CRCR`, and the controller completes the command
-`Command Aborted`, or with its own completion if it finished meanwhile,
-and then reports `Command Ring Stopped`; the next command's doorbell
-restarts the ring at the TRB after it (4.6.1.1, p. 105). The command is
-answered `{error, timeout}`, and one that names a slot costs only that
-slot: the core tears the slot down and the bus core detaches its device,
-which its port enumerates again at its paced attempts, while every other
-device on the controller carries on
-([design-recovery.md](design-recovery.md#usb)). An aborted Enable Slot
-allocated no slot (4.6.3), so it fails only its enumeration. A ring that
-does not report `Command Ring Stopped` within 5 s of the abort fails the
-controller, as xHCI advises (p. 106): the process ends, and its restart
-resets it.
+completion is the next command's start. A command not answered in 5 s
+is aborted, which ends only its slot; the controller resets only when
+its command ring does not stop ([Aborting a command](#aborting-a-command)).
 
 **Events.** An interrupt is a hint: the process clears `USBSTS`'s event
 interrupt and `IMAN`'s interrupt pending, both write-one-to-clear, then
@@ -2520,9 +2509,11 @@ core](#ports-hubs-and-devices-the-bus-core)). One still unposted when
 the bus core detaches its device is answered `{error, gone}` and never
 posted. One already posted is answered once it completes: with the
 address on success, the teardown of the detached device's slot
-following; after the cleanup above on failure. Its 5 s deadline holds either way, so a command the controller never
-completes is aborted and costs only its slot, as any command naming a
-slot does.
+following; after the cleanup above on failure. Its 5 s deadline holds
+either way: one the controller never completes is aborted, its slot
+torn down, and it is answered `{error, timeout}`, with no translator
+clear, which 4.6.5 asks for only after a USB Transaction Error
+([Aborting a command](#aborting-a-command)).
 
 **Teardown** of a detached device's slot is the core's alone, as is the
 reset of a pipe whose function ended: for each
@@ -2535,8 +2526,8 @@ context state error, because the endpoint halted meanwhile (xHCI 4.6.9,
 p. 137), leaves the queue halted, which Disable Slot accepts as well. A
 teardown is at most 8 stops and one disable, each bounded by the
 command's 5 s; any other failure of either, and a step that passes its
-5 s, fails the controller, since the teardown is already the slot's
-last rung. Since
+5 s, fails the controller without an abort, since the teardown is
+already the slot's last rung. Since
 commands run one at a time, a teardown's step is posted only when no
 other command is in flight, and a command still waiting for the slot is
 either a step of a reset of one of its pipes, which are `draining`, or a
@@ -2771,11 +2762,18 @@ alone:
   count of bytes moved in those codes (4.6.9, p. 136) never reaches a
   decision. The stop's events precede its command completion (4.6.9,
   p. 134), and a halted ring's stop produces none (p. 139).
+* **A Command Ring Stopped completion** is accepted only while an abort
+  is asked, once for each abort, and only where the abort can leave the
+  ring: on the live command's own TRB, which ends that command unrun, or,
+  with none live, on the ledger's next position on the command ring or
+  the link TRB just before it ([Aborting a command](#aborting-a-command)).
 * A residue larger than its TRB's length, a pointer that names no TRB
   the rules allow, a stop's event with no stop in flight, outside the
   stop span or a second for one stop, an event of a
-  type the NIF does not expect (an event ring full error among them) or
-  a command completion that names no command in flight breaks the form,
+  type the NIF does not expect (an event ring full error among them), a
+  command completion that names no command in flight, or a Command Ring
+  Stopped completion with no abort asked, a second for one abort or at a
+  place the bullet above does not allow breaks the form,
   as a malformed used entry breaks a virtio queue: the events before it
   are returned, and every later call is `{error, broken}` until
   `negotiate/2` resets the controller.
@@ -2804,9 +2802,9 @@ never fills, by counting what can be outstanding at once:
 | control transfers: 16 blocks of one buffer, two events each (a short data stage and the status stage) | 32 |
 | interrupt transfers: 16 blocks of four buffers, one event each | 64 |
 | bulk transfers: 4 blocks of two buffers, one event each | 8 |
-| the one command in flight: its completion, and, for Stop Endpoint, at most one stop's event beyond the transfers' own (4.6.9, Table 4-2, pp. 137-139) | 2 |
+| the one command in flight: its completion; for Stop Endpoint, at most one stop's event beyond the transfers' own (4.6.9, Table 4-2, pp. 137-139); and, when it is aborted, its abort's one Command Ring Stopped completion (4.6.1.2, p. 106) | 3 |
 | root ports: one event each until its change bits are cleared (4.19.2, p. 322), at most 255 ports (5.3.3, p. 383) | 255 |
-| total | 361 |
+| total | 362 |
 
 The ring's 512 entries hold 511 events (Figure 4-12, p. 182), so no
 controller's port count can fill it and install refuses none for its
@@ -3019,7 +3017,9 @@ consumed in order; the completion codes are Table 6-90's (p. 507).
 | Transfer Event, Success or Short Packet, naming the last TRB of its ring's oldest live transfer, the ring bound to its slot and endpoint, since the controller runs a ring's TDs in order | that transfer's holding |
 | any other Transfer Event: a short packet on a data stage, an error, a stop's, the last accepted only while a Stop Endpoint naming its endpoint is in flight and once for each stop | nothing: a transfer's holding ends only when the controller can no longer fetch it, its last TRB done or its ring moved past or removed |
 | Command Completion naming the live command | the command's holding, on every code, and by the command and its code what the rows below add |
-| Address Device or Configure Endpoint, failing | the bindings the command made, but a failed Address Device's, kept with EP0 `disabled` until Disable Slot succeeds (Bindings and holdings) |
+| Command Ring Stopped, while an abort is asked, naming the live command's TRB | the command's holding, as a failing command's: it never ran ([Aborting a command](#aborting-a-command)) |
+| Command Ring Stopped, while an abort is asked, with no command live | nothing |
+| Address Device or Configure Endpoint, failing | the bindings the command made, but a failed Address Device's, kept with EP0 `disabled` until Disable Slot succeeds (Bindings and holdings), and those of a command answered while its abort is asked, kept with their endpoints `disabled` until its slot's Disable Slot succeeds ([Aborting a command](#aborting-a-command)) |
 | Configure Endpoint, succeeding | each binding of an endpoint it drops that was made before it, with the transfers its reach retires |
 | Set TR Dequeue Pointer, succeeding | the transfers its reach retires, those live on the endpoint's ring at its publication |
 | Disable Slot, succeeding | every binding of the slot, EP0's with it, so the slot's device context is the CPU's again and its DCBAA entry is cleared, and the transfers its reach retires |
@@ -3131,6 +3131,163 @@ device uses, its bus addresses, so a bridge that puts RAM above 4 GiB
 on the bus, as the Pi 4's handed-over tree does at PCI `0x4_0000_0000`,
 needs a controller with `AC64`. The VL805's narrower limit on physical
 addresses is its bridge's ([The BCM2711 bridge](#the-bcm2711-bridge)).
+
+### Aborting a command
+
+A command can hang: Address Device waits for the device to acknowledge
+its SET_ADDRESS, which is outside the controller's control (xHCI 1.2,
+4.6.1.2, implementation note, p. 106), and software owns every command's
+timeout (4.6, p. 104). A command not answered within
+`xhci_command_deadline_ms` (5 s) is aborted, and the abort ends only the
+slot it acts on; the controller resets only when its command ring does
+not stop. This is the slot's rung of
+[design-recovery.md's USB ladder](design-recovery.md#usb).
+
+**What the specification says.** Writing 1 to `CRCR.CA` (5.4.5, Table
+5-24, p. 402) ends a command still executing with a Command Aborted
+completion and moves the ring's dequeue pointer past it; whether or not
+one was executing, the ring then stops, and a Command Ring Stopped
+completion follows whose command TRB pointer is the ring's dequeue
+pointer (4.6.1.2, p. 106). An abort that meets the ring between commands
+finds nothing to abort (the note, p. 106): a command already done has
+completed with its own code, and one not yet fetched does not run, the
+dequeue pointer resting on it (4.6.1.1, p. 105: "the TRB following the
+last command executed (or aborted)"). `CRCR.CRR` clears when the ring
+stops; a write of `CA` while `CRR` is set always brings a Command Ring
+Stopped completion, and one while it is clear is ignored (Table 5-24 and
+its notes, pp. 402-403). A stopped ring restarts at the next write of
+doorbell 0: at the position a `CRCR` write gave it while it was stopped,
+or else at its dequeue pointer (4.6.1.1, p. 105; Table 5-24, p. 403).
+Ringing the doorbell before `CRR` clears is undefined; the note says so
+of `CS` (p. 403), and erXos holds `CA`, which stops the ring the same
+way, to it too. Software should time the abort and assert `HCRST` when
+`CRR` does not clear, the specification suggesting 5 s (p. 107); FreeBSD
+writes `CS` and then `CA`, waits 250 ms and resets the controller when
+`CRR` is still set (`xhci.c:251-276`). An aborted Enable Slot allocated
+no slot (4.6.3, p. 109), and an aborted command's earlier state is
+restored only if the controller checkpointed it, which is a "should"
+(p. 106).
+
+**The ring's position is the ledger's.** The abort never relies on
+where the controller left its dequeue pointer. The ring restarts only
+after the NIF has written `CRCR`, while `CRR` reads clear, at the
+ledger's next position on the command ring with that position's cycle
+state: the write the install makes at the ring's first TRB, made again,
+under [design-device-dma.md](design-device-dma.md)'s rule that every
+value that sets a device's position is the sequencer's, written from the
+ledger. So the places an abort can leave the controller, just past a
+command it aborted, just past one that completed, on one it never
+fetched, or on a link TRB, all restart at one position the ledger
+already holds: a command the core has given up never runs afterwards,
+the controller is never pointed at a link TRB, which the VL805 misparses
+([The TRB ring form](#the-trb-ring-form)), and the ring keeps its base,
+its records and their holdings. FreeBSD instead rewrites the ring and
+starts it again at its first TRB with cycle state 1
+(`xhci.c:278-297`); in erXos that would be a second way to set the
+ring's position, needing its own reset of the ledger's position and
+cycle state for one table and a rewrite of records outside any holding,
+where writing the ledger's own position needs nothing new.
+
+**One abort, one Command Ring Stopped completion.** The NIF writes `CA`
+once for each abort, and only while a command is in flight, so the ring
+is running; the form accepts exactly one Command Ring Stopped completion
+for it. Every posted command still gets exactly one answer: its own
+completion, or, for one the abort stopped the ring in front of, the
+Command Ring Stopped completion that names it.
+
+**The NIF call.** `erx_device:abort_command(Dev)` is called again on a
+timer while it answers `{error, ebusy}`, as GENET's
+`stop_register_ring/1` is, but writes `CA` only on its first call, since
+a second write while `CRR` is still set would bring a second Command
+Ring Stopped completion. Its one register read, `CRCR_LO`, is made before
+its decision, which is a pure function of the form's abort state and
+`CRR`:
+
+1. with a command in flight and no abort unfinished, it writes `CRCR`'s
+   two words, low first (5.1), `CA` set in the low word and every other
+   field 0, as FreeBSD writes them (`xhci.c:263-267`); the pointer
+   fields are ignored while `CRR` is set (Table 5-24, p. 403). The form
+   is then `asked`, and the call answers `{error, ebusy}`;
+2. while the form is `asked`, or `stopped` with `CRR` read set, it
+   writes nothing and answers `{error, ebusy}`;
+3. when the form is `stopped` and `CRR` reads clear, it writes `CRCR`'s
+   two words, low first, at the ledger's next position on the command
+   ring with that position's cycle state, the position past the link
+   when the last command filled the ring before it, and answers `ok`.
+   The form's abort state is `none` again. The ring stays stopped until
+   the next command's doorbell restarts it there.
+
+**The form.** Its abort state is `none`, `asked` (the `CA` write made)
+or `stopped` (the abort's Command Ring Stopped completion consumed).
+Outside `none` the command ring takes no command, and a post of one
+answers `{error, full}`, as a command in flight makes it answer. While
+the form is `asked`:
+
+* the live command's completion is accepted on any code, Command
+  Aborted or its own, as at any other time: its holding ends. On a code
+  other than success its bindings stay, their endpoints `disabled`, until
+  its slot's Disable Slot succeeds, as a failed Address Device's do
+  ([What the DMA check judges](#what-the-dma-check-judges)): the slot is
+  disabled after every abort, and only a controller that checkpointed
+  the command has given its state back;
+* one Command Ring Stopped completion is accepted, and the form becomes
+  `stopped`. With the command still live, its pointer must name the
+  command's TRB: the command never ran, its holding ends as a failing
+  command's, its bindings kept as above, and it is answered with its tag
+  and the code Command Ring Stopped. With none live, its pointer must
+  name the ledger's next position on the command ring or the link TRB
+  just before it, and nothing ends.
+
+A Command Ring Stopped completion with the form `none` or `stopped`,
+the second for one abort among them, or with a pointer elsewhere, breaks
+the form ([Completing](#the-trb-ring-form)).
+
+**The controller core.** The command ring is in one of two states, and
+the abort is a transition of this one machine:
+
+| Command ring | Posts | Leaves on |
+| --- | --- | --- |
+| `running` | the first waiting command when none is in flight | the in-flight command's deadline: for a command of a slot's teardown, the controller fails; for any other, `{aborting, Deadline, Retry}` with `abort_command` called, `Deadline` `xhci_command_abort_deadline_ms` later |
+| `{aborting, Deadline, Retry}` | none | `abort_command` answering `ok`: `running`, and the first waiting command is posted; `{error, ebusy}`: called again at `Retry`, `xhci_poll_ms` later; any other answer, or `Deadline` passing: the controller fails |
+
+The aborted command keeps its tag, and its one answer ends it whatever
+its code: its slot, the one it names or the one an Enable Slot's success
+returns, has its reference unbound and is torn down, as a failed Address
+Device's is ([The controller process](#the-controller-process)), and its
+owner is answered `{error, timeout}`. The slot is torn down even when the
+code is success: a device that held a command past its deadline is
+enumerated afresh, and nothing then depends on which of the abort's
+outcomes the controller chose. An Enable Slot answered with no slot
+holds none. A bus command's `{error, timeout}` makes the bus core give
+the device up, so its port is disabled and enumerated again at its paced
+attempts; a pipe reset's requester is answered `{error, gone}` by the
+teardown, and its function ends as for a pipe that fails. A slot whose
+teardown had already begun, because its device detached during the
+abort, is not torn down twice.
+
+Because nothing is posted while the ring is `aborting`, the teardown's
+stops and Disable Slot, and every other slot's waiting commands, post
+after the ring restarts, each under its own deadline counted from its own
+posting. A command of a teardown that passes its deadline fails the
+controller without an abort: the teardown is the slot's last rung, and a
+slot whose Disable Slot does not succeed holds memory only the
+controller's reset gives back
+([design-recovery.md](design-recovery.md#the-ladder)).
+
+Interrupts and the status reads go on during the abort: `complete/2`
+consumes the aborted command's answer and the Command Ring Stopped
+completion, and a host system error, a host controller error or a halt
+fails the controller as at any time. The form's abort state lives under
+the device record's lock with the rest of the form, and the core's in
+its own state; the controller process is the NIF's one caller.
+
+Two limits in `abi/formats/xhci.txt` carry the times:
+`xhci_command_deadline_ms`, after which a command is aborted, and
+`xhci_command_abort_deadline_ms`, 5 s, the specification's suggestion,
+within which the ring must stop and `CRR` clear. The abort's refusals are
+rows of [Refusals and error results](#refusals-and-error-results), its
+failures of [Failure handling](#failure-handling) and its tests of
+[Host tests of the cores](#host-tests-of-the-cores).
 
 ### Registers at offsets the controller reports
 
@@ -4205,8 +4362,8 @@ mounts, the same as if the medium had gone after the request.
 | a medium removed or changed | TEST UNIT READY, UNIT ATTENTION, the detach | the medium; its window ends | the media domain ends the medium's volumes; the next medium mounts at the next walk ([design-drives.md](design-drives.md#failure-handling)) |
 | a medium that cannot flush | the readiness SYNCHRONIZE CACHE | nothing: its flushes answer `no_flush` | none; the media domain mounts its volumes read-only, with `the medium cannot flush` on its `sN_ro_reason` |
 | a control transfer not answered in 5 s | the controller process's deadline | the transfer, answered `timeout` after Stop Endpoint and Set TR Dequeue Pointer past it | the caller's; EP0 is open again |
-| a command naming a slot not answered in 5 s | the controller process's deadline | the command, aborted and answered `timeout`; the slot's device | the core tears the slot down and the bus core detaches the device, which its port enumerates again at its paced attempts; every other device on the controller carries on ([design-recovery.md](design-recovery.md#usb)) |
-| a command ring that does not stop within 5 s of an abort, a teardown's step that fails or passes its 5 s, an event that fails the form's checks, the controller's host system error, host controller error or halt while it runs, read from `USBSTS` on an interrupt or once a second, an all-ones read from a function that left the bus among them, a wait of the install past its deadline | the controller process | the controller process | the bus group restarts; `negotiate/2` resets the controller and returns every buffer; every device is enumerated again; places survive, so each input number carries `release` and each medium's windows end; the controller process lives at least its hold, `usb_controller_hold_ms`, so a controller that fails at every reset restarts at most once per hold, the places still served ([The process tree](#the-process-tree)) |
+| a command not answered in 5 s, other than a slot teardown's | the controller core's deadline | the command, aborted; its slot, torn down and its reference unbound | its owner answered `{error, timeout}`; the bus gives the device up and enumerates its port again at its paced attempts; every other slot's commands post once the ring restarts ([Aborting a command](#aborting-a-command)) |
+| a command ring that does not stop, or whose `CRCR.CRR` does not clear, within `xhci_command_abort_deadline_ms` of its abort; a slot teardown's command that fails or is not answered in 5 s; an event that fails the form's checks, the controller's host system error, host controller error or halt while it runs, read from `USBSTS` on an interrupt or once a second, an all-ones read from a function that left the bus among them, a wait of the install past its deadline | the controller process | the controller process | the bus group restarts; `negotiate/2` resets the controller and returns every buffer; every device is enumerated again; places survive, so each input number carries `release` and each medium's windows end; the controller process lives at least its hold, `usb_controller_hold_ms`, so a controller that fails at every reset restarts at most once per hold, the places still served ([The process tree](#the-process-tree)) |
 | a stream, the input tree's mint or the places end | `erx_usb_places_sup`, then `erx_usb`'s top supervisor, each of intensity 0 | the places, the top supervisor, the permanent application and the domain | the domain service restarts the domain, which holds its units again and runs every controller afresh. The domain ends rather than restart its places within itself because the places serve its input files, whose grants the domain service mints only for a new incarnation of the domain ([design-system.md](design-system.md#facets-a-configured-domain-serves)): places made again in the same incarnation would serve no reader |
 | a `reset` or `stop` written to the controller's `ctl` under `/dev` | the device service, through `usb_ctl` | the bus group: the controller, the bus, every function and every medium on the controller, never the places or the domain | for `reset` the group starts again at once, as after the controller's own failure, at most once per hold; for `stop` it stays down until a `start`, a `reset` or the domain's restart; a group whose start fails answers the write `eio` and then ends the domain, whose paced restart is the fresh try ([Restarting a controller](#restarting-a-controller)) |
 | a register access that aborts (the controller fell off its bus) | the kernel, on erXos's kernel; on Fiasco an SError ends the task of the next thread to enter user mode on its CPU, which need not be the USB domain's, and the controller's next deadline fails it | the USB domain, by the fault, on erXos's kernel; the controller process on Fiasco | the domain service restarts the domain, which gets its unit again; the display's readers see their files end and start again when the tree is granted again, and each drive's facet is minted again for the media domain, as for a block drive's domain |
@@ -4249,7 +4406,11 @@ sink shows it.
 | `erx_device:post/4`, TRB form | `badarg` | a command or transfer of another shape; a parameter out of its range; an isochronous endpoint; a command the queue's state does not accept; Disable Slot with a queue running; a length past the buffer; a setup whose length differs from its data stage; a data stage against its setup's direction; a normal transfer against its endpoint's direction; a SET_ADDRESS setup |
 | `erx_device:post/4`, TRB form | `{error, full}` | a command already in flight; no free buffer on the queue; no free block of the kind a command adds |
 | `erx_device:post/4`, TRB form | `{error, halted}` | a transfer on a queue that is not `open`, or that the command in flight holds: EP0 under Evaluate Context, a queue Configure Endpoint drops, every queue of the slot under Disable Slot |
-| `erx_device:post/4`, `complete/2`, `queue_state/2`, TRB form | `{error, broken}` | an event failed the form's checks, until `negotiate/2` |
+| `erx_device:abort_command/1` | `{error, ebusy}` | the abort has not ended: the first call writes `CRCR.CA`, and every call answers this until the form has consumed the abort's Command Ring Stopped completion and `CRCR.CRR` reads clear; the driver calls again every `xhci_poll_ms` until the abort's deadline ([Aborting a command](#aborting-a-command)) |
+| `erx_device:abort_command/1` | `{error, einval}` | no command is in flight and no abort is unfinished |
+| `erx_device:abort_command/1` | `{error, enotsup}` | the device's form is not the TRB form |
+| `erx_device:post/4`, TRB form, a command | `{error, full}` | a command is in flight, or an abort is unfinished: the command ring takes no command until `abort_command/1` has answered `ok` |
+| `erx_device:post/4`, `complete/2`, `queue_state/2`, `abort_command/1`, TRB form | `{error, broken}` | an event failed the form's checks, until `negotiate/2` |
 | `erx_device:post/4`, `complete/2`, `queue_state/2`, TRB form shapes | `{error, einval}` | the device is not an xHCI controller, or no `negotiate/2` has begun on it |
 | `erx_usb_pipe` calls | `{error, gone}` | the pipe's device has detached |
 | `erx_usb_pipe` calls | `{error, halted}`, `{error, uncleared}`, `{error, resetting}`, `{error, stopped}` | the pipe halted and has not been reset; a failed translator clear left it uncleared until its device detaches, and its resets are refused; a reset is running; the transfer was still posted when a reset restarted the ring |
@@ -4288,9 +4449,12 @@ targeted traces carry the longer sequences.
 | `erx_usb_hub_core`, its machine explored to a fixed point for hubs of 1, 2, 7, 8 and 15 ports over every report of the port count's length with each port bit and the bits around it, a short report and a failed transfer; its decoders on written cases | a change report sent with the next transfer already posted; `handled` taken without posting the next transfer; the bits above the port count kept; a report shorter than the port count taken as naming nothing |
 | the bus process, its supervision tree and the hub function, run whole under `erx_usb`'s top supervisor on the host against a fake controller speaking `erx_usb_bus_link` and `erx_usb_pipe`: a root port's device, a hub with a device plugged in behind it, a hub's removal, a device replaced before its port is read, a function's end and restart within its bounds, a start that fails, a hub function's restart, a report from an ended instance, a controller's failure, a controller that fails at every reset restarting at most once per hold without exhausting its group's intensity, a bus group's abnormal end ending the top supervisor, and the controllers started after the mint has named itself and init has reported | a start that fails sending no end; a detach leaving its device's functions running; a report passed on with the running instance's number whoever sent it; a hub port's connection change cleared by the wrong feature; a connection change on a port still connected not detaching its occupant; the controller's hold removed, so a controller that fails at every reset exhausts its group's intensity |
 | `erx_xhci_core`'s pipe machine, teardown, control abort and failed address, explored to a fixed point over every queue state the NIF reports and every answer of each step, EP0 and other endpoints, behind a translator and not | `reset_pipe` issuing Reset Endpoint on a stopped queue; a stopped EP0 dropped and added; the abort answered after Stop Endpoint alone, so the next request finds EP0 stopped; the translator's clear skipped; Disable Slot issued before the stops answer; an Address Device whose device detached while it was posted left unanswered; a detached reference left bound, so a request reaches its slot's next device; a reset step's answer taken by a later reset of a pipe of the same name on a slot enabled again; a failed translator clear in EP0's reset failing the controller; a reset reopening a pipe left uncleared by a failed clear; a failed clear leaving its pipe halted; a failed clear of a detached device's reset left unreported |
+| `erx_xhci_core`'s command abort, explored to a fixed point over two slots each with a command waiting, the deadline of every command kind, every answer of the aborted command (Command Aborted, Command Ring Stopped, each of its own codes, success among them, and Enable Slot's with a slot and without), every run of `abort_command`'s answers up to its deadline, and an interrupt, a status read or a detach at any time: a command left unanswered ends its slot alone, the other slot's command posts once the abort answers `ok` and completes, nothing is posted while the ring is `aborting`, a teardown command's deadline and the abort's deadline fail the controller, and a run that has not ended always has a next step | the abort skipped, the deadline failing the controller as for a teardown's command, so the other slot's command never completes; a command posted before `abort_command` answers `ok`; the aborted command's slot left bound when its own code is success, so the bus's next request reaches it; the abort's deadline never checked, so an abort answering `ebusy` for ever leaves a run with no next step |
 | `erx_xhci_core`'s start, explored to a fixed point with and without a legacy support capability over every answer of the BIOS's semaphore and of the install and an interrupt at any time, the clock moving to each deadline; a run that has not ended always has a next step | the install called while the BIOS still owns the controller; the BIOS's semaphore never polled again; an interrupt before the controller runs acknowledged at once, or with a failure |
 | `erx_xhci_core`'s root ports and interrupt pass: every PORTSC write over many words, every change bit cleared by the name it shows as, a host system error, a pass paused at two wraps of the event ring and continued through the mailbox, an interrupt joining a paused pass, the level line explored under both readings of interrupt pending (4.17.2 and 4.17.5) with no event lost, no ack without a delivery, at most one continue queued and every turn bounded, `USBSTS` read once a second while running, each of those, a host controller error, a halt and an all-ones read failing the controller on an interrupt and on that read | a PORTSC write keeping the change and enable bits it read; the configuration error change behind no clear; a host system error ignored; a host controller error ignored; a halt ignored; a running controller's status never read between interrupts; an interrupt pass not bounded; a paused pass sending no continue or two; the line acknowledged at the bound; an interrupt during a paused pass starting a second pass; the interrupter's pending bit left set when the line is acknowledged, or cleared only after the ring is read |
 | the TRB form, `erx_device_trb_form`, in C on the host, explored to a fixed point over rings of six TRBs and a link, two slots, two queues each, one buffer a queue, events of every code and kind, stops, resets, dequeue moves, drops and disables, so ring wrap and slot reuse are reachable; then traces of 100,000 transfers with random completions and 1,000 slot reuses; then under AddressSanitizer | a short data-stage event treated as completing, so the status event names no transfer and breaks the form; the stop span narrowed to the oldest transfer's first TRB and the enqueue position, so a completion followed by its forced event breaks the form; the enqueue position left on the link after a post that ends before it; the ledger's endpoint state left `stopped` by a transfer's publication, so Disable Slot passes the check with a queue running; the drop test accepting `halted`, so a drop-and-add after a consumed halting error passes the check and the model takes a drop the specification leaves undefined; the TRB pointer's range check removed |
+| the form's abort, in the exploration above (`test/fixtures/erx_device_trb_form_harness.c`): an abort asked in every state in which a command can be live, then a Command Ring Stopped completion at every position of the command ring, before and after the command's own completion | a second Command Ring Stopped completion for one abort accepted; one naming the live command's TRB accepted without ending its holding, so the next command is refused `full` for ever; one accepted on the TRB past a live command, so the command's own completion that follows names no holding; an aborted Configure Endpoint's bindings ended at its completion, so its blocks are bound to another slot while the aborted slot still names them |
+| `abort_command/1`'s register effects, in `test/fixtures/erx_device_xhci_harness.c` over the harness's register window: the first call writes `CRCR`'s two words, low first, with `CA` alone set; later calls write nothing while the Command Ring Stopped completion is unconsumed or `CRR` reads set; the call that ends writes both words at the ledger's next position and its cycle state while `CRR` reads clear, and the next command's doorbell follows its TRB | `CA` written again at every call, as `stop_register_ring/1` writes its stop, so the harness sees two `CA` writes for one abort; the `CRR` read skipped, so the harness, holding `CRR` set past the completion, sees `CRCR` written while the ring runs; `CRCR` written at the command ring's first TRB, as FreeBSD's rewrite does, so its pointer is not the ledger's next position |
 | the publication, in C on the host, against a model controller that takes a TRB the moment its cycle bit matches | the first TRB's cycle word written with the other TRBs |
 | the releases, in C on the host, against the model controller writing each event's Dwords as separate stores, Dword 3 last, and running any transfer whose TRBs are live when its endpoint's doorbell rings | the acquisition reading events whole in its first phase, so a torn event releases another transfer's buffer; only the second phase's clean and invalidate removed, over a first-phase line holding the previous lap's pointer and the current cycle word, so the stale pointer releases another transfer's buffer; a command's retired holdings taken at its completion with no endpoint closed, so a transfer posted during Set TR Dequeue Pointer is returned while the model runs it |
 | the event ring's bound | the forced stop event left out of the model's sources |

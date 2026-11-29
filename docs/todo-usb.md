@@ -5,25 +5,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [High] USB, `erlang/apps/erx_usb/src/erx_xhci_core.erl` (`command_expired/2`), `erx_device_trb_form.c`,
+  `erx_device.c`: a command not answered within `xhci_command_deadline_ms` fails the controller, so one device
+  whose Address Device or Stop Endpoint hangs ends every device on the controller, where design-usb.md's
+  [Aborting a command](design-usb.md#aborting-a-command) aborts it and ends only its slot. Build it:
+  `xhci_command_abort_deadline_ms` in `abi/formats/xhci.txt` (and `xhci_command_deadline_ms`'s comment), the
+  NIF's `erx_device:abort_command/1` and the form's abort state and acceptance of the Command Ring Stopped
+  completion (host-tested in `test/fixtures/erx_device_trb_form_harness.c` and `erx_device_xhci_harness.c`),
+  then the core's `aborting` state (first test: a command left unanswered ends one slot while the controller
+  and other slots go on; seed: abort skipped).
 * [Low] USB, an INQUIRY's peripheral qualifier 001b (`erx_usb_bot.erl`, `unit/2`): a unit whose qualifier says
   capable but not connected now is refused for good as `{qualifier, 1}`. Decide from what readers report whether
   001b is refused or polled.
 * [Low] USB, a unit's media counts (`erx_usb_bot.erl`, the unit's `media` and `other_media`): design-usb.md's "A unit's
   medium lines" keeps the count of a unit's later media, and of its media of another block length, in its record,
   and the function's status shows them only in a crash report. Show them where the USB inspection record lands (the `usb` kind of `abi/inspection.txt` the design leaves open).
-
-* [High] USB, `erlang/apps/erx_usb/src/erx_xhci_core.erl` (`command_expired/2`): a command not answered within
-  `xhci_command_deadline_ms` fails the controller, so one device whose Address Device or Stop Endpoint hangs
-  ends every device on the controller, where design-recovery.md's USB ladder aborts the command and ends only
-  its slot (its "Where design and code disagree" row). The core alone cannot abort: `CRCR` is `ownedByNif` in
-  `hw/svd/xhci/xhci.svd`, the device NIF has no call that writes `CRCR.CA`, and the abort's
-  `command_ring_stopped` completion names no command, which `erx_device_trb_form.c`'s event checks refuse as
-  breaking the form. Design first, in design-usb.md's controller and DMA-check sections: the NIF call, the
-  form's acceptance of one ring-stopped completion per abort asked (and of an aborted command's
-  `command_aborted`), when the next command may ring doorbell 0 (`CRCR.CRR` clear), the abort's deadline
-  past which the controller resets, and the core's states for the abort and the Disable Slot after it; then
-  the C (form and NIF, host-tested in `test/fixtures/erx_device_xhci_harness.c`) and the core (first test: a
-  command left unanswered ends one slot while the controller and other slots go on; seed: abort skipped).
 * [Medium] USB, the Pi 4's SanDisk Cruzer Fit (0781:5571) after trouble: its port's reset is its only
   recovery (`no_bot_reset`, design-usb.md, "Recovery") and every BOT function's restart path. A forced
   `reset_port` end on a healthy stick brought it back as its next instance, writing rightly
