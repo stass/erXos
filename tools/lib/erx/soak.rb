@@ -363,10 +363,11 @@ module Erx
           rescue CommandError => e
             result = e.result
             output = read(stdout)
-            error = redact(read(result.fetch('log')))
+            error = read(result.fetch('log'))
             forget(result)
+            # Whose the failure is is read from ssh's own words; only what is kept is redacted.
             state = Soak.login_state(state: result.fetch('state'), exit: result['exit_status'], output: output, error: error)
-            Outcome.new(state: state, exit: result['exit_status'], output: output, error: error)
+            Outcome.new(state: state, exit: result['exit_status'], output: output, error: redact(error))
           rescue Error, SystemCallError => e
             Outcome.new(state: :host_error, exit: nil, output: nil, error: redact(e.message))
           end
