@@ -6,16 +6,24 @@
 The controller process (docs/design-bluetooth.md, "The controller process's effects"): a
 loop around `erx_bt_hci_core`, started last in the controller group. It turns each message
 into one input, reads the clock, steps the core and performs the actions in order; a stop
-ends it, and the group's restart resets the line and the controller.
+ends it, and the group's restart resets the line and the controller. A final verdict,
+`{unusable, Why}` (docs/design-recovery.md, "What ends a ladder"), does not: the process
+logs it once and lives on, the core taking every later input without an action and
+`facts/0` showing `Why` as the core's `verdict`, so nothing restarts the group for a
+stop no restart can change.
 
 - **Configuration.** At its start it builds the core's configuration from owners that
   outlive the group: the connection limit from `erx_bt`'s application keys, the identity
   address from `erx_bt_store`, and the advertising data from `erx_bt_adv:data/1` of what
   the registry advertises, `erx_gatt_srv:advertised/0`: the service UUIDs, the name and
-  the appearance. Then it steps `start`, whose one action is `line_reset`.
+  the appearance. Then it steps `start`, whose one action is `line_reset`, or, for a
+  patch file `erx_bt_patch` refuses, the verdict `{patch_refused, File, Reason}`, before
+  the line is touched.
 - **The line.** Items go to the writer, `erx_bt_line_tx`, whose answers, `written` and
-  `line_ready`, are inputs. Stepping `line_ready` gives the reader, `erx_bt_line_rx`, its
-  first acknowledgement; each read's bytes are appended to what the last split left, split
+  `line_ready` or `{line_refused, Reason}`, are inputs. Stepping `line_ready` gives the reader, `erx_bt_line_rx`,
+  its first acknowledgement, and none is given once the core holds a final verdict; each
+  read's bytes are appended to
+  what the last split left, split
   with `erx_h4:split/1`, decoded with `erx_hci` and stepped packet by packet, and then
   acknowledged. A split error stops the process, which counts it first among the
   domain's framing errors (erx_bt_counters).
@@ -81,32 +89,22 @@ config() ->
           patch => patch(application:get_env(erx_bt, patch))}.
 
 %% The patch the row names, read whole by erx_bt_patch, with the manufacturer it applies
-%% to; a file the reader refuses ends the process before the line is touched.
+%% to; a file the reader refuses is the core's verdict at start, before the line is touched.
 patch(undefined) ->
     none;
 patch({ok, File}) ->
     {ok, Manufacturer} = application:get_env(erx_bt, patch_manufacturer),
     case erx_bt_patch:records(File) of
         {ok, Records} -> #{manufacturer => Manufacturer, records => Records};
-        {error, Reason} -> exit({patch_refused, File, Reason})
+        {error, Reason} -> {refused, File, Reason}
     end.
 
 handle_info({erx_bt_line_tx, Answer}, State) when Answer =:= written; Answer =:= line_ready ->
     step_noreply(Answer, State);
-handle_info({erx_bt_line_rx, Bytes}, #hci{rest = Rest} = State) ->
-    case erx_h4:split(<<Rest/binary, Bytes/binary>>) of
-        {error, Reason} ->
-            erx_bt_counters:add(framing_errors),
-            {stop, {h4, Reason}, State};
-        {Packets, Left} ->
-            case steps([input(Packet) || Packet <- Packets], State#hci{rest = Left}) of
-                {ok, Stepped} ->
-                    erx_bt_line_rx ! {read, self()},
-                    {noreply, Stepped};
-                {stop, Reason} ->
-                    {stop, Reason, State}
-            end
-    end;
+handle_info({erx_bt_line_tx, {line_refused, _Reason} = Refused}, State) ->
+    step_noreply(Refused, State);
+handle_info({erx_bt_line_rx, Bytes}, #hci{core = Core} = State) ->
+    received(erx_bt_hci_core:verdict(Core), Bytes, State);
 handle_info({erx_bt_link, Name, Request}, State) ->
     step_noreply({request, Name, Request}, State);
 %% The registry's word that the advertised services changed (docs/design-bluetooth.md,
@@ -125,6 +123,25 @@ handle_info({'DOWN', Monitor, process, _Pid, _Reason}, #hci{monitors = Monitors,
 handle_info({timeout, Timer, wake}, #hci{timer = {Timer, _Deadline}} = State) ->
     step_noreply(expired, State#hci{timer = none});
 handle_info(_Message, State) ->
+    {noreply, State}.
+
+%% The reader's bytes, split, stepped packet by packet and acknowledged; after a final
+%% verdict dropped without an acknowledgement, so the reader reads no more.
+received(none, Bytes, #hci{rest = Rest} = State) ->
+    case erx_h4:split(<<Rest/binary, Bytes/binary>>) of
+        {error, Reason} ->
+            erx_bt_counters:add(framing_errors),
+            {stop, {h4, Reason}, State};
+        {Packets, Left} ->
+            case steps([input(Packet) || Packet <- Packets], State#hci{rest = Left}) of
+                {ok, Stepped} ->
+                    erx_bt_line_rx ! {read, self()},
+                    {noreply, Stepped};
+                {stop, Reason} ->
+                    {stop, Reason, State}
+            end
+    end;
+received(_Verdict, _Bytes, State) ->
     {noreply, State}.
 
 handle_call(facts, _From, #hci{core = Core, ready = Ready} = State) ->
@@ -194,6 +211,9 @@ perform({count, Counter}, State) ->
     State;
 perform({ready, Facts}, State) ->
     State#hci{ready = Facts};
+perform({unusable, Why}, State) ->
+    logger:error("bluetooth: the controller is unusable, ~0tp; not restarted", [Why]),
+    State;
 perform({link_up, Name, Info}, #hci{links = Links, monitors = Monitors} = State) ->
     {ok, Pid} = erx_bt_link_sup:start_child(#{name => Name, conn => make_ref(), info => Info, hci => self()}),
     State#hci{links = Links#{Name => Pid}, monitors = Monitors#{monitor(process, Pid) => Name}};

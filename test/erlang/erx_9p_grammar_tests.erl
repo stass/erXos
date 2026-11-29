@@ -216,8 +216,8 @@ errors_test() ->
     lists:foreach(fun(Posix) -> reply_ok(Request, {error, Posix}) end,
                   [enoent, eacces, eperm, eexist, enotdir, eisdir, enotempty, erofs, enospc,
                    efbig, einval, ebadf, emfile, enfile, eio, enametoolong, enotsup, eloop,
-                   enxio, exdev, enomem, eagain, enodata, erange, enolck, ebusy]),
-    reply_bad(Request, {error, etimedout}),
+                   enxio, exdev, enomem, eagain, enodata, erange, enolck, ebusy, etimedout]),
+    reply_bad(Request, {error, econnrefused}),
     reply_bad(Request, {error, "enoent"}),
     reply_bad(Request, {error, 2}),
     reply_bad(Request, {error, enoent, extra}).
@@ -313,7 +313,7 @@ decode_reply_takes_errors_to_any_request_and_nothing_else_to_a_refused_one_test(
     lists:foreach(fun(Request) ->
                           reply_ok(Request, {error, einval}),
                           reply_ok(Request, {error, ebadf}),
-                          reply_bad(Request, {error, etimedout}),
+                          reply_bad(Request, {error, econnrefused}),
                           reply_bad(Request, {ok, <<>>}),
                           reply_bad(Request, {ok, ?QID, 0}),
                           reply_bad(Request, ok)
@@ -401,4 +401,4 @@ builders_test() ->
     ?assertError(badarg, ?G:walk_request(1, 2, [<<"..">>, <<".">>])),
     ?assertError(badarg, ?G:mkdir_request(1, bytes(256), 0, 0)),
     ?assertError(badarg, ?G:read_reply(bytes(65537))),
-    ?assertError(badarg, ?G:error_reply(etimedout)).
+    ?assertError(badarg, ?G:error_reply(econnrefused)).

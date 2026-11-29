@@ -16,9 +16,15 @@
 %%   disconnect deadline            no Disconnection Complete   1: a_disconnect_not_completed_by_its_deadline_.. the taken deadline never armed
 %%   idle probe                     controller silent at ready  1: an_idle_core_probes_the_controller_test       the idle probe removed
 %%                                                              2: a_silent_controller_is_noticed_by_the_probe_  (the core's seed)
-%%   the group's hold               ctl answers eio at once     2: a_failing_reset_restarts_the_group_once_..    the writer's hold removed
+%%   the group's hold               data answers eio at once    2: a_broken_line_restarts_the_group_once_pe..    the writer's hold removed
 %%                                  garbage from the controller 2: garbage_from_the_controller_restarts_the_...  the controller process's hold removed
-%%   the group's intensity          ctl answers eio at once     2: a_failing_reset_restarts_the_group_once_..    the intensity not derived from the hold
+%%   the group's intensity          data answers eio at once    2: a_broken_line_restarts_the_group_once_pe..    the intensity not derived from the hold
+%%   final verdict, not restarted   a patch file refused        2: a_refused_patch_file_is_a_final_verdict_t..    the verdict restarted
+%%                                  ctl answers etimedout       1: a_timed_out_line_reset_is_a_final_verdict..   the timed-out reset taken as transient
+%%   a refusal on the ladder        ctl answers eio             1: another_line_reset_refusal_stops_test         every refusal taken as final
+%%                                                              2: a_refused_line_reset_restarts_the_group_t..   every refusal taken as final
+%%                                  versions that disagree      1: a_disagreeing_second_version_stops_test       the second answer not compared
+%%                                  another manufacturer        1: a_patch_for_another_controller_is_a_fina..    the verdict restarted
 %%   QEMU: line_silent              the relay stops forwarding  3: the bluetooth suite's cell, to write          the idle probe removed
 -module(erx_bt_group_tests).
 
@@ -145,24 +151,108 @@ a_link_held_at_its_start_is_cut_at_its_backlog_test() ->
         end)
     end).
 
-%% A ctl that answers eio ends the writer at every start (docs/design-recovery.md, "A
-%% driver lives at least its hold"): the writer lives its hold first, so the group starts
-%% at most once per hold, and the group's intensity, derived from the hold, never gives
-%% up; over seven and a half holds the group is still up and has reset the line eight
-%% times at the most.
-a_failing_reset_restarts_the_group_once_per_hold_test_() ->
+%% A data that answers eio ends the writer at the bring-up's first command, at every start
+%% (docs/design-recovery.md, "A driver lives at least its hold"): the writer lives its
+%% hold first, so the group starts at most once per hold, and the group's intensity,
+%% derived from the hold, never gives up; over seven and a half holds the group is still
+%% up and has reset the line eight times at the most.
+a_broken_line_restarts_the_group_once_per_hold_test_() ->
     {timeout, 30, fun() ->
         with_store(fun() ->
-            Model = erx_bt_line_model:start(#{ctl => eio}),
+            Model = erx_bt_line_model:start(#{answers => broken}),
             {ok, Group} = erx_bt_host_sup:start_link(erx_bt_line_model:open(Model)),
             unlink(Group),
             timer:sleep(7 * ?ERX_BT_CONTROLLER_HOLD_MS + ?ERX_BT_CONTROLLER_HOLD_MS div 2),
-            Refused = length([E || reset_refused = E <- erx_bt_line_model:log(Model)]),
+            Resets = resets(Model),
             ?assert(is_process_alive(Group)),
-            ?assert(Refused >= 6),
-            ?assert(Refused =< 8),
+            ?assert(Resets >= 6),
+            ?assert(Resets =< 8),
             end_group(Group),
             erx_bt_line_model:stop(Model)
+        end)
+    end}.
+
+%% The line's reset answering etimedout, its power notification timed out for the boot, is
+%% a final verdict: over three and a half holds the line is reset once, the controller
+%% process is the first one and its facts show the verdict.
+a_timed_out_line_reset_is_a_final_verdict_test_() ->
+    {timeout, 30, fun() ->
+        over_refusing_line(etimedout, fun(Model, Group, Hci) ->
+            ?assertEqual(1, refused_resets(Model)),
+            ?assertEqual({true, Hci}, {is_process_alive(Group), whereis(erx_bt_hci)}),
+            ?assertMatch(#{core := #{verdict := {line_reset_refused, etimedout}}}, erx_bt_hci:facts())
+        end)
+    end}.
+
+%% Any other refusal of the line's reset, eio (a notification answered otherwise once, a
+%% driver start failing once, the line's server ending during the reset), stays on the
+%% ladder: the group restarts at its hold, so over three and a half holds the line is
+%% asked to reset more than once and the group is still up.
+a_refused_line_reset_restarts_the_group_test_() ->
+    {timeout, 30, fun() ->
+        over_refusing_line(eio, fun(Model, Group, _Hci) ->
+            ?assert(refused_resets(Model) >= 2),
+            ?assert(is_process_alive(Group))
+        end)
+    end}.
+
+%% Runs Check on the model, the group and its first controller process after three and a
+%% half holds of a line whose ctl answers every reset {error, Refused}.
+over_refusing_line(Refused, Check) ->
+    with_store(fun() ->
+        Model = erx_bt_line_model:start(#{ctl => Refused}),
+        {ok, Group} = erx_bt_host_sup:start_link(erx_bt_line_model:open(Model)),
+        unlink(Group),
+        Hci = whereis(erx_bt_hci),
+        try
+            timer:sleep(3 * ?ERX_BT_CONTROLLER_HOLD_MS + ?ERX_BT_CONTROLLER_HOLD_MS div 2),
+            Check(Model, Group, Hci)
+        after
+            end_group(Group),
+            erx_bt_line_model:stop(Model)
+        end
+    end).
+
+refused_resets(Model) ->
+    length([refused || reset_refused <- erx_bt_line_model:log(Model)]).
+
+%% A patch file the reader refuses is a final verdict (docs/design-recovery.md, "What ends
+%% a ladder"): over three and a half holds the line is never reset, the group and its
+%% controller process are still the first ones, and the core's facts show the verdict.
+a_refused_patch_file_is_a_final_verdict_test_() ->
+    {timeout, 30, fun() ->
+        with_store(fun() ->
+            %% erx_bt_patch reads under erx_bt's priv directory, which the host build has
+            %% not; an empty application directory on the code path gives it one.
+            Ebin = filename:join([os:getenv("TMPDIR", "/tmp"), "erx_bt_group_tests", "erx_bt", "ebin"]),
+            ok = filelib:ensure_path(Ebin),
+            true = code:add_patha(Ebin),
+            ok = application:set_env(erx_bt, patch, "absent.hcd"),
+            ok = application:set_env(erx_bt, patch_manufacturer, 15),
+            Model = erx_bt_line_model:start(#{}),
+            try
+                %% Trapped, so a start that fails is this case failing, not its process killed.
+                Trapped = process_flag(trap_exit, true),
+                Started = erx_bt_host_sup:start_link(erx_bt_line_model:open(Model)),
+                process_flag(trap_exit, Trapped),
+                {ok, Group} = Started,
+                unlink(Group),
+                Hci = whereis(erx_bt_hci),
+                try
+                    timer:sleep(3 * ?ERX_BT_CONTROLLER_HOLD_MS + ?ERX_BT_CONTROLLER_HOLD_MS div 2),
+                    ?assertEqual(0, resets(Model)),
+                    ?assert(is_process_alive(Group)),
+                    ?assertEqual(Hci, whereis(erx_bt_hci)),
+                    ?assertMatch(#{core := #{verdict := {patch_refused, _, _}}, ready := none}, erx_bt_hci:facts())
+                after
+                    end_group(Group)
+                end
+            after
+                erx_bt_line_model:stop(Model),
+                application:unset_env(erx_bt, patch),
+                application:unset_env(erx_bt, patch_manufacturer),
+                code:del_path(Ebin)
+            end
         end)
     end}.
 

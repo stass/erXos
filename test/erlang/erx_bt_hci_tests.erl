@@ -180,10 +180,72 @@ reserved_buffer_lengths_stop_test() ->
     {_, Core} = to_command(16#2002, new(1)),
     ?assertMatch({_, [{stop, {step_failed, buffers, {buffers, 26, 4}}}]}, answer(Core, complete(16#2002, <<0, 26, 0, 4>>))).
 
-a_patch_for_another_controller_stops_test() ->
+%% The final verdicts (docs/design-recovery.md, "What ends a ladder"): a controller of
+%% another manufacturer than the patch's, a patch file refused and the line's reset timed
+%% out, each the one action {unusable, Why}, after which the core is final.
+%%
+%% Another manufacturer is final only once a second Read Local Version Information agrees
+%% with the first, so one corrupted company field over the line, which has no checksum,
+%% does not end Bluetooth for the boot: a second answer that disagrees stops the core, a
+%% failure its group's restart retries.
+a_patch_for_another_controller_is_a_final_verdict_test() ->
+    {Again, Written} = asked_again(),
+    {Unusable, [{unusable, {patch_for_other_controller, 15}}]} = answer(Written, complete(16#1001, version(15))),
+    ?assertNot(lists:keymember(unusable, 1, Again)),
+    final(Unusable, {patch_for_other_controller, 15}).
+
+a_disagreeing_second_version_stops_test() ->
+    {_Again, Written} = asked_again(),
+    ?assertMatch({_, [{stop, {version_disagrees, #{company := 15}, #{company := 305}}}]},
+                 answer(Written, complete(16#1001, version(305)))),
+    ?assertMatch({_, [{stop, {version_disagrees, #{company := 15}, #{company := 16}}}]},
+                 answer(Written, complete(16#1001, version(16)))).
+
+%% A patched core whose first Read Local Version Information answered company 15, not the
+%% patch's 305: that answer's actions and the core waiting for the second's answer.
+asked_again() ->
     Patched = erx_bt_hci_core:new((?READY_CONFIG(1))#{patch => #{manufacturer => 305, records => [{16#FC4C, <<1>>}]}}),
     {_, Core} = to_command(16#1001, Patched),
-    ?assertMatch({_, [{stop, {patch_for_other_controller, 15}}]}, answer(Core, complete(16#1001, version(15)))).
+    {First, Again} = going(answer(Core, complete(16#1001, version(15)))),
+    {Written, [{write, <<1, 16#01, 16#10, 0>>}]} = step(written, First),
+    {Again, Written}.
+
+a_timed_out_line_reset_is_a_final_verdict_test() ->
+    {Resetting, [line_reset]} = step(start, new(1)),
+    {Unusable, [{unusable, {line_reset_refused, etimedout}}]} = step({line_refused, etimedout}, Resetting),
+    final(Unusable, {line_reset_refused, etimedout}).
+
+%% Any other refusal of the line's reset stops, so the group's restart resets the line again.
+another_line_reset_refusal_stops_test() ->
+    {Resetting, [line_reset]} = step(start, new(1)),
+    ?assertMatch({_, [{stop, {line_reset_refused, eio}}]}, step({line_refused, eio}, Resetting)).
+
+a_refused_patch_file_is_a_final_verdict_test() ->
+    Refused = erx_bt_hci_core:new((?READY_CONFIG(1))#{patch => {refused, <<"bcm.hcd">>, truncated}}),
+    {Unusable, [{unusable, {patch_refused, <<"bcm.hcd">>, truncated}}]} = step(start, Refused),
+    final(Unusable, {patch_refused, <<"bcm.hcd">>, truncated}).
+
+%% A final core holds no deadline, shows its verdict and takes every input, at any time,
+%% without an action.
+final(Core, Why) ->
+    ?assertEqual(infinity, erx_bt_hci_core:next_deadline(Core)),
+    ?assertMatch(#{verdict := Why}, erx_bt_hci_core:facts(Core)),
+    [?assertEqual({Core, []}, erx_bt_hci_core:step(Input, 100000, Core))
+     || Input <- [start, line_ready, {line_refused, etimedout}, written, expired,
+                  {event, complete(16#1001, version(15))}, {acl, 16#40, 2, 0, <<1>>}]].
+
+%% A taken disconnect's deadline guards the controller, so the quiet slot's probe waits
+%% while it is pending: the next deadline is the disconnect's, and the probe's time
+%% passing writes nothing.
+the_probe_waits_out_a_taken_disconnect_test() ->
+    {Link, Core} = linked(1, 16#40),
+    At = fun(Time, Input, Before) -> erx_bt_hci_core:step(Input, Time, Before) end,
+    {Asked, [{write, <<1, 6, 4, 3, 16#40, 0, 16#13>>}]} = At(1000, {request, Link, {disconnect, 16#13}}, Core),
+    {Written, []} = At(1100, written, Asked),
+    {Quiet, []} = At(1200, {event, {command_status, 0, 1, 16#0406}}, Written),
+    Taken = 1000 + ?ERX_BT_DISCONNECT_TIMEOUT_MS,
+    ?assertEqual(Taken, erx_bt_hci_core:next_deadline(Quiet)),
+    ?assertEqual({Quiet, []}, At(1200 + ?ERX_BT_PROBE_INTERVAL_MS, expired, Quiet)).
 
 disconnection_returns_a_handles_packets_test() ->
     {Link, Core} = linked(1, 16#40),
@@ -766,12 +828,13 @@ explored_core_keeps_its_invariants_test_() ->
                       completion_for_dead_handle, connection_beyond_limit, connection_during_bringup,
                       connection_while_disconnecting,
                       connection_while_replying, disconnect_failed, disconnect_not_completed, duplicate_handle, hardware_error,
-                      line_reset_timeout, ltk_reply_answer, malformed_event,
-                      patch_for_other_controller, step_failed],
+                      line_reset_refused, line_reset_timeout, ltk_reply_answer, malformed_event,
+                      patch_for_other_controller, step_failed, version_disagrees],
                      Stops)
     end}.
 
-%% Walks every state of one configuration and returns the reasons it stopped for.
+%% Walks every state of one configuration and returns the reasons it stopped for, a
+%% final verdict's among them.
 explore(Config) ->
     {Core, Actions} = step(start, erx_bt_hci_core:new(Config)),
     Start = observe(Actions, #world{core = Core, replies = maps:get(patch, Config) =:= none}),
@@ -806,7 +869,7 @@ visit(#world{core = Before, now = Now} = World, Input, {Queue, Seen, Stats}) ->
                   _ -> erx_bt_hci_core:step(Input, Now, Before)
               end,
     case Stepped of
-        {_, [{stop, Reason}]} ->
+        {_, [{Ending, Reason}]} when Ending =:= stop; Ending =:= unusable ->
             ?assertNotMatch({unexpected_input, _}, Reason),
             ?assertNotMatch({unexpected_request, _}, Reason),
             {Queue, Seen, Stats#{stops := maps:update_with(element(1, tuple(Reason)), fun(N) -> N + 1 end, 1,
@@ -881,6 +944,7 @@ offered(#world{core = Core, line = Line, writer = Writer, command = Command, rea
     #{links := Links, limit := Limit} = erx_bt_hci_core:facts(Core),
     Deadline = erx_bt_hci_core:next_deadline(Core),
     [line_ready || Line =:= resetting] ++
+        [{line_refused, Refused} || Line =:= resetting, Refused <- [etimedout, eio]] ++
         [written || Writer =:= busy] ++
         [{expired, Deadline} || Deadline =/= infinity] ++
         answers(Command) ++

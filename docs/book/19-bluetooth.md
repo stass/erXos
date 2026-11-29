@@ -353,9 +353,9 @@ file of HCI commands, `BCM4345C0.hcd` for the Pi 4, replayed one
 record at a time. `erx_bt_patch` reads the file whole first and
 accepts it only if it consists entirely of complete Write RAM and
 Launch RAM records, so a damaged file sends nothing. A controller
-that reports another manufacturer than the manifest names stops the
-bring-up, so no vendor command reaches a chip it was not written
-for. The reader and these checks are **Built**, with host
+that reports another manufacturer than the manifest names, in two
+answers that agree, stops the bring-up with a final verdict, which no restart retries, so no vendor
+command reaches a chip it was not written for. The reader and these checks are **Built**, with host
 tests. The Pi 4's development image carries no patch: the controller's ROM
 alone advertises on the board. The design has the image carry
 `BCM4345C0.hcd`, unmodified under Cypress's license, and load it in the
@@ -476,7 +476,8 @@ children, never restarted: a link that ends is a disconnection.
 
 | What fails | What ends | What the next state is |
 | --- | --- | --- |
-| a malformed or unanswered exchange with the controller, or a failed read, write or `reset` of the line | the controller group | the line reset, the controller reset, a fresh bring-up, at most once per one-second hold, for as long as the controller fails |
+| a malformed or unanswered exchange with the controller, or a failed read, write or `reset` of the line, but for a power notification timed out for the boot | the controller group | the line reset, the controller reset, a fresh bring-up, at most once per one-second hold, for as long as the controller fails |
+| a stop no restart can change: a patch file refused, a power notification timed out for the boot, a controller of another manufacturer than the patch's, read twice | nothing: it is a final verdict | the controller process stays, takes every later input without acting on it, and shows the verdict at `/proc/bt` and in one log record; the group is not restarted for it |
 | a controller that dies while the stack only advertises | the controller group, at the idle probe: a read-only command sent once nothing has been outstanding for five seconds, unanswered | as above |
 | a link process crashes | that link | the core disconnects its handle with reason Remote User Terminated Connection; the phone may reconnect |
 | a late request from a link that has gone | nothing | the core ignores it |

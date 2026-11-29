@@ -317,19 +317,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   buffer empty, but not flush answers or the order of writes and resets, which only hand-picked cases cover; the reset waits for the old driver through the link the start makes rather
   than a monitor it takes; a driver's start runs inside the keeper's step, so it blocks the keeper while it programs
   the UART; and the heap bound's slack (`start_link/2`) is a round number, not derived from the grant's largest write.
-* [Medium] bluetooth, final verdicts in the controller group (`erlang/apps/erx_bt/src/erx_bt_hci_core.erl`,
-  `erx_bt_host_sup.erl`; docs/design-recovery.md "What ends a ladder"): the group restarts once per hold for as long
-  as its bring-up fails, so a verdict that can never change, `patch_for_other_controller` or the boot's failed power
-  notification, power-cycles the controller and asks the device service for firmware about once a second without end,
-  where the recovery model ends the ladder and shows the verdict. design-bluetooth.md's failure rows for them still
-  say the domain ends at its intensity. Settle in the design which stops are verdicts and what shows them.
 * [Medium] bluetooth, the controller group's recovery cases (`test/erlang/erx_bt_hci_tests.erl`,
   `erx_bt_group_tests.erl`): the explored case lets the idle probe fall due only with no link live and makes no
   connection after it, so the probe never meets a live link there (the sent slot at LE Connection Complete, a queued
   disconnect or Long Term Key reply), and design-bluetooth.md's verification row for the exploration does not name the
   probe; the probe's deadline withheld while a disconnect is taken (`erx_bt_hci_core.erl`, `slot_deadline/2`) exists
-  only to keep that walk finite, slows detection to `bt_disconnect_timeout_ms` and has no case or seed: drop it with a
-  smaller explored configuration for the probe with links; the reader's hold (`erx_bt_line_rx.erl`) has no case or
+  only to keep that walk finite and slows detection to `bt_disconnect_timeout_ms` (its case and seed:
+  `the_probe_waits_out_a_taken_disconnect_test`): drop it with a smaller explored configuration for the probe with links; the reader's hold (`erx_bt_line_rx.erl`) has no case or
   seeded fault (a model `data` read answering `eio` outside a reset); and "a due slot that empties keeps its deadline"
   has no seed.
 * [High] bluetooth, the `ble` facet's side in other domains (docs/design-bluetooth.md "The `ble` facet",

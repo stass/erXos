@@ -7,8 +7,9 @@
 %% OTP's I/O protocol (what file:read/2 and file:write/2 send to a pid), which forwards
 %% each request, named by its file, to the model. The model keeps the line service's
 %% contract:
-%%   * `ctl`: `reset` answers after the configured delay, or `{error, eio}` at once when the
-%%     model is made with `ctl => eio`; the receive buffer is emptied before the answer;
+%%   * `ctl`: `reset` answers after the configured delay, or `{error, Reason}` at once when
+%%     the model is made with `ctl => Reason`, `eio` or `etimedout` as the line answers a
+%%     failed reset (erx_line); the receive buffer is emptied before the answer;
 %%   * `data`: a read waits while nothing is buffered and answers everything buffered; a
 %%     read waiting at a reset, or made during one, answers `{error, eio}`.
 %% The controller behind `data` answers as its mode says, which the model is made with
@@ -17,7 +18,9 @@
 %%   * `good`: every command well (Command Complete with the return parameters a sound
 %%     controller gives; Disconnect with Command Status and then Disconnection Complete);
 %%   * `silent`: no command at all, as a controller that has died;
-%%   * `garbage`: every command with a byte no H4 packet starts with.
+%%   * `garbage`: every command with a byte no H4 packet starts with;
+%%   * `broken`: every write to `data` answered `{error, eio}`, as a line whose driver has
+%%     failed, and logged as `write_refused`.
 %% The test adds bytes from it with inject/2. Every reset, refused reset, read and write is
 %% kept in order in a log the test reads with log/1.
 -module(erx_bt_line_model).
@@ -25,16 +28,16 @@
 -export([start/1, open/1, inject/2, answers/2, log/1, stop/1]).
 
 -record(model, {
-    delay :: non_neg_integer() | eio,          % ctl's answer: after Delay ms, or eio
+    delay :: non_neg_integer() | eio | etimedout,  % ctl's answer: after Delay ms, or that error
     credits :: pos_integer(),                  % LE Read Buffer Size's count
-    answers :: good | silent | garbage,        % the controller's mode
+    answers :: good | silent | garbage | broken,  % the controller's mode
     rx = <<>> :: binary(),
     read = none :: none | {pid(), term()},     % the read waiting
     resetting = false :: boolean(),
     log = [] :: [term()]                       % newest first
 }).
 
-%% A model with options `ctl` (milliseconds or `eio`, default 20), `credits` (default 2)
+%% A model with options `ctl` (milliseconds, `eio` or `etimedout`, default 20), `credits` (default 2)
 %% and `answers` (default `good`).
 start(Options) ->
     Model = #model{delay = maps:get(ctl, Options, 20), credits = maps:get(credits, Options, 2),
@@ -51,7 +54,9 @@ open(Model) ->
 inject(Model, Bytes) -> Model ! {inject, Bytes}, ok.
 
 %% The controller's mode from now on.
-answers(Model, Mode) when Mode =:= good; Mode =:= silent; Mode =:= garbage -> Model ! {answers, Mode}, ok.
+answers(Model, Mode) when Mode =:= good; Mode =:= silent; Mode =:= garbage; Mode =:= broken ->
+    Model ! {answers, Mode},
+    ok.
 
 log(Model) ->
     Ref = make_ref(),
@@ -71,6 +76,9 @@ loop(Model) ->
     receive
         {data, From, ReplyAs, {get_chars, _Encoding, _Prompt, _N}} ->
             loop(read(From, ReplyAs, Model));
+        {data, From, ReplyAs, {put_chars, _Encoding, _Bytes}} when Model#model.answers =:= broken ->
+            reply(From, ReplyAs, {error, eio}),
+            loop(logged(write_refused, Model));
         {data, From, ReplyAs, {put_chars, _Encoding, Bytes}} ->
             reply(From, ReplyAs, ok),
             loop(answer(Bytes, logged({write, Bytes}, Model)));
@@ -94,8 +102,8 @@ read(From, ReplyAs, #model{resetting = true} = Model) ->
 read(From, ReplyAs, Model) ->
     deliver(logged(read, Model#model{read = {From, ReplyAs}})).
 
-reset(From, ReplyAs, #model{delay = eio} = Model) ->
-    reply(From, ReplyAs, {error, eio}),
+reset(From, ReplyAs, #model{delay = Refused} = Model) when is_atom(Refused) ->
+    reply(From, ReplyAs, {error, Refused}),
     logged(reset_refused, Model);
 reset(From, ReplyAs, #model{delay = Delay, read = Read} = Model) ->
     case Read of

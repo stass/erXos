@@ -77,9 +77,13 @@ it, so step 5 then has no driver to end.
 answered other than `ok`, fails the same way at any step: the line ends the
 holding driver, if any, and waits for its end as it waits for every event,
 answering flushes, clunks and reads meanwhile, so no driver runs with flow
-`none` past the reset; then the line is left broken with no driver, and the
-reset answers `eio`, as does every write that arrived during it. The next
-reset begins with no driver to stop.
+`none` past the reset; then the line is left broken with no driver, and every
+write that arrived during the reset answers `eio`. The reset answers
+`etimedout` when a notification timed out, which the device service then
+answers for the rest of the boot, so no later reset can succeed; it answers
+`eio` for every other failure, a start that does not start or a notification
+answered otherwise, which a later reset may mend. The next reset begins with
+no driver to stop.
 
 **Decisions and effects.** `erx_line_core` makes every decision above: it
 takes each message as an event and returns the next state and the actions

@@ -14,9 +14,9 @@
 %% ?REQUESTS in all), a flush of any request held, a byte of input or more input than the
 %% buffer holds, the written answer of any write a driver holds, a late answer no write
 %% matches, the end of any process (a driver's crash, an ended one's exit, a notifier's
-%% answer of ok or of a refusal), and the edge's wake-up, a hint the core may take at any
-%% time: at the core's next deadline, when it holds one, the one time the world's clock
-%% moves to, and early, at the time it is.
+%% answer of ok, of a refusal or of a timeout), and the edge's wake-up, a hint the core may
+%% take at any time: at the core's next deadline, when it holds one, the one time the
+%% world's clock moves to, and early, at the time it is.
 %%
 %% After each event the state must hold:
 %%
@@ -24,8 +24,9 @@
 %% * the one driver of the grant's flow alive is the core's driver, and bytes are sent
 %%   only to it;
 %% * a reset in progress waits for an event the world can still send, so it ends;
-%% * a reset answers ok only with a fresh driver and an empty buffer, and eio only with
-%%   the line broken with none;
+%% * a reset answers ok only with a fresh driver and an empty buffer, and eio or etimedout
+%%   only with the line broken with none, etimedout exactly when its notification timed
+%%   out;
 %% * each deadline is the power line's own off or on time, or the line's write deadline,
 %%   on from the event that set it, and the edge's wake-up comes no later;
 %% * a wake-up before every deadline the core holds changes nothing, and one at a
@@ -46,8 +47,10 @@
 
 %% The world: the core, the processes the edge made, each {Pid, Kind, live | killed},
 %% the time, the written answers drivers owe as {Driver, Token}, the requests sent and
-%% the waits of the resets among them, and the power line's times.
--record(world, {core, procs = [], now = ?NOW, owed = [], sent = 0, resets = [], next = 0, power}).
+%% the waits of the resets among them, the power line's times, and the error a
+%% notification of the reset in progress answered, none short of one.
+-record(world, {core, procs = [], now = ?NOW, owed = [], sent = 0, resets = [], next = 0, power,
+                notified = none}).
 
 explore_without_a_power_line_test_() ->
     {timeout, 120, fun() -> explore(none) end}.
@@ -119,7 +122,8 @@ wake_ups(infinity, Now) -> [{wake, Now}];
 wake_ups(Deadline, Now) -> [{wake, Now}, {wake, max(Deadline, Now)}].
 
 ends({Pid, _Kind, killed}) -> [{Pid, killed}];
-ends({Pid, notifier, live}) -> [{Pid, {notified, ok}}, {Pid, {notified, {error, refused}}}];
+ends({Pid, notifier, live}) ->
+    [{Pid, {notified, ok}}, {Pid, {notified, {error, refused}}}, {Pid, {notified, {error, etimedout}}}];
 ends({Pid, {driver, _}, live}) -> [{Pid, crashed}].
 
 deliver({request, Wait, Request}, #world{sent = Sent, resets = Resets} = W) ->
@@ -131,9 +135,11 @@ deliver({request, Wait, Request}, #world{sent = Sent, resets = Resets} = W) ->
 deliver({owed, {_Driver, Token} = Owe}, #world{owed = Owed} = W) ->
     run({info, {erx_console_written, Token}}, W#world{owed = Owed -- [Owe]});
 deliver({ended, Pid, Reason}, #world{procs = Procs, owed = Owed} = W) ->
+    Notified = case Reason of {notified, {error, Error}} -> Error; _ -> W#world.notified end,
     %% A process's messages arrive before its end; what it still owed it never sends.
     run({info, {'EXIT', Pid, Reason}},
-        W#world{procs = lists:keydelete(Pid, 1, Procs), owed = [O || {D, _} = O <- Owed, D =/= Pid]});
+        W#world{procs = lists:keydelete(Pid, 1, Procs), owed = [O || {D, _} = O <- Owed, D =/= Pid],
+                notified = Notified});
 deliver({wake, At}, #world{core = Core} = W) ->
     case At < erx_line_core:next_deadline(Core) of
         true -> ?assertEqual({Core, []}, erx_line_core:step(expired, At, Core)), [W];
@@ -174,13 +180,15 @@ perform([{kill, Pid} | Rest], #world{procs = Procs} = W) ->
 %% The core answers through erx_fs_waits, which sends each answer as it is made, so a
 %% step's answers are in the mailbox when it returns, apart from any other branch's. A
 %% reset answers ok only at its fresh driver's start, with the buffer empty, and eio only
-%% leaving the line broken with no driver, which a reset that begins in the same step keeps.
-step(Event, #world{resets = Resets} = W) ->
+%% leaving the line broken with no driver, which a reset that begins in the same step keeps;
+%% etimedout so too, and only once its notification timed out.
+step(Event, #world{resets = Resets, notified = Notified} = W) ->
     {Core, Actions} = erx_line_core:step(Event, W#world.now, W#world.core),
     #{driver := Driver, broken := Broken, rx := Rx} = erx_line_core:facts(Core),
-    [answered(Result, Event, {Driver, Broken, Rx})
-     || {Alias, Result} <- answers(), lists:keymember(Alias, 2, Resets)],
-    perform(Actions, W#world{core = Core}).
+    Answered = [Result || {Alias, Result} <- answers(), lists:keymember(Alias, 2, Resets)],
+    [answered(Result, Event, {Driver, Broken, Rx}, Notified) || Result <- Answered],
+    Failed = [Error || {error, Error} <- Answered, Error =/= eintr],
+    perform(Actions, W#world{core = Core, notified = case Failed of [] -> Notified; _ -> none end}).
 
 fresh(#world{next = Next} = W) ->
     {list_to_pid("<0." ++ integer_to_list(900000 + Next) ++ ".0>"), W#world{next = Next + 1}}.
@@ -218,12 +226,13 @@ check(#world{core = Core, procs = Procs, now = Now} = W) ->
     end,
     W.
 
-answered(?RESET_DONE, Event, {_Driver, _Broken, Rx}) ->
+answered(?RESET_DONE, Event, {_Driver, _Broken, Rx}, _Notified) ->
     ?assertMatch({started, grant, {ok, _}}, Event),
     ?assertEqual(<<>>, Rx);
-answered({error, eio}, _Event, {Driver, Broken, _Rx}) ->
-    ?assertEqual({none, true}, {Driver, Broken});
-answered({error, eintr}, _Event, _Line) ->
+answered({error, Failed}, _Event, {Driver, Broken, _Rx}, Notified) when Failed =:= eio; Failed =:= etimedout ->
+    ?assertEqual({none, true}, {Driver, Broken}),
+    ?assertEqual(Failed =:= etimedout, Notified =:= etimedout);
+answered({error, eintr}, _Event, _Line, _Notified) ->
     ok.
 
 answers() ->
@@ -248,8 +257,8 @@ awaited(_Transient, _Holding, _W) ->
 %% A state's key: the core's facts, each deadline as the time left to it, and the world,
 %% each pid and reference renamed by its first appearance, so states that differ only in
 %% names or in when they happen are one.
-key(#world{core = Core, procs = Procs, now = Now, owed = Owed, sent = Sent}) ->
-    Term = {left(erx_line_core:facts(Core), Now), lists:sort(Procs), lists:sort(Owed), Sent},
+key(#world{core = Core, procs = Procs, now = Now, owed = Owed, sent = Sent, notified = Notified}) ->
+    Term = {left(erx_line_core:facts(Core), Now), lists:sort(Procs), lists:sort(Owed), Sent, Notified},
     element(1, rename(Term, #{})).
 
 left(#{writing := Writing, reset := Reset} = Facts, Now) ->

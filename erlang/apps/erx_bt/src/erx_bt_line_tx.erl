@@ -9,12 +9,13 @@ the process that gave it:
 
 - `{write, From, Bytes}`: writes `Bytes` to `data` and answers `{erx_bt_line_tx, written}`;
 - `{line_reset, From}`: writes `reset` to `ctl`, which returns once the line has been reset,
-  and answers `{erx_bt_line_tx, line_ready}`.
+  and answers `{erx_bt_line_tx, line_ready}`, or `{erx_bt_line_tx, {line_refused, Reason}}`
+  when the line refuses the reset; the controller process decides what a refusal means.
 
 The controller process gives the next item only after the answer, and the reset only as the
-bring-up's first step, so the writer holds one item at a time. A write that fails, `eio`
-from either file included, ends the writer and so its group, whose restart is the recovery
-for a broken line and a failed power notification alike, once the writer has lived its
+bring-up's first step, so the writer holds one item at a time. A write to `data` that
+fails, `eio` included, ends the writer and so its group, whose restart is the recovery
+for a broken line, once the writer has lived its
 hold, `bt_controller_hold_ms` from its start, which it waits out in `terminate/2`
 (`erx_driver_hold`, docs/design-recovery.md, "A driver lives at least its hold"). It does
 not trap exits, so the group's shutdown ends it at once, while it waits on the line or
@@ -56,6 +57,9 @@ handle_info(_Message, Files) ->
 
 carry_out(From, Answer, ok, Files) ->
     From ! {?MODULE, Answer},
+    {noreply, Files};
+carry_out(From, line_ready, {error, Reason}, Files) ->
+    From ! {?MODULE, {line_refused, Reason}},
     {noreply, Files};
 carry_out(_From, Answer, Failed, Files) ->
     {stop, {line_write, Answer, Failed}, Files}.

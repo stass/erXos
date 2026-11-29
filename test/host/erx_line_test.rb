@@ -29,6 +29,11 @@ class ErxLineTest < Minitest::Test
   Seed = Data.define(:fault, :module_path, :anchor, :replacement, :catching_case)
 
   SEEDS = [
+    Seed.new(fault: 'a timed-out notification answered eio, so a reset no later one can mend is not told from one it can',
+             module_path: CORE,
+             anchor: "notified(_Phase, {notified, {error, etimedout}}, C) ->\n    failed(etimedout, C);",
+             replacement: "notified(_Phase, {notified, {error, etimedout}}, C) ->\n    failed(eio, C);",
+             catching_case: 'a_failed_notification_fails_the_reset_test_'),
     Seed.new(fault: "the keeper's wait clause removed, so no request it is handed is answered",
              module_path: CORE,
              anchor: "event({info, ?ERX_FS_WAIT({Grant, Alias} = Wait, Request)}, _Now, C) when is_pid(Grant), is_reference(Alias) ->\n" \
@@ -95,9 +100,10 @@ class ErxLineTest < Minitest::Test
              catching_case: 'a_reset_power_cycles_between_two_fresh_starts_test'),
     Seed.new(fault: 'a failure path that skips ending the holding driver, which runs on with flow none',
              module_path: CORE,
-             anchor: "failed(#core{reset = #reset{holding = Holding} = R} = C) ->\n" \
-                     "    {C#core{reset = R#reset{step = failing}}, [{kill, Holding}]}.\n",
-             replacement: "failed(C) ->\n    {failed_end(C), []}.\n",
+             anchor: "failed(Refused, #core{reset = #reset{holding = Holding} = R} = C) ->\n" \
+                     "    {C#core{reset = R#reset{step = failing, refused = Refused}}, [{kill, Holding}]}.\n",
+             replacement: "failed(Refused, #core{reset = R} = C) ->\n" \
+                          "    {failed_end(C#core{reset = R#reset{refused = Refused}}), []}.\n",
              catching_case: 'a_failed_notification_fails_the_reset_test_'),
     Seed.new(fault: 'a refused notification taken as performed, so the reset goes on to its next step',
              module_path: CORE,
@@ -117,8 +123,8 @@ class ErxLineTest < Minitest::Test
              catching_case: 'the_line_serves_its_trees_grants_test'),
     Seed.new(fault: 'a failed reset answered while its holding driver still runs with flow none',
              module_path: CORE,
-             anchor: "    {C#core{reset = R#reset{step = failing}}, [{kill, Holding}]}.\n",
-             replacement: "    {failed_end(C), [{kill, Holding}]}.\n",
+             anchor: "    {C#core{reset = R#reset{step = failing, refused = Refused}}, [{kill, Holding}]}.\n",
+             replacement: "    {failed_end(C#core{reset = R#reset{refused = Refused}}), [{kill, Holding}]}.\n",
              catching_case: 'explore_with_a_power_line_test_'),
     Seed.new(fault: "a failing reset that never takes its holding driver's end, so it never answers",
              module_path: CORE,

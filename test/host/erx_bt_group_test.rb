@@ -68,21 +68,32 @@ class ErxBtGroupTest < Minitest::Test
              catching_case: 'static_addresses_test'),
     # docs/design-recovery.md, "A driver lives at least its hold": the Bluetooth table's
     # controller row, its rung the group's restart, held.
-    Seed.new(fault: "the writer's hold removed, so a reset that fails at once spends the group's intensity",
+    Seed.new(fault: "the writer's hold removed, so a line that fails at once spends the group's intensity",
              module_path: TX,
              anchor: "terminate(_Reason, \#{started := Started}) ->\n    erx_driver_hold:wait(Started, ?ERX_BT_CONTROLLER_HOLD_MS).",
              replacement: "terminate(_Reason, _Writer) ->\n    ok.",
-             catching_case: 'a_failing_reset_restarts_the_group_once_per_hold_test_'),
+             catching_case: 'a_broken_line_restarts_the_group_once_per_hold_test_'),
     Seed.new(fault: "the group's intensity not derived from the hold, so a held controller is given up",
              module_path: 'erlang/apps/erx_bt/src/erx_bt_host_sup.erl',
              anchor: 'intensity => erx_driver_hold:starts_within(Period, ?ERX_BT_CONTROLLER_HOLD_MS)},',
              replacement: 'intensity => 5},',
-             catching_case: 'a_failing_reset_restarts_the_group_once_per_hold_test_'),
+             catching_case: 'a_broken_line_restarts_the_group_once_per_hold_test_'),
     Seed.new(fault: "the controller process's hold removed, so garbage from the controller spends the group's intensity",
              module_path: HCI,
              anchor: "terminate(_Reason, #hci{started = Started}) ->\n    erx_driver_hold:wait(Started, ?ERX_BT_CONTROLLER_HOLD_MS).",
              replacement: "terminate(_Reason, _State) ->\n    ok.",
-             catching_case: 'garbage_from_the_controller_restarts_the_group_at_its_pace_test_')
+             catching_case: 'garbage_from_the_controller_restarts_the_group_at_its_pace_test_'),
+    # docs/design-recovery.md, "What ends a ladder": a final verdict is not restarted.
+    Seed.new(fault: "the verdict restarted, so a refused patch file fails the group's start at every attempt",
+             module_path: 'erlang/apps/erx_bt/src/erx_bt_hci_core.erl',
+             anchor: 'throw:{unusable, Why} -> {Core#core{stage = {unusable, Why}, slot = idle, plan = []}, [{unusable, Why}]}',
+             replacement: 'throw:{unusable, Why} -> {Core, [{stop, Why}]}',
+             catching_case: 'a_refused_patch_file_is_a_final_verdict_test_'),
+    Seed.new(fault: 'every refusal of the line reset taken as final, so a transient eio is never restarted',
+             module_path: 'erlang/apps/erx_bt/src/erx_bt_hci_core.erl',
+             anchor: "input({line_refused, etimedout}, _Now, #core{slot = {line_reset, _}}) ->",
+             replacement: "input({line_refused, _}, _Now, #core{slot = {line_reset, _}}) ->",
+             catching_case: 'a_refused_line_reset_restarts_the_group_test_')
   ].freeze
 
   def test_group_cases_pass_under_eunit

@@ -782,7 +782,8 @@ Posix}`, with an atom of OTP's `file:posix()` that names the same error
 `enametoolong`, `enotsup`, `eloop`, `enxio`, `edquot`, `exdev`, `enomem`,
 `eagain`, `enodata` for a missing extended attribute, `erange` for a
 buffer too small for one, `enolck`, `ebusy` for something another holder
-has, such as a display, and `eintr` for a request that was still waiting,
+has, such as a display, `etimedout` for an operation whose device timed
+out, and `eintr` for a request that was still waiting,
 nothing of it begun, when a flush or its fid's clunk ended it,
 [Flush](#flush)); an atom
 outside that list, the `errors` table of `abi/protocols/9p.txt`, is

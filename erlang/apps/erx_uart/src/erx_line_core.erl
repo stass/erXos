@@ -71,7 +71,7 @@ clunks and reads while a driver ends.
 %% * {notifying, Phase, asked | Notifier}: the notifier, then its end;
 %% * {waiting, Phase, Deadline}: the off or on time's end;
 %% * releasing: the holding driver's end, after which the driver starts afresh;
-%% * failing: the holding driver's end, after which the reset answers eio.
+%% * failing: the holding driver's end, after which the reset answers its refusal.
 -record(reset, {wait :: erx_fs_waits:wait(),
                 done :: term(),
                 holding = none :: pid() | none,
@@ -80,7 +80,11 @@ clunks and reads while a driver ends.
                       | {notifying, phase(), asked | pid()}
                       | {waiting, phase(), time()}
                       | releasing
-                      | failing}).
+                      | failing,
+                %% What a failed reset answers: etimedout for a notification that timed
+                %% out, which the device service answers for the rest of the boot, and
+                %% eio for every other failure.
+                refused = eio :: eio | etimedout}).
 
 -record(core, {power :: power(),
                %% The driver, or none from a reset's first step to its last and
@@ -316,24 +320,29 @@ first(_Refused, C) -> no_driver(C).
 
 %% The holding driver started: the buffer is emptied and step 3 begins. The fresh
 %% driver started: step 5 ends; the buffer is emptied, the broken mark cleared and
-%% the reset answers. Any other answer of either start fails the reset.
+%% the reset answers. Any other answer of either start fails the reset with eio.
 started(none, {ok, Holding}, #core{reset = R} = C) ->
     notify(off, C#core{rx = <<>>, reset = R#reset{holding = Holding}});
 started(grant, {ok, Fresh}, #core{reset = #reset{wait = Reset, done = Done}} = C) ->
     {answer(Reset, Done, C#core{driver = Fresh, rx = <<>>, broken = false, reset = none}), []};
 started(_Flow, _Refused, C) ->
-    failed(C).
+    failed(eio, C).
 
 %% Steps 3 and 4 begin: the off or the on notification is asked.
 notify(Phase, #core{reset = R} = C) ->
     {C#core{reset = R#reset{step = {notifying, Phase, asked}}}, [{notify, Phase}]}.
 
 %% A notification performed begins the wait for the off or the on time, which ends at its
-%% deadline; any other end of the notifier fails the reset.
+%% deadline. One that timed out fails the reset with etimedout: the device service answers
+%% every later notification of the boot the same (liberx/backend/api.h, the firmware
+%% request; the mailbox core latches its lost state, kernel/core/vc_mailbox.c), so no
+%% reset can succeed again. Any other end of the notifier fails the reset with eio.
 notified(Phase, {notified, ok}, Now, #core{power = Power, reset = R} = C) ->
     {C#core{reset = R#reset{step = {waiting, Phase, Now + maps:get(Phase, Power)}}}, []};
+notified(_Phase, {notified, {error, etimedout}}, _Now, C) ->
+    failed(etimedout, C);
 notified(_Phase, _Failed, _Now, C) ->
-    failed(C).
+    failed(eio, C).
 
 %% The off time passed: step 4 begins. The on time passed: step 5 begins with the
 %% holding driver's end (released/1), or at once when it has ended already.
@@ -363,15 +372,15 @@ afresh(C) ->
 %% reset and the next one has no driver to stop. The holding field names a driver
 %% whose end the core has not taken yet (it is cleared only there), so that end is
 %% still to come.
-failed(#core{reset = #reset{holding = none}} = C) ->
-    {failed_end(C), []};
-failed(#core{reset = #reset{holding = Holding} = R} = C) ->
-    {C#core{reset = R#reset{step = failing}}, [{kill, Holding}]}.
+failed(Refused, #core{reset = #reset{holding = none} = R} = C) ->
+    {failed_end(C#core{reset = R#reset{refused = Refused}}), []};
+failed(Refused, #core{reset = #reset{holding = Holding} = R} = C) ->
+    {C#core{reset = R#reset{step = failing, refused = Refused}}, [{kill, Holding}]}.
 
 %% The failed reset's end: the line is left broken with no driver, which answers
-%% every write that arrived during the reset eio, and the reset answers eio.
-failed_end(#core{reset = #reset{wait = Reset}} = C) ->
-    answer(Reset, {error, eio}, no_driver(C#core{reset = none})).
+%% every write that arrived during the reset eio, and the reset answers its refusal.
+failed_end(#core{reset = #reset{wait = Reset, refused = Refused}} = C) ->
+    answer(Reset, {error, Refused}, no_driver(C#core{reset = none})).
 
 %% The line broken with no driver: the buffer is dropped and the reads and writes
 %% waiting answer eio, as every later one does until a reset starts a driver.

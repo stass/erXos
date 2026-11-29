@@ -8,6 +8,16 @@ owner, one step", "The bring-up" and "Commands and data credits"). `step/3` take
 input, the current time and the state and returns the next state and the actions the process performs;
 a stop is the action `{stop, Reason}`, after which the process ends and its group's restart resets the line.
 
+**A final verdict** (docs/design-recovery.md, "What ends a ladder") is a stop no restart
+can change: a row's patch file refused; the line's reset refused with `etimedout`, its
+power notification timed out, which the device service answers for the rest of the boot;
+and a controller of another manufacturer than the patch's, once a second Read Local
+Version Information answers as the first did, since the line carries no checksum and one
+corrupted company field must not end Bluetooth for the boot. It is the one action
+`{unusable, Why}`, after which the core is `{unusable, Why}`: it holds no deadline,
+takes every input without an action, and shows `Why` as its facts' `verdict`, so the
+process lives on with the line still and the group is never restarted for it.
+
 **The bring-up** is a line of steps fixed by `new/1`: reset the line, `HCI_Reset`,
 identify, the patch where the configuration names one (its own reset and identify after
 it), the buffers, the configuration, then `ready`. The line's reset stops unless the
@@ -135,7 +145,7 @@ slice): this core sends what it is given.
 
 -include("generated/erx_abi.hrl").
 
--export([new/1, step/3, next_deadline/1, facts/1]).
+-export([new/1, verdict/1, step/3, next_deadline/1, facts/1]).
 -export_type([time/0]).
 -export_type([config/0, input/0, action/0, core/0, link/0, request/0]).
 
@@ -143,19 +153,21 @@ slice): this core sends what it is given.
 -type link() :: {handle(), pos_integer()}.     % a handle and the serial of the connection on it
 -type config() :: #{connections := 1..?ERX_BT_CONNECTIONS_MAX, address := <<_:48>>,
                     advertising_data := binary(), scan_response_data := binary(),
-                    patch := none | #{manufacturer := 0..16#FFFF, records := [{0..16#FFFF, binary()}]}}.
+                    patch := none | #{manufacturer := 0..16#FFFF, records := [{0..16#FFFF, binary()}]}
+                           | {refused, file:filename_all(), term()}}.
 -type time() :: integer().                    % milliseconds, the process's monotonic clock
--type input() :: start | line_ready | written | expired
+-type input() :: start | line_ready | {line_refused, term()} | written | expired
                | {event, erx_hci:event()}
                | {acl, handle(), 0..3, 0..3, binary()}
                | {request, link(), request()}
                | {advertising_data, binary()}.
 -type request() :: {send, 0..3, binary()} | {disconnect, byte()} | {ltk_reply, erx_hci:key() | none} | taken.
 -type action() :: line_reset | {count, dropped_events} | {write, binary()} | {ready, map()} | {link_up, link(), map()} | {link_down, link()}
-                | {to_link, link(), term()} | {stop, term()}.
+                 | {to_link, link(), term()} | {stop, term()} | {unusable, term()}.
 
 %% A bring-up step: reset the line, send a command under a label, or wait.
--type step() :: line_reset | {command, term(), erx_hci:command()} | {wait, pos_integer()}.
+-type step() :: line_reset | {command, term(), erx_hci:command()} | {wait, pos_integer()}
+              | {refused, file:filename_all(), term()}.
 
 %% A live handle's link: the serial of the connection that gave it the handle, its packets
 %% in flight, and the messages sent it and not yet taken, or `cut` once one was dropped.
@@ -170,7 +182,7 @@ slice): this core sends what it is given.
     identity :: <<_:48>>,                      % the identity address, for each link_up
     manufacturer :: none | 0..16#FFFF,
     plan :: [step()],                          % the bring-up steps left; [] once ready
-    stage = bringup :: bringup | ready,
+    stage = bringup :: bringup | ready | {unusable, term()},
     slot = idle :: idle | {quiet, time()} | {line_reset, time()} | {wait, time()} | {due, time()}  % moduledoc
                  | {sent, Label :: term(), erx_hci:command(), Opcode :: 0..16#FFFF, time()},
     probe = false :: boolean(),                % the idle probe asked and not yet taken
@@ -193,9 +205,11 @@ slice): this core sends what it is given.
 -spec new(config()) -> core().
 new(#{connections := Limit, address := Address, patch := Patch} = Config)
   when Limit >= 1, Limit =< ?ERX_BT_CONNECTIONS_MAX ->
-    Manufacturer = case Patch of none -> none; #{manufacturer := M} -> M end,
+    Manufacturer = case Patch of #{manufacturer := M} -> M; _None -> none end,
     #core{limit = Limit, identity = Address, manufacturer = Manufacturer, plan = plan(Config)}.
 
+plan(#{patch := {refused, File, Reason}}) ->
+    [{refused, File, Reason}];
 plan(#{address := Address, advertising_data := AdvertisingData, scan_response_data := ScanData,
        patch := Patch}) ->
     Interval = ?ERX_BT_ADVERTISING_INTERVAL_US div ?ERX_HCI_ADVERTISING_INTERVAL_UNIT_US,
@@ -231,28 +245,42 @@ the free credits and whether advertising is on.
 """.
 -spec facts(core()) -> map().
 facts(#core{facts = Facts, limit = Limit, links = Links, advertising = Advertising} = Core) ->
-    Facts#{limit => Limit, free => free(Core), advertising => Advertising,
+    Facts#{verdict => verdict(Core), limit => Limit, free => free(Core), advertising => Advertising,
            links => #{Handle => N || Handle := #live{in_flight = N} <- Links},
            backlogs => #{Handle => Backlog || Handle := #live{backlog = Backlog} <- Links}}.
 
+-doc "The final verdict the core holds, `none` short of one.".
+-spec verdict(core()) -> term().
+verdict(#core{stage = {unusable, Why}}) -> Why;
+verdict(#core{}) -> none.
+
 -doc """
 One input at the time `Now`: the next state and the actions to perform, in order. A stop
-is the one action `{stop, Reason}`, with the state unchanged.
+is the one action `{stop, Reason}`, with the state unchanged; a final verdict the one
+action `{unusable, Why}`, after which the core takes every input without an action.
 """.
 -spec step(input(), time(), core()) -> {core(), [action()]}.
+step(_Input, _Now, #core{stage = {unusable, _Why}} = Core) ->
+    {Core, []};
 step(Input, Now, Core) ->
     try
         {Actions, Next} = input(Input, Now, Core),
         {More, Pumped} = pump(Now, Next),
         {Pumped, Actions ++ More}
     catch
-        throw:{stop, Reason} -> {Core, [{stop, Reason}]}
+        throw:{stop, Reason} -> {Core, [{stop, Reason}]};
+        throw:{unusable, Why} -> {Core#core{stage = {unusable, Why}, slot = idle, plan = []}, [{unusable, Why}]}
     end.
 
 stop(Reason) -> throw({stop, Reason}).
 
+%% A final verdict: before ready, so no link is live and the slot is the only deadline.
+unusable(Why) -> throw({unusable, Why}).
+
 -doc "The earliest deadline the state holds, the slot's or a taken disconnect's; `infinity` when it holds none.".
 -spec next_deadline(core()) -> time() | infinity.
+next_deadline(#core{stage = {unusable, _Why}}) ->
+    infinity;
 next_deadline(Core) ->
     %% Every integer sorts before the atom infinity.
     lists:min([infinity | [Deadline || {_Guarded, Deadline} <- deadlines(Core)]]).
@@ -272,10 +300,20 @@ slot_deadline({wait, Deadline}, _Taken) -> [Deadline];
 slot_deadline({due, Deadline}, _Taken) -> [Deadline];
 slot_deadline({sent, _Label, _Command, _Opcode, Deadline}, _Taken) -> [Deadline].
 
+input(start, _Now, #core{plan = [{refused, File, Reason}]}) ->
+    unusable({patch_refused, File, Reason});
 input(start, Now, #core{plan = [line_reset | Plan], slot = idle} = Core) ->
     {[line_reset], Core#core{plan = Plan, slot = {line_reset, Now + ?ERX_BT_LINE_RESET_TIMEOUT_MS}}};
 input(line_ready, _Now, #core{slot = {line_reset, _}} = Core) ->
     {[], Core#core{slot = idle}};
+%% The line answers etimedout only for a timed-out notification, final for the boot; every
+%% other refusal (a notification answered otherwise once, a driver start failing once, the
+%% line's server ending during the reset) may pass, so it stops and the group's restart
+%% resets the line again.
+input({line_refused, etimedout}, _Now, #core{slot = {line_reset, _}}) ->
+    unusable({line_reset_refused, etimedout});
+input({line_refused, Reason}, _Now, #core{slot = {line_reset, _}}) ->
+    stop({line_reset_refused, Reason});
 %% The first deadline at or before Now runs; with none, nothing changes. Only a bring-up
 %% wait runs without stopping, and it never meets a disconnect: there are no links before
 %% ready.
@@ -540,10 +578,19 @@ name({vendor, _, _}) -> vendor;
 name(Command) when is_atom(Command) -> Command;
 name(Command) -> element(1, Command).
 
-%% What a bring-up step's answer decides.
-bringup({first, read_local_version}, #{company := Company}, #core{manufacturer = Manufacturer})
+%% What a bring-up step's answer decides. A first identify naming another manufacturer
+%% than the patch's is asked again; the second answer is the verdict only when it is the
+%% first one, and a stop otherwise, which the group's restart retries.
+bringup({first, read_local_version}, #{company := Company} = Value,
+        #core{manufacturer = Manufacturer, plan = Plan, facts = Facts} = Core)
   when Manufacturer =/= none, Company =/= Manufacturer ->
-    stop({patch_for_other_controller, Company});
+    {[], Core#core{plan = [{command, {again, read_local_version}, read_local_version} | Plan],
+                   facts = Facts#{read_local_version => Value}}};
+bringup({again, read_local_version}, #{company := Company} = Value,
+        #core{facts = #{read_local_version := Value}}) ->
+    unusable({patch_for_other_controller, Company});
+bringup({again, read_local_version}, Value, #core{facts = #{read_local_version := First}}) ->
+    stop({version_disagrees, First, Value});
 bringup({_Run, Name}, Value, #core{facts = Facts} = Core) when Name =:= read_local_version;
                                                                Name =:= read_local_commands;
                                                                Name =:= le_read_features;

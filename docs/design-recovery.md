@@ -207,9 +207,14 @@ other:
   removal; nothing is left to recover;
 * a rung reads back a different identity, which is a removal and a new
   attach ([Identity](#identity));
-* a final verdict: the device can never work (USB's `unusable`, an
-  unsupported speed) or the hardware protects itself (an over-current);
-  the port stays off and the verdict is shown;
+* a final verdict: a stop no restart of this boot can change, because
+  the device can never work (USB's `unusable`, an unsupported speed,
+  Bluetooth's patch for another controller), what it needs is lost for
+  the boot (the Bluetooth line's `reset` answering `etimedout`, its
+  power line's mailbox lost), or the hardware protects itself (an
+  over-current);
+  the device is left alone (a USB port disabled, the Bluetooth controller
+  group never restarted for it) and the verdict is shown;
 * an operator stops the driver through its driver-control facet.
 
 Past its last in-process rung a ladder does not end; it climbs to
@@ -763,10 +768,16 @@ The gaps between the code and this model, by stack:
   storage did not answer, reads again at each installation and paced, and
   ends the domain at the first answer (`erx_bt_store.erl`, `recover/2`).
   The rung-to-fault-to-seed table is in
-  `test/erlang/erx_bt_group_tests.erl`. Missing: the `line_silent` relay
-  and its QEMU cell; a final verdict (`patch_for_other_controller`, the
-  boot's failed power notification) that ends the ladder rather than
-  restarting once per hold; and the cases' checks of the rung in the
+  `test/erlang/erx_bt_group_tests.erl`. A final verdict, a patch file
+  refused, the line's reset refused with `etimedout` (its power
+  notification timed out, as every later one of the boot does) or a
+  controller of another manufacturer than the patch's in two Read Local
+  Version answers that agree, is the core's `{unusable, Why}`: the
+  controller process lives on, takes every later input without an
+  action, logs the verdict once and shows it as `verdict` in its facts
+  for `/proc/bt`, so the group is not restarted for it
+  (`erx_bt_hci_core.erl`, `erx_bt_hci.erl`). Missing: the `line_silent`
+  relay and its QEMU cell; and the cases' checks of the rung in the
   inspection record, its log line and the clients reattached.
 * **Networking.** As the model, except two points: no transmit watchdog
   in `erx_genet.erl` or `erx_genet_core.erl`, and a transport whose

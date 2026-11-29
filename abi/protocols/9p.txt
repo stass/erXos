@@ -188,6 +188,7 @@ protocol erx_9p
     error enolck 37
     error ebusy 16
     error eintr 4
+    error etimedout 110
   integer fid u32 except @p9_nofid
   integer io_count u32 max @p9_io_max
   integer xattr_size u64 max @p9_xattr_max

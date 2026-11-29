@@ -153,13 +153,14 @@ flush_and_clunk_test() ->
     vector(14, {reply, clunk, ok}, <<7, 0, 0, 0, 121, 14, 0>>).
 
 %% Linux's numbers, from asm-generic/errno-base.h and errno.h, which AArch64 and x86-64
-%% share; ENOTSUP is EOPNOTSUPP.
+%% share, as musl/arch/powerpc/bits/errno.h in the tree has them (ETIMEDOUT 110 among them);
+%% ENOTSUP is EOPNOTSUPP.
 linux_errors() ->
     [{eperm, 1}, {enoent, 2}, {eio, 5}, {enxio, 6}, {ebadf, 9}, {eagain, 11},
      {enomem, 12}, {eacces, 13}, {ebusy, 16}, {eexist, 17}, {exdev, 18}, {enotdir, 20}, {eisdir, 21},
      {einval, 22}, {enfile, 23}, {emfile, 24}, {efbig, 27}, {enospc, 28}, {erofs, 30},
      {erange, 34}, {enametoolong, 36}, {enolck, 37}, {enotempty, 39}, {eloop, 40},
-     {enodata, 61}, {enotsup, 95}].
+     {enodata, 61}, {enotsup, 95}, {etimedout, 110}].
 
 lerror_test() ->
     lists:foreach(fun({Posix, Number}) ->

@@ -435,14 +435,18 @@ a_power_cycle_s_input_never_reaches_a_reader_test() ->
     stop(Line).
 
 %% A notification answered with an error, the off one or the on one, fails the reset by
-%% one transition: the reset answers eio before its next step, the holding driver has
+%% one transition: the reset answers before its next step, the holding driver has
 %% ended, the line is broken with no driver, and a write that arrived during the reset
 %% answers eio without reaching the holding driver. The next reset begins with no driver
-%% to stop and mends the line.
+%% to stop and mends the line. The reset answers etimedout for a notification that timed
+%% out, which the device service then answers for the rest of the boot, and eio for any
+%% other error.
 a_failed_notification_fails_the_reset_test_() ->
-    [{atom_to_list(Failing), fun() -> failed_notification(Failing) end} || Failing <- [off, on]].
+    [{atom_to_list(Failing) ++ " " ++ atom_to_list(Error), fun() -> failed_notification(Failing, Error) end}
+     || Failing <- [off, on], Error <- [enotsup, etimedout]].
 
-failed_notification(Failing) ->
+failed_notification(Failing, Error) ->
+    Refused = case Error of etimedout -> etimedout; _ -> eio end,
     #{grant := Grant} = Line = powered([ok, ok, ok, ok]),
     _ = driver_started(),
     Reset = send(Grant, {write, 4, 0, <<"reset">>}),
@@ -454,13 +458,13 @@ failed_notification(Failing) ->
     {off, _, OffFrom} = notified(),
     case Failing of
         off ->
-            answer(OffFrom, {error, enotsup});
+            answer(OffFrom, {error, Error});
         on ->
             answer(OffFrom, ok),
             {on, _, OnFrom} = notified(),
-            answer(OnFrom, {error, enotsup})
+            answer(OnFrom, {error, Error})
     end,
-    ?assertEqual({error, eio}, reply_within(Reset, 1000)),
+    ?assertEqual({error, Refused}, reply_within(Reset, 1000)),
     ?assertNot(is_process_alive(Holding)),
     ?assertEqual({error, eio}, reply_within(Write, 1000)),
     ?assertEqual(none, output(Holding, 0)),
