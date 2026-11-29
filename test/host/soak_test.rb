@@ -189,10 +189,11 @@ class SoakTest < Minitest::Test
       record = Soak::Record.new(directory: File.join(work, 'run'))
       assert_raises(Erx::Error) { Soak::Rounds.new(record: record, login: nil, clock: Clock.new(START), slot: 10, length: 1190) }
     end
-    # Over a day is refused before anything is built: Soak.qemu checks the length first.
-    assert_raises(Erx::Error) { Soak.check_length(86_401, slot: 10) }
-    Soak.check_length(86_400, slot: 60)
-    refused = assert_raises(Erx::Error) { Soak.qemu(root: '/nonexistent', run: 'x', length: 86_401, kiosk: nil, runner: nil) }
+    # A length whose boot would exceed the host tools' deadline cap is refused before
+    # anything is built: Soak.qemu checks the length first.
+    assert_raises(Erx::Error) { Soak.check_length(Soak::MAX_LENGTH + 1, slot: 10) }
+    Soak.check_length(Soak::MAX_LENGTH, slot: 60)
+    refused = assert_raises(Erx::Error) { Soak.qemu(root: '/nonexistent', run: 'x', length: Erx::Runner::MAX_DEADLINE, kiosk: nil, runner: nil) }
     assert_match(/at most/, refused.message)
   end
 

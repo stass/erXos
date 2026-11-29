@@ -162,6 +162,9 @@ module Erx
     # erx_quotes no longer reads its answers where the seed expects.
     def leaking(app)
       path = File.join(app, LEAK_SOURCE)
+      # A link would carry the seed out of the copy, into the file it names.
+      raise Error, "#{LEAK_SOURCE} in the copy is not a regular file" unless File.lstat(path).file?
+
       source = File.read(path)
       raise Error, "#{LEAK_SOURCE} has no #{LEAK_ANCHOR.strip.inspect} line for the leak" unless source.scan(LEAK_ANCHOR).size == 1
 

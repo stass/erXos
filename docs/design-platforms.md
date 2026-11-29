@@ -2146,8 +2146,9 @@ login, on a record directory that holds files; an identity file or
 known-hosts path that `ssh` would not read as written (`DevKey`'s
 `plain_path` rule); a machine address that is not a host name or an IP
 address, so an address cannot become an `ssh` option; a length under 120
-slots, since the growth rule needs quarters of at least 30 rounds, or over a
-day, the longest soak, refused before anything is built; and, on
+slots, since the growth rule needs quarters of at least 30 rounds, or over
+half a day, since the QEMU boot runs under one host-tool deadline of at most a
+day that also holds its tails and its boot, refused before anything is built; and, on
 the board, a build record whose SHA-256 is not the card's the operator
 names. The judge refuses a record whose files do not parse, with a
 diagnostic naming the file and line, and gives no answer for it.

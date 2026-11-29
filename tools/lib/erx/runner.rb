@@ -47,6 +47,8 @@ module Erx
     KILL_GRACE_SECONDS = 10
     # A command's name, which names its log and report files.
     COMMAND_NAME = /\A[a-z0-9][a-z0-9_.-]*\z/.freeze
+    # The longest deadline a command may be given: a day.
+    MAX_DEADLINE = 86_400
 
     # The located deadline tool, for a caller that spawns its own child (BenchBoot) and
     # wraps it the same way.
@@ -208,8 +210,8 @@ module Erx
         raise Error, 'command must be a nonempty string argument vector'
       end
       raise Error, 'invalid command name' unless COMMAND_NAME.match?(name)
-      unless deadline.is_a?(Integer) && deadline.positive? && deadline <= 86_400
-        raise Error, 'deadline must be between 1 and 86400 seconds'
+      unless deadline.is_a?(Integer) && deadline.positive? && deadline <= MAX_DEADLINE
+        raise Error, "deadline must be between 1 and #{MAX_DEADLINE} seconds"
       end
     end
 

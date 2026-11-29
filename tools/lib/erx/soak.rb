@@ -26,9 +26,10 @@ module Erx
     SLOTS = { 'qemu' => 10, 'board' => 60 }.freeze
     # The growth rule needs quarters of at least 30 rounds.
     MIN_SLOTS = SoakJudge::MIN_ROUNDS
-    # The longest soak the design names, the board's day: a longer length is a typing
-    # error, refused before anything is built.
-    MAX_LENGTH = 86_400
+    # The longest soak: the QEMU boot runs under one Erx::Runner deadline that holds the
+    # length, the soak's tails and the boot's own points, so half the deadline cap leaves
+    # them room; a longer length is refused before anything is built.
+    MAX_LENGTH = Runner::MAX_DEADLINE / 2
     LOGIN_DEADLINE = 60
     # What a login's output may hold before it is cut: the read-back's payload with room.
     MAX_OUTPUT = 1 << 20
@@ -173,8 +174,9 @@ module Erx
     def read_kept(path) = File.file?(path) ? File.read(path, encoding: Encoding::UTF_8) : nil
 
     # A soak's record directory: made new, readable by its owner alone, refusing one that
-    # already holds files. Its known-hosts file is made empty and owner-only before any
-    # login, since ssh would create it with the umask's mode.
+    # already holds files. Its known-hosts file is made empty and owner-only with its facts
+    # (start), before any login, since ssh would create it with the umask's mode; a boot
+    # that fails before then leaves the directory empty, so its name can be used again.
     class Record
       attr_reader :directory
 
@@ -186,7 +188,6 @@ module Erx
         FileUtils.mkdir_p(directory, mode: 0o700)
         File.chmod(0o700, directory)
         @directory = directory
-        File.open(known_hosts, File::WRONLY | File::CREAT | File::EXCL, 0o600) {}
       end
 
       def path(name) = File.join(@directory, name)
@@ -198,6 +199,7 @@ module Erx
         facts = { 'target' => target, 'commit' => commit, 'image_sha256' => image_sha256, 'slot_seconds' => slot,
                   'length_seconds' => length, 'seed' => seed }.compact
         write('record.json', JSON.pretty_generate(facts) + "\n")
+        File.open(known_hosts, File::WRONLY | File::CREAT | File::EXCL, 0o600) {}
       end
 
       def login(login) = File.open(path('logins.jsonl'), 'a', 0o600) { |file| file.puts(JSON.generate(SoakJudge.row_of(login))) }
