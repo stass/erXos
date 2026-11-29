@@ -370,6 +370,25 @@ module Erx
                     fronted => status(fronted) { front_boot(fronted, package, fiasco, work, draw: draw, front: front) })
       end
 
+      # The soak on QEMU (docs/design-platforms.md, "On QEMU"): the quotes cell's image with
+      # the clone's development login key, booted on a fresh data medium with the SSH
+      # forward beside the quotes relay, the fixture answering SOAK_ANSWERS. points is
+      # given the command shell's checkpoint, the development login key, the host's port of
+      # the SSH forward, the boot's slot image and its serial log's path, and answers the points from the shell on (Soak.qemu_points).
+      def soak(jobs: 4, build: true, &points)
+        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
+        fiasco.build(jobs: jobs) if build
+        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-soak'))
+        kiosk = ImageApps.packed_kiosk(FileUtils.mkdir_p(File.join(work, 'kiosk')).first, root: @root, runner: @runner,
+                                                                                         compiler: @compiler, linker: @linker)
+        key = DevKey.ensure(directory: DevKey.directory(root: @root, runner: @runner), runner: @runner)
+        forward = QemuPlan::Forward.new(host: NetDevice.free_tcp_port, guest: DevKey::PORT)
+        quotes_boot("hvf-1cpu#{QUOTES}", kiosk.package, fiasco, work, answers: SOAK_ANSWERS, login_key: key.public_line,
+                                                                      forward: forward) do |shell, serial, _socket, directory|
+          points.call(shell, key: key, port: forward.host, image: File.join(directory, 'slot.boot'), serial_log: serial)
+        end
+      end
+
       private
 
       # 'passed' once the cell's block returns; 'failed' when it raises, its reason noted.
@@ -430,25 +449,6 @@ module Erx
         codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
         ProductionImage::Added.new(entries: [ProductionImage.program_entry(FRONT_PROGRAM, program, codec: codec)].freeze,
                                    inputs: program.fetch(:inputs), imports: {}.freeze)
-      end
-
-      # The soak on QEMU (docs/design-platforms.md, "On QEMU"): the quotes cell's image with
-      # the clone's development login key, booted on a fresh data medium with the SSH
-      # forward beside the quotes relay, the fixture answering SOAK_ANSWERS. points is
-      # given the command shell's checkpoint, the development login key, the host's port of
-      # the SSH forward, the boot's slot image and its serial log's path, and answers the points from the shell on (Soak.qemu_points).
-      def soak(jobs: 4, build: true, &points)
-        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
-        fiasco.build(jobs: jobs) if build
-        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-soak'))
-        kiosk = ImageApps.packed_kiosk(FileUtils.mkdir_p(File.join(work, 'kiosk')).first, root: @root, runner: @runner,
-                                                                                         compiler: @compiler, linker: @linker)
-        key = DevKey.ensure(directory: DevKey.directory(root: @root, runner: @runner), runner: @runner)
-        forward = QemuPlan::Forward.new(host: NetDevice.free_tcp_port, guest: DevKey::PORT)
-        quotes_boot("hvf-1cpu#{QUOTES}", kiosk.package, fiasco, work, answers: SOAK_ANSWERS, login_key: key.public_line,
-                                                                      forward: forward) do |shell, serial, _socket, directory|
-          points.call(shell, key: key, port: forward.host, image: File.join(directory, 'slot.boot'), serial_log: serial)
-        end
       end
 
       # The quotes cell's boot against the fixture answering answers, its root in the

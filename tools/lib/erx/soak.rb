@@ -58,11 +58,12 @@ module Erx
     # and its error output's.
     Outcome = Data.define(:state, :exit, :output, :error)
 
-    # Error output of ssh's that shows it reached the machine, or tried to and the machine
-    # did not answer: a failure with one of these is the machine's.
-    MACHINE_SIGNS = ['Host key verification failed', 'REMOTE HOST IDENTIFICATION HAS CHANGED', 'Permission denied (',
-                     'Connection refused', 'Connection reset', 'Connection closed', 'timed out',
-                     'kex_exchange_identification', 'Broken pipe'].freeze
+    # Error output of ssh's own that it never reached the machine: its configuration, its
+    # identity file or the name it was given was refused on the host. Only these make a
+    # failed ssh the host's; every other failure, an unlisted message or none among them,
+    # is the machine's, so a machine that drops a login can never pass for the host.
+    HOST_SIGNS = ['Could not resolve hostname', 'Load key ', 'Bad configuration option', 'no argument after keyword',
+                  'are too open', 'Warning: Identity file', 'command-line line ', 'Bad port '].freeze
     # A line gtimeout writes of its own failure: it could not start or run the command.
     TIMEOUT_TOOL = /^g?timeout: /
 
@@ -71,15 +72,15 @@ module Erx
     # Whose a finished login's outcome is, from Erx::Runner's state, the exit status and
     # what the login printed: :timed_out at its deadline; :host_error when a tool of the
     # host failed, gtimeout's own failure (125 to 127 with its own line) or ssh's local
-    # error (255 with no output and no sign of the machine); and :failed otherwise, the
-    # machine's non-zero exit, ssh refused or not answered among them.
+    # error (255 with no output and one of HOST_SIGNS); and :failed otherwise, the
+    # machine's non-zero exit, ssh refused, dropped or not answered among them.
     def login_state(state:, exit:, output:, error:)
       case state
       when 'succeeded' then :succeeded
       when 'timed_out' then :timed_out
       when 'failed'
         tool = (125..127).cover?(exit) && TIMEOUT_TOOL.match?(error)
-        local = exit == 255 && output.empty? && MACHINE_SIGNS.none? { |sign| error.include?(sign) }
+        local = exit == 255 && output.empty? && HOST_SIGNS.any? { |sign| error.include?(sign) }
         tool || local ? :host_error : :failed
       else :host_error
       end
@@ -114,10 +115,13 @@ module Erx
       rescue Error => e
         harness = LineEscape.escape(e.message.byteslice(0, MAX_ERROR))
       end
-      raise Error, harness || 'the soak boot ran no rounds' unless File.file?(record.path('record.json'))
+      raise Error, harness || 'the soak boot ran no rounds' unless File.file?(record.path('logins.jsonl'))
 
       console = serial && File.file?(serial) ? record.console(serial) : nil
-      [judge_directory(record.directory, console: console), harness]
+      report = judge_directory(record.directory, console: console)
+      # A boot that ended timed out or failed leaves a soak that passed incomplete; one
+      # with a failed check stays failed.
+      [harness && report.answer == :passed ? report.with(answer: :incomplete) : report, harness]
     end
 
     # The QEMU points from the command shell's on: its verify waits for the daemon to admit

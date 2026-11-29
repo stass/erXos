@@ -2102,9 +2102,10 @@ set-time command, an error of a host tool) leaves it incomplete.
 login (a non-zero exit, the deadline, or a changed host key fails; a login
 that a tool of the host's failed is unknown: `gtimeout` that could not run
 `ssh`, exiting 125 to 127 with a line of its own, or `ssh` exiting 255 with
-no output and with none of the messages of a machine that refused it or did
-not answer, a changed host key, a refused key, a refused, reset, closed or
-timed-out connection); `ps` and
+no output and one of its own messages that it never reached the machine, a
+name it could not resolve, an identity file it could not load or a
+configuration it refused; any other failure is the machine's, so a machine
+that drops a login never passes for the host); `ps` and
 `top` (`ps` lacking `rc` or `ps`, `top` with no `Mem` line or more than 18
 process rows); clock (`top`'s time of day against the host's UTC time of day
 at the login's end, more than 60 s apart, counted around midnight; erXos
@@ -2114,8 +2115,10 @@ when the round's record is `[unsupported]` or `[error]`); domains (each
 name in `boot_order` of `/proc/svc/status` must have exactly one domain in
 state `running` under the id it had in round 1, since ids are never reused
 and a restarted domain shows a new one; a domain record, this round's or
-round 1's, whose name or state is a gap leaves the round unknown, since that
-domain may be the one running; the field name is unverified);
+round 1's, whose state is a gap and whose name is a gap or a configured
+domain's leaves the round unknown, since that domain may be the one running,
+and a domain section with no text is a domain, such as a login's session,
+that ended between the listing and the read; the field name is unverified);
 reset (`uptime` in `/proc/status` below the previous round's: the machine
 booted between them; the field name is unverified); `/data` (file M's
 SHA-256 is not payload M's, reporting the first differing offset); quotes

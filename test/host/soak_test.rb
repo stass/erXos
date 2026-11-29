@@ -323,7 +323,7 @@ class SoakTest < Minitest::Test
     state_gap = soak { |round| round == 50 ? { states: { '3' => '[unknown]' } } : {} }
     assert_equal :unknown, check(state_gap, 'domains').status
     assert_equal 50, check(state_gap, 'domains').round
-    seeded(:domain_gap, ->(_round) {}) do
+    seeded(:domain_gap, ->(_round, names:) {}) do
       assert_equal :failed, check(soak { |round| round == 50 ? { states: { '3' => '[unknown]' } } : {} }, 'domains').status
     end
     first_gap = soak { |round| round == 1 ? { texts: { '3' => "[unsupported]\n" } } : {} }
@@ -336,6 +336,9 @@ class SoakTest < Minitest::Test
     assert_equal :host_error, state.call(127, "gtimeout: failed to run command 'ssh': No such file or directory\n")
     assert_equal :host_error, state.call(125, "gtimeout: invalid time interval\n")
     assert_equal :host_error, state.call(255, "ssh: Could not resolve hostname x: nodename nor servname provided\n")
+    assert_equal :host_error, state.call(255, %(Load key "/k": No such file or directory\n))
+    assert_equal :failed, state.call(255, "Connection to 127.0.0.1 closed by remote host.\n")
+    assert_equal :failed, state.call(255, '')
     assert_equal :failed, state.call(255, "Host key verification failed.\n")
     assert_equal :failed, state.call(255, "Connection timed out during banner exchange\n")
     assert_equal :failed, state.call(255, "root@127.0.0.1: Permission denied (publickey).\n")
@@ -371,5 +374,14 @@ class SoakTest < Minitest::Test
     assert_equal 3, Soak.await_admission(login, clock: clock)
     never = ->(**) { clock.advance(30) && Outcome.new(state: :failed, exit: 255, output: '', error: 'Connection refused') }
     assert_raises(Erx::Error) { Soak.await_admission(never, clock: Clock.new(START)) }
+  end
+  # Each login's session domain may end between the inspect's glob and its cat, and a
+  # session's record is never a configured domain's: neither decides the domains check.
+  def test_an_ended_or_a_session_domain_leaves_the_domains_check_alone
+    domains = { '2' => 'net', '3' => 'display', '5' => 'dashboard', '8' => 'session', '9' => 'session' }
+    report = soak { |round| round == 50 ? { domains: domains, states: { '8' => '[unknown]' }, texts: { '9' => '' } } : {} }
+    assert_equal %i[passed passed], %w[domains readable].map { |name| check(report, name).status }
+    no_header = Judge.read_inspect(round: 1, ended: START.iso8601, output: "soak: top\nMem: 1M Total, 1M Free\n")
+    assert_equal :failed, Judge.top_finding(no_header).status
   end
 end

@@ -67,7 +67,8 @@ module Erx
     # `[error]`, missing or unreadable), no figures and the gap's reason.
     StatusFile = Data.define(:fields, :gap)
     # top -b's display: the time of day of its first line in seconds (nil when it printed
-    # none), whether it printed a Mem line, free memory in KiB and its count of process rows.
+    # none), whether it printed a Mem line, free memory in KiB and its count of process rows
+    # (nil when it printed no PID header).
     Top = Data.define(:time, :mem, :free, :rows)
     # One inspect's readings: its round and host end time, ps's text and top's display (nil
     # for a part the output lacked), each status file, the domains' by id, and the first
@@ -246,6 +247,7 @@ module Erx
       top = round.top
       return unknown('no top output') unless top
       return failed('top printed no Mem line') unless top.mem
+      return failed('top printed no PID header') unless top.rows
       return failed("top printed #{top.rows} process rows, more than #{TOP_ROWS}") if top.rows > TOP_ROWS
 
       nil
@@ -287,10 +289,10 @@ module Erx
       names = boot_order(round)
       return unknown('no readable boot_order') unless names
 
-      gap = domain_gap(round)
+      gap = domain_gap(round, names: names)
       return unknown(gap) if gap
 
-      gap = domain_gap(first)
+      gap = domain_gap(first, names: names)
       return unknown("in the first round, #{gap}") if gap
 
       now = running(round)
@@ -303,9 +305,14 @@ module Erx
       nil
     end
 
-    # The first domain record of round whose name or state is a gap, described, or nil.
-    def domain_gap(round)
-      id, file = round.domains.find { |_id, record| %w[name state].any? { |name| figure(record, name).value.nil? } }
+    # The first domain record of round that may be one of names' and whose name or state
+    # is a gap, described, or nil: a record whose name is another's, a session's, cannot be
+    # the one running.
+    def domain_gap(round, names:)
+      id, file = round.domains.find do |_id, record|
+        name = figure(record, 'name').value
+        (name.nil? || names.include?(name)) && figure(record, 'state').value.nil?
+      end
       return nil unless id
 
       file.gap ? "domain #{id}'s record is #{file.gap}" : "domain #{id}'s name or state is a gap"
@@ -526,7 +533,9 @@ module Erx
     # The readings of an inspect's output, split at its `soak: SECTION` lines.
     def read_inspect(round:, ended:, output:)
       parts = sections(output)
-      files = parts.select { |name, _| %w[status apps dashboard].include?(name) || name.start_with?('domain ') }
+      # A domain section with no text is a domain that ended between the inspect's glob of
+      # /proc/domains and its cat, as each login's session domain does: it is no record.
+      files = parts.select { |name, text| %w[status apps dashboard].include?(name) || (name.start_with?('domain ') && !text.empty?) }
                    .transform_values { |text| status_file(text) }
       bad = files.find { |_, file| file.gap == UNREADABLE }&.first
       domains = files.filter_map { |name, file| [name.delete_prefix('domain /proc/domains/'), file] if name.start_with?('domain ') }.to_h
@@ -578,7 +587,7 @@ module Erx
       mem = lines.find { |line| line.start_with?('Mem') }
       Top.new(time: clock && ((clock[1].to_i * 3600) + (clock[2].to_i * 60) + clock[3].to_i),
               mem: !mem.nil?, free: mem ? free_memory(mem) : gap('no Mem line'),
-              rows: header ? lines.drop(header + 1).count { |line| !line.strip.empty? } : 0)
+              rows: header && lines.drop(header + 1).count { |line| !line.strip.empty? })
     end
 
     # Free memory from a Mem line, normalized to KiB: `1500M Free`, partial when the
