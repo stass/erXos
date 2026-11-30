@@ -3433,8 +3433,10 @@ and a directory that `make_dir` makes with `8#777`, the modes stock's
 domain's `umask`, 022 by default, which the host's kernel would take off,
 so `lcreate` and `mkdir` always carry the mode the file gets, and a
 server stores the mode it is given. `write_file_info` sends a record's
-`mode` masked as stock's `efile_set_permissions` masks it, to the
-set-user-ID, set-group-ID and permission bits (`8#6777`): a record read
+`mode` masked to FreeBSD's `ALLPERMS`, the set-user-ID, set-group-ID,
+sticky and permission bits (`8#7777`), as a program's `chmod` sends it,
+where stock's `efile_set_permissions` drops the sticky bit (erXos's
+copy of it keeps it too): a record read
 back carries its type bits, such as `8#100644`, which are dropped rather
 than sent as a mode outside the `0..8#7777` a server's modes are typed
 with ([Serving](#serving-the-erx_fs-behaviour)).

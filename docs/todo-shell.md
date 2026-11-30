@@ -648,14 +648,11 @@ to the corpus and follow rc
   takes only a few of FreeBSD's flags (`ls -1adl`, `mkdir -p`, `rm -rf`, `chmod -R`; no `ls -R`, `cp -R`, `mv -i`,
   `chmod -fhv` and the like). Grow each toward
   FreeBSD's utility, flag by flag, with FreeBSD's manual page as the reference and a test per flag.
-* [Medium] shell, `chmod` and the sticky bit (`erlang/apps/erx_shell/src/erx_cmd_chmod.erl`, `set/4`):
-  `file:change_mode/2` carries only 6777, so `+t` and octal 1000 set nothing yet exit 0, and any change to a
-  file whose mode has 1000 (F2FS and EROFS store it) clears that bit silently. Either give Erlang the 7777
-  route a program's `chmod` already takes (`prim_file`'s `erx_set_at`, `{mode, Mode}`), or refuse a change that
-  would set or clear 1000 with `chmod: path: operation not supported`.
-* [Medium] shell, `erx_cmd:report/3` (`erlang/apps/erx_shell/src/erx_cmd.erl`): writes its subject unescaped to
-  standard error, and `chmod -R` reports paths whose names a file server gave, which may hold ESC, C1 and bidi
-  controls. Pass the subject through `erx_text:escape_line/1`, the line escape `ls` uses, for every command.
+* [Medium] F2FS, a setattr through a grant (`erlang/apps/erx_f2fs/src/erx_f2fs.erl`, `setattr/3`): over a
+  fresh read-write volume (`erx_f2fs_volume_tests`'s `start_on(fresh(), read_write)`), a 9P `setattr` of
+  `valid => 1, mode => 8#750` on a walked fid answers `einval` where `erx_ramfs` takes it; `erx_ramfs` turns the
+  request's map into its changes (`changes/1`) and `erx_f2fs` passes it on as it came. Undiagnosed; a
+  `chmod` on `/data` may fail the same way, and the sticky bit has no F2FS grant test until it is settled.
 * [Low] umask copies: `erx_shell_program:umask/0`, `erx_file_remote`'s `?UMASK`, `erx_app.erl` and
   `erx_ui_lvgl.erl` each state 022; one exported value in the preloaded file layer should serve all four.
 * [Low] shell, `chmod -R` (`erx_cmd_chmod.erl`, `below/3`): no cycle check, where FreeBSD's fts reports
@@ -672,7 +669,7 @@ to the corpus and follow rc
   running and `{while(){}} &` runs until reboot; link each to its starter. A substitution's output has
   no bound but the evaluator's heap, so `` x=`{cat big} `` ends the whole source rather than one stage;
   cap it and record the bound in design-shell.md. The runner's and commands' diagnostics (`not found`,
-  `cd`, `can't open`, `erx_cmd:report/3`, crash text) carry file names raw to the terminal; decide in
+  `cd`, `can't open`, crash text) carry file names raw to the terminal; decide in
   design-shell.md whether they pass the line escape. Glob keeps a non-directory before `/` (`echo */`
   lists files) and resolves `f/..` by name. Stages and background blocks are admitted with no stage
   allowance at all (see pipeline admission below). A pump treats a read error as end of input, so `grep` of a

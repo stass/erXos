@@ -104,10 +104,14 @@ write(#{stdout := Out}, Bytes) ->
 say(#{stderr := Err}, Bytes) ->
     put_bytes(Err, iolist_to_binary(Bytes)).
 
--doc "Writes `name: subject: reason` to standard error.".
+-doc """
+Writes `name: subject: reason` to standard error, the subject through the
+line escape (erx_text:escape_line/1): it is often a name a file server gave,
+which may hold terminal controls.
+""".
 -spec report(ctx(), iodata(), term()) -> ok.
 report(#{name := Name} = Ctx, Subject, Reason) ->
-    say(Ctx, [Name, <<": ">>, Subject, <<": ">>, format_error(Reason), $\n]).
+    say(Ctx, [Name, <<": ">>, erx_text:escape_line(Subject), <<": ">>, format_error(Reason), $\n]).
 
 -doc """
 The next bytes of standard input, as many as are in flight and at most

@@ -127,6 +127,17 @@ chmod_recursive_test() ->
                                    [mode_of(Dir, Name) || Name <- ["d", "d/g", "d/e", "d/e/h"]])
               end).
 
+%% A diagnostic's subject passes the line escape (erx_cmd:report/3): a name
+%% holding ESC and a C1 control (CSI, U+009B) reaches the terminal escaped.
+chmod_escapes_the_names_it_reports_test() ->
+    Odd = <<"x", 27, "[2J", 16#c2, 16#9b, "y">>,
+    with_tree(fun(Dir) ->
+                      {<<"1">>, <<>>, Err} = run_line(<<"chmod 600 '", Odd/binary, "'">>, Dir),
+                      ?assertEqual(<<"chmod: ", (erx_text:escape_line(Odd))/binary,
+                                     ": no such file or directory\n">>, Err),
+                      ?assertEqual(nomatch, binary:match(Err, [<<27>>, <<16#c2, 16#9b>>]))
+              end).
+
 chmod_diagnostics_test() ->
     with_tree(fun(Dir) ->
                       ?assertEqual({<<"1">>, <<>>, <<"chmod: invalid file mode: 9\n">>},

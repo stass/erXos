@@ -111,7 +111,9 @@
 
 %% The domain's umask, which a host's kernel would take off stock's modes.
 -define(UMASK, 8#022).
--define(PERMISSION_BITS, 8#6777).
+%% The mode bits a record's mode carries to a server, FreeBSD's ALLPERMS: the set-id and
+%% sticky bits and the three triplets, the range a program's chmod has.
+-define(ALLPERMS, 8#7777).
 -define(INFO_MASK, (?ERX_P9_GETATTR_MASK_MODE bor ?ERX_P9_GETATTR_MASK_NLINK
                     bor ?ERX_P9_GETATTR_MASK_UID bor ?ERX_P9_GETATTR_MASK_GID
                     bor ?ERX_P9_GETATTR_MASK_RDEV bor ?ERX_P9_GETATTR_MASK_ATIME
@@ -278,8 +280,8 @@ owner_id(Id, Bit) when is_integer(Id), Id >= 0, Id =< 16#fffffffe -> {ok, Bit, I
 owner_id(Id, _) when is_integer(Id) -> {error, einval};
 owner_id(_, _) -> {error, badarg}.
 
-%% Masked as stock's efile_set_permissions masks it: a record read back carries its type
-%% bits, which are not a mode.
+%% Masked to ALLPERMS, as a program's chmod is: a record read back carries its type bits,
+%% which are not a mode, and the sticky bit goes with the rest, as FreeBSD's chmod(2) takes it.
 %% Dialyzer takes #file_info.mode's declared type as the only values the caller can pass,
 %% but a caller's record holds any term there, which stock answers badarg as the last
 %% clause does.
@@ -287,7 +289,7 @@ owner_id(_, _) -> {error, badarg}.
 mode_attr(undefined) ->
     none;
 mode_attr(Mode) when is_integer(Mode) ->
-    {set, (unset())#{valid := ?ERX_P9_SETATTR_VALID_MODE, mode := Mode band ?PERMISSION_BITS}};
+    {set, (unset())#{valid := ?ERX_P9_SETATTR_VALID_MODE, mode := Mode band ?ALLPERMS}};
 mode_attr(_) ->
     {error, badarg}.
 

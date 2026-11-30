@@ -16,15 +16,15 @@ and apply_mode/3 runs the steps over a file's old mode. A clause with no
 
 Each file's new mode is set through file:change_mode/2, after its old
 mode is read, and a file whose permission bits would not change is left
-alone, as FreeBSD's chmod leaves it. file:change_mode/2 carries the
-set-id and permission bits but not the sticky bit, as stock's does, so
-`t` and the octal 1000 set nothing. An operand that is a symbolic link
+alone, as FreeBSD's chmod leaves it. file:change_mode/2 carries every
+bit of 07777, the sticky bit among them. An operand that is a symbolic link
 names the file it points to. Under `-R`, a directory's mode changes
 before its names are read, as FreeBSD changes it at FTS_D, so a mode
 that makes a directory readable reaches what it holds; the walk follows
 no symbolic link and leaves each link's own mode alone, since erXos
 gives a link no mode of its own to set. A file that could not be read or
-changed is reported as `chmod: path: reason` and the rest go on;
+changed is reported as `chmod: path: reason`, the path through the
+line escape (erx_cmd:report/3), and the rest go on;
 status, as FreeBSD's: 1 when any was reported.
 
 As in FreeBSD's option loop, an argument such as `-w` or `-x,u+r`,
@@ -61,7 +61,7 @@ run(Args, Ctx) ->
         {Recursive, Spec, [_ | _] = Files} ->
             case compile(Spec, erx_shell_program:umask()) of
                 {ok, Mode} -> change(Files, Mode, Recursive, Ctx);
-                error -> erx_cmd:say(Ctx, [<<"chmod: invalid file mode: ">>, Spec, $\n]),
+                error -> erx_cmd:say(Ctx, [<<"chmod: invalid file mode: ">>, erx_text:escape_line(Spec), $\n]),
                          {error, {reported, <<"1">>}}
             end;
         _ -> {error, usage}

@@ -819,7 +819,8 @@ posix_errno_t efile_read_handle_info(efile_data_t *d, efile_fileinfo_t *result) 
 }
 
 posix_errno_t efile_set_permissions(const efile_path_t *path, Uint32 permissions) {
-    const mode_t MUTABLE_MODES = (S_ISUID | S_ISGID | S_IRWXU | S_IRWXG | S_IRWXO);
+    /* erXos: the sticky bit too, as FreeBSD's chmod(2) takes ALLPERMS. */
+    const mode_t MUTABLE_MODES = (S_ISUID | S_ISGID | S_ISVTX | S_IRWXU | S_IRWXG | S_IRWXO);
     mode_t new_modes = permissions & MUTABLE_MODES;
 
     if(chmod((const char*)path->data, new_modes) < 0) {

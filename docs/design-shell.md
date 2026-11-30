@@ -796,13 +796,13 @@ directory's mode before it reads the names it holds and descends into
 them, following no symbolic link; FreeBSD would set a link's own mode,
 which nothing reads, and erXos gives a link none to set. A file whose
 permission bits would not change is left alone. The mode is set through
-`file:change_mode/2`, which carries the set-id and permission bits
-([design-files.md](design-files.md), "Modes"), so `t` and the octal
-1000 set no sticky bit. A mode records what `ls -l` shows; only the
+`file:change_mode/2`, which carries every bit of 07777, the sticky bit
+among them ([design-files.md](design-files.md), "Modes"). A mode records what `ls -l` shows; only the
 execute bit gates anything, the start of a program
 ([design-app-model.md](design-app-model.md), AM2). A mode setmode(3)
 refuses is `chmod: invalid file mode: MODE`, a file that cannot be read
-or changed is `chmod: path: reason`, and either makes the status 1, as
+or changed is `chmod: path: reason`, the path through the line escape
+as every command's diagnostic writes its subject, and either makes the status 1, as
 FreeBSD's.
 
 **`dmesg [-a]`** writes the kernel's message buffer, as FreeBSD's

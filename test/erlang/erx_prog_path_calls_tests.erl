@@ -102,6 +102,18 @@ size_at(Path, Table) ->
 
 %% Cases ------------------------------------------------------------------
 
+%% Erlang's change_mode carries the sticky bit to the server as a program's chmod does,
+%% ALLPERMS whole, so `chmod +t` works from the shell (erx_file_remote's mode_attr/1).
+change_mode_carries_the_sticky_bit_test() ->
+    with_tables(fun(T) ->
+                        [Program] = [P || #{point := [<<"data">>], provider := {grant, P, _}} <- T],
+                        Grant = {Program, <<"tmp">>, rw},
+                        File = {target, [<<"sub">>, <<"f">>]},
+                        ok = erx_file_remote:write_file_info(Grant, File,
+                                                             #file_info{mode = 8#1750, atime = 0, mtime = 0}),
+                        ?assertMatch(#file_info{mode = 8#101750}, erx_file_remote:read_file_info(Grant, File, true))
+                end).
+
 %% A rename between two grants is exdev, as between two UNIX file systems, and leaves
 %% the file where it was.
 rename_across_two_grants_is_exdev_test() ->
