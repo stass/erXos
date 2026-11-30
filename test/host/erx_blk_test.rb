@@ -39,14 +39,20 @@ class ErxBlkTest < Minitest::Test
   Fault = Data.define(:name, :path, :from, :to, :caught_by)
 
   FAULTS = [
-    Fault.new(name: "the proxy's info answer passing the window's max_sectors unclamped", path: PROXY,
-              from: 'min(Max, request_sectors(MaxRequest))', to: 'max(Max, request_sectors(MaxRequest))',
-              caught_by: 'the_proxy_s_info_names_no_more_sectors_than_max_request_admits_test'),
-    Fault.new(name: "the proxy's clamp leaving no room for a call's envelope", path: PROXY,
-              from: 'MaxRequest div 2 div', to: '(MaxRequest - 512) div',
-              caught_by: 'the_proxy_s_info_names_no_more_sectors_than_max_request_admits_test'),
-    # The first boot's fresh sector (docs/design-storage.md, "Verification and testing",
-    # "The fresh sector" and "The partition process").
+    Fault.new(name: "a window's limit taken from the transport alone for a client in another domain", path: WINDOW,
+              from: 'min(Transport, carried(?ERX_BLK_WINDOW_FRAME_MIN))', to: 'Transport',
+              caught_by: 'a_client_in_another_domain_gets_half_the_frame_floor_test'),
+    Fault.new(name: "a window bound to its transport started with the transport's limit, whatever its client", path: WINDOW,
+              from: "    {ok, #state{window = Window, max_sectors = limit(Transport, Client),\n                device",
+              to: "    {ok, #state{window = Window, max_sectors = Transport,\n                device",
+              caught_by: 'the_drive_grant_s_window_takes_no_more_than_max_request_carries_test'),
+    Fault.new(name: "a drive grant's limit leaving no room for a call's envelope", path: WINDOW,
+              from: 'Bytes div 2 div ?ERX_VIRTIO_BLK_SECTOR_SIZE', to: 'Bytes div ?ERX_VIRTIO_BLK_SECTOR_SIZE',
+              caught_by: 'the_drive_grant_s_window_takes_no_more_than_max_request_carries_test'),
+    Fault.new(name: "a window's limit left unchecked, so a request above it reaches the transport", path: WINDOW,
+              from: "within_limit(Count, Max, _Place) when not is_integer(Count); Count > Max -> {error, einval};\n",
+              to: '',
+              caught_by:'the_drive_grant_s_window_takes_no_more_than_max_request_carries_test'),
     Fault.new(name: 'the fresh sector compared by its text before the zeros only', path: TABLE,
               from: 'fresh_sector(Fresh) =:= Sector]',
               to: 'binary:longest_common_prefix([fresh_line(Fresh), Sector]) =:= byte_size(fresh_line(Fresh))]',

@@ -21,10 +21,11 @@ From then it takes the window's requests, `{read, Sector, Count}`,
 to a name of the grantee's, or it is dropped unanswered. A call that names none of
 the four is answered `{error, einval}`, and one past `in_flight` requests forwarded and
 unanswered `{error, busy}`. Each admitted request goes to its window, the one the
-grant answered it, and to no other, and the window's answer goes back to its caller,
-an `info` answer's `max_sectors` no more than one call within `max_request` carries
-(answer/3): every client sizes its requests by `info`, so none sends one the
-admission path drops.
+grant answered it, and to no other, and the window's answer goes back to its caller
+unchanged. The window's `info` names its limit, which for the drive grant's client is
+no more than one call within `max_request` carries (erx_blk_window), and the window
+refuses a request above it: every client sizes its requests by `info`, so none sends
+one the admission path drops, and no reply is larger than the limit.
 
 It ends when its window ends, when the facet ends, even while it waits on the grant's
 answer, both of which it monitors, when the facet ends it for the next ask, or when it
@@ -35,8 +36,6 @@ account and its pause while the share is spent wait on erx_facet's account
 """.
 
 -export([start/2]).
-
--include("generated/erx_abi.hrl").
 
 %% The facet's grant's limits, the grant record's alone, and the facet.
 -type limits() :: #{grantee := pos_integer(), max_request := pos_integer(), in_flight := pos_integer(),
@@ -98,10 +97,9 @@ grant_answer(Grant, #{facet_monitor := FacetMonitor}) ->
             exit(normal)
     end.
 
-%% Each forwarded request is one of the collection Requests, labelled with its
-%% operation and its caller's From: the window's answer goes back to that caller, as
-%% answer/3 gives it for the operation, or {error, failed}
-%% when the request's own monitor sees the window end before the proxy's does. The
+%% Each forwarded request is one of the collection Requests, labelled with its caller's
+%% From: the window's answer goes back to that caller, or {error, failed} when the
+%% request's own monitor sees the window end before the proxy's does. The
 %% window is of this domain, so its answers never arrive enveloped: a message in an
 %% `erx_origin` envelope goes to admission whole, and no other domain can answer a
 %% forwarded request, whatever reference it names.
@@ -116,9 +114,9 @@ loop(#{window := Window, window_monitor := WindowMonitor, facet_monitor := Facet
             loop(request(erx_facet:admitted(Message, State), State));
         Message ->
             case gen_server:check_response(Message, Requests, true) of
-                {{reply, Reply}, {Operation, From}, Rest} ->
-                    loop(replied(From, answer(Operation, Reply, State), Rest, State));
-                {{error, {_Reason, Window}}, {_Operation, From}, Rest} ->
+                {{reply, Reply}, From, Rest} ->
+                    loop(replied(From, Reply, Rest, State));
+                {{error, {_Reason, Window}}, From, Rest} ->
                     loop(replied(From, {error, failed}, Rest, State));
                 NotAnswer when NotAnswer =:= no_reply; NotAnswer =:= no_request ->
                     loop(request(erx_facet:admitted(Message, State), State))
@@ -134,8 +132,8 @@ request({call, From, Request}, #{window := Window, in_flight := InFlight, reques
         _Operation when Full ->
             gen:reply(From, {error, busy}),
             State;
-        Operation ->
-            State#{requests := gen_server:send_request(Window, Request, {Operation, From}, Requests)}
+        _Operation ->
+            State#{requests := gen_server:send_request(Window, Request, From, Requests)}
     end;
 %% A message in no call's shape, or one the admission path drops: no answer.
 request(_Dropped, State) ->
@@ -152,17 +150,3 @@ operation({write, Sector, Bytes}) when is_integer(Sector), is_binary(Bytes) -> w
 operation(flush) -> flush;
 operation(info) -> info;
 operation(_Other) -> none.
-
-%% The window's answer as its caller gets it: an `info` answer's max_sectors no more
-%% than a write within max_request carries (request_sectors/1), every other answer as
-%% the window gave it.
-answer(info, {ok, #{max_sectors := Max} = Info}, #{max_request := MaxRequest}) when is_integer(Max) ->
-    {ok, Info#{max_sectors := min(Max, request_sectors(MaxRequest))}};
-answer(_Operation, Reply, _State) ->
-    Reply.
-
-%% The whole sectors of half of max_request. The other half holds a write's call
-%% envelope, its caller's pid and alias, whose node names are atoms of at most 255
-%% characters, and its sector number: about 2 KiB at its largest.
-request_sectors(MaxRequest) ->
-    MaxRequest div 2 div ?ERX_VIRTIO_BLK_SECTOR_SIZE.

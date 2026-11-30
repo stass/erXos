@@ -89,7 +89,7 @@ start(Image, MaxSectors, Allowance) ->
     ok = erx_fs_version:init(),
     Device = device(Image, MaxSectors),
     {ok, Window} = erx_blk_window:start_link({data, 0, byte_size(Image) div ?SECTOR}, Device,
-                                             MaxSectors),
+                                             {MaxSectors, own_domain}),
     {erx_f2fs_volume:start_link(Window, #{allowance => Allowance}), Device}.
 
 start(Image) ->
@@ -564,7 +564,7 @@ the_mount_refuses_what_it_cannot_serve_test() ->
     ?assertMatch({{error, einval}, _}, start(Fixture, 4, ?ALLOWANCE)),
     Device = device(Fixture, 64),
     ok = gen_server:call(Device, {failing, true}),
-    {ok, Window} = erx_blk_window:start_link({data, 0, byte_size(Fixture) div ?SECTOR}, Device, 64),
+    {ok, Window} = erx_blk_window:start_link({data, 0, byte_size(Fixture) div ?SECTOR}, Device, {64, own_domain}),
     ?assertEqual({error, eio}, erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE})),
     {{ok, Volume}, _} = start(Fixture, 8, ?ALLOWANCE),
     {ok, _, Root, _} = erx_f2fs:root(Volume),
@@ -869,7 +869,7 @@ window_on(Medium) -> window_on(Medium, recorder(Medium)).
 %% a process per volume started, which a power-cut harness run of some
 %% 100,000 states takes past the process limit.
 window_on({Partition, _}, Device) ->
-    {ok, Window} = erx_blk_window:start_link({data, 0, Partition * ?BLOCK div ?SECTOR}, Device, 64),
+    {ok, Window} = erx_blk_window:start_link({data, 0, Partition * ?BLOCK div ?SECTOR}, Device, {64, own_domain}),
     Device ! {link, Window},
     unlink(Window),
     Window.

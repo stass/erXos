@@ -91,7 +91,7 @@ a_reason_holds_only_what_a_bench_line_carries() ->
 %% The data window over the stand-in and its scratch region, in the shape
 %% erx_blk_bench's region/1 answers.
 region() ->
-    {ok, Window} = erx_blk_window:start_link({data, ?START, ?LENGTH}, ?MAX),
+    {ok, Window} = erx_blk_window:start_link({data, ?START, ?LENGTH}, {?MAX, own_domain}),
     #{window => Window, first => ?FIRST, length => ?SCRATCH, max => ?MAX}.
 
 arguments(Requests) -> #{warmup => 0, samples => 1, requests => Requests, scratch => ?SCRATCH}.

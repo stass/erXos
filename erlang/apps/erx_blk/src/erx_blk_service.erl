@@ -131,8 +131,9 @@ serve({error, Reason}) ->
     log("the medium is not served: ~0p", [Reason]),
     {refused, Reason}.
 
+%% Every window's client is in the driver's own domain, the one window/1 hands it to.
 start_window(Window, MaxSectors) ->
-    {ok, Pid} = erx_blk_window:start_on_partition(Window, MaxSectors),
+    {ok, Pid} = erx_blk_window:start_on_partition(Window, {MaxSectors, own_domain}),
     Pid.
 
 %% The booted slot and its system window, with a refused boot value's or system_image

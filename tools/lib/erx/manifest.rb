@@ -3550,14 +3550,37 @@ module Erx
         server_kind = server == @codec.constant('mf_none') ? grantee_kind('system') : grantee_kind('domain')
         receivers = { 'grantee' => receiver_limits(row.fetch('grantee_kind'), row.fetch('grantee'), tables),
                       'server' => receiver_limits(server_kind, server, tables) }
+        check_floors("facet #{row.fetch('name')}", receivers, interface, floors)
+      end
+
+      # Each of receivers, a role's runtime limits by the role's name, at or above every
+      # floor, a field's least value by the field's name, of the protocol interface; named is
+      # what the receivers take part in, for the refusal.
+      def check_floors(named, receivers, interface, floors)
         receivers.each do |role, limits|
           floors.each do |field, floor|
             next if limits.fetch(field) >= floor
 
-            invalid("facet #{row.fetch('name')}'s #{role} runs with #{field} #{limits.fetch(field)}, " \
+            invalid("#{named}'s #{role} runs with #{field} #{limits.fetch(field)}, " \
                     "below #{interface}'s floor of #{floor}", "runtime_limits.#{field}")
           end
         end
+      end
+
+      # The block window's floor (docs/design-storage.md, "Data model"; docs/design-domains.md,
+      # "Floors from a protocol"): a window held by another domain than the holder of its
+      # device's unit, the domain whose driver serves it, crosses a domain, and a request or
+      # a reply of its client in another domain carries up to half of blk_window_frame_min
+      # (erx_blk_window), so both domains take frames of at least that many bytes under
+      # their own runtime limits; the funnel drops a longer frame.
+      def check_window_floor(name, window, tables)
+        server = device_holder(tables, window.fetch('device'))
+        return if window.fetch('holder') == server
+
+        receivers = { 'holder' => window.fetch('holder'), 'server' => server }.transform_values do |domain|
+          receiver_limits(grantee_kind(domain == @codec.constant('mf_none') ? 'system' : 'domain'), domain, tables)
+        end
+        check_floors("window #{name}", receivers, 'the block window', { 'max_frame' => @codec.constant('blk_window_frame_min') })
       end
 
       # The runtime limits of a receiver of a protocol: the system domain's, the machine's
@@ -3900,6 +3923,7 @@ module Erx
             'device' => device, 'role' => role, 'partition' => window_partition(record, role),
             'image' => window_image(record, role), 'drive' => window_drive(record, role, devices.fetch(device)) }
             .tap { |row| check_image_device(row, tables.fetch('images')) }
+            .tap { |row| check_window_floor(record.name, row, tables) }
         end
         check_system_window(rows, tables)
         check_record_volume_window(rows)

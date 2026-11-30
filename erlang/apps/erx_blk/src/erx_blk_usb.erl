@@ -62,7 +62,9 @@ start_monitor(Medium) ->
 -doc false.
 init(Medium = #{function := Function, lun := Lun, ref := Ref, capacity := Capacity, drive := Drive}) ->
     _ = monitor(process, Function),
-    {ok, Window} = erx_blk_window:start_link({drive, 0, Capacity}, self(), ?MAX_SECTORS),
+    %% A medium served to a drive grant has the media domain for its window's client.
+    Client = case Drive of none -> own_domain; _Grant -> drive_grant end,
+    {ok, Window} = erx_blk_window:start_link({drive, 0, Capacity}, self(), {?MAX_SECTORS, Client}),
     _ = Drive =/= none andalso erx_blk_drive:serve(Drive, Window, {Function, {Lun, Ref}}),
     {ok, Medium#{window => Window}}.
 

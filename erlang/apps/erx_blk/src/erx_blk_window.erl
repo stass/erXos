@@ -12,15 +12,27 @@
 %% that transport alone.
 %%
 %% A request answers {ok, Bytes} for a read and ok for a write or a flush, or {error,
-%% Reason}: einval for a request that names no whole sectors or more than one device
-%% request carries (max_sectors of erx_blk:info/1), erange for one that leaves the window,
+%% Reason}: einval for a request that names no whole sectors or more than the window's
+%% limit, erange for one that leaves the window,
 %% erofs for a write to a read-only window or passed on from the write path, and eio for
 %% anything else the device process answered or a device process that did not answer. A
 %% flush is the whole medium's (erx_blk:flush/1), and enotsup on a medium that cannot
 %% flush. A window answers one request at a time, in order. Its info names its role, its
-%% length in sectors and max_sectors, the most sectors one request carries, which its
-%% starter takes from the device's info (erx_blk:info/1): the block service, or the
-%% transport a window is bound to.
+%% length in sectors and max_sectors, its limit.
+%%
+%% A window's limit (docs/design-storage.md, "Data model") is the most sectors one
+%% request carries: the smaller of its transport's, which its starter takes from the
+%% device's info (erx_blk:info/1), and what the path to the window's client carries
+%% (limit/2). A client in the window's own domain adds no bound; a client in another
+%% domain gets the whole sectors of half of blk_window_frame_min, the frame floor of
+%% every domain on that path, and the media domain through a drive grant the whole
+%% sectors of half of the grant's max_request (abi/services/drive.txt), each rounded down
+%% to a power of two; the other half holds a write's call envelope, its caller's pid and
+%% alias, whose node names are atoms of at most 255 characters, and its sector number. The
+%% window refuses a request above its limit before the transport sees it, so no request
+%% or reply that crosses a domain is larger than the frames it crosses carry, whatever the
+%% client sends. The starter names the client, and the window derives the limit, once,
+%% at its start: both are fixed for the window's life.
 %%
 %% A window is bound to one device process's life, and to one medium of it: every request
 %% it hands the device carries the medium reference it was started with (erx_blk:medium()),
@@ -82,7 +94,7 @@
 %% first reaches the device, {bound, Pid, Monitor} after, and ended once Pid has ended, for
 %% good. Calling by pid alone already fails once Pid has ended; the monitor makes the end
 %% final, so a later process that reused the pid is never reached. max_sectors is the
-%% most sectors one request to the device carries, which info answers. partition is the
+%% window's limit, which info answers. partition is the
 %% partition process that started the window, which holds its fresh flag, or none.
 %% medium is the medium reference every request to the device carries.
 %% unflushed is whether the window holds a write answered ok that no flush answered ok
@@ -94,29 +106,54 @@
                 partition = none :: none | pid(),
                 unflushed = false :: boolean()}).
 
--spec start_link(erx_blk_table:window(), pos_integer()) -> {ok, pid()}.
-start_link(Window, MaxSectors) ->
-    gen_server:start_link(?MODULE, {Window, MaxSectors}, []).
+%% Where a window's client is: in the window's own domain, in another domain, or the
+%% media domain through a drive grant.
+-type client() :: own_domain | other_domain | drive_grant.
+%% The transport's max_sectors and the window's client, from which the window derives its
+%% limit (limit/2).
+-type sizing() :: {Transport :: pos_integer(), client()}.
+-export_type([client/0, sizing/0]).
+
+%% A window whose limit Sizing gives.
+-spec start_link(erx_blk_table:window(), sizing()) -> {ok, pid()}.
+start_link(Window, Sizing) ->
+    gen_server:start_link(?MODULE, {Window, Sizing}, []).
 
 %% A window bound from its start to the transport Device, a process that answers erx_blk's
-%% calls by pid, as a USB medium's transport does (erx_blk_usb), whose requests carry at
-%% most MaxSectors sectors: it reaches no process registered as erx_blk, and answers eio
-%% once Device has ended.
--spec start_link(erx_blk_table:window(), pid(), pos_integer()) -> {ok, pid()}.
-start_link(Window, Device, MaxSectors) ->
-    start_link(Window, Device, current, MaxSectors).
+%% calls by pid, as a USB medium's transport does (erx_blk_usb), whose limit Sizing
+%% gives: it reaches no process registered as erx_blk, and answers eio once Device has
+%% ended.
+-spec start_link(erx_blk_table:window(), pid(), sizing()) -> {ok, pid()}.
+start_link(Window, Device, Sizing) ->
+    start_link(Window, Device, current, Sizing).
 
 %% start_link/3 of the medium Medium of Device: a request of it that Device no longer
 %% holds is the client's eio.
--spec start_link(erx_blk_table:window(), pid(), erx_blk:medium(), pos_integer()) -> {ok, pid()}.
-start_link(Window, Device, Medium, MaxSectors) ->
-    gen_server:start_link(?MODULE, {bound, Window, Device, Medium, MaxSectors}, []).
+-spec start_link(erx_blk_table:window(), pid(), erx_blk:medium(), sizing()) -> {ok, pid()}.
+start_link(Window, Device, Medium, Sizing) ->
+    gen_server:start_link(?MODULE, {bound, Window, Device, Medium, Sizing}, []).
 
 %% A window of the partition process, the caller, which answers its fresh flag and its
 %% clear; otherwise as start_link/2.
--spec start_on_partition(erx_blk_table:window(), pos_integer()) -> {ok, pid()}.
-start_on_partition(Window, MaxSectors) ->
-    gen_server:start_link(?MODULE, {partition, self(), Window, MaxSectors}, []).
+-spec start_on_partition(erx_blk_table:window(), sizing()) -> {ok, pid()}.
+start_on_partition(Window, Sizing) ->
+    gen_server:start_link(?MODULE, {partition, self(), Window, Sizing}, []).
+
+%% The window's limit: the transport's max_sectors Transport, no more than one frame on
+%% the path to Client carries.
+-spec limit(pos_integer(), client()) -> pos_integer().
+limit(Transport, own_domain) ->
+    Transport;
+limit(Transport, other_domain) ->
+    min(Transport, carried(?ERX_BLK_WINDOW_FRAME_MIN));
+limit(Transport, drive_grant) ->
+    min(Transport, carried(maps:get(max_request, maps:get(drive, ?ERX_DRIVE_GRANTS)))).
+
+%% The whole sectors of half of a frame of Bytes, rounded down to a power of two: the
+%% bit length of the count less one is the largest such power. A frame too small for one
+%% sector is no ABI's, and fails the window's start.
+carried(Bytes) when Bytes >= 2 * ?ERX_VIRTIO_BLK_SECTOR_SIZE ->
+    1 bsl (length(integer_to_list(Bytes div 2 div ?ERX_VIRTIO_BLK_SECTOR_SIZE, 2)) - 1).
 
 %% Count sectors from Sector of the window.
 -spec read(pid(), non_neg_integer(), pos_integer()) -> {ok, binary()} | {error, einval | erange | erofs | eio}.
@@ -157,16 +194,17 @@ break(Window) ->
 call(Window, Request) ->
     try gen_server:call(Window, Request, ?CALL_TIMEOUT) catch exit:_ -> {error, eio} end.
 
-init({bound, Window, Device, Medium, MaxSectors}) ->
-    {ok, #state{window = Window, max_sectors = MaxSectors, device = {bound, Device, monitor(process, Device)},
-                medium = Medium}};
-init({partition, Partition, Window, MaxSectors}) ->
-    {ok, #state{window = Window, max_sectors = MaxSectors, partition = Partition}};
-init({Window, MaxSectors}) ->
-    {ok, #state{window = Window, max_sectors = MaxSectors}}.
+init({bound, Window, Device, Medium, {Transport, Client}}) ->
+    {ok, #state{window = Window, max_sectors = limit(Transport, Client),
+                device = {bound, Device, monitor(process, Device)}, medium = Medium}};
+init({partition, Partition, Window, {Transport, Client}}) ->
+    {ok, #state{window = Window, max_sectors = limit(Transport, Client), partition = Partition}};
+init({Window, {Transport, Client}}) ->
+    {ok, #state{window = Window, max_sectors = limit(Transport, Client)}}.
 
-handle_call({read, Sector, Count}, _From, State = #state{window = Window, medium = Medium}) ->
-    case erx_blk_table:place(Window, Sector, Count) of
+%% A read or a write above the window's limit is einval, and reaches no device.
+handle_call({read, Sector, Count}, _From, State = #state{window = Window, medium = Medium, max_sectors = Max}) ->
+    case within_limit(Count, Max, fun() -> erx_blk_table:place(Window, Sector, Count) end) of
         {ok, First} ->
             on_bound_device(read, fun(Device) -> erx_blk:read(Device, Medium, First, Count) end, fun answer/1,
                             State);
@@ -175,10 +213,11 @@ handle_call({read, Sector, Count}, _From, State = #state{window = Window, medium
 %% A read-only window's write (erx_blk_table:read_only/1) is the client's erofs, and
 %% reaches no device.
 handle_call({write, Sector, Bytes}, _From,
-            State = #state{window = Window = {Role, _Start, _Sectors}, medium = Medium}) ->
+            State = #state{window = Window = {Role, _Start, _Sectors}, medium = Medium, max_sectors = Max}) ->
     Placed = case {erx_blk_table:read_only(Role), sectors(Bytes)} of
                  {true, _} -> {error, erofs};
-                 {false, {ok, Count}} -> erx_blk_table:place_write(Window, Sector, Count);
+                 {false, {ok, Count}} ->
+                     within_limit(Count, Max, fun() -> erx_blk_table:place_write(Window, Sector, Count) end);
                  {false, NotSectors} -> NotSectors
              end,
     case Placed of
@@ -226,6 +265,11 @@ partition(#state{partition = none}, _Request, None) ->
     None;
 partition(#state{partition = Partition}, Request, _None) ->
     try gen_server:call(Partition, Request, ?CLEAR_TIMEOUT) catch exit:_ -> {error, eio} end.
+
+%% The table's placement of Count sectors, Place, once they are within the window's limit
+%% Max: einval above it, before the table or the device sees the request.
+within_limit(Count, Max, _Place) when not is_integer(Count); Count > Max -> {error, einval};
+within_limit(_Count, _Max, Place) -> Place().
 
 %% The sectors a write's bytes fill: einval when they are not one or more whole sectors.
 sectors(Bytes) when is_binary(Bytes), byte_size(Bytes) > 0, byte_size(Bytes) rem ?ERX_VIRTIO_BLK_SECTOR_SIZE =:= 0 ->

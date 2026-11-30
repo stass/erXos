@@ -172,9 +172,9 @@ window(Proxy, Request) ->
     end.
 
 -doc """
-The most sectors one window request carries, from the window's answer to `info` (the
-transport's max_sectors, which the window proxy clamps to what one call within the
-drive grant's `max_request` carries); a window that names none is sent a sector a
+The most sectors one window request carries, from the window's answer to `info` (its
+limit, which for the media domain is no more than one call within the drive grant's
+`max_request` carries, erx_blk_window); a window that names none is sent a sector a
 request.
 """.
 -spec run_sectors(term()) -> pos_integer().

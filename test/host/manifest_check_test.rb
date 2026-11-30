@@ -721,6 +721,30 @@ class ManifestCheckTest < Minitest::Test
             against, message: /a block device with a drive window has no other window/)
   end
 
+  # The block window's floor (docs/design-storage.md, "Data model"): a window held by
+  # another domain than its device's holder has both domains take frames of at least
+  # blk_window_frame_min. Every domain already takes frames of the code protocol's load
+  # floor, as large as this one, so the case raises this floor to twice its value: the
+  # development manifest's slot windows, which the system domain holds on the storage
+  # domain's block device, and its drive window, which the media domain holds on the USB
+  # domain's controller, are then refused until each domain takes such frames, and the
+  # storage domain's windows on its own device carry no floor.
+  def test_a_window_s_domains_below_the_block_window_frame_floor_are_refused
+    floor = 2 * @codec.constant('blk_window_frame_min')
+    sources = Erx::ABI::Sources.read(root: ROOT)
+    raised = sources.declarations.reject { |declaration| declaration.line.words[0, 2] == %w[limit blk_window_frame_min] } +
+             Erx::ABI::Syntax.parse("limit blk_window_frame_min u32 #{floor}\n", path: 'abi/formats/blk.txt')
+    @codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::SourceSet.new(declarations: raised, inputs: sources.inputs)))
+    @context = context
+    framed = ->(source, *names) { names.reduce(source) { |text, name| text.sub(/^(runtime_limits #{name}\n  max_frame )\d+$/) { "#{Regexp.last_match(1)}#{floor}" } } }
+    [[[], /window boot_a's server runs with max_frame 131072, below the block window's floor of #{floor}/],
+     [%w[storage], /window disk0's holder runs with max_frame 131072, below the block window's floor of #{floor}/],
+     [%w[storage media], /window disk0's server runs with max_frame 131072/]].each do |names, message|
+      refused(Erx::Manifest::Invalid, 'runtime_limits.max_frame', framed.call(@source, *names), message: message)
+    end
+    admit(changed(framed.call(@source, 'storage', 'media', 'usb')))
+  end
+
   # The domain that holds a block device's drive holds that device and nothing else
   # (docs/design-drives.md, "A drive and its medium"): no other unit, no window, no
   # service but its driver control, no facet but a pci and the log's, and it is a

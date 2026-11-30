@@ -215,6 +215,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] files, `erlang/apps/erx_files/src/erx_fs.erl` (`setattr_changes/1`): an `atime_nsec` or `mtime_nsec` of
   10^9 or more carries into the seconds, where `utimensat` answers `EINVAL`. Only a native program can send one.
 
+* **[Medium] storage, a partition window's client is named by hand.** `erx_blk_service` starts every partition window with the client `own_domain` (`erx_blk_window`, [design-storage.md](design-storage.md#data-model)), true while `window/1` hands windows only inside the driver's domain; the manifest's slot windows are held by the system domain, and the vault's and a separate driver's windows will be too, so the device service that hands them out must start them `other_domain`, from the window row's holder against its device's holder, or a 1,024-sector SD read's reply passes the 128 KiB frame and its caller sees `eio`.
 * [Medium] Files, a full listing page against a small message heap (`abi/services/files.txt`,
   `erx_file_remote:arrived/1`): a `readdir` of `p9_io_max` bytes answers up to
   `p9_dirents_max` entries, about 60,000 words decoded and 113 KB encoded at worst, and

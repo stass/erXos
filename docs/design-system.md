@@ -632,6 +632,14 @@ violation fails the build with the property, the record and the field:
     `funnel_depth` below `code_answer_funnel_depth_min`; and a `code` check
     without the facet floors, which admits a code facet whose grantee
     runs below `code_facet_max_frame_min`.
+    The block window's floor binds the same way: a `window` row held by
+    another domain than the holder of its device's unit, and that
+    holder, each run with a `max_frame` of at least
+    `blk_window_frame_min`, 128 KiB, since a request or a reply of a
+    window's client in another domain carries up to half of it
+    ([design-storage.md](design-storage.md#data-model)). Seeded
+    violation: the check left out, which admits a window whose domains
+    take smaller frames.
 17. **Start rows are well formed:** every `start` row names a principal
     with a session template, at most one row for each principal; every
     such principal's name begins with a letter, and no two rows share a

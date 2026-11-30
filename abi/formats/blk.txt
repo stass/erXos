@@ -24,3 +24,10 @@ limit blk_answer_ms u32 28000
 # blk_answer_ms - blk_issue_allowance_ms, 10 s, before its issue. It sets only when a request
 # may still be issued: once issued, a request fails at blk_answer_ms after its acceptance.
 limit blk_issue_allowance_ms u32 18000
+# The block window's frame floor (docs/design-storage.md, "Data model"; docs/design-domains.md,
+# "Floors from a protocol"): every domain that serves a window to another domain, or holds
+# one of another domain's, takes frames of at least this many bytes, which the manifest
+# check holds. A window whose client is in another domain carries the whole sectors of half
+# of it in one request, rounded down to a power of two (erx_blk_window), the other half
+# left to a call's envelope.
+limit blk_window_frame_min u32 131072
