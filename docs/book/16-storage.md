@@ -22,7 +22,7 @@
 > and repairing a drive's FAT volume with `fsck_fat` over its raw sectors,
 > making one with `newfs_msdos`,
 > the metadata cache that F2FS and the FAT server share,
-> the SD driver's discard, and block drivers that reset their devices and
+> the SD driver's discard, high speed on the SD card, and block drivers that reset their devices and
 > restart without ending their domain.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) (block
@@ -867,8 +867,11 @@ On the Raspberry Pi 4, the card sits behind an SD host controller with
 the standard register set, and `erx_blk_sd` drives it in Erlang
 ([design-storage.md, The SD host
 controller](../design-storage.md#the-sd-host-controller)). It moves data
-by programmed I/O through the controller's data port, at default speed
-and 3.3 V. `erx_blk_write` builds every read, write and status command,
+by programmed I/O through the controller's data port at 3.3 V, at
+default speed, 25 MHz. High speed, 50 MHz, when the controller and the
+card both offer it, is designed and not built; a card that fails at
+the faster clock is brought back by the card's reset at default speed
+and stays there while its driver runs. `erx_blk_write` builds every read, write and status command,
 and one table lists the identification commands, so one table and one
 module decide what reaches the card. The driver and its fuzz target
 are built; on a 4 GB board `/data`

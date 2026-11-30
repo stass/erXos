@@ -2529,6 +2529,7 @@ Decided, and recorded where each applies, beyond the
   [what QEMU's raspi4b keeps of the pin controller](research-qemu-raspi4b-pins.md),
   [the BCM2711's SD controller](research-sdhci-bcm2711.md),
   [QEMU's raspi4b SD controller with a card](research-sdhci-qemu-model.md),
+  [faster SD on the Raspberry Pi 4](research-sd-speed.md),
   [the BCM2711's Ethernet controller, GENET v5](research-genet-bcm2711.md),
   [QEMU's virtio-input device](research-virtio-input-qemu.md),
   [the BCM2711's PCIe bridge and the VL805](research-brcmstb-pcie.md),
