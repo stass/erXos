@@ -18,6 +18,12 @@ group 1 function shows only as a set (mode 1) that returns the current
 function number (PL 4.3.10.4.1, p.86), which step 2's check already
 catches.
 
+**Correction on re-checking PL 4.13.1.8.2 (Table 4-62, p.144).** Class
+10 promises at least 10 MB/s under its measurement conditions, not more
+than 12.5 MB/s, so section 3's "the bus (12.5 MB/s) is below what any
+C10 card writes" does not follow; which of bus and card limits a given
+card is for measurement.
+
 ## 1. High Speed (SDR25 timing at 3.3 V, 50 MHz)
 
 **Card side.** High Speed is function 1 of CMD6 group 1; at 3.3 V group 1

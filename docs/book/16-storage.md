@@ -869,9 +869,11 @@ the standard register set, and `erx_blk_sd` drives it in Erlang
 controller](../design-storage.md#the-sd-host-controller)). It moves data
 by programmed I/O through the controller's data port at 3.3 V, at
 default speed, 25 MHz. High speed, 50 MHz, when the controller and the
-card both offer it, is designed and not built; a card that fails at
-the faster clock is brought back by the card's reset at default speed
-and stays there while its driver runs. `erx_blk_write` builds every read, write and status command,
+card both offer it, is designed and not built; the controller's
+own high-speed enable, which only its reset and power-on clear, tells
+every later start since power-on that the bus was switched, so a card
+that fails at the faster clock comes back at default speed and stays
+there until the next power-on. `erx_blk_write` builds every read, write and status command,
 and one table lists the identification commands, so one table and one
 module decide what reaches the card. The driver and its fuzz target
 are built; on a 4 GB board `/data`

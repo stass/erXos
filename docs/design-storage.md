@@ -1229,7 +1229,8 @@ configuration carries no quirk (`bcm2835_sdhci.c:129-135`).
 1. The device record, `erx_device:open/1` and `erx_irq_line:attach/2`
    on the record's line, which on the Pi 4 is shared and so joins the
    line's owner ([below](#the-sd-host-controller)); `control2` read and
-   a set 1.8 V signalling enable refused. Then `present` is polled, for
+   a set 1.8 V signalling enable refused, and `control0` read for the
+   high-speed enable *High speed* below takes as its second input. Then `present` is polled, for
    at most 1 s, until DAT0 reads high (`present` bit 20, Host Controller
    p.53-57): a card still programming holds DAT0 low (Physical Layer
    p.51), and the CMD0 below ends its programming and may destroy
@@ -1307,7 +1308,9 @@ range puts it, ignores CMD0 until it is power-cycled, which the driver
 cannot do, so it fails identification and stays refused. A refusal at
 any step ends the start with one line and no device process: `init/1`
 returns `ignore`, so the boot goes on, as with a virtio device that
-fails its start.
+fails its start. An error in a start that set the high-speed enable is not
+a refusal: it ends the device process, so that the next start runs at
+default speed (*When high speed fails* below).
 
 **The expected timeout.** A card of the Physical Layer's version 1.x
 does not know CMD8 and does not answer it, and neither does a card that
@@ -1424,44 +1427,63 @@ p.155), and starts the card clock (facts record, "Clocks";
 `sdhci.c:487-497`).
 
 **High speed.** At default speed the 4-bit bus carries at most
-12.5 MB/s, below what any class 10 card writes, so the bus clock, not
-the card, limits SD throughput ([research-sd-speed.md](research-sd-speed.md),
-sections 3 and 4). High speed is the Physical Layer's SDR25 timing at
-3.3 V: function 1 of the switch function's group 1, the bus speed mode,
-which at 3.3 V offers only function 0, default speed, and function 1
-(Physical Layer Table 4-11 and the text after it, p.81). It raises the
-clock to at most 50 MHz and the bus's ceiling to 25 MB/s, and needs
-nothing outside the driver: no other voltage, no tuning and no power
-cycle. The start runs at high speed when four inputs agree:
+12.5 MB/s; at high speed, 25 MB/s ([research-sd-speed.md](research-sd-speed.md),
+section 4). Speed class 10 promises only 10 MB/s, under the conditions
+the specification sets (Physical Layer 4.13.1.8.2, Table 4-62, p.144),
+so whether the bus or the card limits a given card's throughput is for
+`tools/erx bench blk` to measure, not something the class says. High
+speed is the Physical Layer's SDR25 timing at 3.3 V: function 1 of the
+switch function's group 1, the bus speed mode, which at 3.3 V offers
+only function 0, default speed, and function 1 (Physical Layer Table
+4-11 and the text after it, p.81). It needs nothing outside the driver:
+no other voltage, no tuning and no power cycle. The start runs at high
+speed when four inputs agree:
 
 1. the controller offers it: bit 21 of `capabilities`, High Speed
    Support (`CAN_DO_HISPD` in the SVD source; Host Controller 2.2.26,
    p.103), read at every start with the base clock, as FreeBSD derives
    the host's capability (`sdhci.c:974-975`; `mmc.c:1536-1537`);
-2. the card takes the switch function: its SCR's `SD_SPEC`, bits 59 to
+2. no earlier start of this power-on switched the bus: the controller's
+   high-speed enable, `HISPD` of `control0`, reads clear in step 1 of
+   the start sequence, before the reset for all, as the 1.8 V
+   signalling enable is read there (*When high speed fails* below);
+3. the card takes the switch function: its SCR's `SD_SPEC`, bits 59 to
    56, is 1 or more, version 1.10 or later, and its CSD's command
    classes, bits 95 to 84, include class 10 (Physical Layer 4.3.10.1,
    p.78; Table 5-17, p.240; Table 4-32, p.110), both of which FreeBSD
    requires (`mmc.c:1704-1714`);
-3. the card offers high speed: CMD6 in mode 0, the check, with argument
-   `0x00FFFFF1` (bit 31, the mode, clear; group 1 asking function 1;
-   every other group `0xF`, which keeps its function) answers a 64-byte
-   status whose bit 401, the support bit of group 1's function 1, is
-   set, status byte 13 bit 1, and whose bits 379 to 376, the function
-   the card would switch to in group 1, read 1, the low four bits of
-   byte 16 (Physical Layer 4.3.10.2, p.80; Table 4-13, p.84-86;
-   `mmc.c:1711`);
-4. the start is a driver process's first bring-up of the card, not one
-   a recovery rung runs (*When high speed fails* below).
+4. the card offers high speed within the default power limit: CMD6 in
+   mode 0, the check, with argument `0x00FFFFF1` (bit 31, the mode,
+   clear; group 1 asking function 1; every other group `0xF`, which
+   keeps its function) answers a 64-byte status whose bit 401, the
+   support bit of group 1's function 1, is set, status byte 13 bit 1;
+   whose bits 379 to 376, the function the card would switch to in
+   group 1, read 1, the low four bits of byte 16; and whose bits 511 to
+   496, the card's maximum current under that selection, the first two
+   bytes, read from 1 to 200 mA (Physical Layer 4.3.10.2, p.80; Table
+   4-13, p.84-86; `mmc.c:1711`).
 
-The first is a fact of the device process, the fourth of who runs the
-start, and both reach `erx_blk_sd_card` as one argument of its start,
-the timing it may try; the second and third are the card core's own
-decision over the SCR, the CSD and the check's status, so the whole
-choice is a pure function tested on the host. When the first, second
-and fourth hold, step 5 of the start sequence goes on, after the 4-bit
-bus and the clock at default speed, with the check; when the check
-offers high speed, it goes on in this order:
+The current bound of the fourth input follows from what the driver
+never changes. The specification asks the host to check that it can
+supply the current the check reports before it sets a function, and
+makes 0 an error (Table 4-13, p.84). Group 4, the power limit, stays at
+its default of 0.72 W, 200 mA at 3.6 V, since the argument keeps it
+(`0xF`), and a card works within the limit set (4.3.10.3, p.82), so
+the most a switched card may draw is 200 mA. A check reporting 0 or
+more than 200 mA leaves the card at default speed, with reason `card`.
+That the Pi 4's card supply delivers 200 mA is not in any source read:
+the tree gives `vcc-sd` as a fixed 3.3 V regulator with no current
+(research record, section 2), and the controller's Maximum Current
+Capabilities register (Host Controller 2.2.27, p.111) is not in the SVD
+source; the board probe reads that register.
+
+The first two inputs are facts of the device process and reach
+`erx_blk_sd_card` as one argument of its start, the timing it may try;
+the last two are the card core's own decision over the SCR, the CSD and
+the check's status, so the whole choice is a pure function tested on
+the host. When the first three hold, step 5 of the start sequence goes
+on, after the 4-bit bus and the clock at default speed, with the check;
+when the check offers high speed, it goes on in this order:
 
 1. CMD6 in mode 1, the set, with argument `0x80FFFFF1`. The card has
    switched only if bits 379 to 376 of its status read 1, the one
@@ -1492,55 +1514,73 @@ ACMD13, with the start's 1 s step deadline above the specification's
 read, distinct from ACMD6, the bus width, and the argument rule admits
 CMD6 with exactly the two arguments above, so no step can select
 another function of group 1 or change any other group (command system,
-driver strength, power limit). Nothing switches the card back: CMD0
-returns every function to its default (4.3.10.1, p.78), and every start
-begins with CMD0.
+driver strength, power limit).
 
 The divider gives the largest clock at most 50 MHz the base clock
 allows: 50 MHz from a 100 or 200 MHz base, the base itself from a base
 of 50 MHz or less. The start's line reports the clock in Hz and the
 timing: `high speed`, or `default speed` and why, `host` (bit 21
-clear), `card` (no switch function, or a check that does not offer
-function 1), `refused` (a set that did not answer 1) or `recovery` (a
-start a rung runs). The start's own data reads after the switch, the
-SD status of the cache step above all, are the first transfers at the
-new clock, so they test the switch without a command of their own.
+clear), `restart` (the enable found set), `card` (no switch function,
+or a check that does not offer function 1 within 200 mA) or `refused`
+(a set that did not answer 1). The start's own data reads after the
+switch, the SD status of the cache step above all, are the first
+transfers at the new clock, so they test the switch without a command
+of their own.
 
 **When high speed fails.** A card that does not offer high speed, or
 refuses the set, is not a failure: it stays at default speed and the
 start goes on, as FreeBSD logs a failed timing and keeps the card at
-default speed (`mmc.c:2213-2218`). Everything else is a failure of the
-SD ladder like any other
-([design-recovery.md](design-recovery.md#the-ladder)): an error bit, a
-CRC error or a timeout of either CMD6 or of its status block, an error
-in a step of the start after the switch, and an error of a request at
-50 MHz. For a CRC error on the status block the specification asks a
-power cycle (4.3.10.1, p.78), which the driver cannot make; the next
-start's CMD0 returns the card's functions to their defaults instead.
+default speed (`mmc.c:2213-2218`). Two other outcomes remain.
 
-The speed is an argument of the start, not a memory of the card. A
-driver process's first bring-up starts with high speed allowed; every
-start a rung runs, each `device_reset` and the `controller_reset`,
-starts with default speed, so its CMD0 leaves the card at default speed
-and it sends no CMD6. A card that fails at 50 MHz therefore runs at
-default speed from its second consecutive failure, the first
-`device_reset`, for the rest of the driver process's life: no list of
-cards, no flag outside the process and nothing to clear. A
-`driver_restart`, reached only after the rungs at default speed failed
-too, is a first bring-up again and tries high speed once more, as often
-as the restart's pacing admits
-([design-recovery.md](design-recovery.md#restarts-are-paced)). So a
-card whose failures come from the faster clock settles at default
-speed, and one that fails at both speeds climbs as it would without
-high speed.
+*A CRC error on either CMD6's status block* is a refusal. For it the
+specification asks a power cycle (4.3.10.1, p.78), and says nothing
+of CMD0 as a substitute: the card's functions are then unknown, and only
+the card's power-on is known to settle them. The driver cannot cycle
+the card's power, which on the Pi 4 is the firmware expander's line 6
+behind PL2 (*What it drives* above), so it refuses the card with one
+line saying it needs a power cycle, as it refuses a set 1.8 V enable,
+and sends it nothing more. That stops storage for the rest of the
+power-on and loses nothing: CMD6 runs only in the start, before the
+start serves any request, and no write follows the refusal. The next
+power-on recovers the card. Whether a reboot of the Pi 4 without a
+power cut cycles the card's supply is not verified.
 
-This rests on the ladder's in-process rungs. A recovery that only
-restarts the storage domain, as *Failure* below describes, makes every
-start a first bring-up, so a card that passes its start at 50 MHz but
-fails under load would be switched again at each restart until the
-domain's restart intensity ran out, taking the system partition with
-it. The driver therefore offers high speed only together with the
-`device_reset` rung.
+*Every other error at high speed* is a failure: an error bit, a timeout
+or a data CRC error of the set's R1, of a step of the start after the
+switch, or of a request at 50 MHz. The fix is in the second input. The
+controller's high-speed enable is set only by step 2 above and cleared
+only by the reset for all (Host Controller 2.2.17, Table 2-23,
+p.74-75, which clears every bit of type RW) and by the controller's
+power-on, so it outlives every recovery that runs a new start within
+one power-on: an in-process rung of the SD ladder, whose `device_reset`
+and `controller_reset` are the start sequence again
+([design-recovery.md](design-recovery.md#the-ladder)), the device
+process's restart, and the storage domain's restart, including the one
+a window ended at a break brings when its file system ends the domain
+([design-recovery.md](design-recovery.md#promises-across-a-break)).
+Each of those starts reads the enable set in step 1, before its own
+reset clears it, and runs at default speed, with reason `restart`; its
+CMD0 returns the card's functions to their defaults (4.3.10.1, p.78),
+and it sends no CMD6. So the speed is settled by the controller's own
+state, not by a memory of the card: a card that fails at 50 MHz is
+switched at most once a power-on, whatever restarts follow, with no list
+of cards, no flag in any process and nothing to clear. A clean restart
+after a run at high speed also comes back at default speed, a cost paid
+once a power-on.
+
+What this needs of the start: an error in a start that set the enable
+is a failure that ends the device process, as a request's error does
+(*Failure* below), never a refusal ending in `ignore`, so that the
+restart reaches the next start; under
+[design-recovery.md](design-recovery.md#restarts-are-paced) the
+bring-up is the core's first step and the same error climbs the ladder.
+Only the refusals listed in this section and in *Admitting a card*
+end in `ignore`. High speed is offered only together with that split.
+
+What this rests on: that the firmware leaves `HISPD` clear when it
+hands over, which the board probe reads. A firmware that leaves it set
+makes every start run at default speed, which fails safe and needs
+another fact before high speed can run on that board.
 
 **Beyond high speed.** The UHS-I modes, DDR50 (the mode Raspberry Pi
 documents for its own cards on the Pi 4), SDR50 and SDR104, raise the
@@ -1549,11 +1589,13 @@ sections 2 and 4) and need what this driver does not have: 1.8 V
 signalling, asked for at ACMD41 and switched by CMD11, undone only by a
 power cycle (Physical Layer 4.2.4.4, p.48; Host Controller 3.6.1,
 p.164-165); on the Pi 4, the card's power and I/O voltage, the firmware
-expander's lines 6 and 4, which PL2 keeps from every domain; tuning for
-SDR104; and board reads of the high capabilities word and the preset
-values. Whether a domain may reach those two lines is a platform
-decision ([Risks and open questions](#risks-and-open-questions)); until
-it is made the driver stops at high speed.
+expander's lines 6 and 4, which PL2 keeps from every domain; tuning
+with CMD19 for SDR104, and for SDR50 when `capabilities` bit 45, Use
+Tuning for SDR50, is set (Host Controller 1.16, p.28; Physical Layer
+4.2.4.5, p.48); and board reads of the high capabilities word and the
+preset values. Whether a domain may reach those two lines is a
+platform decision ([Risks and open questions](#risks-and-open-questions));
+until it is made the driver stops at high speed.
 
 **Reads and writes.** The device process runs one request at a time. A
 read is CMD17 for one sector and CMD18 for more; a write is CMD24 or
@@ -1752,7 +1794,13 @@ after the software reset for the command line; runs the start sequence
 on the card as the firmware left it, and again after a restart in the
 middle of a write; times the slow read that settles the base clock;
 runs the card at 25 MHz with the 6 us spacing and once without it,
-verifying every block read against what was written; records the data
+verifying every block read against what was written; records the Maximum Current
+Capabilities word (`0x48`), the card's CMD6 check status, and
+`control0`'s high-speed enable as the firmware leaves it after a power
+cut and after a reboot without one; records the clock
+the divider gives for 50 MHz from the base clock, times the slow read's
+blocks again at that clock to confirm it, and runs the card at high
+speed, verifying every block as at 25 MHz; records the data
 timeout interval that `0xE` gives, 2^27 periods of the timeout clock
 the capabilities word names, which must exceed 500 ms and lie well
 below 18 s ([Data model](#data-model)), timing one deliberate data
@@ -4395,12 +4443,13 @@ runs the driver whole. Each check and the seeded fault it must catch:
 | a request still waiting 10 s after its acceptance is answered `deadline` untouched, and one issued just before has until 28 s | `>=` taken as `>` at the issue limit |
 | an issued SD request is failed 28 s after its acceptance, a 1,024-block write whose transfer complete never comes among them, and an interrupt at that moment fails it | the answer timer armed at the issue limit; an event taken before the deadlines due at its time |
 | a data timeout in the middle of a write fails the request at that event, not at 28 s | the data timeout status ignored |
-| the card core sends CMD6's check only when the start allows high speed, `SD_SPEC` is 1 or more and the CSD lists class 10, and its set only when the check's status has bit 401 set and bits 379 to 376 at 1; it asks for the high-speed enable and 50 MHz only when the set's status reads 1, over known status blocks: high speed offered, not offered, answered `0xF`, and a set answering 0 (busy), each card at default speed but the first, with the log line's reason | bit 401 read as byte 13 bit 2, which the offered card fails; the set's answer not read, which the busy card's enable fails |
+| the card core sends CMD6's check only when the start allows high speed, `SD_SPEC` is 1 or more and the CSD lists class 10, and its set only when the check's status has bit 401 set, bits 379 to 376 at 1 and bits 511 to 496 from 1 to 200; it asks for the high-speed enable and 50 MHz only when the set's status reads 1, over known status blocks: high speed offered at 200 mA, not offered, answered `0xF`, a current of 0, a current of 201 mA, and a set answering 0 (busy), each card at default speed but the first, with the log line's reason | bit 401 read as byte 13 bit 2, which the offered card fails; the current not read, which the 0 and 201 mA cards fail; the set's answer not read, which the busy card's enable fails |
 | on the recording stand-in, a start that switches writes, in this order, the CMD6 set's command, `control0` with `HISPD` set, then the clock change's stop, divider, internal clock and card clock, and a start whose set is refused writes no `HISPD` | the clock raised before `HISPD`; `HISPD` written before the set's answer |
-| counting: a first bring-up on a card that offers high speed sends exactly one CMD6 `0x00FFFFF1` and one `0x80FFFFF1`, and no other CMD6; a start a rung runs, and a start whose `capabilities` bit 21 is clear, send none; no request sends one | the check sent again before the set, which counts three; a rung's start given high speed, which counts two after the reset |
-| the argument rule admits CMD6 with `0x00FFFFF1` and `0x80FFFFF1` alone: `0x80FFFFF2` (SDR50), `0x80FFFF1F` (a driver strength) and `0x00FFFFF0` are refused before any register write | CMD6's argument left unchecked |
-| the SD card stand-in names each data exchange with the bus timing it runs at, and a fault plan of two `{error, data_crc}` for reads at high speed makes the ladder cancel, then `device_reset`, whose start runs at default speed, sends no CMD6 and logs `default speed (recovery)`; `/data` then reads a file synced before the faults, nothing answered is lost, and no rung above `device_reset` runs | the rung's start given high speed, which fails the reads again and climbs to `controller_reset` |
-| the same plan aimed at the first read after the switch, the cache step's ACMD13, brings the card up at default speed by the first `device_reset` | the start's failure after the switch treated as a refusal of the card |
+| counting: on a card that offers high speed, the register stand-in kept across starts as the controller outlives them, one power-on sends exactly one CMD6 `0x00FFFFF1` and one `0x80FFFFF1` over a first start and then a `device_reset`, a device process restart and a storage domain restart, each of which reads `HISPD` set and logs `default speed (restart)`; a start whose `capabilities` bit 21 is clear sends none; no request sends one | the check sent again before the set, which counts three; `HISPD` read after the reset for all, which counts a set at every restart |
+| the argument rule admits CMD6 with `0x00FFFFF1` and `0x80FFFFF1` alone: `0x80FFFFF2` (SDR50), `0x80FFFF1F` (group 2's command system), `0x80FFF1FF` (group 3's driver strength) and `0x00FFFFF0` are refused before any register write | CMD6's argument left unchecked |
+| the SD card stand-in as a card that fails every data transfer at high speed with a data CRC error, persistently, at the start's ACMD13 and under a write load: with `/data` holding a file synced before the switch and writes answered `ok` but not flushed when the first failure comes, the storage domain ends (its window ended at the break), restarts once, and its start logs `default speed (restart)` and sends no CMD6; the synced file reads back, each unflushed write either reads back or its window has ended, and the domain's restart count is one, within its intensity | the start's `HISPD` read dropped, so every restart switches again and fails, which exhausts the intensity and fails the restart count |
+| the same card failing its first transfer after the switch, the cache step's ACMD13: the start's error ends the device process instead of answering `ignore`, and the restart brings the card up at default speed | the error after the switch treated as a refusal, which leaves no device process |
+| a CRC error on CMD6's status block, check or set, refuses the card with the power-cycle line and sends nothing more; the stand-in, which leaves such a card unusable across CMD0 until its power-on, then serves nothing that boot, and after the stand-in's power-on, a new boot of the test, the card identifies at high speed | the CRC error treated as a failure, which sends CMD0 and the start's commands to a card in an unknown state and fails the no-command check |
 | on the `raspi4b` model, the start's line names the timing and the clock the model gives, which the suite pins at its first run, and the 4 GiB and 2 GiB read and write checks pass at that clock | CMD6's block length in the SD table taken as 512, which the model's transfer fails |
 | no two register writes but `data`'s are less than 6 us apart, the command's included | the spacing set to zero |
 | a set 1.8 V signalling enable refuses the start before any reset or command | the check dropped |
@@ -5031,11 +5080,12 @@ on the device process's core. A 4-bit bus moves 4 bits a clock, so
 default speed's 25 MHz carries at most 12.5 MB/s and high speed's
 50 MHz at most 25 MB/s, less each command, CRC and gap
 ([research-sd-speed.md](research-sd-speed.md), section 4). High speed
-changes no request's cost below; it costs the first bring-up two CMD6s,
-each one 64-byte read, one `control0` write and one clock change, and
-a start a rung runs nothing more; the counting test of the SD
-controller under [Verification and testing](#verification-and-testing)
-holds it to one check and one set a first bring-up. What a request of *n* sectors costs, and the
+changes no request's cost below; it costs a power-on's first start two CMD6s,
+each one 64-byte read, one `control0` write and one clock change, once
+a power-on: every later start finds the enable set and sends no CMD6;
+the counting test of the SD controller under
+[Verification and testing](#verification-and-testing) holds it to one
+check and one set a power-on. What a request of *n* sectors costs, and the
 least it needs:
 
 | Per request of *n* sectors | Programmed I/O (0.2) | ADMA2 | Least |
