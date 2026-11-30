@@ -106,11 +106,10 @@ and the card's integers, never an atom made from its data.
                   cmd8 := echoed | timeout, cache := cache(),
                   pe := none | {0..15, 0..16#1FFFF}}.
 %% The cache as the start left it: absent, a card without one; off, found off and
-%% left off; flushed, found on, flushed and turned off; flush_timeout, found on
-%% with a flush that did not finish within its bound, and turned off unflushed;
-%% on, turned on, or found on and flushed and kept on, only when wanted and
-%% reported by both the SD status and the register set.
--type cache() :: absent | off | flushed | flush_timeout | on.
+%% left off; flushed, found on, flushed and turned off; on, turned on, or found on
+%% and flushed and kept on, only when wanted and reported by both the SD status and
+%% the register set. A card whose start flush does not finish is refused.
+-type cache() :: absent | off | flushed | on.
 -type action() :: {issue, step()} | {reset, cmd | dat} | {wait, pos_integer()}
                 | {bus_width, 4} | {clock, pos_integer()}
                 | {identified, card()} | {refuse, reason()}.
@@ -122,8 +121,7 @@ and the card's integers, never an atom made from its data.
 %% which the second must repeat; extension_registers is the SCR's CMD48 and
 %% CMD49 bit, which the cache rule reads; illegal_ok is set by a CMD8 timeout and
 %% excuses the illegal-command bit of the one R1 after it, CMD55's
-%% (Physical Layer 4.6.1, p.95). wanted is the cache option; flush_timeout
-%% records that the start's flush of a cache found on did not finish.
+%% (Physical Layer 4.6.1, p.95). wanted is the cache option.
 -record(id, {phase = go_idle_1 :: phase(),
              cmd8 :: undefined | echoed | timeout,
              illegal_ok = false :: boolean(),
@@ -137,8 +135,7 @@ and the card's integers, never an atom made from its data.
              pe :: undefined | {0..15, 0..16#1FFFF},
              extension_registers = false :: boolean(),
              polls = 0 :: non_neg_integer(),
-             wanted = false :: boolean(),
-             flush_timeout = false :: boolean()}).
+             wanted = false :: boolean()}).
 -opaque state() :: #id{}.
 
 %%% Identification
@@ -281,11 +278,8 @@ answer(#id{phase = flush_poll} = S, {data, R1, Bytes}) ->
                         true -> identified(S1, on);
                         false -> issue(S1, disable_write, [], pe_write(S1, ?PE_CACHE_ENABLE, 0))
                     end;
-               (#id{polls = Polls, wanted = false} = S1, #{flush := true}) when Polls >= ?FLUSH_POLLS ->
-                    refuse(S1, {flush_timeout, Polls});
                (#id{polls = Polls} = S1, #{flush := true}) when Polls >= ?FLUSH_POLLS ->
-                    issue(S1#id{flush_timeout = true}, disable_write, [],
-                          pe_write(S1, ?PE_CACHE_ENABLE, 0));
+                    refuse(S1, {flush_timeout, Polls});
                (#id{polls = Polls} = S1, #{flush := true}) ->
                     issue(S1#id{polls = Polls + 1}, flush_poll, [{wait, ?FLUSH_WAIT_MS}],
                           pe_read(S1))
@@ -294,9 +288,7 @@ answer(#id{phase = disable_write} = S, {response, R1}) ->
     with_r1(S, R1, fun(S1) -> issue(S1, disable_check, [], pe_read(S1)) end);
 answer(#id{phase = disable_check} = S, {data, R1, Bytes}) ->
     with_pe(S, R1, Bytes,
-            fun(#id{flush_timeout = true} = S1, #{cache_enable := false}) ->
-                    identified(S1, flush_timeout);
-               (S1, #{cache_enable := false}) -> identified(S1, flushed);
+            fun(S1, #{cache_enable := false}) -> identified(S1, flushed);
                (S1, #{cache_enable := true}) -> refuse(S1, cache_still_enabled)
             end);
 answer(#id{phase = enable_write} = S, {response, R1}) ->
@@ -370,7 +362,7 @@ performance_function(S, Bytes) ->
 
 %% The cache goes on only when the option asks for it and the register set reports
 %% it; the SD status's bit 330 has already been read on the way here. A flush at
-%% this start that does not finish never reaches here: it goes to disable_write.
+%% this start that does not finish never reaches here: the card is refused.
 wanted(#id{wanted = Wanted}, #{cache_support := Support}) ->
     Wanted andalso Support.
 

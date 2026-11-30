@@ -1388,7 +1388,7 @@ reads byte 261 with CMD48 until the card clears the bit, for at most the
 p.269), writes Cache Enable
 0 with CMD49, and reads byte 260 back: a card whose cache still reads
 enabled is refused. A flush that does not finish within that bound
-refuses the card, unless the cache option below is on. A General
+refuses the card, whether or not the cache option below is on. A General
 Information that names no Performance Enhancement function, or that
 does not parse, is refused on a card whose cache bit is set. So unless
 the cache option below is on, every card the driver writes to has its
@@ -1678,18 +1678,13 @@ register set (byte 4 bit 0, Table 5-30) both report it: it writes Cache
 Enable 1 with CMD49 and reads byte 260 back, and a card whose cache
 still reads disabled is driven with it off. A cache it found on and
 flushed it leaves on. A start whose flush of a cache found on does not
-finish writes Cache Enable 0 all the same, and a card whose cache then
-reads disabled is driven with it off for the whole start
-(`flush_timeout` in the inspector's device record), so a card whose
-flush never completes runs with its cache off after one failure: the
-driver learns it from the card's own behaviour and keeps no list of
-cards. What a card does with a cache turned off while its flush still
-runs (drops it, finishes it, or later writes stale data over newer
-writes) is not stated by anything read for this design, which is why
-the option alone allows it; that question is a security residual in
-[TODO.md](../TODO.md) until a card is tested. The start's log line
-names the cache's state: `absent`, `off`, `flushed`, `flush_timeout`
-or `on`.
+finish refuses the card, as it does with the option off, and leaves
+Cache Enable as it found it: what a card does with a cache turned off
+while its flush still runs (drops it, finishes it, or later writes
+stale data over newer writes) is not stated by anything read for this
+design, and the last could lose data a flush answered `ok`. The
+start's log line names the cache's state: `absent`, `off`, `flushed`
+or `on`; a refused card's line names the flush and its polls.
 
 With the cache on, a flush is Flush Cache written with CMD49, then the
 register set read with CMD48 until a read finds the bit clear, and only
@@ -1706,11 +1701,14 @@ a card whose flush never completes fails the flush as any other device
 error does (*Failure* below). The storage domain's restart then breaks
 the volumes over the card, since the cache may have dropped writes it
 had answered `ok`. The restarted start finds the cache on, if CMD0 left
-it so, and its own flush times out in turn, so the card goes on with
-its cache off. Whether CMD0 leaves the cache on is not stated by
-anything read for this design; if it clears it, a card whose flush
-never completes fails each runtime flush, and the storage domain stops
-within its restart intensity, failing safe. A flush with nothing
+it so, and its own flush times out in turn, so the card is refused.
+Whether CMD0 leaves the cache on is not stated by anything read for
+this design; if it clears it, a card whose flush never completes fails
+each runtime flush, and the storage domain stops within its restart
+intensity. A flush that is slow but finishes after the restart's CMD0
+may have been cut off by it, which is the same unknown as a cache
+turned off mid-flush; that case is a security residual in
+[TODO.md](../TODO.md) until a card is tested. A flush with nothing
 written since the last flush answered `ok` is answered at once with no
 command, on either setting, as FreeBSD skips a clean eMMC flush
 (`MMCSD_DIRTY`, `mmcsd.c:1510-1531`); a write marks the card as it is

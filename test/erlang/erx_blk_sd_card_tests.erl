@@ -103,9 +103,7 @@ expected(Params) ->
         GiKind =:= no_pe; GiKind =:= unaligned; GiKind =:= malformed -> {refused, GiPhase};
         not On, Want, Support -> {identified, Capacity, on};
         not On -> {identified, Capacity, off};
-        Reads >= 100, not Want -> {refused, flush_poll};
-        Reads >= 100, Sticks -> {refused, disable_check};
-        Reads >= 100 -> {identified, Capacity, flush_timeout};
+        Reads >= 100 -> {refused, flush_poll};
         Want, Support -> {identified, Capacity, on};
         Sticks -> {refused, disable_check};
         true -> {identified, Capacity, flushed}
@@ -204,15 +202,16 @@ the_cache_goes_on_only_when_wanted_and_supported_test() ->
     ?assertEqual([], Enables(cache_card(#{cache_on => false, want => true, cache_support => false}))),
     ?assertMatch([_], Enables(cache_card(#{cache_on => false, want => true}))).
 
-%% With the option on, a flush that never finishes at the start leaves the cache off: the
-%% card's own failure is what is learnt, and no list of cards is kept. With it off, such a
-%% card is refused, since what a card does with a cache turned off
-%% mid-flush is not known.
-a_flush_timeout_at_the_start_leaves_the_cache_off_test() ->
-    {{identified, Card}, Actions, _, _} = run(cache_card(#{flush_reads => 100, want => true})),
-    ?assertMatch(#{cache := flush_timeout}, Card),
-    ?assertEqual([], [A || {issue, {cmd, 49, A, {write, <<1, _/binary>>}}} <- Actions,
-                           (A bsr 9) band 511 =:= 260]).
+%% A card whose flush at the start never finishes is refused whatever the option, with the
+%% reason naming the flush and its polls, and its cache is left as found: what a card does
+%% with a cache turned off mid-flush is not known, and it may lose data a flush answered.
+a_flush_timeout_at_the_start_refuses_the_card_test() ->
+    [begin
+         {Done, Actions, _, _} = run(cache_card(#{flush_reads => 100, want => Want})),
+         ?assertMatch({refuse, {flush_poll, {flush_timeout, _}}}, Done),
+         ?assertEqual([], [A || {issue, {cmd, 49, A, {write, _}}} <- Actions,
+                                (A bsr 9) band 511 =:= 260])
+     end || Want <- [false, true]].
 
 matrix_test_() ->
     [{lists:flatten(io_lib:format("~0p", [maps:without([gi, scr, status], Card)])),
