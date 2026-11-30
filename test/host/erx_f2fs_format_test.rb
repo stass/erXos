@@ -12,15 +12,21 @@ require_relative '../../tools/lib/erx/runner'
 # F2FS's format, erx_f2fs_format (docs/design-f2fs.md, "Formatting a volume" and "Unit and
 # property tests"): its EUnit cases on stock's emulator (ERX_ERL and ERX_ERLC), then the
 # same cases against a format with one seeded fault each, which must fail the case named
-# for it, the property case over the geometries alone.
+# for it: the property case over the geometries alone, or the cost case for a format
+# that writes, requests or flushes more than its layout needs.
 class ErxF2fsFormatTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   FORMAT = 'erlang/apps/erx_f2fs/src/erx_f2fs_format.erl'
   TESTS = %w[test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_format_tests.erl].freeze
   CASE = 'each_plan_writes_a_valid_volume_inside_its_partition_test_'
   VALID = /failed/
+  COST = 'the_formats_cost_test_'
+  WRITER = 'erlang/apps/erx_f2fs/src/erx_f2fs.erl'
 
-  Seed = Data.define(:fault, :anchor, :replacement, :failure)
+  # A fault planted in file, which must fail test with output matching failure.
+  Seed = Data.define(:fault, :file, :test, :anchor, :replacement, :failure) do
+    def initialize(fault:, anchor:, replacement:, failure:, file: FORMAT, test: CASE) = super
+  end
 
   SEEDS = [
     Seed.new(fault: "segment 0 on a segment boundary of the partition, not of the medium",
@@ -50,7 +56,21 @@ class ErxF2fsFormatTest < Minitest::Test
     Seed.new(fault: "the NAT written as the copy its zero version bits do not select",
              anchor: '        [{erx_f2fs_codec:table_block(nat, Super, 0, Index),',
              replacement: '        [{erx_f2fs_codec:table_block(nat, Super, 1, Index),',
-             failure: VALID)
+             failure: VALID),
+    Seed.new(fault: "the NAT's second copy zeroed as well as its first", test: COST,
+             anchor: "         || Index <- lists:seq(0, erx_f2fs_codec:copy_blocks(Nat) - 1)].\n",
+             replacement: "         || Index <- lists:seq(0, erx_f2fs_codec:copy_blocks(Nat) - 1)] ++\n" \
+                          "        [{erx_f2fs_codec:table_block(nat, Super, 1, Index), Zero}\n" \
+                          "         || Index <- lists:seq(0, erx_f2fs_codec:copy_blocks(Nat) - 1)].\n",
+             failure: /\{expected,#\{main => 3/),
+    Seed.new(fault: 'one block a request', file: WRITER, test: COST,
+             anchor: 'Next =:= First + Count, Count < Max ->',
+             replacement: 'Next =:= First + Count, Count < 1 ->',
+             failure: /\{expected,15370\}/),
+    Seed.new(fault: 'a flush after every request', file: WRITER, test: COST,
+             anchor: '        ok -> runs_written(Rest, Window);',
+             replacement: '        ok -> erx_blk_window:flush(Window), runs_written(Rest, Window);',
+             failure: /\{expected,4\}/)
   ].freeze
 
   def test_eunit_cases_pass
@@ -59,10 +79,10 @@ class ErxF2fsFormatTest < Minitest::Test
   end
 
   def test_each_seeded_fault_fails_its_case
-    text = File.read(File.join(ROOT, FORMAT))
     SEEDS.each do |seed|
+      text = File.read(File.join(ROOT, seed.file))
       assert_equal 1, text.scan(seed.anchor).size, "the seed no longer applies: #{seed.fault}"
-      output, status = eunit({ FORMAT => text.sub(seed.anchor) { seed.replacement } }, only: CASE)
+      output, status = eunit({ seed.file => text.sub(seed.anchor) { seed.replacement } }, only: seed.test)
       refute status.success?, "#{seed.fault} passed:\n#{output}"
       assert_match seed.failure, output, seed.fault
     end

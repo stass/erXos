@@ -2255,6 +2255,27 @@ clean room's facts too.
   blocks of an earlier volume elsewhere on the medium are reached by
   nothing: the second NAT and SIT copies are unselected, both packs are
   written, and the walk ends at the zeroed warm node block.
+* **Cost.** The format reads nothing and writes each block above once,
+  but the two superblock blocks twice, the stamp and then a copy: the
+  checkpoint's pack 1 and pack 2's header, the SIT's and the NAT's first
+  copies whole, and the root's inode, the zeroed block after it and its
+  dentry block. It writes nothing of the SSA, of the tables' second
+  copies or of the rest of the main area, sends contiguous blocks as one
+  request of at most the window's `max_sectors`, and flushes four
+  times, after each phase and between the superblock's two copies. The NAT's first copy is nearly all of it, and the
+  layout needs every block of it zeroed: each lies below the NAT's
+  capacity ([F 36]), and `fsck.f2fs` counts every entry with an address
+  as a node in use ([T 73]), so an entry an earlier volume left would
+  read as a node;
+  `mkfs.f2fs` zeroes the same copy ([T 20]). On the Pi 4's data
+  partition of a 64 GB card, 60316 MiB, that is 30,736 blocks, 120 MiB,
+  of which the NAT's copy is 29,696 and the SIT's 1,024, in 15,370
+  requests of at most the SD host's 8 KiB and four flushes; so the format's time
+  on a card follows the NAT's size and the SD host's request size
+  ([todo-performance.md](todo-performance.md)). The counting test,
+  `the_formats_cost_test_` in `test/erlang/erx_f2fs_format_tests.erl`,
+  formats that partition through a window of the SD host's requests
+  over a device that counts them and fails on any other figure.
 
 ## The data partition
 

@@ -11,7 +11,9 @@ over generated geometries, from the smallest partition the format takes to
 the partition stamp first over both superblock blocks and the second copy
 before the first, the format's last write, one segment a section, segment 0 on an absolute segment boundary of the
 medium, each log in its own section and the SIT's valid blocks exactly the
-main-area blocks the plan fills. Whether
+main-area blocks the plan fills; and on the Pi 4's data partition
+erx_f2fs:format/2 writes those blocks alone, in as few requests as its
+window allows, with one flush a phase. Whether
 Linux's fsck.f2fs and mount accept the volume is the oracle guest's check.
 """.
 
@@ -19,6 +21,7 @@ Linux's fsck.f2fs and mount accept the volume is the oracle guest's check.
 -include("generated/erx_abi.hrl").
 
 -define(BLOCK, 4096).
+-define(SECTOR, 512).
 %% The most needs a step of these tests answers in (erx_f2fs_cached).
 -define(ROUNDS, 16).
 -define(SEGMENT_SECTORS, 4096).
@@ -170,3 +173,71 @@ valid(#{start := Start, sectors := Sectors} = Geometry) ->
     ?assertEqual(lists:seq(SitAt, SitAt + SitSegments div 2 * 512 - 1), Area(SitAt, SitSegments)),
     ?assertEqual([NatAt + 1024 * (I div 512) + I rem 512 || I <- lists:seq(0, NatSegments div 2 * 512 - 1)],
                  Area(NatAt, NatSegments)).
+
+%%% The format's cost
+
+%% The Pi 4's data partition on a 64 GB card, 60316 MiB, formatted through a
+%% window of the SD host's largest request, 8 KiB (docs/design-f2fs.md,
+%% "Formatting a volume", its cost): each block the layout needs written
+%% once, but the two superblock blocks twice, the stamp and then a copy; the
+%% checkpoint's pack 1 and pack 2's header; the SIT's and the NAT's first
+%% copies whole; the root's three blocks and nothing else of the main area;
+%% nothing of the SSA or the tables' second copies; contiguous blocks in one
+%% request; and one flush a phase.
+the_formats_cost_test_() ->
+    {timeout, 120,
+     fun() ->
+             Geometry = #{start => ?ERX_MEDIUM_DATA_START, sectors => 60316 * ?MIB_SECTORS},
+             Super = superblock(Geometry),
+             Journal = formatted(Geometry, erx_blk_sd_host:max_sectors()),
+             Requests = [Run || {write, _, _} = Run <- Journal],
+             Written = lists:append([lists:seq(First, First + Count - 1) || {write, First, Count} <- Requests]),
+             Regions = maps:groups_from_list(fun(Address) -> region(Super, Address) end, Written),
+             ?assertEqual(#{superblock => 4, checkpoint => 9, sit => 1024, nat => 29696, main => 3},
+                          maps:map(fun(_, Addresses) -> length(Addresses) end, Regions)),
+             ?assertEqual(15370, length(Requests)),
+             ?assertEqual(4, length([flush || flush <- Journal]))
+     end}.
+
+%% The journal of erx_f2fs:format/2 over a window of Geometry's length and
+%% MaxSectors a request: {write, First, Count} in blocks of the partition,
+%% and flush, in the order the device served them.
+formatted(#{start := Start, sectors := Sectors}, MaxSectors) ->
+    Device = spawn_link(fun() -> counted([]) end),
+    {ok, Window} = erx_blk_window:start_link({data, 0, Sectors}, Device, MaxSectors),
+    try
+        ok = erx_f2fs:format(Window, maps:merge(options(), #{start => Start})),
+        gen_server:call(Device, journal)
+    after
+        [begin unlink(Pid), exit(Pid, kill) end || Pid <- [Window, Device]]
+    end.
+
+%% A device that counts the window's requests; a write that is not of whole
+%% blocks at a block's start fails, and so the format.
+counted(Journal) ->
+    receive
+        {'$gen_call', From, {write, current, Sector, Bytes, _Accepted}}
+          when Sector * ?SECTOR rem ?BLOCK =:= 0, byte_size(Bytes) rem ?BLOCK =:= 0 ->
+            gen_server:reply(From, ok),
+            counted([{write, Sector * ?SECTOR div ?BLOCK, byte_size(Bytes) div ?BLOCK} | Journal]);
+        {'$gen_call', From, {write, current, _Sector, _Bytes, _Accepted}} ->
+            gen_server:reply(From, {error, einval}),
+            counted(Journal);
+        {'$gen_call', From, {flush, current, _Accepted}} ->
+            gen_server:reply(From, ok),
+            counted([flush | Journal]);
+        {'$gen_call', From, journal} ->
+            gen_server:reply(From, lists:reverse(Journal)),
+            counted(Journal)
+    end.
+
+%% The area of the volume that holds Address.
+region(#{segment0_blkaddr := Segment0, sit_blkaddr := Sit, nat_blkaddr := Nat,
+         ssa_blkaddr := Ssa, main_blkaddr := Main}, Address) ->
+    if Address < Segment0 -> superblock;
+       Address < Sit -> checkpoint;
+       Address < Nat -> sit;
+       Address < Ssa -> nat;
+       Address < Main -> ssa;
+       true -> main
+    end.
