@@ -66,7 +66,7 @@ run(Args, Ctx) ->
         {ok, {set, Operand, Format, true}} ->
             set(Ctx, Operand, Format);
         {error, illegal_time} ->
-            erx_cmd:say(Ctx, [maps:get(name, Ctx), <<": illegal time format\n">>]),
+            erx_cmd:diagnostic(Ctx, [maps:get(name, Ctx), <<": illegal time format">>]),
             {error, usage};
         {error, usage} = Usage ->
             Usage

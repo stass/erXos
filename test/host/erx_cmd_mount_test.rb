@@ -17,7 +17,8 @@ class ErxCmdMountTest < Minitest::Test
   # The applications the command and the servers run in, compiled whole (ErlangBuild).
   APPLICATIONS = %w[erx erx_shell erx_files erx_storage].freeze
   TESTS = %w[test/erlang/erx_cmd_mount_tests.erl test/erlang/erx_ns_prim_stub.erl
-             test/erlang/erx_fs_test_tree.erl].freeze
+             test/erlang/erx_fs_test_tree.erl test/erlang/erx_cmd_diagnostics_tests.erl
+             test/erlang/erx_test_dir.erl].freeze
   NS = 'erlang/apps/erx/src/erx_ns.erl'
   ROOT = File.expand_path('../..', __dir__)
 

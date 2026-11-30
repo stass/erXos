@@ -210,15 +210,15 @@ status({signaled, Signal}) -> atom_to_binary(Signal).
 
 %% A start the shell could not make: the diagnostic and the status.
 refused(einval, #{name := Name} = Ctx) ->
-    say(Ctx, [Name, <<": not found\n">>]),
+    say(Ctx, [Name, <<": not found">>]),
     <<"not found">>;
 refused(Errno, #{name := Name} = Ctx) ->
     Text = erx_cmd:format_error(Errno),
-    say(Ctx, [Name, <<": ">>, Text, $\n]),
+    say(Ctx, [Name, <<": ">>, Text]),
     Text.
 
-say(Ctx, Bytes) ->
-    try erx_cmd:say(Ctx, Bytes) catch throw:{erx_cmd_stop, _} -> ok end.
+say(Ctx, Line) ->
+    try erx_cmd:diagnostic(Ctx, Line) catch throw:{erx_cmd_stop, _} -> ok end.
 
 %% Every variable a program can be given, sorted by name, and PATH.
 env(Vars) ->

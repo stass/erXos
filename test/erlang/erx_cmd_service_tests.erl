@@ -65,11 +65,11 @@ onestop_stops_it_test() ->
 
 start_of_an_enabled_row_test() ->
     ?assertEqual([{out, <<"Starting kiosk.\n">>}, {ctl, <<"start kiosk\n">>}], plan(<<"kiosk start">>, row(true, down))),
-    ?assertEqual([{err, <<"kiosk already running?\n">>}, {status, failed}], plan(<<"kiosk start">>, row(true, running))).
+    ?assertEqual([{err, <<"kiosk already running?">>}, {status, failed}], plan(<<"kiosk start">>, row(true, running))).
 
 stop_of_an_enabled_row_test() ->
     ?assertEqual([{out, <<"Stopping kiosk.\n">>}, {ctl, <<"stop kiosk\n">>}], plan(<<"kiosk stop">>, row(true, running))),
-    ?assertEqual([{err, <<"kiosk not running? (stopped)\n">>}, {status, failed}],
+    ?assertEqual([{err, <<"kiosk not running? (stopped)">>}, {status, failed}],
                  plan(<<"kiosk stop">>, row(true, stopped))).
 
 restart_stops_and_starts_test() ->
@@ -109,12 +109,12 @@ a_refusal_is_told_apart_from_no_answer_test() ->
 
 an_unknown_state_is_not_made_up_test() ->
     Unknown = {ok, #{kind => app, attrs => #{enabled => {service, unknown}, state => {service, unknown}}}},
-    ?assertEqual([{err, <<"service: kiosk: enabled unknown\n">>}, {status, failed}],
+    ?assertEqual([{err, <<"service: kiosk: enabled unknown">>}, {status, failed}],
                  plan(<<"kiosk status">>, Unknown)).
 
 a_state_read_error_is_shown_test() ->
     Failed = {ok, #{kind => app, attrs => #{enabled => {service, {ok, true}}, state => {service, {error, invalid}}}}},
-    ?assertEqual([{err, <<"service: kiosk: state error\n">>}, {status, failed}], plan(<<"kiosk status">>, Failed)).
+    ?assertEqual([{err, <<"service: kiosk: state error">>}, {status, failed}], plan(<<"kiosk status">>, Failed)).
 
 stop_marks_a_row_yet_to_start_test() ->
     ?assertEqual([{out, <<"Stopping kiosk.\n">>}, {ctl, <<"stop kiosk\n">>}], plan(<<"kiosk stop">>, row(true, starting))).
@@ -125,13 +125,15 @@ a_value_with_a_blank_is_one_setting_or_none_test() ->
     ?assertMatch({ok, _}, erx_cmd_service:parse([<<"clock">>, <<"enable">>, <<"display=a">>])).
 
 a_name_with_no_row_test() ->
-    ?assertEqual([{err, <<"storage is configured in the system manifest\n">>}, {status, failed}],
+    ?assertEqual([{err, <<"storage is configured in the system manifest">>}, {status, failed}],
                  plan(<<"storage restart">>, none)),
-    ?assertEqual([{err, <<"service: nobody does not exist in the system manifest\n">>}, {status, failed}],
+    ?assertEqual([{err, <<"service: nobody does not exist in the system manifest">>}, {status, failed}],
                  plan(<<"nobody start">>, none)).
 
-a_name_is_escaped_test() ->
-    ?assertEqual([{err, <<"service: a\\x1Bb does not exist in the system manifest\n">>}, {status, failed}],
+%% The plan holds a name as its bytes: the diagnostic it becomes passes the
+%% line escape of erx_cmd:diagnostic/2, which erx_cmd_diagnostics_tests show.
+a_name_is_kept_for_the_diagnostic_escape_test() ->
+    ?assertEqual([{err, <<"service: a", 27, "b does not exist in the system manifest">>}, {status, failed}],
                  plan(<<"a", 27, "b start">>, none)).
 
 listing_test() ->
@@ -145,12 +147,12 @@ listing_says_what_it_does_not_know_test() ->
     #{attrs := Attrs} = Unread,
     Answer = {ok, Unread#{attrs := Attrs#{rc_conf := {service, {ok, unread}}}}},
     ?assertMatch([{err, <<"service: /data/etc/rc.conf has not been read yet", _/binary>>}, {out, <<"storage\n">>},
-                  {out, <<"net\n">>}, {err, <<"service: kiosk: /proc/apps: failed\n">>}, {status, failed}],
+                  {out, <<"net\n">>}, {err, <<"service: kiosk: /proc/apps: failed">>}, {status, failed}],
                  flat(erx_cmd_service:listing(Answer, [{<<"kiosk">>, {error, failed}}]))),
-    ?assertMatch([{out, <<"storage\n">>}, {out, <<"net\n">>}, {err, <<"service: the start table is not made yet\n">>},
+    ?assertMatch([{out, <<"storage\n">>}, {out, <<"net\n">>}, {err, <<"service: the start table is not made yet">>},
                   {status, failed}],
                  flat(erx_cmd_service:listing(table(unknown), []))),
-    ?assertEqual([{err, <<"service: /proc/apps: no inspect facet\n">>}, {status, failed}],
+    ?assertEqual([{err, <<"service: /proc/apps: no inspect facet">>}, {status, failed}],
                  flat(erx_cmd_service:listing({error, no_facet}, []))).
 
 a_session_with_no_apps_grant_cannot_run_it_test() ->

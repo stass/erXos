@@ -372,7 +372,11 @@ inspector.
 output is a terminal, and writes the name's bytes unchanged into a
 pipe. A file named
 with an escape sequence cannot repaint the screen, yet `ls | grep`
-sees the real name.
+sees the real name. A diagnostic escapes whatever it shows, wherever
+standard error goes: a command reaches standard error only through
+`erx_cmd`'s two diagnostic calls, which pass each line through the
+same escape, so `ls`, `grep` or `mount` naming such a file, or the
+shell naming a program, shows the escape sequence as tokens.
 
 `grep` takes the options `-E`, `-F`, `-c`, `-i`, `-l`, `-n`, `-q` and
 `-v`. A pure translator, `erx_grep_re`, turns a POSIX regular

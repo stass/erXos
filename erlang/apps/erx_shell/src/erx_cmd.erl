@@ -37,9 +37,14 @@ working directory is the session's and not the runtime's. Facets are
 reached only through facet/2.
 
 Every stream carries bytes, whatever is at the other end: a command
-writes with write/2 and say/2 and reads with read/1, the bytes in
+writes its output with write/2 and reads with read/1, the bytes in
 flight, or read_line/1, one line of at most 64 KiB; nothing it writes is
-framed or rendered on the way. Where FreeBSD's command of the same name
+framed or rendered on the way. Standard error holds only diagnostics: a
+command, and the shell on a command's behalf, writes there one line at a
+time through diagnostic/2 or report/3, and each line passes the line
+escape (erx_text:escape_line/1), since it may show a name a file server,
+a peer or another domain chose (docs/design-shell.md, "Names a source
+chose"). Where FreeBSD's command of the same name
 looks at whether its output is a terminal, as `ls` does, it asks
 isatty/2, and the terminal's width and height, columns/1 and rows/1. A
 write that cannot be done, such as one to a pipe whose reader has ended,
@@ -55,7 +60,7 @@ receiver asks for what it needs. A command stops its own job with stop/1,
 as a program that reads `Ctrl-Z` as a key raises `SIGTSTP`.
 """.
 
--export([write/2, say/2, report/3, read/1, read_line/1, isatty/2, columns/1, rows/1,
+-export([write/2, diagnostic/2, report/3, read/1, read_line/1, isatty/2, columns/1, rows/1,
          facet/2, path/2, cwd/1, env/2, getopt/2, format_error/1]).
 -export([catch_events/1, requested/1, asked_for/2, stop/1]).
 
@@ -99,19 +104,25 @@ job_control => erx_shell:job_control(),
 write(#{stdout := Out}, Bytes) ->
     put_bytes(Out, iolist_to_binary(Bytes)).
 
--doc "Writes bytes to standard error.".
--spec say(ctx(), iodata()) -> ok.
-say(#{stderr := Err}, Bytes) ->
-    put_bytes(Err, iolist_to_binary(Bytes)).
+-doc """
+Writes the diagnostic line `Line`, characters whose list integers are code
+points, to standard error: its text through the
+line escape (erx_text:escape_line/1), which shows every control, tab and
+newline among them, as a token, then a newline. With report/3 it is the
+only way to standard error, so no name a source chose reaches the
+terminal raw, whichever part of the line holds it.
+""".
+-spec diagnostic(ctx(), unicode:chardata()) -> ok.
+diagnostic(#{stderr := Err}, Line) ->
+    put_bytes(Err, <<(erx_text:escape_line(Line))/binary, $\n>>).
 
 -doc """
-Writes `name: subject: reason` to standard error, the subject through the
-line escape (erx_text:escape_line/1): it is often a name a file server gave,
-which may hold terminal controls.
+Writes `name: subject: reason` to standard error as diagnostic/2 does, the
+reason as format_error/1 writes it.
 """.
--spec report(ctx(), iodata(), term()) -> ok.
+-spec report(ctx(), unicode:chardata(), term()) -> ok.
 report(#{name := Name} = Ctx, Subject, Reason) ->
-    say(Ctx, [Name, <<": ">>, erx_text:escape_line(Subject), <<": ">>, format_error(Reason), $\n]).
+    diagnostic(Ctx, [Name, <<": ">>, Subject, <<": ">>, format_error(Reason)]).
 
 -doc """
 The next bytes of standard input, as many as are in flight and at most
@@ -324,7 +335,7 @@ format_error(Reason) when is_atom(Reason) ->
         Text -> unicode:characters_to_binary(Text)
     end;
 format_error(Reason) ->
-    iolist_to_binary(io_lib:format("~0tp", [Reason])).
+    unicode:characters_to_binary(io_lib:format("~0tp", [Reason])).
 
 %%% Writes
 

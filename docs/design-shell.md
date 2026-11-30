@@ -503,7 +503,19 @@ goes, as FreeBSD's writes them through `strvis(3)`
 (`bin/ps/print.c:93-100`), so each row is one line and holds no control
 character. A line a command reads and passes on, as `grep`, `sort` and
 `cat` do, is its writer's bytes and reaches the terminal as through
-`cat`.
+`cat`. A diagnostic always escapes what it shows, wherever standard
+error goes: a command writes there only one line at a time through
+`erx_cmd:diagnostic/2` or `erx_cmd:report/3`, the shell's own lines,
+for a command, a program or itself, pass the same escape, and each line
+passes it whole, its subject, its reason and its own words alike, so a
+file's name, a peer's or a reason another domain gave reaches the
+terminal as `<U+NNNN>` tokens, never as the control itself. erx_cmd
+exports no other way to standard error, and the `command-stderr` build
+check refuses a command module that names the stream itself or writes to
+its group leader, so no new command can show such a name raw there.
+FreeBSD's tools print a name in
+a diagnostic as its bytes, through `warn(3)`; the escape is erXos's
+rule, as for a log line.
 
 **Bounds.** A line an Erlang command reads with `erx_cmd:read_line/1` is
 at most 64 KiB, beyond which its stage fails with `line too long` rather

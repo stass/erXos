@@ -110,7 +110,7 @@ run(Args, Ctx, Io) ->
         throw:{?MODULE, usage} ->
             {error, usage};
         throw:{?MODULE, Message} ->
-            erx_cmd:say(Ctx, ["newfs_msdos: ", Message, $\n]),
+            erx_cmd:diagnostic(Ctx, ["newfs_msdos: ", Message]),
             ?FAILED
     end.
 
@@ -223,7 +223,7 @@ sectors(Layout, First, Count) ->
 %% FreeBSD's warnings on standard error, then its two lines on standard output.
 report(#{layout := Layout}, File, Ctx) ->
     {Lines, Warnings} = erx_fat_format:report(Layout, File),
-    lists:foreach(fun(Warning) -> erx_cmd:say(Ctx, ["newfs_msdos: ", Warning, $\n]) end, Warnings),
+    lists:foreach(fun(Warning) -> erx_cmd:diagnostic(Ctx, ["newfs_msdos: ", Warning]) end, Warnings),
     erx_cmd:write(Ctx, Lines).
 
 %% ---------------------------------------------------------------------------

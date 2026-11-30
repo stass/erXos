@@ -64,7 +64,7 @@ run(Args, Ctx) ->
                                      [] -> {?DEFAULT, []};
                                      _ -> keywords(iolist_to_binary(lists:join($,, Lists)))
                                  end,
-            [erx_cmd:say(Ctx, [<<"ps: ">>, Key, <<": keyword not found\n">>]) || Key <- Unknown],
+            [erx_cmd:report(Ctx, Key, <<"keyword not found">>) || Key <- Unknown],
             Sort = lists:foldl(fun($r, _) -> pcpu; ($m, _) -> rss; (_, S) -> S end, none, Flags),
             Width = case erx_cmd:isatty(Ctx, stdout) of
                         true -> case erx_cmd:columns(Ctx) of unknown -> 79; W -> W end;

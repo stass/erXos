@@ -46,7 +46,8 @@ which the command names in words, with status 1, as it does a missing
 the row's own reason is
 at `/proc/apps`. Every name and value written comes from the inspector or
 the command line and passes through the field escape
-(erx_text:escape_field/1).
+(erx_text:escape_field/1) on standard output, and through the line
+escape of erx_cmd:diagnostic/2 on standard error.
 
 The decisions are a pure core, parse/1, listing/2 and plan/3, which the
 tests drive with records made up as data; run/2 reads the inspector,
@@ -79,11 +80,11 @@ command skips the enabled check, with its `key=value` settings.
                  | {Name :: binary(), Command :: start | stop | restart | status | enable | disable,
                     One :: boolean(), Settings :: [binary()]}.
 -doc """
-One step of a plan, carried out in order: text to standard output or
-standard error, a line written to the start tree's `ctl`, which ends the plan with
+One step of a plan, carried out in order: text to standard output, with
+its own newlines, or one diagnostic line, without its newline, a line written to the start tree's `ctl`, which ends the plan with
 status 1 when it is refused, or the status the command exits with.
 """.
--type step() :: {out, iodata()} | {err, iodata()} | {ctl, binary()} | {status, ok | failed}.
+-type step() :: {out, iodata()} | {err, unicode:chardata()} | {ctl, binary()} | {status, ok | failed}.
 
 %% The commands and the settings each takes; the `one` forms take their
 %% command's, and `onestart` a display besides.
@@ -126,14 +127,14 @@ carry_out([{out, Text} | Rest], Ctx) ->
     erx_cmd:write(Ctx, Text),
     carry_out(Rest, Ctx);
 carry_out([{err, Text} | Rest], Ctx) ->
-    erx_cmd:say(Ctx, Text),
+    erx_cmd:diagnostic(Ctx, Text),
     carry_out(Rest, Ctx);
 carry_out([{ctl, Line} | Rest], Ctx) ->
     case erx_svc_client:command(<<"start">>, Line, ?ERX_SVC_WAIT_MAX) of
         ok ->
             carry_out(Rest, Ctx);
         Refused ->
-            erx_cmd:say(Ctx, [<<"service: ">>, refusal(Refused), $\n]),
+            erx_cmd:diagnostic(Ctx, [<<"service: ">>, refusal(Refused)]),
             {error, {reported, <<"1">>}}
     end;
 carry_out([{status, ok} | _], _Ctx) ->
@@ -210,7 +211,7 @@ and, for each of its rows, the name and the answer for `[apps, Name]`.
 listing({ok, #{attrs := #{boot_order := {_, {ok, Order}}} = Attrs, children := Names}}, Rows) ->
     Unread = case Attrs of
                  #{rc_conf := {_, {ok, read}}} -> [];
-                 #{} -> [{err, [<<"service: ">>, ?RC_CONF, <<" has not been read yet; the rows may not be what it sets\n">>]}]
+                 #{} -> [{err, [<<"service: ">>, ?RC_CONF, <<" has not been read yet; the rows may not be what it sets">>]}]
              end,
     Domains = [{out, [field(Domain), $\n]} || Domain <- Order],
     case Names of
@@ -222,7 +223,7 @@ listing({ok, #{attrs := #{boot_order := {_, {ok, Order}}} = Attrs, children := N
                                                      end}];
         _ ->
             %% unknown before the table is made; nothing else is answered whole.
-            Unread ++ Domains ++ [{err, <<"service: the start table is not made yet\n">>}, {status, failed}]
+            Unread ++ Domains ++ [{err, <<"service: the start table is not made yet">>}, {status, failed}]
     end;
 listing(Answer, _Rows) ->
     [{err, [<<"service: ">>, inspector(Answer)]}, {status, failed}].
@@ -232,10 +233,10 @@ listed_row(Name, {ok, #{attrs := Attrs}}) ->
     case {value(enabled, Attrs), value(state, Attrs)} of
         {{ok, true}, {ok, State}} when State =/= refused -> [{out, [field(Name), $\n]}];
         {{ok, _}, {ok, _}} -> [];
-        _ -> [{err, [<<"service: ">>, field(Name), <<": its state is unknown\n">>]}]
+        _ -> [{err, [<<"service: ">>, Name, <<": its state is unknown">>]}]
     end;
 listed_row(Name, Answer) ->
-    [{err, [<<"service: ">>, field(Name), <<": ">>, inspector(Answer)]}].
+    [{err, [<<"service: ">>, Name, <<": ">>, inspector(Answer)]}].
 
 -doc """
 The plan of a command on a row, from the inspector's answers for `[apps]`
@@ -244,8 +245,8 @@ and for `[apps, Name]`, `none` when no row has that name.
 -spec plan(request(), erx_inspector:answer(), erx_inspector:answer() | none) -> [step()].
 plan({Name, _Command, _One, _Settings}, {ok, #{attrs := #{boot_order := {_, {ok, Order}}}}}, none) ->
     case lists:member(Name, Order) of
-        true -> [{err, [field(Name), <<" is configured in the system manifest\n">>]}, {status, failed}];
-        false -> [{err, [<<"service: ">>, field(Name), <<" does not exist in the system manifest\n">>]},
+        true -> [{err, [Name, <<" is configured in the system manifest">>]}, {status, failed}];
+        false -> [{err, [<<"service: ">>, Name, <<" does not exist in the system manifest">>]},
                   {status, failed}]
     end;
 plan(Request, {ok, _Table}, {ok, #{attrs := Attrs}} = Row) ->
@@ -273,18 +274,18 @@ act({Name, Command, false, _Settings}, false, _State, _Row) ->
             <<"' instead of '">>, Word, <<"'.\n">>]},
      {status, ok}];
 act({Name, start, _One, _Settings}, _Enabled, running, _Row) ->
-    [{err, [field(Name), <<" already running?\n">>]}, {status, failed}];
+    [{err, [Name, <<" already running?">>]}, {status, failed}];
 act({Name, start, _One, Settings}, _Enabled, _State, _Row) ->
     start_steps(Name, Settings);
 act({Name, stop, _One, _Settings}, Enabled, State, _Row) ->
     case stoppable(Enabled, State) of
         true -> stop_steps(Name);
-        false -> [{err, [field(Name), <<" not running? (">>, atom_to_binary(State), <<")\n">>]}, {status, failed}]
+        false -> [{err, [Name, <<" not running? (">>, atom_to_binary(State), <<")">>]}, {status, failed}]
     end;
 act({Name, restart, _One, _Settings}, Enabled, State, _Row) ->
     case stoppable(Enabled, State) of
         true -> stop_steps(Name);
-        false -> [{err, [field(Name), <<" not running? (">>, atom_to_binary(State), <<")\n">>]}]
+        false -> [{err, [Name, <<" not running? (">>, atom_to_binary(State), <<")">>]}]
     end ++ start_steps(Name, []);
 act({Name, status, _One, _Settings}, _Enabled, running, _Row) ->
     [{out, [field(Name), <<" is running.\n">>]}];
@@ -327,16 +328,16 @@ value(Key, Attrs) ->
     end.
 
 %% An inspector answer that holds no record, as a diagnostic line.
-inspector({error, no_facet}) -> <<"/proc/apps: no inspect facet\n">>;
-inspector({error, Reason}) when is_atom(Reason) -> [<<"/proc/apps: ">>, atom_to_binary(Reason), $\n];
-inspector(_Answer) -> <<"/proc/apps: unexpected answer\n">>.
+inspector({error, no_facet}) -> <<"/proc/apps: no inspect facet">>;
+inspector({error, Reason}) when is_atom(Reason) -> [<<"/proc/apps: ">>, atom_to_binary(Reason)];
+inspector(_Answer) -> <<"/proc/apps: unexpected answer">>.
 
 field(Text) -> erx_text:escape_field(Text).
 
 %% The plan when a row's attribute Attr is not known: its status, never a
 %% made-up value.
 not_known({Name, _Command, _One, _Settings}, Attr, Value) ->
-    [{err, [<<"service: ">>, field(Name), $:, $\s, Attr, $\s, status(Value), $\n]},
+    [{err, [<<"service: ">>, Name, $:, $\s, Attr, $\s, status(Value)]},
      {status, failed}].
 
 %% A value that is not known, as its status: unknown, unsupported, error...

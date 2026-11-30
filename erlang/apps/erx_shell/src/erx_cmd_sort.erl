@@ -67,7 +67,7 @@ sort_files(Options, Files, Ctx) ->
             Lines = lists:append([Lines || {ok, Lines} <- Inputs]),
             erx_cmd:write(Ctx, [[Line, $\n] || Line <- sort(Options, Lines)]);
         Failed ->
-            [erx_cmd:say(Ctx, [<<"sort: ">>, File, <<": ">>, erx_cmd:format_error(Reason), $\n])
+            [erx_cmd:report(Ctx, File, Reason)
              || {File, Reason} <- Failed],
             {error, {reported, <<"2">>}}
     end.

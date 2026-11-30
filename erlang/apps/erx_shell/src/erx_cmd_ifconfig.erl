@@ -85,8 +85,7 @@ show(Operands, Ctx) ->
                 {ok, Selected} ->
                     erx_cmd:write(Ctx, [interface(I) || I <- Selected]);
                 {error, {no_interface, Name}} ->
-                    erx_cmd:say(Ctx, [<<"ifconfig: interface ">>, erx_text:escape_field(Name),
-                                      <<" does not exist\n">>]),
+                    erx_cmd:diagnostic(Ctx, [<<"ifconfig: interface ">>, Name, <<" does not exist">>]),
                     {error, {reported, <<"1">>}}
             end;
         {error, Reason} ->

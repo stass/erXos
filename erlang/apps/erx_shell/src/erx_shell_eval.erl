@@ -253,11 +253,11 @@ parse_fault(Diagnostic, Sh) ->
 %% The shell after a unit that does not parse: its diagnostic Printed written
 %% to descriptor 2 and `$status` its message alone, as rc sets it.
 syntax_status(Diagnostic, Printed, Sh) ->
-    Sh1 = say(2, [<<"rc: ">>, Printed, $\n], Sh),
+    Sh1 = warn([<<"rc: ">>, Printed], Sh),
     set_status(erx_shell_parse:message(Diagnostic), Sh1).
 
 fault_outcome(Message, Sh) ->
-    Sh1 = say(2, [<<"rc: ">>, Message, $\n], Sh),
+    Sh1 = warn([<<"rc: ">>, Message], Sh),
     {error, Message, set_status(<<"error">>, Sh1)}.
 
 %%% Commands
@@ -393,7 +393,7 @@ call(Body, Args, Sh) ->
     with_local(<<"*">>, Args, fun(Sh1) -> seq(Body, Sh1) end, Sh).
 
 builtin(<<"builtin">>, [], Sh) ->
-    Sh1 = say(2, <<"builtin: empty argument list\n">>, Sh),
+    Sh1 = warn(<<"builtin: empty argument list">>, Sh),
     set_status(<<"empty arg list">>, Sh1);
 builtin(<<"builtin">>, [Name | Args], Sh) ->
     builtin(Name, Args, Sh);
@@ -406,20 +406,20 @@ builtin(<<"exit">>, [], Sh) ->
 builtin(<<"exit">>, [Status], Sh) ->
     throw({rc_exit, set_status(Status, Sh)});
 builtin(<<"exit">>, [Status | _], Sh) ->
-    Sh1 = say(2, <<"Usage: exit [status]\nExiting anyway\n">>, Sh),
+    Sh1 = warn(<<"Exiting anyway">>, warn(<<"Usage: exit [status]">>, Sh)),
     throw({rc_exit, set_status(Status, Sh1)});
 builtin(<<"shift">>, [], Sh) ->
     shift(1, Sh);
 builtin(<<"shift">>, [Count], Sh) ->
     shift(leading_number(Count), Sh);
 builtin(<<"shift">>, _, Sh) ->
-    set_status(<<"shift usage">>, say(2, <<"Usage: shift [n]\n">>, Sh));
+    set_status(<<"shift usage">>, warn(<<"Usage: shift [n]">>, Sh));
 builtin(<<"whatis">>, [], Sh) ->
     ?FAULT(<<"Usage: whatis name ...">>, Sh);
 builtin(<<"whatis">>, Names, Sh) ->
     lists:foldl(fun whatis/2, set_status(<<>>, Sh), Names);
 builtin(Name, _Args, Sh) when Name =:= <<"exec">>; Name =:= <<"rfork">> ->
-    Sh1 = say(2, [Name, <<": not supported by this shell\n">>], Sh),
+    Sh1 = warn([Name, <<": not supported by this shell">>], Sh),
     set_status(<<"not supported">>, Sh1);
 builtin(Name, Args, Sh) ->
     Argv = [Name | Args],
@@ -475,7 +475,7 @@ whatis(Name, Sh) ->
           end,
     case {maps:is_key(Name, Sh1#sh.fns), lists:member(Name, ?BUILTINS)} of
         {true, _} ->
-            Sh2 = say(2, [Name, <<": a function; its body is not shown\n">>],
+            Sh2 = warn([Name, <<": a function; its body is not shown">>],
                       Sh1),
             set_status(<<"not supported">>, Sh2);
         {false, true} ->
@@ -487,7 +487,7 @@ whatis(Name, Sh) ->
                 {not_found, Sh2} when Value =/= [] ->
                     Sh2;
                 {not_found, Sh2} ->
-                    Sh3 = say(2, [Name, <<": not found\n">>], Sh2),
+                    Sh3 = warn([Name, <<": not found">>], Sh2),
                     set_status(<<"not found">>, Sh3)
             end
     end.
@@ -581,6 +581,11 @@ ask(Request, #sh{runner = Runner, rs = RunnerState} = Sh) ->
         {Reply, RunnerState1} ->
             {Reply, Sh#sh{rs = RunnerState1}}
     end.
+
+%% A diagnostic line of the shell's own, through the line escape, since it
+%% may name a file or a program a source chose (docs/design-shell.md,
+%% "Names a source chose").
+warn(Line, Sh) -> say(2, [erx_text:escape_line(Line), $\n], Sh).
 
 %% The shell's own text, written as rc's pfmt writes it, best effort: a
 %% runner that cannot write it changes nothing the unit does, and no fault
@@ -788,8 +793,8 @@ redirection({Kind, Fd, Target}, Sh)
                 true -> ?FAULT(<<Operator/binary, " file name holds a NUL byte">>, Sh1);
                 false -> {{Kind, Fd, Path}, Sh1}
             end;
-        {[], Sh1} -> ?FAULT(<<Operator/binary, " requires file\n">>, Sh1);
-        {_, Sh1} -> ?FAULT(<<Operator/binary, " requires singleton\n">>, Sh1)
+        {[], Sh1} -> ?FAULT(<<Operator/binary, " requires file">>, Sh1);
+        {_, Sh1} -> ?FAULT(<<Operator/binary, " requires singleton">>, Sh1)
     end;
 redirection({here, Fd, {literal, Text}}, Sh) ->
     {{here, Fd, Text}, Sh};

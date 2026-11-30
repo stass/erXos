@@ -84,8 +84,8 @@ option_diagnostics_are_freebsds_test() ->
     ?assertEqual(<<"packet size too large: 65508 > 65507">>, Usage([<<"-s">>, <<"65508">>])),
     ?assertEqual(<<"invalid packet size: `-1'">>, Usage([<<"-s">>, <<"-1">>])),
     ?assertEqual(<<"invalid timeout: `3601'">>, Usage([<<"-t">>, <<"3601">>])),
-    %% A control byte in a value reaches the terminal escaped.
-    ?assertEqual(nomatch, binary:match(Usage([<<"-c">>, <<"\e[2J">>]), <<"\e">>)),
+    %% A value is kept as typed; erx_cmd:diagnostic/2 escapes the line it is in.
+    ?assertEqual(<<"invalid count of packets to transmit: `\e[2J'">>, Usage([<<"-c">>, <<"\e[2J">>])),
     ?assertEqual({error, {no_host, <<"example.org">>}}, erx_cmd_ping:options([<<"example.org">>])),
     ?assertEqual({error, usage}, erx_cmd_ping:options([])),
     ?assertEqual({error, usage}, erx_cmd_ping:options([<<"10.0.2.2">>, <<"10.0.2.3">>])),

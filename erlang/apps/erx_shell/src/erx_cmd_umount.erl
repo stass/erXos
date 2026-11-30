@@ -36,11 +36,11 @@ unmount(Dir, Ctx) ->
         ok ->
             ok;
         {error, einval} ->
-            erx_cmd:say(Ctx, [<<"umount: ">>, erx_text:escape_field(Path),
-                              <<": not a namespace entry; to make a stick safe to pull: "
-                                "echo eject > /media/diskN/ctl\n">>]),
+            erx_cmd:diagnostic(Ctx, [<<"umount: ">>, Path,
+                                     <<": not a namespace entry; to make a stick safe to pull: "
+                                       "echo eject > /media/diskN/ctl">>]),
             {error, {reported, einval}};
         {error, Reason} ->
-            erx_cmd:report(Ctx, erx_text:escape_field(Path), Reason),
+            erx_cmd:report(Ctx, Path, Reason),
             {error, {reported, Reason}}
     end.

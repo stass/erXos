@@ -139,6 +139,7 @@ placing_test_() ->
       fun umount_removes_the_entry_and_sends_the_server_nothing/1,
       fun a_dev_source_and_t_are_refused_naming_the_working_form/1,
       fun umount_of_no_entry_names_eject/1,
+      fun diagnostics_escape_the_names_they_show/1,
       fun a_source_that_is_not_a_directory_is_refused/1,
       fun every_bind_refuses_a_source_that_is_not_a_directory/1,
       fun usage/1]}.
@@ -274,6 +275,21 @@ umount_of_no_entry_names_eject(_) ->
         ?assertEqual(<<"invalid argument">>, Status),
         ?assertMatch({_, _}, binary:match(Err, <<"echo eject > /media/diskN/ctl">>)),
         ?assertEqual(Before, table())
+    end.
+
+%% mount's and umount's diagnostics show a name once through the line escape
+%% (design-shell.md, "Names a source chose"): its controls as <U+NNNN>, its
+%% backslash as itself.
+diagnostics_escape_the_names_they_show(_) ->
+    fun() ->
+        Odd = erx_cmd_diagnostics_tests:odd(),
+        Escaped = erx_text:escape_line(Odd),
+        {_, <<>>, Refused} = run_line(<<"mount '/dev/", Odd/binary, "' /mnt">>),
+        erx_cmd_diagnostics_tests:assert_escaped(<<"mount: /dev/", Escaped/binary, ": a session">>, Refused),
+        {_, <<>>, Bind} = run_line(<<"mount '/media/", Odd/binary, "' /mnt">>),
+        erx_cmd_diagnostics_tests:assert_escaped(<<"mount: /media/", Escaped/binary, " on /mnt: ">>, Bind),
+        {_, <<>>, Unmount} = run_line(<<"umount '/media/", Odd/binary, "'">>),
+        erx_cmd_diagnostics_tests:assert_escaped(<<"umount: /media/", Escaped/binary, ": ">>, Unmount)
     end.
 
 %% A SOURCE that is not a directory the session reaches is refused with the error of

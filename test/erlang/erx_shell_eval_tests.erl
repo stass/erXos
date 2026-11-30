@@ -80,7 +80,7 @@ redirections_reach_the_runner_expanded_test() ->
 a_redirection_to_a_list_is_a_fault_test() ->
     {{error, Message, _}, _} =
         requests(<<"x=(a b); cmd >$x; echo never\n">>, fun(_) -> ok end),
-    ?assertEqual(<<"> requires singleton\n">>, Message).
+    ?assertEqual(<<"> requires singleton">>, Message).
 
 %%% Copies of the shell
 

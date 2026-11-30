@@ -126,14 +126,14 @@ bind(From, To, Options, Ctx) ->
         ok ->
             ok;
         {error, Reason} ->
-            erx_cmd:report(Ctx, [escape(From), <<" on ">>, escape(To)], Reason),
+            erx_cmd:report(Ctx, [From, <<" on ">>, To], Reason),
             {error, {reported, Reason}}
     end.
 
 refuse(Subject, Ctx) ->
-    erx_cmd:say(Ctx, [<<"mount: ">>, escape(Subject),
-                      <<": a session mounts a tree, not a device or a type: "
-                        "mount [-r] /media/diskN/sN DIR\n">>]),
+    erx_cmd:diagnostic(Ctx, [<<"mount: ">>, Subject,
+                             <<": a session mounts a tree, not a device or a type: "
+                               "mount [-r] /media/diskN/sN DIR">>]),
     {error, {reported, einval}}.
 
 %% The one effect: a grant's statfs, sent through erx_file_remote as every request on a

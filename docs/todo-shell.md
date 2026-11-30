@@ -87,6 +87,15 @@ handles and its `code_objects_max` copies fit its handle table (`BOOT_CAP_LIMIT`
 
 ## Bugs by subsystem
 
+* [Low] shell, the shell's own diagnostics (`erx_shell_eval.erl` `warn/2`, `erx_shell_runner.erl`
+  `diagnose/2` and `job_builtin/3`): each escapes its line where it writes it, so the escape holds by
+  each caller, not by construction as a command's does through `erx_cmd:diagnostic/2`. The
+  evaluator's runner request `{write, Fd, Bytes}` still takes descriptor 2 raw, and a job builtin's
+  error text is written raw, safe only because `erx_shell:on_job/3` escapes its one argument. Fix:
+  one escape-plus-newline function, the request split into `{output, Bytes}` and
+  `{diagnostic, Line}`, and the job builtins answering lines the runner escapes. A status cut at 256
+  bytes (`status_text/1`) may also end inside a UTF-8 character, which the diagnostic then shows as
+  `<0xNN>`.
 * [Medium] runtime, command shell's group (`otp/lib/kernel/src/group.erl`): the rule of
   [design-runtime.md](design-runtime.md#the-edits-outside-syserxos) (edit 74), that an input request or
   `io:setopts` sent to a command shell's group by any process but the shell gets `{error, enotsup}`,

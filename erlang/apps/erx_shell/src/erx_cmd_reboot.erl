@@ -120,5 +120,5 @@ answer(ok, _Ctx) ->
         exit -> ok
     end;
 answer(Failed, #{name := Name} = Ctx) ->
-    erx_cmd:say(Ctx, [Name, <<": ">>, erx_cmd:format_error(reason(Failed)), $\n]),
+    erx_cmd:diagnostic(Ctx, [Name, <<": ">>, erx_cmd:format_error(reason(Failed))]),
     {error, {reported, <<"1">>}}.

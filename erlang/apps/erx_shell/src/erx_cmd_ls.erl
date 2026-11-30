@@ -84,7 +84,7 @@ list(Operands, Options, Ctx) ->
     end.
 
 report(Ctx, Name, Reason) ->
-    erx_cmd:say(Ctx, [<<"ls: ">>, Name, <<": ">>, erx_cmd:format_error(Reason), $\n]),
+    erx_cmd:report(Ctx, Name, Reason),
     Name.
 
 %% A directory's names, after its heading when there are several operands,

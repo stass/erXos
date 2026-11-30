@@ -32,7 +32,8 @@ reached`. Each ends the command with a failure status.
 
 Every name in a line comes from a DNS reply, which any host on the path
 can forge, so it passes the field escape (erx_text:escape_field/1), as
-do the arguments written back. The plan of queries and the lines are a
+do the arguments written back; a diagnostic passes the line escape of
+erx_cmd:diagnostic/2 instead. The plan of queries and the lines are a
 pure core, candidates/3, reverse/1, answer_lines/1, failure_line/2 and
 server_lines/2, which the tests drive directly; run/2 sends the queries
 and writes the lines.
@@ -73,8 +74,7 @@ with_server(Ctx, Name, Server) ->
             ok = erx_cmd:write(Ctx, server_lines(Server, Address)),
             lookup(Ctx, Name, [{nameservers, [{Address, ?DNS_PORT}]}]);
         {error, Reason} ->
-            ok = erx_cmd:say(Ctx, [<<"host: couldn't get address for '">>,
-                                   erx_text:escape_field(Server), <<"': not found\n">>]),
+            ok = erx_cmd:diagnostic(Ctx, [<<"host: couldn't get address for '">>, Server, <<"': not found">>]),
             {error, {reported, Reason}}
     end.
 
@@ -113,7 +113,7 @@ answer(Ctx, Name, Records, [Type | Types], Opts) ->
 failed(Ctx, Name, Reason) ->
     case failure_line(Name, Reason) of
         {ok, Line} -> ok = erx_cmd:write(Ctx, Line);
-        error -> ok = erx_cmd:report(Ctx, erx_text:escape_field(list_to_binary(Name)), Reason)
+        error -> ok = erx_cmd:report(Ctx, list_to_binary(Name), Reason)
     end,
     {error, {reported, Reason}}.
 

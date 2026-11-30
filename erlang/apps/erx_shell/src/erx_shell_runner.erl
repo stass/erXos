@@ -193,7 +193,7 @@ cd(Args, Vars, #{cwd := Cwd} = S) ->
     case Args of
         [] -> cd_to(maps:get(<<"home">>, Vars, []), S);
         [Dir] -> cd_to([erx_cmd:path(Cwd, Dir)], S);
-        _ -> {<<"usage">>, diagnose(S, <<"usage: cd [directory]\n">>)}
+        _ -> {<<"usage">>, diagnose(S, <<"usage: cd [directory]">>)}
     end.
 
 cd_to([Dir | _], S) ->
@@ -204,10 +204,10 @@ cd_to([Dir | _], S) ->
         {error, Reason} -> cant_cd(Dir, Reason, S)
     end;
 cd_to([], S) ->
-    {<<"can't cd">>, diagnose(S, <<"cd: no home directory\n">>)}.
+    {<<"can't cd">>, diagnose(S, <<"cd: no home directory">>)}.
 
 cant_cd(Dir, Reason, S) ->
-    {<<"can't cd">>, diagnose(S, [<<"cd: ">>, Dir, <<": ">>, erx_cmd:format_error(Reason), $\n])}.
+    {<<"can't cd">>, diagnose(S, [<<"cd: ">>, Dir, <<": ">>, erx_cmd:format_error(Reason)])}.
 
 %% A job builtin's status, with its output and diagnostic written.
 job_builtin(Name, Args, S) ->
@@ -221,7 +221,7 @@ apart(S = #{job_control := {Shell, _Where}}) -> S#{job_control := {Shell, apart}
 apart(S) -> S.
 
 not_found(Name, S) ->
-    {<<"not found">>, diagnose(S, [Name, <<": not found\n">>])}.
+    {<<"not found">>, diagnose(S, [Name, <<": not found">>])}.
 
 %%% Program commands
 
@@ -349,10 +349,10 @@ command(#{name := Name, module := Module, usage := Usage, needs := Needs, absent
     case {Absent, [Need || Need <- Needs, not is_map_key(Need, Facets)]} of
         {[_ | _], _} ->
             safe_say(Ctx, [Name, <<": not available in this release: needs ">>,
-                           lists:join(<<", ">>, [atom_to_binary(App) || App <- Absent]), $\n]),
+                           lists:join(<<", ">>, [atom_to_binary(App) || App <- Absent])]),
             <<"not_available">>;
         {[], [_ | _]} ->
-            safe_say(Ctx, [Name, <<": no_facet\n">>]),
+            safe_say(Ctx, [Name, <<": no_facet">>]),
             <<"no_facet">>;
         {[], []} ->
             outcome(isolated(Name, fun() -> invoke(Module, Args, Ctx) end), Usage, Ctx)
@@ -382,7 +382,7 @@ outcome({value, Result}, Usage, Ctx) ->
 outcome(ok, _Usage, _Ctx) ->
     <<>>;
 outcome({error, usage}, Usage, Ctx) ->
-    safe_say(Ctx, [<<"usage: ">>, Usage, $\n]),
+    safe_say(Ctx, [<<"usage: ">>, Usage]),
     <<"usage">>;
 outcome({error, {reported, Reason}}, _Usage, _Ctx) ->
     status_text(erx_cmd:format_error(Reason));
@@ -390,7 +390,7 @@ outcome({stopped, epipe}, _Usage, _Ctx) ->
     erx_cmd:format_error(epipe);
 outcome({Kind, Reason}, _Usage, #{name := Name} = Ctx) when Kind =:= error; Kind =:= stopped ->
     Text = status_text(erx_cmd:format_error(Reason)),
-    safe_say(Ctx, [Name, <<": ">>, Text, $\n]),
+    safe_say(Ctx, [Name, <<": ">>, Text]),
     Text;
 outcome(Ended, _Usage, Ctx) ->
     ended(Ended, Ctx).
@@ -399,11 +399,11 @@ outcome(Ended, _Usage, Ctx) ->
 %% killed: that word alone, never what it held.
 ended(Ended, #{name := Name} = Ctx) when Ended =:= crashed; Ended =:= killed ->
     Text = atom_to_binary(Ended),
-    safe_say(Ctx, [Name, <<": ">>, Text, $\n]),
+    safe_say(Ctx, [Name, <<": ">>, Text]),
     Text.
 
-safe_say(Ctx, Bytes) ->
-    try erx_cmd:say(Ctx, Bytes) catch throw:{erx_cmd_stop, _} -> ok end.
+safe_say(Ctx, Line) ->
+    try erx_cmd:diagnostic(Ctx, Line) catch throw:{erx_cmd_stop, _} -> ok end.
 
 %% A status is cut at 256 bytes (docs/design-shell.md, "Diagnostics").
 status_text(<<Text:?MAX_STATUS/binary, _/binary>>) -> Text;
@@ -542,7 +542,9 @@ with_stream(Fd, Stream, #{fds := Fds} = S) -> S#{fds := Fds#{Fd => Stream}}.
 
 %% The runner's own text, best effort: a stream that cannot take it
 %% changes nothing the unit does.
-diagnose(S, Bytes) -> write_fd(2, Bytes, S).
+%% A diagnostic line of the shell's own, through the line escape as
+%% erx_cmd:diagnostic/2 writes a command's.
+diagnose(S, Line) -> write_fd(2, [erx_text:escape_line(Line), $\n], S).
 
 write_fd(Fd, Bytes, S) ->
     _ = case stream(Fd, S) of

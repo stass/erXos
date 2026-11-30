@@ -70,11 +70,11 @@ grep(Options, Pattern, Files, Ctx) ->
             catch
                 throw:quiet_match -> ok;
                 throw:too_complex ->
-                    erx_cmd:say(Ctx, <<"grep: pattern too complex\n">>),
+                    erx_cmd:diagnostic(Ctx, <<"grep: pattern too complex">>),
                     {error, {reported, <<"2">>}}
             end;
         {error, Message} ->
-            erx_cmd:say(Ctx, [<<"grep: ">>, Message, $\n]),
+            erx_cmd:diagnostic(Ctx, [<<"grep: ">>, Message]),
             {error, {reported, <<"2">>}}
     end.
 
@@ -115,7 +115,7 @@ search(File, Patterns, Options, Acc, Ctx) ->
                 Close()
             end;
         {error, Reason} ->
-            erx_cmd:say(Ctx, [<<"grep: ">>, File, <<": ">>, erx_cmd:format_error(Reason), $\n]),
+            erx_cmd:report(Ctx, File, Reason),
             Acc#{failed := true}
     end.
 

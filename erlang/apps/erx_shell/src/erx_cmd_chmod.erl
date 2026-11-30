@@ -61,7 +61,7 @@ run(Args, Ctx) ->
         {Recursive, Spec, [_ | _] = Files} ->
             case compile(Spec, erx_shell_program:umask()) of
                 {ok, Mode} -> change(Files, Mode, Recursive, Ctx);
-                error -> erx_cmd:say(Ctx, [<<"chmod: invalid file mode: ">>, erx_text:escape_line(Spec), $\n]),
+                error -> erx_cmd:diagnostic(Ctx, [<<"chmod: invalid file mode: ">>, Spec]),
                          {error, {reported, <<"1">>}}
             end;
         _ -> {error, usage}

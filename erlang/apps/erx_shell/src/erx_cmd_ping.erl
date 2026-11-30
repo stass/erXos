@@ -92,7 +92,7 @@ run(Args, Ctx) ->
     end.
 
 fail(Ctx, Text, Status) ->
-    erx_cmd:say(Ctx, [<<"ping: ">>, Text, $\n]),
+    erx_cmd:diagnostic(Ctx, [<<"ping: ">>, Text]),
     {error, {reported, Status}}.
 
 %% FreeBSD's ping ends with EX_OSERR when it cannot open its socket.
@@ -245,9 +245,9 @@ flag($t, Value) ->
         _ -> invalid(<<"invalid timeout">>, Value)
     end.
 
-%% FreeBSD's errx(EX_USAGE, "...: `%s'"), the value escaped since it is the user's text.
+%% FreeBSD's errx(EX_USAGE, "...: `%s'"), the value escaped by erx_cmd:diagnostic/2.
 invalid(What, Value) ->
-    {error, {usage, [What, <<": `">>, erx_text:escape_field(Value), $']}}.
+    {error, {usage, [What, <<": `">>, Value, $']}}.
 
 integer(Value) when byte_size(Value) >= 1, byte_size(Value) =< 12 ->
     try {ok, binary_to_integer(Value)}
@@ -278,7 +278,7 @@ scaled(Whole, Fraction) ->
 host(Name) ->
     case inet:parse_ipv4strict_address(binary_to_list(Name)) of
         {ok, Host} -> {ok, Host};
-        {error, einval} -> {error, {no_host, erx_text:escape_field(Name)}}
+        {error, einval} -> {error, {no_host, Name}}
     end.
 
 -doc "A new record, for requests of Size data bytes.".

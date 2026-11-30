@@ -59,7 +59,7 @@ run(Args, Ctx) ->
                 exchange(Ctx, Facet, Target, Verbose, read(Ctx, Source))
             catch
                 throw:{failed, Lines} ->
-                    erx_cmd:say(Ctx, Lines),
+                    [erx_cmd:diagnostic(Ctx, Line) || Line <- Lines],
                     {error, {reported, <<"1">>}}
             end;
         {error, usage} ->
@@ -158,7 +158,7 @@ facet(Ctx, {domain, _}) -> facet(Ctx, code, <<"no code facet">>).
 facet(Ctx, Name, Missing) ->
     case erx_cmd:facet(Ctx, Name) of
         {ok, Facet} -> Facet;
-        {error, no_facet} -> throw({failed, [<<"load: ">>, Missing, $\n]})
+        {error, no_facet} -> throw({failed, [[<<"load: ">>, Missing]]})
     end.
 
 read(Ctx, {input, Specs}) ->
@@ -259,7 +259,7 @@ fail(Names, Reason) ->
     throw({failed, [line(Name, Reason) || Name <- Names]}).
 
 line(Name, Reason) when is_atom(Name) -> line(atom_to_binary(Name), Reason);
-line(Name, Reason) -> [<<"load: ">>, Name, <<": ">>, erx_cmd:format_error(Reason), $\n].
+line(Name, Reason) -> [<<"load: ">>, Name, <<": ">>, erx_cmd:format_error(Reason)].
 
 %% One request of the exchange, held to code_request_max as the facet measures it, a
 %% gen_server call's envelope included, and refused for Names past it. A facet of

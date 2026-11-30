@@ -132,5 +132,5 @@ shown(invalid) -> <<"[invalid]">>;
 shown(Term) -> erx_text:escape_field(erx_bt_pair:format(Term)).
 
 failed(#{name := Name} = Ctx, Text) ->
-    ok = erx_cmd:say(Ctx, [Name, <<": ">>, Text, $\n]),
+    ok = erx_cmd:diagnostic(Ctx, [Name, <<": ">>, Text]),
     ?FAILED.

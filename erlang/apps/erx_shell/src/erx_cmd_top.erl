@@ -116,7 +116,7 @@ around them.
 run(Args, Ctx) ->
     case options(Args) of
         {ok, Options, Warnings} ->
-            [erx_cmd:say(Ctx, [<<"top: warning: ">>, Warning, $\n]) || Warning <- Warnings],
+            [erx_cmd:diagnostic(Ctx, [<<"top: warning: ">>, Warning]) || Warning <- Warnings],
             Plan = plan(Options, erx_cmd:isatty(Ctx, stdout)),
             loop(Ctx, Plan, maps:get(displays, Plan), none);
         {error, usage} ->

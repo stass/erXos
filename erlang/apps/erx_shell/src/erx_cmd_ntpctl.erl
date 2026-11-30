@@ -35,8 +35,9 @@ file they say so and exit 1, and never make a value up.
 
 A reply is network input that anyone on the path can forge: erx_ntp_wire
 decodes it within its bounds, the nonce and the connected socket keep an
-off-path host out, and every name and address written passes the field
-escape (erx_text:escape_field/1). parse/1, ntpd_sample/3 and stepped/2
+off-path host out, and every name and address written to standard output
+passes the field escape (erx_text:escape_field/1), and every diagnostic the
+line escape of erx_cmd:diagnostic/2. parse/1, ntpd_sample/3 and stepped/2
 are the pure decisions; run/2 reads the inspector, asks the servers,
 sets and writes.
 """.
@@ -147,7 +148,7 @@ value(Time, Key) ->
 %% The floor rule a set skips stays with ntpd's sample: one refused as before the
 %% build's date is not applied.
 applicable(_W, Address, floor, _AgeNs) ->
-    {error, iolist_to_binary([<<"ntpd's sample of ">>, erx_text:escape_field(Address),
+    {error, iolist_to_binary([<<"ntpd's sample of ">>, Address,
                               <<" is before the build date (refused as floor); nothing set">>])};
 applicable(W, Address, Verdict, AgeNs) ->
     {ok, W, {ntpd, Address, Verdict, AgeNs}}.
@@ -218,7 +219,7 @@ carry_out({step, Servers}, Ctx) ->
 %% The addresses a server operand names, or none after a line saying so.
 addresses(Server, Ctx) ->
     case erx_ntp_exchange:addresses(Server) of
-        [] -> say(Ctx, [erx_text:escape_field(Server), <<": no address">>]), [];
+        [] -> say(Ctx, [Server, <<": no address">>]), [];
         Addresses -> Addresses
     end.
 
@@ -237,7 +238,7 @@ set(Ctx, W, Source) ->
         {error, _} = Refused -> Refused
     end.
 
-say(Ctx, Text) -> erx_cmd:say(Ctx, [<<"ntpctl: ">>, Text, $\n]).
+say(Ctx, Text) -> erx_cmd:diagnostic(Ctx, [<<"ntpctl: ">>, Text]).
 
 fail(Ctx, Text) ->
     say(Ctx, Text),
