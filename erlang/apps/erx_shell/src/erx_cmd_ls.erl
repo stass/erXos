@@ -3,14 +3,16 @@
 
 -module(erx_cmd_ls).
 -moduledoc """
-`ls [-1al] [file ...]`: FreeBSD's ls (bin/ls) with a small core of its
+`ls [-1adl] [file ...]`: FreeBSD's ls (bin/ls) with a small core of its
 options (docs/design-shell.md, "Text commands").
 
 It lists a file by the name given and a directory by the names it holds,
 the working directory's for no operand, sorted byte by byte, without
 those that start with `.` unless `-a` is given. With more than one
 operand, files come first, and each directory's names follow an empty
-line and a line with its name and `:`.
+line and a line with its name and `:`. Under `-d` a directory is listed
+as a file, by its own name and among the files, as FreeBSD's `-d` lists
+it (f_listdir, bin/ls/ls.c).
 
 At a terminal (erx_cmd:isatty/2) it writes the names in columns across
 the terminal's width (erx_cmd:columns/1, 80 when unknown), sorted down
@@ -34,7 +36,7 @@ reason`.
 
 -behaviour(erx_cmd).
 -erx_command(ls).
--erx_usage("ls [-1al] [file ...]").
+-erx_usage("ls [-1adl] [file ...]").
 
 -export([run/2]).
 -export([columns/2, long/2]).
@@ -45,11 +47,12 @@ reason`.
 -define(SIX_MONTHS, (182 * 86400)).
 
 run(Args, Ctx) ->
-    case erx_cmd:getopt(Args, "1al") of
+    case erx_cmd:getopt(Args, "1adl") of
         {ok, Flags, Operands} ->
             Tty = erx_cmd:isatty(Ctx, stdout),
             Across = Tty andalso not lists:member($1, Flags) andalso not lists:member($l, Flags),
             Options = #{all => lists:member($a, Flags), long => lists:member($l, Flags),
+                        as_files => lists:member($d, Flags),
                         across => Across, tty => Tty,
                         width => width(Ctx, Across),
                         now => os:system_time(second)},
@@ -65,9 +68,10 @@ width(_Ctx, false) -> 80.
 list(Operands, Options, Ctx) ->
     Infos = [{Name, file:read_link_info(erx_cmd:path(Ctx, Name), [{time, posix}])} || Name <- Operands],
     Missing = [report(Ctx, Name, Reason) || {Name, {error, Reason}} <- Infos],
+    AsFiles = maps:get(as_files, Options),
     Files = lists:sort([{Name, Info} || {Name, {ok, #file_info{type = Type} = Info}} <- Infos,
-                                        Type =/= directory]),
-    Dirs = lists:sort([Name || {Name, {ok, #file_info{type = directory}}} <- Infos]),
+                                        AsFiles orelse Type =/= directory]),
+    Dirs = lists:sort([Name || not AsFiles, {Name, {ok, #file_info{type = directory}}} <- Infos]),
     FileInfo = maps:from_list(Files),
     Files =/= [] andalso print([Name || {Name, _} <- Files], fun(Name) -> map_get(Name, FileInfo) end,
                                false, Options, Ctx),

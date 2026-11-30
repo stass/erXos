@@ -13,7 +13,7 @@ require_relative '../../tools/lib/erx/generated'
 # under plan9port's rc, with the host's commands, and under erx_shell with
 # its own runner and Erlang commands (erx_shell_script:main/1), each from an empty working directory,
 # and their standard output, standard error and final $status must agree.
-# The scripts use echo, cat, true, false, mkdir, cp, mv, rm and ls, with
+# The scripts use echo, cat, true, false, mkdir, cp, mv, rm, chmod and ls, with
 # redirections to files, here documents, pipelines, substitutions and
 # globbing. Each difference found is a bug, or is classified in DIFFERENCES
 # and pinned there to erx_shell's own output.

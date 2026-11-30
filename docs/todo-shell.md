@@ -99,8 +99,10 @@ handles and its `code_objects_max` copies fit its handle table (`BOOT_CAP_LIMIT`
 * [Low] shell, `ls -l` (`erlang/apps/erx_shell/src/erx_cmd_ls.erl`, `print/5`): every directory's
   `total` line prints `-`, since the file information it reads carries no block count; FreeBSD's
   `ls` sums each entry's `st_blocks`. Seen on a FAT stick under `/media/disk0/s1`, but the same on
-  every tree. Needs a block count in the attributes `erx_fs` answers (9P2000.L's `getattr` has
-  `blocks`), then the sum.
+  every tree. `erx_file_remote` asks each `getattr` for `blocks`, but `file_info/2` there builds
+  OTP's `#file_info{}`, which has no field for it, as stock's `prim_file` drops `st_blocks`; so
+  `ls` needs a field for it in that record (`otp/lib/kernel/include/file.hrl`, a change to OTP's
+  public record) or another read of it, and each file server's `getattr` must answer it.
 * [Low] shell, rc's lines through the Erlang shell's formatter (`otp/lib/kernel/src/group.erl`,
   `format_expression/2`): the group redraws every ended line in the output of the node-wide
   `stdlib` `format_shell_func`, so with an Erlang formatter set by `shell:format_shell_func/1`
@@ -642,9 +644,24 @@ to the corpus and follow rc
   spelling of SOURCE once resolved (`erx_cmd_mount.erl` `under_dev/1`), lets a link to `/dev` pass: refuse where the
   reached place is known instead (erx_ns, or a bind that answers the place it reached).
 * [Medium] shell, the Erlang file utilities (`erlang/apps/erx_shell/src/erx_cmd_*.erl`): `echo`, `cat`, `ls`,
-  `pwd`, `mkdir`, `rm`, `mv` and `cp` are erXos's own and replace toybox's applets of those names, but each takes
-  only a few of FreeBSD's flags (`ls -l`, `mkdir -p`, `rm -rf`; no `ls -a`, `cp -R`, `mv -i` and the like). Grow each toward
+  `pwd`, `mkdir`, `rm`, `mv`, `cp` and `chmod` are erXos's own and replace toybox's applets of those names, but each
+  takes only a few of FreeBSD's flags (`ls -1adl`, `mkdir -p`, `rm -rf`, `chmod -R`; no `ls -R`, `cp -R`, `mv -i`,
+  `chmod -fhv` and the like). Grow each toward
   FreeBSD's utility, flag by flag, with FreeBSD's manual page as the reference and a test per flag.
+* [Medium] shell, `chmod` and the sticky bit (`erlang/apps/erx_shell/src/erx_cmd_chmod.erl`, `set/4`):
+  `file:change_mode/2` carries only 6777, so `+t` and octal 1000 set nothing yet exit 0, and any change to a
+  file whose mode has 1000 (F2FS and EROFS store it) clears that bit silently. Either give Erlang the 7777
+  route a program's `chmod` already takes (`prim_file`'s `erx_set_at`, `{mode, Mode}`), or refuse a change that
+  would set or clear 1000 with `chmod: path: operation not supported`.
+* [Medium] shell, `erx_cmd:report/3` (`erlang/apps/erx_shell/src/erx_cmd.erl`): writes its subject unescaped to
+  standard error, and `chmod -R` reports paths whose names a file server gave, which may hold ESC, C1 and bidi
+  controls. Pass the subject through `erx_text:escape_line/1`, the line escape `ls` uses, for every command.
+* [Low] umask copies: `erx_shell_program:umask/0`, `erx_file_remote`'s `?UMASK`, `erx_app.erl` and
+  `erx_ui_lvgl.erl` each state 022; one exported value in the preloaded file layer should serve all four.
+* [Low] shell, `chmod -R` (`erx_cmd_chmod.erl`, `below/3`): no cycle check, where FreeBSD's fts reports
+  "directory causes a cycle" for an entry that aliases an ancestor; and `chmod -R x /` reports `//name`.
+* [Low] shell, `erx_cmd_chmod.erl` readability: the copy step's `Clear`/`Set` booleans and `-1` mask, the
+  `x`/`done` keys of `perms/3` and `step($=)` returning a list are review findings left open.
 * [Medium] shell, the stage heap limit (`erlang/apps/erx_shell/src/erx_shell_runner.erl`, `MAX_HEAP_WORDS`):
   the runner sets `8 bsl 20` words, 64 MiB on a 64-bit runtime, where design-shell.md's "One evaluator per
   stage" gives 4 MiB and an allowance of eight stages in 32 MiB; settle one figure in both.

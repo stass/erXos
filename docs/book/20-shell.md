@@ -200,12 +200,13 @@ A name has one meaning. An Erlang command shadows a program of the same
 name. A path names a program only as `/bin/NAME`; any other path is
 `not found`.
 
-These Erlang commands are built: `cat`, `cp`, `date`, `dmesg`, `echo`,
-`erl`, `false`, `grep`, `halt`, `host`, `ifconfig`, `ls`, `mkdir`,
-`mount`, `mv`, `ntpctl`, `ping`, `ps`, `pwd`, `reboot`, `rm`,
-`service`, `sort`, `top`, `true`, `uname` and `wc`, each a module
+These Erlang commands are built: `btpair`, `cat`, `chmod`, `cp`,
+`date`, `dmesg`, `echo`, `erl`, `false`, `grep`, `halt`, `host`,
+`ifconfig`, `load`, `ls`, `mkdir`, `mount`, `mv`, `newfs_msdos`,
+`ntpctl`, `ping`, `ps`, `pwd`, `reboot`, `rm`, `rmdir`, `service`,
+`sort`, `top`, `true`, `umount`, `uname` and `wc`, each a module
 `erx_cmd_NAME` in `erlang/apps/erx_shell/src`. The desktop adds a
-28th, `clock` (`erlang/apps/erx_desk/src/erx_desk_cmd_clock.erl`), since
+34th, `clock` (`erlang/apps/erx_desk/src/erx_desk_cmd_clock.erl`), since
 the namespace collects the commands of every application. The file utilities
 among them are Erlang by choice and stay so
 ([chapter 13](13-native-programs.md#1373-toybox-and-the-file-utilities)).

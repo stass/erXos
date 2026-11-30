@@ -1,0 +1,11 @@
+# Setting modes, and listing directories as files.
+mkdir d
+echo text > d/f
+chmod 600 d/f
+chmod -w d/f
+chmod -R go-rwx,u+rwX d
+chmod u=rwx,go=u-w d
+echo status $status
+ls -d d d/f
+ls -d
+ls d

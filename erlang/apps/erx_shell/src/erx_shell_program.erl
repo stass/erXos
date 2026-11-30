@@ -46,7 +46,7 @@ of it is lost, gives `no status`. An interrupt ends the starter, whose
 end stops the program through its handler.
 """.
 
--export([find/1, run/4]).
+-export([find/1, run/4, umask/0]).
 
 %% The most an output pump reads, or an input pump feeds, at once.
 -define(CHUNK, 65536).
@@ -83,8 +83,16 @@ run(Image, Args, Within, #{name := Name, cwd := Cwd, env := Vars} = Ctx) ->
     case lists:any(fun has_nul/1, [Image | Argv]) of
         true -> refused(einval, Ctx);
         false -> plumbed(#{image => Image, argv => Argv, env => env(Vars), cwd => Cwd, spawn => false,
-                           within => Within, sigmask => [], sigignore => [], umask => 8#022}, Ctx)
+                           within => Within, sigmask => [], sigignore => [], umask => umask()}, Ctx)
     end.
+
+-doc """
+The session's umask, 022: the bits its programs start with masked off a
+file they create, and those `chmod` leaves alone for a mode clause that
+names no class.
+""".
+-spec umask() -> non_neg_integer().
+umask() -> 8#022.
 
 %% The program started with its streams' pipes, and its status.
 plumbed(Spec, Ctx) ->

@@ -326,7 +326,7 @@ shell and for `erx:` functions that run commands:
 2. an **Erlang command**, a module of the session's releases that
    implements the `erx_cmd` behaviour and declares its name
    (`-erx_command(ps)`): the UNIX utilities `ps`, `echo`, `cat`, `ls`,
-   `pwd`, `mkdir`, `rmdir`, `rm`, `mv`, `cp`, `grep`, `sort`, `wc`, `uname`,
+   `pwd`, `mkdir`, `rmdir`, `rm`, `mv`, `cp`, `chmod`, `grep`, `sort`, `wc`, `uname`,
    `date`, `dmesg`, `true` and `false`, which follow FreeBSD's utilities of the same names
    ([Text commands](#text-commands)), so toybox's applets of those names
    are never built; the screen editor `vi`, which behaves like FreeBSD's
@@ -767,13 +767,15 @@ ignored, and `top` runs on; any other option is a usage error. A display
 costs one read of the table, as `ps` does, and `top` sleeps between
 displays, so it loads the session as one `ps` per `time` does.
 
-**`ls [-1al] [file ...]`** lists a file by the name given and a directory
+**`ls [-1adl] [file ...]`** lists a file by the name given and a directory
 by the names it holds, sorted byte by byte, without those that start with
 `.` unless `-a` is given, as FreeBSD's `ls` does. At a terminal it writes
 the names in columns across the terminal's width, sorted down the
 columns; elsewhere, or under `-1`, one name a line (`bin/ls/ls.c:247-256`).
 With more than one operand, files come first, and each directory's names
-follow an empty line and a line with its name and `:`. `-l`
+follow an empty line and a line with its name and `:`. `-d` lists a
+directory as a file, by its own name and among the files, with no
+heading and no `total` line, as FreeBSD's `-d` does. `-l`
 writes FreeBSD's long format: a `total` line for each directory, then for
 each name its mode, link count, owner, group, size, modification time
 and name, the time as FreeBSD formats it, with the hour and minute for
@@ -782,6 +784,26 @@ as an owner on a file system that keeps none, prints `-` in its column,
 so every line keeps its columns. A name is written through the line
 escape at a terminal and as its bytes elsewhere
 ([Pipelines](#pipelines)).
+
+**`chmod [-R] mode file ...`** sets each file's mode as FreeBSD's
+`chmod` does: an octal mode replaces every mode bit, and a symbolic mode,
+clauses of `[ugoa]*[+-=][rwxXstugo]*` separated by commas, is read as
+FreeBSD's setmode(3) reads it (`lib/libc/gen/setmode.c`), a clause that
+names no class acting only on the bits the session's umask, 022, leaves
+clear. An argument whose first letter after `-` is a mode letter, such as
+`-w`, is the mode, as in FreeBSD's option loop. `-R` changes a
+directory's mode before it reads the names it holds and descends into
+them, following no symbolic link; FreeBSD would set a link's own mode,
+which nothing reads, and erXos gives a link none to set. A file whose
+permission bits would not change is left alone. The mode is set through
+`file:change_mode/2`, which carries the set-id and permission bits
+([design-files.md](design-files.md), "Modes"), so `t` and the octal
+1000 set no sticky bit. A mode records what `ls -l` shows; only the
+execute bit gates anything, the start of a program
+([design-app-model.md](design-app-model.md), AM2). A mode setmode(3)
+refuses is `chmod: invalid file mode: MODE`, a file that cannot be read
+or changed is `chmod: path: reason`, and either makes the status 1, as
+FreeBSD's.
 
 **`dmesg [-a]`** writes the kernel's message buffer, as FreeBSD's
 `dmesg` writes `kern.msgbuf`: erXos's buffer is the kernel log, and

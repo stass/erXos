@@ -339,6 +339,20 @@ ls_line_test() ->
                        ?assertMatch(<<"ls: missing: ", _/binary>>, Err)
                end).
 
+%% -d lists a directory operand as a file: by its own name, sorted with
+%% the files and without a heading, and under -l with no `total` line, as
+%% FreeBSD's ls under f_listdir (bin/ls/ls.c, mastercmp() and traverse()).
+ls_directory_as_file_test() ->
+    with_files([{"b", <<>>}, {"a", <<>>}],
+               fun(Dir) ->
+                       ?assertEqual({<<"|">>, <<".\n">>, <<>>}, run_line(<<"ls -d | cat">>, Dir)),
+                       ?assertEqual({<<"|">>, <<".\na\nb\n">>, <<>>}, run_line(<<"ls -d b . a | cat">>, Dir)),
+                       {<<>>, Long, <<>>} = run_line(<<"ls -ld .">>, Dir),
+                       ?assertMatch(<<"d", _/binary>>, Long),
+                       ?assert(ends_with(Long, <<" .\n">>)),
+                       ?assertEqual(1, length(binary:split(Long, <<"\n">>, [global, trim])))
+               end).
+
 %% ls asks for the terminal's width only to write columns: into a pipe, under
 %% -1 or -l and with COLUMNS set it never does. Here the group leader answers nothing,
 %% so an ls that asked would fail the timeout.

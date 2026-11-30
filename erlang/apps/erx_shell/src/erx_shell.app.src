@@ -33,6 +33,7 @@
   {modules, [erx_cmd,
              erx_cmd_btpair,
              erx_cmd_cat,
+             erx_cmd_chmod,
              erx_cmd_cp,
              erx_cmd_date,
              erx_cmd_dmesg,

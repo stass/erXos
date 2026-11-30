@@ -444,7 +444,8 @@ module Erx
     # commands: a file in /tmp written by a redirection and read back, a pipeline that
     # lists the release's applications, of which stdlib's line is matched, a directory
     # made beside the file and both listed in order, a name no command has, and `cd`
-    # with `pwd`; `ls -1 /`, which lists the mount points proc and tmp among the
+    # with `pwd`; `chmod 640 x` and `ls -ld x`, whose mode is the one chmod set through
+    # the file server; `ls -1 /`, which lists the mount points proc and tmp among the
     # release's names (docs/design-files.md, Listings across mounts); `uname -a`, whose
     # host is the manifest's and whose version the build facts give (the source revision, its date, the configuration and the kernel), then
     # `uname -i` and `uname -K` alone; `dmesg | grep`, which finds the boot's data partition line in
@@ -470,7 +471,8 @@ module Erx
       ['rc-mkdir', /\Ad\r*\n\z/n, nil],
       ['rc-ls-file', /\Ax\r*\n\z/n, "nosuch\r"],
       ['rc-not-found', /\Anosuch: not found\r*\n\z/n, "cd /tmp; pwd\r"],
-      ['rc-pwd', %r{\A/tmp\r*\n\z}n, "ls -1 /\r"],
+      ['rc-pwd', %r{\A/tmp\r*\n\z}n, "chmod 640 x; ls -ld x\r"],
+      ['rc-chmod', /\A-rw-r----- +1 \S+ +\S+ +6 .+ x\r*\n\z/n, "ls -1 /\r"],
       ['rc-ls-proc', /\Aproc\r*\n\z/n, nil],
       ['rc-ls-tmp', /\Atmp\r*\n\z/n, "uname -a\r"],
       ['rc-uname', UNAME_A, "uname -i\r"],
