@@ -574,6 +574,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `daemon/2`): the daemon
   sets no `max_channels`, so one admitted connection can open a tty per
   channel without bound.
+* [Low] SSH stage 1, the host key's `einval` on a Pi 4 first boot
+  (`erlang/apps/erx_session/src/erx_ssh_dev.erl`, `host_key_file/1`):
+  about 0.15 s after the freshly formatted data volume was served, the
+  daemon's start failed with
+  `{host_key,"/data/ssh/ssh_host_ed25519_key",einval}`. A failed start is
+  now tried again, paced, so the daemon comes up, but which call answered
+  `einval` (`read_file_info`, the directory's `change_mode`, the key
+  file's open, `sync` or `rename`) is not known, and no such call should
+  answer it on a fresh volume. Log the failing call, and reproduce on a
+  QEMU first boot.
 * [Low] SSH stage 1, no QEMU case restarts the network domain: the host
   tests check the follow over a model registry; a QEMU case that kills the
   network domain and logs in over SSH again, and checks that ntpd samples

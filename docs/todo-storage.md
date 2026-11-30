@@ -206,6 +206,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [High] Storage, a first boot's format against the boot timeout (`erx_storage_data` mount step,
+  `erx_domain_srv` `{boot_timeout, Id}`): the storage domain mounts and formats `/data` in its
+  start and reports ready only after it ([design-startup.md](design-startup.md#what-the-code-does-today)),
+  and the domain service stops a configured domain that has not reported ready within the
+  machine's `boot_timeout_s`, 60 s on `raspi4b-development` (`abi/manifest.txt`
+  `boot_timeout_default_s`). A Pi 4 first boot formatted a 60316 MiB data partition in 37.4 s
+  with the SD host's 8 KiB requests (A2 card, ready at about 54 s). The format's time grows
+  with the partition, since the NAT's first copy it zeroes does
+  ([design-f2fs.md](design-f2fs.md#formatting-a-volume)), so a large enough card passes the
+  timeout: the stop kills the format before its last write, so the partition stays fresh
+  (`erx_f2fs_format` writes the first superblock last), and every restart formats again and is
+  stopped again, so `/data` never comes up. design-startup.md removes the race (the data
+  volume's holder mounts after the domain's start and sends its outcome to the mints, so the
+  format meets no deadline); this item closes when that step is built, with a QEMU case that
+  formats under a `boot_timeout_s` shorter than the format.
 * [Low] files, `erlang/apps/erx_files/src/erx_fs.erl` (`setattr_changes/1`): an `atime_nsec` or `mtime_nsec` of
   10^9 or more carries into the seconds, where `utimensat` answers `EINVAL`. Only a native program can send one.
 * **[Medium] storage, a partition window's client is named by hand.** `erx_blk_service` starts every partition window with the client `own_domain` (`erx_blk_window`, [design-storage.md](design-storage.md#data-model)), true while `window/1` hands windows only inside the driver's domain; the manifest's slot windows are held by the system domain, and the vault's and a separate driver's windows will be too, so the device service that hands them out must start them `other_domain`, from the window row's holder against its device's holder, or a 1,024-sector SD read's reply passes the 128 KiB frame and its caller sees `eio`. The driver's domain reads no manifest ([design-fiasco.md](design-fiasco.md#drive-records)), so the client cannot be derived there: the domain library would write it beside each window, as it writes `-erx_record drive ROLE N`, a record kind the design does not yet name; the pure core that derives it from the rows, `erx_blk_image:clients/1` with its tests, is on branch `sd-reqsize-1-clients-wip`.
