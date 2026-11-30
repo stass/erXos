@@ -328,37 +328,55 @@ segment, its sector, its count and flags of zero, since the `unmap` bit
 "MUST be zero for discard commands" (5.2.6.1); on the SD controller the
 three are as [The SD host controller](#the-sd-host-controller) gives
 them. The
-block service reads it from `info/0` when it starts a window, and the
-window refuses a larger request with `einval`; the window's own `info`
-names it as `max_sectors`, beside its role and length, so a file system
-sizes its long reads to it. Each transport's limit is a function of its
-module and its device record alone, both fixed for the device process's
-life, so a window and a file system that read it once, at their start,
-never hold a stale one, and a restarted device process answers the same
-value. The window proxy that carries a window to
-the media domain clamps it to what one call within its grant's
-`max_request` carries, 64 sectors at the grant's 64 KiB whatever the
-transport's own limit
-([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)),
-so no request sized by it is dropped, and answers a larger read
-`einval`, so no reply that crosses to the media domain passes the
-clamp. A device process serves
-its requests one after another in the order they arrive, holding a
-bounded backlog while the controller is busy.
+block service reads it from `info/0` when it starts a window and gives
+the window its **limit**: the smaller of the transport's and what the
+path to the window's client carries. A client in the window's own
+domain adds no bound. For a client in another domain the path carries
+the whole sectors of half of `blk_window_frame_min` of
+`abi/formats/blk.txt`, 128 KiB, rounded down to a power of two: 128
+sectors, 64 KiB. For the media domain's drive grant it carries the
+whole sectors of half of the grant's `max_request`, 64 sectors at its
+64 KiB
+([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)).
+The other half of each holds a write's call envelope, its caller's pid
+and alias, whose node names are atoms of at most 255 characters, and
+its sector number, about 2 KiB at its largest. `blk_window_frame_min`
+is the block window's floor in the sense of "Floors from a protocol"
+([design-domains.md](design-domains.md)): every domain that serves a
+window to another domain, or holds one of another domain's, takes frames
+of at least that many bytes, which the manifest check holds as it holds
+the files floor. The window refuses a request above its limit with
+`einval` before the transport sees it, and its own `info` names the
+limit as `max_sectors`, beside its role and length, so a file system
+sizes its long reads to it, and no request or reply that crosses a
+domain is larger than the frames it crosses carry, on any transport and
+for any client. The limit is a function of the transport's module, its
+device record and where the window's client is, all fixed for the
+window's life, so a window and a file system that read it once, at
+their start, never hold a stale one, and a restarted device process
+answers the same value. A device process serves its requests one after
+another in the order they arrive, holding a bounded backlog while the
+controller is busy.
 
-**Virtio's limit** (`erx_blk_request:max_sectors/0`) is the largest
-power of two of sectors whose request, its header, sectors and status
-byte end to end, fits one buffer of the device NIF's queue, at most
-`device_buffer_max` of `abi/erx_abi.txt`, 64 KiB. Virtio 1.2 bounds a
-read or a write by the capacity and whole sectors alone (5.2.6.1), and
-`size_max` and `seg_max` belong to features the start does not accept
-(5.2.3), so the device adds no bound of its own. A power of two keeps a
-client that splits a long run at the limit on whole blocks and clusters.
-The queue's 16 buffers of 32,785 bytes, each rounded up to the queue's
-cache-writeback granule, and its rings take at most 588 KiB of the block
-record's 1 MiB of DMA memory at a page granule; a geometry that does not
-fit fails `queue_create/4` at the start, and the boot goes on without the
-disk.
+**Virtio's limit** (`erx_blk_request:max_sectors/1`) is derived as the
+SD controller's is (below): the largest power of two of sectors whose
+queue fits the block record's DMA memory, its 16 buffers, each one
+request's header, sectors and status byte end to end rounded up to the
+queue's cache-writeback granule, and its rings, at a page granule. The
+record's 1 MiB holds the queue of 64 sectors, 16 buffers of 32,785
+bytes and the rings in at most 588 KiB, and not that of 128, whose 16
+buffers of 65,553 bytes alone pass 1 MiB, so the limit is 64 sectors,
+32 KiB. Virtio 1.2 bounds a read or a write by the capacity and whole
+sectors alone (5.2.6.1), and `size_max` and `seg_max` belong to
+features the start does not accept (5.2.3), so the device adds no bound
+of its own. A power of two keeps a client that splits a long run at the
+limit on whole blocks and clusters. Every DMA transport's limit thus
+follows from the queue it builds in its record's memory;
+`device_buffer_max` of `abi/erx_abi.txt`, 1 MiB, the largest buffer
+ADMA2's table describes, is the device NIF's ceiling on one buffer
+([design-runtime.md](design-runtime.md#the-device-nif)), never a
+transport's limit. A geometry that does not fit fails `queue_create/4`
+at the start, and the boot goes on without the disk.
 
 **What a contiguous read costs.** A read of a run of n contiguous
 sectors, which F2FS sends as runs of whole blocks of at most
@@ -391,12 +409,16 @@ every operation, every length and every transport. It is erXos's policy
 and no specification's, since no specification bounds a whole request:
 virtio and the Bulk-Only transport bound no device's time, and the SD
 Physical Layer bounds each period of a card's busy, never a write
-(below). A request is therefore issued only within 10 s of its
-acceptance, the bound less the allowance, and once issued it has at
+(below). A request is therefore issued only strictly before 10 s after
+its acceptance, the bound less the allowance, and once issued it has at
 least 18 s. The complete request is counted, from the command to the
 answer it is given: on SD, for a write, its blocks, Auto CMD12 and the
 CMD13 after them (*Reads and writes*,
-[The SD host controller](#the-sd-host-controller)).
+[The SD host controller](#the-sd-host-controller)). A flush takes the
+same allowance whatever it sends: where the card's cache is on, the
+card's cache flush may keep it busy 1 s (4.17, p.179), which the
+driver's poll of the flush bounds and which the controller's data
+timeout must outlast (below); no request has an allowance of its own.
 
 **Time bounds a request; its length does not.** The Physical Layer holds
 an SDHC card to 250 ms of busy for every write. An SDXC or SDUC card
@@ -429,23 +451,32 @@ erXos bounds time where the specification defines it and states the rest as a ca
   one busy fails its request long before the answer bound. The board
   probe reads what makes the counter right ([The board probe](#the-board-probe)):
   the timeout clock's frequency and unit in the capabilities word, so
-  that 2^27 periods of it are known, and that interval must exceed
-  500 ms, the longest busy the Physical Layer allows, whose Application
-  Notes ask a host for more than 500 ms whatever busy a card indicates
-  (p.96), and lie well below 18 s, or the answer bound alone catches a
-  stuck busy. A capabilities word whose frequency field is 0, "get
+  that 2^27 periods of it are known, and that interval must exceed the
+  longest busy the driver may meet, 500 ms after a write's block or
+  CMD12, whose Application Notes ask a host for more than 500 ms
+  whatever busy a card indicates (p.96), and 1 s after the card's cache
+  flush (4.17, p.179) wherever the card's cache is on, and lie well
+  below 18 s, or the answer bound alone catches a stuck busy. Whether
+  the controller delivers the error at that interval is the probe's to
+  confirm too; until it does, the early failure is a property of the
+  controller this design expects, and the answer bound is the one bound
+  it relies on. A capabilities word whose frequency field is 0, "get
   information via another method", leaves the interval to the probe's
   timing of a deliberate timeout.
 * **The answer bound bounds each request**, 28 s, as on every transport.
 * **The promise is a minimum card speed.** One card carries two file
   systems that write at once, the data partition's and the vault's
   ([Overview](#overview)). A write behind one of the largest length,
-  begun as it was accepted, is still issued on any card that moves
-  512 KiB within the 10 s a request may wait, about 51 KiB/s; behind
-  two, as the slot writer of an update beside both file systems could
-  make, on any card that moves 512 KiB in 5 s, about 102 KiB/s; and a
-  request with nothing ahead completes on any card that moves 512 KiB
-  in 28 s. A slower card is one erXos does not support. A write behind
+  begun as it was accepted, is still issued on any card on which that
+  whole request, its command, its 512 KiB of data, Auto CMD12, the
+  CMD13 after them and the device process's handling of each, completes
+  strictly before 10 s, the bound less the allowance, about 51 KiB/s of
+  data; behind two, as the slot writer of an update beside both file
+  systems could make, on any card on which each completes strictly
+  before 5 s, about 102 KiB/s; and a request with nothing ahead
+  completes on any card on which it completes strictly before 28 s. A
+  request still waiting at 10 s is not issued, so the boundary itself
+  is outside the promise. A slower card is one erXos does not support. A write behind
   another is answered `deadline` unissued, or an issued one passes its
   answer bound, and either reaches its client as `eio`; a failure of
   the device climbs the SD card's ladder
@@ -467,8 +498,16 @@ not, so the limit is 1,024 sectors. Every SD controller record carries
 its DMA memory, since its row is `unconfined` whichever mode moves the
 data, and the device process derives the limit from it once, at its
 start, and answers the same limit in programmed I/O, whose 16-bit block
-count allows 65,535 blocks (Host Controller 2.2.3, p.39), so the mode
-never changes what a client sees. A record whose memory holds no queue
+count allows 65,535 blocks (Host Controller 2.2.3, p.39), so neither
+the mode nor the bus's clock changes what a client sees: a card that
+falls back from high speed to 25 MHz keeps the limit. In programmed
+I/O a read's 1,024 blocks are 1,024 `read_fifo/4` calls appending to
+the request's one binary, whose bound is `device_buffer_max`, 1 MiB
+([design-runtime.md](design-runtime.md#the-device-nif)): each byte is
+stored once from the port, the binary's reallocations move fewer than
+1 MiB besides, and the binary is the request's answer with no join; a
+write is 1,024 `write_fifo/3` calls over sub-binaries of the request,
+which copy nothing. A record whose memory holds no queue
 of one block refuses the start with one line, as a virtio geometry that
 does not fit does. A power of two keeps a client that splits a long run
 at the limit on whole blocks and clusters, as on virtio.
@@ -479,7 +518,9 @@ adds no other risk: stopping a write is not undoing it, since a card
 stopped by CMD12 still programs the blocks it received, and the CMD0 of
 the restart's start sequence "will terminate any pending or active
 programming operation. This may destroy the data contents on the card"
-(4.3, p.51), whatever the length of the write it cuts. The reservation
+(4.3, p.51), whatever the length of the write it cuts, and where the
+card's cache is on, whatever the request that passed its bound was,
+since a cache flush may still be running. The reservation
 rule of
 [design-recovery.md](design-recovery.md#retry) holds as it does for
 every write: the request's range stays reserved until a break retires
@@ -530,7 +571,7 @@ while the allowance, counted from the retry, still ends within the
 bound, and otherwise answers the failure the retry would have followed
 ([design-recovery.md](design-recovery.md#retry)).
 
-Every request may wait 10 s. Since a window sends one request at a time,
+Every request may wait just under 10 s. Since a window sends one request at a time,
 the backlog ahead of a request holds at most one request of each other
 window on the medium. **A request behind a large one waits for it**: on
 the SD card a read queued behind another window's 512 KiB write waits
@@ -3366,8 +3407,8 @@ It maps the format onto the file protocol as follows:
   stack are arrays outside the process's heap, sized before the check reads
   a sector, which the bound counts at exactly that size; each pass over
   the FAT reads it in runs of as many sectors as one window request
-  carries (the window's `max_sectors` as the drive's window proxy clamps
-  it, 32 KiB over USB), at most 32 KiB,
+  carries (the window's `max_sectors`, its limit for the drive grant,
+  32 KiB on every transport), at most 32 KiB,
   so a medium that costs a round trip a request is not read a sector at
   a time, and builds no list of its sectors or entries; a directory is read within the size the read path admits,
   so the rest of what the check holds is the same for every size of
@@ -4188,6 +4229,9 @@ runs the driver whole. Each check and the seeded fault it must catch:
 | on the `raspi4b` model, a discard of a 4 GiB image's unit is answered `ok` and a later write and read of its first sector return the written bytes | the discard sent after the write it should precede |
 | the divider's clock is at most the target and the next smaller divisor exceeds it | `<` in place of `=<` |
 | the SD limit is 1,024 sectors for 1 MiB of DMA memory, the largest power of two whose ADMA2 buffer and table fit, the same in programmed I/O | the table left out of the sum, which picks 2,048 |
+| with `device_buffer_max` at 1 MiB, virtio's limit is 64 sectors for its 1 MiB record and the SD controller's 1,024 for its, each derived from its whole queue, and each transport's queue is created at its limit | virtio's limit taken from one buffer against `device_buffer_max`, which picks 1,024 and fails `queue_create/4` |
+| in ERTS's host build, a 1,024-block read through `read_fifo/4` from a fake data port appends 1,024 runs of 128 words to one 512 KiB binary, each byte stored once from the port and fewer than 1 MiB moved besides, and an `Acc` past 1 MiB is `badarg` before any access; the `raspi4b` QEMU suite, which runs programmed I/O, reads and writes 1,024 sectors through the driver and reads back what it wrote | the 64 KiB bound on `Acc`, which fails the 129th run |
+| a window's limit: a client in the window's own domain gets the transport's, 1,024 on SD; a client in another domain, the vault's file system in a domain of its own and the storage domain under a driver in a domain of its own, gets 128 sectors, its `info` names them, a read or write of 129 is answered `einval` with nothing reaching the transport, and a write of 128 from the longest caller names and a 64 KiB read's reply each cross a lane of `blk_window_frame_min` bytes | the limit taken from the transport alone, so the 1,024-sector read's reply passes the frame and its caller times out; the floor left out of the manifest check, so a domain of 64 KiB frames holding a window is admitted |
 | a contiguous 1 MiB write is two CMD25s and two CMD13s, a 1 MiB read two CMD18s | the limit set to 16 sectors |
 | a request still waiting 10 s after its acceptance is answered `deadline` untouched, and one issued just before has until 28 s | `>=` taken as `>` at the issue limit |
 | an issued SD request is failed 28 s after its acceptance, a 1,024-block write whose transfer complete never comes among them, and an interrupt at that moment fails it | the answer timer armed at the issue limit; an event taken before the deadlines due at its time |

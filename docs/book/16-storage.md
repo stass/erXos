@@ -182,20 +182,23 @@ It hands windows only to processes of its own domain. This is built.
 
 A window carries at most its transport's largest request, `max_sectors`
 (64 sectors on virtio, 1,024, 512 KiB, on the SD controller, 64 over
-USB), and answers one request at a time. Every request is answered
+USB), less for a client in another domain: such a window carries at
+most 64 KiB, what the frames between the two domains are guaranteed to
+hold. A window answers one request at a time. Every request is answered
 within 28 seconds of its acceptance, which is the moment its caller
 makes the call, so time spent waiting in a device process's mailbox
 counts. A request is issued, and a command sent again, only while the
 issue allowance, 18 seconds on every transport, still ends inside that
-bound, so a request waits at most 10 seconds and once issued has at
-least 18. The allowance is a policy: no specification bounds a whole
+bound, so a request is issued only before 10 seconds have passed and
+once issued has at least 18. The allowance is a policy: no specification bounds a whole
 request, and the SD specification bounds only each period in which a
 card is busy, which the controller's own data timeout enforces. The
 SD controller's largest request is what its DMA memory holds, the same
 whether DMA or programmed I/O moves the data. The promise to the two
 file systems that share a card is therefore a speed: a write behind
-the other's largest is still issued on any card that writes 512 KiB
-in 10 seconds, about 51 KiB a second, and a slower card fails its
+the other's largest is still issued on any card that finishes that
+whole request, its command, its 512 KiB, the stop command and the
+status check after it, in under 10 seconds, about 51 KiB a second, and a slower card fails its
 writes and climbs its ladder. An answer does not stop the hardware: an
 attempt still running keeps its sectors until it completes or a reset
 retires it. This is designed.

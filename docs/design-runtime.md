@@ -3656,12 +3656,15 @@ writable one of which the NIF owns no field, so no value of the run
 needs the owned-field check a `write/3` makes, a run reaches nothing a
 single access could not, and it grants nothing new; `Count` is 1 to 512 and
 `Binary` a whole number of accesses, 1 to 512 of them; anything else is
-`badarg` before any access, and so is an `Acc` of more than 64 KiB.
+`badarg` before any access, and so is an `Acc` of more than
+`device_buffer_max`, 1 MiB, the largest buffer any device moves (below).
 Together the bounds fix the most one call does: 512 accesses, which
 cover the SD controller's largest block, 2,048 bytes (Host Controller,
-section 2.2.2, p.37), at 32 bits, and a copy of at most 64 KiB of `Acc`
-when the append must move it, which covers an SD request of 16 sectors
-eight times over.
+section 2.2.2, p.37), at 32 bits, and a copy of at most 1 MiB of `Acc`
+when the append must move it, which covers the SD controller's largest
+request, 1,024 sectors
+([design-storage.md](design-storage.md#data-model)), twice over, so
+one bound serves a FIFO read and a DMA buffer alike.
 `read_fifo/4` appends through ERTS's own binary append (`erl_bits.c`,
 the path `<<Acc/binary, ...>>` takes), and makes the room for the run
 before its first access, so an append that fails consumes no word of
@@ -3671,7 +3674,8 @@ and copies `Acc` whole when it is not writable, charging reductions for
 what it moves as every append does. A device process that passes the
 request's binary back each time therefore stores each byte once from
 the port, and the reallocations move fewer bytes in all than twice the
-request holds, at most 11,264 for a request of 16 sectors; the
+request holds, at most 11,264 for a request of 16 sectors and fewer than
+1 MiB for one of 1,024; the
 request's answer is that binary with no join, where joining the blocks
 would copy every byte once more. `write_fifo/3` takes the device lock
 once for the run, as `write/3` takes it for its one access, and makes
