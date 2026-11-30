@@ -338,9 +338,31 @@ sectors, 64 KiB. For the media domain's drive grant it carries the
 whole sectors of half of the grant's `max_request`, 64 sectors at its
 64 KiB
 ([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)).
-The other half of each holds a write's call envelope, its caller's pid
-and alias, whose node names are atoms of at most 255 characters, and
-its sector number, about 2 KiB at its largest. `blk_window_frame_min`
+The other half of each holds what travels beside the sectors, bounded
+in each of the two places a size is checked. A frame
+([design-domains.md](design-domains.md#frames)) is an 8-byte header, a
+control term of at most `ERX_CTL_MAX`, 4 KiB, and the payload term. The
+caller's pid and alias each name a node atom of at most 255 characters,
+1,020 bytes in UTF-8 (`MAX_ATOM_SZ_LIMIT`,
+`otp/erts/emulator/beam/atom.h:29`), so a pid encodes in at most 1,036
+bytes and a reference in at most 1,046 (`enc_internal_pid` and the
+`NEWER_REFERENCE_EXT` case of `otp/erts/emulator/beam/external.c`).
+An untraced write's frame, its `SEND_SENDER` control naming the
+caller's pid and the window's, and its payload `{'$gen_call', From,
+{write, Sector, Bytes}}` naming the pid and alias again with a 64-bit
+sector, carries 4,220 bytes besides its sectors; a read's reply frame,
+its `ALIAS_SEND` control and `{Alias, {ok, Bytes}}`, carries 3,167; and even a
+control term at its 4 KiB ceiling keeps either below 6,240 bytes, so a
+frame at the window's limit stays within `blk_window_frame_min`. The
+peer strips trace tokens
+([design-domains.md](design-domains.md#frames)), so no frame carries
+one. A grant's `max_request` bounds the decoded message instead, its
+payload term's encoded size alone (`erx_facet:admitted/2`), in which a
+write's envelope is 2,135 bytes, so 64 sectors and their envelope stay
+within the media grant's 64 KiB. A 9P envelope is smaller still: a
+`write`'s fixed part is 23 bytes and a read reply's 11
+([design-files.md](design-files.md)), in the same call shape.
+`blk_window_frame_min`
 is the block window's floor in the sense of "Floors from a protocol"
 ([design-domains.md](design-domains.md)): every domain that serves a
 window to another domain, or holds one of another domain's, takes frames
@@ -3929,7 +3951,8 @@ reported as a durable checkpoint.
   the medium acknowledged it; and `{discard, Sector, Count}`, answered
   `ok` once the medium took it; each may answer `{error, eio}` for a device
   error, `{error, einval}` for a request that names no whole sectors or
-  more than the transport's maximum, `{error, erange}` for sectors
+  more than the window's limit, the `max_sectors` its `info`
+  names, `{error, erange}` for sectors
   outside the window,
   `{error, erofs}` for a write on a trial boot outside the record's window,
   a write or discard on a read-only window,

@@ -128,8 +128,10 @@ tells the medium that the sectors' contents are no longer needed: after
 it each sector reads as anything, its old bytes included. The window's
 `info` gives two facts of the medium that shape how the volume writes
 ([design-storage.md](design-storage.md#data-model)): `max_sectors`, the
-most one read or write moves, 64 sectors on virtio, eight 4 KiB blocks, and
-1,024 on an SD card, 512 KiB; and `discard`, the most sectors one discard
+window's limit, the most one read or write moves: the transport's for a
+volume in the block domain, 64 sectors on virtio, eight 4 KiB blocks,
+and 1,024 on an SD card, 512 KiB; at most 128 for a volume in another domain;
+and at most 64 through the media domain's drive grant; and `discard`, the most sectors one discard
 covers, or `none`, which only the discard stage reads
 ([Discards](#discards)). The storage design assumes a medium that
 writes a sector atomically and honours a flush
