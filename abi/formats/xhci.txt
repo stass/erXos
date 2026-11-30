@@ -34,6 +34,9 @@ limit xhci_route_tier_bits u32 4
 # spans a 64 KiB boundary, and no context, context array or DCBAA a page.
 limit xhci_page_size u32 4096
 limit xhci_segment_boundary u32 65536
+# No transfer TRB's data buffer spans a 64 KiB boundary (xHCI 1.2, 6.4.1, p. 465), so a
+# buffer aligned to its size is at most this; the TRB's 17-bit length field holds it.
+limit xhci_buffer_boundary u32 65536
 limit xhci_dcbaa_align u32 64
 limit xhci_device_context_align u32 64
 limit xhci_input_context_align u32 64

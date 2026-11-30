@@ -81,6 +81,7 @@ dropped when no request is in flight.
 %% read so far, one binary each block's FIFO run appends to, and its timer.
 -record(state, {dev :: erx_device:device(), regs :: erx_blk_sd_regs:regs(), irq :: erx_irq_line:handle(),
                 base = 0 :: non_neg_integer(), clock = 0 :: non_neg_integer(),
+                max_sectors :: pos_integer() | undefined,
                 card :: undefined | erx_blk_sd_card:card(),
                 current = none :: none | {#job{}, erx_blk_sd_host:transfer(), binary(), reference() | none},
                 waiting = queue:new() :: queue:queue(#job{})}).
@@ -106,16 +107,29 @@ init(Spec) ->
             ignore
     end.
 
+%% The request limit, from the record's DMA memory (erx_blk_sd_host:max_sectors/1), the same in
+%% programmed I/O; a record whose memory holds no queue of one block is refused.
+limit(Spec) ->
+    case erx_blk_sd_host:max_sectors(dma_memory(Spec)) of
+        0 -> {error, no_room_for_a_queue};
+        Max -> {ok, Max}
+    end.
+
+dma_memory(#{memory := {object, _Memory, Bytes}}) -> Bytes;
+dma_memory(_Spec) -> 0.
+
 capacity_name(byte) -> "standard";
 capacity_name(block) -> "high".
 
 start(Spec) ->
     maybe
+        {ok, Max} ?= erx_step:step(dma_memory, limit(Spec)),
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
         {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         ok ?= erx_step:step(signalling, erx_blk_sd_host:signalling(erx_device:read(Dev, control2))),
         ok = dat0(Dev),
-        {ok, Reset} ?= reset(#state{dev = Dev, regs = erx_blk_sd_regs:new(Dev), irq = Irq}, reset_all),
+        Start = #state{dev = Dev, regs = erx_blk_sd_regs:new(Dev), irq = Irq, max_sectors = Max},
+        {ok, Reset} ?= reset(Start, reset_all),
         ok ?= erx_step:step(version, erx_blk_sd_host:version(erx_device:read(Dev, slotisr_ver))),
         {ok, Base} ?= erx_step:step(base_clock,
                                     erx_blk_sd_host:base_clock(erx_device:read(Dev, capabilities),
@@ -312,16 +326,18 @@ service(#state{dev = Dev, regs = Regs, irq = Irq} = S) ->
 
 %%% Requests
 
-handle_call(info, _From, State = #state{card = Card, clock = Clock}) ->
+handle_call(info, _From, State = #state{card = Card, clock = Clock, max_sectors = Max}) ->
     #{addressing := Addressing, sectors := Sectors, cid := Cid, cache := Cache} = Card,
-    {reply, {ok, #{transport => sdhci, capacity => Sectors, max_sectors => erx_blk_sd_host:max_sectors(),
+    {reply, {ok, #{transport => sdhci, capacity => Sectors, max_sectors => Max,
                    flush => true,
                    detail => #{addressing => Addressing, clock => Clock, bus_width => 4, cid => Cid,
                                cache => Cache}}}, State};
-handle_call({read, current, Sector, Count, Stamp}, From, State = #state{card = Card}) when is_integer(Stamp) ->
-    accept(From, {read, Sector, Stamp}, erx_blk_write:sd_read_plan(Sector, Count, Card), State);
-handle_call({write, current, Sector, Data, Stamp}, From, State = #state{card = Card}) when is_integer(Stamp) ->
-    accept(From, {write, Sector, Stamp}, erx_blk_write:sd_write_plan(Sector, Data, Card), State);
+handle_call({read, current, Sector, Count, Stamp}, From, State = #state{card = Card, max_sectors = Max})
+  when is_integer(Stamp) ->
+    accept(From, {read, Sector, Stamp}, erx_blk_write:sd_read_plan(Sector, Count, Max, Card), State);
+handle_call({write, current, Sector, Data, Stamp}, From, State = #state{card = Card, max_sectors = Max})
+  when is_integer(Stamp) ->
+    accept(From, {write, Sector, Stamp}, erx_blk_write:sd_write_plan(Sector, Data, Max, Card), State);
 handle_call({flush, current, Stamp}, From, State = #state{card = Card}) when is_integer(Stamp) ->
     accept(From, {flush, 0, Stamp}, erx_blk_write:sd_status_plan(Card), State);
 %% A call outside the transport contract is refused, not crashed on, as erx_blk_virtio's.

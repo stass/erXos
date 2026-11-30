@@ -10,8 +10,8 @@
  * a write run waits once, after its last store; and a count of 0 or 513, a binary that is not a
  * whole number of accesses, an owned or read-only register, a register with an owned field, a
  * word with a bit the register does not let a write set, a read of a write-only register, an
- * array index past its count, an append past 64 KiB and a read given no room are refused before
- * any access.
+ * array index past its count, an append past ERX_DEVICE_BUFFER_MAX and a read given no room are
+ * refused before any access.
  */
 
 #include <stdio.h>
@@ -217,7 +217,7 @@ check_read_run(const erx_device_t *device, const erx_device_register_t *data, ui
 	const uint32_t first = port_loads;
 
 	forget();
-	CHECK(erx_device_read_fifo(device, data, plain, count, ERX_DEVICE_FIFO_ACC_MAX, room, &room_calls));
+	CHECK(erx_device_read_fifo(device, data, plain, count, ERX_DEVICE_BUFFER_MAX, room, &room_calls));
 	CHECK(room_calls == 1 && room_asked == (size_t)count * 4u);
 	CHECK(accesses == count && port_loads - first == count);
 	for (uint32_t n = 0; n < count; n++) {
@@ -247,6 +247,23 @@ check_write_run(const erx_device_t *device, const erx_device_register_t *data, u
 		    (uint32_t)bytes[4 * n + 2] << 16 | (uint32_t)bytes[4 * n + 3] << 24));
 }
 
+/*
+ * The SD transport's largest read, 1,024 blocks of 128 words in programmed I/O, is 1,024 runs
+ * appended to the request's one binary, which grows to 512 KiB (docs/design-storage.md, "The SD
+ * limit comes from the data path").
+ */
+static void
+check_largest_request_read(const erx_device_t *device, const erx_device_register_t *data)
+{
+	const uint32_t count = 128;
+
+	for (uint32_t block = 0; block < 1024u; block++) {
+		forget();
+		CHECK(erx_device_read_fifo(device, data, plain, count, (uint64_t)block * 512u, room, &room_calls));
+		CHECK(room_calls == 1 && accesses == count);
+	}
+}
+
 /* What every refusal must leave: no access, no wait, and for a read no room asked. */
 static void
 check_untouched(void)
@@ -266,7 +283,7 @@ check_refusals(const erx_device_t *device, const erx_device_peripheral_t *sdhci)
 	CHECK(!erx_device_read_fifo(device, data, plain, 0, 0, room, &room_calls));
 	CHECK(!erx_device_read_fifo(device, data, plain, ERX_DEVICE_FIFO_ACCESSES_MAX + 1u, 0, room, &room_calls));
 	CHECK(!erx_device_read_fifo(device, data, plain, UINT64_MAX, 0, room, &room_calls));
-	CHECK(!erx_device_read_fifo(device, data, plain, 128, ERX_DEVICE_FIFO_ACC_MAX + 1u, room, &room_calls));
+	CHECK(!erx_device_read_fifo(device, data, plain, 128, ERX_DEVICE_BUFFER_MAX + 1u, room, &room_calls));
 	CHECK(!erx_device_read_fifo(device, data, (erx_device_element_t){ .indexed = true, .index = 0 }, 128, 0, room,
 	    &room_calls));
 	check_untouched();
@@ -383,6 +400,7 @@ main(void)
 	CHECK(data->width == 32 && data->owned == 0 && !data->owned_by_nif);
 	port_offset = data->offset;
 
+	check_largest_request_read(device, data);
 	check_read_run(device, data, 128);
 	check_read_run(device, data, 1);
 	check_read_run(device, data, ERX_DEVICE_FIFO_ACCESSES_MAX);

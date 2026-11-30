@@ -4,25 +4,23 @@
 # choice, which every block transport keeps: virtio-blk's and the SD host controller's
 # device processes and the USB Bulk-Only transport's core. Every request is answered within
 # blk_answer_ms of its acceptance, which erx_blk stamps in the caller as the call is made,
-# so a request's time in a device process's mailbox counts against it. Each transport has
-# one issue allowance function, how long it allows a request of its operation and length
-# to run once issued, and the rule is erx_blk_request's: a request is issued, and a command
-# sent again, only while its allowance, counted from that moment, ends before blk_answer_ms
+# so a request's time in a device process's mailbox counts against it. The rule is
+# erx_blk_request's: a request is issued, and a command sent again, only while the one
+# issue allowance, blk_issue_allowance_ms, counted from that moment, ends before blk_answer_ms
 # after its acceptance, and is answered {device, deadline} unissued when it is found past
 # that moment; one issued and not complete blk_answer_ms after its acceptance is a failure
 # that ends its device process, or for a USB unit its medium. erx_blk's calls to a
 # transport wait blk_call_timeout_ms, above blk_answer_ms, so the transport answers before
-# its caller gives up. The SD controller's allowance is derived from the Physical Layer
-# (erx_blk_sd_host:issue_allowance_ms/1) and its request limit from that allowance
-# (erx_blk_sd_host:max_sectors/0); virtio-blk's limit from the device NIF's largest queue buffer
-# (device_buffer_max, erx_blk_request:max_sectors/0) and USB's
-# from the xHCI bulk buffer.
+# its caller gives up. Each transport's request limit comes from its data path: the SD
+# controller's from its ADMA2 buffer and table in the device record's DMA memory
+# (erx_blk_sd_host:max_sectors/1), virtio-blk's from its whole queue in that memory
+# (erx_blk_request:max_sectors/1), and USB's from the xHCI bulk buffer.
 limit blk_call_timeout_ms u32 30000
 limit blk_answer_ms u32 28000
-# The issue allowance of every request on virtio-blk and USB, and of a discard on every
-# transport: erXos's policy, not a bound any specification gives, since virtio-blk and the
-# Bulk-Only transport bound no device's time and the SD driver reads no erase timeout. Each
-# such request waits at most blk_answer_ms - blk_issue_allowance_ms, 10 s, before its
-# issue. It sets only when a request may still be issued: once issued, a request on these
-# transports, as on every other, fails at blk_answer_ms after its acceptance.
+# The issue allowance of every request on every transport, whatever its operation and
+# length: erXos's policy, not a bound any specification gives, since virtio-blk and the
+# Bulk-Only transport bound no device's time and the SD Physical Layer bounds each period
+# of a card's busy, never a whole request. Each request waits less than
+# blk_answer_ms - blk_issue_allowance_ms, 10 s, before its issue. It sets only when a request
+# may still be issued: once issued, a request fails at blk_answer_ms after its acceptance.
 limit blk_issue_allowance_ms u32 18000

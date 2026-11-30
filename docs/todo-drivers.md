@@ -61,15 +61,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `/data` file read back after the storage domain is killed and restarted, a 4 GiB
   high-capacity card, the seeded medium whose data partition holds a different file, and the recovery test under a write load.
 * [Low] `erlang/apps/erx_blk/src/erx_blk_sd_host.erl`: OUT_OF_RANGE is type X in Physical Layer Table 4-42 (p.120), so a card may report the last-sector out of range of a CMD18 in the next command's R1 instead of Auto CMD12's; the transfer machine exempts only Auto CMD12's, so such a card would fail the next request and restart the storage domain. The board probe should record whether a card does this; if one does, exempt OUT_OF_RANGE alone in the first R1 after such a read.
-* [Low] `erlang/apps/erx_blk/src/erx_blk_sd_host.erl` (`issue_allowance_ms/1`), a discard's issue allowance
-  (docs/design-storage.md, "Data model" and "Discards"): when the SD discard is built, its allowance is the
-  policy 18 s of `blk_issue_allowance_ms`, as on virtio and USB. The card's own bound is Physical Layer 9.10
-  Equation (9), ERASE_TIMEOUT / ERASE_SIZE x the units erased + ERASE_OFFSET, at least 1 s, plus 250 ms a
-  partly erased unit (4.14.4, p.172; fields 4.10.2.5 to 4.10.2.7, pp.128-129), from the SD status the start
-  already reads (`erx_blk_sd_card:sd_status/1`, which decodes only the bus width and cache). Decode the three
-  fields, derive the discard's allowance from Equation (9), split a range into runs whose allowance fits the
-  answer bound, and report `discard => none` for a card with ERASE_SIZE 0 or one unit's timeout past it
-  (ERASE_TIMEOUT reaches 63 s).
 * [Low] hardware facts, BSC5's address: the datasheet's section 3.2 lists `0x7e205a80`, the board's tree has
   BSC5 at `0x7e205a00` (board_tree_test passes with the record at that address), so the platform record says
   `0x7e205a00` while `hw/pins/bcm2711.txt`'s `bsc5` row and docs/design-header-io.md's hardware table still say
@@ -1062,7 +1053,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   6 us spacing between non-`data` writes holds only while every such write goes through `erx_blk_sd_regs` with the
   latest handle; spacing in the device NIF for `sdhci` records, or a chokepoint check, would make it hold by
   construction.
-* [Medium] erx_blk: U4's trial rule is not applied in `erx_blk_write:write/6` or `erx_blk_write:sd_write_plan/3`, and `erx_blk`'s reads and writes (`read/2`, `write/2`,
+* [Medium] erx_blk: U4's trial rule is not applied in `erx_blk_write:write/7` or `erx_blk_write:sd_write_plan/4`, and `erx_blk`'s reads and writes (`read/2`, `write/2`,
   and their pid forms `read/3`, `write/3`) still let any process of the system domain reach any sector: the block service's windows (`erx_blk_window`) check
   their sectors, but nothing yet confines clients to them. The device service, which names each client's windows by
   role and hands their pids out as grants (PW1), replaces `erx_blk_service:window/1`, which hands any role's window to

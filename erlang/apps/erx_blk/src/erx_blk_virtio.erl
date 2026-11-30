@@ -26,7 +26,7 @@
 %% full queue once its issue allowance, blk_issue_allowance_ms for every request, would no longer end
 %% within blk_answer_ms of its acceptance, and broken or answer_bound for every request the
 %% process holds when the device breaks its queue or leaves a posted request incomplete
-%% blk_answer_ms after its acceptance (erx_blk_request:issue_by/2 and answer_by/1,
+%% blk_answer_ms after its acceptance (erx_blk_request:issue_by/1 and answer_by/1,
 %% abi/formats/blk.txt, docs/design-storage.md, "Data model"). Each request, held or
 %% posted, carries the time it was accepted, the deadlines are derived from it, and one
 %% timer wakes the process at the earliest of them.
@@ -62,7 +62,6 @@
 
 %% The request queue and its entries.
 -define(QUEUE, 0).
--define(QUEUE_SIZE, 16).
 -define(IRQ_LINE, 0).
 %% Features wanted beyond VERSION_1: FLUSH alone, so the device takes a flush and runs the
 %% plain request set otherwise.
@@ -75,6 +74,7 @@
 %% request and the medium reference (erx_blk_virtio_core); timer is the one wake-up, at the
 %% core's earliest deadline, or none.
 -record(state, {dev, irq, queue, capacity :: non_neg_integer(), features :: non_neg_integer(),
+                max_sectors :: pos_integer(),
                 core :: erx_blk_virtio_core:core(),
                 timer = none :: {ms(), reference()} | none}).
 
@@ -106,14 +106,15 @@ start_device(Spec) ->
     maybe
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
         ok ?= erx_virtio:identify(fun(Register) -> erx_device:read(Dev, Register) end, ?ERX_VIRTIO_ID_BLOCK),
+        {ok, Max} ?= erx_step:step(dma_memory, limit(Spec)),
         {ok, Queue} ?= erx_step:step(queue_create,
-                                     erx_device:queue_create(Dev, ?QUEUE, ?QUEUE_SIZE,
-                                                             erx_blk_request:buffer_size())),
+                                     erx_device:queue_create(Dev, ?QUEUE, erx_blk_request:queue_size(),
+                                                             erx_blk_request:buffer_size(Max))),
         {ok, Features} ?= erx_step:step(negotiate, negotiate(Dev)),
         {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         {ok, Capacity} ?= capacity(Dev, ?GENERATION_TRIES),
         {ok, #state{dev = Dev, irq = Irq, queue = Queue, capacity = Capacity, features = Features,
-                    core = erx_blk_virtio_core:new(make_ref())}}
+                    max_sectors = Max, core = erx_blk_virtio_core:new(make_ref())}}
     end.
 
 %% The device's reset and features, at the start. The NIF accepts of WANTED only what the
@@ -142,8 +143,8 @@ capacity(Dev, Tries) ->
 %% contract.
 -define(IS_MEDIUM(M), (M =:= current orelse is_reference(M))).
 
-handle_call(info, _From, State = #state{capacity = Capacity, features = Features}) ->
-    {reply, {ok, #{transport => virtio_mmio, capacity => Capacity, max_sectors => erx_blk_request:max_sectors(),
+handle_call(info, _From, State = #state{capacity = Capacity, features = Features, max_sectors = Max}) ->
+    {reply, {ok, #{transport => virtio_mmio, capacity => Capacity, max_sectors => Max,
                    flush => true,
                    detail => #{version => ?ERX_VIRTIO_MMIO_VERSION, features => Features}}}, State};
 handle_call({read, Medium, Sector, Count, Stamp}, From, State) when ?IS_MEDIUM(Medium), is_integer(Stamp) ->
@@ -217,13 +218,24 @@ effects([{stop, Reason}], _Now, State) ->
 ending(broken_queue) -> "the device broke its queue";
 ending(answer_bound) -> "a request passed its answer bound".
 
+%% The device's request limit, from its record's DMA memory (erx_blk_request:max_sectors/1);
+%% a record whose memory holds no queue of one sector is refused.
+limit(Spec) ->
+    case erx_blk_request:max_sectors(dma_memory(Spec)) of
+        0 -> {error, no_room_for_a_queue};
+        Max -> {ok, Max}
+    end.
+
+dma_memory(#{memory := {object, _Memory, Bytes}}) -> Bytes;
+dma_memory(_Spec) -> 0.
+
 %% One post, of a read, a write or a flush, through erx_blk_write, the one module that
 %% posts and so the one write path. A flush posted now covers every write answered before
 %% it, since a write is answered only once the device has completed it.
-post(Tag, Op, #state{dev = Dev, queue = Queue, capacity = Capacity}) ->
+post(Tag, Op, #state{dev = Dev, queue = Queue, capacity = Capacity, max_sectors = Max}) ->
     Posted = case Op of
-                 {read, Sector, Count} -> erx_blk_write:read(Dev, Queue, Tag, Sector, Count, Capacity);
-                 {write, Sector, Data} -> erx_blk_write:write(Dev, Queue, Tag, Sector, Data, Capacity);
+                 {read, Sector, Count} -> erx_blk_write:read(Dev, Queue, Tag, Sector, Count, Max, Capacity);
+                 {write, Sector, Data} -> erx_blk_write:write(Dev, Queue, Tag, Sector, Data, Max, Capacity);
                  flush -> erx_blk_write:flush(Dev, Queue, Tag)
              end,
     case Posted of

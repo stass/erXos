@@ -39,7 +39,7 @@
 
 refs() -> [make_ref() || _ <- lists:seq(0, ?RENEWS)].
 
-wait_limit() -> erx_blk_request:issue_by(0, ?ERX_BLK_ISSUE_ALLOWANCE_MS).
+wait_limit() -> erx_blk_request:issue_by(0).
 answer_bound() -> erx_blk_request:answer_by(0).
 
 explored_to_a_fixed_point_test_() ->
@@ -150,7 +150,7 @@ check_reply(From = {caller, _}, {error, {device, gone}}, _Core, #w{requests = Re
     ?assertNotEqual({From, Medium}, {From, erx_blk_virtio_core:medium(After)});
 check_reply(From = {caller, _}, {error, {device, deadline}}, _Core, #w{requests = Requests, now = Now}) ->
     #{From := {_Medium, Accepted}} = Requests,
-    ?assert(Now >= erx_blk_request:issue_by(Accepted, ?ERX_BLK_ISSUE_ALLOWANCE_MS));
+    ?assert(Now >= erx_blk_request:issue_by(Accepted));
 check_reply(_From, _Reply, _Core, _W) ->
     ok.
 
@@ -200,3 +200,23 @@ a_renew_while_ending_is_busy_and_a_failure_answers_it_test() ->
     ?assertMatch({[{reply, s, {error, busy}}], _}, erx_blk_virtio_core:step({renew, s, Later}, 0, C3)),
     ?assertMatch({[{reply, a, {error, {device, broken}}}, {reply, r, {error, {device, broken}}}, {stop, broken_queue}], _},
                  erx_blk_virtio_core:step(broken, 0, C3)).
+
+%% A request the full queue holds is answered deadline at its wait limit, 10 s after its
+%% acceptance, and not before (abi/formats/blk.txt, blk_issue_allowance_ms): the moment
+%% itself is past the limit, as on every transport.
+held_request_answered_at_its_wait_limit_test() ->
+    Medium = make_ref(),
+    Deadline = {reply, held, {error, {device, deadline}}},
+    {_, C0} = full(erx_blk_virtio_core:step({call, held, Medium, flush, 0}, 0, erx_blk_virtio_core:new(Medium)), 0),
+    {Before, C1} = full(erx_blk_virtio_core:step(tick, wait_limit() - 1, C0), wait_limit() - 1),
+    ?assertNot(lists:member(Deadline, Before)),
+    {At, _} = full(erx_blk_virtio_core:step(tick, wait_limit(), C1), wait_limit()),
+    ?assertEqual([Deadline], [E || E <- At, element(1, E) =/= stop]).
+
+%% Every post the core makes meets a full queue.
+full({Effects, Core}, Now) ->
+    case [Post || {post, _, _} = Post <- Effects] of
+        [] -> {Effects, Core};
+        _ -> {More, Next} = erx_blk_virtio_core:step({posted, full}, Now, Core),
+             {Effects ++ More, Next}
+    end.

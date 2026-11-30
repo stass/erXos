@@ -23,6 +23,7 @@
 -define(CC, 16#1).
 -define(TC, 16#2).
 -define(BRR, 16#20).
+-define(BWR, 16#10).
 %% An R1 in the transfer state, ready for data.
 -define(TRAN, 16#900).
 -define(BLOCK, 512).
@@ -50,6 +51,45 @@ four_kib_read() ->
     ?assertEqual(lists:duplicate(8, 128), [Count || {Count, _Acc} <- Runs]),
     ?assertEqual([binary:part(Data, 0, K * ?BLOCK) || K <- lists:seq(0, 7)], [Acc || {_Count, Acc} <- Runs]),
     ?assertEqual(lists:duplicate(9, none) ++ [{ok, Data}], Answers).
+
+%% The counting test of a contiguous 1 MiB (docs/design-storage.md, "Verification and
+%% testing"): split at the max_sectors info/0 answers, as every client splits a long run,
+%% a write is two CMD25s, each followed by one CMD13, and a read two CMD18s, on the
+%% record's 1 MiB of DMA memory.
+one_mib_counting_test_() ->
+    {timeout, 60, fun one_mib_counting/0}.
+
+one_mib_counting() ->
+    State = identified(),
+    {reply, {ok, #{max_sectors := Max}}, State} = erx_blk_sd:handle_call(info, {self(), make_ref()}, State),
+    Pieces = lists:seq(0, 2048 - 1, Max),
+    Writes = lists:append([piece(write, Sector, Max, State) || Sector <- Pieces]),
+    ?assertEqual([25, 13, 25, 13], Writes),
+    Reads = lists:append([piece(read, Sector, Max, State) || Sector <- Pieces]),
+    ?assertEqual([18, 18], Reads).
+
+%% One request of Count sectors from Sector, its interrupt words delivered one at a time:
+%% the indexes of the commands it sent, once it is answered ok.
+piece(Op, Sector, Count, State) ->
+    Words = case Op of
+                read -> [?CC | lists:duplicate(Count, ?BRR)] ++ [?TC];
+                write -> [?CC | lists:duplicate(Count, ?BWR)] ++ [?TC, ?CC]
+            end,
+    erx_device:script(#{present => [?PRESENT], interrupt => Words, {resp, 0} => [?TRAN], {resp, 3} => [?TRAN],
+                        data => [0]}),
+    Call = case Op of
+               read -> {read, current, Sector, Count, now_ms()};
+               write -> {write, current, Sector, binary:copy(<<0>>, Count * ?BLOCK), now_ms()}
+           end,
+    Ref = make_ref(),
+    {noreply, Issued} = erx_blk_sd:handle_call(Call, {self(), Ref}, State),
+    lists:foldl(fun(_Word, S) -> deliver(S) end, Issued, Words),
+    ?assert(answered_ok(answer(Ref))),
+    [(Word bsr 24) band 16#3f || {_Us, {command, Word}} <- erx_device:calls()].
+
+answered_ok(ok) -> true;
+answered_ok({ok, _}) -> true;
+answered_ok(_) -> false.
 
 %% For each FIFO run of `data`, the word of the delivery it came in: each read of
 %% `interrupt` takes the next of Words.
@@ -83,7 +123,7 @@ identified() ->
     erx_device:script(Script#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
                               {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),
     lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),
-    {ok, State} = erx_blk_sd:init(#{}),
+    {ok, State} = erx_blk_sd:init(#{memory => {object, 0, 1 bsl 20}}),
     ?assertEqual(none, receive {erx_irq, dev, 0} = Left -> Left after 0 -> none end),
     State.
 

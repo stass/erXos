@@ -163,12 +163,11 @@ bool	erx_device_write_field(const erx_device_t *device, const erx_device_registe
  * width and in access order. A run is checked whole before its first access, and is false,
  * having touched nothing, for anything a single access of the register would refuse, for a
  * count outside 1 to ERX_DEVICE_FIFO_ACCESSES_MAX, and for a read appended to more than
- * ERX_DEVICE_FIFO_ACC_MAX bytes; a write run's register holds no field the NIF owns, and each
- * of its words sets writable bits only. A read asks `room` for the run's bytes after its checks
+ * ERX_DEVICE_BUFFER_MAX bytes, the largest request a device moves; a write run's register holds
+ * no field the NIF owns, and each of its words sets writable bits only. A read asks `room` for the run's bytes after its checks
  * and before its first access, and is false, having touched nothing, when room gives none.
  */
 #define ERX_DEVICE_FIFO_ACCESSES_MAX	512u
-#define ERX_DEVICE_FIFO_ACC_MAX		(64u * 1024u)
 
 /* Where a read run's `bytes` go, or NULL for no room. */
 typedef uint8_t	*erx_device_fifo_room_t(void *context, size_t bytes);
@@ -303,7 +302,7 @@ typedef uint8_t	*erx_device_sink_t(void *context, uint64_t tag, uint32_t length)
 /*
  * ERX_OK with the queue's name. The device's queue `index`, of `size` entries and as many
  * buffers of `buffer_size` bytes, the size a power of two up to ERX_DEVICE_QUEUE_SIZE_MAX and
- * the pool at most ERX_MEM_CONTIGUOUS_MAX, else ERX_EINVAL. The same queue again is that queue
+ * each buffer at most ERX_DEVICE_BUFFER_MAX, else ERX_EINVAL. The same queue again is that queue
  * again, posted buffers and all, so a restarted driver finds it, and the same index with
  * another geometry is ERX_EBUSY. A device that is neither virtio-mmio version 2 nor GENET is
  * ERX_ENOTSUP. GENET has two queues, its register ring's two directions: 0 receives and 1

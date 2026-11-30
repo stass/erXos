@@ -20,6 +20,9 @@ class ErxBlkVirtioCoreTest < Minitest::Test
 
   Fault = Data.define(:name, :from, :to)
   FAULTS = [
+    Fault.new(name: 'a held request kept at its wait limit',
+              from: 'late(Accepted, Now) -> Now >= wait_limit(Accepted).',
+              to: 'late(Accepted, Now) -> Now > wait_limit(Accepted).'),
     Fault.new(name: 'the device ignores the reference',
               from: '{false, false} -> {error, {device, gone}};', to: '{false, false} -> post;'),
     Fault.new(name: 'a renew answered before the issued requests finish',

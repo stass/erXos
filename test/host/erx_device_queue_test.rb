@@ -48,6 +48,13 @@ class ErxDeviceQueueTest < Minitest::Test
     assert_match(/FAILED .*accesses == count/, fifo_output(FIFO_SHORT))
   end
 
+  # A 64 KiB bound on what a read appends to, which refuses the 130th block of a 1,024-block read.
+  FIFO_SMALL_ACC = ['appended_to > ERX_DEVICE_BUFFER_MAX)', 'appended_to > 64u * 1024u)'].freeze
+
+  def test_a_64_kib_append_bound_fails_the_largest_read
+    assert_match(/FAILED .*block \* 512u, room, &room_calls\)$/, fifo_output(FIFO_SMALL_ACC))
+  end
+
   def test_a_fifo_bound_past_512_fails_the_harness
     assert_match(/FAILED .*erx_device_write_fifo\(device, data, plain, bytes, sizeof\(bytes\)\)/, fifo_output(FIFO_BOUND))
   end

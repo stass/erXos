@@ -10,7 +10,7 @@ require_relative '../fixtures/erlang_build'
 # Runs the virtio-blk device process's deadline cases (test/erlang/erx_blk_virtio_tests.erl)
 # over a device the test plays (test/erlang/stand_in/erx_device.erl), compiled from source
 # on stock's emulator (ERX_ERL and ERX_ERLC, which make check supplies). erx_blk_virtio is
-# compiled with its worst case and erx_blk_request with its answer bound shortened, and so the
+# compiled with erx_blk_request's answer bound and issue allowance shortened, and so the
 # wait limit, and the cases are given the same values, so a case waits a fraction of a second.
 # Then each seeded fault is compiled in place of the module, and the cases must fail on it.
 class ErxBlkVirtioTest < Minitest::Test
@@ -31,6 +31,7 @@ class ErxBlkVirtioTest < Minitest::Test
   # The bounds' definitions, each replaced by its shortened value.
   ANSWER_BOUND = { '-define(ANSWER_MS, ?ERX_BLK_ANSWER_MS).' => "-define(ANSWER_MS, #{ANSWER_MS})." }.freeze
   ALLOWANCE = { '-define(ALLOWANCE_MS, ?ERX_BLK_ISSUE_ALLOWANCE_MS).' => "-define(ALLOWANCE_MS, #{ALLOWANCE_MS})." }.freeze
+  BOUNDS = ANSWER_BOUND.merge(ALLOWANCE).freeze
 
   Fault = Data.define(:name, :from, :to, :path)
   FAULTS = [
@@ -39,7 +40,7 @@ class ErxBlkVirtioTest < Minitest::Test
               to: '[]', path: CORE),
     Fault.new(name: 'a posted request failed at its worst case, not the answer bound',
               from: 'answer_limit(Accepted) -> erx_blk_request:answer_by(Accepted).',
-              to: 'answer_limit(Accepted) -> Accepted + ?ALLOWANCE_MS.', path: CORE),
+              to: "answer_limit(Accepted) -> Accepted + #{ALLOWANCE_MS}.", path: CORE),
     Fault.new(name: 'wait limit unchecked',
               from: 'fun({_From, _Medium, _Op, Accepted}) -> late(Accepted, Now) end',
               to: 'fun({_From, _Medium, _Op, Accepted}) -> late(Accepted, Now - 1000000) end', path: CORE),
@@ -49,8 +50,8 @@ class ErxBlkVirtioTest < Minitest::Test
               from: 'Accepted = erx_blk_request:accepted(Stamp, Now),',
               to: 'Accepted = Now + 0 * Stamp,', path: DRIVER),
     Fault.new(name: 'wait limit the whole answer bound',
-              from: 'erx_blk_request:issue_by(Accepted, ?ALLOWANCE_MS)',
-              to: 'erx_blk_request:issue_by(Accepted, 1)', path: CORE)
+              from: 'wait_limit(Accepted) -> erx_blk_request:issue_by(Accepted).',
+              to: 'wait_limit(Accepted) -> erx_blk_request:answer_by(Accepted) - 1.', path: CORE)
   ].freeze
 
   def test_deadline_cases_pass_under_eunit
@@ -70,7 +71,7 @@ class ErxBlkVirtioTest < Minitest::Test
 
   private
 
-  def shortened(path, bounds = path == CORE ? ALLOWANCE : {})
+  def shortened(path, bounds = path == REQUEST ? BOUNDS : {})
     bounds.reduce(File.read(File.join(ROOT, path))) do |text, (from, to)|
       assert_equal 1, text.scan(from).size, "#{from} must occur once in #{path}"
       text.sub(from, to)
@@ -80,7 +81,7 @@ class ErxBlkVirtioTest < Minitest::Test
   def run_cases(faulted)
     Dir.mktmpdir('erx-blk-virtio-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS,
-                                replaced: { CORE => shortened(CORE), REQUEST => shortened(REQUEST, ANSWER_BOUND),
+                                replaced: { REQUEST => shortened(REQUEST),
                                             LOG => LOG_STAND_IN }.merge(faulted),
                                 defines: ["SHORT_WAIT_LIMIT_MS=#{WAIT_LIMIT_MS}", "SHORT_ANSWER_MS=#{ANSWER_MS}"])
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,

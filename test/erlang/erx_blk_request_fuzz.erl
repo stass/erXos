@@ -5,7 +5,7 @@
 %% device wrote, and random requests through its checks. Whatever arrives, decode/2
 %% returns ok, {ok, Data} or {error, Reason} with Reason one of the fixed shapes, and agrees
 %% with reference/2, which judges the bytes by their size and last byte alone; range/4 and
-%% erx_blk_write:write_segments/3 agree with a reference of plain comparisons. Sizes cluster at
+%% erx_blk_write:write_segments/4 agree with a reference of plain comparisons. Sizes cluster at
 %% the boundaries (empty, one short, exact, one long), so every path is common. The seed
 %% comes from make check-fuzz.
 
@@ -14,6 +14,8 @@
 
 -define(ROUNDS, 20000).
 -define(SECTOR, 512).
+%% The request limit of a virtio-blk record's 1 MiB of DMA memory.
+-define(MAX, (erx_blk_request:max_sectors(1 bsl 20))).
 %% The fewest rounds that must decode a good completion, so an edit to the generator
 %% cannot leave the accepting path untried.
 -define(MIN_ACCEPTED, ?ROUNDS div 20).
@@ -29,7 +31,7 @@ run([Seed]) ->
 round_of() ->
     check_range(),
     Request = case rand:uniform(2) of
-                  1 -> {read, rand:uniform(erx_blk_request:max_sectors())};
+                  1 -> {read, rand:uniform(?MAX)};
                   2 -> write
               end,
     Bytes = bytes(expected_size(Request)),
@@ -52,7 +54,7 @@ bytes(Expected) ->
                1 -> 0;
                2 -> max(0, Expected - 1);
                3 -> Expected + 1;
-               4 -> rand:uniform(erx_blk_request:buffer_size() + 1) - 1;
+               4 -> rand:uniform(erx_blk_request:buffer_size(?MAX) + 1) - 1;
                _ -> Expected
            end,
     Status = case rand:uniform(4) of
@@ -91,8 +93,8 @@ reference(Request, Bytes) ->
 check_range() ->
     Capacity = rand:uniform(64) - 1,
     Sector = rand:uniform(Capacity + 4) - 3,
-    Count = rand:uniform(erx_blk_request:max_sectors() + 2) - 2,
-    Max = erx_blk_request:max_sectors(),
+    Count = rand:uniform(?MAX + 2) - 2,
+    Max = ?MAX,
     Expected = if
                    Count < 1; Count > Max -> {error, bad_count};
                    Sector < 0; Sector + Count > Capacity -> {error, out_of_range};
@@ -103,7 +105,7 @@ check_range() ->
         Other -> error({range_disagrees, Sector, Count, Capacity, Other})
     end,
     Data = binary:copy(<<0>>, max(0, Count) * ?SECTOR),
-    case {erx_blk_write:write_segments(Sector, Data, Capacity), Expected} of
+    case {erx_blk_write:write_segments(Sector, Data, Max, Capacity), Expected} of
         {{ok, _}, ok} -> ok;
         {Same, Same} -> ok;
         {{error, bad_count}, {error, bad_count}} -> ok;

@@ -32,7 +32,7 @@
 %% held behind the step. A second renew while one is ending is answered busy.
 %%
 %% Deadlines. Every request carries the time it was accepted (erx_blk_request:accepted/2),
-%% from which its wait limit (erx_blk_request:issue_by/2, ALLOWANCE_MS) and, once posted,
+%% from which its wait limit (erx_blk_request:issue_by/1) and, once posted,
 %% its answer bound (erx_blk_request:answer_by/1) are derived. Each event decides the
 %% deadlines due at its time first, except a post's outcome, which belongs to the event
 %% that posted: a posted request past its answer bound fails the device, and held requests
@@ -54,10 +54,6 @@
 
 %% How many requests are held while the queue is full; one more is answered busy.
 -define(MAX_WAITING, 64).
-%% Every request's issue allowance, in milliseconds of the monotonic clock (abi/formats/blk.txt),
-%% since virtio bounds no device's time: it sets how long a request may be held before it
-%% is posted. A posted one still incomplete at erx_blk_request:answer_by/1 fails the device.
--define(ALLOWANCE_MS, ?ERX_BLK_ISSUE_ALLOWANCE_MS).
 
 -type ms() :: integer().
 -type from() :: gen_server:from().
@@ -219,7 +215,7 @@ deadline(From) -> {reply, From, {error, {device, deadline}}}.
 
 %% A held request's wait limit, from the contract's issue rule and its issue allowance: the
 %% moment from which it is answered deadline, never posted.
-wait_limit(Accepted) -> erx_blk_request:issue_by(Accepted, ?ALLOWANCE_MS).
+wait_limit(Accepted) -> erx_blk_request:issue_by(Accepted).
 
 late(Accepted, Now) -> Now >= wait_limit(Accepted).
 

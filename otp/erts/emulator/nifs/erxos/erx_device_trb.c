@@ -40,6 +40,8 @@ const erx_device_trb_shape_t erx_device_trb_shape = {
 _Static_assert(ERX_XHCI_TRB_LINK_SIZE == TRB_SIZE && ERX_XHCI_TRB_SETUP_SIZE == TRB_SIZE &&
     ERX_XHCI_TRB_COMMAND_SIZE == TRB_SIZE, "every TRB is one size");
 _Static_assert(16u + 16u + 4u == ERX_DEVICE_TRB_BLOCKS_MAX, "the form's blocks fill the bound");
+/* A buffer aligned to its size and no larger than the boundary crosses none, and is a queue's buffer. */
+_Static_assert(ERX_XHCI_BUFFER_BOUNDARY <= ERX_DEVICE_BUFFER_MAX, "a TRB's buffer is a device queue's buffer");
 
 /* The layout. */
 
@@ -73,7 +75,7 @@ shape_valid(const erx_device_trb_shape_t *shape)
 		if (shape->blocks[kind] != 0 && (shape->buffers[kind] == 0 ||
 		    shape->buffers[kind] > ERX_DEVICE_TRB_BUFFERS_MAX ||
 		    shape->buffers[kind] * trbs_per_transfer(kind) > shape->ring_trbs - 3u ||
-		    !power_of_two(shape->buffer_size[kind]) || shape->buffer_size[kind] > ERX_DEVICE_BUFFER_MAX))
+		    !power_of_two(shape->buffer_size[kind]) || shape->buffer_size[kind] > ERX_XHCI_BUFFER_BOUNDARY))
 			return (false);
 	}
 	return (blocks <= ERX_DEVICE_TRB_BLOCKS_MAX);

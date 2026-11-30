@@ -3648,7 +3648,7 @@ is sent again under a fresh tag, at most `usb_bot_retries` times (4, as
 FreeBSD's disk driver retries, `scsi_da.c:1573`), and only within its
 issue limit: while its 18 s issue allowance, counted from the retry,
 still ends within its answer bound, 28 s from its acceptance
-(`erx_blk_request:issue_by/2`); past it the operation is answered the
+(`erx_blk_request:issue_by/1`); past it the operation is answered the
 failure the retry would have followed, its medium kept, so no retry
 starts an attempt the answer bound would cut short
 ([design-storage.md](design-storage.md#data-model)). An attempt whose

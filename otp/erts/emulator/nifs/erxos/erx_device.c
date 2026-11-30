@@ -794,7 +794,7 @@ erx_device_read_fifo(const erx_device_t *device, const erx_device_register_t *re
 
 	if (!element_at(device, reg, element, &offset) ||
 	    !erx_device_fifo_allowed(reg, accesses, ERX_DEVICE_FIFO_ACCESSES_MAX, false) ||
-	    appended_to > ERX_DEVICE_FIFO_ACC_MAX)
+	    appended_to > ERX_DEVICE_BUFFER_MAX)
 		return (false);
 	into = room(context, (size_t)accesses * (reg->width / 8u));
 	if (into == NULL)
@@ -1213,13 +1213,11 @@ trb_ring_device(const erx_device_t *device)
 }
 
 /*
- * No queue's pool passes the largest contiguous object: the largest pool is the most buffers
- * of the largest size, a whole number of pages, which rounding to a granule of at most a page
- * leaves unchanged.
+ * The largest buffer is a whole number of pages, which rounding to a granule of at most a page
+ * leaves unchanged. A pool's bytes are counted in 64 bits and carved from the device's own
+ * memory, so a pool the memory has no room for is ERX_ERANGE (carve_queue_memory).
  */
-_Static_assert((uint64_t)ERX_DEVICE_QUEUE_SIZE_MAX * ERX_DEVICE_BUFFER_MAX <= ERX_MEM_CONTIGUOUS_MAX &&
-    (uint64_t)ERX_GENET_RING_SIZE * ERX_DEVICE_BUFFER_MAX <= ERX_MEM_CONTIGUOUS_MAX &&
-    ERX_DEVICE_BUFFER_MAX % ERX_PAGE_SIZE == 0, "a queue's pool fits one contiguous object");
+_Static_assert(ERX_DEVICE_BUFFER_MAX % ERX_PAGE_SIZE == 0, "a buffer is whole pages");
 _Static_assert(ERX_GENET_RING_SIZE <= ERX_DMA_REGIONS_MAX, "a register ring's buffers fit a state");
 
 /* `bytes` rounded up to a power of two `granule`; neither is near UINT32_MAX here. */
@@ -1690,7 +1688,6 @@ install_check(const queue_record_t *record)
  * takes, comes next.
  */
 #define PLAN_MAX(a, b)	((a) > (b) ? (a) : (b))
-_Static_assert(ERX_DEVICE_BUFFER_MAX <= ERX_DEVICE_COMPLETE_BYTES, "a completion takes at least one buffer");
 #define PLAN_STEPS_MAX	PLAN_MAX(ERX_DEVICE_GENET_INSTALL_STEPS, ERX_DEVICE_COMPLETE_ENTRIES * ERX_DEVICE_CHAIN_MAX)
 _Static_assert(PLAN_STEPS_MAX >= ERX_DEVICE_GENET_POST_STEPS && PLAN_STEPS_MAX >= ERX_DEVICE_COMPLETE_ENTRIES,
     "a plan's steps fit");

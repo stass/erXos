@@ -665,8 +665,8 @@ genet_rx_complete(erx_device_genet_queue_t *queue, const erx_device_genet_regist
     const erx_dma_request_t *request, erx_dma_round_t *round)
 {
 	erx_device_genet_completion_t completions[ERX_DMA_ANSWERS_MAX];
-	/* buffer_size is at least 1; the effect layer's bytes_max is at least one buffer. */
-	const uint64_t by_bytes = request->bytes_max / queue->buffer_size;
+	/* buffer_size is at least 1; a completion takes its first buffer whatever its size. */
+	const uint64_t by_bytes = request->bytes_max > queue->buffer_size ? request->bytes_max / queue->buffer_size : 1;
 	uint32_t max = request->answers_max < ERX_DMA_ANSWERS_MAX ? request->answers_max : ERX_DMA_ANSWERS_MAX;
 	uint32_t reports, done, count = 0;
 

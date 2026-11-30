@@ -1180,7 +1180,7 @@ block, is *to be settled by the board probe* and measured by
   fixes CMD16's argument to 512 and lets CMD49 make only the cache rule's
   two one-byte writes, Flush Cache (byte 261) to 1 and Cache Enable (byte
   260) to 0, with MIO and the mask clear and the rest of the block zero.
-  `sd_read_plan/3`, `sd_write_plan/3` and `sd_status_plan/1` are the only
+  `sd_read_plan/4`, `sd_write_plan/4` and `sd_status_plan/1` are the only
   builders of CMD17 and CMD18, CMD24 and CMD25, and CMD13. `sd_issue/2`
   issues a plan and nothing else; `sd_feed/3` writes block `Index` of a
   write plan's own checked bytes to the data port, a sub-binary of the

@@ -20,9 +20,16 @@
 start_reaches_the_first_command_test() ->
     erx_device:script(#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
                         {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),
-    ?assertEqual(ignore, erx_blk_sd:init(#{})),
+    ?assertEqual(ignore, erx_blk_sd:init(#{memory => {object, 0, 1 bsl 20}})),
     Calls = [Op || {_Us, Op} <- erx_device:calls()],
     ?assertMatch([_ | _], [Word || {command, Word} <- Calls]),
     %% The interrupt enables come before the first command.
     {Before, _} = lists:splitwith(fun(Op) -> element(1, Op) =/= command end, Calls),
     ?assert(lists:any(fun(Op) -> Op =:= {write, irpt_en, erx_blk_sd_host:enable_mask()} end, Before)).
+
+%% A record whose DMA memory holds no queue of one block is refused before the device is
+%% opened (docs/design-storage.md, "The SD limit comes from the data path").
+no_dma_memory_refused_before_the_device_test() ->
+    erx_device:script(#{present => [?PRESENT]}),
+    ?assertEqual(ignore, erx_blk_sd:init(#{})),
+    ?assertEqual([], erx_device:calls()).

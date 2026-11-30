@@ -314,7 +314,7 @@ module Erx
         ),
         # A block device reads or writes the medium only for a request a driver
         # posts, and erx_blk_write is the one block module that posts: it builds
-        # every request, and only its write/6 one whose type writes
+        # every request, and only its write/7 one whose type writes
         # (docs/design-storage.md, U4). The network transports post frames and
         # the virtio-gpu driver requests its pure core built and the virtio-input
         # driver its empty event buffers, to devices handed no medium (docs/design-display.md, "The display device"),

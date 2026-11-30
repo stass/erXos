@@ -11,6 +11,7 @@
 -module(erx_blk_sd_host_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
+-include("generated/erx_hw_sdhci.hrl").
 
 -define(H, erx_blk_sd_host).
 -define(RCA, 16#B368).
@@ -111,62 +112,37 @@ request(Op, Sector, Count) ->
     ?H:new(#{op => Op, sector => Sector, count => Count, capacity => 64, rca => ?RCA,
              accepted => 0}).
 
-%% The SD issue allowance (docs/design-storage.md, "Data model"): the card's time at the
-%% Physical Layer's limits, 500 ms of busy a block written and 500 ms after Auto CMD12
-%% (4.6.2.2, p.96), 100 ms a block read (4.6.2.1), each with the host's 1 s; a flush is
-%% CMD13 alone, the host's 1 s.
-allowance(Op, Count) ->
-    ?H:issue_allowance_ms(#{op => Op, sector => 0, count => Count, capacity => 64, accepted => 0}).
+%% Every request on every transport has the one issue allowance, blk_issue_allowance_ms
+%% (docs/design-storage.md, "Data model"), whatever its operation and length: it is
+%% issued until 10 s after its acceptance, and at that moment or after it is answered
+%% deadline, untouched.
+issued_while_the_one_allowance_fits_test_() ->
+    [fun() -> issued_until_the_issue_limit(T) end
+     || T <- [request(read, 0, 1), request(write, 0, 1), request(write, 0, 1024),
+              ?H:new(#{op => flush, accepted => 0})]].
 
-issue_allowance_known_values_test() ->
-    ?assertEqual(17500, allowance(write, 32)),
-    ?assertEqual(9500, allowance(write, 16)),
-    ?assertEqual(2000, allowance(write, 1)),
-    ?assertEqual(1100, allowance(read, 1)),
-    ?assertEqual(4200, allowance(read, 32)),
-    ?assertEqual(1000, ?H:issue_allowance_ms(#{op => flush, accepted => 0})).
-
-%% A request is issued while its allowance, counted from the issue, still ends within
-%% blk_answer_ms of its acceptance: a one-block read up to 26.9 s after it.
-issued_while_its_allowance_fits_test() ->
-    T = request(read, 0, 1),
-    ?assertEqual(26900, ?H:deadline(T)),
-    ?assertMatch({_, [{issue, transfer}]}, ?H:step(T, {start, 26899})),
-    ?assertMatch({_, [{answer, {error, {device, deadline}}}]}, ?H:step(T, {start, 26900})),
-    ?assertMatch({_, []}, ?H:step(T, {tick, 26899})),
-    {Done, [{answer, {error, {device, deadline}}}]} = ?H:step(T, {tick, 26900}),
+issued_until_the_issue_limit(T) ->
+    Limit = ?ERX_BLK_ANSWER_MS - ?ERX_BLK_ISSUE_ALLOWANCE_MS,
+    ?assertEqual(10000, Limit),
+    ?assertEqual(Limit, ?H:deadline(T)),
+    ?assertMatch({_, [{issue, _}]}, ?H:step(T, {start, Limit - 1})),
+    ?assertMatch({_, [{answer, {error, {device, deadline}}}]}, ?H:step(T, {start, Limit})),
+    ?assertMatch({_, []}, ?H:step(T, {tick, Limit - 1})),
+    {Done, [{answer, {error, {device, deadline}}}]} = ?H:step(T, {tick, Limit}),
     ?assertEqual(none, ?H:deadline(Done)).
 
-%% The request's own allowance decides, not a shorter one: a 16-block write waits
-%% at most 18.5 s.
-a_write_waits_what_its_own_allowance_leaves_test() ->
-    T = request(write, 0, 16),
-    ?assertEqual(18500, ?H:deadline(T)),
-    ?assertMatch({_, [{issue, transfer}]}, ?H:step(T, {start, 18499})),
-    ?assertMatch({_, [{answer, {error, {device, deadline}}}]}, ?H:step(T, {start, 18500})).
-
-%% An issued request is answered by blk_answer_ms after its acceptance: one not complete
-%% then fails the device process, however early it was issued and however short its
-%% allowance.
+%% An issued request has until blk_answer_ms after its acceptance, however late within
+%% the issue limit it was issued: a 1,024-block write issued just before 10 s whose
+%% transfer complete never comes fails at 28 s, never before, and so does one issued at
+%% once.
 issued_answered_by_the_answer_bound_test() ->
-    {Late, _} = ?H:step(request(write, 0, 2), {start, 9000}),
-    ?assertEqual(28000, ?H:deadline(Late)),
-    ?assertMatch({_, []}, ?H:step(Late, {tick, 27999})),
-    ?assertMatch({_, [{fail, answer_bound}]}, ?H:step(Late, {tick, 28000})),
-    {Early, _} = ?H:step(request(read, 0, 1), {start, 0}),
-    ?assertEqual(28000, ?H:deadline(Early)),
-    ?assertMatch({_, []}, ?H:step(Early, {tick, 1100})),
-    ?assertMatch({_, [{fail, answer_bound}]}, ?H:step(Early, {tick, 28000})).
-
-%% The largest request, 16 sectors, is still issued behind a write of its length that
-%% takes its whole allowance; twice its length behind another of its own is not.
-the_largest_write_is_issued_behind_one_of_its_length_test() ->
-    ?assertEqual(16, ?H:max_sectors()),
-    T = request(write, 0, ?H:max_sectors()),
-    {Issued, [{issue, transfer}]} = ?H:step(T, {start, allowance(write, ?H:max_sectors())}),
-    ?assertEqual(28000, ?H:deadline(Issued)),
-    ?assertMatch({_, [{answer, {error, {device, deadline}}}]},
-                 ?H:step(request(write, 0, 32), {start, allowance(write, 32)})).
+    lists:foreach(fun(At) ->
+                          {Issued, [{issue, transfer}]} = ?H:step(request(write, 0, 1024), {start, At}),
+                          ?assertEqual(28000, ?H:deadline(Issued)),
+                          {Moving, []} = ?H:step(Issued, {command_complete, 0}),
+                          ?assertMatch({_, []}, ?H:step(Moving, {tick, 27999})),
+                          ?assertMatch({_, [{fail, answer_bound}]}, ?H:step(Moving, {tick, 28000}))
+                  end, [0, 9999]).
 
 %% Every event is taken at its time, and the deadlines due then decide first: an
 %% interrupt that arrives at the answer bound fails the transfer, as a tick then would,
@@ -175,6 +151,34 @@ an_event_at_the_answer_bound_finds_it_decided_test() ->
     {Issued, [{issue, transfer}]} = ?H:step(request(read, 0, 1), {start, 0}),
     ?assertMatch({_, [{fail, answer_bound}]}, ?H:step(Issued, {command_complete, 0}, 28000)),
     ?assertNotMatch({_, [{fail, answer_bound}]}, ?H:step(Issued, {command_complete, 0}, 27999)).
+
+%% The card's busy is bounded by the controller's data timeout, not by the allowance: a
+%% data timeout in the middle of a 1,024-block write fails the request at that event,
+%% long before the answer bound.
+a_data_timeout_fails_the_write_at_once_test() ->
+    {Issued, [{issue, transfer}]} = ?H:step(request(write, 0, 1024), {start, 0}),
+    {Moving, []} = ?H:step(Issued, {command_complete, 0}, 10),
+    {Writing, [{write_block, 0}]} = ?H:step(Moving, buffer_write_ready, 20),
+    [Timeout] = ?H:decode(?ERX_HW_SDHCI_INTERRUPT_DATA_TIMEOUT_MASK bor ?ERX_HW_SDHCI_INTERRUPT_ERROR_MASK),
+    {Done, [{fail, {interrupt, data_timeout}}]} = ?H:step(Writing, Timeout, 1500),
+    ?assertEqual(none, ?H:deadline(Done)).
+
+%% The request limit is what the record's DMA memory holds: the largest power of two of
+%% blocks whose buffer and ADMA2 table, one entry for every 64 blocks, each at whole
+%% pages, fit it. 1 MiB gives 1,024: the 2,048-block buffer alone fills it and its table
+%% takes a page more. Memory that holds no one-block queue gives 0, which the start refuses.
+%% However large the memory, a buffer stays within the device NIF's largest, 1 MiB, the
+%% most a programmed-I/O read appends to: 2,048 blocks.
+max_sectors_fits_the_dma_memory_test() ->
+    Page = ?ERX_PAGE_SIZE,
+    ?assertEqual(1024, ?H:max_sectors(1 bsl 20)),
+    ?assertEqual(1024, ?H:max_sectors((1 bsl 20) + Page - 1)),
+    ?assertEqual(2048, ?H:max_sectors((1 bsl 20) + Page)),
+    %% A table page and a buffer page, which holds eight blocks.
+    ?assertEqual(8, ?H:max_sectors(2 * Page)),
+    ?assertEqual(0, ?H:max_sectors(2 * Page - 1)),
+    ?assertEqual(0, ?H:max_sectors(0)),
+    ?assertEqual(?ERX_DEVICE_BUFFER_MAX div 512, ?H:max_sectors(16 bsl 20)).
 
 %% Each layer answers before its caller gives up: erx_blk's calls wait
 %% blk_call_timeout_ms.

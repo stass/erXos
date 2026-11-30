@@ -88,7 +88,7 @@ typedef struct post {
 	bool		moved;		/* the controller took the TRB naming its buffer */
 	uint64_t	addr;		/* where it moved them */
 	uint32_t	moved_length;
-	uint8_t		written[ERX_DEVICE_BUFFER_MAX];	/* an in transfer's bytes as written */
+	uint8_t		written[ERX_XHCI_BUFFER_BOUNDARY];	/* an in transfer's bytes as written */
 } post_t;
 
 typedef struct harness {
@@ -114,7 +114,7 @@ typedef struct harness {
 	uint32_t			stopped;
 	uint32_t			shorts;
 	uint32_t			commands[ERX_TRB_COMMAND_KINDS];	/* completed, by kind */
-	uint8_t				bytes[ERX_DEVICE_BUFFER_MAX];
+	uint8_t				bytes[ERX_XHCI_BUFFER_BOUNDARY];
 } harness_t;
 
 static erx_dma_sequence_t sequence;
@@ -361,7 +361,7 @@ static void
 transfer_answered(harness_t *h, const erx_trb_answer_t *answer)
 {
 	post_t *const post = post_tagged(h, answer->tag);
-	uint8_t bytes[ERX_DEVICE_BUFFER_MAX];
+	uint8_t bytes[ERX_XHCI_BUFFER_BOUNDARY];
 
 	switch (answer->code) {
 	case ERX_XHCI_COMPLETION_SUCCESS:

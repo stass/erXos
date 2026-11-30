@@ -64,7 +64,7 @@ typedef struct erx_device_trb_model {
 	erx_device_trb_model_ring_t	command;
 	erx_device_trb_model_ring_t	rings[ERX_DEVICE_TRB_SLOTS_MAX + 1][ERX_XHCI_DEVICE_CONTEXTS];
 	uint32_t			patterns;	/* the next in pattern */
-	uint8_t				scratch[ERX_DEVICE_BUFFER_MAX];	/* a buffer as moved */
+	uint8_t				scratch[ERX_XHCI_BUFFER_BOUNDARY];	/* a buffer as moved */
 	/* the event ring, from the segment table's one entry */
 	uint64_t			event_base;
 	uint32_t			event_trbs;

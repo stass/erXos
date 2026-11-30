@@ -162,7 +162,7 @@ start(Mode) ->
         Left -> Ref = monitor(process, Left), exit(Left, kill), receive {'DOWN', Ref, _, _, _} -> ok end
     end,
     Player = spawn_link(fun() -> case Mode of reading -> reader([], 0, 0); _ -> player(Mode, []) end end),
-    {ok, Pid} = erx_blk_virtio:start_link(#{stand_in => Player}),
+    {ok, Pid} = erx_blk_virtio:start_link(#{stand_in => Player, memory => {object, 0, 1 bsl 20}}),
     {Pid, Player}.
 
 stop(Pid, Player) ->
@@ -228,7 +228,10 @@ answer(_Mode, {read, interrupt_status}) -> 1;
 answer(_Mode, {read, _Register}) -> 0;
 answer(_Mode, {write, _Register, _Value}) -> ok;
 answer(_Mode, {ack, _Line}) -> ok;
-answer(_Mode, {queue_create, _Queue, _Size, _BufferSize}) -> {ok, queue};
+%% The queue is created at the limit of the record's 1 MiB, 64 sectors: 16 buffers, each one
+%% request's header, sectors and status byte. Any other geometry is refused, so the start fails.
+answer(_Mode, {queue_create, _Queue, 16, BufferSize}) when BufferSize =:= 16 + 64 * 512 + 1 -> {ok, queue};
+answer(_Mode, {queue_create, _Queue, _Size, _BufferSize}) -> {error, einval};
 answer(_Mode, {negotiate, Wanted}) -> {ok, Wanted};
 answer(full, {post, _Queue, _Tag, _Segments}) -> {error, full}.
 

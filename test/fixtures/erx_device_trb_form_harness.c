@@ -1301,7 +1301,7 @@ test_layout(void)
 	const erx_device_trb_controller_t four = { .slots = 4, .ports = 2, .scratchpads = 2, .context_size = 64 };
 	erx_device_trb_shape_t longer = erx_device_trb_shape;
 	erx_dma_layout_t layout;
-	uint32_t blocks = 0;
+	uint32_t blocks = 0, status = 0;
 
 	EXPECT(erx_device_trb_layout(&full, &erx_device_trb_shape, &four, BASE, 64, UINT64_C(1) << 26), "the form's layout");
 	EXPECT(erx_trb_form_make(&form, &full, &no_regions), "the ledger takes the form's own shape");
@@ -1329,6 +1329,15 @@ test_layout(void)
 	longer.ring_trbs = ERX_DEVICE_TRB_RING_TRBS + 1u;
 	EXPECT(erx_device_trb_layout(&full, &longer, &four, BASE, 64, UINT64_C(1) << 26) && !erx_trb_form_layout(&full, &layout),
 	    "a ring longer than the tags keep is refused");
+	longer = erx_device_trb_shape;
+	longer.buffer_size[ERX_DEVICE_TRB_BULK] = ERX_XHCI_BUFFER_BOUNDARY;
+	EXPECT(erx_device_trb_layout(&full, &longer, &four, BASE, 64, UINT64_C(1) << 26),
+	    "a buffer of the 64 KiB boundary is taken");
+	EXPECT(erx_xhci_trb_normal_status_length_set(&status, ERX_XHCI_BUFFER_BOUNDARY),
+	    "a TRB's length field holds a buffer of the boundary");
+	longer.buffer_size[ERX_DEVICE_TRB_BULK] = 2u * ERX_XHCI_BUFFER_BOUNDARY;
+	EXPECT(!erx_device_trb_layout(&full, &longer, &four, BASE, 64, UINT64_C(1) << 26),
+	    "a buffer past the 64 KiB boundary is refused");
 }
 
 /* The little-endian bytes the sequence stores at `offset`, inside any one store, `length` of them at most 8. */

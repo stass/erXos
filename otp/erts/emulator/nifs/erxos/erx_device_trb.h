@@ -56,7 +56,9 @@ typedef enum erx_device_trb_kind {
  * bytes. erx_device_trb_shape is the form's own; a host test explores a smaller one. A shape is
  * refused unless every block's posted TRBs, at most its buffers times three, leave three positions
  * of its ring free beside them, the link among them, so a block whose every buffer is posted still
- * has room on its ring; whether the form needs all three is open (TODO.md).
+ * has room on its ring; whether the form needs all three is open (TODO.md). A buffer's size is a
+ * power of two up to ERX_XHCI_BUFFER_BOUNDARY, so aligned to its size it crosses no 64 KiB boundary
+ * (xHCI 1.2, 6.4.1, p. 465).
  */
 typedef struct erx_device_trb_shape {
 	uint32_t	ring_trbs;

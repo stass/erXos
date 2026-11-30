@@ -7,10 +7,10 @@ The SD host controller's pure core (docs/design-storage.md, "The SD host
 controller"): the decode of the `interrupt` word into a closed set of
 events, the SDHCI 3.00 clock divider, one identification command's wait
 (command/1 and command_step/2), and one request's transfer as a state
-machine with the transport contract's deadlines, from its issue
-allowance (issue_allowance_ms/1). Nothing here touches a device; the device process,
-erx_blk_sd, reads and writes the registers,
-performs the actions and hands back the events. Tested and fuzzed on the
+machine with the transport contract's deadlines (erx_blk_request:issue_by/1
+and answer_by/1), and the request limit (max_sectors/1). Nothing here
+touches a device; the device process, erx_blk_sd, reads and writes the
+registers, performs the actions and hands back the events. Tested and fuzzed on the
 host (test/erlang/erx_blk_sd_host_tests.erl and erx_blk_sd_fuzz.erl).
 
 A transfer is new/1 and then step/3, each event with the time it is taken
@@ -38,33 +38,20 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 -export([inhibited/2, dat0_high/1, base_clock/2, version/1]).
 -export([command/1, command_step/2, awaited/1]).
 -export([new/1, step/2, step/3, phase/1, deadline/1]).
--export([max_sectors/0, issue_allowance_ms/1]).
+-export([max_sectors/1]).
 
 -export_type([event/0, interrupt_event/0, transfer/0, request/0, action/0, command/0, command_action/0]).
 
 -include("generated/erx_abi.hrl").
 -include("generated/erx_hw_sdhci.hrl").
 
-%% The transport contract (docs/design-storage.md, "Data model"): its deadline rule is
-%% erx_blk_request's issue_by/2 and answer_by/1, given this transport's issue allowance,
-%% issue_allowance_ms/1. The allowance's parts: the card's busy after each block written,
-%% taken at the 500 ms an SDXC or SDUC card may indicate at a physical block boundary,
-%% every gap counted as one, since the card reports no physical block size (Physical Layer
-%% 4.6.2.2 a to d, pp.95-96); the busy after Auto CMD12, up to 500 ms counted from CMD12's
-%% response whatever part of the last block's busy had passed when the controller sent it
-%% (4.6.2.2 b and the timeout reset below it, p.96); its read time a block (4.6.2.1,
-%% p.95); and the host's own time on a request, erXos's unmeasured allowance for the
-%% command and its response, the data on the bus, the interrupts, Auto CMD12 and CMD13.
-%% A flush is CMD13 alone: the card's cache is
-%% off and every write before it has waited for its programming, so it has the host's
-%% time only.
--define(WRITE_BLOCK_MS, 500).
--define(STOP_BUSY_MS, 500).
--define(READ_BLOCK_MS, 100).
--define(HOST_MS, 1000).
 %% SDHCI 3.00's largest divisor of the 10-bit divided clock (Host
 %% Controller p.68-69; SDHCI_300_MAX_DIVIDER).
 -define(MAX_DIVISOR, 2046).
+%% The SD block, and the blocks one ADMA2 entry moves, 32 KiB (docs/design-device-dma.md, the
+%% ADMA2 table's row of the plans).
+-define(BLOCK_BYTES, 512).
+-define(ADMA2_ENTRY_BLOCKS, 64).
 -define(SIGNALLING_1V8, ?ERX_HW_SDHCI_CONTROL2_S18_ENABLE_MASK).
 %% Card status bits of an R1 response, which the card sends and no register holds.
 -define(R1_OUT_OF_RANGE, 16#80000000).
@@ -85,10 +72,6 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
                      count := pos_integer(), capacity := pos_integer(),
                      accepted := integer()}
                  | #{op := flush, accepted := integer()}.
-%% What a request's issue allowance depends on: its op and, for a read or a write, its
-%% count. Every request() is one, and so is the bare op and count max_sectors/0 weighs.
--type cost() :: #{op := read | write, count := pos_integer(), term() => term()}
-              | #{op := flush, term() => term()}.
 -type action() :: {issue, transfer | status} | read_block
                 | {write_block, non_neg_integer()} | {answer, ok}
                 | {answer, {error, {device, deadline}}} | {fail, term()}.
@@ -386,36 +369,36 @@ data_action(transfer_complete) -> [].
 %%% The transfer
 
 -doc """
-The most sectors one request moves, which info/0 of erx_blk reports as
-max_sectors: the largest power of two whose write is still issued behind
-one write of its length that takes the whole of its issue allowance, so
-one largest write of another window ahead never makes a write miss its
-issue bound. That is 16, 8 KiB: twice a 16-block write's 9.5 s fits
-within blk_answer_ms, twice a 32-block write's 17.5 s does not.
+The most sectors one request moves on a controller whose record gives Memory
+bytes of DMA memory, which info/0 of erx_blk reports as max_sectors
+(docs/design-storage.md, "The SD limit comes from the data path"): the largest
+power of two whose ADMA2 queue fits the memory, one buffer of that many sectors
+and its table, one entry for every 64 blocks, each region at whole pages, the
+buffer no larger than the device NIF's largest (device_buffer_max, 2,048 blocks),
+which is also the most a programmed-I/O read appends to. The Raspberry Pi 4's
+1 MiB gives 1,024. Programmed I/O, whose 16-bit block count
+allows 65,535 blocks, answers the same limit, so neither the mode nor the bus's
+clock changes what a client sees. 0 for memory that holds no queue of one
+block, which the start refuses.
 """.
--spec max_sectors() -> pos_integer().
-max_sectors() -> largest_issued_behind_its_own(1).
+-spec max_sectors(non_neg_integer()) -> non_neg_integer().
+max_sectors(Memory) -> largest_fitting(Memory, 0).
 
-%% Count's write is issued behind one of its length that takes its whole allowance (a
-%% one-block write is, 2 s behind 2 s); doubles Count while its double's is too.
-largest_issued_behind_its_own(Count) ->
-    Allowance = issue_allowance_ms(#{op => write, count => 2 * Count}),
-    case erx_blk_request:issue_by(0, Allowance) > Allowance of
-        true -> largest_issued_behind_its_own(2 * Count);
-        false -> Count
+%% The largest power of two of sectors above Fits whose ADMA2 queue fits Memory and whose
+%% buffer fits the device NIF's largest, or Fits.
+largest_fitting(Memory, Fits) ->
+    Next = max(1, 2 * Fits),
+    Buffer = page_round(Next * ?BLOCK_BYTES),
+    case adma2_bytes(Next) =< Memory andalso Buffer =< ?ERX_DEVICE_BUFFER_MAX of
+        true -> largest_fitting(Memory, Next);
+        false -> Fits
     end.
 
--doc """
-How long the transport allows a request to run once issued, in milliseconds, from
-its command to its answer: the card's limits at the Physical Layer's extreme plus the
-host's 1 s, so a write of n blocks (n + 1) x 500 ms of busy, its blocks' and Auto
-CMD12's, a read of n blocks n x 100 ms, and a flush the host's 1 s alone
-(docs/design-storage.md, "Data model").
-""".
--spec issue_allowance_ms(cost()) -> pos_integer().
-issue_allowance_ms(#{op := write, count := Count}) -> Count * ?WRITE_BLOCK_MS + ?STOP_BUSY_MS + ?HOST_MS;
-issue_allowance_ms(#{op := read, count := Count}) -> Count * ?READ_BLOCK_MS + ?HOST_MS;
-issue_allowance_ms(#{op := flush}) -> ?HOST_MS.
+adma2_bytes(Sectors) ->
+    Entries = (Sectors + ?ADMA2_ENTRY_BLOCKS - 1) div ?ADMA2_ENTRY_BLOCKS,
+    page_round(Entries * ?ERX_SDHCI_ADMA2_ENTRY_SIZE) + page_round(Sectors * ?BLOCK_BYTES).
+
+page_round(Bytes) -> (Bytes + ?ERX_PAGE_SIZE - 1) div ?ERX_PAGE_SIZE * ?ERX_PAGE_SIZE.
 
 -doc """
 A request accepted at `accepted`, not yet issued. last records whether it
@@ -431,8 +414,8 @@ new(#{op := Op, sector := Sector, count := Count, capacity := Capacity,
     #transfer{op = Op, count = Count, last = Sector + Count =:= Capacity, accepted = Accepted,
               issue_by = issue_by(Request)}.
 
-issue_by(#{accepted := Accepted} = Request) ->
-    erx_blk_request:issue_by(Accepted, issue_allowance_ms(Request)).
+issue_by(#{accepted := Accepted}) ->
+    erx_blk_request:issue_by(Accepted).
 
 -doc """
 When the request's one timer must next fire: while it waits, the moment

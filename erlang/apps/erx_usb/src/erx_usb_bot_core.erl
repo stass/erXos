@@ -777,11 +777,10 @@ overdue(Now, State = #{phase := Phase, until := Until}) when is_integer(Until), 
 overdue(_Now, State) ->
     {State, []}.
 
-%% A request's issue limit, from the contract's issue rule (erx_blk_request:issue_by/2)
-%% and its issue allowance, blk_issue_allowance_ms, since the Bulk-Only transport bounds no device's
-%% time (docs/design-storage.md, "Data model"): the moment from which it is answered
-%% deadline, never sent.
-issue_limit(Accepted) -> erx_blk_request:issue_by(Accepted, ?ERX_BLK_ISSUE_ALLOWANCE_MS).
+%% A request's issue limit, the contract's issue rule (erx_blk_request:issue_by/1) for
+%% every transport's one issue allowance, blk_issue_allowance_ms (docs/design-storage.md,
+%% "Data model"): the moment from which it is answered deadline, never sent.
+issue_limit(Accepted) -> erx_blk_request:issue_by(Accepted).
 
 expire_queued(Now, State = #{queue := Queue}) ->
     {Expired, Kept} = lists:partition(fun(#{accepted := Accepted}) ->

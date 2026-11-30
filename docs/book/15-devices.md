@@ -274,12 +274,15 @@ start_device(Spec) ->
         {ok, Dev} ?= step(open, erx_device:open(Spec)),
         ok ?= erx_virtio:identify(fun(Register) -> erx_device:read(Dev, Register) end,
                                   ?ERX_VIRTIO_ID_BLOCK),
-        {ok, Queue} ?= step(queue_create, erx_device:queue_create(Dev, ?QUEUE, ?QUEUE_SIZE,
-                                                                  erx_blk_request:buffer_size())),
+        {ok, Max} ?= step(dma_memory, limit(Spec)),
+        {ok, Queue} ?= step(queue_create,
+                            erx_device:queue_create(Dev, ?QUEUE, erx_blk_request:queue_size(),
+                                                    erx_blk_request:buffer_size(Max))),
         {ok, Features} ?= step(negotiate, negotiate(Dev)),
         {ok, Irq} ?= step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         {ok, Capacity} ?= capacity(Dev, ?GENERATION_TRIES),
-        {ok, #state{dev = Dev, irq = Irq, queue = Queue, capacity = Capacity, features = Features}}
+        {ok, #state{dev = Dev, irq = Irq, queue = Queue, capacity = Capacity, features = Features,
+                    max_sectors = Max}}
     end.
 ```
 

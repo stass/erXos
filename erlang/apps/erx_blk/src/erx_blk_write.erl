@@ -5,17 +5,17 @@
 %% invariant U4), held by construction: this module is the only one that posts a request
 %% to the device, and it builds every request it posts, the header's request type
 %% included, so it holds the virtio transport's request builder. The virtio device
-%% process, erx_blk_virtio, calls it for every request it hands the device. read/6 posts a
+%% process, erx_blk_virtio, calls it for every request it hands the device. read/7 posts a
 %% read, whose type is ERX_VIRTIO_BLK_T_IN; flush/3 posts a flush, whose type is
-%% ERX_VIRTIO_BLK_T_FLUSH and which moves no sectors; write/6 posts a write, whose type is
+%% ERX_VIRTIO_BLK_T_FLUSH and which moves no sectors; write/7 posts a write, whose type is
 %% ERX_VIRTIO_BLK_T_OUT, and is the only function that builds one. Nothing a caller passes
 %% chooses the type, so no other module can make the device write.
 %% tools/lib/erx/chokepoint_rules/device.rb holds the rule as a build check: no module but this one
 %% calls erx_device:post/4.
 %%
-%% read_segments/3, write_segments/3 and flush_segments/0 are pure, so the requests are
+%% read_segments/4, write_segments/4 and flush_segments/0 are pure, so the requests are
 %% tested and fuzzed on the host (test/erlang/erx_blk_request_tests.erl and
-%% erx_blk_request_fuzz.erl). write/6 does not apply U4's trial rule, which refuses every
+%% erx_blk_request_fuzz.erl). write/7 does not apply U4's trial rule, which refuses every
 %% write but the boot-selection record's while a trial boots: TODO.md holds that gap.
 %%
 %% The SD host controller's half is the same rule for the other act: writing the command
@@ -23,11 +23,11 @@
 %% erx_device:command/2 (tools/lib/erx/chokepoint_rules/device.rb), and it builds every command word
 %% itself from the generated field macros of hw/svd/sdhci/sdhci.svd. A device process names
 %% a card-identification step of erx_blk_sd_card, which the SD table admits only if it lists
-%% the command, or asks for a read, a write or a status; only sd_read_command/3,
-%% sd_write_command/3 and sd_status_command/1 build CMD17 and CMD18, CMD24 and CMD25, and
+%% the command, or asks for a read, a write or a status; only sd_read_command/4,
+%% sd_write_command/4 and sd_status_command/1 build CMD17 and CMD18, CMD24 and CMD25, and
 %% CMD13 as SEND_STATUS (ACMD13 is the table's), so one table and three builders decide every
-%% command that reaches the card. Each builder makes a plan (sd_plan/1, sd_read_plan/3,
-%% sd_write_plan/3, sd_status_plan/1), the one value sd_issue/2 issues and sd_feed/3 feeds a
+%% command that reaches the card. Each builder makes a plan (sd_plan/1, sd_read_plan/4,
+%% sd_write_plan/4, sd_status_plan/1), the one value sd_issue/2 issues and sd_feed/3 feeds a
 %% write's blocks from, so the bytes that reach `data` and the block count are the ones the
 %% builder checked. The builders are pure and tested and fuzzed on the host
 %% (test/erlang/erx_blk_write_sd_tests.erl and erx_blk_sd_fuzz.erl); sd_issue/2 and sd_feed/3
@@ -44,13 +44,13 @@
 %% scsi_request_sense, scsi_inquiry, scsi_read_capacity, scsi_read_capacity_16,
 %% scsi_sync_cache, scsi_rw_10 and scsi_rw_16): READ(10) and WRITE(10), or READ(16) and
 %% WRITE(16) for a request reaching past sector 2^32 - 1, and SYNCHRONIZE CACHE(10) of the
-%% whole medium. Like write/6, bot_command/3 does not yet apply U4's trial rule.
+%% whole medium. Like write/7, bot_command/3 does not yet apply U4's trial rule.
 
 -module(erx_blk_write).
 
--export([read_segments/3, write_segments/3, flush_segments/0, read/6, write/6, flush/3]).
--export([sd_command/1, sd_read_command/3, sd_write_command/3, sd_status_command/1]).
--export([sd_plan/1, sd_read_plan/3, sd_write_plan/3, sd_status_plan/1, sd_shape/1]).
+-export([read_segments/4, write_segments/4, flush_segments/0, read/7, write/7, flush/3]).
+-export([sd_command/1, sd_read_command/4, sd_write_command/4, sd_status_command/1]).
+-export([sd_plan/1, sd_read_plan/4, sd_write_plan/4, sd_status_plan/1, sd_shape/1]).
 -export([sd_issue/2, sd_feed/3]).
 -export([bot_cbw/2, bot_command/3, bot_data_out/3]).
 
@@ -91,10 +91,10 @@
 -opaque sd_plan() :: #sd_plan{}.
 
 %% A read of Count sectors from Sector: the header out, the sectors and the status in.
--spec read_segments(term(), term(), non_neg_integer()) ->
+-spec read_segments(term(), term(), pos_integer(), non_neg_integer()) ->
           {ok, [erx_device:segment()]} | {error, out_of_range | bad_count}.
-read_segments(Sector, Count, Capacity) ->
-    case erx_blk_request:range(Sector, Count, erx_blk_request:max_sectors(), Capacity) of
+read_segments(Sector, Count, Max, Capacity) ->
+    case erx_blk_request:range(Sector, Count, Max, Capacity) of
         ok ->
             {ok, [{out, header(?ERX_VIRTIO_BLK_T_IN, Sector)},
                   {in, Count * ?ERX_VIRTIO_BLK_SECTOR_SIZE},
@@ -104,20 +104,20 @@ read_segments(Sector, Count, Capacity) ->
     end.
 
 %% A write of Data, a whole number of sectors, from Sector: the header and the sectors out,
-%% the status in. Data that is not a binary of one to max_sectors() whole sectors is
-%% bad_count, and sectors past Capacity are out_of_range.
--spec write_segments(term(), term(), non_neg_integer()) ->
+%% the status in. Data that is not a binary of one to Max, the device's limit, whole sectors
+%% is bad_count, and sectors past Capacity are out_of_range.
+-spec write_segments(term(), term(), pos_integer(), non_neg_integer()) ->
           {ok, [erx_device:segment()]} | {error, out_of_range | bad_count}.
-write_segments(Sector, Data, Capacity) when is_binary(Data),
-                                            byte_size(Data) rem ?ERX_VIRTIO_BLK_SECTOR_SIZE =:= 0 ->
+write_segments(Sector, Data, Max, Capacity) when is_binary(Data),
+                                                 byte_size(Data) rem ?ERX_VIRTIO_BLK_SECTOR_SIZE =:= 0 ->
     Count = byte_size(Data) div ?ERX_VIRTIO_BLK_SECTOR_SIZE,
-    case erx_blk_request:range(Sector, Count, erx_blk_request:max_sectors(), Capacity) of
+    case erx_blk_request:range(Sector, Count, Max, Capacity) of
         ok ->
             {ok, [{out, header(?ERX_VIRTIO_BLK_T_OUT, Sector)}, {out, Data}, {in, ?STATUS_BYTES}]};
         Refused ->
             Refused
     end;
-write_segments(_Sector, _Data, _Capacity) ->
+write_segments(_Sector, _Data, _Max, _Capacity) ->
     {error, bad_count}.
 
 %% A flush: the header out, with sector 0, since a flush names none (section 5.2.6), and
@@ -126,19 +126,19 @@ write_segments(_Sector, _Data, _Capacity) ->
 flush_segments() ->
     {ok, [{out, header(?ERX_VIRTIO_BLK_T_FLUSH, 0)}, {in, ?STATUS_BYTES}]}.
 
-%% Posts a read of Count sectors from Sector under Tag on the device's queue. A refused
-%% read touches nothing.
+%% Posts a read of Count sectors from Sector under Tag on the device's queue, at most Max.
+%% A refused read touches nothing.
 -spec read(erx_device:device(), erx_device:queue(), non_neg_integer(), term(), term(),
-           non_neg_integer()) -> ok | {error, out_of_range | bad_count | full | broken}.
-read(Dev, Queue, Tag, Sector, Count, Capacity) ->
-    post(Dev, Queue, Tag, read_segments(Sector, Count, Capacity)).
+           pos_integer(), non_neg_integer()) -> ok | {error, out_of_range | bad_count | full | broken}.
+read(Dev, Queue, Tag, Sector, Count, Max, Capacity) ->
+    post(Dev, Queue, Tag, read_segments(Sector, Count, Max, Capacity)).
 
-%% Posts a write of Data from Sector under Tag on the device's queue. A refused write
-%% touches nothing.
+%% Posts a write of Data from Sector under Tag on the device's queue, at most Max sectors.
+%% A refused write touches nothing.
 -spec write(erx_device:device(), erx_device:queue(), non_neg_integer(), term(), term(),
-            non_neg_integer()) -> ok | {error, out_of_range | bad_count | full | broken}.
-write(Dev, Queue, Tag, Sector, Data, Capacity) ->
-    post(Dev, Queue, Tag, write_segments(Sector, Data, Capacity)).
+            pos_integer(), non_neg_integer()) -> ok | {error, out_of_range | bad_count | full | broken}.
+write(Dev, Queue, Tag, Sector, Data, Max, Capacity) ->
+    post(Dev, Queue, Tag, write_segments(Sector, Data, Max, Capacity)).
 
 %% Posts a flush under Tag on the device's queue. Its completion says every write the
 %% device completed before it is on the medium.
@@ -203,7 +203,7 @@ header(Type, Sector) ->
 %% and index; R2 is 136 bits with CRC; R3, ACMD41's OCR, has neither check; R1b
 %% is R1 followed by busy on DAT0 (Physical Layer 4.9, p.125-128; the command
 %% list, 4.7.4, p.105-114). Any other command is refused: the reads, the writes
-%% and CMD13 are built only by sd_read_command/3, sd_write_command/3 and
+%% and CMD13 are built only by sd_read_command/4, sd_write_command/4 and
 %% sd_status_command/1 below. sd_argument/3 fixes the arguments of the two
 %% commands whose argument changes what the card keeps.
 sd_table({cmd, 0}) -> {ok, none, none};
@@ -248,20 +248,20 @@ sd_argument(_Command, _Arg, _Data) ->
 sd_command(Step) ->
     command_of(sd_plan(Step)).
 
-%% A read of Count sectors from Sector of the identified Card: CMD17 for one,
+%% A read of Count sectors, at most Max, from Sector of the identified Card: CMD17 for one,
 %% CMD18 with Auto CMD12 for more. The argument is the sector, times 512 on a
 %% card addressed in bytes; the card's admission bounds both below 2^32.
--spec sd_read_command(term(), term(), erx_blk_sd_card:card()) ->
+-spec sd_read_command(term(), term(), pos_integer(), erx_blk_sd_card:card()) ->
           {ok, sd_command()} | {error, out_of_range | bad_count}.
-sd_read_command(Sector, Count, Card) ->
-    command_of(sd_read_plan(Sector, Count, Card)).
+sd_read_command(Sector, Count, Max, Card) ->
+    command_of(sd_read_plan(Sector, Count, Max, Card)).
 
-%% A write of Data, whole sectors, from Sector: CMD24 for one, CMD25 with Auto
+%% A write of Data, whole sectors and at most Max, from Sector: CMD24 for one, CMD25 with Auto
 %% CMD12 for more. The only builder of a command that writes the medium.
--spec sd_write_command(term(), term(), erx_blk_sd_card:card()) ->
+-spec sd_write_command(term(), term(), pos_integer(), erx_blk_sd_card:card()) ->
           {ok, sd_command()} | {error, out_of_range | bad_count}.
-sd_write_command(Sector, Data, Card) ->
-    command_of(sd_write_plan(Sector, Data, Card)).
+sd_write_command(Sector, Data, Max, Card) ->
+    command_of(sd_write_plan(Sector, Data, Max, Card)).
 
 %% CMD13, SEND_STATUS, to the card's address: a write's check that the card
 %% has programmed it, and a flush (docs/design-storage.md, "Reads and writes").
@@ -307,26 +307,26 @@ sd_size({write, Block}) -> {write, byte_size(Block)}.
 sd_feed_of({write, Block}) -> Block;
 sd_feed_of(_Data) -> none.
 
--spec sd_read_plan(term(), term(), erx_blk_sd_card:card()) ->
+-spec sd_read_plan(term(), term(), pos_integer(), erx_blk_sd_card:card()) ->
           {ok, sd_plan()} | {error, out_of_range | bad_count}.
-sd_read_plan(Sector, Count, Card) ->
-    case sd_range(Sector, Count, Card) of
+sd_read_plan(Sector, Count, Max, Card) ->
+    case sd_range(Sector, Count, Max, Card) of
         ok -> {ok, sd_plan_of(sd_index(Count, 17, 18), sd_address(Sector, Card), r1,
                               {read, ?SD_BLOCK, Count}, none)};
         Refused -> Refused
     end.
 
--spec sd_write_plan(term(), term(), erx_blk_sd_card:card()) ->
+-spec sd_write_plan(term(), term(), pos_integer(), erx_blk_sd_card:card()) ->
           {ok, sd_plan()} | {error, out_of_range | bad_count}.
-sd_write_plan(Sector, Data, Card)
+sd_write_plan(Sector, Data, Max, Card)
   when is_binary(Data), byte_size(Data) rem ?SD_BLOCK =:= 0 ->
     Count = byte_size(Data) div ?SD_BLOCK,
-    case sd_range(Sector, Count, Card) of
+    case sd_range(Sector, Count, Max, Card) of
         ok -> {ok, sd_plan_of(sd_index(Count, 24, 25), sd_address(Sector, Card), r1,
                               {write, ?SD_BLOCK, Count}, Data)};
         Refused -> Refused
     end;
-sd_write_plan(_Sector, _Data, _Card) ->
+sd_write_plan(_Sector, _Data, _Max, _Card) ->
     {error, bad_count}.
 
 -spec sd_status_plan(erx_blk_sd_card:card()) -> {ok, sd_plan()}.
@@ -340,10 +340,10 @@ sd_status_plan(#{rca := Rca}) ->
 sd_shape(#sd_plan{response = Response, data = Data}) ->
     #{response => Response, data => Data}.
 
-%% Whether Count sectors from Sector are one request on Card, at most the SD transport's own
-%% limit (erx_blk_sd_host:max_sectors/0).
-sd_range(Sector, Count, #{sectors := Sectors}) ->
-    erx_blk_request:range(Sector, Count, erx_blk_sd_host:max_sectors(), Sectors).
+%% Whether Count sectors from Sector are one request on Card, at most Max, the SD
+%% transport's own limit (erx_blk_sd_host:max_sectors/1).
+sd_range(Sector, Count, Max, #{sectors := Sectors}) ->
+    erx_blk_request:range(Sector, Count, Max, Sectors).
 
 sd_blocks(none, _Count) -> none;
 sd_blocks({Direction, Size}, Count) -> {Direction, Size, Count}.

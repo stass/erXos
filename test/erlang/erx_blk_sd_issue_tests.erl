@@ -13,10 +13,12 @@
 -include("generated/erx_abi.hrl").
 
 -define(W, erx_blk_write).
-%% The SD transport's request limit, which erx_blk_sd_host:max_sectors/0 derives from its
-%% issue allowance (pinned by erx_blk_sd_host_tests).
--define(SD_MAX_SECTORS, (erx_blk_sd_host:max_sectors())).
+%% The SD transport's request limit, which erx_blk_sd_host:max_sectors/1 derives from the
+%% record's 1 MiB of DMA memory (pinned by erx_blk_sd_host_tests).
+-define(SD_MAX_SECTORS, (erx_blk_sd_host:max_sectors(1 bsl 20))).
 -define(CARD, #{addressing => block, sectors => 64, rca => 16#1234}).
+%% A card that holds the largest request.
+-define(LARGE_CARD, #{addressing => block, sectors => 2048, rca => 16#1234}).
 %% present: command inhibit is bit 0, data inhibit bit 1 (SDHCI_CMD_INHIBIT,
 %% SDHCI_DAT_INHIBIT, sdhci.h:148-149).
 -define(CMD_INHIBIT, 1).
@@ -36,8 +38,8 @@ ops(Calls) -> [Op || {_Us, Op} <- Calls].
 %% command, built as the
 %% plan's command says.
 read_order_test() ->
-    {ok, Plan} = ?W:sd_read_plan(5, 3, ?CARD),
-    {ok, #{argument := Arg, word := Word, blksizecnt := Size}} = ?W:sd_read_command(5, 3, ?CARD),
+    {ok, Plan} = ?W:sd_read_plan(5, 3, ?SD_MAX_SECTORS, ?CARD),
+    {ok, #{argument := Arg, word := Word, blksizecnt := Size}} = ?W:sd_read_command(5, 3, ?SD_MAX_SECTORS, ?CARD),
     {{ok, _Regs}, Calls} = issue(Plan, #{present => [?DAT_INHIBIT, ?CMD_INHIBIT, 0]}),
     ?assertEqual([{read, present}, {read, present}, {read, present},
                   {write, interrupt, erx_blk_sd_host:ack_mask()}, {write, blksizecnt, Size}, {write, arg, Arg}, {command, Word}], ops(Calls)).
@@ -50,7 +52,7 @@ status_order_test() ->
 
 %% An inhibit that does not clear refuses after 10 ms and writes nothing.
 inhibit_bound_test() ->
-    {ok, Plan} = ?W:sd_write_plan(0, <<0:4096>>, ?CARD),
+    {ok, Plan} = ?W:sd_write_plan(0, <<0:4096>>, ?SD_MAX_SECTORS, ?CARD),
     Before = erlang:monotonic_time(microsecond),
     {Result, Calls} = issue(Plan, #{present => [?DAT_INHIBIT]}),
     Elapsed = erlang:monotonic_time(microsecond) - Before,
@@ -62,7 +64,7 @@ inhibit_bound_test() ->
 %% Every write but data's is at least 6 us after the one before it, across issues too, since
 %% the register handle carries the last write's time.
 spacing_test() ->
-    {ok, Plan} = ?W:sd_read_plan(0, 2, ?CARD),
+    {ok, Plan} = ?W:sd_read_plan(0, 2, ?SD_MAX_SECTORS, ?CARD),
     erx_device:script(#{}),
     {ok, Regs} = ?W:sd_issue(erx_blk_sd_regs:new(dev), Plan),
     {ok, _} = ?W:sd_issue(Regs, Plan),
@@ -74,12 +76,12 @@ spacing_test() ->
 %% plan does not hold, and a plan with no data to write, are refused before any write.
 feed_test() ->
     Data = << <<I:8>> || I <- lists:seq(0, 1023) >>,
-    {ok, Plan} = ?W:sd_write_plan(0, Data, ?CARD),
+    {ok, Plan} = ?W:sd_write_plan(0, Data, ?SD_MAX_SECTORS, ?CARD),
     erx_device:script(#{}),
     ok = ?W:sd_feed(erx_blk_sd_regs:new(dev), Plan, 1),
     ?assertEqual([binary:part(Data, 512, 512)], runs(erx_device:calls())),
     erx_device:script(#{}),
-    {ok, Read} = ?W:sd_read_plan(0, 2, ?CARD),
+    {ok, Read} = ?W:sd_read_plan(0, 2, ?SD_MAX_SECTORS, ?CARD),
     ?assertEqual({error, {feed, 2}}, ?W:sd_feed(erx_blk_sd_regs:new(dev), Plan, 2)),
     ?assertEqual({error, {feed, -1}}, ?W:sd_feed(erx_blk_sd_regs:new(dev), Plan, -1)),
     ?assertEqual({error, {feed, 0}}, ?W:sd_feed(erx_blk_sd_regs:new(dev), Read, 0)),
@@ -98,7 +100,7 @@ step_feed_test() ->
 %% its 8 blocks are 8 FIFO runs of 128 accesses of `data` each, and no single access of it.
 four_kib_write_test() ->
     Data = << <<(I rem 253):8>> || I <- lists:seq(0, 4095) >>,
-    {ok, Plan} = ?W:sd_write_plan(0, Data, ?CARD),
+    {ok, Plan} = ?W:sd_write_plan(0, Data, ?SD_MAX_SECTORS, ?CARD),
     {{ok, Regs}, _Calls} = issue(Plan, #{}),
     ?assertEqual(Data, fed(Plan, Regs)).
 
@@ -116,13 +118,13 @@ runs(Calls) ->
 %% plan builder, which is pure, so before the device is touched.
 largest_write_test() ->
     Data = << <<(I rem 251):8>> || I <- lists:seq(0, ?SD_MAX_SECTORS * 512 - 1) >>,
-    {ok, Plan} = ?W:sd_write_plan(0, Data, ?CARD),
+    {ok, Plan} = ?W:sd_write_plan(0, Data, ?SD_MAX_SECTORS, ?LARGE_CARD),
     {{ok, Regs}, Calls} = issue(Plan, #{}),
     [Word] = [W || {command, W} <- ops(Calls)],
     ?assertEqual({25, ?MULTI_WRITE_MODE}, {(Word bsr 24) band 16#3f, Word band 16#ffff}),
     ?assertEqual([(?SD_MAX_SECTORS bsl 16) bor 512], [S || {write, blksizecnt, S} <- ops(Calls)]),
     ?assertEqual(Data, fed(Plan, Regs)),
-    ?assertEqual({error, bad_count}, ?W:sd_write_plan(0, <<Data/binary, 0:4096>>, ?CARD)).
+    ?assertEqual({error, bad_count}, ?W:sd_write_plan(0, <<Data/binary, 0:4096>>, ?SD_MAX_SECTORS, ?LARGE_CARD)).
 
 %% The transfer core run over a write plan as the device process runs it, each block it asks
 %% for fed from the plan to the stand-in, until it issues CMD13; the words fed, as bytes.

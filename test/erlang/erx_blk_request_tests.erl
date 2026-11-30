@@ -10,6 +10,9 @@
 -include("generated/erx_abi.hrl").
 
 -define(SECTOR, 512).
+%% The DMA memory of a virtio-blk device record (docs/design-storage.md, "Data model").
+-define(MEMORY, (1 bsl 20)).
+-define(MAX, (erx_blk_request:max_sectors(?MEMORY))).
 
 capacity_test_() ->
     [?_assertEqual(16, erx_blk_request:capacity(16, 0)),
@@ -17,7 +20,7 @@ capacity_test_() ->
      ?_assertEqual(16#ffffffffffffffff, erx_blk_request:capacity(16#ffffffff, 16#ffffffff))].
 
 range_test_() ->
-    Max = erx_blk_request:max_sectors(),
+    Max = ?MAX,
     [?_assertEqual(ok, erx_blk_request:range(0, 1, Max, 16)),
      ?_assertEqual(ok, erx_blk_request:range(15, 1, Max, 16)),
      ?_assertEqual(ok, erx_blk_request:range(Max, Max, Max, 2 * Max)),
@@ -34,30 +37,50 @@ range_test_() ->
      ?_assertEqual({error, bad_count}, erx_blk_request:range(0, 1.0, Max, 16))].
 
 %% A buffer holds one request of the most sectors: header, sectors, status. The most is
-%% the largest power of two whose request fits the largest buffer the device NIF lends.
+%% the largest power of two whose whole queue, 16 buffers of one request each at whole
+%% pages and three ring pages, fits the record's DMA memory: 64 sectors for its 1 MiB,
+%% whose 128-sector queue's buffers alone pass it.
 buffer_size_test() ->
-    Max = erx_blk_request:max_sectors(),
-    ?assertEqual(16 + Max * ?SECTOR + 1, erx_blk_request:buffer_size()),
-    ?assertEqual(0, Max band (Max - 1)),
-    ?assert(erx_blk_request:buffer_size() =< ?ERX_DEVICE_BUFFER_MAX),
-    ?assert(16 + 2 * Max * ?SECTOR + 1 > ?ERX_DEVICE_BUFFER_MAX).
+    Max = ?MAX,
+    ?assertEqual(64, Max),
+    ?assertEqual(16 + Max * ?SECTOR + 1, erx_blk_request:buffer_size(Max)),
+    ?assertEqual(16, erx_blk_request:queue_size()),
+    ?assert(queue_bytes(Max) =< ?MEMORY),
+    ?assert(queue_bytes(2 * Max) > ?MEMORY),
+    ?assert(erx_blk_request:buffer_size(Max) =< ?ERX_DEVICE_BUFFER_MAX).
+
+%% The limit follows the memory, never a buffer alone, and memory that holds no queue of
+%% one sector gives 0, which the start refuses.
+max_sectors_test_() ->
+    [?_assertEqual(128, erx_blk_request:max_sectors(2 * ?MEMORY)),
+     %% A buffer of whole pages: the page a one-sector request takes holds four.
+     ?_assertEqual(4, erx_blk_request:max_sectors(queue_bytes(1))),
+     ?_assertEqual(0, erx_blk_request:max_sectors(queue_bytes(1) - 1)),
+     ?_assertEqual(0, erx_blk_request:max_sectors(0)),
+     %% However large the memory, one request stays within device_buffer_max.
+     ?_assert(erx_blk_request:buffer_size(erx_blk_request:max_sectors(1 bsl 30)) =< ?ERX_DEVICE_BUFFER_MAX),
+     ?_assert(erx_blk_request:buffer_size(2 * erx_blk_request:max_sectors(1 bsl 30)) > ?ERX_DEVICE_BUFFER_MAX)].
+
+queue_bytes(Sectors) ->
+    Page = ?ERX_PAGE_SIZE,
+    3 * Page + erx_blk_request:queue_size() * ((erx_blk_request:buffer_size(Sectors) + Page - 1) div Page * Page).
 
 read_segments_test_() ->
     [?_assertEqual({ok, [{out, <<0:32/little, 0:32/little, 3:64/little>>}, {in, 2 * ?SECTOR}, {in, 1}]},
-                   erx_blk_write:read_segments(3, 2, 16)),
-     ?_assertEqual({error, out_of_range}, erx_blk_write:read_segments(16, 1, 16)),
-     ?_assertEqual({error, bad_count}, erx_blk_write:read_segments(0, 0, 16))].
+                   erx_blk_write:read_segments(3, 2, ?MAX, 16)),
+     ?_assertEqual({error, out_of_range}, erx_blk_write:read_segments(16, 1, ?MAX, 16)),
+     ?_assertEqual({error, bad_count}, erx_blk_write:read_segments(0, 0, ?MAX, 16))].
 
 write_segments_test_() ->
     Data = binary:copy(<<"w">>, ?SECTOR),
     [?_assertEqual({ok, [{out, <<1:32/little, 0:32/little, 7:64/little>>}, {out, Data}, {in, 1}]},
-                   erx_blk_write:write_segments(7, Data, 16)),
-     ?_assertEqual({error, out_of_range}, erx_blk_write:write_segments(16, Data, 16)),
-     ?_assertEqual({error, bad_count}, erx_blk_write:write_segments(0, <<>>, 16)),
-     ?_assertEqual({error, bad_count}, erx_blk_write:write_segments(0, <<0>>, 16)),
-     ?_assertEqual({error, bad_count}, erx_blk_write:write_segments(0, [Data], 16)),
+                   erx_blk_write:write_segments(7, Data, ?MAX, 16)),
+     ?_assertEqual({error, out_of_range}, erx_blk_write:write_segments(16, Data, ?MAX, 16)),
+     ?_assertEqual({error, bad_count}, erx_blk_write:write_segments(0, <<>>, ?MAX, 16)),
+     ?_assertEqual({error, bad_count}, erx_blk_write:write_segments(0, <<0>>, ?MAX, 16)),
+     ?_assertEqual({error, bad_count}, erx_blk_write:write_segments(0, [Data], ?MAX, 16)),
      ?_assertEqual({error, bad_count},
-                   erx_blk_write:write_segments(0, binary:copy(Data, erx_blk_request:max_sectors() + 1), 1 bsl 20))].
+                   erx_blk_write:write_segments(0, binary:copy(Data, ?MAX + 1), ?MAX, 1 bsl 20))].
 
 decode_read_test_() ->
     Data = binary:copy(<<"r">>, 2 * ?SECTOR),

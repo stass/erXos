@@ -8,9 +8,8 @@ require_relative '../bench_suite'
 # docs/todo-performance.md, the SD controller's programmed I/O): sequential reads and
 # writes and random reads and writes through the data partition's window, one request
 # outstanding, at 1, 8, 16 and 32 sectors a request, on the last SCRATCH sectors of the
-# partition: 16 is the SD controller's largest request (erx_blk_sd_host:max_sectors/0),
-# where the guest reports the 32-sector cells unsupported, as it does any size above the
-# transport's max_sectors. bench/erx_blk_bench.erl is the guest and Erx::BlkBench the
+# partition. The guest reports a cell above the transport's max_sectors unsupported (on
+# the SD controller, erx_blk_sd_host:max_sectors/1 of its record's DMA memory). bench/erx_blk_bench.erl is the guest and Erx::BlkBench the
 # harness. A sequential sample is REQUESTS requests in order, so its throughput is the sample's
 # bytes over its ticks; a random sample is one request, so its rate is one over its
 # ticks. Every write puts back what an untimed read of its sectors took, so the run

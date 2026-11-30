@@ -15,10 +15,12 @@
 -include("generated/erx_abi.hrl").
 
 -define(W, erx_blk_write).
-%% The SD transport's request limit, which erx_blk_sd_host:max_sectors/0 derives from its
-%% issue allowance (pinned by erx_blk_sd_host_tests).
--define(SD_MAX_SECTORS, (erx_blk_sd_host:max_sectors())).
+%% The SD transport's request limit, which erx_blk_sd_host:max_sectors/1 derives from the
+%% record's 1 MiB of DMA memory (pinned by erx_blk_sd_host_tests).
+-define(SD_MAX_SECTORS, (erx_blk_sd_host:max_sectors(1 bsl 20))).
 -define(BLOCK_CARD, #{addressing => block, sectors => 64, rca => 16#1234}).
+%% A card that holds the largest request.
+-define(LARGE_CARD, #{addressing => block, sectors => 2048, rca => 16#1234}).
 -define(BYTE_CARD, #{addressing => byte, sectors => 64, rca => 16#1234}).
 %% Command half: index << 8 | flags, placed in the word's upper half.
 -define(CMD(Index, Flags), (((Index bsl 8) bor Flags) bsl 16)).
@@ -90,33 +92,33 @@ argument_test_() ->
                              {49, {cmd, 49, ?EXT(261), {write, <<1, 0:4080, 1>>}}}]]].
 
 read_test_() ->
-    {ok, One} = ?W:sd_read_command(5, 1, ?BLOCK_CARD),
-    {ok, Three} = ?W:sd_read_command(5, 3, ?BLOCK_CARD),
-    {ok, Bytes} = ?W:sd_read_command(5, 1, ?BYTE_CARD),
+    {ok, One} = ?W:sd_read_command(5, 1, ?SD_MAX_SECTORS, ?BLOCK_CARD),
+    {ok, Three} = ?W:sd_read_command(5, 3, ?SD_MAX_SECTORS, ?BLOCK_CARD),
+    {ok, Bytes} = ?W:sd_read_command(5, 1, ?SD_MAX_SECTORS, ?BYTE_CARD),
     [?_assertEqual(#{argument => 5, word => ?CMD(17, ?R48 bor ?DATA) bor 16#12,
                      blksizecnt => (1 bsl 16) bor 512, dat => true}, One),
      %% More than one block: multiple and Auto CMD12 as well.
      ?_assertEqual(#{argument => 5, word => ?CMD(18, ?R48 bor ?DATA) bor 16#36,
                      blksizecnt => (3 bsl 16) bor 512, dat => true}, Three),
      ?_assertEqual(5 * 512, maps:get(argument, Bytes)),
-     ?_assertEqual({error, bad_count}, ?W:sd_read_command(0, 0, ?BLOCK_CARD)),
-     ?_assertEqual({error, bad_count}, ?W:sd_read_command(0, ?SD_MAX_SECTORS + 1, ?BLOCK_CARD)),
-     ?_assertEqual({error, out_of_range}, ?W:sd_read_command(62, 3, ?BLOCK_CARD)),
-     ?_assertEqual({error, out_of_range}, ?W:sd_read_command(-1, 1, ?BLOCK_CARD)),
-     ?_assertMatch({ok, _}, ?W:sd_read_command(61, 3, ?BLOCK_CARD)),
-     ?_assertMatch({ok, _}, ?W:sd_read_command(0, ?SD_MAX_SECTORS, ?BLOCK_CARD))].
+     ?_assertEqual({error, bad_count}, ?W:sd_read_command(0, 0, ?SD_MAX_SECTORS, ?BLOCK_CARD)),
+     ?_assertEqual({error, bad_count}, ?W:sd_read_command(0, ?SD_MAX_SECTORS + 1, ?SD_MAX_SECTORS, ?BLOCK_CARD)),
+     ?_assertEqual({error, out_of_range}, ?W:sd_read_command(62, 3, ?SD_MAX_SECTORS, ?BLOCK_CARD)),
+     ?_assertEqual({error, out_of_range}, ?W:sd_read_command(-1, 1, ?SD_MAX_SECTORS, ?BLOCK_CARD)),
+     ?_assertMatch({ok, _}, ?W:sd_read_command(61, 3, ?SD_MAX_SECTORS, ?BLOCK_CARD)),
+     ?_assertMatch({ok, _}, ?W:sd_read_command(0, ?SD_MAX_SECTORS, ?SD_MAX_SECTORS, ?LARGE_CARD))].
 
 write_test_() ->
-    {ok, One} = ?W:sd_write_command(5, <<0:4096>>, ?BYTE_CARD),
-    {ok, Two} = ?W:sd_write_command(5, <<0:8192>>, ?BLOCK_CARD),
+    {ok, One} = ?W:sd_write_command(5, <<0:4096>>, ?SD_MAX_SECTORS, ?BYTE_CARD),
+    {ok, Two} = ?W:sd_write_command(5, <<0:8192>>, ?SD_MAX_SECTORS, ?BLOCK_CARD),
     [?_assertEqual(#{argument => 5 * 512, word => ?CMD(24, ?R48 bor ?DATA) bor 16#02,
                      blksizecnt => (1 bsl 16) bor 512, dat => true}, One),
      ?_assertEqual(#{argument => 5, word => ?CMD(25, ?R48 bor ?DATA) bor 16#26,
                      blksizecnt => (2 bsl 16) bor 512, dat => true}, Two),
-     ?_assertEqual({error, bad_count}, ?W:sd_write_command(0, <<>>, ?BLOCK_CARD)),
-     ?_assertEqual({error, bad_count}, ?W:sd_write_command(0, <<0:4104>>, ?BLOCK_CARD)),
-     ?_assertEqual({error, bad_count}, ?W:sd_write_command(0, not_binary, ?BLOCK_CARD)),
-     ?_assertEqual({error, out_of_range}, ?W:sd_write_command(64, <<0:4096>>, ?BLOCK_CARD))].
+     ?_assertEqual({error, bad_count}, ?W:sd_write_command(0, <<>>, ?SD_MAX_SECTORS, ?BLOCK_CARD)),
+     ?_assertEqual({error, bad_count}, ?W:sd_write_command(0, <<0:4104>>, ?SD_MAX_SECTORS, ?BLOCK_CARD)),
+     ?_assertEqual({error, bad_count}, ?W:sd_write_command(0, not_binary, ?SD_MAX_SECTORS, ?BLOCK_CARD)),
+     ?_assertEqual({error, out_of_range}, ?W:sd_write_command(64, <<0:4096>>, ?SD_MAX_SECTORS, ?BLOCK_CARD))].
 
 status_test() ->
     ?assertEqual({ok, #{argument => 16#12340000, word => ?CMD(13, ?R48), blksizecnt => none, dat => false}},
@@ -125,8 +127,8 @@ status_test() ->
 %% No word the builders make enables DMA, bit 0 of the transfer mode.
 no_dma_test() ->
     Words = [maps:get(word, C) || {ok, C} <- [?W:sd_command({acmd, 51, 0, {read, 8}}),
-                                              ?W:sd_read_command(0, 4, ?BLOCK_CARD),
-                                              ?W:sd_write_command(0, <<0:8192>>, ?BLOCK_CARD),
+                                              ?W:sd_read_command(0, 4, ?SD_MAX_SECTORS, ?BLOCK_CARD),
+                                              ?W:sd_write_command(0, <<0:8192>>, ?SD_MAX_SECTORS, ?BLOCK_CARD),
                                               ?W:sd_status_command(?BLOCK_CARD)]],
     ?assertEqual(4, length(Words)),
     ?assertEqual([], [W || W <- Words, W band 1 =/= 0]).
