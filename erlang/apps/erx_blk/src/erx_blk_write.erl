@@ -223,19 +223,20 @@ sd_table({acmd, 51}) -> {ok, r1, {read, 8}};
 sd_table(_Command) -> refused.
 
 %% CMD16 sets the block length to 512 and nothing else (Physical Layer 4.3.2,
-%% p.52). CMD49 makes only the cache rule's two writes of the Performance
+%% p.52). CMD49 makes only the cache rule's writes of the Performance
 %% Enhancement register set (Physical Layer 5.7.2.2, p.249; Table 5-30,
 %% p.268-269): one byte (length field 0), memory space (MIO clear), no mask,
 %% Flush Cache (byte 261 of the page) set to 1 or Cache Enable (byte 260)
-%% set to 0, the rest of the block zero. So no step can turn the card's
-%% cache on.
+%% set to 0 or 1, the rest of the block zero. Whether the cache goes on is
+%% erx_blk_sd_card's decision, from the option and what the card reports.
 sd_argument({cmd, 16}, Arg, none) ->
     Arg =:= ?SD_BLOCK;
 sd_argument({cmd, 49}, Arg, {write, <<Value, Rest/binary>>}) ->
     Offset = (Arg bsr ?SD_EXT_ADDRESS_SHIFT) band (?SD_BLOCK - 1),
     Arg band (?SD_EXT_MIO bor ?SD_EXT_MASK_WRITE bor ?SD_EXT_LENGTH) =:= 0
         andalso Rest =:= <<0:((?SD_BLOCK - 1) * 8)>>
-        andalso ({Offset, Value} =:= {?SD_PE_FLUSH_CACHE, 1} orelse {Offset, Value} =:= {?SD_PE_CACHE_ENABLE, 0});
+        andalso lists:member({Offset, Value}, [{?SD_PE_FLUSH_CACHE, 1}, {?SD_PE_CACHE_ENABLE, 0},
+                                               {?SD_PE_CACHE_ENABLE, 1}]);
 sd_argument(_Command, _Arg, _Data) ->
     true.
 

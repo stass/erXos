@@ -10,8 +10,10 @@ performs the actions and hands back the events, and the module is tested and
 fuzzed on the host (test/erlang/erx_blk_sd_card_tests.erl and
 erx_blk_sd_fuzz.erl).
 
-Identification is start/0 and then step/2 until an action says the card is
-identified or refused. Every event is one of:
+Identification is start/1 and then step/2 until an action says the card is
+identified or refused. start/1 takes the cache option: whether the card's
+cache is wanted on, which the device process reads from erx_blk's `sd_cache`
+setting. Every event is one of:
 
 * `{response, none}` for CMD0, which has no response;
 * `{response, Word}` with the 32-bit response word for R1, R3, R6 and R7;
@@ -41,7 +43,7 @@ disagrees with itself refuses the card with a reason built from fixed atoms
 and the card's integers, never an atom made from its data.
 """.
 
--export([start/0, step/2, phase/1]).
+-export([start/1, step/2, phase/1, flush_step/1, poll_step/1]).
 -export([r1/1, r1_errors/1, r2/1, r3/1, r6/1, r7/1, csd/1, admit/2, scr/1,
          sd_status/1, general_information/1, performance_enhancement/1]).
 -export([r1_error_mask/0]).
@@ -91,7 +93,7 @@ and the card's integers, never an atom made from its data.
                | send_csd | select | blocklen | app_scr | scr | app_bus | bus
                | app_status | sd_status | gi_page0 | gi_page1 | pe_read
                | flush_write | flush_poll | disable_write | disable_check
-               | finished.
+               | enable_write | enable_check | finished.
 -type step() :: {cmd | acmd, 0..63, 0..16#FFFFFFFF}
               | {cmd | acmd, 0..63, 0..16#FFFFFFFF, {read, pos_integer()}}
               | {cmd, 49, 0..16#FFFFFFFF, {write, binary()}}.
@@ -101,7 +103,14 @@ and the card's integers, never an atom made from its data.
 -type card() :: #{addressing := byte | block, sectors := pos_integer(),
                   rca := 1..16#FFFF, ocr := 0..16#FFFFFFFF,
                   cid := non_neg_integer(), csd := csd(),
-                  cmd8 := echoed | timeout, cache := absent | off | flushed}.
+                  cmd8 := echoed | timeout, cache := cache(),
+                  pe := none | {0..15, 0..16#1FFFF}}.
+%% The cache as the start left it: absent, a card without one; off, found off and
+%% left off; flushed, found on, flushed and turned off; flush_timeout, found on
+%% with a flush that did not finish within its bound, and turned off unflushed;
+%% on, turned on, or found on and flushed and kept on, only when wanted and
+%% reported by both the SD status and the register set.
+-type cache() :: absent | off | flushed | flush_timeout | on.
 -type action() :: {issue, step()} | {reset, cmd | dat} | {wait, pos_integer()}
                 | {bus_width, 4} | {clock, pos_integer()}
                 | {identified, card()} | {refuse, reason()}.
@@ -113,7 +122,8 @@ and the card's integers, never an atom made from its data.
 %% which the second must repeat; extension_registers is the SCR's CMD48 and
 %% CMD49 bit, which the cache rule reads; illegal_ok is set by a CMD8 timeout and
 %% excuses the illegal-command bit of the one R1 after it, CMD55's
-%% (Physical Layer 4.6.1, p.95).
+%% (Physical Layer 4.6.1, p.95). wanted is the cache option; flush_timeout
+%% records that the start's flush of a cache found on did not finish.
 -record(id, {phase = go_idle_1 :: phase(),
              cmd8 :: undefined | echoed | timeout,
              illegal_ok = false :: boolean(),
@@ -126,15 +136,20 @@ and the card's integers, never an atom made from its data.
              gi_page0 = <<>> :: binary(),
              pe :: undefined | {0..15, 0..16#1FFFF},
              extension_registers = false :: boolean(),
-             polls = 0 :: non_neg_integer()}).
+             polls = 0 :: non_neg_integer(),
+             wanted = false :: boolean(),
+             flush_timeout = false :: boolean()}).
 -opaque state() :: #id{}.
 
 %%% Identification
 
--doc "The first state and actions of identification: CMD0.".
--spec start() -> {state(), [action()]}.
-start() ->
-    {#id{}, [{issue, cmd(0, 0)}]}.
+-doc """
+The first state and actions of identification: CMD0. `cache` is the option,
+whether the card's cache is wanted on.
+""".
+-spec start(#{cache := boolean()}) -> {state(), [action()]}.
+start(#{cache := Wanted}) when is_boolean(Wanted) ->
+    {#id{wanted = Wanted}, [{issue, cmd(0, 0)}]}.
 
 -doc "The phase identification is in, which a refusal and the log name.".
 -spec phase(state()) -> phase().
@@ -249,18 +264,28 @@ answer(#id{phase = gi_page1, gi_page0 = Page0} = S, {data, R1, Bytes}) when is_b
     with_r1(S, R1, fun(S1) -> performance_function(S1, <<Page0/binary, Bytes/binary>>) end);
 answer(#id{phase = pe_read} = S, {data, R1, Bytes}) ->
     with_pe(S, R1, Bytes,
-            fun(S1, #{cache_enable := false}) -> identified(S1, off);
-               (S1, #{cache_enable := true}) ->
-                    issue(S1, flush_write, [], pe_write(S1, ?PE_FLUSH_CACHE, 1))
+            fun(S1, #{cache_enable := true}) ->
+                    issue(S1, flush_write, [], pe_write(S1, ?PE_FLUSH_CACHE, 1));
+               (S1, Pe) ->
+                    case wanted(S1, Pe) of
+                        true -> issue(S1, enable_write, [], pe_write(S1, ?PE_CACHE_ENABLE, 1));
+                        false -> identified(S1, off)
+                    end
             end);
 answer(#id{phase = flush_write} = S, {response, R1}) ->
     with_r1(S, R1, fun(S1) -> issue(S1#id{polls = 1}, flush_poll, [], pe_read(S1)) end);
 answer(#id{phase = flush_poll} = S, {data, R1, Bytes}) ->
     with_pe(S, R1, Bytes,
-            fun(S1, #{flush := false}) ->
-                    issue(S1, disable_write, [], pe_write(S1, ?PE_CACHE_ENABLE, 0));
-               (#id{polls = Polls} = S1, #{flush := true}) when Polls >= ?FLUSH_POLLS ->
+            fun(S1, #{flush := false} = Pe) ->
+                    case wanted(S1, Pe) of
+                        true -> identified(S1, on);
+                        false -> issue(S1, disable_write, [], pe_write(S1, ?PE_CACHE_ENABLE, 0))
+                    end;
+               (#id{polls = Polls, wanted = false} = S1, #{flush := true}) when Polls >= ?FLUSH_POLLS ->
                     refuse(S1, {flush_timeout, Polls});
+               (#id{polls = Polls} = S1, #{flush := true}) when Polls >= ?FLUSH_POLLS ->
+                    issue(S1#id{flush_timeout = true}, disable_write, [],
+                          pe_write(S1, ?PE_CACHE_ENABLE, 0));
                (#id{polls = Polls} = S1, #{flush := true}) ->
                     issue(S1#id{polls = Polls + 1}, flush_poll, [{wait, ?FLUSH_WAIT_MS}],
                           pe_read(S1))
@@ -269,8 +294,17 @@ answer(#id{phase = disable_write} = S, {response, R1}) ->
     with_r1(S, R1, fun(S1) -> issue(S1, disable_check, [], pe_read(S1)) end);
 answer(#id{phase = disable_check} = S, {data, R1, Bytes}) ->
     with_pe(S, R1, Bytes,
-            fun(S1, #{cache_enable := false}) -> identified(S1, flushed);
+            fun(#id{flush_timeout = true} = S1, #{cache_enable := false}) ->
+                    identified(S1, flush_timeout);
+               (S1, #{cache_enable := false}) -> identified(S1, flushed);
                (S1, #{cache_enable := true}) -> refuse(S1, cache_still_enabled)
+            end);
+answer(#id{phase = enable_write} = S, {response, R1}) ->
+    with_r1(S, R1, fun(S1) -> issue(S1, enable_check, [], pe_read(S1)) end);
+answer(#id{phase = enable_check} = S, {data, R1, Bytes}) ->
+    with_pe(S, R1, Bytes,
+            fun(S1, #{cache_enable := true}) -> identified(S1, on);
+               (S1, #{cache_enable := false}) -> identified(S1, off)
             end);
 answer(#id{} = S, Event) ->
     refuse(S, {unexpected, shape(Event)}).
@@ -306,7 +340,7 @@ op_init(#id{tries = Tries} = S, {ok, #{ready := false}}) ->
 op_init(S, {error, _}) ->
     refuse(S, malformed_r3).
 
-%% The cache rule: no cache goes on, a cache needs CMD48 and CMD49.
+%% The cache rule: a cache needs CMD48 and CMD49, and goes on only as wanted/2 says.
 cache(S, {ok, #{cache := false}}) ->
     identified(S, absent);
 cache(#id{extension_registers = false} = S, {ok, #{cache := true}}) ->
@@ -334,6 +368,12 @@ performance_function(S, Bytes) ->
         {error, Why} -> refuse(S, {general_information, Why})
     end.
 
+%% The cache goes on only when the option asks for it and the register set reports
+%% it; the SD status's bit 330 has already been read on the way here. A flush at
+%% this start that does not finish never reaches here: it goes to disable_write.
+wanted(#id{wanted = Wanted}, #{cache_support := Support}) ->
+    Wanted andalso Support.
+
 with_pe(S, R1, Bytes, Next) ->
     with_r1(S, R1, fun(S1) ->
                            case performance_enhancement(Bytes) of
@@ -357,7 +397,9 @@ with_r1(#id{illegal_ok = Excused} = S, R1, Next) ->
     end.
 
 identified(#id{fit = Fit, rca = Rca, ocr = Ocr, cid = Cid, csd = Csd, cmd8 = Cmd8} = S, Cache) ->
-    Card = Fit#{rca => Rca, ocr => Ocr, cid => Cid, csd => Csd, cmd8 => Cmd8, cache => Cache},
+    Pe = case S#id.pe of undefined -> none; Set -> Set end,
+    Card = Fit#{rca => Rca, ocr => Ocr, cid => Cid, csd => Csd, cmd8 => Cmd8, cache => Cache,
+                pe => Pe},
     {S#id{phase = finished}, [{identified, Card}]}.
 
 refuse(#id{phase = Phase} = S, Detail) ->
@@ -385,8 +427,25 @@ extension_read(Fno, Address) ->
 pe_read(#id{pe = {Fno, Start}}) ->
     extension_read(Fno, Start).
 
+-doc """
+The runtime flush of a card whose cache is on: Flush Cache written with CMD49
+(Physical Layer 5.7.2.2, p.249), and the register set read back with CMD48
+until the card clears the bit (poll_step/1).
+""".
+-spec flush_step(card()) -> step().
+flush_step(#{cache := on, pe := {_, _} = Pe}) ->
+    extension_write(Pe, ?PE_FLUSH_CACHE, 1).
+
+-doc "The read of the register set that polls a runtime flush (flush_step/1).".
+-spec poll_step(card()) -> step().
+poll_step(#{cache := on, pe := {Fno, Start}}) ->
+    extension_read(Fno, Start).
+
+pe_write(#id{pe = Pe}, Offset, Value) ->
+    extension_write(Pe, Offset, Value).
+
 %% One byte written at the top of the 512-byte block; the rest is ignored.
-pe_write(#id{pe = {Fno, Start}}, Offset, Value) ->
+extension_write({Fno, Start}, Offset, Value) ->
     {cmd, 49, extension_arg(Fno, Start + Offset, 1),
      {write, <<Value, 0:((?BLOCK - 1) * 8)>>}}.
 

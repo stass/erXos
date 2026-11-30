@@ -110,6 +110,14 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
+* [Medium] erx_blk_sd, the SD cache option: with `-erx_blk sd_cache true`, a start whose
+  flush of a cache found on does not finish turns the cache off unflushed and drives the
+  card (docs/design-storage.md, *The cache option*). No source read says what a card does
+  with a cache turned off mid-flush; if it later writes stale cached data over newer
+  writes, data a flush answered `ok` is lost. Settled by a test on a card whose flush never
+  completes; until then the option stays off by default. With the option off such a card
+  is refused.
+
 * **[Low] pcie, the bus numbers of a root-bus bridge the walk does not number** (`erx_pcie_walk`).
   Every type-1 header on the root bus the walk does not number, whatever its outcome, is
   quieted, so it forwards no memory, I/O or DMA, but keeps the secondary and subordinate

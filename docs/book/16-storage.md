@@ -881,8 +881,9 @@ survives a power cycle. Moving data by DMA through the controller's
 descriptor tables is designed and not built, and so is the discard
 that tells the card a range is free: an erase of at most one
 allocation unit, which the driver builds, like every write, after the
-trial check. The card's own write cache stays off until the measurement
-on the Pi's card shows it pays.
+trial check. The card's own write cache is an option of the storage
+domain, off until the measurement on the Pi's card shows it pays; with
+it on, a flush answers only once the card reports its cache written.
 
 ## 16.6 Updates through two slots
 

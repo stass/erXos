@@ -22,12 +22,15 @@ at, or step/2 for an event that carries its time. Its events:
 * `buffer_read_ready` and `buffer_write_ready`;
 * `{transfer_complete, AutoR1}`, with `resp3`, where the controller leaves
   Auto CMD12's R1 (Host Controller p.48), read at that event;
-* `{error, Name}`, an error bit of decode/1.
+* `{error, Name}`, an error bit of decode/1;
+* `{polled, Block}`, a cache flush's poll: the 512 bytes of the Performance
+  Enhancement register set just read, which this core parses.
 
 Its actions: `{issue, transfer}`, the request's own CMD17, CMD18, CMD24 or
-CMD25, which erx_blk_write builds; `{issue, status}`, CMD13, which
-erx_blk_write builds too;
-`read_block`, 128 words from `data`; `{write_block, Index}`, the request's
+CMD25, or a cache flush's CMD49, which erx_blk_write builds; `{issue, status}`,
+CMD13, and `{issue, poll}`, a cache flush's CMD48, which erx_blk_write builds too;
+`read_block`, 128 words from `data`; `read_poll`, a poll's 128 words from
+`data`, handed back as `{polled, Block}`; `{write_block, Index}`, the request's
 block Index into `data`; and at the end exactly one of `{answer, ok}`,
 `{answer, {error, {device, deadline}}}` for a request whose allowance no
 longer ends within blk_answer_ms of its acceptance, never issued, or
@@ -37,7 +40,7 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 -export([decode/1, ack_mask/0, enable_mask/0, signalling/1, divider/2]).
 -export([inhibited/2, dat0_high/1, base_clock/2, version/1]).
 -export([command/1, command_step/2, awaited/1]).
--export([new/1, step/2, step/3, phase/1, deadline/1]).
+-export([new/1, step/2, step/3, phase/1, deadline/1, dirty/2, flush_kind/1]).
 -export([max_sectors/1]).
 
 -export_type([event/0, interrupt_event/0, transfer/0, request/0, action/0, command/0, command_action/0]).
@@ -67,24 +70,32 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
                          | buffer_read_ready | {error, error_name()}.
 -type event() :: {start, integer()} | {tick, integer()}
                | {command_complete, term()} | {transfer_complete, term()}
-               | buffer_read_ready | buffer_write_ready | {error, error_name()}.
+               | buffer_read_ready | buffer_write_ready | {error, error_name()}
+               | {polled, binary()}.
+%% A flush carries the card's cache as the start left it and whether a write was issued
+%% since the last flush answered ok (dirty/2).
 -type request() :: #{op := read | write, sector := non_neg_integer(),
                      count := pos_integer(), capacity := pos_integer(),
                      accepted := integer()}
-                 | #{op := flush, accepted := integer()}.
--type action() :: {issue, transfer | status} | read_block
+                 | #{op := flush, accepted := integer(), cache := on | off, dirty := boolean()}.
+-type action() :: {issue, transfer | status | poll} | read_block | read_poll
                 | {write_block, non_neg_integer()} | {answer, ok}
                 | {answer, {error, {device, deadline}}} | {fail, term()}.
--type phase() :: waiting | command | data | status | done.
+-type phase() :: waiting | command | data | status | flush_write | flush_block
+               | flush_poll | flush_read | done.
 
-%% One request: moved counts the blocks through `data` so far.
+%% One request: moved counts the blocks through `data` so far. flush is what a flush
+%% does once issued (kind_of/1); polled is a cache flush's last poll: none before its
+%% block, reading while the block is read, then whether the card still flushes.
 -record(transfer, {phase = waiting :: phase(),
                    op :: read | write | flush,
                    count = 0 :: non_neg_integer(),
                    last = false :: boolean(),
                    accepted :: integer(),
                    issue_by :: integer(),
-                   moved = 0 :: non_neg_integer()}).
+                   moved = 0 :: non_neg_integer(),
+                   flush = status :: clean | status | cache,
+                   polled = none :: none | reading | boolean()}).
 -opaque transfer() :: #transfer{}.
 
 %% One identification command's wait (command/1): whether command complete, the response,
@@ -403,12 +414,18 @@ page_round(Bytes) -> (Bytes + ?ERX_PAGE_SIZE - 1) div ?ERX_PAGE_SIZE * ?ERX_PAGE
 -doc """
 A request accepted at `accepted`, not yet issued. last records whether it
 ends at the card's last sector, which only a multi-block read may report as
-out of range (Physical Layer 4.3.3, p.52). A flush moves no block: it is
-CMD13 alone, issued as the status phase.
+out of range (Physical Layer 4.3.3, p.52). A flush with nothing written since
+the last is answered at once; otherwise, with the cache off it moves no block
+and is CMD13 alone, issued as the status phase; with the cache on it writes
+Flush Cache with CMD49's one block and reads the register set with CMD48 until
+the card clears the bit.
 """.
 -spec new(request()) -> transfer().
 new(#{op := flush, accepted := Accepted} = Request) ->
-    #transfer{op = flush, accepted = Accepted, issue_by = issue_by(Request)};
+    Kind = kind_of(Request),
+    Count = case Kind of cache -> 1; _NoBlock -> 0 end,
+    #transfer{op = flush, count = Count, accepted = Accepted, issue_by = issue_by(Request),
+              flush = Kind};
 new(#{op := Op, sector := Sector, count := Count, capacity := Capacity,
       accepted := Accepted} = Request) when Op =:= read; Op =:= write ->
     #transfer{op = Op, count = Count, last = Sector + Count =:= Capacity, accepted = Accepted,
@@ -428,6 +445,18 @@ back `{tick, Now}` when it fires.
 deadline(#transfer{phase = waiting, issue_by = IssueBy}) -> IssueBy;
 deadline(#transfer{phase = done}) -> none;
 deadline(#transfer{accepted = Accepted}) -> erx_blk_request:answer_by(Accepted).
+
+-doc """
+Whether the card may hold writes no flush has made durable, after Event: a
+request that is neither a read nor a flush marks it as it is offered to
+issue, and only a flush answered `ok` clears it.
+new/1 answers the flush of a clean card with no command, so nothing but that
+answer may leave it clean.
+""".
+-spec dirty(boolean(), {issued, atom()} | {answered, atom(), term()}) -> boolean().
+dirty(_Dirty, {issued, Op}) when Op =/= read, Op =/= flush -> true;
+dirty(_Dirty, {answered, flush, ok}) -> false;
+dirty(Dirty, _Event) -> Dirty.
 
 -doc "The phase a transfer is in, which a failure's log line names.".
 -spec phase(transfer()) -> phase().
@@ -460,8 +489,12 @@ step(#transfer{phase = done} = T, _Event) ->
 step(#transfer{phase = waiting, issue_by = IssueBy} = T, {Offer, Now})
   when (Offer =:= start orelse Offer =:= tick), is_integer(Now), Now >= IssueBy ->
     finish(T, {answer, {error, {device, deadline}}});
-step(#transfer{phase = waiting, op = flush} = T, {start, Now}) when is_integer(Now) ->
+step(#transfer{phase = waiting, op = flush, flush = clean} = T, {start, Now}) when is_integer(Now) ->
+    finish(T, {answer, ok});
+step(#transfer{phase = waiting, op = flush, flush = status} = T, {start, Now}) when is_integer(Now) ->
     {T#transfer{phase = status}, [{issue, status}]};
+step(#transfer{phase = waiting, op = flush, flush = cache} = T, {start, Now}) when is_integer(Now) ->
+    {T#transfer{phase = flush_write}, [{issue, transfer}]};
 step(#transfer{phase = waiting} = T, {start, Now}) when is_integer(Now) ->
     {T#transfer{phase = command}, [{issue, transfer}]};
 step(#transfer{phase = waiting} = T, _Event) ->
@@ -503,8 +536,49 @@ issued(#transfer{phase = status} = T, {command_complete, R1}) ->
         true -> finish(T, {answer, ok});
         false -> finish(T, {fail, {not_ready, word(R1)}})
     end;
+%% A cache flush: CMD49's R1, its one block, its transfer complete once the card's busy
+%% ends; then CMD48 polls, each an R1, a block and transfer complete, until a block reads
+%% Flush Cache clear (Physical Layer 4.17, p.179; Table 5-30, p.268-269).
+issued(#transfer{phase = Phase} = T, {command_complete, R1}) when Phase =:= flush_write;
+                                                                Phase =:= flush_poll ->
+    case r1_errors(R1) of
+        0 when Phase =:= flush_write -> {T#transfer{phase = flush_block}, []};
+        0 -> {T#transfer{phase = flush_read, polled = none}, []};
+        _ -> finish(T, {fail, {r1, word(R1)}})
+    end;
+issued(#transfer{phase = flush_block, moved = 0} = T, buffer_write_ready) ->
+    {T#transfer{moved = 1}, [{write_block, 0}]};
+issued(#transfer{phase = flush_block, moved = 1} = T, {transfer_complete, _AutoR1}) ->
+    {T#transfer{phase = flush_poll}, [{issue, poll}]};
+issued(#transfer{phase = flush_read, polled = none} = T, buffer_read_ready) ->
+    {T#transfer{polled = reading}, [read_poll]};
+issued(#transfer{phase = flush_read, polled = reading} = T, {polled, Block}) ->
+    case erx_blk_sd_card:performance_enhancement(Block) of
+        {ok, #{flush := Flushing}} -> {T#transfer{polled = Flushing}, []};
+        {error, malformed} -> finish(T, {fail, {poll, malformed}})
+    end;
+issued(#transfer{phase = flush_read, polled = false} = T, {transfer_complete, _AutoR1}) ->
+    finish(T, {answer, ok});
+issued(#transfer{phase = flush_read, polled = true} = T, {transfer_complete, _AutoR1}) ->
+    {T#transfer{phase = flush_poll}, [{issue, poll}]};
 issued(#transfer{phase = Phase} = T, Event) ->
     finish(T, {fail, {unexpected, Phase, event_name(Event)}}).
+
+-doc """
+What a flush transfer does once issued, fixed by new/1: `clean` answers with no
+command, `status` is CMD13 alone, `cache` is Flush Cache and its polls; `none`
+for a read or a write. The device process asks it which flushes to log.
+""".
+-spec flush_kind(transfer()) -> clean | status | cache | none.
+flush_kind(#transfer{op = flush, flush = Kind}) -> Kind;
+flush_kind(#transfer{}) -> none.
+
+%% What a flush request does once issued: nothing for a card with no write since the
+%% last flush answered ok, CMD13 alone with the cache off, Flush Cache and its polls with
+%% it on.
+kind_of(#{dirty := false}) -> clean;
+kind_of(#{cache := off, dirty := true}) -> status;
+kind_of(#{cache := on, dirty := true}) -> cache.
 
 %% Auto CMD12 ends only a transfer of more than one block; on a CMD18 that
 %% ends at the card's last sector its out of range alone is not an error.

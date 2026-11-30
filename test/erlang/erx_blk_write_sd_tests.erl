@@ -73,16 +73,16 @@ refused_steps_test_() ->
                  {cmd, 0, -1}, {cmd, 0, 1 bsl 32}, {cmd, 0, foo}, {bad, 0, 0}, {cmd, foo, 0},
                  {cmd, 0}, nonsense]].
 
-%% CMD16 and CMD49 take only the arguments that keep the card's cache off and its block
-%% length 512.
+%% CMD16 takes only a block length of 512, and CMD49 only the cache rule's three writes.
 argument_test_() ->
     [?_assertMatch({ok, _}, ?W:sd_command({cmd, 16, 512})),
      ?_assertMatch({ok, _}, ?W:sd_command(?FLUSH_WRITE)),
-     ?_assertMatch({ok, _}, ?W:sd_command(?DISABLE_WRITE))
+     ?_assertMatch({ok, _}, ?W:sd_command(?DISABLE_WRITE)),
+     ?_assertMatch({ok, _}, ?W:sd_command({cmd, 49, ?EXT(260), {write, <<1, 0:4088>>}}))
      | [?_assertEqual({error, {sd_refused, {argument, cmd, Index}}}, ?W:sd_command(Step))
         || {Index, Step} <- [{16, {cmd, 16, 0}}, {16, {cmd, 16, 1024}},
-                             %% Cache Enable to 1, Flush Cache to 0, another byte.
-                             {49, {cmd, 49, ?EXT(260), {write, <<1, 0:4088>>}}},
+                             %% Cache Enable to 2, Flush Cache to 0, another byte.
+                             {49, {cmd, 49, ?EXT(260), {write, <<2, 0:4088>>}}},
                              {49, {cmd, 49, ?EXT(261), {write, <<0, 0:4088>>}}},
                              {49, {cmd, 49, ?EXT(262), {write, <<1, 0:4088>>}}},
                              %% Two bytes, the mask-write bit, I/O space, a dirty block.

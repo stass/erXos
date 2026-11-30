@@ -314,7 +314,7 @@ interrupt() ->
 %% Random answers, good-looking and malformed, until identification ends;
 %% it must end with one terminal action within the bound or keep asking.
 identification() ->
-    {S, Actions} = ?C:start(),
+    {S, Actions} = ?C:start(#{cache => rand:uniform(2) =:= 1}),
     walk_identification(Actions, S, 60).
 
 walk_identification(Actions, S, Left) ->
@@ -374,14 +374,18 @@ command_actions(Actions) ->
 %% Random controller events into a transfer: it never raises, every action
 %% has its shape, and it ends with one terminal action.
 transfer() ->
-    T = ?H:new(#{op => lists:nth(rand:uniform(2), [read, write]), sector => rand:uniform(8) - 1,
-                 count => rand:uniform(4), capacity => 12, rca => 7, accepted => 0}),
+    T = case rand:uniform(3) of
+            3 -> ?H:new(#{op => flush, accepted => 0, cache => lists:nth(rand:uniform(2), [on, off]),
+                          dirty => rand:uniform(4) > 1});
+            Op -> ?H:new(#{op => lists:nth(Op, [read, write]), sector => rand:uniform(8) - 1,
+                           count => rand:uniform(4), capacity => 12, rca => 7, accepted => 0})
+        end,
     walk_transfer(T, 40).
 
 walk_transfer(_T, 0) ->
     refused;
 walk_transfer(T, Left) ->
-    Event = case rand:uniform(10) of
+    Event = case rand:uniform(11) of
                 1 -> {start, rand:uniform(12000)};
                 2 -> {tick, rand:uniform(40000)};
                 3 -> {command_complete, word()};
@@ -390,6 +394,7 @@ walk_transfer(T, Left) ->
                 6 -> nonsense;
                 7 -> buffer_write_ready;
                 8 -> buffer_read_ready;
+                9 -> {polled, polled_block()};
                 _ -> {command_complete, 16#900}
             end,
     {T1, Actions} = ?H:step(T, Event),
@@ -400,9 +405,18 @@ walk_transfer(T, Left) ->
         [_] -> refused
     end.
 
+%% A poll's block: the register set with Flush Cache set or clear, or random bytes.
+polled_block() ->
+    case rand:uniform(3) of
+        1 -> rand:bytes(rand:uniform(600) - 1);
+        Flushing -> <<0:(261 * 8), (Flushing - 2), 0:(250 * 8)>>
+    end.
+
 transfer_action({issue, transfer}) -> ok;
 transfer_action({issue, status}) -> ok;
+transfer_action({issue, poll}) -> ok;
 transfer_action(read_block) -> ok;
+transfer_action(read_poll) -> ok;
 transfer_action({write_block, I}) when is_integer(I), I >= 0, I < 4 -> ok;
 transfer_action({answer, ok}) -> ok;
 transfer_action({answer, {error, {device, deadline}}}) -> ok;

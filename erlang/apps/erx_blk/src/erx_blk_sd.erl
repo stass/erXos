@@ -35,6 +35,11 @@ much as the timer, taken through erx_blk_sd_host:step/3 so the deadlines due
 at its time decide first; at most
 64 wait behind it, and more are answered busy. A request the plan builders
 refuse (out_of_range, bad_count) is answered before the device is touched.
+A flush is the card's cache flush when the start left the cache on, under
+erx_blk's `sd_cache` option (design, "The cache option"), and CMD13 alone
+otherwise; one with no write issued since the last flush answered ok issues
+no command. Each cache flush answered ok writes one debug line with its
+time from its issue.
 Any failure the transfer reports answers the request in flight and every
 waiting one `{error, {device, Detail}}`, writes one line and ends the
 process; erx_blk_sup restarts nothing, so the storage domain's restart runs
@@ -72,17 +77,21 @@ dropped when no request is in flight.
 -define(BLOCK_WORDS, 128).
 -define(DEPTH, 12).
 
-%% A request: who asked, what, its plan and when it was accepted.
+%% A request: who asked, what, its plan, when it was accepted and, once offered to
+%% issue, when that was (a cache flush is issued as it is offered).
 -record(job, {from :: gen_server:from(), op :: read | write | flush, sector = 0 :: non_neg_integer(),
-              plan :: erx_blk_write:sd_plan(), accepted :: integer()}).
+              plan :: erx_blk_write:sd_plan(), accepted :: integer(),
+              offered = none :: none | integer()}).
 
 %% dev, irq, card, base and clock are fixed once init/1 returns; regs carries the last
-%% spaced write's time; current is the request in flight with its transfer, the bytes
-%% read so far, one binary each block's FIFO run appends to, and its timer.
+%% spaced write's time; dirty says a write was offered since the last flush answered ok
+%% (erx_blk_sd_host:dirty/2); current is the request in flight with its transfer, the
+%% bytes read so far, one binary each block's FIFO run appends to, and its timer.
 -record(state, {dev :: erx_device:device(), regs :: erx_blk_sd_regs:regs(), irq :: erx_irq_line:handle(),
                 base = 0 :: non_neg_integer(), clock = 0 :: non_neg_integer(),
                 max_sectors :: pos_integer() | undefined,
                 card :: undefined | erx_blk_sd_card:card(),
+                dirty = false :: boolean(),
                 current = none :: none | {#job{}, erx_blk_sd_host:transfer(), binary(), reference() | none},
                 waiting = queue:new() :: queue:queue(#job{})}).
 
@@ -98,9 +107,9 @@ start_link(Spec) ->
 init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, State} ->
-            #{addressing := Addressing, sectors := Sectors} = State#state.card,
-            log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz",
-                [capacity_name(Addressing), Sectors, State#state.clock]),
+            #{addressing := Addressing, sectors := Sectors, cache := Cache} = State#state.card,
+            log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, cache ~s",
+                [capacity_name(Addressing), Sectors, State#state.clock, Cache]),
             {ok, State};
         {error, Reason} ->
             log("the SD card is not driven: ~0P", [Reason, ?DEPTH]),
@@ -138,8 +147,13 @@ start(Spec) ->
         {ok, Clocked} ?= clock(Powered, ?IDENTIFICATION_HZ),
         ok = timer:sleep(?CLOCK_WAIT_MS),
         Enabled = enable(Clocked),
-        identify(Enabled, erx_blk_sd_card:start())
+        identify(Enabled, erx_blk_sd_card:start(#{cache => cache_option()}))
     end.
+
+%% The cache option: erx_blk's sd_cache setting, which the storage domain's start
+%% arguments give as `-erx_blk sd_cache true`; anything else leaves the cache off.
+cache_option() ->
+    application:get_env(erx_blk, sd_cache, false) =:= true.
 
 %% A card still programming holds DAT0 low, and the CMD0 ahead would end its programming;
 %% past 1 s the start goes on and says so.
@@ -339,7 +353,7 @@ handle_call({write, current, Sector, Data, Stamp}, From, State = #state{card = C
   when is_integer(Stamp) ->
     accept(From, {write, Sector, Stamp}, erx_blk_write:sd_write_plan(Sector, Data, Max, Card), State);
 handle_call({flush, current, Stamp}, From, State = #state{card = Card}) when is_integer(Stamp) ->
-    accept(From, {flush, 0, Stamp}, erx_blk_write:sd_status_plan(Card), State);
+    accept(From, {flush, 0, Stamp}, flush_plan(Card), State);
 %% A call outside the transport contract is refused, not crashed on, as erx_blk_virtio's.
 handle_call(_Other, _From, State) ->
     {reply, {error, bad_count}, State}.
@@ -377,25 +391,39 @@ accept(From, {Op, Sector, Stamp}, {ok, Plan}, State = #state{waiting = Waiting})
             {reply, {error, busy}, State}
     end.
 
-%% The next waiting request, offered to issue, when none is in flight.
-next(State = #state{current = none, waiting = Waiting, card = #{sectors := Sectors}}) ->
+%% A flush's plan: with the cache on, the CMD49 that writes Flush Cache, whose block
+%% write_block feeds; with it off, CMD13.
+flush_plan(#{cache := on} = Card) -> erx_blk_write:sd_plan(erx_blk_sd_card:flush_step(Card));
+flush_plan(Card) -> erx_blk_write:sd_status_plan(Card).
+
+%% The next waiting request, offered to issue, when none is in flight. A write marks the
+%% card dirty as it is offered, so a flush behind it in the queue is never skipped.
+next(State = #state{current = none, waiting = Waiting, card = Card, dirty = Dirty}) ->
     case queue:out(Waiting) of
         {empty, _} ->
             {noreply, State};
         {{value, Job}, Rest} ->
-            T = erx_blk_sd_host:new(request(Job, Sectors)),
-            transfer(State#state{current = {Job, T, <<>>, none}, waiting = Rest}, {start, now_ms()})
+            Now = now_ms(),
+            T = erx_blk_sd_host:new(request(Job, Card, Dirty)),
+            Marked = erx_blk_sd_host:dirty(Dirty, {issued, Job#job.op}),
+            transfer(State#state{current = {Job#job{offered = Now}, T, <<>>, none}, waiting = Rest,
+                                 dirty = Marked}, {start, Now})
     end;
 next(State) ->
     {noreply, State}.
 
 %% The transfer's request, its block count from the plan, so the blocks counted are the
-%% ones the plan's command moves.
-request(#job{op = flush, accepted = Accepted}, _Sectors) ->
-    #{op => flush, accepted => Accepted};
-request(#job{op = Op, sector = Sector, plan = Plan, accepted = Accepted}, Sectors) ->
+%% ones the plan's command moves; a flush's, the card's cache as the start left it and
+%% whether a write was offered since the last flush answered ok.
+request(#job{op = flush, accepted = Accepted}, #{cache := Cache}, Dirty) ->
+    #{op => flush, accepted => Accepted, cache => on_or_off(Cache), dirty => Dirty};
+request(#job{op = Op, sector = Sector, plan = Plan, accepted = Accepted}, #{sectors := Sectors}, _Dirty) ->
     #{data := {_Direction, _Size, Count}} = erx_blk_write:sd_shape(Plan),
     #{op => Op, sector => Sector, count => Count, capacity => Sectors, accepted => Accepted}.
+
+%% The card's cache as a flush sees it: on, or off however the start left it.
+on_or_off(on) -> on;
+on_or_off(_Off) -> off.
 
 %% One event of the request in flight, taken at the time it is handled so the deadlines
 %% due then decide first (erx_blk_sd_host:step/3), its actions performed in order, and its
@@ -416,6 +444,13 @@ perform([Action | Rest], State = #state{current = {Job, T, Read, Timer}, regs = 
         {issue, status} ->
             {ok, Status} = erx_blk_write:sd_status_plan(Card),
             issued(Rest, State, erx_blk_write:sd_issue(Regs, Status));
+        {issue, poll} ->
+            {ok, Poll} = erx_blk_write:sd_plan(erx_blk_sd_card:poll_step(Card)),
+            issued(Rest, State, erx_blk_write:sd_issue(Regs, Poll));
+        read_poll ->
+            Block = erx_device:read_fifo(State#state.dev, data, ?BLOCK_WORDS, <<>>),
+            {Polled, More} = erx_blk_sd_host:step(T, {polled, Block}, now_ms()),
+            perform(More ++ Rest, State#state{current = {Job, Polled, Read, Timer}});
         read_block ->
             %% One FIFO run of the block's words, the first byte in the low byte of the
             %% first word, appended to the binary that is the request's answer.
@@ -429,7 +464,9 @@ perform([Action | Rest], State = #state{current = {Job, T, Read, Timer}, regs = 
         {answer, Answer} ->
             _ = cancel(Timer),
             gen_server:reply(Job#job.from, reply(Job, Answer, Read)),
-            next(State#state{current = none});
+            ok = flush_logged(Job, T, Answer),
+            Dirty = erx_blk_sd_host:dirty(State#state.dirty, {answered, Job#job.op, Answer}),
+            next(State#state{current = none, dirty = Dirty});
         {fail, Detail} ->
             fail(Detail, State)
     end.
@@ -440,6 +477,16 @@ issued(_Rest, State, {error, {device, Detail}}) -> fail(Detail, State).
 reply(#job{op = read}, ok, Read) -> {ok, Read};
 reply(_Job, ok, _Read) -> ok;
 reply(_Job, {error, _} = Refused, _Read) -> Refused.
+
+%% A cache flush answered ok, one debug line with its time from its issue, so a card's
+%% flush times can be read from the log.
+flush_logged(#job{offered = Offered}, T, ok) ->
+    case erx_blk_sd_host:flush_kind(T) of
+        cache -> log("SD cache flushed in ~b ms", [now_ms() - Offered]);
+        _NoCacheFlush -> ok
+    end;
+flush_logged(_Job, _T, _Answer) ->
+    ok.
 
 %% The card or the controller failed: the request in flight and every waiting one are
 %% answered {device, Detail}, one line names the request and the detail, and the process

@@ -119,7 +119,10 @@ request(Op, Sector, Count) ->
 issued_while_the_one_allowance_fits_test_() ->
     [fun() -> issued_until_the_issue_limit(T) end
      || T <- [request(read, 0, 1), request(write, 0, 1), request(write, 0, 1024),
-              ?H:new(#{op => flush, accepted => 0})]].
+              ?H:new(flush(off, true)), ?H:new(flush(on, true))]].
+
+flush(Cache, Dirty) ->
+    #{op => flush, accepted => 0, cache => Cache, dirty => Dirty}.
 
 issued_until_the_issue_limit(T) ->
     Limit = ?ERX_BLK_ANSWER_MS - ?ERX_BLK_ISSUE_ALLOWANCE_MS,
@@ -356,9 +359,9 @@ version_test_() ->
      ?_assertEqual({error, {version, 1}}, ?H:version(16#00010000)),
      ?_assertEqual({error, {version, malformed}}, ?H:version(nonsense))].
 
-%% A flush is CMD13 alone, answered as a write's status.
+%% A flush with the cache off is CMD13 alone, answered as a write's status.
 flush_test_() ->
-    New = ?H:new(#{op => flush, accepted => 0}),
+    New = ?H:new(flush(off, true)),
     {Issued, Issue} = ?H:step(New, {start, ?ISSUED}),
     [?_assertEqual([{issue, status}], Issue),
      ?_assertEqual(?ERX_BLK_ANSWER_MS, ?H:deadline(Issued)),
@@ -366,6 +369,76 @@ flush_test_() ->
      ?_assertMatch({_, [{fail, {not_ready, _}}]}, ?H:step(Issued, {command_complete, 16#800})),
      ?_assertMatch({_, [{fail, {interrupt, command_timeout}}]}, ?H:step(Issued, {error, command_timeout})),
      ?_assertMatch({_, [{fail, {unexpected, status, buffer_read_ready}}]}, ?H:step(Issued, buffer_read_ready))].
+
+%% A flush with nothing written since the last is answered at once, with no command,
+%% whether the cache is on or off.
+clean_flush_is_skipped_test_() ->
+    [?_assertMatch({_, [{answer, ok}]}, ?H:step(?H:new(flush(Cache, false)), {start, ?ISSUED}))
+     || Cache <- [on, off]].
+
+%% Steps a transfer through Events, collecting every action.
+steps(T, Events) ->
+    lists:foldl(fun(Event, {T0, Acc}) -> {T1, A} = ?H:step(T0, Event), {T1, Acc ++ A} end,
+                {T, []}, Events).
+
+cache_flush() ->
+    {T, [{issue, transfer}]} = ?H:step(?H:new(flush(on, true)), {start, ?ISSUED}),
+    T.
+
+%% The Performance Enhancement register set as a poll reads it, Flush Cache (byte 261)
+%% set or clear (Table 5-30, p.268-269).
+polled(Flushing) ->
+    {polled, <<0:(261 * 8), (case Flushing of true -> 1; false -> 0 end), 0:(250 * 8)>>}.
+
+cache_flush_write() ->
+    [{command_complete, 16#900}, buffer_write_ready, {transfer_complete, 0}].
+
+cache_flush_poll(Flushing) ->
+    [{command_complete, 16#900}, buffer_read_ready, polled(Flushing), {transfer_complete, 0}].
+
+%% With the cache on, a flush writes Flush Cache (the job's CMD49 and its block), then reads
+%% the register set until the card clears the bit; each block read is handed back as
+%% {polled, Block}, and only a clear bit answers the flush.
+cache_flush_test() ->
+    Events = cache_flush_write() ++ cache_flush_poll(true) ++ cache_flush_poll(true)
+        ++ cache_flush_poll(false),
+    {_, Actions} = steps(cache_flush(), Events),
+    ?assertEqual([{write_block, 0}, {issue, poll}, read_poll, {issue, poll}, read_poll,
+                  {issue, poll}, read_poll, {answer, ok}], Actions).
+
+%% A cache flush keeps the transport contract's deadlines: it is issued only before the
+%% issue limit, blk_answer_ms less the one issue allowance, as every request is, and once
+%% issued it fails at the answer bound, however long the card keeps the bit set.
+cache_flush_deadlines_test() ->
+    Waiting = ?H:new(flush(on, true)),
+    Limit = ?ERX_BLK_ANSWER_MS - ?ERX_BLK_ISSUE_ALLOWANCE_MS,
+    ?assertEqual(Limit, ?H:deadline(Waiting)),
+    ?assertMatch({_, [{answer, {error, {device, deadline}}}]}, ?H:step(Waiting, {start, Limit})),
+    {Polling, _} = steps(cache_flush(), cache_flush_write() ++ cache_flush_poll(true)),
+    ?assertEqual(?ERX_BLK_ANSWER_MS, ?H:deadline(Polling)),
+    ?assertMatch({_, []}, ?H:step(Polling, {tick, ?ERX_BLK_ANSWER_MS - 1})),
+    ?assertMatch({_, [{fail, answer_bound}]}, ?H:step(Polling, {tick, ?ERX_BLK_ANSWER_MS})).
+
+%% A poll whose block does not parse, an R1 with an error bit, or a write's transfer
+%% complete before its block fails the flush.
+cache_flush_errors_test_() ->
+    [?_assertMatch({_, [_, _, _, {fail, {poll, malformed}}]},
+                   steps(cache_flush(), cache_flush_write()
+                         ++ [{command_complete, 16#900}, buffer_read_ready, {polled, <<1, 2>>}])),
+     ?_assertMatch({_, [{fail, {r1, _}}]}, steps(cache_flush(), [{command_complete, 1 bsl 31}])),
+     ?_assertMatch({_, [{fail, {unexpected, flush_block, transfer_complete}}]},
+                   steps(cache_flush(), [{command_complete, 16#900}, {transfer_complete, 0}]))].
+
+%% A write marks the card dirty as it is issued; only a flush answered ok cleans it, so a
+%% flush behind a write is never skipped.
+dirty_test_() ->
+    [?_assert(?H:dirty(false, {issued, write})),
+     ?_assertNot(?H:dirty(false, {issued, read})),
+     ?_assertNot(?H:dirty(false, {issued, flush})),
+     ?_assertNot(?H:dirty(true, {answered, flush, ok})),
+     ?_assert(?H:dirty(true, {answered, flush, {error, {device, deadline}}})),
+     ?_assert(?H:dirty(true, {answered, write, ok})),
+     ?_assert(?H:dirty(true, {answered, read, ok}))].
 
 %% spaced/2 makes its write and leaves at least 6 us between two writes.
 spaced_test() ->

@@ -215,6 +215,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] files, `erlang/apps/erx_files/src/erx_fs.erl` (`setattr_changes/1`): an `atime_nsec` or `mtime_nsec` of
   10^9 or more carries into the seconds, where `utimensat` answers `EINVAL`. Only a native program can send one.
 * **[Medium] storage, a partition window's client is named by hand.** `erx_blk_service` starts every partition window with the client `own_domain` (`erx_blk_window`, [design-storage.md](design-storage.md#data-model)), true while `window/1` hands windows only inside the driver's domain; the manifest's slot windows are held by the system domain, and the vault's and a separate driver's windows will be too, so the device service that hands them out must start them `other_domain`, from the window row's holder against its device's holder, or a 1,024-sector SD read's reply passes the 128 KiB frame and its caller sees `eio`. The driver's domain reads no manifest ([design-fiasco.md](design-fiasco.md#drive-records)), so the client cannot be derived there: the domain library would write it beside each window, as it writes `-erx_record drive ROLE N`, a record kind the design does not yet name; the pure core that derives it from the rows, `erx_blk_image:clients/1` with its tests, is on branch `sd-reqsize-1-clients-wip`.
+* [Medium] storage, the SD cache option's open review points (`erx_blk_sd`,
+  `erx_blk_sd_host`, `erx_blk_sd_card`; design-storage.md, *The cache option*): the
+  reference card of `test/erlang/erx_blk_sd_card_model.erl` always honours Cache Enable 1,
+  so the start's enable read-back is untested; a runtime flush polls CMD48 back to back,
+  up to `blk_answer_ms` on a card that never clears Flush Cache, where the start waits 10 ms
+  between polls; the CMD49 argument rule of `erx_blk_write` admits Cache Enable 1 whatever
+  the option, so "off unless the option is on" rests on `erx_blk_sd_card:wanted/2`; and the
+  device process's cache-on path (the CMD49 plan, `{issue, poll}`, `read_poll` and the flush
+  log line) has no host test, since the stand-in card of `erx_blk_sd_read_tests.erl` answers
+  neither CMD48 nor CMD49; only its cache-off flush and dirty mark are tested.
+
 * [Medium] Files, a full listing page against a small message heap (`abi/services/files.txt`,
   `erx_file_remote:arrived/1`): a `readdir` of `p9_io_max` bytes answers up to
   `p9_dirents_max` entries, about 60,000 words decoded and 113 KB encoded at worst, and
@@ -536,13 +547,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `net` names a link only while the stack has one interface, so a unit of several
   network devices cannot be stopped or started. Derive each from the domain's installed
   units, or check each key at start.
-* [Medium] storage, block service: a window has no `flush` (design-storage.md, Interfaces):
-  `erx_blk_window` has no `flush` handler, so nothing reaches the transport's `flush/0`; the transport
-  split's implementation forwards it (design-storage.md, "The transport contract"), and on the SD card it
-  is durable only because the start turns the card's cache off. A write is answered once the device has
-  completed it, which holds across a QEMU kill but not across a power cut on a medium with a
-  write cache. `erx_blk_window` answers no `flush` and the driver negotiates no
-  `VIRTIO_BLK_F_FLUSH`, so a file system cannot order its writes against the medium's cache.
 * [Medium] storage, `tools/lib/erx/data_volume.rb` and the medium writers: a data volume and its
   partition's length travel separately (`ReleaseMedium.write`, `Site.fresh_medium`,
   `BlockDevice::Run#fresh_medium`), and each writer must remember to place the volume, since

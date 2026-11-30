@@ -43,7 +43,7 @@ card(Params) ->
                  scr => scr(5, false), status => sd_status(false),
                  gi => general_information([{1, []}, {2, [{2, 0}]}]),
                  pe_fno => 2, pe_start => 0, cache_on => false, flush_reads => 2,
-                 disable_sticks => false, second_cmd8 => same},
+                 disable_sticks => false, second_cmd8 => same, cache_support => true},
     maps:merge(maps:merge(Defaults, Params),
                #{state => idle, app => false, pending => 0, hcs => false, acmd41 => 0,
                  cmd8s => 0, bus => 1, flush => 0, violations => [], trace => []}).
@@ -168,9 +168,10 @@ read_extension(Arg, #{gi := Gi, pe_fno := PeFno, pe_start := Start} = C) ->
     end.
 
 %% Cache Enable and Flush Cache are bit 0 of bytes 260 and 261 (Table 5-30);
-%% a flush reads as running for flush_reads reads and then clears.
-pe_register(#{cache_on := On, flush := Flush} = C) ->
-    Register = <<0, 0, 0, 0, 1, 0:255/unit:8, (bit(On)), (bit(Flush > 0)), 0:250/unit:8>>,
+%% a flush reads as running for flush_reads reads and then clears; byte 4 bit 0 reports
+%% cache support.
+pe_register(#{cache_on := On, flush := Flush, cache_support := Support} = C) ->
+    Register = <<0, 0, 0, 0, (bit(Support)), 0:255/unit:8, (bit(On)), (bit(Flush > 0)), 0:250/unit:8>>,
     {Register, C#{flush := max(0, Flush - 1)}}.
 
 write_extension(Arg, <<Value, _/binary>>, #{pe_fno := Fno, pe_start := Start,

@@ -16,13 +16,13 @@
 -define(EVENT_BUDGET, 5000).
 -define(R1_ERROR_BITS, [31, 30, 29, 28, 27, 26, 24, 23, 22, 21, 20, 19, 16, 15, 3]).
 -define(R1_PHASES, [app_inquiry, app_init, select, blocklen, app_scr, app_bus, bus,
-                    app_status, flush_write, disable_write]).
--define(DATA_PHASES, [scr, sd_status, gi_page0, gi_page1, pe_read, flush_poll, disable_check]).
+                    app_status, flush_write, disable_write, enable_write]).
+-define(DATA_PHASES, [scr, sd_status, gi_page0, gi_page1, pe_read, flush_poll, disable_check, enable_check]).
 -define(ALL_PHASES, [go_idle_1, if_cond_1, app_inquiry, op_inquiry, go_idle_2, if_cond_2,
                      app_init, op_init, all_send_cid, send_rca, send_csd, select, blocklen,
                      app_scr, scr, app_bus, bus, app_status, sd_status, gi_page0, gi_page1,
                      pe_read, flush_write, flush_poll, disable_write, disable_check,
-                     finished]).
+                     enable_write, enable_check, finished]).
 
 %%% Running identification against the model
 
@@ -32,12 +32,12 @@ card(Params) ->
               {0, Len, CSize, Mult} -> ?M:csd_v1(Len, CSize, Mult);
               {1, 9, CSize} -> ?M:csd_v2(CSize)
           end,
-    ?M:card(maps:merge(#{csd => Csd}, maps:without([csd_fields, gi_kind], Params))).
+    ?M:card(maps:merge(#{csd => Csd}, maps:without([csd_fields, gi_kind, want], Params))).
 
 %% Runs identification to its end: {Outcome, Actions, Card, States}, States
 %% each state with the phase it was in when an event reached it.
 run(Params) ->
-    {State, Actions} = erx_blk_sd_card:start(),
+    {State, Actions} = erx_blk_sd_card:start(#{cache => maps:get(want, Params, false)}),
     loop(Actions, State, card(Params), [], [], ?EVENT_BUDGET).
 
 loop(_Actions, _State, _Card, _Seen, _States, 0) ->
@@ -79,12 +79,13 @@ expected(Params) ->
     P = maps:merge(#{version => 2, hc => true, window => 16#FF8000, busy => 3, rca => 16#B368,
                      csd_fields => {1, 9, 8191}, locked => false, scr => ?M:scr(5, false),
                      status => ?M:sd_status(false), cache_on => false, flush_reads => 2,
-                     disable_sticks => false, second_cmd8 => same, gi_kind => ok},
+                     disable_sticks => false, second_cmd8 => same, gi_kind => ok,
+                     want => false, cache_support => true},
                    Params),
     #{version := Version, hc := Hc, window := Window, busy := Busy, rca := Rca,
       csd_fields := Fields, locked := Locked, scr := Scr, status := Status,
       cache_on := On, flush_reads := Reads, disable_sticks := Sticks,
-      second_cmd8 := Second, gi_kind := GiKind} = P,
+      second_cmd8 := Second, gi_kind := GiKind, want := Want, cache_support := Support} = P,
     <<_:12, Widths:4, _:13, Ext:1, _/bitstring>> = Scr,
     <<_:181, Cache:1, _/bitstring>> = Status,
     GiPhase = case GiKind of long -> gi_page1; _ -> gi_page0 end,
@@ -100,8 +101,12 @@ expected(Params) ->
         Cache =:= 0 -> {identified, Capacity, absent};
         Ext =:= 0 -> {refused, sd_status};
         GiKind =:= no_pe; GiKind =:= unaligned; GiKind =:= malformed -> {refused, GiPhase};
+        not On, Want, Support -> {identified, Capacity, on};
         not On -> {identified, Capacity, off};
-        Reads >= 100 -> {refused, flush_poll};
+        Reads >= 100, not Want -> {refused, flush_poll};
+        Reads >= 100, Sticks -> {refused, disable_check};
+        Reads >= 100 -> {identified, Capacity, flush_timeout};
+        Want, Support -> {identified, Capacity, on};
         Sticks -> {refused, disable_check};
         true -> {identified, Capacity, flushed}
     end.
@@ -162,7 +167,52 @@ cards() ->
                   pe_start => 512}),
      cache_card(#{gi => ?M:general_information([{2, []}]), gi_kind => malformed}),
      cache_card(#{gi => <<0:16, 2000:16/little, 1, 0:88>>, gi_kind => malformed}),
-     cache_card(#{gi => long_gi(), pe_fno => 3, gi_kind => long})].
+     cache_card(#{gi => long_gi(), pe_fno => 3, gi_kind => long}),
+     #{want => true},
+     #{want => true, status => ?M:sd_status(false), scr => ?M:scr(5, true)},
+     cache_card(#{cache_on => false, want => true}),
+     cache_card(#{cache_on => false, want => true, cache_support => false}),
+     cache_card(#{want => true}), cache_card(#{want => true, cache_support => false}),
+     cache_card(#{want => true, flush_reads => 99}),
+     cache_card(#{flush_reads => 100, want => true}),
+     cache_card(#{flush_reads => 100, disable_sticks => true}),
+     cache_card(#{flush_reads => 100, disable_sticks => true, want => true}),
+     cache_card(#{flush_reads => 100, want => true, cache_support => false})].
+
+%%% The cache option
+
+%% A card identified with its cache on carries the steps of the runtime flush: Flush Cache
+%% written at byte 261 of its register set, and the set read back from its start.
+runtime_flush_steps_test() ->
+    Card = cache_card(#{cache_on => false, want => true, pe_fno => 5, pe_start => 512,
+                        gi => ?M:general_information([{2, [{5, 512}]}])}),
+    {{identified, #{cache := on} = Identified}, _, _, _} = run(Card),
+    {cmd, 49, FlushArg, {write, <<1, Zeros/binary>>}} = erx_blk_sd_card:flush_step(Identified),
+    ?assertEqual(<<0:(511 * 8)>>, Zeros),
+    ?assertEqual({5, 512 + 261, 1}, {(FlushArg bsr 27) band 15, (FlushArg bsr 9) band 16#1FFFF,
+                                     (FlushArg band 511) + 1}),
+    ?assertEqual({cmd, 48, (5 bsl 27) bor (512 bsl 9) bor 511, {read, 512}},
+                 erx_blk_sd_card:poll_step(Identified)).
+
+%% The option alone turns nothing on: a cache goes on only when the option asks for it
+%% and both the SD status and the register set report it.
+the_cache_goes_on_only_when_wanted_and_supported_test() ->
+    Enables = fun(Card) -> {_, Actions, _, _} = run(Card),
+                           [A || {issue, {cmd, 49, A, {write, <<1, _/binary>>}}} <- Actions,
+                                 (A bsr 9) band 511 =:= 260] end,
+    ?assertEqual([], Enables(cache_card(#{cache_on => false}))),
+    ?assertEqual([], Enables(cache_card(#{cache_on => false, want => true, cache_support => false}))),
+    ?assertMatch([_], Enables(cache_card(#{cache_on => false, want => true}))).
+
+%% With the option on, a flush that never finishes at the start leaves the cache off: the
+%% card's own failure is what is learnt, and no list of cards is kept. With it off, such a
+%% card is refused, since what a card does with a cache turned off
+%% mid-flush is not known.
+a_flush_timeout_at_the_start_leaves_the_cache_off_test() ->
+    {{identified, Card}, Actions, _, _} = run(cache_card(#{flush_reads => 100, want => true})),
+    ?assertMatch(#{cache := flush_timeout}, Card),
+    ?assertEqual([], [A || {issue, {cmd, 49, A, {write, <<1, _/binary>>}}} <- Actions,
+                           (A bsr 9) band 511 =:= 260]).
 
 matrix_test_() ->
     [{lists:flatten(io_lib:format("~0p", [maps:without([gi, scr, status], Card)])),
@@ -196,7 +246,7 @@ a_standard_capacity_card_sets_its_block_length_test() ->
 %% CMD8's timeout returns the command and data line resets and CMD55, in
 %% that order, and the illegal-command bit of the next R1 is accepted.
 cmd8_timeout_resets_both_lines_then_asks_cmd55_test() ->
-    {S0, _} = erx_blk_sd_card:start(),
+    {S0, _} = erx_blk_sd_card:start(#{cache => false}),
     {S1, _} = erx_blk_sd_card:step(S0, {response, none}),
     ?assertEqual(if_cond_1, erx_blk_sd_card:phase(S1)),
     {S2, Actions} = erx_blk_sd_card:step(S1, timeout),
@@ -205,7 +255,7 @@ cmd8_timeout_resets_both_lines_then_asks_cmd55_test() ->
     ?assertEqual([{issue, {acmd, 41, 0}}], Next).
 
 illegal_command_without_a_cmd8_timeout_is_refused_test() ->
-    {S0, _} = erx_blk_sd_card:start(),
+    {S0, _} = erx_blk_sd_card:start(#{cache => false}),
     {S1, _} = erx_blk_sd_card:step(S0, {response, none}),
     {S2, _} = erx_blk_sd_card:step(S1, {response, 16#1AA}),
     ?assertMatch({_, [{refuse, {app_inquiry, {r1, 16#00400020}}}]},

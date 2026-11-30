@@ -24,6 +24,10 @@
 -define(TC, 16#2).
 -define(BRR, 16#20).
 -define(BWR, 16#10).
+
+%% A call made of the device process: the reference its reply comes with, and its state after.
+-record(call, {ref :: reference(), state :: term()}).
+
 %% An R1 in the transfer state, ready for data.
 -define(TRAN, 16#900).
 -define(BLOCK, 512).
@@ -91,6 +95,34 @@ answered_ok(ok) -> true;
 answered_ok({ok, _}) -> true;
 answered_ok(_) -> false.
 
+%% The device process marks the card as a write is issued and cleans it only when a flush
+%% is answered ok, so a flush with nothing written since the last is answered at the call,
+%% with no command, and one behind a write issues its CMD13 and waits for its answer.
+flush_after_a_write_only_test_() ->
+    {timeout, 10, fun flush_after_a_write_only/0}.
+
+flush_after_a_write_only() ->
+    State = identified(),
+    erx_device:script(#{present => [?PRESENT], interrupt => [?CC, ?BWR, ?TC, ?CC, ?CC],
+                        {resp, 0} => [?TRAN], {resp, 3} => [?TRAN], data => [0]}),
+    Clean = call(State, {flush, current, now_ms()}),
+    ?assertEqual(ok, answer(Clean#call.ref)),
+    Write = call(Clean#call.state, {write, current, 0, <<0:(?BLOCK * 8)>>, now_ms()}),
+    Written = lists:foldl(fun(_, S) -> deliver(S) end, Write#call.state, [?CC, ?BWR, ?TC, ?CC]),
+    ?assertEqual(ok, answer(Write#call.ref)),
+    Dirty = call(Written, {flush, current, now_ms()}),
+    ?assertEqual(none, answer(Dirty#call.ref)),
+    Flushed = deliver(Dirty#call.state),
+    ?assertEqual(ok, answer(Dirty#call.ref)),
+    Again = call(Flushed, {flush, current, now_ms()}),
+    ?assertEqual(ok, answer(Again#call.ref)).
+
+%% Request made of the device process in State, its reply to a fresh reference.
+call(State, Request) ->
+    Ref = make_ref(),
+    {noreply, Next} = erx_blk_sd:handle_call(Request, {self(), Ref}, State),
+    #call{ref = Ref, state = Next}.
+
 %% For each FIFO run of `data`, the word of the delivery it came in: each read of
 %% `interrupt` takes the next of Words.
 run_words(Ops, Words) ->
@@ -144,7 +176,7 @@ reads({data, R1, Bytes}) ->
 
 %% The model card's answers, in order, to the commands the card core issues to identify it.
 model_answers() ->
-    {Core, Actions} = erx_blk_sd_card:start(),
+    {Core, Actions} = erx_blk_sd_card:start(#{cache => false}),
     model_answers(Actions, Core, erx_blk_sd_card_model:card(#{busy => 1}), []).
 
 model_answers(Actions, Core, Model, Answers) ->

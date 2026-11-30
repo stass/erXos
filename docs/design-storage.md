@@ -1177,8 +1177,9 @@ block, is *to be settled by the board probe* and measured by
   `sd_plan/1` admits an identification step only if the SD table lists
   its command and the step's data agrees with its row; the argument rule
   fixes CMD16's argument to 512 and lets CMD49 make only the cache rule's
-  two one-byte writes, Flush Cache (byte 261) to 1 and Cache Enable (byte
-  260) to 0, with MIO and the mask clear and the rest of the block zero.
+  one-byte writes, Flush Cache (byte 261) to 1 and Cache Enable (byte
+  260) to 0 or 1, with MIO and the mask clear and the rest of the block
+  zero; whether the cache goes on is the card core's decision.
   `sd_read_plan/4`, `sd_write_plan/4` and `sd_status_plan/1` are the only
   builders of CMD17 and CMD18, CMD24 and CMD25, and CMD13. `sd_issue/2`
   issues a plan and nothing else; `sd_feed/3` writes block `Index` of a
@@ -1292,10 +1293,10 @@ configuration carries no quirk (`bcm2835_sdhci.c:129-135`).
    default speed, at most 25 MHz; then, where *High speed* below allows
    it, CMD6's check and set, the controller's high-speed enable and the
    clock at 50 MHz.
-6. The card's cache turned off, as *The card's cache* below
-   describes.
-7. One line in the log: the card's type, capacity, bus width, clock and
-   timing, the last as *High speed* below names it.
+6. The card's cache turned off, or on under the cache option, as *The
+   card's cache* below describes.
+7. One line in the log: the card's type, capacity, bus width, clock,
+   timing and cache, the timing as *High speed* below names it.
 
 The sequence begins with CMD0 whatever an earlier stage left, as
 FreeBSD's discovery does (`mmc.c:2052`), so it is the same whether the
@@ -1386,11 +1387,13 @@ reads byte 261 with CMD48 until the card clears the bit, for at most the
 1 s the specification gives a flush (4.17, p.179; Table 5-30, byte 261,
 p.269), writes Cache Enable
 0 with CMD49, and reads byte 260 back: a card whose cache still reads
-enabled is refused. A General Information that names no Performance
-Enhancement function, or that does not parse, is refused on a card whose
-cache bit is set. So every card the driver writes to has its cache off,
-whatever an earlier system did, and a write the card has finished
-programming is on the medium.
+enabled is refused. A flush that does not finish within that bound
+refuses the card, unless the cache option below is on. A General
+Information that names no Performance Enhancement function, or that
+does not parse, is refused on a card whose cache bit is set. So unless
+the cache option below is on, every card the driver writes to has its
+cache off, whatever an earlier system did, and a write the card has
+finished programming is on the medium.
 
 **The controller's clock.** The tree gives EMMC2 the SoC clock manager's
 EMMC2 clock, `<&clocks BCM2711_CLOCK_EMMC2>`, with no frequency
@@ -1638,36 +1641,102 @@ only if its R1 has no error bit and the card is in the transfer state
 and ready for data (`mmcreg.h:145, 155`; Physical Layer p.54),
 so an error the card reports after programming fails that write and not
 the next request; FreeBSD answers at transfer complete
-(`mmcsd.c:1162-1233`). A flush is the same CMD13 alone: every write
-before it has already waited for its programming, and the start turned
-the card's cache off (*The card's cache* above), so a programmed write
-is durable. FreeBSD turns a cache on only on eMMC cards, never on SD
-(`mmcsd.c:304-318, 1510-1531`), and the driver turns none on.
+(`mmcsd.c:1162-1233`). With the cache off, a flush is the same CMD13
+alone: every write before it has already waited for its programming,
+and the start turned the card's cache off (*The card's cache* above),
+so a programmed write is durable. FreeBSD turns a cache on only on eMMC
+cards, never on SD (`mmcsd.c:304-318, 1510-1531`); the driver turns one
+on only under the cache option, whose flush *The cache option* above
+describes.
 
-**Why the cache stays off.** The SD Association reaches A2's figures "by
+**The cache option.** The SD Association reaches A2's figures "by
 using functions of Command Queuing and Cache", and only "the
 combination of A2 supported host and A2 supported card"
 ([Application Performance Class](https://www.sdcard.org/developers/sd-standard-overview/application-performance-class/),
 quoted through the writable file system survey of 2026-11-27); the
 device process serves one request at a time, with no command queue, so
-no measurement shows what the cache alone would give, and with it off a
-flush stays one CMD13. Turning it on would change two steps and nothing
-above the transport: the start would write Cache Enable 1, and a flush
-would write Flush Cache with CMD49 and read byte 261 with CMD48 until
-the card clears it, within the specification's 1 s, before it answers.
-The contract already makes an answered write durable only at an answered
-flush, as virtio's write-back cache requires (virtio 1.2, 5.2.5), and
-every client flushes for durability, so a client sees the same device
-model either way. Linux differs here: since a 2021 change to its MMC
-core, Ulf Hansson's "mmc: core: Add support for cache ctrl for SD
-cards", it sets Cache Enable at card start on a card that supports the
-SD cache and flushes it with Flush Cache
+no measurement shows what the cache alone gives. The cache is therefore
+an option of the storage domain, off by default, which the measurement
+turns on: erx_blk's `sd_cache` setting, which the domain's manifest row
+gives in its start arguments as `-erx_blk sd_cache true`, as the network
+domain's row gives `erx_net` its settings. Nothing above the transport
+changes with it: the contract already makes an answered write durable
+only at an answered flush, as virtio's write-back cache requires
+(virtio 1.2, 5.2.5), and every client flushes for durability, so a
+client sees the same device model either way. Linux differs here:
+since a 2021 change to its MMC core, Ulf Hansson's "mmc: core: Add
+support for cache ctrl for SD cards", it sets Cache Enable at card
+start on a card that supports the SD cache and flushes it with Flush
+Cache
 ([the patch thread](https://lore.kernel.org/all/20210506145829.198823-3-ulf.hansson@linaro.org/T/),
 cover letters and replies only, read on 2026-11-27; the first release
-carrying it unverified). erXos and FreeBSD keep it off. Whether the
-cache pays is the card profile's to measure
-([todo-performance.md](todo-performance.md)), and the measurement
-decides between the two.
+carrying it unverified). FreeBSD keeps it off.
+
+With the option on, the start turns the cache on only when bit 330 of
+the SD status and the cache support bit of the Performance Enhancement
+register set (byte 4 bit 0, Table 5-30) both report it: it writes Cache
+Enable 1 with CMD49 and reads byte 260 back, and a card whose cache
+still reads disabled is driven with it off. A cache it found on and
+flushed it leaves on. A start whose flush of a cache found on does not
+finish writes Cache Enable 0 all the same, and a card whose cache then
+reads disabled is driven with it off for the whole start
+(`flush_timeout` in the inspector's device record), so a card whose
+flush never completes runs with its cache off after one failure: the
+driver learns it from the card's own behaviour and keeps no list of
+cards. What a card does with a cache turned off while its flush still
+runs (drops it, finishes it, or later writes stale data over newer
+writes) is not stated by anything read for this design, which is why
+the option alone allows it; that question is a security residual in
+[TODO.md](../TODO.md) until a card is tested. The start's log line
+names the cache's state: `absent`, `off`, `flushed`, `flush_timeout`
+or `on`.
+
+With the cache on, a flush is Flush Cache written with CMD49, then the
+register set read with CMD48 until a read finds the bit clear, and only
+then answered `ok`; the transfer core parses each read, and one that
+does not parse fails the flush. It keeps the transport contract's
+deadlines ([Data model](#data-model)): it is issued only within the one
+issue allowance, as every request is, which holds the 1 s the
+specification gives the card for a flush ("Card shall not take more
+than 1 second to complete 'Flush Cache' operation", 4.17, p.179), which
+also bounds CMD49's busy (5.7.2.2, p.250);
+once issued it fails only at `blk_answer_ms` after its acceptance, as
+every request does, so a card briefly past its 1 s is waited for, and
+a card whose flush never completes fails the flush as any other device
+error does (*Failure* below). The storage domain's restart then breaks
+the volumes over the card, since the cache may have dropped writes it
+had answered `ok`. The restarted start finds the cache on, if CMD0 left
+it so, and its own flush times out in turn, so the card goes on with
+its cache off. Whether CMD0 leaves the cache on is not stated by
+anything read for this design; if it clears it, a card whose flush
+never completes fails each runtime flush, and the storage domain stops
+within its restart intensity, failing safe. A flush with nothing
+written since the last flush answered `ok` is answered at once with no
+command, on either setting, as FreeBSD skips a clean eMMC flush
+(`MMCSD_DIRTY`, `mmcsd.c:1510-1531`); a write marks the card as it is
+offered to issue, and only a flush answered `ok` clears the mark
+(`erx_blk_sd_host:dirty/2`). Each cache flush answered `ok` writes one
+debug line to the kernel log, `SD cache flushed in N ms`, its time from
+its issue, so a card's flush times can be read on a board without a
+counter of their own.
+
+The flush the specification requires at least once before power off
+(4.17, p.179) is the block flush of the ordered end's freezing
+checkpoints ([design-system.md](design-system.md#shutting-down), step
+2; [Interfaces](#interfaces)). Any window's flush empties the card's
+whole cache, and the machine's end gives no domain a stop of its own,
+so the block service has no other moment at which to flush. The driver
+sends no Power Off Notification. The specification advises it
+("should", 5.8.1.1, p.261; "may", 5.8.1.3, p.264) and requires it only
+of a host that enabled card initiated maintenance (4.18.1, p.180),
+which this driver does not; and once it is sent, the host may send only
+CMD48 (Figure 5-18, p.263) and the card needs a power cycle and a new
+initialization (5.8.1.3, p.264). It would therefore have to follow the
+card's last read, which comes after the freeze, since a freeze refuses
+only writes, and only the end's last step, which runs no Erlang,
+follows that read. Whether the cache pays is the card profile's to
+measure ([todo-performance.md](todo-performance.md)), and the option
+stays off by default until it does.
 
 **The allocation unit.** The SD status that ACMD13 reads for the cache
 also carries AU_SIZE, four bits from bit 428, which FreeBSD decodes
@@ -4441,6 +4510,8 @@ runs the driver whole. Each check and the seeded fault it must catch:
 | a card is admitted exactly when *Admitting a card* allows, every admitted capacity a whole number of sectors whose last address fits 32 bits | any `READ_BL_LEN` accepted (fails at 15, a 64 GiB card addressed in bytes); the agreement check dropped |
 | the CSD, SCR, SD status, General Information and Performance Enhancement parsers give known values, CSD capacities equal to the model's for 2 and 4 GiB images | the R2 parser's one-byte shift dropped |
 | the cache step skips a card without bit 330, refuses one without CMD48, flushes and clears an enabled cache, and refuses one that still reads enabled | the read-back skipped |
+| the cache goes on only with the option, bit 330 and the register set's support bit; a start flush that times out leaves it off with the option and refuses the card without it | the support bit ignored; the option ignored; the start's timeout not recorded; the timeout driven with the option off |
+| a runtime flush with the cache on writes Flush Cache and polls until a read finds the bit clear, a malformed read fails it, it is issued only before the issue limit every request has, a clean flush issues nothing, and only a flush answered ok cleans the card | the poll answered while the bit is set; a malformed read taken as clear; a cache flush given an issue limit of its own; the clean skip dropped; a write that leaves the card clean; a failed flush that cleans it |
 | AU_SIZE of the SD status gives the unit of Table 4-47 for each value 1h to Fh and `unknown` for 0h, from known SD status words | the field read one bit low |
 | a discard on a high-capacity card with class 5 issues CMD32 with its first sector, CMD33 with its last and CMD38 with argument 0, in order, then CMD13; it answers `erofs` on a trial boot touching no register; a standard-capacity card or one without class 5 reports `discard => none` and answers `no_discard`; a count above `discard` is `bad_count` | CMD33 given the end rather than the last sector; the trial check removed from the discard function |
 | on the `raspi4b` model, a discard of a 4 GiB image's unit is answered `ok` and a later write and read of its first sector return the written bytes | the discard sent after the write it should precede |
