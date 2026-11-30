@@ -1439,10 +1439,14 @@ only function 0, default speed, and function 1 (Physical Layer Table
 no other voltage, no tuning and no power cycle. The start runs at high
 speed when four inputs agree:
 
-1. the controller offers it: bit 21 of `capabilities`, High Speed
-   Support (`CAN_DO_HISPD` in the SVD source; Host Controller 2.2.26,
-   p.103), read at every start with the base clock, as FreeBSD derives
-   the host's capability (`sdhci.c:974-975`; `mmc.c:1536-1537`);
+1. the controller offers it and states its supply: bit 21 of
+   `capabilities`, High Speed Support (`CAN_DO_HISPD` in the SVD source;
+   Host Controller 2.2.26, p.103), as FreeBSD derives the host's
+   capability (`sdhci.c:974-975`; `mmc.c:1536-1537`), and a Maximum
+   Current for 3.3 V VDD1 that is not 0, bits 7 to 0 of the Maximum
+   Current Capabilities word at `0x48`, in steps of 4 mA (Host
+   Controller 2.2.27, Tables 2-37 and 2-38, p.111), both read at every
+   start with the base clock;
 2. no earlier start of this power-on switched the bus: the controller's
    high-speed enable, `HISPD` of `control0`, reads clear in step 1 of
    the start sequence, before the reset for all, as the 1.8 V
@@ -1452,7 +1456,7 @@ speed when four inputs agree:
    classes, bits 95 to 84, include class 10 (Physical Layer 4.3.10.1,
    p.78; Table 5-17, p.240; Table 4-32, p.110), both of which FreeBSD
    requires (`mmc.c:1704-1714`);
-4. the card offers high speed within the default power limit: CMD6 in
+4. the card offers high speed within the host's supply: CMD6 in
    mode 0, the check, with argument `0x00FFFFF1` (bit 31, the mode,
    clear; group 1 asking function 1; every other group `0xF`, which
    keeps its function) answers a 64-byte status whose bit 401, the
@@ -1460,22 +1464,27 @@ speed when four inputs agree:
    whose bits 379 to 376, the function the card would switch to in
    group 1, read 1, the low four bits of byte 16; and whose bits 511 to
    496, the card's maximum current under that selection, the first two
-   bytes, read from 1 to 200 mA (Physical Layer 4.3.10.2, p.80; Table
+   bytes, is not 0 and at most the supply of the first input (Physical
+   Layer 4.3.10.2, p.80; Table
    4-13, p.84-86; `mmc.c:1711`).
 
-The current bound of the fourth input follows from what the driver
-never changes. The specification asks the host to check that it can
-supply the current the check reports before it sets a function, and
-makes 0 an error (Table 4-13, p.84). Group 4, the power limit, stays at
-its default of 0.72 W, 200 mA at 3.6 V, since the argument keeps it
-(`0xF`), and a card works within the limit set (4.3.10.3, p.82), so
-the most a switched card may draw is 200 mA. A check reporting 0 or
-more than 200 mA leaves the card at default speed, with reason `card`.
-That the Pi 4's card supply delivers 200 mA is not in any source read:
-the tree gives `vcc-sd` as a fixed 3.3 V regulator with no current
-(research record, section 2), and the controller's Maximum Current
-Capabilities register (Host Controller 2.2.27, p.111) is not in the SVD
-source; the board probe reads that register.
+The current comparison is the one the specification asks for: the host
+checks that it can supply the current the check reports before it sets
+a function, and 0 is an error (Physical Layer Table 4-13, p.84). The
+card reports milliamperes at 3.6 V, an upper bound on its draw at
+3.3 V. The host's supply comes from the controller's own register, the
+one source the driver can read: a value of 0 there means the host
+system gives it "via another method" (Host Controller 2.2.27, p.111),
+which no platform record carries, so the card stays at default speed
+with reason `host`. The register is not yet in the SVD source, which
+gains it as one 32-bit word with its three 8-bit fields. Whether EMMC2
+reports a supply is for the board probe, which reads the word; if it
+reads 0, high speed does not run on the Pi 4 until a source for the
+supply is found. QEMU's `generic-sdhci` has a `maxcurr` setting whose
+default is 0 (`-device generic-sdhci,help`, QEMU 11.1.3), and the
+`raspi4b` record does not show the machine setting it, so the model's
+start most likely logs `default speed (host)`; its first run records
+which.
 
 The first two inputs are facts of the device process and reach
 `erx_blk_sd_card` as one argument of its start, the timing it may try;
@@ -1520,8 +1529,9 @@ The divider gives the largest clock at most 50 MHz the base clock
 allows: 50 MHz from a 100 or 200 MHz base, the base itself from a base
 of 50 MHz or less. The start's line reports the clock in Hz and the
 timing: `high speed`, or `default speed` and why, `host` (bit 21
-clear), `restart` (the enable found set), `card` (no switch function,
-or a check that does not offer function 1 within 200 mA) or `refused`
+clear, or a supply of 0), `restart` (the enable found set), `card` (no switch function,
+or a check that does not offer function 1 within the supply) or
+`refused`
 (a set that did not answer 1). The start's own data reads after the
 switch, the SD status of the cache step above all, are the first
 transfers at the new clock, so they test the switch without a command
@@ -4443,7 +4453,7 @@ runs the driver whole. Each check and the seeded fault it must catch:
 | a request still waiting 10 s after its acceptance is answered `deadline` untouched, and one issued just before has until 28 s | `>=` taken as `>` at the issue limit |
 | an issued SD request is failed 28 s after its acceptance, a 1,024-block write whose transfer complete never comes among them, and an interrupt at that moment fails it | the answer timer armed at the issue limit; an event taken before the deadlines due at its time |
 | a data timeout in the middle of a write fails the request at that event, not at 28 s | the data timeout status ignored |
-| the card core sends CMD6's check only when the start allows high speed, `SD_SPEC` is 1 or more and the CSD lists class 10, and its set only when the check's status has bit 401 set, bits 379 to 376 at 1 and bits 511 to 496 from 1 to 200; it asks for the high-speed enable and 50 MHz only when the set's status reads 1, over known status blocks: high speed offered at 200 mA, not offered, answered `0xF`, a current of 0, a current of 201 mA, and a set answering 0 (busy), each card at default speed but the first, with the log line's reason | bit 401 read as byte 13 bit 2, which the offered card fails; the current not read, which the 0 and 201 mA cards fail; the set's answer not read, which the busy card's enable fails |
+| the card core sends CMD6's check only when the start allows high speed, `SD_SPEC` is 1 or more and the CSD lists class 10, and its set only when the check's status has bit 401 set, bits 379 to 376 at 1 and bits 511 to 496 not 0 and at most the host's supply; it asks for the high-speed enable and 50 MHz only when the set's status reads 1, over known status blocks: high speed offered at 200 mA against a supply of 200 mA (`0x48` bits 7 to 0 at 50), not offered, answered `0xF`, a card current of 0, a card current of 204 mA against that supply, a supply of 0, and a set answering 0 (busy), each card at default speed but the first, with the log line's reason | bit 401 read as byte 13 bit 2, which the offered card fails; the current not read, which the 0 and 204 mA cards fail; the supply's 0 taken as unlimited, which the supply-0 case fails; the set's answer not read, which the busy card's enable fails |
 | on the recording stand-in, a start that switches writes, in this order, the CMD6 set's command, `control0` with `HISPD` set, then the clock change's stop, divider, internal clock and card clock, and a start whose set is refused writes no `HISPD` | the clock raised before `HISPD`; `HISPD` written before the set's answer |
 | counting: on a card that offers high speed, the register stand-in kept across starts as the controller outlives them, one power-on sends exactly one CMD6 `0x00FFFFF1` and one `0x80FFFFF1` over a first start and then a `device_reset`, a device process restart and a storage domain restart, each of which reads `HISPD` set and logs `default speed (restart)`; a start whose `capabilities` bit 21 is clear sends none; no request sends one | the check sent again before the set, which counts three; `HISPD` read after the reset for all, which counts a set at every restart |
 | the argument rule admits CMD6 with `0x00FFFFF1` and `0x80FFFFF1` alone: `0x80FFFFF2` (SDR50), `0x80FFFF1F` (group 2's command system), `0x80FFF1FF` (group 3's driver strength) and `0x00FFFFF0` are refused before any register write | CMD6's argument left unchecked |
