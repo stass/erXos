@@ -316,10 +316,9 @@ answers `erange` for any outside it
 medium's capacity, so its `out_of_range` reaches a window only when the
 window itself lies past the medium's end, and the window answers that
 `eio`, as a device error. The maximum request is the
-transport's: 64 sectors, 32 KiB, on virtio (below); 16 sectors on the SD controller,
-8 KiB (`erx_blk_sd_host:max_sectors/0`, derived from its issue
-allowance), the largest power of two whose write is still issued
-behind one of its length (below); 64 on USB. The fact of the medium that only
+transport's: 64 sectors, 32 KiB, on virtio (below); 1,024 sectors,
+512 KiB, on the SD controller (`erx_blk_sd_host:max_sectors/1`, derived
+from its data path, below); 64 on USB. The fact of the medium that only
 shapes how a client writes comes from the transport the same way: on
 virtio `discard` is the device's `max_discard_sectors` when it offers
 `VIRTIO_BLK_F_DISCARD` (feature 13, virtio 1.2 sections 5.2.3 and
@@ -332,11 +331,18 @@ them. The
 block service reads it from `info/0` when it starts a window, and the
 window refuses a larger request with `einval`; the window's own `info`
 names it as `max_sectors`, beside its role and length, so a file system
-sizes its long reads to it. The window proxy that carries a window to
+sizes its long reads to it. Each transport's limit is a function of its
+module and its device record alone, both fixed for the device process's
+life, so a window and a file system that read it once, at their start,
+never hold a stale one, and a restarted device process answers the same
+value. The window proxy that carries a window to
 the media domain clamps it to what one call within its grant's
-`max_request` carries
+`max_request` carries, 64 sectors at the grant's 64 KiB whatever the
+transport's own limit
 ([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)),
-so no request sized by it is dropped. A device process serves
+so no request sized by it is dropped, and answers a larger read
+`einval`, so no reply that crosses to the media domain passes the
+clamp. A device process serves
 its requests one after another in the order they arrive, holding a
 bounded backlog while the controller is busy.
 
@@ -378,79 +384,113 @@ against the bound as it counts against the caller's own timeout, and a
 transport that forwards a request, as USB's does to its Bulk-Only
 engine, forwards the stamp unchanged. A device process takes a stamp
 later than its own clock as its own clock, so no caller lengthens its
-bound. When a request may still be issued follows from that one bound
-and the request's own **issue allowance**: how long the transport
-allows a request of its operation and length to run once issued. Each
-transport has one allowance function. On virtio and USB it is 18 s for
-every request (`blk_issue_allowance_ms`), erXos's policy and no
-specification's, since neither specification bounds a device's time.
-On the SD controller it is derived from the card's limits in the
-Physical Layer, plus 1 s for the host: a write of n blocks
-(n + 1) x 500 ms of busy and a read of n blocks n x 100 ms (4.6.2.1,
-p.95), each plus the 1 s, and a flush the 1 s alone: the driver's flush
-is CMD13 with the card's cache off, after every write before it has
-waited for its programming (*Reads and writes*,
-[The SD host controller](#the-sd-host-controller)), not the card's
-cache flush of 4.17, which the start turns off. A discard's allowance
-is 18 s (`blk_issue_allowance_ms`) on every transport, erXos's policy
-too: virtio bounds no device's time, and on SD the card's own erase
-timeout, which Equation (9) derives from the SD status's ERASE_SIZE,
-ERASE_TIMEOUT and ERASE_OFFSET (4.14.4, p.172; 4.10.2.5 to 4.10.2.7,
-pp.128-129), is not read here (*Discards*,
-[The SD host controller](#the-sd-host-controller)). The complete
-request is counted, from the command to the answer it is given: for a
-write, its blocks, Auto CMD12 and the CMD13 after them (*Reads and
-writes*, [The SD host controller](#the-sd-host-controller)).
+bound. When a request may still be issued follows from that one bound and one
+**issue allowance**, `blk_issue_allowance_ms` of the same file, 18 s:
+how long a transport allows a request to run once issued, the same for
+every operation, every length and every transport. It is erXos's policy
+and no specification's, since no specification bounds a whole request:
+virtio and the Bulk-Only transport bound no device's time, and the SD
+Physical Layer bounds each period of a card's busy, never a write
+(below). A request is therefore issued only within 10 s of its
+acceptance, the bound less the allowance, and once issued it has at
+least 18 s. The complete request is counted, from the command to the
+answer it is given: on SD, for a write, its blocks, Auto CMD12 and the
+CMD13 after them (*Reads and writes*,
+[The SD host controller](#the-sd-host-controller)).
 
-* **The card's busy is 500 ms a block, and 500 ms after Auto CMD12.**
-  The Physical Layer holds an SDHC card to 250 ms of busy for every
-  write. An SDXC or SDUC card should keep 250 ms too, but may indicate
-  up to 500 ms in four cases: the last busy of any write, the busy
-  after CMD12, the busy after the last block when CMD23 stops the
-  write, and, between blocks, the busy after each of two consecutive
-  blocks that span a physical block boundary, where every other block
-  gap is 250 ms (4.6.2.2 a to d, pp.95-96). The specification gives no
-  size for the physical block, and a card does not report it, so no
-  request can be placed against the boundaries, and the allowance takes
-  every gap as a boundary: n x 500 ms for n blocks, the last block's
-  busy being case a. The driver stops a write with Auto CMD12, and "if
-  CMD12 is issued during a multiple block write operation's busy
-  period, the host timeout counter is reset" and the 500 ms "is
-  measured from the response of CMD12" (p.96): the busy may run 500 ms
-  past CMD12's response however much of the last block's busy had
-  passed when the controller sent it. Counting the last block's 500 ms
-  and CMD12's 500 ms both bounds that without assuming when the
-  controller sends Auto CMD12, so a write of n blocks is busy at most
-  (n + 1) x 500 ms: a 16-block write's allowance is
-  17 x 500 ms + 1 s = 9.5 s. This is the bound the specification
-  guarantees with no assumption about the card. Its Application Notes
-  tell a host to wait more than 500 ms whatever busy the card indicates
-  (p.96).
+**Time bounds a request; its length does not.** The Physical Layer holds
+an SDHC card to 250 ms of busy for every write. An SDXC or SDUC card
+should keep 250 ms too, but may indicate up to 500 ms in four cases: the
+last busy of any write, the busy after CMD12, the busy after the last
+block when CMD23 stops the write, and, between blocks, the busy after
+each of two consecutive blocks that span a physical block boundary,
+whose size no card reports (4.6.2.2 a to d, pp.95-96). "If CMD12 is
+issued during a multiple block write operation's busy period, the host
+timeout counter is reset" (p.96). Each bound is a busy period's. What a
+whole write may take is bounded only by a card's Speed Class, over an
+allocation unit, and the driver's operating point may have none: an
+SDXC card started with XPC 0 at default speed indicates Class 0 "if the
+card does not support Speed Class" (4.2.3.1, p.45), and Class 0 cards
+"do not specify performance" (3.4, p.7). A card within the specification
+may therefore take 500 ms a block, so any time bound on a request is a
+bound on the card's speed, and sizing requests for the specification's
+slowest card would cap a write at a few blocks. The Physical Layer's own
+design point is the opposite: "performance may increase when larger
+data is written by one multiple write command" (4.13.1.3, p.140). So
+erXos bounds time where the specification defines it and states the rest as a card speed:
 
-  The alternative is an assumption: at most one physical block boundary
-  lies within a request. Then a write of n blocks is busy at most
-  (n - 3) x 250 ms between blocks, 2 x 500 ms across the boundary,
-  500 ms after the last block and 500 ms after CMD12, so a 32-block
-  write's allowance would be 10.25 s with the host's 1 s, and 32
-  sectors would keep the promise below. The assumption is the card's,
-  not the specification's: a card's measured write times can support it
-  for that card but cannot prove it
-  ([todo-performance.md](todo-performance.md#storage-and-file-systems)).
-* **The host's 1 s is erXos's allowance, not the specification's, and
-  unverified.** The busy and read limits are the card's delays (4.6.2.1
-  and 4.6.2.2, pp.95-96) and leave out the data's time on the bus and
-  the host's work, which the 1 s is meant to cover: the command and its
-  response, one buffer-ready interrupt and 128 words through `data` a
-  block, Auto CMD12 and CMD13. On a 4-bit bus at 25 MHz a block spends
-  about 41 us on the bus (512 bytes at 4 bits a clock), so for 16 blocks
-  the 1 s leaves the device process about 60 ms of its own time a block;
-  that the device process stays within it is not measured
-  ([todo-performance.md](todo-performance.md#storage-and-file-systems)).
-  The 1 s sizes only when a request is still issued: an issued request
-  has until the 28 s, so host work that outruns the 1 s fails a request
-  only if it was issued late.
+* **The controller bounds each busy period.** It raises Data Timeout
+  Error when a busy after a block's write CRC status, a busy after an
+  R1b command, a write's CRC status or a read's data outlasts its data
+  timeout counter (Host Controller 2.2.19, Data Timeout Error,
+  conditions 1 to 4), which the start sets at `0xE`, 2^27 periods of
+  the timeout clock (*The start sequence*, step 3, under [The SD host controller](#the-sd-host-controller)). The error fails the request
+  at once, as every error the transfer reports does, so a card stuck in
+  one busy fails its request long before the answer bound. The board
+  probe reads what makes the counter right ([The board probe](#the-board-probe)):
+  the timeout clock's frequency and unit in the capabilities word, so
+  that 2^27 periods of it are known, and that interval must exceed
+  500 ms, the longest busy the Physical Layer allows, whose Application
+  Notes ask a host for more than 500 ms whatever busy a card indicates
+  (p.96), and lie well below 18 s, or the answer bound alone catches a
+  stuck busy. A capabilities word whose frequency field is 0, "get
+  information via another method", leaves the interval to the probe's
+  timing of a deliberate timeout.
+* **The answer bound bounds each request**, 28 s, as on every transport.
+* **The promise is a minimum card speed.** One card carries two file
+  systems that write at once, the data partition's and the vault's
+  ([Overview](#overview)). A write behind one of the largest length,
+  begun as it was accepted, is still issued on any card that moves
+  512 KiB within the 10 s a request may wait, about 51 KiB/s; behind
+  two, as the slot writer of an update beside both file systems could
+  make, on any card that moves 512 KiB in 5 s, about 102 KiB/s; and a
+  request with nothing ahead completes on any card that moves 512 KiB
+  in 28 s. A slower card is one erXos does not support. A write behind
+  another is answered `deadline` unissued, or an issued one passes its
+  answer bound, and either reaches its client as `eio`; a failure of
+  the device climbs the SD card's ladder
+  ([design-recovery.md](design-recovery.md#storage)), and F2FS's two
+  checkpoint packs keep the volume's last commit
+  ([design-f2fs.md](design-f2fs.md#checkpoints)). Such a card would
+  take hours over the first boot's format alone.
 
-The device process issues a request only while its allowance, counted
+**The SD limit comes from the data path.**
+`erx_blk_sd_host:max_sectors/1` is the largest power of two of sectors
+whose ADMA2 queue fits the controller record's DMA memory: one buffer of
+that many sectors and its table, one 8-byte `erx_sdhci_adma2_entry` for
+every 64 blocks, each region placed as
+[design-device-dma.md](design-device-dma.md#the-descriptor-forms) places
+it. The Raspberry Pi 4's record gives 1 MiB
+(`config/platforms/raspi4b.json`, the `sd` record's `dma_memory`): a
+512 KiB buffer and its 16 entries fit, a 1 MiB buffer and its table do
+not, so the limit is 1,024 sectors. Every SD controller record carries
+its DMA memory, since its row is `unconfined` whichever mode moves the
+data, and the device process derives the limit from it once, at its
+start, and answers the same limit in programmed I/O, whose 16-bit block
+count allows 65,535 blocks (Host Controller 2.2.3, p.39), so the mode
+never changes what a client sees. A record whose memory holds no queue
+of one block refuses the start with one line, as a virtio geometry that
+does not fit does. A power of two keeps a client that splits a long run
+at the limit on whole blocks and clusters, as on virtio.
+
+**A failed write's sectors are unknown, at any length.** A larger
+request widens the range a failure leaves unknown, up to 512 KiB, and
+adds no other risk: stopping a write is not undoing it, since a card
+stopped by CMD12 still programs the blocks it received, and the CMD0 of
+the restart's start sequence "will terminate any pending or active
+programming operation. This may destroy the data contents on the card"
+(4.3, p.51), whatever the length of the write it cuts. The reservation
+rule of
+[design-recovery.md](design-recovery.md#retry) holds as it does for
+every write: the request's range stays reserved until a break retires
+it, a `cancel` alone never releases it, and a window that a break finds
+unclean ends
+([design-recovery.md](design-recovery.md#promises-across-a-break)).
+The SD transport counts every write unflushed until an answered flush,
+so a failed write ends every window that holds one, and no client
+carries on from a write whose sectors are unknown.
+
+The device process issues a request only while the allowance, counted
 from the moment of issue, still ends within 28 s of its acceptance; a
 request found past that last moment, waiting or just arrived, is
 answered `{error, {device, deadline}}` without touching the controller,
@@ -477,48 +517,42 @@ would, so an answer that comes past a bound finds it decided and no
 request is issued past its own.
 
 The allowance decides only whether a request is still issued. Once
-issued, a request has what remains of the 28 s, never less than its
-allowance: one issued as it is accepted has the whole bound, one
-issued at its last moment exactly its allowance. A card or a guest
-slower than the allowance therefore fails a request only when the
-request waited for most of its time. The rule is one pure function
-pair, `erx_blk_request`'s `issue_by/2` and `answer_by/1`, which every
-transport calls with its own allowance, and every transport fails an
-issued request still incomplete at `answer_by/1`, 28 s after its
-acceptance. A command sent again is issued again: the Bulk-Only engine
-retries only while the request's allowance, counted from the retry,
-still ends within the bound, and otherwise answers the failure the
-retry would have followed
+issued, a request has what remains of the 28 s, never less than the
+allowance: one issued as it is accepted has the whole bound, one issued
+at its last moment exactly the allowance. A device slower than the
+allowance therefore fails a request only when the request waited for
+most of its time. The rule is one pure function pair,
+`erx_blk_request`'s `issue_by/1` and `answer_by/1`, of the acceptance
+alone, which every transport calls, and every transport fails an issued
+request still incomplete at `answer_by/1`, 28 s after its acceptance. A
+command sent again is issued again: the Bulk-Only engine retries only
+while the allowance, counted from the retry, still ends within the
+bound, and otherwise answers the failure the retry would have followed
 ([design-recovery.md](design-recovery.md#retry)).
 
-On virtio and USB this is 10 s of waiting for every request. On the
-SD controller a request may wait as long as its own allowance leaves
-of the 28 s: a 16-block write, whose allowance is 9.5 s, up to 18.5 s,
-and a one-block read, whose allowance is 1.1 s, up to 26.9 s. Since a
-window sends one request at a time, the backlog ahead of a request
-holds at most one request of each other window on the medium.
-**The SD limit keeps one largest write ahead.** One card carries two
-file systems that write at once, the data partition's and the vault's
-([Overview](#overview)), and without this promise a write behind the
-other's, both at the specification's extreme, would be answered
-`deadline` unissued and its file system would meet `eio` on a card
-within its specification. The limit, `erx_blk_sd_host:max_sectors/0`,
-is derived: the largest power of two n whose write's allowance
-A(n) = (n + 1) x 500 ms + 1 s still lets it be issued behind one of
-its own length taking the whole of it, 2 x A(n) within 28 s, which
-holds up to n = 16 (19 s) and not for 32 (35 s). Two requests of the
-largest length ahead, as the slot writer of an update beside both file
-systems could make, may still be answered `deadline`. The callers'
-deadlines sit above the 28 s, each longer than the one below it, so
-each layer answers before its caller gives up: `erx_blk`'s calls wait
-30 s (`blk_call_timeout_ms`), a window 35 s (`CALL_TIMEOUT` in
-`erx_blk_window.erl`), a media domain volume's request through its window
-proxy 40 s (`WINDOW_TIMEOUT` in `erx_media_medium.erl`), since the
-proxy is another domain's process and may drop a request unanswered,
-the last two derived from the first. A media domain's request past its
-deadline ends the process that sent it rather than answering it `eio`,
-since the request may still reach the medium after an answer the sender
-would carry on from; a writer's end ends its medium's mounts
+Every request may wait 10 s. Since a window sends one request at a time,
+the backlog ahead of a request holds at most one request of each other
+window on the medium. **A request behind a large one waits for it**: on
+the SD card a read queued behind another window's 512 KiB write waits
+about 42 ms for the write's data alone on a 4-bit bus at 25 MHz, about
+21 ms at high speed's 50 MHz, and about 0.16 s at the 3.3 MB/s the first
+boot's format reached with 8 KiB requests, against about 2.4 ms behind
+an 8 KiB one (estimates from the bus rate and that one measurement;
+`tools/erx bench blk` measures a reader beside a writer). That wait is
+the price of the large write's rate, and it falls only on a reader that
+shares the card with a long writer.
+
+The callers' deadlines sit above the 28 s, each longer than the one
+below it, so each layer answers before its caller gives up: `erx_blk`'s
+calls wait 30 s (`blk_call_timeout_ms`), a window 35 s (`CALL_TIMEOUT`
+in `erx_blk_window.erl`), a media domain volume's request through its
+window proxy 40 s (`WINDOW_TIMEOUT` in `erx_media_medium.erl`), since
+the proxy is another domain's process and may drop a request
+unanswered, the last two derived from the first. None of them depends on a
+request's length. A media domain's request past its deadline ends the
+process that sent it rather than answering it `eio`, since the request
+may still reach the medium after an answer the sender would carry on
+from; a writer's end ends its medium's mounts
 ([design-drives.md](design-drives.md#time-and-memory)).
 
 **Choosing the transport.** `erx_blk:start_link/0` starts the device
@@ -1155,7 +1189,8 @@ configuration carries no quirk (`bcm2835_sdhci.c:129-135`).
    describes, then a wait of 2 ms before the first command; the data
    timeout counter at `0xE`, its largest valid value, 2^27 periods of
    the timeout clock, since `0xF` is reserved (Host Controller
-   p.73); and one mask of every normal and error status written to both
+   p.73), which bounds each busy period of a request
+   ([Data model](#data-model)); and one mask of every normal and error status written to both
    `irpt_mask` and `irpt_en` (facts record, "Interrupts"): the statuses
    the transfer acts on, command complete, the buffer events, transfer
    complete and every error. Block gap, DMA and card insertion and removal
@@ -1520,7 +1555,12 @@ after the software reset for the command line; runs the start sequence
 on the card as the firmware left it, and again after a restart in the
 middle of a write; times the slow read that settles the base clock; and
 runs the card at 25 MHz with the 6 us spacing and once without it,
-verifying every block read against what was written; and records whether
+verifying every block read against what was written; records the data
+timeout interval that `0xE` gives, 2^27 periods of the timeout clock
+the capabilities word names, which must exceed 500 ms and lie well
+below 18 s ([Data model](#data-model)), timing one deliberate data
+timeout the probe provokes, when the word's
+frequency field is 0; and records whether
 anything else answers inside EMMC2's 4 KiB page. The SoC's core clock,
 the firmware's expander calls and the `dma-ranges` the firmware passes
 are recorded for DMA (the root prints the range it read, [design-device-tree.md](design-device-tree.md#facts-into-records)) and for a driver that would power-cycle
@@ -4086,25 +4126,29 @@ device NIF's tests that `erx_device:write/3` refuses `cmdtm` taken from a
 map and that
 `erx_device:command/2` refuses a word that turns DMA on, seeded by
 dropping the `ownedByNif` mark and the DMA check. A host test of the
-deadline decision (a request whose allowance no longer ends within
-`blk_answer_ms` of its acceptance answered with no register touched,
-the same request issued while it still fits, an issued one still
-running 28 s after its acceptance ending the process, however early it
-was issued and however short its allowance, and an interrupt at the
-answer bound failing the transfer rather than completing it), seeded
-by failing an issued request at its own allowance, by never failing
-one, by issuing on the shortest allowance rather than the request's
-own, by issuing a second past the last moment and by taking an event
-before the deadlines due at its time; a host test that the SD limit is
-16 sectors and that a write of them is issued behind another of its
-length taking its whole allowance, while a 32-block write behind
-another is answered `deadline`, seeded by deriving the limit from a
-read's allowance and by keeping it for a write with nothing ahead; a
-known-value test of the SD allowance function (a 16-block write
-9.5 s, a 32-block write 17.5 s, a one-block read 1.1 s, a flush 1 s),
-seeded with the write's allowance taken for one block, with 250 ms a
-block gap and 500 ms for the last only, with Auto CMD12's busy folded
-into the last block's and with the host's 1 s dropped; host tests that
+deadline decision, on every transport's core with a fake clock (a
+request still waiting 10 s after its acceptance answered `deadline`
+with no register touched, the same request issued at 9.999 s, an issued
+one still running 28 s after its acceptance ending the process however
+early it was issued, and an interrupt at the answer bound failing the
+transfer rather than completing it), seeded by issuing at exactly 10 s
+(`>=` taken as `>`), by arming the answer timer at the issue limit
+rather than the acceptance, by never failing an issued request, and by
+taking an event before the deadlines due at its time; on the SD core,
+a 1,024-block write whose transfer complete never comes failed at 28 s
+and one whose data timeout fires mid-transfer failed at that event,
+seeded by ignoring the data timeout status; a fit test that
+`erx_blk_sd_host:max_sectors/1` of 1 MiB is 1,024, that the ADMA2
+buffer and table of that many sectors fit the Raspberry Pi 4 record's
+DMA memory as the queue places them and those of twice as many do not,
+and that the programmed I/O mode reports the same limit, seeded by
+leaving the table out of the sum, which picks 2,048; a counting test on
+the SD core over the card model, that a contiguous 1 MiB write is two
+CMD25s and two CMD13s and a 1 MiB read two CMD18s, seeded by a limit
+of 16, which makes it 128 of each, and the F2FS format's own counting
+test, whose request count for a 60,316 MiB volume falls from 15,370 at
+16 sectors to about 250 at 1,024 with four flushes, seeded the same
+way; host tests that
 virtio-blk and the Bulk-Only engine count a request from the stamp its
 caller took, that virtio-blk decides its deadlines before it takes a
 call and that the Bulk-Only engine sends no command again past its
@@ -4143,8 +4187,11 @@ runs the driver whole. Each check and the seeded fault it must catch:
 | a discard on a high-capacity card with class 5 issues CMD32 with its first sector, CMD33 with its last and CMD38 with argument 0, in order, then CMD13; it answers `erofs` on a trial boot touching no register; a standard-capacity card or one without class 5 reports `discard => none` and answers `no_discard`; a count above `discard` is `bad_count` | CMD33 given the end rather than the last sector; the trial check removed from the discard function |
 | on the `raspi4b` model, a discard of a 4 GiB image's unit is answered `ok` and a later write and read of its first sector return the written bytes | the discard sent after the write it should precede |
 | the divider's clock is at most the target and the next smaller divisor exceeds it | `<` in place of `=<` |
-| the SD limit is 16 sectors, and a write of them is issued behind another of its length taking its whole allowance, (n + 1) x 500 ms of busy and the host's 1 s | the limit derived from a read's allowance; the limit kept for a write with nothing ahead |
-| an issued SD request is failed 28 s after its acceptance, not when its own allowance has passed, and an interrupt at that moment fails it | the request failed at a one-block read's allowance; an event taken before the deadlines due at its time |
+| the SD limit is 1,024 sectors for 1 MiB of DMA memory, the largest power of two whose ADMA2 buffer and table fit, the same in programmed I/O | the table left out of the sum, which picks 2,048 |
+| a contiguous 1 MiB write is two CMD25s and two CMD13s, a 1 MiB read two CMD18s | the limit set to 16 sectors |
+| a request still waiting 10 s after its acceptance is answered `deadline` untouched, and one issued just before has until 28 s | `>=` taken as `>` at the issue limit |
+| an issued SD request is failed 28 s after its acceptance, a 1,024-block write whose transfer complete never comes among them, and an interrupt at that moment fails it | the answer timer armed at the issue limit; an event taken before the deadlines due at its time |
+| a data timeout in the middle of a write fails the request at that event, not at 28 s | the data timeout status ignored |
 | no two register writes but `data`'s are less than 6 us apart, the command's included | the spacing set to zero |
 | a set 1.8 V signalling enable refuses the start before any reset or command | the check dropped |
 | the command's wait takes command complete and the data track in either order, ignores a data end on a command with neither data nor busy, and fails an out-of-order event | the data track held until command complete |
@@ -4773,6 +4820,24 @@ twice; the FIFO run removes both. Whether the device process keeps up
 with the bus is unmeasured: `tools/erx bench blk` on the board measures
 it, at default and high speed, and ADMA2 is the fix if it does not.
 
+**Requests per run.** A contiguous run of n sectors on the SD card is
+ceil(n / 1,024) commands, each with its one CMD13 and, at a write's
+end, Auto CMD12: a contiguous 1 MiB write is two CMD25s, against 128 at
+16 sectors, and the first boot's format of a 60,316 MiB card about 250
+requests where 8 KiB requests made 15,370, which took 37.4 s, about
+2.4 ms and 3.3 MB/s a request, on the Raspberry Pi 4 at 25 MHz with
+programmed I/O. What each request costs once per command, its command
+and response, its CMD13, the card's last busy and the device process's
+round trip, is then paid once per 512 KiB. The per-block costs stay:
+the card's busy between blocks, and in programmed I/O the 128 accesses
+and the buffer event of every block. How much of the 2.4 ms was per
+request is unmeasured; `tools/erx bench blk` on the board settles it
+with one row for each request size of 8, 16, 32, 64, 128, 256 and
+512 KiB, read and written, at each clock and mode the board runs,
+each row recording its longest request against the 10 s a request may
+wait, and one row of a reader beside a 512 KiB writer, whose read's
+wait is the cost the [Data model](#data-model) states.
+
 **The first boot.** erXos's F2FS's format writes mostly the first copy
 of the NAT as zeros, since a reused card's old bytes there would read as
 entries; the NAT's size follows the main area until the checkpoint's
@@ -5140,6 +5205,30 @@ the bytes, so the form could disagree with the medium, and two routes to
 a form would have to be kept equal. Decoding from the bytes on first use
 is the one route. Rejected.
 
+**Sizing SD requests for the Physical Layer's slowest card.** An SD
+allowance of 500 ms of busy for every block written, plus 500 ms after
+CMD12 and 1 s for the host, with the largest request whose write is
+still issued behind one of its length, gives 16 sectors, 8 KiB: every
+read and write on the card pays 64 times the commands of 512 KiB for a
+card at the specification's extreme, which would take hours over the
+first boot's format and is no card erXos serves usefully. It also needs
+an allowance function of its own beside the one every other transport
+uses. Rejected for one allowance and a stated minimum speed.
+
+**Measuring the card and sizing requests from it.** Timing writes at
+the start, or throughout, and choosing the request size from what the
+card does keeps no bound a later write must meet, since a card that was
+fast may slow, and its limit would change under windows and file
+systems that read it once. Rejected: measurements choose the fixed
+limit's rows in `tools/erx bench blk`, not the limit at run time.
+
+**An answer bound that grows with the request.** A bound derived from
+the request's length at every layer, the device process's and each
+caller's above it, keeps the specification's slowest card working, but
+four layers then carry one formula, and at the specification's figures
+a stuck card would show only after twice the bound of the largest
+request, about 17 minutes at 512 KiB. Rejected.
+
 ## Risks and open questions
 
 | Risk | Likelihood | Impact | Mitigation |
@@ -5149,7 +5238,7 @@ is the one route. Rejected.
 | On a board, the trial request does not survive the reset that ends a trial, or an unreadable record stops the firmware instead of falling back ([design-platforms.md](design-platforms.md#trial-requests)) | medium | high | each board's port tests the trial path before it accepts updates: a requested trial boots the spare once, a crash or hang in it boots the committed slot, and a damaged record is tried in place; a dropped request shows as a failed trial |
 | A board firmware's watchdog settings do not behave as documented, or are missing ([design-platforms.md](design-platforms.md#the-watchdog)) | medium | medium | each board's port tests a trial whose firmware stage hangs; without them, such a trial needs a power cycle, as U3 states |
 | An SD card's erase of one allocation unit outlasts a discard's 18 s issue allowance | low | the storage domain restarts at every discard, paced by its hold ([design-recovery.md](design-recovery.md#restarts-are-paced)) | the board probe times one unit's erase and records the SD status's erase fields; a card past the bound is a reason to report `discard => none` for it |
-| Open: requests above 8 KiB on an SD card. Bergmann's card wrote efficiently only from 64 KB, and ADMA2 and high speed would raise the bus rate; the 16-sector limit is the largest power of two whose write, at the allowance the Physical Layer guarantees, is still issued behind one of its length, so the data partition's and the vault's file systems never meet `eio` from each other's largest write on a card within its specification, at twice the commands of 32 sectors | open | slower writes than the card allows | recommendation: keep 16 sectors and let the card profile measure 8, 16, 32, 64 and 128 KiB writes and each write's busy time; when a request is issued already follows from its own allowance and `blk_answer_ms`, so a larger limit needs no new bound, only an allowance the specification still guarantees, never one below it |
+| A card writes 512 KiB more slowly than the 10 s a request may wait, about 51 KiB/s, while both file systems write ([Data model](#data-model)) | low | the waiting write is answered `deadline`, its file system meets `eio`, and the device climbs the SD ladder; each F2FS volume keeps its last commit | `tools/erx bench blk` records each request size's longest request on the board against the 10 s; such a card is outside what erXos supports |
 | Open: whether 0.2 moves SD data by ADMA2 on the Raspberry Pi 4. Programmed I/O runs everywhere, QEMU's `raspi4b` model included, which offers no ADMA2, and costs 128 accesses and one interrupt a block on the device process's core; ADMA2 costs none of those, but the controller's capability, whether it fetches the table at the address write and how it reports a length mismatch are left to the board probe | open | the device process's CPU per MB on SD, and the bus rate high speed would allow | recommendation: 0.2 ships programmed I/O with FIFO runs, whose counting test lands with it; ADMA2 follows once the board probe has settled its three questions and `tools/erx bench blk` shows the device process's time per block matters against the bus |
 | Open: the metadata cache's shares ([The metadata cache](#the-metadata-cache)) | open | too small a share re-reads hot metadata; too large a one takes memory the domains need elsewhere | recommendation: the data partition's F2FS 4 MiB of metadata, the bound its cache of clean blocks has, with its headroom beside it; each FAT volume `media_cache_bytes` 512 KiB, its share and one run of headroom, at most 4 MiB for the media domain's eight volumes; fixed shares, no borrowing between them; `tools/erx bench fs` and a `find` over 10,000 files on both boards settle whether they are right |
 | Open: whether a FAT directory sector is kept decoded, its entries and folded names, rather than as its bytes | open | a lookup in a large cached directory decodes and folds every name again, work in the volume's process alone | recommendation: keep the bytes, which cost the least to copy out of the table, until the watch list's measurement of a lookup in a directory of 2,048 entries shows the decoding matters; then keep each sector's decoded entries and folded name fragments as its form, leaving the joining of a long name across sectors to the lookup, and never an index of the whole directory |

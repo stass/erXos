@@ -181,22 +181,22 @@ partition and on the whole record partition, for root's login keys.
 It hands windows only to processes of its own domain. This is built.
 
 A window carries at most its transport's largest request, `max_sectors`
-(64 sectors on virtio, 16 on the SD controller, 64 over USB), and answers
-one request at a time. Every request is answered within 28 seconds of
-its acceptance, which is the moment its caller makes the call, so time
-spent waiting in a device process's mailbox counts. A request is
-issued, and a command sent again, only while its transport's issue
-allowance for it still ends inside that bound; once issued, a request
-has what remains of the bound, never less than its allowance. On
-virtio and USB the allowance is a policy, 18 seconds, since neither
-specification bounds a device's time. On the SD controller it is the
-card's limits: every block written may keep the card busy half a
-second, the most the specification allows without knowing where the
-card's physical blocks begin, the stop command half a second more,
-and the host a second. The controller's largest request is the
-largest power of two whose write is still issued behind another of
-its length, so the two file systems that share a card never fail each
-other's largest write. An answer does not stop the hardware: an
+(64 sectors on virtio, 1,024, 512 KiB, on the SD controller, 64 over
+USB), and answers one request at a time. Every request is answered
+within 28 seconds of its acceptance, which is the moment its caller
+makes the call, so time spent waiting in a device process's mailbox
+counts. A request is issued, and a command sent again, only while the
+issue allowance, 18 seconds on every transport, still ends inside that
+bound, so a request waits at most 10 seconds and once issued has at
+least 18. The allowance is a policy: no specification bounds a whole
+request, and the SD specification bounds only each period in which a
+card is busy, which the controller's own data timeout enforces. The
+SD controller's largest request is what its DMA memory holds, the same
+whether DMA or programmed I/O moves the data. The promise to the two
+file systems that share a card is therefore a speed: a write behind
+the other's largest is still issued on any card that writes 512 KiB
+in 10 seconds, about 51 KiB a second, and a slower card fails its
+writes and climbs its ladder. An answer does not stop the hardware: an
 attempt still running keeps its sectors until it completes or a reset
 retires it. This is designed.
 

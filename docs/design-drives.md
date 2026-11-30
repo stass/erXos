@@ -693,7 +693,10 @@ admission**:
    reaches only a window the grant has ended or is ending. An `info`
    answer's `max_sectors` it clamps to the whole sectors of half of
    `max_request`, the other half left to a call's envelope, so a client
-   that sizes its requests by `info` never sends one the proxy drops. It charges the facet's
+   that sizes its requests by `info` never sends one the proxy drops;
+   a read of more sectors than that it answers `{error, einval}`, as a
+   window answers a request above its own limit, so no reply it passes
+   carries more than the clamp, whatever the transport's limit. It charges the facet's
    account with the reductions of each of its steps and, while the share
    is spent, pauses until the period turns, as every process a facet
    starts does. It ends when its window ends, when the facet ends, which
@@ -760,8 +763,8 @@ What follows from the construction:
   facet row's grant does. A `window` crosses the facet once for each
   walk that finds a new medium, and starts one proxy; a sector request
   crosses once, to the proxy, and takes one local hop more, to the
-  window. Its reply carries at most the transport's `max_sectors`,
-  32 KiB on USB and on virtio, which the serving domain's and the
+  window. Its reply carries at most the clamped `max_sectors`,
+  32 KiB on every transport, which the serving domain's and the
   media domain's `max_frame` must carry: the USB and media domains' are
   128 KiB on QEMU `virt`.
 
@@ -1957,8 +1960,8 @@ mounts at `/media/raw`:
   past the end answers no bytes, so `dd` with any block size reads a
   medium to its last sector. Placement then confines `sN.data` to its
   volume. A request larger than the transport's largest window request,
-  the `max_sectors` the window's `info` answers (8 on virtio, 32 on SD,
-  64 on USB), is sent as consecutive pieces of that size, in order: a read answers
+  the `max_sectors` the window proxy's `info` answers (64 sectors, 32 KiB,
+  on every transport), is sent as consecutive pieces of that size, in order: a read answers
   the bytes of the pieces up to the first that failed, or that failure
   if it was the first; a write answers its count when every piece
   succeeded and otherwise the first failure, which pieces landed being
@@ -2188,7 +2191,7 @@ it whose failure the domain's restart intensity counts.
 | a drive grant's `window` | `{error, no_medium}` | the drive holds no ready medium |
 | the drive's facet's `window` | `{error, no_medium}`; `{error, busy}`; `{error, failed}` | the drive has no grant now, a block driver being stopped, or the grant answered it so; its limit in flight is reached; the grant, or the ask's proxy, ended before it answered, a later ask having ended that proxy among them |
 | any other request to the drive's facet | `{error, badarg}`, or dropped unanswered | it names no operation of `drive`, before the callback sees it; it is no call of the grantee's ([design-domains.md](design-domains.md#facets)) |
-| a request to a window proxy | dropped and counted, unanswered; `{error, einval}`; `{error, busy}`; paused | it is no call of the grantee's, or passes `max_request`; it names none of `read`, `write`, `flush` and `info`; `in_flight` requests wait at the window; the facet's share is spent, until the period turns |
+| a request to a window proxy | dropped and counted, unanswered; `{error, einval}`; `{error, busy}`; paused | it is no call of the grantee's, or passes `max_request`; it names none of `read`, `write`, `flush` and `info`, or reads more sectors than the clamped `max_sectors`; `in_flight` requests wait at the window; the facet's share is spent, until the period turns |
 | a request of the window's, through a proxy | the window's answers: `einval`, `erange`, `erofs`, `eio` ([design-storage.md](design-storage.md#data-model)) | as the window answers it; `eio` too when the proxy has ended |
 | a mint request for `drive` | refused, the grant `failed` | it names a drive the serving domain's drive records do not name |
 | a ready report that provides `drive` | refused, logged and counted | no drive window lies on the reporting domain's devices |

@@ -763,7 +763,10 @@ tree shows a wedge that depends on transfer size. It is not part of the
 model. If the Pi 4 trace shows such a dependence, the BOT engine gains a
 per-device ceiling with the measurement as its reason; the ladder's log
 line names each failed transfer's size so that the evidence collects
-itself.
+itself. An SD card is held to time, not to a transfer size: every
+request has the transport's one issue allowance and answer bound, and a
+card too slow for them fails its writes and climbs its ladder
+([design-storage.md](design-storage.md#data-model)).
 
 ## Concurrency and failure
 
