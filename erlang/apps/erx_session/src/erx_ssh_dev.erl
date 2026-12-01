@@ -85,9 +85,6 @@ narrowed by that: any code it runs may start OTP's daemon with keys of its choos
 
 -define(HOST_DIR, "/data/ssh").
 -define(HOST_KEY, "ssh_host_ed25519_key").
-%% What install/3 adds to a key's name for the file it writes first, before a number
-%% of its own (stale_removed/1).
--define(NEW_SUFFIX, ".new.").
 -define(HOME_KEYS, "/root/.ssh/authorized_keys").
 -define(USER, "root").
 -define(MAX_AUTH_TRIES, 6).
@@ -467,37 +464,38 @@ read_at_most(Fd, Left, Read) ->
 
 %% The host key file in Dir: one that decodes is kept, a missing one is made,
 %% and one that does not decode stops the start. It is read as the daemon reads
-%% it, through ssh_file. Private keys an earlier install left are removed first.
-%% The key the daemon is given is durable: Dir is synced after the key is kept or
-%% made, since fsync(2) of a directory keeps its entries, and on erXos's F2FS that
-%% fsync is a checkpoint, which commits a made key's rename with its data, synced
-%% before it (docs/design-f2fs.md, "Durability"). A power cut after the start
+%% it, through ssh_file. Private keys an earlier install left are removed first; a
+%% start/1 run by hand beside the follower can remove the other's file before its
+%% rename, which then fails that start, and the follower's is tried again.
+%% The key the daemon is given is durable: Dir is synced after the key is kept, and
+%% by the install of a made one, since fsync(2) of a directory keeps its entries, and
+%% on erXos's F2FS that fsync is a checkpoint, which commits a made key's rename with
+%% its data, synced before it (docs/design-f2fs.md, "Durability"). A power cut after the start
 %% therefore never has the next boot make a new key, which clients would see as a
 %% changed host key, and a sync that fails fails the start, which is tried again.
 %% That is one checkpoint for each start, which the boot and the network domain's
 %% restarts make.
 host_key_file(Dir) ->
     Path = filename:join(Dir, ?HOST_KEY),
-    ok = stale_removed(Dir),
-    maybe
-        ok ?= kept_or_made(Dir, Path),
-        case synced_dir(Dir) of
-            ok -> ok;
-            {error, Reason} -> {error, {host_key, Path, Reason}}
-        end
-    end.
-
-kept_or_made(Dir, Path) ->
+    ok = erx_private_file:stale_removed(Dir, ?HOST_KEY),
     case file:read_file_info(Path) of
         {ok, _} ->
-            case ssh_file:host_key('ssh-ed25519', [{system_dir, Dir}]) of
-                {ok, _Key} -> ok;
-                {error, _} -> {error, {host_key, Path, "does not decode; remove it to make a new one"}}
-            end;
+            kept(Dir, Path);
         {error, enoent} ->
             make_host_key(Dir, Path);
         {error, Reason} ->
             {error, {host_key, Path, Reason}}
+    end.
+
+kept(Dir, Path) ->
+    case ssh_file:host_key('ssh-ed25519', [{system_dir, Dir}]) of
+        {ok, _Key} ->
+            case erx_private_file:synced_dir(Dir) of
+                ok -> ok;
+                {error, Reason} -> {error, {host_key, Path, Reason}}
+            end;
+        {error, _} ->
+            {error, {host_key, Path, "does not decode; remove it to make a new one"}}
     end.
 
 %% A new key, installed at Path. Two starts racing on a missing key each make one,
@@ -509,77 +507,12 @@ make_host_key(Dir, Path) ->
         {error, Reason} -> {error, {host_key, Path, Reason}}
     end.
 
-%% Bytes written whole and synced under a new name of its own beside Path, then
-%% renamed to Path, so a write that fails or stops part way leaves no file at Path,
-%% and a failed one deletes its file. A stop between the sync and the rename leaves
-%% the file under its own name, which the next start removes (stale_removed/1). Dir
-%% is made when missing, and it is 0700 and the file 0600 before any byte is
-%% written, where the file system keeps modes; the file is created, never opened
-%% where a name is already, so no planted link is followed.
+%% Bytes kept at Path by erx_private_file: Dir is made when missing, and the key is
+%% written whole under a name of its own and renamed, so a write that fails or stops
+%% part way leaves no file at Path. A stop between the sync and the rename leaves the
+%% file under its own name, which the next start removes (host_key_file/1).
 install(Dir, Path, Bytes) ->
-    New = Path ++ ?NEW_SUFFIX ++ integer_to_list(erlang:unique_integer([positive])),
     maybe
-        ok ?= owner_only_dir(Dir),
-        ok ?= write_owner_only(New, Bytes),
-        file:rename(New, Path)
-    else
-        {error, _} = Error ->
-            _ = file:delete(New),
-            Error
+        ok ?= erx_private_file:made_dir(Dir),
+        erx_private_file:install(Dir, erx_private_file:temporary(Path), Path, Bytes)
     end.
-
-%% Dir's entries made durable, through an open of the directory itself.
-synced_dir(Dir) ->
-    maybe
-        {ok, Device} ?= file:open(Dir, [read, directory]),
-        Synced = file:sync(Device),
-        Closed = file:close(Device),
-        ok ?= Synced,
-        Closed
-    end.
-
-%% Removes from Dir each file under a name install/3 writes first, the host key's
-%% name, NEW_SUFFIX and a number, which only a stop between its sync and its rename
-%% leaves: a private key nothing else would remove. No other name is touched, and a
-%% Dir that cannot be listed, or a file that cannot be removed, is left as it is.
-%% A start/1 run by hand beside the follower can remove the other's file before its
-%% rename, which then fails that start; the follower's is tried again.
-stale_removed(Dir) ->
-    Names = case file:list_dir(Dir) of
-                {ok, Listed} -> Listed;
-                {error, _} -> []
-            end,
-    lists:foreach(fun(Name) -> _ = file:delete(filename:join(Dir, Name)) end,
-                  [Name || Name <- Names, is_new_key(Name)]).
-
-is_new_key(Name) ->
-    case string:prefix(Name, ?HOST_KEY ?NEW_SUFFIX) of
-        nomatch -> false;
-        Number -> Number =/= "" andalso lists:all(fun(Digit) -> Digit >= $0 andalso Digit =< $9 end, Number)
-    end.
-
-owner_only_dir(Dir) ->
-    case file:make_dir(Dir) of
-        Made when Made =:= ok; Made =:= {error, eexist} -> kept_modes(file:change_mode(Dir, 8#700));
-        {error, _} = Error -> Error
-    end.
-
-%% The file is closed whatever happens, and the first error is the answer.
-write_owner_only(Path, Bytes) ->
-    maybe
-        {ok, Device} ?= file:open(Path, [write, exclusive, binary]),
-        Written = maybe
-                      ok ?= kept_modes(file:change_mode(Path, 8#600)),
-                      ok ?= file:write(Device, Bytes),
-                      file:sync(Device)
-                  end,
-        Closed = file:close(Device),
-        ok ?= Written,
-        Closed
-    end.
-
-%% A file server that keeps no modes may refuse a change of them with enotsup;
-%% its files have no modes to narrow.
-kept_modes(ok) -> ok;
-kept_modes({error, enotsup}) -> ok;
-kept_modes({error, _} = Error) -> Error.

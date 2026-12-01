@@ -20,6 +20,7 @@ class ErxBtStoreTest < Minitest::Test
   STATE = 'erlang/apps/erx_bt/src/erx_bt_state.erl'
   STORE = 'erlang/apps/erx_bt/src/erx_bt_store.erl'
   STATE_FILE = 'erlang/apps/erx_bt/src/erx_bt_state_file.erl'
+  PRIVATE_FILE = 'erlang/apps/erx/src/erx_private_file.erl'
 
   Seed = Data.define(:fault, :module_path, :anchor, :replacement, :catching_case)
 
@@ -106,19 +107,26 @@ class ErxBtStoreTest < Minitest::Test
              anchor: 'Highest = lists:max([0 | [N || {_, N} <- Named]]),',
              replacement: 'Highest = lists:max([0 | [N || {state, N} <- Named]]),',
              catching_case: 'state_file_test'),
-    Seed.new(fault: 'the directory synced after the deletions, so a deletion may reach the medium before the rename',
+    Seed.new(fault: 'the lower generations deleted before the install, so a deletion may reach the medium before the rename',
              module_path: STATE_FILE,
-             anchor: "        ok ?= sync_dir(Dir),\n        delete_below(Dir, Generation)\n",
-             replacement: "        ok ?= delete_below(Dir, Generation),\n        sync_dir(Dir)\n",
+             anchor: "        ok ?= erx_private_file:install(Dir, New, filename:join(Dir, name(state, Generation)), Blob),\n" \
+                     "        delete_below(Dir, Generation)\n",
+             replacement: "        ok ?= delete_below(Dir, Generation),\n" \
+                          "        erx_private_file:install(Dir, New, filename:join(Dir, name(state, Generation)), Blob)\n",
+             catching_case: 'state_file_syncs_directory_after_rename_test'),
+    Seed.new(fault: 'the directory not synced after the rename, so a deletion may reach the medium before it',
+             module_path: PRIVATE_FILE,
+             anchor: "                synced_dir(Dir);",
+             replacement: "                ok;",
              catching_case: 'state_file_syncs_directory_after_rename_test'),
     Seed.new(fault: 'a failed put\'s .new file left behind',
-             module_path: STATE_FILE,
-             anchor: '            _ = file:delete(New),',
+             module_path: PRIVATE_FILE,
+             anchor: '                _ = file:delete(Temporary),',
              replacement: '',
              catching_case: 'state_file_step_failing_under_the_store_test'),
     Seed.new(fault: 'the file not narrowed to 0600, so the umask decides who reads the keys',
-             module_path: STATE_FILE,
-             anchor: '                      ok ?= kept_modes(file:change_mode(Path, 8#600)),',
+             module_path: PRIVATE_FILE,
+             anchor: '                  ok ?= kept_modes(file:change_mode(Temporary, 8#600)),',
              replacement: '',
              catching_case: 'state_file_modes_test'),
     Seed.new(fault: 'forget all put without reading, below a generation the start could not read',
@@ -167,9 +175,9 @@ class ErxBtStoreTest < Minitest::Test
              replacement: "        {error, _} ->\n            {ok, 0, none}\n    end.",
              catching_case: 'state_file_test'),
     Seed.new(fault: 'a put that makes the grant root it should find',
-             module_path: STATE_FILE,
-             anchor: "owner_only_dir(Dir) ->\n",
-             replacement: "owner_only_dir(Dir) ->\n    _ = file:make_dir(Dir),\n",
+             module_path: PRIVATE_FILE,
+             anchor: "narrowed(Dir) ->\n",
+             replacement: "narrowed(Dir) ->\n    _ = file:make_dir(Dir),\n",
              catching_case: 'state_file_test'),
     Seed.new(fault: 'an I/O error on the newest file read as an empty blob, so a transient failure reads as corruption',
              module_path: STATE_FILE,

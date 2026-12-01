@@ -98,6 +98,7 @@
              erx_pkg_header,
              erx_pkg_reader,
              erx_present,
+             erx_private_file,
              erx_process_records,
              erx_prog_handler,
              erx_prog_handler_core,

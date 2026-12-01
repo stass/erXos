@@ -11,9 +11,10 @@ the data volume's `bt/` and grants to the Bluetooth domain alone, and which the 
 mounts at `/data/bt` (erx_ns:place/1); `backend/1` is the store's seam over it.
 
 **A file per generation.** `put/3` writes `bonds.N.new` for the generation `N` the store
-names, created exclusively, synced, and renamed to `bonds.N`, as the SSH domain keeps its
-host key before the vault (docs/design-ssh.md, "Host keys"); once `bonds.N` is in place
-it syncs the directory, and only then deletes every name of a lower generation. `get/1` answers the newest file, `bonds.N`
+names, through `erx_private_file`, which creates it exclusively, syncs it, renames it to
+`bonds.N` and syncs the directory, as the SSH domain keeps its host key before the vault
+(docs/design-ssh.md, "Host keys"); only once `bonds.N` is in place does it delete every
+name of a lower generation. `get/1` answers the newest file, `bonds.N`
 of the highest `N`, and the highest generation any name carries, `.new` included. So a
 put of an older generation that lands after a newer one, from a request the storage
 domain completed after the store's deadline, lands below it and is never read; and since
@@ -90,29 +91,10 @@ newest(Path, Highest) ->
 put(Dir, Generation, Blob) ->
     New = filename:join(Dir, name(new, Generation)),
     maybe
-        ok ?= owner_only_dir(Dir),
-        ok ?= write_owner_only(New, Blob),
-        ok ?= file:rename(New, filename:join(Dir, name(state, Generation))),
-        ok ?= sync_dir(Dir),
+        ok ?= erx_private_file:install(Dir, New, filename:join(Dir, name(state, Generation)), Blob),
         delete_below(Dir, Generation)
     else
-        {error, eexist} ->
-            {error, unavailable};
-        {error, _} ->
-            _ = file:delete(New),
-            {error, unavailable}
-    end.
-
-%% The directory synced, as fsync(2) of a directory keeps its entries: the rename is on the
-%% medium before the put answers ok, and before any deletion that follows, so no file
-%% system that reorders them can leave no `bonds.N`.
-sync_dir(Dir) ->
-    maybe
-        {ok, Device} ?= file:open(Dir, [read, directory]),
-        Synced = file:sync(Device),
-        Closed = file:close(Device),
-        ok ?= Synced,
-        Closed
+        {error, _} -> {error, unavailable}
     end.
 
 %% Only once a higher `bonds.N` is in place and synced; a name that will not go stays, harmless, as
@@ -147,26 +129,3 @@ suffix(_Suffix, _N) -> other.
 
 name(state, N) -> "bonds." ++ integer_to_list(N);
 name(new, N) -> name(state, N) ++ ".new".
-
-owner_only_dir(Dir) ->
-    kept_modes(file:change_mode(Dir, 8#700)).
-
-%% Created exclusively, so no other put's file is written into; closed whatever happens,
-%% and the first error is the answer.
-write_owner_only(Path, Blob) ->
-    maybe
-        {ok, Device} ?= file:open(Path, [write, binary, exclusive]),
-        Written = maybe
-                      ok ?= kept_modes(file:change_mode(Path, 8#600)),
-                      ok ?= file:write(Device, Blob),
-                      file:sync(Device)
-                  end,
-        Closed = file:close(Device),
-        ok ?= Written,
-        Closed
-    end.
-
-%% A file server that keeps no modes may refuse a change of them with enotsup; its
-%% files have no modes to narrow.
-kept_modes({error, enotsup}) -> ok;
-kept_modes(Result) -> Result.

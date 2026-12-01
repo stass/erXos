@@ -20,7 +20,7 @@ require_relative '../fixtures/erlang_build'
 # a pause that doubles to a minute or at once at an installation, the import writes the medium's keys only into a missing home
 # copy and never an empty one, the host key is made once, owner-only and whole, its
 # directory synced after its rename, and kept, the private keys a stopped install left
-# are removed and nothing else, and start/1 refuses stock's release, whose missing build facts name no
+# are removed and nothing else, a kept key's directory synced as a made one's, and start/1 refuses stock's release, whose missing build facts name no
 # development build. The module as the build compiles it exports no function that names
 # a keys file. Each seeded fault must fail the cases: the wait for data dropped, the net facet's
 # successor not listened through, a failed start not tried again after its pause or at an
@@ -43,6 +43,7 @@ class ErxSshDevTest < Minitest::Test
   DEV = 'erlang/apps/erx_session/src/erx_ssh_dev.erl'
   CHANNEL = 'erlang/apps/erx_session/src/erx_ssh_dev_channel.erl'
   CORE = 'erlang/apps/erx_tty_line/src/erx_ssh_job_core.erl'
+  PRIVATE_FILE = 'erlang/apps/erx/src/erx_private_file.erl'
   CLIENT_CHANNEL = 'otp/lib/ssh/src/ssh_client_channel.erl'
   Fault = Data.define(:name, :source, :from, :to)
   FAULTS = [
@@ -62,11 +63,16 @@ class ErxSshDevTest < Minitest::Test
     Fault.new(name: 'the pause past its cap', source: DEV,
               from: 'min(?START_PAUSE_MAX_MS, ?START_PAUSE_MS bsl min(Attempt - 1, 16))',
               to: '?START_PAUSE_MS bsl min(Attempt - 1, 16)'),
-    Fault.new(name: "the host key's directory not synced after the rename", source: DEV,
-              from: 'case synced_dir(Dir) of', to: 'case ok of'),
-    Fault.new(name: 'a stale new key left', source: DEV,
-              from: '[Name || Name <- Names, is_new_key(Name)]', to: '[Name || Name <- Names, is_new_key(Name), false]'),
-    Fault.new(name: 'a name install/3 never writes removed', source: DEV,
+    Fault.new(name: "the host key's directory not synced after the rename", source: PRIVATE_FILE,
+              from: "                synced_dir(Dir);", to: "                ok;"),
+    Fault.new(name: "a kept host key's directory not synced", source: DEV,
+              from: 'case erx_private_file:synced_dir(Dir) of', to: 'case ok of'),
+    Fault.new(name: 'the stale keys not removed at a start', source: DEV,
+              from: 'ok = erx_private_file:stale_removed(Dir, ?HOST_KEY),', to: 'ok,'),
+    Fault.new(name: 'a stale new key left', source: PRIVATE_FILE,
+              from: '[Listed || Listed <- Names, is_temporary(Name, Listed)]',
+              to: '[Listed || Listed <- Names, is_temporary(Name, Listed), false]'),
+    Fault.new(name: 'a name the install never writes removed', source: PRIVATE_FILE,
               from: 'Number =/= "" andalso lists:all(', to: 'true orelse lists:all('),
     Fault.new(name: 'a callback for every user name', source: DEV,
               from: 'is_auth_key(Key, ?USER, Options) ->', to: 'is_auth_key(Key, _, Options) ->'),

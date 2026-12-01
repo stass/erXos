@@ -59,6 +59,7 @@ daemon_test_() ->
               ?_test(the_host_key_is_owner_only(Context)),
               ?_test(an_existing_directory_is_narrowed(Context)),
               ?_test(the_rename_is_synced_into_its_directory(Context)),
+              ?_test(a_kept_key_is_synced_into_its_directory(Context)),
               ?_test(only_stale_keys_of_this_module_are_removed(Context))]
      end}.
 
@@ -827,6 +828,24 @@ an_existing_directory_is_narrowed(#{work := Work, login := Login}) ->
 the_rename_is_synced_into_its_directory(#{work := Work, login := Login}) ->
     Host = filename:join(Work, "synced"),
     Path = filename:join(Host, "ssh_host_ed25519_key"),
+    Calls = traced_start(Login, Host),
+    AfterRename = lists:dropwhile(fun(Call) -> Call =/= {rename, Path} end, Calls),
+    ?assertMatch([{rename, Path}, {open, Host, [read, directory]}, sync | _],
+                 [Call || Call <- AfterRename, Call =/= close]).
+
+%% A key that is there already has its directory synced at the start as well, since the
+%% earlier start may have stopped between the rename and the sync.
+a_kept_key_is_synced_into_its_directory(#{work := Work, login := Login}) ->
+    Host = filename:join(Work, "kept_synced"),
+    _ = traced_start(Login, Host),
+    Calls = traced_start(Login, Host),
+    ?assertNot(lists:keymember(rename, 1, Calls)),
+    ?assertMatch([{open, Host, [read, directory]}, sync | _],
+                 [Call || Call <- lists:dropwhile(fun(Call) -> Call =/= {open, Host, [read, directory]} end, Calls),
+                          Call =/= close]).
+
+%% The file calls of a start and stop of the daemon over Host, in order.
+traced_start(Login, Host) ->
     %% A process's calls reach only another process as their tracer.
     Tracer = spawn_link(fun() -> file_calls([]) end),
     Traced = erlang:trace_pattern({file, '_', '_'}, true, []),
@@ -840,10 +859,7 @@ the_rename_is_synced_into_its_directory(#{work := Work, login := Login}) ->
     Delivered = erlang:trace_delivered(self()),
     receive {trace_delivered, _, Delivered} -> ok end,
     Tracer ! {calls, self()},
-    Calls = receive {file_calls, Tracer, Seen} -> Seen end,
-    AfterRename = lists:dropwhile(fun(Call) -> Call =/= {rename, Path} end, Calls),
-    ?assertMatch([{rename, Path}, {open, Host, [read, directory]}, sync | _],
-                 [Call || Call <- AfterRename, Call =/= close]).
+    receive {file_calls, Tracer, Seen} -> Seen end.
 
 %% The tracer: the file calls the trace delivers, kept in order, a rename by its new
 %% name, an open by its path and modes, and sync and close by name, until it is
@@ -858,7 +874,7 @@ file_calls(Calls) ->
     end.
 
 %% A start removes the private keys a stop between a key's sync and its rename left
-%% under the names install/3 writes, `ssh_host_ed25519_key.new.N`, before it makes
+%% under the names erx_private_file:temporary/1 makes, `ssh_host_ed25519_key.new.N`, before it makes
 %% the key; other names beside it stay.
 only_stale_keys_of_this_module_are_removed(#{work := Work, login := Login}) ->
     Host = filename:join(Work, "stale"),
