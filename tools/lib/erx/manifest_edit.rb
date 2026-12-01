@@ -207,8 +207,8 @@ module Erx
         source = Frontend.read(text)
         record = named(source, "unit #{unit}")
         target = units.find { |row| placed_unit?(row) && row['key'] == to } or raise Error, "the platform has no unit #{to.inspect}"
-        own = platform_unit(record, units)
-        from, onto = [own, target].map(&method(:device_names))
+        origin = platform_unit(record, units)
+        from, onto = [origin, target].map(&method(:device_names))
         raise Error, "the manifest's unit #{unit} moves only from one device to one device" unless [from, onto].all?(&:one?)
 
         quoted = ->(value) { ABI::Token.new(value: value.dup.freeze, quoted: true).freeze }
@@ -219,19 +219,19 @@ module Erx
         moved = on_device.reduce(placed) { |current, each| replaced(current, each, with_field(each, 'device', quoted.call(onto.first))) }
         growth = platform_dma(target) - unit_dma(record, units)
         holder = record.reference('holder')
-        gains = holder.start_with?('@domain.') && pci_function?(target) && !pci_function?(own)
-        grown_dma = grown(moved, { %w[machine root_memory] => growth })
-        Frontend.render(gains ? with_pci_device(grown_dma, holder) : grown_dma)
+        moves_onto_pci = holder.start_with?('@domain.') && pci_function?(target) && !pci_function?(origin)
+        resized = grown(moved, { %w[machine root_memory] => growth })
+        Frontend.render(moves_onto_pci ? with_pci_device(resized, holder) : resized)
       end
 
       # source with the configured domain holder holding one pci device more, which the
       # manifest check pairs with a pci facet (check_pcie_parties) whose in_flight is the
       # number of pci devices its grantee holds (docs/design-pcie.md, "The manifest"):
-      # holder's pci facet with in_flight grown by one, or, for a holder without one, a
-      # facet named as the manifest's other pci facets are, for one device, with their
-      # other quantities. Its source alias is the holder's name and pci, as development.txt
-      # names a second facet of one name (facet data_session, name "data"). Refused: a
-      # manifest with no pci facet to take the quantities from.
+      # holder's pci facet with in_flight grown by one. A holder without one takes a copy
+      # of the manifest's first pci facet, granted to holder with in_flight 1 and the same
+      # facet name, which drivers look up (erx_pci). Its source alias is the holder's name
+      # and pci, as development.txt names a second facet of one name (facet data_session,
+      # name "data"). Refused: a manifest with no pci facet to copy.
       def with_pci_device(source, holder)
         all = source.records.values.flatten
         service = all.find { |each| each.kind == 'service' && each.reference('interface') == 'pci' } or
