@@ -28,6 +28,23 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `abandoned/4` takes any code on an aborted reset's Stop Endpoint where `commanded/4` fails on codes other
   than success and a context state error; an aborted command of a hub's slot tears the hub down before its
   children, which no trace covers; the process case waits out the real 5 s deadline.
+* [High] USB, `erlang/apps/erx_usb/src/erx_xhci_core.erl` (`command_expired/2`): a command not answered within
+  `xhci_command_deadline_ms` fails the controller, so one device whose Address Device or Stop Endpoint hangs
+  ends every device on the controller, where design-usb.md's [Aborting a command](design-usb.md#aborting-a-command)
+  aborts it and ends only its slot. The NIF's `erx_device:abort_command/1` and the TRB form's abort are built;
+  the core is not: its `{aborting, Deadline, Retry}` state calling `abort_command/1` every `xhci_poll_ms` under
+  `xhci_command_abort_deadline_ms`, the aborted command's slot torn down and its owner answered `{error, timeout}`,
+  the aborted Address Device's answer after its code's cleanup, and `activity/3` no longer counting a reset's
+  Stop Endpoint in flight as a stopped queue (first test: a command left unanswered ends one slot while the
+  controller and other slots go on; seed: abort skipped).
+* [Low] USB, the command abort's C side (`otp/erts/emulator/nifs/erxos/erx_device.c`,
+  `erx_device_trb_abort_command`): `erx_trb_form_abort` moves the form and rewinds the ledger before
+  `install_words` composes the restart's register words, so a composition that fails (unreachable while
+  `xhci_registers` has checked the fields) returns `einval` with the ring neither zeroed nor `CRCR` written;
+  compose first or break the form on that path. Its `{error, einval}` also stands for three causes (an idle
+  call, a restart the sequencer refuses, an unreadable `CRR`), a device not xHCI answers `enotsup` where
+  `post/4` answers `einval`, design-device-dma.md's refusal table lacks `abort_command/1`, and
+  `command_event`'s Command Ring Stopped branch mixes its seed macros into the real conditions.
 * [Low] USB, `CRCR.CRR` on the real controllers is unconfirmed (design-usb.md, "Aborting a command"): if
   QEMU's xHCI or the VL805 does not keep `CRR` set while the ring runs, every abort breaks the form and
   resets the controller, safe but no better than before. Probe both before the core relies on the abort.
