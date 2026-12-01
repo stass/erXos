@@ -23,7 +23,9 @@ require_relative '../../tools/lib/erx/rc_oracle'
 class ErxShellCorpusTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   CORPUS = File.join(ROOT, 'test/shell/rc/corpus')
-  SOURCES = %w[erlang/apps/erx_shell/src/erx_shell_lex.erl erlang/apps/erx_shell/src/erx_shell_parse.erl
+  # erx_text (with its generated tables) escapes every line the evaluator writes to standard error.
+  SOURCES = %w[build/gen/erlang/apps/erx/src/erx_text_tables.erl erlang/apps/erx/src/erx_text.erl
+               erlang/apps/erx_shell/src/erx_shell_lex.erl erlang/apps/erx_shell/src/erx_shell_parse.erl
                erlang/apps/erx_shell/src/erx_shell_glob.erl erlang/apps/erx_shell/src/erx_shell_eval.erl
                test/erlang/erx_shell_fake_runner.erl].map { |path| File.join(ROOT, path) }.freeze
 
@@ -52,7 +54,12 @@ class ErxShellCorpusTest < Minitest::Test
     # A fault inside a substitution: rc's forked child exits and its parent
     # sees exit status 1; the evaluator's copy keeps rc's own fault status.
     'substitution-fault' => Run.new(stdout: "bq error\n", stderr: "rc: null list in concatenation\n",
-                                    status: 'ok ')
+                                    status: 'ok '),
+    # rc's message for a redirection to other than one word carries its own
+    # newline, so rc writes a blank line after it. Standard error holds only
+    # escaped one-line diagnostics (docs/design-shell.md, "Names a source
+    # chose"), so the evaluator writes the line alone.
+    'fault-redirection' => Run.new(stdout: '', stderr: "rc: > requires singleton\n", status: 'fault')
   }.freeze
 
   # The diagnostic line of a syntax error on each side, the message
