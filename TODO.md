@@ -88,7 +88,7 @@ goes to the document of the subsystem its component pointer names.
 * [Bluetooth](docs/todo-bluetooth.md#bugs-by-subsystem): the Bluetooth host and controller, GATT and the security manager.
   20 items (8 Medium, 12 Low).
 * [Drivers and platforms](docs/todo-drivers.md#bugs-by-subsystem): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the CPU's clock, the platforms and boards.
-  65 items (2 High, 35 Medium, 28 Low).
+  66 items (2 High, 36 Medium, 28 Low).
 * [Shell and programs](docs/todo-shell.md#bugs-by-subsystem): the command shell (rc), programs, the console line and the terminal.
   100 items (48 Medium, 52 Low).
 * [Sessions and SSH](docs/todo-session.md#bugs-by-subsystem): sessions, SSH, the vault and login.
