@@ -43,6 +43,11 @@ base_clock_hz/1, are the probe's decisions.
          timeouts/1,
          slow_read/1]).
 -export([free_end/3, timeout_clock_hz/2, base_clock_hz/1]).
+-export_type([run/0]).
+
+-doc "The slow read's two runs: the single-block reads Blocks made at each divisor, the times, and whether both read the same bytes.".
+-type run() :: #{blocks := pos_integer(), slow_divisor := pos_integer(), fast_divisor := pos_integer(),
+                 slow_us := integer(), fast_us := integer(), same := boolean()}.
 
 -define(SECTOR, 512).
 -define(DEPTH, 8).
@@ -129,9 +134,7 @@ access time) is the same in both runs and cancels, so
 SlowUs - FastUs = Blocks x ?READ_CYCLES x (SlowDivisor - FastDivisor) / Base.
 A slow run no slower than the fast one implies nothing. Pure.
 """.
--spec base_clock_hz(#{blocks := pos_integer(), slow_divisor := pos_integer(),
-                      fast_divisor := pos_integer(), slow_us := integer(), fast_us := integer()}) ->
-          {ok, pos_integer()} | {error, not_slower}.
+-spec base_clock_hz(run()) -> {ok, pos_integer()} | {error, not_slower}.
 base_clock_hz(#{blocks := Blocks, slow_divisor := Ds, fast_divisor := Df, slow_us := Ts, fast_us := Tf})
   when Ds > Df, Ts > Tf ->
     {ok, Blocks * ?READ_CYCLES * (Ds - Df) * 1000000 div (Ts - Tf)};
@@ -168,8 +171,7 @@ shape(_Event) -> other.
 Logs the slow read: the two runs' clocks, divisors and times, whether they
 read the same bytes, and the base clock base_clock_hz/1 derives from them.
 """.
--spec slow_read(#{blocks := pos_integer(), slow_divisor := pos_integer(), fast_divisor := pos_integer(),
-                  slow_us := integer(), fast_us := integer(), same := boolean()}) -> ok.
+-spec slow_read(run()) -> ok.
 slow_read(#{blocks := Blocks, slow_divisor := Ds, fast_divisor := Df, slow_us := Ts, fast_us := Tf,
             same := Same} = Run) ->
     log("slow read: ~b single-block reads, divisor ~b in ~b us, divisor ~b in ~b us, same bytes ~p: "

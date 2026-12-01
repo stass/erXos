@@ -53,7 +53,8 @@ timeout_clock_test_() ->
 %% clocks each take 32 x 1,138 x (250 - 4) / 100 us longer at the slow clock, whatever the
 %% fixed time both runs share; the same difference doubled is a 50 MHz base clock.
 base_clock_test_() ->
-    Run = #{blocks => 32, slow_divisor => 250, fast_divisor => 4, fast_us => 7000},
+    Run = #{blocks => 32, slow_divisor => 250, fast_divisor => 4, fast_us => 7000,
+           same => true},
     Delta = 32 * 1138 * 246 div 100,
     [?_assertEqual({ok, 100000401}, erx_blk_sd_probe:base_clock_hz(Run#{slow_us => 7000 + Delta})),
      ?_assertEqual({ok, 50000200}, erx_blk_sd_probe:base_clock_hz(Run#{slow_us => 7000 + 2 * Delta})),
