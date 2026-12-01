@@ -116,6 +116,30 @@
           "line": 0, "compatible": "pci1b36,000d", "bus": 0, "device": 2, "function": 0,
           "dma": "unconfined", "flags": 1, "dma_memory": 1048576, "placement_key": "xhci" }
       ]
+    },
+    {
+      "key": "block-pci",
+      "devices": [
+        { "selector": "pci", "role": "block", "path": "", "bridge": "/pcie@10000000",
+          "line": 0, "compatible": "pci1af4,1042", "bus": 0, "device": 3, "function": 0,
+          "dma": "unconfined", "flags": 1, "dma_memory": 1048576, "placement_key": "block-pci" }
+      ]
+    },
+    {
+      "key": "net-pci",
+      "devices": [
+        { "selector": "pci", "role": "network", "path": "", "bridge": "/pcie@10000000",
+          "line": 0, "compatible": "pci1af4,1041", "bus": 0, "device": 4, "function": 0,
+          "dma": "unconfined", "flags": 1, "dma_memory": 262144, "placement_key": "net-pci" }
+      ]
+    },
+    {
+      "key": "line-pci",
+      "devices": [
+        { "selector": "pci", "role": "serial", "path": "", "bridge": "/pcie@10000000",
+          "line": 0, "compatible": "pci1af4,1043", "bus": 0, "device": 5, "function": 0,
+          "dma": "unconfined", "flags": 1, "dma_memory": 262144, "placement_key": "line-pci" }
+      ]
     }
   ]
 }

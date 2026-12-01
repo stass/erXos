@@ -323,6 +323,31 @@ class QemuTest < Minitest::Test
     assert_match(/share a register page: 0x0a000000 \(display, line\)/, error.message)
   end
 
+  # An image whose manifest gives the block, network and console devices as PCI functions
+  # (docs/design-virtio-pci.md, "Virtio-mmio beside it") has them attached, with their
+  # backends, as non-transitional virtio-pci functions at the slots of the platform record's
+  # PCI units, and on no virtio-mmio transport. The slot is the record's: one moved in the
+  # record moves the function.
+  def test_virtio_pci_places_block_net_and_line_at_the_records_pci_slots
+    nic = Erx::QemuPlan::UserNet.new(forward: Erx::QemuPlan::Forward.new(host: 5004, guest: 2222))
+    plan = lambda do |platform, disks: [DISK.new(path: '/m')]|
+      Erx::QemuPlan.argv(platform: platform, accel: 'hvf', image: 'image', serial: 'serial', virtio_pci: true,
+                         disks: disks, nic: nic, line: Erx::QemuPlan::Line.new(port: 5010))
+    end
+    devices = plan.call(PLATFORM).each_cons(2).select { |flag, _| flag == '-device' }.map(&:last)
+    assert_equal ['virtio-blk-pci-non-transitional,drive=disk0,addr=3', 'virtio-net-pci-non-transitional,netdev=nic_user,addr=4',
+                  'virtio-serial-pci-non-transitional,id=line_serial,addr=5', 'virtconsole,chardev=line,bus=line_serial.0,nr=0'], devices
+    record = JSON.parse(JSON.generate(PLATFORM.record))
+    record.fetch('units').find { |unit| unit.fetch('key') == 'block-pci' }.fetch('devices').first['device'] = 9
+    moved = Erx::Platform.new(name: PLATFORM.name, record: record)
+    assert_includes plan.call(moved), 'virtio-blk-pci-non-transitional,drive=disk0,addr=9'
+    record.fetch('units').find { |unit| unit.fetch('key') == 'block-pci' }.fetch('devices').first['function'] = 1
+    error = assert_raises(Erx::Error) { plan.call(Erx::Platform.new(name: PLATFORM.name, record: record)) }
+    assert_match(/block-pci unit's device is not function 0 of a slot of bus 0/, error.message)
+    error = assert_raises(Erx::Error) { plan.call(PLATFORM, disks: [DISK.new(path: '/m'), DISK.new(path: '/n')]) }
+    assert_match(/one disk on PCI/, error.message)
+  end
+
   def test_a_disk_path_that_could_change_what_qemu_opens_is_refused
     ['relative.img', 'nbd:host:1', '/a,b', "/a\0b", '', nil, 5].each do |path|
       assert_raises(Erx::Error, path.inspect) { DISK.new(path: path) }

@@ -108,6 +108,15 @@ module Erx
     # to, by the platform record's unit key ('block', 'net', 'display' or 'line'), bus its virtio-mmio-bus number, and device the
     # -device value before its bus.
     Placement = Data.define(:unit, :bus, :device)
+    # One virtio device of a plan as a PCI function: unit as a Placement's, slot its slot
+    # on the host bridge's bus 0, which the platform record's PCI unit for it names, and
+    # device the -device value before its address.
+    PciPlacement = Data.define(:unit, :slot, :device)
+    # The platform record's units of the block, network and console devices as PCI
+    # functions, by the unit key of each one's virtio-mmio transport, which a plan places
+    # them in when its image's manifest gives them as PCI functions (virtio_pci;
+    # docs/design-virtio-pci.md, "Virtio-mmio beside it").
+    PCI_UNITS = { 'block' => 'block-pci', 'net' => 'net-pci', 'line' => 'line-pci' }.freeze
     # The Bluetooth controller's line, not a serial line or the kernel command line
     # (docs/design-bluetooth.md, "The line on QEMU `virt`"):
     # a virtio console on the line unit's transport whose port 0 is a socket chardev that connects to
@@ -394,14 +403,15 @@ module Erx
     def argv(platform:, accel:, image:, serial:, cpus: 1, memory_mib: memory_of(platform),
              program: 'qemu-system-aarch64', initrd: nil, serial_input: nil, command_line: nil, dtb: nil,
              disks: [], hostlink: nil, nic: nil, stub: nil, firmware: nil, display: nil, pcie: nil, line: nil,
-             virtualization: false, bios: nil)
+             virtualization: false, bios: nil, virtio_pci: false)
       raise Error, 'accelerator must be tcg or hvf' unless %w[tcg hvf].include?(accel)
       raise Error, 'virtualization is true or false' unless [true, false].include?(virtualization)
+      raise Error, 'virtio_pci is true or false' unless [true, false].include?(virtio_pci)
       board = machine_of(platform)
       raise Error, 'PCIe functions are a QemuPlan::Pcie' unless pcie.nil? || pcie.is_a?(Pcie)
       raise Error, 'a plan takes a display or PCIe functions, not both' if display && pcie
       if board.loads
-        raise Error, "#{board.base} takes no PCIe functions" if pcie
+        raise Error, "#{board.base} takes no PCIe functions" if pcie || virtio_pci
         raise Error, "#{board.base} is not entered at the hypervisor's level" if virtualization
         raise Error, "#{board.base} boots no UEFI firmware" if bios
 
@@ -423,7 +433,7 @@ module Erx
       raise Error, 'a network device is a QemuPlan::Nic, Relay or UserNet' unless [NilClass, Nic, Relay, UserNet].include?(nic.class)
       raise Error, 'a display is a QemuPlan::Display' unless display.nil? || display.is_a?(Display)
       raise Error, 'a line is a QemuPlan::Line' unless line.nil? || line.is_a?(Line)
-      devices = placements(platform, disks: disks, nic: nic, display: display, line: line)
+      devices = placements(platform, disks: disks, nic: nic, display: display, line: line, virtio_pci: virtio_pci)
       check_pages(devices)
       # QEMU listens on the socket as soon as it starts, so its directory is checked before.
       Qmp.check_directory(display.qmp_socket) if display && !display.window?
@@ -447,7 +457,7 @@ module Erx
        '-cpu', accel == 'hvf' ? 'host' : 'cortex-a76',
        '-smp', cpus.to_s, *(deterministic ? DETERMINISTIC_ARGUMENTS : []), '-m', memory_mib.to_s,
        '-display', display&.window? ? 'default' : 'none', '-monitor', 'none', '-nic', 'none',
-       *(devices.empty? ? [] : DISK_TRANSPORT_ARGUMENTS), *disk_arguments(disks), *nic_arguments(nic),
+       *(devices.grep(Placement).empty? ? [] : DISK_TRANSPORT_ARGUMENTS), *disk_arguments(disks), *nic_arguments(nic),
        *device_arguments(devices), *line&.arguments, *qmp_arguments(qmp_socket(display) || pcie&.qmp_socket),
        *pcie&.arguments,
        '-no-reboot', *serial_arguments(serial, serial_input), *hostlink_arguments(hostlink),
@@ -569,24 +579,51 @@ module Erx
       socket ? ['-qmp', "unix:#{socket},server=on,wait=off"] : []
     end
 
-    # Every virtio device of a plan on the transport platform's record names for it: the
-    # disks from the block unit's down, the network device, the display's three and the
-    # line's console. The -device arguments and the page check both read this one list, so
-    # no device reaches QEMU on a bus the check did not see.
-    def placements(platform, disks:, nic:, display:, line:)
-      first_disk = disks.empty? ? nil : transport_of(platform, key: 'block', role: 'block')
-      [*disks.each_index.map do |index|
-         Placement.new(unit: 'block', bus: first_disk - index, device: "virtio-blk-device,drive=disk#{index}#{",serial=#{disks[index].serial}" if disks[index].serial}")
+    # Every virtio device of a plan where platform's record places it: the disks from the
+    # block unit's transport down, the network device, the display's three and the line's
+    # console. With virtio_pci, the block, network and console devices are in the record's
+    # PCI units for them (PCI_UNITS), as PCI functions, and one disk alone fits the block
+    # unit's one function. The -device arguments and the page check both read this one
+    # list, so no device reaches QEMU at a place the check did not see.
+    def placements(platform, disks:, nic:, display:, line:, virtio_pci: false)
+      raise Error, 'a plan attaches one disk on PCI, the block unit\'s one function' if virtio_pci && disks.size > 1
+
+      place = lambda do |unit, role, model, properties, index = 0|
+        unit_placement(platform, unit: unit, key: virtio_pci ? PCI_UNITS.fetch(unit) : unit, role: role, model: model,
+                                 properties: properties, index: index)
+      end
+      [*disks.each_with_index.map do |disk, index|
+         place.call('block', 'block', 'virtio-blk', ",drive=disk#{index}#{",serial=#{disk.serial}" if disk.serial}", index)
        end,
-       *(nic ? [Placement.new(unit: 'net', bus: transport_of(platform, key: 'net', role: 'network'),
-                              device: "virtio-net-device,netdev=#{nic_guest_netdev(nic)}")] : []),
+       *(nic ? [place.call('net', 'network', 'virtio-net', ",netdev=#{nic_guest_netdev(nic)}")] : []),
        *(display ? display_placements(platform) : []),
-       *(line ? [Placement.new(unit: 'line', bus: transport_of(platform, key: 'line', role: 'serial'),
-                               device: "virtio-serial-device,id=#{LINE_SERIAL_ID}")] : [])]
+       *(line ? [place.call('line', 'serial', 'virtio-serial', ",id=#{LINE_SERIAL_ID}")] : [])]
     end
 
-    # The bus of the one device of role in platform's unit key.
-    def transport_of(platform, key:, role:) = transport_bus(unit_devices(platform, key, role: role, count: 1).first)
+    # The device of QEMU's model with properties at the one device of role in platform's
+    # unit key, for the harness's unit: as the record gives that device, a non-transitional
+    # PCI function at its slot (pci_slot), or a virtio-mmio device on its transport's bus,
+    # index transports below it.
+    def unit_placement(platform, unit:, key:, role:, model:, properties:, index:)
+      device = unit_devices(platform, key, role: role, count: 1).first
+      if device.fetch('selector') == 'pci'
+        PciPlacement.new(unit: unit, slot: pci_slot(device, key: key), device: "#{model}-pci-non-transitional#{properties}")
+      else
+        Placement.new(unit: unit, bus: transport_bus(device) - index, device: "#{model}-device#{properties}")
+      end
+    end
+
+    # The slot of device, a PCI function of platform's unit key: function 0 of a slot 1 to
+    # 31 of the host bridge's bus 0, where QEMU attaches a device by its address alone
+    # (Pcie#arguments), or Error.
+    def pci_slot(device, key:)
+      slot = device.fetch('device')
+      unless device.values_at('bus', 'function') == [0, 0] && slot.is_a?(Integer) && slot.between?(1, 31)
+        raise Error, "the platform's #{key} unit's device is not function 0 of a slot of bus 0"
+      end
+
+      slot
+    end
 
     # The display's three devices, all in the display unit, by the role the harness gives
     # each: the unit's gpu device, and of its two input devices the keyboard at the higher
@@ -599,7 +636,8 @@ module Erx
       end
     end
 
-    # The count devices of role in platform's unit key, highest address first, or Error.
+    # The count devices of role in platform's unit key, highest address first when there
+    # are several, or Error. A PCI function has no address of its own.
     def unit_devices(platform, key, role:, count:)
       unit = platform.record.fetch('units').find { |candidate| candidate.fetch('key') == key }
       devices = unit ? unit.fetch('devices').select { |device| device.fetch('role') == role } : []
@@ -607,22 +645,28 @@ module Erx
         raise Error, "platform #{platform.name}'s #{key} unit has #{devices.size} #{role} devices, not #{count}"
       end
 
-      devices.sort_by { |device| -device.fetch('base') }
+      count == 1 ? devices : devices.sort_by { |device| -device.fetch('base') }
     end
 
     # The virtio-mmio-bus number of the transport whose register window is device's.
     def transport_bus(device) = (device.fetch('base') - VIRTIO_MMIO_BASE) / VIRTIO_MMIO_STRIDE
-    private_class_method :transport_of, :display_placements, :transport_bus
+    private_class_method :unit_placement, :pci_slot, :display_placements, :transport_bus
 
-    # One -device for each placement, pinned to its bus.
+    # One -device for each placement, pinned to its virtio-mmio bus or its PCI slot.
     def device_arguments(devices)
-      devices.flat_map { |placement| ['-device', "#{placement.device},bus=virtio-mmio-bus.#{placement.bus}"] }
+      devices.flat_map do |placement|
+        case placement
+        in Placement then ['-device', "#{placement.device},bus=virtio-mmio-bus.#{placement.bus}"]
+        in PciPlacement then ['-device', "#{placement.device},addr=#{placement.slot}"]
+        end
+      end
     end
 
     # The unit rule (docs/design-shared-devices.md): the transports of one 4 KiB register
-    # page go whole to one domain. Raises when one page holds transports of two units.
+    # page go whole to one domain. Raises when one page holds transports of two units. A
+    # PCI function has a place of its own, so only virtio-mmio placements are checked.
     def check_pages(devices)
-      shared = devices.group_by { |placement| placement.bus / TRANSPORTS_PER_PAGE }
+      shared = devices.grep(Placement).group_by { |placement| placement.bus / TRANSPORTS_PER_PAGE }
                       .select { |_page, held| held.map(&:unit).uniq.size > 1 }
       return if shared.empty?
 
