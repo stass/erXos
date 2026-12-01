@@ -71,7 +71,7 @@ class SystemBenchTest < Minitest::Test
     )
   end
 
-  def driver_line(clock_hz) = "#4 2.000000 debug space 5: erx_blk: SD card, high capacity, 62333952 sectors, 4-bit bus at #{clock_hz} Hz"
+  def driver_line(clock_hz) = "#4 2.000000 debug space 5: erx_blk: SD card, high capacity, 62333952 sectors, 4-bit bus at #{clock_hz} Hz, cache off"
 
   # A blk boot as erx_bench_boot writes it, each line opened and ended by a newline, after
   # a prompt of root's session's shell that ends no line.

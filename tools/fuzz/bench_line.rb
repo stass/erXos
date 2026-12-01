@@ -173,7 +173,7 @@ module Erx
          unsealed_line('erlang-timer', frequency_hz: 1_000_000_000, status: 'failed', reason: 'a timer message did not come',
                                     counts: { 'lost' => 1, 'early' => 0, 'missed' => 3 }),
          unsealed_window_line, unsealed_longest_window_line, board_log,
-         "#1 2.000000 debug space 7: erx_blk: SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz\r\n"]
+         "#1 2.000000 debug space 7: erx_blk: SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz, cache off\r\n"]
     end
 
     # A seed's text mutated: bytes changed, cut or inserted, and the histogram's first

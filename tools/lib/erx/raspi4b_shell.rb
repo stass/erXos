@@ -167,10 +167,11 @@ module Erx
     def self.kernel_log_line(source) = /#[0-9]+ [0-9]+\.[0-9]{6} debug space [0-9]+: #{source}\r*\n\z/n
     CARD_LINE = 'erx_blk: SD card, '
     # The SD driver's start line after the record's header, as erx_blk_sd's init/1 logs it
-    # ("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz", behind erx_blk_sd's log
-    # prefix), its numbers bounded: the one reader of that line here and in BlkBench.
+    # ("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, cache ~s", behind erx_blk_sd's
+    # log prefix, the cache one of erx_blk_sd_card's cache() states), its numbers bounded:
+    # the one reader of that line here and in BlkBench.
     CARD_TEXT = "#{Regexp.escape(CARD_LINE)}(?<capacity>standard|high) capacity, (?<sectors>[0-9]{1,12}) sectors, " \
-                '(?<bus_width>4)-bit bus at (?<clock_hz>[0-9]{1,10}) Hz'
+                '(?<bus_width>4)-bit bus at (?<clock_hz>[0-9]{1,10}) Hz, cache (?<cache>absent|off|flushed|on)'
     CARD_IDENTIFIED = kernel_log_line(CARD_TEXT)
     PARTITIONS = 'erx_blk_service: partition table admitted'
     PARTITIONS_ADMITTED = kernel_log_line("#{Regexp.escape(PARTITIONS)}; [0-9]+ windows")

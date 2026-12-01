@@ -67,6 +67,8 @@ module Erx
     # Each start line as a whole kernel log record, and the checkpoint that waits for either.
     START_LINES = START_TEXTS.transform_values { |text| Raspi4bShell.kernel_log_line(text) }.freeze
     START_LINE = Raspi4bShell.kernel_log_line("(?:#{START_TEXTS.values.join('|')})")
+    # The start lines' fields that are words; every other field is a decimal number.
+    TEXT_FIELDS = %w[capacity cache].freeze
     SECTOR_BYTES = 512
 
     module_function
@@ -130,7 +132,7 @@ module Erx
       return { 'status' => 'unknown', 'reason' => 'the log holds no start line of the block driver' } if found.empty?
 
       transport, match = found.last
-      fields = match.named_captures.to_h { |name, value| [name, name == 'capacity' ? value : Integer(value, 10)] }
+      fields = match.named_captures.to_h { |name, value| [name, TEXT_FIELDS.include?(name) ? value : Integer(value, 10)] }
       { 'status' => 'known', 'transport' => transport, **fields }
     end
 

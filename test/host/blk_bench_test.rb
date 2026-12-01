@@ -42,11 +42,14 @@ class BlkBenchTest < Minitest::Test
 
   def record(text) = "#12 3.456789 debug space 7: erx_blk: #{text}\r\n"
 
-  def test_the_sd_start_line_gives_capacity_bus_width_and_clock
-    serial = "noise\r\n#{record('SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz')}"
+  # The line as erx_blk_sd's init/1 logs it, the card's cache state last.
+  SD_LINE = 'SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz, cache off'
+
+  def test_the_sd_start_line_gives_capacity_bus_width_clock_and_cache
+    serial = "noise\r\n#{record(SD_LINE)}"
     assert_equal({ 'status' => 'known', 'transport' => 'sdhci', 'capacity' => 'high', 'sectors' => 1_953_792,
-                   'bus_width' => 4, 'clock_hz' => 25_000_000 }, Bench.driver(serial))
-    assert_match Bench::START_LINE, record('SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz')
+                   'bus_width' => 4, 'clock_hz' => 25_000_000, 'cache' => 'off' }, Bench.driver(serial))
+    assert_match Bench::START_LINE, record(SD_LINE)
   end
 
   def test_the_virtio_start_line_gives_its_version_and_capacity
@@ -57,7 +60,8 @@ class BlkBenchTest < Minitest::Test
   # A line with more after it, or a number past its bound, is not the start line.
   def test_a_start_line_not_whole_or_out_of_bounds_is_unknown
     ['', record('virtio-mmio version 2, capacity 524288 sectors, and more'),
-     record('SD card, high capacity, 1953792 sectors, 4-bit bus at 99999999999 Hz')].each do |serial|
+     record('SD card, high capacity, 1953792 sectors, 4-bit bus at 99999999999 Hz, cache off'),
+     record('SD card, high capacity, 1953792 sectors, 4-bit bus at 25000000 Hz, cache maybe')].each do |serial|
       assert_equal 'unknown', Bench.driver(serial).fetch('status')
     end
   end
