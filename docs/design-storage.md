@@ -1267,8 +1267,9 @@ configuration carries no quirk (`bcm2835_sdhci.c:129-135`).
    400 kHz, never below the SoC's 200 kHz floor (facts record, "Quirks of
    the BCM2711 integration"), set as the controller's clock below
    describes, then a wait of 2 ms before the first command; the data
-   timeout counter derived from the timeout clock the capabilities word names, the smallest value
-   whose interval exceeds 1 s (`0xF` is reserved, Host Controller
+   timeout counter derived from the timeout clock the capabilities word
+   names, the smallest value whose interval exceeds 1 s (`0xF` is
+   reserved, Host Controller
    p.73), written with every clock change, which bounds each busy period of a request
    ([Data model](#data-model)); and one mask of every normal and error status written to both
    `irpt_mask` and `irpt_en` (facts record, "Interrupts"): the statuses

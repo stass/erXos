@@ -192,7 +192,10 @@ issue allowance, 18 seconds on every transport, still ends inside that
 bound, so a request is issued only before 10 seconds have passed and
 once issued has at least 18. The allowance is a policy: no specification bounds a whole
 request, and the SD specification bounds only each period in which a
-card is busy, which the controller's own data timeout enforces. The
+card is busy, which the controller's own data timeout enforces; where
+the controller's timeout clock runs slower than its capabilities word
+says, as on the Raspberry Pi 4, the answer bound ends a stuck busy
+instead. The
 SD controller's largest request is what its DMA memory holds, the same
 whether DMA or programmed I/O moves the data. The promise to the two
 file systems that share a card is therefore a speed: a write behind

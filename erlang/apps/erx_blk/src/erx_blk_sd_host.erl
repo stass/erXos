@@ -258,8 +258,8 @@ whose timeout_periods(C) periods of the timeout clock exceed
 ?LONGEST_BUSY_US, so the controller fails a stuck busy as soon after the
 longest busy as the counter allows. The timeout clock is the capabilities
 word's TIMEOUT_CLK, in kHz, or MHz with its unit bit; a word that names
-none is refused. The field's largest clock, 63 MHz, is below 0xE's 2^27
-periods a second, so some counter always exceeds the busy. A word that
+none is refused. At the field's largest clock, 63 MHz, 0xE's 2^27 periods
+last over 2 s, so some counter always exceeds the busy. A word that
 overstates the clock only lengthens the interval; the answer bound ends a
 busy the counter does not.
 """.

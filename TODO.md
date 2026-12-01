@@ -111,8 +111,8 @@ goes to the document of the subsystem its component pointer names.
 ## Security residuals
 
 * [Medium] erx_blk_sd_probe, the board probe's controller steps (development setting
-  only): no host test shows that `probe_controller/1` sets the start's clock and its own
-  data timeout counter again after a step raises; the catch path and the restore run outside a `try`, so
+  only): no host test shows that `probe_controller/1` sets the start's clock and counter
+  again after a step raises; the catch path and the restore run outside a `try`, so
   a raise there ends `init/1`; and the restore asks `divider(Base, Base div D)`, which
   picks a larger divisor than the start's where the base clock is not a multiple of it
   (not on the Pi 4's 100 MHz). The probe's deliberate timeout (CMD13 as a read) is not

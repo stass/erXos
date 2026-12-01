@@ -92,7 +92,8 @@ registers(Dev, When) ->
     Caps = proplists:get_value(capabilities, Words),
     Fields = [{F, erx_device:field(Dev, capabilities, F, Caps)} || F <- ?CAPABILITY_FIELDS],
     log("~s capabilities: ~s", [When, [io_lib:format(" ~s=~b", [F, V]) || {F, V} <- Fields]]),
-    log("~s data timeout counter: ~p", [When, erx_blk_sd_host:timeout_counter(Caps)]).
+    log("~s data timeout counter, us at the word's timeout clock: ~p",
+        [When, erx_blk_sd_host:timeout_counter(Caps)]).
 
 -doc "The data timeout counter values the device process times a deliberate timeout at.".
 -spec timeout_counters() -> [0..14].

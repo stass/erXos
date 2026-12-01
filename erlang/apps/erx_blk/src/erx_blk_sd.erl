@@ -151,7 +151,7 @@ start(Spec) ->
                                                                maps:get(clock, Spec, 0))),
         {ok, {Timeout, Us}} ?= erx_step:step(timeout_counter,
                                            erx_blk_sd_host:timeout_counter(erx_device:read(Dev, capabilities))),
-        ok = log("SD data timeout counter ~b, ~b us", [Timeout, Us]),
+        ok = log("SD data timeout counter ~b, ~b us at the word's timeout clock", [Timeout, Us]),
         {ok, Powered} ?= power(Reset#state{base = Base, timeout = Timeout}),
         {ok, Clocked} ?= clock(Powered, ?IDENTIFICATION_HZ),
         ok = timer:sleep(?CLOCK_WAIT_MS),
