@@ -107,15 +107,15 @@ module Erx
     # attaches each device where this manifest places it (QemuPlan.argv). The console is
     # left out: a line grant names its device by node path, which a PCI function has none
     # of, and the manifest check refuses a serial device no line grant names
-    # (docs/todo-drivers.md, the pcie suite's unbuilt cases).
+    # (docs/todo-drivers.md, the pcie suite's unbuilt cases). The units move first, while
+    # the usb domain's pci facet is there for each new holder's to be made like it
+    # (Manifest::Edit.moved_unit).
     def self.manifest_source(root, platform:)
       units = platform.record.fetch('units')
-      left = LEFT_OUT.reduce(platform.manifest_source(root)) do |source, domain|
-        Manifest::Edit.without_domain(source, domain, units: units)
-      end
-      PCI_UNITS.reduce(left) do |source, (unit, to)|
+      moved = PCI_UNITS.reduce(platform.manifest_source(root)) do |source, (unit, to)|
         Manifest::Edit.moved_unit(source, unit, to: to, units: units)
       end
+      LEFT_OUT.reduce(moved) { |source, domain| Manifest::Edit.without_domain(source, domain, units: units) }
     end
 
     # The manifest's units of the block and network devices, each with the

@@ -347,4 +347,24 @@ class ManifestEditTest < Minitest::Test
     assert_raises(Erx::Error) { Edit.moved_unit(SOURCE, 'block', to: 'display', units: units) }
     assert_raises(Erx::Error) { Edit.moved_unit(SOURCE, 'block', to: 'absent', units: units) }
   end
+
+  # A configured domain moved onto a PCI function holds a pci facet for it
+  # (docs/design-pcie.md, "The manifest"): storage, holding none, takes one named pci, as
+  # the usb domain's, with its quantities and in_flight 1; a holder with one has its
+  # in_flight grown by one instead; the system domain, which no pci facet is granted to,
+  # takes none; and a manifest with no pci facet to make one like is refused.
+  def test_moved_unit_gives_its_holder_a_pci_facet
+    units = VIRT.record.fetch('units')
+    pci = records(SOURCE).fetch(%w[facet pci]).first
+    added = records(Edit.moved_unit(SOURCE, 'block', to: 'block-pci', units: units)).fetch(%w[facet storage_pci]).first
+    assert_equal pci.merge('grantee' => [['@domain.storage', false]], 'name' => [['pci', true]]), added
+    held = "#{SOURCE}facet storage_pci\n  name \"pci\"\n  grantee @domain.storage\n  service @service.pci\n" \
+           "  operations open\n  max_request 1024\n  in_flight 2\n  reductions 100000\n  period_ns 1000000000\n  max_heap_size 8192\n"
+    assert_equal 3, value(Edit.moved_unit(held, 'block', to: 'block-pci', units: units), 'facet storage_pci', 'in_flight')
+    line = Edit.with_unit(SOURCE, 'line', holder: 'system', units: units)
+    assert_equal records(line).keys.grep(['facet', String]).sort,
+                 records(Edit.moved_unit(line, 'line', to: 'line-pci', units: units)).keys.grep(['facet', String]).sort
+    without_usb = Edit.without_domain(SOURCE, 'usb', units: units)
+    assert_raises(Erx::Error) { Edit.moved_unit(without_usb, 'block', to: 'block-pci', units: units) }
+  end
 end

@@ -7,6 +7,8 @@ require 'json'
 require 'socket'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/pcie_domain'
+require_relative '../../tools/lib/erx/manifest'
+require_relative '../fixtures/manifest_context'
 
 # The pcie suite's harness (tools/lib/erx/pcie_domain.rb): QEMU's plan with PCIe functions
 # and QMP, the QMP reader's query-pci against a scripted peer, and each case's check of the
@@ -70,6 +72,16 @@ class PcieDomainTest < Minitest::Test
     line_only = Erx::Manifest::Edit.moved_unit(line_only, 'line', to: 'line-pci', units: PLATFORM.record.fetch('units'))
     assert_equal ['virtio-serial-pci-non-transitional,id=line_serial,addr=05.0', 'virtconsole,chardev=line,bus=line_serial.0,nr=0'],
                  devices(plan(manifest: line_only, line: Erx::QemuPlan::Line.new))
+  end
+
+  # The manifest check accepts the suite's manifest, over the fixture's archive with a
+  # planner that places nothing: storage and network, which hold the block and network
+  # functions, each hold a pci facet (docs/design-pcie.md, "The manifest").
+  def test_the_manifest_check_accepts_the_suite_s_manifest
+    codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
+    source = Erx::PcieDomain.manifest_source(ROOT, platform: PLATFORM)
+    context = Erx::Manifest::Context.new(**ManifestContextFixture.manifest_arguments(codec, source).merge(platform: PLATFORM.record))
+    assert Erx::Manifest.admit(source: source, codec: codec, context: context, planner: ManifestContextFixture.accepting_planner)
   end
 
   # A PCI place is the record's slot, which addr= gives as QEMU reads it, hexadecimal

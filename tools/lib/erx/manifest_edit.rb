@@ -199,14 +199,16 @@ module Erx
       # to's device instead, and root_memory grown by the difference of their DMA memory:
       # the same holder driving the same kind of device at another place, as an image whose
       # manifest gives a device as a PCI function where another's gives its virtio-mmio
-      # transport (docs/design-virtio-pci.md, "Virtio-mmio beside it"). Refused: a unit the
-      # manifest has no record of, a key units has no unit of, and a platform unit of other
-      # than one device.
+      # transport (docs/design-virtio-pci.md, "Virtio-mmio beside it"). A configured
+      # domain moved onto a PCI function from a device that is none holds one pci device
+      # more, and so its pci facet (with_pci_device). Refused: a unit the manifest has no
+      # record of, a key units has no unit of, and a platform unit of other than one device.
       def moved_unit(text, unit, to:, units:)
         source = Frontend.read(text)
         record = named(source, "unit #{unit}")
         target = units.find { |row| placed_unit?(row) && row['key'] == to } or raise Error, "the platform has no unit #{to.inspect}"
-        from, onto = [platform_unit(record, units), target].map(&method(:device_names))
+        own = platform_unit(record, units)
+        from, onto = [own, target].map(&method(:device_names))
         raise Error, "the manifest's unit #{unit} moves only from one device to one device" unless [from, onto].all?(&:one?)
 
         quoted = ->(value) { ABI::Token.new(value: value.dup.freeze, quoted: true).freeze }
@@ -216,8 +218,40 @@ module Erx
         end
         moved = on_device.reduce(placed) { |current, each| replaced(current, each, with_field(each, 'device', quoted.call(onto.first))) }
         growth = platform_dma(target) - unit_dma(record, units)
-        Frontend.render(grown(moved, { %w[machine root_memory] => growth }))
+        holder = record.reference('holder')
+        gains = holder.start_with?('@domain.') && pci_function?(target) && !pci_function?(own)
+        grown_dma = grown(moved, { %w[machine root_memory] => growth })
+        Frontend.render(gains ? with_pci_device(grown_dma, holder) : grown_dma)
       end
+
+      # source with the configured domain holder holding one pci device more, which the
+      # manifest check pairs with a pci facet (check_pcie_parties) whose in_flight is the
+      # number of pci devices its grantee holds (docs/design-pcie.md, "The manifest"):
+      # holder's pci facet with in_flight grown by one, or, for a holder without one, a
+      # facet named as the manifest's other pci facets are, for one device, with their
+      # other quantities. Its source alias is the holder's name and pci, as development.txt
+      # names a second facet of one name (facet data_session, name "data"). Refused: a
+      # manifest with no pci facet to take the quantities from.
+      def with_pci_device(source, holder)
+        all = source.records.values.flatten
+        service = all.find { |each| each.kind == 'service' && each.reference('interface') == 'pci' } or
+          raise Error, 'the manifest has no service of interface pci'
+        facets = all.select { |each| each.kind == 'facet' && each.reference('service') == reference_of(service) }
+        held = facets.find { |facet| facet.reference('grantee') == holder }
+        return grown(source, { [held.header, 'in_flight'] => 1 }) if held
+
+        template = facets.first or raise Error, "the manifest has no pci facet to give #{holder} one like it"
+        token = ->(value, quoted) { ABI::Token.new(value: value.dup.freeze, quoted: quoted).freeze }
+        name = template.properties.key?('name') ? template.string('name') : template.name
+        properties = template.properties.merge('grantee' => [token.call(holder, false)].freeze,
+                                               'in_flight' => [token.call('1', false)].freeze,
+                                               'name' => [token.call(name, true)].freeze).freeze
+        facet = Record.new(**template.to_h, name: "#{holder.delete_prefix('@domain.')}_pci", properties: properties).freeze
+        Source.new(**source.to_h, records: source.records.merge('facet' => [*source.records.fetch('facet'), facet].freeze).freeze).freeze
+      end
+
+      # Whether platform_unit, a unit of the platform's record, is a PCI function.
+      def pci_function?(platform_unit) = platform_unit.fetch('devices').all? { |device| device.is_a?(Hash) && device['selector'] == 'pci' }
 
       # text without its apps row, as if it had never been written in, or text itself when
       # it has none (docs/design-packaging.md, "The apps row"). Given back: the row's
@@ -389,7 +423,7 @@ module Erx
       end
       private_class_method :changed, :with_field, :replaced, :removed, :named, :defined_by, :with_unused_definitions,
                            :reference_of, :names?, :unit_dma, :platform_dma, :platform_unit, :placed_unit?, :windows_on,
-                           :drive_holders, :device_names
+                           :drive_holders, :device_names, :with_pci_device, :pci_function?
     end
   end
 end
