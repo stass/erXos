@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
-require 'base64'
 require 'digest'
 require 'json'
 require 'time'
@@ -232,7 +231,7 @@ module Erx
     end
 
     def decode(text, name:)
-      Base64.strict_decode64(text)
+      text.unpack1('m0')
     rescue ArgumentError
       raise Refused, "#{name}: output is not base64"
     end
@@ -252,7 +251,7 @@ module Erx
     # The logins.jsonl row of a login: the driver's one writer of the format login_of reads.
     def row_of(login)
       { 'round' => login.round, 'login' => login.kind, 'state' => login.state.to_s, 'exit' => login.exit, 'ended' => login.ended,
-        'output' => login.output && Base64.strict_encode64(login.output),
+        'output' => login.output && [login.output].pack('m0'),
         'readback' => login.readback&.to_h&.transform_keys(&:to_s), 'error' => login.error, 'raw' => login.raw }.compact
     end
 
