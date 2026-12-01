@@ -176,8 +176,7 @@ dom_principal(const erx_dom_view_t *view, uint32_t number)
 }
 
 /*
- * A grant's rate, in thousandths of a CPU: an uncapped grant's is the size
- * of its cpuset, a capped one's its quota over its period, by erx_rate_mcpu. A
+ * A grant's rate, in thousandths of a CPU, by erx_grant_rate_mcpu. A
  * grant whose rate this cannot state (an empty cpuset, a period out of
  * range, a quota past what its cpuset could spend, nonzero padding) has
  * none, and no plan carries it.

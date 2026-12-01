@@ -103,7 +103,7 @@
 # display_domain suite adds them for its client (DisplayDomain.manifest). The two grants and the PCIe, USB and media
 # domains' 50, 100 and 50 mcpu come out of what the system share's reserve leaves beside the storage
 # and network domains' 900 mcpu each, and leave 75 mcpu (property 13); the web, display, pcie, usb and media
-# shares' cpuset, CPU 0 alone, gives each domain one scheduler. The gpu's 9 MiB of DMA memory is made at every boot, a gpu attached or not,
+# shares' rates, each under one CPU, give each domain one scheduler. The gpu's 9 MiB of DMA memory is made at every boot, a gpu attached or not,
 # since the manifest places the device; with it the devices' 11.375 MiB take the
 # contiguous pool to its 16 MiB bound (docs/design-fiasco.md, "The pool"), which the
 # boot keeps beside root_memory, and leave 4.625 MiB for any other device's memory.

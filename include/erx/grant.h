@@ -80,11 +80,12 @@ erx_grant_most_ns(uint64_t period_ns, uint64_t cpuset)
  * A grant as a machine whose CPUs are `cpus` can honour it: its cpuset narrowed to `cpus`,
  * its quota lowered to what that set can spend in a period, every other field as declared.
  * NULL, with *effective written, or the reason it has none, with *effective untouched: a
- * cpuset that meets no CPU of `cpus`, or a quota of 0, under which a domain's runtime could
- * never start. Every plan takes its grants through it, and the root's and the hosted entry
+ * cpuset that meets no CPU of `cpus`, a capped grant whose period is outside
+ * ERX_PERIOD_MIN..ERX_PERIOD_MAX, which every rate divides by, or a quota of 0, under which a
+ * domain's runtime could never start. Every plan takes its grants through it, and the root's and the hosted entry
  * take the system share through it on the CPUs their backend reports; admission compares
- * grants as declared and never reads the result. `grant` is one the manifest's reader or
- * admission accepted, so a capped grant's period is within ERX_PERIOD_MIN..ERX_PERIOD_MAX.
+ * grants as declared and never reads the result. The system share reaches it from the
+ * manifest's reader, which does not range-check a share's period, before any admission.
  * Pure; the builtins keep it free of the C library, since the kernel includes this header.
  */
 static inline const char *
@@ -96,6 +97,9 @@ erx_grant_effective(const erx_share_t *grant, uint64_t cpus, erx_grant_effective
 	narrowed.cpuset = grant->cpuset & cpus;
 	if (narrowed.cpuset == 0)
 		return ("the grant's CPU set names no CPU this machine has");
+	if (narrowed.quota_ns != ERX_QUOTA_NONE &&
+	    (narrowed.period_ns < ERX_PERIOD_MIN || narrowed.period_ns > ERX_PERIOD_MAX))
+		return ("the grant's period is outside ERX_PERIOD_MIN..ERX_PERIOD_MAX");
 	if (narrowed.quota_ns == 0)
 		return ("the grant's quota is 0: its runtime could never run");
 	most = erx_grant_most_ns(narrowed.period_ns, narrowed.cpuset);

@@ -794,6 +794,13 @@ test_erts_limits(void)
 	CHECK(ERX_BOOT_ERTS_SCHEDULERS_MAX == 32, "pool: the executor bound is %u, not half of 64 slots",
 	    (unsigned)ERX_BOOT_ERTS_SCHEDULERS_MAX);
 	check_pool_refused(0xf, 0, "a rate of 0");
+	for (size_t i = 0; i < 2; i++) {
+		const erx_share_t bad = { .quota_ns = 1000000, .period_ns = i == 0 ? 0 : ERX_PERIOD_MAX + 1, .cpuset = 0xf };
+		erx_grant_effective_t effective;
+
+		CHECK(erx_grant_effective(&bad, UINT64_MAX, &effective) != NULL,
+		    "pool refusal: a capped grant whose period is %llu has an effective grant", (unsigned long long)bad.period_ns);
+	}
 	check_pool_refused(0x3, 2001, "a rate past a thousand per CPU of the cpuset");
 	CHECK(erts_plan(131072, 262144, 0x15, 1500, &plan) == NULL, "erts flags: a good page refused");
 	CHECK(plan.limits.processes == 131072 && plan.limits.atoms == 262144, "erts flags: the tables are not the limits");

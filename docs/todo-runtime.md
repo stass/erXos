@@ -677,9 +677,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   starts) with a seeded wrong argument would cover the call.
 * [Low] runtime, `otp/erts/lib_src/common/erl_misc_utils.c`: ERTS's own scheduler baseline is the
   cpuset's uncapped CPU count, so a relative `+S :M` or `+S -N` resolves against it rather than the
-  plan's `-S`, and on a cpuset over 32 CPUs, or with capacity below the cpuset, a flag meant to
-  lower a count is refused. Taking configured, online and quota from the plan's limits would let
-  the leading `-S`/`-SDcpu` and `ProductionImage::Run.schedulers` go.
+  pool's `S`, and on a cpuset over 32 CPUs, or with a rate below the cpuset (the storage and
+  network domains: `S` 1 on four CPUs), a relative flag meant to lower a count is refused. Taking
+  the baseline from the pool (`erx_boot_pool_plan`) would let the leading `-S`/`-SDcpu` go, and
+  with them `ProductionImage::Run.schedulers` (`tools/lib/erx/production_image.rb`), which still
+  counts the system domain's schedulers from its cpuset alone and so fails once a system share's
+  rate is below its CPUs.
+* [Low] runtime, the pool's thread total: `erx_runtime_settings_check` does not yet return the
+  runtime's thread total, the executor line does not report it, and the production image's counting
+  test and the hosted online-bound test ([design-runtime.md](design-runtime.md#cpus-and-threads),
+  "Tests") are unbuilt. `erts_no_aux_work_threads` is set in `erl_init` (`erl_process.c`), after
+  the check runs at `erl_init.c` `erl_start`, so the total takes the aux count from later or from
+  the pool. `POOL_HELPERS` in `liberx/backend/core/boot_info.c` hand-writes ERTS's and the Fiasco
+  backend's helper threads; the backend that starts its helpers should export their count. The
+  design says a raising `+SDcpu` ends the start, but ERTS clamps it to `S` (`erl_init.c`), which
+  is safe; the design text or the check should agree.
 * [Low] runtime, `docs/design-runtime.md`, "Starting a runtime": a specification may lower `+t`
   below its own `foreign_atoms`; once `foreign_atoms` is enforced the lowering should be bounded by it.
 * [Medium] runtime, `tools/fuzz/boot_manifest_fuzz.c`: the target compares the page with the reader's own result, so a swapped limit or a wrong host byte in `erx_boot_manifest_read` passes. Compare with `erx_manifest_open` and `erx_manifest_runtime_limits_at` called directly, field by field.

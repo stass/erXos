@@ -5,6 +5,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Major initiatives
 
+* [Medium] boot page, `tools/fuzz/boot_build_fuzz.c`: the builder target declares only uncapped
+  grants, so the capped branch of `erx_grant_rate_mcpu` is never fuzzed, `request_t`'s
+  `capacity_mcpu` reaches nothing on the page, and nothing asserts that every page the builder
+  writes passes `erx_boot_pool_plan`. Take a quota and an in-range period from the request,
+  drop `capacity_mcpu`, and assert the pool plan accepts the page.
+* [Low] grants, the thousand thousandths per CPU are written five times (`grant.h` twice,
+  `MCPU_PER_CPU` in `boot_info.c` and `hosted/start.c`, `DOM_MILLI` in `dom_core.c`), and
+  `test/fixtures/dom_core_driver.c` computes a grant's rate by hand; one `ERX_MCPU_PER_CPU` in
+  `include/erx/grant.h` and `erx_grant_rate_mcpu` in the driver would leave one copy.
 * [Medium] ABI, `liberx/backend/api.h`: the kernel calls are not generated from the ABI.
   `docs/design-kernel.md` ("Kernel calls") says every call is in `abi/erx_abi.txt`, which declares one,
   `debug_log`; `api.h` declares about 70 by hand, and the backends' refusing stubs

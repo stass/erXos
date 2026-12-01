@@ -427,12 +427,16 @@ static const char *
 erts_limits(const erx_boot_info_t *info, erx_boot_erts_limits_t *limits)
 {
 	const uint32_t processes = info->limits.processes;
+	erx_boot_pool_t pool;
+	const char *reason;
 
 	if (processes == 0 || (processes & (processes - 1)) != 0)
 		return ("the startup limits: processes is not a power of two, which ERTS's process table would round up past");
-	limits->processes = processes;
-	limits->atoms = info->limits.atoms;
-	return (erx_boot_pool_plan(info, &limits->pool));
+	reason = erx_boot_pool_plan(info, &pool);
+	if (reason != NULL)
+		return (reason);
+	*limits = (erx_boot_erts_limits_t){ .processes = processes, .atoms = info->limits.atoms, .pool = pool };
+	return (NULL);
 }
 
 /* The flags of LIMITS at WORDS, which hold ERX_BOOT_ERTS_WORDS_MAX bytes; returns their length. */
