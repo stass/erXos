@@ -695,8 +695,8 @@ sessions are the one place a package picks: the app template names
 both images, and a declaration that says `runtime jit` picks BeamAsm
 (chapter 23, section
 [23.2.1](23-apps.md#2321-the-declaration)). Both the
-interpreter and BeamAsm are **Built**, and that choice is
-**Designed**; the manifests in `config/manifest/` choose the
+interpreter and BeamAsm are **Built**, and so is that
+choice; the manifests in `config/manifest/` choose the
 interpreter for every domain but the Raspberry Pi 4's Bluetooth
 domain, which runs BeamAsm
 ([section 5.1.3](05-overview.md#513-runtime)).

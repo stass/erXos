@@ -144,7 +144,7 @@ module Erx
     TEST_ROOTS_ENTRY = /\btest_roots:/
     # Programs a medium adds to its domain release make it a test image too
     # (ProductionImage::MediumKind.test's test_programs). Only the QEMU cells that start one
-    # from rc on the medium (TEST_PROGRAMS_BUILDERS, the kiosk suite's front cell and the
+    # on the medium (TEST_PROGRAMS_BUILDERS, the kiosk suite's front and runtime cells and the
     # kernel lines case) pass that keyword, and only the medium's kind and build
     # (TEST_PROGRAMS_DEFINER) take it. The check reads lines, as the test image one does, so
     # it catches the keyword as written in a call, not a name assembled from pieces.

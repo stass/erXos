@@ -1,0 +1,10 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+{application, erx_flavor,
+ [{description, "erXos test fixture: the runtime image an app's session runs"},
+  {vsn, "1"},
+  {modules, [erx_flavor]},
+  {registered, []},
+  {applications, [kernel, stdlib, erx]},
+  {mod, {erx_flavor, []}}]}.

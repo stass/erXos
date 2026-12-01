@@ -66,6 +66,23 @@ module Erx
   # minute's: the offline dashboard draws the same frame throughout a minute. Seeded:
   # root's row without front (Run#call's front false), under which the program's window
   # is never shown, the screen stays the dashboard's and the cell fails.
+  #
+  # The runtime cell (docs/design-packaging.md, "An app's runtime" and Verification) boots
+  # two fixture packages of one Erlang application (test/fixtures/app_runtime), both
+  # enabled: flavoremu, whose declaration leaves `runtime` out, and flavorjit, which
+  # declares `runtime jit`, on a test image whose domain release adds RUNTIME_PROBE
+  # (test/guest/programs/jitmem.c). The packer refuses `runtime` beside `program`, so each
+  # session starts the probe itself with erx_prog_handler:start/1; the probe asks for a
+  # JIT object, which the kernel refuses ERX_ERIGHTS because no program's space is a JIT
+  # space, even under the jit session's (docs/design-programs.md, P10). Each session logs
+  # the name of the package it mounted, `erlang:system_info(emu_flavor)` and the probe's
+  # end, and each package's line must name its RuntimeApp's flavor and the refusal.
+  # Seeded, by hand in the tree, each a rebuilt image that must fail the cell
+  # (Run#runtime boots it alone): erx_dom_plan_app_session not putting the jit image
+  # into the specification, after which flavorjit logs emu; and the program driver
+  # creating the program's image space with ERX_SPACE_JIT
+  # (otp/erts/emulator/sys/erxos/erx_program_drv.c, ERX_PROGRAM_IMAGE_CREATE), after
+  # which the probe under flavorjit is given its JIT object and ends {exited,1}.
   module Kiosk
     NAME = 'dashboard'
     SERVED = /erx_storage_system: serving the system tree/n
@@ -159,6 +176,25 @@ module Erx
     LEAK_SOURCE = 'lib/erx_dashboard/src/erx_quotes.erl'
     LEAK_ANCHOR = "    Wall = os:system_time(second),\n"
     LEAK_LINE = "    _ = ets:new(erx_soak_leak, []),\n"
+    RUNTIME = '-runtime'
+    # The runtime cell's fixture, one Erlang application, erx_flavor, under two
+    # declarations; where each package holds its own name; and the JIT probe its test
+    # image's domain release adds.
+    RUNTIME_FIXTURE = 'test/fixtures/app_runtime'
+    RUNTIME_PACKAGE = 'share/package'
+    RUNTIME_PROBE = 'jitmem'
+    RUNTIME_PROBE_SOURCE = 'test/guest/programs/jitmem.c'
+    # A fixture package of the runtime cell: its name, its declaration in RUNTIME_FIXTURE
+    # and the emu_flavor its session must run.
+    RuntimeApp = Data.define(:name, :declaration, :flavor)
+    RUNTIME_APPS = [RuntimeApp.new(name: 'flavoremu', declaration: 'emu.txt', flavor: 'emu'),
+                    RuntimeApp.new(name: 'flavorjit', declaration: 'jit.txt', flavor: 'jit')].freeze
+    # A session's line (erx_flavor): its package's name, its emu_flavor and the probe's end,
+    # which is RUNTIME_REFUSED when the kernel refused the probe its JIT object.
+    FLAVOR = /erx_flavor: ([^ \r\n]+) ([^ \r\n]+) ([^\r\n]+)\r?\n/n
+    RUNTIME_REFUSED = '{exited,0}'
+    # How long the harness waits after the command shell for both sessions' lines.
+    RUNTIME_SECONDS = 120
     module_function
 
     # Plants the leak in the dashboard copy at app (ImageApps.packed's seed); raises when
@@ -172,6 +208,39 @@ module Erx
       raise Error, "#{LEAK_SOURCE} has no #{LEAK_ANCHOR.strip.inspect} line for the leak" unless source.scan(LEAK_ANCHOR).size == 1
 
       File.write(path, source.sub(LEAK_ANCHOR, LEAK_LINE + LEAK_ANCHOR))
+    end
+
+    # The runtime cell's app directory of app (RuntimeApp) under work: RUNTIME_FIXTURE's lib/
+    # copied, so the packer's ebin/ never lands in the source tree, its declaration as
+    # app.txt, and its name at RUNTIME_PACKAGE.
+    def runtime_app(app, work:, root:)
+      directory = FileUtils.mkdir_p(File.join(work, app.name)).first
+      fixture = File.join(root, RUNTIME_FIXTURE)
+      FileUtils.cp_r(File.join(fixture, 'lib'), directory)
+      FileUtils.cp(File.join(fixture, app.declaration), File.join(directory, AppPack::DECLARATION))
+      package = File.join(directory, RUNTIME_PACKAGE)
+      FileUtils.mkdir_p(File.dirname(package))
+      File.write(package, "#{app.name}\n")
+      directory
+    end
+
+    # The runtime cell's check, on the first whole erx_flavor lines in the serial log at
+    # serial within RUNTIME_SECONDS of the shell: one line for each of RUNTIME_APPS, its
+    # session running the app's flavor and its probe refused its JIT object.
+    def check_runtime(serial:)
+      log = DisplayDomain.await_log(serial, wait_seconds: RUNTIME_SECONDS) { |text| text.scan(FLAVOR).size >= RUNTIME_APPS.size }
+      lines = log.scan(FLAVOR)
+      names = lines.map(&:first)
+      unless names.sort == RUNTIME_APPS.map(&:name).sort
+        raise Error, "the fixture sessions logged lines for #{names.inspect}, not one for each of #{RUNTIME_APPS.map(&:name)}; see #{serial}"
+      end
+
+      RUNTIME_APPS.each do |app|
+        _name, flavor, ended = lines.find { |line| line.first == app.name }
+        raise Error, "#{app.name}'s session runs #{flavor}, not #{app.flavor}; see #{serial}" unless flavor == app.flavor
+        raise Error, "the probe under #{app.name} ended #{ended}, not refused its JIT object #{RUNTIME_REFUSED}; see #{serial}" unless
+          ended == RUNTIME_REFUSED
+      end
     end
 
     # The package at path with one bit of its header's root_hash flipped, written into
@@ -372,11 +441,12 @@ module Erx
 
       # Packs the package once (ImageApps.packed_kiosk), then an image of it and one of its
       # altered copy, and boots each at one CPU, the altered cell whatever the first found,
-      # then the quotes cell and the front cell. Returns { "hvf-1cpu" => 'passed',
-      # "hvf-1cpu-altered" => 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-front" =>
-      # 'passed' }, a cell that failed 'failed' with its reason in notes. trusted false seeds
-      # the quotes cell: its store trusts another root; front false seeds the front cell:
-      # root's display grant has no front.
+      # then the quotes cell, the front cell and the runtime cell, whose packages are packed
+      # over the kiosk's SDK. Returns { "hvf-1cpu" => 'passed', "hvf-1cpu-altered" =>
+      # 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-front" => 'passed',
+      # "hvf-1cpu-runtime" => 'passed' }, a cell that failed 'failed' with its reason in
+      # notes. trusted false seeds the quotes cell: its store trusts another root; front
+      # false seeds the front cell: root's display grant has no front.
       def call(jobs: 4, build: true, trusted: true, front: true)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
@@ -388,9 +458,23 @@ module Erx
         draw.call(WARM_MINUTE)
         shown = { 'hvf-1cpu' => package, "hvf-1cpu#{ALTERED}" => Kiosk.altered(package, directory: altered_directory) }
                 .to_h { |cell, packed| [cell, status(cell) { shown_boot(cell, packed, fiasco, work, draw: draw) }] }
-        quotes, fronted = [QUOTES, FRONT].map { |suffix| "hvf-1cpu#{suffix}" }
+        quotes, fronted, runtime = [QUOTES, FRONT, RUNTIME].map { |suffix| "hvf-1cpu#{suffix}" }
         shown.merge(quotes => status(quotes) { quotes_boot(quotes, package, fiasco, work, trusted: trusted) },
-                    fronted => status(fronted) { front_boot(fronted, package, fiasco, work, draw: draw, front: front) })
+                    fronted => status(fronted) { front_boot(fronted, package, fiasco, work, draw: draw, front: front) },
+                    runtime => status(runtime) { runtime_boot(runtime, fiasco, work, sdk: kiosk.sdk) })
+      end
+
+      # The runtime cell alone, in a work directory of its own over an SDK it exports there,
+      # as { "hvf-1cpu-runtime" => 'passed' } or 'failed' with its reason in notes: the boot
+      # a seeded tree takes (the module's comment) without the kiosk's other cells.
+      def runtime(jobs: 4, build: true)
+        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
+        fiasco.build(jobs: jobs) if build
+        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-runtime'))
+        sdk = ImageApps.exported_sdk(FileUtils.mkdir_p(File.join(work, 'sdk')).first, root: @root, runner: @runner,
+                                                                                       compiler: @compiler, linker: @linker)
+        cell = "hvf-1cpu#{RUNTIME}"
+        { cell => status(cell) { runtime_boot(cell, fiasco, work, sdk: sdk) } }
       end
 
       # The soak on QEMU (docs/design-platforms.md, "On QEMU"): the quotes cell's image with
@@ -431,7 +515,7 @@ module Erx
       # row at /proc/apps, or for the altered cell its refusal.
       def shown_boot(cell, package, fiasco, work, draw:)
         build_date = self.build_date
-        boot(cell, package, fiasco, work) do |shell, serial, socket, directory|
+        boot(cell, [package], fiasco, work) do |shell, serial, socket, directory|
           if cell.end_with?(ALTERED)
             Kiosk.at_shell(shell) { Kiosk.check_altered(serial: serial) }
           else
@@ -450,32 +534,49 @@ module Erx
         revision.committed_at
       end
 
-      # The front cell's boot, its image adding FRONT_PROGRAM (front_program), its points
+      # The front cell's boot, its image adding FRONT_PROGRAM (added_program), its points
       # Kiosk.front_points; front false boots it under root's display grant without front.
       def front_boot(cell, package, fiasco, work, draw:, front:)
         build_date = self.build_date
         manifest = front ? @manifest : Manifest::Edit.without_parameter(@manifest, record: FRONT_GRANT, key: 'front')
-        kind = ProductionImage::MediumKind.test(test_programs: front_program(fiasco))
-        boot(cell, package, fiasco, work, manifest: manifest, kind: kind) do |shell, serial, socket, directory|
+        kind = ProductionImage::MediumKind.test(test_programs: added_program(fiasco, work, name: FRONT_PROGRAM, source: FRONT_SOURCE))
+        boot(cell, [package], fiasco, work, manifest: manifest, kind: kind) do |shell, serial, socket, directory|
           Kiosk.front_points(shell, serial: serial, socket: socket, directory: directory, draw: draw, build_date: build_date)
         end
       end
 
-      # FRONT_PROGRAM linked over musl's libc.a, the one the runtime images link, as a
-      # release file of the session's, as the display domain suite adds its probe
-      # (DisplayDomain::Run#probe).
-      def front_program(fiasco)
+      # The test program name, built from source with the program layer over musl's libc.a,
+      # the one the runtime images link, at task.ld's fixed addresses, into
+      # work/name, as a file of the domain release's bin/, as the display domain suite adds
+      # its probe (DisplayDomain::Run#probe).
+      def added_program(fiasco, work, name:, source:)
         Generated.ensure(root: @root)
         libc = NativeRuntime.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, fiasco: fiasco,
                                  platform: @machine.platform).build.libc
         native = NativeRoot.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @machine.platform,
                                 fiasco: fiasco)
-        program = native.build_task_receipted(name: FRONT_PROGRAM, sources: [*NativeRoot::PROGRAM, FRONT_SOURCE],
-                                              directory: File.join(@root, 'build/kiosk', FRONT_PROGRAM),
+        program = native.build_task_receipted(name: name, sources: [*NativeRoot::PROGRAM, source], directory: File.join(work, name),
                                               archives: [libc, CompilerRt.archive(root: @root, runner: @runner, compiler: @compiler)])
         codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
-        ProductionImage::Added.new(entries: [ProductionImage.program_entry(FRONT_PROGRAM, program, codec: codec)].freeze,
+        ProductionImage::Added.new(entries: [ProductionImage.program_entry(name, program, codec: codec)].freeze,
                                    inputs: program.fetch(:inputs), imports: {}.freeze)
+      end
+
+      # The runtime cell's boot: RUNTIME_APPS each made into an app directory
+      # (Kiosk.runtime_app) and packed over sdk, sealed by the published package key as
+      # ImageApps.packed seals the kiosk, both enabled, on a test image whose domain release
+      # adds RUNTIME_PROBE (added_program), and both sessions' lines checked from the shell
+      # on (Kiosk.check_runtime).
+      def runtime_boot(cell, fiasco, work, sdk:)
+        directory = FileUtils.mkdir_p(File.join(work, "#{cell}-apps")).first
+        apps = RUNTIME_APPS.map { |app| Kiosk.runtime_app(app, work: directory, root: @root) }
+        packages = ImageApps.gather(apps, into: FileUtils.mkdir_p(File.join(directory, 'packages')).first, sdk: sdk,
+                                          signer: PackageKey.published, runner: @runner, root: @root, compiler: @compiler)
+        kind = ProductionImage::MediumKind.test(test_programs: added_program(fiasco, directory, name: RUNTIME_PROBE,
+                                                                                               source: RUNTIME_PROBE_SOURCE))
+        boot(cell, packages, fiasco, work, kind: kind) do |shell, serial, _socket, _directory|
+          Kiosk.at_shell(shell) { Kiosk.check_runtime(serial: serial) }
+        end
       end
 
       # The quotes cell's boot against the fixture answering answers, its root in the
@@ -498,7 +599,7 @@ module Erx
                                       forward: forward)
           root = TrustStore::TestRoot.new(path: File.join(roots, trusted ? 'fixture.pem' : 'other.pem'), source: File.join(@root, FIXTURE))
           kind = ProductionImage::MediumKind.test(test_roots: [root])
-          boot(cell, package, fiasco, work, kind: kind, nic: relay, login_key: login_key, &points)
+          boot(cell, [package], fiasco, work, kind: kind, nic: relay, login_key: login_key, &points)
         rescue Error => e
           raise Error, "#{e.message} (fixture requests: #{server.requests})"
         ensure
@@ -506,19 +607,19 @@ module Erx
         end
       end
 
-      # Boots package on the image's release medium at one CPU under HVF, built from
+      # Boots packages, each enabled, on the image's release medium at one CPU under HVF, built from
       # manifest, with nic and root's login key login_key (DevKey::Pair#public_line) when given, as a medium of kind (ProductionImage::MediumKind):
       # the development medium, or a test medium whose trust store adds its roots or whose
       # domain release adds its programs. The block is given the command shell's
       # checkpoint, its wait raised for the longest cell's checks, with the serial log's
       # path, the QMP socket and the cell's directory, and answers the points from the
       # shell on.
-      def boot(cell, package, fiasco, work, manifest: @manifest, kind: ProductionImage::MediumKind.development, nic: nil,
+      def boot(cell, packages, fiasco, work, manifest: @manifest, kind: ProductionImage::MediumKind.development, nic: nil,
                login_key: nil, &points)
         directory = OutputDirectory.prepare(root: @root, mode: 0o700, path: File.join(work, cell))
         production = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                          fiasco: fiasco, login_key: login_key)
-        apps = ImageApps.plan([package], enable: [NAME], signers: [], local: false)
+        apps = ImageApps.plan(packages, enable: packages.map(&:name), signers: [], local: false)
         built, written = production.build_medium(directory: File.join(directory, 'image'), manifest_source: manifest, apps: apps,
                                                  kind: kind)
         medium = written.fresh(directory: directory)
@@ -549,7 +650,7 @@ module Erx
 
         shell = points.last
         waits = [SHOWN_SECONDS + (DRAW_SECONDS * 3) + DisplayDomain::WAIT_SECONDS,
-                 REFUSED_SECONDS + SETTLE_SECONDS, QUOTES_SECONDS]
+                 REFUSED_SECONDS + SETTLE_SECONDS, QUOTES_SECONDS, RUNTIME_SECONDS]
         [*points[0..at], MediumBoot.boot_value_checkpoint(choice), *points[(at + 1)...-1],
          *yield(shell.merge(seconds: shell.fetch(:seconds) + waits.max).freeze)]
       end

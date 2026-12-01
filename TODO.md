@@ -204,13 +204,11 @@ document's "residual risks accepted" paragraph.
 
 * [Medium] An app's runtime (docs/design-packaging.md, "An app's runtime"): the declaration's
   `runtime`, the header kind `erlang_jit`, the apps row's derived `jit_runtime`, admission, the
-  registry and `erx_dom_plan_app_session` are built and host-tested. Still to build: the QEMU
-  cell of two fixture apps printing `erlang:system_info(emu_flavor)`, whose `jit` app starts a
-  program that asks for a JIT object and is refused `ERX_ERIGHTS` (P10), seeded with the plan
-  ignoring the runtime and with the program driver creating the image space with
-  `ERX_SPACE_JIT`; an example app declaring `runtime jit`; a `runtime jit` session on a budget
-  too small for its code, whose load fails and whose start row restarts with no JIT memory kept;
-  and `tools/erx bench app-start`'s `runtime jit` package.
+  registry and `erx_dom_plan_app_session` are built and host-tested, and the kiosk suite's
+  runtime cell boots a fixture app of each runtime. Still to build: an example app declaring
+  `runtime jit`; a `runtime jit` session on a budget too small for its code, whose load fails
+  and whose start row restarts with no JIT memory kept; and `tools/erx bench app-start`'s
+  `runtime jit` package.
   `tools/fuzz/dom_core_fuzz.c` never reaches `erx_dom_plan_app_session`.
 * [Medium] Deterministic mode's interpreter rule (docs/design-runtime.md, "BeamAsm"): no
   substitution of the interpreter image under `erx.det=1` exists in `liberx/`,

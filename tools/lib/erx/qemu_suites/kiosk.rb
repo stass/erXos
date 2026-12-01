@@ -12,12 +12,14 @@ require_relative '../qemu_gate'
 # altered cell's package, its root hash flipped, is refused at its mount; the quotes cell
 # shows every live quote fresh from an offline HTTPS fixture; the front cell's program,
 # started from rc on root's front grant, is shown over the dashboard while it lives and
-# the dashboard again once it is killed. HVF at one CPU
+# the dashboard again once it is killed; the runtime cell's two fixture sessions run the
+# interpreter and BeamAsm as their packages declare, and the BeamAsm one's program is refused
+# a JIT object. HVF at one CPU
 # is its one boot. Its boots carry a display, which no remote host serves, so it does not
 # declare offload. check_qemu builds the kernel before any suite runs, so this suite does
 # not.
 Erx::QemuGate.declare_suite(
-  cells: ['', Erx::Kiosk::ALTERED, Erx::Kiosk::QUOTES, Erx::Kiosk::FRONT].map { |suffix| "#{Erx::QemuGate.suite_cells([Erx::Kiosk::CPUS]).first}#{suffix}" },
+  cells: ['', Erx::Kiosk::ALTERED, Erx::Kiosk::QUOTES, Erx::Kiosk::FRONT, Erx::Kiosk::RUNTIME].map { |suffix| "#{Erx::QemuGate.suite_cells([Erx::Kiosk::CPUS]).first}#{suffix}" },
   run: lambda do |context|
     run = Erx::Kiosk::Run.new(root: context.root)
     Erx::QemuGate.result(run.call(jobs: context.jobs, build: false), notes: run.notes)

@@ -8,11 +8,12 @@
 > at boot, as the kiosk QEMU suite shows. The decoder, file check,
 > admission and recovery, with host tests. An app's session holding
 > only the `packages` and `system` grants and the services its app
-> names. `erx_ui_host`.
+> names. `erx_ui_host`. The `runtime` field: an app's sessions run
+> the image it names, as the kiosk suite's runtime cell shows.
 > **Designed:** installing, updating and removing through `/apps`,
 > `mount` of a package, `service NAME purge`, `/proc/packages`, the
 > app's budget as a wall carved at each session's start, the `flags`
-> and `runtime` fields, the SDK's host tools, `erx-app test`, and
+> field, the SDK's host tools, `erx-app test`, and
 > `/svc/NAME`.
 
 **Background needed.** [Chapter 8](08-kernel-interface.md) (the

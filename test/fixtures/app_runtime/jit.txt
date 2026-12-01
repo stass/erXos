@@ -1,0 +1,4 @@
+app flavorjit
+  applications erx_flavor
+  runtime jit
+  license "BSD-2-Clause"
