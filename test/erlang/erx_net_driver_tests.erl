@@ -404,6 +404,8 @@ nothing_at_restart_is_no_interface_test() ->
 %% when the link comes up (sbin/dhclient/dhclient.c:302-309, 466-480).
 dhcp_starts_when_the_link_comes_up_test() ->
     wait_gone(erx_net_tables),
+    %% Not a DISCOVER an earlier case's stack sent this process before it stopped.
+    flush(),
     Transport = {?MODULE, #{test => self(), room => 64, tx_limit => 4, state => down}},
     {ok, Stack} = erx_net_sup:start_link(#{interfaces => [#{name => en0, ip4 => dhcp,
                                                             transport => Transport}]}),
