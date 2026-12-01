@@ -479,10 +479,18 @@ class RuntimeDeviceTest < Minitest::Test
     end
   end
 
-  # The expression's last printed line.
+  # The one -eval word of every run: it evaluates the expression on standard input's first
+  # line, so no test's expression is bounded by the boot page's limit on strings, which is
+  # shared with the manifest's words.
+  EVAL_STDIN = '{ok, T, _} = erl_scan:string(io:get_line("")), {ok, E} = erl_parse:parse_exprs(T), ' \
+               'erl_eval:exprs(E, erl_eval:new_bindings()).'
+
+  # The expression's last printed line. The expression is the first line of standard input and
+  # `input` follows it, for the expression's own io:get_line calls.
   def evaluate(expression, input: '')
     output, = Open3.capture2e(Erx::Oracle::CLEAN_ERLANG_ENV, 'gtimeout', '-k', '10', BUDGET_SECONDS.to_s,
-                              OUTPUT.beam, OUTPUT.archive, '-noshell', '-eval', expression.gsub("\n", ' '), stdin_data: input)
+                              OUTPUT.beam, OUTPUT.archive, '-noshell', '-eval', EVAL_STDIN,
+                              stdin_data: "#{expression.gsub("\n", ' ')}\n#{input}")
     output.lines(chomp: true).last.to_s.then { |line| line == 'ok' ? line : output }
   end
 end
