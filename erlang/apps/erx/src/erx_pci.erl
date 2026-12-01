@@ -23,13 +23,16 @@ one `{error, {pci, Reason}}`, which the driver's bring-up returns as its failure
 
 -export([open/1, master/1]).
 
+-include("generated/erx_abi.hrl").
+
 %% How long a `pci` facet call may take: the PCIe domain plans and writes one function.
 -define(TIMEOUT_MS, 5000).
-%% How long a call waits for the domain's grant to reach its registry. The wait and the
-%% facet's call stay within the block transport's call timeout, blk_call_timeout_ms
-%% (30 s), which the storage domain's first `info` waits on while the block driver's
-%% bring-up runs.
--define(GRANT_WAIT_MS, 20000).
+%% How long a call waits for the domain's grant to reach its registry: what the block
+%% transport's call timeout, blk_call_timeout_ms, which the storage domain's first `info`
+%% waits on while the block driver's bring-up runs, leaves after the bring-up's two facet
+%% calls and one more facet call's time for its device steps: 15 s of 30 s. Every driver
+%% of a PCIe function shares the wait, the block driver's being the tightest bound.
+-define(GRANT_WAIT_MS, (?ERX_BLK_CALL_TIMEOUT_MS - 3 * ?TIMEOUT_MS)).
 
 -doc "Opens the function the spec places: it decodes and masters nothing.".
 -spec open(map()) -> ok | {error, {pci, term()}}.

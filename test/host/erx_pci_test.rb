@@ -20,7 +20,7 @@ class ErxPciTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   GRANT_WAIT_MS = 300
   # The wait's definition, replaced by its shortened value.
-  SHORTENED = { '-define(GRANT_WAIT_MS, 20000).' => "-define(GRANT_WAIT_MS, #{GRANT_WAIT_MS})." }.freeze
+  SHORTENED = { '-define(GRANT_WAIT_MS, (?ERX_BLK_CALL_TIMEOUT_MS - 3 * ?TIMEOUT_MS)).' => "-define(GRANT_WAIT_MS, #{GRANT_WAIT_MS})." }.freeze
 
   Fault = Data.define(:name, :from, :to)
   FAULTS = [

@@ -24,7 +24,7 @@ class ErxVirtioConsoleTest < Minitest::Test
   # erx_pci, whose wait for the pci grant is shortened, so a bring-up run inside the start
   # gives up within a case's time.
   PCI = 'erlang/apps/erx/src/erx_pci.erl'
-  PCI_WAIT = { '-define(GRANT_WAIT_MS, 20000).' => '-define(GRANT_WAIT_MS, 300).' }.freeze
+  PCI_WAIT = { '-define(GRANT_WAIT_MS, (?ERX_BLK_CALL_TIMEOUT_MS - 3 * ?TIMEOUT_MS)).' => '-define(GRANT_WAIT_MS, 300).' }.freeze
 
   def test_the_cases_pass_under_eunit
     output, status = run_cases({})

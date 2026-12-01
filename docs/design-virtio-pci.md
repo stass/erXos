@@ -514,22 +514,30 @@ has one client.
 The block, network and console drivers change in these ways, and in no
 other:
 
-* **Bring-up after the start.** The start takes the record and returns,
-  as [design-recovery.md](design-recovery.md#restarts-are-paced)
-  requires of every driver: `init/1` answers `{ok, State, {continue,
+* **Bring-up after the start.** The start asks nothing of the device
+  that needs a grant and returns, as
+  [design-recovery.md](design-recovery.md#restarts-are-paced) requires
+  of every start of a domain: `init/1` answers `{ok, State, {continue,
   bring_up}}`, and the bring-up, `erx_pci:open(Spec)`,
   `erx_device:open/1`, `identify/3`, the queues, `negotiate/4`, the
   line's attach and the first posts, is the core's first step, under
-  its stack's bring-up deadline. A refused step is a failure of a
+  its stack's bring-up deadline. A virtio-mmio transport's open and
+  `identify/3` alone run in the start: its registers are the domain's
+  own and need no grant, while on virtio-pci `identify/3` reads nothing
+  and the open follows `erx_pci:open/1` in the bring-up. A refused step is a failure of a
   running driver and climbs its ladder like any other: the driver
   ends, lives out its hold, and its supervisor, whose intensity the
   holds give, starts it again, so a PCIe domain that is down, a vector
   that does not map or a device that stays busy costs one bring-up per
   hold, for ever, and never leaves the domain without its driver. An
-  empty virtio-mmio transport, `identify/3`'s `no_device`, is the final
-  verdict of a device that is not there: the driver logs nothing, stays
-  without a device and answers each request as for a device that is
-  gone. Until its bring-up ends a driver answers as across a break
+  empty virtio-mmio transport, `identify/3`'s `no_device` in the start,
+  is the final verdict of a device that is not there: the start answers
+  `ignore`, logs nothing, and the domain runs without the driver, whose
+  clients are answered as for a device that is gone. The block driver's
+  supervisor restarts nothing, so its end on a failed bring-up ends the
+  storage domain, whose restart is paced
+  ([design-recovery.md](design-recovery.md#restarts-are-paced), "A
+  domain is paced too"). Until its bring-up ends a driver answers as across a break
   ([design-recovery.md](design-recovery.md#promises-across-a-break)).
 * **Three transport calls.** `identify/3`, `negotiate/4` and
   `interrupt/3`, the state keeping `Transport`; the block driver's
@@ -703,7 +711,7 @@ retried at the hold's pace for as long as it lasts.
 | `queue_notify_off * stride` past the notify region or unaligned | the transport core | FAILED set; `{error, einval}`; climbs |
 | `pci:open` or `master` refused: `unavailable`, `gone`, `reset`, `stuck` | `erx_pci` | the bring-up fails with `{pci, Reason}` and climbs; the next bring-up sends `open` again ([design-pcie.md](design-pcie.md#refusals-and-error-results)) |
 | the PCIe domain down while the driver runs | nothing in the driver | the function keeps running; the driver's next `open`, at its next bring-up, waits up to 5 s and then fails `unavailable`, and climbs |
-| an empty virtio-mmio transport | `identify/3`'s `no_device` | the final verdict: no line, no restart, each request answered as for a device that is gone |
+| an empty virtio-mmio transport | `identify/3`'s `no_device`, in the start | the final verdict: the start answers `ignore`, no line, no restart, each request answered as for a device that is gone |
 | the device breaks its ring | the split ring's core | as on virtio-mmio ([design-runtime.md](design-runtime.md#the-device-nif)) |
 
 ## Refusals and error results
@@ -814,7 +822,7 @@ suites run once per landing that touches them.
 | `erx_device_virtio_transport` (C) | over a model of each transport, the access sequence is reset, read 0, (on pci: the table, `reset`, then `continue`), ACKNOWLEDGE, DRIVER, features, FEATURES_OK read back, per queue size, vector read back and doorbell element before enable, DRIVER_OK; no queue address is written before `continue`; a vector read back `0xffff`, a size of 0, a notify element past its region and a `queue_notify_off` of `0x8000` with a stride of `0x20000`, whose product is 2^32, each refuse with FAILED set | the vector not read back: the model mapping nothing still reaches DRIVER_OK; the stop at `reset` removed: a queue address is written before `continue` |
 | `erx_virtio` | `identify/3` answers `virtio_pci` for a spec with a place without reading; `interrupt/3` on mmio reads the status and writes it to the acknowledge, on pci reads `isr_status` once and writes nothing; `negotiate/4` on pci calls `master` between the two calls | `interrupt/3` on pci answering 1 alone: the network driver's hosted test misses a link change |
 | the drivers, hosted | the block, network and console drivers' hosted tests run over the virtio-pci stand-in as over the mmio one: a read and write, a frame each way with a link change, a line's bytes each way; the block driver's `info` answers the transport of its record | the stand-in's notify element at offset 0 for every queue: the network driver's transmit is never seen; `info`'s transport fixed at `virtio_mmio`: the pci case fails |
-| bring-up after the start, hosted | each driver's start over a stand-in whose `pci:open` answers `unavailable` returns `{ok, Pid}`; the bring-up fails, the driver ends after its hold, and its supervisor's next start sends `open` again, at most once per hold; once `open` answers, the device comes up; over an empty mmio transport the driver stays up, logs nothing and is not restarted | the bring-up moved back into `init/1`: the start answers `ignore`, no second `open` is seen and the case fails |
+| bring-up after the start, hosted | each driver's start over a stand-in whose `pci:open` answers `unavailable` returns `{ok, Pid}`; the bring-up fails, the driver ends after its hold, and its supervisor's next start sends `open` again, at most once per hold; once `open` answers, the device comes up; over an empty mmio transport the start answers `ignore`, logs nothing and starts nothing | the bring-up moved back into `init/1`: the start answers `ignore`, no second `open` is seen and the case fails |
 | the record's name | a PCI console record, which has a `place` and no `path`, starts its line tree with child id `{line_tree, Place}` and logs its place; a device-tree console keeps `{line_tree, Path}` | `where/1` taking `path` alone: the PCI record's start raises and the case fails |
 | the generator | `regionFrom` with a name outside the four, beside `baseFrom`, and a derived cluster that restates a register are each refused; the pci kinds' configuration registers have the mmio kinds' names and widths | the derivation's placement restatement ignored: `capacity_low` of `virtio_pci_blk` sits at `0x100` and the test fails |
 

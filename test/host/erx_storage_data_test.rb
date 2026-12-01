@@ -28,8 +28,8 @@ class ErxStorageDataTest < Minitest::Test
 
   SEEDS = [
     Seed.new(fault: "the home rule answering the volume's root", source: LAYOUT,
-             anchor: "            ok = made(make_path(Module, Volume, Home), Home),\n            {ok, Home};",
-             replacement: "            ok = made(make_path(Module, Volume, Home), Home),\n            {ok, <<\"/\">>};",
+             anchor: "            ok = made_home(Module, Volume, Home),\n            {ok, Home};",
+             replacement: "            ok = made_home(Module, Volume, Home),\n            {ok, <<\"/\">>};",
              caught_by: 'a_home_reaches_only_its_own_test'),
     Seed.new(fault: "a rooted grant keeping its tree's rules", source: GRANTS,
              anchor: '{ok, Root} -> {ok, {Volume, Root, #{}}};',
@@ -110,7 +110,11 @@ class ErxStorageDataTest < Minitest::Test
     Seed.new(fault: "the format's phases written without their flushes", source: F2FS,
              anchor: "runs_written([], Window) ->\n    case erx_blk_window:flush(Window) of",
              replacement: "runs_written([], _Window) ->\n    case ok of",
-             caught_by: 'a_fresh_partition_is_formatted_mounted_and_laid_out_once_test')
+             caught_by: 'a_fresh_partition_is_formatted_mounted_and_laid_out_once_test'),
+    Seed.new(fault: "the data window asked for in the volume's start", source: LAYOUT,
+             anchor: "    proc_lib:init_ack(Parent, {ok, self()}),\n    hold(mounted(erx_blk_service:window(data))).",
+             replacement: "    Window = erx_blk_service:window(data),\n    proc_lib:init_ack(Parent, {ok, self()}),\n    hold(mounted(Window)).",
+             caught_by: 'the_volume_start_waits_on_no_device_test')
   ].freeze
 
   def test_eunit_cases_pass

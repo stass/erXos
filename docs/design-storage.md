@@ -2350,7 +2350,7 @@ the protocol's frame floor).
 [design-f2fs.md](design-f2fs.md#failure-handling) gives each failure: a
 block read that fails answers `eio` for its operation alone, while a
 write or flush that fails, or a crash of the volume process, ends the
-volume, and so `erx_storage_data`, `erx_storage_sup` and `erx_storage`,
+volume, and so its holder, `erx_storage_data`, `erx_storage_sup` and `erx_storage`,
 a permanent application, and with it the node and the domain. Nothing in
 the domain remounts. The domain service restarts the domain within its
 row's intensity (`restarts 5`, `restart_period_s 600`), and paces it once

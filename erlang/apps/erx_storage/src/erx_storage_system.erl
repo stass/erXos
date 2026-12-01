@@ -8,12 +8,12 @@ The `system` tree (docs/design-storage.md, "The `system` tree"): the read-only
 which the storage domain that serves `system` serves the booted slot's system
 partition.
 
-* **Mounting.** mount/1 mounts the image the `system` window holds, read-only
+* **Mounting.** mount/0 mounts the image the `system` window holds, read-only
   on the booted slot's system partition (erx_blk_service), with the layout
   of this domain's `-erx_record system_image` record: the image from the
   partition's byte 0 and its dm-verity tree's offset, length, salt and root
   hash, which the domain library wrote from the manifest the booted boot
-  image holds (docs/design-fiasco.md, "The booted slot"). mount/1 reads
+  image holds (docs/design-fiasco.md, "The booted slot"). mount/0 reads
   the record itself, through erx_device_record:system_image/0, and only
   the mint calls it; the module exports no mount, but mount/3, which
   takes the record's answer from its caller, to the EUnit cases compiled
@@ -29,7 +29,7 @@ partition.
 * **Serving.** start_mint/0 starts the service's mint, erx_fs_mint, which
   mounts the tree once, in its own process, and starts each grant,
   `erx_fs:start_link(erx_erofs_tree, Tree, Rights)` with its facet row's
-  rights, on the one tree mount/1 answers, which never changes, so a grant
+  rights, on the one tree mount/0 answers, which never changes, so a grant
   reads the image in its own processes and grants share nothing but the
   window. The tree roots at the partition's `apps/`: a node is an inode a
   walk below it answered, so no request reaches a file outside it (no walk
@@ -59,25 +59,25 @@ and open `eio`, so it reaches no file.
 
 -doc """
 Starts the mint of `system_service`, `system`, linked to the caller
-(erx_storage_sup). The mint mounts the tree once on the block service's
-`system` window, in its own process once it has started, and hands each grantee an
-erx_fs grant of that tree with its facet row's rights (erx_fs_mint). A
-boot whose block service names no `system` window starts no mint.
+(erx_storage_sup), which names itself the service's mint at once. Only then,
+in its own process, does the mint ask the block service for the `system`
+window and mount the tree once on it (mount/0), so the domain's start waits
+on no device, and it hands each grantee an erx_fs grant of that tree with its
+facet row's rights (erx_fs_mint). A boot whose block service names no
+`system` window serves the tree with no image.
 """.
--spec start_mint() -> {ok, pid()} | ignore.
+-spec start_mint() -> {ok, pid()}.
 start_mint() ->
-    case erx_blk_service:window(system) of
-        {ok, Window} -> erx_fs_mint:start_link(system, erx_erofs_tree, fun() -> mount(Window) end);
-        {error, _} -> ignore
-    end.
+    erx_fs_mint:start_link(system, erx_erofs_tree, fun mount/0).
 
--doc """
-Mounts the image of the `system` window `Window` with the layout of this
-domain's `system_image` record, logging to the kernel log.
-""".
--spec mount(pid()) -> erx_erofs_tree:tree().
-mount(Window) ->
-    mount(Window, erx_device_record:system_image(), fun ?MODULE:log/1).
+%% The image of the block service's `system` window, mounted with the layout of this
+%% domain's `system_image` record and logging to the kernel log, or the tree with no
+%% image when the service names no such window.
+mount() ->
+    case erx_blk_service:window(system) of
+        {ok, Window} -> mount(Window, erx_device_record:system_image(), fun ?MODULE:log/1);
+        {error, _} -> erx_erofs_tree:none(?TREE)
+    end.
 
 -doc """
 Mounts the image of `Window` with `Record`, the layout of the `system_image`

@@ -529,6 +529,55 @@ a_grant_without_its_root_is_not_started(Module, Volume, Stop) ->
     {error, eio} = Module:root(Data),
     ok.
 
+%%% The holder's start (docs/design-recovery.md, "Restarts are paced")
+
+%% The volume's start returns while the block service has not yet answered for the
+%% data window, so the storage domain's start waits on no device; a mint's mount,
+%% volume/0, waits for the holder's mount, and on a machine whose block service
+%% names no data window answers none, over which every tree's grant attaches and
+%% answers eio, a home's included.
+the_volume_start_waits_on_no_device_test() ->
+    Test = self(),
+    Service = spawn(fun() -> true = register(erx_blk_service, self()), Test ! registered, forward(Test) end),
+    receive registered -> ok end,
+    Starter = spawn(fun() -> Test ! {started, erx_storage_data:start_volume()}, receive stop -> ok end end),
+    Holder = receive
+                 {started, {ok, Pid}} -> Pid
+             after 2000 ->
+                 exit(Starter, kill),
+                 exit(Service, kill),
+                 error(the_start_waited_on_the_device)
+             end,
+    try
+        From = receive {asked, Caller, {window, data}} -> Caller after 2000 -> error(no_window_asked) end,
+        Asker = spawn_link(fun() -> Test ! {volume, erx_storage_data:volume()} end),
+        receive {volume, Early} -> error({answered_before_the_mount, Early}) after 200 -> ok end,
+        gen_server:reply(From, {error, {refused, no_device}}),
+        none = receive {volume, Volume} -> Volume after 2000 -> error({no_volume_answer, Asker}) end,
+        [begin
+             {ok, Fs} = erx_f2fs:init(erx_storage_data:args(erx_f2fs, none, Tree)),
+             {ok, <<"data">>, Root, _} = erx_f2fs:root(Fs),
+             ?assertEqual({error, eio}, erx_f2fs:walk(Root, <<"x">>, Fs)),
+             ?assertEqual({error, eio}, erx_f2fs:open(Root, 0, Fs)),
+             ?assertEqual({error, eio}, erx_f2fs:statfs(Fs))
+         end || Tree <- [data, packages, bt_state]],
+        {ok, Home} = subtree(erx_f2fs, none, home, home, <<"alice">>),
+        {ok, HomeFs} = erx_f2fs:init(Home),
+        {ok, _, HomeRoot, _} = erx_f2fs:root(HomeFs),
+        ?assertEqual({error, eio}, erx_f2fs:getattr(HomeRoot, HomeFs))
+    after
+        exit(Holder, kill),
+        Starter ! stop,
+        exit(Service, kill)
+    end.
+
+%% The block service's stand-in: each call it takes, handed to Test to answer.
+forward(Test) ->
+    receive
+        {'$gen_call', From, Request} -> Test ! {asked, From, Request}
+    end,
+    forward(Test).
+
 %%% Helpers
 
 grantee(User) -> #{client => 5, principal => User}.

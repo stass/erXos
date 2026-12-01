@@ -187,41 +187,35 @@ reads_stay_within_the_file_test() ->
     ?assertEqual({error, enoent}, erx_storage_login_keys:walk({file, root}, <<"root">>, Tree)),
     ?assertEqual({error, enoent}, erx_storage_login_keys:walk(root, <<"other">>, Tree)).
 
-%% start_mint/0 starts the mint on the block service's record_volume window, which the
-%% service serves exactly when the holder's system_image record names it
-%% (erx_blk_table:booted/1), and answers ignore otherwise. A stand-in registered as the
-%% block service serves the windows booted/1 gives each record and answers every other
-%% call eio, so the reader it starts reads nothing.
-start_mint_follows_the_record_test_() ->
-    Record = ["system_image", "8192", "8192", "4096", "5a", lists:duplicate(64, $0)],
-    [?_assertMatch({ok, Mint} when is_pid(Mint), mint_on([["boot", "normal", "a"], Record ++ ["record_volume"]])),
-     ?_assertEqual(ignore, mint_on([["boot", "normal", "a"], Record])),
-     ?_assertEqual(ignore, mint_on([]))].
+%% start_mint/0 returns while the block service has not yet answered, so the storage
+%% domain's start waits on no device, and nothing asks for the record_volume window
+%% until root is asked for: the reader then asks for it at each sector, and a boot
+%% whose service names no such window answers root eio, as for a failed read.
+the_start_waits_on_no_device_test() ->
+    ?assertMatch({{ok, _}, none}, start_with_silent_service(fun erx_storage_login_keys:start_mint/0)).
 
-mint_on(Arguments) ->
-    {_Slot, Windows, _Status} = erx_blk_table:booted(Arguments),
-    Service = spawn(fun() -> block_service([Role || {Role, _Start, _Sectors} <- Windows]) end),
-    true = register(erx_blk_service, Service),
+%% Start's answer, run by a process that stays up as the supervisor would, while a
+%% stand-in of the block service answers nothing, no_answer if it waits 2 s, and
+%% the first call the stand-in took within 200 ms after it, or none.
+start_with_silent_service(Start) ->
     Self = self(),
-    Starter = spawn(fun() -> Self ! {started, erx_storage_login_keys:start_mint()}, receive stop -> ok end end),
-    Started = receive {started, Answer} -> Answer end,
+    Service = spawn(fun() -> forward(Self) end),
+    true = register(erx_blk_service, Service),
+    Starter = spawn(fun() -> Self ! {started, Start()}, receive stop -> ok end end),
+    Started = receive {started, Answer} -> Answer after 2000 -> no_answer end,
+    Asked = receive {asked, Request} -> Request after 200 -> none end,
     exit(Starter, kill),
     exit(Service, kill),
     _ = persistent_term:erase({erx, provides}),
     wait_unregistered(),
-    Started.
+    {Started, Asked}.
 
-block_service(Roles) ->
+%% The block service's stand-in: each call it takes handed to Test, never answered.
+forward(Test) ->
     receive
-        {'$gen_call', From, {window, Role}} ->
-            gen_server:reply(From, case lists:member(Role, Roles) of
-                                       true -> {ok, self()};
-                                       false -> {error, no_window}
-                                   end);
-        {'$gen_call', From, _Other} ->
-            gen_server:reply(From, {error, eio})
+        {'$gen_call', _From, Request} -> Test ! {asked, Request}
     end,
-    block_service(Roles).
+    forward(Test).
 
 wait_unregistered() ->
     case whereis(erx_blk_service) of

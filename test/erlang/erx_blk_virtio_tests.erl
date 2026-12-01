@@ -203,17 +203,27 @@ a_start_before_the_pci_grant_comes_up_once_granted_test_() ->
         end
     end}.
 
-%% A device that does not come up, here a function whose domain holds no pci grant,
-%% leaves the process up and not driven: every call answers no_device, as a machine
-%% without a disk does, and nothing restarts it.
-a_device_that_does_not_come_up_answers_no_device_test_() ->
+%% A device that does not come up after the start, here a function whose domain holds no
+%% pci grant, ends the process as a broken queue does, so the storage domain's paced
+%% restart brings it up again (docs/design-recovery.md, "Restarts are paced").
+a_device_that_does_not_come_up_ends_the_process_test_() ->
     {timeout, 10, fun() ->
         erx_pci_grant:clear(),
         {Pid, Player} = start(reading, #{stand_in => pci, place => ?PLACE}),
-        ?assertEqual({error, no_device}, gen_server:call(Pid, info, ?CALL_MS)),
-        ?assertEqual({error, no_device}, read(Pid, 0, 1)),
-        ?assert(is_process_alive(Pid)),
+        ?assertMatch({shutdown, {not_driven, _}}, ended(Pid)),
         stop(Pid, Player)
+    end}.
+
+%% An empty virtio-mmio transport, a machine without the disk, is found in the start from
+%% registers that need no grant: the start answers ignore and no process runs, so the
+%% partition process serves no window.
+an_empty_transport_starts_no_process_test_() ->
+    {timeout, 10, fun() ->
+        {Started, Player} = start_link_on(empty, #{stand_in => mmio}),
+        ?assertEqual(ignore, Started),
+        ?assertEqual(undefined, whereis(erx_blk)),
+        unlink(Player),
+        exit(Player, kill)
     end}.
 
 %% The pci facet the PCI case plays: every request is told to the test, then answered ok.
@@ -239,6 +249,11 @@ last_status_read(Player) ->
 start(Mode) -> start(Mode, #{stand_in => mmio}).
 
 start(Mode, Spec) ->
+    {{ok, Pid}, Player} = start_link_on(Mode, Spec),
+    {Pid, Player}.
+
+%% The start's answer over a played device whose posts answer as Mode says, and the player.
+start_link_on(Mode, Spec) ->
     process_flag(trap_exit, true),
     case whereis(erx_blk) of
         undefined -> ok;
@@ -251,8 +266,7 @@ start(Mode, Spec) ->
                                 put(test, Test),
                                 case Mode of reading -> reader([], 0, 0); _ -> player(Mode, []) end
                         end),
-    {ok, Pid} = erx_blk_virtio:start_link(Spec#{stand_in => Player, memory => {object, 0, 1 bsl 20}}),
-    {Pid, Player}.
+    {erx_blk_virtio:start_link(Spec#{stand_in => Player, memory => {object, 0, 1 bsl 20}}), Player}.
 
 stop(Pid, Player) ->
     unlink(Pid),
@@ -314,6 +328,8 @@ reader(Pending, Requests, Descriptors) ->
 
 answer(_Mode, {read, magic}) -> ?ERX_VIRTIO_MMIO_MAGIC;
 answer(_Mode, {read, version}) -> ?ERX_VIRTIO_MMIO_VERSION;
+%% An empty transport reads device id 0.
+answer(empty, {read, device_id}) -> 0;
 answer(_Mode, {read, device_id}) -> ?ERX_VIRTIO_ID_BLOCK;
 answer(_Mode, {read, capacity_low}) -> ?RUN_SECTORS;
 answer(_Mode, {read, Status}) when Status =:= interrupt_status; Status =:= isr_status ->

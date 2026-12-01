@@ -46,7 +46,7 @@ that hold no volume, or a volume that fails its checks, fail the mount with
 `erx.data=format` (docs/design-storage.md, "The recovery option"): a boot that
 carries it formats the data window whose blocks the mount reader refuses,
 {refused, eintegrity} (erx_f2fs_volume:start_link/2), after a warning line, and mounts the new volume, growing nothing and clearing no flag. Only this
-module reads the option, once, in start_volume/0, and the mount step applies it
+module reads the option, once, in the holder's mount after its start (mounted/1), and the mount step applies it
 to the data window alone. The volume mounts read-write, but read-only
 on a trial boot (mode/1), whose mount writes nothing: a trial meets a fresh
 window only if the medium was written again after its update, and refuses it
@@ -57,29 +57,37 @@ it lies within; one it cannot make is logged and costs only the grants rooted
 there, whose starts then fail at the file system's root/1, never the volume or
 the `data` tree. A read-only mount makes nothing.
 
-**The supervisor.** The volume, the grant that mounts its `data` tree at
-`/data` in this domain, and, for each tree this domain's declaration names a
-files service (erx_serves, docs/design-system.md, "The declaration"), the
-mint of the files service of the tree's name, which hands other domains
-grants of that tree alone (erx_fs_mint). A tree the declaration does not name
-gets no mint, since the domain service refuses a ready report that names more
-mints than the row declares services. The volume starts once it has mounted,
-so a mount that fails fails the domain's boot before it reports ready, and
-each mint names itself its service's mint before that report. Every child is
-permanent and the restart intensity is 0: when any ends, as the volume does
-when it fails, this supervisor ends, and through erx_storage_sup the storage
-domain. Nothing is restarted here: the domain's restart mounts the volume
-afresh, so no later write races one the failed volume left outstanding. A
-machine without a data window starts none of them.
+**The supervisor.** The volume's holder and, for each tree this domain's
+declaration names a files service (erx_serves, docs/design-system.md, "The
+declaration"), the mint of the files service of the tree's name, which hands
+other domains grants of that tree alone (erx_fs_mint). A tree the declaration
+does not name gets no mint, since the domain service refuses a ready report
+that names more mints than the row declares services. No start waits on the
+device (docs/design-recovery.md, "Restarts are paced"): the holder's start
+returns before it asks for the data window, and only then does the holder
+mount the volume, register it as erx_storage_volume and mount its `data`
+tree at `/data` in this domain, the grant linked to it; each mint names
+itself its service's mint before the domain's ready report and takes the
+volume in its mount (volume/0), which waits for the holder's. A mount that
+fails ends the holder after the domain's start, as a running child's
+failure. Every child is permanent and the restart intensity is 0: when any
+ends, as the holder does when its volume, its grant or its mount fails, this
+supervisor ends, and through erx_storage_sup the storage domain, whose
+restart is paced and mounts the volume afresh, so no later write races one
+the failed volume left outstanding. On a machine without a data window the
+holder holds no volume, mounts no `/data`, and every mint's tree answers
+`eio` (erx_f2fs over no volume), as the `system` tree without an image does.
 """.
 
 -behaviour(supervisor).
 
 -include("generated/erx_abi.hrl").
 
--export([start_link/0, start_volume/0, start_grant/0, start_mint/1]).
+-export([start_link/0, start_volume/0, volume/0, start_mint/1]).
 -export([mount/3, mode/1, trees/0, minted/1, args/3, make_layout/2]).
 -export([init/1]).
+%% The holder's process.
+-export([volume_init/1]).
 -export_type([recovery/0]).
 
 %% Whether the boot carries the recovery option, erx.data=format: format, or none.
@@ -88,6 +96,8 @@ machine without a data window starts none of them.
 %% The file system of the partition and the name its volume is registered as.
 -define(FS, erx_f2fs).
 -define(NAME, erx_storage_volume).
+%% The name of the volume's holder, which volume/0 asks.
+-define(HOLDER, erx_storage_data_volume).
 %% What the volume's mount may hold of its tables, a fixed share of the storage
 %% domain's memory (docs/design-f2fs.md, "The mount's allowance"): the SIT of a
 %% 32 GiB card, about 2.6 MiB, with room for a chain erXos writes.
@@ -96,7 +106,7 @@ machine without a data window starts none of them.
 -define(ROOT, <<"/">>).
 -define(POINT, <<"/data">>).
 
--doc "Starts the volume on the data window, its `data` tree mounted at `/data`.".
+-doc "Starts the volume's holder and the data trees' mints; the volume mounts after the start.".
 -spec start_link() -> supervisor:startlink_ret().
 start_link() ->
     supervisor:start_link(?MODULE, []).
@@ -106,35 +116,77 @@ init([]) ->
     Flags = #{strategy => one_for_all, intensity => 0, period => 1},
     Volume = #{id => volume, start => {?MODULE, start_volume, []},
                restart => permanent, shutdown => brutal_kill, type => worker,
-               modules => [?FS]},
-    Grant = #{id => grant, start => {?MODULE, start_grant, []},
-              restart => permanent, shutdown => brutal_kill, type => worker,
-              modules => [erx_fs]},
+               modules => [?MODULE, ?FS, erx_fs]},
     Mints = [#{id => {mint, Tree}, start => {?MODULE, start_mint, [Tree]},
                restart => permanent, shutdown => brutal_kill, type => worker,
                modules => [erx_fs_mint]}
              || Tree <- minted(erx_serves:declared())],
-    {ok, {Flags, [Volume, Grant | Mints]}}.
+    {ok, {Flags, [Volume | Mints]}}.
+
+-doc """
+Starts the volume's holder, linked to the caller, and returns before the holder
+asks the block service for the data window: the holder then mounts the volume
+and its `/data` in its own process, and ends when the mount fails.
+""".
+-spec start_volume() -> {ok, pid()}.
+start_volume() ->
+    proc_lib:start_link(?MODULE, volume_init, [self()]).
 
 -doc false.
--spec start_volume() -> {ok, pid()} | ignore | {error, term()}.
-start_volume() ->
-    case erx_blk_service:window(data) of
-        {ok, Window} ->
-            case mount(Window, mode(erx_device_record:records()), boot_option()) of
-                {ok, Volume} = Mounted ->
-                    true = register(?NAME, Volume),
-                    Mounted;
-                {error, _} = Refused ->
-                    Refused
-            end;
-        {error, {refused, no_device}} ->
-            %% No block driver: a machine without a disk, which has no line, or a disk
-            %% erx_blk refused and has already logged. No second line either way.
-            ignore;
-        {error, Reason} ->
-            logger:notice("storage: no volume on the data window: ~0p", [Reason]),
-            ignore
+-spec volume_init(pid()) -> no_return().
+volume_init(Parent) ->
+    true = register(?HOLDER, self()),
+    proc_lib:init_ack(Parent, {ok, self()}),
+    hold(mounted(erx_blk_service:window(data))).
+
+%% The volume on the block service's answer for the data window, registered and its
+%% `data` tree mounted at /data, both linked to the holder; none when the service names
+%% no data window. A mount or a /data mount that fails, or a block service that is gone
+%% or did not answer, ends the holder with {data_mount, Reason}, a running child's
+%% failure, which the domain's paced restart retries.
+mounted({ok, Window}) ->
+    Volume = data_mount(mount(Window, mode(erx_device_record:records()), boot_option())),
+    true = register(?NAME, Volume),
+    ok = code:ensure_modules_loaded([erx_fs, erx_fs_grant, ?FS]),
+    _Grant = data_mount(erx_fs:start_mounted(?FS, args(?FS, Volume, data), rw, ?POINT)),
+    Volume;
+mounted({error, no_service}) ->
+    exit({data_mount, no_service});
+mounted({error, {refused, no_device}}) ->
+    %% No block driver: a machine without a disk, which has no line, or a disk
+    %% erx_blk refused and has already logged. No second line either way.
+    none;
+mounted({error, Reason}) ->
+    logger:notice("storage: no volume on the data window: ~0p", [Reason]),
+    none.
+
+data_mount({ok, Pid}) -> Pid;
+data_mount({error, Reason}) -> exit({data_mount, Reason}).
+
+%% The holder answers each volume/0 with the volume, or none, once its mount is done;
+%% an ask made before then waits in its queue.
+hold(Volume) ->
+    receive
+        {?MODULE, volume, Alias} when is_reference(Alias) ->
+            Alias ! {Alias, Volume},
+            hold(Volume);
+        _ ->
+            hold(Volume)
+    end.
+
+-doc """
+The data volume once the holder's mount is done, or none on a machine without a data
+window; it waits for the mount, and ends the caller with the holder's reason when the
+holder ends first. A mint's mount asks it, so a mint request that comes first waits in
+the mint's queue.
+""".
+-spec volume() -> pid() | none.
+volume() ->
+    Alias = erlang:monitor(process, ?HOLDER, [{alias, reply_demonitor}]),
+    {?HOLDER, node()} ! {?MODULE, volume, Alias},
+    receive
+        {Alias, Volume} -> Volume;
+        {'DOWN', Alias, process, _, Reason} -> exit({data_volume, Reason})
     end.
 
 %% The recovery option as the domain library handed it to this domain, read here
@@ -145,25 +197,13 @@ boot_option() ->
         false -> none
     end.
 
--doc false.
--spec start_grant() -> {ok, pid()} | ignore | {error, term()}.
-start_grant() ->
-    case whereis(?NAME) of
-        undefined ->
-            ignore;
-        Volume ->
-            ok = code:ensure_modules_loaded([erx_fs, erx_fs_grant, ?FS]),
-            erx_fs:start_mounted(?FS, args(?FS, Volume, data), rw, ?POINT)
-    end.
-
--doc false.
--spec start_mint(atom()) -> {ok, pid()} | ignore.
+-doc """
+Starts the mint of Tree's files service, which names itself the service's mint at once
+and takes the volume, volume/0, in its mount (erx_fs_mint).
+""".
+-spec start_mint(atom()) -> {ok, pid()}.
 start_mint(Tree) ->
-    case whereis(?NAME) of
-        undefined -> ignore;
-        %% The volume has mounted, so the mint's mount answers its arguments.
-        Volume -> erx_fs_mint:start_link(Tree, ?FS, fun() -> args(?FS, Volume, Tree) end)
-    end.
+    erx_fs_mint:start_link(Tree, ?FS, fun() -> args(?FS, volume(), Tree) end).
 
 -doc """
 The mount step on Window in Mode under Recovery: {ok, Volume}, the volume
@@ -175,7 +215,7 @@ cleared; any other is mounted alone, except that under Recovery `format`,
 the recovery option, a read-write mount of a data window whose blocks the
 mount reader refuses, {refused, eintegrity}, is followed by one warning line, a format and a mount, which clear
 no flag; every other failure is answered as without it
-(docs/design-storage.md, "The recovery option"). start_volume/0 reads the
+(docs/design-storage.md, "The recovery option"). The holder's mount (mounted/1) reads the
 option and hands it here, the one place that reads it.
 """.
 -spec mount(pid(), read_only | read_write, recovery()) -> {ok, pid()} | {error, term()}.
@@ -324,13 +364,18 @@ rules(_Module, _Volume, _Tree) -> #{}.
 home(Module, Volume, #{principal := User}) ->
     case erx_ns:home_place(User) of
         {ok, {Home, _Options}} ->
-            ok = made(make_path(Module, Volume, Home), Home),
+            ok = made_home(Module, Volume, Home),
             {ok, Home};
         {error, einval} = Refused ->
             Refused
     end;
 home(_Module, _Volume, _Grantee) ->
     {error, einval}.
+
+%% A home the volume lacks, made; over no volume there is nothing to make, and the grant
+%% answers eio.
+made_home(_Module, none, _Home) -> ok;
+made_home(Module, Volume, Home) -> made(make_path(Module, Volume, Home), Home).
 
 -doc """
 The mount step's directories: each of made/0 that Volume, a read-write volume

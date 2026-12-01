@@ -63,19 +63,24 @@ logged. Every grant is read-only: the tree has no writing callback (F5).
 
 -doc """
 Starts the mint of `login_keys_service`, `login_keys`, linked to the caller
-(erx_storage_sup), on the block service's `record_volume` window, which the
-service starts exactly when the domain's `-erx_record system_image` names it, the
-domain library's mark of the manifest's `record_volume` window
-(erx_blk_table:booted/1). A domain whose record does not name it starts no mint.
+(erx_storage_sup), whose reader reads the block service's `record_volume`
+window, which the service starts exactly when the domain's `-erx_record
+system_image` names it, the domain library's mark of the manifest's
+`record_volume` window (erx_blk_table:booted/1). Neither the start nor the
+mint asks for the window: the reader does, for each sector, so the domain's
+start waits on no device, and a domain whose block service names no such
+window answers `root` with `eio`, as for a sector that does not read.
 """.
--spec start_mint() -> {ok, pid()} | ignore.
+-spec start_mint() -> {ok, pid()}.
 start_mint() ->
+    erx_fs_mint:start_link(login_keys, ?MODULE, fun() -> holder(fun read_sector/1) end).
+
+%% Sector of the record volume, through the block service's record_volume window;
+%% eio when the service names no such window.
+read_sector(Sector) ->
     case erx_blk_service:window(record_volume) of
-        {ok, Window} ->
-            Read = fun(Sector) -> erx_blk_window:read(Window, Sector, 1) end,
-            erx_fs_mint:start_link(login_keys, ?MODULE, fun() -> holder(Read) end);
-        {error, _} ->
-            ignore
+        {ok, Window} -> erx_blk_window:read(Window, Sector, 1);
+        {error, _} -> {error, eio}
     end.
 
 %% The mount: the holder, linked to the mint that runs this, logging to the kernel log.

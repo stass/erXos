@@ -27,7 +27,7 @@ class ErxBlkVirtioTest < Minitest::Test
   # erx_pci, whose wait for the pci grant is shortened, so a bring-up run inside the start
   # gives up within a case's time.
   PCI = 'erlang/apps/erx/src/erx_pci.erl'
-  PCI_WAIT = { '-define(GRANT_WAIT_MS, 20000).' => '-define(GRANT_WAIT_MS, 300).' }.freeze
+  PCI_WAIT = { '-define(GRANT_WAIT_MS, (?ERX_BLK_CALL_TIMEOUT_MS - 3 * ?TIMEOUT_MS)).' => '-define(GRANT_WAIT_MS, 300).' }.freeze
   LOG_STAND_IN = File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')).freeze
   WAIT_LIMIT_MS = 100
   ALLOWANCE_MS = 300
@@ -57,8 +57,16 @@ class ErxBlkVirtioTest < Minitest::Test
               from: 'wait_limit(Accepted) -> erx_blk_request:issue_by(Accepted).',
               to: 'wait_limit(Accepted) -> erx_blk_request:answer_by(Accepted) - 1.', path: CORE),
     Fault.new(name: 'the bring-up run inside the start, before the pci grant arrives',
-              from: '    {ok, {bringing_up, Spec}, {continue, bring_up}}.',
-              to: '    {ok, bring_up(Spec)}.', path: DRIVER),
+              from: '            {ok, {bringing_up, Spec, Found}, {continue, bring_up}};',
+              to: "            {noreply, Up} = handle_continue(bring_up, {bringing_up, Spec, Found}),\n" \
+                  '            {ok, Up};', path: DRIVER),
+    Fault.new(name: 'a failed bring-up leaving the process up',
+              from: '            {stop, {shutdown, {not_driven, Reason}}, {not_driven, Spec}}',
+              to: '            {noreply, {not_driven, Reason, Spec}}', path: DRIVER),
+    Fault.new(name: 'an empty transport started as a device to bring up',
+              from: "        {error, no_device} ->\n            ignore;",
+              to: "        {error, no_device} ->\n            {ok, {bringing_up, Spec, {error, no_device}}, {continue, bring_up}};",
+              path: DRIVER),
     Fault.new(name: "info's transport fixed at virtio_mmio",
               from: 'transport => Transport, capacity => Capacity',
               to: 'transport => virtio_mmio, capacity => Capacity', path: DRIVER)

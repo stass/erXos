@@ -4622,7 +4622,12 @@ driver's start asks nothing of a peer or of its device before it
 returns, and what it reaches afterwards fails as a fault of the running
 driver, paced by its hold
 ([design-usb.md](design-usb.md#restarting-a-controller)); what still
-fails inside a start is a defect of the domain. The facet reaches only the driver
+fails inside a start is a defect of the domain. No other child start of
+the domain waits on a device either: a mount, a mint's tree and an
+interface's attach run after their own starts
+([design-recovery.md](design-recovery.md#restarts-are-paced)), so the
+domain's ready answer, after which its grants arrive, waits on no
+device. The facet reaches only the driver
 processes of its holder's own units, through the supervisor that already
 restarts them after a crash, so it adds no authority over a device.
 Unlike a crash, a stop holds the driver down until a start: in between

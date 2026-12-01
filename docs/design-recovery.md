@@ -259,7 +259,21 @@ device that never comes up is then a running driver whose first step
 fails, and climbs as any failure does. So no device can make a start
 fail, and the case of a failed start that escapes pacing does not
 arise: a start that fails is a defect of the driver or of its
-configuration, the same at every attempt.
+configuration, the same at every attempt. The one read a start makes is
+a virtio-mmio transport's identity, registers the domain holds without
+a grant that answer at once, so that an empty transport, a
+configuration, starts nothing
+([design-virtio-pci.md](design-virtio-pci.md#the-drivers)).
+
+The rule holds for every child start of a domain, not for drivers
+alone: no start waits on a device. What waits on one, a file system's
+mount on its window, a mint's tree on the volume it serves, a network
+interface's attach on its driver, runs in its own process after its
+start has returned, and a failure there is a running child's failure.
+So the domain answers ready, and a grant that reaches it only after
+that answer, such as a PCIe function's `pci` facet
+([design-system.md](design-system.md#waiting-for-a-grant)), never
+holds a start that waits on the device it is for.
 
 **No start waits on a device.** The rule holds for every child start of
 a domain, not for drivers alone: what waits on a device, a file system's

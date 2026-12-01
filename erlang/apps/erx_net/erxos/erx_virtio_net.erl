@@ -38,8 +38,8 @@ read the configuration, and post a receive buffer in every entry of the receive 
 * **A broken queue**, a completion that does not match what is in flight, ends the
   driver: its restart resets the device, as the design's restart of a driver does.
 
-The system domain drives the device in Phase 1, which is the stopgap placement: the
-design places it in the network domain.
+The network domain holds and drives the device, the manifest's holder of the `net` unit
+(config/manifest/development.txt).
 """.
 
 -behaviour(erx_net_driver).

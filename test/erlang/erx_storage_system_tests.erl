@@ -239,6 +239,41 @@ the_mint_starts_before_it_mounts_its_tree_test() ->
     Mint ! go,
     exit(Starter, kill).
 
+%% The mint's start returns while the block service has not yet answered for the
+%% `system` window, so the storage domain's start waits on no device; only the mint,
+%% once started, asks for the window.
+the_start_waits_on_no_device_test() ->
+    ?assertMatch({{ok, _}, {window, system}}, start_with_silent_service(fun erx_storage_system:start_mint/0)).
+
+%% Start's answer, run by a process that stays up as the supervisor would, while a
+%% stand-in of the block service answers nothing, no_answer if it waits 2 s, and
+%% the first call the stand-in took within 200 ms after it, or none.
+start_with_silent_service(Start) ->
+    Self = self(),
+    Service = spawn(fun() -> forward(Self) end),
+    true = register(erx_blk_service, Service),
+    Starter = spawn(fun() -> Self ! {started, Start()}, receive stop -> ok end end),
+    Started = receive {started, Answer} -> Answer after 2000 -> no_answer end,
+    Asked = receive {asked, Request} -> Request after 200 -> none end,
+    exit(Starter, kill),
+    exit(Service, kill),
+    _ = persistent_term:erase({erx, provides}),
+    wait_unregistered(),
+    {Started, Asked}.
+
+%% The block service's stand-in: each call it takes handed to Test, never answered.
+forward(Test) ->
+    receive
+        {'$gen_call', _From, Request} -> Test ! {asked, Request}
+    end,
+    forward(Test).
+
+wait_unregistered() ->
+    case whereis(erx_blk_service) of
+        undefined -> ok;
+        _ -> timer:sleep(1), wait_unregistered()
+    end.
+
 %% A grant the mint makes for the system domain, as it makes one for each row, with the
 %% row's rights, ro or rx, reads a file of the tree and answers each write erofs before any
 %% callback; over a tree mounted from no record every walk answers eio.

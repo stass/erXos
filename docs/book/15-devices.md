@@ -270,15 +270,16 @@ start, are **Designed** ([design-virtio-pci.md](../design-virtio-pci.md)).
 ### 15.3.1 A driver, start to finish
 
 The virtio block driver shows the whole interface in a few lines.
-Its `start_device/1` brings the device up:
+Its start only finds the device: a virtio-mmio transport is opened
+and identified from registers the domain holds without a grant, so an
+empty one starts nothing, and a PCIe function, which the device
+service matched, is taken as found. Its `start_device/2` then brings
+the device up after the start, a PCIe function opened first:
 
 ```erlang
-start_device(Spec) ->
+start_device(Spec, Found) ->
     maybe
-        ok ?= step(pci_open, erx_pci:open(Spec)),
-        {ok, Dev} ?= step(open, erx_device:open(Spec)),
-        {ok, Transport} ?= erx_virtio:identify(Spec, fun(Register) -> erx_device:read(Dev, Register) end,
-                                               ?ERX_VIRTIO_ID_BLOCK),
+        {ok, Dev, Transport} ?= opened(Spec, Found),
         {ok, Max} ?= step(dma_memory, limit(Spec)),
         {ok, Queue} ?= step(queue_create,
                             erx_device:queue_create(Dev, ?QUEUE, erx_blk_request:queue_size(),

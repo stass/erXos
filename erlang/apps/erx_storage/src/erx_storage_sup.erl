@@ -15,23 +15,36 @@ the node and the storage domain:
 * the mint of storage_ctl, the driver-control facet through which the system
   domain stops, starts or restarts the block driver under that supervisor
   (erx_driver_ctl). The domain service holds the mint until the domain ends;
-* `/data`, erXos's F2FS on the block driver's data window (erx_storage_data). The
-  domain service's restart mounts `/data` afresh;
+* `/data`, erXos's F2FS on the block driver's data window (erx_storage_data),
+  which its holder mounts after its start. The domain service's restart
+  mounts `/data` afresh;
 * the `system` tree, the booted slot's system partition, served as
-  `system_service` by its mint, which mounts it once on the block service's
-  `system` window in its own process, so this supervisor's start waits for
-  no mount (erx_storage_system:start_mint/0; docs/design-storage.md, "The
-  `system` tree"). A boot whose block service names no `system` window
-  starts no mint. The domain service's restart mounts the tree afresh;
+  `system_service` by its mint, which asks for the block service's `system`
+  window and mounts the tree once on it in its own process
+  (erx_storage_system:start_mint/0; docs/design-storage.md, "The `system`
+  tree"). A boot whose block service names no `system` window serves the
+  tree with no image. The domain service's restart mounts the tree afresh;
 * the `login_keys` tree, root's login keys from the record volume, served as
   `login_keys_service` by its mint, whose mount only starts the tree's holder,
   which reads the volume in a reader of its own, so neither this supervisor's
   start nor the mint waits for the medium (erx_storage_login_keys:start_mint/0;
   docs/design-ssh.md, "Root's login keys on the medium"). A boot whose block
-  service names no `record_volume` window starts no mint, and a restart reads
-  the medium again when `root` is next asked for.
+  service names no `record_volume` window answers `root` with `eio`, and a
+  restart reads the medium again when `root` is next asked for.
+
+The `system` and `login_keys` mints start when the domain's declaration
+names their services (erx_serves), as the data trees' do, so the ready
+report names no service the row does not declare, whatever the block
+service later serves.
+
+No child's start waits on the device (docs/design-recovery.md, "Restarts are
+paced"): the block driver brings it up after its start, and every mount or read
+of a window runs in a child's own process after the child has started, so the
+domain's ready answer, after which its grants arrive, waits on none of them.
 """.
 -behaviour(supervisor).
+
+-include("generated/erx_abi.hrl").
 
 -export([start_link/0]).
 -export([init/1]).
@@ -74,4 +87,6 @@ init([]) ->
                   shutdown => brutal_kill,
                   type => worker,
                   modules => [erx_fs_mint, erx_storage_login_keys]},
-    {ok, {#{strategy => one_for_one, intensity => 0, period => 1}, [Block, Control, Data, System, LoginKeys]}}.
+    Served = [Mint || {Name, Mint} <- [{<<"system">>, System}, {<<"login_keys">>, LoginKeys}],
+                      lists:member({Name, ?ERX_SERVICE_FILES}, erx_serves:declared())],
+    {ok, {#{strategy => one_for_one, intensity => 0, period => 1}, [Block, Control, Data | Served]}}.
