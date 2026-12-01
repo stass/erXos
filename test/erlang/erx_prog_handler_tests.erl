@@ -74,6 +74,7 @@ fun an_end_behind_a_closed_port_keeps_its_status/1,
       fun an_image_beneath_a_display_is_not_found/1,
       fun an_open_walks_no_display/1,
       fun a_path_call_walks_no_display/1,
+      fun a_path_call_walks_the_export_as_it_stands/1,
       fun a_withheld_path_call_leaves_the_other_slots_served/1,
       fun a_handlers_end_ends_its_path_calls/1]}.
 
@@ -593,6 +594,33 @@ a_path_call_walks_no_display(_) ->
                                   after ?WAIT -> none
                                   end,
                          ?_assertEqual({{stat, <<"/n/display/w">>, follow}, [?RELEASE_ENTRY]}, Called)
+                 end).
+
+%% A path call walks the program's table joined with the session's export as the
+%% session holds it at that call (erx_session_export:shared/0, which the session's
+%% supervisor's start of the rw grant leaves), so a restarted export serves the next
+%% one (docs/design-files.md, "Where the export and a grant meet").
+a_path_call_walks_the_export_as_it_stands(_) ->
+    on_a_display([?RELEASE_ENTRY], fun() ->
+                         persistent_term:put(erx_win, self()),
+                         {H, Port, []} = started([]),
+                         Called = fun(Export, Slot) ->
+                                          persistent_term:put({erx_session_export, shared},
+                                                              {Export, <<"export">>, rw}),
+                                          H ! {erx_channel, Port,
+                                               {erx_prog, 1, Slot, {file, stat, <<"/dev/null">>, follow}}},
+                                          receive {erx_win, {path_call, _Call, Table}} -> Table
+                                          after ?WAIT -> none
+                                          end
+                                  end,
+                         At = fun(Export) -> #{point => [<<"dev">>], provider => {grant, Export, <<"export">>},
+                                               root => [<<"dev">>], rights => rw}
+                              end,
+                         [First, Second] = [list_to_pid("<0.4545.0>"), list_to_pid("<0.4546.0>")],
+                         Tables = try [Called(First, 4), Called(Second, 5)]
+                                  after persistent_term:erase({erx_session_export, shared})
+                                  end,
+                         ?_assertEqual([[?RELEASE_ENTRY, At(First)], [?RELEASE_ENTRY, At(Second)]], Tables)
                  end).
 
 %% A path call waits on its server in a process of its own (P3): while the server

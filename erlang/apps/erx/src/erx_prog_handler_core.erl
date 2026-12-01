@@ -129,11 +129,10 @@ driver's pass, which stops the program, so `emfile` comes only from
 a window when it opens `/dev/draw` and its table resolves that open to the
 shared `/dev`, which holds no `draw`: the open's path, read from the
 working directory, is `/dev/draw` with no `..`, and no entry of the table
-stands at `/dev` or below it on the way to `draw` but a grant the session
-mounts at `/dev`, which the export's names, `draw` at this open among them,
-stand before. A windowed parent's own `/dev` at `/dev`, a tree of the
-export's, takes the open, so a child shares its parent's window. A table
-a window start would refuse (refusal/3: `EINVAL`
+stands at `/dev` or below it on the way to `draw`. An entry at `/dev`,
+whatever its provider (a grant the session mounts there, or a windowed
+parent's own `/dev`), takes the open, as it takes every name the export
+does not serve. A table a window start would refuse (refusal/2: `EINVAL`
 for an entry at or below one of the window's names, or no room for its
 `/dev` entry) refuses the open and keeps nothing. Otherwise the action
 `{first_window, Named}`, `Named` the program's `display` variable or
@@ -143,12 +142,19 @@ answer comes back within the same step, so every frame the program sent
 meanwhile waits in the handler's mailbox and then meets the new tree. A
 display the session does not hold answers the open `ENODEV` and keeps
 nothing, and a later open tries again. A window opened puts the program's
-own `/dev` in its table, or joins it with the grant at `/dev` in the
-export's place (window_dev/3), and relays the open there; it is the one
-window, since the table then resolves `/dev/draw` to that tree. A failure once the
+own `/dev` in its table and relays the open there; it is the one window,
+since the table then resolves `/dev/draw` to that tree. A failure once the
 opening began ends the handler `{shutdown, {window, Errno}}`, and the
 program with it, so the window, its buffer, the connection and the tree go
 back through their owner's end.
+
+**The session's export at `/dev`** (docs/design-files.md, "Where the export
+and a grant meet"). An open or a path call carries the program's table and
+where the names of its `/dev` come from (program/0): the session's shared
+export, `shared`, until the program's window is open, and its own `/dev`,
+`own`, which window_dev/2 put in its table, from then on. The effect side
+joins the table with the export as the session holds it at that resolution
+(joined/3), so a restarted export serves the next open.
 
 Every other event the core does not expect in its phase leaves the state
 as it was and does nothing: the handler's mailbox is reached only by
@@ -158,8 +164,8 @@ session code and the program's own driver.
 -include("generated/erx_abi.hrl").
 -include_lib("kernel/include/file.hrl").
 
--export([new/3, step/2, phase/1, exported/0, exported/1, resolve_image/3, display/2]).
--export_type([core/0, event/0, action/0, starter_fd/0, files/0]).
+-export([new/3, step/2, phase/1, exported/0, exported/1, resolve_image/3, display/2, joined/3]).
+-export_type([core/0, event/0, action/0, starter_fd/0, files/0, program/0, dev/0]).
 
 %% A descriptor as the starter names it: a pipe end the starter holds, or a
 %% window's buffer of Bytes in the area of the display domain Peer, which
@@ -202,12 +208,10 @@ session code and the program's own driver.
 %% working directory, its data area's slots, for a program with a window,
 %% the display it is opened on, the name of the session's grant of it, the
 %% program's image as the spec names it, which is resolved through the table when
-%% it is an absolute path, the program's `display` variable, when it has one, and
-%% the session's export, the handle of the grant that serves the shared `/dev`
-%% (erx_session_export:shared/0), in a domain that has one.
+%% it is an absolute path, and the program's `display` variable, when it has one.
 -type files() :: #{table := erx_path:table(), within := all | [{binary(), erx_abi_enums:files_rights()}],
                    cwd := binary(), slots := 1..?ERX_PROG_DATA_SLOTS_MAX, window => atom(),
-                   image => term(), display => binary(), export => erx_fs:grant_handle()}.
+                   image => term(), display => binary()}.
 -type slot() :: non_neg_integer().
 %% An open-file description, a session process the effect side made.
 -type description() :: pid().
@@ -230,7 +234,9 @@ session code and the program's own driver.
 -define(OPEN_CALL(Case), (Case =:= file_fsync orelse Case =:= file_ftruncate orelse Case =:= file_fchmod)).
 
 %% Every action that carries a table a program's path resolves over carries it as
-%% erx_facets:program(), which only erx_facets:program_table/1 reads.
+%% erx_facets:program(), which only erx_facets:program_table/1 reads; an open and
+%% a path call of the program's own carry it in a program(), with where its /dev
+%% names come from.
 -type action() :: {resolve, binary(), erx_facets:program()}
                 | holder
                 | {inherit, term()}
@@ -249,7 +255,7 @@ session code and the program's own driver.
                 | {forward, tuple()}
                 | {end_program, non_neg_integer()}
                 | {open, slot(), binary(), non_neg_integer(), none | non_neg_integer(),
-                   erx_facets:program(), erx_path:place()}
+                   program(), erx_path:place()}
                 | {read, description(), slot(), pos_integer()}
                 | {pread, description(), slot(), non_neg_integer(), pos_integer()}
                 | {write, description(), slot(), slot(), pos_integer()}
@@ -259,7 +265,15 @@ session code and the program's own driver.
                 | {open_call, description(), slot(), erx_file_description:open_call()}
                 | {copy_in, slot(), slot(), binary()}
                 | {clunk, description(), slot()}
-                | {path_call, slot(), erx_file_description:path_call(), erx_facets:program(), erx_path:place()}.
+                | {path_call, slot(), erx_file_description:path_call(), program(), erx_path:place()}.
+
+%% Where the names of a program's /dev come from: the session's shared export,
+%% which joined/3 joins with the program's table at each resolution, or the
+%% program's own /dev, a window's, which stands in its table at /dev.
+-type dev() :: shared | own.
+-doc "A program's table as an open or a path call carries it, with where its /dev names come from (joined/3).".
+-type program() :: {erx_facets:program(), dev()}.
+
 
 %% The reason the handler exits with once it has ended.
 -type reason() :: normal | program_lost | {shutdown, {program_exit, erx_prog:status()}}
@@ -297,11 +311,9 @@ session code and the program's own driver.
                out = false :: false | sending | owed | lost,
                %% A stop was asked once; a second asks nothing more.
                stopping = false :: boolean(),
-               %% The tree the program's /dev names come from, and those names: the
-               %% session's export and its four devices, then, once the program has
-               %% a window, its own /dev and the window's names besides; none in a
-               %% domain with no export, where nothing is joined (joined/2).
-               dev = none :: none | {erx_fs:grant_handle(), [binary()]},
+               %% Where the names of the program's /dev come from: own once
+               %% window_dev/2 put its window's /dev in the table.
+               dev = shared :: dev(),
                %% The program's narrowed namespace and working directory.
                table = [] :: erx_path:table(),
                cwd = [] :: erx_path:place(),
@@ -344,8 +356,7 @@ or a window for a table at `ERX_NS_MOUNTS_MAX` entries with none at `/dev`,
 which cannot take the window's `/dev`; `{error, enoent}` for a
 narrowing path that no entry of the table holds; or `{error, eacces}` for
 rights the starter does not hold there, or for a window whose program's
-table holds a program's own `/dev` at `/dev` itself that cannot write; a
-grant at `/dev`, which the window joins, caps nothing (joined/2).
+table holds an entry at `/dev` itself that cannot write.
 """.
 -spec new(term(), term(), files()) -> {ok, core(), [action()]} | {error, einval | enoent | eacces}.
 new(Pid, Fds, #{table := Table, within := Within, cwd := Cwd, slots := Slots} = Files)
@@ -357,17 +368,13 @@ new(Pid, Fds, #{table := Table, within := Within, cwd := Cwd, slots := Slots} = 
                  #{window := Display} -> {window, Display};
                  #{} -> none
              end,
-    Dev = case Files of
-              #{export := {ExportPid, _, _} = Export} when is_pid(ExportPid) -> {Export, dev_names(none)};
-              #{} -> none
-          end,
     case {valid_fds(Fds) andalso drawn_once(Window, Fds), erx_path:cwd(Cwd),
-          start_table(Table, Within, Window, Dev)} of
+          start_table(Table, Within, Window)} of
         {false, _, _} -> {error, einval};
         {_, error, _} -> {error, einval};
         {_, _, {error, _} = Refused} -> Refused;
         {true, {ok, Place}, {ok, Narrowed}} ->
-            C = #core{pid = Pid, todo = Fds, window = Window, table = Narrowed, dev = Dev, cwd = Place,
+            C = #core{pid = Pid, todo = Fds, window = Window, table = Narrowed, cwd = Place,
                       slots = Slots, first = first(Window, Fds, Files)},
             case Files of
                 #{image := <<"/", _/binary>> = Image} ->
@@ -465,14 +472,9 @@ program's window").
 exported(none) ->
     exported();
 exported({window, Display}) when is_atom(Display) ->
-    (exported())#{dev := dev_names(window)}.
-
-%% The names a program's /dev tree serves: the export's devices, and a window's
-%% names besides for the program's own /dev.
-dev_names(none) ->
-    map_get(dev, exported());
-dev_names(window) ->
-    dev_names(none) ++ [<<"draw">>, <<"ctl">>, <<"kbd">>, <<"mouse">>, <<"wctl">>, <<"label">>, <<"clipboard">>].
+    #{dev := Devices} = Names = exported(),
+    Names#{dev := Devices ++ [<<"draw">>, <<"ctl">>, <<"kbd">>, <<"mouse">>, <<"wctl">>, <<"label">>,
+                              <<"clipboard">>]}.
 
 %% Whether the program may get a window at its first open of /dev/draw: only
 %% one started with neither a window nor a buffer.
@@ -505,14 +507,14 @@ drawn_once(none, _Fds) -> true;
 drawn_once({window, _}, Fds) -> [Buffer || {_, {buffer, _, _}} = Buffer <- Fds] =:= [].
 
 %% The program's table (docs/design-files.md, "Narrowing for a program"):
-%% the narrowed table, unless refusal/3 finds a reason the program cannot be
+%% the narrowed table, unless refusal/2 finds a reason the program cannot be
 %% started on it. A display's facet is left out at each resolution of the
 %% program's paths (erx_facets:program_table/1), not here, so one installed
 %% or re-granted after the program starts stays out too.
-start_table(Table, Within, Window, Dev) ->
+start_table(Table, Within, Window) ->
     case narrowed(Table, Within) of
         {ok, Narrowed} ->
-            case refusal(Window, Narrowed, Dev) of
+            case refusal(Window, Narrowed) of
                 none -> {ok, Narrowed};
                 Errno -> {error, Errno}
             end;
@@ -523,13 +525,13 @@ start_table(Table, Within, Window, Dev) ->
 %% The first reason, in this order, that a program cannot be started on Table,
 %% or none. An entry at or below one of the export's names would hide that
 %% name or put a mount beneath a file. A program with a window gets its own
-%% /dev in place of the entries at /dev itself that are a program's own /dev
-%% (window_dev/3), so its table must have room for that entry, and the
-%% entries it replaces must let it write, as writes_dev/3 says.
-refusal(Window, Table, Dev) ->
+%% /dev in place of every entry at /dev itself once the window is open
+%% (window_dev/2), so its table must have room for that entry, and the
+%% entries it replaces must let it write, as writes_dev/2 says.
+refusal(Window, Table) ->
     Refusals = [{hides_export(Window, Table), einval},
-                {not room_for_dev(Window, Table, Dev), einval},
-                {not writes_dev(Window, Table, Dev), eacces}],
+                {not room_for_dev(Window, Table), einval},
+                {not writes_dev(Window, Table), eacces}],
     case [Errno || {true, Errno} <- Refusals] of
         [] -> none;
         [Errno | _] -> Errno
@@ -540,69 +542,59 @@ hides_export(Window, Table) ->
     Hides = fun(#{point := Point}) -> lists:any(fun(Name) -> lists:prefix(Name, Point) end, Names) end,
     lists:any(Hides, Table).
 
-%% A window joined with a grant at /dev adds no entry to the table.
-room_for_dev(none, _Table, _Dev) -> true;
-room_for_dev({window, _}, Table, Dev) ->
-    joined_dev(Table, Dev) =/= [] orelse length(without_dev(Table)) < ?ERX_NS_MOUNTS_MAX.
+room_for_dev(none, _Table) -> true;
+room_for_dev({window, _}, Table) -> length(without_dev(Table)) < ?ERX_NS_MOUNTS_MAX.
 
 %% Whether a program with a window may write its own /dev, which is rw: every
-%% entry window_dev/3 replaces must be rw, since rights only shrink and step 4
+%% entry window_dev/2 replaces must be rw, since rights only shrink and step 4
 %% of "Starting" drops what it replaces (docs/design-files.md, "A program's
 %% window"), so a program draws only where its starter let it write /dev.
 %% With no entry at /dev itself, /dev is the export's, whose names reach every
 %% program whatever its narrowing ("Narrowing for a program"), so the window's
 %% /dev widens nothing; an entry above /dev, such as the release slice's
-%% read-only root, does not cap it; nor does a grant at /dev, which the window
-%% joins at the grant's own rights rather than replaces (joined/2).
-writes_dev(none, _Table, _Dev) -> true;
-writes_dev({window, _}, Table, Dev) -> lists:all(fun(#{rights := Rights}) -> Rights =:= rw end, own_dev(Table, Dev)).
+%% read-only root, does not cap it.
+writes_dev(none, _Table) -> true;
+writes_dev({window, _}, Table) -> lists:all(fun(Rights) -> Rights =:= rw end, dev_rights(Table)).
 
-%% The program's table once its window's /dev, the grant DevGrant, is open
-%% (docs/design-files.md, "A program's window"): the table as it was where it
-%% holds a grant at /dev, which the window's names then join in the export's
-%% place (joined/2); otherwise the window's own /dev at /dev, on the tree and with
-%% the rights its handle carries, in place of every entry at /dev itself.
-window_dev(Table, {Pid, Tree, Rights} = DevGrant, Dev) ->
-    case joined_dev(Table, Dev) of
-        [_ | _] -> {Table, {DevGrant, dev_names(window)}};
-        [] -> {without_dev(Table) ++ [dev_entry(Pid, Tree, Rights, [<<"dev">>])], {DevGrant, dev_names(window)}}
-    end.
+dev_rights(Table) -> [Rights || #{rights := Rights} <- Table -- without_dev(Table)].
 
-%% The table a resolution of the program's paths walks (docs/design-files.md,
-%% "Where the export and a grant meet"): Table joined with the program's /dev
-%% tree, Dev. With no entry at /dev itself, /dev is that tree's; with a grant
-%% there, each of the tree's names is an entry of its own at /dev, which a
-%% resolution, taking the longest mount point, reaches before the grant, and a
-%% listing of /dev shows beside the grant's names, each once (erx_path:listing/3);
-%% and a program's own /dev, which serves those names itself, joins nothing. So
-%% the tree's names reach the program whatever its narrowing, and every other name
-%% at /dev reaches the grant through the program's own entry, at its root and rights.
-joined(Table, none) ->
-    Table;
-joined(Table, {{Pid, Tree, Rights}, Names} = Dev) ->
-    case {at_dev(Table), own_dev(Table, Dev)} of
-        {[], []} -> Table ++ [dev_entry(Pid, Tree, Rights, [<<"dev">>])];
-        {_, [_ | _]} -> Table;
-        {[_ | _], []} -> Table ++ [dev_entry(Pid, Tree, Rights, [<<"dev">>, Name]) || Name <- Names]
-    end.
-
-%% An entry at Point on a program's /dev tree, the grant Pid of Tree with Rights,
-%% rooted at the same names: the tree's root holds `dev`.
-dev_entry(Pid, Tree, Rights, Point) ->
-    #{point => Point, provider => {grant, Pid, Tree}, root => Point, rights => Rights}.
-
-%% The entries at /dev itself; of them, those that are a program's own /dev, on
-%% the tree of the program's /dev, a windowed parent's that a child shares by
-%% path (with no export, every one, as nothing is joined); and the rest, the
-%% grants a join meets.
-at_dev(Table) -> Table -- without_dev(Table).
-
-own_dev(Table, none) -> at_dev(Table);
-own_dev(Table, {{_, Tree, _}, _}) -> [Entry || #{provider := {grant, _, Own}} = Entry <- at_dev(Table), Own =:= Tree].
-
-joined_dev(Table, Dev) -> at_dev(Table) -- own_dev(Table, Dev).
+%% The program's table with its own /dev tree's grant at /dev, on the tree and with
+%% the rights its handle carries, in place of every entry at /dev itself
+%% (docs/design-files.md, "A program's window", step 4), a grant the session
+%% mounts there among them, whose rights capped the window (writes_dev/2).
+window_dev(Table, {Pid, Tree, Rights}) ->
+    without_dev(Table) ++ [#{point => [<<"dev">>], provider => {grant, Pid, Tree},
+                             root => [<<"dev">>], rights => Rights}].
 
 without_dev(Table) -> [Entry || #{point := Point} = Entry <- Table, Point =/= [<<"dev">>]].
+
+-doc """
+The table a resolution of a program's path walks (docs/design-files.md,
+"Where the export and a grant meet"): `Table`, the program's own as
+erx_facets:program_table/1 resolved it at this resolution, joined with
+`Shared`, the handle of the session's grant of its shared export as the
+session holds it now (erx_session_export:shared/0), or `none` in a domain
+without one, where nothing is joined. With no entry at exactly `/dev`,
+`/dev` is the export's; with one, a grant the session mounts there, each
+of the export's devices is an entry of its own at `/dev/NAME`, which the
+resolver, taking the longest mount point, reaches before that grant, and
+a listing of `/dev` shows beside the grant's names once
+(erx_path:listing/3). `draw` is none of those names, so a grant at `/dev`
+takes a first open of `/dev/draw` (shared_dev/1). A program whose own
+`/dev` stands at `/dev`, `own`, joins nothing: its tree serves the
+export's names itself.
+""".
+-spec joined(erx_path:table(), dev(), erx_fs:grant_handle() | none) -> erx_path:table().
+joined(Table, own, _Shared) ->
+    Table;
+joined(Table, shared, none) ->
+    Table;
+joined(Table, shared, {Pid, Tree, Rights}) ->
+    Points = case without_dev(Table) of
+                 Table -> [[<<"dev">>]];
+                 _ -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]
+             end,
+    Table ++ [#{point => Point, provider => {grant, Pid, Tree}, root => Point, rights => Rights} || Point <- Points].
 
 %% The starter's table narrowed: the whole table, or for each path the starter names
 %% an entry at that path, on the provider of the starter's entry that holds
@@ -685,10 +677,9 @@ step(#core{phase = reserving, todo = [{N, {buffer, _, _}} | Todo], made = Made, 
      {reserved, {mem, Lease, Pages, Offset}}) when ?IS_POS(Lease), ?IS_POS(Pages) ->
     reserve_next(C#core{todo = Todo, made = [{N, {mem, Lease, Pages}} | Made],
                         offsets = [{N, Offset} | Offsets]});
-step(#core{phase = reserving, todo = [], window = {window, _}, table = Table, dev = Dev} = C,
-     {windowed, {Pid, _, _} = DevGrant}) when is_pid(Pid) ->
-    {Windowed, WindowDev} = window_dev(Table, DevGrant, Dev),
-    reserve_next(C#core{window = none, table = Windowed, dev = WindowDev});
+step(#core{phase = reserving, todo = [], window = {window, _}, table = Table} = C, {windowed, {Pid, _, _} = DevGrant})
+  when is_pid(Pid) ->
+    reserve_next(C#core{window = none, table = window_dev(Table, DevGrant), dev = own});
 step(#core{phase = reserving} = C, {refused, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, normal}}, undo(C) ++ [{answer, {error, Errno}}]};
 step(#core{phase = reserving, todo = []} = C, started) ->
@@ -794,10 +785,9 @@ step(C, _Event) ->
 %% /dev; a window that failed once its opening began ends the handler.
 first_window(C, Slot, Case, _Path, _Flags, _Mode, {error, enodev}) ->
     file_reply(C, Case, Slot, {error, enodev});
-first_window(#core{table = Table, dev = Dev} = C, Slot, Case, Path, Flags, Mode, {ok, {Pid, _, _} = DevGrant})
+first_window(#core{table = Table} = C, Slot, Case, Path, Flags, Mode, {ok, {Pid, _, _} = DevGrant})
   when is_pid(Pid) ->
-    {Windowed, WindowDev} = window_dev(Table, DevGrant, Dev),
-    relay_open(C#core{first = never, table = Windowed, dev = WindowDev}, Slot, Case, Path, Flags, Mode);
+    relay_open(C#core{first = never, table = window_dev(Table, DevGrant), dev = own}, Slot, Case, Path, Flags, Mode);
 first_window(C, _Slot, _Case, _Path, _Flags, _Mode, {failed, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, {shutdown, {window, Errno}}}, queue = queue:new()}, []}.
 
@@ -904,25 +894,24 @@ open_call(C, Slot, Case, Open, Op) ->
 relay_open(#core{cwd = Cwd} = C, Slot, Case, Path, Flags, Mode) ->
     relay(C, Slot, Case, {open, Slot, Path, Flags, create_mode(Flags, Mode), program(C), Cwd}).
 
-%% The table the program's paths resolve over: its own, joined with its /dev tree.
-program(#core{table = Table, dev = Dev}) ->
-    erx_facets:program(joined(Table, Dev)).
+%% The program's table as an open or a path call carries it (program/0).
+program(#core{table = Table, dev = Dev}) -> {erx_facets:program(Table), Dev}.
 
 %% Whether an open of Path opens the program's window first: no; {open, Named};
-%% or {refused, Errno} for a table a window start refuses (refusal/3). Path
+%% or {refused, Errno} for a table a window start refuses (refusal/2). Path
 %% names /dev/draw from the working directory, with no `..`, which only the
 %% resolver takes, and the table resolves that place to the shared /dev
-%% (shared_dev/2). Its last name is `draw` itself and it opens no directory,
+%% (shared_dev/1). Its last name is `draw` itself and it opens no directory,
 %% so the open the window's /dev then serves can be granted.
-first_draw(#core{first = {first, Named}, table = Table, dev = Dev, cwd = Cwd}, Path, Flags) ->
+first_draw(#core{first = {first, Named}, table = Table, cwd = Cwd}, Path, Flags) ->
     Draws = place(Path, Cwd) =:= [<<"dev">>, <<"draw">>]
         andalso lists:last(binary:split(Path, <<"/">>, [global])) =:= <<"draw">>
         andalso Flags band ?ERX_P9_O_DIRECTORY =:= 0,
-    case Draws andalso shared_dev(Table, Dev) of
+    case Draws andalso shared_dev(Table) of
         false ->
             no;
         true ->
-            case refusal({window, none}, Table, Dev) of
+            case refusal({window, none}, Table) of
                 none -> {open, Named};
                 Errno -> {refused, Errno}
             end
@@ -932,20 +921,17 @@ first_draw(_C, _Path, _Flags) ->
 
 %% Whether the table resolves /dev/draw to the session's shared /dev, the
 %% export's `dev`, which holds no `draw`. The export's `dev` is no entry of the
-%% table: it answers its own names at /dev over whatever grant the table holds
-%% there, and `draw` too at a program's first open of it, which opens the
-%% program's window (docs/design-files.md, "Where the export and a grant meet";
-%% joined/2). A program's own /dev at /dev, a windowed parent's, whose `draw` a
-%% child shares by path ("A program's children"), takes the open, as does an
-%% entry at /dev/draw itself. So the open meets the shared /dev exactly when no
-%% entry holds that place, the one that does lies above /dev, or it is a grant
-%% at /dev a join meets.
-shared_dev(Table, Dev) ->
+%% table: it answers its own names at /dev over whatever the table holds there
+%% (docs/design-files.md, "Where the export and a grant meet"), and an entry at
+%% /dev, whatever its provider, takes `draw` as it takes every name the export
+%% does not serve: a grant the session mounts there, or a windowed parent's own
+%% /dev, whose `draw` a child shares by path ("A program's children"). So the
+%% open meets the shared /dev exactly when no entry holds that place, or the
+%% one that does lies above /dev.
+shared_dev(Table) ->
     case deepest_entry(Table, [<<"dev">>, <<"draw">>]) of
         none -> true;
-        #{point := []} -> true;
-        #{point := [<<"dev">>]} = Entry -> lists:member(Entry, joined_dev(Table, Dev));
-        #{} -> false
+        #{point := Point} -> Point =:= []
     end.
 
 %% The place Path names from Cwd, read lexically: each empty or `.` name

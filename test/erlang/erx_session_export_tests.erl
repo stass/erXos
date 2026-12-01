@@ -299,6 +299,24 @@ bin_lists_the_erlang_commands_alone_test() ->
 %% Through a grant
 %% ---------------------------------------------------------------------------
 
+%% The session's supervisor starts both grants through start_shared/2, and the rw
+%% grant alone, which serves /dev, leaves its handle for every program's handler to
+%% join (shared/0); a grant started again leaves its own.
+the_rw_grant_leaves_its_handle_test() ->
+    ok = erx_fs_version:init(),
+    Args = #{principal => ?PRINCIPAL, commands => ?COMMANDS},
+    try
+        {ok, Rx, _} = erx_session_export:start_shared(Args, rx),
+        ?assertEqual(none, erx_session_export:shared()),
+        {ok, Rw, {Rw, _, rw} = Handle} = erx_session_export:start_shared(Args, rw),
+        ?assertEqual(Handle, erx_session_export:shared()),
+        {ok, Again, {Again, _, rw} = Restarted} = erx_session_export:start_shared(Args, rw),
+        ?assertEqual(Restarted, erx_session_export:shared()),
+        [begin unlink(Grant), exit(Grant, kill) end || Grant <- [Rx, Rw, Again]]
+    after
+        persistent_term:erase({erx_session_export, shared})
+    end.
+
 %% A grant of the tree with Rights, as erx_session_sup starts it, with a generator of
 %% sevens; fid 1 is attached to its root.
 grant(Rights) ->

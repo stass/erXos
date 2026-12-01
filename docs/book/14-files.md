@@ -495,9 +495,14 @@ The export is an `erx_fs` module in the session's own domain, with a fixed
 tree of `/bin` (the session's commands), `/dev` (`null`, `zero`,
 `urandom` and `tty`) and `/etc` (`passwd` and `group`). Every session
 starts it as two grants of its own domain: an `rx` grant for `/bin`
-and an `rw` grant for `/dev` and `/etc`. That much is built. Two parts are designed and not built: entries on the export in
-a program's table, and the export serving the session's local
-providers as well.
+and an `rw` grant for `/dev` and `/etc`. A program's handler joins
+the export's `/dev` with the program's table each time it resolves
+one of the program's paths: with nothing mounted at `/dev`, `/dev` is
+the export's, and with a grant there, such as the device tree an
+administrator's session mounts, the export's four devices stand before
+the grant, which takes every other name, `draw` among them. That much
+is built. Two parts are designed and not built: the same join at
+`/etc`, and the export serving the session's local providers as well.
 
 ### 14.3.2 Shared mappings
 
@@ -744,8 +749,8 @@ a program may reach. So `access` and `test -w` answer from the rights
 of the grant the path resolves through, and predict what `open` does
 ([design-programs.md, The POSIX-lite personality](../design-programs.md#the-posix-lite-personality)).
 The session's export serves these `/dev` and `/etc` files and is
-built; a program's table holding entries on it is designed and not
-built (section 14.3.1).
+built; a program reaches its `/dev` files by path, and its `/etc`
+files are designed to follow (section 14.3.1).
 
 ## 14.7 When a part fails
 

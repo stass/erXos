@@ -565,9 +565,11 @@ starter's, with rights no wider
 session also runs a file server of its own, its export
 (`erx_session_export`), with a fixed tree of `/bin`, `/dev` and
 `/etc`, as two file grants of its own domain: an `rx` grant for `/bin`
-and an `rw` grant for `/dev` and `/etc`. Entries on the export in a
-program's table are designed and not built
-([chapter 14](14-files.md)).
+and an `rw` grant for `/dev` and `/etc`. A program's handler joins the
+export's `/dev` with the program's table at each resolution, so a
+native program reaches `/dev/null` and the export's other devices
+whatever it was narrowed to; the same join at `/etc` is designed and
+not built ([chapter 14](14-files.md)).
 
 ## 11.8 A worked example: who may set the clock
 

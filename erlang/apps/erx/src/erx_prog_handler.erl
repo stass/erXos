@@ -217,7 +217,7 @@ serve(#{starter := Starter, key := Key} = Init) ->
 %% serve/1's monitor of the starter stays, and the loop reads its 'DOWN'
 %% as a stop.
 init(Starter, #{pid := Pid} = Spec) ->
-    Files = (maps:merge(maps:merge(maps:with([window, image], Spec), display_variable(Spec)), export()))#{
+    Files = (maps:merge(maps:with([window, image], Spec), display_variable(Spec)))#{
               table => erx_file_description:table(),
               within => maps:get(within, Spec, all),
               cwd => maps:get(cwd, Spec, undefined),
@@ -356,8 +356,7 @@ act({end_program, Status}, #h{port = Port} = H) ->
     _ = driver(Port, fun() -> erx_program:stop(Port, anchor, Status) end, {error, einval}),
     H;
 act({open, Slot, Path, Flags, Mode, Program, Cwd}, H) ->
-    %% The open walks the program's table as the registry stands now, with no display's facet.
-    _ = erx_file_description:open(Slot, Path, Flags, Mode, erx_facets:program_table(Program), Cwd),
+    _ = erx_file_description:open(Slot, Path, Flags, Mode, walked(Program), Cwd),
     H;
 act({read, Description, Slot, Count}, H) ->
     ok = erx_file_description:read(Description, Slot, Count),
@@ -385,8 +384,7 @@ act({clunk, Description, Slot}, H) ->
     ok = erx_file_description:clunk(Description, Slot),
     H;
 act({path_call, Slot, Call, Program, Cwd}, H) ->
-    %% A path call walks the program's table as the registry stands now, as an open does.
-    _ = erx_file_description:path_call(Slot, Call, erx_facets:program_table(Program), Cwd),
+    _ = erx_file_description:path_call(Slot, Call, walked(Program), Cwd),
     H.
 
 %% A write's bytes, Count of them taken from data slot Data before the write
@@ -475,16 +473,20 @@ first_window(Named) ->
             Refused
     end.
 
-%% The session's export, whose /dev the core joins with the program's table
-%% (erx_session_export:shared/0): none in a domain without the session's
-%% application, or before its grant has started. Only the undef of
-%% erx_session_export where it is not loaded is taken for its absence.
-export() ->
-    try erx_session_export:shared() of
-        none -> #{};
-        Export -> #{export => Export}
+%% The table an open or a path call of the program walks: its own as the registry
+%% stands now, with no display's facet (erx_facets:program_table/1), joined with the
+%% session's export as the session holds it now (erx_prog_handler_core:joined/3), so
+%% a facet re-granted or an export restarted serves the next resolution.
+walked({Program, Dev}) ->
+    erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, shared()).
+
+%% The handle of the session's grant of its shared export (erx_session_export:shared/0),
+%% none in a domain without the session's application. Only the undef of
+%% erx_session_export where it is not loaded says so.
+shared() ->
+    try erx_session_export:shared()
     catch
-        error:undef:Stack -> absent(erx_session_export, Stack, #{})
+        error:undef:Stack -> absent(erx_session_export, Stack, none)
     end.
 
 %% The displays the session holds (erx_session_export:displays/0), none in a domain

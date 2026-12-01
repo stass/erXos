@@ -18,8 +18,10 @@ master of the session that opens one (erx_session_tty:open/1), which nothing
 restarts; and the two grants of the session's export (erx_session_export),
 which serve its fixed tree to the session's own domain: an `rx` grant, through
 which a program's handler reaches `/bin`, and an `rw` grant, through which it
-reaches `/dev` and `/etc` (docs/design-files.md, "Narrowing for a program"). A
-crash restarts a grant, which then serves new files.
+reaches `/dev` and `/etc` (docs/design-files.md, "Narrowing for a program"),
+whose handle erx_session_export:start_shared/2 leaves for every handler to read
+at each resolution. The grants start before the command server, so every program
+meets them. A crash restarts a grant, which then serves new files.
 """.
 -behaviour(supervisor).
 
@@ -53,7 +55,7 @@ init([]) ->
                  type => worker,
                  modules => [erx_fs, erx_session_export]} || Rights <- [rx, rw]],
     {ok, {#{strategy => one_for_one, intensity => 5, period => 10, auto_shutdown => any_significant},
-          [Pipes, Commands, line(erx_session_tty:master()) | Exports]}}.
+          [Pipes] ++ Exports ++ [Commands, line(erx_session_tty:master())]}}.
 
 -doc """
 The child that holds the session's line, from Console, its console facet as

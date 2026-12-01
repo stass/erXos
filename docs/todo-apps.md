@@ -251,7 +251,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
     would pass `start_conf_max`; property 17's clause that every writable grant of `etc` belongs to the system
     domain or to a template holding `start` ([design-system.md](design-system.md#the-manifest)); and a
     program's handler joining the session's export and its grant at `/etc`, as it joins them at `/dev`
-    (`erx_prog_handler_core:joined/2`; [design-files.md](design-files.md#narrowing-for-a-program)), so a
+    (`erx_prog_handler_core:joined/3`; [design-files.md](design-files.md#narrowing-for-a-program)), so a
     native editor reaches `/etc/start.conf` and every program the export's `passwd` and `group`, which no
     native program reaches by path until then. This removes the A5c residuals of an `enable` interrupted
     during its write and of the stopped mark.
