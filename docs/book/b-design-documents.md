@@ -158,6 +158,7 @@ gives the question the document settles.
 | [design-apps.md](../design-apps.md) | Apps as principals, the start table and `service` |
 | [design-packaging.md](../design-packaging.md) | Packages: one file per app, admission, install and update at run time, the SDK |
 | [design-app-trees.md](../design-app-trees.md) | Every service's own tree at `/svc/NAME` |
+| [design-unkernel.md](../design-unkernel.md) | The unkernel example: Linux and FreeBSD compiled to WebAssembly, run in apps' sessions |
 | [design-generation.md](../design-generation.md) | Generated bindings, inspection, catalogs, test scaffolding, and the hardware and terminal sources |
 | [design-abi.md](../design-abi.md) | The declaration grammar, layouts, bounded readers and numeric assignments |
 | [design-build.md](../design-build.md) | The build and host tooling: deadlines, source records, evidence boundaries |
@@ -293,7 +294,7 @@ read next" names.
 | [20](20-shell.md) | design-shell.md; design-vi.md; design-ssh.md; design-live.md (ttys); design-apps.md; design-root-session.md |
 | [21](21-live-machine.md) | design-live.md; design-log.md; design-system.md (the crash record); design-fiasco.md (reporting kernel objects, the trace ring); design-debugger.md |
 | [22](22-display.md) | design-display.md; design-desktop-programs.md; design-find-act.md; design-web.md |
-| [23](23-apps.md) | design-apps.md; design-packaging.md; design-app-trees.md; design-storage.md |
+| [23](23-apps.md) | design-apps.md; design-packaging.md; design-app-trees.md; design-storage.md; design-unkernel.md |
 | [24](24-startup.md) | design-system.md; design-startup.md; design-fiasco.md; design-kernel.md (boot); design-abi.md; design-platforms.md |
 | [25](25-checking.md) | design-verification.md; design-host-oracle.md; design-build.md; design-bench.md; design-network-stack.md (its tests) |
 

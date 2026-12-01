@@ -13,8 +13,8 @@
 > **Designed:** installing, updating and removing through `/apps`,
 > `mount` of a package, `service NAME purge`, `/proc/packages`, the
 > app's budget as a wall carved at each session's start, the `flags`
-> field, the SDK's host tools, `erx-app test`, and
-> `/svc/NAME`.
+> field, the SDK's host tools, `erx-app test`, `/svc/NAME`, and the
+> unkernel example.
 
 **Background needed.** [Chapter 8](08-kernel-interface.md) (the
 kernel interface), [chapter 11](11-security.md) (facets, file grants,
@@ -773,6 +773,16 @@ and the published QEMU image carry it as `/bin/doom`, a program of the
 system's release that root's shell starts. The SDK's native path is checked instead by
 `test/fixtures/sdk_hello`, a program built with the SDK alone, packed,
 and planned as the loader plans it (`test/host/sdk_test.rb`).
+The third example, `examples/unkernel`, runs Linux and FreeBSD kernels
+compiled to WebAssembly in an app's session: one Erlang app boots
+whichever kernels its package carries and its start flags name, so a
+package of one kernel is one machine in a domain of its own, and a
+package of both is two machines in one node. A machine is saved to a
+file in the app's own `/data` and resumed in a new machine, and the
+app's tree at `/svc/NAME` takes the commands and shows each console's
+last output. Its kernels are GPL binaries, so its packages enter only
+their builder's local images
+([design-unkernel.md](../design-unkernel.md)).
 
 ## 23.7 What fails, and what it reaches
 

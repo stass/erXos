@@ -197,6 +197,11 @@ Most rows never reach an image. They build the system or check it:
   data file under BSD-3-Clause, as `/bin/doom` on the images the
   website offers. Its source is erXos's fork, a submodule that no file
   of erXos's tree comes from.
+* **A demo app**, never part of the system: the unkernel example, a
+  fork of unkernel_beam under Apache-2.0 that runs GPL kernels, Linux's
+  and FreeBSD's compiled to WebAssembly, on erlang_wasm, in its
+  builder's local development images only
+  ([design-unkernel.md](../design-unkernel.md)).
 * **The website**: v64 and xterm.js, the in-browser console.
 
 An oracle pays for itself differently: it saves no code, but catches

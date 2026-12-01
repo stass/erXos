@@ -2110,7 +2110,8 @@ tests' build fixtures names an example only if it is one of the few
 that fetch, pack or build one, each listed with the design text that
 names it (`ExampleLists::EXEMPT`; `make check` refuses the name in any
 other): the fetch step below, the card's kiosk and the kiosk suite's,
-and Doom's build for the published media. An app example is packed as
+Doom's build for the published media, and the unkernel demo's QEMU
+suite, which runs only when named. An app example is packed as
 a third party packs one, through the SDK, which is how the gates pack
 and test `examples/dashboard` and how the card and the kiosk suite
 carry it; Doom alone is compiled by the published build itself, as a
@@ -2168,6 +2169,17 @@ tree.
   image](#adding-an-app-to-an-image)).
   No erXos code includes it; only the published build compiles and
   links it, so working on erXos needs reading it only for that build.
+* **`examples/unkernel/`**, the unkernel demo
+  ([design-unkernel.md](design-unkernel.md)): `ORIGIN.md` beside
+  `unkernel/`, a git submodule of erXos's fork of unkernel_beam, under
+  Apache-2.0, whose `deps.lock` pins erlang_wasm and the Linux and
+  FreeBSD kernels compiled to WebAssembly, GPL binaries none of whose
+  source the fork holds. `tools/erx fetch --example unkernel` fetches it
+  as it fetches Doom. Its `Makefile` writes three app directories,
+  `unkernel-linux`, `unkernel-freebsd` and `unkernel`, which the SDK
+  packs as any third party's; they enter only a builder's local
+  development images, as `package-local`, or a builder's own card by a
+  run-time install, and no gate builds them.
 
 To the packer each app example is an app directory with an `app.txt`,
 as is a third party's anywhere on disk. The landing gate exports the SDK, packs

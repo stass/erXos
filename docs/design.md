@@ -96,6 +96,7 @@ evidence, not design contracts.
 | [design-apps.md](design-apps.md) | apps as principals, the start table and `service` |
 | [design-packaging.md](design-packaging.md) | packages: one file per app, admission, install and update at run time, the SDK |
 | [design-app-trees.md](design-app-trees.md) | every service's own tree at `/svc/NAME`: an app's, a configured domain's and the system domain's |
+| [design-unkernel.md](design-unkernel.md) | the unkernel example: Linux and FreeBSD kernels compiled to WebAssembly, run by erlang_wasm in apps' sessions, with snapshots and both kernels at once |
 | [design-web.md](design-web.md) | the web client and its two front ends |
 | [design-log.md](design-log.md) | the system log |
 | [design-time.md](design-time.md) | network time and the clock service |
@@ -1679,8 +1680,9 @@ sdk/              the SDK's own sources: erx_ui_host and sdk.mk; tools/erx
                   sdk export writes the SDK from a built tree
 examples/         example apps that no list of the build names, each built
                   only through the SDK, but for the Doom demo, which the
-                  published build compiles (DoomProgram), a git submodule,
-                  only its gitlink in the tree, with an ORIGIN.md beside it
+                  published build compiles (DoomProgram); Doom and the
+                  unkernel demo are git submodules, only their gitlinks
+                  in the tree, each with an ORIGIN.md beside it
 ```
 
 ## Build and toolchain
@@ -1917,11 +1919,13 @@ the stopgaps its milestone names, each under the release contract its
 design states (LVGL for the first release build), and no other. `release`: in a
 release's trusted base and replaced later, with its replacement planned
 in [plan.md](plan.md) and what it lacks against that replacement
-published with the release. `example`: a demo shipped in the published
-images of a preview release only, never part of the system, its source
-offered with the image; Doom for 0.1 is the one, and the image build
-accepts the `example` status for its archive alone, under GPL-2.0-or-later
-(`LicenseCheck::EXAMPLE`). Tools and test data never enter a shipped image; test images carry test tools under an allowlist of their own ([Licenses and notices](#licenses-and-notices)).
+published with the release. `example`: a demo never part of the
+system, shipped only in the images its row names, its source offered
+with the image. Doom is the one in published images, those of 0.1, and
+the image build accepts the `example` status for its archive alone,
+under GPL-2.0-or-later (`LicenseCheck::EXAMPLE`); the unkernel demo
+enters only its builder's local development images, as `package-local`
+packages ([design-unkernel.md](design-unkernel.md#into-an-image)). Tools and test data never enter a shipped image; test images carry test tools under an allowlist of their own ([Licenses and notices](#licenses-and-notices)).
 
 The table gives each dependency's purpose, license and status. Code
 erXos changes enters the tree as erXos's code with an `ORIGIN.md` beside
@@ -2005,6 +2009,7 @@ built out of tree, its own build scripts not run unless the row says so.
 | elkjs; entities | the layered layout and the entity decoding beautiful-mermaid calls | EPL-2.0, run unmodified in the build, nothing of it shipped; BSD-2-Clause | permanent build tools of the website | `tools/book/pnpm-lock.yaml`, install scripts off |
 | v64, built with Closure Compiler | the website's in-browser console ([site/README.md](../site/README.md)) | BSD-2-Clause and MIT; Apache-2.0 | website only | `deps.lock`; built by `tools/build_site.rb` |
 | doomgeneric (Doom), with Freedoom 0.13.0's `freedoom1.wad` | the Doom demo, `/bin/doom` of 0.1's published QEMU virt and Raspberry Pi 4 images | GPL-2.0-or-later; the WAD BSD-3-Clause; the image's NOTICES carries both texts, the GPL-2.0 text from the fork | example, 0.1's images only | the submodule `examples/doom/doom` of erXos's fork, fetched by `tools/erx fetch --example doom` with the WAD against its `deps.lock` hash ([ORIGIN.md](../examples/doom/ORIGIN.md)); no file of it enters erXos's tree |
+| erxos-unkernel: erXos's fork of unkernel_beam, with erlang_wasm 0.17.0, erlang_h1 0.14.0 and h2 0.19.1; the Linux unkernel 0.3.0 kernel module; the FreeBSD unkernel kernel module and its single-user initrd | the unkernel demo: Linux and FreeBSD compiled to WebAssembly, run in apps' sessions ([design-unkernel.md](design-unkernel.md)) | the fork, erlang_wasm, h1 and h2 Apache-2.0, the fork's erXos app BSD-2-Clause; the Linux module GPL-2.0, with kwemu GPL-2.0-or-later; the FreeBSD module GPL as its project distributes it (its `sys/wasm` and kwemu), its initrd FreeBSD's user space under FreeBSD's licenses | example, local development images only | the submodule `examples/unkernel/unkernel`, with an `ORIGIN.md` beside it, fetched by `tools/erx fetch --example unkernel` with its downloads against its `deps.lock` hashes; no file of it enters erXos's tree |
 | xterm.js 5.5.0 (`@xterm/xterm`) | the website console's terminal | MIT | website only | `site/pnpm-lock.yaml`; served from the site ([site/README.md](../site/README.md)) |
 
 ### Licenses and notices
