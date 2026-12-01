@@ -588,11 +588,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   does not end its holder's domain after that answer, as design-system.md's "A start that fails climbs to
   `domain_restart`" has it, so a failed `start` or `restart` written to `storage_ctl`, `network_ctl` or
   `usb_ctl` leaves the driver down with nothing retrying it until the domain restarts for another reason.
-  On a virtio-pci image it leaves the block and network functions undriven at every boot: the domain's
-  `pci` grant is installed only after its ready answer (design-system.md, "Waiting for a grant"), so the
-  first step of each start, `erx_pci:open/1`, answers `{pci, no_facet}` and the driver answers `ignore`
-  (the `pcie` suite's block and network cases, and its walk case, whose QMP side maps a function's BARs
-  only once its driver's `open` has turned its decoding on). Land that escalation (the facet ending its holder's top supervisor after `{error, failed}`) together
+  On a virtio-pci image the bring-up inside the start leaves the block and network functions undriven
+  at every boot: the domain's `pci` grant is installed only after its ready answer (design-system.md,
+  "Waiting for a grant"), so the bring-up's first step, `erx_pci:open/1`, answers `{pci, no_facet}` and
+  the driver answers `ignore` (the `pcie` suite's block and network cases, and its walk case, whose QMP
+  side showed the two functions' BARs mapped nowhere; that QEMU maps a BAR only once decoding is on is
+  inferred, not read). A bring-up after the start can still run before the grant, so `erx_pci` should
+  also take the grant through the registry wait (`erx_facets:await/3`) within its deadline, in one place
+  for every holder; the escalation alone would turn the undriven function into a paced restart loop, so
+  it never lands without that. Land that escalation (the facet ending its holder's top supervisor after
+  `{error, failed}`) together
   with moving each storage and network bring-up into the driver's first step after its start, held as
   `erx_net_driver` already holds a link and `erx_xhci` holds its open, so that only a defect fails a start,
   and with their recovery tests: the test row design-recovery.md names for the SD card, and a failed start

@@ -191,7 +191,8 @@ module Erx
     end
 
     # One PCI function as QEMU holds it (query-pci): its place on its bus, its identity, and
-    # its BARs, each a PciRegion.
+    # its BARs, each a PciRegion. Its expansion ROM's region, which query-pci lists after
+    # the BARs (ROM_REGION), is checked and left out: it is no BAR.
     PciFunction = Data.define(:bus, :slot, :function, :vendor, :device, :regions)
     # One BAR of a function: its index, :memory or :io, and its address, nil while QEMU maps
     # it nowhere (query-pci's -1), and size.
@@ -201,6 +202,7 @@ module Erx
     MAX_PCI_BUSES = 256
     MAX_PCI_FUNCTIONS = 256
     MAX_PCI_REGIONS = 7
+    ROM_REGION = 6
 
     # Every function on every bus QEMU's query-pci lists, as PciFunction values in its order,
     # each field checked against its type and bounds as QEMU 11.1.3 answers; any other shape
@@ -250,7 +252,8 @@ module Erx
       raise ProtocolError, 'QEMU answered query-pci with a malformed device' unless valid
 
       PciFunction.new(bus: device['bus'], slot: device['slot'], function: device['function'], vendor: id['vendor'],
-                      device: id['device'], regions: regions.map { |region| pci_region(region) }.freeze)
+                      device: id['device'],
+                      regions: regions.map { |region| pci_region(region) }.reject { |region| region.bar == ROM_REGION }.freeze)
     end
 
     # One query-pci region as a PciRegion: its address -1, QEMU's "mapped nowhere", is nil.

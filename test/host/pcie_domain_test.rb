@@ -168,9 +168,9 @@ class PcieDomainTest < Minitest::Test
     assert_raises(Erx::Error) { Erx::PcieDomain.check_walk(WALK.sub('[ok]', '[{error,unavailable}]'), functions: qmp) }
   end
 
-  # virtio-net-pci answers query-pci with its option ROM as region 6, a memory region
-  # the walk never sizes or reports (docs/design-pcie.md, "Sizing").
-  def test_the_walk_answer_leaves_out_a_function_s_expansion_rom
+  # virtio-net-pci answers query-pci with its option ROM as region 6, a memory region that
+  # is no BAR and that the walk never sizes or reports (docs/design-pcie.md, "Sizing").
+  def test_qmp_s_functions_and_the_walk_answer_leave_out_the_expansion_rom
     with_rom = JSON.parse(JSON.generate(QUERY_PCI)).tap do |answer|
       answer[0]['devices'] << {
         'bus' => 0, 'slot' => 4, 'function' => 0, 'irq_pin' => 1, 'irq' => 0, 'qdev_id' => '',
@@ -180,8 +180,11 @@ class PcieDomainTest < Minitest::Test
                       { 'bar' => 6, 'type' => 'memory', 'address' => -1, 'size' => 262_144 }]
       }
     end
-    net = '{0,4,0,6900,4161,ready,[{1,268517376,4096},{4,268500992,16384}]}'
-    assert_equal WALK.sub(']}]}', "]},#{net}]}"), Erx::PcieDomain.walk_answer(serve(with_rom) { |client| client.pci_functions })
+    functions = serve(with_rom) { |client| client.pci_functions }
+    assert_equal [1, 4], functions.last.regions.map(&:bar)
+    assert_equal '{pcie_walk,[true],[ok],[{0,0,0,6966,8,ready,[]},{0,2,0,6966,13,ready,[{0,268435456,16384}]},' \
+                 '{0,4,0,6900,4161,ready,[{1,268517376,4096},{4,268500992,16384}]}]}',
+                 Erx::PcieDomain.walk_answer(functions)
   end
 
   def test_the_hold_case_wants_one_usb_record_of_bar_0_s_size
