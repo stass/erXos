@@ -632,11 +632,11 @@ other way.
   intake). A failure refuses the placing report whole, as every intake
   check does; since the walk holds every function it reports to the
   same rule, a failure is a defect of the PCIe domain.
-* **The `pci_bus` facet's floor.** The widest report grows by four
-  regions per record; `?ERX_PCI_BUS_MAX_REQUEST_MIN` is set by the host
-  test of [design-pcie.md](design-pcie.md#the-rows-and-the-facets-limits)
-  over the new layout, which fails until the floor and the manifest's
-  `max_request` follow it, an estimated doubling to 131,072 bytes.
+* **The `pci_bus` facet's floor.** The four regions widen each record,
+  and the widest report with them, 82,902 bytes, fits
+  `?ERX_PCI_BUS_MAX_REQUEST_MIN`, 131,072 bytes, which the host test of
+  [design-pcie.md](design-pcie.md#the-rows-and-the-facets-limits) checks
+  over the layout.
 * **The given record** gains the four region quadruples after the six
   BAR triples; `erx_device_record`'s reader checks each as numbers of
   their fields' widths, names the region in each refusal, and builds

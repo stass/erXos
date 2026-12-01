@@ -1484,11 +1484,11 @@ facet pci_bus
   grantee @domain.pcie
   service @service.pci_bus
   operations targets,report,firmware
-  max_request 65536
+  max_request 131072
   in_flight 1
   reductions 5000000
   period_ns 10000000000
-  max_heap_size 65536
+  max_heap_size 131072
 facet pcie
   grantee system
   service @service.pcie
@@ -1530,14 +1530,16 @@ envelope, `{'$gen_call', {Pid, [alias | Alias]}, Request}`, whose pid
 and alias each carry a node name of 255 bytes, the envelope
 `code_objects_max_request` holds
 ([design-system.md](design-system.md#creating-a-domain), "The
-`code_objects` facet"). The host test below checks the one figure that
-is a floor on the tree's own OTP.
+`code_objects` facet"). The `report` rows and the envelope of an empty
+request, `targets`, are measured on the tree's own OTP 29.1.2 over the
+host test's widest record below, its four virtio regions included; that
+test checks the one figure that is a floor.
 
 | Term | Encoded bytes | Decoded words |
 | --- | --- | --- |
-| one reported function, `#{record => Record, kept => false}` | 1,000 | |
-| the envelope of an empty request | 585 | |
-| `report` of 64 functions, in its envelope | 64,526 | 12,821 |
+| one reported function, `#{record => Record, kept => false}` | 1,287 | |
+| the envelope of an empty request | 591 | |
+| `report` of 64 functions, in its envelope | 82,902 | 16,387 |
 | `pci`'s `open` or `reset`, in its envelope | 598 | |
 | `pcie`'s `set`, in its envelope | 678 | |
 | `targets`' answer: 2 bridges, 64 layouts, 64 settings | 69,957 | 14,580 |
@@ -1546,7 +1548,7 @@ A report carries every function of every bridge the domain holds, so
 its widest is `pcie_bridges_max` times `pcie_functions_max`, 64
 records, not one bridge's 32.
 
-**`pci_bus`.** `max_request` is 65,536: the widest report, 64,526 bytes,
+**`pci_bus`.** `max_request` is 131,072: the widest report, 82,902 bytes,
 rounded up to a power of two. A row naming less drops the report
 unanswered (`erx_facet` drops a call past `max_request` and counts it),
 the enumerator never reports ready, and every holder of a `pci` device
@@ -1558,22 +1560,24 @@ as it refuses a tree facet below `files_max_frame_min`. The constant is
 written by hand, not generated: the size of an `erx_abi_layout` map in
 the external term format is OTP's to compute, and a Ruby model of it
 would be a second encoder. A host test in `erx_pci_bus_facet`'s suite
-proves it instead: it builds the widest report, passes each record
-through `erx_abi_layout:encode(erx_pcie_function, Record)`, whose clause
-takes a map with every field, so a field added to the layout fails the
-test until the test's record gains it, and checks that the report's
+proves it instead: it builds the widest report the decoder takes, each
+record's device and function at the highest a bus holds and every other
+field at its widest, passes each record through
+`erx_abi_layout:encode(erx_pcie_function, Record)`, whose clause takes a
+map with every field, so a field added to the layout fails the test
+until the test's record gains it, and checks that the report's
 `external_size` in the envelope above is at most
 `?ERX_PCI_BUS_MAX_REQUEST_MIN`. Its seeded failure is
-`pcie_functions_max` raised to 33, which takes the report past the
+`pcie_functions_max` raised to 64, which takes the report past the
 floor. `in_flight` is 1, the enumerator's one process. `reductions`
 5,000,000 per `period_ns` 10,000,000,000 is the share
 [design-board-sensors.md](design-board-sensors.md#concurrency-and-failure)
 derives: one `firmware` request at its 1 s deadline, 4,000,000
 reductions, with the start's `targets` and `report` in the same period.
-`max_heap_size` is 65,536 words (512 KiB): the facet's process holds one
-request, its frame of at most 64 KiB (8,192 words, an off-heap binary
-that counts) and the decoded report of 12,821 words, about 21,000 words
-live, which a copying collection doubles.
+`max_heap_size` is 131,072 words (1 MiB): the facet's process holds one
+request, its frame of at most 128 KiB (16,384 words, an off-heap binary
+that counts) and the decoded report of 16,387 words, about 33,000 words
+live, which a copying collection doubles past 65,536.
 
 **`pcie` and `pci`.** Each request is one operation, a place of four
 integers below 2^32 and, for `set`, an `erx_pcie_setting` of two atoms
@@ -2092,7 +2096,7 @@ that touches it.
 | `erx_devices_pci_core` | exhaustive over its states and events: requests in `between` are answered only after a report's answer, or at `down`; a holder's end in `between` lowers the setting and sends nothing; a lowering is written before it is sent and a raise after its `ok`; the report's answer is withheld until `await_grant` answers the incarnation's facet, and `answered` is written before the answer is sent; a restarted process begins in `synced` only when `answered` names the incarnation holding its bridges, and in `between` when it names an ended one or none; the sequence `targets` with a mastering setting, the holder's end, `report` leaves the model's function off | the answer's settings dropped: that sequence leaves the function mastering after its holder's end; a raise written before its `ok`: after a failed `set` the library says `mastering`; the restart's state taken from the facet's presence: a restart after the grant was installed and before the report was answered begins in `synced` |
 | `erx_dom_pci_report` (C, host) | a valid placing report is taken whole; a BAR outside the window, unaligned, overlapping another entry, an MSI-X table past its BAR's size, each refuses the placing report whole with `ERX_EINVAL`; at a later report, a changed record, a missing one and a `not_ready` one each leave the function ungiven although an earlier report confirmed it; on a bridge marked `firmware_lost`, a report listing the VL805 `ready` leaves it ungiven; `erx_dom_pci_firmware` over a backend whose call answers `ERX_ETIMEDOUT` marks the entry before it returns, and over one answering `ERX_OK` or `ERX_ENOTSUP` does not | the overlap check removed: the overlapping fixture is admitted; the earlier confirmation kept when a record is missing: the missing function stays given; the mark not read at intake: the VL805 reported ready after the timeout is given |
 | `erx_domain:await_grant/2`, the domain service over its mint core | a wait for incarnation `D` is answered `{ok, Facet}` with `D`'s facet once installed, `{error, failed}` when its grant fails, `{error, ended}` when `D` ends or the grant moves to another server, and `{error, unprovided}` when `D` is ready without `pcie`; the service answers other calls while it waits; `system_namespace/0` still waits for every `files` grant | the wait matched by service alone: a wait for `D` is answered with its predecessor's installed facet; the idle case dropped: the wait for an incarnation that provides no `pcie` is never answered within the test's deadline |
-| `erx_pci_bus_facet`, the report's floor | the widest report, `pcie_bridges_max` times `pcie_functions_max` records each passed through `erx_abi_layout:encode(erx_pcie_function, Record)` at every field's widest value, in a call envelope whose pid and alias carry 255-byte node names, has an `external_size` at most `?ERX_PCI_BUS_MAX_REQUEST_MIN` ([The rows and the facets' limits](#the-rows-and-the-facets-limits)) | `pcie_functions_max` raised to 33: the report passes the floor and the case fails |
+| `erx_pci_bus_facet`, the report's floor | the widest report, `pcie_bridges_max` times `pcie_functions_max` records each passed through `erx_abi_layout:encode(erx_pcie_function, Record)` at every field's widest value, in a call envelope whose pid and alias carry 255-byte node names, has an `external_size` at most `?ERX_PCI_BUS_MAX_REQUEST_MIN` ([The rows and the facets' limits](#the-rows-and-the-facets-limits)) | `pcie_functions_max` raised to 64: the report passes the floor and the case fails |
 | Fiasco's MSI line allocator (C, host) | lines from the range's first to its last, then `ERX_ELIMIT`; a freed line is taken again | the range's end off by one: the test's last allocation lies outside the range |
 
 ### Fuzz targets
