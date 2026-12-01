@@ -846,8 +846,8 @@ bound it exists for:
   `device_virtio_transport_target.rb`, which builds
   `erx_device_virtio_transport.c` for the host and runs its negotiation
   over either transport against a device whose every read is a byte of
-  the input: the status after the reset, the features, `num_queues`,
-  each `queue_size`, each vector read back, each `queue_notify_off`, and
+  the input: the status after the reset, the features, each
+  queue's ready bit and `queue_size`, each vector read back, each `queue_notify_off`, and
   a notify region's length and stride. The core must never crash, never
   ask for an access outside the registers its table names, never write
   a queue address before `continue` on virtio-pci, never reach
@@ -858,8 +858,11 @@ bound it exists for:
   reads 0; `0xffff` read back; a `queue_size` of 0 and one of `0x8000`;
   `queue_notify_off` `0x8000` with a stride of `0x20000`, whose product,
   2^32, wraps in 32 bits to offset 0, inside every region; and an odd stride.
-  Seeded faults: the product taken in 32 bits, whose wrapped element the
-  target finds past the region, and the vector read-back dropped.
+  It also never installs a queue before every queue's checks are read
+  or after a refusal. Seeded faults: the product taken in 32 bits, whose
+  wrapped element differs from the target's own product; the vector
+  read-back dropped; and the installs begun after the first queue's
+  checks.
 
 ### The QEMU suites
 

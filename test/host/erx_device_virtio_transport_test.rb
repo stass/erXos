@@ -25,12 +25,14 @@ class ErxDeviceVirtioTransportTest < Minitest::Test
   COMPILER = ENV.fetch('ERX_CLANG', 'clang')
   DONE = 'erx_device_virtio_transport done'
 
-  # The vector read-back dropped; the stop before the queues removed; the doorbell's product
+  # The vector read-back dropped; the stop before the queues removed; the installs begun after
+  # the first queue's checks; the doorbell's product
   # taken in 32 bits, whose wrap puts 0x8000 * 0x20000 at offset 0. Each with the rule of the
   # harness that catches it.
   SEEDS = {
     'VECTOR_UNCHECKED' => 'a vector that did not read back refuses the negotiation',
     'NO_PAUSE' => 'no queue address is written before the pause',
+    'INSTALL_EARLY' => 'every queue is checked before any is installed',
     'PRODUCT_32' => 'a doorbell is queue_notify_off times the stride'
   }.freeze
 

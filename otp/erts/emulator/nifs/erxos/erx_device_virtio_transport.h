@@ -48,8 +48,7 @@ typedef enum erx_virtio_transport_kind {
 
 /*
  * The registers a negotiation reaches, by meaning. Each transport's table gives a closed set
- * of them: virtio-mmio every one up to QUEUE_SIZE but CONFIG_VECTOR; virtio-pci every one but
- * VERSION (erx_virtio_transport_reaches).
+ * of them: virtio-mmio VERSION through QUEUE_SIZE; virtio-pci every one but VERSION (erx_virtio_transport_reaches).
  */
 typedef enum erx_virtio_register {
 	ERX_VIRTIO_REG_VERSION,			/* mmio: version */

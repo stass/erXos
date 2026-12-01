@@ -3484,7 +3484,7 @@ DMA envelope and parses nothing a device wrote. Its register accesses are
 BIFs in ERTS, because a driver makes them one at a time and a BIF costs
 less than a NIF's entry and exit, and so are its FIFO runs, a block of a
 data port's accesses in one call, and `erx_device:irq_ack/2`, made once per interrupt; the rest of the module
-is a NIF. Its pure decisions are `erx_device_core` and, for its queues, the DMA ledger, rules and sequencer (`erx_device_ledger`, `erx_device_rules`, `erx_device_sequencer`) under each form's core (`erx_device_virtio_core` for the split ring); its effects are `erx_device.c`, in plain C, under both. A device's record reaches
+is a NIF. Its pure decisions are `erx_device_core` and, for its queues, the DMA ledger, rules and sequencer (`erx_device_ledger`, `erx_device_rules`, `erx_device_sequencer`) under each form's core (`erx_device_virtio_core` for the split ring), and virtio's negotiation over either transport (`erx_device_virtio_transport`); its effects are `erx_device.c`, in plain C, under both. A device's record reaches
 the driver from the device service over the system connection: the slots
 of its register windows, IRQ objects and DMA window or contiguous memory,
 for each line whether another device of its unit names it too, which

@@ -47,7 +47,8 @@ typedef struct model {
 	/* Kept: */
 	uint64_t	status, feature_sel, driver_sel, accepted, queue_sel, config_vector;
 	uint64_t	queue_vector[QUEUES];
-	bool		paused, installed_before_pause;
+	bool		paused;
+	uint32_t	checked;		/* queues whose last check was read */
 	uint32_t	accesses;
 } model_t;
 
@@ -58,7 +59,7 @@ typedef struct outcome {
 	erx_virtio_transport_queue_t queues[QUEUES];
 } outcome_t;
 
-static const char *current;
+static const char *current = "start";
 
 static void
 failed(const char *rule)
@@ -180,6 +181,9 @@ negotiate(model_t *model)
 			expect(erx_virtio_transport_reaches(model->kind, transport.reg),
 			    "every register reached is in its transport's table");
 			answer = read_register(model, transport.reg);
+			if (transport.reg == (model->kind == ERX_VIRTIO_TRANSPORT_PCI ? ERX_VIRTIO_REG_QUEUE_NOTIFY_OFF :
+			    ERX_VIRTIO_REG_QUEUE_SIZE))
+				model->checked++;
 			break;
 		case ERX_VIRTIO_OP_WRITE:
 			expect(erx_virtio_transport_reaches(model->kind, transport.reg),
@@ -198,6 +202,7 @@ negotiate(model_t *model)
 			break;
 		case ERX_VIRTIO_OP_INSTALL:
 			expect(transport.queue < QUEUES, "an install names a queue of the negotiation");
+			expect(model->checked == QUEUES, "every queue is checked before any is installed");
 			if (model->kind == ERX_VIRTIO_TRANSPORT_PCI && !model->paused)
 				failed("no queue address is written before the pause");
 			answer = (uint64_t)model->install;
@@ -236,9 +241,10 @@ static void
 check_honest(erx_virtio_transport_kind_t kind, const char *name)
 {
 	model_t model = honest(kind);
-	const outcome_t outcome = negotiate(&model);
+	outcome_t outcome;
 
 	current = name;
+	outcome = negotiate(&model);
 	expect(outcome.status == ERX_OK, "an honest device negotiates");
 	expect(outcome.accepted == (BIT(ERX_VIRTIO_F_VERSION_1) | BIT(5)), "the features accepted are the ring's");
 	expect(model.accepted == outcome.accepted, "the device is given the features accepted");

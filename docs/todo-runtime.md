@@ -1355,6 +1355,11 @@ model harness drive `erx_device.c` itself. `erx_device_dma_check` and `erx_devic
 
 ## Planned features
 
+* [Low] device NIF, virtio-pci on a confined function
+  ([design-virtio-pci.md](design-virtio-pci.md#the-transport-seam-in-the-nif)): the transport
+  core (`erx_device_virtio_transport`) takes no confinement argument, so it does not yet refuse a
+  device without `VIRTIO_F_ACCESS_PLATFORM` on a function whose memory is a DMA window. No
+  function is confined on Fiasco; this lands with the first confined function.
 * [Medium] crypto, the system trust store for 0.2
   ([design-crypto.md](design-crypto.md#the-trust-store)): ship Mozilla NSS's root list as the
   system's trust store, as FreeBSD's base does (`secure/caroot`: roots split from NSS's

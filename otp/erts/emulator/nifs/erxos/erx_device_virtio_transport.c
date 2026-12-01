@@ -15,7 +15,10 @@
 #include "erx/abi.h"
 #include "erx_device_virtio_core.h"
 
-/* Seeded faults of the test and the fuzz target, each removing a rule the core exists for. */
+/*
+ * Seeded faults of the host test (test/host/erx_device_virtio_transport_test.rb), each removing
+ * a rule the core exists for; replaying the fuzz target's seeds with one defined fails too.
+ */
 #ifdef ERX_VIRTIO_SEED_VECTOR_UNCHECKED
 #define SEED_VECTOR_UNCHECKED	true
 #else
@@ -25,6 +28,11 @@
 #define SEED_NO_PAUSE		true
 #else
 #define SEED_NO_PAUSE		false
+#endif
+#ifdef ERX_VIRTIO_SEED_INSTALL_EARLY
+#define SEED_INSTALL_EARLY	true
+#else
+#define SEED_INSTALL_EARLY	false
 #endif
 #ifdef ERX_VIRTIO_SEED_PRODUCT_32
 #define SEED_PRODUCT_32		true
@@ -116,26 +124,29 @@ vector_kept(const erx_virtio_transport_t *transport, uint64_t answer)
 }
 
 /*
- * The doorbell of a queue whose queue_notify_off read `answer`: the element at its 16-bit value
- * times the 32-bit stride, a product that fits 48 bits, 2-byte aligned and with its 2 bytes
- * inside the notify region (4.1.4.4). False for any other.
+ * The doorbell of a queue whose queue_notify_off read `answer`: the element at that 16-bit
+ * value times the 32-bit stride, a product that fits 48 bits, 2-byte aligned and with its 2
+ * bytes inside the notify region (4.1.4.4), stored in `element` only then. False for a value
+ * wider than the register or any other element.
  */
 static bool
 doorbell(const erx_virtio_transport_t *transport, uint64_t answer, uint64_t *element)
 {
-	const uint64_t off = answer & UINT16_MAX;
 	const uint64_t length = transport->args.notify_length;
-	const uint64_t product = off * transport->args.notify_stride;
+	const uint64_t product = answer * transport->args.notify_stride;
+	const uint64_t at = SEED_PRODUCT_32 ? (uint32_t)product : product;
 
-	*element = SEED_PRODUCT_32 ? (uint32_t)product : product;
-	return (*element % 2 == 0 && *element <= length && length - *element >= 2);
+	if (answer > UINT16_MAX || at % 2 != 0 || at > length || length - at < 2)
+		return (false);
+	*element = at;
+	return (true);
 }
 
 /* The first phase of the queues' checks, or the installs once every queue is checked. */
 static void
 queue_select(erx_virtio_transport_t *transport)
 {
-	if (transport->at == transport->count) {
+	if (transport->at == transport->count || (SEED_INSTALL_EARLY && transport->at == 1)) {
 		transport->at = 0;
 		transport->queue = 0;
 		if (transport->count == 0)
@@ -167,7 +178,7 @@ features_kept(erx_virtio_transport_t *transport)
 		queue_select(transport);
 }
 
-/* After the reset's idle report: the table and the pause on virtio-pci, then ACKNOWLEDGE. */
+/* ACKNOWLEDGE, the first status bit, written once the reset's steps are done. */
 static void
 acknowledge(erx_virtio_transport_t *transport)
 {
@@ -214,7 +225,7 @@ erx_virtio_transport_step(erx_virtio_transport_t *transport, uint64_t answer)
 			acknowledge(transport);
 		return;
 	case PHASE_TABLE:
-		if (answer != ERX_OK)
+		if ((int)answer != ERX_OK)
 			fail(transport, (int)answer);
 		else if (SEED_NO_PAUSE)
 			acknowledge(transport);
@@ -311,7 +322,7 @@ erx_virtio_transport_step(erx_virtio_transport_t *transport, uint64_t answer)
 			queue_checked(transport);
 		return;
 	case PHASE_INSTALL:
-		if (answer != ERX_OK) {
+		if ((int)answer != ERX_OK) {
 			fail(transport, (int)answer);
 		} else if (++transport->queue < transport->count) {
 			effect(transport, PHASE_INSTALL, ERX_VIRTIO_OP_INSTALL);

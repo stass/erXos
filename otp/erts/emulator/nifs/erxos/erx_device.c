@@ -2135,12 +2135,9 @@ reset_queues(const erx_device_t *device)
 	}
 }
 
-
-
 /*
  * A negotiation's register, by its meaning to erx_device_virtio_transport, onto the record's
- * virtio-mmio table. The vectors and queue_notify_off are virtio-pci's, which no virtio-mmio
- * table has and the core never reaches on virtio-mmio (erx_virtio_transport_reaches).
+ * virtio-mmio table, or NULL for one it lacks: the vectors and queue_notify_off, virtio-pci's.
  */
 static const erx_device_register_t *
 transport_register(const virtio_registers_t *regs, erx_virtio_register_t reg)
@@ -2179,7 +2176,8 @@ transport_register(const virtio_registers_t *regs, erx_virtio_register_t reg)
  * (install_apply), after the core has checked every queue, so a device that refuses has none
  * installed. Every queue stopped being ready before the reset (erx_device_negotiate); a
  * refusal leaves none ready, the ones installed before it included, since the core then marks
- * the device FAILED.
+ * the device FAILED. A register the table lacks, which the core never names on virtio-mmio,
+ * ends the negotiation with ERX_EINVAL before any access to it.
  */
 static int
 split_ring_negotiate(const erx_device_t *device, uint64_t wanted, uint64_t *accepted)
@@ -2190,6 +2188,7 @@ split_ring_negotiate(const erx_device_t *device, uint64_t wanted, uint64_t *acce
 	erx_virtio_transport_t transport;
 	virtio_registers_t regs;
 	uint32_t count = 0;
+	const erx_device_register_t *reg;
 	uint64_t answer;
 
 	if (!virtio_registers(device, &regs))
@@ -2206,12 +2205,20 @@ split_ring_negotiate(const erx_device_t *device, uint64_t wanted, uint64_t *acce
 	erx_virtio_transport_begin(&transport, &args, order, count);
 	while (transport.op != ERX_VIRTIO_OP_DONE) {
 		answer = 0;
+		reg = NULL;
+		if (transport.op == ERX_VIRTIO_OP_READ || transport.op == ERX_VIRTIO_OP_WRITE) {
+			reg = transport_register(&regs, transport.reg);
+			if (reg == NULL) {
+				unready_queues(device);
+				return (ERX_EINVAL);
+			}
+		}
 		switch (transport.op) {
 		case ERX_VIRTIO_OP_READ:
-			answer = get(device, transport_register(&regs, transport.reg));
+			answer = get(device, reg);
 			break;
 		case ERX_VIRTIO_OP_WRITE:
-			put(device, transport_register(&regs, transport.reg), transport.value);
+			put(device, reg, transport.value);
 			break;
 		case ERX_VIRTIO_OP_RESET_QUEUES:
 			reset_queues(device);

@@ -14,6 +14,7 @@
  * ends answers 0. The target aborts when the core:
  *   reaches a register its transport's table does not give;
  *   installs a queue on virtio-pci before the pause, or pauses on virtio-mmio;
+ *   installs a queue before every queue's checks are read, or after a refusal;
  *   writes DRIVER_OK, or ends with ERX_OK, after a vector read back other than written;
  *   ends with ERX_OK keeping a doorbell other than queue_notify_off times the stride, judged
  *     here with a 64-bit product, or whose 2 bytes pass the notify region, or that is odd;
@@ -99,7 +100,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	erx_virtio_transport_t transport;
 	uint64_t selected = 0, last_status = 0, answer;
 	bool paused = false, unmapped = false, reset = false;
-	uint32_t steps = 0;
+	uint32_t steps = 0, checked = 0;
+	int refused = ERX_OK;
 
 	for (uint32_t at = 0; at < count; at++)
 		queues[at] = (erx_virtio_transport_queue_t){ .index = at, .size = (uint32_t)take(&input, 2) };
@@ -111,6 +113,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		case ERX_VIRTIO_OP_READ:
 			check(erx_virtio_transport_reaches(args.kind, transport.reg));
 			answer = take(&input, width(transport.reg));
+			if (transport.reg == (pci ? ERX_VIRTIO_REG_QUEUE_NOTIFY_OFF : ERX_VIRTIO_REG_QUEUE_SIZE))
+				checked++;
 			if (transport.reg == ERX_VIRTIO_REG_CONFIG_VECTOR ||
 			    transport.reg == ERX_VIRTIO_REG_QUEUE_VECTOR)
 				unmapped = unmapped || answer != args.vector;
@@ -138,8 +142,9 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			paused = true;
 			break;
 		case ERX_VIRTIO_OP_INSTALL:
-			check(transport.queue < count && (paused || !pci));
-			answer = take(&input, 1) == 0 ? ERX_OK : (uint64_t)(int64_t)ERX_EINVAL;
+			check(transport.queue < count && (paused || !pci) && checked == count && refused == ERX_OK);
+			refused = take(&input, 1) == 0 ? ERX_OK : ERX_EINVAL;
+			answer = (uint64_t)(int64_t)refused;
 			break;
 		case ERX_VIRTIO_OP_DONE:
 			break;
@@ -151,8 +156,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		for (uint32_t at = 0; pci && at < count; at++) {
 			const uint64_t element = (notify_off[at] & UINT16_MAX) * (uint64_t)args.notify_stride;
 
-			check(queues[at].doorbell == element && element % 2 == 0 && element <= args.notify_length &&
-			    args.notify_length - element >= 2);
+			check(queues[at].doorbell == element && element % 2 == 0 && element + 2 <= args.notify_length);
 		}
 	} else if (reset) {
 		check((last_status & bits.failed) != 0);
