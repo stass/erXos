@@ -202,7 +202,7 @@ namespace_refuses_malformed_metadata_test() ->
                   {m_needs, malformed_metadata}], Problems),
     ?assertEqual(#{<<"cd">> => {builtin, cd}, <<"jobs">> => {builtin, jobs},
                    <<"fg">> => {builtin, fg}, <<"bg">> => {builtin, bg},
-                   <<"kill">> => {builtin, kill}}, Table).
+                   <<"kill">> => {builtin, kill}, <<"within">> => {builtin, within}}, Table).
 
 %%% The renderer and the context
 
@@ -476,4 +476,86 @@ program_names_test() ->
                      <<"/bin/..">>, <<".">>, <<>>]]
     after
         Server ! stop
+    end.
+
+%%% within (docs/design-shell.md, "Starting programs")
+
+%% within's refusals, each before anything starts: no `--`, no command, a
+%% flag other than -f, an unknown right, a right (which no program can hold
+%% yet), a path the session's namespace does not hold, and a command that is
+%% not a program: an Erlang command, which would need a command domain of its
+%% own, and a builtin.
+within_refusals_test() ->
+    Me = self(),
+    Dir = list_to_binary(erx_test_dir:new()),
+    State = (runner_state(#{}, {tty, fun(Bytes) -> Me ! {err, iolist_to_binary(Bytes)}, ok end}))#{cwd := Dir},
+    Usage = <<"usage: within [-f right] ... [path ...] -- command [arg ...]\n">>,
+    Cases = [{[<<"/">>, <<"exit42">>], <<"usage">>, <<"within: ", Usage/binary>>},
+             {[<<"/">>, <<"--">>], <<"usage">>, <<"within: ", Usage/binary>>},
+             {[<<"-x">>, <<"--">>, <<"exit42">>], <<"usage">>, <<"within: ", Usage/binary>>},
+             {[<<"-f">>, <<"--">>, <<"exit42">>], <<"usage">>, <<"within: ", Usage/binary>>},
+             {[<<"-f">>, <<"root">>, <<"--">>, <<"exit42">>], <<"usage">>,
+              <<"within: unknown right: root\nwithin: ", Usage/binary>>},
+             {[<<"-f">>, <<"inspect">>, <<"--">>, <<"exit42">>], <<"not supported">>,
+              <<"within: -f inspect: rights are not supported yet\n">>},
+             {[<<"-fsignal">>, <<"/">>, <<"--">>, <<"exit42">>], <<"not supported">>,
+              <<"within: -f signal: rights are not supported yet\n">>},
+             {[<<"no-such">>, <<"--">>, <<"exit42">>], <<"no such file or directory">>,
+              <<"within: ", Dir/binary, "/no-such: no such file or directory\n">>},
+             {[<<"/">>, <<"--">>, <<"echo">>, <<"hi">>], <<"not supported">>,
+              <<"within: echo: Erlang commands are not supported yet\n">>},
+             {[<<"/">>, <<"--">>, <<"cd">>], <<"not supported">>,
+              <<"within: cd: not a program\n">>}],
+    [begin
+         ?assertEqual({Args, Status}, {Args, run_status([<<"within">> | Args], State)}),
+         ?assertEqual({Args, Err}, {Args, drain(<<>>)})
+     end || {Args, Status, Err} <- Cases].
+
+%% A program within paths starts with exactly those paths, each made
+%% absolute against the working directory and read-only, and nothing else;
+%% within no path it starts with none, and without within with the
+%% session's whole namespace. The stand-in command server hands out a
+%% handler that tells the test the start spec it was sent and refuses it.
+within_start_spec_test() ->
+    Dir = list_to_binary(erx_test_dir:new()),
+    ok = file:make_dir(<<Dir/binary, "/sub">>),
+    State = (runner_state(#{}, null))#{cwd := Dir, fds := #{}},
+    Me = self(),
+    Server = spawn(fun() -> stand_in_command_srv(Me) end),
+    true = register(erx_command_srv, Server),
+    try
+        Spec = fun(Argv) ->
+                       ?assertEqual(<<"permission denied">>, run_status(Argv, State)),
+                       receive {start_spec, S} -> maps:with([image, argv, within, spawn], S)
+                       after 5000 -> error(no_start)
+                       end
+               end,
+        ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>, <<"a">>],
+                       within => lists:sort([{<<"/tmp">>, ro}, {<<Dir/binary, "/sub">>, ro}]), spawn => false},
+                     Spec([<<"within">>, <<"/tmp/">>, <<"sub">>, <<"/tmp">>, <<"--">>, <<"exit42">>, <<"a">>])),
+        ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"/bin/exit42">>], within => [], spawn => false},
+                     Spec([<<"within">>, <<"--">>, <<"/bin/exit42">>])),
+        ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>], within => all, spawn => false},
+                     Spec([<<"exit42">>]))
+    after
+        Watch = monitor(process, Server),
+        Server ! stop,
+        receive {'DOWN', Watch, process, Server, _} -> ok end
+    end.
+
+%% A command server that answers each handler request with a handler that
+%% sends the test the spec of its start and refuses it with eacces.
+stand_in_command_srv(Test) ->
+    receive
+        {'$gen_call', {Starter, _} = From, {handler, _, Key}} ->
+            Handler = spawn(fun() ->
+                                    receive {start, Key, Spec} ->
+                                            Test ! {start_spec, Spec},
+                                            Starter ! {erx_prog_started, self(), {error, eacces}}
+                                    end
+                            end),
+            gen_server:reply(From, {ok, Handler, 7}),
+            stand_in_command_srv(Test);
+        stop ->
+            ok
     end.

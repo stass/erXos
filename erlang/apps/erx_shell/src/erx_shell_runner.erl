@@ -26,7 +26,8 @@ own with a heap limit, reached by its context alone (erx_cmd). A command
 whose declared facets the session lacks fails with `no_facet` before it
 starts. Any other name, or a path, is a program command, which
 erx_shell_program finds, starts and waits for, in a process of its own
-with the same limit; one it does not find is `not found`.
+with the same limit; one it does not find is `not found`. The builtin
+`within` starts a program command narrowed to the paths it names.
 
 Pieces of the tree. A pipeline's stages, a substitution, a subshell and
 a background block each run apart, in a stage process with a heap limit
@@ -141,12 +142,13 @@ guarded(Request, S) ->
 request({run, [Name | Args], Vars}, #{table := Table} = S) ->
     case erx_shell_namespace:lookup(Name, Table) of
         {builtin, cd} -> cd(Args, Vars, S);
+        {builtin, within} -> within(Args, Vars, S);
         {builtin, _Job} -> {job_builtin(Name, Args, S), S};
         {erlang, Entry} -> {command(Entry, Args, Vars, S), S};
         {conflict, _} -> not_found(Name, S);
         not_found ->
             case erx_shell_program:find(Name) of
-                {ok, Image} -> {program(Name, Image, Args, Vars, S), S};
+                {ok, Image} -> {program(Name, Image, Args, all, Vars, S), S};
                 not_found -> not_found(Name, S)
             end
     end;
@@ -229,13 +231,94 @@ not_found(Name, S) ->
 
 %% A program's status; its starter is a process of its own, so its pipe
 %% ends and pumps end with it, and an interrupt that ends the line ends it.
-program(Name, Image, Args, Vars, #{cwd := Cwd} = S) ->
+%% Within is the program's namespace: `all`, the session's, or the paths
+%% within names (erx_shell_program:run/4).
+program(Name, Image, Args, Within, Vars, #{cwd := Cwd} = S) ->
     Ctx = #{name => Name, cwd => Cwd, env => Vars, facets => #{},
             stdin => stream(0, S), stdout => stream(1, S), stderr => stream(2, S)},
-    case isolated(Name, fun() -> erx_shell_program:run(Image, Args, Ctx) end) of
+    case isolated(Name, fun() -> erx_shell_program:run(Image, Args, Within, Ctx) end) of
         {value, Status} -> Status;
         Ended -> ended(Ended, Ctx)
     end.
+
+%%% within
+
+%% `within [-f right] ... [path ...] -- command [arg ...]`: the program
+%% command started with a namespace of the named paths alone, each
+%% read-only and made absolute against the working directory, and
+%% nothing else (docs/design-shell.md, "Starting programs"). Narrowing is
+%% the program handler's, which refuses a path the session's namespace
+%% does not hold and rights beyond the session's; the shell asks only for
+%% read-only ones and first refuses a path it cannot reach itself, so the
+%% diagnostic names the path. Refused here: a right (`-f`), which no
+%% program can hold yet, and a command that is not a program, since an
+%% Erlang command would need a command domain of its own (docs/todo-shell.md).
+within(Args, Vars, #{cwd := Cwd, table := Table} = S) ->
+    try
+        {Rights, Paths, Name, CommandArgs} = within_args(Args),
+        within_rights(Rights),
+        Within = [{Path, ro} || Path <- lists:usort([held(erx_cmd:path(Cwd, Path)) || Path <- Paths])],
+        Image = within_program(Name, Table),
+        {program(Name, Image, CommandArgs, Within, Vars, S), S}
+    catch
+        throw:{within, Status, Diagnostic} -> {Status, diagnose(S, Diagnostic)}
+    end.
+
+within_args(Args) ->
+    case lists:splitwith(fun(Arg) -> Arg =/= <<"--">> end, Args) of
+        {Before, [<<"--">>, Name | CommandArgs]} ->
+            case erx_cmd:getopt(Before, "f:") of
+                {ok, Flags, Paths} -> {[Right || {$f, Right} <- Flags], Paths, Name, CommandArgs};
+                {error, usage} -> within_refuse(<<"usage">>, <<>>)
+            end;
+        _ ->
+            within_refuse(<<"usage">>, <<>>)
+    end.
+
+%% The rights of design-programs.md's table, none of which a program's
+%% handler holds yet.
+within_rights(Rights) ->
+    case [Right || Right <- Rights, not lists:member(Right, [<<"inspect">>, <<"signal">>])] of
+        [Unknown | _] -> within_refuse(<<"usage">>, [<<"within: unknown right: ">>, Unknown, $\n]);
+        [] -> ok
+    end,
+    case Rights of
+        [Right | _] ->
+            within_refuse(<<"not supported">>, [<<"within: -f ">>, Right, <<": rights are not supported yet\n">>]);
+        [] ->
+            ok
+    end.
+
+%% Path, which the session's namespace reaches.
+held(Path) ->
+    case file:read_file_info(Path) of
+        {ok, _} ->
+            Path;
+        {error, Reason} ->
+            Text = erx_cmd:format_error(Reason),
+            within_refuse(Text, [<<"within: ">>, Path, <<": ">>, Text, $\n])
+    end.
+
+within_program(Name, Table) ->
+    case erx_shell_namespace:lookup(Name, Table) of
+        {erlang, _} ->
+            within_refuse(<<"not supported">>, [<<"within: ">>, Name, <<": Erlang commands are not supported yet\n">>]);
+        {builtin, _} ->
+            within_refuse(<<"not supported">>, [<<"within: ">>, Name, <<": not a program\n">>]);
+        {conflict, _} ->
+            within_refuse(<<"not found">>, [Name, <<": not found\n">>]);
+        not_found ->
+            case erx_shell_program:find(Name) of
+                {ok, Image} -> Image;
+                not_found -> within_refuse(<<"not found">>, [Name, <<": not found\n">>])
+            end
+    end.
+
+%% A usage refusal prints its diagnostic, if any, before the usage line.
+within_refuse(<<"usage">> = Status, Diagnostic) ->
+    throw({within, Status, [Diagnostic, <<"within: usage: within [-f right] ... [path ...] -- command [arg ...]\n">>]});
+within_refuse(Status, Diagnostic) ->
+    throw({within, Status, Diagnostic}).
 
 %%% Erlang commands
 

@@ -43,7 +43,7 @@ of it is lost, gives `no status`. An interrupt ends the starter, whose
 end stops the program through its handler.
 """.
 
--export([find/1, run/3]).
+-export([find/1, run/4]).
 
 %% The most an output pump reads, or an input pump feeds, at once.
 -define(CHUNK, 65536).
@@ -68,16 +68,19 @@ image(Base) -> {ok, <<"bin/", Base/binary>>}.
 Runs the program `Image` with `Args` in the calling process as its
 starter, with the context's name, working directory, environment and
 standard streams (erx_cmd:ctx()), and gives its rc status, writing a
-start's refusal to standard error. The caller is a process of its own,
-since the program's pipe ends and pumps end with it.
+start's refusal to standard error. `Within` is the program's namespace,
+the start spec's `within` (erx_prog_handler): `all`, the session's whole
+namespace, or the absolute paths `within` names, each read-only. The
+caller is a process of its own, since the program's pipe ends and pumps
+end with it.
 """.
--spec run(binary(), [binary()], erx_cmd:ctx()) -> binary().
-run(Image, Args, #{name := Name, cwd := Cwd, env := Vars} = Ctx) ->
+-spec run(binary(), [binary()], all | [{binary(), ro}], erx_cmd:ctx()) -> binary().
+run(Image, Args, Within, #{name := Name, cwd := Cwd, env := Vars} = Ctx) ->
     Argv = [Name | Args],
     case lists:any(fun has_nul/1, [Image | Argv]) of
         true -> refused(einval, Ctx);
         false -> plumbed(#{image => Image, argv => Argv, env => env(Vars), cwd => Cwd, spawn => false,
-                           sigmask => [], sigignore => [], umask => 8#022}, Ctx)
+                           within => Within, sigmask => [], sigignore => [], umask => 8#022}, Ctx)
     end.
 
 %% The program started with its streams' pipes, and its status.
