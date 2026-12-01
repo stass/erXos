@@ -581,10 +581,11 @@ facet machine
 # served by the system domain (erx_devfs:start_grants/0), bound to the session and ending
 # with it, so it travels on the session's system connection and takes none of
 # max_connections. The records every development manifest takes grant it to root's
-# template alone. The tree is read-only whatever the grant's rights: it holds no ctl and
-# refuses every write, so the row keeps the default rights, and a program started with a
-# window from the session replaces the entry with its own /dev instead of being refused
-# for an entry it cannot write (docs/design-files.md, "A program's window"). Its
+# template alone, read-only: the tree holds no ctl and refuses every write, and the
+# grant's rights make that so by construction. A program of the session reaches the
+# grant at /dev joined with the session's export, whose devices and a program's window
+# stand before it, so the grant caps no window (docs/design-files.md, "Where the export
+# and a grant meet"). Its
 # max_request is files_max_frame_min (property 16); a status file is a few lines, so few
 # requests are in flight; max_heap_size, in words (1 MiB), bounds the grant's process,
 # which holds its fids and the status texts they opened.
@@ -594,6 +595,7 @@ service dev
 facet dev
   grantee @session.system
   service @service.dev
+  parameter rights ro
   operations none
   max_request 131072
   in_flight 4

@@ -116,11 +116,17 @@ handles and its `code_objects_max` copies fit its handle table (`BOOT_CAP_LIMIT`
   descriptions live until the handler ends. design-programs.md promises one request in flight per
   reply slot; fix: refuse a frame on a slot in `pending`, at frame dispatch (the `piping` and `first`
   states hold slots too), as a frame the grammar refuses is refused, with a test that sends two.
+* [Low] programs, the join of the export and a grant at `/dev` (`erx_prog_handler_core:joined/2`): the
+  export's names there are mount points of the program's table at resolution, so a rename or remove of
+  one answers `ebusy`, as for any entry's top (prim_file), where design-files.md ("Where the export and
+  a grant meet") has the export's tree answer `eperm`, and a `mkdir`, `symlink` or `mknod` of one answers
+  as a top does rather than `eacces`; and a create of one, `>/dev/null` from a native program, is
+  untested through the join. Pin each against the design with a host test of the resolution.
 * [Low] programs, a narrowing to `/dev` (`erlang/apps/erx/src/erx_prog_handler_core.erl`,
   `narrowed_at/4`): where no entry of the starter's table stands at `/dev`, `within [/dev]` makes
   an entry at `/dev` on the provider above it, such as the release slice's root, so the program
-  reaches that provider's own `dev` names, which an unnarrowed program does not, and its first
-  open of `/dev/draw` goes to that entry rather than opening a window. Nothing widens beyond what
+  reaches that provider's own `dev` names beside the export's, which an unnarrowed program does
+  not. Nothing widens beyond what
   the starter reaches. Decide in design-files.md ("Narrowing for a program") whether a narrowing
   to a place the export serves, held only by an entry above it, makes an entry there at all.
 * [Medium] programs, the programs suite's `lvgl` case (`tools/lib/erx/programs.rb`) checks only that `erx-lvgl`

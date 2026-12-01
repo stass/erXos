@@ -74,14 +74,26 @@ class ErxProgHandlerTest < Minitest::Test
       Mutant.new(file: CORE, original: '|| Dir := Names <- exported(Window), Name <- Names]',
                  replacement: '|| Dir := Names <- exported(), Name <- Names]', caught_by: 'window_test_'),
     'a window whose /dev entry is not capped at a read-only entry at /dev itself' =>
-      Mutant.new(file: CORE, original: '{not writes_dev(Window, Table), eacces}', replacement: '{false, eacces}',
+      Mutant.new(file: CORE, original: '{not writes_dev(Window, Table, Dev), eacces}', replacement: '{false, eacces}',
                  caught_by: 'window_test_'),
     'a window capped at the deepest entry covering /dev, which refuses a table with none at /dev' =>
       Mutant.new(file: CORE,
-                 original: 'writes_dev({window, _}, Table) -> lists:all(fun(Rights) -> Rights =:= rw end, dev_rights(Table)).',
-                 replacement: 'writes_dev({window, _}, Table) -> ' \
+                 original: 'writes_dev({window, _}, Table, Dev) -> ' \
+                           'lists:all(fun(#{rights := Rights}) -> Rights =:= rw end, own_dev(Table, Dev)).',
+                 replacement: 'writes_dev({window, _}, Table, _Dev) -> ' \
                               'case deepest_entry(Table, [<<"dev">>]) of #{rights := rw} -> true; _ -> false end.',
                  caught_by: 'window_test_'),
+    'a program whose table is not joined with the export' =>
+      Mutant.new(file: CORE, original: '    erx_facets:program(joined(Table, Dev)).',
+                 replacement: '    erx_facets:program(element(1, {Table, Dev})).', caught_by: 'dev_join_test_'),
+    'a grant at /dev that stands before the export names' =>
+      Mutant.new(file: CORE, original: '[dev_entry(Pid, Tree, Rights, [<<"dev">>, Name]) || Name <- Names]',
+                 replacement: '[dev_entry(Pid, Tree, Rights, [<<"dev">>, Name]) || Name <- Names, Name =:= none]',
+                 caught_by: 'dev_join_test_'),
+    'a grant at /dev that takes a first open of draw' =>
+      Mutant.new(file: CORE, original: '#{point := [<<"dev">>]} = Entry -> lists:member(Entry, joined_dev(Table, Dev));',
+                 replacement: '#{point := [<<"dev">>]} = Entry -> lists:member(Entry, joined_dev(Table, Dev)) andalso false;',
+                 caught_by: 'dev_join_test_'),
     'a window admitted to a table with no room for its /dev' =>
       Mutant.new(file: CORE, original: 'length(without_dev(Table)) < ?ERX_NS_MOUNTS_MAX',
                  replacement: 'length(without_dev(Table)) =< ?ERX_NS_MOUNTS_MAX', caught_by: 'window_test_'),
@@ -204,9 +216,10 @@ class ErxProgHandlerTest < Minitest::Test
       Mutant.new(file: HANDLER, original: 'Call, erx_facets:program_table(Program), Cwd),',
                  replacement: 'Call, erx_facets:table(Program), Cwd),',
                  caught_by: 'a_path_call_walks_no_display'),
-    'a first draw that takes an entry at /dev for the shared /dev, which opens a window on its grant' =>
-      Mutant.new(file: CORE, original: '#{point := Point} -> Point =:= []',
-                 replacement: '#{point := Point} -> length(Point) =< 1', caught_by: 'first_window_test_'),
+    'a first draw that takes a windowed parent\'s own /dev for the shared /dev, which opens a second window' =>
+      Mutant.new(file: CORE, original: '#{point := [<<"dev">>]} = Entry -> lists:member(Entry, joined_dev(Table, Dev));',
+                 replacement: '#{point := [<<"dev">>]} = Entry -> lists:member(Entry, joined_dev(Table, Dev)) orelse true;',
+                 caught_by: 'first_window_test_'),
     'a check that refuses only an entry exactly at an export name' =>
       Mutant.new(file: CORE, original: 'lists:any(fun(Name) -> lists:prefix(Name, Point) end, Names)',
                  replacement: 'lists:member(Point, Names)', caught_by: 'export_names_test_'),

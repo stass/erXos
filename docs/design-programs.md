@@ -733,13 +733,15 @@ one in its table from then on. Nothing else changes: the window, the
 connection and the tree are those above, held by the handler and ending
 with it. The shared `/dev` is the export's `dev`, which is no entry of
 the table: the open meets it when no entry stands at `/dev` or below it
-on the way to `draw`. An entry at `/dev`, whatever its provider, takes
-`draw` as it takes every name the export does not serve
-([design-files.md](design-files.md#narrowing-for-a-program)): a grant
-the session mounts there, or a windowed parent's own `/dev`, whose
-`draw` a child shares by path
-([design-files.md](design-files.md#a-programs-window), "A program's
-children"). The open goes to that entry and opens no window. Before
+on the way to `draw`, or when the one at `/dev` is a grant the session
+mounts there, which the export's names, `draw` at this open among them,
+stand before ([design-files.md](design-files.md#narrowing-for-a-program),
+"Where the export and a grant meet"), so an administrator's device tree
+at `/dev` never stops a program from drawing. A windowed parent's own
+`/dev` at `/dev`, a tree of the export's, takes `draw`, which a child
+shares by path ([design-files.md](design-files.md#a-programs-window), "A
+program's children"), as does an entry at `/dev/draw` itself: the open
+goes to that entry and opens no window. Before
 the window opens, the program's `/dev` is the shared one, so an
 open of `/dev/ctl`, `/dev/kbd` or another window name answers `ENOENT`,
 as for any program without a window, and opens no window: only `draw`

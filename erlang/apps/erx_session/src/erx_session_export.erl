@@ -69,7 +69,7 @@ allow answers `ebadf`, as on UNIX.
 
 -include("generated/erx_abi.hrl").
 
--export([start_window/1, displays/0]).
+-export([start_shared/2, shared/0, start_window/1, displays/0]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4,
          readdir/4, statfs/1, clunk/2]).
 
@@ -96,6 +96,8 @@ grant carries `clipboard`.
 
 %% The tree's name, which attach's Aname names.
 -define(TREE, <<"export">>).
+%% Where the session's rw grant of the shared tree leaves its handle (shared/0).
+-define(SHARED, {?MODULE, shared}).
 -define(NOBODY, 65534).
 -define(IS_RELAYED(File), (File =:= kbd orelse File =:= mouse orelse File =:= wctl orelse File =:= label)).
 
@@ -105,6 +107,32 @@ grant carries `clipboard`.
                | null | zero | urandom | tty | passwd | group
                | draw | ctl | kbd | mouse | wctl | label | clipboard.
 -type access() :: read | write | read_write.
+
+-doc """
+One of the session's two grants of the shared tree, with `Rights`, as
+erx_fs:start_link/3 starts it, for the session's supervisor. The `rw` grant,
+which serves `/dev`, leaves its handle for shared/0, replacing a handle an
+earlier incarnation left.
+""".
+-spec start_shared(args(), rx | rw) -> {ok, pid(), erx_fs:grant_handle()} | {error, term()}.
+start_shared(Args, Rights) ->
+    case erx_fs:start_link(?MODULE, Args, Rights) of
+        {ok, _Pid, Handle} = Started when Rights =:= rw ->
+            ok = persistent_term:put(?SHARED, Handle),
+            Started;
+        Answer ->
+            Answer
+    end.
+
+-doc """
+The handle of the session's `rw` grant of the shared tree, whose `/dev` every
+program's handler joins with what the program's table holds at `/dev`
+(docs/design-files.md, "Where the export and a grant meet"), or `none` before
+it has started.
+""".
+-spec shared() -> erx_fs:grant_handle() | none.
+shared() ->
+    persistent_term:get(?SHARED, none).
 
 -doc """
 A program's own `/dev` on a window of its own on `Display` (docs/design-files.md,

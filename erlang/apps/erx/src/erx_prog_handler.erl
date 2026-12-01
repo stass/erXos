@@ -217,7 +217,7 @@ serve(#{starter := Starter, key := Key} = Init) ->
 %% serve/1's monitor of the starter stays, and the loop reads its 'DOWN'
 %% as a stop.
 init(Starter, #{pid := Pid} = Spec) ->
-    Files = (maps:merge(maps:with([window, image], Spec), display_variable(Spec)))#{
+    Files = (maps:merge(maps:merge(maps:with([window, image], Spec), display_variable(Spec)), export()))#{
               table => erx_file_description:table(),
               within => maps:get(within, Spec, all),
               cwd => maps:get(cwd, Spec, undefined),
@@ -473,6 +473,18 @@ first_window(Named) ->
             end;
         {error, enodev} = Refused ->
             Refused
+    end.
+
+%% The session's export, whose /dev the core joins with the program's table
+%% (erx_session_export:shared/0): none in a domain without the session's
+%% application, or before its grant has started. Only the undef of
+%% erx_session_export where it is not loaded is taken for its absence.
+export() ->
+    try erx_session_export:shared() of
+        none -> #{};
+        Export -> #{export => Export}
+    catch
+        error:undef:Stack -> absent(erx_session_export, Stack, #{})
     end.
 
 %% The displays the session holds (erx_session_export:displays/0), none in a domain

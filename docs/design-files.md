@@ -2046,10 +2046,22 @@ program narrowed away from the grant finds the export's names alone, and
 one given the grant read-only reaches its files read-only. For a program
 started with a window, its own `/dev` tree stands where the export's
 `dev` does, and the names it takes at `/dev` are the export's four and
-its window's ([A program's window](#a-programs-window)).
-A listing gives the export's names and then the grant's entries less
-any of those names, so every name a listing shows is the file a walk of
-it reaches; the handler numbers the joined listing's offsets itself. A
+its window's ([A program's window](#a-programs-window)). A program that
+may still get a window at its first open of `/dev/draw`
+([design-programs.md](design-programs.md#the-handler)) takes `draw` at
+that open from the export too, which opens the window, so a grant at
+`/dev` never stops a program from drawing. A program's own `/dev`, a
+windowed parent's that a child keeps at `/dev`, is no grant: it serves
+the export's names itself, and nothing is joined with it.
+The handler makes the join from the program's table at each resolution:
+with no entry at exactly `/dev`, an entry there on the export's `dev`,
+and with a grant at `/dev` or `/etc`, one entry on the export at each of
+the export's names below it, so the longest mount point decides as for any entry
+([Resolving a path](#resolving-a-path)) and the table it keeps holds
+neither. A listing of `/dev` gives the grant's names and then the
+export's that the grant lacks, each once, as for any mount point below
+a directory ([Resolving a path](#resolving-a-path), "Listings across mounts"), so
+every name a listing shows is the file a walk of it reaches. A
 writable file of the grant never replaces one of the export's names: a
 grant's own `passwd` or `null` is neither listed nor reached, and an
 operation that names one of the export's names at those places goes to
@@ -2289,8 +2301,11 @@ handler, after building the program's table:
 4. puts in the program's table, at `/dev`, an entry on the grant with
    `root` `[<<"dev">>]`, whose tree and rights are those of the handle
    the grant's start answered (`erx_fs:start_link/4`), in place of
-   every entry at exactly `/dev`, or beside the others when the
-   narrowing left none.
+   every program's own `/dev` at exactly `/dev`, or beside the others
+   when the narrowing left none; where the table holds a grant at
+   exactly `/dev`, the tree takes the export's place in the join
+   instead, and the grant stays at its own rights ([Where the export
+   and a grant meet](#narrowing-for-a-program)).
 
 Steps 1 to 3 are one call the handler makes in its own process,
 `erx_session_export:start_window/1`, so they lie in the session's
@@ -2298,35 +2313,33 @@ application beside the tree they start, and the handler's application,
 which the display domain's release also ships, names none of the window
 library's modules ([design-display.md](design-display.md), G9).
 
-Step 4 drops what it replaces, so the entry is measured against the
-entries at exactly `/dev`, since rights only shrink (F3). With none
-there, `/dev` is the export's, whose names reach every program whatever
-its narrowing ([Where the export and a grant meet](#narrowing-for-a-program)),
+Step 4 drops what it replaces, so the entry is measured against what it
+replaces, since rights only shrink (F3). With no entry at exactly `/dev`,
+`/dev` is the export's, whose names reach every program whatever its
+narrowing ([Where the export and a grant meet](#narrowing-for-a-program)),
 and the window's tree stands in its place, so the entry widens nothing
 and the window starts. That is the case of a session that has mounted
 nothing at `/dev`, whose table, like the boot table that holds the
 release slice at `/` read-only alone, has no entry there; an entry above
-`/dev`, such as that read-only root, does not cap the entry. An entry at
-exactly `/dev`, the starter's or one its narrowing left, caps it: a
+`/dev`, such as that read-only root, does not cap the entry. A grant at
+exactly `/dev`, such as an administrator's device tree or an entry a
+narrowing to `/dev` left, does not cap it either: the window's tree
+takes the export's place in the join, so the program reaches the
+window's names through the tree alone and the grant's through the
+grant at the grant's own rights, and a read-only grant there starts a
+window as no entry there does. A program's own `/dev` at exactly
+`/dev`, a windowed parent's that a spawned child keeps, caps it: a
 program draws by writing `draw`, so a window is useful only at `rw`, and
-a table with an entry at exactly `/dev` that cannot write refuses the
-start with `EACCES` when the handler builds the program's table, before
-step 1 opens anything, rather than start a window nothing can draw to;
-an entry at or below one of the tree's names refuses the start with
-`EINVAL` before that check. An entry below `/dev` that names none of the
-tree's names stays.
-
-The join of the export and a grant at `/dev` for a program's handler is
-open work ([Where the export and a grant meet](#narrowing-for-a-program),
-TODO.md): a handler without it counts a grant the session mounts at
-exactly `/dev` itself, such as an administrator's device tree, among the
-entries step 4 replaces, so a program with a window loses that grant and
-gains nothing, which fails safe. Whether a windowed start still refuses
-a read-only entry at exactly `/dev` once the join exists is decided with
-the join.
+a table whose own `/dev` cannot write refuses the start with `EACCES`
+when the handler builds the program's table, before step 1 opens
+anything, rather than start a window nothing can draw to; an entry at
+or below one of the tree's names refuses the start with `EINVAL` before
+that check. An entry below `/dev` that names none of the tree's names
+stays.
 
 A table at `ERX_NS_MOUNTS_MAX` entries with none at `/dev` cannot take
-the entry, and the start is refused with `EINVAL` before the window is
+the entry (a table with a grant there takes none, the join being made
+at each resolution), and the start is refused with `EINVAL` before the window is
 opened. A step that fails refuses the start with its errno: the window's
 as [design-programs.md](design-programs.md#the-handler) lists them, the
 connection's (`ENOMEM` when image 0 cannot be made), and `EIO` for a

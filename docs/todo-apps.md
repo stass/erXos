@@ -250,13 +250,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
     chokepoint that only `erx_starter_rc` writes on `etc`, and its refusal with `efbig` of an edit whose text
     would pass `start_conf_max`; property 17's clause that every writable grant of `etc` belongs to the system
     domain or to a template holding `start` ([design-system.md](design-system.md#the-manifest)); and a
-    program's handler joining the session's export and its grant at `/etc` and `/dev`
-    ([design-files.md](design-files.md#narrowing-for-a-program)), so a native editor reaches
-    `/etc/start.conf`, and a program with a window keeps a grant the session mounts at `/dev`, which its own
-    `/dev` replaces until then ([design-files.md](design-files.md#a-programs-window)); the join keeps that
-    grant at its own rights, so it also decides whether a windowed start still refuses a read-only entry at
-    exactly `/dev` (`erx_prog_handler_core:writes_dev/2`). This removes the A5c residuals of an `enable`
-    interrupted during its write and of the stopped mark.
+    program's handler joining the session's export and its grant at `/etc`, as it joins them at `/dev`
+    (`erx_prog_handler_core:joined/2`; [design-files.md](design-files.md#narrowing-for-a-program)), so a
+    native editor reaches `/etc/start.conf` and every program the export's `passwd` and `group`, which no
+    native program reaches by path until then. This removes the A5c residuals of an `enable` interrupted
+    during its write and of the stopped mark.
 * [Medium] apps, `erx_starter:with_default_display/3`
   ([design-apps.md](design-apps.md#starting-a-session)): no test covers the default display the start
   service gives a row or command that names none. Add an `erx_starter_tests` case over a stub domain service

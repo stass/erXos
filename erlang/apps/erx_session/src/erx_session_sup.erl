@@ -48,7 +48,7 @@ init([]) ->
     Args = export_args(os:getenv(binary_to_list(?ERX_PRINCIPAL_KEY_BYTES)), node(),
                        erx_shell_namespace:commands(Table)),
     Exports = [#{id => {erx_session_export, Rights},
-                 start => {erx_fs, start_link, [erx_session_export, Args, Rights]},
+                 start => {erx_session_export, start_shared, [Args, Rights]},
                  restart => permanent,
                  type => worker,
                  modules => [erx_fs, erx_session_export]} || Rights <- [rx, rw]],

@@ -571,7 +571,8 @@ first_window_test_() ->
      ?_assertMatch([{open, 8, <<"/dev/draw">>, _, _, _, _}], Relayed(Buffered, <<"/dev/draw">>)),
      %% The display variable is handed on.
      ?_assertEqual([{first_window, <<"hdmi">>}], Relayed(run(Named, [{holder, ok}, started]), <<"/dev/draw">>)),
-     %% An entry at /dev takes /dev/draw, whatever its provider and rights, so
+     %% With no export to join (dev_join_test_ has a session's), an entry at /dev
+     %% takes /dev/draw, whatever its provider and rights, so
      %% the open goes to that entry's draw and opens no window.
      ?_assertEqual([{open, 8, <<"/dev/draw">>, 0, none, ?PROGRAM(?TABLE ++ [DeviceDev]), [<<"data">>]}],
                    Relayed(OnDev(DeviceDev), <<"/dev/draw">>)),
@@ -585,6 +586,73 @@ first_window_test_() ->
      %% window's names, refuses the open.
      ?_assertEqual([?ANSWER(8, {error, einval})],
                    Relayed(OnDev(DeviceDev#{point := [<<"dev">>, <<"kbd">>]}), <<"/dev/draw">>))].
+
+%% Where the export and a grant meet (docs/design-files.md, "Narrowing for a
+%% program"): a program of a session whose export the handler holds reaches the
+%% export's /dev with no entry at /dev, and with a grant the session mounts at
+%% /dev, the export's names, and draw at its first open, before the grant, which
+%% takes every other name at its own rights; a program's own /dev, a windowed
+%% parent's, is no grant and is not joined.
+dev_join_test_() ->
+    Export = list_to_pid("<0.4343.0>"),
+    Window = list_to_pid("<0.4344.0>"),
+    On = fun(Pid) -> fun(Point) -> #{point => Point, provider => {grant, Pid, <<"export">>}, root => Point,
+                                     rights => rw} end end,
+    Shared = On(Export),
+    Own = On(Window),
+    Names = [<<"null">>, <<"tty">>, <<"urandom">>, <<"zero">>],
+    WindowNames = Names ++ [<<"draw">>, <<"ctl">>, <<"kbd">>, <<"mouse">>, <<"wctl">>, <<"label">>, <<"clipboard">>],
+    %% The device service's tree as an administrator's session mounts it.
+    DeviceDev = #{point => [<<"dev">>], provider => {facet, dev}, root => [], rights => rw},
+    ParentDev = (Own([<<"dev">>]))#{root := [<<"dev">>]},
+    Files = fun(Entries) -> (files())#{table := ?TABLE ++ Entries, export => {Export, <<"export">>, rw}} end,
+    Running = fun(Entries) ->
+                      {ok, C, _} = erx_prog_handler_core:new(?PID, [], Files(Entries)),
+                      run(C, [{holder, ok}, started])
+              end,
+    Relayed = fun(C, Path) -> element(2, erx_prog_handler_core:step(sent(C), ?ASK(8, {file, lopen, Path, 0}))) end,
+    Open = fun(Path, Table) -> [{open, 8, Path, 0, none, ?PROGRAM(Table), [<<"data">>]}] end,
+    Joined = ?TABLE ++ [DeviceDev] ++ [Shared([<<"dev">>, Name]) || Name <- Names],
+    WindowJoined = ?TABLE ++ [DeviceDev] ++ [Own([<<"dev">>, Name]) || Name <- WindowNames],
+    Lookup = fun(Path) ->
+                     Walk = fun(_Entry, Walked) -> {[directory || _ <- Walked], ok} end,
+                     {target, Entry, Walked, _} =
+                         erx_path:resolve(Path, lookup, #{follow => true, willbedir => false}, Joined, [],
+                                          #{walk => Walk, read_link => Walk}),
+                     {maps:get(provider, Entry), Walked}
+             end,
+    {Asked, AskedActions} = erx_prog_handler_core:step(sent(Running([DeviceDev])),
+                                                       ?ASK(7, {file, lopen, <<"/dev/draw">>, 2})),
+    {_, Drawn} = erx_prog_handler_core:step(Asked, {first_window, {ok, {Window, <<"export">>, rw}}}),
+    {ok, Explicit, [holder]} = erx_prog_handler_core:new(?PID, [], (Files([DeviceDev#{rights := ro}]))#{window => display}),
+    Windowed = run(Explicit, [{holder, ok}, {windowed, {Window, <<"export">>, rw}}, started]),
+    [%% With no entry at /dev, /dev is the export's.
+     ?_assertEqual(Open(<<"/dev/null">>, ?TABLE ++ [(Shared([<<"dev">>]))]), Relayed(Running([]), <<"/dev/null">>)),
+     %% A grant at /dev is joined: the export's names stand before it.
+     ?_assertEqual(Open(<<"/dev/null">>, Joined), Relayed(Running([DeviceDev]), <<"/dev/null">>)),
+     ?_assertEqual(Open(<<"/dev/virtio0/status">>, Joined), Relayed(Running([DeviceDev]), <<"/dev/virtio0/status">>)),
+     ?_assertEqual({{grant, Export, <<"export">>}, [<<"dev">>, <<"null">>]}, Lookup(<<"/dev/null">>)),
+     ?_assertEqual({{grant, Export, <<"export">>}, [<<"dev">>, <<"tty">>]}, Lookup(<<"/dev/tty">>)),
+     ?_assertEqual({{grant, Export, <<"export">>}, [<<"dev">>, <<"urandom">>]}, Lookup(<<"/dev/urandom">>)),
+     ?_assertEqual({{facet, dev}, [<<"virtio0">>, <<"status">>]}, Lookup(<<"/dev/virtio0/status">>)),
+     %% A listing of /dev shows the grant's names and the export's, each once.
+     ?_assertEqual([<<"virtio0">>, <<"null">>, <<"tty">>, <<"urandom">>, <<"zero">>],
+                   erx_path:listing({target, DeviceDev, [], none}, [<<"virtio0">>, <<"null">>], Joined)),
+     %% The first open of /dev/draw opens a window, whose /dev joins the grant in
+     %% the export's place, the grant kept.
+     ?_assertEqual([{first_window, none}], AskedActions),
+     ?_assertEqual([{open, 7, <<"/dev/draw">>, 2, none, ?PROGRAM(WindowJoined), [<<"data">>]}], Drawn),
+     ?_assertEqual(Open(<<"/dev/draw">>, WindowJoined),
+                   Relayed(run(Asked, [{first_window, {ok, {Window, <<"export">>, rw}}}, {file_opened, 7, {ok, d}}]),
+                           <<"/dev/draw">>)),
+     %% A read-only grant at /dev caps no window: an explicit window starts, and
+     %% the grant stays at its own rights.
+     ?_assertEqual(Open(<<"/dev/virtio0/status">>, [case E of DeviceDev -> DeviceDev#{rights := ro}; _ -> E end
+                                                     || E <- WindowJoined]),
+                   Relayed(Windowed, <<"/dev/virtio0/status">>)),
+     %% A windowed parent's own /dev is not joined, and takes draw.
+     ?_assertEqual(Open(<<"/dev/null">>, ?TABLE ++ [ParentDev]), Relayed(Running([ParentDev]), <<"/dev/null">>)),
+     ?_assertEqual(Open(<<"/dev/draw">>, ?TABLE ++ [ParentDev]), Relayed(Running([ParentDev]), <<"/dev/draw">>))].
 
 display_test_() ->
     [?_assertEqual({ok, display}, erx_prog_handler_core:display(none, [display])),
