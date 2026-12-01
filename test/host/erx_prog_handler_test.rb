@@ -269,8 +269,23 @@ class ErxProgHandlerTest < Minitest::Test
     'an_image_beneath_a_display_is_not_found' => 'handler_test_',
     'an_open_walks_no_display' => 'handler_test_',
     'a_withheld_path_call_leaves_the_other_slots_served' => 'handler_test_',
-    'a_path_call_walks_no_display' => 'handler_test_'
+    'a_path_call_walks_no_display' => 'handler_test_',
+    'a_path_call_walks_the_export_as_it_stands' => 'handler_test_'
   }.freeze
+
+  # The test function a seeded run of mutant runs: its catching case's own name when that is a
+  # test function, else the HOLDERS entry. A catching case with neither fails when the file loads,
+  # naming the entry to add, so a new seed cannot break the run late and obscurely.
+  def self.holder(mutant)
+    HOLDERS.fetch(mutant.caught_by) do
+      return mutant.caught_by if mutant.caught_by.match?(/_test_?\z/)
+
+      raise "HOLDERS has no entry for the catching case #{mutant.caught_by}: it is a title or a fun inside a generator, " \
+            'so name the generator that runs it'
+    end
+  end
+
+  MUTANTS.each_value { |mutant| holder(mutant) }
 
   # Seeded runs at once: each compiles and runs the suites in its own directory; one after
   # another they come near the host tests' per-file deadline.
@@ -285,7 +300,7 @@ class ErxProgHandlerTest < Minitest::Test
     runs = MUTANTS.each_slice(MUTANT_JOBS).flat_map do |slice|
       slice.map do |name, mutant|
         seeded = sources.fetch(mutant.file).sub(mutant.original) { mutant.replacement }
-        spec = ErlangBuild.eunit_spec(TESTS, HOLDERS.fetch(mutant.caught_by, mutant.caught_by))
+        spec = ErlangBuild.eunit_spec(TESTS, self.class.holder(mutant))
         Thread.new { [name, mutant, *run_eunit({ mutant.file => seeded }, spec)] }
       end.map(&:value)
     end
