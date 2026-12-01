@@ -561,13 +561,16 @@ table_bound() ->
     finish(Pid).
 
 %% Removed files made until a create answers enfile, each by a grant of its own that
-%% holds it until told: the grants and paths, the last first.
+%% holds it until told: the grants and paths, the last first. A grant that ends
+%% first, as when the volume passed its bound and ended, fails the test: the test
+%% traps exits, so its end arrives as a message.
 fill(Pid, Root, Acc) ->
     Self = self(),
     Grant = spawn_link(fun() -> Self ! {filled, self(), filled(Pid, Root)}, held_until_told(Pid, Self) end),
     receive
         {filled, Grant, {ok, Path}} -> fill(Pid, Root, [{Grant, Path} | Acc]);
-        {filled, Grant, enfile} -> Grant ! stop, Acc
+        {filled, Grant, enfile} -> Grant ! stop, Acc;
+        {'EXIT', Grant, Why} -> error({grant_ended, length(Acc), Why})
     end.
 
 filled(Pid, Root) ->
