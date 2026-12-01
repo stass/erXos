@@ -24,16 +24,19 @@ module Erx
   # domain, which gives back the grant the test holder needs, its USB domain, whose xhci
   # unit the test holder holds instead, and its media domain, whose one drive, disk0 on that
   # unit, leaves with the USB domain, so it would boot serving no drive
-  # (Manifest::Edit.without_domain).
+  # (Manifest::Edit.without_domain); its block, network and line units are PCI functions
+  # (manifest_source).
   #
-  # The `pcie` QEMU suite (docs/design-pcie.md, "The `pcie` QEMU suite") boots that
-  # manifest on MediumBoot's machine with a test holder added (manifest): MediumBoot's
+  # The `pcie` QEMU suite (docs/design-pcie.md, "The `pcie` QEMU suite";
+  # docs/design-virtio-pci.md, "The QEMU suites") boots that manifest from its medium on
+  # MediumBoot's machine with a test holder added (manifest): MediumBoot's
   # configured ERTS domain erts, staying up as a node, holding the platform's xhci unit,
   # qemu-xhci at the slot of the ECAM bridge's bus 0 that unit names, which QEMU attaches (QemuPlan::Pcie),
   # and a pci facet. From the system's Erlang shell, as a person would type it, one line
   # (line) waits for the holder to be ready, prints the holder's usb device records, has the
   # holder open its function through its pci facet, prints the library's PCIe catalogue
-  # with that open's answer, and then measures the PCIe domain's memory at rest. The
+  # with that open's answer, the network domain's lease and a file of the data volume
+  # written and read back, and then measures the PCIe domain's memory at rest. The
   # harness reads QEMU's own view of the bus through QMP (Qmp#pci_functions) and checks
   # each case as a cell of its own (cells):
   #
@@ -48,6 +51,12 @@ module Erx
   #   function record, whose BAR 0's hardware size is that BAR's size in QMP (check_hold). With
   #   the hold removed the holder starts before the report, its give finds no layout, and
   #   it has no record.
+  # * net: the network domain's DHCP interface, on virtio-net-pci, holds slirp's lease with
+  #   its link up (check_net).
+  # * block: the file written on the data volume, which the storage domain mounts from the
+  #   medium on virtio-blk-pci, reads back (check_block).
+  #
+  # Neither case passes unless the function's queues and its MSI-X deliveries work.
   #
   # Last, the PCIe domain is stopped (the suite's row has no restart) and the root's pool
   # pages in use with it up and once it has ended give its memory at rest, as MediumBoot's

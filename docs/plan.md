@@ -2465,13 +2465,19 @@ an interrupt there reaches a dispatcher through the backend's single
 service thread, and a native shim admitted on that latency would plug a
 gap of Fiasco that erXos's kernel closes. GK3 repeats them on erXos's
 kernel, and the gate decides at M9's kernel part: completion batching per
-device class, when virtio-pci replaces virtio-mmio, and, for each device
+device class and, for each device
 whose Erlang driver misses its timing or costs more than the stated
 fraction of its throughput, a row in the driver table of
 [design-system.md](design-system.md#the-driver-table) with its
 measurement, which alone admits a native shim as a sub-space port;
 without a row there is no exception. No row of the driver table is
-decided from Fiasco's numbers.
+decided from Fiasco's numbers. The transport of an image's block,
+network and console devices is
+[design-virtio-pci.md](design-virtio-pci.md#virtio-mmio-beside-it)'s
+image table's, not G9's: through 0.2 only the `pcie` suite's image
+follows it, and the other QEMU `virt` development and test images move
+to PCI once a medium boot's time to `/data` is measured before and after
+([TODO.md](../TODO.md)).
 
 ## 1b-G: Networking on QEMU
 
@@ -3798,7 +3804,7 @@ their numbers.
 | GW | track D's part 1, in 1b-C | a record view's round trip over the host tool's front end for the machine's record and a 1,000-child listing, under HVF and over a host link paced to a 115,200-baud UART's rate, a stand-in that a board's UART replaces at M12 | whether whole records stay on the wire or the web protocol gains a record difference: whole records stay, since an update of the listing crosses the paced link in about 1.1 s, so a view of a changing listing still refreshes about once a second |
 | GD | track D's part 5, on its panel, once part 7 has run the Erlang renderer | the Erlang renderer's frame time on a 240 by 240 panel against LVGL's on the same panel; the parity test through both; part 7's Erlang renderer may record a QEMU frame time as a preview before the panel exists, deciding nothing | whether LVGL leaves the panels |
 | G8 | M8 | E-S1 (the ladder C0 to C2), E-S3 to E-S9 | default cooperation features; time slice, grace and period; capacity rules; the shared services' sizing rule and whether a service needs a child group per client class |
-| G9 | M9: recorded in 1b-E, decided at its kernel part | interrupt-to-handler latency per device class (`tools/erx bench irq`), ring throughput against sDDF's figures, `tools/erx bench blk`, the network driver's packet rate, MSIs under HVF; Fiasco's numbers recorded with Fiasco named | at the kernel part only: completion batching per device class; virtio-pci over virtio-mmio; each row of the driver table, which alone admits a native shim; no row from Fiasco's numbers |
+| G9 | M9: recorded in 1b-E, decided at its kernel part | interrupt-to-handler latency per device class (`tools/erx bench irq`), ring throughput against sDDF's figures, `tools/erx bench blk`, the network driver's packet rate, MSIs under HVF; Fiasco's numbers recorded with Fiasco named | at the kernel part only: completion batching per device class; each row of the driver table, which alone admits a native shim; no row from Fiasco's numbers |
 | GQ | track Q | `fork` of 10, 100 and 1,000 MiB against Linux in a guest; a dynamically linked program's start against a static one's; the fill and the write-back cost of the session's shared mappings, files of 64 KiB to 1 GiB, with `tools/erx bench mmap`, against descriptor reads and writes; on CPUs with hardware dirty-bit management, the fold of dirty bits into the object's stored marks at `munmap` and `exec` over large shared mappings, with `tools/erx bench mmap` | whether `fork` grows a copy-on-write path; whether the shared mappings' fill and write-back points meet the corpus |
 | G12 | M12 | throughput and commit latency on the Pi 4's SD card, against G6's on QEMU; boot time to the shell and to the first pet on both boards; the trial path's timings; slot images' sizes | the default trial deadline; the watchdog's boot deadline per board; whether images need compression |
 | GN-QEMU | 1b-G, on Fiasco | the packet-path prototype's UDP echo and TCP bulk transfer on QEMU under HVF, against a Linux peer and line rate, recorded with Fiasco named | nothing; it records the baseline GK3 repeats on erXos's kernel |

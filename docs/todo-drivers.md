@@ -884,6 +884,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Medium] virtio-pci, the other QEMU `virt` images ([design-virtio-pci.md](design-virtio-pci.md#virtio-mmio-beside-it)):
+  the design's image table gives the block, network and console devices as PCI functions in every QEMU `virt`
+  development and test image, but through 0.2 only the `pcie` suite's image does (`tools/lib/erx/pcie_domain.rb`,
+  `manifest_source`); the development manifest and every other suite's image stay on virtio-mmio. Move them after
+  0.2, once `tools/erx bench boot` or a medium boot measures the time to `/data` before and after, since the storage
+  domain then waits for the PCIe report at every boot; the `block_device` and `net_device` suites then run over
+  virtio-pci with one website-manifest cell each, as the design's "The QEMU suites" says.
 * [Low] DMA check and device NIF, simplicity pass (CLAUDE.md, "Checks stay few and earn their place"): the DMA
   check is past the 1,000-line mark (`erx_device_ledger.c`, `erx_device_sequencer.c`, `erx_device_rules.c` and
   their headers, about 3,600 lines), and `otp/erts/emulator/nifs/erxos/erx_device.c` (about 3,250 lines) holds the
