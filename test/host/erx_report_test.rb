@@ -43,7 +43,7 @@ class ErxReportTest < Minitest::Test
   ].freeze
 
   def test_report_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -51,7 +51,8 @@ class ErxReportTest < Minitest::Test
     source = File.binread(File.join(ErlangBuild::ROOT, REPORT))
     SEEDS.each do |seed|
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ REPORT => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ REPORT => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*failed\*/, output, seed.fault)
     end
@@ -97,11 +98,11 @@ class ErxReportTest < Minitest::Test
     end
   end
 
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     Dir.mktmpdir('erx-report-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('erx_report_tests'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end

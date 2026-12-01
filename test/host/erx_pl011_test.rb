@@ -73,7 +73,7 @@ class ErxPl011Test < Minitest::Test
   ].freeze
 
   def test_console_uart_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -81,7 +81,8 @@ class ErxPl011Test < Minitest::Test
     source = File.binread(File.join(ErlangBuild::ROOT, PL011))
     SEEDS.each do |seed|
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ PL011 => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ PL011 => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       # A crash report of the driver can come between the case name and its verdict.
       assert_match(/#{Regexp.escape(seed.catching_case)}\.\.\.(?:(?!\n  erx_pl011_tests:).)*\*failed\*/m, output, seed.fault)
@@ -90,11 +91,11 @@ class ErxPl011Test < Minitest::Test
 
   private
 
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     Dir.mktmpdir('erx-pl011-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '60', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('erx_pl011_tests'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end

@@ -77,7 +77,7 @@ class OtpReportStatusTest < Minitest::Test
   ].freeze
 
   def test_report_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert ErlangBuild.eunit_passed?(output, status), output
   end
 
@@ -85,7 +85,8 @@ class OtpReportStatusTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.read(File.join(ErlangBuild::ROOT, seed.source))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.source => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.source => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*failed\*/, output, seed.fault)
     end
@@ -95,13 +96,13 @@ class OtpReportStatusTest < Minitest::Test
 
   # replaced maps a module of OTP_MODULES to the text compiled in its place. The default
   # handler is removed so that no report it prints parts a case from its verdict.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     Dir.mktmpdir('otp-report-status') do |work|
       compile_otp(work, replaced)
       ErlangBuild.compile(work, applications: [], tests: TESTS)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-nostick',
                                 '-pa', work, '-eval',
-                                ErlangBuild.eunit_eval('otp_report_status_tests', keep_log: true,
+                                ErlangBuild.eunit_eval(spec, keep_log: true,
                                                        before: 'ok = logger:remove_handler(default), '),
                                 chdir: work, stdin_data: '')
     end

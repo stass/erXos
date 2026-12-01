@@ -46,7 +46,7 @@ class ErxUsbHidTest < Minitest::Test
              module_path: HID,
              anchor: "    write(Records, H),\n    post(Tag, H),\n",
              replacement: "    post(Tag, H),\n    write(Records, H),\n",
-             catching_case: 'a_report_storm_waits_for_the_reader'),
+             catching_case: 'a_report_storm_waits_for_the_reader_test'),
     Seed.new(fault: 'a keyboard not sent SET_IDLE(0)',
              module_path: HID,
              anchor: 'set_idle(true, H) -> class_request(?ERX_HID_REQUEST_SET_IDLE, 0, H).',
@@ -72,7 +72,7 @@ class ErxUsbHidTest < Minitest::Test
   ].freeze
 
   def test_the_cases_pass
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -80,7 +80,8 @@ class ErxUsbHidTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.module_path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*failed\*/, output, seed.fault)
     end
@@ -90,12 +91,12 @@ class ErxUsbHidTest < Minitest::Test
 
   # The cases run with the logger off, so the crashes the seeds cause keep each case's
   # verdict on its line.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     Dir.mktmpdir('erx-usb-hid-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell',
                                 '-kernel', 'logger_level', 'none', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('erx_usb_hid_tests', scale_timeouts: TIMEOUT_SCALE),
+                                '-eval', ErlangBuild.eunit_eval(spec, scale_timeouts: TIMEOUT_SCALE),
                                 chdir: work, stdin_data: '')
     end
   end

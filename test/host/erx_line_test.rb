@@ -57,7 +57,7 @@ class ErxLineTest < Minitest::Test
              anchor: "handle_info({'EXIT', Grants, Reason}, #line{grants = Grants} = L) ->\n" \
                      "    {stop, {grants_ended, erx_report:reason_name(Reason)}, L};\n",
              replacement: '',
-             catching_case: 'the_keeper_and_its_grants_end_together_test'),
+             catching_case: 'the_keeper_and_its_grants_end_together_test_'),
     Seed.new(fault: "a status that shows the keeper's buffer whole",
              module_path: LINE,
              anchor: '#{rx => erx_report:bytes(Rx),',
@@ -149,7 +149,7 @@ class ErxLineTest < Minitest::Test
   ].freeze
 
   def test_the_cases_pass
-    output, status = run_cases({})
+    output, status = run_cases({}, '[erx_line_tests, erx_line_core_tests]')
     assert status.success?, output
   end
 
@@ -157,7 +157,8 @@ class ErxLineTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.module_path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*failed\*/, output, seed.fault)
     end
@@ -167,12 +168,12 @@ class ErxLineTest < Minitest::Test
 
   # The cases run with the logger off, so the crashes the seeds cause keep each case's
   # verdict on its line.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     Dir.mktmpdir('erx-line-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell',
                                 '-kernel', 'logger_level', 'none', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('[erx_line_tests, erx_line_core_tests]'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end

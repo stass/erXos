@@ -11,8 +11,8 @@ require_relative '../fixtures/erlang_build'
 # on stock's emulator (ERX_ERL and ERX_ERLC, which make check supplies) against the sources
 # as they are. Then each seeded fault of docs/design-tmp.md's "Fids and nodes", "One message
 # each way", "The heap bound" and "Grammar on the local route" items, applied to a copy of
-# one module, must fail the case named for it, which shows that case runs the code the fault
-# breaks. The client's fault of "One message each way", an attach sent with every exchange,
+# one module, must fail the case named for it, which alone is run and so shows that case runs
+# the code the fault breaks. The client's fault of "One message each way", an attach sent with every exchange,
 # is test/host/erx_ns_test.rb's, whose cases run the client against a grant.
 class ErxRamfsTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -100,7 +100,7 @@ class ErxRamfsTest < Minitest::Test
   ].freeze
 
   def test_the_cases_pass
-    output, status = eunit({})
+    output, status = eunit({}, ErlangBuild.eunit_spec(TESTS))
     assert ErlangBuild.eunit_passed?(output, status), output
   end
 
@@ -108,7 +108,8 @@ class ErxRamfsTest < Minitest::Test
     define_method(:"test_seeded_fault_#{index}_is_caught") do
       original = File.read(File.join(ROOT, fault.file))
       assert_equal 1, original.scan(fault.from).size, "#{fault.name}: passage not found once"
-      output, status = eunit(fault.file => original.sub(fault.from) { fault.to })
+      output, status = eunit({ fault.file => original.sub(fault.from) { fault.to } },
+                             ErlangBuild.eunit_spec(TESTS, fault.caught_by))
       refute status.success?, "#{fault.name}: the tests passed\n#{output}"
       assert_match(/#{Regexp.escape(fault.caught_by)}[^\n]*\*failed\*/, output, fault.name)
     end
@@ -116,11 +117,11 @@ class ErxRamfsTest < Minitest::Test
 
   private
 
-  def eunit(replaced)
+  def eunit(replaced, spec)
     Dir.mktmpdir('erx-ramfs-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', RUN_DEADLINE.to_s, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('erx_ramfs_tests', scale_timeouts: TIMEOUT_SCALE),
+                                '-eval', ErlangBuild.eunit_eval(spec, scale_timeouts: TIMEOUT_SCALE),
                                 chdir: work, stdin_data: '')
     end
   end

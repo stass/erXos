@@ -32,7 +32,6 @@ class ErxPcieBcm2711Test < Minitest::Test
   CORE = 'erlang/apps/erx_pcie/src/erx_pcie_bcm2711_core.erl'
   DRIVER = 'erlang/apps/erx_pcie/src/erx_pcie_bcm2711.erl'
   DEADLINE_SECONDS = '120'
-  EVAL = ErlangBuild.eunit_eval('[erx_pcie_bcm2711_tests, erx_pcie_bcm2711_driver_tests]')
 
   Seed = Data.define(:source, :fault, :anchor, :replacement, :catching_case)
 
@@ -102,7 +101,7 @@ class ErxPcieBcm2711Test < Minitest::Test
   ].freeze
 
   def test_bridge_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, '[erx_pcie_bcm2711_tests, erx_pcie_bcm2711_driver_tests]')
     assert ErlangBuild.eunit_passed?(output, status), output
   end
 
@@ -110,7 +109,8 @@ class ErxPcieBcm2711Test < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.source))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.source => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.source => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*failed\*/, output, seed.fault)
     end
@@ -119,11 +119,11 @@ class ErxPcieBcm2711Test < Minitest::Test
   private
 
   # The core's text, any replaced, compiled with the cases, then the cases run.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     Dir.mktmpdir('erx-pcie-bcm2711-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', EVAL,
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end
