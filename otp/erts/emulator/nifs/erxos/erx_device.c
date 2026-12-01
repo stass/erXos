@@ -769,7 +769,7 @@ store_unwaited(const erx_device_t *device, const erx_device_register_t *reg, uin
  * device_feature_select and has STAND_IN_PCI_QUEUES queues, each of the largest size, its
  * queue_notify_off its own number; every vector it keeps as written, so each reads back. A
  * reset returns every queue to that state, its vectors to NO_VECTOR and its enable to 0; a
- * selector past its queues shows a size of 0 and keeps nothing stored for it.
+ * selector past its queues shows a size of 0 and NO_VECTOR, and keeps nothing stored for it.
  *
  * A stand-in GENET is erx_device_genet_model over its window. A stand-in of another
  * peripheral is plain memory only.
@@ -859,16 +859,29 @@ static const uint32_t stand_in_pci_banked[] = {
 /* Each stand-in virtio-pci device's queues' banks, by the device's index, in stand_in_pci_banked's order. */
 static uint64_t stand_in_banks[ERX_DEVICE_MAX][STAND_IN_PCI_QUEUES][STAND_IN_PCI_BANKED];
 
-/* The common region showing queue `queue`'s fields, from its bank, or a size of 0 for one past the queues. */
+/*
+ * What a banked register of the owned index `index` reads as at power-on: queue_size the largest
+ * for a queue the function has and 0 for one past them, queue_msix_vector NO_VECTOR, and 0 for the rest.
+ */
+static uint64_t
+stand_in_pci_initial(uint32_t index, bool exists)
+{
+	if (index == ERX_DEVICE_OWNED_VIRTIO_PCI_QUEUE_SIZE)
+		return (exists ? ERX_DEVICE_QUEUE_SIZE_MAX : 0);
+	return (index == ERX_DEVICE_OWNED_VIRTIO_PCI_QUEUE_MSIX_VECTOR ? ERX_VIRTIO_MSI_NO_VECTOR : 0);
+}
+
+/* The common region showing queue `queue`'s fields: its bank's, or a queue past them as at power-on. */
 static void
 stand_in_pci_show(const erx_device_t *device, uint64_t queue)
 {
 	const erx_device_register_t *const registers = device->peripheral->registers;
+	const bool exists = queue < STAND_IN_PCI_QUEUES;
 
 	for (uint32_t at = 0; at < STAND_IN_PCI_BANKED; at++)
 		stand_in_poke(device, &registers[stand_in_pci_banked[at]],
-		    queue < STAND_IN_PCI_QUEUES ? stand_in_banks[device - devices][queue][at] : 0);
-	stand_in_set(device, "queue_notify_off", queue < STAND_IN_PCI_QUEUES ? queue : 0);
+		    exists ? stand_in_banks[device - devices][queue][at] : stand_in_pci_initial(stand_in_pci_banked[at], false));
+	stand_in_set(device, "queue_notify_off", exists ? queue : 0);
 }
 
 /* The function at power-on, or after a reset: every queue of the largest size, not enabled, no vector. */
@@ -878,17 +891,18 @@ stand_in_pci_reset(const erx_device_t *device)
 	const erx_device_register_t *const registers = device->peripheral->registers;
 
 	for (uint32_t queue = 0; queue < STAND_IN_PCI_QUEUES; queue++) {
-		uint64_t *const bank = stand_in_banks[device - devices][queue];
-
-		bzero(bank, sizeof(stand_in_banks[0][0]));
-		bank[0] = ERX_DEVICE_QUEUE_SIZE_MAX;		/* queue_size */
-		bank[1] = ERX_VIRTIO_MSI_NO_VECTOR;	/* queue_msix_vector */
+		for (uint32_t at = 0; at < STAND_IN_PCI_BANKED; at++)
+			stand_in_banks[device - devices][queue][at] = stand_in_pci_initial(stand_in_pci_banked[at], true);
 	}
 	stand_in_poke(device, &registers[ERX_DEVICE_OWNED_VIRTIO_PCI_CONFIG_MSIX_VECTOR], ERX_VIRTIO_MSI_NO_VECTOR);
 	stand_in_pci_show(device, stand_in_peek(device, &registers[ERX_DEVICE_OWNED_VIRTIO_PCI_QUEUE_SELECT]));
 }
 
-/* The store of `value` to `reg` of a stand-in virtio-pci function's common region, as the function takes it. */
+/*
+ * The store of `value` to `reg` of a stand-in virtio-pci function's common region, as the
+ * function takes it: a banked register's into the selected queue's bank, or for a queue past
+ * the function's into nothing, the region showing it as before.
+ */
 static void
 stand_in_pci_stored(const erx_device_t *device, const erx_device_register_t *reg, uint64_t value)
 {
@@ -902,9 +916,13 @@ stand_in_pci_stored(const erx_device_t *device, const erx_device_register_t *reg
 	if (reg == &registers[ERX_DEVICE_OWNED_VIRTIO_PCI_QUEUE_SELECT])
 		stand_in_pci_show(device, value);
 	queue = stand_in_peek(device, &registers[ERX_DEVICE_OWNED_VIRTIO_PCI_QUEUE_SELECT]);
-	for (uint32_t at = 0; at < STAND_IN_PCI_BANKED && queue < STAND_IN_PCI_QUEUES; at++) {
-		if (reg == &registers[stand_in_pci_banked[at]])
+	for (uint32_t at = 0; at < STAND_IN_PCI_BANKED; at++) {
+		if (reg != &registers[stand_in_pci_banked[at]])
+			continue;
+		if (queue < STAND_IN_PCI_QUEUES)
 			stand_in_banks[device - devices][queue][at] = value;
+		else
+			stand_in_pci_show(device, queue);
 	}
 }
 
@@ -1241,7 +1259,7 @@ erx_device_bind_check(const erx_device_t *device, uint64_t line, erx_device_bind
  * completed from it.
  *
  * A record runs one of the descriptor forms (docs/design-device-dma.md, "The descriptor
- * forms"), which the device's peripheral fixes: virtio-mmio's split ring, whose rings lie in
+ * forms"), which the device's peripheral fixes: virtio's split ring, whose rings lie in
  * the queue's memory before its pool, or GENET's register ring, whose descriptors are the
  * device's registers, so its queue's memory is its pool alone. Everything the effect layer
  * does is common to both; only the form's core and the registers its plans publish differ.
@@ -1373,6 +1391,25 @@ static uint64_t memory_taken[ERX_DEVICE_MAX];
  * only its own device's regions. Changed only under the caller's lock, as every queue call is.
  */
 static erx_dma_regions_t device_regions[ERX_DEVICE_MAX];
+
+/*
+ * A device's negotiation between calls: virtio-pci's pauses after the MSI-X table is written,
+ * answering ERX_DEVICE_RESET_DONE so the driver masters its function, and continues at the
+ * driver's next call (docs/design-pcie.md, "Who programs what, and when"). The core's state, the
+ * queues it checks and installs, which `queues` holds, and their records stay here meanwhile,
+ * by the device's index. A call that begins a negotiation drops any paused one, and so does a
+ * queue made for the device meanwhile, which the paused one would never install.
+ */
+typedef struct virtio_negotiation {
+	bool				paused;
+	erx_virtio_transport_t		transport;
+	virtio_registers_t		regs;
+	uint32_t			count;
+	erx_virtio_transport_queue_t	queues[ERX_DEVICE_QUEUES_MAX];
+	queue_record_t			*records[ERX_DEVICE_QUEUES_MAX];
+} virtio_negotiation_t;
+
+static virtio_negotiation_t negotiations[ERX_DEVICE_MAX];
 
 /* The device's region table: the one place a device finds its own. */
 static erx_dma_regions_t *
@@ -1726,6 +1763,7 @@ common_facts(const queue_record_t *record, uint32_t granule)
  * A split ring's queue: its device's virtio registers, a virtio-mmio device's of version 2, and
  * its memory, which the form's core lays out; nothing is installed until a negotiation's reset.
  * A virtio-pci function has no version: the record's kind, matched to its ids, is its identity.
+ * ERX_EINVAL for a queue number wider than the transport's queue selector.
  */
 static int
 split_ring_create(queue_record_t *record, uint32_t size, uint32_t buffer_size, uint32_t granule)
@@ -1735,6 +1773,9 @@ split_ring_create(queue_record_t *record, uint32_t size, uint32_t buffer_size, u
 	if (!virtio_registers(record->device, &record->split.regs) ||
 	    (regs->kind == ERX_VIRTIO_TRANSPORT_MMIO && get(record->device, regs->version) != ERX_VIRTIO_MMIO_VERSION))
 		return (ERX_ENOTSUP);
+	/* The queue's number is what its selector and doorbell carry, so it must fit them: 16 bits on virtio-pci. */
+	if ((uint64_t)record->index >> regs->sel.reg->width != 0)
+		return (ERX_EINVAL);
 	return (place_queue(record, size, buffer_size, granule));
 }
 
@@ -1839,6 +1880,7 @@ erx_device_queue_create(const erx_device_t *device, uint32_t index, uint32_t siz
 	    split_ring_create(record, size, buffer_size, granule);
 	if (status != ERX_OK)
 		return (status);
+	negotiations[device - devices].paused = false;
 	*queue = queues_open++;
 	return (ERX_OK);
 }
@@ -2553,28 +2595,11 @@ transport_register(const virtio_registers_t *regs, erx_virtio_register_t reg)
 static int	msix_install(const erx_device_t *device);
 
 /*
- * A device's negotiation between calls: virtio-pci's pauses after the MSI-X table is written,
- * answering ERX_DEVICE_RESET_DONE so the driver masters its function, and continues at the
- * driver's next call (docs/design-pcie.md, "Who programs what, and when"). The core's state, the
- * queues it checks and installs, which `queues` holds, and their records stay here meanwhile,
- * by the device's index. A call that begins a negotiation drops any paused one.
- */
-typedef struct virtio_negotiation {
-	bool				paused;
-	erx_virtio_transport_t		transport;
-	virtio_registers_t		regs;
-	uint32_t			count;
-	erx_virtio_transport_queue_t	queues[ERX_DEVICE_QUEUES_MAX];
-	queue_record_t			*records[ERX_DEVICE_QUEUES_MAX];
-} virtio_negotiation_t;
-
-static virtio_negotiation_t negotiations[ERX_DEVICE_MAX];
-
-/*
  * The negotiation's first step over the device's registers and queues: on virtio-pci the
  * route's entry 0 as every vector (docs/design-virtio-pci.md, "Interrupts") and the notify
  * region's length and multiplier, which bound each queue's doorbell. False for a device of
- * neither transport.
+ * neither transport, or one whose table lacks a register its transport's core may name or has
+ * one the core never names.
  */
 static bool
 negotiation_begin(const erx_device_t *device, uint64_t wanted, virtio_negotiation_t *negotiation)
@@ -2584,6 +2609,12 @@ negotiation_begin(const erx_device_t *device, uint64_t wanted, virtio_negotiatio
 
 	if (!virtio_registers(device, &negotiation->regs))
 		return (false);
+	/* The table has a register exactly where the core may name one, so every access it asks for has a place. */
+	for (uint32_t reg = 0; reg <= ERX_VIRTIO_REG_QUEUE_NOTIFY_OFF; reg++) {
+		if ((transport_register(&negotiation->regs, (erx_virtio_register_t)reg) != NULL) !=
+		    erx_virtio_transport_reaches(negotiation->regs.kind, (erx_virtio_register_t)reg))
+			return (false);
+	}
 	args = (erx_virtio_transport_args_t){ .kind = negotiation->regs.kind, .bits = negotiation->regs.bits,
 	    .wanted = wanted };
 	if (args.kind == ERX_VIRTIO_TRANSPORT_PCI) {
@@ -2605,8 +2636,9 @@ negotiation_begin(const erx_device_t *device, uint64_t wanted, virtio_negotiatio
 
 /*
  * The install of the core's queue `at`: its doorbell first, the notify register's place plus the
- * element the core found for it, 0 on virtio-mmio; the core held that element to the notify
- * region, which the open held to its window. Then the queue's install (install_apply).
+ * element the core found for it, 0 on virtio-mmio. The core held that element to the notify
+ * region, and the region lies in its BAR clear of the MSI-X table by the walk's rule
+ * (docs/design-virtio-pci.md, "Regions"). Then the queue's install (install_apply).
  */
 static int
 negotiation_install(virtio_negotiation_t *negotiation, uint32_t at)
@@ -2627,8 +2659,8 @@ negotiation_install(virtio_negotiation_t *negotiation, uint32_t at)
  * the device when the core asks (negotiation_install), after the core has checked every
  * queue, so a device that refuses has none installed. Every queue stopped being ready before
  * the reset; a refusal leaves none ready, the ones installed before it included, since the
- * core then marks the device FAILED. A register the table lacks, which the core never names
- * on the transport, ends the negotiation with ERX_EINVAL before any access to it. A call that
+ * core then marks the device FAILED. A device whose table does not give exactly the registers
+ * its transport's core names is refused with ERX_ENOTSUP before any access. A call that
  * continues no paused negotiation is refused with ERX_EINVAL before anything is touched.
  */
 static int
@@ -2649,14 +2681,7 @@ split_ring_negotiate(const erx_device_t *device, uint64_t wanted, bool continues
 	negotiation->paused = false;
 	while (transport->op != ERX_VIRTIO_OP_DONE) {
 		answer = 0;
-		reg = NULL;
-		if (transport->op == ERX_VIRTIO_OP_READ || transport->op == ERX_VIRTIO_OP_WRITE) {
-			reg = transport_register(&negotiation->regs, transport->reg);
-			if (reg == NULL) {
-				unready_queues(device);
-				return (ERX_EINVAL);
-			}
-		}
+		reg = transport_register(&negotiation->regs, transport->reg);
 		switch (transport->op) {
 		case ERX_VIRTIO_OP_READ:
 			answer = get(device, *reg);

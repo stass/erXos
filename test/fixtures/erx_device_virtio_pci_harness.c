@@ -12,7 +12,9 @@
  * entry and reads it back, and installs each queue; each post's doorbell is the 16-bit queue
  * index at the notify region's offset plus the queue's queue_notify_off times the region's
  * multiplier. A vector read back as NO_VECTOR refuses it with ERX_ENOTSUP and a doorbell past
- * the notify region with ERX_EINVAL, each leaving the device FAILED and no queue ready.
+ * the notify region with ERX_EINVAL, each leaving the device FAILED and no queue ready. A queue
+ * number past queue_select's 16 bits is refused, and a queue made while the negotiation is
+ * paused drops the pause, so the driver begins again and the new queue is installed with the rest.
  */
 
 #include <stdio.h>
@@ -319,7 +321,10 @@ check_doorbell(const erx_device_t *device, uint32_t queue, uint32_t index)
 	CHECK(last->offset == NOTIFY_OFFSET + (uint64_t)index * NOTIFY_STRIDE);
 }
 
-/* A refused continuation: its status, FAILED written, and no queue ready. */
+/*
+ * A refused continuation: its status, FAILED written, no queue's address or enable written to
+ * the device, and no queue ready.
+ */
 static void
 check_refused(const erx_device_t *device, uint32_t queue, int status)
 {
@@ -330,6 +335,8 @@ check_refused(const erx_device_t *device, uint32_t queue, int status)
 	check_pause(device, &table);
 	CHECK(erx_device_negotiate(device, 0, true, &accepted) == status);
 	CHECK((log_entries[last_store(regions, DEVICE_STATUS, 8, from)].value & STATUS_FAILED) != 0);
+	CHECK(!stored_within(regions, QUEUE_ENABLE, QUEUE_ENABLE + 2, from));
+	CHECK(!stored_within(regions, QUEUE_DESC_LOW, QUEUE_DEVICE_HIGH + 4, from));
 	CHECK(post_one(device, queue, 9) != ERX_OK);
 }
 
@@ -339,7 +346,7 @@ main(void)
 	const erx_device_spec_t spec = function_spec();
 	const erx_device_t *device;
 	volatile uint8_t *table;
-	uint32_t opened, queues[2];
+	uint32_t opened, queues[2], extra;
 	uint64_t accepted = 0;
 
 	CHECK(erx_device_open(&spec, NULL, NULL, &opened, NULL) == ERX_OK);
@@ -347,6 +354,8 @@ main(void)
 	CHECK(device != NULL);
 	CHECK(erx_device_queue_create(device, 0, QUEUE_SIZE, BUFFER_SIZE, &queues[0]) == ERX_OK);
 	CHECK(erx_device_queue_create(device, 1, QUEUE_SIZE, BUFFER_SIZE, &queues[1]) == ERX_OK);
+	/* A queue number past queue_select's 16 bits is refused, not cut to another queue's. */
+	CHECK(erx_device_queue_create(device, 0x10000, QUEUE_SIZE, BUFFER_SIZE, &extra) == ERX_EINVAL);
 	/* Nothing to continue before a negotiation has paused. */
 	CHECK(erx_device_negotiate(device, 0, true, &accepted) == ERX_EINVAL);
 
@@ -367,10 +376,16 @@ main(void)
 	check_refused(device, queues[1], ERX_EINVAL);
 	notify_off_answer = UINT64_MAX;
 
-	/* The device runs again once negotiated afresh. */
+	/* A queue made while paused drops the pause, which would never install it. */
+	check_pause(device, &table);
+	CHECK(erx_device_queue_create(device, 2, QUEUE_SIZE, BUFFER_SIZE, &extra) == ERX_OK);
+	CHECK(erx_device_negotiate(device, 0, true, &accepted) == ERX_EINVAL);
+
+	/* The device runs again once negotiated afresh, the new queue with it. */
 	check_pause(device, &table);
 	check_continue(device);
 	check_doorbell(device, queues[1], 1);
+	check_doorbell(device, extra, 2);
 	printf("erx_device virtio_pci done\n");
 	return (0);
 }

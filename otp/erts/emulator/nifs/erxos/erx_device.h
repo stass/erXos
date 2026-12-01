@@ -319,13 +319,15 @@ typedef uint8_t	*erx_device_sink_t(void *context, uint64_t tag, uint32_t length)
  * buffers of `buffer_size` bytes, the size a power of two up to ERX_DEVICE_QUEUE_SIZE_MAX and
  * each buffer at most ERX_DEVICE_BUFFER_MAX, else ERX_EINVAL. The same queue again is that queue
  * again, posted buffers and all, so a restarted driver finds it, and the same index with
- * another geometry is ERX_EBUSY. A device that is neither virtio-mmio version 2 nor GENET is
- * ERX_ENOTSUP. GENET has two queues, its register ring's two directions: 0 receives and 1
+ * another geometry is ERX_EBUSY. A device that is neither virtio-mmio version 2, a virtio-pci
+ * function nor GENET is ERX_ENOTSUP; on virtio-pci an index past 16 bits, the width of its
+ * queue selector, is ERX_EINVAL. GENET has two queues, its register ring's two directions: 0 receives and 1
  * transmits, each of ERX_GENET_RING_SIZE buffers, any other index or size ERX_EINVAL, and a
  * pool whose device addresses reach past the form's 40 bits ERX_ERANGE. A
  * given device's queue takes the next pages of its memory, and one they do not fit, or a
  * given device with no memory, is ERX_ERANGE with nothing taken. A new queue is not on the
- * device until erx_device_negotiate installs it. A physical device, a UART, has no queue:
+ * device until erx_device_negotiate installs it, and one made while a virtio-pci negotiation
+ * is paused drops it, so its `continue` is refused. A physical device, a UART, has no queue:
  * ERX_ENOTSUP, with nothing made.
  */
 int	erx_device_queue_create(const erx_device_t *device, uint32_t index, uint32_t size, uint32_t buffer_size,
@@ -396,7 +398,7 @@ bool	erx_device_framebuffer_memory(uint32_t framebuffer, volatile uint8_t **base
  * vector other than the one written; ERX_EBUSY for a status that does not read 0 after the
  * reset or a queue the device still has ready after it; ERX_ERANGE for a queue larger than
  * the device offers; ERX_EINVAL for a virtio-pci queue whose doorbell lies outside the notify
- * region. Every queue of the device stops being ready at the call's start, and a
+ * region or an MSI-X table whose entry 0 does not read back as written. Every queue of the device stops being ready at the call's start, and a
  * failure after the reset leaves the device FAILED and every queue's post and complete
  * ERX_ECORRUPT until a later negotiation succeeds. On virtio-pci the first call writes the
  * function's MSI-X table after the reset and answers ERX_DEVICE_RESET_DONE, after which the

@@ -151,14 +151,17 @@ class ErxDeviceQueueTest < Minitest::Test
   # The seeds of virtio-pci's effect layer, each of which fails the virtio-pci harness: a queue's
   # doorbell at the notify region's first element, its own element dropped; at the element's
   # offset in the window rather than in the region; and a vector read back as the route's entry
-  # whatever the device answers, so a device that cannot take the vector is negotiated.
+  # whatever the device answers, so a device that cannot take the vector is negotiated; a queue
+  # number cut to the selector's width; and a queue made while paused left out of the pause.
   VIRTIO_PCI_SEEDS = {
     doorbell_without_its_element: ['.offset = notify.offset + negotiation->queues[at].doorbell };',
                                    '.offset = notify.offset };'],
     doorbell_outside_its_region: ['.offset = notify.offset + negotiation->queues[at].doorbell };',
                                   '.offset = negotiation->queues[at].doorbell };'],
     vector_not_read_back: ["\t\t\tanswer = get(device, *reg);\n",
-                           "\t\t\tanswer = transport->reg == ERX_VIRTIO_REG_QUEUE_VECTOR ? 0 : get(device, *reg);\n"]
+                           "\t\t\tanswer = transport->reg == ERX_VIRTIO_REG_QUEUE_VECTOR ? 0 : get(device, *reg);\n"],
+    index_cut_to_the_selector: ["\tif ((uint64_t)record->index >> regs->sel.reg->width != 0)\n", "\tif (false)\n"],
+    queue_left_out_of_the_pause: ["\tnegotiations[device - devices].paused = false;\n", ""]
   }.freeze
 
   VIRTIO_PCI_SEEDS.each do |name, seed|
