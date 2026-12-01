@@ -788,6 +788,18 @@ installed_but_stalled_reads_retry_paced_test_() ->
         end)
     end}.
 
+%% A read that answers unavailable with a generation is no answer: the recovery reads
+%% on, paced, and only the first read that gives a blob ends the store, so a newest file
+%% that never reads does not restart the domain at every pause.
+newest_unread_recovery_reads_on_test_() ->
+    {timeout, 30, fun() -> registry(no_agent, fun() ->
+        Script = script(blob([bond(1)]), [newest_unread, newest_unread, newest_unread], []),
+        grant(),
+        Store = start_backend(granted(Script), 150, #{pace => {50, 50}}),
+        ?assertEqual({shutdown, store_recovered}, ended(Store, 3000)),
+        ?assertEqual(4, length(gets()))
+    end) end}.
+
 %% An installation starts the pause again from its first wait: two pauses have doubled
 %% it to 400 when the grant's installation reads, and storage still leaves that read
 %% unanswered, so the next read follows the first pause, 100, not 800.

@@ -3374,7 +3374,8 @@ way. The stores behind the seam answer with exactly these results:
   store reads again rather than take a transient failure for
   corruption, while `forget all` still learns the generation to put
   above, so a file that never reads (a bad block, a directory planted
-  under its name) does not refuse pairing until someone deletes it. A
+  under its name) below the highest generation a name carries does not
+  refuse pairing until someone deletes it. A
   `put` of generation `N` answers `unavailable` before it writes or
   deletes anything when `M`, one above `N`, is past the highest
   generation a name carries (a positive decimal of at most 18 digits),
@@ -3421,7 +3422,9 @@ unconfirmed, as any `put` that does not answer `{ok, Generation}` is
 (below): it may yet complete, so the store becomes `unknown` and the
 next change reads first. A put cut off may still reach the storage
 domain or the vault after a later put; it names the generation the
-later put replaced, so it is refused `stale` and never wins. Those are results the store
+later put replaced, so the vault's slot refuses it `stale`, and the
+development file's stays below the later one, as its bullet states: it
+never wins. Those are results the store
 already takes, so the deadline adds no state. The store waits on
 nothing else, so it answers every request
 it takes, a pairing's `keep` and a link's `subscriptions` included,
@@ -3462,7 +3465,8 @@ at a time, at each installation of a grant, a storage restart's re-grant
 included, holding one `erx_facets:changed/1` request, and paced,
 `bt_store_retry_ms`, 0.5 s, doubled to `bt_store_retry_max_ms`, 30 s,
 for storage that answers again under the grant it holds; the first read
-storage answers, whatever it holds, ends the store and so the domain,
+storage answers, whatever it holds (an `unavailable`, with a generation
+or without, is no answer), ends the store and so the domain,
 whose restart reads the state and makes its address in one bring-up,
 and a confirmed `forget all` ends the recovery, so no later read brings
 back a state it forgot:

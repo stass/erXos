@@ -209,12 +209,12 @@ class ErxBtStoreTest < Minitest::Test
              module_path: STATE_FILE,
              anchor: "        {error, _} -> {error, unavailable, Highest}\n    end.",
              replacement: "        {error, _} -> {error, unavailable}\n    end.",
-             catching_case: 'forget_all_over_an_unreadable_newest_test_'),
+             catching_case: 'forget_all_over_an_unreadable_file'),
     Seed.new(fault: 'the generation an unavailable get names dropped by the store, so forget all answers eio',
              module_path: STORE,
              anchor: '        {error, unavailable, Generation} -> {{named, Generation}, unavailable()};',
              replacement: '        {error, unavailable, _Generation} -> {unnamed, unavailable()};',
-             catching_case: 'forget_all_over_an_unreadable_newest_test_'),
+             catching_case: 'forget_all_over_an_unreadable_slot'),
     Seed.new(fault: 'an unavailable get that names a generation read as an empty state, so a change replaces a blob never read',
              module_path: STORE,
              anchor: '        {error, unavailable, Generation} -> {{named, Generation}, unavailable()};',
@@ -249,7 +249,12 @@ class ErxBtStoreTest < Minitest::Test
              module_path: STORE,
              anchor: 'recover(#store{known = {unknown, start}} = Store) ->',
              replacement: 'recover(#store{} = Store) ->',
-             catching_case: 'forget_all_during_recovery_test')
+             catching_case: 'forget_all_during_recovery_test'),
+    Seed.new(fault: 'a read that names a generation taken as an answer, so the recovery restarts the domain at every read',
+             module_path: STORE,
+             anchor: "        {_, {error, store_unavailable}} ->\n            {noreply, unanswered(Installed, Store)};",
+             replacement: "        {unnamed, {error, store_unavailable}} ->\n            {noreply, unanswered(Installed, Store)};",
+             catching_case: 'newest_unread_recovery_reads_on_test_')
   ].freeze
 
   def test_store_cases_pass_under_eunit

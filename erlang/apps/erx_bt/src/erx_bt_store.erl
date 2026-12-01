@@ -10,7 +10,7 @@ the window and the controller group.
 
 **One seam, every call under a deadline.** It keeps the whole state, encoded by
 `erx_bt_state`, through a backend of two calls, `get() -> {ok, Generation, Blob | none}
-| {error, unavailable}` and `put(Generation, Blob) -> {ok, Generation} | {error, stale |
+| {error, unavailable} | {error, unavailable, Generation}` and `put(Generation, Blob) -> {ok, Generation} | {error, stale |
 too_large | unavailable}`: in development builds `erx_bt_state_file` over the root of
 the domain's `bt_state` grant, mounted at its place, `/data/bt` (erx_ns:place/1). The
 release builds' backend, the vault's state slot `{state, "bt"}` (docs/design-system.md,
@@ -265,7 +265,7 @@ guarded(Fun, Store) ->
 call(address, _From, #store{address = Address} = Store) ->
     {reply, Address, Store};
 call(known, _From, #store{known = Known} = Store) ->
-    {reply, known(Known), Store};
+    {reply, without_generation(Known), Store};
 call({resolve, Address}, {Link, _}, #store{bonds = Bonds} = Store) ->
     case find(Address, Bonds) of
         none -> {reply, none, Store};
@@ -630,11 +630,11 @@ facts(#store{address = Address, known = Known, reason = Reason, bonds = Bonds, l
       links => map_size(Links)}.
 
 %% The store's state without the generation a read state names.
-known({read, _Generation}) -> read;
-known(Unknown) -> Unknown.
+without_generation({read, _Generation}) -> read;
+without_generation(Unknown) -> Unknown.
 
 shown(Known) ->
-    case known(Known) of
+    case without_generation(Known) of
         read -> read;
         {unknown, _} -> unknown
     end.

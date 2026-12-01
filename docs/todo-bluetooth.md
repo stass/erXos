@@ -390,3 +390,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `fall_due/2`): a command that falls due and stops being due again moves the probe back by up to
   `bt_command_timeout_ms` each time, though the moduledoc says traffic cannot; only controller events drive the
   cycle, so a dead controller cannot. Fix: carry the earlier of the probe's and the due deadline through the due slot.
+* [Low] bluetooth, a newest bond name whose open blocks (`erx_bt_state_file` `newest/2`): `get` opens the newest
+  `bonds.N` for reading, which on a host blocks for a FIFO until a writer appears; the store's deadline then kills
+  the call, `get` names no generation and `forget all` answers `eio` while the name stands. Whether erXos's file
+  server can present a FIFO, a device node or a symlink from an F2FS image another machine wrote is unverified.
+  Fix if it can: read the name's link info first and answer `unavailable` with the generation for anything that is
+  not a regular file.
