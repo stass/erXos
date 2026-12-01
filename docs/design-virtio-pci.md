@@ -844,9 +844,12 @@ bound it exists for:
   meets that rule. Seed: placement asked of a region's BAR.
 * **The record reader**, `tools/fuzz/erx_device_record.rb`, over function
   words with regions.
-* **The open's resolve**, over random region placements, which must
-  never bind a register outside its region or its window. Seed: the
-  region length not checked.
+* **The open's resolve**, `tools/fuzz/device_region_resolve_fuzz.c`
+  with its `device_region_resolve_target.rb`, over random region
+  placements of the virtio-pci peripherals, each window's size and the
+  MSI-X table's span, which must never bind a register outside its
+  region or its window, or over the table. Seed: the region length not
+  checked, which the target's notify region of one byte catches.
 * **The transport core**, a new target
   `tools/fuzz/device_virtio_transport_fuzz.c` with its
   `device_virtio_transport_target.rb`, which builds
