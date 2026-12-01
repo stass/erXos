@@ -9,6 +9,7 @@ require 'set'
 require 'json'
 require_relative 'bootstrap_memory'
 require_relative 'generated_abi'
+require_relative 'manifest_frontend'
 require_relative 'platform'
 require_relative 'qemu_remote'
 require_relative 'ram_ranges'
@@ -112,24 +113,29 @@ module Erx
     # on the host bridge's bus 0, which the platform record's PCI unit for it names, and
     # device the -device value before its address.
     PciPlacement = Data.define(:unit, :slot, :device)
-    # The platform record's units of the block, network and console devices as PCI
-    # functions, by the unit key of each one's virtio-mmio transport, which a plan places
-    # them in when its image's manifest gives them as PCI functions (virtio_pci;
-    # docs/design-virtio-pci.md, "Virtio-mmio beside it").
-    PCI_UNITS = { 'block' => 'block-pci', 'net' => 'net-pci', 'line' => 'line-pci' }.freeze
     # The Bluetooth controller's line, not a serial line or the kernel command line
     # (docs/design-bluetooth.md, "The line on QEMU `virt`"):
     # a virtio console on the line unit's transport whose port 0 is a socket chardev that connects to
     # a controller listening on the development host's loopback at port, the harness's
     # Bumble controller. QEMU connects when it starts, so the controller listens first.
     # The chardev never listens itself (server=off) and names only 127.0.0.1, so no other
-    # host reaches the guest's line through it.
+    # host reaches the guest's line through it. A line with no port has no peer: its
+    # chardev is QEMU's null backend, which takes what the guest writes and gives it
+    # nothing, for a console a boot attaches but no case drives.
     Line = Data.define(:port) do
+      def initialize(port: nil)
+        raise Error, 'a line names a loopback TCP port, or none' unless port.nil? || (port.is_a?(Integer) && port.between?(1, 65_535))
+
+        super
+      end
+
       # The chardev, and port 0 of the console on it, on the virtio-serial device's own bus,
       # LINE_SERIAL_ID.0. They follow the device's -device (QemuPlan.placements), since QEMU
       # creates the port on a bus the device has already made.
-      def arguments = ['-chardev', "socket,id=#{LINE_CHARDEV_ID},host=127.0.0.1,port=#{port},server=off",
-                       '-device', "virtconsole,chardev=#{LINE_CHARDEV_ID},bus=#{LINE_SERIAL_ID}.0,nr=0"]
+      def arguments
+        chardev = port ? "socket,id=#{LINE_CHARDEV_ID},host=127.0.0.1,port=#{port},server=off" : "null,id=#{LINE_CHARDEV_ID}"
+        ['-chardev', chardev, '-device', "virtconsole,chardev=#{LINE_CHARDEV_ID},bus=#{LINE_SERIAL_ID}.0,nr=0"]
+      end
     end
     # The domain slirp's DHCP server hands the guest in its lease (option 15), which the
     # guest's resolver takes as its search list.
@@ -197,16 +203,24 @@ module Erx
         raise Error, 'a relay names an IPv4 network and an address'
       end
     end
-    # A virtio-net device on QEMU's user networking as a person boots a medium (README,
-    # "Getting started"): unrestricted, so the guest reaches the host's network through slirp
-    # as any QEMU guest does, with one host forward (Forward) from a loopback port to the
-    # guest's, and nothing of Nic's echo server or frame link.
-    UserNet = Data.define(:forward) do
-      def initialize(forward:)
-        raise Error, 'a user network forwards through a QemuPlan::Forward' unless forward.is_a?(Forward)
+    # A virtio-net device joined directly to QEMU's user networking, with nothing of Nic's
+    # echo server or frame link. As a person boots a medium (README, "Getting started") it
+    # is unrestricted, so the guest reaches the host's network through slirp as any QEMU
+    # guest does, with one host forward (Forward) from a loopback port to the guest's. A
+    # test's is restricted (QEMU's `restrict=on`), so nothing the guest sends leaves the
+    # host, which still serves it DHCP, and it has a forward only when a case connects to
+    # the guest (QEMU's invocation documentation, `-netdev user`).
+    UserNet = Data.define(:forward, :restricted) do
+      def initialize(forward: nil, restricted: false)
+        raise Error, 'a user network forwards through a QemuPlan::Forward, or nothing' unless forward.nil? || forward.is_a?(Forward)
+        raise Error, 'a user network is restricted or not' unless [true, false].include?(restricted)
 
         super
       end
+
+      # Its -netdev value.
+      def netdev = ['user', 'id=nic_user', *('restrict=on' if restricted),
+                    *("hostfwd=tcp:127.0.0.1:#{forward.host}-:#{forward.guest}" if forward)].join(',')
     end
     # A Display's qmp_socket for a display in QEMU's window, which has no QMP socket.
     WINDOW = :window
@@ -267,7 +281,7 @@ module Erx
       # QemuPlan.usb_stick_id(n), which QMP's device_del takes, and its drive that name with
       # `drive` after it, which QMP's eject takes.
       def arguments
-        controllers = functions.sort.flat_map { |slot, device| ['-device', "#{device},addr=#{slot},id=pcie#{slot}"] }
+        controllers = functions.sort.flat_map { |slot, device| ['-device', "#{device},addr=#{QemuPlan.pci_address(slot)},id=pcie#{slot}"] }
         bus = usb_bus
         numbers = usb.grep(Disk).each_with_index.to_h { |disk, number| [disk.object_id, number] }
         controllers + usb.flat_map do |device|
@@ -361,6 +375,11 @@ module Erx
     # The QEMU id of a plan's stick number, the first usbstick0 (Pcie#arguments). Pure.
     def usb_stick_id(number) = "usbstick#{number}"
 
+    # The addr= value of function 0 of slot on the host bridge's bus 0, which QEMU reads as
+    # hexadecimal `slot.function` (`-device virtio-blk-pci,help`: "Slot and optional
+    # function number, example: 06.0"; QEMU 11.1.3 puts addr=10 at slot 16). Pure.
+    def pci_address(slot) = format('%02x.0', slot)
+
     # The size QEMU's model is given for a card of bytes: the smallest of CARD_BYTES that
     # holds it. Pure.
     def card_bytes(bytes)
@@ -403,15 +422,15 @@ module Erx
     def argv(platform:, accel:, image:, serial:, cpus: 1, memory_mib: memory_of(platform),
              program: 'qemu-system-aarch64', initrd: nil, serial_input: nil, command_line: nil, dtb: nil,
              disks: [], hostlink: nil, nic: nil, stub: nil, firmware: nil, display: nil, pcie: nil, line: nil,
-             virtualization: false, bios: nil, virtio_pci: false)
+             virtualization: false, bios: nil, manifest: nil)
       raise Error, 'accelerator must be tcg or hvf' unless %w[tcg hvf].include?(accel)
       raise Error, 'virtualization is true or false' unless [true, false].include?(virtualization)
-      raise Error, 'virtio_pci is true or false' unless [true, false].include?(virtio_pci)
+      raise Error, "a plan's manifest is the image's manifest text, or none" unless manifest.nil? || manifest.is_a?(String)
       board = machine_of(platform)
       raise Error, 'PCIe functions are a QemuPlan::Pcie' unless pcie.nil? || pcie.is_a?(Pcie)
       raise Error, 'a plan takes a display or PCIe functions, not both' if display && pcie
       if board.loads
-        raise Error, "#{board.base} takes no PCIe functions" if pcie || virtio_pci
+        raise Error, "#{board.base} takes no PCIe functions" if pcie
         raise Error, "#{board.base} is not entered at the hypervisor's level" if virtualization
         raise Error, "#{board.base} boots no UEFI firmware" if bios
 
@@ -433,8 +452,9 @@ module Erx
       raise Error, 'a network device is a QemuPlan::Nic, Relay or UserNet' unless [NilClass, Nic, Relay, UserNet].include?(nic.class)
       raise Error, 'a display is a QemuPlan::Display' unless display.nil? || display.is_a?(Display)
       raise Error, 'a line is a QemuPlan::Line' unless line.nil? || line.is_a?(Line)
-      devices = placements(platform, disks: disks, nic: nic, display: display, line: line, virtio_pci: virtio_pci)
+      devices = placements(platform, disks: disks, nic: nic, display: display, line: line, placed: units_placed(manifest))
       check_pages(devices)
+      check_slots(devices, pcie)
       # QEMU listens on the socket as soon as it starts, so its directory is checked before.
       Qmp.check_directory(display.qmp_socket) if display && !display.window?
       Qmp.check_directory(pcie.qmp_socket) if pcie
@@ -540,7 +560,7 @@ module Erx
       case nic
       in nil then []
       in Relay then relay_arguments(nic)
-      in UserNet then ['-netdev', "user,id=nic_user,hostfwd=tcp:127.0.0.1:#{nic.forward.host}-:#{nic.forward.guest}"]
+      in UserNet then ['-netdev', nic.netdev]
       in Nic then link_arguments(nic)
       end
     end
@@ -579,37 +599,49 @@ module Erx
       socket ? ['-qmp', "unix:#{socket},server=on,wait=off"] : []
     end
 
-    # Every virtio device of a plan where platform's record places it: the disks from the
-    # block unit's transport down, the network device, the display's three and the line's
-    # console. With virtio_pci, the block, network and console devices are in the record's
-    # PCI units for them (PCI_UNITS), as PCI functions, and one disk alone fits the block
-    # unit's one function. The -device arguments and the page check both read this one
-    # list, so no device reaches QEMU at a place the check did not see.
-    def placements(platform, disks:, nic:, display:, line:, virtio_pci: false)
-      raise Error, 'a plan attaches one disk on PCI, the block unit\'s one function' if virtio_pci && disks.size > 1
+    # The platform unit key the image's manifest places each of its units on, by the
+    # unit's name ('block', 'net', 'display', 'line', ...): each unit record's placement
+    # (docs/design-virtio-pci.md, "The QEMU suites": the manifest gives each device its
+    # place and the harness attaches it there). Without a manifest, none.
+    def units_placed(manifest)
+      return {} unless manifest
 
-      place = lambda do |unit, role, model, properties, index = 0|
-        unit_placement(platform, unit: unit, key: virtio_pci ? PCI_UNITS.fetch(unit) : unit, role: role, model: model,
-                                 properties: properties, index: index)
-      end
-      [*disks.each_with_index.map do |disk, index|
-         place.call('block', 'block', 'virtio-blk', ",drive=disk#{index}#{",serial=#{disk.serial}" if disk.serial}", index)
-       end,
-       *(nic ? [place.call('net', 'network', 'virtio-net', ",netdev=#{nic_guest_netdev(nic)}")] : []),
-       *(display ? display_placements(platform) : []),
-       *(line ? [place.call('line', 'serial', 'virtio-serial', ",id=#{LINE_SERIAL_ID}")] : [])]
+      Manifest::Frontend.read(manifest).records.fetch('unit', []).to_h { |unit| [unit.name, unit.string('placement')] }
     end
 
-    # The device of QEMU's model with properties at the one device of role in platform's
-    # unit key, for the harness's unit: as the record gives that device, a non-transitional
-    # PCI function at its slot (pci_slot), or a virtio-mmio device on its transport's bus,
-    # index transports below it.
+    # Every virtio device of a plan where placed (units_placed) puts its unit, each unit
+    # on its own platform unit key when placed names none: the disks from the block unit's
+    # transport down, the network device, the display's three and the line's console. The
+    # platform record's device there says whether it is a PCI function or a virtio-mmio
+    # transport (unit_placement); one disk alone fits a PCI block unit's one function. The
+    # -device arguments, the page check and the slot check all read this one list, so no
+    # device reaches QEMU at a place a check did not see.
+    def placements(platform, disks:, nic:, display:, line:, placed: {})
+      place = lambda do |unit, role:, model:, properties:, index: 0|
+        unit_placement(platform, unit: unit, key: placed.fetch(unit, unit), role: role, model: model, properties: properties, index: index)
+      end
+      [*disks.each_with_index.map do |disk, index|
+         place.call('block', role: 'block', model: 'virtio-blk', properties: ["drive=disk#{index}", *("serial=#{disk.serial}" if disk.serial)],
+                             index: index)
+       end,
+       *(nic ? [place.call('net', role: 'network', model: 'virtio-net', properties: ["netdev=#{nic_guest_netdev(nic)}"])] : []),
+       *(display ? display_placements(platform, key: placed.fetch('display', 'display')) : []),
+       *(line ? [place.call('line', role: 'serial', model: 'virtio-serial', properties: ["id=#{LINE_SERIAL_ID}"])] : [])]
+    end
+
+    # The device of QEMU's model with properties (each `name=value`) at the one device of
+    # role in platform's unit key, for the harness's unit: as the record gives that device,
+    # a non-transitional PCI function at its slot (pci_slot), which only the first of
+    # several disks fits, or a virtio-mmio device on its transport's bus, index transports
+    # below it.
     def unit_placement(platform, unit:, key:, role:, model:, properties:, index:)
       device = unit_devices(platform, key, role: role, count: 1).first
       if device.fetch('selector') == 'pci'
-        PciPlacement.new(unit: unit, slot: pci_slot(device, key: key), device: "#{model}-pci-non-transitional#{properties}")
+        raise Error, "a plan attaches one disk on PCI, the #{key} unit's one function" unless index.zero?
+
+        PciPlacement.new(unit: unit, slot: pci_slot(device, key: key), device: ["#{model}-pci-non-transitional", *properties].join(','))
       else
-        Placement.new(unit: unit, bus: transport_bus(device) - index, device: "#{model}-device#{properties}")
+        Placement.new(unit: unit, bus: transport_bus(device) - index, device: ["#{model}-device", *properties].join(','))
       end
     end
 
@@ -625,12 +657,12 @@ module Erx
       slot
     end
 
-    # The display's three devices, all in the display unit, by the role the harness gives
+    # The display's three devices, all in the display's unit key, by the role the harness gives
     # each: the unit's gpu device, and of its two input devices the keyboard at the higher
     # address and the tablet below it.
-    def display_placements(platform)
-      keyboard, tablet = unit_devices(platform, 'display', role: 'input', count: 2)
-      gpu = unit_devices(platform, 'display', role: 'gpu', count: 1).first
+    def display_placements(platform, key:)
+      keyboard, tablet = unit_devices(platform, key, role: 'input', count: 2)
+      gpu = unit_devices(platform, key, role: 'gpu', count: 1).first
       [['virtio-gpu-device', gpu], ['virtio-keyboard-device', keyboard], ['virtio-tablet-device', tablet]].map do |device, held|
         Placement.new(unit: 'display', bus: transport_bus(held), device: device)
       end
@@ -650,14 +682,14 @@ module Erx
 
     # The virtio-mmio-bus number of the transport whose register window is device's.
     def transport_bus(device) = (device.fetch('base') - VIRTIO_MMIO_BASE) / VIRTIO_MMIO_STRIDE
-    private_class_method :unit_placement, :pci_slot, :display_placements, :transport_bus
+    private_class_method :units_placed, :unit_placement, :pci_slot, :display_placements, :transport_bus
 
     # One -device for each placement, pinned to its virtio-mmio bus or its PCI slot.
     def device_arguments(devices)
       devices.flat_map do |placement|
         case placement
         in Placement then ['-device', "#{placement.device},bus=virtio-mmio-bus.#{placement.bus}"]
-        in PciPlacement then ['-device', "#{placement.device},addr=#{placement.slot}"]
+        in PciPlacement then ['-device', "#{placement.device},addr=#{pci_address(placement.slot)}"]
         end
       end
     end
@@ -674,6 +706,14 @@ module Erx
         format('0x%08x (%s)', VIRTIO_MMIO_BASE + (page * REGISTER_PAGE), held.map(&:unit).uniq.join(', '))
       end
       raise Error, "transports of different units share a register page: #{pages.join('; ')}"
+    end
+
+    # QEMU attaches one function at a slot of the host bridge's bus 0: raises when a
+    # virtio device's PCI place and pcie's functions (Pcie) name one slot twice.
+    def check_slots(devices, pcie)
+      slots = [*devices.grep(PciPlacement).map(&:slot), *pcie&.functions&.keys]
+      taken = slots.tally.select { |_slot, count| count > 1 }.keys
+      raise Error, "PCI functions share slot #{taken.sort.join(', ')} of the host bridge's bus 0" unless taken.empty?
     end
 
     # The second serial line, after the console's, which QEMU virt places at
@@ -980,7 +1020,7 @@ module Erx
     # during the boot raises QemuRemote::Unreachable.
     def run(platform:, accel:, image:, cpus: 1, memory_mib: QemuPlan.memory_of(platform), checkpoints: nil, initrd: nil, machine_end: false, directory: nil, command_line: nil,
             dtb: nil, disks: [], link: nil, link_seconds: 0, hostlink: nil, nic: nil, remote: nil, stub: nil, firmware: nil, display: nil,
-            pcie: nil, line: nil, virtualization: false, bios: nil, virtio_pci: false)
+            pcie: nil, line: nil, virtualization: false, bios: nil, manifest: nil)
       # Every input of this run by its parameter's name, from this class's own signature,
       # read before the body reassigns any.
       inputs = Qemu.instance_method(:run).parameters.to_h { |_, name| [name, binding.local_variable_get(name)] }
@@ -1007,7 +1047,7 @@ module Erx
                                                  directory: directory)
       remote_boot = remote_run&.boot
       plan = { platform: platform, accel: accel, cpus: cpus, memory_mib: memory_mib, program: remote_boot ? remote.program : @program,
-               command_line: command_line, virtualization: virtualization, virtio_pci: virtio_pci }
+               command_line: command_line, virtualization: virtualization, manifest: manifest }
       argv = if remote_boot
                QemuPlan.argv(**plan, image: remote_boot.path('image'), serial: remote_boot.serial, serial_input: remote_boot.keyboard,
                                      initrd: initrd && remote_boot.path('initrd'), dtb: dtb && remote_boot.path('dtb'), hostlink: hostlink)
@@ -1096,7 +1136,7 @@ module Erx
     DETERMINED_INPUTS = {
       platform: :any, accel: :any, image: :any, cpus: :any, memory_mib: :any, checkpoints: :any, initrd: :any,
       machine_end: :any, directory: :any, command_line: :any, dtb: :any, link_seconds: :any, remote: :any, stub: :any,
-      virtualization: :any, virtio_pci: :any,
+      virtualization: :any, manifest: :any,
       hostlink: [QemuPlan::NO_HOSTLINK]
     }.freeze
 

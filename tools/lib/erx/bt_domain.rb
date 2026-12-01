@@ -6,7 +6,6 @@
 require 'json'
 require 'socket'
 require_relative 'abi'
-require_relative 'boot_record'
 require_relative 'bt_pair_peer'
 require_relative 'bumble'
 require_relative 'display_domain'
@@ -923,18 +922,13 @@ module Erx
       def medium_boot(directory, fiasco, manifest:, apps:)
         built, written = production(fiasco).build_medium(directory: File.join(directory, 'image'), manifest_source: manifest,
                                                          apps: apps)
-        medium = written.fresh(directory: directory)
-        choice = BootRecord.read(medium)
-        image = BootRecord.extract(medium, choice, output: File.join(directory, 'slot.boot'))
-        disks = [QemuPlan::Disk.new(path: medium)].freeze
-        tree = MediumBoot.firmware_tree(runner: @runner, qemu: @qemu, machine: @machine, image: image, disks: disks,
-                                        choice: choice, cpus: CELL_CPUS, directory: directory)
+        slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: CELL_CPUS, directory: directory)
         boot = File.join(directory, 'boot')
         points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: MediumBoot::Run::WATCHDOG, cpus: CELL_CPUS,
                                                          manifest_source: manifest, memory_mib: @machine.memory_mib)
         served(directory, yield(points, Qemu.serial_log(boot))) do |checkpoints, line|
-          qemu.run(platform: @machine.platform, accel: QemuCells::LOCAL_ACCELERATOR, cpus: CELL_CPUS, image: image,
-                   memory_mib: @machine.memory_mib, directory: boot, dtb: tree, disks: disks, line: line,
+          qemu.run(platform: @machine.platform, accel: QemuCells::LOCAL_ACCELERATOR, cpus: CELL_CPUS, image: slot.image,
+                   memory_mib: @machine.memory_mib, directory: boot, dtb: slot.tree, disks: slot.disks, line: line,
                    checkpoints: checkpoints)
         end
       end

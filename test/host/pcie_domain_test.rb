@@ -42,8 +42,58 @@ class PcieDomainTest < Minitest::Test
   # The plan attaches each function at its slot of the host bridge's bus, with QMP.
   def test_pcie_functions_are_attached_at_their_slots_with_qmp
     argv = plan(pcie: PCIE.new(qmp_socket: @socket, functions: { 2 => 'qemu-xhci' }))
-    assert_equal plan, argv - ['-device', 'qemu-xhci,addr=2,id=pcie2', '-qmp', "unix:#{@socket},server=on,wait=off"]
-    assert_includes argv.each_cons(2).to_a, ['-device', 'qemu-xhci,addr=2,id=pcie2']
+    assert_equal plan, argv - ['-device', 'qemu-xhci,addr=02.0,id=pcie2', '-qmp', "unix:#{@socket},server=on,wait=off"]
+    assert_includes argv.each_cons(2).to_a, ['-device', 'qemu-xhci,addr=02.0,id=pcie2']
+  end
+
+  def devices(argv) = argv.each_cons(2).select { |flag, _| flag == '-device' }.map(&:last)
+
+  def virtio(**options) = plan(disks: [Erx::QemuPlan::Disk.new(path: '/m')], nic: Erx::QemuPlan::UserNet.new(restricted: true),
+                               line: Erx::QemuPlan::Line.new, **options)
+
+  # The image's manifest gives each virtio device its place, and the plan attaches it
+  # there (docs/design-virtio-pci.md, "The QEMU suites"): the suite's manifest moves the
+  # block, network and line units to the record's PCI units, so the three are
+  # non-transitional virtio-pci functions at those units' slots and none is on a
+  # virtio-mmio transport. Without a manifest, or for a unit it leaves in place, the
+  # device is on its virtio-mmio transport.
+  def test_the_suite_s_manifest_places_block_net_and_line_at_the_record_s_pci_slots
+    argv = virtio(manifest: Erx::PcieDomain.manifest_source(ROOT, platform: PLATFORM))
+    assert_equal ['virtio-blk-pci-non-transitional,drive=disk0,addr=03.0', 'virtio-net-pci-non-transitional,netdev=nic_user,addr=04.0',
+                  'virtio-serial-pci-non-transitional,id=line_serial,addr=05.0', 'virtconsole,chardev=line,bus=line_serial.0,nr=0'],
+                 devices(argv)
+    refute(argv.any? { |argument| argument.include?('virtio-mmio') })
+    assert_match(/\Avirtio-blk-device,drive=disk0,bus=virtio-mmio-bus\.[0-9]+\z/, devices(virtio).first)
+    block_only = Erx::Manifest::Edit.moved_unit(PLATFORM.manifest_source(ROOT), 'block', to: 'block-pci', units: PLATFORM.record.fetch('units'))
+    placed = devices(virtio(manifest: block_only))
+    assert_equal 'virtio-blk-pci-non-transitional,drive=disk0,addr=03.0', placed.first
+    assert_match(/\Avirtio-net-device,netdev=nic_user,bus=virtio-mmio-bus\.[0-9]+\z/, placed[1])
+  end
+
+  # A PCI place is the record's slot, which addr= gives as QEMU reads it, hexadecimal
+  # slot.function (QEMU 11.1.3 puts addr=10 at slot 16): a slot moved to 16 in the record
+  # is addr=10.0. Refused: a function other than 0, a second disk for the one function,
+  # and a slot that a PCIe function of the plan also takes.
+  def test_a_pci_place_is_the_record_s_slot_in_hex_and_is_taken_once
+    manifest = Erx::PcieDomain.manifest_source(ROOT, platform: PLATFORM)
+    record = JSON.parse(JSON.generate(PLATFORM.record))
+    block = record.fetch('units').find { |unit| unit.fetch('key') == 'block-pci' }.fetch('devices').first
+    block['device'] = 16
+    placed = Erx::QemuPlan.argv(platform: Erx::Platform.new(name: PLATFORM.name, record: record), accel: 'hvf', image: 'image',
+                                serial: 'serial', manifest: manifest, disks: [Erx::QemuPlan::Disk.new(path: '/m')])
+    assert_includes placed, 'virtio-blk-pci-non-transitional,drive=disk0,addr=10.0'
+    block['function'] = 1
+    error = assert_raises(Erx::Error) do
+      Erx::QemuPlan.argv(platform: Erx::Platform.new(name: PLATFORM.name, record: record), accel: 'hvf', image: 'image',
+                         serial: 'serial', manifest: manifest, disks: [Erx::QemuPlan::Disk.new(path: '/m')])
+    end
+    assert_match(/block-pci unit's device is not function 0 of a slot of bus 0/, error.message)
+    error = assert_raises(Erx::Error) do
+      virtio(manifest: manifest, disks: [Erx::QemuPlan::Disk.new(path: '/m'), Erx::QemuPlan::Disk.new(path: '/n')])
+    end
+    assert_match(/one disk on PCI/, error.message)
+    error = assert_raises(Erx::Error) { virtio(manifest: manifest, pcie: PCIE.new(qmp_socket: @socket, functions: { 3 => 'qemu-xhci' })) }
+    assert_match(/share slot 3 /, error.message)
   end
 
   def test_a_slot_or_device_outside_the_allowed_and_a_display_beside_them_are_refused

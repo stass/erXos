@@ -323,29 +323,19 @@ class QemuTest < Minitest::Test
     assert_match(/share a register page: 0x0a000000 \(display, line\)/, error.message)
   end
 
-  # An image whose manifest gives the block, network and console devices as PCI functions
-  # (docs/design-virtio-pci.md, "Virtio-mmio beside it") has them attached, with their
-  # backends, as non-transitional virtio-pci functions at the slots of the platform record's
-  # PCI units, and on no virtio-mmio transport. The slot is the record's: one moved in the
-  # record moves the function.
-  def test_virtio_pci_places_block_net_and_line_at_the_records_pci_slots
-    nic = Erx::QemuPlan::UserNet.new(forward: Erx::QemuPlan::Forward.new(host: 5004, guest: 2222))
-    plan = lambda do |platform, disks: [DISK.new(path: '/m')]|
-      Erx::QemuPlan.argv(platform: platform, accel: 'hvf', image: 'image', serial: 'serial', virtio_pci: true,
-                         disks: disks, nic: nic, line: Erx::QemuPlan::Line.new(port: 5010))
-    end
-    devices = plan.call(PLATFORM).each_cons(2).select { |flag, _| flag == '-device' }.map(&:last)
-    assert_equal ['virtio-blk-pci-non-transitional,drive=disk0,addr=3', 'virtio-net-pci-non-transitional,netdev=nic_user,addr=4',
-                  'virtio-serial-pci-non-transitional,id=line_serial,addr=5', 'virtconsole,chardev=line,bus=line_serial.0,nr=0'], devices
-    record = JSON.parse(JSON.generate(PLATFORM.record))
-    record.fetch('units').find { |unit| unit.fetch('key') == 'block-pci' }.fetch('devices').first['device'] = 9
-    moved = Erx::Platform.new(name: PLATFORM.name, record: record)
-    assert_includes plan.call(moved), 'virtio-blk-pci-non-transitional,drive=disk0,addr=9'
-    record.fetch('units').find { |unit| unit.fetch('key') == 'block-pci' }.fetch('devices').first['function'] = 1
-    error = assert_raises(Erx::Error) { plan.call(Erx::Platform.new(name: PLATFORM.name, record: record)) }
-    assert_match(/block-pci unit's device is not function 0 of a slot of bus 0/, error.message)
-    error = assert_raises(Erx::Error) { plan.call(PLATFORM, disks: [DISK.new(path: '/m'), DISK.new(path: '/n')]) }
-    assert_match(/one disk on PCI/, error.message)
+  # A test's user network is restricted (QEMU's restrict=on), with a host forward only
+  # when it is given one, and a line with no port has QEMU's null chardev, which needs no
+  # peer on the host.
+  def test_a_restricted_user_network_and_a_line_with_no_peer
+    argv = Erx::QemuPlan.argv(platform: PLATFORM, accel: 'hvf', image: 'image', serial: 'serial',
+                              nic: Erx::QemuPlan::UserNet.new(restricted: true), line: Erx::QemuPlan::Line.new)
+    assert_includes argv.each_cons(2).to_a, ['-netdev', 'user,id=nic_user,restrict=on']
+    assert_includes argv.each_cons(2).to_a, ['-chardev', 'null,id=line']
+    refute(argv.any? { |argument| argument.include?('hostfwd') })
+    forwarded = Erx::QemuPlan::UserNet.new(forward: Erx::QemuPlan::Forward.new(host: 5004, guest: 2222), restricted: true)
+    assert_equal 'user,id=nic_user,restrict=on,hostfwd=tcp:127.0.0.1:5004-:2222', forwarded.netdev
+    assert_raises(Erx::Error) { Erx::QemuPlan::Line.new(port: 0) }
+    assert_raises(Erx::Error) { Erx::QemuPlan::UserNet.new(restricted: 'yes') }
   end
 
   def test_a_disk_path_that_could_change_what_qemu_opens_is_refused

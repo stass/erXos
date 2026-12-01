@@ -367,7 +367,7 @@ class UsbBootTest < Minitest::Test
   def test_the_devices_plan_puts_the_second_keyboard_behind_the_hub
     plan = Erx::QemuPlan::Pcie.new(qmp_socket: @socket, functions: { 1 => 'qemu-xhci' }, usb: Erx::UsbBoot::DEVICE_PLUGS)
     devices = plan.arguments.each_slice(2).filter_map { |flag, value| value if flag == '-device' }
-    assert_equal ['qemu-xhci,addr=1,id=pcie1', 'usb-kbd,bus=pcie1.0,port=1,id=usbkbd0', 'usb-tablet,bus=pcie1.0,port=2,id=usbtablet0',
+    assert_equal ['qemu-xhci,addr=01.0,id=pcie1', 'usb-kbd,bus=pcie1.0,port=1,id=usbkbd0', 'usb-tablet,bus=pcie1.0,port=2,id=usbtablet0',
                   'usb-hub,bus=pcie1.0,port=3,id=usbhub0', 'usb-kbd,bus=pcie1.0,port=3.1,id=usbkbd1'], devices
     assert_equal({ 'driver' => 'usb-kbd', 'bus' => BUS, 'port' => '3.1', 'id' => 'usbkbd2' }, Erx::UsbBoot::DEVICE_REPLUGGED.properties(BUS))
     assert_raises(Erx::Error) { Erx::QemuPlan::UsbDevice.new(model: 'usb-mouse', id: 'm', port: '1') }

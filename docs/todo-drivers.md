@@ -891,6 +891,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   0.2, once `tools/erx bench boot` or a medium boot measures the time to `/data` before and after, since the storage
   domain then waits for the PCIe report at every boot; the `block_device` and `net_device` suites then run over
   virtio-pci with one website-manifest cell each, as the design's "The QEMU suites" says.
+* [Medium] virtio-pci, the `pcie` suite's unbuilt cases ([design-virtio-pci.md](design-virtio-pci.md#the-qemu-suites);
+  `tools/lib/erx/pcie_domain.rb`): the suite attaches the block, network and console functions and checks a file
+  of the data volume written and read back (block over PCI, without its seeded fault) and the network domain's
+  DHCP lease over `virtio-net-pci` (no design row of its own). Still unbuilt: report (each virtio function's four
+  regions inside its BARs, and the log of which BARs hold them); MSI delivery (each driver's line delivered, the
+  first completion after `master` within the deadline); link change (QMP's link down and up reaching the network
+  driver as link events); console (the line's bytes both ways over `virtio-serial-pci`: the suite's line unit is
+  held by the system domain, as the Bluetooth suite places it, where the design gives the console to the domain
+  that drives its kind, and QEMU's end of the line is a null chardev, since no case drives it); restart (the
+  PCIe domain killed during the block driver's reads); and driver restart (the block driver killed, its
+  restart's `open` lowering bus mastering). Each lands with the seeded failure the design's table names.
 * [Low] DMA check and device NIF, simplicity pass (CLAUDE.md, "Checks stay few and earn their place"): the DMA
   check is past the 1,000-line mark (`erx_device_ledger.c`, `erx_device_sequencer.c`, `erx_device_rules.c` and
   their headers, about 3,600 lines), and `otp/erts/emulator/nifs/erxos/erx_device.c` (about 3,250 lines) holds the

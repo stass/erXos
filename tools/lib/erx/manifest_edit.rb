@@ -215,7 +215,7 @@ module Erx
           %w[window image].include?(each.kind) && each.string('device') == from.first
         end
         moved = on_device.reduce(placed) { |current, each| replaced(current, each, with_field(each, 'device', quoted.call(onto.first))) }
-        growth = target.fetch('devices').sum { |device| device.fetch('dma_memory') } - unit_dma(record, units)
+        growth = platform_dma(target) - unit_dma(record, units)
         Frontend.render(grown(moved, { %w[machine root_memory] => growth }))
       end
 
@@ -342,10 +342,13 @@ module Erx
       end
 
       # The DMA memory of the platform unit unit is placed on, in bytes.
-      def unit_dma(unit, units)
-        platform_unit(unit, units).fetch('devices').sum do |device|
+      def unit_dma(unit, units) = platform_dma(platform_unit(unit, units))
+
+      # The DMA memory of the devices of platform_unit, a unit of the platform's record.
+      def platform_dma(platform_unit)
+        platform_unit.fetch('devices').sum do |device|
           bytes = device['dma_memory']
-          raise Error, "the platform unit #{unit.string('placement')}'s device has no whole dma_memory" unless bytes.is_a?(Integer) && !bytes.negative?
+          raise Error, "the platform unit #{platform_unit['key']}'s device has no whole dma_memory" unless bytes.is_a?(Integer) && !bytes.negative?
 
           bytes
         end
@@ -385,7 +388,7 @@ module Erx
         end
       end
       private_class_method :changed, :with_field, :replaced, :removed, :named, :defined_by, :with_unused_definitions,
-                           :reference_of, :names?, :unit_dma, :platform_unit, :placed_unit?, :windows_on,
+                           :reference_of, :names?, :unit_dma, :platform_dma, :platform_unit, :placed_unit?, :windows_on,
                            :drive_holders, :device_names
     end
   end

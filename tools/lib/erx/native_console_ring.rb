@@ -130,17 +130,12 @@ module Erx
       end
 
       def boot(built, written, directory)
-        medium = written.fresh(directory: directory)
-        choice = BootRecord.read(medium)
-        image = BootRecord.extract(medium, choice, output: File.join(directory, 'slot.boot'))
-        disks = [QemuPlan::Disk.new(path: medium)]
-        tree = MediumBoot.firmware_tree(runner: @runner, qemu: @qemu, machine: @machine, image: image, disks: disks,
-                                        choice: choice, cpus: 1, directory: directory)
+        slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: 1, directory: directory)
         boot_directory = File.join(directory, 'boot')
         Qemu.new(root: @root, runner: @runner, program: @qemu)
-            .run(platform: @machine.platform, accel: 'hvf', cpus: 1, image: image, memory_mib: @machine.memory_mib,
-                 directory: boot_directory, dtb: tree, disks: disks, machine_end: true,
-                 checkpoints: checkpoints(built, choice, serial: File.join(boot_directory, 'serial.log')))
+            .run(platform: @machine.platform, accel: 'hvf', cpus: 1, image: slot.image, memory_mib: @machine.memory_mib,
+                 directory: boot_directory, dtb: slot.tree, disks: slot.disks, machine_end: true,
+                 checkpoints: checkpoints(built, slot.choice, serial: File.join(boot_directory, 'serial.log')))
             .fetch('serial_log')
       end
 

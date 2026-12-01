@@ -622,18 +622,14 @@ module Erx
         apps = ImageApps.plan(packages, enable: packages.map(&:name), signers: [], local: false)
         built, written = production.build_medium(directory: File.join(directory, 'image'), manifest_source: manifest, apps: apps,
                                                  kind: kind)
-        medium = written.fresh(directory: directory)
-        choice = BootRecord.read(medium)
-        image = BootRecord.extract(medium, choice, output: File.join(directory, 'slot.boot'))
         socket = File.join(directory, 'qmp.sock')
         display = QemuPlan::Display.new(qmp_socket: socket)
-        disks = [QemuPlan::Disk.new(path: medium)]
-        tree = MediumBoot.firmware_tree(runner: @runner, qemu: @qemu, machine: @machine, image: image, disks: disks,
-                                        display: display, choice: choice, cpus: CPUS, directory: directory)
+        slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: CPUS, directory: directory,
+                                        display: display)
         Qemu.new(root: @root, runner: @runner, program: @qemu)
-            .run(platform: @machine.platform, accel: 'hvf', cpus: CPUS, image: image, memory_mib: @machine.memory_mib,
-                 directory: File.join(directory, 'boot'), display: display, dtb: tree, disks: disks, nic: nic,
-                 checkpoints: checkpoints(built, choice, manifest: manifest) { |shell| points.call(shell, File.join(directory, 'boot', 'serial.log'), socket, directory) })
+            .run(platform: @machine.platform, accel: 'hvf', cpus: CPUS, image: slot.image, memory_mib: @machine.memory_mib,
+                 directory: File.join(directory, 'boot'), display: display, dtb: slot.tree, disks: slot.disks, nic: nic,
+                 checkpoints: checkpoints(built, slot.choice, manifest: manifest) { |shell| points.call(shell, File.join(directory, 'boot', 'serial.log'), socket, directory) })
       end
 
       # The production checkpoints of manifest, a test image's when built is one, with the

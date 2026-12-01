@@ -522,21 +522,42 @@ module Erx
     end
 
     # QEMU's own tree for a boot of machine with cpus, disks and display (a
-    # QemuPlan::Display or nil), the disks on PCI with virtio_pci (QemuPlan.argv), dumped by
-    # qemu with those devices so it lists what the boot attaches, with the firmware's /chosen properties for the slot parser's choice
+    # QemuPlan::Display or nil), each device where the image's manifest places it
+    # (QemuPlan.argv), dumped by qemu with those devices so it lists what the boot
+    # attaches, with the firmware's /chosen properties for the slot parser's choice
     # (chosen_source) added; written in directory, whose path it answers.
-    def firmware_tree(runner:, qemu:, machine:, image:, disks:, choice:, cpus:, directory:, display: nil, virtio_pci: false)
+    def firmware_tree(runner:, qemu:, machine:, image:, disks:, choice:, cpus:, directory:, display: nil, manifest: nil)
       stock = File.join(directory, 'virt.dtb')
       tree = File.join(directory, 'firmware.dtb')
       source = File.join(directory, 'firmware.dts')
       argv = QemuPlan.argv(platform: machine.platform, accel: 'hvf', image: image, serial: '/dev/null', cpus: cpus,
-                           memory_mib: machine.memory_mib, program: qemu, disks: disks, display: display, virtio_pci: virtio_pci)
+                           memory_mib: machine.memory_mib, program: qemu, disks: disks, display: display, manifest: manifest)
       at = argv.index('-machine') + 1
       runner.run([*argv[0...at], "#{argv[at]},dumpdtb=#{stock}", *argv[(at + 1)..]], name: 'qemu-dumpdtb-firmware', deadline: 30)
       listing = File.read(runner.run(['dtc', '-q', '-I', 'dtb', '-O', 'dts', stock], name: 'dtc-firmware', deadline: 30).fetch('log'))
       File.write(source, listing + chosen_source(choice))
       runner.run(['dtc', '-q', '-I', 'dts', '-O', 'dtb', '-o', tree, source], name: 'dtc-firmware-tree', deadline: 30)
       tree
+    end
+
+    # A boot of a release medium as the firmware starts it (slot): disks, the medium as the
+    # boot's one disk; choice, the slot its boot record chooses (BootRecord.read); image,
+    # that slot's file; and tree, QEMU's tree with the firmware's /chosen (firmware_tree).
+    Slot = Data.define(:disks, :choice, :image, :tree)
+
+    # The Slot of a fresh copy of written's medium (ProductionImage#build_medium) in
+    # directory, for a boot of machine with cpus, display and the image's manifest as
+    # firmware_tree takes them. Raises when the slot chosen is not built's packed image.
+    def slot(written, built:, runner:, qemu:, machine:, cpus:, directory:, display: nil, manifest: nil)
+      medium = written.fresh(directory: directory)
+      choice = BootRecord.read(medium)
+      image = BootRecord.extract(medium, choice, output: File.join(directory, 'slot.boot'))
+      raise Error, 'the slot parser chose a file that is not the packed image' unless FileUtils.compare_file(image, built.single)
+
+      disks = [QemuPlan::Disk.new(path: medium)].freeze
+      tree = firmware_tree(runner: runner, qemu: qemu, machine: machine, image: image, disks: disks, choice: choice, cpus: cpus,
+                           directory: directory, display: display, manifest: manifest)
+      Slot.new(disks: disks, choice: choice, image: image, tree: tree)
     end
 
     # Boots the production image from its release medium to the shell under HVF.
@@ -609,22 +630,12 @@ module Erx
       # its boot/, with the checkpoints the block makes of the production ones and the
       # slot chosen; answers Qemu#run's report.
       def boot(count, built, written, directory)
-        medium = written.fresh(directory: directory)
-        choice = BootRecord.read(medium)
-        image = BootRecord.extract(medium, choice, output: File.join(directory, 'slot.boot'))
-        raise Error, 'the slot parser chose a file that is not the packed image' unless FileUtils.compare_file(image, built.single)
-
-        disks = [QemuPlan::Disk.new(path: medium)]
+        slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: count, directory: directory)
         points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: WATCHDOG, cpus: count, manifest_source: @manifest,
                                                   memory_mib: @machine.memory_mib)
         Qemu.new(root: @root, runner: @runner, program: @qemu)
-            .run(platform: @machine.platform, accel: 'hvf', cpus: count, image: image, memory_mib: @machine.memory_mib, directory: File.join(directory, 'boot'),
-                 checkpoints: yield(points, choice), dtb: firmware_tree(count, image, disks, choice, directory), disks: disks)
-      end
-
-      def firmware_tree(count, image, disks, choice, directory)
-        MediumBoot.firmware_tree(runner: @runner, qemu: @qemu, machine: @machine, image: image, disks: disks, choice: choice,
-                                 cpus: count, directory: directory)
+            .run(platform: @machine.platform, accel: 'hvf', cpus: count, image: slot.image, memory_mib: @machine.memory_mib, directory: File.join(directory, 'boot'),
+                 checkpoints: yield(points, slot.choice), dtb: slot.tree, disks: slot.disks)
       end
     end
 
