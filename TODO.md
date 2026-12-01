@@ -213,9 +213,16 @@ document's "residual risks accepted" paragraph.
   and `tools/erx bench app-start`'s `runtime jit` package.
   `tools/fuzz/dom_core_fuzz.c` never reaches `erx_dom_plan_app_session`.
 * [Medium] Deterministic mode's interpreter rule (docs/design-runtime.md, "BeamAsm"): no
-  substitution of the interpreter image under `erx.det=1` was found in `liberx/`,
-  `erlang/apps/` or ERTS's erxos layer. Once built, a `runtime jit` session under
-  `erx.det=1` answers `emu`, with a plain space and the interpreter's shared-code decision.
+  substitution of the interpreter image under `erx.det=1` exists in `liberx/`,
+  `erlang/apps/` or ERTS's erxos layer, and it is no one-line change: the domain
+  planner (`liberx/system/dom_core.c`) sets `spec->runtime` in four constructors (configured,
+  partial boot, session, app session) and decides `ERX_SPACE_JIT` from that image alone in
+  `dom_check_files`; it never sees `ERX_BOOT_DET`, which only `erx_dom_lib_t.system_flags`
+  holds; and a configured row naming `@artifact.jit` carries no interpreter entry to swap
+  in, so the view needs the image's `emu` entry (as the apps row carries `jit_runtime`) and
+  the plan the flag. Once built, a `runtime jit` session and a BeamAsm configured domain
+  under `erx.det=1` answer `emu`, with a plain space and the interpreter's shared-code
+  decision.
 * [High] Soak (tools/lib/erx/soak.rb, tools/lib/erx/soak_judge.rb, docs/design-platforms.md "The
   soak"): the judge, the record, the rounds, `tools/erx soak judge` and `tools/erx soak qemu` exist,
   and the 20-minute QEMU soak (120 rounds, HVF, 1 CPU) passes. Still to build: `tools/erx soak board`, which
