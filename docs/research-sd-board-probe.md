@@ -82,8 +82,8 @@ unverified.
   divider 2, so 100 MHz / (2 x 2) = 25 MHz; timeout field 14 (`0xE`); the
   driver's interrupt set enabled.
 * **The data timeout `0xE` gives:** 2^27 periods of a 50 kHz clock, which is
-  2,684 s. Whether the clock really runs at 50 kHz was not measured: the
-  deliberate data timeout the design names was not provoked.
+  2,684 s by the word. The clock does not run at 50 kHz: see the second run
+  below.
 
 ## What the card reports
 
@@ -122,15 +122,70 @@ unverified.
 | 25 MHz with and without the 6 us spacing, verifying written blocks | writes; no free range |
 | a restart in the middle of a write | writes; no free range |
 | one unit's erase timed | writes; no free range |
-| the Performance Enhancement register set before CMD0 | needs a CMD48 before the start, not built |
+| the Performance Enhancement register set before CMD0 | not built: after a reboot without a power cut the card is still selected at the previous system's address and bus width, which the start does not know, so reading it before CMD0 needs a deselect, a new address and a width agreed outside the driver's plans |
 | CMD8 with an unsupported supply, command inhibit before and after the CMD reset | needs commands outside the driver's plans, not built |
-| the timed slow read at 400 kHz | not built |
-| a deliberate data timeout, timed | not built |
 | the Maximum Current Capabilities word (`0x48`) | not in the SVD |
 | card detect following removal and insertion | needs the card moved by hand |
 | anything else answering inside EMMC2's 4 KiB page | the record's window is 256 bytes |
 | high speed: the CMD6 check status, the 50 MHz divider, blocks at 50 MHz | not built |
 | the firmware's clock rates and expander calls | the storage domain holds no mailbox |
+
+## The second run: the deliberate data timeout and the slow read
+
+* **Date:** 2026-11-30, the same board, card and host as the first run, two
+  netboots in a row, each after `reboot` on the console with no power cut,
+  then a third reboot that fell through to the card (the HTTP server
+  stopped), whose start logged the card's cache `on` again.
+* **Builds:** branch `sd-probe` at `09789ba84` (run 2a) and `8ba36c584`
+  (run 2b), each `tools/erx pack --platform raspi4b --medium` with
+  `-erx_blk sd_probe true` added to the storage domain's start arguments
+  for that build only (not committed).
+* **Raw logs:** `~/erxos-history/sd-board-probe-2026-11-30-timeout/`,
+  `console-run1.log` (2a) and `console-run2.log` (2b).
+* **Sources read:** SD Host Controller Simplified Specification 4.20
+  (SHA-256 `e430d1d149696580274f876d1cc0624bc9b9dffc4e5a62cd76f1f658f3e6667d`) and Physical Layer Simplified Specification
+  9.10 (SHA-256 `ee86b20ec02b30797f14ceaf9f760feadb321de12cceb278b917aab7a65380e3`), the copies in `~/Downloads/sdcard`.
+* **Method, and why it cannot write the card.** At the end of the start,
+  before any request, the device process sets the data timeout counter
+  (Host Controller 2.2.16, p.73: counter C gives 2^(13 + C) periods of the
+  timeout clock) and issues CMD13, SEND_STATUS, with Data Present Select
+  set and the direction read, one 512-byte block
+  (`erx_blk_write:sd_probe_timeout_plan/1`). CMD13 is an addressed command
+  with no data (Physical Layer 4.7.4, p.103), so the card answers its
+  status and sends no block; the controller waits for one and raises Data
+  Timeout Error, its fourth condition, a read data timeout (Host Controller
+  2.2.19, p.84). The direction is read (2.2.5, p.42), so the controller
+  never drives the data lines, and no command that writes is issued. After
+  each, the data line is reset (3.10.1, p.184) and a plain CMD13 asks the
+  card's status. The slow read is 32 CMD17 reads of sectors 0 to 31 at the
+  400 kHz identification clock (divisor 250 of the base clock) and again
+  at 25 MHz (divisor 4), on the 4-bit bus the start set, not the 1-bit bus
+  the design names, which would need an ACMD6 outside the plans; the
+  difference of the two times is 32 x 1,138 clocks x (250 - 4) / base.
+  Then the start's clock, and with it the counter `0xE`, is set again.
+* **Run 2a:** with a 1 s wait, no data timeout came at counters 0, 1 or 2
+  (each wait ended at its 1 s deadline, 1,000,948 to 1,001,432 us); the
+  status after each was R1 `0x900`, the transfer state, ready for data.
+* **Run 2b:** with a 20 s wait:
+
+  | Counter | Periods | Data timeout after | Timeout clock it implies |
+  |---|---|---|---|
+  | 0 | 2^13 | 8,192,063 us | 999.99 Hz |
+  | 1 | 2^14 | 16,383,778 us | 1,000.0 Hz |
+
+  The difference of the two, 8,191,715 us for 2^13 periods, gives
+  1,000.04 Hz with the fixed time of the issue and the interrupt removed.
+  The status after each was R1 `0x900` again, and the driver then served
+  the boot as usual (the first run's timed read and free-range lines
+  repeated). **The timeout clock runs at 1 kHz, 50 times slower than the
+  capabilities word's 50 kHz**, and `0xE` gives 2^27 ms, about 134,218 s
+  (37 hours). The 1 kHz is measured at a 25 MHz card clock only.
+* **Slow read:** 32 blocks took 101,703 us at divisor 250 and 12,177 us at
+  divisor 4 (2a), and 101,658 us and 12,358 us (2b), reading the same
+  bytes at both clocks each time; the base clock they imply is
+  100,064,070 Hz and 100,317,312 Hz. The clocks the model leaves out (the
+  response delay, the card's access) make that figure a little low if
+  anything, so **the base clock is 100 MHz**, as the capabilities word says.
 
 ## Against design-storage.md
 
@@ -149,3 +204,24 @@ unverified.
   `0xc0000000`. The two other questions of the open ADMA2 decision, whether
   the controller fetches the table at the address write and how it reports
   a length mismatch, need a trial this run did not make.
+
+* From the second run, "The data model" (~466-480), the start sequence's
+  step 3 and "The board probe" (~1881): the timeout clock runs at 1 kHz,
+  not the 50 kHz the capabilities word names, so `0xE` gives 2^27 ms, about
+  37 hours, and the controller bounds no busy period the driver meets.
+  The design's statement that the capabilities word makes the counter
+  right does not hold on this board, and its check of `0xE` against
+  500 ms and 18 s fails high. At 1 kHz the counter's smallest value, `0x0`,
+  gives 8.19 s, and each step doubles it (16.4 s, 32.8 s): `0x0` is the
+  only value above the 1 s cache flush bound and below 18 s, and there is
+  no value between 1 s and 8 s. The fix this record suggests, for the
+  design to decide: the platform record's SD entry carries the measured
+  timeout clock (1 kHz), as the design already lets it carry `clock` for
+  the base clock, and the driver sets the smallest counter whose
+  interval exceeds the longest busy it may meet (1 s), which is `0x0` on
+  this board. Whether the rate follows the card clock was not measured
+  (both deliberate timeouts ran at 25 MHz); one timed timeout at 400 kHz
+  would settle it before the fact goes into the record.
+* "The controller's clock" and the base clock: the timed slow read gives
+  100 MHz, as the capabilities word says, so the platform record needs no
+  `clock` for the SD unit.
