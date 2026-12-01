@@ -35,12 +35,12 @@ class ErxBlkSdTest < Minitest::Test
 
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
-FAULTS = [
+  FAULTS = [
     # The board probe's free range: the first entry's end in place of the furthest one's,
     # which would put the range inside the extended partition.
     Fault.new(name: 'free range after the first entry', source: PROBE,
-              from: 'after_last(lists:max([Start + Count || {Start, Count} <- Used]), Sectors)',
-              to: 'after_last(hd([Start + Count || {Start, Count} <- Used]), Sectors)',
+              from: 'after_last(max(Floor, lists:max([Start + Count || {Start, Count} <- Used])), Sectors)',
+              to: 'after_last(max(Floor, hd([Start + Count || {Start, Count} <- Used])), Sectors)',
               cases: 'erx_blk_sd_probe_tests'),
     Fault.new(name: 'CMD8 timeout refused', source: CARD,
               from: "    cmd8_answer(S, timeout);\n", to: "    refuse(S, timeout);\n",

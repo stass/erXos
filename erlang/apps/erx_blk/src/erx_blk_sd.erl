@@ -110,8 +110,11 @@ init(Spec) ->
             #{addressing := Addressing, sectors := Sectors, cache := Cache} = State#state.card,
             log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, cache ~s",
                 [capacity_name(Addressing), Sectors, State#state.clock, Cache]),
-            ok = probe(fun() -> erx_blk_sd_probe:registers(State#state.dev, started) end),
-            ok = probe(fun() -> _ = spawn(erx_blk_sd_probe, after_start, []), ok end),
+            ok = probe(fun() ->
+                               ok = erx_blk_sd_probe:registers(State#state.dev, started),
+                               _ = spawn(erx_blk_sd_probe, after_start, []),
+                               ok
+                       end),
             {ok, State};
         {error, Reason} ->
             log("the SD card is not driven: ~0P", [Reason, ?DEPTH]),
@@ -159,11 +162,14 @@ cache_option() ->
     application:get_env(erx_blk, sd_cache, false) =:= true.
 
 %% The board probe's read-only steps (erx_blk_sd_probe), run only when erx_blk's sd_probe
-%% setting, which no checked-in manifest gives, turns it on.
+%% setting, which no checked-in manifest gives, turns it on. A step that fails is one line
+%% and the start goes on, so the probe never stops the driver.
 probe(Step) ->
     case erx_blk_sd_probe:enabled() of
-        true -> Step();
-        false -> ok
+        true ->
+            try Step() catch Class:_ -> log("the board probe's step stopped: ~p", [Class]) end;
+        false ->
+            ok
     end.
 
 %% A card still programming holds DAT0 low, and the CMD0 ahead would end its programming;

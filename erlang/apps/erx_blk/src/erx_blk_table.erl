@@ -64,7 +64,7 @@
 -module(erx_blk_table).
 
 -export([records/0, minimum_sectors/0, check_capacity/1, admit/2, grow/2, place/3]).
--export([booted/1, system_partition/1, read_only/1]).
+-export([booted/1, system_partition/1, read_only/1, grown_end/1]).
 -export([fresh_place/0, flags/1, block_zero/1, fresh/2, fresh_sector/1, place_write/3]).
 -export_type([role/0, window/0, slot/0, record_name/0, reason/0, fresh/0]).
 
