@@ -5761,7 +5761,7 @@ draws attaches as [Graphics hardware](#graphics-hardware) says.
 | --- | --- | --- | --- |
 | Plan 9's `libmemdraw`, from 9front | the per-byte pixel primitives of `erx_memdraw`; its image(6) loader `cloadmemimage` is linked into no release, since the `Y` decoder is the Erlang `erx_draw_image` | MIT (9front's `lib/legal/NOTICE`, whose exceptions cover only fonts) | permanent; imported as erXos's code into `display/libmemdraw`, whose `ORIGIN.md` records the commit and lists its edits |
 | the 9front build: 9front's `libmemdraw` and the parts of its `libdraw` it links, unmodified | test tool: the oracle of the shapes' pixels, of every `erx_memdraw` operation against the code it was imported from, and through `cloadmemimage` of `erx_draw_image`'s decoding and of the C twin's framing of `Y` (Verification) | MIT | tool, never part of a shipped image; fetched at the commit the import's origin file records, verified against a pinned SHA-256, and built for the host out of tree by erXos's own compiler invocations against plan9port's `lib9`, which is already fetched for rc; 9front's mkfiles never run |
-| LVGL 9 | the native widget renderer for panels, the program `erx-lvgl` of the application's session | MIT; its built-in fonts are off, and its archive holds the theme's role fonts from the glyph step, Inter's glyphs, OFL-1.1 font data | stopgap, shipped in 0.2 under [its release contract](#lvgls-release-contract) and replaced by the Erlang renderer when the parity test and the panel's frame times admit it; a git submodule from erXos's fork pinned at a recorded commit, built out of tree as a native program, its display and input glue erXos's own |
+| LVGL 9 | the native widget renderer for panels, the program `erx-lvgl` of the application's session | MIT; its built-in fonts are off, and its archive holds the theme's role fonts from the glyph step, Inter's glyphs, OFL-1.1 font data | stopgap, shipped in 0.2, and under [its release contract](#lvgls-release-contract) from the first release build, and replaced by the Erlang renderer when the parity test and the panel's frame times admit it; a git submodule from erXos's fork pinned at a recorded commit, built out of tree as a native program, its display and input glue erXos's own |
 | fonts | the glyphs of `erx_term` and of the Erlang renderer, in a session's release, as Plan 9 subfonts, and of the menu, in the display's, as a generated module | plan9port's `fixed` fonts (public domain, converted from X.Org's `misc-fixed` BDF files) for the terminal, of which the 6x13 subfonts of U+0000, U+2000 and U+2500 are imported into `display/font/fixed` with an origin file; Inter 4.1 (OFL-1.1, font data only) for the theme's roles, rasterised at build through FreeType, a host build tool used under the FTL, into 8-bit subfonts and the menu's module ([design-desktop-programs.md](design-desktop-programs.md#type)) | permanent |
 | libvterm 0.3.3 | the differential oracle of `erx_vt` | MIT | test tool, never in an image and never linked into erXos; fetched at its pinned release and SHA-256 and built out of tree for the host with the harness `test/vt/vterm_dump.c` |
 | `vttest`, Thomas Dickey's | the source of the corpus's `vttest` recordings | MIT-style (X11), confirmed at the pin | test tool, never in an image; fetched at a pinned release and SHA-256, built out of tree for the host and run on a host pseudo-terminal |
@@ -5769,11 +5769,13 @@ draws attaches as [Graphics hardware](#graphics-hardware) says.
 
 ### LVGL's release contract
 
-0.2 ships LVGL as a stopgap renderer. Beyond what CLAUDE.md's rule for a stopgap promises, a
-release commits to this for every application, trusted or not, and no more; a gap that breaks
+LVGL is a stopgap renderer. Beyond what CLAUDE.md's rule for a stopgap promises, a release
+build commits to this for every application, trusted or not, and no more; a gap that breaks
 it blocks the release, and every other gap is a published downside. Each test is a case of
 [Verification and testing](#verification-and-testing) ("A kiosk"), with its seeded failure,
-except the fuzz budgets, which are the milestone gate's.
+except the fuzz budgets, which are the milestone gate's. 0.2, a development build, ships LVGL
+without this contract, which binds the first release build
+([plan.md](plan.md#the-first-release-build-on-fiasco)).
 
 | Commitment | What a release does | Test, and the seeded failure that proves it ran |
 | --- | --- | --- |

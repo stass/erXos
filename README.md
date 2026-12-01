@@ -104,9 +104,9 @@ than mirroring pixels. The [overview](docs/overview.md) tells the longer story.
   charged to a budget carved from its parent's. Delete the budget, and
   everything charged to it goes too, so ending a domain is one operation,
   and users get memory quotas and a CPU share without a container
-  runtime. On Fiasco budgets are not walls yet: 0.2 makes each domain's budget
-  a wall ([design-fiasco.md](docs/design-fiasco.md#memory-and-budgets),
-  [plan.md](docs/plan.md#02-the-first-release-on-fiasco)). Until then
+  runtime. On Fiasco budgets are not walls yet: the first release build makes each
+  domain's budget a wall ([design-fiasco.md](docs/design-fiasco.md#memory-and-budgets),
+  [plan.md](docs/plan.md#the-first-release-build-on-fiasco)). Until then
   the inspector reports a domain's budget as unsupported. *EROS*'s space banks are the model,
   with *Genode*'s quotas.
   ([budgets](docs/design-kernel.md#budgets),
@@ -257,8 +257,9 @@ preview, is published: the [website](https://stass.github.io/erXos/)
 offers its browser demo and its Raspberry Pi 4 card, a development
 build with the kiosk and its live quotes on the screen, SSH to `rc`, and
 Doom. The next milestone is
-[0.2, the first release](docs/plan.md#02-the-first-release-on-fiasco),
-on Fiasco. Every build is a development build and prints
+[0.2, the first release](docs/plan.md#02-the-first-release-a-development-build),
+a development build on Fiasco with USB, FAT32, Bluetooth LE and
+erXos's F2FS. Every build is a development build and prints
 `development build: trusted code only`. `tools/erx boot` builds an image
 and boots it in QEMU to the command shell:
 

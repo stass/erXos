@@ -1,6 +1,6 @@
 # erXos on Fiasco
 
-erXos's first release runs on Fiasco, with every user feature, and erXos's own kernel replaces it
+erXos's first releases run on Fiasco, the first release build with every user feature, and erXos's own kernel replaces it
 later behind the same interface. Fiasco, near stock, is imported under `fiasco/`, and
 `liberx/backend/fiasco` implements erXos's calls on it, in user mode. This backend is the current
 implementation behind an interface erXos owns: the generated C functions of
@@ -64,7 +64,8 @@ The policy:
 * Phase 1 brings the system up on a near-stock Fiasco, with the few patches
   this document lists: it boots, its file systems, services and shell work, and
   its user-facing features are built first. Phase 1 does not wait for erXos's
-  kernel; the first release, 0.2, ships on Fiasco.
+  kernel; the first release, 0.2, a development build, and the first release build
+  ship on Fiasco.
 * Fiasco's bugs and gaps are fixed, in the fork or in the backend, unless a fix
   would rebuild erXos's kernel design inside Fiasco.
 * What [track F of plan.md](plan.md#track-f-fiasco-improved-to-the-decision)
@@ -79,7 +80,7 @@ The policy:
 * Nothing ships until it is approved, so every gap is recorded accurately, as a
   downside or a residual.
 
-**Phase 1** in this document includes Phase 1b of [plan.md](plan.md) and 0.2, the first release:
+**Phase 1** in this document includes Phase 1b of [plan.md](plan.md), 0.2, the first release, and the first release build:
 the user-facing system carried further on the same backend, behind the same interface. Its
 consumers are:
 
@@ -97,14 +98,14 @@ From them:
 * **Every build promises**, for trusted workloads: the results in [the call table](#the-call-table),
   no memory errors, no deadlock, and exact accounting of whatever it reports. The call table is
   the target, and each place the code differs from it is a bug in `TODO.md`.
-* **A release on Fiasco promises**, for every domain, trusted or not: isolation of each domain's
+* **A release build on Fiasco promises**, for every domain, trusted or not: isolation of each domain's
   memory and capabilities by Fiasco's address spaces and object spaces, which only the root
   writes, so that isolation rests on Fiasco and on the root's request decoder and placement code
   together, and also, where no IOMMU confines a DMA-capable device, on the domain that drives it
   (FD12) and, unless FD32's entry patch is carried, on the CPU's branch predictors (FD32); rights that only
   shrink; a deleted object gone for every holder at once; memory budgets as hard walls, over user pages, the domain's kernel memory and what the domain can make
   the root hold for it ([Memory and budgets](#memory-and-budgets)); device memory access confined
-  by the IOMMU for a device the platform puts behind one, which on 0.2's platforms is none
+  by the IOMMU for a device the platform puts behind one, which on QEMU `virt` and the Raspberry Pi 4 is none
   ([Devices](#devices)); no one user mapping writable and executable at once in any task but
   `sigma0` and the root (FD8 for two mappings of one page); the results of [the call table](#the-call-table); and the guarantees that rest on
   user-mode code alone, which hold as on erXos's kernel: D1 to D6, D9, D13 and D18 of
@@ -116,7 +117,7 @@ From them:
 * **It does not promise** what [Downsides against erXos's kernel](#downsides-against-erxoss-kernel)
   lists. Each row is a property erXos's kernel has and Fiasco lacks, the consequence a user or an
   app sees, and what closes it. Nothing in this backend rebuilds one of those properties in user
-  mode. 0.2 accepts each row but FD33 as a published downside, among them a hostile app's load on
+  mode. The first release build accepts each row but FD33 as a published downside, among them a hostile app's load on
   the root service (FD17) and FD24's reads of what a domain supplies; FD33's acceptance
   [Open decisions](#open-decisions) holds open. FD32 is published unless its entry patch is
   carried, and the null-request bench decides whether it is
@@ -766,7 +767,7 @@ recorded rights, and a mapping's range, object kind and rights, each with its fu
 record of it, not an object id, which only the kernel has (FD2, FD6), so the backend marks that field partial and the
 inspector shows it as `{{backend, liberx_placements}, {partial, Record}}`, under the backend reporter `liberx_placements`
 that `abi/inspection.txt` declares as standing in for `kernel` ([design-live.md](design-live.md#inspection-records)). The
-confinement test of the stopgap 0.2 ships in a sub-space, LVGL's renderer
+confinement test of the stopgap a release build ships in a sub-space, LVGL's renderer
 ([design-display.md](design-display.md#lvgls-release-contract)), reads the program's handles and mappings through `/proc`,
 so it runs unchanged on a development build of either kernel, against the same placement code a release runs. A test reads
 slots and mappings apart: a program holding a mapping of an object holds no slot for it unless it was passed one. The
@@ -1398,15 +1399,15 @@ branch-predictor injection it may read memory it cannot reach (FD32).
 ### The security closure
 
 The security closure is the point from which a release build may run untrusted code. It has two
-forms, one per kernel, and the first release reaches the first.
+forms, one per kernel, and the first release build reaches the first.
 
-* **On Fiasco**, within [plan.md](plan.md)'s 0.2: M11's scope wherever it does not name erXos's
+* **On Fiasco**, within [plan.md](plan.md)'s first release build: M11's scope wherever it does not name erXos's
   kernel (the funnel and the services behind it, the vault, image hashes, packages, the host link,
   every user-mode fuzz target at full budget, the sanitizers on host builds, the external review),
   and in place of its kernel half: the release's Fiasco build of the next section; the system-call
   fuzz campaign at its full budget with no open finding; the hostile suites' Fiasco set below; the
   upstream watch current; the IOMMU confining every device the platform puts behind one, of which
-  0.2's platforms have none, and each unconfined device in a domain of its own (FD12); FD32's entry
+  QEMU `virt` and the Raspberry Pi 4 have none, and each unconfined device in a domain of its own (FD12); FD32's entry
   patch carried or FD32 published, as the null-request bench decides; and this document's downsides published with
   the release.
 * **On erXos's kernel**, M11 as written: every hostile suite in full and every guarantee of
@@ -5153,7 +5154,7 @@ hooks.
   the system-call fuzz campaign checks (FD24). Whether a release also accepts that nothing a device
   does panics Fiasco, and that a fault ends only the faulting domain, only as far as Fiasco's own
   code gives it, with no erXos test driving that code, is not decided. Recommendation: accept it as
-  a published downside for 0.2, since no device of 0.2's platforms is confined (FD12) and a
+  a published downside for the first release build, since no device of its platforms is confined (FD12) and a
   misbehaving DMA-capable device already reaches the whole machine; add to the hostile suites'
   Fiasco set an interrupt storm on a driver's line, whose pass is that the machine and the other
   domains keep running, so the downside is measured rather than assumed. The fork's source adds to
@@ -5190,7 +5191,7 @@ hooks.
   ([design-frequency.md](design-frequency.md#on-fiasco)); Fiasco does neither, so on it every CPU
   clock stands at its sustained level, an idle CPU sleeps no deeper than the plain wait, and a
   manifest that states an energy allowance is refused, since no quota would enforce it (FD15).
-  Recommendation: accept the row as a published downside of 0.2, which ships for mains-powered
+  Recommendation: accept the row as a published downside of the first release build, which ships for mains-powered
   boards whose records state no cost for their levels, where the row changes nothing; a
   battery-powered board on Fiasco would need a patch for both, which no stage of track F holds.
 
@@ -5215,8 +5216,12 @@ Decided, and applied above:
   and derives the pool; the task table's rows are its `fiasco_task_rows`, which `service_task.c`
   checks by a static assertion against the row's size, as a spec writes down a layout's offsets and
   its generator checks them.
-* **0.2's features** are Phase 1b and track A, and M9's devices, the rest of track P, M10, M12, track D's
-  parts 5 and 9, and the security closure in its Fiasco form; track Q follows 0.2 (FD9).
+* **0.2 and the first release build**: 0.2 is a development build of Phase 1b's built parts and track A,
+  with M9's devices, USB, FAT32, Bluetooth LE and M12's boards and storage on erXos's F2FS; the first release
+  build adds the walls, limits and pause of [Memory and budgets](#memory-and-budgets) and
+  [Threads, bands and stops](#threads-bands-and-stops), the release's Fiasco build, the rest of track P, M10,
+  M12's updates, track D's parts 5 and 9, and the security closure in its Fiasco form; track Q follows 0.2
+  (FD9) ([plan.md](plan.md#the-first-release-build-on-fiasco)).
 * **Bands**: the five of [Bands](#bands): three a limits record names from the manifest's schema,
   and two the root task's own; their levels are one table of the backend, with no per-domain
   choice of priority beyond the band.
@@ -5258,10 +5263,10 @@ Decided, and applied above:
   principal's budget from `apps` as a wall when it starts the app's session and destroys it once
   that session has retired ([design-packaging.md](design-packaging.md#an-apps-principal)), so no
   budget under `apps` is elastic and the backend needs no case of its own.
-* **A hostile app's load on the root service** is a published downside of 0.2 (FD17).
+* **A hostile app's load on the root service** is a published downside of the first release build (FD17).
 * **The kernel's reads of what a domain supplies**, that it never loads or stores through an address
   a domain supplies and reads each user-writable field once per decision (K7), hold on Fiasco only
-  as far as Fiasco's own code gives them, a published downside of 0.2 (FD24).
+  as far as Fiasco's own code gives them, a published downside of the first release build (FD24).
 * **A space's handles and mappings** are one development-build inspection topic on both kernels,
   served on Fiasco by the backend reporter `liberx_placements` and partial where the root has no
   object id ([What a test reads of a task](#reporting-kernel-objects)).

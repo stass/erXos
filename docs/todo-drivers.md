@@ -365,7 +365,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   boots the machine many times in a row. Add a repeated-boot check to the soak's rounds, judged by
   the same pure judge, or decide that 0.2 needs none.
 * [Medium] platforms, building the soak (`docs/design-platforms.md`, "The soak"; one of 0.2's exit criteria in
-  [plan.md](plan.md#02-the-first-release-on-fiasco)): 0.1 is published without it. Four packages of about
+  [plan.md](plan.md#02-the-first-release-a-development-build)): 0.1 is published without it. Four packages of about
   50 to 100 calls each (unverified until they run): the judge and the round's readers (`tools/lib/erx/soak.rb`,
   a pure core, with `test/host/soak_test.rb`), the board's driver (`tools/erx soak board` and `soak judge`,
   extending `DevKey.ssh_argv` to take a destination and an identity path), the QEMU run, and the runs

@@ -779,7 +779,7 @@ virtio-mmio, and its storage domain does not wait at boot on a PCIe
 report from a machine that may have no bridge. The GPU and input
 devices stay on virtio-mmio in 0.2 in every image: 0.2 moves the block,
 network and console drivers
-([plan.md](plan.md#02-the-first-release-on-fiasco)), and the transport
+([plan.md](plan.md#02-the-first-release-a-development-build)), and the transport
 seam makes a later move of the display's devices a change of kinds,
 manifest rows and harness placements.
 

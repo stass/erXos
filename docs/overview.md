@@ -145,8 +145,9 @@ with Linux also supported as a host.
 
 The build path uses established components to reach a usable system:
 Erlang/OTP, musl and a near-stock Fiasco kernel, each behind one of
-erXos's own interfaces. The first release, 0.2, ships on Fiasco: each
-domain's memory and capabilities are isolated by Fiasco's address spaces
+erXos's own interfaces. The first release, 0.2, is a development build
+on Fiasco, and the first release build follows it there: in a release
+build each domain's memory and capabilities are isolated by Fiasco's address spaces
 and object spaces and by erXos's root service, and also, where no IOMMU
 confines a DMA-capable device, by the domain that drives it, and unless a
 kernel-entry patch is carried, by the CPU's branch predictors. What Fiasco
@@ -156,7 +157,7 @@ accepts are published with it, and one is still an open decision
 phase erXos's own C kernel, with every guarantee the architecture
 states, replaces Fiasco after running the same system and passing the
 same conformance tests. Development builds run trusted code only until
-the security closure: 0.2's on Fiasco, and later the closure on
+the security closure: the first release build's on Fiasco, and later the closure on
 erXos's own kernel.
 
 The roadmap grows through demonstrations: a booting shell, live
