@@ -198,6 +198,8 @@ module Erx
     # of 100 ms) and the boot of its domain.
     HOLD_SECONDS = 240
     WALK_SECONDS = 60
+    # QMP's query-pci region index of a function's expansion ROM, after its six BARs.
+    ROM_BAR = 6
     NET_SECONDS = 90
     # The network case's poll ends this long after it starts, so that its last try, an
     # erpc call of at most 1 s and a sleep of 100 ms, prints its answer within NET_SECONDS.
@@ -221,11 +223,13 @@ module Erx
 
     # The walk's answer line as it must read, from QMP's functions: the catalogue answered
     # for its one bridge, the open answered ok, and each function in place order with state
-    # ready and each memory region as its BAR's index, address and size. A region QEMU maps
-    # nowhere is written with address -1, which no placed BAR has.
+    # ready and each memory BAR as its index, address and size. A region QEMU maps nowhere
+    # is written with address -1, which no placed BAR has. The expansion ROM, which QMP
+    # lists as region ROM_BAR (virtio-net-pci's option ROM), is no BAR the walk sizes
+    # (docs/design-pcie.md, "Sizing"), so the answer has none.
     def walk_answer(functions)
       layouts = functions.sort_by { |function| [function.bus, function.slot, function.function] }.map do |function|
-        bars = function.regions.select { |region| region.type == :memory }.sort_by(&:bar)
+        bars = function.regions.select { |region| region.type == :memory && region.bar != ROM_BAR }.sort_by(&:bar)
                        .map { |region| "{#{region.bar},#{region.address || -1},#{region.size}}" }
         "{#{function.bus},#{function.slot},#{function.function},#{function.vendor},#{function.device},ready,[#{bars.join(',')}]}"
       end

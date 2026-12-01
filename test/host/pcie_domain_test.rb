@@ -168,6 +168,22 @@ class PcieDomainTest < Minitest::Test
     assert_raises(Erx::Error) { Erx::PcieDomain.check_walk(WALK.sub('[ok]', '[{error,unavailable}]'), functions: qmp) }
   end
 
+  # virtio-net-pci answers query-pci with its option ROM as region 6, a memory region
+  # the walk never sizes or reports (docs/design-pcie.md, "Sizing").
+  def test_the_walk_answer_leaves_out_a_function_s_expansion_rom
+    with_rom = JSON.parse(JSON.generate(QUERY_PCI)).tap do |answer|
+      answer[0]['devices'] << {
+        'bus' => 0, 'slot' => 4, 'function' => 0, 'irq_pin' => 1, 'irq' => 0, 'qdev_id' => '',
+        'id' => { 'device' => 4161, 'vendor' => 6900, 'subsystem' => 1, 'subsystem-vendor' => 6900 },
+        'regions' => [{ 'bar' => 1, 'type' => 'memory', 'address' => 0x1001_4000, 'size' => 4096 },
+                      { 'bar' => 4, 'type' => 'memory', 'address' => 0x1001_0000, 'size' => 16_384 },
+                      { 'bar' => 6, 'type' => 'memory', 'address' => -1, 'size' => 262_144 }]
+      }
+    end
+    net = '{0,4,0,6900,4161,ready,[{1,268517376,4096},{4,268500992,16384}]}'
+    assert_equal WALK.sub(']}]}', "]},#{net}]}"), Erx::PcieDomain.walk_answer(serve(with_rom) { |client| client.pci_functions })
+  end
+
   def test_the_hold_case_wants_one_usb_record_of_bar_0_s_size
     qmp = functions
     xhci = Erx::PcieDomain.xhci(PLATFORM)
