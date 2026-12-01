@@ -48,6 +48,7 @@ class SiteTest < Minitest::Test
         FileUtils.mkdir_p(File.dirname(File.join(root, path)))
         File.write(File.join(root, path), content)
       end
+      write_downsides(root)
       record_site_packages(root)
       image = File.join(root, 'image.boot')
       File.binwrite(image, "erXos image\0" * 1000)
@@ -55,6 +56,18 @@ class SiteTest < Minitest::Test
       File.binwrite(File.join(root, 'sdcard.img'), "erXos card\0" * 1000)
       write_card_record(root)
       yield root, image
+    end
+  end
+
+  # The downsides table with one row and the guide page that describes it, which the
+  # release notes carry.
+  def write_downsides(root)
+    table = "## Downsides against erXos's kernel\n\n| FD1 | none | a | b | c | d |\n"
+    guide = "## #{Erx::FiascoDownsides::MATTERS}\n\n### FD1: Title\n\nText.\n\n" \
+            "<!-- row #{Erx::FiascoDownsides.digests(table).fetch('FD1')} -->\n"
+    { Erx::FiascoDownsides::TABLE_DOCUMENT => table, Erx::FiascoDownsides::GUIDE_DOCUMENT => guide }.each do |path, text|
+      FileUtils.mkdir_p(File.dirname(File.join(root, path)))
+      File.write(File.join(root, path), text)
     end
   end
 
@@ -229,6 +242,15 @@ class SiteTest < Minitest::Test
                                   image: IMAGE.merge(image: '"><script>'), card: nil)
     assert_equal '<a title="&quot;&gt;&lt;script&gt;">&lt;b&gt;&quot;x&quot;&amp;&#39;&#xe9;</a>', page
     assert_equal '&#xe9;&lt;', Erx::Site.fill_shared('{{fonts_css}}', SHARED.merge(fonts_css: "\u00e9<"), 'notes.html')
+  end
+
+  # The release notes' fragment is markup its builder already escaped, and a name that is neither
+  # a shared stylesheet nor a fragment is a bug in the page.
+  def test_a_fragment_is_filled_as_markup_and_an_unknown_name_is_refused
+    fragment = Erx::Book::Html.tag('p', {}, 'a & b')
+    assert_equal '<p>a &amp; b</p>', Erx::Site.fill_shared('{{fiasco_downsides}}', SHARED, 'notes.html',
+                                                           fragments: { fiasco_downsides: fragment })
+    assert_raises(Erx::Error) { Erx::Site.fill_shared('{{fiasco_downsides}}', SHARED, 'notes.html') }
   end
 
   # A card placeholder outside the card block is a bug in the page, not a gap in the output.

@@ -226,6 +226,12 @@ gh workflow run site.yml -f image_url=URL -f image_sha256=DIGEST -f image_source
   mark on the page's ink.
 * `kiosk.png` and `doom.png` are the Apps section's screenshots, taken on
   QEMU `virt` at 1280x800. Doom's shows Freedoom's graphics, BSD-3-Clause.
+* `release-notes.html` is the release notes. Its Fiasco downsides section
+  is not written there: the build renders `docs/guide/fiasco-downsides.md`,
+  one section per row of the downsides table in `docs/design-fiasco.md`, into
+  its `{{fiasco_downsides}}` placeholder, and refuses to build when a row has
+  no section or has changed since its section was written
+  (`make check-fiasco-downsides` runs the same check).
 * `terminal.js` runs the console window (below).
 
 The text follows the README's "Current status". When that section

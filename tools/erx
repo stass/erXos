@@ -621,7 +621,7 @@ module Erx
     def self.check_fiasco_downsides(arguments)
       no_arguments(arguments)
       FiascoDownsides.check(root: ROOT)
-      Terminal.puts('every cited FD row exists in the Fiasco downsides table')
+      Terminal.puts('every cited FD row exists in the Fiasco downsides table, and the guide describes each row as it stands')
       0
     end
 

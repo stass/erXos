@@ -23,6 +23,7 @@
     <a href="#works">What works</a>
     <a href="#start">Getting started</a>
     <a href="#limits">Known limitations</a>
+    <a href="#downsides">Fiasco downsides</a>
     <a href="#licenses">Licenses</a>
     <a class="nav-download" href="index.html#downloads">Download</a>
   </nav>
@@ -212,9 +213,32 @@
   </div>
 </section>
 
+<section class="section" id="downsides" aria-labelledby="downsides-title">
+  <header>
+    <span class="label"><b>05</b> / Downsides</span>
+    <h2 id="downsides-title">What Fiasco lacks.</h2>
+  </header>
+  <div class="prose">
+    <p>erXos runs on Fiasco, an existing microkernel, not on a kernel of its
+    own. Fiasco does not give every guarantee the design asks of the kernel.
+    The project's one list of the differences,
+    <a href="https://github.com/stass/erXos/blob/master/docs/design-fiasco.md#downsides-against-erxoss-kernel">the
+    downsides table</a>, has a row, named <code>FD</code> and a number, for
+    each; what follows says in plain words what each means for you, and is
+    <a href="https://github.com/stass/erXos/blob/master/docs/guide/fiasco-downsides.md">the
+    guide page</a> of the same name.</p>
+    <p>A development build runs code you trust and nothing else. That makes
+    the rows that need a hostile program on the machine moot. It leaves the
+    rows that change what a trusted program can do, how fast the machine runs
+    and what you can see when something breaks, and input such as a packet or
+    a USB device is still not trusted.</p>
+    {{fiasco_downsides}}
+  </div>
+</section>
+
 <section class="section" id="licenses" aria-labelledby="licenses-title">
   <header>
-    <span class="label"><b>05</b> / Licenses</span>
+    <span class="label"><b>06</b> / Licenses</span>
     <h2 id="licenses-title">Licenses.</h2>
   </header>
   <div class="prose">

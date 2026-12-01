@@ -17,6 +17,10 @@ the ground up.
 * [Recovering `/data`](recovery.md): when the data partition does not
   mount, and `erx.data=format`, which erases it.
 
+* [What Fiasco lacks](fiasco-downsides.md): the downsides of running on
+  Fiasco in plain words, which of them a development build makes moot and
+  which still matter.
+
 Building the system and running it in QEMU is in the
 [top-level README](../../README.md#getting-started).
 

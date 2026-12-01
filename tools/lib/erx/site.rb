@@ -12,6 +12,7 @@ require_relative 'book'
 require_relative 'boot_partition'
 require_relative 'bounded_file'
 require_relative 'error'
+require_relative 'fiasco_downsides'
 require_relative 'image_record'
 require_relative 'json_input'
 require_relative 'medium_image'
@@ -103,8 +104,10 @@ module Erx
     # published, so no byte of the file goes out unchecked.
     # shared_names: the published names of the shared stylesheets
     # (Book.shared_files), which index.html and release-notes.html link;
-    # release_notes: that page's template.
-    Plan = Data.define(:entries, :index, :release_notes, :names, :shared_names, :disk, :manifest, :card_record)
+    # release_notes: that page's template; downsides: the Fiasco downsides
+    # section the release notes carry (FiascoDownsides.release_notes_section),
+    # an Html.
+    Plan = Data.define(:entries, :index, :release_notes, :downsides, :names, :shared_names, :disk, :manifest, :card_record)
 
     module_function
 
@@ -253,8 +256,9 @@ module Erx
         manifest[:card] = { file: names.fetch('card'), bytes: File.size(card), sha256: card_sha256,
                             record: names.fetch('card_record') }
       end
-      Plan.new(entries:, index: page.fetch('index.html'), release_notes: page.fetch('release-notes.html'), names:,
-               shared_names:, disk:, manifest:, card_record: record)
+      Plan.new(entries:, index: page.fetch('index.html'), release_notes: page.fetch('release-notes.html'),
+               downsides: FiascoDownsides.release_notes_section(root:), names:, shared_names:, disk:, manifest:,
+               card_record: record)
     end
 
     # The Bundle of files and notices (published name => path under
@@ -335,11 +339,17 @@ module Erx
       end
     end
 
-    # A page whose only placeholders are the shared stylesheets' names
-    # (release-notes.html), filled as render_index fills them.
-    def fill_shared(template, shared, label)
+    # A page whose placeholders are the shared stylesheets' names, escaped as
+    # render_index escapes them, and fragments, already markup
+    # (release-notes.html's {{fiasco_downsides}}).
+    def fill_shared(template, shared, label, fragments: {})
       template.gsub(/\{\{([a-z][a-z0-9_]*)\}\}/) do
         key = Regexp.last_match(1).to_sym
+        if fragments.key?(key)
+          raise Error, "#{label}: fragment #{key} is not markup" unless fragments.fetch(key).is_a?(Book::Html)
+
+          next fragments.fetch(key).to_s
+        end
         raise Error, "#{label}: unknown placeholder {{#{key}}}" unless shared.key?(key)
 
         Book::Html.escape(shared.fetch(key))
@@ -398,7 +408,8 @@ module Erx
                                                   image: manifest.slice(:image, :compressed_bytes, :compressed_sha256), card:,
                                                   shared: plan.shared_names)
       File.write(File.join(out, 'index.html'), index)
-      File.write(File.join(out, 'release-notes.html'), fill_shared(File.read(plan.release_notes), plan.shared_names, 'release-notes.html'))
+      File.write(File.join(out, 'release-notes.html'), fill_shared(File.read(plan.release_notes), plan.shared_names, 'release-notes.html',
+                                                                     fragments: { fiasco_downsides: plan.downsides }))
       File.write(File.join(out, MANIFEST), "#{JSON.pretty_generate(manifest)}\n")
       manifest
     end
