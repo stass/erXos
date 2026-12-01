@@ -208,8 +208,8 @@ typedef struct erx_device_layout {
  * function's are its BARs' (docs/design-virtio-pci.md, "Placing the clusters").
  */
 #define ERX_DEVICE_WINDOWS_MAX	ERX_PCIE_NORMAL_BARS
-/* A PCIe function's regions by pcie_virtio_cfg value, whose members are 1 to device. */
-#define ERX_DEVICE_REGIONS	(ERX_PCIE_VIRTIO_CFG_DEVICE + 1u)
+/* A PCIe function's regions, indexed by pcie_virtio_cfg value; 0 is no member. */
+#define ERX_DEVICE_REGIONS	(ERX_PCIE_VIRTIO_CFG_VALUE_MAX + 1u)
 
 /*
  * Where an open's registers may lie: each window's bytes, 0 for a window it does not map;

@@ -251,9 +251,11 @@ module Erx
 
       # For each enum that is not a flags type, erx_<enum>_name(value): the
       # member's name as the ABI file spells it, or NULL for a value the
-      # enum does not hold; and ERX_<ENUM>_NAME_MAX, the enum's full name
+      # enum does not hold; ERX_<ENUM>_NAME_MAX, the enum's full name
       # however its constants' prefix is shortened, the length of its
-      # longest name. Text that carries an enum's members as words, such
+      # longest name; and ERX_<ENUM>_VALUE_MAX, its largest value, which
+      # sizes an array indexed by its members, so a new member grows the
+      # array instead of indexing past it. Text that carries an enum's members as words, such
       # as a display domain's display_policy variable, writes them from
       # here, so the ABI file is their one spelling. Each block is guarded
       # by its NAME_MAX, because the crash seam (include/erx/core/abi_crash.h),
@@ -272,6 +274,8 @@ module Erx
         end
         ["#ifndef #{guard}", "/* The longest name of a #{type.name} member, in bytes. */",
          "#define #{guard} #{type.members.keys.map(&:bytesize).max}",
+         "/* The largest value of a #{type.name} member: an array indexed by member has one more element. */",
+         "#define #{constant(type.name)}_VALUE_MAX #{type.members.values.max}",
          "/* The name of a #{type.name} member, as the ABI file spells it, or NULL. */",
          'static inline const char *', "#{name(type.name)}_name(#{c_type(type.base)} value)", '{',
          "\tswitch (value) {", *cases, "\tdefault:", "\t\treturn (NULL);", "\t}", '}', "#endif /* #{guard} */", '']

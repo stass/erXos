@@ -442,10 +442,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `boot_manifest_test.rb` and `erx_device_record_tests.erl`); the reader derives its BAR and region counts from the
   ABI, the rest agree by hand. Generate the record's field list from `abi/formats/pcie.txt`, or have the Erlang test
   read the C fixture's output.
-* [Medium] The device NIF's region count (`otp/erts/emulator/nifs/erxos/erx_device_core.h`, `ERX_DEVICE_REGIONS`): it is
-  `ERX_PCIE_VIRTIO_CFG_DEVICE + 1` by hand, so a pcie_virtio_cfg member past `device` would index the windows' and the
-  spec's region arrays past their end with no build error. The ABI generator should emit the enum's largest value, or the
-  device-table generator a `_Static_assert` that each `.region` is below the count.
 * [Low] The device NIF's windows of one spec (`erx_device.c`, `spec_fits`): two windows of one spec naming overlapping
   bytes of one object are not refused, so the MSI-X table's separation, kept per window, would not hold between them. The
   record reader gives each BAR its own window; refuse such a spec in `spec_fits` so the separation holds by construction.

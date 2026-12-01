@@ -144,9 +144,10 @@ class AbiGenerationTest < Minitest::Test
   end
 
   # An enum's name lookup gives each member's name as the ABI file
-  # spells it, NULL for a value the enum does not hold, and its longest
-  # name's length; a flags type gets none. In the tree, the display
-  # policy's names are the words of a display domain's display_policy.
+  # spells it, NULL for a value the enum does not hold, its longest
+  # name's length and its largest value; a flags type gets none. In the
+  # tree, the display policy's names are the words of a display domain's
+  # display_policy.
   def test_enum_name_lookup_spells_each_member
     text = <<~ABI
       abi 1
@@ -169,6 +170,7 @@ class AbiGenerationTest < Minitest::Test
       	for (uint32_t value = 0; value <= 4; value++)
       		printf("%u %s\\n", value, erx_ev_name(value) == NULL ? "unknown" : erx_ev_name(value));
       	printf("max %d\\n", ERX_EV_NAME_MAX);
+      	printf("largest %d\\n", ERX_EV_VALUE_MAX);
       	return (0);
       }
     C
@@ -184,7 +186,7 @@ class AbiGenerationTest < Minitest::Test
       rescue Erx::CommandError => error
         flunk(File.binread(error.result.fetch('log')))
       end
-      assert_equal "0 unknown\n1 park\n2 unknown\n3 wake_up\n4 unknown\nmax 7\n", File.binread(record.fetch('log'))
+      assert_equal "0 unknown\n1 park\n2 unknown\n3 wake_up\n4 unknown\nmax 7\nlargest 3\n", File.binread(record.fetch('log'))
     end
     tree = @plan.files.fetch('include/erx/abi.h')
     assert_includes tree, "\tcase ERX_MF_DISPLAY_POLICY_SINGLE:\n\t\treturn (\"single\");"
