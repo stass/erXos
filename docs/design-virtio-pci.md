@@ -434,7 +434,8 @@ four differences are the core's:
 
 Everything between, ACKNOWLEDGE, DRIVER, the features through their
 selectors, FEATURES_OK read back, the rings' addresses and DRIVER_OK,
-is one sequence over the same names (3.1.1). The features accepted are
+is one sequence over the same names (3.1.1), and every queue is checked, its
+ready bit read 0 (else `ebusy`) and its size, before any is installed. The features accepted are
 `erx_split_ring_features`'s, as on virtio-mmio. On a confined function, one
 whose given memory is a DMA window rather than contiguous memory, the
 core refuses a device that does not offer `VIRTIO_F_ACCESS_PLATFORM`,
@@ -692,7 +693,7 @@ retried at the hold's pace for as long as it lasts.
 | a route other than `msix` | the NIF's open | `{einval, route}`; the same |
 | the status does not read 0 after the reset | the transport core | `{error, ebusy}`, as on virtio-mmio; climbs |
 | a vector reads back `0xffff` | the transport core | FAILED set; `{error, enotsup}`; climbs |
-| a queue's size reads 0, or less than the driver's queue | the transport core | FAILED set; `{error, enotsup}`; climbs |
+| a queue's size reads 0, or less than the driver's queue | the transport core | FAILED set; `{error, erange}`, as on virtio-mmio; climbs |
 | `queue_notify_off * stride` past the notify region or unaligned | the transport core | FAILED set; `{error, einval}`; climbs |
 | `pci:open` or `master` refused: `unavailable`, `gone`, `reset`, `stuck` | `erx_pci` | the bring-up fails with `{pci, Reason}` and climbs; the next bring-up sends `open` again ([design-pcie.md](design-pcie.md#refusals-and-error-results)) |
 | the PCIe domain down while the driver runs | nothing in the driver | the function keeps running; the driver's next `open`, at its next bring-up, waits up to 5 s and then fails `unavailable`, and climbs |
@@ -711,7 +712,8 @@ retried at the hold's pace for as long as it lasts.
 | | `{error, {einval, route}}` | a virtio-pci record whose route is not `msix` |
 | `erx_device:negotiate/2` | `reset` | on virtio-pci, after the reset and the table; the caller sends `master` and continues |
 | | `{error, ebusy}` | the status does not read 0 after the reset |
-| | `{error, enotsup}` | no `VERSION_1`; FEATURES_OK not kept; a vector not mapped; a queue too small; on a confined function, no `ACCESS_PLATFORM` |
+| | `{error, enotsup}` | no `VERSION_1`; FEATURES_OK not kept; a vector not mapped; on a confined function, no `ACCESS_PLATFORM` |
+| | `{error, erange}` | a queue whose largest size is below the driver's, 0 included |
 | | `{error, einval}` | a notify element outside its region; `continue` on a record that answered no `reset` |
 | `erx_virtio:identify/3` | `{error, Reason}` | on virtio-mmio, `no_device` for an empty transport, or the magic, version or device id that disagreed |
 
