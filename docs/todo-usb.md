@@ -14,6 +14,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the aborted Address Device's answer after its code's cleanup, and `activity/3` no longer counting a reset's
   Stop Endpoint in flight as a stopped queue (first test: a command left unanswered ends one slot while the
   controller and other slots go on; seed: abort skipped).
+* [Low] USB, the command abort's C side (`otp/erts/emulator/nifs/erxos/erx_device.c`,
+  `erx_device_trb_abort_command`): `erx_trb_form_abort` moves the form and rewinds the ledger before
+  `install_words` composes the restart's register words, so a composition that fails (unreachable while
+  `xhci_registers` has checked the fields) returns `einval` with the ring neither zeroed nor `CRCR` written;
+  compose first or break the form on that path. Its `{error, einval}` also stands for three causes (an idle
+  call, a restart the sequencer refuses, an unreadable `CRR`), a device not xHCI answers `enotsup` where
+  `post/4` answers `einval`, design-device-dma.md's refusal table lacks `abort_command/1`, and
+  `command_event`'s Command Ring Stopped branch mixes its seed macros into the real conditions.
+* [Low] USB, `CRCR.CRR` on the real controllers is unconfirmed (design-usb.md, "Aborting a command"): if
+  QEMU's xHCI or the VL805 does not keep `CRR` set while the ring runs, every abort breaks the form and
+  resets the controller, safe but no better than before. Probe both before the core relies on the abort.
 * [Low] USB, an INQUIRY's peripheral qualifier 001b (`erx_usb_bot.erl`, `unit/2`): a unit whose qualifier says
   capable but not connected now is refused for good as `{qualifier, 1}`. Decide from what readers report whether
   001b is refused or polled.

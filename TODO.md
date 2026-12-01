@@ -84,7 +84,7 @@ goes to the document of the subsystem its component pointer names.
 * [Network](docs/todo-network.md#bugs-by-subsystem): the network stack (`erx_net`), WiFi and HTTPS clients.
   63 items (2 High, 28 Medium, 33 Low).
 * [USB](docs/todo-usb.md#bugs-by-subsystem): the USB stack and its class drivers.
-  37 items (1 High, 16 Medium, 20 Low).
+  39 items (1 High, 16 Medium, 22 Low).
 * [Bluetooth](docs/todo-bluetooth.md#bugs-by-subsystem): the Bluetooth host and controller, GATT and the security manager.
   19 items (8 Medium, 11 Low).
 * [Drivers and platforms](docs/todo-drivers.md#bugs-by-subsystem): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the CPU's clock, the platforms and boards.
@@ -96,7 +96,7 @@ goes to the document of the subsystem its component pointer names.
 * [Apps and the start service](docs/todo-apps.md#bugs-by-subsystem): applications and packages, the demo apps.
   15 items (1 High, 8 Medium, 6 Low).
 * [Storage](docs/todo-storage.md#bugs-by-subsystem): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  80 items (6 High, 45 Medium, 29 Low).
+  81 items (6 High, 45 Medium, 30 Low).
 * [Display and desktop](docs/todo-display.md#bugs-by-subsystem): the display stack, the window system, the desktop and LVGL in apps.
   22 items (9 Medium, 13 Low).
 * [Inspection and logging](docs/todo-inspection.md#bugs-by-subsystem): the inspector, /proc, logging and the live tree.

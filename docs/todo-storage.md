@@ -278,6 +278,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   (host/, the counts; the ranked costs), `~/erxos-history/pi-xhci-imod-2026-11-28` (the board numbers, on a
   tree with IMOD written and the profile's timing probe).
 * [Medium] storage, the raw barrier's counters (`erx_media_raw_barrier`): `writers` and `sent` copy what the raw process's opens, queue and current request already hold, so every site that queues or answers a request must feed the barrier its event; a forgotten `answered` hands volumes back early. Make the barrier's test read the derived facts instead.
+* [Low] storage, the raw and fsck review's loose ends (`erx_media_drive.erl`, `test/erlang/erx_cmd_fsck_tests.erl`):
+  the key `raw` names the held raw process, the answer's list of raw files and the table value `raw`
+  (rename the answer's to `raw_files`); and no case puts control bytes in a name and checks that
+  `fsck_fat`'s report escapes them, though the escape is in place.
 * [Medium] storage, a raw write to `s1.data` of a medium served whole leaves the table unread (`erx_media_raw:cover/1`, `erx_media_drive:volume_returned/2`): a medium with no table, or with an MBR that lists no entry, is served as one volume over sector 0, and a writing open of `s1.data` takes only that volume, so a table written through it (fdisk or `gpart` pointed at the file) is not read until the medium is put back, and `status` shows the old table meanwhile. Derive the cover from the volume's range: a volume over a sector the table occupies takes the medium, as a writing open of `data` does.
 * [Medium] storage, the FAT server's long-name runs (`erx_fat_dir`,
   [design-fsck-fat.md](design-fsck-fat.md#can-erxoss-own-batches-leave-a-long-name-run-without-its-short-entry)):

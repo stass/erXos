@@ -3219,7 +3219,7 @@ erx_device_trb_abort_command(const erx_device_t *device)
 			if (!install_words(device, regs, ring_sequence.registers[at], words, &count))
 				return (ERX_EINVAL);
 		}
-		apply_memory(record, &ring_sequence, NULL);
+		apply_memory(record, &ring_sequence, NULL, NULL);
 		break;
 	}
 	for (uint32_t at = 0; at < count; at++)

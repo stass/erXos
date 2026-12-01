@@ -2260,7 +2260,8 @@ SuperSpeed link that failed to come up, behind the enable change.
 **Commands** run one at a time, each a post on the command queue whose
 completion is the next command's start. A command not answered in 5 s
 is aborted, which ends only its slot; the controller resets only when
-its command ring does not stop ([Aborting a command](#aborting-a-command)).
+its command ring does not stop, or for a slot teardown's command,
+which is never aborted ([Aborting a command](#aborting-a-command)).
 
 **Events.** An interrupt is a hint: the process clears `USBSTS`'s event
 interrupt and `IMAN`'s interrupt pending, both write-one-to-clear, then
@@ -2377,9 +2378,10 @@ one function's STALL on a composite device fails no other function's
 request, and a request to a hub whose EP0 is resetting, a translator's
 clear among them, waits for the hub's EP0 to open rather than failing.
 And EP0's reset ends in one of three ways. Its last step's success
-opens EP0. A failed command step, or one that passes its own 5 s,
-fails the controller: the command is on a slot the controller holds
-enabled, so its failure means the controller does not follow its
+opens EP0. A failed command step fails the controller, and one that
+passes its own 5 s is aborted, which ends EP0's slot
+([Aborting a command](#aborting-a-command)): the failed command is on
+a slot the controller holds enabled, so its failure means the controller does not follow its
 specification, and the controller's restart, the paced top of its
 ladder, is the one recovery that reaches it. A failed CLEAR_TT_BUFFER,
 answered with an error or past its 5 s, is a fault of the translator's
@@ -2463,9 +2465,10 @@ stop finds it halted. EP0 carries one request at a time, so the
 enqueue position lies past the whole aborted request, its setup, data
 and status stages alike, and the controller never resumes any part of
 it. At the last step's success the aborted request is answered
-`{error, timeout}` and EP0 is `open` again; a step that fails or passes
-its own 5 s is aborted and costs only its slot, as any command naming a
-slot does ("Commands", above).
+`{error, timeout}` and EP0 is `open` again; a step that fails fails the
+controller, as in EP0's reset above, and one that passes its own 5 s
+is aborted and costs only its slot, as any command naming a slot does
+("Commands", above).
 
 **A failed address.** An Address Device that fails is cleaned up by the
 controller core before the bus core hears of it. The core first
@@ -4541,7 +4544,6 @@ targeted traces carry the longer sequences.
 | `usb_ctl` over `erx_usb` with stand-in controllers (`start_controllers/1`): `restart xhci` replaces the controller, the bus and every function, keeps the places' and the streams' pids, and leaves `release` in every occupied number; `stop` then `start` does the same with nothing running between; `start` of a running group answers `{error, running}`, unit `usb` `{error, badarg}` | the bus group's child id under `erx_usb` kept apart from its unit's name, `{controller, 0}`, which must make every request answer `{error, badarg}` and fail it |
 | `usb_ctl` over `erx_usb` with no bus group, before and after `start_controllers([])`: `stop`, `start` and `restart` of `xhci` each answer `{error, badarg}`, and `erx_usb`'s children run on untouched | `erx_driver_ctl` answering `restart_child`'s `{error, not_found}` as `{error, failed}`, which must fail it |
 | a `restart xhci` while the stand-in `pci` facet answers `{error, unavailable}`, as the device service does while the PCIe domain recovers, then `ok` from its fourth request on: the write answers `ok` at once, the controller asks once per `usb_controller_hold_ms`, the bus group restarts each time without exhausting `erx_usb_bus_sup`'s intensity, and the controller installs and its keyboard is enumerated once the facet answers | `open` moved back before the controller's start returns, which must make the write answer `{error, failed}` and end the domain, and fail it |
-| a command naming a slot that the fake controller never completes, beside a second device whose transfers run: the core writes `CA`, answers the command `timeout` at `Command Ring Stopped`, tears down only that slot and restarts the ring with the next command, and the second device's transfers carry on; a ring that never reports `Command Ring Stopped` fails the controller 5 s after the abort | the timeout failing the controller at once, which must end the second device and fail it |
 | the hold across an operator's reset: a `restart xhci` sent at once after the controller's start returned answers no sooner than `usb_controller_hold_ms` after that start | the controller's `shutdown` set to `brutal_kill`, which must make the answer come sooner and fail it |
 | the BCM2711 bridge driver, against a model of its registers whose link can fall at any step and whose VL805 loses its firmware at every PERST# | the bus-0 rule removed; the link read after the access removed, so a value read across a fall is reported; the reset run on a link up with firmware present; the notification skipped after a reset; the 100 ms wait dropped; a bridge in reset taken as out of it, and a SerDes powered down taken as powered, so the model, which hangs on any other register of a bridge in those states, hangs |
 | the stack's own bounds, on the host, and in the QEMU suite on both phases for the cases QEMU can drive | the enumeration throttle removed, so the storm's attempts exceed 3 in 60 s |

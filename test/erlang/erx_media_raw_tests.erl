@@ -158,7 +158,7 @@ serve(Test, #{medium := Medium, held := Held, flushes := Flushes, unreadable := 
     receive
         {'$gen_call', From, info} ->
             gen:reply(From, {ok, #{role => drive, sectors => ?CAPACITY, max_sectors => 8}}), serve(Test, State);
-        {'$gen_call', From, {read, Lba, N}} when is_map_key(Lba, Unreadable) ->
+        {'$gen_call', From, {read, Lba, _N}} when is_map_key(Lba, Unreadable) ->
             gen:reply(From, {error, eio}), serve(Test, State);
         {'$gen_call', From, {read, Lba, N}} ->
             gen:reply(From, {ok, binary:part(Medium, Lba * ?SECTOR, N * ?SECTOR)}), serve(Test, State);
@@ -268,13 +268,13 @@ raw_tree_test_() ->
                           {"eject finishes the raw process", fun eject/1},
                           {"the raw process's end ends the medium", fun raw_killed/1},
                           {"a failed barrier flush ends the medium with its cause", fun barrier_flush_failed/1},
-{"a medium whose table read failed serves data", fun failed_table/1},
-{"a volume whose boot sector is unreadable has its sN.data", fun unreadable_volume/1},
-{"a writing open of data mounts the medium afresh at its close", fun data_writer/1},
-{"two writers closing in both orders", fun two_writers/1},
-{"a write held while its writer clunks", fun held_while_clunked/1},
-{"a write held while its holder ends", fun holder_end/1},
-{"a finish after reads alone sends no flush", fun eject_after_reads/1},
+                          {"a medium whose table read failed serves data", fun failed_table/1},
+                          {"a volume whose boot sector is unreadable has its sN.data", fun unreadable_volume/1},
+                          {"a writing open of data mounts the medium afresh at its close", fun data_writer/1},
+                          {"two writers closing in both orders", fun two_writers/1},
+                          {"a write held while its writer clunks", fun held_while_clunked/1},
+                          {"a write held while its holder ends", fun holder_end/1},
+                          {"a finish after reads alone sends no flush", fun eject_after_reads/1},
                           {"a media grant reaches no sector", fun media_reaches_no_sector/1}]]}.
 
 listing_and_placement(_F) ->
@@ -452,7 +452,8 @@ unreadable_volume(#{window := Window}) ->
     ok = call(Raw, {clunk, 3}).
 
 %% A writing open of data takes the whole medium, which lists data alone; its last close
-%% mounts the medium afresh, its table read again.
+%% mounts the medium afresh, its table read again, so volume 1 is served by a new process
+%% (the fake window tells no read, so the table's read is seen only through that).
 data_writer(_F) ->
     Raw = grant(erx_media_raw_tree, media_raw),
     Before = volume(1),
@@ -462,8 +463,7 @@ data_writer(_F) ->
     flush_window(),
     ok = call(Raw, {clunk, 2}),
     ok = returned(1),
-    ?assertNotEqual(Before, volume(1)),
-    ?assert(lists:member({read, 0, 1}, windows())).
+    ?assertNotEqual(Before, volume(1)).
 
 %% Of two writers of s1.data, s1 returns only at the second close, whichever closes first.
 two_writers(_F) ->
