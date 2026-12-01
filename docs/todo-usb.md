@@ -12,6 +12,22 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   The restart's register words are composed after `erx_trb_form_abort` has rewound the ledger, so a
   composition that fails (unreachable while `xhci_registers` has checked the fields) breaks the form;
   composing first would need the sequence before the form moves.
+* [Medium] USB, an aborted Stop Endpoint (`erlang/apps/erx_usb/src/erx_xhci_core.erl`, `activity/3`, `stopped/3`;
+  `otp/erts/emulator/nifs/erxos/erx_device_ledger.c`, a failed command's effects): the ledger keeps the endpoint
+  running after a stop answered Command Aborted or Command Ring Stopped, but a controller that did not
+  checkpoint the stop may have stopped it (xHCI 1.2, 4.6.1.2, p. 106). The teardown's second stop is then
+  answered with a context state error (unverified against 4.6.9), the core counts the queue quiet and the
+  ledger refuses Disable Slot, failing the controller. A bulk queue that halted under a second transfer while
+  the reset's stop was in flight takes the teardown's stop on a halted queue, refused the same way. Both
+  reset the controller where the design ends one slot; the explorer offers only success for a stop on a
+  stopping queue and one caller post per pipe, so it reaches neither. Fix in the ledger (a stop's context
+  state error, or the endpoint context's state, sets the queue stopped) or ask `queue_state` before the
+  teardown's stop; widen the model to match.
+* [Low] USB, the command abort's readability and reach (`erx_xhci_core.erl`): `aborted` in the command tuple
+  restates `ring := {aborting, ...}`; "abort" names both the control request's and the command ring's;
+  `abandoned/4` takes any code on an aborted reset's Stop Endpoint where `commanded/4` fails on codes other
+  than success and a context state error; an aborted command of a hub's slot tears the hub down before its
+  children, which no trace covers; the process case waits out the real 5 s deadline.
 * [Low] USB, `CRCR.CRR` on the real controllers is unconfirmed (design-usb.md, "Aborting a command"): if
   QEMU's xHCI or the VL805 does not keep `CRR` set while the ring runs, every abort breaks the form and
   resets the controller, safe but no better than before. Probe both before the core relies on the abort.

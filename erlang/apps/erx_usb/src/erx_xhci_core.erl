@@ -657,16 +657,17 @@ abandoned({bus, {enable_slot, _Ref, _Step}}, enable_slot, {ok, Slot}, Acc = {#{s
   when is_map_key(Slot, Slots) ->
     emit({fail, {malformed_answer, enable_slot}}, Acc);
 abandoned({bus, Request = {enable_slot, Ref, _Step}}, enable_slot, {ok, Slot}, {S = #{slots := Slots}, A}) ->
-    Enabled = {S#{slots := Slots#{Slot => #{ref => Ref, device => none, hub => none, teardown => none}}}, A},
+    Enabled = {S#{slots := Slots#{Slot => enabled_slot(Ref)}}, A},
     answer({bus, Request}, {error, timeout}, tear_down(Slot, nothing, Enabled));
 abandoned({bus, Request = {enable_slot, _Ref, _Step}}, enable_slot, {error, _}, Acc) ->
     answer({bus, Request}, {error, timeout}, Acc);
 abandoned({bus, Request = {address, Ref, _Step, #{tt := Tt}}}, {address_device, Slot, _}, Answer, Acc) ->
     Then = {answer_address, {bus, Request}, {error, timeout}, clear_first(Answer, Tt)},
     tear_down(Slot, Then, unbind(Ref, Slot, Acc));
-abandoned({bus, Request}, Command, _Answer, Acc) ->
-    Slot = element(2, Command),
-    answer({bus, Request}, {error, timeout}, tear_down(Slot, nothing, unbind(element(2, Request), Slot, Acc)));
+abandoned({bus, Request = {evaluate_context, Ref, _Step, _Context}}, {evaluate_context, Slot, _}, _Answer, Acc) ->
+    answer({bus, Request}, {error, timeout}, tear_down(Slot, nothing, unbind(Ref, Slot, Acc)));
+abandoned({bus, Request = {configure_endpoints, Ref, _Step, _Config}}, {configure_endpoints, Slot, _}, _Answer, Acc) ->
+    answer({bus, Request}, {error, timeout}, tear_down(Slot, nothing, unbind(Ref, Slot, Acc)));
 abandoned({reset, {Slot, _Dci}}, Command, Answer, Acc = {#{slots := Slots}, _}) ->
     #{Slot := #{ref := Ref}} = Slots,
     stopped(Command, Answer, tear_down(Slot, nothing, unbind(Ref, Slot, Acc))).
@@ -1083,7 +1084,7 @@ bus_done({enable_slot, _Ref, _Step}, enable_slot, {ok, Slot}, Acc = {#{slots := 
   when is_map_key(Slot, Slots) ->
     emit({fail, {malformed_answer, enable_slot}}, Acc);
 bus_done(Request = {enable_slot, Ref, _Step}, enable_slot, {ok, Slot}, {S = #{refs := Refs, slots := Slots}, A}) ->
-    Enabled = {S#{slots := Slots#{Slot => #{ref => Ref, device => none, hub => none, teardown => none}}}, A},
+    Enabled = {S#{slots := Slots#{Slot => enabled_slot(Ref)}}, A},
     case Refs of
         #{Ref := none} -> answer({bus, Request}, {ok, Slot}, bind(Ref, Slot, Enabled));
         #{} -> answer({bus, Request}, {error, gone}, tear_down(Slot, nothing, Enabled))
@@ -1161,6 +1162,10 @@ ep0_packet(super) -> ?ERX_USB_EP0_PACKET_SUPER.
 %% Device references
 
 bind(Ref, SlotOrNone, {S = #{refs := Refs}, A}) -> {S#{refs := Refs#{Ref := SlotOrNone}}, A}.
+
+%% The record of a slot an Enable Slot's success gave Ref: no device until its
+%% Address Device succeeds, no hub fields, no teardown begun.
+enabled_slot(Ref) -> #{ref => Ref, device => none, hub => none, teardown => none}.
 
 %% Ref bound to no slot, while it is still Slot's; a reference that detached,
 %% or was bound again, is left as it is.

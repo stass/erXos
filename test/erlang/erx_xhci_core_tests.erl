@@ -424,7 +424,30 @@ an_aborted_bus_command_is_answered_timeout_test() ->
     ?assertEqual(setup(16#23, 8, 0, 1), Clear),
     ?assertMatch({_, [{reply, addressing, {error, timeout}}]}, step({complete, TA5, ?SUCCESS, <<>>}, A5)),
     {[], {A6, [{command, TA6, {disable_slot, ?DEV}}]}} = Abort({complete, TA, ?COMMAND_ABORTED, 0}, A2),
-    ?assertMatch({_, [{reply, addressing, {error, timeout}}]}, step({complete, TA6, ?SUCCESS, none}, A6)).
+    ?assertMatch({_, [{reply, addressing, {error, timeout}}]}, step({complete, TA6, ?SUCCESS, none}, A6)),
+    %% An aborted Enable Slot whose success names a slot the core still holds: the
+    %% controller gave the hub's slot twice.
+    {H1, [abort_command]} = at(?COMMAND_DEADLINE, expired, E1),
+    {H2, []} = at(?COMMAND_DEADLINE, {aborted, {error, ebusy}}, H1),
+    ?assertMatch({_, [{fail, {malformed_answer, enable_slot}}]}, at(?COMMAND_DEADLINE, {complete, TE, ?SUCCESS, ?HUB}, H2)),
+    %% An aborted Evaluate Context and an aborted later part of a Configure Endpoint are
+    %% answered timeout at once; the slot is torn down, the first part's pipe stopped.
+    {C0, _} = addressed(lists:last(devices())),
+    {C1, [{command, TC1, {evaluate_context, ?DEV, _}}]} =
+        step({bus, {evaluate_context, ?DEV_REF, evaluating, #{ep0_packet => 64}}}, C0),
+    {[{reply, evaluating, {error, timeout}}], {C2, [{command, _, {disable_slot, ?DEV}}]}} =
+        Abort({complete, TC1, ?SUCCESS, none}, C1),
+    ?assertMatch({_, [{reply, p, {error, gone}}]}, step({post, p, ?DEV_EP0, {control, ?GET_STATUS, {in, 2}}}, C2)),
+    Pipes = [(bulk())#{address := 16#80 + Number} || Number <- lists:seq(1, ?ADDS_MAX + 1)],
+    G0 = requested([{{enable_slot, ?DEV_REF, bus}, ?DEV}, {{address, ?DEV_REF, bus, lists:last(devices())}, ?DEV_ADDRESS}],
+                   hub_addressed()),
+    {G1, [{command, TG1, {configure_endpoints, ?DEV, _}}]} =
+        step({bus, {configure_endpoints, ?DEV_REF, configuring, #{add => Pipes, hub => none}}}, G0),
+    {G2, [{command, TG2, {configure_endpoints, ?DEV, _}}]} = step({complete, TG1, ?SUCCESS, none}, G1),
+    {G3, [{transfer, {?DEV, 3}, _, _}]} = step({post, c, {?DEV, 3}, {normal, {in, 64}}}, G2),
+    {[{reply, configuring, {error, timeout}}], {G4, [{command, TG4, {stop_endpoint, ?DEV, 3}}]}} =
+        Abort({complete, TG2, ?SUCCESS, none}, G3),
+    ?assertMatch({_, [{command, _, {disable_slot, ?DEV}}]}, step({complete, TG4, ?SUCCESS, none}, G4)).
 
 %% Device references
 
