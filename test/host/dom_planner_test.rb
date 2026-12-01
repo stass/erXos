@@ -1037,7 +1037,7 @@ class DomPlannerTest < Minitest::Test
     interface = ->(name) { @codec.schema.services.find { |service| service.fetch(:name) == name }.fetch(:number) }
     # The services, in name order, each with its server's index in boot order (display 0,
     # media 1, network 2, pcie 3, storage 4, usb 5, web 6) or none for the system domain, and its interface.
-    services = [%w[clock none clock], %w[code_objects none code_objects], %w[data 4 files],
+    services = [%w[clock none clock], %w[code_objects none code_objects], %w[data 4 files], %w[dev none files],
                 %w[display 0 windows], %w[durability 1 durability], %w[home 4 files], %w[inspect none inspect], %w[install none code],
                 %w[line none line],
                 %w[log none log], %w[login none login], %w[login_keys 4 files], %w[machine none svc], %w[media 1 media],

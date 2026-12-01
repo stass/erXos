@@ -519,9 +519,13 @@ within_refusals_test() ->
 %% within no path it starts with none, and without within with the
 %% session's whole namespace. The stand-in command server hands out a
 %% handler that tells the test the start spec it was sent and refuses it.
+%% Every path named lies in the test's own directory, never one such as
+%% /tmp that may hold that directory, which would drop the other paths.
 within_start_spec_test() ->
     Dir = list_to_binary(erx_test_dir:new()),
+    Other = <<Dir/binary, "/other">>,
     ok = file:make_dir(<<Dir/binary, "/sub">>),
+    ok = file:make_dir(Other),
     State = (runner_state(#{}, null))#{cwd := Dir, fds := #{}},
     Me = self(),
     Server = spawn(fun() -> stand_in_command_srv(Me) end),
@@ -534,8 +538,8 @@ within_start_spec_test() ->
                        end
                end,
         ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>, <<"a">>],
-                       within => lists:sort([{<<"/tmp">>, ro}, {<<Dir/binary, "/sub">>, ro}]), spawn => false},
-                     Spec([<<"within">>, <<"/tmp/">>, <<"sub">>, <<"/tmp">>, <<"--">>, <<"exit42">>, <<"a">>])),
+                       within => [{Other, ro}, {<<Dir/binary, "/sub">>, ro}], spawn => false},
+                     Spec([<<"within">>, <<Other/binary, "/">>, <<"sub">>, Other, <<"--">>, <<"exit42">>, <<"a">>])),
         %% A path below another named one adds nothing and is left out.
         ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>], within => [{Dir, ro}], spawn => false},
                      Spec([<<"within">>, <<"sub">>, Dir, <<"--">>, <<"exit42">>])),
