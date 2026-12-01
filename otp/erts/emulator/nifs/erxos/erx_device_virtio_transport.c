@@ -125,8 +125,9 @@ doorbell(const erx_virtio_transport_t *transport, uint64_t answer, uint64_t *ele
 {
 	const uint64_t off = answer & UINT16_MAX;
 	const uint64_t length = transport->args.notify_length;
+	const uint64_t product = off * transport->args.notify_stride;
 
-	*element = SEED_PRODUCT_32 ? (uint32_t)(off * transport->args.notify_stride) : off * transport->args.notify_stride;
+	*element = SEED_PRODUCT_32 ? (uint32_t)product : product;
 	return (*element % 2 == 0 && *element <= length && length - *element >= 2);
 }
 
@@ -251,7 +252,8 @@ erx_virtio_transport_step(erx_virtio_transport_t *transport, uint64_t answer)
 		return;
 	case PHASE_ACCEPT:
 		if (++transport->at < 2) {
-			write_register(transport, PHASE_ACCEPT_SELECT, ERX_VIRTIO_REG_DRIVER_FEATURE_SEL, transport->at);
+			write_register(transport, PHASE_ACCEPT_SELECT, ERX_VIRTIO_REG_DRIVER_FEATURE_SEL,
+			    transport->at);
 		} else {
 			transport->device_status |= transport->args.bits.features_ok;
 			write_register(transport, PHASE_FEATURES_OK, ERX_VIRTIO_REG_STATUS, transport->device_status);
@@ -288,7 +290,8 @@ erx_virtio_transport_step(erx_virtio_transport_t *transport, uint64_t answer)
 		if (answer < transport->queues[transport->at].size)
 			fail(transport, ERX_ERANGE);
 		else if (is_pci(transport))
-			write_register(transport, PHASE_QUEUE_VECTOR, ERX_VIRTIO_REG_QUEUE_VECTOR, transport->args.vector);
+			write_register(transport, PHASE_QUEUE_VECTOR, ERX_VIRTIO_REG_QUEUE_VECTOR,
+			    transport->args.vector);
 		else
 			queue_checked(transport);
 		return;

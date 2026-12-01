@@ -111,7 +111,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		case ERX_VIRTIO_OP_READ:
 			check(erx_virtio_transport_reaches(args.kind, transport.reg));
 			answer = take(&input, width(transport.reg));
-			if (transport.reg == ERX_VIRTIO_REG_CONFIG_VECTOR || transport.reg == ERX_VIRTIO_REG_QUEUE_VECTOR)
+			if (transport.reg == ERX_VIRTIO_REG_CONFIG_VECTOR ||
+			    transport.reg == ERX_VIRTIO_REG_QUEUE_VECTOR)
 				unmapped = unmapped || answer != args.vector;
 			if (transport.reg == ERX_VIRTIO_REG_QUEUE_NOTIFY_OFF && selected < ERX_DEVICE_QUEUES_MAX)
 				notify_off[selected] = answer;

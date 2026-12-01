@@ -8,16 +8,19 @@
 # queue_size of 0 and one of 0x8000; queue_notify_off 0x8000 with a stride of 0x20000, whose
 # product, 2^32, wraps in 32 bits to offset 0; and an odd stride.
 VERSION_1 = 1 << 32
-header = ->(pci:, queues: 2, length: 0x1000, stride: 4) { [pci ? 1 : 0, queues, length, stride].pack('CCVV') + [128].pack('v') * queues }
+header = lambda do |pci:, queues: 2, length: 0x1000, stride: 4|
+  [pci ? 1 : 0, queues, length, stride].pack('CCVV') + [128].pack('v') * queues
+end
 # Both feature words offered, then FEATURES_OK read back.
 offers = [VERSION_1 & 0xffffffff, VERSION_1 >> 32, 0xf].pack('VVV')
 mmio_queue = ->(size_max) { [0, size_max].pack('vv') }
 pci_queue = ->(size_max, vector: 0, notify_off: 0) { [0, size_max, vector, notify_off].pack('vvvv') }
 installs = [0, 0].pack('CC')
 honest_mmio = header.(pci: false) + [2, 0].pack('VV') + offers + mmio_queue.(256) * 2 + installs
-pci = ->(queues, stride: 4, config_vector: 0) {
-  header.(pci: true, stride: stride) + [0].pack('V') + [0].pack('C') + offers + [config_vector].pack('v') + queues + installs
-}
+pci = lambda do |queues, stride: 4, config_vector: 0|
+  header.(pci: true, stride: stride) + [0].pack('V') + [0].pack('C') + offers +
+    [config_vector].pack('v') + queues + installs
+end
 Erx::PackFuzz.declare_target(
   sources: %w[erx_device_ledger.c erx_device_rules.c erx_device_sequencer.c erx_device_virtio_core.c
               erx_device_virtio_transport.c].map { |source| "otp/erts/emulator/nifs/erxos/#{source}" },

@@ -23,6 +23,7 @@
 #include "erx_device_genet_model.h"
 #include "erx_device_trb_form.h"
 #include "erx_device_virtio_core.h"
+#include "erx_device_virtio_transport.h"
 #include "erx_device_xhci.h"
 #include "erx_dma_arch.h"
 
@@ -1653,25 +1654,6 @@ erx_device_region_memory(uint32_t region, uint8_t **base, uint64_t *bytes)
 }
 
 /*
- * The install's checks for one split-ring queue: the device has let it go, as a reset makes
- * it, and can take its size. They write only the selector, so a refusal changes nothing of
- * any queue.
- */
-static int
-install_check(const queue_record_t *record)
-{
-	const erx_device_t *const device = record->device;
-	const virtio_registers_t *const regs = &record->split.regs;
-
-	put(device, regs->sel, record->index);
-	if (get(device, regs->ready) != 0)
-		return (ERX_EBUSY);
-	if (get(device, regs->num_max) < split_layout(record)->pools[0].count)
-		return (ERX_ERANGE);
-	return (ERX_OK);
-}
-
-/*
  * The register ring's effect layer (docs/design-device-dma.md, "Calls, observations and plans"):
  * GENET answers a queue call through its pure round function (erx_device_genet_round); run_call
  * asks it for round after round. Each round's answers are checked against its copies
@@ -2153,93 +2135,103 @@ reset_queues(const erx_device_t *device)
 	}
 }
 
+
+
 /*
- * Every queue of the device is checked before any is changed, so a device that refuses has
- * none installed. A plan refused part way, a bug, leaves no queue of the device ready, the
- * ones installed before it included, since the negotiation then marks the device FAILED.
+ * A negotiation's register, by its meaning to erx_device_virtio_transport, onto the record's
+ * virtio-mmio table. The vectors and queue_notify_off are virtio-pci's, which no virtio-mmio
+ * table has and the core never reaches on virtio-mmio (erx_virtio_transport_reaches).
  */
-static int
-install_queues(const erx_device_t *device)
+static const erx_device_register_t *
+transport_register(const virtio_registers_t *regs, erx_virtio_register_t reg)
 {
-	int status = ERX_OK;
-
-	for (uint32_t open = 0; status == ERX_OK && open < queues_open; open++) {
-		if (queues[open].device == device)
-			status = install_check(&queues[open]);
+	switch (reg) {
+	case ERX_VIRTIO_REG_VERSION:
+		return (regs->version);
+	case ERX_VIRTIO_REG_STATUS:
+		return (regs->status);
+	case ERX_VIRTIO_REG_DEVICE_FEATURE_SEL:
+		return (regs->device_features_sel);
+	case ERX_VIRTIO_REG_DEVICE_FEATURE:
+		return (regs->device_features);
+	case ERX_VIRTIO_REG_DRIVER_FEATURE_SEL:
+		return (regs->driver_features_sel);
+	case ERX_VIRTIO_REG_DRIVER_FEATURE:
+		return (regs->driver_features);
+	case ERX_VIRTIO_REG_QUEUE_SEL:
+		return (regs->sel);
+	case ERX_VIRTIO_REG_QUEUE_READY:
+		return (regs->ready);
+	case ERX_VIRTIO_REG_QUEUE_SIZE:
+		return (regs->num_max);
+	case ERX_VIRTIO_REG_CONFIG_VECTOR:
+	case ERX_VIRTIO_REG_QUEUE_VECTOR:
+	case ERX_VIRTIO_REG_QUEUE_NOTIFY_OFF:
+		break;
 	}
-	for (uint32_t open = 0; status == ERX_OK && open < queues_open; open++) {
-		if (queues[open].device == device)
-			status = install_apply(&queues[open]);
-	}
-	if (status != ERX_OK)
-		unready_queues(device);
-	return (status);
-}
-
-
-/* The 64 feature bits the device offers, low word then high. */
-static uint64_t
-offered_features(const erx_device_t *device, const virtio_registers_t *regs)
-{
-	uint64_t words[2];
-
-	for (uint32_t word = 0; word < 2; word++) {
-		put(device, regs->device_features_sel, word);
-		words[word] = get(device, regs->device_features) & UINT32_MAX;
-	}
-	return (words[0] | words[1] << 32);
-}
-
-static void
-accept_features(const erx_device_t *device, const virtio_registers_t *regs, uint64_t accepted)
-{
-	for (uint32_t word = 0; word < 2; word++) {
-		put(device, regs->driver_features_sel, word);
-		put(device, regs->driver_features, (accepted >> (32 * word)) & UINT32_MAX);
-	}
+	return (NULL);
 }
 
 /*
- * Virtio's initialisation, section 3.1.1, whole: the reset, ACKNOWLEDGE and DRIVER, the
- * features, FEATURES_OK read back, every queue of the device installed, and DRIVER_OK. Every
- * queue stops being ready before the reset, so nothing is posted while the device may still
- * hold an old descriptor, and is ready again only after this reset. A step that fails sets
- * FAILED, so the device stays unusable until the next negotiation resets it.
+ * Virtio's initialisation, section 3.1.1, whole, as erx_device_virtio_transport decides it:
+ * this runs each access it names on the record's registers, ends every queue's chains at the
+ * reset's idle report, and installs each queue of the device when the core asks
+ * (install_apply), after the core has checked every queue, so a device that refuses has none
+ * installed. Every queue stopped being ready before the reset (erx_device_negotiate); a
+ * refusal leaves none ready, the ones installed before it included, since the core then marks
+ * the device FAILED.
  */
 static int
 split_ring_negotiate(const erx_device_t *device, uint64_t wanted, uint64_t *accepted)
 {
+	erx_virtio_transport_queue_t order[ERX_DEVICE_QUEUES_MAX];
+	queue_record_t *records[ERX_DEVICE_QUEUES_MAX];
+	erx_virtio_transport_args_t args = { .kind = ERX_VIRTIO_TRANSPORT_MMIO, .wanted = wanted };
+	erx_virtio_transport_t transport;
 	virtio_registers_t regs;
-	uint64_t device_status, taken;
-	int result = ERX_OK;
+	uint32_t count = 0;
+	uint64_t answer;
 
-	if (!virtio_registers(device, &regs) || get(device, regs.version) != ERX_VIRTIO_MMIO_VERSION)
+	if (!virtio_registers(device, &regs))
 		return (ERX_ENOTSUP);
-	put(device, regs.status, 0);
-	if (get(device, regs.status) != 0)
-		return (ERX_EBUSY);
-	reset_queues(device);
-	device_status = regs.acknowledge;
-	put(device, regs.status, device_status);
-	device_status |= regs.driver_bit;
-	put(device, regs.status, device_status);
-	if (!erx_split_ring_features(wanted, offered_features(device, &regs), &taken))
-		result = ERX_ENOTSUP;
-	if (result == ERX_OK) {
-		accept_features(device, &regs, taken);
-		device_status |= regs.features_ok;
-		put(device, regs.status, device_status);
-		if ((get(device, regs.status) & regs.features_ok) == 0)
-			result = ERX_ENOTSUP;
+	args.bits = (erx_virtio_status_bits_t){ .acknowledge = regs.acknowledge, .driver = regs.driver_bit,
+	    .features_ok = regs.features_ok, .driver_ok = regs.driver_ok, .failed = regs.failed };
+	for (uint32_t open = 0; open < queues_open; open++) {
+		if (queues[open].device != device)
+			continue;
+		records[count] = &queues[open];
+		order[count++] = (erx_virtio_transport_queue_t){ .index = queues[open].index,
+		    .size = split_layout(&queues[open])->pools[0].count };
 	}
-	if (result == ERX_OK)
-		result = install_queues(device);
-	if (result != ERX_OK) {
-		put(device, regs.status, device_status | regs.failed);
-		return (result);
+	erx_virtio_transport_begin(&transport, &args, order, count);
+	while (transport.op != ERX_VIRTIO_OP_DONE) {
+		answer = 0;
+		switch (transport.op) {
+		case ERX_VIRTIO_OP_READ:
+			answer = get(device, transport_register(&regs, transport.reg));
+			break;
+		case ERX_VIRTIO_OP_WRITE:
+			put(device, transport_register(&regs, transport.reg), transport.value);
+			break;
+		case ERX_VIRTIO_OP_RESET_QUEUES:
+			reset_queues(device);
+			break;
+		case ERX_VIRTIO_OP_INSTALL:
+			answer = (uint64_t)(int64_t)install_apply(records[transport.queue]);
+			break;
+		/* virtio-pci's steps, which a virtio-mmio negotiation never takes. */
+		case ERX_VIRTIO_OP_TABLE:
+		case ERX_VIRTIO_OP_PAUSE:
+		case ERX_VIRTIO_OP_DONE:
+			break;
+		}
+		erx_virtio_transport_step(&transport, answer);
 	}
-	put(device, regs.status, device_status | regs.driver_ok);
-	*accepted = taken;
+	if (transport.status != ERX_OK) {
+		unready_queues(device);
+		return (transport.status);
+	}
+	*accepted = transport.accepted;
 	return (ERX_OK);
 }
 
