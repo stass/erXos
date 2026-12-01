@@ -3834,7 +3834,13 @@ module Erx
           invalid("the domain pcie holds only PCIe bridges' units", 'unit.holder') if held && !rows.all? { |device| pcie_bridge?(device) }
           rows.select { |device| device.fetch('selector') == @codec.member('mf_selector', 'pci') }.each { |function| check_function(function, holder, bridges) }
         end
+        # The pci_bus floor holds the widest report, pcie_bridges_max bridges' functions,
+        # so more bridges would make a report the floor drops (check_pci_bus_floor).
+        most = @codec.constant('pcie_bridges_max')
+        invalid("the domain pcie holds #{bridges.size} PCIe bridges, past pcie_bridges_max #{most}", 'unit.holder') if
+          bridges.size > most
         check_pcie_parties(tables, pcie, units)
+        check_pci_bus_floor(tables)
         return if pcie.nil?
 
         holds_only(tables, pcie, "the domain pcie holds nothing but PCIe bridges' units") { |scope, row| pcie_reference?(scope, row, tables) }
@@ -3892,7 +3898,6 @@ module Erx
                        .map { |holder, _rows| [grantee_kind('domain'), holder] }
         invalid('a configured domain holds a pci facet exactly when it holds a pci device', 'facet.grantee') unless
           grantees.call('pci').sort == holders.uniq.sort
-        check_pci_bus_floor(tables)
       end
 
       # The pci_bus facet's floor (docs/design-pcie.md, "The rows and the facets' limits"):

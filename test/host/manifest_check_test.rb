@@ -449,6 +449,14 @@ class ManifestCheckTest < Minitest::Test
                 changed(usb_source.sub(row) { "#{Regexp.last_match(1)}#{floor - 1}" }))
   end
 
+  # The floor's premise: the domain pcie holds at most pcie_bridges_max bridges.
+  def test_more_bridges_than_pcie_bridges_max_are_refused
+    most = @codec.constant('pcie_bridges_max')
+    rows = [bridge_row] + (1..most).map { |index| bridge_row.merge('path' => "#{BRIDGE}#{index}", 'base' => 0x40_1000_0000 + (index * 0x1000_0000)) }
+    usb_refused('unit.holder', /the domain pcie holds #{most + 1} PCIe bridges, past pcie_bridges_max #{most}/,
+                usb_source, usb_platform(pcie: rows))
+  end
+
   def test_a_pci_bus_facet_of_another_grantee_is_refused
     usb_refused('facet.grantee', /only the domain pcie holds a pci_bus facet/, usb_source + pcie_facet('pci_bus', '@domain.network', name: 'pci_bus_network'))
   end

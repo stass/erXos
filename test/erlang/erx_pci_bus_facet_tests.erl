@@ -5,7 +5,9 @@
 %% docs/design-pcie.md, "The rows and the facets' limits"): the widest report the
 %% PCIe domain's enumerator can send fits pci_bus_max_request_min
 %% (abi/services/pci_bus.txt), the least max_request the manifest check lets a
-%% pci_bus facet name, so erx_facet never drops a report the interface takes.
+%% pci_bus facet name, so erx_facet never drops a report a conforming enumerator
+%% sends: at most pcie_bridges_max bridges' pcie_functions_max records, each one
+%% erx_abi_layout:encode/2 takes.
 -module(erx_pci_bus_facet_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -14,13 +16,17 @@
 %% A report carries every function of every bridge the domain holds, each its
 %% erx_pcie_function record at every field's widest value and kept false, in the
 %% call envelope erx_facet measures, whose caller's pid and alias, a reference of
-%% five words, the most one has, each carry a node name of 255 bytes, the longest an
-%% atom holds. The decoder takes it, and its encoded size is at most the floor.
+%% five words, the most one has, each carry a node name of 255 bytes, past the 127
+%% of erXos's longest (docs/design-system.md). The decoder takes it, and its encoded
+%% size is at most the floor and more than half of it, the floor being the report
+%% rounded up to a power of two.
 widest_report_fits_the_floor_test() ->
     Report = {report, lists:duplicate(?ERX_PCIE_BRIDGES_MAX * ?ERX_PCIE_FUNCTIONS_MAX,
                                       #{record => widest_function(), kept => false})},
     ?assertEqual({ok, Report}, erx_pci_bus_facet:decode(Report)),
-    ?assert(erlang:external_size(envelope(Report)) =< ?ERX_PCI_BUS_MAX_REQUEST_MIN).
+    Size = erlang:external_size(envelope(Report)),
+    ?assert(Size =< ?ERX_PCI_BUS_MAX_REQUEST_MIN),
+    ?assert(Size > ?ERX_PCI_BUS_MAX_REQUEST_MIN div 2).
 
 %% The call envelope of Request, as erx_facet:admitted/2 measures it.
 envelope(Request) ->

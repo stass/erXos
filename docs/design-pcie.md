@@ -1560,14 +1560,17 @@ as it refuses a tree facet below `files_max_frame_min`. The constant is
 written by hand, not generated: the size of an `erx_abi_layout` map in
 the external term format is OTP's to compute, and a Ruby model of it
 would be a second encoder. A host test in `erx_pci_bus_facet`'s suite
-proves it instead: it builds the widest report the decoder takes, each
+proves it instead: it builds the widest report a conforming enumerator
+sends, each
 record's device and function at the highest a bus holds and every other
 field at its widest, passes each record through
 `erx_abi_layout:encode(erx_pcie_function, Record)`, whose clause takes a
 map with every field, so a field added to the layout fails the test
 until the test's record gains it, and checks that the report's
 `external_size` in the envelope above is at most
-`?ERX_PCI_BUS_MAX_REQUEST_MIN`. Its seeded failure is
+`?ERX_PCI_BUS_MAX_REQUEST_MIN` and more than half of it. The manifest
+check refuses a `pcie` domain holding more than `pcie_bridges_max`
+bridges, so no admitted manifest makes a wider one. Its seeded failure is
 `pcie_functions_max` raised to 64, which takes the report past the
 floor. `in_flight` is 1, the enumerator's one process. `reductions`
 5,000,000 per `period_ns` 10,000,000,000 is the share
@@ -2038,7 +2041,7 @@ been made, which the readback catches. That is a residual of Fiasco
 | the give | refused, the creation with it, a line naming the frame | an MSI route on a frame without a doorbell: no inbound window of its bridge, or more than one, holds its doorbell register |
 | | nothing given, as a device the machine lacks | a function with no layout, unconfirmed or not `ready`; at a closed bridge's place, a reported pin that is not the place's |
 | the boot view | the bridge's unit and the place's refused | a closed bridge's `interrupt-map` routing a listed place's pin to a line other than its row's, or to one of the bridge's own lines |
-| the manifest check | the build fails, naming the property | a second holder of a bridge's unit; a `pcie` domain holding another unit; a `pci` row with a line at a place no closed bridge lists; a closed bus's line given apart from its row; more assigned messages than the frame's lines; a `pci_bus`, `pcie` or `pci` facet granted against the rule above; a `pci_bus` facet whose `max_request` is below `pci_bus_max_request_min` |
+| the manifest check | the build fails, naming the property | a second holder of a bridge's unit; a `pcie` domain holding another unit; a `pci` row with a line at a place no closed bridge lists; a closed bus's line given apart from its row; more assigned messages than the frame's lines; a `pci_bus`, `pcie` or `pci` facet granted against the rule above; a `pci_bus` facet whose `max_request` is below `pci_bus_max_request_min`; a `pcie` domain holding more than `pcie_bridges_max` bridges |
 
 ## On Fiasco
 
