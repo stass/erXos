@@ -89,9 +89,13 @@ class FiascoBandTest < Minitest::Test
     output
   end
 
+  # What the driver printed, and how it ended if not cleanly: a seed can break a core's
+  # precondition (an empty CPU set reaches erx_seat_run's division by the set's CPU count),
+  # whose undefined behavior traps on x86-64 and not on AArch64, and a driver that dies saw
+  # the seed as surely as one that prints a different line.
   def run_driver(driver)
     log, status = Open3.capture2e(driver, stdin_data: '')
-    assert status.success?, log
-    log.lines(chomp: true)
+    ending = status.success? ? [] : ["driver ended: #{status.termsig ? "signal #{status.termsig}" : "exit #{status.exitstatus}"}"]
+    log.lines(chomp: true) + ending
   end
 end
