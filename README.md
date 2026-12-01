@@ -609,7 +609,7 @@ To work on erXos, start with the
 [developer's guide](docs/guide/developing.md): the loop from setup to a
 landed change, with pages on loading code, debugging, tracing and testing.
 
-**Raspberry Pi 4.** You need a Pi 4, a microSD card of at least 1 GB,
+**Raspberry Pi 4.** You need a 4 GB Pi 4, a microSD card of at least 1 GB,
 an Ethernet cable and, for the kiosk, a screen on the HDMI0 port. A 3.3 V
 USB-serial adapter gives you the console
 ([the wiring](docs/guide/raspberry-pi-4.md#what-you-need)).

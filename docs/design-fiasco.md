@@ -4342,14 +4342,14 @@ data, one `bootstrap` build, the random generator's read, and the kernel's other
   of 0, `Uart_16550::change_mode` writes no divisor.
 * **The platform record and the machine.** The Pi's platform record and development manifest sit beside QEMU `virt`'s
   and have their format: units, device paths, windows, lines, `ram`, `fiasco_reserve` and `root_withheld`
-  ([The Phase 1 manifest check](#the-phase-1-manifest-check), "The root startup rule"; the Pi's is measured on its own boots).
+  ([The Phase 1 manifest check](#the-phase-1-manifest-check), "The root startup rule"; the Pi's was measured at 948 MiB on QEMU's `raspi4b`, and the production image suite holds its own boots to it).
   `ram` is the board's RAM as the firmware's memory node lists it, one or more ranges of first address and length,
   sorted and not overlapping: one range from `0x40000000` on QEMU `virt`, and on the Pi 4 the two of a 4 GB board, `0` to
   `0x3B400000` below the VideoCore's memory and `0x40000000` to `0xFC000000` below the peripherals, as `bootstrap`
   prints them on that board. RAM's first address and size, which the root's place and the manifest check take,
   follow from it (`Platform#ram_first`, `#ram_bytes`), and a record that states either itself is refused. Every
   tool that builds or boots an image takes the record and its `ProductionImage::Machine` as a parameter, never a
-  constant of QEMU `virt`. The manifest check proves the manifest and the archive against the record's board
+  constant of QEMU `virt`. The manifest check checks the manifest and the archive against the record's board
   alone, on the Pi 4 a 4 GB board, so `root_memory` and the budgets it holds may grow into all of that board's RAM.
   The card's `total_mem`, the power of two that holds the record's RAM, keeps a board with more RAM to the
   record's ranges. A board with less, a 1 or 2 GB Pi 4, is refused at boot once its pool cannot hold

@@ -1233,12 +1233,11 @@ revision.
 
 ### Where the Pi 4's device memory lies
 
-The Pi 4's RAM is the platform record's board's, a 4 GB board's two
-ranges (a board with less RAM is refused at boot once it cannot hold
-the manifest's `root_memory`), `0` to `0x3B400000` and
+The Pi 4's RAM is the record's 4 GB board's two ranges, `0` to `0x3B400000` and
 `0x40000000` to `0xFC000000` (`config/platforms/raspi4b.json`, `ram`):
 the firmware keeps the VideoCore's `gpu_mem` at the top of the first
-GiB, and the peripherals hide the last 64 MiB below 4 GiB. Only the
+GiB, and the peripherals hide the last 64 MiB below 4 GiB. A board with less RAM is
+refused at boot once it cannot hold the manifest's `root_memory`. Only the
 first range lies inside the EMMC2's and the VL805's ranges above. Every
 device's DMA memory is a run of the contiguous pool, which is the lowest
 free RAM at the root's start

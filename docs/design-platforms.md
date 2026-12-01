@@ -353,7 +353,7 @@ record's RAM, 4096 MiB, which the firmware clamps to the RAM a board has
 (Raspberry Pi's `config.txt` documentation, "Memory options"), so a
 board with more RAM reports the record's ranges and one with less reports
 the same first range. The record is the 4 GB board, every image is
-proven against it, and the root refuses a board with less RAM at boot
+checked against it, and the root refuses a board with less RAM at boot
 once its pool cannot hold the manifest's `root_memory`
 ([design-fiasco.md](design-fiasco.md#the-phase-1-manifest-check), "The
 root startup rule"). That the firmware puts the framebuffer

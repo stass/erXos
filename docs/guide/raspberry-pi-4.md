@@ -12,6 +12,7 @@ firmware does with it are in
 ## What you need
 
 * A 4 GB Raspberry Pi 4, the board the image is built and tested for.
+  A board with more RAM uses 4 GB of it and is not tested.
   A board with less RAM is not supported: an image whose system needs
   more memory than the board has stops at boot with `erx: root task
   refused the boot: manifest: root_memory is more than this machine

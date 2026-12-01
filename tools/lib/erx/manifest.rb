@@ -279,7 +279,7 @@ module Erx
       # that machine's RAM and fiasco_reserve): RAM, fiasco_reserve and root_withheld.
       # Erx::Platform refuses a record without root_withheld when it loads it; a record
       # that reaches here some other way without one packs no image. The record's machine
-      # is the one board the rules prove an image against; a board with less RAM is
+      # is the one board the rules check an image against; a board with less RAM is
       # refused at boot by the root (docs/design-fiasco.md, "The root startup rule").
       def archive_machine(platform)
         memory = declared(platform)
