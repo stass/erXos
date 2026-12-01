@@ -13,7 +13,7 @@ require_relative '../fixtures/erlang_build'
 class ErxVirtioTest < Minitest::Test
   # The application holding the module, compiled whole (ErlangBuild), and the cases.
   APPLICATIONS = %w[erx].freeze
-  TESTS = %w[test/erlang/stand_in/erx.erl test/erlang/erx_virtio_tests.erl].freeze
+  TESTS = %w[test/erlang/stand_in/erx.erl test/erlang/erx_pci_grant.erl test/erlang/erx_virtio_tests.erl].freeze
 
   def test_transport_check_cases_pass_under_eunit
     Dir.mktmpdir('erx-virtio-test') do |work|

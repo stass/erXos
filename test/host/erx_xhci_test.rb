@@ -17,6 +17,7 @@ class ErxXhciTest < Minitest::Test
     test/erlang/stand_in/erx_device.erl
     test/erlang/stand_in/erx_irq_line.erl
     test/erlang/stand_in/erx.erl
+    test/erlang/erx_pci_grant.erl
     test/erlang/erx_xhci_tests.erl
   ].freeze
   DEADLINE_SECONDS = '120'

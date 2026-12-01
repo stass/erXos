@@ -18,7 +18,8 @@ class ErxVirtioNetTest < Minitest::Test
   TRANSPORT = 'erlang/apps/erx/src/erx_virtio.erl'
   LOG = 'erlang/apps/erx/src/erx_log.erl'
   TESTS = ['test/erlang/stand_in/erx.erl', 'test/erlang/stand_in/erx_device.erl',
-           'test/erlang/stand_in/erx_irq_line.erl', DRIVER, 'test/erlang/erx_virtio_net_tests.erl'].freeze
+           'test/erlang/stand_in/erx_irq_line.erl', DRIVER, 'test/erlang/erx_pci_grant.erl',
+           'test/erlang/erx_virtio_net_tests.erl'].freeze
   INCLUDES = [File.join(ROOT, 'erlang/apps/erx_net/include')].freeze
 
   Fault = Data.define(:name, :from, :to, :path)

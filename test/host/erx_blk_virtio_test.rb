@@ -16,7 +16,7 @@ require_relative '../fixtures/erlang_build'
 class ErxBlkVirtioTest < Minitest::Test
   APPLICATIONS = %w[erx erx_blk].freeze
   TESTS = %w[test/erlang/stand_in/erx.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl
-             test/erlang/erx_blk_virtio_tests.erl].freeze
+             test/erlang/erx_pci_grant.erl test/erlang/erx_blk_virtio_tests.erl].freeze
   DRIVER = 'erlang/apps/erx_blk/src/erx_blk_virtio.erl'
   CORE = 'erlang/apps/erx_blk/src/erx_blk_virtio_core.erl'
   # The contract's deadline rule, whose answer bound is shortened beside the driver's.

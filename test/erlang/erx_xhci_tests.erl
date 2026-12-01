@@ -66,7 +66,7 @@ a_pci_function_is_opened_first_and_mastered_before_the_install_test() ->
     Self = self(),
     Place = {0, 0, 2, 0},
     Facet = spawn(fun() -> pci_facet(Self) end),
-    persistent_term:put({erx, pci}, Facet),
+    erx_pci_grant:grant(Facet),
     Owner = spawn(fun() -> Self ! {started, erx_xhci:start_link(#{stand_in => Self, place => Place})},
                            receive stop -> ok end end),
     ?assertEqual({pci, {open, Place}}, play(ok)),
@@ -85,7 +85,7 @@ a_pci_function_is_opened_first_and_mastered_before_the_install_test() ->
     ?assertEqual({root_ports, 4}, bus_answer()),
     stop(Controller),
     Owner ! stop,
-    persistent_term:erase({erx, pci}),
+    erx_pci_grant:clear(),
     exit(Facet, kill).
 
 %% A pci facet that plays each request to the test, as the device stand-in plays a call.
@@ -102,12 +102,12 @@ a_pci_facet_that_has_ended_fails_the_open_test() ->
     Self = self(),
     {Facet, Ref} = spawn_monitor(fun() -> ok end),
     receive {'DOWN', Ref, process, Facet, _} -> ok end,
-    persistent_term:put({erx, pci}, Facet),
+    erx_pci_grant:grant(Facet),
     spawn(fun() -> process_flag(trap_exit, true),
                    {ok, Controller} = erx_xhci:start_link(#{stand_in => Self, place => {0, 0, 2, 0}}),
                    Self ! {ended, receive {'EXIT', Controller, Reason} -> Reason end} end),
     Ended = receive {ended, R} -> R after 5000 -> timeout end,
-    persistent_term:erase({erx, pci}),
+    erx_pci_grant:clear(),
     ?assertEqual({pci_open, {pci, noproc}}, Ended).
 
 %% A root port's event goes to the bus process from an interrupt's pass, which clears the
@@ -238,7 +238,7 @@ a_pci_facet_that_is_unavailable_is_asked_once_per_hold_test() ->
     Self = self(),
     Place = {0, 0, 2, 0},
     Facet = spawn(fun() -> unavailable_facet(Self, 3) end),
-    persistent_term:put({erx, pci}, Facet),
+    erx_pci_grant:grant(Facet),
     Sup = held(#{stand_in => Self, place => Place}),
     Opens = [receive {opened, Place, At} -> At after 3 * ?ERX_USB_CONTROLLER_HOLD_MS -> error(no_open) end
              || _ <- lists:seq(1, 4)],
@@ -246,7 +246,7 @@ a_pci_facet_that_is_unavailable_is_asked_once_per_hold_test() ->
     started(),
     ?assert(is_process_alive(Sup)),
     ended(Sup),
-    persistent_term:erase({erx, pci}),
+    erx_pci_grant:clear(),
     exit(Facet, kill).
 
 %% A sibling of the controller that ends at every start, as a bus process whose root-port

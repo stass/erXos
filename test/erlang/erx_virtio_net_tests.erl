@@ -31,7 +31,7 @@ a_pci_function_is_opened_mastered_and_served_test_() ->
     {timeout, 10, fun() ->
         Test = self(),
         Facet = spawn_link(fun() -> pci_facet(Test) end),
-        persistent_term:put({erx, pci}, Facet),
+        erx_pci_grant:grant(Facet),
         Player = spawn_link(fun() -> put(test, Test), put(link, ?LINK_UP), device([]) end),
         try
             {ok, Info, T0} = erx_virtio_net:init(#{record => spec(Player)}),
@@ -47,7 +47,7 @@ a_pci_function_is_opened_mastered_and_served_test_() ->
             ?assertEqual([{link, down}, {frames, [In]}], Events),
             ?assertEqual(isr_status, status_read(Player))
         after
-            persistent_term:erase({erx, pci}),
+            erx_pci_grant:clear(),
             [begin unlink(Pid), exit(Pid, kill) end || Pid <- [Facet, Player]]
         end
     end}.

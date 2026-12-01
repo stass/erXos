@@ -164,7 +164,7 @@ a_pci_function_is_opened_mastered_and_served_test_() ->
     {timeout, 10, fun() ->
         Test = self(),
         Facet = spawn_link(fun() -> pci_facet(Test) end),
-        persistent_term:put({erx, pci}, Facet),
+        erx_pci_grant:grant(Facet),
         try
             {Pid, Player} = start(reading, #{stand_in => pci, place => ?PLACE}),
             {ok, Info} = gen_server:call(Pid, info, ?CALL_MS),
@@ -175,7 +175,7 @@ a_pci_function_is_opened_mastered_and_served_test_() ->
             ?assertEqual(isr_status, last_status_read(Player)),
             stop(Pid, Player)
         after
-            persistent_term:erase({erx, pci}),
+            erx_pci_grant:clear(),
             unlink(Facet),
             exit(Facet, kill)
         end

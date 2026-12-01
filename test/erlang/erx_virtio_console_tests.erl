@@ -112,10 +112,10 @@ a_pci_console_logs_its_place_test_() ->
 with_facet(Answer, Case) ->
     Test = self(),
     Facet = spawn(fun() -> pci_facet(Test, Answer) end),
-    persistent_term:put({erx, pci}, Facet),
+    erx_pci_grant:grant(Facet),
     try Case()
     after
-        persistent_term:erase({erx, pci}),
+        erx_pci_grant:clear(),
         exit(Facet, kill)
     end.
 

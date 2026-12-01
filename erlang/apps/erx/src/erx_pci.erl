@@ -11,15 +11,25 @@ A driver calls open/1 before it opens its record, so the function decodes its
 BARs and masters nothing while the driver resets it, and master/1 once its
 negotiation answers `reset`, so the function reads and writes memory only after
 its reset. A spec without a `place`, a device the firmware's tree names, is no
-PCIe function, and each call is `ok` without a request. Every way the facet fails,
-its refusal, its end, its deadline or its absence, is one `{error, {pci, Reason}}`,
-which the driver's bring-up returns as its failure.
+PCIe function, and each call is `ok` without a request.
+
+The domain's `pci` grant arrives after its ready answer (docs/design-system.md,
+"Waiting for a grant"), so a bring-up can ask before the registry holds the facet:
+each call takes it through the registry wait, erx_facets:await/3, for at most
+GRANT_WAIT_MS, in this one place for every driver. Every way the facet fails, its
+refusal, its end, its deadline, or no grant by the wait's deadline (`no_facet`), is
+one `{error, {pci, Reason}}`, which the driver's bring-up returns as its failure.
 """.
 
 -export([open/1, master/1]).
 
 %% How long a `pci` facet call may take: the PCIe domain plans and writes one function.
 -define(TIMEOUT_MS, 5000).
+%% How long a call waits for the domain's grant to reach its registry. The wait and the
+%% facet's call stay within the block transport's call timeout, blk_call_timeout_ms
+%% (30 s), which the storage domain's first `info` waits on while the block driver's
+%% bring-up runs.
+-define(GRANT_WAIT_MS, 20000).
 
 -doc "Opens the function the spec places: it decodes and masters nothing.".
 -spec open(map()) -> ok | {error, {pci, term()}}.
@@ -30,9 +40,10 @@ open(Spec) -> request(Spec, open).
 master(Spec) -> request(Spec, master).
 
 request(#{place := Place}, Request) ->
-    case erx:cap(pci) of
-        Facet when is_pid(Facet) -> call(Facet, {Request, Place});
-        undefined -> {error, {pci, no_facet}}
+    case erx_facets:await(pci, none, ?GRANT_WAIT_MS) of
+        {ok, Facet} -> call(Facet, {Request, Place});
+        %% No grant by the deadline, or a runtime that is no node and is granted nothing.
+        _NotGranted -> {error, {pci, no_facet}}
     end;
 request(_Spec, _Request) ->
     ok.

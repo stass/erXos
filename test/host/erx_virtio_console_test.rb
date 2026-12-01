@@ -17,7 +17,7 @@ class ErxVirtioConsoleTest < Minitest::Test
   # The application, compiled whole (ErlangBuild), the stand-ins and the suite.
   APPLICATIONS = %w[erx_uart].freeze
   TESTS = %w[test/erlang/stand_in/erx.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl
-             test/erlang/erx_virtio_console_tests.erl].freeze
+             test/erlang/erx_pci_grant.erl test/erlang/erx_virtio_console_tests.erl].freeze
   LOG = 'erlang/apps/erx/src/erx_log.erl'
   RECORD = 'erlang/apps/erx/src/erx_device_record.erl'
 

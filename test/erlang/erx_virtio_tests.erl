@@ -97,7 +97,7 @@ negotiate(Transport, Spec, Answers) -> negotiate(Transport, Spec, Answers, ok).
 negotiate(Transport, Spec, Answers, Master) ->
     Self = self(),
     Facet = spawn_link(fun() -> facet(Self, Master) end),
-    persistent_term:put({erx, pci}, Facet),
+    erx_pci_grant:grant(Facet),
     put(answers, Answers),
     Negotiate = fun(Wanted) ->
                         Self ! {access, {negotiate, Wanted}},
@@ -109,7 +109,7 @@ negotiate(Transport, Spec, Answers, Master) ->
         Answer = erx_virtio:negotiate(Transport, Negotiate, Spec, 5),
         {Answer, accesses()}
     after
-        persistent_term:erase({erx, pci}),
+        erx_pci_grant:clear(),
         unlink(Facet),
         exit(Facet, kill)
     end.
