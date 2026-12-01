@@ -2005,9 +2005,12 @@ figures are `partial`, reporter `root pool`, and are judged as numbers and
 named partial in the report. A figure printed as `-` with its reason is a
 gap in its series, kept with the reason, never a zero. A series is judged
 when its second and last quarters each hold a number in at least half their
-rounds; a series with no number in any round is listed as not reported, and
-any other series that falls short is unknown, since a figure that stopped
-being reported may have stopped for the reason the soak looks for. The
+rounds; a series with no number in any round, each because its record has no
+such line or its reporter marked the field `[unsupported]`, is listed as not
+reported, and any other series that falls short is unknown (an `[error]`, a
+timeout, a record that is a gap as a whole or a missing record in some round),
+since a figure that stopped being reported may have stopped for the reason
+the soak looks for. The
 pool's free memory is the soak's one memory figure, so it must be judged.
 
 **The quotes' sources.** On the board the kiosk fetches live quotes from the
@@ -2136,9 +2139,9 @@ booted between them; the field name is unverified); `/data` (file M's
 SHA-256 is not payload M's, reporting the first differing offset); quotes
 (a quote whose last `quotes:` state line in the console span is not in the
 state the record expects; unknown when the span is incomplete or a line does not
-parse); growth (a judged series fails the rule; unknown when free memory or
-a series reported in some rounds is not judged, or fewer than 120 rounds
-ran). A `/proc` status file holds tab-separated lines of name, value and
+parse); growth (a judged series fails the rule; unknown when free memory
+or a series that is not listed as not reported is not judged, or fewer than
+120 rounds ran). A `/proc` status file holds tab-separated lines of name, value and
 reporter, or one line, `[unsupported]` or `[error]`, which leaves every
 figure of that record a gap and a check that needs one unknown for that
 round; any other text fails the round as unreadable, quoted escaped and
@@ -2196,7 +2199,9 @@ allowance fails them; free memory one M apart, where an allowance of 1 KiB
 fails it; a fall of 1,000 KiB printed in K beside one round printed in M,
 where taking the coarsest unit of every compared figure passes it; a falling `partial` figure, where dropping partial
 figures leaves the check unknown; a count that stops being reported, where
-treating it as not reported passes the soak; `-` read as 0); the status-only
+treating it as not reported passes the soak; a record that is `[unsupported]`
+as a whole, where treating its figures as not reported passes the soak; `-`
+read as 0); the status-only
 records; a domain under a new id; a domain whose state is a gap, where
 skipping the gap fails it; an `uptime` below the previous round's,
 where comparing with round 1's misses a late reset; the clock across

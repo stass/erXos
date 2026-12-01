@@ -380,6 +380,13 @@ class SoakTest < Minitest::Test
     end
   end
 
+  # A refusal quotes at most the first 32 bytes of a quote's name, however long it is.
+  def test_a_refusal_truncates_the_quote_name_it_quotes
+    text = JSON.generate('quotes' => { 'x' * 500 => { 'state' => 'fresh' } })
+    error = assert_raises(Judge::Refused) { Judge.parse('record.json' => text, 'logins.jsonl' => '') }
+    assert_operator error.message.size, :<, 200
+  end
+
   # A record expecting what no whole soak ends in (waiting, no_data, a fresh quote with a
   # reason), a name or reason that is not one word, or text that is not UTF-8 (a raw
   # 0xff byte, a lone low surrogate's escape) is refused, never raised on.
@@ -422,6 +429,31 @@ class SoakTest < Minitest::Test
     assert_equal :unknown, check(soak { { threads: '[error]' } }, 'growth').status
     seeded(:unmeasured?, ->(figure) { figure.reason == Judge::NOT_REPORTED }) do
       assert_equal :unknown, check(soak { { threads: '[unsupported]' } }, 'growth').status
+    end
+  end
+
+  # A status file that is `[unsupported]` as a whole leaves every figure of that record a
+  # gap and a check that needs one unknown: only a field the reporter marks `[unsupported]`
+  # is not reported, so a domain whose whole record is unsupported is not passed unjudged.
+  def test_a_status_file_unsupported_as_a_whole_leaves_growth_unknown
+    whole = soak { |round| { texts: { '5' => "[unsupported]\n" }, ets: round } }
+    assert_equal :unknown, check(whole, 'growth').status, Judge.text(whole)
+    refute_includes whole.notes, 'dashboard.ets_tables is not reported'
+    seeded(:figure, ->(file, name) { file.gap ? gap(file.gap) : file.fields.fetch(name) { gap(Judge::NOT_REPORTED) } }) do
+      assert_equal :passed, check(soak { |round| { texts: { '5' => "[unsupported]\n" }, ets: round } }, 'growth').status
+    end
+  end
+
+  # The notes name the series the verdict calls not reported and no other: a count that is
+  # an `[error]` in every round is unknown, so it is not noted as not reported.
+  def test_an_error_series_is_unknown_and_not_noted_as_not_reported
+    errors = soak { { threads: '[error]' } }
+    assert_equal :unknown, check(errors, 'growth').status
+    refute_includes errors.notes, 'dashboard.threads is not reported'
+    seeded(:unreported_notes, lambda { |inspects|
+      series(inspects).select { |name, figures| name != 'memory_free' && figures.none?(&:value) }.map { |name, _| "#{name} is not reported" }
+    }) do
+      assert_includes soak { { threads: '[error]' } }.notes, 'dashboard.threads is not reported'
     end
   end
 

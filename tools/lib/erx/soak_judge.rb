@@ -174,7 +174,7 @@ module Erx
     end
 
     def quote_of(name, quote)
-      refuse = ->(why) { raise Refused, "record.json: quote #{name.dump}: #{why}" }
+      refuse = ->(why) { raise Refused, "record.json: quote #{name.byteslice(0, 32).dump}: #{why}" }
       refuse.call('the name is not one lowercase word') unless name.b.match?(QUOTE_NAME)
       unless quote.is_a?(Hash) && EXPECTED[quote.keys.sort] == quote['state']
         refuse.call('not {"state": "fresh"} or {"state": "stale", "reason": REASON}')
@@ -499,7 +499,7 @@ module Erx
     def growth_check(inspects)
       return growth_check_of(unknown("#{inspects.size} rounds, fewer than the #{MIN_ROUNDS} the rule needs")) if inspects.size < MIN_ROUNDS
 
-      verdicts = series(inspects).map { |name, figures| [name, *grown(figures, memory: name == 'memory_free')] }
+      verdicts = verdicts_of(inspects)
       grew, _, evidence = verdicts.find { |_, verdict, _| verdict == :failed }
       return growth_check_of(failed("#{grew}: #{evidence}")) if grew
 
@@ -544,8 +544,14 @@ module Erx
       count.value.nil? || count.value.is_a?(Integer) ? count : gap('a count that is not a number')
     end
 
-    # Whether a gap says the machine does not report this figure at all.
+    # Whether a gap says the machine does not report this figure at all: the record has no
+    # such line, or its reporter marks the field `[unsupported]`. A record that is a gap
+    # as a whole says nothing of any one figure.
     def unmeasured?(figure) = [NOT_REPORTED, UNSUPPORTED].include?(figure.reason)
+
+    # [name, verdict, evidence] for each series: the one source of what growth judges and
+    # of which series the notes call not reported.
+    def verdicts_of(inspects) = series(inspects).map { |name, figures| [name, *grown(figures, memory: name == 'memory_free')] }
 
     # :passed, :failed, :unknown or :not_reported, with the evidence, for one series.
     def grown(figures, memory:)
@@ -586,7 +592,7 @@ module Erx
     def unreported_notes(inspects)
       return [] if inspects.size < MIN_ROUNDS
 
-      series(inspects).select { |name, figures| name != 'memory_free' && figures.none?(&:value) }.map { |name, _| "#{name} is not reported" }
+      verdicts_of(inspects).filter_map { |name, verdict, _| "#{name} is not reported" if verdict == :not_reported && name != 'memory_free' }
     end
 
     def partial_notes(inspects)
@@ -659,9 +665,10 @@ module Erx
       StatusFile.new(fields: rows.to_h { |name, value, _reporter| [name, value_of(value)] }.freeze, gap: nil)
     end
 
-    # A file's figure of name: a gap with the file's own reason when the file is a gap,
-    # and NOT_REPORTED when the file holds no such line.
-    def figure(file, name) = file.gap ? gap(file.gap) : file.fields.fetch(name) { gap(NOT_REPORTED) }
+    # A file's figure of name: a gap whose reason names the file's own (`file [unsupported]`,
+    # never a field's `[unsupported]`) when the file is a gap, and NOT_REPORTED when the
+    # file holds no such line.
+    def figure(file, name) = file.gap ? gap("file #{file.gap}") : file.fields.fetch(name) { gap(NOT_REPORTED) }
 
     def value_of(text)
       return gap(text) if GAP.match?(text)
