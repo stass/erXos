@@ -16,6 +16,8 @@ the ground up.
   the Pi.
 * [Recovering `/data`](recovery.md): when the data partition does not
   mount, and `erx.data=format`, which erases it.
+* [Security limits of 0.2](security-limits.md): what a user of the
+  development build is exposed to beyond running trusted code only.
 
 * [What Fiasco lacks](fiasco-downsides.md): the downsides of running on
   Fiasco in plain words, which of them a development build makes moot and

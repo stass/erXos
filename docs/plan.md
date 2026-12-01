@@ -1842,6 +1842,13 @@ devices are virtio-pci functions whose interrupts are MSIs.
   which come with urgency.
 * The downsides table is in the release notes and the user
   documentation.
+* The security residuals a user of 0.2 is exposed to are published in
+  plain language, as 0.1's are: the release notes' known limitations
+  link [Security limits of 0.2](guide/security-limits.md), the one
+  list, each item pointing to its design section or its `TODO.md` item.
+  Every `TODO.md` security residual that a user of a development build
+  meets without running hostile code is on it, and the page says which it
+  leaves out and why.
 
 0.2's images are built and their hashes published as M11 says, with
 LLVM 23.1.3 pinned for Fiasco and for everything else.
