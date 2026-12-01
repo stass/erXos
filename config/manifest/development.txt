@@ -576,6 +576,30 @@ facet machine
   reductions 100000
   period_ns 1000000000
   max_heap_size 65536
+# dev: the device service's read-only tree of the device catalogue (docs/design-system.md,
+# "The /dev tree"), which an administrator's session mounts at /dev: one erx_fs grant
+# served by the system domain (erx_devfs:start_grants/0), bound to the session and ending
+# with it, so it travels on the session's system connection and takes none of
+# max_connections. The records every development manifest takes grant it to root's
+# template alone. The tree is read-only whatever the grant's rights: it holds no ctl and
+# refuses every write, so the row keeps the default rights, and a program started with a
+# window from the session replaces the entry with its own /dev instead of being refused
+# for an entry it cannot write (docs/design-files.md, "A program's window"). Its
+# max_request is files_max_frame_min (property 16); a status file is a few lines, so few
+# requests are in flight; max_heap_size, in words (1 MiB), bounds the grant's process,
+# which holds its fids and the status texts they opened.
+service dev
+  server system
+  interface files
+facet dev
+  grantee @session.system
+  service @service.dev
+  operations none
+  max_request 131072
+  in_flight 4
+  reductions 100000
+  period_ns 1000000000
+  max_heap_size 131072
 # clock: the wall clock's one authority (docs/design-time.md, "The clock facet"), served
 # by the system domain, where erx_clock_sup registers as its server (erx_facet:serve/2).
 # root_clock grants each session made from root's template the set operation alone, so

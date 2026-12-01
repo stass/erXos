@@ -498,16 +498,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   load that crosses it turns a stored HVF pass into a fresh TCG boot; with `--busy-load 0` placement does not
   depend on load, and only an HVF pass `make check-qemu` stored goes unused by the landing gate. Nothing
   sweeps run directories a failed remote cleanup leaves under the remote work directory.
-* [Medium] devices, `erx_devfs`: only the system domain's namespace mounts `/dev`,
-  the control tree. Administrator sessions do not get the read-only tree, and no
-  device-service control facet serves the control tree to a session
-  ([design-system.md](design-system.md#devices), "The `/dev` tree"). Mount
-  `erx_devfs`'s `ro` tree from the session namespace setup, and serve the control
-  tree through the facet when a session needs it. Decide then how the device tree
-  shares `/dev` with the session's own `/dev/null`, `/dev/tty` and the rest
-  (design-files.md, "Narrowing for a program"), and that a program started from the
-  system shell does not inherit the control tree; `erx_devfs:start_link/0` unmounts
-  whatever is at `/dev` before it mounts.
+* [Medium] devices, `erx_devfs`: no device-service control facet serves the control
+  tree to a session ([design-system.md](design-system.md#devices), "The `/dev`
+  tree"); an administrator's session mounts the read-only tree, the `dev` service,
+  alone. Serve the control tree through the facet when a session needs it, and check
+  that a program started from the system shell does not inherit the control tree;
+  `erx_devfs:start_link/0` unmounts whatever is at `/dev` before it mounts. Until a
+  program's handler joins the export and a grant at `/dev` (docs/todo-apps.md), a
+  native program of root's session reaches the device tree at `/dev` and not the
+  export's `null`, `zero`, `urandom` and `tty`, and its first open of `/dev/draw` goes
+  to the device tree, `enoent`, instead of opening a window; the shell's own
+  `>/dev/null` does not go through the namespace (`erx_shell_runner`).
 * [Medium] devices, `erx_devfs`: it is a permanent child of `erx_domain_sup`, whose
   intensity is one restart per permanent child within 5 s, shared by all of them, so a
   bug that crashes the `/dev` grant in a loop ends the system domain and resets the machine. Move it under a supervisor whose end

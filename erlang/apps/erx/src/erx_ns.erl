@@ -216,7 +216,9 @@ declared(Name) ->
 %% every drive's sectors, at /media/raw ("Raw sectors"); the system domain's trees
 %% of the files interface: the package application's apps tree at /apps
 %% (docs/design-packaging.md, "/apps"), and the line service's tree, line, at /line
-%% (docs/design-bluetooth.md, "The controller's line"); and the storage domain's bt_state
+%% (docs/design-bluetooth.md, "The controller's line"); the device service's read-only
+%% tree, dev, at /dev, an administrator's session's (docs/design-system.md, "The /dev
+%% tree"); and the storage domain's bt_state
 %% tree, the Bluetooth domain's development store, at /data/bt, the path of the data
 %% volume's bt/ in a namespace that mounts data at /data (docs/design-bluetooth.md,
 %% "Bonds and the store"). /data and /media are also empty
@@ -237,6 +239,7 @@ place(media) -> {<<"/media">>, [rw]};
 place(media_raw) -> {<<"/media/raw">>, [rw]};
 place(apps) -> {<<"/apps">>, [rw]};
 place(line) -> {<<"/line">>, [rw]};
+place(dev) -> {<<"/dev">>, [rw]};
 place(bt_state) -> {<<"/data/bt">>, [rw]};
 place(_Name) -> none.
 

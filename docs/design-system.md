@@ -2854,8 +2854,9 @@ the domain service asks it for an `erx_fs` grant bound to the grantee and
 ending with its domain pid, whose start answers the grant's tree with
 its pid, in place of a facet in front of it, as a
 files service's mint does for its grantees (`start` and `machine`, of
-interface `svc`, served by the start service and the domain service, and
-`apps`, served by the package process, are such). A
+interface `svc`, served by the start service and the domain service,
+`apps`, served by the package process, and `dev`, the device service's
+read-only tree ([The `/dev` tree](#devices)), are such). A
 service that has named no living process by then is left out and logged; the domain finds the name absent, as it
 finds any unavailable service, until it restarts. The domain service
 creates the configured domains as it starts, so a service whose facets
@@ -4512,8 +4513,12 @@ anything (Resets, above).
 
 **The `/dev` tree.** The device service serves the catalogue as a file
 tree through `erx_fs`
-([design-files.md](design-files.md#serving-the-erx_fs-behaviour)), mounted
-at `/dev` in the namespace of an administrator principal's sessions. Each
+([design-files.md](design-files.md#serving-the-erx_fs-behaviour)), the
+system domain's `dev` service of the `files` interface, mounted
+at `/dev` in the namespace of an administrator principal's sessions: the
+manifest's facet rows grant `dev` to root's template and to any
+administrator's template its author lists, as they grant `machine`
+([A session's request](#a-sessions-request)). Each
 device is a directory named by its catalogue index and compatible string,
 encoded as `/proc` encodes the names it shows
 ([design-live.md](design-live.md#the-proc-tree)), such as

@@ -35,20 +35,26 @@ for it, and calls the holder's driver-control facet for a ctl write.
 In Phase 1 the design's device service is the system domain's domain
 service: its supervisor starts the control tree with start_link/0, which
 mounts it at `/dev` in the system domain's own namespace, the system
-shell's. Nothing mounts the read-only tree yet.
+shell's, and the read-only tree's grants with start_grants/0, the process
+behind the `dev` service, of which each session whose template the manifest
+grants `dev`, an administrator's, mounts its grant at `/dev`
+(erx_ns:place/1). A read-only grant shows every device of the catalogue, as
+the system shell's tree does, and acts on none.
 """.
 
 -behaviour(erx_fs).
 
 -include("generated/erx_abi.hrl").
 
--export([start_link/0]).
+-export([start_link/0, start_grants/0]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4, readdir/4,
          statfs/1, clunk/2]).
 
 %% The tree's name: its root answers it, its grant's handle carries it, attach's Aname names it.
 -define(TREE, <<"dev">>).
 -define(POINT, <<"/dev">>).
+%% The service the read-only tree's grants serve, the manifest's name for it.
+-define(SERVICE, dev).
 
 %% The root, a device's directory, its status file and its ctl file, each device by its
 %% catalogue index.
@@ -76,6 +82,20 @@ serve() ->
             logger:warning("/dev not mounted: ~0p", [Reason]),
             ignore
     end.
+
+-doc """
+Starts the read-only tree's grants, linked to the caller, erx_domain_sup,
+and names them the process behind the `dev` service (erx_facet:serve/2), so
+the domain service asks them for one grant for each session whose template
+the manifest grants `dev`, bound to the session and ending with it
+(docs/design-system.md, "Facets of the system domain's services"). Every
+grant serves the read-only tree, whatever rights its facet row gives it.
+""".
+-spec start_grants() -> {ok, pid()}.
+start_grants() ->
+    {ok, Grants} = erx_fs_grants:start_link(?MODULE, #{rights => ro}),
+    ok = erx_facet:serve(?SERVICE, Grants),
+    {ok, Grants}.
 
 %% ---------------------------------------------------------------------------
 %% The erx_fs callbacks

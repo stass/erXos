@@ -247,10 +247,10 @@ class ManifestCheckTest < Minitest::Test
 
   def test_accepted_services_reach_the_encoded_manifest
     view = @codec.open('manifest', admit(@source + SERVICE).bytes)
-    # The development manifest's own, clock, code_objects, data, display, durability, home, inspect, install, line,
-    # log, login, login_keys, machine, media, media_raw, net, network_ctl, packages, pci, pci_bus, pcie, start, storage_ctl,
+    # The development manifest's own, clock, code_objects, data, dev, display, durability, home, inspect, install,
+    # line, log, login, login_keys, machine, media, media_raw, net, network_ctl, packages, pci, pci_bus, pcie, start, storage_ctl,
     # system, usb_ctl, usb_input and web, and this one.
-    assert_equal %w[clock code_objects data display durability home inspect install line log login login_keys machine media media_raw net network_ctl packages pci pci_bus pcie probe start storage_ctl system usb_ctl usb_input web], view.count('services').times.map { |index| view.string(view.fetch('services', index).fetch('name')) }
+    assert_equal %w[clock code_objects data dev display durability home inspect install line log login login_keys machine media media_raw net network_ctl packages pci pci_bus pcie probe start storage_ctl system usb_ctl usb_input web], view.count('services').times.map { |index| view.string(view.fetch('services', index).fetch('name')) }
     assert_equal 0, view.count('liveness')
   end
 
@@ -970,6 +970,20 @@ class ManifestCheckTest < Minitest::Test
     interfaces = services.to_h { |row| [view.string(row.fetch('name')), row.fetch('interface')] }
     svc = @codec.schema.services.find { |service| service.fetch(:name) == 'svc' }.fetch(:number)
     assert_equal({ 'machine' => svc, 'start' => svc }, interfaces.slice('machine', 'start'))
+  end
+
+  # The device service's read-only tree, dev, is a files service of the system domain
+  # that the development records grant root's template alone, so an administrator's
+  # session mounts it at /dev and no configured domain holds it (docs/design-system.md,
+  # "The /dev tree").
+  def test_root_s_template_holds_the_device_tree
+    view = @codec.open('manifest', admit.bytes)
+    service = (0...view.count('services')).find { |at| view.string(view.fetch('services', at).fetch('name')) == 'dev' }
+    refute_nil service, 'the development manifest has no dev service'
+    files = @codec.schema.services.find { |row| row.fetch(:name) == 'files' }.fetch(:number)
+    assert_equal files, view.fetch('services', service).fetch('interface')
+    grants = (0...view.count('facets')).map { |at| view.fetch('facets', at) }.select { |row| row.fetch('service') == service }
+    assert_equal [@codec.member('mf_grantee', 'session')], grants.map { |row| row.fetch('grantee_kind') }
   end
 
   # A service tree of interface svc named name served by a configured domain, under the

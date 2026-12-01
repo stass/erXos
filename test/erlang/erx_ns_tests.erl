@@ -759,3 +759,10 @@ stop_grant(Grant) ->
     Ref = monitor(process, Grant),
     exit(Grant, kill),
     receive {'DOWN', Ref, process, Grant, _} -> ok end.
+
+%% The device service's read-only tree has its place at /dev, where an administrator's
+%% session mounts its dev grant (docs/design-system.md, "The /dev tree";
+%% docs/design-files.md, "Building, binding and mounting"); the control tree's facet has
+%% none, since the system domain mounts its own control tree there itself (erx_devfs).
+the_device_tree_s_place_is_dev_test() ->
+    ?assertEqual({<<"/dev">>, [rw]}, erx_ns:place(dev)).

@@ -29,8 +29,10 @@ sets a clock without the caps held on it. The service is a permanent child,
 under the intensity below as the others are.
 
 Beside them runs `/dev`'s control tree, erx_devfs, a permanent child that
-mounts itself at `/dev` in the system domain's namespace; it keeps no
-state, so a restarted one serves the same tree.
+mounts itself at `/dev` in the system domain's namespace, and, started
+before the service, the grants of its read-only tree, the `dev` service an
+administrator's session mounts at `/dev`; neither keeps state, so a
+restarted one serves the same tree.
 
 The login service, erx_login, is a permanent child started before the
 service, so it has named itself the process behind `login` (erx_facet:serve/2)
@@ -70,7 +72,12 @@ init([]) ->
     Machine = #{id => erx_machine_fs, start => {erx_machine_fs, start_link, []},
                 restart => permanent, shutdown => infinity, type => supervisor,
                 modules => [erx_fs_grants]},
-    Pci = #{id => erx_devices_pci, start => {erx_devices_pci, start_link, []},
+%% The read-only /dev tree's grants, named the dev service's process before the
+%% service mints any session's grant (docs/design-system.md, "The /dev tree").
+DevGrants = #{id => {erx_devfs, grants}, start => {erx_devfs, start_grants, []},
+              restart => permanent, shutdown => infinity, type => supervisor,
+              modules => [erx_fs_grants]},
+Pci = #{id => erx_devices_pci, start => {erx_devices_pci, start_link, []},
             restart => permanent, shutdown => 5000, type => worker,
             modules => [erx_devices_pci]},
     Dev = #{id => erx_devfs, start => {erx_devfs, start_link, []},
@@ -80,7 +87,7 @@ init([]) ->
               restart => permanent, shutdown => 5000, type => worker,
               modules => [erx_login]},
     Cpufreq = erx_cpufreq:child_specs(#{driver => erx_cpufreq_vc}),
-    Children = [Coordinator, Machine, Pci] ++ Cpufreq ++ [Login, Service, Dev],
+    Children = [Coordinator, Machine, DevGrants, Pci] ++ Cpufreq ++ [Login, Service, Dev],
     Permanent = length([Child || Child <- Children, maps:get(restart, Child, permanent) =:= permanent]),
     {ok, {#{strategy => one_for_one, auto_shutdown => any_significant,
             intensity => Permanent, period => ?PERIOD_S},
