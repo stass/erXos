@@ -874,7 +874,7 @@ file_calls(Calls) ->
     end.
 
 %% A start removes the private keys a stop between a key's sync and its rename left
-%% under the names erx_private_file:temporary/1 makes, `ssh_host_ed25519_key.new.N`, before it makes
+%% under the names erx_private_file:suffix/0 makes, `ssh_host_ed25519_key.new.N`, before it makes
 %% the key; other names beside it stay.
 only_stale_keys_of_this_module_are_removed(#{work := Work, login := Login}) ->
     Host = filename:join(Work, "stale"),

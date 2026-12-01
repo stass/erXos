@@ -87,6 +87,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `significant` child of `erx_bt_top` with `auto_shutdown => any_significant` drops the two error reports
   only; (c) a `halt` exit status that the domain service reads as a planned restart, a new mechanism needing a
   design. Every planned end counts against the row's restart intensity under (a) and (b); only (c) could avoid it.
+* [Low] bluetooth, `test/host/erx_bt_store_test.rb`, the seeded fault "the backend called with no
+  deadline": one run of `test_each_seeded_fault_fails_its_case` saw the catching case's output end
+  at its name, with no `*timed out*` after it, and the next run passed; the case's own 30 s eunit
+  timeout against the hung store's start is the suspect.
 * [Low] bluetooth, the release store's grant name (`erx_bt_store:start_link/0`): the store awaits the
   `bt_state` facet; the release store over the vault's `{state, "bt"}` facet needs the name it awaits.
 

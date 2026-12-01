@@ -7,7 +7,7 @@ The one way a private file reaches a medium: a host key, a bonding store, a copy
 user's keys. The bytes are written whole and synced under a name of their own beside the
 file, renamed over it, and the directory is synced, so a stop at any step leaves the
 file as it was or the new one whole, never part of one, and a power cut after
-`install/4` answers `ok` never loses the rename.
+`install/3` answers `ok` never loses the rename.
 
 - The directory is 0700, narrowed when it was wider, and the file is 0600 before its
   first byte is written, so no byte of a private file is ever readable by another user.
@@ -31,14 +31,15 @@ cleans up its own names.
 -define(NEW_SUFFIX, ".new.").
 
 -doc """
-Writes `Bytes` to `Path` ++ `Suffix`, and renames it to `Path`. The directory of `Path`,
+Writes `Bytes` to `Path` followed by `Suffix`, and renames it to `Path`. `Path` is a
+string or a binary, as `erx_ns:place/1` answers a grant's place. The directory of `Path`,
 which must exist (`made_dir/1` makes it), is narrowed to 0700 and synced after the
 rename. The first failure is the answer, and a temporary file this call made is deleted.
 """.
--spec install(file:filename(), string(), iodata()) -> ok | {error, term()}.
+-spec install(file:filename_all(), string(), iodata()) -> ok | {error, term()}.
 install(Path, Suffix, Bytes) ->
     Dir = filename:dirname(Path),
-    Temporary = Path ++ Suffix,
+    Temporary = suffixed(Path, Suffix),
     maybe
         ok ?= narrowed(Dir),
         {ok, Device} ?= file:open(Temporary, [write, exclusive, binary]),
@@ -51,7 +52,7 @@ install(Path, Suffix, Bytes) ->
         end
     end.
 
--doc "`Dir`, made when it is missing; `install/4` narrows it.".
+-doc "`Dir`, made when it is missing; `install/3` narrows it.".
 -spec made_dir(file:name_all()) -> ok | {error, term()}.
 made_dir(Dir) ->
     case file:make_dir(Dir) of
@@ -97,6 +98,14 @@ is_temporary(Name, Listed) ->
         nomatch -> false;
         Number -> Number =/= "" andalso lists:all(fun(Digit) -> Digit >= $0 andalso Digit =< $9 end, Number)
     end.
+
+%% The temporary name, of the path's own type: a binary path is the file name's bytes,
+%% to which the suffix's are added in the native name encoding, as filename:join/2 adds
+%% a string to a binary.
+suffixed(Path, Suffix) when is_binary(Path) ->
+    <<Path/binary, (unicode:characters_to_binary(Suffix, unicode, file:native_name_encoding()))/binary>>;
+suffixed(Path, Suffix) ->
+    Path ++ Suffix.
 
 narrowed(Dir) ->
     kept_modes(file:change_mode(Dir, 8#700)).

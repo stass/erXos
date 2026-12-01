@@ -244,6 +244,16 @@ state_file_second_put_of_a_generation_is_stale_test() ->
     ?assertEqual({ok, 2, <<"first">>}, erx_bt_state_file:get(Dir)),
     os:cmd("rm -rf " ++ Root).
 
+%% The directory as the store is given it, a binary (erx_ns:place(bt_state) answers
+%% `<<"/data/bt">>`): a put is kept and read back as over a string directory.
+state_file_over_a_binary_dir_test() ->
+    Root = string:trim(os:cmd("mktemp -d")),
+    Dir = unicode:characters_to_binary(Root),
+    ?assertEqual({ok, 1}, erx_bt_state_file:put(Dir, 0, <<"one">>)),
+    ?assertEqual({ok, 1, <<"one">>}, erx_bt_state_file:get(Dir)),
+    ?assertEqual({ok, ["bonds.1"]}, file:list_dir(Root)),
+    os:cmd("rm -rf " ++ Root).
+
 %% ---------------------------------------------------------------- the store
 
 %% The scripted backend, a fake of the vault's state slot (docs/design-system.md, "State

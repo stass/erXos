@@ -567,12 +567,13 @@ deadline(#store{timeout = Timeout}) ->
 %% store, and killed at the deadline, in erlang:monotonic_time(millisecond). It sends its answer under a fresh tag and exits
 %% normally; an answer that races the kill is flushed after the 'DOWN', which follows
 %% every message of the process. A raise inside the call is caught there and answers
-%% `unavailable`, so its terms, which may hold the blob, reach no error report.
+%% `unavailable`, so its terms, which may hold the blob, reach no error report; it is
+%% logged by its class and its reason's name alone, so a fault in the backend's own code
+%% is told apart from storage that does not answer.
 backend(Call, Deadline) ->
     Store = self(),
     Tag = make_ref(),
-    {Pid, Monitor} = spawn_opt(fun() -> Store ! {Tag, try Call() catch _:_ -> {error, unavailable} end} end,
-                               [link, monitor]),
+    {Pid, Monitor} = spawn_opt(fun() -> Store ! {Tag, caught(Call)} end, [link, monitor]),
     receive
         {Tag, Answer} ->
             receive {'DOWN', Monitor, process, Pid, _} -> unlink(Pid), Answer end
@@ -582,6 +583,15 @@ backend(Call, Deadline) ->
         receive {'DOWN', Monitor, process, Pid, _} -> ok end,
         receive {Tag, _} -> ok after 0 -> ok end,
         {error, unavailable}
+    end.
+
+caught(Call) ->
+    try
+        Call()
+    catch
+        Class:Reason ->
+            ?LOG_WARNING(#{what => bt_store_backend_raised, class => Class, reason => erx_report:reason_name(Reason)}),
+            {error, unavailable}
     end.
 
 %% A bond as `resolve/1` answers it: its id, no IRK, and its subscriptions by the table's atoms,

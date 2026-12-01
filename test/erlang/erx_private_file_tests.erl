@@ -24,6 +24,22 @@ install_keeps_the_bytes_owner_only_test() ->
                    ?assertEqual({ok, ["key"]}, file:list_dir(Dir))
            end).
 
+%% A path given as a binary, as erx_ns:place/1 answers a grant's place, installs as a
+%% string one does, its temporary file named in the same directory.
+install_takes_a_binary_path_test() ->
+    in_dir(fun(Dir) ->
+                   Path = unicode:characters_to_binary(filename:join(Dir, "key")),
+                   ?assertEqual(ok, erx_private_file:install(Path, ".tmp", <<"k">>)),
+                   ?assertEqual({ok, <<"k">>}, file:read_file(Path)),
+                   ?assertEqual({8#700, 8#600}, {mode(Dir), mode(Path)}),
+                   ?assertEqual({ok, ["key"]}, file:list_dir(Dir)),
+                   %% A name planted at the binary path's temporary name is refused and left.
+                   Planted = filename:join(Dir, "key.tmp"),
+                   ok = file:write_file(Planted, <<"planted">>),
+                   ?assertEqual({error, eexist}, erx_private_file:install(Path, ".tmp", <<"j">>)),
+                   ?assertEqual({{ok, <<"planted">>}, {ok, <<"k">>}}, {file:read_file(Planted), file:read_file(Path)})
+           end).
+
 %% A file already at the path is replaced whole.
 install_replaces_a_file_test() ->
     in_dir(fun(Dir) ->
