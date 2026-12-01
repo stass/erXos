@@ -9,6 +9,7 @@ require 'time'
 require_relative 'block_device'
 require_relative 'crash_frame'
 require_relative 'error'
+require_relative 'json_input'
 require_relative 'line_escape'
 
 module Erx
@@ -186,12 +187,14 @@ module Erx
     end
 
     def json_object(text, name:)
-      value = JSON.parse(text)
+      value = begin
+        JsonInput.parse(text, label: name)
+      rescue Erx::Error => e
+        raise Refused, e.message
+      end
       raise Refused, "#{name}: not a JSON object" unless value.is_a?(Hash)
 
       value
-    rescue JSON::ParserError => e
-      raise Refused, "#{name}: #{e.message.lines.first.to_s.strip}"
     end
 
     # A login of a logins.jsonl row, which the driver wrote with row_of.

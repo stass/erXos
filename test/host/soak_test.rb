@@ -399,7 +399,7 @@ class SoakTest < Minitest::Test
               "{\"quotes\":{\"btc\":{\"state\":\"stale\",\"reason\":\"a\xff\"}}}"]
     texts.each do |text|
       error = assert_raises(Judge::Refused, text.dump) { Judge.parse('record.json' => text, 'logins.jsonl' => '') }
-      assert_match(/\Arecord\.json: quote/, error.message)
+      assert_match(/\Arecord\.json(: quote| is not valid UTF-8| has an invalid UTF-8)/, error.message)
     end
   end
 
