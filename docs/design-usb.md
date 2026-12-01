@@ -3924,7 +3924,7 @@ every operation, recovers at rung 2 and then serves the retry would
 never reach either: the retries start afresh for each operation. So
 the BOT core admits every reset recovery by the window rule of
 [design-recovery.md](design-recovery.md#restarts-are-paced)
-(`erx_usb_pace:admit/4`, the rule the bus core paces a function's
+(`erx_ladder:admit/4`, the rule the bus core paces a function's
 restarts by) over the times of its breaks, which no success clears:
 at most `usb_bot_breaks_max` (3) in any `usb_bot_break_window_ms`
 (60 s), the same pace as the function's restarts. A reset recovery the

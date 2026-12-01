@@ -386,6 +386,33 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   1 kHz at 25 MHz and 400 kHz only (research-sd-board-probe.md); when high speed is built,
   time one deliberate data timeout at 50 MHz. Counter 3's interval falls below the 1 s
   longest busy only if the clock there runs above 65.5 kHz.
+* [Medium] drivers, pacing owners outside `erx_ladder` (design-recovery.md, "One implementation of climbing",
+  "Restarts are paced"): the USB cores' window rule and the Bluetooth bond store's pause are on `erx_ladder`;
+  these still pace by their own copy:
+  * `erlang/apps/erx_net_client/src/erx_inet.erl` (`RETRY_FIRST`, `RETRY_MOST`, `handle_info/2`): the resolver
+    loader's doubling wait is `erx_ladder`'s pause, but `erx_net_client` depends on `kernel` and `stdlib`
+    alone, since a node outside erXos runs it beside `erx_net` (`erx_net_client.app.src`), and `erx_ladder`
+    lives in `erx`. Moving it needs a decision: `erx_net_client` takes `erx` as a dependency, or the pause
+    moves to an application both load. Moving it keeps its figures only if the `'DOWN'` of a watched grant
+    waits the first wait without doubling it, as it does now.
+  * `erlang/apps/erx_starter/src/erx_start_table.erl` (`FIRST_RETRY_MS`, `LAST_RETRY_MS`, the reread of
+    `start.conf`): the same doubling, computed from a count of failed reads; moving it puts a pause in
+    the table's state in place of the count, and its tests then check the waits, not the count.
+  * `erlang/apps/erx_uart/src/erx_uart_sup.erl` (`starts_within/1`, `hold/1`): a hand copy of
+    `erx_driver_hold`'s two formulas, not of `erx_ladder`; moving it is calling `erx_driver_hold` with
+    `uart_service_hold_ms`.
+  * `erlang/apps/erx_net/src/erx_net_driver.erl` (`?HOLD_MS`): already uses `erx_driver_hold`; its hold is a
+    macro where the design makes each driver's hold a `limit` of its stack's `abi/formats` file.
+  * `erlang/apps/erx_domain/src/erx_domain_core.erl` (`intensity()`, `hold()`, `restart/6`): the domain
+    service's pace is the window rule plus a row of boot timeouts that no time ages; moving it means its
+    history admitted through `erx_ladder:admit/4` with the timed-out row kept beside it.
+  * `erlang/apps/erx_domain/src/erx_cpufreq_core.erl` (`cpufreq_retry_ms`): one attempt per fixed period
+    (design-frequency.md, "Recovery"), a pause whose first wait is its cap; moving it gains a name and no
+    behaviour, so it moves with the core's next change.
+
+  Climbing (`new/1`, `failed/1`, `succeeded/1`, `rung/1`) has no caller yet: its first is the first stack
+  ladder package of design-recovery.md, "Order of work" (the SD driver's core or the BOT engine), which then
+  holds its count of consecutive failures in a ladder in place of its own.
 * [Low] CPU frequency, the board pass under load ([design-frequency.md](design-frequency.md#verification), the board
   pass's first step): its loaded hash ran with three busy loops in root's session, which runs one scheduler, so it
   measured the session's share (172.7 ms), not the clock; the loops must run on the other cores, in another domain

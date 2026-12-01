@@ -40,7 +40,7 @@ read, each link it monitors whose bond is gone is sent `forgotten` (`adopt/2`).
 **Storage that did not answer brings the next start.** A start whose read storage left
 unanswered (`store_unavailable`) reads again, one bounded read at a time, at each
 installation of a grant (`erx_facets:changed/1`, one request held), a storage restart's
-re-grant included, and paced, `bt_store_retry_ms` doubled to `bt_store_retry_max_ms`,
+re-grant included, and paced by erx_ladder's pause, `bt_store_retry_ms` doubled to `bt_store_retry_max_ms`,
 for storage that answers again under the grant it has. The first read storage answers
 ends the store, `{shutdown, store_recovered}`, which ends the domain, and the domain's
 restart reads that state and makes its address in one bring-up
@@ -99,9 +99,9 @@ all`; or `unknown` since a put it could not confirm, which reads before the next
     generation = 0 :: generation(),                        % the highest read or put, confirmed or not
     backend :: backend(),
     timeout :: pos_integer(),
-    pace :: {pos_integer(), pos_integer()},                % the recovery's first pause and its cap
+    pace :: erx_ladder:pause(),                            % the recovery's pause before its next read
     changed = none :: none | gen_server:request_id(),      % the one erx_facets:changed/1 request held
-    retry = none :: none | {reference(), pos_integer()},   % the recovery's timer and the pause it runs
+    retry = none :: none | reference(),                    % the recovery's timer
     id_source :: fun(() -> <<_:128>>)                     % crypto:strong_rand_bytes(16) unless a test gives one
 }).
 
@@ -208,16 +208,18 @@ init(#{backend := Backend, facet := Facet} = Options) ->
     Deadline = erlang:monotonic_time(millisecond) + Timeout,
     _InstalledOrNot = erx_facets:await(Facet, none, {abs, Deadline}),
     Store = #store{address = make_address(), known = {unknown, start}, backend = Backend, timeout = Timeout,
-                   pace = maps:get(pace, Options, {?ERX_BT_STORE_RETRY_MS, ?ERX_BT_STORE_RETRY_MAX_MS}),
+                   pace = pace(maps:get(pace, Options, {?ERX_BT_STORE_RETRY_MS, ?ERX_BT_STORE_RETRY_MAX_MS})),
                    id_source = maps:get(id_source, Options, fun() -> crypto:strong_rand_bytes(16) end)},
     Generation = erx_facets:generation(),
     {ok, case read(Deadline, Store) of
              {{ok, none}, Read} -> Read#store{known = read};
              {{ok, #{address := Address, bonds := Bonds}}, Read} -> Read#store{known = read, address = Address, bonds = Bonds};
              {{error, store_unreadable}, Read} -> Read#store{reason = store_unreadable};
-             {{error, store_unavailable}, #store{pace = {First, _}} = Read} ->
-                 unanswered(Generation, First, Read#store{reason = store_unavailable})
+             {{error, store_unavailable}, Read} ->
+                 unanswered(Generation, Read#store{reason = store_unavailable})
          end}.
+
+pace({First, Cap}) -> erx_ladder:pause(First, Cap).
 
 make_address() ->
     case static_address(erx_bytes:entropy(6)) of
@@ -324,8 +326,8 @@ info({erx_bt_link, Link, {served, <<_:256>> = Hash}}, Store) ->
     end;
 info({'DOWN', Monitor, process, _Link, _Reason}, #store{links = Links} = Store) when is_map_key(Monitor, Links) ->
     {noreply, Store#store{links = maps:remove(Monitor, Links)}};
-info({timeout, Timer, recover}, #store{retry = {Timer, Pause}, pace = {_, Cap}} = Store) ->
-    recover(min(2 * Pause, Cap), Store#store{retry = none});
+info({timeout, Timer, recover}, #store{retry = Timer} = Store) ->
+    recover(Store#store{retry = none});
 %% A pause cancelled by an installation's read, its message already queued.
 info({timeout, _Cancelled, recover}, Store) ->
     {noreply, Store}.
@@ -335,10 +337,10 @@ info({timeout, _Cancelled, recover}, Store) ->
 %% its first pause, as a storage restart's re-grant may meet a reader not yet ready.
 heard(Message, #store{changed = none} = Store) ->
     info(Message, Store);
-heard(Message, #store{changed = Request, retry = Retry, pace = {First, _}} = Store) ->
+heard(Message, #store{changed = Request, retry = Retry, pace = Pace} = Store) ->
     case gen_server:check_response(Message, Request) of
         no_reply -> info(Message, Store);
-        {reply, ok} -> recover(First, Store#store{changed = none, retry = cancelled(Retry)});
+        {reply, ok} -> recover(Store#store{changed = none, retry = cancelled(Retry), pace = erx_ladder:reset_pause(Pace)});
         {error, _AgentEnded} -> {noreply, Store#store{changed = none}}
     end.
 
@@ -346,33 +348,34 @@ heard(Message, #store{changed = Request, retry = Retry, pace = {First, _}} = Sto
 %% unanswered: if storage answers, whatever it holds, the store ends and the domain's
 %% restart reads it; otherwise it waits again. `forget all` or a blob that does not
 %% decode ends the recovery, so a pause or an installation after it reads nothing.
-recover(Pause, #store{known = {unknown, start}} = Store) ->
+recover(#store{known = {unknown, start}} = Store) ->
     Generation = erx_facets:generation(),
     case read(Store) of
         {{error, store_unavailable}, Read} ->
-            {noreply, unanswered(Generation, Pause, Read)};
+            {noreply, unanswered(Generation, Read)};
         {_Answered, Read} ->
             ?LOG_NOTICE("erx_bt_store: storage answered; the domain restarts to read it"),
             {stop, {shutdown, store_recovered}, Read}
     end;
-recover(_Pause, Store) ->
+recover(Store) ->
     {noreply, Store}.
 
 %% Storage left the read unanswered: the store holds one changed/1 request past the
 %% generation it read before the read, so no installation after that read is missed,
 %% and its next pause. A runtime that is no node has no agent, so it paces alone.
-unanswered(Generation, Pause, #store{changed = Held} = Store) ->
+unanswered(Generation, #store{changed = Held, pace = Pace} = Store) ->
     Changed = case Held of
                   none -> held(erx_facets:changed(Generation));
                   _ -> Held
               end,
-    Store#store{changed = Changed, retry = {erlang:start_timer(Pause, self(), recover), Pause}}.
+    {Wait, Next} = erx_ladder:take_pause(Pace),
+    Store#store{changed = Changed, retry = erlang:start_timer(Wait, self(), recover), pace = Next}.
 
 held({error, noproc}) -> none;
 held(Request) -> Request.
 
 cancelled(none) -> none;
-cancelled({Timer, _Pause}) -> _ = erlang:cancel_timer(Timer), none.
+cancelled(Timer) -> _ = erlang:cancel_timer(Timer), none.
 
 %% The pairing's bond joins the bonds unless its identity is already kept or the bonds
 %% are full (docs/design-bluetooth.md, "Pairing never replaces a bond").

@@ -385,8 +385,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   reader after it starts a volume whose mount's write is held. Building it adds
   `media_restarts` and `media_restart_window_s` to `abi/formats/probe.txt`, keeps the times of
   the asks after discards in the drive process's state outside the medium's, written only by
-  `erx_ladder:admit/4` ([design-recovery.md](design-recovery.md#restarts-are-paced)), which is
-  not built.
+  `erx_ladder:admit/4` ([design-recovery.md](design-recovery.md#restarts-are-paced)).
 * [Medium] storage, the FAT volume's finish within its shutdown (`erx_media_medium.erl`, the
   volume's child spec): a volume that ends without `finish/1`, as when its medium's supervisor
   stops, finishes in `terminate/2`, and the default 5 s shutdown can end a finish that releases many

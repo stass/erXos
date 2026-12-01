@@ -80,6 +80,7 @@
              erx_irq_line,
              erx_irq_line_core,
              erx_kernel_records,
+             erx_ladder,
              erx_log,
              erx_log_facet,
              erx_log_h,

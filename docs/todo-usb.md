@@ -191,10 +191,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] USB, the BOT function's test gaps (`erx_usb_bot`, [design-usb.md](design-usb.md#the-bot-engine)): `unit/2` has no host
   test of its own, and the model stick covers no removable medium change, UNIT ATTENTION, READ CAPACITY(16), ILLEGAL REQUEST
   readiness or READ(16).
-* [Medium] USB, the window rule's home (`erlang/apps/erx_usb/src/erx_usb_pace.erl`; design-recovery.md, "One
-  implementation of climbing"): the design puts `admit/4` beside the ladder in the `erx` application so every stack
-  paces the same way; the code has it in the USB-only `erx_usb_pace`, which design-usb.md names. Move it into the
-  `erx` application under the design's name when the ladder module is built, or before a second stack paces.
 * [Low] USB, `erx_driver_hold:started/0` is taken at the top of `init/1`, not when the start returned as its doc and
   `erx_net_driver`'s record comment say; the spacing still holds. Correct the wording.
 * [Low] USB, a held restart not yet due when a sibling resets the port (`erx_usb_bus_core`, `next_run/2`, `take/7`):

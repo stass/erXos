@@ -718,8 +718,8 @@ The gaps between the code and this model, by stack:
   port given up is tried again at its paced attempts, and only a final
   verdict keeps a port off (`erx_usb_bus_core.erl`, `ended/6`,
   `disabled/2`). The BOT engine paces its breaks by the same window
-  rule. The rule is one function, `erx_usb_pace:admit/4`, which the bus
-  core and the BOT engine share; no `erx_ladder` module holds it.
+  rule. The rule is `erx_ladder:admit/4`, which the bus core and the BOT
+  engine share.
 * **Storage.** Any failure the SD transfer reports ends the device
   process, and `erx_blk_sup` restarts nothing, so the storage domain ends
   (`erx_blk_sd.erl:30-38`, `erx_blk_sup.erl:16-20`, `:53`), and that

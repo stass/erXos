@@ -138,7 +138,7 @@ class ErxUsbBotCoreTest < Minitest::Test
              replacement: '    next(Now, State#{queue := queue:in(Entry, Queue)});',
              test: 'a_request_reaching_the_engine_past_its_issue_limit_is_never_sent_test'),
     Seed.new(fault: 'every reset recovery admitted, the pace of breaks ignored',
-             anchor: 'paced(erx_usb_pace:admit(Breaks, Now, ?ERX_USB_BOT_BREAKS_MAX, ?ERX_USB_BOT_BREAK_WINDOW_MS),',
+             anchor: 'paced(erx_ladder:admit(Breaks, Now, ?ERX_USB_BOT_BREAKS_MAX, ?ERX_USB_BOT_BREAK_WINDOW_MS),',
              replacement: 'paced({admitted, Breaks},',
              test: BREAK_PACE),
     Seed.new(fault: "an operation's success clearing the history of breaks",

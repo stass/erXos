@@ -56,7 +56,7 @@ command of the subset is idempotent, so a repeat moves the same blocks.
 
 **The pace of breaks** (docs/design-recovery.md, "Every break is
 admitted"). Each reset recovery is a break, and the engine admits it by
-the window rule (erx_usb_pace:admit/4) over the times of its breaks,
+the window rule (erx_ladder:admit/4) over the times of its breaks,
 which no success clears: at most usb_bot_breaks_max in any
 usb_bot_break_window_ms, so a device that fails once in every operation
 is not reset at every one. A reset recovery the rule refuses is held:
@@ -583,7 +583,7 @@ recover(Posted, _Reason, Now, State) ->
 reset(Now, State = #{quirks := Quirks, breaks := Breaks}) ->
     case erx_usb_quirks:has(no_bot_reset, Quirks) of
         true -> stop({reset_port, reset_1, no_bot_reset}, State);
-        false -> paced(erx_usb_pace:admit(Breaks, Now, ?ERX_USB_BOT_BREAKS_MAX, ?ERX_USB_BOT_BREAK_WINDOW_MS),
+        false -> paced(erx_ladder:admit(Breaks, Now, ?ERX_USB_BOT_BREAKS_MAX, ?ERX_USB_BOT_BREAK_WINDOW_MS),
                        Now, State)
     end.
 
