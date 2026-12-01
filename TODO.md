@@ -150,7 +150,7 @@ document's "residual risks accepted" paragraph.
 * [erXos's kernel](docs/todo-kernel.md#security-residuals): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
   5 items (4 Medium, 1 Low).
 * [Fiasco](docs/todo-fiasco.md#security-residuals): Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
-  14 items (3 High, 6 Medium, 5 Low).
+  19 items (3 High, 7 Medium, 9 Low).
 * [liberx and the ABI](docs/todo-liberx.md#security-residuals): liberx and its program layer, the ABI and its generators, the domain library.
   5 items (2 Medium, 3 Low).
 * [Domains and the system manifest](docs/todo-domains.md#security-residuals): the domain service, domains, the code service, facets, the system manifest and its checks, the funnel.
@@ -179,12 +179,6 @@ document's "residual risks accepted" paragraph.
   2 items (1 Medium, 1 Low).
 * [Build, tooling and tests](docs/todo-build.md#security-residuals): the build, the host tools, the test harnesses and the gates.
   5 items (3 Medium, 2 Low).
-* [Medium] Fiasco, 0.2 without the upstream security watch (`fiasco/kernel/ORIGIN.md`): 0.2
-  ships on Fiasco without the monthly review of Kernkonzept's upstream for security fixes
-  reachable in erXos's configuration
-  ([design-fiasco.md](docs/design-fiasco.md#upstream-security-fixes)), so a Fiasco defect
-  fixed upstream since the imported commit may stay reachable in 0.2. The first release build
-  starts the watch ([plan.md](docs/plan.md#the-first-release-build-on-fiasco)).
 * [Low] Fiasco, AArch64 spin lock: every kernel spin-lock release ends with `SEV`
   (docs/design-fiasco.md, "The spin lock's event"), and Fiasco leaves user-mode `WFE`
   untrapped, so a user thread looping on `WFE` and the counter can count the kernel's lock

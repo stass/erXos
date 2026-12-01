@@ -167,9 +167,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for
   Fiasco's `.S` files is covered only by the QEMU suites until then.
-* [Medium] first release build on Fiasco, `fiasco/kernel/ORIGIN.md`: the monthly upstream security watch, a review of
-  Kernkonzept's `fiasco` commits since the last one recorded, backporting each fix reachable in erXos's
-  configuration ([design-fiasco.md](design-fiasco.md#upstream-security-fixes)).
 * [High] 0.2 on Fiasco, `liberx/backend/fiasco` and `abi/manifest.txt`: per-domain thread, object and mapping
   limits in the domain-limits record, carried to the root in `domain_space_create` beside the bands and the
   CPU set it carries ([design-abi.md](design-abi.md#principal-domain-and-limit-records)), so an app's session
@@ -1003,6 +1000,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Security residuals
 
+* [Medium] Fiasco, 0.2 without the upstream security watch (`fiasco/kernel/ORIGIN.md`): 0.2 ships on Fiasco without
+  the monthly review of Kernkonzept's `fiasco` commits since the last one recorded, so a defect fixed upstream since
+  the imported commit may stay reachable in 0.2. The first release build starts the watch, backporting each fix
+  reachable in erXos's configuration ([design-fiasco.md](design-fiasco.md#upstream-security-fixes),
+  [plan.md](plan.md#the-first-release-build-on-fiasco)).
 * [Low] Fiasco kernel, upstream fixes taken at 07ea18e1 that no erXos call reaches, so no case tests them
   ([design-fiasco.md](design-fiasco.md#upstream-security-fixes) asks a test of a reachable fix). The root alone
   maps memory, each map from the page's one window mapping and none a grant (`vm.c`, `vm_map`); a domain holds no
