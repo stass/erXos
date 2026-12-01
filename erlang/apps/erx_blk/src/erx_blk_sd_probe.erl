@@ -35,14 +35,14 @@ Every value a line prints is an integer the controller or the card gave,
 printed as a number, or a fixed atom of this module's or of the cores': never
 text from the card, so the lines need no escaping.
 
-The pure parts, free_end/3, data_timeout/1, timeout_clock_hz/2 and
+The pure parts, free_end/3, timeout_clock_hz/2 and
 base_clock_hz/1, are the probe's decisions.
 """.
 
 -export([enabled/0, registers/2, after_start/0, timeout_counters/0, timeout_wait_ms/0, slow_blocks/0,
          timeouts/1,
          slow_read/1]).
--export([free_end/3, data_timeout/1, timeout_clock_hz/2, base_clock_hz/1]).
+-export([free_end/3, timeout_clock_hz/2, base_clock_hz/1]).
 
 -define(SECTOR, 512).
 -define(DEPTH, 8).
@@ -57,10 +57,6 @@ base_clock_hz/1, are the probe's decisions.
 %% How long after the start the steps that read the card wait, so that the boot's own reads
 %% (the table, the first boot's growth, the mounts) are done before the timed read.
 -define(SETTLE_MS, 60000).
-%% A data timeout counter value C gives 2^(13 + C) periods of the timeout clock (Host
-%% Controller 4.20, 2.2.16, p.73); 0xE, the largest valid value, gives 2^27.
--define(TIMEOUT_BASE_EXPONENT, 13).
--define(TIMEOUT_EXPONENT, (?TIMEOUT_BASE_EXPONENT + 14)).
 %% The deliberate timeouts' counter values: each doubles the one before, so the times show
 %% the counter's law as well as the clock; the law is measured (research-sd-board-probe.md),
 %% so counter 0 alone is timed. Each is awaited ?TIMEOUT_WAIT_MS, 120 times the 164 ms
@@ -85,8 +81,9 @@ enabled() ->
 
 -doc """
 Logs every register word of ?REGISTERS of the opened SD record Dev, read
-once each, then the capabilities word's fields and the data timeout that
-0xE gives, under the label When. Reads only.
+once each, then the capabilities word's fields and the data timeout counter
+the start derives from the word (erx_blk_sd_host:timeout_counter/1), under
+the label When. Reads only.
 """.
 -spec registers(erx_device:device(), firmware | started) -> ok.
 registers(Dev, When) ->
@@ -95,24 +92,7 @@ registers(Dev, When) ->
     Caps = proplists:get_value(capabilities, Words),
     Fields = [{F, erx_device:field(Dev, capabilities, F, Caps)} || F <- ?CAPABILITY_FIELDS],
     log("~s capabilities: ~s", [When, [io_lib:format(" ~s=~b", [F, V]) || {F, V} <- Fields]]),
-    log("~s data timeout at 0xE: ~p", [When, data_timeout(maps:from_list(Fields))]).
-
--doc """
-The data timeout that counter value 0xE gives, from the capabilities
-fields: 2^27 periods of the timeout clock, whose frequency field counts
-kHz, or MHz with the unit bit set. A field of 0 gives no frequency. Pure.
-""".
--spec data_timeout(#{timeout_clk := non_neg_integer(), timeout_clk_unit := 0..1, _ => _}) ->
-          {ok, #{clock_khz := pos_integer(), timeout_us := pos_integer()}} | {error, no_timeout_clock}.
-data_timeout(#{timeout_clk := 0}) ->
-    {error, no_timeout_clock};
-data_timeout(#{timeout_clk := Mhz, timeout_clk_unit := 1}) ->
-    timeout_at(Mhz * 1000);
-data_timeout(#{timeout_clk := Khz, timeout_clk_unit := 0}) ->
-    timeout_at(Khz).
-
-timeout_at(Khz) ->
-    {ok, #{clock_khz => Khz, timeout_us => (1 bsl ?TIMEOUT_EXPONENT) * 1000 div Khz}}.
+    log("~s data timeout counter: ~p", [When, erx_blk_sd_host:timeout_counter(Caps)]).
 
 -doc "The data timeout counter values the device process times a deliberate timeout at.".
 -spec timeout_counters() -> [0..14].
@@ -131,13 +111,14 @@ slow_blocks() ->
 
 -doc """
 The timeout clock's rate, in Hz, that a data timeout Us microseconds after
-the issue at counter value Counter implies: 2^(13 + Counter) periods in Us.
+the issue at counter value Counter implies: its periods
+(erx_blk_sd_host:timeout_periods/1) in Us.
 The time from the issue includes the command and its response, microseconds
 at the start's clock, so the rate is a little low. Pure.
 """.
 -spec timeout_clock_hz(0..14, pos_integer()) -> non_neg_integer().
 timeout_clock_hz(Counter, Us) ->
-    (1 bsl (?TIMEOUT_BASE_EXPONENT + Counter)) * 1000000 div Us.
+    erx_blk_sd_host:timeout_periods(Counter) * 1000000 div Us.
 
 -doc """
 The base clock, in Hz, that the slow read implies: Blocks single-block reads

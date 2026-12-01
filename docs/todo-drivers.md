@@ -373,30 +373,19 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [High] erx_blk_sd and the platform record, the SD unit's timeout clock: the driver
-  derives the data timeout counter from the record's `timeout_clock` where the device
-  record gives one (`erx_blk_sd_host:timeout_counter/2`), but nothing carries it from
-  `config/platforms/raspi4b.json` to the driver: `erx_mf_device` (abi/manifest.txt) has
-  no such field, the given and device record forms (`liberx/system/dom_args.c`,
-  `liberx/backend/core/boot_manifest.c`, `erx_device_record.erl`) no word for it, and
-  `tools/lib/erx/manifest.rb` would refuse it. So the Pi 4 sets counter 3 from its
-  capabilities word's 50 kHz, 65.5 s at the board's true 1 kHz, and only the 28 s answer
-  bound catches a stuck busy, where design-storage.md ("Data model") has the record
-  give 1 kHz and counter `0x0`, 8.19 s. The same path is missing for the SD unit's
-  `clock`, the base clock the design takes from the record (the Pi 4's zero-field
-  fallback and the Pi 5's 200 MHz, "The Raspberry Pi 5's controller"): the device kinds
-  table marks `brcm,bcm2711-emmc2` unclocked, so `manifest.rb` refuses a `clock` on it,
-  and `erx_blk_sd_host:base_clock/2` takes a platform clock only where the word's field
-  is 0, not in its place as the Pi 5 section says.
-  Before the record carries it, settle where the fact lives: `config/platforms/raspi4b.json`
-  serves the board and QEMU's `raspi4b` model alike, whose word names 52 MHz, so a
-  `timeout_clock` of 1000 there would give the model counter 0, 157 us at 52 MHz if the model
-  times data at all (unverified); a fact keyed by the `brcm,bcm2711-emmc2` compatible in the
-  device kinds table has the same problem. Review findings left open with it (Medium): the
-  counter's law and the word's timeout clock are decoded both in `erx_blk_sd_host` and in
-  `erx_blk_sd_probe` (`data_timeout/1`, whose register line still reports `0xE`); and a word
-  naming no timeout clock refuses the controller where FreeBSD falls back to `0xE`
-  (`sdhci.c:944-947`).
+* [Medium] erx_blk_sd_host, a capabilities word naming no timeout clock:
+  `timeout_counter/1` refuses the controller, where FreeBSD falls back to counter `0xE`
+  (`sdhci.c:944-947`). No board erXos runs has such a word.
+* [Medium] erx_blk_sd_host and the device kinds table, the Raspberry Pi 5's base clock:
+  design-storage.md ("The Raspberry Pi 5's controller") takes the SD unit's `clock`, 200 MHz,
+  in place of the capabilities word's field, but `base_clock/2` takes a platform clock only
+  where the field is 0, and no `brcm,bcm2712-sdhci` row marked clocked carries it into the
+  record (`manifest.rb` refuses a `clock` on an unclocked kind). Its timeout clock is
+  unverified.
+* [Low] erx_blk_sd, EMMC2's timeout clock at the 50 MHz card clock: the board probe timed
+  1 kHz at 25 MHz and 400 kHz only (research-sd-board-probe.md); when high speed is built,
+  time one deliberate data timeout at 50 MHz. Counter 3's interval falls below the 1 s
+  longest busy only if the clock there runs above 65.5 kHz.
 * [Low] CPU frequency, the board pass under load ([design-frequency.md](design-frequency.md#verification), the board
   pass's first step): its loaded hash ran with three busy loops in root's session, which runs one scheduler, so it
   measured the session's share (172.7 ms), not the clock; the loops must run on the other cores, in another domain

@@ -44,17 +44,6 @@ no_signature_test() ->
     ?assertEqual({error, no_signature}, erx_blk_sd_probe:free_end(<<Head/binary, 0, 0>>, 1000000, 0)),
     ?assertEqual({error, no_signature}, erx_blk_sd_probe:free_end(<<1, 2, 3>>, 1000000, 0)).
 
-data_timeout_test() ->
-    %% 2^27 periods: at 1 MHz 134.217 s; at 50 MHz 2.684 s; a field of 0 gives nothing.
-    ?assertEqual({ok, #{clock_khz => 1000, timeout_us => 134217728}},
-                 erx_blk_sd_probe:data_timeout(#{timeout_clk => 1, timeout_clk_unit => 1})),
-    ?assertEqual({ok, #{clock_khz => 50000, timeout_us => 2684354}},
-                 erx_blk_sd_probe:data_timeout(#{timeout_clk => 50, timeout_clk_unit => 1})),
-    ?assertEqual({ok, #{clock_khz => 50, timeout_us => 2684354560}},
-                 erx_blk_sd_probe:data_timeout(#{timeout_clk => 50, timeout_clk_unit => 0})),
-    ?assertEqual({error, no_timeout_clock},
-                 erx_blk_sd_probe:data_timeout(#{timeout_clk => 0, timeout_clk_unit => 1})).
-
 %% A 50 kHz timeout clock: counter 0 times out after 2^13 periods, 163,840 us, and each
 %% further counter value doubles the time.
 timeout_clock_test_() ->

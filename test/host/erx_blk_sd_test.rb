@@ -36,15 +36,10 @@ class ErxBlkSdTest < Minitest::Test
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
   FAULTS = [
-    # The data timeout counter whose interval only reaches the longest busy: at a timeout
-    # clock of 2^13 Hz counter 0 gives exactly 1 s, which a 1 s flush would trip.
-    Fault.new(name: 'timeout counter at the busy, not above it', source: HOST,
-              from: 'Periods * 1000000 > ?LONGEST_BUSY_US * Hz', to: 'Periods * 1000000 >= ?LONGEST_BUSY_US * Hz',
-              cases: 'erx_blk_sd_host_tests'),
-    # The platform timeout clock ignored for the word: the Pi 4 would get counter 3, 65 s.
-    Fault.new(name: 'platform timeout clock ignored', source: HOST,
-              from: 'timeout_clock(_Capabilities, Platform) when Platform > 0 ->',
-              to: 'timeout_clock(_Capabilities, Platform) when Platform > 1 bsl 40 ->',
+    # The data timeout counter past the smallest above the longest busy: a stuck busy would
+    # wait up to twice as long before the controller fails it.
+    Fault.new(name: 'timeout counter not the smallest', source: HOST,
+              from: 'false -> counter_above_busy(C + 1, Hz)', to: 'false -> counter_above_busy(C + 2, Hz)',
               cases: 'erx_blk_sd_host_tests'),
     # The board probe's deliberate data timeout issued as a write: the controller would
     # drive the data lines after CMD13.
@@ -52,10 +47,11 @@ class ErxBlkSdTest < Minitest::Test
               from: '{ok, sd_plan_of(13, Rca bsl 16, r1, {read, ?SD_BLOCK, 1}, none)}',
               to: '{ok, sd_plan_of(13, Rca bsl 16, r1, {write, ?SD_BLOCK, 1}, none)}',
               cases: 'erx_blk_sd_issue_tests'),
-    # The timeout clock off by the counter's law: 2^(12 + C) periods in place of 2^(13 + C).
-    Fault.new(name: 'timeout clock exponent one short', source: PROBE,
-              from: '(1 bsl (?TIMEOUT_BASE_EXPONENT + Counter)) * 1000000 div Us',
-              to: '(1 bsl (?TIMEOUT_BASE_EXPONENT - 1 + Counter)) * 1000000 div Us',
+    # The counter's law one short: 2^(12 + C) periods in place of 2^(13 + C), which the probe
+    # would read as a timeout clock half the true one.
+    Fault.new(name: 'timeout periods exponent one short', source: HOST,
+              from: '1 bsl (?TIMEOUT_PERIODS_EXPONENT + C).',
+              to: '1 bsl (?TIMEOUT_PERIODS_EXPONENT - 1 + C).',
               cases: 'erx_blk_sd_probe_tests'),
     # The base clock from the slow divisor alone, which ignores the fast run's share.
     Fault.new(name: 'base clock without the fast divisor', source: PROBE,

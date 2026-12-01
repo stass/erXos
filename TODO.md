@@ -88,7 +88,7 @@ goes to the document of the subsystem its component pointer names.
 * [Bluetooth](docs/todo-bluetooth.md#bugs-by-subsystem): the Bluetooth host and controller, GATT and the security manager.
   19 items (8 Medium, 11 Low).
 * [Drivers and platforms](docs/todo-drivers.md#bugs-by-subsystem): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the CPU's clock, the platforms and boards.
-  62 items (2 High, 33 Medium, 27 Low).
+  65 items (2 High, 35 Medium, 28 Low).
 * [Shell and programs](docs/todo-shell.md#bugs-by-subsystem): the command shell (rc), programs, the console line and the terminal.
   95 items (47 Medium, 48 Low).
 * [Sessions and SSH](docs/todo-session.md#bugs-by-subsystem): sessions, SSH, the vault and login.
@@ -111,8 +111,8 @@ goes to the document of the subsystem its component pointer names.
 ## Security residuals
 
 * [Medium] erx_blk_sd_probe, the board probe's controller steps (development setting
-  only): no host test shows that `probe_controller/1` sets the start's clock and counter
-  `0xE` again after a step raises; the catch path and the restore run outside a `try`, so
+  only): no host test shows that `probe_controller/1` sets the start's clock and its own
+  data timeout counter again after a step raises; the catch path and the restore run outside a `try`, so
   a raise there ends `init/1`; and the restore asks `divider(Base, Base div D)`, which
   picks a larger divisor than the start's where the base clock is not a multiple of it
   (not on the Pi 4's 100 MHz). The probe's deliberate timeout (CMD13 as a read) is not
