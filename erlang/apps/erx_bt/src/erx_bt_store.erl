@@ -10,31 +10,42 @@ the window and the controller group.
 
 **One seam, every call under a deadline.** It keeps the whole state, encoded by
 `erx_bt_state`, through a backend of two calls, `get() -> {ok, Generation, Blob | none}
-| {error, unavailable}` and `put(Generation, Blob) -> ok | {error, too_large |
-unavailable}`: in development builds `erx_bt_state_file` over the root of the domain's
-`bt_state` grant, mounted at its place, `/data/bt` (erx_ns:place/1). Each call runs in a
-short-lived process the store monitors and kills at `bt_store_timeout_ms`; a `get` not
-answered by then is `unavailable` and a `put` unconfirmed. The store waits on nothing
-else, so it answers every request it takes within a read and a put.
+| {error, unavailable}` and `put(Generation, Blob) -> {ok, Generation} | {error, stale |
+too_large | unavailable}`: in development builds `erx_bt_state_file` over the root of
+the domain's `bt_state` grant, mounted at its place, `/data/bt` (erx_ns:place/1). The
+release builds' backend, the vault's state slot `{state, "bt"}` (docs/design-system.md,
+"State slots"), waits on the vault (docs/todo-bluetooth.md). Each call runs in a short-lived process the store monitors and kills at
+`bt_store_timeout_ms`; a `get` not answered by then is `unavailable` and a `put`
+unconfirmed. The store waits on nothing else, so it answers every request it takes
+within a read and a put.
 
 **A late put never wins.** A put killed at its deadline may still complete inside the
-storage domain, after a later put. So every put names a generation one above the highest
-the store has read or put (`generation`), the backend's `get` answers the blob of the
-highest generation put and the highest generation it has seen, and a put of an older
-generation that lands late lands below the newer state and is never read. `forget all`
-reads that generation first, since it may follow a start that could not.
+storage domain or the vault, after a later put. So a generation is what a `get` or a
+confirmed `put` answered, opaque to the store, which never computes one: every put names
+the generation of the state it was built from, which the store keeps with that state
+(`{read, Generation}`). The vault's state slot publishes a put only while its blob is
+still the one that generation names, answering `stale` otherwise, so a put that
+completes late names a generation a later put has left and never lands. The
+development file makes no such comparison: its generation is a reservation, and a late
+put stays below a newer one only as `erx_bt_state_file` states. `forget all` reads the
+generation first, since it may follow a start that could not, and goes on whenever the
+`get` names one: a blob that does not decode names its generation, and a `get` that
+answers `unavailable` with a generation, as the development file's does for a newest
+file it cannot read, names that one, so a blob that never reads does not hold the store
+`unknown` for good.
 
-**It changes only a state it has read.** The store is in one of three states: `read`;
-`unknown` since its start; or `unknown` since a `put` it could not confirm. At its start
-it waits for the `bt_state` grant's installation and reads, one `bt_store_timeout_ms`
-over both: `none` is an empty state under an address made now; a blob that decodes is
-the state; anything else leaves it `unknown` with an address made for this start only,
-and then every change is refused until `forget all` or the next start. After an unconfirmed
-`put` it keeps what it had and reads before the next change, which goes on only if that
-read gives a state. Every change
+**It changes only a state it has read.** The store is in one of three states: `read`,
+with the generation of what it read or confirmed; `unknown` since its start; or `unknown`
+since a `put` it could not confirm, `stale` included. At its start it waits for the
+`bt_state` grant's installation and reads, one `bt_store_timeout_ms` over both: `none` is
+an empty state under an address made now; a blob that decodes is the state; anything
+else leaves it `unknown` with an address made for this start only, and then every change
+is refused until `forget all` or the next start. After an unconfirmed `put` it keeps what
+it had and reads before the next change, which goes on only if that read gives a state.
+Every change
 but `forget all`, a pairing's `keep`, a bonded link's `subscriptions` and `served`, and
 `forget` of one bond, goes through `change/2`: the state last read, the edit, one `put` of the
-whole result, and the new bonds only at `ok`. After every confirmed change and every
+whole result, and the new bonds only once it is confirmed. After every confirmed change and every
 read, each link it monitors whose bond is gone is sent `forgotten` (`adopt/2`).
 
 **Storage that did not answer brings the next start.** A start whose read storage left
@@ -77,26 +88,30 @@ alone, so neither the raise's terms nor a queued `keep` reach a crash report.
 -export_type([backend/0, known/0]).
 
 -doc "The two calls of the store's seam, each run under the store's deadline.".
--type backend() :: #{get := fun(() -> {ok, generation(), binary() | none} | {error, unavailable}),
-                     put := fun((pos_integer(), binary()) -> ok | {error, too_large | unavailable})}.
+-type backend() :: #{get := fun(() -> {ok, generation(), binary() | none} | {error, unavailable} |
+                                      {error, unavailable, generation()}),
+                     put := fun((generation(), binary()) -> {ok, generation()} |
+                                                           {error, stale | too_large | unavailable})}.
 -doc """
 The store's state (docs/design-bluetooth.md, "Bonds and the store"): `read`; `unknown`
 since its start, whose read gave no state, which refuses every change until `forget
 all`; or `unknown` since a put it could not confirm, which reads before the next change.
 """.
 -type known() :: read | {unknown, start | put}.
--type generation() :: erx_bt_state_file:generation().
+-doc "What a backend's `get` or confirmed `put` answered: opaque to the store, which never computes one.".
+-type generation() :: term().
+-doc "Why the store is `unknown`, as `/proc/bt` and the log say it.".
+-type reason() :: store_unavailable | store_unreadable | store_stale.
 -type bond() :: erx_bt_state:bond().
 -type identity() :: erx_smp_crypto:address().
 -type id() :: erx_bt_state:id().
 
 -record(store, {
     address :: <<_:48>>,
-    known :: known(),
-    reason = none :: none | store_unavailable | store_unreadable,
+    known :: {read, generation()} | {unknown, start | put}, % read: with the generation its puts name
+    reason = none :: none | reason(),
     bonds = [] :: [bond()],                                % secret: never shown, see format_status/1
     links = #{} :: #{reference() => {pid(), id()}},        % the links it monitors, by monitor, with their bond
-    generation = 0 :: generation(),                        % the highest read or put, confirmed or not
     backend :: backend(),
     timeout :: pos_integer(),
     pause :: erx_ladder:pause(),                           % the recovery's pause before its next read
@@ -210,13 +225,13 @@ init(#{backend := Backend, facet := Facet} = Options) ->
     Store = #store{address = make_address(), known = {unknown, start}, backend = Backend, timeout = Timeout,
                    pause = pause(maps:get(pace, Options, {?ERX_BT_STORE_RETRY_MS, ?ERX_BT_STORE_RETRY_MAX_MS})),
                    id_source = maps:get(id_source, Options, fun() -> crypto:strong_rand_bytes(16) end)},
-    Generation = erx_facets:generation(),
+    Installed = erx_facets:generation(),
     {ok, case read(Deadline, Store) of
-             {{ok, none}, Read} -> Read#store{known = read};
-             {{ok, #{address := Address, bonds := Bonds}}, Read} -> Read#store{known = read, address = Address, bonds = Bonds};
-             {{error, store_unreadable}, Read} -> Read#store{reason = store_unreadable};
-             {{error, store_unavailable}, Read} ->
-                 unanswered(Generation, Read#store{reason = store_unavailable})
+             {{named, Generation}, {ok, none}} -> Store#store{known = {read, Generation}};
+             {{named, Generation}, {ok, #{address := Address, bonds := Bonds}}} ->
+                 Store#store{known = {read, Generation}, address = Address, bonds = Bonds};
+             {_, {error, store_unavailable}} -> unanswered(Installed, Store#store{reason = store_unavailable});
+             {_, {error, store_unreadable}} -> Store#store{reason = store_unreadable}
          end}.
 
 pause({First, Cap}) -> erx_ladder:pause(First, Cap).
@@ -250,7 +265,7 @@ guarded(Fun, Store) ->
 call(address, _From, #store{address = Address} = Store) ->
     {reply, Address, Store};
 call(known, _From, #store{known = Known} = Store) ->
-    {reply, Known, Store};
+    {reply, known(Known), Store};
 call({resolve, Address}, {Link, _}, #store{bonds = Bonds} = Store) ->
     case find(Address, Bonds) of
         none -> {reply, none, Store};
@@ -350,13 +365,13 @@ heard(Message, #store{changed = Request, retry = Retry, pause = Pause} = Store) 
 %% restart reads it; otherwise it waits again. `forget all` or a blob that does not
 %% decode ends the recovery, so a pause or an installation after it reads nothing.
 recover(#store{known = {unknown, start}} = Store) ->
-    Generation = erx_facets:generation(),
+    Installed = erx_facets:generation(),
     case read(Store) of
-        {{error, store_unavailable}, Read} ->
-            {noreply, unanswered(Generation, Read)};
-        {_Answered, Read} ->
+        {_, {error, store_unavailable}} ->
+            {noreply, unanswered(Installed, Store)};
+        _Answered ->
             ?LOG_NOTICE("erx_bt_store: storage answered; the domain restarts to read it"),
-            {stop, {shutdown, store_recovered}, Read}
+            {stop, {shutdown, store_recovered}, Store}
     end;
 recover(Store) ->
     {noreply, Store}.
@@ -428,18 +443,19 @@ kept_bond(Identity, #store{bonds = Bonds}) ->
     hd([Bond || #{identity := Other} = Bond <- Bonds, Other =:= Identity]).
 
 %% The one route of every change but `forget all`: from the state last read or
-%% confirmed, the edit, one put of the whole result, and the new bonds only at `ok`. An
-%% encoding refused writes nothing, so the store stays as it was; any put not `ok` leaves
-%% the store `unknown` with what it had. The answer is `{ok, Store}` or `{error, Reason,
-%% Store}`.
+%% confirmed, the edit, one put of the whole result naming that state's generation, and
+%% the new bonds, under the generation the put answered, only once it is confirmed. An
+%% encoding refused writes nothing, so the store stays as it was; any put not confirmed
+%% leaves the store `unknown` with what it had. The answer is `{ok, Store}` or `{error,
+%% Reason, Store}`.
 change(Edit, Store) ->
     maybe
-        {ok, #store{address = Address, bonds = Bonds} = Current} ?= current(Store),
+        {ok, #store{known = {read, Generation}, address = Address, bonds = Bonds} = Current} ?= current(Store),
         {ok, Edited} ?= edit(Edit(Bonds), Current),
         {ok, Blob} ?= encoded(erx_bt_state:encode(#{address => Address, bonds => Edited}), Current),
-        case write(Blob, Current) of
-            {ok, Written} -> {ok, adopt(Edited, Written)};
-            {unconfirmed, Written} -> {error, failure(unavailable), unconfirmed(Written)}
+        case write(Generation, Blob, Current) of
+            {ok, Next} -> {ok, adopt(Edited, Current#store{known = {read, Next}})};
+            {error, Reason} -> {error, failure(unavailable), unconfirmed(Reason, Current)}
         end
     end.
 
@@ -449,48 +465,51 @@ edit({error, Reason}, Store) -> {error, Reason, Store}.
 encoded({ok, Blob}, _Store) -> {ok, Blob};
 encoded({error, _TooLargeOrDuplicateId}, Store) -> {error, failure(unavailable), Store}.
 
-%% One put under the next generation, which the store counts as put whatever the answer,
-%% since an unconfirmed put may yet land.
-write(Blob, #store{backend = #{put := Put}, generation = Previous} = Store) ->
-    Generation = Previous + 1,
-    Answer = case backend(fun() -> Put(Generation, Blob) end, deadline(Store)) of
-                 ok -> ok;
-                 _Unconfirmed -> unconfirmed
-             end,
-    {Answer, Store#store{generation = Generation}}.
+%% One put of Blob naming Generation, the generation of the state it was built from:
+%% `{ok, Next}` with the generation the backend answered once it confirmed the put, or
+%% the reason the store then shows. `stale` says the backend holds a newer blob than the
+%% put was built from; any other answer, a deadline's included, leaves the put
+%% unconfirmed, since it may yet land.
+write(Generation, Blob, #store{backend = #{put := Put}} = Store) ->
+    case backend(fun() -> Put(Generation, Blob) end, deadline(Store)) of
+        {ok, Next} -> {ok, Next};
+        {error, stale} -> {error, store_stale};
+        _Unconfirmed -> {error, store_unavailable}
+    end.
 
 %% After a put it could not confirm the store keeps what it had and reads before its
 %% next change.
-unconfirmed(Store) -> Store#store{known = {unknown, put}, reason = store_unavailable}.
+unconfirmed(Reason, Store) -> Store#store{known = {unknown, put}, reason = Reason}.
 
 %% The state a change starts from: the one last read or confirmed, or after an
 %% unconfirmed put a fresh read, whose bonds replace the store's.
-current(#store{known = read} = Store) ->
+current(#store{known = {read, _}} = Store) ->
     {ok, Store};
 current(#store{known = {unknown, start}} = Store) ->
     {error, failure(unavailable), Store};
 current(#store{known = {unknown, put}} = Store) ->
     case read(Store) of
-        {{ok, none}, Read} -> {ok, adopt([], Read#store{known = read, reason = none})};
-        {{ok, #{bonds := Bonds}}, Read} -> {ok, adopt(Bonds, Read#store{known = read, reason = none})};
-        {{error, Reason}, Read} -> {error, failure(unavailable), Read#store{reason = Reason}}
+        {{named, Generation}, {ok, none}} -> {ok, adopt([], Store#store{known = {read, Generation}, reason = none})};
+        {{named, Generation}, {ok, #{bonds := Bonds}}} -> {ok, adopt(Bonds, Store#store{known = {read, Generation}, reason = none})};
+        {_, {error, Reason}} -> {error, failure(unavailable), Store#store{reason = Reason}}
     end.
 
 %% `forget all`, the one write that does not start from a read state: an empty state
-%% under the address in use, whatever the store holds, under a generation above the
-%% medium's, which it reads first, since a start that could not read never learned it.
-%% Unconfirmed after the start's read, the store stays as the start left it but for the
-%% generation it put.
+%% under the address in use, whatever the store holds, naming the generation a `get`
+%% answers first, since a start that could not read never learned it. A blob that does
+%% not decode still names its generation, and so does a `get` that answers unavailable
+%% with one, a newest blob that cannot be read; only a `get` that names none refuses it.
+%% Unconfirmed after the start's read, the store stays as the start left it.
 forget_all(#store{address = Address, known = Known} = Store) ->
     {ok, Blob} = erx_bt_state:encode(#{address => Address, bonds => []}),
     case read(Store) of
-        {{error, store_unavailable}, _} ->
+        {unnamed, _Unavailable} ->
             {{error, eio}, Store};
-        {_Read, Counted} ->
-            case write(Blob, Counted) of
-                {ok, Written} -> {ok, adopt([], Written#store{known = read, reason = none})};
-                {unconfirmed, Unconfirmed} when Known =:= {unknown, start} -> {{error, eio}, Unconfirmed};
-                {unconfirmed, Unconfirmed} -> {{error, eio}, unconfirmed(Unconfirmed)}
+        {{named, Generation}, _DecodedOrNot} ->
+            case write(Generation, Blob, Store) of
+                {ok, Next} -> {ok, adopt([], Store#store{known = {read, Next}, reason = none})};
+                {error, _} when Known =:= {unknown, start} -> {{error, eio}, Store};
+                {error, Reason} -> {{error, eio}, unconfirmed(Reason, Store)}
             end
     end.
 
@@ -510,19 +529,23 @@ adopt(Bonds, #store{links = Links} = Store) ->
 watch(Link, Id, #store{links = Links} = Store) ->
     Store#store{links = Links#{erlang:monitor(process, Link) => {Link, Id}}}.
 
-%% The backend's state, `{ok, none}`, `{ok, State}` or the reason /proc/bt shows, and the
-%% store with the generation the backend named, when it answered, counted.
+%% The backend's answer as `{Named, Decoded}`: `{named, Generation}` when it named a
+%% generation, as a blob that does not decode and a newest blob it could not read still
+%% do, else `unnamed`; and the blob decoded, `{ok, none}`, `{ok, State}` or `{error,
+%% store_unreadable}`, or `{error, store_unavailable}` when it gave no blob.
 read(Store) ->
     read(deadline(Store), Store).
 
-read(Deadline, #store{backend = #{get := Get}, generation = Generation} = Store) ->
+read(Deadline, #store{backend = #{get := Get}}) ->
     case backend(Get, Deadline) of
-        {ok, Seen, Kept} when is_integer(Seen), Seen >= 0, Kept =:= none orelse is_binary(Kept) ->
-            {decoded(Kept), Store#store{generation = max(Seen, Generation)}};
-        _Unavailable ->
-            ?LOG_WARNING(#{what => bt_state_unavailable}),
-            {{error, store_unavailable}, Store}
+        {ok, Generation, Kept} when Kept =:= none; is_binary(Kept) -> {{named, Generation}, decoded(Kept)};
+        {error, unavailable, Generation} -> {{named, Generation}, unavailable()};
+        _Unavailable -> {unnamed, unavailable()}
     end.
+
+unavailable() ->
+    ?LOG_WARNING(#{what => bt_state_unavailable}),
+    {error, store_unavailable}.
 
 decoded(none) -> {ok, none};
 %% A blob that does not decode, one of an earlier version included, is never converted:
@@ -606,8 +629,15 @@ facts(#store{address = Address, known = Known, reason = Reason, bonds = Bonds, l
       bonds => [{Identity, Level} || #{identity := Identity, level := Level} <- Bonds],
       links => map_size(Links)}.
 
-shown(read) -> read;
-shown({unknown, _}) -> unknown.
+%% The store's state without the generation a read state names.
+known({read, _Generation}) -> read;
+known(Unknown) -> Unknown.
+
+shown(Known) ->
+    case known(Known) of
+        read -> read;
+        {unknown, _} -> unknown
+    end.
 
 format_status(Status) ->
     erx_report:status(Status, #{state => fun store_facts/1, message => fun message_kind/1}).

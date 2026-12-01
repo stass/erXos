@@ -216,7 +216,7 @@ two_bonds(Volume) ->
     Bonds = [Bond(?ID2, {random, <<16#C0, 0, 0, 0, 0, 2>>}, unauthenticated, 16#A5),
              Bond(?ID1, ?IDENTITY, authenticated, 16#3C)],
     {ok, Blob} = erx_bt_state:encode(#{address => <<2#11:2, 7:46>>, bonds => Bonds}),
-    ok = erx_bt_state_file:put(Volume, 1, Blob).
+    {ok, 1} = erx_bt_state_file:put(Volume, 0, Blob).
 
 -define(KEYS, [<<16#A5>>, <<16#A6>>, <<16#3C>>, <<16#3D>>]).
 

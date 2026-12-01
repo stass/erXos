@@ -69,11 +69,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `send/2` answering what it left unsent.
 * [Medium] bluetooth, a handler started while its session holds a dead `ble` facet (`erx_gatt_service`):
   `erx_facets:await(ble, none, infinity)` answers the dead facet at once, and the attach fails `noproc`.
-* [Medium] bluetooth, `forget all` over a newest file that cannot be opened or read (`erx_bt_state_file:get/1`,
-  `erx_bt_store` `forget_all/1`): `get` answers `unavailable`, so `forget all` answers `eio` and the store
-  recovers, paced, for as long as the file fails; a file that fails for good (a bad block, a planted
-  directory) leaves pairing refused until the file is removed by hand. `get` could carry the listing's
-  generation with `unavailable` so `forget all` writes above it.
 * [Medium] bluetooth, the store's recovery reads run in the store process (`erx_bt_store` `recover/2`):
   against storage that is installed but silent each paced read holds the store up to `bt_store_timeout_ms`,
   so a link that starts then may meet `resolve/1`'s 5 s and end (the phone reconnects), and a request
@@ -135,19 +130,25 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] bluetooth, a forgotten bond's keys can stay on the development store's medium (`erx_bt_state_file`):
   until the next successful put, a late put that landed below the newest, or a lower file a deletion missed,
   keeps a forgotten bond's keys on the medium (the store asks 0600 in a 0700 directory, which F2FS keeps through `setattr`), though never read.
-* [High] bluetooth, blocks the release store: `erx_bt_store` and `erx_bt_state_file` do not follow the seam of
-  docs/design-bluetooth.md "Bonds and the store": the store names one above the highest generation it has read or
-  put instead of the generation of the state it built from, keeps that generation apart from its `read` state,
-  takes a bare `ok` from `put` and knows no `stale`, and the development file answers no `stale`. Over the vault's
-  state slot, which publishes a `put` only at the generation it names (docs/design-system.md "State slots"), every
-  put after an unconfirmed one would be refused. Move both, with the host test row's new cases and seeds, before
-  the release backend.
-* [Low] bluetooth, the development store's late put after a store restart rests on the worker's blocking
+* [High] bluetooth, blocks the release store: the store has no release backend (`erx_bt_store:start_link/0`
+  always takes `erx_bt_state_file`; docs/design-bluetooth.md "Bonds and the store"), because the vault (M11 of
+  docs/plan.md) is not built: no vault domain, no owner of the machine's file, no state facet and no service of
+  it in `abi/services`. The store's side of the seam is done and is tested against a fake slot that publishes
+  only at the generation named (`erx_bt_store_tests`'s scripted backend). With the vault: the state section of
+  docs/design-system.md "State slots" (the per-slot 64-bit generation in its clear header, bound as associated
+  data; the comparison inside the owner's whole-file generation check; `unavailable` at 2^64 - 1; `too_large`
+  past `vault_state_max`), the vault's file-decoder fuzz target naming state sections, the slot's host rows and
+  seeds of that document's vault tests, the `{state, "bt"}` facet's backend for the store, chosen by the grant
+  the manifest gives the domain (`bt_state` or the state facet), and the release manifest check that refuses a
+  `bt` row whose store is the development one.
+* [Low] bluetooth, the development store's late put, from a call killed at its deadline or after a store restart,
+  rests on the worker's blocking
   (`erx_bt_state_file` under `erx_bt_store`'s backend worker; docs/design-bluetooth.md "Bonds and the store"):
   that a dying store's worker sends at most one more request once the store's exit signal is in its queue holds
   because the BEAM handles the kill at the worker's next receive and its file calls block one at a time, not by
   construction; an old worker's create and rename both after a later confirmed put of its generation would replace
-  that put's file. The vault's state slot does not rest on it.
+  that put's file, since the exclusive create refuses only a put that races another for one name and compares
+  nothing with the kept blob. The vault's state slot does not rest on it.
 * [Low] bluetooth, the reconnection's Security Request against the specification (`erx_bt_link_core`'s
   `security_request/3`; docs/design-bluetooth.md "Reconnection"): whether sending a Security Request starts the
   Security Manager Timer (Core 6.3 Vol 3 Part H, 3.4) is unread, so the link starts none and a phone that never
@@ -389,7 +390,3 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `fall_due/2`): a command that falls due and stops being due again moves the probe back by up to
   `bt_command_timeout_ms` each time, though the moduledoc says traffic cannot; only controller events drive the
   cycle, so a dead controller cannot. Fix: carry the earlier of the probe's and the due deadline through the due slot.
-* [Low] bluetooth, a newest bond file that never reads (docs/design-bluetooth.md "Bonds and the store"): `get`
-  answers `unavailable` for it, so `forget all`, which reads first, fails while it fails and the store re-reads
-  for good; the operator's only way out is deleting the file. Fix: let `forget all` go on under the highest
-  generation the listing names when only the newest file's read failed.

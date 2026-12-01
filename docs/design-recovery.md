@@ -652,8 +652,10 @@ each installation, and reads on a paced timer for storage that answers
 again under the grant it holds, as the SSH import tries `eagain` again
 ([design-ssh.md](design-ssh.md)). A read error is `store_unavailable`,
 never a blob; only bytes that do not decode are `store_unreadable`,
-which would not decode again and waits for `forget all`, which also
-ends a recovery, so no later read brings back a state it forgot.
+which would not decode again and waits for `forget all`. `forget all`
+also puts over a newest blob that never reads, under the generation the
+read still names, and ends a recovery, so no later read brings back a
+state it forgot.
 
 ### Networking
 

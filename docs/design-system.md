@@ -5348,15 +5348,25 @@ containment.
   generation with every other machine secret, the rollback that
   [Risks and open questions](#risks-and-open-questions) weighs: the
   generation orders the grantee's own writes and is no defence against a
-  writer of the medium.
+  writer of the medium. Being clear, the generation tells a reader of the
+  medium how many blobs each purpose's slot has published, and two
+  copies of the medium taken apart tell how often it publishes, under
+  every backend; it reveals no blob and no operation, and nothing
+  conceals it, since the file's own generation already counts its
+  publications.
 * **Generation.** Each slot has a **generation** of its own, an unsigned
   64-bit count that is 0 before the first `put` and that each published
-  `put` raises by one, modulo 2^64. It is the slot's and not the file's,
-  so a change to another section, a re-wrap or another slot's `put`,
-  leaves it as it is. A `put` names the generation of the blob it was
-  computed from, as every change to the file is computed from the file
-  at one generation (One owner per file, above), and the file's owner
-  publishes it only while the slot still has that generation. So every
+  `put` raises by one. It is the slot's and not the file's, so a change
+  to another section, a re-wrap or another slot's `put`, leaves it as it
+  is. A `put` names the generation of the blob it was computed from, and
+  the file's owner takes it as it takes every change (One owner per
+  file, above): it computes the new file from the file as published at
+  one file generation, in which the slot must still have the `put`'s
+  generation, and publishes the result only while the file still has
+  that file generation, computing again from the newer file otherwise.
+  The slot's comparison is made inside the file's and replaces none of
+  it, so a `put` computed before a re-wrap was published is computed
+  again from the re-wrapped file and never undoes the re-wrap. So every
   blob a slot has published was computed from the blob it replaced, and
   no `put` computed from an older blob replaces a newer one, whatever
   sent it and whenever it arrives: a caller its grantee cut off at a
@@ -5365,9 +5375,12 @@ containment.
   generation the slot has left and is refused `stale`. The vault keeps
   no record of which requests may still be in flight, in what order
   they arrive, or which incarnation of its grantee sent one; the owner's
-  one comparison is the whole mechanism. A count that wrapped would let
-  a `put` computed 2^64 publications earlier match again, which no
-  grantee reaches.
+  one comparison of the slot's generation is the whole mechanism. The
+  count never wraps, so no generation a slot has left ever matches
+  again: a `put` naming 2^64 - 1 publishes nothing and answers
+  `unavailable`, and the vault logs the purpose. No grantee's own writes
+  reach that count; a header that carries it was written by a writer of
+  the medium, which can stop a slot this way as it can by corrupting it.
 * **Operations.** `get() -> {ok, Generation, Blob | none} | {error,
   unavailable}` returns the slot's generation and its blob whole, or
   `none` at generation 0 before the first `put`; a section that does not
@@ -5383,7 +5396,9 @@ containment.
   other generation answers `stale` and changes nothing. A `put` that
   answers `unavailable` is unconfirmed: the medium may keep the old blob
   or the new, each with its own generation, and the grantee reads before
-  it builds on either. On a trial boot `put` answers `unavailable`.
+  it builds on either. On a trial boot, and for a slot whose count is
+  spent (Generation, above), `put` answers `unavailable` and changes
+  nothing.
 * **Bounds.** A blob is at most `vault_state_max`, 4 KiB, and the
   machine's file holds at most one section per purpose the manifest
   names, so what the slots cost the vault's partition is fixed by the
@@ -5802,12 +5817,19 @@ seeded faults.
   would be, refused; a re-wrap and another slot's `put` leaving the
   generation as it was; a section whose header generation was changed
   not opening, answered at that generation with an empty blob and
-  replaced by a `put` naming it; and under QEMU a confirmed `put`
-  surviving a power cut with its generation. Seeds: the owner comparing
-  the file's generation instead of the slot's (a re-wrap makes the next
-  `put` fail); the comparison dropped (the late `put` replaces the
-  confirmed one); the generation left out of the associated data (the
-  changed header opens).
+  replaced by a `put` naming it; a section whose header carries 2^64 - 1
+  answering a `put` naming it `unavailable`, with the file unchanged; a
+  re-wrap published between a `put`'s computation and its publication,
+  the `put` computed again from the re-wrapped file and the file keeping
+  both; and
+  under QEMU a confirmed `put` surviving a power cut with its
+  generation. Seeds: the owner comparing the file's generation instead
+  of the slot's (a re-wrap makes the next `put` fail); the comparison
+  dropped (the late `put` replaces the confirmed one); the generation
+  left out of the associated data (the changed header opens); the count
+  raised modulo 2^64 (the spent slot publishes at generation 0); the
+  file's comparison dropped for a state `put` (the `put`'s publication
+  undoes the re-wrap).
 * **Identifiers.** `erx_ident`'s property test against a reference
   regular expression, every byte value at every position, lengths 0, 1,
   63 and 64. Seed: a record built outside its owning module.

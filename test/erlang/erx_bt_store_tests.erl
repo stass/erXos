@@ -128,33 +128,36 @@ state_file_test() ->
     %% makes it nor writes, so a grant not mounted is never read as a store without bonds.
     Unmounted = filename:join(Root, "bt"),
     ?assertEqual({error, unavailable}, erx_bt_state_file:get(Unmounted)),
-    ?assertEqual({error, unavailable}, erx_bt_state_file:put(Unmounted, 1, <<"one">>)),
+    ?assertEqual({error, unavailable}, erx_bt_state_file:put(Unmounted, 0, <<"one">>)),
     ?assertNot(filelib:is_file(Unmounted)),
     %% An empty listing is a store without bonds.
     ?assertEqual({ok, 0, none}, erx_bt_state_file:get(Dir)),
-    ?assertEqual(ok, erx_bt_state_file:put(Dir, 1, <<"one">>)),
+    %% A put names the generation it was built from and answers the one above it.
+    ?assertEqual({ok, 1}, erx_bt_state_file:put(Dir, 0, <<"one">>)),
     ?assertEqual({ok, 1, <<"one">>}, erx_bt_state_file:get(Dir)),
     %% A put of a lower generation that lands after a higher one is never read.
-    ?assertEqual(ok, erx_bt_state_file:put(Dir, 3, <<"three">>)),
-    ?assertEqual(ok, erx_bt_state_file:put(Dir, 2, <<"two">>)),
+    ?assertEqual({ok, 3}, erx_bt_state_file:put(Dir, 2, <<"three">>)),
+    ?assertEqual({ok, 2}, erx_bt_state_file:put(Dir, 1, <<"two">>)),
     ?assertEqual({ok, 3, <<"three">>}, erx_bt_state_file:get(Dir)),
     %% A put's .new name counts in the generation get answers; no other name is read.
     ok = file:write_file(filename:join(Dir, "bonds.7.new"), <<"half">>),
     [ok = file:write_file(filename:join(Dir, Name), <<"x">>) || Name <- ["bonds.09", "bonds.9.old", "bonds.", "notes"]],
     ?assertEqual({ok, 7, <<"three">>}, erx_bt_state_file:get(Dir)),
     %% Once its own file is in place a put deletes every lower name, and no other.
-    ?assertEqual(ok, erx_bt_state_file:put(Dir, 8, <<"eight">>)),
+    ?assertEqual({ok, 8}, erx_bt_state_file:put(Dir, 7, <<"eight">>)),
     {ok, Left} = file:list_dir(Dir),
     ?assertEqual(["bonds.", "bonds.09", "bonds.8", "bonds.9.old", "notes"], lists:sort(Left)),
-    %% A put whose .new name another put holds fails, and leaves the newest.
+    %% A put whose .new name another put holds answers stale, and leaves that name and the
+    %% newest.
     ok = file:write_file(filename:join(Dir, "bonds.9.new"), <<"other">>),
-    ?assertEqual({error, unavailable}, erx_bt_state_file:put(Dir, 9, <<"nine">>)),
+    ?assertEqual({error, stale}, erx_bt_state_file:put(Dir, 8, <<"nine">>)),
     ?assertEqual({ok, <<"other">>}, file:read_file(filename:join(Dir, "bonds.9.new"))),
     ?assertEqual({ok, 9, <<"eight">>}, erx_bt_state_file:get(Dir)),
     %% A newest file that cannot be read is unavailable, as an I/O error says nothing of
-    %% its bytes; an empty one is a blob that does not decode.
+    %% its bytes, with the generation the listing names, which `forget all` writes above;
+    %% an empty one is a blob that does not decode.
     ok = file:make_dir(filename:join(Dir, "bonds.11")),
-    ?assertEqual({error, unavailable}, erx_bt_state_file:get(Dir)),
+    ?assertEqual({error, unavailable, 11}, erx_bt_state_file:get(Dir)),
     ok = file:del_dir(filename:join(Dir, "bonds.11")),
     ok = file:write_file(filename:join(Dir, "bonds.11"), <<>>),
     ?assertEqual({ok, 11, <<>>}, erx_bt_state_file:get(Dir)),
@@ -162,7 +165,7 @@ state_file_test() ->
     ok = file:write_file(filename:join(Dir, "bonds.10"), binary:copy(<<0>>, 2 * ?ERX_BT_STATE_MAX)),
     {ok, 10, Big} = erx_bt_state_file:get(Dir),
     ?assertEqual(?ERX_BT_STATE_MAX + 1, byte_size(Big)),
-    ?assertEqual({error, unavailable}, erx_bt_state_file:put(filename:join([Root, "absent", "bt"]), 1, <<"x">>)),
+    ?assertEqual({error, unavailable}, erx_bt_state_file:put(filename:join([Root, "absent", "bt"]), 0, <<"x">>)),
     os:cmd("rm -rf " ++ Root).
 
 %% A put syncs the directory once its rename is in place and before it deletes a lower
@@ -172,11 +175,11 @@ state_file_test() ->
 state_file_syncs_directory_after_rename_test() ->
     Root = string:trim(os:cmd("mktemp -d")),
     Dir = Root,
-    ok = erx_bt_state_file:put(Dir, 1, <<"one">>),
+    {ok, 1} = erx_bt_state_file:put(Dir, 0, <<"one">>),
     Tracer = spawn_link(fun() -> traced_calls([]) end),
     erlang:trace_pattern({file, '_', '_'}, true, [local]),
     erlang:trace(self(), true, [call, {tracer, Tracer}]),
-    Put = try erx_bt_state_file:put(Dir, 2, <<"two">>)
+    Put = try erx_bt_state_file:put(Dir, 1, <<"two">>)
           after
               erlang:trace(self(), false, [call]),
               erlang:trace_pattern({file, '_', '_'}, false, [local])
@@ -186,7 +189,7 @@ state_file_syncs_directory_after_rename_test() ->
     Tracer ! {calls, self()},
     Calls = receive {calls, Traced} -> Traced end,
     os:cmd("rm -rf " ++ Root),
-    ?assertEqual(ok, Put),
+    ?assertEqual({ok, 2}, Put),
     Lower = filename:join(Dir, "bonds.1"),
     {BeforeOpen, Opened} = lists:splitwith(fun(Call) -> Call =/= {open, [Dir, [read, directory]]} end, Calls),
     {BeforeSync, Synced} = lists:splitwith(fun({Function, _}) -> Function =/= sync end, Opened),
@@ -209,11 +212,48 @@ state_file_names_test() ->
      || Name <- ["bonds.0", "bonds.012", "bonds.1000000000000000000", "bonds.", "bonds.1.old", "bonds.1.new.new", "bonds.-1", "bonds.1x",
                  "bonds." ++ [16#661], "state", <<"bonds.1">>, [$b | improper]]].
 
+%% A planted name of the highest generation a name carries leaves no generation above it:
+%% a put past it is refused before it writes or deletes anything, so no put answers ok
+%% with a file the next listing does not read.
+state_file_refuses_a_generation_past_its_names_test() ->
+    Root = string:trim(os:cmd("mktemp -d")),
+    Dir = Root,
+    {ok, 1} = erx_bt_state_file:put(Dir, 0, <<"one">>),
+    ok = file:write_file(filename:join(Dir, "bonds.999999999999999999.new"), <<"planted">>),
+    {ok, Highest, <<"one">>} = erx_bt_state_file:get(Dir),
+    {ok, Before} = file:list_dir(Dir),
+    ?assertEqual({error, unavailable}, erx_bt_state_file:put(Dir, Highest, <<"two">>)),
+    {ok, After} = file:list_dir(Dir),
+    ?assertEqual(lists:sort(Before), lists:sort(After)),
+    ?assertEqual({ok, Highest, <<"one">>}, erx_bt_state_file:get(Dir)),
+    os:cmd("rm -rf " ++ Root).
+
+%% Two puts of one generation: the second's create, made while the first's `.new` name
+%% stands, is refused `stale`, and only the first lands; the second writes, renames and
+%% deletes nothing, so it never replaces the first's file.
+state_file_second_put_of_a_generation_is_stale_test() ->
+    Root = string:trim(os:cmd("mktemp -d")),
+    Dir = Root,
+    {ok, 1} = erx_bt_state_file:put(Dir, 0, <<"one">>),
+    First = filename:join(Dir, "bonds.2.new"),
+    ok = file:write_file(First, <<"first">>),
+    ?assertEqual({error, stale}, erx_bt_state_file:put(Dir, 1, <<"second">>)),
+    ?assertEqual({ok, <<"first">>}, file:read_file(First)),
+    ?assertEqual({ok, 2, <<"one">>}, erx_bt_state_file:get(Dir)),
+    ok = file:rename(First, filename:join(Dir, "bonds.2")),
+    ?assertEqual({ok, 2, <<"first">>}, erx_bt_state_file:get(Dir)),
+    os:cmd("rm -rf " ++ Root).
+
 %% ---------------------------------------------------------------- the store
 
-%% The scripted backend: Gets and Puts are the answers in order, then `read` and `ok`. Its
-%% medium keeps the blob of the highest generation put, as the seam promises; a scripted
-%% blob is generation 1.
+%% The scripted backend, a fake of the vault's state slot (docs/design-system.md, "State
+%% slots"): Gets and Puts are the answers in order, then `read` and `ok`; a `newest_unread`
+%% get answers unavailable with the generation, as the development file's does for a
+%% newest file it cannot read. It publishes a
+%% put only while it still has the generation the put names, raising it by one, and
+%% answers any other `stale`; a scripted blob is generation 1. A `landed` put publishes
+%% as an `ok` one would and answers `unavailable`, a `stale` one answers so whatever it
+%% names, and `{publish, Blob}` publishes as a put the store never saw confirmed would.
 script(Medium, Gets, Puts) ->
     Generation = case Medium of none -> 0; _ -> 1 end,
     spawn(fun() -> script_loop({Generation, Medium}, Gets, Puts) end).
@@ -226,24 +266,28 @@ script_loop({Generation, Medium} = Kept, Gets, Puts) ->
                 read -> From ! {script, {ok, Generation, Medium}};
                 unavailable -> From ! {script, {error, unavailable}};
                 garbage -> From ! {script, {ok, Generation, <<"not a state">>}};
+                newest_unread -> From ! {script, {error, unavailable, Generation}};
                 hang -> ok
             end,
             script_loop(Kept, Rest, Puts);
         {put, Put, Blob, From} ->
             {Step, Rest} = next(Puts, ok),
-            Landed = case Put > Generation of
-                         true -> {Put, Blob};
-                         false -> Kept
-                     end,
+            Named = Put =:= Generation,
+            Landed = {Generation + 1, Blob},
             {Answer, Next} = case Step of
-                                 ok -> {ok, Landed};
+                                 hang -> {hang, Kept};
+                                 _ when not Named -> {{error, stale}, Kept};
+                                 ok -> {{ok, Generation + 1}, Landed};
                                  lost -> {{error, unavailable}, Kept};
                                  landed -> {{error, unavailable}, Landed};
-                                 too_large -> {{error, too_large}, Kept};
-                                 hang -> {hang, Kept}
+                                 stale -> {{error, stale}, Kept};
+                                 too_large -> {{error, too_large}, Kept}
                              end,
             Answer =:= hang orelse (From ! {script, Answer}),
             script_loop(Next, Gets, Rest);
+        {publish, Blob, From} ->
+            From ! {script, Generation + 1},
+            script_loop({Generation + 1, Blob}, Gets, Puts);
         {medium, From} ->
             From ! {script, Medium},
             script_loop(Kept, Gets, Puts)
@@ -800,8 +844,8 @@ explored_store_table_test_() ->
         [explore(Known, Request, Put, Reread)
          || Known <- [read, unknown_start, unknown_put],
             Request <- [keep_new, keep_kept, forget_one, forget_missing, forget_all],
-            Put <- [ok, lost, landed],
-            Reread <- [read, unavailable, garbage]]
+            Put <- [ok, lost, landed, stale],
+            Reread <- [read, unavailable, newest_unread, garbage]]
     end}.
 
 explore(Known, Request, Put, Reread) ->
@@ -832,8 +876,8 @@ unnamed({ok, <<_:256>> = Id}, {bonded, #{id := Id} = Bond}) -> {ok, {bonded, map
 unnamed(Kept, Outcome) -> {Kept, Outcome}.
 
 %% The model of "Bonds and the store": whether the change may start, its edit, then its put.
-%% `forget all` starts whenever the get it makes for the generation answers, the
-%% request's first read after an unconfirmed put.
+%% `forget all` starts whenever the get it makes for the generation names one, the
+%% request's first read after an unconfirmed put, a newest blob it could not read included.
 model(Known, Request, Put, Reread) ->
     Starts = case Known of
                  _ when Request =:= forget_all -> Known =/= unknown_put orelse Reread =/= unavailable;
@@ -881,6 +925,35 @@ failed_forget_all_after_an_unread_start_changes_nothing_test() ->
     ?assertMatch(#{store := unknown}, erx_bt_store:facts()),
     stop(Store).
 
+%% A newest blob that never reads: every get answers unavailable with the generation
+%% the listing names, so the start is `store_unavailable`, and `forget all` puts an empty
+%% state above that generation, which ends the recovery. Over the scripted slot and over
+%% the development file, whose newest name is a directory no read opens.
+forget_all_over_an_unreadable_newest_test_() ->
+    [fun forget_all_over_an_unreadable_slot/0, fun forget_all_over_an_unreadable_file/0].
+
+forget_all_over_an_unreadable_slot() ->
+    {Store, Script} = start(blob([bond(1)]), [newest_unread, newest_unread], []),
+    #{store := unknown, reason := store_unavailable, address := Address} = erx_bt_store:facts(),
+    ?assertEqual(ok, erx_bt_store:forget(all)),
+    ?assertEqual(#{address => Address, bonds => []}, medium(Script)),
+    ?assertMatch(#{store := read, reason := none, bonds := []}, erx_bt_store:facts()),
+    stop(Store).
+
+forget_all_over_an_unreadable_file() ->
+    Root = string:trim(os:cmd("mktemp -d")),
+    Dir = Root,
+    {ok, 1} = erx_bt_state_file:put(Dir, 0, blob([bond(1)])),
+    ok = file:make_dir(filename:join(Dir, "bonds.2")),
+    Store = start_backend(erx_bt_state_file:backend(Dir), ?ERX_BT_STORE_TIMEOUT_MS),
+    #{store := unknown, reason := store_unavailable, address := Address} = erx_bt_store:facts(),
+    ?assertEqual(ok, erx_bt_store:forget(all)),
+    {ok, 3, Kept} = erx_bt_state_file:get(Dir),
+    ?assertEqual({ok, #{address => Address, bonds => []}}, erx_bt_state:decode(Kept)),
+    ?assertNot(filelib:is_regular(filename:join(Dir, "bonds.1"))),
+    stop(Store),
+    os:cmd("rm -rf " ++ Root).
+
 %% Kept bonds still resolve after a put the store could not confirm, as on a trial boot.
 kept_bonds_resolve_after_an_unconfirmed_put_test() ->
     {Store, _} = start(blob([bond(1)]), [], [lost]),
@@ -891,34 +964,88 @@ kept_bonds_resolve_after_an_unconfirmed_put_test() ->
     ?assertMatch(#{identity := {public, <<0, 0, 0, 0, 0, 1>>}}, erx_bt_store:resolve(identity(1))),
     stop(Store).
 
-%% A put the storage domain completes after the store's deadline, a pairing's holding bond
-%% 1, lands after a confirmed forget of bond 1; the bond does not come back at the next
-%% start, since the late put's generation is below the forget's.
+%% A pairing's put, holding bond 1, computed before a confirmed forget of bond 1 and
+%% delivered to the slot after it, from a call the store killed at its deadline or from a
+%% store that has started again since: the slot refuses it `stale`, since it names the
+%% generation the forget replaced, and the bond stays forgotten at the next start.
 late_put_never_brings_back_a_forgotten_bond_test_() ->
-    {timeout, 30, fun() ->
-        Root = string:trim(os:cmd("mktemp -d")),
-        Dir = Root,
-        ok = erx_bt_state_file:put(Dir, 1, blob([bond(1)])),
-        Storage = slow_storage(Dir, [held]),
-        Backend = #{get => fun() -> erx_bt_state_file:get(Dir) end,
-                    put => fun(Generation, Blob) ->
-                                   Storage ! {put, Generation, Blob, self()},
-                                   receive {stored, Answer} -> Answer end
-                           end},
-        Store = start_backend(Backend, 300),
-        Link = fake_link(),
-        keep(Link, 2),
-        ?assertEqual({error, unavailable}, kept(Link)),
-        ?assertEqual(ok, erx_bt_store:forget(id(1))),
-        Storage ! release,
-        ?assertEqual(ok, receive {landed, Late} -> Late after 5000 -> not_landed end),
-        exit(Storage, kill),
-        stop(Store),
-        Again = start_backend(Backend, 300),
-        ?assertMatch(#{store := read, bonds := []}, erx_bt_store:facts()),
-        stop(Again),
-        os:cmd("rm -rf " ++ Root)
-    end}.
+    {timeout, 30, [fun() -> late_put_to_the_slot(Restarted) end || Restarted <- [false, true]]}.
+
+late_put_to_the_slot(Restarted) ->
+    Slot = script(blob([bond(1)]), [], []),
+    Front = slow_storage(fun(Generation, Blob) -> ask(Slot, {put, Generation, Blob, self()}) end, [held]),
+    Backend = #{get => fun() -> ask(Slot, {get, self()}) end, put => held_put(Front)},
+    Store = start_backend(Backend, 300),
+    Link = fake_link(),
+    keep(Link, 2),
+    ?assertEqual({error, unavailable}, kept(Link)),
+    Forgetting = case Restarted of
+                     true -> stop(Store), start_backend(Backend, 300);
+                     false -> Store
+                 end,
+    ?assertEqual(ok, erx_bt_store:forget(id(1))),
+    Front ! release,
+    Late = receive {landed, Answer} -> Answer after 5000 -> not_landed end,
+    stop(Forgetting),
+    Again = start_backend(Backend, 300),
+    ?assertMatch(#{store := read, bonds := []}, erx_bt_store:facts()),
+    stop(Again),
+    ?assertEqual({error, stale}, Late),
+    exit(Front, kill),
+    exit(Slot, kill).
+
+%% The same over the development file: the pairing's put is cut off after its exclusive
+%% create, so its `.new` name stands when the forget reads, and the forget's put names the
+%% generation above it; the late put's rename then finds its name deleted below the
+%% forget's file, and the bond does not come back.
+late_put_to_the_development_file_test() ->
+    Root = string:trim(os:cmd("mktemp -d")),
+    Dir = Root,
+    {ok, 1} = erx_bt_state_file:put(Dir, 0, blob([bond(1)])),
+    Storage = slow_storage(fun(Generation, Blob) -> erx_bt_state_file:put(Dir, Generation, Blob) end,
+                           [{created, Dir}]),
+    Backend = #{get => fun() -> erx_bt_state_file:get(Dir) end, put => held_put(Storage)},
+    Store = start_backend(Backend, 300),
+    Link = fake_link(),
+    keep(Link, 2),
+    ?assertEqual({error, unavailable}, kept(Link)),
+    ?assertEqual(ok, erx_bt_store:forget(id(1))),
+    Storage ! release,
+    ?assertMatch({error, _}, receive {landed, Late} -> Late after 5000 -> not_landed end),
+    stop(Store),
+    Again = start_backend(Backend, 300),
+    ?assertMatch(#{store := read, bonds := []}, erx_bt_store:facts()),
+    stop(Again),
+    exit(Storage, kill),
+    os:cmd("rm -rf " ++ Root).
+
+%% A backend put that asks Storage and waits for its answer, as a call of the storage
+%% domain or the vault does.
+held_put(Storage) ->
+    fun(Generation, Blob) ->
+            Storage ! {put, Generation, Blob, self()},
+            receive {stored, Answer} -> Answer end
+    end.
+
+%% A put refused `stale`: the slot holds a newer blob than the change was built from, as
+%% one an earlier put the store never saw confirmed would publish. The change fails, the
+%% store shows `store_stale` and reads before the next change, which keeps its bond beside
+%% the newer blob's.
+stale_put_fails_the_change_and_reads_before_the_next_test() ->
+    {Store, Script} = start(blob([bond(1)]), [], []),
+    2 = ask(Script, {publish, blob([bond(1), bond(3)]), self()}),
+    First = fake_link(),
+    keep(First, 2),
+    ?assertEqual({error, unavailable}, kept(First)),
+    ?assertEqual({failed, unavailable}, outcome(First)),
+    ?assertMatch(#{store := unknown, reason := store_stale, bonds := [_]}, erx_bt_store:facts()),
+    ?assertEqual({unknown, put}, erx_bt_store:known()),
+    Second = fake_link(),
+    keep(Second, 2),
+    ?assertMatch({ok, <<_:256>>}, kept(Second)),
+    ?assertEqual([identity(1), identity(3), identity(2)], identities(medium(Script))),
+    ?assertMatch(#{store := read, reason := none, bonds := [_, _, _]}, erx_bt_store:facts()),
+    stop(Store).
 
 %% The development file under the store with a step of its put failing: a rename onto a
 %% directory that holds a name fails, so the pairing fails `unavailable`, its `.new` file
@@ -927,9 +1054,8 @@ late_put_never_brings_back_a_forgotten_bond_test_() ->
 state_file_step_failing_under_the_store_test() ->
     Root = string:trim(os:cmd("mktemp -d")),
     Dir = Root,
-    ok = erx_bt_state_file:put(Dir, 1, blob([bond(1)])),
-    Backend = #{get => fun() -> erx_bt_state_file:get(Dir) end,
-                put => fun(Generation, Blob) -> erx_bt_state_file:put(Dir, Generation, Blob) end},
+    {ok, 1} = erx_bt_state_file:put(Dir, 0, blob([bond(1)])),
+    Backend = erx_bt_state_file:backend(Dir),
     Store = start_backend(Backend, ?ERX_BT_STORE_TIMEOUT_MS),
     Obstacle = filename:join([Dir, "bonds.2", "held"]),
     ok = filelib:ensure_dir(Obstacle),
@@ -960,28 +1086,48 @@ state_file_modes_test() ->
     Dir = filename:join(Root, "bt"),
     ok = file:make_dir(Dir),
     ok = file:change_mode(Dir, 8#755),
-    ok = erx_bt_state_file:put(Dir, 1, <<"one">>),
+    {ok, 1} = erx_bt_state_file:put(Dir, 0, <<"one">>),
     Mode = fun(Path) -> {ok, #file_info{mode = Bits}} = file:read_file_info(Path), Bits band 8#777 end,
     ?assertEqual(8#700, Mode(Dir)),
     ?assertEqual(8#600, Mode(filename:join(Dir, "bonds.1"))),
     os:cmd("rm -rf " ++ Root).
 
-%% A storage domain that completes each put in a process of its own, whether or not its
-%% caller still waits: a `held` one only once the test sends `release`, which it then
-%% tells the test has landed, and any other at once.
-slow_storage(Dir, Steps) ->
+%% A storage domain, or the vault's front, that completes each put of Put in a process of
+%% its own, whether or not its caller still waits. A `held` put is delivered whole only
+%% once the test sends `release`; a `{created, Dir}` one makes the development file's
+%% exclusive create and write of its `.new` name now and its rename only at `release`, as
+%% a put cut off between them would; each tells the test, at `release`, what it answered.
+%% Any other put is delivered at once.
+slow_storage(Put, Steps) ->
     Test = self(),
-    spawn(fun() -> slow_storage(Dir, Test, Steps, []) end).
+    spawn(fun() -> slow_storage(Put, Test, Steps, []) end).
 
-slow_storage(Dir, Test, Steps, Held) ->
+slow_storage(Put, Test, Steps, Held) ->
     receive
         {put, Generation, Blob, From} ->
-            Put = fun() -> Answer = erx_bt_state_file:put(Dir, Generation, Blob), From ! {stored, Answer}, Answer end,
+            Answered = fun(Answer) -> From ! {stored, Answer}, Answer end,
             case next(Steps, at_once) of
-                {held, Rest} -> slow_storage(Dir, Test, Rest, [Put | Held]);
-                {at_once, Rest} -> spawn(Put), slow_storage(Dir, Test, Rest, Held)
+                {held, Rest} ->
+                    slow_storage(Put, Test, Rest, [fun() -> Answered(Put(Generation, Blob)) end | Held]);
+                {{created, Dir}, Rest} ->
+                    slow_storage(Put, Test, Rest, [created(Dir, Generation + 1, Blob, Answered) | Held]);
+                {at_once, Rest} ->
+                    spawn(fun() -> Answered(Put(Generation, Blob)) end),
+                    slow_storage(Put, Test, Rest, Held)
             end;
         release ->
-            [spawn(fun() -> Test ! {landed, Put()} end) || Put <- Held],
-            slow_storage(Dir, Test, Steps, [])
+            [spawn(fun() -> Test ! {landed, Late()} end) || Late <- Held],
+            slow_storage(Put, Test, Steps, [])
+    end.
+
+%% The development file's put of generation New cut off after its create and write: its
+%% `.new` name made now, and the rest, its rename, as the put it returns.
+created(Dir, New, Blob, Answered) ->
+    Name = filename:join(Dir, "bonds." ++ integer_to_list(New)),
+    ok = file:write_file(Name ++ ".new", Blob, [exclusive]),
+    fun() ->
+            Answered(case file:rename(Name ++ ".new", Name) of
+                         ok -> {ok, New};
+                         {error, _} -> {error, unavailable}
+                     end)
     end.
