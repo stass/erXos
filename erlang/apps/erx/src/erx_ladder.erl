@@ -8,9 +8,9 @@ implementation of climbing"), as three pure values a core holds in its state and
 acts on itself; nothing here keeps a timer or reads the clock.
 
 * **The ladder** decides which rung a failure takes. Its position is one count of
-  consecutive failures: each failure adds one, and the count selects the rung, each rung
-  absorbing as many failures as the ladder gives it, in ladder order; past the last,
-  `driver_restart`. Only a client's operation that completed clears it (`succeeded/1`);
+  consecutive failures: each failure adds one, and the count selects the rung, each step
+  the ladder lists absorbing as many failures as it gives that step, in ladder order;
+  past the last, `driver_restart`. Only a client's operation that completed clears it (`succeeded/1`);
   a rung's own commands never do.
 * **The window rule** (`admit/4`) decides when a rung or a restart may run: while fewer
   than Max fell in the last Window, over a history that no success clears.
@@ -27,7 +27,7 @@ nothing that resets one touches another.
 
 -export_type([ladder/0, step/0, rung/0, pause/0]).
 
--doc "A rung the driver process runs in its own core, in ladder order.".
+-doc "A rung a ladder lists: one the driver process runs in its own core. ?ORDER lists them in ladder order.".
 -type step() :: cancel | protocol_reset | device_reset | controller_reset.
 
 -doc "What a failure leads to: a step of the ladder, or past its last, the driver's restart.".
@@ -61,11 +61,18 @@ ladder order and none twice, such as an SD card's
 """.
 -spec new([{step(), pos_integer()}]) -> ladder().
 new(Steps) ->
-    Absorbing = [Step || {Step, Absorbs} <- Steps, is_integer(Absorbs), Absorbs > 0],
-    case Absorbing =:= [Step || Step <- ?ORDER, lists:keymember(Step, 1, Steps)] of
+    case is_list(Steps) andalso lists:all(fun known/1, Steps) andalso in_order(Steps) of
         true -> #ladder{steps = Steps};
         false -> error({badarg, Steps})
     end.
+
+%% A step a ladder may list, with the positive count of failures it absorbs.
+known({Step, Absorbs}) -> lists:member(Step, ?ORDER) andalso is_integer(Absorbs) andalso Absorbs > 0;
+known(_) -> false.
+
+%% Each step at most once, in ladder order.
+in_order(Steps) ->
+    [Step || {Step, _} <- Steps] =:= [Step || Step <- ?ORDER, lists:keymember(Step, 1, Steps)].
 
 -doc "A failure: the rung it takes, and the ladder one failure higher.".
 -spec failed(ladder()) -> {rung(), ladder()}.
@@ -82,7 +89,7 @@ rung(#ladder{count = 0}) -> none;
 rung(#ladder{steps = Steps, count = Count}) -> select(Steps, Count).
 
 %% The rung the Count-th consecutive failure takes.
-select([{Rung, Absorbs} | _], Count) when Count =< Absorbs -> Rung;
+select([{Step, Absorbs} | _], Count) when Count =< Absorbs -> Step;
 select([{_, Absorbs} | Rest], Count) -> select(Rest, Count - Absorbs);
 select([], _Count) -> driver_restart.
 

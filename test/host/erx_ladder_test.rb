@@ -13,9 +13,10 @@ require_relative '../fixtures/erlang_build'
 # tests name for erx_ladder, applied to a copy of the module, must fail every case named
 # for it, which shows those cases run the code the fault breaks.
 class ErxLadderTest < Minitest::Test
-  ROOT = File.expand_path('../..', __dir__)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx/src/erx_ladder.erl')
-  TESTS_SOURCE = File.join(ROOT, 'test/erlang/erx_ladder_tests.erl')
+  APPLICATIONS = %w[erx].freeze
+  MODULE = 'erlang/apps/erx/src/erx_ladder.erl'
+  TESTS = %w[test/erlang/erx_ladder_tests.erl].freeze
+  DEADLINE_SECONDS = '120'
   EXHAUSTIVE = 'every_sequence_of_eight_climbs_by_the_failures_since_the_last_success_test'
   WINDOW = 'the_window_holds_the_fourth_start_until_the_first_leaves_it_test'
 
@@ -27,8 +28,8 @@ class ErxLadderTest < Minitest::Test
              replacement: 'succeeded(#ladder{} = Ladder) -> Ladder.',
              catching_cases: [EXHAUSTIVE, 'four_failures_reach_the_fourth_rung_and_a_success_clears_it_test']),
     Seed.new(fault: "a rung that absorbs one failure fewer than its count",
-             anchor: 'select([{Rung, Absorbs} | _], Count) when Count =< Absorbs -> Rung;',
-             replacement: 'select([{Rung, Absorbs} | _], Count) when Count < Absorbs -> Rung;',
+             anchor: 'select([{Step, Absorbs} | _], Count) when Count =< Absorbs -> Step;',
+             replacement: 'select([{Step, Absorbs} | _], Count) when Count < Absorbs -> Step;',
              catching_cases: [EXHAUSTIVE, 'sd_ladder_takes_each_rung_for_its_count_test']),
     Seed.new(fault: "an off-by-one in the window's comparison",
              anchor: 'Recent = [T || T <- Times, Now - T < Window],',
@@ -49,15 +50,15 @@ class ErxLadderTest < Minitest::Test
   ].freeze
 
   def test_ladder_cases_pass_under_eunit
-    output, status = eunit(File.binread(MODULE_SOURCE), warnings_as_errors: true)
+    output, status = run_cases({})
     assert status.success?, output
   end
 
   def test_each_seeded_fault_fails_its_cases
-    source = File.binread(MODULE_SOURCE)
+    source = File.binread(File.join(ErlangBuild::ROOT, MODULE))
     SEEDS.each do |seed|
-      assert_equal 1, source.scan(seed.anchor).size, "no single anchor for #{seed.fault} in #{MODULE_SOURCE}"
-      output, status = eunit(source.sub(seed.anchor) { seed.replacement }, warnings_as_errors: false)
+      assert_equal 1, source.scan(seed.anchor).size, "no single anchor for #{seed.fault} in #{MODULE}"
+      output, status = run_cases({ MODULE => source.sub(seed.anchor) { seed.replacement } })
       refute status.success?, "#{seed.fault} passed every case:\n#{output}"
       seed.catching_cases.each do |name|
         assert_match(/#{name}\.\.\.(\[[^\]]*\] )?\*failed\*/, output, "#{name} did not catch #{seed.fault}")
@@ -67,17 +68,12 @@ class ErxLadderTest < Minitest::Test
 
   private
 
-  def eunit(module_text, warnings_as_errors:)
+  # The erx application's modules, the replaced ones in place of its own, then the cases.
+  def run_cases(replaced)
     Dir.mktmpdir('erx-ladder-test') do |work|
-      module_path = File.join(work, 'erx_ladder.erl')
-      File.binwrite(module_path, module_text)
-      flags = warnings_as_errors ? ['-Werror'] : []
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), *flags, '-o', work, module_path, TESTS_SOURCE,
-                                       stdin_data: '')
-      return [output, status] unless status.success?
-
-      ErlangBuild.capture_eunit('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('erx_ladder_tests'),
+      ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
+      ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
+                                '-eval', ErlangBuild.eunit_eval('[erx_ladder_tests]'),
                                 chdir: work, stdin_data: '')
     end
   end

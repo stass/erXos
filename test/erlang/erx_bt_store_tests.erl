@@ -744,6 +744,24 @@ installed_but_stalled_reads_retry_paced_test_() ->
         end)
     end}.
 
+%% An installation starts the pause again from its first wait: two pauses have doubled
+%% it to 400 when the grant's installation reads, and storage still leaves that read
+%% unanswered, so the next read follows the first pause, 100, not 800.
+an_installation_starts_the_pause_again_test_() ->
+    {timeout, 30, fun() ->
+        registry(agent, fun() ->
+            Script = script(blob([bond(1)]), [unavailable, unavailable, unavailable, unavailable], []),
+            grant(),
+            Store = start_backend(granted(Script), 150, #{pace => {100, 1600}}),
+            timer:sleep(450),
+            grant(),
+            ?assertEqual({shutdown, store_recovered}, ended(Store, 10000)),
+            [_Start, _R1, _R2, R3, R4] = gets(),
+            ?assert(R4 - R3 >= 100),
+            ?assert(R4 - R3 < 600)
+        end)
+    end}.
+
 %% A start whose blob does not decode waits for `forget all` and never reads again on its
 %% own, so no recovery reads past corruption or ends the store for it.
 corrupt_start_never_reads_again_test() ->

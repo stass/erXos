@@ -57,7 +57,11 @@ new_refuses_a_ladder_out_of_order_test() ->
                   [{cancel, 1}, {cancel, 1}],
                   [{cancel, 0}],
                   [{cancel, 1}, {driver_restart, 1}],
-                  [{reboot, 1}]]].
+                  [{reboot, 1}],
+                  [cancel],
+                  [{cancel, 1}, {device_reset}],
+                  [{cancel, 1}, {reboot, 0}],
+                  cancel]].
 
 climb(N, Ladder) ->
     lists:mapfoldl(fun(_, L) -> erx_ladder:failed(L) end, Ladder, lists:seq(1, N)).
