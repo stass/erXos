@@ -22,7 +22,7 @@ class ErxNtpctlTest < Minitest::Test
   COMMAND = 'erlang/apps/erx_shell/src/erx_cmd_ntpctl.erl'
   FLOOR_CLAUSE = <<~ERLANG
     applicable(_W, Address, floor, _AgeNs) ->
-        {error, iolist_to_binary([<<"ntpd's sample of ">>, erx_text:escape_field(Address),
+        {error, iolist_to_binary([<<"ntpd's sample of ">>, Address,
                                   <<" is before the build date (refused as floor); nothing set">>])};
   ERLANG
 
