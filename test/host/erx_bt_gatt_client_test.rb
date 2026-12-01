@@ -24,6 +24,9 @@ class ErxBtGattClientTest < Minitest::Test
   SERIAL = 'erlang/apps/erx_bt_client/src/erx_gatt_serial.erl'
   SERVICE = 'erlang/apps/erx_bt_client/src/erx_gatt_service.erl'
 
+  # The generator that lists the serial service's cases, which a seed names by their titles.
+  SERIAL_CASES = 'serial_test_'
+
   Seed = Data.define(:fault, :path, :anchor, :replacement, :catching_case)
 
   SEEDS = [
@@ -46,7 +49,7 @@ class ErxBtGattClientTest < Minitest::Test
     Seed.new(fault: 'attach passing on the first attached refusal',
              path: CLIENT, anchor: 'when Reason =:= attached; Reason =:= unavailable ->',
              replacement: 'when Reason =:= unavailable ->',
-             catching_case: 'attach_asks_again_until_the_previous_handler_has_gone'),
+             catching_case: 'attach_asks_again_until_the_previous_handler_has_gone_test'),
     Seed.new(fault: 'attach passing on the first unavailable refusal, the registry not yet up',
              path: CLIENT, anchor: 'when Reason =:= attached; Reason =:= unavailable ->',
              replacement: 'when Reason =:= attached ->',
@@ -85,7 +88,7 @@ class ErxBtGattClientTest < Minitest::Test
   ].freeze
 
   def test_client_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -93,7 +96,8 @@ class ErxBtGattClientTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.path => source.sub(seed.anchor) { seed.replacement } },
+                                 case_spec(seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}(?:(?!erx_bt_gatt_client_tests: ).)*?\*(?:failed|timed out)\*/m,
                    output, seed.fault)
@@ -102,13 +106,16 @@ class ErxBtGattClientTest < Minitest::Test
 
   private
 
-  def run_cases(replaced)
+  # The case a seed names, or for a title the generator that lists it.
+  def case_spec(name) = ErlangBuild.eunit_spec(TESTS, name.match?(/\A\w+\z/) ? name : SERIAL_CASES)
+
+  def run_cases(replaced, spec)
     stand_ins = STAND_INS.transform_values { |path| File.binread(File.join(ErlangBuild::ROOT, path)) }
     Dir.mktmpdir('erx-bt-gatt-client-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: stand_ins.merge(replaced))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-kernel', 'logger', '[{handler, default, undefined}]',
-                                '-eval', ErlangBuild.eunit_eval('[erx_bt_gatt_client_tests]'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end

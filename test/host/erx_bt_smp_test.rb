@@ -93,7 +93,7 @@ class ErxBtSmpTest < Minitest::Test
   ].freeze
 
   def test_security_manager_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -101,7 +101,8 @@ class ErxBtSmpTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.module_path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*failed\*/, output, seed.fault)
     end
@@ -115,7 +116,8 @@ class ErxBtSmpTest < Minitest::Test
     anchor = 'fail(?ERX_SMP_REASON_UNSPECIFIED_REASON, unexpected)'
     source = File.binread(File.join(ErlangBuild::ROOT, CORE))
     assert_equal 1, source.scan(anchor).size, 'stray reason anchor is not unique'
-    output, status = run_cases({ CORE => source.sub(anchor) { anchor.sub('unexpected', 'unexpectd') } })
+    output, status = run_cases({ CORE => source.sub(anchor) { anchor.sub('unexpected', 'unexpectd') } },
+                               ErlangBuild.eunit_spec(TESTS, 'identity_before_encryption_fails_test'))
     refute status.success?, 'a stray reason passed'
     assert_match(/identity_before_encryption_fails_test[^\n]*\*failed\*\nin function erx_smp_core:failed\/1(?:(?!erx_bt_smp_tests: ).)*?\*\*error:function_clause/m,
                  output)
@@ -124,11 +126,11 @@ class ErxBtSmpTest < Minitest::Test
   private
 
   # The modules, with replaced ones in place of the application's own, then the cases.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     Dir.mktmpdir('erx-bt-smp-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('[erx_bt_smp_tests]'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end

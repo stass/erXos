@@ -33,19 +33,19 @@ class ErxBtRegistryTest < Minitest::Test
              path: CORE, anchor: '      | connected_events(Conn, Security, Core)],',
              replacement: '      | [{event, H, {connected, Conn, Security#{address => Address}}} ' \
                           '|| H <- lists:usort(maps:values(Core#core.handlers))]],',
-             catching_case: 'connected_holds_the_level_and_bond'),
+             catching_case: 'connected_holds_the_level_and_bond_test'),
     Seed.new(fault: "the link's MTU dropped from the replay",
              path: CORE, anchor: ' ++ [{mtu, Conn, Mtu} || New, Mtu =/= none] ++',
              replacement: ' ++ [] ++',
-             catching_case: 'attach_replays_a_connected_link'),
+             catching_case: 'attach_replays_a_connected_link_test'),
     Seed.new(fault: "the advertised set told at an attach only, so a handler's end leaves its UUID advertised",
              path: CORE, anchor: '            {advertising(Core, Next), Next}',
              replacement: '            {[], Next}',
-             catching_case: 'advertised_follows_the_handlers'),
+             catching_case: 'advertised_follows_the_handlers_test'),
     Seed.new(fault: "a service's values set and sent by any process, not only its handler",
              path: CORE, anchor: '        #{Service := Caller} -> ok;',
              replacement: '        #{Service := _} -> ok;',
-             catching_case: 'set_notify_and_indicate_only_from_the_handler'),
+             catching_case: 'set_notify_and_indicate_only_from_the_handler_test'),
     Seed.new(fault: 'an answer taken from any handler, not only the one its write went to',
              path: CORE, anchor: '        #{Req := {Caller, Link, Ref}} ->',
              replacement: '        #{Req := {_, Link, Ref}} ->',
@@ -53,15 +53,15 @@ class ErxBtRegistryTest < Minitest::Test
     Seed.new(fault: "a link's end leaving its writes, so a late answer goes to a dead link",
              path: CORE, anchor: 'writes = without_link(Pid, Writes)}};',
              replacement: 'writes = Writes}};',
-             catching_case: 'every_sequence_of_four_keeps_the_model'),
+             catching_case: 'every_sequence_of_four_keeps_the_model_test_'),
     Seed.new(fault: "a link's new write leaving its earlier one, so the writes grow and a late answer is taken",
              path: CORE, anchor: '    Writes = without_link(Link, Core#core.writes),',
              replacement: '    Writes = Core#core.writes,',
-             catching_case: 'every_sequence_of_four_keeps_the_model'),
+             catching_case: 'every_sequence_of_four_keeps_the_model_test_'),
     Seed.new(fault: 'a handler of two services hearing a link event twice',
              path: CORE, anchor: '[{event, Handler, Event} || Handler <- lists:usort(maps:values(Handlers))]',
              replacement: '[{event, Handler, Event} || Handler <- maps:values(Handlers)]',
-             catching_case: 'every_sequence_of_four_keeps_the_model'),
+             catching_case: 'every_sequence_of_four_keeps_the_model_test_'),
     Seed.new(fault: 'a join answering values older than the last set',
              path: CORE, anchor: '{reply, From, #{table => Core#core.table, values => Core#core.values}}',
              replacement: '{reply, From, #{table => Core#core.table, values => #{}}}',
@@ -69,7 +69,7 @@ class ErxBtRegistryTest < Minitest::Test
     Seed.new(fault: 'a set not passed on to the joined links',
              path: CORE, anchor: '{to_link, Link, {set, Key, Value}} || Link := _',
              replacement: '{to_link, Link, {set, Key, Value}} || false, Link := _',
-             catching_case: 'every_sequence_of_four_keeps_the_model'),
+             catching_case: 'every_sequence_of_four_keeps_the_model_test_'),
     Seed.new(fault: "a notification whose link ended left unanswered, so its caller waits",
              path: SRV, anchor: '            gen_server:reply(From, {error, gone}),',
              replacement: '            _ = From,',
@@ -77,19 +77,19 @@ class ErxBtRegistryTest < Minitest::Test
     Seed.new(fault: 'every declaration served again, whatever the ble rows name',
              path: SUP, anchor: 'served({ok, Names}) when is_list(Names) -> [erx_gatt_decl:service(Name) || Name <- Names];',
              replacement: 'served({ok, Names}) when is_list(Names) -> [erx_gatt_decl:service(Name) || Name <- erx_gatt_decl:names()];',
-             catching_case: 'served_from_the_key'),
+             catching_case: 'served_from_the_key_test'),
     Seed.new(fault: 'the controller group restarted by erx_bt_sup under OTP\'s default intensity',
              path: SUP, anchor: "             restart => temporary, significant => true}]}}.",
              replacement: "             restart => permanent}]}}.",
-             catching_case: 'a_group_that_gave_up_ends_the_stack'),
+             catching_case: 'a_group_that_gave_up_ends_the_stack_test'),
     Seed.new(fault: "the store started first again, so an attach waits on the store's start",
              path: SUP, anchor: "[#{REGISTRY_SPEC},\n           #{STORE_SPEC},",
              replacement: "[#{STORE_SPEC},\n           #{REGISTRY_SPEC},",
-             catching_case: 'the_registry_answers_while_the_store_waits')
+             catching_case: 'the_registry_answers_while_the_store_waits_test')
   ].freeze
 
   def test_registry_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -97,7 +97,8 @@ class ErxBtRegistryTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.path => source.sub(seed.anchor) { seed.replacement } },
+                                 case_spec(seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}(?:(?!erx_bt_registry_tests: ).)*?\*failed\*/m,
                    output, seed.fault)
@@ -106,13 +107,16 @@ class ErxBtRegistryTest < Minitest::Test
 
   private
 
-  def run_cases(replaced)
+  # The case a seed names, or for a title the generator that lists it (the registry's cases).
+  def case_spec(name) = ErlangBuild.eunit_spec(TESTS, name.match?(/\A\w+\z/) ? name : 'registry_test_')
+
+  def run_cases(replaced, spec)
     stand_ins = HOST_BYTES.transform_values { |path| File.binread(File.join(ErlangBuild::ROOT, path)) }
     Dir.mktmpdir('erx-bt-registry-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: stand_ins.merge(replaced))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-kernel', 'logger', '[{handler, default, undefined}]',
-                                '-eval', ErlangBuild.eunit_eval('[erx_bt_registry_tests]'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end

@@ -92,7 +92,7 @@ class ErxBtFsTest < Minitest::Test
   ].freeze
 
   def test_pair_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -100,7 +100,8 @@ class ErxBtFsTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.file))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.file => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.file => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}\.\.\.(?:(?!erx_bt_fs_tests: ).)*?\*failed\*/m,
                    output, seed.fault)
@@ -109,13 +110,13 @@ class ErxBtFsTest < Minitest::Test
 
   private
 
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     stand_ins = HOST_BYTES.transform_values { |path| File.binread(File.join(ErlangBuild::ROOT, path)) }
     Dir.mktmpdir('erx-bt-fs-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: stand_ins.merge(replaced))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-kernel', 'logger', '[{handler, default, undefined}]',
-                                '-eval', ErlangBuild.eunit_eval('erx_bt_fs_tests'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end

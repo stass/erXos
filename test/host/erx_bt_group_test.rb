@@ -68,7 +68,7 @@ class ErxBtGroupTest < Minitest::Test
   ].freeze
 
   def test_group_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -76,7 +76,8 @@ class ErxBtGroupTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.module_path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*(failed|timed out)\*/, output, seed.fault)
     end
@@ -87,13 +88,13 @@ class ErxBtGroupTest < Minitest::Test
   # The modules, erx_bytes's stand-in and the replaced ones in place of the applications'
   # own, then the cases, with the logger off so the crashes the seeds cause keep each
   # case's verdict on its line.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     stand_ins = HOST_BYTES.transform_values { |path| File.binread(File.join(ErlangBuild::ROOT, path)) }
     Dir.mktmpdir('erx-bt-group-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: stand_ins.merge(replaced))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-kernel', 'logger_level', 'none',
                                 '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('erx_bt_group_tests'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end

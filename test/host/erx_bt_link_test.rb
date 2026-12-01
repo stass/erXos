@@ -19,6 +19,8 @@ class ErxBtLinkTest < Minitest::Test
   DEADLINE_SECONDS = '300'
   CORE = 'erlang/apps/erx_bt/src/erx_bt_link_core.erl'
   EXPLORED = 'erx_bt_link_tests: explore...'
+  # A catching case that eunit labels, not names, with the generator that runs it.
+  GENERATED_CASES = { EXPLORED => 'explored_core_keeps_its_invariants_test_' }.freeze
 
   SMP_CORE = 'erlang/apps/erx_bt/src/erx_smp_core.erl'
 
@@ -153,7 +155,7 @@ class ErxBtLinkTest < Minitest::Test
   ].freeze
 
   def test_link_core_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -161,7 +163,8 @@ class ErxBtLinkTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.path => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, GENERATED_CASES.fetch(seed.catching_case, seed.catching_case)))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*failed\*/, output, seed.fault)
     end
@@ -171,12 +174,12 @@ class ErxBtLinkTest < Minitest::Test
 
   # The modules, erx_bytes's stand-in and the replaced ones in place of the applications'
   # own, then the cases.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     stand_ins = HOST_BYTES.transform_values { |path| File.binread(File.join(ErlangBuild::ROOT, path)) }
     Dir.mktmpdir('erx-bt-link-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: stand_ins.merge(replaced))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('[erx_bt_link_tests]'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end
