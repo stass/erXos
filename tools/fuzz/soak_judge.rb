@@ -42,6 +42,8 @@ module Erx
     TEXT
     CONSOLE = "erXos\r\nerx_syslog: start\r\nquotes: btc stale 1.0 {status,503}\r\nsoak: end\r\n" \
               "#{CrashFrame::BEGIN_MARKER} brief 8\nerx: end reset\r\n"
+    # What the record expects of CONSOLE's one quote, as the driver writes it.
+    QUOTES = SoakJudge.quotes_of('btc' => { 'state' => 'stale', 'reason' => '{status,503}' })
     STEERING = [0, 9, 10, 13, 27, 0x5b, 0x5d, 0x3a, 0x80, 0xc2, 0xff, '-'.ord, 'M'.ord, 'K'.ord].freeze
 
     module_function
@@ -66,7 +68,7 @@ module Erx
                              output: output, readback: nil, error: nil, raw: nil)
       end
       logins << logins.first.with(state: :timed_out, output: nil, error: LineEscape.escape(output))
-      report = SoakJudge.judge(SoakJudge::Record.new(target: 'qemu', logins: logins, whole: true, seed: nil, harness: nil), console: console)
+      report = SoakJudge.judge(SoakJudge::Record.new(quotes: QUOTES, logins: logins, whole: true, seed: nil, harness: nil), console: console)
       raise Error, "an answer of #{report.answer}" unless %i[passed failed incomplete].include?(report.answer)
 
       report.checks.each do |check|

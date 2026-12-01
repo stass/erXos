@@ -101,6 +101,12 @@ module Erx
     # then 503 for the rest of the soak, so btc runs the failure path and its backoff while
     # eth and sol run the success path.
     SOAK_ANSWERS = { 'btc' => [*Array.new(5, :body), :unavailable] }.freeze
+    # Each quote's last state line at the soak's end, as SOAK_ANSWERS leave it, which the
+    # soak's driver writes into its record for the judge's quotes check: a quote whose
+    # answers end in a 503 is stale, its reason erx_quotes_http's {status,503}, and every
+    # other fresh.
+    SOAK_ENDS = { body: { 'state' => 'fresh' }, unavailable: { 'state' => 'stale', 'reason' => '{status,503}' } }.freeze
+    SOAK_STATES = QuotesFixture::QUOTES.to_h { |quote| [quote.name, SOAK_ENDS.fetch(SOAK_ANSWERS.fetch(quote.name, [:body]).last)] }.freeze
     QUOTE_LINE = /quotes: [^\r\n]*/n
     # How long the harness waits after the command shell for every quote's lines: the
     # first round, sol's retry after its failure and the TLS handshakes of each.
@@ -394,7 +400,8 @@ module Erx
       # the clone's development login key, booted on a fresh data medium with the SSH
       # forward beside the quotes relay, the fixture answering SOAK_ANSWERS. points is
       # given the command shell's checkpoint, the development login key, the host's port of
-      # the SSH forward, the boot's slot image and its serial log's path, and answers the points from the shell on (Soak.qemu_points).
+      # the SSH forward, the boot's slot image, its serial log's path and each quote's
+      # expected last state (SOAK_STATES), and answers the points from the shell on (Soak.qemu_points).
       # leak boots the leaking fixture (Kiosk.leaking) instead, in a work directory of its
       # own, so the two soaks can run side by side.
       def soak(jobs: 4, build: true, leak: false, &points)
@@ -407,7 +414,8 @@ module Erx
         forward = QemuPlan::Forward.new(host: NetDevice.free_tcp_port, guest: DevKey::PORT)
         quotes_boot("hvf-1cpu#{QUOTES}", kiosk.package, fiasco, work, answers: SOAK_ANSWERS, login_key: key.public_line,
                                                                       forward: forward) do |shell, serial, _socket, directory|
-          points.call(shell, key: key, port: forward.host, image: File.join(directory, 'slot.boot'), serial_log: serial)
+          points.call(shell, key: key, port: forward.host, image: File.join(directory, 'slot.boot'), serial_log: serial,
+                             quotes: SOAK_STATES)
         end
       end
 

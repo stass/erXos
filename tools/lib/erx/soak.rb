@@ -113,10 +113,10 @@ module Erx
       revision = SourceRevision.read(root: root, runner: runner)
       serial = nil
       begin
-        kiosk.soak(build: build, leak: leak) do |shell, key:, port:, image:, serial_log:|
+        kiosk.soak(build: build, leak: leak) do |shell, key:, port:, image:, serial_log:, quotes:|
           serial = serial_log
           record.start(target: 'qemu', commit: revision&.to_s, image_sha256: Digest::SHA256.file(image).hexdigest, slot: slot, length: length,
-                       seed: leak ? 'leaking' : nil)
+                       quotes: quotes, seed: leak ? 'leaking' : nil)
           login = SshLogin.new(pair: key, port: port, known_hosts: record.known_hosts, runner: runner)
           rounds = Rounds.new(record: record, login: login, clock: HostClock, slot: slot, length: length)
           qemu_points(shell, rounds: rounds, admitted: -> { await_admission(login, clock: HostClock) }, length: length)
@@ -195,10 +195,11 @@ module Erx
       def known_hosts = path(DevKey::KNOWN_HOSTS)
 
       # Writes the record's facts: target, commit and the image's SHA-256, never the
-      # machine's address, and the seeded fault the image carries, if any.
-      def start(target:, commit:, image_sha256:, slot:, length:, seed: nil)
+      # machine's address, each quote's expected last state as the boot's sources leave it
+      # (Kiosk::SOAK_STATES on QEMU), and the seeded fault the image carries, if any.
+      def start(target:, commit:, image_sha256:, slot:, length:, quotes:, seed: nil)
         facts = { 'target' => target, 'commit' => commit, 'image_sha256' => image_sha256, 'slot_seconds' => slot,
-                  'length_seconds' => length, 'seed' => seed }.compact
+                  'length_seconds' => length, 'quotes' => quotes, 'seed' => seed }.compact
         write('record.json', JSON.pretty_generate(facts) + "\n")
         File.open(known_hosts, File::WRONLY | File::CREAT | File::EXCL, 0o600) {}
       end

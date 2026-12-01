@@ -91,11 +91,11 @@ class SoakTest < Minitest::Test
   end
 
   # Runs a soak of length seconds, 10 s slots, against a machine whose figures are given, and judges it.
-  def soak(length: 1200, console: quotes_console, seed: nil, &figures)
+  def soak(length: 1200, console: quotes_console, seed: nil, quotes: Erx::Kiosk::SOAK_STATES, &figures)
     Dir.mktmpdir('soak-test') do |work|
       clock = Clock.new(START)
       record = Soak::Record.new(directory: File.join(work, 'run'))
-      record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: length, seed: seed)
+      record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: length, quotes: quotes, seed: seed)
       Soak::Rounds.new(record: record, login: Machine.new(clock, &figures), clock: clock, slot: 10, length: length).call
       log = File.join(work, 'console')
       File.binwrite(log, console)
@@ -114,7 +114,7 @@ class SoakTest < Minitest::Test
                      error: nil, raw: nil).with(**fields)
   end
 
-  def record(logins) = Judge::Record.new(target: 'qemu', logins: logins, whole: false, seed: nil, harness: nil)
+  def record(logins) = Judge::Record.new(quotes: Judge.quotes_of(Erx::Kiosk::SOAK_STATES), logins: logins, whole: false, seed: nil, harness: nil)
 
   # Plants a seeded fault: method of the judge answers by replacement for the block.
   def seeded(method, replacement)
@@ -218,7 +218,7 @@ class SoakTest < Minitest::Test
     Dir.mktmpdir('soak-test') do |work|
       clock = Clock.new(START)
       record = Soak::Record.new(directory: File.join(work, 'run'))
-      record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: 1200)
+      record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: 1200, quotes: Erx::Kiosk::SOAK_STATES)
       Soak::Rounds.new(record: record, login: Machine.new(clock) { {} }, clock: clock, slot: 10, length: 1200).call
       log = File.join(work, 'console')
       File.binwrite(log, quotes_console)
@@ -233,7 +233,7 @@ class SoakTest < Minitest::Test
   end
 
   def test_a_record_naming_an_unknown_seed_is_refused
-    files = { 'record.json' => JSON.generate('target' => 'qemu', 'seed' => 'other'), 'logins.jsonl' => '' }
+    files = { 'record.json' => JSON.generate('quotes' => Erx::Kiosk::SOAK_STATES, 'seed' => 'other'), 'logins.jsonl' => '' }
     error = assert_raises(Judge::Refused) { Judge.parse(files) }
     assert_match(/record\.json: seed is not one of leaking/, error.message)
   end
@@ -358,8 +358,34 @@ class SoakTest < Minitest::Test
                               'quotes: sol fresh 145.20 kraken_sol', 'quotes: eth history failed: {status,404}',
                               'quotes: sol history 96 entries'])
     assert_equal :passed, check(soak(console: history), 'quotes').status
-    seeded(:quote_state?, ->(_words) { true }) do
+    seeded(:quote_state?, ->(_state) { true }) do
       assert_equal :failed, check(soak(console: history), 'quotes').status
+    end
+  end
+
+  # The quotes the judge expects are the record's, which the driver wrote from the
+  # boot's sources: on QEMU btc's answers end in 503, so btc ends stale and the others
+  # fresh; a record expecting every quote fresh passes a console where all are fresh.
+  def test_the_quotes_check_expects_the_quotes_the_record_names
+    assert_equal({ 'btc' => { 'state' => 'stale', 'reason' => '{status,503}' }, 'eth' => { 'state' => 'fresh' },
+                   'sol' => { 'state' => 'fresh' } }, Erx::Kiosk::SOAK_STATES)
+    all_fresh = Erx::QuotesFixture::QUOTES.to_h { |quote| [quote.name, { 'state' => 'fresh' }] }
+    fresh = quotes_console(['quotes: btc fresh 1.0 kraken_btc', 'quotes: eth fresh 1.0 kraken_eth', 'quotes: sol fresh 1.0 kraken_sol'])
+    assert_equal :passed, check(soak(console: fresh, quotes: all_fresh), 'quotes').status
+    assert_equal :failed, check(soak(quotes: all_fresh), 'quotes').status
+    # The seeded fault: a judge with an expectation of its own instead of the record's.
+    qemu = Judge.quotes_of(Erx::Kiosk::SOAK_STATES)
+    seeded(:quotes_of, ->(_value) { qemu }) do
+      assert_equal :failed, check(soak(console: fresh, quotes: all_fresh), 'quotes').status
+    end
+  end
+
+  def test_a_record_whose_quotes_do_not_parse_is_refused
+    [nil, {}, { 'btc' => { 'state' => 'gone' } }, { 'b c' => { 'state' => 'fresh' } },
+     { 'btc' => { 'state' => 'stale', 'reason' => 'two words' } }, { 'btc' => { 'state' => 'fresh', 'extra' => 1 } }].each do |quotes|
+      files = { 'record.json' => JSON.generate('quotes' => quotes), 'logins.jsonl' => '' }
+      error = assert_raises(Judge::Refused) { Judge.parse(files) }
+      assert_match(/\Arecord\.json: quote/, error.message)
     end
   end
 
@@ -395,7 +421,7 @@ class SoakTest < Minitest::Test
 
   def test_a_record_file_that_does_not_parse_is_refused_with_its_line
     error = assert_raises(Judge::Refused) do
-      Judge.parse('record.json' => '{"target":"qemu"}', 'logins.jsonl' => "{\"round\":1}\n")
+      Judge.parse('record.json' => JSON.generate('quotes' => Erx::Kiosk::SOAK_STATES), 'logins.jsonl' => "{\"round\":1}\n")
     end
     assert_match(/logins.jsonl line 1/, error.message)
   end

@@ -38,15 +38,12 @@ module Erx
     QUOTED_BYTES = 200
     # The longest harness.txt line: Soak::MAX_ERROR bytes, each escaped to at most 10.
     HARNESS_BYTES = 40_960
-    # Each quote of erx_quotes_table and its expected last state at the end, per target: on
-    # QEMU the fixture
-    # answers btc with 503 after its first answers (docs/design-platforms.md, "On QEMU").
-    QUOTE_STATES = {
-      'qemu' => { 'btc' => %w[stale {status,503}], 'eth' => ['fresh', nil], 'sol' => ['fresh', nil] },
-      'board' => { 'btc' => ['fresh', nil], 'eth' => ['fresh', nil], 'sol' => ['fresh', nil] }
-    }.freeze
     # The states a quote's state line names (erx_quotes_view:state/3).
     QUOTE_LINE_STATES = %w[waiting no_data fresh stale].freeze
+    # A quote's name and an expected reason as record.json gives them: one word each, as
+    # a state line prints them.
+    QUOTE_NAME = /\A[a-z]{1,16}\z/
+    QUOTE_REASON = /\A[\x21-\x7e]{1,64}\z/
     KINDS = %w[setup inspect write read].freeze
     STATES = %i[succeeded failed timed_out host_error].freeze
     # The checks every inspect answers, in the order the report lists them.
@@ -84,11 +81,15 @@ module Erx
     # host end time; an inspect's output bytes, a read-back's evidence, and a failed
     # login's error output and raw output, both already escaped.
     Login = Data.define(:round, :kind, :state, :exit, :ended, :output, :readback, :error, :raw)
-    # The parsed record: its target, its logins, whether the driver ran every round
-    # and the closing round, and the seeded fault its image carries, or nil.
+    # A quote's expected last state at the soak's end: one of QUOTE_LINE_STATES and, when
+    # the record names one, the reason its state line ends with, or nil.
+    Quote = Data.define(:state, :reason)
+    # The parsed record: each quote's expected Quote by name, as the driver wrote them from
+    # the boot's sources, its logins, whether the driver ran every round and the closing
+    # round, and the seeded fault its image carries, or nil.
     # The harness's failure, when the QEMU boot ended timed out or failed, is kept as
     # harness, already escaped, or nil.
-    Record = Data.define(:target, :logins, :whole, :seed, :harness)
+    Record = Data.define(:quotes, :logins, :whole, :seed, :harness)
     # The seeded faults a record may name, each with the series whose growth the judge
     # must fail on it (docs/design-platforms.md, "The soak's own tests"): the leaking
     # fixture keeps an ETS table of the dashboard's for every answer.
@@ -108,7 +109,7 @@ module Erx
     def judge(record, console:)
       inspects = record.logins.select { |login| login.kind == 'inspect' && login.state == :succeeded }.map { |login| inspect_of(login) }
       checks = [login_check(record.logins), *round_checks(inspects), data_check(record.logins),
-                quotes_check(console, target: record.target), growth_check(inspects)]
+                quotes_check(console, expected: record.quotes), growth_check(inspects)]
       notes = [*record.harness&.then { |text| "harness: #{text}" }, *attribution(console, record.logins),
                *partial_notes(inspects), *unreported_notes(inspects)]
       Report.new(answer: answer(checks, whole: record.whole && record.harness.nil?), checks: checks.freeze, notes: notes.freeze,
@@ -144,7 +145,7 @@ module Erx
     # not parse with its name and line.
     def parse(files)
       meta = json_object(files.fetch('record.json'), name: 'record.json')
-      raise Refused, "record.json: target is not one of #{QUOTE_STATES.keys.join(', ')}" unless QUOTE_STATES.key?(meta['target'])
+      quotes = quotes_of(meta['quotes'])
 
       logins = files.fetch('logins.jsonl').each_line.with_index(1).map do |line, number|
         name = "logins.jsonl line #{number}"
@@ -155,7 +156,22 @@ module Erx
       seed = meta['seed']
       raise Refused, "record.json: seed is not one of #{SEEDS.keys.join(', ')}" unless seed.nil? || SEEDS.key?(seed)
 
-      Record.new(target: meta['target'], logins: logins.freeze, whole: whole, seed: seed, harness: harness_of(files['harness.txt']))
+      Record.new(quotes: quotes, logins: logins.freeze, whole: whole, seed: seed, harness: harness_of(files['harness.txt']))
+    end
+
+    # The expected quotes of record.json's quotes object, which the driver wrote: each
+    # name maps to {"state": STATE} or {"state": STATE, "reason": REASON}.
+    def quotes_of(value)
+      raise Refused, 'record.json: quotes is not a non-empty object' unless value.is_a?(Hash) && !value.empty?
+
+      value.to_h do |name, quote|
+        state, reason = quote.values_at('state', 'reason') if quote.is_a?(Hash)
+        valid = name.match?(QUOTE_NAME) && quote.is_a?(Hash) && (quote.keys - %w[state reason]).empty? &&
+                QUOTE_LINE_STATES.include?(state) && (reason.nil? || (reason.is_a?(String) && reason.match?(QUOTE_REASON)))
+        raise Refused, "record.json: quote #{name.dump} is not a one-word name with a state of #{QUOTE_LINE_STATES.join(', ')} and an optional one-word reason" unless valid
+
+        [name, Quote.new(state: state, reason: reason)]
+      end.freeze
     end
 
     def json_object(text, name:)
@@ -416,8 +432,9 @@ module Erx
     end
 
     # quotes: within the console's one whole span, from the last `erx_syslog: start` to the
-    # `soak: end` mark, each quote's last line is in its target's expected state.
-    def quotes_check(console, target:)
+    # `soak: end` mark, each quote the record expects has its last state line in its
+    # expected state, expected a Hash of names to Quote.
+    def quotes_check(console, expected:)
       return quotes_check_of(unknown('no console log')) unless console
 
       lines = console_lines(console)
@@ -439,21 +456,22 @@ module Erx
         words = line[(index + 8)..].split(' ')
         return quotes_check_of(unknown("a quotes line does not parse: #{line}")) unless words.size == 4
 
-        last[words[0]] = words if quote_state?(words)
+        name, state, = words
+        last[name] = words if quote_state?(state)
       end
-      QUOTE_STATES.fetch(target).each do |name, (state, reason)|
-        seen = last[name]
-        next if seen && seen[1] == state && (reason.nil? || seen[3] == reason)
+      expected.each do |name, quote|
+        _, state, _, reason = last[name]
+        next if state == quote.state && (quote.reason.nil? || reason == quote.reason)
 
-        return quotes_check_of(failed(seen ? "quotes: #{seen.join(' ')}, not #{[state, *reason].join(' ')}" : "no quotes line for #{name}"))
+        return quotes_check_of(failed(last[name] ? "quotes: #{last[name].join(' ')}, not #{[quote.state, *quote.reason].join(' ')}" : "no quotes line for #{name}"))
       end
       passed('quotes')
     end
 
-    # Whether a quotes line's words are a quote's state line (erx_quotes_view's states):
-    # the dashboard also logs each quote's history request, `NAME history ...`, which
-    # says nothing of the quote's state.
-    def quote_state?(words) = QUOTE_LINE_STATES.include?(words[1])
+    # Whether a quotes line's second word makes it a quote's state line (erx_quotes_view's
+    # states): the dashboard also logs each quote's history request, `NAME history ...`,
+    # which says nothing of the quote's state.
+    def quote_state?(state) = QUOTE_LINE_STATES.include?(state)
 
     def quotes_check_of(finding) = Check.new(name: 'quotes', status: finding.status, round: nil, at: nil, evidence: escape(finding.evidence))
 
