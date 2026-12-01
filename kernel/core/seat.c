@@ -9,6 +9,7 @@
  * archive and the root all link it.
  */
 
+#include "erx/abi.h"
 #include "erx/core/seat.h"
 
 #define MCPU_PER_CPU	1000u
@@ -41,10 +42,15 @@ erx_seat_run(uint64_t cpuset, uint32_t capacity_first, uint64_t capacity_mcpu)
 }
 
 uint32_t
+erx_seat(const erx_seat_run_t *run, uint32_t slot)
+{
+	return (slot == ERX_SLOT_NONE ? 0 : slot % run->length);
+}
+
+uint32_t
 erx_seat_cpu(const erx_seat_run_t *run, uint32_t slot, uint64_t allowed)
 {
-	const uint32_t seat = slot == ERX_SLOT_NONE ? 0 : slot % run->length;
-	const uint32_t cpu = seat_cpu_at(run->cpuset, (run->first + seat) % seat_cpus(run->cpuset));
+	const uint32_t cpu = seat_cpu_at(run->cpuset, (run->first + erx_seat(run, slot)) % seat_cpus(run->cpuset));
 
 	if ((allowed >> cpu & 1) != 0)
 		return (cpu);

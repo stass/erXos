@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include "erx/abi.h"
 #include "erx/core/seat.h"
 
 #define CPUS		4u

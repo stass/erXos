@@ -22,8 +22,6 @@
 
 #include <stdint.h>
 
-#include "erx/abi.h"
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -45,6 +43,12 @@ typedef struct erx_seat_run {
  * capacity rounded up to whole CPUs, at least one and at most the set's.
  */
 erx_seat_run_t	erx_seat_run(uint64_t cpuset, uint32_t capacity_first, uint64_t capacity_mcpu);
+
+/*
+ * The seat of a thread at slot: slot modulo the run's length, or 0 for ERX_SLOT_NONE.
+ * Below the run's length, so a seat is itself a slot of the same seat.
+ */
+uint32_t	erx_seat(const erx_seat_run_t *run, uint32_t slot);
 
 /*
  * The CPU a thread at slot runs on: its seat's, slot modulo the run's length or

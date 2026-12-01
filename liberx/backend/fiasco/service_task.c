@@ -177,7 +177,7 @@ erx_fiasco_task_table_init(const erx_grant_effective_t *system)
 	    .run = erx_seat_run(grant.cpuset, grant.capacity_first, erx_grant_rate_mcpu(&grant)) };
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->threads[0] = ERX_FIASCO_TASK_THREAD_STARTED;
 	/* The first thread, which bootstrap started, is a worker; the service thread sits at its seat. */
-	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->slot[0] = ERX_SLOT_NONE;
+	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->seat[0] = 0;
 	return (NULL);
 }
 

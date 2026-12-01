@@ -815,7 +815,9 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 		return (ERX_ENOMEM);
 	}
 
-	row->slot[index] = (uint32_t)request->slot;
+	/* Any slot is a seat of the run, which is fixed for the domain's life, so the row keeps the seat. */
+	row->seat[index] = (uint8_t)erx_seat(&erx_fiasco_task(row->bands.domain)->bands.run,
+	    request->slot > ERX_SLOT_NONE ? ERX_SLOT_NONE : (uint32_t)request->slot);
 	start = (uint64_t *)(void *)&record->start;
 	for (size_t word = 0; word < sizeof(record->start) / sizeof(uint64_t); word++)
 		start[word] = atomic_load_explicit(&from->utcb.mr[word], memory_order_relaxed);
@@ -890,10 +892,10 @@ static l4_sched_param_t
 service_sched_param(uint32_t task, uint32_t index)
 {
 	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
-	const erx_fiasco_task_band_t *const domain = &erx_fiasco_task(row->bands.domain)->bands;
-	const uint64_t mask = row->affinity[index] & domain->run.cpuset;
-	const uint32_t cpu = erx_seat_cpu(&domain->run, row->slot[index], mask != 0 ? mask : domain->run.cpuset);
-	l4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(row->bands.band).base, domain->slice_us);
+	const erx_fiasco_task_band_t *const domain_row = &erx_fiasco_task(row->bands.domain)->bands;
+	const uint64_t mask = row->affinity[index] & domain_row->run.cpuset;
+	const uint32_t cpu = erx_seat_cpu(&domain_row->run, row->seat[index], mask != 0 ? mask : domain_row->run.cpuset);
+	l4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(row->bands.band).base, domain_row->slice_us);
 
 	param.affinity = l4_sched_cpu_set(0, 0, (l4_umword_t)1 << cpu);
 	return (param);
@@ -931,6 +933,8 @@ service_thread_set_affinity(uint32_t caller, uint64_t thread, uint64_t mask)
 	row->affinity[index] = mask;
 	if (row->threads[index] != ERX_FIASCO_TASK_THREAD_STARTED)
 		return (ERX_OK);
+	if (task == ERX_FIASCO_TASK_ROOT)
+		erx_fiasco_trace_set_mask(index, 0);
 	param = service_sched_param(task, index);
 	if (service_failed(l4_scheduler_run_thread(L4_BASE_SCHEDULER_CAP, erx_fiasco_task_thread_cap(task, index), &param)))
 		return (ERX_EINVAL);

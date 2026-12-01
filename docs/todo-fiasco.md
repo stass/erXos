@@ -71,6 +71,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   site with its own `l4_sched_param` builds. Make `band.c` the one producer of the scheduling parameters,
   from a band, a slice and a CPU mask, with a chokepoint rule refusing `l4_sched_param(` elsewhere (the CPU narrowing
   above wants the same function) ([design-fiasco.md](design-fiasco.md#bands)).
+* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.c` (`service_sched_param`), the CPU ceiling: the root
+  narrows every start and move to the domain's set and hands Fiasco one CPU, but the narrowed mask is a plain
+  `l4_sched_param_t` that four other `l4_scheduler_run_thread` sites (`service_start`, `watchdog_thread.c`,
+  the test hook) build for themselves, and the release case "CPU ceiling" with its seeds is not written. Make
+  the narrowing's result the single-member type design-fiasco.md names, with the build that must fail, and add
+  the case ([design-fiasco.md](design-fiasco.md#threads-bands-and-stops)).
+* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/root.c` and `runtime_entry.c`: the root reads the online CPUs
+  and derives the system share's effective grant twice, once for its own row's run and once for the system
+  domain's boot page, where the design has one read and one derivation that both copy
+  ([design-runtime.md](design-runtime.md#cpus-and-threads)). Derive it once in `root_boot` and hand the same
+  value to both.
+* [Low] 0.2 on Fiasco, seats: only the root's own threads are checked on four CPUs (`native_trace`'s backend
+  lines); no case shows where another domain's threads land, and no guest seed breaks the root's reading of
+  the run through the row's `domain` or its narrowing to the set
+  ([design-runtime.md](design-runtime.md#cpus-and-threads)).
 * [High] 0.2 on Fiasco, `test/guest`: the rest of the band suite of
   [the verification](design-fiasco.md#verification), its sub-space band, app session band and root-only domain
   form rows, each with its seeded failure in a guest. The band row is `native_task`'s `band` case and base

@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
+#include "erx/grant.h"
 #include "erx/log.h"
 #include "erx/pack.h"
 #include "erx/core/crash.h"
@@ -35,6 +36,7 @@ typedef enum erx_fiasco_task_thread {
 	ERX_FIASCO_TASK_THREAD_CREATED,
 	ERX_FIASCO_TASK_THREAD_STARTED
 } erx_fiasco_task_thread_t;
+_Static_assert(ERX_FIASCO_TASK_THREAD_STARTED <= UINT8_MAX, "a task row keeps each thread's state in a byte");
 
 typedef enum erx_fiasco_task_state {
 	ERX_FIASCO_TASK_ABSENT = 0,
@@ -79,9 +81,10 @@ typedef struct erx_fiasco_task {
 	int64_t			 status;
 	uint32_t		 stopper;	/* while stopping: the task that stopped it, whom its exit record names */
 	uint64_t		 stop_order;	/* while stopping: the count of stops when it stopped, which orders the teardowns */
-	erx_fiasco_task_thread_t threads[ERX_FIASCO_THREADS_MAX];
+	/* Each an erx_fiasco_task_thread_t, a byte each, so the row stays two a page with the seats beside. */
+	uint8_t			 threads[ERX_FIASCO_THREADS_MAX];
 	uint64_t		 affinity[ERX_FIASCO_THREADS_MAX];	/* as last set, 0 for none */
-	uint32_t		 slot[ERX_FIASCO_THREADS_MAX];	/* as its create named it: its seat's slot (erx/core/seat.h) */
+	uint8_t			 seat[ERX_FIASCO_THREADS_MAX];	/* erx_seat of the slot its create named, in its domain's run */
 	/* Thread n's pair, its thread and its semaphore, from its create's take until its deletion; none in the root's row. */
 	erx_slot_pair_t		 thread_pairs[ERX_FIASCO_THREADS_MAX];
 	erx_log_rate_t		 log_rate;	/* what its erx_debug_log lines have cost, zero at its start */

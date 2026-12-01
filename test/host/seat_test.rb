@@ -22,7 +22,7 @@ class SeatTest < Minitest::Test
   MUTANTS = {
     # Without the modulo a slot past the run's length lands off the run: the dirty CPU
     # scheduler of a one-CPU run, slot 1, sits on the set's next CPU.
-    'the modulo dropped' => [': slot % run->length;', ': slot;', 'not the seat'],
+    'the modulo dropped' => [': slot % run->length);', ': slot);', 'not the seat'],
     # Every thread on CPU 0, as every thread ran before the root placed any.
     'every seat on CPU 0' => ["\t\treturn (cpu);\n", "\t\treturn (0);\n", 'outside allowed'],
     'the run not rounded up' => [' + (capacity_mcpu % MCPU_PER_CPU != 0)', '', 'the run']
@@ -57,7 +57,7 @@ class SeatTest < Minitest::Test
       assert_includes source, original
       seeded = File.join(@directory, "#{name.tr(' ', '-')}.c")
       File.write(seeded, source.sub(original) { replacement })
-      log, status = Open3.capture2e(build(seeded, name: "#{name} driver", flags: []), stdin_data: '')
+      log, status = Open3.capture2e(build(seeded, name: "#{name} driver", flags: %w[-Wno-unused-parameter]), stdin_data: '')
       refute status.success?, "#{name}: the driver passed: #{log}"
       assert_includes log, diagnostic
     end

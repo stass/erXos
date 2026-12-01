@@ -1196,7 +1196,7 @@ module Erx
       # accel, on an image of its own. The root starts each of its threads on one CPU, its
       # seat's (docs/design-runtime.md, "CPUs and threads"), and the system share's run
       # holds every CPU, so the backend's lines name each CPU the machine has and no other.
-      # Every thread left where Fiasco puts it would name CPU 0 alone.
+      # A thread started with no mask writes cpu=unknown, so a root that placed none names no CPU.
       def trace(accel:, count:, jobs: 4, build: true)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build

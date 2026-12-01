@@ -50,14 +50,14 @@ class NativeSeedsTest < Minitest::Test
   SEEDS = {
     # The quantum case's seed (docs/design-bench.md, "Verification"): a thread takes its task row's
     # slice, which a test task's row does not hold, so its quantum is Fiasco's 10 ms default.
-    'the task row slice taken' => Seed.new(file: SERVICE, from: "\t    erx_fiasco_task(bands->domain)->bands.slice_us);\n",
-                                       to: "\t    bands->slice_us);\n", suite: :task, cpus: 1, expected: /quantum FAILED/),
+    'the task row slice taken' => Seed.new(file: SERVICE, from: "base, domain_row->slice_us);\n",
+                                       to: "base, row->bands.slice_us);\n", suite: :task, cpus: 1, expected: /quantum FAILED/),
     'the clear before the deletion' => Seed.new(file: THREAD, from: REAP_CALL + "\tif (record->release_size", to: "#{CLEAR}#{REAP_CALL}\tif (record->release_size",
                                                 suite: :threads, cpus: 4, expected: /join_loop FAILED/),
     'the clear removed' => Seed.new(file: THREAD, from: CLEAR, to: '', suite: :threads, cpus: 1, expected: /join_loop FAILED/),
     'the range not released' => Seed.new(file: THREAD, from: "record->release_size = size;\n", to: "record->release_size = 0;\n\t(void)size;\n",
                                          suite: :threads, cpus: 1, expected: /detached_loop FAILED/),
-    'the mask ignored' => Seed.new(file: SERVICE, from: "param.affinity = l4_sched_cpu_set(0, 0, mask);\n\treturn (param);", to: "(void)mask;\n\treturn (param);",
+    'the mask ignored' => Seed.new(file: SERVICE, from: "\tparam.affinity = l4_sched_cpu_set(0, 0, (l4_umword_t)1 << cpu);\n", to: "\t(void)cpu;\n",
                                    suite: :threads, cpus: 4, expected: /affinity_each_cpu FAILED/),
     'the epoch comparison removed' => Seed.new(file: PARK, from: "if (park->group_epoch != event->group_seen || park->slot_epoch[slot] != event->slot_seen)\n\t\t\treturn ((erx_backend_park_result_t){ .action = ERX_BACKEND_PARK_RETURN });\n", to: '',
                                                suite: :threads, cpus: 1, expected: /park_alone FAILED/),
