@@ -373,6 +373,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [High] erx_blk_sd and the platform record, the SD unit's timeout clock: the driver
+  derives the data timeout counter from the record's `timeout_clock` where the device
+  record gives one (`erx_blk_sd_host:timeout_counter/2`), but nothing carries it from
+  `config/platforms/raspi4b.json` to the driver: `erx_mf_device` (abi/manifest.txt) has
+  no such field, the given and device record forms (`liberx/system/dom_args.c`,
+  `liberx/backend/core/boot_manifest.c`, `erx_device_record.erl`) no word for it, and
+  `tools/lib/erx/manifest.rb` would refuse it. So the Pi 4 sets counter 3 from its
+  capabilities word's 50 kHz, 65.5 s at the board's true 1 kHz, and only the 28 s answer
+  bound catches a stuck busy, where design-storage.md ("Data model") has the record
+  give 1 kHz and counter `0x0`, 8.19 s. The same path is missing for the SD unit's
+  `clock`, the base clock the design takes from the record (the Pi 4's zero-field
+  fallback and the Pi 5's 200 MHz, "The Raspberry Pi 5's controller"): the device kinds
+  table marks `brcm,bcm2711-emmc2` unclocked, so `manifest.rb` refuses a `clock` on it,
+  and `erx_blk_sd_host:base_clock/2` takes a platform clock only where the word's field
+  is 0, not in its place as the Pi 5 section says.
 * [Low] CPU frequency, the board pass under load ([design-frequency.md](design-frequency.md#verification), the board
   pass's first step): its loaded hash ran with three busy loops in root's session, which runs one scheduler, so it
   measured the session's share (172.7 ms), not the clock; the loops must run on the other cores, in another domain

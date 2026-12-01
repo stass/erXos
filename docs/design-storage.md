@@ -467,24 +467,31 @@ erXos bounds time where the specification defines it and states the rest as a ca
   Error when a busy after a block's write CRC status, a busy after an
   R1b command, a write's CRC status or a read's data outlasts its data
   timeout counter (Host Controller 2.2.19, Data Timeout Error,
-  conditions 1 to 4), which the start sets at `0xE`, 2^27 periods of
-  the timeout clock (*The start sequence*, step 3, under [The SD host controller](#the-sd-host-controller)). The error fails the request
-  at once, as every error the transfer reports does, so a card stuck in
-  one busy fails its request long before the answer bound. The board
-  probe reads what makes the counter right ([The board probe](#the-board-probe)):
-  the timeout clock's frequency and unit in the capabilities word, so
-  that 2^27 periods of it are known, and that interval must exceed the
-  longest busy the driver may meet, 500 ms after a write's block or
-  CMD12, whose Application Notes ask a host for more than 500 ms
-  whatever busy a card indicates (p.96), and 1 s after the card's cache
-  flush (4.17, p.179) wherever the card's cache is on, and lie well
-  below 18 s, or the answer bound alone catches a stuck busy. Whether
-  the controller delivers the error at that interval is the probe's to
-  confirm too; until it does, the early failure is a property of the
-  controller this design expects, and the answer bound is the one bound
-  it relies on. A capabilities word whose frequency field is 0, "get
-  information via another method", leaves the interval to the probe's
-  timing of a deliberate timeout.
+  conditions 1 to 4). Counter value C gives 2^(13 + C) periods of the
+  timeout clock (2.2.16, p.73), and the start sets the smallest value,
+  `0x0` to `0xE`, whose interval exceeds the longest busy the driver may
+  meet: 1 s after the card's cache flush (4.17, p.179), which also
+  exceeds the 500 ms after a write's block or CMD12 that the Application
+  Notes ask a host to allow whatever busy a card indicates (p.96)
+  (`erx_blk_sd_host:timeout_counter/2`; *The start sequence*, step 3,
+  under [The SD host controller](#the-sd-host-controller)), as FreeBSD
+  picks its counter for a 1 s target (`sdhci.c:1941-1958`). The
+  timeout clock is the SD unit's `timeout_clock` in the platform record
+  where its entry carries one, and the capabilities word's frequency and
+  unit otherwise; a word that names none with no `timeout_clock`, or a
+  clock so fast that `0xE`'s interval does not exceed 1 s, refuses the
+  controller. The Pi 4's word names 50 kHz, but the board probe timed
+  EMMC2's timeout clock at 1 kHz, at a 25 MHz and at a 400 kHz card clock
+  alike ([research-sd-board-probe.md](research-sd-board-probe.md)), so
+  its entry carries `timeout_clock` 1000 and the counter is `0x0`,
+  8.19 s: the only value above 1 s and below the 18 s allowance, since
+  the next is 16.4 s. By the word, `0xE` would have given 2,684 s, and at
+  the true clock it gives 37 hours. The error fails the request at once,
+  as every error the transfer reports does, so a card stuck in one busy
+  fails its request long before the answer bound. A timeout clock below
+  about 455 Hz would put even `0x0` at or above 18 s, leaving a stuck
+  busy to the answer bound alone; the start's line names the counter it
+  set.
 * **The answer bound bounds each request**, 28 s, as on every transport.
 * **The promise is a minimum card speed.** One card carries two file
   systems that write at once, the data partition's and the vault's
@@ -1251,9 +1258,9 @@ configuration carries no quirk (`bcm2835_sdhci.c:129-135`).
    400 kHz, never below the SoC's 200 kHz floor (facts record, "Quirks of
    the BCM2711 integration"), set as the controller's clock below
    describes, then a wait of 2 ms before the first command; the data
-   timeout counter at `0xE`, its largest valid value, 2^27 periods of
-   the timeout clock, since `0xF` is reserved (Host Controller
-   p.73), which bounds each busy period of a request
+   timeout counter derived from the timeout clock, the smallest value
+   whose interval exceeds 1 s (`0xF` is reserved, Host Controller
+   p.73), written with every clock change, which bounds each busy period of a request
    ([Data model](#data-model)); and one mask of every normal and error status written to both
    `irpt_mask` and `irpt_en` (facts record, "Interrupts"): the statuses
    the transfer acts on, command complete, the buffer events, transfer
@@ -1877,12 +1884,14 @@ Capabilities word (`0x48`), the card's CMD6 check status, and
 cut and after a reboot without one; records the clock
 the divider gives for 50 MHz from the base clock, times the slow read's
 blocks again at that clock to confirm it, and runs the card at high
-speed, verifying every block as at 25 MHz; records the data
-timeout interval that `0xE` gives, 2^27 periods of the timeout clock
-the capabilities word names, which must exceed 500 ms and lie well
-below 18 s ([Data model](#data-model)), timing one deliberate data
-timeout the probe provokes, when the word's
-frequency field is 0; and records whether
+speed, verifying every block as at 25 MHz; times deliberate data
+timeouts, CMD13 issued with Data Present Select set and the direction
+read (`erx_blk_write:sd_probe_timeout_plan/1`), which sends no block,
+so the controller waits for one and raises Data Timeout Error without
+driving the data lines, at a counter value and at two card clocks, to
+settle the timeout clock the counter's interval is reckoned in
+([Data model](#data-model)), whatever the capabilities word names;
+and records whether
 anything else answers inside EMMC2's 4 KiB page. The SoC's core clock,
 the firmware's expander calls and the `dma-ranges` the firmware passes
 are recorded for DMA (the root prints the range it read, [design-device-tree.md](design-device-tree.md#facts-into-records)) and for a driver that would power-cycle
@@ -4514,6 +4523,7 @@ runs the driver whole. Each check and the seeded fault it must catch:
 | a discard on a high-capacity card with class 5 issues CMD32 with its first sector, CMD33 with its last and CMD38 with argument 0, in order, then CMD13; it answers `erofs` on a trial boot touching no register; a standard-capacity card or one without class 5 reports `discard => none` and answers `no_discard`; a count above `discard` is `bad_count` | CMD33 given the end rather than the last sector; the trial check removed from the discard function |
 | on the `raspi4b` model, a discard of a 4 GiB image's unit is answered `ok` and a later write and read of its first sector return the written bytes | the discard sent after the write it should precede |
 | the divider's clock is at most the target and the next smaller divisor exceeds it | `<` in place of `=<` |
+| the data timeout counter is the smallest whose interval exceeds 1 s, for every timeout clock the capabilities word can name and for platform clocks around each power of two, the record's `timeout_clock` takes the word's place, and every clock change of the start writes it | `>` taken as `>=`; the record's clock ignored |
 | the SD limit is 1,024 sectors for 1 MiB of DMA memory, the largest power of two whose ADMA2 buffer and table fit, the same in programmed I/O | the table left out of the sum, which picks 2,048 |
 | with `device_buffer_max` at 1 MiB, virtio's limit is 64 sectors for its 1 MiB record and the SD controller's 1,024 for its, each derived from its whole queue, and each transport's queue is created at its limit | virtio's limit taken from one buffer against `device_buffer_max`, which picks 1,024 and fails `queue_create/4` |
 | in ERTS's host build, a 1,024-block read through `read_fifo/4` from a fake data port appends 1,024 runs of 128 words to one 512 KiB binary, each byte stored once from the port and fewer than 1 MiB moved besides, and an `Acc` past 1 MiB is `badarg` before any access; the `raspi4b` QEMU suite, which runs programmed I/O, reads and writes 1,024 sectors through the driver and reads back what it wrote | the 64 KiB bound on `Acc`, which fails the 129th run |

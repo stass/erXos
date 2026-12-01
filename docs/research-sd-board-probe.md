@@ -187,6 +187,36 @@ unverified.
   response delay, the card's access) make that figure a little low if
   anything, so **the base clock is 100 MHz**, as the capabilities word says.
 
+## The third run: the timeout clock at the identification clock
+
+* **Date:** 2026-11-30, the same board, card and host, one netboot after
+  `reboot` on the console with no power cut, then a second `reboot` with
+  the HTTP server stopped, which fell through to the card (its start
+  logged the card's cache `on`).
+* **Build:** branch `sd-timeout` at `0760d82a6`, `tools/erx pack
+  --platform raspi4b --medium` with `-erx_blk sd_probe true` added to the
+  storage domain's start arguments for that build only (not committed).
+* **Raw log:** `~/erxos-history/sd-board-probe-2026-11-30-timeout-400khz/console.log`
+  (records 52 and 53 of the system log are the two timeouts).
+* **Method:** as the second run's, at counter 0 only: one deliberate data
+  timeout at the start's 25 MHz card clock (divisor 4), then the clock
+  set to the 400 kHz identification clock (divisor 250) and one more
+  there, before the slow read.
+
+  | Card clock | Counter | Data timeout after | Timeout clock it implies |
+  |---|---|---|---|
+  | 25 MHz | 0 | 8,191,572 us | 1,000 Hz |
+  | 400 kHz | 0 | 8,191,847 us | 1,000 Hz |
+
+  The status after each was R1 `0x900`. The slow read repeated the
+  second run's, 101,690 us at divisor 250 and 12,167 us at divisor 4, a
+  base clock of 100,067,424 Hz.
+* **Result:** the timeout clock does not follow the card clock: it runs
+  at 1 kHz at a card clock 62.5 times slower, within 275 us of the time
+  at 25 MHz, which the slower command and response at 400 kHz account
+  for. With the second run's two counters, the timeout clock of this
+  board's EMMC2 is a fixed 1 kHz, 1/100,000 of the 100 MHz base clock.
+
 ## Against design-storage.md
 
 * "The data model", the controller bounding each busy period, and "The
@@ -222,6 +252,9 @@ unverified.
   this board. Whether the rate follows the card clock was not measured
   (both deliberate timeouts ran at 25 MHz); one timed timeout at 400 kHz
   would settle it before the fact goes into the record.
+* From the third run: the 1 kHz is the same at a 400 kHz card clock, so
+  it does not follow the card clock, and the fix the second run suggests
+  holds at every card clock the driver sets.
 * "The controller's clock" and the base clock: the timed slow read gives
   100 MHz, as the capabilities word says, so the platform record needs no
   `clock` for the SD unit.

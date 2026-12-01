@@ -58,7 +58,7 @@ base_clock_hz/1, are the probe's decisions.
 %% (the table, the first boot's growth, the mounts) are done before the timed read.
 -define(SETTLE_MS, 60000).
 %% A data timeout counter value C gives 2^(13 + C) periods of the timeout clock (Host
-%% Controller 4.20, 2.2.16, p.73); 0xE, the value the driver sets, gives 2^27.
+%% Controller 4.20, 2.2.16, p.73); 0xE, the largest valid value, gives 2^27.
 -define(TIMEOUT_BASE_EXPONENT, 13).
 -define(TIMEOUT_EXPONENT, (?TIMEOUT_BASE_EXPONENT + 14)).
 %% The deliberate timeouts' counter values: each doubles the one before, so the times show

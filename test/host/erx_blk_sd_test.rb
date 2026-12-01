@@ -36,6 +36,16 @@ class ErxBlkSdTest < Minitest::Test
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
   FAULTS = [
+    # The data timeout counter whose interval only reaches the longest busy: at a timeout
+    # clock of 2^13 Hz counter 0 gives exactly 1 s, which a 1 s flush would trip.
+    Fault.new(name: 'timeout counter at the busy, not above it', source: HOST,
+              from: 'Periods * 1000000 > ?LONGEST_BUSY_US * Hz', to: 'Periods * 1000000 >= ?LONGEST_BUSY_US * Hz',
+              cases: 'erx_blk_sd_host_tests'),
+    # The platform timeout clock ignored for the word: the Pi 4 would get counter 3, 65 s.
+    Fault.new(name: 'platform timeout clock ignored', source: HOST,
+              from: 'timeout_clock(_Capabilities, Platform) when Platform > 0 ->',
+              to: 'timeout_clock(_Capabilities, Platform) when Platform > 1 bsl 40 ->',
+              cases: 'erx_blk_sd_host_tests'),
     # The board probe's deliberate data timeout issued as a write: the controller would
     # drive the data lines after CMD13.
     Fault.new(name: 'probe timeout plan writes', source: WRITE,

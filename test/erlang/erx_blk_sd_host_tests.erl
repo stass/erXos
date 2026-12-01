@@ -352,6 +352,46 @@ base_clock_test_() ->
      ?_assertEqual({error, no_base_clock}, ?H:base_clock(16#052100b4, 0)),
      ?_assertEqual({error, no_base_clock}, ?H:base_clock(-1, undefined))].
 
+%% The data timeout counter (erx_blk_sd_host:timeout_counter/2) for every timeout clock the
+%% capabilities word can name, its 6-bit field in kHz or MHz, and for platform clocks
+%% around each power of two the counter's law turns on: the counter is the smallest whose
+%% interval exceeds the 1 s longest busy, 0xE where none does, and the interval is the
+%% counter's 2^(13 + C) periods.
+timeout_counter_exhaustive_test_() ->
+    Words = [(Unit bsl 7) bor Field || Unit <- [0, 1], Field <- lists:seq(1, 63)],
+    Platform = lists:usort([Hz || E <- lists:seq(0, 28), Hz <- [(1 bsl E) - 1, 1 bsl E, (1 bsl E) + 1], Hz > 0]),
+    [?_assertEqual(ok, smallest_above_a_second(?H:timeout_counter(W, 0), word_hz(W))) || W <- Words]
+        ++ [?_assertEqual(ok, smallest_above_a_second(?H:timeout_counter(16#45EE6432, Hz), Hz)) || Hz <- Platform].
+
+word_hz(Word) when Word band 16#80 =:= 0 -> (Word band 16#3F) * 1000;
+word_hz(Word) -> (Word band 16#3F) * 1000000.
+
+%% The counter's property, stated apart from the implementation: 2^(13 + C) periods of Hz
+%% exceed 1 s and 2^(12 + C) do not, unless C is 0; past 0xE the clock is refused.
+smallest_above_a_second({ok, {C, Us}}, Hz) when C >= 0, C =< 14 ->
+    Above = (1 bsl (13 + C)) > Hz,
+    Smallest = C =:= 0 orelse (1 bsl (12 + C)) =< Hz,
+    case {Above, Smallest, Us =:= (1 bsl (13 + C)) * 1000000 div Hz} of
+        {true, true, true} -> ok;
+        Wrong -> {Hz, C, Us, Wrong}
+    end;
+smallest_above_a_second({error, {timeout_clock, {too_fast, Hz}}}, Hz) when (1 bsl 27) =< Hz ->
+    ok;
+smallest_above_a_second(Other, Hz) ->
+    {Hz, Other}.
+
+timeout_counter_test_() ->
+    %% The Pi 4's word names 50 kHz; the board times 1 kHz (research-sd-board-probe.md),
+    %% which the platform's clock gives: counter 0, 8.19 s, in place of the word's 3.
+    [?_assertEqual({ok, {3, 1310720}}, ?H:timeout_counter(16#45EE6432, 0)),
+     ?_assertEqual({ok, {0, 8192000}}, ?H:timeout_counter(16#45EE6432, 1000)),
+     %% The QEMU model's word names 52 MHz.
+     ?_assertEqual({ok, {13, 1290555}}, ?H:timeout_counter(16#052134b4, 0)),
+     ?_assertEqual({error, {timeout_clock, none}}, ?H:timeout_counter(16#45EE6400, 0)),
+     ?_assertEqual({ok, {0, 8192000}}, ?H:timeout_counter(16#45EE6400, 1000)),
+     ?_assertEqual({error, {timeout_clock, {too_fast, 1 bsl 27}}}, ?H:timeout_counter(16#45EE6432, 1 bsl 27)),
+     ?_assertEqual({error, {timeout_clock, none}}, ?H:timeout_counter(-1, 1000))].
+
 version_test_() ->
     %% The model's host version word reads 3.00 (research-sdhci-qemu-model.md).
     [?_assertEqual(ok, ?H:version(16#24020000)),

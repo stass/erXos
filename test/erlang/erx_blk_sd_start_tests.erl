@@ -11,6 +11,7 @@
 -module(erx_blk_sd_start_tests).
 
 -include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_hw_sdhci.hrl").
 
 %% Present state: card inserted and stable, DAT[3:0] and CMD high, no inhibit.
 -define(PRESENT, 16#01ff0000).
@@ -29,6 +30,21 @@ start_reaches_the_first_command_test() ->
 
 %% A record whose DMA memory holds no queue of one block is refused before the device is
 %% opened (docs/design-storage.md, "The SD limit comes from the data path").
+%% Each clock change writes the data timeout counter derived from the timeout clock
+%% (erx_blk_sd_host:timeout_counter/2), never 0xE by default: the model's word names 52 MHz,
+%% counter 13; a record that gives the timeout clock, as the Pi 4's gives 1 kHz, counter 0.
+start_sets_the_derived_timeout_counter_test_() ->
+    [?_assertEqual([13], start_counters(#{})),
+     ?_assertEqual([0], start_counters(#{timeout_clock => 1000}))].
+
+start_counters(Record) ->
+    erx_device:script(#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
+                        {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),
+    ignore = erx_blk_sd:init(Record#{memory => {object, 0, 1 bsl 20}}),
+    lists:usort([?ERX_HW_SDHCI_CONTROL1_TIMEOUT_GET(Word)
+                 || {_Us, {write, control1, Word}} <- erx_device:calls(),
+                    ?ERX_HW_SDHCI_CONTROL1_CLOCK_INT_EN_GET(Word) =:= 1]).
+
 no_dma_memory_refused_before_the_device_test() ->
     erx_device:script(#{present => [?PRESENT]}),
     ?assertEqual(ignore, erx_blk_sd:init(#{})),

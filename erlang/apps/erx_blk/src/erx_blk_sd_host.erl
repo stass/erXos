@@ -38,7 +38,7 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 """.
 
 -export([decode/1, ack_mask/0, enable_mask/0, signalling/1, divider/2]).
--export([inhibited/2, dat0_high/1, base_clock/2, version/1]).
+-export([inhibited/2, dat0_high/1, base_clock/2, timeout_counter/2, version/1]).
 -export([command/1, command_step/2, awaited/1]).
 -export([new/1, step/2, step/3, phase/1, deadline/1, dirty/2, flush_kind/1]).
 -export([max_sectors/1]).
@@ -61,6 +61,11 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 -define(R1_STATE_TRAN, 4).
 -define(R1_READY_FOR_DATA, 16#100).
 -define(IS_WORD(W), (is_integer(W) andalso W >= 0 andalso W =< 16#FFFFFFFF)).
+%% The data timeout counter's law: value C gives 2^(13 + C) periods of the timeout clock
+%% (Host Controller 2.2.16, p.73). The longest busy the driver may meet is the card's cache
+%% flush, 1 s (Physical Layer 4.17, p.179); every other busy is at most 500 ms (4.6.2.2).
+-define(TIMEOUT_PERIODS_EXPONENT, 13).
+-define(LONGEST_BUSY_US, 1000000).
 
 -type error_name() :: command_timeout | command_crc | command_end_bit | command_index
                     | data_timeout | data_crc | data_end_bit | current_limit
@@ -243,6 +248,48 @@ base_clock(Capabilities, Platform) when ?IS_WORD(Capabilities) ->
     end;
 base_clock(_Capabilities, _Platform) ->
     {error, no_base_clock}.
+
+-doc """
+The data timeout counter the start sets, with its interval in microseconds,
+as {Counter, IntervalUs}
+(docs/design-storage.md, "Data model"): the smallest value C, 0 to 0xE,
+whose 2^(13 + C) periods of the timeout clock exceed ?LONGEST_BUSY_US, so
+the controller fails a stuck busy as soon after the longest busy as the
+counter allows. The timeout clock is the platform's, in Hz, where it gives
+one, since a board's capabilities word may misstate it, else the word's
+TIMEOUT_CLK, in kHz, or MHz with its unit bit. A word that names none with
+no platform clock is refused, and so is a clock so fast that 0xE's interval
+does not exceed the busy.
+""".
+-spec timeout_counter(term(), non_neg_integer()) ->
+          {ok, {0..14, pos_integer()}} | {error, {timeout_clock, none | {too_fast, pos_integer()}}}.
+timeout_counter(Capabilities, Platform) when ?IS_WORD(Capabilities), is_integer(Platform), Platform >= 0 ->
+    case timeout_clock(Capabilities, Platform) of
+        0 -> {error, {timeout_clock, none}};
+        Hz -> counter_above_busy(0, Hz)
+    end;
+timeout_counter(_Capabilities, _Platform) ->
+    {error, {timeout_clock, none}}.
+
+timeout_clock(_Capabilities, Platform) when Platform > 0 ->
+    Platform;
+timeout_clock(Capabilities, 0) ->
+    Field = ?ERX_HW_SDHCI_CAPABILITIES_TIMEOUT_CLK_GET(Capabilities),
+    case ?ERX_HW_SDHCI_CAPABILITIES_TIMEOUT_CLK_UNIT_GET(Capabilities) of
+        0 -> Field * 1000;
+        1 -> Field * 1000000
+    end.
+
+%% Counter C's interval exceeds the busy when 2^(13 + C) x 10^6 > ?LONGEST_BUSY_US x Hz, in
+%% integers; each step doubles it.
+counter_above_busy(C, Hz) when C =< ?ERX_HW_SDHCI_CONTROL1_TIMEOUT_MAX ->
+    Periods = 1 bsl (?TIMEOUT_PERIODS_EXPONENT + C),
+    case Periods * 1000000 > ?LONGEST_BUSY_US * Hz of
+        true -> {ok, {C, Periods * 1000000 div Hz}};
+        false -> counter_above_busy(C + 1, Hz)
+    end;
+counter_above_busy(_C, Hz) ->
+    {error, {timeout_clock, {too_fast, Hz}}}.
 
 -doc """
 The start's refusal of a controller older than version 3.00, from

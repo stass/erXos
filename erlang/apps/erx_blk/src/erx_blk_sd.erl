@@ -83,12 +83,13 @@ dropped when no request is in flight.
               plan :: erx_blk_write:sd_plan(), accepted :: integer(),
               offered = none :: none | integer()}).
 
-%% dev, irq, card, base and clock are fixed once init/1 returns; regs carries the last
+%% dev, irq, card, base, clock and timeout, the data timeout counter, are fixed once init/1 returns; regs carries the last
 %% spaced write's time; dirty says a write was offered since the last flush answered ok
 %% (erx_blk_sd_host:dirty/2); current is the request in flight with its transfer, the
 %% bytes read so far, one binary each block's FIFO run appends to, and its timer.
 -record(state, {dev :: erx_device:device(), regs :: erx_blk_sd_regs:regs(), irq :: erx_irq_line:handle(),
                 base = 0 :: non_neg_integer(), clock = 0 :: non_neg_integer(),
+                timeout = ?ERX_HW_SDHCI_CONTROL1_TIMEOUT_MAX :: 0..14,
                 max_sectors :: pos_integer() | undefined,
                 card :: undefined | erx_blk_sd_card:card(),
                 dirty = false :: boolean(),
@@ -108,8 +109,8 @@ init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Started} ->
             #{addressing := Addressing, sectors := Sectors, cache := Cache} = Started#state.card,
-            log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, cache ~s",
-                [capacity_name(Addressing), Sectors, Started#state.clock, Cache]),
+            log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, cache ~s, data timeout counter ~b",
+                [capacity_name(Addressing), Sectors, Started#state.clock, Cache, Started#state.timeout]),
             ok = probe(fun() -> erx_blk_sd_probe:registers(Started#state.dev, started) end),
             State = probe_controller(Started),
             ok = probe(fun() -> _ = spawn(erx_blk_sd_probe, after_start, []), ok end),
@@ -147,7 +148,10 @@ start(Spec) ->
         {ok, Base} ?= erx_step:step(base_clock,
                                     erx_blk_sd_host:base_clock(erx_device:read(Dev, capabilities),
                                                                maps:get(clock, Spec, 0))),
-        {ok, Powered} ?= power(Reset#state{base = Base}),
+        {ok, {Timeout, _Us}} ?= erx_step:step(data_timeout,
+                                            erx_blk_sd_host:timeout_counter(erx_device:read(Dev, capabilities),
+                                                                            maps:get(timeout_clock, Spec, 0))),
+        {ok, Powered} ?= power(Reset#state{base = Base, timeout = Timeout}),
         {ok, Clocked} ?= clock(Powered, ?IDENTIFICATION_HZ),
         ok = timer:sleep(?CLOCK_WAIT_MS),
         Enabled = enable(Clocked),
@@ -178,7 +182,7 @@ probe(Step) ->
 %% status with a plain CMD13. The slow read makes the same single-block reads at the
 %% identification clock and at the start's, after one more deliberate timeout at counter 0
 %% at the identification clock. Then the start's clock is set again, and with
-%% it the counter 0xE, whatever a step did: a step that raises is one log line, and the
+%% it the start's counter, whatever a step did: a step that raises is one log line, and the
 %% command and data lines are reset first.
 probe_controller(#state{clock = Hz} = S) ->
     case erx_blk_sd_probe:enabled() of
@@ -274,9 +278,9 @@ power(#state{dev = Dev, regs = Regs} = S) ->
     end.
 
 %% A clock change (design, "The controller's clock"): the card clock stopped, the divider,
-%% the internal clock enabled and the data timeout at its largest valid value in one word,
+%% the internal clock enabled and the start's data timeout counter in one word,
 %% the internal clock awaited stable, the card clock started.
-clock(#state{dev = Dev, regs = Regs, base = Base} = S, Target) ->
+clock(#state{dev = Dev, regs = Regs, base = Base, timeout = Timeout} = S, Target) ->
     maybe
         {ok, Divisor, Bits} ?= case erx_blk_sd_host:divider(Base, Target) of
                                    {ok, D, B} -> {ok, D, B};
@@ -286,7 +290,7 @@ clock(#state{dev = Dev, regs = Regs, base = Base} = S, Target) ->
         ok ?= above_floor(Hz),
         Stopped = erx_blk_sd_regs:write_field(Regs, control1, clock_card_en, 0),
         Word = Bits bor ?ERX_HW_SDHCI_CONTROL1_CLOCK_INT_EN_PUT(1)
-            bor ?ERX_HW_SDHCI_CONTROL1_TIMEOUT_PUT(?ERX_HW_SDHCI_CONTROL1_TIMEOUT_MAX),
+            bor ?ERX_HW_SDHCI_CONTROL1_TIMEOUT_PUT(Timeout),
         Divided = erx_blk_sd_regs:write(Stopped, control1, Word),
         ok ?= case poll(fun() -> erx_device:read_field(Dev, control1, clock_int_stable) =:= 1 end,
                         ?CLOCK_STABLE_MS) of
