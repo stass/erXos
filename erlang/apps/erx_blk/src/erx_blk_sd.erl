@@ -177,21 +177,21 @@ probe(Step) ->
 %% as Host Controller 3.10.1 (p.184) recovers a data line error, and asks the card's
 %% status with a plain CMD13. The slow read makes the same single-block reads at the
 %% identification clock and at the start's. Then the start's clock is set again, and with
-%% it the counter 0xE, whatever a step did: a step that raises is one line, and its lines
-%% are reset first.
+%% it the counter 0xE, whatever a step did: a step that raises is one log line, and the
+%% command and data lines are reset first.
 probe_controller(#state{clock = Hz} = S) ->
     case erx_blk_sd_probe:enabled() of
         true ->
-            Probed = try probe_steps(S)
+            Steps = try probe_steps(S)
                      catch Class:_ ->
                              log("the board probe's controller steps stopped: ~p", [Class]),
                              %% S's handle predates the step's writes: 1 ms keeps them spaced.
                              ok = timer:sleep(1),
                              lists:foldl(fun reset_line/2, S, [reset_cmd, reset_data])
                      end,
-            case clock(Probed, Hz) of
+            case clock(Steps, Hz) of
                 {ok, Restored} -> Restored;
-                {error, Reason} -> log("the board probe left the clock: ~0P", [Reason, ?DEPTH]), Probed
+                {error, Reason} -> log("the board probe left the clock: ~0P", [Reason, ?DEPTH]), Steps
             end;
         false ->
             S
@@ -221,7 +221,7 @@ deliberate_timeout(Counter, #state{regs = Regs, card = Card} = S) ->
     Set = S#state{regs = erx_blk_sd_regs:write_field(Regs, control1, timeout, Counter)},
     {ok, Plan} = erx_blk_write:sd_probe_timeout_plan(Card),
     Start = erlang:monotonic_time(microsecond),
-    {Event, Issued} = issue(Set, Plan),
+    {Event, Issued} = issue(Set, Plan, erx_blk_sd_probe:timeout_wait_ms()),
     Us = erlang:monotonic_time(microsecond) - Start,
     {ok, Reset} = reset(Issued, reset_data),
     {ok, Status} = erx_blk_write:sd_status_plan(Card),
@@ -345,8 +345,11 @@ command(S, Step) ->
         {error, Reason} -> {{error, Reason}, S}
     end.
 
-issue(#state{regs = Regs} = S, Plan) ->
-    Deadline = now_ms() + ?STEP_MS,
+issue(S, Plan) ->
+    issue(S, Plan, ?STEP_MS).
+
+issue(#state{regs = Regs} = S, Plan, Ms) ->
+    Deadline = now_ms() + Ms,
     maybe
         {ok, Issued} ?= erx_blk_write:sd_issue(Regs, Plan),
         Shape = erx_blk_write:sd_shape(Plan),

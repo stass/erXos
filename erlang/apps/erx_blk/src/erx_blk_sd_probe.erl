@@ -37,7 +37,8 @@ The pure parts, free_end/3, data_timeout/1, timeout_clock_hz/2 and
 base_clock_hz/1, are the probe's decisions.
 """.
 
--export([enabled/0, registers/2, after_start/0, timeout_counters/0, slow_blocks/0, timeouts/1,
+-export([enabled/0, registers/2, after_start/0, timeout_counters/0, timeout_wait_ms/0, slow_blocks/0,
+         timeouts/1,
          slow_read/1]).
 -export([free_end/3, data_timeout/1, timeout_clock_hz/2, base_clock_hz/1]).
 
@@ -59,16 +60,18 @@ base_clock_hz/1, are the probe's decisions.
 -define(TIMEOUT_BASE_EXPONENT, 13).
 -define(TIMEOUT_EXPONENT, (?TIMEOUT_BASE_EXPONENT + 14)).
 %% The deliberate timeouts' counter values: each doubles the one before, so the times show
-%% the counter's law as well as the clock, and the largest, 655 ms at a 50 kHz clock, ends
-%% within the device process's 1 s step deadline.
--define(TIMEOUT_COUNTERS, [0, 1, 2]).
+%% the counter's law as well as the clock. Each is awaited ?TIMEOUT_WAIT_MS, 120 times the
+%% 164 ms counter 0 gives at the 50 kHz the capabilities word names, so a clock 100 times
+%% slower still shows; the two waits hold the start at most 40 s.
+-define(TIMEOUT_COUNTERS, [0, 1]).
+-define(TIMEOUT_WAIT_MS, 20000).
 %% The slow read: this many single-block reads, sectors 0 up, at each of the two clocks.
 -define(SLOW_BLOCKS, 32).
 %% The card clock periods one single-block read holds on a 4-bit bus: CMD17 and its R1, 48
 %% bits each (Physical Layer 4.7.2 and 4.9.1), and the block, a start bit, 1,024 clocks of
 %% data, 16 of CRC and an end bit. The gaps between them (the response's 2 to 64 clocks,
 %% the card's access time) are left out: what is clock in them makes the rate below a
-%% little high, and what is time cancels between the two runs.
+%% little low, and what is time cancels between the two runs.
 -define(READ_CYCLES, (48 + 48 + 1 + 1024 + 16 + 1)).
 
 -doc "Whether the storage domain's start arguments turn the probe on.".
@@ -111,6 +114,11 @@ timeout_at(Khz) ->
 -spec timeout_counters() -> [0..14].
 timeout_counters() ->
     ?TIMEOUT_COUNTERS.
+
+-doc "How long the device process awaits each deliberate data timeout.".
+-spec timeout_wait_ms() -> pos_integer().
+timeout_wait_ms() ->
+    ?TIMEOUT_WAIT_MS.
 
 -doc "How many single-block reads the slow read makes at each clock.".
 -spec slow_blocks() -> pos_integer().
@@ -158,8 +166,16 @@ timeout_line({Counter, {error, {interrupt, [data_timeout]}}, Us, Status}) when U
     log("data timeout at counter ~b after ~b us: timeout clock ~b Hz; then CMD13 ~0P",
         [Counter, Us, timeout_clock_hz(Counter, Us), Status, ?DEPTH]);
 timeout_line({Counter, Event, Us, Status}) ->
-    log("counter ~b: no data timeout but ~0P after ~b us; then CMD13 ~0P",
-        [Counter, Event, ?DEPTH, Us, Status, ?DEPTH]).
+    log("counter ~b: no data timeout but ~p after ~b us; then CMD13 ~0P",
+        [Counter, shape(Event), Us, Status, ?DEPTH]).
+
+%% An event other than the data timeout, as its shape alone: a block a card sent, which it
+%% should not, never reaches the log.
+shape({data, _R1, Bytes}) -> {data, byte_size(Bytes)};
+shape({error, {deadline, Awaited}}) -> {deadline, Awaited};
+shape({error, {interrupt, Names}}) -> {interrupt, Names};
+shape({error, _}) -> error;
+shape(_Event) -> other.
 
 -doc """
 Logs the slow read: the two runs' clocks, divisors and times, whether they
