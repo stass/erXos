@@ -1,12 +1,16 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
-# virtio's split virtqueue and the virtio-mmio block, network and GPU devices, from the
-# OASIS Virtual I/O Device (VIRTIO) Version 1.2 specification: sections 2.7 (split
-# virtqueues), 4.2.2 (the MMIO transport's values), 5.1 (the network device), 5.2 (the
-# block device), 5.3 (the console device), 5.7 (the GPU device) and 5.8 (the input device).
+# virtio's split virtqueue, its two transports and the block, network, console, GPU and
+# input devices, from the OASIS Virtual I/O Device (VIRTIO) Version 1.2 specification:
+# sections 2.7 (split virtqueues), 4.1 (the PCI transport), 4.2.2 (the MMIO transport's
+# values), 5.1 (the network device), 5.2 (the block device), 5.3 (the console device), 5.7
+# (the GPU device) and 5.8 (the input device).
 # Every field is little-endian, as a version 1 device requires.
 limit virtio_mmio_magic u32 0x74726976
 limit virtio_mmio_version u32 2
+# The PCI transport (4.1.5.1.2): the vector value that maps no MSI-X entry, which a vector
+# that failed to map reads back.
+limit virtio_msi_no_vector u16 0xffff
 limit virtio_id_net u32 1
 limit virtio_id_block u32 2
 limit virtio_id_console u32 3
