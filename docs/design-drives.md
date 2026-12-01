@@ -2590,7 +2590,9 @@ open:
   ([Time and memory](#time-and-memory)). A shell's working directory
   holds no fid ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)),
   a path operation walks, acts and clunks, an open file holds itself
-  and its directory until it is closed, and a copy of a tree
+  and its entry's directory until it is closed
+  ([design-files.md](design-files.md#serving-the-erx_fs-behaviour)),
+  and a copy of a tree
   holds the directories on its path and the file it copies, so the
   common path holds a few; a file manager that keeps a directory's
   every file walked while it draws them may hold many more (unverified:

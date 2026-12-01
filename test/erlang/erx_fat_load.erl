@@ -673,6 +673,8 @@ made_dir(Path, Ctx) ->
     forget(C, Q),
     C.
 
+%% The directory at Path made, in the model too: its qid, which the volume holds for
+%% the test, so the caller records it as held (top_dir/2) or forgets it (made_dir/2).
 new_dir(Ctx, Path) ->
     {Parent, Name} = split(Path),
     in_dir(Ctx, Parent, fun(C0, Dir) ->
@@ -785,6 +787,9 @@ churned(Ctx, Path, Freed) ->
     end.
 
 %% The file at From renamed to To, with both directories walked to: ok, or enospc.
+%% Where the two paths share a directory the inner walk names it again, which adds
+%% no hold, and the inner forget lets it go before the outer one: nothing uses it
+%% in between, and forgetting a path the test no longer holds changes nothing.
 moved(Ctx, From, To) ->
     {FromParent, FromName} = split(From),
     {ToParent, ToName} = split(To),
