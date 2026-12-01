@@ -66,7 +66,7 @@ class SoakTest < Minitest::Test
 
   # One inspect's output, as the machine's commands print it.
   def self.inspect_output(time, free: '1500M', mem: nil, ets: 10, uptime: nil, state: 'running', ends: 0, domains: nil,
-                          shown: time, rows: 3, dashboard: nil, states: {}, texts: {})
+                          shown: time, rows: 3, dashboard: nil, states: {}, texts: {}, threads: 4)
     domains ||= { '2' => 'net', '3' => 'display', '5' => 'dashboard' }
     top = ["run queue: 0;  up 0+00:05:12    #{shown.strftime('%H:%M:%S')}", '57 processes:  2 running, 55 sleeping',
            mem || "Mem: 1906M Total, #{free} Free", '', '  PID RES STATE TIME WCPU COMMAND',
@@ -79,7 +79,7 @@ class SoakTest < Minitest::Test
              *domains.map do |id, name|
                "soak: domain /proc/domains/#{id}/status\n#{texts.fetch(id) do
                  status('name' => name, 'state' => states.fetch(id, 'running'), 'processes' => 40, 'atoms' => 900,
-                        'ets_tables' => name == 'dashboard' ? ets : 12, 'modules' => 80, 'threads' => 4)
+                        'ets_tables' => name == 'dashboard' ? ets : 12, 'modules' => 80, 'threads' => threads)
                end}"
              end]
     parts.join
@@ -410,6 +410,19 @@ class SoakTest < Minitest::Test
   def test_top_with_eighteen_rows_passes_and_nineteen_fails
     assert_equal :passed, check(soak { { rows: 18 } }, 'top').status
     assert_equal :failed, check(soak { |round| { rows: round == 3 ? 19 : 18 } }, 'top').status
+  end
+
+  # A count its reporter says it cannot measure in every round (Fiasco's kernel threads,
+  # `[unsupported]`) has no number in any round, so it is not reported, not unknown; one
+  # that is an `[error]` in every round may have stopped for the reason the soak looks for.
+  def test_a_count_unsupported_in_every_round_is_not_reported
+    unsupported = soak { { threads: '[unsupported]' } }
+    assert_equal :passed, check(unsupported, 'growth').status, Judge.text(unsupported)
+    assert_includes unsupported.notes, 'dashboard.threads is not reported'
+    assert_equal :unknown, check(soak { { threads: '[error]' } }, 'growth').status
+    seeded(:unmeasured?, ->(figure) { figure.reason == Judge::NOT_REPORTED }) do
+      assert_equal :unknown, check(soak { { threads: '[unsupported]' } }, 'growth').status
+    end
   end
 
   def test_fewer_than_120_rounds_leave_growth_unknown

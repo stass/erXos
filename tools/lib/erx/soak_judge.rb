@@ -56,6 +56,7 @@ module Erx
     UNITS = 'KMGTPE'
     RESET = /erx: end reset\r?$/n
     NOT_REPORTED = '[not reported]'
+    UNSUPPORTED = '[unsupported]'
     # A value /proc prints for a figure with no number (erx_render:value/1).
     GAP = /\A\[(?:partial|unknown|unsupported|error|timeout [0-9]{1,20})\]\z/
 
@@ -543,12 +544,17 @@ module Erx
       count.value.nil? || count.value.is_a?(Integer) ? count : gap('a count that is not a number')
     end
 
+    # Whether a gap says the machine does not report this figure at all.
+    def unmeasured?(figure) = [NOT_REPORTED, UNSUPPORTED].include?(figure.reason)
+
     # :passed, :failed, :unknown or :not_reported, with the evidence, for one series.
     def grown(figures, memory:)
-      # Not reported only when no round's record holds the figure at all; a series that
-      # is a gap for any other reason in every round, or whose record is missing, is unknown.
+      # Not reported only when no round has a number for it, each because the record holds
+      # no such figure or its reporter says it cannot measure it (`[unsupported]`, as
+      # Fiasco's kernel says of a domain's threads); a series that is a gap for any other
+      # reason in some round, or whose record is missing, is unknown.
       if figures.none?(&:value)
-        return figures.all? { |figure| figure.reason == NOT_REPORTED } ? [:not_reported, 'no number in any round'] : [:unknown, 'no number in any round']
+        return figures.all? { |figure| unmeasured?(figure) } ? [:not_reported, 'no number in any round'] : [:unknown, 'no number in any round']
       end
 
       second, last = quarters(figures)
