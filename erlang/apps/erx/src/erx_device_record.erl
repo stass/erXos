@@ -73,7 +73,10 @@
 
 -export([records/0, find/2, find/3, where/1, framebuffers/0, framebuffers/1, system_image/0, system_image/1,
          record_volume/1, drives/1, drives/2]).
--export_type([spec/0, framebuffer/0, format/0, system_image/0]).
+-export_type([spec/0, place/0, where/0, framebuffer/0, format/0, system_image/0]).
+
+%% A PCIe function's place: its segment, bus, device and function.
+-type place() :: {non_neg_integer(), byte(), 0..31, 0..7}.
 
 %% What erx_device:open/1 takes: a given device's objects, or a physical device's window and
 %% line, each with its clock for its driver.
@@ -86,7 +89,7 @@
               | #{peripheral := atom(), path := binary(), window := {physical, non_neg_integer(), non_neg_integer()},
                   lines := [non_neg_integer() | {shared, non_neg_integer()}], clock := non_neg_integer(),
                   index := non_neg_integer(), power => {pos_integer(), pos_integer()}}
-              | #{peripheral := atom(), place := {non_neg_integer(), byte(), 0..31, 0..7},
+              | #{peripheral := atom(), place := place(),
                   windows := #{0..5 => {object, non_neg_integer(), non_neg_integer(), pos_integer()}},
                   regions := #{erx_abi_enums:pcie_virtio_cfg() =>
                                    {byte(), non_neg_integer(), pos_integer(), non_neg_integer()}},
@@ -116,7 +119,8 @@ find(Role, Peripheral) ->
 %% Where a record's device is: a device-tree node's path, or a PCIe function's place,
 %% whichever its spec carries; every spec carries one of them (docs/design-virtio-pci.md,
 %% "The drivers"). A driver names its device by this in its logs and its child ids.
--spec where(spec()) -> binary() | {non_neg_integer(), byte(), 0..31, 0..7}.
+-type where() :: binary() | place().
+-spec where(spec()) -> where().
 where(#{path := Path}) -> Path;
 where(#{place := Place}) -> Place.
 

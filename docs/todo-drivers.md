@@ -457,6 +457,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   seventh, `erx_dma_sequence_t *memory`, so the target does not compile and `tools/fuzz/run_pack.rb`, which builds every
   native target, stops there before reaching the targets after it. Pass the target a memory sequence and check what the
   form writes through it.
+* [Medium] virtio-pci drivers, the hosted row ([design-virtio-pci.md](design-virtio-pci.md#host-tests), "the
+  drivers, hosted"): the block, network and console drivers' PCI cases (`erx_blk_virtio_tests`,
+  `erx_virtio_net_tests`, `erx_virtio_console_tests`) play the function at the level of `erx_device`'s calls, so
+  they check the order of the pci facet's calls and the negotiation, the ISR read and the traffic, but not the
+  device NIF's virtio-pci stand-in under the hosted runtime; the row's seed, every queue's notify element at
+  offset 0, is caught by none of them. A hosted case of the network driver over the NIF's stand-in closes it.
 * [Medium] virtio input driver, its drain (`erx_virtio_input`): it takes buffers until the device has none, so a device that refills at once holds the driver; take one batch and ask for more, as
   `erx_virtio_console` and `erx_virtio_net` do.
  * [Low] domain service, `served_kind/2` (`erlang/apps/erx_domain/src/erx_domain_srv.erl`, `init`): `Trees` lists the

@@ -63,6 +63,17 @@ a_virtio_console_line_is_a_group_of_its_own_test() ->
     {ok, {_, Served}} = erx_uart_sup:init({services, [Console]}),
     ?assertEqual([{line_tree, <<"/virtio_mmio@a000c00">>}], [Id || #{id := Id} <- Served]).
 
+%% The record's name (docs/design-virtio-pci.md, "The drivers"): a PCI console's record has
+%% a place and no path, and its group and its line tree are named by its place.
+a_pci_console_line_is_named_by_its_place_test() ->
+    Place = {0, 0, 4, 0},
+    Console = {line, #{peripheral => virtio_pci, place => Place, windows => #{4 => {object, 1, 0, 16384}},
+                       regions => #{}, lines => [{object, 2}], memory => {object, 3, 262144}, coherent => true}},
+    ?assertEqual([{{device, Place}, [Console]}], erx_uart_sup:groups([Console])),
+    {ok, {_, [#{id := services}]}} = erx_uart_sup:init({group, [Console]}),
+    {ok, {_, Served}} = erx_uart_sup:init({services, [Console]}),
+    ?assertEqual([{line_tree, Place}], [Id || #{id := Id} <- Served]).
+
 %% --- Paced restarts (docs/design-recovery.md, "Restarts are paced") ----------------
 
 %% A line tree that ends at once at every start: its line's grants end as its driver

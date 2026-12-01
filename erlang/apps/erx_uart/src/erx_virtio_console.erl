@@ -35,7 +35,8 @@ of the receive queue's, and asks itself for the next batch, so a device
 that keeps the receive queue full never holds up the owner's writes. A
 queue that breaks, or a buffer that cannot be posted, ends the driver,
 which leaves the line broken with no driver until its next reset. Nothing the device writes to memory reaches the log:
-a failed start logs the record's path and the step's reason, and a crash
+a failed start logs where the record's device is, its path or its function's
+place, and the step's reason, and a crash
 report shows no byte of the controller's traffic (format_status/1).
 """.
 
@@ -71,14 +72,14 @@ start_link(Spec, Owner) ->
     gen_server:start_link(?MODULE, {Spec, Owner}, []).
 
 -doc false.
-init({#{path := Path} = Spec, Owner}) ->
+init({Spec, Owner}) ->
     case try start_device(Spec, Owner) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, State} ->
             {ok, State};
         {error, no_device} ->
             {stop, {not_driven, no_device}};
         {error, Reason} ->
-            log(Path, "not driven: ~0p", [Reason]),
+            log(erx_device_record:where(Spec), "not driven: ~0p", [Reason]),
             {stop, {not_driven, Reason}}
     end.
 
@@ -219,11 +220,16 @@ message(_Message) ->
 negotiate(Transport, Dev, Spec) ->
     erx_virtio:negotiate(Transport, fun(Wanted) -> erx_device:negotiate(Dev, Wanted) end, Spec, ?WANTED).
 
-%% One line of the kernel log. The path is the record's, a device-tree node path the record
-%% reader holds to the characters a device tree allows; every other value is an atom of
+%% One line of the kernel log, naming the device by where it is (erx_device_record:where/1):
+%% a device-tree node path, which the record reader holds to the characters a device tree
+%% allows, or a function's place, four integers; every other value is an atom of
 %% this driver's, erx_virtio's or erx_device's, an integer read from the transport's
 %% identification registers, or a pci facet's refusal (erx_pci), never bytes the device
 %% wrote to memory; ~0p escapes whatever control characters a term holds.
-log(Path, Format, Arguments) ->
-    _ = erx_log:debug(["erx_virtio_console: ", Path, " ", io_lib:format(Format, Arguments)]),
+log(Where, Format, Arguments) ->
+    _ = erx_log:debug(["erx_virtio_console: ", where_text(Where), " ", io_lib:format(Format, Arguments)]),
     ok.
+
+%% The device's name in a log line: a path as it is, a place as its four integers.
+where_text(Path) when is_binary(Path) -> Path;
+where_text(Place) -> io_lib:format("~0p", [Place]).

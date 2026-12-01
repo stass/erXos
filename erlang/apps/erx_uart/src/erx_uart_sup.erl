@@ -21,8 +21,9 @@ a `rest_for_one` supervisor of, in order:
    started fresh from the record.
 
 A line tree's virtio console (record role `line`, peripheral
-`virtio_mmio`, a given record whose line is an object, not a number) is a
-group of its own with no owner, whose line tree starts erx_virtio_console.
+`virtio_mmio`, a given record whose line is an object, not a number, or
+`virtio_pci`, a PCIe function's) is a group of its own with no owner, whose
+line tree starts erx_virtio_console.
 
 So an owner's end restarts exactly the services on its line, a new owner
 binds the line before any driver joins it, and one service's failure
@@ -73,9 +74,10 @@ The line groups of Members, in the order their lines first appear, each its
 line's number and its members, the host link's before the line trees'. A
 physical record's line is its one interrupt line, whether it is marked shared
 or direct, so two members on one line are always one group; a given record,
-a virtio console's, is a group of its own, keyed by its path. Pure.
+a virtio console's, is a group of its own, keyed by where its device is, its path or
+its function's place (erx_device_record:where/1). Pure.
 """.
--spec groups([member()]) -> [{non_neg_integer() | {device, binary()}, [member()]}].
+-spec groups([member()]) -> [{non_neg_integer() | {device, erx_device_record:where()}, [member()]}].
 groups(Members) ->
     [{Line, on(Line, hostlink, Members) ++ on(Line, line, Members)}
      || Line <- lists:uniq([line(Spec) || {_Role, Spec} <- Members])].
@@ -124,12 +126,15 @@ hold(Started) ->
     receive after max((?ERX_UART_SERVICE_HOLD_MS * 1000 - Lived + 999) div 1000, 0) -> ok end.
 
 %% The host link's record and the line's, a UART's or a virtio console's, each at most
-%% one.
+%% one; the console's of either transport, as a domain holds one row per device, of the
+%% transport its image names (docs/design-virtio-pci.md, "The drivers").
 members() ->
     maybe
         {ok, Hostlink} ?= one(hostlink, pl011),
         {ok, Line} ?= one(line, pl011),
-        {ok, Console} ?= one(line, virtio_mmio),
+        {ok, Mmio} ?= erx_device_record:find(line, virtio_mmio),
+        {ok, Pci} ?= erx_device_record:find(line, virtio_pci),
+        {ok, Console} ?= at_most_one(line, Mmio ++ Pci),
         {ok, [{hostlink, Spec} || Spec <- Hostlink] ++ [{line, Spec} || Spec <- fresh(Line) ++ Console]}
     end.
 
@@ -189,16 +194,19 @@ line_grants(#{grants := Grants}) ->
     #{Device => Grant || {_Grantee, line, system, #{device := Device} = Grant} <- Grants}.
 
 one(Role, Peripheral) ->
-    case erx_device_record:find(Role, Peripheral) of
-        {ok, [_, _ | _]} -> {error, {Role, "more than one device record of role " ++ atom_to_list(Role)}};
-        Found -> Found
+    maybe
+        {ok, Found} ?= erx_device_record:find(Role, Peripheral),
+        at_most_one(Role, Found)
     end.
 
+at_most_one(Role, [_, _ | _]) -> {error, {Role, "more than one device record of role " ++ atom_to_list(Role)}};
+at_most_one(_Role, Found) -> {ok, Found}.
+
 %% A physical record's one interrupt line, the receive line erx_pl011 attaches; a given
-%% record's line is an object of its own, so its group is its device's.
+%% record's or a function's line is an object of its own, so its group is its device's.
 line(#{lines := [{shared, Line}]}) when is_integer(Line) -> Line;
 line(#{lines := [Line]}) when is_integer(Line) -> Line;
-line(#{peripheral := virtio_mmio, path := Path}) -> {device, Path}.
+line(Spec) -> {device, erx_device_record:where(Spec)}.
 
 group(Line, Members) ->
     #{id => {line, Line},
@@ -228,7 +236,7 @@ service({hostlink, Spec}) ->
       type => worker,
       modules => [erx_hostlink]};
 service({line, Spec}) ->
-    #{id => {line_tree, maps:get(path, Spec)},
+    #{id => {line_tree, erx_device_record:where(Spec)},
       start => {erx_line, start_link, [fun(Line, Flow) -> driver(Spec, Line, Flow) end, power(Spec)]},
       restart => permanent,
       shutdown => 2000,
@@ -237,11 +245,12 @@ service({line, Spec}) ->
 
 %% The line's driver, by its record's peripheral: with the grant's flow, the record's, or
 %% with flow none, holding the UART's RTS deasserted (docs/design-bluetooth.md, "A
-%% reset"). A virtio port has no flow and its device no power line, so its driver starts
-%% only with the grant's.
+%% reset"). Every other line record members/0 admits is a virtio console's, of either
+%% transport; a virtio port has no flow and its device no power line, so its driver
+%% starts only with the grant's.
 driver(#{peripheral := pl011} = Spec, Line, grant) -> erx_pl011:start_link(Spec, Line);
 driver(#{peripheral := pl011} = Spec, Line, none) -> erx_pl011:start_link(Spec#{flow => none}, Line);
-driver(#{peripheral := virtio_mmio} = Spec, Line, grant) -> erx_virtio_console:start_link(Spec, Line).
+driver(Spec, Line, grant) -> erx_virtio_console:start_link(Spec, Line).
 
 %% The power line of the line's device (docs/design-bluetooth.md, "The power line"): a
 %% line's record carries the off and on times, in milliseconds, when the platform names a
