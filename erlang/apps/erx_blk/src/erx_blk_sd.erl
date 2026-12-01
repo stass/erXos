@@ -176,7 +176,8 @@ probe(Step) ->
 %% the counter, issues CMD13 as a read and times it to its end, then resets the data line,
 %% as Host Controller 3.10.1 (p.184) recovers a data line error, and asks the card's
 %% status with a plain CMD13. The slow read makes the same single-block reads at the
-%% identification clock and at the start's. Then the start's clock is set again, and with
+%% identification clock and at the start's, after one more deliberate timeout at counter 0
+%% at the identification clock. Then the start's clock is set again, and with
 %% it the counter 0xE, whatever a step did: a step that raises is one log line, and the
 %% command and data lines are reset first.
 probe_controller(#state{clock = Hz} = S) ->
@@ -205,9 +206,10 @@ reset_line(Line, S) ->
 
 probe_steps(#state{base = Base, clock = Hz} = S) ->
     {Timeouts, Timed} = lists:mapfoldl(fun deliberate_timeout/2, S, erx_blk_sd_probe:timeout_counters()),
-    ok = erx_blk_sd_probe:timeouts(Timeouts),
     {ok, Slow} = clock(Timed, ?IDENTIFICATION_HZ),
-    {{SlowUs, SlowBytes}, SlowRead} = probe_reads(Slow),
+    {SlowTimeout, SlowTimed} = deliberate_timeout(0, Slow),
+    ok = erx_blk_sd_probe:timeouts(Timeouts ++ [SlowTimeout]),
+    {{SlowUs, SlowBytes}, SlowRead} = probe_reads(SlowTimed),
     {ok, Fast} = clock(SlowRead, Hz),
     {{FastUs, FastBytes}, FastRead} = probe_reads(Fast),
     {ok, SlowDivisor, _} = erx_blk_sd_host:divider(Base, ?IDENTIFICATION_HZ),
@@ -217,7 +219,7 @@ probe_steps(#state{base = Base, clock = Hz} = S) ->
                                       same => SlowBytes =:= FastBytes}),
     FastRead.
 
-deliberate_timeout(Counter, #state{regs = Regs, card = Card} = S) ->
+deliberate_timeout(Counter, #state{regs = Regs, card = Card, clock = Hz} = S) ->
     Set = S#state{regs = erx_blk_sd_regs:write_field(Regs, control1, timeout, Counter)},
     {ok, Plan} = erx_blk_write:sd_probe_timeout_plan(Card),
     Start = erlang:monotonic_time(microsecond),
@@ -226,7 +228,7 @@ deliberate_timeout(Counter, #state{regs = Regs, card = Card} = S) ->
     {ok, Reset} = reset(Issued, reset_data),
     {ok, Status} = erx_blk_write:sd_status_plan(Card),
     {Answer, Checked} = issue(Reset, Status),
-    {{Counter, Event, Us, Answer}, Checked}.
+    {{Hz, Counter, Event, Us, Answer}, Checked}.
 
 %% The slow read's run at the clock S is at: CMD17 for each of the card's first sectors, one
 %% after the other, timed whole; the bytes, to compare the two runs.

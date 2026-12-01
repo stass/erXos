@@ -21,7 +21,9 @@ boot's growth of /data, and times a read of the card's first sectors.
 Between the two, at the end of its start and before it serves any request,
 the device process runs the steps that need the controller to themselves
 (erx_blk_sd:probe_controller/1): a deliberate data timeout at each counter
-value of timeout_counters/0, each timed from the issue to the controller's
+value of timeout_counters/0 at the start's card clock, and one at counter 0
+at the 400 kHz identification clock, so the lines show whether the timeout
+clock follows the card clock, each timed from the issue to the controller's
 Data Timeout Error, which timeouts/1 turns into the timeout clock's rate; and
 the same slow_blocks/0 single-block reads of the card's first sectors at the
 400 kHz identification clock and at the start's clock, which slow_read/1
@@ -60,10 +62,12 @@ base_clock_hz/1, are the probe's decisions.
 -define(TIMEOUT_BASE_EXPONENT, 13).
 -define(TIMEOUT_EXPONENT, (?TIMEOUT_BASE_EXPONENT + 14)).
 %% The deliberate timeouts' counter values: each doubles the one before, so the times show
-%% the counter's law as well as the clock. Each is awaited ?TIMEOUT_WAIT_MS, 120 times the
-%% 164 ms counter 0 gives at the 50 kHz the capabilities word names, so a clock 100 times
-%% slower still shows; the two waits hold the start at most 40 s.
--define(TIMEOUT_COUNTERS, [0, 1]).
+%% the counter's law as well as the clock; the law is measured (research-sd-board-probe.md),
+%% so counter 0 alone is timed now. Each is awaited ?TIMEOUT_WAIT_MS, 120 times the 164 ms
+%% counter 0 gives at the 50 kHz the capabilities word names, so a clock 100 times slower
+%% still shows; with the one at the identification clock the waits hold the start at most
+%% 40 s.
+-define(TIMEOUT_COUNTERS, [0]).
 -define(TIMEOUT_WAIT_MS, 20000).
 %% The slow read: this many single-block reads, sectors 0 up, at each of the two clocks.
 -define(SLOW_BLOCKS, 32).
@@ -153,21 +157,22 @@ base_clock_hz(_Run) ->
     {error, not_slower}.
 
 -doc """
-Logs each deliberate data timeout, {Counter, Event, Us, Status}: the event
+Logs each deliberate data timeout, {CardHz, Counter, Event, Us, Status},
+made at card clock CardHz: the event
 the command's wait ended with, Us from the issue, and Status, the answer of
 the plain CMD13 that follows the data line's reset. A data timeout alone is
 the expected event, and its line gives the timeout clock it implies.
 """.
--spec timeouts([{0..14, term(), integer(), term()}]) -> ok.
+-spec timeouts([{pos_integer(), 0..14, term(), integer(), term()}]) -> ok.
 timeouts(Results) ->
     lists:foreach(fun timeout_line/1, Results).
 
-timeout_line({Counter, {error, {interrupt, [data_timeout]}}, Us, Status}) when Us > 0 ->
-    log("data timeout at counter ~b after ~b us: timeout clock ~b Hz; then CMD13 ~0P",
-        [Counter, Us, timeout_clock_hz(Counter, Us), Status, ?DEPTH]);
-timeout_line({Counter, Event, Us, Status}) ->
-    log("counter ~b: no data timeout but ~p after ~b us; then CMD13 ~0P",
-        [Counter, shape(Event), Us, Status, ?DEPTH]).
+timeout_line({CardHz, Counter, {error, {interrupt, [data_timeout]}}, Us, Status}) when Us > 0 ->
+    log("card clock ~b Hz: data timeout at counter ~b after ~b us: timeout clock ~b Hz; "
+        "then CMD13 ~0P", [CardHz, Counter, Us, timeout_clock_hz(Counter, Us), Status, ?DEPTH]);
+timeout_line({CardHz, Counter, Event, Us, Status}) ->
+    log("card clock ~b Hz, counter ~b: no data timeout but ~p after ~b us; then CMD13 ~0P",
+        [CardHz, Counter, shape(Event), Us, Status, ?DEPTH]).
 
 %% An event other than the data timeout, as its shape alone: a block a card sent, which it
 %% should not, never reaches the log.
