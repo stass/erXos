@@ -110,6 +110,14 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
+* [Medium] erx_blk_sd_probe, the board probe's controller steps (development setting
+  only): no host test shows that `probe_controller/1` sets the start's clock and counter
+  `0xE` again after a step raises; the catch path and the restore run outside a `try`, so
+  a raise there ends `init/1`; and the restore asks `divider(Base, Base div D)`, which
+  picks a larger divisor than the start's where the base clock is not a multiple of it
+  (not on the Pi 4's 100 MHz). The probe's deliberate timeout (CMD13 as a read) is not
+  yet named in docs/design-storage.md, "The board probe", nor in its list of plan
+  builders.
 * [Low] erx_blk_sd, the SD cache option and a restart's CMD0: with `-erx_blk sd_cache
   true`, a runtime flush that runs past `blk_answer_ms` fails and the storage domain
   restarts, and the restarted start's CMD0 reaches a card whose flush may still run
