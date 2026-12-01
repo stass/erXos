@@ -38,6 +38,12 @@ The expected contents are a model, each file its size and its 4 KiB chunks, ever
 byte drawn from a pool of seeded random bytes, so a run's calls are reproduced by
 its seed; when the volume commits between them also follows its 5 s timer, and so
 the host's speed. File sizes are capped by file_cap/1, a sixteenth of the volume.
+
+The test holds what a client of the files service would, so the run fits the
+volume's table of holds (erx_media_volume:table_max/0): the root, each job's top
+directory and the files a job is writing, and for each call the directories
+walked to on the way to it, forgotten once it answers, as prim_file walks a path
+and clunks its fids (in_dir/3).
 Every read is compared with the model as it answers, and each job's files are read
 whole when it ends. The first difference, or any answer that is not the expected
 one, ends the run with `FAILED seed=S op=N job=J: What`, N the count of the
@@ -106,7 +112,8 @@ main([Image, Manifest, Seed, Ops]) ->
 run(Image, Manifest, Seed, Ops) ->
     {Proxy, Sectors} = medium(Image),
     Ctx0 = #{proxy => Proxy, sectors => Sectors, cluster => cluster_bytes(Image), seed => Seed, ops => Ops,
-             op => 0, job => "mount", results => #{}, files => #{}, dirs => #{}, held => #{}},
+             op => 0, job => "mount", results => #{}, files => #{}, dirs => sets:from_list([[]], [{version, 2}]),
+             held => #{}},
     Jobs = [fun mounted/1, fun seq/1, fun rand/1, fun mixed/1, fun interleaved/1, fun truncated/1,
             fun entries/1, fun small_files/1, fun remounted/1],
     Ctx = lists:foldl(fun(Job, C) -> Job(C) end, Ctx0, Jobs),
@@ -383,14 +390,33 @@ scaled(Ctx, Share, Max, Unit) -> min(volume_bytes(Ctx) div Share, Max) div Unit 
 %% The file at Path, created and held, empty in the model.
 new_file(Ctx, Path) ->
     {Parent, Name} = split(Path),
-    #{dirs := #{Parent := Dir}} = Ctx,
-    case create(Ctx, Dir, Name) of
-        {{ok, Q}, C = #{held := Held, files := Files}} ->
-            {Q, C#{held := Held#{Path => Q}, files := Files#{Path => empty()}}};
-        {enospc, C} -> failed(C, {create, Path, enospc})
-    end.
+    in_dir(Ctx, Parent, fun(C0, Dir) ->
+                                case create(C0, Dir, Name) of
+                                    {{ok, Q}, C = #{held := Held, files := Files}} ->
+                                        {Q, C#{held := Held#{Path => Q}, files := Files#{Path => empty()}}};
+                                    {enospc, C} -> failed(C, {create, Path, enospc})
+                                end
+                        end).
 
 split(Path) -> {lists:droplast(Path), lists:last(Path)}.
+
+%% Fun(Ctx, Dir) run with the directory at Path walked to, as prim_file walks a path
+%% for a call: from the nearest directory the test holds, a name at a time, and each
+%% directory walked to forgotten once Fun has answered, so past the call the test
+%% holds no directory but the root and the jobs' top ones. Fun's answer.
+in_dir(Ctx = #{held := Held}, Path, Fun) ->
+    case Held of
+        #{Path := Dir} ->
+            Fun(Ctx, Dir);
+        #{} ->
+            {Parent, Name} = split(Path),
+            in_dir(Ctx, Parent, fun(C, ParentDir) ->
+                                        {Dir, C1} = walk(C, ParentDir, Name, dir),
+                                        Answer = Fun(C1, Dir),
+                                        forget(C1, Dir),
+                                        Answer
+                                end)
+    end.
 
 %% A write of Bytes at Offset of the held file at Path, in the model too.
 file_write(Ctx, Path, Offset, Bytes) ->
@@ -441,7 +467,7 @@ mounted(Ctx = #{proxy := Proxy, sectors := Sectors}) ->
     C2 = fullsweep_checked(C1#{pid => Pid}),
     is_map(Outcome) andalso maps:get(mount, Outcome, none) =:= rw orelse failed(C2, {outcome, Outcome}),
     case timed(C2, walk, fun() -> erx_media_volume:root(Pid) end) of
-        {{ok, dir, Root}, C3} -> C3#{dirs := #{[] => Root}, held := #{}};
+        {{ok, dir, Root}, C3} -> C3#{held := #{[] => Root}};
         {Other, C3} -> failed(C3, {root, Other})
     end.
 
@@ -499,7 +525,7 @@ interleaved_paths() -> [[<<"inter">>, <<"stream ", (integer_to_binary(N))/binary
 
 interleaved(Ctx) ->
     C0 = job(Ctx, "interleave"),
-    C1 = made_dir([<<"inter">>], C0),
+    C1 = top_dir([<<"inter">>], C0),
     C2 = lists:foldl(fun(Path, C) -> element(2, new_file(C, Path)) end, C1, interleaved_paths()),
     Target = min(scaled(C2, 32, 32 bsl 20, 1), file_cap(C2) div 2),
     C3 = fsync(interleave(C2, interleaved_paths(), Target)),
@@ -556,7 +582,7 @@ resized(Ctx, Path, Q, Size) ->
 %% one sector each, and commits on `full` before those images pass the volume's
 %% memory bound; and every file read back.
 entries(Ctx) ->
-    C0 = made_dir([<<"entries">>], job(Ctx, "entries")),
+    C0 = top_dir([<<"entries">>], job(Ctx, "entries")),
     C1 = lists:foldl(fun made_dir/2, C0, entry_dirs()),
     C2 = fsync(lists:foldl(fun(Path, C) -> entry_made(C, Path) end, C1, entry_paths())),
     C3 = fsync(lists:foldl(fun(Path, C) -> entry_rewritten(C, Path) end, C2, entry_paths())),
@@ -578,12 +604,13 @@ entry_made(Ctx, Path) ->
     forgotten(fill_file(C, Path, 1, ?PIECE), Path).
 
 %% The file at Path walked to, its byte written again, and forgotten.
-entry_rewritten(Ctx = #{held := Held}, Path) ->
+entry_rewritten(Ctx, Path) ->
     {Parent, Name} = split(Path),
-    #{dirs := #{Parent := Dir}} = Ctx,
-    {Q, C1} = walk(Ctx, Dir, Name, file),
-    {Bytes, C2} = bytes(C1#{held := Held#{Path => Q}}, 1),
-    forgotten(file_write(C2, Path, 0, Bytes), Path).
+    in_dir(Ctx, Parent, fun(C0, Dir) ->
+                                {Q, C1 = #{held := Held}} = walk(C0, Dir, Name, file),
+                                {Bytes, C2} = bytes(C1#{held := Held#{Path => Q}}, 1),
+                                forgotten(file_write(C2, Path, 0, Bytes), Path)
+                        end).
 
 %% Ctx with the held file at Path forgotten, by the volume and by the test.
 forgotten(Ctx = #{held := Held}, Path) ->
@@ -598,7 +625,7 @@ forgotten(Ctx = #{held := Held}, Path) ->
 %% least ?ROOM_MIN, is left for the small files, which then fill that much; each is
 %% read back whole by the remount.
 ballast(Ctx) ->
-    C0 = made_dir([<<"ballast">>], job(Ctx, "ballast")),
+    C0 = top_dir([<<"ballast">>], job(Ctx, "ballast")),
     Left = volume_bytes(C0) * 9 div 10 - used_bytes(C0) - max(?ROOM_MIN, volume_bytes(C0) div 8),
     lists:foldl(fun(N, C) ->
                         Path = [<<"ballast">>, <<"b", (integer_to_binary(N))/binary, ".bin">>],
@@ -610,7 +637,7 @@ ballast(Ctx) ->
 %% least: a directory is counted as one cluster, however far it has grown; the
 %% tenth of the volume ballast/1 leaves covers the rest.
 used_bytes(Ctx = #{files := Files, dirs := Dirs, cluster := Cluster}) ->
-    Cluster * (map_size(Dirs) + lists:sum([clusters(model_size(Model), Ctx) || _ := Model <- Files])).
+    Cluster * (sets:size(Dirs) + lists:sum([clusters(model_size(Model), Ctx) || _ := Model <- Files])).
 
 small_files(Ctx) ->
     C0 = job(ballast(Ctx), "files"),
@@ -626,23 +653,32 @@ small_files(Ctx) ->
     Refilled >= Freed - Slack orelse failed(C6, {refill_short, #{first => First, freed => Freed, refilled => Refilled}}),
     C6.
 
-%% The directories of the small files, held: a top, ?MIDS below it and ?LEAVES below
+%% The directories of the small files: a top, held, ?MIDS below it and ?LEAVES below
 %% each, the leaves holding the files.
 tree(Ctx) ->
     Top = [<<"tree">>],
     Mids = [Top ++ [<<"Mid level ", (integer_to_binary(M))/binary>>] || M <- lists:seq(1, ?MIDS)],
     Leaves = [Mid ++ [<<"d", (integer_to_binary(L))/binary>>] || Mid <- Mids, L <- lists:seq(1, ?LEAVES)],
-    C = lists:foldl(fun made_dir/2, Ctx, [Top | Mids] ++ Leaves),
+    C = lists:foldl(fun made_dir/2, top_dir(Top, Ctx), Mids ++ Leaves),
     C#{leaves => Leaves}.
 
-%% The directory at Path made and held.
-made_dir(Path, Ctx) ->
-    {Parent, Name} = split(Path),
-    #{dirs := #{Parent := Dir}} = Ctx,
-    {Q, C} = mkdir(Ctx, Dir, Name),
-    add_dir(C, Path, Q).
+%% The directory at Path made and held: a job's top directory.
+top_dir(Path, Ctx) ->
+    {Q, C = #{held := Held}} = new_dir(Ctx, Path),
+    C#{held := Held#{Path => Q}}.
 
-add_dir(Ctx = #{dirs := Dirs}, Path, Q) -> Ctx#{dirs := Dirs#{Path => Q}}.
+%% The directory at Path made and forgotten.
+made_dir(Path, Ctx) ->
+    {Q, C} = new_dir(Ctx, Path),
+    forget(C, Q),
+    C.
+
+new_dir(Ctx, Path) ->
+    {Parent, Name} = split(Path),
+    in_dir(Ctx, Parent, fun(C0, Dir) ->
+                                {Q, C = #{dirs := Dirs}} = mkdir(C0, Dir, Name),
+                                {Q, C#{dirs := sets:add_element(Path, Dirs)}}
+                        end).
 
 small_max(Ctx) -> min(max(16384, volume_bytes(Ctx) div 4096), file_cap(Ctx)).
 
@@ -655,19 +691,26 @@ fill(Ctx, Id, Taken) ->
     Leaf = lists:nth(Pick, maps:get(leaves, C1)),
     {Size, C2} = small_size(C1),
     Name = small_name(Id),
-    Path = Leaf ++ [Name],
-    #{dirs := #{Leaf := Dir}} = C2,
-    case create(C2, Dir, Name) of
-        {enospc, C3} ->
+    case in_dir(C2, Leaf, fun(C, Dir) -> small_file(C, Dir, Name, Size) end) of
+        {full, C3} ->
             {Taken, C3#{next_id => Id + 1}};
-        {{ok, Q}, C3} ->
-            case small_write(C3, Q, 0, Size, empty()) of
-                {enospc, C4} ->
-                    forget(C4, Q),
-                    {Taken, (remove(C4, Dir, Name))#{next_id => Id + 1}};
-                {Model, C4 = #{files := Files}} ->
-                    forget(C4, Q),
-                    fill(C4#{files := Files#{Path => Model}}, Id + 1, Taken + clusters(Size, C4))
+        {Model, C3 = #{files := Files}} ->
+            fill(C3#{files := Files#{Leaf ++ [Name] => Model}}, Id + 1, Taken + clusters(Size, C3))
+    end.
+
+%% The file Name made in the directory at Dir, Size bytes written to it and forgotten:
+%% its model, or `full` where the volume answered enospc, the file removed again if
+%% it was made.
+small_file(Ctx, Dir, Name, Size) ->
+    case create(Ctx, Dir, Name) of
+        {enospc, C} ->
+            {full, C};
+        {{ok, Q}, C} ->
+            {Written, C1} = small_write(C, Q, 0, Size, empty()),
+            forget(C1, Q),
+            case Written of
+                enospc -> {full, remove(C1, Dir, Name)};
+                Model -> {Model, C1}
             end
     end.
 
@@ -714,17 +757,16 @@ churned(Ctx = #{files := Files}, Path, Freed) when not is_map_key(Path, Files) -
     {Freed, Ctx};
 churned(Ctx, Path, Freed) ->
     {Parent, Name} = split(Path),
-    #{dirs := #{Parent := Dir}, files := Files} = Ctx,
+    #{files := Files} = Ctx,
     Size = model_size(maps:get(Path, Files)),
     case uniform(Ctx, 16) of
         {Pick, C} when Pick =< 6 ->
-            {Freed + clusters(Size, C), (remove(C, Dir, Name))#{files := maps:remove(Path, Files)}};
+            Removed = in_dir(C, Parent, fun(C1, Dir) -> remove(C1, Dir, Name) end),
+            {Freed + clusters(Size, C), Removed#{files := maps:remove(Path, Files)}};
         {7, C} ->
             {Target, C1} = other_small(C, Path),
-            {TargetParent, TargetName} = split(Target),
-            #{dirs := #{TargetParent := TargetDir}} = C1,
             Replaced = model_size(maps:get(Target, Files)),
-            case rename(C1, Dir, Name, TargetDir, TargetName) of
+            case moved(C1, Path, Target) of
                 {ok, C2} -> {Freed + clusters(Replaced, C2),
                              C2#{files := maps:remove(Path, Files#{Target := maps:get(Path, Files)})}};
                 {enospc, C2} -> {Freed, C2}
@@ -732,15 +774,25 @@ churned(Ctx, Path, Freed) ->
         {8, C} ->
             {Pick, C1} = uniform(C, length(maps:get(leaves, C))),
             Leaf = lists:nth(Pick, maps:get(leaves, C1)),
-            #{dirs := #{Leaf := LeafDir}, next_id := Id} = C1,
-            NewName = small_name(Id),
-            case rename(C1#{next_id := Id + 1}, Dir, Name, LeafDir, NewName) of
-                {ok, C2} -> {Freed, C2#{files := maps:remove(Path, Files#{Leaf ++ [NewName] => maps:get(Path, Files)})}};
+            #{next_id := Id} = C1,
+            Target = Leaf ++ [small_name(Id)],
+            case moved(C1#{next_id := Id + 1}, Path, Target) of
+                {ok, C2} -> {Freed, C2#{files := maps:remove(Path, Files#{Target => maps:get(Path, Files)})}};
                 {enospc, C2} -> {Freed, C2}
             end;
         {_, C} ->
             {Freed, C}
     end.
+
+%% The file at From renamed to To, with both directories walked to: ok, or enospc.
+moved(Ctx, From, To) ->
+    {FromParent, FromName} = split(From),
+    {ToParent, ToName} = split(To),
+    in_dir(Ctx, FromParent, fun(C, FromDir) ->
+                                    in_dir(C, ToParent, fun(C1, ToDir) ->
+                                                                rename(C1, FromDir, FromName, ToDir, ToName)
+                                                        end)
+                            end).
 
 %% Another small file than Path, drawn at random.
 other_small(Ctx, Path) ->
@@ -754,42 +806,30 @@ verify_small(Ctx) ->
 
 verify_walked(Ctx, Path) ->
     {Parent, Name} = split(Path),
-    #{dirs := #{Parent := Dir}} = Ctx,
-    {Q, C1} = walk(Ctx, Dir, Name, file),
-    C2 = verify(C1, Path, Q),
-    forget(C2, Q),
-    C2.
+    in_dir(Ctx, Parent, fun(C0, Dir) ->
+                                {Q, C1} = walk(C0, Dir, Name, file),
+                                C2 = verify(C1, Path, Q),
+                                forget(C2, Q),
+                                C2
+                        end).
 
 %% ---------------------------------------------------------------------------
 %% Remount: the volume finished, mounted again and read whole
 %% ---------------------------------------------------------------------------
 
-%% Every directory walked to and held and listed, and then every file read whole.
+%% Every directory walked to and listed, and then every file read whole.
 remounted(Ctx) ->
     C1 = finished(job(Ctx, "remount")),
-    C2 = mounted(C1),
-    C3 = job(C2, "remount"),
-    C4 = lists:foldl(fun walked_dir/2, C3, lists:sort(maps:keys(model_dirs(Ctx)))),
-    C5 = lists:foldl(fun listed/2, C4, lists:sort(maps:keys(model_dirs(Ctx)))),
-    lists:foldl(fun(Path, C) -> verify_walked(C, Path) end, C5, lists:sort(maps:keys(maps:get(files, C5)))).
-
-%% The directories of the model: each held one's path, the root among them.
-model_dirs(#{dirs := Dirs}) -> Dirs.
-
-walked_dir([], Ctx) ->
-    Ctx;
-walked_dir(Path, Ctx) ->
-    {Parent, Name} = split(Path),
-    #{dirs := #{Parent := Dir}} = Ctx,
-    {Q, C} = walk(Ctx, Dir, Name, dir),
-    add_dir(C, Path, Q).
+    C2 = job(mounted(C1), "remount"),
+    C3 = lists:foldl(fun listed/2, C2, lists:sort(sets:to_list(maps:get(dirs, C2)))),
+    lists:foldl(fun(Path, C) -> verify_walked(C, Path) end, C3, lists:sort(maps:keys(maps:get(files, C3)))).
 
 %% The directory's listing holds exactly the model's names, each of its kind.
 listed(Path, Ctx = #{dirs := Dirs, files := Files}) ->
-    {Entries, C} = list(Ctx, maps:get(Path, Dirs)),
-    Children = fun(Map, Kind) -> [{Name, Kind} || P <- maps:keys(Map), P =/= [], {Parent, Name} <- [split(P)],
-                                                Parent =:= Path] end,
-    Expected = lists:sort(Children(Dirs, dir) ++ Children(Files, file)),
+    {Entries, C} = in_dir(Ctx, Path, fun(C0, Dir) -> list(C0, Dir) end),
+    Children = fun(Paths, Kind) -> [{Name, Kind} || P <- Paths, P =/= [], {Parent, Name} <- [split(P)],
+                                                  Parent =:= Path] end,
+    Expected = lists:sort(Children(sets:to_list(Dirs), dir) ++ Children(maps:keys(Files), file)),
     case lists:sort([{Name, Kind} || {Name, Kind, _} <- Entries]) of
         Expected -> C;
         Got -> failed(C, {listing, join(Path), {missing, Expected -- Got}, {unexpected, Got -- Expected}})
@@ -808,11 +848,11 @@ finished(Ctx = #{pid := Pid}) ->
 
 join(Path) -> lists:join(<<"/">>, Path).
 
-manifest(Ctx = #{files := Files}) ->
-    Dirs = [[<<"d ">>, join(Path), $\n] || Path <- maps:keys(model_dirs(Ctx)), Path =/= []],
+manifest(#{files := Files, dirs := Dirs}) ->
+    DirLines = [[<<"d ">>, join(Path), $\n] || Path <- sets:to_list(Dirs), Path =/= []],
     Lines = [[<<"f ">>, integer_to_binary(model_size(Model)), $\s, hex(model_md5(Model)), $\s, join(Path), $\n]
              || Path := Model <- Files],
-    lists:sort([iolist_to_binary(Line) || Line <- Dirs ++ Lines]).
+    lists:sort([iolist_to_binary(Line) || Line <- DirLines ++ Lines]).
 
 hex(Bytes) -> binary:encode_hex(Bytes, lowercase).
 
