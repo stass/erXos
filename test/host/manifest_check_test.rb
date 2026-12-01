@@ -438,6 +438,17 @@ class ManifestCheckTest < Minitest::Test
                 usb_source + pcie_facet('pci', '@domain.pcie', name: 'pci_pcie').sub('@service.pci', '@service.log'))
   end
 
+  # The pci_bus facet's floor (docs/design-pcie.md, "The rows and the facets' limits"):
+  # a max_request below pci_bus_max_request_min drops the widest report, so the check
+  # refuses it, naming the facet and the floor, and admits the floor itself.
+  def test_a_pci_bus_facet_below_its_floor_is_refused
+    floor = @codec.constant('pci_bus_max_request_min')
+    row = /^(facet pci_bus\n(?:  .*\n)*?  max_request )\d+$/
+    usb_admit(usb_source.sub(row) { "#{Regexp.last_match(1)}#{floor}" })
+    usb_refused('facet.max_request', /facet pci_bus's max_request #{floor - 1} is below pci_bus's floor of #{floor}/,
+                changed(usb_source.sub(row) { "#{Regexp.last_match(1)}#{floor - 1}" }))
+  end
+
   def test_a_pci_bus_facet_of_another_grantee_is_refused
     usb_refused('facet.grantee', /only the domain pcie holds a pci_bus facet/, usb_source + pcie_facet('pci_bus', '@domain.network', name: 'pci_bus_network'))
   end

@@ -3892,6 +3892,21 @@ module Erx
                        .map { |holder, _rows| [grantee_kind('domain'), holder] }
         invalid('a configured domain holds a pci facet exactly when it holds a pci device', 'facet.grantee') unless
           grantees.call('pci').sort == holders.uniq.sort
+        check_pci_bus_floor(tables)
+      end
+
+      # The pci_bus facet's floor (docs/design-pcie.md, "The rows and the facets' limits"):
+      # erx_facet drops a call past max_request, so a facet below the widest report,
+      # pci_bus_max_request_min, drops the enumerator's report, which then never reports
+      # ready, and every holder of a pci device starts without it.
+      def check_pci_bus_floor(tables)
+        floor = @codec.constant('pci_bus_max_request_min')
+        facets_of(tables.fetch('facets'), 'pci_bus', tables).each do |row|
+          next if row.fetch('max_request') >= floor
+
+          invalid("facet #{row.fetch('name')}'s max_request #{row.fetch('max_request')} is below pci_bus's floor of #{floor}",
+                  'facet.max_request')
+        end
       end
 
       def pcie_bridge?(device)

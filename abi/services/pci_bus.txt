@@ -13,3 +13,12 @@ service pci_bus 16
   operation targets 1
   operation report 2
   operation firmware 3
+
+# The least max_request a pci_bus facet may name (docs/design-pcie.md, "The rows and the
+# facets' limits"): the widest report, pcie_bridges_max times pcie_functions_max records
+# at every field's widest value in a call envelope of 255-byte node names, rounded up to
+# a power of two. erx_facet drops a call past max_request, so a facet below it drops the
+# report and the enumerator never reports ready; the manifest check refuses one. A
+# Ruby model of the external term format would be a second encoder, so the figure is
+# written here and test/erlang/erx_pci_bus_facet_tests.erl proves the report fits it.
+limit pci_bus_max_request_min u32 131072

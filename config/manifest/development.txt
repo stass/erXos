@@ -446,10 +446,11 @@ service pci
 # set or reset per holder's change.
 #
 # The grants (docs/design-pcie.md, "Facets"): pci_bus, the system domain's device
-# service, to the PCIe domain alone, its max_request 131,072, over the widest report of 64
-# functions, 82,346 bytes with their virtio regions in a call envelope of local pids
-# (docs/design-virtio-pci.md, "Records and interfaces"), in_flight 1, the enumerator's
-# one call, and the share of one firmware request at its 1 s deadline per 10 s; pcie,
+# service, to the PCIe domain alone, its max_request the floor pci_bus_max_request_min
+# (abi/services/pci_bus.txt), which the widest report fits and the manifest check holds
+# it to, in_flight 1, the enumerator's one call, the share of one firmware request at its
+# 1 s deadline per 10 s, and max_heap_size 131,072 words, twice one request's frame and
+# its decoded report, which a copying collection doubles; pcie,
 # the PCIe domain's, to the system domain alone, max_request 1,024 over the widest set
 # of 678 bytes, in_flight 1, the device service's one call at a time.
 runtime_limits pcie
@@ -507,7 +508,7 @@ facet pci_bus
   in_flight 1
   reductions 5000000
   period_ns 10000000000
-  max_heap_size 65536
+  max_heap_size 131072
 facet pcie
   grantee system
   service @service.pcie
