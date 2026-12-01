@@ -39,7 +39,7 @@ run(Args, Ctx) -> run(Args, Ctx, <<"/media">>).
 run(Args, Ctx, Media) ->
     case options(Args) of
         {ok, _Mode, _Type, []} ->
-            erx_cmd:say(Ctx, <<"fsck: name a volume\n">>),
+            erx_cmd:diagnostic(Ctx, <<"fsck: name a volume">>),
             exited(?FSCK_FAILED);
         {ok, Mode, Type, Volumes} ->
             exited(lists:max([checked(Mode, Type, Volume, Ctx, Media) || Volume <- Volumes]));
