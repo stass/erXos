@@ -25,7 +25,8 @@
 %% a card-identification step of erx_blk_sd_card, which the SD table admits only if it lists
 %% the command, or asks for a read, a write or a status; only sd_read_command/4,
 %% sd_write_command/4 and sd_status_command/1 build CMD17 and CMD18, CMD24 and CMD25, and
-%% CMD13 as SEND_STATUS (ACMD13 is the table's), so one table and three builders decide every
+%% CMD13 as SEND_STATUS (ACMD13 is the table's), and sd_probe_timeout_plan/1 builds CMD13 as
+%% the board probe's read that gets no block, so one table and four builders decide every
 %% command that reaches the card. Each builder makes a plan (sd_plan/1, sd_read_plan/4,
 %% sd_write_plan/4, sd_status_plan/1), the one value sd_issue/2 issues and sd_feed/3 feeds a
 %% write's blocks from, so the bytes that reach `data` and the block count are the ones the
@@ -50,7 +51,8 @@
 
 -export([read_segments/4, write_segments/4, flush_segments/0, read/7, write/7, flush/3]).
 -export([sd_command/1, sd_read_command/4, sd_write_command/4, sd_status_command/1]).
--export([sd_plan/1, sd_read_plan/4, sd_write_plan/4, sd_status_plan/1, sd_shape/1]).
+-export([sd_plan/1, sd_read_plan/4, sd_write_plan/4, sd_status_plan/1, sd_probe_timeout_plan/1,
+         sd_shape/1]).
 -export([sd_issue/2, sd_feed/3]).
 -export([bot_cbw/2, bot_command/3, bot_data_out/3]).
 
@@ -333,6 +335,18 @@ sd_write_plan(_Sector, _Data, _Max, _Card) ->
 -spec sd_status_plan(erx_blk_sd_card:card()) -> {ok, sd_plan()}.
 sd_status_plan(#{rca := Rca}) ->
     {ok, sd_plan_of(13, Rca bsl 16, r1, none, none)}.
+
+%% The board probe's deliberate data timeout (docs/design-storage.md, "The board probe";
+%% erx_blk_sd_probe): CMD13 to the card's address, issued as a read of one block. CMD13 is
+%% an addressed command with no data (Physical Layer 4.7.4, p.103), so the card answers its
+%% status on the command line and sends nothing on DAT, while the controller, told that
+%% data is present and flows from the card (Host Controller 2.2.5, p.42, and 2.2.6, p.46),
+%% waits for a block until its data timeout counter runs out and raises Data Timeout Error,
+%% a read data timeout (2.2.19, p.84). The direction is read, so the controller never
+%% drives the data lines, and CMD13 changes no state of the card.
+-spec sd_probe_timeout_plan(erx_blk_sd_card:card()) -> {ok, sd_plan()}.
+sd_probe_timeout_plan(#{rca := Rca}) ->
+    {ok, sd_plan_of(13, Rca bsl 16, r1, {read, ?SD_BLOCK, 1}, none)}.
 
 %% What the device process waits for after the issue: the response it reads
 %% and the data phase, the block size and count.

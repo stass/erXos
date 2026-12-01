@@ -36,6 +36,21 @@ class ErxBlkSdTest < Minitest::Test
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
   FAULTS = [
+    # The board probe's deliberate data timeout issued as a write: the controller would
+    # drive the data lines after CMD13.
+    Fault.new(name: 'probe timeout plan writes', source: WRITE,
+              from: '{ok, sd_plan_of(13, Rca bsl 16, r1, {read, ?SD_BLOCK, 1}, none)}',
+              to: '{ok, sd_plan_of(13, Rca bsl 16, r1, {write, ?SD_BLOCK, 1}, none)}',
+              cases: 'erx_blk_sd_issue_tests'),
+    # The timeout clock off by the counter's law: 2^(12 + C) periods in place of 2^(13 + C).
+    Fault.new(name: 'timeout clock exponent one short', source: PROBE,
+              from: '(1 bsl (?TIMEOUT_BASE_EXPONENT + Counter)) * 1000000 div Us',
+              to: '(1 bsl (?TIMEOUT_BASE_EXPONENT - 1 + Counter)) * 1000000 div Us',
+              cases: 'erx_blk_sd_probe_tests'),
+    # The base clock from the slow divisor alone, which ignores the fast run's share.
+    Fault.new(name: 'base clock without the fast divisor', source: PROBE,
+              from: '(Ds - Df) * 1000000 div (Ts - Tf)', to: 'Ds * 1000000 div (Ts - Tf)',
+              cases: 'erx_blk_sd_probe_tests'),
     # The board probe's free range: the first entry's end in place of the furthest one's,
     # which would put the range inside the extended partition.
     Fault.new(name: 'free range after the first entry', source: PROBE,

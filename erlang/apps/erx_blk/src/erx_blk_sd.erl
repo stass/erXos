@@ -106,15 +106,13 @@ start_link(Spec) ->
 %% the application is permanent, so a raise here would end the boot.
 init(Spec) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
-        {ok, State} ->
-            #{addressing := Addressing, sectors := Sectors, cache := Cache} = State#state.card,
+        {ok, Started} ->
+            #{addressing := Addressing, sectors := Sectors, cache := Cache} = Started#state.card,
             log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, cache ~s",
-                [capacity_name(Addressing), Sectors, State#state.clock, Cache]),
-            ok = probe(fun() ->
-                               ok = erx_blk_sd_probe:registers(State#state.dev, started),
-                               _ = spawn(erx_blk_sd_probe, after_start, []),
-                               ok
-                       end),
+                [capacity_name(Addressing), Sectors, Started#state.clock, Cache]),
+            ok = probe(fun() -> erx_blk_sd_probe:registers(Started#state.dev, started) end),
+            State = probe_controller(Started),
+            ok = probe(fun() -> _ = spawn(erx_blk_sd_probe, after_start, []), ok end),
             {ok, State};
         {error, Reason} ->
             log("the SD card is not driven: ~0P", [Reason, ?DEPTH]),
@@ -171,6 +169,75 @@ probe(Step) ->
         false ->
             ok
     end.
+
+%% The board probe's steps that need the controller to themselves (erx_blk_sd_probe), run
+%% when the setting turns the probe on, at the end of the start and before any request can
+%% arrive, with the card selected in the transfer state. Each deliberate data timeout sets
+%% the counter, issues CMD13 as a read and times it to its end, then resets the data line,
+%% as Host Controller 3.10.1 (p.184) recovers a data line error, and asks the card's
+%% status with a plain CMD13. The slow read makes the same single-block reads at the
+%% identification clock and at the start's. Then the start's clock is set again, and with
+%% it the counter 0xE, whatever a step did: a step that raises is one line, and its lines
+%% are reset first.
+probe_controller(#state{clock = Hz} = S) ->
+    case erx_blk_sd_probe:enabled() of
+        true ->
+            Probed = try probe_steps(S)
+                     catch Class:_ ->
+                             log("the board probe's controller steps stopped: ~p", [Class]),
+                             %% S's handle predates the step's writes: 1 ms keeps them spaced.
+                             ok = timer:sleep(1),
+                             lists:foldl(fun reset_line/2, S, [reset_cmd, reset_data])
+                     end,
+            case clock(Probed, Hz) of
+                {ok, Restored} -> Restored;
+                {error, Reason} -> log("the board probe left the clock: ~0P", [Reason, ?DEPTH]), Probed
+            end;
+        false ->
+            S
+    end.
+
+reset_line(Line, S) ->
+    case reset(S, Line) of
+        {ok, Next} -> Next;
+        {error, Reason} -> log("the board probe's ~p: ~0P", [Line, Reason, ?DEPTH]), S
+    end.
+
+probe_steps(#state{base = Base, clock = Hz} = S) ->
+    {Timeouts, Timed} = lists:mapfoldl(fun deliberate_timeout/2, S, erx_blk_sd_probe:timeout_counters()),
+    ok = erx_blk_sd_probe:timeouts(Timeouts),
+    {ok, Slow} = clock(Timed, ?IDENTIFICATION_HZ),
+    {{SlowUs, SlowBytes}, SlowRead} = probe_reads(Slow),
+    {ok, Fast} = clock(SlowRead, Hz),
+    {{FastUs, FastBytes}, FastRead} = probe_reads(Fast),
+    {ok, SlowDivisor, _} = erx_blk_sd_host:divider(Base, ?IDENTIFICATION_HZ),
+    {ok, FastDivisor, _} = erx_blk_sd_host:divider(Base, Hz),
+    ok = erx_blk_sd_probe:slow_read(#{blocks => erx_blk_sd_probe:slow_blocks(), slow_divisor => SlowDivisor,
+                                      fast_divisor => FastDivisor, slow_us => SlowUs, fast_us => FastUs,
+                                      same => SlowBytes =:= FastBytes}),
+    FastRead.
+
+deliberate_timeout(Counter, #state{regs = Regs, card = Card} = S) ->
+    Set = S#state{regs = erx_blk_sd_regs:write_field(Regs, control1, timeout, Counter)},
+    {ok, Plan} = erx_blk_write:sd_probe_timeout_plan(Card),
+    Start = erlang:monotonic_time(microsecond),
+    {Event, Issued} = issue(Set, Plan),
+    Us = erlang:monotonic_time(microsecond) - Start,
+    {ok, Reset} = reset(Issued, reset_data),
+    {ok, Status} = erx_blk_write:sd_status_plan(Card),
+    {Answer, Checked} = issue(Reset, Status),
+    {{Counter, Event, Us, Answer}, Checked}.
+
+%% The slow read's run at the clock S is at: CMD17 for each of the card's first sectors, one
+%% after the other, timed whole; the bytes, to compare the two runs.
+probe_reads(#state{card = Card, max_sectors = Max} = S) ->
+    Start = erlang:monotonic_time(microsecond),
+    {Blocks, Read} = lists:mapfoldl(fun(Sector, Acc) ->
+                                            {ok, Plan} = erx_blk_write:sd_read_plan(Sector, 1, Max, Card),
+                                            {{data, _R1, Bytes}, Next} = issue(Acc, Plan),
+                                            {Bytes, Next}
+                                    end, S, lists:seq(0, erx_blk_sd_probe:slow_blocks() - 1)),
+    {{erlang:monotonic_time(microsecond) - Start, Blocks}, Read}.
 
 %% A card still programming holds DAT0 low, and the CMD0 ahead would end its programming;
 %% past 1 s the start goes on and says so.
@@ -270,11 +337,17 @@ line_reset(dat) -> reset_data.
 %% interrupt word, and its actions read the response at command complete, the block from
 %% `data` at buffer read ready and feed the plan's block at buffer write ready. Every
 %% event a word carries goes to the command whose issue preceded it; the issue clears
-%% what an earlier command left in `interrupt` (erx_blk_write:sd_issue/2).
-command(#state{regs = Regs} = S, Step) ->
+%% what an earlier command left in `interrupt` (erx_blk_write:sd_issue/2). issue/2 does the
+%% same for a plan another builder made, which the board probe's steps issue.
+command(S, Step) ->
+    case erx_blk_write:sd_plan(Step) of
+        {ok, Plan} -> issue(S, Plan);
+        {error, Reason} -> {{error, Reason}, S}
+    end.
+
+issue(#state{regs = Regs} = S, Plan) ->
     Deadline = now_ms() + ?STEP_MS,
     maybe
-        {ok, Plan} ?= erx_blk_write:sd_plan(Step),
         {ok, Issued} ?= erx_blk_write:sd_issue(Regs, Plan),
         Shape = erx_blk_write:sd_shape(Plan),
         await(S#state{regs = Issued}, {Plan, Shape}, erx_blk_sd_host:command(Shape), #{}, Deadline)

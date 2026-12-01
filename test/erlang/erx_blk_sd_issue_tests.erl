@@ -144,3 +144,16 @@ fed(Plan, Regs) ->
     Runs = runs(erx_device:calls()),
     ?assertEqual(Count, length(Runs)),
     iolist_to_binary(Runs).
+
+%% The board probe's deliberate data timeout (erx_blk_write:sd_probe_timeout_plan/1): CMD13
+%% to the card's address with data present (0x20), block count enabled (0x02) and the
+%% direction read (0x10), one block of 512, and an R1 with its CRC and index checks (0x1A);
+%% the controller waits for a block from the card and never drives the data lines, so the
+%% plan cannot write the card.
+probe_timeout_plan_test() ->
+    {ok, Plan} = ?W:sd_probe_timeout_plan(?CARD),
+    ?assertEqual(#{response => r1, data => {read, 512, 1}}, ?W:sd_shape(Plan)),
+    {{ok, _Regs}, Calls} = issue(Plan, #{present => [0]}),
+    ?assertMatch([{read, present}, {write, interrupt, _}, {write, blksizecnt, (1 bsl 16) bor 512},
+                  {write, arg, 16#12340000}, {command, ((((13 bsl 8) bor 16#3A) bsl 16) bor 16#12)}],
+                 ops(Calls)).

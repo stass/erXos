@@ -54,3 +54,18 @@ data_timeout_test() ->
                  erx_blk_sd_probe:data_timeout(#{timeout_clk => 50, timeout_clk_unit => 0})),
     ?assertEqual({error, no_timeout_clock},
                  erx_blk_sd_probe:data_timeout(#{timeout_clk => 0, timeout_clk_unit => 1})).
+
+%% A 50 kHz timeout clock: counter 0 times out after 2^13 periods, 163,840 us, and each
+%% further counter value doubles the time.
+timeout_clock_test_() ->
+    [?_assertEqual(50000, erx_blk_sd_probe:timeout_clock_hz(C, 163840 bsl C)) || C <- [0, 1, 2]].
+
+%% A 100 MHz base clock and the divisors 250 (400 kHz) and 4 (25 MHz): 32 reads of 1,138
+%% clocks each take 32 x 1,138 x (250 - 4) / 100 us longer at the slow clock, whatever the
+%% fixed time both runs share; the same difference doubled is a 50 MHz base clock.
+base_clock_test_() ->
+    Run = #{blocks => 32, slow_divisor => 250, fast_divisor => 4, fast_us => 7000},
+    Delta = 32 * 1138 * 246 div 100,
+    [?_assertEqual({ok, 100000401}, erx_blk_sd_probe:base_clock_hz(Run#{slow_us => 7000 + Delta})),
+     ?_assertEqual({ok, 50000200}, erx_blk_sd_probe:base_clock_hz(Run#{slow_us => 7000 + 2 * Delta})),
+     ?_assertEqual({error, not_slower}, erx_blk_sd_probe:base_clock_hz(Run#{slow_us => 7000}))].
