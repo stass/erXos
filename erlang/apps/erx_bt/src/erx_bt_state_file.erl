@@ -65,7 +65,7 @@ get(Dir) ->
             Highest = lists:max([0 | [N || {_, N} <- Named]]),
             case [N || {state, N} <- Named] of
                 [] -> {ok, Highest, none};
-                Kept -> newest(filename:join(Dir, name(state, lists:max(Kept))), Highest)
+                Kept -> newest(filename:join(Dir, name(lists:max(Kept))), Highest)
             end;
         {error, _} ->
             {error, unavailable}
@@ -93,7 +93,7 @@ newest(Path, Highest) ->
 -spec put(file:name_all(), pos_integer(), binary()) -> ok | {error, unavailable}.
 put(Dir, Generation, Blob) ->
     maybe
-        ok ?= erx_private_file:install(filename:join(Dir, name(state, Generation)), ?NEW_SUFFIX, Blob),
+        ok ?= erx_private_file:install(filename:join(Dir, name(Generation)), ?NEW_SUFFIX, Blob),
         delete_below(Dir, Generation)
     else
         {error, _} -> {error, unavailable}
@@ -129,5 +129,4 @@ suffix("", N) -> {state, N};
 suffix(?NEW_SUFFIX, N) -> {new, N};
 suffix(_Suffix, _N) -> other.
 
-name(state, N) -> "bonds." ++ integer_to_list(N);
-name(new, N) -> name(state, N) ++ ?NEW_SUFFIX.
+name(N) -> "bonds." ++ integer_to_list(N).

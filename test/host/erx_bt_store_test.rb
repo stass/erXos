@@ -94,8 +94,8 @@ class ErxBtStoreTest < Minitest::Test
              catching_case: 'kept_bonds_resolve_after_an_unconfirmed_put_test'),
     Seed.new(fault: 'the development file read at its lowest generation, so a late put wins',
              module_path: STATE_FILE,
-             anchor: 'newest(filename:join(Dir, name(state, lists:max(Kept))), Highest)',
-             replacement: 'newest(filename:join(Dir, name(state, lists:min(Kept))), Highest)',
+             anchor: 'newest(filename:join(Dir, name(lists:max(Kept))), Highest)',
+             replacement: 'newest(filename:join(Dir, name(lists:min(Kept))), Highest)',
              catching_case: 'late_put_never_brings_back_a_forgotten_bond_test_'),
     Seed.new(fault: 'an unconfirmed put not counted, so the next put reuses its generation',
              module_path: STORE,
@@ -109,10 +109,10 @@ class ErxBtStoreTest < Minitest::Test
              catching_case: 'state_file_test'),
     Seed.new(fault: 'the lower generations deleted before the install, so a deletion may reach the medium before the rename',
              module_path: STATE_FILE,
-             anchor: "        ok ?= erx_private_file:install(filename:join(Dir, name(state, Generation)), ?NEW_SUFFIX, Blob),\n" \
+             anchor: "        ok ?= erx_private_file:install(filename:join(Dir, name(Generation)), ?NEW_SUFFIX, Blob),\n" \
                      "        delete_below(Dir, Generation)\n",
              replacement: "        ok ?= delete_below(Dir, Generation),\n" \
-                          "        erx_private_file:install(filename:join(Dir, name(state, Generation)), ?NEW_SUFFIX, Blob)\n",
+                          "        erx_private_file:install(filename:join(Dir, name(Generation)), ?NEW_SUFFIX, Blob)\n",
              catching_case: 'state_file_syncs_directory_after_rename_test'),
     Seed.new(fault: 'the directory not synced after the rename, so a deletion may reach the medium before it',
              module_path: PRIVATE_FILE,
