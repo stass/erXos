@@ -56,10 +56,10 @@
 -define(ANSWER_DEADLINE_MS, 5000).
 -define(U64_MAX, 16#ffffffffffffffff).
 
-%% dev, irq, queue, screen and info are fixed once init/1 returns; geometry and resource are
+%% dev, transport, irq, queue, screen and info are fixed once init/1 returns; geometry and resource are
 %% the core's ready(); tag is the next request's tag and fence the next frame's fence_id.
 %% info, geometry and resource stay undefined until the bring-up has set the screen.
--record(state, {dev, irq, queue, screen, info :: erx_display:info() | undefined,
+-record(state, {dev, transport, irq, queue, screen, info :: erx_display:info() | undefined,
                 geometry :: erx_virtio_gpu_core:geometry() | undefined,
                 resource :: pos_integer() | undefined,
                 tag = 0 :: 0..?U64_MAX, fence = 1 :: 0..?U64_MAX}).
@@ -93,13 +93,14 @@ init(Spec) ->
 start_device(Spec) ->
     maybe
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
-        ok ?= erx_virtio:identify(fun(Register) -> erx_device:read(Dev, Register) end, ?ERX_VIRTIO_ID_GPU),
+        {ok, Transport} ?= erx_virtio:identify(Spec, fun(Register) -> erx_device:read(Dev, Register) end,
+                                               ?ERX_VIRTIO_ID_GPU),
         {ok, Queue} ?= erx_step:step(queue_create,
                                      erx_device:queue_create(Dev, ?QUEUE, ?QUEUE_SIZE,
                                                              erx_virtio_gpu_core:buffer_size())),
         {ok, _Features} ?= erx_step:step(negotiate, erx_device:negotiate(Dev, ?WANTED)),
         {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
-        State0 = #state{dev = Dev, irq = Irq, queue = Queue},
+        State0 = #state{dev = Dev, transport = Transport, irq = Irq, queue = Queue},
         {Setup, [Action]} = erx_virtio_gpu_core:setup_start(?ERX_MEM_CONTIGUOUS_MAX),
         {ok, Ready, State1} ?= setup(Action, Setup, State0),
         screen(Ready, State1)
@@ -220,9 +221,9 @@ await(Deadline, State = #state{dev = Dev}) ->
 
 %% Acknowledge the device's interrupt, then answer the line, before draining, so an answer
 %% that lands after the drain fires the line again; then every completion until none is left.
-acknowledge_and_drain(#state{dev = Dev, irq = Irq, queue = Queue}) ->
-    Status = erx_device:read(Dev, interrupt_status),
-    ok = erx_device:write(Dev, interrupt_ack, Status band 3),
+acknowledge_and_drain(#state{dev = Dev, transport = Transport, irq = Irq, queue = Queue}) ->
+    _ = erx_virtio:interrupt(Transport, fun(Register) -> erx_device:read(Dev, Register) end,
+                             fun(Register, Value) -> erx_device:write(Dev, Register, Value) end),
     ok = erx_irq_line:ack(Irq),
     drain(Dev, Queue, []).
 

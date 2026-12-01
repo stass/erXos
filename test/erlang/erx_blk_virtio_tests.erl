@@ -21,6 +21,9 @@
 -define(CALL_MS, 5000).
 %% A 32 KiB run, the played device's whole capacity (its capacity_low).
 -define(RUN_SECTORS, 64).
+%% The place of the PCIe function the PCI case plays, and the features the driver asks for.
+-define(PLACE, {0, 0, 3, 0}).
+-define(WANTED, (1 bsl ?ERX_VIRTIO_BLK_F_FLUSH)).
 
 %% A device that takes every request and completes none: the request is answered
 %% answer_bound once the answer bound after its acceptance passes, not its worst case
@@ -153,16 +156,67 @@ a_32_kib_read_is_one_request_test_() ->
         stop(Pid, Player)
     end}.
 
+%% Over a PCIe function (docs/design-virtio-pci.md, "The drivers"): the function is opened
+%% before the device, the negotiation pauses at reset, the function masters only then and
+%% the negotiation continues; the interrupt status is the ISR's, and info answers the
+%% transport and the function's place.
+a_pci_function_is_opened_mastered_and_served_test_() ->
+    {timeout, 10, fun() ->
+        Test = self(),
+        Facet = spawn_link(fun() -> pci_facet(Test) end),
+        persistent_term:put({erx, pci}, Facet),
+        try
+            {Pid, Player} = start(reading, #{stand_in => pci, place => ?PLACE}),
+            {ok, Info} = gen_server:call(Pid, info, ?CALL_MS),
+            ?assertEqual([{pci, {open, ?PLACE}}, {negotiate, ?WANTED}, {pci, {master, ?PLACE}},
+                          {negotiate, continue}], events()),
+            ?assertMatch(#{transport := virtio_pci, detail := #{place := ?PLACE}}, Info),
+            ?assertMatch({ok, <<_:?ERX_VIRTIO_BLK_SECTOR_SIZE/binary>>}, read(Pid, 0, 1)),
+            ?assertEqual(isr_status, last_status_read(Player)),
+            stop(Pid, Player)
+        after
+            persistent_term:erase({erx, pci}),
+            unlink(Facet),
+            exit(Facet, kill)
+        end
+    end}.
+
+%% The pci facet the PCI case plays: every request is told to the test, then answered ok.
+%% The played device tells the test each negotiation the same way, so the test's mailbox
+%% holds the driver's calls of both in the order it made them.
+pci_facet(Test) ->
+    receive
+        {'$gen_call', From, Request} ->
+            Test ! {event, {pci, Request}},
+            gen_server:reply(From, ok),
+            pci_facet(Test)
+    end.
+
+events() ->
+    receive {event, Event} -> [Event | events()] after 0 -> [] end.
+
+last_status_read(Player) ->
+    Player ! {status_read, self()},
+    receive {status_read, Register} -> Register after ?CALL_MS -> timeout end.
+
 %% The device process over a played device whose posts answer as Mode says, after any a
 %% failed case left registered, so each case runs on its own.
-start(Mode) ->
+start(Mode) -> start(Mode, #{stand_in => mmio}).
+
+start(Mode, Spec) ->
     process_flag(trap_exit, true),
     case whereis(erx_blk) of
         undefined -> ok;
         Left -> Ref = monitor(process, Left), exit(Left, kill), receive {'DOWN', Ref, _, _, _} -> ok end
     end,
-    Player = spawn_link(fun() -> case Mode of reading -> reader([], 0, 0); _ -> player(Mode, []) end end),
-    {ok, Pid} = erx_blk_virtio:start_link(#{stand_in => Player, memory => {object, 0, 1 bsl 20}}),
+    Transport = maps:get(stand_in, Spec),
+    Test = self(),
+    Player = spawn_link(fun() ->
+                                put(transport, Transport),
+                                put(test, Test),
+                                case Mode of reading -> reader([], 0, 0); _ -> player(Mode, []) end
+                        end),
+    {ok, Pid} = erx_blk_virtio:start_link(Spec#{stand_in => Player, memory => {object, 0, 1 bsl 20}}),
     {Pid, Player}.
 
 stop(Pid, Player) ->
@@ -206,6 +260,9 @@ reader(Pending, Requests, Descriptors) ->
         {posted, Asker} ->
             Asker ! {posted, #{requests => Requests, descriptors => Descriptors}},
             reader(Pending, Requests, Descriptors);
+        {status_read, Asker} ->
+            Asker ! {status_read, get(status_read)},
+            reader(Pending, Requests, Descriptors);
         {erx_device, Driver, {post, _Queue, Tag, Segments}} ->
             Driver ! {erx_device, ok},
             Driver ! {erx_irq, {stand_in, self()}, 0},
@@ -224,7 +281,9 @@ answer(_Mode, {read, magic}) -> ?ERX_VIRTIO_MMIO_MAGIC;
 answer(_Mode, {read, version}) -> ?ERX_VIRTIO_MMIO_VERSION;
 answer(_Mode, {read, device_id}) -> ?ERX_VIRTIO_ID_BLOCK;
 answer(_Mode, {read, capacity_low}) -> ?RUN_SECTORS;
-answer(_Mode, {read, interrupt_status}) -> 1;
+answer(_Mode, {read, Status}) when Status =:= interrupt_status; Status =:= isr_status ->
+    put(status_read, Status),
+    1;
 answer(_Mode, {read, _Register}) -> 0;
 answer(_Mode, {write, _Register, _Value}) -> ok;
 answer(_Mode, {ack, _Line}) -> ok;
@@ -232,8 +291,23 @@ answer(_Mode, {ack, _Line}) -> ok;
 %% request's header, sectors and status byte. Any other geometry is refused, so the start fails.
 answer(_Mode, {queue_create, _Queue, 16, BufferSize}) when BufferSize =:= 16 + 64 * 512 + 1 -> {ok, queue};
 answer(_Mode, {queue_create, _Queue, _Size, _BufferSize}) -> {error, einval};
-answer(_Mode, {negotiate, Wanted}) -> {ok, Wanted};
+%% A PCIe function's negotiation pauses at reset and continues with the features asked
+%% first, and tells the test of each call.
+answer(_Mode, {negotiate, Wanted}) when is_integer(Wanted) ->
+    put(wanted, Wanted),
+    answer_negotiate(get(transport), Wanted);
+answer(_Mode, {negotiate, continue}) ->
+    answer_negotiate(get(transport), continue);
 answer(full, {post, _Queue, _Tag, _Segments}) -> {error, full}.
+
+answer_negotiate(mmio, Wanted) ->
+    {ok, Wanted};
+answer_negotiate(pci, Call) ->
+    get(test) ! {event, {negotiate, Call}},
+    case Call of
+        continue -> {ok, get(wanted)};
+        _Number -> reset
+    end.
 
 now_ms() ->
     erlang:monotonic_time(millisecond).

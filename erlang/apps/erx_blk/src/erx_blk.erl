@@ -50,7 +50,7 @@
 %% their own (erx_blk_usb).
 -type medium() :: current | reference().
 -type reason() :: bad_count | out_of_range | erofs | busy | no_device | no_flush | {device, term()}.
--type info() :: #{transport := virtio_mmio | sdhci | usb_bot, capacity := non_neg_integer(),
+-type info() :: #{transport := virtio_mmio | virtio_pci | sdhci | usb_bot, capacity := non_neg_integer(),
                   max_sectors := pos_integer(), flush := boolean(), detail := map()}.
 
 %% The transport table: a block record's CMSIS-SVD peripheral and the device process that
@@ -58,6 +58,7 @@
 -spec transports() -> [{atom(), {ok, module()} | {error, term()}}].
 transports() ->
     [{virtio_blk, {ok, erx_blk_virtio}},
+     {virtio_pci_blk, {ok, erx_blk_virtio}},
      {sdhci, {ok, erx_blk_sd}}].
 
 %% The device process for the domain's block record, or ignore when the domain has none it

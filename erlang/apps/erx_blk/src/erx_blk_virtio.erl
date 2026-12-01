@@ -1,17 +1,20 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
-%% The block driver's virtio-mmio transport (docs/design-storage.md, "The block driver"):
-%% the device process erx_blk starts for a block record whose peripheral is virtio_blk,
+%% The block driver's virtio transport (docs/design-storage.md, "The block driver"): the
+%% device process erx_blk starts for a block record whose peripheral is virtio_blk, a
+%% virtio-mmio transport, or virtio_pci_blk, a PCIe function (docs/design-virtio-pci.md),
 %% registered as erx_blk, under erx_blk_sup in the storage domain, over erx_device
 %% (docs/design-runtime.md, "The device NIF"). It owns the device's one request queue,
 %% posts each read, write and flush as one request through erx_blk_write, and answers its
 %% caller when the device completes it, on the line's interrupt.
 %%
 %% Its start and every restart run one sequence, so a restarted process finds the device as
-%% its predecessor left it and resets it: erx_device:open/1 on the record, the transport's
-%% magic, version and device id, queue_create/4, negotiate/2, which resets the device and
-%% returns every buffer it held, erx_irq_line:attach/2, and the capacity from the
+%% its predecessor left it and resets it: a PCIe function's open (erx_pci:open/1), which
+%% lowers its bus mastering, erx_device:open/1 on the record, the transport
+%% (erx_virtio:identify/3), queue_create/4, the negotiation (erx_virtio:negotiate/4), which
+%% resets the device, returns every buffer it held and has a PCIe function master the bus
+%% only after its reset, erx_irq_line:attach/2, and the capacity from the
 %% configuration space.
 %% The start requires VIRTIO_BLK_F_FLUSH of the device, since flush has nothing to post on a
 %% device without it. A transport with no device behind it gives no line and no process; a
@@ -70,11 +73,12 @@
 
 -type ms() :: integer().
 
-%% dev, irq, queue, capacity and features are fixed once init/1 returns; core holds every
-%% request and the medium reference (erx_blk_virtio_core); timer is the one wake-up, at the
-%% core's earliest deadline, or none.
--record(state, {dev, irq, queue, capacity :: non_neg_integer(), features :: non_neg_integer(),
-                max_sectors :: pos_integer(),
+%% dev, transport, irq, queue, capacity, max_sectors and detail, what info answers of the
+%% transport and the features, are fixed once init/1 returns; core holds every request and
+%% the medium reference (erx_blk_virtio_core); timer is the one wake-up, at the core's
+%% earliest deadline, or none.
+-record(state, {dev, transport :: erx_virtio:transport(), irq, queue, capacity :: non_neg_integer(),
+                max_sectors :: pos_integer(), detail :: map(),
                 core :: erx_blk_virtio_core:core(),
                 timer = none :: {ms(), reference()} | none}).
 
@@ -91,7 +95,7 @@ start_link(Spec) ->
 init(Spec) ->
     case try start_device(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, State} ->
-            log("virtio-mmio version ~b, capacity ~b sectors", [?ERX_VIRTIO_MMIO_VERSION, State#state.capacity]),
+            log("~s, capacity ~b sectors", [erx_virtio:name(State#state.transport), State#state.capacity]),
             {ok, State};
         {error, no_device} ->
             ignore;
@@ -100,27 +104,31 @@ init(Spec) ->
             ignore
     end.
 
-%% Open, identify, queue_create, negotiate, attach and capacity, in that order; each
-%% step's refusal is the sequence's error and stops it.
+%% The function's pci open, the device's open, identify, queue_create, negotiate, attach
+%% and capacity, in that order; each step's refusal is the sequence's error and stops it.
 start_device(Spec) ->
     maybe
+        ok ?= erx_step:step(pci_open, erx_pci:open(Spec)),
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
-        ok ?= erx_virtio:identify(fun(Register) -> erx_device:read(Dev, Register) end, ?ERX_VIRTIO_ID_BLOCK),
+        {ok, Transport} ?= erx_virtio:identify(Spec, fun(Register) -> erx_device:read(Dev, Register) end,
+                                               ?ERX_VIRTIO_ID_BLOCK),
         {ok, Max} ?= erx_step:step(dma_memory, limit(Spec)),
         {ok, Queue} ?= erx_step:step(queue_create,
                                      erx_device:queue_create(Dev, ?QUEUE, erx_blk_request:queue_size(),
                                                              erx_blk_request:buffer_size(Max))),
-        {ok, Features} ?= erx_step:step(negotiate, negotiate(Dev)),
+        {ok, Features} ?= erx_step:step(negotiate, negotiate(Transport, Dev, Spec)),
         {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         {ok, Capacity} ?= capacity(Dev, ?GENERATION_TRIES),
-        {ok, #state{dev = Dev, irq = Irq, queue = Queue, capacity = Capacity, features = Features,
-                    max_sectors = Max, core = erx_blk_virtio_core:new(make_ref())}}
+        {ok, #state{dev = Dev, transport = Transport, irq = Irq, queue = Queue, capacity = Capacity,
+                    max_sectors = Max, detail = (detail(Transport, Spec))#{features => Features},
+                    core = erx_blk_virtio_core:new(make_ref())}}
     end.
 
 %% The device's reset and features, at the start. The NIF accepts of WANTED only what the
 %% device offers, so a device that does not offer FLUSH is refused here.
-negotiate(Dev) ->
-    case erx_device:negotiate(Dev, ?WANTED) of
+negotiate(Transport, Dev, Spec) ->
+    Negotiate = fun(Wanted) -> erx_device:negotiate(Dev, Wanted) end,
+    case erx_virtio:negotiate(Transport, Negotiate, Spec, ?WANTED) of
         {ok, Features} when Features band ?WANTED =:= ?WANTED -> {ok, Features};
         {ok, _Features} -> {error, no_flush};
         Refused -> Refused
@@ -139,14 +147,20 @@ capacity(Dev, Tries) ->
         _Changed -> capacity(Dev, Tries - 1)
     end.
 
+%% What info answers of the transport beside the features: virtio-mmio's version, or the
+%% place of the PCIe function.
+detail(virtio_mmio, _Spec) -> #{version => ?ERX_VIRTIO_MMIO_VERSION};
+detail(virtio_pci, #{place := Place}) -> #{place => Place}.
+
 %% A medium is current or a reference this process made; anything else is outside the
 %% contract.
 -define(IS_MEDIUM(M), (M =:= current orelse is_reference(M))).
 
-handle_call(info, _From, State = #state{capacity = Capacity, features = Features, max_sectors = Max}) ->
-    {reply, {ok, #{transport => virtio_mmio, capacity => Capacity, max_sectors => Max,
+handle_call(info, _From, State = #state{transport = Transport, capacity = Capacity, max_sectors = Max,
+                                        detail = Detail}) ->
+    {reply, {ok, #{transport => Transport, capacity => Capacity, max_sectors => Max,
                    flush => true,
-                   detail => #{version => ?ERX_VIRTIO_MMIO_VERSION, features => Features}}}, State};
+                   detail => Detail}}, State};
 handle_call({read, Medium, Sector, Count, Stamp}, From, State) when ?IS_MEDIUM(Medium), is_integer(Stamp) ->
     call(From, Medium, {read, Sector, Count}, Stamp, State);
 handle_call({write, Medium, Sector, Data, Stamp}, From, State) when ?IS_MEDIUM(Medium), is_integer(Stamp) ->
@@ -170,9 +184,9 @@ handle_cast(_Other, State) ->
 %% the same reason, and hand the core whatever the device returned. A delivery may be
 %% spurious, which drains nothing. The core decides the deadlines due now first, so a
 %% completion that arrives after its request's answer bound answers nothing.
-handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, queue = Queue}) ->
-    Status = erx_device:read(Dev, interrupt_status),
-    ok = erx_device:write(Dev, interrupt_ack, Status band 3),
+handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, transport = Transport, queue = Queue}) ->
+    _ = erx_virtio:interrupt(Transport, fun(Register) -> erx_device:read(Dev, Register) end,
+                             fun(Register, Value) -> erx_device:write(Dev, Register, Value) end),
     ok = erx_irq_line:ack(State#state.irq),
     run(drain(Dev, Queue, []), now_ms(), State);
 %% The timer is a hint to look at the clock, never an event in itself: whatever timer sent

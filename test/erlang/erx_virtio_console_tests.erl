@@ -13,12 +13,12 @@
 
 -define(MARKER, <<"MARKER-KEY-0123456789">>).
 
-%% The driver's #state{} is private to it, so this tuple spells its layout: dev, irq, rx,
-%% tx, owner and a core holding a write of the marker. A field added to the record makes
-%% the state view answer hidden, which the second case notices.
+%% The driver's #state{} is private to it, so this tuple spells its layout: dev, transport,
+%% irq, rx, tx, owner and a core holding a write of the marker. A field added to the record
+%% makes the state view answer hidden, which the second case notices.
 state() ->
     {_Done, Core} = erx_virtio_console_core:write(make_ref(), ?MARKER, erx_virtio_console_core:new(16, 4096)),
-    {state, 1, irq, 2, 3, self(), Core}.
+    {state, 1, virtio_mmio, irq, 2, 3, self(), Core}.
 
 status(Message) ->
     erx_virtio_console:format_status(
@@ -38,7 +38,7 @@ format_status_shows_no_byte_of_the_traffic_test() ->
 format_status_keeps_the_state_and_the_writes_length_test() ->
     Size = byte_size(?MARKER),
     #{state := State, message := Message} = status({erx_console_output, make_ref(), ?MARKER}),
-    ?assertMatch({state, 1, irq, 2, 3, _, redacted}, State),
+    ?assertMatch({state, 1, virtio_mmio, irq, 2, 3, _, redacted}, State),
     ?assertMatch({erx_console_output, _, {bytes, Size}}, Message).
 
 %% The views are total: a write of an iolist and a state of another shape are hidden, not

@@ -262,9 +262,9 @@ interrupt: it asks the PCIe domain to open the function, identifies
 the device, lets the negotiation pause after the reset while bus
 mastering is raised, and reads the interrupt status, each through
 `erx_virtio` or `erx_pci`, which answer for either transport.
-This is **Designed**
-([design-virtio-pci.md](../design-virtio-pci.md)); the code below is
-the virtio-mmio driver as it is **Built**.
+The drivers' calls and the NIF's side are **Built**; the images that
+give the devices as PCI functions, and the bring-up after the start,
+are **Designed** ([design-virtio-pci.md](../design-virtio-pci.md)).
 
 ### 15.3.1 A driver, start to finish
 
@@ -274,18 +274,19 @@ Its `start_device/1` brings the device up:
 ```erlang
 start_device(Spec) ->
     maybe
+        ok ?= step(pci_open, erx_pci:open(Spec)),
         {ok, Dev} ?= step(open, erx_device:open(Spec)),
-        ok ?= erx_virtio:identify(fun(Register) -> erx_device:read(Dev, Register) end,
-                                  ?ERX_VIRTIO_ID_BLOCK),
+        {ok, Transport} ?= erx_virtio:identify(Spec, fun(Register) -> erx_device:read(Dev, Register) end,
+                                               ?ERX_VIRTIO_ID_BLOCK),
         {ok, Max} ?= step(dma_memory, limit(Spec)),
         {ok, Queue} ?= step(queue_create,
                             erx_device:queue_create(Dev, ?QUEUE, erx_blk_request:queue_size(),
                                                     erx_blk_request:buffer_size(Max))),
-        {ok, Features} ?= step(negotiate, negotiate(Dev)),
+        {ok, Features} ?= step(negotiate, negotiate(Transport, Dev, Spec)),
         {ok, Irq} ?= step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         {ok, Capacity} ?= capacity(Dev, ?GENERATION_TRIES),
-        {ok, #state{dev = Dev, irq = Irq, queue = Queue, capacity = Capacity, features = Features,
-                    max_sectors = Max}}
+        {ok, #state{dev = Dev, transport = Transport, irq = Irq, queue = Queue, capacity = Capacity,
+                    max_sectors = Max, ...}}
     end.
 ```
 
@@ -338,9 +339,9 @@ interrupt then arrives as an ordinary Erlang message. The virtio block
 driver's handler:
 
 ```erlang
-handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev}) ->
-    Status = erx_device:read(Dev, interrupt_status),
-    ok = erx_device:write(Dev, interrupt_ack, Status band 3),
+handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, transport = Transport}) ->
+    _ = erx_virtio:interrupt(Transport, fun(Register) -> erx_device:read(Dev, Register) end,
+                             fun(Register, Value) -> erx_device:write(Dev, Register, Value) end),
     ok = erx_irq_line:ack(State#state.irq),
     drain(State);
 ```

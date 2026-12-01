@@ -57,7 +57,8 @@ report shows no byte of the controller's traffic (format_status/1).
 %% emergency write.
 -define(WANTED, 0).
 
--record(state, {dev :: erx_device:device(), irq :: erx_irq_line:handle(),
+-record(state, {dev :: erx_device:device(), transport :: erx_virtio:transport(),
+                irq :: erx_irq_line:handle(),
                 rx :: erx_device:queue(), tx :: erx_device:queue(),
                 owner :: pid(), core :: erx_virtio_console_core:state()}).
 
@@ -81,19 +82,21 @@ init({#{path := Path} = Spec, Owner}) ->
             {stop, {not_driven, Reason}}
     end.
 
-%% Open, identify, the two queues, negotiate, attach and the receive posts, in that order;
-%% each step's refusal is the sequence's error and stops it.
+%% The function's pci open, open, identify, the two queues, negotiate, attach and the
+%% receive posts, in that order; each step's refusal is the sequence's error and stops it.
 start_device(Spec, Owner) ->
     maybe
+        ok ?= erx_step:step(pci_open, erx_pci:open(Spec)),
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
-        ok ?= erx_virtio:identify(fun(Register) -> erx_device:read(Dev, Register) end, ?ERX_VIRTIO_ID_CONSOLE),
+        {ok, Transport} ?= erx_virtio:identify(Spec, fun(Register) -> erx_device:read(Dev, Register) end,
+                                               ?ERX_VIRTIO_ID_CONSOLE),
         {ok, Rx} ?= erx_step:step(queue_create,
                                   erx_device:queue_create(Dev, ?RX, ?QUEUE_SIZE, ?BUFFER)),
         {ok, Tx} ?= erx_step:step(queue_create,
                                   erx_device:queue_create(Dev, ?TX, ?QUEUE_SIZE, ?BUFFER)),
-        {ok, _Features} ?= erx_step:step(negotiate, erx_device:negotiate(Dev, ?WANTED)),
+        {ok, _Features} ?= erx_step:step(negotiate, negotiate(Transport, Dev, Spec)),
         {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
-        State = #state{dev = Dev, irq = Irq, rx = Rx, tx = Tx, owner = Owner,
+        State = #state{dev = Dev, transport = Transport, irq = Irq, rx = Rx, tx = Tx, owner = Owner,
                        core = erx_virtio_console_core:new(?QUEUE_SIZE, ?BUFFER)},
         ok ?= try lists:foreach(fun(Tag) -> post_receive(State, Tag) end, lists:seq(0, ?QUEUE_SIZE - 1))
               catch throw:{device, Reason} -> {error, {post, Reason}}
@@ -128,9 +131,9 @@ event({erx_console_output, From, Bytes}, State = #state{core = Core}) ->
 %% drain, so a buffer the device returns after the drain fires the line again. The
 %% transmit queue is reclaimed first, so the owner's write is answered whatever the
 %% device sends, then one batch of input is taken.
-event({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, irq = Irq}) ->
-    Status = erx_device:read(Dev, interrupt_status),
-    ok = erx_device:write(Dev, interrupt_ack, Status band 3),
+event({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, transport = Transport, irq = Irq}) ->
+    _ = erx_virtio:interrupt(Transport, fun(Register) -> erx_device:read(Dev, Register) end,
+                             fun(Register, Value) -> erx_device:write(Dev, Register, Value) end),
     ok = erx_irq_line:ack(Irq),
     take_input(send(take_returned(State)));
 %% The rest of the device's input, after a batch that did not empty the receive queue.
@@ -212,10 +215,15 @@ message({erx_console_output, From, Bytes}) when is_binary(Bytes) ->
 message(_Message) ->
     hidden.
 
+%% The device's negotiation, through the transport's steps.
+negotiate(Transport, Dev, Spec) ->
+    erx_virtio:negotiate(Transport, fun(Wanted) -> erx_device:negotiate(Dev, Wanted) end, Spec, ?WANTED).
+
 %% One line of the kernel log. The path is the record's, a device-tree node path the record
 %% reader holds to the characters a device tree allows; every other value is an atom of
-%% this driver's, erx_virtio's or erx_device's, or an integer read from the transport's
-%% identification registers, never bytes the device wrote to memory.
+%% this driver's, erx_virtio's or erx_device's, an integer read from the transport's
+%% identification registers, or a pci facet's refusal (erx_pci), never bytes the device
+%% wrote to memory; ~0p escapes whatever control characters a term holds.
 log(Path, Format, Arguments) ->
     _ = erx_log:debug(["erx_virtio_console: ", Path, " ", io_lib:format(Format, Arguments)]),
     ok.

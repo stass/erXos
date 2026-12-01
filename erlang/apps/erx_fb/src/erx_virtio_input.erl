@@ -60,8 +60,9 @@ the device supplies reaches the router or the log.
 %% holding still.
 -define(GENERATION_TRIES, 4).
 
-%% dev, irq, queue and path are fixed once init/1 returns; fold is the core's state.
--record(state, {dev :: erx_device:device(), irq :: erx_irq_line:handle(), queue :: erx_device:queue(),
+%% dev, transport, irq, queue and path are fixed once init/1 returns; fold is the core's state.
+-record(state, {dev :: erx_device:device(), transport :: erx_virtio:transport(),
+                irq :: erx_irq_line:handle(), queue :: erx_device:queue(),
                 path :: binary(), fold :: erx_virtio_input_core:state()}).
 
 -doc "The driver of the input device record Spec, unregistered: a display has several.".
@@ -88,7 +89,8 @@ init(#{path := Path} = Spec) ->
 start_device(#{path := Path} = Spec) ->
     maybe
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
-        ok ?= erx_virtio:identify(fun(Register) -> erx_device:read(Dev, Register) end, ?ERX_VIRTIO_ID_INPUT),
+        {ok, Transport} ?= erx_virtio:identify(Spec, fun(Register) -> erx_device:read(Dev, Register) end,
+                                               ?ERX_VIRTIO_ID_INPUT),
         {ok, Queue} ?= erx_step:step(queue_create,
                                      erx_device:queue_create(Dev, ?QUEUE, ?QUEUE_SIZE,
                                                              ?ERX_VIRTIO_INPUT_EVENT_SIZE)),
@@ -97,7 +99,7 @@ start_device(#{path := Path} = Spec) ->
         {ok, Fold} ?= erx_step:step(configuration, erx_virtio_input_core:new(Reads)),
         {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         ok ?= erx_step:step(post, post_all(Dev, Queue, ?QUEUE_SIZE)),
-        {ok, #state{dev = Dev, irq = Irq, queue = Queue, path = Path, fold = Fold}}
+        {ok, #state{dev = Dev, transport = Transport, irq = Irq, queue = Queue, path = Path, fold = Fold}}
     end.
 
 %% The registers read for each query, as erx_virtio_input_core:new/1 takes them.
@@ -147,9 +149,9 @@ handle_cast(_Request, State) ->
 %% A delivery of the line: the interrupt acknowledged and the line answered before the
 %% drain, so a buffer the device returns after the drain fires the line again; then every
 %% buffer the device returned, folded, routed and posted again in order.
-handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, irq = Irq, queue = Queue}) ->
-    Status = erx_device:read(Dev, interrupt_status),
-    ok = erx_device:write(Dev, interrupt_ack, Status band 3),
+handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, transport = Transport, irq = Irq, queue = Queue}) ->
+    _ = erx_virtio:interrupt(Transport, fun(Register) -> erx_device:read(Dev, Register) end,
+                             fun(Register, Value) -> erx_device:write(Dev, Register, Value) end),
     ok = erx_irq_line:ack(Irq),
     case drain(Dev, Queue, State) of
         {ok, Next} -> {noreply, Next};

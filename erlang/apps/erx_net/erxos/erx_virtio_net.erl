@@ -70,7 +70,8 @@ design places it in the network domain.
 %% its vtnet(4) devices. A record past the last name is left undriven.
 -define(NAMES, [vtnet0, vtnet1, vtnet2, vtnet3]).
 
--record(t, {dev :: erx_device:device(), irq :: erx_irq_line:handle(), rx :: erx_device:queue(), tx :: erx_device:queue(),
+-record(t, {dev :: erx_device:device(), transport :: erx_virtio:transport(),
+            irq :: erx_irq_line:handle(), rx :: erx_device:queue(), tx :: erx_device:queue(),
             features :: non_neg_integer(), mtu :: pos_integer(),
             tag = 0 :: non_neg_integer(),     % the next request's tag, of either queue
             tx_full = false :: boolean()}).   % transmit/2 last answered full
@@ -78,18 +79,19 @@ design places it in the network domain.
 %% --- The interfaces --------------------------------------------------------------
 
 -doc """
-One interface for each network device record, configured for DHCP: the value of the
-`interfaces` key on erXos. No record gives none, and so does a record the reader
+One interface for each network device record, a virtio-mmio transport or a PCIe
+function, configured for DHCP: the value of the `interfaces` key on erXos. No record gives none, and so does a record the reader
 refuses, with one line in the kernel log. Whether a device is behind a record's
 transport is `init/1`'s to find.
 """.
 -spec interfaces() -> [map()].
 interfaces() ->
-    case erx_device_record:find(net, virtio_net) of
-        {ok, Specs} ->
+    case {erx_device_record:find(net, virtio_net), erx_device_record:find(net, virtio_pci_net)} of
+        {{ok, Mmio}, {ok, Pci}} ->
+            Specs = Mmio ++ Pci,
             [#{name => Name, transport => {?MODULE, #{record => Spec}}, ip4 => dhcp}
              || {Name, Spec} <- lists:zip(?NAMES, Specs, trim)];
-        {error, {bad_device_record, _Text}} ->
+        _BadRecord ->
             log("the network device record is malformed", []),
             []
     end.
@@ -105,7 +107,7 @@ interfaces() ->
 init(#{record := Spec}) ->
     case try start(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, Info, T} ->
-            log("virtio-mmio, mtu ~b, link ~s", [maps:get(mtu, Info), maps:get(state, Info)]),
+            log("~s, mtu ~b, link ~s", [erx_virtio:name(T#t.transport), maps:get(mtu, Info), maps:get(state, Info)]),
             {ok, Info, T};
         {error, no_device} ->
             ignore;
@@ -114,26 +116,33 @@ init(#{record := Spec}) ->
             ignore
     end.
 
-%% The record, open, identify, the two queues, negotiate, attach, the configuration
+%% The record, the function's pci open, open, identify, the two queues, negotiate, attach,
+%% the configuration
 %% and the receive buffers, in that order; each step's refusal stops the sequence.
 start(Spec) ->
     maybe
+        ok ?= erx_step:step(pci_open, erx_pci:open(Spec)),
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
-        ok ?= erx_virtio:identify(fun(Register) -> erx_device:read(Dev, Register) end, ?ERX_VIRTIO_ID_NET),
+        {ok, Transport} ?= erx_virtio:identify(Spec, fun(Register) -> erx_device:read(Dev, Register) end,
+                                               ?ERX_VIRTIO_ID_NET),
         {ok, Rx} ?= erx_step:step(queue_create,
                                   erx_device:queue_create(Dev, ?RXQ, ?QUEUE_SIZE, ?BUFFER)),
         {ok, Tx} ?= erx_step:step(queue_create,
                                   erx_device:queue_create(Dev, ?TXQ, ?QUEUE_SIZE, ?BUFFER)),
-        {ok, Features} ?= erx_step:step(negotiate, erx_device:negotiate(Dev, ?WANTED)),
+        {ok, Features} ?= erx_step:step(negotiate, negotiate(Transport, Dev, Spec)),
         {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         {ok, Config} ?= config(Dev, ?GENERATION_TRIES),
         {ok, Mtu} ?= mtu(Features, Config),
-        T0 = #t{dev = Dev, irq = Irq, rx = Rx, tx = Tx, features = Features, mtu = Mtu},
+        T0 = #t{dev = Dev, transport = Transport, irq = Irq, rx = Rx, tx = Tx, features = Features, mtu = Mtu},
         {ok, T} ?= refill(?QUEUE_SIZE, T0),
         {ok, #{link => ethernet, lladdr => lladdr(Features, Config), mtu => Mtu,
                state => link_state(Features, Config), tx_limit => ?QUEUE_SIZE,
                finish => copy}, T}
     end.
+
+%% The device's negotiation, through the transport's steps.
+negotiate(Transport, Dev, Spec) ->
+    erx_virtio:negotiate(Transport, fun(Wanted) -> erx_device:negotiate(Dev, Wanted) end, Spec, ?WANTED).
 
 %% The configuration fields the driver uses, each read by name at its own width from
 %% VIRTIO_NET's registers, between two equal reads of the configuration generation, so they
@@ -195,8 +204,8 @@ event({erx_irq, Dev, ?IRQ_LINE}, #t{dev = Dev} = T0) ->
     %% Acknowledge the device's interrupt, then answer the line (erx_irq_line:ack/1), before
     %% draining, so a
     %% completion that lands after the drain fires the line again.
-    Status = erx_device:read(Dev, interrupt_status),
-    ok = erx_device:write(Dev, interrupt_ack, Status band 3),
+    Status = erx_virtio:interrupt(T0#t.transport, fun(Register) -> erx_device:read(Dev, Register) end,
+                                  fun(Register, Value) -> erx_device:write(Dev, Register, Value) end),
     ok = erx_irq_line:ack(T0#t.irq),
     Link = [{link, State} || Status band 2 =/= 0, {ok, Config} <- [config(Dev, ?GENERATION_TRIES)],
                              State <- [link_state(T0#t.features, Config)]],

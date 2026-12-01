@@ -258,7 +258,8 @@ queue_create(_Dev, _Index, _Size, _BufferSize) ->
 %% returns its buffers to its pool and zeroes its rings, so no descriptor the device held
 %% before the reset is used again.
 %% `{ok, Accepted}` with the features the device runs with. `{error, enotsup}` for a device
-%% that is not virtio-mmio version 2, offers no VERSION_1 or refuses the features;
+%% that offers no VERSION_1 or refuses the features, and for a virtio-mmio transport that is
+%% not version 2;
 %% `{error, ebusy}` when the device's status does not read 0 after the reset or it still
 %% has a queue ready; `{error, erange}` for a queue larger than the device offers. A
 %% failure after the reset leaves the device FAILED, and any failure every queue's post/4 and complete/2
@@ -268,9 +269,15 @@ queue_create(_Dev, _Index, _Size, _BufferSize) ->
 %% except `reset` from the call that ends the controller's reset and writes a PCIe function's
 %% MSI-X table, after which the driver masters its function and continues, which installs
 %% (docs/design-pcie.md, "Who programs what, and when").
-%% A call with a number begins the negotiation; only the controller core's retry after
-%% `{error, ebusy}` passes `continue`, which carries it on. Virtio's and GENET's take no
-%% steps and answer `continue` with `{error, einval}`.
+%% A virtio-pci function's negotiation answers `reset` the same way, once the device is
+%% reset and its MSI-X table written and before any queue's address is, and `continue`
+%% finishes it; a vector that does not read back is `{error, enotsup}` and a queue's
+%% doorbell outside the notify region `{error, einval}` (docs/design-virtio-pci.md, "The
+%% transport seam in the NIF"). Its driver calls it through erx_virtio:negotiate/4.
+%% A call with a number begins the negotiation. `continue` carries on a negotiation that
+%% answered `reset`; the xHCI controller core also passes it to retry after
+%% `{error, ebusy}`. Virtio-mmio's and GENET's take no steps and answer `continue` with
+%% `{error, einval}`.
 -spec negotiate(device(), non_neg_integer() | continue) ->
           {ok, non_neg_integer()} | reset | {error, atom() | {status, integer()}}.
 negotiate(_Dev, _Wanted) ->

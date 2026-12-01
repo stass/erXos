@@ -15,7 +15,7 @@ require_relative '../fixtures/erlang_build'
 # Then each seeded fault is compiled in place of the module, and the cases must fail on it.
 class ErxBlkVirtioTest < Minitest::Test
   APPLICATIONS = %w[erx erx_blk].freeze
-  TESTS = %w[test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl
+  TESTS = %w[test/erlang/stand_in/erx.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl
              test/erlang/erx_blk_virtio_tests.erl].freeze
   DRIVER = 'erlang/apps/erx_blk/src/erx_blk_virtio.erl'
   CORE = 'erlang/apps/erx_blk/src/erx_blk_virtio_core.erl'
@@ -51,7 +51,10 @@ class ErxBlkVirtioTest < Minitest::Test
               to: 'Accepted = Now + 0 * Stamp,', path: DRIVER),
     Fault.new(name: 'wait limit the whole answer bound',
               from: 'wait_limit(Accepted) -> erx_blk_request:issue_by(Accepted).',
-              to: 'wait_limit(Accepted) -> erx_blk_request:answer_by(Accepted) - 1.', path: CORE)
+              to: 'wait_limit(Accepted) -> erx_blk_request:answer_by(Accepted) - 1.', path: CORE),
+    Fault.new(name: "info's transport fixed at virtio_mmio",
+              from: 'transport => Transport, capacity => Capacity',
+              to: 'transport => virtio_mmio, capacity => Capacity', path: DRIVER)
   ].freeze
 
   def test_deadline_cases_pass_under_eunit
