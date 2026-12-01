@@ -372,7 +372,14 @@
             <name>DEVICE_STATUS</name><ownedByNif>true</ownedByNif><size>8</size>
             <description>The device status; writing 0 resets the device, which reads 0 when done</description>
             <addressOffset>0x014</addressOffset><access>read-write</access>
-            <fields><field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>8</bitWidth></field></fields>
+            <fields>
+              <field><name>ACKNOWLEDGE</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>DRIVER</name><bitOffset>1</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>DRIVER_OK</name><bitOffset>2</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>FEATURES_OK</name><bitOffset>3</bitOffset><bitWidth>1</bitWidth></field>
+              <field><name>DEVICE_NEEDS_RESET</name><bitOffset>6</bitOffset><bitWidth>1</bitWidth><access>read-only</access></field>
+              <field><name>FAILED</name><bitOffset>7</bitOffset><bitWidth>1</bitWidth></field>
+            </fields>
           </register>
           <register>
             <name>CONFIG_GENERATION</name><ownedByNif>false</ownedByNif><size>8</size>

@@ -142,6 +142,31 @@ class ErxDeviceQueueTest < Minitest::Test
     assert_match(/^erx_device_genet done$/, genet_output)
   end
 
+  # Virtio's negotiation and doorbell over a PCIe function, on the hosted stand-in's model of
+  # its common region (docs/design-virtio-pci.md, "The transport seam in the NIF").
+  def test_virtio_pci_over_the_stand_in
+    assert_match(/^erx_device virtio_pci done$/, virtio_pci_output)
+  end
+
+  # The seeds of virtio-pci's effect layer, each of which fails the virtio-pci harness: a queue's
+  # doorbell at the notify region's first element, its own element dropped; at the element's
+  # offset in the window rather than in the region; and a vector read back as the route's entry
+  # whatever the device answers, so a device that cannot take the vector is negotiated.
+  VIRTIO_PCI_SEEDS = {
+    doorbell_without_its_element: ['.offset = notify.offset + negotiation->queues[at].doorbell };',
+                                   '.offset = notify.offset };'],
+    doorbell_outside_its_region: ['.offset = notify.offset + negotiation->queues[at].doorbell };',
+                                  '.offset = negotiation->queues[at].doorbell };'],
+    vector_not_read_back: ["\t\t\tanswer = get(device, *reg);\n",
+                           "\t\t\tanswer = transport->reg == ERX_VIRTIO_REG_QUEUE_VECTOR ? 0 : get(device, *reg);\n"]
+  }.freeze
+
+  VIRTIO_PCI_SEEDS.each do |name, seed|
+    define_method(:"test_virtio_pci_seeded_with_#{name}_fails_the_harness") do
+      assert_match(/FAILED .*erx_device_virtio_pci_harness\.c/, virtio_pci_output(seed))
+    end
+  end
+
   # The seeds of the register ring's effect layer, each of which fails the GENET harness: the
   # idle test reading only the receive direction (docs/design-device-dma.md, Verification,
   # "GENET's stop"), so the receive ring is installed while the transmit engine runs; the
@@ -184,7 +209,7 @@ class ErxDeviceQueueTest < Minitest::Test
 POST_MANY_SEEDS = {
   doorbell_per_chain: ["\t\tactivation = ring_sequence.activation;\n",
                        "\t\tactivation = ring_sequence.activation;\n\t\tapply_activation(record, &activation);\n" \
-                       "\t\tput(record->device, record->split.regs.notify, record->index);\n"],
+                       "\t\tput(record->device, record->split.doorbell, record->index);\n"],
   list_unchecked: ['if (erx_split_ring_check(ring, &pieces[records], requests[at].count) != ERX_OK)',
                    'if (false && erx_split_ring_check(ring, &pieces[records], requests[at].count) != ERX_OK)'],
   no_byte_bound: ['bytes <= ERX_DEVICE_POST_BYTES', 'bytes <= UINT64_MAX']
@@ -296,6 +321,28 @@ end
       end
       # The hosted stand-in links the GENET model, as the hosted runtime does.
       output, status = harness_output(FIFO_HARNESS, *device_sources(source), File.join(NIFS, "erx_device_genet_model.c"),
+                                      includes: [File.join(ROOT, 'test/fixtures/device_model')],
+                                      flags: ['-DERX_DEVICE_STAND_IN'])
+      assert_equal seed.nil?, status.success?, output
+      output
+    end
+  end
+
+  VIRTIO_PCI_HARNESS = File.join(ROOT, 'test/fixtures/erx_device_virtio_pci_harness.c')
+
+  # The virtio-pci harness's output over erx_device.c built for the hosted stand-in, with `seed`
+  # applied when one is given, which must fail it.
+  def virtio_pci_output(seed = nil)
+    Dir.mktmpdir('erx-device-virtio-pci-') do |directory|
+      source = File.join(NIFS, 'erx_device.c')
+      if seed
+        text = File.read(source)
+        assert_includes text, seed.first
+        source = File.join(directory, 'erx_device.c')
+        File.write(source, text.sub(*seed))
+      end
+      output, status = harness_output(VIRTIO_PCI_HARNESS, *device_sources(source),
+                                      File.join(NIFS, 'erx_device_genet_model.c'),
                                       includes: [File.join(ROOT, 'test/fixtures/device_model')],
                                       flags: ['-DERX_DEVICE_STAND_IN'])
       assert_equal seed.nil?, status.success?, output

@@ -391,12 +391,17 @@ bool	erx_device_framebuffer_memory(uint32_t framebuffer, volatile uint8_t **base
  * and of `wanted`, has the device confirm them with FEATURES_OK, installs every queue of the device
  * and sets DRIVER_OK. Installing a queue forgets its chains, returns its buffers to its pool,
  * zeroes its rings and gives the device its size, addresses and ready bit. ERX_OK with the
- * accepted features. ERX_ENOTSUP for a device that is not virtio-mmio version 2, offers no
- * VERSION_1 or refuses FEATURES_OK; ERX_EBUSY for a status that does not read 0 after the
+ * accepted features. ERX_ENOTSUP for a device of neither virtio transport or a virtio-mmio
+ * device not of version 2, one that offers no VERSION_1, refuses FEATURES_OK or reads back a
+ * vector other than the one written; ERX_EBUSY for a status that does not read 0 after the
  * reset or a queue the device still has ready after it; ERX_ERANGE for a queue larger than
- * the device offers. Every queue of the device stops being ready at the call's start, and a
+ * the device offers; ERX_EINVAL for a virtio-pci queue whose doorbell lies outside the notify
+ * region. Every queue of the device stops being ready at the call's start, and a
  * failure after the reset leaves the device FAILED and every queue's post and complete
- * ERX_ECORRUPT until a later negotiation succeeds.
+ * ERX_ECORRUPT until a later negotiation succeeds. On virtio-pci the first call writes the
+ * function's MSI-X table after the reset and answers ERX_DEVICE_RESET_DONE, after which the
+ * driver masters its function and continues (docs/design-virtio-pci.md, "The transport seam in
+ * the NIF"); no queue's address is written before.
  *
  * GENET's negotiation is its register ring's reset and install (docs/design-device-dma.md,
  * "Install and reset"): both DMA engines stopped, transmit first, both idle reports read,
@@ -411,10 +416,11 @@ bool	erx_device_framebuffer_memory(uint32_t framebuffer, volatile uint8_t **base
  * function's MSI-X table and answers ERX_DEVICE_RESET_DONE, after which the driver masters its
  * function and continues (docs/design-pcie.md, "Who programs what, and when"). A call begins the negotiation, whatever step the record keeps, unless it
  * `continues` it, which only the controller core's retry after ERX_EBUSY does; `wanted` is
- * unused. Virtio's and GENET's negotiations take no steps, each call beginning one, and refuse
- * `continues` with ERX_EINVAL before anything is touched.
+ * unused. A virtio call begins a negotiation unless it `continues` the one virtio-pci paused,
+ * and a `continues` with no negotiation paused, or on GENET, whose negotiation takes no steps,
+ * is refused with ERX_EINVAL before anything is touched.
  */
-#define ERX_DEVICE_RESET_DONE	1	/* not an error: xHCI's reset has ended, master, then continue */
+#define ERX_DEVICE_RESET_DONE	1	/* not an error: the reset has ended and the table is written; master, then continue */
 
 int	erx_device_negotiate(const erx_device_t *device, uint64_t wanted, bool continues, uint64_t *accepted);
 

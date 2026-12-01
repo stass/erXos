@@ -778,8 +778,9 @@ queue_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 }
 
 /*
- * negotiate(Dev, Wanted | continue): `continue` carries on the TRB form's negotiation, a number begins
- * one; `reset` from the TRB form's call that ends the controller's reset.
+ * negotiate(Dev, Wanted | continue): `continue` carries on a negotiation, the TRB form's or a
+ * paused virtio-pci one, a number begins one; `reset` from the call that ends the device's reset
+ * and writes its MSI-X table.
  */
 static ERL_NIF_TERM
 negotiate_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
