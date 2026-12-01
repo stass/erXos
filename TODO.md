@@ -59,7 +59,7 @@ goes to the document of the subsystem its component pointer names.
 * [Apps and the start service](docs/todo-apps.md#stopgap-replacements): applications and packages, the demo apps.
   15 items (1 High, 7 Medium, 7 Low).
 * [Storage](docs/todo-storage.md#stopgap-replacements): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  8 items (4 Medium, 4 Low).
+  6 items (2 Medium, 4 Low).
 * [Display and desktop](docs/todo-display.md#stopgap-replacements): the display stack, the window system, the desktop and LVGL in apps.
   48 items (1 High, 23 Medium, 24 Low).
 * [Inspection and logging](docs/todo-inspection.md#stopgap-replacements): the inspector, /proc, logging and the live tree.
@@ -96,7 +96,7 @@ goes to the document of the subsystem its component pointer names.
 * [Apps and the start service](docs/todo-apps.md#bugs-by-subsystem): applications and packages, the demo apps.
   15 items (1 High, 8 Medium, 6 Low).
 * [Storage](docs/todo-storage.md#bugs-by-subsystem): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  83 items (6 High, 46 Medium, 31 Low).
+  84 items (6 High, 47 Medium, 31 Low).
 * [Display and desktop](docs/todo-display.md#bugs-by-subsystem): the display stack, the window system, the desktop and LVGL in apps.
   22 items (9 Medium, 13 Low).
 * [Inspection and logging](docs/todo-inspection.md#bugs-by-subsystem): the inspector, /proc, logging and the live tree.
@@ -168,7 +168,7 @@ document's "residual risks accepted" paragraph.
 * [Apps and the start service](docs/todo-apps.md#security-residuals): applications and packages, the demo apps.
   4 items (1 High, 3 Medium).
 * [Storage](docs/todo-storage.md#security-residuals): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  9 items (6 Medium, 3 Low).
+  13 items (8 Medium, 5 Low).
 * [Display and desktop](docs/todo-display.md#security-residuals): the display stack, the window system, the desktop and LVGL in apps.
   5 items (4 Medium, 1 Low).
 * [Inspection and logging](docs/todo-inspection.md#security-residuals): the inspector, /proc, logging and the live tree.
