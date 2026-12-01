@@ -43,7 +43,7 @@ class ErxProgHandlerTest < Minitest::Test
   DESCRIPTION = 'erlang/apps/erx/src/erx_file_description.erl'
 
   def test_the_handler_starts_forwards_and_ends
-    text, ok = run_eunit({})
+    text, ok = run_eunit({}, "[#{SUITES.join(', ')}]")
     assert ok, text
   end
 
@@ -236,6 +236,42 @@ class ErxProgHandlerTest < Minitest::Test
                  caught_by: 'opens_take_the_lowest_free_number_in_every_order_test_')
   }.freeze
 
+  # The test function that runs each catching case that is not itself a case's name: a
+  # title of a generator's case, a fun of a foreach instantiator, or a case named
+  # without its _test suffix. A seeded run runs only that function.
+  HOLDERS = {
+    'an ro entry is eacces' => 'resolve_test_',
+    'a last link is never followed' => 'resolve_test_',
+    'a_refused_windowed_start_ends_what_it_made' => 'handler_test_',
+    'a_first_draw_the_connection_refuses_ends_the_program' => 'handler_test_',
+    'read_longer_than_its_count_is_eio' => 'read_longer_than_its_count_is_eio_test',
+    'getattr_answers_the_attributes_given' => 'getattr_answers_the_attributes_given_test_',
+    'getattr_past_a_field_is_eoverflow' => 'getattr_past_a_field_is_eoverflow_test_',
+    'data_slot_past_the_program_slots_is_einval' => 'data_slot_past_the_program_slots_is_einval_test_',
+    'refused_start_undoes_everything' => 'refused_start_undoes_everything_test',
+    'owed_report_waits_for_room' => 'handler_test_',
+    'stop_once_then_exit' => 'stop_once_then_exit_test',
+    'kill_beyond_reach_is_esrch' => 'kill_beyond_reach_is_esrch_test_',
+    'kill_of_itself_with_another_signal_is_enosys' => 'kill_of_itself_with_another_signal_is_enosys_test',
+    'kill_of_itself_with_a_job_control_signal_is_eperm' => 'kill_of_itself_with_a_job_control_signal_is_eperm_test_',
+    'refused_frames_stop_the_program' => 'refused_frames_stop_the_program_test_',
+    'pipe_asks_the_pipe_server_with_the_programs_flags' => 'pipe_asks_the_pipe_server_with_the_programs_flags_test_',
+    'pipe_install_refused_second_closes_both_ends' => 'pipe_install_refused_second_closes_both_ends_test',
+    'pipe_install_refused_first_closes_both_ends' => 'pipe_install_refused_first_closes_both_ends_test',
+    'replies_queue_behind_the_frame_out' => 'replies_queue_behind_the_frame_out_test',
+    'starters_exit_stops_the_program' => 'handler_test_',
+    'exit_is_the_monitors_down' => 'handler_test_',
+    'an_end_behind_a_closed_port_keeps_its_status' => 'handler_test_',
+    'a_start_past_its_deadline_frees_what_it_holds' => 'handler_test_',
+    'an_end_of_another_process_is_refused' => 'handler_test_',
+    'a_display_under_another_name_and_its_bind_are_left_out' => 'program_table_test_',
+    'a_display_installed_after_the_start_is_left_out' => 'program_table_test_',
+    'an_image_beneath_a_display_is_not_found' => 'handler_test_',
+    'an_open_walks_no_display' => 'handler_test_',
+    'a_withheld_path_call_leaves_the_other_slots_served' => 'handler_test_',
+    'a_path_call_walks_no_display' => 'handler_test_'
+  }.freeze
+
   # Seeded runs at once: each compiles and runs the suites in its own directory; one after
   # another they come near the host tests' per-file deadline.
   MUTANT_JOBS = 6
@@ -249,7 +285,8 @@ class ErxProgHandlerTest < Minitest::Test
     runs = MUTANTS.each_slice(MUTANT_JOBS).flat_map do |slice|
       slice.map do |name, mutant|
         seeded = sources.fetch(mutant.file).sub(mutant.original) { mutant.replacement }
-        Thread.new { [name, mutant, *run_eunit({ mutant.file => seeded })] }
+        spec = ErlangBuild.eunit_spec(TESTS, HOLDERS.fetch(mutant.caught_by, mutant.caught_by))
+        Thread.new { [name, mutant, *run_eunit({ mutant.file => seeded }, spec)] }
       end.map(&:value)
     end
     runs.each do |name, mutant, text, ok|
@@ -261,13 +298,14 @@ class ErxProgHandlerTest < Minitest::Test
 
   private
 
-  # The suites' text and whether they passed, with replaced's sources in place of the tree's.
-  def run_eunit(replaced)
+  # The text of the cases spec names and whether they passed, with replaced's sources in
+  # place of the tree's.
+  def run_eunit(replaced, spec)
     Dir.mktmpdir('erx-prog-handler-test') do |work|
       description = replaced.fetch(DESCRIPTION) { File.read(File.join(ROOT, DESCRIPTION)) }
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, includes: INCLUDES,
                                 replaced: replaced.merge(DESCRIPTION => description.gsub('prim_file:', 'erx_prim_file_stand_in:')))
-      eval_text = ErlangBuild.eunit_eval("[#{SUITES.join(', ')}]")
+      eval_text = ErlangBuild.eunit_eval(spec)
       text, status = ErlangBuild.capture_eunit({ 'ERX_EROFS_FIXTURES' => FIXTURES }, 'gtimeout', '-k', '10', '180',
                                                ENV.fetch('ERX_ERL'), '-noshell',
                                                '-pa', work, '-eval', eval_text, chdir: work, stdin_data: '')
