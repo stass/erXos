@@ -190,14 +190,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
-* [Medium] USB, the command abort of [design-usb.md](design-usb.md#restarting-a-controller), "Commands": a
-  command past its 5 s deadline still fails the controller (`erlang/apps/erx_usb/src/erx_xhci_core.erl`,
-  `command_expired/2`), so a slot command the controller never answers ends every device on it, not only that
-  slot. The abort needs the device NIF: `CRCR` is the NIF's whole (`hw/svd/xhci/xhci.svd`), so the process cannot
-  write `CA`, and the TRB form refuses a Command Ring Stopped completion, which names no held TRB
-  (`otp/erts/emulator/nifs/erxos/erx_device_trb_form.c`, `command_event`); design-device-dma.md names neither an
-  abort call nor that report. Design both there first, then the core's abort and the host test row of a slot
-  command never completed beside a running second device.
 * [Medium] USB, the QEMU suite's controller `reset` mid-typing (`tools/lib/erx/usb_boot.rb`;
   [design-usb.md](design-usb.md#restarting-a-controller)): a `reset` written to the controller's `ctl` while a
   key is held, its `release`, and the keyboard's return.

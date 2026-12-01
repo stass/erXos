@@ -84,7 +84,7 @@ goes to the document of the subsystem its component pointer names.
 * [Network](docs/todo-network.md#bugs-by-subsystem): the network stack (`erx_net`), WiFi and HTTPS clients.
   63 items (2 High, 28 Medium, 33 Low).
 * [USB](docs/todo-usb.md#bugs-by-subsystem): the USB stack and its class drivers.
-  36 items (16 Medium, 20 Low).
+  37 items (1 High, 16 Medium, 20 Low).
 * [Bluetooth](docs/todo-bluetooth.md#bugs-by-subsystem): the Bluetooth host and controller, GATT and the security manager.
   19 items (8 Medium, 11 Low).
 * [Drivers and platforms](docs/todo-drivers.md#bugs-by-subsystem): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the CPU's clock, the platforms and boards.
@@ -96,7 +96,7 @@ goes to the document of the subsystem its component pointer names.
 * [Apps and the start service](docs/todo-apps.md#bugs-by-subsystem): applications and packages, the demo apps.
   15 items (1 High, 8 Medium, 6 Low).
 * [Storage](docs/todo-storage.md#bugs-by-subsystem): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  84 items (6 High, 47 Medium, 31 Low).
+  80 items (6 High, 45 Medium, 29 Low).
 * [Display and desktop](docs/todo-display.md#bugs-by-subsystem): the display stack, the window system, the desktop and LVGL in apps.
   22 items (9 Medium, 13 Low).
 * [Inspection and logging](docs/todo-inspection.md#bugs-by-subsystem): the inspector, /proc, logging and the live tree.
@@ -215,7 +215,7 @@ document's "residual risks accepted" paragraph.
 * [Network](docs/todo-network.md#planned-features): the network stack (`erx_net`), WiFi and HTTPS clients.
   21 items (9 Medium, 12 Low).
 * [USB](docs/todo-usb.md#planned-features): the USB stack and its class drivers.
-  9 items (4 Medium, 5 Low).
+  13 items (7 Medium, 6 Low).
 * [Bluetooth](docs/todo-bluetooth.md#planned-features): the Bluetooth host and controller, GATT and the security manager.
   18 items (3 High, 13 Medium, 2 Low).
 * [Drivers and platforms](docs/todo-drivers.md#planned-features): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, pin control, the CPU's clock, the platforms and boards.
@@ -227,7 +227,7 @@ document's "residual risks accepted" paragraph.
 * [Apps and the start service](docs/todo-apps.md#planned-features): applications and packages, the demo apps.
   17 items (1 High, 11 Medium, 5 Low).
 * [Storage](docs/todo-storage.md#planned-features): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  43 items (1 High, 20 Medium, 22 Low).
+  42 items (1 High, 19 Medium, 22 Low).
 * [Display and desktop](docs/todo-display.md#planned-features): the display stack, the window system, the desktop and LVGL in apps.
   19 items (8 Medium, 11 Low).
 * [Inspection and logging](docs/todo-inspection.md#planned-features): the inspector, /proc, logging and the live tree.
