@@ -341,7 +341,8 @@ class DomPlannerTest < Minitest::Test
       row.byteslice(12, 4) == facets.fetch(packages).byteslice(12, 4) &&
         row.byteslice(72, 4).unpack1('V') == @codec.member('mf_grantee', 'system')
     end
-    assert_equal ["apps template=#{template} first=2 max=4 memory=137363456 principals=5"],
+    jit = bytes.byteslice(apps + 32, 4).unpack1('V')
+    assert_equal ["apps template=#{template} first=2 max=4 memory=137363456 principals=5 jit_runtime=#{jit}"],
                  view_lines(bytes, 'apps').grep(/^apps /)
     { 'app-template' => [apps + 12, template - 1,
                          'an apps row whose app_template is not the session template naming no principal'],
@@ -369,6 +370,29 @@ class DomPlannerTest < Minitest::Test
                  view_lines(twice, 'service-twice')
     assert_equal ['refused manifest: an app template with no apps row'],
                  view_lines(AbiManifestFixture.session_template(principal: 0xffffffff), 'template-no-apps')
+  end
+
+  # The view hands erx_dom_apps_place the apps row's jit_runtime, which the build derives
+  # from the image's jit artifact, so a `runtime jit` app's sessions run the BeamAsm
+  # image (docs/design-packaging.md, "An app's runtime"). The seeded fault, the row's
+  # app_template passed in its place, plans those sessions on whatever boot image entry
+  # the template's index happens to name.
+  def test_the_view_places_the_app_entries_on_the_images_jit_runtime
+    jit = ManifestContextFixture.arguments(@codec).fetch(:artifacts).fetch('jit').fetch('entry')
+    bytes = development_manifest
+    template = bytes.byteslice(bytes.byteslice(400, 4).unpack1('V') + 12, 4).unpack1('V')
+    refute_equal jit, template, 'the seed cannot tell the template from the jit runtime'
+    placed = lambda do |driver, name|
+      view_lines(bytes, name, driver: driver).grep(/^apps /).map { |line| line[/ jit_runtime=(\d+)$/, 1] }
+    end
+    assert_equal [jit.to_s], placed.call(self.class.view_driver, 'apps-jit')
+    source = File.read(File.join(ROOT, 'liberx/system/dom_boot_view.c'))
+    hand_off = 'row.app_template, row.jit_runtime, row.memory'
+    assert_equal 1, source.scan(hand_off).size, 'the seed no longer applies'
+    seeded = File.join(@directory, 'dom_boot_view.c')
+    File.write(seeded, source.sub(hand_off, 'row.app_template, row.app_template, row.memory'))
+    driver = self.class.view_driver_from(seeded, name: 'dom-view-apps-template')
+    assert_equal [template.to_s], placed.call(driver, 'apps-seeded')
   end
 
   # The index of a facet row granted to another session template for a service the app

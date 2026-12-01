@@ -210,10 +210,7 @@ document's "residual risks accepted" paragraph.
   ignoring the runtime and with the program driver creating the image space with
   `ERX_SPACE_JIT`; an example app declaring `runtime jit`; a `runtime jit` session on a budget
   too small for its code, whose load fails and whose start row restarts with no JIT memory kept;
-  and `tools/erx bench app-start`'s `runtime jit` package. The boot view's hand-off of the
-  row's `jit_runtime` to `erx_dom_apps_place` (`liberx/system/dom_boot_view.c`, `boot_apps`)
-  has no host test: `test/fixtures/dom_view_driver.c`'s `apps` line should print it, compared
-  with the manifest's `jit` artifact entry, with a seeded fault passing `row.app_template`.
+  and `tools/erx bench app-start`'s `runtime jit` package.
   `tools/fuzz/dom_core_fuzz.c` never reaches `erx_dom_plan_app_session`.
 * [Medium] Deterministic mode's interpreter rule (docs/design-runtime.md, "BeamAsm"): no
   substitution of the interpreter image under `erx.det=1` was found in `liberx/`,
