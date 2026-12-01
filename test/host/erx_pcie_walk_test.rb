@@ -161,7 +161,7 @@ class ErxPcieWalkTest < Minitest::Test
   ].freeze
 
   def test_walk_place_and_ecam_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, "[#{CASES.join(', ')}]")
     assert ErlangBuild.eunit_passed?(output, status), output
   end
 
@@ -169,7 +169,8 @@ class ErxPcieWalkTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.module_path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } },
+                                 case_spec(seed.catching_case))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*\*failed\*/, output, seed.fault)
       assert_match(/\b#{seed.property}\s*=>/, output, seed.fault) if seed.property
@@ -178,12 +179,20 @@ class ErxPcieWalkTest < Minitest::Test
 
   private
 
+  # The case a seed names; a title (the apply module's endpoint cases are titled by their
+  # parameters, and two test modules have an endpoint_test_) runs its generator by module.
+  def case_spec(name)
+    return ErlangBuild.eunit_spec(TESTS, name) if name.match?(/\A\w+\z/)
+
+    '{generator, fun erx_pcie_apply_tests:endpoint_test_/0}'
+  end
+
   # The modules' text, any replaced, compiled with the cases, then the cases run.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     Dir.mktmpdir('erx-pcie-walk-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval("[#{CASES.join(', ')}]"),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end
