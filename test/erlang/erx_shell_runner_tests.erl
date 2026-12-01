@@ -491,6 +491,9 @@ within_refusals_test() ->
     ok = file:write_file(<<Dir/binary, "/file">>, <<>>),
     State = (runner_state(#{}, {tty, fun(Bytes) -> Me ! {err, iolist_to_binary(Bytes)}, ok end}))#{cwd := Dir},
     Usage = <<"usage: within [-f right] ... [path ...] -- command [arg ...]\n">>,
+    %% A path holding ESC with a CSI sequence and the right-to-left override,
+    %% which reach standard error only through the line escape.
+    Odd = <<"x", 27, "[2J", 16#e2, 16#80, 16#ae, "y">>,
     Cases = [{[<<"/">>, <<"exit42">>], <<"usage">>, <<"within: ", Usage/binary>>},
              {[<<"/">>, <<"--">>], <<"usage">>, <<"within: ", Usage/binary>>},
              {[<<"-x">>, <<"--">>, <<"exit42">>], <<"usage">>, <<"within: ", Usage/binary>>},
@@ -503,6 +506,8 @@ within_refusals_test() ->
               <<"within: -f signal: rights are not supported yet\n">>},
              {[<<"no-such">>, <<"--">>, <<"exit42">>], <<"no such file or directory">>,
               <<"within: ", Dir/binary, "/no-such: no such file or directory\n">>},
+             {[Odd, <<"--">>, <<"exit42">>], <<"no such file or directory">>,
+              <<(erx_text:escape_line([<<"within: ">>, Dir, $/, Odd, <<": no such file or directory">>]))/binary, $\n>>},
              {[<<"file">>, <<"--">>, <<"exit42">>], <<"not a directory">>,
               <<"within: ", Dir/binary, "/file: not a directory\n">>},
              {[<<"/">>, <<"--">>, <<"echo">>, <<"hi">>], <<"not supported">>,
@@ -512,7 +517,10 @@ within_refusals_test() ->
     [begin
          ?assertEqual({Args, Status}, {Args, run_status([<<"within">> | Args], State)}),
          ?assertEqual({Args, Err}, {Args, drain(<<>>)})
-     end || {Args, Status, Err} <- Cases].
+     end || {Args, Status, Err} <- Cases],
+    %% The escaped line holds none of Odd's controls raw.
+    ?assertEqual(<<"no such file or directory">>, run_status([<<"within">>, Odd, <<"--">>, <<"exit42">>], State)),
+    ?assertEqual(nomatch, binary:match(drain(<<>>), [<<27>>, <<16#e2, 16#80, 16#ae>>])).
 
 %% A program within paths starts with exactly those paths, each made
 %% absolute against the working directory and read-only, and nothing else;

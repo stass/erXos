@@ -245,7 +245,7 @@ program(Name, Image, Args, Within, Vars, #{cwd := Cwd} = S) ->
 %% else (docs/design-shell.md, "Starting programs"). The narrowing is the
 %% program handler's, which refuses a path its starter's table does not
 %% hold and rights beyond the starter's; the shell asks only for read-only
-%% ones. Refused before anything starts (within_plan/3): a right (`-f`),
+%% ones. Refused before anything starts (within_plan/2): a right (`-f`),
 %% which no program can hold yet; a path that is not a directory the
 %% session reaches, named in the diagnostic; and a command that is not a
 %% program, since an Erlang command would need a command domain of its own
@@ -254,7 +254,8 @@ within(Args, Vars, S) ->
     try within_plan(Args, S) of
         {Name, Image, CommandArgs, Within} -> {program(Name, Image, CommandArgs, Within, Vars, S), S}
     catch
-        throw:{within, Status, Diagnostic} -> {Status, diagnose(S, Diagnostic)}
+        throw:{within, Status, Lines} ->
+            {Status, lists:foldl(fun(Line, Acc) -> diagnose(Acc, Line) end, S, Lines)}
     end.
 
 %% The program, its arguments and its start spec's `within`, or a throw of
@@ -273,10 +274,10 @@ within_args(Args) ->
         {Before, [<<"--">>, Name | CommandArgs]} ->
             case erx_cmd:getopt(Before, "f:") of
                 {ok, Flags, Paths} -> {[Right || {$f, Right} <- Flags], Paths, Name, CommandArgs};
-                {error, usage} -> throw(within_usage(<<>>))
+                {error, usage} -> throw(within_usage([]))
             end;
         _ ->
-            throw(within_usage(<<>>))
+            throw(within_usage([]))
     end.
 
 %% design-programs.md's rights, of which no program's handler holds one yet.
@@ -284,8 +285,8 @@ within_rights([]) ->
     ok;
 within_rights([Right | Rest]) ->
     case [Unknown || Unknown <- [Right | Rest], not lists:member(Unknown, [<<"inspect">>, <<"signal">>])] of
-        [Unknown | _] -> throw(within_usage([<<"within: unknown right: ">>, Unknown, $\n]));
-        [] -> throw(within_refusal(<<"not supported">>, [<<"within: -f ">>, Right, <<": rights are not supported yet\n">>]))
+        [Unknown | _] -> throw(within_usage([[<<"within: unknown right: ">>, Unknown]]));
+        [] -> throw(within_refusal(<<"not supported">>, [[<<"within: -f ">>, Right, <<": rights are not supported yet">>]]))
     end.
 
 %% Path, a directory the session's namespace reaches.
@@ -298,7 +299,7 @@ held(Path) ->
 
 held_refusal(Path, Reason) ->
     Text = erx_cmd:format_error(Reason),
-    within_refusal(Text, [<<"within: ">>, Path, <<": ">>, Text, $\n]).
+    within_refusal(Text, [[<<"within: ">>, Path, <<": ">>, Text]]).
 
 %% Whether Path lies below Other, both absolute and normalized.
 below(Path, <<"/">>) -> Path =/= <<"/">>;
@@ -309,20 +310,21 @@ within_program(Name, Table) ->
         {program, Image} ->
             Image;
         {erlang, _} ->
-            throw(within_refusal(<<"not supported">>, [<<"within: ">>, Name, <<": Erlang commands are not supported yet\n">>]));
+            throw(within_refusal(<<"not supported">>, [[<<"within: ">>, Name, <<": Erlang commands are not supported yet">>]]));
         {builtin, _} ->
-            throw(within_refusal(<<"not supported">>, [<<"within: ">>, Name, <<": not a program\n">>]));
+            throw(within_refusal(<<"not supported">>, [[<<"within: ">>, Name, <<": not a program">>]]));
         not_found ->
-            throw(within_refusal(<<"not found">>, [Name, <<": not found\n">>]))
+            throw(within_refusal(<<"not found">>, [[Name, <<": not found">>]]))
     end.
 
 %% The refusals within thrown and within/3 catches, built here and thrown at
-%% the call site, so no helper is a function that never returns.
-within_usage(Diagnostic) ->
-    within_refusal(<<"usage">>, [Diagnostic, <<"within: usage: within [-f right] ... [path ...] -- command [arg ...]\n">>]).
+%% the call site, so no helper is a function that never returns. Each
+%% carries its diagnostic lines, without their newlines, for diagnose/2.
+within_usage(Lines) ->
+    within_refusal(<<"usage">>, Lines ++ [<<"within: usage: within [-f right] ... [path ...] -- command [arg ...]">>]).
 
-within_refusal(Status, Diagnostic) ->
-    {within, Status, Diagnostic}.
+within_refusal(Status, Lines) ->
+    {within, Status, Lines}.
 
 %% What a name runs: a builtin, an Erlang command, a program's image, or
 %% nothing; a name two command modules declare runs nothing.
@@ -540,12 +542,12 @@ stream(Fd, #{fds := Fds}) -> maps:get(Fd, Fds, closed).
 
 with_stream(Fd, Stream, #{fds := Fds} = S) -> S#{fds := Fds#{Fd => Stream}}.
 
-%% The runner's own text, best effort: a stream that cannot take it
-%% changes nothing the unit does.
 %% A diagnostic line of the shell's own, through the line escape as
 %% erx_cmd:diagnostic/2 writes a command's.
 diagnose(S, Line) -> write_fd(2, [erx_text:escape_line(Line), $\n], S).
 
+%% The runner's own text, best effort: a stream that cannot take it
+%% changes nothing the unit does.
 write_fd(Fd, Bytes, S) ->
     _ = case stream(Fd, S) of
             {pipe, Pipe} -> erx_shell_pipe:put(Pipe, iolist_to_binary(Bytes));
