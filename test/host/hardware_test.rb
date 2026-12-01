@@ -542,7 +542,7 @@ class HardwareTest < Minitest::Test
     table = Erx::Hardware.device_table_header([device])
     assert_match(/\.name = "usbcmd", .*\.owned_by_nif = false, .*\.owned = UINT32_C\(0x38f\), \.base = 1,/, table)
     assert_match(/\.name = "revision", .*\.count = 8, \.stride = 0, .*\.base = 5,/, table)
-    assert_match(/\{ \.name = "protocol", \.reg = 0, \.field = 0, \.capability = 2, \.region = NULL, \.instances = 8, \.first = 4 \}/, table)
+    assert_match(/\{ \.name = "protocol", \.reg = 0, \.field = 0, \.capability = 2, \.region = 0, \.instances = 8, \.first = 4 \}/, table)
     assert_match(/\.base_count = 5, \.listed = true, \.list_reg = 5, \.list_field = 25, \.spaces = NULL, \.space_count = 0 \}/, table)
     assert_includes Erx::Hardware.device_types_header([device]), '#define ERX_DEVICE_SLOTS_MAX 12u'
     # A span for each register, and for REVISION and PORTS one in each of the eight protocol instances.
@@ -550,7 +550,7 @@ class HardwareTest < Minitest::Test
     assert_match(/\.name = "portsc", .*\.base = 1, \.counted = true, \.count_register = 2, \.count_field = 4, \.count_plus = 0 \}/, table)
     # The doorbells: MaxSlots + 1, one for each slot and the command ring's.
     assert_match(/\.name = "db", .*\.base = 3, \.counted = true, \.count_register = 2, \.count_field = 2, \.count_plus = 1 \}/, table)
-    assert_match(/\{ \.name = "runtime", \.reg = 7, \.field = 27, \.capability = 0, \.region = NULL, \.instances = 1, \.first = 1 \}/, table)
+    assert_match(/\{ \.name = "runtime", \.reg = 7, \.field = 27, \.capability = 0, \.region = 0, \.instances = 1, \.first = 1 \}/, table)
     assert_match(/\.name = "xhci", .*\.bases = erx_device_xhci_bases, \.base_count = 5, /, table)
     assert_includes Erx::Hardware.device_owned_header([device]), "#define ERX_DEVICE_OWNED_XHCI_IMAN\t19u"
   end
@@ -607,7 +607,7 @@ class HardwareTest < Minitest::Test
     assert_equal %w[device device], capacity.map { |register| register.cluster.region }
     assert_equal %w[COMMON NOTIFY BLK_CONFIG], pci_blk.bases.map(&:cluster)
     table = Erx::Hardware.device_table_header([mmio, blk, pci, pci_blk])
-    assert_match(/\{ \.name = "blk_config", \.reg = 0, \.field = 0, \.capability = 0, \.region = "device",/, table)
+    assert_match(/\{ \.name = "blk_config", \.reg = 0, \.field = 0, \.capability = 0, \.region = ERX_PCIE_VIRTIO_CFG_DEVICE,/, table)
     assert_match(/\.name = "capacity_low", .*\.offset = 0, .*\.base = 3,/, table)
     assert_match(/\.name = "pci_blk", .*\.derived_from = "pci"/, table)
     assert_includes Erx::Hardware.device_header(pci_blk), "its base is the start of the record's region device. */"

@@ -115,7 +115,7 @@ erx_device_space_offset(const erx_device_space_t *space, uint64_t size, bool ind
 static bool
 field_base(const erx_device_base_t *base)
 {
-	return (base->capability == 0 && base->region == NULL);
+	return (base->capability == 0 && base->region == 0);
 }
 
 /* Whether the register at `index` is read before the walk: a base, a count or the list's head comes from it. */
@@ -203,6 +203,7 @@ take_entry(const erx_device_peripheral_t *peripheral, erx_device_layout_t *layou
  * its one element in each instance. The kept span is a span of KEPT_PLACE.
  */
 typedef struct span {
+	uint8_t		window;
 	uint32_t	place;
 	uint64_t	first;
 	uint64_t	end;
@@ -226,35 +227,48 @@ place_of(const erx_device_peripheral_t *peripheral, const erx_device_register_t 
 }
 
 /*
- * Whether every element of the register lies wholly inside the window, at an offset aligned to
- * its width, refused at the first that does not; each element opens the register's span in its
- * place or widens it. A register's elements in one place lie at rising offsets, its stride at
+ * Whether every element of the register lies wholly inside its window, and inside its region
+ * for a cluster placed at one, at an offset aligned to its width, refused at the first that
+ * does not; each element opens the register's span in its place or widens it. A register's elements in one place lie at rising offsets, its stride at
  * least its width, so the last one's end is the span's.
  */
 static bool
 elements_inside(const erx_device_peripheral_t *peripheral, const erx_device_layout_t *layout,
     const erx_device_register_t *reg, erx_device_resolve_t *resolve, spans_t *spans)
 {
-	const uint64_t bytes = reg->width / 8u, size = resolve->size;
+	const uint64_t bytes = reg->width / 8u;
 	const uint32_t at = (uint32_t)(reg - peripheral->registers);
+	const erx_device_base_t *const cluster = reg->base != 0 ? &peripheral->bases[reg->base - 1] : NULL;
 	/* A register of an array cluster has its element in each instance, each a span of its own. */
-	const bool instanced = reg->base != 0 && peripheral->bases[reg->base - 1].instances > 1;
-	uint64_t offset;
+	const bool instanced = cluster != NULL && cluster->instances > 1;
+	const uint8_t window = erx_device_layout_window(peripheral, layout, reg);
+	const uint64_t size = resolve->windows.size[window];
+	/* A region's cluster sits at its region's offset (place_regions), so its elements lie at or past it. */
+	const erx_pcie_region_t *const region = cluster != NULL && cluster->region != 0 ?
+	    &resolve->windows.region[cluster->region] : NULL;
+	uint64_t offset = 0;
 
 	for (uint32_t index = 0; index < layout->elements[at]; index++) {
 		const uint32_t place = place_of(peripheral, reg, index);
 		const bool known = erx_device_layout_offset(peripheral, layout, reg, reg->count > 1, index, &offset);
 		erx_device_refusal_rule_t rule;
+		uint64_t at_offset = offset, limit = size;
 
-		if (!known || offset > size || bytes > size - offset)
+		if (known && region != NULL && (offset - region->offset > region->length ||
+		    bytes > region->length - (offset - region->offset))) {
+			rule = ERX_DEVICE_REFUSAL_PAST_REGION;
+			at_offset = offset - region->offset;
+			limit = region->length;
+		} else if (!known || offset > size || bytes > size - offset) {
 			rule = ERX_DEVICE_REFUSAL_PAST_WINDOW;
-		else if (offset % bytes != 0)
+		} else if (offset % bytes != 0) {
 			rule = ERX_DEVICE_REFUSAL_UNALIGNED;
-		else
+		} else {
 			rule = ERX_DEVICE_REFUSAL_NONE;
+		}
 		if (rule != ERX_DEVICE_REFUSAL_NONE) {
 			refuse(resolve, (erx_device_refusal_t){ .rule = rule, .reg = at, .index = index, .offset_known = known,
-			    .offset = known ? offset : 0, .bytes = bytes });
+			    .offset = known ? at_offset : 0, .bytes = bytes, .limit = limit });
 			return (false);
 		}
 		/*
@@ -262,7 +276,8 @@ elements_inside(const erx_device_peripheral_t *peripheral, const erx_device_layo
 		 * erx_device_layout_offset keeps below its count: at most ERX_DEVICE_SPANS_MAX.
 		 */
 		if (index == 0 || instanced)
-			spans->span[spans->count++] = (span_t){ .place = place, .first = offset, .end = offset + bytes };
+			spans->span[spans->count++] = (span_t){ .window = window, .place = place, .first = offset,
+			    .end = offset + bytes };
 		else
 			spans->span[spans->count - 1].end = offset + bytes;
 	}
@@ -292,7 +307,8 @@ place_named(const erx_device_peripheral_t *peripheral, const span_t *span)
 }
 
 /*
- * Whether no two spans in different places share a byte, refused at the first two that do.
+ * Whether no two spans in different places of one window share a byte, refused at the first
+ * two that do; spans in different windows never meet.
  * Within a place the generator keeps registers apart, and the gaps between them are free: a
  * controller may put one cluster in another's gap, as the VL805 puts its doorbells and runtime
  * registers between the operational registers and the ports. A device that reported bases
@@ -306,7 +322,8 @@ spans_apart(const erx_device_peripheral_t *peripheral, const spans_t *spans, erx
 		for (uint32_t b = a + 1; b < spans->count; b++) {
 			const span_t *const one = &spans->span[a], *const other = &spans->span[b];
 
-			if (one->place != other->place && one->first < other->end && other->first < one->end) {
+			if (one->window == other->window && one->place != other->place && one->first < other->end &&
+			    other->first < one->end) {
 				refuse(resolve, (erx_device_refusal_t){ .rule = ERX_DEVICE_REFUSAL_OVERLAP,
 				    .place = { place_named(peripheral, one), place_named(peripheral, other) } });
 				return (false);
@@ -342,7 +359,8 @@ finish(const erx_device_peripheral_t *peripheral, erx_device_layout_t *layout, e
 		fits = fits && elements_inside(peripheral, layout, reg, resolve, &spans);
 	}
 	if (resolve->kept_first < resolve->kept_end)
-		spans.span[spans.count++] = (span_t){ .place = KEPT_PLACE, .first = resolve->kept_first, .end = resolve->kept_end };
+		spans.span[spans.count++] = (span_t){ .window = resolve->windows.kept_window, .place = KEPT_PLACE,
+		    .first = resolve->kept_first, .end = resolve->kept_end };
 	if (fits && spans_apart(peripheral, &spans, resolve))
 		resolve->op = ERX_DEVICE_RESOLVE_DONE;
 }
@@ -375,22 +393,52 @@ advance(const erx_device_peripheral_t *peripheral, erx_device_layout_t *layout, 
 	}
 	if (resolve->size < LIST_WORD_BYTES || resolve->entry > resolve->size - LIST_WORD_BYTES) {
 		refuse(resolve, (erx_device_refusal_t){ .rule = ERX_DEVICE_REFUSAL_ENTRY_PAST_WINDOW,
-		    .offset_known = true, .offset = resolve->entry });
+		    .offset_known = true, .offset = resolve->entry, .limit = resolve->size });
 		return;
 	}
 	ask(resolve, resolve->entry, 32);
 }
 
+/*
+ * Every slot in the fixed registers' window, then each cluster placed at a region bound at the
+ * region's offset in its BAR's window, before any read; false, refused, for a region the
+ * record does not have. Every region of the windows names a BAR below ERX_DEVICE_WINDOWS_MAX
+ * (erx_device.c, resolve_layout).
+ */
+static bool
+place_regions(const erx_device_peripheral_t *peripheral, erx_device_layout_t *layout, erx_device_resolve_t *resolve)
+{
+	for (uint32_t slot = 0; slot < ERX_DEVICE_SLOTS_MAX; slot++)
+		layout->window[slot] = layout->fixed;
+	for (uint32_t at = 0; at < peripheral->base_count; at++) {
+		const erx_device_base_t *const base = &peripheral->bases[at];
+		const erx_pcie_region_t *region;
+
+		if (base->region == 0)
+			continue;
+		region = &resolve->windows.region[base->region];
+		if (region->length == 0) {
+			refuse(resolve, (erx_device_refusal_t){ .rule = ERX_DEVICE_REFUSAL_NO_REGION, .base = at });
+			return (false);
+		}
+		layout->slot[base->first] = region->offset;
+		layout->window[base->first] = region->bar;
+	}
+	return (true);
+}
+
 void
-erx_device_resolve_begin(const erx_device_peripheral_t *peripheral, uint64_t size, uint64_t kept, uint64_t kept_bytes,
+erx_device_resolve_begin(const erx_device_peripheral_t *peripheral, const erx_device_windows_t *windows,
     erx_device_layout_t *layout, erx_device_resolve_t *resolve)
 {
-	*layout = (erx_device_layout_t){ 0 };
-	*resolve = (erx_device_resolve_t){ .size = size, .kept_first = kept_bytes == 0 ? UINT64_MAX : kept,
-	    .kept_end = kept_bytes == 0 ? 0 : kept + kept_bytes };
+	*layout = (erx_device_layout_t){ .fixed = windows->fixed };
+	*resolve = (erx_device_resolve_t){ .windows = *windows, .size = windows->size[windows->fixed],
+	    .kept_first = windows->kept_bytes == 0 ? UINT64_MAX : windows->kept,
+	    .kept_end = windows->kept_bytes == 0 ? 0 : windows->kept + windows->kept_bytes };
 	for (uint32_t index = 0; index < peripheral->register_count; index++)
 		layout->elements[index] = peripheral->registers[index].count;
-	advance(peripheral, layout, resolve);
+	if (place_regions(peripheral, layout, resolve))
+		advance(peripheral, layout, resolve);
 }
 
 void

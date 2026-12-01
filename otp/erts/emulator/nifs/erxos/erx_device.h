@@ -45,8 +45,13 @@ typedef enum erx_device_form {
 } erx_device_form_t;
 
 /*
- * What erx_device:open/1 was given. `base` is where the window starts: a physical address,
- * or for a given device an offset in its window object `window`. `lines` are what
+ * What erx_device:open/1 was given. Its windows are by index: a device-tree device's one at 0,
+ * a PCIe function's one per placed BAR, by the BAR's index, and `fixed` the one its
+ * peripheral's registers at fixed offsets lie in, 0 or the function's first placed BAR
+ * (docs/design-virtio-pci.md, "Placing the clusters"). A window's `base` is where it starts: a
+ * physical address, or for a given device an offset in its window object `object`; a
+ * stand-in's has neither, its plain memory sized at open. `regions` are a PCIe function's
+ * virtio regions by pcie_virtio_cfg value, a length of 0 for an absent one. `lines` are what
  * erx_irq_create takes as a selector, or for a given device its lines' IRQ objects. A given
  * device that does DMA has `memory`, a contiguous object of `memory_size` bytes, a multiple of
  * the page, that every queue of the device is carved from; `memory_size` is 0 for none and for
@@ -55,23 +60,31 @@ typedef enum erx_device_form {
 /*
  * A PCIe function's MSI-X route, as its given record carries it (docs/design-pcie.md, "The
  * choice"): the message, the doorbell `address` and value `data`, and the table of `entries`
- * entries at byte `offset` of the device's window, which the NIF writes at the install
+ * entries at byte `offset` of the device's window `bar`, which the NIF writes at the install
  * (docs/design-usb.md, "Install"). `entries` is 0 for a device with no MSI-X route.
  */
 typedef struct erx_device_msix {
 	uint64_t	address;
 	uint32_t	data;
+	uint8_t		bar;		/* the window the table lies in */
 	uint64_t	offset;
 	uint32_t	entries;
 } erx_device_msix_t;
+
+typedef struct erx_device_window {
+	bool		present;
+	uint64_t	object;
+	uint64_t	base;
+	uint64_t	size;
+} erx_device_window_t;
 
 typedef struct erx_device_spec {
 	const char		*peripheral;
 	size_t			peripheral_length;
 	erx_device_form_t	form;
-	uint64_t		window;
-	uint64_t		base;
-	uint64_t		size;
+	erx_device_window_t	windows[ERX_DEVICE_WINDOWS_MAX];
+	uint8_t			fixed;
+	erx_pcie_region_t	regions[ERX_DEVICE_REGIONS];
 	uint32_t		line_count;
 	uint64_t		lines[ERX_DEVICE_LINES_MAX];
 	bool			shared[ERX_DEVICE_LINES_MAX];	/* the record's mark of each line */
@@ -85,13 +98,15 @@ typedef struct erx_device_spec {
  * Which step of an open failed, where more than one could give its status
  * (docs/design-runtime.md, the device NIF): a spec that does not fit its peripheral, a
  * layout the resolution refused, with the machine at its end (its refusal and what it read;
- * an MSI-X table the open does not bind is ERX_DEVICE_REFUSAL_MSIX there), or
- * the kernel's refusal to map the window or the memory; OTHER for any other step.
+ * an MSI-X table the open does not bind is ERX_DEVICE_REFUSAL_MSIX there), a peripheral placed
+ * at regions whose record has no MSI-X route (docs/design-virtio-pci.md, "Interrupts"), or
+ * the kernel's refusal to map a window or the memory; OTHER for any other step.
  */
 typedef enum erx_device_open_step {
 	ERX_DEVICE_OPEN_OTHER,
 	ERX_DEVICE_OPEN_SPEC,
 	ERX_DEVICE_OPEN_LAYOUT,
+	ERX_DEVICE_OPEN_ROUTE,
 	ERX_DEVICE_OPEN_MAP_WINDOW,
 	ERX_DEVICE_OPEN_MAP_MEMORY
 } erx_device_open_step_t;
@@ -118,12 +133,12 @@ typedef struct erx_device_element {
  * record names, is ERX_EBUSY. A new run maps its pages, a physical one's made here and a
  * given one's in its window object; a new line's object is made from its selector, or for a
  * given device taken as it is. A given device's memory is mapped whole. A new record's layout
- * is resolved over its window (erx_device_resolve): the bases and counts the device reports and
- * its extended capabilities, each read once. A spec that does not fit its peripheral, whose base
+ * is resolved over its windows (erx_device_resolve): the bases and counts the device reports and
+ * its extended capabilities, each read once, and its record's regions. A spec that does not fit its peripheral, whose base
  * misaligns one of its registers, that names a line twice, or whose memory is not whole pages of
  * a given device, is ERX_EINVAL, and so is a device whose layout the resolution refuses. A hosted stand-in,
- * always a new device, is plain memory of the peripheral's size with software objects for
- * lines; elsewhere one is ERX_ENOTSUP. A failure may leave a run or a line made, kept for the
+ * always a new device, is plain memory of the peripheral's size, or for a window of a PCIe
+ * function the pages that hold its regions and table, with software objects for lines; elsewhere one is ERX_ENOTSUP. A failure may leave a run or a line made, kept for the
  * boot and taken by the next open that names it. The keys are what the caller interned the
  * table's names as, in the table's order, and may be NULL. The caller serialises opens. A
  * failure other than NULL is given the step that failed (erx_device_open_failure_t); its

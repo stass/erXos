@@ -79,8 +79,9 @@
                       Entries :: [{Offset :: non_neg_integer(), Id :: byte()}]}.
 %% A device's record; its other keys are its driver's own (a UART's flow and rate),
 %% which open/1 does not read. A PCIe function's has `windows`, a window for each BAR its
-%% record places, by index, in place of `window` (erx_device_record), and open/1 maps the
-%% first placed BAR's.
+%% record places, by index, in place of `window`, its virtio `regions` and its `msix` route
+%% (erx_device_record); open/1 maps every window, the fixed registers in the first placed
+%% BAR's and each cluster placed at a region in its region's (docs/design-virtio-pci.md).
 -type spec() :: #{peripheral := atom(), path => binary(), window => window(),
                   windows => #{0..5 => window()}, lines := [marked_line()],
                   memory => {object, Memory :: non_neg_integer(), Bytes :: pos_integer()},

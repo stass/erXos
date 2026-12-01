@@ -367,7 +367,7 @@ check_write_only_read(void)
 {
 	const erx_device_peripheral_t *const virtio = erx_device_peripheral_find("virtio_mmio", 11);
 	const erx_device_spec_t spec = { .peripheral = "virtio_mmio", .peripheral_length = 11,
-	    .form = ERX_DEVICE_FORM_STAND_IN };
+	    .form = ERX_DEVICE_FORM_STAND_IN, .windows = { { .present = true } } };
 	const erx_device_register_t *selector;
 	const erx_device_t *device;
 	uint32_t opened = 99;
@@ -388,7 +388,8 @@ int
 main(void)
 {
 	const erx_device_peripheral_t *const sdhci = erx_device_peripheral_find("sdhci", 5);
-	const erx_device_spec_t spec = { .peripheral = "sdhci", .peripheral_length = 5, .form = ERX_DEVICE_FORM_STAND_IN };
+	const erx_device_spec_t spec = { .peripheral = "sdhci", .peripheral_length = 5, .form = ERX_DEVICE_FORM_STAND_IN,
+	    .windows = { { .present = true } } };
 	const erx_device_register_t *data;
 	const erx_device_t *device;
 	uint32_t opened = 99;

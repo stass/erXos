@@ -377,7 +377,8 @@ open_genet(uint64_t memory)
 {
 	const uint64_t window_object = make_memory(WINDOW_BYTES);
 	const erx_device_spec_t spec = { .peripheral = "genet", .peripheral_length = 5, .form = ERX_DEVICE_FORM_GIVEN,
-	    .window = window_object, .base = 0, .size = WINDOW_BYTES, .memory = memory,
+	    .windows = { { .present = true, .object = window_object, .size = WINDOW_BYTES } },
+	    .memory = memory,
 	    .memory_size = memory_sizes[memory] };
 	uint32_t device;
 

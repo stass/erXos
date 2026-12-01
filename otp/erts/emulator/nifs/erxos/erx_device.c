@@ -32,16 +32,13 @@
 #error "erx_device writes virtio rings in the CPU's byte order, which must be little-endian"
 #endif
 
-/* The SVD profile has one address block per peripheral, and the table a window for each register. */
-#define ERX_DEVICE_WINDOWS_MAX	1u
-
 struct erx_device {
 	const erx_device_peripheral_t	*peripheral;
-	volatile uint8_t		*windows[ERX_DEVICE_WINDOWS_MAX];
+	volatile uint8_t		*windows[ERX_DEVICE_WINDOWS_MAX];	/* each mapped window, by the spec's index */
 	erx_device_form_t		form;
-	uint64_t			window;		/* a given device's window object */
-	uint64_t			base;
-	uint64_t			size;
+	erx_device_window_t		given[ERX_DEVICE_WINDOWS_MAX];	/* the spec's windows, a stand-in's sized */
+	uint8_t				fixed;		/* the window of the registers at fixed offsets */
+	erx_pcie_region_t		regions[ERX_DEVICE_REGIONS];	/* a PCIe function's, as its spec gave them */
 	uint32_t			line_count;
 	uint64_t			lines[ERX_DEVICE_LINES_MAX];	/* as the spec named them */
 	uint32_t			entries[ERX_DEVICE_LINES_MAX];	/* each line's in line_entries */
@@ -83,7 +80,8 @@ typedef struct line_entry {
 	bool			shared;
 } line_entry_t;
 
-static page_run_t runs[ERX_DEVICE_MAX];
+/* Each record maps at most one run per window. */
+static page_run_t runs[ERX_DEVICE_MAX * ERX_DEVICE_WINDOWS_MAX];
 static uint32_t runs_mapped;
 static line_entry_t line_entries[ERX_DEVICE_LINE_ENTRIES_MAX];
 static uint32_t lines_taken;
@@ -117,7 +115,7 @@ static int
 stand_in_window(uint64_t size, volatile uint8_t **window)
 {
 #ifdef ERX_DEVICE_STAND_IN
-	*window = calloc(1, size);
+	*window = calloc(1, size == 0 ? 1 : size);
 	return (*window != NULL ? ERX_OK : ERX_ENOMEM);
 #else
 	(void)size;
@@ -131,13 +129,13 @@ stand_in_window(uint64_t size, volatile uint8_t **window)
  * and a given device's the pages of its window object at their offsets in it.
  */
 static int
-map_run(const erx_device_spec_t *spec, const erx_device_pages_t *pages, volatile uint8_t **mapping,
+map_run(erx_device_form_t form, uint64_t object, const erx_device_pages_t *pages, volatile uint8_t **mapping,
     erx_device_open_step_t *step)
 {
-	uint64_t mem = spec->window, offset = pages->base, addr;
+	uint64_t mem = object, offset = pages->base, addr;
 	int status = ERX_OK;
 
-	if (spec->form == ERX_DEVICE_FORM_PHYSICAL) {
+	if (form == ERX_DEVICE_FORM_PHYSICAL) {
 		status = erx_mem_create_physical(0, 0, pages->base, pages->size, ERX_MEM_ATTR_DEVICE, &mem);
 		offset = 0;
 	}
@@ -157,13 +155,13 @@ map_run(const erx_device_spec_t *spec, const erx_device_pages_t *pages, volatile
  * then disagree.
  */
 static int
-find_run(const erx_device_spec_t *spec, const erx_device_pages_t *pages, bool *found, uint32_t *run)
+find_run(erx_device_form_t form, uint64_t object, const erx_device_pages_t *pages, bool *found, uint32_t *run)
 {
 	*found = false;
 	for (uint32_t index = 0; index < runs_mapped; index++) {
 		const page_run_t *const mapped = &runs[index];
 
-		if (mapped->form != spec->form || mapped->window != spec->window ||
+		if (mapped->form != form || mapped->window != object ||
 		    !erx_device_pages_overlap(&mapped->pages, pages))
 			continue;
 		if (mapped->pages.base != pages->base || mapped->pages.size != pages->size)
@@ -176,32 +174,32 @@ find_run(const erx_device_spec_t *spec, const erx_device_pages_t *pages, bool *f
 }
 
 /*
- * The window inside its run's mapping, the run mapped here when this is the first open in
- * it. A hosted stand-in's window is plain memory of its own.
+ * A window inside its run's mapping, the run mapped here when this is the first open in
+ * it. A hosted stand-in's window is plain memory of its own, `size` bytes.
  */
 static int
-take_window(const erx_device_spec_t *spec, const erx_device_pages_t *pages, uint64_t size, volatile uint8_t **window,
-    erx_device_open_step_t *step)
+take_window(erx_device_form_t form, uint64_t object, const erx_device_pages_t *pages, uint64_t size,
+    volatile uint8_t **window, erx_device_open_step_t *step)
 {
 	page_run_t *run;
 	uint32_t index = runs_mapped;
 	bool found;
 	int status;
 
-	if (spec->form == ERX_DEVICE_FORM_STAND_IN)
+	if (form == ERX_DEVICE_FORM_STAND_IN)
 		return (stand_in_window(size, window));
-	status = find_run(spec, pages, &found, &index);
+	status = find_run(form, object, pages, &found, &index);
 	if (status != ERX_OK)
 		return (status);
-	if (!found && runs_mapped == ERX_DEVICE_MAX)
+	if (!found && runs_mapped == sizeof(runs) / sizeof(runs[0]))
 		return (ERX_ELIMIT);
 	run = &runs[index];
 	if (!found) {
-		status = map_run(spec, pages, &run->mapping, step);
+		status = map_run(form, object, pages, &run->mapping, step);
 		if (status != ERX_OK)
 			return (status);
-		run->form = spec->form;
-		run->window = spec->window;
+		run->form = form;
+		run->window = object;
 		run->pages = (erx_device_pages_t){ .base = pages->base, .size = pages->size };
 		runs_mapped++;
 	}
@@ -313,52 +311,134 @@ lines_distinct(const erx_device_spec_t *spec)
 }
 
 /*
- * Every part of the spec the table or the record bounds, checked before anything is made,
- * and the pages a window's mapping covers. A stand-in has none. Memory is a given device's
- * alone, and whole pages.
- */
-/*
  * Whether a cluster of the peripheral sits at a region of a PCIe function's record, as
- * virtio-pci's do (docs/design-virtio-pci.md, "Placing the clusters"). The open does not
- * bind regions yet, so no spec fits such a peripheral and its open is refused.
+ * virtio-pci's do (docs/design-virtio-pci.md, "Placing the clusters").
  */
 static bool
 region_placed(const erx_device_peripheral_t *peripheral)
 {
 	for (uint32_t at = 0; at < peripheral->base_count; at++) {
-		if (peripheral->bases[at].region != NULL)
+		if (peripheral->bases[at].region != 0)
 			return (true);
 	}
 	return (false);
 }
 
+/*
+ * Every part of the spec the table or the record bounds, checked before anything is made,
+ * and the pages each window's mapping covers. A stand-in has none. The fixed registers' window
+ * is one of the spec's, and every region and the MSI-X table name a window index, so the
+ * resolve indexes nothing past its windows. Memory is a given device's alone, and whole pages.
+ */
 static bool
-spec_fits(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral, erx_device_pages_t *pages)
+spec_fits(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral,
+    erx_device_pages_t pages[ERX_DEVICE_WINDOWS_MAX])
 {
-	*pages = (erx_device_pages_t){ 0 };
-	if (peripheral == NULL || region_placed(peripheral) || spec->line_count > ERX_DEVICE_LINES_MAX || !lines_distinct(spec) ||
-	    (spec->form != ERX_DEVICE_FORM_GIVEN && spec->memory_size != 0) || (spec->memory_size & (ERX_PAGE_SIZE - 1)) != 0)
-		return (false);
-	return (spec->form == ERX_DEVICE_FORM_STAND_IN ||
-	    (spec->size >= peripheral->window_size && erx_device_base_aligned(peripheral, spec->base) &&
-	    erx_device_window_pages(spec->base, spec->size, pages)));
+	bool fits = peripheral != NULL && spec->fixed < ERX_DEVICE_WINDOWS_MAX && spec->windows[spec->fixed].present &&
+	    spec->msix.bar < ERX_DEVICE_WINDOWS_MAX && spec->line_count <= ERX_DEVICE_LINES_MAX && lines_distinct(spec) &&
+	    (spec->form == ERX_DEVICE_FORM_GIVEN || spec->memory_size == 0) && (spec->memory_size & (ERX_PAGE_SIZE - 1)) == 0;
+
+	for (uint32_t value = 0; value < ERX_DEVICE_REGIONS; value++)
+		fits = fits && spec->regions[value].bar < ERX_DEVICE_WINDOWS_MAX;
+	fits = fits && (spec->form == ERX_DEVICE_FORM_STAND_IN || spec->windows[spec->fixed].size >= peripheral->window_size);
+	for (uint32_t index = 0; index < ERX_DEVICE_WINDOWS_MAX; index++) {
+		const erx_device_window_t *const window = &spec->windows[index];
+
+		pages[index] = (erx_device_pages_t){ 0 };
+		if (fits && window->present && spec->form != ERX_DEVICE_FORM_STAND_IN)
+			fits = erx_device_base_aligned(peripheral, window->base) &&
+			    erx_device_window_pages(window->base, window->size, &pages[index]);
+	}
+	return (fits);
 }
 
-/* Whether a record's window and the spec's are in one space: physical memory, or one window object. */
+/*
+ * Whether the open maps window `index` of the spec: the fixed registers' window, the MSI-X
+ * table's, and each window a region of one of the peripheral's clusters lies in
+ * (docs/design-virtio-pci.md, "Placing the clusters"); a placed BAR nothing names is left unmapped.
+ */
 static bool
-same_space(const erx_device_t *record, const erx_device_spec_t *spec)
+window_named(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral, uint32_t index)
 {
-	return (record->form == spec->form && record->window == spec->window);
+	if (index == spec->fixed || (spec->msix.entries != 0 && spec->msix.bar == index))
+		return (true);
+	for (uint32_t at = 0; at < peripheral->base_count; at++) {
+		const uint8_t region = peripheral->bases[at].region;
+
+		if (region != 0 && spec->regions[region].length != 0 && spec->regions[region].bar == index)
+			return (true);
+	}
+	return (false);
+}
+
+/*
+ * A stand-in window's bytes: for the fixed registers' window the peripheral's size, and for
+ * every window the end of each region and of the MSI-X table in it, so the hosted model holds
+ * what a function's record places there. Each end is below 2^37 (u32 offsets, lengths and entries).
+ */
+static uint64_t
+stand_in_bytes(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral, uint32_t index)
+{
+	uint64_t bytes = index == spec->fixed ? peripheral->window_size : 0;
+
+	for (uint32_t value = 0; value < ERX_DEVICE_REGIONS; value++) {
+		const erx_pcie_region_t *const region = &spec->regions[value];
+
+		if (region->length != 0 && region->bar == index && (uint64_t)region->offset + region->length > bytes)
+			bytes = (uint64_t)region->offset + region->length;
+	}
+	if (spec->msix.entries != 0 && spec->msix.bar == index &&
+	    spec->msix.offset + (uint64_t)spec->msix.entries * ERX_PCIE_MSIX_ENTRY_SIZE > bytes)
+		bytes = spec->msix.offset + (uint64_t)spec->msix.entries * ERX_PCIE_MSIX_ENTRY_SIZE;
+	return (bytes);
+}
+
+/* Whether two windows of one form are the same: one window object, or physical memory, at one base. */
+static bool
+same_window(const erx_device_window_t *a, const erx_device_window_t *b)
+{
+	return (a->present && b->present && a->object == b->object && a->base == b->base);
+}
+
+/* Whether any window of the record and any of the spec, of one form, share a byte. */
+static bool
+windows_meet(const erx_device_t *record, const erx_device_spec_t *spec)
+{
+	for (uint32_t mine = 0; mine < ERX_DEVICE_WINDOWS_MAX && record->form == spec->form; mine++) {
+		const erx_device_window_t *const a = &record->given[mine];
+
+		for (uint32_t theirs = 0; theirs < ERX_DEVICE_WINDOWS_MAX; theirs++) {
+			const erx_device_window_t *const b = &spec->windows[theirs];
+
+			if (a->present && b->present && a->object == b->object && a->base < b->base + b->size &&
+			    b->base < a->base + a->size)
+				return (true);
+		}
+	}
+	return (false);
 }
 
 static bool
 same_spec(const erx_device_t *record, const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral)
 {
-	if (record->peripheral != peripheral || record->size != spec->size || record->line_count != spec->line_count ||
+	if (record->peripheral != peripheral || record->fixed != spec->fixed || record->line_count != spec->line_count ||
 	    record->memory != spec->memory || record->memory_size != spec->memory_size || record->coherent != spec->coherent ||
 	    record->msix.address != spec->msix.address || record->msix.data != spec->msix.data ||
-	    record->msix.offset != spec->msix.offset || record->msix.entries != spec->msix.entries)
+	    record->msix.bar != spec->msix.bar || record->msix.offset != spec->msix.offset ||
+	    record->msix.entries != spec->msix.entries)
 		return (false);
+	for (uint32_t index = 0; index < ERX_DEVICE_WINDOWS_MAX; index++) {
+		const erx_device_window_t *const a = &record->given[index], *const b = &spec->windows[index];
+
+		if (a->present != b->present || (a->present && (!same_window(a, b) || a->size != b->size)))
+			return (false);
+	}
+	for (uint32_t value = 0; value < ERX_DEVICE_REGIONS; value++) {
+		const erx_pcie_region_t *const a = &record->regions[value], *const b = &spec->regions[value];
+
+		if (a->bar != b->bar || a->offset != b->offset || a->length != b->length || a->stride != b->stride)
+			return (false);
+	}
 	for (uint32_t line = 0; line < spec->line_count; line++) {
 		if (record->lines[line] != spec->lines[line] ||
 		    line_entries[record->entries[line]].shared != spec->shared[line])
@@ -368,12 +448,12 @@ same_spec(const erx_device_t *record, const erx_device_spec_t *spec, const erx_d
 }
 
 /*
- * Whether an earlier open decides this one, and what it decides. The same window is that
- * device again, or refused if anything else differs. So is memory another record holds,
- * since each device's queues are carved from its own, and a window that overlaps another
- * record's, whose registers would then reach the other's. Another window in the same pages is
- * a new record, which find_run places in their run. A stand-in has no window to share, so it is
- * always a new device.
+ * Whether an earlier open decides this one, and what it decides. The same fixed registers'
+ * window is that device again, or refused if anything else differs. So is memory another
+ * record holds, since each device's queues are carved from its own, and any window that
+ * overlaps another record's, whose registers would then reach the other's. Another window in
+ * the same pages is a new record, which find_run places in their run. A stand-in has no window
+ * to share, so it is always a new device.
  */
 static bool
 find_open(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral, uint32_t open, uint32_t *device,
@@ -384,12 +464,12 @@ find_open(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripher
 
 		if (record->form == ERX_DEVICE_FORM_STAND_IN)
 			continue;
-		if (same_space(record, spec) && record->base == spec->base) {
+		if (record->form == spec->form && same_window(&record->given[record->fixed], &spec->windows[spec->fixed])) {
 			*device = index;
 			*status = same_spec(record, spec, peripheral) ? ERX_OK : ERX_EBUSY;
 			return (true);
 		}
-		if ((same_space(record, spec) && record->base < spec->base + spec->size && spec->base < record->base + record->size) ||
+		if (windows_meet(record, spec) ||
 		    (spec->memory_size != 0 && record->memory_size != 0 && record->memory == spec->memory)) {
 			*status = ERX_EBUSY;
 			return (true);
@@ -416,8 +496,8 @@ load_word(volatile uint8_t *window, uint8_t width, uint64_t offset)
 
 /*
  * The function's MSI-X table bound at open (docs/design-pcie.md, "The choice"): the pci_msix
- * table at the route's offset of the window, every element of every register of each of the
- * route's entries wholly inside the window of `size` bytes at an offset aligned to its width,
+ * table at the route's offset of its window, every element of every register of each of the
+ * route's entries wholly inside that window of `size` bytes at an offset aligned to its width,
  * the table at an offset aligned to 8, as the capability's table offset is, whose low 3 bits are
  * the BIR (pcireg.h:971-973). `table_end` is the end of its last byte, which the resolve keeps
  * every register apart from (resolve_layout); the route's offset itself for none. A route of
@@ -451,28 +531,35 @@ bind_msix(erx_device_t *record, const erx_device_msix_t *msix, uint64_t size, ui
 }
 
 /*
- * The record's layout, erx_device_resolve run over its window of `size` bytes, every register
- * kept apart from its MSI-X table (bind_msix), so no register a driver may write is a table
- * word the NIF writes: each read it asks for is one load, and it asks for no more than its
- * sources and ERX_DEVICE_LIST_ENTRIES_MAX list entries, each inside the window. `resolve` is
- * the machine at its end; a table the window does not hold ends it refused before it starts.
+ * The record's layout, erx_device_resolve run over its windows of `sizes` bytes and the spec's
+ * regions, every register kept apart from its MSI-X table (bind_msix), so no register a driver
+ * may write is a table word the NIF writes: each read it asks for is one load of the fixed
+ * registers' window, and it asks for no more than its sources and ERX_DEVICE_LIST_ENTRIES_MAX
+ * list entries, each inside that window. `resolve` is the machine at its end; a table its
+ * window does not hold ends it refused before it starts.
  */
 static bool
-resolve_layout(erx_device_t *record, const erx_device_msix_t *msix, uint64_t size, erx_device_resolve_t *resolve)
+resolve_layout(erx_device_t *record, const erx_device_spec_t *spec, const uint64_t sizes[ERX_DEVICE_WINDOWS_MAX],
+    erx_device_resolve_t *resolve)
 {
+	erx_device_windows_t windows = { .fixed = spec->fixed, .kept_window = spec->msix.bar, .kept = spec->msix.offset };
 	uint64_t table_end;
 
-	if (!bind_msix(record, msix, size, &table_end)) {
-		*resolve = (erx_device_resolve_t){ .op = ERX_DEVICE_RESOLVE_REFUSED, .size = size,
-		    .refusal = { .rule = ERX_DEVICE_REFUSAL_MSIX, .offset_known = true,
-		    .offset = msix->offset, .msix_entries = msix->entries } };
+	for (uint32_t index = 0; index < ERX_DEVICE_WINDOWS_MAX; index++)
+		windows.size[index] = sizes[index];
+	for (uint32_t value = 0; value < ERX_DEVICE_REGIONS; value++)
+		windows.region[value] = spec->regions[value];
+	if (!bind_msix(record, &spec->msix, windows.size[spec->msix.bar], &table_end)) {
+		*resolve = (erx_device_resolve_t){ .op = ERX_DEVICE_RESOLVE_REFUSED, .windows = windows,
+		    .size = windows.size[windows.fixed], .refusal = { .rule = ERX_DEVICE_REFUSAL_MSIX, .offset_known = true,
+		    .offset = spec->msix.offset, .msix_entries = spec->msix.entries, .limit = windows.size[spec->msix.bar] } };
 		return (false);
 	}
-	erx_device_resolve_begin(record->peripheral, size, msix->offset, table_end - msix->offset, &record->layout,
-	    resolve);
+	windows.kept_bytes = table_end - spec->msix.offset;
+	erx_device_resolve_begin(record->peripheral, &windows, &record->layout, resolve);
 	while (resolve->op == ERX_DEVICE_RESOLVE_READ)
 		erx_device_resolve_step(record->peripheral, &record->layout, resolve,
-		    load_word(record->windows[0], resolve->width, resolve->offset));
+		    load_word(record->windows[spec->fixed], resolve->width, resolve->offset));
 	return (resolve->op == ERX_DEVICE_RESOLVE_DONE);
 }
 
@@ -484,17 +571,22 @@ erx_device_open(const erx_device_spec_t *spec, const uintptr_t *register_keys, c
 	static erx_device_open_failure_t unwanted;
 	const erx_device_peripheral_t *const peripheral = erx_device_peripheral_find(spec->peripheral, spec->peripheral_length);
 	const uint32_t open = atomic_load_explicit(&devices_open, memory_order_relaxed);
-	/* A stand-in's window is the table's size; any other's the spec's, which spec_fits held to at least that. */
-	const uint64_t size = spec->form == ERX_DEVICE_FORM_STAND_IN && peripheral != NULL ? peripheral->window_size : spec->size;
-	erx_device_pages_t pages;
+	erx_device_pages_t pages[ERX_DEVICE_WINDOWS_MAX];
+	/* Each window's bytes: a stand-in's what it must hold (stand_in_bytes), any other's the spec's. */
+	uint64_t sizes[ERX_DEVICE_WINDOWS_MAX] = { 0 };
 	erx_device_t *record;
-	int status;
+	int status = ERX_OK;
 
 	if (failure == NULL)
 		failure = &unwanted;
 	failure->step = ERX_DEVICE_OPEN_OTHER;
-	if (!spec_fits(spec, peripheral, &pages)) {
+	if (!spec_fits(spec, peripheral, pages)) {
 		failure->step = ERX_DEVICE_OPEN_SPEC;
+		return (ERX_EINVAL);
+	}
+	/* A peripheral at regions is virtio-pci's, whose every event is the route's one MSI-X message. */
+	if (region_placed(peripheral) && spec->msix.entries == 0) {
+		failure->step = ERX_DEVICE_OPEN_ROUTE;
 		return (ERX_EINVAL);
 	}
 	if (find_open(spec, peripheral, open, device, &status))
@@ -505,8 +597,17 @@ erx_device_open(const erx_device_spec_t *spec, const uintptr_t *register_keys, c
 		return (ERX_EBUSY);
 	record = &devices[open];
 	record->peripheral = peripheral;
-	status = take_window(spec, &pages, peripheral->window_size, &record->windows[0], &failure->step);
-	if (status == ERX_OK && !resolve_layout(record, &spec->msix, size, &failure->layout)) {
+	for (uint32_t index = 0; index < ERX_DEVICE_WINDOWS_MAX; index++) {
+		const erx_device_window_t *const window = &spec->windows[index];
+
+		record->windows[index] = NULL;
+		if (status != ERX_OK || !window->present || !window_named(spec, peripheral, index))
+			continue;
+		sizes[index] = spec->form == ERX_DEVICE_FORM_STAND_IN ? stand_in_bytes(spec, peripheral, index) : window->size;
+		status = take_window(spec->form, window->object, &pages[index], sizes[index], &record->windows[index],
+		    &failure->step);
+	}
+	if (status == ERX_OK && !resolve_layout(record, spec, sizes, &failure->layout)) {
 		failure->step = ERX_DEVICE_OPEN_LAYOUT;
 		status = ERX_EINVAL;
 	}
@@ -517,9 +618,13 @@ erx_device_open(const erx_device_spec_t *spec, const uintptr_t *register_keys, c
 	if (status != ERX_OK)
 		return (status);
 	record->form = spec->form;
-	record->window = spec->window;
-	record->base = spec->base;
-	record->size = spec->size;
+	record->fixed = spec->fixed;
+	for (uint32_t index = 0; index < ERX_DEVICE_WINDOWS_MAX; index++) {
+		record->given[index] = spec->windows[index];
+		record->given[index].size = sizes[index];
+	}
+	for (uint32_t value = 0; value < ERX_DEVICE_REGIONS; value++)
+		record->regions[value] = spec->regions[value];
 	record->line_count = spec->line_count;
 	for (uint32_t line = 0; line < spec->line_count; line++)
 		record->lines[line] = spec->lines[line];
@@ -568,11 +673,28 @@ erx_device_field_by_key(const erx_device_t *device, const erx_device_register_t 
 	return (found == reg->field_count ? NULL : &device->peripheral->fields[reg->first_field + found]);
 }
 
+/*
+ * The mapping of the window a register of the device lies in: the MSI-X table's window for a
+ * register of the table the open bound (bind_msix), else the window the layout puts it in
+ * (erx_device_layout_window). Every load and store of a register finds its window here.
+ */
+static volatile uint8_t *
+window_of(const erx_device_t *device, const erx_device_register_t *reg)
+{
+	const erx_device_peripheral_t *const table = device->msix_table;
+	const uintptr_t at = (uintptr_t)reg;
+
+	if (table != NULL && at >= (uintptr_t)table->registers &&
+	    at < (uintptr_t)(table->registers + table->register_count))
+		return (device->windows[device->msix.bar]);
+	return (device->windows[erx_device_layout_window(device->peripheral, &device->layout, reg)]);
+}
+
 /* The one load of a register: one access of its declared width. */
 static uint64_t
 load(const erx_device_t *device, const erx_device_register_t *reg, uint64_t offset)
 {
-	return (load_word(device->windows[reg->window], reg->width, offset));
+	return (load_word(window_of(device, reg), reg->width, offset));
 }
 
 /* One volatile store of `width` bits at `offset` of a window, which the table holds as 8, 16, 32 or 64. */
@@ -599,7 +721,7 @@ store_word(volatile uint8_t *window, uint8_t width, uint64_t offset, uint64_t va
 static void
 store_width(const erx_device_t *device, const erx_device_register_t *reg, uint64_t offset, uint64_t value)
 {
-	store_word(device->windows[reg->window], reg->width, offset, value);
+	store_word(window_of(device, reg), reg->width, offset, value);
 }
 
 /*
@@ -685,7 +807,7 @@ stand_in_field(const erx_device_t *device, const erx_device_register_t *reg, con
 static bool
 stand_in_genet_model(const erx_device_t *device, erx_device_genet_model_t *model)
 {
-	return (stand_in_genet(device) && erx_device_genet_model_init(model, device->peripheral, device->windows[0], 0));
+	return (stand_in_genet(device) && erx_device_genet_model_init(model, device->peripheral, device->windows[device->fixed], 0));
 }
 
 /* What a stand-in's virtio transport, or its GENET's revision, reads as before the driver stores anything. */
@@ -905,11 +1027,11 @@ erx_device_write_field(const erx_device_t *device, const erx_device_register_t *
 	return (true);
 }
 
-/* The bytes of the device's window: a stand-in's is its table's size, any other's its spec's. */
+/* The bytes of the window of the device's fixed registers, where its configuration spaces lie. */
 static uint64_t
 window_bytes(const erx_device_t *device)
 {
-	return (device->form == ERX_DEVICE_FORM_STAND_IN ? device->peripheral->window_size : device->size);
+	return (device->given[device->fixed].size);
 }
 
 uint32_t
@@ -926,7 +1048,7 @@ erx_device_config_read(const erx_device_t *device, const erx_device_space_t *spa
 
 	if (!erx_device_space_offset(space, window_bytes(device), element.indexed, element.index, offset, width, &at))
 		return (false);
-	*value = load_word(device->windows[0], (uint8_t)(width * 8u), at);
+	*value = load_word(device->windows[device->fixed], (uint8_t)(width * 8u), at);
 	return (true);
 }
 
@@ -940,7 +1062,7 @@ erx_device_config_write(const erx_device_t *device, const erx_device_space_t *sp
 	if (!erx_device_space_offset(space, window_bytes(device), element.indexed, element.index, offset, width, &at) ||
 	    value >> (width * 8u) != 0)
 		return (false);
-	store_word(device->windows[0], (uint8_t)(width * 8u), at, value);
+	store_word(device->windows[device->fixed], (uint8_t)(width * 8u), at, value);
 	erx_dma_store_wait();
 	return (true);
 }
@@ -3471,7 +3593,7 @@ erx_device_stand_in_receive(const erx_device_t *device, const erx_device_frame_t
 	    (align = stand_in_field(device, rbuf_ctrl, "align_2b")) == NULL ||
 	    (status_block = stand_in_field(device, rbuf_ctrl, "status_64b")) == NULL)
 		return (ERX_EINVAL);
-	control = erx_device_access_load32(device->windows[0], rbuf_ctrl->offset);
+	control = erx_device_access_load32(device->windows[device->fixed], rbuf_ctrl->offset);
 	/* The stand-in lays out no 64-byte status block, so it takes nothing while one is asked for. */
 	if ((control & status_block->mask) != 0)
 		return (ERX_EINVAL);

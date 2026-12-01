@@ -115,6 +115,42 @@ class RuntimeDeviceTest < Minitest::Test
     ERLANG
   end
 
+  # A PCIe function's spec (docs/design-virtio-pci.md, "Placing the clusters"): a window for
+  # each placed BAR, here stand-ins, its regions and its MSI-X table in a BAR of its own. A
+  # virtio-pci peripheral without an MSI-X route is refused as `route`, an absent region by
+  # name, and a register past its region with the numbers compared.
+  PCI_SPEC = 'R=#{common=>{4,0,4096,0},notify=>{4,12288,4096,4},isr=>{4,4096,4096,0}},' \
+             'M=#{address=>0,data=>0,bar=>1,offset=>0,entries=>2},' \
+             'S=#{peripheral=>virtio_pci,windows=>#{1=>stand_in,4=>stand_in},regions=>R,lines=>[]},'
+
+  def test_a_pci_function_s_spec_places_its_clusters_by_its_regions
+    assert_equal 'ok', evaluate(PCI_SPEC + <<~'ERLANG')
+      {error,{einval,route}}=erx_device:open(S),
+      {ok,D}=erx_device:open(S#{msix=>M}),
+      0=erx_device:read(D,device_status),
+      {error,{einval,{layout,{no_region,isr},_,_}}}=erx_device:open(S#{msix=>M,regions=>maps:remove(isr,R)}),
+      {error,{einval,{layout,{past_region,queue_notify,0,0,2,1},_,_}}}=
+        erx_device:open(S#{msix=>M,regions=>R#{notify=>{4,12288,1,4}}}),
+      io:format("~s~n", [ok]), halt().
+    ERLANG
+  end
+
+  # What a PCIe function's spec may not say: a window beside its windows, a key that is no
+  # BAR, windows of two forms, a region of no name or past the BARs, a table past the BARs,
+  # and a table or regions on a spec of one window.
+  PCI_REFUSED = ['S#{window=>stand_in}', 'S#{windows=>#{6=>stand_in}}', 'S#{windows=>#{4=>stand_in,a=>1}}',
+                 'S#{windows=>#{1=>stand_in,4=>{object,1,0,4096}}}', 'S#{regions=>R#{bogus=>{4,0,1,0}}}',
+                 'S#{regions=>R#{isr=>{6,0,1,0}}}', 'S#{msix=>M#{bar=>6}}',
+                 '#{peripheral=>pl011,window=>stand_in,lines=>[],msix=>M}',
+                 '#{peripheral=>pl011,window=>stand_in,lines=>[],regions=>R}'].freeze
+
+  def test_what_a_pci_function_s_spec_may_not_say_is_badarg
+    PCI_REFUSED.each_slice(REFUSED_PER_BOOT) do |specs|
+      checks = specs.map { |spec| "{'EXIT',{badarg,_}}=(catch erx_device:open(#{spec}))," }.join
+      assert_equal 'ok', evaluate("#{PCI_SPEC}#{checks}io:format(\"~s~n\", [ok]), halt().")
+    end
+  end
+
   def test_a_line_reaches_the_process_bound_to_it
     assert_equal 'ok', evaluate(<<~'ERLANG')
       {ok, D} = erx_device:open(#{peripheral => pl011, window => stand_in, lines => [0, 1]}),

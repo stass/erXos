@@ -63,6 +63,21 @@ class ErxDeviceTest < Minitest::Test
     assert_match(/^erx_device xhci done$/, run_harness('-DERX_DEVICE_XHCI'))
   end
 
+# virtio-pci's clusters placed by a function's regions (docs/design-virtio-pci.md, 'Placing the
+# clusters'): each register in its region's window at the region's offset, an absent region
+# refused by name, a register past its region refused, and the MSI-X table kept apart in its own window.
+def test_virtio_pci_clusters_placed_by_regions
+  assert_match(/^erx_device virtio_pci done$/, run_harness('-DERX_DEVICE_VIRTIO_PCI'))
+end
+
+# Its seeded fault: the region length not checked, so a 10-byte device region binds the MTU past it.
+NO_REGION_CHECK = ['if (known && region != NULL && (offset', 'if (known && region == NULL && (offset'].freeze
+
+def test_a_layout_without_its_region_check_fails_the_harness
+  assert_match(/FAILED .*ERX_DEVICE_REFUSAL_PAST_REGION/,
+               seeded_failure(NO_REGION_CHECK, file: 'erx_device_core.c', flags: ['-DERX_DEVICE_VIRTIO_PCI']))
+end
+
   # The seeded fault of the register model: the window check widened by a megabyte, so doorbells past the
   # window, where DBOFF puts them, resolve and the refusal fails.
   NO_WINDOW_CHECK = ['offset > size || bytes > size - offset', 'offset > size + 0x100000 || bytes > size + 0x100000 - offset'].freeze

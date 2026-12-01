@@ -1091,7 +1091,6 @@ module Erx
         \tuint32_t\tstride;
         \tuint32_t\tfirst_field;
         \tuint32_t\tfield_count;
-        \tuint8_t\t\twindow;
         \tuint8_t\t\twidth;
         \tuint8_t\t\taccess;
         \tbool\t\towned_by_nif;
@@ -1107,12 +1106,12 @@ module Erx
         } erx_device_register_t;
 
         /*
-         * A cluster whose base the device or its record reports. With `region` NULL and
+         * A cluster whose base the device or its record reports. With `region` 0 and
          * `capability` 0, its registers' offsets are from the value of field `field` (an index in
          * the peripheral's fields), in place, of register `reg`, a register at a fixed offset;
          * with `capability` set, from the entry with that ID of the peripheral's
          * extended-capability list, one instance for each such entry up to `instances`; with
-         * `region` set, from the start of the record's region of that name, which `reg`,
+         * `region` nonzero, from the start of the record's region of that pcie_virtio_cfg value, which `reg`,
          * `field` and `capability` (0) do not name. Its instances' bases are a record's slots
          * from `first`.
          */
@@ -1121,7 +1120,7 @@ module Erx
         \tuint32_t\treg;
         \tuint32_t\tfield;
         \tuint8_t\t\tcapability;
-        \tconst char\t*region;
+        \tuint8_t\t\tregion;
         \tuint32_t\tinstances;
         \tuint32_t\tfirst;
         } erx_device_base_t;
@@ -1171,7 +1170,7 @@ module Erx
       count_register, count_field = register.count_from ? table_indexes(device, register.count_from) : [0, 0]
       "\t{ .name = \"#{register.name.downcase}\", .writable = #{c_integer(writable_mask(register), width: register.width)}, " \
         ".offset = #{register.offset}, .count = #{register.count}, .stride = #{register.stride}, " \
-        ".first_field = #{first_field}, .field_count = #{register.fields.size}, .window = 0, .width = #{register.width}, " \
+        ".first_field = #{first_field}, .field_count = #{register.fields.size}, .width = #{register.width}, " \
         ".access = #{ACCESS_NAMES.fetch(register.access)}, .owned_by_nif = #{register.owned_by_nif}, " \
         ".plain_update = #{plain_update?(register)}, " \
         ".preserve = #{c_integer(preserve_mask(register), width: register.width)}, " \
@@ -1198,7 +1197,7 @@ module Erx
       bases = device.bases.zip(firsts).map do |movable, first|
         register, field = movable.from ? table_indexes(device, movable.from) : [0, 0]
         "\t{ .name = \"#{movable.cluster.downcase}\", .reg = #{register}, .field = #{field}, " \
-          ".capability = #{movable.capability || 0}, .region = #{movable.region ? %("#{movable.region}") : 'NULL'}, " \
+          ".capability = #{movable.capability || 0}, .region = #{movable.region ? "ERX_PCIE_VIRTIO_CFG_#{movable.region.upcase}" : 0}, " \
           ".instances = #{movable.instances}, .first = #{first} },"
       end
       spaces = device.spaces.map do |space|
@@ -1237,7 +1236,7 @@ module Erx
       end
       generated_header('ERX_HW_DEVICE_TABLE_H', [*devices.flat_map { |device| table_device(device) },
                                                  'static const erx_device_peripheral_t erx_device_peripherals[] = {',
-                                                 *entries, '};', ''], includes: ['"erx/hw/device_types.h"'])
+                                                 *entries, '};', ''], includes: ['"erx/abi.h"', '"erx/hw/device_types.h"'])
     end
 
     # The one volatile access of each width the table holds, for erx_device.c alone: the funnel

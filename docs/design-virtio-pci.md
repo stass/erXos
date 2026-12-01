@@ -335,9 +335,9 @@ The NIF maps, at open, one window per BAR that its peripheral's fixed
 registers, a region the peripheral uses, or the MSI-X table names; the
 fixed registers, which xHCI has and virtio-pci has none of, stay in the
 first placed BAR's window. `ERX_DEVICE_WINDOWS_MAX` is 6,
-indexed by BAR, and every register step the NIF makes names its window
-with its offset, so the window is part of where a register is, as the
-generator's table already has it.
+indexed by BAR, and the open's layout keeps each register's window
+beside its offset, the fixed registers' window or its region's, so the
+window is part of where a register is.
 
 The SVD source ties a cluster to a region with an extension element,
 `<regionFrom>NAME</regionFrom>`, where `NAME` is one of the four region
@@ -355,7 +355,7 @@ xHCI, when:
 | --- | --- |
 | `{no_region, Name}` | the peripheral has a cluster for region `Name` and the record's region is absent |
 | `{past_region, Register, Index, Offset, Bytes, RegionBytes}` | an element of a register ends past its region's length |
-| `{past_window, ...}`, `{unaligned, ...}`, `{overlap, ...}`, `{msix, ...}` | as [design-usb.md](design-usb.md#registers-at-offsets-the-controller-reports) gives them, each place now a window and an offset, `{region, Name, First, End}` naming a region's span |
+| `{past_window, ...}`, `{unaligned, ...}`, `{overlap, ...}`, `{msix, ...}` | as [design-usb.md](design-usb.md#registers-at-offsets-the-controller-reports) gives them, each offset in its register's window and each size that window's bytes; an overlap is of two places in one window, `{region, Name, First, End}` naming a region's cluster |
 
 So the alignment the specification requires of each structure (4.1.4.3.1,
 4.1.4.6.1) and the minimum lengths FreeBSD checks follow from one rule
@@ -810,7 +810,7 @@ suites run once per landing that touches them.
 | the walk's bound | a region ending at its BAR's size is `ready`; one byte past is `malformed` with `{region, Name}`; an MSI-X table one entry past its BAR is `malformed` with `msix_table`; a notify region `[0, 0x2000)` over an MSI-X table at `0x1000` of the same BAR is `malformed` with `{overlap, notify, msix_table}`; in each case the bridge's other function is still reported `ready`, and the report passes the intake; a function with a 4 GiB BAR and small regions in it is `unplaced`, and the bridge's other function is placed | the bound removed: the lying function is reported `ready`, and the test's intake call refuses the bridge's layouts whole; the overlap rule removed: the notify function is `ready` |
 | `erx_dom_pci_report` (C) | a report whose regions lie in their placed BARs is taken; a report with an `unplaced` record whose 4 GiB BAR holds its regions is taken, and its other records' layouts made; a region past its BAR's hardware size, a notify region over the MSI-X table, an absent region with a nonzero field and a stride on the common region are each refused naming the record and field | the region check removed: the region past its BAR is taken; placement asked of a region's BAR: the report with the `unplaced` record is refused whole |
 | `erx_device_record`, the function words | a record with four regions gives `regions` and one window per placed BAR; a region in an unplaced BAR and a stride on ISR are refused with their lines | the window taken from the first placed BAR alone: the device region's BAR has no window and the test fails |
-| the open's resolve (C) | a `virtio_pci_net` table over regions in BAR 4 and an MSI-X table in BAR 1 binds every register in its window; a missing ISR region is `{no_region, isr}`; a device region of 6 bytes is `past_region` for `mtu` | the region length not checked: the 6-byte device region binds `mtu` past it |
+| the open's resolve (C) | a `virtio_pci_net` table over regions in BAR 4 and an MSI-X table in BAR 1 binds every register in its window; a missing ISR region is `{no_region, isr}`; a device region of 10 bytes, which holds the address and the link status, is `past_region` for `mtu` | the region length not checked: the 10-byte device region binds `mtu` past it |
 | `erx_device_virtio_transport` (C) | over a model of each transport, the access sequence is reset, read 0, (on pci: the table, `reset`, then `continue`), ACKNOWLEDGE, DRIVER, features, FEATURES_OK read back, per queue size, vector read back and doorbell element before enable, DRIVER_OK; no queue address is written before `continue`; a vector read back `0xffff`, a size of 0, a notify element past its region and a `queue_notify_off` of `0x8000` with a stride of `0x20000`, whose product is 2^32, each refuse with FAILED set | the vector not read back: the model mapping nothing still reaches DRIVER_OK; the stop at `reset` removed: a queue address is written before `continue` |
 | `erx_virtio` | `identify/3` answers `virtio_pci` for a spec with a place without reading; `interrupt/3` on mmio reads the status and writes it to the acknowledge, on pci reads `isr_status` once and writes nothing; `negotiate/4` on pci calls `master` between the two calls | `interrupt/3` on pci answering 1 alone: the network driver's hosted test misses a link change |
 | the drivers, hosted | the block, network and console drivers' hosted tests run over the virtio-pci stand-in as over the mmio one: a read and write, a frame each way with a link change, a line's bytes each way; the block driver's `info` answers the transport of its record | the stand-in's notify element at offset 0 for every queue: the network driver's transmit is never seen; `info`'s transport fixed at `virtio_mmio`: the pci case fails |

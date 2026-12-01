@@ -74,7 +74,7 @@ class ErxDeviceQueueTest < Minitest::Test
 
   # The open that does not keep the controller's registers off the MSI-X table fails the MSI-X run.
   def test_an_msix_table_over_the_registers_fails_the_harness
-    xhci_output(['msix->offset, table_end - msix->offset,', 'msix->offset, 0,'], args: ['msix'])
+    xhci_output(['windows.kept_bytes = table_end - spec->msix.offset;', 'windows.kept_bytes = 0;'], args: ['msix'])
   end
 
   # The install writing IMAN with its pending bit as read, which clears an interrupt the reset

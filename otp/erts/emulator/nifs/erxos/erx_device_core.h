@@ -198,8 +198,33 @@ erx_device_element_offset(const erx_device_register_t *reg, bool indexed, uint64
  */
 typedef struct erx_device_layout {
 	uint64_t	slot[ERX_DEVICE_SLOTS_MAX];
+	uint8_t		window[ERX_DEVICE_SLOTS_MAX];	/* the window each slot's base is in */
+	uint8_t		fixed;				/* the window of the registers at fixed offsets */
 	uint32_t	elements[ERX_DEVICE_REGISTERS_MAX];
 } erx_device_layout_t;
+
+/*
+ * The windows an open maps, by index: a device-tree device's one window is 0, a PCIe
+ * function's are its BARs' (docs/design-virtio-pci.md, "Placing the clusters").
+ */
+#define ERX_DEVICE_WINDOWS_MAX	ERX_PCIE_NORMAL_BARS
+/* A PCIe function's regions by pcie_virtio_cfg value, whose members are 1 to device. */
+#define ERX_DEVICE_REGIONS	(ERX_PCIE_VIRTIO_CFG_DEVICE + 1u)
+
+/*
+ * Where an open's registers may lie: each window's bytes, 0 for a window it does not map;
+ * the window of the registers at fixed offsets; a PCIe function's regions, each in the window
+ * of its BAR, a length of 0 for an absent one; and the span no register may share, the MSI-X
+ * table, `kept_bytes` at `kept` of window `kept_window`, 0 bytes for none.
+ */
+typedef struct erx_device_windows {
+	uint64_t		size[ERX_DEVICE_WINDOWS_MAX];
+	uint8_t			fixed;
+	erx_pcie_region_t	region[ERX_DEVICE_REGIONS];
+	uint8_t			kept_window;
+	uint64_t		kept;
+	uint64_t		kept_bytes;
+} erx_device_windows_t;
 
 /* The most entries of an extended-capability list the walk follows before it refuses the device. */
 #define ERX_DEVICE_LIST_ENTRIES_MAX	64u
@@ -215,8 +240,11 @@ typedef struct erx_device_layout {
  * outside the window, a list longer than that, more entries of a capability than its cluster has
  * instances, and, at its end, any element of any register that does not lie wholly inside the
  * window at an offset aligned to its width, and any two cluster instances, or an instance and
- * the registers at fixed offsets, whose bytes overlap, or any of them and the span the open keeps
- * apart, a PCIe function's MSI-X table, which the NIF alone writes.
+ * the registers at fixed offsets, whose bytes overlap in one window, or any of them and the
+ * span the open keeps apart, a PCIe function's MSI-X table, which the NIF alone writes. A
+ * cluster placed at a region is bound before any read, at the region's offset in its BAR's
+ * window, and refused when the region is absent; each of its elements must also end within
+ * the region (docs/design-virtio-pci.md, "Placing the clusters").
  */
 typedef enum erx_device_resolve_op {
 	ERX_DEVICE_RESOLVE_READ,	/* read the `width`-bit word at `offset`, then step with it */
@@ -230,14 +258,19 @@ typedef enum erx_device_resolve_op {
  */
 typedef enum erx_device_refusal_rule {
 	ERX_DEVICE_REFUSAL_NONE,		/* no refusal: a resolution still running or done */
-	ERX_DEVICE_REFUSAL_PAST_WINDOW,		/* element `index` of `reg`, `bytes` at `offset`, ends past the window;
+	ERX_DEVICE_REFUSAL_PAST_WINDOW,		/* element `index` of `reg`, `bytes` at `offset`, ends past its window of
+						   `limit` bytes;
 						   `offset_known` false where it has no 64-bit offset */
 	ERX_DEVICE_REFUSAL_UNALIGNED,		/* that element's `offset` is not a multiple of `bytes` */
 	ERX_DEVICE_REFUSAL_OVERLAP,		/* `place[0]` and `place[1]` share a byte */
-	ERX_DEVICE_REFUSAL_ENTRY_PAST_WINDOW,	/* the list entry's word at `offset` is not inside the window */
+	ERX_DEVICE_REFUSAL_ENTRY_PAST_WINDOW,	/* the list entry's word at `offset` is not inside the window of `limit` bytes */
 	ERX_DEVICE_REFUSAL_LIST_TOO_LONG,	/* the list has more than ERX_DEVICE_LIST_ENTRIES_MAX entries */
 	ERX_DEVICE_REFUSAL_TOO_MANY,		/* an entry of base `base`'s capability past its instances */
-	ERX_DEVICE_REFUSAL_MSIX			/* the open's MSI-X table, `msix_entries` at `offset`, is not one it binds */
+	ERX_DEVICE_REFUSAL_MSIX,		/* the open's MSI-X table, `msix_entries` at `offset`, is not one its
+						   window of `limit` bytes binds */
+	ERX_DEVICE_REFUSAL_NO_REGION,		/* base `base` sits at a region the record does not have */
+	ERX_DEVICE_REFUSAL_PAST_REGION		/* element `index` of `reg`, `bytes` at `offset` in its region, ends
+						   past the region's `limit` bytes */
 } erx_device_refusal_rule_t;
 
 /* Which registers a place is: those at fixed offsets, an instance of a movable cluster, or the kept span. */
@@ -270,6 +303,7 @@ typedef struct erx_device_refusal {
 	bool			offset_known;
 	uint64_t		offset;
 	uint64_t		bytes;
+	uint64_t		limit;
 	erx_device_place_t	place[2];
 } erx_device_refusal_t;
 
@@ -290,7 +324,8 @@ typedef struct erx_device_resolve {
 	uint64_t		offset;
 	uint8_t			width;
 	/* The machine's own: */
-	uint64_t		size;		/* the window's bytes */
+	erx_device_windows_t	windows;	/* where its registers may lie */
+	uint64_t		size;		/* the fixed registers' window's bytes, which the list is read in */
 	uint64_t		kept_first;	/* the span no register may share, first byte and end; */
 	uint64_t		kept_end;	/* kept_first UINT64_MAX for none */
 	uint32_t		next;		/* the next register to consider, while reading sources */
@@ -306,17 +341,28 @@ typedef struct erx_device_resolve {
 } erx_device_resolve_t;
 
 /*
- * The first step, over a window of `size` bytes, keeping registers off the `kept_bytes` bytes at
- * `kept` (none for 0); `layout` is the machine's to fill.
+ * The first step, over `windows`; `layout` is the machine's to fill.
  */
-void	erx_device_resolve_begin(const erx_device_peripheral_t *peripheral, uint64_t size, uint64_t kept, uint64_t kept_bytes,
+void	erx_device_resolve_begin(const erx_device_peripheral_t *peripheral, const erx_device_windows_t *windows,
 	    erx_device_layout_t *layout, erx_device_resolve_t *resolve);
 /* The next step, given the word the last READ asked for. */
 void	erx_device_resolve_step(const erx_device_peripheral_t *peripheral, erx_device_layout_t *layout,
 	    erx_device_resolve_t *resolve, uint64_t word);
 
 /*
- * The byte offset in the window of one element of a register, by a record's layout: the form
+ * The window a register lies in, by a record's layout: its region's for a cluster placed at
+ * a region, else the fixed registers', since a capability's or a field's cluster moves only
+ * within the window its source is read in.
+ */
+static inline uint8_t
+erx_device_layout_window(const erx_device_peripheral_t *peripheral, const erx_device_layout_t *layout,
+    const erx_device_register_t *reg)
+{
+	return (reg->base == 0 ? layout->fixed : layout->window[peripheral->bases[reg->base - 1].first]);
+}
+
+/*
+ * The byte offset in its window of one element of a register, by a record's layout: the form
  * erx_device_element_offset checks, and an index below the elements the device has, so a port
  * past the count, or a capability the walk did not find, is refused.
  */

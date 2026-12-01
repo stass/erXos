@@ -261,8 +261,8 @@ check_keys(void)
 static erx_device_spec_t
 spec_of(const char *name, uint64_t base)
 {
-	const erx_device_spec_t spec = { .peripheral = name, .peripheral_length = strlen(name), .base = base,
-	    .size = WINDOW_BYTES, .line_count = 1, .lines = { 33 } };
+	const erx_device_spec_t spec = { .peripheral = name, .peripheral_length = strlen(name), .windows = { { .present = true, .base = base, .size = WINDOW_BYTES } },
+	    .line_count = 1, .lines = { 33 } };
 
 	return (spec);
 }
@@ -307,8 +307,8 @@ check_slot(void)
 {
 	const char *const name = "virtio_mmio";
 	const erx_device_peripheral_t *const peripheral = erx_device_peripheral_find(name, strlen(name));
-	erx_device_spec_t spec = { .peripheral = name, .peripheral_length = strlen(name), .base = 0x0a003e00,
-	    .size = 0x200, .line_count = 1, .lines = { 79 } };
+	erx_device_spec_t spec = { .peripheral = name, .peripheral_length = strlen(name), .windows = { { .present = true, .base = 0x0a003e00, .size = 0x200 } },
+	    .line_count = 1, .lines = { 79 } };
 	uint8_t *const page = window_memory[next_window];
 	const uint32_t version = 2, legacy = 1;
 	uint32_t device = 99, again = 99, second = 99;
@@ -324,24 +324,24 @@ check_slot(void)
 
 	const uint32_t made = physical_created, mapped = next_window;
 
-	spec.base = 0x0a003c00;
+	spec.windows[0].base = 0x0a003c00;
 	spec.lines[0] = 80;
 	CHECK(erx_device_open(&spec, NULL, NULL, &second, NULL) == ERX_OK && second == device + 1);
 	CHECK(physical_created == made && next_window == mapped);
 	CHECK(erx_device_read(erx_device_get(second), register_of(peripheral, "version"), plain, &value) && value == 1);
 	CHECK(erx_device_read(erx_device_get(device), register_of(peripheral, "version"), plain, &value) && value == 2);
-	spec.base = 0x0a003a00;
+	spec.windows[0].base = 0x0a003a00;
 	spec.lines[0] = 79;
 	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_EBUSY);
 	spec.lines[0] = 81;
-	spec.base = 0x0a003d00;
+	spec.windows[0].base = 0x0a003d00;
 	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_EBUSY);
-	spec.base = 0x0a002f00;
+	spec.windows[0].base = 0x0a002f00;
 	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_EBUSY);
-	spec.base = 0x0a005e02;
+	spec.windows[0].base = 0x0a005e02;
 	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_EINVAL);
-	spec.base = 0x0a003e00;
-	spec.size = 0x400;
+	spec.windows[0].base = 0x0a003e00;
+	spec.windows[0].size = 0x400;
 	spec.lines[0] = 79;
 	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_EBUSY);
 	CHECK(physical_created == made && next_window == mapped && erx_device_get(second + 1) == NULL);
@@ -426,7 +426,7 @@ check_shared_page(void)
 	uint32_t a = 99, b = 99;
 	uint64_t value;
 
-	first.size = second.size = PL011_BLOCK_BYTES;
+	first.windows[0].size = second.windows[0].size = PL011_BLOCK_BYTES;
 	first.lines[0] = 153;
 	second.lines[0] = 154;
 	CHECK(erx_device_open(&first, NULL, NULL, &a, NULL) == ERX_OK);
@@ -512,7 +512,7 @@ check_sd_command(uint32_t uart)
 	uint32_t device = 99;
 	uint64_t value = 1;
 
-	spec.size = sdhci->window_size;
+	spec.windows[0].size = sdhci->window_size;
 	spec.lines[0] = 158;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_OK);
 	const erx_device_t *const record = erx_device_get(device);
@@ -551,7 +551,7 @@ check_open(const char *name, uint64_t block_bytes)
 	spec.peripheral_length = strlen(name) - 1;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 	spec = spec_of(name, 0x9000000);
-	spec.size = block_bytes - 1;
+	spec.windows[0].size = block_bytes - 1;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 	spec = spec_of(name, 0x9000000);
 	spec.line_count = ERX_DEVICE_LINES_MAX + 1;
@@ -600,7 +600,7 @@ check_open(const char *name, uint64_t block_bytes)
 	spec.line_count = 0;
 	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_EBUSY);
 	spec = spec_of(name, 0x9000000);
-	spec.size = WINDOW_BYTES * 2;
+	spec.windows[0].size = WINDOW_BYTES * 2;
 	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_EBUSY);
 
 	uint32_t next = check_slot() + 1;
@@ -890,7 +890,9 @@ resolve_run(const erx_device_peripheral_t *xhci, const uint8_t *file, uint64_t s
 {
 	uint32_t reads = 0;
 
-	erx_device_resolve_begin(xhci, size, 0, 0, layout, step);
+	const erx_device_windows_t frame = { .size = { size } };
+
+	erx_device_resolve_begin(xhci, &frame, layout, step);
 	while (step->op == ERX_DEVICE_RESOLVE_READ) {
 		uint64_t word = 0;
 
@@ -1261,7 +1263,7 @@ check_xhci_open_failures(void)
 	    failure.layout.refusal.rule == ERX_DEVICE_REFUSAL_PAST_WINDOW && failure.layout.refusal.offset == XHCI_BYTES &&
 	    failure.layout.sources == 5 && failure.layout.entries == 4);
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
-	short_spec.size = 0x10;
+	short_spec.windows[0].size = 0x10;
 	short_spec.lines[0] = 37;
 	CHECK(erx_device_open(&short_spec, NULL, NULL, &device, &failure) == ERX_EINVAL &&
 	    failure.step == ERX_DEVICE_OPEN_SPEC);
@@ -1341,9 +1343,94 @@ check_ecam(void)
 }
 #endif
 
+#ifdef ERX_DEVICE_VIRTIO_PCI
+/*
+ * virtio_pci_net's clusters placed by a function's regions (docs/design-virtio-pci.md,
+ * "Placing the clusters"): its structures in BAR 4, its MSI-X table in BAR 1, the first
+ * placed BAR and so the fixed registers' window, which virtio-pci has none of.
+ */
+static erx_device_windows_t
+virtio_pci_windows(void)
+{
+	erx_device_windows_t frame = { .fixed = 1, .kept_window = 1, .kept = 0, .kept_bytes = 2 * ERX_PCIE_MSIX_ENTRY_SIZE };
+
+	frame.size[1] = 0x1000;
+	frame.size[4] = 0x4000;
+	frame.region[ERX_PCIE_VIRTIO_CFG_COMMON] = (erx_pcie_region_t){ .bar = 4, .offset = 0, .length = 0x1000 };
+	frame.region[ERX_PCIE_VIRTIO_CFG_ISR] = (erx_pcie_region_t){ .bar = 4, .offset = 0x1000, .length = 0x1000 };
+	frame.region[ERX_PCIE_VIRTIO_CFG_DEVICE] = (erx_pcie_region_t){ .bar = 4, .offset = 0x2000, .length = 0x1000 };
+	frame.region[ERX_PCIE_VIRTIO_CFG_NOTIFY] = (erx_pcie_region_t){ .bar = 4, .offset = 0x3000, .length = 0x1000,
+	    .stride = 4 };
+	return (frame);
+}
+
+/* Where the layout puts element 0 of a register: its window and its offset there. */
+static bool
+placed(const erx_device_peripheral_t *net, const erx_device_layout_t *layout, const char *name, uint8_t window,
+    uint64_t offset)
+{
+	const erx_device_register_t *const reg = register_of(net, name);
+	uint64_t at;
+
+	return (erx_device_layout_offset(net, layout, reg, reg->count > 1, 0, &at) && at == offset &&
+	    erx_device_layout_window(net, layout, reg) == window);
+}
+
+static void
+check_virtio_pci(void)
+{
+	const erx_device_peripheral_t *const net = erx_device_peripheral_find("virtio_pci_net", 14);
+	static erx_device_resolve_t step;
+	erx_device_layout_t layout;
+	erx_device_windows_t frame = virtio_pci_windows();
+
+	CHECK(net != NULL);
+	/* No register of a region's cluster is read to place it, so the resolve ends at its first step. */
+	erx_device_resolve_begin(net, &frame, &layout, &step);
+	CHECK(step.op == ERX_DEVICE_RESOLVE_DONE);
+	CHECK(placed(net, &layout, "device_status", 4, 20) && placed(net, &layout, "queue_notify_off", 4, 30));
+	CHECK(placed(net, &layout, "isr_status", 4, 0x1000) && placed(net, &layout, "queue_notify", 4, 0x3000));
+	CHECK(placed(net, &layout, "mtu", 4, 0x200a) && placed(net, &layout, "link_status", 4, 0x2006));
+
+	frame.region[ERX_PCIE_VIRTIO_CFG_ISR] = (erx_pcie_region_t){ 0 };
+	erx_device_resolve_begin(net, &frame, &layout, &step);
+	CHECK(step.op == ERX_DEVICE_RESOLVE_REFUSED && step.refusal.rule == ERX_DEVICE_REFUSAL_NO_REGION &&
+	    net->bases[step.refusal.base].region == ERX_PCIE_VIRTIO_CFG_ISR);
+
+	/* A device region of 10 bytes holds the address and the link status, not the MTU at 10. */
+	frame = virtio_pci_windows();
+	frame.region[ERX_PCIE_VIRTIO_CFG_DEVICE].length = 10;
+	erx_device_resolve_begin(net, &frame, &layout, &step);
+	CHECK(step.op == ERX_DEVICE_RESOLVE_REFUSED && step.refusal.rule == ERX_DEVICE_REFUSAL_PAST_REGION &&
+	    &net->registers[step.refusal.reg] == register_of(net, "mtu") && step.refusal.offset == 10 &&
+	    step.refusal.bytes == 2 && step.refusal.limit == 10);
+
+	/* A region its window cannot hold: the notify region running past BAR 4's end. */
+	frame = virtio_pci_windows();
+	frame.size[4] = 0x3001;
+	erx_device_resolve_begin(net, &frame, &layout, &step);
+	CHECK(step.op == ERX_DEVICE_RESOLVE_REFUSED && step.refusal.rule == ERX_DEVICE_REFUSAL_PAST_WINDOW &&
+	    &net->registers[step.refusal.reg] == register_of(net, "queue_notify") && step.refusal.limit == 0x3001);
+
+	/* The table's span lies in window 1, so a region at the same offsets of window 4 meets nothing. */
+	frame = virtio_pci_windows();
+	frame.kept_bytes = 0x1000;
+	erx_device_resolve_begin(net, &frame, &layout, &step);
+	CHECK(step.op == ERX_DEVICE_RESOLVE_DONE);
+	frame.kept_window = 4;
+	erx_device_resolve_begin(net, &frame, &layout, &step);
+	CHECK(step.op == ERX_DEVICE_RESOLVE_REFUSED && step.refusal.rule == ERX_DEVICE_REFUSAL_OVERLAP);
+}
+#endif
+
 int
 main(void)
 {
+#ifdef ERX_DEVICE_VIRTIO_PCI
+	check_virtio_pci();
+	printf("erx_device virtio_pci done\n");
+	return (0);
+#endif
 #ifdef ERX_DEVICE_ECAM
 	check_ecam();
 	printf("erx_device ecam done\n");

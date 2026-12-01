@@ -298,7 +298,8 @@ open_routed(uint32_t scratchpads, bool four_kib, bool ac64, erx_device_msix_t ms
 	const uint64_t window_object = make_memory(WINDOW_BYTES);
 	const uint64_t memory = make_memory(DEVICE_MEMORY);
 	const erx_device_spec_t spec = { .peripheral = "xhci", .peripheral_length = 4, .form = ERX_DEVICE_FORM_GIVEN,
-	    .window = window_object, .base = 0, .size = WINDOW_BYTES, .memory = memory,
+	    .windows = { { .present = true, .object = window_object, .size = WINDOW_BYTES } },
+	    .memory = memory,
 	    .memory_size = memory_sizes[memory], .msix = msix };
 	uint32_t device;
 	int status;

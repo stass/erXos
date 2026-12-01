@@ -437,16 +437,20 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   refused at creation for its strings (`boot_info.c`), an error, never an overflow. Count each entry at its own
   record's bound, sized by each field's real width (the regions are u8 and u32, not u64), with a test that ties the
   room to the longest record.
-* [Medium] The device NIF's spec decode (`otp/erts/emulator/nifs/erxos/erx_device_nif.c`, `decode_windows`,
-  `decode_msix`): no host test reaches it; only the QEMU pcie and usb suites, where xHCI's table is in BAR 0. A table
-  in a later placed BAR, a `windows` map whose first window is not a given one, and a spec carrying both `window` and
-  `windows` are refused by reading only. The NIF slice of docs/design-virtio-pci.md ("Placing the clusters"), which
-  maps a window per BAR, should land with a hosted test of the decode.
 * [Low] The function record's word layout is written by hand on both sides (`erx_boot_function_words`,
   `ERX_BOOT_FUNCTION_WORDS_MAX`'s count, `erx_device_record`'s reader, its fuzz reference, and one fixture string in
   `boot_manifest_test.rb` and `erx_device_record_tests.erl`); the reader derives its BAR and region counts from the
   ABI, the rest agree by hand. Generate the record's field list from `abi/formats/pcie.txt`, or have the Erlang test
   read the C fixture's output.
+* [Medium] The device NIF's region count (`otp/erts/emulator/nifs/erxos/erx_device_core.h`, `ERX_DEVICE_REGIONS`): it is
+  `ERX_PCIE_VIRTIO_CFG_DEVICE + 1` by hand, so a pcie_virtio_cfg member past `device` would index the windows' and the
+  spec's region arrays past their end with no build error. The ABI generator should emit the enum's largest value, or the
+  device-table generator a `_Static_assert` that each `.region` is below the count.
+* [Low] The device NIF's windows of one spec (`erx_device.c`, `spec_fits`): two windows of one spec naming overlapping
+  bytes of one object are not refused, so the MSI-X table's separation, kept per window, would not hold between them. The
+  record reader gives each BAR its own window; refuse such a spec in `spec_fits` so the separation holds by construction.
+* [Low] A hosted stand-in's windows leak when a later step of its open fails (`erx_device.c`, `stand_in_window`); hosted
+  builds only.
 * [Low] `erx_pci_tests`' timeout case waits out the real 5 s deadline at every landing; let the test set it.
 * [Low] PCIe domain rows, the targets figure (`config/manifest/development.txt`, the `runtime_limits pcie` comment): its
   69,957 bytes and 14,580 words were measured before `erx_pcie_function` gained its four virtio regions, whose maps add

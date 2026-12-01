@@ -393,8 +393,8 @@ device_serve(const rings_t *rings, uint16_t *seen, uint8_t fill, uint32_t length
 static uint32_t
 open_virtio(void)
 {
-	const erx_device_spec_t spec = { .peripheral = "virtio_mmio", .peripheral_length = 11, .base = 0x0a000000,
-	    .size = 512 };
+	const erx_device_spec_t spec = { .peripheral = "virtio_mmio", .peripheral_length = 11,
+	    .windows = { { .present = true, .base = 0x0a000000, .size = 512 } } };
 	uint32_t device;
 
 	virtio = erx_device_peripheral_find("virtio_mmio", 11);
@@ -685,7 +685,8 @@ static erx_device_spec_t
 given_spec(uint64_t window_object, uint64_t memory)
 {
 	return ((erx_device_spec_t){ .peripheral = "virtio_mmio", .peripheral_length = 11, .form = ERX_DEVICE_FORM_GIVEN,
-	    .window = window_object, .base = GIVEN_OFFSET, .size = 512, .line_count = 1, .lines = { GIVEN_LINE },
+	    .windows = { { .present = true, .object = window_object, .base = GIVEN_OFFSET, .size = 512 } },
+	    .line_count = 1, .lines = { GIVEN_LINE },
 	    .memory = memory, .memory_size = memories[memory].size });
 }
 
@@ -697,11 +698,11 @@ open_given(const erx_device_spec_t *spec)
 	uint32_t device;
 	uint64_t irq;
 
-	expect_map(spec->window);
+	expect_map(spec->windows[0].object);
 	expect_map(spec->memory);
 	CHECK(erx_device_open(spec, NULL, NULL, &device, NULL) == ERX_OK);
 	CHECK(maps_done == maps_pushed && irqs_created == created);
-	window = memories[spec->window].bytes + GIVEN_OFFSET;
+	window = memories[spec->windows[0].object].bytes + GIVEN_OFFSET;
 	CHECK(erx_device_line_irq(erx_device_get(device), 0, &irq) && irq == spec->lines[0]);
 	return (erx_device_get(device));
 }
@@ -932,10 +933,10 @@ check_given(void)
 	other.memory_size = ERX_PAGE_SIZE;
 	CHECK(erx_device_open(&other, NULL, NULL, &index, NULL) == ERX_EBUSY);
 	other = spec;
-	other.base = 0;
+	other.windows[0].base = 0;
 	CHECK(erx_device_open(&other, NULL, NULL, &index, NULL) == ERX_EBUSY);
 	other = spec;
-	other.window = make_memory(ERX_PAGE_SIZE);
+	other.windows[0].object = make_memory(ERX_PAGE_SIZE);
 	CHECK(erx_device_open(&other, NULL, NULL, &index, NULL) == ERX_EBUSY);
 	CHECK(maps_done == maps_pushed);
 
