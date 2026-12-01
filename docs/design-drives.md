@@ -2587,8 +2587,10 @@ open:
 * **How many files a FAT volume holds.** The table's quarter of
   `media_volume_bytes` is 115 holds at 2 MiB, each one grant's on one
   file, so the 116th answers its walk `enfile`
-  ([Time and memory](#time-and-memory)). A shell holds its working
-  directory and the files its commands have open, and a copy of a tree
+  ([Time and memory](#time-and-memory)). A shell's working directory
+  holds no fid ([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)),
+  a path operation walks, acts and clunks, an open file holds itself
+  and its directory until it is closed, and a copy of a tree
   holds the directories on its path and the file it copies, so the
   common path holds a few; a file manager that keeps a directory's
   every file walked while it draws them may hold many more (unverified:

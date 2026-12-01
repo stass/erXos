@@ -14,6 +14,8 @@ the ground up.
 * [Loading code into a running machine](loading-code.md): how code gets
   into a domain, and how to replace modules from your host on QEMU and on
   the Pi.
+* [Drives and removable media](drives.md): where a stick's files
+  appear, ejecting it, and how many files a FAT volume serves at once.
 * [Recovering `/data`](recovery.md): when the data partition does not
   mount, and `erx.data=format`, which erases it.
 * [Security limits of 0.2](security-limits.md): what a user of the
