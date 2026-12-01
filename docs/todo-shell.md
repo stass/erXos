@@ -657,11 +657,6 @@ to the corpus and follow rc
   takes only a few of FreeBSD's flags (`ls -1adl`, `mkdir -p`, `rm -rf`, `chmod -R`; no `ls -R`, `cp -R`, `mv -i`,
   `chmod -fhv` and the like). Grow each toward
   FreeBSD's utility, flag by flag, with FreeBSD's manual page as the reference and a test per flag.
-* [Medium] F2FS, a setattr through a grant (`erlang/apps/erx_f2fs/src/erx_f2fs.erl`, `setattr/3`): over a
-  fresh read-write volume (`erx_f2fs_volume_tests`'s `start_on(fresh(), read_write)`), a 9P `setattr` of
-  `valid => 1, mode => 8#750` on a walked fid answers `einval` where `erx_ramfs` takes it; `erx_ramfs` turns the
-  request's map into its changes (`changes/1`) and `erx_f2fs` passes it on as it came. Undiagnosed; a
-  `chmod` on `/data` may fail the same way, and the sticky bit has no F2FS grant test until it is settled.
 * [Low] umask copies: `erx_shell_program:umask/0`, `erx_file_remote`'s `?UMASK`, `erx_app.erl` and
   `erx_ui_lvgl.erl` each state 022; one exported value in the preloaded file layer should serve all four.
 * [Low] shell, `chmod -R` (`erx_cmd_chmod.erl`, `below/3`): no cycle check, where FreeBSD's fts reports
