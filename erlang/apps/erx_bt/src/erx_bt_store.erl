@@ -352,7 +352,7 @@ recover(Pause, #store{known = {unknown, start}} = Store) ->
         {{error, store_unavailable}, Read} ->
             {noreply, unanswered(Generation, Pause, Read)};
         {_Answered, Read} ->
-            ?LOG_NOTICE(#{what => bt_state_answered}),
+            ?LOG_NOTICE("erx_bt_store: storage answered; the domain restarts to read it"),
             {stop, {shutdown, store_recovered}, Read}
     end;
 recover(_Pause, Store) ->

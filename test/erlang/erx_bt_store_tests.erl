@@ -17,6 +17,8 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 -include_lib("kernel/include/file.hrl").
+
+-export([log/2]).
 -define(GAP, #{name => <<"erxos">>, appearance => 0}).
 
 -define(ADDRESS, <<2#11:2, 7:46>>).
@@ -688,6 +690,40 @@ unavailable_start_reads_at_an_installation_test() ->
         grant(),
         ?assertEqual({shutdown, store_recovered}, ended(Store, 5000))
     end).
+
+%% The planned end reads as what it is: one notice, logged before the store ends, that
+%% storage answered and the domain restarts to read it, whatever storage held.
+planned_end_logs_one_notice_test() ->
+    registry(agent, fun() ->
+        ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{test => self()}}),
+        try
+            Script = script(blob([bond(1)]), [], []),
+            Store = start_backend(granted(Script), 200),
+            grant(),
+            ?assertEqual({shutdown, store_recovered}, ended(Store, 5000)),
+            ?assertEqual([{notice, "erx_bt_store: storage answered; the domain restarts to read it"}],
+                         [logged_line(Event) || Event <- logged([]), logged_by(Event, Store), level(Event) =:= notice])
+        after
+            logger:remove_handler(?MODULE)
+        end
+    end).
+
+-doc false.
+log(Event, #{config := #{test := Test}}) ->
+    Test ! {logged, Event}.
+
+logged(Events) ->
+    receive {logged, Event} -> logged([Event | Events])
+    after 0 -> lists:reverse(Events)
+    end.
+
+logged_by(#{meta := #{pid := Pid}}, Store) -> Pid =:= Store.
+
+level(#{level := Level}) -> Level.
+
+logged_line(#{level := Level, msg := {report, Report}}) -> {Level, Report};
+logged_line(#{level := Level, msg := {string, Text}}) -> {Level, lists:flatten(Text)};
+logged_line(#{level := Level, msg := {Format, Args}}) -> {Level, lists:flatten(io_lib:format(Format, Args))}.
 
 %% With the grant installed and its reads unavailable, the store reads again, paced: the
 %% pause doubles from the first to the cap and stays there, each read under the per-read

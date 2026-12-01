@@ -88,6 +88,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] bluetooth, every unanswered recovery read logs `bt_state_unavailable` (`erx_bt_store` `read/2`):
   at the 30 s cap about 2,900 records a day while storage is down. Log at the start of a recovery and at
   its end only.
+* [Low] bluetooth, the store's planned end shows as a crash (`erx_bt_store` `recover/2`, `erx_bt_top`):
+  the store logs one notice, then its end runs the supervisors' chain (`erx_bt_top`'s intensity 0, the
+  permanent application), so the log carries two error reports of `erx_bt_top`, a notice of `application_controller`, the crash
+  slogan `Kernel pid terminated`, and the domain service's `ended, crash; restarting it` (notice), though the restart is the design. The domain
+  service already restarts any end of a configured row, and an end by `erlang:halt(0)` reads
+  `ended, {halt,0}; restarting it`. Options: (a) the store ends the runtime with `init:stop/0` or
+  `erlang:halt(0)` after the notice instead of the supervisors' chain, which changes how the design ends the
+  domain and needs the log flushed before the halt and a test seam; (b) `erx_bt_sup` a `temporary`
+  `significant` child of `erx_bt_top` with `auto_shutdown => any_significant` drops the two error reports
+  only; (c) a `halt` exit status that the domain service reads as a planned restart, a new mechanism needing a
+  design. Every planned end counts against the row's restart intensity under (a) and (b); only (c) could avoid it.
 * [Low] bluetooth, the release store's grant name (`erx_bt_store:start_link/0`): the store awaits the
   `bt_state` facet; the release store over the vault's `{state, "bt"}` facet needs the name it awaits.
 
