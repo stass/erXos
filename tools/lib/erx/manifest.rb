@@ -2082,14 +2082,15 @@ module Erx
       # well-known services the build derives the app template a row of, which every app
       # holds already, and those that
       # would let an app command the start table, install packages, rewrite
-      # the start table's settings or end the machine.
+      # the start table's settings, end the machine or read the device catalogue.
       def app_services_refused
         held = WELL_KNOWN.select { |known| known.derived.any? { |grant| grant.grantee == :app_template } }
         held.to_h { |known| [@codec.fixed_bytes(known.constant), 'every app holds its grant already, which the build derives'] }.merge(
           'start'.b => 'it would let an app command the start table',
           'apps'.b => 'it would let an app install packages',
           'etc'.b => 'it would let an app rewrite /etc/rc.conf',
-          'machine'.b => 'it would let an app end the machine')
+          'machine'.b => 'it would let an app end the machine',
+          'dev'.b => "it would show an app every device's registers and holder")
       end
 
       # Property 19's first and seventh clauses; answers the index of each service of the

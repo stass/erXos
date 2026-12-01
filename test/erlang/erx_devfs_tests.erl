@@ -5,8 +5,8 @@
 %% decisions, and erx_devfs's callbacks over a made-up catalogue, the manifest's services
 %% and a stand-in for the holder's driver-control facet, a process that answers each
 %% gen_server call as erx_driver_ctl's facet would and reports the request to the test.
-%% The control tree's grant is rw and the read-only tree's ro; both are called here
-%% without a grant, so the read-only tree's own refusal of ctl is what the cases check.
+%% The control tree serves rw and the read-only tree ro, whatever its grant's rights;
+%% both are called here without a grant, so the read-only tree's own refusal of ctl is what the cases check.
 -module(erx_devfs_tests).
 
 -include_lib("eunit/include/eunit.hrl").

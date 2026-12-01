@@ -1197,11 +1197,12 @@ class ManifestDomainsTest < Minitest::Test
   end
 
   # Seeds: services naming what would let an app command the start table, install
-  # packages, rewrite /etc/rc.conf or end the machine, or what it holds already, each
+  # packages, rewrite /etc/rc.conf, end the machine or read the device catalogue, or what
+  # it holds already, each
   # refused by name whether or not the manifest has such a service; and a name of no
   # service.
   def test_an_apps_row_s_services_are_services_an_app_may_take
-    %w[packages start apps etc machine].each do |name|
+    %w[packages start apps etc machine dev].each do |name|
       refused(Erx::Manifest::Invalid, 'apps.services', for_apps(@source + self.class.apps(services: name), 8),
               message: /services names #{name}:/)
     end

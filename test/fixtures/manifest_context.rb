@@ -181,7 +181,7 @@ module ManifestContextFixture
                  /^runtime_limits media\n(?:  .*\n)*/, /^limits media\n(?:  .*\n)*/, /^domain media\n(?:  .*\n)*/,
                  /^service media\n(?:  .*\n)*/, /^service media_raw\n(?:  .*\n)*/,
                  /^service durability\n(?:  .*\n)*/, /^facet durability\n(?:  .*\n)*/, /^window \w+\n  holder @domain\.media\n(?:  .*\n)*/].freeze
-  # Root's session template's facets, of data, net, inspect, start, machine, the clock,
+  # Root's session template's facets, of data, net, inspect, start, machine, dev, the clock,
   # login_keys, install, media and media_raw, which a sessionless source (ProductionImage.without_sessions) does not hold.
   SESSION_FACETS = [/^facet data_session\n(?:  .*\n)*/, /^facet net\n(?:  .*\n)*/, /^facet inspect\n(?:  .*\n)*/,
                     /^facet start\n(?:  .*\n)*/, /^facet machine\n(?:  .*\n)*/, /^facet dev\n(?:  .*\n)*/,

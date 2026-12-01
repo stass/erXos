@@ -9,8 +9,8 @@ with. erx_devfs_core makes every decision; this module reads the
 catalogue, the manifest's services and the facets the system domain holds
 for it, and calls the holder's driver-control facet for a ctl write.
 
-* **Two trees.** The read-only tree (`rights => ro`, served by an `ro`
-  grant) holds each shown device's directory and its `status` file. The
+* **Two trees.** The read-only tree (`rights => ro`, the `dev` service's
+  grants, whatever rights their facet row gives them) holds each shown device's directory and its `status` file. The
   control tree (`rights => rw`, served by an `rw` grant) holds the same and
   a `ctl` file in each device's directory, which the read-only tree neither
   walks to, nor opens, nor writes, whatever node it is handed.
@@ -38,7 +38,7 @@ mounts it at `/dev` in the system domain's own namespace, the system
 shell's, and the read-only tree's grants with start_grants/0, the process
 behind the `dev` service, of which each session whose template the manifest
 grants `dev`, an administrator's, mounts its grant at `/dev`
-(erx_ns:place/1). A read-only grant shows every device of the catalogue, as
+(erx_ns:place/1). The read-only tree shows every device of the catalogue, as
 the system shell's tree does, and acts on none.
 """.
 

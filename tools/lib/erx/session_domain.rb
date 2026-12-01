@@ -237,13 +237,15 @@ module Erx
     # The device service's read-only tree at root_1's command shell (docs/design-system.md,
     # "The /dev tree"): root's template holds the dev grant, so mount lists one devfs
     # entry, /dev lists the catalogue's devices, QEMU virt's virtio-mmio transports among
-    # them, and a write there is refused with erofs, since the tree holds no ctl and
-    # refuses every write. A session without the grant lists no devfs entry and finds no
-    # /dev, so each check fails.
+    # them, and a redirection that would create a file there is refused at its open, since
+    # the tree holds no ctl and makes nothing: rc reports the open's fault and runs no
+    # command. A session without the grant lists no devfs entry and finds no /dev, so
+    # each check fails.
     DEV_MOUNTED = "mount | grep -c devfs\r"
     DEV_LISTED = "ls /dev | grep -c virtio\r"
     DEV_COUNT = /\A[1-9]\d*\r*\n\z/n
-    DEV_WRITE_REFUSED = "echo stop > /dev/ctl || echo dev-write-refused-$status\r"
+    DEV_WRITE = "echo stop > /dev/ctl\r"
+    DEV_WRITE_REFUSED = %r{\Arc: can't open /dev/ctl: (?:read-only file system|permission denied)\r*\n\z}n
     # `service -e` there: the configured domains in boot order and the enabled rows, read
     # from /proc/apps through the session's inspect facet, with status 0.
     SERVICE_E = "service -e && echo service-listed\r"
@@ -428,8 +430,8 @@ module Erx
        { name: 'session-start-listed', pattern: line('start-listed'), seconds: 60, type: START_CTL_REFUSED }.freeze,
        { name: 'session-start-ctl-refused', pattern: line('start-ctl-refused-invalid argument'), seconds: 60, type: DEV_MOUNTED }.freeze,
        { name: 'session-dev-mounted', pattern: line('1'), seconds: 60, type: DEV_LISTED }.freeze,
-       { name: 'session-dev-listed', pattern: DEV_COUNT, seconds: 60, type: DEV_WRITE_REFUSED }.freeze,
-       { name: 'session-dev-write-refused', pattern: line('dev-write-refused-read-only file system'), seconds: 60,
+       { name: 'session-dev-listed', pattern: DEV_COUNT, seconds: 60, type: DEV_WRITE }.freeze,
+       { name: 'session-dev-write-refused', pattern: DEV_WRITE_REFUSED, seconds: 60,
          type: SERVICE_E }.freeze,
        { name: 'session-service-e', pattern: line('service-listed'), seconds: 60, type: DATE_BOOT }.freeze,
        { name: 'session-date-boot', pattern: date_boot_hours(boot_time), seconds: 60, type: DATE_SET }.freeze,
