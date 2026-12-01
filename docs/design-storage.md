@@ -470,7 +470,8 @@ erXos bounds time where the specification defines it and states the rest as a ca
   conditions 1 to 4). Counter value C gives 2^(13 + C) periods of the
   timeout clock (2.2.16, p.73), and the start sets the smallest value,
   `0x0` to `0xE`, whose interval exceeds the longest busy the driver may
-  meet: 1 s after the card's cache flush (4.17, p.179), which also
+  meet in a read, a write or a flush: 1 s after the card's cache flush
+  (4.17, p.179), which also
   exceeds the 500 ms after a write's block or CMD12 that the Application
   Notes ask a host to allow whatever busy a card indicates (p.96)
   (`erx_blk_sd_host:timeout_counter/2`; *The start sequence*, step 3,
@@ -485,13 +486,17 @@ erXos bounds time where the specification defines it and states the rest as a ca
   alike ([research-sd-board-probe.md](research-sd-board-probe.md)), so
   its entry carries `timeout_clock` 1000 and the counter is `0x0`,
   8.19 s: the only value above 1 s and below the 18 s allowance, since
-  the next is 16.4 s. By the word, `0xE` would have given 2,684 s, and at
-  the true clock it gives 37 hours. The error fails the request at once,
+  the next is 16.4 s. `0xE` gives 2,684 s by the word and 37 hours at
+  the true clock. The error fails the request at once,
   as every error the transfer reports does, so a card stuck in one busy
   fails its request long before the answer bound. A timeout clock below
   about 455 Hz would put even `0x0` at or above 18 s, leaving a stuck
-  busy to the answer bound alone; the start's line names the counter it
-  set.
+  busy to the answer bound alone; the start logs the counter it sets and
+  its interval. An erase is the exception: CMD38's busy is bounded by the
+  Physical Layer's Equation (9), at least 1 s, with ERASE_TIMEOUT up to
+  63 s (4.14.4, p.172), so the discard writes
+  `0xE` before its CMD38 and the start's counter again after it, and its
+  busy is bounded by the answer bound alone.
 * **The answer bound bounds each request**, 28 s, as on every transport.
 * **The promise is a minimum card speed.** One card carries two file
   systems that write at once, the data partition's and the vault's
@@ -4523,7 +4528,7 @@ runs the driver whole. Each check and the seeded fault it must catch:
 | a discard on a high-capacity card with class 5 issues CMD32 with its first sector, CMD33 with its last and CMD38 with argument 0, in order, then CMD13; it answers `erofs` on a trial boot touching no register; a standard-capacity card or one without class 5 reports `discard => none` and answers `no_discard`; a count above `discard` is `bad_count` | CMD33 given the end rather than the last sector; the trial check removed from the discard function |
 | on the `raspi4b` model, a discard of a 4 GiB image's unit is answered `ok` and a later write and read of its first sector return the written bytes | the discard sent after the write it should precede |
 | the divider's clock is at most the target and the next smaller divisor exceeds it | `<` in place of `=<` |
-| the data timeout counter is the smallest whose interval exceeds 1 s, for every timeout clock the capabilities word can name and for platform clocks around each power of two, the record's `timeout_clock` takes the word's place, and every clock change of the start writes it | `>` taken as `>=`; the record's clock ignored |
+| the data timeout counter is the smallest whose interval exceeds 1 s, for every timeout clock the capabilities word can name and for platform clocks around each power of two, the record's `timeout_clock` takes the word's place, and the start's clock change writes it, `clock/2` being the one writer of the whole clock control word | `>` taken as `>=`; the record's clock ignored |
 | the SD limit is 1,024 sectors for 1 MiB of DMA memory, the largest power of two whose ADMA2 buffer and table fit, the same in programmed I/O | the table left out of the sum, which picks 2,048 |
 | with `device_buffer_max` at 1 MiB, virtio's limit is 64 sectors for its 1 MiB record and the SD controller's 1,024 for its, each derived from its whole queue, and each transport's queue is created at its limit | virtio's limit taken from one buffer against `device_buffer_max`, which picks 1,024 and fails `queue_create/4` |
 | in ERTS's host build, a 1,024-block read through `read_fifo/4` from a fake data port appends 1,024 runs of 128 words to one 512 KiB binary, each byte stored once from the port and fewer than 1 MiB moved besides, and an `Acc` past 1 MiB is `badarg` before any access; the `raspi4b` QEMU suite, which runs programmed I/O, reads and writes 1,024 sectors through the driver and reads back what it wrote | the 64 KiB bound on `Acc`, which fails the 129th run |

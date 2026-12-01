@@ -63,7 +63,7 @@ base_clock_hz/1, are the probe's decisions.
 -define(TIMEOUT_EXPONENT, (?TIMEOUT_BASE_EXPONENT + 14)).
 %% The deliberate timeouts' counter values: each doubles the one before, so the times show
 %% the counter's law as well as the clock; the law is measured (research-sd-board-probe.md),
-%% so counter 0 alone is timed now. Each is awaited ?TIMEOUT_WAIT_MS, 120 times the 164 ms
+%% so counter 0 alone is timed. Each is awaited ?TIMEOUT_WAIT_MS, 120 times the 164 ms
 %% counter 0 gives at the 50 kHz the capabilities word names, so a clock 100 times slower
 %% still shows; with the one at the identification clock the waits hold the start at most
 %% 40 s.

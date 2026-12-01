@@ -62,8 +62,9 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 -define(R1_READY_FOR_DATA, 16#100).
 -define(IS_WORD(W), (is_integer(W) andalso W >= 0 andalso W =< 16#FFFFFFFF)).
 %% The data timeout counter's law: value C gives 2^(13 + C) periods of the timeout clock
-%% (Host Controller 2.2.16, p.73). The longest busy the driver may meet is the card's cache
-%% flush, 1 s (Physical Layer 4.17, p.179); every other busy is at most 500 ms (4.6.2.2).
+%% (Host Controller 2.2.16, p.73). The longest busy a read, a write or a flush may meet is the
+%% card's cache flush, 1 s (Physical Layer 4.17, p.179); a write's are at most 500 ms
+%% (4.6.2.2). An erase is bounded apart (docs/design-storage.md, "Data model").
 -define(TIMEOUT_PERIODS_EXPONENT, 13).
 -define(LONGEST_BUSY_US, 1000000).
 

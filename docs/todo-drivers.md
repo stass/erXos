@@ -388,6 +388,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   table marks `brcm,bcm2711-emmc2` unclocked, so `manifest.rb` refuses a `clock` on it,
   and `erx_blk_sd_host:base_clock/2` takes a platform clock only where the word's field
   is 0, not in its place as the Pi 5 section says.
+  Before the record carries it, settle where the fact lives: `config/platforms/raspi4b.json`
+  serves the board and QEMU's `raspi4b` model alike, whose word names 52 MHz, so a
+  `timeout_clock` of 1000 there would give the model counter 0, 157 us at 52 MHz if the model
+  times data at all (unverified); a fact keyed by the `brcm,bcm2711-emmc2` compatible in the
+  device kinds table has the same problem. Review findings left open with it (Medium): the
+  counter's law and the word's timeout clock are decoded both in `erx_blk_sd_host` and in
+  `erx_blk_sd_probe` (`data_timeout/1`, whose register line still reports `0xE`); and a word
+  naming no timeout clock refuses the controller where FreeBSD falls back to `0xE`
+  (`sdhci.c:944-947`).
 * [Low] CPU frequency, the board pass under load ([design-frequency.md](design-frequency.md#verification), the board
   pass's first step): its loaded hash ran with three busy loops in root's session, which runs one scheduler, so it
   measured the session's share (172.7 ms), not the clock; the loops must run on the other cores, in another domain

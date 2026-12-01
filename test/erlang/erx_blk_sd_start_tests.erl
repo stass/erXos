@@ -28,9 +28,7 @@ start_reaches_the_first_command_test() ->
     {Before, _} = lists:splitwith(fun(Op) -> element(1, Op) =/= command end, Calls),
     ?assert(lists:any(fun(Op) -> Op =:= {write, irpt_en, erx_blk_sd_host:enable_mask()} end, Before)).
 
-%% A record whose DMA memory holds no queue of one block is refused before the device is
-%% opened (docs/design-storage.md, "The SD limit comes from the data path").
-%% Each clock change writes the data timeout counter derived from the timeout clock
+%% The start's clock change writes the data timeout counter derived from the timeout clock
 %% (erx_blk_sd_host:timeout_counter/2), never 0xE by default: the model's word names 52 MHz,
 %% counter 13; a record that gives the timeout clock, as the Pi 4's gives 1 kHz, counter 0.
 start_sets_the_derived_timeout_counter_test_() ->
@@ -45,6 +43,8 @@ start_counters(Record) ->
                  || {_Us, {write, control1, Word}} <- erx_device:calls(),
                     ?ERX_HW_SDHCI_CONTROL1_CLOCK_INT_EN_GET(Word) =:= 1]).
 
+%% A record whose DMA memory holds no queue of one block is refused before the device is
+%% opened (docs/design-storage.md, "The SD limit comes from the data path").
 no_dma_memory_refused_before_the_device_test() ->
     erx_device:script(#{present => [?PRESENT]}),
     ?assertEqual(ignore, erx_blk_sd:init(#{})),
