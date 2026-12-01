@@ -87,7 +87,8 @@ Functional requirements:
    system domain, in every mode; the interpreter image in command domains
    and, in deterministic mode, in every other domain; the BeamAsm image by
    default in every other ERTS domain, the interpreter image where a
-   domain's specification asks for it.
+   domain's specification asks for it; an app's session runs the image
+   its declaration's `runtime` picks of the app template's two.
 6. **Connections**: every cross-domain signal of Erlang's semantics (send,
    alias send, link, monitor, exit, spawn) over the domain's
    lanes, through the funnel, against the domain's export table, with stock
@@ -4370,7 +4371,11 @@ program does ([Native programs](#native-programs)), and under
 `erx.det=1` every domain but the system domain runs the interpreter
 image, whatever its specification names, because BeamAsm's output
 depends on addresses and hash order
-([research](research-erts-internals.md#beamasm-on-aarch64)). Which image
+([research](research-erts-internals.md#beamasm-on-aarch64)). Sessions
+run the interpreter image their templates name, except an app's session
+whose declaration says `runtime jit`, which the domain library plans
+with the BeamAsm image the app template names beside the interpreter's
+([design-packaging.md](design-packaging.md#an-apps-runtime)). Which image
 a domain runs follows from whether it is the system domain, one field of
 its specification and the boot's mode, and which image may make code
 follows from the image's manifest, so no domain decides its flavour at

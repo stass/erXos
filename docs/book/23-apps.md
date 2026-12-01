@@ -12,7 +12,8 @@
 > **Designed:** installing, updating and removing through `/apps`,
 > `mount` of a package, `service NAME purge`, `/proc/packages`, the
 > app's budget as a wall carved at each session's start, the `flags`
-> field, the SDK's host tools, `erx-app test`, and `/svc/NAME`.
+> and `runtime` fields, the SDK's host tools, `erx-app test`, and
+> `/svc/NAME`.
 
 **Background needed.** [Chapter 8](08-kernel-interface.md) (the
 kernel interface), [chapter 11](11-security.md) (facets, file grants,
@@ -256,6 +257,21 @@ takes `ble`: its sessions hold the Bluetooth grant narrowed to the
 services its package names
 ([chapter 19, section 19.6](19-bluetooth.md#196-the-design-above-the-controller)).
 
+A second designed field, `runtime`, chooses how an Erlang app's code
+runs: `emu`, the default, on the interpreter, or `jit` on BeamAsm, the
+JIT compiler of chapter 9
+([section 9.5.1](09-processes.md#951-three-runtime-images)). The app
+template names both runtime images, and the domain library gives the
+session an address space that allows JIT memory only because the image
+it runs is marked as one that makes code, as for every domain. An app
+that computes, an emulator or a solver, gains up to four times its
+speed; it pays with 5.5 to 7.5 MB more of its own memory, since a
+BeamAsm session cannot share the interpreter's loaded code, and with a
+slower start, since BeamAsm translates every module it loads. A native
+app cannot ask: its program never runs in an address space that allows
+JIT memory
+([design-packaging.md, An app's runtime](../design-packaging.md#an-apps-runtime)).
+
 What the table lacks is the point. A declaration names no facet
 parameter, quota, CPU share, environment variable or grant, and there
 is no field through which it could. An app cannot ask for "the
@@ -459,7 +475,7 @@ wall carved at each start is designed and not built.
 
 The domain service makes an app's session as it makes any session,
 from the app template, under the app's principal, named from the app's
-own pool: `dashboard_1`. Its facets are the template's `packages` and
+own pool: `dashboard_1`, on the runtime image its declaration picks. Its facets are the template's `packages` and
 `system` grants and the rows admission kept, and no other, each
 minted for the app's principal: an app that names only `display`
 holds no `net`. The `ble` row is the one row a session holds narrowed:

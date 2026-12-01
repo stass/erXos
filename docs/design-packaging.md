@@ -293,7 +293,13 @@ board's source does not hold and the build record lists:
 * **the app template**, a session template whose runtime is the
   interpreter image, which links `crypto`
   ([design-crypto.md](design-crypto.md#three-runtime-images-and-openssl-in-two-of-them)),
-  whose release boots the domain release's `app`
+  and whose second runtime, the `apps` record's `jit_runtime`, is the
+  BeamAsm image, which links the same NIFs and runs the sessions of an
+  app that declares `runtime jit` ([An app's runtime](#an-apps-runtime)),
+  so the check refuses an `apps` row in a boot image without the
+  BeamAsm runtime, which costs no image anything, since every
+  production image carries it (`JIT_RUNTIME_PATH`,
+  `tools/lib/erx/production_image.rb`); whose release boots the domain release's `app`
   script (the base every session boots, which holds `erx_session` and
   the command shell it depends on
   ([design-programs.md](design-programs.md#the-command-server)), the
@@ -620,6 +626,15 @@ app doom
   program "bin/doom" "-iwad" "/app/share/freedoom1.wad"
 ```
 
+An Erlang app whose code is compute-bound asks for BeamAsm, the JIT:
+
+```text
+app solver
+  needs data
+  runtime jit
+  applications erx_solver
+```
+
 An app that handles a phone's serial line names the GATT service it
 handles, which the board's `apps` row must offer:
 
@@ -638,6 +653,7 @@ app echo
 | `gatt` | the GATT services the app handles, through its own `ble` grant ([design-bluetooth.md](design-bluetooth.md#the-ble-facet)) | none; names of `abi/gatt`, none twice, at most as many as the `ble` interface's `services` set holds, 8, the bound the generator takes from `abi/services/ble.txt` |
 | `serves` | `svc`: the app's sessions serve its own tree at `/svc/NAME` ([design-app-trees.md](design-app-trees.md#the-declaration)) | none; `svc` is the field's one value, and only with `applications` |
 | `memory` | what its session's own budget holds, in bytes | `app_memory_default`, 64 MiB; at least `app_memory_min`, 4 MiB |
+| `runtime` | the runtime image its sessions run: `emu`, the interpreter, or `jit`, BeamAsm, the two answers of `erlang:system_info(emu_flavor)` ([An app's runtime](#an-apps-runtime)) | `emu`; `jit` only with `applications` |
 | `version` | a decimal number the inspector shows, which decides nothing | 1; 1 to 2^32 - 1 |
 | `flags` | the default start flags of the app's start row, which its session reads from `ERX_START_FLAGS` | empty; a quoted string of at most `start_flags_max`, 1,024, bytes from 0x20 to 0x7e other than `"`, `\`, `$` and `` ` ``, which the packer and the package reader refuse beyond |
 | `license` | the package's SPDX license expression | none, which no image erXos distributes takes; at most `pkg_license_max`, 256, bytes, in the grammar `LicenseExpression` reads |
@@ -658,7 +674,10 @@ grant that names nothing. `serves
 svc` grants the app nothing: it lets the sessions that may command the
 start table read and command the app's tree, and the domain service
 derives its grants ([design-system.md](design-system.md#facets-a-configured-domain-serves),
-"A session as provider"). An app
+"A session as provider"). `runtime` names no image either: it chooses
+between the two the app template names, and the space the session gets
+follows from the image chosen ([An app's runtime](#an-apps-runtime)).
+An app
 that wants the LVGL renderer says so where it opens its UI, with
 `erx_ui:open(#{renderer => lvgl})`
 ([design-display.md](design-display.md)).
@@ -677,7 +696,12 @@ The packer parses the text on the host and writes the declaration into
 the package's header as a packed record of `abi/formats/package.txt`.
 The machine never parses the text: the system domain reads the packed
 record through the reader the generator produces from that file, which
-checks every count, length and offset before it reads a field.
+checks every count, length and offset before it reads a field. The
+header's `kind`, how the app starts, has three values: `erlang`, its
+applications on the interpreter; `erlang_jit`, its applications on
+BeamAsm; and `native`, its program. So the runtime is part of the kind,
+and a native app that asks for BeamAsm is a header no field can
+express, rather than one a reader must refuse.
 
 ### The package
 
@@ -1150,7 +1174,9 @@ third from the package the entry was registered from:
 * the domain library's plan takes the app template and the app's
   principal: `erx_dom_plan_app_session` plans the app template under the
   app's entry, with the template's limits but the `memory` its record
-  carries and, on Fiasco, the `app` band, below every interactive domain
+  carries, the runtime its record names, the template's own or the
+  `apps` record's `jit_runtime` ([An app's runtime](#an-apps-runtime)),
+  and, on Fiasco, the `app` band, below every interactive domain
   ([design-fiasco.md](design-fiasco.md#bands)), and plans no other
   template; `erx_dom_plan_session` plans a
   template under its own principal only, and the app template names none,
@@ -1223,6 +1249,149 @@ system configuration's specifications do
 ([design-live.md](design-live.md#the-code-store)), so the code an app
 runs after a reboot is exactly its package's.
 
+### An app's runtime
+
+An app's sessions run the interpreter image unless its declaration says
+`runtime jit`, in which case they run the BeamAsm image. The consumer is
+an Erlang app whose own code does the work, such as an emulator, a
+solver or a WebAssembly runtime written in Erlang: BeamAsm runs library code
+1.15 to 1.58 times as fast as the interpreter at the median of G5's
+workloads ([research](research-g5-beamasm.md#speed)), and OTP's own
+notes put it at "anything from no difference to up to four times as
+fast" (OTP 29.1.2's `erts/emulator/internal_doc/BeamAsm.md`). An app
+that mostly waits on its peers, such as the dashboard, gains little
+from it and keeps the interpreter, which shares its
+loaded code with the other interpreter sessions
+([design-shared-code.md](design-shared-code.md)).
+
+**The construction: the app template names two images, and the
+declaration picks one.** The build derives the app template with the
+interpreter image as its runtime and the BeamAsm image as the `apps`
+record's `jit_runtime` ([The `apps` row](#the-apps-row)). The header's
+kind records the choice ([The declaration](#the-declaration)), admission
+passes it on with the rest of what it admitted, the registry entry keeps
+it as it keeps `serves`, and `erx_dom_plan_app_session` puts the image
+it names into the session's specification in place of the template's.
+From there the session is a domain like any other: the domain library
+creates its space with `ERX_SPACE_JIT` exactly when its runtime image's
+manifest carries `ERX_IMAGE_JIT`
+([design-system.md](design-system.md#creating-a-domain), step 2;
+`liberx/system/dom_core.c`, where the flag is read from the runtime
+file's image flags). The declaration chooses one of two images the build
+named; it never names a space flag, an entry of the boot image or an
+image of its own. Each requirement follows:
+
+* **The right to make code follows from the image.** A session of a
+  `runtime jit` app makes JIT objects because the image it runs is
+  marked, and a session of any other app cannot. The system
+  domain's image, and so the trusted base, is untouched.
+* **No mapping is writable and executable at once** (K8; on Fiasco,
+  FD8). The session's JIT objects are mapped twice, writable at one
+  address and executable at another, inside its own space, as in every
+  BeamAsm domain ([design-runtime.md](design-runtime.md#beamasm)).
+* **No program's space is a JIT space**
+  ([design-programs.md](design-programs.md#invariants), P10). A
+  `runtime jit` session is the first JIT space that starts programs,
+  since an Erlang app may start a native helper with
+  `erx_prog_handler:start/1`. The kernel lets a JIT space create JIT
+  sub-spaces ([design-kernel.md](design-kernel.md#creating-spaces);
+  `liberx/backend/fiasco/service_task.c`, `task_create`), so P10 rests
+  on the program driver, ERTS's one caller of `erx_space_create`, which
+  creates both of a program's spaces with no flag
+  (`otp/erts/emulator/sys/erxos/erx_program_drv.c`,
+  `ERX_PROGRAM_ANCHOR_CREATE` and `ERX_PROGRAM_IMAGE_CREATE`). The
+  session's runtime is trusted for its programs here as it is for their
+  code ([design-system.md](design-system.md#creating-a-domain), "Code
+  objects for a session"); a test below holds it.
+* **Configuration only narrows.** The board offers both images to every
+  app: the manifest check refuses an `apps` row in a boot image without
+  the BeamAsm runtime, which every production image carries. The
+  request is sealed in the header under the signer's signature, and
+  `/etc/start.conf` has no field for it, so a tampered data partition
+  can withhold an app, as it can any app, but cannot change the image
+  its sessions run.
+* **Shared code needs no rule.** The shared-code grant compares the
+  session's runtime entry with the image header's runtime hash, so a
+  `runtime jit` session is not granted the image, with the reason
+  `runtime`, and loads its code privately
+  ([design-shared-code.md](design-shared-code.md#adopting-the-image)).
+* **Deterministic mode needs no rule.** Under `erx.det=1` every domain
+  but the system domain runs the interpreter image, whatever its
+  specification names ([design-runtime.md](design-runtime.md#beamasm)),
+  and a `runtime jit` session is such a domain:
+  `erlang:system_info(emu_flavor)` answers `emu` there.
+* **A native app cannot ask.** Its session runs `erx_app` and starts its
+  program, which never runs in a JIT space, so BeamAsm would cost it
+  memory and buy nothing; the header's kind has no value for it.
+
+What `runtime jit` grants beyond the interpreter is machine code that
+BeamAsm writes, in the session's own space, from the beam files the
+session loads, which are the app's own. A defect of BeamAsm that a
+crafted beam file reaches runs code with the session's own grants,
+which the app's code already holds. On Fiasco an app can already make
+code without it, by mapping a plain memory object writable at one
+address and executable at another, a published downside
+([design-fiasco.md](design-fiasco.md#downsides-against-erxoss-kernel),
+FD8); on erXos's kernel, `runtime jit` is the only way an app's own
+space makes code.
+
+**What it costs.** All of it is the app's own: the session's memory is
+its own budget, which the declaration's `memory` or the machine's
+`NAME_memory` sizes, and its CPU time is the `app` band's on Fiasco,
+below every interactive domain.
+
+* **Memory.** At rest, BeamAsm takes about 0.4 MB more of the machine
+  than an interpreter domain of the same release that loads its code
+  privately (the medium boot cell's `DlJitExtra`,
+  [design-shared-code.md](design-shared-code.md#memory-saved-and-what-it-costs)),
+  since its code space, which starts with blocks of 2 and 4 MiB, holds
+  the loaded code that the interpreter keeps in ERTS's own memory, about
+  5 MiB for that release (`JIT_EXTRA_BOUND` in
+  `tools/lib/erx/medium_boot.rb`, which fails the cell above 16 MiB).
+  Against an interpreter session that adopts the shared-code image, it
+  also forgoes the 5 to 7 MB a session's release saves by adopting, so
+  a `runtime jit` session holds about 5.5 to 7.5 MB more of its own
+  budget than the same app on the interpreter. G5's `erlang:memory()`
+  figures (37.9 MB interpreter, 36.9 MB BeamAsm, for a `kernel` and
+  `stdlib` release) do not count BeamAsm's JIT objects
+  ([research](research-g5-beamasm.md#not-measured)), so they are no
+  figure for this.
+* **Start.** BeamAsm translates every module it loads. A 244-module
+  release, `kernel` and `stdlib` booted in embedded mode, took 188 ms
+  from the runtime's start to its `-eval` on BeamAsm, against a
+  baseline of 92 ms on the interpreter loading privately (Apple M3 Max
+  host, HVF, one guest CPU, QEMU 11.1.3, Homebrew clang 23.1.3, `-O2`;
+  [research](research-g5-beamasm.md#start-and-translation)); an
+  adopting interpreter session prepares no modules at all. Every later
+  load, a hot load or `code:load_binary/3`, translates again.
+* **Per call, message and copy.** Nothing changes: a session start is
+  one start whichever image it runs, with the same kernel calls, copies
+  and round trips. The two images' memory difference is already held by
+  the `DlJitExtra` cell and the shared-code benchmark, so this adds no
+  counting test of its own.
+
+**Refusals.** The packer, and the SDK's `erx-app pack`, which runs the
+same parser, refuse a `runtime` other than `emu` or `jit`, one given
+twice, and `runtime jit` beside `program`, each naming the field. The
+header's reader refuses a kind outside the three, as it refuses any
+value outside a closed set. Admission refuses nothing for the runtime:
+every board that takes apps offers both images, so `admit/4` has no
+reason to add, and a declaration that asks for BeamAsm is never denied.
+The manifest check refuses an `apps` row in a boot image without the
+BeamAsm runtime, and a source that states `jit_runtime`, which the build
+derives.
+
+**Failure.** BeamAsm that cannot get memory for a JIT object fails that
+module's load with an error
+([design-runtime.md](design-runtime.md#beamasm), "C++ runtime and
+errors"), so a session whose budget is too small for its code ends its
+start with the reason, as one whose heap runs out does, and its start
+row's restarts climb the ladder
+([design-recovery.md](design-recovery.md)). The session never falls
+back to the interpreter: an app runs on the image its package names,
+or not at all, and `erlang:system_info(emu_flavor)` in the session says
+which.
+
 ## Algorithms and behavior
 
 ### Admission
@@ -1249,9 +1418,10 @@ names, held apart from the kept rows as `ble`, so the `ble` row reaches
 a session only narrowed to those services, through the one clause of
 `erx_domain_core:app_session/4` that grants it, and never whole through
 the kept rows ([An app's session](#an-apps-session)); the start row's
-display, the declared memory, its `serves`, which the registry entry
-keeps for the session's plan
-([design-app-trees.md](design-app-trees.md#serving-erx_svc)), and the
+display, the declared memory, its `serves` and its runtime, which the
+registry entry keeps for the session's plan
+([design-app-trees.md](design-app-trees.md#serving-erx_svc),
+[An app's runtime](#an-apps-runtime)), and the
 signer, which registration records
 for check 4 to compare, or `{error, Reason}`, the first of these that fails:
 
@@ -1288,8 +1458,9 @@ for check 4 to compare, or `{error, Reason}`, the first of these that fails:
    so an update keeps the services its package held.
 
 Nothing else is judged: a declaration can only name what the row
-offers, so the build's proof over the row is the proof over the app.
-Step 8 is the one judgment that depends on other apps, and its input
+offers, so the build's proof over the row is the proof over the app;
+its runtime is one of the two images every `apps` row offers, so no
+step judges it. Step 8 is the one judgment that depends on other apps, and its input
 is the package process's own record of what it admitted, not the
 registry, whose entries outlive a removal: a removed app's services are
 free at once, and no session of it starts to use them (PK7).
@@ -2215,6 +2386,10 @@ storage domain; an app's code; an app directory on the build host.
   prompt. Every app may take every service the row offers; a builder who
   wants a service for some apps only gives the machine no row for it, or
   signs only the apps that may have it.
+* **An app that asks for BeamAsm makes code only in its own space**,
+  with its own grants, because the image it runs is marked for JIT and
+  its programs' spaces are not JIT spaces
+  ([An app's runtime](#an-apps-runtime)).
 * **Who installs.** Only a session whose template holds `start` holds
   `apps`, so only it has `/apps` and can copy into it, update or remove
   there, or purge; the manifest grants `start` to `root`'s template in a
@@ -2330,7 +2505,24 @@ request, for the races between a publication and a command.
 **Host tests and their seeded faults.**
 
 * the declaration's parser: the bound on `needs` removed, which packs
-  seventeen needs;
+  seventeen needs; `runtime jit` with `applications` packs the kind
+  `erlang_jit` and beside `program` is refused, seeded with the
+  pairing check dropped, which packs a native header of kind
+  `erlang_jit`, and with the kind written `erlang` whatever the field
+  says, which packs the first case wrong;
+* an app's runtime, through `erx_domain_core:app_session/4` and
+  `erx_dom_plan_app_session` over a manifest whose app template names
+  the interpreter and whose `jit_runtime` names the BeamAsm image: an
+  `erlang_jit` entry is planned with the BeamAsm image and a space with
+  `ERX_SPACE_JIT`, an `erlang` entry with the template's image and no
+  flag; seeded with a plan that always takes the template's runtime,
+  which fails the first, one that always takes `jit_runtime`, which
+  fails the second, and a library that sets the space flag from the
+  entry's runtime rather than the image's manifest, which a view whose
+  `jit_runtime` names an unmarked image catches by giving a JIT space;
+* the manifest check: an `apps` row in a boot image without the BeamAsm
+  runtime is refused, and so is a source stating `jit_runtime`, seeded
+  with each refusal removed;
 * the decoder, reached through `check_file/2` and through the `header`
   mount alike, which must refuse with the same reason: a decoder that
   takes the header's tree length as written, which accepts a tree one
@@ -2506,6 +2698,14 @@ request, for the races between a publication and a command.
   principal's budget carved with no guarantee;
 * a packaged program with a display need draws through `/dev/draw` and
   answers a key QMP sends; seeded: the program started without a window;
+* two fixture apps, one declaring `runtime jit`, each printing
+  `erlang:system_info(emu_flavor)`: `jit` and `emu`. The `jit` app then
+  starts a test program that asks for a JIT object, which the kernel
+  refuses with `ERX_ERIGHTS` because the program's space is not a JIT
+  space (P10). Seeded: the session plan ignoring the entry's runtime,
+  after which the first prints `emu`; the program driver creating the
+  program's image space with `ERX_SPACE_JIT`, after which the program's
+  JIT object is made;
 * run-time install, update and removal through the shell: the package
   admitted at `/proc/packages`, mounted and read; `enable` starting
   nothing and `start` starting it; a copy cut halfway or one byte short
@@ -2559,7 +2759,9 @@ An app's start is a session's start and its release's boot
 and its modules' loads through `erx_verity`, which reads blocks of a file
 through the file protocol, hashes each, and for an installed package
 crosses to the storage domain. `tools/erx bench app-start` measures a
-packaged app beside the same app in the release, stated with host,
+packaged app beside the same app in the release, and the same package
+packed with `runtime jit`, whose start and memory
+[An app's runtime](#an-apps-runtime) estimates, stated with host,
 accelerator, QEMU version, compiler, flags, workload and baseline. Three
 costs go on the watch list ([todo-performance.md](todo-performance.md)),
 each with the measurement that settles it: code loading from an
@@ -2608,6 +2810,9 @@ this is not on the list.
 | **Every package ships its own `erx-lvgl`** | One copy per app, a wire between toolkit and renderer that each app's build could skew, and LVGL's notices in every package |
 | **A launcher in Erlang for each native app** | The display already starts a program with a window and binds its draw and input files; `program` reaches that for every native app |
 | **A native window app draws into its buffer and presents through a pipe protocol, as `erx-lvgl` does** | It would be a second public path to the screen. `/dev/draw` is the designed one; the measurement on the watch list decides whether a faster one is needed |
+| **Every app on BeamAsm** | No field and no choice, but every app loses the shared code, about 5.5 to 7.5 MB of its budget, and translates every module at every start on one CPU, for a speed most apps, which wait on their peers, never use |
+| **A second app template on the BeamAsm image** | Every facet row the build derives for the template, and every sum property 19 counts it in, would be written and counted twice for one differing field. One template with two images changes one field of the plan |
+| **An `apps` row field that offers BeamAsm to apps** | The offer would guard nothing: the image is in every boot image, the code it makes runs only in the app's own space with the app's own grants, and its memory is the app's own budget ([An app's runtime](#an-apps-runtime)). Open decision 2 keeps the question for a board that wants it |
 | **Signers trusted on first install, or added at run time** | The record of who is trusted would lie where the storage domain can rewrite it. Keys in the boot image cannot be |
 | **Unsigned packages in development builds** | A second mode in the header, the file check and the inspector, for nothing: the packer signs with the host's development package key by default, which costs a developer nothing, and the development builds that host makes trust that key |
 | **The package process stops an app's domains itself** | A keeper restarts a session after every end, so the app could start again during the deletion, and a removal would steer a lookup by principal name. The start service, the only starter of app sessions, ending the sessions of an app the published set drops removes both |
@@ -2702,6 +2907,29 @@ Decisions:
     that reaches the application and a file naming a release
     application, which the packer and `erx_app` refuse, seeded by
     removing that check.
+16. **An app chooses its runtime in its declaration**: `runtime jit`
+    runs its sessions on BeamAsm, the app template's second image, and
+    every other app's on the interpreter; nothing judges, offers or
+    overrides the choice but the image's own mark for JIT
+    ([An app's runtime](#an-apps-runtime)).
+
+### Open decisions
+
+1. **A machine setting that runs a `runtime jit` app on the
+   interpreter**, `NAME_runtime="emu"` in `/etc/start.conf`, which
+   narrows and so would be safe. Its consumers would be an
+   administrator short of memory, who already has `NAME_memory`, and
+   one who distrusts BeamAsm, which reaches only the app's own space.
+   It costs a field of the start row, a reader rule and a second source
+   of the session's runtime. Recommended: no setting until a machine
+   needs one.
+2. **A board that withholds BeamAsm from apps** while its own domains
+   run it, by an `apps` row field such as `jit no`, which admission
+   would then judge with a refusal of its own. Without the field, a
+   board cannot take apps and leave the BeamAsm runtime out of its
+   image, since the manifest check requires the runtime beside an
+   `apps` row; every image carries it today. Recommended: no field
+   until a board needs one.
 
 ## References
 

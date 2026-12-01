@@ -61,9 +61,14 @@ Decisions every reader needs:
   privately. A granted domain that cannot adopt it ends its start with a
   diagnostic; it never falls back.
 * **BeamAsm domains share nothing of this.** Sessions and command
-  domains run the interpreter; the system domain runs it but never adopts
-  the image; every other ERTS domain, the storage and network domains
-  included, runs BeamAsm ([design-runtime.md](design-runtime.md#beamasm)).
+  domains run the interpreter, except the sessions of an app that
+  declares `runtime jit`
+  ([design-packaging.md](design-packaging.md#an-apps-runtime)); the
+  system domain runs it but never adopts the image; every other ERTS
+  domain, the storage and network domains included, runs BeamAsm
+  ([design-runtime.md](design-runtime.md#beamasm)). The grant's runtime
+  comparison keeps every BeamAsm domain out, an app's session among
+  them, with no rule of its own.
 
 ## The problem and its evidence
 
@@ -942,7 +947,10 @@ interpreter over BeamAsm, the default of
 because BeamAsm compiles every module it loads, which slows a boot of
 several runtimes on one CPU. The price is bulk TCP, which the interpreter
 moves at less than half BeamAsm's rate; BeamAsm's memory cost at rest is
-only about 0.4 MB (the medium boot cell's `DlJitExtra`). If sessions use
+only about 0.4 MB (the medium boot cell's `DlJitExtra`). An app whose
+declaration says `runtime jit` gives up its share for BeamAsm's speed,
+so its session holds about 5.5 to 7.5 MB more of its own budget than
+the same app adopting the image. If sessions use
 a small part of the image, the cells and atoms each adopter builds for
 the whole image weigh more against what it saves ([binding less per
 domain](#alternatives-considered)).

@@ -814,7 +814,7 @@ ERTS is linked into three runtime images
 | --- | --- | --- | --- |
 | system image | interpreter | no | the system domain alone |
 | interpreter image | interpreter | yes | command domains, and domains that choose it |
-| BeamAsm image | BeamAsm JIT | yes | every other Erlang domain |
+| BeamAsm image | BeamAsm JIT | yes | every other Erlang domain, and the sessions of an app whose declaration says `runtime jit` (designed) |
 
 *Table 11.3. The three runtime images. The interpreter runs compiled
 Erlang code directly; the JIT first turns it into machine code.*

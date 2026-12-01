@@ -136,7 +136,8 @@ always interprets, so no writer of machine code sits in the part every
 domain trusts; another domain may be given the JIT
 ([design-runtime.md, BeamAsm](../design-runtime.md#beamasm)). This is
 **Built**. The development manifests in `config/manifest/` start every
-domain on the interpreter.
+domain on the interpreter but the Raspberry Pi 4's Bluetooth domain,
+which runs BeamAsm.
 
 ### 5.1.4 Group
 

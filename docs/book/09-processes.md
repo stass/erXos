@@ -682,7 +682,7 @@ erXos builds ERTS three ways, listed in table 9.3
 | --- | --- | --- |
 | system image | the interpreter, without BeamAsm, its C++ runtime or OpenSSL | the system domain |
 | interpreter image | the same build with OpenSSL | command domains (where a shell command with less authority than its session runs), every domain in deterministic mode, and any domain whose manifest row chooses it |
-| BeamAsm image | ERTS with BeamAsm, OTP's JIT | every other domain |
+| BeamAsm image | ERTS with BeamAsm, OTP's JIT | every other domain, and the sessions of an app whose declaration asks for it |
 
 *Table 9.3. The three runtime images.*
 
@@ -690,9 +690,15 @@ Which image a domain runs follows from three facts fixed at boot:
 whether it is the system domain, one field of its manifest row, and
 whether the machine boots in deterministic mode (`erx.det=1`, a mode
 whose runs repeat exactly, in which BeamAsm's output would vary with
-addresses and hash order). No domain chooses at run time. Both the
-interpreter and BeamAsm are **Built**; the manifests in
-`config/manifest/` choose the interpreter for every domain
+addresses and hash order). No domain chooses at run time. An app's
+sessions are the one place a package picks: the app template names
+both images, and a declaration that says `runtime jit` picks BeamAsm
+(chapter 23, section
+[23.2.1](23-apps.md#2321-the-declaration)). Both the
+interpreter and BeamAsm are **Built**, and that choice is
+**Designed**; the manifests in `config/manifest/` choose the
+interpreter for every domain but the Raspberry Pi 4's Bluetooth
+domain, which runs BeamAsm
 ([section 5.1.3](05-overview.md#513-runtime)).
 
 The system domain interprets because it is the trusted base, and its
