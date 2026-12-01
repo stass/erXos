@@ -170,7 +170,7 @@ class AbiGenerationTest < Minitest::Test
       	for (uint32_t value = 0; value <= 4; value++)
       		printf("%u %s\\n", value, erx_ev_name(value) == NULL ? "unknown" : erx_ev_name(value));
       	printf("max %d\\n", ERX_EV_NAME_MAX);
-      	printf("largest %d\\n", ERX_EV_VALUE_MAX);
+      	printf("largest %u\\n", ERX_EV_VALUE_MAX);
       	return (0);
       }
     C

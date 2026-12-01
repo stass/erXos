@@ -223,9 +223,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] Hosted runtime tests (`test/integration/runtime_device_test.rb`,
   `test_each_seeded_owner_fault_fails_its_case`): the seeds for `OWNER_ROUNDS` pass a
   `-eval` word of about 1,800 bytes (the `code:load_binary` prefix and the 1,689-byte
-  expression), and the hosted boot page holds every argument within `boot_strings_max`
-  (2,048 bytes) beside the manifest's system words and the console's record, which leave
-  1,756 bytes for `-eval` on the qemu-virt development manifest. The runtime refuses at
+  expression), and the hosted boot page holds its strings within `boot_strings_max`
+  (2,048 bytes): the node name, the manifest's system words, the console's record and the
+  command line (`liberx/backend/hosted/start.c`, `liberx/backend/core/boot_info.c`), which
+  leave 1,756 bytes for the `-eval` word on the qemu-virt development manifest. The runtime refuses at
   start with "more strings than the page's limit" and the seed fails its case for the wrong
   reason. The expression should reach the runtime on standard input, as the seeded module
   already does, so no test expression is bounded by the boot page.

@@ -275,7 +275,7 @@ module Erx
         ["#ifndef #{guard}", "/* The longest name of a #{type.name} member, in bytes. */",
          "#define #{guard} #{type.members.keys.map(&:bytesize).max}",
          "/* The largest value of a #{type.name} member: an array indexed by member has one more element. */",
-         "#define #{constant(type.name)}_VALUE_MAX #{type.members.values.max}",
+         "#define #{constant(type.name)}_VALUE_MAX #{literal(type.members.values.max, type.base)}",
          "/* The name of a #{type.name} member, as the ABI file spells it, or NULL. */",
          'static inline const char *', "#{name(type.name)}_name(#{c_type(type.base)} value)", '{',
          "\tswitch (value) {", *cases, "\tdefault:", "\t\treturn (NULL);", "\t}", '}', "#endif /* #{guard} */", '']

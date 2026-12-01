@@ -237,11 +237,13 @@ decode_regions(ErlNifEnv *env, ERL_NIF_TERM map, erx_device_spec_t *spec)
 	if (!enif_get_map_size(env, map, &size))
 		return (false);
 	for (uint8_t region = 1; region < ERX_DEVICE_REGIONS; region++) {
+		/* A value between members, which pcie_virtio_cfg may leave as virtio does, names no region. */
+		const char *const name = erx_pcie_virtio_cfg_name(region);
 		const ERL_NIF_TERM *parts;
 		ErlNifUInt64 bar, offset, length, stride;
 		int arity;
 
-		if (!enif_get_map_value(env, map, enif_make_atom(env, erx_pcie_virtio_cfg_name(region)), &value))
+		if (name == NULL || !enif_get_map_value(env, map, enif_make_atom(env, name), &value))
 			continue;
 		if (!enif_get_tuple(env, value, &arity, &parts) || arity != 4 || !enif_get_uint64(env, parts[0], &bar) ||
 		    bar >= ERX_DEVICE_WINDOWS_MAX || !enif_get_uint64(env, parts[1], &offset) || offset > UINT32_MAX ||
