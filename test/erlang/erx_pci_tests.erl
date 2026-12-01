@@ -83,3 +83,8 @@ facet(Answer, Asked) ->
 asked(Facet) ->
     Facet ! {asked, self()},
     receive {asked, Asked} when is_list(Asked) -> Asked after 2000 -> error(no_answer) end.
+
+%% An answer that is neither ok nor a refusal is refused, naming it, not a crash.
+an_answer_of_another_shape_is_refused_test() ->
+    with_facet(fun(_Request) -> yes end,
+               fun(_Facet) -> ?assertEqual({error, {pci, {answer, yes}}}, erx_pci:open(#{place => ?PLACE})) end).

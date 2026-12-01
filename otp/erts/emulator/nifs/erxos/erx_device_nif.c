@@ -259,7 +259,9 @@ decode_spec(ErlNifEnv *env, ERL_NIF_TERM term, char *peripheral, erx_device_spec
 	spec->peripheral = peripheral;
 	spec->peripheral_length = (size_t)written - 1;
 	if (enif_get_map_value(env, term, enif_make_atom(env, "window"), &value)) {
-		if (!decode_window(env, value, spec))
+		/* A spec naming its window twice says two things: neither is taken. */
+		if (enif_get_map_value(env, term, enif_make_atom(env, "windows"), &list) ||
+		    !decode_window(env, value, spec))
 			return (false);
 	} else if (!enif_get_map_value(env, term, enif_make_atom(env, "windows"), &value) ||
 	    !decode_windows(env, value, spec, &bar)) {

@@ -37,12 +37,14 @@ request(#{place := Place}, Request) ->
 request(_Spec, _Request) ->
     ok.
 
-%% A facet that does not answer in time, or has ended, refuses the call as one that
-%% answers {error, _} does, so the driver fails through its one path.
+%% A facet that does not answer in time, has ended, or answers neither ok nor {error, _}
+%% refuses the call as one that answers {error, _} does, so the driver fails through its
+%% one path.
 call(Facet, Call) ->
     try gen_server:call(Facet, Call, ?TIMEOUT_MS) of
         ok -> ok;
-        {error, Reason} -> {error, {pci, Reason}}
+        {error, Reason} -> {error, {pci, Reason}};
+        Other -> {error, {pci, {answer, Other}}}
     catch
         exit:{Reason, {gen_server, call, _}} -> {error, {pci, Reason}}
     end.

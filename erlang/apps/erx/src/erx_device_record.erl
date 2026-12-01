@@ -65,6 +65,12 @@
 
 -include("generated/erx_abi.hrl").
 
+%% A function record's words after its fifteen fields: WINDOW_H OFFSET SIZE_LOG2 for each BAR,
+%% then BAR OFFSET LENGTH STRIDE for each virtio region, in pcie_virtio_cfg's order (its
+%% members are generated in value order).
+-define(BAR_WORDS, (3 * ?ERX_PCIE_NORMAL_BARS)).
+-define(REGION_WORDS, (4 * length(?ERX_PCIE_VIRTIO_CFG_MEMBERS))).
+
 -export([records/0, find/2, find/3, where/1, framebuffers/0, framebuffers/1, system_image/0, system_image/1,
          record_volume/1, drives/1, drives/2]).
 -export_type([spec/0, framebuffer/0, format/0, system_image/0]).
@@ -350,7 +356,8 @@ spec(_Peripheral, {"device", _}) ->
 %% offset and entries, the table checked to lie inside a placed BAR, for the device NIF to
 %% write the table from after the driver's reset (docs/design-pcie.md).
 spec(Peripheral, {"function", [Bridge, Bus, Device, Function, Line, Mark, Memory, MemorySize, Coherent, Route,
-                               Address, Data, TableBar, TableOffset, TableSize | Rest]}) when length(Rest) >= 34 ->
+                               Address, Data, TableBar, TableOffset, TableSize | Rest]})
+  when length(Rest) >= ?BAR_WORDS + ?REGION_WORDS ->
     maybe
         {ok, [BridgeN, BusN, DeviceN, FunctionN, LineH, MemoryH, Bytes, AddressN, DataN, TableBarN, TableOffsetN,
               Entries]} ?=
@@ -364,8 +371,10 @@ spec(Peripheral, {"function", [Bridge, Bus, Device, Function, Line, Mark, Memory
         {ok, Lines} ?= function_lines(Sharing, LineH),
         {ok, Co} ?= need(coherent(Coherent), "a function record's coherence is neither 0 nor 1"),
         {ok, R} ?= need(route(Route), "a function record's route is not none, msi, msix or intx"),
-        {ok, Windows} ?= function_windows(lists:sublist(Rest, 18)),
-        {ok, Regions} ?= function_regions(lists:sublist(Rest, 19, 16), Windows),
+        {BarWords, AfterBars} = lists:split(?BAR_WORDS, Rest),
+        {RegionWords, _} = lists:split(?REGION_WORDS, AfterBars),
+        {ok, Windows} ?= function_windows(BarWords),
+        {ok, Regions} ?= function_regions(RegionWords, Windows),
         Spec = with_memory(#{peripheral => Peripheral, place => {BridgeN, BusN, DeviceN, FunctionN},
                              windows => Windows, regions => Regions, lines => Lines, coherent => Co}, MemoryH, Bytes),
         with_msix(Spec, R, Windows, #{address => AddressN, data => DataN, bar => TableBarN, offset => TableOffsetN,
@@ -417,7 +426,7 @@ triples([]) -> [].
 %% BAR the record places, and only notify has a stride. Any other refuses the record, naming
 %% the region.
 function_regions(Words, Windows) ->
-    Names = [Name || {Name, _} <- lists:keysort(2, ?ERX_PCIE_VIRTIO_CFG_MEMBERS)],
+    Names = [Name || {Name, _} <- ?ERX_PCIE_VIRTIO_CFG_MEMBERS],
     regions(lists:zip(Names, quads(Words)), Windows, #{}).
 
 regions([], _Windows, Regions) ->

@@ -431,6 +431,23 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] CPU frequency, a restarting service reads as none (`erx_cpufreq_records.erl` ask/0): between a crash of
   `erx_cpufreq` and its restart, or once its supervisor gives up, `noproc` shows `[unsupported]`, which the design keeps
   for a runtime with no frequency service; `erx_app_records` does the same.
+* [Medium] A domain's room for its device records (`liberx/system/dom_boot_view.c`, `boot_strings_fit`): it counts every
+  driven entry at `ERX_BOOT_GIVEN_WORDS_MAX`, 312 bytes, but a PCIe function's record may run to
+  `ERX_BOOT_FUNCTION_WORDS_MAX`, 1,033 with its virtio regions, so a domain holding a function can be admitted and then
+  refused at creation for its strings (`boot_info.c`), an error, never an overflow. Count each entry at its own
+  record's bound, sized by each field's real width (the regions are u8 and u32, not u64), with a test that ties the
+  room to the longest record.
+* [Medium] The device NIF's spec decode (`otp/erts/emulator/nifs/erxos/erx_device_nif.c`, `decode_windows`,
+  `decode_msix`): no host test reaches it; only the QEMU pcie and usb suites, where xHCI's table is in BAR 0. A table
+  in a later placed BAR, a `windows` map whose first window is not a given one, and a spec carrying both `window` and
+  `windows` are refused by reading only. The NIF slice of docs/design-virtio-pci.md ("Placing the clusters"), which
+  maps a window per BAR, should land with a hosted test of the decode.
+* [Low] The function record's word layout is written by hand on both sides (`erx_boot_function_words`,
+  `ERX_BOOT_FUNCTION_WORDS_MAX`'s count, `erx_device_record`'s reader, its fuzz reference, and one fixture string in
+  `boot_manifest_test.rb` and `erx_device_record_tests.erl`); the reader derives its BAR and region counts from the
+  ABI, the rest agree by hand. Generate the record's field list from `abi/formats/pcie.txt`, or have the Erlang test
+  read the C fixture's output.
+* [Low] `erx_pci_tests`' timeout case waits out the real 5 s deadline at every landing; let the test set it.
 * [Low] PCIe domain rows, the targets figure (`config/manifest/development.txt`, the `runtime_limits pcie` comment): its
   69,957 bytes and 14,580 words were measured before `erx_pcie_function` gained its four virtio regions, whose maps add
   about 285 bytes to each of the 64 layouts the answer may hold; re-measure the widest answer and check it still fits
