@@ -204,11 +204,12 @@ document's "residual risks accepted" paragraph.
 
 * [High] Soak (tools/lib/erx/soak.rb, tools/lib/erx/soak_judge.rb, docs/design-platforms.md "The
   soak"): the judge, the record, the rounds, `tools/erx soak judge` and `tools/erx soak qemu` exist,
-  and the QEMU soak (HVF, 1 CPU) runs its 120 rounds. Still to build: `tools/erx soak board`, which
+  and the 20-minute QEMU soak (120 rounds, HVF, 1 CPU) passes. Still to build: `tools/erx soak board`, which
   waits on what the design's RECEIPT names (the published card's build record, with the card
   image's SHA-256 given and checked, is the candidate) and on reaching an address other than
-  127.0.0.1 (`DevKey.ssh_argv`), and writes every quote fresh into its record; the QEMU soak's two screenshots. The inspect reads `/proc/apps`
-  while docs/design-app-trees.md names `/proc/svc`. Open in the driver and judge, each Low:
+  127.0.0.1 (`DevKey.ssh_argv`), and writes every quote fresh into its record; the QEMU
+  soak's two screenshots. The inspect reads `/proc/apps` while docs/design-app-trees.md names
+  `/proc/svc`. Open in the driver and judge, each Low:
   a boot that fails before its first round still uses up the record's name; ssh's stderr from
   the machine can read as the host's failure, and the admission wait blames the machine for a
   host error; attribution reads the first boot's lines while the quotes check reads the last
