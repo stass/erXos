@@ -492,7 +492,8 @@ window_names_before_draw_are_enoent(_) ->
 
 %% Opens sent behind the first open of draw, ctl and kbd as Doom sends them, wait
 %% while its window opens and then go to the program's own /dev; a second draw opens
-%% no second window.
+%% no second window. Each open runs in its own process, so the order they report in is
+%% not the order they were sent in.
 opens_behind_the_first_draw_meet_its_tree(_) ->
     first_draw(fun() ->
                        persistent_term:put({erx, facets}, erx_facets:value(1, #{display => {?ERX_SERVICE_WINDOWS, {self(), ?ERX_WINDOWS_TREE_BYTES, rw}}})),
@@ -503,8 +504,8 @@ opens_behind_the_first_draw_meet_its_tree(_) ->
                        Relayed = [told_one(open) || _ <- lists:seq(1, 4)],
                        Windows = told(opened),
                        [?_assertMatch([_], Windows),
-                        ?_assertMatch([{<<"/dev/draw">>, [_]}, {<<"/dev/ctl">>, [_]}, {<<"/dev/kbd">>, [_]},
-                                       {<<"/dev/draw">>, [_]}], Relayed),
+                        ?_assertMatch([{<<"/dev/ctl">>, [_]}, {<<"/dev/draw">>, [_]}, {<<"/dev/draw">>, [_]},
+                                       {<<"/dev/kbd">>, [_]}], lists:sort(Relayed)),
                         ?_assertEqual(1, length(lists:usort([Dev || {_, Dev} <- Relayed])))]
                end).
 
