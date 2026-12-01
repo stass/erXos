@@ -164,6 +164,22 @@ module Erx
     module RootStartup
       module_function
 
+      # The part of RAM Fiasco keeps as its kernel memory on erXos's build (64-bit,
+      # CONFIG_KMEM_SIZE_AUTO, no -kmemsize option): 6% of the free memory it counts, at
+      # most 3328 MiB (fiasco/kernel/src/kern/config.cpp, Config::kmem_size with the 64bit
+      # kmem_per_cent and kmem_max), rounded up to the 2 MiB superpage
+      # (kern/kmem_alloc.cpp, Kmem_alloc::determine_kmem_alloc_size, which
+      # arm/kmem_alloc-arm.cpp's Kmem_alloc::Kmem_alloc calls with SUPERPAGE_SIZE). Fiasco
+      # counts less than all of RAM free, so on ram_bytes this bounds what it takes.
+      FIASCO_KMEM_PER_CENT = 6
+      FIASCO_KMEM_MAX = 3328 << 20
+      FIASCO_SUPERPAGE = 2 << 20
+
+      def fiasco_reserve(ram_bytes)
+        kmem = [ram_bytes / 100 * FIASCO_KMEM_PER_CENT, FIASCO_KMEM_MAX].min
+        (kmem + FIASCO_SUPERPAGE - 1) / FIASCO_SUPERPAGE * FIASCO_SUPERPAGE
+      end
+
       # The platform's declared memory. Without it no rule can be stated, so
       # nothing passes.
       def declared(platform)
@@ -180,14 +196,30 @@ module Erx
         { 'ram_bytes' => ram, 'fiasco_reserve' => reserve }.freeze
       end
 
+      # Every machine the rules prove an image against: the record's, and, where its RAM is
+      # several ranges, the first range alone with the kernel memory Fiasco keeps on it, the
+      # smallest board of the family (a 1 GB Raspberry Pi 4 has only the first of a 4 GB
+      # board's ranges). The room the rules leave grows with RAM, so a board between the two
+      # passes when both do (docs/design-fiasco.md, "The root startup rule").
+      def machines(platform)
+        whole = declared(platform)
+        ranges = RamRanges.read(platform['ram'])
+        return [whole].freeze if ranges.size == 1
+
+        first = RamRanges.bytes(ranges.take(1))
+        [whole, { 'ram_bytes' => first, 'fiasco_reserve' => fiasco_reserve(first) }.freeze].freeze
+      end
+
       def check(loadable:, baseline:, root_memory:, platform:)
-        memory = declared(platform)
         if loadable + baseline > root_memory
           raise Invalid.new("the root's loadable segments and system_baseline exceed root_memory",
                             field: 'root_startup')
         end
-        if root_memory > memory.fetch('ram_bytes') - memory.fetch('fiasco_reserve')
-          raise Invalid.new('root_memory exceeds RAM less fiasco_reserve', field: 'root_startup')
+        machines(platform).each do |memory|
+          next unless root_memory > memory.fetch('ram_bytes') - memory.fetch('fiasco_reserve')
+
+          raise Invalid.new("root_memory exceeds RAM less fiasco_reserve on #{mib(memory.fetch('ram_bytes'))} of RAM",
+                            field: 'root_startup')
         end
       end
 
@@ -276,8 +308,12 @@ module Erx
       # that machine's RAM and fiasco_reserve): RAM, fiasco_reserve and root_withheld.
       # Erx::Platform refuses a record without root_withheld when it loads it; a record
       # that reaches here some other way without one packs no image.
-      def archive_machine(platform)
-        memory = declared(platform)
+      def archive_machine(platform) = archive_figures(platform, declared(platform))
+
+      # archive_machine's figures for each of machines, the record's first.
+      def archive_machines(platform) = machines(platform).map { |memory| archive_figures(platform, memory) }.freeze
+
+      def archive_figures(platform, memory)
         withheld = platform['root_withheld']
         unless withheld.is_a?(Integer) && withheld.positive?
           raise Unsupported.new('the platform record states no root_withheld to check the archive against',
@@ -286,6 +322,7 @@ module Erx
         { ram_bytes: memory.fetch('ram_bytes'), fiasco_reserve: memory.fetch('fiasco_reserve'),
           root_withheld: withheld }
       end
+      private_class_method :archive_figures
 
       # What a boot keeps from RAM less fiasco_reserve besides the archive: the extents
       # bootstrap holds for Fiasco's kernel and sigma0 (loaded_bytes), the platform

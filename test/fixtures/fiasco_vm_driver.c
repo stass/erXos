@@ -1168,9 +1168,16 @@ check_contig_reach(void)
  * ranges as its firmware's tree gives them (docs/design-device-dma.md, "Where the Pi 4's
  * device memory lies"): EMMC2's first GiB, the VL805's 960 MiB below the bridge's
  * dma_limit and GENET's whole space. A 16 MiB pool low in the first RAM range serves all
- * three, each run wholly inside its range; one ending past 960 MiB gives the VL805 only
- * runs below it; one in the second range, from 1 GiB, gives EMMC2 and the VL805 no run at
+ * three, each run wholly inside its range; one from 512 KiB below 960 MiB, whose first
+ * MiB EMMC2 takes, gives the VL805 no run, since its next MiB ends past 960 MiB; one in
+ * the second range, from 1 GiB, gives EMMC2 and the VL805 no run at
  * all, never pages they cannot reach.
+ *
+ * check_contig_reach holds erx_fiasco_contig_reach's arithmetic alone; this holds what the
+ * root does with it, reach then take, on one pool per device. The ranges are the rows of
+ * docs/design-device-dma.md's table as figures, since the tree that carries them is the
+ * firmware's and no build input; a failure's case number is the pool's index times 8
+ * plus the range's.
  */
 static void
 check_contig_pi4_ranges(void)
@@ -1182,7 +1189,7 @@ check_contig_pi4_ranges(void)
 		{ 0, UINT64_C(0x3bffffff) },
 		{ 0, UINT64_MAX },
 	};
-	static const uint64_t pools[] = { UINT64_C(16) << 20, UINT64_C(0x3b000000),
+	static const uint64_t pools[] = { UINT64_C(16) << 20, UINT64_C(0x3bf80000),
 	    (UINT64_C(1) << 30) + (UINT64_C(16) << 20) };
 	const uint32_t run = 256;
 

@@ -403,7 +403,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   root's login. A storage domain whose only client is the system domain, as the vault's is, would
   close it; the vault's arrival, after which the file is not read, closes it too.
 * [Medium] SSH, the browser demo's manifest ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)):
-  `config/platforms/qemu-virt.json:10`'s `site_leaves_out` gains `ssh` in the same change that puts the SSH
+  `config/platforms/qemu-virt.json:9`'s `site_leaves_out` gains `ssh` in the same change that puts the SSH
   domain into the development manifest, or the demo's image holds a domain that no one can give a key.
   The same change (P7, the SSH domain's package) takes the `record_volume` window, the `login_keys`
   service and the system domain's `login_keys` facet out of the site manifest

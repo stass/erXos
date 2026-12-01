@@ -312,9 +312,18 @@ module Erx
       # The part of the RAM Fiasco keeps as its kernel memory.
       def fiasco_reserve_mib = Platform.fiasco_reserve(memory_mib << 20) >> 20
 
-      # The machine's RAM ranges: the record's, cut or its last range grown to memory_mib
-      # (RamRanges.sized).
-      def ram_ranges = RamRanges.sized(platform.ram_ranges, memory_mib << 20)
+      # The machine's RAM ranges: the record's, cut to memory_mib from the top
+      # (RamRanges.cut), or with the last grown to it (RamRanges.grown) where QEMU's -m sets
+      # the RAM. A board's RAM ends where its hardware's does, below its peripherals on the
+      # Raspberry Pi 4, so a machine with more than its record's is refused there.
+      def ram_ranges
+        total = memory_mib << 20
+        return RamRanges.cut(platform.ram_ranges, total) if total <= platform.ram_bytes
+        raise Error, "#{platform.name}'s RAM is its record's #{platform.memory_mib} MiB, not #{memory_mib}" unless
+          QemuPlan.machine_of(platform).ram_end.nil?
+
+        RamRanges.grown(platform.ram_ranges, total)
+      end
 
       # The end of the first RAM range, which holds the bootable file and the root's place.
       def first_range_end = RamRanges.finish(ram_ranges.first)

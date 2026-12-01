@@ -47,18 +47,26 @@ module Erx
       ranges.filter_map { |first, length| [first, [length, limit - first].min].freeze if first < limit }.freeze
     end
 
-    # The ranges holding total bytes: cut from the top when they hold more, the last range
-    # grown when they hold fewer, as a machine with less or more RAM than its record's has.
-    def sized(ranges, total)
-      raise Error, "a machine's RAM must be a positive number of bytes, not #{total.inspect}" unless
-        total.is_a?(Integer) && total.positive?
+    # The ranges cut from the top to hold total bytes, as a machine with less RAM than its
+    # record's has them; total must be positive and no more than the ranges hold.
+    def cut(ranges, total)
+      raise Error, "a machine's RAM must be a positive number of bytes, at most #{bytes(ranges)}, not #{total.inspect}" unless
+        total.is_a?(Integer) && total.positive? && total <= bytes(ranges)
 
-      kept = ranges.each_with_object([]) do |(first, length), out|
+      ranges.each_with_object([]) do |(first, length), out|
         left = total - bytes(out)
-        out << [first, [length, left].min] if left.positive?
-      end
-      last_first, = kept.pop
-      [*kept, [last_first, total - bytes(kept)]].map(&:freeze).freeze
+        out << [first, [length, left].min].freeze if left.positive?
+      end.freeze
+    end
+
+    # The ranges with the last grown to hold total bytes, as a machine whose RAM QEMU's -m
+    # sets has them; total must be at least what the ranges hold.
+    def grown(ranges, total)
+      raise Error, "a machine's RAM must be at least #{bytes(ranges)} bytes, not #{total.inspect}" unless
+        total.is_a?(Integer) && total >= bytes(ranges)
+
+      *rest, (last_first, last_bytes) = ranges
+      [*rest, [last_first, last_bytes + total - bytes(ranges)].freeze].freeze
     end
   end
 end

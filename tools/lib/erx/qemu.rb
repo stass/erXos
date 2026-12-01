@@ -11,6 +11,7 @@ require_relative 'bootstrap_memory'
 require_relative 'generated_abi'
 require_relative 'platform'
 require_relative 'qemu_remote'
+require_relative 'ram_ranges'
 require_relative 'qmp'
 require_relative 'qemu_reuse'
 require_relative 'runner'
@@ -371,11 +372,12 @@ module Erx
       to
     end
 
-    # The guest's RAM in MiB when a plan names none: the platform record's (Platform#memory_mib).
+    # The guest's RAM in MiB when a plan names none: what the model has of the platform
+    # record's (model_ram), all of it where -m sets the RAM.
     def memory_of(platform)
       raise Error, 'a QEMU plan is for a Platform' unless platform.is_a?(Platform)
 
-      platform.memory_mib
+      RamRanges.bytes(model_ram(platform)) >> 20
     end
 
     # The platform record's RAM ranges a board's model has: those below the model's own RAM

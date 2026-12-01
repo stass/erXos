@@ -75,7 +75,7 @@ class BoardTreeTest < Minitest::Test
 
     # The board's tree leaves the memory node to the firmware, which the model's has filled.
     assert_equal '0 0 0', fdtget(built.board, '/memory@0', 'reg')
-    assert_equal "0 0 #{0x3b400000}", fdtget(built.model, '/memory@0', 'reg')
+    assert_equal "0 0 #{0x3b400000} 0 #{1 << 30} #{1 << 30}", fdtget(built.model, '/memory@0', 'reg')
     # BL31 points stdout-path at serial0, so the record's console must be the UART the
     # card's tree names serial0; the model's keeps the card's aliases and stdout-path.
     %w[board model].each do |tree|

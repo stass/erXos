@@ -90,7 +90,7 @@ class L4ReBoardTest < Minitest::Test
     assert_equal ['pi4-4gb-l4re', 'l4re', 1], [record.environment.name, record.environment.system, record.environment.cpus]
     assert_equal 'b' * 64, record.subject.details.fetch('bootstrap_sha256')
     assert_equal 1_500_000_000, record.run.details.fetch('arm_clock_hz')
-    assert_equal({ 'memory_mib' => 1024 }, record.environment.details)
+    assert_equal({ 'total_mem_mib' => 1024 }, record.environment.details)
     assert_equal Digest::SHA256.file(File.join(@scratch, Erx::BootPartition::SET_RECORD)).hexdigest,
                  record.run.details.fetch('set_record_sha256')
     kernel = record.boot.cells.find { |cell| cell.operation == 'kernel' }

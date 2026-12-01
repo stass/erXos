@@ -80,7 +80,7 @@ module Erx
       SetFacts.new(
         environment: BenchRecord::Environment.new(
           kind: 'pi4', model: nil, cpus: CPUS, system: linux ? 'linux' : 'erxos',
-          details: { 'memory_mib' => card.memory_mib,
+          details: { CardSettings::MEMORY_KEY => card.memory_mib,
                      'firmware' => firmware.to_h { |source| [source.fetch('filename'), files.fetch(source.fetch('filename'))] },
                      'command_line' => (command_line(boot_set, files) unless linux) }
             .compact

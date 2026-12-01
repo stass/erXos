@@ -93,7 +93,7 @@ end
     %w[ram fiasco_reserve].each do |field|
       without = VIRT.record.reject { |key, _value| key == field }
       error = assert_raises(Erx::Error) { Erx::Platform.new(name: 'qemu-virt', record: without) }
-      assert_equal "config/platforms/qemu-virt.json: no #{field}", error.message
+      assert_match(/\Aconfig\/platforms\/qemu-virt.json: no #{field}\b/, error.message)
     end
   end
 
@@ -198,8 +198,44 @@ end
   def test_a_ram_base_the_tree_does_not_give_is_named
     assert_empty Erx::ProductionImage.device_path_problems(record(units: []), MEMORY_TREE)
     assert_equal ["ram_first 0 differs from the tree's RAM base 0x40000000"],
-                 Erx::ProductionImage.device_path_problems(record(ram_first: 0, units: []), MEMORY_TREE)
+                 Erx::ProductionImage.device_path_problems(record(ram: [[0, 768 << 20]], units: []), MEMORY_TREE)
     assert_equal ['the device tree has no memory node with a readable reg'],
                  Erx::ProductionImage.device_path_problems(record(units: []), MEMORY_TREE.sub('memory@40000000', 'ram@40000000'))
+  end
+  # A machine with less RAM than its record's has the ranges cut from the top; one with
+  # more grows the last range only where QEMU's -m sets the RAM, so a Pi 4 machine never
+  # reaches the peripherals at 0xFC000000.
+  def test_a_machine_cuts_its_records_ram_and_grows_it_only_under_dash_m
+    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    machine = ->(platform, mib) { Erx::ProductionImage::Machine.development(platform).with(memory_mib: mib) }
+    assert_equal [[0, 0x3b40_0000], [0x4000_0000, 52 << 20]], machine.(pi, 1000).ram_ranges
+    assert_equal [[0, 512 << 20]], machine.(pi, 512).ram_ranges
+    assert_equal pi.ram_ranges, machine.(pi, pi.memory_mib).ram_ranges
+    assert_match(/raspi4b's RAM is its record's 3956 MiB, not 4096/,
+                 assert_raises(Erx::Error) { machine.(pi, 4096).ram_ranges }.message)
+    assert_equal [[0x4000_0000, 896 << 20]], machine.(VIRT, 896).ram_ranges
+    assert_raises(Erx::Error) { Erx::RamRanges.grown(VIRT.ram_ranges, 512 << 20) }
+    assert_raises(Erx::Error) { Erx::RamRanges.cut(VIRT.ram_ranges, 1024 << 20) }
+  end
+
+  # The rules prove an image against the record's RAM and against its first range alone,
+  # a 1 GB Pi 4's, with Fiasco's reserve on that range: a root_memory that fits a 4 GB
+  # board but not the first range is refused. QEMU virt's one range is one machine.
+  def test_root_startup_proves_the_first_range_alone
+    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    assert_equal [{ 'ram_bytes' => 3956 << 20, 'fiasco_reserve' => 238 << 20 },
+                  { 'ram_bytes' => 948 << 20, 'fiasco_reserve' => 58 << 20 }],
+                 Erx::Manifest::RootStartup.machines(pi.record)
+    assert_equal 1, Erx::Manifest::RootStartup.machines(VIRT.record).size
+    check = ->(mib) { Erx::Manifest::RootStartup.check(loadable: 0, baseline: 0, root_memory: mib << 20, platform: pi.record) }
+    check.(890)
+    assert_match(/on 948.00 MiB of RAM/, assert_raises(Erx::Manifest::Invalid) { check.(891) }.message)
+  end
+
+  # A QEMU model's RAM is what it has of the record's: the raspi4b model's 2 GiB holds the
+  # first range and the first GiB of the second; virt's -m holds all of the record's.
+  def test_a_models_memory_is_what_it_has_of_the_records_ram
+    assert_equal 948 + 1024, Erx::QemuPlan.memory_of(Erx::Platform.load(root: ROOT, name: 'raspi4b'))
+    assert_equal 768, Erx::QemuPlan.memory_of(VIRT)
   end
 end

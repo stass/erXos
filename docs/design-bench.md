@@ -1437,7 +1437,7 @@ of its record and makes the comparison inconclusive:
 * **environment**: kind `pi4`, system `erxos`, four CPUs, the memory
   the set's `config.txt` makes the firmware report (`total_mem`, 4,096
   MiB, clamped to the board's own, of which `gpu_mem` goes to the VideoCore) as
-  `memory_mib`, the SHA-256 of every firmware file, all from the
+  `total_mem_mib`, the setting rather than the RAM the boot finds, the SHA-256 of every firmware file, all from the
   build record of the set the record is of, and the set's kernel command
   line as `command_line`, its `cmdline.txt` as that record lists it, or
   empty for a set without one,
@@ -2968,8 +2968,8 @@ derives one `CardSettings::Card` from the platform record
 (`BootPartition.card_settings`) and writes both `config.txt`'s clock and
 memory lines and the record's two fields from it, so no set can state
 other settings than its `config.txt` holds. Every board run's record keeps the
-clock as `arm_clock_hz` in its run's details and the memory as
-`memory_mib` in its environment: erXos's walk from the build records of
+clock as `arm_clock_hz` in its run's details and the memory setting as
+`total_mem_mib` in its environment: erXos's walk from the build records of
 the sets it booted (no clock when they differ), L4Re's run from its
 set's build record, which the run copies beside its console log and
 whose SHA-256 its record keeps; an L4Re run whose log has no set's
@@ -4312,7 +4312,7 @@ principal's memory, which admits the session, and the machine's
 `root_memory`, which holds the principal's
 (`config/manifest/qemu-virt-development.txt:268`, `:303`); QEMU's RAM
 grows by as much (`PosixBench.machine`, 896 MiB on QEMU `virt`, whose
-own is 768 MiB, `config/platforms/qemu-virt.json:7`). A board's RAM is
+own is 768 MiB, `config/platforms/qemu-virt.json:6`). A board's RAM is
 its hardware's: on the Raspberry Pi 4 its first range ends where the
 firmware's framebuffer window starts (`config/platforms/raspi4b.json`,
 `ram` and the `framebuffer` unit's `base`), which the manifest's check keeps

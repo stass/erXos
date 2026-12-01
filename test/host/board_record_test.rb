@@ -90,7 +90,7 @@ class BoardRecordTest < Minitest::Test
     assert_equal [%w[ended done]] * 3, record.boots.map { |boot| boot.details.values_at('outcome', 'ended') }
     assert(record.boots.all? { |boot| boot.cells.all? { |cell| cell.status == 'measured' } })
     assert_equal 'pi4-4gb-erxos', record.environment.name
-    assert_equal({ 'memory_mib' => 1024, 'firmware' => { 'start4.elf' => '22' * 32, 'fixup4.dat' => '33' * 32 },
+    assert_equal({ 'total_mem_mib' => 1024, 'firmware' => { 'start4.elf' => '22' * 32, 'fixup4.dat' => '33' * 32 },
                    'command_line' => '' }, record.environment.details)
     assert_equal COMMIT, record.subject.revision
     assert_equal({ 'kernel8_sha256' => '11' * 32, 'record_sha256' => one.record_sha256,
@@ -184,7 +184,7 @@ class BoardRecordTest < Minitest::Test
     assert_equal COMPILER, set.subject.details.fetch('compiler')
     assert_equal '11' * 32, set.subject.details.fetch('kernel8_sha256')
     assert_equal Erx::PeerBench.asked('wake', cpus: 4, clock: 'counter'), set.asked
-    assert_equal [1_500_000_000, 1024], [set.arm_clock_hz, set.environment.details.fetch('memory_mib')]
+    assert_equal [1_500_000_000, 1024], [set.arm_clock_hz, set.environment.details.fetch('total_mem_mib')]
     erxos = Erx::BoardRecord.set(set_directory('erxos', kernel: '11' * 32), benchmark: 'wake')
     assert_equal 'pi4-4gb-erxos', erxos.environment.name
     assert_equal Erx::NativeBench.asked(Erx::BenchSuite.benchmark('wake'), cpus: 4), erxos.asked

@@ -1240,14 +1240,18 @@ GiB, and the peripherals hide the last 64 MiB below 4 GiB. Only the
 first range lies inside the EMMC2's and the VL805's ranges above. Every
 device's DMA memory is a run of the contiguous pool, which is the lowest
 free RAM at the root's start
-([design-fiasco.md](design-fiasco.md#the-pool)), in the first 128 MiB on
-the board, so it lies in the first range, inside every range of the
-table. The guarantee is each run's placement, not the pool's: a run is
-made only where all its pages lie inside its device's range, so a pool
-that lay anywhere else would leave a device with no DMA memory and a
-line naming it, never with a page it cannot reach. A 4 GB board's boot
-shows both ranges and the ranges of the table as the firmware's tree
-gives them to the root (`~/erxos-history`, commit `ae93f3d`,
+([design-fiasco.md](design-fiasco.md#the-pool)). On a 4 GB board's boot,
+`sigma0`'s map shows what `bootstrap` placed ending about 146 MiB into
+the first range and free RAM from there to a 48 KiB block it keeps near
+752 MiB, all below the first range's end at 948 MiB, so the lowest free
+RAM lies in the first range, inside every range of the table. The
+guarantee is each run's placement, not the pool's: a run is made only
+where all its pages lie inside its device's range, so a pool that lay
+anywhere else would leave a device with no DMA memory and a line naming
+it, never with a page it cannot reach. That boot prints both ranges,
+the 238 MiB Fiasco reserved, and the EMMC2's and GENET's ranges as the
+firmware's tree gives them to the root; it prints no VL805 range and no
+pool address (`~/erxos-history`, commit `ae93f3d`,
 `pi-4gb-ram-2026-12-01/board-4gb-memory.log`).
 
 ## Register ownership

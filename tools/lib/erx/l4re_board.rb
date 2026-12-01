@@ -150,7 +150,7 @@ module Erx
       card, card_sha256 = set_card(log)
       record = BenchRecord::Record.new(
         environment: BenchRecord::Environment.new(kind: 'pi4', model: nil, cpus: 1, system: 'l4re',
-                                                  details: { 'memory_mib' => card.memory_mib }.compact),
+                                                  details: { CardSettings::MEMORY_KEY => card.memory_mib }.compact),
         subject: BenchRecord::Subject.new(revision: revision.commit, dirty: revision.dirty, details: subject_record(subject)),
         run: BenchRecord::Run.new(date: File.mtime(log).utc, started_by: 'manual', load: nil, host_cpus: nil, reused_from: nil,
                                   details: { CardSettings::CLOCK_KEY => card.arm_clock_hz, 'set_record_sha256' => card_sha256,

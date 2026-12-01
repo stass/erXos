@@ -18,7 +18,6 @@ require_relative 'native_root'
 require_relative 'output_directory'
 require_relative 'pi_medium'
 require_relative 'platform'
-require_relative 'ram_ranges'
 require_relative 'production_image'
 require_relative 'qemu'
 require_relative 'qmp'
@@ -310,7 +309,7 @@ module Erx
       @qemu = qemu
       @platform = Platform.load(root: @root, name: PLATFORM)
       # The model's RAM, the record's ranges below its 2 GiB, which its boot's memory line sums.
-      @model_mib = RamRanges.bytes(QemuPlan.model_ram(@platform)) >> 20
+      @model_mib = QemuPlan.memory_of(@platform)
     end
 
     # Each cell by name to its report; raises on the first disagreement.
