@@ -20,6 +20,7 @@ require_relative 'dependencies'
 require_relative 'device_kinds'
 require_relative 'output_directory'
 require_relative 'platform'
+require_relative 'ram_ranges'
 require_relative 'qemu'
 require_relative 'source_revision'
 
@@ -108,12 +109,11 @@ module Erx
     # The most bytes a reader takes of a build record, a few kilobytes of names, pins and
     # digests; anything far larger is not one.
     RECORD_BYTES = 1024 * 1024
-    # The memory the firmware reports: total_mem makes any Pi 4 report the smallest
-    # board's 1 GB, of which gpu_mem goes to the VideoCore, so the ARM's RAM is the same
-    # on every board and on QEMU's 1 GB model, where the record's ram_bytes and
-    # fiasco_reserve were measured. A larger board runs on that 1 GB.
-    TOTAL_MEM_MIB = 1024
+    # The VideoCore's memory, which the firmware keeps at the top of the first GiB, out of
+    # the RAM it reports, so the record's first RAM range ends where it starts.
     GPU_MEM_MIB = 76
+    # The first GiB, whose top gpu_mem takes.
+    FIRST_GIB_MIB = 1024
 
     # What write left in the image's directory: path, the card's image (the medium, as
     # ReleaseMedium::Written#path is QEMU's); compressed, the image compressed (compress);
@@ -192,15 +192,20 @@ module Erx
       line.empty? ? {} : { CMDLINE => Text.new(line.join(' ')) }
     end
 
-    # total_mem, once the record's ram_bytes is what it leaves the ARM; a record measured
-    # at another size is refused.
+    # total_mem: the power of two, in MiB, that holds the record's RAM ranges, the RAM a Pi 4
+    # of that size has. The firmware clamps it to the board's own RAM (Raspberry Pi's
+    # config.txt documentation, "Memory options"), so a board with more reports the
+    # record's ranges and one with less the same first range. A record whose first range
+    # does not end where gpu_mem starts is refused, since the card would disagree with it.
     def total_mem_mib(platform)
-      ram = platform.record.fetch('ram_bytes')
-      unless ram == (TOTAL_MEM_MIB - GPU_MEM_MIB) * 1024 * 1024
-        raise Error, "#{platform.record_path}: ram_bytes #{ram} is not total_mem #{TOTAL_MEM_MIB} MiB less gpu_mem #{GPU_MEM_MIB} MiB"
+      first_mib = RamRanges.finish(platform.ram_ranges.first) >> 20
+      unless first_mib == FIRST_GIB_MIB - GPU_MEM_MIB
+        raise Error, "#{platform.record_path}: the first RAM range ends at #{first_mib} MiB, not at " \
+                     "#{FIRST_GIB_MIB - GPU_MEM_MIB} MiB, where gpu_mem's #{GPU_MEM_MIB} MiB start"
       end
 
-      TOTAL_MEM_MIB
+      end_mib = RamRanges.finish(platform.ram_ranges.last) >> 20
+      1 << (end_mib - 1).bit_length
     end
 
     # The ARM clock lines for card: arm_freq in MHz, the unit config.txt takes, held by

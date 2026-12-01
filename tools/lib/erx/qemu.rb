@@ -30,9 +30,11 @@ module Erx
     # value, and the options added under TCG and in deterministic mode. QEMU virt's are
     # GICv3, an MSI controller TCG needs for PCIe, and no random seeds in its device tree.
     # A board with loads boots as its firmware would (loaded_argv); globals are its -global
-    # options; card_bus is the SD bus a card plugs into, nil on a board that takes none.
-    Machine = Data.define(:base, :tcg_options, :deterministic_options, :loads, :globals, :card_bus) do
-      def initialize(base:, tcg_options:, deterministic_options:, loads: nil, globals: [], card_bus: nil)
+    # options; card_bus is the SD bus a card plugs into, nil on a board that takes none;
+    # ram_end is the end of a model's own RAM, which -m does not set, nil on a machine whose
+    # RAM the plan gives.
+    Machine = Data.define(:base, :tcg_options, :deterministic_options, :loads, :globals, :card_bus, :ram_end) do
+      def initialize(base:, tcg_options:, deterministic_options:, loads: nil, globals: [], card_bus: nil, ram_end: nil)
         super
       end
     end
@@ -55,7 +57,10 @@ module Erx
                                globals: %w[arm_gic.has-security-extensions=on],
                                # EMMC2's bus, the first generic-sdhci's; the model's own card holds
                                # the drive id sd0 (docs/research-sdhci-qemu-model.md, findings 1 and 2).
-                               card_bus: '/generic-sdhci/sd-bus')
+                               card_bus: '/generic-sdhci/sd-bus',
+                               # The model's RAM is 2 GiB from 0, which it refuses to change ("Invalid
+                               # RAM size, should be 2 GiB" for any other -m).
+                               ram_end: 2 << 30)
     }.freeze
     # As serial, the guest's serial line on this process's own standard input
     # and output, with QEMU's monitor multiplexed onto it: Ctrl-A C switches
@@ -371,6 +376,14 @@ module Erx
       raise Error, 'a QEMU plan is for a Platform' unless platform.is_a?(Platform)
 
       platform.memory_mib
+    end
+
+    # The platform record's RAM ranges a board's model has: those below the model's own RAM
+    # end, or the record's own on a machine whose RAM the plan gives. The model's tree lists
+    # them (BoardTree), and its boot's memory line sums them.
+    def model_ram(platform)
+      ram_end = machine_of(platform).ram_end
+      ram_end ? platform.ram_ranges_below(ram_end) : platform.ram_ranges
     end
 
     def argv(platform:, accel:, image:, serial:, cpus: 1, memory_mib: memory_of(platform),

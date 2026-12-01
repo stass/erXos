@@ -18,13 +18,15 @@ class BoardTreeTest < Minitest::Test
 
   def record(**fields) = Erx::Platform.new(name: 'raspi4b', record: PI.record.merge(fields.transform_keys(&:to_s)))
 
-  def test_memory_cells_split_each_number_into_the_trees_cells
-    assert_equal [0, 0, 0x3b400000], Erx::BoardTree.memory_cells(PI, address_cells: 2, size_cells: 1)
-    high = record(ram_first: 0x1_4000_0000, ram_bytes: 0x1_0000_0000,
-                  fiasco_reserve: Erx::Platform.fiasco_reserve(0x1_0000_0000))
+  # The model's memory node lists the record's ranges below the model's 2 GiB, each range's
+  # address and size split into the tree's cells.
+  def test_memory_cells_split_each_range_into_the_trees_cells
+    assert_equal [0, 0, 0x3b40_0000, 0, 0x4000_0000, 0x4000_0000],
+                 Erx::BoardTree.memory_cells(Erx::QemuPlan.model_ram(PI), address_cells: 2, size_cells: 1)
+    high = [[0x1_4000_0000, 0x1_0000_0000]]
     assert_equal [1, 0x4000_0000, 1, 0], Erx::BoardTree.memory_cells(high, address_cells: 2, size_cells: 2)
     assert_raises(Erx::Error) { Erx::BoardTree.memory_cells(high, address_cells: 2, size_cells: 1) }
-    assert_raises(Erx::Error) { Erx::BoardTree.memory_cells(PI, address_cells: 3, size_cells: 1) }
+    assert_raises(Erx::Error) { Erx::BoardTree.memory_cells(PI.ram_ranges, address_cells: 3, size_cells: 1) }
   end
 
   # Seeded fault: a console the card's tree does not name serial0, such as the PL011

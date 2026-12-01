@@ -6,6 +6,7 @@ require 'digest'
 require_relative 'abi_binary'
 require_relative 'build_kind'
 require_relative 'device_kinds'
+require_relative 'ram_ranges'
 require_relative 'gatt_decl'
 require_relative 'pin_table'
 require_relative 'generated_abi'
@@ -1184,12 +1185,14 @@ module Erx
         end
       end
 
-      # Whether [base, limit) meets the RAM the platform record states.
+      # Whether [base, limit) meets any range of the RAM the platform record states.
       def meets_ram?(base, limit)
-        first, bytes = @context.platform.values_at('ram_first', 'ram_bytes')
-        invalid('checked platform needs its RAM', 'context.platform.ram_first') unless
-          first.is_a?(Integer) && bytes.is_a?(Integer)
-        base < first + bytes && first < limit
+        ranges = begin
+          RamRanges.read(@context.platform['ram'])
+        rescue Error
+          invalid('checked platform needs its RAM ranges', 'context.platform.ram')
+        end
+        RamRanges.meets?(ranges, base, limit)
       end
 
       # A platform record's device row as the device table holds it: its selector, role and

@@ -182,9 +182,8 @@
       "sustained": 1500
     }
   ],
-  "ram_first": 0,
-  "ram_bytes": 994050048,
-  "fiasco_reserve": 60817408,
+  "ram": [[0, 994050048], [1073741824, 3154116608]],
+  "fiasco_reserve": 249561088,
   "root_withheld": 1572864,
   "firmware_requests": [
     {

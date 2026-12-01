@@ -18,6 +18,7 @@ require_relative 'native_root'
 require_relative 'output_directory'
 require_relative 'pi_medium'
 require_relative 'platform'
+require_relative 'ram_ranges'
 require_relative 'production_image'
 require_relative 'qemu'
 require_relative 'qmp'
@@ -308,7 +309,8 @@ module Erx
       @linker = linker
       @qemu = qemu
       @platform = Platform.load(root: @root, name: PLATFORM)
-      @machine = ProductionImage::Machine.development(@platform)
+      # The model's RAM, the record's ranges below its 2 GiB, which its boot's memory line sums.
+      @model_mib = RamRanges.bytes(QemuPlan.model_ram(@platform)) >> 20
     end
 
     # Each cell by name to its report; raises on the first disagreement.
@@ -403,7 +405,7 @@ module Erx
     def system_set_checkpoints(laid, name)
       image = laid.image
       identity = /\Aerx: boot image build #{image.build_id} index #{image.index_hash} flags 0x#{image.flags.to_s(16)} archive /n
-      [*Qemu.boot_transcript(memory_mib: @machine.memory_mib, test_image: true),
+      [*Qemu.boot_transcript(memory_mib: @model_mib, test_image: true),
        point('system-set-identity', identity),
        point('system-set-named', /\Aerx: bench: boot #{name}\r*\n\z/n, seconds: RELEASE_SECONDS),
        point('system-set-done', NativeBench::END_LINE, seconds: laid.deadline_seconds + NativeBench::DEADLINE_MARGIN_SECONDS)].freeze
@@ -455,7 +457,7 @@ module Erx
 
     # The boot to the release and the system's command shell, with one scheduler per CPU.
     def release_checkpoints(cpus)
-      [*Qemu.boot_transcript(memory_mib: @machine.memory_mib),
+      [*Qemu.boot_transcript(memory_mib: @model_mib),
        point('release-slogan', %r{\AErlang/OTP 29 .*\[smp:#{cpus}:#{cpus}\]}n, seconds: RELEASE_SECONDS),
        point('release-shell', ProductionImage::Run::RELEASE_SHELL.fetch(:pattern))].freeze
     end
@@ -642,7 +644,7 @@ module Erx
       identity = /\Aerx: boot image build #{image.build_id} index #{image.index_hash} flags 0x#{image.flags.to_s(16)} archive /n
       named = /\Aerx: bench: boot #{BENCH_NAME}\r*\n\z/n
       deadline = laid.deadline_seconds + NativeBench::DEADLINE_MARGIN_SECONDS
-      [*Qemu.boot_transcript(memory_mib: @machine.memory_mib),
+      [*Qemu.boot_transcript(memory_mib: @model_mib),
        point('bench-image-identity', identity),
        point('bench-named', named, seconds: RELEASE_SECONDS),
        point('bench-done', NativeBench::END_LINE, seconds: deadline)].freeze
@@ -725,7 +727,7 @@ module Erx
       tree, firmware = boot_media(boot_tree(dtb, line), stand_in_directory)
       report = Qemu.new(root: @root, runner: @runner, program: @qemu)
                    .run(platform: @platform, accel: 'tcg', cpus: CPUS, image: inputs.fetch(:image), stub: inputs.fetch(:stub),
-                        dtb: tree, memory_mib: @machine.memory_mib, hostlink: HOSTLINK, checkpoints: points,
+                        dtb: tree, memory_mib: @model_mib, hostlink: HOSTLINK, checkpoints: points,
                         machine_end: machine_end, disks: disks, firmware: firmware, display: display, directory: directory)
       { serial: report.fetch('serial_log'), seconds: report.fetch('elapsed_seconds') }.freeze
     end

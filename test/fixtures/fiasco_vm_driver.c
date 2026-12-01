@@ -1164,6 +1164,50 @@ check_contig_reach(void)
 }
 
 /*
+ * Every device's run of the pool lies inside its DMA range, on the 4 GB Raspberry Pi 4's
+ * ranges as its firmware's tree gives them (docs/design-device-dma.md, "Where the Pi 4's
+ * device memory lies"): EMMC2's first GiB, the VL805's 960 MiB below the bridge's
+ * dma_limit and GENET's whole space. A 16 MiB pool low in the first RAM range serves all
+ * three, each run wholly inside its range; one ending past 960 MiB gives the VL805 only
+ * runs below it; one in the second range, from 1 GiB, gives EMMC2 and the VL805 no run at
+ * all, never pages they cannot reach.
+ */
+static void
+check_contig_pi4_ranges(void)
+{
+	static const struct {
+		uint64_t first, last;
+	} ranges[] = {
+		{ 0, UINT64_C(0x3fffffff) },
+		{ 0, UINT64_C(0x3bffffff) },
+		{ 0, UINT64_MAX },
+	};
+	static const uint64_t pools[] = { UINT64_C(16) << 20, UINT64_C(0x3b000000),
+	    (UINT64_C(1) << 30) + (UINT64_C(16) << 20) };
+	const uint32_t run = 256;
+
+	current_case = "contiguous runs inside the Pi 4's ranges";
+	for (size_t p = 0; p < sizeof(pools) / sizeof(pools[0]); p++) {
+		erx_fiasco_contig_t pool = { .pages = ERX_FIASCO_CONTIG_PAGES };
+
+		for (size_t r = 0; r < sizeof(ranges) / sizeof(ranges[0]); r++) {
+			const uint32_t reach = erx_fiasco_contig_reach(pools[p], pool.pages, ranges[r].first, ranges[r].last);
+			const uint32_t at = erx_fiasco_contig_take(&pool, run, reach);
+			const uint64_t start = pools[p] + (uint64_t)at * ERX_PAGE_SIZE;
+			const uint64_t end = start + (uint64_t)run * ERX_PAGE_SIZE - 1;
+
+			if (at == ERX_FIASCO_CONTIG_NONE) {
+				if (pools[p] + (uint64_t)run * ERX_PAGE_SIZE - 1 <= ranges[r].last)
+					fail("contig: no run for a device whose range holds the pool's start", p * 8 + r);
+				continue;
+			}
+			if (start < ranges[r].first || end > ranges[r].last)
+				fail("contig: a run outside its device's range", p * 8 + r);
+		}
+	}
+}
+
+/*
  * The pool's order for a few declared totals, which FiascoVmTest holds to the
  * packer's Manifest::RootStartup.contiguous_pool_bytes: one line each, the total and
  * the pool's bytes, 0 for a total no pool holds.
@@ -1328,6 +1372,7 @@ main(int argc, char **argv)
 	check_contig(seed);
 	check_contig_small();
 	check_contig_reach();
+	check_contig_pi4_ranges();
 	check_device_window();
 	print_contig_orders();
 	check_layout();

@@ -1572,6 +1572,10 @@ class ManifestCheckTest < Minitest::Test
   def test_a_framebuffer_window_meeting_ram_or_unplaced_is_refused
     refused(Erx::Manifest::Invalid, 'devices.base', *with_extra_device(**FRAMEBUFFER, base: @platform.fetch('ram_first')),
             message: /RAM/)
+    beyond = with_extra_device_platform(**FRAMEBUFFER, base: 0x1_0000_0000)
+    beyond['ram'] = [*@platform.fetch('ram'), [0x1_0000_0000, 1 << 30]]
+    refused(Erx::Manifest::Invalid, 'devices.base', with_extra_device(**FRAMEBUFFER).first, context(platform: beyond),
+            message: /RAM/)
     unplaced = with_extra_device_platform(**FRAMEBUFFER, size: 0x40_0800)
     refused(Erx::Manifest::Invalid, 'context.platform.devices', @source, context(platform: unplaced), message: /framebuffer/)
   end

@@ -26,7 +26,7 @@ class BootPartitionTest < Minitest::Test
   # the firmware's dynamic clocking: only a bench set holds it.
   def test_config_txt_comes_from_the_record
     assert_equal %w[arm_64bit=1 kernel=kernel8.img kernel_address=0x200000 armstub=bl31.bin enable_uart=1
-                    enable_jtag_gpio=1 init_uart_clock=48000000 total_mem=1024 gpu_mem=76 framebuffer_depth=32
+                    enable_jtag_gpio=1 init_uart_clock=48000000 total_mem=4096 gpu_mem=76 framebuffer_depth=32
                     framebuffer_ignore_alpha=1 max_framebuffers=1 disable_overscan=1
                     core_freq=500 core_freq_fixed=1
                     uart_2ndstage=1 dtoverlay=uart3
@@ -37,9 +37,9 @@ class BootPartitionTest < Minitest::Test
   # A bench set holds the record's ARM clock and a card does not; both set the record's
   # memory. A record that names no clock holds none, even on a bench set.
   def test_only_a_bench_set_holds_the_arm_clock
-    assert_equal({ 'arm_clock_hz' => 1_500_000_000, 'total_mem_mib' => 1024 }, Erx::BootPartition.card_settings(PI, bench: true).to_record)
-    assert_equal({ 'total_mem_mib' => 1024 }, Erx::BootPartition.card_settings(PI, bench: false).to_record)
-    assert_equal({ 'total_mem_mib' => 1024 }, Erx::BootPartition.card_settings(record(cpu_clocks: []), bench: true).to_record)
+    assert_equal({ 'arm_clock_hz' => 1_500_000_000, 'total_mem_mib' => 4096 }, Erx::BootPartition.card_settings(PI, bench: true).to_record)
+    assert_equal({ 'total_mem_mib' => 4096 }, Erx::BootPartition.card_settings(PI, bench: false).to_record)
+    assert_equal({ 'total_mem_mib' => 4096 }, Erx::BootPartition.card_settings(record(cpu_clocks: []), bench: true).to_record)
     assert_equal settings('development').insert(4, 'arm_freq=1500', 'force_turbo=1'), settings('development', bench: true)
   end
 
@@ -91,11 +91,17 @@ class BootPartitionTest < Minitest::Test
                                             card: Erx::BootPartition.card_settings(platform, bench: bench))
   end
 
-  # The board's RAM is the record's: total_mem less gpu_mem must be ram_bytes, so a
-  # record measured at another size is refused, not written into a card that disagrees.
+  # total_mem is the power of two that holds the record's RAM: 4096 MiB for the 4 GB
+  # board's ranges, 1024 for the first range alone. The first range must end where
+  # gpu_mem's memory starts, at the top of the first GiB, so a record of another layout
+  # is refused, not written into a card that disagrees.
   def test_the_memory_config_txt_sets_is_the_records
-    error = assert_raises(Erx::Error) { config_txt(record(ram_bytes: PI.record.fetch('ram_bytes') + (1 << 20)), overlays: [], build_kind: 'development') }
-    assert_match(/is not total_mem 1024 MiB less gpu_mem 76 MiB/, error.message)
+    assert_equal 4096, Erx::BootPartition.total_mem_mib(PI)
+    assert_equal 1024, Erx::BootPartition.total_mem_mib(record(ram: [[0, 948 << 20]], fiasco_reserve: 58 << 20))
+    error = assert_raises(Erx::Error) do
+      config_txt(record(ram: [[0, 949 << 20], [1 << 30, 3008 << 20]]), overlays: [], build_kind: 'development')
+    end
+    assert_match(/first RAM range ends at 949 MiB, not at 948 MiB, where gpu_mem's 76 MiB start/, error.message)
   end
 
   # config.txt takes core_freq in MHz, so a core clock of another grain is refused, and a

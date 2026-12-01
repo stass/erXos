@@ -9,6 +9,7 @@ require_relative 'bounded_file'
 require_relative 'dependencies'
 require_relative 'output_directory'
 require_relative 'platform'
+require_relative 'qemu'
 require_relative 'runner'
 require_relative 'source_revision'
 
@@ -31,7 +32,7 @@ module Erx
   # * each overlay config.txt names, compiled from erXos's source in hw/dts;
   # * the model's tree: what the firmware makes of the card's files, since no firmware
   #   runs under QEMU: the board's tree with the overlays applied, the memory node
-  #   written from the platform record and the nodes of devices the model does not
+  #   written from the platform record's RAM the model has (QemuPlan.model_ram) and the nodes of devices the model does not
   #   answer at disabled (Board#unmodelled), and nothing else, so BL31 picks the
   #   console's UART on the model from the same aliases as on the board.
   #
@@ -122,15 +123,17 @@ module Erx
        " * text is #{LICENSE_FILE} beside it.", ' */', ''].map { |line| "#{line}\n" }.join
     end
 
-    # The cells of the memory node's reg for RAM as the record states it, in the tree's
-    # root #address-cells and #size-cells: each number split into 32-bit cells, most
-    # significant first. A number the cells cannot hold is refused.
-    def memory_cells(platform, address_cells:, size_cells:)
-      { 'ram_first' => address_cells, 'ram_bytes' => size_cells }.flat_map do |field, cells|
-        value = platform.record.fetch(field)
-        raise Error, "#{field} does not fit the tree's #{cells} cells" unless cells.between?(1, 2) && value < (1 << (32 * cells))
+    # The cells of the memory node's reg for RAM ranges (RamRanges), in the tree's root
+    # #address-cells and #size-cells: each range's address, then its size, each split
+    # into 32-bit cells, most significant first. A number the cells cannot hold is refused.
+    def memory_cells(ranges, address_cells:, size_cells:)
+      ranges.flat_map do |range|
+        range.zip([address_cells, size_cells], %w[address size]).flat_map do |value, cells, what|
+          raise Error, "a RAM range's #{what} does not fit the tree's #{cells} cells" unless
+            cells.between?(1, 2) && value < (1 << (32 * cells))
 
-        (cells - 1).downto(0).map { |index| (value >> (32 * index)) & 0xffff_ffff }
+          (cells - 1).downto(0).map { |index| (value >> (32 * index)) & 0xffff_ffff }
+        end
       end
     end
 
@@ -215,7 +218,8 @@ module Erx
         compile.run(['fdtoverlay', '-i', base, '-o', model, *overlays.values], 'fdtoverlay')
         cells = %w[#address-cells #size-cells].map { |name| compile.cell(model, '/', name) }
         compile.run(['fdtput', '-t', 'u', model, board.memory, 'reg',
-                     *memory_cells(platform, address_cells: cells[0], size_cells: cells[1]).map(&:to_s)], 'fdtput-memory')
+                     *memory_cells(QemuPlan.model_ram(platform), address_cells: cells[0], size_cells: cells[1]).map(&:to_s)],
+                    'fdtput-memory')
         board.unmodelled.each { |node| compile.run(['fdtput', '-t', 's', model, node, 'status', 'disabled'], 'fdtput-unmodelled') }
         raise Error, "board tree output is a symbolic link: #{destination}" if File.symlink?(destination)
 

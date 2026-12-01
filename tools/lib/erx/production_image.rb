@@ -46,6 +46,7 @@ require_relative 'pack'
 require_relative 'pack_provenance'
 require_relative 'pack_tools'
 require_relative 'platform'
+require_relative 'ram_ranges'
 require_relative 'qemu'
 require_relative 'release_files'
 require_relative 'release_medium'
@@ -311,6 +312,13 @@ module Erx
       # The part of the RAM Fiasco keeps as its kernel memory.
       def fiasco_reserve_mib = Platform.fiasco_reserve(memory_mib << 20) >> 20
 
+      # The machine's RAM ranges: the record's, cut or its last range grown to memory_mib
+      # (RamRanges.sized).
+      def ram_ranges = RamRanges.sized(platform.ram_ranges, memory_mib << 20)
+
+      # The end of the first RAM range, which holds the bootable file and the root's place.
+      def first_range_end = RamRanges.finish(ram_ranges.first)
+
       # The lowest place, in MiB into RAM, where QEMU virt puts the device tree: half of
       # RAM, at most 128 MiB into it; a single file ending higher moves the tree behind
       # it (docs/design-platforms.md, "Boot").
@@ -334,8 +342,9 @@ module Erx
 
       # The root's place, with room for the root's image (about 5 MiB) before RAM ends.
       def root_address
-        raise Error, "the root's place, #{root_mib} MiB into RAM, leaves no room for it in #{memory_mib} MiB" if
-          root_mib.negative? || root_mib + ROOT_ROOM_MIB > memory_mib
+        first_mib = (first_range_end - platform.ram_first) >> 20
+        raise Error, "the root's place, #{root_mib} MiB into RAM, leaves no room for it in RAM's first #{first_mib} MiB" if
+          root_mib.negative? || root_mib + ROOT_ROOM_MIB > first_mib
 
         platform.ram_first + (root_mib << 20)
       end
@@ -349,7 +358,7 @@ module Erx
       # archive_no_room when RAM has no room for that. Answers the room the binding bound
       # leaves the file; refuses a file past it and a load address outside RAM.
       def check_single_file(bytes, load_address:)
-        ram_end = platform.ram_first + (memory_mib << 20)
+        ram_end = first_range_end
         unless (platform.ram_first...ram_end).cover?(load_address)
           raise Error, "the first stage's load address #{format('%#x', load_address)} is not in RAM " \
                        "(#{format('%#x', platform.ram_first)} to #{format('%#x', ram_end)})"
@@ -381,7 +390,8 @@ module Erx
       end
 
       # The platform record as Pack's manifest check proves this machine's manifest against it.
-      def record = platform.record.merge('ram_bytes' => memory_mib << 20, 'fiasco_reserve' => fiasco_reserve_mib << 20)
+      def record = platform.record.merge('ram' => ram_ranges, 'ram_bytes' => memory_mib << 20,
+                                         'fiasco_reserve' => fiasco_reserve_mib << 20)
 
       # qemu's argument vector that writes this machine's own device tree to tree and exits:
       # the -machine value a TCG boot of it gives (QemuPlan.machine_line), its memory, and two
