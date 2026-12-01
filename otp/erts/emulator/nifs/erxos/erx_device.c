@@ -3215,9 +3215,16 @@ erx_device_trb_abort_command(const erx_device_t *device)
 		words[count++] = ask[1];
 		break;
 	case ERX_TRB_ABORT_RESTART:
+		/*
+		 * The form has already restarted its ledger, so a restart whose words cannot be
+		 * composed leaves the ring neither zeroed nor named in CRCR: the form breaks, and
+		 * only negotiate/2 mends it.
+		 */
 		for (uint32_t at = 0; at < ring_sequence.register_count; at++) {
-			if (!install_words(device, regs, ring_sequence.registers[at], words, &count))
-				return (ERX_EINVAL);
+			if (!install_words(device, regs, ring_sequence.registers[at], words, &count)) {
+				record->trb.form.broken = true;
+				return (ERX_ECORRUPT);
+			}
 		}
 		apply_memory(record, &ring_sequence, NULL, NULL);
 		break;
