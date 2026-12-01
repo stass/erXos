@@ -63,7 +63,7 @@ class ProductionImageTest < Minitest::Test
   def platform(path:, compatible: 'arm,pl011', **window)
     clock = compatible == 'arm,pl011' ? { 'clock' => 24_000_000 } : {}
     device = { 'selector' => 'dt', 'path' => path, 'compatible' => compatible, **clock, **window.transform_keys(&:to_s) }
-    { 'ram_first' => 0x4000_0000, 'units' => [{ 'devices' => [device] }] }
+    { 'ram' => [[0x4000_0000, 768 << 20]], 'units' => [{ 'devices' => [device] }] }
   end
 
   # The root's sources and the tree files they include directly by a path
@@ -995,7 +995,7 @@ class ProductionImageTest < Minitest::Test
     assert_equal %w[root_memory system_baseline tmp], changed.sort
     assert_equal source, DEVELOPMENT.manifest(plain)
     assert_equal PLATFORM.record, DEVELOPMENT.record, 'the development machine is the record'
-    assert_equal(PLATFORM.record.merge('ram_bytes' => 2048 << 20, 'fiasco_reserve' => 124 << 20),
+    assert_equal(PLATFORM.record.merge('ram' => [[PLATFORM.ram_first, 2048 << 20]], 'fiasco_reserve' => 124 << 20),
                  machine.record)
     wider = DEVELOPMENT.with(memory_mib: 2048, system_growth_mib: 0, tmp_growth_mib: 64, root_mib: 64)
     assert_raises(Erx::Error) { wider.manifest(source) }

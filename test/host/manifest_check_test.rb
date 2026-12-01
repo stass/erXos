@@ -166,7 +166,7 @@ class ManifestCheckTest < Minitest::Test
     source = Erx::PcieDomain.manifest(Erx::PcieDomain.manifest_source(ROOT, platform: platform))
     medium = context do |arguments|
       arguments.merge!(ManifestContextFixture.manifest_arguments(@codec, source))
-      arguments[:platform] = @platform.merge('ram_bytes' => Erx::MediumBoot.machine(platform).memory_mib << 20)
+      arguments[:platform] = @platform.merge('ram' => Erx::MediumBoot.machine(platform).ram_ranges)
     end
     result = admit(source, medium)
     view = @codec.open('manifest', result.bytes)
@@ -179,7 +179,7 @@ class ManifestCheckTest < Minitest::Test
     platform = Erx::Platform.load(root: ROOT, name: 'qemu-virt')
     medium = context do |arguments|
       arguments.merge!(ManifestContextFixture.archive_arguments(@codec, boots: %w[bare blk net network storage]))
-      arguments[:platform] = @platform.merge('ram_bytes' => Erx::MediumBoot.machine(platform).memory_mib << 20)
+      arguments[:platform] = @platform.merge('ram' => Erx::MediumBoot.machine(platform).ram_ranges)
     end
     result = admit(Erx::MediumBoot::Footprint.manifest(site_manifest, system_tmp: 8_388_608), medium)
     assert_equal 5, @codec.open('manifest', result.bytes).count('domains')
@@ -217,7 +217,7 @@ class ManifestCheckTest < Minitest::Test
     report = admit.report
     assert_equal ManifestContextFixture.rows(@source, 'domain'), report.fetch('child_plan_instances')
     assert_equal @platform.fetch('fiasco_reserve'), report.fetch('fiasco_reserve')
-    assert_equal @platform.fetch('ram_bytes'), report.fetch('ram_bytes')
+    assert_equal Erx::RamRanges.bytes(@platform.fetch('ram')), report.fetch('ram_bytes')
     assert_equal 4096, report.fetch('root_image_loadable_bytes')
   end
 
@@ -1105,7 +1105,7 @@ class ManifestCheckTest < Minitest::Test
 
   # The development manifest with root_memory set to bytes.
   def with_root_memory(bytes) = changed(@source.sub(/^(  root_memory )\d+$/) { "#{Regexp.last_match(1)}#{bytes}" })
-  def ram_less_the_reserve = @platform.fetch('ram_bytes') - @platform.fetch('fiasco_reserve')
+  def ram_less_the_reserve = Erx::RamRanges.bytes(@platform.fetch('ram')) - @platform.fetch('fiasco_reserve')
 
   def test_root_memory_over_ram_less_the_reserve_is_refused
     refused(Erx::Manifest::Invalid, 'root_startup', with_root_memory(ram_less_the_reserve + 4096), message: /fiasco_reserve/)
@@ -1128,7 +1128,7 @@ class ManifestCheckTest < Minitest::Test
   end
 
   def test_a_reserve_that_leaves_no_ram_is_not_accepted
-    against = context(platform: platform_with { |value| value['fiasco_reserve'] = value.fetch('ram_bytes') })
+    against = context(platform: platform_with { |value| value['fiasco_reserve'] = Erx::RamRanges.bytes(value.fetch('ram')) })
     refused(Erx::Manifest::Unsupported, 'root_startup', @source, against,
             message: /the platform record states no RAM size and fiasco_reserve to/)
   end
@@ -1174,7 +1174,7 @@ class ManifestCheckTest < Minitest::Test
 
   # The record's root_withheld, on the boot's machine, with the boots' devices' memory.
   def machine(boot)
-    platform = platform_with { |value| value.merge!('ram_bytes' => boot.ram, 'fiasco_reserve' => boot.reserve) }
+    platform = platform_with { |value| value.merge!('ram' => [[value.fetch('ram').first.first, boot.ram]], 'fiasco_reserve' => boot.reserve) }
     Erx::Manifest::RootStartup.archive_machine(platform).merge(dma_memory: BOOT_DMA_MEMORY, loaded_bytes: BOOT_LOADED)
   end
 
@@ -1570,7 +1570,7 @@ class ManifestCheckTest < Minitest::Test
   # A window over the platform's RAM, and a framebuffer row no manifest places, which is
   # checked all the same.
   def test_a_framebuffer_window_meeting_ram_or_unplaced_is_refused
-    refused(Erx::Manifest::Invalid, 'devices.base', *with_extra_device(**FRAMEBUFFER, base: @platform.fetch('ram_first')),
+    refused(Erx::Manifest::Invalid, 'devices.base', *with_extra_device(**FRAMEBUFFER, base: @platform.fetch('ram').first.first),
             message: /RAM/)
     beyond = with_extra_device_platform(**FRAMEBUFFER, base: 0x1_0000_0000)
     beyond['ram'] = [*@platform.fetch('ram'), [0x1_0000_0000, 1 << 30]]

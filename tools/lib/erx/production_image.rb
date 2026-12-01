@@ -390,8 +390,7 @@ module Erx
       end
 
       # The platform record as Pack's manifest check proves this machine's manifest against it.
-      def record = platform.record.merge('ram' => ram_ranges, 'ram_bytes' => memory_mib << 20,
-                                         'fiasco_reserve' => fiasco_reserve_mib << 20)
+      def record = platform.record.merge('ram' => ram_ranges, 'fiasco_reserve' => fiasco_reserve_mib << 20)
 
       # qemu's argument vector that writes this machine's own device tree to tree and exits:
       # the -machine value a TCG boot of it gives (QemuPlan.machine_line), its memory, and two
@@ -856,7 +855,7 @@ module Erx
       return ['the device tree has no memory node with a readable reg'] unless first && first.size >= 2
 
       base = (first.fetch(0) << 32) | first.fetch(1)
-      ram_first = platform['ram_first']
+      ram_first = RamRanges.read(platform['ram']).first.first
       ram_first == base ? [] : [format('ram_first %<record>s differs from the tree\'s RAM base 0x%<base>x', record: ram_first.inspect, base: base)]
     end
     private_class_method :ram_problems

@@ -37,9 +37,6 @@ module Erx
 
       path = File.join(root, record_path(name))
       record = JsonInput.parse(File.binread(path), max_bytes: 65_536, label: "platform record #{record_path(name)}")
-      stated = record.is_a?(Hash) ? record.keys & DERIVED_KEYS : []
-      raise Error, "#{record_path(name)}: #{stated.first} follows from ram; the record states ram alone" unless stated.empty?
-
       new(name: name, record: record)
     rescue Errno::ENOENT
       raise Error, "no platform record #{record_path(name)}"
@@ -70,16 +67,12 @@ module Erx
     # refused, since the reader would otherwise go on without what the key was meant to say.
     KEYS = %w[console cpu_clocks cpuset fiasco_reserve firmware_requests hostlink msi_frame name pins ram
               root_withheld site_leaves_out units].freeze
-    # RAM's first address and size, which follow from ram (RamRanges): construction writes
-    # them into the record it holds, over whatever a record passed in carried, so every
-    # reader of the record takes them from ram; a record file that states either is refused.
-    DERIVED_KEYS = %w[ram_first ram_bytes].freeze
 
     def initialize(name:, record:)
       raise Error, "#{self.class.record_path(name)}: a platform record is a JSON object" unless record.is_a?(Hash)
       raise Error, "#{self.class.record_path(name)}: names #{record['name'].inspect}, not #{name}" unless record['name'] == name
       raise Error, "#{self.class.record_path(name)}: units must be a list" unless record['units'].is_a?(Array)
-      unknown = record.keys - KEYS - DERIVED_KEYS
+      unknown = record.keys - KEYS
       raise Error, "#{self.class.record_path(name)}: unknown key #{unknown.first.inspect}" unless unknown.empty?
 
       ranges = begin
@@ -87,8 +80,9 @@ module Erx
       rescue Error => e
         raise Error, "#{self.class.record_path(name)}: #{e.message}"
       end
-      record = record.merge('ram' => ranges, 'ram_first' => ranges.first.first, 'ram_bytes' => RamRanges.bytes(ranges))
-      reserve = self.class.fiasco_reserve(record.fetch('ram_bytes'))
+      record = record.merge('ram' => ranges)
+      reserve = self.class.fiasco_reserve(RamRanges.bytes(ranges))
+      raise Error, "#{self.class.record_path(name)}: no fiasco_reserve" unless record.key?('fiasco_reserve')
       raise Error, "#{self.class.record_path(name)}: fiasco_reserve must be Fiasco's kernel memory on its RAM, " \
                    "#{reserve >> 20} MiB" unless record['fiasco_reserve'] == reserve
       withheld = record.fetch('root_withheld') { raise Error, "#{self.class.record_path(name)}: no root_withheld" }
@@ -149,8 +143,8 @@ module Erx
     # The board's RAM ranges (RamRanges); RAM's first address, where the root's place is
     # counted from (ProductionImage::Machine); and its size, in bytes and in MiB.
     def ram_ranges = record.fetch('ram')
-    def ram_first = record.fetch('ram_first')
-    def ram_bytes = record.fetch('ram_bytes')
+    def ram_first = ram_ranges.first.first
+    def ram_bytes = RamRanges.bytes(ram_ranges)
     def memory_mib = ram_bytes >> 20
     # The ranges below address limit, as a model with less RAM than the board has them.
     def ram_ranges_below(limit) = RamRanges.below(ram_ranges, limit)

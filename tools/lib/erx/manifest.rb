@@ -167,8 +167,13 @@ module Erx
       # The platform's declared memory. Without it no rule can be stated, so
       # nothing passes.
       def declared(platform)
-        ram, reserve = platform.values_at('ram_bytes', 'fiasco_reserve')
-        unless ram.is_a?(Integer) && reserve.is_a?(Integer) && reserve.positive? && reserve < ram
+        ram = begin
+          RamRanges.bytes(RamRanges.read(platform['ram']))
+        rescue Error
+          nil
+        end
+        reserve = platform['fiasco_reserve']
+        unless ram && reserve.is_a?(Integer) && reserve.positive? && reserve < ram
           raise Unsupported.new('the platform record states no RAM size and fiasco_reserve to check root startup against',
                                 field: 'root_startup')
         end

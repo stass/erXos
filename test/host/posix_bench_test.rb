@@ -51,7 +51,8 @@ class PosixBenchTest < Minitest::Test
     devices = board.record.fetch('units').flat_map { |unit| unit.fetch('devices') }
     framebuffer = devices.find { |device| device.fetch('role') == 'framebuffer' }
     refute_nil framebuffer, 'the raspi4b record has a framebuffer window'
-    assert_operator board.record.fetch('ram_first') + (machine.memory_mib * MIB), :<=, framebuffer.fetch('base')
+    refute Erx::RamRanges.meets?(machine.ram_ranges, framebuffer.fetch('base'), framebuffer.fetch('base') + framebuffer.fetch('size')),
+           'the framebuffer window meets no RAM the machine has'
   end
 
   # The command names the program, its benchmark and the boot's CPU count, and ends in

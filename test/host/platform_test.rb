@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
-require 'fileutils'
-require 'json'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/platform'
 require_relative '../../tools/lib/erx/production_image'
@@ -92,7 +90,7 @@ end
   end
 
   def test_a_record_without_a_ram_number_is_refused_by_name
-    %w[ram_first ram_bytes fiasco_reserve].each do |field|
+    %w[ram fiasco_reserve].each do |field|
       without = VIRT.record.reject { |key, _value| key == field }
       error = assert_raises(Erx::Error) { Erx::Platform.new(name: 'qemu-virt', record: without) }
       assert_equal "config/platforms/qemu-virt.json: no #{field}", error.message
@@ -117,39 +115,34 @@ end
     end
   end
 
-# The record's RAM is the ranges the firmware's memory node lists: QEMU virt's one, the
-# 4 GB Pi 4's two, below the VideoCore's memory and below the peripherals. RAM's first
-# address and size follow from them, and Fiasco's reserve from the size.
-def test_ram_is_the_records_ranges_and_its_first_address_and_size_follow
-  assert_equal [[0x4000_0000, 768 << 20]], VIRT.ram_ranges
-  assert_equal [0x4000_0000, 768 << 20], [VIRT.ram_first, VIRT.ram_bytes]
-  pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
-  assert_equal [[0, 0x3b40_0000], [0x4000_0000, 0xbc00_0000]], pi.ram_ranges
-  assert_equal [0, 3956 << 20, 238 << 20], [pi.ram_first, pi.ram_bytes, pi.record.fetch('fiasco_reserve')]
-  assert_equal [[0, 0x3b40_0000], [0x4000_0000, 0x4000_0000]], pi.ram_ranges_below(2 << 30)
-  assert_equal [[0, 0x3b40_0000]], pi.ram_ranges_below(1 << 30)
-end
+  # The record's RAM is the ranges the firmware's memory node lists: QEMU virt's one, the
+  # 4 GB Pi 4's two, below the VideoCore's memory and below the peripherals. RAM's first
+  # address and size follow from them, and Fiasco's reserve from the size.
+  def test_ram_is_the_records_ranges_and_its_first_address_and_size_follow
+    assert_equal [[0x4000_0000, 768 << 20]], VIRT.ram_ranges
+    assert_equal [0x4000_0000, 768 << 20], [VIRT.ram_first, VIRT.ram_bytes]
+    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    assert_equal [[0, 0x3b40_0000], [0x4000_0000, 0xbc00_0000]], pi.ram_ranges
+    assert_equal [0, 3956 << 20, 238 << 20], [pi.ram_first, pi.ram_bytes, pi.record.fetch('fiasco_reserve')]
+    assert_equal [[0, 0x3b40_0000], [0x4000_0000, 0x4000_0000]], pi.ram_ranges_below(2 << 30)
+    assert_equal [[0, 0x3b40_0000]], pi.ram_ranges_below(1 << 30)
+  end
 
-# A record file that states RAM's first address or size itself is refused: both follow
-# from ram, so a record cannot say them twice and disagree.
-def test_a_record_that_states_a_derived_ram_number_is_refused
-  json = JSON.parse(File.read(File.join(ROOT, Erx::Platform.record_path('qemu-virt'))))
-  Dir.mktmpdir do |root|
-    FileUtils.mkdir_p(File.join(root, 'config/platforms'))
+  # A record that states RAM's first address or size itself is refused: both follow from
+  # ram, so a record cannot say them twice and disagree.
+  def test_a_record_that_states_a_derived_ram_number_is_refused
     %w[ram_first ram_bytes].each do |key|
-      File.write(File.join(root, Erx::Platform.record_path('qemu-virt')), JSON.generate(json.merge(key => 0x4000_0000)))
-      error = assert_raises(Erx::Error) { Erx::Platform.load(root: root, name: 'qemu-virt') }
-      assert_match(/#{key} follows from ram/, error.message)
+      error = assert_raises(Erx::Error) { Erx::Platform.new(name: 'qemu-virt', record: record(key => 0x4000_0000)) }
+      assert_equal "config/platforms/qemu-virt.json: unknown key #{key.inspect}", error.message
     end
   end
-end
 
-def test_ram_ranges_that_are_not_whole_mib_sorted_and_apart_are_refused
-  [{ ram: [[0x4000_1000, 768 << 20]] }, { ram: [[-(1 << 20), 768 << 20]] }, { ram: [['1073741824', 768 << 20]] },
-   { ram: [[0x4000_0000, 0]] }, { ram: [] }, { ram: 'all' }, { ram: [[0x4000_0000]] },
-   { ram: [[0x4000_0000, 512 << 20], [0x5000_0000, 256 << 20]] },
-   { ram: [[0x8000_0000, 256 << 20], [0x4000_0000, 512 << 20]] },
-   { fiasco_reserve: 4096 }].each do |change|
+  def test_ram_ranges_that_are_not_whole_mib_sorted_and_apart_are_refused
+    [{ ram: [[0x4000_1000, 768 << 20]] }, { ram: [[-(1 << 20), 768 << 20]] }, { ram: [['1073741824', 768 << 20]] },
+     { ram: [[0x4000_0000, 0]] }, { ram: [] }, { ram: 'all' }, { ram: [[0x4000_0000]] },
+     { ram: [[0x4000_0000, 512 << 20], [0x5000_0000, 256 << 20]] },
+     { ram: [[0x8000_0000, 256 << 20], [0x4000_0000, 512 << 20]] },
+     { fiasco_reserve: 4096 }].each do |change|
       assert_raises(Erx::Error, change.inspect) { Erx::Platform.new(name: 'qemu-virt', record: record(**change)) }
     end
   end
@@ -177,7 +170,7 @@ def test_ram_ranges_that_are_not_whole_mib_sorted_and_apart_are_refused
   # Raspberry Pi 4's, places the development root 64 MiB from 0.
   def test_the_roots_place_counts_from_the_records_ram
     assert_equal 0x4000_0000 + (64 << 20), Erx::ProductionImage::Machine.development(VIRT).root_address
-    low = Erx::Platform.new(name: 'qemu-virt', record: record(ram_first: 0))
+    low = Erx::Platform.new(name: 'qemu-virt', record: record(ram: [[0, 768 << 20]]))
     assert_equal 64 << 20, Erx::ProductionImage::Machine.development(low).root_address
     assert_equal Erx::NativeRoot.development_place(low), Erx::ProductionImage::Machine.development(low).root_address
   end
