@@ -7,7 +7,7 @@ require_relative 'error'
 module Erx
   # A board's RAM as its firmware's memory node lists it (docs/design-fiasco.md, "The
   # Raspberry Pi 4"): ranges of a first address and a length in bytes, each a whole number
-  # of MiB, sorted by address and apart, such as the 4 GB Raspberry Pi 4's two, below the
+  # of MiB, sorted by address and not overlapping, such as the 4 GB Raspberry Pi 4's two, below the
   # VideoCore's memory and below the peripherals. The platform record states them
   # (Platform), a machine fits them to its own RAM (ProductionImage::Machine), and the
   # manifest check asks whether a window meets them; each reads them through this module.

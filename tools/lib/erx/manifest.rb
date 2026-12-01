@@ -185,11 +185,13 @@ module Erx
       def declared(platform)
         ram = begin
           RamRanges.bytes(RamRanges.read(platform['ram']))
-        rescue Error
-          nil
+        rescue Error => e
+          raise Unsupported.new('the platform record states no RAM size and fiasco_reserve to check root startup ' \
+                                "against: #{e.message}",
+                                field: 'root_startup')
         end
         reserve = platform['fiasco_reserve']
-        unless ram && reserve.is_a?(Integer) && reserve.positive? && reserve < ram
+        unless reserve.is_a?(Integer) && reserve.positive? && reserve < ram
           raise Unsupported.new('the platform record states no RAM size and fiasco_reserve to check root startup against',
                                 field: 'root_startup')
         end
@@ -308,10 +310,16 @@ module Erx
       # that machine's RAM and fiasco_reserve): RAM, fiasco_reserve and root_withheld.
       # Erx::Platform refuses a record without root_withheld when it loads it; a record
       # that reaches here some other way without one packs no image.
+      # The figures of the record's own machine, the one a boot runs on, which check_boot
+      # holds a boot to; the packer proves an archive against every machine (check_archives).
       def archive_machine(platform) = archive_figures(platform, declared(platform))
 
-      # archive_machine's figures for each of machines, the record's first.
-      def archive_machines(platform) = machines(platform).map { |memory| archive_figures(platform, memory) }.freeze
+      # check_archive on every machine the rules prove (machines): raises at the first that
+      # the archive and root_memory do not fit, and answers the record's own machine's room.
+      def check_archives(platform:, **archive)
+        rooms = machines(platform).map { |memory| check_archive(**archive, **archive_figures(platform, memory)) }
+        rooms.first
+      end
 
       def archive_figures(platform, memory)
         withheld = platform['root_withheld']

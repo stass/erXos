@@ -232,6 +232,19 @@ end
     assert_match(/on 948.00 MiB of RAM/, assert_raises(Erx::Manifest::Invalid) { check.(891) }.message)
   end
 
+  # The packer's archive rule holds on every proved machine: an archive and root_memory
+  # that fit a 4 GB Pi 4 but not the first range alone are refused, and one that fits both
+  # answers the 4 GB board's room.
+  def test_the_archive_must_fit_the_first_range_alone
+    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    archive = ->(mib) do
+      Erx::Manifest::RootStartup.check_archives(platform: pi.record, archive_bytes: 16 << 20, root_memory: mib << 20,
+                                                dma_memory: 0, loaded_bytes: 0)
+    end
+    assert_operator archive.(466).archive_max_bytes, :>, 3000 << 20
+    assert_match(/exceed the/, assert_raises(Erx::Manifest::Invalid) { archive.(880) }.message)
+  end
+
   # A QEMU model's RAM is what it has of the record's: the raspi4b model's 2 GiB holds the
   # first range and the first GiB of the second; virt's -m holds all of the record's.
   def test_a_models_memory_is_what_it_has_of_the_records_ram

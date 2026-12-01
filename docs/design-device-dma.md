@@ -1241,10 +1241,10 @@ first range lies inside the EMMC2's and the VL805's ranges above. Every
 device's DMA memory is a run of the contiguous pool, which is the lowest
 free RAM at the root's start
 ([design-fiasco.md](design-fiasco.md#the-pool)). On a 4 GB board's boot,
-`sigma0`'s map shows what `bootstrap` placed ending about 146 MiB into
-the first range and free RAM from there to a 48 KiB block it keeps near
+`sigma0`'s map shows free RAM from near address 0, what `bootstrap`
+placed all below about 146 MiB, and a 48 KiB block it keeps near
 752 MiB, all below the first range's end at 948 MiB, so the lowest free
-RAM lies in the first range, inside every range of the table. The
+RAM lies low in the first range, inside every range of the table. The
 guarantee is each run's placement, not the pool's: a run is made only
 where all its pages lie inside its device's range, so a pool that lay
 anywhere else would leave a device with no DMA memory and a line naming

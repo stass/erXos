@@ -385,7 +385,10 @@ module Erx
     # them (BoardTree), and its boot's memory line sums them.
     def model_ram(platform)
       ram_end = machine_of(platform).ram_end
-      ram_end ? platform.ram_ranges_below(ram_end) : platform.ram_ranges
+      ranges = ram_end ? platform.ram_ranges_below(ram_end) : platform.ram_ranges
+      raise Error, "#{platform.name}'s model has none of its record's RAM below #{format('%#x', ram_end)}" if ranges.empty?
+
+      ranges
     end
 
     def argv(platform:, accel:, image:, serial:, cpus: 1, memory_mib: memory_of(platform),

@@ -100,14 +100,11 @@ module Erx
         write(rows, root_entry: root_entry, build_kind: build_kind,
               path: temporary, budget: budget, test_code: test_code)
         # Bootstrap reserves the archive in whole pages, which sigma0 then never offers. The
-        # archive must fit every machine the rule proves (RootStartup.machines); the report
-        # keeps the record's own machine's room.
-        room, = Manifest::RootStartup.archive_machines(platform).map do |machine|
-          Manifest::RootStartup.check_archive(archive_bytes: round_page(File.size(temporary)),
-                                              root_memory: checked.report.fetch('root_memory'),
-                                              dma_memory: checked.report.fetch('dma_memory'),
-                                              loaded_bytes: loaded_bytes(rows), **machine)
-        end
+        # archive must fit every machine the rule proves (RootStartup.check_archives).
+        room = Manifest::RootStartup.check_archives(platform: platform, archive_bytes: round_page(File.size(temporary)),
+                                                    root_memory: checked.report.fetch('root_memory'),
+                                                    dma_memory: checked.report.fetch('dma_memory'),
+                                                    loaded_bytes: loaded_bytes(rows))
         @checker.run([temporary], runner: @runner, name: 'pack-check', deadline: 300)
         hash = Digest::SHA256.file(temporary).hexdigest
         size = File.size(temporary)

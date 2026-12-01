@@ -4344,7 +4344,7 @@ data, one `bootstrap` build, the random generator's read, and the kernel's other
   and have their format: units, device paths, windows, lines, `ram`, `fiasco_reserve` and `root_withheld`
   ([The Phase 1 manifest check](#the-phase-1-manifest-check), "The root startup rule"; the Pi's is measured on its own boots).
   `ram` is the board's RAM as the firmware's memory node lists it, one or more ranges of first address and length,
-  sorted and apart: one range from `0x40000000` on QEMU `virt`, and on the Pi 4 the two of a 4 GB board, `0` to
+  sorted and not overlapping: one range from `0x40000000` on QEMU `virt`, and on the Pi 4 the two of a 4 GB board, `0` to
   `0x3B400000` below the VideoCore's memory and `0x40000000` to `0xFC000000` below the peripherals, as `bootstrap`
   prints them on that board. RAM's first address and size, which the root's place and the manifest check take,
   follow from it (`Platform#ram_first`, `#ram_bytes`), and a record that states either itself is refused. Every
