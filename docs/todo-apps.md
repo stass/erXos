@@ -57,8 +57,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   storage, network and display domains' connection quotas and `max_connections` by hand, in its comments,
   and `Manifest::Edit.without_apps` repeats that reckoning; the check should sum each grant's instances
   over distinct grantee and server pairs against each server's quota and `max_connections`; the Raspberry
-  Pi 4's part reckons them by hand too, and its storage and network domains keep the common rows' four
-  connections for QEMU virt's four apps where the Pi's row has one).
+  Pi 4's part reckons them by hand too, with the Bluetooth domain and ntpd beside four apps on the
+  common storage and network rows, so a quota a new grant outgrows shows only as a refused connection at run
+  time).
 * [Medium] apps, a files service on the `apps` row (`tools/lib/erx/manifest.rb`, `check_apps`): refused as
   unsupported until the storage service's `tree` parameter roots a grant at the app's own directory
   (`tree apps`, [design-packaging.md](design-packaging.md#where-an-apps-files-lie)); then `data`

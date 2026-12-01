@@ -151,7 +151,7 @@ limits storage
   grant @share.users
   spaces none
   lane 4096
-  connections 6
+  connections 8
   crash 0
   flags none
   runtime_limits @runtime_limits.storage
@@ -164,7 +164,7 @@ limits network
   grant @share.users
   spaces none
   lane 65536
-  connections 6
+  connections 8
   crash 0
   flags none
   runtime_limits @runtime_limits.network
@@ -228,16 +228,16 @@ facet storage_ctl
 # for a 64 KiB write with its envelope is longer than that; in_flight caps the requests the grant holds at once; max_heap_size, in
 # words (2 MiB), bounds the grant's process, which holds up to in_flight write requests of
 # 64 KiB with their data. reductions and period_ns bind no erx_fs grant. The storage
-# domain takes two connections, root's session and one more while a session is replaced,
-# and four more, one for each app of QEMU virt's apps row, whose template the build
-# grants packages; on the Raspberry Pi 4, whose apps row has one app, the two it leaves
-# hold the Bluetooth domain's bt_state, which the build derives, and its successor's,
-# and root's session ten: data, net, the display and media, and on a board with a
+# domain takes eight connections: two, root's session and one more while a session is
+# replaced; four, one for each of the four apps of each board's apps row, whose template
+# the build grants packages; and two on the Raspberry Pi 4 (on QEMU virt they are spare),
+# the Bluetooth domain's bt_state, which the build derives, and its successor's. Root's
+# session takes ten: data, net, the display and media, and on a board with a
 # Bluetooth domain bluetooth, its control tree, and one
 # more for each while its server is replaced; a domain's system connection counts against no quota (life_connections,
-# liberx/system/dom_life.c). The network domain takes two, as the storage domain does for sessions,
-# and four more, one for each app of QEMU virt's apps row, whose template the build
-# grants net; the display domain takes one for root's session, which display_root
+# liberx/system/dom_life.c). The network domain takes eight: two, as the storage domain
+# does for sessions; four, one for each app, whose template the build grants net; and
+# two on the Raspberry Pi 4, ntpd's session's net and its successor's; the display domain takes one for root's session, which display_root
 # grants the display, and one more while that session is replaced, and one for each
 # app of the board's apps row, whose template the build grants the display (its
 # limits, in the board's part). Each board's machine
