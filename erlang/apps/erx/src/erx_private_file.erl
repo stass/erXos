@@ -17,30 +17,32 @@ file as it was or the new one whole, never part of one, and a power cut after
   planted under the name is never followed, and an `eexist` answer leaves the planted
   file as it is. A file this call created and could not install is deleted.
 - A stop between the sync and the rename leaves a private file under the temporary
-  name. `temporary/1` makes names of one pattern and `stale_removed/2` removes the
+  name. `suffix/0` makes suffixes of one pattern and `stale_removed/2` removes the
   names of that pattern, and no others, for a caller that has no use for them.
 
-A caller that names its own temporary files passes the name to `install/4`; its names are
-its own to clean up.
+The temporary file is named by the caller's suffix, added to the file's own path, so it is always in the
+file's directory, which is the one narrowed and synced. A caller that names its own suffix
+cleans up its own names.
 """.
 
--export([install/4, made_dir/1, synced_dir/1, temporary/1, stale_removed/2]).
+-export([install/3, made_dir/1, synced_dir/1, suffix/0, stale_removed/2]).
 
-%% What temporary/1 adds to a file's name, before a number of its own.
+%% What suffix/0 starts with, before a number of its own.
 -define(NEW_SUFFIX, ".new.").
 
 -doc """
-Writes `Bytes` to `Temporary`, a name in `Dir`, and renames it to `Path`, in `Dir`, which
-is narrowed to 0700 and must exist (`made_dir/1` makes it). The directory is synced after
-the rename. The first failure is the answer, and a temporary file this call made is
-deleted.
+Writes `Bytes` to `Path` ++ `Suffix`, and renames it to `Path`. The directory of `Path`,
+which must exist (`made_dir/1` makes it), is narrowed to 0700 and synced after the
+rename. The first failure is the answer, and a temporary file this call made is deleted.
 """.
--spec install(file:name_all(), file:name_all(), file:name_all(), iodata()) -> ok | {error, term()}.
-install(Dir, Temporary, Path, Bytes) ->
+-spec install(file:filename(), string(), iodata()) -> ok | {error, term()}.
+install(Path, Suffix, Bytes) ->
+    Dir = filename:dirname(Path),
+    Temporary = Path ++ Suffix,
     maybe
         ok ?= narrowed(Dir),
         {ok, Device} ?= file:open(Temporary, [write, exclusive, binary]),
-        case renamed(Device, Temporary, Path, Bytes) of
+        case written_and_renamed(Device, Temporary, Path, Bytes) of
             ok ->
                 synced_dir(Dir);
             {error, _} = Error ->
@@ -71,13 +73,13 @@ synced_dir(Dir) ->
         Closed
     end.
 
--doc "A temporary name for `Path` that no other call of this function makes.".
--spec temporary(file:name_all()) -> file:filename().
-temporary(Path) ->
-    unicode:characters_to_list([Path, ?NEW_SUFFIX, integer_to_list(erlang:unique_integer([positive]))]).
+-doc "A suffix for a temporary file that no other call of this function makes.".
+-spec suffix() -> string().
+suffix() ->
+    ?NEW_SUFFIX ++ integer_to_list(erlang:unique_integer([positive])).
 
 -doc """
-Removes from `Dir` each file under a name `temporary/1` makes for `Name`, `Name`,
+Removes from `Dir` each file under a name `suffix/0` makes for `Name`, `Name`,
 ".new." and a number, and no other file. A `Dir` that cannot be listed, or a file that
 cannot be removed, is left as it is.
 """.
@@ -100,7 +102,7 @@ narrowed(Dir) ->
     kept_modes(file:change_mode(Dir, 8#700)).
 
 %% The file is closed whatever happens, and the first error is the answer.
-renamed(Device, Temporary, Path, Bytes) ->
+written_and_renamed(Device, Temporary, Path, Bytes) ->
     Written = maybe
                   ok ?= kept_modes(file:change_mode(Temporary, 8#600)),
                   ok ?= file:write(Device, Bytes),

@@ -510,9 +510,10 @@ make_host_key(Dir, Path) ->
 %% Bytes kept at Path by erx_private_file: Dir is made when missing, and the key is
 %% written whole under a name of its own and renamed, so a write that fails or stops
 %% part way leaves no file at Path. A stop between the sync and the rename leaves the
-%% file under its own name, which the next start removes (host_key_file/1).
+%% file under its own name, which the next start removes for the host key
+%% (host_key_file/1); the home copy holds public keys, and its leftover is harmless.
 install(Dir, Path, Bytes) ->
     maybe
         ok ?= erx_private_file:made_dir(Dir),
-        erx_private_file:install(Dir, erx_private_file:temporary(Path), Path, Bytes)
+        erx_private_file:install(Path, erx_private_file:suffix(), Bytes)
     end.

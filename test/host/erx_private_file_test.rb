@@ -61,7 +61,7 @@ class ErxPrivateFileTest < Minitest::Test
              catching_case: 'a_planted_name_is_refused_test'),
     Seed.new(fault: 'every name with .new. removed, another file\'s included',
              anchor: "string:prefix(Listed, [Name, ?NEW_SUFFIX])",
-             replacement: "string:find(Listed, ?NEW_SUFFIX)",
+             replacement: "case string:split(Listed, ?NEW_SUFFIX, trailing) of [_, Digits] -> Digits; _ -> nomatch end",
              catching_case: 'stale_removed_touches_only_its_pattern_test'),
     Seed.new(fault: 'a number with another character taken for one',
              anchor: "Number =/= \"\" andalso lists:all(fun(Digit) -> Digit >= $0 andalso Digit =< $9 end, Number)",

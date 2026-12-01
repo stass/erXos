@@ -109,10 +109,10 @@ class ErxBtStoreTest < Minitest::Test
              catching_case: 'state_file_test'),
     Seed.new(fault: 'the lower generations deleted before the install, so a deletion may reach the medium before the rename',
              module_path: STATE_FILE,
-             anchor: "        ok ?= erx_private_file:install(Dir, New, filename:join(Dir, name(state, Generation)), Blob),\n" \
+             anchor: "        ok ?= erx_private_file:install(filename:join(Dir, name(state, Generation)), ?NEW_SUFFIX, Blob),\n" \
                      "        delete_below(Dir, Generation)\n",
              replacement: "        ok ?= delete_below(Dir, Generation),\n" \
-                          "        erx_private_file:install(Dir, New, filename:join(Dir, name(state, Generation)), Blob)\n",
+                          "        erx_private_file:install(filename:join(Dir, name(state, Generation)), ?NEW_SUFFIX, Blob)\n",
              catching_case: 'state_file_syncs_directory_after_rename_test'),
     Seed.new(fault: 'the directory not synced after the rename, so a deletion may reach the medium before it',
              module_path: PRIVATE_FILE,
@@ -181,8 +181,8 @@ class ErxBtStoreTest < Minitest::Test
              catching_case: 'state_file_test'),
     Seed.new(fault: 'an I/O error on the newest file read as an empty blob, so a transient failure reads as corruption',
              module_path: STATE_FILE,
-             anchor: "    else\n        {error, _} -> {error, unavailable}\n    end.",
-             replacement: "    else\n        {error, _} -> {ok, Highest, <<>>}\n    end.",
+             anchor: "            {error, _} -> {error, unavailable}\n        end\n    else\n        {error, _} -> {error, unavailable}\n    end.",
+             replacement: "            {error, _} -> {error, unavailable}\n        end\n    else\n        {error, _} -> {ok, Highest, <<>>}\n    end.",
              catching_case: 'state_file_test'),
     Seed.new(fault: 'the start reads without waiting for its grant, so a grant installed late leaves it unknown',
              module_path: STORE,

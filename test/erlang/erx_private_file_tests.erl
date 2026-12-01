@@ -18,7 +18,7 @@ by their one name pattern and no other.
 install_keeps_the_bytes_owner_only_test() ->
     in_dir(fun(Dir) ->
                    Path = filename:join(Dir, "key"),
-                   ?assertEqual(ok, erx_private_file:install(Dir, Path ++ ".tmp", Path, [<<"a">>, "bc"])),
+                   ?assertEqual(ok, erx_private_file:install(Path, ".tmp", [<<"a">>, "bc"])),
                    ?assertEqual({ok, <<"abc">>}, file:read_file(Path)),
                    ?assertEqual({8#700, 8#600}, {mode(Dir), mode(Path)}),
                    ?assertEqual({ok, ["key"]}, file:list_dir(Dir))
@@ -29,7 +29,7 @@ install_replaces_a_file_test() ->
     in_dir(fun(Dir) ->
                    Path = filename:join(Dir, "key"),
                    ok = file:write_file(Path, <<"old, and longer">>),
-                   ?assertEqual(ok, erx_private_file:install(Dir, Path ++ ".tmp", Path, <<"new">>)),
+                   ?assertEqual(ok, erx_private_file:install(Path, ".tmp", <<"new">>)),
                    ?assertEqual({ok, <<"new">>}, file:read_file(Path))
            end).
 
@@ -41,11 +41,9 @@ a_wider_directory_is_narrowed_test() ->
                    ?assertEqual({ok, ok}, {erx_private_file:made_dir(Made), erx_private_file:made_dir(Made)}),
                    ok = file:change_mode(Made, 8#755),
                    Path = filename:join(Made, "key"),
-                   ?assertEqual(ok, erx_private_file:install(Made, Path ++ ".tmp", Path, <<"k">>)),
+                   ?assertEqual(ok, erx_private_file:install(Path, ".tmp", <<"k">>)),
                    ?assertEqual(8#700, mode(Made)),
-                   ?assertEqual({error, enoent},
-                                erx_private_file:install(filename:join(Dir, "missing"), filename:join(Dir, "a"),
-                                                         filename:join(Dir, "b"), <<"k">>))
+                   ?assertEqual({error, enoent}, erx_private_file:install(filename:join([Dir, "missing", "b"]), ".tmp", <<"k">>))
            end).
 
 %% The order of the calls of file, read off a trace of the install's own: the temporary
@@ -55,7 +53,7 @@ install_calls_are_in_order_test() ->
     in_dir(fun(Dir) ->
                    Path = filename:join(Dir, "key"),
                    Temporary = Path ++ ".tmp",
-                   Calls = traced(fun() -> ok = erx_private_file:install(Dir, Temporary, Path, <<"k">>) end),
+                   Calls = traced(fun() -> ok = erx_private_file:install(Path, ".tmp", <<"k">>) end),
                    ?assertEqual([{change_mode, Dir, 8#700},
                                  {open, Temporary, [write, exclusive, binary]},
                                  {change_mode, Temporary, 8#600},
@@ -75,7 +73,7 @@ a_planted_name_is_refused_test() ->
                    Planted = Path ++ ".tmp",
                    ok = file:write_file(Target, <<"target">>),
                    ok = file:make_symlink(Target, Planted),
-                   ?assertEqual({error, eexist}, erx_private_file:install(Dir, Planted, Path, <<"secret">>)),
+                   ?assertEqual({error, eexist}, erx_private_file:install(Path, ".tmp", <<"secret">>)),
                    ?assertEqual({ok, <<"target">>}, file:read_file(Target)),
                    ?assertMatch({ok, #file_info{type = symlink}}, file:read_link_info(Planted)),
                    ?assertEqual({error, enoent}, file:read_file_info(Path))
@@ -88,7 +86,7 @@ a_failed_install_leaves_no_temporary_test() ->
                    Path = filename:join(Dir, "key"),
                    ok = file:make_dir(Path),
                    ok = file:write_file(filename:join(Path, "inside"), <<"x">>),
-                   ?assertMatch({error, _}, erx_private_file:install(Dir, Path ++ ".tmp", Path, <<"k">>)),
+                   ?assertMatch({error, _}, erx_private_file:install(Path, ".tmp", <<"k">>)),
                    ?assertEqual({ok, ["inside"]}, file:list_dir(Path)),
                    ?assertEqual({ok, ["key"]}, file:list_dir(Dir))
            end).
@@ -102,7 +100,7 @@ stale_removed_touches_only_its_pattern_test() ->
                    ok = file:make_dir(Other),
                    Kept = ["key", "other.new.3", "key.new.", "key.new.7x", "key.new.1.2", "key.new", "xkey.new.5",
                            "other"],
-                   Made = filename:basename(erx_private_file:temporary(filename:join(Dir, "key"))),
+                   Made = "key" ++ erx_private_file:suffix(),
                    Stale = ["key.new.17", "key.new.4096", Made],
                    ok = lists:foreach(fun(Name) -> file_in(Dir, Name) end, (Kept -- ["other"]) ++ Stale),
                    ok = file_in(Other, "key.new.9"),
@@ -116,11 +114,11 @@ stale_removed_touches_only_its_pattern_test() ->
 stale_removed_of_a_missing_directory_is_ok_test() ->
     in_dir(fun(Dir) -> ?assertEqual(ok, erx_private_file:stale_removed(filename:join(Dir, "none"), "key")) end).
 
-%% Each name is the file's, ".new." and a number of its own.
-temporary_names_differ_test() ->
-    [First, Second] = [erx_private_file:temporary("/d/key") || _ <- [1, 2]],
+%% Each suffix is ".new." and a number of its own.
+suffixes_differ_test() ->
+    [First, Second] = [erx_private_file:suffix() || _ <- [1, 2]],
     ?assertNotEqual(First, Second),
-    ?assertMatch({match, _}, re:run(First, "^/d/key\\.new\\.[0-9]+$")).
+    ?assertMatch({match, _}, re:run(First, "^\.new\.[0-9]+$")).
 
 %% The directory sync alone: a directory that is there syncs, one that is not does not.
 synced_dir_answers_the_open_test() ->

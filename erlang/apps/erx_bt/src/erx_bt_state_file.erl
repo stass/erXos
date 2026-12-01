@@ -30,7 +30,7 @@ The answers are the seam's:
   mounted is never read as a store without bonds and an I/O error never as a blob that
   does not decode;
 - `put/3`: `ok` once `bonds.N` is in place and the directory synced; `{error,
-  unavailable}` when any step fails, any `.new` file of its generation then deleted.
+  unavailable}` when any step fails, the `.new` file this put made then deleted.
 
 A name that is not `bonds.N` or `bonds.N.new`, with `N` a positive decimal of at most 18
 digits without a leading zero, is not the store's and is left alone (`generation/1`). A put
@@ -40,6 +40,9 @@ fails.
 """.
 
 -include("generated/erx_abi.hrl").
+
+%% What a put adds to `bonds.N` for the file it writes first.
+-define(NEW_SUFFIX, ".new").
 
 -export([backend/1, get/1, put/3, generation/1]).
 -export_type([generation/0]).
@@ -89,9 +92,8 @@ newest(Path, Highest) ->
 -doc "Keeps `Blob` in `Dir` as generation `Generation`, above every lower one.".
 -spec put(file:name_all(), pos_integer(), binary()) -> ok | {error, unavailable}.
 put(Dir, Generation, Blob) ->
-    New = filename:join(Dir, name(new, Generation)),
     maybe
-        ok ?= erx_private_file:install(Dir, New, filename:join(Dir, name(state, Generation)), Blob),
+        ok ?= erx_private_file:install(filename:join(Dir, name(state, Generation)), ?NEW_SUFFIX, Blob),
         delete_below(Dir, Generation)
     else
         {error, _} -> {error, unavailable}
@@ -124,8 +126,8 @@ generation(_Name) ->
     other.
 
 suffix("", N) -> {state, N};
-suffix(".new", N) -> {new, N};
+suffix(?NEW_SUFFIX, N) -> {new, N};
 suffix(_Suffix, _N) -> other.
 
 name(state, N) -> "bonds." ++ integer_to_list(N);
-name(new, N) -> name(state, N) ++ ".new".
+name(new, N) -> name(state, N) ++ ?NEW_SUFFIX.
