@@ -37,8 +37,13 @@ require_relative '../fixtures/erlang_build'
 # continues; a pass paused at its bound sending no continue; the line acknowledged at
 # the bound; an interrupt during a paused pass starting a second pass; the interrupter's
 # pending bit left set when the line is acknowledged;
-# that bit cleared only after the event ring is read; a lost command never failing the
-# controller; a reported change bit left set by its clear; a change bit cleared that no
+# that bit cleared only after the event ring is read; a lost command never aborted; the
+# abort skipped, a command left unanswered failing the controller; a teardown's command
+# aborted; a command posted while the ring aborts; the abort's retry never called; a
+# reset's Stop Endpoint in flight counted as done at the teardown; a reset's stop that
+# succeeded leaving its draining queue running; an aborted Address Device answered before
+# its Disable Slot; an aborted Enable Slot's slot left enabled; a reported change bit
+# left set by its clear; a change bit cleared that no
 # status read reported; one port's reported changes taken as another's; and every add of a
 # configuration posted in one Configure Endpoint, past the adds one carries; and the pipes
 # of a configuration's first part lost when the next part is posted.
@@ -152,8 +157,10 @@ class ErxXhciCoreSeedsTest < Minitest::Test
              replacement: '#{} -> answer({bus, Request}, {error, gone}, Enabled)',
              catching_case: 'a_slot_nobody_owns_is_disabled_test'),
     Seed.new(fault: 'an Enable Slot naming a slot still held taken',
-             anchor: 'when is_map_key(Slot, Slots) ->',
-             replacement: 'when is_map_key(Slot, Slots), Slot < 0 ->',
+             anchor: "{ok, Slot}, Acc = {\#{slots := Slots}, _})\n  when is_map_key(Slot, Slots) ->\n    emit({fail, " \
+                     "{malformed_answer, enable_slot}}, Acc);\nbus_done(",
+             replacement: "{ok, Slot}, Acc = {\#{slots := Slots}, _})\n  when is_map_key(Slot, Slots), Slot < 0 ->\n    " \
+                          "emit({fail, {malformed_answer, enable_slot}}, Acc);\nbus_done(",
              catching_case: 'the_controller_fails_on_a_malformed_answer_or_a_lost_command_test'),
     Seed.new(fault: 'an Address Device whose device detached while it was posted left unanswered',
              anchor: '    answer({bus, Request}, {ok, Address}, Added);',
@@ -161,8 +168,8 @@ class ErxXhciCoreSeedsTest < Minitest::Test
                           'false -> Added end;',
              catching_case: ADDRESS_EXPLORED),
     Seed.new(fault: "the translator's clear skipped after a failed address on a transaction error",
-             anchor: '{TransactionError, #{}} ->',
-             replacement: '{TransactionError, never} ->',
+             anchor: '{error, {address, transaction_error}} -> Tt;',
+             replacement: '{error, {address, never}} -> Tt;',
              catching_case: ADDRESS_EXPLORED),
     Seed.new(fault: 'the abort answered after Stop Endpoint alone, so the next request finds EP0 stopped',
              anchor: 'replan(Pipe, Reset, stopped, Acc);',
@@ -206,9 +213,42 @@ class ErxXhciCoreSeedsTest < Minitest::Test
              replacement: 'phase_deadline({running, _At}) -> none;',
              catching_case: STATUS),
     Seed.new(fault: 'the command deadline dropped',
-             anchor: "when At =< Now ->\n    emit({fail, {command_timeout, Command}}, Acc);",
-             replacement: "when At =< Now, false ->\n    emit({fail, {command_timeout, Command}}, Acc);",
+             anchor: 'when is_integer(At), At =< Now ->',
+             replacement: 'when is_integer(At), At =< Now, false ->',
              catching_case: 'the_controller_fails_on_a_malformed_answer_or_a_lost_command_test'),
+    Seed.new(fault: 'the abort skipped, a command left unanswered failing the controller',
+             anchor: "{teardown, _Slot} ->\n            emit({fail, {command_timeout, Command}}, {S, A});",
+             replacement: "_ when is_tuple(Owner) ->\n            emit({fail, {command_timeout, Command}}, {S, A});",
+             catching_case: 'a_command_left_unanswered_ends_one_slot_test'),
+    Seed.new(fault: "a teardown's command aborted",
+             anchor: '{teardown, _Slot} ->',
+             replacement: '{teardown_never, _Slot} ->',
+             catching_case: 'an_abort_that_does_not_end_fails_the_controller_test'),
+    Seed.new(fault: 'a command posted while the ring aborts',
+             anchor: 'S = #{command := none, ring := running, commands := [Owner | Waiting]',
+             replacement: 'S = #{command := none, commands := [Owner | Waiting]',
+             catching_case: EXPLORED),
+    Seed.new(fault: "the abort's retry never called",
+             anchor: 'emit(abort_command, {S#{ring := {aborting, Deadline, calling}}, A});',
+             replacement: '{S, A};',
+             catching_case: EXPLORED),
+    Seed.new(fault: "a reset's Stop Endpoint in flight counted as done at the teardown",
+             anchor: 'activity(Pipe, {resetting, #{steps := [stop_endpoint | _]}}, Acc) -> running_if_posted(Pipe, Acc);',
+             replacement: 'activity(Pipe, {resetting, #{steps := [stop_endpoint | _]}}, Acc) -> ' \
+                          'case reset_command_in_flight(Pipe, Acc) of true -> quiet; false -> running_if_posted(Pipe, Acc) end;',
+             catching_case: EXPLORED),
+    Seed.new(fault: "a reset's stop that succeeded leaving its draining queue running",
+             anchor: 'step_answered(Pipe, Answer, stopped(Command, Answer, Acc));',
+             replacement: 'step_answered(Pipe, Answer, Acc);',
+             catching_case: 'a_reset_in_progress_at_the_detach_is_answered_gone_test'),
+    Seed.new(fault: 'an aborted Address Device answered before its Disable Slot',
+             anchor: '    tear_down(Slot, Then, unbind(Ref, Slot, Acc));',
+             replacement: "    answer({bus, Request}, {error, timeout}, tear_down(Slot, Then, unbind(Ref, Slot, Acc)));",
+             catching_case: ADDRESS_EXPLORED),
+    Seed.new(fault: "an aborted Enable Slot's slot left enabled",
+             anchor: 'answer({bus, Request}, {error, timeout}, tear_down(Slot, nothing, Enabled));',
+             replacement: 'answer({bus, Request}, {error, timeout}, Enabled);',
+             catching_case: ADDRESS_EXPLORED),
     Seed.new(fault: "the BIOS's semaphore never polled again",
              anchor: 'true -> set_phase({bios_handoff, GiveUp, {poll, Now + ?ERX_XHCI_POLL_MS}}, Acc)',
              replacement: 'true -> set_phase({bios_handoff, GiveUp, reading}, Acc)',

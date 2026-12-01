@@ -83,7 +83,7 @@ the_pipe_machine_is_explored_to_a_fixed_point_test_() ->
     %% in it at EUnit's 5 s default.
     {inparallel,
      [{timeout, 600, ?_assertMatch({ok, _}, explore(Device, Features))}
-      || Device <- devices(), Features <- [#{}, #{detach => true, tick => true}]]}.
+      || Device <- devices(), Features <- [#{}, #{detach => true, tick => true, abort => true}]]}.
 
 %% The rows of the table, each as the commands and requests it posts, every one answered
 %% with success. A halted bulk endpoint behind a single translator clears the
@@ -806,7 +806,8 @@ follow(Event, M) ->
 %% been disabled.
 explore(Device, Features) ->
     {Core, _} = addressed(Device),
-    fixed_point(#{world => pipes, core => Core, device => Device, features => Features,
+    fixed_point(#{world => pipes, core => Core, device => Device, features => Features, ring => running,
+                  retried => false, abandoned => none,
                   queues => #{?HUB_EP0 => open, ?DEV_EP0 => open, ?BULK => open},
                   posted => #{}, command => none, callers => #{}, done => #{},
                   aborts => #{}, now => 0, ticked => false, detached => false, disabled => false,
@@ -820,7 +821,7 @@ pipe_events(M = #{posted := Posted, callers := Callers}) ->
     Transfers = [{transfer_answer, Tag, Code} || {Tag, {P, _Purpose}} <- lists:sort(maps:to_list(Posted)),
                                                  running(queue(P, M)),
                                                  Code <- transfer_codes()],
-    Posts ++ Resets ++ Transfers ++ command_answers(M) ++ world_events(M).
+    Posts ++ Resets ++ Transfers ++ command_answers(M) ++ world_events(M) ++ abort_events(M).
 
 %% A transfer may succeed, stall or meet a transaction error.
 transfer_codes() -> [?SUCCESS, ?STALL, ?TRANSACTION_ERROR].
@@ -833,6 +834,9 @@ running(Queue) -> Queue =:= open orelse Queue =:= stopping.
 %% other command's success or a TRB error.
 command_answers(#{command := none}) ->
     [];
+command_answers(M = #{ring := asked}) ->
+    command_answers(M#{ring := running})
+        ++ [{command_answer, Code, none} || Code <- [?COMMAND_ABORTED, ?COMMAND_RING_STOPPED]];
 command_answers(M = #{command := {_Tag, {stop_endpoint, Slot, Dci}}}) ->
     case queue({Slot, Dci}, M) of
         halted -> [{command_answer, ?CONTEXT_STATE_ERROR, none}];
@@ -851,15 +855,39 @@ command_answers(_M) ->
     [{command_answer, ?SUCCESS, none}, {command_answer, ?TRB_ERROR, none}].
 
 %% The device's detach, once, and the clock moved once to the earliest control
-%% deadline, while no command is in flight, whose own deadline the move would pass.
+%% deadline, while no command is in flight, whose own deadline the move would pass;
+%% with the abort, also while a command of the device's slot is in flight, before its
+%% detach, so the move aborts it too.
 world_events(M = #{features := Features, core := Core, command := Command}) ->
     Detach = [detach || maps:get(detach, Features, false), not maps:get(detached, M)],
     Tick = case erx_xhci_core:next_deadline(Core) of
-               At when is_integer(At), Command =:= none -> [tick || maps:get(tick, Features, false),
-                                                                   not maps:get(ticked, M)];
+               At when is_integer(At) ->
+                   [tick || maps:get(tick, Features, false), not maps:get(ticked, M),
+                            Command =:= none orelse abortable(Command, M)];
                _ -> []
            end,
     Detach ++ Tick.
+
+%% A command the tick may abort: one of the device's own slot, a reset's step or a bus
+%% command, posted before the device detached; never a teardown's, which a Disable Slot
+%% always is, and which every command of the slot is once the device has detached.
+abortable({_Tag, {disable_slot, _Slot}}, _M) ->
+    false;
+abortable({_Tag, Command}, M = #{features := Features}) ->
+    Slot = case Command of
+               enable_slot -> ?DEV;
+               _ -> element(2, Command)
+           end,
+    maps:get(abort, Features, false) andalso Slot =:= ?DEV andalso not maps:get(detached, M).
+
+%% While the abort runs: the ring stopping between commands, once the aborted command
+%% has had its answer, and the clock moved to the abort's next call, once while the
+%% ring has not stopped and then once it has.
+abort_events(#{ring := running}) ->
+    [];
+abort_events(M = #{ring := Ring, command := Command}) ->
+    [ring_stopped || Ring =:= asked, Command =:= none]
+        ++ [abort_retry || Ring =:= stopped orelse not maps:get(retried, M)].
 
 queue(Pipe, #{queues := Queues}) ->
     case Queues of
@@ -867,13 +895,13 @@ queue(Pipe, #{queues := Queues}) ->
         #{} -> throw({no_queue, Pipe})
     end.
 
-apply_event({caller_post, Pipe}, M = #{callers := Callers, detached := Detached, core := Core, now := Now}) ->
+apply_event({caller_post, Pipe}, M = #{callers := Callers, core := Core, now := Now}) ->
     Who = {post, Pipe},
     Transfer = case Pipe of
                    ?BULK -> {normal, {in, 64}};
                    _ -> {control, ?GET_STATUS, {in, 2}}
                end,
-    case Detached andalso element(1, Pipe) =:= ?DEV of
+    case gone(M) andalso element(1, Pipe) =:= ?DEV of
         true ->
             case at(Now, {post, Who, Pipe, Transfer}, Core) of
                 {Next, [{reply, Who, {error, gone}}]} -> M#{core := Next};
@@ -905,13 +933,17 @@ apply_event({command_answer, Code, Extra}, M = #{command := {Tag, Command}, post
                              {_Pipe, Purpose} = maps:get(T, Posted),
                              run({complete, T, ?STOPPED, <<>>}, completed(Purpose, ?STOPPED, Acc))
                      end, M1, Stopped),
-    M3 = #{aborts := Aborts} = run({complete, Tag, Code, Extra}, M2),
+    M3 = #{aborts := Aborts} = run({complete, Tag, Code, Extra}, abandoned(Command, Code, M2)),
     case {Command, Code} of
         {{set_tr_dequeue, Slot, 1}, ?SUCCESS} -> M3#{aborts := maps:remove({Slot, 1}, Aborts)};
         _ -> M3
     end;
 apply_event(detach, M) ->
     run({bus, {detach, ?DEV_REF}}, M#{detached := true});
+apply_event(ring_stopped, M) ->
+    M#{ring := stopped};
+apply_event(abort_retry, M = #{core := Core}) ->
+    run(expired, M#{now := erx_xhci_core:next_deadline(Core), retried := true});
 apply_event(tick, M = #{core := Core, posted := Posted, queues := Queues, callers := Callers, detached := Detached}) ->
     Aborted = [P || {P = {Slot, 1}, _} <- maps:values(Posted), maps:get(P, Queues) =:= open,
                     not is_map_key({reset, P}, Callers), not (Detached andalso Slot =:= ?DEV)],
@@ -953,6 +985,13 @@ record({Fact, Pipe}, M = #{done := Done, aborts := Aborts}) ->
 
 %% The NIF's state changes on a command's answer, and the transfers a successful restart
 %% of a ring, or a slot's disable, answers `stopped`.
+command_done({stop_endpoint, Slot, Dci}, Code, M = #{queues := Queues})
+  when Code =:= ?COMMAND_ABORTED; Code =:= ?COMMAND_RING_STOPPED ->
+    Pipe = {Slot, Dci},
+    case maps:get(Pipe, Queues) of
+        stopping -> {M#{queues := Queues#{Pipe := open}}, []};
+        halted -> {M, []}
+    end;
 command_done({stop_endpoint, Slot, Dci}, Code, M = #{queues := Queues}) ->
     Pipe = {Slot, Dci},
     case {maps:get(Pipe, Queues), Code} of
@@ -997,6 +1036,8 @@ run(Event, M = #{core := Core, now := Now}) ->
 
 act({command, _Tag, _Command}, {#{command := {_, _}}, _}) ->
     throw(two_commands_in_flight);
+act({command, _Tag, Command}, {#{ring := Ring}, _}) when Ring =/= running ->
+    throw({posted_while_the_ring_aborts, Command});
 act({command, Tag, Command}, {M, Followups}) ->
     {accept_command(Command, M#{command := {Tag, Command}}), Followups};
 act({transfer, Pipe, Tag, Transfer}, {M = #{posted := Posted}, Followups}) ->
@@ -1022,8 +1063,36 @@ act({bus, {tt_clear_failed, Hub, Reason}}, {M = #{untold := Untold, told := Told
     Hub =:= ?HUB_REF orelse throw({wrong_hub_named, Hub}),
     Untold > 0 orelse throw({tt_clear_failure_reported_unfailed, Reason, maps:get(failed_clears, M)}),
     {M#{untold := Untold - 1, told := Told + 1}, Followups};
+%% The NIF's abort: the first call, with a command in flight, asks it; every call
+%% answers ebusy until the ring has stopped, then ok, the ring restarted.
+act(abort_command, {M = #{ring := Ring, command := Command}, Followups}) ->
+    case {Ring, Command} of
+        {running, none} -> throw(abort_with_no_command);
+        {running, _} -> {M#{ring := asked}, [{aborted, {error, ebusy}} | Followups]};
+        {asked, _} -> {M, [{aborted, {error, ebusy}} | Followups]};
+        {stopped, none} -> {M#{ring := running, retried := false}, [{aborted, ok} | Followups]}
+    end;
 act({fail, Reason}, _Acc) ->
     throw({failed, Reason}).
+
+%% The command in flight answered while the abort is asked: the core gives the device
+%% up, its reference unbound; Command Ring Stopped names the live command, so the ring
+%% has stopped.
+abandoned(Command, Code, M = #{ring := asked}) ->
+    Ring = case Code of
+               ?COMMAND_RING_STOPPED -> stopped;
+               _ -> asked
+           end,
+    M#{abandoned := {kind(Command), Code}, ring := Ring};
+abandoned(_Command, _Code, M) ->
+    M.
+
+kind(enable_slot) -> enable_slot;
+kind(Command) -> element(1, Command).
+
+%% Whether the device's reference names nothing: it detached, or the core gave it up
+%% after an abort.
+gone(#{detached := Detached, abandoned := Abandoned}) -> Detached orelse Abandoned =/= none.
 
 %% An answer carrying a clear's failure takes one report the bus has been sent and no
 %% answer has taken yet; one with none left was answered before the bus was told.
@@ -1161,17 +1230,17 @@ settled(Pipe, Needed, Facts, M) ->
 %% outstanding.
 pipe_drained(M) -> drained(M, 100).
 
-drained(#{callers := Callers, detached := Detached, disabled := Disabled, untold := 0}, _Budget)
-  when map_size(Callers) =:= 0, Disabled orelse not Detached ->
+drained(M = #{callers := Callers, disabled := Disabled, untold := 0, ring := running}, _Budget)
+  when map_size(Callers) =:= 0, Disabled orelse not (map_get(detached, M) orelse map_get(abandoned, M) =/= none) ->
     [];
 drained(M, 0) ->
     [{never_drained, maps:keys(maps:get(callers, M)), maps:get(disabled, M), maps:get(untold, M)}];
-drained(M = #{callers := Callers, posted := Posted, queues := Queues, detached := Detached}, Budget) ->
+drained(M = #{callers := Callers, posted := Posted, queues := Queues}, Budget) ->
     Successes = successes(pipe_events(M)),
     Holding = [P || {post, P} <- maps:keys(Callers)]
         ++ [P || {P, _} <- maps:values(Posted), not running(maps:get(P, Queues))],
     Resets = [{caller_reset, P} || P <- lists:usort(Holding), not is_map_key({reset, P}, Callers),
-                                   not (Detached andalso element(1, P) =:= ?DEV)],
+                                   not (gone(M) andalso element(1, P) =:= ?DEV)],
     case Successes ++ Resets of
         [] -> [{never_drained, maps:keys(Callers), maps:get(untold, M)}];
         [Event | _] ->
@@ -1183,7 +1252,8 @@ drained(M = #{callers := Callers, posted := Posted, queues := Queues, detached :
     end.
 
 successes(Events) ->
-    [E || E = {transfer_answer, _, ?SUCCESS} <- Events]
+    [E || E <- Events, E =:= ring_stopped orelse E =:= abort_retry]
+        ++ [E || E = {transfer_answer, _, ?SUCCESS} <- Events]
         ++ [E || E = {command_answer, Code, _} <- Events, Code =/= ?TRB_ERROR, Code =/= ?TRANSACTION_ERROR].
 
 %% The failed Address Device explored: from a hub addressed at slot 1 and the device's
@@ -1200,7 +1270,9 @@ successes(Events) ->
 %% is answered and a detached or failed device's slot disabled.
 explore_address(Device) ->
     {Core0, [{command, Tag, enable_slot}]} = step({bus, {enable_slot, ?DEV_REF, enabling}}, hub_addressed()),
-    fixed_point(#{world => address, core => Core0, device => Device, features => #{detach => true, tick => true},
+    fixed_point(#{world => address, core => Core0, device => Device,
+                  features => #{detach => true, tick => true, abort => true}, ring => running, retried => false,
+                  abandoned => none,
                   queues => #{?HUB_EP0 => open}, posted => #{}, command => {Tag, enable_slot}, done => #{}, aborts => #{},
                   callers => #{},
                   now => 0, ticked => false, detached => false, disabled => false, enabled => false,
@@ -1211,7 +1283,7 @@ explore_address(Device) ->
 address_events(M = #{posted := Posted}) ->
     Transfers = [{transfer_answer, Tag, Code} || {Tag, {P, _}} <- lists:sort(maps:to_list(Posted)),
                                                  running(queue(P, M)), Code <- [?SUCCESS, ?STALL]],
-    Transfers ++ command_answers(M) ++ world_events(M).
+    Transfers ++ command_answers(M) ++ world_events(M) ++ abort_events(M).
 
 %% The bus process's side: the slot's answer sends the Address Device at once, unless
 %% the device detached; each answer is checked against what the model has seen.
@@ -1222,6 +1294,8 @@ address_answered(enabling, Answer, M = #{slot_answer := none, detached := Detach
              [{bus, {address, ?DEV_REF, addressing, maps:get(device, M)}} | Followups]};
         {{error, gone}, true} ->
             {M#{slot_answer := Answer}, Followups};
+        {{error, timeout}, _} when element(1, map_get(abandoned, M)) =:= enable_slot ->
+            {M#{slot_answer := Answer}, Followups};
         _ ->
             throw({wrong_slot_answer, Answer, Detached})
     end;
@@ -1231,8 +1305,21 @@ address_answered(addressing, Answer, M = #{address_answer := none, address_sent 
 address_answered(From, Answer, _M, _Followups) ->
     throw({unexpected_answer, From, Answer}).
 
-check_address_answer({ok, ?DEV_ADDRESS}, #{failed := false}) ->
+check_address_answer({ok, ?DEV_ADDRESS}, #{failed := false, abandoned := none}) ->
     ok;
+%% An aborted Address Device is answered timeout whatever its code, after its slot's
+%% Disable Slot, and after the translator's clear only when its code was a USB
+%% Transaction Error behind a translator, the clear's failure answered in its place.
+check_address_answer(Answer, #{abandoned := {address_device, Code}, disabled := true, device := #{tt := Tt},
+                               tt_clear := Clear}) ->
+    Expected = case {Code =:= ?TRANSACTION_ERROR andalso Tt =/= none, Clear} of
+                   {false, none} -> {error, timeout};
+                   {true, {done, ?SUCCESS}} -> {error, timeout};
+                   {true, {done, ?STALL}} -> {error, {tt_clear, stall}};
+                   {true, aborted} -> {error, {tt_clear, timeout}};
+                   Wrong -> throw({aborted_address_answered_before_or_without_clear, Answer, Wrong})
+               end,
+    Answer =:= Expected orelse throw({wrong_address_answer, Answer, Expected});
 check_address_answer(Answer, #{failed := true, disabled := true, device := #{tt := Tt}, tt_clear := Clear,
                                  core := _}) ->
     Expected = case {Clear, Tt} of
@@ -1256,9 +1343,11 @@ check_address_answer(Answer, M) ->
 address_drained(M) ->
     settles(M, 60, fun address_events/1, [slot_answer, address_answer, disabled, untold],
             fun(#{slot_answer := SlotAnswer, address_sent := Sent, address_answer := AddressAnswer,
-                  detached := Detached, failed := Failed, disabled := Disabled, untold := Untold}) ->
+                  detached := Detached, failed := Failed, disabled := Disabled, untold := Untold,
+                  enabled := Enabled, abandoned := Abandoned, ring := Ring}) ->
                     SlotAnswer =/= none andalso (not Sent orelse AddressAnswer =/= none)
-                        andalso (Disabled orelse not (Detached orelse Failed)) andalso Untold =:= 0
+                        andalso (Disabled orelse not Enabled orelse not (Detached orelse Failed orelse Abandoned =/= none))
+                        andalso Untold =:= 0 andalso Ring =:= running
             end).
 
 %% The failures met following, from M, the first success Events allows at each state

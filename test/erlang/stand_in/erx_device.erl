@@ -11,7 +11,7 @@
 %% from its own process (test/erlang/erx_xhci_tests.erl, test/erlang/erx_mini_uart_tests.erl,
 %% test/erlang/erx_pl011_tests.erl):
 %% open(#{stand_in => Player}) answers {stand_in, Player}, and every call on that device, the TRB ring form's post/4,
-%% complete/2, negotiate/2 and queue_state/2 among them, is sent to Player as
+%% complete/2, negotiate/2, abort_command/1 and queue_state/2 among them, is sent to Player as
 %% {erx_device, Caller, Call}, the call returning the Answer Player sends back as
 %% {erx_device, Answer}; queue_create/4 among them, as the block driver's tests
 %% (test/erlang/erx_blk_virtio_tests.erl) play a virtio-blk device. queue_state/2 is the shape the controller process assumes until
@@ -20,7 +20,7 @@
 -module(erx_device).
 
 -export([open/1, read/2, write/3, read_field/3, write_field/4, field/4, read_fifo/4, write_fifo/3, command/2]).
--export([elements/2, negotiate/2, queue_create/4, post/4, complete/2, queue_state/2]).
+-export([elements/2, negotiate/2, abort_command/1, queue_create/4, post/4, complete/2, queue_state/2]).
 -export([script/1, calls/0, play/2]).
 
 %% Sets the reads' answers, Register => [Value, ...], and clears the record.
@@ -48,6 +48,7 @@ queue_create({stand_in, Player}, Queue, Size, BufferSize) -> play(Player, {queue
 post({stand_in, Player}, Queue, Tag, Item) -> play(Player, {post, Queue, Tag, Item}).
 complete({stand_in, Player}, Ring) -> play(Player, {complete, Ring}).
 queue_state({stand_in, Player}, Queue) -> play(Player, {queue_state, Queue}).
+abort_command({stand_in, Player}) -> play(Player, abort_command).
 
 %% Sends Call to Player and answers what Player answers.
 play(Player, Call) ->

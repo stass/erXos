@@ -22,6 +22,7 @@
 
 -define(IRQ_LINE, 0).
 -define(SUCCESS, 1).
+-define(COMMAND_RING_STOPPED, 24).
 -define(REF, {device, 1}).
 -define(SLOT, 2).
 -define(ADDRESS, 5).
@@ -333,6 +334,27 @@ device() -> {stand_in, self()}.
 flush() ->
     receive _ -> flush() after 0 -> ok end.
 
+%% A command left unanswered is aborted (docs/design-usb.md, "Aborting a command"): at
+%% its deadline the process calls abort_command, again on its timer while the NIF answers
+%% ebusy; the aborted Enable Slot's Command Ring Stopped answers the bus timeout; and once
+%% the abort answers ok the command waiting behind it is posted. It waits out the
+%% command's deadline, past EUnit's default limit.
+a_command_left_unanswered_is_aborted_test_() ->
+    {timeout, 30, fun command_left_unanswered/0}.
+
+command_left_unanswered() ->
+    Controller = running(),
+    ok = erx_usb_bus_link:request(Controller, {enable_slot, ?REF, enabling_slot}),
+    {post, command, Enable, enable_slot} = play(ok),
+    ok = erx_usb_bus_link:request(Controller, {enable_slot, {device, 2}, next_slot}),
+    abort_command = next_call(?ERX_XHCI_COMMAND_DEADLINE_MS + 1000, {error, ebusy}),
+    abort_command = next_call(1000, {error, ebusy}),
+    interrupt(Controller, [{Enable, ?COMMAND_RING_STOPPED, 0}]),
+    ?assertEqual({slot, ?REF, enabling_slot, {error, timeout}}, bus_answer()),
+    abort_command = play(ok),
+    ?assertEqual({post, command, Enable, enable_slot}, play(ok)),
+    stop(Controller).
+
 %% A started controller, its bus attached and its root ports answered.
 running() ->
     Controller = start(),
@@ -374,6 +396,21 @@ play(Answer) ->
     {Caller, Call} = next_call(),
     Caller ! {erx_device, Answer},
     Call.
+
+%% The controller's next NIF call but its status reads, waited for up to Ms and answered
+%% Answer; each status read the running controller makes meanwhile, once a second,
+%% answered with a register that reports nothing.
+next_call(Ms, Answer) ->
+    receive
+        {erx_device, Caller, {read, Status}} when Status =:= usbsts; Status =:= iman ->
+            Caller ! {erx_device, 0},
+            next_call(Ms, Answer);
+        {erx_device, Caller, Call} ->
+            Caller ! {erx_device, Answer},
+            Call
+    after Ms ->
+        error(no_call)
+    end.
 
 %% The controller's next NIF call and the process waiting for its answer.
 next_call() ->

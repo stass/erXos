@@ -25,8 +25,9 @@ domain and none arrives as `{erx_origin, D, Msg}`.
 **Actions** are performed in the order the core gives them. Those the device
 NIF answers give the core its next event: a register read gives `{read,
 Words}`, the install `{negotiated, Result}`, a pass over the event ring
-`{completed, Result}`, a queue's state `{queue_state, Pipe, Report}`, and a
-post the NIF refuses `{refused, Tag, Reason}`. A step's answers, in the
+`{completed, Result}`, a queue's state `{queue_state, Pipe, Report}`, a
+command abort's step `{aborted, Result}`, and a post the NIF refuses
+`{refused, Tag, Reason}`. A step's answers, in the
 order of the calls that gave them, are stepped before any other event: before
 the answers still waiting from an earlier step and before any message is
 taken, so the core sees `{queue_state, Pipe, Report}` before any other event,
@@ -161,6 +162,7 @@ perform({write, Register, Word}, C) -> ok = write(C, Register, Word), [];
 perform(negotiate, C) -> [{negotiated, negotiate(C, 0)}];
 perform({negotiate, continue}, C) -> [{negotiated, negotiate(C, continue)}];
 perform(complete, C) -> [{completed, complete(C)}];
+perform(abort_command, C) -> [{aborted, abort_command(C)}];
 perform(continue, _C) -> self() ! {?MODULE, continue}, [];
 perform(ack, #controller{irq = Irq}) -> ok = erx_irq_line:ack(Irq), [];
 perform({bus, Answer}, #controller{bus = Bus}) -> ok = erx_usb_bus_link:answer(Bus, Answer), [];
@@ -193,7 +195,8 @@ cancel({Ref, _At}) -> erlang:cancel_timer(Ref, [{async, true}, {info, false}]).
 %% "Registers at offsets the controller reports"): every call the process makes on
 %% the device. The design states post/4, complete/2, queue_state/2, negotiate/2
 %% and elements/2; it does not name complete/2's second argument, here the event
-%% ring; negotiate/2 begins a negotiation
+%% ring; abort_command/1 takes one step of the command ring's abort; negotiate/2
+%% begins a negotiation
 %% with the wanted features, none here, or carries one on with `continue`, as the
 %% core says, and its `{ok, Features}` is the core's `ok`.
 
@@ -208,6 +211,8 @@ post_transfer(#controller{dev = Dev}, Pipe, Tag, Transfer) -> erx_device:post(De
 complete(#controller{dev = Dev}) -> erx_device:complete(Dev, events).
 
 queue_state(#controller{dev = Dev}, Pipe) -> erx_device:queue_state(Dev, Pipe).
+
+abort_command(#controller{dev = Dev}) -> erx_device:abort_command(Dev).
 
 negotiate(C = #controller{dev = Dev}, Wanted) ->
     case erx_device:negotiate(Dev, Wanted) of
