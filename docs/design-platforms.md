@@ -2051,8 +2051,11 @@ refuses one that already holds files; it makes the directory and each file
 in it readable by its owner alone, since a record holds what the machine
 printed, and makes the known-hosts file empty before the first login so
 that `ssh` does not create it with the umask's mode. It holds the target,
-the commit and the image's SHA-256 (but not the machine's address), the
-round log, the host key the first login saw (under `DevKey`'s alias, so no
+the commit and the image's SHA-256 (but not the machine's address), each
+quote's expected last state (fresh, or stale with its reason), which the
+driver writes from what that run's sources answer (on QEMU the fixture's
+answers, on a board every quote fresh) so that the judge holds no copy of
+them, the round log, the host key the first login saw (under `DevKey`'s alias, so no
 address), a copy of the console log and the judge's report. A failed
 login's error output is `ssh`'s, which names what it was given: before
 anything is written, the identity file's path, the known-hosts file's and
@@ -2131,8 +2134,8 @@ that ended between the listing and the read; the field name is unverified);
 reset (`uptime` in `/proc/status` below the previous round's: the machine
 booted between them; the field name is unverified); `/data` (file M's
 SHA-256 is not payload M's, reporting the first differing offset); quotes
-(a quote whose last `quotes:` line in the console span is not in the state
-its target expects; unknown when the span is incomplete or a line does not
+(a quote whose last `quotes:` state line in the console span is not in the
+state the record expects; unknown when the span is incomplete or a line does not
 parse); growth (a judged series fails the rule; unknown when free memory or
 a series reported in some rounds is not judged, or fewer than 120 rounds
 ran). A `/proc` status file holds tab-separated lines of name, value and

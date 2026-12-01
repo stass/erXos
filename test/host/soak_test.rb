@@ -380,11 +380,18 @@ class SoakTest < Minitest::Test
     end
   end
 
+  # A record expecting what no whole soak ends in (waiting, no_data, a fresh quote with a
+  # reason), a name or reason that is not one word, or text that is not UTF-8 (a raw
+  # 0xff byte, a lone low surrogate's escape) is refused, never raised on.
   def test_a_record_whose_quotes_do_not_parse_is_refused
-    [nil, {}, { 'btc' => { 'state' => 'gone' } }, { 'b c' => { 'state' => 'fresh' } },
-     { 'btc' => { 'state' => 'stale', 'reason' => 'two words' } }, { 'btc' => { 'state' => 'fresh', 'extra' => 1 } }].each do |quotes|
-      files = { 'record.json' => JSON.generate('quotes' => quotes), 'logins.jsonl' => '' }
-      error = assert_raises(Judge::Refused) { Judge.parse(files) }
+    texts = [nil, {}, { 'btc' => { 'state' => 'gone' } }, { 'btc' => { 'state' => 'waiting' } }, { 'btc' => { 'state' => 'no_data' } },
+             { 'b c' => { 'state' => 'fresh' } }, { 'btc' => { 'state' => 'stale', 'reason' => 'two words' } },
+             { 'btc' => { 'state' => 'fresh', 'reason' => 'x' } }, { 'btc' => { 'state' => 'stale' } },
+             { 'btc' => { 'state' => 'fresh', 'extra' => 1 } }].map { |quotes| JSON.generate('quotes' => quotes) }
+    texts += ["{\"quotes\":{\"b\xff\":{\"state\":\"fresh\"}}}", '{"quotes":{"\udc80":{"state":"fresh"}}}',
+              "{\"quotes\":{\"btc\":{\"state\":\"stale\",\"reason\":\"a\xff\"}}}"]
+    texts.each do |text|
+      error = assert_raises(Judge::Refused, text.dump) { Judge.parse('record.json' => text, 'logins.jsonl' => '') }
       assert_match(/\Arecord\.json: quote/, error.message)
     end
   end

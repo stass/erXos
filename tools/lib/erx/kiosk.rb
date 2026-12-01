@@ -101,12 +101,9 @@ module Erx
     # then 503 for the rest of the soak, so btc runs the failure path and its backoff while
     # eth and sol run the success path.
     SOAK_ANSWERS = { 'btc' => [*Array.new(5, :body), :unavailable] }.freeze
-    # Each quote's last state line at the soak's end, as SOAK_ANSWERS leave it, which the
-    # soak's driver writes into its record for the judge's quotes check: a quote whose
-    # answers end in a 503 is stale, its reason erx_quotes_http's {status,503}, and every
-    # other fresh.
-    SOAK_ENDS = { body: { 'state' => 'fresh' }, unavailable: { 'state' => 'stale', 'reason' => '{status,503}' } }.freeze
-    SOAK_STATES = QuotesFixture::QUOTES.to_h { |quote| [quote.name, SOAK_ENDS.fetch(SOAK_ANSWERS.fetch(quote.name, [:body]).last)] }.freeze
+    # Each quote's last state at the soak's end, as SOAK_ANSWERS leave it, which the soak's
+    # driver writes into its record for the judge's quotes check.
+    SOAK_STATES = QuotesFixture.last_states(SOAK_ANSWERS)
     QUOTE_LINE = /quotes: [^\r\n]*/n
     # How long the harness waits after the command shell for every quote's lines: the
     # first round, sol's retry after its failure and the TLS handshakes of each.

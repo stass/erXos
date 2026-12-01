@@ -37,6 +37,17 @@ module Erx
 
     module_function
 
+    # A quote's answers in order, from answers by quote name: its price unless named.
+    def answers_of(answers, quote) = answers.fetch(quote.name, [:body])
+
+    # Each quote's last state at the end of a long run, as erx_quotes_view's state line
+    # shows it once answers have run out and every quote's last answer repeats: a 503
+    # leaves the quote stale with erx_quotes_http's reason {status,503}, a price fresh.
+    def last_states(answers)
+      ends = { body: { 'state' => 'fresh' }.freeze, unavailable: { 'state' => 'stale', 'reason' => '{status,503}' }.freeze }
+      QUOTES.to_h { |quote| [quote.name, ends.fetch(answers_of(answers, quote).last)] }.freeze
+    end
+
     # Kraken's Ticker answer for quote: `c` the last trade as [price, volume], `o` the
     # opening price (erx_quotes_table's paths).
     def body(quote)
@@ -96,7 +107,7 @@ module Erx
       # answers maps a quote's name to its answers in order, each :body, :too_big or :unavailable.
       def initialize(context:, answers: {})
         @context = context
-        @answers = QUOTES.to_h { |quote| [quote.pair, [quote, answers.fetch(quote.name, [:body]).dup]] }
+        @answers = QUOTES.to_h { |quote| [quote.pair, [quote, QuotesFixture.answers_of(answers, quote).dup]] }
         @lock = Mutex.new
         @requests = Hash.new(0)
       end

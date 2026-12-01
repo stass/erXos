@@ -40,10 +40,15 @@ module Erx
     HARNESS_BYTES = 40_960
     # The states a quote's state line names (erx_quotes_view:state/3).
     QUOTE_LINE_STATES = %w[waiting no_data fresh stale].freeze
-    # A quote's name and an expected reason as record.json gives them: one word each, as
-    # a state line prints them.
-    QUOTE_NAME = /\A[a-z]{1,16}\z/
-    QUOTE_REASON = /\A[\x21-\x7e]{1,64}\z/
+    # What a record may expect of a quote at the end, by the sorted keys of its object: a
+    # quote that ran a whole soak has had data, so it is fresh or, its source failing,
+    # stale with a reason.
+    EXPECTED = { %w[state] => 'fresh', %w[reason state] => 'stale' }.freeze
+    # A quote's name and a stale quote's reason as record.json gives them: one word each,
+    # as a state line prints them; matched as bytes, so text that is not UTF-8 is refused
+    # rather than raised on.
+    QUOTE_NAME = /\A[a-z]{1,16}\z/n
+    QUOTE_REASON = /\A[\x21-\x7e]{1,64}\z/n
     KINDS = %w[setup inspect write read].freeze
     STATES = %i[succeeded failed timed_out host_error].freeze
     # The checks every inspect answers, in the order the report lists them.
@@ -81,8 +86,8 @@ module Erx
     # host end time; an inspect's output bytes, a read-back's evidence, and a failed
     # login's error output and raw output, both already escaped.
     Login = Data.define(:round, :kind, :state, :exit, :ended, :output, :readback, :error, :raw)
-    # A quote's expected last state at the soak's end: one of QUOTE_LINE_STATES and, when
-    # the record names one, the reason its state line ends with, or nil.
+    # A quote's expected last state at the soak's end: fresh, or stale with the reason its
+    # state line ends with (nil for fresh).
     Quote = Data.define(:state, :reason)
     # The parsed record: each quote's expected Quote by name, as the driver wrote them from
     # the boot's sources, its logins, whether the driver ran every round and the closing
@@ -160,18 +165,23 @@ module Erx
     end
 
     # The expected quotes of record.json's quotes object, which the driver wrote: each
-    # name maps to {"state": STATE} or {"state": STATE, "reason": REASON}.
+    # name maps to {"state": "fresh"} or {"state": "stale", "reason": REASON}.
     def quotes_of(value)
       raise Refused, 'record.json: quotes is not a non-empty object' unless value.is_a?(Hash) && !value.empty?
 
-      value.to_h do |name, quote|
-        state, reason = quote.values_at('state', 'reason') if quote.is_a?(Hash)
-        valid = name.match?(QUOTE_NAME) && quote.is_a?(Hash) && (quote.keys - %w[state reason]).empty? &&
-                QUOTE_LINE_STATES.include?(state) && (reason.nil? || (reason.is_a?(String) && reason.match?(QUOTE_REASON)))
-        raise Refused, "record.json: quote #{name.dump} is not a one-word name with a state of #{QUOTE_LINE_STATES.join(', ')} and an optional one-word reason" unless valid
+      value.to_h { |name, quote| [name, quote_of(name, quote)] }.freeze
+    end
 
-        [name, Quote.new(state: state, reason: reason)]
-      end.freeze
+    def quote_of(name, quote)
+      refuse = ->(why) { raise Refused, "record.json: quote #{name.dump}: #{why}" }
+      refuse.call('the name is not one lowercase word') unless name.b.match?(QUOTE_NAME)
+      unless quote.is_a?(Hash) && EXPECTED[quote.keys.sort] == quote['state']
+        refuse.call('not {"state": "fresh"} or {"state": "stale", "reason": REASON}')
+      end
+      reason = quote['reason']
+      refuse.call('the reason is not one printable ASCII word') unless reason.nil? || (reason.is_a?(String) && reason.b.match?(QUOTE_REASON))
+
+      Quote.new(state: quote['state'], reason: reason)
     end
 
     def json_object(text, name:)
@@ -463,10 +473,13 @@ module Erx
         last[name] = words if quote_state?(state)
       end
       expected.each do |name, quote|
-        _, state, _, reason = last[name]
+        seen = last[name]
+        return quotes_check_of(failed("no quotes line for #{name}")) unless seen
+
+        _, state, _, reason = seen
         next if state == quote.state && (quote.reason.nil? || reason == quote.reason)
 
-        return quotes_check_of(failed(last[name] ? "quotes: #{last[name].join(' ')}, not #{[quote.state, *quote.reason].join(' ')}" : "no quotes line for #{name}"))
+        return quotes_check_of(failed("quotes: #{seen.join(' ')}, not #{[quote.state, *quote.reason].join(' ')}"))
       end
       passed('quotes')
     end
@@ -486,11 +499,11 @@ module Erx
       return growth_check_of(unknown("#{inspects.size} rounds, fewer than the #{MIN_ROUNDS} the rule needs")) if inspects.size < MIN_ROUNDS
 
       verdicts = series(inspects).map { |name, figures| [name, *grown(figures, memory: name == 'memory_free')] }
-      name, _, evidence = verdicts.find { |_, verdict, _| verdict == :failed }
-      return growth_check_of(failed("#{name}: #{evidence}")) if name
+      grew, _, evidence = verdicts.find { |_, verdict, _| verdict == :failed }
+      return growth_check_of(failed("#{grew}: #{evidence}")) if grew
 
-      name, _, evidence = verdicts.find { |series, verdict, _| verdict == :unknown || (series == 'memory_free' && verdict == :not_reported) }
-      return growth_check_of(unknown("#{name}: #{evidence}")) if name
+      unjudged, _, evidence = verdicts.find { |name, verdict, _| verdict == :unknown || (name == 'memory_free' && verdict == :not_reported) }
+      return growth_check_of(unknown("#{unjudged}: #{evidence}")) if unjudged
 
       passed('growth')
     end

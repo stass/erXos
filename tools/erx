@@ -1164,15 +1164,15 @@ module Erx
         flags.on('--no-build', 'Use the Fiasco build already made') { build = false }
       end.permute!(arguments, into: given)
       usage = 'usage: tools/erx soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]'
-      if arguments == ['qemu']
-        raise Error, 'soak qemu takes no --console' if given.key?(:console)
+      command = arguments.first
+      raise Error, usage unless arguments == ['qemu'] || (arguments.size == 2 && command == 'judge')
 
-        return soak_qemu(run: run, length: length, build: build, leak: leak)
-      end
-      raise Error, usage unless arguments.size == 2 && arguments.first == 'judge'
+      # The options each subcommand takes; any other given is refused, not ignored.
+      takes = { 'qemu' => %i[length run no-build leak], 'judge' => %i[console] }
+      stray = given.keys - takes.fetch(command)
+      raise Error, "soak #{command} takes no #{stray.map { |key| "--#{key}" }.join(', ')}" unless stray.empty?
+      return soak_qemu(run: run, length: length, build: build, leak: leak) if command == 'qemu'
 
-      stray = given.keys - [:console]
-      raise Error, "soak judge takes no #{stray.map { |key| "--#{key}" }.join(', ')}" unless stray.empty?
 
       # RUN names a record under build/soak, or is the path of one kept elsewhere.
       directory = File.directory?(arguments.last) ? arguments.last : File.join(ROOT, 'build', Soak::DIRECTORY, arguments.last)

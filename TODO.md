@@ -207,7 +207,7 @@ document's "residual risks accepted" paragraph.
   and the QEMU soak (HVF, 1 CPU) runs its 120 rounds. Still to build: `tools/erx soak board`, which
   waits on what the design's RECEIPT names (the published card's build record, with the card
   image's SHA-256 given and checked, is the candidate) and on reaching an address other than
-  127.0.0.1 (`DevKey.ssh_argv`); the QEMU soak's two screenshots. The inspect reads `/proc/apps`
+  127.0.0.1 (`DevKey.ssh_argv`), and writes every quote fresh into its record; the QEMU soak's two screenshots. The inspect reads `/proc/apps`
   while docs/design-app-trees.md names `/proc/svc`. Open in the driver and judge, each Low:
   a boot that fails before its first round still uses up the record's name; ssh's stderr from
   the machine can read as the host's failure, and the admission wait blames the machine for a
@@ -219,7 +219,8 @@ document's "residual risks accepted" paragraph.
   interrupted; the address redaction over-matches `::` runs and times, keeps three octets of
   an IPv4-mapped address, and leaves a tree root outside `$HOME`; the leak flag is a boolean
   each layer derives its facts from, where one seed value would do; the fuzz target never sets
-  a seed or reaches the growth rule (120 inspects per input).
+  a seed or reaches the growth rule (120 inspects per input); `iso8601?` takes a login's `ended`
+  with surrounding whitespace, which a report then prints unescaped (only the driver writes it).
 * [Runtime](docs/todo-runtime.md#planned-features): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
   15 items (8 Medium, 7 Low).
 * [erXos's kernel](docs/todo-kernel.md#planned-features): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
