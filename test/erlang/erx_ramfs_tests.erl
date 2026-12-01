@@ -360,6 +360,35 @@ a_dead_owners_open_file_gives_back_what_it_held_test() ->
 
 %% Space comes back ----------------------------------------------------------
 
+%% setattr's attributes asking only for Mode. 9P's frame carries every field
+%% whatever valid says, so the others hold values a decoder that ignored valid
+%% would apply: a size of 0, another owner and times at the epoch.
+chmod_attr(Mode) ->
+    #{valid => ?ERX_P9_SETATTR_VALID_MODE, mode => Mode, uid => 7, gid => 7, size => 0,
+      atime_sec => 1, atime_nsec => 0, mtime_sec => 1, mtime_nsec => 0}.
+
+%% A chmod through the grant changes the mode and nothing else: the size, the
+%% owner and the times stay as they were.
+a_chmod_through_the_grant_changes_only_the_mode_test() ->
+    Grant = start(),
+    make_data_file(Grant, <<"a">>, 2),
+    {ok, [_]} = call(Grant, {walk, 1, 3, [<<"a">>]}),
+    {ok, Before} = call(Grant, {getattr, 3, 16#7ff}),
+    ok = call(Grant, {setattr, 3, chmod_attr(8#600)}),
+    {ok, After} = call(Grant, {getattr, 3, 16#7ff}),
+    Kept = [size, uid, gid, atime_sec, atime_nsec, mtime_sec, mtime_nsec],
+    ?assertEqual({8#100644, 50000}, {maps:get(mode, Before), maps:get(size, Before)}),
+    ?assertEqual(8#100600, maps:get(mode, After)),
+    ?assertEqual(maps:with(Kept, Before), maps:with(Kept, After)).
+
+%% The tree's setattr/3 takes the changes the grant decoded (erx_fs:changes()),
+%% never 9P's attributes.
+the_tree_takes_decoded_changes_test() ->
+    ok = erx_fs_version:init(),
+    {own, Tree} = erx_ramfs:init(0),
+    Root = erx_ramfs_core:root(Tree),
+    ?assertMatch({ok, _}, erx_ramfs:setattr({node, Root}, #{mode => 8#700}, Tree)).
+
 %% setattr's attributes with only the size set.
 size_attr(Size) ->
     #{valid => ?ERX_P9_SETATTR_VALID_SIZE, mode => 0, uid => 0, gid => 0, size => Size,

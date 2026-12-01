@@ -176,7 +176,7 @@ the_tree_refuses_every_change_test() ->
     ?assertEqual({error, enxio}, erx_media_tree:write({ctl, 9}, 0, <<"eject\n">>, media)),
     [?assertEqual({error, einval}, erx_media_tree:write({ctl, 0}, 0, Command, media))
      || Command <- [<<"eject\n\n">>, <<"EJECT">>, <<" eject">>, <<>>]],
-    [?assertEqual({error, eacces}, erx_media_tree:setattr(Target, #{valid => 8, size => 0}, media))
+    [?assertEqual({error, eacces}, erx_media_tree:setattr(Target, #{size => 0}, media))
      || Target <- [{node, {drive, 0}}, {node, root}, {open, {text, <<>>}}]].
 
 %% ctl is reached as prim_file writes a file, by a create of the existing name: eject
@@ -522,18 +522,44 @@ a_read_only_volume_refuses_every_change_test() ->
         stop(Tree)
     end.
 
-%% setattr's changes as FAT keeps them: a size, an mtime given or now, the mode's
-%% write bits as the read-only attribute; an owner's change eperm.
-setattr_changes_test() ->
-    ?assertEqual({ok, 7, #{}}, erx_media_tree:setattr_changes(?SET0#{valid => ?ERX_P9_SETATTR_VALID_SIZE, size => 7})),
+%% The changes the grant decoded (erx_fs:changes()) as FAT keeps them: a size, an
+%% mtime given in nanoseconds or now, the mode's write bits as the read-only
+%% attribute; an owner's or a group's change eperm.
+fat_changes_test() ->
+    ?assertEqual({ok, 7, #{}}, erx_media_tree:fat_changes(#{size => 7})),
     ?assertEqual({ok, none, #{mtime => 99, read_only => true}},
-                 erx_media_tree:setattr_changes(?SET0#{valid => ?ERX_P9_SETATTR_VALID_MTIME bor ?ERX_P9_SETATTR_VALID_MTIME_SET
-                                                            bor ?ERX_P9_SETATTR_VALID_MODE, mtime_sec => 99, mode => 8#444})),
-    ?assertMatch({ok, none, #{mtime := Now}} when is_integer(Now),
-                 erx_media_tree:setattr_changes(?SET0#{valid => ?ERX_P9_SETATTR_VALID_MTIME})),
-    ?assertEqual({ok, none, #{read_only => false}},
-                 erx_media_tree:setattr_changes(?SET0#{valid => ?ERX_P9_SETATTR_VALID_MODE, mode => 8#600})),
-    ?assertEqual({error, eperm}, erx_media_tree:setattr_changes(?SET0#{valid => ?ERX_P9_SETATTR_VALID_UID})).
+                 erx_media_tree:fat_changes(#{mtime => 99 * 1000000000 + 999999999, mode => 8#444})),
+    ?assertMatch({ok, none, #{mtime := Now}} when is_integer(Now), erx_media_tree:fat_changes(#{mtime => now})),
+    ?assertEqual({ok, none, #{read_only => false}}, erx_media_tree:fat_changes(#{mode => 8#600})),
+    ?assertEqual({ok, none, #{}}, erx_media_tree:fat_changes(#{atime => now})),
+    [?assertEqual({error, eperm}, erx_media_tree:fat_changes(#{Owner => 0})) || Owner <- [uid, gid]].
+
+%% A chmod through the grant changes the read-only attribute and nothing else: the
+%% size and the mtime stay as they were, though 9P's frame carries a size of 0 and
+%% other times and owners outside its valid bits (FAT keeps no owner or atime, so
+%% those compare what getattr makes up).
+a_chmod_through_the_grant_changes_only_the_mode_test() ->
+    Proxy = ram(image("fat16.img"), infinity),
+    #{grant := Grant} = Tree = start_proxy(Proxy),
+    try
+        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
+        {ok, _, _} = call(Grant, {lcreate, 2, <<"mode.txt">>, ?ERX_P9_O_WRONLY, 8#644, 0}),
+        ?assertEqual({ok, 3, 0}, call(Grant, {write, 2, 0, <<"abc">>})),
+        ok = call(Grant, {clunk, 2}),
+        Path = [<<"disk0">>, <<"s1">>, <<"mode.txt">>],
+        {ok, Before} = getattr(Grant, Path, 3),
+        {ok, _} = call(Grant, {walk, 1, 3, Path}),
+        ok = call(Grant, {setattr, 3, #{valid => ?ERX_P9_SETATTR_VALID_MODE, mode => 8#444, uid => 7, gid => 7,
+                                        size => 0, atime_sec => 1, atime_nsec => 0, mtime_sec => 1, mtime_nsec => 0}}),
+        ok = call(Grant, {clunk, 3}),
+        {ok, After} = getattr(Grant, Path, 3),
+        Kept = [size, uid, gid, atime_sec, mtime_sec],
+        ?assertEqual({0, 3}, {maps:get(mode, After) band 8#222, maps:get(size, Before)}),
+        ?assertNotEqual(0, maps:get(mode, Before) band 8#222),
+        ?assertEqual(maps:with(Kept, Before), maps:with(Kept, After))
+    after
+        stop(Tree)
+    end.
 
 getattr(Grant, Path, Spare) ->
     {ok, _} = call(Grant, {walk, 1, Spare, Path}),

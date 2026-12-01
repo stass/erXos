@@ -188,8 +188,8 @@ write(Handle, Offset, Bytes, Fs) -> erx_f2fs_volume:call(volume(Fs), {write, {Ha
 -spec make(node_ref(), binary(), erx_fs:what(), fs()) -> error().
 make(Dir, Name, What, Fs) -> erx_f2fs_volume:call(volume(Fs), {make, {Dir, Name, What}}).
 -doc false.
--spec setattr(term(), map(), fs()) -> error().
-setattr(Target, Attr, Fs) -> erx_f2fs_volume:call(volume(Fs), {setattr, {Target, erx_fs:setattr_changes(Attr)}}).
+-spec setattr(term(), erx_fs:changes(), fs()) -> error().
+setattr(Target, Changes, Fs) -> erx_f2fs_volume:call(volume(Fs), {setattr, {Target, Changes}}).
 -doc false.
 -spec unlink(node_ref(), binary(), term(), fs()) -> error().
 unlink(Dir, Name, Kind, Fs) -> erx_f2fs_volume:call(volume(Fs), {unlink, {Dir, Name, Kind}}).

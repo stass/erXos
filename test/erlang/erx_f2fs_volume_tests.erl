@@ -1965,8 +1965,8 @@ a_failed_write_or_flush_ends_the_volume_with_eio_test_() ->
              ok
      end}.
 
-%% The volume's setattr of Changes, as erx_f2fs:setattr/3 sends it once it has
-%% decoded a grant's 9P attributes (erx_fs:setattr_changes/1).
+%% The volume's setattr of Changes, as erx_f2fs:setattr/3 sends the changes a
+%% grant decoded from 9P's attributes (erx_fs:setattr_changes/1).
 set_attrs(Target, Changes, Volume) -> erx_f2fs_volume:call(Volume, {setattr, {Target, Changes}}).
 
 %%% Through a grant
@@ -2006,6 +2006,43 @@ a_grant_sets_modes_times_and_sizes_test() ->
     after
         unlink(Grant),
         exit(Grant, kill),
+        true = stop(Volume)
+    end.
+
+%% A chmod through a grant changes the mode and nothing else: the size, the owner
+%% and the times stay as they were, though 9P's frame carries a size of 0 and
+%% other owners and times outside its valid bits.
+a_chmod_through_a_grant_changes_only_the_mode_test() ->
+    {Volume, _Device} = start_on(fresh(), read_write),
+    {ok, Grant, _} = erx_fs:start_link(erx_f2fs, {Volume, <<"/">>, #{}}, rw),
+    try
+        {ok, _} = grant_call(Grant, {attach, 1, 16#ffffffff, <<"user">>, <<"data">>, 0}),
+        {ok, []} = grant_call(Grant, {walk, 1, 2, []}),
+        {ok, _, _} = grant_call(Grant, {lcreate, 2, <<"key">>, ?ERX_P9_O_RDWR, 8#644, 0}),
+        {ok, 3, _} = grant_call(Grant, {write, 2, 0, <<"abc">>}),
+        {ok, [_]} = grant_call(Grant, {walk, 1, 3, [<<"key">>]}),
+        {ok, Before} = grant_call(Grant, {getattr, 3, 16#7ff}),
+        ok = grant_call(Grant, {setattr, 3, #{valid => ?ERX_P9_SETATTR_VALID_MODE, mode => 8#600, uid => 7, gid => 7,
+                                              size => 0, atime_sec => 1, atime_nsec => 0, mtime_sec => 1, mtime_nsec => 0}}),
+        {ok, After} = grant_call(Grant, {getattr, 3, 16#7ff}),
+        Kept = [size, uid, gid, atime_sec, atime_nsec, mtime_sec, mtime_nsec],
+        ?assertEqual({8#100644, 3}, {maps:get(mode, Before), maps:get(size, Before)}),
+        ?assertEqual(8#100600, maps:get(mode, After)),
+        ?assertEqual(maps:with(Kept, Before), maps:with(Kept, After))
+    after
+        unlink(Grant),
+        exit(Grant, kill),
+        true = stop(Volume)
+    end.
+
+%% erx_f2fs's setattr/3 takes the changes the grant decoded (erx_fs:changes()),
+%% never 9P's attributes.
+the_tree_takes_decoded_changes_test() ->
+    {Volume, _Device} = start_on(fresh(), read_write),
+    try
+        {ok, _, Root, _} = erx_f2fs:root(Volume),
+        ?assertEqual(ok, erx_f2fs:setattr({node, Root}, #{mode => 8#700}, Volume))
+    after
         true = stop(Volume)
     end.
 

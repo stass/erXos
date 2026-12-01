@@ -158,7 +158,7 @@ only by reader/2 and read only by volume/1 and version/2.
 -type move() :: {reply, term()} | {then, step()} | {failed, non_neg_integer(), failure()} |
                 checkpoint | {change, erx_f2fs_core:change(), fun((term()) -> move())} |
                 {write, non_neg_integer(), [{non_neg_integer(), binary()}],
-                 non_neg_integer() | {setattr, erx_f2fs_core:setattr_changes()}, term()} |
+                 non_neg_integer() | {setattr, erx_f2fs_core:attributes()}, term()} |
                 {and_then, move(), move()} | {steps, erx_f2fs_core:change(), move()}.
 -doc "One step of a request, over the volume and its metadata cache.".
 -type step() :: fun((reader(), erx_f2fs_core:blocks()) ->

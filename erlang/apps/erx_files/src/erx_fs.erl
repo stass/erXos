@@ -60,11 +60,17 @@ reaches the client as `eio`.
 -define(OWNER_SEARCH, 8#100).
 -define(NS, 1000000000).
 
--export_type([qid/0, attr/0, statfs/0, dirent/0, what/0, wait/0, grant_handle/0]).
+-export_type([qid/0, attr/0, statfs/0, dirent/0, what/0, changes/0, time_change/0, wait/0, grant_handle/0]).
 
 -type qid() :: {Type :: 0..255, Version :: 0..16#ffffffff,
                 Path :: 0..16#ffffffffffffffff}.
 -type attr() :: #{atom() => term()}.
+%% What a setattr changes, as the grant decodes 9P's attributes once
+%% (setattr_changes/1): only the fields valid names, mode, uid, gid and size as
+%% given, atime and mtime in nanoseconds since the epoch or now.
+-type changes() :: #{mode => non_neg_integer(), uid => non_neg_integer(), gid => non_neg_integer(),
+                     size => non_neg_integer(), atime => time_change(), mtime => time_change()}.
+-type time_change() :: now | non_neg_integer().
 -type statfs() :: #{atom() => non_neg_integer()}.
 -type dirent() :: {qid(), Offset :: non_neg_integer(), Type :: 0..255, Name :: binary()}.
 -type what() :: {file, Mode :: 0..8#7777, Flags :: non_neg_integer()}
@@ -132,10 +138,10 @@ reaches the client as `eio`.
 -callback make(Dir :: term(), Name :: binary(), What :: what(), Fs :: term()) ->
               answer({ok, Node :: term(), qid(), Handle :: term()}
                     | {ok, Node :: term(), qid()} | {error, file:posix()}).
-%% Attr is 9P's setattr attributes as the grant decoded the frame, valid naming the
-%% fields set; setattr_changes/1 turns them into the Changes setattr_permitted/5 takes.
+%% Changes is what the grant decoded from 9P's attributes (setattr_changes/1);
+%% no tree reads 9P's valid bits itself.
 -callback setattr(Target :: {open, Handle :: term()} | {node, Node :: term()},
-                  Attr :: map(), Fs :: term()) ->
+                  Changes :: changes(), Fs :: term()) ->
               answer(ok | {error, file:posix()}).
 -callback unlink(Dir :: term(), Name :: binary(),
                  Kind :: file | directory | {node, Node :: term()},
@@ -371,13 +377,13 @@ search_permitted(Mode) ->
     end.
 
 -doc """
-The Changes a tree's setattr/3 takes, from the attributes of 9P's setattr as
-the grant hands them over: each field its valid bit names, mode, uid, gid
+The changes a tree's setattr/3 takes, which the grant decodes once from the
+attributes of 9P's setattr: each field its valid bit names, mode, uid, gid
 and size as given, and a time in nanoseconds since the epoch, or now when
-its _SET bit is clear: the time the change is made.
+its _SET bit is clear: the time the change is made. The frame carries every
+field whatever valid says, a size of 0 among them, so only valid decides.
 """.
--spec setattr_changes(Attr :: #{atom() => non_neg_integer()}) ->
-          #{mode | uid | gid | size | atime | mtime => non_neg_integer() | now}.
+-spec setattr_changes(Attr :: #{atom() => non_neg_integer()}) -> changes().
 setattr_changes(#{valid := Valid, mode := Mode, uid := Uid, gid := Gid, size := Size,
                   atime_sec := Asec, atime_nsec := Ansec, mtime_sec := Msec, mtime_nsec := Mnsec}) ->
     Fields = [{?ERX_P9_SETATTR_VALID_MODE, mode, Mode},

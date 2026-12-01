@@ -149,8 +149,8 @@ make(Dir, Name, What, Tree) ->
          end).
 
 -doc false.
-setattr(Target, Attr, Tree) ->
-    step({setattr, Target, erx_fs:setattr_changes(Attr)}, Tree).
+setattr(Target, Changes, Tree) ->
+    step({setattr, Target, Changes}, Tree).
 
 -doc false.
 unlink(Dir, Name, Kind, Tree) ->

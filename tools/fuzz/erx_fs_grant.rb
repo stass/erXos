@@ -25,9 +25,12 @@ module ErxFsGrantFuzz
   # The generated sources and headers named here are in build/gen.
   Erx::Generated.ensure(root: ROOT)
   GRANT = 'erlang/apps/erx_files/src/erx_fs_grant.erl'
-  SOURCES = [GRANT, 'build/gen/otp/erts/preloaded/src/erx_9p_grammar.erl', 'test/erlang/erx_fs_test_tree.erl',
-             'test/erlang/erx_fs_grant_fuzz.erl', 'test/erlang/stand_in/erx_dist.erl'].freeze
-  INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
+  # erx_fs is here for setattr_changes/1, with which the grant decodes a setattr once.
+  SOURCES = [GRANT, 'build/gen/otp/erts/preloaded/src/erx_9p_grammar.erl', 'erlang/apps/erx_files/src/erx_fs.erl',
+             'test/erlang/erx_fs_test_tree.erl', 'test/erlang/erx_fs_grant_fuzz.erl',
+             'test/erlang/stand_in/erx_dist.erl'].freeze
+  # The generated headers, and erx's own (erx_fs_waits.hrl, which erx_fs includes).
+  INCLUDES = [File.join(ROOT, 'build/gen/erlang/apps/erx/include'), File.join(ROOT, 'erlang/apps/erx/include')].freeze
   Fault = Data.define(:name, :from, :to)
   FAULTS = [
     Fault.new(name: 'a pool admitting one fid more',
@@ -74,7 +77,8 @@ module ErxFsGrantFuzz
       grant_path = File.join(work, File.basename(GRANT))
       File.binwrite(grant_path, grant_text)
       paths = [grant_path, *SOURCES.drop(1).map { |source| File.join(ROOT, source) }]
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, *paths, stdin_data: '')
+      includes = INCLUDES.flat_map { |dir| ['-I', dir] }
+      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), *includes, '-o', work, *paths, stdin_data: '')
       raise output unless status.success?
 
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,

@@ -53,7 +53,7 @@ within the volume in its low 40 (erx_media_volume:path/0); the root, each `diskN
 
 -export([init/1, root/1, walk/3, forget/2, getattr/2, open/3, read/4, readdir/4, readlink/2, statfs/1, clunk/2,
          write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2]).
--export([setattr_changes/1]).
+-export([fat_changes/1]).
 -export([status/3]).
 
 -define(TREE, <<"media">>).
@@ -276,21 +276,20 @@ existing(Flags) when Flags band ?ERX_P9_O_EXCL =/= 0 -> refuse;
 existing(Flags) when Flags band ?ERX_P9_O_TRUNC =/= 0, Flags band ?ERX_P9_O_ACCMODE =/= ?READ -> truncate;
 existing(_Flags) -> open.
 
-%% A change of attributes of a volume's node, as setattr_changes/1 reads it; a
+%% A change of attributes of a volume's node, as fat_changes/1 reads it; a
 %% change of the tree's own nodes answers eacces.
 -doc false.
 setattr({node, {volume, Pid, Kind, Path}}, Changes, _Fs) -> changed_attrs(Pid, Kind, Path, Changes);
 %% A size change through an open fid needs one opened for writing (einval, as
 %% FreeBSD's ftruncate answers).
-setattr({open, {file, _Pid, _File, #{write := false}}}, #{valid := Valid}, _Fs)
-  when Valid band ?ERX_P9_SETATTR_VALID_SIZE =/= 0 ->
+setattr({open, {file, _Pid, _File, #{write := false}}}, #{size := _}, _Fs) ->
     {error, einval};
 setattr({open, {file, Pid, File, _Opened}}, Changes, _Fs) ->
     changed_attrs(Pid, file, File, Changes);
 setattr(_TreeNodeOrHandle, _Changes, _Fs) -> {error, eacces}.
 
 changed_attrs(Pid, Kind, Path, Changes) ->
-    case {setattr_changes(Changes), Kind} of
+    case {fat_changes(Changes), Kind} of
         {{error, _} = Refused, _} -> Refused;
         {{ok, none, Attrs}, _} -> attrs_changed(Pid, Path, Attrs);
         {{ok, _Size, _Attrs}, dir} -> {error, eisdir};
@@ -306,25 +305,23 @@ attrs_changed(_Pid, _Path, Attrs) when map_size(Attrs) =:= 0 -> ok;
 attrs_changed(Pid, Path, Attrs) -> erx_media_volume:setattr(Pid, Path, Attrs).
 
 -doc """
-A 9P setattr's Changes (the map erx_fs's grant passes) as FAT keeps them: the size
-to cut or grow a file to, or none, and the volume's attributes, `mtime` (the time
-given with MTIME_SET, else now) and `read_only` (no write bit in the mode). A change
-of owner or group answers `eperm`; an access time and the rest of a mode are not
-kept, as FAT has no place for them.
+A setattr's changes, as erx_fs's grant decoded them (erx_fs:changes()), as FAT
+keeps them: the size to cut or grow a file to, or none, and the volume's
+attributes, `mtime` in seconds (the time given, else now) and `read_only` (no
+write bit in the mode). A change of owner or group answers `eperm`; an access time
+and the rest of a mode are not kept, as FAT has no place for them.
 """.
--spec setattr_changes(map()) -> {ok, non_neg_integer() | none, #{mtime => integer(), read_only => boolean()}}
-                                | {error, eperm}.
-setattr_changes(#{valid := Valid}) when Valid band (?ERX_P9_SETATTR_VALID_UID bor ?ERX_P9_SETATTR_VALID_GID) =/= 0 ->
-    {error, eperm};
-setattr_changes(#{valid := Valid, mode := Mode, size := Size, mtime_sec := Mtime}) ->
-    Attrs = maps:from_list([{mtime, mtime(Valid band ?ERX_P9_SETATTR_VALID_MTIME_SET, Mtime)}
-                            || Valid band ?ERX_P9_SETATTR_VALID_MTIME =/= 0]
-                           ++ [{read_only, Mode band 8#222 =:= 0} || Valid band ?ERX_P9_SETATTR_VALID_MODE =/= 0]),
-    Sized = case Valid band ?ERX_P9_SETATTR_VALID_SIZE of 0 -> none; _ -> Size end,
-    {ok, Sized, Attrs}.
+-spec fat_changes(erx_fs:changes()) -> {ok, non_neg_integer() | none, #{mtime => integer(), read_only => boolean()}}
+                                       | {error, eperm}.
+fat_changes(#{uid := _}) -> {error, eperm};
+fat_changes(#{gid := _}) -> {error, eperm};
+fat_changes(Changes) ->
+    {ok, maps:get(size, Changes, none), maps:fold(fun fat_attr/3, #{}, Changes)}.
 
-mtime(0, _Given) -> erlang:system_time(second);
-mtime(_Set, Given) -> Given.
+fat_attr(mtime, now, Attrs) -> Attrs#{mtime => erlang:system_time(second)};
+fat_attr(mtime, Nanoseconds, Attrs) -> Attrs#{mtime => Nanoseconds div 1000000000};
+fat_attr(mode, Mode, Attrs) -> Attrs#{read_only => Mode band 8#222 =:= 0};
+fat_attr(_SizeOrAtime, _Value, Attrs) -> Attrs.
 
 -doc false.
 %% unlinkat's file or directory by name; remove's node only while the name still

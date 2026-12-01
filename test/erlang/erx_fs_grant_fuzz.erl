@@ -436,7 +436,7 @@ readlink(Node, {Fs, _}) -> ?TREE:readlink(Node, Fs).
 statfs({Fs, _}) -> ?TREE:statfs(Fs).
 clunk(Handle, {Fs, _}) -> ?TREE:clunk(Handle, Fs).
 make(Dir, Name, What, {Fs, _}) -> ?TREE:make(Dir, Name, What, Fs).
-setattr(Target, Attr, {Fs, _}) -> ?TREE:setattr(Target, Attr, Fs).
+setattr(Target, Changes, {Fs, _}) -> ?TREE:setattr(Target, Changes, Fs).
 unlink(Dir, Name, Kind, {Fs, _}) -> ?TREE:unlink(Dir, Name, Kind, Fs).
 rename(Dir, Name, NewDir, NewName, {Fs, _}) -> ?TREE:rename(Dir, Name, NewDir, NewName, Fs).
 

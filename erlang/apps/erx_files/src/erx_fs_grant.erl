@@ -181,7 +181,7 @@ check rejected, a clunk, an owner's end.
               | {write, Handle :: term(), non_neg_integer(), binary()}
               | {readdir, Handle :: term(), non_neg_integer(), pos_integer()}
               | {fsync, Handle :: term()}
-              | {setattr, Handle :: term(), map()}.
+              | {setattr, Handle :: term(), erx_fs:changes()}.
 
 -doc """
 A grant with no fids, served by the calling process. `rights` is the grant's
@@ -374,8 +374,8 @@ call({readdir, Handle, Offset, Count}, Grant) ->
     end;
 call({fsync, Handle}, Grant) ->
     answered_by(fun done/1, tree(fsync, [Handle], ok, Grant));
-call({setattr, Handle, Attr}, Grant) ->
-    answered_by(fun done/1, tree(setattr, [{open, Handle}, Attr], {error, eperm}, Grant)).
+call({setattr, Handle, Changes}, Grant) ->
+    answered_by(fun done/1, tree(setattr, [{open, Handle}, Changes], {error, eperm}, Grant)).
 
 %% A callback's answer as Shape holds it to its callback's shapes, beside the grant.
 answered_by(Shape, {Answer, Grant}) ->
@@ -859,11 +859,13 @@ dispatch(_, {renameat, OldDfid, OldName, NewDfid, NewName}, Grant) ->
             {{error, ebadf}, Grant}
     end;
 dispatch(_, {setattr, Fid, Attr}, #grant{fids = Fids} = Grant) ->
+    %% The tree takes the changes decoded here, once, never 9P's attributes.
     %% A size change through an opened fid is decided by that open's access;
     %% through an unopened fid, by the node's.
+    Changes = erx_fs:setattr_changes(Attr),
     case Fids of
-        #{Fid := #fid{open = {open, _}}} -> on_open(Fid, Grant, fun(Handle) -> {setattr, Handle, Attr} end);
-        #{} -> change_on_node(Fid, Grant, setattr, fun(Node) -> [{node, Node}, Attr] end)
+        #{Fid := #fid{open = {open, _}}} -> on_open(Fid, Grant, fun(Handle) -> {setattr, Handle, Changes} end);
+        #{} -> change_on_node(Fid, Grant, setattr, fun(Node) -> [{node, Node}, Changes] end)
     end;
 dispatch(_, _, Grant) ->
     %% auth, the extended attributes and the locks are not served.

@@ -62,8 +62,6 @@ the grantee it was asked for; it roots none at any other.
 -define(O_EXCL, 8#200).
 -define(O_TRUNC, 8#1000).
 -define(O_APPEND, 8#2000).
--define(ATTR_MODE, 1).
--define(ATTR_SIZE, 8).
 %% The largest file the tree keeps; a write past it answers efbig.
 -define(FILE_MAX, 1 bsl 20).
 
@@ -355,38 +353,37 @@ new_node({symlink, Target}) -> {ok, #{kind => symlink, mode => 8#777, target => 
 new_node(_) -> {error, eperm}.
 
 -doc """
-Changes a node's mode and a file's size when `valid` asks for them. A size
-change through a handle needs one opened for writing (`einval`).
+Changes a node's mode and a file's size when the grant's decoded changes
+(erx_fs:changes()) hold them. A size change through a handle needs one opened
+for writing (`einval`).
 """.
-setattr({open, {_, read, _}}, #{valid := Valid}, Fs) when Valid band ?ATTR_SIZE =/= 0 ->
+setattr({open, {_, read, _}}, #{size := _}, Fs) ->
     seen(setattr, Fs),
     {error, einval};
-setattr({open, {Ino, _, _}}, Attr, Fs) ->
-    setattr({node, Ino}, Attr, Fs);
-setattr({node, Ino}, #{valid := Valid, mode := Mode, size := Size}, Fs) ->
+setattr({open, {Ino, _, _}}, Changes, Fs) ->
+    setattr({node, Ino}, Changes, Fs);
+setattr({node, Ino}, Changes, Fs) ->
     seen(setattr, Fs),
+    Size = maps:get(size, Changes, none),
     change(Fs, fun(T) ->
                           case node(Ino, T) of
                               gone -> {error, enoent};
-                              #{} when Valid band ?ATTR_SIZE =/= 0, Size > ?FILE_MAX ->
+                              #{} when is_integer(Size), Size > ?FILE_MAX ->
                                   {error, efbig};
-                              #{kind := directory} when Valid band ?ATTR_SIZE =/= 0 ->
+                              #{kind := directory} when Size =/= none ->
                                   {error, eisdir};
-                              #{kind := symlink} when Valid band ?ATTR_SIZE =/= 0 ->
+                              #{kind := symlink} when Size =/= none ->
                                   {error, einval};
-                              Node ->
-                                  Node1 = case Valid band ?ATTR_MODE of
-                                              0 -> Node;
-                                              _ -> Node#{mode := Mode band 8#7777}
-                                          end,
-                                  {ok, put_node(Ino, sized(Valid band ?ATTR_SIZE, Size, Node1), T)}
+                              #{mode := Mode} = Node ->
+                                  Node1 = Node#{mode := maps:get(mode, Changes, Mode) band 8#7777},
+                                  {ok, put_node(Ino, sized(Size, Node1), T)}
                           end
                   end).
 
-sized(0, _, Node) -> Node;
-sized(_, Size, #{data := Data} = Node) when Size =< byte_size(Data) ->
+sized(none, Node) -> Node;
+sized(Size, #{data := Data} = Node) when Size =< byte_size(Data) ->
     Node#{data := binary:part(Data, 0, Size)};
-sized(_, Size, #{data := Data} = Node) ->
+sized(Size, #{data := Data} = Node) ->
     Node#{data := <<Data/binary, 0:((Size - byte_size(Data)) * 8)>>}.
 
 -doc """

@@ -16,7 +16,7 @@ require_relative '../../tools/lib/erx/dependencies'
 # the host-test runner's deadline for one file (TEST_FILE_DEADLINE in tools/erx).
 class ErxF2fsVolumeTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
-  F2FS = 'erlang/apps/erx_f2fs/src/erx_f2fs.erl'
+  GRANT = 'erlang/apps/erx_files/src/erx_fs_grant.erl'
   VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CORE = 'erlang/apps/erx_f2fs/src/erx_f2fs_core.erl'
@@ -271,10 +271,10 @@ class ErxF2fsVolumeTest < Minitest::Test
              anchor: 'end, {ok, State}, Plan) of',
              replacement: 'end, {ok, State}, [lists:append(Plan)]) of',
              caught_by: 'a_rename_over_a_name_is_durable_only_with_the_files_data_test_'),
-    Seed.new(fault: "a grant's 9P setattr attributes handed to the volume undecoded, so a chmod answers einval",
-             source: F2FS,
-             anchor: '{setattr, {Target, erx_fs:setattr_changes(Attr)}}',
-             replacement: '{setattr, {Target, Attr}}',
+    Seed.new(fault: "a grant that hands the tree 9P's setattr attributes undecoded, so a chmod answers einval",
+             source: GRANT,
+             anchor: 'Changes = erx_fs:setattr_changes(Attr),',
+             replacement: 'Changes = Attr,',
              caught_by: 'a_grant_sets_modes_times_and_sizes_test')
   ].freeze
 

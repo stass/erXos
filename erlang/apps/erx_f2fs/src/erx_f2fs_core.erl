@@ -81,7 +81,7 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
 -export([frozen_view/1]).
 -export_type([nat/0, node_ref/0, volume/0, slot/0, dentry/0, failure/0, blocks/0, need/0, state/0, node_value/0,
-              epoch/0, change/0, setattr_changes/0]).
+              epoch/0, change/0, attributes/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -1442,7 +1442,7 @@ fails {file, inline}. It answers {Altered, State1}, Altered the files whose
 data or size it changed: Ino, unless it placed no block and left the size.
 """.
 -spec write(state(), non_neg_integer(), [{non_neg_integer(), non_neg_integer()}],
-            non_neg_integer() | {setattr, setattr_changes()}, non_neg_integer(), blocks()) ->
+            non_neg_integer() | {setattr, attributes()}, non_neg_integer(), blocks()) ->
           stepped({[non_neg_integer()], state()}).
 write(State, Ino, Placed, Size, Time, Blocks) ->
     run(fun() ->
@@ -1565,11 +1565,11 @@ on, and the freeing of orphan Ino.
                   {link, non_neg_integer(), binary(), non_neg_integer()} |
                   {unlink, non_neg_integer(), binary()} |
                   {rename, non_neg_integer(), binary(), non_neg_integer(), binary()} |
-                  {setattr, non_neg_integer(), setattr_changes()} |
+                  {setattr, non_neg_integer(), attributes()} |
                   {prune, non_neg_integer(), non_neg_integer()} | {reap, non_neg_integer()}.
--doc "What a setattr sets: the size, the permission bits, and atime and mtime, now or nanoseconds.".
--type setattr_changes() :: #{size => non_neg_integer(), mode => non_neg_integer(),
-                             atime => now | non_neg_integer(), mtime => now | non_neg_integer()}.
+-doc "What a setattr sets: erx_fs:changes() less uid and gid, which the request checks and drops.".
+-type attributes() :: #{size => non_neg_integer(), mode => non_neg_integer(),
+                        atime => erx_fs:time_change(), mtime => erx_fs:time_change()}.
 
 -doc """
 State with Change made at Time, in nanoseconds (docs/design-f2fs.md,

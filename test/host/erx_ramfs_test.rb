@@ -96,7 +96,11 @@ class ErxRamfsTest < Minitest::Test
     Fault.new(name: "a fid's name kept as the request carried it", file: "#{APP}/erx_fs_grant.erl",
               from: "kept_name(Name) ->\n    binary:copy(Name).\n",
               to: "kept_name(Name) ->\n    Name.\n",
-              caught_by: 'carved_names_pin_nothing_test')
+              caught_by: 'carved_names_pin_nothing_test'),
+    Fault.new(name: "a grant that hands the tree 9P's setattr attributes undecoded", file: "#{APP}/erx_fs_grant.erl",
+              from: '    Changes = erx_fs:setattr_changes(Attr),',
+              to: '    Changes = Attr,',
+              caught_by: 'a_chmod_through_the_grant_changes_only_the_mode_test')
   ].freeze
 
   def test_the_cases_pass

@@ -206,12 +206,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Medium] files, `erlang/apps/erx_files/src/erx_fs_grant.erl` (the setattr dispatch): the grant hands a tree's
-  `setattr/3` 9P's attribute map, and each tree decodes it on its own: `erx_ramfs` and `erx_f2fs` through
-  `erx_fs:setattr_changes/1`, `erx_media_tree` and `erx_lfs` by testing `valid` bits themselves. A tree that
-  takes the wrong form answers every chmod `einval` (erXos's F2FS did, and the SSH host key was never made on
-  `/data`) or crashes. Decode once in the grant, give the callback a named `erx_fs:changes()` type, and let
-  `erx_media_tree` and `erx_lfs` read keys.
 * [Low] files, `erlang/apps/erx_files/src/erx_fs.erl` (`setattr_changes/1`): an `atime_nsec` or `mtime_nsec` of
   10^9 or more carries into the seconds, where `utimensat` answers `EINVAL`. Only a native program can send one.
 * **[Medium] storage, a partition window's client is named by hand.** `erx_blk_service` starts every partition window with the client `own_domain` (`erx_blk_window`, [design-storage.md](design-storage.md#data-model)), true while `window/1` hands windows only inside the driver's domain; the manifest's slot windows are held by the system domain, and the vault's and a separate driver's windows will be too, so the device service that hands them out must start them `other_domain`, from the window row's holder against its device's holder, or a 1,024-sector SD read's reply passes the 128 KiB frame and its caller sees `eio`. The driver's domain reads no manifest ([design-fiasco.md](design-fiasco.md#drive-records)), so the client cannot be derived there: the domain library would write it beside each window, as it writes `-erx_record drive ROLE N`, a record kind the design does not yet name; the pure core that derives it from the rows, `erx_blk_image:clients/1` with its tests, is on branch `sd-reqsize-1-clients-wip`.

@@ -2465,9 +2465,15 @@ writes in Erlang form the `erx_files` application
 -callback make(Dir :: term(), Name :: binary(), What :: what(), Fs :: term()) ->
               {ok, Node :: term(), qid(), Handle :: term()}
             | {ok, Node :: term(), qid()} | {error, file:posix()}.
-%% Attr is setattr's map of 9P2000.L's fields, as the grant decodes the frame.
+%% Changes is what the grant decoded once from setattr's 9P2000.L fields
+%% (erx_fs:setattr_changes/1): only the fields valid names, mode, uid, gid
+%% and size as given, atime and mtime in nanoseconds since the epoch or now.
+-type changes() :: #{mode => non_neg_integer(), uid => non_neg_integer(),
+                     gid => non_neg_integer(), size => non_neg_integer(),
+                     atime => now | non_neg_integer(),
+                     mtime => now | non_neg_integer()}.
 -callback setattr(Target :: {open, Handle :: term()} | {node, Node :: term()},
-                  Attr :: map(), Fs :: term()) ->
+                  Changes :: changes(), Fs :: term()) ->
               ok | {error, file:posix()}.
 -callback unlink(Dir :: term(), Name :: binary(),
                  Kind :: file | directory | {node, Node :: term()},
@@ -2544,7 +2550,11 @@ other client's request can come between its parts:
 * `setattr` receives `{open, Handle}` for an opened fid and `{node, Node}`
   for an unopened one, so a size change checks the open's access through
   an opened fid and the file's permission otherwise, as `setattr`'s row
-  above requires.
+  above requires. It receives the changes the grant decoded, never 9P's
+  fields: the frame always carries a size, owners and times, and only
+  `valid` says which apply, so a tree that read the fields itself could
+  truncate a file on every `chmod`. The grant decodes them in one place,
+  and no tree reads `valid`.
 * `write` returns `Count` and `At`, the offset the bytes were written at,
   which only the module knows for an append, and which `write`'s reply
   carries ([Open files and offsets](#open-files-and-offsets)).

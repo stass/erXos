@@ -194,7 +194,12 @@ class ErxMediaVolumeTest < Minitest::Test
               from: '{ok, Entries} -> {ok, [entry(Entry, Tree) || Entry <- Entries]};',
               to: '{ok, Entries} -> {ok, [entry(Entry, Tree) || {Name, _, _} = Entry <- Entries, ' \
                   '{ok, _} <- [info({Dir, [Name]}, Tree)]]};',
-              caught_by: 'an_erofs_listing_reads_its_directory_once_test')
+              caught_by: 'an_erofs_listing_reads_its_directory_once_test'),
+    # 9P's frame carries every field whatever valid says, a size of 0 among them.
+    Fault.new(name: "a setattr decoder that takes every field, not those valid names", path: 'erlang/apps/erx_files/src/erx_fs.erl',
+              from: '|| {Bit, Key, Value} <- Fields, Valid band Bit =/= 0]).',
+              to: '|| {_Bit, Key, Value} <- Fields]).',
+              caught_by: 'a_chmod_through_the_grant_changes_only_the_mode_test')
   ].freeze
 
   def self.images
