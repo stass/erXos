@@ -100,7 +100,10 @@ cancelling one request up to resetting the controller, climbed one step
 per consecutive failure and cleared by a client's request that
 succeeds; resets are admitted at a bounded rate that no success clears,
 and past the top the driver restarts at most once per hold, while the
-block service, which holds every window, outlives it. A driver tells
+block service, which holds every window, outlives it. A process
+that waits on a peer or a grant that is not there has nothing to climb:
+it tries again after a pause that doubles to a cap, never giving up.
+A driver tells
 each window of every reset in the same stream as its answers, and a
 window holding a write it answered but no flush has covered ends
 there: every file system on it sees the end as a removal and mounts

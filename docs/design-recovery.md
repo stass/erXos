@@ -226,6 +226,20 @@ is `admit/4` of the same module, so every stack counts and paces the
 same way. The ladder's count and the admission's history are two values of
 the core's state, and nothing that resets one touches the other.
 
+**Waiting on an absent peer is a pause.** A process that waits for a
+peer or a grant that is not there yet (storage under the Bluetooth bond
+store's grant, a resolver grant for `erx_inet`'s loader, the storage
+behind the start service's `start.conf`) has no device to recover and
+nothing to climb: it tries again after a pause that doubles from a first
+wait to a cap and stays there, never giving up, and starts again from
+the first wait when the peer answers or a new grant is installed. That
+is the third part of `erx_ladder`, a value the waiting process holds in
+its state: `pause(First, Cap)`, `take_pause(Pause) -> {Ms, Pause}`, the
+wait to take now and the pause after it, and `reset_pause(Pause)`. The
+process arms its own timer with `Ms`; neither the climbing count nor
+the window rule paces such a wait, and a pause paces nothing a device
+does.
+
 ### Restarts are paced
 
 Three rules together bound what a device can cost per unit of time,
@@ -901,8 +915,11 @@ service's restart decision) and checks at every transition:
 
 `erx_ladder` and the window rule have unit tests of their own (four
 failures reach the fourth rung and one success clears it; the window
-holds the fourth start in 60 s until the first leaves it), seeded with a
-dropped clear and an off-by-one in the window's comparison. A window's
+holds the fourth start in 60 s until the first leaves it; a pause takes
+its first wait, doubles to its cap and stays there, and a reset starts
+it again from the first), seeded with a dropped clear, an off-by-one in
+the window's comparison, a pause that passes its cap and a reset that
+keeps the doubled wait. A window's
 promise is a state machine tested exhaustively over every interleaving,
 to a depth bound, of its inputs: a write sent and answered, a flush sent
 and answered, a break, the driver's end, a request from a second holder
