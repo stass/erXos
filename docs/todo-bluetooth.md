@@ -372,3 +372,24 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   what Bumble's USB transport imports (libusb1 3.4.0, LGPL-2.1-or-later by its metadata, allowed as a test tool
   that is never shipped; libusb-package 1.0.26.4, Apache-2.0 by its metadata, which bundles libusb) would let the
   check open the dongle itself.
+* [Medium] Bluetooth tests, the Bumble board check's expected table (`tools/lib/erx/ble_bumble_check.rb`,
+  `expected_table/2`; `test/host/ble_bumble_check_test.rb`): the check expects every service `abi/gatt` declares,
+  but a board serves only the services its manifest's `ble` rows name (`erx_bt`'s `services` key), and `abi/gatt`
+  has gained `bondcheck` and a second test service since the fixture `TABLE` was taken, so two host cases fail
+  (`test_the_served_table_and_its_advertising_pass`, `test_unsupported_passes_and_timed_out_fails`) and a Pi 4
+  run would fail its `table as declared` step. Fix: judge the table against the served services of the board's
+  manifest, as the build derives them, and take the fixture from that.
+* [Medium] bluetooth, the hci core's explored walk (`test/erlang/erx_bt_hci_tests.erl`, `visit/3` and `inputs/1`): an
+  `expired` input that does not stop the core is left unexplored once the probe has fallen due or while the core is
+  ready with a link, and no connection is offered after the probe falls due, so the probe in flight beside a live
+  link, a taken disconnect or ACL credits is checked only by hand-written cases, and the pruning is not stated
+  where it is made. Fix: bound the walk another way (a clock cap) so those states are explored, or state the
+  pruning and its reason beside the clause and match `{expired, _}` explicitly.
+* [Low] bluetooth, the idle probe's deadline (`erlang/apps/erx_bt/src/erx_bt_hci_core.erl`, `command/2`,
+  `fall_due/2`): a command that falls due and stops being due again moves the probe back by up to
+  `bt_command_timeout_ms` each time, though the moduledoc says traffic cannot; only controller events drive the
+  cycle, so a dead controller cannot. Fix: carry the earlier of the probe's and the due deadline through the due slot.
+* [Low] bluetooth, a newest bond file that never reads (docs/design-bluetooth.md "Bonds and the store"): `get`
+  answers `unavailable` for it, so `forget all`, which reads first, fails while it fails and the store re-reads
+  for good; the operator's only way out is deleting the file. Fix: let `forget all` go on under the highest
+  generation the listing names when only the newest file's read failed.

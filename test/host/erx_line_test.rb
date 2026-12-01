@@ -31,8 +31,8 @@ class ErxLineTest < Minitest::Test
   SEEDS = [
     Seed.new(fault: 'a timed-out notification answered eio, so a reset no later one can mend is not told from one it can',
              module_path: CORE,
-             anchor: "notified(_Phase, {notified, {error, etimedout}}, C) ->\n    failed(etimedout, C);",
-             replacement: "notified(_Phase, {notified, {error, etimedout}}, C) ->\n    failed(eio, C);",
+             anchor: "notified(_Phase, {notified, {error, etimedout}}, _Now, C) ->\n    failed(etimedout, C);",
+             replacement: "notified(_Phase, {notified, {error, etimedout}}, _Now, C) ->\n    failed(eio, C);",
              catching_case: 'a_failed_notification_fails_the_reset_test_'),
     Seed.new(fault: "the keeper's wait clause removed, so no request it is handed is answered",
              module_path: CORE,
