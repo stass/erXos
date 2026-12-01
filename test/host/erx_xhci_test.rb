@@ -29,11 +29,9 @@ class ErxXhciTest < Minitest::Test
   SEEDS = [
     Seed.new(fault: "the pci facet's open moved back before the controller's start returns",
              module_path: XHCI,
-             anchor: '    {ok, #controller{place = place(Spec), started = erx_driver_hold:started()}, ' \
-                     '{continue, {open, Spec}}}.',
-             replacement: "    ok = pci(Spec, open),\n" \
-                          '    {ok, #controller{place = place(Spec), started = erx_driver_hold:started()}, ' \
-                          '{continue, {open, Spec}}}.',
+             anchor: '    {ok, #controller{spec = Spec, started = erx_driver_hold:started()}, {continue, {open, Spec}}}.',
+             replacement: "    ok = erx_pci:open(Spec),\n" \
+                          '    {ok, #controller{spec = Spec, started = erx_driver_hold:started()}, {continue, {open, Spec}}}.',
              catching_case: 'a_pci_facet_that_is_unavailable_is_asked_once_per_hold_test'),
     Seed.new(fault: "the controller's shutdown a kill, which ends it before its hold is out",
              module_path: BUS_SUP,

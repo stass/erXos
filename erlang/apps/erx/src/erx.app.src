@@ -92,6 +92,7 @@
              erx_ntp_sample,
              erx_ntp_wire,
              erx_object_info,
+             erx_pci,
              erx_pipe,
              erx_pipe_nif,
              erx_pipe_srv,

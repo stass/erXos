@@ -460,3 +460,10 @@ an_unknown_role_word_makes_no_atom_test() ->
     ?assertError(badarg, list_to_existing_atom(Word)),
     ?assertMatch([_ | _], drives_refusal(usb, [["drive", Word, "1"]])),
     ?assertError(badarg, list_to_existing_atom(Word)).
+
+%% A record names where it is by a device-tree node's path or a PCIe function's place,
+%% whichever its spec carries (docs/design-virtio-pci.md, "The drivers").
+where_names_a_path_or_a_place_test() ->
+    {ok, [Function]} = erx_device_record:find(usb, xhci, [function_words("msix", "11")]),
+    ?assertEqual({0, 0, 2, 0}, erx_device_record:where(Function)),
+    ?assertEqual(<<"/pl011@9000000">>, erx_device_record:where(#{peripheral => pl011, path => <<"/pl011@9000000">>})).

@@ -62,7 +62,7 @@
 
 -include("generated/erx_abi.hrl").
 
--export([records/0, find/2, find/3, framebuffers/0, framebuffers/1, system_image/0, system_image/1,
+-export([records/0, find/2, find/3, where/1, framebuffers/0, framebuffers/1, system_image/0, system_image/1,
          record_volume/1, drives/1, drives/2]).
 -export_type([spec/0, framebuffer/0, format/0, system_image/0]).
 
@@ -101,6 +101,13 @@
 -spec find(atom(), atom()) -> {ok, [spec()]} | {error, {bad_device_record, string()}}.
 find(Role, Peripheral) ->
     find(Role, Peripheral, records()).
+
+%% Where a record's device is: a device-tree node's path, or a PCIe function's place,
+%% whichever its spec carries; every spec carries one of them (docs/design-virtio-pci.md,
+%% "The drivers"). A driver names its device by this in its logs and its child ids.
+-spec where(spec()) -> binary() | {non_neg_integer(), byte(), 0..31, 0..7}.
+where(#{path := Path}) -> Path;
+where(#{place := Place}) -> Place.
 
 %% The framebuffer records among the boot records.
 -spec framebuffers() -> {ok, [framebuffer()]} | {error, {bad_device_record, string()}}.

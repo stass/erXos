@@ -69,10 +69,7 @@ I-th supported-protocol capability's REVISION `{revision, I - 1}`.
 
 -define(IRQ_LINE, 0).
 
-%% How long a `pci` facet call may take: the PCIe domain plans and writes one function.
--define(PCI_TIMEOUT_MS, 5000).
-
--record(controller, {place :: none | {non_neg_integer(), byte(), 0..31, 0..7},
+-record(controller, {spec :: map(),
                      dev = none :: none | erx_device:device(),
                      irq = none :: none | erx_irq_line:handle(),
                      bus = none :: none | pid(),
@@ -88,7 +85,7 @@ start_link(Spec) ->
 -doc false.
 init(Spec) ->
     process_flag(trap_exit, true),
-    {ok, #controller{place = place(Spec), started = erx_driver_hold:started()}, {continue, {open, Spec}}}.
+    {ok, #controller{spec = Spec, started = erx_driver_hold:started()}, {continue, {open, Spec}}}.
 
 %% Every end before the process has lived its hold, its supervisor's stop included,
 %% waits out the rest here.
@@ -99,7 +96,7 @@ terminate(_Reason, #controller{started = Started}) ->
 -doc false.
 handle_continue({open, Spec}, C) ->
     maybe
-        ok ?= erx_step:step(pci_open, pci(Spec, open)),
+        ok ?= erx_step:step(pci_open, erx_pci:open(Spec)),
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
         {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         Opened = C#controller{dev = Dev, irq = Irq},
@@ -222,37 +219,15 @@ negotiate(C = #controller{dev = Dev}, Wanted) ->
     end.
 
 %% The function's PCIe side (docs/design-pcie.md, "Who programs what, and when"), for a
-%% controller that is a PCIe function, whose record names its place: `open` before the
-%% device is opened, so its window decodes and it masters nothing while the driver resets
-%% it, and `master` once the negotiation answers `reset`, its reset ended and its MSI-X
-%% table written, through the domain's `pci` facet; the negotiation then goes on at once to
-%% the install, whose registers make the controller read and write memory. A controller
-%% that is no PCIe function has neither, and goes on as well.
-place(Spec) -> maps:get(place, Spec, none).
-
-pci(Spec, Request) -> pci_call(place(Spec), Request).
-
-master(C = #controller{place = Place}) ->
-    case pci_call(Place, master) of
+%% controller that is a PCIe function, whose record names its place: the start opened it,
+%% and erx_pci masters it once the negotiation answers `reset`, its reset ended and its
+%% MSI-X table written; the negotiation then goes on at once to the install, whose
+%% registers make the controller read and write memory. A controller that is no PCIe
+%% function is mastered by nothing, and goes on as well.
+master(C = #controller{spec = Spec}) ->
+    case erx_pci:master(Spec) of
         ok -> negotiate(C, continue);
         {error, Reason} -> {error, {pci_master, Reason}}
-    end.
-
-pci_call(none, _Request) ->
-    ok;
-pci_call(Place, Request) ->
-    case erx:cap(pci) of
-        Facet when is_pid(Facet) -> facet_call(Facet, {Request, Place});
-        undefined -> {error, no_pci_facet}
-    end.
-
-%% A facet that does not answer in time, or has ended, refuses the call as one that
-%% answers {error, _} does, so the controller fails through its one path.
-facet_call(Facet, Call) ->
-    try
-        gen_server:call(Facet, Call, ?PCI_TIMEOUT_MS)
-    catch
-        exit:{Reason, {gen_server, call, _}} -> {error, {pci, Reason}}
     end.
 
 read(#controller{dev = Dev}, Register) -> erx_device:read(Dev, nif_register(Register)).
