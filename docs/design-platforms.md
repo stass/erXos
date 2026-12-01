@@ -343,11 +343,16 @@ record.
 one row of the `framebuffer` role at `/chosen` for a `simple-framebuffer`
 child, with no line and no DMA
 ([design-device-tree.md](design-device-tree.md#facts-into-records)). Its
-window is the memory between the RAM the firmware reports and the end of
-the card's `total_mem`, 76 MiB from `0x3b400000` to `0x40000000`: the
-1024 MiB `total_mem` less the 76 MiB of `gpu_mem`, which the firmware
-keeps for the VideoCore out of the RAM it reports, as bootstrap's memory
-line in the board pass shows. That the firmware puts the framebuffer
+window is the memory between the record's first RAM range and the end of
+the first GiB, 76 MiB from `0x3b400000` to `0x40000000`: the `gpu_mem`
+the firmware keeps for the VideoCore at the top of the first GiB, out of
+the RAM it reports, as bootstrap's memory lines on a 4 GB board show
+(the first range ends at `0x3b3fffff`, the second starts at
+`0x40000000`). The card's `total_mem` is the power of two that holds the
+record's RAM, 4096 MiB, which the firmware clamps to the RAM a board has
+(Raspberry Pi's `config.txt` documentation, "Memory options"), so a
+board with more RAM reports the record's ranges and one with less reports
+the same first range. That the firmware puts the framebuffer
 there is unverified; the board pass's `framebuffer absent outside BASE
 SIZE` line, which names where it put it, settles it. The window meets no
 register window and no RAM of the record, which the manifest check proves
@@ -1696,8 +1701,11 @@ serial aliases as they are; `enable_uart=1` puts GPIO 14 and 15 in ALT5
 even when `config.txt` has `gpio=14=a0` and `gpio=15=a0,pu` lines after it,
 and `enable_uart=0` leaves the header's UART silent, BL31's banner
 included. BL31 writes the mini UART because its Pi 4 port takes it when
-GPIO 14 is in ALT5. The memory line is `Total RAM: 948.0 MiB`: the 1024 MiB
-`total_mem` less the 76 MiB of `gpu_mem`.
+GPIO 14 is in ALT5. With `total_mem=4096` bootstrap prints two RAM lines,
+`0000000000000000 - 000000003b3fffff` and `0000000040000000 -
+00000000fbffffff`, and `Total RAM: 3.8 GiB`: the first GiB less the 76 MiB
+of `gpu_mem`, and the RAM from 1 GiB up to the peripherals at
+`0xfc000000`.
 
 **The display.** The card's `config.txt` asks the firmware for one 32-bit
 framebuffer with no overscan border (`framebuffer_depth=32`,

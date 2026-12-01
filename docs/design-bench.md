@@ -1435,8 +1435,8 @@ baseline, and an entry that never began or booted twice stays a boot
 of its record and makes the comparison inconclusive:
 
 * **environment**: kind `pi4`, system `erxos`, four CPUs, the memory
-  the set's `config.txt` makes the firmware report (`total_mem`, 1,024
-  MiB on every board, of which `gpu_mem` goes to the VideoCore) as
+  the set's `config.txt` makes the firmware report (`total_mem`, 4,096
+  MiB, clamped to the board's own, of which `gpu_mem` goes to the VideoCore) as
   `memory_mib`, the SHA-256 of every firmware file, all from the
   build record of the set the record is of, and the set's kernel command
   line as `command_line`, its `cmdline.txt` as that record lists it, or
@@ -4313,9 +4313,9 @@ principal's memory, which admits the session, and the machine's
 (`config/manifest/qemu-virt-development.txt:268`, `:303`); QEMU's RAM
 grows by as much (`PosixBench.machine`, 896 MiB on QEMU `virt`, whose
 own is 768 MiB, `config/platforms/qemu-virt.json:7`). A board's RAM is
-its hardware's: on the Raspberry Pi 4 it ends where the firmware's
-framebuffer window starts (`config/platforms/raspi4b.json`, `ram_bytes`
-and the `framebuffer` unit's `base`), which the manifest's check keeps
+its hardware's: on the Raspberry Pi 4 its first range ends where the
+firmware's framebuffer window starts (`config/platforms/raspi4b.json`,
+`ram` and the `framebuffer` unit's `base`), which the manifest's check keeps
 apart from RAM, so the typed set keeps the platform's RAM and the grown
 `root_memory` comes out of the room that RAM already has. No cell's private
 memory comes near the pool's 82 MiB: a rate copy is one more instance

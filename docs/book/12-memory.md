@@ -205,7 +205,11 @@ can free a page a device may still write. A device that reads memory
 by itself (DMA) needs physically contiguous pages at addresses it can
 reach. Before anything else the root takes one run of RAM for that,
 the **contiguous pool**, outside the window, and makes each device's
-memory from it once. Only pages inside the window ever go back on the
+memory from it once. Being the lowest free RAM, it lies where every
+device can reach it even on a board whose RAM goes on above what some
+devices see, as the Raspberry Pi 4's does above its first GiB; and a
+device's memory is placed only inside the addresses that device can
+reach, so a device never holds a page it cannot use. Only pages inside the window ever go back on the
 free list
 ([design-fiasco.md, The pool](../design-fiasco.md#the-pool)).
 

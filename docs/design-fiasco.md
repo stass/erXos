@@ -1953,7 +1953,7 @@ seeded violation and each refusal with a seeded record:
 **The root startup rule** is a sanity check, not a proof: the root entry's
 loadable segments plus `system_baseline` fit `root_memory`, and `root_memory`
 fits the platform's RAM less `fiasco_reserve`. `fiasco_reserve` is a number in
-the platform record beside `ram_bytes`, the harness's RAM size, and equals the rule
+the platform record beside `ram`, the harness's RAM ranges, and equals the rule
 below on that RAM, which the tools check and from which every other machine they boot
 (a test machine with more RAM, the website's with less) takes its own. `sigma0`'s
 resource dump at 512 MiB on a 4-CPU HVF boot of the fork shows 33.8 MiB it does
@@ -2182,7 +2182,13 @@ spend pool the declared total does not hold; the chokepoint `contiguous-create-c
 a new caller. The pool
 is the lowest free RAM `sigma0` has (`Mem_man::alloc_first`, `sigma0/server/src/mem_man.cc`), taken before
 anything else of the root's, so it lies inside the DMA window of every supported board's devices, the Raspberry
-Pi 4's EMMC2, which sees only the first GiB of CPU addresses, from bus address 0xc0000000, among them.
+Pi 4's EMMC2, which sees only the first GiB of CPU addresses, from bus address 0xc0000000, among them. On a
+board whose RAM is several ranges, as the Pi 4's is above 1 GB, that holds because nothing below the pool is
+large: what lies under it is what `bootstrap` placed (BL31, the boot images, the root, the moved archive, all in
+the first 128 MiB of the first range on the Pi 4), and Fiasco takes its kernel memory from the top of the
+highest free range (`Kmem_alloc::Kmem_alloc`, `arm/kmem_alloc-arm.cpp:70-86`). A pool that lay higher would not
+make a device misplaced: each run is still placed only inside its device's range, and a device it misses gets
+no DMA memory with its line ([design-device-dma.md](design-device-dma.md#where-the-pi-4s-device-memory-lies)).
 
 The window starts at a constant of the backend's address layout, above all RAM, and is never unmapped. The
 window's first pages hold [the range table's page index](#the-range-table), sized from how many pages the window holds,
@@ -4333,12 +4339,18 @@ data, one `bootstrap` build, the random generator's read, and the kernel's other
   baud divisor the firmware set ([design-platforms.md](design-platforms.md#raspberry-pi-4-model-b)): given a base rate
   of 0, `Uart_16550::change_mode` writes no divisor.
 * **The platform record and the machine.** The Pi's platform record and development manifest sit beside QEMU `virt`'s
-  and have their format: units, device paths, windows, lines, `ram_bytes`, `fiasco_reserve` and `root_withheld`
-  ([The Phase 1 manifest check](#the-phase-1-manifest-check), "The root startup rule"; the Pi's is measured on its own boots), and RAM's first
-  address, which is 0 on the Pi and `0x40000000` on QEMU `virt`. Every tool that builds or boots an image takes the
-  record and its `ProductionImage::Machine` as a parameter, never a constant of QEMU `virt`. The record's `ram_bytes`
-  is the smallest RAM the port boots on; the manifest check proves the manifest against it, and a board with more RAM
-  boots the same image with a larger pool. The root's place follows [Boot](design-platforms.md#boot)'s arithmetic
+  and have their format: units, device paths, windows, lines, `ram`, `fiasco_reserve` and `root_withheld`
+  ([The Phase 1 manifest check](#the-phase-1-manifest-check), "The root startup rule"; the Pi's is measured on its own boots).
+  `ram` is the board's RAM as the firmware's memory node lists it, one or more ranges of first address and length,
+  sorted and apart: one range from `0x40000000` on QEMU `virt`, and on the Pi 4 the two of a 4 GB board, `0` to
+  `0x3B400000` below the VideoCore's memory and `0x40000000` to `0xFC000000` below the peripherals, as `bootstrap`
+  prints them on that board. RAM's first address and size, which the root's place and the manifest check take,
+  follow from it (`Platform#ram_first`, `#ram_bytes`), and a record that states either itself is refused. Every
+  tool that builds or boots an image takes the record and its `ProductionImage::Machine` as a parameter, never a
+  constant of QEMU `virt`. The manifest check proves the manifest against the record's RAM; the card's
+  `total_mem`, the power of two that holds the record's RAM, keeps a board with more RAM to the record's ranges,
+  and a board with less boots the same image when its pool holds `root_memory`, which the root checks at boot.
+  QEMU's `raspi4b` model has 2 GiB, so the tree the harness hands it lists the record's ranges below 2 GiB. The root's place follows [Boot](design-platforms.md#boot)'s arithmetic
   from RAM's first address, clear of BL31's reserved memory and the device tree, as the boot probe finds them; the
   bootable file does not bound it, since bootstrap moves an archive the root lands on behind the root
   ([Boot handoff](#boot-handoff)). Where the root maps the kernel information page is part of the backend's address layout, above all RAM

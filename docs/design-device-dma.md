@@ -1228,11 +1228,27 @@ revision.
 | --- | --- | --- | --- |
 | QEMU `virt` virtio-mmio | yes | none: `0`, `0`, `2^64 - 1` | split ring, 64 |
 | Pi 4 GENET | no | none: `0`, `0`, `2^64 - 1` | register ring, 40 |
-| Pi 4 EMMC2 | no | `0`, `0xC0000000`, `0x3FFFFFFF` in Linux's tree; the firmware writes the board's own | ADMA2, 32 |
+| Pi 4 EMMC2 | no | `0`, `0xC0000000`, `0x3FFFFFFF` in Linux's tree and on a 4 GB board; the firmware writes the board's own | ADMA2, 32 |
+| Pi 4 VL805 (xHCI, behind PCIe) | no | `0`, `0x4_0000_0000`, `0x3BFFFFFF`: the bridge's inbound window cut at the row's `dma_limit`, 960 MiB | xHCI rings, 64 |
 
-With `total_mem=1024` all of the Pi 4's RAM that erXos uses lies in the
-first GiB (`config/platforms/raspi4b.json`, `ram_bytes`), inside every
-range above.
+### Where the Pi 4's device memory lies
+
+The Pi 4's RAM is two ranges on a 4 GB board, `0` to `0x3B400000` and
+`0x40000000` to `0xFC000000` (`config/platforms/raspi4b.json`, `ram`):
+the firmware keeps the VideoCore's `gpu_mem` at the top of the first
+GiB, and the peripherals hide the last 64 MiB below 4 GiB. Only the
+first range lies inside the EMMC2's and the VL805's ranges above. Every
+device's DMA memory is a run of the contiguous pool, which is the lowest
+free RAM at the root's start
+([design-fiasco.md](design-fiasco.md#the-pool)), in the first 128 MiB on
+the board, so it lies in the first range, inside every range of the
+table. The guarantee is each run's placement, not the pool's: a run is
+made only where all its pages lie inside its device's range, so a pool
+that lay anywhere else would leave a device with no DMA memory and a
+line naming it, never with a page it cannot reach. A 4 GB board's boot
+shows both ranges and the ranges of the table as the firmware's tree
+gives them to the root (`~/erxos-history`, commit `ae93f3d`,
+`pi-4gb-ram-2026-12-01/board-4gb-memory.log`).
 
 ## Register ownership
 
