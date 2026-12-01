@@ -528,13 +528,16 @@ a_removed_files_place_leads_to_no_path_test() ->
     ?assertEqual({ok, <<"bbb">>}, read(Pid, Again, 0, 10)),
     finish(Pid).
 
-%% The table holds as many nodes as fit its share of the volume's memory bound, a
+%% The table holds as many holds as fit its share of the volume's memory bound, a
 %% removed file's among them: past it a create answers enfile and changes nothing,
 %% and the volume lives on (a table bound past what its memory holds would end it,
-%% and each call after would answer eio). The table full takes no more words
-%% than an eighth of the memory bound holds, and a clunk makes room again.
+%% and each call after would answer eio). The table full, each file holding the
+%% chain position its read left, its keys and the grants it watches, costs no more
+%% than its quarter of the bound at what a collection counts for a live heap word
+%% (erx_media_medium:memory_costs/0, docs/design-drives.md, "Time and memory"), and
+%% a clunk makes room again.
 the_table_holds_what_its_memory_share_holds_test_() ->
-    {timeout, 600, fun table_bound/0}.
+    {timeout, 600, fun() -> table_bound() end}.
 
 table_bound() ->
     Base = image("fat16.img"),
@@ -543,10 +546,11 @@ table_bound() ->
     %% The root is one node, and each round leaves a removed file its create's fid names.
     Removed = fill(Pid, Root, []),
     ?assertEqual({error, enoent}, erx_media_volume:walk(Pid, Root, <<"x">>)),
-    #{nodes := Nodes, places := Places} = sys:get_state(Pid),
+    #{nodes := Nodes, places := Places, holders := Holders} = sys:get_state(Pid),
     ?assertEqual(length(Removed) + 1, map_size(Nodes)),
-    {max_heap_size, #{size := Words}} = lists:keyfind(max_heap_size, 1, erx_media_medium:spawn_options()),
-    ?assert(erts_debug:flat_size({Nodes, Places}) =< Words div 8),
+    #{bound := Bound, heap_word := Word} = erx_media_medium:memory_costs(),
+    Table = erts_debug:flat_size({Nodes, Places, Holders}),
+    ?assert(Table * Word =< Bound / 4, {table, Table, Word, Bound}),
     ok = erx_media_volume:forget(Pid, hd(Removed)),
     ?assertMatch({ok, file, _}, erx_media_volume:create(Pid, Root, <<"x">>)),
     finish(Pid).
@@ -554,9 +558,62 @@ table_bound() ->
 %% Removed files made until a create answers enfile: their paths, the last first.
 fill(Pid, Root, Acc) ->
     case erx_media_volume:create(Pid, Root, <<"x">>) of
-        {ok, file, Path} -> ok = erx_media_volume:remove(Pid, Root, <<"x">>), fill(Pid, Root, [Path | Acc]);
+        {ok, file, Path} ->
+            {ok, 10} = erx_media_volume:write(Pid, Path, 0, <<"0123456789">>),
+            {ok, <<"0123456789">>} = read(Pid, Path, 0, 10),
+            ok = erx_media_volume:remove(Pid, Root, <<"x">>),
+            fill(Pid, Root, [Path | Acc]);
         {error, enfile} -> Acc
     end.
+
+%% The table counts holds, one grant's on one file, so a file every grant walks
+%% fills it as many files do, and past it a walk by another grant answers enfile
+%% while a grant that already holds the file walks it again. A grant is watched only
+%% from its first hold to its last, so the grants the volume watches never outnumber
+%% the holds however many come and go (docs/design-storage.md, "File identity and
+%% version").
+a_grant_is_watched_only_while_it_holds_test_() ->
+    {timeout, 300, fun() -> watched_while_holding() end}.
+
+watched_while_holding() ->
+    Base = image("fat16.img"),
+    Pid = volume(ram(Base, infinity), Base),
+    {ok, dir, Root} = erx_media_volume:root(Pid),
+    {ok, file, File} = erx_media_volume:create(Pid, Root, <<"shared">>),
+    #{holders := Watched} = sys:get_state(Pid),
+    Grants = [walker(Pid, Root, {ok, file, File}) || _ <- lists:seq(1, erx_media_volume:table_max() - holds(Pid))],
+    ?assertEqual(erx_media_volume:table_max(), holds(Pid)),
+    Late = walker(Pid, Root, {error, enfile}),
+    ?assertEqual({ok, file, File}, erx_media_volume:walk(Pid, Root, <<"shared">>)),
+    [Grant ! {forget, File} || Grant <- Grants],
+    [receive {forgot, Grant} -> ok end || Grant <- Grants],
+    ?assertEqual(Watched, maps:get(holders, sys:get_state(Pid))),
+    [Grant ! stop || Grant <- [Late | Grants]],
+    finish(Pid).
+
+%% A grant that walks Root's "shared", answered Expected, and holds what it walked
+%% until told to forget it; its forget is ordered before its next call, so the
+%% volume has taken it when the grant says so.
+walker(Pid, Root, Expected) ->
+    Self = self(),
+    Grant = spawn_link(fun() ->
+                               Self ! {walked, self(), erx_media_volume:walk(Pid, Root, <<"shared">>)},
+                               receive
+                                   {forget, Path} ->
+                                       erx_media_volume:forget(Pid, Path),
+                                       {ok, _, Path} = erx_media_volume:attr(Pid, Path),
+                                       Self ! {forgot, self()},
+                                       receive stop -> ok end;
+                                   stop ->
+                                       ok
+                               end
+                       end),
+    receive {walked, Grant, Answer} -> ?assertEqual(Expected, Answer) end,
+    Grant.
+
+holds(Pid) ->
+    maps:fold(fun(_Path, {_Held, _Node, Holders}, Acc) -> Acc + map_size(Holders) end, 0,
+              maps:get(nodes, sys:get_state(Pid))).
 
 %% A mkdir the full table refuses writes nothing, even when the batch it would join
 %% is full: the table's bound is checked before the change reaches the batch, so the

@@ -72,10 +72,14 @@ removal drops it, so a name made later in the same place is another file with a
 path of its own. A removed file stays in the table, out of the key, and reads,
 writes and takes setattr through its path as before, publishing no entry, until its last
 holder forgets it; then its chain goes to the next batch's release. A removed
-directory leaves the table at once, so its path answers `enoent`. The table holds
-at most ?TABLE_MAX nodes, a removed file's among them, as many as fit an eighth of
-the volume's memory bound, and evicts none: a walk, create or mkdir that would add
-one to a full table answers `enfile` and changes nothing.
+directory leaves the table at once, so its path answers `enoent`. The table is
+counted in holds, one holder's on one node, a removed file's among them: at most
+table_max/0, as many as fit a quarter of the volume's memory bound, and it evicts
+none: a root, walk, create or mkdir that would add a hold to a full table answers
+`enfile` and changes nothing, while a holder that already holds the node it names
+adds none. A process holder is watched from its first hold to its last, so neither
+the nodes, nor the holders each node records, nor the holders the volume watches
+outnumber the holds, however many grants come and go.
 
 The formats served are FAT16 and FAT32, through the FAT server (erx_fat), and EROFS,
 through its volume module (erx_media_erofs), which reads the image through the
@@ -134,17 +138,12 @@ number answers `enfile`.
 -define(LAST_MOUNT, 1).
 -define(FROZEN, 2).
 -define(MOUNT_SLOTS, 2).
-%% The most nodes the table holds (docs/design-storage.md, "File identity and version"):
-%% an eighth of the volume's memory bound over the words one node costs at most, its
-%% entry, FAT node and key and its slots in both maps, measured flat (shares counted
-%% twice) for a file under a directory and a path past 2^59, 38 words, and five
-%% more, 43, with the chain position a read leaves in a file's node (fat_read/4):
-%% its field and a tuple of three small integers. An eighth,
-%% since a collection counts the heap's old and new blocks at once, measured at about
-%% four times the live words, beside the batch's quarter.
-%% (erx_media_volume_write_tests checks the table full against its eighth.)
--define(TABLE_ENTRY_WORDS, 44).
--define(TABLE_MAX, (?ERX_MEDIA_VOLUME_BYTES div 8 div (?TABLE_ENTRY_WORDS * 8))).
+%% The heap words the dearest hold costs, a file's first (docs/design-drives.md, "Time
+%% and memory"): its entry, FAT node with the chain position a read leaves in it
+%% (fat_read/4) and key, its slots in both maps, its holder's slot, and the watch of a
+%% grant that holds nothing else, its slot and monitor reference.
+%% (erx_media_volume_write_tests checks the table full against its share.)
+-define(HOLD_WORDS, 54).
 
 %% The formats the media domain writes on a drive: FAT alone, the format table's one
 %% row that writes and is served here (docs/design-drives.md, "The writable rule").
@@ -434,7 +433,9 @@ handle_call(Request, _From, State) ->
 
 -doc "The most nodes the table holds, for tests that fill it.".
 -spec table_max() -> pos_integer().
-table_max() -> ?TABLE_MAX.
+table_max() ->
+    #{bound := Bound, heap_word := Word} = erx_media_medium:memory_costs(),
+    floor(Bound / 4 / (?HOLD_WORDS * Word)).
 
 -doc false.
 %% A finished volume changes nothing more, whatever the cast.
@@ -504,7 +505,9 @@ shown(_Other) ->
 %% The requests ------------------------------------------------------------------
 
 request({root, Holder}, #{mount := Mount} = State) ->
-    {{ok, dir, Mount bsl ?NODE_BITS}, holder_added(Mount bsl ?NODE_BITS, Holder, State)};
+    Root = Mount bsl ?NODE_BITS,
+    {_Held, Node, _Holders} = entry(Root, State),
+    {{ok, dir, Root}, holder_added(Root, Node, Holder, State)};
 request({walk, Dir, Name, Holder}, State) ->
     named_node(fat(erx_fat:walk(node(Dir, State), Name, view(State))), Holder, State);
 request({attr, Path}, State) ->
@@ -714,16 +717,34 @@ released(Node, State) ->
             Freed
     end.
 
-%% Holder added to the holders of the node at Path, once however often it is named;
-%% a process holder is monitored from its first hold until its end.
-holder_added(Path, Holder, #{nodes := Nodes} = State) ->
-    {Held, Node, Holders} = entry(Path, State),
-    monitored(Holder, State#{nodes := Nodes#{Path := {Held, Node, Holders#{Holder => []}}}}).
+%% Holder added to the holders of the node at Path, Node as the volume now reads it:
+%% once however often it is named, and a hold more only while the table has room for
+%% one (`enfile` once it has none). A process holder is watched from its first hold.
+holder_added(Path, Node, Holder, #{nodes := Nodes} = State) ->
+    {Held, _Old, Holders} = entry(Path, State),
+    is_map_key(Holder, Holders) orelse room(State),
+    watched(Holder, State#{nodes := Nodes#{Path := {Held, Node, Holders#{Holder => []}}}}).
 
-monitored(Holder, #{holders := Holders} = State) when is_pid(Holder), not is_map_key(Holder, Holders) ->
+%% The room for one hold more, else `enfile`.
+room(#{nodes := Nodes}) ->
+    Holds = maps:fold(fun(_Path, {_Held, _Node, Holders}, Count) -> Count + map_size(Holders) end, 0, Nodes),
+    Holds < table_max() orelse refuse(enfile).
+
+watched(Holder, #{holders := Holders} = State) when is_pid(Holder), not is_map_key(Holder, Holders) ->
     State#{holders := Holders#{Holder => erlang:monitor(process, Holder)}};
-monitored(_Holder, State) ->
+watched(_Holder, State) ->
     State.
+
+%% Holder no longer watched once it holds no node.
+unwatched(Holder, #{nodes := Nodes, holders := Holders} = State) ->
+    Holding = lists:any(fun({_Held, _Node, NodeHolders}) -> is_map_key(Holder, NodeHolders) end, maps:values(Nodes)),
+    case Holders of
+        #{Holder := Ref} when not Holding ->
+            erlang:demonitor(Ref, [flush]),
+            State#{holders := maps:remove(Holder, Holders)};
+        #{} ->
+            State
+    end.
 
 %% Holder lets the node at Path go: once no holder names it, the node leaves the
 %% table, and a removed file's chain goes to a coming release. A path Holder does
@@ -731,11 +752,11 @@ monitored(_Holder, State) ->
 forgotten(Path, Holder, #{places := Places, nodes := Nodes} = State) ->
     case Nodes of
         #{Path := {Held, Node, #{Holder := []} = Holders}} when map_size(Holders) > 1 ->
-            State#{nodes := Nodes#{Path := {Held, Node, maps:remove(Holder, Holders)}}};
+            unwatched(Holder, State#{nodes := Nodes#{Path := {Held, Node, maps:remove(Holder, Holders)}}});
         #{Path := {named, Node, #{Holder := []}}} ->
-            State#{places := maps:remove(erx_fat:key(Node), Places), nodes := maps:remove(Path, Nodes)};
+            unwatched(Holder, State#{places := maps:remove(erx_fat:key(Node), Places), nodes := maps:remove(Path, Nodes)});
         #{Path := {removed, Node, #{Holder := []}}} ->
-            held(released(Node, State#{nodes := maps:remove(Path, Nodes)}));
+            held(released(Node, unwatched(Holder, State#{nodes := maps:remove(Path, Nodes)})));
         #{} ->
             State
     end.
@@ -889,26 +910,25 @@ fat_read(Path, Offset, Count, #{nodes := Nodes} = State) ->
 %% Node, as a walk or a create found it, held by Holder: under the path its place
 %% leads to, kept as the volume now reads it, or else added to the table under the
 %% next path drawn.
-named_node(Node, Holder, #{places := Places, nodes := Nodes} = State) ->
+named_node(Node, Holder, #{places := Places} = State) ->
     Key = erx_fat:key(Node),
     case Places of
         #{Key := Path} ->
-            {named, _, Holders} = maps:get(Path, Nodes),
-            {{ok, kind(Node), Path},
-             monitored(Holder, State#{nodes := Nodes#{Path := {named, Node, Holders#{Holder => []}}}})};
+            {{ok, kind(Node), Path}, holder_added(Path, Node, Holder, State)};
         #{} ->
             {Path, Drawn} = fresh(State),
             {{ok, kind(Node), Path}, placed(Node, Path, Holder, Drawn)}
     end.
 
-%% The path for a node the table does not hold, drawn while the table has room for it;
-%% `enfile` once it has none.
-fresh(#{nodes := Nodes} = State) when map_size(Nodes) < ?TABLE_MAX -> drawn(State);
-fresh(_State) -> refuse(enfile).
+%% The path for a node the table does not hold, drawn while the table has room for its
+%% hold; `enfile` once it has none.
+fresh(State) ->
+    room(State),
+    drawn(State).
 
 %% Node in the table under Path, which fresh/1 drew, held by Holder.
 placed(Node, Path, Holder, #{places := Places, nodes := Nodes} = State) ->
-    monitored(Holder, State#{places := Places#{erx_fat:key(Node) => Path},
+    watched(Holder, State#{places := Places#{erx_fat:key(Node) => Path},
                              nodes := Nodes#{Path => {named, Node, #{Holder => []}}}}).
 
 %% A directory's entries, each under the path its place leads to, or one drawn for

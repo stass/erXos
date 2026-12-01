@@ -27,15 +27,18 @@ the table:
 
 The reader and every volume start with one list of spawn options, spawn_options/0:
 the memory bound of "Time and memory", a `max_heap_size` of `media_volume_bytes`
-in words with `kill` and `include_shared_binaries`, and `fullsweep_after` 0, the
-two together, since the bound is sized for a process with no old generation.
+in words with `kill` and `include_shared_binaries`, `fullsweep_after` 0, the two
+together, since the bound is sized for a process with no old generation, and
+`message_queue_data` `off_heap`, so the bound counts no request still waiting in the
+queue; and memory_costs/0 states what such a process is counted for what it holds
+live, the one rule every share of the bound is derived from.
 """.
 
 -behaviour(supervisor).
 
 -include("generated/erx_abi.hrl").
 
--export([start_link/0, read/2, restart_volume/3, spawn_options/0, window/2, run_sectors/1]).
+-export([start_link/0, read/2, restart_volume/3, spawn_options/0, memory_costs/0, window/2, run_sectors/1]).
 -export([init/1, start_reader/3]).
 -export_type([table/0]).
 
@@ -82,12 +85,45 @@ generation, and the memory bound, which is sized for such a process, so neither 
 taken without the other.
 """.
 -spec spawn_options() -> [{fullsweep_after, 0}
+                          | {message_queue_data, off_heap}
                           | {max_heap_size, #{size := pos_integer(), kill := true,
                                               include_shared_binaries := true}}].
 spawn_options() ->
     [{fullsweep_after, 0},
+     {message_queue_data, off_heap},
      {max_heap_size, #{size => ?ERX_MEDIA_VOLUME_BYTES div erlang:system_info(wordsize), kill => true,
                        include_shared_binaries => true}}].
+
+-doc """
+What a process under spawn_options/0 is counted against its memory bound, in bytes,
+for what it holds live after a collection (docs/design-drives.md, "Time and
+memory"): bound is the bound itself, and every share of it a volume derives
+(erx_media_volume) costs its terms at these rates, so no share assumes a factor of
+its own.
+
+* heap_word: a heap word live after one collection costs up to 4 x (1 + phi) words
+  at a later one, about 10.47. The young block stays up to four times what it holds
+  live, since it shrinks only once less than a quarter of it is in use
+  (erl_gc.c:2078-2093); a collection counts it whole beside the block it copies
+  into, a size step above the young block's use, garbage included
+  (erl_gc.c:1875-1905); and the size steps grow by phi, here the ratio of two of
+  ERTS's own heap sizes (`erlang:system_info(heap_sizes)`, erl_gc.c:262-271).
+* binary_byte: a byte of binaries live at a collection costs up to 4/3 x phi bytes,
+  about 2.16, since the binary heap grows by phi while what is live passes three
+  quarters of it (erl_gc.c:2915-2953), and a collection starts only once the
+  binaries made since pass it (erl_gc.h:131-134).
+* binary_min: the binary heap's least size, `min_bin_vheap_size` in bytes
+  (erl_vm.h:67), which a collection may count whatever is live.
+""".
+-spec memory_costs() -> #{bound := pos_integer(), heap_word := float(), binary_byte := float(),
+                          binary_min := pos_integer()}.
+memory_costs() ->
+    Word = erlang:system_info(wordsize),
+    Sizes = erlang:system_info(heap_sizes),
+    Phi = lists:nth(22, Sizes) / lists:nth(21, Sizes),
+    {min_bin_vheap_size, BinaryMin} = erlang:system_info(min_bin_vheap_size),
+    #{bound => ?ERX_MEDIA_VOLUME_BYTES, heap_word => 4 * (1 + Phi) * Word, binary_byte => 4 / 3 * Phi,
+      binary_min => BinaryMin * Word}.
 
 -doc false.
 init([]) ->
