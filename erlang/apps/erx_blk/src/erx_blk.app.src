@@ -10,7 +10,8 @@
 %% its pure core and erx_blk_write the one write path; erx_blk_service is the partition
 %% process, erx_blk_table and erx_blk_image its pure cores, and erx_blk_window a window of
 %% the block service; erx_blk_sd_card and erx_blk_sd_host are the SD host controller's pure
-%% cores and erx_blk_sd_regs its spaced register writes, and erx_blk_sd the SD card's device
+%% cores, erx_blk_sd_regs its spaced register writes, erx_blk_sd_probe its development
+%% board probe, and erx_blk_sd the SD card's device
 %% process (docs/design-storage.md, "The SD host controller"); erx_blk_usb is a USB
 %% mass-storage medium's transport (docs/design-usb.md, "The block transport"), and
 %% erx_blk_drive a drive grant (docs/design-drives.md, "A drive and its medium").
@@ -19,7 +20,8 @@
   {vsn, "1"},
   {modules, [erx_blk, erx_blk_drive, erx_blk_drive_facet, erx_blk_drive_proxy, erx_blk_usb,
              erx_blk_cache, erx_blk_image, erx_blk_request, erx_blk_sd, erx_blk_sd_card,
-             erx_blk_sd_host, erx_blk_sd_regs, erx_blk_service, erx_blk_sup, erx_blk_table,
+             erx_blk_sd_host, erx_blk_sd_probe, erx_blk_sd_regs, erx_blk_service, erx_blk_sup,
+             erx_blk_table,
              erx_blk_virtio, erx_blk_virtio_core, erx_blk_window, erx_blk_write]},
   {registered, [erx_blk, erx_blk_service, erx_blk_sup]},
   {applications, [kernel, stdlib, erx, erx_files]},

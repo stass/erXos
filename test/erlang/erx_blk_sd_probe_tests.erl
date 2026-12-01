@@ -1,0 +1,49 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% The board probe's decisions (erx_blk_sd_probe): the free range at the card's end, which
+%% must never reach into a partition, and the data timeout 0xE gives.
+-module(erx_blk_sd_probe_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+%% A master boot record with the given {Type, Start, Count} entries, the rest empty.
+mbr(Entries) ->
+    Rows = << <<0, 0:24, Type, 0:24, Start:32/little, Count:32/little>> || {Type, Start, Count} <- Entries >>,
+    <<0:(446 * 8), Rows/binary, 0:((64 - byte_size(Rows)) * 8), 16#55, 16#AA>>.
+
+free_after_the_furthest_entry_test() ->
+    %% The extended partition (type 0x0F) ends last, though listed second.
+    Mbr = mbr([{16#0C, 8192, 4096}, {16#0F, 2048, 100000}]),
+    ?assertEqual({ok, #{first => 102048, sectors => 897952}},
+                 erx_blk_sd_probe:free_end(Mbr, 1000000)).
+
+empty_and_zero_length_entries_are_ignored_test() ->
+    Mbr = mbr([{0, 2048, 900000}, {16#0C, 2048, 0}, {16#83, 2048, 1000}]),
+    ?assertEqual({ok, #{first => 3048, sectors => 996952}},
+                 erx_blk_sd_probe:free_end(Mbr, 1000000)).
+
+a_table_reaching_the_end_leaves_nothing_test() ->
+    ?assertEqual({error, none_free}, erx_blk_sd_probe:free_end(mbr([{16#0F, 2048, 997952}]), 1000000)).
+
+an_entry_past_the_end_is_refused_test() ->
+    ?assertEqual({error, {past_end, 1000001}},
+                 erx_blk_sd_probe:free_end(mbr([{16#0F, 2048, 997953}]), 1000000)).
+
+no_entry_is_not_a_free_card_test() ->
+    ?assertEqual({error, no_partitions}, erx_blk_sd_probe:free_end(mbr([]), 1000000)).
+
+no_signature_test() ->
+    <<Head:510/binary, _:16>> = mbr([{16#0C, 2048, 4096}]),
+    ?assertEqual({error, no_signature}, erx_blk_sd_probe:free_end(<<Head/binary, 0, 0>>, 1000000)),
+    ?assertEqual({error, no_signature}, erx_blk_sd_probe:free_end(<<1, 2, 3>>, 1000000)).
+
+data_timeout_test() ->
+    %% 2^27 periods: at 1 MHz 134.217 s; at 50 MHz 2.684 s; a field of 0 gives nothing.
+    ?assertEqual({ok, #{clock_khz => 1000, timeout_us => 134217728}},
+                 erx_blk_sd_probe:data_timeout(#{timeout_clk => 1, timeout_clk_unit => 1})),
+    ?assertEqual({ok, #{clock_khz => 50000, timeout_us => 2684354}},
+                 erx_blk_sd_probe:data_timeout(#{timeout_clk => 50, timeout_clk_unit => 1})),
+    ?assertEqual({ok, #{clock_khz => 50, timeout_us => 2684354560}},
+                 erx_blk_sd_probe:data_timeout(#{timeout_clk => 50, timeout_clk_unit => 0})),
+    ?assertEqual({error, no_timeout_clock},
+                 erx_blk_sd_probe:data_timeout(#{timeout_clk => 0, timeout_clk_unit => 1})).

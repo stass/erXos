@@ -23,7 +23,7 @@ class ErxBlkSdTest < Minitest::Test
              test/erlang/erx_blk_sd_host_tests.erl test/erlang/stand_in/erx_device.erl
              test/erlang/erx_blk_sd_issue_tests.erl test/erlang/stand_in/erx_irq_line.erl
              test/erlang/erx_blk_sd_start_tests.erl test/erlang/erx_blk_sd_events_tests.erl
-             test/erlang/erx_blk_sd_read_tests.erl].freeze
+             test/erlang/erx_blk_sd_read_tests.erl test/erlang/erx_blk_sd_probe_tests.erl].freeze
   # init/1 logs through erx_log, whose NIF the host lacks; the read test needs init/1's state.
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   CARD = 'erlang/apps/erx_blk/src/erx_blk_sd_card.erl'
@@ -31,10 +31,17 @@ class ErxBlkSdTest < Minitest::Test
   WRITE = 'erlang/apps/erx_blk/src/erx_blk_write.erl'
   REGS = 'erlang/apps/erx_blk/src/erx_blk_sd_regs.erl'
   SD = 'erlang/apps/erx_blk/src/erx_blk_sd.erl'
+  PROBE = 'erlang/apps/erx_blk/src/erx_blk_sd_probe.erl'
 
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
-  FAULTS = [
+FAULTS = [
+    # The board probe's free range: the first entry's end in place of the furthest one's,
+    # which would put the range inside the extended partition.
+    Fault.new(name: 'free range after the first entry', source: PROBE,
+              from: 'after_last(lists:max([Start + Count || {Start, Count} <- Used]), Sectors)',
+              to: 'after_last(hd([Start + Count || {Start, Count} <- Used]), Sectors)',
+              cases: 'erx_blk_sd_probe_tests'),
     Fault.new(name: 'CMD8 timeout refused', source: CARD,
               from: "    cmd8_answer(S, timeout);\n", to: "    refuse(S, timeout);\n",
               cases: 'erx_blk_sd_card_tests'),

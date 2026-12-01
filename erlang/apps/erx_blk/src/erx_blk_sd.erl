@@ -110,6 +110,8 @@ init(Spec) ->
             #{addressing := Addressing, sectors := Sectors, cache := Cache} = State#state.card,
             log("SD card, ~s capacity, ~b sectors, 4-bit bus at ~b Hz, cache ~s",
                 [capacity_name(Addressing), Sectors, State#state.clock, Cache]),
+            ok = probe(fun() -> erx_blk_sd_probe:registers(State#state.dev, started) end),
+            ok = probe(fun() -> _ = spawn(erx_blk_sd_probe, after_start, []), ok end),
             {ok, State};
         {error, Reason} ->
             log("the SD card is not driven: ~0P", [Reason, ?DEPTH]),
@@ -134,7 +136,8 @@ start(Spec) ->
     maybe
         {ok, Max} ?= erx_step:step(dma_memory, limit(Spec)),
         {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
-        {ok, Irq} ?= erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
+        ok = probe(fun() -> erx_blk_sd_probe:registers(Dev, firmware) end),
+        {ok, Irq} ?=erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         ok ?= erx_step:step(signalling, erx_blk_sd_host:signalling(erx_device:read(Dev, control2))),
         ok = dat0(Dev),
         Start = #state{dev = Dev, regs = erx_blk_sd_regs:new(Dev), irq = Irq, max_sectors = Max},
@@ -154,6 +157,14 @@ start(Spec) ->
 %% arguments give as `-erx_blk sd_cache true`; anything else leaves the cache off.
 cache_option() ->
     application:get_env(erx_blk, sd_cache, false) =:= true.
+
+%% The board probe's read-only steps (erx_blk_sd_probe), run only when erx_blk's sd_probe
+%% setting, which no checked-in manifest gives, turns it on.
+probe(Step) ->
+    case erx_blk_sd_probe:enabled() of
+        true -> Step();
+        false -> ok
+    end.
 
 %% A card still programming holds DAT0 low, and the CMD0 ahead would end its programming;
 %% past 1 s the start goes on and says so.

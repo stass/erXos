@@ -320,6 +320,14 @@
           </fields>
         </register>
         <register>
+          <name>CAPABILITIES1</name><ownedByNif>false</ownedByNif>
+          <description>The high word of the capabilities register (HC 2.2.26, p.103-110), which only the board probe reads, whole</description>
+          <addressOffset>0x44</addressOffset><access>read-only</access>
+          <fields>
+            <field><name>VALUE</name><bitOffset>0</bitOffset><bitWidth>32</bitWidth></field>
+          </fields>
+        </register>
+        <register>
           <name>ADMA_ADDRESS</name><ownedByNif>true</ownedByNif>
           <description>SDHCI_ADMA_ADDRESS_LO (sdhci.h:324): the ADMA2 descriptor table's address, low word (HC 2.2.31, p.116)</description>
           <addressOffset>0x58</addressOffset><access>read-write</access>
