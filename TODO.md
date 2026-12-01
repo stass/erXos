@@ -215,8 +215,7 @@ document's "residual risks accepted" paragraph.
   (`rc` and `ps` listed) fails. Open in the judge: a missing set-time command (rc's
   exit for a command it cannot find is unverified) counts as the machine's failure, not the host's;
   the inspect login reads `/proc/apps`, which the design names `/proc/svc`
-  (docs/design-app-trees.md); a `--leak` run is judged and exits like a plain one, so its report
-  neither names the seed nor says whether growth failed on `dashboard.ets_tables` [Medium]; a
+  (docs/design-app-trees.md); a
   login's Runner log and report stay in build/logs when Runner raises a plain Error or the soak
   is interrupted (a Runner whose log directory is the login's own temporary directory would
   remove them on every exit); the address pattern over-matches `::` runs and times and keeps

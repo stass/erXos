@@ -80,10 +80,18 @@ module Erx
     # host end time; an inspect's output bytes, a read-back's evidence, and a failed
     # login's error output and raw output, both already escaped.
     Login = Data.define(:round, :kind, :state, :exit, :ended, :output, :readback, :error, :raw)
-    # The parsed record: its target, its logins, and whether the driver ran every round
-    # and the closing round.
-    Record = Data.define(:target, :logins, :whole)
-    Report = Data.define(:answer, :checks, :notes)
+    # The parsed record: its target, its logins, whether the driver ran every round
+    # and the closing round, and the seeded fault its image carries, or nil.
+    Record = Data.define(:target, :logins, :whole, :seed)
+    # The seeded faults a record may name, each with the series whose growth the judge
+    # must fail on it (docs/design-platforms.md, "The soak's own tests"): the leaking
+    # fixture keeps an ETS table of the dashboard's for every answer.
+    SEEDS = { 'leaking' => 'dashboard.ets_tables' }.freeze
+    # A seeded soak's result: :caught when the growth rule failed on the seed's series,
+    # whatever else failed, and :missed otherwise, with the rule's evidence.
+    Seed = Data.define(:name, :series, :status, :evidence)
+    # The answer, the checks and notes, and the Seed of a seeded record, or nil.
+    Report = Data.define(:answer, :checks, :notes, :seed)
 
     MISSING = StatusFile.new(fields: {}.freeze, gap: 'missing')
     UNREADABLE = 'unreadable'
@@ -96,7 +104,15 @@ module Erx
       checks = [login_check(record.logins), *round_checks(inspects), data_check(record.logins),
                 quotes_check(console, target: record.target), growth_check(inspects)]
       notes = [*attribution(console, record.logins), *partial_notes(inspects), *unreported_notes(inspects)]
-      Report.new(answer: answer(checks, whole: record.whole), checks: checks.freeze, notes: notes.freeze)
+      Report.new(answer: answer(checks, whole: record.whole), checks: checks.freeze, notes: notes.freeze,
+                 seed: record.seed && seed_of(record.seed, inspects))
+    end
+
+    # The exit status of a soak's tool: 0 for a seeded soak whose seed was caught and for
+    # a plain soak that passed, 1 otherwise.
+    def exit_status(report)
+      caught = report.seed ? report.seed.status == :caught : report.answer == :passed
+      caught ? 0 : 1
     end
 
     # The report as text, one line per check and note and the answer last.
@@ -105,7 +121,8 @@ module Erx
         where = check.round ? " (round #{check.round} at #{check.at})" : ''
         "check #{check.name}: #{check.status}#{where}#{check.evidence ? ": #{check.evidence}" : ''}"
       end
-      [*lines, *report.notes.map { |note| "note: #{note}" }, "answer: #{report.answer}"].join("\n") << "\n"
+      seed = report.seed && "seed #{report.seed.name}: #{report.seed.status}: #{report.seed.series}#{report.seed.evidence && ": #{report.seed.evidence}"}"
+      [*lines, *report.notes.map { |note| "note: #{note}" }, *seed, "answer: #{report.answer}"].join("\n") << "\n"
     end
 
     # The answer: failed when a check failed, passed only when every check passed and the
@@ -128,7 +145,10 @@ module Erx
       end
       finish = files['end.json'] && json_object(files['end.json'], name: 'end.json')
       whole = !finish.nil? && finish['closing'] == true && finish['stop'].nil?
-      Record.new(target: meta['target'], logins: logins.freeze, whole: whole)
+      seed = meta['seed']
+      raise Refused, "record.json: seed is not one of #{SEEDS.keys.join(', ')}" unless seed.nil? || SEEDS.key?(seed)
+
+      Record.new(target: meta['target'], logins: logins.freeze, whole: whole, seed: seed)
     end
 
     def json_object(text, name:)
@@ -431,6 +451,15 @@ module Erx
       return growth_check_of(unknown("#{unjudged[0]}: #{unjudged[2]}")) if unjudged
 
       passed('growth')
+    end
+
+    # The Seed of a record seeded with name: the growth rule over its series alone, so a
+    # series that failed before it in the growth check's order cannot hide it.
+    def seed_of(name, inspects)
+      series_name = SEEDS.fetch(name)
+      figures = series(inspects).to_h.fetch(series_name)
+      verdict, evidence = inspects.size < MIN_ROUNDS ? [:unknown, "#{inspects.size} rounds"] : grown(figures, memory: false)
+      Seed.new(name: name, series: series_name, status: verdict == :failed ? :caught : :missed, evidence: evidence && escape(evidence))
     end
 
     def growth_check_of(finding) = Check.new(name: 'growth', status: finding.status, round: nil, at: nil, evidence: escape(finding.evidence))

@@ -91,11 +91,11 @@ class SoakTest < Minitest::Test
   end
 
   # Runs a soak of length seconds, 10 s slots, against a machine whose figures are given, and judges it.
-  def soak(length: 1200, console: quotes_console, &figures)
+  def soak(length: 1200, console: quotes_console, seed: nil, &figures)
     Dir.mktmpdir('soak-test') do |work|
       clock = Clock.new(START)
       record = Soak::Record.new(directory: File.join(work, 'run'))
-      record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: length)
+      record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: length, seed: seed)
       Soak::Rounds.new(record: record, login: Machine.new(clock, &figures), clock: clock, slot: 10, length: length).call
       log = File.join(work, 'console')
       File.binwrite(log, console)
@@ -114,7 +114,7 @@ class SoakTest < Minitest::Test
                      error: nil, raw: nil).with(**fields)
   end
 
-  def record(logins) = Judge::Record.new(target: 'qemu', logins: logins, whole: false)
+  def record(logins) = Judge::Record.new(target: 'qemu', logins: logins, whole: false, seed: nil)
 
   # Plants a seeded fault: method of the judge answers by replacement for the block.
   def seeded(method, replacement)
@@ -195,6 +195,27 @@ class SoakTest < Minitest::Test
     Soak.check_length(Soak::MAX_LENGTH, slot: 60)
     refused = assert_raises(Erx::Error) { Soak.qemu(root: '/nonexistent', run: 'x', length: Erx::Runner::MAX_DEADLINE, kiosk: nil, runner: nil) }
     assert_match(/at most/, refused.message)
+  end
+
+  # A seeded soak answers whether its seed was caught: the leaking fixture's soak must
+  # fail the growth rule on dashboard.ets_tables, whatever else grew, and its exit says so.
+  def test_a_leaking_seed_is_caught_only_by_growth_on_its_series
+    leak = soak(seed: 'leaking') { |round| { ets: 10 + round, free: "#{1500 - round}M" } }
+    assert_equal [:failed, :caught], [leak.answer, leak.seed.status], Judge.text(leak)
+    assert_match(/\Aseed leaking: caught: dashboard\.ets_tables: median /, Judge.text(leak).lines[-2])
+    assert_equal 0, Judge.exit_status(leak)
+    steady = soak(seed: 'leaking')
+    assert_equal [:passed, :missed], [steady.answer, steady.seed.status]
+    assert_equal 1, Judge.exit_status(steady)
+    plain = soak
+    assert_nil plain.seed
+    assert_equal 0, Judge.exit_status(plain)
+  end
+
+  def test_a_record_naming_an_unknown_seed_is_refused
+    files = { 'record.json' => JSON.generate('target' => 'qemu', 'seed' => 'other'), 'logins.jsonl' => '' }
+    error = assert_raises(Judge::Refused) { Judge.parse(files) }
+    assert_match(/record\.json: seed is not one of leaking/, error.message)
   end
 
   def test_a_series_that_settles_after_warm_up_passes_unless_warm_up_is_judged

@@ -1171,7 +1171,7 @@ module Erx
       console ||= kept if File.file?(kept)
       report = Soak.judge_directory(directory, console: console)
       $stdout.write(SoakJudge.text(report))
-      report.answer == :passed ? 0 : 1
+      SoakJudge.exit_status(report)
     end
 
     def self.soak_qemu(run:, length:, build:, leak:)
@@ -1182,7 +1182,7 @@ module Erx
       $stdout.write(SoakJudge.text(report))
       $stdout.puts("harness: #{harness}") if harness
       $stdout.puts("record: build/#{Soak::DIRECTORY}/#{run}")
-      report.answer == :passed ? 0 : 1
+      SoakJudge.exit_status(report)
     end
 
     # One boot of the built kernel image, its serial output in a log: under HVF
