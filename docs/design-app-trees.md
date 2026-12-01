@@ -580,7 +580,7 @@ The plan is the one source of the fact: the provider rule reads the
 same plan ([Providing](#providing)), so a session's start and its
 admission as a provider never disagree, and a package's declaration
 reaches its session before its ready report, though the app's record
-comes only after the ready answer
+comes only after its ready report
 ([design-packaging.md](design-packaging.md#an-apps-session)).
 
 The app's processes set what the tree shows with `set_status/1`,
@@ -840,7 +840,7 @@ its own, landing with it.
 | Event | What follows |
 | --- | --- |
 | an app's session starts, kept by its row or by `onestart` | `erx_svc` before the ready report; the report provides `svc`; the domain service grants each live session that holds `start`; `/svc/NAME` appears in each as its installation is acknowledged |
-| a session starts | one `/svc` entry at its start; at its ready report its facet rows' grants and, for a template that holds `start`, a record for each app provider, so it sees every tree it is granted |
+| a session starts | one `/svc` entry at its start; at its agent report ([design-startup.md](design-startup.md#the-agent-report)) its facet rows' grants and, for a template that holds `start`, a record for each app provider, so it sees every tree it is granted |
 | the app restarts | its session ends, and with it `erx_svc` and every facet it minted; registries drop `{svc, NAME}`, so `/svc/NAME` answers `enoent`, and a descriptor open on the old grant answers `eio` (F10); the row's next session provides and is granted anew. No old grant reaches the new session, since a facet is a process of the session that minted it |
 | a configured domain that serves a tree restarts | its facets end with its incarnation, so `/svc/NAME` answers `enoent` and an open descriptor `eio`; the next incarnation's grants are installed and the directory is back ([design-system.md](design-system.md#facets-a-configured-domain-serves)) |
 | `service NAME stop` of a row | the session ends, as above, and no successor provides |

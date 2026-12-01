@@ -1751,7 +1751,7 @@ decides the mark is then the one that keeps a display from programs
 ([design-files.md](design-files.md#narrowing-for-a-program)): every
 facet a domain's registry holds carries its service's interface number,
 which the domain service sets and no server's reply does, from the
-manifest's row for a facet of the ready answer or of an installation,
+manifest's row for a facet of the facets answer or of an installation,
 and from the live grant record of its source for a facet
 `erx_domain:grant/4` installs. `erx_facets:table/1`, and
 `erx_facets:program_table/1` with it, gives every entry whose facet the
@@ -1791,7 +1791,7 @@ that reaches every grantee's runtime and that no server, name or mount
 can change. An interface of its own costs one declaration in
 `abi/services`, whose row says `links none`, and no field, message or
 table: the interface number already travels with every facet, in the
-ready answer's map and in each installation.
+facets answer's map and in each installation.
 
 The tree is one grant over many volumes, so the media tree keeps apart
 what the namespace's own `exdev` rule cannot see: a rename or a link

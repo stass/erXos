@@ -474,15 +474,18 @@ below one supervisor (`erx_pcie_sup`): the **enumerator**
 serves `pcie`, and the **mint** of the `pcie` facet
 (`erx_pcie_facet`), which grants it to the system domain alone and
 whose facets forward each well-formed request to the enumerator by its
-registered name. They are two because each must be up at a different
-moment of the boot. The mint must be named before init's ready report
-([Facets](#facets)), so the boot script starts it; the enumerator needs
-the `pci_bus` facet the ready answer brings, so the domain row's
-`-eval ok=erx_pcie_sup:start_enumerator()` starts it, after the answer.
-And the enumerator is blocked in its `report` call while the system
-domain mints its `pcie` grant, which the device service awaits before it
-answers, so a mint request the enumerator had to answer would never be
-answered. Its decisions are pure modules:
+registered name. Both start from the boot script, the mint first, so
+that it is named before init's ready report ([Facets](#facets)). The
+enumerator's start returns at once, and its first step after it calls
+`targets` on the `pci_bus` facet, which the domain holds from the facets
+answer, before any application after `kernel` started
+([design-startup.md](design-startup.md#the-agent-report)); so no start
+of the domain waits on a bridge, and the ready report, which makes the
+domain the server of its `pcie` grant, never waits on the walk. They are
+two processes because the enumerator is blocked in its `report` call
+while the system domain mints its `pcie` grant, which the device service
+awaits before it answers, so a mint request the enumerator had to answer
+would never be answered. Its decisions are pure modules:
 
 | Module | Pure function |
 | --- | --- |
@@ -504,7 +507,7 @@ targets again. No process is restarted in place: the domain's restart
 is the recovery. So no mint outlives its enumerator, and a `pcie`
 facet, which ends with its mint, never stands in front of an
 enumerator of another incarnation. A request that reaches a facet
-before the `-eval` has started the enumerator is refused
+before the enumerator has registered its name is refused
 `{error, unavailable}`; the device service sends none then, since it
 calls `pcie` only after answering the enumerator's report.
 
@@ -1374,9 +1377,10 @@ request at its 1 s deadline per 10 s period
 ([design-board-sensors.md](design-board-sensors.md#concurrency-and-failure)).
 
 The directions follow from when each party can hold its facet. A facet
-of a system-domain service reaches a grantee with its ready answer, before
-`-run` starts its programs; a facet a configured domain serves is
-installed whenever both parties are up
+of a system-domain service reaches a grantee with its facets answer,
+before any of its applications after `kernel` starts; a facet a
+configured domain serves is installed once its server is ready and its
+grantee has reported its connection agent
 ([design-system.md](design-system.md#facets-a-configured-domain-serves)).
 So the PCIe domain and every holder call the system domain, and each has
 its facet when its enumerator or driver starts; the system domain calls
@@ -1649,7 +1653,7 @@ domain pcie
   release @artifact.pcie
   restarts 5
   restart_period_s 600
-  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -eval ok=erx_pcie_sup:start_enumerator()"
+  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx"
 ```
 
 * **`max_frame`** 131,072 holds the widest answer the domain takes,

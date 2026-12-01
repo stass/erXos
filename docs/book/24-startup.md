@@ -13,7 +13,8 @@
 > `reboot` and `halt`; seeding from the Pi 4's hardware random
 > generator; reproducible images.
 > **Designed:** a typed login at the console; the manifest's partial
-> boot; a watchdog pet that waits on the services' answers; the
+> boot; a domain's authority delivered before its applications start,
+> and no start that waits on a device; a watchdog pet that waits on the services' answers; the
 > ordered end's deadline, the vault's quiesce and the storage services'
 > freeze (the media service's freeze is built);
 > the reset count and the rescue configuration; the trial request; a
@@ -403,6 +404,21 @@ the process in the system domain that stands for it
 does not report within its **boot timeout**, 60 seconds unless the
 manifest sets another, is stopped. All of this is built
 (`erlang/apps/erx_domain/src/erx_domain_srv.erl`).
+
+The design orders a domain's start so that the boot timeout measures
+software alone. Everything the manifest fixes reaches the domain before
+its first application after `kernel` starts: its devices at the build,
+and its facets in the answer to its connection agent, which reports as
+soon as the domain's connection to the system domain is up
+([chapter 10](10-domains.md#1082-creating-a-domain)). No start waits on
+a device: a driver brings its device up after its start, a file
+server's grant exists before its volume is mounted and holds requests
+until it is, and the start table gives its first read of `start.conf`
+ten seconds before it starts each row at its published default. A slow
+disk then delays the first read of `/data`, never a domain's ready
+report, and a missing answer to the agent ends in the boot timeout, not
+in a domain running without its authority
+([design-startup.md](../design-startup.md)). This is designed.
 
 ### 24.3.3 Restarts, and a row held
 

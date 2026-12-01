@@ -447,8 +447,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   frame; every other case passes. It passed before `erx_code_agent` landed, so the likely
   cause, not yet confirmed, is a frame the code agent's start puts on the system
   connection before the burst, which `party_open`/`party_burst_index` do not expect. Find
-  the first frame after the ready report, and teach the party the code agent's frames
-  and the ready report's answer.
+  the first frame after the ready report, and teach the party the code agent's frames,
+  the connection agent's report and its facets answer, which a domain waits for before any
+  application after `kernel` starts ([design-startup.md](design-startup.md#the-agent-report)).
 * [Medium] domain library, `test/guest/native_domain` (`hook_step`): the hooked failure
   refuses a step before it is applied or after it completed, never between a step's two
   calls (a bell's create and bind, a group's create and configure), so a handle noted

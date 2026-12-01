@@ -697,16 +697,15 @@ not give the device. `eio` is a pin that differs after the write.
   answers `ok`. This is the whole recovery contract between a driver
   and the pin driver, in one domain or across two, and it needs no
   message from the pin driver: the failed answer is the notice.
-* **Across domains the first select waits for the grant.** A `pins`
+* **Across domains the grant comes first.** A `pins`
   grant, like every grant of a service the system domain serves,
-  reaches its domain in the answer to the domain's ready report, after
-  the domain's release has booted
-  ([design-system.md](design-system.md#facets-a-configured-domain-serves)).
-  So a driver that selects through a grant does not start its hardware
-  as its application starts. That part is started by the row's `-eval`
-  once init holds the ready answer's facets, as the Bluetooth domain
-  starts its stack and the PCIe domain its enumerator
-  ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)).
+  reaches its domain in the facets answer, before any application after
+  `kernel` starts
+  ([design-startup.md](design-startup.md#the-agent-report)).
+  So a driver that selects through a grant holds it at its start, and
+  makes its first select as the first step of its bring-up, after its
+  start, as it brings up every device
+  ([design-recovery.md](design-recovery.md#restarts-are-paced)).
   Until its first select answers `ok` the driver has not touched its
   device and serves no request for it. A grant that does not come,
   because the service names no living process, is logged by the domain

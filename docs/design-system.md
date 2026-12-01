@@ -781,7 +781,9 @@ domain library's records, keyed by the same id:
 	name       :: erx_ident:t(),
 	principal  :: erx_principal:number(),
 	pid        :: pid(),                 % the domain pid; exits with {domain_down, Id, Info}
-	state      :: built | running | ended,
+	state      :: built | running | reachable | ready | ended,
+	                                     % reachable from its agent report, ready
+	                                     % from its ready report (design-startup.md)
 	kind       :: ordinary | session | service | secret,
 	spec       :: erx_domain:spec(),     % release, runtime image, memory, grant, lanes,
 	                                     % crash area, facets, env, as create/1 received it
@@ -1217,8 +1219,8 @@ and the console connects the person's line to the session only on that
 answer, so a command typed at the first prompt, `ls /data` among them,
 meets the namespace the session will keep and never an I/O error left
 over from the boot. The guarantee is about the line, not the session:
-the session's tty and shell start as soon as its init's ready report is
-answered, and until the line is connected the console holds the tty's
+the session's tty and shell start as soon as its init has reported
+ready, and until the line is connected the console holds the tty's
 first output and the tty waits, as for any session not connected
 ([design-live.md](design-live.md#the-console)), so only the person's line
 is held. A session the menu
@@ -1239,9 +1241,9 @@ in place before anyone can connect to it.
   interface (`net`, `driver_control`, `web`) are not waited for: the mint
   core installs them when their server reports, as it does after a
   restart.
-* **The answer.** The mint core keeps its rule that a session's ready
+* **The answer.** The mint core keeps its rule that a session's facets
   answer reaches it before any grant is installed, so the session's
-  grants exist only from its ready report on. The service keeps the
+  grants exist only from its agent report on. The service keeps the
   start's caller from the start until it answers, as it keeps a
   create's; for a session it answers not at the ready report but at the
   first step of the mint core after it, the report's own included, at
@@ -1257,7 +1259,10 @@ in place before anyone can connect to it.
   does whenever its server is down, and the grant is installed when the
   server reports after a restart. A server that ends while the session
   waits settles its grant at once: the session does not wait for a
-  restart.
+  restart. A files grant installed with its root pending is installed:
+  the session takes the console at once, and a request on that mount
+  waits for the server's mount instead of answering I/O error
+  ([design-startup.md](design-startup.md#the-pending-root)).
 * **The system domain.** The system domain is a grantee of the same
   rule: its namespace is in place when each `files` grant to it, `data`
   among them, has settled. The domain service answers
@@ -1267,15 +1272,17 @@ in place before anyone can connect to it.
   holds; the system domain holds its grants from the boot on, so they
   are checked from the first request, and the wait is bounded as a
   session's is. The start table waits for that answer before its first
-  read of `start.conf` (step 5 of the boot), so on a boot whose storage
-  domain comes up on its first start and makes the grant within the mint
-  core's deadline the read finds the machine's settings before any row
-  starts. On one whose storage domain is down, ends before it reports
-  ready, or misses the deadline, the read fails and each row starts at
-  its published default, the `enable` the published card runs it with,
-  since the unread file may disable any of them; the start service reads
-  the file again until a read succeeds, and the table is then made from
-  it
+  read of `start.conf` (step 5 of the boot). The storage domain's mint
+  answers at once with a grant whose root is pending, so the system
+  domain's `data` grant is installed as soon as the storage domain is
+  ready and the read itself waits for the volume's mount
+  ([design-startup.md](design-startup.md#the-first-read-of-startconf)).
+  The start table gives that read 10 s: past them, and on a boot whose
+  storage domain is down or ends before it reports ready, where the read
+  fails, each row starts at its published default, the `enable` the
+  published card runs it with, since the unread file may disable any of
+  them. The read's own answer, when it comes, makes the table from the
+  file, and a read that failed is made again until one succeeds
   ([design-apps.md](design-apps.md#failure-handling-diagnostics-and-debuggability)).
 * **A display's row.** The start table starts a row that names a
   display only once that display's server has settled, by the same rule
@@ -1640,10 +1647,14 @@ with `send`, `link` and `exit`; and the domain service calls
 exports its init process with `send` and the domain's name with `spawn` to
 the system domain and to its spawner, both named in its boot information,
 so no frame either sends from the start is dropped as one to a name never
-exported; init then boots the domain's release and reports ready to the
-domain pid, which passes the report to the domain service, and the domain
-service answers with the facets the spec names
-([design-domains.md](design-domains.md#domain-lifecycle)).
+exported. Its connection agent reports itself to the domain pid once the
+system connection is up, which passes the report to the domain service,
+and the domain service answers with the facets answer, the facets the
+spec names and those of the system domain's services the domain is
+granted, which `kernel`'s start waits for; init then boots the rest of
+the domain's release and reports ready to the domain pid
+([design-domains.md](design-domains.md#domain-lifecycle),
+[design-startup.md](design-startup.md#the-agent-report)).
 `erx_domain:create/1` returns `{ok, Domain}` when the init process reports
 ready, or `{error, Reason}` when the runtime fails or the spec's boot
 timeout passes first, after which the domain service has stopped and
@@ -1748,9 +1759,9 @@ connection and to its child budgets. A connection carries no IPC gate: no
 flow of the design passes a capability between two domains. Each domain
 learns of its new connection, with the values of its share, in
 `connection_up` from the domain service, through its domain pid, in its
-control table on its connection to the system domain, once its init has
-reported ready, which its connection agent takes from that connection
-alone, maps, and answers with `connection_mapped`
+control table on its connection to the system domain, once its connection
+agent has reported itself, which takes it from that connection alone,
+maps it, and answers with `connection_mapped`
 ([design-domains.md](design-domains.md#introduction-and-connection-down)).
 The domain service records the connection under both domains.
 
@@ -2041,7 +2052,8 @@ no sender chooses ([design-domains.md](design-domains.md#the-peer)). The
 service acts only on the sender's own side of a connection: a
 `connection_mapped`, `connection_unmapped` or `connection_lost` reaches it
 only through `D`'s domain pid, which takes it only as `{erx_origin, D,
-Msg}` and passes on only those three shapes and init's ready report. The
+Msg}` and passes on only those three shapes, the agent's report of
+itself and init's ready report. The
 answer names a peer, and the domain service applies it only to the
 connection that joins `D` and that peer, in the state that expects it.
 A message of any other shape is dropped and counted by the domain pid,
@@ -2209,7 +2221,7 @@ path into it answers `enoent`, as `/svc/start` does for a session without
 
 **The right is the grant.** The manifest's facet rows say which session
 templates hold it. For each session of such a template, the domain
-service asks the tree's grant supervisor in the session's ready answer
+service asks the tree's grant supervisor in the session's facets answer
 for one `erx_fs` grant bound to the session's domain and ending with it
 ([Facets a configured domain serves](#facets-a-configured-domain-serves),
 "Facets of the system domain's services"). The records every
@@ -2355,7 +2367,7 @@ session's registry drops the ended facet, so `/svc/machine` answers
 any service tree whose grant has ended
 ([design-app-trees.md](design-app-trees.md#lifecycle)).
 The domain service mints a system domain service's grant for a session
-only in its ready answer and does not mint it again, so that session can
+only in its facets answer and does not mint it again, so that session can
 no longer end the machine; a fresh session, from a new login, gets a new
 grant. The system domain's own grant is kept by the tree's supervisor:
 one that ends is started again and mounted in place of the ended one,
@@ -2529,14 +2541,15 @@ providers are the report's until the domain ends, so a mint's end ends its
 domain, as a permanent application's does, and the restarted domain's
 report provides again. A server reports ready
 once its mints are named, and each of its services serves from the
-moment its protocol says: a storage mint runs its mount after the
-report and holds a mint request that comes first in its queue until
-the mount is done (`erx_fs_mint`), and for the PCIe protocol
+moment its protocol says: a files mint answers each request at once
+with a grant whose root is pending until the mint's mount answers
+(`erx_fs_mint`, [design-files.md](design-files.md#version-and-attach)),
+and for the PCIe protocol
 serving starts at the answer to the PCIe domain's report: its mint
 grants `pcie` at once, and its enumerator takes a request only once the
 device service has answered that report
-([design-pcie.md](design-pcie.md#processes)). The ready-report gate authenticates the reporting domain and its
-connection agent ([Creating a domain](#creating-a-domain)), but the
+([design-pcie.md](design-pcie.md#processes)). The domain pid authenticates the reporting domain, and at the
+agent's report its connection agent ([Creating a domain](#creating-a-domain)), but the
 `provides` map is the server's own words and is untrusted. The domain
 service takes from it only what the manifest and the reporting
 incarnation vouch for:
@@ -2596,9 +2609,11 @@ does not start rather than mint by guess. A server reads it when it
 starts its mints, and starts a mint only for a service it declares:
 the storage domain starts the mint of each of its trees,
 `data`, `packages`, `home` and the development state trees `bt_state`
-and `ssh_state`, only where its row declares that tree as
-a `files` service and the volume it lies on is present, while
-`storage_ctl`, `system` and `login_keys` keep their own starts. The
+and `ssh_state`, and of `system` and `login_keys`, wherever its row
+declares that tree as a `files` service, whether or not the volume it
+lies on is present, which is its mount's outcome
+([design-startup.md](design-startup.md#the-pending-root)), while
+`storage_ctl` keeps its own start. The
 system domain's namespace reads it too: `erx_ns:mount_own/2` takes the
 interface of each tree the domain serves itself from it, and refuses a
 tree it does not declare
@@ -2660,13 +2675,16 @@ a session's line the two are the same name, the service's; a grant of
 drive's grant the service `drive` and the installed name `{drive, N}`,
 so the several grants one mint serves are separate records. The
 grant's **pair** is the current ready incarnation of its server, if that
-incarnation provides the record's service, and the current ready incarnation of its
-grantee; the system domain, id 4, is always ready. The record follows the
+incarnation provides the record's service, and the current **reachable**
+incarnation of its grantee, one whose connection agent has reported itself
+and been sent its facets answer, whether or not its applications have
+started ([design-startup.md](design-startup.md#a-grantee-from-its-agent-report));
+the system domain, id 4, is always ready and reachable. The record follows the
 pair, so each operation is bound to both incarnations by construction:
 
 | State | Meaning |
 | --- | --- |
-| `idle` | the grant has no pair: its server or its grantee is not ready, or the server provided no mint for the name |
+| `idle` | the grant has no pair: its server is not ready, its grantee is not reachable, or the server provided no mint for the name |
 | `introducing` | the domain service is introducing the grantee to the server ([Creating a domain](#creating-a-domain)); skipped when the grantee is the system domain, which every domain is connected to |
 | `minting` | the mint has been asked for a facet bound to the grantee, and its reply is awaited |
 | `installing` | the facet has been sent to the grantee's registry, its pid and, for a files service, the rights of the grant's facet row, and its acknowledgement is awaited |
@@ -2686,7 +2704,7 @@ the display's session again, and no other grant ever carries it
 
 The record moves on these events, and on nothing else:
 
-* **a session's ready report**, which adds a record for each of its
+* **a session's agent report**, which adds a record for each of its
   template's grants, keyed by the session's id, so two sessions of a
   template never share one, and the records of the app trees it is
   granted ([design-app-trees.md](design-app-trees.md#granting)); or
@@ -2698,8 +2716,9 @@ The record moves on these events, and on nothing else:
   state as below. A session is never restarted, so only its
   server's restart makes its grants anew; a failed one stays failed for
   the session's life.
-* **a ready report** of a configured domain, with its accepted providers,
-  or **its end**. After either, every grant whose pair changed leaves its
+* **an agent report** of a configured domain, which makes it a grantee,
+  **its ready report**, with its accepted providers, which makes it a
+  server, or **its end**. After each, every grant whose pair changed leaves its
   state: a pending operation is cancelled, its deadline disarmed, and, if
   the grant has a new pair, a new operation starts in `introducing`, or in
   `minting` for the system domain as grantee. A grant whose pair did not
@@ -2783,9 +2802,10 @@ pid, a facet of the server's ended incarnation, is dead already. Nothing
 uninstalls a facet: its revocation is its exit, which the registry sees.
 The manifest check refuses a configured grant whose name is also a facet
 the grantee's spec takes from the system domain, so an installation never
-replaces a facet of the ready answer; that answer reaches the grantee
-first, since the domain service sends it as it takes the grantee's ready
-report, which every operation for that grantee follows. The ready answer
+replaces a facet of the facets answer; that answer reaches the grantee
+first, since the domain service sends it as it takes the grantee's agent
+report, before it tells the mint core of that report, which every
+operation for that grantee follows. The facets answer
 also names the facets of configured domains the manifest grants the
 grantee, its row's grants or its session template's, and no other
 domain's, each with its service's interface number (`abi/services`), so
@@ -2796,11 +2816,11 @@ a domain mounts a files facet only where the manifest grants
 it one ([design-files.md](design-files.md#building-binding-and-mounting),
 "A facet's mount"), and the domain's agent keeps the names and their
 interfaces for `erx:granted/0`, which answers the names, and
-`erx:granted/1`, which answers those of one interface. The ready
+`erx:granted/1`, which answers those of one interface. The facets
 answer's own facets, of the system domain's services, come each with
 its service's interface number too, and the console stopgap's facet with
 the console interface's, so every facet the registry holds
-carries the interface the manifest gives it, from the ready answer, an
+carries the interface the manifest gives it, from the facets answer, an
 installation or a `grant/4`, and none from a server
 ([design-files.md](design-files.md#narrowing-for-a-program)). The system domain, which holds the manifest, takes its
 own names from it. Until its grant is installed, and while its server
@@ -2836,15 +2856,17 @@ is at most one such facet per pair, since a pair runs one operation.
 a configured domain or a session template a service the system domain
 serves. No mint is involved: each such service names the process behind
 it with `erx_facet:serve(Name, Pid)` as it starts, in the system domain's
-own table, and when a configured domain or a session reports ready, the
-domain service starts a facet in front of that process for each such row
+own table, and when a configured domain's or a session's connection
+agent reports itself, the domain service starts a facet in front of that
+process for each such row
 granted to the domain's row or the session's template, bound to the
 domain and within the row's limits, with the scope the service's own
 pure function gives for the grantee where the service has scopes, as
 `inspect` does ([design-live.md](design-live.md#the-inspect-service)),
-and sends it in the ready answer with any other facet the domain gets
+and sends it in the facets answer with any other facet the domain gets
 there. So these facets reach every incarnation and every session with
-its ready answer, before any installation, and end with it, or with the
+its facets answer, before any installation and before any of its
+applications after `kernel` starts, and end with it, or with the
 process behind them. For a service of an interface `abi/services` declares
 `served_as tree` (`files`, `svc` and `line`; `windows` is left out because
 property 18 makes a configured domain, never the system domain, the server of
@@ -3261,8 +3283,11 @@ shell.
 
 #### Waiting for a grant
 
-Grants arrive after the ready answer, so three kinds of process wait on
-them. A domain's own code waits for a facet to reach its registry: root's
+The facets answer, which carries the system domain's facets, is
+installed before any application after `kernel` starts, so nothing waits
+for it ([design-startup.md](design-startup.md#the-agent-report)). A
+configured grant arrives once its server is ready, whenever that is, so
+three kinds of process wait on one. A domain's own code waits for a facet to reach its registry: root's
 session's SSH daemon for its `net` and `data` facets
 ([design-ssh.md](design-ssh.md#stages)), a display for each input tree
 and again after each re-grant
@@ -3282,7 +3307,7 @@ looked, and each kind of fact has one place where its waiters live.
 
 | Wait | Facts it reads | Held and answered by | A waiter waits at most |
 | --- | --- | --- | --- |
-| registry wait | the domain's facet registry and the ready answer's granted names | the domain's connection agent, the one writer of both | its own deadline |
+| registry wait | the domain's facet registry and the facets answer's granted names | the domain's connection agent, the one writer of both | its own deadline |
 | settlement wait | the mint core's grants and the starting rows | the domain service | the mint core's deadline and the server row's boot timeout |
 | rows held at boot | the catalogue's `answered`, the PCIe rows' ends and the `pcie` server's settlement | the device service decides; the domain service holds the rows and keeps the fallback | the PCIe row's boot timeout and 30 s more, or its end |
 
@@ -3322,9 +3347,9 @@ which `erx_facets:generation/0` reads.
   answer with `gen_server:check_response/2` and reads again.
 
 No installation is missed. Everything a waiter decides on that the
-agent writes, the facets and the ready answer's granted names, which
+agent writes, the facets and the facets answer's granted names, which
 `erx:granted/0,1` read, changes only in an installation, and every
-installation raises the generation. The ready answer is one
+installation raises the generation. The facets answer is one
 installation: the agent writes its granted names and then its facets,
 and raises the generation even when it installs no facet. So a waiter
 reads in one order: the generation, then the granted names if it uses
@@ -3335,9 +3360,9 @@ request at once; at worst the waiter reads again and finds what it
 already saw. Both orders are needed. The agent writes the names before
 the installation raises the generation, so a generation past the
 waiter's means the names are in place; the waiter reads the generation
-first, so names it read from before the ready answer come with a
+first, so names it read from before the facets answer come with a
 generation from before it, which the installation then answers. A
-waiter that read the names first could pair names from before the ready
+waiter that read the names first could pair names from before the facets
 answer with a generation from after it, and wait for an installation
 that never comes.
 
@@ -3526,8 +3551,8 @@ fail its case.
 | same | `grant/1`, the raw `{'$gen_call', From, {grant, Facets}}` and one whose `From` names no pid, from a process of the system domain's runtime that is not the installer, are answered `badarg` and install nothing, before any process is the installer and while one is; a second `become_installer/0` is refused, while the installer lives and after it has ended | the agent's check of its caller removed: the other process's facet is installed |
 | `erx_facets` cases in the same suite | `await(Name, Old, T)` is not answered while the registry holds `Old`, and is answered with the successor's facet | the facet compared by presence alone: `await` answers with `Old` |
 | same | `await(Name, none, 50)` answers `timeout`, and an installation after it leaves nothing in the caller's mailbox | the reply taken with a plain `receive` after a timer instead of `gen_server:receive_response/2`: the late `ok` lands in the mailbox |
-| same | `{erx, granted}` holds the ready answer's names when its installation wakes a waiter | the names written after the installation: the woken waiter reads none and waits on |
-| same | a ready answer that installs no facet still raises the generation | the generation raised only by a non-empty installation: a waiter on the names alone is never woken |
+| same | `{erx, granted}` holds the facets answer's names when its installation wakes a waiter | the names written after the installation: the woken waiter reads none and waits on |
+| same | a facets answer that installs no facet still raises the generation | the generation raised only by a non-empty installation: a waiter on the names alone is never woken |
 | `erx_domain_mints_tests` | `settled/3` answers each query as `in_place/3`, `server_settled/3` and `system_grant/4` decide, and a `{grant, Name, Id}` for an `Id` the core has not heard of is `{error, ended}` once the server row is not starting | the `{grant, Name, Id}` query matched by name alone: a predecessor's facet answers it; an unheard `Id` answered `wait` with the row not starting: the asker waits for good |
 | `erx_domain_mints_srv_tests` | three askers, one of each query, are each answered at the step that settles their own query; the system domain's installation is acknowledged only after the agent's answer | every asker answered when any query settles: the `{grant, ...}` asker is answered before its incarnation's installation |
 | same | a `{server, Name}` asker is answered at its row's end, before the row's restart starts | the list evaluated after the successor starts: the asker waits through the successor's boot |
@@ -3540,7 +3565,7 @@ fail its case.
 | `erx_devices_pci_tests` | a restarted PCIe process releases at its start when the library's `answered` names an incarnation, and otherwise not until one of the three events, with the restart before the intake, between the intake and the answer, and after the answer | the restart releasing at once: with no report taken, the held rows start and are given nothing |
 | `dom_core_test` | a function a report confirmed `ready` is given before any report is answered, and a function no report confirmed is not | the give requiring `answered`: the confirmed function is not given, against what design-pcie states |
 | `erx_input_follower_tests` | a tree is followed at the installation of its facet, and again at its server's re-grant, whether the old facet's `'DOWN'` comes before or after the new installation | the follower's `Seen` dropped: the dead facet is followed again at every installation of another name |
-| same | the ready answer and the input facet installed between the follower's read of the generation and of the names, and again between the names and the facets: the tree is followed | the names read before the generation: the follower waits for an installation that never comes |
+| same | the facets answer and the input facet installed between the follower's read of the generation and of the names, and again between the names and the facets: the tree is followed | the names read before the generation: the follower waits for an installation that never comes |
 | same | a failed listing is tried again on the same grant with its monitor kept; a retry that comes after the grant's end is discarded | the retry kept after the end: a lister runs on the dead grant beside the successor's |
 | `erx_ssh_dev_tests` | the daemon starts once `net` and `data` are both installed, in either order, with no timer; the import then has its own ten minutes from the daemon's start | the wait for `data` dropped: the daemon starts with `net` alone and cannot keep its host key |
 

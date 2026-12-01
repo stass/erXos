@@ -1961,10 +1961,10 @@ data in the platform record
   ([design-pinctrl.md](design-pinctrl.md#states-at-run-time)). A state
   stays until the driver selects another, so the driver's start selects
   the arrangement it needs, and a restart of the pin driver moves
-  neither line. The grant comes with the domain's ready answer, so the
-  driver's start of the controller then runs after it, from the row's
-  `-eval`, and the block device serves no request before the first
-  select answers `ok`. With those rows the bank itself, `gio_aon`, one 64-byte
+  neither line. The grant comes with the domain's facets answer, before
+  the driver starts, so the driver selects as the first step of its
+  bring-up, after its start, and the block device serves no request
+  before the first select answers `ok`. With those rows the bank itself, `gio_aon`, one 64-byte
   block, joins the always-on pin controller's entry and so its unit,
   which the system domain holds, its register layout taken into a facts
   record with that change.
@@ -2204,25 +2204,25 @@ serves `system`, and its server holds the manifest's `system` window,
 which property 19 checks. One child of `erx_storage_sup`,
 `erx_storage_system:start_mint/0`, starts the service's mint,
 `erx_fs_mint`, the one mint of every files service the storage
-domain serves. The mint names itself and reports its start, and only
-then, in its own process and before it takes a request, mounts the tree
-once with `erx_storage_system:mount/1` on the block service's `system`
-window (`erx_blk_service:window(system)`), so neither the supervisor's
-start nor the domain's ready report waits for the mount. For each mint request in the system domain's envelope
-it starts one `erx_fs` grant of that mounted tree, with the facet
-row's rights, `ro` for the system domain's row and `rx` for the app
-template's, bound to the grantee's domain id
-([design-files.md](design-files.md#serving-the-erx_fs-behaviour)).
+domain serves. The mint names itself and reports its start, and then
+runs its mount in a process of its own: it asks the block service for
+the `system` window (`erx_blk_service:window(system)`) and mounts the
+tree once on it with `erx_storage_system:mount/1`, so neither the
+supervisor's start nor the domain's ready report waits for the mount.
+For each mint request in the system domain's envelope it starts one
+`erx_fs` grant of the tree at once, with the facet row's rights, `ro`
+for the system domain's row and `rx` for the app template's, bound to
+the grantee's domain id, whose root is pending until the mount answers
+([design-files.md](design-files.md#version-and-attach),
+[design-startup.md](design-startup.md#the-pending-root)).
 The mint holds the mounted tree and nothing else, and the tree never
 changes, so a grant reads the image in its own processes and mints
 make no state a later grant depends on. Every grant, whatever the row
 says, refuses each writing operation with `erofs`, since the backend
-has no writing callback (F5); a tree mounted as `none`, from a refused
-record or image, serves grants that answer every walk, getattr and
-open `eio`. A boot whose block service names no `system` window starts
-no mint, so the rows' grants stay idle
-([design-system.md](design-system.md#facets-a-configured-domain-serves),
-"One operation per grant") and the image packages are absent. The
+has no writing callback (F5). A boot whose block service names no
+`system` window, and a refused record or image, make the mount's
+outcome `none`: every grant of the tree ends, so its holders' requests
+answer `eio` and the image packages are absent. The
 mint is permanent under `erx_storage_sup`'s intensity of 0: its end
 ends the storage domain, whose restart mounts the tree afresh.
 
@@ -2315,10 +2315,16 @@ which owns the partition's layout, its trees and its mount step
 ([design-f2fs.md](design-f2fs.md#the-layout-and-the-mount)). The system release ships
 neither application, so a manifest that leaves the `block` unit with the
 system domain runs no block driver and serves no `/data`.
-`erx_storage_data` starts one volume process, `erx_f2fs_volume`, on the
-data window, then the grant that mounts the volume's
-`data` tree at the storage domain's own `/data`, then one mint for each
-tree the domain serves, all permanent under `one_for_all` at intensity 0.
+`erx_storage_data` starts the volume's holder and one mint for each
+tree its row declares, all permanent under `one_for_all` at intensity 0;
+no start among them waits on the device
+([design-startup.md](design-startup.md#starts-and-devices)). After its
+start the holder asks the block service for the data window, starts one
+volume process on it, `erx_f2fs_volume`, which mounts the volume, then
+the grant that mounts the volume's `data` tree at the storage domain's
+own `/data`, and answers each data tree's mint with the volume, the
+outcome every grant of the tree waits for
+([design-startup.md](design-startup.md#the-pending-root)).
 The volume process runs one request at a time, so a request waits for
 the volume's queue, which each client's grant bounds by its requests in
 flight and its fid pool
@@ -2346,10 +2352,12 @@ paced too"): creation gives it the device again, the driver resets it,
 and the mount recovers the volume at its last checkpoint and replays the
 records of the files synced since
 ([design-f2fs.md](design-f2fs.md#mount-and-recovery)). The volume mounts
-before `erx_storage_data`'s start returns, so `/data` is mounted, and the
-domain reports ready, only over a mounted volume, and a mount that fails
-ends the domain's start; a machine whose block service has no data
-window starts no volume, grant or mint and serves no `/data`. The block
+after the domain's start, so the domain reports ready whatever its
+device does, and a request on a data tree's grant waits for the mount; a
+mount that fails ends the holder, and so the domain, whose restart is
+paced. On a machine whose block service has no data window the holder
+answers the data mints `none`, so every data grant ends and its holders'
+requests answer `eio`. The block
 driver's supervisor, `erx_blk_sup`, restarts nothing, so the end of its
 device process ends the storage domain, and a partition window answers
 `eio` once its device process ends, so no volume vouches for a write
@@ -2362,10 +2370,12 @@ and [Where design and code disagree](design-recovery.md#where-design-and-code-di
 **`/data` for other domains.** Each tree of the volume is a files service
 of its name, and its mint, an `erx_fs_mint`, the module of every files
 service mint of the storage domain, is a child of `erx_storage_data`
-after the volume and the local grant and names itself the service's mint
-before the domain reports ready. It takes only a mint request in the
+after the holder and names itself the service's mint before the domain
+reports ready. It takes only a mint request in the
 system domain's envelope and drops anything else. For each one it starts
-an `erx_fs` grant of its tree, with the facet row's rights, whose client
+at once an `erx_fs` grant of its tree, whose root is pending until the
+holder answers the mint ([design-files.md](design-files.md#version-and-attach)),
+with the facet row's rights, whose client
 is the grantee's domain id, so the grant takes frames only in that
 domain's envelope and with that domain's names. The grant exports itself
 to the grantee, with `send` alone, before its start returns, so no answer
@@ -2401,7 +2411,7 @@ of its grantee's user
 ([design-files.md](design-files.md#building-binding-and-mounting), "A
 user's home"), made when the volume lacks it. After each read-write mount the
 mount step makes every tree's directory the volume lacks, before the
-grant starts.
+holder answers the mints.
 
 Only a domain the manifest grants `data` mounts its `data` facet at
 `/data`, read-write and on the tree `data`, with `erx_ns:mount_facets/1`
@@ -2409,10 +2419,12 @@ Only a domain the manifest grants `data` mounts its `data` facet at
 facet's mount"): the system
 domain's domain service once it has read the manifest, and a session
 domain as `erx_session` starts (`erx_session_app`), from the names of its
-granted facets its ready answer carries. The mount names the facet, never
+granted facets its facets answer carries. The mount names the facet, never
 a grant, so every lookup under `/data` goes to the grant the domain's
 facet registry holds for `data` at that moment. Before the first grant
-arrives and while the storage domain is down, `/data` answers `eio`; once
+arrives and while the storage domain is down, `/data` answers `eio`; a
+grant installed before the volume has mounted holds each request until
+it has ([design-startup.md](design-startup.md#the-pending-root)); once
 the restarted storage domain's mint has installed a new grant, the next
 open reaches the volume again, while a descriptor opened before the
 restart keeps failing with `eio` and its writer opens the file again. A
@@ -4033,8 +4045,11 @@ read from the medium only until the first boot imports them into root's
 home ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)).
 
 The reader runs in a process of its own, spawned and monitored by the
-tree's one holder, a process linked to the `login_keys` mint under
-`erx_storage_sup`, which publishes the first of the reader's result and
+tree's one holder, a process the `login_keys` mint's mount starts over
+the `record_volume` window, after asking the block service for it, and
+links to the mint; a boot without the window makes the mount's outcome
+`none` ([design-startup.md](design-startup.md#the-pending-root)). The
+holder publishes the first of the reader's result and
 its end once for the incarnation, so the domain serves `system` and its
 other trees without waiting for it
 ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium) gives the

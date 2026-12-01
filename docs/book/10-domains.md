@@ -12,7 +12,8 @@
 > domain from writing its peer's memory; a spawn right for a domain's
 > creator at boot; `gen_server` and `gen_statem` servers that take calls
 > from other domains directly; a decoder in the system domain that
-> creates no atom from another domain's frame.
+> creates no atom from another domain's frame; a domain's facets
+> delivered before its applications start.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for
 address spaces and shared memory; [chapter 2](02-microkernels.md) for
@@ -873,6 +874,23 @@ creator is in the system domain. Init starts the domain's release and
 reports ready to the domain pid, and `create/1` returns
 `{ok, Domain}`. Creating domains from the manifest at boot and on
 request is Built.
+
+When does a domain get its facets? In the design, as soon as the
+runtime's connection agent has its connection to the system domain,
+it names itself to the domain pid, which checks that the agent belongs
+to this run of the domain. The domain service answers with the
+domain's facets: those of the system domain's services it is granted,
+and the names of the grants other domains will make it. The `kernel`
+application does not finish starting until the agent has installed
+that answer, so every application after it starts holding the
+domain's facets, and a grant from another domain arrives once that
+domain is ready, whatever the receiving domain's own applications are
+doing. The ready report then says only what started applications can
+say: which services the domain provides
+([design-startup.md, The agent report](../design-startup.md#the-agent-report)).
+That ordering is Designed. What is built answers the facets in reply
+to the ready report, after the applications have started, which is why
+three domains start their real work from an `-eval` after it.
 
 ### 10.8.3 Ending a domain
 

@@ -1747,7 +1747,10 @@ devices are virtio-pci functions whose interrupts are MSIs.
   erXos's kernel left to that milestone after M7: M9's kernel part's
   devices (virtio-pci with MSIs, the PCIe domain alone reaching
   configuration space, DMA confined by Fiasco's DMA spaces where an
-  IOMMU stands behind the device, which on 0.2's platforms is nowhere);
+  IOMMU stands behind the device, which on 0.2's platforms is nowhere),
+  over the domain start of [design-startup.md](design-startup.md), whose
+  first three steps of work 0.2 takes and whose fourth, the network and
+  SD bring-ups after their starts, follows it;
   USB as [track U](#track-u-usb) takes it in Phase 1b, with FAT32
   volumes served through drives
   ([design-drives.md](design-drives.md)); Bluetooth LE as

@@ -66,6 +66,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   State)`, that marks the domain stopping with a recorded reason and records or answers the
   create's refusal, would make "a domain asked to stop never becomes ready" hold by construction
   and let `unreported(stopping, _)` go.
+* [Low] sessions, the session templates' `-eval` (`tools/lib/erx/domain_startup.rb`, `apps.rb`,
+  `display_domain.rb`): `erx_session` starts after the session's ready report, though its tty relay
+  holds `erx:cap(console)` from the facets answer ([design-startup.md](design-startup.md#the-agent-report));
+  start it from the session's boot script, leaving `erx_app`, which waits for the app record, after the report.
 * [Low] domain service, `erx_domain_srv:ready/5`: a report that arrives after its domain's own
   end answers a request's create ok even once the machine's end has begun; nothing is served, but
   the answer should be ending.
@@ -73,12 +77,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   a grant is told a files or an input grant by its service name alone (`files`, `inputs`), though names are
   unique only per server, so a files grant of one server named like another server's input service is minted and
   held read-only; the interface would better come from one `{Server, Name} => Interface` map, which
-  `erx_domain_srv` builds for the ready answer, and read-only from a declaration of `abi/services/input.txt`
+  `erx_domain_srv` builds for the facets answer, and read-only from a declaration of `abi/services/input.txt`
   rather than from the Erlang that names `?ERX_SERVICE_INPUT`.
 * [Low] domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl` (`booted/1`, `minted_rows/1`): the
   rule that a grant the system domain serves never reaches the mint core rests on three call-site filters on
   `Server =:= system` (the grants split, the services list, a session's rows), and `erx_domain_mints:new/1`
-  and `session_ready` keep such a grant idle for ever instead of refusing it, so its grantee's ready answer
+  and `session_ready` keep such a grant idle for ever instead of refusing it, so its grantee's facets answer
   would name a facet that never comes. Only the split has a seeded fault. One owner of the split, the core
   taking the whole lists and dropping `system` servers itself, would delete the three filters.
 * [Medium] `tools/lib/erx/manifest.rb`, [The host tool's front end](design-web.md#the-host-tools-front-end):

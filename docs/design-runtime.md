@@ -306,8 +306,10 @@ their own, under the start types the release file gives them: `erx_net`
 with start type `temporary`, so that a crash loop in the stack ends the
 stack and not the system domain, and `erx_session` with start type
 `load` in the system release, so that it runs only in a domain whose
-release holds it, where the session template's `-eval` starts it once
-the domain holds its facets; `erx_web_line` starts from the session's
+release holds it, where the session template's `-eval` starts it after
+the session's ready report, beside `erx_app`, whose app record follows
+that report ([design-packaging.md](design-packaging.md#an-apps-session));
+`erx_web_line` starts from the session's
 boot script, before the session reports ready, since the ready report
 names the line as the mint of its facet.
 `crypto`, `asn1`, `public_key`, `ssh`, `ssl` and `inets` ship in the
@@ -402,26 +404,31 @@ before `user` ([design-log.md](design-log.md#the-kernels-records));
 `kernel_safe_sup`, in every domain but the system domain, so its end is
 the domain's end and, in a domain of a supervised specification, the
 domain's overlay is in place before any other application starts
-([design-live.md](design-live.md#the-code-server)); and
+([design-live.md](design-live.md#the-code-server)); `kernel`'s start,
+once `kernel_sup` has started, calls `erx_connections:await_facets/0` and
+returns only once the domain's connection agent, the one writer of the
+domain's facet registry (`erx_facets`), has installed the facets answer,
+the answer to the agent's report of itself, so every application after
+`kernel` starts holding the domain's facets; the call answers at once in
+the system domain and in a runtime that is no node, and keeps no timer, so
+a domain whose answer never comes is stopped at its boot timeout
+([design-startup.md](design-startup.md#the-agent-report)); and
 `start_distribution false` leaves out only `net_sup` and `dist_ac`, so `rex`,
 `global_name_server` and `global_group` start as on a stock node that is not
 distributed. 65. Once the boot script has started every application, and
 before any `-s`, `-run` or `-eval`, `init` sends the domain pid that
 `erx_dist:boot/0` names its ready report,
-`{erx_ready, #{connections => Agent, inspect => InspectAgent, provides => Provides}}`,
-a key left out when no such agent is registered, and `Provides` naming
+`{erx_ready, #{inspect => InspectAgent, provides => Provides}}`,
+the inspection agent left out when none is registered, and `Provides` naming
 each mint by its name's text, a binary, which edit 9's safe decode takes
 without making an atom, on which
 `erx_domain:create/1` returns
 ([design-domains.md](design-domains.md#messages-between-the-domain-service-and-a-runtime));
-edit 8 hands both agents to the system domain with `send` as the frame is
-encoded, and `erx_facet:provide/2` refuses a mint after the report
+edit 8 hands the inspection agent to the system domain with `send` as the
+frame is encoded, and `erx_facet:provide/2` refuses a mint after the report
 ([design-system.md](design-system.md#facets-a-configured-domain-serves)).
-`init` then waits at most five seconds for the domain's facets by name, which
-the connection agent, the one writer of the domain's facet registry (`erx_facets`),
-keeps there before `-eval`, `-s` and `-run` look for them; a domain whose
-answer is late boots on without it, and the system domain and a runtime that
-is no node report nothing and wait for nothing. 68. Once its shutdown is
+`init` waits for nothing after the report, and the system domain and a
+runtime that is no node report nothing. 68. Once its shutdown is
 done, `init:reboot/0` ends with `erx_domain_lib:end_commit(reset)` and
 `init:stop/0` with `erx_domain_lib:end_commit(off)`, which in the system
 domain end the machine and elsewhere answer a refusal, after which the node
@@ -2043,8 +2050,8 @@ distribution encoder are the same `enc_term` and the fixed flags use no
 atom cache and no distribution header. `term_to_binary/1` writes no
 export, and none is needed: a record's payload names no process, and its
 control term names the domain pid, which exports itself to the domain
-before the domain starts, and the agent, which init's ready report
-exported to the system domain. The driver writes the frame and its length
+before the domain starts, and the agent, which the agent's report of
+itself exported to the system domain. The driver writes the frame and its length
 into the slot through `erx_lane_ctl_put`, the table's one writer, stores
 the slot's `seq` plus one with release order, rings the domain's bell,
 and returns once the record is published. The call runs under the port's

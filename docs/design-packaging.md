@@ -1201,7 +1201,7 @@ third from the package the entry was registered from:
   declares it ([design-app-trees.md](design-app-trees.md#serving-erx_svc)),
   ([design-apps.md](design-apps.md#starting-a-session)), and the domain
   service sends it the app's record, in a message of its own after the
-  ready answer: the place of the package's file, `{Facet, Names}`, the
+  facets answer: the place of the package's file, `{Facet, Names}`, the
   facet whose grant holds it and its names below that facet's tree
   (`{packages, [NAME.app]}`, at the root of the `packages` grant, or, for
   a package of the image, `{system, [apps, NAME.app]}` on the `system`

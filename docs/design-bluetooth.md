@@ -731,15 +731,16 @@ the release otherwise only loads, declared per script
   `bt@pi.example.com` advertises `pi`
   ([design-system.md](design-system.md#identifiers)). The release's boot
   script starts `erx_bt`, and the `crypto` it requires, before init's
-  ready report, and `erx_bt` then runs only the domain's two mints, of
+  ready report: first the domain's two mints, of
   `ble` ([The `ble` facet](#the-ble-facet)) and of `bluetooth`, the
   control tree (below), since a mint named after the ready report is
-  refused ([design-system.md](design-system.md#facets-a-configured-domain-serves));
-  the row's `-eval`,
-  `ok=erx_bt_top:start_stack()`, starts the rest, `erx_bt_sup`, once
-  init holds the ready answer's facets, the `line` grant among them, as
-  the PCIe domain starts its enumerator
-  ([design-pcie.md](design-pcie.md#processes));
+  refused ([design-system.md](design-system.md#facets-a-configured-domain-serves)),
+  and then the rest, `erx_bt_sup`, which mounts each facet the domain
+  holds that has a place in its namespace, the `line` grant among them,
+  which the facets answer installed before `erx_bt` started
+  ([design-startup.md](design-startup.md#the-agent-report)); the
+  controller group brings the controller up after its start, so no start
+  of the domain waits on it;
 * at stage 4, the store's grant: in a release build the vault's state
   facet `{state, "bt"}` ([design-system.md](design-system.md#state-slots)),
   and in a development build `bt_state`, a files service of its own
@@ -774,23 +775,23 @@ grants with `erx_fs_mint`, the mint of every files service a configured
 domain serves, as the storage domain mints `data`
 ([design-system.md](design-system.md#facets-a-configured-domain-serves)).
 The tree's server, the window process `erx_bt_fs`, starts with the
-rest of the stack after the ready report, so the mint uses
-`erx_fs_mint`'s deferred mount, as the storage domain's mint waits for
-its volume ([design-storage.md](design-storage.md#the-system-tree)):
+rest of the stack, after the mint, so the mint's mount waits for it,
+as the storage domain's mints wait for their volume
+([design-startup.md](design-startup.md#the-pending-root)):
 `erx_bt_top` starts the mint from the boot script and registers it as
 `erx_bt_tree_mint`; the mint names itself the service's mint and
-acknowledges its start, both before the ready report, and only then
-runs its mount, `erx_bt_fs:mounted/0`, which waits for the message
+acknowledges its start, and then runs its mount in a process of its
+own, `erx_bt_fs:mounted/0`, which waits for the message
 `{erx_bt_fs, Pid}` that `erx_bt_fs` sends the registered mint as it
 starts and answers `Pid`, the argument every grant of the tree serves
 from, linked to the mint, so the window process's end ends the mint
-whatever the supervisors restart. A mint request that arrives first waits in the mint's queue, as
-it does in the storage domain's. The wait ends when the stack has
-started, whose one wait is the store's wait for its `bt_state` grant
-and its first read, one deadline of `bt_store_timeout_ms`, 5 s, over both, inside the domain service's 10 s deadline
-for a mint ([design-system.md](design-system.md#facets-a-configured-domain-serves));
-a grant whose mint misses that deadline fails and is logged, as any
-mint's does, and the domain's next incarnation mints it again.
+whatever the supervisors restart. A mint request that arrives first is
+answered at once with a grant whose root is pending, which holds its
+frames until the mount answers, as every files mint's grant does
+([design-files.md](design-files.md#version-and-attach)). The mount
+answers when the stack has started, whose one wait is the store's wait
+for its `bt_state` grant and its first read, one deadline of
+`bt_store_timeout_ms`, 5 s, over both.
 `erx_bt_fs` is a temporary, `significant` child of `erx_bt_sup`, as
 the store and the registry are, so its end ends the domain, and with
 it the mint and every grant of the tree; the domain service restarts
@@ -924,8 +925,8 @@ or `rts_cts`, each `checked_by` the line's grant checker; the tree's name in an 
 frames of at least `files_max_frame_min`, as a `files` grantee does, so
 a read of `line_rx_max` answers in one frame. The line service is a
 service of the system domain, so the domain service hands each grantee
-its grant in the grantee's ready answer, before any of its applications
-starts, and the grant ends with the grantee or with the tree behind it
+its grant in the grantee's facets answer, before any of its applications
+after `kernel` starts, and the grant ends with the grantee or with the tree behind it
 ([design-system.md](design-system.md#facets-a-configured-domain-serves),
 "Facets of the system domain's services"). The grantee mounts it as
 every `files` service of the system domain is mounted, at the place
@@ -2241,8 +2242,8 @@ the QEMU Bluetooth suite's manifest declares rows of the same name. The
 mint of `ble`, `erx_ble_facet`, is a process of its own below `erx_bt`'s
 top supervisor, `erx_bt_top`, and starts with the boot script, as it
 must: it names itself the service's mint with `erx_facet:provide/2`, which is refused
-after init's ready report, while the registry starts only from the
-row's `-eval`, after the report ([The Bluetooth
+after init's ready report; the registry starts after it, with
+`erx_bt_sup` ([The Bluetooth
 domain](#the-bluetooth-domain)). For each configured grant the domain
 service sends it, the mint starts a facet bound to the grantee, within
 the row's limits, that ends with the mint
@@ -2450,9 +2451,7 @@ own session, whose public functions the SDK lists
   then answers the last refusal; every other answer it passes on as it
   comes. Both refusals end inside the Bluetooth domain, and nothing
   there tells a would-be handler when: `unavailable` while the registry
-  has not yet registered, which it does from the row's `-eval` after
-  the domain's ready report, so after the domain service has installed
-  the facet in the app's session ([The `ble` facet](#the-ble-facet)),
+  has not yet registered, as while `erx_bt_sup` starts again,
   and `attached` while a previous handler's end has not yet reached the
   registry. So the one that wants the service asks again, paced, and
   the deadline bounds each wait: a handler whose attach fails stops at
@@ -4119,7 +4118,7 @@ The supervision tree of `erx_bt`:
 erx_bt_top                      one_for_all, intensity 0
   erx_ble_facet                 the mint of ble, from the boot script; the ble facets
   erx_bt_tree_mint              erx_fs_mint of bluetooth, from the boot script; the tree's grants
-  erx_bt_sup                    rest_for_one, from the row's -eval
+  erx_bt_sup                    rest_for_one, from the boot script after the mints
     erx_gatt_srv                the table, handlers, Conn map, advertising state
     erx_bt_store                the identity address and the bonds
     erx_bt_fs                   the control tree's server and the window
@@ -4172,7 +4171,7 @@ and stops in the reverse order, the controller process first.
 | a handler that ends | the registry's monitor | the handler's attachment: its services' values return to the declared ones, the writes handed to it are left to the links' deadlines, and what phones sent under it reaches no one | the app's supervisor restarts the handler, which attaches again through `erx_gatt`'s retry and sets its values ([The client](#the-client)) |
 | the store answers `unavailable`, returns a blob that does not decode, or leaves a `put` unconfirmed, a backend call past `bt_store_timeout_ms` included | the store | the pairing; at start, the bonds: the domain runs without them and refuses pairing; the configuration write; `forget` | `/proc/bt` and the log say `store_unavailable` or `store_unreadable`; the store is `unknown`; after an unconfirmed `put` a change reads first and fails unless the read succeeds; after a start's read that storage did not answer, the store reads again at each installation of a grant and paced, and the first answer ends the domain, whose restart reads it; `forget all` alone replaces a blob that does not decode ([Bonds and the store](#bonds-and-the-store)) |
 | a broken line, its driver's start failed included | the line service | reads of `data`; with no driver, writes too | the controller group's restart writes `reset`, which starts the driver again |
-| a line tree or the host link ends, or line 153's owner | its line group's supervisor | for a service, that service alone: a tree's fids or the host link's session; for the owner, the group after it, on the Pi 4 the tree's fids and the host link's session | the service restarts once it has lived its hold, `uart_service_hold_ms`, within an intensity the holds never exhaust; the owner's end restarts the group, its owner first; the console, in no group, is untouched. The Bluetooth domain's `line` grant ended with the tree, and a grant of a system domain's service comes only in a ready answer, so `/dev/line` answers `eio` to the controller group's restarts until the domain ends at its intensity; the domain service restarts it, and its ready answer brings a grant of the new tree |
+| a line tree or the host link ends, or line 153's owner | its line group's supervisor | for a service, that service alone: a tree's fids or the host link's session; for the owner, the group after it, on the Pi 4 the tree's fids and the host link's session | the service restarts once it has lived its hold, `uart_service_hold_ms`, within an intensity the holds never exhaust; the owner's end restarts the group, its owner first; the console, in no group, is untouched. The Bluetooth domain's `line` grant ended with the tree, and a grant of a system domain's service comes only in a facets answer, so `/dev/line` answers `eio` to the controller group's restarts until the domain ends at its intensity; the domain service restarts it, and its facets answer brings a grant of the new tree |
 | a power notification that fails | `reset`'s answer, `eio` | the bring-up; the line, left broken with no driver, the holding one ended | the group's restart retries within its intensity; after an unanswered request every later notification of the boot fails at once, the VL805's included, so the Bluetooth domain ends at its intensity, and its log records and the line service's `/proc` show why |
 | a configuration write the store does not keep | the store, `unknown` or a `put` not `ok` | nothing: Unlikely Error, the configuration unchanged | the phone writes again |
 | the row's patch file missing, or not made only of complete Write RAM and Launch RAM records | `erx_bt_patch:records/1`, as the controller process starts, before the line is touched | the controller process, `{patch_refused, File, Reason}`, at every start | none: the image is wrong; the group restarts until the domain ends at its intensity, its log naming the file and the reason |
@@ -4204,7 +4203,7 @@ and stops in the reverse order, the controller process first.
 | | `{error, attached}` | the service already has a handler: one whose end has not yet reached the registry, the same app's previous session's or, after a removal, the previous owner app's, which `erx_gatt:attach/1` waits out for up to `bt_attach_wait_ms` before it answers this; or another process of the same session that holds the service, which it answers at that deadline |
 | | `{error, not_attached}` | a `set`, `notify` or `indicate` whose caller is not the service's handler: another process of the grantee, or a handler whose end has detached it; `erx_gatt` exits the caller with `{not_attached, Service}` |
 | | `{error, badarg}` | an operation of another shape, or a `reply` whose answer is not `ok`, `{error, value_not_allowed}`, `{error, not_authorized}` or `{error, Code}` with `Code` in `16#80..16#9F`, refused by the facet |
-| | `{error, unavailable}` | no registry is registered: before the row's `-eval` has started it, or while the domain stops; `erx_gatt:attach/1` waits it out for up to `bt_attach_wait_ms` before it answers this, and every other operation answers it at once |
+| | `{error, unavailable}` | no registry is registered: before `erx_bt_sup` has started it, or while the domain stops; `erx_gatt:attach/1` waits it out for up to `bt_attach_wait_ms` before it answers this, and every other operation answers it at once |
 | | `{error, no_such_characteristic}`, `{error, not_allowed}` | an unknown name; an access the declaration does not allow, an `advertise` for a service whose declaration reserves no payload among them |
 | | `{error, too_long}` | a value over the characteristic's maximum, a notification over the bearer's `Mtu - 3`, or a payload over its declared maximum |
 | | `{error, busy}` | the link's notification queue holds `bt_notify_queue` |

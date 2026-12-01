@@ -1047,17 +1047,20 @@ explicit export by the domain service's policy.
 The domain pid is also its domain's **correspondent**: the one process of
 the system domain the domain knows from its start, since its boot
 information names it and it exports itself to the domain with `send`
-before the domain's first thread runs. Init reports ready to it, naming
-the domain's agents, with `{erx_ready, #{connections => Agent, inspect =>
-InspectAgent, provides => Provides}}` (edit 65
-of [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)),
-once its boot script has started every application and before any `-eval`;
-the domain pid keeps the connection agent's pid from
-that report for the domain's life, which is the agent's life too
-([design-runtime.md](design-runtime.md#connections-in-erts)), keeps the
-inspection agent ([design-live.md](design-live.md#the-runtime-agent)) only
-when its node is the domain's node and its creation the domain's id, and passes
-the report on to the domain service. From then on it relays the
+before the domain's first thread runs. The domain's connection agent
+reports itself to it with `{erx_agent, Agent}` once the system
+connection is up, before any application after `kernel` starts
+([Domain lifecycle](#domain-lifecycle)); the domain pid keeps that pid,
+only when its node is the domain's node and its creation the domain's
+id, for the domain's life, which is the agent's life too
+([design-runtime.md](design-runtime.md#connections-in-erts)), and passes
+the report on to the domain service. Init reports ready to it later,
+with `{erx_ready, #{inspect => InspectAgent, provides => Provides}}`
+(edit 65 of [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)),
+once its boot script has started every application and before any
+`-eval`; the domain pid keeps the inspection agent
+([design-live.md](design-live.md#the-runtime-agent)) under the same
+check, and passes the report on. From the agent's report on it relays the
 connection protocol: it writes each connection-control record the
 domain service hands it, addressed to the agent, into the record's slot
 of its domain's control table, through the system domain's port for the
@@ -2101,24 +2104,39 @@ domain pid; in a domain of a supervised specification, which its boot
 information's `supervised` flag marks, it then loads the domain's start
 load, its published overlay, before any other application starts
 ([design-live.md](design-live.md#the-code-server)).
-Init reports ready to the domain pid, naming the agents and the mints its
-services provide, in `{erx_ready, #{connections => Agent, inspect =>
+**The agent report.** The domain's connection agent, which `kernel`
+starts with distribution, sends the domain pid `{erx_agent, Agent}` as
+soon as its system connection's entry is up; the message exports the
+agent to the system domain. The domain pid keeps the agent only from the
+domain's own envelope, only the first report, and only when the
+reporting incarnation owns it, node and creation both, by the check a
+provider's mint passes
+([design-system.md](design-system.md#facets-a-configured-domain-serves));
+it refuses, logs and counts any other. The domain service then answers
+with the **facets answer**: the facets the spec's `facets` names and
+those of the system domain's services the domain is granted, minted for
+this domain, which that message exports to it, with the names of the
+configured grants the manifest gives it. From then on it sends the
+domain, through the domain pid, the connection-control records its
+connections need, the `connection_up` of its creator's connection first,
+and installs each configured grant whose server is ready. The domain pid
+sends the answer to the agent, which installs it, and `erx:cap(Name)`
+returns its facets. `kernel`'s start returns only once the agent has
+installed it (`erx_connections:await_facets/0`), so every application
+after `kernel`, and every `-eval`, `-s` and `-run`, starts holding the
+domain's facets ([design-startup.md](design-startup.md#the-agent-report)).
+The runtime keeps no timer on the answer: a domain whose answer never
+comes starts nothing after `kernel`, never reports ready and is stopped
+at its boot timeout.
+
+**The ready report.** Once the boot script has started every
+application, init reports ready to the domain pid, naming its inspection
+agent and the mints its services provide, in `{erx_ready, #{inspect =>
 InspectAgent, provides => Provides}}`, which leaves `inspect` out when no
-agent is registered and which other agents join as they come to exist;
-the message exports them to the system domain. The domain pid keeps the
-connection agent's pid, and the domain service the inspection agent's,
-each only when the reporting incarnation owns it, node and creation both,
-by the check a provider's mint passes
-([design-system.md](design-system.md#facets-a-configured-domain-serves)),
-and from then on the domain service sends the domain, through the domain
-pid, the connection-control records its connections need, the
-`connection_up` of its creator's connection first.
-The domain service answers init with the facets the spec's `facets`
-names, minted for this domain, which that message exports to it, and
-`erx:cap(Name)` returns them: the domain pid sends the answer to the
-connection agent, which hands it to init, and init waits for it before
-`-eval`, `-s` and `-run`, so the domain holds its facets before any of them runs; the
-applications of its boot script, which start before the report, hold none yet. The spec's `env` is
+agent is registered; the message exports them to the system domain. The
+domain pid takes it only after the agent report, and the domain service
+keeps the inspection agent only when the reporting incarnation owns it.
+Init waits for nothing after the report. The spec's `env` is
 the domain's environment, which `os:getenv/1` reads. `create/1` returns
 `{ok, Domain}` when init has reported ready, or `{error, Reason}` if the
 runtime fails or the spec's boot timeout passes first; in every error case
@@ -2944,7 +2962,7 @@ the system connection; nothing of the connection protocol travels on any
 other path. Neither side needs an export written for the protocol alone:
 the domain pid exports itself to its domain before the domain starts and
 the boot information names it, and the agent's pid reaches the domain pid
-in init's ready report, whose encoding hands it out with `send` (edit 8 of
+in the agent's report, whose encoding hands it out with `send` (edit 8 of
 [design-runtime.md](design-runtime.md#the-edits-outside-syserxos)). The
 domain service sends a domain no record before that report. The system
 domain's own agent takes the same two records from the domain service as
@@ -2957,8 +2975,8 @@ follows the answer; a side that ends or is closed before its entry is up
 answers `noconnection`.
 
 The protocol also carries the inspector's questions to each domain's
-inspection agent, which init's ready report names beside the connection
-agent and so exports to the system domain, and the code service's loads
+inspection agent, which init's ready report names and so exports to the
+system domain, and the code service's loads
 to each domain's code server, which names itself to the domain pid in a
 report of its own before the ready report; both travel as ordinary
 messages in the system connection's ring, outside the domain pid, which
@@ -2968,14 +2986,15 @@ relays only the code server's report.
 | --- | --- | --- |
 | `{erx_connection_up, Peer, PeerNode, Side, PeerSide, PeerBell, Label, OutSize, InSize, Area, Spawn}` | domain pid to agent | a connection to domain `Peer`, node `PeerNode`, exists: the capability slots of the domain's side, the peer's side and the peer's bell, the label the domain's own bell is bound with, the data areas' sizes, the domain's own lane first, `Area`, which is `none` or `{Slot, Bytes, write | read}` for the connection's pixel area ([design-display.md](design-display.md#the-pixel-area)), and `Spawn`, `true` when `erx_domain_core:spawn_granted/3` lets the peer spawn into the domain ([design-root-session.md](design-root-session.md#spawn-follows-load-authority)); the agent maps the sides and the area, the area read-write when it writes it and read-only when it reads it, opens the port with `Spawn` among its words, so that `setnode/3` writes the peer's spawn hold before the entry is connected, hands the port to `net_kernel` on the accepted path, which gives it any entry pending for `PeerNode`, and answers `connection_mapped` once the entry is up |
 | `{erx_spawn_grant, Peer, Spawn}` | domain pid to agent | `spawn_granted/3`'s answer for `Peer` on a connection that is up has changed; the agent sets the peer's hold on the domain's name to exactly `[spawn]` or `[]` with `erx:export/3`, and drops and counts the record for a peer whose connection it does not hold up |
+| `{erx_agent, Agent}` | agent to domain pid | the connection agent's report of itself, sent once its system connection's entry is up and before any application after `kernel` starts; the domain pid keeps the first only, only in its own domain's envelope and only when the reporting incarnation owns `Agent`, node and creation both, refuses, logs and counts any other, and passes it to the domain service, which answers with `erx_facets` ([design-startup.md](design-startup.md#the-agent-report)) |
 | `{erx_introduce, Name}` | agent to domain pid | the carrier's request, for a setup process of the domain, for a connection to the live domain bound to the node name `Name`, a binary of at most 255 bytes; the domain pid admits one outstanding request of its domain, drops and counts any other, and passes it to the domain service with its own domain's id ([design-root-session.md](design-root-session.md#connections-on-demand-the-carrier-asks)) |
 | `{erx_introduce_answer, Result}` | domain pid to agent | the answer to the outstanding `erx_introduce`, once for each request, in order: `introduced` once the connection is up or one already joined the two, `refused` when no live domain holds `Name`, it is the system domain's node or the requester's own, `spawn_granted/3` refuses it, either side is at its `connections` limit, or the introduction's plan fails |
 | `{erx_connection_mapped, Peer}` | agent to domain pid | the domain has mapped the connection's objects and its entry is up |
 | `{erx_connection_down, Peer, Reason}` | domain pid to agent | the connection is going away, `Reason` being `{domain_down, D, Info}` or `noconnection`; the agent has the port finish at the lane's current position, ends it with `Reason`, which fires its links and monitors with it, unmaps, closes and answers `connection_unmapped`; about a connection the domain has already lost, which it ended from its side while the record was on its way, the agent answers `connection_unmapped` at once, since it has unmapped |
 | `{erx_connection_unmapped, Peer}` | agent to domain pid | the domain has unmapped the connection's objects and closed its capabilities |
 | `{erx_connection_lost, Peer, Reason}` | agent to domain pid | the domain ended the connection from its side, `Reason` saying how: `malformed` for a malformed frame, position or record from the peer, or a peer that does not read its answers, `no_memory` when the runtime could not allocate for it, `disconnect` after `erlang:disconnect_node/1`, and `noconnection` for any other end, a signal past `peer_held` among them; `{map, refused}` when the open or `net_kernel` refused it, and `{map, R}`, `R` one of the four, when it ended before its entry was up; it has already unmapped |
-| `{erx_facets, #{Name => {Interface, Facet}}, Granted}` | domain pid to agent | the domain service's answer to init's ready report: the domain's facets by name, each with its service's interface number, every domain that reported getting one, with no facets too; `Granted`, the facets of configured domains the manifest grants the domain, each `{Name, Interface}`, its name and its service's interface number, which `erx:granted/0` and `erx:granted/1` read ([design-system.md](design-system.md#facets-a-configured-domain-serves)); an ordinary message, in the ring; the agent hands it to init, which keeps it for `erx:cap/1` (edit 65) |
-| `{erx_app, App}` | domain pid to agent | in an app's session only, the app's record: its package's place, its header's layout and what it starts, sent once, after the answer to the ready report, once the session's namespace is in place ([design-packaging.md](design-packaging.md#an-apps-session)); an ordinary message in the ring, never suspended, as the answer is; the agent takes it only from its connection to the system domain, keeps it and answers `erx_app`'s question for it (`erx:app/0`), and `erx_ns`'s, which never waits: the record once it has come, `enoent` before (`erx_connections:app_held/0`) |
+| `{erx_facets, #{Name => {Interface, Facet}}, Granted}` | domain pid to agent | the facets answer, the domain service's answer to the agent's report: the domain's facets by name, each with its service's interface number, every domain that reported getting one, with no facets too; `Granted`, the facets of configured domains the manifest grants the domain, each `{Name, Interface}`, its name and its service's interface number, which `erx:granted/0` and `erx:granted/1` read ([design-system.md](design-system.md#facets-a-configured-domain-serves)); an ordinary message, in the ring; the agent installs it in the domain's facet registry, which `erx:cap/1` reads, and then answers `erx_connections:await_facets/0`, on which `kernel`'s start waits (edit 41) |
+| `{erx_app, App}` | domain pid to agent | in an app's session only, the app's record: its package's place, its header's layout and what it starts, sent once, after the facets answer, once the session's namespace is in place ([design-packaging.md](design-packaging.md#an-apps-session)); an ordinary message in the ring, never suspended, as the answer is; the agent takes it only from its connection to the system domain, keeps it and answers `erx_app`'s question for it (`erx:app/0`), and `erx_ns`'s, which never waits: the record once it has come, `enoent` before (`erx_connections:app_held/0`) |
 | `{erx_facets_install, Tag, Name, Interface, Facet}` | domain pid to agent | a facet a configured domain minted for this domain, or one `erx_domain:grant/4` installs, installed under `Name` in the domain's registry with `Interface`, its service's interface number, which the system domain takes from the manifest or the source's grant record and no server sets, replacing an older facet of that name; the agent takes it only from its connection to the system domain, an ordinary message in the ring, and answers `facets_installed` ([design-system.md](design-system.md#facets-a-configured-domain-serves)) |
 | `{erx_facets_installed, Tag}` | agent to domain pid | the domain has installed the facet of the install tagged `Tag` |
 | `{erx_facet_minted, Tag, Reply}` | a mint of the domain to domain pid | the reply to the mint request tagged `Tag`, `{ok, Facet}` or `refused`, sent with `erx_facet:minted/2` to the domain's own domain pid, which the agent names to the domain at its start ([design-system.md](design-system.md#facets-a-configured-domain-serves)) |
@@ -3004,8 +3023,9 @@ the funnel and delivers it to the agent as a message from the domain pid
 are ordinary messages, frames in the domain's lane to the system domain.
 Every answer is built of atoms the system domain's code already holds, so
 the safe decoder creates none. Of its domain's messages the domain pid
-passes on only the three answers, the code server's report and init's
-ready report, by their shapes, and drops and counts any other; the domain service applies an
+passes on only the three answers, the agent's report, the code server's
+report and init's ready report, by their shapes, and drops and counts any
+other; the domain service applies an
 answer only to a connection of the domain in the state that expects it,
 and drops and counts the rest ([design-system.md](design-system.md#ending-a-domain)).
 
@@ -3111,14 +3131,15 @@ from a control slot, and the agent acts only on the system domain's.
   domain pid at once, and the domain service then stops the domain ([Domain
   lifecycle](#domain-lifecycle)).
 * `erx:cap/1` returns the facet of that name the domain started with, or
-  `undefined` when it holds none; it never waits, since init holds the
-  facets before `-eval`, `-s` and `-run`. `erx:caps/0` returns all of
+  `undefined` when it holds none; it never waits, since `kernel`'s start
+  returns only once the facets answer is installed, before any other
+  application, `-eval`, `-s` or `-run`. `erx:caps/0` returns all of
   them by name, for a caller that hands on what the domain holds as a
   whole, as the command shell builds its session's facets
   ([design-shell.md](design-shell.md#interfaces)). `erx:caps/1` returns
   those of one interface, by its number in `abi/services`, from the
   interface numbers the registry keeps (`erx_facets:pids/1`): how the
-  system domain, which has no ready answer and so no `erx:granted/1`,
+  system domain, which has no facets answer and so no `erx:granted/1`,
   finds every facet of an interface it holds. Its one consumer is the
   ordered end, which finds each durability facet so
   ([design-system.md](design-system.md#shutting-down)) and asks the
@@ -3668,10 +3689,13 @@ that never answer. Seeded failures:
   `badarg` (seeded: a domain service that checks `send`); a disconnect and
   a malformed frame end a connection alike; ending the system connection
   ends the domain; a reintroduced pair gets fresh, empty lanes;
-* the connection protocol: a domain whose init delays its ready report
-  gets its creator's spawn once it has reported and mapped (seeded: a
-  domain service that hands the domain pid the record before the report,
-  under which the spawn never runs); a peer handed the domain pid or the
+* the connection protocol: a domain whose agent delays its report gets
+  its creator's spawn once it has reported and mapped (seeded: a domain
+  service that hands the domain pid the record before the report, under
+  which the spawn never runs); a domain whose applications hang in their
+  start still holds its facets and its creator's connection (seeded: the
+  answer sent at the ready report, under which neither arrives); a peer
+  handed the domain pid or the
   agent's pid that sends them connection-protocol messages is dropped and
   counted (seeded: a domain pid, and an agent, without its origin check,
   under which the connection goes down);

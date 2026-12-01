@@ -501,7 +501,11 @@ no device: each call takes the driver's own read and write funs.
 
 `erx_pci` is the holder's side of the `pci` facet: `open(Spec)` and
 `master(Spec)`, each `ok` for a spec without a `place`, and the facet's
-deadline and its refusal as one `{error, {pci, Reason}}`. It is xHCI's
+deadline and its refusal as one `{error, {pci, Reason}}`. It calls the
+facet `erx:cap(pci)` returns and never waits for one: the domain holds
+`pci` from its facets answer, before any application after `kernel`
+starts and so before any driver
+([design-startup.md](design-startup.md#the-agent-report)). It is xHCI's
 `pci_call` and `facet_call` (`erx_xhci.erl:200-215`) moved to the `erx`
 application, which xHCI's driver then calls, so the holder's protocol
 has one client.
@@ -588,6 +592,7 @@ resets a device that masters nothing
 | a check at each doorbell that it misses the MSI-X table and the other registers | the walk's rule keeps each region apart from the table and the others, and the doorbell is held to its region |
 | a transport fallback when a domain holds an mmio and a pci row | each image names one transport per device |
 | a per-driver `pci` facet client | `erx_pci` is the one client |
+| a wait for the `pci` grant in a bring-up | the facets answer is installed before any driver starts ([design-startup.md](design-startup.md#the-agent-report)) |
 
 ## Authority and ownership
 

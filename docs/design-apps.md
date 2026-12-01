@@ -729,8 +729,9 @@ a start that names no display, a console login's, gets none. The domain service:
    view refuses a template that sets either variable; the library charges the
    principal, and refuses the start with `quota` or `no_memory` when the
    principal has no room;
-2. at the session's ready report, starts the facets of the system
-   domain's services and adds a grant record for each of the template's
+2. at the session's agent report
+   ([design-startup.md](design-startup.md#the-agent-report)), starts the
+   facets of the system domain's services and adds a grant record for each of the template's
    rows of configured domains' services
    ([design-system.md](design-system.md#facets-a-configured-domain-serves)),
    with the session mark set in the record of the grant on the display
@@ -1146,6 +1147,7 @@ and starts a row of an install or an update only by its own command.
 
 | Failure | Detected by | What happens |
 | --- | --- | --- |
+| the volume has not mounted 10 s after the first read of `start.conf` was sent, the system domain's `data` grant holding the read until it does ([design-startup.md](design-startup.md#the-first-read-of-startconf)) | the start service | each row the read was for starts at its published default, as below, and `/proc/svc` shows `start_conf` as `unread`; the read is not sent again: its own answer, once the volume has mounted, makes the table from the file, starting the rows it enables and stopping the rows it disables, and a read that fails then is followed as below |
 | the storage domain is down at boot, ends before it reports ready, or does not make the system domain's grant within the mint core's deadline | the first read of `start.conf`, which follows the system domain's namespace being in place ([design-system.md](design-system.md#a-session-takes-the-console)), fails, since the system domain's `data` grant is absent | each row the read was for starts at its published default, so a row the published card ships off, `bleuart`'s among them, does not start and shows `disabled`, and `/proc/svc` shows `start_conf` as `failed` with its reason; the start service reads the file again after a delay that doubles from a second to a minute, never giving up, and the first read that succeeds makes the table from the file, starting the rows it enables and stopping the rows it disables |
 | the principal has no room | the domain library's plan | the start is refused with `quota` or `no_memory`; a kept row counts it as an end |
 | a session ends more often than its row allows | the row's supervisor | the row is down, with the last reason at `/proc/svc`, until `service NAME start` or the next boot |

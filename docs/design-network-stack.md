@@ -2550,6 +2550,19 @@ so those fields have one source
 ([Checksums in the copy](#checksums-in-the-copy)). While no interface is
 attached, the driver drops what it receives, counted as `detached`.
 
+**The start and the device.** A transport over a device reads it in
+`init`, for the link-layer address `link_info()` answers, and the
+interface's attach and `erx_dhcp4`'s start, which reads the interface's
+row, follow it, so a link's start waits on its device. Every authority a
+link needs, a PCIe function's `pci` facet among them, reaches the network
+domain before its applications start, so the wait deadlocks nothing; it
+makes the domain's ready report wait for its device, which the rule that
+no start waits on a device exists to prevent
+([design-startup.md](design-startup.md#starts-and-devices)). The device's
+reads belong in the driver's first step after its start, with the link's
+facts reaching the interface and `erx_dhcp4` as events
+([todo-drivers.md](todo-drivers.md)).
+
 **Receiving.** The driver cuts each `{frames, Frames}` event into batches
 within the merge's limit, `erx_bytes:tcp_merge_limit/0`: a batch ends at
 its 256th frame, or at the frame that brings it to 64 KiB

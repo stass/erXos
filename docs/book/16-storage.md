@@ -22,8 +22,9 @@
 > and repairing a drive's FAT volume with `fsck_fat` over its raw sectors,
 > making one with `newfs_msdos`,
 > the metadata cache that F2FS and the FAT server share,
-> the SD driver's discard, high speed on the SD card, and block drivers that reset their devices and
-> restart without ending their domain.
+> the SD driver's discard, high speed on the SD card, block drivers that reset their devices and
+> restart without ending their domain, and a storage domain that reports ready before its
+> volume mounts, its grants holding requests until it has.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) (block
 devices, file systems, journals), [chapter 10](10-domains.md)
@@ -249,8 +250,7 @@ Follow that event when the block driver is killed:
 4. Meanwhile `/data` answers `eio` in root's session, and a file
    opened before the restart must be opened again.
 5. The domain service restarts the domain. The driver resets the
-   device, and the domain reports ready only once F2FS has mounted the
-   volume.
+   device, and F2FS mounts the volume again.
 6. `/data` reads again: every kept file holds what was written, and
    the transfer is cut at a sync, with every byte a sync vouched for.
 
@@ -411,9 +411,16 @@ they are, unless the boot carries `erx.data=format`, which formats a
 data partition whose blocks the mount reader refuses
 ([design-storage.md, The first
 boot](../design-storage.md#the-first-boot)). A trial boot mounts the
-volume read-only and writes nothing. The volume process starts only
-once it has mounted, so a mount that fails fails the domain's boot
-before the domain reports ready.
+volume read-only and writes nothing. A mount that fails ends the
+storage domain, which the domain service starts again at its paced
+rate. In the design the mount runs after the domain's start, so the
+domain reports ready whatever its disk does: the grants of `/data` it
+hands out exist from the start and hold each request until the volume
+has mounted, and a first boot's format delays the first read of
+`/data`, never the grant
+([design-startup.md, The pending root](../design-startup.md#the-pending-root)).
+What is built mounts the volume inside the domain's start, so a mount
+that fails fails the domain's boot before it reports ready.
 
 ### 16.3.2 What reaches it, and what its failure ends
 

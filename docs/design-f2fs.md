@@ -2283,12 +2283,15 @@ everything the storage domain decides about the partition:
   format a fresh window, mount, clear the flag; otherwise mount, and on
   failure `eintegrity`, or the recovery option's format.
 
-It starts one `erx_f2fs_volume` on the data window, read-write but
-read-only on a trial boot, then the grant that mounts the `data` tree at
-`/data` and a mint for each tree the domain's declaration names, all
-under one `one_for_all` supervisor at intensity 0 and each over
-`erx_f2fs`. That supervisor's end ends the storage domain, whose
-restart mounts afresh.
+It starts the volume's holder and a mint for each tree the domain's
+declaration names, all under one `one_for_all` supervisor at intensity 0
+and each over `erx_f2fs`, and none of their starts waits on the device.
+After its start the holder asks for the data window, starts one
+`erx_f2fs_volume` on it, read-write but read-only on a trial boot, then
+the grant that mounts the `data` tree at `/data`, and answers each mint
+with the volume, so the mints' grants, made at once, serve from then on
+([design-startup.md](design-startup.md#the-pending-root)). That
+supervisor's end ends the storage domain, whose restart mounts afresh.
 
 `erx_f2fs` stays a file system and learns nothing of homes or packages.
 Each of its callbacks is one call to the volume process

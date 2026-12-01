@@ -272,7 +272,7 @@ of each slot's system partition
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
 | **F1.** A path never reaches a file server the domain does not hold | a request is a frame on the lane from the client's domain to the server's, addressed to a grant pid; the server's funnel admits a frame only to a pid its runtime exported to the domain that lane belongs to, with `send` ([design-domains.md](design-domains.md#invariants) D3); a grant's pid reaches a domain only through the system domain's introduction of the two; a namespace entry stores only a pid | a request path that names servers by anything but a pid; a server that acts on a pid named inside a request; a runtime that exported a grant to a domain the server did not make it for | a domain test mounts a pid its domain was never introduced to and finds every request fails with `eio`; the funnel's export tests |
-| **F2.** No request reaches above its grant's root | a grant's root is fixed at the server when the grant is made, and a walk only descends from it: the grammar refuses a walk name that is empty, `.` or `..` or holds `/` or NUL, so the funnel answers a walk naming `..` `einval` before any callback, where walk(5) has `..` move up and stay at the root; the server follows no link during a walk or an open, so a link's text is resolved by the client through its own namespace; erXos's clients send neither `.` nor `..`, since both act on the client's place (F11) and every walk `erx_path` asks for carries only plain names, and the client's one request function refuses a walk that names `.`, `..` or an empty name | a server that accepts `/` inside a name, walks `..`, follows a link during a walk or an open, or roots a grant from anything the client sends after it is made | the resolver's fuzz target and properties; the grammar's refusals; an `erx_fs` test whose walks of `..` from the root and from below it are refused, and whose links point above the root, at other mounts and in loops |
+| **F2.** No request reaches above its grant's root | a grant's root is fixed at the server before the grant serves its first frame, and a walk only descends from it: the grammar refuses a walk name that is empty, `.` or `..` or holds `/` or NUL, so the funnel answers a walk naming `..` `einval` before any callback, where walk(5) has `..` move up and stay at the root; the server follows no link during a walk or an open, so a link's text is resolved by the client through its own namespace; erXos's clients send neither `.` nor `..`, since both act on the client's place (F11) and every walk `erx_path` asks for carries only plain names, and the client's one request function refuses a walk that names `.`, `..` or an empty name | a server that accepts `/` inside a name, walks `..`, follows a link during a walk or an open, or roots a grant from anything the client sends after it is made | the resolver's fuzz target and properties; the grammar's refusals; an `erx_fs` test whose walks of `..` from the root and from below it are refused, and whose links point above the root, at other mounts and in loops |
 | **F3.** Rearranging a namespace or narrowing it for a program never adds authority | `bind` copies an entry that exists, narrowed to a subtree; `unmount` removes one; `mount` takes a pid, which by F1 reaches only what the domain holds; a handler gives a program only entries of its starter's table, each on the provider of the starter's entry, rooted at or below that entry's root, with rights no wider than the starter's there, and walks for it only names the resolver produced over that table; no program's resolution reaches a facet that the registry holds as one of the `windows` interface, an interface the domain service sets and no server's reply does, read at every resolution, so no installation, replacement or name lets one through, and every description a program holds was opened through a program's resolution, so none lies on one; the one addition, for a program with a window, one its starter asked for or one its handler opened at its first open of `/dev/draw`, is a `/dev` tree of the session's own that serves that window's files through the session's own grant of the display the starter names, less the window's `ctl`, which the starter could open itself, in place of the export's `/dev`, which every program reaches, and of any entry at exactly `/dev`, whose rights cap it ([A program's window](#a-programs-window)) | an operation that creates a pid or a fid beyond its source; a handler that walks `..` for a program, records wider rights than its starter's, resolves for a program a facet of the `windows` interface, decides that from a tree's name or once at the program's start, or admits into a program's open table a description that no program's table opened | property tests over sequences of operations: the set of pids in the table only shrinks or gains pids the domain already held; a property test over chains of spawns that every program's mounts lie within, and carry rights within, its starter's, and that no program's resolution reaches a facet of the `windows` interface, over installations, replacements and names that arrive after the program starts |
 | **F4.** A client spends a server's CPU and memory only within the server's admission (on Fiasco: [FD31](design-fiasco.md#downsides-against-erxoss-kernel)) | the protocol checks fid, request, payload and lock bounds before any callback; a grant is one process with a `max_heap_size` that counts its binaries, so what it holds for its client is bounded by its fid pool times the server's per-fid bound; the server runs on its own group's grant and its grant processes schedule among themselves as Erlang processes do, so a flooding client fills its own lane and waits in its own runtime ([design-domains.md](design-domains.md#connections), [design-scheduler.md](design-scheduler.md#service-work)); a request that waits for an event, a blocking lock or a stream's read or write, is a waiting request held by the process that owns what it waits for, the tree's lock table for a lock and the tree's keeper for a stream ([Serving](#serving-the-erx_fs-behaviour), "Waiting requests"), within the client's requests in flight, and nothing in the server blocks on it | a callback before admission; a grant that holds unbounded state for one fid; a server thread that runs on a client's time; a request whose work grows with the client's input outside the grammar's bounds; a callback that waits for an event in the grant, which runs the client's other requests | hostile-client tests below: fid floods, lock floods, retained `/proc` results, a tiny expensive request, a client that never drains its replies, a window of waiting reads that is flushed and clunked |
 | **F5.** A read-only grant never writes | a grant with rights `ro` or `rx` refuses with `erofs`, as part of decoding the request and so before any callback, every operation the protocol's table marks as writing: `lopen` for writing or with truncation, `lcreate` whatever its flags, since whether it creates a file only the server learns, `write`, `setattr`, `remove`, `unlinkat`, `rename`, `renameat`, `link`, `symlink`, `mknod`, `mkdir`, `xattrcreate`, and a write lock | an operation added to the table and not marked; a request that reaches the grant's dispatch by a path other than its decoding funnel | the refusal set is generated from the protocol's operation table, each operation marked as reading or writing; a test of every writing operation through a read-only grant |
@@ -500,18 +500,46 @@ that the server would otherwise answer for it. `version`, the walk from
 `NOFID` and `write`'s `At` are the three deliberate differences from
 9P2000.L inside the machine; every other operation has its full meaning.
 
-**The root is admitted when the grant is made.** `erx_fs:start_link/3,4`
-calls the tree's `root` callback once, before the grant takes any
-request, and admits its answer by one check: the tree a plain name of
-1 to 255 bytes, and the qid one of the grammar's qid kind whose type
-is a directory. An answer that fails the check fails the start, so no
-grant exists whose root is unchecked. The grant then fixes, for its
+**The root is admitted when the grant is made.** A grant's root is
+admitted once, before the grant serves its first frame, by one check: the tree a plain name of 1
+to 255 bytes, the qid one of the grammar's qid kind whose type is a
+directory, and, for a grant told its tree's name at its start, the root
+naming that tree, the comparison an `attach` makes. A grant started over
+a tree in hand, with `erx_fs:start_link/3,4`, calls the tree's `root`
+callback once, before it takes any request, and an answer that fails
+the check fails the start, so no such grant exists whose root is
+unchecked.
+
+**A mint's grant holds its frames until its root is admitted.** A grant a files
+mint starts ([design-startup.md](design-startup.md#the-pending-root)) answers its
+start before its tree is mounted, with its pid and the tree's name,
+which the server gave the mint, and its root is **pending**: it takes
+each frame and holds it, in arrival order, within its `in_flight` bound,
+refusing a frame past the bound with `emfile` as any request past it is
+refused ([Bounds](#bounds)), and serves none. Held frames are among the
+requests in flight that the grant's heap reserve counts
+(`erx_fs:reserve_words/2`), so a pending grant needs no memory a serving
+one does not; and its monitor of what it ends with comes before its
+export, as for every grant, so a connection that ends while the root is
+pending ends the grant. Once the mint's mount has answered, the mint
+sends the grant the outcome: `{ok, Args}`, from which the grant starts
+its tree's state, calls `root`, admits it by the check, and then takes
+the held frames in order through its one frame path, as if they had just
+come; or `none`, the tree having nothing to serve on this boot, at which
+the grant ends. A root the check refuses ends the grant, with one log
+line in the server's domain naming the tree, the grantee's domain id and
+the reason. A grant that ends with frames held answers none of them:
+each client's request answers `eio` through the client's monitor of the
+grant, as at any server's end
+([Erlang clients](#erlang-clients-prim_file-and-erx_file_remote)).
+
+Either way the grant then fixes, for its
 life, the root's node, the tree's name, which the start answers with
 the pid, and the root's identity, its qid's type and path, which a
 directory keeps while its tree lives. A walk from `NOFID` and an
 `attach` both start at that node, and the fid they make records the
 admitted qid, so a walk of no names from `NOFID`, whose reply lists no
-qid, records only what the start checked. The start does not fix the
+qid, records only what the admission checked. The admission does not fix the
 root's version: an `attach`, which only an edge's bridge sends, asks
 `root` afresh for the qid its reply carries and answers `eio`, making
 no fid, unless that answer names the fixed tree, type and path, its
@@ -523,7 +551,7 @@ A tree whose nodes are paths, as the storage volume's are, roots a
 grant at the path its start fixed, so the fixed root holds only while
 that directory stays where it is, and a tree that cannot answer its
 root, a directory the volume lacks or an owner that has ended, fails
-the grant's start rather than fixing a made-up identity. A rename or
+the grant's admission rather than fixing a made-up identity. A rename or
 removal of a grant's root directory through another grant of the tree
 fails safe and is not repaired: the grant keeps its root path, so it
 never reaches anything outside the subtree it was granted; its
@@ -1662,11 +1690,14 @@ grant is rooted within its service, `installed` or `home`, and is not
 the grant's tree. That name comes from one place, the
 server: `erx_fs:start_link/3,4`, through which every grant starts, a
 mint's, a domain's own and a session export's alike, answers the
-grant's pid with the tree its callback module's `root` names, the name
-an `attach` is checked against, admitted with the root before the grant
-takes any request ([Version and attach](#version-and-attach), "The root
-is admitted when the grant is made"), and every holder receives the
-tree with the pid:
+grant's pid with the tree's name, the name an `attach` is checked
+against: the one its callback module's `root` names, admitted with the
+root before the grant takes any request, or, for a grant a files mint
+starts, the one the server gave the mint, which the root must name when
+it is admitted ([Version and attach](#version-and-attach), "The root is
+admitted when the grant is made" and "A mint's grant holds its frames
+until its root is admitted"), and every holder
+receives the tree with the pid:
 
 * a facet's grant reaches the domain with it: the mint's reply names
   the tree beside the facet's pid, the domain service installs it with
@@ -1813,7 +1844,7 @@ on the grant the registry holds for `Name` and that grant's tree,
 `{grant, Pid, Tree}`, or `ended` when it holds
 none (`erx_facets:table/1`, which `prim_file:erx_table/0` applies
 to the term at each resolution). A domain mounts a facet only where the
-manifest grants it one: the domain service names, in a domain's ready
+manifest grants it one: the domain service names, in a domain's facets
 answer, the facets of configured domains the manifest grants the
 domain, which arrive later by installation, and the domain mounts each
 facet it is granted or holds that has a mount point, `data` at `/data`,
@@ -1987,7 +2018,7 @@ interface of the facet beneath an entry, which the system domain
 supplies, never the tree a server names. Every facet a domain's
 registry holds carries its service's interface number
 (`abi/services`), which the domain service sets and no server's reply
-does: for a facet of the ready answer and for each installation, from
+does: for a facet of the facets answer and for each installation, from
 the manifest's row, and for a facet `erx_domain:grant/4` installs, from
 the live grant record of its source, so a re-grant keeps its source's
 interface under whatever name it is installed
@@ -2823,8 +2854,8 @@ other client's request can come between its parts:
   refusal, keeps only a `remove`'s clunk and, for a tree of the
   grant's own, the tree its step left. Every qid the grant records
   either travels in the reply that records it (attach, a walk of names,
-  `lcreate`) or is the root's, which the grant's start admitted before
-  the grant took any request (a walk from `NOFID`, whose reply lists only
+  `lcreate`) or is the root's, which the grant admitted before it served
+  any request (a walk from `NOFID`, whose reply lists only
   the qids of the names it walked; [Version and
   attach](#version-and-attach), "The root is admitted when the grant is
   made"), so a malformed qid leaves no fid or open behind. `lcreate`
@@ -3715,9 +3746,12 @@ recovers a value's exact bytes
   which starts its own); every file server is one. Both answer
   `{ok, Pid, Tree}`, the grant's pid and the name of its tree, from its
   callback module's `root`, which they call and admit before the grant
-  takes any request, failing the start on an answer the check refuses
-  ([Version and attach](#version-and-attach), "The root is admitted
-  when the grant is made"); it is the one source of an
+  takes any request, failing the start on an answer the check refuses;
+  a grant a files mint starts answers before its root is known, with the
+  tree the server named the mint, and admits its root when the mint's
+  mount answers ([Version and attach](#version-and-attach), "The root is
+  admitted when the grant is made" and "A mint's grant holds its frames
+  until its root is admitted"); it is the one source of an
   entry's tree ([Building, binding and
   mounting](#building-binding-and-mounting), "The tree beneath an
   entry"). A keeper keeps its
@@ -4237,7 +4271,7 @@ request function.
   ahead of it in the table);
 * programs and displays: the exclusion decided when the program's table
   is built (the delayed installation, which then exposes the display);
-  the exclusion read from the ready answer's names alone (the `grant/4`
+  the exclusion read from the facets answer's names alone (the `grant/4`
   display under `notes`, which then passes); the exclusion read from the
   tree's name (the stand-in window server whose tree is `files`, which
   then passes); an installation that carries no interface, its facet

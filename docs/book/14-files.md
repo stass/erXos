@@ -11,7 +11,8 @@
 > Designed: walks from a grant's root without an `attach`; every
 > grant's tree named by its server as the numbering of its files,
 > whatever the grant's root; a display's facet kept from programs by
-> its interface at every resolution; the export's `/etc` in a
+> its interface at every resolution; a grant whose root is pending
+> until its tree is mounted; the export's `/etc` in a
 > program's table, and the
 > export serving the session's local files; shared mappings of files;
 > a `sysctl(3)` reader for programs; and an app's own tree at
@@ -265,6 +266,11 @@ target. Three details matter to a server's author. A grant is already
 attached when the server makes it, so `version` resets nothing, and a
 `walk` from `NOFID`, the number 9P reserves for "no fid", starts at
 the grant's root, so a client inside the machine never sends `attach`.
+In the design a grant that a server's mint makes exists before the
+server has mounted its tree: it holds the requests it receives, at most
+as many as it would have in flight, until the mount answers, then
+checks its root and serves them in order
+([design-files.md, Version and attach](../design-files.md#version-and-attach)).
 And a `write` reply also names the offset the bytes landed at, which
 an append needs.
 

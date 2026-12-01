@@ -573,7 +573,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   with moving each storage and network bring-up into the driver's first step after its start, held as
   `erx_net_driver` already holds a link and `erx_xhci` holds its open, so that only a defect fails a start,
   and with their recovery tests: the test row design-recovery.md names for the SD card, and a failed start
-  through each facet answered `eio` and followed by the domain's paced restart.
+  through each facet answered `eio` and followed by the domain's paced restart, and each domain's
+  silent-device start test ([design-startup.md](design-startup.md#starts-and-devices)); branch
+  `virtio-pci-7` carries a design of the links' part.
 * [Low] devices, `erx_devfs` `status` (`erlang/apps/erx_domain/src/erx_devfs_core.erl`, `status/1`): it has
   no `path` line, because the catalogue that reaches Erlang has no device-tree path; its `driver` line is
   `[unknown]`, because no facet says which process drives a unit; and a PCIe function's directory lacks the
@@ -931,7 +933,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   partial boot, which run no pin driver, needs the host link.
 * [Low] pin control, the `pins` service and `/dev/pins` ([design-pinctrl.md](design-pinctrl.md#interfaces)): built
   with the first driver that selects a state from another domain, likely the Pi 5's SD power cycle, whose
-  hardware start then runs from its row's `-eval`, after the ready answer brings the grant
+  hardware start runs after the driver's start, the grant having come in the facets answer
   ([design-storage.md](design-storage.md#the-raspberry-pi-5s-controller)).
 * [Low] pin control, one pin served both as plain GPIO and as a device's
   ([design-pinctrl.md](design-pinctrl.md#a-pin-that-is-sometimes-a-devices)): not designed. Design it with PWM, its

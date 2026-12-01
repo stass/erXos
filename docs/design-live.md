@@ -805,7 +805,7 @@ The tty learns its master from `erx:cap(console)`, and the console learns
 the tty from the tty's own `{tty_open, Tty}`, which its console facet
 forwards with the session's domain id, so the console takes as a session's
 tty only a process of that session's domain; the ready report names no
-tty, since the relay starts after it, once init holds the domain's facets. That
+tty, since the relay starts after it, from the session's `-eval`. That
 master is the session's own console facet, which the domain service mints
 from the session's spec, `console => erx_console:facet()`, in front of the
 console's facet endpoint, a process that takes the facets' forwarded
@@ -2116,7 +2116,7 @@ names as its service and ends with, is `erx_inspect_srv`, which
 request itself, since each facet forwards its requests to query workers
 (below), and its end ends every inspect facet. The domain
 service starts each facet in the system domain, in front of the
-inspector, and sends it with the grantee's ready answer, a session's and
+inspector, and sends it with the grantee's facets answer, a session's and
 a configured domain's alike
 ([design-system.md](design-system.md#facets-a-configured-domain-serves),
 "Facets of the system domain's services"), with the scope

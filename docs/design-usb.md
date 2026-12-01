@@ -789,18 +789,17 @@ platform's `xhci` unit and nothing else, with the `pci` facet
 [design-pcie.md](design-pcie.md#facets) gives every holder of a `pci`
 device, for its one function. The domain service starts it only once
 the device service has answered the PCIe domain's report
-([design-pcie.md](design-pcie.md#the-catalogue-and-gives), "The hold at boot"). The domain starts
-in two steps, as the PCIe domain does
-([design-pcie.md](design-pcie.md#processes)). The `usb` release script
+([design-pcie.md](design-pcie.md#the-catalogue-and-gives), "The hold at boot"). The `usb` release script
 starts `erx_usb`, whose top supervisor, registered `erx_usb`, starts the
-places with the input tree's mint as their last child, before init's
-ready report, so the mint names itself `usb_input`'s mint while it still
-can. The row's `-eval ok=erx_usb:start_controllers()` runs once init
-holds the ready answer's facets, `pci` among them, which a controller
-needs to open its function: it reads the domain's function records once,
-`erx_device_record:find(usb, xhci)`, and adds one bus group,
-`erx_usb_bus_sup`, for each under the top supervisor; a record the
-reader refuses fails the eval and so the domain's boot. The top
+places with the input tree's mint as their last child, so the mint names
+itself `usb_input`'s mint before init's ready report, and then one bus
+group, `erx_usb_bus_sup`, for each of the domain's function records,
+which it reads once, `erx_device_record:find(usb, xhci)`; a record the
+reader refuses fails the supervisor's start and so the domain's boot. A
+controller opens its function through `pci`, which the domain holds from
+its facets answer, before `erx_usb` starts
+([design-startup.md](design-startup.md#the-agent-report)), and brings it
+up after its start, so no start of the domain waits on the controller. The top
 supervisor has intensity 0, so the end of the places or the mint ends
 the domain and the domain service's restart is the recovery ([Failure
 handling](#failure-handling)); a domain started before any PCIe report is taken, or
@@ -1407,8 +1406,8 @@ started in two steps ([The rows](#the-rows)):
    reader outside the domain never sees its file end or its drive
    grant's pid die while the domain lives.
 2. **A bus group**, `erx_usb_bus_sup`, for each controller the domain
-   holds, which `erx_usb:start_controllers/0` adds once the ready answer
-   brings the `pci` facet, given the places' pid; `one_for_all` over three
+   holds, which the top supervisor starts after the places, given the
+   places' pid; `one_for_all` over three
    `permanent` children, the controller process, the bus process and the
    function supervisor, whose own children, one per function, are
    `temporary`, since the bus process alone decides whether a function
@@ -1504,7 +1503,7 @@ new incarnation of the domain.
 name to the supervisor and child id of its driver. The USB domain's is
 `#{xhci => {erx_usb, xhci}}`: a controller's driver is its whole bus
 group, `erx_usb_bus_sup`, the child of `erx_usb` whose id is its unit's
-name. The constant `start_controllers/0` reads its function records
+name. The constant the top supervisor reads its function records
 under, `xhci`, names both the records and the child, so the map cannot
 name a group the domain does not start. A unit is one device, so it has
 one function record and one bus group. The controller process alone is
@@ -1546,8 +1545,7 @@ domain service paces
 ([design-recovery.md](design-recovery.md#restarts-are-paced)).
 
 **A domain without a bus group.** A domain given no xHCI function
-record starts no group, and one whose `-eval` has not yet run has none
-while its `usb_ctl` mint already serves. `erx_usb` then has no child
+record starts no group, while its `usb_ctl` mint serves. `erx_usb` then has no child
 `xhci`, so its `terminate_child` and `restart_child` answer
 `{error, not_found}`, and the facet answers every word
 `{error, badarg}`, as for a unit the domain does not name, which the

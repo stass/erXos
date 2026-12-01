@@ -785,13 +785,14 @@ the tree's lifecycle keeps that wait from reaching anything but key
 logins:
 
 * **One holder owns the result.** The `login_keys` mint runs in the
-  storage domain beside `system`'s when the domain's block service
-  serves the `record_volume` window, which it does exactly when the
-  manifest gives the domain that window ([Who publishes it](#roots-login-keys-on-the-medium)),
-  and like every mint it names itself the service's provider before the
-  domain's ready report. Its mount only starts the holder, a process
+  storage domain beside `system`'s wherever the domain's row declares the
+  service, and like every mint it names itself the service's provider
+  before the domain's ready report. Its mount asks the block service for
+  the `record_volume` window, which it serves exactly when the manifest
+  gives the domain that window ([Who publishes it](#roots-login-keys-on-the-medium)),
+  answers `none` without it, and otherwise starts the holder, a process
   linked to the mint, and answers its pid as the tree's arguments; the
-  mount waits for no read. The holder reads nothing until `root` is first asked for, so a
+  mount reads no sector. The holder reads nothing until `root` is first asked for, so a
   boot whose session has its home copy reads no sector of the volume;
   then it spawns the reader with a monitor, answering `eagain` until the
   reader is done, and is the one owner of the published result: the reader's result message is tagged with
@@ -802,12 +803,12 @@ logins:
   holder runs no decoder and reads no sector, so it ends only with the
   mint, and the mint's end, as for every tree, ends its grants. The
   `erx_fs` grants' callbacks ask the holder for `root` and serve its
-  answer. So the mint answers the domain service's mint requests at once
-  and the system domain's grant is installed inside its 10-second
-  deadline (`erx_domain_mints`), however long the reader takes. A mount
-  that waited would leave the grant failed at the deadline, and a failed
-  grant is tried again only when an incarnation changes, so SSH would
-  stay closed for the boot after the reader had finished.
+  answer. The mint, as every files mint, answers the domain service's
+  mint requests at once with grants whose root is pending until the
+  mount answers ([design-startup.md](design-startup.md#the-pending-root)),
+  so the system domain's grant is installed inside the mint core's
+  10-second deadline (`erx_domain_mints`) however long the block service
+  or the reader takes.
 * **What `root` answers.** While the reader runs, a read of `root`
   answers `eagain`, an error and not an empty file, so no client
   mistakes the wait for a result. A result the pure functions decide is

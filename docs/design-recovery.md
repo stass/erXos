@@ -256,6 +256,23 @@ fail, and the case of a failed start that escapes pacing does not
 arise: a start that fails is a defect of the driver or of its
 configuration, the same at every attempt.
 
+**No start waits on a device.** The rule holds for every child start of
+a domain, not for drivers alone: what waits on a device, a file system's
+mount on its window, a files mint's tree on its volume, a link's first
+carrier, runs in its own process after its start has returned. It is a
+pacing rule. Every authority a start needs reaches the domain before its
+applications start ([design-startup.md](design-startup.md#the-agent-report)),
+so a start that waits on a device cannot deadlock a boot; what it costs
+is that the domain's ready report waits for the device, a silent device
+becomes a boot timeout and a restart of the whole domain in place of a
+driver's paced bring-up, and every request on the domain's trees waits
+behind it. Keeping devices out of starts keeps a domain's ready, its boot
+timeout and its restarts measuring its software, never its hardware. One
+test per device domain holds it: the domain's top supervisor starts on
+the host over a stand-in of each of its devices that never answers, and
+its start returns within a second
+([design-startup.md](design-startup.md#tests)).
+
 **A driver lives at least its hold.** The network stack's links show the
 construction (`erx_net_driver.erl:33-40`, `:152-162`): once its start
 has returned, a driver lives at least its hold, one second there,

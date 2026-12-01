@@ -1,7 +1,7 @@
 # Appendix B. Reading the Design Documents
 
 The book explains erXos; the design documents decide it. Behind the
-chapters stand fifty-three documents named `design-*.md`, together more
+chapters stand sixty documents named `design-*.md`, together more
 than a hundred thousand lines, each the contract of one subsystem.
 Each is written for the people who build or review its subsystem and
 assumes they know the rest. A reader who opens one cold meets terms
@@ -118,6 +118,7 @@ gives the question the document settles.
 | [design-shared-code.md](../design-shared-code.md) | One image of loaded code mapped into every domain |
 | [design-domains.md](../design-domains.md) | Domains, the pid space, connections, exports, the funnel, frames and facets |
 | [design-system.md](../design-system.md) | The root task, the system manifest, the domain library, devices and drivers, the system services and the vault |
+| [design-startup.md](../design-startup.md) | How a domain comes up and gets its authority: facets before its applications start, file grants that exist before their tree is mounted, and starts that never wait on a device |
 | [design-programs.md](../design-programs.md) | Native programs and the POSIX-lite personality |
 | [design-pipes.md](../design-pipes.md) | Pipes in user space |
 | [design-files.md](../design-files.md) | Namespaces, the file protocol (9P2000.L), file servers and shared mappings |
@@ -280,7 +281,7 @@ read next" names.
 | [7](07-one-source.md) | design-generation.md; design-abi.md; design-system.md (the manifest); design-device-dma.md; design-verification.md |
 | [8](08-kernel-interface.md) | design-fiasco.md; design-runtime.md |
 | [9](09-processes.md) | design-scheduler.md; design-fiasco.md (the scheduler on Fiasco); design-runtime.md; research-hierarchical-scheduling.md |
-| [10](10-domains.md) | design-domains.md; design-runtime.md; design-system.md; design-root-session.md (spawn and load authority) |
+| [10](10-domains.md) | design-domains.md; design-startup.md; design-runtime.md; design-system.md; design-root-session.md (spawn and load authority) |
 | [11](11-security.md) | design.md (Security); design-fiasco.md (security on Fiasco, rights); design-domains.md; design-files.md; design-time.md (who may set it); design-system.md (the vault); design-live.md (escape rules) |
 | [12](12-memory.md) | design-fiasco.md (memory and budgets); design-system.md |
 | [13](13-native-programs.md) | design-programs.md; design-pipes.md; design-shell.md; design-fiasco.md (vCPU upcalls on Fiasco) |
@@ -293,7 +294,7 @@ read next" names.
 | [21](21-live-machine.md) | design-live.md; design-log.md; design-system.md (the crash record); design-fiasco.md (reporting kernel objects, the trace ring); design-debugger.md |
 | [22](22-display.md) | design-display.md; design-desktop-programs.md; design-find-act.md; design-web.md |
 | [23](23-apps.md) | design-apps.md; design-packaging.md; design-app-trees.md; design-storage.md |
-| [24](24-startup.md) | design-system.md; design-fiasco.md; design-kernel.md (boot); design-abi.md; design-platforms.md |
+| [24](24-startup.md) | design-system.md; design-startup.md; design-fiasco.md; design-kernel.md (boot); design-abi.md; design-platforms.md |
 | [25](25-checking.md) | design-verification.md; design-host-oracle.md; design-build.md; design-bench.md; design-network-stack.md (its tests) |
 
 *Table B.2. Which chapter prepares a reader for which documents, from

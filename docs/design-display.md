@@ -1933,7 +1933,7 @@ the devices behind it whatever window has the keyboard. Several domains
 may serve input trees, each a service of its own name, as the USB and
 Bluetooth domains do, and a display may also hold another display's
 window service, so the display tells its input trees from its other
-grants by their interface: the ready answer names each grant with its
+grants by their interface: the facets answer names each grant with its
 interface ([design-system.md](design-system.md#facets-a-configured-domain-serves)),
 and `erx:granted/1` picks those of one interface. A granted tree may
 hold several files, as a USB controller's domain serves one for each
@@ -1949,10 +1949,11 @@ request, it reads, in this order, the registry's generation
 interface (`erx:granted/1`) and the installed facets, and then asks
 with `erx_facets:changed/1` for the generation after the one it read
 first ([design-system.md](design-system.md#waiting-for-a-grant)): read
-in any other order, a ready answer that lands between two reads could
+in any other order, a facets answer that lands between two reads could
 leave it waiting for an installation that never comes. The names
-arrive with the ready answer, after the display's applications start,
-so a first read that finds none is normal. It keeps, for each name, the
+arrive with the facets answer, before the display's applications start,
+and the facets later, at each installation, so a first read that finds
+a name without its facet is normal. It keeps, for each name, the
 facet it last followed. For each name whose installed facet is another
 than that one, it stops the tree's readers if it still follows the
 old facet, then resolves the grant once, monitors the grant's
