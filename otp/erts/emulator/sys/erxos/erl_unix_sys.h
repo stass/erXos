@@ -216,7 +216,7 @@ int erx_runtime_is_system(void);
 struct erx_boot_framebuffer;
 int erx_runtime_framebuffer(struct erx_boot_framebuffer *out);
 /* Ends the start if an argument raised a table or scheduler count past the page's flags. */
-void erx_runtime_settings_check(int processes, int atoms, int schedulers, int online);
+void erx_runtime_settings_check(int processes, int atoms, int schedulers);
 
 /*
  * Functions for getting the performance counter

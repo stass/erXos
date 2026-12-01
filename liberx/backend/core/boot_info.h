@@ -89,33 +89,48 @@ typedef struct erx_boot_view {
 } erx_boot_view_t;
 
 /*
- * What a page lets its ERTS create (docs/design-runtime.md, "Starting a runtime"): the process
- * and atom tables are the startup limits' processes and atoms, and the normal and dirty CPU
- * schedulers are the CPUs of the page's cpuset, the effective grant's, which is never empty, at
- * most ERX_BOOT_ERTS_SCHEDULERS_MAX, with the grant's capacity rounded up online. They reach ERTS as the vector's first flags, which
- * ERTS's own parser checks against its ranges, so a page's flag after them may lower a
- * setting; erx_boot_erts_admit then refuses any setting a flag raised past them. The
- * allocator flags that follow them are the same for every page and are defaults, which a
- * page's flag may change either way (boot_info.c).
+ * What a page lets its ERTS create (docs/design-runtime.md, "Starting a runtime" and "CPUs
+ * and threads"): the process and atom tables are the startup limits' processes and atoms,
+ * and the threads are the runtime's pool, which erx_boot_pool_plan derives from the page's
+ * rate_mcpu alone. They reach ERTS as the vector's first flags, which ERTS's own parser
+ * checks against its ranges, so a page's flag after them may lower a setting;
+ * erx_boot_erts_admit then refuses any setting a flag raised past them. The allocator flags
+ * that follow them are the same for every page and are defaults, which a page's flag may
+ * change either way (boot_info.c).
  */
-#define ERX_BOOT_ERTS_SCHEDULERS_MAX	32	/* a group's 64 executor slots hold both pools */
+#define ERX_BOOT_ERTS_SCHEDULERS_MAX	(ERX_GROUP_EXECUTORS_MAX / 2)	/* a group's executor slots hold both pools */
 #define ERX_BOOT_ERTS_PORTS		1024	/* ERTS's least port table, not a startup limit */
 #define ERX_BOOT_ERTS_DIRTY_IO		2	/* dirty I/O schedulers, workers that hold no slot */
 #define ERX_BOOT_ERTS_WORDS_MAX		128	/* nine flags, their values, and their NULs */
 
+/*
+ * A runtime's pool: S normal schedulers and S dirty CPU schedulers, all created and all
+ * online, S being the page's rate rounded up to whole CPUs and at most
+ * ERX_BOOT_ERTS_SCHEDULERS_MAX; ERX_BOOT_ERTS_DIRTY_IO dirty I/O schedulers; and T, the
+ * threads the runtime's space holds once its start is done when no flag of the page changes
+ * a count, which the counting tests compare with the root's count.
+ */
+typedef struct erx_boot_pool {
+	uint32_t	schedulers;	/* S: -S S:S and -SDcpu S:S */
+	uint32_t	dirty_io;	/* -SDio */
+	uint32_t	threads;	/* T */
+} erx_boot_pool_t;
+
 typedef struct erx_boot_erts_limits {
 	uint32_t	processes;	/* -P, a power of two, so ERTS's rounding up keeps it */
 	uint32_t	atoms;		/* -t */
-	uint32_t	schedulers;	/* -S and -SDcpu: those created */
-	uint32_t	online;		/* -S and -SDcpu: those online */
+	erx_boot_pool_t	pool;
 } erx_boot_erts_limits_t;
 
-/* What ERTS's arguments left it, read once they are parsed: what erx_boot_erts_admit checks. */
+/*
+ * What ERTS's arguments left it, read once they are parsed: what erx_boot_erts_admit checks.
+ * ERTS holds its dirty CPU schedulers to its normal ones, and those online to those created,
+ * so the normal schedulers bound every count of the pool a flag could raise.
+ */
 typedef struct erx_boot_erts_settings {
 	int64_t	processes;
 	int64_t	atoms;
 	int64_t	schedulers;
-	int64_t	online;
 } erx_boot_erts_settings_t;
 
 /* What a vector for erl_start takes: argc, the bytes of its strings, and its first flags. */
@@ -132,6 +147,12 @@ erx_boot_info_status_t	erx_boot_info_build(const erx_boot_inputs_t *inputs, void
 /* Checks every field and string of size bytes at page, at any alignment. */
 erx_boot_info_status_t	erx_boot_info_read(const void *page, size_t size, erx_boot_view_t *view) ERX_WARN_UNUSED_RESULT;
 const char		*erx_boot_info_reason(erx_boot_info_status_t status);
+
+/*
+ * The pool of the page `info` (erx_boot_pool_t), or the reason it has none: a rate of 0, or
+ * one past a thousand per CPU of the cpuset, which no effective grant gives. Pure.
+ */
+const char		*erx_boot_pool_plan(const erx_boot_info_t *info, erx_boot_pool_t *pool) ERX_WARN_UNUSED_RESULT;
 
 /*
  * The vector from a page erx_boot_info_read accepted: beam, the flags of the page's ERTS

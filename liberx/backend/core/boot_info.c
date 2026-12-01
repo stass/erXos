@@ -224,7 +224,7 @@ erx_boot_info_build(const erx_boot_inputs_t *inputs, void *page, size_t size)
 		.cpuset = grant.cpuset,
 		.hwcap = inputs->hwcap,
 		.hwcap2 = inputs->hwcap2,
-		.capacity_mcpu = grant.capacity_mcpu,
+		.rate_mcpu = (uint32_t)erx_grant_rate_mcpu(&grant),
 		.node_off = (uint32_t)fixed,
 		.node_len = (uint32_t)inputs->node_len,
 		.args_off = (uint32_t)args_off,
@@ -390,34 +390,56 @@ pair_append(char *words, size_t used, uint32_t created, uint32_t online)
 }
 
 /*
+ * The threads a runtime's space holds beside its executors and dirty I/O schedulers once its
+ * start is done (docs/design-runtime.md, "The pool"): the main thread, which stays as ERTS's
+ * system thread; the aux thread, with no dirty allocator instances; the system-message
+ * dispatcher; the async pool's one thread, ERTS's default +A 1; and the backend's two, on
+ * Fiasco the reaper and the dispatcher. A page that names a sub-space group adds the gate
+ * worker.
+ */
+#define POOL_HELPERS		6
+
+const char *
+erx_boot_pool_plan(const erx_boot_info_t *info, erx_boot_pool_t *pool)
+{
+	const uint32_t cpus = (uint32_t)__builtin_popcountll(info->cpuset);
+	const uint32_t rate_cpus = (uint32_t)(((uint64_t)info->rate_mcpu + MCPU_PER_CPU - 1) / MCPU_PER_CPU);
+	const uint32_t schedulers = rate_cpus < ERX_BOOT_ERTS_SCHEDULERS_MAX ? rate_cpus : ERX_BOOT_ERTS_SCHEDULERS_MAX;
+
+	if (rate_cpus == 0)
+		return ("the page's rate is 0: its runtime could never run");
+	if (rate_cpus > cpus)
+		return ("the page's rate is past a thousand for each CPU of its cpuset");
+	*pool = (erx_boot_pool_t){
+		.schedulers = schedulers,
+		.dirty_io = ERX_BOOT_ERTS_DIRTY_IO,
+		.threads = 2 * schedulers + ERX_BOOT_ERTS_DIRTY_IO + POOL_HELPERS +
+		    (info->spaces_group.raw != ERX_CAP_NULL ? 1 : 0),
+	};
+	return (NULL);
+}
+
+/*
  * What the page lets its ERTS create, or why ERTS could not keep it. ERTS rounds its process
- * table up to a power of two, so processes must be one; the online count is the capacity in
- * whole CPUs rounded up, and one when the grant has no capacity, as docs/design-system.md
- * reads capacity 0.
+ * table up to a power of two, so processes must be one.
  */
 static const char *
 erts_limits(const erx_boot_info_t *info, erx_boot_erts_limits_t *limits)
 {
 	const uint32_t processes = info->limits.processes;
-	const uint32_t cpus = (uint32_t)__builtin_popcountll(info->cpuset);
-	const uint32_t schedulers = cpus < ERX_BOOT_ERTS_SCHEDULERS_MAX ? cpus : ERX_BOOT_ERTS_SCHEDULERS_MAX;
-	const uint64_t capacity_cpus = ((uint64_t)info->capacity_mcpu + MCPU_PER_CPU - 1) / MCPU_PER_CPU;
 
 	if (processes == 0 || (processes & (processes - 1)) != 0)
 		return ("the startup limits: processes is not a power of two, which ERTS's process table would round up past");
-	*limits = (erx_boot_erts_limits_t){
-		.processes = processes,
-		.atoms = info->limits.atoms,
-		.schedulers = schedulers,
-		.online = capacity_cpus == 0 ? 1 : (capacity_cpus > schedulers ? schedulers : (uint32_t)capacity_cpus),
-	};
-	return (NULL);
+	limits->processes = processes;
+	limits->atoms = info->limits.atoms;
+	return (erx_boot_pool_plan(info, &limits->pool));
 }
 
 /* The flags of LIMITS at WORDS, which hold ERX_BOOT_ERTS_WORDS_MAX bytes; returns their length. */
 static size_t
 erts_words(const erx_boot_erts_limits_t *limits, char *words)
 {
+	const uint32_t schedulers = limits->pool.schedulers;
 	size_t used = 0;
 
 	used = text_append(words, used, "-P");
@@ -427,11 +449,11 @@ erts_words(const erx_boot_erts_limits_t *limits, char *words)
 	used = text_append(words, used, "-t");
 	used = decimal_append(words, used, limits->atoms);
 	used = text_append(words, used, "-S");
-	used = pair_append(words, used, limits->schedulers, limits->online);
+	used = pair_append(words, used, schedulers, schedulers);
 	used = text_append(words, used, "-SDcpu");
-	used = pair_append(words, used, limits->schedulers, limits->online);
+	used = pair_append(words, used, schedulers, schedulers);
 	used = text_append(words, used, "-SDio");
-	used = decimal_append(words, used, ERX_BOOT_ERTS_DIRTY_IO);
+	used = decimal_append(words, used, limits->pool.dirty_io);
 	memcpy(words + used, ALLOCATOR_WORDS, sizeof(ALLOCATOR_WORDS));
 	return (used + sizeof(ALLOCATOR_WORDS));
 }
@@ -471,10 +493,8 @@ erx_boot_erts_admit(const erx_boot_erts_limits_t *limits, const erx_boot_erts_se
 		return ("-P above the startup limits' processes");
 	if (settings->atoms > limits->atoms)
 		return ("-t above the startup limits' atoms");
-	if (settings->schedulers > limits->schedulers)
-		return ("schedulers above the grant's CPUs");
-	if (settings->online > limits->online)
-		return ("schedulers online above the grant's capacity");
+	if (settings->schedulers > limits->pool.schedulers)
+		return ("schedulers above the pool the grant's rate gives");
 	return (NULL);
 }
 

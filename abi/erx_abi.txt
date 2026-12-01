@@ -719,7 +719,7 @@ layout erx_boot_info wire_le 8 296
   field crash_area cap 104
   field system_connection erx_boot_connection 112
   field cpuset u64 176
-  field capacity_mcpu u32 184
+  field rate_mcpu u32 184
   field node_off u32 188
   field node_len u32 192
   field args_off u32 196

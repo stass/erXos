@@ -95,7 +95,6 @@ _Static_assert(sizeof(erx_runtime_limits_t) == 64 &&
 
 static bool	dom_add(uint64_t, uint64_t, uint64_t *);
 static bool	dom_page_aligned(uint64_t);
-static uint32_t	dom_popcount(uint64_t);
 static erx_dom_principal_t *dom_principal(const erx_dom_view_t *, uint32_t);
 static bool	dom_grant_rate(const erx_grant_t *, uint64_t *);
 static bool	dom_grant_fits(const erx_grant_t *, const erx_grant_t *);
@@ -164,12 +163,6 @@ dom_page_aligned(uint64_t bytes)
 	return (bytes % ERX_PAGE_SIZE == 0);
 }
 
-static uint32_t
-dom_popcount(uint64_t bits)
-{
-	return ((uint32_t)__builtin_popcountll(bits));
-}
-
 /* The principal numbered number, writable for erx_dom_plan_record. */
 static erx_dom_principal_t *
 dom_principal(const erx_dom_view_t *view, uint32_t number)
@@ -198,16 +191,14 @@ dom_grant_rate(const erx_grant_t *grant, uint64_t *rate)
 	if (grant->cpuset == 0 ||
 	    memcmp(grant->padding_0, zero, sizeof(zero)) != 0)
 		return (false);
-	if (grant->quota_ns == ERX_QUOTA_NONE) {
-		*rate = dom_popcount(grant->cpuset) * DOM_MILLI;
-		return (true);
+	if (grant->quota_ns != ERX_QUOTA_NONE) {
+		if (grant->period_ns < ERX_PERIOD_MIN || grant->period_ns > ERX_PERIOD_MAX)
+			return (false);
+		most = erx_grant_most_ns(grant->period_ns, grant->cpuset);
+		if (grant->quota_ns > most)
+			return (false);
 	}
-	if (grant->period_ns < ERX_PERIOD_MIN || grant->period_ns > ERX_PERIOD_MAX)
-		return (false);
-	most = erx_grant_most_ns(grant->period_ns, grant->cpuset);
-	if (grant->quota_ns > most)
-		return (false);
-	*rate = erx_rate_mcpu(grant->quota_ns, grant->period_ns);
+	*rate = erx_grant_rate_mcpu(grant);
 	return (true);
 }
 

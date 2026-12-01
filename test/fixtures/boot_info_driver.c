@@ -76,7 +76,7 @@ test_round_trip(void)
 	CHECK(view.info.group.raw == ERX_CAP_SELF && view.info.budget.raw == ERX_CAP_NULL && view.info.release_addr == 0x1000, "capabilities");
 	CHECK(view.info.seal_addr == 0, "zero fields");
 	CHECK(view.info.hwcap == 0x3 && view.info.hwcap2 == 0x80, "feature words");
-	CHECK(view.info.cpuset == 0xf && view.info.capacity_mcpu == 4000 && view.info.limits.max_frame == 9, "cpus and limits");
+	CHECK(view.info.cpuset == 0xf && view.info.rate_mcpu == 4000 && view.info.limits.max_frame == 9, "cpus and limits");
 	CHECK(view.info.node_off == ERX_BOOT_INFO_SIZE + ERX_BOOT_ROOT_EXTENSION_SIZE, "strings lie past the root extension");
 	CHECK(view.info.node_len == 11 && memcmp(view.node, "system@host", 11) == 0, "node");
 	CHECK(view.info.args_len == 27 && memcmp(view.args, "-S\0" "2:2\0" "--\0" "-boot\0" "/bin/start\0", 27) == 0, "args");
@@ -696,80 +696,127 @@ test_command_line(void)
 	free(line);
 }
 
-/* The plan of a page with these limits and this grant, or the reason it is refused. */
-static const char *
-erts_plan(uint32_t processes, uint32_t atoms, uint64_t cpuset, uint32_t capacity_mcpu, erx_boot_argv_plan_t *plan)
+/*
+ * The page of a grant on cpuset whose rate is rate_mcpu thousandths of a CPU, capped over a
+ * 10 ms period, as a machine with every CPU honours it; spaces names a sub-space group.
+ */
+static void
+rated_page(uint32_t processes, uint32_t atoms, uint64_t cpuset, uint32_t rate_mcpu, bool spaces, erx_boot_view_t *view)
 {
+	const uint64_t period_ns = 10000000;
+	const erx_share_t declared = { .quota_ns = (uint64_t)rate_mcpu * (period_ns / 1000), .period_ns = period_ns,
+	    .cpuset = cpuset };
 	erx_boot_inputs_t inputs = good_inputs();
-	erx_boot_view_t view;
 
 	inputs.limits.processes = processes;
 	inputs.limits.atoms = atoms;
-	inputs.effective = effective_grant(cpuset, capacity_mcpu);
+	inputs.spaces_group.raw = spaces ? 9 : ERX_CAP_NULL;
+	CHECK(erx_grant_effective(&declared, UINT64_MAX, &inputs.effective) == NULL, "the rated grant");
 	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
-	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "the view");
+	CHECK(erx_boot_info_read(page, sizeof(page), view) == ERX_BOOT_INFO_OK, "the view");
+	CHECK(view->info.rate_mcpu == rate_mcpu, "the page's rate is %u, not the grant's %u", view->info.rate_mcpu, rate_mcpu);
+}
+
+/* The plan of a page with these limits and this grant, or the reason it is refused. */
+static const char *
+erts_plan(uint32_t processes, uint32_t atoms, uint64_t cpuset, uint32_t rate_mcpu, erx_boot_argv_plan_t *plan)
+{
+	erx_boot_view_t view;
+
+	rated_page(processes, atoms, cpuset, rate_mcpu, false, &view);
 	return (erx_boot_argv_plan(&view, plan));
 }
 
-/* The schedulers a grant gives, created and online. */
+/*
+ * The pool a grant gives (docs/design-runtime.md, "The pool"): S schedulers and S dirty CPU
+ * ones, from the rate rounded up to whole CPUs, never from the cpuset; T threads, one more
+ * with a sub-space group; and the flags -S S:S and -SDcpu S:S.
+ */
 static void
-check_schedulers(uint64_t cpuset, uint32_t capacity_mcpu, uint32_t schedulers, uint32_t online)
+check_pool(uint64_t cpuset, uint32_t rate_mcpu, uint32_t schedulers, uint32_t threads)
 {
+	char lead[ERX_BOOT_ERTS_WORDS_MAX];
+	erx_boot_argv_plan_t plan;
+	erx_boot_view_t view;
+	erx_boot_pool_t pool;
+	int length;
+
+	rated_page(1024, 8192, cpuset, rate_mcpu, false, &view);
+	CHECK(erx_boot_pool_plan(&view.info, &pool) == NULL, "pool: a good grant refused");
+	CHECK(pool.schedulers == schedulers && pool.dirty_io == ERX_BOOT_ERTS_DIRTY_IO && pool.threads == threads,
+	    "pool: rate %u on %#llx gives S %u, %u dirty I/O and T %u, not S %u and T %u", rate_mcpu,
+	    (unsigned long long)cpuset, pool.schedulers, pool.dirty_io, pool.threads, schedulers, threads);
+	CHECK(erx_boot_argv_plan(&view, &plan) == NULL, "pool: a good page's vector refused");
+	CHECK(plan.limits.pool.schedulers == schedulers && plan.limits.pool.threads == threads,
+	    "pool: the vector's plan is not the pool's");
+	length = snprintf(lead, sizeof(lead), "-P%c1024%c-Q%c1024%c-t%c8192%c-S%c%u:%u%c-SDcpu%c%u:%u%c-SDio%c2", 0, 0, 0,
+	    0, 0, 0, 0, schedulers, schedulers, 0, 0, schedulers, schedulers, 0, 0);
+	CHECK(plan.lead_len > (size_t)length && memcmp(plan.lead, lead, (size_t)length + 1) == 0,
+	    "erts flags: the pool's words are not -S %u:%u -SDcpu %u:%u -SDio 2", schedulers, schedulers, schedulers, schedulers);
+	rated_page(1024, 8192, cpuset, rate_mcpu, true, &view);
+	CHECK(erx_boot_pool_plan(&view.info, &pool) == NULL && pool.threads == threads + 1,
+	    "pool: a sub-space group's gate worker is not counted");
+}
+
+/* A page the pool plan refuses: its rate is one no effective grant gives. */
+static void
+check_pool_refused(uint64_t cpuset, uint32_t rate_mcpu, const char *what)
+{
+	erx_boot_view_t view;
+	erx_boot_pool_t pool;
 	erx_boot_argv_plan_t plan;
 
-	CHECK(erts_plan(1024, 8192, cpuset, capacity_mcpu, &plan) == NULL, "schedulers: a good grant refused");
-	CHECK(plan.limits.schedulers == schedulers && plan.limits.online == online,
-	    "schedulers: cpuset %#llx capacity %u gives %u:%u, not %u:%u", (unsigned long long)cpuset, capacity_mcpu,
-	    plan.limits.schedulers, plan.limits.online, schedulers, online);
+	rated_page(1024, 8192, 0x1, 1000, false, &view);
+	view.info.cpuset = cpuset;
+	view.info.rate_mcpu = rate_mcpu;
+	CHECK(erx_boot_pool_plan(&view.info, &pool) != NULL, "pool refusal: %s accepted", what);
+	CHECK(erx_boot_argv_plan(&view, &plan) != NULL, "pool refusal: %s gave a vector", what);
 }
 
 /*
- * Each startup limit reaches its flag, the schedulers follow the grant, a page ERTS cannot
+ * Each startup limit reaches its flag, the pool follows the grant's rate, a page ERTS cannot
  * keep is refused, and a setting above what the flags gave is refused while one at or below
- * them is not (docs/design-runtime.md, "Starting a runtime").
+ * them is not (docs/design-runtime.md, "Starting a runtime" and "CPUs and threads").
  */
 static void
 test_erts_limits(void)
 {
-	const char lead[] = "-P\0" "131072\0" "-Q\0" "1024\0" "-t\0" "262144\0" "-S\0" "3:2\0" "-SDcpu\0" "3:2\0" "-SDio\0" "2\0"
+	const char lead[] = "-P\0" "131072\0" "-Q\0" "1024\0" "-t\0" "262144\0" "-S\0" "2:2\0" "-SDcpu\0" "2:2\0" "-SDio\0" "2\0"
 	    "-MMmcs\0" "2\0" "-Mulmbcs\0" "1024\0" "-Musmbcs\0" "128";
 	erx_boot_argv_plan_t plan;
 	erx_boot_erts_settings_t settings;
 
+	check_pool(0xf, 900, 1, 10);
+	check_pool(0xf, 3100, 4, 16);
+	check_pool(0x1, 1000, 1, 10);
+	check_pool(0xff, 2001, 3, 14);
+	check_pool(UINT64_MAX, 64000, ERX_BOOT_ERTS_SCHEDULERS_MAX, 2 * ERX_BOOT_ERTS_SCHEDULERS_MAX + 8);
+	CHECK(ERX_BOOT_ERTS_SCHEDULERS_MAX == 32, "pool: the executor bound is %u, not half of 64 slots",
+	    (unsigned)ERX_BOOT_ERTS_SCHEDULERS_MAX);
+	check_pool_refused(0xf, 0, "a rate of 0");
+	check_pool_refused(0x3, 2001, "a rate past a thousand per CPU of the cpuset");
 	CHECK(erts_plan(131072, 262144, 0x15, 1500, &plan) == NULL, "erts flags: a good page refused");
 	CHECK(plan.limits.processes == 131072 && plan.limits.atoms == 262144, "erts flags: the tables are not the limits");
 	CHECK(plan.lead_len == sizeof(lead) && memcmp(plan.lead, lead, sizeof(lead)) == 0, "erts flags: the words are not %s",
-	    "-P 131072 -Q 1024 -t 262144 -S 3:2 -SDcpu 3:2 -SDio 2 -MMmcs 2 -Mulmbcs 1024 -Musmbcs 128");
-
-	check_schedulers(0x1, 1000, 1, 1);
-	check_schedulers(0xf, 4000, 4, 4);
-	check_schedulers(0xff, 2500, 8, 3);
-	check_schedulers(0xff, 2001, 8, 3);
-	check_schedulers(0x3, 0, 2, 1);
-	check_schedulers(0x3, 9000, 2, 2);
-	check_schedulers(0x3, UINT32_MAX, 2, 2);
-	check_schedulers(UINT64_MAX, 64000, ERX_BOOT_ERTS_SCHEDULERS_MAX, ERX_BOOT_ERTS_SCHEDULERS_MAX);
+	    "-P 131072 -Q 1024 -t 262144 -S 2:2 -SDcpu 2:2 -SDio 2 -MMmcs 2 -Mulmbcs 1024 -Musmbcs 128");
 
 	CHECK(erts_plan(0, 8192, 0xf, 4000, &plan) != NULL, "erts refusal: no processes accepted");
 	CHECK(erts_plan(3000, 8192, 0xf, 4000, &plan) != NULL, "erts refusal: processes not a power of two accepted");
 	CHECK(erts_plan(UINT32_C(1) << 31, 8192, 0xf, 4000, &plan) == NULL, "erts refusal: the largest power of two refused");
 
 	CHECK(erts_plan(4096, 65536, 0xf, 2000, &plan) == NULL, "admit: a good page refused");
-	settings = (erx_boot_erts_settings_t){ .processes = 4096, .atoms = 65536, .schedulers = 4, .online = 2 };
+	settings = (erx_boot_erts_settings_t){ .processes = 4096, .atoms = 65536, .schedulers = 2 };
 	CHECK(erx_boot_erts_admit(&plan.limits, &settings) == NULL, "admit: the flags' own settings refused");
 	CHECK(erx_boot_erts_admit(&plan.limits, &(erx_boot_erts_settings_t){ .processes = 1024, .atoms = 8192,
-	    .schedulers = 1, .online = 1 }) == NULL, "admit: lower settings refused");
+	    .schedulers = 1 }) == NULL, "admit: lower settings refused");
 	settings.processes = 4097;
 	CHECK(erx_boot_erts_admit(&plan.limits, &settings) != NULL, "admit: -P above processes accepted");
 	settings.processes = 4096;
 	settings.atoms = 65537;
 	CHECK(erx_boot_erts_admit(&plan.limits, &settings) != NULL, "admit: -t above atoms accepted");
 	settings.atoms = 65536;
-	settings.schedulers = 5;
-	CHECK(erx_boot_erts_admit(&plan.limits, &settings) != NULL, "admit: schedulers above the cpuset accepted");
-	settings.schedulers = 4;
-	settings.online = 3;
-	CHECK(erx_boot_erts_admit(&plan.limits, &settings) != NULL, "admit: online above the capacity accepted");
+	settings.schedulers = 3;
+	CHECK(erx_boot_erts_admit(&plan.limits, &settings) != NULL, "admit: schedulers above the pool accepted");
 }
 
 /* Whether a page whose args are the NUL-ended words of literal has one framebuffer record, and its window. */

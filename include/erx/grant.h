@@ -50,6 +50,23 @@ erx_rate_mcpu(uint64_t quota_ns, uint64_t period_ns)
 }
 
 /*
+ * A grant's rate, in thousandths of a CPU: an uncapped grant's is a thousand for each CPU of
+ * its cpuset, a capped one's its quota over its period, by erx_rate_mcpu. The rate the boot
+ * page carries is its effective grant's, which is never 0 and never more than a thousand per
+ * CPU of its cpuset (docs/design-runtime.md, "What the page carries"). `grant` is one
+ * erx_grant_effective or admission accepted, so a capped grant's period is in range.
+ */
+static inline uint64_t
+erx_grant_rate_mcpu(const erx_share_t *grant)
+{
+	const uint64_t mcpu_per_cpu = 1000;
+
+	if (grant->quota_ns == ERX_QUOTA_NONE)
+		return (mcpu_per_cpu * (uint64_t)__builtin_popcountll(grant->cpuset));
+	return (erx_rate_mcpu(grant->quota_ns, grant->period_ns));
+}
+
+/*
  * The most a capped grant on cpuset can spend in a period of period_ns: the period on each
  * of its CPUs. A period within ERX_PERIOD_MAX times at most 64 CPUs fits.
  */

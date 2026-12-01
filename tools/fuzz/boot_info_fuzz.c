@@ -55,11 +55,11 @@ LLVMFuzzerTestOneInput(const uint8_t *bytes, size_t length)
 	if (erx_boot_argv_plan(&view, &plan) != NULL)
 		return (0);
 	if (plan.limits.processes == 0 || (plan.limits.processes & (plan.limits.processes - 1)) != 0 ||
-	    plan.limits.online == 0 || plan.limits.online > plan.limits.schedulers ||
-	    plan.limits.schedulers > ERX_BOOT_ERTS_SCHEDULERS_MAX || plan.lead_len > sizeof(plan.lead))
+	    plan.limits.pool.schedulers == 0 || plan.limits.pool.schedulers > ERX_BOOT_ERTS_SCHEDULERS_MAX ||
+	    plan.limits.pool.schedulers > (uint32_t)__builtin_popcountll(view.info.cpuset) || plan.lead_len > sizeof(plan.lead))
 		abort();
 	if (erx_boot_erts_admit(&plan.limits, &(erx_boot_erts_settings_t){ .processes = plan.limits.processes,
-	    .atoms = plan.limits.atoms, .schedulers = plan.limits.schedulers, .online = plan.limits.online }) != NULL)
+	    .atoms = plan.limits.atoms, .schedulers = plan.limits.pool.schedulers }) != NULL)
 		abort();
 	argv = malloc((plan.argc + 1) * sizeof(*argv));
 	strings = malloc(plan.strings);

@@ -75,7 +75,7 @@ check_the_page(const request_t *request, const erx_boot_inputs_t *inputs, const 
 	if (erx_boot_info_read(page, size, &view) != ERX_BOOT_INFO_OK)
 		abort();
 	if (view.info.domain_id != request->domain_id || view.info.flags != request->flags ||
-	    view.info.pack_flags != request->pack_flags || view.info.capacity_mcpu != request->capacity_mcpu ||
+	    view.info.pack_flags != request->pack_flags || view.info.rate_mcpu != 1000u * (uint32_t)__builtin_popcountll(request->cpuset) ||
 	    view.info.group.raw != request->group || view.info.release_addr != request->release_addr ||
 	    view.info.cpuset != request->cpuset ||
 	    memcmp(&view.info.limits, &request->limits, sizeof(request->limits)) != 0)

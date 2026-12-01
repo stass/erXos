@@ -87,14 +87,14 @@ erx_runtime_is_system(void)
 
 /*
  * Once erl_start has read its arguments: none may raise what the page's flags gave, the
- * startup limits' tables and the grant's schedulers (docs/design-runtime.md, "Starting a
+ * startup limits' tables and the pool's schedulers (docs/design-runtime.md, "Starting a
  * runtime"). A raised one ends the start, as ERTS ends it on a flag out of its range.
  */
 void
-erx_runtime_settings_check(int processes, int atoms, int schedulers, int online)
+erx_runtime_settings_check(int processes, int atoms, int schedulers)
 {
     const erx_boot_erts_settings_t settings = {
-        .processes = processes, .atoms = atoms, .schedulers = schedulers, .online = online,
+        .processes = processes, .atoms = atoms, .schedulers = schedulers,
     };
     const char *reason = erx_boot_erts_admit(&argv_plan.limits, &settings);
 
