@@ -2865,8 +2865,9 @@ by side; (f) needs (b) and (c).
 one, with no automated rig; the answers are recorded in
 [design-platforms.md](design-platforms.md). Nothing above depends on
 the RAM size: the platform record names the 4 GB board's RAM ranges,
-the harness hands the `raspi4b` model those below its 2 GiB, and a board
-with less RAM boots the same image when its pool holds `root_memory`. Measures, through the boot probe, where the firmware places the
+the harness hands the `raspi4b` model those below its 2 GiB, and each
+image is proven against that board alone. A board with less RAM is
+refused at boot, by the root, once its pool cannot hold `root_memory`. Measures, through the boot probe, where the firmware places the
 bootable file and the device tree, the entry state, the memory map,
 whether `stdout-path` names the mini UART, where the framebuffer lies,
 and the time to the system runtime's first pet.

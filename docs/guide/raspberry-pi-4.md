@@ -11,8 +11,11 @@ firmware does with it are in
 
 ## What you need
 
-* A Raspberry Pi 4 of any memory size. The board uses 1 GB whatever it
-  has; the 4 GB board is the one that is tested.
+* A 4 GB Raspberry Pi 4, the board the image is built and tested for.
+  A board with less RAM is not supported: an image whose system needs
+  more memory than the board has stops at boot with `erx: root task
+  refused the boot: manifest: root_memory is more than this machine
+  gives the root`.
 * A microSD card of at least 1 GB.
 * A 3.3 V USB-serial adapter for the console (never a 5 V one).
 * For the Ethernet checks, a cable to a network with a DHCP server and a

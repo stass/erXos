@@ -164,22 +164,6 @@ module Erx
     module RootStartup
       module_function
 
-      # The part of RAM Fiasco keeps as its kernel memory on erXos's build (64-bit,
-      # CONFIG_KMEM_SIZE_AUTO, no -kmemsize option): 6% of the free memory it counts, at
-      # most 3328 MiB (fiasco/kernel/src/kern/config.cpp, Config::kmem_size with the 64bit
-      # kmem_per_cent and kmem_max), rounded up to the 2 MiB superpage
-      # (kern/kmem_alloc.cpp, Kmem_alloc::determine_kmem_alloc_size, which
-      # arm/kmem_alloc-arm.cpp's Kmem_alloc::Kmem_alloc calls with SUPERPAGE_SIZE). Fiasco
-      # counts less than all of RAM free, so on ram_bytes this bounds what it takes.
-      FIASCO_KMEM_PER_CENT = 6
-      FIASCO_KMEM_MAX = 3328 << 20
-      FIASCO_SUPERPAGE = 2 << 20
-
-      def fiasco_reserve(ram_bytes)
-        kmem = [ram_bytes / 100 * FIASCO_KMEM_PER_CENT, FIASCO_KMEM_MAX].min
-        (kmem + FIASCO_SUPERPAGE - 1) / FIASCO_SUPERPAGE * FIASCO_SUPERPAGE
-      end
-
       # The platform's declared memory. Without it no rule can be stated, so
       # nothing passes.
       def declared(platform)
@@ -198,31 +182,16 @@ module Erx
         { 'ram_bytes' => ram, 'fiasco_reserve' => reserve }.freeze
       end
 
-      # Every machine the rules prove an image against: the record's, and, where its RAM is
-      # several ranges, the first range alone with the kernel memory Fiasco keeps on it, the
-      # smallest board of the family (a 1 GB Raspberry Pi 4 has only the first of a 4 GB
-      # board's ranges). The room the rules leave grows with RAM, so a board between the two
-      # passes when both do (docs/design-fiasco.md, "The root startup rule").
-      def machines(platform)
-        whole = declared(platform)
-        ranges = RamRanges.read(platform['ram'])
-        return [whole].freeze if ranges.size == 1
-
-        first = RamRanges.bytes(ranges.take(1))
-        [whole, { 'ram_bytes' => first, 'fiasco_reserve' => fiasco_reserve(first) }.freeze].freeze
-      end
-
       def check(loadable:, baseline:, root_memory:, platform:)
         if loadable + baseline > root_memory
           raise Invalid.new("the root's loadable segments and system_baseline exceed root_memory",
                             field: 'root_startup')
         end
-        machines(platform).each do |memory|
-          next unless root_memory > memory.fetch('ram_bytes') - memory.fetch('fiasco_reserve')
+        memory = declared(platform)
+        return unless root_memory > memory.fetch('ram_bytes') - memory.fetch('fiasco_reserve')
 
-          raise Invalid.new("root_memory exceeds RAM less fiasco_reserve on #{mib(memory.fetch('ram_bytes'))} of RAM",
-                            field: 'root_startup')
-        end
+        raise Invalid.new("root_memory exceeds RAM less fiasco_reserve on #{mib(memory.fetch('ram_bytes'))} of RAM",
+                          field: 'root_startup')
       end
 
       # The archive rule, which the packer applies once it has written the archive. At
@@ -309,19 +278,11 @@ module Erx
       # receives it (Erx::Platform#record, or a ProductionImage::Machine's, which states
       # that machine's RAM and fiasco_reserve): RAM, fiasco_reserve and root_withheld.
       # Erx::Platform refuses a record without root_withheld when it loads it; a record
-      # that reaches here some other way without one packs no image.
-      # The figures of the record's own machine, the one a boot runs on, which check_boot
-      # holds a boot to; the packer proves an archive against every machine (check_archives).
-      def archive_machine(platform) = archive_figures(platform, declared(platform))
-
-      # check_archive on every machine the rules prove (machines): raises at the first that
-      # the archive and root_memory do not fit, and answers the record's own machine's room.
-      def check_archives(platform:, **archive)
-        rooms = machines(platform).map { |memory| check_archive(**archive, **archive_figures(platform, memory)) }
-        rooms.first
-      end
-
-      def archive_figures(platform, memory)
+      # that reaches here some other way without one packs no image. The record's machine
+      # is the one board the rules prove an image against; a board with less RAM is
+      # refused at boot by the root (docs/design-fiasco.md, "The root startup rule").
+      def archive_machine(platform)
+        memory = declared(platform)
         withheld = platform['root_withheld']
         unless withheld.is_a?(Integer) && withheld.positive?
           raise Unsupported.new('the platform record states no root_withheld to check the archive against',
@@ -330,7 +291,6 @@ module Erx
         { ram_bytes: memory.fetch('ram_bytes'), fiasco_reserve: memory.fetch('fiasco_reserve'),
           root_withheld: withheld }
       end
-      private_class_method :archive_figures
 
       # What a boot keeps from RAM less fiasco_reserve besides the archive: the extents
       # bootstrap holds for Fiasco's kernel and sigma0 (loaded_bytes), the platform

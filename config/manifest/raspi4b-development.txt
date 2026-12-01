@@ -90,8 +90,7 @@ limits display
 # (their comments), admits the baseline, the principal's 345 MiB and 40 KiB, the apps row's 66 MiB, the SD
 # controller's 1 MiB of DMA memory, GENET's 1 MiB of device memory and the VL805's 1 MiB
 # of contiguous memory with 6 MiB no one is promised, and lies well below what the
-# 4 GB Pi 4 the record names leaves the root: RAM less fiasco_reserve is 3718 MiB there, and
-# a 1 GB board's 890 MiB still holds it.
+# 4 GB Pi 4 the record names leaves the root: RAM less fiasco_reserve is 3718 MiB there.
 principal system
   memory 361799680
   grant @share.users

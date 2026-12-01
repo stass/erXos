@@ -218,31 +218,21 @@ end
     assert_raises(Erx::Error) { Erx::RamRanges.cut(VIRT.ram_ranges, 1024 << 20) }
   end
 
-  # The rules prove an image against the record's RAM and against its first range alone,
-  # a 1 GB Pi 4's, with Fiasco's reserve on that range: a root_memory that fits a 4 GB
-  # board but not the first range is refused. QEMU virt's one range is one machine.
-  def test_root_startup_proves_the_first_range_alone
+  # The rules prove an image against the record's board alone, a 4 GB Pi 4 with Fiasco's
+  # reserve on all of its RAM: a root_memory a 1 GB board could not hold passes, and the
+  # check and the archive rule refuse one past what the 4 GB board leaves. A smaller board
+  # is refused at boot, by the root (root_memory_fits in liberx/backend/fiasco/root.c).
+  def test_root_startup_proves_the_records_board_alone
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
-    assert_equal [{ 'ram_bytes' => 3956 << 20, 'fiasco_reserve' => 238 << 20 },
-                  { 'ram_bytes' => 948 << 20, 'fiasco_reserve' => 58 << 20 }],
-                 Erx::Manifest::RootStartup.machines(pi.record)
-    assert_equal 1, Erx::Manifest::RootStartup.machines(VIRT.record).size
     check = ->(mib) { Erx::Manifest::RootStartup.check(loadable: 0, baseline: 0, root_memory: mib << 20, platform: pi.record) }
-    check.(890)
-    assert_match(/on 948.00 MiB of RAM/, assert_raises(Erx::Manifest::Invalid) { check.(891) }.message)
-  end
-
-  # The packer's archive rule holds on every proved machine: an archive and root_memory
-  # that fit a 4 GB Pi 4 but not the first range alone are refused, and one that fits both
-  # answers the 4 GB board's room.
-  def test_the_archive_must_fit_the_first_range_alone
-    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    check.(3718)
+    assert_match(/on 3956.00 MiB of RAM/, assert_raises(Erx::Manifest::Invalid) { check.(3719) }.message)
     archive = ->(mib) do
-      Erx::Manifest::RootStartup.check_archives(platform: pi.record, archive_bytes: 16 << 20, root_memory: mib << 20,
-                                                dma_memory: 0, loaded_bytes: 0)
+      Erx::Manifest::RootStartup.check_archive(archive_bytes: 16 << 20, root_memory: mib << 20, dma_memory: 0,
+                                               loaded_bytes: 0, **Erx::Manifest::RootStartup.archive_machine(pi.record))
     end
-    assert_operator archive.(466).archive_max_bytes, :>, 3000 << 20
-    assert_match(/exceed the/, assert_raises(Erx::Manifest::Invalid) { archive.(880) }.message)
+    assert_operator archive.(2048).archive_max_bytes, :>, 1500 << 20
+    assert_match(/exceed the/, assert_raises(Erx::Manifest::Invalid) { archive.(3700) }.message)
   end
 
   # A QEMU model's RAM is what it has of the record's: the raspi4b model's 2 GiB holds the

@@ -46,10 +46,22 @@ module Erx
 
     def self.record_path(name) = "config/platforms/#{name}.json"
 
-    # The part of RAM Fiasco keeps as its kernel memory on ram_bytes
-    # (Manifest::RootStartup.fiasco_reserve). A record's fiasco_reserve is checked equal to
-    # it, and every other machine derives its own from it.
-    def self.fiasco_reserve(ram_bytes) = Manifest::RootStartup.fiasco_reserve(ram_bytes)
+    # The part of RAM Fiasco keeps as its kernel memory on erXos's build (64-bit,
+    # CONFIG_KMEM_SIZE_AUTO, no -kmemsize option): 6% of the free memory it counts, at
+    # most 3328 MiB (fiasco/kernel/src/kern/config.cpp, Config::kmem_size with the 64bit
+    # kmem_per_cent and kmem_max), rounded up to the 2 MiB superpage
+    # (kern/kmem_alloc.cpp, Kmem_alloc::determine_kmem_alloc_size, which
+    # arm/kmem_alloc-arm.cpp's Kmem_alloc::Kmem_alloc calls with SUPERPAGE_SIZE). Fiasco
+    # counts less than all of RAM free, so on ram_bytes this bounds what it takes. A record's
+    # fiasco_reserve is checked equal to it, and every other machine derives its own from it.
+    FIASCO_KMEM_PER_CENT = 6
+    FIASCO_KMEM_MAX = 3328 << 20
+    FIASCO_SUPERPAGE = 2 << 20
+
+    def self.fiasco_reserve(ram_bytes)
+      kmem = [ram_bytes / 100 * FIASCO_KMEM_PER_CENT, FIASCO_KMEM_MAX].min
+      (kmem + FIASCO_SUPERPAGE - 1) / FIASCO_SUPERPAGE * FIASCO_SUPERPAGE
+    end
 
     # Every key a record may hold; a key outside this list, a stale or a misspelled one, is
     # refused, since the reader would otherwise go on without what the key was meant to say.

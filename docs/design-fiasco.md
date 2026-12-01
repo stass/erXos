@@ -2014,8 +2014,8 @@ less the 704 MiB boot's extents, 2.5 MiB for `bootstrap` and 100 KiB for `sigma0
 `root_withheld`, 1.875 MiB, errs high by 368 KiB over the development boots and by 528 KiB over the
 production boots, so the packer refuses an archive that would boot with less than that to spare, and never
 passes one that fails while the boot keeps no more than measured and `fiasco_reserve` is at least the
-kernel memory Fiasco takes. The Raspberry Pi 4's `root_withheld` was measured on its smallest board's RAM,
-948 MiB, the first of a 4 GB board's ranges, on QEMU alone: one boot of the development image on QEMU's
+kernel memory Fiasco takes. The Raspberry Pi 4's `root_withheld` was measured at 948 MiB of RAM,
+the first of the 4 GB board's ranges, on QEMU alone: one boot of the development image on QEMU's
 `raspi4b` (TCG, 4 guest CPUs, the same host, QEMU 11.1.3) reserved 58 MiB as kernel memory, the rule on
 948 MiB, and kept 3,837,952 bytes besides
 the index, 2 MiB of them its contiguous pool and 620 KiB the extents of a kernel without the trace rings'
@@ -4349,12 +4349,13 @@ data, one `bootstrap` build, the random generator's read, and the kernel's other
   prints them on that board. RAM's first address and size, which the root's place and the manifest check take,
   follow from it (`Platform#ram_first`, `#ram_bytes`), and a record that states either itself is refused. Every
   tool that builds or boots an image takes the record and its `ProductionImage::Machine` as a parameter, never a
-  constant of QEMU `virt`. The manifest check proves the manifest and the archive against the record's RAM and,
-  where it is several ranges, against its first range alone with the rule's `fiasco_reserve` on it and the same
-  `root_withheld` (`RootStartup.machines`): on the Pi 4 that is a 1 GB board's 948 MiB, at which `root_withheld`
-  was measured. The room the rules leave grows with RAM, so a 2 GB board, which has the first range and 1 GiB
-  more, passes when both do. The card's `total_mem`, the power of two that holds the record's RAM, keeps a board
-  with more RAM to the record's ranges, and the root checks at boot that its pool holds `root_memory`.
+  constant of QEMU `virt`. The manifest check proves the manifest and the archive against the record's board
+  alone, on the Pi 4 a 4 GB board, so `root_memory` and the budgets it holds may grow into all of that board's RAM.
+  The card's `total_mem`, the power of two that holds the record's RAM, keeps a board with more RAM to the
+  record's ranges. A board with less, a 1 or 2 GB Pi 4, is refused at boot once its pool cannot hold
+  `root_memory`: the root counts the pool's free pages and its own image against it (`root_memory_fits` in
+  `liberx/backend/fiasco/root.c`) and stops with a diagnostic, as the production image suite's small machine
+  does on QEMU.
   QEMU's `raspi4b` model has 2 GiB, so the tree the harness hands it lists the record's ranges below 2 GiB. The root's place follows [Boot](design-platforms.md#boot)'s arithmetic
   from RAM's first address, clear of BL31's reserved memory and the device tree, as the boot probe finds them; the
   bootable file does not bound it, since bootstrap moves an archive the root lands on behind the root
