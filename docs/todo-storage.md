@@ -224,7 +224,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the option, so "off unless the option is on" rests on `erx_blk_sd_card:wanted/2`; and the
   device process's cache-on path (the CMD49 plan, `{issue, poll}`, `read_poll` and the flush
   log line) has no host test, since the stand-in card of `erx_blk_sd_read_tests.erl` answers
-  neither CMD48 nor CMD49; only its cache-off flush and dirty mark are tested.
+  neither CMD48 nor CMD49; only its cache-off flush and dirty mark are tested. Whether a
+  flush is a cache flush is decided twice, by `erx_blk_sd:flush_plan/1` (the plan sent) and
+  by `erx_blk_sd_host:kind_of/1` (the phases), agreeing only because both match `on`, and
+  the cache state has three forms (the card's `cache()`, the request's on/off, the
+  transfer's clean/status/cache); derive the request's kind from the plan, or let the core
+  ask for the flush's plan as it does for a poll. A new device process starts clean
+  (`dirty = false`) though no flush of its own was answered.
 
 * [Medium] Files, a full listing page against a small message heap (`abi/services/files.txt`,
   `erx_file_remote:arrived/1`): a `readdir` of `p9_io_max` bytes answers up to
