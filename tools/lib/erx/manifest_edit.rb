@@ -194,6 +194,31 @@ module Erx
         grow(text, { %w[machine root_memory] => unit_dma(unit, units) }) + record
       end
 
+      # text with the manifest's unit named unit placed on the platform unit key to of
+      # units instead of its own, every window and image on the old unit's device naming
+      # to's device instead, and root_memory grown by the difference of their DMA memory:
+      # the same holder driving the same kind of device at another place, as an image whose
+      # manifest gives a device as a PCI function where another's gives its virtio-mmio
+      # transport (docs/design-virtio-pci.md, "Virtio-mmio beside it"). Refused: a unit the
+      # manifest has no record of, a key units has no unit of, and a platform unit of other
+      # than one device.
+      def moved_unit(text, unit, to:, units:)
+        source = Frontend.read(text)
+        record = named(source, "unit #{unit}")
+        target = units.find { |row| placed_unit?(row) && row['key'] == to } or raise Error, "the platform has no unit #{to.inspect}"
+        from, onto = [platform_unit(record, units), target].map(&method(:device_names))
+        raise Error, "the manifest's unit #{unit} moves only from one device to one device" unless [from, onto].all?(&:one?)
+
+        quoted = ->(value) { ABI::Token.new(value: value.dup.freeze, quoted: true).freeze }
+        placed = replaced(source, record, with_field(record, 'placement', quoted.call(to)))
+        on_device = placed.records.values.flatten.select do |each|
+          %w[window image].include?(each.kind) && each.string('device') == from.first
+        end
+        moved = on_device.reduce(placed) { |current, each| replaced(current, each, with_field(each, 'device', quoted.call(onto.first))) }
+        growth = target.fetch('devices').sum { |device| device.fetch('dma_memory') } - unit_dma(record, units)
+        Frontend.render(grown(moved, { %w[machine root_memory] => growth }))
+      end
+
       # text without its apps row, as if it had never been written in, or text itself when
       # it has none (docs/design-packaging.md, "The apps row"). Given back: the row's
       # memory from root_memory, its max apps from max_domains, each app a principal with

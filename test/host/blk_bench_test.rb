@@ -57,6 +57,13 @@ class BlkBenchTest < Minitest::Test
                  Bench.driver(record('virtio-mmio version 2, capacity 524288 sectors')))
   end
 
+  # A PCI disk's start line names its transport without a version.
+  def test_the_virtio_pci_start_line_gives_its_capacity
+    assert_equal({ 'status' => 'known', 'transport' => 'virtio_pci', 'sectors' => 524_288 },
+                 Bench.driver(record('virtio-pci, capacity 524288 sectors')))
+    assert_match Bench::START_LINE, record('virtio-pci, capacity 524288 sectors')
+  end
+
   # A line with more after it, or a number past its bound, is not the start line.
   def test_a_start_line_not_whole_or_out_of_bounds_is_unknown
     ['', record('virtio-mmio version 2, capacity 524288 sectors, and more'),

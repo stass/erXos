@@ -980,7 +980,7 @@ module Erx
     # during the boot raises QemuRemote::Unreachable.
     def run(platform:, accel:, image:, cpus: 1, memory_mib: QemuPlan.memory_of(platform), checkpoints: nil, initrd: nil, machine_end: false, directory: nil, command_line: nil,
             dtb: nil, disks: [], link: nil, link_seconds: 0, hostlink: nil, nic: nil, remote: nil, stub: nil, firmware: nil, display: nil,
-            pcie: nil, line: nil, virtualization: false, bios: nil)
+            pcie: nil, line: nil, virtualization: false, bios: nil, virtio_pci: false)
       # Every input of this run by its parameter's name, from this class's own signature,
       # read before the body reassigns any.
       inputs = Qemu.instance_method(:run).parameters.to_h { |_, name| [name, binding.local_variable_get(name)] }
@@ -1007,7 +1007,7 @@ module Erx
                                                  directory: directory)
       remote_boot = remote_run&.boot
       plan = { platform: platform, accel: accel, cpus: cpus, memory_mib: memory_mib, program: remote_boot ? remote.program : @program,
-               command_line: command_line, virtualization: virtualization }
+               command_line: command_line, virtualization: virtualization, virtio_pci: virtio_pci }
       argv = if remote_boot
                QemuPlan.argv(**plan, image: remote_boot.path('image'), serial: remote_boot.serial, serial_input: remote_boot.keyboard,
                                      initrd: initrd && remote_boot.path('initrd'), dtb: dtb && remote_boot.path('dtb'), hostlink: hostlink)
@@ -1096,7 +1096,7 @@ module Erx
     DETERMINED_INPUTS = {
       platform: :any, accel: :any, image: :any, cpus: :any, memory_mib: :any, checkpoints: :any, initrd: :any,
       machine_end: :any, directory: :any, command_line: :any, dtb: :any, link_seconds: :any, remote: :any, stub: :any,
-      virtualization: :any,
+      virtualization: :any, virtio_pci: :any,
       hostlink: [QemuPlan::NO_HOSTLINK]
     }.freeze
 

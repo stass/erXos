@@ -522,15 +522,15 @@ module Erx
     end
 
     # QEMU's own tree for a boot of machine with cpus, disks and display (a
-    # QemuPlan::Display or nil), dumped by qemu with those devices so it lists what the boot
-    # attaches, with the firmware's /chosen properties for the slot parser's choice
+    # QemuPlan::Display or nil), the disks on PCI with virtio_pci (QemuPlan.argv), dumped by
+    # qemu with those devices so it lists what the boot attaches, with the firmware's /chosen properties for the slot parser's choice
     # (chosen_source) added; written in directory, whose path it answers.
-    def firmware_tree(runner:, qemu:, machine:, image:, disks:, choice:, cpus:, directory:, display: nil)
+    def firmware_tree(runner:, qemu:, machine:, image:, disks:, choice:, cpus:, directory:, display: nil, virtio_pci: false)
       stock = File.join(directory, 'virt.dtb')
       tree = File.join(directory, 'firmware.dtb')
       source = File.join(directory, 'firmware.dts')
       argv = QemuPlan.argv(platform: machine.platform, accel: 'hvf', image: image, serial: '/dev/null', cpus: cpus,
-                           memory_mib: machine.memory_mib, program: qemu, disks: disks, display: display)
+                           memory_mib: machine.memory_mib, program: qemu, disks: disks, display: display, virtio_pci: virtio_pci)
       at = argv.index('-machine') + 1
       runner.run([*argv[0...at], "#{argv[at]},dumpdtb=#{stock}", *argv[(at + 1)..]], name: 'qemu-dumpdtb-firmware', deadline: 30)
       listing = File.read(runner.run(['dtc', '-q', '-I', 'dtb', '-O', 'dts', stock], name: 'dtc-firmware', deadline: 30).fetch('log'))

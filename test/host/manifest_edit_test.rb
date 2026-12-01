@@ -325,4 +325,26 @@ class ManifestEditTest < Minitest::Test
     assert_equal connections.(peer) - 2, connections.(taken_peer)
     assert_equal value(peer, 'limits storage', 'connections') - 1, value(taken_peer, 'limits storage', 'connections')
   end
+
+  # A unit moved to another platform unit keeps its holder and takes every window and image
+  # on its device with it: the block unit moved to its PCI function leaves no record on the
+  # virtio-mmio transport, and root_memory grows by the DMA memory the two differ by. A
+  # platform unit of several devices is refused.
+  def test_moved_unit_takes_the_windows_on_its_device_to_the_new_place
+    units = VIRT.record.fetch('units')
+    moved = Edit.moved_unit(SOURCE, 'block', to: 'block-pci', units: units)
+    on = ->(text, device) { records(text).select { |_key, (fields, _)| fields['device'] == [[device, true]] }.keys }
+    windows = on.(SOURCE, '/virtio_mmio@a003e00')
+    refute_empty windows
+    assert_empty on.(moved, '/virtio_mmio@a003e00')
+    assert_equal windows, on.(moved, '/pcie@10000000:0:3:0')
+    assert_equal [['block-pci', true]], records(moved).fetch(['unit', 'block']).first.fetch('placement')
+    assert_equal records(SOURCE).fetch(['unit', 'block']).first.fetch('holder'), records(moved).fetch(['unit', 'block']).first.fetch('holder')
+    assert_equal value(SOURCE, 'machine', 'root_memory'), value(moved, 'machine', 'root_memory')
+    smaller = units.map { |unit| unit['key'] == 'block-pci' ? unit.merge('devices' => [unit['devices'].first.merge('dma_memory' => 4096)]) : unit }
+    assert_equal value(SOURCE, 'machine', 'root_memory') - 1_044_480,
+                 value(Edit.moved_unit(SOURCE, 'block', to: 'block-pci', units: smaller), 'machine', 'root_memory')
+    assert_raises(Erx::Error) { Edit.moved_unit(SOURCE, 'block', to: 'display', units: units) }
+    assert_raises(Erx::Error) { Edit.moved_unit(SOURCE, 'block', to: 'absent', units: units) }
+  end
 end

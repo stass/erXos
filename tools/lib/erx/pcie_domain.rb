@@ -3,6 +3,10 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
 
+require 'fileutils'
+require 'socket'
+require_relative 'boot_record'
+require_relative 'dev_key'
 require_relative 'error'
 require_relative 'fiasco'
 require_relative 'manifest_edit'
@@ -90,10 +94,18 @@ module Erx
       Xhci.new(slot: Integer(devices.first.fetch('device')), vendor: identity[1].hex, device: identity[2].hex)
     end
 
-    # The manifest's text for platform, a Platform of QEMU virt, from root's sources.
+    # The manifest's text for platform, a Platform of QEMU virt, from root's sources: without
+    # LEFT_OUT, and with the line unit on the system domain, as the Bluetooth suite places it
+    # (BtDomain), and the block, network and line units each moved to its PCI unit
+    # (QemuPlan::PCI_UNITS), so the image gives the three devices as PCI functions and names
+    # no virtio-mmio row for them (docs/design-virtio-pci.md, "The QEMU suites").
     def self.manifest_source(root, platform:)
-      LEFT_OUT.reduce(platform.manifest_source(root)) do |source, domain|
-        Manifest::Edit.without_domain(source, domain, units: platform.record.fetch('units'))
+      units = platform.record.fetch('units')
+      left = LEFT_OUT.reduce(platform.manifest_source(root)) do |source, domain|
+        Manifest::Edit.without_domain(source, domain, units: units)
+      end
+      QemuPlan::PCI_UNITS.reduce(Manifest::Edit.with_unit(left, 'line', holder: 'system', units: units)) do |source, (unit, to)|
+        Manifest::Edit.moved_unit(source, unit, to: to, units: units)
       end
     end
 
@@ -143,6 +155,15 @@ module Erx
       '{PcI,#{kind:=memory,flags:=PcFl,size_log2:=PcLg,address:=PcAd}}<-lists:zip(lists:seq(0,length(PcBa)-1),PcBa),' \
       'lists:member(placed,PcFl)]}||' \
       '#{bus:=PcBu,device:=PcDe,function:=PcFu,vendor:=PcVe,device_id:=PcDi,state:=PcSt,bars:=PcBa}<-PcRecs])}])',
+      # The network case: the network domain's first DHCP interface with an IPv4 address,
+      # its link and that address, polled every 100 ms at most 600 times.
+      'PcNet=fun PcNt(0)->timeout;PcNt(PcNk)->case catch erpc:call(network@erxos,erx_net,interfaces,[],1000) of ' \
+      '{ok,PcIs}->case [{PcLk,PcAd4}||#{link:=PcLk,config:=dhcp,addrs:=PcAs}<-PcIs,#{addr:={_,_,_,_}=PcAd4}<-PcAs] of ' \
+      '[PcGot|_]->PcGot;[]->timer:sleep(100),PcNt(PcNk-1) end;_->timer:sleep(100),PcNt(PcNk-1) end end',
+      'io:format("~0kp~n",[{pcie_net,PcNet(600)}])',
+      # The block case: a file of the data volume, which the storage domain mounts from the
+      # boot medium, written and read back.
+      "io:format(\"~0kp~n\",[{pcie_block,file:write_file(\"#{BLOCK_FILE}\",<<\"#{BLOCK_BYTES}\">>),file:read_file(\"#{BLOCK_FILE}\")}])",
       # The PCIe domain's memory at rest: the root's pool pages in use with it up, its stop,
       # the wait for its death, which the service records once the library has returned its
       # pages, and the pages in use then.
@@ -161,12 +182,20 @@ module Erx
     # of 100 ms) and the boot of its domain.
     HOLD_SECONDS = 240
     WALK_SECONDS = 60
+    NET_SECONDS = 90
+    BLOCK_SECONDS = 60
     MEMORY_SECONDS = 120
+
+    # The file the block case writes and reads back on the data volume, and its bytes.
+    BLOCK_FILE = '/data/pcie_check'
+    BLOCK_BYTES = 'virtio-pci'
 
     # The cells of each boot: its own, which passes once every answer came, and each case's.
     WALK_CELL = '-walk'
     HOLD_CELL = '-hold'
-    SIDE_CELLS = [WALK_CELL, HOLD_CELL].freeze
+    NET_CELL = '-net'
+    BLOCK_CELL = '-block'
+    SIDE_CELLS = [WALK_CELL, HOLD_CELL, NET_CELL, BLOCK_CELL].freeze
     def self.cells(boots) = boots.flat_map { |cell| [cell, *SIDE_CELLS.map { |side| "#{cell}#{side}" }] }
 
     module_function
@@ -205,6 +234,23 @@ module Erx
       raise Error, "the holder's records are #{line.inspect}, not one usb record of #{bar.size} bytes" unless size && Integer(size, 10) == bar.size
     end
 
+    # The network case: the network domain's interface over virtio-net-pci took slirp's
+    # lease, QemuPlan's guest address, with its link up, so frames went both ways through
+    # the function's queues and its MSI-X deliveries; or Error naming the answer.
+    NET_LINE = /\A\{pcie_net,\{up,\{10,0,2,15\}\}\}\z/n
+    def check_net(text)
+      line = text.b.sub(/\A#{PROMPT}/n, '').strip
+      raise Error, "the network domain answered #{line.inspect}, not slirp's lease with its link up" unless NET_LINE.match?(line)
+    end
+
+    # The block case: the file written on the data volume over virtio-blk-pci reads back
+    # as written; or Error naming the answer.
+    def check_block(text)
+      line = text.b.sub(/\A#{PROMPT}/n, '').strip
+      wanted = "{pcie_block,ok,{ok,<<\"#{BLOCK_BYTES}\">>}}"
+      raise Error, "the data volume answered #{line.inspect}, not #{wanted.inspect}" unless line == wanted
+    end
+
     # The memory line's figure as a note: the PCIe domain's pool pages at rest, or what came.
     MEMORY_LINE = /\A\{pcie_memory,\{ended,([0-9]+),([0-9]+)\}\}\z/n
     def memory_note(text)
@@ -229,6 +275,10 @@ module Erx
          verify: ->(text) { side.call(HOLD_CELL) { check_hold(text, functions: functions.call, xhci: xhci) } } }.freeze,
        { name: 'pcie-walk', pattern: answer('pcie_walk'), seconds: WALK_SECONDS,
          verify: ->(text) { side.call(WALK_CELL) { check_walk(text, functions: functions.call) } } }.freeze,
+       { name: 'pcie-net', pattern: answer('pcie_net'), seconds: NET_SECONDS,
+         verify: ->(text) { side.call(NET_CELL) { check_net(text) } } }.freeze,
+       { name: 'pcie-block', pattern: answer('pcie_block'), seconds: BLOCK_SECONDS,
+         verify: ->(text) { side.call(BLOCK_CELL) { check_block(text) } } }.freeze,
        { name: 'pcie-memory', pattern: answer('pcie_memory'), seconds: MEMORY_SECONDS,
          verify: ->(text) { note.call(memory_note(text)) } }.freeze].freeze
     end
@@ -259,24 +309,36 @@ module Erx
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
         directory = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/pcie/image'))
-        built, = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
-                                     fiasco: fiasco)
-                                .build_medium(directory: directory, machine: @machine, manifest_source: @manifest)
+        built, written = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
+                                             fiasco: fiasco)
+                                        .build_medium(directory: directory, machine: @machine, manifest_source: @manifest)
         booted = placement.each(accels: [QemuCells::LOCAL_ACCELERATOR], cpus: cpus) do |accel, count, remote|
-          ["#{accel}-#{count}cpu", boot(accel, count, remote, built)]
+          ["#{accel}-#{count}cpu", boot(accel, count, remote, built, written)]
         end
         booted.flat_map { |cell, sides| [[cell, 'passed'], *sides.map { |side, status| ["#{cell}#{side}", status] }] }.to_h
       end
 
       private
 
-      # One boot to the command shell, then the line's answers; returns each case's status, by
-      # its suffix. The run's directory is made afresh and owner-only, so the QMP socket
-      # QEMU creates in it is the harness's alone.
-      def boot(accel, count, remote, built)
+      # One boot from a fresh copy of the medium, as MediumBoot::Run boots one, to the
+      # command shell, then the line's answers; returns each case's status, by its suffix.
+      # The medium is the block function, the network function is on slirp (QemuPlan::UserNet)
+      # and the line's console joins a listener of the harness on loopback, which QEMU
+      # connects to as it starts; all three are PCI functions (virtio_pci). The run's
+      # directory is made afresh and owner-only, so the QMP socket QEMU creates in it is the
+      # harness's alone.
+      def boot(accel, count, remote, built, written)
         cell = "#{accel}-#{count}cpu"
         path = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/pcie', cell))
         boot = OutputDirectory.prepare(root: @root, path: path, mode: 0o700)
+        medium = written.fresh(directory: boot)
+        choice = BootRecord.read(medium)
+        image = BootRecord.extract(medium, choice, output: File.join(boot, 'slot.boot'))
+        raise Error, 'the slot parser chose a file that is not the packed image' unless FileUtils.compare_file(image, built.single)
+
+        disks = [QemuPlan::Disk.new(path: medium)]
+        tree = MediumBoot.firmware_tree(runner: @runner, qemu: @qemu, machine: @machine, image: image, disks: disks, choice: choice,
+                                        cpus: count, directory: boot, virtio_pci: true)
         pcie = QemuPlan::Pcie.new(qmp_socket: File.join(boot, 'qmp.sock'), functions: { @xhci.slot => 'qemu-xhci' })
         sides = SIDE_CELLS.to_h { |side| [side, 'failed'] }
         side = lambda do |suffix, &check|
@@ -293,12 +355,28 @@ module Erx
         end
         points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: MediumBoot::Run::WATCHDOG, cpus: count,
                                                          manifest_source: @manifest, memory_mib: @machine.memory_mib)
+        listener = TCPServer.new('127.0.0.1', 0)
+        line = Thread.new { listener.accept.tap(&:read).close }
+        nic = QemuPlan::UserNet.new(forward: QemuPlan::Forward.new(host: free_port, guest: DevKey::PORT))
         Qemu.new(root: @root, runner: @runner, program: @qemu)
-            .run(platform: @machine.platform, accel: accel, cpus: count, remote: remote, image: built.single,
-                 memory_mib: @machine.memory_mib, directory: boot, pcie: pcie,
+            .run(platform: @machine.platform, accel: accel, cpus: count, remote: remote, image: image, dtb: tree, disks: disks,
+                 memory_mib: @machine.memory_mib, directory: File.join(boot, 'boot'), pcie: pcie, virtio_pci: true, nic: nic,
+                 line: QemuPlan::Line.new(port: listener.addr[1]),
                  checkpoints: PcieDomain.checkpoints(points, xhci: @xhci, functions: functions, side: side,
                                                      note: ->(text) { @notes << "#{cell}: #{text}" }))
         sides
+      ensure
+        line&.kill
+        listener&.close
+      end
+
+      # A loopback port no listener holds at the moment it is asked, for the plan's host
+      # forward, which nothing here connects to.
+      def free_port
+        probe = TCPServer.new('127.0.0.1', 0)
+        probe.addr[1]
+      ensure
+        probe&.close
       end
     end
   end

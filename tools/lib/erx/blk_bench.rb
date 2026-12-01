@@ -58,11 +58,13 @@ module Erx
     START_QUERY = 'erx_blk: '
     # The driver's start lines, each matched whole after the kernel log record's header,
     # its numbers bounded: the SD card's as the SD probe reads it (Raspi4bShell::CARD_TEXT),
-    # and virtio-blk's as erx_blk_virtio's init/1 logs it ("virtio-mmio version ~b,
-    # capacity ~b sectors", behind its log prefix), which nothing else here reads.
+    # and virtio-blk's as erx_blk_virtio's init/1 logs it on either transport ("virtio-mmio
+    # version ~b, capacity ~b sectors" or "virtio-pci, capacity ~b sectors", behind its log
+    # prefix; erx_virtio:name/1), which nothing else here reads.
     START_TEXTS = {
       'sdhci' => Raspi4bShell::CARD_TEXT,
-      'virtio_mmio' => 'erx_blk: virtio-mmio version (?<version>[0-9]{1,3}), capacity (?<sectors>[0-9]{1,15}) sectors'
+      'virtio_mmio' => 'erx_blk: virtio-mmio version (?<version>[0-9]{1,3}), capacity (?<sectors>[0-9]{1,15}) sectors',
+      'virtio_pci' => 'erx_blk: virtio-pci, capacity (?<sectors>[0-9]{1,15}) sectors'
     }.freeze
     # Each start line as a whole kernel log record, and the checkpoint that waits for either.
     START_LINES = START_TEXTS.transform_values { |text| Raspi4bShell.kernel_log_line(text) }.freeze
