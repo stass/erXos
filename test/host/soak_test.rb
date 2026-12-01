@@ -114,7 +114,7 @@ class SoakTest < Minitest::Test
                      error: nil, raw: nil).with(**fields)
   end
 
-  def record(logins) = Judge::Record.new(target: 'qemu', logins: logins, whole: false, seed: nil)
+  def record(logins) = Judge::Record.new(target: 'qemu', logins: logins, whole: false, seed: nil, harness: nil)
 
   # Plants a seeded fault: method of the judge answers by replacement for the block.
   def seeded(method, replacement)
@@ -210,6 +210,26 @@ class SoakTest < Minitest::Test
     plain = soak
     assert_nil plain.seed
     assert_equal 0, Judge.exit_status(plain)
+  end
+
+  # A boot that ended timed out or failed after rounds that passed leaves the soak
+  # incomplete, and the record says so, so judging it again gives the same answer.
+  def test_a_harness_failure_kept_in_the_record_leaves_a_passing_soak_incomplete
+    Dir.mktmpdir('soak-test') do |work|
+      clock = Clock.new(START)
+      record = Soak::Record.new(directory: File.join(work, 'run'))
+      record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: 1200)
+      Soak::Rounds.new(record: record, login: Machine.new(clock) { {} }, clock: clock, slot: 10, length: 1200).call
+      log = File.join(work, 'console')
+      File.binwrite(log, quotes_console)
+      assert_equal :passed, Soak.judge_directory(record.directory, console: log).answer
+      record.harness("the deadline \e[31mpassed")
+      report = Soak.judge_directory(record.directory, console: log)
+      assert_equal :incomplete, report.answer
+      assert_includes report.notes, 'harness: the deadline <U+001B>[31mpassed'
+      assert_match(/^answer: incomplete$/, File.read(record.path('report.txt')))
+      assert_equal 0o600, File.stat(record.path('harness.txt')).mode & 0o777
+    end
   end
 
   def test_a_record_naming_an_unknown_seed_is_refused
@@ -329,6 +349,18 @@ class SoakTest < Minitest::Test
     assert_equal :unknown, check(soak(console: lost), 'quotes').status
     fresh_btc = quotes_console(['quotes: btc fresh 1.0 kraken_btc', 'quotes: eth fresh 1.0 kraken_eth', 'quotes: sol fresh 1.0 kraken_sol'])
     assert_equal :failed, check(soak(console: fresh_btc), 'quotes').status
+  end
+
+  # The dashboard also logs each quote's hourly history request (`quotes: eth history
+  # failed: ...`), four words like a state line; only a state line is the quote's state.
+  def test_a_history_line_after_a_quotes_last_state_line_is_not_its_state
+    history = quotes_console(['quotes: btc stale 61000.0 {status,503}', 'quotes: eth fresh 3456.78 kraken_eth',
+                              'quotes: sol fresh 145.20 kraken_sol', 'quotes: eth history failed: {status,404}',
+                              'quotes: sol history 96 entries'])
+    assert_equal :passed, check(soak(console: history), 'quotes').status
+    seeded(:quote_state?, ->(_words) { true }) do
+      assert_equal :failed, check(soak(console: history), 'quotes').status
+    end
   end
 
   def test_a_read_back_differing_at_200000_fails_where_hashing_64_kib_passes

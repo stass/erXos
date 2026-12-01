@@ -66,7 +66,7 @@ module Erx
                              output: output, readback: nil, error: nil, raw: nil)
       end
       logins << logins.first.with(state: :timed_out, output: nil, error: LineEscape.escape(output))
-      report = SoakJudge.judge(SoakJudge::Record.new(target: 'qemu', logins: logins, whole: true, seed: nil), console: console)
+      report = SoakJudge.judge(SoakJudge::Record.new(target: 'qemu', logins: logins, whole: true, seed: nil, harness: nil), console: console)
       raise Error, "an answer of #{report.answer}" unless %i[passed failed incomplete].include?(report.answer)
 
       report.checks.each do |check|

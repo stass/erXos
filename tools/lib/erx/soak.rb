@@ -122,15 +122,16 @@ module Erx
           qemu_points(shell, rounds: rounds, admitted: -> { await_admission(login, clock: HostClock) }, length: length)
         end
       rescue Error => e
-        harness = LineEscape.escape(e.message.byteslice(0, MAX_ERROR))
+        failure = e.message
       end
+      harness = failure && LineEscape.escape(failure.byteslice(0, MAX_ERROR))
       raise Error, harness || 'the soak boot ran no rounds' unless File.file?(record.path('logins.jsonl'))
 
+      # A boot that ended timed out or failed is kept in the record, so the judge, now and
+      # on any later judgment, leaves a soak that passed incomplete.
+      record.harness(failure) if failure
       console = serial && File.file?(serial) ? record.console(serial) : nil
-      report = judge_directory(record.directory, console: console)
-      # A boot that ended timed out or failed leaves a soak that passed incomplete; one
-      # with a failed check stays failed.
-      [harness && report.answer == :passed ? report.with(answer: :incomplete) : report, harness]
+      [judge_directory(record.directory, console: console), harness]
     end
 
     # The QEMU points from the command shell's on: its verify waits for the daemon to admit
@@ -162,7 +163,7 @@ module Erx
     # The judge's report for the record at directory and the console log at console (nil
     # when there is none), written to the record as report.txt and returned.
     def judge_directory(directory, console:)
-      files = %w[record.json logins.jsonl end.json].to_h { |name| [name, read_kept(File.join(directory, name))] }
+      files = %w[record.json logins.jsonl end.json harness.txt].to_h { |name| [name, read_kept(File.join(directory, name))] }
       raise SoakJudge::Refused, "#{directory}: no record.json or logins.jsonl" unless files['record.json'] && files['logins.jsonl']
 
       text = console && File.binread(console)
@@ -205,6 +206,10 @@ module Erx
       def login(login) = File.open(path('logins.jsonl'), 'a', 0o600) { |file| file.puts(JSON.generate(SoakJudge.row_of(login))) }
 
       def finish(row) = write('end.json', JSON.pretty_generate(row) + "\n")
+
+      # Keeps the harness's failure message, its first MAX_ERROR bytes escaped through
+      # Erx::LineEscape, so one line of printable text.
+      def harness(message) = write('harness.txt', "#{LineEscape.escape(message.byteslice(0, MAX_ERROR))}\n")
 
       # Copies the console log into the record.
       def console(source)
