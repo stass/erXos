@@ -574,35 +574,33 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   answer `eio` after 30 s of its own for an operation not yet begun; a start that never returns holds
   the facet for good, and each later write then holds the grant 30 s before it answers `eio`. Bound the
   driver's start where the facet waits for it.
-* [Medium] drivers, the storage and network drivers bring their device up inside their start, against "A
+* [Medium] drivers, the SD card and network drivers bring their device up inside their start, against "A
   driver's start never touches its device" (design-recovery.md, "Restarts are paced") and the
   driver-control facet's rule that a start asks nothing of a peer or its device before it returns
-  (design-system.md, "The holder's driver-control facet"). `erx_blk_virtio:init/1` opens the record, creates
-  the queue, negotiates, attaches the line and reads the capacity before it returns
-  (`erlang/apps/erx_blk/src/erx_blk_virtio.erl:92-117`); `erx_blk_sd:init/1` opens, attaches, resets,
+  (design-system.md, "The holder's driver-control facet"). `erx_blk_sd:init/1` opens, attaches, resets,
   powers, clocks and identifies the card (`erlang/apps/erx_blk/src/erx_blk_sd.erl:94-125`);
-  `erx_virtio_net:init/1` (`erlang/apps/erx_net/erxos/erx_virtio_net.erl:107-135`) and `erx_genet:init/1`
-  (`erlang/apps/erx_net/erxos/erx_genet.erl:125-170`), each called from `erx_net_driver:init/1`
-  (`erlang/apps/erx_net/src/erx_net_driver.erl:178-190`), open the record and attach the line the same way.
-  Each answers `ignore` on a refusal, which `erx_driver_ctl` answers `{error, failed}` (`act/3`). The facet
-  does not end its holder's domain after that answer, as design-system.md's "A start that fails climbs to
-  `domain_restart`" has it, so a failed `start` or `restart` written to `storage_ctl`, `network_ctl` or
-  `usb_ctl` leaves the driver down with nothing retrying it until the domain restarts for another reason.
-  On a virtio-pci image the bring-up inside the start leaves the block and network functions undriven
-  at every boot: the domain's `pci` grant is installed only after its ready answer (design-system.md,
-  "Waiting for a grant"), so the bring-up's first step, `erx_pci:open/1`, answers `{pci, no_facet}` and
-  the driver answers `ignore` (the `pcie` suite's block and network cases, and its walk case, whose QMP
-  side showed the two functions' BARs mapped nowhere; that QEMU maps a BAR only once decoding is on is
-  inferred, not read). A bring-up after the start can still run before the grant, so `erx_pci` should
-  also take the grant through the registry wait (`erx_facets:await/3`) within its deadline, in one place
-  for every holder; the escalation alone would turn the undriven function into a paced restart loop, so
-  it never lands without that. Land that escalation (the facet ending its holder's top supervisor after
-  `{error, failed}`) together
-  with moving each storage and network bring-up into the driver's first step after its start, held as
-  `erx_net_driver` already holds a link and `erx_xhci` holds its open, so that only a defect fails a start,
-  and with their recovery tests: the test row design-recovery.md names for the SD card, and a failed start
-  through each facet answered `eio` and followed by the domain's paced restart, and each domain's
-  silent-device start test ([design-startup.md](design-startup.md#starts-and-devices)); branch
+  `erx_virtio_net:init/1` and `erx_genet:init/1`, each called from `erx_net_driver:init/1`, open the record
+  and attach the line the same way, and answer `ignore` on a refusal. The virtio block and console drivers
+  bring their device up in `handle_continue/2` after the start; a failed bring-up leaves the block driver
+  up and not driven, answering `no_device`, and ends the console's driver with `{not_driven, Reason}`,
+  which leaves its line broken: nothing retries either. On a virtio-pci image the network function stays
+  undriven at every boot: the network domain's start waits on `erx_net_driver:init/1`, and so does
+  `erx_net_if:init/1`, which attaches to the driver, so the domain answers ready, and its `pci` grant
+  arrives (design-system.md, "Waiting for a grant"), only after `erx_pci:open/1` has waited out its 20 s
+  for that grant and answered `{pci, no_facet}`. Moving the network bring-up after the start needs both
+  the driver's transport `init` and the interface's attach in `handle_continue/2`, and a decision on what
+  a link whose transport answers `ignore` after the start does: today the link starts nothing, while a
+  driver that ends after its start restarts its link once a hold, for ever. `erx_driver_ctl` answers a
+  start that answered `ignore` `{error, failed}` (`act/3`) and does not end its holder's domain after it, as
+  design-system.md's "A start that fails climbs to `domain_restart`" has it, so a failed `start` or
+  `restart` written to `storage_ctl`, `network_ctl` or `usb_ctl` leaves the driver down with nothing
+  retrying it until the domain restarts for another reason. Land that escalation (the facet ending its
+  holder's top supervisor after `{error, failed}`), and the escalation of a failed bring-up after the
+  start, together with moving the SD card and network bring-ups after the start, held as
+  `erx_net_driver` already holds a link and `erx_xhci` holds its open, so that only a defect fails a
+  start, and with their recovery tests: the test row design-recovery.md names for the SD card, and a
+  failed start through each facet answered `eio` and followed by the domain's paced restart, and each
+  domain's silent-device start test ([design-startup.md](design-startup.md#starts-and-devices)); branch
   `virtio-pci-7` carries a design of the links' part.
 * [Low] devices, `erx_devfs` `status` (`erlang/apps/erx_domain/src/erx_devfs_core.erl`, `status/1`): it has
   no `path` line, because the catalogue that reaches Erlang has no device-tree path; its `driver` line is

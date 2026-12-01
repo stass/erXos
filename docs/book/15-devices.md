@@ -262,9 +262,10 @@ interrupt: it asks the PCIe domain to open the function, identifies
 the device, lets the negotiation pause after the reset while bus
 mastering is raised, and reads the interrupt status, each through
 `erx_virtio` or `erx_pci`, which answer for either transport.
-The drivers' calls and the NIF's side are **Built**; the images that
-give the devices as PCI functions, and the bring-up after the start,
-are **Designed** ([design-virtio-pci.md](../design-virtio-pci.md)).
+The drivers' calls, the NIF's side and the block and console drivers'
+bring-up after the start are **Built**; the images that give the
+devices as PCI functions, and the network driver's bring-up after the
+start, are **Designed** ([design-virtio-pci.md](../design-virtio-pci.md)).
 
 ### 15.3.1 A driver, start to finish
 

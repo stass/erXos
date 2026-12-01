@@ -9,14 +9,18 @@ line on QEMU `virt`"). It speaks the driver's messages that erx_console
 documents to the one process it serves, its owner, the line, as erx_pl011
 does, and passes bytes unchanged both ways: it parses none.
 
-Its start runs one sequence, so a fresh start resets the device its
-predecessor left: erx_device:open/1 on the record, the transport's magic,
-version and device id, queue_create/4 for the receive and the transmit
-queue, negotiate/2, which resets the device and returns every buffer it
-held, erx_irq_line:attach/2, and every buffer of the receive queue posted.
-It negotiates none of the type's features, so the device has port 0 alone
-and no control queue (section 5.3.2). A step that fails fails the start,
-which leaves the line broken with no driver.
+Its start only takes the record (docs/design-recovery.md, "Restarts are
+paced"); its bring-up, the first step after the start, runs one sequence,
+so a fresh start resets the device its predecessor left: a PCIe function's
+open (erx_pci, which waits for the domain's `pci` grant), erx_device:open/1
+on the record, the transport's magic, version and device id, queue_create/4
+for the receive and the transmit queue, negotiate/2, which resets the
+device and returns every buffer it held, erx_irq_line:attach/2, and every
+buffer of the receive queue posted. It negotiates none of the type's
+features, so the device has port 0 alone and no control queue (section
+5.3.2). A step that fails ends the driver with `{not_driven, Reason}`,
+which leaves the line broken with no driver; the owner's writes that came
+during the bring-up wait in the mailbox until it ends.
 
 **Receiving.** Each buffer the device returns on the receive queue holds
 the bytes it wrote, as many as its used length says, which the device NIF's
@@ -35,7 +39,7 @@ of the receive queue's, and asks itself for the next batch, so a device
 that keeps the receive queue full never holds up the owner's writes. A
 queue that breaks, or a buffer that cannot be posted, ends the driver,
 which leaves the line broken with no driver until its next reset. Nothing the device writes to memory reaches the log:
-a failed start logs where the record's device is, its path or its function's
+a failed bring-up logs where the record's device is, its path or its function's
 place, and the step's reason, and a crash
 report shows no byte of the controller's traffic (format_status/1).
 """.
@@ -43,7 +47,7 @@ report shows no byte of the controller's traffic (format_status/1).
 -behaviour(gen_server).
 
 -export([start_link/2]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
+-export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
 
 -include("generated/erx_abi.hrl").
 
@@ -73,14 +77,18 @@ start_link(Spec, Owner) ->
 
 -doc false.
 init({Spec, Owner}) ->
+    {ok, {bringing_up, Spec, Owner}, {continue, bring_up}}.
+
+-doc false.
+handle_continue(bring_up, {bringing_up, Spec, Owner} = BringingUp) ->
     case try start_device(Spec, Owner) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, State} ->
-            {ok, State};
+            {noreply, State};
         {error, no_device} ->
-            {stop, {not_driven, no_device}};
+            {stop, {not_driven, no_device}, BringingUp};
         {error, Reason} ->
             log(erx_device_record:where(Spec), "not driven: ~0p", [Reason]),
-            {stop, {not_driven, Reason}}
+            {stop, {not_driven, Reason}, BringingUp}
     end.
 
 %% The function's pci open, open, identify, the two queues, negotiate, attach and the

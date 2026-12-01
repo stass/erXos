@@ -78,6 +78,8 @@ a_pci_console_is_opened_mastered_and_served_test_() ->
                 erx_uart_sup:init({services, [{line, pci_console(Player)}]}),
             ?assertEqual({line_tree, ?PLACE}, Id),
             {ok, Pid} = Driver(Test, grant),
+            %% A system message is taken only after the bring-up, which follows the start.
+            _ = sys:get_state(Pid),
             ?assertEqual([{pci, {open, ?PLACE}}, {negotiate, 0}, {pci, {master, ?PLACE}},
                           {negotiate, continue}], events()),
             Pid ! {erx_console_output, write1, <<"out">>},
@@ -90,16 +92,42 @@ a_pci_console_is_opened_mastered_and_served_test_() ->
         end)
     end}.
 
+%% The start returns before the domain's pci grant is installed, as a domain's grants
+%% arrive after its ready answer, and the bring-up after the start takes the grant once it
+%% arrives (erx_pci): the function is opened and a write goes out.
+a_pci_console_started_before_its_grant_comes_up_once_granted_test_() ->
+    {timeout, 10, fun() ->
+        process_flag(trap_exit, true),
+        erx_pci_grant:clear(),
+        _ = erx_pci_grant:agent(),
+        Test = self(),
+        Facet = spawn(fun() -> pci_facet(Test, ok) end),
+        Player = spawn_link(fun() -> put(test, Test), console([], []) end),
+        try
+            {ok, Pid} = erx_virtio_console:start_link(pci_console(Player), Test),
+            ok = erx_pci_grant:grant(Facet),
+            Pid ! {erx_console_output, write1, <<"out">>},
+            ?assertEqual({erx_console_written, write1}, next(erx_console_written)),
+            ?assertMatch([{pci, {open, ?PLACE}} | _], events()),
+            [begin unlink(P), exit(P, kill) end || P <- [Pid, Player]]
+        after
+            erx_pci_grant:clear(),
+            exit(Facet, kill)
+        end
+    end}.
+
 %% The record's name: a PCI console whose function cannot be opened logs its place, where a
-%% device-tree console logs its path.
+%% device-tree console logs its path. The start has returned by then: the bring-up's
+%% failure ends the driver with `{not_driven, Reason}`.
 a_pci_console_logs_its_place_test_() ->
     {timeout, 10, fun() ->
         with_facet({error, unavailable}, fun() ->
             process_flag(trap_exit, true),
             register(erx_log_debug, self()),
             try
-                ?assertMatch({error, {not_driven, {pci_open, {pci, unavailable}}}},
-                             erx_virtio_console:start_link(pci_console(self()), self())),
+                {ok, Pid} = erx_virtio_console:start_link(pci_console(self()), self()),
+                ?assertMatch({not_driven, {pci_open, {pci, unavailable}}},
+                             receive {'EXIT', Pid, Reason} -> Reason after 5000 -> timeout end),
                 ?assertMatch(<<"erx_virtio_console: {0,0,4,0} not driven: ", _/binary>>,
                              receive {erx_log_debug, Line} -> Line after 5000 -> timeout end)
             after

@@ -20,6 +20,11 @@ class ErxVirtioConsoleTest < Minitest::Test
              test/erlang/erx_pci_grant.erl test/erlang/erx_virtio_console_tests.erl].freeze
   LOG = 'erlang/apps/erx/src/erx_log.erl'
   RECORD = 'erlang/apps/erx/src/erx_device_record.erl'
+  DRIVER = 'erlang/apps/erx_uart/src/erx_virtio_console.erl'
+  # erx_pci, whose wait for the pci grant is shortened, so a bring-up run inside the start
+  # gives up within a case's time.
+  PCI = 'erlang/apps/erx/src/erx_pci.erl'
+  PCI_WAIT = { '-define(GRANT_WAIT_MS, 20000).' => '-define(GRANT_WAIT_MS, 300).' }.freeze
 
   def test_the_cases_pass_under_eunit
     output, status = run_cases({})
@@ -39,12 +44,32 @@ class ErxVirtioConsoleTest < Minitest::Test
     assert_match(/a_pci_console_is_opened_mastered_and_served_test_[^\n]*\*failed\*/, output)
   end
 
+  # The bring-up run inside the start: the start waits for a grant that arrives only after
+  # it, so the console started before its grant never comes up.
+  def test_a_bring_up_inside_the_start_fails_the_grant_case
+    from = "    {ok, {bringing_up, Spec, Owner}, {continue, bring_up}}.\n"
+    text = File.read(File.join(ROOT, DRIVER))
+    assert_equal 1, text.scan(from).size
+    to = "    {noreply, State} = handle_continue(bring_up, {bringing_up, Spec, Owner}),\n    {ok, State}.\n"
+    output, status = run_cases({ DRIVER => text.sub(from, to) })
+    refute status.success?, 'the cases passed'
+    assert_match(/a_pci_console_started_before_its_grant_comes_up_once_granted_test_[^\n]*\*failed\*/, output)
+  end
+
   private
+
+  def pci_shortened
+    PCI_WAIT.reduce(File.read(File.join(ROOT, PCI))) do |text, (from, to)|
+      assert_equal 1, text.scan(from).size, "#{from} must occur once in #{PCI}"
+      text.sub(from, to)
+    end
+  end
 
   def run_cases(faulted)
     Dir.mktmpdir('erx-virtio-console-test') do |work|
       log = File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl'))
-      ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: { LOG => log }.merge(faulted))
+      replaced = { LOG => log, PCI => pci_shortened }.merge(faulted)
+      ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '60', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-eval', ErlangBuild.eunit_eval('erx_virtio_console_tests'),
                                 chdir: work, stdin_data: '')

@@ -9,7 +9,8 @@
 %% posts each read, write and flush as one request through erx_blk_write, and answers its
 %% caller when the device completes it, on the line's interrupt.
 %%
-%% Its start and every restart run one sequence, so a restarted process finds the device as
+%% Its bring-up, the first step after its start, and every restart's run one sequence, so a
+%% restarted process finds the device as
 %% its predecessor left it and resets it: a PCIe function's open (erx_pci:open/1), which
 %% lowers its bus mastering, erx_device:open/1 on the record, the transport
 %% (erx_virtio:identify/3), queue_create/4, the negotiation (erx_virtio:negotiate/4), which
@@ -17,9 +18,12 @@
 %% only after its reset, erx_irq_line:attach/2, and the capacity from the
 %% configuration space.
 %% The start requires VIRTIO_BLK_F_FLUSH of the device, since flush has nothing to post on a
-%% device without it. A transport with no device behind it gives no line and no process; a
-%% device that fails any step gives one line in the kernel log and no process: init/1 returns
-%% ignore, so the boot goes on.
+%% device without it. The start only takes the record: the sequence runs after it, so a
+%% PCIe function's `pci` grant, which reaches the domain after its ready answer, is there
+%% to take (erx_pci). A transport with no device behind it gives no line, and a device that
+%% fails any step one line in the kernel log; either way the process stays, not driven, and
+%% answers every call {error, no_device}, as a machine without a disk does, so the boot goes
+%% on and the partition process serves no window.
 %%
 %% A call answers as the transport contract says (erx_blk): {ok, Bytes} for a read, ok for a
 %% write or a flush, or {error, Reason}: out_of_range and bad_count before the device is
@@ -59,7 +63,7 @@
 -behaviour(gen_server).
 
 -export([start_link/1]).
--export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
+-export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 
 -include("generated/erx_abi.hrl").
 
@@ -88,20 +92,30 @@
 start_link(Spec) ->
     gen_server:start_link({local, erx_blk}, ?MODULE, Spec, []).
 
-%% Any exception of the sequence, a bug or a NIF that changed, is one line and no process as
-%% well: the application is permanent, so a raise here would end the boot. An empty
-%% transport is no disk, a configuration and not a fault, so it has no line, as an absent
-%% device's probe prints nothing on FreeBSD.
+%% The start takes the record and returns; the bring-up is the process's first step after
+%% it (docs/design-recovery.md, "Restarts are paced"), so the domain's ready answer, after
+%% which its `pci` grant arrives, never waits on the device.
 init(Spec) ->
+    {ok, {bringing_up, Spec}, {continue, bring_up}}.
+
+handle_continue(bring_up, {bringing_up, Spec}) ->
+    {noreply, bring_up(Spec)}.
+
+%% The driven state, or not_driven for a device that did not come up. Any exception of the
+%% sequence, a bug or a NIF that changed, is one line and not_driven as well: a raise here
+%% would end erx_blk_sup and with it the storage domain. An empty transport is no disk, a
+%% configuration and not a fault, so it has no line, as an absent device's probe prints
+%% nothing on FreeBSD.
+bring_up(Spec) ->
     case try start_device(Spec) catch Class:Raised -> {error, {Class, Raised}} end of
         {ok, State} ->
             log("~s, capacity ~b sectors", [erx_virtio:name(State#state.transport), State#state.capacity]),
-            {ok, State};
+            State;
         {error, no_device} ->
-            ignore;
+            not_driven;
         {error, Reason} ->
             log("the block device is not driven: ~0p", [Reason]),
-            ignore
+            not_driven
     end.
 
 %% The function's pci open, the device's open, identify, queue_create, negotiate, attach
@@ -156,6 +170,10 @@ detail(virtio_pci, #{place := Place}) -> #{place => Place}.
 %% contract.
 -define(IS_MEDIUM(M), (M =:= current orelse is_reference(M))).
 
+%% A device that did not come up answers every call as a machine without a disk does, so
+%% the partition process serves no window.
+handle_call(_Request, _From, not_driven) ->
+    {reply, {error, no_device}, not_driven};
 handle_call(info, _From, State = #state{transport = Transport, capacity = Capacity, max_sectors = Max,
                                         detail = Detail}) ->
     {reply, {ok, #{transport => Transport, capacity => Capacity, max_sectors => Max,
@@ -184,6 +202,8 @@ handle_cast(_Other, State) ->
 %% the same reason, and hand the core whatever the device returned. A delivery may be
 %% spurious, which drains nothing. The core decides the deadlines due now first, so a
 %% completion that arrives after its request's answer bound answers nothing.
+handle_info(_Other, not_driven) ->
+    {noreply, not_driven};
 handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, transport = Transport, queue = Queue}) ->
     _ = erx_virtio:interrupt(Transport, fun(Register) -> erx_device:read(Dev, Register) end,
                              fun(Register, Value) -> erx_device:write(Dev, Register, Value) end),

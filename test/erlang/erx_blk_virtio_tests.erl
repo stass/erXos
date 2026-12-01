@@ -181,6 +181,41 @@ a_pci_function_is_opened_mastered_and_served_test_() ->
         end
     end}.
 
+%% The start returns before the domain's pci grant is installed, as a domain's grants
+%% arrive after its ready answer, and the bring-up after the start takes the grant once it
+%% arrives (erx_pci): the device comes up, opened first.
+a_start_before_the_pci_grant_comes_up_once_granted_test_() ->
+    {timeout, 10, fun() ->
+        Test = self(),
+        erx_pci_grant:clear(),
+        _ = erx_pci_grant:agent(),
+        Facet = spawn_link(fun() -> pci_facet(Test) end),
+        try
+            {Pid, Player} = start(reading, #{stand_in => pci, place => ?PLACE}),
+            ok = erx_pci_grant:grant(Facet),
+            ?assertMatch({ok, #{transport := virtio_pci}}, gen_server:call(Pid, info, ?CALL_MS)),
+            ?assertMatch([{pci, {open, ?PLACE}} | _], events()),
+            stop(Pid, Player)
+        after
+            erx_pci_grant:clear(),
+            unlink(Facet),
+            exit(Facet, kill)
+        end
+    end}.
+
+%% A device that does not come up, here a function whose domain holds no pci grant,
+%% leaves the process up and not driven: every call answers no_device, as a machine
+%% without a disk does, and nothing restarts it.
+a_device_that_does_not_come_up_answers_no_device_test_() ->
+    {timeout, 10, fun() ->
+        erx_pci_grant:clear(),
+        {Pid, Player} = start(reading, #{stand_in => pci, place => ?PLACE}),
+        ?assertEqual({error, no_device}, gen_server:call(Pid, info, ?CALL_MS)),
+        ?assertEqual({error, no_device}, read(Pid, 0, 1)),
+        ?assert(is_process_alive(Pid)),
+        stop(Pid, Player)
+    end}.
+
 %% The pci facet the PCI case plays: every request is told to the test, then answered ok.
 %% The played device tells the test each negotiation the same way, so the test's mailbox
 %% holds the driver's calls of both in the order it made them.

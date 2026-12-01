@@ -24,6 +24,10 @@ class ErxBlkVirtioTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   # erx_log's NIF does not load on stock's emulator; its stand-in keeps nothing.
   LOG = 'erlang/apps/erx/src/erx_log.erl'
+  # erx_pci, whose wait for the pci grant is shortened, so a bring-up run inside the start
+  # gives up within a case's time.
+  PCI = 'erlang/apps/erx/src/erx_pci.erl'
+  PCI_WAIT = { '-define(GRANT_WAIT_MS, 20000).' => '-define(GRANT_WAIT_MS, 300).' }.freeze
   LOG_STAND_IN = File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')).freeze
   WAIT_LIMIT_MS = 100
   ALLOWANCE_MS = 300
@@ -52,6 +56,9 @@ class ErxBlkVirtioTest < Minitest::Test
     Fault.new(name: 'wait limit the whole answer bound',
               from: 'wait_limit(Accepted) -> erx_blk_request:issue_by(Accepted).',
               to: 'wait_limit(Accepted) -> erx_blk_request:answer_by(Accepted) - 1.', path: CORE),
+    Fault.new(name: 'the bring-up run inside the start, before the pci grant arrives',
+              from: '    {ok, {bringing_up, Spec}, {continue, bring_up}}.',
+              to: '    {ok, bring_up(Spec)}.', path: DRIVER),
     Fault.new(name: "info's transport fixed at virtio_mmio",
               from: 'transport => Transport, capacity => Capacity',
               to: 'transport => virtio_mmio, capacity => Capacity', path: DRIVER)
@@ -85,7 +92,8 @@ class ErxBlkVirtioTest < Minitest::Test
     Dir.mktmpdir('erx-blk-virtio-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS,
                                 replaced: { REQUEST => shortened(REQUEST),
-                                            LOG => LOG_STAND_IN }.merge(faulted),
+                                            LOG => LOG_STAND_IN,
+                                            PCI => shortened(PCI, PCI_WAIT) }.merge(faulted),
                                 defines: ["SHORT_WAIT_LIMIT_MS=#{WAIT_LIMIT_MS}", "SHORT_ANSWER_MS=#{ANSWER_MS}"])
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', '120', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                                 '-eval', ErlangBuild.eunit_eval('erx_blk_virtio_tests'),
