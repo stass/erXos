@@ -542,8 +542,10 @@ module Erx
 
     # A boot of a release medium as the firmware starts it (slot): disks, the medium as the
     # boot's one disk; choice, the slot its boot record chooses (BootRecord.read); image,
-    # that slot's file; and tree, QEMU's tree with the firmware's /chosen (firmware_tree).
-    Slot = Data.define(:disks, :choice, :image, :tree)
+    # that slot's file; tree, QEMU's tree with the firmware's /chosen (firmware_tree); and
+    # manifest, the image's manifest text the tree's plan placed the devices by, which the
+    # boot's Qemu#run takes too, so the tree and the boot place them alike.
+    Slot = Data.define(:disks, :choice, :image, :tree, :manifest)
 
     # The Slot of a fresh copy of written's medium (ProductionImage#build_medium) in
     # directory, for a boot of machine with cpus, display and the image's manifest as
@@ -557,7 +559,7 @@ module Erx
       disks = [QemuPlan::Disk.new(path: medium)].freeze
       tree = firmware_tree(runner: runner, qemu: qemu, machine: machine, image: image, disks: disks, choice: choice, cpus: cpus,
                            directory: directory, display: display, manifest: manifest)
-      Slot.new(disks: disks, choice: choice, image: image, tree: tree)
+      Slot.new(disks: disks, choice: choice, image: image, tree: tree, manifest: manifest)
     end
 
     # Boots the production image from its release medium to the shell under HVF.

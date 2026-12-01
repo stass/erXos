@@ -21,7 +21,7 @@ module Erx
   # domain, which gives back the grant the test holder needs, its USB domain, whose xhci
   # unit the test holder holds instead, and its media domain, whose one drive, disk0 on that
   # unit, leaves with the USB domain, so it would boot serving no drive
-  # (Manifest::Edit.without_domain); its block, network and line units are PCI functions
+  # (Manifest::Edit.without_domain); its block and network units are PCI functions
   # (manifest_source).
   #
   # The `pcie` QEMU suite (docs/design-pcie.md, "The `pcie` QEMU suite";
@@ -101,25 +101,27 @@ module Erx
     end
 
     # The manifest's text for platform, a Platform of QEMU virt, from root's sources: without
-    # LEFT_OUT, and with the line unit on the system domain, as the Bluetooth suite places it
-    # (BtDomain), and the block, network and line units each moved to its PCI unit
-    # (PCI_UNITS), so the image gives the three devices as PCI functions and names no
+    # LEFT_OUT, and with the block and network units each moved to its PCI unit
+    # (PCI_UNITS), so the image gives the two devices as PCI functions and names no
     # virtio-mmio row for them (docs/design-virtio-pci.md, "The QEMU suites"). The harness
-    # attaches each device where this manifest places it (QemuPlan.argv).
+    # attaches each device where this manifest places it (QemuPlan.argv). The console is
+    # left out: a line grant names its device by node path, which a PCI function has none
+    # of, and the manifest check refuses a serial device no line grant names
+    # (docs/todo-drivers.md, the pcie suite's unbuilt cases).
     def self.manifest_source(root, platform:)
       units = platform.record.fetch('units')
       left = LEFT_OUT.reduce(platform.manifest_source(root)) do |source, domain|
         Manifest::Edit.without_domain(source, domain, units: units)
       end
-      PCI_UNITS.reduce(Manifest::Edit.with_unit(left, 'line', holder: 'system', units: units)) do |source, (unit, to)|
+      PCI_UNITS.reduce(left) do |source, (unit, to)|
         Manifest::Edit.moved_unit(source, unit, to: to, units: units)
       end
     end
 
-    # The manifest's units of the block, network and console devices, each with the
+    # The manifest's units of the block and network devices, each with the
     # platform record's unit of the same device as a PCI function, which manifest_source
     # moves it to (docs/design-virtio-pci.md, "Records and interfaces").
-    PCI_UNITS = { 'block' => 'block-pci', 'net' => 'net-pci', 'line' => 'line-pci' }.freeze
+    PCI_UNITS = { 'block' => 'block-pci', 'net' => 'net-pci' }.freeze
 
     # The suite's manifest, from manifest_source's text: MediumBoot's medium manifest with
     # room for the holder alone (MediumBoot.manifest), the PCIe row without restarts, so
@@ -340,11 +342,10 @@ module Erx
       # One boot from a fresh copy of the medium (MediumBoot.slot) to the command shell,
       # then the line's answers; returns each case's status, by its suffix. The medium is
       # the block function, the network function is on restricted slirp with no host
-      # forward (QemuPlan::UserNet), since no case connects to the guest, and the console's
-      # line has no peer (QemuPlan::Line), since no case drives it; the manifest places all
-      # three on their PCI units, and the plan reads it (QemuPlan.argv). The run's directory
-      # is made afresh and owner-only, so the QMP socket QEMU creates in it is the harness's
-      # alone.
+      # forward (QemuPlan::UserNet), since no case connects to the guest; the manifest
+      # places both on their PCI units, and the plan reads it (QemuPlan.argv). The run's
+      # directory is made afresh and owner-only, so the QMP socket QEMU creates in it is the
+      # harness's alone.
       def boot(accel, count, remote, built, written)
         cell = "#{accel}-#{count}cpu"
         path = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/pcie', cell))
@@ -370,7 +371,7 @@ module Erx
         Qemu.new(root: @root, runner: @runner, program: @qemu)
             .run(platform: @machine.platform, accel: accel, cpus: count, remote: remote, image: slot.image, dtb: slot.tree,
                  disks: slot.disks, memory_mib: @machine.memory_mib, directory: File.join(boot, 'boot'), pcie: pcie,
-                 manifest: @manifest, nic: QemuPlan::UserNet.new(restricted: true), line: QemuPlan::Line.new,
+                 manifest: slot.manifest, nic: QemuPlan::UserNet.new(restricted: true),
                  checkpoints: PcieDomain.checkpoints(points, xhci: @xhci, functions: functions, side: side,
                                                      note: ->(text) { @notes << "#{cell}: #{text}" }))
         sides

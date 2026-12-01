@@ -48,19 +48,17 @@ class PcieDomainTest < Minitest::Test
 
   def devices(argv) = argv.each_cons(2).select { |flag, _| flag == '-device' }.map(&:last)
 
-  def virtio(**options) = plan(disks: [Erx::QemuPlan::Disk.new(path: '/m')], nic: Erx::QemuPlan::UserNet.new(restricted: true),
-                               line: Erx::QemuPlan::Line.new, **options)
+  def virtio(**options) = plan(disks: [Erx::QemuPlan::Disk.new(path: '/m')], nic: Erx::QemuPlan::UserNet.new(restricted: true), **options)
 
   # The image's manifest gives each virtio device its place, and the plan attaches it
   # there (docs/design-virtio-pci.md, "The QEMU suites"): the suite's manifest moves the
-  # block, network and line units to the record's PCI units, so the three are
-  # non-transitional virtio-pci functions at those units' slots and none is on a
-  # virtio-mmio transport. Without a manifest, or for a unit it leaves in place, the
-  # device is on its virtio-mmio transport.
-  def test_the_suite_s_manifest_places_block_net_and_line_at_the_record_s_pci_slots
+  # block and network units to the record's PCI units, so the two are non-transitional
+  # virtio-pci functions at those units' slots and neither is on a virtio-mmio transport.
+  # Without a manifest, or for a unit it leaves in place, the device is on its
+  # virtio-mmio transport; the record's line-pci unit places a console at its slot.
+  def test_the_suite_s_manifest_places_block_and_net_at_the_record_s_pci_slots
     argv = virtio(manifest: Erx::PcieDomain.manifest_source(ROOT, platform: PLATFORM))
-    assert_equal ['virtio-blk-pci-non-transitional,drive=disk0,addr=03.0', 'virtio-net-pci-non-transitional,netdev=nic_user,addr=04.0',
-                  'virtio-serial-pci-non-transitional,id=line_serial,addr=05.0', 'virtconsole,chardev=line,bus=line_serial.0,nr=0'],
+    assert_equal ['virtio-blk-pci-non-transitional,drive=disk0,addr=03.0', 'virtio-net-pci-non-transitional,netdev=nic_user,addr=04.0'],
                  devices(argv)
     refute(argv.any? { |argument| argument.include?('virtio-mmio') })
     assert_match(/\Avirtio-blk-device,drive=disk0,bus=virtio-mmio-bus\.[0-9]+\z/, devices(virtio).first)
@@ -68,6 +66,10 @@ class PcieDomainTest < Minitest::Test
     placed = devices(virtio(manifest: block_only))
     assert_equal 'virtio-blk-pci-non-transitional,drive=disk0,addr=03.0', placed.first
     assert_match(/\Avirtio-net-device,netdev=nic_user,bus=virtio-mmio-bus\.[0-9]+\z/, placed[1])
+    line_only = Erx::Manifest::Edit.with_unit(PLATFORM.manifest_source(ROOT), 'line', holder: 'system', units: PLATFORM.record.fetch('units'))
+    line_only = Erx::Manifest::Edit.moved_unit(line_only, 'line', to: 'line-pci', units: PLATFORM.record.fetch('units'))
+    assert_equal ['virtio-serial-pci-non-transitional,id=line_serial,addr=05.0', 'virtconsole,chardev=line,bus=line_serial.0,nr=0'],
+                 devices(plan(manifest: line_only, line: Erx::QemuPlan::Line.new))
   end
 
   # A PCI place is the record's slot, which addr= gives as QEMU reads it, hexadecimal

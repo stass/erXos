@@ -7,7 +7,7 @@ require_relative '../qemu_gate'
 
 # The PCIe domain on QEMU virt under HVF (tools/lib/erx/pcie_domain.rb): the suite's own
 # manifest (PcieDomain.manifest) boots from its medium with qemu-xhci attached at slot 2 and
-# the block, network and line's virtio devices as PCI functions; the PCIe domain walks the
+# the block and network virtio devices as PCI functions; the PCIe domain walks the
 # ECAM bridge and reports, and the device service answers. Its cases are cells of the
 # boot: walk, the catalogue against QMP's query-pci once the test holder has opened its
 # function; hold, the holder started only after the report's answer; net, the network

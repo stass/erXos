@@ -999,7 +999,8 @@ module Erx
     # showed is not in its serial log.
     #
     # line, a QemuPlan::Line, joins the Bluetooth controller's line to a controller the
-    # caller serves on a loopback TCP port, which must listen before the run starts. A boot
+    # caller serves on a loopback TCP port, which must listen before the run starts, or
+    # with no port gives the console no peer (QemuPlan::Line). A boot
     # with a line is never reused, since that controller's answers are not QEMU's inputs,
     # and never remote, since the remote host cannot reach the port.
     #
