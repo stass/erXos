@@ -273,10 +273,10 @@ within_args(Args) ->
         {Before, [<<"--">>, Name | CommandArgs]} ->
             case erx_cmd:getopt(Before, "f:") of
                 {ok, Flags, Paths} -> {[Right || {$f, Right} <- Flags], Paths, Name, CommandArgs};
-                {error, usage} -> within_usage(<<>>)
+                {error, usage} -> throw(within_usage(<<>>))
             end;
         _ ->
-            within_usage(<<>>)
+            throw(within_usage(<<>>))
     end.
 
 %% design-programs.md's rights, of which no program's handler holds one yet.
@@ -284,21 +284,21 @@ within_rights([]) ->
     ok;
 within_rights([Right | Rest]) ->
     case [Unknown || Unknown <- [Right | Rest], not lists:member(Unknown, [<<"inspect">>, <<"signal">>])] of
-        [Unknown | _] -> within_usage([<<"within: unknown right: ">>, Unknown, $\n]);
-        [] -> within_refuse(<<"not supported">>, [<<"within: -f ">>, Right, <<": rights are not supported yet\n">>])
+        [Unknown | _] -> throw(within_usage([<<"within: unknown right: ">>, Unknown, $\n]));
+        [] -> throw(within_refusal(<<"not supported">>, [<<"within: -f ">>, Right, <<": rights are not supported yet\n">>]))
     end.
 
 %% Path, a directory the session's namespace reaches.
 held(Path) ->
     case file:read_file_info(Path) of
         {ok, #file_info{type = directory}} -> Path;
-        {ok, _} -> held_refused(Path, enotdir);
-        {error, Reason} -> held_refused(Path, Reason)
+        {ok, _} -> throw(held_refusal(Path, enotdir));
+        {error, Reason} -> throw(held_refusal(Path, Reason))
     end.
 
-held_refused(Path, Reason) ->
+held_refusal(Path, Reason) ->
     Text = erx_cmd:format_error(Reason),
-    within_refuse(Text, [<<"within: ">>, Path, <<": ">>, Text, $\n]).
+    within_refusal(Text, [<<"within: ">>, Path, <<": ">>, Text, $\n]).
 
 %% Whether Path lies below Other, both absolute and normalized.
 below(Path, <<"/">>) -> Path =/= <<"/">>;
@@ -309,18 +309,20 @@ within_program(Name, Table) ->
         {program, Image} ->
             Image;
         {erlang, _} ->
-            within_refuse(<<"not supported">>, [<<"within: ">>, Name, <<": Erlang commands are not supported yet\n">>]);
+            throw(within_refusal(<<"not supported">>, [<<"within: ">>, Name, <<": Erlang commands are not supported yet\n">>]));
         {builtin, _} ->
-            within_refuse(<<"not supported">>, [<<"within: ">>, Name, <<": not a program\n">>]);
+            throw(within_refusal(<<"not supported">>, [<<"within: ">>, Name, <<": not a program\n">>]));
         not_found ->
-            within_refuse(<<"not found">>, [Name, <<": not found\n">>])
+            throw(within_refusal(<<"not found">>, [Name, <<": not found\n">>]))
     end.
 
+%% The refusals within thrown and within/3 catches, built here and thrown at
+%% the call site, so no helper is a function that never returns.
 within_usage(Diagnostic) ->
-    within_refuse(<<"usage">>, [Diagnostic, <<"within: usage: within [-f right] ... [path ...] -- command [arg ...]\n">>]).
+    within_refusal(<<"usage">>, [Diagnostic, <<"within: usage: within [-f right] ... [path ...] -- command [arg ...]\n">>]).
 
-within_refuse(Status, Diagnostic) ->
-    throw({within, Status, Diagnostic}).
+within_refusal(Status, Diagnostic) ->
+    {within, Status, Diagnostic}.
 
 %% What a name runs: a builtin, an Erlang command, a program's image, or
 %% nothing; a name two command modules declare runs nothing.
