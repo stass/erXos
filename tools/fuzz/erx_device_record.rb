@@ -53,7 +53,8 @@ module ErxDeviceRecordFuzz
     'taking a placed BAR of 8 bytes' => ['S >= 4 andalso S =< ?ERX_PCIE_BAR_SIZE_LOG2_MAX', 'S >= 3 andalso S =< ?ERX_PCIE_BAR_SIZE_LOG2_MAX'],
     'reading a function number as 8 bits wide' => ['at_most(Function, ?ERX_PCIE_FUNCTION_MAX)', 'number(Function, 8)'],
     'taking a function record with a null line marked shared' => ["function_lines(shared, ?ERX_CAP_NULL) -> bad(\"a function record marks no line shared\");\n", ''],
-    'taking an MSI-X table in another BAR' => ['#{bar := Bar, offset := Offset', '#{bar := _, offset := Offset'],
+    'taking an MSI-X table in another BAR' => ['#{Bar := {object, _, _, Size}} when', '#{0 := {object, _, _, Size}} when'],
+    'taking an MSI-X table in a BAR the record does not place' => ['    case Windows of', '    case Windows#{Bar => {object, 0, 0, 1 bsl 32}} of'],
     'taking an MSI-X table of no entries' => ['when Entries >= 1, Entries', 'when Entries >= 0, Entries'],
     'taking an MSI-X table that ends past its BAR' => ['Offset + Entries * ?ERX_PCIE_MSIX_ENTRY_SIZE =< Size', 'Offset < Size'],
     'taking any drive role word' => ['drive_records([[RoleWord, Word] | Rest], Drives) when RoleWord =:= "usb"; RoleWord =:= "block" ->',
@@ -62,7 +63,15 @@ module ErxDeviceRecordFuzz
     'keeping a drive number named twice' => ['length(lists:usort(Numbers)) =:= length(Numbers)', 'true'],
     'taking mf_none as a drive number' => ['at_most(Word, ?ERX_MF_NONE - 1)', 'at_most(Word, ?ERX_MF_NONE)'],
     'taking five usb drives' => ['Usb > ?ERX_USB_DRIVES_MAX ->', 'Usb > ?ERX_USB_DRIVES_MAX + 1 ->'],
-    'taking two block drives' => ['Block > 1 ->', 'Block > 2 ->']
+    'taking two block drives' => ['Block > 1 ->', 'Block > 2 ->'],
+    'taking a region in a BAR the record does not place' =>
+      ["region(Name, {Bar, _Offset, _Length, _Stride}, Windows, _Regions) when not is_map_key(Bar, Windows) ->\n" \
+       "    bad(region_text(Name, \"lies in a BAR the record does not place\"));\n", ''],
+    'taking a stride on the ISR region' => ['when Stride =/= 0, Name =/= notify ->', 'when Stride =/= 0, Name =/= notify, Name =/= isr ->'],
+    'taking an absent region with a nonzero field' =>
+      ["region(Name, {_Bar, _Offset, 0, _Stride}, _Windows, _Regions) ->\n" \
+       "    bad(region_text(Name, \"is absent but not all zero\"));\n", ''],
+    'reading a region offset as 64 bits wide' => ['lists:zip(Words, [8, 32, 32, 32])', 'lists:zip(Words, [8, 64, 32, 32])']
   }.freeze
   DEADLINE_SECONDS = '120'
 

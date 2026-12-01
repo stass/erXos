@@ -329,15 +329,15 @@ another_sixth_system_image_word_refuses_test() ->
 %% A given PCIe function's record (docs/design-pcie.md, "The catalogue and gives"): role usb,
 %% peripheral xhci, place 0/0/2/0, line 9 direct, 64 KiB of memory at 10, not coherent, an
 %% MSI-X route with its message and table in BAR 0 at 0x3000, 16 entries, and BAR 0 placed in
-%% window 11 at offset 0, 16 KiB; the other five BARs not placed.
+%% window 11 at offset 0, 16 KiB; the other five BARs not placed, and no virtio region.
 function_words(Route, Bar0Window) ->
     ["function", "usb", "xhci", "0", "0", "2", "0", "9", "direct", "10", "65536", "0", Route,
      "134283264", "17", "0", "12288", "16", Bar0Window, "0", "14"
-     | lists:append(lists:duplicate(5, [integer_to_list(?ERX_CAP_NULL), "0", "0"]))].
+     | lists:append(lists:duplicate(5, [integer_to_list(?ERX_CAP_NULL), "0", "0"])) ++ lists:duplicate(16, "0")].
 
 function_record_reads_place_window_and_table_test() ->
-    ?assertEqual({ok, [#{peripheral => xhci, place => {0, 0, 2, 0}, window => {object, 11, 0, 16384},
-                         lines => [{object, 9}], memory => {object, 10, 65536}, coherent => false,
+    ?assertEqual({ok, [#{peripheral => xhci, place => {0, 0, 2, 0}, windows => #{0 => {object, 11, 0, 16384}},
+                         regions => #{}, lines => [{object, 9}], memory => {object, 10, 65536}, coherent => false,
                          msix => #{address => 134283264, data => 17, bar => 0, offset => 12288, entries => 16}}]},
                  erx_device_record:find(usb, xhci, [function_words("msix", "11")])).
 
@@ -355,7 +355,8 @@ function_record_route_and_bars_test() ->
 
 %% function_words/2 with each {Position, Word} of Edits put in place, the form word at 1: the
 %% place at 4 to 7, the line and its mark at 8 and 9, the route at 13, the table's BAR,
-%% offset and entries at 16 to 18, and BAR N's window, offset and SIZE_LOG2 at 19 + 3N on.
+%% offset and entries at 16 to 18, BAR N's window, offset and SIZE_LOG2 at 19 + 3N on, and
+%% region N's BAR, offset, length and stride, common, notify, ISR and device, at 37 + 4N on.
 function_edited(Route, Edits) ->
     lists:foldl(fun({At, Word}, Words) -> setelement_list(At, Words, Word) end, function_words(Route, "11"), Edits).
 
@@ -373,15 +374,18 @@ function_record_placed_bar_size_test() ->
     ?assertEqual(Text, refusal(function_edited("intx", [{21, "3"} | Bar1]))),
     ?assertEqual(Text, refusal(function_edited("intx", [{21, integer_to_list(?ERX_PCIE_BAR_SIZE_LOG2_MAX + 1)}]))),
     ?assertEqual(Text, refusal(function_edited("intx", [{24, "3"} | lists:droplast(Bar1)]))),
-    ?assertMatch({ok, [#{window := {object, 11, 0, 16}}]},
+    ?assertMatch({ok, [#{windows := #{0 := {object, 11, 0, 16}}}]},
                  erx_device_record:find(usb, xhci, [function_edited("intx", [{21, "4"}])])).
 
-%% An MSI-X route's table is in the window's BAR, has 1 to 2048 entries of 16 bytes and ends
-%% within that BAR; any other is refused. Another route's table words are not read.
-function_record_msix_table_inside_window_bar_test() ->
-    Text = "a function record's MSI-X table is not 1 to 2048 entries inside its window's BAR",
-    Bar1 = [{22, "12"}, {23, "0"}, {24, "14"}],
+%% An MSI-X route's table is in a BAR the record places, has 1 to 2048 entries of 16 bytes
+%% and ends within that BAR; any other is refused. Another route's table words are not read.
+function_record_msix_table_inside_a_placed_bar_test() ->
+    Text = "a function record's MSI-X table is not 1 to 2048 entries inside a BAR it places",
+    Bar1 = [{22, "12"}, {23, "0"}, {24, "12"}],
     ?assertEqual(Text, refusal(function_edited("msix", [{16, "1"} | Bar1]))),
+    ?assertEqual(Text, refusal(function_edited("msix", [{16, "2"}, {17, "0"} | Bar1]))),
+    ?assertMatch({ok, [#{msix := #{bar := 1, offset := 0, entries := 16}, windows := #{0 := _, 1 := {object, 12, 0, 4096}}}]},
+                 erx_device_record:find(usb, xhci, [function_edited("msix", [{16, "1"}, {17, "0"} | Bar1])])),
     ?assertEqual(Text, refusal(function_edited("msix", [{18, "0"}]))),
     ?assertEqual(Text, refusal(function_edited("msix", [{18, "2049"}, {17, "0"}, {21, "16"}]))),
     ?assertEqual(Text, refusal(function_edited("msix", [{17, "16129"}]))),
@@ -391,6 +395,52 @@ function_record_msix_table_inside_window_bar_test() ->
                  erx_device_record:find(usb, xhci, [function_edited("msix", [{18, "2048"}, {17, "0"}, {21, "15"}])])),
     ?assertMatch({ok, [Spec]} when not is_map_key(msix, Spec),
                  erx_device_record:find(usb, xhci, [function_edited("msi", [{16, "1"}, {18, "0"}])])).
+
+%% A virtio block function's record as erx_boot_function_words writes it
+%% (test/host/boot_manifest_test.rb, the same words): place 7/0/3/0, an MSI-X table of three
+%% entries at 0 in BAR 1, BAR 1 placed in window 11, 4 KiB, and BAR 4 in window 14, 16 KiB,
+%% and its four regions in BAR 4, notify with a stride of 4 (docs/design-virtio-pci.md,
+%% "Regions").
+virtio_words() ->
+    string:lexemes("function block virtio_pci_blk 7 0 3 0 12 direct 13 65536 0 msix 134742080 81 1 0 3 "
+                   "0 0 0 11 0 12 0 0 0 0 0 0 14 0 14 0 0 0 "
+                   "4 0 4096 0 4 12288 4096 4 4 4096 4096 0 4 8192 4096 0", " ").
+
+virtio_edited(Edits) ->
+    lists:foldl(fun({At, Word}, Words) -> setelement_list(At, Words, Word) end, virtio_words(), Edits).
+
+virtio_refusal(Words) ->
+    {error, {bad_device_record, Text}} = erx_device_record:find(block, virtio_pci_blk, [Words]),
+    Text.
+
+%% Every placed BAR has its window, by index, and every present region its BAR, offset,
+%% length and stride by name; a region of length 0 is absent.
+a_virtio_function_record_gives_its_regions_and_a_window_per_placed_bar_test() ->
+    ?assertEqual({ok, [#{peripheral => virtio_pci_blk, place => {7, 0, 3, 0},
+                         windows => #{1 => {object, 11, 0, 4096}, 4 => {object, 14, 0, 16384}},
+                         regions => #{common => {4, 0, 4096, 0}, notify => {4, 12288, 4096, 4},
+                                      isr => {4, 4096, 4096, 0}, device => {4, 8192, 4096, 0}},
+                         lines => [{object, 12}], memory => {object, 13, 65536}, coherent => false,
+                         msix => #{address => 134742080, data => 81, bar => 1, offset => 0, entries => 3}}]},
+                 erx_device_record:find(block, virtio_pci_blk, [virtio_words()])),
+    ?assertMatch({ok, [#{regions := #{common := _, notify := _, isr := _} = Regions}]} when not is_map_key(device, Regions),
+                 erx_device_record:find(block, virtio_pci_blk, [virtio_edited([{49, "0"}, {50, "0"}, {51, "0"}])])).
+
+%% A region in a BAR the record does not place, a stride on a region other than notify, an
+%% absent region that is not all zero, and a region word wider than its field each refuse
+%% the record, naming the region.
+a_virtio_region_the_record_cannot_hold_is_refused_test() ->
+    ?assertEqual("a function record's isr region lies in a BAR the record does not place",
+                 virtio_refusal(virtio_edited([{45, "2"}]))),
+    ?assertEqual("a function record's common region lies in a BAR the record does not place",
+                 virtio_refusal(virtio_edited([{37, "6"}]))),
+    ?assertEqual("a function record's isr region has a stride, which only notify has",
+                 virtio_refusal(virtio_edited([{48, "4"}]))),
+    ?assertEqual("a function record's device region is absent but not all zero",
+                 virtio_refusal(virtio_edited([{51, "0"}]))),
+    [?assertEqual("a function record's notify region is not a BAR of 8 bits and an offset, length and stride of 32",
+                  virtio_refusal(virtio_edited([Edit])))
+     || Edit <- [{41, "256"}, {42, "4294967296"}, {43, "x"}, {44, "4294967296"}]].
 
 %% The null line handle marked shared is refused, as in a given record.
 function_record_null_line_marked_shared_test() ->

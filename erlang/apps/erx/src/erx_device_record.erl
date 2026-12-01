@@ -21,12 +21,15 @@
 %%   0 for a device with no power line (docs/design-bluetooth.md, "The power line");
 %% - `-erx_record function ROLE PERIPHERAL BRIDGE BUS DEVICE FUNCTION LINE_H MARK MEM_H MEM_SIZE COHERENT
 %%   ROUTE ADDRESS DATA TABLE_BAR TABLE_OFFSET TABLE_ENTRIES`, then six `WINDOW_H OFFSET SIZE_LOG2`
-%%   triples, a given PCIe function (docs/design-pcie.md, "The catalogue and gives"), written
-%%   by erx_boot_function_words: its place, the handles of its line and memory objects as a
-%%   given device's, its interrupt route (none, msi, msix or intx), an MSI-X route's message
-%%   and table, 0 for another route, and each BAR's window handle, its offset there and its
-%%   hardware size, 2 to SIZE_LOG2, a BAR not placed with the null handle. Its spec names it by
-%%   its place, not a PATH, and its window is its first placed BAR's.
+%%   triples and four `BAR OFFSET LENGTH STRIDE` quadruples, a given PCIe function
+%%   (docs/design-pcie.md, "The catalogue and gives"), written by erx_boot_function_words: its
+%%   place, the handles of its line and memory objects as a given device's, its interrupt
+%%   route (none, msi, msix or intx), an MSI-X route's message and table, 0 for another route,
+%%   each BAR's window handle, its offset there and its hardware size, 2 to SIZE_LOG2, a BAR
+%%   not placed with the null handle, and virtio's common, notify, ISR and device regions, all
+%%   0 for an absent one (docs/design-virtio-pci.md, "Regions"). Its spec names it by its
+%%   place, not a PATH, and holds a window for each placed BAR, by index, and its present
+%%   regions, by name.
 %%
 %% A domain that holds a framebuffer finds a fourth form, `-erx_record framebuffer WINDOW_H OFFSET
 %% SIZE WIDTH HEIGHT STRIDE FORMAT`, read by framebuffers/0 (docs/design-device-tree.md,
@@ -78,7 +81,9 @@
                   lines := [non_neg_integer() | {shared, non_neg_integer()}], clock := non_neg_integer(),
                   index := non_neg_integer(), power => {pos_integer(), pos_integer()}}
               | #{peripheral := atom(), place := {non_neg_integer(), byte(), 0..31, 0..7},
-                  window := {object, non_neg_integer(), non_neg_integer(), pos_integer()},
+                  windows := #{0..5 => {object, non_neg_integer(), non_neg_integer(), pos_integer()}},
+                  regions := #{erx_abi_enums:pcie_virtio_cfg() =>
+                                   {byte(), non_neg_integer(), pos_integer(), non_neg_integer()}},
                   lines := [{object, non_neg_integer()} | {shared, {object, non_neg_integer()}}],
                   memory => {object, non_neg_integer(), pos_integer()}, coherent := boolean(),
                   msix => #{address := non_neg_integer(), data := non_neg_integer(), bar := 0..5,
@@ -337,13 +342,15 @@ spec(_Peripheral, {"device", _}) ->
 %% A given PCIe function's record (docs/design-pcie.md, "The catalogue and gives"), written by
 %% erx_boot_function_words. Its words are checked in order, each step's refusal naming what
 %% failed: the numbers within their fields, the line mark, the coherence, the route, the six
-%% BARs and, for an MSI-X route, its table. `place` is what the device service's `pci` facet
-%% names the function by; the window is its first placed BAR's, BAR 0 for every function
-%% erXos drives; and `msix`, present only for an MSI-X route, is the route's message and its
-%% table's BAR, offset and entries, the table checked to lie inside the window's BAR, for
-%% the device NIF to write the table from after the driver's reset (docs/design-pcie.md).
+%% BARs, virtio's four regions and, for an MSI-X route, its table. `place` is what the device
+%% service's `pci` facet names the function by; `windows` holds each placed BAR's window by
+%% its index; `regions` each present virtio region by its pcie_virtio_cfg name
+%% (docs/design-virtio-pci.md, "Regions"), none for a function that is no virtio device; and
+%% `msix`, present only for an MSI-X route, is the route's message and its table's BAR,
+%% offset and entries, the table checked to lie inside a placed BAR, for the device NIF to
+%% write the table from after the driver's reset (docs/design-pcie.md).
 spec(Peripheral, {"function", [Bridge, Bus, Device, Function, Line, Mark, Memory, MemorySize, Coherent, Route,
-                               Address, Data, TableBar, TableOffset, TableSize | Rest]}) when length(Rest) >= 18 ->
+                               Address, Data, TableBar, TableOffset, TableSize | Rest]}) when length(Rest) >= 34 ->
     maybe
         {ok, [BridgeN, BusN, DeviceN, FunctionN, LineH, MemoryH, Bytes, AddressN, DataN, TableBarN, TableOffsetN,
               Entries]} ?=
@@ -357,14 +364,15 @@ spec(Peripheral, {"function", [Bridge, Bus, Device, Function, Line, Mark, Memory
         {ok, Lines} ?= function_lines(Sharing, LineH),
         {ok, Co} ?= need(coherent(Coherent), "a function record's coherence is neither 0 nor 1"),
         {ok, R} ?= need(route(Route), "a function record's route is not none, msi, msix or intx"),
-        {ok, Bar, Window} ?= function_window(lists:sublist(Rest, 18)),
-        Spec = with_memory(#{peripheral => Peripheral, place => {BridgeN, BusN, DeviceN, FunctionN}, window => Window,
-                             lines => Lines, coherent => Co}, MemoryH, Bytes),
-        with_msix(Spec, R, Bar, Window, #{address => AddressN, data => DataN, bar => TableBarN, offset => TableOffsetN,
-                                          entries => Entries})
+        {ok, Windows} ?= function_windows(lists:sublist(Rest, 18)),
+        {ok, Regions} ?= function_regions(lists:sublist(Rest, 19, 16), Windows),
+        Spec = with_memory(#{peripheral => Peripheral, place => {BridgeN, BusN, DeviceN, FunctionN},
+                             windows => Windows, regions => Regions, lines => Lines, coherent => Co}, MemoryH, Bytes),
+        with_msix(Spec, R, Windows, #{address => AddressN, data => DataN, bar => TableBarN, offset => TableOffsetN,
+                                      entries => Entries})
     end;
 spec(_Peripheral, {"function", _}) ->
-    bad("a function record has fewer than its place, a line mark, a route and six BARs").
+    bad("a function record has fewer than its place, a line mark, a route, six BARs and four regions").
 
 route("none") -> {ok, none};
 route("msi") -> {ok, msi};
@@ -377,12 +385,12 @@ route(_Word) -> error.
 function_lines(shared, ?ERX_CAP_NULL) -> bad("a function record marks no line shared");
 function_lines(Sharing, Line) -> {ok, given_lines(Sharing, Line)}.
 
-%% The first placed BAR's index and its window over its hardware size, 2 to its SIZE_LOG2,
+%% Each placed BAR's window over its hardware size, 2 to its SIZE_LOG2, by the BAR's index,
 %% from the six BARs' WINDOW_H OFFSET SIZE_LOG2 words, a BAR not placed with the null handle.
 %% Every word must be a number and every placed BAR's size one a placed memory BAR has, at
-%% least the 16 bytes a memory BAR decodes and at most pcie_bar_size_log2_max, or the record
-%% is refused, so no later BAR's window stands in for one the writer got wrong.
-function_window(Words) ->
+%% least the 16 bytes a memory BAR decodes and at most pcie_bar_size_log2_max, and at least
+%% one BAR must be placed, or the record is refused.
+function_windows(Words) ->
     case numbers(Words) of
         error ->
             bad("a function record's BAR handle, offset or size is not a decimal number of 64 bits");
@@ -395,25 +403,64 @@ function_window(Words) ->
                         ++ integer_to_list(?ERX_PCIE_BAR_SIZE_LOG2_MAX));
                 {[], true} ->
                     bad("a function record places no memory BAR");
-                {[{Bar, W, O, S} | _], true} ->
-                    {ok, Bar, {object, W, O, 1 bsl S}}
+                {_, true} ->
+                    {ok, maps:from_list([{Bar, {object, W, O, 1 bsl S}} || {Bar, W, O, S} <- Placed])}
             end
     end.
 
 triples([W, O, S | Rest]) -> [{W, O, S} | triples(Rest)];
 triples([]) -> [].
 
-%% An MSI-X route's table lies inside the window's BAR: that BAR, at least one entry and at
-%% most the count a table's size field spells, its pcie_msix_entry_size-byte entries ending
-%% within the BAR. Any other route carries no table.
-with_msix(Spec, msix, Bar, {object, _, _, Size}, #{bar := Bar, offset := Offset, entries := Entries} = Table)
-  when Entries >= 1, Entries =< ?ERX_PCIE_MSIX_CONTROL_TABLE_SIZE + 1,
-       Offset + Entries * ?ERX_PCIE_MSIX_ENTRY_SIZE =< Size ->
-    {ok, Spec#{msix => Table}};
-with_msix(_Spec, msix, _Bar, _Window, _Table) ->
-    bad("a function record's MSI-X table is not 1 to " ++ integer_to_list(?ERX_PCIE_MSIX_CONTROL_TABLE_SIZE + 1)
-        ++ " entries inside its window's BAR");
-with_msix(Spec, _Route, _Bar, _Window, _Table) ->
+%% Virtio's four regions, each BAR OFFSET LENGTH STRIDE, in pcie_virtio_cfg's order, as the
+%% PCIe domain decoded them and its intake checked them (docs/design-virtio-pci.md,
+%% "Regions"): a region of length 0 is absent and written all zero; a present one lies in a
+%% BAR the record places, and only notify has a stride. Any other refuses the record, naming
+%% the region.
+function_regions(Words, Windows) ->
+    Names = [Name || {Name, _} <- lists:keysort(2, ?ERX_PCIE_VIRTIO_CFG_MEMBERS)],
+    regions(lists:zip(Names, quads(Words)), Windows, #{}).
+
+regions([], _Windows, Regions) ->
+    {ok, Regions};
+regions([{Name, Words} | Rest], Windows, Regions) ->
+    maybe
+        {ok, [Bar, Offset, Length, Stride]} ?=
+            need(all([number(Word, Bits) || {Word, Bits} <- lists:zip(Words, [8, 32, 32, 32])]),
+                 region_text(Name, "is not a BAR of 8 bits and an offset, length and stride of 32")),
+        {ok, Kept} ?= region(Name, {Bar, Offset, Length, Stride}, Windows, Regions),
+        regions(Rest, Windows, Kept)
+    end.
+
+region(_Name, {0, 0, 0, 0}, _Windows, Regions) ->
+    {ok, Regions};
+region(Name, {_Bar, _Offset, 0, _Stride}, _Windows, _Regions) ->
+    bad(region_text(Name, "is absent but not all zero"));
+region(Name, {Bar, _Offset, _Length, _Stride}, Windows, _Regions) when not is_map_key(Bar, Windows) ->
+    bad(region_text(Name, "lies in a BAR the record does not place"));
+region(Name, {_Bar, _Offset, _Length, Stride}, _Windows, _Regions) when Stride =/= 0, Name =/= notify ->
+    bad(region_text(Name, "has a stride, which only notify has"));
+region(Name, Region, _Windows, Regions) ->
+    {ok, Regions#{Name => Region}}.
+
+region_text(Name, What) ->
+    "a function record's " ++ atom_to_list(Name) ++ " region " ++ What.
+
+quads([A, B, C, D | Rest]) -> [[A, B, C, D] | quads(Rest)];
+quads([]) -> [].
+
+%% An MSI-X route's table lies inside a BAR the record places: at least one entry and at most
+%% the count a table's size field spells, its pcie_msix_entry_size-byte entries ending within
+%% that BAR. Any other route carries no table.
+with_msix(Spec, msix, Windows, #{bar := Bar, offset := Offset, entries := Entries} = Table) ->
+    case Windows of
+        #{Bar := {object, _, _, Size}} when Entries >= 1, Entries =< ?ERX_PCIE_MSIX_CONTROL_TABLE_SIZE + 1,
+                                            Offset + Entries * ?ERX_PCIE_MSIX_ENTRY_SIZE =< Size ->
+            {ok, Spec#{msix => Table}};
+        _ ->
+            bad("a function record's MSI-X table is not 1 to " ++ integer_to_list(?ERX_PCIE_MSIX_CONTROL_TABLE_SIZE + 1)
+                ++ " entries inside a BAR it places")
+    end;
+with_msix(Spec, _Route, _Windows, _Table) ->
     {ok, Spec}.
 
 %% A device record's PATH as erx_boot_device_path_valid admits it: `/` and the characters a

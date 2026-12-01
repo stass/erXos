@@ -259,6 +259,17 @@ class BootManifestTest < Minitest::Test
                             "words-erx_record given net virtio_net /virtio_mmio@a002e00 11 3584 512 12 direct 13 262144 0 0 0 11 exact 1 short 0\n"
   end
 
+  # A given PCIe function's record carries, after its six BARs, virtio's four regions as
+  # BAR OFFSET LENGTH STRIDE, common, notify, ISR and device (docs/design-virtio-pci.md,
+  # "Regions"), and needs no more room than ERX_BOOT_FUNCTION_WORDS_MAX gives it.
+  def test_a_function_record_carries_its_bars_then_its_virtio_regions
+    output, status = Open3.capture2e(@driver, 'function', stdin_data: '')
+    assert status.success?, output
+    assert_equal 'words-erx_record function block virtio_pci_blk 7 0 3 0 12 direct 13 65536 0 msix 134742080 81 1 0 3 ' \
+                 '0 0 0 11 0 12 0 0 0 0 0 0 14 0 14 0 0 0 ' \
+                 "4 0 4096 0 4 12288 4096 4 4 4096 4096 0 4 8192 4096 0 exact 1 short 0\n", output
+  end
+
   # A given device's window object covers whole pages from the one that holds its first
   # register through the one that holds its last, and registers that are empty, wrap, or end
   # in the last page of the address space are refused rather than given a window of 0 bytes.

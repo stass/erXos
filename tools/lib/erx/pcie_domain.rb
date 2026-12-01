@@ -125,10 +125,10 @@ module Erx
       "PcAsk=fun(PcF)->try erpc:call(#{HOLDER_NODE},PcF,10000) catch PcC:PcR->{PcC,PcR} end end",
       # The hold case: the holder's usb function records (docs/design-pcie.md, "The catalogue
       # and gives") as erx_device_record:find/2 reads them, for each peripheral a usb function
-      # record names, each its role, peripheral and window's size, its first placed BAR's
+      # record names, each its role, peripheral and BAR 0's window size, that BAR's
       # hardware size; a refusal is printed as it is, so check_hold names it.
       'io:format("~0kp~n",[{pcie_hold,PcAsk(fun()->lists:append([case erx_device_record:find(usb,PcPe) of ' \
-      '{ok,PcSs}->[{"usb",atom_to_list(PcPe),PcSz}||#{window:={object,_,_,PcSz}}<-PcSs];PcE->[PcE] end||' \
+      '{ok,PcSs}->[{"usb",atom_to_list(PcPe),PcSz}||#{windows:=#{0:={object,_,_,PcSz}}}<-PcSs];PcE->[PcE] end||' \
       'PcPe<-lists:usort([list_to_atom(PcP)||["function","usb",PcP|_]<-erx_device_record:records()])]) end)}])',
       # The catalogue's records, and whether each bridge's report was answered.
       'PcCats=case erx_domain_lib:pci_bridges() of {ok,PcCs}->PcCs;PcCe->[PcCe] end',

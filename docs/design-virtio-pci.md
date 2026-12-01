@@ -158,11 +158,12 @@ report, and the design does not depend on any of it.
   virtio's initialization in one sequence over them
   (`split_ring_negotiate`, `:2125-2159`), which `erx_device_negotiate`
   chooses by the record's peripheral (`:2733-2745`).
-* **A record has one window.** `ERX_DEVICE_WINDOWS_MAX` is 1
-  (`erx_device.c:35`); a PCIe function's spec takes its window from its
-  first placed BAR, "BAR 0 for every function erXos drives", and its
-  MSI-X table must lie in that BAR
-  (`erlang/apps/erx/src/erx_device_record.erl:330-337`).
+* **The NIF maps one window.** `ERX_DEVICE_WINDOWS_MAX` is 1
+  (`erx_device.c:36`); a PCIe function's spec carries a window for
+  each placed BAR and its regions (`erx_device_record.erl`), of which
+  the open maps the first placed BAR's alone and refuses an MSI-X
+  table in any other (`decode_windows`, `decode_msix`,
+  `erx_device_nif.c`).
 * **Clusters already move.** xHCI's operational, runtime and doorbell
   clusters sit where the controller's registers say, resolved once at
   open by a pure machine (`erx_device_resolve_begin`, `resolve_layout`,

@@ -81,8 +81,11 @@ functions_round(Arguments) ->
 %% decimal within its field, the place's device and function within pcie_device_max and
 %% pcie_function_max, a known mark, coherence and route, and a null line never marked
 %% shared. At least one BAR is placed, every placed BAR's SIZE_LOG2 is 4 to
-%% pcie_bar_size_log2_max, and the first is the window; an MSI-X route's table is in that
-%% BAR, of 1 to 2048 entries of 16 bytes ending inside it.
+%% pcie_bar_size_log2_max, and each has its window; an MSI-X route's table is in a placed
+%% BAR, of 1 to 2048 entries of 16 bytes ending inside it. Then four regions, common,
+%% notify, ISR and device, of a BAR of 8 bits and an offset, length and stride of 32: all
+%% zero for an absent one, else of a nonzero length, in a placed BAR, and with no stride
+%% unless notify.
 function_reference(Arguments) ->
     Specs = [function_spec(Words) || ["function", "usb", "xhci" | Words] <- Arguments],
     case lists:all(fun is_map/1, Specs) of
@@ -91,12 +94,14 @@ function_reference(Arguments) ->
     end.
 
 function_spec([Bridge, Bus, Device, Function, Line, Mark, Memory, Bytes, Coherent, Route, Address, Data, TableBar,
-               TableOffset, Entries | Rest]) when length(Rest) >= 18 ->
+               TableOffset, Entries | Rest]) when length(Rest) >= 34 ->
     Numbers = [decimal(Word, Max) || {Word, Max} <- [{Bridge, ?U32}, {Bus, 255}, {Device, ?ERX_PCIE_DEVICE_MAX},
                                                     {Function, ?ERX_PCIE_FUNCTION_MAX}, {Line, ?U64},
                                                     {Memory, ?U64}, {Bytes, ?U64}, {Address, ?U64}, {Data, ?U32},
                                                     {TableBar, 255}, {TableOffset, ?U32}, {Entries, 16#ffff}]]
-        ++ [decimal(Word, ?U64) || Word <- lists:sublist(Rest, 18)],
+        ++ [decimal(Word, ?U64) || Word <- lists:sublist(Rest, 18)]
+        ++ [decimal(Word, Max) || {Word, Max} <- lists:zip(lists:sublist(Rest, 19, 16),
+                                                           lists:append(lists:duplicate(4, [255, ?U32, ?U32, ?U32])))],
     Known = lists:member(Mark, ["direct", "shared"]) andalso lists:member(Coherent, ["0", "1"])
         andalso lists:member(Route, ["none", "msi", "msix", "intx"]),
     case lists:all(fun is_integer/1, Numbers) andalso Known of
@@ -106,14 +111,21 @@ function_spec([Bridge, Bus, Device, Function, Line, Mark, Memory, Bytes, Coheren
 function_spec(_Words) ->
     bad.
 
-function_map([B, Bu, D, F, L, M, Bytes, A, Da, TableBar, TableOffset, Entries | BarWords], Mark, Coherent, Route) ->
+function_map([B, Bu, D, F, L, M, Bytes, A, Da, TableBar, TableOffset, Entries | Words], Mark, Coherent, Route) ->
+    {BarWords, RegionWords} = lists:split(18, Words),
     Placed = [{Bar, W, O, S} || {Bar, [W, O, S]} <- lists:zip(lists:seq(0, 5), threes(BarWords)), W =/= ?ERX_CAP_NULL],
     Sized = lists:all(fun({_, _, _, S}) -> S >= 4 andalso S =< ?ERX_PCIE_BAR_SIZE_LOG2_MAX end, Placed),
+    Windows = maps:from_list([{Bar, {object, W, O, 1 bsl S}} || {Bar, W, O, S} <- Placed]),
+    Regions = function_regions([common, notify, isr, device], RegionWords, Windows, #{}),
     case Placed of
-        [{Bar, W, O, S} | _] when Sized, not (L =:= ?ERX_CAP_NULL andalso Mark =:= "shared") ->
-            Table = TableBar =:= Bar andalso Entries >= 1 andalso Entries =< 2048
-                andalso TableOffset + 16 * Entries =< 1 bsl S,
-            Spec = #{peripheral => xhci, place => {B, Bu, D, F}, window => {object, W, O, 1 bsl S},
+        [_ | _] when Sized, is_map(Regions), not (L =:= ?ERX_CAP_NULL andalso Mark =:= "shared") ->
+            Table = case Windows of
+                        #{TableBar := {object, _, _, Size}} ->
+                            Entries >= 1 andalso Entries =< 2048 andalso TableOffset + 16 * Entries =< Size;
+                        #{} ->
+                            false
+                    end,
+            Spec = #{peripheral => xhci, place => {B, Bu, D, F}, windows => Windows, regions => Regions,
                      lines => [marked({object, L}, Mark) || L =/= ?ERX_CAP_NULL], coherent => Coherent =:= "1"},
             WithMemory = case Bytes of
                              0 -> Spec;
@@ -132,6 +144,19 @@ function_map([B, Bu, D, F, L, M, Bytes, A, Da, TableBar, TableOffset, Entries | 
 
 threes([A, B, C | Rest]) -> [[A, B, C] | threes(Rest)];
 threes([]) -> [].
+
+%% The present regions by name, or bad.
+function_regions([], [], _Windows, Regions) ->
+    Regions;
+function_regions([Name | Names], [Bar, Offset, Length, Stride | Rest], Windows, Regions) ->
+    if
+        {Bar, Offset, Length, Stride} =:= {0, 0, 0, 0} ->
+            function_regions(Names, Rest, Windows, Regions);
+        Length =:= 0; not is_map_key(Bar, Windows); Stride =/= 0 andalso Name =/= notify ->
+            bad;
+        true ->
+            function_regions(Names, Rest, Windows, Regions#{Name => {Bar, Offset, Length, Stride}})
+    end.
 
 framebuffers_round(Arguments) ->
     Said = erx_device_record:framebuffers(Arguments),
@@ -424,7 +449,9 @@ system_image_entry() ->
 %% with a leading zero, a null line marked shared, a route the writer never spells, the
 %% first placed BAR not BAR 0, a placed BAR under 16 bytes or over 2 to
 %% pcie_bar_size_log2_max, or none placed, an MSI-X table in another BAR, of no entries or
-%% 2049, or ending a byte past its BAR; some records too short, some run on into other words.
+%% 2049, or ending a byte past its BAR, and regions present or absent, at their bounds, or in a
+%% BAR not placed, absent but not all zero, with a stride off notify, or of a word too wide;
+%% some records too short, some run on into other words.
 function_entry(Words) ->
     Pick = fun(List) -> lists:nth(rand:uniform(length(List)), List) end,
     Often = fun(Good, Bad) -> case rand:uniform(12) of 1 -> Pick(Bad); _ -> Good end end,
@@ -438,6 +465,14 @@ function_entry(Words) ->
              (At) when First =:= none; At < First -> [Null, Pick(["0", "4096"]), Pick(["0", "14", "40"])];
              (_At) -> Pick([[Null, "0", "0"], ["12", "0", Often(Pick(["12", "20"]), ["3", "32", "x"])]])
           end,
+    InBar = integer_to_list(case First of none -> 0; _ -> First end),
+    Region = fun(Name) ->
+                     Often(Pick([["0", "0", "0", "0"],
+                                 [InBar, Pick(["0", "4096", "4294967295"]), Pick(["2", "4096", "4294967295"]),
+                                  case Name of notify -> Pick(["0", "4", "4294967295"]); _ -> "0" end]]),
+                           [[Pick(["2", "6", "255"]), "0", "16", "0"], [InBar, "0", "0", "0"], [InBar, "0", "16", "4"],
+                            ["256", "0", "16", "0"], [InBar, "4294967296", "16", "0"], [InBar, "0", "16", "x"]])
+             end,
     Record = ["function", "usb", "xhci", Often(Pick(["0", "4294967295"]), [number()]),
               Often(Pick(["0", "255"]), ["256", "0255"]),
               Often(Pick(["0", "31"]), ["32", "031"]), Often(Pick(["0", "7"]), ["8"]), Pick(["9", Null]),
@@ -445,7 +480,7 @@ function_entry(Words) ->
               Often(Pick(["0", "1"]), ["2", ""]), Often(Pick(["none", "msi", "msix", "msix", "intx"]), ["MSIX", ""]),
               number(), Often(Pick(["17", "4294967295"]), [number()]), integer_to_list(Table), integer_to_list(Offset),
               integer_to_list(Entries)
-              | lists:append([Bar(At) || At <- lists:seq(0, 5)])],
+              | lists:append([Bar(At) || At <- lists:seq(0, 5)]) ++ lists:append([Region(Name) || Name <- [common, notify, isr, device]])],
     case rand:uniform(8) of
         1 -> lists:sublist(Record, rand:uniform(length(Record)) - 1);
         2 -> Record ++ Words;

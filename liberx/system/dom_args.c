@@ -55,7 +55,8 @@ erx_dom_give_message(const erx_dom_give_made_t *give, const erx_dom_unit_device_
  * route, an MSI-X route's message and table, and each placed BAR's window
  * and offset there, the give's WINDOW step whose run holds the BAR's span,
  * which the plan check proved is one of them; the BARs' spans are the
- * device's ranges, in BAR order (erx/dom.h).
+ * device's ranges, in BAR order (erx/dom.h); and its virtio regions as the
+ * report has them, which the intake checked (docs/design-virtio-pci.md).
  */
 static size_t
 args_function_words(const args_t *args, uint32_t at, uint32_t d, char *words, size_t capacity)
@@ -76,7 +77,8 @@ args_function_words(const args_t *args, uint32_t at, uint32_t d, char *words, si
 	    .coherent = erx_boot_coherent(entry->asked ? &entry->facts : NULL, entry->memory), .route = device->route,
 	    .message = msix ? erx_dom_give_message(&args->gives[at], device) : (erx_msi_message_t){ 0 },
 	    .table_bar = msix ? record->msix_table_bar : 0, .table_offset = msix ? record->msix_table_offset : 0,
-	    .table_size = msix ? record->msix_table_size : 0 };
+	    .table_size = msix ? record->msix_table_size : 0, .virtio_common = record->virtio_common,
+	    .virtio_notify = record->virtio_notify, .virtio_isr = record->virtio_isr, .virtio_device = record->virtio_device };
 	uint32_t range = 0;
 
 	for (uint32_t bar = 0; bar < sizeof(function.bars) / sizeof(function.bars[0]); bar++) {

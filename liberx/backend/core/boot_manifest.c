@@ -731,6 +731,8 @@ route_word(uint8_t route)
 size_t
 erx_boot_function_words(const erx_boot_function_t *function, char *words, size_t capacity)
 {
+	const erx_pcie_region_t *const regions[] = { &function->virtio_common, &function->virtio_notify,
+	    &function->virtio_isr, &function->virtio_device };
 	size_t used = 0;
 	bool fits = word_put(words, capacity, &used, ERX_BOOT_RECORD_FLAG) && word_put(words, capacity, &used, "function") &&
 	    word_put(words, capacity, &used, function->role) && word_put(words, capacity, &used, function->peripheral) &&
@@ -752,6 +754,11 @@ erx_boot_function_words(const erx_boot_function_t *function, char *words, size_t
 		fits = number_put(words, capacity, &used, function->bars[at].window) &&
 		    number_put(words, capacity, &used, function->bars[at].offset) &&
 		    number_put(words, capacity, &used, function->bars[at].size_log2);
+	for (size_t at = 0; fits && at < sizeof(regions) / sizeof(regions[0]); at++)
+		fits = number_put(words, capacity, &used, regions[at]->bar) &&
+		    number_put(words, capacity, &used, regions[at]->offset) &&
+		    number_put(words, capacity, &used, regions[at]->length) &&
+		    number_put(words, capacity, &used, regions[at]->stride);
 	return (fits ? used : 0);
 }
 

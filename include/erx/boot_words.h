@@ -55,13 +55,14 @@
 
 /*
  * -erx_record function ROLE PERIPHERAL BRIDGE BUS DEVICE FUNCTION LINE_H MARK MEM_H MEM_SIZE COHERENT ROUTE
- * ADDRESS DATA TABLE_BAR TABLE_OFFSET TABLE_SIZE then WINDOW_H OFFSET SIZE_LOG2 for each of the six BARs, per
- * PCIe function given to a holder (docs/design-pcie.md, "The catalogue and gives"): ROUTE is a name of
+ * ADDRESS DATA TABLE_BAR TABLE_OFFSET TABLE_SIZE then WINDOW_H OFFSET SIZE_LOG2 for each of the six BARs and
+ * BAR OFFSET LENGTH STRIDE for each of virtio's four regions, per PCIe function given to a holder
+ * (docs/design-pcie.md, "The catalogue and gives"; docs/design-virtio-pci.md, "Regions"): ROUTE is a name of
  * ERX_BOOT_ROUTE_WORD_MAX bytes, COHERENT one digit, every other number a u64.
  */
 #define ERX_BOOT_ROUTE_WORD_MAX		5u
 #define ERX_BOOT_FUNCTION_WORDS_MAX	(sizeof(ERX_BOOT_RECORD_FLAG) + sizeof("function") + \
-	2u * ERX_BOOT_NAME_WORD_MAX + 30u * ERX_BOOT_NUMBER_WORD_MAX + sizeof("1") + ERX_BOOT_MARK_WORD_MAX + \
+	2u * ERX_BOOT_NAME_WORD_MAX + 46u * ERX_BOOT_NUMBER_WORD_MAX + sizeof("1") + ERX_BOOT_MARK_WORD_MAX + \
 	ERX_BOOT_ROUTE_WORD_MAX)
 
 /*

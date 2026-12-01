@@ -190,22 +190,46 @@ map_uint(ErlNifEnv *env, ERL_NIF_TERM map, const char *name, uint64_t max, uint6
 }
 
 /*
- * A given PCIe function's `msix => #{address, data, bar, offset, entries}`, its MSI-X route as
- * erx_device_record reads it, which no other form has. The reader refuses a table outside the
- * window's BAR, so the window is the table's BAR and `bar` is not read here. A table of no
- * entries is refused: erx_device.c takes 0 entries for no MSI-X route at all.
+ * A PCIe function's `windows => #{Bar => window()}`, a window for each BAR its record places
+ * (erx_device_record). The open maps the first placed BAR's, where a peripheral's fixed
+ * registers lie (docs/design-virtio-pci.md, "Placing the clusters"), and answers its index in
+ * *bar; a map with no BAR, or whose first is no given window, is refused.
  */
 static bool
-decode_msix(ErlNifEnv *env, ERL_NIF_TERM map, erx_device_spec_t *spec)
+decode_windows(ErlNifEnv *env, ERL_NIF_TERM windows, erx_device_spec_t *spec, uint64_t *bar)
 {
 	ERL_NIF_TERM value;
-	uint64_t data, entries;
+
+	if (!enif_is_map(env, windows))
+		return (false);
+	for (unsigned index = 0; index < ERX_PCIE_NORMAL_BARS; index++) {
+		if (enif_get_map_value(env, windows, enif_make_uint(env, index), &value)) {
+			*bar = index;
+			return (decode_window(env, value, spec) && spec->form == ERX_DEVICE_FORM_GIVEN);
+		}
+	}
+	return (false);
+}
+
+/*
+ * A given PCIe function's `msix => #{address, data, bar, offset, entries}`, its MSI-X route as
+ * erx_device_record reads it, which no other form has. The reader holds the table to a BAR
+ * its record places; the open maps one window, the first placed BAR's, `bar`, so a table in
+ * any other BAR is refused, as is any table of a spec of one `window` (bar UINT64_MAX). A
+ * table of no entries is refused: erx_device.c takes 0 entries for no MSI-X route at all.
+ */
+static bool
+decode_msix(ErlNifEnv *env, ERL_NIF_TERM map, erx_device_spec_t *spec, uint64_t bar)
+{
+	ERL_NIF_TERM value;
+	uint64_t data, entries, table_bar;
 
 	if (!enif_get_map_value(env, map, enif_make_atom(env, "msix"), &value))
 		return (true);
 	if (spec->form != ERX_DEVICE_FORM_GIVEN || !enif_is_map(env, value) ||
 	    !map_uint(env, value, "address", UINT64_MAX, &spec->msix.address) ||
 	    !map_uint(env, value, "data", UINT32_MAX, &data) ||
+	    !map_uint(env, value, "bar", UINT8_MAX, &table_bar) || table_bar != bar ||
 	    !map_uint(env, value, "offset", UINT32_MAX, &spec->msix.offset) ||
 	    !map_uint(env, value, "entries", UINT32_MAX, &entries) || entries == 0)
 		return (false);
@@ -216,14 +240,15 @@ decode_msix(ErlNifEnv *env, ERL_NIF_TERM map, erx_device_spec_t *spec)
 
 /*
  * #{peripheral := atom(), window := window(), lines := [line() | {shared, line()}], memory => memory(),
- * coherent => boolean(), msix => msix()}. A device the spec does not mark coherent is taken as not
- * coherent.
+ * coherent => boolean()}, or a PCIe function's, with `windows` in place of `window` and its
+ * `msix => msix()`. A device the spec does not mark coherent is taken as not coherent.
  */
 static bool
 decode_spec(ErlNifEnv *env, ERL_NIF_TERM term, char *peripheral, erx_device_spec_t *spec)
 {
 	ERL_NIF_TERM value, list, head;
 	unsigned length;
+	uint64_t bar = UINT64_MAX;
 
 	if (!enif_get_map_value(env, term, enif_make_atom(env, "peripheral"), &value))
 		return (false);
@@ -233,8 +258,13 @@ decode_spec(ErlNifEnv *env, ERL_NIF_TERM term, char *peripheral, erx_device_spec
 		return (false);
 	spec->peripheral = peripheral;
 	spec->peripheral_length = (size_t)written - 1;
-	if (!enif_get_map_value(env, term, enif_make_atom(env, "window"), &value) || !decode_window(env, value, spec))
+	if (enif_get_map_value(env, term, enif_make_atom(env, "window"), &value)) {
+		if (!decode_window(env, value, spec))
+			return (false);
+	} else if (!enif_get_map_value(env, term, enif_make_atom(env, "windows"), &value) ||
+	    !decode_windows(env, value, spec, &bar)) {
 		return (false);
+	}
 	if (!enif_get_map_value(env, term, enif_make_atom(env, "lines"), &list) ||
 	    !enif_get_list_length(env, list, &length) || length > ERX_DEVICE_LINES_MAX)
 		return (false);
@@ -248,7 +278,7 @@ decode_spec(ErlNifEnv *env, ERL_NIF_TERM term, char *peripheral, erx_device_spec
 		if (!spec->coherent && !enif_is_identical(value, enif_make_atom(env, "false")))
 			return (false);
 	}
-	return (decode_memory(env, term, spec) && decode_msix(env, term, spec));
+	return (decode_memory(env, term, spec) && decode_msix(env, term, spec, bar));
 }
 
 /* A place of an overlap: {fixed, First, End}, {Cluster, Instance, First, End} or {msix_table, First, End}. */

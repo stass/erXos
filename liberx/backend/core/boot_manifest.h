@@ -217,7 +217,9 @@ typedef struct erx_boot_given {
  * (ERX_PCIE_ROUTE_*), and for an MSI-X route the message its object's creation returned
  * and its table's BAR, offset and entries, zero for every other route; and each BAR, in
  * register order, by the window over its span and its offset there, ERX_CAP_NULL and 0
- * for a BAR not placed, and its hardware size as a power of two.
+ * for a BAR not placed, and its hardware size as a power of two; then virtio's four regions as the
+ * PCIe domain decoded them, all zero for a function that is no virtio device
+ * (docs/design-virtio-pci.md, "Regions").
  */
 typedef struct erx_boot_function {
 	const char	*role;
@@ -239,6 +241,7 @@ typedef struct erx_boot_function {
 		uint64_t	offset;
 		uint8_t		size_log2;
 	} bars[sizeof(((erx_pcie_function_t *)NULL)->bars) / sizeof(erx_pcie_bar_t)];
+	erx_pcie_region_t virtio_common, virtio_notify, virtio_isr, virtio_device;
 } erx_boot_function_t;
 
 /*

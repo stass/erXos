@@ -78,8 +78,11 @@
                    | {layout, Why :: tuple(), Read :: #{atom() => non_neg_integer()},
                       Entries :: [{Offset :: non_neg_integer(), Id :: byte()}]}.
 %% A device's record; its other keys are its driver's own (a UART's flow and rate),
-%% which open/1 does not read.
--type spec() :: #{peripheral := atom(), path => binary(), window := window(), lines := [marked_line()],
+%% which open/1 does not read. A PCIe function's has `windows`, a window for each BAR its
+%% record places, by index, in place of `window` (erx_device_record), and open/1 maps the
+%% first placed BAR's.
+-type spec() :: #{peripheral := atom(), path => binary(), window => window(),
+                  windows => #{0..5 => window()}, lines := [marked_line()],
                   memory => {object, Memory :: non_neg_integer(), Bytes :: pos_integer()},
                   clock => Hertz :: non_neg_integer(), coherent => boolean(), _ => _}.
 -opaque queue() :: non_neg_integer().

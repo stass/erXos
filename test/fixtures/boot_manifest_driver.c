@@ -76,6 +76,36 @@ main(int argc, char **argv)
 	FILE *file;
 	size_t length;
 
+	/*
+	 * function: the -erx_record function record erx_boot_function_words writes of a virtio
+	 * block function at 7/0/3/0 with an MSI-X route, its table of three entries at 0 in BAR 1,
+	 * BAR 1 placed in window 11 and BAR 4 in window 14, and its four regions in BAR 4, NULs as
+	 * spaces, then what it returns given exactly its room and one byte less.
+	 */
+	if (argc == 2 && strcmp(argv[1], "function") == 0) {
+		erx_boot_function_t function = { .role = "block", .peripheral = "virtio_pci_blk", .bridge = 7,
+		    .device = 3, .line = LINE_HANDLE, .memory = MEMORY_HANDLE, .memory_size = 65536,
+		    .route = ERX_PCIE_ROUTE_MSIX, .message = { .address = 0x8080040, .data = 81 }, .table_bar = 1,
+		    .table_size = 3, .virtio_common = { .bar = 4, .length = 0x1000 },
+		    .virtio_notify = { .bar = 4, .offset = 0x3000, .length = 0x1000, .stride = 4 },
+		    .virtio_isr = { .bar = 4, .offset = 0x1000, .length = 0x1000 },
+		    .virtio_device = { .bar = 4, .offset = 0x2000, .length = 0x1000 } };
+		char words[ERX_BOOT_FUNCTION_WORDS_MAX];
+
+		for (size_t bar = 0; bar < sizeof(function.bars) / sizeof(function.bars[0]); bar++)
+			function.bars[bar].window = ERX_CAP_NULL;
+		function.bars[1].window = WINDOW_HANDLE;
+		function.bars[1].size_log2 = 12;
+		function.bars[4].window = 14;
+		function.bars[4].size_log2 = 14;
+		length = erx_boot_function_words(&function, words, sizeof(words));
+		printf("words");
+		for (size_t byte = 0; byte < length; byte++)
+			putchar(words[byte] == '\0' ? ' ' : words[byte]);
+		printf("exact %d short %zu\n", length != 0 && erx_boot_function_words(&function, words, length) == length,
+		    length == 0 ? 0 : erx_boot_function_words(&function, words, length - 1));
+		return (0);
+	}
 	if (argc == 4 && strcmp(argv[1], "window") == 0) {
 		const erx_boot_device_t device = { .role = "block", .peripheral = "virtio_mmio", .given = true,
 		    .base = strtoull(argv[2], NULL, 0), .size = strtoull(argv[3], NULL, 0),
