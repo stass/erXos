@@ -11,7 +11,8 @@ require_relative '../fixtures/erlang_build'
 # layout, erx_bt_state_file and erx_bt_store against a scripted backend, compiled from
 # source on stock's emulator (ERX_ERL and ERX_ERLC) with erx_bytes's host stand-in. Then
 # each seeded fault of docs/design-bluetooth.md, "Host tests of the cores", and of the
-# store's own checks, applied to a copy of its module, must fail the case named for it.
+# store's own checks, applied to a copy of its module, must fail the case named for it,
+# which alone is run, not the whole module.
 class ErxBtStoreTest < Minitest::Test
   APPLICATIONS = %w[erx_bt].freeze
   TESTS = %w[test/erlang/erx_bt_store_tests.erl].freeze
@@ -21,6 +22,10 @@ class ErxBtStoreTest < Minitest::Test
   STORE = 'erlang/apps/erx_bt/src/erx_bt_store.erl'
   STATE_FILE = 'erlang/apps/erx_bt/src/erx_bt_state_file.erl'
   PRIVATE_FILE = 'erlang/apps/erx/src/erx_private_file.erl'
+
+  # A catching case that is a fun a generator lists, not a case itself, with the generator that runs it.
+  GENERATED_CASES = %w[forget_all_over_an_unreadable_slot forget_all_over_an_unreadable_file]
+                    .to_h { |name| [name, 'forget_all_over_an_unreadable_newest_test_'] }.freeze
 
   Seed = Data.define(:fault, :module_path, :anchor, :replacement, :catching_case)
 
@@ -258,7 +263,7 @@ class ErxBtStoreTest < Minitest::Test
   ].freeze
 
   def test_store_cases_pass_under_eunit
-    output, status = run_cases({})
+    output, status = run_cases({}, ErlangBuild.eunit_spec(TESTS))
     assert status.success?, output
   end
 
@@ -266,7 +271,8 @@ class ErxBtStoreTest < Minitest::Test
     SEEDS.each do |seed|
       source = File.binread(File.join(ErlangBuild::ROOT, seed.module_path))
       assert_equal 1, source.scan(seed.anchor).size, "seed anchor for #{seed.fault} is not unique"
-      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } })
+      output, status = run_cases({ seed.module_path => source.sub(seed.anchor) { seed.replacement } },
+                                 ErlangBuild.eunit_spec(TESTS, GENERATED_CASES.fetch(seed.catching_case, seed.catching_case)))
       refute status.success?, "#{seed.fault}: the cases passed"
       assert_match(/#{Regexp.escape(seed.catching_case)}[^\n]*?\.\.\.(?:(?!erx_bt_store_tests: ).)*?\*(?:failed|timed out)\*/m,
                    output, seed.fault)
@@ -282,7 +288,8 @@ class ErxBtStoreTest < Minitest::Test
     anchor = '{error, failure(bonds_full)}'
     source = File.binread(File.join(ErlangBuild::ROOT, STORE))
     assert_equal 1, source.scan(anchor).size, 'stray reason anchor is not unique'
-    output, status = run_cases({ STORE => source.sub(anchor) { anchor.sub('bonds_full', 'bonds_ful') } })
+    output, status = run_cases({ STORE => source.sub(anchor) { anchor.sub('bonds_full', 'bonds_ful') } },
+                               ErlangBuild.eunit_spec(TESTS, 'keep_refuses_a_kept_identity_and_a_ninth_bond_test'))
     refute status.success?, 'a stray reason passed'
     assert_match(/keep_refuses_a_kept_identity_and_a_ninth_bond_test[^\n]*\*failed\*(?:(?!erx_bt_store_tests: ).)*?store_down,\s*{shutdown,\s*{raised,\s*error,/m, output)
   end
@@ -291,12 +298,12 @@ class ErxBtStoreTest < Minitest::Test
 
   # The modules, erx_bytes's stand-in and the replaced ones in place of the application's
   # own, then the cases.
-  def run_cases(replaced)
+  def run_cases(replaced, spec)
     stand_ins = HOST_BYTES.transform_values { |path| File.binread(File.join(ErlangBuild::ROOT, path)) }
     Dir.mktmpdir('erx-bt-store-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: stand_ins.merge(replaced))
       ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                                '-eval', ErlangBuild.eunit_eval('[erx_bt_store_tests]'),
+                                '-eval', ErlangBuild.eunit_eval(spec),
                                 chdir: work, stdin_data: '')
     end
   end
