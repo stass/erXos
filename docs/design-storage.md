@@ -2315,16 +2315,23 @@ which owns the partition's layout, its trees and its mount step
 ([design-f2fs.md](design-f2fs.md#the-layout-and-the-mount)). The system release ships
 neither application, so a manifest that leaves the `block` unit with the
 system domain runs no block driver and serves no `/data`.
-`erx_storage_data` starts the volume's holder and one mint for each
-tree its row declares, all permanent under `one_for_all` at intensity 0;
-no start among them waits on the device
-([design-startup.md](design-startup.md#starts-and-devices)). After its
-start the holder asks the block service for the data window, starts one
-volume process on it, `erx_f2fs_volume`, which mounts the volume, then
-the grant that mounts the volume's `data` tree at the storage domain's
-own `/data`, and answers each data tree's mint with the volume, the
-outcome every grant of the tree waits for
-([design-startup.md](design-startup.md#the-pending-root)).
+`erx_storage_data` starts one mint for each tree its row declares and
+then the volume's holder, all permanent under `one_for_all` at
+intensity 0, so the holder and the mints share one life; no start among
+them waits on the device
+([design-startup.md](design-startup.md#starts-and-devices)). The holder
+is the data trees' preparer. After its start it asks the block service
+for the data window, starts one volume process on it,
+`erx_f2fs_volume`, which mounts the volume, then the grant that mounts
+the volume's `data` tree at the storage domain's own `/data`, and sends
+each data tree's mint, which it finds among its supervisor's children
+by its id, the outcome every grant of the tree waits for
+(`erx_fs_mint:outcome/2`,
+[design-startup.md](design-startup.md#the-pending-root)). Only an
+answer that the block service has no data window, or has refused the
+device, makes that outcome `none`; a window ask that fails otherwise,
+its deadline included, is a failed mount, so a slow or silent device
+never makes `/data` absent for a run.
 The volume process runs one request at a time, so a request waits for
 the volume's queue, which each client's grant bounds by its requests in
 flight and its fid pool

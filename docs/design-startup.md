@@ -23,79 +23,62 @@ Decisions every reader needs:
   the answer ([The agent report](#the-agent-report)).
 * **A domain is a grantee from its agent report.** A configured grant
   reaches its grantee once its server is ready, whatever the grantee's
-  own applications are doing, so no start can hold back the grant it
-  waits for.
+  own applications are doing, so no start holds back a grant it waits
+  for from another domain.
 * **No protocol step waits on a device.** A start returns without its
   device; a files mint answers without its mount; a grant exists before
   its root. Every protocol deadline (the boot timeout, the mint core's
   10 s, a facet call's 5 s) then measures messages between processes,
   never a disk or a link.
 * **A request for what is not there yet waits where it is served.**
-  Inside a file tree, a grant whose root is pending holds its frames
-  until the mount answers ([The pending root](#the-pending-root)); across
-  domains, the registry wait holds a process until a configured grant is
-  installed ([design-system.md](design-system.md#waiting-for-a-grant)).
-  The one waiter that must not wait long, the start table's first read of
-  `start.conf`, has its own bound ([The first read of
-  `start.conf`](#the-first-read-of-startconf)).
+  Inside a file tree, a grant whose root is pending admits its frames as
+  every grant does and runs them once the tree's outcome comes
+  ([The pending root](#the-pending-root)); across domains, the registry
+  wait holds a process until a configured grant is installed
+  ([design-system.md](design-system.md#waiting-for-a-grant)).
+* **A wait at use ends at the device's deadline or the caller's.** A file
+  request has no deadline of its own: the block stack's call deadlines
+  bound it from below, and a caller with a shorter deadline leaves
+  without cancelling the mount every caller shares
+  ([Waiting at use](#waiting-at-use)).
 
 ## The problem
 
-A domain's start fused three things that have different owners:
+A domain's start fuses three things that have different owners:
 processes having started, the domain holding its authority, and its
-devices and file systems being usable. Every failure below is one of
-those fusions meeting a device.
+devices and file systems being usable. Each fusion fails against a
+device or a slow party:
 
-1. **Authority arrived after the applications that needed it.** Init
-   reports ready only after the boot script has started every application
+1. **Authority after the applications that need it.** Init reports
+   ready only after the boot script has started every application
    (`otp/erts/preloaded/src/init.erl:1240-1243`), and the domain's
    system-domain facets come in the answer to that report
-   ([design-domains.md](design-domains.md#domain-lifecycle)). So an
-   application could not use, while it started, a facet the manifest had
-   fixed before the domain was built. Device capabilities never met this,
-   because the build installs them, which is why virtio-mmio drivers
-   never did.
-2. **Three domains carry a hand-made second phase around it.** The PCIe,
-   USB and Bluetooth domains each start a mint from the boot script and
-   their real work from an `-eval` that runs after the answer
+   ([design-domains.md](design-domains.md#domain-lifecycle)). An
+   application cannot use, while it starts, a facet the manifest fixed
+   before the domain was built, so the PCIe, USB and Bluetooth domains
+   start their real work from an `-eval` that runs after the answer
    (`config/manifest/development.txt:500`,
    `config/manifest/qemu-virt-development.txt:505`,
-   `config/manifest/raspi4b-development.txt:379`, `:608`), and
-   [design-pcie.md](design-pcie.md#processes) gives "each must be up at a
-   different moment of the boot" as the reason for its two processes.
-3. **The virtio-pci branch added two more idioms.** A driver of a PCIe
-   function needs the domain's `pci` facet in its bring-up, so `erx_pci`
-   waits for it in the registry for a time derived from the block call
-   timeout (`GRANT_WAIT_MS`, 15 s, `erx_pci.erl:29-35` on branch
-   `virtio-pci-6`), and a rule over every child start was written to keep
-   a start from waiting on a device that waits on that grant, because the
-   storage domain's start deadlocked: its data volume's start asked the
-   block service for the window, which waited on the block driver's
-   bring-up, which waited on `pci`, which waited on the answer to the
-   ready report, which waited on the storage domain's start (commit
-   `7a4623d73`).
-4. **A mint answered only after its mount.** `erx_fs_mint` runs its tree's
-   mount before it takes a mint request (`erx_fs_mint.erl:52-57`), and the
-   mint core gives introduction, mint and installation 10 s together, after
-   which the grant is `failed` and nothing retries it until either domain
-   restarts ([design-system.md](design-system.md#facets-a-configured-domain-serves),
-   "One operation per grant" and "Failure"). With the data volume's mount
-   moved after the storage domain's start, a first boot's format on a slow
-   medium could leave `/data` missing for the whole run. On master the same
-   fault is latent: the volume mounts, and on a first boot formats, inside
-   `erx_storage_data`'s start (`erx_storage_data.erl:120-138`), under the
-   boot timeout.
-5. **Init booted on without its facets.** When the answer is late, init
-   logs and goes on after 5 s (`init.erl:1302-1312`), so a slow system
-   domain made a domain run without authority it was granted.
+   `config/manifest/raspi4b-development.txt:379`, `:608`). A driver
+   that needs a facet in its bring-up must otherwise wait for it, and a
+   start that waits on such a driver waits on the domain's own ready
+   report: the boot waits on itself.
+2. **A mint that answers only after its mount.** `erx_fs_mint` runs its
+   tree's mount before it takes a mint request (`erx_fs_mint.erl:52-57`),
+   and the mint core gives introduction, mint and installation 10 s
+   together, after which the grant is `failed` and nothing retries it
+   until either domain restarts
+   ([design-system.md](design-system.md#facets-a-configured-domain-serves),
+   "One operation per grant" and "Failure"). Any mount longer than that,
+   a first boot's format on a slow medium, leaves `/data` missing for
+   the whole run.
+3. **A boot on without authority.** When the answer is late, init logs
+   and goes on after 5 s (`init.erl:1302-1312`), so a slow system domain
+   makes a domain run without authority it was granted.
 
-The two patches proposed on the way, retrying a failed pair and per-row
-mint deadlines, keep the fusion and loosen a contract around it. Neither
-is taken ([Alternatives considered](#alternatives-considered)).
-
-The systems erXos learns from keep these apart, as the two reviews that
-led to this design record them (neither re-read their sources for it, so
-each is unverified here): L4Re's loader hands a program its initial
+The systems erXos learns from keep these apart, as the two reviews
+behind this design record them (neither re-read their sources for it,
+so each is unverified here): L4Re's loader hands a program its initial
 capabilities before the program runs, and a call on a channel blocks
 until its server serves; Genode's parent holds a session request until
 the service is announced; FreeBSD attaches a driver with its resources,
@@ -109,25 +92,20 @@ deadline.
 
 ## What the code does today
 
-* **Master.** A domain's applications start before its ready report and
-  hold no system-domain facet while they start; init waits up to 5 s for
-  the answer and then boots on. The PCIe enumerator, the USB controllers
-  and the Bluetooth stack start from `-eval`. `erx_fs_mint` mounts before
-  answering. The storage domain mounts and formats `/data` in its start,
-  starts a data mint only when the volume is present, and starts no
-  `system` mint without a `system` window; a refused `system` image
-  is served as a `none` tree whose every walk answers `eio`
-  ([design-storage.md](design-storage.md#the-system-tree)).
-* **Branch `virtio-pci-6`** (`7a4623d73`, not landed): drivers bring their
-  device up after their start; `erx_pci` waits for `pci` through the
-  registry wait; the data volume mounts in a holder after the start, a data
-  tree over no volume is served by a grant of `erx_f2fs` that answers `eio`,
-  `login_keys`' holder asks for its window itself and answers `eio`
-  without one, and
-  `design-recovery.md` states "no start waits on a device" as the rule that
-  prevents the deadlock above.
-* **Branch `virtio-pci-7`** (parked): the network links' start does not
-  wait on the device, with its own review findings open.
+A domain's applications start before its ready report and hold no
+system-domain facet while they start; init waits up to 5 s for the
+answer and then boots on. The PCIe enumerator, the USB controllers and
+the Bluetooth stack start from `-eval`. `erx_fs_mint` mounts before
+answering. The storage domain mounts and formats `/data` in its start
+and starts a data mint only when the volume is present; a window ask
+that fails for any reason, its deadline included, starts no data tree
+for the run (`erx_storage_data.erl:120-166`). It starts no `system`
+mint without a `system` window, and a refused `system` image is served
+as a `none` tree whose every walk answers `eio`
+([design-storage.md](design-storage.md#the-system-tree)). The Bluetooth
+store waits for its grant and reads in its `init/1`
+(`erx_bt_store.erl:206-220`), and the window process asks the store in
+its own (`erx_bt_fs.erl:93-96`).
 
 ## The construction
 
@@ -213,50 +191,73 @@ current reachable incarnation of its grantee
 "One operation per grant"). The server must be ready, since its mints are
 named by applications that have started; the grantee need only be
 reachable, since an installation needs only its agent. So a grantee's
-applications may wait in their start for a configured grant without
-deadlocking the boot: the grant arrives whenever its server is ready. The
-facets answer still reaches the grantee before any installation, since the
-domain service sends it before it tells the mint core of the report.
+start may wait for a configured grant from another domain: the grant
+arrives once its server is ready, and the manifest's boot order refuses
+a cycle of configured grants between domains
+([design-system.md](design-system.md)). A start that waits on its own
+domain's readiness is another matter ([Starts and
+devices](#starts-and-devices)). The facets answer still reaches the
+grantee before any installation, since the domain service sends it
+before it tells the mint core of the report.
 
 ### The pending root
 
 A files mint answers a mint request at once, with a grant whose root is
-**pending**: the grant exists, is exported to its grantee and installed in
-the grantee's registry, and takes frames before its tree is mounted.
+**pending**: the grant exists, is exported to its grantee and installed
+in the grantee's registry, and admits frames before its tree is
+mounted.
 
-* **The mint.** `erx_fs_mint:start_link(Service, Tree, Module, Mount)`
-  names itself the service's mint, acknowledges its start, starts the
-  supervisor of its grants and runs `Mount` once, in a process linked to
-  it. `Tree` is the tree's name, which the server knows before the mount
-  as it knows the module that serves it. The mount's **outcome** is
-  `{ok, Args}`, the arguments `Module` serves the tree from, or `none`,
-  the tree having nothing to serve on this boot: no window of its name, or
-  a record or image refused. A mount that fails ends, and its link ends the
-  mint, every grant and the domain, which restarts paced
-  ([design-recovery.md](design-recovery.md#restarts-are-paced)). The mint
-  sends the outcome to every grant it started while the mount ran, which
-  its supervisor lists, and to each later grant as it starts it, so every
-  grant comes by its root the same way, before or after the mount.
+* **The mint.** `erx_fs_mint:start_link(Service, Tree, Module)` names
+  itself the service's mint, acknowledges its start, starts the
+  supervisor of its grants and takes mint requests at once. `Tree` is the
+  tree's name, which the server knows before the mount as it knows the
+  module that serves it. The tree's **outcome** reaches the mint as one
+  message, `erx_fs_mint:outcome(Mint, Outcome)`, from the tree's
+  **preparer**, a process of the mint's own domain that the tree's design
+  names; a bare message comes only from the mint's own domain, since
+  every message from another domain arrives in its envelope. The outcome
+  is `{ok, Args}`, the arguments `Module` serves the tree from, or
+  `none`, the tree having nothing to serve on this boot. The mint sends
+  it to every grant it started before, which its supervisor lists, and
+  to each later grant as it starts it, so every grant comes by its root
+  the same way, before or after the outcome. A second outcome is a defect
+  of the preparer and ends the mint.
+* **The preparer.** `erx_fs_mint:start_link(Service, Tree, Module, Mount)`
+  is the same mint with a preparer of one step: a process linked to the
+  mint runs `Mount` and sends its answer as the outcome, so a `Mount`
+  that fails ends the mint, every grant and the domain, which restarts
+  paced ([design-recovery.md](design-recovery.md#restarts-are-paced)). A
+  preparer that lives on after its outcome, a volume's holder or a
+  window process, is a sibling the mint shares one life with through
+  their supervisors, not through a link the mint keeps: its end ends the
+  domain, and with it the mint and every grant.
 * **The grant.** A grant a mint starts answers its start with its pid and
-  `Tree` before its root is known. Until the outcome comes it takes each
-  frame and holds it, in arrival order, within its `in_flight` bound: a
-  frame past the bound, of any kind, is refused as a request past the
-  bound is, with `emfile`
-  ([design-files.md](design-files.md#bounds)). Held frames are among the
-  requests in flight that `erx_fs:reserve_words/2` already counts, so the
-  heap bound covers them and the grant grows no further than when it
-  serves. Its monitor of the connection it ends with comes first, as for
-  every grant, and the pending wait takes that monitor's `'DOWN'`, which
-  ends the grant.
+  `Tree` before its root is known. Pending changes what the grant runs,
+  never what it admits: every frame passes the one decoding funnel and
+  the one table of live aliases with its bounds, as at a serving grant
+  ([design-files.md](design-files.md#version-and-attach), "A mint's grant
+  runs nothing until its root is admitted"). So a malformed or oversized
+  frame is kept no more than there, a frame on a live alias is dropped
+  and counted, a request past `in_flight` is refused `emfile`, and a
+  flush, a clunk or a `remove` is admitted beside the requests in flight
+  as the bounds say. Each admitted request but a flush is then held, in
+  arrival order, as a request waiting for an event of which nothing has
+  begun, the event being its root; so a flush of a held request cancels
+  it, answered `{error, eintr}`, by the rule every waiting request
+  follows ([design-files.md](design-files.md#flush)). Admission comes
+  before retention, so every held request is one the heap reserve
+  (`erx_fs:reserve_words/2`) already counts at the frame size the funnel
+  admits. Its monitor of the connection it ends with comes first, as for
+  every grant, and the connection's `'DOWN'` ends the grant.
 * **Admission.** At `{ok, Args}` the grant starts its tree's state from
   `Args` and admits the root by the one check every grant's root passes:
   the root names `Tree`, the comparison an `attach` makes against the
-  fixed name, and its qid is a directory. Then it takes the held frames,
-  in order, through its one frame path, as if they had just arrived. A
-  root the check refuses ends the grant with one log line in the server's
-  domain, naming the tree, the grantee's domain id and the reason. At
-  `none` the grant ends with no line of its own; the mint logged the
-  outcome once.
+  fixed name, and its qid is a directory. Then it runs its held requests,
+  in order, through the step that runs every request, before it takes
+  another frame. A root the check refuses ends the grant with one log
+  line in the server's domain, naming the tree, the grantee's domain id
+  and the reason. At `none` the grant ends with no line of its own; the
+  mint logged the outcome once.
 
 A grant that ends answers nothing more: each client's request in flight
 answers `eio` through the client's monitor on the grant, as at any
@@ -270,17 +271,15 @@ domain serves, are started over a tree in hand and admit their root at
 their start; one check, at the one moment each kind of grant
 first holds a root.
 
-The storage domain's trees differ only in their mounts and outcomes:
+Every files mint's tree, its preparer and its outcome:
 
-| Tree | Its mount | `none` when |
+| Tree | Its preparer | `none` when |
 | --- | --- | --- |
-| the data volume's trees (`data`, `packages`, `home`, `bt_state`, `ssh_state`) | the volume's holder, after its start, asks the block service for the data window, mounts the volume, formatting it on a first boot, makes each tree's directory the volume lacks, and answers each data mint | the block service names no data window |
-| `system` | the mint asks for the `system` window and mounts the image | no `system` window, the boot value is `unknown`, or the record or image is refused |
-| `login_keys` | the mint asks for the `record_volume` window and starts the tree's holder over it, which reads root's keys only when they are first asked for ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)) | no `record_volume` window |
-
-The Bluetooth domain's `bluetooth` tree and the USB domain's `usb_input`
-tree are mints of the same module, whose mounts wait for processes of
-their own domains; they answer at once too.
+| the data volume's trees (`data`, `packages`, `home`, `bt_state`, `ssh_state`) | the volume's holder, started after the mints under `erx_storage_data`'s `one_for_all`: after its start it asks the block service for the data window, mounts the volume, formatting it on a first boot, makes each tree's directory the volume lacks, and sends each data mint, found among its supervisor's children by its id, the outcome | the block service answers that it has no data window or refused the device; a window ask that fails otherwise, its deadline included, is a failed mount ([design-storage.md](design-storage.md#read-write-storage)) |
+| `system` | `Mount`: asks for the `system` window and mounts the image | no `system` window, the boot value is `unknown`, or the record or image is refused |
+| `login_keys` | `Mount`: asks for the `record_volume` window and starts the tree's holder over it, which reads root's keys only when they are first asked for ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)) | no `record_volume` window |
+| `usb_input` | `Mount`: reads the streams from the places once they have all started ([design-usb.md](design-usb.md)) | never |
+| `bluetooth` | the window process `erx_bt_fs`, which sends `{ok, self()}` to the registered `erx_bt_tree_mint` from its start and asks the store for its state only after it ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)) | never |
 
 ### The first read of `start.conf`
 
@@ -296,9 +295,11 @@ waiting for the same read. Its answer then makes the table from the file,
 or from no file, starting the rows the file enables and stopping the rows
 it disables; a read that fails starts the backoff of rereads that already
 follows a failure ([design-apps.md](design-apps.md#failure-handling-diagnostics-and-debuggability)).
-No read is cancelled and none is sent twice. A first boot formats the
-volume and finds no file, so its rows run at their defaults whichever way
-the bound falls.
+No read is cancelled and none is sent twice. The timer and the answer
+are two messages to one process, which takes whichever comes first and
+cancels or ignores the other, so a late timer never replaces a table
+the file has made. A first boot formats the volume and finds no file,
+so its rows run at their defaults whichever way the bound falls.
 
 ### Starts and devices
 
@@ -306,23 +307,84 @@ the bound falls.
 without asking its device anything; what waits on a device, a driver's
 bring-up, a file system's mount, a tree's outcome, a link's first carrier,
 runs after its start has returned
-([design-recovery.md](design-recovery.md#restarts-are-paced)). This is a
-pacing rule, not a deadlock rule. With every authority a start needs
-delivered at the agent report, a start that waits on a device cannot
-deadlock the boot. It costs what pacing protects: the domain's ready
-report waits for the device, a silent device becomes a boot timeout and a
-domain restart in place of a driver's paced bring-up, and every request on
-the domain's trees waits behind it. So the rule keeps a domain's ready,
-its boot timeout and its restart pacing measuring its software, never its
+([design-recovery.md](design-recovery.md#restarts-are-paced)).
+
+Authority first removes the cycles through a domain's own authority: a
+start no longer waits for a facet that comes only after its domain's
+ready report. It does not remove every cycle. A start that waits on a
+service whose answer waits on the starting domain's own ready report
+still waits on itself. The PCIe domain is the case in the tree: the
+device service answers `pci_bus`'s `report` only once the system domain
+holds the PCIe domain's `pcie` grant, whose server must be ready, so a
+`report` from inside the enumerator's start would wait on the ready
+report that waits on that start
+([design-pcie.md](design-pcie.md#processes)). The enumerator walks
+after its start, and that is a correctness requirement there, held by
+the PCIe domain's start test below. Elsewhere the rule is pacing: a
+start that waits on a device makes the domain's ready report wait for
+the device, turns a silent device into a boot timeout and a domain
+restart in place of a driver's paced bring-up, and holds every request
+on the domain's trees behind it. So the rule keeps a domain's ready, its
+boot timeout and its restart pacing measuring its software, never its
 hardware.
 
-One test per device domain holds it: the domain's top supervisor starts on
-the host over a stand-in of each of its devices that never answers, and
-its start returns within a second with every mint provided
-([Tests](#tests)). Where a start still reads its device, the network
-links' transports (`erx_virtio_net`, `erx_genet`) and the SD card driver,
-the domain's test lands with the move of that read after the start,
-[todo-drivers.md](todo-drivers.md)'s bring-up item.
+One test per device domain holds it: the domain's top supervisor starts
+on the host over a stand-in of each of its devices, and of each service
+it would wait on, that never answers, and its start returns within a
+second with every mint provided ([Tests](#tests)). Where a start still
+reads its device, the network links' transports (`erx_virtio_net`,
+`erx_genet`) and the SD card driver, the domain's test lands with the
+move of that read after the start, [todo-drivers.md](todo-drivers.md)'s
+bring-up item.
+
+### Waiting at use
+
+The model has requests wait at use within their caller's deadline. For
+a file request that has two owners, neither of them the file protocol,
+which puts no deadline on a request: a call on a disk has none, and
+stock OTP's `file` has none
+([design-files.md](design-files.md#erlang-clients-prim_file-and-erx_file_remote)).
+
+* **The device's deadlines bound every wait from below.** Every block
+  request a mount or a volume sends is answered within `erx_blk`'s call
+  timeout, `blk_call_timeout_ms`, 30 s, `eio` for a device that did not
+  answer, and the block service answers a window ask within a deadline
+  it derives from that timeout
+  ([design-storage.md](design-storage.md#data-model)). A mount whose
+  read or write fails, and a window ask that fails other than by having
+  no window, end the preparer, and so the domain, whose grants' end
+  answers every held and waiting request `eio`
+  ([design-f2fs.md](design-f2fs.md#failure-handling)); the domain then
+  restarts paced. So a silent device answers a held request `eio` within
+  those deadlines and the queue ahead of it, and a slow device that
+  still answers, a first boot's format on a slow card, runs to its end.
+  virtio-blk has no deadline of its own on the device
+  ([design-recovery.md](design-recovery.md#where-design-and-code-disagree)):
+  `erx_blk`'s call timeout still answers its callers, and what the
+  missing deadline costs is the device's reset in place of the domain's
+  restart, a residual of that document, not a caller held for ever.
+* **A caller with a shorter deadline leaves.** A caller whose own
+  deadline is shorter than the device's gives a request up by ending the
+  process that waits, the one way to abandon a file request: its reply
+  goes to an alias that ended with it, and the grant clunks its fids at
+  its `'DOWN'` ([design-files.md](design-files.md#fid-owners)). That
+  cancels nothing shared: no request owns a mount, its preparer does,
+  so the mount goes on and the next caller finds it further along. A held
+  request of a caller that left keeps its slot of the grant's
+  `in_flight` until the outcome and then runs, as a request in flight of
+  an ended process runs at a serving grant; past the bound, a further
+  request is refused `emfile` at once, an error and not a wait. What a
+  caller that leaves reports is its own: the Bluetooth store's `get`,
+  ended at `bt_store_timeout_ms`, is `store_unavailable`
+  ([design-bluetooth.md](design-bluetooth.md#bonds-and-the-store)). The
+  start table's first read is the one caller that goes on without
+  leaving: it starts its rows at their defaults at 10 s and keeps the
+  read, whose answer it still wants ([The first read of
+  `start.conf`](#the-first-read-of-startconf)).
+
+A caller with no deadline of its own, a shell's `cat /data/x` or a
+program's `read`, waits as on a disk: until its reply, the device's
+deadline, or the operator's interrupt, which ends it.
 
 ## Concurrency and failure
 
@@ -331,20 +393,24 @@ the domain's test lands with the move of that read after the start,
 | the agent report is refused (another domain's envelope, a second report, an agent the incarnation does not own) | logged and counted by the domain pid; the domain gets no facets answer, starts no application after `kernel` and is stopped at its boot timeout | the boot timeout |
 | the system domain is slow to answer | the domain's runtime waits; nothing in it starts after `kernel` | the boot timeout |
 | the domain ends between its agent report and its ready report | every operation whose pair names it is cancelled, as at any end; its create answers its end's error | none needed |
+| the domain reaches `reachable` and never reports ready | it keeps the boot timer it was created with, is stopped at it, and its grants' operations are cancelled | the boot timeout |
 | the machine's end has begun at the agent report | the domain is stopped and served nothing | the stop |
 | a ready report comes before the agent report | dropped and counted; the domain is stopped at its boot timeout | the boot timeout |
-| a mint request comes while the mount runs | answered at once with a pending grant | the mint core's 10 s, which measures messages alone |
+| a mint request comes before the outcome | answered at once with a pending grant | the mint core's 10 s, which measures messages alone |
+| the outcome comes while a grant is being started, or as one ends | the mint takes one message at a time: a grant started before the outcome is in its supervisor's list when the mint sends it, one started after gets it at its start, and one that has ended gets nothing | none needed |
 | the grantee's connection ends while the root is pending | the grant ends | none needed |
-| more frames come than `in_flight` before admission | each past the bound is refused `emfile` | `in_flight` |
-| the mount fails | the mint, every grant and the domain end; the next incarnation's grants serve | the domain's paced restart |
-| the mount answers `none` | every grant ends; the mint lives, logs once and answers each later request with a grant that ends at once | none needed |
-| the root fails its check after the mount | that grant ends with one log line; other grants of the tree serve | none needed |
-| the mount waits on a device that never answers | every held request waits with it | the block stack's own request deadline: virtio-blk has none, an existing row of [design-recovery.md](design-recovery.md#storage) |
+| more requests come than `in_flight` before admission | each past the bound is refused `emfile`; flushes, clunks and `remove`s are admitted beside them as at a serving grant | `in_flight` |
+| a flush of a held request | the request is answered `{error, eintr}`, then the flush | none needed |
+| a walk's owner ends while the walk is held | the walk runs at admission and its fid is clunked at the owner's `'DOWN'`, which comes at once | none needed |
+| a preparer or `Mount` fails | the mint, every grant and the domain end; the next incarnation's grants serve | the domain's paced restart |
+| the outcome is `none` | every grant ends; the mint lives, logs once and answers each later request with a grant that ends at once | none needed |
+| the root fails its check after the outcome | that grant ends with one log line; other grants of the tree serve | none needed |
+| the mount waits on a device that never answers | every held request waits with it, and leaves with a caller that leaves | the block stack's call deadline, then the domain's end ([Waiting at use](#waiting-at-use)) |
 
 The agent and the domain service never wait on each other: the report and
 the answer are messages, and `await_facets/0` is a call inside the domain.
-The mint never waits on its mount: the mount runs in its own process and
-the outcome is one message.
+The mint never waits on its tree: the outcome is one message from the
+preparer.
 
 ## Refusals and error results
 
@@ -353,7 +419,9 @@ the outcome is one message.
 | the domain pid, an agent report | refused, logged, counted in its `dropped` | not the first, not in the domain's own envelope, or naming a pid the incarnation does not own |
 | the domain pid, a ready report | dropped and counted | no agent report taken yet, or a second ready report |
 | `erx_connections:await_facets/0` | `ok` | the answer is installed, or none will come: the system domain, or a runtime that is no node |
-| a pending grant, a frame past `in_flight` | `emfile` | the bound every request past it meets |
+| a pending grant, a request past `in_flight` | `emfile` | the bound every request past it meets |
+| a pending grant, a held request flushed | `{error, eintr}` | the request did nothing |
+| a pending grant, a clunk or `remove` of a fid no held request names | `ebadf` | no fid exists before admission |
 | a client of a grant that ended pending | `eio` | the server ended before answering, as for any server |
 
 ## What is added and what is removed
@@ -363,8 +431,8 @@ the outcome is one message.
 | the agent report, `{erx_agent, Agent}`, and the facets answer at it | [design-domains.md](design-domains.md#domain-lifecycle) |
 | the domain's `reachable` state between `running` and `ready` | [design-system.md](design-system.md#facets-a-configured-domain-serves) |
 | `erx_connections:await_facets/0`, called by `kernel`'s start | [design-runtime.md](design-runtime.md#the-edits-outside-syserxos), edit 41 |
-| a grant's pending root and a mint's outcome, `{ok, Args}` or `none` | [design-files.md](design-files.md#version-and-attach) |
-| the tree's name as an argument of a files mint | [design-files.md](design-files.md#version-and-attach) |
+| a grant's pending root, a state of its core | [design-files.md](design-files.md#version-and-attach) |
+| a mint's outcome, `{ok, Args}` or `none`, sent by the tree's preparer (`erx_fs_mint:outcome/2`), and the tree's name as an argument of a files mint | [The pending root](#the-pending-root) |
 | the 10 s bound on the first read of `start.conf` | [design-apps.md](design-apps.md#failure-handling-diagnostics-and-debuggability) |
 | the silent-device start test, one per device domain | [Tests](#tests) |
 
@@ -372,21 +440,21 @@ the outcome is one message.
 | --- | --- |
 | facets delivered in the answer to the ready report, and the name "ready answer" | `erx_domain_srv:grant_facets/4` at `serve/4`; the ready report's `connections` key |
 | init's wait for the answer and its boot on without facets | `init.erl:1302-1312` |
-| the second phase of three domains | the `-eval` of `erx_pcie_sup:start_enumerator/0`, `erx_usb:start_controllers/0` and `erx_bt_top:start_stack/0`, and design-pcie's "a different moment of the boot" |
-| `erx_pci`'s registry wait, its derived 15 s and `no_facet` | branch `virtio-pci-6` |
-| a files mint's mount before its first answer, and the mint core's deadline enclosing a mount | `erx_fs_mint.erl:52-57`; design-system's storage mint that "holds a mint request ... until the mount is done" |
-| the storage domain's conditional mints: a data mint only over a mounted volume, no `system` mint without a window | `erx_storage_data.erl:157-166` on master |
-| three trees that answered before their device: `erx_f2fs` over no volume, the `system` tree mounted as `none` (`erx_erofs_tree`'s `{none, Name}` root), `login_keys`' holder answering `eio` for a window it lacks | branch `virtio-pci-6`; master's `erx_erofs_tree.erl:117` |
-| "no start waits on a device" as the rule that prevents a deadlock | branch `virtio-pci-6`, design-recovery |
-| the drivers todo item on the data grants against the mint core's deadline | branch `virtio-pci-6`, `docs/todo-drivers.md` |
+| the second phase of three domains | the `-eval` of `erx_pcie_sup:start_enumerator/0`, `erx_usb:start_controllers/0` and `erx_bt_top:start_stack/0` |
+| a files mint's mount before its first answer, and the mint core's deadline enclosing a mount | `erx_fs_mint.erl:52-57` |
+| the Bluetooth tree's rendezvous inside the mint, and the mint's link to the window process | `erx_bt_fs:mounted/0` |
+| the storage domain's conditional mints, and a window ask whose failure silently leaves `/data` out | `erx_storage_data.erl:120-166` |
+| the `system` tree served as `none`, whose walks answer `eio` | `erx_erofs_tree`'s `{none, Name}` root (`erx_erofs_tree.erl:117`) |
+| the Bluetooth store's read and the window process's ask inside their starts | `erx_bt_store.erl:206-220`, `erx_bt_fs.erl:93-96` |
 
 Kept unchanged: pairs and incarnations, the mint core's `failed` state and
 its 10 s deadline, the settlement wait, the registry wait for configured
 grants, the hold at boot for rows with a `pci` device, the boot timeout,
-every recovery ladder, `login_keys`' holder, whose lazy read keeps a boot
-whose session has its home copy from reading the volume at all, and a
-session's `-eval`, which starts `erx_session` beside `erx_app`, whose app
-record follows the session's ready report by design
+every recovery ladder, the file protocol's admission, bounds and flush
+rules, `login_keys`' holder, whose lazy read keeps a boot whose session
+has its home copy from reading the volume at all, and a session's
+`-eval`, which starts `erx_session` beside `erx_app`, whose app record
+follows the session's ready report by design
 ([design-packaging.md](design-packaging.md#an-apps-session)). With
 authority first, a session's `erx_session` could start from the
 session's boot script; that move is the session's own change
@@ -394,9 +462,11 @@ session's boot script; that move is the session's own change
 
 Measured by what a maintainer must keep in mind: the system loses one
 delivery moment of authority, three second phases, two waits with
-timeouts of their own, three special trees and two conditional starts,
-and the obligation on every child's author to know which starts deadlock;
-it gains one message, one domain state, one call and one state of a grant.
+timeouts of their own, a special tree and two conditional starts, and a
+rendezvous inside the mint; it gains one message, one domain state, one
+call, one state of a grant's core and one message to a mint. The rule
+that no start waits on a device stays, a correctness rule where a start
+would wait on its own domain's readiness and pacing elsewhere.
 
 ## Tests
 
@@ -409,17 +479,27 @@ first; each fails against the tree it replaces.
 | same | a ready report before the agent report is dropped and counted; after it, it is passed on | the ready report taken with no agent: the service hears ready from a domain it never answered |
 | `erx_connections_tests` | a domain's agent sends its report once its system connection's entry is up, and `await_facets/0` answers only after the answer is installed, granted names first; in the system domain it answers at once | `await_facets/0` answered at the report: the caller reads no facet |
 | hosted runtime, `test/integration` | an application after `kernel` finds a facet of the answer at its start; with the domain pid's stand-in silent, no application after `kernel` starts and no ready report is sent | a 5 s timer on the wait: the applications start without facets |
-| `erx_domain_tests` | the facets answer and the creator's `connection_up` are sent at the agent report, before the ready report; a domain stopped at its boot timeout after its agent report has its grants' operations cancelled | the answer sent at the ready report: a test application waiting in its start for a system facet holds the domain to its boot timeout |
+| `erx_domain_tests` | the facets answer and the creator's `connection_up` are sent at the agent report, before the ready report; a domain that reached `reachable` and never reports ready is stopped at its original boot timeout and its grants' operations are cancelled | the answer sent at the ready report: a test application waiting in its start for a system facet holds the domain to its boot timeout |
 | `erx_domain_mints_tests`, exhaustive over event orders | a configured grant is installed in a reachable grantee that has not reported ready, once its server is ready; no installation precedes the facets answer; the grantee's end cancels | grantee eligibility at the ready report: a grantee whose start waits for its grant never gets it |
-| `erx_fs_tests` | a pending grant answers its start with its pid and tree; a pipelined walk from `NOFID`, open, read and clunk sent before the outcome are answered in order after it | frames taken before admission: the walk is answered from no root |
-| same | with `in_flight` 4, the fifth held frame is refused `emfile` and the first four are answered after admission | no bound on held frames: all five are held |
-| same | the connection's `'DOWN'` while the root is pending ends the grant | the pending wait without the `'DOWN'` clause: the grant outlives its connection |
+| `erx_fs_core_model_tests`, the grant core's exhaustive model from a pending root | over every order of requests, flushes, clunks, the outcome `{ok, Args}` or `none`, the client's end and a walk owner's end, every request the funnel admits is answered once and in the order a serving grant would answer it, and no callback runs before admission | the pending root as a separate queue in front of the funnel: a flush held behind its request runs the request after the client was told it did nothing |
+| `erx_fs_tests` | a pending grant answers its start with its pid and tree; a pipelined walk from `NOFID`, open, read and clunk sent before the outcome are answered in order after it | requests run before admission: the walk is answered from no root |
+| same, the full window | with `in_flight` 4 and four held reads, a fifth read is refused `emfile`, and a flush of each held read, sent past the bound, answers that read `{error, eintr}` and then itself; nothing runs at admission | the pending bound counting every frame: the flushes are refused `emfile` |
+| same, a live alias | a frame on the alias of a held request is dropped and counted, and the held request is answered once after admission | the held queue keeping its own aliases: the second frame answers the first request's alias |
+| same, the funnel | a malformed frame, one over the grant's `msize` and one in another domain's envelope sent while pending are refused or dropped as at a serving grant and nothing of them is held: the count of held requests and the grant's heap do not change | holding before the funnel: the oversized frame is kept and counted as held |
+| same, owners | a walk whose owner ends while the walk is held runs at admission and its fid is clunked at the owner's `'DOWN'`, leaving no fid and no monitor | the owner left unmonitored when the walk runs from the hold: the fid outlives its owner |
+| same | the connection's `'DOWN'` while the root is pending ends the grant, and every held request's client answers `eio` | the pending state without the `'DOWN'` clause: the grant outlives its connection |
 | same | an outcome whose root names another tree, or a non-directory, ends the grant with one log line, and the held request's client answers `eio` | the tree comparison dropped: the grant serves another tree's root |
-| `erx_fs_mint_tests` | a mint request is answered while a stand-in mount is held, and its grant serves once the mount answers | the mount run before taking requests: no answer within the test's deadline |
-| same | `none` ends every grant, the mint stays up and answers a later request with a grant that ends at once; a crashing mount ends the mint and every grant | the mint ending at `none`: the domain would restart for good on a machine without the window |
+| `erx_fs_mint_tests` | a mint request is answered while no outcome has come, and its grant serves once the preparer sends `{ok, Args}`; with `start_link/4`, a held `Mount` behaves the same | the mint waiting for the outcome before it takes requests: no answer within the test's deadline |
+| same, exhaustive over orders | the outcome placed before, between and after two mint requests and a grant's end: every live grant gets the outcome exactly once, and an ended one none | the outcome sent only to the grants the supervisor lists when it comes, not kept for later ones: a grant minted after it stays pending |
+| same | `none` ends every grant, the mint stays up and answers a later request with a grant that ends at once; a crashing `Mount` ends the mint and every grant; a second outcome ends the mint | the mint ending at `none`: the domain would restart for good on a machine without the window |
+| same, a caller that leaves | a client process killed while its read is held leaves the mount running; the read's slot is freed at admission, and a second client's read, sent after the kill, is answered from the mounted tree | the hold cancelling the mount when its first requester ends: the second read answers `eio` |
 | `erx_storage_sup_tests`, the storage domain's silent-device start | the supervisor's start returns within a second with the block stand-in silent, every declared mint provided; the system domain's data grant is installed before the volume mounts, and a read through it answers once it does | the data window asked for in the volume holder's start: the start does not return |
-| the same silent-device start for the PCIe, USB and Bluetooth domains | the top supervisor's start returns within a second over silent stand-ins, the enumerator, controllers and stack started from the boot script | an `-eval`-only start left in place: the stack is not running when the start returns |
-| `erx_starter_tests` | with the data grant's mount held, the rows start at their published defaults 10 s after the namespace answer, and the held read's answer then makes the table from the file, stopping a row it disables | no bound on the first read: no row starts while the mount is held |
+| same, a silent device | with the block stand-in silent and `erx_blk`'s call timeout shortened, a read held on a data grant answers `eio` once the mount's first read times out, and the supervisor ends | a failed window ask taken as no window: the supervisor stays up and `/data` is absent for the run |
+| `erx_bt_top_tests`, the Bluetooth domain's silent-device start | with the line's stand-in silent and the `bt_state` grant never installed, the top supervisor's start returns within a second, the stack started from the boot script, `erx_bt_tree_mint` holding the outcome, and the store answers `known/0` with `{unknown, start}` once `bt_store_timeout_ms` has passed | the store's wait and first read in its `init/1`: the start does not return within the second |
+| same | a grant of the control tree, minted before `erx_bt_fs` starts, serves once it has, and the window process's end ends the domain's supervisors and so the grant | `erx_bt_fs` sending its pid to the mint's mailbox as a bare tuple: the grant stays pending |
+| `erx_usb_tests`, the USB domain's silent-device start | the top supervisor's start returns within a second over a silent controller stand-in, the controllers started from the boot script, the input tree's grants served from the streams | an `-eval`-only start left in place: the controllers are not running when the start returns |
+| `erx_pcie_sup_tests`, the PCIe domain's start | with a `pci_bus` stand-in that answers `report` only once the test declares the domain ready, the top supervisor's start returns within a second and the enumerator's `report` is answered after the declaration | `report` called from the enumerator's start: the start does not return, the cycle through the domain's own ready report |
+| `erx_starter_tests` | with the data grant's mount held, the rows start at their published defaults 10 s after the namespace answer, and the held read's answer then makes the table from the file, stopping a row it disables; with the answer first, a timer that fires after it changes nothing | no bound on the first read: no row starts while the mount is held; the timer not cancelled: the late timer replaces the file's table with the defaults |
 | QEMU `pcie` suite | the block, network and console cells boot with each device a virtio-pci function, `/data` mounted and the network up | the network driver started before the agent report's answer is installed: the bring-up finds no `pci` facet |
 | QEMU first-boot cell | a first boot's `ls /data` at root's first prompt waits for the format and lists the volume | the mint's answer held until the mount: on a held format the operation fails at the mint core's deadline and `ls /data` answers `eio` |
 
@@ -427,31 +507,37 @@ first; each fails against the tree it replaces.
 
 Each step lands with its suites passing.
 
-1. **The pending root, on branch `virtio-pci-6`, before it lands.** The
-   files core (`erx_fs`, `erx_fs_grants`, `erx_fs_mint`), the storage
-   domain's three trees on it, and the start table's bound. This removes
-   the exposure `7a4623d73` created, a first-boot format under the mint
-   core's 10 s, rather than measuring it. Tests first.
+1. **The pending root and the mint's outcome**, before the virtio-pci
+   functions' work lands: the files core (`erx_fs_grant`, `erx_fs`,
+   `erx_fs_grants`, `erx_fs_mint`) and every caller of `erx_fs_mint` in
+   the same commit, the storage domain's three trees, Bluetooth's
+   control tree (`erx_bt_fs` sends its outcome; `mounted/0` goes) and
+   USB's input tree (`start_link/4`), so every intermediate commit
+   boots; the storage domain's holder and window-ask rule; the start
+   table's bound. Tests first.
 2. **The agent report, in one commit** of the runtime (`init`, `kernel`,
-   `erx_connections`, `erx_dist`'s insertion notice) and the domain
-   service (`erx_domain_pid`, `erx_domain_srv`, `erx_domain_mints`): the
-   ready report stops naming the agent, init stops waiting, and the mint
-   core takes grantees at their agent report. Nothing outside the tree
-   speaks the old protocol, so no step carries both
-   ([design.md](design.md#compatibility)). The `native_domain` suite's
-   lane party, whose domains already log an unanswered ready report
-   ([todo-liberx.md](todo-liberx.md)), learns the agent's report and its
-   answer in the same commit, since an unanswered domain now stops at its
-   boot timeout instead of booting on. The network domain then drives
-   a virtio-pci function with no change of its own; the `pcie` suite's
-   block, network and console cells are the gate.
+   `erx_connections`, `erx_dist`'s insertion notice), the domain
+   service (`erx_domain_pid`, `erx_domain_srv`, `erx_domain_mints`) and
+   every reader of a domain's state and its connections' state, which
+   learns `reachable`: the ready report stops naming the agent, init
+   stops waiting, and the mint core takes grantees at their agent
+   report. Nothing outside the tree speaks the old protocol, so no step
+   carries both ([design.md](design.md#compatibility)). The
+   `native_domain` suite's lane party, whose domains already log an
+   unanswered ready report ([todo-liberx.md](todo-liberx.md)), learns
+   the agent's report and its answer in the same commit, since an
+   unanswered domain now stops at its boot timeout instead of booting
+   on. The network domain then drives a virtio-pci function with no
+   change of its own; the `pcie` suite's block, network and console
+   cells are the gate.
 3. **The deletions, one domain per commit**, each on its own suite:
-   `erx_pci`'s wait, the PCIe domain's `-eval`, the USB domain's, the
-   Bluetooth domain's.
+   a driver's registry wait for `pci`, wherever the virtio-pci work
+   carries one, the PCIe domain's `-eval`, the USB domain's, and the
+   Bluetooth domain's, whose commit also moves the store's read and the
+   window process's ask after their starts.
 4. **After 0.2,** the network links' and the SD card's bring-up after
    their start, each with its domain's silent-device test, as
-   [todo-drivers.md](todo-drivers.md)'s item and the parked network branch
-   describe.
+   [todo-drivers.md](todo-drivers.md)'s item describes.
 
 ## Alternatives considered
 
@@ -467,7 +553,17 @@ Each step lands with its suites passing.
 * **Admitting the root before the grant exists**, so every usable grant
   has a checked root. It keeps the mint answer behind the mount, which is
   the problem; the pending root keeps the same check, made before the
-  first frame is served.
+  first request runs.
+* **A queue of held frames in front of the grant's funnel.** It would
+  need its own bound, its own alias check and its own flush rule, each a
+  copy of the funnel's, and a flush queued behind its request would run
+  work the client was told was cancelled. Holding admitted requests as
+  waiting ones reuses all three.
+* **A mount run inside the mint, or a link from the mint to its
+  preparer.** A rendezvous inside the mint makes the outcome's sender
+  find the mount's process, and a link from a short-lived mount process
+  promises a lifetime nobody keeps; one message to the mint, and
+  supervision for lifetime, serve every tree alike.
 * **A per-row mint deadline** sized for the slowest format. A number per
   medium that is wrong for the next medium.
 * **A timer on the facets answer in the runtime.** A second bound beside
@@ -483,16 +579,23 @@ Each step lands with its suites passing.
 
 ## Open decisions
 
-* **Whether a mount gets a deadline of its own.** A mount that waits on a
-  device that never answers holds every request on its trees for as long,
-  and on virtio-blk, which has no request deadline, that is for ever,
-  where a grant that fails at the mint core's deadline answers `eio`
-  at once. A fixed mount deadline either cuts a healthy first-boot format on
-  a slow medium or is minutes long. **Recommendation:** no mount deadline;
-  the block stacks' request deadlines bound it, as they bound every later
-  request, and virtio-blk's missing one is already a row of
+* **Whether a mount or a file request gets a deadline of its own.** A
+  mount deadline would answer a held request `eio` sooner than the
+  block stack does when a device has gone silent, and a deadline on
+  every file request, kept by `erx_file_remote`, would give every caller
+  one without its ending a process. A fixed mount deadline either cuts a
+  healthy first-boot format on a slow medium or is minutes long, and a
+  file request deadline turns a slow medium into errors that no disk and
+  no stock OTP `file` call gives, against the rule that a slow medium
+  makes a request wait, never fail.
+  **Recommendation:** neither. The block stack's call deadline already
+  ends a mount on a silent device within one request's deadline, a slow
+  device that answers runs its format to the end, and a caller with a
+  shorter deadline leaves by ending the process that waits
+  ([Waiting at use](#waiting-at-use)); virtio-blk's missing device
+  deadline is a row of
   [design-recovery.md](design-recovery.md#where-design-and-code-disagree)
-  to close.
+  to close for the device's reset, not for its callers.
 
 ## References
 
@@ -502,5 +605,7 @@ Each step lands with its suites passing.
 * `otp/erts/preloaded/src/init.erl:1240-1312`, `otp/lib/kernel/src/kernel.erl:46-56`, `:186-197`.
 * `erlang/apps/erx/src/erx_connections.erl:146-188`, `:434-457`; `erlang/apps/erx/src/erx_dist.erl:235-245`.
 * `erlang/apps/erx_domain/src/erx_domain_pid.erl:193-259`; `erlang/apps/erx_domain/src/erx_domain_srv.erl:1230-1306`.
-* `erlang/apps/erx_files/src/erx_fs_mint.erl`, `erx_fs.erl:290-321`.
+* `erlang/apps/erx_files/src/erx_fs_mint.erl`, `erx_fs.erl:273-321`.
 * `erlang/apps/erx_storage/src/erx_storage_data.erl:100-166`.
+* `erlang/apps/erx_bt/src/erx_bt_fs.erl:67-96`, `erx_bt_store.erl:206-220`.
+* `erlang/apps/erx_blk/src/erx_blk.erl:42`, `:134-182`; `erx_blk_window.erl:195`, `:342-351`; `erx_blk_service.erl:95-108`.

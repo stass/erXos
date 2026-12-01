@@ -775,29 +775,29 @@ grants with `erx_fs_mint`, the mint of every files service a configured
 domain serves, as the storage domain mints `data`
 ([design-system.md](design-system.md#facets-a-configured-domain-serves)).
 The tree's server, the window process `erx_bt_fs`, starts with the
-rest of the stack, after the mint, so the mint's mount waits for it,
-as the storage domain's mints wait for their volume
+rest of the stack, after the mint, and is the tree's preparer, as the
+volume's holder is the storage domain's data trees'
 ([design-startup.md](design-startup.md#the-pending-root)):
 `erx_bt_top` starts the mint from the boot script and registers it as
-`erx_bt_tree_mint`; the mint names itself the service's mint and
-acknowledges its start, and then runs its mount in a process of its
-own, `erx_bt_fs:mounted/0`, which waits for the message
-`{erx_bt_fs, Pid}` that `erx_bt_fs` sends the registered mint as it
-starts and answers `Pid`, the argument every grant of the tree serves
-from, linked to the mint, so the window process's end ends the mint
-whatever the supervisors restart. A mint request that arrives first is
-answered at once with a grant whose root is pending, which holds its
-frames until the mount answers, as every files mint's grant does
-([design-files.md](design-files.md#version-and-attach)). The mount
-answers when the stack has started, whose one wait is the store's wait
-for its `bt_state` grant and its first read, one deadline of
-`bt_store_timeout_ms`, 5 s, over both.
+`erx_bt_tree_mint`; the mint names itself the service's mint,
+acknowledges its start and takes mint requests at once, each answered
+with a grant whose root is pending, which runs none of its requests
+until its root is admitted, as every files mint's grant does
+([design-files.md](design-files.md#version-and-attach)). `erx_bt_fs`,
+in its start, sends the registered mint the tree's outcome,
+`erx_fs_mint:outcome(erx_bt_tree_mint, {ok, self()})`, its own pid
+being the argument every grant of the tree serves from, and takes the
+store's state only after its start returns, so it sends the outcome
+whatever storage does. No link joins the mint and the window process:
+their lives are joined by supervision, below.
 `erx_bt_fs` is a temporary, `significant` child of `erx_bt_sup`, as
 the store and the registry are, so its end ends the domain, and with
 it the mint and every grant of the tree; the domain service restarts
 the domain, and the new incarnation mints every grant anew
-([Concurrency](#concurrency)). No grant ever holds the pid of a window
-process that has ended, and nothing re-binds one.
+([Concurrency](#concurrency)). So a grant outlives its window process
+only while the supervisors shut down, a request reaching it then
+answers `eio` as at any ended server, and nothing re-binds a grant to
+another window process.
 A grantee finds it at `/svc/bluetooth`, by the rule that every
 service's control tree is at `/svc/NAME`, NAME being the service's
 name and not its server's ([design-app-trees.md](design-app-trees.md));
@@ -3135,7 +3135,9 @@ grant opens no window and keeps none from others. Opening it
 while another window is open, or while the pairing a closed window
 admitted has no outcome yet, answers `ebusy`, so the window process
 awaits at most one pairing. The window process takes the store's state
-at its start (`erx_bt_store:known/0`) and answers `eio` to every open
+right after its start, before it takes any request
+(`erx_bt_store:known/0`, which the store answers once its first read
+has ended), and answers `eio` to every open
 while the store is `unknown` since its start, which refuses every
 change ([Bonds and the store](#bonds-and-the-store)). The store leaves
 that state only by `forget all`, which a grant of the control tree asks
@@ -3401,13 +3403,18 @@ phone reconnects.
 **The domain changes only a state it has read.** The store process
 holds the store in one of three states: `read`, the state last read or
 confirmed; `unknown` since its start, whose read gave no state; or
-`unknown` since a put it could not confirm. At the start of the
-Bluetooth domain it starts `unknown`, waits for the installation of
-the `bt_state` grant it reads through (`erx_facets:await/3`,
+`unknown` since a put it could not confirm. Its start returns at once,
+so neither `erx_bt_sup`'s start nor the domain's ready report waits on
+storage ([design-startup.md](design-startup.md#starts-and-devices)).
+Right after it, and before it takes any request, so that nothing is
+answered from a state it has not read and no address made before the
+read is ever shown, the store waits for the installation of the
+`bt_state` grant it reads through (`erx_facets:await/3`,
 [design-system.md](design-system.md#waiting-for-a-grant)), so a grant
 the storage domain installs after the domain's start has begun is no
 store unavailable, and calls `get`, one `bt_store_timeout_ms` over the
-wait and the call:
+wait and the call; a request that comes meanwhile waits for that read,
+within the store's bound of a read and a put:
 
 | `get` answers | The store | The bonds | The identity address | Reason at `/proc/bt` and in the log |
 | --- | --- | --- | --- | --- |
@@ -4028,8 +4035,8 @@ bring-up reached it, is `unknown`, never a guess.
   controller group in the domain's `rest_for_one` supervisor, so a
   controller restart ends every link, every handler hears `disconnected`
   for each, and handlers stay attached. It is the supervisor's first
-  child, before the store, whose start reads its state for up to
-  `bt_store_timeout_ms`, so a facet finds it registered from the
+  child, before the store, whose first read, right after its start,
+  takes up to `bt_store_timeout_ms`, so a facet finds it registered from the
   stack's start and answers `unavailable` for none of that read, which
   could otherwise outlast a handler's `bt_attach_wait_ms`.
 * **No facet outlives the registry, and no grant of the control tree

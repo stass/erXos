@@ -481,7 +481,13 @@ enumerator's start returns at once, and its first step after it calls
 answer, before any application after `kernel` started
 ([design-startup.md](design-startup.md#the-agent-report)); so no start
 of the domain waits on a bridge, and the ready report, which makes the
-domain the server of its `pcie` grant, never waits on the walk. They are
+domain the server of its `pcie` grant, never waits on the walk. That
+the walk runs after the start is a correctness rule, not pacing alone:
+the device service answers `report` only once the system domain holds
+this domain's `pcie` grant, whose server must be ready, so a `report`
+inside the enumerator's start would wait on the domain's own ready
+report, which waits on that start
+([design-startup.md](design-startup.md#starts-and-devices)). They are
 two processes because the enumerator is blocked in its `report` call
 while the system domain mints its `pcie` grant, which the device service
 awaits before it answers, so a mint request the enumerator had to answer

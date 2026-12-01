@@ -267,10 +267,17 @@ attached when the server makes it, so `version` resets nothing, and a
 `walk` from `NOFID`, the number 9P reserves for "no fid", starts at
 the grant's root, so a client inside the machine never sends `attach`.
 In the design a grant that a server's mint makes exists before the
-server has mounted its tree: it holds the requests it receives, at most
-as many as it would have in flight, until the mount answers, then
-checks its root and serves them in order
+server has mounted its tree. It admits each request exactly as a
+serving grant does, with the same bounds and the same flush and clunk
+rules, but runs none of them: each waits for the root as a read waits
+for bytes, so a flush cancels it with `eintr`. Once the mount answers,
+the grant checks its root and runs the waiting requests in order
 ([design-files.md, Version and attach](../design-files.md#version-and-attach)).
+A file request has no deadline of its own, as a read of a disk has
+none: the block driver's call deadline ends a mount on a silent
+device, and a caller in more of a hurry gives up by ending the process
+that waits, which leaves the mount running for the next caller
+([design-startup.md, Waiting at use](../design-startup.md#waiting-at-use)).
 And a `write` reply also names the offset the bytes landed at, which
 an append needs.
 

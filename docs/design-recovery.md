@@ -259,11 +259,16 @@ configuration, the same at every attempt.
 **No start waits on a device.** The rule holds for every child start of
 a domain, not for drivers alone: what waits on a device, a file system's
 mount on its window, a files mint's tree on its volume, a link's first
-carrier, runs in its own process after its start has returned. It is a
-pacing rule. Every authority a start needs reaches the domain before its
-applications start ([design-startup.md](design-startup.md#the-agent-report)),
-so a start that waits on a device cannot deadlock a boot; what it costs
-is that the domain's ready report waits for the device, a silent device
+carrier, runs in its own process after its start has returned. Every
+authority a start needs reaches the domain before its applications
+start ([design-startup.md](design-startup.md#the-agent-report)), so a
+start no longer waits behind its own authority; but a start can still
+wait on a service whose answer waits on the starting domain's own ready
+report, as the PCIe domain's `report` to `pci_bus` does, and there the
+rule is what keeps the boot from waiting on itself
+([design-startup.md](design-startup.md#starts-and-devices)). Everywhere
+else it is a pacing rule: a start that waits on a device costs that
+the domain's ready report waits for the device, a silent device
 becomes a boot timeout and a restart of the whole domain in place of a
 driver's paced bring-up, and every request on the domain's trees waits
 behind it. Keeping devices out of starts keeps a domain's ready, its boot

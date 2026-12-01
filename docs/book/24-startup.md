@@ -413,11 +413,16 @@ soon as the domain's connection to the system domain is up
 ([chapter 10](10-domains.md#1082-creating-a-domain)). No start waits on
 a device: a driver brings its device up after its start, a file
 server's grant exists before its volume is mounted and holds requests
-until it is, and the start table gives its first read of `start.conf`
-ten seconds before it starts each row at its published default. A slow
-disk then delays the first read of `/data`, never a domain's ready
-report, and a missing answer to the agent ends in the boot timeout, not
-in a domain running without its authority
+until it is, a service that reads stored state, such as Bluetooth's
+store of bonds, reads it after its start, and the start table gives its
+first read of `start.conf` ten seconds before it starts each row at its
+published default. A slow disk then delays the first read of `/data`,
+never a domain's ready report, and a missing answer to the agent ends in
+the boot timeout, not in a domain running without its authority. The
+rule also keeps a start from waiting on its own domain: the PCIe
+domain's enumerator reports what it found to the system domain, whose
+answer waits until the PCIe domain is ready, so the enumerator walks
+the bus after its start, never inside it
 ([design-startup.md](../design-startup.md)). This is designed.
 
 ### 24.3.3 Restarts, and a row held

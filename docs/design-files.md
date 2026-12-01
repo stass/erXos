@@ -500,8 +500,9 @@ that the server would otherwise answer for it. `version`, the walk from
 `NOFID` and `write`'s `At` are the three deliberate differences from
 9P2000.L inside the machine; every other operation has its full meaning.
 
-**The root is admitted when the grant is made.** A grant's root is
-admitted once, before the grant serves its first frame, by one check: the tree a plain name of 1
+**The root is admitted when the grant is made**, or, for a grant a
+mint makes before its tree, when the tree's outcome comes: either way
+once, before the grant runs its first request, by one check: the tree a plain name of 1
 to 255 bytes, the qid one of the grammar's qid kind whose type is a
 directory, and, for a grant told its tree's name at its start, the root
 naming that tree, the comparison an `attach` makes. A grant started over
@@ -510,28 +511,54 @@ callback once, before it takes any request, and an answer that fails
 the check fails the start, so no such grant exists whose root is
 unchecked.
 
-**A mint's grant holds its frames until its root is admitted.** A grant a files
-mint starts ([design-startup.md](design-startup.md#the-pending-root)) answers its
-start before its tree is mounted, with its pid and the tree's name,
-which the server gave the mint, and its root is **pending**: it takes
-each frame and holds it, in arrival order, within its `in_flight` bound,
-refusing a frame past the bound with `emfile` as any request past it is
-refused ([Bounds](#bounds)), and serves none. Held frames are among the
-requests in flight that the grant's heap reserve counts
-(`erx_fs:reserve_words/2`), so a pending grant needs no memory a serving
-one does not; and its monitor of what it ends with comes before its
-export, as for every grant, so a connection that ends while the root is
-pending ends the grant. Once the mint's mount has answered, the mint
-sends the grant the outcome: `{ok, Args}`, from which the grant starts
-its tree's state, calls `root`, admits it by the check, and then takes
-the held frames in order through its one frame path, as if they had just
-come; or `none`, the tree having nothing to serve on this boot, at which
-the grant ends. A root the check refuses ends the grant, with one log
-line in the server's domain naming the tree, the grantee's domain id and
-the reason. A grant that ends with frames held answers none of them:
-each client's request answers `eio` through the client's monitor of the
-grant, as at any server's end
-([Erlang clients](#erlang-clients-prim_file-and-erx_file_remote)).
+**A mint's grant runs nothing until its root is admitted.** A grant a
+files mint starts ([design-startup.md](design-startup.md#the-pending-root))
+answers its start before its tree is mounted, with its pid and the
+tree's name, which the server gave the mint, and its root is
+**pending**. Pending changes what the grant runs, never what it admits.
+Every frame passes the decoding funnel ([Serving](#serving-the-erx_fs-behaviour),
+"Checks before callbacks") and the one table of live aliases with its
+bounds ([Bounds](#bounds), [Pipelined requests](#pipelined-requests))
+exactly as at a serving grant: a frame the funnel refuses is kept no
+more than there, a frame on a live alias is dropped and counted, a
+request past `in_flight` is refused `emfile`, and a flush, a clunk or a
+`remove` is admitted beside the requests in flight as the bounds say.
+What the funnel admits the grant then holds instead of running: each
+request but a flush waits, in arrival order, for its root, an event of
+which nothing has begun, so [Flush](#flush) applies unchanged. A flush
+of a held request has that request answered `{error, eintr}` at once
+and is answered after it, and a flush of anything else is answered at
+once. A clunk or
+`remove` whose fid no held request names finds no fid and answers
+`ebadf` at once, as at a serving grant, and one whose fid a held
+request names, as the fid it acts on or the fid it makes, is held
+behind that request. Since admission comes before retention, every
+held request is one of the requests in flight that the grant's heap
+reserve counts at the frame size the funnel admits
+(`erx_fs:reserve_words/2`), so a pending grant needs no memory a
+serving one does not; and its monitor of what it ends with comes before
+its export, as for every grant, so a connection that ends while the
+root is pending ends the grant.
+
+When the mint has the tree's outcome it sends it to the grant:
+`{ok, Args}`, from which the grant starts its tree's state, calls
+`root`, admits it by the check, and runs its held requests in arrival
+order through the step that runs every request, before it takes
+another frame; or `none`, the tree having nothing to serve on this
+boot, at which the grant ends. A held walk's `Owner` is monitored when
+the walk runs and makes its fid, as for every walk, so an owner that
+ended while its walk was held gives its `DOWN` at once and its fid is
+clunked ([Fid owners](#fid-owners)). A root the check refuses ends the
+grant, with one log line in the server's domain naming the tree, the
+grantee's domain id and the reason. A grant that ends with requests
+held answers none of them: each client's request answers `eio` through
+the client's monitor of the grant, as at any server's end
+([Erlang clients](#erlang-clients-prim_file-and-erx_file_remote)). The
+grant's pure core, `erx_fs_grant`, holds the root as pending or
+admitted and takes a frame through one function in both states,
+returning a hold where a serving grant would run a callback, so the
+pending root is one more state of the core whose orders its tests
+explore ([Verification](#verification-and-testing)).
 
 Either way the grant then fixes, for its
 life, the root's node, the tree's name, which the start answers with
@@ -787,7 +814,9 @@ what the request has done ([Serving](#serving-the-erx_fs-behaviour),
 * a request that has finished is answered with its result;
 * a request still waiting for an event, of which nothing has begun (a
   read waiting for bytes, a write queued behind another, a blocking lock
-  not yet granted), is answered `{error, eintr}` at once;
+  not yet granted, any request a grant holds while its root is pending:
+  [Version and attach](#version-and-attach)), is answered
+  `{error, eintr}` at once;
 * a `clunk` or `remove` the grant holds behind its fid's requests is
   answered once they are, and its flush after it;
 * a request whose effect has begun (a present sent to the screen, a
@@ -1695,7 +1724,7 @@ against: the one its callback module's `root` names, admitted with the
 root before the grant takes any request, or, for a grant a files mint
 starts, the one the server gave the mint, which the root must name when
 it is admitted ([Version and attach](#version-and-attach), "The root is
-admitted when the grant is made" and "A mint's grant holds its frames
+admitted when the grant is made" and "A mint's grant runs nothing
 until its root is admitted"), and every holder
 receives the tree with the pid:
 
@@ -3387,10 +3416,18 @@ Error step 5 below finds the working directory through this path.
   descriptor to hand to the host's call;
 * a request waits for its reply or for the end of the grant's process,
   which the client monitors, as a call on a local file system waits for
-  its medium: a slow medium makes it wait, never fail. A process that
+  its medium: a slow medium makes it wait, never fail. The request
+  carries no deadline of its own; the device's deadlines bound it from
+  below, since every block request of a medium is answered within
+  `erx_blk`'s call timeout and a mount or volume that fails ends its
+  server's domain, whose grants' end answers the request `eio`
+  ([design-startup.md](design-startup.md#waiting-at-use)). A process that
   ends with a request in flight needs no cleanup of its own: the reply
   goes to an alias that ended with it, and the grant clunks its fids when
-  its end arrives ([Fid owners](#fid-owners)). `flush` is for a request a
+  its end arrives ([Fid owners](#fid-owners)). Ending the process that
+  waits is how a caller with a shorter deadline of its own gives a
+  request up: it cancels only that caller's reply, never what the server
+  prepares for every client, such as a tree's mount. `flush` is for a request a
   live client abandons, which only a relay does, for its own client's
   request: a 9P bridge for an edge client's, and a program window's
   draw connection for a program's `kbd` or `mouse` read; no other
@@ -3748,9 +3785,9 @@ recovers a value's exact bytes
   callback module's `root`, which they call and admit before the grant
   takes any request, failing the start on an answer the check refuses;
   a grant a files mint starts answers before its root is known, with the
-  tree the server named the mint, and admits its root when the mint's
-  mount answers ([Version and attach](#version-and-attach), "The root is
-  admitted when the grant is made" and "A mint's grant holds its frames
+  tree the server named the mint, and admits its root when the tree's
+  outcome reaches it ([Version and attach](#version-and-attach), "The root is
+  admitted when the grant is made" and "A mint's grant runs nothing
   until its root is admitted"); it is the one source of an
   entry's tree ([Building, binding and
   mounting](#building-binding-and-mounting), "The tree beneath an
@@ -4083,7 +4120,13 @@ rules of [Flush](#flush) and "Waiting requests": every request answered
 exactly once, a flush after its request, nothing of a fid waiting once
 its clunk has run, a begun request answered only with the keeper's answer
 or `eio`, each fid's `clunk` callback once after its last request, and a
-fid number free only after its clunk's answer. One mapper, its object and
+fid number free only after its clunk's answer. The same model runs from
+a pending root, the outcome `{ok, Args}`, `none`, the client's end and
+the walk owner's end each placed among those requests, with flushes at
+the full window and a frame on a live alias among them: every request
+the funnel admits is answered once, in the order a serving grant would
+have answered it, and nothing runs before the root is admitted
+([design-startup.md](design-startup.md#tests)). One mapper, its object and
 its server under interleaved stores, reads, writes taken whole, in part
 or not at all, extensions, truncations, failed fills and write-backs, up
 to depth 8, against a flat file (F7).

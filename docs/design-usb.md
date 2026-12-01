@@ -599,9 +599,12 @@ so it serves one input tree, the files service `usb_input` of the
 serves ([design-system.md](design-system.md#facets-a-configured-domain-serves)),
 and the places' last child: the boot script starts it, so it names
 itself the service's mint before the domain reports ready, which no
-process started after the report can do; only then, in its own process,
-it mounts the tree on the places' streams;
-for each mint request it starts one read-only grant of the tree whose
+process started after the report can do; only then its preparer, a
+process linked to the mint, mounts the tree on the places' streams and
+sends the mint the outcome (`erx_fs_mint:start_link/4`,
+[design-startup.md](design-startup.md#the-pending-root));
+for each mint request it starts at once one read-only grant of the
+tree, whose root is pending until that outcome, and whose
 client is the display domain, which ends with the USB domain's
 connection to the display. On QEMU `virt` the facet row `usb_input`
 grants it to the display domain with `max_request` 131072, the floor

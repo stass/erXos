@@ -175,8 +175,12 @@ the domain's domain pid, which the boot information names, exports itself
 to the domain, and the domain service starts the first thread. The
 runtime, the node `Name@Host` with the domain id as its creation, exports
 its init process and its name to the system domain before it reads its
-first frame, boots, reports ready to its domain pid, receives its facets
-and serves. When the domain ends, the kernel posts a record to the fault
+first frame and boots; its connection agent names itself to its domain
+pid once its system connection is up and receives the domain's facets,
+which it installs before any application after `kernel` starts; the
+runtime then starts its applications, reports ready to its domain pid
+and serves
+([design-startup.md](design-startup.md#the-agent-report)). When the domain ends, the kernel posts a record to the fault
 gate; the domain library's fault thread classifies the end, destroys the
 domain's own budget, which deletes everything only the domain used at
 once, its devices' objects included, and reports to the domain service,
@@ -2542,8 +2546,8 @@ domain, as a permanent application's does, and the restarted domain's
 report provides again. A server reports ready
 once its mints are named, and each of its services serves from the
 moment its protocol says: a files mint answers each request at once
-with a grant whose root is pending until the mint's mount answers
-(`erx_fs_mint`, [design-files.md](design-files.md#version-and-attach)),
+with a grant whose root is pending until its tree's outcome reaches
+the mint (`erx_fs_mint`, [design-files.md](design-files.md#version-and-attach)),
 and for the PCIe protocol
 serving starts at the answer to the PCIe domain's report: its mint
 grants `pcie` at once, and its enumerator takes a request only once the
