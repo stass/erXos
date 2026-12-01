@@ -120,6 +120,7 @@ its own.
 memory_costs() ->
     Word = erlang:system_info(wordsize),
     Sizes = erlang:system_info(heap_sizes),
+    %% Two neighbours of the sizes' Fibonacci stage, the first 23 (erl_gc.c:265-270).
     Phi = lists:nth(22, Sizes) / lists:nth(21, Sizes),
     {min_bin_vheap_size, BinaryMin} = erlang:system_info(min_bin_vheap_size),
     #{bound => ?ERX_MEDIA_VOLUME_BYTES, heap_word => 4 * (1 + Phi) * Word, binary_byte => 4 / 3 * Phi,

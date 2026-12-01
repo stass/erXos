@@ -380,7 +380,8 @@ init({Proxy, Volume}) ->
     %% unless finish/1 ran it.
     process_flag(trap_exit, true),
     {ok, #{proxy => Proxy, volume => Volume, finished => false, batch => read_only, dirty => false,
-           timer => none, places => #{}, nodes => #{}, holders => #{}, next => 0}, {continue, mount}}.
+           timer => none, places => #{}, nodes => #{}, holders => #{}, next => 0, table_max => table_max()},
+     {continue, mount}}.
 
 -doc false.
 handle_continue(mount, #{proxy := Proxy, volume := #{length := Length} = Volume} = State) ->
@@ -431,7 +432,11 @@ handle_call(Request, _From, State) ->
         throw:{?MODULE, failed, Why} -> {stop, {shutdown, {failed, Why}}, {error, eio}, State}
     end.
 
--doc "The most nodes the table holds, for tests that fill it.".
+-doc """
+The most holds the table holds: a quarter of the volume's memory bound at what a
+collection counts for the dearest hold (erx_media_medium:memory_costs/0), which the
+volume keeps from its start.
+""".
 -spec table_max() -> pos_integer().
 table_max() ->
     #{bound := Bound, heap_word := Word} = erx_media_medium:memory_costs(),
@@ -644,20 +649,28 @@ made(Make, Holder, State) ->
     {{ok, kind(Node), Path}, held(placed(Node, Path, Holder, Made))}.
 
 %% The file lcreate found at its name, held for Holder, and emptied for truncate; a
-%% truncate refused drops the hold again from the state it leaves, so no refusal
-%% keeps one.
+%% truncate refused drops the hold again from the state it leaves when the create
+%% added it, so no refusal keeps a hold it made or takes one Holder had before.
 opened_existing(Node, Existing, Holder, State) ->
     kind(Node) =:= file orelse refuse(eisdir),
     {{ok, file, Path} = Reply, Held} = named_node(Node, Holder, State),
     case Existing of
         open -> {Reply, Held};
-        truncate -> {Reply, emptied(Path, Holder, Held)}
+        truncate -> {Reply, emptied(Path, Holder, held_before(Path, Holder, State), Held)}
     end.
 
-emptied(Path, Holder, Held) ->
+held_before(Path, Holder, #{nodes := Nodes}) ->
+    case Nodes of
+        #{Path := {_Held, _Node, #{Holder := []}}} -> true;
+        #{} -> false
+    end.
+
+emptied(Path, Holder, HeldBefore, Held) ->
     try request({truncate, Path, 0}, Held) of
         {ok, Emptied} -> Emptied
     catch
+        throw:{?MODULE, refused_after, Errno, Partial} when HeldBefore ->
+            throw({?MODULE, refused_after, Errno, Partial});
         throw:{?MODULE, refused_after, Errno, Partial} ->
             throw({?MODULE, refused_after, Errno, forgotten(Path, Holder, Partial)})
     end.
@@ -703,7 +716,7 @@ unnamed(Node, #{places := Places, nodes := Nodes} = State) ->
             {named, _, Holders} = maps:get(Path, Nodes),
             State#{places := Rest, nodes := Nodes#{Path := {removed, Node, Holders}}};
         {{Path, Rest}, dir} ->
-            released(Node, State#{places := Rest, nodes := maps:remove(Path, Nodes)});
+            released(Node, dropped(Path, State#{places := Rest}));
         {error, _} ->
             released(Node, State)
     end.
@@ -726,9 +739,9 @@ holder_added(Path, Node, Holder, #{nodes := Nodes} = State) ->
     watched(Holder, State#{nodes := Nodes#{Path := {Held, Node, Holders#{Holder => []}}}}).
 
 %% The room for one hold more, else `enfile`.
-room(#{nodes := Nodes}) ->
+room(#{nodes := Nodes, table_max := TableMax}) ->
     Holds = maps:fold(fun(_Path, {_Held, _Node, Holders}, Count) -> Count + map_size(Holders) end, 0, Nodes),
-    Holds < table_max() orelse refuse(enfile).
+    Holds < TableMax orelse refuse(enfile).
 
 watched(Holder, #{holders := Holders} = State) when is_pid(Holder), not is_map_key(Holder, Holders) ->
     State#{holders := Holders#{Holder => erlang:monitor(process, Holder)}};
@@ -754,12 +767,18 @@ forgotten(Path, Holder, #{places := Places, nodes := Nodes} = State) ->
         #{Path := {Held, Node, #{Holder := []} = Holders}} when map_size(Holders) > 1 ->
             unwatched(Holder, State#{nodes := Nodes#{Path := {Held, Node, maps:remove(Holder, Holders)}}});
         #{Path := {named, Node, #{Holder := []}}} ->
-            unwatched(Holder, State#{places := maps:remove(erx_fat:key(Node), Places), nodes := maps:remove(Path, Nodes)});
+            dropped(Path, State#{places := maps:remove(erx_fat:key(Node), Places)});
         #{Path := {removed, Node, #{Holder := []}}} ->
-            held(released(Node, unwatched(Holder, State#{nodes := maps:remove(Path, Nodes)})));
+            held(released(Node, dropped(Path, State)));
         #{} ->
             State
     end.
+
+%% The entry at Path out of the table, the one way an entry leaves it, each of its
+%% holders no longer watched once it holds no other node.
+dropped(Path, #{nodes := Nodes} = State) ->
+    {{_Held, _Node, Holders}, Rest} = maps:take(Path, Nodes),
+    lists:foldl(fun unwatched/2, State#{nodes := Rest}, maps:keys(Holders)).
 
 %% An ended holder lets go of every node it held.
 holder_ended(Holder, #{nodes := Nodes, holders := Holders} = State) ->
