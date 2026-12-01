@@ -491,9 +491,10 @@ design does not have, to be deleted so no side-by-side table can show it under s
   refusals do not name the row (`alternate`'s and `fetch_controller`'s, a decimal address); a record whose
   console or hostlink is no device path skips the UART rule; an overlay whose device the map gives no pins is not
   refused; `Row#device?` and the reader decide a device row two ways; a JSON null passes as an absent key.
-* [Low] tooling, `tools/erx pack` and the raspi4b suite share `build/production-image/raspi4b/`, cleared before
-  each build: a suite run replaces the card last packed, two packs of one platform at once remove each other's
-  files, and a failed pack leaves the directory partial. Build into a sibling directory and rename it into place.
+* [Low] tooling, `tools/erx pack` clears `build/production-image/PLATFORM/` before each build: two packs of one
+  platform at once remove each other's files, and a failed pack leaves the directory partial. The raspi4b suite
+  packs into `build/production-image/raspi4b-qemu/`, but still shares `build/published-apps/raspi4b/` and the
+  Fiasco build tree with `tools/erx pack --platform raspi4b`, so the two at once interfere. Build into a sibling directory and rename it into place.
 * [Medium] QEMU harness, the raspi4b suite's firmware framebuffer stand-in (`tools/lib/erx/raspi4b_firmware_fb.rb`,
   `test/raspi4b/firmware_fb.c`): the program writes the model's screen at cell addresses compiled in from the tree,
   so only the order of `Raspi4bShell#boot`'s steps keeps a later edit of the tree from moving the cells, and a

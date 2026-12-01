@@ -4356,7 +4356,10 @@ data, one `bootstrap` build, the random generator's read, and the kernel's other
   `root_memory`: the root counts the pool's free pages and its own image against it (`root_memory_fits` in
   `liberx/backend/fiasco/root.c`) and stops with a diagnostic, as the production image suite's small machine
   does on QEMU.
-  QEMU's `raspi4b` model has 2 GiB, so the tree the harness hands it lists the record's ranges below 2 GiB. The root's place follows [Boot](design-platforms.md#boot)'s arithmetic
+  QEMU's `raspi4b` model has 2 GiB, so the tree the harness hands it lists the record's ranges below 2 GiB, and
+  its suite packs the board's manifest for that RAM, with the apps row and `root_memory` shrunk by the room the
+  model lacks against the board (`ProductionImage::Machine.qemu_model`,
+  [design-platforms.md](design-platforms.md#bring-up-under-qemu), "The model's image"). The root's place follows [Boot](design-platforms.md#boot)'s arithmetic
   from RAM's first address, clear of BL31's reserved memory and the device tree, as the boot probe finds them; the
   bootable file does not bound it, since bootstrap moves an archive the root lands on behind the root
   ([Boot handoff](#boot-handoff)). Where the root maps the kernel information page is part of the backend's address layout, above all RAM

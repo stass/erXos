@@ -1026,7 +1026,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   files are, through `image.boot`); an oversized `kernel8.img` fails in fsimg rather than with a diagnostic;
   `FatVolume::Layout` keeps a root offset and a root cluster for both FAT types where each means something for one.
 * [Medium] `tools/lib/erx/raspi4b_shell.rb` (`located_inputs`): the raspi4b suite boots the card it packed in
-  `build/production-image/raspi4b/` in place, so a card taken from there after the suite ran may hold what its guest
+  `build/production-image/raspi4b-qemu/` in place, so a card taken from there after the suite ran may hold what its guest
   wrote, an SSH host key or `/data` among it (unverified whether that guest writes the card). Boot an owner-only copy,
   as `tools/erx boot --medium` does (`InteractiveBoot.medium_copy`), or make pack outputs read-only so no boot writes one.
 * [Low] Raspberry Pi boot, residual: a damaged record partition, or a slot without valid boot files, lets the

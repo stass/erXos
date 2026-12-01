@@ -261,27 +261,30 @@ module Erx
     # The C++ runtime archives' notices, in the fetched llvm-project tree.
     LIBCXX_NOTICES = { 'libc++.a' => 'libcxx/LICENSE.TXT', 'libc++abi.a' => 'libcxxabi/LICENSE.TXT' }.freeze
 
-    # The machine an image boots on: its board's platform record (Platform), its RAM, from
-    # which the part Fiasco keeps follows (fiasco_reserve_mib, by Platform.fiasco_reserve),
-    # system_growth_mib, which is added to both root_memory and
-    # system_baseline of the development manifest, and tmp_growth_mib, which is added
-    # to /tmp's cap and is part of the system growth, since /tmp lives in the baseline,
-    # and root_mib, the root task's place in MiB from the start of RAM (root_address),
-    # counted from the record's ram_first, which the root's link takes
-    # (liberx/backend/fiasco/root.ld). The root is a fixed
-    # image, so each machine names its place, low enough that a small machine's RAM
-    # holds it; an archive the root lands on moves behind it at boot
-    # (kernel/core/boot_place.c, erx_boot_place_archive).
-    # What the system growth leaves of the added RAM widens the room bootstrap keeps
-    # for the archive. An image of the board's own manifest boots on the platform
-    # record's own machine (Machine.development); a test image whose suites need more
-    # memory or carry a
-    # larger archive (OracleQemu) names a larger one, and Pack's manifest check proves
-    # the grown manifest against the platform record of that machine as it proves the
-    # development one. boot_timeout_s is the machine's boot timeout where its manifest's
-    # is too short for it (docs/design-system.md, "The manifest"), which its image's
-    # manifest states (with_boot_timeout), and nil on a machine that keeps its manifest's.
-    Machine = Data.define(:platform, :memory_mib, :system_growth_mib, :tmp_growth_mib, :root_mib,
+    # The machine an image boots on:
+    # * platform, its board's platform record (Platform);
+    # * memory_mib, its RAM, from which the part Fiasco keeps follows (fiasco_reserve_mib,
+    #   by Platform.fiasco_reserve);
+    # * system_growth_mib, added to both root_memory and system_baseline of the development
+    #   manifest; what it leaves of the added RAM widens the room bootstrap keeps for the
+    #   archive;
+    # * tmp_growth_mib, added to /tmp's cap, and part of the system growth, since /tmp lives
+    #   in the baseline;
+    # * apps_growth_mib, added to both the apps row's memory and root_memory, and negative
+    #   on a QEMU model with less RAM than its board (Machine.qemu_model);
+    # * root_mib, the root task's place in MiB from the start of RAM (root_address), counted
+    #   from the record's ram_first, which the root's link takes
+    #   (liberx/backend/fiasco/root.ld). The root is a fixed image, so each machine names
+    #   its place, low enough that a small machine's RAM holds it; an archive the root lands
+    #   on moves behind it at boot (kernel/core/boot_place.c, erx_boot_place_archive);
+    # * boot_timeout_s, the machine's boot timeout where its manifest's is too short for it
+    #   (docs/design-system.md, "The manifest"), which its image's manifest states
+    #   (with_boot_timeout), and nil on a machine that keeps its manifest's.
+    # An image of the board's own manifest boots on the platform record's own machine
+    # (Machine.development); a test image whose suites need more memory or carry a larger
+    # archive (OracleQemu) names a larger one, and Pack's manifest check proves the grown
+    # manifest against the platform record of that machine as it proves the development one.
+    Machine = Data.define(:platform, :memory_mib, :system_growth_mib, :tmp_growth_mib, :apps_growth_mib, :root_mib,
                           :boot_timeout_s) do
       # The record's own machine: its RAM, the root at NativeRoot's
       # development place. The board's own manifest (Platform#manifest_source) is packed
@@ -289,7 +292,21 @@ module Erx
       # manifest, the website's alone aside (Machine.site).
       def self.development(platform)
         new(platform: platform, memory_mib: platform.memory_mib,
-            system_growth_mib: 0, tmp_growth_mib: 0, root_mib: NativeRoot::DEVELOPMENT_ROOT_MIB)
+            system_growth_mib: 0, tmp_growth_mib: 0, apps_growth_mib: 0, root_mib: NativeRoot::DEVELOPMENT_ROOT_MIB)
+      end
+
+      # The machine QEMU's model of the board boots the board's manifest on: the RAM the
+      # model has of the record's (QemuPlan.memory_of), with the apps row and root_memory
+      # shrunk by the room for root_memory, RAM less fiasco_reserve, that the model lacks
+      # against the record, so the model's image leaves the archive at least the room the
+      # board's leaves it and every other budget is the board's. The raspi4b model has less
+      # than the 4 GB board, so QEMU boots that board's image with a smaller apps row
+      # (docs/design-platforms.md, "The model's image"); a model whose -m sets the RAM has the
+      # record's, and its machine is the development one.
+      def self.qemu_model(platform)
+        board = development(platform)
+        model = board.with(memory_mib: QemuPlan.memory_of(platform))
+        model.with(apps_growth_mib: model.root_room_mib - board.root_room_mib)
       end
 
       # The machine the website's emulator boots the site image on: the RAM site/terminal.js
@@ -311,6 +328,10 @@ module Erx
 
       # The part of the RAM Fiasco keeps as its kernel memory.
       def fiasco_reserve_mib = Platform.fiasco_reserve(memory_mib << 20) >> 20
+
+      # RAM less fiasco_reserve, which holds root_memory, the archive and what the boot
+      # keeps beside them (Manifest::RootStartup.check_archive).
+      def root_room_mib = memory_mib - fiasco_reserve_mib
 
       # The machine's RAM ranges: the record's, cut to memory_mib from the top
       # (RamRanges.cut), or with the last grown to it (RamRanges.grown) where QEMU's -m sets
@@ -390,6 +411,15 @@ module Erx
         [ram_end, 'the end of RAM']
       end
 
+      # source with the apps row's memory and root_memory each grown by apps_growth_mib, or
+      # source itself on a machine that keeps its manifest's apps row (Manifest::Edit).
+      def with_apps_growth(source)
+        return source if apps_growth_mib.zero?
+
+        Manifest::Edit.grow(source, { %w[apps memory] => apps_growth_mib << 20,
+                                      %w[machine root_memory] => apps_growth_mib << 20 })
+      end
+
       # source with this machine's boot timeout stated in its machine record, or source
       # itself on a machine that keeps its manifest's.
       def with_boot_timeout(source)
@@ -412,6 +442,10 @@ module Erx
          '-serial', 'null', '-serial', 'null', '-no-reboot']
       end
 
+      # The board's development manifest as an image of it on this machine carries it,
+      # sessions and all (with_apps_growth): what build and build_medium pack by default.
+      def board_manifest(root) = with_apps_growth(platform.manifest_source(root))
+
       # The board's development manifest, as this machine boots it (manifest).
       def test_manifest(root) = manifest(platform.manifest_source(root))
 
@@ -419,14 +453,15 @@ module Erx
       # template (ProductionImage.without_sessions), so the console's login at boot starts
       # no session and the UART stays with the system shell, and with root_memory and
       # system_baseline each grown by system_growth_mib and the system domain's /tmp cap,
-      # its runtime limits' tmp, by tmp_growth_mib; every other record is unchanged (Manifest::Edit).
+      # its runtime limits' tmp, by tmp_growth_mib, and the apps row as with_apps_growth
+      # grows it; every other record is unchanged (Manifest::Edit).
       def manifest(source)
         raise Error, "/tmp's growth is more than the system's" if tmp_growth_mib > system_growth_mib
 
-        Manifest::Edit.grow(ProductionImage.without_sessions(source),
-                          { %w[machine root_memory] => system_growth_mib << 20,
-                            %w[machine system_baseline] => system_growth_mib << 20,
-                            ['runtime_limits system', 'tmp'] => tmp_growth_mib << 20 })
+        with_apps_growth(Manifest::Edit.grow(ProductionImage.without_sessions(source),
+                                             { %w[machine root_memory] => system_growth_mib << 20,
+                                               %w[machine system_baseline] => system_growth_mib << 20,
+                                               ['runtime_limits system', 'tmp'] => tmp_growth_mib << 20 }))
       end
     end
 
@@ -494,7 +529,7 @@ module Erx
     # the website's image build (InteractiveBoot, `tools/erx boot --without-web`), which
     # alone writes the image's build record (ImageRecord), so the website takes no other
     # image.
-    def build(directory:, manifest_source: @machine.platform.manifest_source(@root), apps: ImageApps.none, record: false)
+    def build(directory:, manifest_source: @machine.board_manifest(@root), apps: ImageApps.none, record: false)
       raise Error, 'an image takes packages only into its medium\'s system partition: pack them with --medium' unless
         apps.packages.empty?
 
@@ -511,26 +546,28 @@ module Erx
     PUBLISHED_APPS_DIRECTORY = 'build/published-apps'
 
     # `tools/erx pack`'s one build: Fiasco for platform (Fiasco#build_for), then the
-    # production image into packed_directory, cleared first, on Machine.development, since
-    # it carries the board's manifest, with the packages of apps (ImageApps::Plan,
+    # production image of the board's manifest as machine carries it
+    # (Machine#board_manifest), on machine, Machine.development by default, into
+    # directory, packed_directory by default, cleared first; with the packages of apps (ImageApps::Plan,
     # `tools/erx pack --app`), and with its medium when medium, a MediumKind, is given:
     # the published kind is the website's (`tools/erx pack --published`). What the
     # kind does not take is refused before Fiasco builds (check_medium), and so is a
     # published medium in a tree whose Doom example is not fetched (DoomProgram.check_fetched,
     # which the one build runs again). Nothing on disk tells a published medium from a
     # builder's yet (docs/todo-site.md, "site, the QEMU virt download"). Returns build's or
-    # build_medium's result. The raspi4b suite boots the development card this leaves.
-    def self.pack_platform(root:, runner:, compiler:, linker:, platform:, medium:, jobs: 4, apps: ImageApps.none)
-      machine = Machine.development(platform)
+    # build_medium's result. The raspi4b suite packs the development card for QEMU's
+    # model (Machine.qemu_model) into a directory of its own (Raspi4bShell::PACKED_DIRECTORY).
+    def self.pack_platform(root:, runner:, compiler:, linker:, platform:, medium:, jobs: 4, apps: ImageApps.none,
+                           machine: Machine.development(platform), directory: packed_directory(platform))
       check_medium(medium, machine: machine, apps: apps) if medium
       DoomProgram.check_fetched(root: root, runner: runner) if medium&.published?
       fiasco = Fiasco.new(root: root, runner: runner, compiler: compiler)
       fiasco.build_for(platform, jobs: jobs)
-      directory = clear_directory(root: root, path: File.join(root, packed_directory(platform)))
+      cleared = clear_directory(root: root, path: File.join(root, directory))
       image = new(root: root, runner: runner, compiler: compiler, linker: linker, machine: machine, fiasco: fiasco)
-      return image.build(directory: directory, apps: apps) unless medium
+      return image.build(directory: cleared, apps: apps) unless medium
 
-      image.build_medium(directory: directory, kind: medium, apps: apps)
+      image.build_medium(directory: cleared, kind: medium, apps: apps)
     end
 
     # The image and the medium that holds it, both in directory, which must be clean: by
@@ -548,7 +585,7 @@ module Erx
     # code. The website's image (InteractiveBoot) goes through build, which asks for no
     # example, so it never carries Doom.
     def build_medium(directory:, kind: MediumKind.development, machine: @machine,
-                     manifest_source: machine.platform.manifest_source(@root), apps: ImageApps.none)
+                     manifest_source: machine.board_manifest(@root), apps: ImageApps.none)
       on_own_board(machine)
       self.class.check_medium(kind, machine: machine, apps: apps)
 

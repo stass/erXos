@@ -1522,6 +1522,22 @@ first going to a null device. The model has no UART3, so the host link is
 not checked on it, and its mini UART takes no clock, so neither is the
 pinned core clock.
 
+**The model's image.** The model has less RAM than the 4 GB board the
+record names, and the root refuses a `root_memory` its pool cannot hold
+([design-fiasco.md](design-fiasco.md#the-phase-1-manifest-check), "The
+root startup rule"), so the `raspi4b` suite boots not the board's own
+image but the board's manifest packed for the model's machine
+(`ProductionImage::Machine.qemu_model`): its RAM is what the model has
+of the record's ranges, and its apps row and `root_memory` shrink by the
+room for them, RAM less `fiasco_reserve`, that the model lacks against
+the board. Every other budget is the board's, so the model boots the
+board's domains and sessions and leaves the archive at least the room the
+board leaves it; only the room for apps is smaller. The cut is derived
+from the model's RAM, never written down, and every image QEMU's model
+boots of the board's manifest, the `blk` bench set's among them, is
+packed on that machine. The suite packs into a directory of its own, so
+the card `tools/erx pack` leaves is always the board's.
+
 **BL31 on the model.** No firmware runs on the model. QEMU's generic
 loader (`-device loader`) puts TF-A's Pi 4 BL31, built from its pinned
 release, at address 0 and starts CPU 0 there (`cpu-num=0`); puts the

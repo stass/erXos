@@ -176,14 +176,14 @@ class ProductionImageTest < Minitest::Test
   end
 
   # What a medium's kind does not carry is refused before anything is built, by
-  # build_medium and by `tools/erx pack` (pack_platform, which packs every medium on the
+  # build_medium and by `tools/erx pack` (pack_platform, which packs its media on the
   # record's own machine, so its refusal is the apps one): a published medium on another
   # machine than Machine.development, or with an app, signer or --local of its builder's; a
   # card, which is the website's whatever its kind, with either, or with test code. The
   # card's manifest keeps the board's apps row, as QEMU's medium's does.
   def test_a_medium_refuses_what_its_kind_does_not_carry
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
-    assert_match(/^apps\n  memory [0-9]+\n  max 1\n  services display net\n/, pi.manifest_source(ROOT))
+    assert_match(/^apps\n  memory [0-9]+\n  max 4\n  services display net\n/, pi.manifest_source(ROOT))
     local = Erx::ImageApps.plan([], enable: [], local: true)
     builders = Erx::ImageApps.plan([CLOCK], enable: [])
     card = 'the raspi4b card is the one the website offers: it carries the kiosk alone and takes no app, signer or --local'
@@ -991,8 +991,7 @@ class ProductionImageTest < Minitest::Test
     { 'root_memory' => 1024, 'system_baseline' => 1024, 'tmp' => 64 }.each do |field, growth|
       assert_equal manifest_number(source, field) + (growth << 20), manifest_number(grown, field)
     end
-    changed = source.lines.zip(grown.lines).reject { |old, new| old == new }.map { |old, _| old[/\A *[a-z_]+/].strip }
-    assert_equal %w[root_memory system_baseline tmp], changed.sort
+    assert_equal %w[root_memory system_baseline tmp], changed_fields(source, grown)
     assert_equal source, DEVELOPMENT.manifest(plain)
     assert_equal PLATFORM.record, DEVELOPMENT.record, 'the development machine is the record'
     assert_equal(PLATFORM.record.merge('ram' => [[PLATFORM.ram_first, 2048 << 20]], 'fiasco_reserve' => 124 << 20),
@@ -1105,6 +1104,50 @@ class ProductionImageTest < Minitest::Test
     assert_equal 600, Erx::Manifest::Edit.value(stated, record: 'machine', field: 'boot_timeout_s')
     assert_nil DEVELOPMENT.boot_timeout_s
     assert_same source, DEVELOPMENT.with_boot_timeout(source)
+  end
+
+  # QEMU's raspi4b model has less of the record's RAM than the 4 GB board, so its suite
+  # packs the board's manifest for the model's machine (Machine.qemu_model), whose apps
+  # row and root_memory shrink by the room for them the model lacks, RAM less
+  # fiasco_reserve: the board's manifest is admitted on the record, the model's on the
+  # model's RAM, each leaving the archive at least the room the board leaves it, and the
+  # board's own is refused on the model. Every other record is unchanged, and QEMU virt's
+  # model, which has its record's RAM, packs the board's manifest itself.
+  def test_the_qemu_raspi4b_machine_shrinks_the_apps_row_to_the_models_ram
+    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    board = Erx::ProductionImage::Machine.development(pi)
+    model = Erx::ProductionImage::Machine.qemu_model(pi)
+    assert_equal Erx::QemuPlan.memory_of(pi), model.memory_mib
+    source = pi.manifest_source(ROOT)
+    shrunk = model.with_apps_growth(source)
+    lacks = (board.memory_mib - board.fiasco_reserve_mib - model.memory_mib + model.fiasco_reserve_mib) << 20
+    value = ->(text, record, field) { Erx::Manifest::Edit.value(text, record: record, field: field) }
+    [%w[machine root_memory], %w[apps memory]].each do |record, field|
+      assert_equal value.(source, record, field) - lacks, value.(shrunk, record, field)
+    end
+    frontend = Erx::Manifest::Frontend
+    assert_equal %w[memory root_memory], changed_fields(frontend.render(frontend.read(source)), shrunk)
+
+    codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
+    admit = lambda do |text, machine|
+      arguments = ManifestContextFixture.arguments(codec).merge(platform: machine.record, build_kind: 'development')
+      context = Erx::Manifest::Context.new(**arguments)
+      Erx::Manifest.admit(source: text, codec: codec, context: context, planner: ManifestContextFixture.accepting_planner)
+    end
+    room = lambda do |text, machine|
+      report = admit.(text, machine).report
+      Erx::Manifest::RootStartup.check_archive(archive_bytes: 64 << 20, root_memory: report.fetch('root_memory'),
+                                               dma_memory: report.fetch('dma_memory'), loaded_bytes: 3 << 20,
+                                               **Erx::Manifest::RootStartup.archive_machine(machine.record))
+                                .archive_max_bytes
+    end
+    assert_operator room.(shrunk, model), :>=, room.(source, board)
+    error = assert_raises(Erx::Manifest::Invalid) { admit.(source, model) }
+    assert_equal 'root_startup', error.field, error.message
+
+    virt = Erx::Platform.load(root: ROOT, name: 'qemu-virt')
+    assert_equal Erx::ProductionImage::Machine.development(virt), Erx::ProductionImage::Machine.qemu_model(virt)
+    assert_same source, board.with_apps_growth(source)
   end
 
   # The room line prints the room root_memory leaves the archive.
@@ -1406,6 +1449,12 @@ class ProductionImageTest < Minitest::Test
   private
 
   def manifest_number(text, field) = Integer(text[/^  #{field} ([0-9]+)$/, 1], 10)
+
+  # The names of the fields printed manifest after holds otherwise than before, line by
+  # line, sorted.
+  def changed_fields(before, after)
+    before.lines.zip(after.lines).reject { |old, new| old == new }.map { |old, _| old[/\A *[a-z_]+/].strip }.sort
+  end
 
   def refusal_machine = DEVELOPMENT.refusal(root_memory: manifest_number(PLATFORM.manifest_source(ROOT), 'root_memory'))
 end

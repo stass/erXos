@@ -145,8 +145,9 @@ module Erx
     end
 
     # The system set of a benchmark for a board's platform, laid out under
-    # NativeBench::BoardSets::DIRECTORY as a bench set is: the development test image with
-    # the benchmark's code added, and the development set's files with the bench words
+    # NativeBench::BoardSets::DIRECTORY as a bench set is: the development test image on
+    # machine (the board's by default, QEMU's model's for a set QEMU boots) with the
+    # benchmark's code added, and the development set's files with the bench words
     # (KernelWords.bench) and the start words on its line. Answers Laid: the bench set's
     # facts (NativeBench::BoardSets::Laid, whose root flags are none) and the SHA-256 of
     # each module the image carries under GUEST_PATH, by name.
@@ -155,11 +156,12 @@ module Erx
     class Sets
       def initialize(root:, platform:, runner: Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs')),
                      compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''), kernel_words: [],
-                     start_words: SystemBench.start_words)
+                     start_words: SystemBench.start_words, machine: ProductionImage::Machine.development(platform))
         raise Error, "bench: #{platform.name} boots no boot partition" unless BootPartition.boot_partition_medium?(platform)
 
         @root = File.expand_path(root)
         @platform = platform
+        @machine = machine
         @runner = runner
         @compiler = compiler
         @linker = linker
@@ -191,8 +193,7 @@ module Erx
         sources = [*[STARTER, *SystemBench.declared(name).guests].map { |module_name| File.join(@root, 'bench', "#{module_name}.erl") }, plan]
         codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
         added = entries(code, sources, codec)
-        machine = ProductionImage::Machine.development(@platform)
-        ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: machine, fiasco: fiasco)
+        ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine, fiasco: fiasco)
                        .build_test_image(directory: ProductionImage.clear_directory(root: @root, path: File.join(build, 'image')),
                                          added: added)
       end

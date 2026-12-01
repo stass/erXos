@@ -86,11 +86,14 @@ limits display
 # 1 MiB; the media domain, 25 MiB and outer 1 MiB; and the Bluetooth domain, 32 MiB and
 # outer 1 MiB: 369 MiB and 52 KiB in all.
 # The system baseline is QEMU virt's 46 MiB.
-# root_memory, 490 MiB and 52 KiB before ntpd's and bleuart's principals add their own
-# (their comments), admits the baseline, the principal's 369 MiB and 52 KiB, the apps row's 66 MiB, the SD
+# root_memory, 3346 MiB and 52 KiB before ntpd's and bleuart's principals add their own
+# (their comments), admits the baseline, the principal's 369 MiB and 52 KiB, the apps row's 2922 MiB, the SD
 # controller's 1 MiB of DMA memory, GENET's 1 MiB of device memory and the VL805's 1 MiB
-# of contiguous memory with 6 MiB no one is promised, and lies well below what the
-# 4 GB Pi 4 the record names leaves the root: RAM less fiasco_reserve is 3718 MiB there.
+# of contiguous memory with 6 MiB no one is promised. Of what the 4 GB Pi 4 the record
+# names leaves the root, RAM less fiasco_reserve, 3718 MiB, it leaves the archive about
+# 256 MiB beside what the boot keeps (Pack's archive rule). QEMU's raspi4b
+# model has less of the record's RAM, so its suite packs this manifest with the apps
+# row and root_memory shrunk by the room the model lacks (ProductionImage::Machine.qemu_model).
 principal system
   memory 386977792
   grant @share.users
@@ -98,9 +101,11 @@ principal system
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): 66 MiB, one app of the default
-# 64 MiB with its session's outer 1 MiB and the outer budget of one that has ended, or
-# more apps that declare less between them; max 4, the card's dashboard and three more
+# The apps row (docs/design-packaging.md, "The apps row"): 2922 MiB, what the 4 GB board
+# leaves beside the system's budgets and the archive's room (root_memory's comment): two
+# apps of 1459 MiB, about 1.42 GiB, each, room for an unkernel machine apiece as separate
+# apps, with each session's outer 1 MiB, the outer budget of one that has ended and 1 MiB
+# to spare, or more apps that declare less between them; max 4, the card's dashboard and three more
 # apps a user installs, so the display domain's outer budget pays for four pixel areas,
 # and the storage and network domains' quotas hold four apps' connections (development.txt);
 # and the display and net, which the build grants the
@@ -111,7 +116,7 @@ principal system
 # packages, the display and net), and two more for root's session's display connection
 # and its replacement's.
 apps
-  memory 69206016
+  memory 3063939072
   max 4
   services display net
 machine
@@ -120,7 +125,7 @@ machine
   console "/soc/serial@7e215040"
   hostlink "/soc/serial@7e201600"
   platform "raspi4b"
-  root_memory 592498688
+  root_memory 3587231744
   system_baseline 48234496
   system_share @share.system
   users_share @share.users

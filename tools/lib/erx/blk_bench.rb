@@ -219,11 +219,12 @@ module Erx
           'command_line' => booted[:command_line] }.compact
       end
 
-      # The system set for raspi4b, booted with a random boot name on its entry's line, as
-      # the board's walk boots it.
+      # The system set for raspi4b, packed for QEMU's model (ProductionImage::Machine.qemu_model)
+      # and booted with a random boot name on its entry's line, as the board's walk boots it.
       def system_set_boot(jobs:)
         shell = Raspi4bShell.new(root: @root, runner: @runner)
-        laid = SystemBench::Sets.new(root: @root, platform: shell.platform, runner: @runner).call(BENCHMARK, jobs: jobs)
+        laid = SystemBench::Sets.new(root: @root, platform: shell.platform, runner: @runner,
+                                     machine: ProductionImage::Machine.qemu_model(shell.platform)).call(BENCHMARK, jobs: jobs)
         shell.system_set_boot(laid, name: SecureRandom.hex(16), jobs: jobs).merge(workload: laid.image_beams)
       end
 

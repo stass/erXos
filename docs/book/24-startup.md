@@ -548,8 +548,11 @@ with access to all memory, and BL31 stays at EL3
 ([design-platforms.md, Firmware](../design-platforms.md#firmware));
 erXos trusts both, having no choice.
 
-The board boots on QEMU's `raspi4b` model, under TCG, and on a real
-4 GB board from the SD card `make pack PLATFORM=raspi4b` builds. It needs
+The board boots on a real 4 GB board from the SD card
+`make pack PLATFORM=raspi4b` builds, and on QEMU's `raspi4b` model, under
+TCG, from the same manifest packed with less room for apps, since the
+model has less RAM
+([design-platforms.md, Bring-up under QEMU](../design-platforms.md#bring-up-under-qemu)). It needs
 a bootloader dated 2022-12-01 or later, which can read the
 boot-selection record
 ([chapter 16](16-storage.md#1661-the-boot-selection-record)).

@@ -4855,8 +4855,8 @@ list ([todo-performance.md](todo-performance.md)):
    manifest, runs it only after `service bleuart enable` and `service
    bleuart start` at the board's console. A machine serves `nus` through
    one grant, so no app on the board may handle it, and the `apps` row
-   keeps `services display net` and `max 1`, with the kiosk alone on
-   every card, whatever its kind
+   keeps `services display net`, with the kiosk the one package every
+   card carries, whatever its kind
    ([design-packaging.md](design-packaging.md#the-apps-row)). The echo
    stays a test-only configured domain of the QEMU suite (decision 6),
    and the echo package, `examples/echo`, declaring `gatt nus` under

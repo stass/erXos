@@ -588,25 +588,32 @@ module Erx
 
     def line(text) = /\A#{Regexp.escape(text)}\r*\n\z/n
 
+    # Where the suite packs its image and card, apart from `tools/erx pack`'s
+    # (ProductionImage.packed_directory), since it packs them for the model's machine.
+    PACKED_DIRECTORY = 'build/production-image/raspi4b-qemu'
+
     # The Pi's production image with its boot partition, as `tools/erx pack --medium
-    # --platform raspi4b` writes it (ProductionImage.pack_platform), the development card,
+    # --platform raspi4b` writes it (ProductionImage.pack_platform), but packed for the
+    # model's machine (ProductionImage::Machine.qemu_model), whose RAM is less than the
+    # 4 GB board's, so its apps row and root_memory are smaller; the development card,
     # which carries the kiosk as the published one does but not Doom, so the suite needs
     # no example fetched; booted from the partition's own kernel8.img and bl31.bin, so
     # what the model boots is what the card holds; the model's tree stands in for the one
     # the firmware would make from the partition's tree and overlays.
     def build_inputs(jobs:)
       ProductionImage.pack_platform(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @platform,
-                                    medium: ProductionImage::MediumKind.development, jobs: jobs)
+                                    medium: ProductionImage::MediumKind.development, jobs: jobs,
+                                    machine: ProductionImage::Machine.qemu_model(@platform), directory: PACKED_DIRECTORY)
       located_inputs
     end
 
     def located_inputs
-      partition = File.join(@root, ProductionImage.packed_directory(@platform), BootPartition::PARTITION)
+      partition = File.join(@root, PACKED_DIRECTORY, BootPartition::PARTITION)
       image = File.join(partition, BootPartition::KERNEL)
       bl31 = File.join(partition, BootPartition::ARMSTUB)
       dtb = located_dtb
       [image, bl31, dtb].each { |path| raise Error, "raspi4b: #{path} is not built" unless File.file?(path) }
-      card = File.join(@root, ProductionImage.packed_directory(@platform), BootPartition::IMAGE)
+      card = File.join(@root, PACKED_DIRECTORY, BootPartition::IMAGE)
       raise Error, "raspi4b: #{card} is not built" unless File.file?(card)
 
       { image: image, dtb: dtb, stub: patched_stub(bl31), card: card }

@@ -167,13 +167,13 @@ Raspberry Pi's reads:
 
 ```text
 apps
-  memory 69206016
-  max 1
+  memory 3063939072
+  max 4
   services display net
 ```
 
-It says that all apps together share 66 MiB, that one boot holds at
-most one app, and that an app may ask for the display and the network,
+It says that all apps together share 2922 MiB, room for two apps of
+about 1.42 GiB each, that one boot holds at most four apps, and that an app may ask for the display and the network,
 nothing else ([design-packaging.md, The `apps` row](../design-packaging.md#the-apps-row)).
 QEMU `virt`'s development manifest has a row with four apps and the
 same two services (`config/manifest/qemu-virt-development.txt`). A board
@@ -419,7 +419,7 @@ Follow the dashboard through it on the Raspberry Pi. Its header was
 built against the image's ABI for the same architecture. Its name,
 `dashboard`, names nothing in the manifest. The registry is empty, so
 it takes the one entry. It declares no memory, so it takes 64 MiB,
-which fits within the row's 66 MiB. It needs `display` and `net`, both
+which fits within the row's 2922 MiB. It needs `display` and `net`, both
 of the row. Admission keeps the `packages` and `system` rows and the
 two it needs, and records the signer, `image`.
 

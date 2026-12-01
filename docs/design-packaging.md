@@ -457,11 +457,14 @@ The row's size follows from how the build counts it:
   * QEMU `virt`'s development machine sets `max` 4: with the default 8,
     the row's reserve leaves the archive less room than the development
     image's archive needs.
-  * The Raspberry Pi 4 sets `max` 1: its card, the only medium a
-    Raspberry Pi 4 image takes packages on, trusts no key
-    ([The shipped manifests](#the-apps-row)), so it holds only the one
-    package its build adds, the dashboard, and the display pays for one
-    pixel area.
+  * The Raspberry Pi 4 sets `max` 4, the card's dashboard and three more
+    apps a user installs, so the display pays for four pixel areas, and
+    `memory` 2922 MiB, what the 4 GB board leaves beside the system's
+    budgets and about 256 MiB for the archive: two apps of about
+    1.42 GiB each, room for an unkernel machine apiece. QEMU's `raspi4b`
+    model, with less RAM, boots the board's manifest with the row
+    shrunk to it ([design-platforms.md](design-platforms.md#bring-up-under-qemu),
+    "The model's image").
 
   When the archive grows past the room `max` leaves it, the packer
   refuses the image, and the board's `max` is lowered then; a `max` set
