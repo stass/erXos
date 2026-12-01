@@ -482,12 +482,13 @@ program_names_test() ->
 
 %% within's refusals, each before anything starts: no `--`, no command, a
 %% flag other than -f, an unknown right, a right (which no program can hold
-%% yet), a path the session's namespace does not hold, and a command that is
-%% not a program: an Erlang command, which would need a command domain of its
-%% own, and a builtin.
+%% yet), a path the session's namespace does not hold or that is not a
+%% directory, and a command that is not a program: an Erlang command, which
+%% would need a command domain of its own, and a builtin.
 within_refusals_test() ->
     Me = self(),
     Dir = list_to_binary(erx_test_dir:new()),
+    ok = file:write_file(<<Dir/binary, "/file">>, <<>>),
     State = (runner_state(#{}, {tty, fun(Bytes) -> Me ! {err, iolist_to_binary(Bytes)}, ok end}))#{cwd := Dir},
     Usage = <<"usage: within [-f right] ... [path ...] -- command [arg ...]\n">>,
     Cases = [{[<<"/">>, <<"exit42">>], <<"usage">>, <<"within: ", Usage/binary>>},
@@ -502,6 +503,8 @@ within_refusals_test() ->
               <<"within: -f signal: rights are not supported yet\n">>},
              {[<<"no-such">>, <<"--">>, <<"exit42">>], <<"no such file or directory">>,
               <<"within: ", Dir/binary, "/no-such: no such file or directory\n">>},
+             {[<<"file">>, <<"--">>, <<"exit42">>], <<"not a directory">>,
+              <<"within: ", Dir/binary, "/file: not a directory\n">>},
              {[<<"/">>, <<"--">>, <<"echo">>, <<"hi">>], <<"not supported">>,
               <<"within: echo: Erlang commands are not supported yet\n">>},
              {[<<"/">>, <<"--">>, <<"cd">>], <<"not supported">>,
@@ -533,6 +536,9 @@ within_start_spec_test() ->
         ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>, <<"a">>],
                        within => lists:sort([{<<"/tmp">>, ro}, {<<Dir/binary, "/sub">>, ro}]), spawn => false},
                      Spec([<<"within">>, <<"/tmp/">>, <<"sub">>, <<"/tmp">>, <<"--">>, <<"exit42">>, <<"a">>])),
+        %% A path below another named one adds nothing and is left out.
+        ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>], within => [{Dir, ro}], spawn => false},
+                     Spec([<<"within">>, <<"sub">>, Dir, <<"--">>, <<"exit42">>])),
         ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"/bin/exit42">>], within => [], spawn => false},
                      Spec([<<"within">>, <<"--">>, <<"/bin/exit42">>])),
         ?assertEqual(#{image => <<"bin/exit42">>, argv => [<<"exit42">>], within => all, spawn => false},

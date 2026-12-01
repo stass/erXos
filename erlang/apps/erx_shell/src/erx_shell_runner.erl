@@ -140,17 +140,13 @@ guarded(Request, S) ->
     end.
 
 request({run, [Name | Args], Vars}, #{table := Table} = S) ->
-    case erx_shell_namespace:lookup(Name, Table) of
+    case resolve(Name, Table) of
         {builtin, cd} -> cd(Args, Vars, S);
         {builtin, within} -> within(Args, Vars, S);
         {builtin, _Job} -> {job_builtin(Name, Args, S), S};
         {erlang, Entry} -> {command(Entry, Args, Vars, S), S};
-        {conflict, _} -> not_found(Name, S);
-        not_found ->
-            case erx_shell_program:find(Name) of
-                {ok, Image} -> {program(Name, Image, Args, all, Vars, S), S};
-                not_found -> not_found(Name, S)
-            end
+        {program, Image} -> {program(Name, Image, Args, all, Vars, S), S};
+        not_found -> not_found(Name, S)
     end;
 request({glob, Pattern}, #{cwd := Cwd} = S) ->
     {glob(Pattern, Cwd), S};
@@ -244,81 +240,100 @@ program(Name, Image, Args, Within, Vars, #{cwd := Cwd} = S) ->
 %%% within
 
 %% `within [-f right] ... [path ...] -- command [arg ...]`: the program
-%% command started with a namespace of the named paths alone, each
-%% read-only and made absolute against the working directory, and
-%% nothing else (docs/design-shell.md, "Starting programs"). Narrowing is
-%% the program handler's, which refuses a path the session's namespace
-%% does not hold and rights beyond the session's; the shell asks only for
-%% read-only ones and first refuses a path it cannot reach itself, so the
-%% diagnostic names the path. Refused here: a right (`-f`), which no
-%% program can hold yet, and a command that is not a program, since an
-%% Erlang command would need a command domain of its own (docs/todo-shell.md).
-within(Args, Vars, #{cwd := Cwd, table := Table} = S) ->
-    try
-        {Rights, Paths, Name, CommandArgs} = within_args(Args),
-        within_rights(Rights),
-        Within = [{Path, ro} || Path <- lists:usort([held(erx_cmd:path(Cwd, Path)) || Path <- Paths])],
-        Image = within_program(Name, Table),
-        {program(Name, Image, CommandArgs, Within, Vars, S), S}
+%% command started with a namespace of the named directories alone, each
+%% read-only and made absolute against the working directory, and nothing
+%% else (docs/design-shell.md, "Starting programs"). The narrowing is the
+%% program handler's, which refuses a path its starter's table does not
+%% hold and rights beyond the starter's; the shell asks only for read-only
+%% ones. Refused before anything starts (within_plan/3): a right (`-f`),
+%% which no program can hold yet; a path that is not a directory the
+%% session reaches, named in the diagnostic; and a command that is not a
+%% program, since an Erlang command would need a command domain of its own
+%% (docs/todo-shell.md).
+within(Args, Vars, S) ->
+    try within_plan(Args, S) of
+        {Name, Image, CommandArgs, Within} -> {program(Name, Image, CommandArgs, Within, Vars, S), S}
     catch
         throw:{within, Status, Diagnostic} -> {Status, diagnose(S, Diagnostic)}
     end.
+
+%% The program, its arguments and its start spec's `within`, or a throw of
+%% the refusal. A path at or below another named one is left out: the outer
+%% one already gives it read-only, with every mount below it, and the
+%% handler refuses two entries at one point.
+within_plan(Args, #{cwd := Cwd, table := Table}) ->
+    {Rights, Paths, Name, CommandArgs} = within_args(Args),
+    within_rights(Rights),
+    Held = lists:usort([held(erx_cmd:path(Cwd, Path)) || Path <- Paths]),
+    Outer = [Path || Path <- Held, not lists:any(fun(Other) -> below(Path, Other) end, Held)],
+    {Name, within_program(Name, Table), CommandArgs, [{Path, ro} || Path <- Outer]}.
 
 within_args(Args) ->
     case lists:splitwith(fun(Arg) -> Arg =/= <<"--">> end, Args) of
         {Before, [<<"--">>, Name | CommandArgs]} ->
             case erx_cmd:getopt(Before, "f:") of
                 {ok, Flags, Paths} -> {[Right || {$f, Right} <- Flags], Paths, Name, CommandArgs};
-                {error, usage} -> within_refuse(<<"usage">>, <<>>)
+                {error, usage} -> within_usage(<<>>)
             end;
         _ ->
-            within_refuse(<<"usage">>, <<>>)
+            within_usage(<<>>)
     end.
 
-%% The rights of design-programs.md's table, none of which a program's
-%% handler holds yet.
-within_rights(Rights) ->
-    case [Right || Right <- Rights, not lists:member(Right, [<<"inspect">>, <<"signal">>])] of
-        [Unknown | _] -> within_refuse(<<"usage">>, [<<"within: unknown right: ">>, Unknown, $\n]);
-        [] -> ok
-    end,
-    case Rights of
-        [Right | _] ->
-            within_refuse(<<"not supported">>, [<<"within: -f ">>, Right, <<": rights are not supported yet\n">>]);
-        [] ->
-            ok
+%% design-programs.md's rights, of which no program's handler holds one yet.
+within_rights([]) ->
+    ok;
+within_rights([Right | Rest]) ->
+    case [Unknown || Unknown <- [Right | Rest], not lists:member(Unknown, [<<"inspect">>, <<"signal">>])] of
+        [Unknown | _] -> within_usage([<<"within: unknown right: ">>, Unknown, $\n]);
+        [] -> within_refuse(<<"not supported">>, [<<"within: -f ">>, Right, <<": rights are not supported yet\n">>])
     end.
 
-%% Path, which the session's namespace reaches.
+%% Path, a directory the session's namespace reaches.
 held(Path) ->
     case file:read_file_info(Path) of
-        {ok, _} ->
-            Path;
-        {error, Reason} ->
-            Text = erx_cmd:format_error(Reason),
-            within_refuse(Text, [<<"within: ">>, Path, <<": ">>, Text, $\n])
+        {ok, #file_info{type = directory}} -> Path;
+        {ok, _} -> held_refused(Path, enotdir);
+        {error, Reason} -> held_refused(Path, Reason)
     end.
 
+held_refused(Path, Reason) ->
+    Text = erx_cmd:format_error(Reason),
+    within_refuse(Text, [<<"within: ">>, Path, <<": ">>, Text, $\n]).
+
+%% Whether Path lies below Other, both absolute and normalized.
+below(Path, <<"/">>) -> Path =/= <<"/">>;
+below(Path, Other) -> binary:longest_common_prefix([Path, <<Other/binary, "/">>]) =:= byte_size(Other) + 1.
+
 within_program(Name, Table) ->
-    case erx_shell_namespace:lookup(Name, Table) of
+    case resolve(Name, Table) of
+        {program, Image} ->
+            Image;
         {erlang, _} ->
             within_refuse(<<"not supported">>, [<<"within: ">>, Name, <<": Erlang commands are not supported yet\n">>]);
         {builtin, _} ->
             within_refuse(<<"not supported">>, [<<"within: ">>, Name, <<": not a program\n">>]);
-        {conflict, _} ->
-            within_refuse(<<"not found">>, [Name, <<": not found\n">>]);
         not_found ->
-            case erx_shell_program:find(Name) of
-                {ok, Image} -> Image;
-                not_found -> within_refuse(<<"not found">>, [Name, <<": not found\n">>])
-            end
+            within_refuse(<<"not found">>, [Name, <<": not found\n">>])
     end.
 
-%% A usage refusal prints its diagnostic, if any, before the usage line.
-within_refuse(<<"usage">> = Status, Diagnostic) ->
-    throw({within, Status, [Diagnostic, <<"within: usage: within [-f right] ... [path ...] -- command [arg ...]\n">>]});
+within_usage(Diagnostic) ->
+    within_refuse(<<"usage">>, [Diagnostic, <<"within: usage: within [-f right] ... [path ...] -- command [arg ...]\n">>]).
+
 within_refuse(Status, Diagnostic) ->
     throw({within, Status, Diagnostic}).
+
+%% What a name runs: a builtin, an Erlang command, a program's image, or
+%% nothing; a name two command modules declare runs nothing.
+resolve(Name, Table) ->
+    case erx_shell_namespace:lookup(Name, Table) of
+        {conflict, _} -> not_found;
+        not_found ->
+            case erx_shell_program:find(Name) of
+                {ok, Image} -> {program, Image};
+                not_found -> not_found
+            end;
+        Command -> Command
+    end.
 
 %%% Erlang commands
 

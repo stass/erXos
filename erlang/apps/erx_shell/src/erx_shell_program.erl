@@ -13,7 +13,10 @@ the program's image in the session's release: a name without `/` is
 looked for in `/bin`, the release's `bin/`, and a path names a program
 only as `/bin/NAME`. The driver refuses an image the release does not
 hold with `einval`, and since every other field of the spec is the
-shell's own and checked here, run/3 reads that refusal as `not found`.
+shell's own and checked here or by `within` (erx_shell_runner), run/4
+reads that refusal as `not found`; a `within` path the handler cannot
+parse is refused with `einval` too, which then also reads as `not found`
+(docs/todo-shell.md).
 A domain that runs no command server starts no program, and there every
 such name is not found.
 

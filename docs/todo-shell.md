@@ -817,6 +817,16 @@ to the corpus and follow rc
   `spawn` right with `/bin` and `/bin` keeps its `rx` (every program starts with `spawn => false`, and
   `within` asks `ro` of every path) (`erlang/apps/erx_shell/src/erx_shell_runner.erl`, `within/3`;
   `erlang/apps/erx_shell/src/erx_shell_program.erl`).
+* [Low] shell and programs, `within`'s refusals name the program, not the path, when the handler
+  refuses: a path `file:read_file_info` reaches but no entry of the session's table holds (a
+  directory the runtime shows above its mounts, such as `/dev` over `/dev/tty`) gives `PROG: no such
+  file or directory`, and a path `erx_path:cwd/1` refuses (not UTF-8, longer than `ERX_PATH_MAX`)
+  gives `PROG: not found`, since the image's refusal and the namespace's are both `einval`. Have the
+  handler refuse with the path it refused and a reason of its own, then drop the shell's `held/1`
+  check, which repeats the handler's (`erlang/apps/erx_shell/src/erx_shell_runner.erl`,
+  `erlang/apps/erx/src/erx_prog_handler_core.erl`, `narrowed/2`).
+* [Low] shell, design-shell.md lists `erl` among erXos's builtins, but `erl` is an Erlang command
+  (`erlang/apps/erx_shell/src/erx_cmd_erl.erl`, `-erx_command(erl)`): fix the design's list or the code.
 * [Low] shell, `df`: rc has no `df` (`df: not found`), which a FreeBSD user tries first to see a
   mounted stick's space, and no design document names one. Each tree already answers `statfs`
   (`erx_fs`'s `statfs/1`, e.g. `erx_media_tree:statfs/1`, design-tmp.md's `statfs()` row), so a
