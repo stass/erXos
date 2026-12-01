@@ -11,6 +11,7 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
+#include "erx/grant.h"
 #include "erx/cdefs.h"
 #include "erx/core/boot_handoff.h"
 #include "erx/core/crash.h"
@@ -42,14 +43,16 @@ _Static_assert(ERX_FIASCO_ROOT_SLICE_US >= ERX_SLICE_MIN_US && ERX_FIASCO_ROOT_S
  * make, which sizes the contiguous pool (erx_fiasco_vm_init): the manifest's total
  * for the program root, a test's own figure for a native test root. seeds are
  * what the tree gave (erx_fiasco_program_tree), which the generator mixes in, or NULL
- * for a root that reads no tree; they stay the caller's to erase. slice_us is the quantum of
- * the root's own threads, the service's included: the manifest's system share's slice for the
- * program root, which the manifest reader holds to ERX_SLICE_MIN_US .. ERX_SLICE_MAX_US, and
- * ERX_FIASCO_ROOT_SLICE_US for a root that reads no manifest. Returns NULL, or why the boot
- * cannot go on.
+ * for a root that reads no tree; they stay the caller's to erase. system is the system
+ * domain's effective grant, which the root's own row holds as every domain row holds its
+ * domain's: its slice is the quantum of the root's own threads, the service's included, and
+ * its run is where they sit. The program root passes the manifest's system share, whose slice
+ * the manifest reader holds to ERX_SLICE_MIN_US .. ERX_SLICE_MAX_US, and a root that reads no
+ * manifest passes NULL, for every online CPU, uncapped, at ERX_FIASCO_ROOT_SLICE_US. Returns
+ * NULL, or why the boot cannot go on.
  */
 const char	*erx_fiasco_root_up(const void *archive, size_t archive_bytes, uint64_t dma_bytes,
-	    const erx_fiasco_seeds_t *seeds, uint32_t slice_us);
+	    const erx_fiasco_seeds_t *seeds, const erx_grant_effective_t *system);
 /*
  * Keeps what bootstrap's handoff said of the machine, its build identifier and boot
  * value, for erx_object_info's machine report. It runs once, before

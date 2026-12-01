@@ -88,7 +88,7 @@ static bool	service_thread_steps(uint32_t, uint32_t, uint64_t);
 static void	service_thread_delete(uint32_t, uint32_t);
 static int	service_thread_reap(uint32_t, uint64_t);
 static int	service_thread_set_affinity(uint32_t, uint64_t, uint64_t);
-static l4_sched_param_t service_sched_param(uint32_t, uint64_t);
+static l4_sched_param_t service_sched_param(uint32_t, uint32_t);
 static uint64_t service_cpus_online(void);
 static const char *service_thread_table_init(void);
 static int service_debug_log(uint32_t, const erx_fiasco_debug_log_request_t *);
@@ -153,8 +153,10 @@ erx_fiasco_service_boot(const erx_boot_handoff_view_t *handoff)
 
 const char *
 erx_fiasco_root_up(const void *archive, size_t archive_bytes, uint64_t dma_bytes,
-    const erx_fiasco_seeds_t *seeds, uint32_t slice_us)
+    const erx_fiasco_seeds_t *seeds, const erx_grant_effective_t *system)
 {
+	const erx_share_t unread = { .cpuset = UINT64_MAX, .quota_ns = ERX_QUOTA_NONE, .slice_us = ERX_FIASCO_ROOT_SLICE_US };
+	erx_grant_effective_t every_cpu;
 	const char *reason;
 
 	/*
@@ -176,7 +178,13 @@ erx_fiasco_root_up(const void *archive, size_t archive_bytes, uint64_t dma_bytes
 	if (reason != NULL)
 		return (reason);
 	erx_fiasco_entropy_init(seeds);
-	reason = erx_fiasco_task_table_init(slice_us);
+	if (system == NULL) {
+		reason = erx_grant_effective(&unread, service_cpus_online(), &every_cpu);
+		if (reason != NULL)
+			return (reason);
+		system = &every_cpu;
+	}
+	reason = erx_fiasco_task_table_init(system);
 	if (reason != NULL)
 		return (reason);
 	reason = erx_fiasco_time_init();
@@ -807,6 +815,7 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 		return (ERX_ENOMEM);
 	}
 
+	row->slot[index] = (uint32_t)request->slot;
 	start = (uint64_t *)(void *)&record->start;
 	for (size_t word = 0; word < sizeof(record->start) / sizeof(uint64_t); word++)
 		start[word] = atomic_load_explicit(&from->utcb.mr[word], memory_order_relaxed);
@@ -852,7 +861,7 @@ static bool
 service_thread_steps(uint32_t task, uint32_t index, uint64_t ip)
 {
 	const l4_cap_idx_t cap = erx_fiasco_task_thread_cap(task, index);
-	const l4_sched_param_t param = service_sched_param(task, erx_fiasco_task(task)->affinity[index]);
+	const l4_sched_param_t param = service_sched_param(task, index);
 
 	l4_thread_control_start();
 	l4_thread_control_pager(erx_fiasco_task_gate_slot(task));
@@ -865,23 +874,28 @@ service_thread_steps(uint32_t task, uint32_t index, uint64_t ip)
 		return (false);
 	if (SERVICE_START_FAILS(3) || service_failed(l4_scheduler_run_thread(L4_BASE_SCHEDULER_CAP, cap, &param)))
 		return (false);
+	if (task == ERX_FIASCO_TASK_ROOT)
+		erx_fiasco_trace_set_mask(index, param.affinity.map);
 	return (true);
 }
 
 /*
  * A thread of the task runs at its band's base level, with its domain row's slice as its quantum,
- * at its start and at every move. A mask of 0 leaves the kernel's own: a thread stays on the
- * CPU it was created on.
+ * at its start and at every move, on one CPU: its seat's in its domain's run if its mask as last
+ * set holds it, else that mask's lowest CPU in the domain's set; a thread that set none takes
+ * the domain's whole set (docs/design-fiasco.md, "Scheduling"). A one-CPU mask leaves Fiasco
+ * no choice, so no thread lands on the root service's CPU unless its seat is there.
  */
 static l4_sched_param_t
-service_sched_param(uint32_t task, uint64_t mask)
+service_sched_param(uint32_t task, uint32_t index)
 {
-	const erx_fiasco_task_band_t *bands = &erx_fiasco_task(task)->bands;
-	l4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(bands->band).base,
-	    erx_fiasco_task(bands->domain)->bands.slice_us);
+	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
+	const erx_fiasco_task_band_t *const domain = &erx_fiasco_task(row->bands.domain)->bands;
+	const uint64_t mask = row->affinity[index] & domain->run.cpuset;
+	const uint32_t cpu = erx_seat_cpu(&domain->run, row->slot[index], mask != 0 ? mask : domain->run.cpuset);
+	l4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(row->bands.band).base, domain->slice_us);
 
-	if (mask != 0)
-		param.affinity = l4_sched_cpu_set(0, 0, mask);
+	param.affinity = l4_sched_cpu_set(0, 0, (l4_umword_t)1 << cpu);
 	return (param);
 }
 
@@ -897,9 +911,9 @@ service_cpus_online(void)
 }
 
 /*
- * A thread not started yet takes the mask at its start, and a running one moves
- * now. Fiasco runs it on one CPU of the mask, its own if the mask holds it: a recorded
- * difference.
+ * A thread not started yet takes the mask at its start, and a running one moves now, to the CPU
+ * service_sched_param gives within the mask. A mask that names no CPU of the thread's domain's
+ * set is ERX_EINVAL and changes nothing (docs/design-fiasco.md, "Scheduling").
  */
 static int
 service_thread_set_affinity(uint32_t caller, uint64_t thread, uint64_t mask)
@@ -908,22 +922,20 @@ service_thread_set_affinity(uint32_t caller, uint64_t thread, uint64_t mask)
 	l4_sched_param_t param;
 	uint32_t index, task;
 
-	if (!service_thread_name(caller, thread, &task, &index) || (mask & service_cpus_online()) == 0)
+	if (!service_thread_name(caller, thread, &task, &index))
 		return (ERX_EINVAL);
 	row = erx_fiasco_task(task);
-	if (row->threads[index] == ERX_FIASCO_TASK_THREAD_ABSENT)
+	if (row->threads[index] == ERX_FIASCO_TASK_THREAD_ABSENT ||
+	    (mask & erx_fiasco_task(row->bands.domain)->bands.run.cpuset) == 0)
 		return (ERX_EINVAL);
 	row->affinity[index] = mask;
-	/* The trace names a started thread's CPU only once Fiasco has moved it; until then, unknown. */
-	if (task == ERX_FIASCO_TASK_ROOT)
-		erx_fiasco_trace_set_mask(index, row->threads[index] == ERX_FIASCO_TASK_THREAD_STARTED ? 0 : mask);
 	if (row->threads[index] != ERX_FIASCO_TASK_THREAD_STARTED)
 		return (ERX_OK);
-	param = service_sched_param(task, mask);
+	param = service_sched_param(task, index);
 	if (service_failed(l4_scheduler_run_thread(L4_BASE_SCHEDULER_CAP, erx_fiasco_task_thread_cap(task, index), &param)))
 		return (ERX_EINVAL);
 	if (task == ERX_FIASCO_TASK_ROOT)
-		erx_fiasco_trace_set_mask(index, mask);
+		erx_fiasco_trace_set_mask(index, param.affinity.map);
 	return (ERX_OK);
 }
 

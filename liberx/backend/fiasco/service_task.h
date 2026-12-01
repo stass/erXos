@@ -80,7 +80,8 @@ typedef struct erx_fiasco_task {
 	uint32_t		 stopper;	/* while stopping: the task that stopped it, whom its exit record names */
 	uint64_t		 stop_order;	/* while stopping: the count of stops when it stopped, which orders the teardowns */
 	erx_fiasco_task_thread_t threads[ERX_FIASCO_THREADS_MAX];
-	uint64_t		 affinity[ERX_FIASCO_THREADS_MAX];	/* as last set, 0 for wherever it was created */
+	uint64_t		 affinity[ERX_FIASCO_THREADS_MAX];	/* as last set, 0 for none */
+	uint32_t		 slot[ERX_FIASCO_THREADS_MAX];	/* as its create named it: its seat's slot (erx/core/seat.h) */
 	/* Thread n's pair, its thread and its semaphore, from its create's take until its deletion; none in the root's row. */
 	erx_slot_pair_t		 thread_pairs[ERX_FIASCO_THREADS_MAX];
 	erx_log_rate_t		 log_rate;	/* what its erx_debug_log lines have cost, zero at its start */
@@ -105,9 +106,10 @@ bool		erx_fiasco_task_group_home(uint32_t record, uint32_t *task);
 bool		erx_fiasco_task_live(uint32_t task);
 /*
  * Marks the root live, once its window is up, with its row the system domain's domain row,
- * whose threads take slice_us as their quantum; NULL, or why the boot cannot go on.
+ * whose threads take system's slice as their quantum and sit in its run; NULL, or why the
+ * boot cannot go on.
  */
-const char	*erx_fiasco_task_table_init(uint32_t slice_us);
+const char	*erx_fiasco_task_table_init(const erx_grant_effective_t *system);
 
 /*
  * A thread's pair of the slot pool, which its capabilities in the root name (docs/design-fiasco.md,

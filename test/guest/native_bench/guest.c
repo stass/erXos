@@ -391,7 +391,7 @@ erx_fiasco_root_main(void)
 		bench_fail("erx: bench: no boot name\n");
 	if (reason == NULL)
 		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0,
-		    NULL, ERX_FIASCO_ROOT_SLICE_US);
+		    NULL, NULL);
 	if (reason != NULL) {
 		bench_say("erx: bench: the root did not come up FAILED: ");
 		bench_say(reason);

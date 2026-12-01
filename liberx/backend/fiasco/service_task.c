@@ -150,8 +150,9 @@ erx_fiasco_task_group_home(uint32_t record, uint32_t *task)
 }
 
 const char *
-erx_fiasco_task_table_init(uint32_t slice_us)
+erx_fiasco_task_table_init(const erx_grant_effective_t *system)
 {
+	const erx_share_t grant = erx_grant_effective_read(system);
 	const char *reason;
 
 	erx_slot_pool_init(&task_pairs, task_pairs_taken, 0, ERX_FIASCO_POOL_TASK_PAIRS);
@@ -172,8 +173,11 @@ erx_fiasco_task_table_init(uint32_t slice_us)
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->state = ERX_FIASCO_TASK_LIVE;
 	/* The root's row is the system domain's domain row: its own threads in the root band, the spaces it makes in the app band. */
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->bands = (erx_fiasco_task_band_t){ .domain = ERX_FIASCO_TASK_ROOT,
-	    .band = ERX_FIASCO_BAND_ROOT, .space_band = ERX_BAND_APP, .slice_us = slice_us };
+	    .band = ERX_FIASCO_BAND_ROOT, .space_band = ERX_BAND_APP, .slice_us = grant.slice_us,
+	    .run = erx_seat_run(grant.cpuset, grant.capacity_first, erx_grant_rate_mcpu(&grant)) };
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->threads[0] = ERX_FIASCO_TASK_THREAD_STARTED;
+	/* The first thread, which bootstrap started, is a worker; the service thread sits at its seat. */
+	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->slot[0] = ERX_SLOT_NONE;
 	return (NULL);
 }
 

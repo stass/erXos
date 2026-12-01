@@ -20,7 +20,7 @@
  * semaphore holds 0 whenever its executor enters a park.
  */
 
-#define ERX_BACKEND_PARK_NO_SLOT	UINT32_MAX
+#define ERX_BACKEND_PARK_NO_SLOT	ERX_SLOT_NONE
 /* How many IRQ objects a group holds: one listed bit each, and an index fits ready's bytes. */
 #define ERX_BACKEND_PARK_OBJECTS_MAX	64u
 

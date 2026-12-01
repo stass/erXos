@@ -645,6 +645,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Medium] erXos's kernel, `kernel/sched` and `erx_thread_create`, seats
+  ([design-runtime.md](design-runtime.md#cpus-and-threads)): `erx_seat_cpu` (`kernel/core/seat.c`) places
+  each thread on Fiasco, where the root calls it, but erXos's kernel does not call it yet. `erx_thread_create`
+  assigns the slot and sets the thread's home to `erx_seat_cpu` of its group's run, and `erx_group_configure`
+  sets each member's home again when the run moves, with the affinity case of the design's tests.
 * [Low] kernel and pipes, a pass reservation spanning a hand-off's batches
   ([design-kernel.md](design-kernel.md#passing-capabilities),
   [design-pipes.md](design-pipes.md#hand-offs)): `erx_cap_pass` reserves slots for its own

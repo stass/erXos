@@ -1226,7 +1226,7 @@ is 0: its runtime could never run`. A zero quota is a valid grant for a
 group ([design-abi.md](design-abi.md#types-limits-and-references)), but
 not for a domain, whose runtime needs CPU time to start; a domain to be
 held without CPU is paused, by the whole-space pause, not given a zero
-quota. One function, `erx_rate_mcpu` in the same core as `erx_seat_cpu`,
+quota. One function, `erx_rate_mcpu` in `include/erx/grant.h`,
 turns a quota and a period into thousandths of a CPU, rounding up, and
 divided first so that it needs no bound on the quota; `dom_grant_rate`
 and the kernel's capacity clamp (`quota_mcpu`, `kernel/sched/sched.c`,
@@ -1601,7 +1601,7 @@ turns with normal scheduler 1 on the run's first CPU; that cost is on
   `2S - 1` on each CPU of the run. Seeded fault: the modulo dropped,
   under which the dirty CPU scheduler of a one-CPU run, slot 1, has no
   CPU of its run.
-* `erx_rate_mcpu`, in the same host test: 10,000,001 ns over
+* `erx_rate_mcpu`, in `test/host/dom_core_test.rb`: 10,000,001 ns over
   10,000,000 is 1,001, and `dom_grant_rate` and the kernel's capacity
   clamp of a group advised more than its quota both give it. Seeded
   fault: the clamp's own rounding down kept, under which the clamp gives

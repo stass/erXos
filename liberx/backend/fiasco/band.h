@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
+#include "erx/core/seat.h"
 
 /*
  * The bands of the Fiasco backend (docs/design-fiasco.md, "Bands"). A band is an erx_band_t:
@@ -32,15 +33,16 @@ typedef struct erx_fiasco_band_levels {
 /*
  * What a task row keeps of its bands. Every task names its domain row, the task its domain's
  * domain_space_create made, or the root's own row; a domain row also holds the band of every
- * space made below the domain, its grant's CPU set and its grant's slice, which is the
- * quantum of every thread of every task that names the row.
+ * space made below the domain, its effective grant's run, whose cpuset is the domain's CPU
+ * set, and its grant's slice, which is the quantum of every thread of every task that names
+ * the row.
  */
 typedef struct erx_fiasco_task_band {
 	uint32_t	domain;		/* its domain row's task index */
 	erx_band_t	band;		/* its threads' */
 	erx_band_t	space_band;	/* in a domain row: its sub-spaces' */
 	uint32_t	slice_us;	/* in a domain row: its grant's slice, in ERX_SLICE_MIN_US..ERX_SLICE_MAX_US */
-	uint64_t	cpuset;		/* in a domain row: its grant's CPU set */
+	erx_seat_run_t	run;		/* in a domain row: where its threads sit (erx/core/seat.h) */
 } erx_fiasco_task_band_t;
 
 /* The levels of a band a row holds: an erx_band_t member or one of the root's own. */
@@ -48,8 +50,9 @@ erx_fiasco_band_levels_t	erx_fiasco_band_levels(erx_band_t band);
 
 /*
  * The domain row a domain_space_create request asks for, checked before anything is made:
- * the request's bands, CPU set and slice. A band outside erx_band_t's members, or a slice
- * outside ERX_SLICE_MIN_US..ERX_SLICE_MAX_US, is ERX_EINVAL, and *row is left as it was. A
+ * the request's bands, slice and run, the run from its CPU set, capacity_first and rate. A
+ * band outside erx_band_t's members, a slice outside ERX_SLICE_MIN_US..ERX_SLICE_MAX_US, or
+ * an empty CPU set is ERX_EINVAL, and *row is left as it was. A
  * domain row names itself, so its domain, the new task's index, is written by the fill that
  * picks the index.
  */

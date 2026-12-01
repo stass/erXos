@@ -1193,9 +1193,10 @@ module Erx
       end
 
       # The native_trace cell: the tracer's case (trace_checkpoints) at count CPUs under
-      # accel, on an image of its own. A backend line that names a CPU names one the machine
-      # has. No executor of the production image is pinned to one CPU, so its lines say
-      # cpu=unknown; the CPUs named are kept with the cell for whoever pins one.
+      # accel, on an image of its own. The root starts each of its threads on one CPU, its
+      # seat's (docs/design-runtime.md, "CPUs and threads"), and the system share's run
+      # holds every CPU, so the backend's lines name each CPU the machine has and no other.
+      # Every thread left where Fiasco puts it would name CPU 0 alone.
       def trace(accel:, count:, jobs: 4, build: true)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
@@ -1207,7 +1208,7 @@ module Erx
         raise Error, "the tracer's case: #{problems.join('; ')}" unless problems.empty?
 
         cpus = Run.trace_cpus(serial)
-        raise Error, "a backend trace line names CPU #{cpus.max} on a machine of #{count}" if cpus.any? { |cpu| cpu >= count }
+        raise Error, "the backend's trace lines name CPUs #{cpus.inspect} on a machine of #{count}" unless cpus == (0...count).to_a
 
         { "#{accel}-#{count}cpu" => { serial: run.fetch('serial_log'), cpus: cpus }.freeze }
       end

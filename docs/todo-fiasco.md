@@ -59,16 +59,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and reports only `used`: `service.c`, `ERX_INFO_BUDGET`); and the tests and seeded fault the design lists ([design-fiasco.md](design-fiasco.md), "Memory and
   budgets" and "Reporting a budget"). It blocks the release.
 * [High] 0.2 on Fiasco, `liberx/backend/fiasco` and the domain service: each domain's threads within its
-  grant's CPU set. The root keeps the set in the domain row `domain_space_create` makes, but starts and moves
-  threads with the mask they name; the CPU-ceiling row of [the verification](design-fiasco.md#verification)
-  wants the start narrowed to the set and a move naming only CPUs outside it `ERX_EINVAL`. The row holds the
-  effective grant's set, the grant narrowed to the online CPUs, and a domain whose set names none is refused by
-  its plan (`erx_grant_effective`) before anything is made, as `ERX_EINVAL`: a plan answers a status, so the
-  diagnostic the design names, with the domain and both sets, reaches no one. Only a domain row holds a set: a sub-space's
-  row holds 0, so the narrowing reads the set through the row's `domain`, never the task's own row, and the
-  root's row should hold every CPU rather than 0; moving `space_band`, `cpuset` and `slice_us`, which
-  `service_sched_param` likewise reads through `domain`, into a record only domain rows have would make the
-  wrong read unwritable ([design-fiasco.md](design-fiasco.md#bands)).
+  grant's CPU set. The root starts each thread on its seat's CPU within the domain row's run and refuses a move
+  naming no CPU of the set (`service_sched_param`, `service_thread_set_affinity`), but a domain whose set names
+  no online CPU is refused by its plan (`erx_grant_effective`) as `ERX_EINVAL`: a plan answers a status, so the
+  diagnostic the design names, with the domain and both sets, reaches no one. Only a domain row holds a run: a
+  sub-space's row holds none, so the narrowing reads it through the row's `domain`, never the task's own row;
+  moving `space_band`, `run` and `slice_us` into a record only domain rows have would make the wrong read
+  unwritable ([design-fiasco.md](design-fiasco.md#bands)).
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco`: every thread start reads the band table only because each
   `l4_scheduler_run_thread` site (`service.c`, `watchdog_thread.c`) calls `erx_fiasco_band_levels`; a new
   site with its own `l4_sched_param` builds. Make `band.c` the one producer of the scheduling parameters,
@@ -221,11 +218,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.h` (`:90`): paged objects are not offered, so
   `erx_mem_create_paged`, `erx_mem_supply` and `erx_mem_seal` answer `ERX_ENOTSUP` and no destination is ever
   sealed. Offer them as the call table's row says ([design-fiasco.md](design-fiasco.md#the-call-table)).
-* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.c` (`service_thread_set_affinity`, `service_sched_param`):
-  `erx_thread_set_affinity` and a thread's start pass the caller's mask to Fiasco unnarrowed, and a thread with no
-  mask stays on the root service's CPU. Narrow every mask to the domain's CPU set and start a thread with no mask
-  on that set, with the release case "CPU ceiling"
-  ([design-fiasco.md](design-fiasco.md#threads-bands-and-stops)).
 * [High] 0.2 on Fiasco, `liberx/backend/fiasco/entropy.c` (`erx_fiasco_entropy_init`): a boot whose seed is the
   counter alone goes on in every build, a release's included, and the Raspberry Pi 4 reads its RNG200 only when
   `/chosen` holds no seed at all. A release's root refuses such a boot with `erx: entropy: refused: a release does
@@ -526,11 +518,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   image suite's 4-CPU and narrow cells, and split it into a fixed part plus the terms the packer derives
   from the manifest.
 * [Low] Fiasco kernel trace rings, `native_trace` ([The kernel's trace rings](design-fiasco.md#the-kernels-trace-rings)):
-  the production image pins no thread, so its threads share CPU 0, the idle CPUs write no `switch`
-  records, and the suite checks only the one ring that records. A check that every booted CPU's ring
-  records waits on a workload pinned to each CPU, and no Erlang path reaches
-  `erx_thread_set_affinity` (`liberx/backend/fiasco/service.c`) to pin one: add that path, or a
-  pinned test task, and make the suite check each CPU's ring.
+  the suite checks that the backend's lines name every CPU, now that the root starts each thread at its seat,
+  but reads only the one kernel ring that records. Make it check that each booted CPU's kernel ring holds
+  `switch` records of a system domain scheduler, the four-CPU seats case of
+  [design-runtime.md](design-runtime.md#cpus-and-threads).
 * [High] Release licensing, `tools/lib/erx/fiasco.rb` (`build_board_bootstrap`): a development
   medium for the Raspberry Pi 4 packs `images/bootstrap-raspi4b.raw` without any link audit; only
   `build release-kernel` runs `FiascoProvenance#certify` over the board's own bootstrap, so a

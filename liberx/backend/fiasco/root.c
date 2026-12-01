@@ -99,6 +99,7 @@ static const char *
 root_boot(erx_boot_handoff_view_t *handoff, erx_manifest_accepted_t *accepted, erx_boot_args_t *boot_args)
 {
 	const erx_manifest_view_t *const manifest = erx_manifest_accepted_view(accepted);
+	erx_grant_effective_t system;
 	erx_fiasco_seeds_t seeds;
 	const char *reason;
 	uint64_t dma_bytes;
@@ -119,8 +120,10 @@ root_boot(erx_boot_handoff_view_t *handoff, erx_manifest_accepted_t *accepted, e
 	 */
 	reason = erx_fiasco_program_tree(&root_tree, manifest, &seeds);
 	if (reason == NULL)
+		reason = erx_grant_effective(&manifest->header.system_share, erx_fiasco_cpus_online(), &system);
+	if (reason == NULL)
 		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff->image.start,
-		    (size_t)handoff->image.size, dma_bytes, &seeds, manifest->header.system_share.slice_us);
+		    (size_t)handoff->image.size, dma_bytes, &seeds, &system);
 	erx_explicit_bzero(&seeds, sizeof(seeds));
 	if (reason != NULL)
 		return (reason);

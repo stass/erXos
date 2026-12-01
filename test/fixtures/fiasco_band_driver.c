@@ -20,21 +20,25 @@
 
 /* A domain row of an interactive domain, task 7, whose sub-spaces run in the app band. */
 static const erx_fiasco_task_band_t session_row = { .domain = 7, .band = ERX_BAND_INTERACTIVE,
-    .space_band = ERX_BAND_APP, .slice_us = 1000, .cpuset = 0x3 };
+    .space_band = ERX_BAND_APP, .slice_us = 1000, .run = { .cpuset = 0x3, .first = 0, .length = 2 } };
 
 static void
 print_bands(const char *name, int status, const erx_fiasco_task_band_t *bands)
 {
-	printf("%s %d domain=%u band=%u space_band=%u slice_us=%u cpuset=%#llx\n", name, status, bands->domain,
-	    bands->band, bands->space_band, bands->slice_us, (unsigned long long)bands->cpuset);
+	printf("%s %d domain=%u band=%u space_band=%u slice_us=%u run=%#llx/%u/%u\n", name, status, bands->domain,
+	    bands->band, bands->space_band, bands->slice_us, (unsigned long long)bands->run.cpuset, bands->run.first,
+	    bands->run.length);
 }
 
-/* The domain row a domain create asks for; a refused one leaves the row zeroed. */
+/*
+ * The domain row a domain create asks for, on CPUs 2 and 3 from position 5 at 1.5 CPUs, a run of
+ * both from CPU 3; a refused one leaves the row zeroed.
+ */
 static void
-domain_create(const char *name, uint32_t band, uint32_t space_band, uint32_t slice_us)
+domain_create(const char *name, uint32_t band, uint32_t space_band, uint32_t slice_us, uint64_t cpuset)
 {
 	const erx_fiasco_domain_space_create_request_t request = { .band = band, .space_band = space_band,
-	    .cpuset = 0xc, .slice_us = slice_us };
+	    .cpuset = cpuset, .slice_us = slice_us, .capacity_first = 5, .rate_mcpu = 1500 };
 	erx_fiasco_task_band_t bands = { 0 };
 
 	print_bands(name, erx_fiasco_band_domain(&request, &bands), &bands);
@@ -70,15 +74,16 @@ main(void)
 		printf(" %u..%u", erx_fiasco_band_levels(bands[at]).base, erx_fiasco_band_levels(bands[at]).ceiling);
 	printf("\n");
 
-	domain_create("domain driver", ERX_BAND_DRIVER, ERX_BAND_DRIVER, 1000);
-	domain_create("domain session", ERX_BAND_INTERACTIVE, ERX_BAND_APP, ERX_SLICE_MIN_US);
-	domain_create("domain app", ERX_BAND_APP, ERX_BAND_APP, ERX_SLICE_MAX_US);
-	domain_create("domain band_zero", 0, ERX_BAND_APP, 1000);
-	domain_create("domain band_past", ERX_BAND_APP + 1, ERX_BAND_APP, 1000);
-	domain_create("domain space_band_zero", ERX_BAND_DRIVER, 0, 1000);
-	domain_create("domain space_band_past", ERX_BAND_DRIVER, UINT32_MAX, 1000);
-	domain_create("domain slice_short", ERX_BAND_DRIVER, ERX_BAND_DRIVER, ERX_SLICE_MIN_US - 1);
-	domain_create("domain slice_long", ERX_BAND_DRIVER, ERX_BAND_DRIVER, ERX_SLICE_MAX_US + 1);
+	domain_create("domain driver", ERX_BAND_DRIVER, ERX_BAND_DRIVER, 1000, 0xc);
+	domain_create("domain session", ERX_BAND_INTERACTIVE, ERX_BAND_APP, ERX_SLICE_MIN_US, 0xc);
+	domain_create("domain app", ERX_BAND_APP, ERX_BAND_APP, ERX_SLICE_MAX_US, 0xc);
+	domain_create("domain band_zero", 0, ERX_BAND_APP, 1000, 0xc);
+	domain_create("domain band_past", ERX_BAND_APP + 1, ERX_BAND_APP, 1000, 0xc);
+	domain_create("domain space_band_zero", ERX_BAND_DRIVER, 0, 1000, 0xc);
+	domain_create("domain space_band_past", ERX_BAND_DRIVER, UINT32_MAX, 1000, 0xc);
+	domain_create("domain slice_short", ERX_BAND_DRIVER, ERX_BAND_DRIVER, ERX_SLICE_MIN_US - 1, 0xc);
+	domain_create("domain slice_long", ERX_BAND_DRIVER, ERX_BAND_DRIVER, ERX_SLICE_MAX_US + 1, 0xc);
+	domain_create("domain cpuset_empty", ERX_BAND_DRIVER, ERX_BAND_DRIVER, 1000, 0);
 
 	/* A program of the session, which a task of the session's domain makes. */
 	print_bands("space of_session", 0, &inherited);

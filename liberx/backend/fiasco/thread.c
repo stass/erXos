@@ -211,7 +211,7 @@ erx_thread_create(uint64_t budget, uint64_t space, uint64_t group, uint64_t thre
 	/* Another space takes only its first thread, at index 0 of the table its task was made with. */
 	if (space != 0) {
 		const erx_fiasco_thread_create_request_t first = { .caller = erx_fiasco_thread_self()->index,
-		    .budget = budget, .space = space, .group = group, .thread_class = thread_class };
+		    .budget = budget, .space = space, .group = group, .thread_class = thread_class, .slot = ERX_SLOT_NONE };
 
 		status = erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_CREATE, &first, sizeof(first), &reply);
 		if (status == ERX_OK)
@@ -231,7 +231,7 @@ erx_thread_create(uint64_t budget, uint64_t space, uint64_t group, uint64_t thre
 	}
 	const erx_fiasco_thread_create_request_t request = {
 		.caller = erx_fiasco_thread_self()->index, .budget = budget, .space = space,
-		.group = group, .thread_class = thread_class, .index = index };
+		.group = group, .thread_class = thread_class, .index = index, .slot = slot };
 
 	status = erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_CREATE, &request, sizeof(request), &reply);
 	if (status != ERX_OK) {

@@ -72,6 +72,9 @@ limit msg_words u32 63
 limit entropy_bytes_max u32 256
 limit mem_contiguous_max u32 16777216
 limit group_executors_max u32 64
+# The slot of a thread that is no executor: a worker, which sits at seat 0 of its
+# group's run (docs/design-runtime.md, "CPUs and threads").
+limit slot_none u32 4294967295
 limit msg_caps u32 4
 limit utcb_brs u32 58
 limit utcb_bytes_max u32 504
@@ -958,13 +961,17 @@ layout erx_info_thread wire_le 8 24
   field reported info_thread_reported 16
   padding 20 4
 
-layout erx_fiasco_thread_create_request wire_le 8 48
+# A thread create: slot is the executor slot the task claimed for the thread, or
+# slot_none for a worker; the root starts the thread at that slot's seat
+# (docs/design-fiasco.md, "Scheduling").
+layout erx_fiasco_thread_create_request wire_le 8 56
   field caller u64 0
   field budget u64 8
   field space u64 16
   field group u64 24
   field thread_class u64 32
   field index u64 40
+  field slot u64 48
 
 layout erx_fiasco_thread_start_request wire_le 8 24
   field caller u64 0
@@ -1112,15 +1119,19 @@ layout erx_fiasco_space_create_request wire_le 8 56
 
 # A domain's space create (docs/design-fiasco.md, "Bands"): space_create's request,
 # then the band the domain's threads run at, the band of every space below the
-# domain, and the CPU set and the slice of the domain's grant, which is the quantum
-# of every thread of the domain.
-layout erx_fiasco_domain_space_create_request wire_le 8 80
+# domain, and the CPU set and the slice of the domain's effective grant, which is the
+# quantum of every thread of the domain, then its capacity_first and its rate, from
+# which the root derives the run its threads sit in (docs/design-runtime.md, "CPUs and
+# threads").
+layout erx_fiasco_domain_space_create_request wire_le 8 88
   field space erx_fiasco_space_create_request 0
   field band band 56
   field space_band band 60
   field cpuset u64 64
   field slice_us u32 72
-  padding 76 4
+  field capacity_first u32 76
+  field rate_mcpu u32 80
+  padding 84 4
 
 layout erx_fiasco_image_map_request wire_le 8 32
   field caller u64 0

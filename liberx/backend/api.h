@@ -25,7 +25,7 @@
 /* A deadline meaning none. Deadlines are absolute monotonic nanoseconds, as erx_clock_ns reads them. */
 #define ERX_WAIT_FOREVER	UINT64_MAX
 /* What erx_executor_slot answers on a worker. */
-#define ERX_NO_EXECUTOR_SLOT	UINT32_MAX
+#define ERX_NO_EXECUTOR_SLOT	ERX_SLOT_NONE
 
 /* What erx_thread_create reads from the head of the caller's UTCB's mr. */
 typedef struct erx_thread_start {

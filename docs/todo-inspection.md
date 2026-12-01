@@ -448,6 +448,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Low] `abi/inspection.txt`, where threads run ([design-runtime.md](design-runtime.md#cpus-and-threads)):
+  the `group` kind's `capacity_first` beside `cpuset` and `capacity_mcpu`, and the `thread` kind's `cpu`, the
+  CPU the root started it on (`service_sched_param`, `liberx/backend/fiasco/service.c`) or its home on
+  erXos's kernel, are not shown yet.
 * [Low] live, `erx:i()`'s processes section (`erlang/apps/erx/src/erx_inspector.erl`, `overview/0`;
   `erx_inspect_worker.erl`, `processes/1`): it prints the `[processes]` listing's first page, which an
   ordinary listing is ([design-live.md](design-live.md#the-inspect-service)). A
