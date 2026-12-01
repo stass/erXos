@@ -202,6 +202,23 @@ document's "residual risks accepted" paragraph.
 
 ## Planned features
 
+* [Medium] An app's runtime (docs/design-packaging.md, "An app's runtime"): the declaration's
+  `runtime`, the header kind `erlang_jit`, the apps row's derived `jit_runtime`, admission, the
+  registry and `erx_dom_plan_app_session` are built and host-tested. Still to build: the QEMU
+  cell of two fixture apps printing `erlang:system_info(emu_flavor)`, whose `jit` app starts a
+  program that asks for a JIT object and is refused `ERX_ERIGHTS` (P10), seeded with the plan
+  ignoring the runtime and with the program driver creating the image space with
+  `ERX_SPACE_JIT`; an example app declaring `runtime jit`; a `runtime jit` session on a budget
+  too small for its code, whose load fails and whose start row restarts with no JIT memory kept;
+  and `tools/erx bench app-start`'s `runtime jit` package. The boot view's hand-off of the
+  row's `jit_runtime` to `erx_dom_apps_place` (`liberx/system/dom_boot_view.c`, `boot_apps`)
+  has no host test: `test/fixtures/dom_view_driver.c`'s `apps` line should print it, compared
+  with the manifest's `jit` artifact entry, with a seeded fault passing `row.app_template`.
+  `tools/fuzz/dom_core_fuzz.c` never reaches `erx_dom_plan_app_session`.
+* [Medium] Deterministic mode's interpreter rule (docs/design-runtime.md, "BeamAsm"): no
+  substitution of the interpreter image under `erx.det=1` was found in `liberx/`,
+  `erlang/apps/` or ERTS's erxos layer. Once built, a `runtime jit` session under
+  `erx.det=1` answers `emu`, with a plain space and the interpreter's shared-code decision.
 * [High] Soak (tools/lib/erx/soak.rb, tools/lib/erx/soak_judge.rb, docs/design-platforms.md "The
   soak"): the judge, the record, the rounds, `tools/erx soak judge` and `tools/erx soak qemu` exist,
   and the 20-minute QEMU soak (120 rounds, HVF, 1 CPU) passes. Still to build: `tools/erx soak board`, which

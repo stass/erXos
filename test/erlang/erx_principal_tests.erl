@@ -18,7 +18,7 @@ against seeded faults.
 -define(BLE, #{row => 3, gatt => [<<"nus">>]}).
 
 admitted(Signer, Memory) ->
-    #{signer => Signer, memory => Memory,
+    #{signer => Signer, memory => Memory, runtime => jit,
       rows => [0, 2], ble => ?BLE, display => <<"display">>}.
 
 -define(LAYOUT, #{image_offset => 4096, image_length => 8192, tree_offset => 12288,
@@ -39,7 +39,7 @@ register(Name, Admitted, Apps) ->
 
 %% The record `Name`'s registration as an installed package writes.
 record(Name, Entry, Signer, Memory) ->
-    #{entry => Entry, signer => Signer, memory => Memory, rows => [0, 2], ble => ?BLE,
+    #{entry => Entry, signer => Signer, memory => Memory, runtime => jit, rows => [0, 2], ble => ?BLE,
       app => #{place => {packages, [<<Name/binary, ".app">>]}, layout => ?LAYOUT, start => ?START,
                window => true}}.
 

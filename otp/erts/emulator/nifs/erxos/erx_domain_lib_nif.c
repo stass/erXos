@@ -785,7 +785,9 @@ session_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 
 /*
  * An app's session's start: creates a session of the app in app entry
- * Entry, with Memory, its record's declared memory, under id Id, name Name,
+ * Entry, with Memory, its record's declared memory, on Runtime, emu or jit,
+ * the image of the two the app template names that its header asks for
+ * (docs/design-packaging.md, "An app's runtime"), under id Id, name Name,
  * default display Display, a service name or <<>> for none, and domain pid
  * DomainPid (erx_dom_lib_app_session). The library plans the app template
  * for an app entry and no other, under an entry it bounds, never a template
@@ -800,18 +802,25 @@ app_session_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	ErlNifBinary name, display;
 	ErlNifUInt64 memory;
 	unsigned int id, entry;
+	erx_dom_app_runtime_t runtime;
 
-	if (argc != 6 || !enif_get_uint(env, argv[0], &id) || !enif_get_uint(env, argv[1], &entry) ||
+	if (argc != 7 || !enif_get_uint(env, argv[0], &id) || !enif_get_uint(env, argv[1], &entry) ||
 	    !enif_get_uint64(env, argv[2], &memory) ||
-	    !enif_inspect_binary(env, argv[3], &name) || name.size == 0 || name.size > ERX_DOM_NAME_MAX ||
-	    !enif_inspect_binary(env, argv[4], &display) || display.size > ERX_DOM_NAME_MAX ||
-	    !domain_pid_from(env, argv[5], &domain_pid))
+	    !enif_inspect_binary(env, argv[4], &name) || name.size == 0 || name.size > ERX_DOM_NAME_MAX ||
+	    !enif_inspect_binary(env, argv[5], &display) || display.size > ERX_DOM_NAME_MAX ||
+	    !domain_pid_from(env, argv[6], &domain_pid))
+		return (enif_make_badarg(env));
+	if (enif_is_identical(argv[3], atom(env, "emu")))
+		runtime = ERX_DOM_APP_EMU;
+	else if (enif_is_identical(argv[3], atom(env, "jit")))
+		runtime = ERX_DOM_APP_JIT;
+	else
 		return (enif_make_badarg(env));
 	if (lib == NULL)
 		return (status_error(env, ERX_ENOTSUP));
 	enif_mutex_lock(lib_lock);
 	status = caller_is_service(env) ?
-	    erx_dom_lib_app_session(lib, id, entry, memory, (const char *)name.data, (uint32_t)name.size,
+	    erx_dom_lib_app_session(lib, id, entry, memory, runtime, (const char *)name.data, (uint32_t)name.size,
 	    (const char *)display.data, (uint32_t)display.size, domain_pid, &created) :
 	    ERX_ERIGHTS;
 	enif_mutex_unlock(lib_lock);
@@ -1613,7 +1622,7 @@ static ErlNifFunc nif_funcs[] = {
 	{ "devices_nif", 0, devices_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "configured_create_nif", 3, configured_create_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "session_create_nif", 5, session_create_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
-	{ "app_session_create_nif", 6, app_session_create_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
+	{ "app_session_create_nif", 7, app_session_create_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "pci_report_nif", 2, pci_report_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "pci_bridges_nif", 0, pci_bridges_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },
 	{ "pci_mode_nif", 2, pci_mode_nif, ERL_NIF_DIRTY_JOB_CPU_BOUND },

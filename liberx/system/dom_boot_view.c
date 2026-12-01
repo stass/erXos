@@ -1128,7 +1128,8 @@ boot_templates(erx_dom_view_t *view, const erx_manifest_view_t *manifest, erx_do
 /*
  * The apps row's app entries (docs/design-packaging.md, "An app's
  * principal"), placed after the manifest's principals by
- * erx_dom_apps_place from the row's budget and max and the app template,
+ * erx_dom_apps_place from the row's budget and max, the app template and
+ * its second runtime, the row's jit_runtime,
  * the session template that names no principal, which boot_templates
  * keeps last. The row and the template come together: the build derives
  * the template from the row, so a manifest with one and not the other is
@@ -1150,7 +1151,7 @@ boot_apps(erx_dom_lib_t *lib, const erx_manifest_view_t *manifest)
 	if (!has_app_template || row.app_template != view->ntemplates - 1)
 		return ("manifest: an apps row whose app_template is not the session template naming no principal");
 	/* The principal and held tables hold boot_apps_max entries past the principals: place those. */
-	if (erx_dom_apps_place(view, row.app_template, row.memory, boot_apps_max(manifest)) != ERX_OK)
+	if (erx_dom_apps_place(view, row.app_template, row.jit_runtime, row.memory, boot_apps_max(manifest)) != ERX_OK)
 		return ("manifest: the domain library refuses the app entries");
 	for (uint32_t entry = 0; entry < view->apps.max; entry++)
 		lib->held.principals[view->apps.first - 1 + entry] = (erx_dom_principal_held_t){ UINT64_MAX, UINT64_MAX };

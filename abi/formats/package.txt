@@ -39,11 +39,15 @@ limit app_memory_min u64 4194304
 bytes pkg_magic 6 value 455258504b47
 bytes pkg_key 32
 bytes pkg_signature 64
-# How an app starts: an Erlang app starts its OTP applications, a native app its
-# program. A declaration has exactly one of the two.
+# How an app starts: an Erlang app starts its OTP applications, on the interpreter
+# (erlang) or on BeamAsm (erlang_jit), a native app its program. A declaration has
+# exactly one of the two, and the runtime is part of the kind, so a native app on
+# BeamAsm is a header no field can express (docs/design-packaging.md, "An app's
+# runtime").
 enum pkg_kind u32
   value erlang 1
   value native 2
+  value erlang_jit 3
 
 # The header's fixed part. The strings it names lie in its string table; the needs,
 # the gatt and the applications are tables of string references. The gatt, the GATT
@@ -86,8 +90,10 @@ reader pkg_reader erx_pkg_header @pkg_header_max
   range root.image_blocks 1 0xffffffff
   choice root.kind pkg_kind root.applications.count,root.program.offset,root.program.length,root.args.offset,root.args.length
     case erlang root.applications.count
+    case erlang_jit root.applications.count
     case native root.program.offset,root.program.length,root.args.offset,root.args.length
   range root.applications.count 1 @pkg_applications_max when root.kind erlang
+  range root.applications.count 1 @pkg_applications_max when root.kind erlang_jit
   value root.seal.count 1
   table needs erx_mf_str root.needs.offset root.needs.count @pkg_needs_max 4
   table gatt erx_mf_str root.gatt.offset root.gatt.count @service_ble_services_max 4

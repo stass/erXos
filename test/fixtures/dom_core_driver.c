@@ -1148,7 +1148,7 @@ app_session(uint32_t id, uint32_t entry, uint64_t mib, erx_dom_plan_t *plan)
 {
 	erx_status_t status;
 
-	status = erx_dom_plan_app_session(&view, id, entry, mib * MIB, "app_1", 5, NULL, 0,
+	status = erx_dom_plan_app_session(&view, id, entry, mib * MIB, ERX_DOM_APP_EMU, "app_1", 5, NULL, 0,
 	    (erx_dom_pid_t){ id, 1 }, plan);
 	return (status == ERX_OK ? erx_dom_plan_record(&view, plan) : status);
 }
@@ -1565,6 +1565,27 @@ effectives(void)
 	return (0);
 }
 
+/*
+ * Plans app entry 0's session on `runtime` under an apps row whose
+ * jit_runtime is file `jit_runtime` and whose template runs file 0, and
+ * prints the plan's status and image, and its space's kind.
+ */
+static void
+app_runtime(uint32_t jit_runtime, const char *variant, erx_dom_app_runtime_t runtime,
+    erx_dom_plan_t *plan)
+{
+	char space[32];
+
+	reset_apps();
+	app_templates[1].runtime = 0;
+	(void)erx_dom_apps_place(&view, 1, jit_runtime, APPS_MIB * MIB, APP_ENTRIES);
+	memset(plan, 0, sizeof(*plan));
+	printf("apps runtime %s %d file=%u\n", variant, (int)erx_dom_plan_app_session(&view, 8, 0,
+	    8 * MIB, runtime, "app_1", 5, NULL, 0, (erx_dom_pid_t){ 3, 1 }, plan), plan->spec.runtime);
+	(void)snprintf(space, sizeof(space), "app-%s", variant);
+	print_space(space, plan);
+}
+
 static int
 apps(void)
 {
@@ -1572,32 +1593,32 @@ apps(void)
 	const erx_dom_principal_t *entry;
 
 	reset_apps();
-	printf("apps place %d", (int)erx_dom_apps_place(&view, 1, APPS_MIB * MIB, APP_ENTRIES));
+	printf("apps place %d", (int)erx_dom_apps_place(&view, 1, 1, APPS_MIB * MIB, APP_ENTRIES));
 	entry = &view.principals[view.nprincipals - 1];
 	printf(" first=%u max=%u principals=%u last=%u,%u,%u,%d\n", view.apps.first, view.apps.max,
 	    view.nprincipals, entry->number, (unsigned)(entry->memory / MIB), entry->domains_max,
 	    memcmp(&entry->share, &app_templates[1].grant, sizeof(entry->share)) == 0);
-	printf("apps place_twice %d %u\n", (int)erx_dom_apps_place(&view, 1, APPS_MIB * MIB, 1),
+	printf("apps place_twice %d %u\n", (int)erx_dom_apps_place(&view, 1, 1, APPS_MIB * MIB, 1),
 	    view.nprincipals);
 	reset_apps();
 	printf("apps place_refused %d %d %d %d %d %d %u\n",
-	    (int)erx_dom_apps_place(&view, 1, APPS_MIB * MIB, 0),
-	    (int)erx_dom_apps_place(&view, 1, APPS_MIB * MIB, ERX_APPS_MAX_LIMIT + 1),
-	    (int)erx_dom_apps_place(&view, 2, APPS_MIB * MIB, 1),
-	    (int)erx_dom_apps_place(&view, 0, APPS_MIB * MIB, 1),
-	    (int)erx_dom_apps_place(&view, 1, 0, 1),
-	    (int)erx_dom_apps_place(&view, 1, APPS_MIB * MIB + 1, 1), view.nprincipals);
+	    (int)erx_dom_apps_place(&view, 1, 1, APPS_MIB * MIB, 0),
+	    (int)erx_dom_apps_place(&view, 1, 1, APPS_MIB * MIB, ERX_APPS_MAX_LIMIT + 1),
+	    (int)erx_dom_apps_place(&view, 2, 1, APPS_MIB * MIB, 1),
+	    (int)erx_dom_apps_place(&view, 0, 1, APPS_MIB * MIB, 1),
+	    (int)erx_dom_apps_place(&view, 1, 1, 0, 1),
+	    (int)erx_dom_apps_place(&view, 1, 1, APPS_MIB * MIB + 1, 1), view.nprincipals);
 	/*
 	 * An entry the check refuses leaves the view as it was: the second entry's
 	 * number is the manifest principal's, renumbered here.
 	 */
 	app_principals[0].number = 3;
-	printf("apps place_entry_refused %d %u %u\n", (int)erx_dom_apps_place(&view, 1, APPS_MIB * MIB, 2),
+	printf("apps place_entry_refused %d %u %u\n", (int)erx_dom_apps_place(&view, 1, 1, APPS_MIB * MIB, 2),
 	    view.nprincipals, view.apps.max);
 
 	reset_apps();
-	(void)erx_dom_apps_place(&view, 1, APPS_MIB * MIB, APP_ENTRIES);
-	printf("apps session %d", (int)erx_dom_plan_app_session(&view, 8, 2, 8 * MIB, "app_1", 5,
+	(void)erx_dom_apps_place(&view, 1, 1, APPS_MIB * MIB, APP_ENTRIES);
+	printf("apps session %d", (int)erx_dom_plan_app_session(&view, 8, 2, 8 * MIB, ERX_DOM_APP_EMU, "app_1", 5,
 	    "screen", 6, (erx_dom_pid_t){ 3, 1 }, &plan));
 	printf(" principal=%u memory=%u outer=%u origin=%u,%u band=%u,%u words=", plan.spec.principal,
 	    (unsigned)(plan.spec.memory / MIB), (unsigned)(plan.spec.outer / MIB),
@@ -1608,13 +1629,15 @@ apps(void)
 		putchar(byte == '\0' ? '|' : byte);
 	}
 	printf("\n");
-	printf("apps session_refused %d %d %d %d\n",
+	printf("apps session_refused %d %d %d %d %d\n",
 	    (int)erx_dom_plan_session(&view, 8, 1, "app_1", 5, NULL, 0, (erx_dom_pid_t){ 3, 1 }, &plan),
-	    (int)erx_dom_plan_app_session(&view, 8, APP_ENTRIES, 8 * MIB, "app_1", 5, NULL, 0,
+	    (int)erx_dom_plan_app_session(&view, 8, APP_ENTRIES, 8 * MIB, ERX_DOM_APP_EMU, "app_1", 5, NULL, 0,
 	    (erx_dom_pid_t){ 3, 1 }, &plan),
-	    (int)erx_dom_plan_app_session(&view, 8, 0, (APPS_MIB + 1) * MIB, "app_1", 5, NULL, 0,
+	    (int)erx_dom_plan_app_session(&view, 8, 0, (APPS_MIB + 1) * MIB, ERX_DOM_APP_EMU, "app_1", 5, NULL, 0,
 	    (erx_dom_pid_t){ 3, 1 }, &plan),
-	    (int)erx_dom_plan_app_session(&view, 8, 0, 8 * MIB, "app_1", 5, "a\0b", 3,
+	    (int)erx_dom_plan_app_session(&view, 8, 0, 8 * MIB, ERX_DOM_APP_EMU, "app_1", 5, "a\0b", 3,
+	    (erx_dom_pid_t){ 3, 1 }, &plan),
+	    (int)erx_dom_plan_app_session(&view, 8, 0, 8 * MIB, (erx_dom_app_runtime_t)2, "app_1", 5, NULL, 0,
 	    (erx_dom_pid_t){ 3, 1 }, &plan));
 	/* One session per app; the apps budget bounds what every app's sessions carve together. */
 	/* The last entry first, so the sum that counts every entry is seen to count it. */
@@ -1623,6 +1646,18 @@ apps(void)
 	printf(" over=%d", (int)app_session(9, 1, 8, &plan));
 	printf(" fits=%d", (int)app_session(9, 1, 4, &plan));
 	printf(" full=%d\n", (int)app_session(10, 0, 4, &plan));
+
+	/*
+	 * An app's runtime (docs/design-packaging.md, "An app's runtime"): the
+	 * app template on the interpreter, file 0, and the apps row's
+	 * jit_runtime the BeamAsm image, file 1. An emu entry is planned on the
+	 * template's image in a plain space, a jit entry on jit_runtime in a JIT
+	 * space; with a jit_runtime that names the unmarked file 0, a jit
+	 * entry's space is plain, since the image's manifest alone decides.
+	 */
+	app_runtime(1, "emu", ERX_DOM_APP_EMU, &plan);
+	app_runtime(1, "jit", ERX_DOM_APP_JIT, &plan);
+	app_runtime(0, "unmarked", ERX_DOM_APP_JIT, &plan);
 	return (0);
 }
 

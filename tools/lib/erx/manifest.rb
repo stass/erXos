@@ -2378,7 +2378,9 @@ module Erx
       end
 
       # The packed apps row and its app_services rows: none without an apps row, and
-      # otherwise the row, with the indices of the app template (app_template_index),
+      # otherwise the row, with the boot image entry of the BeamAsm runtime, the app
+      # template's second image, which a boot image with an apps row must carry
+      # (docs/design-packaging.md, "An app's runtime"), the indices of the app template (app_template_index),
       # and of its packages and system facet rows, and its services, the indices check_apps resolved,
       # ascending, each with the index of the facet row granted to the template for it.
       # The rows are the ones derived_facets derived, found by grantee and service, each
@@ -2397,7 +2399,9 @@ module Erx
           end
         end
         services = service_indices.sort.map { |index| { 'service' => index, 'facet' => granted.call(index) } }
+        jit_runtime = named_artifact(DomainStartup::APP_TEMPLATE.jit_runtime, 'executable', field: 'apps')
         [[{ 'memory' => @apps.memory, 'max' => @apps.max, 'app_template' => template,
+            'jit_runtime' => jit_runtime.fetch('entry'),
             'packages_facet' => granted.call(tree.call('packages_service')),
             'system_facet' => granted.call(tree.call('system_service')),
             'services' => { 'table' => 'app_services', 'first' => 0, 'count' => services.size } }], services]

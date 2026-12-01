@@ -68,7 +68,7 @@ module ErxPkgHeaderFuzz
   end
 
   def samples
-    [Erx::PackageSeeds::ERLANG, Erx::PackageSeeds::NATIVE].product(IMAGES.to_a).map do |declaration, (image, tree)|
+    [Erx::PackageSeeds::ERLANG, Erx::PackageSeeds::JIT, Erx::PackageSeeds::NATIVE].product(IMAGES.to_a).map do |declaration, (image, tree)|
       Erx::PackageSeeds.sample("#{declaration.name}_#{image}", declaration: declaration,
                                                              image_blocks: image, tree_blocks: tree)
     end

@@ -18,9 +18,14 @@ module Erx
   # here is pure but reading a signing key; Erx::AppPack reads an app's directory and
   # writes the file.
   module AppPackage
-    # How an app starts: its OTP applications, or its program under the image's bin/ and
-    # the program's arguments. A declaration has exactly one.
-    Applications = Data.define(:names)
+    # How an app starts: its OTP applications on the runtime image its sessions run,
+    # :emu, the interpreter, or :jit, BeamAsm (docs/design-packaging.md, "An app's
+    # runtime"), or its program under the image's bin/ and the program's arguments. A
+    # declaration has exactly one, and only an Erlang app names a runtime, so a native
+    # app on BeamAsm is no value of either.
+    Applications = Data.define(:names, :runtime) do
+      def initialize(names:, runtime: :emu) = super
+    end
     Program = Data.define(:path, :args)
     # The declaration's fields; start is an Applications or a Program, gatt the GATT
     # services the app handles, [] when app.txt names none, and license '' when it
@@ -43,7 +48,9 @@ module Erx
     GATT_NAME = GattDecl::NAME
     # The service only gatt takes (docs/design-packaging.md, "The declaration").
     BLE = 'ble'
-    FIELDS = %w[needs gatt applications program memory version license].freeze
+    FIELDS = %w[needs gatt applications program runtime memory version license].freeze
+    # The runtime field's words, each the image erlang:system_info(emu_flavor) names.
+    RUNTIMES = { 'emu' => :emu, 'jit' => :jit }.freeze
     U32_MAX = 0xffff_ffff
     U64_MAX = 0xffff_ffff_ffff_ffff
 
@@ -148,7 +155,8 @@ module Erx
     # layout is computed and returns those encoded.
     def header(declaration, image_blocks:, tree_blocks:, salt:, root_hash:, signer:, &edits)
       kind, start_texts, applications = case declaration.start
-                                        in Applications(names:) then ['erlang', {}, names]
+                                        in Applications(names:, runtime: :emu) then ['erlang', {}, names]
+                                        in Applications(names:, runtime: :jit) then ['erlang_jit', {}, names]
                                         in Program(path:, args:)
                                           ['native', { 'program' => path, 'args' => args.map { |arg| "#{arg}\0" }.join }, []]
                                         end
@@ -180,10 +188,22 @@ module Erx
 
     def start(row, fields)
       case fields.values_at('applications', 'program')
-      in [line, nil] if line then Applications.new(names: names(line, APPLICATION, 'application', limit: 'pkg_applications_max'))
-      in [nil, line] if line then program(line)
+      in [line, nil] if line
+        Applications.new(names: names(line, APPLICATION, 'application', limit: 'pkg_applications_max'),
+                         runtime: runtime(fields['runtime']))
+      in [nil, line] if line
+        fields['runtime']&.fail!('runtime names the image of an Erlang app: a program never runs on BeamAsm')
+        program(line)
       else row.fail!('a declaration names exactly one of applications and program')
       end
+    end
+
+    def runtime(line)
+      return :emu unless line
+
+      line.fail!('runtime is emu or jit') unless line.tokens.size == 2 && !line.tokens.last.quoted &&
+                                                  RUNTIMES.key?(line.tokens.last.value)
+      RUNTIMES.fetch(line.tokens.last.value)
     end
 
     def program(line)

@@ -713,10 +713,14 @@ typedef struct erx_dom_facet {
  * guarantee and the apps budget for its cap. Nothing frees or renumbers
  * an entry within a boot, so the principal service's registration of an
  * app into one only names it (PK9). max 0 is a manifest with no apps
- * row, under which no app session is planned.
+ * row, under which no app session is planned. jit_runtime is the file of
+ * the template's second image, BeamAsm, which a session of an app that
+ * declares `runtime jit` runs in place of the template's own runtime
+ * (docs/design-packaging.md, "An app's runtime").
  */
 typedef struct erx_dom_apps {
 	uint32_t	template;	/* the app template's index in templates */
+	uint32_t	jit_runtime;	/* the BeamAsm image's index in files */
 	uint32_t	first;		/* the first entry's principal number */
 	uint32_t	max;		/* entries; 0 for no apps row */
 	uint64_t	memory;		/* the apps budget, bytes */
@@ -1197,11 +1201,24 @@ erx_status_t	erx_dom_plan_session(const erx_dom_view_t *, uint32_t id,
 		    const char *display, uint32_t display_len,
 		    erx_dom_pid_t domain_pid, erx_dom_plan_t *plan);
 /*
+ * The runtime image an app's sessions run, as its package's header kind
+ * names it (docs/design-packaging.md, "An app's runtime"): the app
+ * template's own runtime, the interpreter, or the apps row's jit_runtime,
+ * BeamAsm.
+ */
+typedef enum erx_dom_app_runtime {
+	ERX_DOM_APP_EMU,
+	ERX_DOM_APP_JIT
+} erx_dom_app_runtime_t;
+
+/*
  * erx_dom_plan_app_session plans a session of the app in app entry
  * `entry` (docs/design-packaging.md, "An app's session") as
  * erx_dom_plan_session plans one of a template's own principal, from the
  * app template under the entry's principal, with `memory`, the declared
- * memory of the app's record, for its own budget, the app band whatever
+ * memory of the app's record, for its own budget, `runtime`'s image, the
+ * template's runtime or the apps row's jit_runtime, as its runtime, whose
+ * manifest alone decides whether the space allows JIT objects, the app band whatever
  * the template's limits record names (docs/design-fiasco.md, "Bands"), and
  * principal=N naming the entry's principal. The pairing is the function's own: the app
  * template names no principal, so erx_dom_plan_session refuses it, and
@@ -1209,18 +1226,18 @@ erx_status_t	erx_dom_plan_session(const erx_dom_view_t *, uint32_t id,
  * an app principal and the app template for no other principal. Beside
  * what planning any session judges, the sessions of all app entries carve
  * within the apps budget together. ERX_EINVAL for an entry past apps.max,
- * a memory past the apps budget, or the reasons erx_dom_plan_session
+ * a memory past the apps budget, a runtime outside the two, or the reasons erx_dom_plan_session
  * gives; ERX_ELIMIT for an app already running a session; ERX_ENOMEM for
  * a session the apps budget does not hold beside the others.
  */
 erx_status_t	erx_dom_plan_app_session(const erx_dom_view_t *, uint32_t id,
-		    uint32_t entry, uint64_t memory, const char *name,
+		    uint32_t entry, uint64_t memory, erx_dom_app_runtime_t runtime, const char *name,
 		    uint32_t name_len, const char *display, uint32_t display_len,
 		    erx_dom_pid_t domain_pid, erx_dom_plan_t *plan);
 /*
  * Places the apps row's max app entries in the view, after its manifest
- * principals, from app template `template`, the apps budget `memory` and
- * `max` (erx_dom_apps_t): entry i is principal nprincipals + 1 + i, each
+ * principals, from app template `template`, its second runtime
+ * `jit_runtime`, the apps budget `memory` and `max` (erx_dom_apps_t): entry i is principal nprincipals + 1 + i, each
  * admitted by erx_dom_principal_check, and the view's apps names them.
  * The caller gives principals room for max more records, and the library's
  * held principals (erx_dom_held_t) as many more, unset as boot_principals
@@ -1230,7 +1247,7 @@ erx_status_t	erx_dom_plan_app_session(const erx_dom_view_t *, uint32_t id,
  * budget zero or not page-aligned, or an entry the check refuses.
  */
 erx_status_t	erx_dom_apps_place(erx_dom_view_t *, uint32_t template,
-		    uint64_t memory, uint32_t max);
+		    uint32_t jit_runtime, uint64_t memory, uint32_t max);
 /* Whether principal `number` is an app entry of the view. */
 bool		erx_dom_app_principal(const erx_dom_view_t *, uint32_t number);
 

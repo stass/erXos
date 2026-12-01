@@ -104,7 +104,8 @@ state is a bug of the caller and fails with a badmatch.
 %% services the plan narrows.
 -type app_session() :: #{entry := non_neg_integer(), principal := pos_integer(),
                          prefix := binary(),
-                         memory := pos_integer(), rows := [template_row()]}.
+                         memory := pos_integer(), runtime := erx_pkg_header:runtime(),
+                         rows := [template_row()]}.
 %% A facet row of the app template as the domain service keeps it: its service's
 %% name, its server, and its limits, each parameter among them under its
 %% abi/services name (erx_domain_lib:configured/0).
@@ -221,6 +222,9 @@ each {Index, Row} by its index in the manifest's facet table:
   plan names no template, and no grant keyed by the template's whole row
   set follows from it;
 * the memory is the declared one the record holds, the session's own budget;
+* the runtime is the record's, the image the library plans the session on,
+  of the two the app template names (docs/design-packaging.md, "An app's
+  runtime");
 * the rows are those of TemplateRows whose index the record kept, the
   `packages` row and one for each need, each whole, and the `ble` row when
   the record holds one, its `services` replaced by the intersection of the
@@ -237,8 +241,9 @@ template's.
 """.
 -spec app_session(binary(), erx_principal:app(), erx_domain_lib:apps(), [{non_neg_integer(), template_row()}]) ->
           app_session().
-app_session(Name, #{entry := Entry, memory := Memory, rows := Kept, ble := Ble}, #{first := First}, TemplateRows) ->
-    #{entry => Entry, principal => First + Entry, prefix => Name, memory => Memory,
+app_session(Name, #{entry := Entry, memory := Memory, runtime := Runtime, rows := Kept, ble := Ble},
+            #{first := First}, TemplateRows) ->
+    #{entry => Entry, principal => First + Entry, prefix => Name, memory => Memory, runtime => Runtime,
       rows => [Granted || {Index, Row} <- TemplateRows, Granted <- granted(Index, Row, Kept, Ble)]}.
 
 %% A template row as the session holds it: the ble row narrowed to the record's

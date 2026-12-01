@@ -256,7 +256,7 @@ module Erx
     # The BeamAsm image beside it, which ordinary domains run by default: the one entry
     # whose manifest carries ERX_IMAGE_JIT (docs/design-runtime.md, "The build").
     JIT_RUNTIME_PATH = 'runtimes/jit'
-    JIT_RUNTIME_ARTIFACT = 'jit'
+    JIT_RUNTIME_ARTIFACT = DomainStartup::JIT_RUNTIME_ARTIFACT
     # The C++ runtime archives' notices, in the fetched llvm-project tree.
     LIBCXX_NOTICES = { 'libc++.a' => 'libcxx/LICENSE.TXT', 'libc++abi.a' => 'libcxxabi/LICENSE.TXT' }.freeze
 

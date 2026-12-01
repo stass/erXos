@@ -21,8 +21,8 @@ class ErxAppSessionTest < Minitest::Test
   # caught_by must fail.
   Fault = Data.define(:name, :edits, :caught_by)
 
-  PLAN_HEAD = "app_session(Name, \#{entry := Entry, memory := Memory, rows := Kept, ble := Ble}, " \
-              "\#{first := First}, TemplateRows) ->\n"
+  PLAN_HEAD = "app_session(Name, \#{entry := Entry, memory := Memory, runtime := Runtime, rows := Kept, ble := Ble},\n" \
+              "            \#{first := First}, TemplateRows) ->\n"
   KEPT_ROWS = 'rows => [Granted || {Index, Row} <- TemplateRows, Granted <- granted(Index, Row, Kept, Ble)]'
   NARROWED = 'Limits#{services := [Service || Service <- Offered, lists:member(Service, Gatt)]}'
 
@@ -38,7 +38,7 @@ class ErxAppSessionTest < Minitest::Test
               caught_by: 'the_ble_row_is_never_wider_than_the_templates_test'),
     Fault.new(name: "a scope computed from the template's key",
               edits: [[PLAN_HEAD,
-                       "app_session(Name, \#{entry := Entry, memory := Memory, rows := Kept, ble := Ble}, " \
+                       "app_session(Name, \#{entry := Entry, memory := Memory, runtime := Runtime, rows := Kept, ble := Ble}, " \
                        "\#{template := Template}, TemplateRows) ->\n    First = Template,\n"]],
               caught_by: 'every_scope_names_the_apps_principal_test'),
     Fault.new(name: "a plan that grants an image package the template's whole row set",
@@ -49,7 +49,7 @@ class ErxAppSessionTest < Minitest::Test
               caught_by: 'one_header_admitted_both_ways_gives_one_plan_test'),
     Fault.new(name: 'a session given the apps budget for its memory',
               edits: [[PLAN_HEAD,
-                       "app_session(Name, \#{entry := Entry, rows := Kept, ble := Ble}, " \
+                       "app_session(Name, \#{entry := Entry, runtime := Runtime, rows := Kept, ble := Ble}, " \
                        "\#{first := First, memory := Memory}, TemplateRows) ->\n"]],
               caught_by: 'the_memory_is_the_declared_one_test')
   ].freeze

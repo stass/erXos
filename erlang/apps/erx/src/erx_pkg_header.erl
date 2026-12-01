@@ -24,7 +24,7 @@ header before the signature.
 """.
 
 -export([decode/2, layout/2, check_file/2]).
--export_type([decoded/0, start/0, reason/0, authority/0, signer/0, authenticator/0, checked/0,
+-export_type([decoded/0, start/0, runtime/0, reason/0, authority/0, signer/0, authenticator/0, checked/0,
               check_reason/0]).
 
 -include("generated/erx_abi.hrl").
@@ -41,6 +41,15 @@ header before the signature.
 -type start() :: {applications, [binary(), ...]} | {program, binary(), [binary()]}.
 
 -doc """
+The runtime image an app's sessions run, as the header's kind names it
+(docs/design-packaging.md, "An app's runtime"): `jit`, BeamAsm, for an
+Erlang app that asks for it, and `emu`, the interpreter, for every other
+app, a native one included, whose session starts its program from the
+interpreter. The two are the answers of `erlang:system_info(emu_flavor)`.
+""".
+-type runtime() :: emu | jit.
+
+-doc """
 A decoded header: the packed declaration, the build's ABI version and
 architecture, the seal and the header's length, and the image's layout.
 """.
@@ -52,6 +61,7 @@ architecture, the seal and the header's length, and the image's layout.
                      needs := [binary()],
                      gatt := [binary()],
                      start := start(),
+                     runtime := runtime(),
                      license := binary(),
                      key := binary(),
                      signature := binary(),
@@ -230,16 +240,21 @@ declaration(View, Header, Layout) ->
       needs => strings(View, needs),
       gatt => strings(View, gatt),
       start => start(View, Header),
+      runtime => runtime(Header),
       license => string(View, License),
       key => Key,
       signature => Signature,
       header_length => maps:get(header_length, Header),
       layout => Layout}.
 
-start(View, #{kind := ?ERX_PKG_ERLANG}) ->
+start(View, #{kind := Kind}) when Kind =:= ?ERX_PKG_ERLANG; Kind =:= ?ERX_PKG_ERLANG_JIT ->
     {applications, strings(View, applications)};
 start(View, #{kind := ?ERX_PKG_NATIVE, program := Program, args := Args}) ->
     {program, string(View, Program), arguments(string(View, Args))}.
+
+%% The reader refused a kind outside the three.
+runtime(#{kind := ?ERX_PKG_ERLANG_JIT}) -> jit;
+runtime(#{kind := Kind}) when Kind =:= ?ERX_PKG_ERLANG; Kind =:= ?ERX_PKG_NATIVE -> emu.
 
 %% The arguments are NUL-terminated strings, which the reader checked.
 arguments(Bytes) ->

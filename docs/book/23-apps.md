@@ -265,7 +265,8 @@ template names both runtime images, and the domain library gives the
 session an address space that allows JIT memory only because the image
 it runs is marked as one that makes code, as for every domain. An app
 that computes, an emulator or a solver, gains up to four times its
-speed; it pays with 5.5 to 7.5 MB more of its own memory, since a
+speed; it pays with more of its own memory, an estimated 5.5 to 7.5 MB
+for a small release and more for a larger one, since a
 BeamAsm session cannot share the interpreter's loaded code, and with a
 slower start, since BeamAsm translates every module it loads. A native
 app cannot ask: its program never runs in an address space that allows

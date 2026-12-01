@@ -1039,7 +1039,7 @@ app_session() ->
     Checked = #{header => #{name => <<"clock">>, layout => #{}, start => {applications, [<<"clock">>]}},
                 signer => image, sha256 => <<0:256>>, extent => 1},
     ok = erx_principal:register_app(#{name => <<"clock">>, place => installed, checked => Checked,
-                                      admitted => #{signer => image, memory => ?APP_MEMORY,
+                                      admitted => #{signer => image, memory => ?APP_MEMORY, runtime => jit,
                                                     rows => [1], ble => none, display => none}}),
     Self = self(),
     erlang:trace(new_processes, true, ['receive', {tracer, Self}]),
@@ -1047,7 +1047,7 @@ app_session() ->
     _ = spawn(fun() -> Self ! {Ref, erx_domain:start_app(<<"clock">>, #{})} end),
     try
         {Earlier, Call} = app_session_call([]),
-        ?assertMatch({app_session, 7, 0, ?APP_MEMORY, <<"clock_1">>, none}, Call),
+        ?assertMatch({app_session, 7, 0, ?APP_MEMORY, jit, <<"clock_1">>, none}, Call),
         ?assertEqual([], [Stop || {stop, _} = Stop <- Earlier]),
         ?assertEqual({connect, 5, 7, erx_domain_fake_lib:reader(5), erx_domain_fake_lib:reader(7)}, next_connect()),
         [PidA, Pid7] = [domain_pid(Id) || Id <- [5, 7]],
@@ -1082,7 +1082,7 @@ app_session() ->
 %% The fake library's app_session call and the calls before it, in order.
 app_session_call(Earlier) ->
     case erx_domain_fake_lib:next_call() of
-        {app_session, _, _, _, _, _} = Call -> {lists:reverse(Earlier), Call};
+        {app_session, _, _, _, _, _, _} = Call -> {lists:reverse(Earlier), Call};
         timeout -> error({no_app_session, lists:reverse(Earlier)});
         Other -> app_session_call([Other | Earlier])
     end.

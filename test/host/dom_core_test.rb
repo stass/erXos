@@ -57,6 +57,13 @@ class DomCoreTest < Minitest::Test
 
   # One-line edits of the core, each a failure the driver must catch.
   MUTANTS = {
+    'an app session always on the template runtime' =>
+      ["\tif (runtime == ERX_DOM_APP_JIT)\n\t\tspec.runtime = apps->jit_runtime;\n", ''],
+    'an app session always on jit_runtime' => ["\tif (runtime == ERX_DOM_APP_JIT)\n", "\tif (true)\n"],
+    'an app session space flag from its runtime and not its image' =>
+      ["\t*jit = (file->image_flags & ERX_IMAGE_JIT) != 0;\n",
+       "\t*jit = (file->image_flags & ERX_IMAGE_JIT) != 0 || (view->apps.max != 0 &&\n" \
+       "\t    spec->origin.kind == ERX_DOM_SESSION && spec->runtime == view->apps.jit_runtime);\n"],
     'installs passed one at a time' => ['while (run < nsteps && run < ERX_MSG_CAPS &&',
                                         'while (run < 1 && run < ERX_MSG_CAPS &&'],
     'a virtio region held to no bar size' =>
@@ -327,15 +334,21 @@ class DomCoreTest < Minitest::Test
   # memory and the app template's grant for its share, and placed once, whole or not
   # at all. An app's session is the app template's under the entry's principal with
   # its record's memory; the app template is planned for no other principal, and
-  # every app's sessions together stay within the apps budget.
+  # every app's sessions together stay within the apps budget. An app's session runs
+  # the image its runtime names, the template's or the apps row's jit_runtime, and its
+  # space allows JIT objects exactly when that image's manifest is marked for JIT
+  # (docs/design-packaging.md, "An app's runtime").
   APPS = [
     'apps place 0 first=2 max=3 principals=4 last=4,16,1,1',
     "apps place_twice #{EINVAL} 4",
     "apps place_refused #{([EINVAL] * 6).join(' ')} 1",
     "apps place_entry_refused #{EINVAL} 1 0",
     'apps session 0 principal=4 memory=8 outer=1 origin=4,1 band=3,3 words=principal=4|display=screen|',
-    "apps session_refused #{([EINVAL] * 4).join(' ')}",
-    "apps budget 0 second=#{ELIMIT} over=#{ENOMEM} fits=0 full=#{ENOMEM}"
+    "apps session_refused #{([EINVAL] * 5).join(' ')}",
+    "apps budget 0 second=#{ELIMIT} over=#{ENOMEM} fits=0 full=#{ENOMEM}",
+    'apps runtime emu 0 file=0', 'space app-emu plain',
+    'apps runtime jit 0 file=1', 'space app-jit jit',
+    'apps runtime unmarked 0 file=0', 'space app-unmarked plain'
   ].freeze
 
   def test_app_entries_and_app_sessions

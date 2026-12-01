@@ -46,7 +46,7 @@ class ErxPkgHeaderTest < Minitest::Test
   # check sees; the native app's image is a few blocks, a tree of one level. Its program
   # is a minimal executable the loader accepts, since the packer plans it as the loader
   # will and refuses anything else.
-  ERLANG_APP = { 'app.txt' => "app hello\n  needs display data\n  gatt nus\n  applications erx_hello\n" \
+  ERLANG_APP = { 'app.txt' => "app hello\n  needs display data\n  gatt nus\n  runtime jit\n  applications erx_hello\n" \
                               "  license \"BSD-2-Clause\"\n  version 2\n",
                  'lib/erx_hello/ebin/erx_hello.app' => "{application, erx_hello, [{modules, []}]}.\n",
                  'lib/erx_hello/ebin/erx_hello.beam' => 'not compiled',
@@ -56,10 +56,10 @@ class ErxPkgHeaderTest < Minitest::Test
                  'bin/tiny' => ElfFixture.valid,
                  'share/words' => "one\ntwo\n" * 1500 }.freeze
   PACKED = [['hello.app', ERLANG_APP, { name: 'hello', arch: Seeds::ARCH, needs: %w[display data], gatt: %w[nus],
-                                        start: Tuple.new([:applications, %w[erx_hello]]), license: 'BSD-2-Clause',
+                                        start: Tuple.new([:applications, %w[erx_hello]]), runtime: :jit, license: 'BSD-2-Clause',
                                         version: 2, memory: 67_108_864 }],
             ['tiny.app', NATIVE_APP, { name: 'tiny', arch: Seeds::ARCH, needs: [], gatt: [],
-                                       start: Tuple.new([:program, 'bin/tiny', ['-v', '']]), license: '',
+                                       start: Tuple.new([:program, 'bin/tiny', ['-v', '']]), runtime: :emu, license: '',
                                        version: 1, memory: 8_388_608 }]].freeze
 
   def test_decoder_cases_pass_under_eunit
@@ -105,7 +105,9 @@ class ErxPkgHeaderTest < Minitest::Test
     @cases ||= begin
       accepted = [[erlang, expected(Seeds::ERLANG, start: Tuple.new([:applications, %w[erx_dashboard erx_charts]]))],
                   [Seeds.sample('native', declaration: Seeds::NATIVE, image_blocks: 3, tree_blocks: 1),
-                   expected(Seeds::NATIVE, start: Tuple.new([:program, 'bin/doom', ['-iwad', '', '/app/share/freedoom1.wad']]))]]
+                   expected(Seeds::NATIVE, start: Tuple.new([:program, 'bin/doom', ['-iwad', '', '/app/share/freedoom1.wad']]))],
+                  [Seeds.sample('jit', declaration: Seeds::JIT, image_blocks: 3, tree_blocks: 1),
+                   expected(Seeds::JIT, start: Tuple.new([:applications, %w[erx_solver]]))]]
       long_read = erlang('long_read', prefix_edit: ->(bytes) { bytes + ("\xff".b * block) })
       accepted + [[long_read, accepted.first.last]] + refusals + cuts
     end
@@ -133,6 +135,15 @@ class ErxPkgHeaderTest < Minitest::Test
      [erlang('seal_not_at_end', edits: ->(values) { values.merge('header_length' => values['header_length'] + 1) },
                                 header_edit: ->(bytes) { bytes + "\0".b }), header(Refused.new(:trailing))],
      [erlang('both_starts', edits: ->(values) { values.merge('program' => values['name']) }), header(Refused.new(:inactive))],
+     # erlang_jit is an Erlang app's kind: its program fields stay zero, it starts at
+     # least one application, and no fourth kind exists.
+     [Seeds.sample('jit_with_program', declaration: Seeds::JIT, image_blocks: 3, tree_blocks: 1,
+                                       edits: ->(values) { values.merge('program' => values['name']) }),
+      header(Refused.new(:inactive))],
+     [Seeds.sample('jit_no_application', image_blocks: 3, tree_blocks: 1,
+                                         declaration: Seeds::JIT.with(start: Erx::AppPackage::Applications.new(names: [], runtime: :jit))),
+      header(Refused.new(:range))],
+     [erlang('kind_four', edits: ->(values) { values.merge('kind' => 4) }), header(Refused.new(:tag))],
      *program_escapes,
      [erlang('header_past_max', edits: ->(values) { values.merge('header_length' => Seeds.header_max + 1) },
                                 length_edit: ->(_) { 2 * Seeds.header_max }), header(Refused.new(:length))],
@@ -163,11 +174,17 @@ class ErxPkgHeaderTest < Minitest::Test
     Tuple.new([:ok, { name: declaration.name, abi_version: Seeds.codec.abi_version, arch: Seeds::ARCH,
                       version: declaration.version, memory: declaration.memory, needs: declaration.needs,
                       gatt: declaration.gatt,
-                      start: start, license: declaration.license, key: Seeds::SIGNER.public_key,
+                      start: start, runtime: runtime(declaration), license: declaration.license,
+                      key: Seeds::SIGNER.public_key,
                       signature: Seeds::SIGNER.signature,
                       header_length: Seeds.header(declaration, image_blocks: 3, tree_blocks: 1).bytesize,
                       layout: { image_offset: block, image_length: 3 * block, tree_offset: 4 * block,
                                 tree_length: block, salt: Seeds::SALT, root_hash: Seeds::ROOT_HASH } }])
+  end
+
+  # The runtime a declaration's header decodes to: an Erlang app's, and a native app's emu.
+  def runtime(declaration)
+    declaration.start.is_a?(Erx::AppPackage::Applications) ? declaration.start.runtime : :emu
   end
 
   def header(reason) = error(Tuple.new([:header, reason]))

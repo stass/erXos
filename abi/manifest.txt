@@ -477,14 +477,19 @@ layout erx_mf_display wire_le 4 20
 # service an app may name in its needs and of the facet row granted to the template for it. The boot
 # view checks once that the indices name those rows and that the template holds no
 # other facet row, each named once (docs/design-packaging.md, "The template's rows by
-# index").
-layout erx_mf_apps wire_le 8 32
+# index"). Its jit_runtime is the boot image entry of the BeamAsm runtime, the
+# template's second image, which the sessions of an app whose header's kind is
+# erlang_jit run (docs/design-packaging.md, "An app's runtime"); the build derives
+# it, as it derives the template's own runtime.
+layout erx_mf_apps wire_le 8 40
   field memory u64 0
   field max u32 8
   field app_template u32 12
   field packages_facet u32 16
   field system_facet u32 20
   field services erx_mf_span 24
+  field jit_runtime u32 32
+  padding 36 4
 layout erx_mf_app_service wire_le 4 8
   field service u32 0
   field facet u32 4

@@ -51,7 +51,7 @@ header(Name, Memory, Needs) ->
     header(Name, Memory, Needs, []).
 
 header(Name, Memory, Needs, Gatt) ->
-    #{name => Name, memory => Memory, needs => Needs, gatt => Gatt,
+    #{name => Name, memory => Memory, needs => Needs, gatt => Gatt, runtime => emu,
       abi_version => ?ERX_ABI_VERSION, arch => ?ERX_ARCH_MACHINE_ARCH_BYTES}.
 
 %% Admits Header signed by Signer against Manifest, registers it in Apps, and plans
@@ -92,7 +92,7 @@ the_ble_row_names_the_records_services_test() ->
 %% Whatever a record holds, the grant names only services the row offers: the
 %% intersection, in the row's order.
 the_ble_row_is_never_wider_than_the_templates_test() ->
-    Record = #{entry => 0, signer => <<"vendor">>, memory => 16 * ?MIB, rows => [7, 11],
+    Record = #{entry => 0, signer => <<"vendor">>, memory => 16 * ?MIB, runtime => emu, rows => [7, 11],
                ble => #{row => 12, gatt => [<<"bas">>, <<"nus">>]}, app => #{}},
     #{rows := Rows} = erx_domain_core:app_session(<<"beacon">>, Record, ?APPS, template_rows()),
     ?assertEqual([row(packages, storage), row(system, storage), ble([<<"nus">>])], Rows).
@@ -107,6 +107,17 @@ every_scope_names_the_apps_principal_test() ->
     ?assertMatch(#{entry := 1, principal := 7, prefix := <<"notes">>}, Second),
     ?assertEqual({principal, 6}, erx_domain_core:inspect_scope(maps:get(principal, First), [], true)),
     ?assertEqual({principal, 7}, erx_domain_core:inspect_scope(maps:get(principal, Second), [], true)).
+
+%% An app's runtime (docs/design-packaging.md, "An app's runtime"): the header's,
+%% passed through admission and registration to the plan, which the library
+%% plans the session's image from; the same app on either image has one plan
+%% but that.
+the_runtime_is_the_headers_test() ->
+    Emu = started(header(<<"solver">>, 16 * ?MIB, [<<"data">>]), <<"vendor">>),
+    Jit = started((header(<<"solver">>, 16 * ?MIB, [<<"data">>]))#{runtime := jit}, <<"vendor">>),
+    ?assertEqual(emu, maps:get(runtime, Emu)),
+    ?assertEqual(jit, maps:get(runtime, Jit)),
+    ?assertEqual(Emu#{runtime := jit}, Jit).
 
 the_memory_is_the_declared_one_test() ->
     ?assertEqual(16 * ?MIB, maps:get(memory, started(header(<<"clock">>, 16 * ?MIB, []), <<"vendor">>))),

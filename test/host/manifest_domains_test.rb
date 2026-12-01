@@ -1168,6 +1168,28 @@ class ManifestDomainsTest < Minitest::Test
                           .sub(/^(  max_domains )(\d+)$/) { "#{Regexp.last_match(1)}#{Regexp.last_match(2).to_i + count}" }
   end
 
+  # The apps row's jit_runtime (docs/design-packaging.md, "An app's runtime"): the build
+  # derives it, the boot image entry of the BeamAsm runtime, the app template's second
+  # image beside the interpreter it runs. A boot image with an apps row and without that
+  # runtime is refused, as is a source that states jit_runtime; a manifest with no apps
+  # row needs no BeamAsm runtime. Seeded: the derivation taking the template's runtime,
+  # and each refusal removed.
+  def test_the_build_derives_the_apps_rows_jit_runtime
+    source = for_apps(@source + self.class.apps, 8)
+    view = @codec.open('manifest', admit(source).bytes)
+    template = view.each('sessions').to_a.last
+    assert_equal [@context.artifacts.fetch('emu').fetch('entry'), @context.artifacts.fetch('jit').fetch('entry')],
+                 [template.fetch('runtime'), view.each('apps').first.fetch('jit_runtime')]
+    arguments = ManifestContextFixture.arguments(@codec).merge(platform: @platform)
+    no_jit = Erx::Manifest::Context.new(**arguments.merge(artifacts: arguments.fetch(:artifacts).except('jit')))
+    error = assert_raises(Erx::Manifest::Invalid) { admit(source, context: no_jit) }
+    assert_equal 'apps', error.field, error.message
+    assert_match(/no executable artifact jit/, error.message)
+    admit(@source, context: no_jit)
+    error = assert_raises(Erx::Error) { admit(source.sub("apps\n", "apps\n  jit_runtime 3\n")) }
+    assert_match(/unknown or duplicate manifest property/, error.message)
+  end
+
   def test_an_apps_row_takes_its_default_max_within_max_domains
     admit(for_apps(@source + self.class.apps, 8))
     admit(for_apps(@source + self.class.apps(max: 64), 64))
@@ -1479,7 +1501,7 @@ class ManifestDomainsTest < Minitest::Test
     assert_equal true, admitted.report.fetch('development_key')
     view = @codec.open('manifest', admitted.bytes)
     assert_equal [{ 'memory' => 1 << 20, 'max' => 2 }],
-                 view.each('apps').map { |row| row.except('services', 'app_template', 'packages_facet', 'system_facet') }
+                 view.each('apps').map { |row| row.except('services', 'app_template', 'packages_facet', 'system_facet', 'jit_runtime') }
     assert_equal 0, view.header.fetch('app_services').fetch('count')
     assert_equal [['clock', 1, "\xab".b * 32], ['quotes', 0, "\xab".b * 32]],
                  view.each('packages').map { |row| [view.string(row.fetch('name')), row.fetch('flags'), row.fetch('sha256')] }

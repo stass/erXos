@@ -1020,7 +1020,8 @@ session_rows(Template, #{facet_rows := Rows}) ->
 
 %% A session of the app Name (docs/design-packaging.md, "An app's session"), made as any
 %% session is, from its plan (erx_domain_core:app_session/4): the library plans the app
-%% template under the app's entry with the record's memory, the session's rows are the
+%% template under the app's entry with the record's memory and on the image its runtime
+%% names, the session's rows are the
 %% template's packages row and the rows its admission kept, and its record carries the
 %% app's record, sent after its ready answer, once its namespace is in place
 %% (answer_sessions/2). Only the start service's keepers start one (PK7, erx_domain:start_app/2).
@@ -1028,14 +1029,14 @@ start_app(_Name, _Start, #{lib := none} = State) ->
     {{error, enotsup}, State};
 start_app(Name, Start, #{lib := Lib, core := Core, boot_timeout := Timeout} = State) ->
     maybe
-        {ok, #{entry := Entry, principal := Principal, prefix := Prefix, memory := Memory, rows := Rows,
-               app := App}} ?= app_plan(Name, State),
+        {ok, #{entry := Entry, principal := Principal, prefix := Prefix, memory := Memory, runtime := Runtime,
+               rows := Rows, app := App}} ?= app_plan(Name, State),
         {ok, #{start := Displays} = Record} ?= session_start(Rows, Start, State),
         SessionName = erx_domain_core:session_name(Prefix, Principal, Core),
         Ident = erx_ident:new(SessionName),
         true ?= Ident =/= {error, bad_identifier},
         Display = default_display(Displays),
-        Make = fun(Id, Pid) -> Lib:app_session(Id, Entry, Memory, SessionName, Display, Pid) end,
+        Make = fun(Id, Pid) -> Lib:app_session(Id, Entry, Memory, Runtime, SessionName, Display, Pid) end,
         #{app_entries := #{template := Template}} = State,
         build(Ident, Principal, {session, Template}, Make, Record#{rows => Rows, app => App}, Timeout, State)
     else

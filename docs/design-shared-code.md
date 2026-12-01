@@ -949,7 +949,7 @@ several runtimes on one CPU. The price is bulk TCP, which the interpreter
 moves at less than half BeamAsm's rate; BeamAsm's memory cost at rest is
 only about 0.4 MB (the medium boot cell's `DlJitExtra`). An app whose
 declaration says `runtime jit` gives up its share for BeamAsm's speed,
-so its session holds about 5.5 to 7.5 MB more of its own budget than
+so its session holds an estimated 5.5 to 7.5 MB more of its own budget, with the code it loads, than
 the same app adopting the image. If sessions use
 a small part of the image, the cells and atoms each adopter builds for
 the whole image weigh more against what it saves ([binding less per

@@ -1100,7 +1100,7 @@ erx_dom_plan_session(const erx_dom_view_t *view, uint32_t id,
 
 erx_status_t
 erx_dom_plan_app_session(const erx_dom_view_t *view, uint32_t id,
-    uint32_t entry, uint64_t memory, const char *name, uint32_t name_len,
+    uint32_t entry, uint64_t memory, erx_dom_app_runtime_t runtime, const char *name, uint32_t name_len,
     const char *display, uint32_t display_len, erx_dom_pid_t domain_pid,
     erx_dom_plan_t *plan)
 {
@@ -1108,10 +1108,18 @@ erx_dom_plan_app_session(const erx_dom_view_t *view, uint32_t id,
 	erx_dom_spec_t spec;
 
 	if (entry >= apps->max || memory > apps->memory ||
+	    (runtime != ERX_DOM_APP_EMU && runtime != ERX_DOM_APP_JIT) ||
 	    !dom_display_name(display, display_len))
 		return (ERX_EINVAL);
 	dom_spec_session(view, id, apps->template, apps->first + entry, memory, name, name_len,
 	    display, display_len, domain_pid, &spec);
+	/*
+	 * The image the app's header names, of the two the build named; whether
+	 * its space allows JIT objects follows from that image's manifest, as for
+	 * every domain (dom_check_files), never from this choice.
+	 */
+	if (runtime == ERX_DOM_APP_JIT)
+		spec.runtime = apps->jit_runtime;
 	/* An app's code is untrusted, so it never runs above an interactive domain, whatever the template's record names. */
 	spec.band = ERX_BAND_APP;
 	return (dom_plan(&spec, view, plan));
@@ -1130,8 +1138,8 @@ dom_display_name(const char *display, uint32_t display_len)
 }
 
 erx_status_t
-erx_dom_apps_place(erx_dom_view_t *view, uint32_t template, uint64_t memory,
-    uint32_t max)
+erx_dom_apps_place(erx_dom_view_t *view, uint32_t template, uint32_t jit_runtime,
+    uint64_t memory, uint32_t max)
 {
 	const uint32_t first = view->nprincipals + 1;
 	const erx_dom_template_t *source;
@@ -1154,7 +1162,8 @@ erx_dom_apps_place(erx_dom_view_t *view, uint32_t template, uint64_t memory,
 		/* The next entry's check sees this one's number taken. */
 		view->nprincipals = first + entry;
 	}
-	view->apps = (erx_dom_apps_t){ .template = template, .first = first, .max = max, .memory = memory };
+	view->apps = (erx_dom_apps_t){ .template = template, .jit_runtime = jit_runtime, .first = first,
+	    .max = max, .memory = memory };
 	return (ERX_OK);
 }
 

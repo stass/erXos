@@ -25,6 +25,26 @@ class ErxAppPackTest < Minitest::Test
                  declaration
   end
 
+  # runtime picks the image an Erlang app's sessions run (docs/design-packaging.md, "An
+  # app's runtime"): emu, the default, or jit, which packs the kind erlang_jit. A native
+  # app names none, since its program never runs on BeamAsm.
+  def test_runtime_picks_an_erlang_apps_image
+    assert_equal Package::Applications.new(names: %w[erx_solver], runtime: :jit),
+                 parse("app solver\n  needs data\n  runtime jit\n  applications erx_solver\n").start
+    assert_equal Package::Applications.new(names: %w[erx_solver], runtime: :emu),
+                 parse("app solver\n  runtime emu\n  applications erx_solver\n").start
+    assert_equal :emu, parse("app solver\n  applications erx_solver\n").start.runtime
+    { "app x\n  runtime jit\n  program \"bin/x\"\n" => /runtime names the image of an Erlang app/,
+      "app x\n  runtime emu\n  program \"bin/x\"\n" => /runtime names the image of an Erlang app/,
+      "app x\n  runtime beam\n  applications x\n" => /runtime is emu or jit/,
+      "app x\n  runtime \"jit\"\n  applications x\n" => /runtime is emu or jit/,
+      "app x\n  runtime jit jit\n  applications x\n" => /runtime is emu or jit/,
+      "app x\n  runtime jit\n  runtime emu\n  applications x\n" => /runtime given twice/ }.each do |text, message|
+      error = assert_raises(Erx::Error, text) { parse(text) }
+      assert_match message, error.message, text
+    end
+  end
+
   def test_a_malformed_declaration_is_refused
     { "app x\n  applications x\n  program \"bin/x\"\n" => /exactly one of applications and program/,
       "app x\n" => /exactly one of applications and program/,

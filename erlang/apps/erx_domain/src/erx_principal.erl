@@ -40,6 +40,7 @@ starts a session of one (AP2).
 -type app() :: #{entry := non_neg_integer(),
                  signer := erx_pkg_header:authenticator(),
                  memory := pos_integer(),
+                 runtime := erx_pkg_header:runtime(),
                  rows := [non_neg_integer()],
                  ble := none | erx_app_admit:ble(),
                  app := erx:app_record()}.
@@ -80,7 +81,7 @@ new(Max) when is_integer(Max), Max >= 0 ->
     #{max => Max, names => #{}}.
 
 -doc """
-`Apps` with the record of `Package`'s app: the signer, memory, rows and ble of
+`Apps` with the record of `Package`'s app: the signer, memory, runtime, rows and ble of
 its admission and the app's record of its place and header, with whether
 its program has a window, which it has when the admission kept a
 `windows` service (docs/design-packaging.md, "Starting an app"), written in
@@ -91,13 +92,14 @@ own signer only.
 """.
 -spec register(erx_pkg_plan:published(), apps()) -> {ok, apps()} | {error, reason()}.
 register(#{name := Name, place := Place, checked := #{header := #{layout := Layout, start := Start}},
-           admitted := #{signer := Signer, memory := Memory, rows := Rows, ble := Ble, display := Display}},
+           admitted := #{signer := Signer, memory := Memory, runtime := Runtime,
+                         rows := Rows, ble := Ble, display := Display}},
          #{max := Max, names := Names} = Apps) ->
     case erx_app_admit:entry(Name, Signer, Max, registry(Apps)) of
         {ok, Entry} ->
             App = #{place => place(Place, Name), layout => Layout, start => Start,
                     window => Display =/= none},
-            Record = #{entry => Entry, signer => Signer, memory => Memory, rows => Rows, ble => Ble,
+            Record = #{entry => Entry, signer => Signer, memory => Memory, runtime => Runtime, rows => Rows, ble => Ble,
                        app => App},
             {ok, Apps#{names := Names#{Name => Record}}};
         {error, _} = Refused ->

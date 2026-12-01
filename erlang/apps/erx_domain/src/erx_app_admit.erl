@@ -103,7 +103,9 @@ manifest has one, and one row for each need, ascending; the `ble` row with
 the GATT services its declaration names, `none` when it names none; its
 start row's display, its one `windows` need if it has
 exactly one and `none` otherwise; its declared memory, which its sessions'
-own budgets hold; and the signer the file check named, which registration
+own budgets hold; its runtime, the image its sessions run, which no check
+judges, since every apps row offers both (docs/design-packaging.md, "An
+app's runtime"); and the signer the file check named, which registration
 records in the registry for `check_entry` to compare. It holds no entry:
 registration takes the one `entry/4` gives the name then, the one
 `check_entry` found, since only the package process registers and it
@@ -113,6 +115,7 @@ admits and registers one package at a time.
                       ble := none | ble(),
                       display := none | binary(),
                       memory := pos_integer(),
+                      runtime := erx_pkg_header:runtime(),
                       signer := erx_pkg_header:authenticator()}.
 
 -doc "Why a package is refused, each tag refused by one check of the eight.".
@@ -144,7 +147,8 @@ admit(Checked, Manifest, Registry, Held) ->
 
 %% The header's reader cannot refuse a repeated name, so a crafted header may
 %% name a GATT service twice; its gatt is taken as a set.
-admitted(#{header := #{name := Name, memory := Memory, needs := Needs, gatt := Declared} = Header,
+admitted(#{header := #{name := Name, memory := Memory, needs := Needs, gatt := Declared,
+                       runtime := Runtime} = Header,
            signer := Signer},
          #{apps := AppsRow} = Manifest, Registry, Held) ->
     #{memory := Budget, max := Max, packages_row := PackagesRow, system_row := SystemRow,
@@ -162,6 +166,7 @@ admitted(#{header := #{name := Name, memory := Memory, needs := Needs, gatt := D
       display => display([Service || #{name := Service,
                                        windows := true} <- Kept]),
       memory => Memory,
+      runtime => Runtime,
       signer => Signer}.
 
 check_apps(none) -> refuse(no_apps);

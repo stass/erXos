@@ -12,17 +12,22 @@ module Erx
     # row's or session template's `runtime @artifact.NAME` names (ProductionImage
     # places it).
     RUNTIME_ARTIFACT = 'emu'
+    # The artifact name of the BeamAsm runtime image beside it, the one whose manifest
+    # carries ERX_IMAGE_JIT, and the app template's second runtime.
+    JIT_RUNTIME_ARTIFACT = 'jit'
 
     # The app template's startup (docs/design-packaging.md, "The apps row"), the one
     # recipe the manifest check derives the template's session row from: the runtime
-    # and release artifacts it names, the release being the domain release's boot
+    # and release artifacts it names, its second runtime, BeamAsm, which the apps row's
+    # jit_runtime names for the sessions of an app that declares `runtime jit`
+    # (docs/design-packaging.md, "An app's runtime"), the release being the domain release's boot
     # script of that name (ReleaseFiles::RELEASE_SCRIPTS), its arguments as a source's
     # `args` writes them (the init arguments every session template gives, the network
     # client's grant flag and the -eval that starts erx_session and then erx_app, which
     # depends on it), and its environment, none.
-    AppTemplate = Data.define(:runtime, :release, :args, :env)
+    AppTemplate = Data.define(:runtime, :jit_runtime, :release, :args, :env)
     APP_TEMPLATE = AppTemplate.new(
-      runtime: RUNTIME_ARTIFACT, release: 'app',
+      runtime: RUNTIME_ARTIFACT, jit_runtime: JIT_RUNTIME_ARTIFACT, release: 'app',
       args: '-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx ' \
             '-erx_net_client grant {erx_net_client_erxos,grant,[]} ' \
             '-eval ok=application:start(erx_session,permanent),ok=application:start(erx_app,permanent)',
