@@ -231,6 +231,13 @@ fsck_fat /media/raw/disk0/s1.data
                                                 mount rule; its next walk mounts it
 ```
 
+The checker, `erx_fat_check`, is a module of `erx_fat`, the FAT
+server's library, and both commands declare it with
+`-erx_needs_apps([erx_fat])`, so in a release that does not ship it, the
+system release's, the shell refuses them before they start
+([design-shell.md](design-shell.md#interfaces)), as it does
+`newfs_msdos`.
+
 1. **Open.** The command takes the file's length in 512-byte sectors
    from `stat`. `-n` opens the file for reading only, which disturbs no
    mount. Otherwise it opens it for reading and writing; for a drive's

@@ -36,6 +36,7 @@ FAT server can change the volume beneath the reads.
 -erx_command(fsck_fat).
 -erx_usage("fsck_fat [-n | -y] file ...").
 -erx_heap(16).
+-erx_needs_apps([erx_fat]).
 
 -export([run/2]).
 -export([run/3, mode/1, exited/1, checked/4, medium_checked/4, volume/2, raw_path/3, drive_status/3]).
@@ -101,8 +102,7 @@ command of Ctx; `fsck` hands its volumes here under fsck_fat's name.
 -spec checked(mode(), binary(), erx_cmd:ctx(), binary()) -> 0 | 8.
 checked(Mode, File, Ctx, Media) ->
     Path = erx_cmd:path(Ctx, File),
-    case code:ensure_loaded(erx_fat_check) =:= {module, erx_fat_check} andalso file:read_file_info(Path) of
-        false -> failed(Ctx, File, <<"no FAT checker in this release">>);
+    case file:read_file_info(Path) of
         {ok, #file_info{type = directory}} -> failed(Ctx, File, directory_text(Path, Media));
         {ok, #file_info{size = Size}} -> opened(Mode, File, Path, Size, Ctx, Media);
         {error, Why} -> failed(Ctx, File, erx_cmd:format_error(Why))

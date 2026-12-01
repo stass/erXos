@@ -10,14 +10,16 @@
 %% layer, which runs the shell on the console. It starts nothing of its own:
 %% erx_shell_script:run/2 runs a source in a process of the caller's.
 %%
-%% Its applications are those its modules call. Five are optional: erx_net_client,
+%% Its applications are those its modules call. Six are optional: erx_net_client,
 %% whose sockets ifconfig, ping, host and ntpctl open, ships in every release that
 %% runs a shell but answers eacces where the domain holds no `net` facet; and
 %% erx_domain and erx_starter, whose trees reboot, halt and service reach
 %% directly in the system shell (docs/design-shell.md, "Interfaces"); and
 %% erx_bt_client, a library: btpair reads the pairing window through its erx_bt_pair;
 %% and erx_fat and erx_media, whose pure functions newfs_msdos runs as its plan's
-%% verdict (docs/design-newfs-msdos.md), and which a session's release only loads.
+%% verdict (docs/design-newfs-msdos.md) and whose checker fsck_fat and fsck run over
+%% a volume's raw sectors (docs/design-fsck-fat.md), and which a session's release
+%% only loads.
 %% Every session release ships it. The system release does not, nor erx_fat and
 %% erx_media, and the app template's release ships neither of those two: a command
 %% declares each of these libraries it calls with -erx_needs_apps

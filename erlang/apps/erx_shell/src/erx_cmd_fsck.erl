@@ -23,6 +23,7 @@ command.
 -erx_command(fsck).
 -erx_usage("fsck [-n | -y] [-t fat] volume ...").
 -erx_heap(16).
+-erx_needs_apps([erx_fat]).
 
 -export([run/2]).
 -export([run/3]).
