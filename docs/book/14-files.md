@@ -11,7 +11,7 @@
 > Designed: walks from a grant's root without an `attach`; every
 > grant's tree named by its server as the numbering of its files,
 > whatever the grant's root; a display's facet kept from programs by
-> its interface at every resolution; entries on the export in a
+> its interface at every resolution; the export's `/etc` in a
 > program's table, and the
 > export serving the session's local files; shared mappings of files;
 > a `sysctl(3)` reader for programs; and an app's own tree at

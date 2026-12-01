@@ -596,7 +596,7 @@ a_path_call_walks_no_display(_) ->
                          ?_assertEqual({{stat, <<"/n/display/w">>, follow}, [?RELEASE_ENTRY]}, Called)
                  end).
 
-%% A path call walks the program's table joined with the session's export as the
+%% A path call, and an open, walk the program's table joined with the session's export as the
 %% session holds it at that call (erx_session_export:shared/0, which the session's
 %% supervisor's start of the rw grant leaves), so a restarted export serves the next
 %% one (docs/design-files.md, "Where the export and a grant meet").
@@ -613,14 +613,23 @@ a_path_call_walks_the_export_as_it_stands(_) ->
                                           after ?WAIT -> none
                                           end
                                   end,
+                         Opened = fun(Export, Slot) ->
+                                          persistent_term:put({erx_session_export, shared},
+                                                              {Export, <<"export">>, rw}),
+                                          H ! {erx_channel, Port, ?OPEN(Slot, <<"/dev/null">>)},
+                                          receive {erx_win, {open, _Path, Table}} -> Table
+                                          after ?WAIT -> none
+                                          end
+                                  end,
                          At = fun(Export) -> #{point => [<<"dev">>], provider => {grant, Export, <<"export">>},
                                                root => [<<"dev">>], rights => rw}
                               end,
                          [First, Second] = [list_to_pid("<0.4545.0>"), list_to_pid("<0.4546.0>")],
-                         Tables = try [Called(First, 4), Called(Second, 5)]
+                         Tables = try [Called(First, 4), Called(Second, 5), Opened(First, 6)]
                                   after persistent_term:erase({erx_session_export, shared})
                                   end,
-                         ?_assertEqual([[?RELEASE_ENTRY, At(First)], [?RELEASE_ENTRY, At(Second)]], Tables)
+                         ?_assertEqual([[?RELEASE_ENTRY, At(First)], [?RELEASE_ENTRY, At(Second)],
+                                        [?RELEASE_ENTRY, At(First)]], Tables)
                  end).
 
 %% A path call waits on its server in a process of its own (P3): while the server

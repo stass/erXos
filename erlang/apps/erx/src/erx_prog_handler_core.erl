@@ -274,7 +274,6 @@ session code and the program's own driver.
 -doc "A program's table as an open or a path call carries it, with where its /dev names come from (joined/3).".
 -type program() :: {erx_facets:program(), dev()}.
 
-
 %% The reason the handler exits with once it has ended.
 -type reason() :: normal | program_lost | {shutdown, {program_exit, erx_prog:status()}}
                 | {shutdown, {window, atom()}}.
@@ -556,7 +555,7 @@ room_for_dev({window, _}, Table) -> length(without_dev(Table)) < ?ERX_NS_MOUNTS_
 writes_dev(none, _Table) -> true;
 writes_dev({window, _}, Table) -> lists:all(fun(Rights) -> Rights =:= rw end, dev_rights(Table)).
 
-dev_rights(Table) -> [Rights || #{rights := Rights} <- Table -- without_dev(Table)].
+dev_rights(Table) -> [Rights || #{rights := Rights} <- at_dev(Table)].
 
 %% The program's table with its own /dev tree's grant at /dev, on the tree and with
 %% the rights its handle carries, in place of every entry at /dev itself
@@ -568,6 +567,14 @@ window_dev(Table, {Pid, Tree, Rights}) ->
 
 without_dev(Table) -> [Entry || #{point := Point} = Entry <- Table, Point =/= [<<"dev">>]].
 
+%% The entries at exactly /dev.
+at_dev(Table) -> [Entry || #{point := [<<"dev">>]} = Entry <- Table].
+
+%% C with its window's /dev, the grant DevGrant, in its table (window_dev/2), from
+%% which the names of its /dev come from then on.
+windowed(#core{table = Table} = C, DevGrant) ->
+    C#core{table = window_dev(Table, DevGrant), dev = own}.
+
 -doc """
 The table a resolution of a program's path walks (docs/design-files.md,
 "Where the export and a grant meet"): `Table`, the program's own as
@@ -575,10 +582,11 @@ erx_facets:program_table/1 resolved it at this resolution, joined with
 `Shared`, the handle of the session's grant of its shared export as the
 session holds it now (erx_session_export:shared/0), or `none` in a domain
 without one, where nothing is joined. With no entry at exactly `/dev`,
-`/dev` is the export's; with one, a grant the session mounts there, each
-of the export's devices is an entry of its own at `/dev/NAME`, which the
-resolver, taking the longest mount point, reaches before that grant, and
-a listing of `/dev` shows beside the grant's names once
+`/dev` is the export's; with one, such as a grant the session mounts
+there, each of the export's devices is an entry of its own at
+`/dev/NAME`, which the resolver, taking the longest mount point, reaches
+before that entry, and a listing of `/dev` shows them beside the entry's
+names, each once
 (erx_path:listing/3). `draw` is none of those names, so a grant at `/dev`
 takes a first open of `/dev/draw` (shared_dev/1). A program whose own
 `/dev` stands at `/dev`, `own`, joins nothing: its tree serves the
@@ -590,11 +598,12 @@ joined(Table, own, _Shared) ->
 joined(Table, shared, none) ->
     Table;
 joined(Table, shared, {Pid, Tree, Rights}) ->
-    Points = case without_dev(Table) of
-                 Table -> [[<<"dev">>]];
-                 _ -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]
+    Points = case at_dev(Table) of
+                 [] -> [[<<"dev">>]];
+                 [_ | _] -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]
              end,
-    Table ++ [#{point => Point, provider => {grant, Pid, Tree}, root => Point, rights => Rights} || Point <- Points].
+    Table ++ [#{point => Point, provider => {grant, Pid, Tree}, root => Point, rights => Rights}
+              || Point <- Points].
 
 %% The starter's table narrowed: the whole table, or for each path the starter names
 %% an entry at that path, on the provider of the starter's entry that holds
@@ -677,9 +686,9 @@ step(#core{phase = reserving, todo = [{N, {buffer, _, _}} | Todo], made = Made, 
      {reserved, {mem, Lease, Pages, Offset}}) when ?IS_POS(Lease), ?IS_POS(Pages) ->
     reserve_next(C#core{todo = Todo, made = [{N, {mem, Lease, Pages}} | Made],
                         offsets = [{N, Offset} | Offsets]});
-step(#core{phase = reserving, todo = [], window = {window, _}, table = Table} = C, {windowed, {Pid, _, _} = DevGrant})
+step(#core{phase = reserving, todo = [], window = {window, _}} = C, {windowed, {Pid, _, _} = DevGrant})
   when is_pid(Pid) ->
-    reserve_next(C#core{window = none, table = window_dev(Table, DevGrant), dev = own});
+    reserve_next((windowed(C, DevGrant))#core{window = none});
 step(#core{phase = reserving} = C, {refused, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, normal}}, undo(C) ++ [{answer, {error, Errno}}]};
 step(#core{phase = reserving, todo = []} = C, started) ->
@@ -785,9 +794,9 @@ step(C, _Event) ->
 %% /dev; a window that failed once its opening began ends the handler.
 first_window(C, Slot, Case, _Path, _Flags, _Mode, {error, enodev}) ->
     file_reply(C, Case, Slot, {error, enodev});
-first_window(#core{table = Table} = C, Slot, Case, Path, Flags, Mode, {ok, {Pid, _, _} = DevGrant})
+first_window(C, Slot, Case, Path, Flags, Mode, {ok, {Pid, _, _} = DevGrant})
   when is_pid(Pid) ->
-    relay_open(C#core{first = never, table = window_dev(Table, DevGrant), dev = own}, Slot, Case, Path, Flags, Mode);
+    relay_open((windowed(C, DevGrant))#core{first = never}, Slot, Case, Path, Flags, Mode);
 first_window(C, _Slot, _Case, _Path, _Flags, _Mode, {failed, Errno}) when is_atom(Errno) ->
     {C#core{phase = {ended, {shutdown, {window, Errno}}}, queue = queue:new()}, []}.
 

@@ -83,15 +83,18 @@ class ErxProgHandlerTest < Minitest::Test
                               'case deepest_entry(Table, [<<"dev">>]) of #{rights := rw} -> true; _ -> false end.',
                  caught_by: 'window_test_'),
     'a program whose table is not joined with the export' =>
-      Mutant.new(file: CORE, original: 'rights => Rights} || Point <- Points].',
-                 replacement: 'rights => Rights} || Point <- Points, Point =:= none].', caught_by: 'joined_test_'),
+      Mutant.new(file: CORE, original: '|| Point <- Points].',
+                 replacement: '|| Point <- Points, Point =:= none].', caught_by: 'joined_test_'),
     'a grant at /dev that stands before the export devices' =>
-      Mutant.new(file: CORE, original: '_ -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]',
-                 replacement: '_ -> []', caught_by: 'joined_test_'),
+      Mutant.new(file: CORE, original: '[_ | _] -> [[<<"dev">>, Name] || Name <- map_get(dev, exported())]',
+                 replacement: '[_ | _] -> []', caught_by: 'joined_test_'),
     'a window whose own /dev is still joined with the export' =>
-      Mutant.new(file: CORE, original: 'reserve_next(C#core{window = none, table = window_dev(Table, DevGrant), dev = own});',
-                 replacement: 'reserve_next(C#core{window = none, table = window_dev(Table, DevGrant)});',
-                 caught_by: 'window_test_'),
+      Mutant.new(file: CORE, original: 'C#core{table = window_dev(Table, DevGrant), dev = own}.',
+                 replacement: 'C#core{table = window_dev(Table, DevGrant)}.', caught_by: 'window_test_'),
+    'an open that walks no export' =>
+      Mutant.new(file: HANDLER, original: 'Mode, walked(Program), Cwd),',
+                 replacement: 'Mode, erx_facets:program_table(element(1, Program)), Cwd),',
+                 caught_by: 'a_path_call_walks_the_export_as_it_stands'),
     'a path call that walks no export' =>
       Mutant.new(file: HANDLER, original: 'erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, shared()).',
                  replacement: 'erx_prog_handler_core:joined(erx_facets:program_table(Program), Dev, none).',

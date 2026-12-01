@@ -116,14 +116,17 @@ handles and its `code_objects_max` copies fit its handle table (`BOOT_CAP_LIMIT`
   descriptions live until the handler ends. design-programs.md promises one request in flight per
   reply slot; fix: refuse a frame on a slot in `pending`, at frame dispatch (the `piping` and `first`
   states hold slots too), as a frame the grammar refuses is refused, with a test that sends two.
-* [Low] programs, the join of the export and a grant at `/dev` (`erx_prog_handler_core:joined/3`): with
-  a grant there, each of the export's names is a mount point of the table a resolution walks, so a
-  rename or remove of one answers `ebusy`, as for any entry's top (prim_file), where design-files.md
-  ("Where the export and a grant meet") has the export's tree answer `eperm`, and a `mkdir`, `symlink`
-  or `mknod` of one answers as a top does rather than `eacces`; with no entry at `/dev`, the export's
-  `/dev` is one entry and its tree answers them. A create of one through the join, `>/dev/null` from a
-  native program in root's session, is untested. Pin each against the design with a host test of the
-  resolution.
+* [Medium] programs, the join of the export and an entry at `/dev` (`erx_prog_handler_core:joined/3`):
+  with an entry there, a grant such as root's session's device tree or a narrowing's `within [/dev]`,
+  each of the export's names is a mount point of the table a resolution walks, and erx_path and
+  prim_file take every top for a directory (`erx_path:last/2`, `prim_file:erx_open_top/1`). So an
+  `lcreate` of `/dev/null`, which liberx sends for any `O_CREAT` (`fopen("/dev/null", "w")`, a native
+  shell's `>/dev/null`), answers `eisdir` (`eexist` under `O_EXCL`), where design-files.md ("Where the
+  export and a grant meet") has a create of an existing device open it; a `mkdir` answers `eexist` and
+  a rename or `rmdir` `ebusy`, where the design has `eacces` and `eperm`. With no entry at `/dev` the
+  export's `/dev` is one entry and its tree answers them as designed. Fix the class with a failing host
+  test first: a top whose root is a file opens as an existing file on a create without `O_EXCL`, or the
+  join places the export's names without making them tops.
 * [Low] programs, a narrowing to `/dev` (`erlang/apps/erx/src/erx_prog_handler_core.erl`,
   `narrowed_at/4`): where no entry of the starter's table stands at `/dev`, `within [/dev]` makes
   an entry at `/dev` on the provider above it, such as the release slice's root, so the program

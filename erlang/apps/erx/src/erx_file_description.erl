@@ -55,7 +55,8 @@ The namespace a starter hands its program, before any narrowing: the
 runtime's mounts as they stand now (prim_file:erx_mounts/0). A facet's
 mount names the facet, never a pid, so each open reaches the grant the
 facet registry holds then, less every display's facet
-(erx_facets:program_table/1).
+(erx_facets:program_table/1), joined with the session's export
+(erx_prog_handler_core:joined/3).
 """.
 -spec table() -> erx_path:table().
 table() ->
@@ -67,7 +68,8 @@ open's reply slot `Slot`, the program's `Flags` and `Mode` (`none` for an
 `lopen`), over `Table` from `Cwd`; its answer follows as a message.
 `Table` is the program's table as the handler resolved it for this open,
 each facet's grant in place and no display's facet
-(erx_facets:program_table/1).
+(erx_facets:program_table/1), joined with the session's export
+(erx_prog_handler_core:joined/3).
 """.
 -spec open(non_neg_integer(), binary(), non_neg_integer(), none | non_neg_integer(),
            erx_path:table(), erx_path:place()) -> pid().
