@@ -1751,7 +1751,15 @@ devices are virtio-pci functions whose interrupts are MSIs.
   USB as [track U](#track-u-usb) takes it in Phase 1b, with FAT32
   volumes served through drives
   ([design-drives.md](design-drives.md)); Bluetooth LE as
-  [track B](#track-b-bluetooth) takes it; and M12's boards and storage,
+  [track B](#track-b-bluetooth) takes it, with `bleuart`, root's shell
+  over its serial service, on the login facet's `root_line`; SSH's
+  stages 2 and 3 ([design-ssh.md](design-ssh.md#stages)): the SSH
+  domain on port 22 in stage 1's `erx_ssh_dev`'s place, with its login
+  facet ([design-login.md](design-login.md)) and its `exec` requests,
+  which run `rc -c` on the channel's tty or as a job in the session the
+  login starts, on QEMU in 1b-G and over the Pi 4's Ethernet in 1b-I's
+  part (c), for `root` and root's login keys
+  ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)); and M12's boards and storage,
   with erXos's F2FS, M13 in its 0.2 form, in littlefs's place on the
   boards' data and vault partitions, every grant of the data
   partition's services rooted at its client's home, its app's
@@ -1767,7 +1775,12 @@ devices are virtio-pci functions whose interrupts are MSIs.
   copy-on-write children, store tracking and space copy
   (`erx_mem_child`, `erx_mem_dirty`, `erx_space_copy`) are refused on
   Fiasco (FD9). The system-call fuzz campaign runs on 0.2; its full
-  budget is the first release build's.
+  budget is the first release build's. The login facet is the one front
+  ends log in through; the console's own login, which asks for a
+  login on the console and calls the principal service directly
+  ([design-login.md](design-login.md)), is the first release build's,
+  and 0.2's console logs `root` in as every development build's does
+  ([design-live.md](design-live.md#the-console)).
 * **One stopgap.** LVGL, as a program of its application's session,
   without its release contract
   ([design-display.md](design-display.md#lvgls-release-contract)), which
@@ -1788,6 +1801,12 @@ devices are virtio-pci functions whose interrupts are MSIs.
   with a chain is refused, and the refusal left out, so that the volume
   mounts at its checkpoint, fails that test. A home grant reaches only
   its user's home; a home rooted at the volume's root fails that test.
+* SSH's stages 2 and 3 pass the tests of
+  [design-ssh.md](design-ssh.md#verification) on QEMU and over the
+  Pi 4's Ethernet, as 1b-G and 1b-I's part (c) state them: the host's
+  OpenSSH client reaches `rc` through the SSH domain, and `ssh host
+  cmd` runs `cmd` through `rc -c`. `bleuart` reaches `rc` through the login
+  facet's `root_line`.
 * A card written from the published image formats `/data` with
   erXos's F2FS on its first boot, and the first boot's tests of
   [design-storage.md](design-storage.md#verification-and-testing) pass
@@ -1868,10 +1887,16 @@ neighbour answering. The release notes carry the downsides table.
   rest of the debugger's replacement of
   [design-debugger.md](design-debugger.md#decisions), the host's tool
   over records and images and the hold with its prompt, each landing
-  alone; the writable-or-executable patch, the check that the image's
+  alone; Fiasco's writable-or-executable patch, by which its map refuses
+  a user mapping writable and executable at once
+  ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)),
+  which 0.2 does not carry; the check that the image's
   link closure is all permissive, and the eager FP switch; the
   system-call fuzz campaign's full budget; and the upstream security
-  watch. The build
+  watch, the monthly review of
+  [design-fiasco.md](design-fiasco.md#upstream-security-fixes), which
+  the first release build starts: 0.2 ships on Fiasco without it, a
+  security residual in `TODO.md`. The build
   also hardens Fiasco's entry against branch-predictor injection only
   if the null-request bench on the Raspberry Pi 4 shows the patch costs
   nothing measurable; otherwise FD32 stays a published downside
@@ -1926,7 +1951,7 @@ neighbour answering. The release notes carry the downsides table.
   ([design-fiasco.md](design-fiasco.md#measurements)).
 
 Release images are built and their hashes published as M11 says, with
-LLVM 23.1.3 pinned for Fiasco and for everything else. While a release
+LLVM 23.1.3 pinned for Fiasco and for everything else. While a release build
 runs on Fiasco, the upstream watch continues.
 
 ## Track F: Fiasco, improved to the decision
@@ -2087,8 +2112,8 @@ F7, with group quotas landed or recorded as not fitting. It weighs:
   threads in the root would not fix, which is the memory model and only
   erXos's kernel changes;
 * F5's result: whether group quotas fitted as a scheduler variant;
-* the system-call fuzz campaign's and the upstream watch's findings
-  since 0.2: how many defects in Fiasco a domain could reach, and
+* the system-call fuzz campaign's findings since 0.2 and the upstream
+  watch's since the first release build: how many defects in Fiasco a domain could reach, and
   whether their rate falls;
 * whether a release or a consumer needs to claim a construction
   property of FD24 (a proof, an audit requirement, a commitment to
@@ -3751,7 +3776,7 @@ their numbers.
 | G0 | M0 | the Fiasco set's license scan and link closure; `lld` installed | what enters the tree, and the GPL-headed files Fiasco keeps |
 | G3 | M3 | W1 against stock OTP under HVF; footprint; boot time to the shell | the baseline |
 | GK1 | before Phase 1 is complete, beside Phase 1b | the pilot's time and defect rate | the pace of the rest of track K and of the plan |
-| GF | track F, after 0.2 and stages F1 to F7 | the downsides left after track F, each classed as closable on Fiasco, with its cost there, or as needing erXos's kernel; that cost against erXos's kernel's remaining estimate, recalibrated by GK1; F7's root pager and root-thread measurements under track Q's first consumer; whether group quotas fitted as a scheduler variant; the fuzz campaign's and the upstream watch's findings since 0.2; whether anything must claim FD24's construction properties | whether erXos builds its own kernel (GK2 and Phase 2) or stays on Fiasco with the rows only erXos's kernel closes published as downsides ([Track F](#track-f-fiasco-improved-to-the-decision)) |
+| GF | track F, after 0.2 and stages F1 to F7 | the downsides left after track F, each classed as closable on Fiasco, with its cost there, or as needing erXos's kernel; that cost against erXos's kernel's remaining estimate, recalibrated by GK1; F7's root pager and root-thread measurements under track Q's first consumer; whether group quotas fitted as a scheduler variant; the fuzz campaign's findings since 0.2 and the upstream watch's since the first release build; whether anything must claim FD24's construction properties | whether erXos builds its own kernel (GK2 and Phase 2) or stays on Fiasco with the rows only erXos's kernel closes published as downsides ([Track F](#track-f-fiasco-improved-to-the-decision)) |
 | GK2 | after the pilot, 1b-A and GF choosing erXos's kernel | Phase 1's and 1b-A's tests and benchmarks baselined on Fiasco, the conformance roster written from the design | the start of erXos's kernel in full |
 | GK3 | M7 | the conformance suite, Phase 1 and 1b's transcript tests, the oracle and the benchmarks on both kernels; G5's E-D3, E-D4 and full E-S2; G9's latency and throughput and GN-QEMU's packet-path measurements repeated on erXos's kernel | the replacement of Fiasco; G5's provisional decisions confirmed or revised, the death path's batching and `system_queue`, and no kernel object per lightweight process; whether a program's start needs a cheaper path; whether TCP's fast path in erXos's stack needs native code |
 | G2 | M2 | early E-S2 (kernel thread switch, IPC round trip through a gate, park and wake); E-S4 FIFO wake latency; E-S10 | whether the two-level model stands on erXos's kernel; NIFs that move to dirty schedulers |

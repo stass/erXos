@@ -179,6 +179,12 @@ document's "residual risks accepted" paragraph.
   2 items (1 Medium, 1 Low).
 * [Build, tooling and tests](docs/todo-build.md#security-residuals): the build, the host tools, the test harnesses and the gates.
   5 items (3 Medium, 2 Low).
+* [Medium] Fiasco, 0.2 without the upstream security watch (`fiasco/kernel/ORIGIN.md`): 0.2
+  ships on Fiasco without the monthly review of Kernkonzept's upstream for security fixes
+  reachable in erXos's configuration
+  ([design-fiasco.md](docs/design-fiasco.md#upstream-security-fixes)), so a Fiasco defect
+  fixed upstream since the imported commit may stay reachable in 0.2. The first release build
+  starts the watch ([plan.md](docs/plan.md#the-first-release-build-on-fiasco)).
 * [Low] Fiasco, AArch64 spin lock: every kernel spin-lock release ends with `SEV`
   (docs/design-fiasco.md, "The spin lock's event"), and Fiasco leaves user-mode `WFE`
   untrapped, so a user thread looping on `WFE` and the counter can count the kernel's lock

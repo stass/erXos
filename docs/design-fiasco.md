@@ -4769,7 +4769,7 @@ erXos's MIT clean-room header, which replaced the GPL original
 
 ## Upstream security fixes
 
-Fiasco stays erXos's code, changed by ordinary edits, but a release on it tracks upstream for
+Fiasco stays erXos's code, changed by ordinary edits, but a release build on it tracks upstream for
 security: a review of Kernkonzept's `fiasco` repository since the imported commit, monthly,
 decides for each commit that touches the kernel whether it fixes a defect reachable in erXos's configuration, and the
 same review reads Arm's speculation advisories and upstream's AArch64 entry code for branch-predictor hardening, which
