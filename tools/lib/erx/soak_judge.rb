@@ -290,7 +290,10 @@ module Erx
     def ps_finding(round)
       return unknown('no ps output') unless round.ps
 
-      commands = round.ps.lines.drop(1).map { |line| line.split[4] }
+      commands = round.ps.lines.drop(1).map do |line|
+        _pid, _tt, _stat, _time, command = line.split
+        command
+      end
       missing = %w[rc ps].reject { |name| commands.include?(name) }
       missing.empty? ? nil : failed("ps lists no #{missing.join(' and no ')}")
     end
@@ -483,11 +486,11 @@ module Erx
       return growth_check_of(unknown("#{inspects.size} rounds, fewer than the #{MIN_ROUNDS} the rule needs")) if inspects.size < MIN_ROUNDS
 
       verdicts = series(inspects).map { |name, figures| [name, *grown(figures, memory: name == 'memory_free')] }
-      grew = verdicts.find { |_, verdict, _| verdict == :failed }
-      return growth_check_of(failed("#{grew[0]}: #{grew[2]}")) if grew
+      name, _, evidence = verdicts.find { |_, verdict, _| verdict == :failed }
+      return growth_check_of(failed("#{name}: #{evidence}")) if name
 
-      unjudged = verdicts.find { |name, verdict, _| verdict == :unknown || (name == 'memory_free' && verdict == :not_reported) }
-      return growth_check_of(unknown("#{unjudged[0]}: #{unjudged[2]}")) if unjudged
+      name, _, evidence = verdicts.find { |series, verdict, _| verdict == :unknown || (series == 'memory_free' && verdict == :not_reported) }
+      return growth_check_of(unknown("#{name}: #{evidence}")) if name
 
       passed('growth')
     end

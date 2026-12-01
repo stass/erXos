@@ -202,26 +202,24 @@ document's "residual risks accepted" paragraph.
 
 ## Planned features
 
-* [High] Soak (tools/lib/erx/soak.rb, docs/design-platforms.md "The soak"): the judge, the record, the
-  rounds, `tools/erx soak judge` and `tools/erx soak qemu` exist; `tools/erx soak board --address A`
-  (`DevKey.ssh_argv` reaches only 127.0.0.1) does not, nor the QEMU soak's two screenshots. The
-  20-minute QEMU run (HVF, 1 CPU) stops at round 1 on three gaps of the tree, so no QEMU soak can
-  pass, and the leaking run (`--leak`) cannot reach `dashboard.ets_tables` until the first is
-  closed: `/proc/apps/dashboard/status` reports `domain` and `ends` `[unsupported]`
-  (erx_app_records:attributes/1), which leaves the kiosk check and the dashboard's series
-  unknown; one domain record (id 4 in that boot, 138 processes) has `name`, `principal` and
-  `state` `[unsupported]`, which leaves the domains check unknown; and `ps` over SSH lists the
-  root session domain's processes with rc and the command as `erlang:apply/2`, so the ps check
-  (`rc` and `ps` listed) fails. Open in the judge: a missing set-time command (rc's
-  exit for a command it cannot find is unverified) counts as the machine's failure, not the host's;
-  the inspect login reads `/proc/apps`, which the design names `/proc/svc`
-  (docs/design-app-trees.md); a
-  login's Runner log and report stay in build/logs when Runner raises a plain Error or the soak
-  is interrupted (a Runner whose log directory is the login's own temporary directory would
-  remove them on every exit); the address pattern over-matches `::` runs and times and keeps
-  three octets of an IPv4-mapped address, and the tree root outside `$HOME` is not redacted;
-  the leak flag is a boolean each layer derives its own facts from, where one seed value would
-  do; the fuzz target never reaches the growth rule.
+* [High] Soak (tools/lib/erx/soak.rb, tools/lib/erx/soak_judge.rb, docs/design-platforms.md "The
+  soak"): the judge, the record, the rounds, `tools/erx soak judge` and `tools/erx soak qemu` exist,
+  and the QEMU soak (HVF, 1 CPU) runs its 120 rounds. Still to build: `tools/erx soak board`, which
+  waits on what the design's RECEIPT names (the published card's build record, with the card
+  image's SHA-256 given and checked, is the candidate) and on reaching an address other than
+  127.0.0.1 (`DevKey.ssh_argv`); the QEMU soak's two screenshots. The inspect reads `/proc/apps`
+  while docs/design-app-trees.md names `/proc/svc`. Open in the driver and judge, each Low:
+  a boot that fails before its first round still uses up the record's name; ssh's stderr from
+  the machine can read as the host's failure, and the admission wait blames the machine for a
+  host error; attribution reads the first boot's lines while the quotes check reads the last
+  span; a `soak: end` mark split by an interleaved log line is missed (quotes unknown); the
+  console log is read whole; the login-key allowance covers all of kiosk.rb, not the soak's
+  boot alone; a set-time command rc cannot find counts as the machine's failure; a login's
+  Runner log and report stay in build/logs when Runner raises a plain Error or the soak is
+  interrupted; the address redaction over-matches `::` runs and times, keeps three octets of
+  an IPv4-mapped address, and leaves a tree root outside `$HOME`; the leak flag is a boolean
+  each layer derives its facts from, where one seed value would do; the fuzz target never sets
+  a seed or reaches the growth rule (120 inspects per input).
 * [Runtime](docs/todo-runtime.md#planned-features): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
   15 items (8 Medium, 7 Low).
 * [erXos's kernel](docs/todo-kernel.md#planned-features): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.

@@ -1146,6 +1146,7 @@ module Erx
     # (docs/design-platforms.md, "On QEMU"), four hours unless --length says otherwise,
     # into build/soak/NAME, by default qemu- and the host's UTC time, and prints the report;
     # --leak boots the leaking fixture (Kiosk.leaking), whose soak the growth rule must fail.
+    # An option of the other subcommand is refused, not ignored.
     def self.soak(input_arguments)
       arguments = input_arguments.dup
       require_relative 'lib/erx/soak'
@@ -1154,16 +1155,24 @@ module Erx
       run = "qemu-#{Time.now.utc.strftime('%Y%m%dT%H%M%SZ')}"
       build = true
       leak = false
+      given = {}
       OptionParser.new do |flags|
         flags.on('--console FILE', 'The console log of the machine') { |value| console = value }
         flags.on('--leak', 'Boot the leaking fixture, which the growth rule must fail') { leak = true }
         flags.on('--length SECONDS', Integer, 'How long the rounds run') { |value| length = value }
         flags.on('--run NAME', /\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/, 'The record directory under build/soak') { |value| run = value }
         flags.on('--no-build', 'Use the Fiasco build already made') { build = false }
-      end.permute!(arguments)
+      end.permute!(arguments, into: given)
       usage = 'usage: tools/erx soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]'
-      return soak_qemu(run: run, length: length, build: build, leak: leak) if arguments == ['qemu']
+      if arguments == ['qemu']
+        raise Error, 'soak qemu takes no --console' if given.key?(:console)
+
+        return soak_qemu(run: run, length: length, build: build, leak: leak)
+      end
       raise Error, usage unless arguments.size == 2 && arguments.first == 'judge'
+
+      stray = given.keys - [:console]
+      raise Error, "soak judge takes no #{stray.map { |key| "--#{key}" }.join(', ')}" unless stray.empty?
 
       # RUN names a record under build/soak, or is the path of one kept elsewhere.
       directory = File.directory?(arguments.last) ? arguments.last : File.join(ROOT, 'build', Soak::DIRECTORY, arguments.last)
