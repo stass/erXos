@@ -43,7 +43,7 @@ request(#{place := Place}, Request) ->
     case erx_facets:await(pci, none, ?GRANT_WAIT_MS) of
         {ok, Facet} -> call(Facet, {Request, Place});
         %% No grant by the deadline, or a runtime that is no node and is granted nothing.
-        _NotGranted -> {error, {pci, no_facet}}
+        NotGranted when NotGranted =:= timeout; NotGranted =:= {error, noproc} -> {error, {pci, no_facet}}
     end;
 request(_Spec, _Request) ->
     ok.

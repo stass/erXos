@@ -9,8 +9,8 @@
 %% posts each read, write and flush as one request through erx_blk_write, and answers its
 %% caller when the device completes it, on the line's interrupt.
 %%
-%% Its bring-up, the first step after its start, and every restart's run one sequence, so a
-%% restarted process finds the device as
+%% Its bring-up, the first step after its start and after every restart, runs one sequence,
+%% so a restarted process finds the device as
 %% its predecessor left it and resets it: a PCIe function's open (erx_pci:open/1), which
 %% lowers its bus mastering, erx_device:open/1 on the record, the transport
 %% (erx_virtio:identify/3), queue_create/4, the negotiation (erx_virtio:negotiate/4), which
@@ -197,13 +197,13 @@ handle_call(_Other, _From, State) ->
 handle_cast(_Other, State) ->
     {noreply, State}.
 
+handle_info(_Other, not_driven) ->
+    {noreply, not_driven};
 %% The line fired: acknowledge the device's interrupt before draining, so a completion that
 %% lands after the drain fires the line again, then unmask the line before draining, for
 %% the same reason, and hand the core whatever the device returned. A delivery may be
 %% spurious, which drains nothing. The core decides the deadlines due now first, so a
 %% completion that arrives after its request's answer bound answers nothing.
-handle_info(_Other, not_driven) ->
-    {noreply, not_driven};
 handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev, transport = Transport, queue = Queue}) ->
     _ = erx_virtio:interrupt(Transport, fun(Register) -> erx_device:read(Dev, Register) end,
                              fun(Register, Value) -> erx_device:write(Dev, Register, Value) end),

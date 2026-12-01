@@ -587,7 +587,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   undriven at every boot: the network domain's start waits on `erx_net_driver:init/1`, and so does
   `erx_net_if:init/1`, which attaches to the driver, so the domain answers ready, and its `pci` grant
   arrives (design-system.md, "Waiting for a grant"), only after `erx_pci:open/1` has waited out its 20 s
-  for that grant and answered `{pci, no_facet}`. Moving the network bring-up after the start needs both
+  for that grant and answered `{pci, no_facet}`. The storage domain stalls the same way: `erx_storage_data`'s start
+  (`start_volume/0`) calls `erx_blk_service:window(data)`, which waits on the partition process's admission,
+  which waits on `erx_blk:info/0`, which waits on the block bring-up's 20 s grant wait, so the `pcie`
+  suite's block case still fails (its 1-CPU HVF cell logs `{pci_open,{pci,no_facet}}` at 20.6 s); the
+  volume's mount and the two mints' `window/1` calls must leave the start too, as `erx_storage_system`'s
+  mint mounts in its own process. Since the block and console starts now always succeed, a line reset and
+  a `storage_ctl` `start` or `restart` answer success for a device whose bring-up then fails. `erx_pci`'s
+  20 s wait plus its two 5 s facet calls can pass `blk_call_timeout_ms` (30 s), which the storage
+  domain's first `info` waits on; derive the wait from that limit. An ended `pci` facet whose re-grant is
+  not yet installed fails the bring-up with `noproc` at once rather than waiting again with it as `Seen`. Moving the network bring-up after the start needs both
   the driver's transport `init` and the interface's attach in `handle_continue/2`, and a decision on what
   a link whose transport answers `ignore` after the start does: today the link starts nothing, while a
   driver that ends after its start restarts its link once a hold, for ever. `erx_driver_ctl` answers a

@@ -19,8 +19,10 @@ device and returns every buffer it held, erx_irq_line:attach/2, and every
 buffer of the receive queue posted. It negotiates none of the type's
 features, so the device has port 0 alone and no control queue (section
 5.3.2). A step that fails ends the driver with `{not_driven, Reason}`,
-which leaves the line broken with no driver; the owner's writes that came
-during the bring-up wait in the mailbox until it ends.
+which leaves the line broken with no driver. A write the owner hands it
+during the bring-up waits in the mailbox, and the line's write timeout
+(`line_write_timeout_ms`) still runs, so a bring-up that waits past it
+for the `pci` grant has the line end the driver.
 
 **Receiving.** Each buffer the device returns on the receive queue holds
 the bytes it wrote, as many as its used length says, which the device NIF's
