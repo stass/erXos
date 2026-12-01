@@ -179,7 +179,18 @@ naming a tag the core never gave.
 
 **Commands** run one at a time: each waits in order and is posted when the
 one before it completes. One not answered within `xhci_command_deadline_ms`
-fails the controller at the next `expired`. The bus process's commands
+is aborted at the next `expired` (docs/design-usb.md, "Aborting a
+command"): the command ring is then `{aborting, Deadline, Retry}`, posting
+nothing, `abort_command` is called, and called again every `xhci_poll_ms`
+while it answers `{error, ebusy}`; its `ok` restarts the ring, and any
+other answer, or `xhci_command_abort_deadline_ms` passing, fails the
+controller. The aborted command's one answer, whatever its code, tears
+down the slot it acts on and unbinds its reference; its owner hears
+`{error, timeout}`, an Address Device's after its slot's Disable Slot and
+the translator clear its code calls for, and a reset's requester is
+answered `{error, gone}` by the teardown. A teardown's command is the
+slot's last rung and is never aborted: its deadline fails the controller.
+The bus process's commands
 are answered with their decoded completion. Address Device is posted with
 the NIF's parameters, address_parameters/2, the translator's hub resolved
 from its reference to its slot, or the command answered `{error, gone}`
@@ -338,6 +349,7 @@ names.
                | interrupt
                | {completed, {ok, [nif_event()]} | {error, term()}}
                | continue
+               | {aborted, ok | {error, term()}}
                | expired.
 
 -type action() :: {command, tag(), command()}
@@ -351,6 +363,7 @@ names.
                | {negotiate, continue}
                | complete
                | continue
+               | abort_command
                | ack
                | {log, bios_handoff_timeout}
                | {fail, Reason :: term()}.
@@ -406,8 +419,12 @@ once the queue is halted, stopped or was idle at the detach.
                          state := pipe_state(),
                          waiting := [{requester(), transfer()}]}.
 
--doc "What follows a slot's Disable Slot: nothing, or the answer of the failed Address Device that tore it down.".
--type then() :: nothing | {answer_address, requester(), Failed :: {error, term()}, none | tt()}.
+-doc """
+What follows a slot's Disable Slot: nothing, or the answer of the failed or
+aborted Address Device that tore it down, given once the translator named,
+if any, has had its buffer cleared.
+""".
+-type then() :: nothing | {answer_address, requester(), Answer :: {error, term()}, ClearFirst :: none | tt()}.
 -doc """
 A held slot: the reference whose Enable Slot it answered, its device once
 Address Device succeeds, the hub fields its last Configure Endpoint named,
@@ -423,7 +440,11 @@ and, once its teardown has begun, what follows the teardown.
 Slot succeeds and after its slot's teardown has begun; `inflight` holds
 every transfer posted and not yet completed, by tag, with its control
 deadline; `command` the one command in flight, with its deadline;
-`commands` the commands waiting, oldest first; `port_ops` the root-port
+`commands` the commands waiting, oldest first; `ring` the command ring,
+`running`, or `{aborting, Deadline, Retry}` while an abort is called,
+`calling`, or waits to be called again at a time, until Deadline, the
+command in flight then marked `aborted` in place of its deadline;
+`port_ops` the root-port
 operations whose PORTSC read is awaited, oldest first; `line` the interrupt
 line: `idle`, `held` by an interrupt before the controller runs and owed its
 `ack`, `{draining, Events}` while a pass reads the event ring, Events read since
@@ -443,7 +464,8 @@ it handles, which a control transfer's deadline counts from.
                      slots := #{slot() => slot_record()},
                      pipes := #{pipe() => pipe_record()},
                      inflight := #{tag() => {pipe(), requester(), Deadline :: ms() | none}},
-                     command := none | {tag(), owner(), command(), Deadline :: ms()},
+                     command := none | {tag(), owner(), command(), Deadline :: ms() | aborted},
+ring := running | {aborting, Deadline :: ms(), calling | {retry, ms()}},
                      commands := [owner()],
                      now => ms()}.
 
@@ -453,7 +475,8 @@ it handles, which a control transfer's deadline counts from.
 -spec new() -> state().
 new() ->
     #{phase => stopped, line => idle, capabilities => none, port_ops => [], reported => #{}, attached => false,
-      refs => #{}, slots => #{}, pipes => #{}, inflight => #{}, command => none, commands => []}.
+      refs => #{}, slots => #{}, pipes => #{}, inflight => #{}, command => none, ring => running,
+      commands => []}.
 
 -doc "What the controller's capability registers said, for its inspection record, or `none` before they are read.".
 -spec capabilities(state()) -> capabilities() | none.
@@ -475,19 +498,26 @@ release_line({S = #{line := held}, A}) -> emit(ack, {S#{line := idle}, A});
 release_line(Acc) -> Acc.
 
 -doc """
-The earliest of the command's deadline, the phase's, the start's next poll or
-the next status read, and the control transfers' deadlines, or `none`.
+The earliest of the command's deadline, the abort's deadline and its next
+call, the phase's, the start's next poll or the next status read, and the
+control transfers' deadlines, or `none`.
 """.
 -spec next_deadline(state()) -> ms() | none.
-next_deadline(#{command := Command, phase := Phase, inflight := Inflight}) ->
+next_deadline(#{command := Command, ring := Ring, phase := Phase, inflight := Inflight}) ->
     Control = [At || {_Pipe, _Requester, At} <- maps:values(Inflight)],
-    case [At || At <- [command_deadline(Command), phase_deadline(Phase) | Control], At =/= none] of
+    case [At || At <- [command_deadline(Command), phase_deadline(Phase) | ring_deadlines(Ring) ++ Control],
+                At =/= none] of
         [] -> none;
         Ats -> lists:min(Ats)
     end.
 
 command_deadline(none) -> none;
+command_deadline({_Tag, _Owner, _Command, aborted}) -> none;
 command_deadline({_Tag, _Owner, _Command, At}) -> At.
+
+ring_deadlines(running) -> [];
+ring_deadlines({aborting, Deadline, calling}) -> [Deadline];
+ring_deadlines({aborting, Deadline, {retry, At}}) -> [Deadline, At].
 
 phase_deadline({bios_handoff, _GiveUp, {poll, At}}) -> At;
 phase_deadline({installing, _Deadline, {retry, At}}) -> At;
@@ -530,6 +560,8 @@ event({pipe, From, Request = {reset_pipe, Pipe, _Monitor}}, _Now, Acc) ->
 event({queue_state, Pipe, Queue}, _Now, Acc) when Queue =:= idle; Queue =:= busy; Queue =:= stopped;
                                                   Queue =:= halted ->
     queue_reported(Pipe, Queue, Acc);
+event({complete, Tag, Code, Extra}, _Now, {S = #{command := {Tag, Owner, Command, aborted}}, A}) ->
+    abandoned(Owner, Command, command_answer(kind(Command), Code, Extra), {S#{command := none}, A});
 event({complete, Tag, Code, Extra}, _Now, {S = #{command := {Tag, Owner, Command, _}}, A}) ->
     commanded(Owner, Command, command_answer(kind(Command), Code, Extra), {S#{command := none}, A});
 event({complete, Tag, Code, Extra}, _Now, {S = #{inflight := Inflight}, A}) ->
@@ -569,15 +601,75 @@ event({completed, _Batch}, _Now, Acc) ->
     emit({fail, {unexpected, completed}}, Acc);
 event(continue, _Now, Acc = {#{line := paused}, _}) ->
     emit(complete, set_line({draining, 0}, Acc));
+event({aborted, Answer}, Now, Acc = {#{ring := {aborting, _Deadline, calling}}, _}) ->
+    abort_answered(Answer, Now, Acc);
 event(expired, Now, Acc) ->
     command_expired(Now, phase_expired(Now, control_expired(Now, Acc)));
 event(Event, _Now, Acc) ->
     emit({fail, {unexpected, Event}}, Acc).
 
-command_expired(Now, Acc = {#{command := {_Tag, _Owner, Command, At}}, _}) when At =< Now ->
-    emit({fail, {command_timeout, Command}}, Acc);
+%% Aborting a command (docs/design-usb.md, "Aborting a command")
+
+%% A command past its deadline is aborted, the ring posting nothing until the
+%% abort ends; a teardown's command, the slot's last rung, fails the controller
+%% instead. While the ring is aborting, the abort's deadline fails the
+%% controller, and the abort is called again at its retry.
+command_expired(Now, {S = #{ring := running, command := {Tag, Owner, Command, At}}, A})
+  when is_integer(At), At =< Now ->
+    case Owner of
+        {teardown, _Slot} ->
+            emit({fail, {command_timeout, Command}}, {S, A});
+        _ ->
+            Aborting = {aborting, Now + ?ERX_XHCI_COMMAND_ABORT_DEADLINE_MS, calling},
+            emit(abort_command, {S#{command := {Tag, Owner, Command, aborted}, ring := Aborting}, A})
+    end;
+command_expired(Now, Acc = {#{ring := {aborting, Deadline, _Retry}}, _}) when Deadline =< Now ->
+    emit({fail, command_abort_timeout}, Acc);
+command_expired(Now, {S = #{ring := {aborting, Deadline, {retry, At}}}, A}) when At =< Now ->
+    emit(abort_command, {S#{ring := {aborting, Deadline, calling}}, A});
 command_expired(_Now, Acc) ->
     Acc.
+
+%% abort_command's answer: `ok` once the ring has stopped and been cleared, by
+%% which time the aborted command has had its one answer, so the ring runs
+%% again; `{error, ebusy}` while the abort has not ended, so it is called again
+%% after a poll; anything else fails the controller.
+abort_answered(ok, _Now, {S = #{command := none}, A}) ->
+    {S#{ring := running}, A};
+abort_answered(ok, _Now, Acc) ->
+    emit({fail, {command_abort, unanswered}}, Acc);
+abort_answered({error, ebusy}, Now, {S = #{ring := {aborting, Deadline, calling}}, A}) ->
+    {S#{ring := {aborting, Deadline, {retry, Now + ?ERX_XHCI_POLL_MS}}}, A};
+abort_answered(Refused, _Now, Acc) ->
+    emit({fail, {command_abort, Refused}}, Acc).
+
+%% The aborted command's one answer. Its code decides what the controller did,
+%% as for any command, but the slot it acts on, the one it names or the one an
+%% Enable Slot's success returns, has its reference unbound and is torn down
+%% whatever the code, and its owner hears timeout: an Address Device's after
+%% its slot's Disable Slot and the translator clear its code calls for, any
+%% other bus command's at once. A reset's requester is answered gone by the
+%% teardown; a Stop Endpoint that succeeded, or found its endpoint halted,
+%% leaves its queue quiet. A teardown's command is never aborted.
+abandoned(_Owner, Command, malformed, Acc) ->
+    emit({fail, {malformed_answer, Command}}, Acc);
+abandoned({bus, {enable_slot, _Ref, _Step}}, enable_slot, {ok, Slot}, Acc = {#{slots := Slots}, _})
+  when is_map_key(Slot, Slots) ->
+    emit({fail, {malformed_answer, enable_slot}}, Acc);
+abandoned({bus, Request = {enable_slot, Ref, _Step}}, enable_slot, {ok, Slot}, {S = #{slots := Slots}, A}) ->
+    Enabled = {S#{slots := Slots#{Slot => #{ref => Ref, device => none, hub => none, teardown => none}}}, A},
+    answer({bus, Request}, {error, timeout}, tear_down(Slot, nothing, Enabled));
+abandoned({bus, Request = {enable_slot, _Ref, _Step}}, enable_slot, {error, _}, Acc) ->
+    answer({bus, Request}, {error, timeout}, Acc);
+abandoned({bus, Request = {address, Ref, _Step, #{tt := Tt}}}, {address_device, Slot, _}, Answer, Acc) ->
+    Then = {answer_address, {bus, Request}, {error, timeout}, clear_first(Answer, Tt)},
+    tear_down(Slot, Then, unbind(Ref, Slot, Acc));
+abandoned({bus, Request}, Command, _Answer, Acc) ->
+    Slot = element(2, Command),
+    answer({bus, Request}, {error, timeout}, tear_down(Slot, nothing, unbind(element(2, Request), Slot, Acc)));
+abandoned({reset, {Slot, _Dci}}, Command, Answer, Acc = {#{slots := Slots}, _}) ->
+    #{Slot := #{ref := Ref}} = Slots,
+    stopped(Command, Answer, tear_down(Slot, nothing, unbind(Ref, Slot, Acc))).
 
 %% The bus process's answer to its attach, the root hub's port count.
 root_ports(Acc = {#{capabilities := #{ports := Ports}}, _}) ->
@@ -882,7 +974,7 @@ continue_command(Owner, {S = #{commands := Commands}, A}) ->
 %% waited posts its new first step, and one whose pipe is no longer resetting
 %% is dropped; a teardown's as its slot's next step. Tags of commands and
 %% transfers are one namespace.
-start_command(Now, {S = #{command := none, commands := [Owner | Waiting], inflight := Inflight}, A}) ->
+start_command(Now, {S = #{command := none, ring := running, commands := [Owner | Waiting], inflight := Inflight}, A}) ->
     Next = {S#{commands := Waiting}, A},
     case owned_command(Owner, S) of
         {ok, Command} ->
@@ -960,10 +1052,22 @@ commanded(_Owner, Command = {stop_endpoint, _, _}, {error, Reason}, Acc) when Re
     emit({fail, {command_failed, Command, Reason}}, Acc);
 commanded({bus, Request}, Command, Answer, Acc) ->
     bus_done(Request, Command, Answer, Acc);
-commanded({reset, Pipe}, _Command, Answer, Acc) ->
-    step_answered(Pipe, Answer, Acc);
+commanded({reset, Pipe}, Command, Answer, Acc) ->
+    step_answered(Pipe, Answer, stopped(Command, Answer, Acc));
 commanded({teardown, Slot}, Command, Answer, Acc) ->
-    torn(Slot, Command, Answer, Acc).
+    torn(Slot, Command, Answer, stopped(Command, Answer, Acc)).
+
+%% A Stop Endpoint that succeeds, or finds its endpoint halted, leaves its
+%% queue stopped or halted: a draining pipe's queue is quiet from then on,
+%% whichever stop it was. Any other answer leaves the pipe as it is.
+stopped({stop_endpoint, Slot, Dci}, Answer, Acc = {#{pipes := Pipes}, _})
+  when Answer =:= ok; Answer =:= {error, context_state_error} ->
+    case Pipes of
+        #{{Slot, Dci} := #{state := {draining, running}}} -> set_pipe({Slot, Dci}, {draining, quiet}, Acc);
+        #{} -> Acc
+    end;
+stopped(_Command, _Answer, Acc) ->
+    Acc.
 
 %% A bus command's answer, with what its success changes. Enable Slot binds
 %% the reference to its slot, or tears the slot down when the reference
@@ -998,12 +1102,8 @@ bus_done(Request = {address, Ref, _Step, #{speed := Speed, tt := Tt}}, {address_
                     Acc
             end,
     answer({bus, Request}, {ok, Address}, Added);
-bus_done(Request = {address, Ref, _Step, #{tt := Tt}}, {address_device, Slot, _}, Failed = {error, _}, Acc = {S, _}) ->
-    Unbound = case live(Ref, Slot, S) of
-                  true -> bind(Ref, none, Acc);
-                  false -> Acc
-              end,
-    tear_down(Slot, {answer_address, {bus, Request}, Failed, Tt}, Unbound);
+bus_done(Request = {address, Ref, _Step, #{tt := Tt}}, {address_device, Slot, _}, Failed = {error, _}, Acc) ->
+    tear_down(Slot, {answer_address, {bus, Request}, Failed, clear_first(Failed, Tt)}, unbind(Ref, Slot, Acc));
 bus_done(Request = {evaluate_context, _Ref, _Step, _Context}, {evaluate_context, _Slot, _}, Answer, Acc) ->
     answer({bus, Request}, Answer, Acc);
 bus_done(Request = {configure_endpoints, Ref, Step, Config = #{add := Add}},
@@ -1062,6 +1162,14 @@ ep0_packet(super) -> ?ERX_USB_EP0_PACKET_SUPER.
 
 bind(Ref, SlotOrNone, {S = #{refs := Refs}, A}) -> {S#{refs := Refs#{Ref := SlotOrNone}}, A}.
 
+%% Ref bound to no slot, while it is still Slot's; a reference that detached,
+%% or was bound again, is left as it is.
+unbind(Ref, Slot, Acc = {S, _}) ->
+    case live(Ref, Slot, S) of
+        true -> bind(Ref, none, Acc);
+        false -> Acc
+    end.
+
 live(Ref, Slot, #{refs := Refs}) -> maps:get(Ref, Refs, none) =:= Slot.
 
 %% The pipe of endpoint EpAddress of the live device Ref, or `gone`: the one
@@ -1097,17 +1205,20 @@ detach(Ref, {S = #{refs := Refs}, A}) ->
 
 %% Begins Slot's teardown, Then to follow its Disable Slot: its pipes drain,
 %% and its next step waits its turn. A teardown already begun, by a detach
-%% while the slot's Address Device was posted, takes the failed address's
-%% answer to follow it.
+%% while the slot's Address Device was posted or aborted, is not begun again,
+%% and takes the address's answer to follow it; it keeps what it already
+%% follows with when Then is nothing.
 tear_down(Slot, Then, {S = #{slots := Slots, pipes := Pipes}, A}) ->
     #{Slot := Record = #{teardown := Teardown}} = Slots,
-    Marked = {S#{slots := Slots#{Slot := Record#{teardown := Then}}}, A},
-    case Teardown of
-        none ->
+    Mark = fun(Followed) -> {S#{slots := Slots#{Slot := Record#{teardown := Followed}}}, A} end,
+    case {Teardown, Then} of
+        {none, _} ->
             Drained = lists:sort([Pipe || Pipe = {PipeSlot, _} <- maps:keys(Pipes), PipeSlot =:= Slot]),
-            queue_command({teardown, Slot}, lists:foldl(fun drain/2, Marked, Drained));
-        _Begun ->
-            Marked
+            queue_command({teardown, Slot}, lists:foldl(fun drain/2, Mark(Then), Drained));
+        {_Begun, nothing} ->
+            {S, A};
+        {_Begun, _Answer} ->
+            Mark(Then)
     end.
 
 %% A pipe of a slot being torn down: its reset's requester and the requests
@@ -1128,17 +1239,14 @@ asked_by(Requester) -> Requester.
 
 %% Whether a pipe's queue may still run a posted transfer, from the pipe's
 %% state: an open queue with a transfer posted does, as does a reset's queue
-%% whose Stop Endpoint waits to be posted; a halted pipe's queue is halted or
-%% stopped, an uncleared pipe's stopped by its Reset Endpoint, a stop in
-%% flight leaves its queue stopped or halted, and a reset's later steps run
-%% on a queue that is halted, stopped or idle.
+%% whose Stop Endpoint waits to be posted or is in flight, since a stop counts
+%% as done only once it answers a success or a halt (stopped/3) and an abort
+%% may end it with neither; a halted pipe's queue is halted or stopped, an
+%% uncleared pipe's stopped by its Reset Endpoint, and a reset's later steps
+%% run on a queue that is halted, stopped or idle.
 activity(Pipe, open, Acc) -> running_if_posted(Pipe, Acc);
 activity(Pipe, {resetting, #{steps := {asking, open}}}, Acc) -> running_if_posted(Pipe, Acc);
-activity(Pipe, {resetting, #{steps := [stop_endpoint | _]}}, Acc) ->
-    case reset_command_in_flight(Pipe, Acc) of
-        true -> quiet;
-        false -> running_if_posted(Pipe, Acc)
-    end;
+activity(Pipe, {resetting, #{steps := [stop_endpoint | _]}}, Acc) -> running_if_posted(Pipe, Acc);
 activity(_Pipe, _HaltedOrResetting, _Acc) -> quiet.
 
 running_if_posted(Pipe, {#{inflight := Inflight}, _}) ->
@@ -1153,8 +1261,8 @@ posted(Pipe, Inflight) -> lists:keymember(Pipe, 1, maps:values(Inflight)).
 %% and the next step waits its turn; Disable Slot's success frees the slot and
 %% its pipes, every transfer posted on them already answered, and runs what
 %% follows. Any other answer fails the controller.
-torn(Slot, {stop_endpoint, Slot, Dci}, Answer, Acc) when Answer =:= ok; Answer =:= {error, context_state_error} ->
-    queue_command({teardown, Slot}, set_pipe({Slot, Dci}, {draining, quiet}, Acc));
+torn(Slot, {stop_endpoint, Slot, _Dci}, Answer, Acc) when Answer =:= ok; Answer =:= {error, context_state_error} ->
+    queue_command({teardown, Slot}, Acc);
 torn(Slot, {disable_slot, Slot}, ok, {S = #{slots := Slots, pipes := Pipes}, A}) ->
     #{Slot := #{teardown := Then}} = Slots,
     then(Then, {S#{slots := maps:remove(Slot, Slots),
@@ -1162,20 +1270,25 @@ torn(Slot, {disable_slot, Slot}, ok, {S = #{slots := Slots, pipes := Pipes}, A})
 torn(_Slot, Command, {error, Reason}, Acc) ->
     emit({fail, {command_failed, Command, Reason}}, Acc).
 
-%% What follows a slot's Disable Slot. A failed Address Device is answered
-%% now, or, on a USB Transaction Error behind a translator, once
-%% CLEAR_TT_BUFFER for the default control endpoint at address 0 has cleared
-%% the translator's buffer (4.6.5, p. 115).
+%% What follows a slot's Disable Slot. A failed or aborted Address Device is
+%% answered now, or, when its code was a USB Transaction Error behind a
+%% translator, once CLEAR_TT_BUFFER for the default control endpoint at
+%% address 0 has cleared the translator's buffer (4.6.5, p. 115).
 then(nothing, Acc) ->
     Acc;
-then({answer_address, Requester, Failed, Tt}, Acc) ->
-    TransactionError = {error, {address, completion(?ERX_XHCI_COMPLETION_TRANSACTION_ERROR)}},
-    case {Failed, Tt} of
-        {TransactionError, #{}} ->
-            {Hub, Request} = tt_clear(#{address => 0, type => control}, 0, Tt),
-            post_through(Hub, 0, {tt_clear, Hub, {failed_address, Requester, Failed}}, Request, Acc);
-        _ ->
-            answer(Requester, Failed, Acc)
+then({answer_address, Requester, Answer, none}, Acc) ->
+    answer(Requester, Answer, Acc);
+then({answer_address, Requester, Answer, Tt}, Acc) ->
+    {Hub, Request} = tt_clear(#{address => 0, type => control}, 0, Tt),
+    post_through(Hub, 0, {tt_clear, Hub, {failed_address, Requester, Answer}}, Request, Acc).
+
+%% The translator whose buffer an Address Device's answer leaves to clear
+%% before that command is answered: Tt's on a USB Transaction Error, none on
+%% any other answer or without a translator.
+clear_first(Answer, Tt) ->
+    case Answer of
+        {error, {address, transaction_error}} -> Tt;
+        _ -> none
     end.
 
 %% Transfers

@@ -22,7 +22,14 @@
 -define(NO_SLOTS, 9).
 -define(SLOT_NOT_ENABLED, 11).
 -define(CONTEXT_STATE_ERROR, 19).
+-define(COMMAND_RING_STOPPED, 24).
+-define(COMMAND_ABORTED, 25).
 -define(STOPPED, 26).
+%% A command not answered in 5 s is aborted (xhci_command_deadline_ms), the abort given
+%% 5 s more (xhci_command_abort_deadline_ms) and called again every 10 ms (xhci_poll_ms).
+-define(COMMAND_DEADLINE, 5000).
+-define(ABORT_DEADLINE, 5000).
+-define(POLL, 10).
 
 %% One Configure Endpoint adds at most 4 endpoints (xhci_configure_adds_max), and a
 %% device has at most 7 pipes besides EP0 (usb_endpoints_max 8).
@@ -306,7 +313,7 @@ bus_commands_run_one_at_a_time_test() ->
                       step({complete, T1, ?SUCCESS, ?DEV}, A1))
      end || {Speed, Id, Packet} <- [{low, 2, 8}, {full, 1, 8}, {super, 4, 512}]].
 
-%% The controller fails on an answer it cannot trust or a command it never gets.
+%% The controller fails on an answer it cannot trust; a command it never gets is aborted.
 the_controller_fails_on_a_malformed_answer_or_a_lost_command_test() ->
     S0 = erx_xhci_core:new(),
     {S1, [{command, T1, enable_slot}]} = erx_xhci_core:step({bus, {enable_slot, ?DEV_REF, bus}}, 1000, S0),
@@ -317,11 +324,107 @@ the_controller_fails_on_a_malformed_answer_or_a_lost_command_test() ->
     ?assertMatch({_, [{fail, {malformed_answer, enable_slot}}]}, step({complete, T1, ?SUCCESS, 0}, S2)),
     ?assertEqual(6000, erx_xhci_core:next_deadline(S1)),
     ?assertEqual({S1, []}, erx_xhci_core:step(expired, 5999, S1)),
-    ?assertMatch({_, [{fail, {command_timeout, enable_slot}}]}, erx_xhci_core:step(expired, 6000, S1)),
+    ?assertMatch({_, [abort_command]}, erx_xhci_core:step(expired, 6000, S1)),
     ?assertEqual(none, erx_xhci_core:next_deadline(S0)),
     %% An Enable Slot naming a slot the core still holds: the controller gave it twice.
     {S3, [{reply, bus, {ok, ?DEV}}, {command, T3, enable_slot}]} = step({complete, T1, ?SUCCESS, ?DEV}, S2),
     ?assertMatch({_, [{fail, {malformed_answer, enable_slot}}]}, step({complete, T3, ?SUCCESS, ?DEV}, S3)).
+
+%% Aborting a command (docs/design-usb.md, "Aborting a command")
+
+%% A command left unanswered past its deadline is aborted, and the abort ends only its
+%% slot. A reset's Stop Endpoint on the device's bulk pipe is aborted while a command of
+%% the hub's waits: nothing posts while the ring is aborting, the abort is called again
+%% every poll while it answers ebusy, and the stop's Command Aborted ends the reset, its
+%% caller answered gone by the teardown and the device's reference unbound at once. Once
+%% the abort answers ok, the hub's command posts first; the teardown then stops the
+%% queue the aborted stop may have left running, since a stop that did not succeed never
+%% counts as done, and disables the slot.
+a_command_left_unanswered_ends_one_slot_test() ->
+    {S0, _} = addressed(lists:last(devices())),
+    {S1, [{transfer, ?BULK, _, _}]} = step({post, c, ?BULK, {normal, {in, 64}}}, S0),
+    {S2, [{command, T2, {stop_endpoint, ?DEV, 5}}]} = step({reset_pipe, me, ?BULK, busy}, S1),
+    {S3, []} = step({bus, {evaluate_context, ?HUB_REF, hub, #{ep0_packet => 64}}}, S2),
+    ?assertEqual(?COMMAND_DEADLINE, erx_xhci_core:next_deadline(S3)),
+    {S4, [abort_command]} = at(?COMMAND_DEADLINE, expired, S3),
+    {S5, []} = at(?COMMAND_DEADLINE, {aborted, {error, ebusy}}, S4),
+    Retry = ?COMMAND_DEADLINE + ?POLL,
+    ?assertEqual(Retry, erx_xhci_core:next_deadline(S5)),
+    ?assertEqual({S5, []}, erx_xhci_core:step(expired, Retry - 1, S5)),
+    {S6, [abort_command]} = at(Retry, expired, S5),
+    {S7, []} = at(Retry, {aborted, {error, ebusy}}, S6),
+    {S8, [{reply, me, {error, gone}}]} = at(Retry, {complete, T2, ?COMMAND_ABORTED, none}, S7),
+    ?assertMatch({_, [{reply, p, {error, gone}}]}, at(Retry, {post, p, ?DEV_EP0, {control, ?GET_STATUS, {in, 2}}}, S8)),
+    {S9, [abort_command]} = at(Retry + ?POLL, expired, S8),
+    {S10, [{command, T10, {evaluate_context, ?HUB, _}}]} = at(Retry + ?POLL, {aborted, ok}, S9),
+    {S11, [{reply, hub, ok}, {command, T11, {stop_endpoint, ?DEV, 5}}]} = step({complete, T10, ?SUCCESS, none}, S10),
+    {S12, [{command, T12, {disable_slot, ?DEV}}]} = step({complete, T11, ?SUCCESS, none}, S11),
+    {S13, []} = step({complete, T12, ?SUCCESS, none}, S12),
+    ?assertMatch({_, [{transfer, ?HUB_EP0, _, _}]}, step({post, h, ?HUB_EP0, {control, ?GET_STATUS, {in, 2}}}, S13)),
+    %% The device detaches during the abort: the teardown begun then does not count the
+    %% stop still in flight as done, so the queue the aborted stop left is stopped again.
+    {D1, [{reply, me, {error, gone}}]} = at(Retry, {bus, {detach, ?DEV_REF}}, S7),
+    {D2, []} = at(Retry, {complete, T2, ?COMMAND_RING_STOPPED, none}, D1),
+    {D3, [abort_command]} = at(Retry + ?POLL, expired, D2),
+    {D4, [{command, TD4, {evaluate_context, ?HUB, _}}]} = at(Retry + ?POLL, {aborted, ok}, D3),
+    ?assertMatch({_, [{reply, hub, ok}, {command, _, {stop_endpoint, ?DEV, 5}}]},
+                 step({complete, TD4, ?SUCCESS, none}, D4)),
+    %% A stop the abort met after it succeeded leaves the queue stopped: the teardown
+    %% disables the slot at once.
+    {E1, [{reply, me, {error, gone}}]} = at(Retry, {complete, T2, ?SUCCESS, none}, S7),
+    {E2, [abort_command]} = at(Retry + ?POLL, expired, E1),
+    {E3, [{command, TE3, {evaluate_context, ?HUB, _}}]} = at(Retry + ?POLL, {aborted, ok}, E2),
+    ?assertMatch({_, [{reply, hub, ok}, {command, _, {disable_slot, ?DEV}}]}, step({complete, TE3, ?SUCCESS, none}, E3)).
+
+%% The abort's own failures fail the controller: an answer other than ok or ebusy, its
+%% deadline passing, or ok while its command is still unanswered. A teardown's command
+%% is never aborted: its deadline fails the controller.
+an_abort_that_does_not_end_fails_the_controller_test() ->
+    {S1, [{command, T1, enable_slot}]} = step({bus, {enable_slot, ?DEV_REF, bus}}, erx_xhci_core:new()),
+    {S2, [abort_command]} = at(?COMMAND_DEADLINE, expired, S1),
+    ?assertMatch({_, [{fail, {command_abort, {error, broken}}}]}, at(?COMMAND_DEADLINE, {aborted, {error, broken}}, S2)),
+    ?assertMatch({_, [{fail, {command_abort, unanswered}}]}, at(?COMMAND_DEADLINE, {aborted, ok}, S2)),
+    {S3, []} = at(?COMMAND_DEADLINE, {aborted, {error, ebusy}}, S2),
+    Deadline = ?COMMAND_DEADLINE + ?ABORT_DEADLINE,
+    {S4, [abort_command]} = at(Deadline - ?POLL, expired, S3),
+    {S5, []} = at(Deadline - ?POLL, {aborted, {error, ebusy}}, S4),
+    ?assertEqual(Deadline, erx_xhci_core:next_deadline(S5)),
+    ?assertMatch({_, [{fail, command_abort_timeout}]}, at(Deadline, expired, S5)),
+    {S6, [{reply, bus, {error, timeout}}]} = at(Deadline - ?POLL, {complete, T1, ?COMMAND_RING_STOPPED, none}, S5),
+    ?assertMatch({_, [{fail, command_abort_timeout}]}, at(Deadline, expired, S6)),
+    {S7, [{command, _, {disable_slot, ?DEV}}]} =
+        step({bus, {detach, ?DEV_REF}}, requested([{{enable_slot, ?DEV_REF, bus}, ?DEV}], erx_xhci_core:new())),
+    ?assertMatch({_, [{fail, {command_timeout, {disable_slot, ?DEV}}}]}, at(?COMMAND_DEADLINE, expired, S7)).
+
+%% An aborted bus command's owner hears timeout, whatever its code: an Enable Slot at
+%% once, its slot, when it got one, disabled once the ring restarts; an Address Device
+%% only after its slot's Disable Slot and, on a USB Transaction Error behind a
+%% translator, after the translator's buffer is cleared, the device's EP0 never added.
+an_aborted_bus_command_is_answered_timeout_test() ->
+    Abort = fun(Answer, S) ->
+                    {A1, [abort_command]} = at(?COMMAND_DEADLINE, expired, S),
+                    {A2, []} = at(?COMMAND_DEADLINE, {aborted, {error, ebusy}}, A1),
+                    {A3, Actions} = at(?COMMAND_DEADLINE, Answer, A2),
+                    {A4, [abort_command]} = at(?COMMAND_DEADLINE + ?POLL, expired, A3),
+                    {Actions, at(?COMMAND_DEADLINE + ?POLL, {aborted, ok}, A4)}
+            end,
+    {E1, [{command, TE, enable_slot}]} = step({bus, {enable_slot, ?DEV_REF, bus}}, hub_addressed()),
+    {[{reply, bus, {error, timeout}}], {E2, [{command, TD, {disable_slot, ?DEV}}]}} =
+        Abort({complete, TE, ?SUCCESS, ?DEV}, E1),
+    {E3, []} = step({complete, TD, ?SUCCESS, none}, E2),
+    ?assertMatch({_, [{reply, a, {error, gone}}]}, step({bus, {address, ?DEV_REF, a, lists:last(devices())}}, E3)),
+    ?assertMatch({[{reply, bus, {error, timeout}}], {_, []}}, Abort({complete, TE, ?COMMAND_RING_STOPPED, none}, E1)),
+    [Full | _] = devices(),
+    {A1, [{reply, enabling, {ok, ?DEV}}]} = enable(?DEV_REF, enabling, ?DEV, hub_addressed()),
+    {A2, [{command, TA, {address_device, ?DEV, _}}]} = step({bus, {address, ?DEV_REF, addressing, Full}}, A1),
+    {[], {A3, [{command, TA3, {disable_slot, ?DEV}}]}} = Abort({complete, TA, ?SUCCESS, ?DEV_ADDRESS}, A2),
+    ?assertMatch({_, [{reply, addressing, {error, timeout}}]}, step({complete, TA3, ?SUCCESS, none}, A3)),
+    {[], {A4, [{command, TA4, {disable_slot, ?DEV}}]}} = Abort({complete, TA, ?TRANSACTION_ERROR, 0}, A2),
+    {A5, [{transfer, ?HUB_EP0, TA5, {control, Clear, none}}]} = step({complete, TA4, ?SUCCESS, none}, A4),
+    ?assertEqual(setup(16#23, 8, 0, 1), Clear),
+    ?assertMatch({_, [{reply, addressing, {error, timeout}}]}, step({complete, TA5, ?SUCCESS, <<>>}, A5)),
+    {[], {A6, [{command, TA6, {disable_slot, ?DEV}}]}} = Abort({complete, TA, ?COMMAND_ABORTED, 0}, A2),
+    ?assertMatch({_, [{reply, addressing, {error, timeout}}]}, step({complete, TA6, ?SUCCESS, none}, A6)).
 
 %% Device references
 
