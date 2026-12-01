@@ -686,27 +686,32 @@ class ProductionImageTest < Minitest::Test
     run = Erx::ProductionImage::Run
     trace_in = "    0.389727374 erts in pid=<4.158.0> domain=4 mfa=prim_eval:receive/2 [runtime]\r\n"
     redraw = "(system@erxos)3> #{"\b" * 17}\e[J"
-    verify = run.trace_checkpoints(machine: DEVELOPMENT).find { |point| point.fetch(:name) == 'trace-workload-in' }.fetch(:verify)
+    verify = run.trace_checkpoints(machine: DEVELOPMENT, cpus: 4).find { |point| point.fetch(:name) == 'trace-workload-in' }.fetch(:verify)
     verify.call(redraw + trace_in)
     ['<0.158.0>', '<5.158.0>'].each do |pid|
       assert_raises(Erx::Error) { verify.call(redraw + trace_in.sub('<4.158.0>', pid)) }
     end
 
-    serial = ["{kernel_trace,true,true,0,true,1}\r\n", "{workload,<4.158.0>}\r\n",
-              "    0.389318458 backend wake result=ok slot=5 cpu=unknown thread=11 space=1 [liberx trace]\r\n",
-              "    0.389327750 backend park deadline=18446744073709551615 slot=5 cpu=unknown thread=11 space=1 [liberx trace]\r\n",
+    serial = ["{kernel_trace,true,true,0,true,4}\r\n", "{workload,<4.158.0>}\r\n",
+              "    0.389318458 backend wake result=ok slot=5 cpu=1 thread=11 space=1 [liberx trace]\r\n",
+              "    0.389327750 backend park deadline=18446744073709551615 slot=5 cpu=1 thread=11 space=1 [liberx trace]\r\n",
               trace_in,
               "    0.419028416 backend wake result=ok slot=5 cpu=unknown thread=8 space=1 [liberx trace]\r\n"].join
-    assert_equal [], run.trace_problems(serial)
+    assert_equal [], run.trace_problems(serial, cpus: 4)
     ['<0.158.0>', '<5.158.0>'].each do |pid|
-      assert_includes run.trace_problems(serial.gsub('<4.158.0>', pid)), 'the shell printed no {workload, Pid}'
+      assert_includes run.trace_problems(serial.gsub('<4.158.0>', pid), cpus: 4), 'the shell printed no {workload, Pid}'
     end
-    ['{kernel_trace,true,false,0,true,1}', '{kernel_trace,true,true,3,true,1}', '{kernel_trace,true,true,0,false,1}', '{kernel_trace,true,true,0,true,0}'].each do |summary|
-      refute_empty run.trace_problems(serial.sub('{kernel_trace,true,true,0,true,1}', summary)), summary
+    # The count of live rings must be the machine's CPU count: with every thread on CPU 0
+    # (erx_seat_cpu answering 0) the other rings stay empty and the count is 1.
+    ['{kernel_trace,true,false,0,true,4}', '{kernel_trace,true,true,3,true,4}', '{kernel_trace,true,true,0,false,4}',
+     '{kernel_trace,true,true,0,true,1}', '{kernel_trace,true,true,0,true,3}'].each do |summary|
+      refute_empty run.trace_problems(serial.sub('{kernel_trace,true,true,0,true,4}', summary), cpus: 4), summary
     end
-    verify = run.trace_checkpoints(machine: DEVELOPMENT).find { |point| point.fetch(:name) == 'kernel-trace' }.fetch(:verify)
-    verify.call("3> {kernel_trace,true,true,0,true,1}\r\n")
-    assert_raises(Erx::Error) { verify.call("3> KR=lists:append([...]),{kernel_trace,true,true,0,true,1}.\r\n") }
+    one_cpu = serial.sub('{kernel_trace,true,true,0,true,4}', '{kernel_trace,true,true,0,true,1}').gsub(' cpu=1 ', ' cpu=0 ')
+    assert_equal [], run.trace_problems(one_cpu, cpus: 1)
+    verify = run.trace_checkpoints(machine: DEVELOPMENT, cpus: 4).find { |point| point.fetch(:name) == 'kernel-trace' }.fetch(:verify)
+    verify.call("3> {kernel_trace,true,true,0,true,4}\r\n")
+    assert_raises(Erx::Error) { verify.call("3> KR=lists:append([...]),{kernel_trace,true,true,0,true,4}.\r\n") }
   end
 
   # The kernel records boot types erl at the command shell, each collector in turn at the

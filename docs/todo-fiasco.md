@@ -533,9 +533,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   image suite's 4-CPU and narrow cells, and split it into a fixed part plus the terms the packer derives
   from the manifest.
 * [Low] Fiasco kernel trace rings, `native_trace` ([The kernel's trace rings](design-fiasco.md#the-kernels-trace-rings)):
-  the suite checks that the backend's lines name every CPU, now that the root starts each thread at its seat,
-  but reads only the one kernel ring that records. Make it check that each booted CPU's kernel ring holds
-  `switch` records of a system domain scheduler, the four-CPU seats case of
+  the summary counts the CPUs whose ring records a `switch` of any thread after the read noted the clock. Make it
+  require, on each booted CPU, a `switch` to a system domain scheduler, the four-CPU seats case of
   [design-runtime.md](design-runtime.md#cpus-and-threads).
 * [High] Release licensing, `tools/lib/erx/fiasco.rb` (`build_board_bootstrap`): a development
   medium for the Raspberry Pi 4 packs `images/bootstrap-raspi4b.raw` without any link audit; only

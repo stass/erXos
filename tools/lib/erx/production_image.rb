@@ -1195,22 +1195,18 @@ module Erx
       # The native_trace cell: the tracer's case (trace_checkpoints) at count CPUs under
       # accel, on an image of its own. The root starts each of its threads on one CPU, its
       # seat's (docs/design-runtime.md, "CPUs and threads"), and the system share's run
-      # holds every CPU, so the backend's lines name each CPU the machine has and no other.
-      # A thread started with no mask writes cpu=unknown, so a root that placed none names no CPU.
+      # holds every CPU, so every CPU's kernel ring records switches (kernel_summary).
       def trace(accel:, count:, jobs: 4, build: true)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
         built = image(fiasco, directory: 'build/production-image/trace')
-        run = boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false, points: Run.trace_checkpoints(machine: @machine),
-                                        command_line: COMMAND_LINES[accel])
+        run = boot(accel, count, built, memory_mib: @machine.memory_mib, machine_end: false,
+                                        points: Run.trace_checkpoints(machine: @machine, cpus: count), command_line: COMMAND_LINES[accel])
         serial = File.binread(run.fetch('serial_log'))
-        problems = Run.trace_problems(serial)
+        problems = Run.trace_problems(serial, cpus: count)
         raise Error, "the tracer's case: #{problems.join('; ')}" unless problems.empty?
 
-        cpus = Run.trace_cpus(serial)
-        raise Error, "the backend's trace lines name CPUs #{cpus.inspect} on a machine of #{count}" unless cpus == (0...count).to_a
-
-        { "#{accel}-#{count}cpu" => { serial: run.fetch('serial_log'), cpus: cpus }.freeze }
+        { "#{accel}-#{count}cpu" => { serial: run.fetch('serial_log') }.freeze }
       end
 
       # The native_trace_off cell: the trace case's image at count CPUs under accel, booted
@@ -1536,16 +1532,19 @@ module Erx
 
       # The tracer's case on four CPUs (docs/design-fiasco.md, Verification, "Trace on four
       # CPUs"). At the Erlang shell the person first reads every CPU's kernel ring through
-      # the root's window (KERNEL_READ, the BIF over erx_trace_read) after noting the clock and
-      # sleeping 20 ms, which parks and wakes a scheduler, so a live ring records a switch after
-      # the noted time; each ring is read whole: from its oldest
+      # the root's window (kernel_read, the BIF over erx_trace_read) after noting the clock and
+      # having a process bound to each scheduler sleep 20 ms, which parks and wakes every
+      # scheduler on its seat's CPU, so every live ring records a switch after the noted time
+      # (an idle machine leaves schedulers asleep, so without them the count varies from run to
+      # run); each ring is read whole: from its oldest
       # record, at most eight reads of 512, a ring's 4,096, since an early part of a ring may
       # hold no message; the shell prints
-      # one summary, {kernel_trace, Switches, Receives, ZeroIds, IdsAgree}: whether the
+      # one summary, {kernel_trace, Switches, Receives, ZeroIds, IdsAgree, LiveCpus}: whether the
       # rings hold switch and ipc_receive records, how many of their thread and space ids
       # are 0, whether the two events name threads and spaces alike, and on how many CPUs
-      # the ring holds a switch record later than the noted time (TRACE_LIVE_CPUS), so a ring
-      # that stops after early boot, or never starts, is caught.
+      # the ring holds a switch record later than the noted time, so a ring that stops after
+      # early boot, or never starts, is caught, and so is a machine that runs its threads on
+      # fewer CPUs than it has.
       # An ipc_receive
       # record's thread and space are the thread the CPU ran, the sender on do_ipc's path and
       # the receiver when it takes a queued sender; where that thread is one end of the
@@ -1568,26 +1567,34 @@ module Erx
       TRACE_TIME = "\\A#{TRACE_REDRAW} *[0-9]+\\.[0-9]{9}".freeze
       TRACE_DOMAIN = ABI::Generated.constant('system_domain_id')
       TRACE_PID = "<#{TRACE_DOMAIN}\\.[0-9]+\\.0>".freeze
-      # The summary of the kernel's rings on TRACE_CPUS CPUs, with the ABI's event numbers.
-      TRACE_CPUS = 4
+      # The ABI's event numbers the summary of the kernel's rings counts.
       TRACE_SWITCH = ABI::Generated::CODEC.member('trace_event', 'switch')
       TRACE_RECEIVE = ABI::Generated::CODEC.member('trace_event', 'ipc_receive')
-      KERNEL_READ = "{_,T0}=erx_trace_ring:clocks(),timer:sleep(20),RA=fun RA(_,_,0)->[];RA(Q,U,K)->case erx_trace_ring:read(Q,U,512) of " \
-                    "{ok,[_|_]=Rs,N,_}->Rs++RA(Q,N,K-1);_->[] end end," \
-                    "KP=[{C,RA({kernel,C},0,8)}||C<-lists:seq(0,#{TRACE_CPUS - 1})],KR=lists:append([Rs||{_,Rs}<-KP])," \
-                    "KC=length([C||{C,Rs}<-KP,lists:any(fun({Tm,Ev,_,_,_,_,_})->Ev=:=#{TRACE_SWITCH} andalso Tm>T0 end,Rs)])," \
-                    "KS=[{N,S}||{_,#{TRACE_SWITCH},_,_,_,_,{N,S,_}}<-KR],KM=maps:from_list(KS)," \
-                    "KV=[{A,B}||{_,#{TRACE_RECEIVE},_,_,_,_,{A,B,_}}<-KR]," \
-                    "KI=[{T,S}||{_,#{TRACE_RECEIVE},_,_,T,S,{A,B,_}}<-KR,T=:=A orelse T=:=B,maps:is_key(T,KM)]," \
-                    '{kernel_trace,KS=/=[],KV=/=[],length([0||{X,Y}<-KS++KV,X*Y=:=0]),' \
-                    "KI=/=[] andalso lists:all(fun({T,S})->maps:get(T,KM)=:=S end,KI),KC}.\r"
-      # The summary a working window gives: both events, no id 0, ids that agree, and one CPU's
-      # ring recording after the read began. The production image pins no thread, so Fiasco
-      # keeps every thread on the CPU that created it, CPU 0, and the other CPUs run only their
-      # idle threads, which they enter with no switch (docs/design-fiasco.md, "Threads, bands
-      # and stops": threads started with no mask share one CPU); their rings stay empty.
-      TRACE_LIVE_CPUS = 1
-      KERNEL_SUMMARY = "{kernel_trace,true,true,0,true,#{TRACE_LIVE_CPUS}}".freeze
+
+      # The line the person types to read the rings of a machine of cpus CPUs.
+      def self.kernel_read(cpus:)
+        "{_,T0}=erx_trace_ring:clocks(),Me=self(),Sc=lists:seq(1,erlang:system_info(schedulers))," \
+          "[spawn(fun()->process_flag(scheduler,I),timer:sleep(20),Me!{woke,I} end)||I<-Sc],[receive {woke,I}->ok end||I<-Sc]," \
+          "RA=fun RA(_,_,0)->[];RA(Q,U,K)->case erx_trace_ring:read(Q,U,512) of " \
+          "{ok,[_|_]=Rs,N,_}->Rs++RA(Q,N,K-1);_->[] end end," \
+          "KP=[{C,RA({kernel,C},0,8)}||C<-lists:seq(0,#{cpus - 1})],KR=lists:append([Rs||{_,Rs}<-KP])," \
+          "KC=length([C||{C,Rs}<-KP,lists:any(fun({Tm,Ev,_,_,_,_,_})->Ev=:=#{TRACE_SWITCH} andalso Tm>T0 end,Rs)])," \
+          "KS=[{N,S}||{_,#{TRACE_SWITCH},_,_,_,_,{N,S,_}}<-KR],KM=maps:from_list(KS)," \
+          "KV=[{A,B}||{_,#{TRACE_RECEIVE},_,_,_,_,{A,B,_}}<-KR]," \
+          "KI=[{T,S}||{_,#{TRACE_RECEIVE},_,_,T,S,{A,B,_}}<-KR,T=:=A orelse T=:=B,maps:is_key(T,KM)]," \
+          '{kernel_trace,KS=/=[],KV=/=[],length([0||{X,Y}<-KS++KV,X*Y=:=0]),' \
+          "KI=/=[] andalso lists:all(fun({T,S})->maps:get(T,KM)=:=S end,KI),KC}.\r"
+      end
+
+      # The summary a working window gives on a machine of cpus CPUs: both events, no id 0, ids
+      # that agree, and every CPU's ring recording after the noted time. The root starts each
+      # thread on its seat's CPU and the system share's run holds every CPU
+      # (docs/design-runtime.md, "CPUs and threads"), so the sleepers kernel_read binds to the
+      # schedulers, one per CPU, switch on every CPU. A
+      # CPU that runs only its idle thread enters it with no switch, and its ring stays empty:
+      # with every thread on CPU 0, the count is 1.
+      def self.kernel_summary(cpus:) = "{kernel_trace,true,true,0,true,#{cpus}}"
+      private_class_method :kernel_read, :kernel_summary
       KERNEL_LINE = /\A#{TRACE_REDRAW}(?:(?:\([a-z0-9_]+@[a-z0-9_.-]+\))?[0-9]+> )?\{kernel_trace,[a-z0-9,]+\}\r*\n\z/n
       # The rings-off boot (trace_off, KernelWords::TRACE_OFF): the
       # shell's read of CPU 0's kernel ring, and the answer a boot with no rings gives.
@@ -1597,11 +1604,11 @@ module Erx
       # The line the kernel prints only with its rings on.
       TRACE_ON_LINE = 'kernel trace rings: on'
 
-      def self.trace_checkpoints(machine:)
+      def self.trace_checkpoints(machine:, cpus:)
         boot = erl_boot(machine: machine)
         [*boot, SLOGAN,
          console_point('release-shell', RELEASE_SHELL.fetch(:pattern)),
-         console_point('shell', ERLANG_SHELL.fetch(:pattern), type: KERNEL_READ),
+         console_point('shell', ERLANG_SHELL.fetch(:pattern), type: kernel_read(cpus: cpus)),
          console_point('kernel-trace', /\{kernel_trace,(?:true|false),/n, whole: KERNEL_LINE, type: TRACE_START),
          console_point('trace-started', /\{workload,</n, type: TRACE_SEND),
          console_point('trace-workload-in', / erts in /n,
@@ -1610,17 +1617,19 @@ module Erx
          console_point('trace-stopped', /\A(?:[^\n]*\e\[J)?(?:(?:\([a-z0-9_]+@[a-z0-9_.-]+\))?[0-9]+> )?trace_stopped\r*\n\z/n)].freeze
       end
 
-      # What the tracer's case got wrong on its serial log, beyond the checkpoints: the
-      # kernel rings' summary other than KERNEL_SUMMARY; a backend park followed by a wake of
-      # the same slot; and the workload's pid, as the shell printed it, on an erts in that is
-      # not late, and on every erts line, since the trace selects the workload alone.
-      def self.trace_problems(serial)
+      # What the tracer's case got wrong on its serial log of a machine of cpus CPUs, beyond the
+      # checkpoints: the kernel rings' summary other than kernel_summary; a backend park followed
+      # by a wake of the same slot;
+      # and the workload's pid, as the shell printed it, on an erts in that is not late, and
+      # on every erts line, since the trace selects the workload alone.
+      def self.trace_problems(serial, cpus:)
         lines = serial.b.lines
+        expected = kernel_summary(cpus: cpus)
         summary = serial.b[/\{kernel_trace,[a-z0-9,]+\}/n]
         workload = serial.b[/\{workload,(#{TRACE_PID})\}/n, 1]
         traced = lines.filter_map { |line| line[/ erts [a-z_]+ pid=(<[0-9.]+>) /n, 1] }.uniq
         on_time_in = / erts in pid=#{Regexp.escape(workload.to_s)} .*\[runtime\]\r*$/n
-        [("the kernel rings' summary is #{summary.inspect}, not #{KERNEL_SUMMARY}" unless summary == KERNEL_SUMMARY),
+        [("the kernel rings' summary is #{summary.inspect}, not #{expected}" unless summary == expected),
          ('no backend park followed by a wake of the same slot' unless park_then_wake?(lines)),
          ('the shell printed no {workload, Pid}' unless workload),
          ("erts lines name #{traced.join(' ')}, not the workload alone" unless traced == [workload]),
@@ -1640,13 +1649,6 @@ module Erx
         end
       end
       private_class_method :park_then_wake?
-
-      # The CPUs the backend's trace lines name, from a serial log: the integers, since a
-      # record whose writer's affinity names no one CPU says cpu=unknown.
-      def self.trace_cpus(serial)
-        serial.b.scan(/ backend [a-z_]+ .* cpu=([0-9]+) thread=[0-9]+ space=[0-9]+ \[liberx trace\]/n)
-              .flatten.map { |cpu| Integer(cpu, 10) }.uniq.sort
-      end
 
       # The release's boot with its children named, then the line that outlived the deadlines.
       # Each is a line of init's -eval (EVAL_RECORD).
