@@ -341,7 +341,7 @@ class DomPlannerTest < Minitest::Test
       row.byteslice(12, 4) == facets.fetch(packages).byteslice(12, 4) &&
         row.byteslice(72, 4).unpack1('V') == @codec.member('mf_grantee', 'system')
     end
-    jit = bytes.byteslice(apps + 32, 4).unpack1('V')
+    jit = @codec.decode_layout('erx_mf_apps', bytes, offset: apps, prefix: true).fetch('jit_runtime')
     assert_equal ["apps template=#{template} first=2 max=4 memory=137363456 principals=5 jit_runtime=#{jit}"],
                  view_lines(bytes, 'apps').grep(/^apps /)
     { 'app-template' => [apps + 12, template - 1,
@@ -380,7 +380,8 @@ class DomPlannerTest < Minitest::Test
   def test_the_view_places_the_app_entries_on_the_images_jit_runtime
     jit = ManifestContextFixture.arguments(@codec).fetch(:artifacts).fetch('jit').fetch('entry')
     bytes = development_manifest
-    template = bytes.byteslice(bytes.byteslice(400, 4).unpack1('V') + 12, 4).unpack1('V')
+    row = @codec.decode_layout('erx_mf_apps', bytes, offset: bytes.byteslice(400, 4).unpack1('V'), prefix: true)
+    template = row.fetch('app_template')
     refute_equal jit, template, 'the seed cannot tell the template from the jit runtime'
     placed = lambda do |driver, name|
       view_lines(bytes, name, driver: driver).grep(/^apps /).map { |line| line[/ jit_runtime=(\d+)$/, 1] }
