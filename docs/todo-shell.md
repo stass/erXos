@@ -420,10 +420,9 @@ to the corpus and follow rc
   printer, following rc's pcmd.c, and drop the corpus's pinned
   difference `whatis-function.rc` (`erlang/apps/erx_shell/src/erx_shell_eval.erl`).
 * [Medium] shell, the evaluator's builtins to come: `.`, `wait`
-  and `flag` (rc's), and `erl`, `within`, `jobs`, `fg`, `bg` and `kill`;
-  each is an effect, so each goes behind the runner of `erx_shell_eval`
-  with the command and job pieces of Track S (`cd` is the runner's,
-  `erx_shell_runner`). Until then their names
+  and `flag` (rc's); each is an effect, so each goes behind the runner of
+  `erx_shell_eval`, as `cd`, the job builtins and `within` are the runner's
+  (`erx_shell_runner`). Until then their names
   reach the runner as commands and give `not found`. `.` runs a file's units in the current
   shell, which `{run, Argv, Vars}` cannot express: it needs a request that
   reads the file for run_source/2; `flag`'s `-e`, `-x` and `-v` are
@@ -807,6 +806,17 @@ to the corpus and follow rc
 
 ## Planned features
 
+* [Medium] shell, what `within` does not do yet ([design-shell.md](design-shell.md#starting-programs)):
+  it narrows a program command to read-only grants of the paths it names and refuses the rest with
+  status `not supported`. Three parts wait on pieces not built: `within` before an Erlang command needs
+  the command domain of its own the design gives it, built from exactly the named grants and facets
+  (`within: echo: Erlang commands are not supported yet`); `-f inspect` and `-f signal` need a
+  program's handler that holds a right, and the facet the system domain makes for the program's
+  command domain ([design-programs.md](design-programs.md#facets)), so `-f` is refused; and naming
+  `/bin` keeps the program commands only once a program can start one, when the shell gives the
+  `spawn` right with `/bin` and `/bin` keeps its `rx` (every program starts with `spawn => false`, and
+  `within` asks `ro` of every path) (`erlang/apps/erx_shell/src/erx_shell_runner.erl`, `within/3`;
+  `erlang/apps/erx_shell/src/erx_shell_program.erl`).
 * [Low] shell, `df`: rc has no `df` (`df: not found`), which a FreeBSD user tries first to see a
   mounted stick's space, and no design document names one. Each tree already answers `statfs`
   (`erx_fs`'s `statfs/1`, e.g. `erx_media_tree:statfs/1`, design-tmp.md's `statfs()` row), so a
