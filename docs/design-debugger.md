@@ -2280,10 +2280,11 @@ Each of these was a choice between designs, and is settled as stated.
    website offers are rebuilt and republished once the stop has landed;
    until then they are the builds [plan.md](plan.md#01-the-preview)
    describes, with JDB and its source offered.
-3. **Where the work lands.** In 0.2, in the place of the release kernel's
+3. **Where the work lands.** In the place of the release kernel's
    build without the debugger and of the debugger's configuration
    check ([plan.md](plan.md)), in three parts that each land alone: the
-   stop with its record and JDB's removal; the host's tool over records
+   stop with its record and JDB's removal, in 0.2; and in the first
+   release build, the host's tool over records
    and images, with the harness's reports; the hold, whose prompt lands
    with its frames or after them. Stubs, replay and
    the probe follow as their probes settle

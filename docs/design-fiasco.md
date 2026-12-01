@@ -1,6 +1,6 @@
 # erXos on Fiasco
 
-erXos's first releases run on Fiasco, the first release build with every user feature, and erXos's own kernel replaces it
+erXos's first releases run on Fiasco, 0.2 and the first release build, and erXos's own kernel replaces it
 later behind the same interface. Fiasco, near stock, is imported under `fiasco/`, and
 `liberx/backend/fiasco` implements erXos's calls on it, in user mode. This backend is the current
 implementation behind an interface erXos owns: the generated C functions of
@@ -5216,7 +5216,7 @@ Decided, and applied above:
   and derives the pool; the task table's rows are its `fiasco_task_rows`, which `service_task.c`
   checks by a static assertion against the row's size, as a spec writes down a layout's offsets and
   its generator checks them.
-* **0.2 and the first release build**: 0.2 is a development build of Phase 1b's built parts and track A,
+* **0.2 and the first release build**: 0.2 is a development build of Phase 1b and track A, less the parts that follow it,
   with M9's devices, USB, FAT32, Bluetooth LE and M12's boards and storage on erXos's F2FS; the first release
   build adds the walls, limits and pause of [Memory and budgets](#memory-and-budgets) and
   [Threads, bands and stops](#threads-bands-and-stops), the release's Fiasco build, the rest of track P, M10,

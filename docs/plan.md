@@ -33,7 +33,7 @@ Ground rules:
   development build of part of that system, on the Raspberry Pi
   4 and QEMU `virt`. 0.2, erXos's first release, is a development
   build on Fiasco with USB, FAT32, Bluetooth LE and erXos's F2FS. The
-  first release build follows it on Fiasco with every user feature: the
+  first release build follows it on Fiasco: the
   backend uses Fiasco's own
   capabilities, factories, interrupts and DMA spaces, the release
   reaches a security closure in its Fiasco form, and what Fiasco lacks
@@ -44,7 +44,7 @@ Ground rules:
   and gate GF then decides whether erXos builds its own kernel
   ([Track F](#track-f-fiasco-improved-to-the-decision)). If it does,
   Phase 2 builds erXos's kernel with every guarantee, boots the same
-  boot image, and replaces Fiasco at parity over 0.2's system, and the
+  boot image, and replaces Fiasco at parity over the system Fiasco carries, and the
   rows track F leaves close on erXos's kernel alone; if it does not,
   they stay published downsides.
 * **A demo per milestone.** Every milestone ends with something a person
@@ -131,12 +131,12 @@ development build of part of that system on the Raspberry Pi 4 and QEMU
 `virt`, with the kiosk, SSH to `rc` and Doom in its images
 ([0.1](#01-the-preview)).
 0.2, the first release and the target the work is ordered towards, is
-a development build of that system on Fiasco: beyond Phase 1b's built
-parts and track A, it takes M9's virtio-pci with MSIs, USB, FAT32 and
+a development build of that system on Fiasco: beyond Phase 1b and track A, less the parts that follow 0.2,
+it takes M9's virtio-pci with MSIs, USB, FAT32 and
 Bluetooth LE complete, and M12's boards and storage with erXos's F2FS
 on the data partition, each in its Fiasco form, ahead of erXos's
 kernel; track Q follows 0.2 ([0.2](#02-the-first-release-a-development-build)).
-The first release build follows 0.2 with every user feature, the
+The first release build follows 0.2, with the
 backend on Fiasco's own mechanisms and the security closure in its
 Fiasco form, what Fiasco lacks against erXos's kernel published as
 downsides ([design-fiasco.md](design-fiasco.md)), and the rest of
@@ -149,7 +149,7 @@ builds its own kernel
 Phase 2, track K, M7, M2, the
 kernel parts of M5 and M9, the rest of track P, M8, M10, track Q, M11,
 M12 with its boards and track D's last parts, builds erXos's kernel,
-switches to it at parity over 0.2's system, and adds
+switches to it at parity over the system Fiasco carries, and adds
 everything that needs a guarantee Fiasco lacks on it alone; it is the
 plan if gate GF chooses erXos's kernel. Track K's
 pilot, the host-built C17 cores, starts before Phase 1 is complete and
@@ -183,7 +183,7 @@ numbers are names; the table's order is the order.
 | 1b-I The Raspberry Pi 4 on Fiasco | the Pi 4 boots from its firmware to the shell on its console; a file synced on its SD card survives a power cut; its Ethernet carries UDP echo and a TCP transfer; the kiosk shows on its screen; a clock module on its header keeps the time across a power cut; every guarantee deferred | estimated per part before it starts; the designs give no figure | part (a): Phase 1; (b): 1b-E; (c): 1b-E and 1b-G; (d): 1b-C's part 3; (e): (a) and 1b-E | GR |
 | 1b-J The Raspberry Pi 5 on Fiasco | the Pi 5 boots from its firmware to the shell on its debug UART; its Ethernet carries UDP echo and a TCP transfer through RP1; a USB keyboard and stick work on RP1's hosts; every guarantee deferred | estimated per part before it starts; the designs give no figure | (a), (b): 1b-I's part (a); (c): 1b-I's part (b); (d): 1b-E; (f): 1b-G; (g): 1b-C's part 3; (h): Track U's part (a) | GR5 |
 | 0.1 The preview, erXos's first public preview | a development build's published card boots a Raspberry Pi 4 to the kiosk with live quotes on its screen, root reaches `rc` over SSH with the key on the card's record partition, sets the clock and runs `ps` and `top`, `/data` survives a power cut and a fault or a hang resets the board; the QEMU image of the same build does the same, and Doom, in both images, plays on QEMU with the virtio keyboard and runs its demo loop on the Pi | the clean-room interface header (its images keep the kernel debugger by decision, with its source offered; leaving it out is 0.2's), the end path's reset, the hardware watchdog on every boot, the set-time command and the login key's reader, each estimated before it starts; the milestones it takes carry their own figures | [0.1's dependencies](#01-the-preview) | |
-| 0.2 The first release, a development build | a development build on QEMU `virt` and the Raspberry Pi 4 reaches the console, the kiosk and SSH; a USB keyboard types into the kiosk, a USB stick's FAT32 volume is read and written at `/media`, a phone pairs over Bluetooth LE and talks over its serial line, and `/data` is erXos's F2FS, formatted by the first boot | the backend's parts a development build uses and two Fiasco patches (the clean-room interface header, the debugger's removal and the stop in its place); the milestones it takes carry their own figures | 0.1, Phase 1b's built parts and track A, and the Fiasco forms of M9's kernel part's devices, track U, track B and M12's boards and storage | the gates of the milestones it takes: G12, G13, GN-board |
+| 0.2 The first release, a development build | a development build on QEMU `virt` and the Raspberry Pi 4 reaches the console, the kiosk and SSH; a USB keyboard types into the kiosk, a USB stick's FAT32 volume is read and written at `/media`, a phone pairs over Bluetooth LE and talks over its serial line, and `/data` is erXos's F2FS, formatted by the first boot | the backend's parts a development build uses and two Fiasco patches (the clean-room interface header, the debugger's removal and the stop in its place); the milestones it takes carry their own figures | 0.1, Phase 1b and track A, less the parts that follow 0.2, and the Fiasco forms of M9's kernel part's devices, track U, track B and M12's boards and storage | the gates of the milestones it takes: G12, G13, GN-board |
 | The first release build, on Fiasco | a release build on QEMU `virt` and the Raspberry Pi 4 boots without the development banner, asks for a login and runs an installed app whose code is untrusted, which reaches no other domain, stops at its memory wall and spins in its own band without delaying the display or a driver; the release notes carry the downsides against erXos's kernel | the backend's walls and limits on Fiasco's own mechanisms and two more Fiasco patches (writable or executable, eager FP switching), three if the null-request bench shows that FD32's hardening of its entry costs nothing measurable, estimated before it starts; the milestones it takes carry their own figures | 0.2, and the Fiasco forms of the rest of track P, M10, M12's updates, track D's parts 5 and 9 and M11's closure | the gates of the milestones it takes: GP, GD |
 | Track F Fiasco, improved to the decision | a closed IRQ handle whose slot was reused answers `ERX_ESTALE`; a debugger stops, reads and resumes a thread; a domain spinning in its band gets no more than its grant; a program borrows memory its session has free; a copy-on-write `fork` or a shared file mapping works on Fiasco through the root as pager; each stage removes or narrows its rows of the downsides | about 7,000 to 16,000 lines of C17 and C++ in the fork, the backend and the root, the scheduler stages' 2,000 to 4,050 among them (unverified estimates, none prototyped; [design-fiasco.md](design-fiasco.md#stages-beyond-bands)) | 0.2 | each stage by its tests, the scheduler stages by their before-and-after numbers on Fiasco over the workloads G8 names (E-S1, E-S3 to E-S9); then GF |
 | **Phase 2, if gate GF chooses erXos's kernel** | | | | |
@@ -265,8 +265,8 @@ The order reaches a usable system first:
   Fiasco links them; erXos's kernel in full follows 1b-A and gate GF,
   if GF chooses it, written from its design documents, which neither
   phase changes.
-  It boots the same boot image and switches at parity over 0.2's
-  system (M7); the execution contract (M2), the kernel parts of M5
+  It boots the same boot image and switches at parity over the system
+  Fiasco carries (M7); the execution contract (M2), the kernel parts of M5
   and M9 and gate G6 then land on it, and G6 measures the result before
   anything more is built on it.
 * Everything after that lands the same way: the cooperation features,
@@ -1712,7 +1712,7 @@ and 1b-I's parts (a) to (d), with SSH's stage 1 over Ethernet in part (c).
 ## 0.2: The first release, a development build
 
 **Goal.** erXos's first release, a development build on Fiasco: the
-system of Phase 1b and track A, with USB, FAT32 and Bluetooth LE
+system of Phase 1b and track A, less the parts that follow 0.2, with USB, FAT32 and Bluetooth LE
 complete and erXos's F2FS on the data partition. Like every
 development build it runs trusted code only and its banner says so.
 What a release build needs, the Fiasco target's walls and limits, the
@@ -1742,8 +1742,8 @@ devices are virtio-pci functions whose interrupts are MSIs.
   [design-debugger.md](design-debugger.md#decisions) with its record and
   the debugger's removal from every build, and the MIT clean-room
   `kobject_rpc.h` in the GPL original's place.
-* **The user features.** Phase 1, the built parts of Phase 1b and
-  track A, and, each in its Fiasco form with its criteria that need
+* **The user features.** Phase 1, Phase 1b and track A, less the parts that follow 0.2,
+  and, each in its Fiasco form with its criteria that need
   erXos's kernel left to that milestone after M7: M9's kernel part's
   devices (virtio-pci with MSIs, the PCIe domain alone reaching
   configuration space, DMA confined by Fiasco's DMA spaces where an
@@ -1758,15 +1758,16 @@ devices are virtio-pci functions whose interrupts are MSIs.
   directory or its service's
   ([design-files.md](design-files.md#building-binding-and-mounting)),
   and M13's installation, whose first boot formats erXos's F2FS on the
-  data partition
+  data and vault partitions
   ([design-storage.md](design-storage.md#the-first-boot)). Track A's
-  part 3, installing an app at run time, and the parts of Phase 1b not
-  yet built (toybox's applets and evi of 1b-B, the desktop of 1b-F,
+  part 3, installing an app at run time, and these parts of Phase 1b
+  (toybox's applets and evi of 1b-B, the desktop of 1b-F,
   1b-I's header and Wi-Fi in its parts (e) and (f), and the Raspberry
   Pi 5 of 1b-J) follow 0.2. Track Q follows 0.2, since its
   copy-on-write children, store tracking and space copy
   (`erx_mem_child`, `erx_mem_dirty`, `erx_space_copy`) are refused on
-  Fiasco (FD9).
+  Fiasco (FD9). The system-call fuzz campaign runs on 0.2; its full
+  budget is the first release build's.
 * **One stopgap.** LVGL, as a program of its application's session,
   without its release contract
   ([design-display.md](design-display.md#lvgls-release-contract)), which
@@ -1776,11 +1777,11 @@ devices are virtio-pci functions whose interrupts are MSIs.
 
 **Exit criteria.**
 
-* Every test of Phase 1, 1b and track A, and of each milestone 0.2
-  takes, passes.
-* M13's exit criteria hold in its 0.2 form, on QEMU and with M12 on the
-  Pi 4, without the cases of `fsync` records and without the update
-  service's. A volume whose walk finds
+* Every test of Phase 1, of Phase 1b and track A, less the parts that follow 0.2,
+  and of each milestone 0.2 takes, passes.
+* M13's exit criteria on QEMU hold in its 0.2 form, without the cases
+  of `fsync` records, and its installation has its tests on the Pi 4;
+  M13's exit criteria with M12 are the first release build's. A volume whose walk finds
   a roll-forward chain, which only another writer leaves, is refused at
   mount with a diagnostic naming the chain, read-only mounts included,
   and never mounted without it: a Linux image of the oracle guest left
@@ -1794,8 +1795,8 @@ devices are virtio-pci functions whose interrupts are MSIs.
 * Each test of [design-fiasco.md](design-fiasco.md#verification) that
   covers what 0.2 carries passes and catches its seeded failure; the
   cases of the walls, the limits, the pause, the release configuration,
-  the system-call fuzz campaign and the hostile suites are the first
-  release build's.
+  the system-call fuzz campaign's full budget and the hostile suites are
+  the first release build's.
 * Every function-API and conformance case whose answer differs between
   the two kernels is a row of
   [The call table](design-fiasco.md#the-call-table).
@@ -1831,14 +1832,14 @@ takes what 0.2 leaves to a release build. Urgency, stage 3 of
 [design-fiasco.md](design-fiasco.md#urgency), follows 0.2.
 [Track F](#track-f-fiasco-improved-to-the-decision)
 improves Fiasco up to gate GF, which decides whether erXos builds its
-own kernel. If it does, M7 replaces Fiasco at parity over 0.2's system,
+own kernel. If it does, M7 replaces Fiasco at parity over the system Fiasco carries,
 and M2, the kernel parts of M5 and M9, M8, the criteria 0.2 left to
 erXos's kernel and M11 on erXos's kernel close the downsides track F
 leaves.
 
 ## The first release build, on Fiasco
 
-**Goal.** erXos's first release build, with every user feature, on
+**Goal.** erXos's first release build, on
 Fiasco: the backend on Fiasco's own mechanisms, the security closure
 in its Fiasco form, and what Fiasco lacks against erXos's kernel
 published as downsides ([design-fiasco.md](design-fiasco.md)). It
@@ -1856,19 +1857,21 @@ root with requests instead still delays them (FD17, FD31). A hostile test
 domain invoking every slot of its object space leaves the root and a
 neighbour answering. The release notes carry the downsides table.
 
-**Scope.** Beyond 0.2's, three parts.
+**Scope.** Beyond 0.2's, four parts.
 
 * **The Fiasco target's walls and limits**, as
   [design-fiasco.md](design-fiasco.md) describes them: a Fiasco factory
   per domain budget, so budgets are walls for kernel memory as for user
   pages; CPU sets and thread limits from the manifest; and the
-  whole-space pause by the root. **The release's Fiasco build**: the
+  whole-space pause by the root.
+* **The release's Fiasco build**: the
   rest of the debugger's replacement of
   [design-debugger.md](design-debugger.md#decisions), the host's tool
   over records and images and the hold with its prompt, each landing
   alone; the writable-or-executable patch, the check that the image's
   link closure is all permissive, and the eager FP switch; the
-  system-call fuzz campaign; and the upstream security watch. The build
+  system-call fuzz campaign's full budget; and the upstream security
+  watch. The build
   also hardens Fiasco's entry against branch-predictor injection only
   if the null-request bench on the Raspberry Pi 4 shows the patch costs
   nothing measurable; otherwise FD32 stays a published downside
@@ -1895,7 +1898,7 @@ neighbour answering. The release notes carry the downsides table.
   release ships no other stopgap. Gate GD decides whether LVGL leaves
   the panels; a release after a GD that retires it ships no LVGL.
 
-**Exit criteria.** 0.2's hold on a release build, and:
+**Exit criteria.** 0.2's, and:
 
 * Every test of Phase 1, 1b and track A, and of each milestone the
   release takes, passes on a release build as on a development build:
@@ -2259,7 +2262,7 @@ scheduler and messaging benchmarks meet or beat Fiasco's; a page-table
 walk after every test finds no writable and executable mapping.
 
 **Gate GK3.** Decides the replacement, from the conformance suite and
-0.2's workloads: parity over 0.2's system, which is all Fiasco carries, as
+the workloads Fiasco runs: parity over the system Fiasco carries, as
 replacing Fiasco or a stopgap needs. Both kernels may then stay
 supported for a while, each a backend behind the same kernel interface;
 once erXos's kernel has replaced it, the fork leaves the tree with its
@@ -3635,8 +3638,8 @@ to C9), and the torn-record and keep-size probes. The estimate is
 about 8,000 lines of Erlang, 2,000 of Ruby and 5,000 of tests.
 
 **Scope, with M12, in 0.2.** The installation that brings erXos's
-F2FS to the boards, whose first boot formats erXos's F2FS on the data
-partition ([design-storage.md](design-storage.md#the-first-boot)); and
+F2FS to the boards, whose first boot formats erXos's F2FS on the data and vault
+partitions ([design-storage.md](design-storage.md#the-first-boot)); and
 the recovery option `erx.data=format`. The card image that holds
 only what is written, the populated partitions first and the image
 ending after boot A (`TODO.md`), whose first boot grows the data
@@ -3814,7 +3817,7 @@ Phase 1b, in order of its demos (backend rows, hosted backend too; BeamAsm besid
            1b-A domains on Fiasco
              --> session domain (1b-B's first slice) --> 1b-C track D part 1 (GW) --> part 2
              --> session domain and its terminal relay --> evi (track S)
-             --> 1b-E M9 on Fiasco --> track A part 3, installing at run time (on 1b-E's storage domain)
+             --> 1b-E M9 on Fiasco --> track A part 3, installing at run time (on 1b-E's storage domain, after 0.2)
            track A part 1, the start table (on the session domain and M6's data partition)
              --> track A part 2, packages added to an image (the SDK, the apps row, erx_app, examples/)
              --> 1b-G network domain, GN-QEMU, M14 on QEMU
@@ -3833,7 +3836,7 @@ Phase 1b, in order of its demos (backend rows, hosted backend too; BeamAsm besid
 
 0.1:       published (see 0.1)
 
-0.2:       0.1, Phase 1b's built parts and track A --> virtio-pci with MSIs, USB, FAT32, Bluetooth LE, erXos's F2FS on /data
+0.2:       0.1, Phase 1b and track A, less the parts that follow 0.2 --> virtio-pci with MSIs, USB, FAT32, Bluetooth LE, erXos's F2FS on /data
              --> the soak and the Pi's manual passes, the images
 
 Release:   0.2 --> the backend on Fiasco's mechanisms, the release's Fiasco build, the closure on Fiasco
@@ -3845,7 +3848,7 @@ Track F:   0.2 --> F1 handles, F2 mappings, F3 threads, F4 hardening, in paralle
              --> GF, Fiasco or erXos's kernel
 
 Track K:   pilot (GK1), beside Phase 1b, continuing whatever GF decides
-             --> kernel in full (GK2), after 1b-A and GF choosing it --> M7 (GK3, parity over 0.2)
+             --> kernel in full (GK2), after 1b-A and GF choosing it --> M7 (GK3, parity over the system Fiasco carries)
 
 Phase 2:   (if GF chooses erXos's kernel) M7 --> M2 --> M5's and M9's kernel parts --> G6 --> M8 --> M10 --> M11 --> M12 (boards; M13, M14 and GN-board there)
            rest of track P --> track Q (after M7)

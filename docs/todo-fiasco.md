@@ -40,13 +40,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the caller's own table limit, or the design could state that the root's direct uses are checked only by its
   callers. The direct uses also answer only `ERX_OK` or `ERX_ESTALE`, never `ERX_ETYPE` or `ERX_ERIGHTS`, which
   the call table should say.
-* [High] 0.2 on Fiasco, `liberx/backend/fiasco`: a Fiasco factory per domain budget, carved from its parent's
+* [High] first release build on Fiasco, `liberx/backend/fiasco`: a Fiasco factory per domain budget, carved from its parent's
   at the budget's creation with the manifest row's kernel-memory figure, and every object of the domain
   created through it, so a domain that spends its kernel memory fails alone with `ERX_ENOMEM`
   ([design-fiasco.md](design-fiasco.md#memory-and-budgets)). IRQ placement is one more such spend: each
   capability-table page of 128 slots a placement first touches in a task comes from the root's factory, so a
   task duplicating one doorbell up to its `cap_limit` makes Fiasco take up to about 510 pages for it.
-* [High] 0.2 on Fiasco, `liberx/backend/fiasco`: budgets are not walls over user pages. `budget.c` records a
+* [High] first release build on Fiasco, `liberx/backend/fiasco`: budgets are not walls over user pages. `budget.c` records a
   budget's guarantee and cap (`budget.c:37-38`, `:116-117`) but refuses no charge, and the pool takes pages for
   no budget (`vm.c:161-165`'s `vm_take`), so one domain's commits can drain the pool that every domain and the
   root's own tables use. The fix is the design's one invariant per wall, `used + carved <= wall`: each record holds one wall
@@ -150,7 +150,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the objects' prologues (clang, the fork's development build), is 224 bytes: `Erx_trace::ipc_receive` 32,
   `Erx_trace::record` 112, `erx_trace_kernel_put` 80 and `erx_trace_ring_put` 0 (`switch_to`'s 16 in place of
   `ipc_receive`'s); build the watermark, or record each hook's frame from `-fstack-usage` of the glue.
-* [Medium] 0.2 on Fiasco, `fiasco/kernel`: Fiasco's map refuses a user mapping writable and executable at
+* [Medium] first release build on Fiasco, `fiasco/kernel`: Fiasco's map refuses a user mapping writable and executable at
   once, with a test whose seeded failure removes the check; an estimate of tens of lines, unverified
   ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)).
 * [High] 0.2 on Fiasco, `tools/lib/erx/fiasco_config.rb`: the release configuration as an exact allowlist, as
@@ -164,10 +164,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   neighbour still answer and no outside memory changed; its seeded failure is a removed bound in an IRQ
   object's bind ([design-fiasco.md](design-fiasco.md#verification)).
 * [Medium] 0.2 on Fiasco, the system-call fuzz campaign and the assembler: the campaign's baselines, coverage
-  and crash triage are taken on the LLVM-built kernel, before the 0.2 release build. Upstream's reason for
+  and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for
   Fiasco's `.S` files is covered only by the QEMU suites until then.
-* [Medium] 0.2 on Fiasco, `fiasco/kernel/ORIGIN.md`: the monthly upstream security watch, a review of
+* [Medium] first release build on Fiasco, `fiasco/kernel/ORIGIN.md`: the monthly upstream security watch, a review of
   Kernkonzept's `fiasco` commits since the last one recorded, backporting each fix reachable in erXos's
   configuration ([design-fiasco.md](design-fiasco.md#upstream-security-fixes)).
 * [High] 0.2 on Fiasco, `liberx/backend/fiasco` and `abi/manifest.txt`: per-domain thread, object and mapping
@@ -240,7 +240,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   request is made. Refuse `ERX_END_TRIAL` with
   `ERX_ENOTSUP` while the boot value is `unknown` and otherwise make the platform's trial request before the
   reset, with the release case "trial" ([design-fiasco.md](design-fiasco.md#the-end-path)).
-* [High] 0.2 on Fiasco, `fiasco/kernel`: FD32's entry patch, the firmware's `SMCCC_ARCH_WORKAROUND_1` and `_3`
+* [High] first release build on Fiasco, `fiasco/kernel`: FD32's entry patch, the firmware's `SMCCC_ARCH_WORKAROUND_1` and `_3`
   at every entry from user mode and every switch between address spaces. Write it, time the null request on the
   Raspberry Pi 4 with and without it ([todo-performance.md](todo-performance.md)), and carry it only if the
   patched median lies within the unpatched runs' spread; otherwise drop it and publish FD32
@@ -1064,7 +1064,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   needs no right (`ipc_gate.cpp:471-512`), and each semaphore with what up and down need.
 * [High] Fiasco backend, `liberx/backend/fiasco/service.c` (the `ERX_FIASCO_CALL_TIME_SET_OFFSET` case),
   blocks 0.2: the dispatch passes the body the request's `offset_ns` alone, never its `caller`, and checks
-  no right, so any task sets the wall clock, against 0.2's contract that an app cannot
+  no right, so any task sets the wall clock, against the first release build's contract that an app cannot
   ([design-fiasco.md](design-fiasco.md), the release's cases) and the root's `WRITE` check of
   [design-time.md](design-time.md#on-fiasco); certificate checks follow the clock. Pass the caller, check
   `WRITE` on its time-page handle, answer `ERX_ERIGHTS` without it, with a backend case.

@@ -5870,8 +5870,8 @@ Decisions:
 2. **LVGL is a stopgap.** The Erlang renderer exists for the desktop
    regardless, and one renderer is the simpler system; LVGL retires on
    panels when the parity test passes and the Erlang renderer matches
-   its frame times on a 240x240 panel, and stays until then, in 0.2
-   under [its release contract](#lvgls-release-contract). Both gates
+   its frame times on a 240x240 panel, and stays until then, in a release
+   build under [its release contract](#lvgls-release-contract). Both gates
    compare the two on the same panel: the parity test on meaning, the
    frame times on speed; neither asks for the same pixels.
 3. **The web is a medium of its own.** Every renderer renders for its

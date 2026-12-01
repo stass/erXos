@@ -405,7 +405,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   renderer once the parity test passes and the Erlang renderer's frame
   times match LVGL's on a 240x240 panel
   ([design-display.md](design-display.md#dependencies)). It blocks
-  no release: 0.2 ships LVGL under its release contract
+  no release: the first release build ships LVGL under its release contract
   ([design-display.md](design-display.md#lvgls-release-contract)).
 
 ## Bugs by subsystem
