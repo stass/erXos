@@ -35,6 +35,7 @@
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/object.h"
+#include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service_task.h"
 #include "liberx/backend/fiasco/thread.h"
@@ -43,7 +44,8 @@
 static int	object_entry_close(uint32_t, uint64_t, bool *, uint32_t *);
 static int	object_entry_place(uint32_t, uint32_t, uint64_t, uint32_t);
 static erx_backend_handles_t *object_handles_of(uint32_t);
-static int	object_pass_item(uint32_t, uint32_t, erx_msg_item_t *);
+static int	object_facts(uint32_t, erx_backend_admit_facts_t *, uint64_t *);
+static int	object_pass_item(const erx_fiasco_caller_t *, uint32_t, erx_msg_item_t *);
 static int	object_pass_type(erx_ktype_t);
 static void	object_later(uint32_t);
 static void	object_release(uint32_t);
@@ -191,6 +193,31 @@ erx_fiasco_object_handles_used_all(void)
 }
 
 int
+erx_fiasco_object_admit(const erx_fiasco_caller_t *caller, const erx_backend_admit_plan_t *plan, const uint64_t *words,
+    erx_backend_admitted_t *admitted)
+{
+	uint64_t live[ERX_FIASCO_TASK_THREAD_MAP_WORDS];
+	erx_backend_admit_facts_t facts;
+	const int status = object_facts(caller->task, &facts, live);
+
+	if (status != ERX_OK)
+		return (status);
+	return (erx_backend_handles_admit(&object_records, object_handles_of(caller->task), &facts, plan, words, admitted));
+}
+
+uint32_t
+erx_fiasco_admitted_rights(const erx_backend_admitted_t *argument)
+{
+	return (argument->rights);
+}
+
+bool
+erx_fiasco_admitted_absent(const erx_backend_admitted_t *argument)
+{
+	return (argument->named == ERX_BACKEND_NAMED_NOTHING);
+}
+
+int
 erx_fiasco_object_find(uint32_t task, uint64_t handle, erx_ktype_t type, uint32_t needed, uint32_t *index)
 {
 	return (erx_backend_handle_find(&object_records, object_handles_of(task), handle, type, needed, index));
@@ -298,9 +325,9 @@ object_unheld(uint32_t index)
  * and each is checked and passed from that copy before its result is written back.
  */
 int
-erx_fiasco_cap_pass_body(uint32_t task, uint32_t caller, const erx_fiasco_cap_pass_request_t *request)
+erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request)
 {
-	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(task, caller);
+	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(caller->task, caller->thread);
 	erx_msg_item_t items[ERX_MSG_CAPS];
 	uint32_t target;
 	int status;
@@ -309,7 +336,7 @@ erx_fiasco_cap_pass_body(uint32_t task, uint32_t caller, const erx_fiasco_cap_pa
 		return (ERX_ENOTSUP);
 	if (thread == NULL || request->count > ERX_MSG_CAPS)
 		return (ERX_EINVAL);
-	status = erx_fiasco_task_space_target(task, request->to, &target);
+	status = erx_fiasco_task_space_target(caller->task, request->to, &target);
 	if (status != ERX_OK)
 		return (status);
 	for (size_t at = 0; at < request->count; at++) {
@@ -317,7 +344,7 @@ erx_fiasco_cap_pass_body(uint32_t task, uint32_t caller, const erx_fiasco_cap_pa
 		(void)erx_utcb_mr_load(&thread->utcb, 2 * at + 1, &items[at].cap.raw);
 	}
 	for (size_t at = 0; at < request->count; at++) {
-		status = object_pass_item(task, target, &items[at]);
+		status = object_pass_item(caller, target, &items[at]);
 		if (status != ERX_OK)
 			return (status);
 		(void)erx_utcb_mr_store(&thread->utcb, 2 * at, items[at].desc);
@@ -327,16 +354,52 @@ erx_fiasco_cap_pass_body(uint32_t task, uint32_t caller, const erx_fiasco_cap_pa
 }
 
 /*
- * One item, one of from's handles with its descriptor, passed into to's table and
- * rewritten as its result: a copy adds an entry naming the same record, and a move
- * then closes from's entry. The new entry records the rights the item reports: those of
- * from's entry that the mask keeps, less DESTROY, since only an object's creator destroys
- * it. A sent item that names the type its handle must have is a checked pass, which
- * nothing here offers.
+ * What admission knows of task beside its handle table, from its row: its space's
+ * record, the budget that space is charged to, its home group, and its live threads
+ * in live. The root alone has no space record, so it alone is charged to the root's
+ * own budget; a live task always has one, and ERX_EINVAL stands for none, so no task
+ * is ever taken for the root.
  */
 static int
-object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
+object_facts(uint32_t task, erx_backend_admit_facts_t *facts, uint64_t *live)
 {
+	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
+	const uint32_t space = row->tree.space;
+	uint64_t budget = ERX_BACKEND_BUDGET_ROOT;
+
+	if ((task == ERX_FIASCO_TASK_ROOT) != (space == 0))
+		return (ERX_EINVAL);
+	if (space != 0)
+		budget = erx_backend_object_at(&object_records, space - 1)->budget;
+	erx_fiasco_task_thread_map(task, live);
+	*facts = (erx_backend_admit_facts_t){
+		.space = space,
+		.budget = budget == ERX_BACKEND_BUDGET_ROOT ? 0 : (uint32_t)budget + 1,
+		.group = row->group,
+		.threads = ERX_FIASCO_THREADS_MAX,
+		.thread_base = ERX_FIASCO_THREAD_HANDLE_BASE,
+		.threads_live = live,
+	};
+	return (ERX_OK);
+}
+
+/*
+ * One item, one of the caller's handles with its descriptor, passed into to's table and
+ * rewritten as its result: a copy adds an entry naming the same record, and a move
+ * then closes the caller's entry. The handle is admitted as an argument of any type with
+ * no right, so a reserved value is no object here, and its type must pass. The new entry
+ * records the rights the item reports: those of the caller's entry that the mask keeps,
+ * less DESTROY, since only an object's creator destroys it. A sent item that names the
+ * type its handle must have is a checked pass, which nothing here offers.
+ */
+static int
+object_pass_item(const erx_fiasco_caller_t *caller, uint32_t to, erx_msg_item_t *item)
+{
+	static const erx_backend_admit_alternative_t any = { .type = ERX_BACKEND_TYPE_ANY, .rights = 0 };
+	static const erx_backend_admit_field_t handle = { .word = 0, .null = false, .count = 1, .alternatives = &any };
+	static const erx_backend_admit_plan_t plan = { .caller = ERX_BACKEND_CALLER_ANY, .count = 1, .fields = &handle };
+	const uint32_t from = caller->task;
+	erx_backend_admitted_t admitted;
 	const uint32_t mask = (uint32_t)erx_msg_item_desc_rights_get(item->desc);
 	const uint64_t move = erx_msg_item_desc_move_get(item->desc);
 	uint64_t sent = 0, value = ERX_CAP_NULL;
@@ -352,9 +415,9 @@ object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
 		return (ERX_EINVAL);
 	if (erx_msg_item_desc_type_get(item->desc) != 0)
 		return (ERX_ENOTSUP);
-	status = erx_fiasco_object_find(from, item->cap.raw, ERX_BACKEND_TYPE_ANY, 0, &index);
+	status = erx_fiasco_object_admit(caller, &plan, &item->cap.raw, &admitted);
 	if (status == ERX_OK) {
-		type = erx_backend_object_at(&object_records, index)->type;
+		type = admitted.type;
 		status = object_pass_type(type);
 	}
 	/* The type is checked before anything is added; the copy then looks the handle up again. */
@@ -366,7 +429,7 @@ object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
 	if (status != ERX_OK)
 		return (status);
 	/*
-	 * A move's close cannot fail and never frees the record: the find above took this
+	 * A move's close cannot fail and never frees the record: the admission above took this
 	 * entry, one service thread runs every request, and to's new entry names the record.
 	 */
 	if (move != 0)

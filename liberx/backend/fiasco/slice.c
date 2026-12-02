@@ -24,6 +24,7 @@
 #include "erx/pack.h"
 #include "liberx/backend/fiasco/cache.h"
 #include "liberx/backend/fiasco/object.h"
+#include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/service_task.h"
 #include "liberx/backend/fiasco/slice.h"

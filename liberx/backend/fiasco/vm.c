@@ -47,6 +47,7 @@
 #include "liberx/backend/core/mem.h"
 #include "liberx/backend/fiasco/cache.h"
 #include "liberx/backend/fiasco/object.h"
+#include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/page_pool.h"

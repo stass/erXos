@@ -41,6 +41,7 @@
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/object.h"
+#include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/reply_slots.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
@@ -81,6 +82,7 @@ extern char erx_fiasco_image_end[];
 static void	service_main(void);
 static bool	service_message(l4_msgtag_t, l4_umword_t, const l4_msg_regs_t *, erx_fiasco_reply_t *);
 static int	service_run(const erx_fiasco_wire_decoded_t *, erx_fiasco_reply_t *);
+static erx_fiasco_caller_t service_caller(const erx_fiasco_wire_decoded_t *);
 static int	service_vm(uint32_t, uint64_t, erx_backend_vm_op_t, uint64_t, uint64_t, uint32_t, uint64_t *);
 static int	service_thread_create(uint32_t, const erx_fiasco_thread_create_request_t *, erx_fiasco_reply_t *);
 static int	service_thread_start(uint32_t, const erx_fiasco_thread_start_request_t *);
@@ -384,9 +386,17 @@ service_vm(uint32_t caller, uint64_t space, erx_backend_vm_op_t op, uint64_t add
 	return (status != ERX_OK ? status : erx_fiasco_vm_body(task, op, addr, size, word, reserved));
 }
 
+/* The caller of a request the decoder accepted: the task its gate's label names, and the thread that called. */
+static erx_fiasco_caller_t
+service_caller(const erx_fiasco_wire_decoded_t *decoded)
+{
+	return ((erx_fiasco_caller_t){ .task = decoded->task, .thread = decoded->caller });
+}
+
 static int
 service_run(const erx_fiasco_wire_decoded_t *decoded, erx_fiasco_reply_t *reply)
 {
+	const erx_fiasco_caller_t caller = service_caller(decoded);
 	const void *const words = decoded->request;
 	const erx_fiasco_vm_range_request_t *const range = words;
 	const erx_fiasco_vm_flagged_request_t *const flagged = words;
@@ -477,7 +487,7 @@ service_run(const erx_fiasco_wire_decoded_t *decoded, erx_fiasco_reply_t *reply)
 	case ERX_FIASCO_CALL_CAP_CLOSE:
 		return (erx_fiasco_cap_close_body(decoded->task, ((const erx_fiasco_cap_request_t *)words)->cap));
 	case ERX_FIASCO_CALL_CAP_PASS:
-		return (erx_fiasco_cap_pass_body(decoded->task, decoded->caller, words));
+		return (erx_fiasco_cap_pass_body(&caller, words));
 	case ERX_FIASCO_CALL_OBJECT_DESTROY:
 		return (erx_fiasco_object_destroy_body(decoded->task, ((const erx_fiasco_cap_request_t *)words)->cap));
 	case ERX_FIASCO_CALL_MEM_CHILD:

@@ -49,9 +49,20 @@ module Erx
     PIPE_FILES = ['liberx/erx_pipe*', 'include/erx/pipe.h', 'include/erx/pipe_run.h', 'liberx/program/pipe*', PIPE_NIF].freeze
     INCLUDE = Chokepoints::INCLUDE_PREFIX
 
+    # Files of the same name as a kernel private header that are not it: the
+    # Fiasco backend's own private headers (docs/design-fiasco.md, "What a body
+    # can reach"), each included by its whole tree path.
+    NAMESAKES = %w[liberx/backend/fiasco/object_impl.h].freeze
+
     # An include of the header at path by any path ending in its file name,
-    # in any case, as a case-insensitive file system resolves it.
-    def self.include_of(path) = %r{#{INCLUDE}[<"](?:[^>"]*/)?#{Regexp.escape(File.basename(path))}[>"]}i
+    # in any case, as a case-insensitive file system resolves it, but for a
+    # namesake's whole tree path, which names that other file.
+    def self.include_of(path)
+      name = File.basename(path)
+      others = NAMESAKES.select { |other| other != path && File.basename(other).casecmp?(name) }
+      namesake = others.empty? ? '' : "(?!(?:#{others.map { |other| Regexp.escape(other) }.join('|')})[>\"])"
+      %r{#{INCLUDE}[<"]#{namesake}(?:[^>"]*/)?#{Regexp.escape(name)}[>"]}i
+    end
 
     # A use of a record's tag that is not one of the forms that only refer
     # to the record: a pointer or reference (*, &), the end of a
@@ -166,7 +177,7 @@ module Erx
     end
 
     # An include of any of them, by any path ending in its file name, in
-    # any case.
+    # any case, but for a namesake's whole tree path.
     PRIVATE_HEADER_INCLUDE = Regexp.union(PRIVATE_HEADERS.map { |header| include_of(header) })
 
     # A private layout's rule, built from the ABI file: only the layout's

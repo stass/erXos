@@ -175,6 +175,7 @@ module Erx
         liberx/backend/fiasco/vm_rules.h
         liberx/backend/fiasco/object.c
         liberx/backend/fiasco/object.h
+        liberx/backend/fiasco/object_impl.h
         liberx/backend/core/vm_table.c
         liberx/backend/core/vm_table.h
         liberx/backend/core/grow_table.c

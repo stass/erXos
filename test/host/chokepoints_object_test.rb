@@ -27,6 +27,12 @@ class ChokepointsObjectTest < Minitest::Test
     assert_equal ['object-records-private: kernel/core/attach.c:2'], found.map { |v| "#{v.rule}: #{v.path}:#{v.line}" }
     # Another core's driver is not one of the store's host tests.
     refute_empty evaluate(records, { 'test/fixtures/budget_driver.c' => "#include \"object_impl.h\"\n" })
+    # The Fiasco backend's own private header by its whole tree path names that header; every
+    # other path ending in the store's file name is taken for the store's.
+    assert_empty evaluate(records, { 'liberx/backend/fiasco/vm.c' => "#include \"liberx/backend/fiasco/object_impl.h\"\n" })
+    refute_empty evaluate(records, { 'kernel/sched/x.c' => "#include \"../core/object_impl.h\"\n" })
+    refute_empty evaluate(records, { 'liberx/x.c' => "#include \"liberx/../kernel/core/object_impl.h\"\n" })
+    refute_empty evaluate(records, { 'liberx/y.c' => "#include \"build/gen/kernel/core/object_impl.h\"\n" })
   end
 
   # A new writer of the state word is refused wherever it is named: cap.c

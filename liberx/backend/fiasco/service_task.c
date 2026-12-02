@@ -34,6 +34,7 @@
 #include "liberx/backend/fiasco/budget.h"
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/object.h"
+#include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service_task.h"
 #include "liberx/backend/fiasco/slice.h"
@@ -326,12 +327,12 @@ erx_fiasco_task_gate_cap(uint32_t task)
 }
 
 void
-erx_fiasco_task_thread_map(uint32_t task, uint64_t map[2])
+erx_fiasco_task_thread_map(uint32_t task, uint64_t map[ERX_FIASCO_TASK_THREAD_MAP_WORDS])
 {
-	_Static_assert(ERX_FIASCO_TASK_THREADS <= 2 * 64, "a task's threads fit the map");
 	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
 
-	map[0] = map[1] = 0;
+	for (uint32_t word = 0; word < ERX_FIASCO_TASK_THREAD_MAP_WORDS; word++)
+		map[word] = 0;
 	for (uint32_t index = 0; index < ERX_FIASCO_TASK_THREADS; index++)
 		if (row->threads[index] != ERX_FIASCO_TASK_THREAD_ABSENT)
 			map[index / 64] |= UINT64_C(1) << (index % 64);

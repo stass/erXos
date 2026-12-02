@@ -6,6 +6,7 @@
 #ifndef ERX_FIASCO_OBJECT_H
 #define ERX_FIASCO_OBJECT_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "erx/cdefs.h"
@@ -19,8 +20,31 @@
  * each kept by the record's index. A record goes at its creator's destroy, at its
  * creator's end, once it has neither a handle nor a mapping and is not kept
  * (erx_backend_object_unreferenced), or with its budget; a space's record goes at the
- * space's deletion too.
+ * space's deletion too. The operations on a record's index are object_impl.h's.
  */
+
+/*
+ * The task and thread that made a request (docs/design-fiasco.md, "Admission"): what an
+ * effect on the caller's own task takes, never a task index. Only the dispatch makes
+ * one, and only object_impl.h's owners read it.
+ */
+typedef struct erx_fiasco_caller	erx_fiasco_caller_t;
+
+/*
+ * Admits a request's capability fields, as plan names them in the words the decoder
+ * accepted, into one argument each, for the caller's task: erx_backend_handles_admit
+ * over the caller's handle table, the object records and the facts of its task's row
+ * (its space, the budget that space is charged to, its home group and its live
+ * threads). Returns the first refusal; no table changes either way. Only the dispatch
+ * and object.c's own effects call it.
+ */
+int	erx_fiasco_object_admit(const erx_fiasco_caller_t *caller, const erx_backend_admit_plan_t *plan,
+	    const uint64_t *words, erx_backend_admitted_t *admitted) ERX_WARN_UNUSED_RESULT;
+
+/* The rights of the entry that admitted an argument, or those its reserved value carries. */
+uint32_t	erx_fiasco_admitted_rights(const erx_backend_admitted_t *argument);
+/* Whether an argument is no object: ERX_CAP_NULL on a field that admits it. */
+bool	erx_fiasco_admitted_absent(const erx_backend_admitted_t *argument);
 
 /* The record table and the root's handle table, which only the pool bounds. NULL or why not. */
 const char	*erx_fiasco_object_init(void);
@@ -52,22 +76,12 @@ typedef int	(*erx_fiasco_object_fill_t)(uint32_t index, const void *request);
 int	erx_fiasco_object_create(uint32_t task, erx_ktype_t type, uint64_t budget, erx_fiasco_object_fill_t fill,
 	    const void *request, uint64_t *handle) ERX_WARN_UNUSED_RESULT;
 
-/* The record at index, or NULL past the table; and one past the last index, for budget.c's sweeps. */
-const erx_backend_object_t	*erx_fiasco_object_at(uint32_t index);
-uint32_t	erx_fiasco_object_capacity(void);
-
 /*
  * The record a task's handle names, of this type, through an entry holding every right of
  * needed (ERX_HR_*, 0 for a call that checks none): erx_backend_handle_find's refusals.
  */
 int	erx_fiasco_object_find(uint32_t task, uint64_t handle, erx_ktype_t type, uint32_t needed, uint32_t *index)
 	    ERX_WARN_UNUSED_RESULT;
-
-/*
- * An object's end: its mappings go from every space, what it holds goes, then its
- * record, leaving every entry naming it stale for erx_fiasco_object_drain to free.
- */
-void	erx_fiasco_object_end(uint32_t index);
 
 /*
  * Ends the records a task's end left marked: what its handles' close freed and what it
@@ -79,26 +93,12 @@ void	erx_fiasco_object_end(uint32_t index);
  */
 void	erx_fiasco_object_drain(void);
 
-/* Counts a map of the object at index, which keeps it while it has no handle. */
-void	erx_fiasco_object_mapped(uint32_t index);
-/*
- * Keeps the record at index until the machine ends: its mark stands for a reference
- * that nothing removes, so no close or unmap ends it, and every destroy of it is
- * ERX_ERIGHTS.
- */
-void	erx_fiasco_object_keep(uint32_t index);
-/*
- * Counts a mapping of it gone; the object goes once it has neither a handle nor a
- * mapping and is not kept.
- */
-void	erx_fiasco_object_unmapped(uint32_t index);
-
 /* The bodies of erx_cap_dup, erx_cap_close and erx_object_destroy for the calling task. */
 int	erx_fiasco_cap_dup_body(uint32_t task, uint64_t handle, uint64_t *copy) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_cap_close_body(uint32_t task, uint64_t handle) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_object_destroy_body(uint32_t task, uint64_t handle) ERX_WARN_UNUSED_RESULT;
-/* The body of erx_cap_pass for the calling thread, caller, of task: service.h says what it does. */
-int	erx_fiasco_cap_pass_body(uint32_t task, uint32_t caller, const erx_fiasco_cap_pass_request_t *request)
+/* The body of erx_cap_pass for its caller: service.h says what it does. */
+int	erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request)
 	    ERX_WARN_UNUSED_RESULT;
 
 /*

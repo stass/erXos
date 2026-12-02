@@ -340,8 +340,10 @@ task's index act on a record or a task no request names: the fill a create's one
 record it has just taken, and the ends, frees and sweeps of the drain, a budget's end and a task's
 teardown. They are static in their owner or declared in its `_impl.h` header, as `object_impl.h`
 declares the record at an index and an object's end, keep and mapping counts and `budget_impl.h` a
-budget's sweeps, and only owner modules include an `_impl.h`; the headers a body file includes,
-`object.h` and each owner's public header, declare no function that takes an index. The
+budget's sweeps, and only owner modules include an `_impl.h` (`object_impl.h`'s are those above,
+`fault_gate.c`, `time_page.c`, and `service.c`, whose dispatch makes the caller, which the header
+defines); the headers a body file includes, `object.h` and each owner's public header, declare no
+function that takes an index. The
 `impl-includes` build check keeps every `_impl.h` include out of the body files. So a body holds
 nothing that names an object or a task but its admitted arguments and its caller: no function it
 can call turns an integer into either, and no function it can see takes one.

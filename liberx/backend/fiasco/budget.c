@@ -28,6 +28,7 @@
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/budget.h"
 #include "liberx/backend/fiasco/object.h"
+#include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service_task.h"
 #include "liberx/backend/fiasco/vm.h"
 

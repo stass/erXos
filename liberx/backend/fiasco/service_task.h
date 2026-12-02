@@ -28,6 +28,8 @@
  */
 
 #define ERX_FIASCO_TASK_ROOT		0u
+/* The words of erx_fiasco_task_thread_map's map, a bit for each thread index. */
+#define ERX_FIASCO_TASK_THREAD_MAP_WORDS	((ERX_FIASCO_THREADS_MAX + 63) / 64)
 /* A stopped task's status when a fault ended it. */
 #define ERX_FIASCO_TASK_STATUS_FAULT	INT64_C(-1)
 
@@ -161,7 +163,7 @@ uint64_t	erx_fiasco_task_gate_cap(uint32_t task);
 void		erx_fiasco_caps_delete(const uint64_t *caps, size_t count);
 
 /* Sets bit n of map for each thread n the task has created and not reaped, from the table alone. */
-void		erx_fiasco_task_thread_map(uint32_t task, uint64_t map[2]);
+void		erx_fiasco_task_thread_map(uint32_t task, uint64_t map[ERX_FIASCO_TASK_THREAD_MAP_WORDS]);
 
 /* The slot in a task's own space that its threads name the gate by. */
 uint64_t	erx_fiasco_task_gate_slot(uint32_t task);
