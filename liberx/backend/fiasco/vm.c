@@ -479,8 +479,11 @@ device_map(uint64_t base, uint64_t size, uint64_t window)
 {
 	const int status = l4sigma0_map_iomem(L4_BASE_PAGER_CAP, (l4_addr_t)base, (l4_addr_t)window, (l4_addr_t)size, 0);
 
-	/* sigma0's library leaves a receive window armed, and no request may map anything here. */
-	l4_utcb_br()->br[0] = 0;
+	/*
+	 * sigma0's library leaves the calling thread's receive window armed. Only the service
+	 * thread receives from tasks, and it closes the window before every receive; the root's
+	 * other threads make only calls to trusted partners.
+	 */
 	return (status == 0 ? ERX_OK : ERX_ERANGE);
 }
 

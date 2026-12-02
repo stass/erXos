@@ -81,6 +81,7 @@ static void	service_main(void);
 static bool	service_message(l4_msgtag_t, l4_umword_t, const l4_msg_regs_t *, erx_fiasco_reply_t *);
 static int	service_run(const erx_fiasco_wire_decoded_t *, erx_fiasco_reply_t *);
 static int	service_vm(uint32_t, uint64_t, erx_backend_vm_op_t, uint64_t, uint64_t, uint32_t, uint64_t *);
+static l4_msgtag_t	service_receive(l4_utcb_t *, const erx_fiasco_reply_t *, bool, l4_umword_t *);
 static int	service_thread_create(uint32_t, const erx_fiasco_thread_create_request_t *, erx_fiasco_reply_t *);
 static int	service_thread_start(uint32_t, const erx_fiasco_thread_start_request_t *);
 static bool	service_thread_steps(uint32_t, uint32_t, uint64_t);
@@ -271,6 +272,37 @@ service_start(void)
 }
 
 /*
+ * The service's one receive: the answer, if there is one, from the slot the message
+ * came in, then the next message into that slot. The receive window is closed first,
+ * in the same function, so no kernel call comes between: no buffer register names a
+ * slot or a range, and the kernel refuses any request that carries a map item (an
+ * overflow, which the sender sees) instead of mapping it into the root. The service's
+ * own kernel calls arm the window and Fiasco keeps it armed: a factory create names its
+ * new object's slot in the first buffer register, and sigma0's library arms one of its
+ * own, so an open window would let a request's map item replace what the
+ * root holds there, another task's object among it.
+ */
+static l4_msgtag_t
+service_receive(l4_utcb_t *utcb, const erx_fiasco_reply_t *reply, bool teardown_pending, l4_umword_t *label)
+{
+	l4_msg_regs_t *const mr = l4_utcb_mr_u(utcb);
+	l4_buf_regs_t *const buffers = l4_utcb_br_u(utcb);
+
+	buffers->bdr = 0;
+	buffers->br[0] = 0;
+	if (reply == NULL)
+		return (l4_ipc_wait_ext(service_reply_cap(service_replies.receive), utcb, label,
+		    teardown_pending ? L4_IPC_RECV_TIMEOUT_0 : L4_IPC_NEVER));
+	mr->mr[0] = (l4_umword_t)reply->status;
+	mr->mr[1] = reply->first;
+	mr->mr[2] = reply->second;
+	mr->mr[3] = reply->third;
+	mr->mr[4] = reply->fourth;
+	return (l4_ipc_reply_and_wait_ext(service_reply_cap(service_replies.receive), utcb, l4_msgtag(0, 5, 0, 0), label,
+	    teardown_pending ? L4_IPC_BOTH_TIMEOUT_0 : L4_IPC_SEND_TIMEOUT_0));
+}
+
+/*
  * The loop (docs/design-fiasco.md, "The root service"). After each message, and while a
  * stopped task's teardown is pending after each receive that found none, the service
  * runs one piece of the teardown, then ends what the message or the piece marked and
@@ -281,7 +313,8 @@ service_start(void)
  * teardown is pending every receive has a zero timeout, and one that finds no message
  * first gives the CPU to the ready threads of the service's level, the base, so the
  * threads it answered, the root's and every configured domain's, run before the next
- * piece; app-level threads wait for the service to block.
+ * piece; app-level threads wait for the service to block. Every receive goes through
+ * service_receive, which closes the receive window first.
  */
 static void
 service_main(void)
@@ -291,12 +324,12 @@ service_main(void)
 	erx_fiasco_reply_t reply;
 	l4_umword_t label;
 	l4_msgtag_t tag;
-	bool answer, teardown_pending;
+	bool answer;
 
-	tag = l4_ipc_wait_ext(service_reply_cap(service_replies.receive), utcb, &label, L4_IPC_NEVER);
+	tag = service_receive(utcb, NULL, false, &label);
 	for (;;) {
 		answer = false;
-		/* An error is no message: a failed reply, or a receive that timed out. */
+		/* An error is no message: a failed reply, a receive that timed out, or a request refused for a map item. */
 		if (l4_ipc_error(tag, utcb) == 0)
 			answer = service_message(tag, label, mr, &reply);
 		else if (erx_fiasco_task_teardown_pending())
@@ -304,19 +337,7 @@ service_main(void)
 		erx_fiasco_task_teardown_step();
 		erx_fiasco_object_drain();
 		service_replies_empty(utcb);
-		teardown_pending = erx_fiasco_task_teardown_pending();
-		if (!answer) {
-			tag = l4_ipc_wait_ext(service_reply_cap(service_replies.receive), utcb, &label,
-			    teardown_pending ? L4_IPC_RECV_TIMEOUT_0 : L4_IPC_NEVER);
-			continue;
-		}
-		mr->mr[0] = (l4_umword_t)reply.status;
-		mr->mr[1] = reply.first;
-		mr->mr[2] = reply.second;
-		mr->mr[3] = reply.third;
-		mr->mr[4] = reply.fourth;
-		tag = l4_ipc_reply_and_wait_ext(service_reply_cap(service_replies.receive), utcb, l4_msgtag(0, 5, 0, 0), &label,
-		    teardown_pending ? L4_IPC_BOTH_TIMEOUT_0 : L4_IPC_SEND_TIMEOUT_0);
+		tag = service_receive(utcb, answer ? &reply : NULL, erx_fiasco_task_teardown_pending(), &label);
 	}
 }
 

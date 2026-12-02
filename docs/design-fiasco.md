@@ -169,9 +169,15 @@ map into an occupied slot empties it first (`map_util-objs.cpp:110-114`), so no 
 things. The root's one placement function takes its capability as a type whose only members are
 the placeable kinds of the table's fourth column (an IRQ object, a semaphore, a gate, a memory
 mapping), so a placement of a task, factory, thread or scheduler capability fails to build, and a
-test that tries one is kept as a build that must fail. The root's receive buffer register is
-zeroed after every `sigma0` call that arms it (`vm.c:396`), and the decoder refuses a request
-whose tag carries items, so no request maps anything into the root.
+test that tries one is kept as a build that must fail.
+
+No request maps anything into the root. The kernel maps a request's map items before the root's
+decoder sees the message, into the receive window the receiver's buffer registers name
+(`Thread::transfer_msg_items`, `thread-ipc.cpp`). The service's own kernel calls arm that window
+and Fiasco keeps it armed: a factory create names its new object's slot, and a `sigma0` call arms
+a window of its own. So the service's one receive function closes the window, with a zero buffer
+descriptor and first buffer register, before every receive (`service_receive` in `service.c`), and
+the kernel refuses any request that carries a map item.
 
 **A step that takes kernel memory finishes or leaves nothing.** Fiasco charges what a placement or a
 map needs to the receiving task's quota, which is its domain's factory: a placement may need a new

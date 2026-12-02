@@ -42,6 +42,8 @@
 #define CPUS_TRIED	4u
 #define REWRITE_ROUNDS	2000u
 #define YIELD_ROUNDS	1000u
+/* MODE_CAP_SENT: the error a refused item gives its sender, Fiasco's send-phase Overflow (abi/l4_error.cpp). */
+#define IPC_SEND_OVERFLOW	8u
 /* MODE_TURNS: the turns it takes the median of, and how long it tries. */
 #define TURNS		15u
 #define TURNS_DEADLINE_NS	UINT64_C(2000000000)
@@ -611,8 +613,8 @@ mode_irq_refused(void)
  * slot in the root, and then calls the service with its own semaphore as a map item.
  * The kernel refuses the item, since the service receives into no slot, and the
  * doorbell still rings and goes: the root's slots hold only what the root put there.
- * The status says the step that went wrong: 130 the create, 131 the item taken,
- * 132 the ring, 133 the destroy.
+ * The status says the step that went wrong: 130 the create, 131 the item not refused
+ * as an overflow, 132 the ring, 133 the destroy.
  */
 static int64_t
 mode_cap_sent(void)
@@ -631,7 +633,7 @@ mode_cap_sent(void)
 	l4_utcb_br_u(utcb)->bdr = 0;
 	l4_utcb_br_u(utcb)->br[0] = 0;
 	tag = l4_ipc_call((l4_cap_idx_t)erx_fiasco_service_gate(), utcb, l4_msgtag(0, 0, 1, 0), L4_IPC_NEVER);
-	if (!l4_msgtag_has_error(tag))
+	if (!l4_msgtag_has_error(tag) || l4_ipc_error(tag, utcb) != IPC_SEND_OVERFLOW)
 		return (131);
 	if (erx_irq_trigger(bell) != ERX_OK)
 		return (132);

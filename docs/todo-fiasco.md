@@ -502,25 +502,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [High] The system-call fuzz campaign's first finding, `test/guest/syscall_fuzz` on the release test kernel:
-  with four fuzz threads a task, the neighbour's `erx_irq_trigger` on a doorbell it has just made fails
-  (status 11) in about two rounds of three (seed `cd5bf5f01eabcc3b`; 37 of 60 rounds on 1 CPU, 40 of 60 on
-  4), with no kernel stop and no canary changed; one thread, or four that make no calls, run clean. The
-  trigger fails with Fiasco's `Not_existent` and the neighbour's IRQ slot then holds no capability at all
-  (a diagnostic build's `l4_task_cap_valid`), so the doorbell's placement in the neighbour is gone or was
-  never made, though its create answered `ERX_OK`. Replaying round 2's calls reproduces it in 5 rounds of
-  6; the minimizer drops threads 0 and 1 whole and shrinks thread 2 to 24 calls, which with thread 3 reproduce it in 3 rounds of 6
-  (`10416+4,10426+4,10438+4,10460+4,10469+1,10477+3,10493+4`: request-gate sends and calls with words and
-  typed items past the registers, refused as overflows; semaphore ups and downs; an IRQ detach, refused;
-  one self `Modify_senders` that succeeds; empty-slot and reply-wait forms) while thread 3 still needs its
-  6,928 calls (`7161+6928`), not yet shrunk. Its record and the serial logs are in the history repository
-  (`syscall-fuzz/p5/`). Ruled out by reading: the root service's receive buffers (none is set, so no item
-  maps into the root), the delete and doorbell IRQ registrations on a task's doorbell (Fiasco wants the
-  write right, which the doorbell's read-only placement lacks; a task's semaphores are placed with it, so
-  registering one stays open). Whether one
-  task's calls reach another task's IRQ placement, through the root's IRQ table (`irq_of` by record,
-  `irq_place`, `irq_unplace` after a task's delete) or through Fiasco's map into an occupied slot, is not
-  yet known; the next step is shrinking thread 3 from that record, then tracing the remaining calls.
 * [Medium] A group's CPU time, `liberx/backend/fiasco/group.c` and `liberx/backend/core/group_report.h`: the
   backend never reports `used_ns` ([the reporting table](design-fiasco.md#reporting-kernel-objects)), so
   `erts_sys_cpu_time_ms` (`otp/erts/emulator/sys/erxos/sys_time.c`) returns 0 and `statistics(runtime)` raises
