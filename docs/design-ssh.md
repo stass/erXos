@@ -612,9 +612,9 @@ storage domain that serves `system` reads `authorized_keys` through a
 read-only window on the record partition when the tree's file is first
 read, decodes its lines, and serves the keys
 they name as a read-only tree of one file holding each key's 51-byte
-blob after the other. The login facet reads that file and checks each
-blob with `erx_ssh_wire`, the decoder it already has for the blobs a
-login carries. So the system domain gains no FAT reader, no base64
+blob after the other. The principal service's lookup reads that file and
+checks each blob with `erx_ssh_wire`, the decoder the login facet already
+has for the blobs a login carries. So the system domain gains no FAT reader, no base64
 decoder and no OpenSSH line parser, and what reaches it from the medium
 is what reaches it from the network: fixed-format key blobs (S3).
 Nothing keeps a copy of the keys: the medium's file is their one
@@ -714,8 +714,9 @@ not read`, each a refusal the pure functions below decide, and
 `read failed`, when a sector read through the window fails or the reader
 ends without a result.
 No byte of the file is shown, so nothing a user wrote reaches a sink.
-When it first reads a result the facet logs `root: N SSH login keys from
-the medium`, or `root has no SSH login key` when there are none. A
+When it decides the result, once per incarnation and after the findings,
+the storage domain logs `root: N SSH login keys from the medium`, or
+`root has no SSH login key` when the file is empty or refused. A
 missing, empty or wholly refused file is a boot with no SSH login, since
 no passphrase exists before the vault; the console login is unaffected.
 
@@ -838,11 +839,10 @@ logins:
   a residual of Phase 2 ([Risks and open questions](#risks-and-open-questions)).
 * **A restart reads again.** A restart of the storage domain is a new
   incarnation: it reads the medium again and decides again, and the
-  domain service mints the system domain's grant for it afresh, which
-  drops the facet's copy. No domain writes the partition, so a medium
-  that read before gives the same blobs, and a reader that failed in the
-  last incarnation is tried anew; a restart of the facet reads again
-  too.
+  domain service mints the system domain's grant for it afresh, which the
+  next lookup reads, there being no copy to drop. No domain writes the
+  partition, so a medium that read before gives the same blobs, and a
+  reader that failed in the last incarnation is tried anew.
 
 Nothing is written, so a power cut loses nothing. A key added to or
 removed from the medium, which is written on another computer, takes
@@ -1377,10 +1377,10 @@ change.
 | the network domain restarts | the grant's sockets close | the listener and every connection end; `erx_ssh` listens again when the grant answers |
 | a session cannot start (quota, budget) | the domain service's refusal | the login answers `unavailable`, logged with the reason; the client sees authentication fail |
 | entropy unavailable in the SSH domain | `crypto` raises in the key exchange | that connection closes ([design-crypto.md](design-crypto.md#seeding)) |
-| `authorized_keys` missing, empty or refused whole (before the vault) | the reader's finding, and the facet's `root has no SSH login key` | every key login answers `no_match`; the console login is unaffected |
+| `authorized_keys` missing, empty or refused whole (before the vault) | the reader's finding, and the storage domain's `root has no SSH login key` | every key login answers `no_match`; the console login is unaffected |
 | a line of `authorized_keys` that is not a plain `ssh-ed25519` key, does not decode or is too long | the reader's finding, with the line's number | that line is skipped; the other lines' keys log in |
 | the `login_keys` tree still loading, its grant not yet installed, or the storage domain restarting when a key login arrives | the lookup's read answers `eagain`, which it asks again every 100 ms within its worker's 30 s, or fails | that login answers `unavailable` only when the read fails or the deadline passes; nothing is kept, so the next one reads again |
-| a sector read through the window fails, the reader raises, or its process ends without a result | the holder's monitor, which takes the first of the result and the `'DOWN'` | `root` answers `eio` for the incarnation, logged `read failed`; every key login answers `unavailable`; `system` and the other trees are served throughout; the storage domain's next incarnation reads again and the facet, its copy keyed to the old grant, reads the new one |
+| a sector read through the window fails, the reader raises, or its process ends without a result | the holder's monitor, which takes the first of the result and the `'DOWN'` | `root` answers `eio` for the incarnation, logged `read failed`; every key login answers `unavailable`; `system` and the other trees are served throughout; the storage domain's next incarnation reads again and the next lookup reads the new one |
 
 ## Refusals and error results
 
@@ -1529,8 +1529,8 @@ multiple of 51 or past 816 bytes refused).
 | each product's manifest: the browser demo's holds no SSH domain or `record_volume` window, the card's and the QEMU release medium's hold both, and neither medium as built holds `authorized_keys` | `ssh` dropped from `site_leaves_out`: the demo holds an SSH domain; the published medium build taking out the SSH domain: the card holds none; the medium build passing the development key: the medium holds `authorized_keys` |
 | a downloadable medium (QEMU): with no key it boots with no SSH login and says so; a key line with a comment and CRLF, appended by fsimg's append mode as a user's computer writes it, logs in | the reader looking up the short name alone, or refusing a file in the record's erase unit: the login fails; the medium's manifest without the SSH domain: nothing listens |
 | the login keys' publisher and grants: the manifest check refuses every publisher, interface, grant and window placement [Who publishes it](#roots-login-keys-on-the-medium) excludes | the server comparison removed: a `login_keys` served by the SSH domain passes; the holder comparison removed: the window on the web domain passes; the window count not checked: two windows pass; the grantee check admitting any session template: another principal's grant passes |
-| the reader's isolation and lifecycle: with the reader held past the 10-second grant deadline, `system` is served, the grant installed and the login `unavailable`, and the next login after release logs in; a killed reader or a failed sector read gives `read failed` and `eio`, not an empty file; messages after the result change nothing | the medium read at the mount: the grant fails at its deadline; the facet keeping its `eagain` read: the login after release is `unavailable`; the result published only by the reader's message: a killed reader leaves `eagain`; an empty file published for a killed reader: `root` reads as no keys |
-| storage restarts: each restart reads the medium again and a key login logs in; the facet reads `root` once per grant, and a copy read through a replaced grant is not used | the reader run only at the first start of the boot: `root` answers `eagain` for good; an empty file published for a killed reader: the login after the restart is `no_match`; the copy kept for the boot, or keyed to the pid taken after the read: the new grant is never read |
+| the reader's isolation and lifecycle: with the reader held past the 10-second grant deadline, `system` is served, the grant installed and the login `unavailable`, and the next login after release logs in; a killed reader or a failed sector read gives `read failed` and `eio`, not an empty file; messages after the result change nothing | the medium read at the mount: the grant fails at its deadline; a lookup that does not wait out its `eagain` read: the first login after release is `unavailable`; the result published only by the reader's message: a killed reader leaves `eagain`; an empty file published for a killed reader: `root` reads as no keys |
+| storage restarts: each restart reads the medium again and a key login logs in; the lookup reads `root` at each login, so the login after a restart reads the new grant | the reader run only at the first start of the boot: `root` answers `eagain` for good; an empty file published for a killed reader: the login after the restart is `no_match`; the file kept between lookups: a key removed from the medium still logs in, and the new grant is never read |
 | the SSH domain's grants: a row holding any files grant but `ssh_state`'s is refused | the check not looking at files grants: the row with `data` passes |
 | the session's grants: a session started over SSH lists exactly its template's facets, as at the console | the SSH domain's facets passed into the start map: the lists differ |
 | parallel logins (QEMU): a second client logs in within 5 s while a first stalls after its version line | `parallel_login` left at its default: the second waits for the first's grace |
@@ -1672,6 +1672,12 @@ boots the card and logs in.
 * **Passphrases over SSH** are on, as FreeBSD's keyboard-interactive is,
   under the vault's network limit; a manifest argument turns the method
   off.
+* **A key login reads the storage domain.** The principal service's
+  lookup reads root's keys at each login
+  ([How the system domain reads it](#roots-login-keys-on-the-medium)), so
+  front ends can drive the storage domain's reads at login rate, up to the
+  login service's `in_flight` bound of 8 at a time. A Phase 2 residual;
+  the holder answers from memory, so a read is not a sector read.
 * **Typed-ahead input is lost past the tty's bound**, as at the console;
   a paste larger than the bound into a program that is not reading loses
   bytes. An acknowledgement of input in the console interface would carry

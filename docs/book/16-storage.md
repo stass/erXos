@@ -484,9 +484,14 @@ first asked for, with the FAT reader of section 16.5.1. At boot, while
 `login_keys` and writes the keys there; from then on SSH reads only
 that copy, which root edits like any file. This is built. In the
 design the copy goes when SSH moves onto the login facet: root's keys
-then come from the card alone, read at each key login and kept
-nowhere, until the vault ([design-ssh.md, Root's login keys on the
-medium](../design-ssh.md#roots-login-keys-on-the-medium)).
+then come from the card alone, until the vault ([design-ssh.md, Root's
+login keys on the medium](../design-ssh.md#roots-login-keys-on-the-medium)).
+The storage domain decides the file once for its incarnation and
+answers later reads from memory. The principal service's lookup reads
+`login_keys` at each key login and keeps nothing, so a restart of the
+storage domain is followed without bookkeeping and a key removed from
+the card is refused at the next login; a login that arrives while the
+card is still being read waits for it.
 
 ## 16.4 erXos's F2FS
 

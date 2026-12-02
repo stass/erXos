@@ -722,6 +722,12 @@ all names share. A stranger's name gets the same answer, after the same work,
 as a wrong passphrase
 ([design-login.md](../design-login.md#the-passphrase-check)).
 
+A key login does not wait for that checker. In the design the login
+facet checks the signature, and the principal service's lookup of root's
+login keys reads the keys the storage domain serves from the card at
+each key login, in a worker of its own, and keeps nothing between logins
+([design-login.md](../design-login.md#the-keys-lookup)).
+
 ### 11.9.2 Limits that hold, and limits that are records
 
 A domain's limits are fixed when it is created, within its

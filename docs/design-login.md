@@ -356,6 +356,28 @@ checker exists, the interface declares no `login_passphrase` and no front
 end logs anyone in by passphrase; no checker is built before the vault
 ([Risks and open decisions](#risks-and-open-decisions), 1).
 
+### The keys lookup
+
+The principal service's lookup of root's login keys is its read of the
+`login_keys` tree ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)),
+and answers both a key login and a `key_ok`. It reads at each lookup and
+keeps nothing: for `root` it reads the tree's `root` through the system
+domain's grant, at most 817 bytes, one past 16 blobs, and
+`erx_login:medium_keys/1` turns them into the blobs or a refusal. The
+storage domain decides the file once per incarnation and answers from
+memory, so a read is cheap, a restart is followed by construction, and a
+key removed from the medium is refused at the next login. It runs in a
+worker of its own with a deadline of 30 s and waits out `eagain`, asking
+every 100 ms as a request waits at use for what is not there yet
+([design-startup.md](design-startup.md#waiting-at-use)), so the first key
+login of a boot waits for the medium. It answers a match for `root`'s
+blobs, `no_match` for a key that is not among them and for any other
+name with nothing read, and `unavailable` when the read fails (`eio`, no
+grant, `eagain` past the deadline), when `medium_keys/1` refuses the
+file, which is logged by its reason, or when no system principal is
+found. A front end can so drive the storage domain's reads at login
+rate, up to the grant's `in_flight` of 8 at a time.
+
 ### Secrets
 
 The system domain receives three secrets through the facet: a
@@ -490,6 +512,7 @@ ran the code it names.
 | --- | --- | --- |
 | core, exhaustive (host) | every row state against every event gives the table of [A row's states](#a-rows-states) | a pending row that admits a second `login_passphrase` |
 | connection binding (host) | `login_key` from a process other than the cookie's answers `no_match` | the table keyed by the facet's forward instead of the caller |
+| keys lookup (host) | the first lookup waits out the tree's `eagain` and logs in; a key removed from the medium is refused at the next login; `eio`, no grant, `eagain` past the deadline, a refused file and no system principal answer `unavailable`; any name but root answers `no_match` with nothing read | the wait out of `eagain` removed: the first login answers `unavailable`; the answer kept between lookups: the removed key still logs in; a failed read answered `no_match` |
 | forged caller (host) | a call whose `From` names a process of another domain is dropped by the facet; one naming another process of the grantee acts on that process's row and no other grant's | `erx:call_from/3`'s domain check removed |
 | L3 (QEMU) | killing a front end's logged-in process ends its session domain within 5 s | the start's `ends_with` dropped |
 | start in flight (host) | an owner that ends, and a login service killed, while `start_session` is outstanding each leave no session | the domain service's monitor taken after the domain is made instead of at admission |
