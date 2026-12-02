@@ -18,6 +18,7 @@
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/launcher.h"
 #include "liberx/backend/fiasco/log.h"
+#include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/root_open.h"
 #include "liberx/backend/fiasco/service.h"
 #include "erx/pack.h"
@@ -189,6 +190,71 @@ case_write_refused(void)
 		result = ERX_EINVAL;
 	say_status(status);
 	say_case("write_refused", result == ERX_OK && status == 0 && counted);
+}
+
+/* Passes one handle of the root's into space, as a copy with every right; the pass's answer. */
+static int
+pass_one(uint64_t space, uint64_t handle)
+{
+	uint64_t desc = 0;
+
+	(void)erx_msg_item_desc_rights_set(&desc, UINT32_MAX);
+	(void)erx_utcb_mr_store(erx_utcb_self(), 0, desc);
+	(void)erx_utcb_mr_store(erx_utcb_self(), 1, handle);
+	return (erx_cap_pass(ERX_CAP_SELF, space, 1));
+}
+
+/*
+ * The root's handle to a created space's first thread is an entry of its handle table
+ * (docs/design-fiasco.md, "Thread creation"), reached through the one lookup: it
+ * duplicates and closes, a closed value and a value of its number at another generation
+ * are ERX_ESTALE, it does not pass, its copy starts the thread, and once the space has
+ * ended the copy is ERX_ESTALE and the root's table holds what it held before. An own
+ * thread's handle is no entry, so it passes nothing.
+ */
+static void
+case_first_thread_handle(void)
+{
+	uint64_t gate = ERX_CAP_NULL, space = 0, pc = 0, thread = ERX_CAP_NULL, copy = ERX_CAP_NULL;
+	int result = erx_gate_create(0, &gate);
+	const uint32_t used = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT);
+	int64_t status = INT64_MIN;
+	bool handled = false, ended;
+
+	if (result == ERX_OK)
+		result = erx_space_create(0, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
+	if (result == ERX_OK)
+		result = erx_image_map(space, 0, program_entry, &pc);
+	if (result == ERX_OK) {
+		erx_fiasco_launch_set_registers(pc, MODE_YIELD);
+		result = erx_thread_create(0, space, 0, ERX_THREAD_CLASS_WORKER, &thread);
+	}
+	if (result == ERX_OK) {
+		const int dup = erx_cap_dup(thread, &copy);
+		const int forged = erx_thread_start(thread ^ (UINT64_C(1) << ERX_CAP_SLOT_BITS));
+		const int closed = erx_cap_close((erx_cap_t){ .raw = thread });
+
+		handled = dup == ERX_OK && forged == ERX_ESTALE && closed == ERX_OK &&
+		    erx_cap_close((erx_cap_t){ .raw = thread }) == ERX_ESTALE && erx_thread_start(thread) == ERX_ESTALE &&
+		    pass_one(space, copy) == ERX_ENOTSUP &&
+		    pass_one(space, erx_fiasco_thread_handle(erx_fiasco_thread_self()->index)) == ERX_ESTALE;
+		say_status(dup);
+		say_status(forged);
+		say_status(closed);
+		result = erx_thread_start(copy);
+	}
+	if (result == ERX_OK) {
+		result = erx_fiasco_task_join(space, &status);
+	} else if (space != 0) {
+		(void)erx_space_stop(space, ERX_EINVAL);
+		(void)erx_fiasco_task_join(space, &status);
+	}
+	ended = erx_thread_start(copy) == ERX_ESTALE && erx_cap_close((erx_cap_t){ .raw = copy }) == ERX_ESTALE &&
+	    erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT) == used;
+	if (gate != ERX_CAP_NULL && erx_object_destroy(gate) != ERX_OK)
+		result = ERX_EINVAL;
+	say_status(status);
+	say_case("first_thread_handle", result == ERX_OK && status == 0 && handled && ended);
 }
 
 /*
@@ -396,6 +462,7 @@ erx_fiasco_root_main(void)
 	case_ends("log", 0, MODE_LOG, 0);
 	case_ends("write", 0, MODE_WRITE, 0);
 	case_write_refused();
+	case_first_thread_handle();
 	case_ends("spin_stop", 0, MODE_SPIN_STOP, STATUS_SPIN_STOP);
 	case_band();
 	case_share();

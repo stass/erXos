@@ -17,6 +17,34 @@
  * nothing else, and every word it sees is the sender's.
  */
 
+/*
+ * A handle to a thread of the caller's own task, in the root and in every other task
+ * alike, is this base plus the thread's index (docs/design-fiasco.md, "Thread
+ * creation"): like ERX_CAP_SELF and ERX_CAP_SELF_THREAD it lies above caps_max in the
+ * slot bits, where no entry of a handle table can be, and below both, so it names no
+ * entry and no entry's value is one. Every other thread handle is an entry.
+ */
+#define ERX_FIASCO_THREAD_HANDLE_BASE	UINT64_C(0x800000)
+_Static_assert(ERX_FIASCO_THREAD_HANDLE_BASE > ERX_CAPS_MAX &&
+    ERX_FIASCO_THREAD_HANDLE_BASE + ERX_FIASCO_TASK_THREADS <= ERX_CAP_SELF_THREAD,
+    "an own thread's handle lies between every entry's number and the reserved values");
+
+static inline uint64_t
+erx_fiasco_thread_handle(uint32_t index)
+{
+	return (ERX_FIASCO_THREAD_HANDLE_BASE + index);
+}
+
+/* The index an own thread's handle names; false for any other value. */
+static inline bool
+erx_fiasco_thread_handle_index(uint64_t handle, uint32_t *index)
+{
+	if (handle - ERX_FIASCO_THREAD_HANDLE_BASE >= ERX_FIASCO_TASK_THREADS)
+		return (false);
+	*index = (uint32_t)(handle - ERX_FIASCO_THREAD_HANDLE_BASE);
+	return (true);
+}
+
 /* Fiasco's fault protocols; service.c pins these to Fiasco's own. */
 #define ERX_FIASCO_WIRE_PAGE_FAULT	(-2)
 #define ERX_FIASCO_WIRE_EXCEPTION	(-5)
