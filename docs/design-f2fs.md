@@ -1481,7 +1481,14 @@ structure and the rule, after writing nothing:
    two segments the two packs start ([F 19]), and when its SSA has a
    summary block for every main segment ([F 45]), bounds Linux leaves
    out, so no pack reaches past the area or over a superblock copy and
-   no summary lies in the main area; the first valid copy wins, and a
+   no summary lies in the main area. Its `checksum_offset` names the
+   checksum only when `SB_CHKSUM` is set, as `mkfs.f2fs` writes it (0
+   without the feature, [T 29]), a rule Linux does not apply ([F 54]):
+   the field lies in the copy's first sector, beside the magic, and the
+   feature word sectors later, so a copy whose first sector is whole
+   either asks for its checksum, which covers every later sector, or is
+   refused, whatever a torn write left in its feature word. The first
+   valid copy wins, and a
    bad copy is logged and left as it is. Then the chosen copy alone
    passes erXos's feature sets and their dependency and names no device
    list, or the mount fails: a copy erXos refuses on these never yields
@@ -2245,12 +2252,13 @@ clean room's facts too.
     the stamp whole, so the partition is not fresh, and the mount finds
     the second copy valid and the first valid if the cut kept it
     whole, so the complete new volume mounts. A torn first copy fails a
-    check of a copy, so the reader chooses the second: its magic, its
-    checksum ([F 13]), or, where the cut left the stamp's bytes in the
-    feature word that asks for the checksum, another field the stamp's
-    bytes break. That last holds for the stamp's text rather than by
-    construction, and the first boot's cut test, which boots every mix
-    of the stamp's sectors and the copy's, checks it
+    check of a copy, so the reader chooses the second: its magic, when
+    its first sector is the stamp's, and otherwise the agreement of
+    that sector's `checksum_offset` with `SB_CHKSUM`, which fails
+    where the cut left the stamp's bytes in the feature word, or else
+    its checksum ([F 13], [Mount](#mount) step 1); the
+    first boot's cut test boots every mix of the stamp's sectors and
+    the copy's
     ([design-storage.md](design-storage.md#verification-and-testing));
   * a cut after it: the new volume mounts, and a flag whose clear the cut
     stopped names nothing, its stamp gone.

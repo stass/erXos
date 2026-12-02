@@ -196,6 +196,8 @@ each_superblock_rule_fails_with_its_name_test_() ->
     Cases =
         [{magic, #{magic => ?ERX_F2FS_MAGIC + 1}},
          {checksum_offset, #{checksum_offset => 3064}},
+         %% checksum_offset names crc without SB_CHKSUM asking for it.
+         {unasked_checksum, #{feature => ?ERX_F2FS_FEATURE_EXTRA_ATTR}},
          {log_blocksize, #{log_blocksize => 13}},
          {log_blocks_per_seg, #{log_blocks_per_seg => 10}},
          {log_sectorsize, #{log_sectorsize => 8, log_sectors_per_block => 4}},
@@ -949,7 +951,8 @@ an_inline_dentry_past_its_last_slot_fails_the_dentries_test() ->
 a_superblock_encodes_to_its_block_test_() ->
     [?_assertEqual(Block, begin {ok, Super} = erx_f2fs_codec:superblock(Block),
                                 erx_f2fs_codec:encode_superblock(Super) end)
-     || Fields <- [superblock_fields(), (superblock_fields())#{feature => 0, crc => 16#1234}],
+     || Fields <- [superblock_fields(),
+                   (superblock_fields())#{feature => 0, checksum_offset => 0, crc => 16#1234}],
         Block <- [superblock_block(Fields)]].
 
 %% Both placements of the version bitmaps ([F 23]): in the header, and the
@@ -1227,10 +1230,13 @@ random_extra(Size) ->
 
 generated_superblocks_and_packs_decode_to_their_values_test() ->
     generated(fun() ->
-                      (superblock_fields())#{uuid => random_bytes(16), volume_name => random_bytes(1024),
-                                             version => random_bytes(256), crc => uniform(32),
-                                             feature => lists:nth(rand:uniform(2),
-                                                                  [?ERX_F2FS_FEATURE_SB_CHKSUM, 0])}
+                      %% Without SB_CHKSUM, checksum_offset is 0, as mkfs.f2fs writes it.
+                      Checksum = lists:nth(rand:uniform(2),
+                                           [#{feature => ?ERX_F2FS_FEATURE_SB_CHKSUM},
+                                            #{feature => 0, checksum_offset => 0}]),
+                      (maps:merge(superblock_fields(), Checksum))#{
+                        uuid => random_bytes(16), volume_name => random_bytes(1024),
+                        version => random_bytes(256), crc => uniform(32)}
               end,
               fun(Super) ->
                       {ok, Read} = erx_f2fs_codec:superblock(erx_f2fs_codec:encode_superblock(Super)),

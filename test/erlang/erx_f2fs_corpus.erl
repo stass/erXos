@@ -205,13 +205,15 @@ compared(Linux, Erxos) ->
 %% or checkpoint flag outside R or W, but for ERROR, which Linux refuses too
 %% ([F 55]); a geometry rule of "Scope: features
 %% and forms", a block other than 4096 bytes, a segment other than 512
-%% blocks or a device list; and the bounds "Reading the medium" adds to
+%% blocks or a device list; a superblock's checksum_offset naming a crc
+%% SB_CHKSUM does not ask for ([F 54]); and the bounds "Reading the medium" adds to
 %% Linux's, the version bitmaps' room, i_namelen against its field, an
 %% inline file's i_size against its inline area, and a dentry's name
 %% holding a / or NUL byte or longer than 255 bytes.
 rule_linux_lacks({superblock, {features, _Bits}}) -> true;
 rule_linux_lacks({checkpoint, {flags, Bits}}) -> Bits -- [error] =/= [];
-rule_linux_lacks({superblock, Rule}) -> lists:member(Rule, [log_blocksize, log_blocks_per_seg, device_list]);
+rule_linux_lacks({superblock, Rule}) ->
+    lists:member(Rule, [log_blocksize, log_blocks_per_seg, device_list, unasked_checksum]);
 rule_linux_lacks({checkpoint, bitmap_room}) -> true;
 rule_linux_lacks({inode, Rule}) -> lists:member(Rule, [namelen, inline_data]);
 rule_linux_lacks({Structure, Rule}) when Structure =:= dentry_block; Structure =:= inline_dentries ->

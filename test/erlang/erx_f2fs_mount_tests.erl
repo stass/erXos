@@ -272,6 +272,19 @@ a_valid_first_copy_with_a_device_list_fails_the_mount_test() ->
     Listed = erx_f2fs_codec_tests:superblock_block(device_list()),
     ?assertEqual({error, {superblock, device_list}}, mount((volume(super()))#{0 := Listed})).
 
+%% A torn first copy: its first sector, which holds checksum_offset, is
+%% erXos's, and its feature word is other bytes, which drop SB_CHKSUM and set
+%% a bit erXos refuses. The copy claims a checksum it does not ask to be
+%% checked, so it is not valid and the second copy mounts; it never reaches
+%% admission, whose refusal would fail the mount.
+a_first_copy_naming_an_unasked_checksum_leaves_the_second_test() ->
+    Super = super(),
+    Torn = erx_f2fs_codec_tests:superblock_block(
+             Super#{feature := (maps:get(feature, Super) band bnot ?ERX_F2FS_FEATURE_SB_CHKSUM)
+                                   bor ?ERX_F2FS_FEATURE_ENCRYPT}),
+    {ok, #{bad_copies := BadCopies, mode := read_write}} = mount((volume(Super))#{0 := Torn}),
+    ?assertEqual([{0, {superblock, unasked_checksum}}], BadCopies).
+
 %% Copy 0 invalid on its SSA and copy 1 on its magic: the mount names copy 0's.
 both_bad_copies_fail_with_the_first_ones_rule_test() ->
     Blocks = volume(ssa_area_short_of_the_main_area()),

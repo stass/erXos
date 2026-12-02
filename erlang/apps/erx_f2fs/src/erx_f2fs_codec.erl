@@ -170,7 +170,8 @@ node's footer and its words as a part of its block.
 -doc """
 The superblock copy at byte 1024 of Block, block 0 or block 1 of the
 volume ([F 7]), valid under every rule of [F 54] that concerns one copy:
-the magic, the checksum when SB_CHKSUM is set ([F 13]), the block,
+the magic, the checksum when SB_CHKSUM is set and checksum_offset naming
+it only then ([F 13]), the block,
 segment and sector sizes, the segment and section counts, the device list,
 the extension counts, the payload's bound, the reserved inode numbers and
 the six areas' boundaries ([F 14]).
@@ -846,16 +847,18 @@ superblock_record(Block) ->
     Record.
 
 %% With SB_CHKSUM the checksum is crc, the record's last word, over every
-%% byte before it, and checksum_offset names it ([F 13]).
-check_superblock_checksum(#{feature := Feature} = Super, Record) ->
-    case Feature band ?ERX_F2FS_FEATURE_SB_CHKSUM of
-        0 ->
-            ok;
-        _ ->
-            #{checksum_offset := At, crc := Stored} = Super,
-            require(At =:= ?ERX_F2FS_SUPER_BLOCK_OFF_CRC, checksum_offset),
-            require(superblock_checksum(Record) =:= Stored, crc)
-    end.
+%% byte before it, and checksum_offset names it ([F 13]). Without SB_CHKSUM
+%% checksum_offset names no crc, as mkfs.f2fs writes it (0, [T 29]), a rule
+%% Linux does not apply ([F 54]): a copy whose first sector, which holds
+%% checksum_offset, is whole either asks for its checksum or is refused,
+%% whatever a torn write left in the later sector of its feature word.
+check_superblock_checksum(#{feature := Feature, checksum_offset := At, crc := Stored},
+                          Record) ->
+    Asked = Feature band ?ERX_F2FS_FEATURE_SB_CHKSUM =/= 0,
+    Named = At =:= ?ERX_F2FS_SUPER_BLOCK_OFF_CRC,
+    require(not Asked orelse Named, checksum_offset),
+    require(Asked orelse not Named, unasked_checksum),
+    require(not Asked orelse superblock_checksum(Record) =:= Stored, crc).
 
 %% The CRC of a superblock record's bytes before its crc field ([F 13]),
 %% which the reader checks and the encoder writes.

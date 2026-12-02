@@ -2597,8 +2597,9 @@ stamps:
   finds the partition not fresh and mounts the volume just made, which
   no client has written: behind the superblock's first copy if the cut
   kept that write whole, and otherwise behind the second, which the
-  format flushed before it, a torn first copy failing a check of a copy,
-  as the stamp's text ensures and a test checks
+  format flushed before it, a torn first copy failing its magic, the
+  agreement of its `checksum_offset` with its feature word, or its
+  checksum, as a test checks
   ([design-f2fs.md](design-f2fs.md#formatting-a-volume)). A cut
   during the clear,
   before its flush, may leave the sector old, new or malformed: the old

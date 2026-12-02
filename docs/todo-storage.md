@@ -1113,15 +1113,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   boots the cut states
   of the table's three records and of a torn fresh sector through the partition process and the mount step
   together, which the partition process's and the stamps' host tests check apart.
-* [Low] storage, a torn first superblock copy (`erx_f2fs_mount`'s `superblock/2`): a copy is chosen on the checks
-  of a copy, and only then asked whether erXos admits it (its features, no device list), so a copy that passes
-  the first and fails the second fails the mount, `eintegrity`, though the other copy would mount. A cut of the
-  format's last write leaves no such copy only because, where the stamp's bytes land in a torn first copy, they
-  break a check of a copy (magic, checksum, `cp_payload`, devices); the first boot's cut test boots every mix
-  of the data partition's geometry and would catch a stamp or layout change that let one through, which a
-  vault could not recover from; a sector torn within itself and the vault's geometry are not booted.
-  Choosing the first copy that passes both would make it hold by construction; whether that departs from the
-  reader's Linux parity is to be checked ([design-f2fs.md](design-f2fs.md#formatting-a-volume)).
 * [Low] storage, stale fresh flags (`erx_blk_service`): a flag over a partition that is not fresh, such as
   one whose clear a cut stopped after the format, stays set and names nothing; it
   would format that partition again if its block 0 ever held the stamp again, which only the packer and a
