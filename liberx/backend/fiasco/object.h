@@ -56,10 +56,11 @@ int	erx_fiasco_object_create(uint32_t task, uint32_t kind, uint64_t budget, erx_
 const erx_backend_object_t	*erx_fiasco_object_at(uint32_t index);
 uint32_t	erx_fiasco_object_capacity(void);
 
-/* The record a task's handle names, of this kind: erx_backend_handle_find's refusals. */
-int	erx_fiasco_object_find(uint32_t task, uint64_t handle, uint32_t kind, uint32_t *index) ERX_WARN_UNUSED_RESULT;
-/* The same, through an entry holding every right of needed (ERX_HR_*): else ERX_ERIGHTS. */
-int	erx_fiasco_object_find_right(uint32_t task, uint64_t handle, uint32_t kind, uint32_t needed, uint32_t *index)
+/*
+ * The record a task's handle names, of this kind, through an entry holding every right of
+ * needed (ERX_HR_*, 0 for a call that checks none): erx_backend_handle_find's refusals.
+ */
+int	erx_fiasco_object_find(uint32_t task, uint64_t handle, uint32_t kind, uint32_t needed, uint32_t *index)
 	    ERX_WARN_UNUSED_RESULT;
 
 /*

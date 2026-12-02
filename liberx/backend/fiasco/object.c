@@ -191,19 +191,8 @@ erx_fiasco_object_handles_used_all(void)
 	return (used);
 }
 
-/*
- * The lookup that asks for no right. The calls that need one but still come here are the
- * rights-per-handle item of docs/todo-fiasco.md.
- */
 int
-erx_fiasco_object_find(uint32_t task, uint64_t handle, uint32_t kind, uint32_t *index)
-{
-	return (erx_backend_handle_find(&object_records, object_handles_of(task), handle, kind, 0, index));
-}
-
-/* The lookup of a call that needs every right of needed (ERX_HR_*). */
-int
-erx_fiasco_object_find_right(uint32_t task, uint64_t handle, uint32_t kind, uint32_t needed, uint32_t *index)
+erx_fiasco_object_find(uint32_t task, uint64_t handle, uint32_t kind, uint32_t needed, uint32_t *index)
 {
 	return (erx_backend_handle_find(&object_records, object_handles_of(task), handle, kind, needed, index));
 }
@@ -232,11 +221,17 @@ erx_fiasco_object_unmapped(uint32_t index)
 		erx_fiasco_object_end(index);
 }
 
+/*
+ * A copy of handle in task's own table. erx_cap_dup carries no mask on this backend, so
+ * the copy keeps every right of its source and gains none.
+ */
 int
 erx_fiasco_cap_dup_body(uint32_t task, uint64_t handle, uint64_t *copy)
 {
+	erx_backend_handles_t *const handles = object_handles_of(task);
 	uint32_t index, rights;
-	const int status = erx_backend_handle_dup(&object_records, object_handles_of(task), handle, copy, &index, &rights);
+	const int status = erx_backend_handle_copy(&object_records, handles, handle, handles, UINT32_MAX, copy, &index,
+	    &rights);
 
 	return (status == ERX_OK ? object_entry_place(task, index, *copy, rights) : status);
 }
@@ -258,7 +253,7 @@ int
 erx_fiasco_object_destroy_body(uint32_t task, uint64_t handle)
 {
 	uint32_t index;
-	const int status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_ANY, &index);
+	const int status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_ANY, 0, &index);
 	const erx_backend_object_t *record;
 
 	if (status != ERX_OK)
@@ -332,10 +327,10 @@ erx_fiasco_cap_pass_body(uint32_t task, uint32_t caller, const erx_fiasco_cap_pa
 /*
  * One item, one of from's handles with its descriptor, passed into to's table and
  * rewritten as its result: a copy adds an entry naming the same record, and a move
- * then closes from's entry. The new entry records the rights the item reports, the
- * mask's within the type's, less DESTROY, since only an object's creator destroys it. A sent
- * item that names the type its handle must have is a checked pass, which nothing here
- * offers.
+ * then closes from's entry. The new entry records the rights the item reports: those of
+ * from's entry that the mask keeps, less DESTROY, since only an object's creator destroys
+ * it. A sent item that names the type its handle must have is a checked pass, which
+ * nothing here offers.
  */
 static int
 object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
@@ -355,15 +350,14 @@ object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
 		return (ERX_EINVAL);
 	if (erx_msg_item_desc_type_get(item->desc) != 0)
 		return (ERX_ENOTSUP);
-	status = erx_fiasco_object_find(from, item->cap.raw, ERX_BACKEND_OBJECT_ANY, &index);
+	status = erx_fiasco_object_find(from, item->cap.raw, ERX_BACKEND_OBJECT_ANY, 0, &index);
 	if (status == ERX_OK)
 		status = object_pass_type(erx_backend_object_at(&object_records, index)->kind, &type);
-	if (status == ERX_OK) {
-		rights = mask & erx_ktype_rights_mask(type) & ~ERX_HR_DESTROY;
-		status = erx_backend_handle_add(&object_records, object_handles_of(to), index, rights, &value);
-		if (status == ERX_OK)
-			status = object_entry_place(to, index, value, rights);
-	}
+	if (status == ERX_OK)
+		status = erx_backend_handle_copy(&object_records, object_handles_of(from), item->cap.raw,
+		    object_handles_of(to), mask & ~ERX_HR_DESTROY, &value, &index, &rights);
+	if (status == ERX_OK)
+		status = object_entry_place(to, index, value, rights);
 	if (status != ERX_OK)
 		return (status);
 	/*

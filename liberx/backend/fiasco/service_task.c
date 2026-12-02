@@ -215,7 +215,7 @@ task_space_named(uint32_t caller, uint64_t space, uint32_t *task)
 		*task = caller;
 		return (ERX_OK);
 	}
-	status = erx_fiasco_object_find(caller, space, ERX_BACKEND_OBJECT_SPACE, &record);
+	status = erx_fiasco_object_find(caller, space, ERX_BACKEND_OBJECT_SPACE, 0, &record);
 	if (status == ERX_OK)
 		*task = *task_space_of(record) - 1;
 	return (status);
@@ -604,7 +604,7 @@ task_image_entry(uint32_t caller, uint64_t image, uint64_t entry, uint32_t *inde
 		*index = (uint32_t)entry;
 		return (ERX_OK);
 	}
-	status = erx_fiasco_object_find(caller, image, ERX_BACKEND_OBJECT_MEMORY, &object);
+	status = erx_fiasco_object_find(caller, image, ERX_BACKEND_OBJECT_MEMORY, 0, &object);
 	if (status == ERX_OK)
 		status = erx_fiasco_vm_slice_entries(object, &first, &count);
 	if (status != ERX_OK)
@@ -1070,7 +1070,7 @@ int
 erx_fiasco_task_mem_child_body(uint32_t caller, const erx_fiasco_mem_child_request_t *request, uint64_t *mem)
 {
 	task_child_t child = { .request = request };
-	const int status = erx_fiasco_object_find(caller, request->parent, ERX_BACKEND_OBJECT_MEMORY, &child.parent);
+	const int status = erx_fiasco_object_find(caller, request->parent, ERX_BACKEND_OBJECT_MEMORY, 0, &child.parent);
 
 	if (status != ERX_OK)
 		return (status);
@@ -1089,7 +1089,7 @@ int
 erx_fiasco_task_mem_seal_body(uint32_t caller, uint64_t mem)
 {
 	uint32_t object;
-	const int status = erx_fiasco_object_find(caller, mem, ERX_BACKEND_OBJECT_MEMORY, &object);
+	const int status = erx_fiasco_object_find(caller, mem, ERX_BACKEND_OBJECT_MEMORY, 0, &object);
 
 	return (status != ERX_OK ? status : erx_fiasco_vm_object_seal(object));
 }
@@ -1161,7 +1161,7 @@ erx_fiasco_task_vm_map_body(uint32_t caller, const erx_fiasco_vm_map_request_t *
 		return (ERX_EINVAL);
 	status = erx_fiasco_task_space_target(caller, request->space, &target);
 	if (status == ERX_OK)
-		status = erx_fiasco_object_find(caller, request->mem, ERX_BACKEND_OBJECT_MEMORY, &object);
+		status = erx_fiasco_object_find(caller, request->mem, ERX_BACKEND_OBJECT_MEMORY, 0, &object);
 	if (status == ERX_OK)
 		status = erx_fiasco_vm_object_map(target, object, request->addr, request->size, request->offset,
 		    (uint32_t)request->prot);
@@ -1172,7 +1172,7 @@ int
 erx_fiasco_task_mem_dma_body(uint32_t caller, uint64_t mem, uint64_t offset, uint64_t *addr)
 {
 	uint32_t object;
-	const int status = erx_fiasco_object_find(caller, mem, ERX_BACKEND_OBJECT_MEMORY, &object);
+	const int status = erx_fiasco_object_find(caller, mem, ERX_BACKEND_OBJECT_MEMORY, 0, &object);
 
 	return (status != ERX_OK ? status : erx_fiasco_vm_object_dma_addr(object, offset, addr));
 }

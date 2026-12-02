@@ -4,7 +4,7 @@
 > and the root service; handles, exports, facets and file grants; the
 > refusal of a mapping that is writable and executable; the three
 > runtime images; and the escaping of untrusted text. Designed: rights
-> on handles, budgets that refuse, CPU bands, devices behind an IOMMU,
+> on handles checked at every call, budgets that refuse, CPU bands, devices behind an IOMMU,
 > the branch-predictor workaround at kernel entry, a safe decode of other domains' messages in the system domain, login
 > with a passphrase, and the key vault. Table 11.4 in section 11.13
 > lists both in full.
@@ -273,13 +273,18 @@ the domain's task
 
 ### 11.4.2 What a handle does not protect
 
-**A handle carries no rights.** Chapter 2's capability is a reference
-*with rights*, and a holder can pass on fewer rights, never more
+**A handle's rights are recorded, not checked.** Chapter 2's
+capability is a reference *with rights*, and a holder can pass on
+fewer rights, never more
 ([chapter 2](02-microkernels.md#235-delegation-shrinking-rights-and-revocation)).
-An erXos handle has no rights at all: a pass takes a rights mask and
-reports it back, but no entry stores it
-([chapter 8](08-kernel-interface.md#844-rights)). Whoever holds a
-handle may use the object in any way its kind allows.
+An erXos handle's entry records its holder's rights, and a duplicate
+or a pass keeps only those of the source's rights that the caller's
+mask names, so no copy holds a right its source lacks
+([chapter 8](08-kernel-interface.md#844-rights)). But a create
+records every right of the object's type, and only two calls check a
+right: the destroy, which only the object's creator may make, and the
+wall clock's setter (section 11.8.3). Whoever holds a handle may
+otherwise use the object in any way its kind allows.
 
 The consequence is concrete. A connection between two domains is a
 pair of shared-memory rings, one for each direction; each domain
@@ -290,28 +295,22 @@ below `liberx` stops code that bypasses it. The read side stays
 read-only through the holder's own code, not through the root, and
 that is a limit of the system.
 
-**A closed number can be reused.** A closed handle answers
-`ERX_EINVAL` until the task receives another handle, which takes the
-lowest free entry, as a UNIX file descriptor does. A program that uses
-a number after closing it reaches whatever took its entry
+A closed number does not come back: its value answers `ERX_ESTALE`
+even after its entry is taken again
 ([chapter 8](08-kernel-interface.md#843-using-a-handle-after-closing-it)).
-The bug is the holder's own, but in a server that keeps handles for
-many clients it can send one client's data to another.
 
-### 11.4.3 The design that closes both
+### 11.4.3 The design that closes it
 
 In the design
-([design-fiasco.md, Rights](../design-fiasco.md#rights)), each entry
-records its holder's rights. A create gives every right of the
-object's type; a duplicate or a pass intersects the source entry's
-rights with the caller's mask, and a pass also drops the right to
-destroy. The root's one lookup checks the right each call needs and
-refuses a missing one with `ERX_ERIGHTS`, so a domain handed a ring
-to read cannot map it writable. A handle's value also carries its
-entry's generation, which every close advances, so a use after the
-holder's own close answers `ERX_ESTALE`. Doorbells and interrupts keep
-a fast path with only Fiasco's check, so a ring through a reused slot
-there stays unchecked. This design is not built.
+([design-fiasco.md, Rights](../design-fiasco.md#rights)), a create
+gives the rights its creation kind names, and a carve, a budget from
+a budget, keeps only those of the parent entry's. The root's one
+lookup checks the right each call needs and refuses a missing one
+with `ERX_ERIGHTS`, so a domain handed a ring to read cannot map it
+writable. Doorbells and interrupts keep a fast path with only
+Fiasco's check, so a ring through a reused slot there stays
+unchecked. The creation kinds' rights and the check at every call
+are designed and not built.
 
 ## 11.5 Exports and the funnel: authority over processes
 
@@ -643,7 +642,7 @@ which domain asked.*
    checks the offset's range and writes the time page, which every
    domain maps read-only. The answer travels back the same way.
 
-### 11.8.3 Four refusals, and one gap
+### 11.8.3 Four refusals
 
 **A session that holds `sample` asks to set.** The operation check in
 `ntpd`'s clock facet finds `set` missing from the grant and answers
@@ -667,13 +666,10 @@ that right and `ERX_ETYPE` to a handle with it to any other object.
 The system domain alone is given the time page with that right
 ([design-time.md, On Fiasco](../design-time.md#on-fiasco)). The facet
 decides which domain may ask the clock service, and the root decides
-that only the system domain may write the page. Here the system as
-built still falls short: every domain holds the time page read-only,
-and a pass gives the receiver the rights the pass's mask names, not
-those the sender holds, so a domain can pass its handle into a space
-of its own with the write right added, and that space can set the
-clock. Section 11.4.3's intersection at a pass is designed and not
-built.
+that only the system domain may write the page. Every other domain
+holds the time page without that right, and neither a duplicate nor
+a pass into a space of its own gives it back, since a copy keeps only
+rights its source holds.
 
 ## 11.9 Principals, sessions and quotas
 
@@ -939,7 +935,7 @@ gathers what holds today and what is designed.
 | Area | Built | Designed |
 | --- | --- | --- |
 | walls between domains | Fiasco and the root service keep memory and kernel objects apart | devices behind an IOMMU; the branch-predictor workaround at kernel entry; the PCIe domain; a fuzz campaign over Fiasco's calls |
-| handles | a per-task table; only the creator destroys; a destroyed object's handles answer `ERX_ESTALE`; no rights | rights in each entry; a generation in the value |
+| handles | a per-task table; only the creator destroys; a destroyed object's or a closed handle's value answers `ERX_ESTALE`; rights in each entry, which a duplicate or a pass only narrows; the wall clock's setter checks its right | rights per creation kind; the right each call needs checked at every call |
 | processes | exports, the funnel and the envelope | a safe decode of other domains' messages in the system domain; `max_request` checked in the funnel |
 | services | facets and their five checks; 64 domain names per principal | admission by CPU share; a generated admission path |
 | files | file grants of `ro`, `rw` or `rx`; narrowing for programs | |

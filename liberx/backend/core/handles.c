@@ -171,18 +171,18 @@ erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_backe
 }
 
 int
-erx_backend_handle_dup(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles, uint64_t handle,
-    uint64_t *copy, uint32_t *index, uint32_t *rights)
+erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_handles_t *from, uint64_t handle,
+    erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *index, uint32_t *rights)
 {
 	const erx_backend_handle_entry_t *entry;
-	const int status = handle_lookup(objects, handles, handle, ERX_BACKEND_OBJECT_ANY, 0, &entry);
+	const int status = handle_lookup(objects, from, handle, ERX_BACKEND_OBJECT_ANY, 0, &entry);
 
 	if (status != ERX_OK)
 		return (status);
-	/* The add may grow the table, so the entry is read before it. */
+	/* The add may grow to's table, which a duplicate's from is, so the entry is read before it. */
 	*index = entry->object - 1;
-	*rights = entry->rights;
-	return (erx_backend_handle_add(objects, handles, *index, *rights, copy));
+	*rights = entry->rights & mask;
+	return (erx_backend_handle_add(objects, to, *index, *rights, copy));
 }
 
 int

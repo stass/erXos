@@ -75,7 +75,7 @@ erx_fiasco_gate_named(uint32_t caller, uint64_t fault, bool test_task, uint32_t 
 		*gate = GATE_NONE;
 		return (ERX_OK);
 	}
-	status = erx_fiasco_object_find(caller, fault, ERX_BACKEND_OBJECT_GATE, &index);
+	status = erx_fiasco_object_find(caller, fault, ERX_BACKEND_OBJECT_GATE, 0, &index);
 	if (status != ERX_OK)
 		return (status);
 	if (index >= GATE_GONE - 1)
@@ -214,7 +214,7 @@ erx_fiasco_gate_bind_body(uint32_t task, uint32_t caller, uint64_t gate, uint64_
 	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
 	uint32_t index, named, thread_index;
 	uint64_t id;
-	int status = erx_fiasco_object_find(task, gate, ERX_BACKEND_OBJECT_GATE, &index);
+	int status = erx_fiasco_object_find(task, gate, ERX_BACKEND_OBJECT_GATE, 0, &index);
 
 	if (status != ERX_OK)
 		return (status);

@@ -101,7 +101,7 @@ static int
 irq_named(uint32_t task, uint64_t irq, irq_object_t **object)
 {
 	uint32_t record;
-	const int status = erx_fiasco_object_find(task, irq, ERX_BACKEND_OBJECT_IRQ, &record);
+	const int status = erx_fiasco_object_find(task, irq, ERX_BACKEND_OBJECT_IRQ, 0, &record);
 
 	if (status != ERX_OK)
 		return (status);
@@ -315,7 +315,7 @@ static int
 irq_group_named(uint32_t task, uint64_t group, uint32_t *record)
 {
 	if (group != ERX_CAP_SELF)
-		return (erx_fiasco_object_find(task, group, ERX_BACKEND_OBJECT_GROUP, record));
+		return (erx_fiasco_object_find(task, group, ERX_BACKEND_OBJECT_GROUP, 0, record));
 	if (erx_fiasco_task(task)->group == 0)
 		return (ERX_EINVAL);
 	*record = erx_fiasco_task(task)->group - 1;

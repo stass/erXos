@@ -1362,6 +1362,41 @@ case_clock(void)
 	say_case("clock", passed);
 }
 
+/*
+ * Rights only shrink (docs/design-fiasco.md, "Rights" and "The release's cases"): the
+ * root passes a task the time page handle without WRITE, and the task asks for WRITE
+ * again, by a duplicate and by a pass into a child it creates (MODE_SHRINK in program.c).
+ * Neither copy holds WRITE, so the setter refuses the task and its child, and the page
+ * keeps the root's offset.
+ */
+static void
+case_rights_shrink(void)
+{
+	const uint32_t read = ERX_HR_READ | ERX_HR_MAP;
+	uint64_t slice = ERX_CAP_NULL, task = 0, time_held, slice_held;
+	int64_t status = INT64_MIN, offset = 0;
+	bool cold = true;
+	bool passed = set_exact(CLOCK_HELD_NS) && erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK &&
+	    task_make(&task, SHARED_ADDR, SHARED_PAGES);
+
+	item_put(0, erx_fiasco_time_object(), read, false);
+	item_put(1, slice, ERX_HR_READ, false);
+	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK && item_passed(0, read);
+	time_held = item_word(0, 1);
+	slice_held = item_word(1, 1);
+	/* The task's first entries are young, so both values fit the argument's fields. */
+	passed = passed && time_held >> (SHRINK_SLICE_SHIFT - SLOT_SHIFT) == 0 &&
+	    slice_held >> (64 - SHRINK_SLICE_SHIFT) == 0;
+	if (task != 0 && passed)
+		status = task_finish(task, MODE_SHRINK | time_held << SLOT_SHIFT | slice_held << SHRINK_SLICE_SHIFT);
+	else if (task != 0)
+		task_drop(task);
+	say_count("rights_shrink_status", (uint64_t)status);
+	passed = passed && status == 0 && erx_time_offset(&offset, &cold) && !cold && (uint64_t)offset == CLOCK_HELD_NS;
+	passed = (slice == ERX_CAP_NULL || handle_close(slice) == ERX_OK) && passed;
+	say_case("rights_shrink", passed);
+}
+
 /* A task of the image entry, its records going to gate under label, started with argument. */
 static bool
 image_task_start(uint32_t entry, uint64_t budget, uint64_t gate, uint64_t label, uint64_t argument, uint64_t *space)
@@ -1487,6 +1522,7 @@ erx_fiasco_root_main(void)
 	case_passing();
 	case_time();
 	case_clock();
+	case_rights_shrink();
 	case_budget_held();
 	case_doorbells();
 	case_made();

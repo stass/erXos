@@ -156,12 +156,15 @@ int	erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_b
 	    uint32_t kind, uint32_t needed, uint32_t *index) ERX_WARN_UNUSED_RESULT;
 
 /*
- * Adds a second entry naming what handle names, at handle's rights, and gives the record
- * and the rights the copy names: erx_backend_handle_find's refusals, then
+ * Adds an entry to to's table naming what handle names in from's, holding the rights of
+ * handle's entry that mask keeps, and gives the record and the rights the copy holds. It
+ * is the one way an entry is made from another, a duplicate (to is from) or a pass, so a
+ * copy never holds a right its source lacks. erx_backend_handle_find's refusals, then
  * erx_backend_handle_add's.
  */
-int	erx_backend_handle_dup(erx_backend_grow_table_t *objects, erx_backend_handles_t *, uint64_t handle,
-	    uint64_t *copy, uint32_t *index, uint32_t *rights) ERX_WARN_UNUSED_RESULT;
+int	erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_handles_t *from, uint64_t handle,
+	    erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *index, uint32_t *rights)
+	    ERX_WARN_UNUSED_RESULT;
 
 /*
  * Frees handle's entry, whether or not its object still lives: the lookup's entry step

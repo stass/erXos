@@ -338,6 +338,54 @@ item_value(size_t item)
 	return (value);
 }
 
+/* What MODE_SHRINK adds to its child's status when the child ends with another than 0. */
+#define SHRINK_CHILD_FAILED	INT64_C(100)
+
+/*
+ * Asks for WRITE on the time page handle the root passed without it (MODE_SHRINK): a
+ * duplicate, whose request to the setter is refused like its source's; and a pass into a
+ * child below its own space with WRITE in the mask, beside a memory object of its own
+ * that holds WRITE. The pass reports the source's rights, and the child, MODE_CLOCK,
+ * is refused through the time page's handle as its creator was.
+ */
+static int64_t
+mode_shrink(uint64_t argument)
+{
+	const uint32_t read = ERX_HR_READ | ERX_HR_MAP, write = read | ERX_HR_WRITE;
+	const uint64_t time_page = argument >> SLOT_SHIFT & HANDLE_MASK;
+	const uint64_t slice = argument >> SHRINK_SLICE_SHIFT & HANDLE_MASK;
+	uint64_t copy, gate, mem, child, time_value, mem_value, pc, thread, label, desc = 0;
+	erx_fault_t record;
+
+	if (erx_cap_dup(time_page, &copy) != ERX_OK)
+		return (80);
+	if (clock_ask(copy) != ERX_ERIGHTS)
+		return (81);
+	if (erx_gate_create(0, &gate) != ERX_OK || erx_mem_create(0, PAGE, 0, &mem) != ERX_OK ||
+	    erx_space_create(0, ERX_CAP_SELF, gate, SHRINK_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
+		return (82);
+	item_put(0, time_page, write);
+	item_put(1, mem, write);
+	if (erx_cap_pass(ERX_CAP_SELF, child, 2) != ERX_OK || !erx_utcb_mr_load(erx_utcb_self(), 0, &desc))
+		return (83);
+	time_value = item_value(0);
+	mem_value = item_value(1);
+	/* The child's first entries are young, so both values fit MODE_CLOCK's fields. */
+	if (time_value >> (CLOCK_OTHER_SHIFT - SLOT_SHIFT) != 0 || mem_value >> (64 - CLOCK_OTHER_SHIFT) != 0)
+		return (84);
+	if (erx_image_map(child, slice, 0, &pc) != ERX_OK)
+		return (85);
+	first_registers(pc, MODE_CLOCK | time_value << SLOT_SHIFT | mem_value << CLOCK_OTHER_SHIFT);
+	if (erx_thread_create(0, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
+	    erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK || erx_thread_start(thread) != ERX_OK)
+		return (86);
+	if (!record_take(&record, &label) || record.kind != ERX_FAULT_EXIT || label != SHRINK_LABEL)
+		return (87);
+	if (record.status != 0)
+		return (SHRINK_CHILD_FAILED + record.status);
+	return (erx_msg_item_desc_rights_get(desc) == read ? 0 : 88);
+}
+
 /*
  * What the maker installs into its child, in order: each without DUP, GIVE or DESTROY, the
  * program's side READ, WRITE and MAP, the session's side READ and MAP and the session's
@@ -736,6 +784,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (mode_time());
 	case MODE_CLOCK:
 		return (mode_clock(argument));
+	case MODE_SHRINK:
+		return (mode_shrink(argument));
 	case MODE_BELL:
 		return (bell_run(argument, BELL_LABEL));
 	case MODE_MAKER:

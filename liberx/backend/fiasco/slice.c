@@ -114,7 +114,7 @@ erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
 		status = erx_fiasco_object_create(ERX_FIASCO_TASK_ROOT, ERX_BACKEND_OBJECT_MEMORY, request.budget, slice_fill, &fill,
 		    &handle);
 	if (status == ERX_OK)
-		status = erx_fiasco_object_find(ERX_FIASCO_TASK_ROOT, handle, ERX_BACKEND_OBJECT_MEMORY, object);
+		status = erx_fiasco_object_find(ERX_FIASCO_TASK_ROOT, handle, ERX_BACKEND_OBJECT_MEMORY, 0, object);
 	if (status != ERX_OK)
 		return (status);
 	erx_fiasco_object_keep(*object);
@@ -178,9 +178,10 @@ slice_fill(uint32_t object, const void *request)
 static int
 copy_objects(uint32_t caller, const erx_fiasco_mem_copy_request_t *request, uint32_t *dst, uint32_t *src)
 {
-	const int status = erx_fiasco_object_find(caller, request->dst, ERX_BACKEND_OBJECT_MEMORY, dst);
+	const int status = erx_fiasco_object_find(caller, request->dst, ERX_BACKEND_OBJECT_MEMORY, 0, dst);
 
-	return (status != ERX_OK ? status : erx_fiasco_object_find(caller, request->src, ERX_BACKEND_OBJECT_MEMORY, src));
+	return (status != ERX_OK ? status :
+	    erx_fiasco_object_find(caller, request->src, ERX_BACKEND_OBJECT_MEMORY, 0, src));
 }
 
 int
@@ -226,7 +227,7 @@ erx_fiasco_release_entry_body(uint32_t task, const erx_fiasco_release_entry_requ
 
 	if (record == NULL || archive == NULL || request->check > 1)
 		return (ERX_EINVAL);
-	status = erx_fiasco_object_find(task, request->release, ERX_BACKEND_OBJECT_MEMORY, &object);
+	status = erx_fiasco_object_find(task, request->release, ERX_BACKEND_OBJECT_MEMORY, 0, &object);
 	if (status == ERX_OK)
 		status = erx_fiasco_vm_slice_entries(object, &first, &count);
 	if (status != ERX_OK)

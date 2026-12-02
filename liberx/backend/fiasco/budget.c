@@ -83,7 +83,7 @@ erx_fiasco_budget_named(uint32_t task, uint64_t handle, uint64_t *charged)
 			return (ERX_EINVAL);
 		return (ERX_OK);
 	}
-	status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_BUDGET, &index);
+	status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_BUDGET, 0, &index);
 	if (status == ERX_OK)
 		*charged = index;
 	return (status);
@@ -110,7 +110,7 @@ erx_fiasco_budget_resize_body(uint32_t task, uint64_t handle, uint64_t guarantee
 
 	if (task != ERX_FIASCO_TASK_ROOT || handle == ERX_CAP_SELF)
 		return (ERX_ENOTSUP);
-	status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_BUDGET, &index);
+	status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_BUDGET, 0, &index);
 	if (status != ERX_OK)
 		return (status);
 	budget_row_of(index)->guarantee = guarantee;

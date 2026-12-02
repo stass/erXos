@@ -282,7 +282,8 @@ apply(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles, model_t
 		model_give(model, number, model->serials++, handle);
 		return;
 	case OP_DUP:
-		status = erx_backend_handle_dup(objects, handles, value, &handle, &dup_index, &dup_rights);
+		status = erx_backend_handle_copy(objects, handles, value, handles, UINT32_MAX, &handle, &dup_index,
+		    &dup_rights);
 		if (model_find(model, value) != ERX_OK) {
 			check(status == model_find(model, value), "a dup of a bad handle answered otherwise", value);
 			return;
@@ -573,15 +574,18 @@ case_limits_and_pool(void)
 	check(pages_held == 0, "a table kept a page", pages_held);
 }
 
-/* Every refusal of the lookup, in its order, a dup's rights, and a mapped or kept object outliving its last handle. */
+/*
+ * Every refusal of the lookup, in its order; a copy's rights, its source's within the mask,
+ * in its own table and in another; and a mapped or kept object outliving its last handle.
+ */
 static void
 case_refusals(void)
 {
 	static const uint64_t strays[] = { ERX_CAP_NULL, 2, ERX_CAP_SELF, ERX_CAP_SELF_THREAD, UINT64_MAX };
 	erx_backend_grow_table_t objects;
-	erx_backend_handles_t handles;
+	erx_backend_handles_t handles, other;
 	uint32_t index, found, copy_rights;
-	uint64_t handle, copy = 0;
+	uint64_t handle, copy = 0, theirs = 0, narrow = 0;
 	bool freed;
 
 	open_tables(&objects, &handles, 0, "refusals");
@@ -604,12 +608,26 @@ case_refusals(void)
 	    &found) == ERX_ERIGHTS, "a right the entry lacks was granted", 0);
 	check(erx_backend_handle_find(&objects, &handles, handle, ERX_BACKEND_OBJECT_MEMORY, RIGHTS, &found) == ERX_OK &&
 	    found == index, "the rights the entry holds were refused", found);
-	check(erx_backend_handle_dup(&objects, &handles, handle, &copy, &found, &copy_rights) == ERX_OK &&
-	    found == index && copy_rights == RIGHTS &&
+	check(erx_backend_handle_copy(&objects, &handles, handle, &handles, UINT32_MAX, &copy, &found, &copy_rights) ==
+	    ERX_OK && found == index && copy_rights == RIGHTS &&
 	    erx_backend_handle_find(&objects, &handles, copy, ERX_BACKEND_OBJECT_MEMORY, RIGHTS, &found) == ERX_OK &&
 	    erx_backend_handle_find(&objects, &handles, copy, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_WRITE, &found) ==
 	    ERX_ERIGHTS, "a dup's rights are not its source's", copy);
-	check(erx_backend_handle_dup(&objects, &handles, ERX_CAP_NULL, &copy, &found, &copy_rights) == ERX_ESTALE &&
+	check(erx_backend_handle_copy(&objects, &handles, handle, &handles, ERX_HR_READ, &narrow, &found, &copy_rights) ==
+	    ERX_OK && copy_rights == ERX_HR_READ &&
+	    erx_backend_handle_find(&objects, &handles, narrow, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_MAP, &found) ==
+	    ERX_ERIGHTS, "a copy kept a right its mask left out", narrow);
+	erx_backend_handles_init(&other, 1, &source);
+	check(erx_backend_handle_copy(&objects, &handles, handle, &other, RIGHTS | ERX_HR_WRITE, &theirs, &found,
+	    &copy_rights) == ERX_OK && found == index && copy_rights == RIGHTS &&
+	    erx_backend_handle_find(&objects, &other, theirs, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_WRITE, &found) ==
+	    ERX_ERIGHTS, "a copy into another table gained a right its source lacks", theirs);
+	check(erx_backend_handle_close(&objects, &other, theirs, &freed, &found) == ERX_OK && !freed &&
+	    erx_backend_handle_close(&objects, &handles, narrow, &freed, &found) == ERX_OK && !freed,
+	    "a copy's close failed", theirs);
+	erx_backend_handles_clear(&other);
+	check(erx_backend_handle_copy(&objects, &handles, ERX_CAP_NULL, &handles, UINT32_MAX, &copy, &found,
+	    &copy_rights) == ERX_ESTALE &&
 	    erx_backend_handle_close(&objects, &handles, ERX_CAP_NULL, &freed, &found) == ERX_ESTALE,
 	    "the null handle was dup'd or closed", 0);
 	check(erx_backend_object_at(&objects, index)->creator == 3 && erx_backend_object_at(&objects, index)->budget == 4,
@@ -718,7 +736,8 @@ case_thread_handle_names_no_entry(void)
 		values[at] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
 	for (uint32_t other = 1; other <= TASKS; other++) {
 		thread = erx_backend_thread_handle_other(other, 0);
-		check(erx_backend_handle_dup(&objects, &handles, thread, &copy, &found, &rights) == ERX_ESTALE,
+		check(erx_backend_handle_copy(&objects, &handles, thread, &handles, UINT32_MAX, &copy, &found, &rights) ==
+		    ERX_ESTALE,
 		    "a thread handle duplicated an entry", thread);
 		check(erx_backend_handle_close(&objects, &handles, thread, &freed, &found) == ERX_ESTALE,
 		    "a thread handle closed an entry", thread);

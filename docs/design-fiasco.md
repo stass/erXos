@@ -422,11 +422,13 @@ fault that test must catch:
   after close reaches the object; the placement function placing unconditionally, under which the
   inspection-only holder rings the object; and the root's window declared so large that the pool
   holds fewer than two pairs for every task row, under which the static assertion fails.
-* Rights through create, carve, duplicate and pass, in `object.c`: the creation kind's set, the
-  intersection with the mask and the right each call needs. The *rights shrink* and *a creator's
+* Rights through create, carve, duplicate and pass, in `object.c` and the core's one copy of an
+  entry (`handles.c`): the creation kind's set, the intersection of the source entry's rights with
+  the mask and the right each call needs. The *rights shrink* and *a creator's
   pass* cases prove it, with a budget carved through an entry that lacks `SPACES`, expecting the new
-  entry without `SPACES`. Seeded faults: the pass recording the source's rights unmasked, the map
-  body not asking the lookup for `WRITE`, and a carve recording its creation kind's whole set.
+  entry without `SPACES`. Seeded faults: the pass recording the source's rights unmasked, the copy
+  recording the mask without the source entry's rights, the map body not asking the lookup for
+  `WRITE`, and a carve recording its creation kind's whole set.
 * The slot pool: its take and free, built for the host in `liberx/backend/core`, and the root's
   uses of it, in `service.c` and `service_task.c`: the pair a thread's create takes and its reap and
   its task's teardown free, the two pairs a space's create takes and its row's deletion frees, and
@@ -4922,7 +4924,7 @@ Each test below names the seeded failure that proves it ran:
 | destroyed handle | the creator's destroy frees its own entry and the holder's, so the root's table counts neither; the holder's trigger, service call and close each answer `ERX_ESTALE`; and when a new doorbell's copy takes the freed entry again, the old value's service call still answers `ERX_ESTALE` | the reap skipped, under which the destroyed doorbell's entries stay counted; the reap freeing an entry without advancing its generation, under which the old value reaches the new doorbell |
 | a creator's pass | the domain library passes a device line to its holder with a mask holding `BIND`, and the holder binds it to its own group; a second line passed to the same holder with a mask without `BIND` makes the holder's bind of it answer `ERX_ERIGHTS` | the pass intersecting with the type's pass set: the first holder's bind answers `ERX_ERIGHTS`; the mask ignored at the pass: the second line's bind succeeds |
 | trigger-only doorbell | a ringer's bind of a peer's doorbell answers `ERX_ERIGHTS` | the root places the ringer's capability with Fiasco's special right |
-| rights shrink | a duplicate with a narrower mask cannot do what the mask removed, directly or by a service call | the root maps the source's Fiasco rights unmasked |
+| rights shrink | a duplicate with a narrower mask cannot do what the mask removed, directly or by a service call; and a copy holds no right its source lacks: a task holding the time page without `WRITE` duplicates the handle, and passes it into a space it created with `WRITE` in the mask, and the wall clock's setter answers `ERX_ERIGHTS` to the copy and to the space, whose pass reports the source's rights | the root maps the source's Fiasco rights unmasked; the copy recording the mask without the source entry's rights: the space sets the clock |
 | delete revokes everywhere | three holders' uses fail after one destroy | the destroy unmaps the root's own slot instead of deleting |
 | memory wall | a domain allocating past its budget gets `ERX_ENOMEM` while a neighbour still allocates | the root's page charge skips the cap |
 | kernel-memory wall | a domain making doorbells, memory objects and mappings until its factory is spent, and then until its object and mapping limits, gets `ERX_ENOMEM` and then `ERX_ELIMIT`, and the root and a neighbour still create and map objects | the root creates from its own factory; the object limit not checked, so the domain fills the root's tables and the neighbour's create fails |

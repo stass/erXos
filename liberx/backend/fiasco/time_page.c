@@ -45,7 +45,7 @@ erx_fiasco_time_init(void)
 	uintptr_t window;
 
 	if (erx_fiasco_task_mem_create_body(ERX_FIASCO_TASK_ROOT, &request, &handle) != ERX_OK ||
-	    erx_fiasco_object_find(ERX_FIASCO_TASK_ROOT, handle, ERX_BACKEND_OBJECT_MEMORY, &record) != ERX_OK)
+	    erx_fiasco_object_find(ERX_FIASCO_TASK_ROOT, handle, ERX_BACKEND_OBJECT_MEMORY, 0, &record) != ERX_OK)
 		return ("time: no memory for the time page");
 	window = erx_fiasco_vm_object_window(record, 0);
 	if (window == 0)
@@ -111,7 +111,7 @@ int
 erx_fiasco_time_set_offset_body(uint32_t caller, uint64_t time_page_cap, uint64_t offset_ns)
 {
 	uint32_t record;
-	const int status = erx_fiasco_object_find_right(caller, time_page_cap, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_WRITE,
+	const int status = erx_fiasco_object_find(caller, time_page_cap, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_WRITE,
 	    &record);
 	uint64_t seq;
 

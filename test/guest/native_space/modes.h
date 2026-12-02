@@ -26,6 +26,7 @@
 #define MODE_RINGER	15	/* beside MODE_MAKER's child: may not unbind the child's doorbell, rings it: ends with 0 */
 #define MODE_CODE_RUN	16	/* may not make a code object, runs the root's at CODE_ADDR: ends with its result */
 #define MODE_CLOCK	17	/* asks the service itself to set the clock, through the time page's handle the root passed: ends with 0 */
+#define MODE_SHRINK	18	/* passes its read-only time page handle on with WRITE added, to a copy and a child: ends with 0 */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
 /* MODE_CLOCK's second handle, above the first at SLOT_SHIFT. */
@@ -68,6 +69,13 @@
 /* The offset the root holds while a MODE_CLOCK task asks for CLOCK_ASKED_NS, which no setter of the task may store. */
 #define CLOCK_HELD_NS	UINT64_C(0x0123456789abcdef)
 #define CLOCK_ASKED_NS	UINT64_C(0x0fedcba987654321)
+/*
+ * MODE_SHRINK's argument: the time page handle the root passed it without WRITE, at
+ * SLOT_SHIFT, and the slice of the program's entry, at SHRINK_SLICE_SHIFT. Its child
+ * reports under SHRINK_LABEL.
+ */
+#define SHRINK_SLICE_SHIFT	32u
+#define SHRINK_LABEL	UINT64_C(9)
 
 /* The doorbells case: where MODE_BELL finds its two handles, and the labels their binds give. */
 #define BELL_SHIFT	8u

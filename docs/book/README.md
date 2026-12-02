@@ -1096,8 +1096,8 @@ Signatures and a key vault. Terminal escape sequences.
 **Status.** Built: the walls between domains, which rest on Fiasco and
 the root service; handles, exports, facets and file grants; the refusal
 of a mapping that is writable and executable; the three runtime images;
-and the escaping of untrusted text. Designed: rights on handles, budgets
-that refuse, CPU bands, devices behind an IOMMU, a safe decode of other
+and the escaping of untrusted text. Designed: rights on handles checked at
+every call, budgets that refuse, CPU bands, devices behind an IOMMU, a safe decode of other
 domains' messages in the system domain, login with a passphrase, and
 the key vault.
 
@@ -1130,7 +1130,7 @@ the key vault.
    narrowing it for a program.
    *Draws on:* [design-files.md, Who a grant is for](../design-files.md#who-a-grant-is-for).
 8. **A worked example: who may set the clock.** The grants, one set
-   followed end to end, four refusals and one gap.
+   followed end to end, and four refusals.
    *Draws on:* [design-time.md, Who may set it](../design-time.md#who-may-set-it).
 9. **Principals, sessions and quotas.** What a principal holds, and
    which limits hold and which are only records.
