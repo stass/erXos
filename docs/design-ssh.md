@@ -1669,9 +1669,10 @@ boots the card and logs in.
   passphrase method or make an Ed25519 key. FIDO keys
   (`sk-ssh-ed25519@openssh.com`) are not accepted, a planned feature in
   `TODO.md`.
-* **Passphrases over SSH** are on, as FreeBSD's keyboard-interactive is,
-  under the vault's network limit; a manifest argument turns the method
-  off.
+* **Passphrases over SSH** are on once the vault checks passphrases, as
+  FreeBSD's keyboard-interactive is, under the vault's network limit; a
+  manifest argument turns the method off. Before the vault the daemon
+  offers `publickey` alone ([Logging in](#logging-in)).
 * **A key login reads the storage domain.** The principal service's
   lookup reads root's keys at each login
   ([How the system domain reads it](#roots-login-keys-on-the-medium)), so
