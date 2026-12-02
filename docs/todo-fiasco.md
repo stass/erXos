@@ -193,7 +193,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   alone, while design-storage.md's interface says the root is "the app's name and its signer as the mint names
   them" and PK4 takes "both parts from the principal's record". Settle that in design-system.md first, then the
   rule with PK4's host test of one name under two signers, two roots, seeded with a root of the name alone.
-* [High] 0.2, storage, the vault's partition: a test that reads the vault's files raw from the partition and finds
+* [High] first release build (M11), storage, the vault's partition: a test that reads the vault's files raw from the partition and finds
   no key in the clear, with a file written unsealed as the seeded failure
   ([design-system.md](design-system.md#the-vault)).
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service_task.c` (`:747-750`): a memory object records its
