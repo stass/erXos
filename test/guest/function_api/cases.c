@@ -539,20 +539,19 @@ idle_helper(uint64_t arg)
 }
 
 /*
- * NULL names the own space as ERX_CAP_SELF does, and the thread runs: both backends accept NULL as the own
- * space and budget, a gap design-fiasco.md (Handles: NULL names no object) closes and docs/todo-fiasco.md holds.
+ * NULL names no object (docs/design-fiasco.md, "Reserved values"): a create whose budget and space are
+ * ERX_CAP_NULL, where neither row admits it, is ERX_ESTALE on both backends, and no thread is made.
  */
 static bool
-case_null_names_own(void)
+case_null_names_no_object(void)
 {
-	uint64_t thread;
+	uint64_t thread = 0;
 	int status;
 
-	atomic_store(&function_api_done, 0);
 	create_handle = ERX_CAP_NULL;
 	status = create_class(idle_helper, 0, 0, ERX_THREAD_CLASS_WORKER, &thread);
 	create_handle = ERX_CAP_SELF;
-	return (status == ERX_OK && erx_thread_start(thread) == ERX_OK && function_api_wait_for(&function_api_done, 1));
+	return (status == ERX_ESTALE && thread == 0);
 }
 
 static bool
@@ -1302,7 +1301,7 @@ static const function_api_case_t shared_cases[] = {
 	{ "tls_and_arg", case_tls_and_arg },
 	{ "utcb_is_each_threads", case_utcb_is_each_threads },
 	{ "double_start_refused", case_double_start_refused },
-	{ "null_names_own", case_null_names_own },
+	{ "null_names_no_object", case_null_names_no_object },
 	{ "bad_handle_refused", case_bad_handle_refused },
 	{ "unsupported_refused", case_unsupported_refused },
 	{ "group_info_and_configure", case_group_info_and_configure },

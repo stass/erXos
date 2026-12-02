@@ -17,7 +17,7 @@
  */
 
 /*
- * From the root alone (ERX_ENOTSUP elsewhere): entries [first, first + count) of the
+ * For the root, the wire's `caller root`: entries [first, first + count) of the
  * archive erx_fiasco_task_set_archive named, as a memory object charged to budget.
  * No entry, a run past the index, a run without a page of its own, or a run holding an
  * image entry, whose one slice is erx_fiasco_slice_image's, ERX_ERANGE.

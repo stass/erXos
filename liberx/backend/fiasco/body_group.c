@@ -1,0 +1,55 @@
+/*
+ * Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * The group calls.
+ * Each body runs once the dispatch has checked its caller and admitted its arguments
+ * (docs/design-fiasco.md, "Admission").
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "erx/abi.h"
+#include "liberx/backend/fiasco/generated/wire.h"
+#include "liberx/backend/fiasco/group.h"
+#include "liberx/backend/fiasco/object.h"
+
+int
+erx_fiasco_body_group_create(const erx_fiasco_caller_t *caller,
+    const erx_fiasco_group_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    erx_fiasco_reply_t *reply)
+{
+	const uint32_t task = erx_fiasco_caller_task(caller);
+
+	(void)budget;
+	return (erx_fiasco_group_create_body(task, erx_fiasco_arg_raw(request->budget),
+	    &reply->first));
+}
+
+int
+erx_fiasco_body_group_configure(const erx_fiasco_caller_t *caller,
+    const erx_fiasco_group_configure_request_t *request, const erx_fiasco_arg_group_t *group,
+    erx_fiasco_reply_t *reply)
+{
+	const uint32_t task = erx_fiasco_caller_task(caller);
+
+	(void)group;
+	(void)reply;
+	return (erx_fiasco_group_configure_body(task, request));
+}
+
+int
+erx_fiasco_body_dispatcher_set(const erx_fiasco_caller_t *caller,
+    const erx_fiasco_dispatcher_request_t *request, const erx_fiasco_arg_thread_t *thread,
+    erx_fiasco_reply_t *reply)
+{
+	const uint32_t task = erx_fiasco_caller_task(caller);
+
+	(void)thread;
+	(void)reply;
+	return (erx_fiasco_dispatcher_set_body(task, erx_fiasco_arg_raw(request->thread)));
+}

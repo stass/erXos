@@ -233,6 +233,23 @@ bool	erx_fiasco_end_taken(void);
 /* A task's fault: its crash frame on the console, with the machine going on. Only the service calls it. */
 void	erx_fiasco_task_crash_write(const erx_fault_t *fault);
 
+/*
+ * The bodies service.c holds, which the body files call for their callers' tasks: the
+ * debug log's line and a test task's write, the log's read and take into the root's own
+ * window, the object report, and the thread calls (docs/design-fiasco.md, "Thread
+ * creation").
+ */
+int	erx_fiasco_debug_log_body(uint32_t task, const erx_fiasco_debug_log_request_t *request);
+int	erx_fiasco_task_write_body(uint32_t task, const erx_fiasco_task_write_request_t *request);
+int	erx_fiasco_log_read_body(const erx_fiasco_log_read_request_t *request, erx_fiasco_reply_t *reply);
+int	erx_fiasco_log_take_body(const erx_fiasco_log_take_request_t *request, erx_fiasco_reply_t *reply);
+int	erx_fiasco_object_info_body(uint32_t task, const erx_fiasco_object_info_request_t *request);
+int	erx_fiasco_thread_create_body(uint32_t task, const erx_fiasco_thread_create_request_t *request,
+	    erx_fiasco_reply_t *reply);
+int	erx_fiasco_thread_start_body(uint32_t task, const erx_fiasco_thread_start_request_t *request);
+int	erx_fiasco_thread_set_affinity_body(uint32_t task, uint64_t thread, uint64_t mask);
+int	erx_fiasco_thread_reap_body(uint32_t task, uint64_t thread);
+
 #ifdef ERX_FIASCO_TEST_HOOKS
 #include <stdatomic.h>
 #include <stdbool.h>

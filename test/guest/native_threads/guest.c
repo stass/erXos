@@ -300,23 +300,16 @@ case_double_start_refused(void)
 }
 
 /*
- * The own space is named by a null handle as well as by ERX_CAP_SELF; the budget is ignored on the own path.
- * The root accepts NULL as the own space and budget, a gap design-fiasco.md (Handles: NULL names no object)
- * closes and docs/todo-fiasco.md holds.
+ * NULL names no object (docs/design-fiasco.md, "Reserved values"): neither thread_create's budget nor
+ * its space admits ERX_CAP_NULL, so the create is ERX_ESTALE at its first argument and makes nothing.
  */
 static bool
-case_null_names_own(void)
+case_null_names_no_object(void)
 {
-	uint64_t thread;
+	uint64_t thread = 0;
 
-	if (stacks_used >= STACKS)
-		return (false);
-	stacks_used++;
-	atomic_store(&done, 0);
-	if (create_in(ERX_CAP_NULL, ERX_CAP_NULL, (uint64_t)(uintptr_t)(stacks[stacks_used - 1] + STACK_BYTES), idle_helper,
-	    0, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK)
-		return (false);
-	return (erx_thread_start(thread) == ERX_OK && wait_for(&done, 1));
+	return (create_in(ERX_CAP_NULL, ERX_CAP_NULL, (uint64_t)(uintptr_t)(stacks[0] + STACK_BYTES), idle_helper, 0, 0,
+	    ERX_THREAD_CLASS_WORKER, &thread) == ERX_ESTALE && thread == 0);
 }
 
 /*
@@ -1135,7 +1128,7 @@ erx_fiasco_root_main(void)
 	report("tls_and_arg", case_tls_and_arg());
 	report("first_thread_null_call", case_first_thread_null_call());
 	report("double_start_refused", case_double_start_refused());
-	report("null_names_own", case_null_names_own());
+	report("null_names_no_object", case_null_names_no_object());
 	report("bad_handle_refused", case_bad_handle_refused());
 	report("wire_refusals", case_wire_refusals());
 	report("umtx_word_differs", case_umtx_word_differs());

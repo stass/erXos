@@ -77,6 +77,12 @@ uintptr_t	erx_fiasco_vm_object_window(uint32_t object, uint64_t offset);
  * One call's body, for this task. word is the flags of a reserve or the protection
  * of a protect, and otherwise 0; *reserved is set by a reserve alone.
  */
+/*
+ * A range call in the caller's space or one it created, which space names: the task
+ * erx_fiasco_task_space_target finds, then erx_fiasco_vm_body.
+ */
+int	erx_fiasco_vm_range_body(uint32_t caller, uint64_t space, erx_backend_vm_op_t op, uint64_t addr, uint64_t size,
+	    uint32_t word, uint64_t *reserved) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_vm_body(uint32_t task, erx_backend_vm_op_t op, uint64_t addr, uint64_t size,
 	    uint32_t word, uint64_t *reserved) ERX_WARN_UNUSED_RESULT;
 

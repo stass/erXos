@@ -407,9 +407,6 @@ int
 erx_fiasco_task_create_body(uint32_t caller, const erx_fiasco_space_create_request_t *request, bool test_task,
     uint64_t *space)
 {
-	/* The test-task mark is the launcher's, which runs in the root, so no other task sets it. */
-	if (test_task && caller != ERX_FIASCO_TASK_ROOT)
-		return (ERX_ENOTSUP);
 	return (task_create(&(task_create_t){ .request = request, .caller = caller, .test_task = test_task }, space));
 }
 
@@ -421,8 +418,6 @@ erx_fiasco_task_create_domain_body(uint32_t caller, const erx_fiasco_domain_spac
 	erx_fiasco_domain_band_t domain;
 	erx_fiasco_task_band_t row;
 
-	if (caller != ERX_FIASCO_TASK_ROOT)
-		return (ERX_ENOTSUP);
 	if (erx_fiasco_band_domain(request, &row, &domain) != ERX_OK)
 		return (ERX_EINVAL);
 	return (task_create(&(task_create_t){ .request = &request->space, .bands = &row, .domain = &domain,
@@ -1067,8 +1062,6 @@ erx_fiasco_task_join_body(uint32_t caller, uint64_t space, int64_t *status, uint
 	uint32_t named;
 	int result;
 
-	if (caller != ERX_FIASCO_TASK_ROOT)
-		return (ERX_ENOTSUP);
 	result = task_space_named(caller, space, &named);
 	if (result != ERX_OK)
 		return (result);
@@ -1186,8 +1179,6 @@ erx_fiasco_task_mem_physical_body(uint32_t caller, const erx_fiasco_mem_physical
 {
 	int status;
 
-	if (caller != ERX_FIASCO_TASK_ROOT)
-		return (ERX_ENOTSUP);
 	status = request->attr > UINT32_MAX ? ERX_EINVAL :
 	    erx_backend_physical_check(request->base, request->size, (uint32_t)request->attr);
 	if (status != ERX_OK)
@@ -1201,8 +1192,6 @@ erx_fiasco_task_mem_contiguous_body(uint32_t caller, const erx_fiasco_mem_contig
 {
 	int status;
 
-	if (caller != ERX_FIASCO_TASK_ROOT)
-		return (ERX_ENOTSUP);
 	status = erx_backend_contiguous_check(request->size);
 	if (status == ERX_OK)
 		status = erx_backend_dma_range_check(request->cpu, request->bus, request->last);

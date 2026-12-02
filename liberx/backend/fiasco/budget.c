@@ -109,8 +109,6 @@ erx_fiasco_budget_resize_body(uint32_t task, uint64_t handle, uint64_t guarantee
 	uint32_t index;
 	int status;
 
-	if (task != ERX_FIASCO_TASK_ROOT || handle == ERX_CAP_SELF)
-		return (ERX_ENOTSUP);
 	status = erx_fiasco_object_find(task, handle, ERX_K_BUDGET, 0, &index);
 	if (status != ERX_OK)
 		return (status);

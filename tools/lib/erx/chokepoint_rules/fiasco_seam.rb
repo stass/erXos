@@ -62,6 +62,19 @@ module Erx
         liberx/backend/fiasco/arch/aarch64/thread_start.S
         liberx/backend/fiasco/bcm2711_pins.c
         liberx/backend/fiasco/bcm2711_pins.h
+        liberx/backend/fiasco/body_budget.c
+        liberx/backend/fiasco/body_entropy.c
+        liberx/backend/fiasco/body_gate.c
+        liberx/backend/fiasco/body_group.c
+        liberx/backend/fiasco/body_handle.c
+        liberx/backend/fiasco/body_image.c
+        liberx/backend/fiasco/body_irq.c
+        liberx/backend/fiasco/body_log.c
+        liberx/backend/fiasco/body_memory.c
+        liberx/backend/fiasco/body_space.c
+        liberx/backend/fiasco/body_thread.c
+        liberx/backend/fiasco/body_time.c
+        liberx/backend/fiasco/body_vm.c
         liberx/backend/fiasco/cache.h
         liberx/backend/fiasco/console.c
         liberx/backend/fiasco/console.h

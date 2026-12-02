@@ -223,6 +223,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   are written by hand and shifted by hand each time `erx_manifest`'s header grows in
   `abi/manifest.txt`. A generator that derives them from the layout is missing.
 
+* [Medium] liberx hosted backend, `test/host/hosted_function_api_test.rb` (`join_loop` of `test/guest/function_api/cases.c`): the case fails under every configuration (none, address, thread, undefined), on the fiasco-admit base too, so the hosted function-API set does not pass. Find why a joined thread is not reported as the case expects on the hosted backend and fix it.
 * [Low] liberx hosted backend (`liberx/backend/hosted/`): macOS only (`os_sync_wait_on_address`, and the stack switches in `arch/*/switch_stack.S` use Darwin's symbol names); a Linux host skips `test/host/hosted_function_api_test.rb`.
 
 * [Low] domain library, `liberx/system/dom_boot.c` (the apps budget and each principal's budget): both are

@@ -49,8 +49,9 @@ int	erx_fiasco_budget_create_body(uint32_t task, uint64_t parent, uint64_t kind,
 	    uint64_t *budget) ERX_WARN_UNUSED_RESULT;
 
 /*
- * erx_budget_resize's body: records the two values for a budget handle of the root's;
- * the root's own budget, which nothing resizes, and a task's call are ERX_ENOTSUP.
+ * erx_budget_resize's body, for the root, the wire's `caller root`: records the two
+ * values for a budget handle of the root's. Admission has refused the root's own budget,
+ * ERX_CAP_SELF, whose rights hold no DESTROY (ERX_ERIGHTS).
  */
 int	erx_fiasco_budget_resize_body(uint32_t task, uint64_t handle, uint64_t guarantee, uint64_t cap)
 	    ERX_WARN_UNUSED_RESULT;

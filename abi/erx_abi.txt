@@ -919,7 +919,7 @@ wire fiasco_call u32
   value object_info 25
     request erx_fiasco_object_info_request
     caller root
-    arg object cap any none or null
+    arg object cap space none or null
   value cap_dup 26
     request erx_fiasco_cap_request
     caller any

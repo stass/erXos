@@ -177,13 +177,15 @@ erx_thread_create(uint64_t budget, uint64_t space, uint64_t group, uint64_t thre
 	uint64_t *const words = (uint64_t *)(void *)&start;
 	int status = ERX_ENOMEM;
 
-	(void)budget;
 	(void)group;
+	/*
+	 * As natively, the arguments come first, in order: ERX_CAP_NULL names no budget, and the own
+	 * space is ERX_CAP_SELF, the only space here, so any other space names no object.
+	 */
+	if (budget == ERX_CAP_NULL || space != ERX_CAP_SELF)
+		return (ERX_ESTALE);
 	if (thread_class != ERX_THREAD_CLASS_WORKER && thread_class != ERX_THREAD_CLASS_EXECUTOR)
 		return (ERX_EINVAL);
-	/* The own space is NULL or ERX_CAP_SELF, as natively; any other space names no object here. */
-	if (space != 0 && space != ERX_CAP_SELF)
-		return (ERX_ESTALE);
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		words[word] = atomic_load_explicit(&utcb->mr[word], memory_order_relaxed);
 	(void)pthread_mutex_lock(&thread_lock);

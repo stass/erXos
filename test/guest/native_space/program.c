@@ -434,7 +434,7 @@ static int64_t
 mode_rights(void)
 {
 	const uint64_t unset = UINT64_C(0x5e7);
-	uint64_t gate, child, handles[RIGHTS_HANDLES], pc, made, addr;
+	uint64_t gate, child, handles[RIGHTS_HANDLES], pc, made, addr, closed;
 	int64_t missed = 0;
 
 	for (size_t at = 0; at < RIGHTS_HANDLES; at++)
@@ -442,6 +442,14 @@ mode_rights(void)
 	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK ||
 	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, RIGHTS_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
 		return (RIGHTS_MISSED_SETUP);
+	/*
+	 * `caller root` (docs/design-fiasco.md, "Who may call"): budget_resize is the root's
+	 * alone, and the dispatch answers a task ERX_ENOTSUP before admission looks the closed
+	 * handle up, which would answer ERX_ESTALE.
+	 */
+	if (erx_gate_create(ERX_CAP_SELF, &closed) != ERX_OK || erx_cap_close((erx_cap_t){ .raw = closed }) != ERX_OK ||
+	    erx_budget_resize(closed, 0, 0) != ERX_ENOTSUP)
+		missed |= RIGHTS_MISSED_CALLER_ROOT;
 	if (erx_image_map(child, handles[RIGHTS_SLICE_READ], 0, &pc) != ERX_ERIGHTS)
 		missed |= RIGHTS_MISSED_SLICE_READ;
 	if (erx_image_map(child, handles[RIGHTS_SLICE_MAP], 0, &pc) != ERX_OK)

@@ -657,9 +657,11 @@ case_first_thread(void)
 /*
  * What the budget calls answer: a create under the root's budget or a carved one; a
  * kind that is neither wall nor elastic, or a parent that names no budget, refused; a
- * resize recorded unchecked, the root's own budget refused; a watch refused; a carved
- * budget's report refused and the root's answering, its used partial. A budget's last
- * close ends what is charged to it, as a destroy does.
+ * resize recorded unchecked, the root's own budget refused, since ERX_CAP_SELF carries
+ * no DESTROY (ERX_ERIGHTS, docs/design-fiasco.md, "The admission table"); a watch
+ * refused; a report of a carved budget refused, since object_info's object is a space
+ * (ERX_ETYPE), and the root's answering, its used partial. A budget's last close ends
+ * what is charged to it, as a destroy does.
  */
 static void
 case_budget_calls(void)
@@ -673,9 +675,9 @@ case_budget_calls(void)
 
 	passed = passed && erx_budget_create(ERX_CAP_SELF, 0, 4, 4, &refused) == ERX_EINVAL &&
 	    erx_budget_create(mem, ERX_BUDGET_WALL, 4, 4, &refused) == ERX_ETYPE &&
-	    erx_budget_resize(budget, 1, UINT64_C(1) << 40) == ERX_OK && erx_budget_resize(ERX_CAP_SELF, 1, 1) == ERX_ENOTSUP &&
+	    erx_budget_resize(budget, 1, UINT64_C(1) << 40) == ERX_OK && erx_budget_resize(ERX_CAP_SELF, 1, 1) == ERX_ERIGHTS &&
 	    erx_budget_watch(budget, ERX_CAP_NULL, 1) == ERX_ENOTSUP &&
-	    erx_object_info(budget, ERX_INFO_BUDGET, 0, &report, sizeof(report)) == ERX_ENOTSUP &&
+	    erx_object_info(budget, ERX_INFO_BUDGET, 0, &report, sizeof(report)) == ERX_ETYPE &&
 	    erx_object_info(ERX_CAP_SELF, ERX_INFO_BUDGET, 0, &report, sizeof(report)) == ERX_OK && report.reported == 0 &&
 	    report.used != 0;
 	passed = passed && handle_close(budget) == ERX_OK && erx_object_destroy(carved) == ERX_ESTALE &&

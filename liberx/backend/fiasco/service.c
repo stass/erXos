@@ -37,6 +37,7 @@
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/entropy.h"
 #include "liberx/backend/fiasco/exception.h"
+#include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/log.h"
@@ -81,25 +82,13 @@ extern char erx_fiasco_image_end[];
 
 static void	service_main(void);
 static bool	service_message(l4_msgtag_t, l4_umword_t, const l4_msg_regs_t *, erx_fiasco_reply_t *);
-static int	service_run(const erx_fiasco_wire_decoded_t *, erx_fiasco_reply_t *);
-static erx_fiasco_caller_t service_caller(const erx_fiasco_wire_decoded_t *);
-static int	service_vm(uint32_t, uint64_t, erx_backend_vm_op_t, uint64_t, uint64_t, uint32_t, uint64_t *);
-static int	service_thread_create(uint32_t, const erx_fiasco_thread_create_request_t *, erx_fiasco_reply_t *);
-static int	service_thread_start(uint32_t, const erx_fiasco_thread_start_request_t *);
 static bool	service_thread_steps(uint32_t, uint32_t, uint64_t);
-static int	service_thread_reap(uint32_t, uint64_t);
-static int	service_thread_set_affinity(uint32_t, uint64_t, uint64_t);
 static l4_sched_param_t service_sched_param(uint32_t, uint32_t);
 static uint64_t service_cpus_online(void);
 static const char *service_thread_table_init(void);
-static int service_debug_log(uint32_t, const erx_fiasco_debug_log_request_t *);
-static int service_task_write(uint32_t, const erx_fiasco_task_write_request_t *);
 static bool	service_log_window_valid(uint64_t, uint64_t);
 static int service_log_reply(const erx_log_copy_result_t *, erx_fiasco_reply_t *);
-static int service_log_read(uint32_t, const erx_fiasco_log_read_request_t *, erx_fiasco_reply_t *);
-static int service_log_take(uint32_t, const erx_fiasco_log_take_request_t *, erx_fiasco_reply_t *);
 static void service_log_kernel_lines(void);
-static int service_object_info(uint32_t, const erx_fiasco_object_info_request_t *);
 static const char *service_start(void);
 static bool	service_failed(l4_msgtag_t);
 static l4_cap_idx_t service_reply_cap(uint32_t);
@@ -137,7 +126,7 @@ erx_fiasco_service_thread(void)
 	return (erx_fiasco_root_slot_cap(ERX_FIASCO_SLOT_SERVICE_THREAD));
 }
 
-/* In a root, the service thread alone runs the debug log's cores (service_debug_log). */
+/* In a root, the service thread alone runs the debug log's cores (erx_fiasco_debug_log_body). */
 bool
 erx_fiasco_log_owned(void)
 {
@@ -346,198 +335,22 @@ service_message(l4_msgtag_t tag, l4_umword_t label, const l4_msg_regs_t *mr, erx
 		return (true);
 	case ERX_FIASCO_WIRE_REQUEST:
 		*reply = (erx_fiasco_reply_t){ .status = 0 };
-		reply->status = service_run(&decoded, reply);
+		reply->status = erx_fiasco_wire_dispatch(&(const erx_fiasco_caller_t){ .task = decoded.task,
+		    .thread = decoded.caller }, decoded.call, decoded.request, reply);
 		return (true);
 	}
 	return (false);
 }
 
-/*
- * The IRQ calls (irq.c): any task makes a doorbell and the root a line or an MSI, and any task holding its handle
- * triggers, acks, binds and unbinds it, a task other than the root only within the group
- * it is the home of or a group it created.
- */
-static int
-service_irq(const erx_fiasco_wire_decoded_t *decoded, erx_fiasco_reply_t *reply)
-{
-	const void *const words = decoded->request;
-	const erx_fiasco_irq_request_t *const irq_request = words;
-
-	switch (decoded->call) {
-	case ERX_FIASCO_CALL_IRQ_CREATE:
-		return (erx_fiasco_irq_create_body(decoded->task, words, reply));
-	case ERX_FIASCO_CALL_IRQ_BIND:
-		return (erx_fiasco_irq_bind_body(decoded->task, words));
-	case ERX_FIASCO_CALL_IRQ_UNBIND:
-		return (erx_fiasco_irq_unbind_body(decoded->task, irq_request->irq.raw));
-	default:
-		return (ERX_ENOTSUP);
-	}
-}
-
 /* A range call in the caller's space or one it created. */
-static int
-service_vm(uint32_t caller, uint64_t space, erx_backend_vm_op_t op, uint64_t addr, uint64_t size, uint32_t word,
+int
+erx_fiasco_vm_range_body(uint32_t caller, uint64_t space, erx_backend_vm_op_t op, uint64_t addr, uint64_t size, uint32_t word,
     uint64_t *reserved)
 {
 	uint32_t task;
 	const int status = erx_fiasco_task_space_target(caller, space, &task);
 
 	return (status != ERX_OK ? status : erx_fiasco_vm_body(task, op, addr, size, word, reserved));
-}
-
-/* The caller of a request the decoder accepted: the task its gate's label names, and the thread that called. */
-static erx_fiasco_caller_t
-service_caller(const erx_fiasco_wire_decoded_t *decoded)
-{
-	return ((erx_fiasco_caller_t){ .task = decoded->task, .thread = decoded->caller });
-}
-
-static int
-service_run(const erx_fiasco_wire_decoded_t *decoded, erx_fiasco_reply_t *reply)
-{
-	const erx_fiasco_caller_t caller = service_caller(decoded);
-	const void *const words = decoded->request;
-	const erx_fiasco_vm_range_request_t *const range = words;
-	const erx_fiasco_vm_flagged_request_t *const flagged = words;
-	const erx_fiasco_time_set_offset_request_t *const set_offset = words;
-
-	switch (decoded->call) {
-	case ERX_CALL_DEBUG_LOG:
-		return (service_debug_log(decoded->task, words));
-	case ERX_FIASCO_CALL_TASK_WRITE:
-		return (service_task_write(decoded->task, words));
-	case ERX_FIASCO_CALL_LOG_READ:
-		return (service_log_read(decoded->task, words, reply));
-	case ERX_FIASCO_CALL_LOG_TAKE:
-		return (service_log_take(decoded->task, words, reply));
-	case ERX_FIASCO_CALL_OBJECT_INFO:
-		return (service_object_info(decoded->task, words));
-	case ERX_FIASCO_CALL_THREAD_CREATE:
-		return (service_thread_create(decoded->task, words, reply));
-	case ERX_FIASCO_CALL_THREAD_START:
-		return (service_thread_start(decoded->task, words));
-	case ERX_FIASCO_CALL_THREAD_SET_AFFINITY:
-		return (service_thread_set_affinity(decoded->task, ((const erx_fiasco_thread_set_affinity_request_t *)words)->thread.raw,
-		    ((const erx_fiasco_thread_set_affinity_request_t *)words)->mask));
-	case ERX_FIASCO_CALL_THREAD_REAP:
-		return (service_thread_reap(decoded->task, ((const erx_fiasco_thread_reap_request_t *)words)->thread.raw));
-	case ERX_FIASCO_CALL_VM_RESERVE:
-		if (flagged->flags > UINT32_MAX)
-			return (ERX_EINVAL);
-		return (service_vm(decoded->task, flagged->space.raw, ERX_BACKEND_VM_RESERVE, flagged->addr, flagged->size,
-		    (uint32_t)flagged->flags, &reply->first));
-	case ERX_FIASCO_CALL_VM_COMMIT:
-		return (service_vm(decoded->task, range->space.raw, ERX_BACKEND_VM_COMMIT, range->addr, range->size, 0, NULL));
-	case ERX_FIASCO_CALL_VM_DECOMMIT:
-		return (service_vm(decoded->task, range->space.raw, ERX_BACKEND_VM_DECOMMIT, range->addr, range->size, 0, NULL));
-	case ERX_FIASCO_CALL_VM_RELEASE:
-		return (service_vm(decoded->task, range->space.raw, ERX_BACKEND_VM_RELEASE, range->addr, range->size, 0, NULL));
-	case ERX_FIASCO_CALL_SPACE_PROTECT:
-		if (flagged->flags > UINT32_MAX)
-			return (ERX_EINVAL);
-		return (service_vm(decoded->task, flagged->space.raw, ERX_BACKEND_VM_PROTECT, flagged->addr, flagged->size,
-		    (uint32_t)flagged->flags, NULL));
-	case ERX_FIASCO_CALL_IRQ_CREATE:
-	case ERX_FIASCO_CALL_IRQ_BIND:
-	case ERX_FIASCO_CALL_IRQ_UNBIND:
-		return (service_irq(decoded, reply));
-	case ERX_FIASCO_CALL_TIME_SET_OFFSET:
-		return (erx_fiasco_time_set_offset_body(decoded->task, set_offset->time_page.raw, set_offset->offset_ns));
-	case ERX_FIASCO_CALL_MEM_CREATE:
-		return (erx_fiasco_task_mem_create_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_MEM_CREATE_PAGED:
-		return (erx_fiasco_task_mem_paged_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_MEM_CREATE_PHYSICAL:
-		return (erx_fiasco_task_mem_physical_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_MEM_CREATE_CONTIGUOUS:
-		return (erx_fiasco_task_mem_contiguous_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_MEM_DMA_ADDR:
-		return (erx_fiasco_task_mem_dma_body(decoded->task, ((const erx_fiasco_mem_dma_request_t *)words)->mem.raw,
-		    ((const erx_fiasco_mem_dma_request_t *)words)->offset, &reply->first));
-	case ERX_FIASCO_CALL_ENTROPY_READ:
-		return (erx_fiasco_entropy_read_body(&reply->first, &reply->second));
-	case ERX_FIASCO_CALL_ENTROPY_ADD:
-		return (erx_fiasco_entropy_add_body(words));
-	case ERX_FIASCO_CALL_VM_MAP:
-		return (erx_fiasco_task_vm_map_body(decoded->task, words));
-	case ERX_FIASCO_CALL_SPACE_CREATE:
-		return (erx_fiasco_task_create_body(decoded->task, words, false, &reply->first));
-	case ERX_FIASCO_CALL_TEST_SPACE_CREATE:
-		return (erx_fiasco_task_create_body(decoded->task, words, true, &reply->first));
-	case ERX_FIASCO_CALL_DOMAIN_SPACE_CREATE:
-		return (erx_fiasco_task_create_domain_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_GROUP_CREATE:
-		return (erx_fiasco_group_create_body(decoded->task, ((const erx_fiasco_group_create_request_t *)words)->budget.raw,
-		    &reply->first));
-	case ERX_FIASCO_CALL_DISPATCHER_SET:
-		return (erx_fiasco_dispatcher_set_body(decoded->task, ((const erx_fiasco_dispatcher_request_t *)words)->thread.raw));
-	case ERX_FIASCO_CALL_GATE_CREATE:
-		return (erx_fiasco_gate_create_body(decoded->task, ((const erx_fiasco_gate_create_request_t *)words)->budget.raw,
-		    &reply->first));
-	case ERX_FIASCO_CALL_GATE_BIND:
-		return (erx_fiasco_gate_bind_body(decoded->task, decoded->caller, ((const erx_fiasco_gate_bind_request_t *)words)->gate.raw,
-		    ((const erx_fiasco_gate_bind_request_t *)words)->thread.raw));
-	case ERX_FIASCO_CALL_GATE_WAIT:
-		return (erx_fiasco_gate_wait_body(decoded->task, decoded->caller, &reply->first, &reply->second));
-	case ERX_FIASCO_CALL_GATE_CANCEL:
-		return (erx_fiasco_gate_cancel_body(decoded->task, decoded->caller, &reply->first));
-	case ERX_FIASCO_CALL_CAP_DUP:
-		return (erx_fiasco_cap_dup_body(decoded->task, ((const erx_fiasco_cap_request_t *)words)->cap.raw, &reply->first));
-	case ERX_FIASCO_CALL_CAP_CLOSE:
-		return (erx_fiasco_cap_close_body(decoded->task, ((const erx_fiasco_cap_request_t *)words)->cap.raw));
-	case ERX_FIASCO_CALL_CAP_PASS:
-		return (erx_fiasco_cap_pass_body(&caller, words));
-	case ERX_FIASCO_CALL_OBJECT_DESTROY:
-		return (erx_fiasco_object_destroy_body(decoded->task, ((const erx_fiasco_cap_request_t *)words)->cap.raw));
-	case ERX_FIASCO_CALL_MEM_CHILD:
-		return (erx_fiasco_task_mem_child_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_MEM_SEAL:
-		return (erx_fiasco_task_mem_seal_body(decoded->task, ((const erx_fiasco_cap_request_t *)words)->cap.raw));
-	case ERX_FIASCO_CALL_BUDGET_CREATE: {
-		const erx_fiasco_budget_create_request_t *const create = (const void *)words;
-
-		return (erx_fiasco_budget_create_body(decoded->task, create->parent.raw, create->kind, create->guarantee, create->cap,
-		    &reply->first));
-	}
-	case ERX_FIASCO_CALL_BUDGET_RESIZE: {
-		const erx_fiasco_budget_resize_request_t *const resize = (const void *)words;
-
-		return (erx_fiasco_budget_resize_body(decoded->task, resize->budget.raw, resize->guarantee, resize->cap));
-	}
-	case ERX_FIASCO_CALL_IMAGE_SLICE:
-		return (erx_fiasco_slice_create_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_MEM_COPY:
-		return (erx_fiasco_mem_copy_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_MEM_SUPPLY:
-		return (erx_fiasco_mem_supply_body(decoded->task, words, &reply->first));
-	case ERX_FIASCO_CALL_RELEASE_ENTRY:
-		return (erx_fiasco_release_entry_body(decoded->task, words, reply));
-	case ERX_FIASCO_CALL_GROUP_CONFIGURE:
-		return (erx_fiasco_group_configure_body(decoded->task, words));
-	case ERX_FIASCO_CALL_IMAGE_MAP:
-		return (erx_fiasco_task_image_map_body(decoded->task, ((const erx_fiasco_image_map_request_t *)words)->space.raw,
-		    ((const erx_fiasco_image_map_request_t *)words)->image.raw, ((const erx_fiasco_image_map_request_t *)words)->entry,
-		    &reply->first));
-	case ERX_FIASCO_CALL_SPACE_STOP:
-		return (erx_fiasco_task_stop_body(decoded->task, ((const erx_fiasco_space_stop_request_t *)words)->space.raw,
-		    ((const erx_fiasco_space_stop_request_t *)words)->status));
-	case ERX_FIASCO_CALL_TASK_JOIN:
-		return (erx_fiasco_task_join_body(decoded->task, ((const erx_fiasco_task_join_request_t *)words)->task.raw,
-		    (int64_t *)(void *)&reply->first, &reply->second));
-	case ERX_FIASCO_CALL_MACHINE_END: {
-		const uint64_t how = ((const erx_fiasco_machine_end_request_t *)words)->how;
-
-		/* The root's alone, as only the root resource carries POWER on erXos's kernel. */
-		if (decoded->task != ERX_FIASCO_TASK_ROOT)
-			return (ERX_ENOTSUP);
-		if (how != ERX_END_OFF && how != ERX_END_RESET)
-			return (ERX_EINVAL);
-		erx_fiasco_end(how == ERX_END_OFF ? ERX_FIASCO_END_ASKED_OFF : ERX_FIASCO_END_ASKED_RESET, NULL);
-	}
-	default:
-		return (ERX_ENOTSUP);
-	}
 }
 
 /*
@@ -564,13 +377,11 @@ service_log_reply(const erx_log_copy_result_t *copied, erx_fiasco_reply_t *reply
 }
 
 /* Any reader of the root but the console: a copy from the caller's own cursor. */
-static int
-service_log_read(uint32_t task, const erx_fiasco_log_read_request_t *request, erx_fiasco_reply_t *reply)
+int
+erx_fiasco_log_read_body(const erx_fiasco_log_read_request_t *request, erx_fiasco_reply_t *reply)
 {
 	erx_log_copy_result_t copied;
 
-	if (task != ERX_FIASCO_TASK_ROOT)
-		return (ERX_ENOTSUP);
 	if (!service_log_window_valid(request->window, request->size))
 		return (ERX_EINVAL);
 	copied = erx_debug_log_read(request->cursor, (uint8_t *)(uintptr_t)request->window, (size_t)request->size);
@@ -613,13 +424,11 @@ service_log_kernel_lines(void)
  * ring, and logs what it hands over as kernel records ahead of the copy, so the same take
  * carries them (docs/design-fiasco.md, "The kernel's lines").
  */
-static int
-service_log_take(uint32_t task, const erx_fiasco_log_take_request_t *request, erx_fiasco_reply_t *reply)
+int
+erx_fiasco_log_take_body(const erx_fiasco_log_take_request_t *request, erx_fiasco_reply_t *reply)
 {
 	erx_log_copy_result_t copied;
 
-	if (task != ERX_FIASCO_TASK_ROOT)
-		return (ERX_ENOTSUP);
 	if (!service_log_window_valid(request->window, request->size))
 		return (ERX_EINVAL);
 	erx_debug_log_hand_to_console();
@@ -634,14 +443,12 @@ service_log_take(uint32_t task, const erx_fiasco_log_take_request_t *request, er
  * own tables and the kernel, never from a task's memory, and the report is written in
  * place, as erx_log_read's records are, so only the root may ask.
  */
-static int
-service_object_info(uint32_t task, const erx_fiasco_object_info_request_t *request)
+int
+erx_fiasco_object_info_body(uint32_t task, const erx_fiasco_object_info_request_t *request)
 {
 	erx_info_facts_t facts = { 0 };
 	uint32_t space = ERX_FIASCO_TASK_ROOT;
 
-	if (task != ERX_FIASCO_TASK_ROOT)
-		return (ERX_ENOTSUP);
 	if (request->topic > UINT32_MAX || request->window == 0 || request->size > UINT64_MAX - request->window)
 		return (ERX_EINVAL);
 	switch (request->topic) {
@@ -678,8 +485,8 @@ service_object_info(uint32_t task, const erx_fiasco_object_info_request_t *reque
  * and each line opens with their sequence number and the task's. A long line takes
  * several console writes, so another writer's bytes can fall between them.
  */
-static int
-service_debug_log(uint32_t task, const erx_fiasco_debug_log_request_t *request)
+int
+erx_fiasco_debug_log_body(uint32_t task, const erx_fiasco_debug_log_request_t *request)
 {
 	const erx_fiasco_thread_record_t *const record = erx_fiasco_task_record(task, (uint32_t)request->caller);
 	const uint64_t args[ERX_TRAP_ARG_COUNT] = { request->len };
@@ -699,8 +506,8 @@ service_debug_log(uint32_t task, const erx_fiasco_debug_log_request_t *request)
  * caller's public UTCB, and this copy loads each word once. A program that wants a
  * labelled, escaped record calls erx_debug_log instead.
  */
-static int
-service_task_write(uint32_t task, const erx_fiasco_task_write_request_t *request)
+int
+erx_fiasco_task_write_body(uint32_t task, const erx_fiasco_task_write_request_t *request)
 {
 	const erx_fiasco_thread_record_t *const record = erx_fiasco_task_record(task, (uint32_t)request->caller);
 	char text[ERX_UTCB_BYTES_MAX];
@@ -754,8 +561,8 @@ erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed,
  * handle: a second create there is ERX_ENOTSUP. The thread joins the group the request
  * names, whose home its task becomes (group.c).
  */
-static int
-service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t *request, erx_fiasco_reply_t *reply)
+int
+erx_fiasco_thread_create_body(uint32_t caller, const erx_fiasco_thread_create_request_t *request, erx_fiasco_reply_t *reply)
 {
 	erx_fiasco_thread_record_t *record;
 	const erx_fiasco_thread_record_t *from;
@@ -834,8 +641,8 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
  * trampoline, whose address its stub sends; a task's first thread starts at the pc of
  * the starting registers its creator wrote, as on erXos's kernel.
  */
-static int
-service_thread_start(uint32_t caller, const erx_fiasco_thread_start_request_t *request)
+int
+erx_fiasco_thread_start_body(uint32_t caller, const erx_fiasco_thread_start_request_t *request)
 {
 	const erx_fiasco_thread_record_t *record;
 	uint32_t index, task;
@@ -916,8 +723,8 @@ service_cpus_online(void)
  * service_sched_param gives within the mask. A mask that names no CPU of the thread's domain's
  * set is ERX_EINVAL and changes nothing (docs/design-fiasco.md, "Scheduling").
  */
-static int
-service_thread_set_affinity(uint32_t caller, uint64_t thread, uint64_t mask)
+int
+erx_fiasco_thread_set_affinity_body(uint32_t caller, uint64_t thread, uint64_t mask)
 {
 	erx_fiasco_task_t *row;
 	l4_sched_param_t param;
@@ -944,8 +751,8 @@ service_thread_set_affinity(uint32_t caller, uint64_t thread, uint64_t mask)
 }
 
 /* The reaper's request: the thread has exited, and asked for this by its record; thread is its own-thread handle. */
-static int
-service_thread_reap(uint32_t caller, uint64_t thread)
+int
+erx_fiasco_thread_reap_body(uint32_t caller, uint64_t thread)
 {
 	uint32_t index;
 

@@ -38,12 +38,16 @@ launcher_path_equal(const uint8_t *path, size_t length, const char *wanted)
 	return (index == length && wanted[index] == '\0');
 }
 
-/* erx_space_create of a child of the root with no budget and no fault gate, marked as a test task. */
+/*
+ * erx_space_create of a child of the root, charged to the root's own budget, with no fault gate,
+ * marked as a test task: test_space_create, whose fault alone admits ERX_CAP_NULL.
+ */
 static int
 launcher_space_create(uint32_t flags, uint64_t *space)
 {
-	const erx_fiasco_space_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent.raw = ERX_CAP_SELF,
-	    .flags = flags, .cap_limit = LAUNCHER_CAP_LIMIT };
+	const erx_fiasco_space_create_request_t request = { .caller = erx_fiasco_thread_self()->index,
+	    .budget.raw = ERX_CAP_SELF, .parent.raw = ERX_CAP_SELF, .fault.raw = ERX_CAP_NULL, .flags = flags,
+	    .cap_limit = LAUNCHER_CAP_LIMIT };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_TEST_SPACE_CREATE, &request, sizeof(request), &reply);
 

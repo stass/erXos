@@ -209,7 +209,8 @@ const erx_pack_view_t	*erx_fiasco_task_archive(void);
 /*
  * The bodies. caller is the calling task; each result is the call table's. A create
  * with test_task is the launcher's test_space_create, and a domain create the domain library's
- * domain_space_create, which only the root may ask for.
+ * domain_space_create, both `caller root` on the wire, as task_join, mem_create_physical and
+ * mem_create_contiguous are: the dispatch has refused any other task.
  */
 int	erx_fiasco_task_create_body(uint32_t caller, const erx_fiasco_space_create_request_t *request, bool test_task,
 	    uint64_t *space);

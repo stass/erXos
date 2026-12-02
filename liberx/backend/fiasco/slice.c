@@ -60,7 +60,7 @@ erx_fiasco_slice_create_body(uint32_t caller, const erx_fiasco_image_slice_reque
 	slice_fill_t fill;
 	int status;
 
-	if (caller != ERX_FIASCO_TASK_ROOT || erx_fiasco_task_archive() == NULL)
+	if (erx_fiasco_task_archive() == NULL)
 		return (ERX_ENOTSUP);
 	status = slice_run(request, &fill);
 	/* An image entry's one slice is erx_image_map's, which no revoke of another may reach. */
