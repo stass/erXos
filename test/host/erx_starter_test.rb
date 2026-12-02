@@ -14,7 +14,9 @@ require_relative '../fixtures/manifest_context'
 # The start service's processes (docs/design-apps.md, "Verification and testing"):
 # test/erlang/erx_starter_tests.erl runs on stock's emulator (ERX_ERL and ERX_ERLC, which
 # make check supplies) over a stub domain service, against the sources as they are and
-# against each seeded fault below, where the named case must fail.
+# against each seeded fault below, where the named case must fail. Each seeded fault runs
+# only the case that holds the named one (guarding_case), so it waits out no other case's
+# timers.
 class ErxStarterTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APP = 'erlang/apps/erx_starter/src'
@@ -25,8 +27,9 @@ class ErxStarterTest < Minitest::Test
   # and erx_path, preloaded and so outside the applications, orders the mount's rights.
   # erXos's supervisor, whose restarts/1 the table reads a row's ends with, is loaded over
   # stock's (ErlangBuild.load_ours); it includes kernel's logger.hrl by its quoted name.
-  TESTS = %w[test/erlang/erx_ns_prim_stub.erl otp/erts/preloaded/src/erx_path.erl otp/lib/stdlib/src/supervisor.erl
-             test/erlang/erx_starter_tests.erl test/erlang/erx_starter_fs_tests.erl].freeze
+  SUITE = 'test/erlang/erx_starter_tests.erl'
+  TESTS = %W[test/erlang/erx_ns_prim_stub.erl otp/erts/preloaded/src/erx_path.erl otp/lib/stdlib/src/supervisor.erl
+             #{SUITE} test/erlang/erx_starter_fs_tests.erl].freeze
   INCLUDES = %w[otp/lib/kernel/include].freeze
 
   Fault = Data.define(:name, :file, :from, :to, :caught_by)
@@ -186,7 +189,7 @@ class ErxStarterTest < Minitest::Test
   end
 
   def test_the_apps_tree_cases_pass
-    output, status = eunit({}, mod: 'erx_starter_fs_tests')
+    output, status = eunit({}, spec: 'erx_starter_fs_tests')
     assert status.success?, output
   end
 
@@ -194,13 +197,28 @@ class ErxStarterTest < Minitest::Test
     define_method(:"test_seeded_fault_#{index}_is_caught") do
       original = File.read(File.join(ROOT, fault.file))
       assert_equal 1, original.scan(fault.from).size, "#{fault.name}: passage not found once"
-      output, status = eunit({ fault.file => original.sub(fault.from) { fault.to } })
+      output, status = eunit({ fault.file => original.sub(fault.from) { fault.to } },
+                             spec: ErlangBuild.eunit_spec(TESTS, self.class.guarding_case(fault.caught_by)))
       refute status.success?, "#{fault.name}: the tests passed\n#{output}"
       # EUnit's verbose report of one test: its name, then its verdict before the next
       # test's name.
       assert_match(/#{Regexp.escape(fault.caught_by)}.*?\.\.\.(?:(?!erx_starter_tests: ).)*?\*(?:failed|timed out)\*/m,
                    output, fault.name)
     end
+  end
+
+  # The case of SUITE that holds the case caught_by names, for ErlangBuild.eunit_spec: its
+  # own test function caught_by_test, or else the generator whose list holds fun caught_by/1,
+  # the top-level function that reference lies in.
+  def self.guarding_case(caught_by)
+    lines = File.readlines(File.join(ROOT, SUITE))
+    return "#{caught_by}_test" if lines.any? { |line| line.start_with?("#{caught_by}_test()") }
+
+    reference = lines.index { |line| line.include?("fun #{caught_by}/") } ||
+                raise(ErlangBuild::Error, "#{caught_by} is neither a test nor a case of a generator in #{SUITE}")
+    head = lines[0..reference].reverse_each.find { |line| line.match?(/\A\w+\(/) } ||
+           raise(ErlangBuild::Error, "fun #{caught_by}/ lies in no function of #{SUITE}")
+    head[/\A\w+/]
   end
 
   # The apps QEMU suite's manifest (Erx::Apps.manifest, its kept boot) with SCREEN,
@@ -226,15 +244,15 @@ class ErxStarterTest < Minitest::Test
   private
 
   # Compiles the applications and the suites, each source of replaced by its text there,
-  # and runs the suite mod.
-  def eunit(replaced, mod: 'erx_starter_tests')
+  # and runs spec, eunit:test/2's tests (a module, or ErlangBuild.eunit_spec's one case).
+  def eunit(replaced, spec: 'erx_starter_tests')
     Dir.mktmpdir('erx-starter-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced, includes: INCLUDES)
       manifest = File.join(work, 'manifest.bin')
       File.binwrite(manifest, self.class.packed_manifest)
       ErlangBuild.capture_eunit({ 'ERX_STARTER_MANIFEST' => manifest },
                                 'gtimeout', '-k', '10', '180', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
-                                ErlangBuild.eunit_eval(mod, before: ErlangBuild.load_ours('supervisor')),
+                                ErlangBuild.eunit_eval(spec, before: ErlangBuild.load_ours('supervisor')),
                                 chdir: work, stdin_data: '')
     end
   end
