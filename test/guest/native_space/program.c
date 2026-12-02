@@ -577,8 +577,7 @@ child_running(void)
  * Starts the ringer (MODE_RINGER), a second program of the session: a space below this
  * task's own, charged to this task's budget, reporting to gate, that runs index 0 of the
  * slice. The one handle it gets is a copy of the child's doorbell, passed with TRIGGER
- * alone, as the pass reports. The Fiasco backend records no rights per handle, so what refuses
- * the ringer's other calls on the doorbell is each call's group check, not the mask.
+ * alone, as the pass reports, so admission refuses the ringer's unbind of it, which takes BIND.
  */
 static int64_t
 ringer_start(uint64_t slice, uint64_t gate, uint64_t program_bell)
@@ -724,7 +723,7 @@ mode_maker(uint64_t argument)
  * side read-write and its peer side, the session's, read-only, finds the other group's
  * value in the peer side, makes a doorbell of its own from the
  * passed budget, which the other group, neither its home nor its own, refuses, and
- * may neither unbind nor move the session's doorbell out of the maker's group. Writes
+ * may neither unbind nor move the session's doorbell, which it holds without BIND. Writes
  * WRITER_PATTERN in its own side, and, once its executor took the program's doorbell under
  * CHANNEL_LABEL, rings the session's doorbell. Ends with PROGRAM_STATUS.
  */
@@ -745,8 +744,8 @@ mode_program(const uint64_t args[ERX_FIASCO_START_ARGS])
 	other = atomic_load_explicit(channel_word(SESSION_SIDE_ADDR, CHANNEL_OTHER_WORD), memory_order_acquire);
 	if (erx_irq_bind(own, other, BELL_LABEL) != ERX_ETYPE)
 		return (135);
-	if (erx_irq_bind(args[ERX_PROGRAM_ARG_DOORBELL], ERX_CAP_NULL, 0) != ERX_ETYPE ||
-	    erx_irq_bind(args[ERX_PROGRAM_ARG_DOORBELL], ERX_CAP_SELF, BELL_LABEL) != ERX_ETYPE)
+	if (erx_irq_bind(args[ERX_PROGRAM_ARG_DOORBELL], ERX_CAP_NULL, 0) != ERX_ERIGHTS ||
+	    erx_irq_bind(args[ERX_PROGRAM_ARG_DOORBELL], ERX_CAP_SELF, BELL_LABEL) != ERX_ERIGHTS)
 		return (136);
 	atomic_store_explicit(channel_word(PROGRAM_SIDE_ADDR, 0), WRITER_PATTERN, memory_order_release);
 	step = bell_run(ERX_CAP_NULL << BELL_SHIFT | args[ERX_PROGRAM_ARG_DOORBELL] << BACK_SHIFT, CHANNEL_LABEL);
@@ -755,14 +754,14 @@ mode_program(const uint64_t args[ERX_FIASCO_START_ARGS])
 
 /*
  * The ringer MODE_MAKER starts beside its child, holding the child's doorbell, which the
- * maker bound into the child's group: it may not unbind it from a group it neither
- * created nor is the home of, and its ring reaches the child's executor under
+ * maker bound into the child's group with TRIGGER alone: it may not unbind it, which
+ * takes BIND, and its ring reaches the child's executor under
  * CHANNEL_LABEL. Ends with 0.
  */
 static int64_t
 mode_ringer(uint64_t doorbell)
 {
-	if (erx_irq_bind(doorbell, ERX_CAP_NULL, 0) != ERX_ETYPE)
+	if (erx_irq_bind(doorbell, ERX_CAP_NULL, 0) != ERX_ERIGHTS)
 		return (140);
 	return (erx_irq_trigger(doorbell) == ERX_OK ? 0 : 141);
 }
