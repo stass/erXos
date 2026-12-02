@@ -17,6 +17,8 @@
 > survives the reset; domain crash dumps under `/proc`; the
 > Bluetooth domain's record at `/proc/bt`, with its counters and
 > bonds, whose connections are not yet collected;
+> the USB stack's tree at `/proc/devices/C/usb`, whose schema and
+> device checks are built and whose collector is not;
 > the host's tree mounted in the machine; the kernel's stop with every
 > CPU's state and its last trace records in the crash record, the
 > kernel's per-CPU trace rings read live, the hold, and `tools/erx debug` over
@@ -204,6 +206,21 @@ attribute a runtime may not report, a record the schema refuses), so
 each runtime attribute reads `{error, invalid}`; from an answer it
 takes, it drops every process of another domain that the answer names
 (`erlang/apps/erx/src/erx_inspect_worker.erl`).
+
+A device's path is the other place a domain may report outside its
+own processes. The schema has a built-in segment type, `device`, that
+names an entry of the device service's table as `/dev` names it, and a
+kind reported by `runtime` may sit below one: the USB stack's tree,
+its controller, ports, devices, functions and units, hangs at
+`/proc/devices/C/usb` for each xHCI controller `C`. The worker answers
+a path through a device only while the table holds that device, and
+`usb` below it only for a device of role `usb`; it reads the table
+once, only for such a path, and fails the query rather than answer as
+if the device were absent while the table cannot be read. It is meant
+to ask only the domain that holds the device, so holding a device is
+the right to report at its paths, never the right to read them: who
+reads is the kinds' visibility alone
+([design-usb.md](../design-usb.md#inspection)).
 
 The kernel call `erx_object_info` is made only for the machine, the
 CPUs, the system domain's threads, and a domain's group or budget; on

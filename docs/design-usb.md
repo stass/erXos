@@ -4497,8 +4497,9 @@ design gives each to the process that decides it:
 * **A BOT function's breaks within its window**, the history no
   success clears ([Recovery](#recovery)), kept by the BOT function.
 
-The runtime agent answers only `[domains, Self | _]` and its own
-processes' paths ([design-live.md](design-live.md#the-runtime-agent)).
+The runtime agent answers only `[domains, Self | _]`, its own
+processes' paths and, in a configured domain that serves one, its
+served path ([design-live.md](design-live.md#the-runtime-agent)).
 
 ### The construction: a device's paths belong to its holder
 
@@ -4523,7 +4524,8 @@ From that one rule:
   controller record's `domain` attribute, which the service side fills.
 * **AT1 is widened by one owner.** The generator accepts a kind
   reported by `runtime` at a path under a domain id, a process id or a
-  device, and refuses it anywhere else
+  device, or under a top-level path a configured domain serves, and
+  refuses it anywhere else
   ([design-app-trees.md](design-app-trees.md#invariants),
   [design-live.md](design-live.md#the-proc-tree), "What a runtime
   reports"). `[devices, Name, registers]`, which
@@ -5217,9 +5219,14 @@ then settles three rules this design records:
   QEMU's tablet and every absolute pointer would be lost.
 * **UAS**: FreeBSD has no UAS driver at the pin to translate, and the
   specification is T10's, not obtained.
-* **A tree of its own, `/proc/usb/C`**, every USB controller in one
-  directory as `usbconfig list` gives one list, with shorter paths: a
-  second machine-level index of controllers beside `[devices]`, whose
+* **A tree of its own, `/proc/usb/C`**, a top-level path the USB domain
+  serves (`served_by`, as the Bluetooth domain serves `/proc/bt`,
+  [design-live.md](design-live.md#the-proc-tree)), every USB controller
+  in one directory as `usbconfig list` gives one list, with shorter
+  paths: a second machine-level index of controllers beside
+  `[devices]`, which names the serving domain by configuration where
+  the device service's table already names each controller's holder,
+  and whose
   listing the device service's table already determines, and a
   controller's state split from its identity, holder, registers and
   trace. No reader named here needs that index, and
