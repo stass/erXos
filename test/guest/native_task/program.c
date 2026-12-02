@@ -15,6 +15,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <l4/sys/consts.h>
+#include <l4/sys/ipc.h>
+#include <l4/sys/task.h>
+#include <l4/sys/types.h>
+#include <l4/sys/utcb.h>
+
 #include "erx/abi.h"
 #include "liberx/backend/api.h"
 #include "liberx/backend/fiasco/cache.h"
@@ -600,6 +606,39 @@ mode_irq_refused(void)
 }
 
 /*
+ * A capability a task sends finds no receive window in the root's service. The task
+ * makes a doorbell, so the service's last kernel object create named the doorbell's
+ * slot in the root, and then calls the service with its own semaphore as a map item.
+ * The kernel refuses the item, since the service receives into no slot, and the
+ * doorbell still rings and goes: the root's slots hold only what the root put there.
+ * The status says the step that went wrong: 130 the create, 131 the item taken,
+ * 132 the ring, 133 the destroy.
+ */
+static int64_t
+mode_cap_sent(void)
+{
+	l4_utcb_t *const utcb = l4_utcb();
+	l4_msg_regs_t *const mr = l4_utcb_mr_u(utcb);
+	const l4_cap_idx_t semaphore = (l4_cap_idx_t)erx_fiasco_thread_semaphore_cap(erx_fiasco_thread_self()->index);
+	uint64_t bell;
+	l4_msgtag_t tag;
+
+	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &bell, NULL) != ERX_OK)
+		return (130);
+	mr->mr[0] = l4_map_obj_control(0, L4_MAP_ITEM_MAP);
+	mr->mr[1] = l4_obj_fpage(semaphore, 0, L4_CAP_FPAGE_RO).raw;
+	/* No receive buffers here either: an answer maps nothing into this task. */
+	l4_utcb_br_u(utcb)->bdr = 0;
+	l4_utcb_br_u(utcb)->br[0] = 0;
+	tag = l4_ipc_call((l4_cap_idx_t)erx_fiasco_service_gate(), utcb, l4_msgtag(0, 0, 1, 0), L4_IPC_NEVER);
+	if (!l4_msgtag_has_error(tag))
+		return (131);
+	if (erx_irq_trigger(bell) != ERX_OK)
+		return (132);
+	return (erx_object_destroy(bell) == ERX_OK ? 0 : 133);
+}
+
+/*
  * Only the root makes device memory, which the domain library then passes to a device's
  * holder, so each create from a task answers ERX_ENOTSUP: a physical object over fw_cfg's
  * registers, which nothing else in this machine maps (not the console UART, whose first
@@ -796,6 +835,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		erx_fiasco_sleep_forever();
 	case MODE_IRQ_REFUSED:
 		return (mode_irq_refused());
+	case MODE_CAP_SENT:
+		return (mode_cap_sent());
 	case MODE_DEVICE_REFUSED:
 		return (mode_device_refused());
 	case MODE_YIELD:
