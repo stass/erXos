@@ -1019,7 +1019,9 @@ design does not have, to be deleted so no side-by-side table can show it under s
   every inode it read until the volume or the test's process stops; the volume backend
   (`erx_f2fs_backend_volume.erl`) reads its listings in a process of its own, whose end releases them.
   The backend folds the writes of a short answer into one reply and does not check that a short answer
-  ends at the 64-block cap. The `file` backend is a further backend of the same interpreter.
+  ends at the 64-block cap. The `file` backend (`erx_f2fs_backend_posix.erl`) runs the corpus over
+  Linux's F2FS and `tmpfs` in the oracle guest; it reads no durable tree, so the guest checks the
+  replies and listings only, and its `remount` of a `tmpfs` only closes the handles.
 * [Medium] test, F2FS power-cut harness (`test/erlang/erx_f2fs_harness.erl`,
   [design-f2fs.md](design-f2fs.md#the-power-cut-harness)): the host slice runs the stale-block,
   namespace (C15-C17), freed-section and unlinked-room workloads and the format's cut, the host runs add the churn, and the table holds
@@ -1029,7 +1031,10 @@ design does not have, to be deleted so no side-by-side table can show it under s
   round, so no fixed workload places one between a truncate's steps, and a file of the 65 nodes a
   second step needs spans 265 MiB, which each state's listing would hash; concurrent `fsync`s;
   directory growth past several levels (the slice grows one past its first block); and Linux images
-  with chains, which come with replay. The churn (`erx_f2fs_harness_tests:churn/0`) overwrites 8-block
+  with chains, which come with replay. No cut state reaches the oracle guest yet: `fsck.f2fs` and
+  Linux's `ro,norecovery` and recovery mounts of each cut of the fixed workloads, and of a sample of
+  the generated ones ([design-f2fs.md](design-f2fs.md#the-power-cut-harness), stage 13 of M13), are
+  unbuilt, so only erXos's own mount checks the cut states. The churn (`erx_f2fs_harness_tests:churn/0`) overwrites 8-block
   pieces for three times the 2,048 blocks the small geometry offers, not twice as
   `erx_f2fs_clean_volume_tests:churned/1` does: a fresh volume has 14 free sections, about 7,168
   blocks, so twice fits beside the fill and checkpoints alone free enough sections, and the seed "the

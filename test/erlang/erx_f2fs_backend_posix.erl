@@ -58,7 +58,9 @@ than 0.
 -spec guest([string()]) -> no_return().
 guest([Kind, Mount, Scratch, Sbin, Input, Output]) ->
     {ok, Bytes} = file:read_file(Input),
-    Runs = binary_to_term(Bytes, [safe]),
+    %% The host's own input, from the batch disk it wrote: its atoms (the
+    %% profiles' and geometries' names) need not exist in this node yet.
+    Runs = binary_to_term(Bytes),
     persistent_term:put(?CONFIG, #{kind => list_to_existing_atom(Kind), mount => Mount,
                                    image => filename:join(Scratch, "image"), sbin => Sbin,
                                    sectors => maps:from_list([{maps:get(geometry, Cell), Sectors}

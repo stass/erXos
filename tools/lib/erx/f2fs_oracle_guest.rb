@@ -200,7 +200,7 @@ module Erx
                *images.map { |image, (offset, size)| "check #{image.name} #{offset} #{size}" },
                *probes.map { |probe| ['probe', probe.name, probe.mib, *probe.arguments].join(' ') },
                *churns.map { |churn| ['churn', churn.name, *churn_extent(extent, churn)].join(' ') },
-               *(erlang ? ["erlang #{erlang.first} #{erlang.last} #{erlang[1]}"] : []),
+               *(erlang ? [['erlang', *erlang].join(' ')] : []),
                *corpora.map { |corpus| "corpus #{corpus.name} #{corpus.kind} #{CORPUS_SECONDS - 10}" }, 'finish']
       text = "#{body}#{calls.join("\n")}\n"
       raise Error, 'f2fs oracle: the batch script outgrows its extent' if text.bytesize > SCRIPT_BYTES

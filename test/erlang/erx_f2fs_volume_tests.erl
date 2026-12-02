@@ -743,6 +743,10 @@ oracle_semantics([Directory | Kinds]) ->
 
 guest_traces(Directory, Kind, Count) ->
     {ok, Bytes} = file:read_file(filename:join(Directory, Kind ++ ".traces")),
+    %% The guest's bytes make no atom here: the modules that name every
+    %% atom a trace holds are loaded first, and a trace holding any other
+    %% (an errno this node never named) is refused.
+    {module, _} = code:ensure_loaded(erx_f2fs_backend_posix),
     Traces = binary_to_term(Bytes, [safe]),
     true = is_list(Traces) andalso length(Traces) =:= Count,
     Traces.
