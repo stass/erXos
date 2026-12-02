@@ -212,10 +212,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and the domain service stops a configured domain that has not reported ready within the
   machine's `boot_timeout_s`, 60 s on `raspi4b-development` (`abi/manifest.txt`
   `boot_timeout_default_s`). A Pi 4 first boot formatted a 60316 MiB data partition in 37.4 s
-  with the SD host's 8 KiB requests (A2 card, ready at about 54 s). The format's time grows
-  with the partition, since the NAT's first copy it zeroes does
-  ([design-f2fs.md](design-f2fs.md#formatting-a-volume)), so a large enough card passes the
-  timeout: the stop kills the format before its last write, so the partition stays fresh
+  with the SD host's 8 KiB requests (A2 card, ready at about 54 s). The format writes about
+  120 MiB on any card of 64 GB or more, since the NAT's room is capped
+  ([design-f2fs.md](design-f2fs.md#formatting-a-volume)), so its time follows the card's write
+  speed: a card below about 2.5 MB/s, or a slower boot before it, passes the timeout (the SD
+  host's 512 KiB requests likely widen the margin, untimed). Then the stop kills the format before its last write, so the partition stays fresh
   (`erx_f2fs_format` writes the first superblock last), and every restart formats again and is
   stopped again, so `/data` never comes up. design-startup.md removes the race (the data
   volume's holder mounts after the domain's start and sends its outcome to the mints, so the

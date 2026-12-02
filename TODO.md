@@ -92,7 +92,7 @@ goes to the document of the subsystem its component pointer names.
 * [Shell and programs](docs/todo-shell.md#bugs-by-subsystem): the command shell (rc), programs, the console line and the terminal.
   100 items (48 Medium, 52 Low).
 * [Sessions and SSH](docs/todo-session.md#bugs-by-subsystem): sessions, SSH, the vault and login.
-  71 items (1 High, 43 Medium, 27 Low).
+  72 items (1 High, 43 Medium, 28 Low).
 * [Apps and the start service](docs/todo-apps.md#bugs-by-subsystem): applications and packages, the demo apps.
   15 items (1 High, 8 Medium, 6 Low).
 * [Storage](docs/todo-storage.md#bugs-by-subsystem): storage: file systems, the storage domain, file clients, the object store, the image tree.
@@ -261,7 +261,7 @@ document's "residual risks accepted" paragraph.
 * [Shell and programs](docs/todo-shell.md#planned-features): the command shell (rc), programs, the console line and the terminal.
   16 items (4 Medium, 12 Low).
 * [Sessions and SSH](docs/todo-session.md#planned-features): sessions, SSH, the vault and login.
-  26 items (11 Medium, 15 Low).
+  39 items (11 Medium, 28 Low).
 * [Apps and the start service](docs/todo-apps.md#planned-features): applications and packages, the demo apps.
   17 items (1 High, 11 Medium, 5 Low).
 * [Storage](docs/todo-storage.md#planned-features): storage: file systems, the storage domain, file clients, the object store, the image tree.
