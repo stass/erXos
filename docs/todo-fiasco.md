@@ -165,7 +165,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] first release build on Fiasco, `fiasco/kernel`: Fiasco's map refuses a user mapping writable and executable at
   once, with a test whose seeded failure removes the check; an estimate of tens of lines, unverified
   ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)).
-* [High] 0.2 on Fiasco, `tools/lib/erx/fiasco_config.rb`: the release configuration as an exact allowlist, as
+* [High] first release build on Fiasco, `tools/lib/erx/fiasco_config.rb`: the release configuration as an exact allowlist, as
   the development one is (the hold off; the fixed-priority scheduler, `EXPLICIT_REPLY_CAPS` and `IOMMU`
   kept; `PAGEFAULT_TRAMPOLINE`, `ALIEN`, `IRQ_DIRECT_INJECT` and every other option without a
   consumer off), and its check, which fails an option off the list and a release build with the hold on;

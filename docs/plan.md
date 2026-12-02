@@ -1797,12 +1797,15 @@ devices are virtio-pci functions whose interrupts are MSIs.
   and of each milestone 0.2 takes, passes.
 * M13's exit criteria on QEMU hold in its 0.2 form, without the cases
   of `fsync` records, and its installation has its tests on the Pi 4;
-  M13's exit criteria with M12 are the first release build's. A volume whose walk finds
+  M13's exit criteria with M12 are the first release build's. In 0.2
+  a volume whose walk finds
   a roll-forward chain, which only another writer leaves, is refused at
   mount with a diagnostic naming the chain, read-only mounts included,
   and never mounted without it: a Linux image of the oracle guest left
   with a chain is refused, and the refusal left out, so that the volume
-  mounts at its checkpoint, fails that test. A home grant reaches only
+  mounts at its checkpoint, fails that test. Replaying chains (F2-R2 of
+  [design-f2fs.md](design-f2fs.md)) and erXos's `fsync` records are stage
+  17, which follows 0.2. A home grant reaches only
   its user's home; a home rooted at the volume's root fails that test.
 * SSH's stages 2 and 3 pass the tests of
   [design-ssh.md](design-ssh.md#verification) on QEMU and over the

@@ -973,7 +973,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the NAT, a NAT entry in a data segment, an inode footer at another nid, an offset past the
   double indirect tree) have no case of their own beyond the shifted summary.
 * [High] storage, F2FS's read-write volume beyond its first operations: erx_f2fs_volume mounts
-  read-write, writes the mount checkpoint, checkpoints at each fsync, at unmount and every 30 s while anything is dirty, writes anywhere
+  read-write, writes the mount checkpoint, checkpoints at each fsync, at unmount and every 5 s while anything is dirty, writes anywhere
   in a file, truncates and raises sizes, keeps holds and orphans, and creates regular files and
   directories, unlinks, removes directories, renames and sets attributes, appends through a handle
   opened with O_APPEND, makes symlinks and hard links, each change adopted through the room rule, and
