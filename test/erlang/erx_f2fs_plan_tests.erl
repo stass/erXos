@@ -766,8 +766,8 @@ nat_scan_fills_the_pool_between_runs_test_() ->
              Medium1 = written(Medium0, Plan),
              Per = ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK,
              Free = [Index * Per + 10 || Index <- [0, 40, 80]],
-             ?assertMatch({{ok, {_, _}}, _}, scanned_write(Partition, nat_free(Partition, Medium1, Free), Ino)),
-             {Refused, Scanned} = scanned_write(Partition, nat_free(Partition, Medium1, lists:droplast(Free)), Ino),
+             ?assertMatch({{ok, {_, _}}, _}, scanned_write(Partition, erx_f2fs_cached:nat_free(Partition, Medium1, Free), Ino)),
+             {Refused, Scanned} = scanned_write(Partition, erx_f2fs_cached:nat_free(Partition, Medium1, lists:droplast(Free)), Ino),
              ?assertEqual({error, {refused, enospc}}, Refused),
              ?assertEqual(2, erx_f2fs_core:free_nids(Scanned))
      end}.
@@ -797,9 +797,22 @@ nat_scan_of_the_last_block_test_() ->
              {ok, #{superblock := Super}} = mount(Fresh),
              Last = erx_f2fs_codec:nat_capacity(Super) - 1,
              ?assert(erx_f2fs_codec:valid_nid(Super, Last)),
-             ?assertMatch({{ok, {{made, Last, _}, _, _}}, _}, scanned_create(Partition, nat_free(Partition, Medium, [Last]))),
-             ?assertMatch({{error, {refused, enospc}}, _}, scanned_create(Partition, nat_free(Partition, Medium, [])))
+             ?assertMatch({{ok, {{made, Last, _}, _, _}}, _}, scanned_create(Partition, erx_f2fs_cached:nat_free(Partition, Medium, [Last]))),
+             ?assertMatch({{error, {refused, enospc}}, _}, scanned_create(Partition, erx_f2fs_cached:nat_free(Partition, Medium, [])))
      end}.
+
+%% A mount's life is spent at the checkpoint 2^32 versions above the
+%% mounted one, and not at the one below it (docs/design-f2fs.md,
+%% "Inodes"): from there on a new inode's generation, the low 32 bits of
+%% its epoch's version, could repeat one an earlier epoch gave at its nid.
+a_mounts_life_is_spent_at_2_to_the_32_epochs_test() ->
+    {_Partition, Medium} = Fresh = fresh(),
+    {ok, #{checkpoint := #{checkpoint_ver := Mounted} = Header} = Volume} = mount(Fresh),
+    State = state(Volume, Medium),
+    Pack = maps:get(pack, erx_f2fs_core:view(State)),
+    At = fun(Version) -> erx_f2fs_core:committed(State, Header#{checkpoint_ver := Version}, Pack) end,
+    ?assertEqual(false, erx_f2fs_core:spent(At(Mounted + (1 bsl 32) - 1), 0)),
+    ?assertEqual(epochs, erx_f2fs_core:spent(At(Mounted + (1 bsl 32)), 0)).
 
 create() -> {create, ?ERX_F2FS_ROOT_INO, <<"f">>, regular, 8#644}.
 
@@ -829,27 +842,6 @@ scanned_create(Partition, Medium) ->
 %% Whether Address lies in the NAT's area of Mounted, either copy.
 nat_block(#{superblock := #{nat_blkaddr := Nat, segment_count_nat := Segments}}, Address) ->
     Address >= Nat andalso Address < Nat + Segments * ?SEG.
-
-%% Medium with every nid its NAT leaves free taken but Free's.
-nat_free(Partition, Medium, Free) ->
-    {ok, #{superblock := Super, checkpoint := Header}} = mount({Partition, Medium}),
-    Per = ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK,
-    Blocks = (erx_f2fs_codec:nat_capacity(Super) + Per - 1) div Per,
-    ?assert(Blocks > 80),
-    Taken = fun(Nid, #{block_addr := ?ERX_F2FS_NULL_ADDR} = Entry) ->
-                    case lists:member(Nid, Free) of
-                        true -> Entry;
-                        false -> Entry#{ino := Nid, block_addr := 1}
-                    end;
-               (_Nid, Entry) -> Entry
-            end,
-    lists:foldl(fun(Index, M) ->
-                        Address = erx_f2fs_codec:current_block(nat, Super, Header, Index),
-                        {ok, Entries} = erx_f2fs_codec:nat_block(maps:get(Address, M, <<0:(?BLOCK * 8)>>)),
-                        Bytes = << <<(erx_abi_packed:encode(erx_f2fs_nat_entry, Taken(Nid, Entry)))/binary>>
-                                   || {Nid, Entry} <- lists:enumerate(Index * Per, Entries) >>,
-                        M#{Address => <<Bytes/binary, 0:((?BLOCK - byte_size(Bytes)) * 8)>>}
-                end, Medium, lists:seq(0, Blocks - 1)).
 
 %% The three-node write of file Ino on Medium through one cache, its runs
 %% that answer counted and bounded at four, and every block read at most once.

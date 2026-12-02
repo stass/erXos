@@ -104,7 +104,11 @@ class ErxF2fsPlanTest < Minitest::Test
     Seed.new(fault: 'UMOUNT set on an ordinary checkpoint', file: PLAN,
              anchor: '                               ordinary -> 0;',
              replacement: '                               ordinary -> ?ERX_F2FS_CP_UMOUNT;',
-             case_name: 'an_unmount_checkpoint_carries_umount_and_the_node_summaries_test_')
+             case_name: 'an_unmount_checkpoint_carries_umount_and_the_node_summaries_test_'),
+    Seed.new(fault: "the bound of 2^32 epochs a mount admits removed", file: CORE,
+             anchor: '  when (Version - Mounted) band (1 bsl 64 - 1) >= 1 bsl 32 ->',
+             replacement: '  when (Version - Mounted) band (1 bsl 64 - 1) >= 1 bsl 64 ->',
+             case_name: 'a_mounts_life_is_spent_at_2_to_the_32_epochs_test')
   ].freeze
 
   def test_eunit_cases_pass

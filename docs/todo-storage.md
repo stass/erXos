@@ -983,11 +983,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   directories, unlinks, removes directories, renames and sets attributes, appends through a handle
   opened with O_APPEND, makes symlinks and hard links, each change adopted through the room rule, and
   converts a Linux inline file or directory to blocks at its first change
-  ([design-f2fs.md](design-f2fs.md#directories)).
-  The freed generations are not admitted against their share, and the bound of 2^32 epochs a mount
-  admits is not kept ([design-f2fs.md](design-f2fs.md#inodes)). A step that finds the NAT out of
-  free nids answers `enospc` even when freed nids wait for the next commit, rather than
-  checkpointing and running again ([design-f2fs.md](design-f2fs.md#the-volume-state)).
+  ([design-f2fs.md](design-f2fs.md#directories)); a step short of nids checkpoints for the nids
+  freed since the last commit, and the freed generations' share and the bound of 2^32 epochs end
+  the volume after a commit ([design-f2fs.md](design-f2fs.md#the-volume-state)).
   An orphan whose freeing fails a check or a read
   stays one for the mount, logged, and the next read-write mount frees it again and refuses the
   volume (`eintegrity`) when that freeing fails too, a failed read included, which the
@@ -998,6 +996,20 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   step bounds the nodes it frees but not the summary blocks of the segments their blocks lie in,
   which it reads ([design-f2fs.md](design-f2fs.md#one-process-owns-a-volume)). The walk does not apply the
   inode-checksum rule, which only replay needs.
+* [High] security, F2FS checkpoint versions near 2^64 (erx_f2fs_plan, erx_f2fs_codec): the plan
+  writes `checkpoint_ver` as the committed version plus one without wrapping it modulo 2^64, as
+  [F 22] and the mount's `later/2` do, so an image whose version is 2^64 - k ends the volume
+  process with a `function_clause` in the generated encoder at its k-th read-write commit, the
+  mount checkpoint for k = 1, and the restart meets it again. Fix by wrapping in the plan, with a
+  read-write mount at version 2^64 - 1 as the regression test; `erx_f2fs_core:spent/2` already
+  counts epochs modulo 2^64 ([design-f2fs.md](design-f2fs.md#checkpoints)).
+* [Medium] storage, F2FS's end of a mount's life (erx_f2fs_volume:lived/2): the ordinary commit
+  that spends it answers eio to the fsync or durability checkpoint that asked for it, though the
+  commit is on the medium, and a mount whose orphans pass `f2fs_freed_generations_max` refuses
+  with eio once after freeing them; and an unlink of more than 65,536 files in one mount, with no
+  creates to take their nids, ends the data volume at the next checkpoint. Either a reply before
+  the end, or a freed generation kept only where the epoch's own generation could meet it, would
+  narrow both ([design-f2fs.md](design-f2fs.md#the-volume-state)).
 * [Medium] security, F2FS admits any node of its own volume (erx_f2fs_request, erx_f2fs_core):
   a node is its nid and generation, so a stale node never reaches the next file at its nid, but
   the generation is predictable and the volume admits a node no grant holds: a grant that

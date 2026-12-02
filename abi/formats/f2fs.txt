@@ -398,6 +398,11 @@ limit f2fs_name_slot_size u32 8
 # most files whose versions a read-write volume keeps apart from its
 # mount's value (docs/design-f2fs.md, "Nodes and identity").
 limit f2fs_versions_max u32 1024
+# erXos's own bound, not on the medium: the most freed generations a
+# read-write volume keeps, one per free nid whose inode it freed, about 30
+# bytes each, 2 MiB at the bound; the commit past it ends the volume
+# (docs/design-f2fs.md, "The volume state").
+limit f2fs_freed_generations_max u32 65536
 # erXos's own bound, not on the medium: the period of a read-write volume's
 # checkpoint timer, so a change no fsync commits is durable within about
 # this long of being made, as ZFS's transaction groups and ext4's journal

@@ -145,20 +145,23 @@ for a failure of the volume's start outside that verdict: eintegrity for
 orphans whose freeing or a mount checkpoint whose plan fails a check, enospc
 for a mount checkpoint that finds no room, eio for a block read, write or
 flush that failed, a window whose info fails, a file version counter that is
-exhausted or a rule of erXos's own writer that a step broke, and einval for
+exhausted, a mount checkpoint that spent the mount's life (lived/2) or a
+rule of erXos's own writer that a step broke, and einval for
 a window whose requests cannot carry a block. Only {refused, eintegrity}
 says that the medium holds no volume erXos can read; a later eintegrity
 comes from work over state erXos's own writer may have changed. Mode,
 read_only unless given, asks for a read-write mount; period, in
 milliseconds, is its checkpoint timer's, f2fs_checkpoint_period_ms unless
-given.
+given; generations, the most freed generations its mount keeps
+(erx_f2fs_core:spent/2), f2fs_freed_generations_max unless given.
 """.
 -spec start_link(pid(), #{allowance := non_neg_integer(), mode => read_only | read_write,
-                          period => pos_integer()}) ->
+                          period => pos_integer(), generations => non_neg_integer()}) ->
           {ok, pid()} | {error, {refused, atom()} | atom()}.
 start_link(Window, #{allowance := Allowance} = Options) when is_pid(Window) ->
     gen_server:start_link(?MODULE, {Window, Allowance, maps:get(mode, Options, read_only),
-                                    maps:get(period, Options, ?ERX_F2FS_CHECKPOINT_PERIOD_MS)}, []).
+                                    maps:get(period, Options, ?ERX_F2FS_CHECKPOINT_PERIOD_MS),
+                                  maps:get(generations, Options, ?ERX_F2FS_FREED_GENERATIONS_MAX)}, []).
 
 -doc """
 Checkpoints Volume, the durability facet's call (docs/design-f2fs.md, "The
@@ -189,16 +192,16 @@ call(Volume, Request) ->
 %%% The mount
 
 -doc false.
--spec init({pid(), non_neg_integer(), read_only | read_write, pos_integer()}) ->
+-spec init({pid(), non_neg_integer(), read_only | read_write, pos_integer(), non_neg_integer()}) ->
           {ok, map()} | {error, {refused, atom()} | atom()}.
-init({Window, Allowance, Mode, Period}) ->
+init({Window, Allowance, Mode, Period, Generations}) ->
     case erx_blk_window:info(Window) of
         {ok, #{sectors := Sectors, max_sectors := MaxSectors, role := Role}}
           when is_integer(MaxSectors), MaxSectors >= ?SECTORS_PER_BLOCK ->
             %% The window's end ends the volume (handle_info/2).
             _ = monitor(process, Window),
             Effects = #{window => Window, max_blocks => MaxSectors div ?SECTORS_PER_BLOCK,
-                        monitors => #{}, stuck => #{}, period => Period},
+                        monitors => #{}, stuck => #{}, period => Period, generations => Generations},
             Partition = Sectors div ?SECTORS_PER_BLOCK,
             Mount = fun(Blocks) -> erx_f2fs_mount:mount(Partition, Allowance, Blocks) end,
             case rooted(Mount, Effects) of
@@ -718,6 +721,10 @@ frozen(#{core := _} = State) ->
 %% state that leaves is adopted once the write's blocks are written, if it
 %% is a step the room rule admits (erx_f2fs_core:room/2); else it is
 %% tried again after each round of foreground cleaning (made_room/3). A
+%% step short of nids while nids freed since the checkpoint wait for the
+%% next commit (erx_f2fs_core:scan/2) is tried again after a checkpoint,
+%% which returns them to the pool and leaves none waiting, so its second
+%% shortage answers enospc (docs/design-f2fs.md, "The volume state"). A
 %% step past the space the volume offers answers enospc at once, as
 %% cleaning frees none of it. Nothing is written or adopted before the
 %% step is admitted.
@@ -728,8 +735,9 @@ frozen(#{core := _} = State) ->
 %% request takes, no tick waits for its answer. The tick's message, left in
 %% the mailbox, is a stray once the state names the next tick. A state with
 %% no tick, a read-only volume's or a mount's before its checkpoint, has
-%% none due. Only made_room/3's tries after a round enter attempted/3
-%% directly.
+%% none due. Only made_room/3's tries after a round, and attempted/3's own
+%% try after the checkpoint a step short of nids asked for, enter
+%% attempted/3 directly.
 stored(Attempt, #{tick := Tick} = State) ->
     case erlang:read_timer(Tick) of
         false ->
@@ -761,6 +769,11 @@ attempted(Attempt, State, Rounds) ->
             end;
         {no_room, State1} ->
             made_room(Attempt, State1, Rounds);
+        {checkpoint, State1} ->
+            case commit(State1, ordinary) of
+                {ok, Committed} -> attempted(Attempt, Committed, Rounds);
+                {error, _} -> {ended, {error, eio}, State1}
+            end;
         Refused ->
             Refused
     end.
@@ -864,6 +877,7 @@ tried({write, Ino, Placed, Size, Reply}, #{core := Core} = State) ->
     case Answer of
         {ok, {Addresses, {Files, Written}}} -> {ok, Written, lists:zip(Addresses, Bytes), Files, Reply, Kept};
         no_room -> {no_room, Kept};
+        checkpoint -> {checkpoint, Kept};
         {unread, _Runs} -> {{error, eio}, Kept};
         {error, Failure} -> {{error, failed("setting a write's slots", Failure)}, Kept}
     end.
@@ -879,6 +893,7 @@ applied(Change, #{core := Core} = State) ->
     Kept = State#{core := Scanned},
     case Answer of
         {ok, {Made, Files, Changed}} -> {ok, Changed, [], Files, Made, Kept};
+        checkpoint -> {checkpoint, Kept};
         {unread, _Runs} -> {{error, eio}, Kept};
         {error, Failure} -> {{error, failed("a change", Failure)}, Kept}
     end.
@@ -905,8 +920,8 @@ written_and_adopted(Core, Writes, Reply, State) ->
 %% The checkpoint of Kind of State's core (erx_f2fs_plan:kind()): the plan,
 %% each phase written and then flushed, and the committed state adopted
 %% after the last flush: {ok, State}, or {error, Reason}, eio for a block
-%% read, write or flush that failed, else the errno of the plan's failure
-%% (errno/1).
+%% read, write or flush that failed or for a commit that spent the mount's
+%% life (lived/2), else the errno of the plan's failure (errno/1).
 commit(#{core := Core} = State, Kind) ->
     case stepped(fun(Given) -> planned(Core, Kind, Given) end, State) of
         {ok, Plan, Committed} ->
@@ -914,13 +929,30 @@ commit(#{core := Core} = State, Kind) ->
             case lists:foldl(fun(Phase, {ok, S}) -> flushed(written(Phase, Kinds, S));
                                 (_Phase, Failed) -> Failed
                              end, {ok, State}, Plan) of
-                {ok, State2} -> {ok, State2#{core := Committed}};
+                {ok, State2} -> lived(Kind, State2#{core := Committed});
                 Failed -> Failed
             end;
         {unread, _Runs} ->
             {error, eio};
         {error, Failure} ->
             {error, failed("a checkpoint's plan", Failure)}
+    end.
+
+%% {ok, State} for a committed State whose mount's life goes on, else eio
+%% (erx_f2fs_core:spent/2): the volume ends after that ordinary commit, as
+%% a failed write ends it, and the storage domain's restart begins a new
+%% life (docs/design-f2fs.md, "The volume state" and "Inodes"). An
+%% unmount or freezing commit leaves the volume read-only, making no inode,
+%% so its life ends there anyway.
+lived(Kind, State) when Kind =/= ordinary ->
+    {ok, State};
+lived(ordinary, #{core := Core, generations := Share} = State) ->
+    case erx_f2fs_core:spent(Core, Share) of
+        false ->
+            {ok, State};
+        Spent ->
+            logger:notice("f2fs: the mount's ~s are spent; the volume ends after this checkpoint", [Spent]),
+            {error, eio}
     end.
 
 -ifdef(TEST).

@@ -16,9 +16,10 @@ names a block the cache holds, and a loop answers within the bound of
 needs its test gives, its own step's worst case.
 """.
 
--export([cache/1, answered/4, over/4, pooled/4, pooled/5, mounted/3]).
+-export([cache/1, answered/4, over/4, pooled/4, pooled/5, mounted/3, nat_free/3]).
 
 -include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_abi.hrl").
 
 -define(BLOCK, 4096).
 %% A share no test's blocks pass, so no trim evicts what a step was given.
@@ -74,6 +75,27 @@ mounted(Mount, Medium, Rounds) ->
             answered(Unrooted, fun(Cache) -> erx_f2fs_mount:root(Unrooted, Cache) end, Medium, Rounds);
         Other -> Other
     end.
+
+-doc "Medium, of a volume of Partition blocks, with every nid its NAT leaves free taken but Free's.".
+nat_free(Partition, Medium, Free) ->
+    Mount = fun(Blocks) -> erx_f2fs_mount:mount(Partition, ?SHARE, Blocks) end,
+    {ok, #{superblock := Super, checkpoint := Header}} = mounted(Mount, Medium, ?MOUNT_ROUNDS),
+    Per = ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK,
+    Blocks = (erx_f2fs_codec:nat_capacity(Super) + Per - 1) div Per,
+    Taken = fun(Nid, #{block_addr := ?ERX_F2FS_NULL_ADDR} = Entry) ->
+                    case lists:member(Nid, Free) of
+                        true -> Entry;
+                        false -> Entry#{ino := Nid, block_addr := 1}
+                    end;
+               (_Nid, Entry) -> Entry
+            end,
+    lists:foldl(fun(Index, M) ->
+                        Address = erx_f2fs_codec:current_block(nat, Super, Header, Index),
+                        {ok, Entries} = erx_f2fs_codec:nat_block(maps:get(Address, M, <<0:(?BLOCK * 8)>>)),
+                        Bytes = << <<(erx_abi_packed:encode(erx_f2fs_nat_entry, Taken(Nid, Entry)))/binary>>
+                                   || {Nid, Entry} <- lists:enumerate(Index * Per, Entries) >>,
+                        M#{Address => <<Bytes/binary, 0:((?BLOCK - byte_size(Bytes)) * 8)>>}
+                end, Medium, lists:seq(0, Blocks - 1)).
 
 mapped(Mount, Given, Medium, Rounds) ->
     case Mount(Given) of

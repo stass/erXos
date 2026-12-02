@@ -681,8 +681,13 @@ The state is one record that `erx_f2fs_core` alone constructs:
   the step can need, or the scan has reached the NAT's end, and then
   runs the step again. The step takes more nids on every run than
   on the one before, and a step makes a bounded number of nodes, so it
-  runs again a bounded number of times; it answers `enospc` only when the
-  pool is short and the scan has reached the NAT's end.
+  runs again a bounded number of times. A scan at the NAT's end while
+  nids freed since the checkpoint wait for the next commit answers
+  `checkpoint`: the volume checkpoints, whose commit returns them to the
+  pool, and runs the step again. The commit leaves no nid waiting, so the
+  step runs again after a checkpoint at most once, and it answers
+  `enospc` only when the pool is short, the scan has reached the NAT's
+  end and no freed nid waits.
   Each scan step keeps its progress, the cursor and the pool, in the
   state when it answers, and the cache trims after it, so a scan past
   many full blocks holds at most one run of the NAT at a time, reads
@@ -732,7 +737,9 @@ would pass the charge does. The freed generations and the files' versions are th
 checkpoint does not empty. The freed generations are admitted entry by entry, and when
 they would pass their own share the volume ends after its next commit,
 as at the bound of 2^32 epochs ([Inodes](#inodes)), and the restart
-begins a new life without them; the files' versions are kept for at most
+begins a new life without them. Their share is
+`f2fs_freed_generations_max` entries; an entry past it is kept until that
+commit, so no inode before it repeats a generation. The files' versions are kept for at most
 `f2fs_versions_max` files ([Nodes and identity](#the-interface)).
 
 **Every fact is decoded once.** The metadata cache keeps each metadata
@@ -3176,6 +3183,7 @@ inputs, each paired with the seeded fault it must catch:
 | a phase's runs cover exactly its blocks, each run contiguous, at most `max_sectors` and within one phase | two blocks one block apart merged into a run |
 | a workload that crosses many data segments with few dirty nodes, and an unlink of a large file, each take a checkpoint when the epoch's dirty state reaches its share | the unpublished summaries left out of the count |
 | freed generations past their share end the volume after its next commit | the share check removed |
+| a create on a volume whose only free nid was freed since the checkpoint checkpoints and takes it | the step answering `enospc` while freed nids wait |
 
 The oracle guest settles what the facts records leave open about
 sections and logs, and its first check of the checkpoint writer, run

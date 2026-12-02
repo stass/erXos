@@ -275,7 +275,16 @@ class ErxF2fsVolumeTest < Minitest::Test
              source: GRANT,
              anchor: 'Changes = erx_fs:setattr_changes(Attr),',
              replacement: 'Changes = Attr,',
-             caught_by: 'a_grant_sets_modes_times_and_sizes_test')
+             caught_by: 'a_grant_sets_modes_times_and_sizes_test'),
+    Seed.new(fault: 'a step short of nids answering enospc while freed nids wait for the commit',
+             source: CORE,
+             anchor: '        false -> checkpoint;',
+             replacement: '        false -> {error, {refused, enospc}};',
+             caught_by: 'a_create_short_of_nids_takes_a_freed_one_after_a_checkpoint_test'),
+    Seed.new(fault: 'the freed generations admitted past their share', source: CORE,
+             anchor: "spent(\#state{freed = Freed}, Share) when map_size(Freed) > Share ->\n    generations;\n",
+             replacement: '',
+             caught_by: 'freed_generations_past_their_share_end_the_volume_after_a_commit_test')
   ].freeze
 
   def test_eunit_cases_pass

@@ -929,13 +929,15 @@ start_on(Medium, Mode) ->
     {Volume, Device}.
 
 %% A volume over Medium in Mode whose device starts answering as failing
-%% says (recorder/2), none unless given; or the start's error.
+%% says (recorder/2), none unless given, and with the share of freed
+%% generations generations gives, the volume's own unless given; or the
+%% start's error.
 start_on(Medium, Mode, Options) ->
     ok = erx_fs_version:init(),
     Device = recorder(Medium, maps:get(failing, Options, none)),
     case erx_f2fs_volume:start_link(window_on(Medium, Device),
-                                    #{allowance => ?ALLOWANCE, mode => Mode,
-                                      period => ?LONG_PERIOD}) of
+                                    (maps:with([generations], Options))#{allowance => ?ALLOWANCE, mode => Mode,
+                                                                         period => ?LONG_PERIOD}) of
         {ok, Volume} ->
             {ok, Volume, Device};
         {error, _} = Error ->
@@ -2014,6 +2016,63 @@ a_reused_nid_takes_the_mounts_version_test() ->
     ?assertEqual(nid(F), nid(G)),
     ?assertEqual(Stamp, data_version(Volume, G)),
     stop(Volume).
+
+%% A create on a volume whose NAT leaves one nid free, once the file that
+%% took it is unlinked and reaped: the one free nid waits for the next
+%% commit, so the create checkpoints, which returns it to the pool, and
+%% runs again, taking it (docs/design-f2fs.md, "The volume state"). Before
+%% the freeing the create answers enospc, as no nid waits. A volume that
+%% answered enospc while a freed nid waited would refuse the second create.
+a_create_short_of_nids_takes_a_freed_one_after_a_checkpoint_test() ->
+    {Partition, Blocks} = fresh(),
+    Free = 1000,
+    {Volume, Device} = start_on({Partition, erx_f2fs_cached:nat_free(Partition, Blocks, [Free])}, read_write),
+    Root = root_of(Volume),
+    {F, FH} = file(Volume, Root, <<"f">>),
+    ?assertEqual(Free, nid(F)),
+    ?assertEqual({error, enospc}, erx_f2fs:make(Root, <<"g">>, {file, 8#644, ?ERX_P9_O_RDWR}, Volume)),
+    ok = erx_f2fs:unlink(Root, <<"f">>, file, Volume),
+    [ok = erx_f2fs:Release(Held, Volume) || {Release, Held} <- [{clunk, FH}, {forget, F}]],
+    {Freed, _} = gen_server:call(Device, journal),
+    {G, _} = file(Volume, Root, <<"g">>),
+    ?assertEqual(Free, nid(G)),
+    {Committed, _} = gen_server:call(Device, journal),
+    ?assertEqual(version(Freed) + 1, version(Committed)),
+    stop(Volume).
+
+%% The freed generations past the volume's share of them end the volume
+%% after its next commit, and no sooner (docs/design-f2fs.md, "The volume
+%% state"): with a share of one, the first freed file's generation leaves
+%% the volume serving, a commit included; the second's passes the share,
+%% the volume still answers until a checkpoint commits, and that
+%% checkpoint, on the medium, ends the volume with eio, as a failed write
+%% does. A volume that admitted every freed generation would serve on.
+freed_generations_past_their_share_end_the_volume_after_a_commit_test() ->
+    {ok, Volume, Device} = start_on(fresh(), read_write, #{generations => 1}),
+    unlink(Volume),
+    Root = root_of(Volume),
+    _ = file(Volume, Root, <<"k">>),
+    Files = #{Name => file(Volume, Root, Name) || Name <- [<<"a">>, <<"b">>]},
+    Freed = fun(Name) ->
+                    {Node, Handle} = maps:get(Name, Files),
+                    ok = erx_f2fs:unlink(Root, Name, file, Volume),
+                    [ok = erx_f2fs:Release(Held, Volume) || {Release, Held} <- [{clunk, Handle}, {forget, Node}]]
+            end,
+    Freed(<<"a">>),
+    ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+    Freed(<<"b">>),
+    ?assertMatch({ok, _}, erx_f2fs:getattr(Root, Volume)),
+    {Before, _} = gen_server:call(Device, journal),
+    Monitor = monitor(process, Volume),
+    ?assertEqual({error, eio}, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+    receive {'DOWN', Monitor, process, Volume, Why} -> ?assertEqual(eio, Why) after 5000 -> error(alive) end,
+    {After, _} = gen_server:call(Device, journal),
+    ?assertEqual(version(Before) + 1, version(After)),
+    {Remounted, _} = start_on(After, read_only),
+    ?assertEqual({ok, [<<"k">>]}, listed(Remounted, root_of(Remounted))),
+    stop(Remounted),
+    unlink(Device),
+    exit(Device, kill).
 
 %% Node's version: getattr's data_version, with its valid bit, whose low
 %% 32 bits are its qid's version.
