@@ -530,9 +530,9 @@ window disk0
 # * runtime: the BeamAsm image, as the design names, where the suite runs the
 #   interpreter; its 32 MiB and its boot time are measured on BeamAsm on neither board;
 # * args: no name, so it advertises its default, the host part of its node name, erxos,
-#   and no patch, which no Pi 4 image carries (docs/todo-bluetooth.md, "the Pi 4's
-#   patch"): the controller's ROM advertises and accepts a connection without one
-#   (docs/research-bluetooth-pi4.md, B-P3 and B-P4);
+#   and its controller's patch, BCM4345C0.hcd, for the manufacturer 0x000f its ROM
+#   reports, which the image packs into erx_bt's priv (PrivFiles); the ROM alone
+#   advertises and accepts a connection (docs/research-bluetooth-pi4.md, B-P3 and B-P4);
 # * restarts: 5 in 600 s, so the domain service restarts it within its intensity
 #   (docs/design-bluetooth.md, "Failure handling");
 # * the line grant's device: UART0, below;

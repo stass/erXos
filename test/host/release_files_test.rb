@@ -249,8 +249,6 @@ class ReleaseFilesTest < Minitest::Test
   # The release file a boot script of the domain release was made from.
   def boot_release_file(name) = File.read(File.join(@scratch, "domain/boot/#{name}/start.rel"))
 
-  # The domain release is laid out as the system release is, under domains/erxos/, and
-  # no file of it carries the system mark, which only the system release's files carry.
   # A data file a manifest names for an application (PrivFiles) lies in that
   # application's priv/, the fetched file itself as its artifact and its one source, so
   # the pack copies it unmodified and judges it by its registration; a release that does
@@ -279,6 +277,8 @@ class ReleaseFilesTest < Minitest::Test
     assert_match(/erx_bt/, error.message)
   end
 
+  # The domain release is laid out as the system release is, under domains/erxos/, and
+  # no file of it carries the system mark, which only the system release's files carry.
   def test_the_domain_release_lies_under_its_prefix_without_the_system_mark
     files = domain_entries(Erx::ReleaseFiles.domain([base_boot]))
     paths = files.map { |entry| entry.fetch('path') }

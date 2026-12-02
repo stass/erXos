@@ -2136,13 +2136,7 @@ license (`LicenseRef-Cypress-driver`) at the path the fetch step
 publishes its `deps.lock` pin, in every build kind, which the packer
 places unmodified as a data file of `erx_bt`'s `priv` in the images
 whose manifest names it, with the license's text in the image's
-notices ([design-bluetooth.md](design-bluetooth.md#the-bring-up)). A
-data file of an application's `priv` that a manifest names is one
-mechanism, whatever the application: a row of the packer's table names
-the application, the application key whose value names the file, and
-the `deps.lock` pins of the file and of its license's text, and the
-file's license enters a build only through a row of
-`LicenseCheck::TABLE`.
+notices ([design-bluetooth.md](design-bluetooth.md#the-bring-up)).
 Beyond the table a development build accepts only a local test image's
 own packages (`package-local`), which no published image takes, so a
 copyleft file that comes back into any other closure, a stopgap's or a

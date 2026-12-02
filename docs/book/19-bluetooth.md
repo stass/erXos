@@ -363,8 +363,8 @@ with the license's text in the image's notices; that is **Built**, with
 host tests against a stand-in file. The bring-up loads it in the
 mode every reset boots, the one that answers every command, so the patch
 needs no other kind of reset; that this mode takes the patch is a board
-probe's question, since the controller's ROM alone has advertised on the
-board.
+probe's question; the controller's ROM alone advertises and accepts a
+connection.
 
 ### 19.4.3 Commands and controller credits
 

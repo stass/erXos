@@ -49,12 +49,12 @@ module Erx
       end.uniq
     end
 
-    # Each of named as dependencies fetched it. A name other than its pin's file name, a
+    # Each of files, as named returns them, as dependencies fetched it. A name other than its pin's file name, a
     # kind whose source the lock does not pin, and a pin not fetched are refused, the
     # last with the command that fetches it, so no build packs a file the fetch step did
     # not verify or leaves out one its manifest names.
-    def place(named, dependencies:)
-      named.map do |file|
+    def place(files, dependencies:)
+      files.map do |file|
         kind = file.kind
         source = dependencies.pinned(kind.source)
         unless source.fetch('filename') == file.name
@@ -72,8 +72,9 @@ module Erx
     def fetched(dependencies, id, kind:)
       dependencies.fetched_file(id)
     rescue Error => e
-      raise Error, "#{kind.flag} #{kind.key} needs #{id}: #{e.message}; " \
-                   "fetching #{kind.source} accepts the license whose text deps.lock pins as #{kind.license_source}"
+      raise Error, "#{kind.flag} #{kind.key} needs #{id}: #{e.message.sub(/; run .*\z/m, '')}; run " \
+                   "`ruby tools/erx fetch --source #{kind.source} --source #{kind.license_source}`, which accepts " \
+                   "the license whose text #{kind.license_source} pins"
     end
     private_class_method :fetched
 

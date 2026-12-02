@@ -9,6 +9,7 @@ require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/abi'
 require_relative '../../tools/lib/erx/dependencies'
+require_relative '../../tools/lib/erx/license_check'
 require_relative '../../tools/lib/erx/manifest'
 require_relative '../../tools/lib/erx/platform'
 require_relative '../../tools/lib/erx/priv_files'
@@ -72,7 +73,19 @@ class PrivFilesTest < Minitest::Test
     assert_equal LICENSE_TEXT, File.read(placed.notice)
   end
 
-  # A manifest whose rows name no patch, as QEMU virt's, packs none.
+# The patch as PrivFiles places it, under its label at its path in the tree, is the
+# input LicenseCheck::BT_PATCH admits, in every build kind, so the image build
+# (ProductionImage#priv_archive) registers what the table names.
+def test_the_placed_patch_is_the_input_the_license_table_admits
+  placed = Erx::PrivFiles.place(Erx::PrivFiles.named([bt_row('-erx_bt', 'patch', "'BCM4345C0.hcd'")]),
+                                dependencies: fetched).fetch(0)
+  Erx::BuildKind::ALL.each do |kind|
+    assert Erx::LicenseCheck.exempt?(status: placed.status, label: placed.label, license: placed.license,
+                                     path: placed.path.delete_prefix("#{@root}/"), build_kind: kind), kind
+  end
+end
+
+# A manifest whose rows name no patch, as QEMU virt's, packs none.
   def test_rows_naming_no_patch_place_nothing
     assert_empty Erx::PrivFiles.named([bt_row, bt_row('-erx_bt', 'services', 'nus', '--')])
     assert_empty Erx::PrivFiles.place([], dependencies: dependencies)
@@ -109,7 +122,7 @@ class PrivFilesTest < Minitest::Test
   def test_an_unpinned_or_unfetched_patch_is_refused
     named = Erx::PrivFiles.named([bt_row('-erx_bt', 'patch', "'BCM4345C0.hcd'")])
     error = assert_raises(Erx::Error) { Erx::PrivFiles.place(named, dependencies: dependencies) }
-    assert_match(/source cypress-bt-bcm4345c0 is not fetched; .*fetch --source cypress-bt-bcm4345c0/, error.message)
+    assert_match(/source cypress-bt-bcm4345c0 is not fetched; .*fetch --source cypress-bt-bcm4345c0 --source cypress-bt-license`, which accepts/, error.message)
     File.write(File.join(@root, 'deps.lock'), JSON.generate('version' => 1, 'sources' => [@license]))
     assert_raises(Erx::Error) { Erx::PrivFiles.place(named, dependencies: dependencies) }
   end
