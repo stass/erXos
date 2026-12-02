@@ -107,7 +107,7 @@ library_view(const erx_manifest_view_t *manifest, const erx_pack_view_t *pack)
 	if (!erx_dom_boot_layout(&sizes, 0, &library_tables, &bytes) || bytes > SIZE_MAX - ERX_PAGE_SIZE)
 		return ("the domain library: its tables do not fit the address space");
 	bytes = (bytes + ERX_PAGE_SIZE - 1) / ERX_PAGE_SIZE * ERX_PAGE_SIZE;
-	if (erx_mem_create(ERX_CAP_NULL, bytes, 0, &mem) != ERX_OK ||
+	if (erx_mem_create(ERX_CAP_SELF, bytes, 0, &mem) != ERX_OK ||
 	    erx_vm_reserve(ERX_CAP_SELF, 0, bytes, 0, &addr) != ERX_OK ||
 	    erx_vm_map(ERX_CAP_SELF, addr, bytes, mem, 0, ERX_PROT_RW) != ERX_OK ||
 	    !erx_dom_boot_layout(&sizes, (uintptr_t)addr, &library_tables, &bytes))
@@ -162,7 +162,7 @@ erx_fiasco_program_start(const erx_boot_handoff_view_t *handoff, const erx_manif
 	reason = erx_grant_effective(&view->header.system_share, cpus_online, &inputs.effective);
 	if (reason != NULL)
 		return (reason);
-	if (erx_group_create(0, 0, &group) != ERX_OK)
+	if (erx_group_create(ERX_CAP_SELF, 0, &group) != ERX_OK)
 		return ("the system's group: the backend refused it");
 	if (boot_args->group_report) {
 		reason = erx_fiasco_park_report_start();
@@ -595,10 +595,10 @@ device_give(const erx_boot_device_t *device, const erx_dom_device_entry_t *entry
 
 	if (!erx_boot_device_window(device, &window))
 		return ("a device record: its registers are empty or wrap");
-	if (erx_mem_create_physical(ERX_CAP_NULL, ERX_CAP_NULL, window.base, window.size, ERX_MEM_ATTR_DEVICE,
+	if (erx_mem_create_physical(ERX_CAP_SELF, ERX_CAP_NULL, window.base, window.size, ERX_MEM_ATTR_DEVICE,
 	    &window_handle) != ERX_OK)
 		return ("a device record: the backend refused its register window");
-	if (erx_irq_create(ERX_CAP_NULL, ERX_CAP_NULL, ERX_IRQ_LINE, device->line, &line_handle, NULL) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, ERX_CAP_NULL, ERX_IRQ_LINE, device->line, &line_handle, NULL) != ERX_OK)
 		return ("a device record: the backend refused its line");
 	if (entry->memory != 0 && (reason = device_memory(entry, &memory_handle, &absent)) != NULL)
 		return (reason);
@@ -624,7 +624,7 @@ framebuffer_give(const erx_dom_device_entry_t *entry, char *words, size_t capaci
 {
 	uint64_t window;
 
-	if (erx_mem_create_physical(ERX_CAP_NULL, ERX_CAP_NULL, entry->ranges[0].base, entry->ranges[0].size,
+	if (erx_mem_create_physical(ERX_CAP_SELF, ERX_CAP_NULL, entry->ranges[0].base, entry->ranges[0].size,
 	    ERX_MEM_ATTR_DEVICE, &window) != ERX_OK)
 		return ("a framebuffer record: the backend refused the framebuffer's pages");
 	*length = erx_boot_framebuffer_words(&entry->framebuffer, entry->format, window, entry->offset, words, capacity);
@@ -649,7 +649,7 @@ device_memory(const erx_dom_device_entry_t *entry, uint64_t *memory, const char 
 	uint64_t made, address;
 	int status;
 
-	status = erx_mem_create_contiguous_in(ERX_CAP_NULL, entry->memory, &range, &made);
+	status = erx_mem_create_contiguous_in(ERX_CAP_SELF, entry->memory, &range, &made);
 	if (status == ERX_ERANGE) {
 		*absent = "outside";
 		return (NULL);

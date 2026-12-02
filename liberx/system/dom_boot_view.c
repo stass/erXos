@@ -281,7 +281,7 @@ boot_principals(erx_dom_lib_t *lib, const erx_manifest_view_t *manifest, const e
 			return ("manifest: a principal's limits name no limits record");
 		if (erx_dom_principal_check(&lib->view, &config, &tables->principals[index]) != ERX_OK)
 			return ("manifest: the domain library refuses a principal");
-		/* No handle yet, and not ERX_CAP_NULL, which a budget argument reads as the caller's own. */
+		/* No handle yet, and not ERX_CAP_NULL, which a budget argument still reads as the caller's own. */
 		tables->held[index] = (erx_dom_principal_held_t){ UINT64_MAX, UINT64_MAX };
 		lib->view.nprincipals = index + 1;
 	}

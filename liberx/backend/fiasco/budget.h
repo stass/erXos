@@ -33,7 +33,7 @@ const char	*erx_fiasco_budget_init(void);
 
 /*
  * The budget a create of task's charges, from the create's budget argument:
- * ERX_CAP_SELF, or ERX_CAP_NULL, which callers still pass, is the budget task's own
+ * ERX_CAP_SELF, or ERX_CAP_NULL, which is read the same, is the budget task's own
  * space is charged to (the root's, for the root); any other value is a handle of
  * task's naming a budget, else erx_backend_handle_find's refusal. *charged is a budget
  * record's index or ERX_BACKEND_BUDGET_ROOT.

@@ -138,7 +138,7 @@ apply_object(const apply_t *apply, erx_dom_obj_t obj)
 	default:
 		/*
 		 * A connection's or a device's: no creation names them. Not
-		 * ERX_CAP_NULL, which a budget argument reads as the caller's own.
+		 * ERX_CAP_NULL, which a budget argument still reads as the caller's own.
 		 */
 		return (APPLY_NO_HANDLE);
 	}
@@ -372,7 +372,7 @@ apply_install(apply_t *apply, const erx_dom_step_t *steps, uint32_t count)
 /*
  * The handle a give's step names: one the give made, the holder's budget
  * and space, which this creation made, or the device's kept memory. The
- * system domain's budget is the root's own, which ERX_CAP_NULL names as a
+ * system domain's budget is the root's own, which ERX_CAP_SELF names as a
  * budget argument. No backend has a resource object yet, so the root's is
  * none (apply_give_step).
  */
@@ -389,7 +389,7 @@ give_object(const apply_t *apply, const erx_dom_unit_plan_t *give, uint32_t at, 
 	case ERX_DOM_OBJ_HOLDER_SPACE:
 		return (apply->handles.made[ERX_DOM_OBJ_SPACE]);
 	case ERX_DOM_OBJ_SYSTEM_BUDGET:
-		return (ERX_CAP_NULL);
+		return (ERX_CAP_SELF);
 	default:
 		return (APPLY_NO_HANDLE);
 	}
@@ -1400,7 +1400,7 @@ erx_dom_lib_code_object(erx_dom_lib_t *lib, uint32_t id, uint64_t size, uint32_t
 	if (slot == lib->view.max_domains || size == 0 ||
 	    (lib->view.domains[slot].state != ERX_DOM_BUILT && lib->view.domains[slot].state != ERX_DOM_RUNNING))
 		return (ERX_EINVAL);
-	/* A null budget handle would name the caller's own budget, never the session's. */
+	/* A slot whose budget handle is gone: never charge the caller's own budget in its place. */
 	budget = lib->handles[slot].made[ERX_DOM_OBJ_BUDGET];
 	if (budget == ERX_CAP_NULL)
 		return (ERX_EINVAL);

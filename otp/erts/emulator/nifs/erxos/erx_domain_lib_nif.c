@@ -987,7 +987,7 @@ crash_copy_up(void)
 
 	if (crash_view != NULL)
 		return (ERX_OK);
-	status = erx_mem_create(ERX_CAP_NULL, ERX_CRASH_SIZE, 0, &mem);
+	status = erx_mem_create(ERX_CAP_SELF, ERX_CRASH_SIZE, 0, &mem);
 	if (status != ERX_OK)
 		return (status);
 	status = erx_vm_reserve(ERX_CAP_SELF, 0, ERX_CRASH_SIZE, 0, &addr);

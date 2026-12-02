@@ -51,7 +51,8 @@ __clone(int (*func)(void *), void *stack, int flags, void *arg, ...)
 	start.tls = (uint64_t)(uintptr_t)tls;
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	status = erx_thread_create(0, 0, 0, (flags & ERX_CLONE_EXECUTOR) ? ERX_THREAD_CLASS_EXECUTOR : ERX_THREAD_CLASS_WORKER,
+	status = erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0,
+	    (flags & ERX_CLONE_EXECUTOR) ? ERX_THREAD_CLASS_EXECUTOR : ERX_THREAD_CLASS_WORKER,
 	    &thread);
 	if (status != ERX_OK)
 		return (-EAGAIN);

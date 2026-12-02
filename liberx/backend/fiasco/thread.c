@@ -470,7 +470,7 @@ erx_fiasco_reaper_start(void)
 	start.regs.pc = (uint64_t)(uintptr_t)reaper_main;
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	if (erx_thread_create(0, 0, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK)
+	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK)
 		return ("threads: no thread for the reaper");
 	(void)erx_fiasco_thread_handle_index(thread, &index);
 	reaper_record = erx_fiasco_thread_record(index);

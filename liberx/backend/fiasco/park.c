@@ -215,7 +215,7 @@ erx_fiasco_dispatcher_start(uint64_t group, uint64_t *thread)
 	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	status = erx_thread_create(0, 0, group, ERX_THREAD_CLASS_WORKER, thread);
+	status = erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, group, ERX_THREAD_CLASS_WORKER, thread);
 	if (status != ERX_OK)
 		return (status);
 	status = erx_thread_start(*thread);

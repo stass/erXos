@@ -301,7 +301,7 @@ mem_new(pipe_obj_kind_t kind, uint64_t size, pipe_obj_t **obj)
 	uint64_t cap;
 	erx_status_t status;
 
-	if ((status = erx_mem_create(ERX_CAP_NULL, size, 0, &cap)) != ERX_OK)
+	if ((status = erx_mem_create(ERX_CAP_SELF, size, 0, &cap)) != ERX_OK)
 		return (status);
 	if ((*obj = obj_new(kind, cap, size)) == NULL) {
 		(void)erx_cap_close((erx_cap_t){ .raw = cap });
@@ -421,7 +421,7 @@ make_bell(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	    !enif_get_uint(env, argv[1], &pipe) ||
 	    !enif_get_uint(env, argv[2], &end))
 		return (enif_make_badarg(env));
-	if ((status = erx_irq_create(ERX_CAP_NULL, 0, ERX_IRQ_SOFT, 0, &cap,
+	if ((status = erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &cap,
 	    NULL)) != ERX_OK)
 		return (status_error(env, status));
 	if ((bell = obj_new(OBJ_BELL, cap, 0)) == NULL) {

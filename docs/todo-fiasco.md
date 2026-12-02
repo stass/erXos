@@ -895,9 +895,23 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   show it.
 * [Low] liberx Fiasco backend, `liberx/backend/fiasco/budget.c` (`erx_fiasco_budget_named`): a
   create whose budget is `ERX_CAP_NULL` charges the caller's own budget, as `ERX_CAP_SELF` does, because
-  about fifty callers (the launcher, `erx_device.c`, the function_api and native_space guests) still pass 0.
+  about two hundred test-guest call sites (the function_api and native_* guests) still pass 0.
   `erx_budget_create`'s parent is read the same way. Move them to `ERX_CAP_SELF` and refuse `ERX_CAP_NULL`
   with `ERX_ETYPE`, on the hosted backend too.
+* [Medium] liberx and the kernel interface, `liberx/backend/api.h` (budget arguments): on the Fiasco backend a
+  caller names its own budget by `ERX_CAP_SELF`, a reserved value that no handle table holds, and every
+  production creator passes it or boot information's budget (the runtimes, the NIFs, the domain library).
+  erXos's kernel has no such value: a caller there needs a budget source, the budget its boot information holds, passed as an
+  ordinary handle. Give `liberx` one place that supplies the creating budget (the boot information's held
+  budget) so the kernel port changes that place and no caller. The system domain's boot information holds
+  `ERX_CAP_NULL` as its budget, which `erx_program_drv.c` (797-812) and `erx_gate.c` (139) pass as a budget;
+  naming it `ERX_CAP_SELF` there lets the runtime and NIF sites pass `boot->budget.raw` too, and is needed
+  before `ERX_CAP_NULL` is refused.
+* [Low] liberx Fiasco backend, `liberx/backend/fiasco/group.c` (`erx_fiasco_group_admit`) and
+  `liberx/backend/api.h` (`erx_thread_create`): a group argument of `ERX_CAP_SELF` is `ERX_ESTALE`, because
+  admission has no SELF case and `ERX_CAP_NULL` alone means no group; api.h says so. The rule for SELF as a
+  group (the caller's own group, or refused) belongs to the generated admission plan of the group and
+  thread calls ([design-fiasco.md](design-fiasco.md#handles)); decide it there and state it in api.h.
 
 * [Medium] Fiasco backend, `liberx/backend/fiasco/budget.c` (`budget_takes`): a budget's end takes a group charged to it while the group's home task still runs, when that task's space is charged elsewhere, so the home loses its group and its doorbells stop delivering; design-fiasco.md's "Budgets and groups as records" says the first sweep stops the home task of every such group instead. Any task can now build this. Either stop the home in the spaces sweep, or refuse at `erx_fiasco_group_admit` a home whose space is not below the group's budget; add a native_space case first.
 * [Low] Fiasco backend, native_space and native_task suites: no case checks that a task's end frees the budgets, groups and doorbells it made (the drain path), since the root's checks count pool pages only, not IRQ slots or object records; add a root-side count of live IRQ slots and records.

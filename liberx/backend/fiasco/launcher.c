@@ -120,7 +120,7 @@ erx_fiasco_launch_start(uint64_t task, uint64_t pc, uint64_t argument)
 	int status;
 
 	erx_fiasco_launch_set_registers(pc, argument);
-	status = erx_thread_create(0, task, 0, ERX_THREAD_CLASS_WORKER, &thread);
+	status = erx_thread_create(ERX_CAP_SELF, task, 0, ERX_THREAD_CLASS_WORKER, &thread);
 	if (status == ERX_OK)
 		status = erx_thread_start(thread);
 	if (status != ERX_OK) {

@@ -108,10 +108,10 @@ erx_dom_boot_up(erx_dom_lib_t *lib, const erx_boot_info_t *system_page, uint64_t
 		}
 		if (erx_budget_create(parent, ERX_BUDGET_ELASTIC, guarantee, cap, &held->budget) != ERX_OK)
 			return ("the domain library: the backend refused a principal's budget");
-		if (erx_group_create(0, 0, &held->group) != ERX_OK)
+		if (erx_group_create(ERX_CAP_SELF, 0, &held->group) != ERX_OK)
 			return ("the domain library: the backend refused a principal's group");
 	}
-	if (erx_gate_create(0, &lib->held.gate) != ERX_OK)
+	if (erx_gate_create(ERX_CAP_SELF, &lib->held.gate) != ERX_OK)
 		return ("the domain library: the backend refused its fault gate");
 	erx_dom_lib_system_set(lib);
 	return (NULL);

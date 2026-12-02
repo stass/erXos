@@ -75,7 +75,7 @@ erx_fiasco_park_report_start(void)
 	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	status = erx_thread_create(0, 0, 0, ERX_THREAD_CLASS_WORKER, &thread);
+	status = erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_WORKER, &thread);
 	if (status == ERX_OK)
 		status = erx_thread_start(thread);
 	return (status == ERX_OK ? NULL : "the group's report: the backend refused its thread");
