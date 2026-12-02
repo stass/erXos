@@ -5016,6 +5016,15 @@ name, and reads back the harness's hashes, which shows the interrupt delivered a
   [design-drives.md](design-drives.md#qemu-cases): a stick of each
   served format mounted, listed and read against the harness's hashes,
   ejected and put back.
+* **`kiosk` on QEMU `virt`**, its keyboard cell: the kiosk's own image
+  booted with a display and `qemu-xhci` with a `usb-kbd` bound to the
+  display's console, as 0.2's demo has a USB keyboard type into the
+  kiosk. A key sent with `input-send-event` to that console must reach
+  the display from the USB domain's input tree and answer a read of the
+  `kbd` file of the dashboard's window, which a tracer of the window's
+  answers sees, since the dashboard draws nothing for a key and logs
+  none. Seeded: the boot keyboard report's
+  decoder dropping every pressed key, which must fail the cell.
 * **The FreeBSD oracle**, at the milestone gate: FreeBSD 15.1's QEMU
   image, the command shell's oracle guest already, boots on QEMU `virt`
   with the same devices, each with `pcap=` set, as does erXos. Every

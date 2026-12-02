@@ -714,8 +714,9 @@ MEDIA_BODY = [
     def self.stick_line = calls_line('usb_stick', STICK_CALLS)
     def self.written_line = calls_line('usb_written', WRITTEN_CALLS)
 
-    # The line printing, tagged tag, each call's answer.
-    private_class_method def self.calls_line(tag, calls) =
+    # The line printing, tagged tag, each call's answer: each of calls a node and the body
+    # of the fun UbAt runs there.
+    def self.calls_line(tag, calls) =
       "io:format(\"~0kp~n\",[{#{tag},#{calls.map { |node, body| "UbAt(#{node},fun()->#{body} end)" }.join(',')}}]).\r".freeze
 
     # The off line's calls, both in root's session: the wait for the volume, then the
@@ -766,10 +767,13 @@ MEDIA_BODY = [
     # shell, which the console's login gives the line; through the Ctrl-G menu to the
     # system's shell, where erl starts the Erlang shell; then the first line, first, and
     # its answer, after which sends is called with socket, typing the key, and the second
-    # line, typed, and its answer, after which next_line is typed. Each answer's text goes through note, and
+    # line, typed, and its answer, after which next_line is typed. Given prelude, its line
+    # is typed at the Erlang shell before first, and its answer read as the others are.
+    # Each answer's text goes through note, and
     # each stage of it that sides names through side as its cell. points must end at the
     # command shell and type nothing there, since root's session takes the line next.
-    def self.first_key(points, socket:, sides:, side:, note:, next_line:, first: line, typed: typed_line, sends: method(:type_key))
+    def self.first_key(points, socket:, sides:, side:, note:, next_line:, first: line, typed: typed_line, sends: method(:type_key),
+                       prelude: nil)
       raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
       raise Error, 'the production checkpoints type at the shell' if points.last.key?(:type)
 
@@ -777,7 +781,13 @@ MEDIA_BODY = [
        { name: 'menu', pattern: ProductionImage::Run::CTRL_G_MENU, seconds: 30, type: 's' }.freeze,
        { name: 'system-shell', pattern: ProductionImage::Run::MENU_LEFT, seconds: 30,
          type: ProductionImage::Run::ERL_LINE }.freeze,
-       ProductionImage::Run::ERLANG_SHELL.merge(type: first).freeze,
+       *(if prelude
+           [ProductionImage::Run::ERLANG_SHELL.merge(type: prelude.line).freeze,
+            { name: prelude.tag.tr('_', '-'), pattern: /\A#{PcieDomain::PROMPT}\{#{prelude.tag},/n, seconds: prelude.seconds,
+              verify: answer(prelude.tag, sides: sides, side: side, note: note), type: first }.freeze]
+         else
+           [ProductionImage::Run::ERLANG_SHELL.merge(type: first).freeze]
+         end),
        { name: 'usb-enum', pattern: /\A#{PcieDomain::PROMPT}\{usb_enum,/n, seconds: ANSWER_SECONDS,
          verify: lambda do |text|
            answer('usb_enum', sides: sides, side: side, note: note).call(text)
@@ -786,6 +796,10 @@ MEDIA_BODY = [
        { name: 'usb-typed', pattern: /\A#{PcieDomain::PROMPT}\{usb_typed,/n, seconds: TYPED_SECONDS,
          verify: answer('usb_typed', sides: sides, side: side, note: note), type: next_line }.freeze]
     end
+
+    # A line first_key types at the Erlang shell before its first: its tag, the line, and how
+    # long its answer may take.
+    Prelude = Data.define(:tag, :line, :seconds)
 
     # The verify of the answer tagged tag: its text through note, and through side the cell
     # sides names for each stage the text shows passed. A stage sides does not name is in

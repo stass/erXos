@@ -119,8 +119,8 @@ module Erx
     # Sends events, an array of QMP InputEvent objects, to the guest's input devices as one
     # batch, which QEMU ends with a report: key events go to the keyboard, absolute ones to
     # the tablet.
-    def input_events(events)
-      command('input-send-event', { 'events' => events })
+    def input_events(events, device: nil)
+      command('input-send-event', { 'events' => events, **(device ? { 'device' => device } : {}) })
     end
 
     # Takes the medium out of the drive QEMU names drive, forced, as a hand opens a reader's

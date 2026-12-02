@@ -256,8 +256,9 @@ module Erx
     # bridge's own function), to the device of PCIE_DEVICES QEMU attaches there; and QMP on a
     # UNIX socket at qmp_socket, through which the harness reads what QEMU itself holds of
     # each function (Qmp#pci_functions).
-    # The socket's directory is checked as a Display's is. A plan takes a display or PCIe
-    # functions, not both, so QEMU has one QMP socket.
+    # The socket's directory is checked as a Display's is. QEMU has one QMP socket, so a plan
+    # with a display and PCIe functions both, as the kiosk's USB keyboard cell boots, gives
+    # them the same socket.
     Pcie = Data.define(:qmp_socket, :functions, :usb) do
       def initialize(qmp_socket:, functions:, usb: [])
         unless qmp_socket.is_a?(String) && qmp_socket.start_with?('/') && qmp_socket.bytesize <= SOCKET_PATH_MAX &&
@@ -305,18 +306,27 @@ module Erx
     # 1 to 4, or a port of a hub at a root port as `<root>.<port>`
     # (docs/system/devices/usb.rst, "Physical port addressing"); QMP's device_del takes its
     # id. A test plugs one in again at run time through Qmp#device_add with its properties.
-    UsbDevice = Data.define(:model, :id, :port) do
-      def initialize(model:, id:, port:)
+    UsbDevice = Data.define(:model, :id, :port, :display) do
+      def initialize(model:, id:, port:, display: nil)
         raise Error, "a USB device's model is one of #{USB_MODELS.join(', ')}" unless USB_MODELS.include?(model)
         raise Error, 'a USB device id is a lower-case name' unless id.is_a?(String) && id.match?(/\A[a-z][a-z0-9]{0,31}\z/)
         raise Error, 'a USB port is 1 to 4, or a hub port 1 to 8 after one' unless port.is_a?(String) && port.match?(/\A[1-4](\.[1-8])?\z/)
 
-        super(model: model.dup.freeze, id: id.dup.freeze, port: port.dup.freeze)
+        raise Error, "a USB device's display is the display's console, #{DISPLAY_ID}" unless display.nil? || display == DISPLAY_ID
+
+        super(model: model.dup.freeze, id: id.dup.freeze, port: port.dup.freeze, display: display&.dup&.freeze)
       end
 
       # Its properties on bus, the controller's, as -device and device_add take them. Pure.
-      def properties(bus) = { 'driver' => model, 'bus' => bus, 'port' => port, 'id' => id }.freeze
+      # With display, its input goes to the display's console: QMP's input-send-event given
+      # that console's device sends to it before an input device of the display's own.
+      def properties(bus) = { 'driver' => model, 'bus' => bus, 'port' => port, 'id' => id,
+                              **(display ? { 'display' => display } : {}) }.freeze
     end
+    # The QEMU id of a display's virtio-gpu, its console, to which a UsbDevice's input may be
+    # bound (UsbDevice#properties).
+    DISPLAY_ID = 'video0'
+
     # The models a UsbDevice may be.
     USB_MODELS = %w[usb-kbd usb-tablet usb-hub].freeze
     # The PCIe devices a plan may attach.
@@ -430,7 +440,9 @@ module Erx
       raise Error, "a plan's manifest is the image's manifest text, or none" unless manifest.nil? || manifest.is_a?(String)
       board = machine_of(platform)
       raise Error, 'PCIe functions are a QemuPlan::Pcie' unless pcie.nil? || pcie.is_a?(Pcie)
-      raise Error, 'a plan takes a display or PCIe functions, not both' if display && pcie
+      if display && pcie && display.qmp_socket != pcie.qmp_socket
+        raise Error, 'a plan with a display and PCIe functions gives both the one QMP socket'
+      end
       if board.loads
         raise Error, "#{board.base} takes no PCIe functions" if pcie
         raise Error, "#{board.base} is not entered at the hypervisor's level" if virtualization
@@ -665,7 +677,7 @@ module Erx
     def display_placements(platform, key:)
       keyboard, tablet = unit_devices(platform, key, role: 'input', count: 2)
       gpu = unit_devices(platform, key, role: 'gpu', count: 1).first
-      [['virtio-gpu-device', gpu], ['virtio-keyboard-device', keyboard], ['virtio-tablet-device', tablet]].map do |device, held|
+      [["virtio-gpu-device,id=#{DISPLAY_ID}", gpu], ['virtio-keyboard-device', keyboard], ['virtio-tablet-device', tablet]].map do |device, held|
         Placement.new(unit: 'display', bus: transport_bus(held), device: device)
       end
     end

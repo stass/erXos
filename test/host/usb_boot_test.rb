@@ -6,6 +6,7 @@ require 'minitest/autorun'
 require 'digest'
 require 'open3'
 require 'tmpdir'
+require_relative '../../tools/lib/erx/kiosk'
 require_relative '../../tools/lib/erx/usb_boot'
 
 # The usb suite's stick (tools/lib/erx/usb_boot.rb): how QEMU is told to attach it, the
@@ -381,6 +382,25 @@ class UsbBootTest < Minitest::Test
     lines = [Erx::UsbBoot.line(devices: Erx::UsbBoot::DEVICE_COUNT), Erx::UsbBoot.typed_line(body: Erx::UsbBoot.typed_body(pointed: true)),
              Erx::UsbBoot.hub_line, Erx::UsbBoot.detached_line, Erx::UsbBoot.pressed_line, Erx::UsbBoot.held_line, Erx::UsbBoot.up_line,
              Erx::UsbBoot.back_line, Erx::UsbBoot.reattached_line]
+    assert_lines_parse(lines)
+  end
+
+  # The kiosk's keyboard cell types its prelude, the usb suite's first line for one
+  # keyboard and its second line, each an expression sequence the shell parses inside the
+  # terminal's input bound; the prelude is typed at the Erlang shell and its answer read
+  # before the first line is typed.
+  def test_the_kiosk_keyboard_lines_parse_and_the_prelude_comes_first
+    assert_lines_parse([Erx::Kiosk.kiosk_line, Erx::UsbBoot.line(devices: 1), Erx::Kiosk.keyboard_typed_line])
+    shell = { name: 'release-shell', pattern: /x/, seconds: 1 }.freeze
+    points = Erx::Kiosk.keyboard_points(shell, socket: @socket, side: ->(_) {}, note: ->(_) {})
+    typed = points.filter_map { |point| point[:type] }
+    assert_equal [Erx::Kiosk.kiosk_line, Erx::UsbBoot.line(devices: 1)], typed.select { |line| line.end_with?(".\r") }.first(2)
+    assert_equal 'usb-kiosk', points[points.index { |point| point[:type] == Erx::Kiosk.kiosk_line } + 1].fetch(:name)
+  end
+
+  # Each of lines is inside the terminal's input bound and parses as an Erlang expression
+  # sequence with the oracle's erl.
+  def assert_lines_parse(lines)
     lines.each_with_index do |line, index|
       assert_operator line.bytesize, :<, Erx::ABI::Generated.constant('tty_max_input')
       File.binwrite(File.join(@directory, "line#{index}"), line.chomp("\r"))

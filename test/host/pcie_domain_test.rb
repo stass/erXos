@@ -110,14 +110,25 @@ class PcieDomainTest < Minitest::Test
     assert_match(/share slot 3 /, error.message)
   end
 
-  def test_a_slot_or_device_outside_the_allowed_and_a_display_beside_them_are_refused
+  def test_a_slot_or_device_outside_the_allowed_and_a_display_on_another_socket_are_refused
     [{ 0 => 'qemu-xhci' }, { 32 => 'qemu-xhci' }, { 2 => 'qemu-xhci,romfile=/etc/passwd' }, {}].each do |functions|
       assert_raises(Erx::Error) { PCIE.new(qmp_socket: @socket, functions: functions) }
     end
     assert_raises(Erx::Error) { PCIE.new(qmp_socket: "#{@socket},x", functions: { 2 => 'qemu-xhci' }) }
     pcie = PCIE.new(qmp_socket: @socket, functions: { 2 => 'qemu-xhci' })
-    error = assert_raises(Erx::Error) { plan(pcie: pcie, display: Erx::QemuPlan::Display.new(qmp_socket: @socket)) }
-    assert_match(/not both/, error.message)
+    error = assert_raises(Erx::Error) { plan(pcie: pcie, display: Erx::QemuPlan::Display.new(qmp_socket: "#{@socket}2")) }
+    assert_match(/one QMP socket/, error.message)
+    assert_raises(Erx::Error) { plan(pcie: pcie, display: Erx::QemuPlan::Display.window) }
+  end
+
+  # A display beside the functions, as the kiosk's USB keyboard cell boots, shares their
+  # one QMP socket: QEMU is given it once.
+  def test_a_display_beside_the_functions_shares_their_qmp_socket
+    pcie = PCIE.new(qmp_socket: @socket, functions: { 2 => 'qemu-xhci' }, usb: ['usb-kbd'])
+    argv = plan(pcie: pcie, display: Erx::QemuPlan::Display.new(qmp_socket: @socket))
+    assert_equal 1, argv.count('-qmp')
+    assert_includes argv.each_cons(2).to_a, ['-device', 'qemu-xhci,addr=2,id=pcie2']
+    assert(argv.any? { |word| word.start_with?('virtio-gpu-device,') })
   end
 
   # A scripted QMP peer that greets, takes the capabilities command, and answers the next

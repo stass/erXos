@@ -13,6 +13,7 @@ require_relative 'net_device'
 require_relative 'quotes_fixture'
 require_relative 'screen_reference'
 require_relative 'source_revision'
+require_relative 'usb_boot'
 
 module Erx
   # The offline kiosk as an image package (docs/design-packaging.md, Verification): the
@@ -66,6 +67,24 @@ module Erx
   # minute's: the offline dashboard draws the same frame throughout a minute. Seeded:
   # root's row without front (Run#call's front false), under which the program's window
   # is never shown, the screen stays the dashboard's and the cell fails.
+  #
+  # The keyboard cell (docs/design-usb.md, "QEMU suites") boots the kiosk's image with
+  # qemu-xhci at the manifest's xhci slot and a usb-kbd on it, beside the display, the
+  # usb-kbd bound to the display's console so that a key QMP sends to that console reaches
+  # it and not the display's virtio keyboard (KEYBOARD_PLUGS, keyboard_sends). From the
+  # system's Erlang shell, reached as the usb suite reaches it (UsbBoot.first_key), the
+  # prelude (kiosk_line) finds, at the display domain, the dashboard's window process,
+  # the erx_window whose label is the dashboard's, and arms a tracer, in a trace session
+  # of its own, of what that process answers its client's reads. Then the usb suite's
+  # first line waits at the USB domain until the keyboard is described and at the display
+  # domain until its follower reads the usb_input tree, the harness types a, and the
+  # second line (keyboard_typed_line) asks both tracers what they saw: the cell passes
+  # only when every stage of KEYBOARD_STAGES holds, KEY_A's down and up routed to the
+  # display from the USB domain's input tree and a read of the dashboard window's `kbd`,
+  # which only the dashboard's UI reads, answered with the typed `a`. The dashboard draws
+  # nothing for a key, so the screen cannot show it, and logging keys would put what a
+  # user types on the console. Seeded, by hand in the tree, a rebuilt image that must
+  # fail the cell: the boot keyboard report's decoder dropping every pressed key.
   #
   # The runtime cell (docs/design-packaging.md, "An app's runtime" and Verification) boots
   # two fixture packages of one Erlang application (test/fixtures/app_runtime), both
@@ -226,6 +245,52 @@ module Erx
     # The answer: the status as the app set it, then with the command it recorded.
     SVC_SHOWN = /state\tready\r*\n(?:[^\r\n]*\r*\n)*?state\tready\r*\nlast\thello\r*\n/n
     SVC_COMMANDED = /erx_svcecho: svcecho ctl hello\r?\n/n
+    KEYBOARD = '-keyboard'
+    # The keyboard cell's one USB device, on qemu-xhci (QemuPlan::Pcie), bound to the
+    # display's console.
+    KEYBOARD_PLUGS = [QemuPlan::UsbDevice.new(model: 'usb-kbd', id: 'usbkbd0', port: '1', display: QemuPlan::DISPLAY_ID)].freeze
+    # The stages the keyboard cell's answers must all show passed: the dashboard's window
+    # found and its tracer armed, the keyboard described at the USB domain, the display's
+    # follower reading the input tree, KEY_A's down and up routed to the display from it,
+    # and the dashboard window's `kbd` read answered with the key.
+    KEYBOARD_STAGES = %w[windowed described followed typed kiosk_typed].freeze
+    # The record a read of a window's `kbd` takes for the typed a (erx_window's typed/2).
+    KIOSK_RECORD = '{ok,<<$c,$a,0>>}'
+    # The body of the fun the prelude runs at the display domain. KiFind() is the
+    # erx_window whose label is the dashboard's, looked for every 200 ms until
+    # SHOWN_SECONDS have passed, or none. KiTr, registered ki_tracer, traces in a session of
+    # its own what that process answers its client's reads (erx_fs_waits:answer/3) and
+    # keeps the first 64 answers until asked, then waits up to 5 s at a time for more until
+    # it holds KIOSK_RECORD, and ends its session once it answers. It answers, as text,
+    # whether the window was found and the tracer armed, and the window.
+    KIOSK_ARM = [
+      "KiEnd=erlang:monotonic_time(millisecond)+#{SHOWN_SECONDS * 1000}",
+      'KiFind=fun KiFi()->case [KiW||KiW<-processes(),case proc_lib:initial_call(KiW) of {erx_window,_,_}->true;_->false end,' \
+      "(catch gen_server:call(KiW,{read,label,0,64},1000))=:={ok,<<\"#{NAME}\">>}] of [KiW1|_]->KiW1;" \
+      '[]->case erlang:monotonic_time(millisecond)<KiEnd of true->timer:sleep(200),KiFi();false->none end end end',
+      'KiWin=KiFind()', 'KiSelf=self()',
+      'KiArm=fun()->KiTr=spawn(fun()->KiS=trace:session_create(ki_kiosk,self(),[]),' \
+      'trace:function(KiS,{erx_fs_waits,answer,3},true,[global]),trace:process(KiS,KiWin,true,[call]),KiSelf!ki_armed,' \
+      '(fun KiTl(KiA)->receive {trace,_,call,{erx_fs_waits,answer,[_,KiR,_]}} when length(KiA)<64->KiTl([KiR|KiA]);' \
+      "{ki_get,KiP}->(fun KiGe(KiB)->case lists:member(#{KIOSK_RECORD},KiB) of " \
+      'true->trace:session_destroy(KiS),KiP!{ki_records,lists:reverse(KiB)};' \
+      'false->receive {trace,_,call,{erx_fs_waits,answer,[_,KiR2,_]}}->KiGe([KiR2|KiB]) ' \
+      'after 5000->trace:session_destroy(KiS),KiP!{ki_records,lists:reverse(KiB)} end end end)(KiA);' \
+      '_->KiTl(KiA) end end)([]) end),true=register(ki_tracer,KiTr),receive ki_armed->true after 5000->false end end',
+      'KiArmed=is_pid(KiWin) andalso KiArm()',
+      'KiText=iolist_to_binary(io_lib:format("~0kP",[{[{windowed,KiArmed}],KiWin},40]))',
+      'binary:part(KiText,0,min(byte_size(KiText),1000))'
+    ].join(',').freeze
+    # How long the prelude may take: the window's search, then the arm.
+    KIOSK_SECONDS = SHOWN_SECONDS + 20
+    # The body of the fun the second line runs at the display domain: the answers the
+    # dashboard window's tracer saw, as text, whether one is KIOSK_RECORD first.
+    KEYBOARD_TYPED = [
+      'ki_tracer!{ki_get,self()}',
+      'KiRs=receive {ki_records,KiRe}->KiRe after 15000->[] end',
+      "KiText=iolist_to_binary(io_lib:format(\"~0kP\",[{[{kiosk_typed,lists:member(#{KIOSK_RECORD},KiRs)}],KiRs},40]))",
+      'binary:part(KiText,0,min(byte_size(KiText),1000))'
+    ].join(',').freeze
     module_function
 
     # Plants the leak in the dashboard copy at app (ImageApps.packed's seed); raises when
@@ -396,6 +461,37 @@ module Erx
       raise Error, "space #{space} started #{count} schedulers on the cell's #{cpus} CPUs" if space
     end
 
+    # The keyboard cell's prelude at the system's Erlang shell (the module's comment): the
+    # arm's answer at the display domain, tagged usb_kiosk. A failed call answers its
+    # failure, which shows no stage.
+    def kiosk_line = [
+      "KiArmed=try erpc:call(#{UsbBoot::DISPLAY_NODE},fun()->#{KIOSK_ARM} end,#{KIOSK_SECONDS * 1000}) " \
+      'catch KiC:KiR->{KiC,KiR} end',
+      'io:format("~0kp~n",[{usb_kiosk,KiArmed}])'
+    ].join(',').concat(".\r").freeze
+
+    # The keyboard cell's second line, typed once the key has been sent: what the display's
+    # two tracers saw, tagged usb_typed.
+    def keyboard_typed_line =
+      UsbBoot.calls_line('usb_typed', [[UsbBoot::DISPLAY_NODE, UsbBoot.typed_body], [UsbBoot::DISPLAY_NODE, KEYBOARD_TYPED]])
+
+    # Types the key as UsbBoot.type_key does, to the display's console, where the usb-kbd is
+    # bound, through the QMP socket at socket.
+    def keyboard_sends(socket) =
+      UsbBoot.qmp(socket) { |client| UsbBoot::TYPED.each { |events| client.input_events(events, device: QemuPlan::DISPLAY_ID) } }
+
+    # The keyboard cell's points from the command shell on: UsbBoot.first_key's, with
+    # kiosk_line its prelude, the usb suite's first line for the one keyboard and
+    # keyboard_typed_line, the key typed by keyboard_sends through the QMP socket at
+    # socket. Every stage an answer shows passed goes through side, by its own name, and
+    # each answer's text through note.
+    def keyboard_points(shell, socket:, side:, note:)
+      prelude = UsbBoot::Prelude.new(tag: 'usb_kiosk', line: kiosk_line, seconds: KIOSK_SECONDS)
+      UsbBoot.first_key([shell], socket: socket, sides: KEYBOARD_STAGES.to_h { |stage| [stage, stage] }, side: side,
+                                 note: note, next_line: '', prelude: prelude, sends: method(:keyboard_sends),
+                                 first: UsbBoot.line(devices: KEYBOARD_PLUGS.size), typed: keyboard_typed_line)
+    end
+
     # The points of a cell that checks its boot at the command shell alone: shell, the
     # production checkpoints' last, verified by the block.
     def at_shell(shell, &check) = [shell.merge(verify: ->(_text) { check.call }).freeze]
@@ -519,9 +615,9 @@ module Erx
 
       # Packs the package once (ImageApps.packed_kiosk), then an image of it and one of its
       # altered copy, and boots each at one CPU, the altered cell whatever the first found,
-      # then the quotes cell, the front cell, the runtime cell and the svc cell, whose packages are packed
+      # then the quotes cell, the keyboard cell, the front cell, the runtime cell and the svc cell, whose packages are packed
       # over the kiosk's SDK. Returns { "hvf-1cpu" => 'passed', "hvf-1cpu-altered" =>
-      # 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-front" => 'passed',
+      # 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-keyboard" => 'passed', "hvf-1cpu-front" => 'passed',
       # "hvf-1cpu-runtime" => 'passed', "hvf-1cpu-svc" => 'passed' }, a cell that failed 'failed' with its reason in
       # notes. trusted false seeds the quotes cell: its store trusts another root; front
       # false seeds the front cell: root's display grant has no front.
@@ -536,8 +632,9 @@ module Erx
         draw.call(WARM_MINUTE)
         shown = { 'hvf-1cpu' => package, "hvf-1cpu#{ALTERED}" => Kiosk.altered(package, directory: altered_directory) }
                 .to_h { |cell, packed| [cell, status(cell) { shown_boot(cell, packed, fiasco, work, draw: draw) }] }
-        quotes, fronted, runtime, svc = [QUOTES, FRONT, RUNTIME, SVC].map { |suffix| "hvf-1cpu#{suffix}" }
+        quotes, fronted, runtime, svc, keyboard = [QUOTES, FRONT, RUNTIME, SVC, KEYBOARD].map { |suffix| "hvf-1cpu#{suffix}" }
         shown.merge(quotes => status(quotes) { quotes_boot(quotes, package, fiasco, work, trusted: trusted) },
+                    keyboard => status(keyboard) { keyboard_boot(keyboard, package, fiasco, work) },
                     fronted => status(fronted) { front_boot(fronted, package, fiasco, work, draw: draw, front: front) },
                     runtime => status(runtime) { runtime_boot(runtime, fiasco, work, sdk: kiosk.sdk) },
                     svc => status(svc) { svc_boot(svc, fiasco, work, sdk: kiosk.sdk) })
@@ -567,6 +664,19 @@ module Erx
                                                                                        compiler: @compiler, linker: @linker)
         cell = "hvf-1cpu#{SVC}"
         { cell => status(cell) { svc_boot(cell, fiasco, work, sdk: sdk) } }
+      end
+
+      # The keyboard cell alone, as { "hvf-1cpu-keyboard" => 'passed' } or 'failed' with its
+      # reason in notes: the boot a seeded tree takes (the module's comment) without the
+      # kiosk's other cells.
+      def keyboard(jobs: 4, build: true)
+        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
+        fiasco.build(jobs: jobs) if build
+        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-keyboard'))
+        package = ImageApps.packed_kiosk(FileUtils.mkdir_p(File.join(work, 'kiosk')).first, root: @root, runner: @runner,
+                                                                                           compiler: @compiler, linker: @linker).package
+        cell = "hvf-1cpu#{KEYBOARD}"
+        { cell => status(cell) { keyboard_boot(cell, package, fiasco, work) } }
       end
 
       # The soak on QEMU (docs/design-platforms.md, "On QEMU"): the quotes cell's image with
@@ -624,6 +734,18 @@ module Erx
         raise Error, 'the kiosk cell needs a git checkout: its clock check reads the build date' unless revision
 
         revision.committed_at
+      end
+
+      # The keyboard cell's boot, with KEYBOARD_PLUGS on qemu-xhci, its points
+      # Kiosk.keyboard_points; it fails unless every stage of KEYBOARD_STAGES passed.
+      def keyboard_boot(cell, package, fiasco, work)
+        seen = []
+        boot(cell, [package], fiasco, work, usb: KEYBOARD_PLUGS) do |shell, _serial, socket, _directory|
+          Kiosk.keyboard_points(shell, socket: socket, side: ->(stage) { seen << stage },
+                                       note: ->(text) { @notes << "#{cell}: #{text}" })
+        end
+        missing = KEYBOARD_STAGES - seen
+        raise Error, "the keyboard cell's stages #{missing.join(', ')} did not pass (each answer is in the notes)" unless missing.empty?
       end
 
       # The front cell's boot, its image adding FRONT_PROGRAM (added_program), its points
@@ -716,9 +838,10 @@ module Erx
       # domain release adds its programs. The block is given the command shell's
       # checkpoint, its wait raised for the longest cell's checks, with the serial log's
       # path, the QMP socket and the cell's directory, and answers the points from the
-      # shell on.
+      # shell on. usb, when not empty, is the devices on a qemu-xhci at the manifest's xhci
+      # slot (PcieDomain.xhci), which share the display's QMP socket.
       def boot(cell, packages, fiasco, work, manifest: @manifest, kind: ProductionImage::MediumKind.development, nic: nil,
-               login_key: nil, &points)
+               login_key: nil, usb: [], &points)
         directory = OutputDirectory.prepare(root: @root, mode: 0o700, path: File.join(work, cell))
         production = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                          fiasco: fiasco, login_key: login_key)
@@ -729,9 +852,13 @@ module Erx
         display = QemuPlan::Display.new(qmp_socket: socket)
         slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: CPUS, directory: directory,
                                         display: display)
+        pcie = unless usb.empty?
+                 QemuPlan::Pcie.new(qmp_socket: socket, functions: { PcieDomain.xhci(@machine.platform).slot => 'qemu-xhci' },
+                                    usb: usb)
+               end
         Qemu.new(root: @root, runner: @runner, program: @qemu)
             .run(platform: @machine.platform, accel: 'hvf', cpus: CPUS, image: slot.image, memory_mib: @machine.memory_mib,
-                 directory: File.join(directory, 'boot'), display: display, dtb: slot.tree, disks: slot.disks, nic: nic,
+                 directory: File.join(directory, 'boot'), display: display, pcie: pcie, dtb: slot.tree, disks: slot.disks, nic: nic,
                  checkpoints: checkpoints(built, slot.choice, manifest: manifest) { |shell| points.call(shell, File.join(directory, 'boot', 'serial.log'), socket, directory) })
       end
 

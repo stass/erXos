@@ -50,7 +50,7 @@ class QemuDisplayTest < Minitest::Test
   def test_a_display_adds_three_devices_on_their_own_transports_and_qmp
     argv = plan(display: DISPLAY.new(qmp_socket: @socket))
     devices = pairs(argv).select { |flag, _| flag == '-device' }.map(&:last)
-    assert_equal %w[virtio-gpu-device,bus=virtio-mmio-bus.15 virtio-keyboard-device,bus=virtio-mmio-bus.14
+    assert_equal %w[virtio-gpu-device,id=video0,bus=virtio-mmio-bus.15 virtio-keyboard-device,bus=virtio-mmio-bus.14
                     virtio-tablet-device,bus=virtio-mmio-bus.13], devices
     assert_includes pairs(argv), ['-qmp', "unix:#{@socket},server=on,wait=off"]
     assert_includes pairs(argv), ['-display', 'none']
