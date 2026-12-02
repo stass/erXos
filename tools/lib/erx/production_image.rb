@@ -561,8 +561,9 @@ module Erx
     PUBLISHED_APPS_DIRECTORY = 'build/published-apps'
 
     # `tools/erx pack`'s one build: Fiasco for platform (Fiasco#build_for), then the
-    # production image of the board's manifest as machine carries it
-    # (Machine#board_manifest), on machine, Machine.development by default, into
+    # production image of manifest_source, by default the board's manifest as machine
+    # carries it (Machine#board_manifest), and for `tools/erx pack --bondcheck` the Pi 4's
+    # pairing card's (BtDomain.pairing_card_manifest), on machine, Machine.development by default, into
     # directory, packed_directory by default, cleared first; with the packages of apps (ImageApps::Plan,
     # `tools/erx pack --app`), and with its medium when medium, a MediumKind, is given:
     # the published kind is the website's (`tools/erx pack --published`). What the
@@ -573,16 +574,17 @@ module Erx
     # build_medium's result. The raspi4b suite packs the development card for QEMU's
     # model (Machine.qemu_model) into a directory of its own (Raspi4bShell::PACKED_DIRECTORY).
     def self.pack_platform(root:, runner:, compiler:, linker:, platform:, medium:, jobs: 4, apps: ImageApps.none,
-                           machine: Machine.development(platform), directory: packed_directory(platform))
+                           machine: Machine.development(platform), directory: packed_directory(platform),
+                           manifest_source: machine.board_manifest(root))
       check_medium(medium, machine: machine, apps: apps) if medium
       DoomProgram.check_fetched(root: root, runner: runner) if medium&.published?
       fiasco = Fiasco.new(root: root, runner: runner, compiler: compiler)
       fiasco.build_for(platform, jobs: jobs)
       cleared = clear_directory(root: root, path: File.join(root, directory))
       image = new(root: root, runner: runner, compiler: compiler, linker: linker, machine: machine, fiasco: fiasco)
-      return image.build(directory: cleared, apps: apps) unless medium
+      return image.build(directory: cleared, manifest_source: manifest_source, apps: apps) unless medium
 
-      image.build_medium(directory: cleared, kind: medium, apps: apps)
+      image.build_medium(directory: cleared, kind: medium, manifest_source: manifest_source, apps: apps)
     end
 
     # The image and the medium that holds it, both in directory, which must be clean: by

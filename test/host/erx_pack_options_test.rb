@@ -5,6 +5,7 @@
 require 'minitest/autorun'
 load File.expand_path('../../tools/erx', __dir__)
 require_relative '../../tools/lib/erx/production_image'
+require_relative '../../tools/lib/erx/bt_domain'
 
 # The pure half of `tools/erx pack`: its options (Erx::CLI.pack_options). An image's
 # packages lie in its medium's system partition, so an --app packs the medium as
@@ -43,5 +44,39 @@ class ErxPackOptionsTest < Minitest::Test
   def test_the_probe_takes_no_app
     error = assert_raises(Erx::Error) { Erx::CLI.pack_options(['--probe', 'header', '--app', 'examples/dashboard']) }
     assert_equal 'pack: --probe packs a card of its own and takes no app', error.message
+  end
+end
+
+# The Pi 4's pairing card (--bondcheck; Erx::BtDomain.pairing_card_manifest) is a
+# development card, so it implies the medium as an --app does; it is not the medium the
+# website offers, and not a probe card.
+class ErxPackBondcheckTest < Minitest::Test
+  KIND = Erx::ProductionImage::MediumKind
+
+  def test_the_pairing_card_is_a_development_card
+    options = Erx::CLI.pack_options(%w[--bondcheck --platform raspi4b])
+    assert_equal KIND.development, options.medium
+    assert options.bondcheck
+    refute Erx::CLI.pack_options(%w[--medium --platform raspi4b]).bondcheck
+  end
+
+  def test_the_pairing_card_is_neither_published_nor_a_probe
+    [%w[--published], %w[--probe header]].each do |other|
+      error = assert_raises(Erx::Error) { Erx::CLI.pack_options(['--bondcheck', *other, '--platform', 'raspi4b']) }
+      assert_equal 'pack: --bondcheck packs the pairing card, a development card: no --published or --probe', error.message
+    end
+  end
+
+  # What --bondcheck packs: the Pi 4's development card's manifest with bleuart's grant
+  # naming bondcheck (Erx::BtDomain.pairing_card_manifest); without it, the board's own.
+  # A board with no bleuart grant has no pairing card, and is refused before Fiasco builds.
+  def test_the_pairing_card_packs_the_derived_manifest
+    pi = Erx::CLI.pack_options(%w[--bondcheck --platform raspi4b]).platform
+    board = Erx::ProductionImage::Machine.development(pi).board_manifest(Erx::ROOT)
+    assert_equal board, Erx::CLI.pack_manifest(pi, bondcheck: false)
+    assert_equal Erx::BtDomain.pairing_card_manifest(board), Erx::CLI.pack_manifest(pi, bondcheck: true)
+    virt = Erx::CLI.pack_options(%w[--bondcheck --platform qemu-virt]).platform
+    error = assert_raises(Erx::Error) { Erx::CLI.pack_manifest(virt, bondcheck: true) }
+    assert_equal 'the manifest has no facet bleuart_ble record', error.message
   end
 end

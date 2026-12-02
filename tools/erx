@@ -447,9 +447,13 @@ module Erx
     # later. --local makes it a local test image, which takes a package whose license is
     # not permissive and never leaves this host (ImageApps::Plan). A board's card is the
     # website's whatever its kind and takes no app, signer or --local either
-    # (ProductionImage.check_medium).
+    # (ProductionImage.check_medium). With --bondcheck, the development card is the
+    # Raspberry Pi 4's pairing card (BtDomain.pairing_card_manifest), whose bleuart grant
+    # names the bond check beside nus, for the board's pairing checklist
+    # (docs/design-bluetooth.md, "On the board"); it lies where the development card
+    # does, so `tools/erx netboot` stages it, and the next pack replaces it.
     def self.pack(arguments)
-      pack_options(arguments) => { platform:, medium:, probe:, sources:, enable:, signers:, local: }
+      pack_options(arguments) => { platform:, medium:, probe:, bondcheck:, sources:, enable:, signers:, local: }
       runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
       environment = host_environment(runner: runner)
       return pack_probe(runner: runner, environment: environment, platform: platform) if probe
@@ -457,9 +461,9 @@ module Erx
                         compiler: environment.fetch('ERX_CLANG'), linker: environment.fetch('ERX_LLD'))
       result = ProductionImage.pack_platform(root: ROOT, runner: runner, compiler: environment.fetch('ERX_CLANG'),
                                              linker: environment.fetch('ERX_LLD'), platform: platform, medium: medium,
-                                             apps: apps)
+                                             apps: apps, manifest_source: pack_manifest(platform, bondcheck: bondcheck))
       built, written = medium ? result : [result, nil]
-      Terminal.puts("production image: #{built.single}")
+      Terminal.puts("production image: #{built.single}#{' (the pairing card: bleuart serves nus and bondcheck)' if bondcheck}")
       case written
       in nil
         nil
@@ -475,18 +479,32 @@ module Erx
       0
     end
 
+    # The manifest pack packs for platform: the board's own as its development machine
+    # carries it (ProductionImage::Machine#board_manifest), or with bondcheck the Pi 4's
+    # pairing card's, derived from it, which refuses a board with no bleuart grant
+    # before Fiasco builds.
+    def self.pack_manifest(platform, bondcheck:)
+      board = ProductionImage::Machine.development(platform).board_manifest(ROOT)
+      return board unless bondcheck
+
+      require_relative 'lib/erx/bt_domain'
+      BtDomain.pairing_card_manifest(board)
+    end
+
     # pack's options, parsed from arguments and checked whole before anything is built.
-    PackOptions = Data.define(:platform, :medium, :probe, :sources, :enable, :signers, :local)
+    PackOptions = Data.define(:platform, :medium, :probe, :bondcheck, :sources, :enable, :signers, :local)
 
     # The PackOptions of pack's arguments, parsed and checked. medium is the medium's
     # stated kind (ProductionImage::MediumKind), or nil for the image alone: --published
     # gives the published kind, and otherwise --medium the development kind, as an --app
     # does, since an image's packages lie in its medium's system partition. The published
     # medium takes no app, signer or --local of its builder's, and --probe takes no medium.
+    # --bondcheck, the pairing card, is a development card, so it implies the medium too.
     def self.pack_options(arguments)
       require_relative 'lib/erx/production_image'
       medium = false
       published = false
+      bondcheck = false
       local = false
       probe = nil
       sources = []
@@ -496,6 +514,7 @@ module Erx
         flags.on('--medium') { medium = true }
         flags.on('--published') { published = true }
         flags.on('--probe NAME', %w[header]) { |name| probe = name }
+        flags.on('--bondcheck') { bondcheck = true }
         flags.on('--app PATH') { |path| sources << File.expand_path(path) }
         flags.on('--enable NAME') { |name| enable << name }
         flags.on('--signer FILE') { |path| signers << File.expand_path(path) }
@@ -505,16 +524,19 @@ module Erx
       builders = local || !(sources + enable + signers).empty?
       raise Error, 'pack: --probe packs a card of its own and takes no --medium or --published' if probe && (medium || published)
       raise Error, 'pack: --probe packs a card of its own and takes no app' if probe && builders
+      if bondcheck && (published || probe)
+        raise Error, 'pack: --bondcheck packs the pairing card, a development card: no --published or --probe'
+      end
       if published && builders
         raise Error, 'pack: --published packs the medium the website offers, which takes no app, signer or --local'
       end
 
       kind = if published
                ProductionImage::MediumKind.published
-             elsif medium || !sources.empty?
+             elsif medium || bondcheck || !sources.empty?
                ProductionImage::MediumKind.development
              end
-      PackOptions.new(platform: platform, medium: kind, probe: probe, sources: sources.freeze,
+      PackOptions.new(platform: platform, medium: kind, probe: probe, bondcheck: bondcheck, sources: sources.freeze,
                       enable: enable.freeze, signers: signers.freeze, local: local)
     end
 
@@ -871,7 +893,7 @@ module Erx
     end
 
     def self.help(_arguments)
-      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]')
+      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]')
       0
     end
 
