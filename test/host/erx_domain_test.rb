@@ -161,6 +161,7 @@ class ErxDomainTest < Minitest::Test
     # files interface would do the same for a display the system domain serves.
     Fault.new(name: 'an installation that carries the files interface for every service', file: MINTS,
               from: "        \#{service := drive} -> ?ERX_SERVICE_DRIVE;\n" \
+                    "        \#{server := {app, _Name}} -> ?ERX_SERVICE_SVC;\n" \
                     '        #{server := Server, service := Service} -> maps:get({Server, Service}, Interfaces)',
               to: '        #{service := _} when is_map(Interfaces) -> ?ERX_SERVICE_FILES',
               caught_by: 'an_install_carries_its_service_rows_interface_test'),
@@ -412,6 +413,18 @@ class ErxDomainTest < Minitest::Test
               from: 'ready(Id, _Inspect, #{ending := true} = State) ->',
               to: 'ready(Id, _Inspect, #{ending := never} = State) ->',
               caught_by: 'a_report_once_ending_ends_the_domain_test_'),
+    # Only a session the service says serves a name provides its tree
+    # (docs/design-app-trees.md, "Providing"): a core that takes any session's svc mint,
+    # or one that takes a name the manifest gives an svc service, makes a provider the
+    # declaration did not.
+    Fault.new(name: 'any session provides svc', file: MINTS,
+              from: "provided_tree(Id, _Trees, {ok, _Mint}, _State) ->\n    {[{not_serving, {session, Id}}], none}.",
+              to: "provided_tree(_Id, _Trees, {ok, Mint}, _State) ->\n    {[], {<<\"dash\">>, Mint}}.",
+              caught_by: 'a_tree_only_its_serving_session_provides_test'),
+    Fault.new(name: 'a provider named like a manifest svc service', file: MINTS,
+              from: 'case lists:member(Name, Reserved) of',
+              to: 'case lists:member(Name, Reserved -- Reserved) of',
+              caught_by: 'a_tree_only_its_serving_session_provides_test'),
     # The CPU frequency service's keeper (docs/design-frequency.md, "Bounds"): one
     # restarted as an ordinary child hands the next service an empty table, with no
     # cap that was held in it.

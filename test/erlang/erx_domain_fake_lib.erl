@@ -97,7 +97,7 @@ configured() ->
                                     restarts => 1, restart_period_s => 60, drives => []}]},
                     persistent_term:get({?MODULE, boot}, #{}))}.
 %% Principal 1's template, or the templates the persistent term {?MODULE, templates} sets.
-templates() -> {ok, persistent_term:get({?MODULE, templates}, [#{template => 0, principal => 1}])}.
+templates() -> {ok, persistent_term:get({?MODULE, templates}, [#{template => 0, principal => 1, serves => none}])}.
 
 %% No apps row, or the app entries the persistent term {?MODULE, apps} sets.
 apps() -> {ok, persistent_term:get({?MODULE, apps}, none)}.

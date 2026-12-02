@@ -132,7 +132,8 @@ principal is made on request: its index among the templates and its
 principal, which has no other. It is no configured domain, and the boot
 creates none.
 """.
--type template() :: #{template := non_neg_integer(), principal := pos_integer()}.
+-type template() :: #{template := non_neg_integer(), principal := pos_integer(),
+                      serves := erx_pkg_header:serves()}.
 
 -doc "The apps row's app entries in the library's view (apps/0).".
 -type apps() :: #{template := non_neg_integer(), first := pos_integer(),

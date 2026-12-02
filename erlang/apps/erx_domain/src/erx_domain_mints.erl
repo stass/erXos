@@ -134,6 +134,24 @@ by server_settled/3 and {grant, Name, Id} by system_grant/4, or answers wait,
 so the domain service keeps every waiter in one list and asks it again after
 each change of the grants or the starting rows.
 
+An app's tree (docs/design-app-trees.md, "Providing" and "Granting"). A
+session's ready report also carries its part in app trees, which the service
+decided from its own record of the session, never from the report:
+serves => Name when a keeper started the session for its principal Name's start
+row and its plan serves svc, and commands => Rights when its template holds
+start, Rights that grant's. Its provides may name svc beside its lines, and a
+mint under svc is accepted only from a session that serves, for a Name the
+manifest gives no service of the svc interface (AT9), and owned by the session;
+any other is refused, and the rest of the report stands. The accepted session is
+Name's provider until it ends. Each commanding session holds one grant of each
+provided tree, keyed {{session, S}, {svc, Name}}, of the service svc with its
+server {app, Name}, the interface's quantities (?ERX_TREE_QUANTITIES) and the
+commander's rights: a commander's report adds one for each provider, and a
+provider's report one for each commander that has none. A provider's end leaves
+each record, which reconcile/1 moves to idle, so the next provider of Name
+carries it on; a commander's end deletes its records. A grant's current pair is
+then its tree's provider and its grantee.
+
 A session's lines (docs/design-system.md, "A session's lines"). A session's
 ready report also carries its node and its provides, the mints of its lines,
 each under a name of ?ERX_LINES. A name outside them refuses the map whole; a
@@ -185,6 +203,9 @@ from one counter, so a tag names one of them at most.
 -type reason() :: {introduce, term()} | bad_reply | {deadline, pending()}.
 %% The service whose grant a session's ready report marks, the display its start named.
 -type marked() :: {display, name()} | none.
+%% A session's part in app trees, which the service decides: the app name it may
+%% provide a tree of, and the rights of its start grant, by which it commands apps.
+-type trees() :: #{serves => binary(), commands => ro | rw}.
 %% What a process of the system domain waits to see settle (settled/3), a closed set.
 -type query() :: namespace | {server, name()} | {grant, name(), id()}.
 -type grant() :: idle
@@ -207,7 +228,7 @@ from one counter, so a tag names one of them at most.
 %% untrusted events' fields are any term a domain sent.
 -type event() :: {ready, row(), id(), node(), Provides :: term()}
                | {ended, row(), id()}
-               | {session_ready, [{name(), row(), map()}], id(), node(), marked(), Provides :: term()}
+               | {session_ready, [{name(), row(), map()}], id(), node(), marked(), trees(), Provides :: term()}
                | {line, Asker :: term(), name(), Session :: id(), Peer :: id(), Opening :: pid()}
                | {session_ended, id()}
                | {introduced, tag(), ok | {error, term()}}
@@ -229,8 +250,11 @@ from one counter, so a tag names one of them at most.
 -type line_op() :: #{state := {introducing | minting, pair(), tag()}, asker := term(), opening := pid()}.
 -type incarnation() :: {id(), ready, node(), Providers :: #{name() => pid()}} | {id(), ended}.
 -opaque state() :: #{declared := #{row() => [name()]},
-                     grants := #{key() => #{server := row(), service := name(), limits := map(), mark := boolean(),
-                                            state := grant()}},
+                     grants := #{key() => #{server := row() | {app, binary()}, service := name(), limits := map(),
+                                            mark := boolean(), state := grant()}},
+                     providers := #{binary() => {id(), pid()}},
+                     commanders := #{id() => ro | rw},
+                     reserved := [binary()],
                      rows := #{row() => incarnation()},
                      sessions := sets:set(id()),
                      lines := #{id() => {node(), #{name() => pid()}}},
@@ -284,10 +308,12 @@ new(#{services := Services, grants := Grants, owner := Owner} = Config) when is_
                               || {Grantee, Name, Server, Limits} <- Grants, not is_template(Grantee)]
                              ++ drive_entries(Drives)),
     Windows = maps:get(windows, Config, []),
+    Interfaces = maps:get(interfaces, Config, #{}),
     #{declared => Declared, grants => Entries, rows => #{}, sessions => sets:new([{version, 2}]),
-          lines => #{}, line_ops => #{},
+          lines => #{}, line_ops => #{}, providers => #{}, commanders => #{},
+          reserved => [atom_to_binary(Name) || {_Server, Name} := ?ERX_SERVICE_SVC <- Interfaces],
           next_tag => 1, owner => Owner, files => maps:get(files, Config, []), windows => Windows,
-          inputs => maps:get(inputs, Config, []), interfaces => maps:get(interfaces, Config, #{}),
+          inputs => maps:get(inputs, Config, []), interfaces => Interfaces,
           areas => areas(Windows, Grants), deadline => maps:get(deadline, Config, ?DEADLINE)}.
 
 %% Each drive's grant record: of the service drive, installed as {drive, N} beside its
@@ -478,7 +504,7 @@ on_event({ended, Row, Id}, #{rows := Rows} = State) ->
             {Ended, Last} = end_lines(Id, Next),
             {Actions ++ Ended, Last}
     end;
-on_event({session_ready, Rows, Id, Node, Marked, Provides},
+on_event({session_ready, Rows, Id, Node, Marked, Trees, Provides},
          #{sessions := Sessions, grants := Grants, lines := Lines} = State) ->
     case sets:is_element(Id, Sessions) of
         true ->
@@ -487,10 +513,11 @@ on_event({session_ready, Rows, Id, Node, Marked, Provides},
             Added = maps:from_list([{{{session, Id}, Name}, entry(Server, Name, Limits, {display, Name} =:= Marked)}
                                     || {Name, Server, Limits} <- Rows]),
             {Refusals, Accepted} = session_lines(Id, Node, Provides, State),
-            {Actions, Next} = reconcile(State#{sessions := sets:add_element(Id, Sessions),
-                                               grants := maps:merge(Grants, Added),
-                                               lines := Lines#{Id => {Node, Accepted}}}),
-            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals] ++ Actions, Next}
+            {Refused, Provided} = provided_tree(Id, Trees, maps:find(svc, Accepted), State),
+            Ready = State#{sessions := sets:add_element(Id, Sessions), grants := maps:merge(Grants, Added),
+                           lines := Lines#{Id => {Node, maps:remove(svc, Accepted)}}},
+            {Actions, Next} = reconcile(tree_grants(Id, Trees, Provided, Ready)),
+            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals ++ Refused] ++ Actions, Next}
     end;
 on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
     case sets:is_element(Id, Sessions) of
@@ -499,7 +526,10 @@ on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
             %% their operations, and its line operations are answered; then nothing
             %% of the session is kept.
             Rest = sets:del_element(Id, Sessions),
-            {Actions, #{grants := Grants} = Next} = reconcile(State#{sessions := Rest}),
+            #{providers := Providers, commanders := Commanders} = State,
+            {Actions, #{grants := Grants} = Next} =
+                reconcile(State#{sessions := Rest, commanders := maps:remove(Id, Commanders),
+                                 providers := maps:filter(fun(_Name, {Of, _}) -> Of =/= Id end, Providers)}),
             {Ended, #{lines := Lines} = Last} = end_lines(Id, Next),
             {Actions ++ Ended,
              Last#{grants := maps:filter(fun({Grantee, _}, _) -> Grantee =/= {session, Id} end, Grants),
@@ -680,10 +710,10 @@ set_line(Key, Op, #{line_ops := Ops} = State) ->
     State#{line_ops := Ops#{Key := Op}}.
 
 %% The mints session Id's ready report names for its lines, at its node Node:
-%% {Refusals, Accepted}. A name outside ?ERX_LINES refuses the map whole; a value
-%% that is no pid the session owns refuses its entry alone.
+%% {Refusals, Accepted}. A name outside ?ERX_LINES and svc refuses the map whole; a
+%% value that is no pid the session owns refuses its entry alone.
 session_lines(Id, Node, Provides, State) when is_map(Provides) ->
-    case lists:all(fun(Name) -> is_map_key(Name, ?ERX_LINES) end, maps:keys(Provides)) of
+    case lists:all(fun(Name) -> Name =:= svc orelse is_map_key(Name, ?ERX_LINES) end, maps:keys(Provides)) of
         false ->
             {[{undeclared, {session, Id}}], #{}};
         true ->
@@ -698,6 +728,43 @@ session_lines(Id, Node, Provides, State) when is_map(Provides) ->
     end;
 session_lines(Id, _Node, _Provides, _State) ->
     {[{not_a_map, {session, Id}}], #{}}.
+
+%% The app tree session Id provides, from its accepted mint under svc, if any:
+%% {Refusals, none | {Name, Mint}}. Only a session the service says serves Name may
+%% provide, and only for a Name no service of the svc interface in the manifest has
+%% (AT9), so neither a configured row's environment nor an app's own start of
+%% erx_svc makes a provider. A refusal's detail is the session alone.
+provided_tree(_Id, _Trees, error, _State) ->
+    {[], none};
+provided_tree(Id, #{serves := Name}, {ok, Mint}, #{reserved := Reserved}) ->
+    case lists:member(Name, Reserved) of
+        true -> {[{reserved_name, {session, Id}}], none};
+        false -> {[], {Name, Mint}}
+    end;
+provided_tree(Id, _Trees, {ok, _Mint}, _State) ->
+    {[{not_serving, {session, Id}}], none}.
+
+%% State with session Id's part in app trees: its provided tree Provided, if any, as
+%% its name's provider, with a grant of it for each commander that holds none, and if
+%% Trees says it commands, itself as a commander with a grant of each provided tree.
+%% A grant already held is kept as it is, so a provider's successor carries it on.
+tree_grants(Id, Trees, Provided, #{providers := Providers, commanders := Commanders, grants := Grants} = State) ->
+    Next = case Provided of
+               none -> Providers;
+               {Name, Mint} -> Providers#{Name => {Id, Mint}}
+           end,
+    Held = case Trees of
+               #{commands := Rights} -> Commanders#{Id => Rights};
+               #{} -> Commanders
+           end,
+    Added = maps:from_list([{{{session, S}, {svc, Name}}, tree_entry(Name, Rights)}
+                            || S := Rights <- Held, Name := _ <- Next]),
+    State#{providers := Next, commanders := Held, grants := maps:merge(Added, Grants)}.
+
+%% An app tree's grant record: of the service svc from Name's provider, with the
+%% interface's quantities and Rights, its commander's start grant's.
+tree_entry(Name, Rights) ->
+    entry({app, Name}, svc, (maps:get(svc, ?ERX_TREE_QUANTITIES))#{rights => Rights}, false).
 
 %% The providers Row's Incarnation, {Id, Node}, may name: {Refusals, Accepted}, each
 %% refusal a reason and a bounded detail for the log. The name is checked first, so
@@ -759,9 +826,11 @@ admitted_message({ok, Pid}, ServerId, State) when is_pid(Pid) ->
 admitted_message(_Reply, _ServerId, _State) ->
     refused.
 
-%% Whether the ready server ServerId owns Pid.
-is_owned_by(Pid, ServerId, #{rows := Rows} = State) ->
-    [Node] = [Node || _Row := {Id, ready, Node, _} <- Rows, Id =:= ServerId],
+%% Whether the ready server ServerId, a configured row's incarnation or an app tree's
+%% providing session, owns Pid.
+is_owned_by(Pid, ServerId, #{rows := Rows, lines := Lines} = State) ->
+    [Node] = [Node || _Row := {Id, ready, Node, _} <- Rows, Id =:= ServerId]
+             ++ [Node || Id := {Node, _Lines} <- Lines, Id =:= ServerId],
     is_owned(Pid, {ServerId, Node}, State).
 
 %% Each grant brought to its current pair.
@@ -843,10 +912,18 @@ party_areas(request, _State) -> [].
 
 %% The request to the server's mint for the grant Key and its operation Tag, with the
 %% grant's limits as its mark has them (session_limits/2).
-mint_request(Key, {ServerId, GranteeId}, Tag, #{rows := Rows} = State) ->
+mint_request(Key, {ServerId, GranteeId}, Tag, State) ->
     #{mark := Mark, server := Server, service := Service} = grant_entry(Key, State),
-    #{Server := {ServerId, ready, _Node, #{Service := Mint}}} = Rows,
+    Mint = server_mint(Server, ServerId, Service, State),
     {mint, Tag, Mint, Service, GranteeId, session_limits(grant_limits(Key, State), Mark)}.
+
+%% The mint of Service that the ready server ServerId of Server named.
+server_mint({app, Name}, ServerId, svc, #{providers := Providers}) ->
+    #{Name := {ServerId, Mint}} = Providers,
+    Mint;
+server_mint(Server, ServerId, Service, #{rows := Rows}) ->
+    #{Server := {ServerId, ready, _Node, #{Service := Mint}}} = Rows,
+    Mint.
 
 %% The limits of the grant Key as its server mints it and its grantee holds it: its facet
 %% row's, and for a grant of an input service, which states no rights
@@ -873,6 +950,7 @@ session_limits(Limits, false) -> maps:remove(session, Limits).
 interface(Key, #{interfaces := Interfaces} = State) ->
     case grant_entry(Key, State) of
         #{service := drive} -> ?ERX_SERVICE_DRIVE;
+        #{server := {app, _Name}} -> ?ERX_SERVICE_SVC;
         #{server := Server, service := Service} -> maps:get({Server, Service}, Interfaces)
     end.
 
@@ -892,14 +970,25 @@ fail_at_deadline(Key, Pair, Reason, State) ->
     {[{failed, Key, Pair, Reason}], set_grant(Key, {failed, Pair, Reason}, State)}.
 
 %% The pair the grant Key should have: its server's ready incarnation, if that provides
-%% the grant's service, and its grantee's.
-current_pair({Grantee, _Installed} = Key, #{rows := Rows} = State) ->
+%% the grant's service, or for an app tree its provider, and its grantee's.
+current_pair({Grantee, _Installed} = Key, State) ->
     #{server := Server, service := Service} = grant_entry(Key, State),
-    case {Rows, ready_id(Grantee, State)} of
-        {#{Server := {ServerId, ready, _, #{Service := _}}}, GranteeId} when GranteeId =/= none ->
-            {ServerId, GranteeId};
-        _ ->
-            none
+    case {server_id(Server, Service, State), ready_id(Grantee, State)} of
+        {none, _} -> none;
+        {_, none} -> none;
+        Pair -> Pair
+    end.
+
+%% The id of Server's ready incarnation that provides Service, or none.
+server_id({app, Name}, svc, #{providers := Providers}) ->
+    case Providers of
+        #{Name := {Id, _Mint}} -> Id;
+        #{} -> none
+    end;
+server_id(Server, Service, #{rows := Rows}) ->
+    case Rows of
+        #{Server := {Id, ready, _, #{Service := _}}} -> Id;
+        #{} -> none
     end.
 
 ready_id(system, _State) ->

@@ -994,7 +994,7 @@ start_session(_Principal, _Start, #{lib := none} = State) ->
 start_session(Principal, Start, #{templates := Templates, principals := #{system := System, names := Names},
                                   lib := Lib, core := Core, boot_timeout := Timeout} = State) ->
     maybe
-        #{Principal := #{template := Template}} ?= Templates,
+        #{Principal := #{template := Template, serves := Serves}} ?= Templates,
         Rows = session_rows(Template, State),
         {ok, #{start := Displays} = Record} ?= session_start(Rows, Start, State),
         {ok, Prefix} ?= erx_domain_core:session_prefix(Principal, System, Names),
@@ -1003,13 +1003,23 @@ start_session(Principal, Start, #{templates := Templates, principals := #{system
         true ?= Ident =/= {error, bad_identifier},
         Display = default_display(Displays),
         Make = fun(Id, Pid) -> Lib:session(Id, Template, Name, Display, Pid) end,
-        build(Ident, Principal, {session, Template}, Make, Record#{rows => Rows, app => none}, Timeout, State)
+        Tree = tree(Start, Serves, maps:get(Principal, Names, none)),
+        build(Ident, Principal, {session, Template}, Make, Record#{rows => Rows, app => none, tree => Tree}, Timeout,
+              State)
     else
         #{} -> {{error, no_template}, State};
         {error, _} = Refused -> {Refused, State};
         error -> {{error, no_name}, State};
         false -> {{error, bad_identifier}, State}
     end.
+
+%% The app tree a session may provide (docs/design-app-trees.md, "Providing"): its
+%% principal's name Name when a keeper of the start service started it for the
+%% principal's start row, which its start says with row => true and only
+%% erx_starter_keeper sets, and its plan serves svc; none otherwise. So neither an
+%% app's own start of erx_svc nor a session another starter made provides a tree.
+tree(#{row := true}, svc, Name) when is_binary(Name) -> Name;
+tree(_Start, _Serves, _Name) -> none.
 
 %% The rows of a session of template Template: every facet row granted to the template,
 %% each {Name, Server, Limits}, Server a configured row or system. Decided once, as the
@@ -1039,7 +1049,9 @@ start_app(Name, Start, #{lib := Lib, core := Core, boot_timeout := Timeout} = St
         Display = default_display(Displays),
         Make = fun(Id, Pid) -> Lib:app_session(Id, Entry, Memory, Runtime, Serves, SessionName, Display, Pid) end,
         #{app_entries := #{template := Template}} = State,
-        build(Ident, Principal, {session, Template}, Make, Record#{rows => Rows, app => App}, Timeout, State)
+        Tree = tree(Start, Serves, Name),
+        build(Ident, Principal, {session, Template}, Make, Record#{rows => Rows, app => App, tree => Tree}, Timeout,
+              State)
     else
         error -> {{error, no_app}, State};
         {error, _} = Refused -> {Refused, State};
@@ -1071,7 +1083,7 @@ session_start(Rows, Start, #{mints := Mints} = State) when is_map(Start) ->
     Granted = maps:filter(fun(_Key, Display) ->
                                   is_atom(Display) andalso erx_domain_mints:granted(Rows, Display, Mints)
                           end, Displays),
-    case {facets(maps:without(?START_DISPLAYS, Start), State), maps:keys(Displays)} of
+    case {facets(maps:without([row | ?START_DISPLAYS], Start), State), maps:keys(Displays)} of
         {invalid, _} -> {error, {bad_spec, facets}};
         {_, [_, _]} -> {error, {bad_spec, display}};
         {_, [Key]} when Granted =/= Displays -> {error, {bad_spec, Key}};
@@ -1251,7 +1263,8 @@ serve(Id, #{origin := Origin, node := Node, start := Start} = Domain, Provides, 
                                              perform(Actions, Ready))),
     case Origin of
         {configured, Row} -> mints({ready, Row, Id, Node, Provides}, Answered);
-        {session, _Template} -> mints({session_ready, minted_rows(Domain), Id, Node, marked(Start), Provides},
+        {session, _Template} -> mints({session_ready, minted_rows(Domain), Id, Node, marked(Start), trees(Domain),
+                                       Provides},
                                       Answered);
         request -> Answered
     end.
@@ -1470,6 +1483,18 @@ granted(request, _Domain, _State) ->
 %% Each service of Services, a name and its server row, as {Name, Interface}, sorted.
 with_interfaces(Services, #{interfaces := Interfaces}) ->
     lists:usort([{Name, maps:get({Server, Name}, Interfaces)} || {Name, Server} <- Services]).
+
+%% A session's part in app trees, as the mint core takes it (docs/design-app-trees.md,
+%% "Providing" and "The grant"): serves => Name for the tree its record says it may
+%% provide (tree/3), and commands => Rights where its template holds the start
+%% service, Rights rw where that facet row's are rw or states none, and ro otherwise.
+trees(#{rows := Rows} = Domain) ->
+    Serves = case Domain of
+                 #{tree := Name} when is_binary(Name) -> #{serves => Name};
+                 #{} -> #{}
+             end,
+    maps:merge(Serves, maps:from_list([{commands, case maps:get(rights, Limits, rw) of rw -> rw; _ -> ro end}
+                                       || {start, system, Limits} <- Rows])).
 
 %% A session's rows of configured domains' services, which the mint core grants it.
 minted_rows(#{rows := Rows}) ->
@@ -2061,7 +2086,7 @@ mint_act({disarm, Tag}, #{mint_timers := Timers} = State) ->
     end;
 mint_act({failed, {Grantee, Name}, {ServerId, GranteeId}, Reason}, State) ->
     %% One line per operation, so bounded by the restarts of its two domains. Name is
-    %% the installed name, an atom or a drive's {drive, N}, so it is printed as a term.
+    %% the installed name, an atom, a drive's {drive, N} or an app tree's {svc, Name}, so it is printed as a term.
     logger:warning("erx_domain: facet ~0p of domain ~b for ~0p (domain ~b) failed: ~0p",
                    [Name, ServerId, Grantee, GranteeId, Reason]),
     State;

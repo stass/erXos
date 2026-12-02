@@ -874,8 +874,8 @@ session_names_test_() ->
      fun() ->
              persistent_term:put({erx_domain_fake_lib, boot}, #{domains => []}),
              persistent_term:put({erx_domain_fake_lib, templates},
-                                 [#{template => 0, principal => 1}, #{template => 1, principal => 2},
-                                  #{template => 2, principal => 3}]),
+                                 [#{template => 0, principal => 1, serves => none}, #{template => 1, principal => 2, serves => none},
+                                  #{template => 2, principal => 3, serves => none}]),
              ok = erx_domain_fake_lib:start_ns(),
              Log = erx_domain_fake_lib:start_log(),
              {ok, Service} = erx_domain_srv:start_link(#{lib => erx_domain_fake_lib, agent => erx_domain_fake_lib,
@@ -1063,7 +1063,7 @@ boot_order() ->
     %% is create_stop_kill's.
     #{configured := Configured, templates := Templates} = sys:get_state(erx_domain_srv),
     ?assertEqual([0, 1], lists:sort(maps:keys(Configured))),
-    ?assertEqual(#{1 => #{template => 0, principal => 1}}, Templates).
+    ?assertEqual(#{1 => #{template => 0, principal => 1, serves => none}}, Templates).
 
 create_stop_kill() ->
     Spec = #{name => <<"web">>, boot => <<"storage">>, memory => 4096,

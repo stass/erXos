@@ -56,7 +56,10 @@ or stopped.
 -opaque domain() :: {erx_domain, Id :: pos_integer(), Node :: node(), Pid :: pid()}.
 -type spec() :: #{name := binary(), atom() => term()}.
 %% A session's start (start_session/2).
--type start() :: #{console => term(), display => atom(), default_display => atom(), ends_with => [pid()]}.
+%% row => true says the session runs its principal's start row, which only a keeper
+%% of the start service says (docs/design-app-trees.md, "Providing").
+-type start() :: #{console => term(), display => atom(), default_display => atom(), ends_with => [pid()],
+                   row => true}.
 
 -doc """
 Creates a domain: {ok, Domain}, or {error, Reason}, Reason ending (the
@@ -165,7 +168,8 @@ display the session does not hold refuses it as start_session/2 does, and
 every error of create/1 else. The service holds it, as start_session/2's
 start, until the system release's boot has ended.
 """.
--spec start_app(binary(), #{display => atom(), default_display => atom()}) -> {ok, domain()} | {error, term()}.
+-spec start_app(binary(), #{display => atom(), default_display => atom(), row => true}) ->
+          {ok, domain()} | {error, term()}.
 start_app(Name, Start) when is_binary(Name), is_map(Start) ->
     gen_server:call(erx_domain_srv, {start_app, Name, Start}, infinity).
 

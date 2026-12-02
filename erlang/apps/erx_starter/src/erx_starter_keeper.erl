@@ -39,7 +39,10 @@ Start is what the table made: #{}, #{display => D} or
 #{default_display => D}, D a service name the merge or the command check
 found granted to the principal's template. The domain service takes the
 name as the atom of a service it knows, so a name with no atom is no
-service it serves and is refused without making one.
+service it serves and is refused without making one. The keeper adds
+`row => true`, which says the session runs its principal's start row: only a
+keeper sets it, and only such a session may provide its app's tree at
+/svc/NAME (docs/design-app-trees.md, "Providing").
 """.
 
 -export([start_link/2]).
@@ -133,7 +136,7 @@ start(Keeper, Who, Start) ->
     end.
 
 start_session(Who, Start) ->
-    try do_start(Who, maps:map(fun(_Key, Name) -> binary_to_existing_atom(Name) end, Start))
+    try do_start(Who, (maps:map(fun(_Key, Name) -> binary_to_existing_atom(Name) end, Start))#{row => true})
     catch
         error:badarg -> {error, no_service};
         exit:{Reason, {gen_server, call, _}} -> {error, Reason}

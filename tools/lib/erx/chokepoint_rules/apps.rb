@@ -91,6 +91,17 @@ module Erx
           sites: [KEEPER, 'erlang/apps/erx_domain/**/*'],
           seed: { START_CALLERS.first => "f(S) -> erx_domain:start_app(S, \#{}).\n" }
         ),
+        # AP2 with app trees (docs/design-app-trees.md, "Providing"): only a keeper says
+        # that a session runs its principal's start row, with row => true in its start,
+        # and only such a session may provide its app's tree at /svc/NAME, so no other
+        # starter of a session, erx_console's login among them, makes a provider.
+        Chokepoints::ErlangForbidden.new(
+          name: 'row-starters', rule: 'only erx_starter_keeper sets row => true in a start, a row session\'s mark',
+          design: 'docs/design-app-trees.md#providing', strings: :blanked,
+          scope: START_CALLERS, sites: [KEEPER],
+          pattern: /(?<!:)#{ErlangText::ATOM.call('row')}(?!\s*[(\/])/,
+          seed: { START_CALLERS.first => "f(S) -> erx_domain:start_session(S, maps:put(row, true, S)).\n" }
+        ),
         # The table alone stops a row, so its reads of a row's supervisor
         # (erx_starter_row:session/1) wait on no stop another process began. Every
         # route to the rows starts from one of two registered names: the tree's,

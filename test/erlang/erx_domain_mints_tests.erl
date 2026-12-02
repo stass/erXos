@@ -440,19 +440,19 @@ session_grants(State) -> erx_domain_mints:grants(State).
 
 %% S1 = 5 ready, session 9 ready and introduced: its grant is minting tag 1.
 session_minting() ->
-    {_, State} = run([ready(?S, 5, #{data => mint(5)}), {session_ready, ?ROWS, 9, node_of(9), none, #{}}, {introduced, 1, ok}], sessions()),
+    {_, State} = run([ready(?S, 5, #{data => mint(5)}), {session_ready, ?ROWS, 9, node_of(9), none, #{}, #{}}, {introduced, 1, ok}], sessions()),
     ?assertEqual(#{{{session, 9}, data} => {minting, {5, 9}, 1}}, session_grants(State)),
     State.
 
 %% Session 9's grant installed, and session 10's.
 two_sessions_installed() ->
-    {_, State} = run([{session_ready, ?ROWS, 10, node_of(10), none, #{}}, {introduced, 2, ok}, {minted, 5, 1, reply(5)},
+    {_, State} = run([{session_ready, ?ROWS, 10, node_of(10), none, #{}, #{}}, {introduced, 2, ok}, {minted, 5, 1, reply(5)},
                       {minted, 5, 2, reply(5)}, {installed, 9, 1}, {installed, 10, 2}],
                      session_minting()),
     State.
 
 session_ready_installs_test() ->
-    {Actions, State} = run([ready(?S, 5, #{data => mint(5)}), {session_ready, ?ROWS, 9, node_of(9), none, #{}}, {introduced, 1, ok},
+    {Actions, State} = run([ready(?S, 5, #{data => mint(5)}), {session_ready, ?ROWS, 9, node_of(9), none, #{}, #{}}, {introduced, 1, ok},
                             {minted, 5, 1, reply(5)}, {installed, 9, 1}], sessions()),
     ?assertEqual([[],
                   [{arm, 1, 10000}, {introduce, 1, 5, 9}],
@@ -469,7 +469,7 @@ files_sessions() -> erx_domain_mints:new((config([{template, 0}]))#{files => [da
 in_place(Starting, State) -> erx_domain_mints:in_place({session, 9}, Starting, State).
 
 namespace_waits_for_its_files_grants_test() ->
-    {_, Idle} = run([{session_ready, ?ROWS, 9, node_of(9), none, #{}}], files_sessions()),
+    {_, Idle} = run([{session_ready, ?ROWS, 9, node_of(9), none, #{}, #{}}], files_sessions()),
     %% No operation: the session waits while its server is starting, and not once it
     %% has ended or never started, when /data answers I/O error.
     ?assertNot(in_place([?S], Idle)),
@@ -488,13 +488,13 @@ namespace_waits_for_its_files_grants_test() ->
     ?assert(in_place([], Unprovided)).
 
 namespace_waits_for_no_other_grant_test() ->
-    {_, Minting} = run([ready(?S, 5, #{data => mint(5)}), {session_ready, ?ROWS, 9, node_of(9), none, #{}}, {introduced, 1, ok}], sessions()),
+    {_, Minting} = run([ready(?S, 5, #{data => mint(5)}), {session_ready, ?ROWS, 9, node_of(9), none, #{}, #{}}, {introduced, 1, ok}], sessions()),
     ?assert(in_place([?S], Minting)),
     ?assert(erx_domain_mints:in_place({session, 10}, [?S], Minting)),
     ?assert(erx_domain_mints:in_place({session, 10}, [?S], files_sessions())).
 
 session_before_its_server_waits_test() ->
-    {Actions, State} = run([{session_ready, ?ROWS, 9, node_of(9), none, #{}}, ready(?S, 5, #{data => mint(5)})], sessions()),
+    {Actions, State} = run([{session_ready, ?ROWS, 9, node_of(9), none, #{}, #{}}, ready(?S, 5, #{data => mint(5)})], sessions()),
     ?assertEqual([[], [{arm, 1, 10000}, {introduce, 1, 5, 9}]], Actions),
     ?assertEqual(#{{{session, 9}, data} => {introducing, {5, 9}, 1}}, session_grants(State)).
 
@@ -506,7 +506,7 @@ session_end_cancels_and_drops_its_late_replies_test() ->
     ?assertEqual(#{}, session_grants(State)).
 
 two_sessions_get_two_grants_test() ->
-    {Actions, State} = run([{session_ready, ?ROWS, 10, node_of(10), none, #{}}, {introduced, 2, ok}, {minted, 5, 1, reply(5)},
+    {Actions, State} = run([{session_ready, ?ROWS, 10, node_of(10), none, #{}, #{}}, {introduced, 2, ok}, {minted, 5, 1, reply(5)},
                             {minted, 5, 2, reply(5)}, {installed, 10, 1}, {installed, 9, 2},
                             {installed, 9, 1}, {installed, 10, 2}], session_minting()),
     ?assertEqual([[{arm, 2, 10000}, {introduce, 2, 5, 10}],
@@ -532,12 +532,12 @@ server_restart_regrants_every_live_session_test() ->
                    {{session, 10}, data} => {introducing, {8, 10}, 4}}, session_grants(State)).
 
 second_report_of_a_live_session_is_refused_test() ->
-    {Actions, State} = run([{session_ready, ?ROWS, 9, node_of(9), none, #{}}, {session_ended, 77}], session_minting()),
+    {Actions, State} = run([{session_ready, ?ROWS, 9, node_of(9), none, #{}, #{}}, {session_ended, 77}], session_minting()),
     ?assertEqual([[{refused, stale_report, {session, 9}}], []], Actions),
     ?assertEqual(#{{{session, 9}, data} => {minting, {5, 9}, 1}}, session_grants(State)).
 
 session_of_no_rows_holds_nothing_test() ->
-    {Actions, State} = run([{session_ready, [], 11, node_of(11), none, #{}}, {session_ended, 11}], session_minting()),
+    {Actions, State} = run([{session_ready, [], 11, node_of(11), none, #{}, #{}}, {session_ended, 11}], session_minting()),
     ?assertEqual([[], []], Actions),
     ?assertEqual(#{{{session, 9}, data} => {minting, {5, 9}, 1}}, session_grants(State)).
 
@@ -547,7 +547,7 @@ repeated_sessions_leave_no_entry_test() ->
     {_, Ready} = run([ready(?S, 5, #{data => mint(5)})], sessions()),
     Cycle = fun(Id, State) ->
                     {[_, [{arm, Tag, _}, _] | _], Next} =
-                        run([{session_ended, Id - 1}, {session_ready, ?ROWS, Id, node_of(Id), none, #{}}], State),
+                        run([{session_ended, Id - 1}, {session_ready, ?ROWS, Id, node_of(Id), none, #{}, #{}}], State),
                     {_, Done} = run([{introduced, Tag, ok}, {minted, 5, Tag, reply(5)}, {installed, Id, Tag}], Next),
                     Done
             end,
@@ -577,8 +577,8 @@ session_mark_test() ->
     %% Session 9 is data's display session; session 10 and session 11, which names a
     %% display its template is not granted, are not, and row G's limits lose session.
     {First, Minting} = minted_limits([ready(?S, 5, #{data => mint(5)}), ready(?T, 6, #{other => mint(6)}),
-                                      ready(?G, 7, #{}), {session_ready, marked_rows(), 9, node_of(9), {display, data}, #{}},
-                                      {session_ready, marked_rows(), 10, node_of(10), none, #{}}, {session_ready, marked_rows(), 11, node_of(11), {display, log}, #{}}],
+                                      ready(?G, 7, #{}), {session_ready, marked_rows(), 9, node_of(9), {display, data}, #{}, #{}},
+                                      {session_ready, marked_rows(), 10, node_of(10), none, #{}, #{}}, {session_ready, marked_rows(), 11, node_of(11), {display, log}, #{}, #{}}],
                                      marked()),
     ?assertEqual(#{{7, data} => ?LIMITS,
                    {9, data} => ?MARKED_LIMITS, {9, other} => ?LIMITS,
@@ -598,8 +598,8 @@ marked_rows() -> [{data, ?S, ?LIMITS}, {other, ?T, ?LIMITS}].
 %% grants end with it alone.
 session_holds_only_its_rows_test() ->
     {Minted, State} = minted_limits([ready(?S, 5, #{data => mint(5)}), ready(?T, 6, #{other => mint(6)}),
-                                     {session_ready, marked_rows(), 10, node_of(10), none, #{}},
-                                     {session_ready, [{data, ?S, ?LIMITS}], 12, node_of(12), none, #{}}],
+                                     {session_ready, marked_rows(), 10, node_of(10), none, #{}, #{}},
+                                     {session_ready, [{data, ?S, ?LIMITS}], 12, node_of(12), none, #{}, #{}}],
                                     marked()),
     ?assertEqual(#{{10, data} => ?LIMITS, {10, other} => ?LIMITS, {12, data} => ?LIMITS}, Minted),
     ?assertEqual([{?G, data}, {{session, 10}, data}, {{session, 10}, other}, {{session, 12}, data}],
@@ -849,7 +849,7 @@ provides(?T, Id, honest) -> #{data => mint(Id)}.
 session_moves(#{sessions := Sessions, session_starts := Left, next_id := Id, reqs := Reqs} = Env) ->
     [{{session_start, Id}, none, Env#{sessions := Sessions#{Id => running}, session_starts := Left - 1, next_id := Id + 1}}
      || Left > 0] ++
-    [{{session_report, S}, {session_ready, rows(S), S, node_of(S), mark(S), #{}}, Env#{sessions := Sessions#{S := ready}}} || S := running <- Sessions] ++
+    [{{session_report, S}, {session_ready, rows(S), S, node_of(S), mark(S), #{}, #{}}, Env#{sessions := Sessions#{S := ready}}} || S := running <- Sessions] ++
     [{{session_end, S}, {session_ended, S},
       Env#{sessions := maps:remove(S, Sessions), reqs := [Req || Req <- Reqs, party(Req) =/= S]}}
      || S := _ <- Sessions].
@@ -937,7 +937,7 @@ trace(Node, Seen) ->
 -define(OPENING, pid(node_of(4), 4, 7)).
 
 line_ready(Provides) ->
-    {session_ready, [], ?SESSION, node_of(?SESSION), none, Provides}.
+    {session_ready, [], ?SESSION, node_of(?SESSION), none, #{}, Provides}.
 
 line_mints() -> #{web_line => mint(?SESSION), tty_line => pid(node_of(?SESSION), ?SESSION, 3)}.
 
@@ -1123,3 +1123,74 @@ another_row_s_drive_mint_moves_no_drive_test() ->
                  [A || Step <- Actions, {refused, _, _} = A <- Step]),
     ?assertEqual([], [M || Step <- Actions, {mint, _, _, _, _, _} = M <- Step]),
     ?assertMatch(#{{?G, {drive, 3}} := {introducing, {5, 8}, _}}, erx_domain_mints:grants(State)).
+
+%% An app's tree (docs/design-app-trees.md, "Providing" and "Granting"): session 20 is
+%% the app dash's, started for its row with a plan that serves svc; session 30's
+%% template holds start read-only; the manifest's own svc service is start, which the
+%% system domain serves, so no app may be named start (AT9).
+-define(APP, 20).
+-define(ADMIN, 30).
+-define(DASH, <<"dash">>).
+
+trees_new() ->
+    Interfaces = maps:put({system, start}, ?ERX_SERVICE_SVC, ?INTERFACES),
+    erx_domain_mints:new((config([?G]))#{interfaces => Interfaces}).
+
+app_ready(Id, Trees, Provides) -> {session_ready, [], Id, node_of(Id), none, Trees, Provides}.
+
+provider() -> app_ready(?APP, #{serves => ?DASH}, #{svc => mint(?APP)}).
+
+tree_limits(Rights) -> (maps:get(svc, ?ERX_TREE_QUANTITIES))#{rights => Rights}.
+
+tree_grant(State, Commander) -> maps:get({{session, Commander}, {svc, ?DASH}}, erx_domain_mints:grants(State)).
+
+%% The provider's mint, asked for the commander with the interface's quantities and the
+%% commander's start rights, and the tree installed under {svc, Name} with the svc
+%% interface's number and those rights, whichever session reports first.
+an_app_tree_is_granted_to_each_commander_test() ->
+    Expected = [[{arm, 1, 10000}, {introduce, 1, ?APP, ?ADMIN}],
+                [{mint, 1, mint(?APP), svc, ?ADMIN, tree_limits(ro)}],
+                [{install, 1, ?ADMIN, {svc, ?DASH}, ?ERX_SERVICE_SVC, {facet(?APP), ?DASH, ro}}],
+                [{disarm, 1}]],
+    Rest = [{introduced, 1, ok}, {minted, ?APP, 1, {ok, facet(?APP), ?DASH}}, {installed, ?ADMIN, 1}],
+    {[[], First | Steps], Installed} = run([provider(), app_ready(?ADMIN, #{commands => ro}, #{}) | Rest], trees_new()),
+    ?assertEqual(Expected, [First | Steps]),
+    ?assertEqual({installed, {?APP, ?ADMIN}, {facet(?APP), ?DASH, ro}}, tree_grant(Installed, ?ADMIN)),
+    {[[], Again | More], _} = run([app_ready(?ADMIN, #{commands => ro}, #{}), provider() | Rest], trees_new()),
+    ?assertEqual(Expected, [Again | More]).
+
+%% Only a session the service says serves a name may provide svc, never for a name the
+%% manifest gives a service of the svc interface, and only with a mint it owns; each
+%% refusal leaves the rest of the report standing and grants no commander anything.
+a_tree_only_its_serving_session_provides_test() ->
+    Lines = #{web_line => mint(?APP)},
+    Cases = [{#{}, #{svc => mint(?APP)}, {refused, not_serving, {session, ?APP}}},
+             {#{commands => rw}, #{svc => mint(?APP)}, {refused, not_serving, {session, ?APP}}},
+             {#{serves => <<"start">>}, #{svc => mint(?APP)}, {refused, reserved_name, {session, ?APP}}},
+             {#{serves => ?DASH}, #{svc => forged(?APP)}, {refused, foreign_mint, {session, ?APP, svc}}},
+             {#{serves => ?DASH}, #{svc => not_a_pid}, {refused, not_a_pid, {session, ?APP, svc}}}],
+    lists:foreach(
+      fun({Trees, Provides, Refusal}) ->
+              {[[], [Refused]], State} = run([app_ready(?ADMIN, #{commands => rw}, #{}),
+                                              app_ready(?APP, Trees, maps:merge(Lines, Provides))], trees_new()),
+              ?assertEqual(Refusal, Refused),
+              ?assertEqual([], [Key || {{session, _}, {svc, _}} = Key <- maps:keys(erx_domain_mints:grants(State))]),
+              ?assertMatch({[[{arm, 1, _}, {introduce, 1, ?APP, ?PEER}]], _},
+                           run([{line, asker, web_line, ?APP, ?PEER, ?OPENING}],
+                               element(2, run([ready(?G, ?PEER, #{})], State))))
+      end, Cases).
+
+%% A provider's end leaves its commander's grant idle, and the next session of the
+%% app's row carries it on; a commander's end deletes its grants.
+a_tree_follows_its_provider_and_ends_with_its_commander_test() ->
+    Installed = [provider(), app_ready(?ADMIN, #{commands => rw}, #{}), {introduced, 1, ok},
+                 {minted, ?APP, 1, {ok, facet(?APP), ?DASH}}, {installed, ?ADMIN, 1}],
+    {_, Ended} = run(Installed ++ [{session_ended, ?APP}], trees_new()),
+    ?assertEqual(idle, tree_grant(Ended, ?ADMIN)),
+    Next = ?APP + 1,
+    {[[{arm, 2, 10000}, {introduce, 2, Next, ?ADMIN}]], _} =
+        run([app_ready(Next, #{serves => ?DASH}, #{svc => mint(Next)})], Ended),
+    {_, Installing} = run(Installed -- [{installed, ?ADMIN, 1}], trees_new()),
+    {[[{disarm, 1}]], Gone} = run([{session_ended, ?ADMIN}], Installing),
+    ?assertEqual(#{}, maps:filter(fun({{session, _}, {svc, _}}, _) -> true; (_, _) -> false end,
+                                  erx_domain_mints:grants(Gone))).

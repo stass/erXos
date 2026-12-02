@@ -668,7 +668,7 @@ end_commit_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 static ERL_NIF_TERM
 templates_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
-	ERL_NIF_TERM keys[2], values[2], row, rows;
+	ERL_NIF_TERM keys[3], values[3], row, rows;
 	uint32_t index;
 
 	(void)argv;
@@ -683,7 +683,9 @@ templates_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 			continue;
 		keys[0] = atom(env, "template"), values[0] = enif_make_uint(env, index);
 		keys[1] = atom(env, "principal"), values[1] = enif_make_uint(env, lib->view.templates[index].principal);
-		if (!enif_make_map_from_arrays(env, keys, values, 2, &row))
+		keys[2] = atom(env, "serves");
+		values[2] = atom(env, lib->view.templates[index].serves == ERX_MF_SERVES_SVC ? "svc" : "none");
+		if (!enif_make_map_from_arrays(env, keys, values, 3, &row))
 			return (enif_make_badarg(env));
 		rows = enif_make_list_cell(env, row, rows);
 	}

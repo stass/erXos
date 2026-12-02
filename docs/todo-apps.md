@@ -19,14 +19,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] apps, an app's own tree ([design-app-trees.md](design-app-trees.md)): build `/svc/NAME` for apps, on the item above.
   `erx_svc` (the tree server and mint), `erx_svc_status` (format, parser, fuzz target), the `serves` field of
   session templates and packages through admission and the registry entry to the session's plan
-  (`serves=svc`), and the session's start of `erx_svc` under `kernel_safe_sup` are built and host-tested; what
-  remains: a QEMU case of an image package declaring `serves svc` whose session holds the word and
-  provides `svc`, and one that does not; the provide check
-  refusing a name the running manifest gives an `svc` service; the domain service's session providers (a keeper's `Start` with `row`, the plan's `serves=svc`, which must
-  be a session's plan: the boot view refuses the word only in a template's environment, and a configured row's
-  environment may still set it; and since an app may call `erx_svc:start_link/0` itself, only this rule
-  enforces a package's declaration) and derived `svc` grants, with their connections counted by the manifest check
-  ([design-system.md](design-system.md#facets-a-configured-domain-serves)); app trees installed with the `svc` interface's number, and an empty `/svc` in the
+  (`serves=svc`), the session's start of `erx_svc` under `kernel_safe_sup`, the domain service's session
+  providers (a keeper's `Start` with `row`, the plan's `serves=svc`, AT9's refusal of a manifest `svc` service's
+  name, a mint the session owns; the `row-starters` source check), the derived grants of each provided tree to
+  every session whose template holds `start`, with that grant's rights, installed under `{svc, Name}` with the
+  `svc` interface's number, and `/svc/NAME` listing and resolving them are built and host-tested; what
+  remains: the manifest check counting the connections of those grants
+  ([design-app-trees.md](design-app-trees.md#what-the-grants-count)); a QEMU case of an image package declaring
+  `serves svc` whose session provides `svc` and a reader that cats `/svc/NAME/status` and writes `ctl`, and one
+  that does not declare it, refused; an empty `/svc` in the
   release slice; `service NAME status` showing the app's words;
   and ntpd serving `/svc/ntpd/status` and `ntpctl -s` reading it, where it says plainly that the file is not
   served yet. The tests are the

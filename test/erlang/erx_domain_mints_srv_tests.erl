@@ -483,7 +483,7 @@ granted_names_test_() ->
 granted_names(Template) ->
     Self = self(),
     erlang:trace(new_processes, true, ['receive', {tracer, Self}]),
-    persistent_term:put({erx_domain_fake_lib, templates}, [#{principal => 1, template => Template}]),
+    persistent_term:put({erx_domain_fake_lib, templates}, [#{principal => 1, template => Template, serves => none}]),
     Started = setup(),
     try
         [PidA, PidB] = [domain_pid(Id) || Id <- [5, 6]],
