@@ -223,8 +223,8 @@ document's "residual risks accepted" paragraph.
 * [High] Soak (tools/lib/erx/soak.rb, tools/lib/erx/soak_judge.rb, docs/design-platforms.md "The
   soak"): the judge, the record, the rounds, `tools/erx soak judge`, `tools/erx soak qemu` with its
   two screenshots and `tools/erx soak board` exist, and the 20-minute QEMU soak (120 rounds, HVF,
-  1 CPU) passes. Still to do: the board's soak on the 4 GB Pi 4 from the published card, and a
-  QEMU run that shows the screenshots kept. The inspect reads `/proc/apps`, which the system serves until
+  1 CPU) passes. Still to do: a QEMU run that shows the screenshots kept, and, for 0.3, the board's
+  soak on the 4 GB Pi 4 from the published card. The inspect reads `/proc/apps`, which the system serves until
   the service-trees item of docs/todo-apps.md renames it `/proc/svc` as docs/design-app-trees.md names it. Open in the driver and judge, each Low:
   a boot that fails before its first round still uses up the record's name; ssh's stderr from
   the machine can read as the host's failure, and the admission wait blames the machine for a

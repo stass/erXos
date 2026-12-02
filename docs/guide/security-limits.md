@@ -51,12 +51,14 @@ or read on it.
 
 * **The SSH host key is a plain file.** It is made at the first boot in
   `/data/ssh`. Anyone who can read the data partition can copy it and pose
-  as the machine to your SSH clients. The login check compares no host key
-  either, so a compromised SSH domain logs in as root whenever a client
-  that holds one of root's keys completes an exchange with it. The vault,
-  after 0.2, closes both
+  as the machine to your SSH clients. The vault, after 0.2, closes it
   ([design-ssh.md](../design-ssh.md#login-keys);
   [TODO item](../todo-session.md#security-residuals)).
+* **SSH runs in root's session.** OTP's SSH daemon, its transport and
+  authentication included, runs with root's authority on port 2222, so a
+  flaw in it that is reached before login is root's session. A separate
+  SSH domain on port 22 comes in 0.3
+  ([design-ssh.md](../design-ssh.md#stages)).
 * **Root's session can write root's login keys, and so can anyone who
   holds the card.** Root's keys are the lines of
   `/root/.ssh/authorized_keys` on the data partition, which the first boot

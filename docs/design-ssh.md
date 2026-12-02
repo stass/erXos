@@ -1286,7 +1286,7 @@ identifier.
    it reached before authentication is root's session; 0.1 publishes
    that as a known limitation, and stage 2 moves it into a domain of its
    own.
-2. **The SSH domain and `rc`** (1b-G, M14; 0.2). The SSH domain, the login
+2. **The SSH domain and `rc`** (1b-G, M14; 0.3). The SSH domain, the login
    facet with its cookies, derived session identifiers and its own
    signature check, the `ssh_state` service, `erx_tty_line`
    with its ttys and jobs, the channel and algorithm policies and the

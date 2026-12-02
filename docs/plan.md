@@ -1588,7 +1588,7 @@ website's browser demo runs 0.1's image.
   refused. It listens on
   port 2222, since a privileged port is only a configured domain's;
   port 22 comes with the SSH domain. The SSH domain,
-  the login facet and exec jobs, stages 2 and 3, are 0.2's. The host key
+  the login facet and exec jobs, stages 2 and 3, are 0.3's. The host key
   is made at the first boot in root's `/data/ssh` and kept across reboots
   ([design-ssh.md](design-ssh.md#host-keys)). The published images
   carry no login key (`Checks::LOGIN_KEY_BUILDERS`); root's login key
@@ -1675,7 +1675,7 @@ website's browser demo runs 0.1's image.
   to, each pointing to its design section or its
   `TODO.md` item rather than copying it: a development build, which runs
   only trusted code because it carries development-only grants and its
-  isolation is hardened and reviewed only for the first release build; SSH's network-facing code, OTP's transport and authentication included, running in root's own session with root's authority, so a flaw in it reached before login is root's session ([design-ssh.md](design-ssh.md#stages), stage 1); root's session holding a read-only grant of the card's login keys (`login_keys`) for its first-boot import, so the keys are readable in a session beside the system domain, until the SSH domain of 0.2 removes the grant ([design-ssh.md](design-ssh.md#invariants), H8); the DMA handover
+  isolation is hardened and reviewed only for the first release build; SSH's network-facing code, OTP's transport and authentication included, running in root's own session with root's authority, so a flaw in it reached before login is root's session ([design-ssh.md](design-ssh.md#stages), stage 1); root's session holding a read-only grant of the card's login keys (`login_keys`) for its first-boot import, so the keys are readable in a session beside the system domain, until the SSH domain of 0.3 removes the grant ([design-ssh.md](design-ssh.md#invariants), H8); the DMA handover
   evidence not recorded for the boards; and a host key made on a weak
   seed ([design-ssh.md](design-ssh.md#host-keys)) when a boot's seed is
   the counter alone
@@ -1683,9 +1683,9 @@ website's browser demo runs 0.1's image.
 
 **Exit criteria.** 0.1 is published without these of its criteria,
 which carry over: the soak of
-[design-platforms.md](design-platforms.md#the-soak) and
-`make check-reproducible` on the published media, both 0.2's exit
-criteria; the license allowlist check over each published image's
+[design-platforms.md](design-platforms.md#the-soak) under the QEMU
+harness and `make check-reproducible` on the published media, both
+0.2's exit criteria, and the soak on the Pi 4, 0.3's; the license allowlist check over each published image's
 whole closure and the fuzz budgets of the set-time command's and the
 login-key reader's targets, which 0.2's criteria cover; the getting-started
 steps run by hand on a clean clone, 0.2's; and the hardware watchdog's
@@ -1761,14 +1761,8 @@ devices are virtio-pci functions whose interrupts are MSIs.
   ([design-drives.md](design-drives.md)); Bluetooth LE along
   [track B](#track-b-bluetooth)'s demo path, with `bleuart`, root's shell
   over its serial service, on the login facet's `root_line`; SSH's
-  stages 2 and 3 ([design-ssh.md](design-ssh.md#stages)): the SSH
-  domain on port 22 in stage 1's `erx_ssh_dev`'s place, with its login
-  facet ([design-login.md](design-login.md)) and its `exec` requests,
-  which run `rc -c` on the channel's tty or as a job in the session the
-  login starts, on QEMU in 1b-G and over the Pi 4's Ethernet in 1b-I's
-  part (c), for `root` and root's login keys
-  ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)),
-  logging in by `publickey` alone until the vault; SFTP and `scp`
+  stage 1 ([design-ssh.md](design-ssh.md#stages)), `erx_ssh_dev` on
+  port 2222 in root's session; SFTP and `scp`
   ([design-ssh.md](design-ssh.md#sftp)) follow 0.2; and M12's boards and storage,
   with erXos's F2FS, M13 in its 0.2 form, in littlefs's place on the
   boards' data and vault partitions, every grant of the data
@@ -1783,7 +1777,9 @@ devices are virtio-pci functions whose interrupts are MSIs.
   1b-I's header and Wi-Fi in its parts (e) and (f), and the Raspberry
   Pi 5 of 1b-J) follow 0.2, and so does what track B's demo path does
   not need ([Track B](#track-b-bluetooth)), an installed app's `ble`
-  grant, which waits for track A's part 3, among it. Track Q follows 0.2, since its
+  grant, which waits for track A's part 3, among it; SSH's stages 2 and 3
+  of 1b-G and 1b-I's part (c), the SSH domain with its `exec` requests,
+  follow it as 0.3. Track Q follows 0.2, since its
   copy-on-write children, store tracking and space copy
   (`erx_mem_child`, `erx_mem_dirty`, `erx_space_copy`) are refused on
   Fiasco (FD9). The system-call fuzz campaign runs on 0.2; its full
@@ -1816,11 +1812,9 @@ devices are virtio-pci functions whose interrupts are MSIs.
   [design-f2fs.md](design-f2fs.md)) and erXos's `fsync` records are stage
   17, which follows 0.2. A home grant reaches only
   its user's home; a home rooted at the volume's root fails that test.
-* SSH's stages 2 and 3 pass the tests of
-  [design-ssh.md](design-ssh.md#verification) on QEMU and over the
-  Pi 4's Ethernet, as 1b-G and 1b-I's part (c) state them: the host's
-  OpenSSH client reaches `rc` through the SSH domain, and `ssh host
-  cmd` runs `cmd` through `rc -c`. `bleuart` reaches `rc` through the login
+* SSH's stage 1 passes the tests of 1b-G and 1b-I's part (c) on QEMU
+  and over the Pi 4's Ethernet: the host's OpenSSH client reaches `rc`
+  on port 2222 through `erx_ssh_dev`. `bleuart` reaches `rc` through the login
   facet's `root_line`.
 * A card written from the published image formats `/data` with
   erXos's F2FS on its first boot, and the first boot's tests of
@@ -1844,8 +1838,8 @@ devices are virtio-pci functions whose interrupts are MSIs.
   Pi card, and their build records name 0.2's commit with no changes in
   the tree, which the website's build checks.
 * The soak of [design-platforms.md](design-platforms.md#the-soak)
-  passes on the 4 GB Raspberry Pi 4 from the published card and under
-  the QEMU harness, as its design states it.
+  passes under the QEMU harness, as its design states it. The soak on
+  the 4 GB Raspberry Pi 4 from the published card is 0.3's.
 * By hand, the getting-started steps for QEMU and for the Pi, run as
   written on a clean clone and with the published images, reach the
   console, the kiosk and SSH.
@@ -1863,12 +1857,20 @@ devices are virtio-pci functions whose interrupts are MSIs.
   list, each item pointing to its design section or its `TODO.md` item.
   Every `TODO.md` security residual that a user of a development build
   meets without running hostile code is on it, and the page says which it
-  leaves out and why.
+  leaves out and why. SSH's stage 1 downside is on it: SSH's network-facing
+  code runs in root's own session with root's authority, and root's
+  session holds a read-only grant of the card's login keys, until the SSH
+  domain of 0.3 removes both ([design-ssh.md](design-ssh.md#stages), H8).
 
 0.2's images are built and their hashes published as M11 says, with
 LLVM 23.1.3 pinned for Fiasco and for everything else.
 
-**After 0.2.** [The first release build](#the-first-release-build-on-fiasco)
+**After 0.2.** SSH's stages 2 and 3 ([design-ssh.md](design-ssh.md#stages)),
+the SSH domain on port 22 in stage 1's `erx_ssh_dev`'s place with its
+login facet ([design-login.md](design-login.md)) and its `exec` requests,
+on QEMU in 1b-G and over the Pi 4's Ethernet in 1b-I's part (c), are
+0.3's, as is the soak on the Pi 4 from the published card.
+[The first release build](#the-first-release-build-on-fiasco)
 takes what 0.2 leaves to a release build. Urgency, stage 3 of
 [design-fiasco.md](design-fiasco.md#urgency), follows 0.2.
 [Track F](#track-f-fiasco-improved-to-the-decision)
