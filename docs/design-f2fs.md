@@ -737,9 +737,10 @@ The state is one record that `erx_f2fs_core` alone constructs:
 
 **What the state holds is admitted against memory.** The mount's
 allowance ([Mount](#mount)) admits the SIT and the retired nids' masks
-at their worst case, from the superblock's geometry and the
-checkpoint's counts: only an inode the mount found can retire its nid,
-and each is a node `valid_node_count` counts, so the masks are at most
+at their worst case, from the superblock's geometry and, once the SIT
+check has confirmed it, the checkpoint's `valid_node_count`, the masks
+for a read-write mount only: only an inode the mount found can retire
+its nid, and each is a node that count counts, so the masks are at most
 one full mask for each such node, and never more than the NAT blocks of
 a copy; the metadata cache trims to
 its share after each step and each written run, its share and headroom
@@ -1573,12 +1574,13 @@ serves the state as it is.
 **The mount's allowance.** What a mount holds in memory is admitted
 against one allowance, a fixed share of the storage domain's memory
 grant, counted in bytes. The SIT, whose size the superblock's count of
-main segments gives at about 160 bytes a segment, and the retired nids'
-masks a read-write state may keep, about 112 bytes for each node the
-checkpoint's `valid_node_count` counts and never more than for each NAT
-block of a copy ([The volume state](#the-volume-state)), are admitted
-together before step 4 reads the SIT, whose check then confirms
-`valid_node_count`; the walk admits each block it adds to the footprint,
+main segments gives at about 160 bytes a segment, is admitted before
+step 4 reads it. Once step 4's check has confirmed `valid_node_count`, a
+read-write mount admits beside it the retired nids' masks its state may
+keep, about 112 bytes for each node that count counts and never more
+than for each NAT block of a copy ([The volume state](#the-volume-state));
+a read-only mount keeps no state and admits none, and an inflated count
+fails the SIT check, never the allowance. The walk admits each block it adds to the footprint,
 and replay each block it makes dirty, against what remains. A mount that
 would pass the allowance stops there and fails with `enomem`, writing
 nothing, with a log line naming the allowance and what passed it. The
@@ -2526,9 +2528,10 @@ the partition, never by the image's claims, and admitted against the
 storage domain's memory before it is held: the superblock's geometry
 must lie within the window, so the SIT, loaded whole at about 160 bytes a
 segment, holds at most one entry per 2 MiB of the window, and the
-mount's allowance admits the SIT and the retired nids' masks before the
-SIT is read, the masks at one for each node the checkpoint counts, a
-count the SIT check then confirms, and never more than a NAT copy's
+mount's allowance admits the SIT before it is read and, for a
+read-write mount, the retired nids' masks once the SIT check has
+confirmed the checkpoint's node count, at one for each node it counts
+and never more than a NAT copy's
 blocks, which the geometry bounds, and the footprint
 and replay's dirty blocks as they grow ([Mount](#mount)); the metadata
 cache is bounded by its share and headroom, trims after each step and
@@ -3231,7 +3234,10 @@ inputs, each paired with the seeded fault it must catch:
 | an inode of the generation the last epoch gives, freed one epoch below the bound, retires its nid | the epochs counted from the mounted version |
 | a volume whose only free nid is retired ends after the commit of the create that finds no nid, and the next mount takes the nid | the life ending without that commit |
 | a write that needs two nids, with one in the pool and one retired, ends the volume after a commit, and the next mount serves it | the `spent` verdict answered `enospc` |
-| the mount admits the masks at one for each node the checkpoint counts, up to a NAT copy's blocks | a mask admitted for every NAT block |
+| a read-write mount admits the masks at one for each node the checkpoint counts, up to a NAT copy's blocks | a mask admitted for every NAT block |
+| the SIT is admitted before it is read | the SIT's admission dropped |
+| an inflated `valid_node_count` fails the SIT check, not the allowance | the masks admitted before the SIT check |
+| a read-only mount admits no masks, mounting within an allowance that holds its SIT alone | a read-only mount admitting the masks |
 | a create on a volume whose only free nid was freed since the checkpoint checkpoints and takes it | the step answering `enospc` while freed nids wait |
 
 The oracle guest settles what the facts records leave open about

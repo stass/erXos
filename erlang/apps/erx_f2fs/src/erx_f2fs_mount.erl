@@ -59,18 +59,19 @@ The NAT journal is the hot data log's and the SIT journal the cold data
 log's ([F 28]); each names a node, or a main segment, once.
 
 The tables ([F 34], [F 38], [F 39]): the SIT, at ?SIT_BYTES_PER_SEGMENT
-bytes for each main segment, and the masks of retired nids a read-write
-state may keep, at ?RETIRED_BYTES_PER_NAT_BLOCK for each block of a NAT
-copy that can hold one, are admitted against the mount's allowance
-before any of the SIT is read (docs/design-f2fs.md, "Mount" and "The
-volume state"). Only an inode the mount finds can retire its nid, and
-each is a node the checkpoint's valid_node_count counts, so the masks
-take at most that many blocks, and never more than a NAT copy has. The
-SIT is then read whole,
+bytes for each main segment, is admitted against the mount's allowance
+before any of it is read (docs/design-f2fs.md, "Mount" and "The volume
+state"). The SIT is then read whole,
 each block from the copy its version bit selects, with the SIT journal
 over it, and checked: the node segments' valid blocks are valid_node_count
 and all segments' at most valid_block_count, and every log's next block is
-free in its segment, with every later block free too for an LFS log. The
+free in its segment, with every later block free too for an LFS log. A
+read-write mount then admits, against what the SIT leaves, the masks of
+retired nids its state may keep, at ?RETIRED_BYTES_PER_NAT_BLOCK for each
+block of a NAT copy that can hold one: only an inode the mount finds can
+retire its nid, and each is a node valid_node_count counts, so the masks
+take at most that many blocks, and never more than a NAT copy has. A
+read-only mount keeps no state and admits none. The
 NAT journal is handed to erx_f2fs_core, which checks it and alone resolves
 a nid. The root is the inode erx_f2fs_core reads, a directory with blocks,
 a size and links ([F 55]).
@@ -103,9 +104,9 @@ names bits names each by its [F 10] or [F 25] name, or as the bit's value
 when the record names none. {allowance, {tables, Bytes}} is the one failure
 of memory rather than of the medium: the tables of Bytes would pass the
 allowance, and the caller answers it enomem. It is decided from the
-superblock's and the checkpoint's counts before the SIT is read or
-checked, which checks valid_node_count, so it never says
-that the volume failed a check. The orphan list, at most a
+superblock's geometry before the SIT is read, and for the masks from
+valid_node_count only once the SIT check has confirmed it, so it never
+stands for a check the volume failed. The orphan list, at most a
 pack's blocks of 1020 numbers each, is bounded by the format and not
 admitted.
 """.
@@ -231,7 +232,8 @@ mount(Partition, Allowance, Blocks) ->
         {Super, BadCopies} = superblock(Partition, Blocks),
         {Pack, Checkpoint} = checkpoint(Super, Blocks),
         Contents = contents(Super, Pack, Checkpoint, Blocks),
-        admit_tables(Super, Checkpoint, Allowance),
+        Mode = mode(Super),
+        admit_tables(Super, 0, Allowance),
         %% The SIT and the chain's first block are each placed by what is
         %% read already, so they are asked at once.
         read(Blocks, sit_addresses(Super, Checkpoint) ++ [walk_start(Super, Checkpoint)]),
@@ -239,8 +241,10 @@ mount(Partition, Allowance, Blocks) ->
                             #{superblock => Super, bad_copies => BadCopies, pack => Pack,
                               checkpoint => Checkpoint, logs => logs(Checkpoint),
                               sit => sit(Super, Checkpoint, Contents, Blocks)}),
+        %% The SIT check has confirmed valid_node_count, which bounds the masks.
+        admit_tables(Super, masks(Mode, Super, Checkpoint), Allowance),
         Footprint = walk(Volume, walk_start(Super, Checkpoint), [], Blocks),
-        {ok, Volume#{footprint => Footprint, mode => mode(Super)}}
+        {ok, Volume#{footprint => Footprint, mode => Mode}}
     catch
         throw:{?MODULE, need, Addresses} -> {need, Addresses};
         throw:{?MODULE, failure, Failure} -> {error, Failure}
@@ -532,10 +536,20 @@ sit_journal(#{segment_count_main := Main}, Bytes) ->
 
 %%% The tables
 
-admit_tables(#{segment_count_main := Main, segment_count_nat := Nat}, #{valid_node_count := Nodes}, Allowance) ->
-    Masks = min(erx_f2fs_codec:copy_blocks(Nat), Nodes),
+%% The SIT and Masks masks of retired nids within Allowance, else the
+%% mount fails {allowance, {tables, Bytes}} naming what they would take.
+admit_tables(#{segment_count_main := Main}, Masks, Allowance) ->
     Bytes = Main * ?SIT_BYTES_PER_SEGMENT + Masks * ?RETIRED_BYTES_PER_NAT_BLOCK,
     require(Bytes =< Allowance, {allowance, {tables, Bytes}}).
+
+%% The most masks a mount of Mode keeps: none for a read-only mount,
+%% which makes no state, and for a read-write one a mask for each node
+%% valid_node_count counts, as the SIT check confirmed it, never more than
+%% a NAT copy's blocks.
+masks({read_only, _Reasons}, _Super, _Checkpoint) ->
+    0;
+masks(read_write, #{segment_count_nat := Nat}, #{valid_node_count := Nodes}) ->
+    min(erx_f2fs_codec:copy_blocks(Nat), Nodes).
 
 %% Each SIT block the main area needs, from the copy its version bit
 %% selects ([F 38]).

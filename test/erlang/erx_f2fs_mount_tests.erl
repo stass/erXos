@@ -636,22 +636,46 @@ the_nat_journal_overrides_the_blocks_test() ->
     ?assertEqual({nat, free}, failure(maps:merge(journals(no_nats(), no_sits()),
                                                  #{current(?NAT_COPIES) => nat([])}))).
 
-%% The SIT's 24 segments, at 160 bytes each, and the retired nids' masks,
-%% at 112 bytes for each node the checkpoint counts up to the 512 blocks
-%% of a NAT copy, are admitted before any SIT block is asked for: the
-%% fixture's one node admits one mask, and a count of 600 nodes the 512
-%% blocks. A mount that admitted a mask for every NAT block would refuse
-%% the fixture at the smaller figure, shrinking the largest volume the
+%% The SIT's 24 segments, at 160 bytes each, are admitted before any SIT
+%% block is asked for: with no SIT given, the mount refuses the allowance
+%% rather than read a zero SIT and fail its check.
+the_sit_is_admitted_before_it_is_read_test() ->
+    Blocks = maps:remove(current(?SIT_COPIES), volume(super())),
+    ?assertEqual({error, {allowance, {tables, 24 * 160}}}, mount(?PARTITION, 24 * 160 - 1, Blocks)).
+
+%% A read-write mount admits the retired nids' masks, at 112 bytes for
+%% each node the checkpoint counts up to the 512 blocks of a NAT copy,
+%% beside the SIT once the SIT check has confirmed the count: the
+%% fixture's one node admits one mask, and 513 nodes the 512 blocks. A
+%% mount that admitted a mask for every NAT block would refuse the
+%% fixture at the smaller figure, shrinking the largest volume the
 %% allowance mounts.
-the_tables_are_admitted_before_they_are_read_test() ->
+a_read_write_mount_admits_a_mask_for_each_counted_node_test() ->
     Blocks = volume(super()),
     Bytes = 24 * 160 + 1 * 112,
     ?assertEqual({error, {allowance, {tables, Bytes}}}, mount(?PARTITION, Bytes - 1, Blocks)),
     {ok, _} = mount(?PARTITION, Bytes, Blocks),
-    Counted = volume(super(), pack(?PACK1, (header())#{valid_node_count := 600})),
+    Counted = with_sit((header())#{valid_node_count := 513, valid_block_count := 514},
+                       [{0, ?ERX_F2FS_LOG_HOT_NODE, [0]}, {3, 0, [0]},
+                        {9, ?ERX_F2FS_LOG_HOT_NODE, lists:seq(0, 511)}]),
     Most = 24 * 160 + 512 * 112,
     ?assertEqual({error, {allowance, {tables, Most}}}, mount(?PARTITION, Most - 1, Counted)),
     ?assertNotMatch({error, {allowance, _}}, mount(?PARTITION, Most, Counted)).
+
+%% A valid_node_count the SIT does not hold fails the SIT check, which the
+%% volume answers eintegrity, at an allowance the count's masks would
+%% pass: the masks are admitted only from a count the SIT confirmed, so an
+%% inflated count never reads as enomem.
+an_inflated_node_count_fails_the_sit_check_not_the_allowance_test() ->
+    Inflated = volume(super(), pack(?PACK1, (header())#{valid_node_count := 600})),
+    ?assertEqual({error, {sit, valid_nodes}}, mount(?PARTITION, 24 * 160 + 112, Inflated)).
+
+%% A read-only mount keeps no state, so it admits no masks: a volume of an
+%% R feature mounts read-only within an allowance that holds its SIT alone.
+a_read_only_mount_admits_no_masks_test() ->
+    Super = super(),
+    ReadOnly = volume(Super#{feature := maps:get(feature, Super) bor ?ERX_F2FS_FEATURE_INODE_CRTIME}),
+    ?assertMatch({ok, #{mode := {read_only, _}}}, mount(?PARTITION, 24 * 160, ReadOnly)).
 
 %%% The chain (docs/design-f2fs.md, "The walk")
 

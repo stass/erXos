@@ -1005,15 +1005,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   next life. That verdict also ends the life when the pool, the pending and the retired nids
   together fall short of the step's need, which a new life cannot serve either; the guard
   `Pool + Pending + Retired >= Need` would answer enospc there instead.
-* [Medium] storage, F2FS retired nids' admission (erx_f2fs_mount:admit_tables/3): the masks are
-  admitted at 112 bytes for each node the checkpoint's valid_node_count counts, up to a NAT copy's
-  blocks, beside the SIT, before the SIT check confirms that count and for read-only mounts too,
-  which keep no masks. A volume whose SIT nearly fills the 8 MiB allowance (about 64 GiB) can
-  therefore refuse with enomem once it holds tens of thousands of nodes, and an inflated count
-  answers enomem where the SIT check would answer eintegrity. Admitting the masks after the SIT
-  check, for read-write mounts only, against what the SIT leaves, or ending the life when a
-  retirement would pass a share, as the `spent` verdict does, would remove both
-  ([design-f2fs.md](design-f2fs.md#mount)).
+* [Low] storage, F2FS retired nids' admission (erx_f2fs_mount:masks/3): a read-write volume whose
+  SIT nearly fills the 8 MiB allowance (about 64 GiB) still refuses with enomem once it holds tens
+  of thousands of nodes, at 112 bytes a node up to a NAT copy's blocks; and the mount reader
+  decides by the volume's mode, not the mount asked for, so a read-only ask of a read-write
+  volume, or one on a read-only window, admits the masks too. Ending the life when a retirement
+  would pass a share, as the `spent` verdict does, would remove the first; passing the ask to
+  erx_f2fs_mount:mount/3 the second ([design-f2fs.md](design-f2fs.md#mount)).
 * [Medium] storage, F2FS retirement by call order (erx_f2fs_core:inode_freed/3): a freed inode's
   nid is retired only because reaped/3, the one place that frees an inode, calls inode_freed/3
   right after set_node/5, whose free left the nid pending; a new path that freed an inode without
