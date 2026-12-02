@@ -330,9 +330,10 @@ eject_finishes_every_volume_then_ends_the_medium_test() ->
         [exit(P, kill) || P <- [Drive, Empty, Facet, Proxy]]
     end.
 
-%% A volume that had already ended makes the eject answer eio, and the medium is ended
-%% all the same.
-an_eject_over_an_ended_volume_answers_eio_test() ->
+%% A volume that ended before an eject has discarded its medium already
+%% (docs/design-drives.md, "Time and memory"): its sibling has ended, the eject finds
+%% no mounted medium, and the medium shows `idle failed` naming the volume.
+an_eject_over_an_ended_volume_finds_the_medium_discarded_test() ->
     Proxy = proxy(two_volume_medium(), ok),
     unlink(Proxy),
     ok = erx_media_volume:new_mounts(),
@@ -341,9 +342,9 @@ an_eject_over_an_ended_volume_answers_eio_test() ->
         {ok, #{table := {mbr, [{_, One}, {_, Two}], 0}}} = gen_server:call(Drive, medium, 5000),
         exit(One, kill),
         true = ended(One),
-        ?assertEqual({error, eio}, gen_server:call(Drive, eject, 5000)),
-        ?assertNot(is_process_alive(Two)),
-        ?assertEqual({ok, #{proxy => Proxy, table => ejected, raw => []}}, gen_server:call(Drive, medium, 5000))
+        true = ended(Two),
+        ?assertEqual({error, enxio}, gen_server:call(Drive, eject, 5000)),
+        ?assertMatch({ok, #{proxy := none, table := {failed, {volume, 1, killed}}, raw := []}}, gen_server:call(Drive, shown, 5000))
     after
         [exit(P, kill) || P <- [Drive, Facet, Proxy]]
     end.
