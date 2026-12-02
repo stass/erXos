@@ -265,9 +265,11 @@ start(View, #{kind := ?ERX_PKG_NATIVE, program := Program, args := Args}) ->
 runtime(#{kind := ?ERX_PKG_ERLANG_JIT}) -> jit;
 runtime(#{kind := Kind}) when Kind =:= ?ERX_PKG_ERLANG; Kind =:= ?ERX_PKG_NATIVE -> emu.
 
-%% The reader refused a serves outside mf_serves.
-serves(#{serves := ?ERX_MF_SERVES_NONE}) -> none;
-serves(#{serves := ?ERX_MF_SERVES_SVC}) -> svc.
+%% The reader refused a serves outside mf_serves, so the generated member list
+%% names it.
+serves(#{serves := Serves}) ->
+    {Name, Serves} = lists:keyfind(Serves, 2, ?ERX_MF_SERVES_MEMBERS),
+    Name.
 
 %% The arguments are NUL-terminated strings, which the reader checked.
 arguments(Bytes) ->
