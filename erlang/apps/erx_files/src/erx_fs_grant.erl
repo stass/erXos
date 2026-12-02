@@ -223,9 +223,9 @@ held, in arrival order, until admit_root/2 admits the root and runs them.
             in_flight => 1..?IN_FLIGHT_MAX, msize => ?MSIZE_MIN..?MSIZE_MAX}) ->
           {ok, grant()} | {error, root}.
 new(#{tree := Tree} = Options) when not is_map_key(fs, Options), is_binary(Tree) ->
-    {ok, (bounded(Options))#grant{fs = none, tree = Tree, root = pending}};
+    {ok, (bounded(none, Options))#grant{tree = Tree, root = pending}};
 new(#{fs := Fs} = Options) ->
-    {Answer, Grant} = tree(root, [], (bounded(Options))#grant{fs = Fs}),
+    {Answer, Grant} = tree(root, [], bounded(Fs, Options)),
     case admitted_root(Answer) of
         {ok, Tree, Root} -> {ok, Grant#grant{tree = Tree, root = Root}};
         error -> {error, root}
@@ -281,8 +281,9 @@ rejoin_flush(Alias, Flush, #grant{aliases = Live} = Grant) ->
         #{} -> answer_flush(Flush, Grant)
     end.
 
-%% A grant with no fids and no root, its bounds and rights checked.
-bounded(#{module := Module, rights := Rights, client := Client} = Options)
+%% A grant of the tree Fs (none while its root is pending) with no fids and no
+%% root, its bounds and rights checked.
+bounded(Fs, #{module := Module, rights := Rights, client := Client} = Options)
   when ?ERX_IS_FILES_RIGHTS(Rights),
        Client =:= own orelse is_integer(Client) andalso Client > 0 ->
     Pool = maps:get(pool, Options, ?DEFAULT_POOL),
@@ -292,7 +293,7 @@ bounded(#{module := Module, rights := Rights, client := Client} = Options)
     MsizeMax = maps:get(msize, Options, ?MSIZE_MAX),
     true = is_integer(MsizeMax) andalso MsizeMax >= ?MSIZE_MIN andalso MsizeMax =< ?MSIZE_MAX,
     Writes = erlang:function_exported(Module, write, 4),
-    #grant{module = Module, client = Client, self = self(), pool = Pool,
+    #grant{module = Module, fs = Fs, client = Client, self = self(), pool = Pool,
            in_flight_max = InFlightMax, msize_max = MsizeMax,
            rights = effective_rights(Rights, Writes)}.
 

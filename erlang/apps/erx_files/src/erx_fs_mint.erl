@@ -49,8 +49,8 @@ and tree.
 """.
 
 -export([start_link/3, start_link/4, outcome/2, mint_request/3, grant/6]).
-%% The mint's process.
--export([mint_init/2]).
+%% Process entry points: the mint and its one-step preparer.
+-export([mint_init/2, prepare/2]).
 
 %% The message that brings the mint its tree's outcome (outcome/2).
 -define(OUTCOME(Outcome), {erx_fs_mint_outcome, Outcome}).
@@ -98,11 +98,13 @@ mint_init(Parent, {Service, Tree, Module, Mount}) ->
     {ok, Grants} = erx_fs_grants:start_pending(Module, Tree),
     proc_lib:init_ack(Parent, {ok, self()}),
     Mint = self(),
-    _ = [proc_lib:spawn_link(fun() -> prepare(Mint, Mount) end) || is_function(Mount)],
+    _ = [proc_lib:spawn_link(?MODULE, prepare, [Mint, Mount]) || is_function(Mount)],
     mint(erx_kernel_records:system_domain(), Service, Grants, pending).
 
 %% The one-step preparer: Mount's answer sent as the outcome, after which it waits, linked
 %% to the mint, so what Mount started linked to it ends with the mint, and the mint with it.
+-doc false.
+-spec prepare(pid(), fun(() -> outcome())) -> no_return().
 prepare(Mint, Mount) ->
     ok = outcome(Mint, Mount()),
     receive after infinity -> ok end.
