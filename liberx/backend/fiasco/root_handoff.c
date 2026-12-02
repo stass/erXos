@@ -20,7 +20,6 @@
 #include "erx/core/boot_args.h"
 #include "erx/core/boot_handoff.h"
 #include "liberx/backend/fiasco/end_record.h"
-#include "liberx/backend/fiasco/entropy.h"
 #include "liberx/backend/fiasco/root_handoff.h"
 #include "liberx/backend/fiasco/trace.h"
 #include "liberx/backend/fiasco/vm.h"
@@ -41,13 +40,11 @@ erx_fiasco_root_handoff(erx_boot_handoff_view_t *handoff)
 	/*
 	 * Every root that reads its handoff passes here, the product root, the musl
 	 * test root and the native bench root alike, so the boot's decisions for its
-	 * crash records and its seed are made here: the form from the image's kind,
-	 * whether the kernel's rings record, and whether a short seed ends the boot. A
-	 * root that reads none keeps the first two undecided and goes on with any seed.
+	 * crash records are made here: the form from the image's kind, and whether the
+	 * kernel's rings record. A root that reads none keeps both undecided.
 	 */
 	if (reason == NULL) {
 		erx_fiasco_end_boot(handoff->development);
-		erx_fiasco_entropy_boot(handoff->development);
 		erx_fiasco_trace_boot(erx_boot_line_trace(handoff->bootargs, handoff->bootargs_len,
 		    handoff->development));
 	}

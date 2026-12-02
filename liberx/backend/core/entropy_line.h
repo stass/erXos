@@ -61,10 +61,21 @@ size_t	erx_entropy_line(char line[ERX_ENTROPY_LINE_MAX], const erx_rng_seeded_t 
 /* Whether the root reads the board's generator: chosen's seeds hold fewer than ERX_ENTROPY_SEED_MIN bytes together. */
 bool	erx_entropy_board_wanted(const erx_dt_seeds_t *chosen);
 /*
- * Whether the root refuses the boot: in a release, the seeds seeded mixed and the
- * board's words when board is ERX_BOARD_READ, the bytes the line names, are fewer
- * than ERX_ENTROPY_SEED_MIN together. A development build always goes on.
+ * Whether the seed is short: the seeds seeded mixed and the board's words when board
+ * is ERX_BOARD_READ, the bytes the line names, are fewer than ERX_ENTROPY_SEED_MIN.
  */
-bool	erx_entropy_refused(const erx_rng_seeded_t *seeded, erx_board_seed_t board, bool release);
+bool	erx_entropy_short(const erx_rng_seeded_t *seeded, erx_board_seed_t board);
+
+/*
+ * What a short seed does to the boot, from the image's handoff (erx_entropy_rule). No
+ * rule is zero, so a rule nobody set refuses as a release's does.
+ */
+typedef enum erx_entropy_rule {
+	ERX_ENTROPY_REFUSED = 1,	/* a release image: a short seed ends the boot */
+	ERX_ENTROPY_GOES_ON		/* a development image: any seed goes on */
+} erx_entropy_rule_t;
+
+/* The rule of an image whose handoff says whether it is a development build. */
+erx_entropy_rule_t	erx_entropy_rule(bool development);
 
 #endif /* ERX_BACKEND_ENTROPY_LINE_H */

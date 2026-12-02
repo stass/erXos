@@ -1084,7 +1084,7 @@ case_indices_run_out(void)
 void
 erx_fiasco_root_main(void)
 {
-	const char *reason = erx_fiasco_root_up(NULL, 0, 0, NULL, NULL);
+	const char *reason = erx_fiasco_root_up(NULL, 0, 0, NULL, ERX_ENTROPY_GOES_ON, NULL);
 
 	if (reason != NULL) {
 		say(reason);

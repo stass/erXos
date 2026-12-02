@@ -12,21 +12,18 @@ require_relative '../fixtures/generated_tree'
 
 # Judges the root's seed at boot on Fiasco (docs/design-fiasco.md, "The call table", the
 # erx_entropy_read row; docs/design-platforms.md, "Entropy sources") through
-# test/fixtures/fiasco_entropy_driver.c, which runs liberx/backend/fiasco/entropy.c with the
-# image's kind read by liberx/backend/fiasco/root_handoff.c: the root reads the board's
-# generator whenever /chosen's seeds hold fewer than 32 bytes together; a release whose
-# seeds, the board's included, hold fewer than 32 bytes prints the entropy line and the
-# refusal and ends the machine off; a development build, and a test root that reads no
-# handoff, print the line and go on. Each seeded fault must change an answer.
+# test/fixtures/fiasco_entropy_driver.c, which runs liberx/backend/fiasco/entropy.c under
+# the rule its caller passes (erx_entropy_rule): the root reads the board's generator
+# whenever /chosen's seeds hold fewer than 32 bytes together; a release whose seeds, the
+# board's included, hold fewer than 32 bytes prints the entropy line and the refusal and
+# ends the machine off, as does a rule nobody set; a development image, a test root's
+# included, prints the line and goes on. Each seeded fault must change an answer.
 class FiascoEntropyTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   DRIVER = 'test/fixtures/fiasco_entropy_driver.c'
   ENTROPY = 'liberx/backend/fiasco/entropy.c'
   LINE = 'liberx/backend/core/entropy_line.c'
-  HANDOFF = 'liberx/backend/fiasco/root_handoff.c'
-  SOURCES = [ENTROPY, LINE, HANDOFF, 'liberx/backend/fiasco/end_how.c', 'kernel/core/boot_args.c',
-             'kernel/core/watchdog.c', 'test/fixtures/l4_stub/sigma0_stub.c', *CryptoFixture::SOURCES].freeze
-  L4_STUB = 'test/fixtures/l4_stub'
+  SOURCES = [ENTROPY, LINE, 'liberx/backend/fiasco/end_how.c', *CryptoFixture::SOURCES].freeze
 
   COUNTER = 'console erx: entropy: quality: low, from the counter alone'
   TIMED_OUT = "#{COUNTER}, since the RNG200 gave too few words within 100 ms".freeze
@@ -35,29 +32,30 @@ class FiascoEntropyTest < Minitest::Test
 
   # name => [requests, answers], each run by a driver of its own, as each is one boot.
   BOOTS = {
-    'a development build on the counter alone' => [['handoff development', 'init 0 0 none'], [COUNTER, 'goes on']],
-    'a release on the counter alone' => [['handoff release', 'init 0 0 none'], [COUNTER, REFUSED, 'end off']],
-    'a release whose board timed out' => [['handoff release', 'init 0 0 timed_out'], [TIMED_OUT, REFUSED, 'end off']],
+    'a development build on the counter alone' => [['rule development', 'init 0 0 none'], [COUNTER, 'goes on']],
+    'a release on the counter alone' => [['rule release', 'init 0 0 none'], [COUNTER, REFUSED, 'end off']],
+    'a release whose board timed out' => [['rule release', 'init 0 0 timed_out'], [TIMED_OUT, REFUSED, 'end off']],
     'a release seeded by the board alone' =>
-      [['handoff release', 'init 0 0 read'], ['console erx: entropy: from the RNG200 (32 bytes) and the counter', 'goes on']],
+      [['rule release', 'init 0 0 read'], ['console erx: entropy: from the RNG200 (32 bytes) and the counter', 'goes on']],
     'a release with QEMU\'s seeds' =>
-      [['handoff release', 'init 32 8 none'],
+      [['rule release', 'init 32 8 none'],
        ['console erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter', 'goes on']],
     'a release one byte short' =>
-      [['handoff release', 'init 31 0 none'], ['console erx: entropy: from /chosen/rng-seed (31 bytes) and the counter', REFUSED,
+      [['rule release', 'init 31 0 none'], ['console erx: entropy: from /chosen/rng-seed (31 bytes) and the counter', REFUSED,
                                                'end off']],
     'a release with 32 bytes from /chosen together' =>
-      [['handoff release', 'init 24 8 none'],
+      [['rule release', 'init 24 8 none'],
        ['console erx: entropy: from /chosen/rng-seed (24 bytes), /chosen/kaslr-seed (8 bytes) and the counter', 'goes on']],
     'a release with a short /chosen seed and the board\'s' =>
-      [['handoff release', 'init 0 8 read'],
+      [['rule release', 'init 0 8 read'],
        ['console erx: entropy: from /chosen/kaslr-seed (8 bytes), the RNG200 (32 bytes) and the counter', 'goes on']],
     'a release with a short /chosen seed and a board that timed out' =>
-      [['handoff release', 'init 0 8 timed_out'], [KASLR, REFUSED, 'end off']],
+      [['rule release', 'init 0 8 timed_out'], [KASLR, REFUSED, 'end off']],
     'a development build with a short /chosen seed and a board that could not be read' =>
-      [['handoff development', 'init 0 8 unreadable'], [KASLR, 'goes on']],
-    'a test root that reads no handoff' => [['init null'], [COUNTER, 'goes on']],
-    'a release image\'s root seeded from nothing' => [['handoff release', 'init null'], [COUNTER, REFUSED, 'end off']]
+      [['rule development', 'init 0 8 unreadable'], [KASLR, 'goes on']],
+    'a test root' => [['rule development', 'init null'], [COUNTER, 'goes on']],
+    'a rule nobody set' => [['rule none', 'init 0 8 none'], [KASLR, REFUSED, 'end off']],
+    'a release image\'s root seeded from nothing' => [['rule release', 'init null'], [COUNTER, REFUSED, 'end off']]
   }.freeze
 
   # The board is read whenever /chosen's seeds hold fewer than 32 bytes together.
@@ -69,7 +67,10 @@ class FiascoEntropyTest < Minitest::Test
   # name => [source, original, replacement]; each must change an answer of BOOTS or WANTED.
   MUTANTS = {
     'the refusal skipped' => [ENTROPY, "\t\terx_fiasco_end(ERX_FIASCO_END_UNSEEDED, NULL);\n", ''],
-    'no kind from the handoff' => [HANDOFF, "\t\terx_fiasco_entropy_boot(handoff->development);\n", ''],
+    'a rule nobody set goes on' => [ENTROPY, 'rule != ERX_ENTROPY_GOES_ON &&', 'rule == ERX_ENTROPY_REFUSED &&'],
+    'a release taken for a development image' =>
+      [LINE, 'development ? ERX_ENTROPY_GOES_ON : ERX_ENTROPY_REFUSED',
+       '(void)development, ERX_ENTROPY_GOES_ON'],
     'the release minimum one byte high' => [LINE, 'board_bytes < ERX_ENTROPY_SEED_MIN', 'board_bytes <= ERX_ENTROPY_SEED_MIN'],
     'the board read only when /chosen holds no seed' =>
       [LINE, 'seed_bytes(chosen->length) < ERX_ENTROPY_SEED_MIN', 'seed_bytes(chosen->length) == 0'],
@@ -112,7 +113,7 @@ class FiascoEntropyTest < Minitest::Test
   def build(sources: SOURCES.map { |file| File.join(ROOT, file) }, name: 'driver')
     output = File.join(@directory, name.tr(" '/", '---'))
     log, status = Open3.capture2e(ENV.fetch('ERX_CLANG', 'clang'), '-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g',
-                                  *@flags, '-I', File.join(ROOT, L4_STUB), *Erx::Generated.include_flags(root: ROOT),
+                                  *@flags, *Erx::Generated.include_flags(root: ROOT),
                                   '-I', File.join(ROOT, 'include'), '-I', File.join(ROOT, 'kernel/crypto'), '-I', ROOT,
                                   *sources, File.join(ROOT, DRIVER), '-o', output, stdin_data: '')
     assert status.success?, log

@@ -1506,7 +1506,7 @@ erx_fiasco_root_main(void)
 	uint32_t release_first = 0, image_entry = 0;
 
 	if (reason == NULL)
-		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0, NULL, NULL);
+		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0, NULL, ERX_ENTROPY_GOES_ON, NULL);
 	if (reason != NULL) {
 		say(reason);
 		erx_fiasco_end(ERX_FIASCO_END_ASKED_OFF, NULL);

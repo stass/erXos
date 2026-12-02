@@ -32,18 +32,13 @@ typedef struct erx_fiasco_seeds {
 } erx_fiasco_seeds_t;
 
 /*
- * The image's kind, from its handoff (erx_fiasco_root_handoff), before the root seeds:
- * a release's root ends a boot whose seed is short. A root that reads no handoff, a
- * test's, stays a development one.
- */
-void	erx_fiasco_entropy_boot(bool development);
-/*
  * Seeds the generator from the counter and seeds, or NULL (erx_rng_seed, then
- * erx_rng_seed_add for the board's words), and says on the console what went in. In a
- * release, with fewer than ERX_ENTROPY_SEED_MIN bytes besides the counter, it then prints
- * the refusal and ends the machine off (ERX_FIASCO_END_UNSEEDED), and does not return.
+ * erx_rng_seed_add for the board's words), and says on the console what went in. Under
+ * any rule but ERX_ENTROPY_GOES_ON, with fewer than ERX_ENTROPY_SEED_MIN bytes besides
+ * the counter, it then prints the refusal and ends the machine off
+ * (ERX_FIASCO_END_UNSEEDED), and does not return.
  */
-void	erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds);
+void	erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule);
 /* The next two words of output. */
 int	erx_fiasco_entropy_read_body(uint64_t *first, uint64_t *second);
 /* Mixes in the request's bytes. More than its four words hold is ERX_EINVAL. */

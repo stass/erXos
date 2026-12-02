@@ -40,13 +40,6 @@ erx_boot_handoff_accept(const uint8_t *record, size_t length, erx_boot_handoff_v
 	return (NULL);
 }
 
-/* The seed's part of the decision (entropy.c) is test/host/fiasco_entropy_test.rb's. */
-void
-erx_fiasco_entropy_boot(bool development)
-{
-	(void)development;
-}
-
 /* The trace layer's part of the decision (trace.c) is the record's trace_none bit. */
 void
 erx_fiasco_trace_boot(bool on)

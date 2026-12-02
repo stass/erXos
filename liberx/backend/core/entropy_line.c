@@ -65,11 +65,17 @@ erx_entropy_board_wanted(const erx_dt_seeds_t *chosen)
 }
 
 bool
-erx_entropy_refused(const erx_rng_seeded_t *seeded, erx_board_seed_t board, bool release)
+erx_entropy_short(const erx_rng_seeded_t *seeded, erx_board_seed_t board)
 {
 	const size_t board_bytes = board == ERX_BOARD_READ ? ERX_RNG200_SEED_BYTES : 0;
 
-	return (release && seed_bytes(seeded->length) + board_bytes < ERX_ENTROPY_SEED_MIN);
+	return (seed_bytes(seeded->length) + board_bytes < ERX_ENTROPY_SEED_MIN);
+}
+
+erx_entropy_rule_t
+erx_entropy_rule(bool development)
+{
+	return (development ? ERX_ENTROPY_GOES_ON : ERX_ENTROPY_REFUSED);
 }
 
 /* The bytes of the seeds together; each is at most ERX_DT_SEED_MAX, so the sum cannot wrap. */
