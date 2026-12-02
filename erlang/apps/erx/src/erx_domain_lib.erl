@@ -33,7 +33,7 @@ is {error, enotsup}, register/0 included, and info/2 {error, ?ERX_ENOTSUP}. It d
 lock and fault thread live as long as the system domain.
 
 The registered process, the domain service, is also the only one that may
-change the library: create/1, configured/3, session/5, app_session/7, start/1, stop/2, retire/1,
+change the library: create/1, configured/3, session/5, app_session/8, start/1, stop/2, retire/1,
 connect/6 and disconnect/1 answer {error, erights} to any other caller, and
 so does crash/1, which reads a domain's crash dump. info/2 answers any
 caller, since a group's or budget's report holds none of the domain's data,
@@ -44,7 +44,7 @@ notification or a power line's phase, whose caller is the device service.
 """.
 
 -export([register/0, create/1, start/1, stop/2, retire/1, crash/1, info/2, connect/6, disconnect/1,
-         configured/0, configured/3, templates/0, apps/0, devices/0, session/5, app_session/7, code_object/2,
+         configured/0, configured/3, templates/0, apps/0, devices/0, session/5, app_session/8, code_object/2,
          code_drop/2, end_commit/1, pci_report/2, pci_bridges/0, pci_mode/2, pci_answered/1,
          firmware/2, cpu_clocks/0]).
 -nifs([register_nif/0, create_nif/1, start_nif/1, stop_nif/2, retire_nif/1, crash_nif/1, info_nif/3, connect_nif/6,

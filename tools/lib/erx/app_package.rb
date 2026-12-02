@@ -52,9 +52,6 @@ module Erx
     # The service only gatt takes (docs/design-packaging.md, "The declaration").
     BLE = 'ble'
     FIELDS = %w[needs gatt serves applications program runtime memory version license].freeze
-    # The one tree an app may declare it serves; mf_serves's other member, none, is no word
-    # of app.txt.
-    SERVES = 'svc'
     # The runtime field's words, each the image erlang:system_info(emu_flavor) names.
     RUNTIMES = { 'emu' => :emu, 'jit' => :jit }.freeze
     U32_MAX = 0xffff_ffff
@@ -206,16 +203,22 @@ module Erx
       end
     end
 
-    # The tree the app's sessions serve: svc, the field's one word, never beside program,
-    # since a native app has no erx_svc to serve it; :none when app.txt names none.
+    # The tree the app's sessions serve: a member of mf_serves but none, which is no word
+    # of app.txt, never beside program, since a native app has no erx_svc to serve it;
+    # :none when app.txt names none.
     def serves(line, program:)
       return :none unless line
 
-      line.fail!("serves names #{SERVES}") unless line.tokens.size == 2 && !line.tokens.last.quoted &&
-                                                   line.tokens.last.value == SERVES
+      words = serves_words
+      word = line.tokens.last.value
+      line.fail!("serves names #{words.join(' or ')}") unless line.tokens.size == 2 && !line.tokens.last.quoted &&
+                                                               words.include?(word)
       line.fail!('a native app serves no tree: serves is refused beside program') if program
-      SERVES.to_sym
+      word.to_sym
     end
+
+    # The words a declaration's serves takes: mf_serves's members but none, from the ABI.
+    def serves_words = codec.schema.types.fetch('mf_serves').members.keys - ['none']
 
     def runtime(line)
       return :emu unless line

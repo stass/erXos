@@ -242,8 +242,7 @@ template's.
 """.
 -spec app_session(binary(), erx_principal:app(), erx_domain_lib:apps(), [{non_neg_integer(), template_row()}]) ->
           app_session().
-app_session(Name, #{entry := Entry, memory := Memory, runtime := Runtime, serves := Serves, rows := Kept,
-                    ble := Ble},
+app_session(Name, #{entry := Entry, memory := Memory, runtime := Runtime, serves := Serves, rows := Kept, ble := Ble},
             #{first := First}, TemplateRows) ->
     #{entry => Entry, principal => First + Entry, prefix => Name, memory => Memory, runtime => Runtime,
       serves => Serves,

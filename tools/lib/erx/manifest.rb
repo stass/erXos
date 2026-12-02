@@ -1993,8 +1993,9 @@ module Erx
         return @codec.member('mf_serves', 'none') unless record.properties.key?('serves')
 
         token = one(record, 'serves')
-        invalid('serves names svc', 'session.serves') unless !token.quoted && token.value == 'svc'
-        @codec.member('mf_serves', 'svc')
+        words = @codec.schema.types.fetch('mf_serves').members.keys - ['none']
+        invalid("serves names #{words.join(' or ')}", 'session.serves') unless !token.quoted && words.include?(token.value)
+        @codec.member('mf_serves', token.value)
       end
 
       # Whether a facet row is granted to the app template.

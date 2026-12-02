@@ -102,8 +102,7 @@ register(#{name := Name, place := Place, checked := #{header := #{layout := Layo
             App = #{place => place(Place, Name), layout => Layout, start => Start,
                     window => Display =/= none},
             Record = #{entry => Entry, signer => Signer, memory => Memory, runtime => Runtime, serves => Serves,
-                       rows => Rows, ble => Ble,
-                       app => App},
+                       rows => Rows, ble => Ble, app => App},
             {ok, Apps#{names := Names#{Name => Record}}};
         {error, _} = Refused ->
             Refused

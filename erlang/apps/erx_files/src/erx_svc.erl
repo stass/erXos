@@ -98,7 +98,7 @@ the app's own applications start. A restart after the report finds the mint
 reported and fails, so the supervisor gives up and the session ends, as a mint's
 end ends its domain.
 """.
--spec start_serving() -> {ok, pid()} | ignore.
+-spec start_serving() -> {ok, pid()} | ignore | {error, term()}.
 start_serving() ->
     case os:getenv(binary_to_list(?ERX_SERVES_KEY_BYTES)) of
         "svc" -> start_link();
@@ -109,7 +109,7 @@ start_serving() ->
 Starts the tree's process, linked to the caller, and names it the mint of the
 `svc` service (erx_facet:provide/2), so the session's ready report provides it.
 """.
--spec start_link() -> {ok, pid()}.
+-spec start_link() -> {ok, pid()} | {error, term()}.
 start_link() ->
     proc_lib:start_link(?MODULE, svc_init, [self()]).
 

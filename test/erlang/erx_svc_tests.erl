@@ -131,8 +131,16 @@ serving_follows_the_plans_word_test() ->
         true = os:putenv(Key, "svc"),
         {ok, Svc} = erx_svc:start_serving(),
         ?assertEqual(Svc, whereis(erx_svc)),
-        stop(Svc)
+        stop(Svc),
+        process_flag(trap_exit, true),
+        %% After the ready report a start cannot provide svc again and fails, so
+        %% kernel_safe_sup gives up and the session ends rather than serving from a
+        %% process the domain service never learned of.
+        persistent_term:put({erx, provides}, reported),
+        ?assertMatch({error, _}, erx_svc:start_serving()),
+        ?assertEqual(undefined, whereis(erx_svc))
     after
+        persistent_term:erase({erx, provides}),
         os:unsetenv(Key)
     end.
 

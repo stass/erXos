@@ -22,7 +22,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   (`serves=svc`), and the session's start of `erx_svc` under `kernel_safe_sup` are built and host-tested; what
   remains: a QEMU case of an image package declaring `serves svc` whose session holds the word and
   provides `svc`, and one that does not; the provide check
-  refusing a name the running manifest gives an `svc` service; the domain service's session providers (a keeper's `Start` with `row`, the plan's `serves=svc`) and derived `svc` grants, with their connections counted by the manifest check
+  refusing a name the running manifest gives an `svc` service; the domain service's session providers (a keeper's `Start` with `row`, the plan's `serves=svc`, which must
+  be a session's plan: the boot view refuses the word only in a template's environment, and a configured row's
+  environment may still set it; and since an app may call `erx_svc:start_link/0` itself, only this rule
+  enforces a package's declaration) and derived `svc` grants, with their connections counted by the manifest check
   ([design-system.md](design-system.md#facets-a-configured-domain-serves)); app trees installed with the `svc` interface's number, and an empty `/svc` in the
   release slice; `service NAME status` showing the app's words;
   and ntpd serving `/svc/ntpd/status` and `ntpctl -s` reading it, where it says plainly that the file is not

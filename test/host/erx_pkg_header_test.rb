@@ -129,7 +129,8 @@ class ErxPkgHeaderTest < Minitest::Test
     too_large = Seeds.codec.constant('pkg_bytes_max') + 1
     [[erlang('too_large', length_edit: ->(_) { too_large }), error(Tuple.new([:too_large, too_large]))],
      [erlang('magic', header_edit: ->(bytes) { bytes.dup.tap { |copy| copy.setbyte(0, 0) } }), header(Refused.new(:value))],
-     [erlang('version', edits: ->(values) { values.merge('version' => 2) }), header(Refused.new(:value))],
+     [erlang('version', edits: ->(values) { values.merge('version' => Seeds.codec.constant('pkg_version') + 1) }),
+      header(Refused.new(:value))],
      [erlang('header_past_file', length_edit: ->(_) { Seeds.codec.layout_size('erx_pkg_header') + 1 }),
       header(Refused.new(:length))],
      [erlang('seal_not_at_end', edits: ->(values) { values.merge('header_length' => values['header_length'] + 1) },
@@ -145,7 +146,7 @@ class ErxPkgHeaderTest < Minitest::Test
       header(Refused.new(:range))],
      [erlang('kind_four', edits: ->(values) { values.merge('kind' => 4) }), header(Refused.new(:tag))],
      # serves is svc or none, and a native app, which has no erx_svc, serves none.
-     [erlang('serves_two', edits: ->(values) { values.merge('serves' => 2) }), header(Refused.new(:SERVES_TWO))],
+     [erlang('serves_two', edits: ->(values) { values.merge('serves' => 2) }), header(Refused.new(:tag))],
      [Seeds.sample('native_serves', declaration: Seeds::NATIVE, image_blocks: 3, tree_blocks: 1,
                                     edits: ->(values) { values.merge('serves' => Seeds.codec.member('mf_serves', 'svc')) }),
       header(Refused.new(:inactive))],
