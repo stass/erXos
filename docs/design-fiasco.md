@@ -2079,6 +2079,20 @@ packed and checked on the site machine (`Machine.site`), the RAM the website's b
 gives its guest; and `OracleQemu` boots a larger machine, since OTP's suites need more heap and
 `/tmp` than the development baseline holds.
 
+A machine may also differ from the record in RAM alone (`Machine.of_ram`): the board's own manifest,
+sessions and all, with the `apps` row's `memory` and `root_memory` each grown by the room for
+`root_memory`, RAM less `fiasco_reserve`, that the machine has beyond the record's, or shrunk by the
+room it lacks. Every other budget is the board's, and the archive keeps at least the room it has on
+the board. The growth is derived from the machine's RAM, which is also QEMU's `-m`, so the image and
+the boot cannot disagree. QEMU's `raspi4b` model is such a machine with less RAM
+(`Machine.qemu_model`, [design-platforms.md](design-platforms.md#bring-up-under-qemu), "The model's
+image"); on QEMU `virt`, whose `-m` grows the record's one RAM range, `tools/erx boot --memory-mib N`
+packs and boots the development image on one with more, so an app that declares more `memory` than
+the development `apps` row holds is admitted: 3072 MiB gives the row about 2.2 GiB. A board's RAM ends
+where its hardware's does, so a board machine with more RAM than its record is refused. This
+growth goes once the `users` pool sizes app memory from the machine's RAM at boot
+([design-app-model.md](design-app-model.md#memory)), which gives apps the added RAM without it.
+
 | Archive entry | Kind | What it is |
 | --- | --- | --- |
 | `boot_kernel_path`, `boot_sigma0_path` | file | Fiasco's kernel and `sigma0`, as `bootstrap` loads them |

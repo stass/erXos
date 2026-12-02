@@ -1061,8 +1061,9 @@ module Erx
     # for a person to type at (InteractiveBoot); with --hostlink, also its host
     # link on a socket and a data medium, and the `tools/erx web` line to run
     # next; with --without-web, the website's image, from its own manifest, which has
-    # no web domain; with --medium, a release medium as it is, built by none of these
-    # (boot_medium).
+    # no web domain; with --memory-mib, on a machine of that RAM, whose added RAM goes to the
+    # apps row (InteractiveBoot.machine); with --medium, a release medium as it is, built by
+    # none of these (boot_medium).
     # The arguments are read whole before anything is built or run.
     def self.boot(arguments, runner_class: Runner)
       request = InteractiveBoot.request(arguments)
@@ -1074,8 +1075,9 @@ module Erx
       kind = request.without_web ? 'website' : 'development'
       Terminal.puts("building the #{kind} boot image into #{InteractiveBoot.image_directory(without_web: request.without_web)}")
       boot = InteractiveBoot.build(root: ROOT, runner: runner, jobs: request.jobs, hostlink: request.hostlink,
-                                    platform: platform, without_web: request.without_web)
-      memory_mib = InteractiveBoot.machine(platform: platform, without_web: request.without_web).memory_mib
+                                    platform: platform, without_web: request.without_web, memory_mib: request.memory_mib)
+      memory_mib = InteractiveBoot.machine(platform: platform, without_web: request.without_web,
+                                           memory_mib: request.memory_mib).memory_mib
       argv = InteractiveBoot.argv(platform: platform, accel: accel, cpus: request.cpus, image: boot.image,
                                   memory_mib: memory_mib, link: boot.link)
       Terminal.puts("booting: accelerator #{accel}, #{request.cpus} guest CPU(s); #{InteractiveBoot::QUIT_HINT}")

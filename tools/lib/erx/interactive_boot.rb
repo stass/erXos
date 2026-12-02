@@ -70,8 +70,9 @@ module Erx
 
     # What the person asked for. A nil accel asks for this host's best. medium is the
     # absolute path of a release medium to boot instead of building an image, and print
-    # asks for QEMU's command line instead of a boot.
-    Request = Data.define(:accel, :cpus, :jobs, :hostlink, :without_web, :medium, :print)
+    # asks for QEMU's command line instead of a boot. memory_mib, nil for the board's, is the
+    # RAM of the machine the image is packed for and boots on (machine).
+    Request = Data.define(:accel, :cpus, :jobs, :hostlink, :without_web, :medium, :print, :memory_mib)
     # The host link's socket and the medium the guest boots with, both absolute.
     Link = Data.define(:socket, :medium)
     # What a boot runs: the image's boot file, and its Link or nil.
@@ -83,7 +84,8 @@ module Erx
     # errors, which `tools/erx` reports as a usage error, before anything runs.
     def request(arguments)
       arguments = arguments.dup
-      options = { accel: nil, cpus: 1, jobs: DEFAULT_JOBS, hostlink: false, without_web: false, medium: nil, print: false }
+      options = { accel: nil, cpus: 1, jobs: DEFAULT_JOBS, hostlink: false, without_web: false, medium: nil, print: false,
+                  memory_mib: nil }
       OptionParser.new do |flags|
         flags.on('--accel NAME', %w[tcg hvf], 'Guest accelerator') { |value| options[:accel] = value }
         flags.on('--cpus N', Integer, 'Guest CPUs') { |value| options[:cpus] = value }
@@ -95,12 +97,19 @@ module Erx
           options[:medium] = File.expand_path(path)
         end
         flags.on('--print', 'With --medium, print the qemu-system-aarch64 command line instead of running it') { options[:print] = true }
+        flags.on('--memory-mib N', Integer, 'Guest RAM in MiB, at least the board\'s; what it adds goes to the apps row') do |value|
+          options[:memory_mib] = value
+        end
       end.parse!(arguments)
       raise OptionParser::InvalidArgument, 'unexpected arguments' unless arguments.empty?
       raise OptionParser::InvalidArgument, '--print goes with --medium' if options.fetch(:print) && !options.fetch(:medium)
       if options.fetch(:medium) && (options.fetch(:hostlink) || options.fetch(:without_web))
         raise OptionParser::InvalidArgument, '--medium boots a medium as it is, with no --hostlink or --without-web'
       end
+      if options.fetch(:memory_mib) && (options.fetch(:medium) || options.fetch(:without_web))
+        raise OptionParser::InvalidArgument, '--memory-mib packs the development image; a medium and the website\'s image keep their machine'
+      end
+      raise OptionParser::InvalidArgument, '--memory-mib must be positive' unless options.fetch(:memory_mib).nil? || options.fetch(:memory_mib).positive?
       if options.fetch(:hostlink) && options.fetch(:without_web)
         raise OptionParser::InvalidArgument, '--without-web leaves out the web domain that --hostlink serves'
       end
@@ -255,18 +264,25 @@ module Erx
     # The system manifest the image is built from: when without_web, the website's
     # manifest, which the platform makes from its development manifest
     # (Platform#site_manifest_source), with the website's machine's boot timeout
-    # (Machine#with_boot_timeout), else the development manifest as checked in for platform's board.
-    def manifest_source(root:, platform:, without_web:)
-      return platform.manifest_source(root) unless without_web
+    # (Machine#with_boot_timeout), else the board's development manifest as the machine of
+    # memory_mib carries it (machine, Machine#board_manifest): as checked in on the board's RAM.
+    def manifest_source(root:, platform:, without_web:, memory_mib: nil)
+      return machine(platform: platform, without_web: false, memory_mib: memory_mib).board_manifest(root) unless without_web
 
       machine(platform: platform, without_web: true).with_boot_timeout(platform.site_manifest_source(root))
     end
 
     # The machine the image is packed and checked on, and boots on: the website's
     # (Machine.site, the RAM the website gives its guest) when without_web, else the
-    # board's manifest's (Machine.development).
-    def machine(platform:, without_web:)
-      without_web ? ProductionImage::Machine.site(platform) : ProductionImage::Machine.development(platform)
+    # board's manifest's (Machine.development), or with memory_mib the machine of that RAM,
+    # which gives what it adds to the apps row (Machine.of_ram). Less RAM than the board's
+    # is refused: it would take the shortfall from the apps row.
+    def machine(platform:, without_web:, memory_mib: nil)
+      return ProductionImage::Machine.site(platform) if without_web
+      return ProductionImage::Machine.development(platform) unless memory_mib
+      raise Error, "--memory-mib #{memory_mib} is less than the board's #{platform.memory_mib} MiB" if memory_mib < platform.memory_mib
+
+      ProductionImage::Machine.of_ram(platform, memory_mib)
     end
 
     # Builds the kernel and the image into its directory under root, replacing the
@@ -274,15 +290,17 @@ module Erx
     # medium is written beside it, and HOSTLINK_DIRECTORY under root is first
     # emptied of any socket an earlier boot left, made owner-only, and its
     # socket path checked, so a path QEMU cannot take fails before the build.
-    # With without_web the image is the website's (manifest_source).
-    def build(root:, runner:, jobs:, hostlink:, platform:, without_web: false, compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''))
+    # With without_web the image is the website's (manifest_source); with memory_mib, the
+    # board's on the machine of that RAM (machine).
+    def build(root:, runner:, jobs:, hostlink:, platform:, without_web: false, memory_mib: nil, compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''))
       socket = hostlink_socket(root) if hostlink
       fiasco = Fiasco.new(root: root, runner: runner, compiler: compiler)
       fiasco.build(jobs: jobs)
       directory = ProductionImage.clear_directory(root: root, path: File.join(root, image_directory(without_web: without_web)))
       image_builder = ProductionImage.new(root: root, runner: runner, compiler: compiler, linker: linker,
-                                          machine: machine(platform: platform, without_web: without_web), fiasco: fiasco)
-      source = manifest_source(root: root, platform: platform, without_web: without_web)
+                                          machine: machine(platform: platform, without_web: without_web, memory_mib: memory_mib),
+                                          fiasco: fiasco)
+      source = manifest_source(root: root, platform: platform, without_web: without_web, memory_mib: memory_mib)
       # The website's image alone gets its build record, which tools/build_site.rb takes it only with.
       return Boot.new(image: image_builder.build(directory: directory, manifest_source: source, record: without_web).single, link: nil) unless socket
 

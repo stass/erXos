@@ -270,8 +270,9 @@ module Erx
     #   archive;
     # * tmp_growth_mib, added to /tmp's cap, and part of the system growth, since /tmp lives
     #   in the baseline;
-    # * apps_growth_mib, added to both the apps row's memory and root_memory, and negative
-    #   on a QEMU model with less RAM than its board (Machine.qemu_model);
+    # * apps_growth_mib, added to both the apps row's memory and root_memory: derived from
+    #   memory_mib (Machine.of_ram), and negative on a QEMU model with less RAM than its
+    #   board (Machine.qemu_model);
     # * root_mib, the root task's place in MiB from the start of RAM (root_address), counted
     #   from the record's ram_first, which the root's link takes
     #   (liberx/backend/fiasco/root.ld). The root is a fixed image, so each machine names
@@ -295,19 +296,26 @@ module Erx
             system_growth_mib: 0, tmp_growth_mib: 0, apps_growth_mib: 0, root_mib: NativeRoot::DEVELOPMENT_ROOT_MIB)
       end
 
-      # The machine QEMU's model of the board boots the board's manifest on: the RAM the
-      # model has of the record's (QemuPlan.memory_of), with the apps row and root_memory
-      # shrunk by the room for root_memory, RAM less fiasco_reserve, that the model lacks
-      # against the record, so the model's image leaves the archive at least the room the
-      # board's leaves it and every other budget is the board's. The raspi4b model has less
-      # than the 4 GB board, so QEMU boots that board's image with a smaller apps row
-      # (docs/design-platforms.md, "The model's image"); a model whose -m sets the RAM has the
-      # record's, and its machine is the development one.
-      def self.qemu_model(platform)
+      # The machine of memory_mib of RAM that boots the board's manifest: the apps row and
+      # root_memory grow by the room for root_memory, RAM less fiasco_reserve, that it has
+      # beyond the record's machine, or shrink by the room it lacks, so its image leaves the
+      # archive at least the room the board's leaves it and every other budget is the
+      # board's (docs/design-fiasco.md, "The production image"). The record's RAM gives the
+      # development machine; QEMU virt's machine of more RAM (`tools/erx boot --memory-mib`)
+      # gives an app a larger share; a board's RAM ends where its hardware's does, so a
+      # board machine of more than its record's is refused (ram_ranges).
+      def self.of_ram(platform, memory_mib)
         board = development(platform)
-        model = board.with(memory_mib: QemuPlan.memory_of(platform))
-        model.with(apps_growth_mib: model.root_room_mib - board.root_room_mib)
+        machine = board.with(memory_mib: memory_mib)
+        machine.with(apps_growth_mib: machine.root_room_mib - board.root_room_mib)
       end
+
+      # The machine QEMU's model of the board boots the board's manifest on: the RAM the
+      # model has of the record's (QemuPlan.memory_of). The raspi4b model has less than the
+      # 4 GB board, so QEMU boots that board's image with a smaller apps row
+      # (docs/design-platforms.md, "The model's image"); a model whose -m sets the RAM has
+      # the record's, and its machine is the development one.
+      def self.qemu_model(platform) = of_ram(platform, QemuPlan.memory_of(platform))
 
       # The machine the website's emulator boots the site image on: the RAM site/terminal.js
       # gives its guest (RAM_MIB, which test/host/site_test.rb holds to this), the root at

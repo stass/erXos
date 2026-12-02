@@ -16,19 +16,21 @@ class InteractiveBootTest < Minitest::Test
 
   def test_no_arguments_ask_for_one_cpu_and_this_hosts_accelerator
     assert_equal Erx::InteractiveBoot::Request.new(accel: nil, cpus: 1, jobs: Erx::InteractiveBoot::DEFAULT_JOBS,
-                                                    hostlink: false, without_web: false, medium: nil, print: false),
+                                                    hostlink: false, without_web: false, medium: nil, print: false,
+                                                    memory_mib: nil),
                  Erx::InteractiveBoot.request([])
   end
 
   def test_options_name_the_accelerator_cpus_and_jobs
     assert_equal Erx::InteractiveBoot::Request.new(accel: 'tcg', cpus: 4, jobs: 2, hostlink: false, without_web: false,
-                                                    medium: nil, print: false),
+                                                    medium: nil, print: false, memory_mib: nil),
                  Erx::InteractiveBoot.request(%w[--accel tcg --cpus 4 --jobs 2])
   end
 
   def test_bad_arguments_are_refused_as_usage_errors
     [%w[--cpus 0], %w[--cpus 9], %w[--cpus -1], %w[--cpus two], %w[--accel kvm], %w[--accel], %w[extra],
-     %w[--memory-mib 512], %w[--jobs 0], %w[--jobs 65], %w[--print], %w[--medium m.img --hostlink],
+     %w[--memory-mib 0], %w[--memory-mib 3072 --without-web], %w[--medium m.img --memory-mib 3072],
+     %w[--jobs 0], %w[--jobs 65], %w[--print], %w[--medium m.img --hostlink],
      %w[--medium m.img --without-web], %w[--medium]].each do |arguments|
       assert_raises(OptionParser::ParseError, arguments.join(' ')) { Erx::InteractiveBoot.request(arguments) }
     end
@@ -129,6 +131,23 @@ class InteractiveBootTest < Minitest::Test
     assert_equal 256, Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: true).memory_mib
     # Any other is packed for, and boots on, the machine of the board's own manifest.
     assert_equal Erx::ProductionImage::Machine.development(PLATFORM), Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false)
+  end
+
+  # --memory-mib names the machine the image is packed for and boots on
+  # (Machine.of_ram): the board's manifest with the added RAM in the apps row, and QEMU's
+  # -m from the same machine. A machine with less RAM than the board's is refused.
+  def test_memory_mib_packs_and_boots_a_machine_whose_added_ram_goes_to_apps
+    root = File.expand_path('../..', __dir__)
+    assert_equal 3072, Erx::InteractiveBoot.request(%w[--memory-mib 3072]).memory_mib
+    machine = Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false, memory_mib: 3072)
+    assert_equal Erx::ProductionImage::Machine.of_ram(PLATFORM, 3072), machine
+    assert_equal machine.board_manifest(root),
+                 Erx::InteractiveBoot.manifest_source(root: root, platform: PLATFORM, without_web: false, memory_mib: 3072)
+    argv = Erx::InteractiveBoot.argv(platform: PLATFORM, accel: 'hvf', cpus: 1, image: 'image.boot',
+                                     memory_mib: machine.memory_mib)
+    assert_equal '3072', argv[argv.index('-m') + 1]
+    error = assert_raises(Erx::Error) { Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false, memory_mib: 512) }
+    assert_match(/768 MiB/, error.message)
   end
 
   # With a link, the second serial line listens on its socket without waiting

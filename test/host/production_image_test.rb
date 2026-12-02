@@ -1150,6 +1150,35 @@ class ProductionImageTest < Minitest::Test
     assert_same source, board.with_apps_growth(source)
   end
 
+  # A QEMU virt machine with more RAM than its record (Machine.of_ram, `tools/erx boot
+  # --memory-mib`) gives the room it adds, RAM less fiasco_reserve, to the apps row and
+  # root_memory alone: 3 GiB holds the unkernel example's app, which declares 2 GiB, and its
+  # grown manifest is admitted on the machine's own record, whose one RAM range QEMU's -m
+  # grows. The record's RAM is the development machine, whose manifest is the board's.
+  def test_a_larger_qemu_virt_machine_gives_its_added_ram_to_the_apps_row
+    source = PLATFORM.manifest_source(ROOT)
+    assert_equal DEVELOPMENT, Erx::ProductionImage::Machine.of_ram(PLATFORM, PLATFORM.memory_mib)
+    assert_equal source, DEVELOPMENT.board_manifest(ROOT)
+
+    large = Erx::ProductionImage::Machine.of_ram(PLATFORM, 3072)
+    assert_equal [3072, 186], [large.memory_mib, large.fiasco_reserve_mib]
+    grown = large.board_manifest(ROOT)
+    value = ->(text, record, field) { Erx::Manifest::Edit.value(text, record: record, field: field) }
+    added = ((3072 - 186) - (PLATFORM.memory_mib - DEVELOPMENT.fiasco_reserve_mib)) << 20
+    [%w[machine root_memory], %w[apps memory]].each do |record, field|
+      assert_equal value.(source, record, field) + added, value.(grown, record, field)
+    end
+    assert_operator value.(grown, 'apps', 'memory'), :>=, 2 << 30
+    frontend = Erx::Manifest::Frontend
+    assert_equal %w[memory root_memory], changed_fields(frontend.render(frontend.read(source)), grown)
+
+    assert_equal [[PLATFORM.ram_first, 3072 << 20]], large.record.fetch('ram')
+    codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
+    arguments = ManifestContextFixture.arguments(codec).merge(platform: large.record, build_kind: 'development')
+    Erx::Manifest.admit(source: grown, codec: codec, context: Erx::Manifest::Context.new(**arguments),
+                        planner: ManifestContextFixture.accepting_planner)
+  end
+
   # The room line prints the room root_memory leaves the archive.
   def test_the_room_line_prints_root_memorys_room
     report = { 'archive_room' => { 'archive_bytes' => 50 << 20, 'archive_max_bytes' => 280 << 20,
