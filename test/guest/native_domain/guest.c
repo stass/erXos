@@ -463,6 +463,22 @@ boot_page_map(uint32_t id, uint32_t prot, const erx_dom_handles_t **held, uint64
 }
 
 /*
+ * Whether the library's reports of built domain id are ERX_ENOTSUP, which the inspector
+ * shows as every attribute {kernel, unsupported} (docs/design-fiasco.md, "Reporting
+ * kernel objects"): the backend reports no group but the root's, and no budget handle,
+ * so the library does not ask it for the domain's budget.
+ */
+static bool
+reports_unsupported(uint32_t id)
+{
+	_Alignas(8) uint8_t window[sizeof(erx_info_budget_t) > sizeof(erx_info_group_t) ? sizeof(erx_info_budget_t) :
+	    sizeof(erx_info_group_t)];
+
+	return (erx_dom_lib_info(&lib, id, ERX_INFO_BUDGET, window, sizeof(erx_info_budget_t)) == ERX_ENOTSUP &&
+	    erx_dom_lib_info(&lib, id, ERX_INFO_GROUP, window, sizeof(erx_info_group_t)) == ERX_ENOTSUP);
+}
+
+/*
  * Whether domain id's boot page names the size of the lane it reads from the
  * system domain and its control table's slots: the system domain's side
  * takes a mapping of exactly that lane with that table, and not of one page
@@ -2099,7 +2115,7 @@ domain_run(const erx_dom_spec_t *spec, run_action_t action, erx_dom_end_kind_t k
 		say_count("failed_step", lib.failed_at);
 		return (false);
 	}
-	passed = created.connection != 0;
+	passed = created.connection != 0 && reports_unsupported(created.id);
 	if (passed && spec->connections != 0)
 		passed = lanes_agree(created.id);
 	if (passed && action == RUN_SPOIL)

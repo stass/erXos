@@ -905,6 +905,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] liberx hosted backend, `liberx/backend/hosted/group.c` (`erx_irq_create`): the budget is
   ignored, so `ERX_CAP_NULL` there makes a doorbell where the Fiasco backend's admission answers
   `ERX_ESTALE` (docs/design-fiasco.md, "Reserved values"). Refuse it as `erx_thread_create` does.
+* [Low] the domain library, `liberx/system/dom_apply.c` (`erx_dom_lib_info`): the budget topic answers
+  `ERX_ENOTSUP` without asking the backend, since the Fiasco backend refuses a budget handle with
+  `ERX_ETYPE`, so `[domains, D, budget]` is every attribute `unsupported`. On erXos's kernel, which
+  reports any budget its caller holds, the library asks `erx_object_info` on the domain's budget again.
 * [Low] liberx and the kernel interface, `liberx/backend/api.h` (budget arguments): on the Fiasco backend a
   caller names its own budget by `ERX_CAP_SELF`, a reserved value that no handle table holds. Every creator
   above the backend (the runtime, its NIFs, the domain library) passes its boot information's budget, and

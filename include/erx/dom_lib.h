@@ -292,11 +292,13 @@ erx_status_t	erx_dom_lib_crash_copy(erx_dom_lib_t *, uint32_t id, uint64_t dst)
 
 /*
  * Domain id's report of topic, ERX_INFO_GROUP or ERX_INFO_BUDGET, from
- * erx_object_info on the library's own handle to the domain's group or own
- * budget, written into window, size bytes, with the backend's answer
- * (docs/design-live.md, "Inspection records"), so the inspector reads
- * another domain's group and budget without a handle of its own. ERX_EINVAL for a domain neither built nor running, whose
- * own budget and group are gone or not yet made, and for any other topic.
+ * erx_object_info on the library's own handle to the domain's group, written
+ * into window, size bytes, with the backend's answer (docs/design-live.md,
+ * "Inspection records"), so the inspector reads another domain's group without
+ * a handle of its own. The budget topic is ERX_ENOTSUP without a call: the
+ * Fiasco backend reports no budget handle. ERX_EINVAL for a domain neither
+ * built nor running, whose own budget and group are gone or not yet made, and
+ * for any other topic.
  */
 erx_status_t	erx_dom_lib_info(erx_dom_lib_t *, uint32_t id, uint32_t topic,
 		    void *window, uint64_t size) ERX_WARN_UNUSED_RESULT;

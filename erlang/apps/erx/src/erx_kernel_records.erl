@@ -72,7 +72,8 @@ group(Domain) ->
 -doc """
 Domain's budget: the system domain's on ERX_CAP_SELF, the root's one
 budget, and another domain's own budget through the domain library, as
-for group/1, which the Fiasco backend refuses as it does any other budget handle
+for group/1, which answers ERX_ENOTSUP on Fiasco without asking, since the
+backend refuses any budget handle, so every attribute is unsupported there
 (docs/design-fiasco.md, "Reporting kernel objects").
 """.
 -spec budget(non_neg_integer()) -> erx_schema:record().
