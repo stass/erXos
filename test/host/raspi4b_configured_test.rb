@@ -16,7 +16,7 @@ class Raspi4bConfiguredTest < Minitest::Test
   def record(text) = "#3 21.912345 debug space 7: #{text}\r\n"
 
   def display_line = record(SHELL::DRIVER_LINE)
-  def bt_line = record("#{SHELL::BT_WRITER_END}0.81.0>, reason: line_write")
+  def bt_line = record("#{SHELL::BT_HCI_END}0.81.0>, reason: line_reset_refused")
 
   def test_a_domain_whose_line_has_not_come_is_missing
     assert_equal %w[bt], SHELL.missing_lines(display_line, names: %w[display bt])
@@ -24,6 +24,16 @@ class Raspi4bConfiguredTest < Minitest::Test
 
   def test_no_domain_is_missing_once_every_line_has_come
     assert_empty SHELL.missing_lines(display_line + bt_line, names: %w[display bt])
+  end
+
+  # The writer's end before the bring-up reset the line, and the core's final verdict on
+  # a timed-out reset, are not the expected line.
+  def test_other_bluetooth_records_are_not_the_expected_line
+    [record("error: label: {gen_server,terminate}, name: erx_bt_line_tx, process: <0.81.0>, reason: line_write"),
+     record('bluetooth: the controller is unusable, {line_reset_refused,etimedout}; not restarted'),
+     record("#{SHELL::BT_HCI_END}0.81.0>, reason: line_reset_refused_later")].each do |line|
+      assert_equal %w[bt], SHELL.missing_lines(display_line + line, names: %w[display bt]), line
+    end
   end
 
   def test_a_domain_with_no_expected_line_fails

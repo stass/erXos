@@ -183,9 +183,9 @@ module Erx
     FB_STRIDE = FB::WIDTH * 4
     ROOT_LINE = "erx: device tree: #{FB::PARENT}: framebuffer #{FB::WIDTH}x#{FB::HEIGHT} #{FB_STRIDE} #{FB::FORMAT}".freeze
     DRIVER_LINE = "erx_fb: framebuffer #{FB::WIDTH}x#{FB::HEIGHT} stride #{FB_STRIDE} #{FB::FORMAT}".freeze
-    # The head of the record the Bluetooth domain's line writer leaves when it ends, up to
-    # its pid.
-    BT_WRITER_END = 'error: label: {gen_server,terminate}, name: erx_bt_line_tx, process: <'
+    # The head of the record the Bluetooth domain's controller process leaves when it ends,
+    # up to its pid.
+    BT_HCI_END = 'error: label: {gen_server,terminate}, name: erx_bt_hci, process: <'
     # The least share of the screen the background shows under the splash: erx_splash's mark
     # and dots fit in 384 by 189 pixels, under a quarter of FB's 640 by 480, so a screen
     # painted only in part, or in other colours, falls short of it.
@@ -268,17 +268,19 @@ module Erx
     # anchored at its start: a restart's line can follow other output on the same serial
     # line. A memory fault's line names where it struck (erx_domain_core:fault_where/2), its
     # address always a number. The model has no Bluetooth controller, and the Bluetooth
-    # domain's line writer ends with line_write, a record of the domain's space, at its first
-    # item, which is always the bring-up's reset (erx_bt_line_tx); why that reset fails on the
-    # model is not read, since the record prints only the reason's first element. The domain's
-    # groups restart within their intensities and the record repeats
-    # (docs/design-bluetooth.md, "Failure handling").
+    # domain's controller process ends with line_reset_refused, a record of the domain's
+    # space, at the bring-up's first step, the line's reset (erx_bt_hci_core); why the model
+    # refuses that reset is not read, since the record prints only the reason's first
+    # element, so the cell checks that the line writer opened the line and its reset was
+    # refused, not why. A refusal the core holds final (etimedout) leaves the unusable
+    # record instead and does not match. The controller group restarts once per hold and
+    # the record repeats (docs/design-bluetooth.md, "Failure handling").
     CONFIGURED_LINES = {
       'storage' => /#{NativeRoot::DOMAIN_RECORD.source}erx_blk: the SD card is not driven: /n,
       'network' => memory_fault_restart('network'),
       'pcie' => memory_fault_restart('pcie'),
       'display' => /#{NativeRoot::DOMAIN_RECORD.source}#{Regexp.escape(DRIVER_LINE)}\r*$/n,
-      'bt' => /#{NativeRoot::DOMAIN_RECORD.source}#{Regexp.escape(BT_WRITER_END)}[\d.]+>, reason: line_write/n
+      'bt' => /#{NativeRoot::DOMAIN_RECORD.source}#{Regexp.escape(BT_HCI_END)}[\d.]+>, reason: line_reset_refused\b/n
     }.freeze
     # The configured domains whose line a boot logs once, since they start once and never end.
     STARTED_ONCE = %w[display].freeze
