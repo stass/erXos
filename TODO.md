@@ -20,23 +20,23 @@ goes to the document of the subsystem its component pointer names.
 * [erXos's kernel](docs/todo-kernel.md#major-initiatives): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
   1 item (1 High).
 * [Fiasco](docs/todo-fiasco.md#major-initiatives): Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
-  38 items (21 High, 16 Medium, 1 Low).
+  35 items (14 High, 17 Medium, 4 Low).
 * [liberx and the ABI](docs/todo-liberx.md#major-initiatives): liberx and its program layer, the ABI and its generators, the domain library.
-  6 items (3 Medium, 3 Low).
+  8 items (4 Medium, 4 Low).
 * [Network](docs/todo-network.md#major-initiatives): the network stack (`erx_net`), WiFi and HTTPS clients.
   1 item (1 High).
 * [Shell and programs](docs/todo-shell.md#major-initiatives): the command shell (rc), programs, the console line and the terminal.
   1 item (1 High).
 * [Apps and the start service](docs/todo-apps.md#major-initiatives): applications and packages, the demo apps.
-  20 items (6 High, 11 Medium, 3 Low).
+  23 items (6 High, 12 Medium, 5 Low).
 * [Storage](docs/todo-storage.md#major-initiatives): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  1 item (1 High).
+  10 items (2 High, 8 Low).
 * [Display and desktop](docs/todo-display.md#major-initiatives): the display stack, the window system, the desktop and LVGL in apps.
   1 item (1 Medium).
 * [Inspection and logging](docs/todo-inspection.md#major-initiatives): the inspector, /proc, logging and the live tree.
   1 item (1 Low).
 * [Build, tooling and tests](docs/todo-build.md#major-initiatives): the build, the host tools, the test harnesses and the gates.
-  12 items (2 High, 10 Medium).
+  42 items (2 High, 28 Medium, 12 Low).
 
 ## Stopgap replacements
 
@@ -45,29 +45,29 @@ goes to the document of the subsystem its component pointer names.
 * [erXos's kernel](docs/todo-kernel.md#stopgap-replacements): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
   14 items (1 High, 12 Medium, 1 Low).
 * [Fiasco](docs/todo-fiasco.md#stopgap-replacements): Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
-  56 items (1 High, 21 Medium, 34 Low).
+  54 items (1 High, 21 Medium, 32 Low).
 * [liberx and the ABI](docs/todo-liberx.md#stopgap-replacements): liberx and its program layer, the ABI and its generators, the domain library.
-  22 items (11 Medium, 11 Low).
+  21 items (10 Medium, 11 Low).
 * [Domains and the system manifest](docs/todo-domains.md#stopgap-replacements): the domain service, domains, the code service, facets, the system manifest and its checks, the funnel.
-  18 items (15 Medium, 3 Low).
+  20 items (15 Medium, 5 Low).
 * [Network](docs/todo-network.md#stopgap-replacements): the network stack (`erx_net`), WiFi and HTTPS clients.
   2 items (2 Medium).
 * [Drivers and platforms](docs/todo-drivers.md#stopgap-replacements): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the platforms and boards.
-  53 items (3 High, 29 Medium, 21 Low).
+  49 items (29 Medium, 20 Low).
 * [Shell and programs](docs/todo-shell.md#stopgap-replacements): the command shell (rc), programs, the console line and the terminal.
   4 items (1 Medium, 3 Low).
 * [Apps and the start service](docs/todo-apps.md#stopgap-replacements): applications and packages, the demo apps.
-  15 items (1 High, 7 Medium, 7 Low).
+  17 items (1 High, 7 Medium, 9 Low).
 * [Storage](docs/todo-storage.md#stopgap-replacements): storage: file systems, the storage domain, file clients, the object store, the image tree.
   6 items (2 Medium, 4 Low).
 * [Display and desktop](docs/todo-display.md#stopgap-replacements): the display stack, the window system, the desktop and LVGL in apps.
-  48 items (1 High, 23 Medium, 24 Low).
+  49 items (1 High, 23 Medium, 25 Low).
 * [Inspection and logging](docs/todo-inspection.md#stopgap-replacements): the inspector, /proc, logging and the live tree.
   3 items (2 Medium, 1 Low).
 * [Web client and host link](docs/todo-web.md#stopgap-replacements): the web client and the host tool's web server.
   21 items (9 Medium, 12 Low).
 * [Build, tooling and tests](docs/todo-build.md#stopgap-replacements): the build, the host tools, the test harnesses and the gates.
-  46 items (24 Medium, 22 Low).
+  47 items (24 Medium, 23 Low).
 
 ## Bugs by subsystem
 
@@ -86,7 +86,7 @@ goes to the document of the subsystem its component pointer names.
 * [USB](docs/todo-usb.md#bugs-by-subsystem): the USB stack and its class drivers.
   42 items (16 Medium, 26 Low).
 * [Bluetooth](docs/todo-bluetooth.md#bugs-by-subsystem): the Bluetooth host and controller, GATT and the security manager.
-  21 items (7 Medium, 14 Low).
+  22 items (7 Medium, 15 Low).
 * [Drivers and platforms](docs/todo-drivers.md#bugs-by-subsystem): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the CPU's clock, the platforms and boards.
   74 items (1 High, 38 Medium, 35 Low).
 * [Shell and programs](docs/todo-shell.md#bugs-by-subsystem): the command shell (rc), programs, the console line and the terminal.
@@ -96,7 +96,7 @@ goes to the document of the subsystem its component pointer names.
 * [Apps and the start service](docs/todo-apps.md#bugs-by-subsystem): applications and packages, the demo apps.
   15 items (1 High, 8 Medium, 6 Low).
 * [Storage](docs/todo-storage.md#bugs-by-subsystem): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  81 items (6 High, 44 Medium, 31 Low).
+  84 items (5 High, 46 Medium, 33 Low).
 * [Display and desktop](docs/todo-display.md#bugs-by-subsystem): the display stack, the window system, the desktop and LVGL in apps.
   23 items (9 Medium, 14 Low).
 * [Inspection and logging](docs/todo-inspection.md#bugs-by-subsystem): the inspector, /proc, logging and the live tree.
@@ -153,27 +153,27 @@ Every other risk the design accepts is stated in its
 document's "residual risks accepted" paragraph.
 
 * [Runtime](docs/todo-runtime.md#security-residuals): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
-  13 items (1 High, 9 Medium, 3 Low).
+  15 items (1 High, 11 Medium, 3 Low).
 * [erXos's kernel](docs/todo-kernel.md#security-residuals): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
-  5 items (4 Medium, 1 Low).
+  7 items (5 Medium, 2 Low).
 * [Fiasco](docs/todo-fiasco.md#security-residuals): Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
-  19 items (3 High, 7 Medium, 9 Low).
+  18 items (2 High, 7 Medium, 9 Low).
 * [liberx and the ABI](docs/todo-liberx.md#security-residuals): liberx and its program layer, the ABI and its generators, the domain library.
   5 items (2 Medium, 3 Low).
 * [Domains and the system manifest](docs/todo-domains.md#security-residuals): the domain service, domains, the code service, facets, the system manifest and its checks, the funnel.
-  17 items (12 Medium, 5 Low).
+  18 items (14 Medium, 4 Low).
 * [Network](docs/todo-network.md#security-residuals): the network stack (`erx_net`), WiFi and HTTPS clients.
   13 items (9 Medium, 4 Low).
 * [Bluetooth](docs/todo-bluetooth.md#security-residuals): the Bluetooth host and controller, GATT and the security manager.
-  13 items (1 High, 4 Medium, 8 Low).
+  12 items (1 High, 3 Medium, 8 Low).
 * [Drivers and platforms](docs/todo-drivers.md#security-residuals): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the platforms and boards.
   3 items (2 Medium, 1 Low).
 * [Shell and programs](docs/todo-shell.md#security-residuals): the command shell (rc), programs, the console line and the terminal.
   12 items (1 High, 6 Medium, 5 Low).
 * [Sessions and SSH](docs/todo-session.md#security-residuals): sessions, SSH, the vault and login.
-  9 items (5 Medium, 4 Low).
+  10 items (6 Medium, 4 Low).
 * [Apps and the start service](docs/todo-apps.md#security-residuals): applications and packages, the demo apps.
-  4 items (1 High, 3 Medium).
+  5 items (1 High, 4 Medium).
 * [Storage](docs/todo-storage.md#security-residuals): storage: file systems, the storage domain, file clients, the object store, the image tree.
   13 items (8 Medium, 5 Low).
 * [Display and desktop](docs/todo-display.md#security-residuals): the display stack, the window system, the desktop and LVGL in apps.
@@ -241,25 +241,25 @@ document's "residual risks accepted" paragraph.
 * [Runtime](docs/todo-runtime.md#planned-features): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
   15 items (8 Medium, 7 Low).
 * [erXos's kernel](docs/todo-kernel.md#planned-features): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
-  7 items (2 High, 4 Medium, 1 Low).
+  8 items (2 High, 5 Medium, 1 Low).
 * [Fiasco](docs/todo-fiasco.md#planned-features): Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
-  9 items (4 Medium, 5 Low).
+  10 items (4 Medium, 6 Low).
 * [liberx and the ABI](docs/todo-liberx.md#planned-features): liberx and its program layer, the ABI and its generators, the domain library.
-  12 items (10 Medium, 2 Low).
+  13 items (11 Medium, 2 Low).
 * [Domains and the system manifest](docs/todo-domains.md#planned-features): the domain service, domains, the code service, facets, the system manifest and its checks, the funnel.
-  14 items (6 Medium, 8 Low).
+  20 items (7 Medium, 13 Low).
 * [Network](docs/todo-network.md#planned-features): the network stack (`erx_net`), WiFi and HTTPS clients.
-  21 items (9 Medium, 12 Low).
+  21 items (8 Medium, 13 Low).
 * [USB](docs/todo-usb.md#planned-features): the USB stack and its class drivers.
-  13 items (7 Medium, 6 Low).
+  14 items (8 Medium, 6 Low).
 * [Bluetooth](docs/todo-bluetooth.md#planned-features): the Bluetooth host and controller, GATT and the security manager.
-  18 items (3 High, 13 Medium, 2 Low).
+  31 items (2 High, 20 Medium, 9 Low).
 * [Drivers and platforms](docs/todo-drivers.md#planned-features): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, pin control, the CPU's clock, the platforms and boards.
-  50 items (28 Medium, 22 Low).
+  51 items (29 Medium, 22 Low).
 * [Shell and programs](docs/todo-shell.md#planned-features): the command shell (rc), programs, the console line and the terminal.
-  16 items (4 Medium, 12 Low).
+  32 items (1 High, 14 Medium, 17 Low).
 * [Sessions and SSH](docs/todo-session.md#planned-features): sessions, SSH, the vault and login.
-  39 items (11 Medium, 28 Low).
+  38 items (11 Medium, 27 Low).
 * [Apps and the start service](docs/todo-apps.md#planned-features): applications and packages, the demo apps.
   17 items (1 High, 11 Medium, 5 Low).
 * [Storage](docs/todo-storage.md#planned-features): storage: file systems, the storage domain, file clients, the object store, the image tree.
@@ -267,9 +267,9 @@ document's "residual risks accepted" paragraph.
 * [Display and desktop](docs/todo-display.md#planned-features): the display stack, the window system, the desktop and LVGL in apps.
   19 items (8 Medium, 11 Low).
 * [Inspection and logging](docs/todo-inspection.md#planned-features): the inspector, /proc, logging and the live tree.
-  7 items (1 High, 6 Low).
+  9 items (1 High, 8 Low).
 * [Website and book](docs/todo-site.md#planned-features): the website, the book and the user guide.
-  19 items (8 Medium, 11 Low).
+  18 items (8 Medium, 10 Low).
 * [Build, tooling and tests](docs/todo-build.md#planned-features): the build, the host tools, the test harnesses and the gates.
   11 items (7 Medium, 4 Low).
 
