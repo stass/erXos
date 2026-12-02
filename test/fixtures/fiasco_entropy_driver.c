@@ -10,8 +10,9 @@
  * request a line:
  *
  *   wanted R K       whether the root reads the board with /chosen seeds of R and K bytes
- *   rule KIND        the rule of a development or a release image (erx_entropy_rule),
- *                    or none, a rule nobody set
+ *   rule KIND        the rule (erx_entropy_rule) of a development image, of a release's
+ *                    committed boot, its trial boot or a boot of unknown value, or none,
+ *                    a rule nobody set: development, release, trial, unknown or none
  *   init R K BOARD   seeds the generator from /chosen seeds of R and K bytes and what the
  *                    board gave: none, read, timed_out or unreadable
  *   init null        seeds it as a test root does, from no seeds at all
@@ -90,9 +91,13 @@ main(void)
 		if (sscanf(request, "wanted %llu %llu", &rng, &kaslr) == 2 && chosen_set(&chosen, rng, kaslr)) {
 			printf("wanted %s\n", erx_entropy_board_wanted(&chosen) ? "yes" : "no");
 		} else if (strcmp(request, "rule development\n") == 0) {
-			rule = erx_entropy_rule(true);
+			rule = erx_entropy_rule(true, ERX_BOOT_VALUE_TRIAL);
 		} else if (strcmp(request, "rule release\n") == 0) {
-			rule = erx_entropy_rule(false);
+			rule = erx_entropy_rule(false, ERX_BOOT_VALUE_NORMAL);
+		} else if (strcmp(request, "rule trial\n") == 0) {
+			rule = erx_entropy_rule(false, ERX_BOOT_VALUE_TRIAL);
+		} else if (strcmp(request, "rule unknown\n") == 0) {
+			rule = erx_entropy_rule(false, ERX_BOOT_VALUE_UNKNOWN);
 		} else if (strcmp(request, "rule none\n") == 0) {
 			rule = 0;
 		} else if (strcmp(request, "init null\n") == 0) {

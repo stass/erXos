@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "erx/abi.h"
 #include "erx/core/dt.h"
 #include "erx/core/rng200.h"
 #include "erx/core/rng_seed.h"
@@ -73,9 +74,11 @@ erx_entropy_short(const erx_rng_seeded_t *seeded, erx_board_seed_t board)
 }
 
 erx_entropy_rule_t
-erx_entropy_rule(bool development)
+erx_entropy_rule(bool development, uint32_t boot_value)
 {
-	return (development ? ERX_ENTROPY_GOES_ON : ERX_ENTROPY_REFUSED);
+	if (development)
+		return (ERX_ENTROPY_GOES_ON);
+	return (boot_value == ERX_BOOT_VALUE_TRIAL ? ERX_ENTROPY_REFUSED_RESET : ERX_ENTROPY_REFUSED_OFF);
 }
 
 /* The bytes of the seeds together; each is at most ERX_DT_SEED_MAX, so the sum cannot wrap. */

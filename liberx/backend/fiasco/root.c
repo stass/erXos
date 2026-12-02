@@ -123,7 +123,8 @@ root_boot(erx_boot_handoff_view_t *handoff, erx_manifest_accepted_t *accepted, e
 		reason = erx_grant_effective(&manifest->header.system_share, erx_fiasco_cpus_online(), &system);
 	if (reason == NULL)
 		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff->image.start,
-		    (size_t)handoff->image.size, dma_bytes, &seeds, erx_entropy_rule(handoff->development), &system);
+		    (size_t)handoff->image.size, dma_bytes, &seeds, erx_entropy_rule(handoff->development, handoff->boot.value),
+		    &system);
 	erx_explicit_bzero(&seeds, sizeof(seeds));
 	if (reason != NULL)
 		return (reason);

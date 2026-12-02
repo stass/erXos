@@ -39,7 +39,7 @@ erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule
 	erx_fiasco_console_write(line, erx_entropy_line(line, &seeded, board));
 	if (rule != ERX_ENTROPY_GOES_ON && erx_entropy_short(&seeded, board)) {
 		erx_fiasco_console_write(refused, sizeof(refused) - 1);
-		erx_fiasco_end(ERX_FIASCO_END_UNSEEDED, NULL);
+		erx_fiasco_end(rule == ERX_ENTROPY_REFUSED_RESET ? ERX_FIASCO_END_REFUSED : ERX_FIASCO_END_UNSEEDED, NULL);
 	}
 }
 

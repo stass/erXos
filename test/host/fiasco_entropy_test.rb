@@ -16,7 +16,8 @@ require_relative '../fixtures/generated_tree'
 # the rule its caller passes (erx_entropy_rule): the root reads the board's generator
 # whenever /chosen's seeds hold fewer than 32 bytes together; a release whose seeds, the
 # board's included, hold fewer than 32 bytes prints the entropy line and the refusal and
-# ends the machine off, as does a rule nobody set; a development image, a test root's
+# ends the machine off, as does a rule nobody set, except on a trial boot, which it ends by
+# reset so that the committed slot boots; a development image, a test root's
 # included, prints the line and goes on. Each seeded fault must change an answer.
 class FiascoEntropyTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -55,6 +56,11 @@ class FiascoEntropyTest < Minitest::Test
       [['rule development', 'init 0 8 unreadable'], [KASLR, 'goes on']],
     'a test root' => [['rule development', 'init null'], [COUNTER, 'goes on']],
     'a rule nobody set' => [['rule none', 'init 0 8 none'], [KASLR, REFUSED, 'end off']],
+    'a release\'s trial boot on the counter alone' => [['rule trial', 'init 0 0 none'], [COUNTER, REFUSED, 'end reset']],
+    'a release\'s trial boot with a seed' =>
+      [['rule trial', 'init 0 0 read'], ['console erx: entropy: from the RNG200 (32 bytes) and the counter', 'goes on']],
+    'a release boot of unknown value on the counter alone' =>
+      [['rule unknown', 'init 0 0 none'], [COUNTER, REFUSED, 'end off']],
     'a release image\'s root seeded from nothing' => [['rule release', 'init null'], [COUNTER, REFUSED, 'end off']]
   }.freeze
 
@@ -66,11 +72,12 @@ class FiascoEntropyTest < Minitest::Test
 
   # name => [source, original, replacement]; each must change an answer of BOOTS or WANTED.
   MUTANTS = {
-    'the refusal skipped' => [ENTROPY, "\t\terx_fiasco_end(ERX_FIASCO_END_UNSEEDED, NULL);\n", ''],
-    'a rule nobody set goes on' => [ENTROPY, 'rule != ERX_ENTROPY_GOES_ON &&', 'rule == ERX_ENTROPY_REFUSED &&'],
+    'the refusal skipped' => [ENTROPY, "\t\terx_fiasco_end(rule == ERX_ENTROPY_REFUSED_RESET ? ERX_FIASCO_END_REFUSED : ERX_FIASCO_END_UNSEEDED, NULL);\n", ''],
+    'a rule nobody set goes on' => [ENTROPY, 'rule != ERX_ENTROPY_GOES_ON &&', 'rule == ERX_ENTROPY_REFUSED_OFF &&'],
+    'a trial ends off' => [ENTROPY, 'ERX_ENTROPY_REFUSED_RESET ? ERX_FIASCO_END_REFUSED', 'ERX_ENTROPY_REFUSED_RESET ? ERX_FIASCO_END_UNSEEDED'],
+    'a trial taken for a committed boot' => [LINE, 'boot_value == ERX_BOOT_VALUE_TRIAL ?', 'boot_value == ERX_BOOT_VALUE_UNKNOWN ?'],
     'a release taken for a development image' =>
-      [LINE, 'development ? ERX_ENTROPY_GOES_ON : ERX_ENTROPY_REFUSED',
-       '(void)development, ERX_ENTROPY_GOES_ON'],
+      [LINE, "\tif (development)\n", "\tif (!development)\n"],
     'the release minimum one byte high' => [LINE, 'board_bytes < ERX_ENTROPY_SEED_MIN', 'board_bytes <= ERX_ENTROPY_SEED_MIN'],
     'the board read only when /chosen holds no seed' =>
       [LINE, 'seed_bytes(chosen->length) < ERX_ENTROPY_SEED_MIN', 'seed_bytes(chosen->length) == 0'],
