@@ -73,7 +73,7 @@ class FiascoEntropyTest < Minitest::Test
     'the release minimum one byte high' => [LINE, 'board_bytes < ERX_ENTROPY_SEED_MIN', 'board_bytes <= ERX_ENTROPY_SEED_MIN'],
     'the board read only when /chosen holds no seed' =>
       [LINE, 'seed_bytes(chosen->length) < ERX_ENTROPY_SEED_MIN', 'seed_bytes(chosen->length) == 0'],
-    'the board\'s words not counted' => [LINE, 'board == ERX_BOARD_READ ? ERX_RNG200_SEED_BYTES : 0', '0']
+    'the board\'s words not counted' => [LINE, 'board == ERX_BOARD_READ ? ERX_RNG200_SEED_BYTES : 0', '((void)board, 0)']
   }.freeze
 
   def setup

@@ -21,9 +21,9 @@
 
 /*
  * What seeds the generator besides the counter, as the program's tree read gives it
- * (erx_fiasco_program_tree): /chosen's seeds and, when /chosen carries neither, what
- * the board's random generator gave, its words in board_read on ERX_BOARD_READ.
- * The bytes are secret; whoever holds the record erases it.
+ * (erx_fiasco_program_tree): /chosen's seeds and, when they are short
+ * (erx_entropy_board_wanted), what the board's random generator gave, its words in
+ * board_read on ERX_BOARD_READ. The bytes are secret; whoever holds the record erases it.
  */
 typedef struct erx_fiasco_seeds {
 	erx_dt_seeds_t		 chosen;
@@ -32,8 +32,16 @@ typedef struct erx_fiasco_seeds {
 } erx_fiasco_seeds_t;
 
 /*
+ * The image's kind, from its handoff (erx_fiasco_root_handoff), before the root seeds:
+ * a release's root ends a boot whose seed is short. A root that reads no handoff, a
+ * test's, stays a development one.
+ */
+void	erx_fiasco_entropy_boot(bool development);
+/*
  * Seeds the generator from the counter and seeds, or NULL (erx_rng_seed, then
- * erx_rng_seed_add for the board's words), and says on the console what went in.
+ * erx_rng_seed_add for the board's words), and says on the console what went in. In a
+ * release, with fewer than ERX_ENTROPY_SEED_MIN bytes besides the counter, it then prints
+ * the refusal and ends the machine off (ERX_FIASCO_END_UNSEEDED), and does not return.
  */
 void	erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds);
 /* The next two words of output. */

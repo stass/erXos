@@ -11,15 +11,15 @@
 > `erx_watchdog`, and on the Pi 4 the code that arms the board's
 > hardware watchdog; one end path with a crash record on the console;
 > `reboot` and `halt`; seeding from the Pi 4's hardware random
-> generator; reproducible images.
+> generator; a release that refuses to boot on a weak seed;
+> reproducible images.
 > **Designed:** a typed login at the console; the manifest's partial
 > boot; a domain's authority delivered before its applications start,
 > and no start that waits on a device; a watchdog pet that waits on the services' answers; the
 > ordered end's deadline, the vault's quiesce and the storage services'
 > freeze (the media service's freeze is built);
-> the reset count and the rescue configuration; the trial request; a
-> release that refuses to boot on a weak seed; signed slots; the
-> Raspberry Pi 5.
+> the reset count and the rescue configuration; the trial request;
+> signed slots; the Raspberry Pi 5.
 
 **Background needed.** [Chapter 1](01-operating-systems.md#18-from-power-on-to-the-first-program)
 (booting), [chapter 2](02-microkernels.md#253-the-root-task) (the root
@@ -507,7 +507,7 @@ table, not a fork of the code.
 | PSCI from | QEMU | TF-A's BL31, the boot partition's armstub |
 | Console | a PL011 UART | the mini UART on GPIO 14 and 15 |
 | Host link | a second PL011 | UART3, a PL011 on GPIO 4 and 5 |
-| Boot entropy | 32 bytes in `/chosen/rng-seed` | the firmware's seeds, or the RNG200 |
+| Boot entropy | 32 bytes in `/chosen/rng-seed` | the firmware's seeds, and the RNG200 when they are short |
 | Hardware watchdog | none | the power-management watchdog |
 | Crash record | the console, which the harness logs | the console |
 | Trial request (section 24.7.3) | the harness (designed) | the firmware's mailbox (designed) |
@@ -831,20 +831,21 @@ signed image still boots. Signed slots are designed and not built.
 A machine that makes keys at boot needs randomness before any network
 or disk is up. QEMU passes 32 bytes in the device tree's
 `/chosen/rng-seed`. The Pi 4's firmware may pass seeds there too; when
-it passes none, the root task reads 32 bytes from the board's RNG200
-hardware generator
+they hold fewer than 32 bytes together, the root task also reads 32
+bytes from the board's RNG200 hardware generator
 ([design-platforms.md, Entropy sources](../design-platforms.md#entropy-sources)).
 Either way the root task seeds its generator in step 5 of section
-24.2.2, prints a line naming the source, and erases its copy of the
-seeds once its threads run. The RNG200 path is built.
+24.2.2, prints a line naming each source that went in, and erases its
+copy of the seeds once its threads run.
 
 What if the counter is the only source? A development build prints
-`erx: entropy: quality: low, from the counter alone` and goes on. In
-the design a release build refuses that boot and powers off before
-any domain starts, so no domain makes a key from a guessable seed.
-The refusal is designed and not built: every build goes on. The Pi 4
-also reads its RNG200 only when the firmware gives no seed at all,
-not when it gives too few bytes.
+`erx: entropy: quality: low, from the counter alone` and goes on. A
+release build counts the bytes that went in from sources other than
+the counter, and with fewer than 32 prints
+`erx: entropy: refused: a release does not run without a seed` and
+powers off before any domain starts, so no domain makes a key from a
+guessable seed. It powers off rather than resets, since every boot of
+that machine would meet the same seed.
 
 ### 24.7.3 What a board does not give
 

@@ -13,6 +13,7 @@ erx_fiasco_end_how(erx_fiasco_end_cause_t cause)
 {
 	switch (cause) {
 	case ERX_FIASCO_END_ASKED_OFF:
+	case ERX_FIASCO_END_UNSEEDED:
 		return (ERX_END_OFF);
 	case ERX_FIASCO_END_ASKED_RESET:
 	case ERX_FIASCO_END_STOP:

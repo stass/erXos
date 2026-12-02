@@ -212,12 +212,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.h` (`:90`): paged objects are not offered, so
   `erx_mem_create_paged`, `erx_mem_supply` and `erx_mem_seal` answer `ERX_ENOTSUP` and no destination is ever
   sealed. Offer them as the call table's row says ([design-fiasco.md](design-fiasco.md#the-call-table)).
-* [High] 0.2 on Fiasco, `liberx/backend/fiasco/entropy.c` (`erx_fiasco_entropy_init`): a boot whose seed is the
-  counter alone goes on in every build, a release's included, and the Raspberry Pi 4 reads its RNG200 only when
-  `/chosen` holds no seed at all. A release's root refuses such a boot with `erx: entropy: refused: a release does
-  not run without a seed` and ends as `ERX_END_OFF` before any domain starts, and the Pi 4 reads its RNG200 as
-  [Entropy sources](design-platforms.md#entropy-sources) says, with the release case "release entropy"
-  ([design-fiasco.md](design-fiasco.md#the-call-table)).
+* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/entropy.c` (`erx_fiasco_entropy_init`): the release case "release
+  entropy" ([design-fiasco.md](design-fiasco.md#the-call-table)) is not written, since no harness boots a release
+  image; the refusal and its end are judged only on the host (`test/host/fiasco_entropy_test.rb`). Write the QEMU
+  case, with its seeded fault, once a release image boots under the harness.
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.c` (the `ERX_FIASCO_CALL_MACHINE_END` case): `erx_machine_end`
   answers `ERX_EINVAL` for every `how` but `ERX_END_OFF` and `ERX_END_RESET`, `ERX_END_TRIAL` included, so no trial
   request is made. Refuse `ERX_END_TRIAL` with

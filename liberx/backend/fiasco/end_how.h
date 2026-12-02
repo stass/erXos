@@ -10,9 +10,10 @@
 
 /*
  * How each end of the machine ends it (docs/design-fiasco.md, "The end path"):
- * a pure function of why it ends, so the host tests it. Only a requested power-off
- * turns the machine off; every end nobody ordered resets it, so that an update's
- * trial boot that fails falls back to its other slot.
+ * a pure function of why it ends, so the host tests it. A requested power-off and a
+ * release's refusal of a short seed, which every boot of the machine would repeat,
+ * turn the machine off; every other end resets it, so that an update's trial boot
+ * that fails falls back to its other slot.
  */
 
 typedef enum erx_fiasco_end_cause {
@@ -21,7 +22,8 @@ typedef enum erx_fiasco_end_cause {
 	ERX_FIASCO_END_STOP,		/* the root stopped itself, as ERTS's halt does */
 	ERX_FIASCO_END_FAULT,		/* the root faulted */
 	ERX_FIASCO_END_PET,		/* the watchdog's pet was missed */
-	ERX_FIASCO_END_REFUSED		/* the boot, the kernel or the service refused a step the root needs */
+	ERX_FIASCO_END_REFUSED,		/* the boot, the kernel or the service refused a step the root needs */
+	ERX_FIASCO_END_UNSEEDED		/* a release's root refused a boot whose seed is short (entropy.c) */
 } erx_fiasco_end_cause_t;
 
 /* ERX_END_OFF or ERX_END_RESET. */

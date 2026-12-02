@@ -460,10 +460,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   connections holds the 64 slots until their 120 s grace ends, refusing
   others. It refuses; it admits no one.
 * [Low] SSH on a weak seed ([design-ssh.md](design-ssh.md#host-keys)):
-  on a boot whose seed is weak, as a boot's on Fiasco is when its device
-  tree carries no seed (`liberx/backend/fiasco/entropy.c` then seeds from
-  the counter alone: deterministic mode, and the Raspberry Pi 4 unless its
-  firmware writes one), the
+  on a boot whose seed is weak, as a development boot's on Fiasco is when
+  its device tree carries no seed and no RNG200 answers
+  (`liberx/backend/fiasco/entropy.c` then seeds from the counter alone:
+  deterministic mode, and a Raspberry Pi 4 whose RNG200 cannot be read), the
   host key is as guessable as the seed, and the login facet's cookies are
   only as unique across boots as the seed, so a key login that a
   compromised SSH domain recorded opens a session again on a later boot

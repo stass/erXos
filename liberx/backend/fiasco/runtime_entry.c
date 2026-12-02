@@ -306,16 +306,6 @@ gather_args(const erx_boot_handoff_view_t *handoff, const erx_boot_manifest_t *m
 	return (NULL);
 }
 
-/* Whether /chosen carried no seed of any kind. */
-static bool
-seeds_none(const erx_dt_seeds_t *seeds)
-{
-	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++)
-		if (seeds->length[seed] != 0)
-			return (false);
-	return (true);
-}
-
 /*
  * Puts a manifest row's device-tree path into tree_path, NUL-terminated, as the reader takes
  * it; false for a path that is not a node path or does not fit.
@@ -333,7 +323,8 @@ tree_path_set(erx_boot_words_t path)
 }
 
 /*
- * The board's random generator, read when /chosen carries no seed: the RNG200 of a unit the
+ * The board's random generator, read when /chosen's seeds are short
+ * (erx_entropy_board_wanted): the RNG200 of a unit the
  * manifest gives the system domain (erx_boot_held_row), at the window its row states, which
  * the tree must confirm before the root maps it (erx_fiasco_rng200_read). A manifest that
  * gives the system domain no RNG200 leaves the board out. Returns NULL, or why the root
@@ -345,7 +336,7 @@ board_seed(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fiasco
 	erx_boot_row_t row;
 
 	seeds->board = ERX_BOARD_NONE;
-	if (!seeds_none(&seeds->chosen) || !erx_boot_held_row(manifest, ERX_RNG200_COMPATIBLE, &row))
+	if (!erx_entropy_board_wanted(&seeds->chosen) || !erx_boot_held_row(manifest, ERX_RNG200_COMPATIBLE, &row))
 		return (NULL);
 	if (!tree_path_set(row.path))
 		return ("the RNG200's record: its device-tree path is not a node path");

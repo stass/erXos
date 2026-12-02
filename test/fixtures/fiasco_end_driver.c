@@ -27,6 +27,7 @@ static const struct {
 	{ "a root fault", ERX_FIASCO_END_FAULT, ERX_END_RESET },
 	{ "a missed pet", ERX_FIASCO_END_PET, ERX_END_RESET },
 	{ "a refusal", ERX_FIASCO_END_REFUSED, ERX_END_RESET },
+	{ "a release's short seed", ERX_FIASCO_END_UNSEEDED, ERX_END_OFF },
 };
 
 static const char *

@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,7 +18,7 @@
  * starts from the counter alone, and anyone who can guess its timing can guess every
  * byte: that line says so, and why when the board's generator failed. The other lines
  * name each source that went in and its length. None judges a source, so the machine
- * page's entropy quality stays unreported.
+ * page's entropy quality stays unreported; a release counts only the bytes.
  */
 #define LINE_COUNTER	"erx: entropy: quality: low, from the counter alone"
 #define LINE_FROM	"erx: entropy: from "
@@ -28,49 +30,79 @@ _Static_assert(ERX_DT_SEED_MAX <= 9999 && ERX_RNG200_SEED_BYTES <= 9999, "a leng
 
 static size_t	line_append(char *, size_t, const char *);
 static size_t	line_append_decimal(char *, size_t, size_t);
-static size_t	line_board(char *, erx_board_seed_t);
+static size_t	line_counter(char *, erx_board_seed_t);
+static size_t	line_source(char *, size_t, const char *, size_t, size_t);
+static size_t	seed_bytes(const size_t length[ERX_DT_SEEDS]);
 
 size_t
 erx_entropy_line(char line[ERX_ENTROPY_LINE_MAX], const erx_rng_seeded_t *seeded,
     erx_board_seed_t board)
 {
 	static const char *const names[ERX_DT_SEEDS] = ERX_DT_SEED_NAMES;
-	size_t used, left = 0;
+	size_t used, left = board == ERX_BOARD_READ;
 
 	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++)
 		left += seeded->length[seed] != 0;
 	if (left == 0)
-		return (line_board(line, board));
+		return (line_counter(line, board));
 	used = line_append(line, 0, LINE_FROM);
 	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++) {
 		if (seeded->length[seed] == 0)
 			continue;
 		used = line_append(line, used, "/chosen/");
-		used = line_append(line, used, names[seed]);
-		used = line_append(line, used, " (");
-		used = line_append_decimal(line, used, seeded->length[seed]);
-		left--;
-		used = line_append(line, used, left == 0 ? LINE_LAST : " bytes), ");
+		used = line_source(line, used, names[seed], seeded->length[seed], --left);
 	}
+	if (board == ERX_BOARD_READ)
+		used = line_source(line, used, LINE_BOARD, ERX_RNG200_SEED_BYTES, --left);
 	return (used);
 }
 
-/* The line of a boot that mixed no seed of /chosen. */
-static size_t
-line_board(char *line, erx_board_seed_t board)
+bool
+erx_entropy_board_wanted(const erx_dt_seeds_t *chosen)
 {
-	size_t used;
+	return (seed_bytes(chosen->length) < ERX_ENTROPY_SEED_MIN);
+}
 
+bool
+erx_entropy_refused(const erx_rng_seeded_t *seeded, erx_board_seed_t board, bool release)
+{
+	const size_t board_bytes = board == ERX_BOARD_READ ? ERX_RNG200_SEED_BYTES : 0;
+
+	return (release && seed_bytes(seeded->length) + board_bytes < ERX_ENTROPY_SEED_MIN);
+}
+
+/* The bytes of the seeds together; each is at most ERX_DT_SEED_MAX, so the sum cannot wrap. */
+static size_t
+seed_bytes(const size_t length[ERX_DT_SEEDS])
+{
+	size_t bytes = 0;
+
+	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++)
+		bytes += length[seed];
+	return (bytes);
+}
+
+/* One source's name and length, then the next source's separator, or with none left the line's end. */
+static size_t
+line_source(char *line, size_t used, const char *name, size_t bytes, size_t left)
+{
+	used = line_append(line, used, name);
+	used = line_append(line, used, " (");
+	used = line_append_decimal(line, used, bytes);
+	return (line_append(line, used, left == 0 ? LINE_LAST : " bytes), "));
+}
+
+/* The line of a boot in which nothing but the counter went in, and why the board gave nothing. */
+static size_t
+line_counter(char *line, erx_board_seed_t board)
+{
 	switch (board) {
-	case ERX_BOARD_READ:
-		used = line_append(line, 0, LINE_FROM LINE_BOARD " (");
-		used = line_append_decimal(line, used, ERX_RNG200_SEED_BYTES);
-		return (line_append(line, used, LINE_LAST));
 	case ERX_BOARD_TIMED_OUT:
 		return (line_append(line, 0, LINE_COUNTER ", since " LINE_BOARD " gave too few words within 100 ms\n"));
 	case ERX_BOARD_UNREADABLE:
 		return (line_append(line, 0, LINE_COUNTER ", since " LINE_BOARD " could not be read\n"));
 	case ERX_BOARD_NONE:
+	case ERX_BOARD_READ:	/* its words went in, so the line names them instead */
 		break;
 	}
 	return (line_append(line, 0, LINE_COUNTER "\n"));

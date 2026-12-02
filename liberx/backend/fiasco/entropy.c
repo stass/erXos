@@ -14,18 +14,29 @@
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/entropy.h"
 #include "liberx/backend/fiasco/log.h"
+#include "liberx/backend/fiasco/service.h"
 
 /*
  * The generator starts from the counter and from the seeds the firmware's device tree
- * carries in /chosen (erx_rng_seed), or, when it carries none, from what the board's
+ * carries in /chosen (erx_rng_seed), and, when those are short, from what the board's
  * random generator gave (erx_fiasco_rng200_read). The console line names what went in
- * (erx_entropy_line).
+ * (erx_entropy_line), and a release's root ends a boot in which too little did
+ * (erx_entropy_refused), before any domain starts.
  */
 static erx_rng_t generator;
+/* Set from the handoff before the root seeds; a root that reads none stays a development one. */
+static bool entropy_release;
+
+void
+erx_fiasco_entropy_boot(bool development)
+{
+	entropy_release = !development;
+}
 
 void
 erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds)
 {
+	static const char refused[] = ERX_ENTROPY_REFUSED_LINE;
 	const erx_rng_seeded_t seeded = erx_rng_seed(&generator, erx_fiasco_counter(), seeds == NULL ? NULL : &seeds->chosen);
 	erx_board_seed_t board = seeds == NULL ? ERX_BOARD_NONE : seeds->board;
 	char line[ERX_ENTROPY_LINE_MAX];
@@ -34,6 +45,10 @@ erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds)
 	    !erx_rng_seed_add(&generator, seeds->board_read.data, sizeof(seeds->board_read.data)))
 		board = ERX_BOARD_UNREADABLE;
 	erx_fiasco_console_write(line, erx_entropy_line(line, &seeded, board));
+	if (erx_entropy_refused(&seeded, board, entropy_release)) {
+		erx_fiasco_console_write(refused, sizeof(refused) - 1);
+		erx_fiasco_end(ERX_FIASCO_END_UNSEEDED, NULL);
+	}
 }
 
 int

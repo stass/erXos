@@ -18,13 +18,15 @@ class FiascoEndTest < Minitest::Test
   DRIVER = 'test/fixtures/fiasco_end_driver.c'
   # Each seed moves one cause's case label to another cause's group: name => [the cause,
   # the cause whose group it joins, the driver's diagnostic]. The first four make an end nobody
-  # ordered power off; the last makes a requested power-off reset.
+  # ordered power off; the last two make a requested power-off, or a release's refusal of a
+  # short seed, reset.
   MUTANTS = {
     'a missed pet powers off' => ['PET', 'ASKED_OFF', 'a missed pet ends off, not reset'],
     'a root fault powers off' => ['FAULT', 'ASKED_OFF', 'a root fault ends off, not reset'],
     'the root stop powers off' => ['STOP', 'ASKED_OFF', "the root's stop ends off, not reset"],
     'a refusal powers off' => ['REFUSED', 'ASKED_OFF', 'a refusal ends off, not reset'],
-    'a requested power-off resets' => ['ASKED_OFF', 'PET', 'a requested power-off ends reset, not off']
+    'a requested power-off resets' => ['ASKED_OFF', 'PET', 'a requested power-off ends reset, not off'],
+    'a short seed resets' => ['UNSEEDED', 'PET', "a release's short seed ends reset, not off"]
   }.freeze
 
   def self.label(cause) = "\tcase ERX_FIASCO_END_#{cause}:\n"
@@ -48,7 +50,7 @@ class FiascoEndTest < Minitest::Test
   def test_each_cause_ends_the_machine_as_the_design_says
     log, status = Open3.capture2e(build(File.join(ROOT, CORE), name: 'end'), stdin_data: '')
     assert status.success?, log
-    assert_equal "end: 6 cases\n", log
+    assert_equal "end: 7 cases\n", log
   end
 
   # The core with the cause's label moved to the group of joins' label.

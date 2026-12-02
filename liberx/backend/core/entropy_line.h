@@ -6,20 +6,33 @@
 #ifndef ERX_BACKEND_ENTROPY_LINE_H
 #define ERX_BACKEND_ENTROPY_LINE_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
+#include "erx/core/dt.h"
 #include "erx/core/rng_seed.h"
 
 /*
- * The root's banner line of what seeded its generator (docs/design-fiasco.md, "The
- * call table" and "The Raspberry Pi 4"): a pure function of what went in, so the host
- * test judges every line. It names each source and its length, never its bytes.
+ * The root's decisions on its generator's seed and its banner line of what went in
+ * (docs/design-fiasco.md, "The call table" and "The Raspberry Pi 4";
+ * docs/design-platforms.md, "Entropy sources"): pure functions of what went in, so the
+ * host tests judge every case. The line names each source and its length, never its bytes.
  */
 
-/* What the board's random generator gave. The root reads it only when /chosen carried no seed. */
+/*
+ * The bytes from sources other than the counter that a release runs on at the least,
+ * and that /chosen's seeds must hold together for the root to leave the board's
+ * generator unread.
+ */
+#define ERX_ENTROPY_SEED_MIN	32
+
+/* What a release's root prints after the entropy line as it refuses a short seed. */
+#define ERX_ENTROPY_REFUSED_LINE	"erx: entropy: refused: a release does not run without a seed\n"
+
+/* What the board's random generator gave (erx_entropy_board_wanted). */
 typedef enum erx_board_seed {
 	/*
-	 * Not read: /chosen carried a seed, the manifest gives the system domain no
+	 * Not read: /chosen's seeds held enough, the manifest gives the system domain no
 	 * generator, or the tree has no enabled generator at its row's path.
 	 */
 	ERX_BOARD_NONE,
@@ -39,10 +52,19 @@ typedef enum erx_board_seed {
 #define ERX_ENTROPY_LINE_MAX	160
 
 /*
- * Writes the line for the seeds seeded mixed and, when it mixed none, for what board
- * gave; newline-terminated, not NUL-terminated. Returns its bytes.
+ * Writes the line for the seeds seeded mixed and the board's words when board is
+ * ERX_BOARD_READ, or, when nothing went in, for why the board gave nothing;
+ * newline-terminated, not NUL-terminated. Returns its bytes.
  */
 size_t	erx_entropy_line(char line[ERX_ENTROPY_LINE_MAX], const erx_rng_seeded_t *seeded,
 	    erx_board_seed_t board);
+/* Whether the root reads the board's generator: chosen's seeds hold fewer than ERX_ENTROPY_SEED_MIN bytes together. */
+bool	erx_entropy_board_wanted(const erx_dt_seeds_t *chosen);
+/*
+ * Whether the root refuses the boot: in a release, the seeds seeded mixed and the
+ * board's words when board is ERX_BOARD_READ, the bytes the line names, are fewer
+ * than ERX_ENTROPY_SEED_MIN together. A development build always goes on.
+ */
+bool	erx_entropy_refused(const erx_rng_seeded_t *seeded, erx_board_seed_t board, bool release);
 
 #endif /* ERX_BACKEND_ENTROPY_LINE_H */
