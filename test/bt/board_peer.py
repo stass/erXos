@@ -8,8 +8,8 @@ As a central on the HCI controller TRANSPORT names (a Bumble transport spec), th
 script scans for the board advertising as NAME, connects, exchanges the MTU,
 discovers the table, reads every characteristic (a read of one without read must
 be refused), subscribes to every one that notifies or indicates, writes every
-writable one and waits for its service to notify, sends a Pairing Request and
-disconnects. It prints one JSON object a line on standard output, in order:
+writable one and waits for its service to notify, sends a Pairing Request, which with no
+`btpair` window open must be refused while the link stays up, and disconnects. It prints one JSON object a line on standard output, in order:
 
   {"step": S, "status": T, "detail": D}   one step's result; T is passed, failed,
                                           unsupported or timed out
@@ -63,6 +63,8 @@ REQUEST_SECONDS = 10.0
 # SMP's own timer is 30 s (Vol 3 Part H, 3.4).
 PAIRING_SECONDS = 35.0
 NOTIFY_SECONDS = 5.0
+# How long the link must outlive a refused pairing.
+LINGER_SECONDS = 2.0
 
 DEVICE_NAME = "2a00"
 # The configuration each kind of subscription writes, notify preferred.
@@ -294,19 +296,32 @@ class Board:
         return "timed out", f"no notification or indication within {NOTIFY_SECONDS:g} s of the writes"
 
 
+def refusal(error, link_up):
+    """The pairing step's verdict on the board's answer, a ProtocolError, with no window
+    open: Pairing Failed, Pairing Not Supported, and the link still up."""
+    if error.error_namespace != "smp" or error.error_code != smp.ErrorCode.PAIRING_NOT_SUPPORTED:
+        return "failed", protocol_error(error)
+    if not link_up:
+        return "failed", "Pairing Not Supported (0x05), but the board ended the link"
+    return "passed", "Pairing Failed, Pairing Not Supported (0x05), the link still up"
+
+
 async def pairing(connection):
-    """What the board answers a Pairing Request: until stage 4 every SMP PDU is
-    answered Pairing Failed, Pairing Not Supported (docs/design-bluetooth.md,
-    "Stages")."""
+    """What the board answers a Pairing Request while no `btpair` window is open: Pairing
+    Failed, Pairing Not Supported, the link staying up (docs/design-bluetooth.md, "On QEMU
+    against Bumble", stage 4's row of a pairing with no window open). The pairing card's
+    pairing rows run inside a window (tools/ble_bumble_check.rb --pair)."""
+    ended = []
+    connection.on("disconnection", ended.append)
     try:
         await deadline(connection.pair(), PAIRING_SECONDS)
     except Timeout:
         return "timed out", f"no SMP answer within {PAIRING_SECONDS:g} s"
     except core.ProtocolError as error:
-        if error.error_namespace == "smp" and error.error_code == smp.ErrorCode.PAIRING_NOT_SUPPORTED:
-            return "passed", "Pairing Failed, Pairing Not Supported (0x05)"
-        return "failed", protocol_error(error)
-    return "failed", "paired, which no built stage offers"
+        # The board's end of the link follows its Pairing Failed, if it comes at all.
+        await asyncio.sleep(LINGER_SECONDS)
+        return refusal(error, not ended)
+    return "failed", "paired with no btpair window open"
 
 
 async def disconnect(connection):

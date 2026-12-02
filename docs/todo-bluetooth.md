@@ -285,7 +285,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   (`tools/ble_board_check.rb`) discovers NUS and has a read of NUS RX refused (erxos-history, pi4/2026-11-23-ble-gatt, commit 6de9bf7).
   A Bumble peer on an nRF52840 dongle (`tools/ble_bumble_check.rb`) connects, discovers the declared table,
   reads every characteristic and subscribes to the notifying ones (its writes are answered Unlikely Error without an
-  app), and has its Pairing Request answered Pairing Failed, Pairing Not Supported (a run before stage 4's pairing).
+  app), and has its Pairing Request answered Pairing Failed, Pairing Not Supported (a run before stage 4's pairing;
+  with stage 4 `board_peer.py` wants that answer with no `btpair` window open, and the link kept up).
   Still open on the board: the echo
   through decision 7's planned `bleuart` service (the serial item above); a NUS write
   and its notification answered by it; and pairing, which runs on the Pi 4's pairing card (`tools/erx pack
@@ -293,6 +294,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   Insufficient Authentication, with a phone and with a peer that starts pairing itself, as the Bumble peer's Pairing
   Request does (whether macOS starts pairing only at an Insufficient Authentication answer is unverified, and blew has
   no pairing command); host tests admit and plan the card's manifest, but the card has not been packed or booted.
+  `tools/ble_bumble_check.rb --pair` runs stage 4's display, nodisplay, forget and reconnection rows against the card
+  over the dongle (`Erx::BleBumblePair`, `pair_peer.py --name`), the operator typing at the board's console and
+  pasting its lines; host tests drive it with stand-in peers, the dongle answers HCI_Reset and Read Local Version
+  through Bumble's USB transport on the Mac, and no run against the card has been made. The bond's name row's echo
+  half is reported unsupported there: the card runs no handler that logs its links.
 * [Medium] bluetooth, the line device's record (`liberx/backend/core/boot_manifest.c`, `tools/lib/erx/manifest.rb`
   `check_serial_devices`): the `serial` kind row makes the root write a given record for every placed serial device,
   so rule serial-device-granted refuses an ungranted one by exclusion. Choosing the line's record by the grant's index
@@ -373,6 +379,19 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `write` and `subscribed` name the characteristic without its service, though a handler may handle several
   services whose characteristics share a name.
   Settle it in the design: the key in the events, or one service a handler.
+* [Medium] Bluetooth tests, the board's pairing run's timeouts (`tools/lib/erx/ble_bumble_pair.rb`,
+  `BtPairPeer::Session`): only the harness's own read deadline is reported `timed out`; the peer's own deadlines
+  (scan, connect, Security Request, control line) arrive as `failed REASON` events, a peer's slow exit raises a plain
+  error, and a window ended by the SMP timer because the operator pasted the passkey late is `failed`. A closed
+  `timedout WHAT` event in pair_peer.py's protocol, mapped to `BtPairPeer::Timeout`, would report them as timed out.
+* [Medium] Bluetooth tests, the pairing rows' one source (`BleBumblePair.rows`/`copier`, `BtDomain#pair_rows`/`#copier`):
+  the window/mode/level table and the key-store names are written in both; one `Cells.rows(addresses, directory)`
+  with each caller's address table would leave one copy. The checkpoint is an open Hash whose `verify_seconds` the
+  board run ignores; a `Data` type with named fields would say which keys each runner takes.
+* [Low] Bluetooth design, the bond's name row on the pairing card (docs/design-bluetooth.md, "On the board"): the
+  checklist runs the row on the card, but the card runs no handler that logs its links (`erx_bleuart` ignores
+  `connected`), so `--pair` reports the echo's half unsupported and checks the bonds file only before the restart;
+  the design should say what the card checks, or the card should carry a logging handler.
 * [Low] Bluetooth tests, the Bumble environment's USB transport on other hosts (`tools/lib/erx/bumble.rb`):
   libusb-package's pinned wheel (`bumble-libusb-package` in `deps.lock`) names the host `darwin-arm64`, so a
   Linux or FreeBSD host installs libusb1 without a bundled libusb and the USB transport finds a system one,

@@ -58,6 +58,10 @@ module Erx
     # Failed reason for refused, the reason for failed, nil for the rest.
     Event = Data.define(:kind, :word)
 
+    # The peer said nothing before a wait's deadline: the run cannot tell what happened,
+    # so a board check reports it timed out, not failed.
+    class Timeout < Error; end
+
     # The closed grammar of the peer's events and the harness's control lines.
     module Protocol
       PRINTABLE = /\A[ -~]*\n\z/n
@@ -127,11 +131,9 @@ module Erx
 
       def fill(deadline)
         remaining = deadline - Process.clock_gettime(Process::CLOCK_MONOTONIC)
-        raise Error, 'the peer said nothing before its deadline' unless remaining.positive? && @io.wait_readable(remaining)
+        raise Timeout, 'the peer said nothing before its deadline' unless remaining.positive? && @io.wait_readable(remaining)
 
-        @buffer << @io.read_nonblock(LINE_MAX - @buffer.bytesize)
-      rescue IO::WaitReadable
-        nil
+        @buffer << @io.readpartial(LINE_MAX - @buffer.bytesize)
       rescue EOFError
         @ended = true
       end
@@ -264,17 +266,19 @@ module Erx
 
     module_function
 
-    # The peer's command line: its mode, flags, identity and the controllers' peer port,
-    # under timeout_program with SECONDS and its kill's grace. Peers#start refuses a flag
-    # on a mode that does not pair.
-    def argv(environment, root:, port:, mode:, identity:, subscribe:, timeout_program:, flags: [])
+    # The peer's command line: its mode, flags, identity and Bumble's transport to its
+    # controller (the QEMU cell's controllers' peer port, or the board's USB dongle), under
+    # timeout_program with SECONDS and its kill's grace. name, on the board, is the name the
+    # board advertises, which picks it out of the advertisers on the air. Peers#start
+    # refuses a flag on a mode that does not pair.
+    def argv(environment, root:, transport:, mode:, identity:, subscribe:, timeout_program:, flags: [], name: nil)
       words = [*(%i[keyboard none].include?(mode) ? ['--io', mode.to_s] : ["--#{mode}"]),
                *flags.map { |flag| FLAGS.fetch(flag) }]
       [timeout_program, '-k', KILL_AFTER_SECONDS.to_s, SECONDS.to_s,
        *environment.argv(File.join(root, SCRIPT), *words, '--address', identity.address,
                          '--address-type', identity.address_type, '--keystore', identity.keystore,
                          '--line-max', LINE_MAX.to_s,
-                         *(subscribe ? %w[--subscribe] : []), "tcp-client:127.0.0.1:#{port}")]
+                         *(subscribe ? %w[--subscribe] : []), *(name ? ["--name=#{name}"] : []), transport)]
     end
 
     # The console steps of the stage 4 rows at the command shell, as QEMU checkpoints. A

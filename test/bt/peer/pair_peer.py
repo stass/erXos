@@ -12,7 +12,12 @@ second controller, standard input closed:
   pair_peer.py --stranger|--copier --address ADDRESS --address-type random
                --keystore FILE TRANSPORT
 
-TRANSPORT is tcp-client:127.0.0.1:PORT. ADDRESS is the peer's own static random
+TRANSPORT is tcp-client:127.0.0.1:PORT, Bumble's second controller. On the board
+(tools/ble_bumble_check.rb --pair, docs/design-bluetooth.md, "On the board") the peer
+also takes --name NAME, the name the board advertises, and TRANSPORT is usb:VID:PID, the
+USB controller Bumble opens. The air there holds other devices, so the peer connects only
+to a connectable advertiser of that name, still taking it for erXos only when discovery
+finds bondcheck. ADDRESS is the peer's own static random
 address and FILE its Bumble key store (bumble/keys.py, JsonKeyStore), both explicit so
 that a reconnection reuses them and a copied-address peer reuses the address alone.
 
@@ -78,7 +83,7 @@ import os
 import re
 import sys
 
-from bumble.core import UUID, BaseBumbleError, ProtocolError
+from bumble.core import UUID, AdvertisingData, BaseBumbleError, ProtocolError
 from bumble.device import Device, Peer
 from bumble.gatt import (GATT_CLIENT_CHARACTERISTIC_CONFIGURATION_DESCRIPTOR, GATT_GENERIC_ATTRIBUTE_SERVICE,
                          GATT_SERVICE_CHANGED_CHARACTERISTIC)
@@ -235,8 +240,18 @@ class Link:
             channel.say(f'disconnected {int(reason)}')
 
 
-async def advertiser(device):
-    """The address of the first connectable advertiser among MAX_REPORTS."""
+def chosen(connectable, local_name, name):
+    """Whether an advertisement is the device to connect to: a connectable one, and on the
+    board's air (name given) one whose complete local name is name, octet for octet."""
+    return connectable and (name is None or local_name == name.encode('ascii'))
+
+
+async def advertiser(device, name):
+    """The address of the first connectable advertiser among MAX_REPORTS on Bumble's local
+    link, or, given the board's name, of the first connectable advertiser of that name
+    within SCAN_SECONDS. Scanning actively, Bumble reports a scannable advertisement with
+    its scan response, their data joined, so the name the scan response carries arrives
+    with it; every other device on the air is passed over, however many report."""
     found = asyncio.get_running_loop().create_future()
     seen = 0
 
@@ -245,13 +260,14 @@ async def advertiser(device):
         if found.done():
             return
         seen += 1
-        if advertisement.is_connectable:
+        local_name = advertisement.data.get(AdvertisingData.COMPLETE_LOCAL_NAME, raw=True)
+        if chosen(advertisement.is_connectable, local_name, name):
             found.set_result(advertisement.address)
-        elif seen >= MAX_REPORTS:
+        elif name is None and seen >= MAX_REPORTS:
             found.set_exception(Failed(f'no connectable advertiser in {seen} reports'))
 
     device.on('advertisement', report)
-    await device.start_scanning(active=False, filter_duplicates=True)
+    await device.start_scanning(legacy=True, active=name is not None, filter_duplicates=name is None)
     try:
         return await asyncio.wait_for(found, SCAN_SECONDS)
     except asyncio.TimeoutError:
@@ -409,7 +425,7 @@ async def run(args, channel):
             sc=not args.no_sc, mitm=args.io == 'keyboard', bonding=True, delegate=delegate,
             identity_address_type=PairingConfig.AddressType.RANDOM)
         await device.power_on()
-        address = await advertiser(device)
+        address = await advertiser(device, args.name)
         connection = await asyncio.wait_for(device.connect(address, own_address_type=OwnAddressType.RANDOM),
                                             CONNECT_SECONDS)
         link = Link(connection, channel)
@@ -487,14 +503,20 @@ def arguments(argv):
     parser.add_argument('--keystore', required=True)
     parser.add_argument('--subscribe', action='store_true')
     parser.add_argument('--line-max', required=True, type=int, choices=range(32, 513), metavar='OCTETS')
+    parser.add_argument('--name')
     parser.add_argument('transport')
     args = parser.parse_args(argv[1:])
     if args.io is None and (args.no_sc or args.copied):
         parser.error('--no-sc and --copied belong to a pairing (--io), not to a peer that does not pair')
     if not re.fullmatch(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}', args.address) or int(args.address[:2], 16) & 0xC0 != 0xC0:
         parser.error('--address must be a static random address, AA:BB:CC:DD:EE:FF with its top two bits set')
-    if not args.transport.startswith('tcp-client:127.0.0.1:'):
+    # The scan response carries a complete name of at most 29 octets (erx_bt_adv).
+    if args.name is not None and not re.fullmatch(r'[ -~]{1,29}', args.name):
+        parser.error('--name must be 1 to 29 printable ASCII characters, a name the scan response carries whole')
+    if args.name is None and not args.transport.startswith('tcp-client:127.0.0.1:'):
         parser.error('TRANSPORT must be tcp-client:127.0.0.1:PORT')
+    if args.name is not None and not re.fullmatch(r'usb:[0-9A-Fa-f]{4}:[0-9A-Fa-f]{4}', args.transport):
+        parser.error('on the board (--name) TRANSPORT must be usb:VID:PID')
     return args
 
 

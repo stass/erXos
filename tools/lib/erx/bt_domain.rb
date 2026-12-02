@@ -986,7 +986,8 @@ module Erx
                                         timeout_program: @runner.timeout_program, script: script)
               end
               spawn = lambda do |name, mode:, identity:, subscribe:, flags:|
-                argv = BtPairPeer.argv(environment, root: @root, port: ports.peer, mode: mode, identity: identity,
+                argv = BtPairPeer.argv(environment, root: @root, transport: "tcp-client:127.0.0.1:#{ports.peer}",
+                                                    mode: mode, identity: identity,
                                                     subscribe: subscribe, flags: flags,
                                                     timeout_program: @runner.timeout_program)
                 BtPairPeer::Session.spawn(argv, directory: directory, stem: name)
