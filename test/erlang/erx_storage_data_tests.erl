@@ -134,6 +134,25 @@ a_failed_clear_ends_the_volume_test() ->
     ?assertEqual([], Volumes() -- Before),
     ?assertEqual([], [clear || clear <- journal(Window)]).
 
+%% A first boot answers no request before the clear's answer
+%% (docs/design-storage.md, "The first boot"): when the clear reaches the
+%% window, the volume has mounted but is not registered under the name
+%% start_grant/0 and start_mint/1 find it by. The property holds by
+%% construction: mount/3 hands the volume's pid to no one until it returns,
+%% after the clear, and start_volume/0 registers it only then; the case pins
+%% the name, the route a client's grant takes.
+no_request_is_answered_before_the_clear_test() ->
+    Window = window({partition(), stamped()}, #{flag => true, failing => false,
+                                                at_clear => fun() -> whereis(erx_storage_volume) end}),
+    {ok, Volume} = erx_storage_data:mount(Window, read_write, none),
+    ok = erx_f2fs_volume:unmount(Volume),
+    ?assertEqual([{probed, undefined}, clear],
+                 [Entry || Entry <- journal(Window), is_clear_or_probe(Entry)]).
+
+is_clear_or_probe(clear) -> true;
+is_clear_or_probe({probed, _}) -> true;
+is_clear_or_probe(_Entry) -> false.
+
 %% A fresh window holding a volume that mounts, one with a file, is formatted
 %% without a mount tried first, so the new volume holds no file of the old
 %% one, and its flag is cleared.
@@ -265,16 +284,22 @@ a_window_shorter_than_its_volume_is_not_formatted_under_the_option_test() ->
 
 %%% Cuts in the first boot (docs/design-storage.md, "Verification and testing")
 
-%% Each sampled crash state of a first boot, followed by a boot, mounts a whole
-%% volume with its layout: a state before the format's last write, block 0
-%% still the stamp under the set flag, is formatted anew and cleared; one after
-%% it and before the clear mounts the volume the format made, its flag left
-%% set and naming nothing; one after the clear mounts as it was. A crash state
-%% is a cut at a flush, at the clear or at the end of the first boot's
-%% journal, with whole write requests sent since the flush before it lost
-%% (kept/2's subsets), not erx_crash_states's per-sector states; the clear is
-%% durable once answered, as the partition process answers it only after its
-%% flush.
+%% Each crash state of a fresh partition's first boot, followed by a boot,
+%% mounts a whole volume with its layout, and the boot formats and clears
+%% exactly when block 0 is still the stamp whole: a state before the format's
+%% last write is formatted anew, and so must have kept its flag; one after it
+%% and before the clear mounts the volume the format made, its flag left set
+%% and naming nothing; one after the clear mounts as it was. The states are
+%% erx_crash_states's per-sector states of the boot's write trace
+%% (docs/design-crash-states.md), sampled past ?CUT_BOUND states an epoch,
+%% and an epoch that writes block 0 is enumerated whole. So a cut of the
+%% format's last write leaves every mix of the stamp's sectors and the
+%% superblock's first copy; each mix but the stamp whole must mount, behind
+%% the first copy if the cut kept the copy whole and behind the second if it
+%% tore it (docs/design-f2fs.md, "Formatting a volume"). The flag is cleared in a state whose earliest
+%% moment follows the clear, set in one whose epoch ends before it, and
+%% either in one that may precede or follow it, as the partition process
+%% answers the clear only once its flush made it durable.
 cuts_in_the_first_boot_end_in_a_whole_volume_test_() ->
     {timeout, 100, fun() ->
                            States = crash_states(),
@@ -283,62 +308,95 @@ cuts_in_the_first_boot_end_in_a_whole_volume_test_() ->
                                         lists:usort(lists:map(fun boot_state/1, States)))
                    end}.
 
-%% The crash states of a fresh partition's first boot, each {Cut, Blocks,
-%% Flag}: the journal position of the cut, the blocks it leaves and whether the
-%% flag is still set.
+-define(CUT_BOUND, 256).
+-define(CUT_SEED, 20261202).
+
+%% The crash states of a fresh partition's first boot, each {Epoch, Blocks,
+%% Flag}: the epoch of the boot's trace the state belongs to, the blocks it
+%% leaves and whether the flag is still set.
 crash_states() ->
-    First = window({partition(), stamped()}, #{flag => true, failing => false}),
-    {ok, Volume} = erx_storage_data:mount(First, read_write, none),
+    Journal = first_boot(),
+    Trace = trace(Journal),
+    Base = base(Trace),
+    [Clear] = [Pos || {Pos, clear} <- lists:enumerate(Trace)],
+    Epochs = [{Epoch, erx_crash_states:states(Epoch, #{mode => atomic, bound => ?CUT_BOUND, seed => ?CUT_SEED})}
+              || Epoch <- erx_crash_states:epochs(Trace, Base)],
+    ?assertEqual([], [Index || {#{index := Index, values := Values}, #{coverage := Coverage}} <- Epochs,
+                               Coverage =/= exhaustive,
+                               lists:any(fun(Lba) -> Lba < ?BLOCK div ?SECTOR end, maps:keys(Values))]),
+    [{Index, blocks(Base, Epoch, Choice), Flag}
+     || {#{index := Index} = Epoch, #{states := States}} <- Epochs,
+        #{choice := Choice, t := T} <- States,
+        Flag <- flags(Epoch, T, Clear)].
+
+%% The journal of a fresh partition's first boot.
+first_boot() ->
+    Window = window({partition(), stamped()}, #{flag => true, failing => false}),
+    {ok, Volume} = erx_storage_data:mount(Window, read_write, none),
     ok = erx_f2fs_volume:unmount(Volume),
-    Journal = journal(First),
-    Cuts = [Cut || {Cut, Entry} <- lists:enumerate(Journal), Entry =:= flush orelse Entry =:= clear]
-        ++ [length(Journal) + 1],
-    lists:usort([{Cut, applied(stamped(), Durable ++ Kept), not lists:member(clear, Before)}
-                 || Cut <- Cuts,
-                    Before <- [lists:sublist(Journal, Cut - 1)],
-                    {Durable, Pending} <- [pending(Before)],
-                    Kept <- kept(Pending, Cut)]).
+    journal(Window).
 
-%% The writes of Before made durable by its last flush, and those sent after it.
-pending(Before) ->
-    {Since, Flushed} = lists:splitwith(fun(Entry) -> Entry =/= flush end, lists:reverse(Before)),
-    {writes(lists:reverse(Flushed)), writes(lists:reverse(Since))}.
+%% The journal as a write trace of erx_crash_states, its writes in sectors; the
+%% clear stays a mark the epochs pass over, at its position.
+trace(Journal) ->
+    [case Entry of
+         {write, Block, Bytes} -> {write, Block * (?BLOCK div ?SECTOR), Bytes, ok};
+         flush -> {flush, ok};
+         clear -> clear
+     end || Entry <- Journal].
 
-writes(Entries) -> [Write || {write, _, _} = Write <- Entries].
+%% The partition before the first boot, as far as the trace writes: the stamp
+%% over blocks 0 and 1, zeros after. A reused card keeps old bytes past the
+%% stamp, over which a lost zero write would be a state of its own; the zeros
+%% here leave such states out, which no order of the format's flushes needs,
+%% as every state before the last write keeps the stamp in block 0.
+base(Trace) ->
+    End = lists:max([Lba + byte_size(Bytes) div ?SECTOR || {write, Lba, Bytes, _} <- Trace]),
+    Stamped = <<(stamp())/binary, (stamp())/binary>>,
+    <<Stamped/binary, 0:((max(End * ?SECTOR, byte_size(Stamped)) - byte_size(Stamped)) * 8)>>.
 
-%% The subsets of Pending a cut may keep, in their order: none, all, all but
-%% the last, and two drawn from a seed of the cut's own.
-kept(Pending, Cut) ->
-    {Drawn, _} = lists:mapfoldl(fun(_, Rand) -> drawn(Pending, Rand) end,
-                                rand:seed_s(exsss, {Cut, 1, 2}), [1, 2]),
-    [[], Pending, lists:sublist(Pending, max(0, length(Pending) - 1)) | Drawn].
+%% The flag in a state of Epoch whose earliest moment is T: a crash falls
+%% after T and before the epoch's end, and leaves the flag clear once the
+%% clear, at trace position Clear, was answered. The partition process's
+%% flush of the clear is not taken to flush this window's writes too, as
+%% the window promises no order between windows' flushes.
+flags(#{'end' := End}, T, Clear) ->
+    Set = case Clear > T of
+              true -> [true];
+              false -> []
+          end,
+    Cleared = case Clear < End of
+                  true -> [false];
+                  false -> []
+              end,
+    Set ++ Cleared.
 
-drawn(Pending, Rand) ->
-    {Marked, Rand1} = lists:mapfoldl(fun(Write, R) ->
-                                             {Coin, R1} = rand:uniform_s(2, R),
-                                             {{Coin, Write}, R1}
-                                     end, Rand, Pending),
-    {[Write || {1, Write} <- Marked], Rand1}.
-
-%% Blocks with Writes applied in order.
-applied(Blocks, Writes) ->
-    lists:foldl(fun({write, First, Bytes}, Acc) ->
-                        maps:merge(Acc, maps:from_list([{First + I, binary:part(Bytes, I * ?BLOCK, ?BLOCK)}
-                                                        || I <- lists:seq(0, byte_size(Bytes) div ?BLOCK - 1)]))
-                end, Blocks, Writes).
+%% The blocks of Choice of Epoch: each block a sector of it touches, read
+%% through erx_crash_states, over the stamped partition.
+blocks(Base, #{durable := Durable} = Epoch, Choice) ->
+    Read = erx_crash_states:read_fun(Base, Epoch, Choice),
+    PerBlock = ?BLOCK div ?SECTOR,
+    Touched = lists:usort([Lba div PerBlock || Lba <- maps:keys(Durable) ++ maps:keys(Choice)]),
+    Sector = fun(Lba) ->
+                     {ok, Bytes} = Read(Lba),
+                     Bytes
+             end,
+    maps:merge(stamped(), #{Block => << <<(Sector(Block * PerBlock + I))/binary>> || I <- lists:seq(0, PerBlock - 1) >>
+                            || Block <- Touched}).
 
 %% A boot of one crash state: it mounts a volume with the layout, and formats
-%% and clears exactly when the state is fresh; {Fresh, Flag}.
-boot_state({Cut, Blocks, Flag}) ->
-    Fresh = Flag andalso maps:get(0, Blocks) =:= stamp(),
+%% and clears exactly when block 0 is the stamp whole, which the state's flag
+%% must name; {Fresh, Flag}.
+boot_state({Epoch, Blocks, Flag}) ->
+    Fresh = maps:get(0, Blocks) =:= stamp(),
     Window = window({partition(), Blocks}, #{flag => Flag, failing => false}),
     Mounted = erx_storage_data:mount(Window, read_write, none),
-    ?assertMatch({_, _, {ok, _}}, {Cut, Flag, Mounted}),
+    ?assertMatch({_, _, {ok, _}}, {Epoch, Flag, Mounted}),
     {ok, Volume} = Mounted,
     ?assertEqual(4, map_size(layout_qids(Volume))),
     ok = erx_f2fs_volume:unmount(Volume),
     Journal = journal(Window),
-    ?assertEqual({Cut, Fresh, Fresh}, {Cut, writes_block_zero(Journal), lists:member(clear, Journal)}),
+    ?assertEqual({Epoch, Fresh, Fresh}, {Epoch, writes_block_zero(Journal), lists:member(clear, Journal)}),
     {Fresh, Flag}.
 
 writes_block_zero(Journal) -> [Write || {write, 0, _} = Write <- Journal] =/= [].
@@ -423,21 +481,27 @@ partition() -> ?ERX_MEDIUM_DATA_SECTORS_MIN * ?SECTOR div ?BLOCK.
 %% while its flag is set and its block 0 is the stamp, read anew at each info,
 %% as the partition process decides, or, with Options' fresh `flag`, while its
 %% flag is set whatever block 0 holds, a verdict the mount step takes as given,
-%% and whose clear_fresh clears the flag.
+%% and whose clear_fresh clears the flag; with Options' `at_clear` fun, it
+%% runs the fun as a clear reaches it and journals its answer, {probed, Answer},
+%% before the clear.
 %% Failing true, it answers every write, flush and clear eio; failing clear,
 %% only every clear; failing read, every read and clear; failing reread,
 %% every read of a block it was asked for before, as a medium does that
 %% fails once read, and every clear. It journals, in order, every write and
 %% flush asked for, a write by its first block, every clear it answered ok
-%% and every warning logged/2 hands it.
+%% and every warning logged/2 hands it. The domain's file version counter is
+%% made first, as the runtime makes it before any file server starts, so a
+%% case run alone mounts as it does after others.
 window(Medium, #{flag := Flag, failing := Failing} = Options) ->
+    ok = erx_fs_version:init(),
     Role = maps:get(role, Options, data),
     Rule = maps:get(fresh, Options, stamp),
+    Probe = maps:get(at_clear, Options, none),
     Mode = case Failing of
                reread -> {reread, #{}};
                _ -> Failing
            end,
-    spawn_link(fun() -> window_loop(Medium, {Role, Flag, Rule}, Mode, []) end).
+    spawn_link(fun() -> window_loop(Medium, {Role, Flag, Rule, Probe}, Mode, []) end).
 
 %% A read of Addresses on a window failing reread, of Read the blocks read
 %% before.
@@ -447,14 +511,14 @@ reread(Addresses, Read) ->
         [_ | _] -> {error, eio}
     end.
 
-window_loop({Partition, Blocks} = Medium, {Role, Flag, Rule}, Failing, Journal) ->
+window_loop({Partition, Blocks} = Medium, {Role, Flag, Rule, Probe}, Failing, Journal) ->
     Stamp = binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK div ?ERX_MEDIUM_PARTITION_STAMP_SIZE),
     receive
         {'$gen_call', From, info} ->
             Fresh = Flag andalso (Rule =:= flag orelse maps:get(0, Blocks, none) =:= Stamp),
             gen_server:reply(From, {ok, #{role => Role, sectors => Partition * ?BLOCK div ?SECTOR,
                                           max_sectors => 64, fresh => Fresh}}),
-            window_loop(Medium, {Role, Flag, Rule}, Failing, Journal);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, Journal);
         {'$gen_call', From, {read, Sector, Count}} ->
             First = Sector * ?SECTOR div ?BLOCK,
             Addresses = lists:seq(First, First + Count * ?SECTOR div ?BLOCK - 1),
@@ -472,40 +536,44 @@ window_loop({Partition, Blocks} = Medium, {Role, Flag, Rule}, Failing, Journal) 
                            {reread, Before} -> {reread, maps:merge(Before, maps:from_keys(Addresses, true))};
                            _ -> Failing
                        end,
-            window_loop(Medium, {Role, Flag, Rule}, Failing1, Journal);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing1, Journal);
         {'$gen_call', From, {write, Sector, Bytes}} when Failing =:= true ->
             gen_server:reply(From, {error, eio}),
-            window_loop(Medium, {Role, Flag, Rule}, Failing, [{write, Sector * ?SECTOR div ?BLOCK, Bytes} | Journal]);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, [{write, Sector * ?SECTOR div ?BLOCK, Bytes} | Journal]);
         {'$gen_call', From, {write, Sector, Bytes}} ->
             gen_server:reply(From, ok),
             First = Sector * ?SECTOR div ?BLOCK,
             Written = maps:from_list([{First + I, binary:part(Bytes, I * ?BLOCK, ?BLOCK)}
                                       || I <- lists:seq(0, byte_size(Bytes) div ?BLOCK - 1)]),
-            window_loop({Partition, maps:merge(Blocks, Written)}, {Role, Flag, Rule}, Failing,
+            window_loop({Partition, maps:merge(Blocks, Written)}, {Role, Flag, Rule, Probe}, Failing,
                         [{write, First, Bytes} | Journal]);
         {'$gen_call', From, flush} when Failing =:= true ->
             gen_server:reply(From, {error, eio}),
-            window_loop(Medium, {Role, Flag, Rule}, Failing, [flush | Journal]);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, [flush | Journal]);
         {'$gen_call', From, flush} ->
             gen_server:reply(From, ok),
-            window_loop(Medium, {Role, Flag, Rule}, Failing, [flush | Journal]);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, [flush | Journal]);
         {'$gen_call', From, clear_fresh} when Failing =/= false ->
             gen_server:reply(From, {error, eio}),
-            window_loop(Medium, {Role, Flag, Rule}, Failing, Journal);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, Journal);
         {'$gen_call', From, clear_fresh} when Flag ->
+            Probed = case Probe of
+                         none -> [];
+                         _ -> [{probed, Probe()}]
+                     end,
             gen_server:reply(From, ok),
-            window_loop(Medium, {Role, false, Rule}, Failing, [clear | Journal]);
+            window_loop(Medium, {Role, false, Rule, Probe}, Failing, [clear | Probed ++ Journal]);
         {'$gen_call', From, clear_fresh} ->
             gen_server:reply(From, {error, einval}),
-            window_loop(Medium, {Role, Flag, Rule}, Failing, Journal);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, Journal);
         {'$gen_call', From, journal} ->
             gen_server:reply(From, lists:reverse(Journal)),
-            window_loop(Medium, {Role, Flag, Rule}, Failing, Journal);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, Journal);
         {'$gen_call', From, medium} ->
             gen_server:reply(From, Medium),
-            window_loop(Medium, {Role, Flag, Rule}, Failing, Journal);
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, Journal);
         {logged, Line} ->
-            window_loop(Medium, {Role, Flag, Rule}, Failing, [{logged, Line} | Journal])
+            window_loop(Medium, {Role, Flag, Rule, Probe}, Failing, [{logged, Line} | Journal])
     end.
 
 %% The logger handler logged/2 installs: each warning the mount step logs,

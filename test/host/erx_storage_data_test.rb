@@ -18,10 +18,15 @@ class ErxStorageDataTest < Minitest::Test
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CASES = 'test/erlang/erx_storage_data_tests.erl'
   # erx_f2fs_volume_tests starts the volumes, and needs the modules its helpers call.
+  # The cuts case draws its crash states from erx_crash_states.
   TESTS = [*%w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
                test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
-               test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_volume_tests.erl], CASES].freeze
+               test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_volume_tests.erl
+               test/erlang/erx_crash_states.erl], CASES].freeze
   LOCK = File.join(ROOT, 'deps.lock')
+  # A fresh window's first boot in the mount step: format, mount, clear.
+  FIRST_MOUNT = "    ok = formatted(Window),\n    Volume = volume(started(Window, read_write)),\n" \
+                "    ok = cleared(erx_blk_window:clear_fresh(Window), Volume),\n"
 
   # Each fault replaces one passage of a module; the case named in caught_by, run alone,
   # must fail.
@@ -85,16 +90,50 @@ class ErxStorageDataTest < Minitest::Test
              anchor: '                 read_write -> make_layout(?FS, Volume);',
              replacement: '                 read_write when Fresh -> ok; read_write -> make_layout(?FS, Volume);',
              caught_by: 'a_fresh_partition_is_formatted_mounted_and_laid_out_once_test'),
+    # The clear seeds move the step's one clear, as a second clear would fail on the flag
+    # the first cleared and end the step before the case's check is reached.
     Seed.new(fault: 'the flag cleared before the mount', source: LAYOUT,
-             anchor: "    ok = formatted(Window),\n    Volume = volume(started(Window, read_write)),\n",
+             anchor: FIRST_MOUNT,
              replacement: "    ok = formatted(Window),\n    ok = erx_blk_window:clear_fresh(Window),\n" \
                           "    Volume = volume(started(Window, read_write)),\n",
              caught_by: 'a_fresh_partition_is_formatted_mounted_and_laid_out_once_test'),
     Seed.new(fault: 'the clear issued before the format', source: LAYOUT,
-             anchor: "    ok = formatted(Window),\n    Volume = volume(started(Window, read_write)),\n",
+             anchor: FIRST_MOUNT,
              replacement: "    ok = erx_blk_window:clear_fresh(Window),\n    ok = formatted(Window),\n" \
                           "    Volume = volume(started(Window, read_write)),\n",
              caught_by: 'cuts_in_the_first_boot_end_in_a_whole_volume_test_'),
+    # The format's plan written block by block, each phase ended by a flush, but with
+    # the clear between the last phase's write, the superblock's first copy, and its flush.
+    Seed.new(fault: "the clear issued between the format's last write and its flush", source: LAYOUT,
+             anchor: FIRST_MOUNT,
+             replacement: <<~'ERLANG',
+               {ok, #{sectors := Sectors}} = erx_blk_window:info(Window),
+               {ok, Phases} = erx_f2fs_format:plan(#{start => ?ERX_MEDIUM_DATA_START, sectors => Sectors},
+                                                   #{version => 1, uuid => <<0:128>>, time => 0}),
+               [begin
+                    [ok = erx_blk_window:write(Window, Block * 8, Bytes) || {Block, Bytes} <- Phase],
+                    ok = case Phase =:= lists:last(Phases) of
+                             true -> erx_blk_window:clear_fresh(Window);
+                             false -> ok
+                         end,
+                    ok = erx_blk_window:flush(Window)
+                end || Phase <- Phases],
+               Volume = volume(started(Window, read_write)),
+             ERLANG
+             caught_by: 'cuts_in_the_first_boot_end_in_a_whole_volume_test_'),
+    Seed.new(fault: 'the volume published as soon as it mounts, before the clear', source: LAYOUT,
+             anchor: <<~'ERLANG',
+               started(Window, Mode) ->
+                   erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, mode => Mode}).
+             ERLANG
+             replacement: <<~'ERLANG',
+               started(Window, Mode) ->
+                   case erx_f2fs_volume:start_link(Window, #{allowance => ?ALLOWANCE, mode => Mode}) of
+                       {ok, Published} = Started -> true = register(?NAME, Published), Started;
+                       Failed -> Failed
+                   end.
+             ERLANG
+             caught_by: 'no_request_is_answered_before_the_clear_test'),
     Seed.new(fault: 'a mount tried first on a fresh window', source: LAYOUT,
              anchor: '                     {true, read_write} -> first_mount(Window, Sectors);',
              replacement: '                     {true, read_write} -> case started(Window, read_write) of ' \
