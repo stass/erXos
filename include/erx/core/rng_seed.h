@@ -11,8 +11,8 @@
  * sequence of seed sources: the counter keys the generator, then each seed
  * the device tree's /chosen carries is mixed in on its own, in
  * erx_dt_seed_t's order. Mixing never weakens the key (erx/core/rng.h), so
- * a firmware's poor seed costs nothing. A board whose /chosen carries no
- * seed adds its random generator's bytes after (erx_rng_seed_add). The root on Fiasco and erXos's
+ * a firmware's poor seed costs nothing. A board whose /chosen seeds are
+ * short adds its random generator's bytes after (erx_rng_seed_add). The root on Fiasco and erXos's
  * kernel both seed through it.
  */
 

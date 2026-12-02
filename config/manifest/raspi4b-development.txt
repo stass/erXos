@@ -30,8 +30,8 @@
 # of one register page of the board each: the console's, the mini UART's page, which it
 # shares with the auxiliary SPI controllers that no driver here drives, and the host
 # link's, the PL011s' page, of which the host link uses UART3, both in the common part; and
-# rng, the RNG200, which no runtime drives and the root reads itself at boot when /chosen
-# carries no seed, at the window its row in the platform record states and only when the
+# rng, the RNG200, which no runtime drives and the root reads itself at boot when /chosen's
+# seeds hold fewer than 32 bytes, at the window its row in the platform record states and only when the
 # firmware's tree names that window (docs/design-fiasco.md, "The Raspberry Pi 4", its
 # entropy item); and watchdog, the power-management block's watchdog, which no runtime drives
 # either and the root's watchdog thread arms and reloads, at the window its row states and only

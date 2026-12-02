@@ -336,7 +336,7 @@ The machine has one SSH host key, Ed25519, and offers only it.
 
 Either way the key persists across reboots and updates and changes only
 at a fresh installation (S7). A key made on a boot whose seed is weak,
-as a boot's on Fiasco is when its device tree carries no seed, is as
+as a development boot's on Fiasco is when its device tree carries no seed and its RNG200 gives none, is as
 guessable as that seed; the daemon logs `host key made on a weak seed`
 once at each start while it uses such a key, a residual recorded in
 `TODO.md`.

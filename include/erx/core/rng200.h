@@ -10,7 +10,7 @@
 
 /*
  * The boot read of a board's RNG200 random generator (docs/design-platforms.md,
- * "Entropy sources"): 32 bytes, read when /chosen carries no seed, waiting at most
+ * "Entropy sources"): 32 bytes, read when /chosen's seeds are short, waiting at most
  * 100 ms. This is the pure part, which decides what the read does next from the FIFO
  * count and the clock; the caller's device shim reads the registers and nothing else.
  * The register facts are hw/svd/rng200/rng200.svd's.

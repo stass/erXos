@@ -984,8 +984,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   disables the node. The Pi 4 boots recorded in the history repository, `pi4/2026-11-23-fiasco-llvm/boot.uart.log`
   at commit 466fd21 and `pi4/2026-11-23-onboard-pins/boot.uart.log` at commit f2e3cc9, print `erx: entropy: from
   /chosen/rng-seed (64 bytes), /chosen/kaslr-seed (8 bytes) and the counter`: that board's firmware writes both
-  seeds, so the root skips the RNG200 read there. What no boot has settled matters only on firmware that writes no
-  seed, and a probe on such a Pi 4, read from the entropy line, settles it: whether the generator, started only by
+  seeds, so the root skips the RNG200 read there. What no boot has settled matters only on firmware whose seeds hold
+  fewer than 32 bytes, and a probe on such a Pi 4, read from the entropy line, settles it: whether the generator, started only by
   setting CTRL bit 0, with no warm-up and no soft reset, gives FIFO_COUNT eight words within the 100 ms bound;
   whether the firmware leaves CTRL bits above bit 0 set with bit 0 clear, which the root does not write back, so the line
   says the RNG200 could not be read (if it does, the SVD names those bits or marks them kept on write); and whether the registers that rest on one source

@@ -19,7 +19,7 @@
 /*
  * Accepts the firmware's device tree into *tree, once, before the root's service and
  * generator are up (docs/design-device-tree.md, "Facts into records"), and fills *seeds
- * from it: its /chosen seeds (erx_dt_seeds) and, when /chosen carries neither, the read
+ * from it: its /chosen seeds (erx_dt_seeds) and, when those are short (erx_entropy_board_wanted), the read
  * of the board's random generator that manifest gives the system domain
  * (erx_fiasco_rng200_read). The caller erases *seeds. Returns NULL, or why the root cannot
  * boot: the handoff carries no tree, the reader refused it, or the generator's row names
@@ -54,7 +54,7 @@ typedef struct erx_fiasco_board {
 
 /*
  * The board devices the root drives itself, in the platform layer's place, but the RNG200,
- * which erx_fiasco_program_tree reads only when /chosen carries no seed; each through
+ * which erx_fiasco_program_tree reads only when /chosen's seeds are short; each through
  * the unit of its compatible string that manifest gives the system domain
  * (erx_boot_held_row) once tree, the one erx_fiasco_program_tree accepted, confirms its
  * row; *board says what was found and done:

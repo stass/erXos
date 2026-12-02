@@ -3,7 +3,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -39,7 +38,8 @@ erx_entropy_line(char line[ERX_ENTROPY_LINE_MAX], const erx_rng_seeded_t *seeded
     erx_board_seed_t board)
 {
 	static const char *const names[ERX_DT_SEEDS] = ERX_DT_SEED_NAMES;
-	size_t used, left = board == ERX_BOARD_READ;
+	/* The sources the line has still to name. */
+	size_t used, left = board == ERX_BOARD_READ ? 1 : 0;
 
 	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++)
 		left += seeded->length[seed] != 0;
@@ -49,11 +49,12 @@ erx_entropy_line(char line[ERX_ENTROPY_LINE_MAX], const erx_rng_seeded_t *seeded
 	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++) {
 		if (seeded->length[seed] == 0)
 			continue;
+		left--;
 		used = line_append(line, used, "/chosen/");
-		used = line_source(line, used, names[seed], seeded->length[seed], --left);
+		used = line_source(line, used, names[seed], seeded->length[seed], left);
 	}
 	if (board == ERX_BOARD_READ)
-		used = line_source(line, used, LINE_BOARD, ERX_RNG200_SEED_BYTES, --left);
+		used = line_source(line, used, LINE_BOARD, ERX_RNG200_SEED_BYTES, 0);
 	return (used);
 }
 
