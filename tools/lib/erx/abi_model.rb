@@ -151,7 +151,7 @@ module Erx
                         :constants, :rights, :objects, :kinds, :caps, :calls,
                         :readers, :translations, :services, :projections,
                         :protocols, :inspection, :ui, :draw, :input_records, :web, :theme, :inputs, :statuses, :signals, :faults,
-                        :errnos, :elements, :termios, :marks, :commands,
+                        :errnos, :elements, :termios, :marks, :commands, :wires,
                         keyword_init: true) do
       # The enums with args lines, in type order: the ones the generator
       # emits event tables for.
@@ -172,10 +172,14 @@ module Erx
     # declaration, and no output depends on hash insertion or include order.
     module Model
       TOP_LEVEL = %w[abi arch trap reg limit scalar enum flags bytes layout
-                     status right type kind cap call reader translation service
+                     status right type kind cap call wire reader translation service
                      projection protocol inspection ui draw input web theme signal reserved_signal realtime
                      signal_set fault errno elements termios target command].freeze
-      TYPE_KINDS = %w[scalar enum flags bytes layout].freeze
+      # A capability alternative's keywords (Contracts.parse_capability).
+      CAPABILITY_ANY = 'any'
+      CAPABILITY_NULL = 'null'
+      # A wire is a type too: the enum of its value members.
+      TYPE_KINDS = %w[scalar enum flags bytes layout wire].freeze
       BASE_TYPES = [1, 2, 4, 8].flat_map do |size|
         [false, true].map do |signed|
           name = "#{signed ? 'i' : 'u'}#{size * 8}"
@@ -254,6 +258,7 @@ module Erx
         types, type_order = resolve_types(definitions, constants)
         faults = Signals.faults(by_kind, types, signals)
         calls = validate_calls(by_kind.fetch('call', []), types, constants, objects, rights)
+        wires = validate_wires(by_kind.fetch('wire', []), types, calls, objects, rights)
         abi.fail!('calls require a complete architecture binding') if calls.any? && !architecture
         services = validate_services(by_kind.fetch('service', []), types)
         service_set_bounds(services, constants, abi.line)
@@ -295,7 +300,7 @@ module Erx
         result = Schema.new(version: version, architecture: architecture, types: types.freeze,
                    type_order: type_order.freeze, constants: all_constants.sort.to_h.freeze,
                    rights: rights.freeze, objects: objects.freeze, kinds: kinds.freeze, caps: caps.freeze,
-                   calls: calls.freeze, readers: readers.sort_by(&:name).freeze,
+                   calls: calls.freeze, wires: wires.freeze, readers: readers.sort_by(&:name).freeze,
                    translations: translations.freeze, services: services.freeze,
                    projections: projections.freeze, protocols: protocols,
                    inspection: inspection, ui: ui, draw: draw, input_records: input_records, web: web, theme: theme, inputs: source.inputs,
@@ -468,7 +473,7 @@ module Erx
         pending = definitions.select { |_name, item| TYPE_KINDS.include?(item.kind) }
         dependencies = pending.to_h do |name, declaration|
           names = case declaration.kind
-                  when 'scalar', 'enum', 'flags' then [declaration.args[1]]
+                  when 'scalar', 'enum', 'flags', 'wire' then [declaration.args[1]]
                   when 'layout'
                     declaration.members.select { |line| %w[field tail names].include?(line.words.first) }
                                .flat_map { |line| [line.words[2], *index_name(line)] }
@@ -513,6 +518,7 @@ module Erx
         case declaration.kind
         when 'scalar' then build_scalar(declaration, constants)
         when 'enum', 'flags' then build_enum(declaration)
+        when 'wire' then build_enum(wire_values(declaration))
         when 'bytes' then build_bytes(declaration)
         when 'layout' then build_layout(declaration, types, constants)
         end
@@ -1230,6 +1236,9 @@ module Erx
           end
           declaration.fail!('object needs rights and pass sets') unless sets.keys.sort == %w[pass rights]
           declaration.fail!('pass set exceeds type rights') unless (sets.fetch('pass') - sets.fetch('rights')).empty?
+          # A capability alternative reads any and null as keywords, so a
+          # type of either name could never be named.
+          declaration.fail!("#{name} is a capability keyword, not a type name") if [CAPABILITY_ANY, CAPABILITY_NULL].include?(name)
           objects[name] = { number: positive(number, declaration.line, maximum: 65535), sets: sets.freeze }.freeze
         end
         if objects.any?
@@ -1325,6 +1334,24 @@ module Erx
         require_relative 'abi_contracts'
         Contracts.calls(declarations, types: types, constants: constants,
                         objects: objects, rights: rights)
+      end
+
+      # A wire's value members are calls only that wire has, and generate
+      # the same constants an enum's values do; its call members, requests,
+      # callers and arguments are the request binding's (Contracts.wire).
+      def wire_values(declaration)
+        values = declaration.members.select { |line| line.indent == 2 && line.words.first == 'value' }
+        declaration.fail!('a wire declares at least one value member') if values.empty?
+        Declaration.new(line: declaration.line, members: values.freeze)
+      end
+
+      def validate_wires(declarations, types, calls, objects, rights)
+        require_relative 'abi_contracts'
+        declarations.to_h do |declaration|
+          name = declaration.args.first
+          [name, Contracts.wire(declaration, values: types.fetch(name), types: types, calls: calls,
+                                             objects: objects, rights: rights)]
+        end.sort.to_h
       end
 
       def validate_reader(declaration, types, constants)

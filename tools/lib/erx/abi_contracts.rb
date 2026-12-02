@@ -15,10 +15,26 @@ module Erx
       end
     end
 
+    # A capability argument's form (docs/design-abi.md, "Kernel calls and
+    # bindings"): its alternatives, each an object type's name or `any`
+    # with the mask of rights the holder needs, and whether it also admits
+    # ERX_CAP_NULL.
+    CapabilityAlternative = Data.define(:object, :rights)
+    Capability = Data.define(:alternatives, :null)
+    # A wire (docs/design-abi.md, "The Fiasco request binding"): each
+    # member's number, its request's wire_le layout, the caller it answers
+    # (root or any), and one argument per cap field of the request, at that
+    # field's dotted path and byte offset.
+    WireArgument = Data.define(:field, :offset, :capability)
+    WireMember = Data.define(:name, :number, :request, :caller, :arguments)
+    Wire = Data.define(:name, :members)
+
     # Reader rules name records explicitly. This pass closes each reference and
     # relation before the emitters can turn it into pointer or binary arithmetic.
     module Contracts
       STRING_CLASSES = %w[identifier dt_path namespace_path relative_path utf8 bytes args env].freeze
+      CALLERS = %w[root any].freeze
+      WIRE_MEMBER_LINES = %w[request caller arg].freeze
       module_function
 
       def reader(declaration, types:, constants:)
@@ -433,13 +449,16 @@ module Erx
         object = nil
         mask = 0
         if remaining.first == 'cap'
-          line.fail!('capability argument needs type, rights and location') unless [5, 6].include?(remaining.size)
-          _, object, required, *remaining = remaining
           type = types['cap'] || line.fail!('capability parameter needs scalar cap declaration')
-          object_type = objects[object] || line.fail!('undefined capability type')
-          selected = Model.list(required, line)
-          line.fail!('required right is outside capability type') unless (selected - object_type.fetch(:sets).fetch('rights')).empty?
-          mask = selected.reduce(0) { |value, right| value | rights.fetch(right) }
+          capability, remaining = parse_capability(remaining.drop(1), line, objects: objects, rights: rights)
+          # The kernel's admission plan holds one type per argument, and its
+          # core looks up one; only the wire's emitter writes alternatives.
+          alternative, *others = capability.alternatives
+          if others.any? || alternative.object == Model::CAPABILITY_ANY || capability.null
+            line.fail!("a kernel call's capability parameter takes one object type: no second alternative, any or null")
+          end
+          object = alternative.object
+          mask = alternative.rights
         else
           type_name, *remaining = remaining
           type = types[type_name] || line.fail!("undefined parameter type #{type_name}")
@@ -462,10 +481,145 @@ module Erx
       # A capability in an aggregate has no declared type or rights, so the
       # admission plan could not list it and nothing here says what checks
       # it. The declared scalar named cap is what makes a value a capability.
-      def carries_capability?(type)
-        return false unless type.is_a?(Layout)
+      def carries_capability?(type) = capability_paths(type).any?
 
-        type.fields.any? { |field| field.type.name == 'cap' || carries_capability?(field.type) }
+      # The dotted path of every cap field of a layout, through its nested
+      # layouts, as a wire argument names it; an array on the path is NAME[].
+      def capability_paths(type)
+        return [] unless type.is_a?(Layout)
+
+        type.fields.flat_map do |field|
+          name = field.array? ? "#{field.name}[]" : field.name
+          next [name] if field.type.name == 'cap'
+
+          capability_paths(field.type).map { |path| "#{name}.#{path}" }
+        end
+      end
+
+      # The capability form a call's argument and a wire's share:
+      # ALTERNATIVE [or ALTERNATIVE]..., where an alternative is
+      # OBJECT_TYPE RIGHTS, any RIGHTS or null. No type appears twice, any
+      # stands with no other type, and null comes once and last. Returns the
+      # capability and the words after it.
+      def parse_capability(words, line, objects:, rights:)
+        alternatives = []
+        null = false
+        loop do
+          object, *words = words
+          line.fail!('capability needs an alternative after cap or or') unless object
+          line.fail!('null must be the last capability alternative') if null
+          if object == Model::CAPABILITY_NULL
+            null = true
+          else
+            required, *words = words
+            alternatives << capability_alternative(object, required, line, objects: objects, rights: rights)
+          end
+          break unless words.first == 'or'
+
+          words = words.drop(1)
+        end
+        line.fail!('a capability needs a type or any before null') if alternatives.empty?
+        named = alternatives.map(&:object)
+        line.fail!('capability alternative repeated') unless named.uniq.size == named.size
+        line.fail!('any admits every type and stands with no other') if named.include?(Model::CAPABILITY_ANY) && named.size > 1
+        [Capability.new(alternatives: alternatives.freeze, null: null), words]
+      end
+
+      # Each right is one the alternative's type carries, or for any one
+      # some type carries, so an object whose type lacks it is refused.
+      def capability_alternative(object, required, line, objects:, rights:)
+        selected = Model.list(required, line)
+        if object == Model::CAPABILITY_ANY
+          carried = objects.each_value.flat_map { |type| type.fetch(:sets).fetch('rights') }
+          line.fail!('required right is carried by no capability type') unless (selected - carried).empty?
+        else
+          type = objects[object] || line.fail!("undefined capability type #{object}")
+          line.fail!('required right is outside capability type') unless (selected - type.fetch(:sets).fetch('rights')).empty?
+        end
+        CapabilityAlternative.new(object: object, rights: selected.sum { |right| rights.fetch(right) })
+      end
+
+      # A wire's requests (docs/design-abi.md, "The Fiasco request
+      # binding"). A value member's number comes from the enum the model
+      # built of the wire's values, a call member's from its call.
+      def wire(declaration, values:, types:, calls:, objects:, rights:)
+        declaration.fail!("wire #{values.name}'s numbers need an unsigned type") if values.base.signed
+        members = declaration.members.slice_before { |line| line.indent == 2 }.map do |head, *lines|
+          head.fail!('a wire member starts at two spaces') unless head.indent == 2
+          lines.each { |line| line.fail!("a wire member's lines start at four spaces") unless line.indent == 4 }
+          wire_member(head, lines, values: values, types: types, calls: calls, objects: objects, rights: rights)
+        end
+        names = members.map(&:name)
+        declaration.fail!('duplicate wire member') unless names.uniq.size == names.size
+        Model.unique_values(members.to_h { |member| [member.name, member.number] }, label: 'wire', line: declaration.line)
+        Wire.new(name: declaration.args.first, members: members.sort_by(&:number).freeze)
+      end
+
+      def wire_member(head, lines, values:, types:, calls:, objects:, rights:)
+        keyword, name = head.words
+        by_keyword = lines.group_by { |line| line.words.first }
+        (by_keyword.keys - WIRE_MEMBER_LINES).each do |unknown|
+          by_keyword.fetch(unknown).first.fail!("unknown wire member line #{unknown}")
+        end
+        number = case keyword
+                 when 'value' then values.members.fetch(name)
+                 when 'call' then call_member_number(head, by_keyword, values: values, calls: calls)
+                 else head.fail!("unknown wire member #{keyword}")
+                 end
+        request_line = only_line(by_keyword, 'request', name, head)
+        request = types[request_line.words[1]]
+        unless fixed_wire_layout?(request)
+          request_line.fail!("request #{request_line.words[1]} is not a fixed wire_le layout without a tail or sequence")
+        end
+        caller_line = only_line(by_keyword, 'caller', name, head)
+        caller = caller_line.words[1]
+        caller_line.fail!("wire member #{name}'s caller is root or any") unless CALLERS.include?(caller)
+        # In the request's field order, which the admission plan keeps.
+        arguments = by_keyword.fetch('arg', []).map { |line| wire_argument(line, request, objects: objects, rights: rights) }
+                              .sort_by(&:offset)
+        fields = arguments.map(&:field)
+        repeated = fields.find { |field| fields.count(field) > 1 }
+        head.fail!("wire member #{name} has two arguments for field #{repeated}") if repeated
+        paths = capability_paths(request)
+        arrayed = paths.find { |path| path.include?('[]') }
+        head.fail!("request #{request.name} holds capabilities in the array #{arrayed}, which no arg can name") if arrayed
+        uncovered = paths - fields
+        head.fail!("request #{request.name} field #{uncovered.first} holds a capability that no arg names") if uncovered.any?
+        WireMember.new(name: name, number: number, request: request, caller: caller, arguments: arguments.freeze)
+      end
+
+      # A call member's number, its call's. That call's own declaration
+      # states its arguments, so the member names none, and the generator
+      # refuses one whose call takes a capability.
+      def call_member_number(head, by_keyword, values:, calls:)
+        Model.arity(head, 2)
+        name = head.words[1]
+        call = calls[name] || head.fail!("wire call member #{name} names no declared call")
+        if call.fetch(:arguments).any? { |argument| argument[:object] }
+          head.fail!("wire call member #{name} takes a capability; declare it as a value")
+        end
+        by_keyword['arg']&.first&.fail!("wire call member #{name} has no arg lines; its call declares its arguments")
+        head.fail!("call #{name}'s number is outside the wire's type") if call.fetch(:number) > values.base.maximum
+        call.fetch(:number)
+      end
+
+      def only_line(by_keyword, keyword, name, head)
+        found = by_keyword.fetch(keyword, [])
+        head.fail!("wire member #{name} needs exactly one #{keyword} line") unless found.size == 1
+        found.first.tap { |line| Model.arity(line, 2) }
+      end
+
+      # arg FIELD cap ALTERNATIVE [or ALTERNATIVE]...: the field's place in
+      # the request is the argument's location.
+      def wire_argument(line, request, objects:, rights:)
+        _, field, form, *words = line.words
+        line.fail!('wire argument is arg FIELD cap ALTERNATIVE [or ALTERNATIVE]...') unless form == 'cap'
+        path = field_path("root.#{field}", root: request, tables: {}, line: line)
+        line.fail!("wire argument #{field} names an array, not one cap field") if path.field.array?
+        line.fail!("wire argument #{field} is not a cap field") unless path.type.name == 'cap'
+        capability, rest = parse_capability(words, line, objects: objects, rights: rights)
+        line.fail!("a wire argument ends with its capability, but #{rest.join(' ')} follows") unless rest.empty?
+        WireArgument.new(field: field, offset: path.offset, capability: capability)
       end
 
       # A UTCB parameter starts at message word INDEX of the declared UTCB
@@ -489,12 +643,14 @@ module Erx
 
       # An aggregate is decoded leaf by leaf from a kernel copy of its words,
       # so every leaf is an integer or fixed bytes inside a wire layout.
+      # A fixed wire layout's size is its word count: no tail or sequence
+      # follows its fields, so every byte it holds is a field's.
+      def fixed_wire_layout?(type) = type.is_a?(Layout) && type.storage == 'wire_le' && !type.tail && !type.sequence
+
       def validate_utcb_type(type, line)
         case type
         when Layout
-          unless type.storage == 'wire_le' && !type.tail && !type.sequence
-            line.fail!('UTCB aggregate must be a fixed wire layout without a tail or sequence')
-          end
+          line.fail!('UTCB aggregate must be a fixed wire layout without a tail or sequence') unless fixed_wire_layout?(type)
           type.fields.each do |field|
             line.fail!('UTCB aggregate field cannot be atomic or role-masked') if field.atomic || !field.input_masks.empty?
             validate_utcb_type(field.type, line)

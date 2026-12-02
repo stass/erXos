@@ -418,6 +418,146 @@ class AbiSchemaTest < Minitest::Test
     assert_equal 'boxed', returned.fetch(:results).first.fetch(:type).name
   end
 
+  # Two more capability types, a request whose capabilities sit at the top
+  # and in a nested layout, and two calls: one without a capability, one
+  # with.
+  WIRE_CONTEXT = CALL_CONTEXT + <<~ABI
+    right start 1 "start a thread"
+    type thread 2
+      rights stop,start
+      pass none
+    type group 3
+      rights stop
+      pass none
+    layout held_space wire_le 8 8
+      field budget cap 0
+    layout spawn_request wire_le 8 24
+      field target cap 0
+      field space held_space 8
+      field flags u64 16
+    layout log_request wire_le 8 8
+      field length u64 0
+    call debug_log 5
+      waits no
+      executor allow
+      effects reads
+      charges none
+      bound records 1
+      arg length u64 register 0
+    call stop_space 7
+      waits no
+      executor allow
+      effects changes
+      charges none
+      bound records 1
+      arg space cap space stop register 0
+  ABI
+
+  SPAWN_LINES = ['request spawn_request', 'caller any', 'arg target cap thread start or group stop or null',
+                 'arg space.budget cap space stop'].freeze
+  DEBUG_LOG_MEMBER = "  call debug_log\n    request log_request\n    caller root\n"
+
+  def wire_schema(spawn_lines = SPAWN_LINES, extra: DEBUG_LOG_MEMBER)
+    spawn = (['  value spawn 2'] + spawn_lines.map { |line| "    #{line}" }).join("\n")
+    schema("#{WIRE_CONTEXT}wire fiasco_call u32\n#{spawn}\n#{extra}", architecture: architecture)
+  end
+
+  def assert_wire_refused(pattern, spawn_lines = SPAWN_LINES, extra: DEBUG_LOG_MEMBER)
+    error = assert_raises(Erx::ABI::SchemaError) { wire_schema(spawn_lines, extra: extra) }
+    assert_match(pattern, error.message)
+  end
+
+  def with_target(form)
+    SPAWN_LINES.map { |line| line.sub(/\Aarg target .*/, "arg target cap #{form}") }
+  end
+
+  # A wire's value member states each capability field's alternatives; a
+  # call member takes its number from its call, and only a value makes a
+  # constant, as an enum's value does.
+  def test_a_wire_admits_each_capability_field_in_the_call_form
+    model = wire_schema
+    wire = model.wires.fetch('fiasco_call')
+    assert_equal [['spawn', 2, 'any'], ['debug_log', 5, 'root']],
+                 wire.members.map { |member| [member.name, member.number, member.caller] }
+    spawn = wire.members.first
+    assert_equal 'spawn_request', spawn.request.name
+    assert_equal [['target', 0], ['space.budget', 8]], spawn.arguments.map { |argument| [argument.field, argument.offset] }
+    target = spawn.arguments.first.capability
+    assert_equal [['thread', 2], ['group', 1]], target.alternatives.map { |alternative| [alternative.object, alternative.rights] }
+    assert target.null
+    refute spawn.arguments.last.capability.null
+    assert_equal 2, model.constants.fetch('fiasco_call_spawn').value
+    refute model.constants.key?('fiasco_call_debug_log')
+    any = wire_schema(with_target('any stop or null')).wires.fetch('fiasco_call').members.first
+    assert_equal ['any'], any.arguments.first.capability.alternatives.map(&:object)
+  end
+
+  def test_capability_alternatives_name_each_type_once_and_null_last
+    assert_wire_refused(/capability alternative repeated/, with_target('thread start or thread stop'))
+    assert_wire_refused(/null must be the last/, with_target('null or thread start'))
+    assert_wire_refused(/null must be the last/, with_target('thread start or null or null'))
+    assert_wire_refused(/any admits every type and stands with no other/, with_target('any stop or thread start'))
+    assert_wire_refused(/right is outside capability type/, with_target('group start'))
+    assert_wire_refused(/right is carried by no capability type/, with_target('any map'))
+    assert_wire_refused(/a type or any before null/, with_target('null'))
+    keyword = assert_raises(Erx::ABI::SchemaError) { schema("right stop 0 \"stop\"\ntype any 9\n  rights stop\n  pass none\n") }
+    assert_match(/any is a capability keyword, not a type name/, keyword.message)
+  end
+
+  # The kernel's admission plan holds one type per argument.
+  def test_a_call_argument_takes_one_capability_type
+    refused = /kernel call's capability parameter takes one object type/
+    assert_call_refused('  arg s cap space stop or thread stop register 0', refused, context: WIRE_CONTEXT)
+    assert_call_refused('  arg s cap any stop register 0', refused, context: WIRE_CONTEXT)
+    assert_call_refused('  arg s cap space stop or null register 0', refused, context: WIRE_CONTEXT)
+    assert_equal 'space', call_model('  arg s cap space stop register 0').fetch(:arguments).first.fetch(:object)
+  end
+
+  def test_a_wire_member_needs_its_request_and_caller
+    assert_wire_refused(/spawn needs exactly one request line/, SPAWN_LINES.drop(1))
+    assert_wire_refused(/spawn needs exactly one caller line/, SPAWN_LINES - ['caller any'])
+    assert_wire_refused(/spawn needs exactly one caller line/, SPAWN_LINES + ['caller root'])
+    assert_wire_refused(/caller is root or any/, SPAWN_LINES.map { |line| line.sub('caller any', 'caller kernel') })
+    assert_wire_refused(/request erx_utcb is not a fixed wire_le layout/, SPAWN_LINES,
+                        extra: "  call debug_log\n    request erx_utcb\n    caller root\n")
+  end
+
+  def test_a_call_member_names_a_call_without_capabilities
+    assert_wire_refused(/call member stop_space takes a capability/, SPAWN_LINES,
+                        extra: "  call stop_space\n    request log_request\n    caller any\n")
+    assert_wire_refused(/call member debug_log has no arg lines/, SPAWN_LINES,
+                        extra: "#{DEBUG_LOG_MEMBER}    arg length cap space stop\n")
+    assert_wire_refused(/names no declared call/, SPAWN_LINES,
+                        extra: "  call absent\n    request log_request\n    caller any\n")
+  end
+
+  def test_every_capability_field_of_a_request_has_one_argument
+    assert_wire_refused(/field space.budget holds a capability that no arg names/, SPAWN_LINES[0..2])
+    assert_wire_refused(/field target holds a capability that no arg names/, SPAWN_LINES - [SPAWN_LINES[2]])
+    assert_wire_refused(/flags is not a cap field/, SPAWN_LINES + ['arg flags cap space stop'])
+    assert_wire_refused(/undefined field/, SPAWN_LINES + ['arg missing cap space stop'])
+    assert_wire_refused(/two arguments for field target/, SPAWN_LINES + ['arg target cap group stop'])
+    assert_wire_refused(/ends with its capability, but exists follows/, with_target('thread start exists'))
+    reordered = wire_schema(SPAWN_LINES.values_at(0, 1, 3, 2)).wires.fetch('fiasco_call').members.first
+    assert_equal %w[target space.budget], reordered.arguments.map(&:field)
+  end
+
+  # A request's word count is its layout's size, and a capability in a
+  # tail or an array has no one field an argument could name, so each
+  # is refused rather than left unadmitted.
+  def test_a_request_is_a_fixed_layout_whose_capabilities_are_fields
+    tailed = "layout tail_request wire_le 8 8\n  field count u32 0\n  padding 4 4\n  tail items cap count 4\n"
+    arrayed = "layout array_request wire_le 8 16\n  field slots cap 0 count 2\n"
+    wire = ->(layout) { "wire fiasco_call u32\n  value t 9\n    request #{layout}\n    caller any\n" }
+    [[tailed + wire.call('tail_request'), /tail_request is not a fixed wire_le layout without a tail/],
+     [arrayed + wire.call('array_request'), /capabilities in the array slots\[\], which no arg can name/],
+     ["wire fiasco_call i32\n  value t -1\n    request log_request\n    caller any\n", /numbers need an unsigned type/],
+     ["wire fiasco_call u32\n#{DEBUG_LOG_MEMBER}", /a wire declares at least one value member/]].each do |text, pattern|
+      error = assert_raises(Erx::ABI::SchemaError) { schema(WIRE_CONTEXT + text, architecture: architecture) }
+      assert_match(pattern, error.message)
+    end
+  end
+
   # A root capability names its slot and the creation kind that fixes its
   # type and rights; it states no rights of its own.
   def test_root_capabilities_take_their_type_and_rights_from_a_kind
