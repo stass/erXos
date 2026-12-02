@@ -537,6 +537,12 @@ design does not have, to be deleted so no side-by-side table can show it under s
 
 ## Bugs by subsystem
 
+* [Medium] host tests, `test/fixtures/erlang_build.rb` and each `test/host/*_test.rb` that lists its
+  test modules (`TESTS`): the list is kept by hand, so a test module that starts calling another test
+  module fails only when the case runs, with `undef` (`erx_f2fs_volume_test.rb` lacked
+  `erx_f2fs_workload.erl`, which `erx_f2fs_volume_tests:oracle_compare_reads_every_record_test/0`
+  calls). `ErlangBuild.compile` should refuse a test build whose modules call a module it does not
+  compile (an xref undefined-function pass over the work directory), or derive the list from those calls.
 * [Medium] nested deadlines in host tests, `test/host/*_test.rb`, `test/integration/*_test.rb` and
   `tools/lib/erx` (`fat_second_opinion.rb`, `memdraw_build.rb`): about 200 files run a command as
   `Open3.capture2e('gtimeout', ...)` directly rather than through `ErlangBuild.capture_eunit`. gtimeout

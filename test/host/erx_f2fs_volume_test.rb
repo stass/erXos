@@ -24,7 +24,7 @@ class ErxF2fsVolumeTest < Minitest::Test
   VOLUME_TESTS = 'test/erlang/erx_f2fs_volume_tests.erl'
   TESTS = [*%w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
                test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
-               test/erlang/erx_f2fs_listing.erl], VOLUME_TESTS].freeze
+               test/erlang/erx_f2fs_listing.erl test/erlang/erx_f2fs_workload.erl], VOLUME_TESTS].freeze
   CORPUS = File.join(ROOT, 'build/third_party')
   LOCK = File.join(ROOT, 'deps.lock')
 
