@@ -1057,7 +1057,9 @@ The design adds a system-call fuzz campaign, which
 invokes every slot of a task's table with random arguments from many
 threads at once and watches the kernel, from a task under a stand-in
 root beside a neighbour task that must keep its answers, and checks
-that pages of the root's and the neighbour's own were left unchanged. On 0.2 it runs for half an hour in each of
+that pages of the root's and the neighbour's own were left unchanged, and so were the
+words past the message registers of the root thread that every fuzz
+message reaches. On 0.2 it runs for half an hour in each of
 three QEMU cells at the milestone gate; the first release build runs
 it for a day under HVF and four hours under TCG. The campaign is designed and not built.
 

@@ -7,7 +7,8 @@ require_relative '../../tools/lib/erx/native_syscall_fuzz'
 
 # The campaign runner's reader of the stand-in root's lines (tools/lib/erx/native_syscall_fuzz.rb)
 # and its judgement: a clean run with each task's calls per thread, a neighbour that stopped
-# answering, memory outside the domain that changed, a thread that made no call, an
+# answering, memory outside the domain that changed in a round or, in the root's service
+# thread's UTCB, in a task, a thread that made no call, an
 # operation no input reached, and lines out of the guest's grammar or order, each refused
 # or judged by name.
 class NativeSyscallFuzzTest < Minitest::Test
@@ -18,12 +19,14 @@ class NativeSyscallFuzzTest < Minitest::Test
   OPS = { 'any' => 2, 'irq' => 5, 'semaphore' => 2, 'gate' => 2, 'empty' => 2, 'wait' => 4, 'self' => 11 }.freeze
 
   # Two tasks a round: thread 0 makes 10 calls in each, thread 1 7, or none when idle; a
-  # replay's threads start again from 0 each round.
-  def tasks(round, idle: false, replay: false)
+  # replay's threads start again from 0 each round; utcb maps a task's number to what the
+  # root found of its service thread's UTCB.
+  def tasks(round, idle: false, replay: false, utcb: {})
     [[round * 2 - 1, 'stop'], [round * 2, 'fault']].map do |number, ended|
       made = replay ? 1 - number % 2 : number - 1
       ["erx: sysfuzz: task #{number} starts #{made * 10} #{idle ? 0 : made * 7}\r\n",
-       "erx: sysfuzz: task #{number} ended #{ended} calls #{made * 10}+10 #{idle ? '0+0' : "#{made * 7}+7"}\r\n"].join
+       "erx: sysfuzz: task #{number} ended #{ended} calls #{made * 10}+10 #{idle ? '0+0' : "#{made * 7}+7"} " \
+       "utcb #{utcb.fetch(number, 'ok')}\r\n"].join
     end
   end
 
@@ -31,15 +34,15 @@ class NativeSyscallFuzzTest < Minitest::Test
     "erx: sysfuzz: round #{number} neighbour #{neighbour} memory #{memory}\r\n"
   end
 
-  def serial(rounds: 2, zero: nil, neighbour: {}, memory: {}, idle: false, replay: false,
+  def serial(rounds: 2, zero: nil, neighbour: {}, memory: {}, idle: false, replay: false, utcb: {},
              tail: "erx: sysfuzz: verdict complete\r\nerx: sysfuzz: done\r\n")
     reach = OPS.flat_map do |surface, ops|
       (0...ops).map { |op| "erx: sysfuzz: reach #{surface} #{op} #{[surface, op] == zero ? 0 : op + 1}\r\n" }
     end
     ["boot lines\r\n", "erx: sysfuzz: seed #{format('%016x', SEED)} rounds #{rounds} threads #{THREADS}#{' replay' if replay}\r\n",
      *(1..rounds).flat_map do |number|
-       [*tasks(number, idle: idle, replay: replay), round(number, neighbour: neighbour.fetch(number, 'ok 0'),
-                                             memory: memory.fetch(number, 'root ok neighbour ok'))]
+       [*tasks(number, idle: idle, replay: replay, utcb: utcb), round(number, neighbour: neighbour.fetch(number, 'ok 0'),
+                                                                     memory: memory.fetch(number, 'root ok neighbour ok'))]
      end,
      "#3 1.5 info space 7: a fuzz task's log record\r\n", *reach, tail].join
   end
@@ -76,6 +79,28 @@ class NativeSyscallFuzzTest < Minitest::Test
 
     assert_equal ['round 1: memory outside the domain changed in the root; tasks 1 to 2',
                   'round 2: memory outside the domain changed in the neighbour; tasks 3 to 4'], outcome.findings
+  end
+
+  # The seeded kernel's finding (the send item bound removed): zeros past the service
+  # thread's message registers, named by the task whose calls wrote them, whose record
+  # holds that task's calls alone.
+  def test_a_changed_utcb_is_a_finding_of_its_task_alone
+    outcome = judge(serial(utcb: { 3 => 'CHANGED' }))
+
+    assert_equal ["round 2: memory outside the domain changed in the root's service thread's UTCB; tasks 3 to 3"],
+                 outcome.findings
+    assert_equal [[[20, 10]], [[14, 7]]], outcome.records.fetch(0).calls
+  end
+
+  # A task after the last round line, as when the kernel stops mid-round, is named with
+  # the round it ran in.
+  def test_a_changed_utcb_after_the_last_round_line_is_a_finding
+    task = "erx: sysfuzz: task 3 starts 20 14\r\nerx: sysfuzz: task 3 ended stop calls 20+10 14+7 utcb CHANGED\r\n"
+    text = serial(rounds: 1, tail: '').sub(/^erx: sysfuzz: reach .*/m) { task }
+    outcome = judge(text, rounds: 2, ended: 'QEMU checkpoint timed out: sysfuzz-round-2')
+
+    assert_includes outcome.findings,
+                    "round 2: memory outside the domain changed in the root's service thread's UTCB; tasks 3 to 3"
   end
 
   def test_a_thread_that_made_no_call_fails_the_run
@@ -120,8 +145,8 @@ class NativeSyscallFuzzTest < Minitest::Test
     'a task that starts a thread past its last call' => ->(text) { text.sub('task 2 starts 10 7', 'task 2 starts 10 8') },
     'a round while a task runs' => ->(text) { text.sub(/erx: sysfuzz: task 2 ended [^\n]*\n/n, '') },
     'a starts line of a thread too few' => ->(text) { text.sub('task 2 starts 10 7', 'task 2 starts 10') },
-    'a task with a thread too few' => ->(text) { text.sub('calls 10+10 7+7', 'calls 10+10') },
-    'a task with a thread too many' => ->(text) { text.sub('calls 10+10 7+7', 'calls 10+10 7+7 0+0') },
+    'a task with a thread too few' => ->(text) { text.sub('calls 10+10 7+7 ', 'calls 10+10 ') },
+    'a task with a thread too many' => ->(text) { text.sub('calls 10+10 7+7 ', 'calls 10+10 7+7 0+0 ') },
     'a gap in a thread\'s calls' => ->(text) { text.sub('calls 10+10 7+7', 'calls 11+10 7+7') },
     'a refused task with calls' => ->(text) { text.sub('task 2 ended fault', 'task 2 ended refused') },
     'an answering neighbour of unknown memory' => ->(text) { text.sub('round 1 neighbour ok 0 memory root ok neighbour ok', 'round 1 neighbour ok 0 memory root ok neighbour unknown') },
@@ -129,6 +154,8 @@ class NativeSyscallFuzzTest < Minitest::Test
     'a task after the reach lines' => ->(text) { text.sub('erx: sysfuzz: verdict', "erx: sysfuzz: task 5 starts 40 28\r\nerx: sysfuzz: verdict") },
     'threads past two digits' => ->(text) { text.sub('threads 2', 'threads 100') },
     'no threads' => ->(text) { text.sub('threads 2', 'threads 0') },
+    'a task of no utcb' => ->(text) { text.sub('calls 10+10 7+7 utcb ok', 'calls 10+10 7+7') },
+    'a task of unknown utcb' => ->(text) { text.sub('7+7 utcb ok', '7+7 utcb unknown') },
     'a round of no memory' => ->(text) { text.sub(' memory root ok neighbour ok', '') },
     'a count past 64 bits' => ->(text) { text.sub('reach irq 0 1', 'reach irq 0 18446744073709551616') },
     'a call past 64 bits' => ->(text) { text.sub('calls 0+10', 'calls 18446744073709551616+10') },

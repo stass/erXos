@@ -172,11 +172,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   object space with random operations, words and typed items from many threads, checking that the root and a
   neighbour still answer and no outside memory changed; its seeded failure is the bound removed from
   `L4_snd_item_iter::next` ([design-fiasco.md](design-fiasco.md#verification)). Its generator,
-  `test/guest/syscall_fuzz/gen.c`, its guest on the release kernel with many threads, the outside-memory
-  check, finding records with their replay and minimizer (`tools/lib/erx/native_syscall_fuzz.rb`), and the
-  seeded kernel (`ERX_TEST_SND_ITEM_BOUND`) with its case in `native_seeds_test.rb` are built; the campaign
-  reaches the seed but does not find it until the oracle sees zeros written over zeros in the receiving
-  root thread's UTCB. A committed corpus of findings that every run replays first, and the gate wiring,
+  `test/guest/syscall_fuzz/gen.c`, its guest on the release kernel with many threads, its outside-memory
+  checks (canary pages in the root and the neighbour, and the root's service thread's UTCB past its message
+  registers, which every fuzz task's gate reaches), finding records with their replay and minimizer
+  (`tools/lib/erx/native_syscall_fuzz.rb`), and the seeded kernel (`ERX_TEST_SND_ITEM_BOUND`) with its
+  case in `native_seeds_test.rb`, which the campaign finds as the UTCB check of the task whose void items
+  ran past the bound, are built. The UTCB check leaves the buffer descriptor, the first two buffer
+  registers and the thread control registers unwatched, since the kernel's own IPC or the thread's
+  libraries write them. A committed corpus of findings that every run replays first, and the gate wiring,
   are not built.
 * [Medium] 0.2 on Fiasco, the system-call fuzz campaign and the assembler: the campaign's baselines, coverage
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
@@ -639,6 +642,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `_uart->startup(reg)` dereferences it: a data abort at address 0 before the kernel banner, with
   no diagnostic. Returning false for a null `_uart`, so the kernel runs without a console, with a
   boot test that hands the kernel an unknown compatible, would fix it.
+* [Low] Fiasco kernel, `L4_snd_item_iter::next` in `fiasco/kernel/src/kern/l4_buf_iter.cpp`: a void
+  send item is taken without its second word inside the message registers, so a tag of 62 words and
+  one item, whose words and items pass the 63 registers by one, is delivered without an error, against
+  the two-word item layout (`fiasco/kernel/src/abi/l4_msg_item.cpp`). Found by source reading
+  only; nothing is read or written out of bounds, but the receiver gets a tag no sender could build
+  within the registers. A probe guest sending that tag, and one with a non-void item in the same place
+  (which the iterator refuses), would settle whether to require the second word for every item.
 * [Low] Fiasco bootstrap, `fiasco/kernel/src/kern/arm/64/bootstrap-arm-64.cpp` and
   `kern/arm/bootstrap.cpp`: the AArch64 `bootstrap` must read no relocated word before `relocate()`
   has run. `_start` takes its link address from the absolute symbol `_start_link_addr`, not from its

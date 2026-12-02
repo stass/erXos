@@ -46,7 +46,10 @@ enum {
 	SYSFUZZ_NEIGHBOUR_NO_CANARY,
 };
 
-/* The canary's index-th word under key: splitmix64's output, so no two words repeat a pattern. */
+/*
+ * The canary's index-th word under key: splitmix64's output, so the words look unrelated,
+ * with its low bit set, so none is zero and a zero written over one shows.
+ */
 static inline uint64_t
 sysfuzz_canary_word(uint64_t key, uint64_t index)
 {
@@ -54,7 +57,7 @@ sysfuzz_canary_word(uint64_t key, uint64_t index)
 
 	word = (word ^ (word >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
 	word = (word ^ (word >> 27)) * UINT64_C(0x94d049bb133111eb);
-	return (word ^ (word >> 31));
+	return ((word ^ (word >> 31)) | 1);
 }
 
 /* Fills the canary of words under key. */

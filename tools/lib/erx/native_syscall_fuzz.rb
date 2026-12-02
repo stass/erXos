@@ -18,11 +18,12 @@ module Erx
   # The system-call fuzz campaign on QEMU (docs/design-fiasco.md, "The system-call fuzz
   # campaign"): test/guest/syscall_fuzz's stand-in root, on a release build of the kernel,
   # runs rounds of fuzz tasks, each with many threads at once, beside a neighbour task. It
-  # prints one line a task, with each thread's calls, and one a round, with whether the
-  # neighbour still answered and whether memory outside the fuzz task changed, then each
-  # operation's reach. A run's outcome holds its findings, which are the kernel's (a stop's
-  # crash frame, a missed round line, the neighbour no longer answered, memory outside the
-  # domain changed), apart from its failures, which are the campaign's own (an operation
+  # prints one line a task, with each thread's calls and whether the root's service
+  # thread's UTCB past its message registers changed while it ran, and one a round, with
+  # whether the neighbour still answered and whether memory outside the fuzz task changed,
+  # then each operation's reach. A run's outcome holds its findings, which are the kernel's
+  # (a stop's crash frame, a missed round line, the neighbour no longer answered, memory
+  # outside the domain changed), apart from its failures, which are the campaign's own (an operation
   # no input reached, a thread that made no call, a line that is not the guest's grammar),
   # each with the run's seed, which with a thread and an index regenerates every call
   # (test/guest/syscall_fuzz/gen.c).
@@ -51,8 +52,10 @@ module Erx
     # each thread's calls as [first, count]: the thread's calls first to first + count - 1
     # were made, the last perhaps still in flight. A call's number is its place in the
     # thread's list (test/guest/syscall_fuzz/share.h), its index in a fuzz run; a running
-    # task's count is unknown and given as UNENDED_CALLS.
-    Task = Data.define(:number, :ended, :calls)
+    # task's count is unknown and given as UNENDED_CALLS. utcb is :ok, or :changed when the
+    # root found its service thread's UTCB past the message registers changed after the
+    # task (test/guest/syscall_fuzz/guest.c), and nil while the task runs.
+    Task = Data.define(:number, :ended, :calls, :utcb)
     UNENDED_CALLS = 1_000_000
     # One round: its tasks; neighbour is :ok, or what the root said of it: 'timeout',
     # 'negative' or the status it ended with; root_memory and neighbour_memory are :ok,
@@ -84,7 +87,7 @@ module Erx
     LINE = /\Aerx: sysfuzz: (?<body>.*?)\r?\z/n
     SEED_LINE = /\Aseed (?<seed>[0-9a-f]{16}) rounds (?<rounds>[1-9][0-9]{0,6}) threads (?<threads>[1-9][0-9]?)(?<replay> replay)?\z/n
     STARTS_LINE = /\Atask (?<number>#{NUMBER}) starts (?<firsts>#{NUMBER}(?: #{NUMBER}){0,98})\z/n
-    TASK_LINE = /\Atask (?<number>#{NUMBER}) ended (?<ended>fault|exit|stop|refused) calls (?<calls>#{NUMBER}\+#{NUMBER}(?: #{NUMBER}\+#{NUMBER}){0,98})\z/n
+    TASK_LINE = /\Atask (?<number>#{NUMBER}) ended (?<ended>fault|exit|stop|refused) calls (?<calls>#{NUMBER}\+#{NUMBER}(?: #{NUMBER}\+#{NUMBER}){0,98}) utcb (?<utcb>ok|CHANGED)\z/n
     ROUND_LINE = /\Around (?<number>#{NUMBER}) neighbour (?:ok 0|FAILED (?<why>timeout|negative|[1-9][0-9]{0,18})) memory root (?<root>ok|CHANGED) neighbour (?<other>ok|CHANGED|unknown)\z/n
     MEMORY = { 'ok' => :ok, 'CHANGED' => :changed, 'unknown' => :unknown }.freeze
     REACH_LINE = /\Areach (?<surface>[a-z]{1,16}) (?<op>[0-9]{1,2}) (?<count>#{NUMBER})\z/n
@@ -203,7 +206,7 @@ module Erx
       firsts.each_with_index do |first, thread|
         raise ReportError, "task #{number} starts thread #{thread} at #{first}, not #{report.nexts[thread]}" unless first == report.nexts[thread]
       end
-      task = Task.new(number: number, ended: :running, calls: firsts.map { |first| [first, UNENDED_CALLS].freeze }.freeze)
+      task = Task.new(number: number, ended: :running, calls: firsts.map { |first| [first, UNENDED_CALLS].freeze }.freeze, utcb: nil)
       report.with(tasks: [*report.tasks, task].freeze, task_count: number)
     end
 
@@ -222,7 +225,7 @@ module Erx
       ended = match[:ended].to_sym
       raise ReportError, "task #{number} was refused but made calls" if ended == :refused && calls.any? { |_first, count| count.positive? }
 
-      task = Task.new(number: number, ended: ended, calls: calls.freeze)
+      task = Task.new(number: number, ended: ended, calls: calls.freeze, utcb: MEMORY.fetch(match[:utcb]))
       report.with(tasks: [*report.tasks[0...-1], task].freeze, nexts: calls.map(&:sum).freeze)
     end
 
@@ -285,7 +288,8 @@ module Erx
 
       # A run the root stopped itself ends early by its own choice, which is the campaign's failure.
       # Each finding with its tasks and the short kind its record keeps, which a replay's finding matches.
-      found = report.rounds.flat_map { |round| round_findings(round).map { |text| [text, round.tasks, text] } }
+      found = report.rounds.flat_map { |round| [*task_findings(round.tasks, round.number), *round_findings(round).map { |text| [text, round.tasks, text] }] }
+      found += task_findings(report.tasks, report.rounds.size + 1)
       found += [[stop, 'kernel stop'], [hang, 'hang or end']].select(&:first).map do |text, kind|
         named = tasks_named(report.tasks)
         ["#{text}; #{named}", report.tasks, "#{kind}; #{named}"]
@@ -298,6 +302,15 @@ module Erx
     end
 
     def tasks_named(tasks) = tasks.empty? ? 'no tasks' : "tasks #{tasks.first.number} to #{tasks.last.number}"
+
+    # The tasks of round after which the root found its service thread's UTCB changed, each
+    # a finding of its own task alone, whose record holds just that task's calls.
+    def task_findings(tasks, round)
+      tasks.select { |task| task.utcb == :changed }.map do |task|
+        text = "round #{round}: memory outside the domain changed in the root's service thread's UTCB; #{tasks_named([task])}"
+        [text, [task], text]
+      end
+    end
 
     # A round's findings, each with the round's tasks, whose lines name each thread's calls.
     def round_findings(round)

@@ -154,12 +154,15 @@ class NativeSeedsTest < Minitest::Test
   # row): a release test kernel with the bound removed from L4_snd_item_iter::next. The
   # campaign must reach the defect, which the kernel's line at its first write past a
   # receiver's message registers shows, so the case cannot pass without it, and must then
-  # report a finding of the kernel's and no failure of its own.
+  # name a task whose void items the kernel wrote, as zeros, past the root's service
+  # thread's message registers, which only the root's UTCB canary sees, and report no
+  # failure of its own.
   def test_the_fuzz_campaign_finds_the_send_item_bound_removed
     outcome = Erx::NativeSyscallFuzz::Run.new(root: ROOT, seeded: true).call(accel: 'hvf', seconds: FUZZ_SECONDS, build: true)
     assert_includes File.binread(outcome.serial), Erx::NativeSyscallFuzz::KERNEL_SEED_PASSED, 'no send passed the removed bound'
     assert_empty outcome.failures, 'the campaign failed on its own'
-    refute_empty outcome.findings, "the campaign reported no finding of the kernel's: #{outcome.lines.join('; ')}"
+    changed = outcome.findings.grep(/\Around \d+: memory outside the domain changed in the root's service thread's UTCB; tasks /)
+    refute_empty changed, "the campaign named no task that changed the root's UTCB: #{outcome.lines.join('; ')}"
   end
 
   # Each native bench guest's seeded build (Erx::NativeBench::GUESTS), booted as the
@@ -205,7 +208,7 @@ class NativeSeedsTest < Minitest::Test
   # The system-call fuzz campaign's memory check (docs/design-fiasco.md, "The system-call fuzz
   # campaign"): a write planted in the root's canary during a round, or in the neighbour's,
   # stands for the kernel writing memory outside the fuzz task, and must be the round's
-  # finding. One test method per side: test_the_syscall_fuzz_memory_check_catches_a_write_in_the_root
+  # finding, with no task's UTCB finding beside it on the unseeded kernel. One test method per side: test_the_syscall_fuzz_memory_check_catches_a_write_in_the_root
   # and _neighbour.
   SYSFUZZ_PLANTS = {
     'root' => ['test/guest/syscall_fuzz/guest.c', "\troot_kept = sysfuzz_canary_kept(canary, key);\n",
@@ -222,6 +225,7 @@ class NativeSeedsTest < Minitest::Test
         changed = outcome.findings.grep(/\Around \d+: memory outside the domain changed in the /)
         assert_equal [1, 2], changed.map { |finding| finding[/\d+/].to_i }, outcome.lines.join("\n")
         assert(changed.all? { |finding| finding.include?("changed in the #{side};") }, outcome.lines.join("\n"))
+        assert_empty outcome.findings.grep(/service thread's UTCB/), outcome.lines.join("\n")
       end
     end
   end

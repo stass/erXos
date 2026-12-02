@@ -17,14 +17,15 @@
  * it runs until a fault or an exit of its own, or until its deadline, when the root
  * stops it, and in the next one each thread carries on after the call it had in flight.
  * Then the neighbour's status says whether the root's service still answered it and
- * whether its canary was kept, and the root checks its own. Every task prints one line,
- * with each thread's calls, every round one, and the run ends with each operation's
- * reach and the verdict.
+ * whether its canary was kept, and the root checks its own. After each task the root
+ * also checks its service thread's UTCB past the message registers (utcb_canary_kept).
+ * Every task prints one line, with each thread's calls and that check, every round one,
+ * and the run ends with each operation's reach and the verdict.
  *
  * Lines (tools/lib/erx/native_syscall_fuzz.rb reads them):
  *	erx: sysfuzz: seed S rounds R threads T [replay]
  *	erx: sysfuzz: task K starts FIRST ... (one number a thread, before the task is made)
- *	erx: sysfuzz: task K ended fault|exit|stop|refused calls FIRST+COUNT ... (one pair a thread)
+ *	erx: sysfuzz: task K ended fault|exit|stop|refused calls FIRST+COUNT ... (one pair a thread) utcb ok|CHANGED
  * FIRST and COUNT number calls in the thread's list, from 0 (share.h).
  *	erx: sysfuzz: round N neighbour ok 0|FAILED STATUS memory root ok|CHANGED neighbour ok|CHANGED|unknown
  *	erx: sysfuzz: reach SURFACE OP COUNT
@@ -35,6 +36,8 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+
+#include <l4/sys/utcb.h>
 
 #include "erx/abi.h"
 #include "erx/core/boot_args.h"
@@ -58,6 +61,31 @@
 #define SEED_DIGITS	16u
 #define ROUNDS_MAX	UINT64_C(1000000)
 
+/*
+ * The root's UTCB canary. Every fuzz task's gate is bound to the root's service thread
+ * (service_task.c, task_objects_make), so a message whose items the kernel lets run past
+ * the sender's message registers is written, in the service thread's UTCB, past its own:
+ * over the buffer descriptor, the buffer registers and the thread control registers, and
+ * on into the next slot of the root's kernel-given UTCB area. A tag counts words and
+ * items in six bits each, and each item takes two words, so such a write ends at word
+ * TAG_COUNT_MAX + 2 * (TAG_COUNT_MAX - 1): the next slot's word UTCB_NEXT_WORDS - 1. The
+ * root fills the words of that span nothing else writes, the buffer registers from
+ * UTCB_BR_FIRST (the kernel's page fault IPC rewrites the descriptor and those before it)
+ * and the next slot's first UTCB_NEXT_WORDS, with the canary's words, and checks them
+ * after each task. The descriptor, the buffer registers before UTCB_BR_FIRST and the
+ * thread control registers stay unwatched. The service has the area's second slot
+ * (service.c, service_start), so the next is its third, inside the area: the watchdog
+ * thread's (watchdog_thread.c) in a root that starts one, unused in this root, which
+ * starts none and must not.
+ */
+#define TAG_COUNT_MAX		63u
+#define UTCB_WORDS		(L4_UTCB_OFFSET / sizeof(uint64_t))
+#define UTCB_REACH_WORDS	(TAG_COUNT_MAX + 2u * (TAG_COUNT_MAX - 1u) + 1u)
+#define UTCB_NEXT_WORDS		(UTCB_REACH_WORDS - UTCB_WORDS)
+#define UTCB_BR_FIRST		2u
+#define UTCB_BR_WORDS		(sizeof(l4_utcb_br_u((l4_utcb_t *)0)->br) / sizeof(uint64_t))
+_Static_assert(UTCB_REACH_WORDS > UTCB_WORDS && UTCB_NEXT_WORDS < UTCB_WORDS, "a write runs into the next slot only");
+
 void erx_fiasco_root_main(void);
 
 static uint32_t program_entry;
@@ -73,6 +101,8 @@ static uint64_t page_mem;
 /* The root's canary, which nothing but the root maps. */
 static volatile uint64_t *canary;
 static erx_sysfuzz_reach_t reach;
+/* The service thread's buffer registers and the next UTCB slot, as the root watches them. */
+static volatile uint64_t *utcb_br, *utcb_next;
 static erx_msgtag_t tag;
 
 static void
@@ -248,6 +278,52 @@ pages_make(void)
 	return (true);
 }
 
+/*
+ * The service thread's UTCB is the slot after the root's first thread's, as service_start
+ * binds it, and the next slot follows it.
+ */
+static void
+utcb_canary_place(void)
+{
+	l4_utcb_t *const service = (l4_utcb_t *)((char *)l4_utcb() + L4_UTCB_OFFSET);
+
+	utcb_br = (volatile uint64_t *)l4_utcb_br_u(service)->br;
+	utcb_next = (volatile uint64_t *)(uintptr_t)((char *)service + L4_UTCB_OFFSET);
+}
+
+/*
+ * The UTCB canary's word at index (the buffer registers first, then the next slot's
+ * words) under key: the canary's words after the root canary's, with bit 3, a buffer
+ * item's map type (fiasco/kernel/src/abi/l4_msg_item.cpp), clear, so no word the root
+ * leaves in a buffer register could take a mapping should the kernel read it as one.
+ */
+static uint64_t
+utcb_canary_word(uint64_t key, uint64_t index)
+{
+	return (sysfuzz_canary_word(key, SYSFUZZ_CANARY_WORDS + index) & ~UINT64_C(8));
+}
+
+static void
+utcb_canary_fill(uint64_t key)
+{
+	for (uint64_t word = UTCB_BR_FIRST; word < UTCB_BR_WORDS; word++)
+		utcb_br[word] = utcb_canary_word(key, word);
+	for (uint64_t word = 0; word < UTCB_NEXT_WORDS; word++)
+		utcb_next[word] = utcb_canary_word(key, UTCB_BR_WORDS + word);
+}
+
+static bool
+utcb_canary_kept(uint64_t key)
+{
+	for (uint64_t word = UTCB_BR_FIRST; word < UTCB_BR_WORDS; word++)
+		if (utcb_br[word] != utcb_canary_word(key, word))
+			return (false);
+	for (uint64_t word = 0; word < UTCB_NEXT_WORDS; word++)
+		if (utcb_next[word] != utcb_canary_word(key, UTCB_BR_WORDS + word))
+			return (false);
+	return (true);
+}
+
 /* How a fuzz task ended. */
 typedef enum {
 	ENDED_FAULT,
@@ -281,10 +357,12 @@ record_wait(uint64_t label, uint64_t deadline, erx_fault_t *record)
 
 /*
  * The task's line: its number and how it ended, then each thread's calls as FIRST+COUNT,
- * from the first index the task started it at to the one *next now holds.
+ * from the first index the task started it at to the one *next now holds, then whether
+ * the UTCB canary was kept.
  */
 static void
-task_line(uint64_t label, ended_t ended, const uint64_t first[SYSFUZZ_THREADS_MAX], const uint64_t next[SYSFUZZ_THREADS_MAX])
+task_line(uint64_t label, ended_t ended, const uint64_t first[SYSFUZZ_THREADS_MAX], const uint64_t next[SYSFUZZ_THREADS_MAX],
+    bool utcb_kept)
 {
 	static const char *const endings[] = {
 		[ENDED_FAULT] = "fault", [ENDED_EXIT] = "exit", [ENDED_STOP] = "stop", [ENDED_REFUSED] = "refused",
@@ -301,7 +379,7 @@ task_line(uint64_t label, ended_t ended, const uint64_t first[SYSFUZZ_THREADS_MA
 		say("+");
 		say_number(next[thread] - first[thread]);
 	}
-	say("\n");
+	say(utcb_kept ? " utcb ok\n" : " utcb CHANGED\n");
 }
 
 /*
@@ -389,24 +467,29 @@ task_starts_line(uint64_t label, const uint64_t first[SYSFUZZ_THREADS_MAX])
  * One fuzz task, each thread from its first call at next[thread] to the task's end, with
  * a line before and one after; next[thread] is then where the thread carries on. Its counts join the run's.
  * A call in flight when the task ended is not counted: its thread may have faulted before
- * the call was made.
+ * the call was made. A UTCB canary found changed is filled again, so each task's line
+ * says what changed while that task ran.
  */
 static void
-fuzz_task(uint64_t gate, uint64_t label, uint64_t next[SYSFUZZ_THREADS_MAX], uint64_t round_end)
+fuzz_task(uint64_t gate, uint64_t label, uint64_t next[SYSFUZZ_THREADS_MAX], uint64_t round_end, uint64_t key)
 {
 	uint64_t first[SYSFUZZ_THREADS_MAX];
 	ended_t ended;
+	bool utcb_kept;
 
 	for (uint64_t thread = 0; thread < run_threads; thread++)
 		first[thread] = next[thread];
 	task_starts_line(label, first);
 	ended = fuzz_task_run(gate, label, first, round_end);
+	utcb_kept = utcb_canary_kept(key);
+	if (!utcb_kept)
+		utcb_canary_fill(key);
 	/* The page is the task's to write: every count and index from it is bounded here. */
 	for (uint32_t surface = 0; surface < ERX_SYSFUZZ_SURFACES; surface++)
 		for (uint32_t op = 0; op < ERX_SYSFUZZ_OPS_MAX; op++)
 			reach.count[surface][op] += page->reach.count[surface][op];
 	lanes_advance(first, next);
-	task_line(label, ended, first, next);
+	task_line(label, ended, first, next, utcb_kept);
 }
 
 /* Each operation's reach, over ops.h's table, and the verdict. */
@@ -481,7 +564,7 @@ calls_left(const uint64_t next[SYSFUZZ_THREADS_MAX])
 }
 
 /*
- * One round: the root's canary filled, the neighbour launched, fuzz tasks until the
+ * One round: the root's canaries filled, the neighbour launched, fuzz tasks until the
  * round's end or every list's end, then the round's line, with the neighbour's status
  * and both canaries. A fuzz run's threads carry on from round to round; a replay's make
  * their lists again from the first call each round.
@@ -503,10 +586,11 @@ round_run(uint64_t round, uint64_t gate, uint64_t next[SYSFUZZ_THREADS_MAX], uin
 		for (uint64_t thread = 0; thread < run_threads; thread++)
 			next[thread] = 0;
 	sysfuzz_canary_fill(canary, key);
+	utcb_canary_fill(key);
 	if (erx_fiasco_launch(program_entry, 0, SYSFUZZ_NEIGHBOUR, &neighbour_space) != ERX_OK)
 		stop_run("the neighbour's launch refused");
 	while (erx_fiasco_clock_ns() < round_end && calls_left(next))
-		fuzz_task(gate, ++*label, next, round_end);
+		fuzz_task(gate, ++*label, next, round_end, key);
 	joined = erx_fiasco_task_join_until(neighbour_space, round_end + NEIGHBOUR_SLACK_NS, &status) == ERX_OK;
 	if (!joined) {
 		(void)erx_space_stop(neighbour_space, STATUS_STOPPED);
@@ -548,6 +632,7 @@ erx_fiasco_root_main(void)
 		stop_run("no program");
 	if (!pages_make())
 		stop_run("the run's page or the canary refused");
+	utcb_canary_place();
 	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK)
 		stop_run("the fault gate refused");
 	say("erx: sysfuzz: seed ");
