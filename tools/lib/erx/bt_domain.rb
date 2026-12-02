@@ -448,13 +448,16 @@ module Erx
       Manifest::Edit.grow(grown, { ['limits storage', 'connections'] => STORAGE_CONNECTIONS + SUCCESSOR_STORAGE_CONNECTIONS })
     end
 
+    # bleuart's grant of ble in the Pi 4's development manifest.
+    BLEUART_BLE = 'facet bleuart_ble'
+
     # The Raspberry Pi 4's pairing card's manifest (docs/design-bluetooth.md, "On the
     # board"), from the board's development manifest's text, board, the card's: bleuart's
     # grant of ble (BLEUART_BLE) names PAIR_GATT, the bond check, beside nus, so the
     # Bluetooth domain serves it with no handler and no other domain, which the board has
-    # no room for, and nothing else changes. `tools/erx pack --bondcheck` packs it; the
-    # card the board ships and the website offers serves nus alone.
-    BLEUART_BLE = 'facet bleuart_ble'
+    # no room for, and nothing else changes. `tools/erx pack --bondcheck` packs it into a
+    # directory of its own (ProductionImage.pairing_directory); the card the board ships
+    # and the website offers serves nus alone.
     def self.pairing_card_manifest(board)
       PAIR_GATT.reduce(board) do |text, service|
         Manifest::Edit.with_parameter(text, record: BLEUART_BLE, key: 'services', value: service)

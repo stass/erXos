@@ -450,8 +450,9 @@ module Erx
     # (ProductionImage.check_medium). With --bondcheck, the development card is the
     # Raspberry Pi 4's pairing card (BtDomain.pairing_card_manifest), whose bleuart grant
     # names the bond check beside nus, for the board's pairing checklist
-    # (docs/design-bluetooth.md, "On the board"); it lies where the development card
-    # does, so `tools/erx netboot` stages it, and the next pack replaces it.
+    # (docs/design-bluetooth.md, "On the board"); it lies apart from the development card
+    # (ProductionImage.pairing_directory), so nothing that takes that card, the website's
+    # build among them, takes it, and `tools/erx netboot --bondcheck` stages it.
     def self.pack(arguments)
       pack_options(arguments) => { platform:, medium:, probe:, bondcheck:, sources:, enable:, signers:, local: }
       runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
@@ -461,9 +462,9 @@ module Erx
                         compiler: environment.fetch('ERX_CLANG'), linker: environment.fetch('ERX_LLD'))
       result = ProductionImage.pack_platform(root: ROOT, runner: runner, compiler: environment.fetch('ERX_CLANG'),
                                              linker: environment.fetch('ERX_LLD'), platform: platform, medium: medium,
-                                             apps: apps, manifest_source: pack_manifest(platform, bondcheck: bondcheck))
+                                             apps: apps, **pairing_card(platform, bondcheck: bondcheck))
       built, written = medium ? result : [result, nil]
-      Terminal.puts("production image: #{built.single}#{' (the pairing card: bleuart serves nus and bondcheck)' if bondcheck}")
+      Terminal.puts("production image: #{built.single}#{' (the pairing card)' if bondcheck}")
       case written
       in nil
         nil
@@ -479,16 +480,19 @@ module Erx
       0
     end
 
-    # The manifest pack packs for platform: the board's own as its development machine
-    # carries it (ProductionImage::Machine#board_manifest), or with bondcheck the Pi 4's
-    # pairing card's, derived from it, which refuses a board with no bleuart grant
-    # before Fiasco builds.
-    def self.pack_manifest(platform, bondcheck:)
-      board = ProductionImage::Machine.development(platform).board_manifest(ROOT)
-      return board unless bondcheck
+    # pack_platform's arguments for the pairing card with bondcheck, none without: the Pi
+    # 4's pairing card's manifest, derived from the board's own as its development machine
+    # carries it (ProductionImage::Machine#board_manifest), and its own directory
+    # (ProductionImage.pairing_directory). Any other board is refused before Fiasco builds.
+    def self.pairing_card(platform, bondcheck:)
+      return {} unless bondcheck
 
       require_relative 'lib/erx/bt_domain'
-      BtDomain.pairing_card_manifest(board)
+      raise Error, "pack: --bondcheck packs the Raspberry Pi 4's pairing card; #{platform.name} has none" unless
+        platform.name == BtDomain::BLEUART_PLATFORM
+
+      { manifest_source: BtDomain.pairing_card_manifest(ProductionImage::Machine.development(platform).board_manifest(ROOT)),
+        directory: ProductionImage.pairing_directory(platform) }
     end
 
     # pack's options, parsed from arguments and checked whole before anything is built.
@@ -750,8 +754,9 @@ module Erx
       0
     end
 
-    # tools/erx netboot [--tftp DIR] [--platform NAME]: stages the boot files of the board's
-    # packed card (tools/erx pack --medium --platform NAME) into DIR, the TFTP root its
+    # tools/erx netboot [--tftp DIR] [--platform NAME] [--bondcheck]: stages the boot files of
+    # the board's packed card (tools/erx pack --medium --platform NAME), or with --bondcheck
+    # its pairing card (tools/erx pack --bondcheck), into DIR, the TFTP root its
     # firmware boots from over the network (Netboot), and prints the build it staged and
     # the command line that serves DIR over TFTP (docs/design-platforms.md, "Netbooting
     # from a Mac").
@@ -771,7 +776,9 @@ module Erx
       http = nil
       key = nil
       name = Netboot::PLATFORM
+      bondcheck = false
       OptionParser.new do |flags|
+        flags.on('--bondcheck') { bondcheck = true }
         flags.on('--tftp DIR') { |value| tftp = value }
         flags.on('--http DIR') { |value| http = value }
         flags.on('--key FILE') { |value| key = value }
@@ -785,7 +792,7 @@ module Erx
       raise Error, "netboot: #{name}'s firmware boots from no boot partition, so it has no network boot root" unless
         BootPartition.boot_partition_medium?(platform)
 
-      medium = File.join(ROOT, ProductionImage.packed_directory(platform))
+      medium = File.join(ROOT, bondcheck ? ProductionImage.pairing_directory(platform) : ProductionImage.packed_directory(platform))
       return netboot_http(medium: medium, root: http || Netboot::DEFAULT_HTTP_ROOT, key: key, name: name) if key
 
       staged = Netboot.stage(medium: medium, root: tftp || Netboot::DEFAULT_ROOT)
@@ -893,7 +900,7 @@ module Erx
     end
 
     def self.help(_arguments)
-      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]')
+      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak]')
       0
     end
 

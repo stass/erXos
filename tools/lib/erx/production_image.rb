@@ -556,14 +556,20 @@ module Erx
     # whole on every pack.
     def self.packed_directory(platform) = "build/production-image/#{platform.name}"
 
+    # Where `tools/erx pack --bondcheck` leaves the Pi 4's pairing card, apart from the
+    # development card, so no step that takes packed_directory's card, the website's
+    # build among them, takes the pairing card; `tools/erx netboot --bondcheck` stages it.
+    def self.pairing_directory(platform) = "build/production-image/#{platform.name}-pairing"
+
     # Where published_apps packs a published medium's own packages, one directory per
     # platform, replaced whole on every build of it.
     PUBLISHED_APPS_DIRECTORY = 'build/published-apps'
 
     # `tools/erx pack`'s one build: Fiasco for platform (Fiasco#build_for), then the
     # production image of manifest_source, by default the board's manifest as machine
-    # carries it (Machine#board_manifest), and for `tools/erx pack --bondcheck` the Pi 4's
-    # pairing card's (BtDomain.pairing_card_manifest), on machine, Machine.development by default, into
+    # carries it (Machine#board_manifest), read only after the refusals below, and for
+    # `tools/erx pack --bondcheck` the Pi 4's pairing card's (BtDomain.pairing_card_manifest),
+    # on machine, Machine.development by default, into
     # directory, packed_directory by default, cleared first; with the packages of apps (ImageApps::Plan,
     # `tools/erx pack --app`), and with its medium when medium, a MediumKind, is given:
     # the published kind is the website's (`tools/erx pack --published`). What the
@@ -575,9 +581,10 @@ module Erx
     # model (Machine.qemu_model) into a directory of its own (Raspi4bShell::PACKED_DIRECTORY).
     def self.pack_platform(root:, runner:, compiler:, linker:, platform:, medium:, jobs: 4, apps: ImageApps.none,
                            machine: Machine.development(platform), directory: packed_directory(platform),
-                           manifest_source: machine.board_manifest(root))
+                           manifest_source: nil)
       check_medium(medium, machine: machine, apps: apps) if medium
       DoomProgram.check_fetched(root: root, runner: runner) if medium&.published?
+      manifest_source ||= machine.board_manifest(root)
       fiasco = Fiasco.new(root: root, runner: runner, compiler: compiler)
       fiasco.build_for(platform, jobs: jobs)
       cleared = clear_directory(root: root, path: File.join(root, directory))

@@ -4442,8 +4442,8 @@ installed, as the domain serves every service a `ble` row names
 ([The `ble` facet](#the-ble-facet)); `bleuart` attaches `nus` alone. On
 the pairing card a phone reaches what it reaches on the board's card,
 plus the bond check's three constants, each read only on a link
-encrypted to its level, and a pairing only inside a window `btpair`
-opens at the console. The card the board ships and the one the website
+encrypted to its level, which only a pairing inside a window `btpair`
+opens at the console gives it. The card the board ships and the one the website
 offers name `nus` alone in `bleuart`'s grant, and no shipped manifest
 serves `bondcheck`: the console over Nordic's UART service stays
 without a bond ([The console](#the-console)).

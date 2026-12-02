@@ -67,16 +67,19 @@ class ErxPackBondcheckTest < Minitest::Test
     end
   end
 
-  # What --bondcheck packs: the Pi 4's development card's manifest with bleuart's grant
-  # naming bondcheck (Erx::BtDomain.pairing_card_manifest); without it, the board's own.
-  # A board with no bleuart grant has no pairing card, and is refused before Fiasco builds.
-  def test_the_pairing_card_packs_the_derived_manifest
+  # What --bondcheck packs: the pairing card's manifest, which serves bondcheck, into a
+  # directory of its own, never the development card's, which the website's build and a
+  # plain netboot take; without it, pack_platform's defaults. Only the Pi 4 has a pairing
+  # card, and another board is refused before Fiasco builds.
+  def test_the_pairing_card_packs_its_manifest_apart_from_the_card
     pi = Erx::CLI.pack_options(%w[--bondcheck --platform raspi4b]).platform
-    board = Erx::ProductionImage::Machine.development(pi).board_manifest(Erx::ROOT)
-    assert_equal board, Erx::CLI.pack_manifest(pi, bondcheck: false)
-    assert_equal Erx::BtDomain.pairing_card_manifest(board), Erx::CLI.pack_manifest(pi, bondcheck: true)
+    assert_equal({}, Erx::CLI.pairing_card(pi, bondcheck: false))
+    card = Erx::CLI.pairing_card(pi, bondcheck: true)
+    assert_equal 'build/production-image/raspi4b-pairing', card.fetch(:directory)
+    refute_equal Erx::ProductionImage.packed_directory(pi), card.fetch(:directory)
+    assert_includes card.fetch(:manifest_source), "  parameter services \"nus\"\n  parameter services \"bondcheck\"\n"
     virt = Erx::CLI.pack_options(%w[--bondcheck --platform qemu-virt]).platform
-    error = assert_raises(Erx::Error) { Erx::CLI.pack_manifest(virt, bondcheck: true) }
-    assert_equal 'the manifest has no facet bleuart_ble record', error.message
+    error = assert_raises(Erx::Error) { Erx::CLI.pairing_card(virt, bondcheck: true) }
+    assert_equal "pack: --bondcheck packs the Raspberry Pi 4's pairing card; qemu-virt has none", error.message
   end
 end

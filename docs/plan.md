@@ -1725,7 +1725,7 @@ follows in [the first release build](#the-first-release-build-on-fiasco).
 Pi 4 to the console, the kiosk and SSH. A USB keyboard types into the
 kiosk, a USB stick's FAT32 volume is read and written through a drive
 at `/media`, and a phone finds the machine over Bluetooth Low Energy
-and talks to it over its serial line, which is open, with no pairing;
+and talks to it over its serial line, which is open and needs no pairing;
 pairing and bonding are shown on the Pi 4's pairing card, the board's
 test image that serves the bond check
 ([design-bluetooth.md](design-bluetooth.md#on-the-board)). `/data`
@@ -3275,12 +3275,11 @@ points of the shared mappings meet the named application corpus.
 **Place.** In Phase 1b, below the first two apps (Track A, "What comes
 first"): parts (a) to (c) run beside every other item, since 1b-A is in
 place and QEMU `virt` runs the Bluetooth domain, and part (d) runs beside
-1b-I's board work. No
-milestone depends on the track. 0.2 takes its demo path: parts (a) to
+1b-I's board work. 0.2 takes its demo path: parts (a) to
 (c), and (d) as far as the board's checklist reaches, with pairing and
 bonding shown on the Pi 4's pairing card, a test image whose `bleuart`
 grant names the bond check `bondcheck` beside `nus`, while the card the
-board ships keeps `bleuart`'s serial line open, with no pairing
+board ships keeps `bleuart`'s serial line open, needing no pairing
 ([design-bluetooth.md](design-bluetooth.md#on-the-board)). What the
 demo does not need follows 0.2: an installed app's `ble` grant, which
 waits for [track A](#track-a-apps)'s part 3, installing at run time,
@@ -3299,8 +3298,8 @@ authenticated link.
 **Demo.** On the Raspberry Pi 4, a phone's scanner shows the machine's
 name; a GATT browser on the phone lists the declared table, writes a
 characteristic that an Erlang handler answers, and receives its
-notifications; a terminal app for Nordic's UART service echoes through
-an app; on the board's pairing card the phone pairs by typing the
+notifications; a terminal app for Nordic's UART service gets root's
+shell through `bleuart`; on the board's pairing card the phone pairs by typing the
 passkey `btpair display` prints, the machine reboots, and the phone
 reads the bond check's `bonded` value again without pairing.
 

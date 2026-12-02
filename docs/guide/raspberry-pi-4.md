@@ -99,19 +99,6 @@ Either writes `build/production-image/raspi4b/`:
   tree had changes, and the digests;
 * `boot/`, the boot partition's files, which netbooting serves.
 
-The Bluetooth pairing checklist runs on the pairing card, the
-development card with one change: `bleuart`'s grant also names the bond
-check, a test service whose values a phone reads only once it has
-paired ([design-bluetooth.md](../design-bluetooth.md#on-the-board)).
-Build it with
-
-```sh
-tools/erx pack --platform raspi4b --bondcheck
-```
-
-It writes the same files to the same directory, so netbooting serves
-it; pack again without `--bondcheck` to go back to the development card.
-
 The website offers the same card as `sdcard-DIGEST.img.xz` with its
 `sdcard-DIGEST.img.receipt.json`, where `DIGEST` is the first 16
 hexadecimal digits of the card image's SHA-256. Check a downloaded card
@@ -140,6 +127,21 @@ in the record.
 The layout is defined in `abi/medium.txt`. To log in over SSH, put your
 public key in `authorized_keys` on partition 1, the volume named `ERXOS`,
 before you first boot.
+
+The Bluetooth pairing checklist runs on the pairing card, which no
+website offers: the development card with one change, `bleuart`'s grant
+also names the bond check, a test service whose values a phone reads
+only once it has paired
+([design-bluetooth.md](../design-bluetooth.md#on-the-board)). Build it
+with
+
+```sh
+tools/erx pack --platform raspi4b --bondcheck
+```
+
+It writes the same files to `build/production-image/raspi4b-pairing/`,
+and `tools/erx netboot --bondcheck` stages it in the development card's
+place.
 
 ## Write the card
 
