@@ -122,8 +122,8 @@ class ErxF2fsPlanTest < Minitest::Test
              replacement: '    (Version - Mounted) band 16#ffffffff.',
              case_name: 'a_freed_generation_the_last_epoch_gives_retires_its_nid_test'),
     Seed.new(fault: "a retired nid below the scan's cursor left pending for the commit", file: CORE,
-             anchor: '            State#state{pending = gb_sets:delete(Ino, Pending), retired = Count + 1};',
-             replacement: '            State#state{retired = Count + 1};',
+             anchor: "retired(#state{nid_cursor = Cursor, retired = Count} = State, Ino) when Ino < Cursor ->\n    State#state{retired = Count + 1};",
+             replacement: "retired(#state{nid_cursor = Cursor, retired = Count, pending = Pending} = State, Ino) when Ino < Cursor ->\n    State#state{retired = Count + 1, pending = gb_sets:add(Ino, Pending)};",
              case_name: 'a_freed_generation_the_last_epoch_gives_retires_its_nid_test')
   ].freeze
 

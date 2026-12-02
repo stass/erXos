@@ -1275,7 +1275,8 @@ version ([F 33]) and takes its nid out of the free nid pool (freed_nid/4):
 pending until the next commit ([R 25]), or for an inode whose
 i_generation is ahead of its epoch retired for the mount's life; a node
 that moves changes no count. The inode whose i_blocks changes must be
-dirty.
+dirty, and so must an inode being freed: freed_nid/4 reads its
+i_generation from the state.
 """.
 -spec set_node(state(), non_neg_integer(), non_neg_integer(), non_neg_integer(), blocks()) ->
           result(state()).

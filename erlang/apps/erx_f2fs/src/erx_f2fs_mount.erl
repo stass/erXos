@@ -71,7 +71,7 @@ retired nids its state may keep, at ?RETIRED_BYTES_PER_NAT_BLOCK for each
 block of a NAT copy that can hold one: only an inode the mount finds can
 retire its nid, and each is a node valid_node_count counts, so the masks
 take at most that many blocks, and never more than a NAT copy has. A
-read-only mount keeps no state and admits none. The
+mount of a read-only volume keeps no state and admits none. The
 NAT journal is handed to erx_f2fs_core, which checks it and alone resolves
 a nid. The root is the inode erx_f2fs_core reads, a directory with blocks,
 a size and links ([F 55]).
@@ -233,7 +233,7 @@ mount(Partition, Allowance, Blocks) ->
         {Pack, Checkpoint} = checkpoint(Super, Blocks),
         Contents = contents(Super, Pack, Checkpoint, Blocks),
         Mode = mode(Super),
-        admit_tables(Super, 0, Allowance),
+        admit_sit(Super, Allowance),
         %% The SIT and the chain's first block are each placed by what is
         %% read already, so they are asked at once.
         read(Blocks, sit_addresses(Super, Checkpoint) ++ [walk_start(Super, Checkpoint)]),
@@ -242,7 +242,7 @@ mount(Partition, Allowance, Blocks) ->
                               checkpoint => Checkpoint, logs => logs(Checkpoint),
                               sit => sit(Super, Checkpoint, Contents, Blocks)}),
         %% The SIT check has confirmed valid_node_count, which bounds the masks.
-        admit_tables(Super, masks(Mode, Super, Checkpoint), Allowance),
+        admit_masks(Super, Mode, Checkpoint, Allowance),
         Footprint = walk(Volume, walk_start(Super, Checkpoint), [], Blocks),
         {ok, Volume#{footprint => Footprint, mode => Mode}}
     catch
@@ -536,13 +536,22 @@ sit_journal(#{segment_count_main := Main}, Bytes) ->
 
 %%% The tables
 
-%% The SIT and Masks masks of retired nids within Allowance, else the
-%% mount fails {allowance, {tables, Bytes}} naming what they would take.
-admit_tables(#{segment_count_main := Main}, Masks, Allowance) ->
-    Bytes = Main * ?SIT_BYTES_PER_SEGMENT + Masks * ?RETIRED_BYTES_PER_NAT_BLOCK,
+%% The SIT, ?SIT_BYTES_PER_SEGMENT for each main segment, within Allowance,
+%% else the mount fails {allowance, {tables, Bytes}} naming what it would take.
+admit_sit(Super, Allowance) ->
+    admit(sit_bytes(Super), Allowance).
+
+%% The SIT and the masks of retired nids a mount of Mode keeps, within
+%% Allowance, as admit_sit/2 fails.
+admit_masks(Super, Mode, Checkpoint, Allowance) ->
+    admit(sit_bytes(Super) + masks(Mode, Super, Checkpoint) * ?RETIRED_BYTES_PER_NAT_BLOCK, Allowance).
+
+sit_bytes(#{segment_count_main := Main}) -> Main * ?SIT_BYTES_PER_SEGMENT.
+
+admit(Bytes, Allowance) ->
     require(Bytes =< Allowance, {allowance, {tables, Bytes}}).
 
-%% The most masks a mount of Mode keeps: none for a read-only mount,
+%% The most masks a mount of Mode keeps: none for a mount of a read-only volume,
 %% which makes no state, and for a read-write one a mask for each node
 %% valid_node_count counts, as the SIT check confirmed it, never more than
 %% a NAT copy's blocks.

@@ -1584,7 +1584,7 @@ step 4 reads it. Once step 4's check has confirmed `valid_node_count`, a
 read-write mount admits beside it the retired nids' masks its state may
 keep, about 112 bytes for each node that count counts and never more
 than for each NAT block of a copy ([The volume state](#the-volume-state));
-a read-only mount keeps no state and admits none, and an inflated count
+a mount of a read-only volume keeps no state and admits none, and an inflated count
 fails the SIT check, never the allowance. The walk admits each block it adds to the footprint,
 and replay each block it makes dirty, against what remains. A mount that
 would pass the allowance stops there and fails with `enomem`, writing
@@ -3244,7 +3244,7 @@ inputs, each paired with the seeded fault it must catch:
 | a read-write mount admits the masks at one for each node the checkpoint counts, up to a NAT copy's blocks | a mask admitted for every NAT block |
 | the SIT is admitted before it is read | the SIT's admission dropped |
 | an inflated `valid_node_count` fails the SIT check, not the allowance | the masks admitted before the SIT check |
-| a read-only mount admits no masks, mounting within an allowance that holds its SIT alone | a read-only mount admitting the masks |
+| a mount of a read-only volume admits no masks, mounting within an allowance that holds its SIT alone | a mount of a read-only volume admitting the masks |
 | a create on a volume whose only free nid was freed since the checkpoint checkpoints and takes it | the step answering `enospc` while freed nids wait |
 
 The oracle guest settles what the facts records leave open about

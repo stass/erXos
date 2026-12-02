@@ -1022,13 +1022,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   [design-f2fs.md](design-f2fs.md#mount) says the walk admits each block it adds to the footprint, and
   replay each block it makes dirty, against what remains of the mount's allowance, and its Security
   section counts them among the admitted bounds. The code uses the allowance only in
-  `admit_tables/3`, for the SIT and the retired nids' masks; `walk/4` and `step/4` bound the walk by
+  `admit_sit/2` and `admit_masks/4`, for the SIT and the retired nids' masks; `walk/4` and `step/4` bound the walk by
   `walk_blocks/0`, 512 blocks (`erx_f2fs_core:charge_bound/0`), failing `{walk, long}` past it, and
   never subtract what they read from the allowance, so up to 512 blocks of 4 KiB the walk reads are
   held uncounted, beside the admitted tables, in the map of read blocks that
   `erx_f2fs_volume:rooted/2` builds for the whole mount; no replay exists, since a chain with an fsync mark fails
   `{walk, {chain, Start, Ino}}`. Either charge the footprint against what the tables leave, or state
   in the design that the footprint is bounded by the charge and covered by the grant's headroom.
+  Also, `step/4` tests `lists:member(Address, Read)` on the growing list of blocks read at each step, so
+  the walk's cost is quadratic in the chain's length: a long crafted chain pays for it up to the bound
+  (a set of the blocks read, or the bound alone, removes the test's growth).
 * [Medium] storage, F2FS namespace operations' open review findings (erx_f2fs_core, erx_f2fs_request):
   the `nid_cursor` could be a NAT block index, which removes scan/3's dead rounding; a new inode
   takes its parent's uid and gid, which the design does not state. A crafted `i_blocks` near 2^64, which the
