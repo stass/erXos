@@ -903,20 +903,24 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   gone gate drops are counted but nothing reports the count; the inspector's space report (SV4) should
   show it.
 * [Low] liberx Fiasco backend, `liberx/backend/fiasco/budget.c` (`erx_fiasco_budget_named`): a
-  create whose budget is `ERX_CAP_NULL` charges the caller's own budget, as `ERX_CAP_SELF` does, because
-  the system domain's boot information still holds `ERX_CAP_NULL` as its budget (the item below). Only the
-  `null_names_own` cases of function_api and native_threads pass NULL on purpose; they flip to refusals
+  create whose budget is `ERX_CAP_NULL` charges the caller's own budget, as `ERX_CAP_SELF` does. No
+  production caller passes it: the system domain's boot information names its budget `ERX_CAP_SELF`. Only
+  the `null_names_own` cases of function_api and native_threads pass NULL on purpose; they flip to refusals
   with the refusal. `erx_budget_create`'s parent is read the same way. Refuse `ERX_CAP_NULL` with
-  `ERX_ETYPE`, on the hosted backend too.
-* [Medium] liberx and the kernel interface, `liberx/backend/api.h` (budget arguments): on the Fiasco backend a
-  caller names its own budget by `ERX_CAP_SELF`, a reserved value that no handle table holds, and every
-  production creator passes it or boot information's budget (the runtimes, the NIFs, the domain library).
-  erXos's kernel has no such value: a caller there needs a budget source, the budget its boot information holds, passed as an
-  ordinary handle. Give `liberx` one place that supplies the creating budget (the boot information's held
-  budget) so the kernel port changes that place and no caller. The system domain's boot information holds
-  `ERX_CAP_NULL` as its budget, which `erx_program_drv.c` (797-812) and `erx_gate.c` (139) pass as a budget;
-  naming it `ERX_CAP_SELF` there lets the runtime and NIF sites pass `boot->budget.raw` too, and is needed
-  before `ERX_CAP_NULL` is refused.
+  `ERX_ESTALE`, on the hosted backend too.
+* [Low] liberx and the kernel interface, `liberx/backend/api.h` (budget arguments): on the Fiasco backend a
+  caller names its own budget by `ERX_CAP_SELF`, a reserved value that no handle table holds. Every creator
+  above the backend (the runtime, its NIFs, the domain library) passes its boot information's budget, and
+  `erx_boot_info_build` writes `ERX_CAP_SELF` as the system page's. erXos's kernel has no such value: its
+  port writes the root's own budget capability there (`root_budget`, `abi/kernel.txt`), and changes the
+  Fiasco backend's own creators and musl's Fiasco thread seam, which pass
+  `ERX_CAP_SELF` because they run before the system page exists (`runtime_entry.c`'s library tables,
+  system group and device gives, `park_report.c`), launch a boot archive entry for a native test guest
+  (`launcher.c`), or create a thread in their own space, where the service does not charge the budget
+  but admission still checks it for `ALLOC` (`park.c`, `thread.c`'s reaper, and musl's `clone.c`, which
+  runs in every runtime and includes `liberx/backend/fiasco/thread.h`). Nothing but review keeps a new
+  creator above the backend from passing `ERX_CAP_SELF`; a chokepoint rule allowing it only under
+  `liberx/backend/` and in `clone.c` would.
 * [Low] liberx Fiasco backend, `liberx/backend/fiasco/group.c` (`erx_fiasco_group_admit`) and
   `liberx/backend/api.h` (`erx_thread_create`): a group argument of `ERX_CAP_SELF` is `ERX_ESTALE`, because
   admission has no SELF case and `ERX_CAP_NULL` alone means no group; api.h says so. The rule for SELF as a

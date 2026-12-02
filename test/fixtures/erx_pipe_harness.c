@@ -38,6 +38,7 @@
 #include "erx_event.h"
 #include "erx_pipe.h"
 #include "erx_pipe_harness.h"
+#include "test/fixtures/erx_boot_info_stub.h"
 
 /* Capabilities are numbered from CAP_BASE; the closes of the first CAP_SLOTS are recorded. */
 #define CAP_BASE	0x1000u

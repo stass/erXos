@@ -29,6 +29,7 @@
 #include "liberx/backend/api.h"
 #include "otp/erts/emulator/nifs/erxos/erx_device.h"
 #include "otp/erts/emulator/nifs/erxos/erx_device_genet.h"
+#include "test/fixtures/erx_boot_info_stub.h"
 
 #define CHECK(condition)							\
 	do {									\

@@ -273,7 +273,8 @@ library_up(void)
 	const uint64_t cpus = erx_fiasco_cpus_online();
 	const erx_grant_t share = { .quota_ns = ERX_QUOTA_NONE, .cpuset = cpus,
 	    .capacity_mcpu = 1000 * (uint32_t)__builtin_popcountll(cpus), .slice_us = ERX_SLICE_MIN_US };
-	erx_boot_info_t system_page = { .time_page = { .raw = erx_fiasco_time_object() } };
+	erx_boot_info_t system_page = { .budget = { .raw = ERX_CAP_SELF },
+	    .time_page = { .raw = erx_fiasco_time_object() } };
 
 	principals[0] = (erx_dom_principal_t){ .number = PRINCIPAL, .memory = LIBRARY_MEMORY, .domains_max = DOMAINS,
 	    .share = share, .default_limits = limits_default(), .ceiling_limits = limits_default() };

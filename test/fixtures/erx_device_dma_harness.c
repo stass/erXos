@@ -30,6 +30,7 @@
 #include "otp/erts/emulator/nifs/erxos/erx_device_ledger.h"
 #include "otp/erts/emulator/nifs/erxos/erx_device_xhci.h"
 #include "otp/erts/emulator/nifs/erxos/erx_dma_arch.h"
+#include "test/fixtures/erx_boot_info_stub.h"
 #include "test/fixtures/erx_dma_arch_counting.h"
 
 #define CHECK(condition)							\

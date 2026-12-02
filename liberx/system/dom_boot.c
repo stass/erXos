@@ -77,6 +77,7 @@ erx_dom_boot_up(erx_dom_lib_t *lib, const erx_boot_info_t *system_page, uint64_t
 
 	lib->view.system_space = system_space;
 	lib->view.cpus_online = cpus_online;
+	lib->held.system_budget = system_page->budget.raw;
 	lib->held.system_group = system_page->group.raw;
 	lib->held.time_page = system_page->time_page.raw;
 	/* On Fiasco the root names its one boot archive as image 0. */
@@ -88,7 +89,7 @@ erx_dom_boot_up(erx_dom_lib_t *lib, const erx_boot_info_t *system_page, uint64_t
 	/* The apps budget is a wall, as a principal's is (docs/design-packaging.md, "An app's principal"). */
 	cap = lib->view.apps.memory / ERX_PAGE_SIZE;
 	if (lib->view.apps.max != 0 &&
-	    erx_budget_create(ERX_CAP_SELF, ERX_BUDGET_ELASTIC, cap, cap, &lib->held.apps) != ERX_OK)
+	    erx_budget_create(lib->held.system_budget, ERX_BUDGET_ELASTIC, cap, cap, &lib->held.apps) != ERX_OK)
 		return ("the domain library: the backend refused the apps budget");
 	for (uint32_t index = 0; index < lib->view.nprincipals; index++) {
 		principal = &lib->view.principals[index];
@@ -103,15 +104,15 @@ erx_dom_boot_up(erx_dom_lib_t *lib, const erx_boot_info_t *system_page, uint64_t
 			parent = lib->held.apps;
 			guarantee = 0;
 		} else {
-			parent = ERX_CAP_SELF;
+			parent = lib->held.system_budget;
 			guarantee = cap;
 		}
 		if (erx_budget_create(parent, ERX_BUDGET_ELASTIC, guarantee, cap, &held->budget) != ERX_OK)
 			return ("the domain library: the backend refused a principal's budget");
-		if (erx_group_create(ERX_CAP_SELF, 0, &held->group) != ERX_OK)
+		if (erx_group_create(lib->held.system_budget, 0, &held->group) != ERX_OK)
 			return ("the domain library: the backend refused a principal's group");
 	}
-	if (erx_gate_create(ERX_CAP_SELF, &lib->held.gate) != ERX_OK)
+	if (erx_gate_create(lib->held.system_budget, &lib->held.gate) != ERX_OK)
 		return ("the domain library: the backend refused its fault gate");
 	erx_dom_lib_system_set(lib);
 	return (NULL);

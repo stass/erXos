@@ -17,6 +17,7 @@
 #include "erx/hw/device_owned.h"
 #include "liberx/backend/api.h"
 #include "liberx/backend/core/mem.h"
+#include "liberx/backend/runtime_entry.h"
 
 #include "erx_device_dma.h"
 #include "erx_device_genet.h"
@@ -136,7 +137,8 @@ map_run(erx_device_form_t form, uint64_t object, const erx_device_pages_t *pages
 	int status = ERX_OK;
 
 	if (form == ERX_DEVICE_FORM_PHYSICAL) {
-		status = erx_mem_create_physical(ERX_CAP_SELF, 0, pages->base, pages->size, ERX_MEM_ATTR_DEVICE, &mem);
+		status = erx_mem_create_physical(erx_boot_info()->budget.raw, 0, pages->base, pages->size,
+		    ERX_MEM_ATTR_DEVICE, &mem);
 		offset = 0;
 	}
 	if (status != ERX_OK)
@@ -272,7 +274,7 @@ take_lines(const erx_device_spec_t *spec, uint32_t *entries)
 		*entry = (line_entry_t){ .form = spec->form, .key = spec->lines[line], .irq = spec->lines[line],
 		    .shared = spec->shared[line] };
 		if (spec->form != ERX_DEVICE_FORM_GIVEN)
-			status = erx_irq_create(ERX_CAP_SELF, 0, kind, spec->lines[line], &entry->irq, NULL);
+			status = erx_irq_create(erx_boot_info()->budget.raw, 0, kind, spec->lines[line], &entry->irq, NULL);
 		if (status == ERX_OK)
 			entries[line] = lines_taken++;
 	}

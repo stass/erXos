@@ -45,7 +45,7 @@ erx_jit_memory_map(size_t size, void **rx, void **rw)
     *rw = NULL;
     if (size == 0 || (size & (ERX_PAGE_SIZE - 1)) != 0)
 	return ERX_JIT_MEMORY_REFUSED;
-    status = erx_mem_create(ERX_CAP_SELF, size, ERX_MEM_JIT, &mem);
+    status = erx_mem_create(erx_runtime_boot()->budget.raw, size, ERX_MEM_JIT, &mem);
     if (status != ERX_OK)
 	return jit_memory_result(status);
     status = erx_vm_reserve(ERX_CAP_SELF, 0, size, 0, &rx_addr);

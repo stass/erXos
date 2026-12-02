@@ -54,6 +54,9 @@ typedef struct erx_dom_principal_held {
 
 /* What the library holds of the system domain's: handles in the root's own table. */
 typedef struct erx_dom_held {
+	uint64_t	system_budget;		/* the system page's budget, the root's
+						 * own: what the library's own objects
+						 * and the walls it carves are charged to */
 	erx_dom_principal_held_t *principals;	/* view.nprincipals: principal
 						 * number n at n - 1 */
 	uint64_t	apps;			/* the apps budget, carved from the

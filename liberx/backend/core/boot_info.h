@@ -56,7 +56,9 @@ typedef struct erx_boot_inputs {
 	uint32_t		 pack_flags;
 	erx_grant_effective_t	 effective;	/* the page's cpuset and rate: the grant on
 							 * this machine's CPUs, never an empty set */
-	erx_cap_t		 budget;	/* a domain's: the values its installs gave */
+	erx_cap_t		 budget;	/* a domain's: the values its installs gave; the
+						 * builder writes ERX_CAP_SELF, the root's own,
+						 * in the system page */
 	erx_cap_t		 space;		/* ERX_CAP_SELF, as every space names itself */
 	erx_cap_t		 group;
 	erx_cap_t		 spaces_group;	/* a domain's with ERX_DOM_SPACES: its sub-space group */

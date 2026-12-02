@@ -67,6 +67,7 @@
 #include "erx/dom.h"
 #include "erx/dom_lib.h"
 #include "liberx/backend/api.h"
+#include "liberx/backend/runtime_entry.h"
 #include "erx_domain_terms.h"
 
 static ErlNifMutex *lib_lock;		/* made once, by the first load */
@@ -987,7 +988,7 @@ crash_copy_up(void)
 
 	if (crash_view != NULL)
 		return (ERX_OK);
-	status = erx_mem_create(ERX_CAP_SELF, ERX_CRASH_SIZE, 0, &mem);
+	status = erx_mem_create(erx_boot_info()->budget.raw, ERX_CRASH_SIZE, 0, &mem);
 	if (status != ERX_OK)
 		return (status);
 	status = erx_vm_reserve(ERX_CAP_SELF, 0, ERX_CRASH_SIZE, 0, &addr);

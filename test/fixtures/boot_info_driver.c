@@ -73,7 +73,8 @@ test_round_trip(void)
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "a page the builder wrote is refused");
 	CHECK(view.info.version == ERX_BOOT_VERSION && view.info.abi_version == ERX_ABI_VERSION, "versions");
 	CHECK(view.info.domain_id == 4 && view.info.flags == ERX_BOOT_ROOT && view.info.pack_flags == 7, "header fields");
-	CHECK(view.info.group.raw == ERX_CAP_SELF && view.info.budget.raw == ERX_CAP_NULL && view.info.release_addr == 0x1000, "capabilities");
+	CHECK(view.info.group.raw == ERX_CAP_SELF && view.info.release_addr == 0x1000, "capabilities");
+	CHECK(view.info.budget.raw == ERX_CAP_SELF, "the system page's budget is not the root's own, ERX_CAP_SELF");
 	CHECK(view.info.seal_addr == 0, "zero fields");
 	CHECK(view.info.hwcap == 0x3 && view.info.hwcap2 == 0x80, "feature words");
 	CHECK(view.info.cpuset == 0xf && view.info.rate_mcpu == 4000 && view.info.limits.max_frame == 9, "cpus and limits");
@@ -83,9 +84,11 @@ test_round_trip(void)
 	CHECK(view.info.env_len == 7 && memcmp(view.env, "A=1\0" "B=\0", 7) == 0, "env");
 
 	inputs.flags = 0;
+	inputs.budget = (erx_cap_t){ .raw = 9 };
 	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "a child page is refused");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK && view.info.node_off == ERX_BOOT_INFO_SIZE,
 	    "a child's strings follow the fixed part");
+	CHECK(view.info.budget.raw == 9, "a domain's page does not carry the budget its install gave");
 
 	/* A domain's page names its system connection's peer, between its node and its args. */
 	inputs.node = "web@host";

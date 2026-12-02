@@ -25,6 +25,7 @@
 #include "otp/erts/emulator/nifs/erxos/erx_device_trb_form.h"
 #include "otp/erts/emulator/nifs/erxos/erx_device_xhci.h"
 #include "otp/erts/emulator/nifs/erxos/erx_dma_arch.h"
+#include "test/fixtures/erx_boot_info_stub.h"
 
 #define CHECK(condition)							\
 	do {									\

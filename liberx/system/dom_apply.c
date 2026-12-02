@@ -372,8 +372,8 @@ apply_install(apply_t *apply, const erx_dom_step_t *steps, uint32_t count)
 /*
  * The handle a give's step names: one the give made, the holder's budget
  * and space, which this creation made, or the device's kept memory. The
- * system domain's budget is the root's own, which ERX_CAP_SELF names as a
- * budget argument. No backend has a resource object yet, so the root's is
+ * system domain's budget is the root's own, the system page's (held.system_budget).
+ * No backend has a resource object yet, so the root's is
  * none (apply_give_step).
  */
 static uint64_t
@@ -389,7 +389,7 @@ give_object(const apply_t *apply, const erx_dom_unit_plan_t *give, uint32_t at, 
 	case ERX_DOM_OBJ_HOLDER_SPACE:
 		return (apply->handles.made[ERX_DOM_OBJ_SPACE]);
 	case ERX_DOM_OBJ_SYSTEM_BUDGET:
-		return (ERX_CAP_SELF);
+		return (apply->lib->held.system_budget);
 	default:
 		return (APPLY_NO_HANDLE);
 	}
