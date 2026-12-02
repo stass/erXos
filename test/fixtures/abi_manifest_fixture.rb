@@ -280,7 +280,8 @@ module AbiManifestFixture
   # of the system domain's windows interface; the facet rows 0 kiosk_display, display
   # granted to template 1, 1 pkg_admin, packages granted to the system domain, and the app
   # template's 2 packages, 3 display, 4 data and 5 system; an apps row of 1 MiB and max 2
-  # naming template 0, its packages row 2 and its system row 5, and offering display and data, each with the template's row,
+  # naming template 0, its packages row 2, its system row 5 and boot image entry 0 as its jit_runtime,
+  # and offering display and data, each with the template's row,
   # whose span claims apps rows, which the reader bounds to 1; the enabled package clock and the package quotes; the
   # signer ops; and the development key of 7s when development is true.
   def packages(flags: 1, apps: 1, development: true)
@@ -308,7 +309,7 @@ module AbiManifestFixture
                facet.('display', kind: 2, grantee: 0, service: 1),
                facet.('data', kind: 2, grantee: 0, service: 2),
                facet.('system', kind: 2, grantee: 0, service: 4)],
-      apps: ["\0".b * 32],
+      apps: ["\0".b * 40],
       app_services: [[1, 3].pack('V2'), [2, 4].pack('V2')],
       packages: [name.('clock') + [1].pack('V') + "\xab".b * 32, name.('quotes') + [0].pack('V') + "\xee".b * 32],
       signers: [name.('ops') + "\xcd".b * 32],
