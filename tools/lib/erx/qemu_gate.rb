@@ -31,7 +31,9 @@ module Erx
   # A suite is failed when any cell failed or timed out, incomplete when any
   # cell was not run or partial, pending when every cell is pending, and
   # passed otherwise. The gate passes only when no suite is failed or
-  # incomplete; a pending suite is listed and does not fail it.
+  # incomplete and some suite passed; a pending suite is listed and does
+  # not fail it, and a gate whose every suite is pending ran nothing and
+  # is incomplete.
   module QemuGate
     # Every suite runs under this accelerator here; a cell the gate moves to a
     # remote host runs under QemuCells::REMOTE_ACCELERATOR there.
@@ -224,8 +226,10 @@ module Erx
       statuses = results.values.map { |entry| status(entry) }
       pending = statuses.count('pending')
       reused = results.values.sum { |entry| entry.boots.reused.size }
+      verdict = overall(statuses)
+      verdict += ', every suite pending' if pending.positive? && pending == statuses.size
       [*rows, *notes, *reused_lines, *reuse_diagnostics,
-       "qemu gate: #{overall(statuses)}; #{results.size} suites, #{pending} pending; " \
+       "qemu gate: #{verdict}; #{results.size} suites, #{pending} pending; " \
        "#{reused} boots reused from earlier passes; " \
        "suites under #{SUITE_ACCELERATOR}, smoke under #{SMOKE_ACCELERATOR}" \
        "#{remote ? "; moved cells under #{QemuCells::REMOTE_ACCELERATOR} on #{remote.destination}" : ''}"]

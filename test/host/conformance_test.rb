@@ -203,6 +203,11 @@ class ConformanceTest < Minitest::Test
     assert_match(/no case to run/, error.message)
   end
 
+  def test_a_roster_that_declares_no_case_is_refused
+    error = assert_raises(Erx::Error) { C.roster("# only a comment\n\n", path: 'roster.txt') }
+    assert_match(/declares no case/, error.message)
+  end
+
   def test_the_checked_in_roster_parses
     path = File.expand_path('../conformance/roster.txt', __dir__)
     C.roster(File.read(path), path: path)

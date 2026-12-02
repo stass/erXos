@@ -21,7 +21,8 @@ Erx::QemuGate.declare_suite(
     roster = Erx::Conformance.roster(Erx::BoundedFile.read(path, maximum: 1 << 20), path: path)
     pending = roster.select(&:pending).to_h { |entry| ["case #{entry.name}", 'pending'] }
     if roster.all?(&:pending)
-      next Erx::QemuGate.result(Erx::QemuGate.suite_cells(cpus).to_h { |cell| [cell, 'pending'] }.merge(pending))
+      next Erx::QemuGate.result(Erx::QemuGate.suite_cells(cpus).to_h { |cell| [cell, 'pending'] }.merge(pending),
+                                notes: ['every roster case is pending, so no guest booted'])
     end
 
     configs = cpus.map { |count| Erx::Conformance::Config.new(accel: Erx::QemuGate::SUITE_ACCELERATOR, cpus: count) }

@@ -63,6 +63,8 @@ module Erx
 
         Case.new(name: name, seconds: seconds.to_i, pending: kind == 'pending')
       end
+      raise Error, "the conformance roster declares no case: #{path}" if cases.empty?
+
       names = cases.map(&:name)
       raise Error, "duplicate conformance case in #{path}" unless names.uniq == names
 

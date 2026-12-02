@@ -169,6 +169,9 @@ class QemuGateTest < Minitest::Test
     assert_equal Gate.suite_cells([1, 4]), entry.cells.keys & Gate.suite_cells([1, 4])
     assert_equal ['pending'], entry.cells.values.uniq
     assert_equal 'pending', Gate.status(entry)
+    lines = Gate.table(results)
+    assert_includes lines, 'conformance: every roster case is pending, so no guest booted'
+    assert_match(/\Aqemu gate: incomplete, every suite pending; /, lines.last)
   end
 
   # The suite boots a guest, so this checks only what it declares: one CPU under HVF.
