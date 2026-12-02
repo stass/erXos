@@ -161,5 +161,53 @@ root_line_is_an_operation_of_no_argument_test() ->
     ?assertEqual({ok, root_line}, erx_login_facet:decode(root_line)),
     ?assertEqual({ok, root_line}, erx_login_facet:operation(root_line)),
     ?assertEqual({error, badarg}, erx_login_facet:decode({root_line, <<"root">>})),
-    ?assertEqual({error, badarg}, erx_login_facet:decode(cookie)),
     ?assertEqual(error, erx_login_facet:operation({root_line})).
+
+%% SSH's key login (docs/design-login.md, "Operations"; docs/design-ssh.md, "Logging
+%% in", S3), written here from the RFCs: a key blob and a signature blob of the one
+%% algorithm, and an exchange input of five strings whose server payload holds a cookie.
+ssh_string(Bytes) -> <<(byte_size(Bytes)):32, Bytes/binary>>.
+ssh_blob(Bytes) -> <<(ssh_string(<<"ssh-ed25519">>))/binary, (ssh_string(Bytes))/binary>>.
+key_blob() -> ssh_blob(binary:copy(<<16#a5>>, 32)).
+signature_blob() -> ssh_blob(binary:copy(<<16#5a>>, 64)).
+exchange_input() ->
+    iolist_to_binary([ssh_string(S) || S <- [<<"SSH-2.0-OpenSSH_9.9">>, <<"SSH-2.0-erXos">>, <<20, 0:128>>,
+                                             <<20, (binary:copy(<<16#c5>>, 16))/binary, "lists">>, key_blob()]]).
+
+key_login(User, Peer) ->
+    {login_key, User, exchange_input(), <<"ssh-ed25519">>, key_blob(), signature_blob(), Peer}.
+
+%% cookie takes no argument; key_ok a user name and a key blob.
+cookie_and_key_ok_decode_to_themselves_test() ->
+    ?assertEqual({ok, cookie}, erx_login_facet:decode(cookie)),
+    ?assertEqual({ok, cookie}, erx_login_facet:operation(cookie)),
+    KeyOk = {key_ok, <<"root">>, key_blob()},
+    ?assertEqual({ok, KeyOk}, erx_login_facet:decode(KeyOk)),
+    ?assertEqual({ok, key_ok}, erx_login_facet:operation(KeyOk)),
+    [?assertEqual({error, badarg}, erx_login_facet:decode(Refused), Refused)
+     || Refused <- [{cookie}, {cookie, <<>>}, {key_ok, <<"root">>}, {key_ok, <<"Root">>, key_blob()},
+                    {key_ok, <<>>, key_blob()}, {key_ok, "root", key_blob()},
+                    {key_ok, <<"root">>, signature_blob()}, {key_ok, <<"root">>, <<(key_blob())/binary, 0>>},
+                    {key_ok, <<"root">>, key_blob(), <<>>}]].
+
+%% A key login decodes to the user and its three parts read as one login by
+%% erx_ssh_wire:key_login/3; the peer is held to its bound and goes no further.
+a_key_login_decodes_its_parts_as_one_login_test() ->
+    {ok, KeyLogin} = erx_ssh_wire:key_login(exchange_input(), key_blob(), signature_blob()),
+    [begin
+         ?assertEqual({ok, {login_key, <<"root">>, KeyLogin}}, erx_login_facet:decode(key_login(<<"root">>, Peer))),
+         ?assertEqual({ok, login_key}, erx_login_facet:operation(key_login(<<"root">>, Peer)))
+     end || Peer <- [<<>>, <<"192.0.2.1:50022">>, binary:copy(<<"p">>, 64)]].
+
+a_key_login_with_any_part_out_of_bounds_is_refused_test() ->
+    Good = key_login(<<"root">>, <<"192.0.2.1">>),
+    Refused = [setelement(2, Good, <<"Root">>), setelement(2, Good, root),
+               setelement(3, Good, <<>>), setelement(3, Good, <<(exchange_input())/binary, 0:(65536 * 8)>>),
+               setelement(4, Good, <<"ssh-rsa">>), setelement(4, Good, "ssh-ed25519"),
+               setelement(5, Good, signature_blob()), setelement(6, Good, key_blob()),
+               setelement(7, Good, binary:copy(<<"p">>, 65)), setelement(7, Good, "peer"),
+               list_to_tuple(lists:droplast(tuple_to_list(Good))), erlang:append_element(Good, <<>>)],
+    [begin
+         ?assertEqual({error, badarg}, erx_login_facet:decode(Request), Request),
+         ?assertEqual(error, erx_login_facet:operation(Request), Request)
+     end || Request <- Refused].

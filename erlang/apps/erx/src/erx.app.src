@@ -110,6 +110,7 @@
              erx_service_sup,
              erx_session_line,
              erx_source,
+             erx_ssh_wire,
              erx_stdio,
              erx_step,
              erx_svc_client,

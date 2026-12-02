@@ -16,7 +16,8 @@ require_relative '../lib/erx/fuzz_warm'
 # (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the
 # sources as they are, then a copy of erx_login_facet with each seeded fault planted in
 # turn, each of which must fail with the property it breaks: a decode that admits
-# root_line with an argument would hand the service a request outside the interface; a
+# root_line with an argument, or a key login with a peer past its bound or a user that
+# is no system identifier, would hand the service a request outside the interface; a
 # decode that raises on a short request would end the facet with the request in its
 # reason.
 module ErxLoginFacetFuzz
@@ -24,6 +25,9 @@ module ErxLoginFacetFuzz
   # The generated header named here is in build/gen.
   Erx::Generated.ensure(root: ROOT)
   FACET = 'erlang/apps/erx_domain/src/erx_login_facet.erl'
+  # The readers the facet's decode calls: SSH's blobs and exchange input, and a user name.
+  READERS = %w[erlang/apps/erx/src/erx_ssh_wire.erl erlang/apps/erx/src/erx_boot_keys.erl
+               erlang/apps/erx_domain/src/erx_ident.erl].freeze
   INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
   TARGET = 'test/erlang/erx_login_facet_fuzz.erl'
   # Each seeded fault: the decoder's text, which occurs in it once, its replacement, and
@@ -41,7 +45,13 @@ module ErxLoginFacetFuzz
              from: "decode(_Request) ->\n    {error, badarg}.",
              to: "decode({_Operation} = Request) ->\n    error({short, Request});\n" \
                  "decode(_Request) ->\n    {error, badarg}.",
-             failure: 'admit_raised')
+             failure: 'admit_raised'),
+    Seed.new(name: 'a key login whose peer bound is dropped',
+             from: 'when is_binary(Peer), byte_size(Peer) =< ?ERX_LOGIN_PEER_MAX ->',
+             to: 'when is_binary(Peer) ->', failure: 'accepted_out_of_bounds'),
+    Seed.new(name: 'a key login whose user is not checked',
+             from: '{ok, KeyLogin} -> user(User, {login_key, User, KeyLogin});',
+             to: '{ok, KeyLogin} -> {ok, {login_key, User, KeyLogin}};', failure: 'accepted_out_of_bounds')
   ].freeze
   DEADLINE_SECONDS = '120'
 
@@ -66,7 +76,8 @@ module ErxLoginFacetFuzz
       decoder_path = File.join(work, 'erx_login_facet.erl')
       File.binwrite(decoder_path, decoder_text)
       Erx::FuzzWarm.compile(work: work,
-                            sources: [decoder_path, File.join(ROOT, TARGET)], include: [INCLUDE])
+                            sources: [decoder_path, File.join(ROOT, TARGET),
+                                      *READERS.map { |path| File.join(ROOT, path) }], include: [INCLUDE])
 
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                       '-run', 'erx_login_facet_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',

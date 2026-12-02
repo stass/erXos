@@ -5,9 +5,10 @@
 # callback erx_login_facet. Its one operation is root_line, which only a development
 # manifest may list: it answers the line of the session the console logged root in to,
 # minted for the grantee, with no credential and no session started
-# (docs/design-login.md, "Operations"). The design's credential operations (cookie,
-# key_ok, login_key, login_passphrase) are not declared, since no passphrase checker or
-# key verifier answers them (docs/todo-session.md). A facet row names two parameters: line,
+# (docs/design-login.md, "Operations"). SSH's key operations (cookie, key_ok, login_key)
+# are not declared until the service answers them, though erx_login_facet already decodes
+# them; login_passphrase is not declared before the vault (docs/design-login.md, "Risks
+# and open decisions", 1). A facet row names two parameters: line,
 # the session line the grant's logins mint, one of the served_by session interfaces
 # (?ERX_LINES), and logins, the grant's bound on rows of the login service's table.
 # login_grant holds every row to docs/design-login.md's table of front ends ("Who holds
@@ -25,3 +26,8 @@ service login 22
   quantity reductions 100000
   quantity period_ns 1000000000
   quantity max_heap_size 65536
+# The bound of a key login's peer, the client's address as the front end gives it, kept
+# only for the log (docs/design-login.md, "Operations"), which erx_login_facet:decode/1
+# checks. A key login's blobs and exchange input are erx_ssh_wire's, bounded by
+# abi/formats/ssh.txt (docs/design-ssh.md, "Logging in", S3).
+limit login_peer_max u32 64

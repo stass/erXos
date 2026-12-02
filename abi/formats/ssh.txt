@@ -1,11 +1,14 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
 # SSH's constants: the key blob and the key count that the readers of root's login keys
-# share. A value erXos has no use for is not entered.
+# share, and the signature blob and exchange input that erx_ssh_wire reads for the login
+# facet's key login (docs/design-ssh.md, "Logging in", S3). A value erXos has no use for
+# is not entered.
 #
-# The source is RFC 8709 (rfc8709.txt, SHA-256
-# ea4aa3a8feec6bd5b1cc7847a6d08cd0afae49d12220cac1e2c39bc72c29fd3d), from
-# https://www.rfc-editor.org/rfc/, sections cited. A value marked erXos's is the
+# The sources are RFC 8709 (rfc8709.txt, SHA-256
+# ea4aa3a8feec6bd5b1cc7847a6d08cd0afae49d12220cac1e2c39bc72c29fd3d) and RFC 4253
+# (rfc4253.txt, SHA-256 b471173305154f6c66facffcf7a4a25fc5c32765cb30542120be6c20a88f1ed3),
+# from https://www.rfc-editor.org/rfc/, sections cited. A value marked erXos's is the
 # design's own choice, not the specification's.
 
 # The name of the one login key algorithm, which opens the key blob (RFC 8709,
@@ -17,3 +20,15 @@ limit ssh_ed25519_key_size u32 32
 # login_keys tree serves and a reader of that tree takes (docs/design-ssh.md, "Root's
 # login keys on the medium").
 limit ssh_authorized_keys_max u32 16
+
+# The signature blob: the name above and a signature of this size (RFC 8709, section 6).
+limit ssh_ed25519_signature_size u32 64
+
+# The server's SSH_MSG_KEXINIT payload begins with its message number and a cookie of
+# this size (RFC 4253, sections 7.1 and 12).
+limit ssh_msg_kexinit u8 20
+limit ssh_kexinit_cookie_size u32 16
+
+# erXos's: the most bytes of an exchange's hash input the login facet takes
+# (docs/design-ssh.md, "Logging in").
+limit ssh_exchange_input_max u32 65536
