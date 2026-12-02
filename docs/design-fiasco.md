@@ -1699,8 +1699,10 @@ service's bodies directly.
    command line from the handoff view's `bootargs` ([The command line](#the-command-line)). Later steps
    take device entries and the system's arguments from the first, and the watchdog's
    numbers and deterministic mode from the second. Accepts the device tree with `erx_dt_accept`, refusing
-   the boot on its reason, reads `/chosen`'s `rng-seed` and `kaslr-seed` from it for step 6 (the root's
-   read-only copy of the tree keeps them: a residual in `TODO.md`), and stores
+   the boot on its reason, takes `/chosen`'s `rng-seed` and `kaslr-seed` from it for step 6 with
+   `erx_dt_seeds_take`, which zeroes them in the copy as it reads them (`bootstrap` zeroed them in the
+   firmware's own tree once the copy held them, [design-device-tree.md](design-device-tree.md#on-fiasco)),
+   and stores
    each device row's facts from it in the row's catalogue entry
    ([design-device-tree.md](design-device-tree.md#facts-into-records)).
 5. Builds the contiguous pool, sized for the devices' memory the manifest declares, and the pool window

@@ -15,7 +15,12 @@
  *   fb PATH COMPATIBLE WINDOW_BASE WINDOW_SIZE
  *     -> fb STATUS BASE LENGTH WIDTHxHEIGHT STRIDE FORMAT
  *   seeds
- *     -> seeds rng-seed LENGTH HEX kaslr-seed LENGTH HEX, HEX - for an absent seed
+ *     -> seeds rng-seed LENGTH HEX kaslr-seed LENGTH HEX, HEX - for an absent seed;
+ *        the seeds are taken, so the tree's copy of them is zero after
+ *   chosen
+ *     -> chosen rng-seed LENGTH STATE kaslr-seed LENGTH STATE accept REASON: each
+ *        property's own length and whether its value is zero or set, - - for an
+ *        absent one, and whether the bytes, as they stand, accept again
  *   regs PATH COMPATIBLE WINDOW_BASE WINDOW_SIZE
  *     -> regs STATUS
  *   intx PATH BUS DEVICE FUNCTION PIN
@@ -29,6 +34,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <libfdt.h>
 
 #include "erx/abi.h"
 #include "erx/core/dt.h"
@@ -89,12 +96,12 @@ fb_print(const erx_dt_t *tree, const char *path, const char *compatible, const c
 }
 
 static void
-seeds_print(const erx_dt_t *tree)
+seeds_print(const erx_dt_t *tree, void *bytes)
 {
 	static const char *const names[ERX_DT_SEEDS] = ERX_DT_SEED_NAMES;
 	erx_dt_seeds_t seeds;
 
-	erx_dt_seeds(tree, &seeds);
+	erx_dt_seeds_take(tree, bytes, &seeds);
 	printf("seeds");
 	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++) {
 		printf(" %s %zu ", names[seed], seeds.length[seed]);
@@ -104,6 +111,34 @@ seeds_print(const erx_dt_t *tree)
 			printf("%02x", seeds.bytes[seed][at]);
 	}
 	printf("\n");
+}
+
+/* /chosen's seed properties as the bytes hold them now, and whether those bytes accept. */
+static void
+chosen_print(const void *bytes, size_t length)
+{
+	static const char *const names[ERX_DT_SEEDS] = ERX_DT_SEED_NAMES;
+	const uint8_t *value;
+	const char *reason;
+	erx_dt_t again;
+	bool set;
+	int chosen, len;
+
+	printf("chosen");
+	chosen = fdt_path_offset(bytes, "/chosen");
+	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++) {
+		value = chosen < 0 ? NULL : fdt_getprop(bytes, chosen, names[seed], &len);
+		if (value == NULL) {
+			printf(" %s - -", names[seed]);
+			continue;
+		}
+		set = false;
+		for (int at = 0; at < len; at++)
+			set = set || value[at] != 0;
+		printf(" %s %d %s", names[seed], len, set ? "set" : "zero");
+	}
+	reason = erx_dt_accept(bytes, length, &again);
+	printf(" accept %s\n", reason == NULL ? "ok" : reason);
 }
 
 static void
@@ -181,7 +216,9 @@ main(int argc, char **argv)
 		else if (count == 5 && strcmp(words[0], "fb") == 0)
 			fb_print(&tree, words[1], words[2], words[3], words[4]);
 		else if (count == 1 && strcmp(words[0], "seeds") == 0)
-			seeds_print(&tree);
+			seeds_print(&tree, bytes);
+		else if (count == 1 && strcmp(words[0], "chosen") == 0)
+			chosen_print(bytes, length);
 		else if (count == 5 && strcmp(words[0], "regs") == 0)
 			regs_print(&tree, words[1], words[2], words[3], words[4]);
 		else if (count == 6 && strcmp(words[0], "intx") == 0)

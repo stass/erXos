@@ -20,6 +20,7 @@
 
 #include "erx/core/boot_handoff.h"
 #include "erx/core/boot_place.h"
+#include "erx/core/dt.h"
 
 #include "arch/arm/mem.h"
 #include "erx_image.h"
@@ -328,12 +329,12 @@ drop_initrd(void *tree)
   return true;
 }
 
-// The root's read-only copy of the firmware's device tree
-// (docs/design-device-tree.md, "On Fiasco"): opened into the room the plan
-// chose, of the tree's declared size, without the initrd's properties, packed so
-// it holds no free space, and its whole pages reserved for the root to read and
-// never write. The root, not bootstrap, checks the copy's contents with
-// erx_dt_accept; this only moves the bytes.
+// The root's copy of the firmware's device tree (docs/design-device-tree.md,
+// "On Fiasco"): opened into the room the plan chose, of the tree's declared size,
+// without the initrd's properties, packed so it holds no free space, and its whole
+// pages reserved for the root, which reads them and writes only /chosen's seeds,
+// to zero them as it takes them (erx_dt_seeds_take). The root, not bootstrap,
+// checks the copy's contents with erx_dt_accept; this only moves the bytes.
 static erx_boot_range_t
 copy_device_tree(void const *fdt)
 {
@@ -347,11 +348,37 @@ copy_device_tree(void const *fdt)
   if (size == 0 || size > ERX_BOOT_TREE_MAX)
     refuse("device tree", "too_long");
   unsigned long pages = l4_round_page(size);
-  reserve({copy, pages}, ".erxtree", Region::Root, Region::Root_section_ro);
+  reserve({copy, pages}, ".erxtree", Region::Root, Region::Root_section_rw);
   memset(static_cast<char *>(target) + size, 0, pages - size);
   if (Cache::Data::enabled())
     Cache::Data::clean(copy, pages);
   return erx_boot_range_t{copy, size};
+}
+
+// Once the copy holds them, the firmware's tree keeps /chosen's seeds no longer:
+// each seed property's value is zeroed in place, its length kept, so the tree
+// still parses for whoever reads it after bootstrap and the root's copy is the
+// seeds' one place (docs/design-device-tree.md, "On Fiasco"). The tree lies in
+// RAM, where the loader wrote it; only its pointer is const.
+static void
+erase_seeds(void const *fdt)
+{
+  static char const *const names[ERX_DT_SEEDS] = ERX_DT_SEED_NAMES;
+  void *tree = const_cast<void *>(fdt);
+  int chosen = fdt_path_offset(tree, "/chosen");
+  if (chosen < 0)
+    return;
+  for (char const *name : names)
+    {
+      int length = 0;
+      void *value = fdt_getprop_w(tree, chosen, name, &length);
+      if (!value || length <= 0)
+        continue;
+      memset(value, 0, length);
+      // Down to memory, so no stale line or later reader there holds them.
+      if (Cache::Data::enabled())
+        Cache::Data::clean(reinterpret_cast<l4_addr_t>(value), length);
+    }
 }
 
 static void
@@ -423,6 +450,7 @@ erx_image_load(Platform_base *plat)
   // every image.
   reserve_plan();
   erx_boot_range_t tree = copy_device_tree(fdt);
+  erase_seeds(fdt);
   if (!erx_boot_handoff_write(&plan, args, args_length, stdout_path, stdout_length,
                               chosen_boot_pair(fdt, chosen), tree, cpu_id, handoff_record,
                               sizeof(handoff_record)))

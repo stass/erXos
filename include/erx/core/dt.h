@@ -308,11 +308,14 @@ erx_dt_regs_status_t erx_dt_registers(const erx_dt_t *tree, const char *path, co
 		    erx_dt_window_t window);
 
 /*
- * Fills *seeds from /chosen. A seed is absent when /chosen or its property
- * is missing or empty, or when every byte it would give is zero, as
- * erXos's kernel leaves it once it has used it.
+ * Takes /chosen's seeds: fills *seeds from them and zeroes every byte of
+ * each seed property's value in bytes, the writable buffer tree was
+ * accepted from, so the seeds' bytes are in *seeds alone. Each property
+ * keeps its length, so the bytes still accept, and a second take finds
+ * no seed. A seed is absent when /chosen or its property is missing or
+ * empty, or when every byte it would give is zero, as a take leaves it.
  */
-void		 erx_dt_seeds(const erx_dt_t *tree, erx_dt_seeds_t *seeds);
+void		 erx_dt_seeds_take(const erx_dt_t *tree, void *bytes, erx_dt_seeds_t *seeds);
 
 /* The name of a framebuffer format index, or NULL past the table. */
 const char	*erx_dt_fb_format_name(uint32_t format);

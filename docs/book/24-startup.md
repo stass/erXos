@@ -836,9 +836,13 @@ bytes from the board's RNG200 hardware generator
 ([design-platforms.md, Entropy sources](../design-platforms.md#entropy-sources)),
 and counts nothing from a read in which a word repeats the one before
 it, as a stuck generator's do.
+The seeds are secret, so they are kept in one place: once `bootstrap`
+has copied the tree for the root task, it zeroes them in the
+firmware's own tree, and the root task zeroes them in its copy as it
+reads them out.
 Either way the root task seeds its generator in step 5 of section
 24.2.2, prints a line naming each source that went in, and erases its
-copy of the seeds once its threads run.
+own record of the seeds once its threads run.
 
 What if the counter is the only source? A development build prints
 `erx: entropy: quality: low, from the counter alone` and goes on. A

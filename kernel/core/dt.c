@@ -1094,11 +1094,11 @@ any_set(const uint8_t *bytes, size_t length)
 }
 
 void
-erx_dt_seeds(const erx_dt_t *tree, erx_dt_seeds_t *seeds)
+erx_dt_seeds_take(const erx_dt_t *tree, void *bytes, erx_dt_seeds_t *seeds)
 {
 	static const char *const names[ERX_DT_SEEDS] = ERX_DT_SEED_NAMES;
 	const void *value;
-	size_t length;
+	size_t length, offset;
 	int chosen, len;
 
 	_Static_assert(sizeof(names) / sizeof(names[0]) == ERX_DT_SEEDS, "every seed has its name");
@@ -1115,8 +1115,11 @@ erx_dt_seeds(const erx_dt_t *tree, erx_dt_seeds_t *seeds)
 		/* Only the bytes the reader gives count: a zero prefix of a longer seed is absent. */
 		length = (size_t)len < ERX_DT_SEED_MAX ? (size_t)len : ERX_DT_SEED_MAX;
 		if (!any_set((const uint8_t *)value, length))
-			continue;
+			length = 0;
 		seeds->length[seed] = length;
 		memcpy(seeds->bytes[seed], value, length);
+		/* The value lies inside the accepted tree, so its offset in bytes does too. */
+		offset = (size_t)((const uint8_t *)value - (const uint8_t *)tree->bytes);
+		memset((uint8_t *)bytes + offset, 0, (size_t)len);
 	}
 }

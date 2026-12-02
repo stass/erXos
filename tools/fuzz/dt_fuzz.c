@@ -92,14 +92,17 @@ framebuffer_check(const erx_dt_t *tree, uint64_t base, uint64_t size)
 		abort();
 }
 
-/* A seed is either absent or at most ERX_DT_SEED_MAX bytes, not all of them zero. */
+/*
+ * A seed is either absent or at most ERX_DT_SEED_MAX bytes, not all of them zero, and
+ * the take leaves none in the tree: a second take finds no seed.
+ */
 static void
-seeds_check(const erx_dt_t *tree)
+seeds_check(const erx_dt_t *tree, void *bytes)
 {
 	erx_dt_seeds_t seeds;
 	bool set;
 
-	erx_dt_seeds(tree, &seeds);
+	erx_dt_seeds_take(tree, bytes, &seeds);
 	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++) {
 		if (seeds.length[seed] > ERX_DT_SEED_MAX)
 			abort();
@@ -109,6 +112,10 @@ seeds_check(const erx_dt_t *tree)
 		if (!set)
 			abort();
 	}
+	erx_dt_seeds_take(tree, bytes, &seeds);
+	for (size_t seed = 0; seed < ERX_DT_SEEDS; seed++)
+		if (seeds.length[seed] != 0)
+			abort();
 }
 
 /*
@@ -234,7 +241,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		}
 		framebuffer_check(&tree, 0x7e000000, 0x400000);
 		framebuffer_check(&tree, 0, UINT64_MAX);
-		seeds_check(&tree);
+		seeds_check(&tree, bytes);
 		registers_check(&tree);
 		intx_check(&tree, "/pcie");
 		intx_check(&tree, "/scb/pcie@7d500000");

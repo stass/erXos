@@ -25,4 +25,13 @@
 const char	*erx_fiasco_root_open(erx_boot_handoff_view_t *handoff, erx_pack_accepted_t *pack,
 		    erx_manifest_accepted_t *manifest);
 
+
+/*
+ * The bytes erx_boot_tree gives, writable, for the root's one write to its tree's copy:
+ * erx_dt_seeds_take zeroes /chosen's seeds there as it reads them, so their bytes are in
+ * no tree once the generator holds them (docs/design-device-tree.md, "On Fiasco"). NULL
+ * until erx_fiasco_root_open accepts a record.
+ */
+void		*erx_fiasco_root_tree_bytes(void);
+
 #endif /* ERX_FIASCO_ROOT_OPEN_H */

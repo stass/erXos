@@ -1084,12 +1084,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the saved frame it is resumed with. It harms only that program, since `erx_vcpu_resume` validates the frame and
   Fiasco sanitizes the processor state it restores; acceptable for Phase 1's trusted domains, and gone with erXos's
   kernel, which reads user-writable state only through accessors that load each field once.
-* [Medium] Fiasco backend, `liberx/backend/fiasco/root_open.c`: the root's read-only copy of the device tree keeps `/chosen`'s
-  `rng-seed` and `kaslr-seed` for the boot's life, so code in the root task (the system domain's ERTS, a NIF) can read
-  through `erx_boot_tree` the bytes that seeded the generator; erXos's kernel zeroes them before any space sees the tree
-  ([design-device-tree.md](design-device-tree.md)). The harness's boots from a dumped tree (`seeded_stdout_tree`
+* [Low] Fiasco boot seeds, what the take leaves open: the harness's boots from a dumped tree (`seeded_stdout_tree`
   in `tools/lib/erx/production_image.rb`, `tools/lib/erx/net_device.rb`) may replay a seed stored on disk; unverified.
-  The root also erases its stack copy of the seeds only after `erx_fiasco_root_up` has started the service thread.
+  The root erases its stack copy of the seeds only after `erx_fiasco_root_up` has started the service thread. When
+  bootstrap's `Dt::after_setup_memory_map` moves a tree its allocator cannot reach (`fiasco/bootstrap/server/src/dt.cc:270-283`),
+  the moved-from bytes keep the seeds where the loader wrote them; whether either platform's tree is moved is
+  unverified, and RAM there reaches a domain only through the root's pool, which zeroes each page it gives
+  (`erx_fiasco_pool_take`). A native test root without a program never takes the seeds, so its copy keeps them.
 * [Medium] Fiasco, Phase 1b's deferred guarantees: every guarantee the
   user-facing system on Fiasco rests on but does not get is a row of
   [Downsides against erXos's kernel](design-fiasco.md#downsides-against-erxoss-kernel),

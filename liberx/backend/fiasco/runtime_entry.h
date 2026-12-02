@@ -19,7 +19,7 @@
 /*
  * Accepts the firmware's device tree into *tree, once, before the root's service and
  * generator are up (docs/design-device-tree.md, "Facts into records"), and fills *seeds
- * from it: its /chosen seeds (erx_dt_seeds) and, when those are short (erx_entropy_board_wanted), the read
+ * from it: its /chosen seeds, which the take erases from the tree (erx_dt_seeds_take), and, when those are short (erx_entropy_board_wanted), the read
  * of the board's random generator that manifest gives the system domain
  * (erx_fiasco_rng200_read). The caller erases *seeds. Returns NULL, or why the root cannot
  * boot: the handoff carries no tree, the reader refused it, or the generator's row names

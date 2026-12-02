@@ -30,12 +30,17 @@ Decisions every reader needs:
   DMA walk is the one erXos's kernel allocates DMA memory by.
   It walks the tree through `libfdt` with every check on, recurses
   nowhere and allocates nothing, and has a fuzz target.
-* **The tree reaches the root as a read-only copy at a known place.** On
+* **The tree reaches the root as a copy at a known place.** On
   Fiasco, `bootstrap` packs a copy of the tree into pages of its own,
-  which `sigma0` pages to the root read-only, and the boot handoff record
-  names their range. On erXos's kernel, the root holds a read-only object
-  of the tree at a well-known slot. `liberx`'s `erx_boot_tree` returns the
-  tree's bytes on both, so nothing above it knows which kernel runs.
+  which `sigma0` pages to the root, and the boot handoff record names
+  their range. On erXos's kernel, the root holds a read-only object of
+  the tree at a well-known slot. `liberx`'s `erx_boot_tree` returns the
+  tree's bytes, read-only, on both, so nothing above it knows which
+  kernel runs.
+* **The seeds are in one place once read.** `/chosen`'s `rng-seed` and
+  `kaslr-seed` are secret: whoever reads them zeroes them in the tree
+  it read them from, and no other tree keeps them ([On
+  Fiasco](#on-fiasco), [On erXos's kernel](#on-erxoss-kernel)).
 * **An absent value withholds exactly what is made from it.** A value the
   tree lacks, or that fails its check, is absent, never guessed. A device
   whose DMA range is absent gets no DMA memory; a network device whose
@@ -128,7 +133,7 @@ a page fault in a root region only with the rights its sub-type grants
 (`l4re-core/sigma0/server/src/init_mem.cc:71-80`, `memmap.cc:158-180`,
 `mem_man.cc:266-277`), so the root can reach those bytes only through
 `sigma0`'s RAM request, which maps them writable and executable
-(`memmap.cc:124-128`). The root reads the tree from the read-only copy whose range the
+(`memmap.cc:124-128`). The root reads the tree from the copy whose range the
 handoff names (`liberx/backend/fiasco/root_open.c`, `erx_boot_tree`).
 
 The tree carries two copies of `libfdt`, each file under
@@ -210,9 +215,13 @@ step 4 of [Boot handoff](design-fiasco.md#boot-handoff)):
    strings and no free space: a few pages on QEMU `virt`, whose own tree
    declares 1 MiB;
 3. reserve the copy's whole pages as a root region named `.erxtree` with
-   the read-only sub-type, as the handoff page is reserved, and clean
-   them to memory;
-4. write the copy's start and length into the handoff record.
+   the read-write sub-type, and clean them to memory;
+4. zero `/chosen`'s `rng-seed` and `kaslr-seed` in place in the
+   firmware's own tree, each property keeping its length so the tree
+   still parses for whoever reads it after `bootstrap`, and clean them
+   to memory (`erase_seeds`), so the copy holds the seeds' one remaining
+   bytes;
+5. write the copy's start and length into the handoff record.
 
 A failure of any step, or a packed tree longer than
 `ERX_BOOT_TREE_MAX`, refuses the boot with
@@ -225,8 +234,14 @@ The handoff record carries the copy as two fields, `tree_start` and
 `erx_boot_handoff_accept` refuses, with the reason `tree_range`, a start
 that is not page-aligned, a length of 0 or above `ERX_BOOT_TREE_MAX`, or a
 range whose end overflows. The view it returns carries the range. In its
-step 2 the root reads the copy's pages through page faults, as it reads
-the handoff page, so it maps them read-only and never writes them.
+step 2 the root touches the copy's pages through page faults while
+`sigma0` is still its pager, which maps them read-write by their
+sub-type. The root's one write to them is the seeds' take: in its step 4
+`erx_dt_seeds_take` copies `/chosen`'s seeds out for the generator and
+zeroes their values in the copy, so once the generator holds them, and
+the root has erased its own record of them, their bytes are in no tree
+and no record. Nothing else reaches either tree: the root never maps the
+firmware's (below), and no call gives a domain the copy's pages.
 
 The kernel information page's `dt_addr` and the `.dtb` region are not
 used: they would give the root the firmware's own bytes, at an alignment
@@ -539,11 +554,14 @@ address: the window is the row's, so the tree can withhold the read but
 never move it onto another device's page, as the framebuffer's window
 bounds where the tree may place the framebuffer.
 
-**The seeds.** `erx_dt_seeds(tree, &seeds)` copies `/chosen`'s
-`rng-seed` and `kaslr-seed`, each up to 1024 bytes, one BLAKE3 chunk, so
-it mixes as one part; a longer one gives its first 1024. A property that
-is missing, empty or all zeros is absent, as erXos's kernel leaves it once
-it has used it. The bytes are secret, and whoever asks for them erases
+**The seeds.** `erx_dt_seeds_take(tree, bytes, &seeds)` copies
+`/chosen`'s `rng-seed` and `kaslr-seed`, each up to 1024 bytes, one
+BLAKE3 chunk, so it mixes as one part; a longer one gives its first 1024.
+It zeroes every byte of each property's value in `bytes`, the writable
+buffer the view was accepted from, keeping its length, so the tree still
+accepts and the seeds are in the caller's record alone. A property that
+is missing, empty or all zeros is absent, as a take leaves it. The bytes
+are secret, and whoever takes them erases
 them. The boot seed's one sequence, `erx_rng_seed` in
 `kernel/core/rng_seed.c`, keys a generator from the counter and mixes each
 present seed in on its own, in that order; Fiasco's root seeds through
@@ -708,7 +726,7 @@ ran.
   arbitrary bytes into `erx_dt_accept`, and an accepted view into
   `erx_dt_device` with and without a DMA limit, `erx_dt_bridge`, the
   `interrupt-map` read, `erx_dt_framebuffer`, `erx_dt_registers` and
-  `erx_dt_seeds`, under ASan and UBSan, with the platforms' trees, the
+  `erx_dt_seeds_take`, taken twice so the second finds no seed, under ASan and UBSan, with the platforms' trees, the
   fixtures and a truncated and a nested tree as its corpus, each in a
   buffer of exactly its length. Seeds: `fdt_check_header` called before
   `fdt_check_full`; the header's `totalsize` passed to `fdt_check_full`
