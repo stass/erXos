@@ -519,8 +519,18 @@ scripts live in `~/erxos-scratch/tools/`.
   * Fix a finding by subtraction first (derive, narrow a type, delete a
     path), and add a check only when that fails.
   * Rules have names, not numbers, and refusals say plainly what is wrong.
-  * A checker or policy module past about 1,000 lines gets a simplicity
-    pass before it grows further.
+* **One tool, one job.** A command, module or file does the one job its
+  name and its design state. Before adding a subcommand, option, mode or
+  public function to an existing one, check that it belongs to that job;
+  if it does not, it goes to the tool or module whose job it is, or to a
+  new one. Never add a second way in to something another entry point
+  already does (a `make` target and an `erx` subcommand for the same
+  check). A briefed change that adds a command names where it goes and
+  why. A tool or module past about 1,000 lines or 20 subcommands, a
+  checker or policy module included, gets a simplicity pass that asks what
+  to split out before it grows further, and each drift review lists the
+  subcommands, options and public functions added since the last one,
+  with the job each serves.
 * **No new mechanism without a design that names it.** Before adding a
   facet, protocol, process kind, registry, flag or special case, find the
   mechanism the design documents already give for the job and use it. A
