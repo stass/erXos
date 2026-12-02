@@ -52,19 +52,20 @@ erx_fiasco_band_levels(erx_band_t band)
 }
 
 int
-erx_fiasco_band_domain(const erx_fiasco_domain_space_create_request_t *request, erx_fiasco_task_band_t *row)
+erx_fiasco_band_domain(const erx_fiasco_domain_space_create_request_t *request, erx_fiasco_task_band_t *row,
+    erx_fiasco_domain_band_t *domain)
 {
 	if (erx_band_name(request->band) == NULL || erx_band_name(request->space_band) == NULL ||
 	    request->slice_us < ERX_SLICE_MIN_US || request->slice_us > ERX_SLICE_MAX_US || request->cpuset == 0)
 		return (ERX_EINVAL);
-	*row = (erx_fiasco_task_band_t){ .band = request->band, .space_band = request->space_band,
-	    .slice_us = request->slice_us,
+	*row = (erx_fiasco_task_band_t){ .band = request->band };
+	*domain = (erx_fiasco_domain_band_t){ .space_band = request->space_band, .slice_us = request->slice_us,
 	    .run = erx_seat_run(request->cpuset, request->capacity_first, request->rate_mcpu) };
 	return (ERX_OK);
 }
 
 erx_fiasco_task_band_t
-erx_fiasco_band_inherit(const erx_fiasco_task_band_t *creator, uint32_t creator_domain)
+erx_fiasco_band_inherit(const erx_fiasco_domain_band_t *domain, uint32_t creator_domain)
 {
-	return ((erx_fiasco_task_band_t){ .domain = creator_domain, .band = creator->space_band });
+	return ((erx_fiasco_task_band_t){ .domain = creator_domain, .band = domain->space_band });
 }

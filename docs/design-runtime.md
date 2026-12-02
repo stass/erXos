@@ -1182,10 +1182,16 @@ and the machine's CPUs and returns the grant as this machine can honour
 it: its cpuset narrowed to the machine's CPUs, its quota lowered to what
 that set can spend in a period (the period times its CPU count), and
 everything else unchanged. A grant that meets no CPU of the machine has
-no effective grant: the function refuses it with the diagnostic
-`the grant's CPU set 0x10 names no CPU this machine has (0xf)`, which
-the plan prefixes with the domain's name, and the plan refuses the
-domain before it creates anything. The function returns a single-member
+no effective grant: the function refuses it with the reason
+`the grant's CPU set names no CPU this machine has`, and the plan
+refuses the domain before it creates anything. Since no manifest check
+or request check can see which CPUs the booted machine has, the plan's
+refusal is a value, not only a status: which grant had none (the
+domain's own or its sub-space group's), the reason, the grant's set and
+the machine's. The domain library hands it to the domain service, whose
+log line names the domain:
+`configured domain storage did not start: {einval,<<"the grant's CPU set names no CPU this machine has (its CPU set 0x10, the machine's 0xf)">>}`.
+The function returns a single-member
 struct, `erx_grant_effective_t`, that only it fills, and the three places
 a grant leaves the domain library take that type: the group's
 configuration, the domain row of the Fiasco backend's root-only space

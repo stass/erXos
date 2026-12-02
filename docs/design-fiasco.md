@@ -567,9 +567,10 @@ through the same function. The narrowing is one function, and its result is a
 single-member struct that only it returns and that the root's one call of `l4_scheduler_run_thread`
 takes, so a mask that skipped the narrowing fails to build, as a placement of a task capability
 does ([Who holds what](#who-holds-what)), and a test that tries one is kept as a build that must
-fail. The domain library's plan refuses a domain whose grant holds no online CPU, with a
-diagnostic naming the domain and its set, before it creates anything, so the narrowed mask of a
-thread with none requested is never empty. So no start or affinity change places a thread outside its domain's set, and a thread
+fail. The domain library's plan refuses a domain whose grant holds no online CPU before it
+creates anything, with a refusal that carries the grant's set and the machine's, which the domain
+service logs with the domain's name ([design-runtime.md](design-runtime.md#cpus-and-threads)), so
+the narrowed mask of a thread with none requested is never empty. So no start or affinity change places a thread outside its domain's set, and a thread
 runs on the root service's CPU only when its domain's set holds that CPU. A group's
 configured CPU set is recorded narrowed to the domain's set, as erXos's kernel narrows a group's set
 down the tree, and places no thread (FD15). The root counts a domain's threads across its tasks, its sub-spaces' included,
@@ -973,6 +974,11 @@ changes it:
 * Every other task names its creator's domain row and runs at that row's band for the spaces below
   it. The root service gives that band to every space a task creates and never takes one from the
   creating task.
+* Only a domain row holds the domain's sub-space band, CPU set and slice: every row keeps its domain
+  row's index and its own threads' band, and the rest is a record a sub-space's row does not hold,
+  whose bytes only the task table names and which it reads only through a row's domain. So every
+  thread takes its seat, CPU set and quantum from its domain, and a read of a sub-space's own row
+  for them does not build.
 * The root's own row is the system domain's domain row: the root band for its own threads, the
   app band for the spaces it makes with `erx_space_create` (the native suites' tasks and the
   launcher's test tasks), and no limits but the root's own tables.
@@ -4934,7 +4940,7 @@ Each test below names the seeded failure that proves it ran:
 | no task capability | a probe of every slot of a domain finds no task, factory, thread or scheduler | a placement of the domain's own task capability, kept as a build that must fail |
 | direct doorbell | a ring and its wake make no request to the root (the root's request count is unchanged) | the trigger stub sends a request |
 | band | a fixed piece of a configured domain's ordinary work takes no longer, within a tenth, while an app-band domain spins every thread on its CPU | the spinning domain placed at the base level: the work takes its turns among the spinner's threads and several times as long |
-| quantum | two threads of a task the root launched, alone on one CPU, take turns whose median of 15 lies within 250..4000 us around the root's 1000 us slice | the root giving a thread the slice of its task's own row, which holds none, in place of its domain row's: the threads take Fiasco's 10 ms default |
+| quantum | two threads of a task the root launched, alone on one CPU, take turns whose median of 15 lies within 250..4000 us around the root's 1000 us slice | the root giving a thread no slice from its domain row's record: the threads take Fiasco's 10 ms default (a read of the task's own row for it does not build) |
 | base sharing | the `system_domain` suite's load on one CPU, `LOADERS` processes calling each party without pause: the system domain's own facet, the session's and that of a peer whose limits record names `interactive` each answer within `LOAD_MS` | the root band's base one priority above the base level: the session and the peer answer nothing |
 | urgent thread | at one CPU and at four, a thread of a driver-band task that set its urgency above its group's base finishes a fixed piece of work in the same time, within a tenth, while a base-level thread of another task on its CPU is woken every 100 us | the service's body answering without its `l4_scheduler_run_thread`: the wakes preempt the thread and the work takes longer |
 | urgency ceiling | a thread of an app-band task and one of an interactive-band task each call `erx_thread_set_urgency` with `ERX_URGENCY_MAX`: a base-level thread's fixed piece of work beside each takes no longer | the root's table giving every band the urgent level as its ceiling: the app thread runs above the base and the work waits |

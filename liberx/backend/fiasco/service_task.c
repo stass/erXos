@@ -52,8 +52,9 @@ typedef enum pair_slot {
 /* What erx_space_create hands the fill of its space record. */
 typedef struct task_create {
 	const erx_fiasco_space_create_request_t *request;
-	/* A domain's space create's domain row, checked, less its own index; NULL for any other create. */
-	const erx_fiasco_task_band_t *domain;
+	/* A domain's space create's bands, checked, less its own index, and its domain record; NULL for any other create. */
+	const erx_fiasco_task_band_t *bands;
+	const erx_fiasco_domain_band_t *domain;
 	uint32_t	caller;
 	uint32_t	parent;		/* the parent's task */
 	uint32_t	gate;		/* as erx_fiasco_gate_named gave it */
@@ -72,6 +73,7 @@ static bool	task_objects_make(uint32_t);
 static int	task_create(task_create_t *, uint64_t *);
 static int	task_fill_space(uint32_t, const void *);
 static void	task_unrun(uint32_t);
+static void	task_domain_set(uint32_t, const erx_fiasco_domain_band_t *);
 static void	task_unmake(uint32_t);
 static void	task_stop(uint32_t, uint32_t, int64_t);
 static void	task_finish(uint32_t);
@@ -127,6 +129,22 @@ erx_fiasco_task(uint32_t task)
 	return (erx_backend_grow_table_at(&task_rows, task));
 }
 
+erx_fiasco_domain_band_t
+erx_fiasco_task_domain(uint32_t task)
+{
+	erx_fiasco_domain_band_t domain;
+
+	bcopy(erx_fiasco_task(erx_fiasco_task(task)->bands.domain)->domain.domain_opaque, &domain, sizeof(domain));
+	return (domain);
+}
+
+/* The record of a domain row the task table just filled; no other row holds one. */
+static void
+task_domain_set(uint32_t task, const erx_fiasco_domain_band_t *domain)
+{
+	bcopy(domain, erx_fiasco_task(task)->domain.domain_opaque, sizeof(*domain));
+}
+
 bool
 erx_fiasco_task_live(uint32_t task)
 {
@@ -173,8 +191,9 @@ erx_fiasco_task_table_init(const erx_grant_effective_t *system)
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->state = ERX_FIASCO_TASK_LIVE;
 	/* The root's row is the system domain's domain row: its own threads in the root band, the spaces it makes in the app band. */
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->bands = (erx_fiasco_task_band_t){ .domain = ERX_FIASCO_TASK_ROOT,
-	    .band = ERX_FIASCO_BAND_ROOT, .space_band = ERX_BAND_APP, .slice_us = grant.slice_us,
-	    .run = erx_seat_run(grant.cpuset, grant.capacity_first, erx_grant_rate_mcpu(&grant)) };
+	    .band = ERX_FIASCO_BAND_ROOT };
+	task_domain_set(ERX_FIASCO_TASK_ROOT, &(erx_fiasco_domain_band_t){ .space_band = ERX_BAND_APP,
+	    .slice_us = grant.slice_us, .run = erx_seat_run(grant.cpuset, grant.capacity_first, erx_grant_rate_mcpu(&grant)) });
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->threads[0] = ERX_FIASCO_TASK_THREAD_STARTED;
 	/* The first thread, which bootstrap started, is a worker; the service thread sits at its seat. */
 	erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->seat[0] = 0;
@@ -407,13 +426,15 @@ int
 erx_fiasco_task_create_domain_body(uint32_t caller, const erx_fiasco_domain_space_create_request_t *request,
     uint64_t *space)
 {
+	erx_fiasco_domain_band_t domain;
 	erx_fiasco_task_band_t row;
 
 	if (caller != ERX_FIASCO_TASK_ROOT)
 		return (ERX_ENOTSUP);
-	if (erx_fiasco_band_domain(request, &row) != ERX_OK)
+	if (erx_fiasco_band_domain(request, &row, &domain) != ERX_OK)
 		return (ERX_EINVAL);
-	return (task_create(&(task_create_t){ .request = &request->space, .domain = &row, .caller = caller }, space));
+	return (task_create(&(task_create_t){ .request = &request->space, .bands = &row, .domain = &domain,
+	    .caller = caller }, space));
 }
 
 static int
@@ -452,8 +473,8 @@ task_fill_space(uint32_t record, const void *argument)
 {
 	const task_create_t *const create = argument;
 	const uint32_t domain = erx_fiasco_task(create->caller)->bands.domain;
-	erx_fiasco_task_band_t bands = create->domain != NULL ? *create->domain :
-	    erx_fiasco_band_inherit(&erx_fiasco_task(domain)->bands, domain);
+	const erx_fiasco_domain_band_t creator = erx_fiasco_task_domain(create->caller);
+	erx_fiasco_task_band_t bands = create->domain != NULL ? *create->bands : erx_fiasco_band_inherit(&creator, domain);
 	erx_fiasco_task_pairs_t pairs;
 	erx_fiasco_task_t *parent;
 	uint32_t task = 1;
@@ -477,6 +498,8 @@ task_fill_space(uint32_t record, const void *argument)
 
 	*erx_fiasco_task(task) = (erx_fiasco_task_t){ .state = ERX_FIASCO_TASK_LIVE, .flags = (uint32_t)create->request->flags,
 	    .pairs = pairs, .test_task = create->test_task, .bands = bands };
+	if (create->domain != NULL)
+		task_domain_set(task, create->domain);
 	if (!task_objects_make(task)) {
 		/* No thread ever ran, so nobody waits on the ended semaphore, no status is owed, and its memory is a few pages. */
 		task_unrun(task);

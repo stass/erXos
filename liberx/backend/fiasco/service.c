@@ -817,7 +817,7 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 	}
 
 	/* Any slot is a seat of the run, which is fixed for the domain's life, so the row keeps the seat. */
-	row->seat[index] = (uint8_t)erx_seat(&erx_fiasco_task(row->bands.domain)->bands.run,
+	row->seat[index] = (uint8_t)erx_seat(&erx_fiasco_task_domain(task).run,
 	    request->slot > ERX_SLOT_NONE ? ERX_SLOT_NONE : (uint32_t)request->slot);
 	start = (uint64_t *)(void *)&record->start;
 	for (size_t word = 0; word < sizeof(record->start) / sizeof(uint64_t); word++)
@@ -893,10 +893,10 @@ static l4_sched_param_t
 service_sched_param(uint32_t task, uint32_t index)
 {
 	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
-	const erx_fiasco_task_band_t *const domain_row = &erx_fiasco_task(row->bands.domain)->bands;
-	const uint64_t mask = row->affinity[index] & domain_row->run.cpuset;
-	const uint32_t cpu = erx_seat_cpu(&domain_row->run, row->seat[index], mask != 0 ? mask : domain_row->run.cpuset);
-	l4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(row->bands.band).base, domain_row->slice_us);
+	const erx_fiasco_domain_band_t domain = erx_fiasco_task_domain(task);
+	const uint64_t mask = row->affinity[index] & domain.run.cpuset;
+	const uint32_t cpu = erx_seat_cpu(&domain.run, row->seat[index], mask != 0 ? mask : domain.run.cpuset);
+	l4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(row->bands.band).base, domain.slice_us);
 
 	param.affinity = l4_sched_cpu_set(0, 0, (l4_umword_t)1 << cpu);
 	return (param);
@@ -929,7 +929,7 @@ service_thread_set_affinity(uint32_t caller, uint64_t thread, uint64_t mask)
 		return (ERX_EINVAL);
 	row = erx_fiasco_task(task);
 	if (row->threads[index] == ERX_FIASCO_TASK_THREAD_ABSENT ||
-	    (mask & erx_fiasco_task(row->bands.domain)->bands.run.cpuset) == 0)
+	    (mask & erx_fiasco_task_domain(task).run.cpuset) == 0)
 		return (ERX_EINVAL);
 	row->affinity[index] = mask;
 	if (row->threads[index] != ERX_FIASCO_TASK_THREAD_STARTED)
@@ -1010,7 +1010,7 @@ erx_fiasco_test_cpu_count(void)
 int
 erx_fiasco_test_thread_priority(uint32_t index, uint32_t priority, uint64_t mask)
 {
-	l4_sched_param_t param = l4_sched_param(priority, erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->bands.slice_us);
+	l4_sched_param_t param = l4_sched_param(priority, erx_fiasco_task_domain(ERX_FIASCO_TASK_ROOT).slice_us);
 
 	param.affinity = l4_sched_cpu_set(0, 0, mask);
 	return (service_failed(l4_scheduler_run_thread(L4_BASE_SCHEDULER_CAP, erx_fiasco_thread_cap(index), &param)) ?

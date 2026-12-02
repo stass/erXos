@@ -51,19 +51,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `used` partial with `guarantee`, `cap` and `carved` exact (the topic refuses every handle but `ERX_CAP_SELF`
   and reports only `used`: `service.c`, `ERX_INFO_BUDGET`); and the tests and seeded fault the design lists ([design-fiasco.md](design-fiasco.md), "Memory and
   budgets" and "Reporting a budget"). It blocks the release.
-* [High] 0.2 on Fiasco, `liberx/backend/fiasco` and the domain service: each domain's threads within its
-  grant's CPU set. The root starts each thread on its seat's CPU within the domain row's run and refuses a move
-  naming no CPU of the set (`service_sched_param`, `service_thread_set_affinity`), but a domain whose set names
-  no online CPU is refused by its plan (`erx_grant_effective`) as `ERX_EINVAL`: a plan answers a status, so the
-  diagnostic the design names, with the domain and both sets, reaches no one. Only a domain row holds a run: a
-  sub-space's row holds none, so the narrowing reads it through the row's `domain`, never the task's own row;
-  moving `space_band`, `run` and `slice_us` into a record only domain rows have would make the wrong read
-  unwritable ([design-fiasco.md](design-fiasco.md#bands)).
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco`: every thread start reads the band table only because each
   `l4_scheduler_run_thread` site (`service.c`, `watchdog_thread.c`) calls `erx_fiasco_band_levels`; a new
   site with its own `l4_sched_param` builds. Make `band.c` the one producer of the scheduling parameters,
-  from a band, a slice and a CPU mask, with a chokepoint rule refusing `l4_sched_param(` elsewhere (the CPU narrowing
-  above wants the same function) ([design-fiasco.md](design-fiasco.md#bands)).
+  from a band, a slice and a CPU mask, with a chokepoint rule refusing `l4_sched_param(` elsewhere (the CPU narrowing in
+  `service_sched_param` wants the same function) ([design-fiasco.md](design-fiasco.md#bands)).
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.c` (`service_sched_param`), the CPU ceiling: the root
   narrows every start and move to the domain's set and hands Fiasco one CPU, but the narrowed mask is a plain
   `l4_sched_param_t` that four other `l4_scheduler_run_thread` sites (`service_start`, `watchdog_thread.c`,
@@ -76,8 +68,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   ([design-runtime.md](design-runtime.md#cpus-and-threads)). Derive it once in `root_boot` and hand the same
   value to both.
 * [Low] 0.2 on Fiasco, seats: only the root's own threads are checked on four CPUs (`native_trace`'s backend
-  lines); no case shows where another domain's threads land, and no guest seed breaks the root's reading of
-  the run through the row's `domain` or its narrowing to the set
+  lines); no case shows where another domain's threads land, and no guest seed breaks the root's narrowing
+  to the set
   ([design-runtime.md](design-runtime.md#cpus-and-threads)).
 * [High] 0.2 on Fiasco, `test/guest`: the rest of the band suite of
   [the verification](design-fiasco.md#verification), its sub-space band, app session band and root-only domain

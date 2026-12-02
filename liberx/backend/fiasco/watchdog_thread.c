@@ -82,7 +82,7 @@ erx_fiasco_watchdog_start(const erx_watchdog_config_t *config, erx_watchdog_mode
 {
 	const l4_cap_idx_t thread = (l4_cap_idx_t)erx_fiasco_root_slot_cap(ERX_FIASCO_SLOT_WATCHDOG);
 	const l4_sched_param_t param = l4_sched_param(erx_fiasco_band_levels(ERX_FIASCO_BAND_WATCHDOG).base,
-	    erx_fiasco_task(ERX_FIASCO_TASK_ROOT)->bands.slice_us);
+	    erx_fiasco_task_domain(ERX_FIASCO_TASK_ROOT).slice_us);
 
 	watchdog_config = *config;
 	watchdog_mode = mode;

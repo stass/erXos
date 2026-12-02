@@ -70,6 +70,16 @@ typedef struct erx_fiasco_task_pairs {
 	erx_slot_pair_t	ended;
 } erx_fiasco_task_pairs_t;
 
+/*
+ * A domain row's erx_fiasco_domain_band_t, as bytes only service_task.c names (chokepoint
+ * fiasco-domain-band-opaque): zero in a sub-space's row, and read only by
+ * erx_fiasco_task_domain, through a row's domain, so the record a thread's set, seat and
+ * quantum come from is always its domain's and reading a sub-space's own does not build.
+ */
+typedef struct erx_fiasco_domain_bytes {
+	_Alignas(erx_fiasco_domain_band_t) unsigned char domain_opaque[sizeof(erx_fiasco_domain_band_t)];
+} erx_fiasco_domain_bytes_t;
+
 typedef struct erx_fiasco_task {
 	erx_fiasco_task_state_t	 state;
 	uint32_t		 flags;		/* ERX_SPACE_* */
@@ -90,6 +100,7 @@ typedef struct erx_fiasco_task {
 	erx_log_rate_t		 log_rate;	/* what its erx_debug_log lines have cost, zero at its start */
 	bool			 test_task;	/* the launcher made it, so its task_write reaches the console */
 	erx_fiasco_task_band_t	 bands;		/* fixed when it is made (band.h) */
+	erx_fiasco_domain_bytes_t domain;	/* in a domain row, fixed when it is made */
 	/* Counted, never printed: its messages the decoder refused, zero at its start. */
 	_Atomic uint64_t	 refused;
 } erx_fiasco_task_t;
@@ -105,6 +116,11 @@ erx_fiasco_task_t	*erx_fiasco_task(uint32_t task);
  * the row is the home's one record, so an ended task is no group's home.
  */
 bool		erx_fiasco_task_group_home(uint32_t record, uint32_t *task);
+/*
+ * The record of the domain row a task's row names (band.h): its domain's sub-space band,
+ * slice and run, the one read of them, for the task at any index that has a row.
+ */
+erx_fiasco_domain_band_t	erx_fiasco_task_domain(uint32_t task);
 /* Whether the index names a live task: what the decoder asks about a gate's label. */
 bool		erx_fiasco_task_live(uint32_t task);
 /*

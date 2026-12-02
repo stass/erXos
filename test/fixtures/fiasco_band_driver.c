@@ -18,16 +18,17 @@
 #include "liberx/backend/fiasco/band.h"
 #include "liberx/backend/fiasco/service_wire.h"
 
-/* A domain row of an interactive domain, task 7, whose sub-spaces run in the app band. */
-static const erx_fiasco_task_band_t session_row = { .domain = 7, .band = ERX_BAND_INTERACTIVE,
-    .space_band = ERX_BAND_APP, .slice_us = 1000, .run = { .cpuset = 0x3, .first = 0, .length = 2 } };
+/* The domain record of an interactive domain's row, task 7, whose sub-spaces run in the app band. */
+static const erx_fiasco_domain_band_t session_domain = { .space_band = ERX_BAND_APP, .slice_us = 1000,
+    .run = { .cpuset = 0x3, .first = 0, .length = 2 } };
 
+/* A row's bands and the domain record beside it, zero for a row that holds none. */
 static void
-print_bands(const char *name, int status, const erx_fiasco_task_band_t *bands)
+print_bands(const char *name, int status, const erx_fiasco_task_band_t *bands, const erx_fiasco_domain_band_t *domain)
 {
 	printf("%s %d domain=%u band=%u space_band=%u slice_us=%u run=%#llx/%u/%u\n", name, status, bands->domain,
-	    bands->band, bands->space_band, bands->slice_us, (unsigned long long)bands->run.cpuset, bands->run.first,
-	    bands->run.length);
+	    bands->band, domain->space_band, domain->slice_us, (unsigned long long)domain->run.cpuset, domain->run.first,
+	    domain->run.length);
 }
 
 /*
@@ -39,9 +40,10 @@ domain_create(const char *name, uint32_t band, uint32_t space_band, uint32_t sli
 {
 	const erx_fiasco_domain_space_create_request_t request = { .band = band, .space_band = space_band,
 	    .cpuset = cpuset, .slice_us = slice_us, .capacity_first = 5, .rate_mcpu = 1500 };
+	erx_fiasco_domain_band_t domain = { 0 };
 	erx_fiasco_task_band_t bands = { 0 };
 
-	print_bands(name, erx_fiasco_band_domain(&request, &bands), &bands);
+	print_bands(name, erx_fiasco_band_domain(&request, &bands, &domain), &bands, &domain);
 }
 
 static bool
@@ -66,7 +68,7 @@ main(void)
 {
 	const erx_band_t bands[] = { ERX_FIASCO_BAND_WATCHDOG, ERX_FIASCO_BAND_ROOT, ERX_BAND_DRIVER,
 	    ERX_BAND_INTERACTIVE, ERX_BAND_APP, ERX_FIASCO_BAND_NONE, ERX_FIASCO_BAND_WATCHDOG + 1 };
-	const erx_fiasco_task_band_t inherited = erx_fiasco_band_inherit(&session_row, 7);
+	const erx_fiasco_task_band_t inherited = erx_fiasco_band_inherit(&session_domain, 7);
 
 	/* Each band's levels, base..ceiling. */
 	printf("levels");
@@ -85,8 +87,8 @@ main(void)
 	domain_create("domain slice_long", ERX_BAND_DRIVER, ERX_BAND_DRIVER, ERX_SLICE_MAX_US + 1, 0xc);
 	domain_create("domain cpuset_empty", ERX_BAND_DRIVER, ERX_BAND_DRIVER, 1000, 0);
 
-	/* A program of the session, which a task of the session's domain makes. */
-	print_bands("space of_session", 0, &inherited);
+	/* A program of the session, which a task of the session's domain makes: its row holds no domain record. */
+	print_bands("space of_session", 0, &inherited, &(const erx_fiasco_domain_band_t){ 0 });
 
 	wire("exact", sizeof(erx_fiasco_domain_space_create_request_t) / sizeof(uint64_t));
 	wire("short", sizeof(erx_fiasco_space_create_request_t) / sizeof(uint64_t));

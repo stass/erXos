@@ -31,38 +31,46 @@ typedef struct erx_fiasco_band_levels {
 } erx_fiasco_band_levels_t;
 
 /*
- * What a task row keeps of its bands. Every task names its domain row, the task its domain's
- * domain_space_create made, or the root's own row; a domain row also holds the band of every
- * space made below the domain, its effective grant's run, whose cpuset is the domain's CPU
- * set, and its grant's slice, which is the quantum of every thread of every task that names
- * the row.
+ * What every task row keeps of its bands: its domain row, the task its domain's
+ * domain_space_create made, or the root's own row, and its own threads' band.
  */
 typedef struct erx_fiasco_task_band {
 	uint32_t	domain;		/* its domain row's task index */
 	erx_band_t	band;		/* its threads' */
-	erx_band_t	space_band;	/* in a domain row: its sub-spaces' */
-	uint32_t	slice_us;	/* in a domain row: its grant's slice, in ERX_SLICE_MIN_US..ERX_SLICE_MAX_US */
-	erx_seat_run_t	run;		/* in a domain row: where its threads sit (erx/core/seat.h) */
 } erx_fiasco_task_band_t;
+
+/*
+ * What only a domain row holds: the band of every space made below the domain, its grant's
+ * slice, which is the quantum of every thread of every task that names the row, and its
+ * effective grant's run, whose cpuset is the domain's CPU set. A sub-space's row holds none,
+ * and a task's is read only through its row's domain (erx_fiasco_task_domain), so no thread
+ * takes a set, a seat or a quantum from a row that is not its domain's.
+ */
+typedef struct erx_fiasco_domain_band {
+	erx_band_t	space_band;	/* its sub-spaces' */
+	uint32_t	slice_us;	/* in ERX_SLICE_MIN_US..ERX_SLICE_MAX_US */
+	erx_seat_run_t	run;		/* where its threads sit (erx/core/seat.h) */
+} erx_fiasco_domain_band_t;
 
 /* The levels of a band a row holds: an erx_band_t member or one of the root's own. */
 erx_fiasco_band_levels_t	erx_fiasco_band_levels(erx_band_t band);
 
 /*
  * The domain row a domain_space_create request asks for, checked before anything is made:
- * the request's bands, slice and run, the run from its CPU set, capacity_first and rate. A
- * band outside erx_band_t's members, a slice outside ERX_SLICE_MIN_US..ERX_SLICE_MAX_US, or
- * an empty CPU set is ERX_EINVAL, and *row is left as it was. A
- * domain row names itself, so its domain, the new task's index, is written by the fill that
- * picks the index.
+ * the request's band, and its sub-space band, slice and run, the run from its CPU set,
+ * capacity_first and rate. A band outside erx_band_t's members, a slice outside
+ * ERX_SLICE_MIN_US..ERX_SLICE_MAX_US, or an empty CPU set is ERX_EINVAL, and *row and
+ * *domain are left as they were. A domain row names itself, so its domain, the new task's
+ * index, is written by the fill that picks the index.
  */
-int	erx_fiasco_band_domain(const erx_fiasco_domain_space_create_request_t *request, erx_fiasco_task_band_t *row);
+int	erx_fiasco_band_domain(const erx_fiasco_domain_space_create_request_t *request, erx_fiasco_task_band_t *row,
+	    erx_fiasco_domain_band_t *domain);
 
 /*
- * The bands of any other space, made by a task whose domain row is `creator`, at task index
- * creator_domain: it names that domain row and runs at the row's sub-space band, never at
- * its creator's own band.
+ * The bands of any other space, made by a task whose domain row, at task index
+ * creator_domain, holds `domain`: it names that domain row and runs at the row's sub-space
+ * band, never at its creator's own band.
  */
-erx_fiasco_task_band_t	erx_fiasco_band_inherit(const erx_fiasco_task_band_t *creator, uint32_t creator_domain);
+erx_fiasco_task_band_t	erx_fiasco_band_inherit(const erx_fiasco_domain_band_t *domain, uint32_t creator_domain);
 
 #endif /* ERX_FIASCO_BAND_H */

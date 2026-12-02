@@ -39,7 +39,6 @@ class FiascoBandTest < Minitest::Test
   # name => [core, original, replacement]: the faults design-fiasco.md's verification
   # rows name, planted in the pure core the root service decides by.
   MUTANTS = {
-"a space takes its creator's own band" => [BAND, '.band = creator->space_band', '.band = creator->band'],
 'a space names its own domain row' => [BAND, '.domain = creator_domain', '.domain = 0'],
 'a band outside the enum is taken' => [BAND, 'erx_band_name(request->band) == NULL || ', ''],
 'a sub-space band outside the enum is taken' => [BAND, ' || erx_band_name(request->space_band) == NULL', ''],
@@ -76,17 +75,33 @@ class FiascoBandTest < Minitest::Test
     end
   end
 
+  # A space's band comes from its domain's record, which holds the sub-space band and no
+  # band of the creator's own, so taking the creator's own band, the fault the bands
+  # verification names, does not build.
+  def test_a_space_cannot_take_its_creators_own_band
+    source = File.read(File.join(ROOT, BAND))
+    original = '.band = domain->space_band'
+    assert_equal 1, source.scan(original).size, 'the attempt no longer applies'
+    seeded = File.join(@directory, File.basename(BAND))
+    File.write(seeded, source.sub(original) { '.band = domain->band' })
+    _, status = compile(cores.map { |path| path.end_with?(BAND) ? seeded : path }, name: 'unbuildable')
+    refute status.success?, 'a space took a band its domain record does not hold'
+  end
+
   private
 
   def cores = [BAND, WIRE, 'kernel/core/seat.c'].map { |core| File.join(ROOT, core) }
 
   def build(sources, name:, flags: [])
-    output = File.join(@directory, name)
-    log, status = Open3.capture2e(ENV.fetch('ERX_CLANG', 'clang'), '-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic',
-                                  '-O1', '-g', *flags, *Erx::Generated.include_flags(root: ROOT), '-I', File.join(ROOT, 'include'),
-                                  '-I', ROOT, *sources, File.join(ROOT, DRIVER), '-o', output, stdin_data: '')
+    log, status = compile(sources, name: name, flags: flags)
     assert status.success?, log
-    output
+    File.join(@directory, name)
+  end
+
+  def compile(sources, name:, flags: [])
+    Open3.capture2e(ENV.fetch('ERX_CLANG', 'clang'), '-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic',
+                    '-O1', '-g', *flags, *Erx::Generated.include_flags(root: ROOT), '-I', File.join(ROOT, 'include'),
+                    '-I', ROOT, *sources, File.join(ROOT, DRIVER), '-o', File.join(@directory, name), stdin_data: '')
   end
 
   # What the driver printed, and how it ended if not cleanly: a seed can break a core's
