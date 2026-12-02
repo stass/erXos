@@ -996,13 +996,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   step bounds the nodes it frees but not the summary blocks of the segments their blocks lie in,
   which it reads ([design-f2fs.md](design-f2fs.md#one-process-owns-a-volume)). The walk does not apply the
   inode-checksum rule, which only replay needs.
-* [High] security, F2FS checkpoint versions near 2^64 (erx_f2fs_plan, erx_f2fs_codec): the plan
-  writes `checkpoint_ver` as the committed version plus one without wrapping it modulo 2^64, as
-  [F 22] and the mount's `later/2` do, so an image whose version is 2^64 - k ends the volume
-  process with a `function_clause` in the generated encoder at its k-th read-write commit, the
-  mount checkpoint for k = 1, and the restart meets it again. Fix by wrapping in the plan, with a
-  read-write mount at version 2^64 - 1 as the regression test; `erx_f2fs_core:spent/2` already
-  counts epochs modulo 2^64 ([design-f2fs.md](design-f2fs.md#checkpoints)).
 * [Medium] storage, F2FS's end of a mount's life (erx_f2fs_volume:lived/2): the ordinary commit
   that spends it answers eio to the fsync or durability checkpoint that asked for it, though the
   commit is on the medium, and a mount whose orphans pass `f2fs_freed_generations_max` refuses

@@ -2040,6 +2040,45 @@ a_create_short_of_nids_takes_a_freed_one_after_a_checkpoint_test() ->
     ?assertEqual(version(Freed) + 1, version(Committed)),
     stop(Volume).
 
+%% A volume whose checkpoint version is 2^64 - 1 mounts read-write and
+%% commits version 0, its successor modulo 2^64, which a later mount takes
+%% as the newer pack, and goes on committing (docs/design-f2fs.md, "Mount",
+%% [F 22]). A plan that wrote the version plus one unwrapped would pass the
+%% field's 64 bits, which the encoder refuses, ending the volume at its
+%% mount checkpoint.
+a_volume_at_the_last_version_commits_the_wrapped_one_test() ->
+    {Volume, Device} = start_on(at_version(fresh(), 1 bsl 64 - 1), read_write),
+    {Mounted, _} = gen_server:call(Device, journal),
+    ?assertEqual(0, version(Mounted)),
+    _ = file(Volume, root_of(Volume), <<"f">>),
+    ok = erx_f2fs_volume:checkpoint(Volume, #{freeze => false}),
+    {Committed, _} = gen_server:call(Device, journal),
+    ?assertEqual(1, version(Committed)),
+    stop(Volume),
+    {Remounted, _} = start_on(Committed, read_only),
+    ?assertEqual({ok, [<<"f">>]}, listed(Remounted, root_of(Remounted))),
+    stop(Remounted).
+
+%% Medium with each valid checkpoint pack's header and its copy at the
+%% pack's end re-encoded at Version, the older pack at Version - 1, so the
+%% newer pack stays the one a mount chooses.
+at_version({Partition, Blocks} = Medium, Version) ->
+    #{superblock := #{cp_blkaddr := First, cp_payload := Payload} = Super,
+      checkpoint := #{checkpoint_ver := Chosen}} = mount_of(Medium),
+    Packs = [{Start, Header}
+             || Start <- [First, First + 512],
+                {ok, Header} <- [erx_f2fs_codec:checkpoint(Super, block(Medium, Start),
+                                                          [block(Medium, A) || A <- lists:seq(Start + 1, Start + Payload)])]],
+    Rewritten = fun({Start, #{checkpoint_ver := Was, cp_pack_total_block_count := Total} = Header}, In) ->
+                        Ver = case Was of
+                                  Chosen -> Version;
+                                  _ -> Version - 1
+                              end,
+                        {Block, _Payload} = erx_f2fs_codec:encode_checkpoint(Super, Header#{checkpoint_ver := Ver}),
+                        In#{Start => Block, Start + Total - 1 => Block}
+                end,
+    {Partition, lists:foldl(Rewritten, Blocks, Packs)}.
+
 %% The freed generations past the volume's share of them end the volume
 %% after its next commit, and no sooner (docs/design-f2fs.md, "The volume
 %% state"): with a share of one, the first freed file's generation leaves

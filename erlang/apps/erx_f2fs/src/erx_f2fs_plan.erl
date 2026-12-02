@@ -240,7 +240,8 @@ header(#{volume := #{superblock := #{main_blkaddr := Main}, checkpoint := Commit
     Free = length([Segno || {Segno, #{valid_blocks := 0}} <- lists:enumerate(0, tuple_to_list(Sit)),
                             not lists:member(Segno, LogSegments)]),
     maps:merge(Committed,
-               Counts#{checkpoint_ver => Version + 1,
+               %% The next version, modulo 2^64 as versions wrap ([F 22]).
+               Counts#{checkpoint_ver => (Version + 1) band (1 bsl 64 - 1),
                        free_segment_count => Free,
                        cur_node_segno => over([S || {S, _} <- Node], NodeSegnos),
                        cur_node_blkoff => over([O || {_, O} <- Node], NodeOffsets),

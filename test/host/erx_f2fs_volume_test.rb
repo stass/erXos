@@ -21,6 +21,7 @@ class ErxF2fsVolumeTest < Minitest::Test
   REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CORE = 'erlang/apps/erx_f2fs/src/erx_f2fs_core.erl'
   CODEC = 'erlang/apps/erx_f2fs/src/erx_f2fs_codec.erl'
+  PLAN = 'erlang/apps/erx_f2fs/src/erx_f2fs_plan.erl'
   VOLUME_TESTS = 'test/erlang/erx_f2fs_volume_tests.erl'
   TESTS = [*%w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
                test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_mount_tests.erl test/erlang/erx_f2fs_core_tests.erl
@@ -284,7 +285,11 @@ class ErxF2fsVolumeTest < Minitest::Test
     Seed.new(fault: 'the freed generations admitted past their share', source: CORE,
              anchor: "spent(\#state{freed = Freed}, Share) when map_size(Freed) > Share ->\n    generations;\n",
              replacement: '',
-             caught_by: 'freed_generations_past_their_share_end_the_volume_after_a_commit_test')
+             caught_by: 'freed_generations_past_their_share_end_the_volume_after_a_commit_test'),
+    Seed.new(fault: 'the checkpoint version written unwrapped past 2^64 - 1', source: PLAN,
+             anchor: 'checkpoint_ver => (Version + 1) band (1 bsl 64 - 1),',
+             replacement: 'checkpoint_ver => Version + 1,',
+             caught_by: 'a_volume_at_the_last_version_commits_the_wrapped_one_test')
   ].freeze
 
   def test_eunit_cases_pass
