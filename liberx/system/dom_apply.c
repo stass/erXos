@@ -1479,7 +1479,7 @@ erx_dom_lib_info(erx_dom_lib_t *lib, uint32_t id, uint32_t topic, void *window, 
 		/*
 		 * The Fiasco backend, the only one that links this library, reports a budget on
 		 * ERX_CAP_SELF alone and refuses a budget handle with ERX_ETYPE (docs/design-fiasco.md,
-		 * "Reporting kernel objects"), so the library does not ask it: ERX_ENOTSUP, which the
+		 * "Handles", object_info's row: a space or NULL), so the library does not ask it: ERX_ENOTSUP, which the
 		 * inspector shows as every attribute {kernel, unsupported}, not as an error.
 		 */
 		return (ERX_ENOTSUP);
