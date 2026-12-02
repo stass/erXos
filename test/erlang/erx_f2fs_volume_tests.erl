@@ -21,7 +21,7 @@
 -module(erx_f2fs_volume_tests).
 
 -export([oracle_images/1, oracle_written/1, oracle_compare/1, oracle_verdicts/1, oracle_churn_seed/1,
-         oracle_churn_facts/1, oracle_corpus/1, oracle_semantics/1]).
+         oracle_churn_facts/1, oracle_corpus/1, oracle_semantics/1, oracle_cuts/1]).
 %% A volume on a fresh medium, its reader and its checkpoint version, for
 %% the interpreter's volume backend (erx_f2fs_backend_volume).
 -export([fresh/0, fresh/1, start_on/2, root_of/1, stop/1, volume_reader/1, volume_reader/2, version/1]).
@@ -595,6 +595,26 @@ oracle_written([Directory]) ->
                                                            paths(Volume, Root) end)},
                         {"orphan", fun() -> {Mid, _A} = orphan_between_steps(), {Mid, paths_on(Mid)} end}]).
 
+%% oracle_cuts([Directory, Count]) writes to Directory, as
+%% LABEL-rREQUEST-pPHASE-sSTATE.img, the power-cut harness's cuts
+%% (erx_f2fs_harness:cuts/3) of each fixed workload of the corpus
+%% (erx_f2fs_workload:fixed/0) and of the general profile's first
+%% generated one at the small geometry, Count of each, for the F2FS oracle
+%% guest to check in fsck.f2fs and list through Linux's mounts with and
+%% without recovery (docs/design-f2fs.md, "The power-cut harness"). The
+%% harness checks every state of each run first, so a run whose states
+%% erXos's crash rule refuses writes no cut.
+oracle_cuts([Directory, Count]) ->
+    Options = #{geometry => small, unflushed => 4, samples => 8, mount_samples => 1, seed => 1},
+    Workloads = erx_f2fs_workload:fixed() ++ [{"general1", erx_f2fs_workload:generate(1, general)}],
+    lists:foreach(fun({Label, Workload}) ->
+                          {_Report, Cuts} = erx_f2fs_harness:cuts(Options, Workload, list_to_integer(Count)),
+                          [ok = file:write_file(filename:join(Directory, io_lib:format("~s-r~b-p~b-s~b.img",
+                                                                                       [Label, Request, Phase, State])),
+                                                image(Partition, Blocks))
+                           || {{Request, Phase, State}, {Partition, Blocks}} <- Cuts]
+                  end, Workloads).
+
 %% oracle_churn_seed([Directory]) writes to Directory, as seed.img, the
 %% image erXos's read-write volume leaves after churn_seed_workload/2, for
 %% the F2FS oracle guest to check, churn in Linux and check again
@@ -679,40 +699,63 @@ nat_on(Image, #{superblock := Super, checkpoint := Header, nat := Journal}) ->
                  {Slot, Entry} <- lists:enumerate(0, Entries)],
     maps:merge(maps:from_list(Stored), Journal).
 
-%% oracle_compare([Directory, HashedBytes]) compares, for each image
-%% Directory holds as NAME.img that erx_f2fs_mount mounts, Linux's listing
-%% with erXos's listing of the whole tree, each file's first HashedBytes
-%% hashed, by erx_f2fs_corpus:compared/2. Linux's listing is read from
-%% NAME.linux, the guest's record, which the host writes only for an image
-%% Linux mounted and listed. Writes to Directory the names compared
-%% (compared.txt), a line per difference or per image Linux did not list or
-%% whose record is refused (differences.txt), and a line per difference
-%% compared/2 excuses (uncompared.txt).
-oracle_compare([Directory, HashedBytes]) ->
+%% Every record kind the caller names is read for every image, each named
+%% in its own lines: one missing, one refused.
+oracle_compare_reads_every_record_test() ->
+    Directory = filename:join(os:getenv("TMPDIR", "/tmp"), "erx-oracle-compare-" ++ os:getpid()),
+    ok = filelib:ensure_path(Directory),
+    try
+        {Partition, Blocks} = fresh(),
+        ok = file:write_file(filename:join(Directory, "one.img"), image(Partition, Blocks)),
+        ok = file:write_file(filename:join(Directory, "one.recovered"), <<"no record">>),
+        oracle_compare([Directory, "4096", "linux", "recovered"]),
+        ?assertEqual({ok, <<"one\n">>}, file:read_file(filename:join(Directory, "compared.txt"))),
+        {ok, Differences} = file:read_file(filename:join(Directory, "differences.txt")),
+        ?assertMatch([<<"one.linux: Linux did not list it">>, <<"one.recovered: Linux's record is refused: ", _/binary>>],
+                     binary:split(Differences, <<"\n">>, [global, trim]))
+    after
+        ok = file:del_dir_r(Directory)
+    end.
+
+%% oracle_compare([Directory, HashedBytes, Kind...]) compares, for each
+%% image Directory holds as NAME.img that erx_f2fs_mount mounts, each of
+%% Linux's listings of it with erXos's listing of the whole tree, each
+%% file's first HashedBytes hashed, by erx_f2fs_corpus:compared/2. Each
+%% Kind names one of Linux's listings, read from NAME.KIND, the guest's
+%% record, which the host writes only for an image Linux mounted and
+%% listed that way: `linux` for its `ro,norecovery` mount, `recovered` for
+%% its mount of a copy with recovery. erXos's mount refuses a roll-forward
+%% chain, so its listing is both the checkpoint's tree and the replayed one.
+%% Writes to Directory the names compared (compared.txt), a line per
+%% difference or per listing Linux did not make or whose record is refused
+%% (differences.txt), and a line per difference compared/2 excuses
+%% (uncompared.txt), each line naming its image and its listing.
+oracle_compare([Directory, HashedBytes | [_ | _] = Kinds]) ->
     Images = [{filename:basename(Path, ".img"), Image}
               || Path <- lists:sort(filelib:wildcard(filename:join(Directory, "*.img"))),
                  {ok, Image} <- [file:read_file(Path)]],
-    Results = [oracle_compared(Name, core_reader(Image, Mounted, list_to_integer(HashedBytes)),
-                               file:read_file(filename:join(Directory, Name ++ ".linux")))
-               || {Name, Image} <- Images, {ok, Mounted} <- [mounted(Image)]],
+    Results = [{Name, lists:unzip([oracle_compared(Name ++ "." ++ Kind, Erxos,
+                                                   file:read_file(filename:join(Directory, Name ++ "." ++ Kind)))
+                                   || Kind <- Kinds])}
+               || {Name, Image} <- Images, {ok, Mounted} <- [mounted(Image)],
+                  Erxos <- [erx_f2fs_listing:of_tree(core_reader(Image, Mounted, list_to_integer(HashedBytes)))]],
     Write = fun(File, Lines) -> ok = file:write_file(filename:join(Directory, File), Lines) end,
-    Write("compared.txt", [[Name, $\n] || {Name, _, _} <- Results]),
-    Write("differences.txt", [Lines || {_, Lines, _} <- Results]),
-    Write("uncompared.txt", [Lines || {_, _, Lines} <- Results]).
+    Write("compared.txt", [[Name, $\n] || {Name, _} <- Results]),
+    Write("differences.txt", [Lines || {_, {Lines, _}} <- Results]),
+    Write("uncompared.txt", [Lines || {_, {_, Lines}} <- Results]).
 
-oracle_compared(Name, ErxosReader, {ok, Record}) ->
+%% Linux's listing Name of an image against Erxos, erXos's listing of it:
+%% the lines of its differences and of those compared/2 excuses.
+oracle_compared(Name, Erxos, {ok, Record}) ->
     case erx_f2fs_listing:record_reader(Record) of
         {ok, LinuxReader} ->
-            Erxos = erx_f2fs_listing:of_tree(ErxosReader),
-            Linux = erx_f2fs_listing:of_tree(LinuxReader),
-            {Differences, Uncompared} = erx_f2fs_corpus:compared(Linux, Erxos),
-            {Name, [oracle_line(Name, Entry) || Entry <- Differences],
-             [oracle_line(Name, Entry) || Entry <- Uncompared]};
+            {Differences, Uncompared} = erx_f2fs_corpus:compared(erx_f2fs_listing:of_tree(LinuxReader), Erxos),
+            {[oracle_line(Name, Entry) || Entry <- Differences], [oracle_line(Name, Entry) || Entry <- Uncompared]};
         {error, Reason} ->
-            {Name, [io_lib:format("~s: Linux's record is refused: ~0p~n", [Name, Reason])], []}
+            {[io_lib:format("~s: Linux's record is refused: ~0p~n", [Name, Reason])], []}
     end;
-oracle_compared(Name, _ErxosReader, {error, enoent}) ->
-    {Name, [io_lib:format("~s: Linux did not list it~n", [Name])], []}.
+oracle_compared(Name, _Erxos, {error, enoent}) ->
+    {[io_lib:format("~s: Linux did not list it~n", [Name])], []}.
 
 oracle_line(Name, {Path, Linux, Erxos}) ->
     io_lib:format("~s: ~0p: Linux ~0p, erXos ~0p~n", [Name, Path, Linux, Erxos]).

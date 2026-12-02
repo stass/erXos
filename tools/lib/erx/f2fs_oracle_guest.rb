@@ -28,8 +28,8 @@ module Erx
   # mounted tree, and prints each step's output, its size and SHA-256 and its status on
   # the serial console; per probe it first formats a blank image with Linux's own
   # `mkfs.f2fs` and prints the image too; per churn it copies one of the batch's images
-  # to a scratch tmpfs, mounts the copy read-write, churns it, checks it as above and
-  # prints it too. The reader and judge here decide what the
+  # to a scratch tmpfs, mounts the copy read-write, which runs Linux's recovery, churns
+  # it or not, checks it as above and prints it too. The reader and judge here decide what the
   # lines mean; erx_f2fs_listing reads a mounted tree's record (record_reader/1). A batch holds images of one origin, so a hostile image that ends the guest
   # never takes erXos's verdicts with it. Linux and f2fs-tools are GPL and run
   # only as black boxes in the guest. Its pins are its own lock, test/f2fs/deps.lock,
@@ -68,6 +68,9 @@ module Erx
     BOOT_SECONDS = 120
     IMAGE_SECONDS = 10
     CHURN_SECONDS = 120
+    # A churn without Linux's workload, a recovery mount and unmount of a copy, then
+    # its image printed and checked.
+    RECOVERY_SECONDS = 30
     # A corpus run formats a file system and runs a workload for each of the corpus's
     # workloads; the guest's own deadline on it is CORPUS_SECONDS less ten.
     CORPUS_SECONDS = 600
@@ -116,15 +119,22 @@ module Erx
       end
     end
 
-    # One churn of a batch: Linux's read-write mount and churn of a copy of image from,
-    # which the batch must hold, its results and the churned image under name.
-    Churn = Data.define(:name, :from) do
-      def initialize(name:, from:)
+    # One churn of a batch: Linux's read-write mount of a copy of image from, which the
+    # batch must hold, a mount that runs Linux's recovery, and, when writes, Linux's churn
+    # of it (oracle_guest.sh's workload); its results and the image it leaves under name.
+    Churn = Data.define(:name, :from, :writes) do
+      def initialize(name:, from:, writes: true)
         raise Error, "f2fs oracle: churn name #{name.inspect} is not a short lowercase token" unless name.is_a?(String) && name.match?(NAME)
         raise Error, 'f2fs oracle: a churn starts from an image' unless from.is_a?(Image)
+        raise Error, 'f2fs oracle: a churn writes or not' unless [true, false].include?(writes)
 
         super
       end
+
+      # The guest's command the churn runs on the mounted copy.
+      def workload = writes ? 'workload' : 'true'
+
+      def seconds = writes ? CHURN_SECONDS : RECOVERY_SECONDS
     end
 
     # One run of the file-semantics corpus in a batch: erx_f2fs_backend_posix's run of
@@ -209,7 +219,7 @@ module Erx
       calls = ["hashed=#{HASHED_BYTES}", "tools #{tools.offset} #{tools.size}",
                *images.map { |image, placed| "check #{image.name} #{placed.offset} #{placed.size}" },
                *probes.map { |probe| ['probe', probe.name, probe.mib, *probe.arguments].join(' ') },
-               *churns.map { |churn| churn_extent(extent, churn).then { |placed| "churn #{churn.name} #{placed.offset} #{placed.size}" } },
+               *churns.map { |churn| churn_extent(extent, churn).then { |placed| "churn #{churn.name} #{placed.offset} #{placed.size} #{churn.workload}" } },
                *(erlang ? [erlang.call(bundle)] : []),
                *corpora.map { |corpus| "corpus #{corpus.name} #{corpus.kind} #{CORPUS_SECONDS - 10}" }, 'finish']
       text = "#{body}#{calls.join("\n")}\n"
@@ -380,7 +390,7 @@ module Erx
                QemuPlan::Disk.new(path: batch, access: :read, serial: BATCH_SERIAL)]
       checkpoints = [{ name: 'f2fs-oracle-kernel', pattern: /\Aerx-f2fs: kernel /n, seconds: BOOT_SECONDS },
                      { name: 'f2fs-oracle-done', pattern: /\Aerx-f2fs: done/n,
-                       seconds: (IMAGE_SECONDS * names.size) + (CHURN_SECONDS * churns.size) +
+                       seconds: (IMAGE_SECONDS * names.size) + churns.sum(&:seconds) +
                                 (CORPUS_SECONDS * corpora.size) }]
       Qemu.new(root: root, runner: runner).run(
         platform: Platform.development(root), accel: accel, cpus: CPUS, memory_mib: MEMORY_MIB,

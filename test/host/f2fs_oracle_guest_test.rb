@@ -18,12 +18,14 @@ require_relative '../../tools/lib/erx/runner'
 
 # The F2FS oracle guest (docs/design-f2fs.md, "The Linux oracle guest"): how the host reads
 # and judges what the guest prints, and how it lays out a batch; then, with
-# ERX_F2FS_ORACLE=1 and the guest's pins fetched, four boots. The first checks erXos's
+# ERX_F2FS_ORACLE=1 and the guest's pins fetched, six boots. The first checks erXos's
 # fresh formats and Linux's own at the same sizes with fsck.f2fs and Linux's mount; the
 # second observes every corpus image in hostile-image guests and judges each by the
 # verdict table of docs/design-f2fs.md, "Corpora"; the
-# third checks and lists the images erXos's read-write volume wrote; the fourth has
-# Linux churn one of them read-write and checks it again. Each boot's files
+# third checks and lists the images erXos's read-write volume wrote; the fourth runs the
+# file-semantics corpus over Linux's F2FS and tmpfs; the fifth has
+# Linux churn one of them read-write and checks it again; the sixth checks and lists the
+# power-cut harness's cut states, with and without Linux's recovery. Each boot's files
 # stay in build/f2fs-oracle/ until the next run.
 class F2fsOracleGuestTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -42,6 +44,10 @@ class F2fsOracleGuestTest < Minitest::Test
   # oracle functions.
   CORPUS_TESTS = [*TESTS, *%w[workload interp model backend_model backend_volume backend_posix]
     .map { |name| "test/erlang/erx_f2fs_#{name}.erl" }].freeze
+  # The power-cut harness's cuts: the corpus's modules and the harness.
+  CUT_TESTS = [*CORPUS_TESTS, 'test/erlang/erx_f2fs_harness.erl'].freeze
+  # The cuts the harness keeps of each of its workloads for the guest.
+  CUTS = 8
   # Each workload and file system whose trace differs from the model or from erXos's, as
   # LABEL KIND, each a documented difference with its reason in docs/design-f2fs.md.
   KNOWN_DIFFERENCES = [].freeze
@@ -260,11 +266,12 @@ class F2fsOracleGuestTest < Minitest::Test
       batch = File.join(directory, 'batch.img')
       GUEST.write_batch(batch, body: "body\n", tools: tools, images: [GUEST::Image.new(name: 'one', path: image)],
                                probes: [GUEST::Probe.new(name: 'two', mib: 1024, arguments: %w[-s 2])],
-                               churns: [GUEST::Churn.new(name: 'three', from: GUEST::Image.new(name: 'one', path: image))],
+                               churns: [GUEST::Churn.new(name: 'three', from: GUEST::Image.new(name: 'one', path: image)),
+                                        GUEST::Churn.new(name: 'five', from: GUEST::Image.new(name: 'one', path: image), writes: false)],
                                erlang: erlang, corpora: [GUEST::Corpus.new(name: 'four', kind: 'tmpfs')])
-      text = File.binread(batch, 300)
+      text = File.binread(batch, 400)
       assert_equal "body\nhashed=#{GUEST::HASHED_BYTES}\ntools 1048576 10\ncheck one 3145728 1049088\nprobe two 1024 -s 2\n" \
-                   "churn three 3145728 1049088\nerlang 2097152 20 /r /r/o /r/o/b boot /r/c /r/c/in\n" \
+                   "churn three 3145728 1049088 workload\nchurn five 3145728 1049088 true\nerlang 2097152 20 /r /r/o /r/o/b boot /r/c /r/c/in\n" \
                    "corpus four tmpfs #{GUEST::CORPUS_SECONDS - 10}\nfinish\n", text[0, text.index("\0")]
       assert_equal 'T' * 10, File.binread(batch, 10, 1 << 20)
       assert_equal 'E' * 20, File.binread(batch, 20, 2 << 20)
@@ -387,7 +394,7 @@ class F2fsOracleGuestTest < Minitest::Test
         assert_equal 0, result.statuses['list'], "#{image.name}:\n#{escaped(result, 'mount')}#{escaped(result, 'dmesg')}"
         File.binwrite(File.join(trees, "#{image.name}.linux"), result.outputs.fetch('list'))
       end
-      erxos(work, 'oracle_compare', trees, GUEST::HASHED_BYTES.to_s, seconds: 60)
+      erxos(work, 'oracle_compare', trees, GUEST::HASHED_BYTES.to_s, 'linux', seconds: 60)
     end
     assert_equal 7, File.readlines(File.join(trees, 'compared.txt')).size
     # erXos refuses nothing it wrote itself, so no difference is excused.
@@ -468,7 +475,7 @@ class F2fsOracleGuestTest < Minitest::Test
         File.binwrite(File.join(trees, "#{name}.linux"), result.outputs.fetch('list'))
       end
       File.binwrite(File.join(trees, "#{churn.name}.img"), GUEST.unpacked(churned, bytes: File.size(seed.path)))
-      erxos(work, 'oracle_compare', trees, GUEST::HASHED_BYTES.to_s, seconds: 60)
+      erxos(work, 'oracle_compare', trees, GUEST::HASHED_BYTES.to_s, 'linux', seconds: 60)
       erxos(work, 'oracle_churn_facts', trees, seconds: 60)
     end
     assert_equal %W[churned\n seed\n], File.readlines(File.join(trees, 'compared.txt'))
@@ -488,6 +495,51 @@ class F2fsOracleGuestTest < Minitest::Test
     assert_empty changed, "Linux changed the ino of freed NAT entries: #{changed.first(5).inspect}"
     cleared = nats.select { |nat| nat.ino_after.zero? }
     assert_empty cleared, "Linux cleared the ino of freed NAT entries: #{cleared.first(5).inspect}"
+  end
+
+  # The power cuts through Linux (docs/design-f2fs.md, "The power-cut harness" and "The
+  # Linux oracle guest"): the harness's cut states of the corpus's fixed workloads and of a
+  # generated one (oracle_cuts/1), each a state erXos's crash rule passed, pass fsck.f2fs as
+  # Linux's own format of their size does, and Linux lists each through its `ro,norecovery`
+  # mount and through a read-write mount of a copy, which runs its recovery; the copy, once
+  # unmounted, passes fsck.f2fs too. Both listings must equal erXos's: erXos writes no
+  # roll-forward chain and its mount refuses one, so its listing is the checkpoint's tree and
+  # the replayed tree alike, and a chain Linux found and replayed would differ.
+  def test_linux_checks_erxos_power_cuts
+    runner, directory = guest('cuts')
+    trees = File.join(directory, 'trees')
+    Dir.mkdir(trees)
+    Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
+      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: CUT_TESTS)
+      erxos(work, 'oracle_cuts', trees, CUTS.to_s, seconds: 300)
+      images = Dir.glob(File.join(trees, '*.img')).sort.map do |path|
+        GUEST::Image.new(name: File.basename(path, '.img'), path: path)
+      end
+      assert_equal %w[directories files general1], images.map { |image| image.name.split('-').first }.uniq
+      recoveries = images.to_h { |image| [image, GUEST::Churn.new(name: "#{image.name}-rec", from: image, writes: false)] }
+      control = GUEST::Probe.new(name: 'linux-data', mib: File.size(images.first.path) >> 20)
+      batch, = GUEST.run(root: ROOT, runner: runner, images: images, probes: [control], churns: recoveries.values,
+                         directory: directory)
+      keep(directory, batch)
+      assert batch.done, 'the guest did not reach its end'
+      images.each do |image|
+        recovered = recoveries.fetch(image)
+        churned = batch.results.fetch(recovered.name, NOTHING)
+        assert_equal 0, churned.statuses['churn'], "#{recovered.name}:\n#{escaped(churned, 'churn')}#{escaped(churned, 'dmesg')}"
+        { 'linux' => image.name, 'recovered' => recovered.name }.each do |kind, name|
+          result = batch.results.fetch(name, NOTHING)
+          verdict = GUEST.fsck_verdict(result, control: batch.results.fetch(control.name, NOTHING))
+          assert_equal :pass, verdict, "#{name}:\n#{escaped(result, 'fsck')}"
+          assert_equal 0, result.statuses['list'], "#{name}:\n#{escaped(result, 'mount')}#{escaped(result, 'dmesg')}"
+          File.binwrite(File.join(trees, "#{image.name}.#{kind}"), result.outputs.fetch('list'))
+        end
+      end
+      erxos(work, 'oracle_compare', trees, GUEST::HASHED_BYTES.to_s, 'linux', 'recovered', seconds: 120)
+      assert_equal images.map { |image| "#{image.name}\n" }, File.readlines(File.join(trees, 'compared.txt'))
+    end
+    assert_empty File.read(File.join(trees, 'uncompared.txt'))
+    differences = File.binread(File.join(trees, 'differences.txt')).lines
+    assert_empty differences, differences.first(40).map { |line| Erx::LineEscape.escape(line.chomp) }.join("\n")
   end
 
   private

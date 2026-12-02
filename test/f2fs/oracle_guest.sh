@@ -6,7 +6,7 @@
 # runs it from the start of the batch disk, as the kernel command line's systemd.run
 # asks. tools/lib/erx/f2fs_oracle_guest.rb appends the `hashed` bytes, a `tools` line, a
 # `check` line per image, a `probe` line per format of Linux's own, a `churn` line per
-# read-write churn of a copy of an image, an `erlang` line and a `corpus` line per run of
+# read-write mount of a copy of an image, with Linux's churn or none, an `erlang` line and a `corpus` line per run of
 # the file-semantics corpus, and `finish`; the bytes after `finish` are never
 # read. Each image is a read-only loop device over its extent of the read-only batch disk,
 # so nothing the guest runs writes it; a churn writes only its copy on a scratch tmpfs. Every result is a line
@@ -141,16 +141,17 @@ workload() {
 	sync sparse d/big
 }
 
-# churn NAME OFFSET SIZE: the image at its extent of the batch disk copied to a scratch
-# tmpfs, mounted read-write and churned by workload, its output and status as the
-# `churn` step; then, unmounted, printed, gzipped, and examined as erXos's are through a
-# read-only loop device, so the bytes examined are the bytes printed.
+# churn NAME OFFSET SIZE WORKLOAD: the image at its extent of the batch disk copied to a
+# scratch tmpfs, mounted read-write, which runs Linux's recovery of it, and churned by
+# WORKLOAD, `workload` or `true` for none, its output and status as the `churn` step;
+# then, unmounted, printed, gzipped, and examined as erXos's are through a read-only
+# loop device, so the bytes examined are the bytes printed.
 churn() {
 	name=$1 image=/mnt/probe/$1.img
 	mount -t tmpfs -o size=$(($3 / 1048576 + 16))M tmpfs /mnt/probe || exit 1
 	dd if="$batch" of="$image" iflag=skip_bytes,count_bytes skip="$2" count="$3" bs=1M conv=sparse status=none || exit 1
 	dev=$(losetup -f --show "$image") || exit 1
-	(set -e; mount -t f2fs "$dev" /mnt/f2fs; (workload "$dev"); umount /mnt/f2fs) 2>&1 | out churn "$name"
+	(set -e; mount -t f2fs "$dev" /mnt/f2fs; ("$4" "$dev"); umount /mnt/f2fs) 2>&1 | out churn "$name"
 	status churn "$name" "${PIPESTATUS[0]}"
 	if mountpoint -q /mnt/f2fs; then umount /mnt/f2fs || exit 1; fi
 	losetup -d "$dev"
