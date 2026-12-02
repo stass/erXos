@@ -9,8 +9,15 @@
 -module(erx_schema_forms_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+%% name and labels belong to kind process, whose attributes runtime reports; the rest
+%% to kind thing.
 type_of(Key) ->
-    {ok, #{type := Type}} = erx_schema:attribute(thing, Key),
+    Kind = case Key of
+               name -> process;
+               labels -> process;
+               _ -> thing
+           end,
+    {ok, #{type := Type}} = erx_schema:attribute(Kind, Key),
     Type.
 
 accepts(Key, Values) -> [?assert(erx_schema:valid(type_of(Key), Value)) || Value <- Values].
@@ -83,13 +90,15 @@ statuses_test() ->
 
 %% Each reporter only on the attributes that list it; a stopgap by its name only.
 reporters_test() ->
-    Allowed = [{count, kernel}, {count, {stopgap, gap}}, {secret, service}, {name, runtime}],
-    [?assertMatch({ok, _}, erx_schema:validate_attr(thing, Key, Reporter, unknown))
-     || {Key, Reporter} <- Allowed],
-    Refused = [{count, service}, {count, runtime}, {secret, kernel}, {name, {stopgap, gap}},
-               {count, {stopgap, other}}, {count, gap}, {count, {stopgap, <<"gap">>}}],
-    [?assertEqual({error, reporter}, erx_schema:validate_attr(thing, Key, Reporter, unknown))
-     || {Key, Reporter} <- Refused],
+    Allowed = [{thing, count, kernel}, {thing, count, {stopgap, gap}}, {thing, secret, service},
+               {process, name, runtime}],
+    [?assertMatch({ok, _}, erx_schema:validate_attr(Kind, Key, Reporter, unknown))
+     || {Kind, Key, Reporter} <- Allowed],
+    Refused = [{thing, count, service}, {thing, count, runtime}, {thing, secret, kernel},
+               {process, name, {stopgap, gap}}, {thing, count, {stopgap, other}}, {thing, count, gap},
+               {thing, count, {stopgap, <<"gap">>}}],
+    [?assertEqual({error, reporter}, erx_schema:validate_attr(Kind, Key, Reporter, unknown))
+     || {Kind, Key, Reporter} <- Refused],
     ?assertEqual({error, unknown_attribute}, erx_schema:validate_attr(thing, missing, kernel, unknown)),
     ?assertEqual({error, unknown_attribute}, erx_schema:validate_attr(listing, count, kernel, unknown)),
     ?assertEqual({error, reporter}, erx_schema:validate_attr(thing, count, {kernel, {ok, 1}}, unknown)).
@@ -109,8 +118,11 @@ fields_test() ->
     {ok, Release} = erx_schema:fields(thing, shell, release),
     ?assertEqual([count, pairs, flag, owner, rights, object, status, page, colour, mode], Release),
     {ok, Development} = erx_schema:fields(thing, shell, development),
-    ?assertEqual(Release ++ [labels], Development),
-    ?assertEqual({ok, [name]}, erx_schema:fields(thing, proc, release)),
+    ?assertEqual(Release, Development),
+    ?assertEqual({ok, []}, erx_schema:fields(process, shell, release)),
+    ?assertEqual({ok, [labels]}, erx_schema:fields(process, shell, development)),
+    ?assertEqual({ok, []}, erx_schema:fields(thing, proc, release)),
+    ?assertEqual({ok, [name]}, erx_schema:fields(process, proc, release)),
     ?assertEqual({ok, []}, erx_schema:fields(listing, shell, release)),
     ?assertEqual(error, erx_schema:fields(nothing, shell, release)),
     ?assertEqual(error, erx_schema:fields(thing, shell, beta)).
@@ -128,7 +140,7 @@ match(_, _) -> false.
 
 resolve_term_test() ->
     Paths = [{[], listing}, {[things], listing}, {[things, 3], thing}, {[things, 3, secret], listing},
-             {[named], listing}, {[named, <<"a.b">>], thing}, {[owners, {pid, 0, 1, 0}], thing}, {[log], listing}],
+             {[named], listing}, {[named, <<"a.b">>], thing}, {[owners, {pid, 0, 1, 0}], process}, {[log], listing}],
     [begin
          ?assertEqual(1, matching(Path)),
          ?assertMatch({ok, #{kind := Kind}}, erx_schema:resolve(Path))
@@ -179,13 +191,18 @@ resolve_text_refusals_test() ->
 
 record(Overrides) ->
     maps:merge(#{schema => 7, path => [things, 3], kind => thing, id => 3,
-                 attrs => #{count => {kernel, {ok, 99}}, name => {runtime, {partial, <<"n">>}}},
+                 attrs => #{count => {kernel, {ok, 99}}, flag => {kernel, {partial, true}}},
                  children => [secret]}, Overrides).
 
 validate_record_test() ->
     {ok, Checked} = erx_schema:validate_record(record(#{})),
-    ?assertEqual(#{count => {kernel, {error, invalid}}, name => {runtime, {partial, <<"n">>}}},
+    ?assertEqual(#{count => {kernel, {error, invalid}}, flag => {kernel, {partial, true}}},
                  maps:get(attrs, Checked)),
+    Process = #{schema => 7, path => [owners, {pid, 0, 1, 0}], kind => process, id => {pid, 0, 1, 0},
+                attrs => #{name => {runtime, {partial, <<"n">>}}}, children => []},
+    ?assertMatch({ok, _}, erx_schema:validate_record(Process)),
+    ?assertEqual({error, reporter},
+                 erx_schema:validate_record(Process#{attrs => #{name => {kernel, unknown}}})),
     ?assertMatch({ok, _}, erx_schema:validate_record(record(#{children => {partial, []}}))),
     ?assertMatch({ok, _}, erx_schema:validate_record(record(#{children => unknown}))),
     ?assertEqual({error, schema}, erx_schema:validate_record(record(#{schema => 1}))),

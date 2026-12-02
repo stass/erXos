@@ -17,7 +17,6 @@ inspection 7
   kind thing
     attr count small reporters kernel,gap visible owner build all projections shell,host
     attr secret raw reporters service visible system_shell build development projections none
-    attr name label reporters runtime visible any build all projections proc
     attr shade shade reporters kernel visible all build all projections web
     attr pairs pairs reporters kernel visible any build all projections shell
     attr flag boolean reporters kernel visible any build all projections shell
@@ -28,6 +27,9 @@ inspection 7
     attr page @page reporters kernel visible any build all projections shell
     attr colour @colour reporters kernel visible any build all projections shell
     attr mode @mode reporters kernel visible any build all projections shell
+
+  kind process
+    attr name label reporters runtime visible any build all projections proc
     attr labels labels reporters runtime visible any build development projections shell
 
   path listing
@@ -39,7 +41,7 @@ inspection 7
   path listing named
   path thing named *label
   path listing owners
-  path thing owners *proc_id
+  path process owners *proc_id
   path listing log
     entries label 100
     append_only
