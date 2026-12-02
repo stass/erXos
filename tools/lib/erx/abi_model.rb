@@ -287,6 +287,7 @@ module Erx
         inspection_bounds(inspection, all_constants, abi.line) if inspection
         code_bounds(all_constants, types, abi.line) if all_constants.key?('code_modules_max')
         exec_window(all_constants, abi.line) if all_constants.key?('exec_window_base')
+        fiasco_root_tables(all_constants, abi.line) if all_constants.key?('fiasco_obj_space_slots')
         Names.validate(types: types, constants: all_constants, calls: calls,
                        readers: readers, marks: marks, architecture: architecture, line: abi.line)
         result = Schema.new(version: version, architecture: architecture, types: types.freeze,
@@ -1384,6 +1385,35 @@ module Erx
         line.fail!('the exec window meets the program memory place') if base < memory + memory_bytes && memory < base + bytes
         add_constant(constants, 'exec_record_page', base + bytes - page, BASE_TYPES.fetch('u64'), line,
                      description: "the exec record's page, the loader's window's last")
+      end
+
+      # The Fiasco root's tables that its domains share (docs/design-fiasco.md, "Handles"
+      # and "Table sizes"), derived here once so that liberx/backend/fiasco and the
+      # manifest check's property 19 read the same figures: the page index's labels, which
+      # a page address's low bits hold, one for each byte of a page; the slot pool's first
+      # slot, past Fiasco's base capabilities, a task's two per-thread runs, the root's
+      # window of one IRQ slot for each of its handles, its own slots and one slot for each
+      # IRQ object; the pool's pairs, every slot from there to the object space's end two a
+      # pair, an odd last slot unused; and its two shares, two pairs for each task row, held
+      # back whole, and the rest the threads', one pair each.
+      def fiasco_root_tables(constants, line)
+        fact = ->(name) { constants.fetch(name).value }
+        pool_slot = fact['fiasco_base_caps'] + (2 * fact['fiasco_task_threads']) + fact['fiasco_root_handles'] +
+                    fact['fiasco_root_slots'] + fact['fiasco_irqs_max']
+        line.fail!("the root's fixed slots fill Fiasco's object space") unless pool_slot < fact['fiasco_obj_space_slots']
+        pool_pairs = (fact['fiasco_obj_space_slots'] - pool_slot) / 2
+        task_pairs = 2 * fact['fiasco_task_rows']
+        line.fail!('the root slot pool does not hold two pairs for every task row and a pair beside') unless
+          pool_pairs > task_pairs
+        {
+          'fiasco_page_labels' => [fact['page_size'], "the page index's labels, one for each byte of a page"],
+          'fiasco_pool_slot' => [pool_slot, "the root slot pool's first slot"],
+          'fiasco_pool_pairs' => [pool_pairs, "the root slot pool's pairs"],
+          'fiasco_pool_task_pairs' => [task_pairs, "the root slot pool's task rows' pairs, two a row"],
+          'fiasco_pool_thread_pairs' => [pool_pairs - task_pairs, "the root slot pool's threads' pairs, one a thread"]
+        }.each do |name, (value, description)|
+          add_constant(constants, name, value, BASE_TYPES.fetch('u32'), line, description: description)
+        end
       end
 
       # What the inspection schema lets an answer of the inspect service be

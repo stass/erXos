@@ -5259,12 +5259,20 @@ Decided, and applied above:
   may make as a space, so the configured domains' and templates' object limits sum within the
   table's 1,024 rows ([Table sizes](#table-sizes)). If clause 9 comes to refuse a real manifest, the
   task table gains a row for every label instead, which keeps the cost inside the backend.
-* **Where the figures clause 9 reads have one source**: `abi/erx_abi.txt`. The object space's
-  slots, the root's window and the IRQ objects are its `fiasco_obj_space_slots`,
-  `fiasco_root_handles` and `fiasco_irqs_max`, from which `root_layout.h` lays the root's slots out
-  and derives the pool; the task table's rows are its `fiasco_task_rows`, which `service_task.c`
-  checks by a static assertion against the row's size, as a spec writes down a layout's offsets and
-  its generator checks them.
+* **Where the figures clause 9 reads have one source**: `abi/erx_abi.txt`, and the ABI's generator,
+  which derives every figure that follows from its facts for the backend and the manifest check
+  alike. The facts are the object space's slots, the root's window, the IRQ objects, Fiasco's base
+  capabilities, a task's threads and the root's own slots (`fiasco_obj_space_slots`,
+  `fiasco_root_handles`, `fiasco_irqs_max`, `fiasco_base_caps`, `fiasco_task_threads` and
+  `fiasco_root_slots`), and the task table's rows (`fiasco_task_rows`). From them the generator
+  derives the slot pool's first slot, its pairs and its two shares (`fiasco_pool_slot`,
+  `fiasco_pool_pairs`, `fiasco_pool_task_pairs`, `fiasco_pool_thread_pairs`) and the page index's
+  labels, one for each byte of a page (`fiasco_page_labels`). `root_layout.h` names the root's
+  slots and fails to build unless they end at `fiasco_pool_slot`, and `service_task.c` fails to
+  build unless the task row's size gives `fiasco_task_rows`, as a spec writes down a layout's
+  offsets and its generator checks them. The root's own kernel memory, the remaining part of
+  clause 9, needs two more figures of the same source: the backend's kernel memory for each
+  object and mapping, and the root's quota of Fiasco's kernel memory.
 * **0.2 and the first release build**: 0.2 is a development build of Phase 1b and track A, less the parts that follow it,
   with M9's devices, USB, FAT32, Bluetooth LE and M12's boards and storage on erXos's F2FS; the first release
   build adds the walls, limits and pause of [Memory and budgets](#memory-and-budgets) and

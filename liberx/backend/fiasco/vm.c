@@ -81,8 +81,8 @@
 /* An object's offsets, as addresses of its own table: page zero stays an empty key. */
 #define VM_OBJECT_AREA_START	((uint64_t)ERX_PAGE_SIZE)
 #define VM_OBJECT_AREA_END	(VM_AREA_END - ERX_FIASCO_AREA_START)
-/* The page index's labels, which a page address's low bits hold. */
-#define VM_LABELS	((uint32_t)ERX_PAGE_SIZE)
+/* The page index's labels, which a page address's low bits hold: the ABI's fiasco_page_labels, one a byte of a page. */
+#define VM_LABELS	((uint32_t)ERX_FIASCO_PAGE_LABELS)
 /* What the label map holds for a free label, and for an object's; a task's is its index plus one. */
 #define VM_LABEL_FREE	0u
 #define VM_LABEL_OBJECT	UINT32_MAX

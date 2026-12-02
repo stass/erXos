@@ -8,14 +8,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] 0.2 on Fiasco, `tools/lib/erx/manifest.rb`: property 19's clause 9
   ([design-packaging.md](design-packaging.md#the-builds-check)) is not built, so nothing shares out the
   page index's labels, the task table's `ERX_FIASCO_TASK_ROWS` or the threads' share of the root's slot pool
-  (`ERX_FIASCO_POOL_PAIRS` less two pairs a row, `liberx/backend/fiasco/root_layout.h`) by the limits
-  records' `threads`, `objects` and `mappings`, and one domain can run the pool or the task table dry for
-  every other, whose creates then answer `ERX_ENOMEM`. Every input of the pool's size is an ABI fact
-  (`fiasco_base_caps`, `fiasco_task_threads`, `fiasco_obj_space_slots`, `fiasco_root_handles`,
-  `fiasco_irqs_max`), but the derivation itself, the root's fixed slots in `root_layout.h`'s plan, is C the
-  check cannot read, so either the generator derives the pool's pairs for the backend and the check alike,
-  or the check repeats the derivation, which the one-source rule forbids. Seeded fault: the clause leaving the pool
-  out, under which a manifest whose thread limits pass the threads' share passes.
+  (`ERX_FIASCO_POOL_THREAD_PAIRS`) by the limits records' `threads`, `objects` and `mappings`, and one
+  domain can run the pool or the task table dry for every other, whose creates then answer `ERX_ENOMEM`.
+  The figures the clause reads are the ABI generator's, the backend's own (`fiasco_page_labels`,
+  `fiasco_task_rows`, `fiasco_pool_thread_pairs`; design-fiasco.md, "Where the figures clause 9 reads
+  have one source"). Seeded fault: the clause leaving the pool out, under which a manifest whose thread
+  limits pass the threads' share passes.
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/irq.c`: an ack is the holder's own `l4_irq_unmask`, so the
   root no longer sees it, and an ack of a level line that is not bound, or whose bind waits for the group's
   dispatcher, reaches an object with no receiver: Fiasco unmasks the line (`irq.cpp:1172-1177`), its next

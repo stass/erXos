@@ -786,6 +786,14 @@ limit fiasco_task_rows u32 1024
 # limit.
 limit fiasco_base_caps u32 12
 limit fiasco_task_threads u32 128
+# The root's own slots between its window and the IRQ objects' slots: its
+# service gate, its service thread and the watchdog's, a count root_layout.h
+# fails to build unless its plan names as many. From these facts the generator
+# derives the slot pool's first slot, its pairs and their two shares, the task
+# rows' and the threads' (tools/lib/erx/abi_model.rb, fiasco_root_tables), and
+# the page index's labels, so the backend and the manifest check's property
+# 19 read one figure of each (docs/design-packaging.md, "The build's check").
+limit fiasco_root_slots u32 3
 
 # The Phase 1 root service's wire, in a native UTCB's message registers
 # (docs/design-fiasco.md, "The root service"). A request's tag label is its

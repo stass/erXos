@@ -68,25 +68,19 @@ enum {
 };
 
 /*
- * The slot pool's pairs: every slot from the pool's first to the end of the object
- * space, two a pair, an odd last slot unused. Derived, never written down, so no part of
- * the plan can overlap another.
+ * The slot pool and its shares are derived from the facts above and ERX_FIASCO_ROOT_SLOTS,
+ * the root's own slots, by the ABI's generator (tools/lib/erx/abi_model.rb,
+ * fiasco_root_tables), which the manifest check reads too: ERX_FIASCO_POOL_SLOT, its first
+ * slot; ERX_FIASCO_POOL_PAIRS, every slot from there to the end of the object space, two a
+ * pair, an odd last slot unused; ERX_FIASCO_POOL_TASK_PAIRS, two pairs for each row the task
+ * table can hold, held back whole, the first of the pool's pairs; and
+ * ERX_FIASCO_POOL_THREAD_PAIRS, the rest, the threads', one pair each. The plan above must
+ * end where the generator's pool begins, which it does when it names ERX_FIASCO_ROOT_SLOTS
+ * slots of the root's own.
  */
-#define ERX_FIASCO_POOL_PAIRS	((ERX_FIASCO_OBJ_SPACE_SLOTS - (ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_TASK_THREADS + \
-	    ERX_FIASCO_SLOT_POOL)) / 2u)
-
-/*
- * The pool's shares: two pairs for each row the task table can hold, held back whole, the
- * first of the pool's pairs; the rest the threads', one pair each.
- */
-#define ERX_FIASCO_POOL_TASK_PAIRS	(2u * ERX_FIASCO_TASK_ROWS)
-#define ERX_FIASCO_POOL_THREAD_PAIRS	(ERX_FIASCO_POOL_PAIRS - ERX_FIASCO_POOL_TASK_PAIRS)
-
-_Static_assert(ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_TASK_THREADS + ERX_FIASCO_SLOT_POOL < ERX_FIASCO_OBJ_SPACE_SLOTS,
-    "the root's fixed slots lie within Fiasco's object space");
+_Static_assert(ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_TASK_THREADS + ERX_FIASCO_SLOT_POOL == ERX_FIASCO_POOL_SLOT,
+    "the plan names the ABI's fiasco_root_slots slots of the root's own, so the pool starts at fiasco_pool_slot");
 _Static_assert(ERX_FIASCO_POOL_PAIRS <= UINT16_MAX, "a pair's number, its index plus one, fits the 16 bits of erx_slot_pair_t");
-_Static_assert(ERX_FIASCO_POOL_PAIRS > ERX_FIASCO_POOL_TASK_PAIRS,
-    "the pool holds two pairs for every row the task table can hold");
 _Static_assert(ERX_FIASCO_CAP_LIMIT_MAX <= ERX_CAPS_MAX, "a window's bound is within erXos's own");
 _Static_assert(ERX_FIASCO_CAP_LIMIT_MAX >= ERX_PROGRAM_CAP_LIMIT,
     "a program's image table, made with erx_space_cap_limit_max, holds at least program_cap_limit");
