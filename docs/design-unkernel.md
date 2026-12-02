@@ -364,7 +364,10 @@ QEMU cells and the row moves down if a smaller size boots.
 Both kernels boot their base systems, which need no disk: Linux's
 busybox from its initramfs, FreeBSD's kwbox from its tarfs initrd. The
 same shell commands answer on both, so every test runs the same lines
-on each.
+on each. FreeBSD's single-user init first asks for a shell (`Enter full
+pathname of shell or RETURN for /bin/sh:`) and drops what is typed
+before it asks, so a test, or a person, types `input freebsd /bin/sh`
+once the question is on the console.
 
 ### The host's changes
 
