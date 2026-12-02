@@ -77,10 +77,10 @@ ok(Read) -> element(1, Read) =:= ok.
 user(User) -> erx_ident:new(User) =/= {error, bad_identifier}.
 
 %% What admit/3 forwards of a request it takes: a key login as its user and its three
-%% parts read as one login, the peer dropped.
-forwarded({login_key, User, Exchange, _Alg, Blob, Sig, _Peer}) ->
+%% parts read as one login, and its peer.
+forwarded({login_key, User, Exchange, _Alg, Blob, Sig, Peer}) ->
     {ok, KeyLogin} = erx_ssh_wire:key_login(Exchange, Blob, Sig),
-    {login_key, User, KeyLogin};
+    {login_key, User, KeyLogin, Peer};
 forwarded(Request) -> Request.
 
 %% A request: a third within the interface, the rest mutated or random.

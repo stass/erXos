@@ -689,7 +689,7 @@ vault signs with so the domain never holds the private key
 The daemon's own check of keys and the copy in root's home go with it:
 until the vault, root's keys are only those on the card, which the
 principal service's one lookup reads at each key login
-([design-ssh.md, Login keys](../design-ssh.md#login-keys)).
+([design-ssh.md, Root's login keys on the medium](../design-ssh.md#roots-login-keys-on-the-medium)).
 Figure 20.3 shows a login's path.
 
 ```mermaid

@@ -15,14 +15,14 @@ the service sees it (docs/design-login.md, "Operations"):
 * `cookie`, a bare atom with no argument;
 * `{key_ok, User, KeyBlob}`;
 * `{login_key, User, Exchange, Alg, KeyBlob, Sig, Peer}`, decoded as
-  `{login_key, User, KeyLogin}`, its three SSH parts read as one login by
+  `{login_key, User, KeyLogin, Peer}`, its three SSH parts read as one login by
   erx_ssh_wire:key_login/3 (docs/design-ssh.md, "Logging in", S3).
 
 User is a principal's name, a system identifier, which erx_ident:new/1 alone
 checks (docs/design-system.md, "Identifiers"); Alg exactly `ssh-ed25519`;
 KeyBlob, Sig and Exchange a key blob, a signature blob and an exchange's hash
-input as erx_ssh_wire reads them; Peer at most login_peer_max bytes, checked
-and not forwarded. Anything else is `{error, badarg}`. decode/1 creates no
+input as erx_ssh_wire reads them; Peer at most login_peer_max bytes, the
+client's address as the front end claims it, kept only for the log. Anything else is `{error, badarg}`. decode/1 creates no
 atom and never raises, and operation/1 reads a request through it, so the
 facet's check of the grant's operations and admit/3 cannot read one request
 two ways. abi/services/login.txt declares only root_line, so no grant lists
@@ -50,7 +50,7 @@ queue are kept out of a crash dump.
 -type request() :: root_line
                  | cookie
                  | {key_ok, binary(), binary()}
-                 | {login_key, binary(), erx_ssh_wire:key_login()}.
+                 | {login_key, binary(), erx_ssh_wire:key_login(), binary()}.
 -export_type([request/0]).
 
 -doc "Request when the interface takes it, or `{error, badarg}`.".
@@ -67,7 +67,7 @@ decode({key_ok, User, KeyBlob} = Request) ->
 decode({login_key, User, Exchange, ?ERX_SSH_ED25519_NAME_BYTES, KeyBlob, Sig, Peer})
   when is_binary(Peer), byte_size(Peer) =< ?ERX_LOGIN_PEER_MAX ->
     case erx_ssh_wire:key_login(Exchange, KeyBlob, Sig) of
-        {ok, KeyLogin} -> user(User, {login_key, User, KeyLogin});
+        {ok, KeyLogin} -> user(User, {login_key, User, KeyLogin, Peer});
         {error, badarg} -> {error, badarg}
     end;
 decode(_Request) ->

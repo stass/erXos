@@ -191,11 +191,11 @@ cookie_and_key_ok_decode_to_themselves_test() ->
                     {key_ok, <<"root">>, key_blob(), <<>>}]].
 
 %% A key login decodes to the user and its three parts read as one login by
-%% erx_ssh_wire:key_login/3; the peer is held to its bound and goes no further.
+%% erx_ssh_wire:key_login/3, and its peer, held to its bound, for the log.
 a_key_login_decodes_its_parts_as_one_login_test() ->
     {ok, KeyLogin} = erx_ssh_wire:key_login(exchange_input(), key_blob(), signature_blob()),
     [begin
-         ?assertEqual({ok, {login_key, <<"root">>, KeyLogin}}, erx_login_facet:decode(key_login(<<"root">>, Peer))),
+         ?assertEqual({ok, {login_key, <<"root">>, KeyLogin, Peer}}, erx_login_facet:decode(key_login(<<"root">>, Peer))),
          ?assertEqual({ok, login_key}, erx_login_facet:operation(key_login(<<"root">>, Peer)))
      end || Peer <- [<<>>, <<"192.0.2.1:50022">>, binary:copy(<<"p">>, 64)]].
 

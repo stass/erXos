@@ -50,8 +50,8 @@ module ErxLoginFacetFuzz
              from: 'when is_binary(Peer), byte_size(Peer) =< ?ERX_LOGIN_PEER_MAX ->',
              to: 'when is_binary(Peer) ->', failure: 'accepted_out_of_bounds'),
     Seed.new(name: 'a key login whose user is not checked',
-             from: '{ok, KeyLogin} -> user(User, {login_key, User, KeyLogin});',
-             to: '{ok, KeyLogin} -> {ok, {login_key, User, KeyLogin}};', failure: 'accepted_out_of_bounds')
+             from: '{ok, KeyLogin} -> user(User, {login_key, User, KeyLogin, Peer});',
+             to: '{ok, KeyLogin} -> {ok, {login_key, User, KeyLogin, Peer}};', failure: 'accepted_out_of_bounds')
   ].freeze
   DEADLINE_SECONDS = '120'
 

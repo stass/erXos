@@ -468,6 +468,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Low] login, user names ([design-login.md](design-login.md#operations)): move `erx_ident` into the `erx`
+  application, its bound from `identifier_max`, so a front end's prompt checks a user name as the facet
+  does; and bound the names of principals with a session template in the manifest check, since a
+  principal named in 62 or 63 bytes has a session name `NAME_N` that is no identifier.
 * [Medium] SSH on the login facet, login package 5 ([design-login.md](design-login.md#build-order),
   [design-ssh.md](design-ssh.md#stages), stage 2; `erlang/apps/erx_session/src/erx_ssh_dev.erl`): when SSH
   moves onto the login facet, `erx_ssh_dev`'s own check of keys and the writable copy in root's home,
