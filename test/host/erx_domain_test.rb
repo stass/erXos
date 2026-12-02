@@ -50,6 +50,13 @@ class ErxDomainTest < Minitest::Test
     test/erlang/erx_devices_pci_tests.erl
   ].freeze
 
+  # The storage domain's row in the development manifest, whose restart intensity the
+  # case storage_restart_intensity_test_ applies: every run hands it in, as Erlang text
+  # eunit_eval runs first.
+  STORAGE_ROW = File.read(File.join(ROOT, 'config/manifest/development.txt'))[/^domain storage\n(?:  .*\n)*/]
+  STORAGE_INTENSITY = %w[restarts restart_period_s].map { |key| Integer(STORAGE_ROW[/^  #{key} (\d+)$/, 1]) }
+  BEFORE = "persistent_term:put({erx_domain_tests, storage_intensity}, {#{STORAGE_INTENSITY.join(', ')}}), "
+
   def test_domain_service_cases_pass_under_eunit
     assert_eunit_passes('erx_domain_tests', deadline: 120)
   end
@@ -522,7 +529,14 @@ class ErxDomainTest < Minitest::Test
               file: File.join(APPLICATION, 'erx_cpufreq.erl'),
               from: 'restart => temporary, significant => true, shutdown => 5000, type => worker,',
               to: 'restart => permanent, shutdown => 5000, type => worker,',
-              caught_by: 'cpufreq_keeper_end_shuts_the_supervisor_down_test')
+              caught_by: 'cpufreq_keeper_end_shuts_the_supervisor_down_test'),
+    # The restart intensity not applied (docs/design-recovery.md, "A domain is paced
+    # too"): an end past the intensity is restarted at once, as any other.
+    Fault.new(name: 'the restart intensity not applied', file: SERVICE,
+              from: "        {now, Next} ->\n            Log(notice, \"restarting it\"),",
+              to: "        {When, Next} when When =:= now; element(1, When) =:= at ->\n" \
+                  "            Log(notice, \"restarting it\"),",
+              caught_by: 'storage_restart_intensity_test_')
   ].freeze
   
   def test_the_cases_catch_each_seeded_fault
@@ -554,7 +568,7 @@ class ErxDomainTest < Minitest::Test
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
       output, status = ErlangBuild.capture_eunit('gtimeout', '-k', '10', deadline.to_s, ENV.fetch('ERX_ERL'), '-noshell',
                                                  '-pa', work, '-eval',
-                                                 ErlangBuild.eunit_eval(spec),
+                                                 ErlangBuild.eunit_eval(spec, before: BEFORE),
                                                  chdir: work, stdin_data: '')
       { passed: status.success?, text: output }
     end

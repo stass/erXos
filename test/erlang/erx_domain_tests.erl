@@ -7,6 +7,8 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
+-export([log/2]).
+
 %% The principals a service names where its test needs no particular manifest.
 -define(PRINCIPALS, #{system => 1, names => #{1 => <<"system">>}}).
 
@@ -708,6 +710,80 @@ ready_boot_ends_the_timeouts() ->
     erx_domain_srv ! {domain_ended, 7, {halt, 1}, #{}},
     Retired(7),
     ?assertEqual(timeout, next_call()).
+
+%% The storage domain's restart intensity, its row's `restarts` and `restart_period_s`
+%% in the development manifest, which erx_domain_test.rb reads and hands in
+%% (docs/design-storage.md, "Failure handling, diagnostics and debuggability"): a row
+%% ended once more than it may restart within its period, each end after a boot that
+%% reported ready, is restarted `restarts` times and then held, which the domain service
+%% reports in one warning saying when it starts the row again; nothing starts it before.
+%% The row is handed to the service as numbers: that the manifest's packed row carries
+%% them there is the manifest reader's test.
+storage_restart_intensity_test_() ->
+    {Restarts, Period} = persistent_term:get({?MODULE, storage_intensity}),
+    {setup,
+     fun() ->
+             persistent_term:put({erx_domain_fake_lib, boot},
+                                 #{domains => [#{row => 0, place => 0, name => <<"storage">>, principal => 1,
+                                                 kind => service, restarts => Restarts,
+                                                 restart_period_s => Period, drives => []}]}),
+             ok = erx_domain_fake_lib:start_ns(),
+             Log = erx_domain_fake_lib:start_log(),
+             {ok, Service} = erx_domain_srv:start_link(#{lib => erx_domain_fake_lib, agent => erx_domain_fake_lib,
+                                                          exports => erx_domain_fake_lib,
+                                                          principals => ?PRINCIPALS}),
+             unlink(Service),
+             {Log, Service}
+     end,
+     fun(Started) ->
+             stop_service(Started),
+             persistent_term:erase({erx_domain_fake_lib, boot})
+     end,
+     {timeout, 30, fun() -> storage_restart_intensity(Restarts, Period) end}}.
+
+storage_restart_intensity(Restarts, Period) ->
+    %% A hold shorter than next_call/0's wait would start the row within it.
+    ?assert(Period > 5),
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{listener => self()}}),
+    try held_after(Restarts, Period) after logger:remove_handler(?MODULE) end.
+
+held_after(Restarts, Period) ->
+    Started = fun() ->
+                      {configured, Id, 0} = next_call(),
+                      [{open_side, Id, 'storage@erxos', _}, {export, Id, [send]}, {start, Id}] =
+                          [next_call() || _ <- lists:seq(1, 3)],
+                      Id
+              end,
+    Ended = fun(Id) ->
+                    ok = ready(Id),
+                    erx_domain_srv ! {domain_ended, Id, {halt, 1}, #{}},
+                    [{close_side, Id, {domain_down, Id, _}}, {disconnect, _}, {retire, Id}] =
+                        [next_call() || _ <- lists:seq(1, 3)]
+            end,
+    Last = lists:foldl(fun(_, Id) -> Ended(Id), Started() end, Started(), lists:seq(1, Restarts)),
+    Ended(Last),
+    ?assertEqual(timeout, next_call()),
+    Restarting = [Line || {logged, Level, Line} <- heard(), Level =:= notice orelse Level =:= warning,
+                          string:find(Line, "configured domain storage") =/= nomatch],
+    Held = [Line || Line <- Restarting, string:find(Line, "restarting it in") =/= nomatch],
+    ?assertEqual(Restarts + 1, length(Restarting)),
+    ?assertMatch([_], Held),
+    %% The hold lasts until the oldest counted restart leaves the period.
+    [{match, [Seconds]}] = [re:run(Line, "restarting it in ([0-9]+) s", [{capture, all_but_first, list}])
+                            || Line <- Held],
+    ?assert(list_to_integer(Seconds) > Period - 30 andalso list_to_integer(Seconds) =< Period).
+
+%% The log lines the case's handler heard so far, {logged, Level, Line} each.
+heard() ->
+    receive {logged, _, _} = Heard -> [Heard | heard()] after 0 -> [] end.
+
+-doc false.
+log(#{level := Level, msg := Msg}, #{config := #{listener := Listener}}) ->
+    Listener ! {logged, Level, unicode:characters_to_list(text(Msg))}.
+
+text({string, String}) -> String;
+text({report, Report}) -> io_lib:format("~0tp", [Report]);
+text({Format, Args}) -> io_lib:format(Format, Args).
 
 %% Waits until domain Id has reported ready to the domain service.
 ready(Id) ->
