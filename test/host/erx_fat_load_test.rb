@@ -65,7 +65,10 @@ class ErxFatLoadTest < Minitest::Test
   # IMAGE, pass the driver and leave an image that fails fsimg's verify, fsck_msdos or
   # the extract. A seeded run's volume commits only when a change meets its room, a
   # sync or the finish, never on its 5 s timer (UNTIMED), so whether the run reaches
-  # the fault does not depend on the host's speed.
+  # the fault does not depend on the host's speed; and it is held a quarter below its
+  # bound (MARGIN), as the margin run without a fault passes (baseline), so a fault
+  # that overspends the volume's budgets crosses the bound with that quarter to spare,
+  # not at its edge, where the host's collections decide whether it is caught.
   IMAGE = 'image'
   UNTIMED = ['-define(BATCH_DELAY_MS, 5000).', '-define(BATCH_DELAY_MS, 86400000).'].freeze
   FAULTS = [
@@ -98,7 +101,7 @@ class ErxFatLoadTest < Minitest::Test
 
   def test_the_load_passes_with_the_volume_a_quarter_below_its_bound
     skip 'a soak runs the load alone' if soak?
-    outcome = load(SHORT, seed: DEFAULT_SEED, replaced: bounded(MARGIN))
+    outcome = load(SHORT, seed: DEFAULT_SEED, replaced: baseline)
     assert outcome.passed?, outcome.failure
     outcome.discard
   end
@@ -153,12 +156,19 @@ class ErxFatLoadTest < Minitest::Test
     { MEDIUM => medium.sub(BOUND) { "#{BOUND} * #{percent} div 100" } }
   end
 
-  # The module texts of Fault's run: the volume untimed, and the fault's passage
-  # replaced, in the same text when both are the volume module.
+  # The module texts of the margin run, which every seeded run starts from: the volume
+  # untimed, so a batch holds all a change puts in it until its room is met, and
+  # bounded at MARGIN.
+  def baseline
+    { VOLUME => replaced_once(VOLUME, File.read(File.join(ROOT, VOLUME)), *UNTIMED), **bounded(MARGIN) }
+  end
+
+  # The module texts of Fault's run: the baseline with the fault's passage replaced, in
+  # the baseline's text when the fault is in one of its modules.
   def seeded(fault)
-    untimed = replaced_once(VOLUME, File.read(File.join(ROOT, VOLUME)), *UNTIMED)
-    original = fault.path == VOLUME ? untimed : File.read(File.join(ROOT, fault.path))
-    { VOLUME => untimed, fault.path => replaced_once(fault.name, original, fault.from, fault.to) }
+    texts = baseline
+    original = texts.fetch(fault.path) { File.read(File.join(ROOT, fault.path)) }
+    texts.merge(fault.path => replaced_once(fault.name, original, fault.from, fault.to))
   end
 
   def replaced_once(name, text, from, to)
