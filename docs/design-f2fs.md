@@ -2219,9 +2219,9 @@ clean room's facts too.
   of [abi/medium.txt](../abi/medium.txt) repeated over 8 KiB, over
   blocks 0 and 1, so no superblock an earlier volume left on the medium
   survives it; phase 2 writes every other block above; phase 3 writes the
-  superblock's second copy, in block 1, flushes, and then writes its
-  first, in block 0, the format's last write and the only one that
-  removes the stamp from block 0. Each phase ends in a flush, so a
+  superblock's second copy, in block 1; and phase 4 writes its first, in
+  block 0, the format's last write and the only one that removes the
+  stamp from block 0. Each phase ends in a flush, so a
   superblock reaches the medium only after everything it describes, and
   a phase starts only when the flush before it is answered. A partition
   is fresh only while its flag is set and its block 0 is the stamp whole
@@ -2237,14 +2237,21 @@ clean room's facts too.
     earlier volume mounts as it was if the cut left one of its
     superblock copies whole, and otherwise nothing mounts and the option
     formats again;
-  * a cut in phase 2, or in phase 3 before the first copy's write: block
-    0 is the stamp, so a fresh partition formats again, and under the
+  * a cut in phase 2 or 3, before the first copy's write: block 0 is
+    the stamp, so a fresh partition formats again, and under the
     recovery option nothing mounts but the new volume behind its second
     copy once that copy is flushed, a volume no client has written;
-  * a cut during the first copy's write: block 0 is no longer the stamp
-    whole, so the partition is not fresh, and the mount finds the second
-    copy valid and the first valid if the cut kept it whole, a torn copy
-    failing its checksum ([F 13]), so the complete new volume mounts;
+  * a cut during phase 4 that reached block 0: block 0 is no longer
+    the stamp whole, so the partition is not fresh, and the mount finds
+    the second copy valid and the first valid if the cut kept it
+    whole, so the complete new volume mounts. A torn first copy fails a
+    check of a copy, so the reader chooses the second: its magic, its
+    checksum ([F 13]), or, where the cut left the stamp's bytes in the
+    feature word that asks for the checksum, another field the stamp's
+    bytes break. That last holds for the stamp's text rather than by
+    construction, and the first boot's cut test, which boots every mix
+    of the stamp's sectors and the copy's, checks it
+    ([design-storage.md](design-storage.md#verification-and-testing));
   * a cut after it: the new volume mounts, and a flag whose clear the cut
     stopped names nothing, its stamp gone.
 
@@ -2715,7 +2722,7 @@ Two cut points of erXos's own complete the rows:
 | Cut during or after | erXos's mount | Linux's mount of the same image |
 | --- | --- | --- |
 | the cleaner's moves before a checkpoint | CP N with its chain; the victim's old copies intact, prefree until a checkpoint commits | the same |
-| the format | in phase 1, the earlier volume as it was or no valid superblock; in phase 2, no valid superblock; in phase 3, no valid superblock or the complete empty volume | the same |
+| the format | in phase 1, the earlier volume as it was or no valid superblock; in phase 2, no valid superblock; in phase 3, no valid superblock or the complete empty volume; in phase 4, the complete empty volume | the same |
 
 Walked against the construction, every row holds: C1-C9 and C13-C19 hold
 in erXos's mount and in Linux's of the same image; C10-C12 cannot arise
@@ -2763,7 +2770,7 @@ recount; a second mount after the read-write mount's checkpoint gives
 the same tree; and a cut during that mount checkpoint gives the same
 tree again (C14). Every read-only mount runs over a device that fails
 every write and flush, so a read-only mount that writes fails its state
-(F2-R5). A cut of the format runs the format's three phases over the
+(F2-R5). A cut of the format runs the format's four phases over the
 volume a workload leaves, each state checked against the format's row
 above. Its fixed workloads reach every row erXos's own writes
 can leave (C1-C9, C13-C18): creates, writes of every size and alignment,

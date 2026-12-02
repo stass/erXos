@@ -2595,8 +2595,11 @@ stamps:
   formats again. A cut after that write and before the clear leaves the
   flag set over a block 0 the new superblock replaced, so the next boot
   finds the partition not fresh and mounts the volume just made, which
-  no client has written, or, if the cut tore that write, mounts behind
-  the superblock's second copy or fails the mount, `eintegrity`. A cut
+  no client has written: behind the superblock's first copy if the cut
+  kept that write whole, and otherwise behind the second, which the
+  format flushed before it, a torn first copy failing a check of a copy,
+  as the stamp's text ensures and a test checks
+  ([design-f2fs.md](design-f2fs.md#formatting-a-volume)). A cut
   during the clear,
   before its flush, may leave the sector old, new or malformed: the old
   sector and the new one both mount the volume just made, since its
@@ -4729,7 +4732,9 @@ paired with the seeded fault it must catch.
   `{refused, eintegrity}` alone.
 * *Cuts in the first boot*: the crash states of the format's writes
   ([design-f2fs.md](design-f2fs.md#the-crash-states-as-the-oracle)), of
-  the table's three and of the clear, each followed by a boot: every
+  the table's three and of the clear, each followed by a boot; the
+  format's last write is enumerated whole, every mix of the stamp's
+  sectors and the superblock's first copy. Every
   state before the format's last write ends in a new volume and a clear
   flag; every state after it and before the clear, in that volume
   mounted, its flag left set and naming nothing; a state
