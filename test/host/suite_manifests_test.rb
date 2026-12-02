@@ -30,6 +30,7 @@ class SuiteManifestsTest < Minitest::Test
     {
       'qemu-virt' => [@virt, virt],
       'raspi4b' => [@pi, pi],
+      'raspi4b pairing card' => [@pi, Erx::BtDomain.pairing_card_manifest(pi)],
       'medium_boot' => [@virt, Erx::MediumBoot.manifest(site)],
       'medium_boot footprint' => [@virt, Erx::MediumBoot::Footprint.manifest(site, system_tmp: 8_388_608)],
       'system_domain' => [@virt, Erx::SystemDomain.manifest(site)],

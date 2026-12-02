@@ -1102,19 +1102,20 @@ class ManifestCheckTest < Minitest::Test
   end
 
   # Property 20: each quota holds the connections the manifest makes, counted pair by
-  # pair, and one for a predecessor still closing. Each seed lowers one shipped quota
-  # to its count, which the refusal names: the web domain's, whose one pair is root's
+  # pair, and one for a predecessor still closing. Each seed lowers one of QEMU virt's
+  # quotas to its count there, which the refusal names, below the shared records' floors
+  # that the Raspberry Pi 4's larger counts set: the web domain's, whose one pair is root's
   # web line, so a count that leaves lines out admits it; the storage domain's, whose
   # pairs are root's session and each of the app template's max sessions, so a count
   # of the template once admits it; and limits session's, which root's template and the
   # app template share, root's needing more, so judging the record by one template
   # admits it.
   def test_a_connections_quota_short_of_the_count_is_refused
-    { 'web' => /domain web makes 1 connection, and one more for a predecessor still closing needs 2, past its quota of 1/,
-      'storage' => /domain storage makes 5 connections, .* needs 6, past its quota of 5/,
-      'session' => /session template system \(1 session at once\) makes 9 connections, .* needs 10, past its quota of 9/ }
-      .each do |limits, message|
-        lowered = Erx::Manifest::Edit.grow(@source, { ["limits #{limits}", 'connections'] => -1 })
+    { ['web', 1] => /domain web makes 1 connection, and one more for a predecessor still closing needs 2, past its quota of 1/,
+      ['storage', 5] => /domain storage makes 5 connections, .* needs 6, past its quota of 5/,
+      ['session', 9] => /session template system \(1 session at once\) makes 9 connections, .* needs 10, past its quota of 9/ }
+      .each do |(limits, count), message|
+        lowered = Erx::Manifest::Edit.set(@source, { ["limits #{limits}", 'connections'] => count })
         refused(Erx::Manifest::Invalid, 'limits.connections', lowered, message: message)
       end
   end
@@ -1131,7 +1132,7 @@ class ManifestCheckTest < Minitest::Test
     end
     # The app template takes limits session (docs/design-packaging.md, "The apps row").
     expected = configured + templates + records.fetch('apps').first.decimal('max') * quota.call('@limits.session')
-    assert_equal 90, expected
+    assert_equal 99, expected
     assert_equal expected, @codec.open('manifest', admit.bytes).header.fetch('max_connections')
   end
 
@@ -1542,7 +1543,10 @@ class ManifestCheckTest < Minitest::Test
     facet = pi_source[/^facet net\n(?:  .*\n)*/]
     refute_nil facet
     grant = facet.sub('facet net', 'facet pins_net').sub(/^  grantee .*$/, '  grantee @domain.pins')
-    refused(Erx::Manifest::Invalid, 'unit.holder', pi_source + pi_pins_domain + grant + pi_unit('gpio', '@domain.pins'),
+    # The network domain's quota grows by the grant's one connection, so only the clause
+    # under test refuses the manifest.
+    roomy = Erx::Manifest::Edit.grow(pi_source, { ['limits network', 'connections'] => 1 })
+    refused(Erx::Manifest::Invalid, 'unit.holder', roomy + pi_pins_domain + grant + pi_unit('gpio', '@domain.pins'),
             pi_context, message: /domain pins .*a row of facets \(pins_net\) names it/)
   end
 

@@ -138,7 +138,7 @@ limits session
   grant @share.session
   spaces @share.session
   lane 65536
-  connections 10
+  connections 11
   crash 0
   flags spaces
   runtime_limits @runtime_limits.session
@@ -151,7 +151,7 @@ limits storage
   grant @share.users
   spaces none
   lane 4096
-  connections 8
+  connections 9
   crash 0
   flags none
   runtime_limits @runtime_limits.storage
@@ -164,7 +164,7 @@ limits network
   grant @share.users
   spaces none
   lane 65536
-  connections 8
+  connections 7
   crash 0
   flags none
   runtime_limits @runtime_limits.network
@@ -174,7 +174,9 @@ limits network
 # The system principal's session template, root's session: it starts erx_session and
 # then SSH's stage-1 daemon on port 2222, which erx_ssh_dev:boot/1 starts once the
 # session holds its net and data facets, and only in a development build
-# (docs/design-ssh.md, "Stages").
+# (docs/design-ssh.md, "Stages"). The session limits' connections quota holds what
+# property 20 of docs/design-system.md counts for root's session on the Raspberry Pi 4,
+# the most of any session either board starts.
 session system
   limits @limits.session
   runtime @artifact.emu
