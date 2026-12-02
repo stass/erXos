@@ -5,7 +5,8 @@
 %% erx_fs behaviour and its grant's pure core, what every made tree shares
 %% (erx_fs_node), the read-only tree over an EROFS mount (erx_erofs_tree), the version counter, the RAM file system's core
 %% (docs/design-tmp.md), and /proc, the inspector's tree
-%% (docs/design-live.md, "The /proc tree").
+%% (docs/design-live.md, "The /proc tree"); and erx_svc, an app's own tree
+%% (docs/design-app-trees.md, "Serving: `erx_svc`").
 {application, erx_files,
  [{description, "erXos file servers"},
   {vsn, "1"},
@@ -20,8 +21,9 @@
              erx_procfs_core,
              erx_ramfs,
              erx_ramfs_core,
-             erx_ramfs_sup]},
-  {registered, []},
+             erx_ramfs_sup,
+             erx_svc]},
+  {registered, [erx_svc]},
   {applications, [kernel, stdlib, erx]},
   %% /proc renders values with erx_shell's erx_render, a library it starts nothing of.
   {runtime_dependencies, ["erx_shell-1"]},

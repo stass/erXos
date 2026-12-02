@@ -556,8 +556,8 @@ repeat it. The `ntp` kind, its path `[ntp]` and its value types
 
 ### Serving: `erx_svc`
 
-`erx_svc` is a module of the `erx` library application, which every
-runtime carries. A session's runtime starts it before its ready report
+`erx_svc` is a module of the `erx_files` application, beside the
+`erx_fs` behaviour its grants serve, which every runtime carries. A session's runtime starts it before its ready report
 when its environment holds `serves=svc`, and calls
 `erx_facet:provide(svc, Pid)`, so the report names it
 ([design-system.md](design-system.md#facets-a-configured-domain-serves),
