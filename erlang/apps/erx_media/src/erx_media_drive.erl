@@ -151,42 +151,48 @@ shown(N) when is_integer(N), N >= 0 ->
 init(Find) ->
     {ok, #{find => Find, medium => none, asks => []}}.
 
-%% The medium is none, a discarded one, {discarded, Why}, or one held (held/1).
+%% A writer that ended before it answered its finish, thrown by finished/3 and
+%% finished_raw/3, discards the window at this one failure path, and the eject or
+%% freeze that sent the finish answers `eio`.
 -doc false.
-handle_call(medium, _From, #{medium := none} = State) ->
+handle_call(Request, _From, State) ->
+    try called(Request, State)
+    catch throw:{?MODULE, writer_ended, Why} -> {reply, {error, eio}, discarded(Why, State)}
+    end.
+
+%% The medium is none, a discarded one, {discarded, Why}, or one held (held/1).
+called(medium, #{medium := none} = State) ->
     asked(State);
-handle_call(medium, _From, #{medium := {discarded, _Why}, asks := Asks} = State) ->
+called(medium, #{medium := {discarded, _Why}, asks := Asks} = State) ->
     Window = ?ERX_MEDIA_RESTART_WINDOW_S * 1000,
     case erx_ladder:admit(Asks, erlang:monotonic_time(millisecond), ?ERX_MEDIA_RESTARTS, Window) of
         {admitted, Kept} -> asked(State#{asks := Kept});
         {refused, _Until} -> {reply, {error, eio}, State}
     end;
-handle_call(medium, _From, #{medium := Held} = State) ->
+called(medium, #{medium := Held} = State) ->
     {reply, {ok, answer(Held)}, State};
-handle_call(shown, _From, #{medium := none} = State) ->
+called(shown, #{medium := none} = State) ->
     {reply, {error, no_medium}, State};
-handle_call(shown, _From, #{medium := Medium} = State) ->
+called(shown, #{medium := Medium} = State) ->
     {reply, {ok, answer(Medium)}, State};
-handle_call(raw, _From, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
+called(raw, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
     case started_raw(Held) of
         {ok, Raw, Held1} -> {reply, {ok, Raw}, State#{medium := Held1}};
         {error, _} = Refused -> {reply, Refused, State}
     end;
-handle_call(raw, _From, State) ->
+called(raw, State) ->
     {reply, {error, enoent}, State};
-handle_call(eject, _From, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
-    case finish(Held, eio) of
-        {Answer, #{} = Finished} -> {reply, Answer, State#{medium := ended(Finished, ejected)}};
-        {Answer, Discarded} -> {reply, Answer, State#{medium := Discarded}}
-    end;
-handle_call(eject, _From, State) ->
+called(eject, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
+    {Answer, Finished} = finish(Held, eio),
+    {reply, Answer, State#{medium := ended(Finished, ejected)}};
+called(eject, State) ->
     {reply, {error, enxio}, State};
-handle_call(freeze, _From, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
+called(freeze, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
     {Answer, Finished} = finish(Held, erofs),
     {reply, Answer, State#{medium := Finished}};
-handle_call(freeze, _From, State) ->
+called(freeze, State) ->
     {reply, ok, State};
-handle_call(_Other, _From, State) ->
+called(_Other, State) ->
     {reply, {error, badarg}, State}.
 
 -doc false.
@@ -194,12 +200,15 @@ handle_cast(_Other, State) ->
     {noreply, State}.
 
 %% The raw process's take and hand-back, taken in the order it sent them. A take answers
-%% what it took out of service, which the raw process holds whatever the answer.
+%% what it took out of service, which the raw process holds whatever the answer; a
+%% volume that ended before it answered its finish discards the window, as at
+%% handle_call/3, and the raw process ends with it.
 -doc false.
 handle_info({raw_take, Raw, Open, Cover}, #{medium := #{raw := {Raw, _}} = Held} = State) ->
-    {Took, Answer, Medium} = taken(Cover, Held),
-    Raw ! {raw_took, Open, Took, Answer},
-    {noreply, State#{medium := Medium}};
+    try taken(Cover, Held) of
+        {Took, Answer, Medium} -> Raw ! {raw_took, Open, Took, Answer}, {noreply, State#{medium := Medium}}
+    catch throw:{?MODULE, writer_ended, Why} -> {noreply, discarded(Why, State)}
+    end;
 handle_info({raw_take, Raw, Open, _Cover}, State) ->
     Raw ! {raw_took, Open, [], {error, eio}},
     {noreply, State};
@@ -249,6 +258,8 @@ held(Proxy) ->
 cause({info, {error, Errno}}) when is_atom(Errno) -> {info, {error, Errno}};
 cause({read, Lba, {error, Errno}}) when is_integer(Lba), is_atom(Errno) -> {read, Lba, {error, Errno}};
 cause({flush, Errno}) when is_atom(Errno) -> {flush, Errno};
+cause({shutdown, {failed, Why}}) -> {failed, erx_report:reason_name(Why)};
+cause({window_timeout, Kind}) when is_atom(Kind) -> {window_timeout, Kind};
 cause(Why) -> erx_report:reason_name(Why).
 
 %% The medium as a walk sees it: the whole medium taken shows as the table raw, with no
@@ -312,14 +323,14 @@ new_raw(#{sup := Sup, proxy := Proxy} = Held) ->
 
 %% What a take of Cover finishes: volume N, or every volume, less what the raw process
 %% already holds. Each volume finished is taken, a failed finish included; one that ended
-%% before it answered discards the window, so the raw process ends with the medium.
+%% before it answered is thrown (finished/3).
 taken(Cover, #{taken := Taken} = Held) ->
     Finished = [{N, Pid} || {N, _Volume, Pid} <- volumes(Held), not lists:member({volume, N}, Taken),
                             Cover =:= medium orelse Cover =:= {volume, N}],
     {Answer, Held1} = finished([Pid || {_N, Pid} <- Finished], finish, Held),
     Took = [{volume, N} || {N, _Pid} <- Finished] ++ [medium || Cover =:= medium],
     [logger:notice("erx_media: ~s taken out of service for raw access", [taken_name(Cover)]) || Took =/= []],
-    {Took, Answer, case Held1 of #{} -> Held1#{taken := lists:usort(Taken ++ Took)}; Discarded -> Discarded end}.
+    {Took, Answer, Held1#{taken := lists:usort(Taken ++ Took)}}.
 
 taken_name(medium) -> "the medium";
 taken_name({volume, N}) -> io_lib:format("volume s~b", [N]).
@@ -348,35 +359,35 @@ volume_returned({volume, N}, #{sup := Sup, proxy := Proxy, table := {Scheme, Vol
 
 %% Every volume not taken sent its finish at once, then the raw process, if it runs, its
 %% own, naming the errno its later requests answer: the first failure of
-%% their answers, or ok, and the medium with each answering writer's monitor dropped,
-%% or discarded when one ended before it answered.
+%% their answers, or ok, and the medium with each answering writer's monitor dropped.
+%% A writer that ended before it answered is thrown (finished/3, finished_raw/3).
 finish(#{raw := Raw, taken := Taken} = Held, Errno) ->
     Volumes = [Pid || {N, _V, Pid} <- volumes(Held), not lists:member({volume, N}, Taken)],
     {VolumesAnswer, Held1} = finished(Volumes, finish, Held),
-    case {Held1, Raw} of
-        {#{}, {RawPid, RawMonitor}} ->
-            {RawAnswer, Held2} = finished_raw(RawPid, RawMonitor, {finish, Errno}, Held1),
-            {first_failure([VolumesAnswer, RawAnswer]), Held2};
-        _NoRaw ->
-            {VolumesAnswer, Held1}
+    case Raw of
+        {RawPid, RawMonitor} ->
+            RawAnswer = finished_raw(RawPid, RawMonitor, {finish, Errno}),
+            {first_failure([VolumesAnswer, RawAnswer]), Held1#{raw := none}};
+        none -> {VolumesAnswer, Held1}
     end.
 
 %% Pids, volumes of Held, each sent Request at once: the first failure of their answers,
-%% or ok, and Held with each answering volume's monitor dropped, or discarded at the
-%% first that ended before it answered.
+%% or ok, and Held with each answering volume's monitor dropped. The first that ended
+%% before it answered is thrown, `{?MODULE, writer_ended, Why}`, for the one failure
+%% path of handle_call/3 and of a take.
 finished(Pids, Request, Held) ->
     Answers = answers([{Pid, gen_server:send_request(Pid, Request)} || Pid <- Pids]),
     case [{Pid, Why} || {Pid, {ended, Why}} <- Answers] of
-        [] ->
-            {first_failure([Answer || {_Pid, {answered, Answer}} <- Answers]), dropped(Pids, Held)};
-        [{Pid, Why} | _] ->
-            {{error, eio}, discard(Held, {volume, number(Pid, Held), cause(Why)})}
+        [] -> {first_failure([Answer || {_Pid, {answered, Answer}} <- Answers]), dropped(Pids, Held)};
+        [{Pid, Why} | _] -> throw({?MODULE, writer_ended, {volume, number(Pid, Held), cause(Why)}})
     end.
 
-finished_raw(Raw, Monitor, Request, Held) ->
+%% The raw process's answer to Request, its monitor dropped; its end before it answered
+%% is thrown as for a volume.
+finished_raw(Raw, Monitor, Request) ->
     case answers([{Raw, gen_server:send_request(Raw, Request)}]) of
-        [{Raw, {answered, Answer}}] -> demonitor(Monitor, [flush]), {Answer, Held};
-        [{Raw, {ended, Why}}] -> {{error, eio}, discard(Held, {raw, cause(Why)})}
+        [{Raw, {answered, Answer}}] -> demonitor(Monitor, [flush]), Answer;
+        [{Raw, {ended, Why}}] -> throw({?MODULE, writer_ended, {raw, cause(Why)}})
     end.
 
 %% Each request's answer: {answered, Answer}, or {ended, Why} for a process that ended
@@ -412,7 +423,9 @@ ended(#{sup := Sup} = Held, Table) ->
     Held#{table := Table, sup := none, raw := none, taken := [], writers := #{}}.
 
 %% Discards the window: the medium's supervisor killed, so its volumes, raw process and
-%% reader end with nothing more written and their unflushed changes lost; every monitor
+%% reader end with their unflushed changes lost; a volume traps exits, so a message
+%% queued before its end may still write through the old proxy, which the grant orders
+%% before the next window's first request or refuses; every monitor
 %% dropped, the proxy's included, and the proxy forgotten, so nothing sends on it
 %% again. Why is what ended and why, as status shows it.
 discard(#{sup := Sup, monitor := Monitor} = Held, Why) ->
@@ -421,6 +434,10 @@ discard(#{sup := Sup, monitor := Monitor} = Held, Why) ->
     killed(Sup),
     logger:warning("erx_media: medium discarded: ~0p", [Why]),
     {discarded, Why}.
+
+%% State with its held medium discarded for Why.
+discarded(Why, #{medium := Held} = State) ->
+    State#{medium := discard(Held, Why)}.
 
 %% Every writer's monitor dropped, flushed, so that the ends that follow are not taken
 %% as failures.

@@ -1529,8 +1529,11 @@ Two things finish volumes:
      crash alike, since the reader starts the volumes before it answers
      their pids, so the drive process holds no answer of a volume it
      started, which may already have written at its mount. At a discard the drive process
-     ends the medium's supervisor, and with it every volume, check
-     and raw process of the medium, drops its monitor of the window
+     kills the medium's supervisor, and with it every volume, check
+     and raw process of the medium (a volume traps exits, so it takes
+     its end after the messages already queued for it, and a commit or
+     write among them may still reach the old window, ordered or refused
+     by the grant as below), drops its monitor of the window
      proxy and forgets the proxy, so nothing it does later, a walk, a
      raw writing open or a hand-back, sends on the old window; it takes
      a raw process's messages only from the raw process of the medium it
@@ -1556,10 +1559,13 @@ Two things finish volumes:
      answers, which holds the new ask's time; nothing else writes it. An
      admitted ask counts whatever the grant answers, a window,
      `no_medium`, `busy` or `failed`, since asking is what restarts the
-     medium's block service. A walk the rule refuses answers `eio`, asks
-     nothing and leaves the history as it was, so a client that keeps
-     walking does not keep the drive down, and a read of `status` asks
-     nothing, so it shows `idle failed` meanwhile; the first walk after the
+     medium's block service. A walk the rule refuses asks nothing and
+     leaves the history as it was, so a client that keeps walking does
+     not keep the drive down. It reaches `diskN` as a directory from
+     which `status` alone walks, and that `status` asks nothing and shows
+     `idle failed`, since a failed medium is when an operator reads it;
+     every other walk from it, and its listing, answer `eio`. The first
+     walk after the
      oldest counted ask leaves the window asks. An ask that follows no
      discard, the first at a medium's arrival or the next after the
      window's own end, is neither paced nor counted, so taking a stick
@@ -1586,9 +1592,9 @@ Two things finish volumes:
   next mount, or a raw writing open that covers them. A hand-back
   starts again only volumes whose processes answered their finish
   before the raw process took them, and a raw writing open is answered
-  only after the finish of every volume it covers, which refuses it
-  when a volume ended before answering, that volume's `'DOWN'` then
-  ending the medium. A check at a writable mount reads and never
+  only after the finish of every volume it covers; a volume that ended
+  before answering discards the window at once, the raw process with
+  it, so the open answers `eio`. A check at a writable mount reads and never
   writes, and its end is its volume's finding, so it is no writer.
 
   The bound does not cover all a volume makes the runtime hold: a heap
@@ -1826,7 +1832,9 @@ little-endian word; what each volume is, and how large, is its
 drive's `status`.
 
 Reading `/media/disk0/status` is itself a walk of `disk0`, so looking at
-a drive mounts its medium. That writes nothing but, on a FAT volume
+a drive mounts its medium, except while the ask after a discard is
+paced: then the walk asks nothing and `status` shows the medium
+`idle failed` ([Time and memory](#time-and-memory)). That writes nothing but, on a FAT volume
 whose only fault is its dirty flag, the flag cleared
 ([The writable rule](#the-writable-rule)): a writable FAT volume
 writes nothing before its first change
@@ -2178,7 +2186,7 @@ it whose failure the domain's restart intensity counts.
 | a format not served, or none found | the probe | that volume is not mounted | `sN NAME`, `sN_mount none format` or `none unknown`; `eio` in `sN` |
 | the selected format's mount fails: a structure check, its allowance, its geometry | the format's mount | that volume; no other format is tried | `sN_mount none failed REASON`; `eio` in `sN` |
 | a mount's flush fails | the writable rule | that volume's mount, with nothing written | `sN_mount none flush eio`; out and in again to retry |
-| a writer of the medium ends other than by its finish: a volume's process at a crash, its memory bound, a failed write or consistency check, a window request past its deadline, or with no answer to its finish, whatever its exit reason; the raw process the same way | the writer's monitor in the drive process | the medium's supervisor: every volume and raw process of it, their unflushed changes lost; the window, discarded | `medium idle failed` naming the writer and why; open files answer `eio`; the next walk asks the grant again, which answers or refuses the ended writer's requests before the medium's next window, and mounts the medium afresh, perhaps as another drive on USB; the ask after a discard goes ahead only while fewer than `media_restarts` such asks fall in the last `media_restart_window_s`, and a walk refused meanwhile answers `eio` ([Time and memory](#time-and-memory)) |
+| a writer of the medium ends other than by its finish: a volume's process at a crash, its memory bound, a failed write or consistency check, a window request past its deadline, or with no answer to its finish, whatever its exit reason; the raw process the same way | the writer's monitor in the drive process | the medium's supervisor: every volume and raw process of it, their unflushed changes lost; the window, discarded | `medium idle failed` naming the writer and why; open files answer `eio`; the next walk asks the grant again, which answers or refuses the ended writer's requests before the medium's next window, and mounts the medium afresh, perhaps as another drive on USB; the ask after a discard goes ahead only while fewer than `media_restarts` such asks fall in the last `media_restart_window_s`, and a walk refused meanwhile answers `eio`, but for the drive's `status`, which shows `idle failed` ([Time and memory](#time-and-memory)) |
 | the medium's reading ends without its table: a capacity or a sector the window did not answer, a volume it could not start, its memory bound, a crash | the reader's answer, or its end | the medium's supervisor, with every volume the reader started; the window, discarded | `medium idle failed` with why; then as for a writer's end |
 | the medium removed, changed or failing | the window's end ([design-usb.md](design-usb.md#media-and-drives)) | the medium's supervisor: every volume of it | open files answer `eio`; `diskN` empty but for `status` and `ctl`; the next medium mounts at the next walk |
 | a finish whose writes or flush fail | its answer | the medium, as an eject ends it | `eject` answers `eio`; FAT volumes show `dirty` at the next mount |

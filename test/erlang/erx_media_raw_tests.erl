@@ -239,11 +239,14 @@ names(Grant, Fid, Path) ->
     ok = call(Grant, {clunk, Fid}),
     [Name || {_Qid, _Offset, _Type, Name} <- Entries].
 
-%% Volume N's process as drive 0 answers its medium: a pid, raw, or the table raw.
+%% Volume N's process as drive 0 holds its medium: a pid, raw, or the table, raw or
+%% failed. It asks only while the drive holds no medium yet, so a discard shows rather
+%% than a medium mounted afresh by the next ask.
 volume(N) ->
-    case erx_media_drive:medium(0) of
+    case erx_media_drive:shown(0) of
         {ok, #{table := {_, Volumes, _}}} -> hd([P || {#{number := V}, P} <- Volumes, V =:= N]);
-        {ok, #{table := Table}} -> Table
+        {ok, #{table := Table}} -> Table;
+        {error, no_medium} -> {ok, _} = erx_media_drive:medium(0), volume(N)
     end.
 
 %% Once volume N is served by a live process: polled every 20 ms, at most 250 times.
@@ -350,9 +353,10 @@ refused_while_writing(#{window := Window}) ->
     Window ! hold,
     Write = send(Raw, {write, 2, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
-    %% A writer of data whose finish of s2 fails is refused while the write is held: the
-    %% window's next flush fails, s2's finish's or else the open's own.
-    Window ! {flushes, [{error, eio}]},
+    %% A writer of data whose finish of s2 fails is refused while the write is held. s2
+    %% was finished before, so the take's finish of it answers eio; s2 stays a live
+    %% writer, whose end would discard the window instead.
+    ok = erx_media_volume:finish(volume(2)),
     {ok, _} = call(Raw, {walk, 1, 3, [<<"disk0">>, <<"data">>]}),
     ?assertEqual({error, eio}, call(Raw, {lopen, 3, ?ERX_P9_O_RDWR})),
     timer:sleep(100),

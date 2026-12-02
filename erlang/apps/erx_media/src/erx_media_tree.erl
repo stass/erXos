@@ -15,7 +15,11 @@ so no link a medium holds is ever followed through it.
 * A walk of `diskN` asks the drive process for its medium (erx_media_drive:medium/1),
   which mounts it, so the listing that follows names every volume: `status`, `ctl`,
   and `sN` for each volume the table serves, whatever its outcome. An MBR's extended
-  entry has no volume and shows only in `status`.
+  entry has no volume and shows only in `status`. While the drive's window rule
+  refuses the ask after a discard (docs/design-drives.md, "Time and memory"), the
+  walk reaches `diskN` paced: `status` alone walks from it, asking nothing, so a
+  failed medium still shows `idle failed`; every other walk, and its listing, answer
+  `eio`.
 * `sN` is volume N's root, reached through its volume process (erx_media_volume),
   which waits for its mount and answers `eio` for a volume that mounted no files. A
   link is served only as a link, which an EROFS volume holds: its attributes are a
@@ -62,9 +66,10 @@ within the volume in its low 40 (erx_media_volume:path/0); the root, each `diskN
 %% The access mode of an open that only reads.
 -define(READ, 0).
 
-%% A node: the root, a drive's directory, its status or ctl, or a node of volume Pid,
-%% its kind and its qid path, by which the volume holds it.
--type node_() :: root | raw | {drive | status | ctl, non_neg_integer()}
+%% A node: the root, a drive's directory, walked with its medium asked or paced, its
+%% status or ctl, or a node of volume Pid, its kind and its qid path, by which the volume
+%% holds it.
+-type node_() :: root | raw | {drive | paced | status | ctl, non_neg_integer()}
                | {volume, pid(), dir | file | link, erx_media_volume:path()}.
 
 %% ---------------------------------------------------------------------------
@@ -101,14 +106,19 @@ walk({drive, N}, Name, _Fs) ->
         {Name, Pid} -> named(Pid, erx_media_volume:root(Pid));
         false -> {error, enoent}
     end;
+walk({paced, N}, <<"status">>, _Fs) ->
+    {ok, {status, N}, qid({status, N})};
+walk({paced, _N}, _Name, _Fs) ->
+    {error, eio};
 walk({volume, Pid, dir, Dir}, Name, _Fs) ->
     named(Pid, erx_media_volume:walk(Pid, Dir, Name));
 walk(_File, _Name, _Fs) ->
     {error, enotdir}.
 
-%% The drive's directory, once the walk's ask has mounted its medium, if any.
+%% The drive's directory, once the walk's ask has mounted its medium, if any; paced
+%% while the window rule refuses the ask, so its status stays readable.
 drive_walk(_N, {error, no_drive}) -> {error, enoent};
-drive_walk(_N, {error, eio}) -> {error, eio};
+drive_walk(N, {error, eio}) -> {ok, {paced, N}, qid({drive, N})};
 drive_walk(N, _Medium) -> {ok, {drive, N}, qid({drive, N})}.
 
 named(Pid, {ok, Kind, Path}) -> {ok, {volume, Pid, Kind, Path}, qid(Kind, Path)};
@@ -123,6 +133,7 @@ forget(_TreeNode, _Fs) -> ok.
 getattr(root, _Fs) -> erx_fs_node:attr(qid(root), dir, 8#555);
 getattr(raw, _Fs) -> erx_fs_node:attr(qid(raw), dir, 8#555);
 getattr({drive, N}, _Fs) -> erx_fs_node:attr(qid({drive, N}), dir, 8#555);
+getattr({paced, N}, _Fs) -> erx_fs_node:attr(qid({drive, N}), dir, 8#555);
 getattr({status, N}, _Fs) -> erx_fs_node:attr(qid({status, N}), file, 8#444);
 getattr({ctl, N}, _Fs) -> erx_fs_node:attr(qid({ctl, N}), file, 8#200);
 getattr({volume, Pid, _Kind, Node}, _Fs) ->
@@ -160,6 +171,8 @@ open(raw, _Flags, _Fs) ->
 %% Every volume of the table is listed, by its root's qid, whatever its outcome: one that
 %% mounted no files answers `eio` at its walk, and its drive's status shows why. A volume
 %% that has ended, or that drew no mount number, has no root's path and is left out.
+open({paced, _N}, _Flags, _Fs) ->
+    {error, eio};
 open({drive, N}, _Flags, _Fs) ->
     Volumes = [{qid(dir, Path), ?ERX_P9_DT_DIR, Name}
                || {Name, Pid} <- volumes(N), {ok, Path} <- [erx_media_volume:root_path(Pid)]],

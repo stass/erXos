@@ -13,6 +13,8 @@
 
 %% The stand-in for erx_media_sup, under which the drive processes start.
 -export([init/1]).
+%% A grant of the tree over a medium, and its requests, for erx_media_recovery_tests.
+-export([start/1, stop/1, call/2, contents/3]).
 
 -import(erx_media_volume_tests, [image/1, mbr/2, sectors/1, facet/1, fat32_long_named/3, long_name/1]).
 -import(erx_media_volume_write_tests, [extracted/1]).

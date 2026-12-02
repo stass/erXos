@@ -375,16 +375,23 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   of a request through the window proxy end the process that sent it, as
   `erx_media_medium:window/2` ends a volume or the reader, so the drive process discards
   the window and the next walk asks the grant again. Reproduction: open `data` for
-  writing over a fake window that drops a write, and wait past 40 s.
+  writing over a fake window that drops a write, and wait past 40 s. An eject or freeze
+  waiting on that finish also holds every read of the drive's `status`
+  (`erx_media_drive:shown/1` waits behind it).
 * [Low] storage, the pace of the asks after a discard (`erx_media_drive`,
   `erx_media_tree`, `erx_media_raw_tree`): an open of `diskN`'s listing and the raw
   tree's `getattr` ask through `erx_media_drive:medium/1` as a walk does, so one
   `ls -l /media/raw/disk0` on a medium that fails every mount can spend the minute's three
-  asks; while the rule refuses, a walk of `diskN` answers `eio`, so `status` shows
-  `idle failed` only through a fid walked before; a volume's `'DOWN'` handled before its
-  proxy's, as when a stick is pulled during a write, counts the window's own end as a
-  discard; and no seeded fault removes the rule's refusal. Non-walk reads should use
-  `erx_media_drive:shown/1`.
+  asks; and a volume's `'DOWN'` handled before its proxy's, as when a stick is pulled
+  during a write, counts the window's own end as a discard; a drive process that ends
+  during a walk also reaches `diskN` paced, since `erx_media_tree:medium/1` maps its end
+  to the same `eio` the rule answers (the pace wants its own answer); and a `diskN` fid
+  walked before a discard lists `status` and `ctl`, asking again, where a fresh walk's
+  listing answers `eio`. Non-walk reads should use `erx_media_drive:shown/1`.
+* [Low] storage, the drive process's medium has no stated type (`erx_media_drive`):
+  `none`, `{discarded, Why}` or a held map whose `sup`, `raw`, `writers`, `taken` and
+  `table` carry unstated invariants (`number/2` and `discard/2` rely on them); a
+  `-type held()` with its invariants beside it, per docs/style.md.
 * [Medium] storage, the FAT volume's finish within its shutdown (`erx_media_medium.erl`, the
   volume's child spec): a volume that ends without `finish/1`, as when its medium's supervisor
   stops, finishes in `terminate/2`, and the default 5 s shutdown can end a finish that releases many

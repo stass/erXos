@@ -18,8 +18,10 @@ class ErxMediaRecoveryTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_fat erx_media].freeze
   MODULES = %w[erx_media_recovery_tests].freeze
-  # The volume suite's fixtures, its helper, and the window stand-in with its fault plan.
-  HELPERS = %w[erx_media_volume_tests erx_fat_alloc_tests erx_fault_plan erx_ram_window].freeze
+  # The volume suite's fixtures, its helper, the window stand-in with its fault plan, and
+  # the tree suite's grant of the media tree.
+  HELPERS = %w[erx_media_volume_tests erx_fat_alloc_tests erx_fault_plan erx_ram_window erx_media_tree_tests
+               erx_media_volume_write_tests].freeze
   TESTS = (MODULES + HELPERS).map { |name| "test/erlang/#{name}.erl" }.freeze
   MEDIUM = 'erlang/apps/erx_media/src/erx_media_medium.erl'
   DRIVE = 'erlang/apps/erx_media/src/erx_media_drive.erl'
@@ -43,6 +45,10 @@ class ErxMediaRecoveryTest < Minitest::Test
               from: '{admitted, Kept} -> asked(State#{asks := Kept});',
               to: '{admitted, _Kept} -> {reply, {error, no_medium}, State};',
               caught_by: 'a_volume_s_crash_ends_its_medium_and_the_next_walk_mounts_it_afresh_test_/0-fun-1-'),
+    Fault.new(name: "the pace's refusal removed", path: DRIVE,
+              from: '{refused, _Until} -> {reply, {error, eio}, State}',
+              to: '{refused, _Until} -> asked(State)',
+              caught_by: 'the_ask_after_a_discard_is_paced_and_status_still_reads_test_/0-fun-8-'),
     Fault.new(name: "an unclean window's end handing back its volatile part", path: WINDOW,
               from: '#{medium := Medium, durable := Durable} = S,', to: '#{medium := Medium, written := Durable} = S,',
               caught_by: 'unclean_break')

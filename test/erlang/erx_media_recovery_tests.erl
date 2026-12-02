@@ -10,6 +10,7 @@
 -module(erx_media_recovery_tests).
 -include_lib("eunit/include/eunit.hrl").
 -include("erx_fs_waits.hrl").
+-include("generated/erx_abi.hrl").
 
 -import(erx_media_volume_tests, [image/1, mbr/2, sectors/1, facet/1]).
 
@@ -169,4 +170,44 @@ writer_ended(End) ->
         ?assertEqual([{ok, ?HELLO}, {ok, ?HELLO}], [read(Volume, hello(Volume), 2000) || Volume <- [A2, B2]])
     after
         [exit(P, kill) || P <- [Drive, Facet]]
+    end.
+
+%% The ask after a discard is paced (docs/design-drives.md, "Time and memory"): once
+%% media_restarts asks that each followed a discard fall in the window, the next walk of
+%% diskN asks the grant nothing, so the medium stays down. That walk reaches the drive's
+%% status, which still shows the medium idle failed; a walk past diskN to a volume stops
+%% at diskN, and its listing answers eio.
+the_ask_after_a_discard_is_paced_and_status_still_reads_test_() ->
+    {timeout, 60, fun() ->
+        #{grant := Grant} = Tree = erx_media_tree_tests:start(image("fat16.img")),
+        Call = fun(Request) -> erx_media_tree_tests:call(Grant, Request) end,
+        Volume = [<<"disk0">>, <<"s1">>],
+        try
+            [begin
+                 ?assertMatch({ok, [_, _]}, Call({walk, 1, 2, Volume})),
+                 ok = Call({clunk, 2}),
+                 volume_crashed()
+             end || _ <- lists:seq(0, ?ERX_MEDIA_RESTARTS)],
+            ?assertMatch({ok, [_]}, Call({walk, 1, 2, Volume})),
+            ?assertMatch({ok, [_]}, Call({walk, 1, 2, [<<"disk0">>]})),
+            ?assertEqual({error, eio}, Call({lopen, 2, 0})),
+            {ok, Status} = erx_media_tree_tests:contents(Grant, [<<"disk0">>, <<"status">>], 3),
+            ?assertNotEqual(nomatch, binary:match(Status, <<"failed">>)),
+            ?assertMatch({ok, #{table := {failed, {volume, 1, killed}}}}, erx_media_drive:shown(0))
+        after
+            erx_media_tree_tests:stop(Tree)
+        end
+    end}.
+
+%% Drive 0's first volume killed, once the drive process shows its medium discarded.
+volume_crashed() ->
+    {ok, #{table := {_Scheme, [{_, Pid} | _], _}}} = erx_media_drive:shown(0),
+    exit(Pid, kill),
+    ok = discarded(250).
+
+discarded(0) -> timeout;
+discarded(Rounds) ->
+    case erx_media_drive:shown(0) of
+        {ok, #{table := {failed, _}}} -> ok;
+        _ -> timer:sleep(20), discarded(Rounds - 1)
     end.
