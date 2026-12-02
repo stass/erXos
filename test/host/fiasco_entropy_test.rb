@@ -1,0 +1,127 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+# erx-gate: sanitizers
+
+require 'minitest/autorun'
+require 'open3'
+require 'tmpdir'
+require 'fileutils'
+require_relative '../fixtures/crypto_fixture'
+require_relative '../fixtures/generated_tree'
+
+# Judges the root's seed at boot on Fiasco (docs/design-fiasco.md, "The call table", the
+# erx_entropy_read row; docs/design-platforms.md, "Entropy sources") through
+# test/fixtures/fiasco_entropy_driver.c, which runs liberx/backend/fiasco/entropy.c with the
+# image's kind read by liberx/backend/fiasco/root_handoff.c: the root reads the board's
+# generator whenever /chosen's seeds hold fewer than 32 bytes together; a release whose
+# seeds, the board's included, hold fewer than 32 bytes prints the entropy line and the
+# refusal and ends the machine off; a development build, and a test root that reads no
+# handoff, print the line and go on. Each seeded fault must change an answer.
+class FiascoEntropyTest < Minitest::Test
+  ROOT = File.expand_path('../..', __dir__)
+  DRIVER = 'test/fixtures/fiasco_entropy_driver.c'
+  ENTROPY = 'liberx/backend/fiasco/entropy.c'
+  LINE = 'liberx/backend/core/entropy_line.c'
+  HANDOFF = 'liberx/backend/fiasco/root_handoff.c'
+  SOURCES = [ENTROPY, LINE, HANDOFF, 'liberx/backend/fiasco/end_how.c', 'kernel/core/boot_args.c',
+             'kernel/core/watchdog.c', 'test/fixtures/l4_stub/sigma0_stub.c', *CryptoFixture::SOURCES].freeze
+  L4_STUB = 'test/fixtures/l4_stub'
+
+  COUNTER = 'console erx: entropy: quality: low, from the counter alone'
+  TIMED_OUT = "#{COUNTER}, since the RNG200 gave too few words within 100 ms".freeze
+  REFUSED = 'console erx: entropy: refused: a release does not run without a seed'
+  KASLR = 'console erx: entropy: from /chosen/kaslr-seed (8 bytes) and the counter'
+
+  # name => [requests, answers], each run by a driver of its own, as each is one boot.
+  BOOTS = {
+    'a development build on the counter alone' => [['handoff development', 'init 0 0 none'], [COUNTER, 'goes on']],
+    'a release on the counter alone' => [['handoff release', 'init 0 0 none'], [COUNTER, REFUSED, 'end off']],
+    'a release whose board timed out' => [['handoff release', 'init 0 0 timed_out'], [TIMED_OUT, REFUSED, 'end off']],
+    'a release seeded by the board alone' =>
+      [['handoff release', 'init 0 0 read'], ['console erx: entropy: from the RNG200 (32 bytes) and the counter', 'goes on']],
+    'a release with QEMU\'s seeds' =>
+      [['handoff release', 'init 32 8 none'],
+       ['console erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter', 'goes on']],
+    'a release one byte short' =>
+      [['handoff release', 'init 31 0 none'], ['console erx: entropy: from /chosen/rng-seed (31 bytes) and the counter', REFUSED,
+                                               'end off']],
+    'a release with 32 bytes from /chosen together' =>
+      [['handoff release', 'init 24 8 none'],
+       ['console erx: entropy: from /chosen/rng-seed (24 bytes), /chosen/kaslr-seed (8 bytes) and the counter', 'goes on']],
+    'a release with a short /chosen seed and the board\'s' =>
+      [['handoff release', 'init 0 8 read'],
+       ['console erx: entropy: from /chosen/kaslr-seed (8 bytes), the RNG200 (32 bytes) and the counter', 'goes on']],
+    'a release with a short /chosen seed and a board that timed out' =>
+      [['handoff release', 'init 0 8 timed_out'], [KASLR, REFUSED, 'end off']],
+    'a development build with a short /chosen seed and a board that could not be read' =>
+      [['handoff development', 'init 0 8 unreadable'], [KASLR, 'goes on']],
+    'a test root that reads no handoff' => [['init null'], [COUNTER, 'goes on']],
+    'a release image\'s root seeded from nothing' => [['handoff release', 'init null'], [COUNTER, REFUSED, 'end off']]
+  }.freeze
+
+  # The board is read whenever /chosen's seeds hold fewer than 32 bytes together.
+  WANTED = {
+    'wanted 0 0' => 'wanted yes', 'wanted 0 8' => 'wanted yes', 'wanted 31 0' => 'wanted yes',
+    'wanted 24 8' => 'wanted no', 'wanted 32 0' => 'wanted no', 'wanted 0 1024' => 'wanted no'
+  }.freeze
+
+  # name => [source, original, replacement]; each must change an answer of BOOTS or WANTED.
+  MUTANTS = {
+    'the refusal skipped' => [ENTROPY, "\t\terx_fiasco_end(ERX_FIASCO_END_UNSEEDED, NULL);\n", ''],
+    'no kind from the handoff' => [HANDOFF, "\t\terx_fiasco_entropy_boot(handoff->development);\n", ''],
+    'the release minimum one byte high' => [LINE, 'board_bytes < ERX_ENTROPY_SEED_MIN', 'board_bytes <= ERX_ENTROPY_SEED_MIN'],
+    'the board read only when /chosen holds no seed' =>
+      [LINE, 'seed_bytes(chosen->length) < ERX_ENTROPY_SEED_MIN', 'seed_bytes(chosen->length) == 0'],
+    'the board\'s words not counted' => [LINE, 'board == ERX_BOARD_READ ? ERX_RNG200_SEED_BYTES : 0', '0']
+  }.freeze
+
+  def setup
+    @directory = Dir.mktmpdir('erx-fiasco-entropy-')
+    sanitizers = ENV.fetch('ERX_SANITIZERS', '').split(',').reject(&:empty?)
+    @flags = sanitizers.empty? ? [] : ["-fsanitize=#{sanitizers.join(',')}", '-fno-omit-frame-pointer', '-fno-sanitize-recover=all']
+  end
+
+  def teardown = FileUtils.remove_entry(@directory)
+
+  def test_each_boot_goes_on_or_ends_as_the_design_says
+    program = build
+    BOOTS.each { |name, (requests, answers)| assert_equal answers, ask(program, requests), name }
+  end
+
+  def test_the_board_is_read_whenever_chosen_is_short
+    assert_equal WANTED.values, ask(build, WANTED.keys)
+  end
+
+  def test_seeded_faults_are_caught
+    expected = answers
+    MUTANTS.each do |name, (source, original, replacement)|
+      text = File.read(File.join(ROOT, source))
+      assert_equal 1, text.scan(original).size, "#{name}: the seed must edit one place"
+      mutant = File.join(@directory, "#{name.tr(" '/", '---')}-#{File.basename(source)}")
+      File.write(mutant, text.sub(original, replacement))
+      program = build(sources: SOURCES.map { |file| file == source ? mutant : File.join(ROOT, file) }, name: name)
+      refute_equal expected, answers(program), "the seeded fault, #{name}, survived"
+    end
+  end
+
+  private
+
+  def answers(program = build) = [*BOOTS.values.map { |requests, _| ask(program, requests) }, ask(program, WANTED.keys)]
+
+  def build(sources: SOURCES.map { |file| File.join(ROOT, file) }, name: 'driver')
+    output = File.join(@directory, name.tr(" '/", '---'))
+    log, status = Open3.capture2e(ENV.fetch('ERX_CLANG', 'clang'), '-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g',
+                                  *@flags, '-I', File.join(ROOT, L4_STUB), *Erx::Generated.include_flags(root: ROOT),
+                                  '-I', File.join(ROOT, 'include'), '-I', File.join(ROOT, 'kernel/crypto'), '-I', ROOT,
+                                  *sources, File.join(ROOT, DRIVER), '-o', output, stdin_data: '')
+    assert status.success?, log
+    output
+  end
+
+  def ask(program, requests)
+    output, status = Open3.capture2e(program, stdin_data: requests.map { |request| "#{request}\n" }.join)
+    assert status.success?, output
+    output.lines.map(&:chomp)
+  end
+end

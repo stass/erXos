@@ -97,8 +97,10 @@ class Rng200Test < Minitest::Test
       'line 32 8 none' => 'line erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter',
       'line 1024 0 none' => 'line erx: entropy: from /chosen/rng-seed (1024 bytes) and the counter',
       'line 0 8 none' => 'line erx: entropy: from /chosen/kaslr-seed (8 bytes) and the counter',
-      # /chosen's seeds win: the board is not read when they went in.
-      'line 32 0 read' => 'line erx: entropy: from /chosen/rng-seed (32 bytes) and the counter'
+      # Every source that went in is named: /chosen's short seeds, then the board's words.
+      'line 0 8 read' => 'line erx: entropy: from /chosen/kaslr-seed (8 bytes), the RNG200 (32 bytes) and the counter',
+      'line 24 8 read' =>
+        'line erx: entropy: from /chosen/rng-seed (24 bytes), /chosen/kaslr-seed (8 bytes), the RNG200 (32 bytes) and the counter'
     }.each { |request, expected| assert_equal [expected], ask([request]), request }
   end
 
