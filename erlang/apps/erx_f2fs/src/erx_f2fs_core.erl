@@ -77,7 +77,7 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 -export([kinds/1, forms/3, written_kind/3, nat/2, inode/3, file_ref/1, ref_nid/1, largest_ref/0, presented/3, slot/4, read/5, symlink/3, lookup/4, readdir/4]).
 -export([state/2, allocate/3, set_slot/5, set_node/5, put_node/3, put_dentries/3, logs/1,
          free_sections/1, charge/1, charge_bound/0, room/2, cut_free/3, changed/1, dirty/1, epoch/1, committed/3, view/1, write/6, encode_node/2,
-         change/4, scan/2, pooled/3, free_nids/1, spent/2, max_size/1, hold/4, release/4, release_grant/2, walked/2, unheld_orphans/1]).
+         change/4, scan/3, pooled/3, free_nids/1, spent/1, max_size/1, hold/4, release/4, release_grant/2, walked/2, unheld_orphans/1]).
 -export([closed/1, segment/3, held_node/3, value_slot/2, victim/1, put_victim/2, passed/1, pass_over/2]).
 -export([frozen_view/1]).
 -export_type([nat/0, node_ref/0, volume/0, slot/0, dentry/0, failure/0, blocks/0, need/0, state/0, node_value/0,
@@ -117,11 +117,13 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 %% is the first nid of the NAT block the scan reads next, pool the free
 %% nids below it, a gb_set, and pending the nids freed since the
 %% checkpoint, a gb_set no step takes from, which committed/3 empties into
-%% the pool. The cursor moves by whole NAT blocks. freed holds the freed
-%% generations: each nid whose inode was freed in this mount and that no
-%% inode has taken since, with that inode's i_generation; a node other than
-%% an inode taking the nid keeps the entry, and mounted_version the version of
-%% the checkpoint the mount read, from which a mount's epochs count. holds
+%% the pool. The cursor moves by whole NAT blocks. retired counts the nids
+%% the mount's life has retired, each an inode's whose i_generation was
+%% ahead of the epoch that freed it ("Inodes"), which no commit returns to
+%% the pool and no scan adds to it; retired_unscanned holds those at or
+%% past the cursor, a mask of nid offsets per NAT block index, dropped
+%% when the scan reads the block. mounted_version is the version of the
+%% checkpoint the mount read, from which a mount's epochs count. holds
 %% maps {Grant, Node} to {Walked, Opens}, the holds Grant places on node
 %% Node: whether its walks hold it and how many of its opens do. altered
 %% is the ordset of the files whose data, size or entries the step under
@@ -133,7 +135,7 @@ frozen volume reads frozen_view/1, the same volume with nothing to change.
 %% (docs/design-f2fs.md, "The cleaner").
 -record(state, {volume, logs, free, summaries, sit_dirty, nodes, dentries, counts, orphans,
                 allocated, nid_cursor = 0, pool = gb_sets:new(), pending = gb_sets:new(),
-                freed = #{}, mounted_version, holds = #{}, altered = [], victim = none, passed = gb_sets:new()}).
+                retired = 0, retired_unscanned = #{}, mounted_version, holds = #{}, altered = [], victim = none, passed = gb_sets:new()}).
 
 -doc """
 A node as a caller holds it (docs/design-f2fs.md, "The interface"): an
@@ -192,11 +194,14 @@ read-write state asked of a read-only mount. erx_f2fs_volume answers each kind i
 -type need() :: {non_neg_integer(), erx_blk_cache:kind()}.
 -type result(Value) :: {ok, Value} | {need, [need()]} | {error, failure()}.
 %% A step's result, or nids when it emptied the free nid pool and needed
-%% another, so that pooled/3 runs scan/2 before it runs again.
+%% another, so that pooled/3 runs scan/3 before it runs again.
 -type stepped(Value) :: result(Value) | nids.
-%% A scan's answer: its result, or checkpoint at the NAT's end while nids
-%% freed since the checkpoint wait for the next commit to rejoin the pool.
--type scan_answer() :: result(state()) | checkpoint.
+%% A scan's answer: its result, or at the NAT's end checkpoint while the
+%% pool and the nids freed since the checkpoint, which the next commit
+%% returns to the pool, hold the step's need, or spent while they do not
+%% and the mount's life has retired nids, which only a new life takes
+%% again: the volume commits what its epoch holds and ends.
+-type scan_answer() :: result(state()) | checkpoint | spent.
 
 -doc """
 The NAT of a volume whose superblock is Super and whose NAT journal holds
@@ -1615,8 +1620,7 @@ made(State0, {create, Dir, Name, Kind, Mode}, Time, Blocks) ->
     {Nid, State2} = new_nid(State1),
     #{i_uid := Uid, i_gid := Gid} = inode_of(State2, Dir),
     Inode = new_inode(State2, Nid, Kind, Mode, Uid, Gid, {Dir, Name}, Time),
-    Taken = State2#state{freed = maps:remove(Nid, State2#state.freed)},
-    State3 = ok(set_node(put_node(Taken, Nid, {inode, Inode}),
+    State3 = ok(set_node(put_node(State2, Nid, {inode, Inode}),
                          Nid, Nid, ?ERX_F2FS_NEW_ADDR, Blocks)),
     State4 = case Kind of
                  directory -> linked(edit_area(State3, Nid, 0, fun(_Empty) -> dots(Nid, Dir) end, Blocks),
@@ -1770,16 +1774,12 @@ parented(Inode, _Name) ->
 %% A new inode at Nid (docs/design-f2fs.md, "Inodes"): the codec's blank
 %% inode with Kind's mode and links, a directory one dentry block's size
 %% and depth 1 at i_dir_level 0, a symlink its target inline ("Operations"),
-%% the times Time, and i_generation one more than the freed generation at
-%% Nid, else the low 32 bits of the version of the checkpoint that commits
-%% it. A freed nid waits for the next commit, so a nid takes one new inode
-%% an epoch and no two inodes at one nid share a generation in the mount.
-new_inode(#state{volume = #{superblock := Super, checkpoint := #{checkpoint_ver := Version}}, freed = Freed},
-          Nid, Kind, Mode, Uid, Gid, Name, Time) ->
-    Generation = case Freed of
-                     #{Nid := Last} -> Last + 1;
-                     #{} -> Version + 1
-                 end,
+%% the times Time, and i_generation the low 32 bits of the epoch's version,
+%% the version of the checkpoint that commits it. A freed nid waits for the
+%% next commit, so a nid takes one new inode an epoch, and a freed inode
+%% whose generation a later epoch could give retires its nid (inode_freed/3),
+%% so no two inodes at one nid share a generation in the mount's life.
+new_inode(#state{volume = #{superblock := Super}} = State, Nid, Kind, Mode, Uid, Gid, Name, Time) ->
     {Type, Links, Size, Depth} = case Kind of
                                      regular -> {?ERX_F2FS_MODE_REG, 1, 0, 0};
                                      directory -> {?ERX_F2FS_MODE_DIR, 2, ?BLOCK_SIZE, 1};
@@ -1789,7 +1789,7 @@ new_inode(#state{volume = #{superblock := Super, checkpoint := #{checkpoint_ver 
                                                        i_uid := Uid, i_gid := Gid, i_links := Links,
                                                        i_size := Size,
                                                        i_current_depth := Depth,
-                                                       i_generation := Generation band 16#ffffffff},
+                                                       i_generation := epoch_version(State) band 16#ffffffff},
     parented(stamped(bodied(Super, Inode, Kind), [atime, mtime, ctime], Time), Name).
 
 %% A new inode's body: a symlink's target as the codec's inline data, which
@@ -2025,20 +2025,21 @@ new_nid(#state{pool = Pool} = State) ->
 State with the free nid pool filled from one run of at most 32 NAT blocks
 at the scan's cursor, asked as one need, and the cursor at the first nid
 past it (docs/design-f2fs.md, "The volume state"): a nid there joins the
-pool when it is valid, its NAT entry as the state holds it is empty and no
-step freed it since the checkpoint ([R 25]). At the NAT's end it answers
-checkpoint while a nid freed since the checkpoint waits, which only a
-commit returns to the pool, else enospc. The volume runs it between a
-request's steps, never inside one.
+pool when it is valid, its NAT entry as the state holds it is empty, no
+step freed it since the checkpoint ([R 25]) and the life has not retired
+it, and the run's blocks leave the retired nids' masks. At the NAT's end
+it answers its verdict for a step that needs the pool to hold Need nids:
+checkpoint, spent or enospc (scan_answer()). The volume runs it between
+a request's steps, never inside one.
 """.
--spec scan(state(), blocks()) -> scan_answer().
-scan(#state{pool = Pool, nid_cursor = Cursor, pending = Pending,
-            volume = #{superblock := Super, checkpoint := Header, nat := Nat}} = State, Blocks) ->
+-spec scan(state(), pos_integer(), blocks()) -> scan_answer().
+scan(#state{pool = Pool, nid_cursor = Cursor, pending = Pending, retired_unscanned = Unscanned,
+            volume = #{superblock := Super, checkpoint := Header, nat := Nat}} = State, Need, Blocks) ->
     PerBlock = ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK,
     Capacity = erx_f2fs_codec:nat_capacity(Super),
     case Cursor < Capacity of
         false ->
-            at_nat_end(Pending);
+            at_nat_end(State, Need);
         true ->
             run(fun() ->
                         First = Cursor div PerBlock,
@@ -2050,17 +2051,26 @@ scan(#state{pool = Pool, nid_cursor = Cursor, pending = Pending,
                                                                        ok(erx_f2fs_codec:nat_block(Block))),
                                        Nid < End, erx_f2fs_codec:valid_nid(Super, Nid),
                                        maps:get(block_addr, maps:get(Nid, Nat, Entry)) =:= ?ERX_F2FS_NULL_ADDR,
-                                       not gb_sets:is_member(Nid, Pending)],
-                        State#state{nid_cursor = End, pool = gb_sets:union(Pool, gb_sets:from_list(Free))}
+                                       not gb_sets:is_member(Nid, Pending),
+                                       maps:get(Index, Unscanned, 0) band (1 bsl (Nid rem PerBlock)) =:= 0],
+                        State#state{nid_cursor = End, pool = gb_sets:union(Pool, gb_sets:from_list(Free)),
+                                    retired_unscanned = maps:without(Run, Unscanned)}
                 end)
     end.
 
-%% The scan's answer at the NAT's end: checkpoint while nids freed since
-%% the checkpoint wait for the commit that returns them, else enospc.
-at_nat_end(Pending) ->
-    case gb_sets:is_empty(Pending) of
-        false -> checkpoint;
-        true -> {error, {refused, enospc}}
+%% The scan's verdict at the NAT's end for a step that needs the pool to
+%% hold Need nids (docs/design-f2fs.md, "The volume state"): checkpoint
+%% when the pool and the nids freed since the checkpoint hold Need, since
+%% the commit returns those to the pool; else spent when the life has
+%% retired nids, which only a new life takes again, so the volume commits
+%% and ends; else enospc. A commit leaves no nid pending, so the step's
+%% next shortage after a checkpoint is spent or enospc, and no step
+%% checkpoints twice for nids.
+at_nat_end(#state{pool = Pool, pending = Pending, retired = Retired}, Need) ->
+    case gb_sets:size(Pool) + gb_sets:size(Pending) >= Need of
+        true -> checkpoint;
+        false when Retired > 0 -> spent;
+        false -> {error, {refused, enospc}}
     end.
 
 -doc """
@@ -2071,11 +2081,12 @@ scan that ran for the step (docs/design-f2fs.md, "The volume state"). A
 step that answers nids has scan steps fill the pool until it holds one
 more nid than it held when the step began, the least the step can need,
 and runs again on the scanned state; a scan's verdict at the NAT's end,
-checkpoint while freed nids wait for the next commit, else enospc, or
+checkpoint, spent or enospc (scan/3), or
 any answer of Run other than the scan's ok answers. Each run of the step
 takes one more nid than the one before, and a step makes a bounded
 number of nodes, so it runs a bounded number of times.
-Scanned differs from State in the pool and its cursor alone, so a caller
+Scanned differs from State in the pool, its cursor and the retired nids'
+masks alone, so a caller
 that does not adopt the step's answer, a refusal, a failure or a step
 the room rule turns away, keeps Scanned and never scans the same NAT
 blocks again.
@@ -2102,7 +2113,7 @@ scanned(State, Count, Run) ->
         true ->
             {ok, State};
         false ->
-            case Run(fun(Given) -> scan(State, Given) end) of
+            case Run(fun(Given) -> scan(State, Count, Given) end) of
                 {ok, Scanned} -> scanned(Scanned, Count, Run);
                 Failed -> {Failed, State}
             end
@@ -2113,24 +2124,20 @@ scanned(State, Count, Run) ->
 free_nids(#state{pool = Pool}) -> gb_sets:size(Pool).
 
 -doc """
-Which bound of the mount's life committed State has reached, or false
-(docs/design-f2fs.md, "The volume state" and "Inodes"): generations when
-its freed generations hold more than Share entries, epochs when its
-checkpoint's version is 2^32 above the mounted one's, counted modulo
-2^64 as versions wrap ([F 22]), past which a new
-inode's generation, taken from the epoch's version, could repeat one at
-its nid. The volume ends after the commit that reaches either, and the
-storage domain's restart begins a new life. A freed generation past the
-share is kept until then, so no new inode before that commit repeats it,
-and a nid freed in the epoch takes no new inode before the commit.
+epochs when committed State has reached the bound of the mount's life,
+else false (docs/design-f2fs.md, "Inodes"): its checkpoint's version is
+2^32 above the mounted one's, counted modulo 2^64 as versions wrap
+([F 22]), past which a new inode's generation, taken from the epoch's
+version, could repeat one at its nid. The volume ends after the commit
+that reaches it, and the storage domain's restart begins a new life.
+The life's other end, its free nids spent but for retired ones, is the
+scan's spent verdict (scan/3).
 """.
--spec spent(state(), non_neg_integer()) -> false | generations | epochs.
-spent(#state{freed = Freed}, Share) when map_size(Freed) > Share ->
-    generations;
-spent(#state{mounted_version = Mounted, volume = #{checkpoint := #{checkpoint_ver := Version}}}, _Share)
+-spec spent(state()) -> false | epochs.
+spent(#state{mounted_version = Mounted, volume = #{checkpoint := #{checkpoint_ver := Version}}})
   when (Version - Mounted) band (1 bsl 64 - 1) >= 1 bsl 32 ->
     epochs;
-spent(#state{}, _Share) ->
+spent(#state{}) ->
     false.
 
 %%% Freeing
@@ -2166,7 +2173,8 @@ orphaned(#state{orphans = Orphans, volume = #{superblock := #{cp_payload := Payl
 %% One step of the freeing of orphan Ino (docs/design-f2fs.md, "Orphan
 %% cleanup" and "The interface"): its file blocks pruned from the first,
 %% then, once no node is left below it, its xattr node and the inode itself
-%% freed through set_node/5, the orphan gone and its nid among the freed.
+%% freed through set_node/5, the orphan gone and its nid retired or pending
+%% (inode_freed/3).
 %% An orphan that keeps a link, or is the root, fails {orphan, links}.
 reaped(#state{volume = #{superblock := #{root_ino := Root}}} = State0, Ino, Blocks) ->
     require(Ino =/= Root, {orphan, links}),
@@ -2180,9 +2188,44 @@ reaped(#state{volume = #{superblock := #{root_ino := Root}}} = State0, Ino, Bloc
         {done, State2} ->
             State3 = lists:foldl(fun(Nid, S) -> ok(set_node(S, Nid, Ino, ?ERX_F2FS_NULL_ADDR, Blocks)) end,
                                  State2, [Xattr || Xattr =/= 0] ++ [Ino]),
-            {done, State3#state{orphans = lists:delete(Ino, State3#state.orphans),
-                                freed = (State3#state.freed)#{Ino => Generation}}}
+            {done, inode_freed(State3#state{orphans = lists:delete(Ino, State3#state.orphans)}, Ino, Generation)}
     end.
+
+%% State after inode Ino of i_generation Generation is freed
+%% (docs/design-f2fs.md, "Inodes"): its nid retired for the mount's life
+%% when the generation is ahead of the epoch, so no later epoch's version
+%% gives a new inode there the freed one's generation, else left pending
+%% for the commit that records it free. Epochs are counted from the one
+%% after the mounted version, the life's first, so the 2^32 a life admits
+%% are 0 to 2^32 - 1 and every generation is one of them: an inode made in
+%% the life is at or behind its epoch, and only one the mount found can be
+%% ahead. A retired nid at or past the scan's cursor is masked in its NAT
+%% block for the scan to pass over; one below it the pool never sees again.
+%% set_node/5 has just freed the inode, leaving Ino pending, so
+%% gb_sets:delete/2, which fails on an absent element, finds it there.
+inode_freed(#state{pending = Pending, nid_cursor = Cursor, retired = Count, retired_unscanned = Unscanned} = State,
+            Ino, Generation) ->
+    case life_epoch(State, Generation) > life_epoch(State, epoch_version(State)) of
+        false ->
+            State;
+        true when Ino < Cursor ->
+            State#state{pending = gb_sets:delete(Ino, Pending), retired = Count + 1};
+        true ->
+            Block = Ino div ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK,
+            Bit = 1 bsl (Ino rem ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK),
+            State#state{pending = gb_sets:delete(Ino, Pending), retired = Count + 1,
+                        retired_unscanned = Unscanned#{Block => maps:get(Block, Unscanned, 0) bor Bit}}
+    end.
+
+%% The epoch of the mount's life that Version, or its low 32 bits, falls
+%% in: 0 for the one after the mounted version, the life's first.
+life_epoch(#state{mounted_version = Mounted}, Version) ->
+    (Version - Mounted - 1) band 16#ffffffff.
+
+%% The version of the checkpoint that commits State's epoch, modulo 2^64 as
+%% versions wrap ([F 22]).
+epoch_version(#state{volume = #{checkpoint := #{checkpoint_ver := Version}}}) ->
+    (Version + 1) band (1 bsl 64 - 1).
 
 %% Whether node Xattr is inode Ino's: its NAT entry is Ino's and its footer
 %% names Xattr and Ino, so freeing it never frees another file's node.

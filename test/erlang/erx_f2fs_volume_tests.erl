@@ -929,15 +929,12 @@ start_on(Medium, Mode) ->
     {Volume, Device}.
 
 %% A volume over Medium in Mode whose device starts answering as failing
-%% says (recorder/2), none unless given, and with the share of freed
-%% generations generations gives, the volume's own unless given; or the
-%% start's error.
+%% says (recorder/2), none unless given; or the start's error.
 start_on(Medium, Mode, Options) ->
     ok = erx_fs_version:init(),
     Device = recorder(Medium, maps:get(failing, Options, none)),
     case erx_f2fs_volume:start_link(window_on(Medium, Device),
-                                    (maps:with([generations], Options))#{allowance => ?ALLOWANCE, mode => Mode,
-                                                                         period => ?LONG_PERIOD}) of
+                                    #{allowance => ?ALLOWANCE, mode => Mode, period => ?LONG_PERIOD}) of
         {ok, Volume} ->
             {ok, Volume, Device};
         {error, _} = Error ->
@@ -1999,7 +1996,7 @@ a_volumes_kept_versions_stay_bounded_test_() ->
 %% A file the volume has not changed since its mount has the mount's
 %% version, a new file among them, even when its nid was a changed file's
 %% that was freed: the freed file's version leaves with its reap, and the
-%% two files' qids differ by the i_generation the nid's reuse raises
+%% two files' qids differ by their i_generations, each its epoch's
 %% (docs/design-f2fs.md, "Inodes").
 a_reused_nid_takes_the_mounts_version_test() ->
     {Volume, _Device} = start_on(fresh(), read_write),
@@ -2079,39 +2076,136 @@ at_version({Partition, Blocks} = Medium, Version) ->
                 end,
     {Partition, lists:foldl(Rewritten, Blocks, Packs)}.
 
-%% The freed generations past the volume's share of them end the volume
-%% after its next commit, and no sooner (docs/design-f2fs.md, "The volume
-%% state"): with a share of one, the first freed file's generation leaves
-%% the volume serving, a commit included; the second's passes the share,
-%% the volume still answers until a checkpoint commits, and that
-%% checkpoint, on the medium, ends the volume with eio, as a failed write
-%% does. A volume that admitted every freed generation would serve on.
-freed_generations_past_their_share_end_the_volume_after_a_commit_test() ->
-    {ok, Volume, Device} = start_on(fresh(), read_write, #{generations => 1}),
+%% A volume frees as many files as it is asked to and serves on, whether
+%% the mount found them or made them: nothing it keeps grows with the
+%% files it frees (docs/design-f2fs.md, "The volume state"). Two files the
+%% mount found and one it made are freed across two checkpoints, and the
+%% volume still answers and commits. A volume that kept an entry for each
+%% file it freed, bounded by a share, would end at the checkpoint past
+%% the share, ending a life no bound of the design ends.
+freeing_files_leaves_the_volume_serving_test() ->
+    Found = made_files(fresh(), [<<"a">>, <<"b">>]),
+    {Volume, _Device} = start_on(Found, read_write),
+    Root = root_of(Volume),
+    Freed = fun(Name, Node) ->
+                    ok = erx_f2fs:forget(Node, Volume),
+                    ?assertEqual(ok, erx_f2fs:unlink(Root, Name, file, Volume))
+            end,
+    Freed(<<"a">>, node(Volume, [<<"a">>])),
+    ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+    Freed(<<"b">>, node(Volume, [<<"b">>])),
+    {C, CH} = file(Volume, Root, <<"c">>),
+    ok = erx_f2fs:clunk(CH, Volume),
+    Freed(<<"c">>, C),
+    ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+    ?assertEqual({ok, []}, listed(Volume, Root)),
+    stop(Volume).
+
+%% A file the mount found whose i_generation a later epoch of the mount's
+%% life could give retires its nid when it is freed: a create after the
+%% freeing and the commit that records it does not take the nid, so no
+%% new file repeats the freed file's qid path (docs/design-f2fs.md,
+%% "Inodes"). A file the mount made returns its nid at that commit
+%% (a_reused_nid_takes_the_mounts_version_test). A volume that returned
+%% every freed nid would hand the found file's nid to the create.
+a_found_file_freed_retires_its_nid_test() ->
+    Found = made_files(fresh(), [<<"f">>]),
+    {Volume, _Device} = start_on(Found, read_write),
+    Root = root_of(Volume),
+    F = node(Volume, [<<"f">>]),
+    ok = erx_f2fs:forget(F, Volume),
+    ?assertEqual(ok, erx_f2fs:unlink(Root, <<"f">>, file, Volume)),
+    ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+    {G, _} = file(Volume, Root, <<"g">>),
+    ?assertNotEqual(nid(F), nid(G)),
+    stop(Volume).
+
+%% A volume whose only free nids are retired ones ends after the commit
+%% of the step that finds no nid, as at its other bounds, and the next mount
+%% takes the nids again (docs/design-f2fs.md, "The volume state"): on a
+%% NAT that leaves one nid free, a file made there in an earlier mount is
+%% freed, a create finds no nid, the volume checkpoints and ends with eio,
+%% and a later mount's create takes the nid. A volume that returned the
+%% retired nid would serve the create; one that answered enospc would
+%% refuse a create the next mount serves.
+a_volume_short_of_all_but_retired_nids_ends_test() ->
+    {Partition, Blocks} = fresh(),
+    Free = 1000,
+    Found = made_files({Partition, erx_f2fs_cached:nat_free(Partition, Blocks, [Free])}, [<<"f">>]),
+    {Volume, Device} = start_on(Found, read_write),
     unlink(Volume),
     Root = root_of(Volume),
-    _ = file(Volume, Root, <<"k">>),
-    Files = #{Name => file(Volume, Root, Name) || Name <- [<<"a">>, <<"b">>]},
-    Freed = fun(Name) ->
-                    {Node, Handle} = maps:get(Name, Files),
-                    ok = erx_f2fs:unlink(Root, Name, file, Volume),
-                    [ok = erx_f2fs:Release(Held, Volume) || {Release, Held} <- [{clunk, Handle}, {forget, Node}]]
-            end,
-    Freed(<<"a">>),
-    ?assertEqual(ok, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
-    Freed(<<"b">>),
-    ?assertMatch({ok, _}, erx_f2fs:getattr(Root, Volume)),
+    F = node(Volume, [<<"f">>]),
+    ?assertEqual(Free, nid(F)),
+    ok = erx_f2fs:forget(F, Volume),
+    ?assertEqual(ok, erx_f2fs:unlink(Root, <<"f">>, file, Volume)),
     {Before, _} = gen_server:call(Device, journal),
     Monitor = monitor(process, Volume),
-    ?assertEqual({error, eio}, erx_f2fs_volume:checkpoint(Volume, #{freeze => false})),
+    ?assertEqual({error, eio}, erx_f2fs:make(Root, <<"g">>, {file, 8#644, ?ERX_P9_O_RDWR}, Volume)),
     receive {'DOWN', Monitor, process, Volume, Why} -> ?assertEqual(eio, Why) after 5000 -> error(alive) end,
     {After, _} = gen_server:call(Device, journal),
     ?assertEqual(version(Before) + 1, version(After)),
-    {Remounted, _} = start_on(After, read_only),
-    ?assertEqual({ok, [<<"k">>]}, listed(Remounted, root_of(Remounted))),
-    stop(Remounted),
     unlink(Device),
-    exit(Device, kill).
+    exit(Device, kill),
+    {Remounted, _} = start_on(After, read_write),
+    RemountedRoot = root_of(Remounted),
+    ?assertEqual({ok, []}, listed(Remounted, RemountedRoot)),
+    {G, _} = file(Remounted, RemountedRoot, <<"g">>),
+    ?assertEqual(Free, nid(G)),
+    stop(Remounted).
+
+%% A file block in the first direct node below a file's first indirect
+%% node: past the address array's 920 blocks with E = 3 and the two
+%% direct nodes' 2 x 1018 (docs/design-f2fs.md, "Inodes").
+-define(INDIRECT_BLOCK, 3000).
+
+%% A step that needs more nids than the pool holds, in a life whose other
+%% free nids are retired, ends the volume after a commit as when the pool
+%% is empty, and the next mount serves the step (docs/design-f2fs.md, "The
+%% volume state"): on a NAT that leaves three nids free, two files made
+%% there in an earlier mount take two, one of them is freed, retiring its
+%% nid, and a write to the other at a block below its first indirect node
+%% needs two nids, the indirect node's and its direct node's, with one in
+%% the pool. A volume that refused the write enospc would refuse it in
+%% every later epoch of the life, though the next mount serves it.
+a_step_short_of_nids_with_some_retired_ends_the_volume_test() ->
+    {Partition, Blocks} = fresh(),
+    Free = [1000, 1001, 1002],
+    Found = made_files({Partition, erx_f2fs_cached:nat_free(Partition, Blocks, Free)}, [<<"f">>, <<"h">>]),
+    {Volume, Device} = start_on(Found, read_write),
+    unlink(Volume),
+    Root = root_of(Volume),
+    F = node(Volume, [<<"f">>]),
+    ok = erx_f2fs:forget(F, Volume),
+    ?assertEqual(ok, erx_f2fs:unlink(Root, <<"f">>, file, Volume)),
+    {ok, Handle} = erx_f2fs:open(node(Volume, [<<"h">>]), ?ERX_P9_O_RDWR, Volume),
+    Monitor = monitor(process, Volume),
+    At = ?INDIRECT_BLOCK * ?BLOCK,
+    ?assertEqual({error, eio}, erx_f2fs:write(Handle, At, <<"x">>, Volume)),
+    receive {'DOWN', Monitor, process, Volume, Why} -> ?assertEqual(eio, Why) after 5000 -> error(alive) end,
+    {After, _} = gen_server:call(Device, journal),
+    unlink(Device),
+    exit(Device, kill),
+    {Remounted, _} = start_on(After, read_write),
+    {ok, Reopened} = erx_f2fs:open(node(Remounted, [<<"h">>]), ?ERX_P9_O_RDWR, Remounted),
+    ?assertEqual({ok, 1, At}, erx_f2fs:write(Reopened, At, <<"x">>, Remounted)),
+    stop(Remounted).
+
+%% Medium after a read-write mount made a file of each of Names in its
+%% root and unmounted, so a later mount finds them.
+made_files(Medium, Names) ->
+    {Volume, Device} = start_on(Medium, read_write),
+    Root = root_of(Volume),
+    [begin
+         {Node, Handle} = file(Volume, Root, Name),
+         ok = erx_f2fs:clunk(Handle, Volume),
+         ok = erx_f2fs:forget(Node, Volume)
+     end || Name <- Names],
+    ?assertEqual(ok, erx_f2fs_volume:unmount(Volume)),
+    {After, _} = gen_server:call(Device, journal),
+    unlink(Device),
+    exit(Device, kill),
+    After.
 
 %% Node's version: getattr's data_version, with its valid bit, whose low
 %% 32 bits are its qid's version.
@@ -2721,9 +2815,9 @@ a_freed_nid_is_not_handed_out_again_test() ->
 %% node, committed by an fsync, then removed and freed, with a file made in
 %% the same epoch before the fsync that commits the freeing. No file made
 %% in the epoch that freed a nid takes it; each later round's inodes take
-%% the nids the round before freed, lowest first, each with the freed
-%% inode's i_generation plus one (docs/design-f2fs.md, "The volume state"
-%% and "Inodes"). The paths each fsync commits, their bytes digested, from
+%% the nids the round before freed, lowest first, each with a greater
+%% i_generation than the freed inode's, its later epoch's (docs/design-f2fs.md,
+%% "The volume state" and "Inodes"). The paths each fsync commits, their bytes digested, from
 %% what the rounds wrote: a walk would hold the files it reads, and a held
 %% file is not freed.
 nid_churn_workload(Volume, Root) ->
@@ -2740,8 +2834,8 @@ churn_round(Volume, Root, Round, {Freed, Kept, Snapshots}) ->
                 {Node, Path band 16#ffffffff, Path bsr 32, Handle}
             end || K <- [1, 2]],
     Taken = [{Nid, Generation} || {_, Nid, Generation, _} <- Made],
-    [?assertEqual({reused, [{Nid, (Generation + 1) band 16#ffffffff} || {Nid, Generation} <- Freed]},
-                  {reused, Taken}) || Freed =/= []],
+    [?assertEqual({reused, [Nid || {Nid, _} <- Freed]}, {reused, [Nid || {Nid, _} <- Taken]}) || Freed =/= []],
+    [?assert(Generation > Was) || {{_, Was}, {_, Generation}} <- lists:zip(Freed, Taken, trim)],
     [{_, _, _, First} | _] = Made,
     ?assertEqual(ok, erx_f2fs:fsync(First, Volume)),
     Removed = [{[churn_name(Round, K)], churned(Round, K)} || K <- [1, 2]],

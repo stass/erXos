@@ -58,9 +58,15 @@ their segments' footers ([F 31]) by the writer, which alone needs them.
 The NAT journal is the hot data log's and the SIT journal the cold data
 log's ([F 28]); each names a node, or a main segment, once.
 
-The tables ([F 34], [F 38], [F 39]): the SIT is admitted against the
-mount's allowance at ?SIT_BYTES_PER_SEGMENT bytes for each main segment
-before any of it is read (docs/design-f2fs.md, "Mount"), then read whole,
+The tables ([F 34], [F 38], [F 39]): the SIT, at ?SIT_BYTES_PER_SEGMENT
+bytes for each main segment, and the masks of retired nids a read-write
+state may keep, at ?RETIRED_BYTES_PER_NAT_BLOCK for each block of a NAT
+copy that can hold one, are admitted against the mount's allowance
+before any of the SIT is read (docs/design-f2fs.md, "Mount" and "The
+volume state"). Only an inode the mount finds can retire its nid, and
+each is a node the checkpoint's valid_node_count counts, so the masks
+take at most that many blocks, and never more than a NAT copy has. The
+SIT is then read whole,
 each block from the copy its version bit selects, with the SIT journal
 over it, and checked: the node segments' valid blocks are valid_node_count
 and all segments' at most valid_block_count, and every log's next block is
@@ -94,10 +100,11 @@ naming each shortfall: the R features and the main area's sections.
 A failure is {Structure, Rule}: the codec's, or one of this module's
 rules, reached by one module-private throw caught at mount/3. A rule that
 names bits names each by its [F 10] or [F 25] name, or as the bit's value
-when the record names none. {allowance, {sit, Bytes}} is the one failure
-of memory rather than of the medium: the SIT of Bytes would pass the
+when the record names none. {allowance, {tables, Bytes}} is the one failure
+of memory rather than of the medium: the tables of Bytes would pass the
 allowance, and the caller answers it enomem. It is decided from the
-superblock's counts before the SIT is read or checked, so it never says
+superblock's and the checkpoint's counts before the SIT is read or
+checked, which checks valid_node_count, so it never says
 that the volume failed a check. The orphan list, at most a
 pack's blocks of 1020 numbers each, is bounded by the format and not
 admitted.
@@ -129,6 +136,12 @@ admitted.
 %% erts_debug:size at 144 bytes on the host's OTP, 160 when an mtime is
 %% a bignum.
 -define(SIT_BYTES_PER_SEGMENT, 160).
+%% What a read-write state holds at most for each NAT block of a copy, in
+%% bytes: a mask of the block's retired nids past the scan's cursor and
+%% its map slot (erx_f2fs_core, docs/design-f2fs.md, "The volume state"),
+%% measured with erts_debug:size at 103 bytes a block for full masks of
+%% 10,000 blocks on the host's OTP.
+-define(RETIRED_BYTES_PER_NAT_BLOCK, 112).
 -doc """
 The matching node blocks a walk passes at most, the bound the epoch's
 charge stays within (docs/design-f2fs.md, "The walk" and "The room rule").
@@ -201,7 +214,7 @@ than the volume a superblock describes.
                          valid_nodes} |
                    {root, no_links | no_size | not_directory} |
                    {walk, loop | valid | long | {chain, non_neg_integer(), non_neg_integer()}} |
-                   {allowance, {sit, non_neg_integer()}} |
+                   {allowance, {tables, non_neg_integer()}} |
                    erx_f2fs_core:failure() | erx_f2fs_codec:failure().
 
 -doc """
@@ -218,7 +231,7 @@ mount(Partition, Allowance, Blocks) ->
         {Super, BadCopies} = superblock(Partition, Blocks),
         {Pack, Checkpoint} = checkpoint(Super, Blocks),
         Contents = contents(Super, Pack, Checkpoint, Blocks),
-        admit_sit(Super, Allowance),
+        admit_tables(Super, Checkpoint, Allowance),
         %% The SIT and the chain's first block are each placed by what is
         %% read already, so they are asked at once.
         read(Blocks, sit_addresses(Super, Checkpoint) ++ [walk_start(Super, Checkpoint)]),
@@ -519,9 +532,10 @@ sit_journal(#{segment_count_main := Main}, Bytes) ->
 
 %%% The tables
 
-admit_sit(#{segment_count_main := Main}, Allowance) ->
-    Bytes = Main * ?SIT_BYTES_PER_SEGMENT,
-    require(Bytes =< Allowance, {allowance, {sit, Bytes}}).
+admit_tables(#{segment_count_main := Main, segment_count_nat := Nat}, #{valid_node_count := Nodes}, Allowance) ->
+    Masks = min(erx_f2fs_codec:copy_blocks(Nat), Nodes),
+    Bytes = Main * ?SIT_BYTES_PER_SEGMENT + Masks * ?RETIRED_BYTES_PER_NAT_BLOCK,
+    require(Bytes =< Allowance, {allowance, {tables, Bytes}}).
 
 %% Each SIT block the main area needs, from the copy its version bit
 %% selects ([F 38]).

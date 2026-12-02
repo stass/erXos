@@ -636,12 +636,22 @@ the_nat_journal_overrides_the_blocks_test() ->
     ?assertEqual({nat, free}, failure(maps:merge(journals(no_nats(), no_sits()),
                                                  #{current(?NAT_COPIES) => nat([])}))).
 
-%% The SIT's 24 segments are admitted at 160 bytes each before any SIT
-%% block is asked for.
-the_sit_is_admitted_before_it_is_read_test() ->
+%% The SIT's 24 segments, at 160 bytes each, and the retired nids' masks,
+%% at 112 bytes for each node the checkpoint counts up to the 512 blocks
+%% of a NAT copy, are admitted before any SIT block is asked for: the
+%% fixture's one node admits one mask, and a count of 600 nodes the 512
+%% blocks. A mount that admitted a mask for every NAT block would refuse
+%% the fixture at the smaller figure, shrinking the largest volume the
+%% allowance mounts.
+the_tables_are_admitted_before_they_are_read_test() ->
     Blocks = volume(super()),
-    ?assertEqual({error, {allowance, {sit, 3840}}}, mount(?PARTITION, 3839, Blocks)),
-    {ok, _} = mount(?PARTITION, 3840, Blocks).
+    Bytes = 24 * 160 + 1 * 112,
+    ?assertEqual({error, {allowance, {tables, Bytes}}}, mount(?PARTITION, Bytes - 1, Blocks)),
+    {ok, _} = mount(?PARTITION, Bytes, Blocks),
+    Counted = volume(super(), pack(?PACK1, (header())#{valid_node_count := 600})),
+    Most = 24 * 160 + 512 * 112,
+    ?assertEqual({error, {allowance, {tables, Most}}}, mount(?PARTITION, Most - 1, Counted)),
+    ?assertNotMatch({error, {allowance, _}}, mount(?PARTITION, Most, Counted)).
 
 %%% The chain (docs/design-f2fs.md, "The walk")
 

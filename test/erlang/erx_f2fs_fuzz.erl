@@ -82,9 +82,9 @@
         ++ [{Node, Rule} || Node <- [direct_node, indirect_node], Rule <- [ok, block_size, footer]]
         ++ [{walk, ok}, {data, block_addr}, {data, owner}, {nat, free}, {nat, nid}, {file, size}]
         ++ [{dir, ok}, {dentry_block, name}]
-        ++ [{mount, ok}, {allowance, sit}, {nat, block_addr}, {sit, valid_nodes}]
+        ++ [{mount, ok}, {allowance, tables}, {nat, block_addr}, {sit, valid_nodes}]
         ++ [{commit, ok}, {commit, rebuilt}]).
-%% The mount's allowance in most cases: more than any seed's SIT needs.
+%% The mount's allowance in most cases: more than any seed's tables need.
 -define(ALLOWANCE, (1 bsl 30)).
 %% The most needs a mount of a seed may answer before it ends, and each
 %% later stage of a commit: the state, the checkpoint plan and the remount.

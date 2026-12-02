@@ -984,8 +984,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   opened with O_APPEND, makes symlinks and hard links, each change adopted through the room rule, and
   converts a Linux inline file or directory to blocks at its first change
   ([design-f2fs.md](design-f2fs.md#directories)); a step short of nids checkpoints for the nids
-  freed since the last commit, and the freed generations' share and the bound of 2^32 epochs end
-  the volume after a commit ([design-f2fs.md](design-f2fs.md#the-volume-state)).
+  freed since the last commit, a freed inode of a generation ahead of its epoch retires its nid
+  for the mount's life, and the bound of 2^32 epochs and a step short of nids in a life with retired
+  nids end the volume after a commit ([design-f2fs.md](design-f2fs.md#the-volume-state)).
   An orphan whose freeing fails a check or a read
   stays one for the mount, logged, and the next read-write mount frees it again and refuses the
   volume (`eintegrity`) when that freeing fails too, a failed read included, which the
@@ -997,12 +998,29 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   which it reads ([design-f2fs.md](design-f2fs.md#one-process-owns-a-volume)). The walk does not apply the
   inode-checksum rule, which only replay needs.
 * [Medium] storage, F2FS's end of a mount's life (erx_f2fs_volume:lived/2): the ordinary commit
-  that spends it answers eio to the fsync or durability checkpoint that asked for it, though the
-  commit is on the medium, and a mount whose orphans pass `f2fs_freed_generations_max` refuses
-  with eio once after freeing them; and an unlink of more than 65,536 files in one mount, with no
-  creates to take their nids, ends the data volume at the next checkpoint. Either a reply before
-  the end, or a freed generation kept only where the epoch's own generation could meet it, would
-  narrow both ([design-f2fs.md](design-f2fs.md#the-volume-state)).
+  that spends it answers eio to the fsync, durability checkpoint or create that asked for it,
+  though the commit is on the medium. A reply before the end would narrow it
+  ([design-f2fs.md](design-f2fs.md#the-volume-state)). A step the scan's `spent` verdict ends
+  (erx_f2fs_core:scan/3) is not in that commit: its eio is true, and the request is served by the
+  next life. That verdict also ends the life when the pool, the pending and the retired nids
+  together fall short of the step's need, which a new life cannot serve either; the guard
+  `Pool + Pending + Retired >= Need` would answer enospc there instead.
+* [Medium] storage, F2FS retired nids' admission (erx_f2fs_mount:admit_tables/3): the masks are
+  admitted at 112 bytes for each node the checkpoint's valid_node_count counts, up to a NAT copy's
+  blocks, beside the SIT, before the SIT check confirms that count and for read-only mounts too,
+  which keep no masks. A volume whose SIT nearly fills the 8 MiB allowance (about 64 GiB) can
+  therefore refuse with enomem once it holds tens of thousands of nodes, and an inflated count
+  answers enomem where the SIT check would answer eintegrity. Admitting the masks after the SIT
+  check, for read-write mounts only, against what the SIT leaves, or ending the life when a
+  retirement would pass a share, as the `spent` verdict does, would remove both
+  ([design-f2fs.md](design-f2fs.md#mount)).
+* [Medium] storage, F2FS retirement by call order (erx_f2fs_core:inode_freed/3): a freed inode's
+  nid is retired only because reaped/3, the one place that frees an inode, calls inode_freed/3
+  right after set_node/5, whose free left the nid pending; a new path that freed an inode without
+  it would return a found inode's nid to the pool and let a later create repeat its qid path.
+  Deciding the retirement inside set_node/5's free of an inode (Delta -1, Nid =:= Ino), where the
+  inode and its i_generation are still at hand, makes it hold by construction and removes the
+  pending deletion ([design-f2fs.md](design-f2fs.md#inodes)).
 * [Medium] security, F2FS admits any node of its own volume (erx_f2fs_request, erx_f2fs_core):
   a node is its nid and generation, so a stale node never reaches the next file at its nid, but
   the generation is predictable and the volume admits a node no grant holds: a grant that
@@ -1011,8 +1029,19 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   presented. Fix by construction: admit a node only when the holds hold {Grant, Node}, with a
   standing hold on the root, so the hold table is each grant's capability table
   ([design-f2fs.md](design-f2fs.md#the-interface)).
+* [Medium] storage, F2FS mount, the walk's footprint is not charged to the allowance (erx_f2fs_mount):
+  [design-f2fs.md](design-f2fs.md#mount) says the walk admits each block it adds to the footprint, and
+  replay each block it makes dirty, against what remains of the mount's allowance, and its Security
+  section counts them among the admitted bounds. The code uses the allowance only in
+  `admit_tables/3`, for the SIT and the retired nids' masks; `walk/4` and `step/4` bound the walk by
+  `walk_blocks/0`, 512 blocks (`erx_f2fs_core:charge_bound/0`), failing `{walk, long}` past it, and
+  never subtract what they read from the allowance, so up to 512 blocks of 4 KiB the walk reads are
+  held uncounted, beside the admitted tables, in the map of read blocks that
+  `erx_f2fs_volume:rooted/2` builds for the whole mount; no replay exists, since a chain with an fsync mark fails
+  `{walk, {chain, Start, Ino}}`. Either charge the footprint against what the tables leave, or state
+  in the design that the footprint is bounded by the charge and covered by the grant's headroom.
 * [Medium] storage, F2FS namespace operations' open review findings (erx_f2fs_core, erx_f2fs_request):
-  the `nid_cursor` could be a NAT block index, which removes scan/2's dead rounding; a new inode
+  the `nid_cursor` could be a NAT block index, which removes scan/3's dead rounding; a new inode
   takes its parent's uid and gid, which the design does not state. A crafted `i_blocks` near 2^64, which the
   inode decoder admits (it checks only that it is not zero), overflows its u64 field at the first
   write that adds a block or a node, and the checkpoint's encoder then ends the volume with a

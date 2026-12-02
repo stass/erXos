@@ -108,7 +108,15 @@ class ErxF2fsPlanTest < Minitest::Test
     Seed.new(fault: "the bound of 2^32 epochs a mount admits removed", file: CORE,
              anchor: '  when (Version - Mounted) band (1 bsl 64 - 1) >= 1 bsl 32 ->',
              replacement: '  when (Version - Mounted) band (1 bsl 64 - 1) >= 1 bsl 64 ->',
-             case_name: 'a_mounts_life_is_spent_at_2_to_the_32_epochs_test')
+             case_name: 'a_mounts_life_is_spent_at_2_to_the_32_epochs_test'),
+    Seed.new(fault: "a life's epochs counted from the mounted version, not the one after it", file: CORE,
+             anchor: '    (Version - Mounted - 1) band 16#ffffffff.',
+             replacement: '    (Version - Mounted) band 16#ffffffff.',
+             case_name: 'a_freed_generation_the_last_epoch_gives_retires_its_nid_test'),
+    Seed.new(fault: "a retired nid below the scan's cursor left pending for the commit", file: CORE,
+             anchor: '            State#state{pending = gb_sets:delete(Ino, Pending), retired = Count + 1};',
+             replacement: '            State#state{retired = Count + 1};',
+             case_name: 'a_freed_generation_the_last_epoch_gives_retires_its_nid_test')
   ].freeze
 
   def test_eunit_cases_pass

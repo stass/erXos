@@ -102,7 +102,9 @@ left outstanding and every grant of the old incarnation ends with it.
 -define(NAME, erx_storage_volume).
 %% What the volume's mount may hold of its tables, a fixed share of the storage
 %% domain's memory (docs/design-f2fs.md, "The mount's allowance"): the SIT of a
-%% 32 GiB card, about 2.6 MiB, with room for a chain erXos writes.
+%% 32 GiB card, about 2.6 MiB, and the retired nids' masks, about 112 bytes for
+%% each node the checkpoint counts and never more than for each NAT block of a copy,
+%% with room for a chain erXos writes.
 -define(ALLOWANCE, (8 bsl 20)).
 -define(MIB_SECTORS, ((1 bsl 20) div ?ERX_VIRTIO_BLK_SECTOR_SIZE)).
 -define(ROOT, <<"/">>).

@@ -666,13 +666,16 @@ The state is one record that `erx_f2fs_core` alone constructs:
   durable view ([The mount checkpoint](#read-write-mounts-the-mount-checkpoint))
   and that from then on only a commit adds to and only a log takes from,
   and the count of blocks allocated in the epoch;
-* **the free nid pool**: valid nids whose committed NAT entry is empty
-  and that no step has taken since the checkpoint ([R 25]), handed out
-  lowest first. A nid the scan has passed is in the pool or used; one it
-  has not is used or free by its NAT entry alone. When the pool is empty,
-  the scan fills it with every free nid of the NAT block at its cursor
-  and moves the cursor to the next block, and the NAT's end answers
-  `enospc`. **The scan is a step of the volume's own**, never part of
+* **the free nid pool**: valid nids whose committed NAT entry is empty,
+  that no step has taken since the checkpoint ([R 25]) and that the
+  mount's life has not retired (below), handed out
+  lowest first. A nid the scan has passed is in the pool, used, pending
+  or retired; one it has not is used or free by its NAT entry, pending,
+  or retired by its NAT block's mask. When the pool is short, the scan
+  fills it with every nid of a run of up to 32 NAT blocks at its cursor
+  that is free, not pending and not retired, and moves the cursor past
+  the run, and the NAT's end answers a
+  verdict (below). **The scan is a step of the volume's own**, never part of
   the step that needs a nid. A step takes the pool's nids lowest first
   as it makes nodes, and one that finds the pool short answers `nids`;
   the volume runs the scan, as it runs a checkpoint or cleaning between
@@ -681,14 +684,20 @@ The state is one record that `erx_f2fs_core` alone constructs:
   the step can need, or the scan has reached the NAT's end, and then
   runs the step again. The step takes more nids on every run than
   on the one before, and a step makes a bounded number of nodes, so it
-  runs again a bounded number of times. A scan at the NAT's end while
-  nids freed since the checkpoint wait for the next commit answers
-  `checkpoint`: the volume checkpoints, whose commit returns them to the
-  pool, and runs the step again. The commit leaves no nid waiting, so the
-  step runs again after a checkpoint at most once, and it answers
-  `enospc` only when the pool is short, the scan has reached the NAT's
-  end and no freed nid waits.
-  Each scan step keeps its progress, the cursor and the pool, in the
+  runs again a bounded number of times. **The scan's verdict at the
+  NAT's end** is one decision over the step's need, the nids it needs
+  the pool to hold: `checkpoint` when the pool and the nids freed since
+  the checkpoint hold the need, since the commit returns those to the
+  pool, and the volume checkpoints and runs the step again; else `spent`
+  when the life has retired nids, and the volume commits what its epoch
+  holds and ends, as at the bound of 2^32 epochs ([Inodes](#inodes)):
+  only a new life takes the retired nids again, and the storage domain's
+  restart begins one; else `enospc`, since no life has more nids to give.
+  The commit leaves no nid waiting, so the step's next shortage after a
+  checkpoint is `spent` or `enospc`: no step checkpoints twice for nids,
+  and no step a new life could serve is refused `enospc`.
+  Each scan step keeps its progress, the cursor, the pool and the
+  retired nids' masks, in the
   state when it answers, and the cache trims after it, so a scan past
   many full blocks holds at most one run of the NAT at a time, reads
   each NAT block once, and never starts again from where an earlier run
@@ -703,10 +712,14 @@ The state is one record that `erx_f2fs_core` alone constructs:
   before that commit would have two owners after a cut: the committed
   checkpoint's NAT still names the freed node at it, and a record
   replayed onto it names the new one; and a nid takes at most one new
-  inode an epoch, which the generations below rely on;
-* **the freed generations**: for
-  each nid whose inode was freed since the mount and that no inode has
-  taken since, that inode's `i_generation` ([Inodes](#inodes));
+  inode an epoch, which the generations of [Inodes](#inodes) rely on;
+* **the retired nids**: a freed inode whose `i_generation` is ahead of
+  its epoch ([Inodes](#inodes)) retires its nid for the rest of the
+  mount's life: no commit returns it to the pool and no scan adds it.
+  The state counts them, and keeps those at or past the scan's cursor
+  as one bit mask per NAT block of 455 nids, which the scan drops when
+  it reads the block; one below the cursor needs nothing more, since
+  only a commit adds such a nid to the pool;
 * **the orphans**: inodes with no link whose freeing has not ended,
   because a hold keeps them or because their nodes are being freed in
   steps, so a checkpoint between those steps lists the inode and a mount
@@ -723,7 +736,12 @@ The state is one record that `erx_f2fs_core` alone constructs:
   SIT a plan writes.
 
 **What the state holds is admitted against memory.** The mount's
-allowance ([Mount](#mount)) admits the SIT; the metadata cache trims to
+allowance ([Mount](#mount)) admits the SIT and the retired nids' masks
+at their worst case, from the superblock's geometry and the
+checkpoint's counts: only an inode the mount found can retire its nid,
+and each is a node `valid_node_count` counts, so the masks are at most
+one full mask for each such node, and never more than the NAT blocks of
+a copy; the metadata cache trims to
 its share after each step and each written run, its share and headroom
 (below) a fixed part of the storage domain's grant beside the dirty
 state's; and the epoch's **dirty
@@ -733,13 +751,9 @@ storage domain's grant. Repeated writes can cross many data segments
 while the dirty nodes stay few, so the charge alone bounds neither the
 summaries nor the NAT entries a large unlink dirties; a step that would
 pass the share waits for a checkpoint, which empties it, as a step that
-would pass the charge does. The freed generations and the files' versions are the parts a
-checkpoint does not empty. The freed generations are admitted entry by entry, and when
-they would pass their own share the volume ends after its next commit,
-as at the bound of 2^32 epochs ([Inodes](#inodes)), and the restart
-begins a new life without them. Their share is
-`f2fs_freed_generations_max` entries; an entry past it is kept until that
-commit, so no inode before it repeats a generation. The files' versions are kept for at most
+would pass the charge does. The retired nids and the files' versions
+are the parts a checkpoint does not empty; nothing the state keeps grows
+with the files a mount frees. The files' versions are kept for at most
 `f2fs_versions_max` files ([Nodes and identity](#the-interface)).
 
 **Every fact is decoded once.** The metadata cache keeps each metadata
@@ -887,24 +901,44 @@ them: the codec's value of an inode holds every byte of its extra
 attributes and of its inline xattr area, and the encoder writes them
 back unchanged.
 
-**A new inode's `i_generation`** is one more, modulo 2^32, than the
-generation of the last inode freed at its nid since the mount, which the
-state's freed generations keep; at a nid that has held no inode since
-the mount it is the low 32 bits of the epoch's checkpoint version. A qid
+**A new inode's `i_generation`** is the low 32 bits of its epoch's
+checkpoint version, whatever its nid held before. A qid
 path must name one file while the storage domain lives
 ([design-storage.md](design-storage.md#read-write-storage)), which is
 one mount. A nid takes at most one new inode an epoch, since a freed nid
-returns to the pool only at the next commit, so its generations could
-repeat only after 2^32 epochs, and **a mount admits requests for fewer
+returns to the pool only at the next commit, so the generations the
+mount gives at one nid differ while **a mount admits requests for fewer
 than 2^32 epochs**: the checkpoint whose version is 2^32 above the
 mounted one ends the volume after its commit, as a failed write does,
-and the storage domain's restart begins a new life. Within a life no two
+and the storage domain's restart begins a new life. The bound is 49
+days at a checkpoint every millisecond, and about 680 years at the
+5-second timer.
+
+The epochs of a life are counted from the one after the mounted
+version, the life's first, as 0 to 2^32 - 1, and every generation, the
+low 32 bits of some version, falls in one of them. **A freed inode whose
+generation is ahead of its epoch retires its nid** for the rest of the
+life ([The volume state](#the-volume-state)), since a later epoch's
+version could give a new inode there the freed one's generation and so
+its qid path. An inode the mount made is at or behind the epoch that
+frees it, so its nid returns at the next commit and every later inode
+there is of a later epoch. Only an inode the mount found, Linux's or
+one erXos made in an earlier life, can be ahead, and a crafted image
+can choose any generation; such a nid comes back with the next life,
+whose mounted version counts its epochs afresh. A file an earlier life
+made has the generation of a version at or below the mounted one, which
+falls in the last of this life's 2^32 epochs, or as many epochs before
+it as the version is below the mounted one; it is ahead of the epoch
+that frees it unless that epoch's version is 2^32 or more past its
+own, which no volume reaches at a checkpoint every 5 seconds. So every
+file an earlier life made keeps its nid when a life deletes it, until
+the restart. Counting from the
+mounted version instead would place the last epoch's generation, the
+mounted version's low 32 bits, first, and an inode found with it would
+return its nid for the last epoch to give it again. Within a life no two
 inodes at one nid share a generation, whichever writer made the first.
-The bound is 49 days at a checkpoint every millisecond, and about 680
-years at the 5-second timer. The freed generations hold one entry per
-free nid that held an inode in this mount, dropped when an inode takes
-the nid, and are admitted against memory as
-[The volume state](#the-volume-state) says.
+A life whose free nids are all retired ends as the bound of epochs ends
+it ([The volume state](#the-volume-state)).
 
 File blocks map through the address array, two direct nodes, two
 indirect and one double indirect node, with the node offsets of [F 53].
@@ -1539,13 +1573,17 @@ serves the state as it is.
 **The mount's allowance.** What a mount holds in memory is admitted
 against one allowance, a fixed share of the storage domain's memory
 grant, counted in bytes. The SIT, whose size the superblock's count of
-main segments gives at about 160 bytes a segment, is admitted before
-step 4 reads it; the walk admits each block it adds to the footprint,
+main segments gives at about 160 bytes a segment, and the retired nids'
+masks a read-write state may keep, about 112 bytes for each node the
+checkpoint's `valid_node_count` counts and never more than for each NAT
+block of a copy ([The volume state](#the-volume-state)), are admitted
+together before step 4 reads the SIT, whose check then confirms
+`valid_node_count`; the walk admits each block it adds to the footprint,
 and replay each block it makes dirty, against what remains. A mount that
 would pass the allowance stops there and fails with `enomem`, writing
 nothing, with a log line naming the allowance and what passed it. The
-storage domain's grant is sized to cover the SIT of each partition it
-mounts and a chain erXos writes, whose footprint and replayed nodes the
+storage domain's grant is sized to cover the SIT and the masks of each
+partition it mounts and a chain erXos writes, whose footprint and replayed nodes the
 epoch's charge bounds ([The room rule](#the-room-rule)), so only a Linux
 chain, or a medium larger than the grant was sized for, meets the bound.
 
@@ -2461,13 +2499,14 @@ card is among them.
 | a structure fails its checks while serving | the codec | the volume; the operation changed nothing | none; `FSCK` is set in later checkpoints | `eintegrity` for the operation; a log line naming the node and the rule |
 | the mount's checks or replay fail | `erx_f2fs_mount` | the medium as it was; nothing written | none on erXos; the partition is repaired with `fsck.f2fs`, or mounted once by Linux, elsewhere | `eintegrity`; the storage domain is started again at its paced rate, and the volume formatted only under `erx.data=format` |
 | an orphan's freeing or the mount checkpoint fails a check after the reader accepted the medium | `erx_f2fs_core` and `erx_f2fs_plan`, in the volume's start | the medium as the last checkpoint between the reap steps left it | none on erXos; the partition is mounted read-only to copy its files, or repaired elsewhere | `eintegrity`; the storage domain is started again at its paced rate, and the volume is never formatted, `erx.data=format` or not, since the check ran over state erXos's own writer had changed |
-| the SIT, the footprint or replay passes the mount's allowance | the mount's admission | the medium as it was; nothing written | none on erXos; the chain is replayed by Linux elsewhere, or the grant is resized | `enomem` and a log line naming the allowance; the storage domain is started again at its paced rate, and the volume never formatted, `erx.data=format` included |
+| the SIT and the retired nids' masks, the footprint or replay pass the mount's allowance | the mount's admission | the medium as it was; nothing written | none on erXos; the chain is replayed by Linux elsewhere, or the grant is resized | `enomem` and a log line naming the allowance; the storage domain is started again at its paced rate, and the volume never formatted, `erx.data=format` included |
 | another writer's volume leaves its mount checkpoint no room, or has a main area of 16 sections or fewer | the mount's room check; the space a volume offers | the medium as it was | none | a read-only mount and a log line naming the shortfall |
 | a chain longer than erXos's own writer leaves, which only Linux writes | the walk's bound | the medium as it was; nothing written | none on erXos; one mount in Linux replays the chain and writes a checkpoint | `eintegrity` and a log line saying so and naming that remedy; the storage domain is started again at its paced rate, and the volume formatted only under `erx.data=format` |
 | the volume is full | the space check | everything | the cleaner, when invalid blocks can be reclaimed | `enospc` |
 | the room rule holds a request back | the step's room check | everything | the cleaner and checkpoints | the request waits; `enospc` only when the space check fails or no victim gains |
 | the volume process crashes | its supervisor | the durable view | as for a failed write | as for a failed write |
 | a mount reaches 2^32 epochs, the qid paths' bound ([Inodes](#inodes)) | the checkpoint planner | the durable view, just committed | the volume ends after the commit, the storage domain with it, and the restart mounts afresh | as for a failed write |
+| a step needs more nids than the pool and the nids freed since the checkpoint hold, and the mount's life has retired nids ([The volume state](#the-volume-state)) | the NAT scan's `spent` verdict at the NAT's end | the durable view, just committed | the volume ends after the commit, the storage domain with it, and the restart mounts afresh, taking the retired nids again | as for a failed write |
 
 ## Security
 
@@ -2487,7 +2526,10 @@ the partition, never by the image's claims, and admitted against the
 storage domain's memory before it is held: the superblock's geometry
 must lie within the window, so the SIT, loaded whole at about 160 bytes a
 segment, holds at most one entry per 2 MiB of the window, and the
-mount's allowance admits the SIT before it is read, and the footprint
+mount's allowance admits the SIT and the retired nids' masks before the
+SIT is read, the masks at one for each node the checkpoint counts, a
+count the SIT check then confirms, and never more than a NAT copy's
+blocks, which the geometry bounds, and the footprint
 and replay's dirty blocks as they grow ([Mount](#mount)); the metadata
 cache is bounded by its share and headroom, trims after each step and
 each written run, and keeps a step's blocks for that step alone; and every step needs a bounded number of blocks
@@ -3182,7 +3224,14 @@ inputs, each paired with the seeded fault it must catch:
 | every block written lands in the warm node or warm data log, and the other four logs keep their positions through every workload | a checkpoint's dirty dentry block placed in the hot data log |
 | a phase's runs cover exactly its blocks, each run contiguous, at most `max_sectors` and within one phase | two blocks one block apart merged into a run |
 | a workload that crosses many data segments with few dirty nodes, and an unlink of a large file, each take a checkpoint when the epoch's dirty state reaches its share | the unpublished summaries left out of the count |
-| freed generations past their share end the volume after its next commit | the share check removed |
+| a file the mount found, of a generation ahead of its epoch, retires its nid when freed: a create after the commit takes another | the ahead test removed |
+| a file the mount made, freed, gives its nid to the next epoch's create | every freed nid retired |
+| a retired nid past the scan's cursor stays out of the pool | the scan's mask test removed |
+| a retired nid below the scan's cursor stays out of the pool the commit fills | the nid left pending for the commit |
+| an inode of the generation the last epoch gives, freed one epoch below the bound, retires its nid | the epochs counted from the mounted version |
+| a volume whose only free nid is retired ends after the commit of the create that finds no nid, and the next mount takes the nid | the life ending without that commit |
+| a write that needs two nids, with one in the pool and one retired, ends the volume after a commit, and the next mount serves it | the `spent` verdict answered `enospc` |
+| the mount admits the masks at one for each node the checkpoint counts, up to a NAT copy's blocks | a mask admitted for every NAT block |
 | a create on a volume whose only free nid was freed since the checkpoint checkpoints and takes it | the step answering `enospc` while freed nids wait |
 
 The oracle guest settles what the facts records leave open about
@@ -3248,7 +3297,8 @@ watch list ([todo-performance.md](todo-performance.md)):
 * the cleaner's overhead at high utilisation with greedy choice alone,
   with two logs on an SD card, and the overprovisioning of 16 sections;
 * memory: the SIT, about 160 bytes a segment, 5 MiB for 64 GiB, the
-  metadata cache's shares and the freed generations.
+  metadata cache's shares and the retired nids' masks, about 112 bytes for
+  each node the mount found, up to a NAT copy's blocks, at their worst.
 
 **The checkpoint period's cost.** A light, steady load pays for the
 5 s period in checkpoints, each a fixed set of blocks and two flushes.
@@ -3385,13 +3435,23 @@ must fail it:
   virtio serves only tests. A supported medium that keeps many units
   open, with a measurement showing that two logs cost it cleaning, would
   bring back the placement by kind of [R 30] as its policy.
-* **A new inode's generation from the epoch's version alone**, without
-  the freed generations. Rejected: an inode that was on the volume at
-  the mount, Linux's or one erXos made 2^32 checkpoints earlier, may
-  carry the generation a later epoch's version gives, so a nid reused
-  for a new file could repeat a qid path the mount already served,
-  which [design-storage.md](design-storage.md#read-write-storage)
-  forbids, and a crafted image can choose that generation.
+* **A new inode's generation from the epoch's version alone, with
+  nothing else kept.** Rejected alone, and accepted with retiring
+  ([Inodes](#inodes)): an inode that was on the volume at the mount,
+  Linux's or one erXos made in an earlier life, may carry the
+  generation a later epoch's version gives, so a nid reused for a new
+  file could repeat a qid path the mount already served, which
+  [design-storage.md](design-storage.md#read-write-storage) forbids,
+  and a crafted image can choose that generation. Retiring such an
+  inode's nid for the life closes that, at a bit per retired nid past
+  the scan's cursor.
+* **One more than the freed inode's generation, kept per freed nid.**
+  Rejected: the state would keep an entry for every nid whose inode it
+  freed, which grows with the files a mount frees and needs a share that
+  ends the volume when an unlink of many files passes it. The generation has
+  nowhere to stay on the medium instead: F2FS frees a freed inode's
+  block and keeps only its 9-byte NAT entry, whose fields Linux reads,
+  so the next life cannot learn it.
 * **A touched map per segment**, Linux's second valid map ([R 38-39]).
   Not needed: erXos allocates whole free sections only, so the free set
   that only a commit adds to keeps the durable view out of reach, at a

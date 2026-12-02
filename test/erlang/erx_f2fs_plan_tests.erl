@@ -811,8 +811,39 @@ a_mounts_life_is_spent_at_2_to_the_32_epochs_test() ->
     State = state(Volume, Medium),
     Pack = maps:get(pack, erx_f2fs_core:view(State)),
     At = fun(Version) -> erx_f2fs_core:committed(State, Header#{checkpoint_ver := Version}, Pack) end,
-    ?assertEqual(false, erx_f2fs_core:spent(At(Mounted + (1 bsl 32) - 1), 0)),
-    ?assertEqual(epochs, erx_f2fs_core:spent(At(Mounted + (1 bsl 32)), 0)).
+    ?assertEqual(false, erx_f2fs_core:spent(At(Mounted + (1 bsl 32) - 1))),
+    ?assertEqual(epochs, erx_f2fs_core:spent(At(Mounted + (1 bsl 32)))).
+
+%% A freed inode whose i_generation is ahead of its epoch, counted from the
+%% epoch after the mounted one, retires its nid: the commit that records the
+%% nid free leaves it out of the pool (docs/design-f2fs.md, "Inodes"). On a
+%% volume one epoch below its bound, an inode of the generation the last
+%% epoch gives, the low 32 bits of the mounted version, is freed, and the
+%% create after the commit, in that last epoch, takes another nid. Counted
+%% from the mounted version, that generation would be the life's first,
+%% and the create would repeat it at the nid.
+a_freed_generation_the_last_epoch_gives_retires_its_nid_test() ->
+    {_Partition, Medium} = Fresh = fresh(),
+    {ok, #{checkpoint := #{checkpoint_ver := Mounted} = Header} = Volume} = mount(Fresh),
+    State = state(Volume, Medium),
+    Pack = maps:get(pack, erx_f2fs_core:view(State)),
+    At = fun(S, Version) -> erx_f2fs_core:committed(S, Header#{checkpoint_ver := Version}, Pack) end,
+    Cache = erx_f2fs_cached:cache(Volume),
+    Changed = fun(S, Change) ->
+                      {{ok, {Answer, _Altered, S1}}, _} =
+                          erx_f2fs_cached:pooled(Cache, S, fun(S2, B) -> erx_f2fs_core:change(S2, Change, 0, B) end,
+                                                 Medium, ?ROUNDS),
+                      {Answer, S1}
+              end,
+    Bound = Mounted + (1 bsl 32),
+    {{made, Ino, _}, Made} = Changed(At(State, Bound - 2), create()),
+    {ok, Inode} = erx_f2fs_cached:over(Cache, fun(B) -> erx_f2fs_core:inode(erx_f2fs_core:view(Made), Ino, B) end,
+                                       Medium, ?ROUNDS),
+    Found = erx_f2fs_core:put_node(Made, Ino, {inode, Inode#{i_generation := Mounted band 16#ffffffff}}),
+    {ok, Unlinked} = Changed(Found, {unlink, ?ERX_F2FS_ROOT_INO, <<"f">>}),
+    {done, Reaped} = Changed(Unlinked, {reap, Ino}),
+    {{made, Next, _}, _} = Changed(At(Reaped, Bound - 1), create()),
+    ?assertNotEqual(Ino, Next).
 
 create() -> {create, ?ERX_F2FS_ROOT_INO, <<"f">>, regular, 8#644}.
 
