@@ -292,12 +292,20 @@ case_double_start_refused(void)
 	return (erx_thread_start(thread) == ERX_EINVAL);
 }
 
+/*
+ * An own index no thread holds is ERX_EINVAL; a value past the own range, or with
+ * generation bits above it, goes to the lookup and names no entry: ERX_ESTALE.
+ */
 static bool
 case_bad_handle_refused(void)
 {
-	return (erx_thread_start(77) == ERX_EINVAL && erx_thread_start(UINT64_C(1) << 40) == ERX_EINVAL &&
-	    erx_thread_start(0) == ERX_EINVAL && erx_fiasco_thread_set_clear_word(77, 0) == ERX_EINVAL &&
-	    erx_fiasco_thread_set_clear_word(ERX_FIASCO_TASK_THREADS, 0) == ERX_EINVAL);
+	const uint64_t unheld = erx_fiasco_thread_handle(ERX_FIASCO_TASK_THREADS - 1);
+	const uint64_t past = erx_fiasco_thread_handle(0) + ERX_FIASCO_TASK_THREADS;
+
+	return (erx_thread_start(unheld) == ERX_EINVAL && erx_thread_start(past) == ERX_ESTALE &&
+	    erx_thread_start(unheld | UINT64_C(1) << 40) == ERX_ESTALE && erx_thread_start(0) == ERX_ESTALE &&
+	    erx_fiasco_thread_set_clear_word(unheld, 0) == ERX_EINVAL &&
+	    erx_fiasco_thread_set_clear_word(past, 0) == ERX_EINVAL);
 }
 
 /* Malformed requests through the real gate: none of them may reach a body. */
@@ -305,8 +313,9 @@ static bool
 case_wire_refusals(void)
 {
 	const uint64_t self = erx_fiasco_thread_self()->index;
-	const erx_fiasco_thread_start_request_t good = { .caller = self, .thread = 77 };
-	const erx_fiasco_thread_start_request_t bad_caller = { .caller = ERX_FIASCO_TASK_THREADS, .thread = 77 };
+	const uint64_t unheld = erx_fiasco_thread_handle(ERX_FIASCO_TASK_THREADS - 1);
+	const erx_fiasco_thread_start_request_t good = { .caller = self, .thread = unheld };
+	const erx_fiasco_thread_start_request_t bad_caller = { .caller = ERX_FIASCO_TASK_THREADS, .thread = unheld };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(200, &good, sizeof(good), &reply) == ERX_EINVAL &&
@@ -545,7 +554,7 @@ case_failed_start(void)
 		atomic_store(&erx_fiasco_test_start_fails, step);
 		status = erx_thread_start(thread);
 		atomic_store(&erx_fiasco_test_start_fails, 0);
-		if (status != ERX_ENOMEM || !erx_fiasco_test_thread_caps_gone((uint32_t)thread) ||
+		if (status != ERX_ENOMEM || !erx_fiasco_test_thread_caps_gone(thread) ||
 		    !stack_untouched(stack))
 			return (false);
 		atomic_store(&done, 0);
@@ -588,7 +597,7 @@ case_unstarted_deleted(void)
 		atomic_store(&erx_fiasco_test_start_fails, 2);
 		status = erx_thread_start(thread);
 		atomic_store(&erx_fiasco_test_start_fails, 0);
-		if (status != ERX_ENOMEM || !erx_fiasco_test_thread_caps_gone((uint32_t)thread))
+		if (status != ERX_ENOMEM || !erx_fiasco_test_thread_caps_gone(thread))
 			return (false);
 	}
 	return (atomic_load(&failed_start_ran) == 0);
@@ -692,7 +701,8 @@ case_affinity_refused(void)
 	if (create(idle_helper, 0, 0, &thread) != ERX_OK)
 		return (false);
 	ok = erx_thread_set_affinity(thread, 0) == ERX_EINVAL && erx_thread_set_affinity(thread, UINT64_C(1) << 63) == ERX_EINVAL &&
-	    erx_thread_set_affinity(ERX_FIASCO_TASK_THREADS, 1) == ERX_EINVAL && erx_thread_set_affinity(77, 1) == ERX_EINVAL;
+	    erx_thread_set_affinity(erx_fiasco_thread_handle(ERX_FIASCO_TASK_THREADS - 1), 1) == ERX_EINVAL &&
+	    erx_thread_set_affinity(erx_fiasco_thread_handle(0) + ERX_FIASCO_TASK_THREADS, 1) == ERX_ESTALE;
 	/* The refusals left the mask the create's helper set. */
 	return (ok && erx_thread_start(thread) == ERX_OK && wait_for(&done, 1));
 }
@@ -750,13 +760,13 @@ case_join_loop(void)
 			return (join_refused("the word stayed set", round));
 		if (atomic_load_explicit(&join_seen, memory_order_acquire) != round)
 			return (join_refused("another round's value", round));
-		if (!erx_fiasco_test_thread_caps_gone((uint32_t)thread))
+		if (!erx_fiasco_test_thread_caps_gone(thread))
 			return (join_refused("a live capability", round));
 		if (erx_thread_start(thread) != ERX_EINVAL)
 			return (join_refused("a start of the joined handle", round));
-		if (seen_index[thread] != 0)
+		if (seen_index[thread - erx_fiasco_thread_handle(0)] != 0)
 			reused++;
-		seen_index[thread] = 1;
+		seen_index[thread - erx_fiasco_thread_handle(0)] = 1;
 		/* A progress line, so a stall in this long case shows its round. */
 		if ((round + 1) % JOIN_PROGRESS_ROUNDS == 0) {
 			say("erx: threads: join rounds done ");
@@ -1051,7 +1061,7 @@ finisher(uint64_t arg)
 {
 	(void)arg;
 	(void)wait_for(&finish_word, 1);
-	while (!erx_fiasco_test_thread_caps_gone(0))
+	while (!erx_fiasco_test_thread_caps_gone(erx_fiasco_thread_handle(0)))
 		settle(NS_PER_MS);
 	report("first_thread_exit", true);
 	say("erx: threads: done\n");

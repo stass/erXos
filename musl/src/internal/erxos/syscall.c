@@ -269,7 +269,7 @@ clock_nanosleep_call(clockid_t clock, int flags, const struct timespec *wait)
 	return (sleep_call(wait));
 }
 
-/* A thread's identifier is its index plus one, and a program's own handle is the index. */
+/* A thread's identifier is its index plus one, and a program's own handle is the base plus the index. */
 static long
 tid_of(uint32_t index)
 {
@@ -287,7 +287,7 @@ static long
 tid_set_address(uint64_t word)
 {
 	const uint32_t index = erx_fiasco_thread_self()->index;
-	const int status = erx_fiasco_thread_set_clear_word(index, word);
+	const int status = erx_fiasco_thread_set_clear_word(erx_fiasco_thread_handle(index), word);
 
 	return (status == ERX_OK ? tid_of(index) : errno_of(status));
 }
@@ -295,9 +295,13 @@ tid_set_address(uint64_t word)
 static long
 set_affinity(long tid, size_t size, const unsigned long *mask)
 {
+	const uint64_t index = index_of(tid);
+
 	if (size < sizeof(unsigned long))
 		return (-EINVAL);
-	return (errno_of(erx_thread_set_affinity(erx_fiasco_thread_handle((uint32_t)index_of(tid)), mask[0])));
+	if (index >= ERX_FIASCO_THREADS_MAX)
+		return (-ESRCH);
+	return (errno_of(erx_thread_set_affinity(erx_fiasco_thread_handle((uint32_t)index), mask[0])));
 }
 
 /*

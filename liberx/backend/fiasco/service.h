@@ -238,11 +238,12 @@ void	erx_fiasco_task_crash_write(const erx_fault_t *fault);
 #include <stdbool.h>
 
 /*
- * See service.c and service_task.c: the start step to fail, whether a thread's capabilities
- * are gone, whether every free pair of the slot pool reads empty, and how many pairs are free.
+ * See service.c and service_task.c: the start step to fail, whether the capabilities of the
+ * root's own thread a handle names are gone (false for any other value),
+ * whether every free pair of the slot pool reads empty, and how many pairs are free.
  */
 extern _Atomic uint32_t erx_fiasco_test_start_fails;
-bool erx_fiasco_test_thread_caps_gone(uint32_t);
+bool erx_fiasco_test_thread_caps_gone(uint64_t);
 bool erx_fiasco_test_pool_slots_gone(void);
 uint32_t erx_fiasco_test_pool_free(void);
 uint64_t erx_fiasco_test_dropped(void);

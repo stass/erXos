@@ -383,15 +383,27 @@ object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
  * domain library's install. A task that holds a budget's last handle ends it after its
  * own end, by the drain. A space's, a gate's or a thread's handle never passes, so that
  * handles flow down from an object's creator, and a thread entry names a thread only
- * for the creator of its space.
+ * for the creator of its space. The kinds that pass are an allow-list: every kind has
+ * its case, so a new one is a build warning here until it is placed.
  */
 static int
 object_pass_type(uint32_t kind, erx_ktype_t *type)
 {
-	if (kind == ERX_BACKEND_OBJECT_GATE || kind == ERX_BACKEND_OBJECT_SPACE || kind == ERX_BACKEND_OBJECT_THREAD)
-		return (ERX_ENOTSUP);
-	*type = object_type(kind);
-	return (ERX_OK);
+	switch ((erx_backend_object_kind_t)kind) {
+	case ERX_BACKEND_OBJECT_MEMORY:
+	case ERX_BACKEND_OBJECT_BUDGET:
+	case ERX_BACKEND_OBJECT_GROUP:
+	case ERX_BACKEND_OBJECT_IRQ:
+		*type = object_type(kind);
+		return (ERX_OK);
+	case ERX_BACKEND_OBJECT_GATE:
+	case ERX_BACKEND_OBJECT_SPACE:
+	case ERX_BACKEND_OBJECT_THREAD:
+	case ERX_BACKEND_OBJECT_FREE:
+	case ERX_BACKEND_OBJECT_RETIRED:
+		break;
+	}
+	return (ERX_ENOTSUP);
 }
 
 /*

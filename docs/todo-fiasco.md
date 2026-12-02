@@ -270,6 +270,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the console path, the clock and the cross-compiled core, not a kernel entry.
   The test that a call keeps the caller's registers left with the trap route
   and returns with the `erx` backend's kernel.
+* [Medium] Fiasco backend, a created space's first-thread entry (`service.c`, `service_thread_create`; `service_task.c`,
+  `erx_fiasco_task_first_release`; `object.c`): `case_first_thread_handle` (`test/guest/native_task`) covers a duplicate,
+  a close, a stale generation, the refused pass, a start through the copy and the entry stale after the join, but no
+  case runs the paths that delete the thread: the last close or a destroy of an unstarted entry, a destroy of a started
+  one (`ERX_ENOTSUP`), a refused entry (a stale budget) deleting the thread and leaving a retry free, and a creator that
+  ends with its child's first thread unstarted; nor does a seeded fault drop the release's "never started" check or
+  the thread case of `object_pass_type`. A task that sends a raw `THREAD_CREATE` for index 0 after its first thread is
+  reaped gives its creator's entry that thread (FD2), and the creator's close then deletes it while unstarted; only the
+  forging task is harmed. `erx_fiasco_dispatcher_set_body` (`group.c`) and the clear-word stub (`thread.c`) answer
+  `ERX_EINVAL` for a value outside the own range where other calls send it to the lookup, and the reaper's request
+  carries a bare index where every other request's `thread` is a handle; align them or say so in "Thread handles".
 * [Low] Fiasco backend, `erx_mem_child`: the child's handle is in its caller's table before the eager copy fills it, so a thread of the same task that closes the parent's handle and makes another object under the same number between the two calls has the child filled from that object. Make the creation and the copy one service request.
 * [Medium] Fiasco backend, native boot's seeded failures: `user_ptr` left 0, the
   archive's sub-type removed and shutdown removed were each run by hand and

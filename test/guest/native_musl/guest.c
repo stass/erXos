@@ -418,6 +418,26 @@ case_mutex_contended(void)
 	return (run_workers(counter_thread) && counter == (long)WORKERS * MUTEX_ROUNDS);
 }
 
+/*
+ * main's recursive mutex: musl records its owner as the thread's identifier, which
+ * set_tid_address gave main at its start, so a relock and both unlocks succeed only
+ * when that identifier is main's own and not a refusal's error number.
+ */
+static int
+case_main_mutex(void)
+{
+	pthread_mutexattr_t attr;
+	pthread_mutex_t mutex;
+	int good;
+
+	if (pthread_mutexattr_init(&attr) != 0 || pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE) != 0 ||
+	    pthread_mutex_init(&mutex, &attr) != 0)
+		return (0);
+	good = pthread_mutex_lock(&mutex) == 0 && pthread_mutex_trylock(&mutex) == 0 &&
+	    pthread_mutex_unlock(&mutex) == 0 && pthread_mutex_unlock(&mutex) == 0;
+	return (good && pthread_mutex_destroy(&mutex) == 0);
+}
+
 /* Blocks a thread hands on: another thread checks and frees what this one filled. */
 static pthread_mutex_t handoff_lock = PTHREAD_MUTEX_INITIALIZER;
 static unsigned char *handoff[MALLOC_SLOTS];
@@ -792,6 +812,7 @@ main(int argc, char **argv)
 	report("timed_waits", case_timed_waits());
 	report("nanosleep_not_early", case_nanosleep_not_early());
 	report("mutex_contended", case_mutex_contended());
+	report("main_mutex", case_main_mutex());
 	report("malloc_threads", case_malloc_threads());
 	report("realloc_grows", case_realloc_grows());
 	report("mmap_mprotect", case_mmap_mprotect());

@@ -746,7 +746,7 @@ erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed,
 
 /*
  * Makes the kernel's objects for an index the stub claimed, or for the first thread
- * of a task its creator or the root names, and takes the starting registers from the caller's
+ * of a space its creator names, and takes the starting registers from the caller's
  * public UTCB. Everything goes through the window, so the record may be another task's.
  * A task holds its semaphore at the same slot the root's own threads use. A created
  * space takes one first thread from its creator, ever, the caller holding the space's
@@ -843,7 +843,7 @@ service_thread_start(uint32_t caller, const erx_fiasco_thread_start_request_t *r
 
 	if (status != ERX_OK)
 		return (status);
-	if (erx_fiasco_task(task)->threads[index] != ERX_FIASCO_TASK_THREAD_CREATED || (task != caller && index != 0))
+	if (erx_fiasco_task(task)->threads[index] != ERX_FIASCO_TASK_THREAD_CREATED)
 		return (ERX_EINVAL);
 	record = erx_fiasco_task_record(task, index);
 	ip = task == caller ? request->trampoline : record->start.regs.pc;
@@ -980,8 +980,12 @@ erx_fiasco_cpus_online(void)
 
 #ifdef ERX_FIASCO_TEST_HOOKS
 bool
-erx_fiasco_test_thread_caps_gone(uint32_t index)
+erx_fiasco_test_thread_caps_gone(uint64_t thread)
 {
+	uint32_t index;
+
+	if (!erx_fiasco_thread_handle_index(thread, &index))
+		return (false);
 	return (l4_msgtag_label(l4_task_cap_valid(L4_BASE_TASK_CAP, erx_fiasco_task_thread_cap(ERX_FIASCO_TASK_ROOT, index))) == 0 &&
 	    l4_msgtag_label(l4_task_cap_valid(L4_BASE_TASK_CAP, erx_fiasco_thread_semaphore_cap(index))) == 0);
 }
