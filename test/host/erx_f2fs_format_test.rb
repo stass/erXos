@@ -13,10 +13,12 @@ require_relative '../../tools/lib/erx/runner'
 # property tests"): its EUnit cases on stock's emulator (ERX_ERL and ERX_ERLC), then the
 # same cases against a format with one seeded fault each, which must fail the case named
 # for it: the property case over the geometries alone, or the cost case for a format
-# that writes, requests or flushes more than its layout needs.
+# that writes, requests or flushes more than its layout needs, or an SD host whose request
+# limit is not the one the case counts at.
 class ErxF2fsFormatTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   FORMAT = 'erlang/apps/erx_f2fs/src/erx_f2fs_format.erl'
+  SD_HOST = 'erlang/apps/erx_blk/src/erx_blk_sd_host.erl'
   TESTS = %w[test/erlang/erx_f2fs_cached.erl test/erlang/erx_f2fs_format_tests.erl].freeze
   CASE = 'each_plan_writes_a_valid_volume_inside_its_partition_test_'
   VALID = /failed/
@@ -66,7 +68,11 @@ class ErxF2fsFormatTest < Minitest::Test
     Seed.new(fault: 'one block a request', file: WRITER, test: COST,
              anchor: 'Next =:= First + Count, Count < Max ->',
              replacement: 'Next =:= First + Count, Count < 1 ->',
-             failure: /\{expected,15370\}/),
+             failure: /\{expected,247\}/),
+    Seed.new(fault: "the SD host's earlier limit of 16 sectors", file: SD_HOST, test: COST,
+             anchor: 'max_sectors(Memory) -> largest_fitting(Memory, 0).',
+             replacement: 'max_sectors(Memory) -> min(16, largest_fitting(Memory, 0)).',
+             failure: /\{expected,247\}/),
     Seed.new(fault: 'a flush after every request', file: WRITER, test: COST,
              anchor: '        ok -> runs_written(Rest, Window);',
              replacement: '        ok -> erx_blk_window:flush(Window), runs_written(Rest, Window);',

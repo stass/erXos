@@ -2269,9 +2269,11 @@ clean room's facts too.
   read as a node;
   `mkfs.f2fs` zeroes the same copy ([T 20]). On the Pi 4's data
   partition of a 64 GB card, 60316 MiB, that is 30,736 blocks, 120 MiB,
-  of which the NAT's copy is 29,696 and the SIT's 1,024, in 15,370
-  requests of at most the SD host's 8 KiB and four flushes; so the format's time
-  on a card follows the NAT's size and the SD host's request size
+  of which the NAT's copy is 29,696 and the SIT's 1,024, in 247
+  requests of at most the SD host's 512 KiB, its limit on the Pi 4's
+  1 MiB of DMA memory ([design-storage.md](design-storage.md#data-model)),
+  and four flushes; so the format's time on a card follows the NAT's
+  size and the SD host's request size
   ([todo-performance.md](todo-performance.md)). The counting test,
   `the_formats_cost_test_` in `test/erlang/erx_f2fs_format_tests.erl`,
   formats that partition through a window of the SD host's requests

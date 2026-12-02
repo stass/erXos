@@ -177,34 +177,35 @@ valid(#{start := Start, sectors := Sectors} = Geometry) ->
 %%% The format's cost
 
 %% The Pi 4's data partition on a 64 GB card, 60316 MiB, formatted through a
-%% window of the SD host's largest request, 8 KiB (docs/design-f2fs.md,
-%% "Formatting a volume", its cost): each block the layout needs written
-%% once, but the two superblock blocks twice, the stamp and then a copy; the
-%% checkpoint's pack 1 and pack 2's header; the SIT's and the NAT's first
-%% copies whole; the root's three blocks and nothing else of the main area;
-%% nothing of the SSA or the tables' second copies; contiguous blocks in one
-%% request; and one flush a phase.
+%% window of the SD host's largest request on the Pi 4's 1 MiB of DMA memory,
+%% 512 KiB, for a client in the window's own domain, as the storage domain's
+%% data volume is (docs/design-f2fs.md, "Formatting a volume", its cost):
+%% each block the layout needs written once, but the two superblock blocks
+%% twice, the stamp and then a copy; the checkpoint's pack 1 and pack 2's
+%% header; the SIT's and the NAT's first copies whole; the root's three blocks
+%% and nothing else of the main area; nothing of the SSA or the tables' second
+%% copies; contiguous blocks in one request; and one flush a phase.
 the_formats_cost_test_() ->
     {timeout, 120,
      fun() ->
              Geometry = #{start => ?ERX_MEDIUM_DATA_START, sectors => 60316 * ?MIB_SECTORS},
              Super = superblock(Geometry),
-             Journal = formatted(Geometry, erx_blk_sd_host:max_sectors()),
+             Journal = formatted(Geometry, {erx_blk_sd_host:max_sectors(1 bsl 20), own_domain}),
              Requests = [Run || {write, _, _} = Run <- Journal],
              Written = lists:append([lists:seq(First, First + Count - 1) || {write, First, Count} <- Requests]),
              Regions = maps:groups_from_list(fun(Address) -> region(Super, Address) end, Written),
              ?assertEqual(#{superblock => 4, checkpoint => 9, sit => 1024, nat => 29696, main => 3},
                           maps:map(fun(_, Addresses) -> length(Addresses) end, Regions)),
-             ?assertEqual(15370, length(Requests)),
+             ?assertEqual(247, length(Requests)),
              ?assertEqual(4, length([flush || flush <- Journal]))
      end}.
 
 %% The journal of erx_f2fs:format/2 over a window of Geometry's length and
-%% MaxSectors a request: {write, First, Count} in blocks of the partition,
-%% and flush, in the order the device served them.
-formatted(#{start := Start, sectors := Sectors}, MaxSectors) ->
+%% Sizing (erx_blk_window:sizing()): {write, First, Count} in blocks of the
+%% partition, and flush, in the order the device served them.
+formatted(#{start := Start, sectors := Sectors}, Sizing) ->
     Device = spawn_link(fun() -> counted([]) end),
-    {ok, Window} = erx_blk_window:start_link({data, 0, Sectors}, Device, MaxSectors),
+    {ok, Window} = erx_blk_window:start_link({data, 0, Sectors}, Device, Sizing),
     try
         ok = erx_f2fs:format(Window, maps:merge(options(), #{start => Start})),
         gen_server:call(Device, journal)
