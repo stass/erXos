@@ -2537,7 +2537,13 @@ the same three parts:
 * An **interpreter** runs a workload against one of three backends: the
   reference model; erXos's F2FS over the test window; and OTP's `file`
   module over a mounted directory, which reaches Linux's F2FS and `tmpfs`
-  in the oracle guest. Each client is a process of its own that
+  in the oracle guest. That backend's every reply is Linux's own to the
+  POSIX call that carries the request; a request no call of OTP's `file`
+  module expresses (a path through a symlink before its last name, or at
+  the last name of an open, truncate or chmod, which `erx_fs` never
+  follows and POSIX does, or a read through a handle opened write-only,
+  since OTP opens for writing only as read-write) fails the run rather
+  than being answered for Linux. Each client is a process of its own that
   reports every request and reply to the run's recorder. A client writes
   as a POSIX client does: a write the backend answers short is followed
   by a write of the rest.

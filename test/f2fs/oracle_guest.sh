@@ -161,14 +161,17 @@ churn() {
 	umount /mnt/probe || exit 1
 }
 
-# erlang OFFSET SIZE BINDIR: unpacks the Erlang bundle, stock OTP's tree for Linux with
-# the corpus's modules and input, from its extent of the batch disk onto a tmpfs at the
-# prefix its programs were built for; BINDIR is its ERTS bin directory there.
+# erlang OFFSET SIZE ROOT ROOTDIR BINDIR BOOT CODE INPUT: unpacks the Erlang bundle, stock OTP's
+# tree for Linux with the corpus's modules and input, from its extent of the batch disk
+# onto a tmpfs at ROOT, the prefix its programs were built for; ROOTDIR is OTP's root
+# there, BINDIR its ERTS bin directory, BOOT the boot the node starts with, CODE the
+# corpus's modules and INPUT its input, each as tools/lib/erx/f2fs_oracle_guest.rb
+# names it.
 erlang() {
-	mkdir -p /tmp/erx-oracle /mnt/corpus || exit 1
-	mount -t tmpfs -o size=512M tmpfs /tmp/erx-oracle || exit 1
-	dd if="$batch" iflag=skip_bytes,count_bytes skip="$1" count="$2" bs=1M status=none | tar -x -C /tmp/erx-oracle || exit 1
-	erts=$3
+	mkdir -p "$3" /mnt/corpus || exit 1
+	mount -t tmpfs -o size=512M tmpfs "$3" || exit 1
+	dd if="$batch" iflag=skip_bytes,count_bytes skip="$1" count="$2" bs=1M status=none | tar -x -C "$3" || exit 1
+	rootdir=$4 erts=$5 boot=$6 code=$7 input=$8
 }
 
 # corpus NAME KIND SECONDS: erx_f2fs_backend_posix:guest/1 on stock OTP runs every
@@ -178,10 +181,10 @@ erlang() {
 corpus() {
 	mount -t tmpfs -o size=256M tmpfs /mnt/probe || exit 1
 	rm -f /run/erx-traces
-	ROOTDIR=/tmp/erx-oracle/install/lib/erlang BINDIR=$erts EMU=beam PROGNAME=erl \
-		timeout -k 5 "$3" "$erts/erlexec" -noshell -boot no_dot_erlang -pa /tmp/erx-oracle/corpus \
+	ROOTDIR=$rootdir BINDIR=$erts EMU=beam PROGNAME=erl \
+		timeout -k 5 "$3" "$erts/erlexec" -noshell -boot "$boot" -pa "$code" \
 		-eval 'erx_f2fs_backend_posix:guest(init:get_plain_arguments())' \
-		-extra "$2" /mnt/corpus /mnt/probe "$sbin" /tmp/erx-oracle/corpus/runs.etf /run/erx-traces 2>&1 </dev/null | out corpus "$1"
+		-extra "$2" /mnt/corpus /mnt/probe "$sbin" "$input" /run/erx-traces 2>&1 </dev/null | out corpus "$1"
 	status corpus "$1" "${PIPESTATUS[0]}"
 	if mountpoint -q /mnt/corpus; then umount /mnt/corpus || exit 1; fi
 	cat /run/erx-traces 2>/dev/null | out traces "$1"

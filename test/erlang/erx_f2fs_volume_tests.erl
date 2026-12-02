@@ -731,29 +731,32 @@ oracle_corpus([File]) ->
 %% against the model, and against erXos's F2FS's trace of the same
 %% workload, run here (erx_f2fs_interp:compare/2). Writes to Directory a
 %% line per workload and kind, LABEL KIND model VERDICT erxos VERDICT, in
-%% semantics.txt, each verdict ok, same or the first difference. A file
-%% that does not decode to a trace per workload fails the run.
+%% semantics.txt in UTF-8, each verdict ok, same or the first difference.
+%% Traces erx_f2fs_backend_posix:traces/2 refuses fail the run. A line
+%% shows at most about VERDICT_CHARS characters of the guest's terms.
+-define(VERDICT_CHARS, 4096).
+
 oracle_semantics([Directory | Kinds]) ->
     Corpus = erx_f2fs_workload:corpus(),
+    Workloads = [Ops || {_, _, Ops} <- Corpus],
     Erxos = [erx_f2fs_interp:run(Cell#{backend => erx_f2fs_backend_volume}, Ops) || {_, Cell, Ops} <- Corpus],
     Lines = [semantics_line(Label, Kind, Trace, Own)
              || Kind <- Kinds,
-                {{Label, _, _}, Own, Trace} <- lists:zip3(Corpus, Erxos, guest_traces(Directory, Kind, length(Corpus)))],
+                {{Label, _, _}, Own, Trace} <- lists:zip3(Corpus, Erxos, guest_traces(Directory, Kind, Workloads))],
     ok = file:write_file(filename:join(Directory, "semantics.txt"), Lines).
 
-guest_traces(Directory, Kind, Count) ->
+guest_traces(Directory, Kind, Workloads) ->
     {ok, Bytes} = file:read_file(filename:join(Directory, Kind ++ ".traces")),
-    %% The guest's bytes make no atom here: the modules that name every
-    %% atom a trace holds are loaded first, and a trace holding any other
-    %% (an errno this node never named) is refused.
-    {module, _} = code:ensure_loaded(erx_f2fs_backend_posix),
-    Traces = binary_to_term(Bytes, [safe]),
-    true = is_list(Traces) andalso length(Traces) =:= Count,
-    Traces.
+    case erx_f2fs_backend_posix:traces(Bytes, Workloads) of
+        {ok, Traces} -> Traces;
+        {error, Why} -> error({guest_traces, Kind, Why})
+    end.
 
 semantics_line(Label, Kind, Trace, Own) ->
-    io_lib:format("~s ~s model ~0tp erxos ~0tp~n",
-                  [Label, Kind, erx_f2fs_interp:check(Trace), erx_f2fs_interp:compare(Own, Trace)]).
+    unicode:characters_to_binary(
+      io_lib:format("~s ~s model ~0tp erxos ~0tp~n",
+                    [Label, Kind, erx_f2fs_interp:check(Trace), erx_f2fs_interp:compare(Own, Trace)],
+                    [{chars_limit, ?VERDICT_CHARS}])).
 
 %% oracle_verdicts([Directory, HashedBytes]) judges each image Directory
 %% holds as NAME.img by erx_f2fs_corpus:verdict/2, from Linux's observation

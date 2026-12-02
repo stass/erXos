@@ -42,8 +42,6 @@ class F2fsOracleGuestTest < Minitest::Test
   # oracle functions.
   CORPUS_TESTS = [*TESTS, *%w[workload interp model backend_model backend_volume backend_posix]
     .map { |name| "test/erlang/erx_f2fs_#{name}.erl" }].freeze
-  # The workloads of erx_f2fs_workload:corpus/0: the two fixed ones and nine seeds.
-  CORPUS_SIZE = 11
   # Each workload and file system whose trace differs from the model or from erXos's, as
   # LABEL KIND, each a documented difference with its reason in docs/design-f2fs.md.
   KNOWN_DIFFERENCES = [].freeze
@@ -247,22 +245,31 @@ class F2fsOracleGuestTest < Minitest::Test
 
   # The script fills the first MiB; each file follows at a MiB-aligned offset, as the
   # script's calls say, and an all-zero MiB stays a hole of the right length; probes come
-  # after the checks.
+  # after the checks. The Erlang bundle follows f2fs-tools' package, and its call names
+  # its extent, then each path in the order the guest's script takes them.
   def test_batch_layout
     Dir.mktmpdir('erx-f2fs-oracle-test') do |directory|
       tools = File.join(directory, 'tools.deb')
       File.binwrite(tools, 'T' * 10)
       image = File.join(directory, 'one.img')
       File.binwrite(image, ("\0" * (1 << 20)) + ('I' * 512))
+      bundle = File.join(directory, 'erlang.tar')
+      File.binwrite(bundle, 'E' * 20)
+      erlang = GUEST::Erlang.new(bundle: bundle, root: '/r', rootdir: '/r/o', bindir: '/r/o/b', boot: 'boot',
+                                 code: '/r/c', input: '/r/c/in')
       batch = File.join(directory, 'batch.img')
       GUEST.write_batch(batch, body: "body\n", tools: tools, images: [GUEST::Image.new(name: 'one', path: image)],
                                probes: [GUEST::Probe.new(name: 'two', mib: 1024, arguments: %w[-s 2])],
-                               churns: [GUEST::Churn.new(name: 'three', from: GUEST::Image.new(name: 'one', path: image))])
-      text = File.binread(batch, 200)
-      assert_equal "body\nhashed=#{GUEST::HASHED_BYTES}\ntools 1048576 10\ncheck one 2097152 1049088\nprobe two 1024 -s 2\nchurn three 2097152 1049088\nfinish\n", text[0, text.index("\0")]
+                               churns: [GUEST::Churn.new(name: 'three', from: GUEST::Image.new(name: 'one', path: image))],
+                               erlang: erlang, corpora: [GUEST::Corpus.new(name: 'four', kind: 'tmpfs')])
+      text = File.binread(batch, 300)
+      assert_equal "body\nhashed=#{GUEST::HASHED_BYTES}\ntools 1048576 10\ncheck one 3145728 1049088\nprobe two 1024 -s 2\n" \
+                   "churn three 3145728 1049088\nerlang 2097152 20 /r /r/o /r/o/b boot /r/c /r/c/in\n" \
+                   "corpus four tmpfs #{GUEST::CORPUS_SECONDS - 10}\nfinish\n", text[0, text.index("\0")]
       assert_equal 'T' * 10, File.binread(batch, 10, 1 << 20)
-      assert_equal 'I' * 512, File.binread(batch, 512, (2 << 20) + (1 << 20))
-      assert_equal (3 << 20) + 512, File.size(batch)
+      assert_equal 'E' * 20, File.binread(batch, 20, 2 << 20)
+      assert_equal 'I' * 512, File.binread(batch, 512, (3 << 20) + (1 << 20))
+      assert_equal (4 << 20) + 512, File.size(batch)
     end
   end
 
@@ -400,13 +407,13 @@ class F2fsOracleGuestTest < Minitest::Test
     export = Erx::LinuxErlangGuest.find_export(root: ROOT)
     skip "the corpus over Linux needs the oracle's install export: run `#{Erx::LinuxErlangGuest::INSTALL_COMMAND}`" unless export
 
+    corpora = %w[f2fs tmpfs].map { |kind| GUEST::Corpus.new(name: "corpus-#{kind}", kind: kind) }
     Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
       ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: CORPUS_TESTS)
       input = File.join(work, 'runs.etf')
       erxos(work, 'oracle_corpus', input, seconds: 60)
       beams = GUEST::CORPUS_MODULES.to_h { |name| [name, File.binread(File.join(work, "#{name}.beam"))] }
       erlang = GUEST.erlang_bundle(File.join(directory, 'erlang.tar'), export: export, beams: beams, input: File.binread(input))
-      corpora = %w[f2fs tmpfs].map { |kind| GUEST::Corpus.new(name: "corpus-#{kind}", kind: kind) }
       batch, = GUEST.run(root: ROOT, runner: runner, images: [], directory: directory, erlang: erlang, corpora: corpora)
       keep(directory, batch)
       assert batch.done, 'the guest did not reach its end'
@@ -418,8 +425,13 @@ class F2fsOracleGuestTest < Minitest::Test
       erxos(work, 'oracle_semantics', work, *corpora.map(&:kind), seconds: 600)
       FileUtils.cp(File.join(work, 'semantics.txt'), directory)
     end
-    lines = File.readlines(File.join(directory, 'semantics.txt'), chomp: true)
-    assert_equal 2 * CORPUS_SIZE, lines.size
+    # erx_f2fs_backend_posix:traces/2 holds each kind's traces to the corpus's count; both
+    # kinds judge the same workloads.
+    lines = File.readlines(File.join(directory, 'semantics.txt'), chomp: true, encoding: 'UTF-8')
+    labels = lines.group_by { |line| line.split(' ', 3)[1] }.transform_values { |kind| kind.map { |line| line.split(' ', 2).first } }
+    assert_equal corpora.map(&:kind), labels.keys
+    refute_empty labels.values.first
+    assert_equal [labels.values.first], labels.values.uniq
     differing = lines.grep_v(/ model ok erxos same\z/)
     assert_equal KNOWN_DIFFERENCES, differing.map { |line| line.split(' ', 3).first(2).join(' ') },
                  differing.map { |line| Erx::LineEscape.escape(line[0, 400]) }.join("\n")
