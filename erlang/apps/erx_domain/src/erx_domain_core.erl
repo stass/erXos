@@ -297,7 +297,8 @@ take(Name, #{node := Node} = Binding, Principal, Origin,
      #{next_id := Id, names := Names, domains := Domains} = State) ->
     Domain = #{id => Id, name => Name, node => Node, principal => Principal, origin => Origin,
                state => building, pid => undefined, ref => undefined, connection => 0,
-               ctl_slots => 0, reader => 0, facets => #{}, start => #{}, inspect => none, rows => [], app => none},
+               ctl_slots => 0, reader => 0, facets => #{}, start => #{}, inspect => none, rows => [], app => none,
+               tree => none},
     Next = State#{next_id := Id + 1, names := Names#{erx_ident:to_binary(Name) => Binding#{holder := Id}},
                   domains := Domains#{Id => Domain}},
     {ok, Domain, Next}.
@@ -316,7 +317,7 @@ built(Id, #{connection := Connection, ctl_slots := CtlSlots, reader := Reader} =
     update(Id, building, #{state => built, connection => Connection, ctl_slots => CtlSlots, reader => Reader,
                            pid => Pid, ref => Ref, facets => maps:get(facets, Created, #{}),
                            start => maps:get(start, Created, #{}), rows => maps:get(rows, Created, []),
-                           app => maps:get(app, Created, none)}, State).
+                           app => maps:get(app, Created, none), tree => maps:get(tree, Created, none)}, State).
 
 -doc "Domain Id's first thread started.".
 -spec running(pos_integer(), state()) -> state().

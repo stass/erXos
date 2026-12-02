@@ -692,6 +692,33 @@ session_machine_grant_test() ->
         files_cleanup(Started)
     end.
 
+%% An app's tree from a session of the system principal, whose template serves svc and
+%% holds start rw (docs/design-app-trees.md, "Providing" and "The grant"): its ready
+%% report provides svc. The login's start, start_session/2, makes no provider, so the
+%% report is refused as not serving; a keeper's, start_row/2, makes one, refused
+%% nothing, and the session, which also commands, holds no grant of its own tree.
+%% start_session/2 refuses a start that says it runs a row.
+session_app_tree_test() ->
+    persistent_term:put({erx_domain_fake_lib, templates}, [#{template => 0, principal => 1, serves => svc}]),
+    persistent_term:put({erx_domain_fake_lib, provides},
+                        #{<<"root_1">> => fun(Id) -> #{<<"svc">> => pid('root_1@erxos', Id, 5)} end}),
+    Started = tree_setup(start, ?ERX_SERVICE_SVC, [{{template, 0}, start, system, #{max_request => 131072}}]),
+    try
+        ?assertError(function_clause, erx_domain:start_session(1, #{row => true})),
+        {ok, Login} = erx_domain:start_session(1, #{}),
+        #{{refused, not_serving} := 1} = wait_counts(fun(#{{refused, not_serving} := N}) -> N =:= 1 end),
+        ok = erx_domain:stop(Login, kill),
+        {ok, {erx_domain, Id, _, _}} = poll(fun() -> erx_domain:start_row(1, #{}) end,
+                                            fun(Answer) -> element(1, Answer) =:= ok end, 100),
+        _ = answers([domain_pid(Id)]),
+        Counts = counts(),
+        ?assertEqual([1, 0], [maps:get({refused, Reason}, Counts, 0) || Reason <- [not_serving, reserved_name]]),
+        ?assertEqual([], [Key || {{session, _}, {svc, _}} = Key <- maps:keys(grants())])
+    after
+        _ = [persistent_term:erase({erx_domain_fake_lib, Key}) || Key <- [templates, provides]],
+        files_cleanup(Started)
+    end.
+
 %% Every trace message this process holds, in arrival order.
 flush_traces() ->
     receive {trace, _, _, _} = Trace -> [Trace | flush_traces()];

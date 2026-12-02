@@ -99,6 +99,8 @@ forged(Domain) -> pid(node_of(?THIRD), Domain, 2).
 %% tree, and the grantee holds the facet on that tree with the rights of the grant's
 %% row, rw where the row states none.
 -define(TREE, <<"data">>).
+%% The app whose tree the app tree cases and the exploration grant.
+-define(DASH, <<"dash">>).
 reply(Domain) -> {ok, facet(Domain), ?TREE}.
 held(Domain) -> {facet(Domain), ?TREE, rw}.
 
@@ -635,8 +637,17 @@ explore_session_regrant_test_() ->
 explore_two_sessions_test_() ->
     {timeout, 300, fun() -> explore_and_report([{template, 0}], 1, 2) end}.
 
+%% App trees (docs/design-app-trees.md, "Providing" and "Granting"): two sessions,
+%% each a provider of dash, a commander or both by its id (tree_role/1), which may
+%% report a forged mint while the hostile act is left.
+explore_app_trees_test_() ->
+    {timeout, 300, fun() -> explore_and_report([], 1, 2, true) end}.
+
 explore_and_report(Grantees, Incarnations, Sessions) ->
-    {States, Transitions} = explore(Grantees, Incarnations, Sessions),
+    explore_and_report(Grantees, Incarnations, Sessions, false).
+
+explore_and_report(Grantees, Incarnations, Sessions, Trees) ->
+    {States, Transitions} = explore(Grantees, Incarnations, Sessions, Trees),
     io:format(user, "~nerx_domain_mints, grantees ~p: ~b states, ~b transitions~n", [Grantees, States, Transitions]).
 
 %% The model's state: per row its incarnations started and its live one, as
@@ -645,16 +656,17 @@ explore_and_report(Grantees, Incarnations, Sessions) ->
 %% deadlines; the tags whose introduction succeeded; the installs sent, as
 %% {Tag, GranteeId}; the highest tag issued; the hostile act and the duplicate
 %% left; whether the run is honest; and each session started, running or
-%% ready by its id, and how many more may start.
-initial(Grantees, Incarnations, Sessions) ->
+%% ready by its id, and how many more may start; whether sessions take part in app
+%% trees, and the current provider of dash, if any.
+initial(Grantees, Incarnations, Sessions, Trees) ->
     Rows = maps:from_list([{?S, {0, none}}, {?T, {1, {running, 50, true}}}] ++
                               [{?G, {0, none}} || lists:member(?G, Grantees)]),
     #{rows => Rows, incarnations => Incarnations, next_id => 5, msgs => [], reqs => [], armed => [],
       introduced => [], installs => [], tags => 0, hostile => 1, dup => 1, honest => true,
-      sessions => #{}, session_starts => Sessions}.
+      sessions => #{}, session_starts => Sessions, trees => Trees, provider => none}.
 
-explore(Grantees, Incarnations, Sessions) ->
-    Start = {erx_domain_mints:new(config(Grantees)), initial(Grantees, Incarnations, Sessions)},
+explore(Grantees, Incarnations, Sessions, Trees) ->
+    Start = {erx_domain_mints:new(config(Grantees)), initial(Grantees, Incarnations, Sessions, Trees)},
     bfs(queue:from_list([Start]), #{Start => root}, 0).
 
 bfs(Queue, Seen, Transitions) ->
@@ -706,9 +718,22 @@ apply_action({disarm, Tag}, #{armed := Armed} = Env, Node, Label, Seen) ->
     lists:member(Tag, Armed) orelse violation(one_timer, Node, Label, Seen),
     Env#{armed := Armed -- [Tag]};
 apply_action({introduce, Tag, ServerId, GranteeId}, #{reqs := Reqs} = Env, Node, Label, Seen) ->
-    (ready_id(?S, Env) =:= ServerId andalso GranteeId =/= 4 andalso is_grantee(GranteeId, Env))
+    (lists:member(ServerId, [ready_id(?S, Env), provider_id(Env)]) andalso GranteeId =/= 4
+     andalso is_grantee(GranteeId, Env))
         orelse violation(current_pair, Node, Label, Seen),
     Env#{reqs := lists:sort([{introduce, Tag} | Reqs])};
+apply_action({mint, Tag, Mint, svc, GranteeId, Limits}, #{reqs := Reqs} = Env, Node, Label, Seen) ->
+    Provider = provider_id(Env),
+    (Mint =:= mint(Provider) andalso is_commander(GranteeId, Env) andalso GranteeId =/= Provider)
+        orelse violation(authentic_tree_mint, Node, Label, Seen),
+    Limits =:= tree_limits(tree_rights(GranteeId)) orelse violation(tree_limits, Node, Label, Seen),
+    Env#{reqs := lists:sort([{mint, Tag, Provider} | Reqs])};
+apply_action({install, Tag, GranteeId, {svc, ?DASH}, Interface, Facet},
+             #{reqs := Reqs, introduced := Introduced, installs := Installs} = Env, Node, Label, Seen) ->
+    (is_commander(GranteeId, Env) andalso Interface =:= ?ERX_SERVICE_SVC
+     andalso Facet =:= {facet(provider_id(Env)), ?TREE, tree_rights(GranteeId)} andalso lists:member(Tag, Introduced))
+        orelse violation(authentic_tree_install, Node, Label, Seen),
+    Env#{reqs := lists:sort([{install, Tag, GranteeId} | Reqs]), installs := [{Tag, GranteeId} | Installs]};
 apply_action({mint, Tag, Mint, data, GranteeId, Limits}, #{reqs := Reqs} = Env, Node, Label, Seen) ->
     ServerId = ready_id(?S, Env),
     (Mint =:= mint(ServerId) andalso honest_report(?S, Env) andalso is_grantee(GranteeId, Env))
@@ -733,6 +758,7 @@ check_state(Core, Env, Node, Seen) ->
     check_one_timer(Grants, Env, Node, Seen),
     check_current_pair(Grants, Env, Node, Seen),
     check_session_entries(Grants, Env, Node, Seen),
+    check_tree_entries(Grants, Env, Node, Seen),
     check_honest_progress(Grants, Env, Node, Seen),
     is_map_key({system, data}, Grants) andalso check_grant_answer(Core, Env, Node, Seen).
 
@@ -759,7 +785,7 @@ check_one_timer(Grants, #{armed := Armed}, Node, Seen) ->
 check_current_pair(Grants, Env, Node, Seen) ->
     maps:foreach(fun(_Key, idle) -> ok;
                     (Key, {installed, Pair, Facet}) ->
-                         (Pair =:= current_pair(Key, Env) andalso Facet =:= held(element(1, Pair)))
+                         (Pair =:= current_pair(Key, Env) andalso Facet =:= installed_facet(Key, Pair))
                              orelse violation(current_pair, Node, state, Seen);
                     (Key, Grant) ->
                          element(2, Grant) =:= current_pair(Key, Env) orelse violation(current_pair, Node, state, Seen)
@@ -781,7 +807,45 @@ check_honest_progress(Grants, #{msgs := Msgs, reqs := Reqs, honest := Honest} = 
 %% The pair the model says grant Key should carry.
 current_pair({system, data}, Env) -> {ready_id(?S, Env), 4};
 current_pair({?G, data}, Env) -> {ready_id(?S, Env), ready_id(?G, Env)};
-current_pair({{session, Id}, data}, Env) -> {ready_id(?S, Env), ready_session(Id, Env)}.
+current_pair({{session, Id}, data}, Env) -> {ready_id(?S, Env), ready_session(Id, Env)};
+current_pair({{session, Id}, {svc, ?DASH}}, Env) -> {provider_id(Env), ready_session(Id, Env)}.
+
+%% The facet an installed grant Key with Pair carries: its server's, with rw, or for an
+%% app tree its commander's start rights.
+installed_facet({{session, Id}, {svc, ?DASH}}, {ServerId, Id}) -> {facet(ServerId), ?TREE, tree_rights(Id)};
+installed_facet(_Key, {ServerId, _GranteeId}) -> held(ServerId).
+
+%% A commander holds a grant of dash exactly while it is ready and some provider of
+%% dash has stood since its report, and never while it is dash's provider itself, which
+%% serves the tree; a record a provider's end left idle stays for the next.
+check_tree_entries(Grants, #{sessions := Sessions} = Env, Node, Seen) ->
+    Held = [Id || {{session, Id}, {svc, ?DASH}} := _ <- Grants],
+    Provider = provider_id(Env),
+    lists:all(fun(Id) -> is_commander(Id, Env) andalso Id =/= Provider end, Held)
+        orelse violation(tree_entries, Node, state, Seen),
+    Provider =:= none orelse
+        lists:all(fun(Id) -> lists:member(Id, Held) end,
+                  [Id || Id := ready <- Sessions, is_commander(Id, Env), Id =/= Provider])
+        orelse violation(tree_entries, Node, state, Seen).
+
+%% A session's part in app trees by its id: a provider of dash, a commander, or both.
+tree_role(Id) when Id rem 3 =:= 0 -> provider;
+tree_role(Id) when Id rem 3 =:= 1 -> commander;
+tree_role(_Id) -> both.
+
+tree_rights(Id) when Id rem 3 =:= 1 -> ro;
+tree_rights(_Id) -> rw.
+
+session_trees(Id, #{trees := true}) ->
+    maps:merge(case tree_role(Id) of commander -> #{}; _ -> #{serves => ?DASH} end,
+               case tree_role(Id) of provider -> #{}; _ -> #{commands => tree_rights(Id)} end);
+session_trees(_Id, _Env) ->
+    #{}.
+
+is_commander(Id, #{trees := true} = Env) -> tree_role(Id) =/= provider andalso ready_session(Id, Env) =:= Id;
+is_commander(_Id, _Env) -> false.
+
+provider_id(#{provider := Provider}) -> Provider.
 
 %% The rows a session's report carries: a session whose id is a multiple of three is an
 %% app's session that kept no row of its template, any other holds the template's data.
@@ -849,10 +913,22 @@ provides(?T, Id, honest) -> #{data => mint(Id)}.
 session_moves(#{sessions := Sessions, session_starts := Left, next_id := Id, reqs := Reqs} = Env) ->
     [{{session_start, Id}, none, Env#{sessions := Sessions#{Id => running}, session_starts := Left - 1, next_id := Id + 1}}
      || Left > 0] ++
-    [{{session_report, S}, {session_ready, rows(S), S, node_of(S), mark(S), #{}, #{}}, Env#{sessions := Sessions#{S := ready}}} || S := running <- Sessions] ++
+    lists:append([session_reports(S, Env#{sessions := Sessions#{S := ready}}) || S := running <- Sessions]) ++
     [{{session_end, S}, {session_ended, S},
-      Env#{sessions := maps:remove(S, Sessions), reqs := [Req || Req <- Reqs, party(Req) =/= S]}}
+      Env#{sessions := maps:remove(S, Sessions), reqs := [Req || Req <- Reqs, party(Req) =/= S],
+           provider := case provider_id(Env) of S -> none; Other -> Other end}}
      || S := _ <- Sessions].
+
+%% Session S's ready reports: with app trees, a session that serves dash provides its
+%% own mint and becomes dash's provider, or, while the hostile act is left, a mint of
+%% another node, which is refused and leaves the provider as it was.
+session_reports(S, #{trees := true} = Env) when S rem 3 =/= 1 ->
+    [{{session_report, S}, session_ready(S, #{svc => mint(S)}, Env), Env#{provider := S}} |
+     [{{session_report, S, forged}, session_ready(S, #{svc => forged(S)}, Env), spend(hostile, Env)} || hostile(Env)]];
+session_reports(S, Env) ->
+    [{{session_report, S}, session_ready(S, #{}, Env), Env}].
+
+session_ready(S, Provides, Env) -> {session_ready, rows(S), S, node_of(S), mark(S), session_trees(S, Env), Provides}.
 
 %% Each message in flight delivered, once, or once and kept for a duplicate.
 message_moves(#{msgs := Msgs, dup := Dup} = Env) ->
@@ -1130,7 +1206,6 @@ another_row_s_drive_mint_moves_no_drive_test() ->
 %% system domain serves, so no app may be named start (AT9).
 -define(APP, 20).
 -define(ADMIN, 30).
--define(DASH, <<"dash">>).
 
 trees_new() ->
     Interfaces = maps:put({system, start}, ?ERX_SERVICE_SVC, ?INTERFACES),
@@ -1194,3 +1269,25 @@ a_tree_follows_its_provider_and_ends_with_its_commander_test() ->
     {[[{disarm, 1}]], Gone} = run([{session_ended, ?ADMIN}], Installing),
     ?assertEqual(#{}, maps:filter(fun({{session, _}, {svc, _}}, _) -> true; (_, _) -> false end,
                                   erx_domain_mints:grants(Gone))).
+
+%% A session that both provides and commands holds no grant of its own tree, which it
+%% serves itself, and is granted each other app's tree: session 20 provides dash and
+%% commands, so it is granted cal, which session 21 provides, and not dash; session
+%% 21, which only provides, holds nothing.
+a_provider_that_commands_holds_no_grant_of_its_own_tree_test() ->
+    Cal = <<"cal">>,
+    {_, State} = run([app_ready(?APP, #{serves => ?DASH, commands => rw}, #{svc => mint(?APP)}),
+                      app_ready(?APP + 1, #{serves => Cal}, #{svc => mint(?APP + 1)})], trees_new()),
+    ?assertEqual([{{session, ?APP}, {svc, Cal}}],
+                 [Key || {{session, _}, {svc, _}} = Key <- maps:keys(erx_domain_mints:grants(State))]).
+
+%% A second provider of a name while the first stands, which the domain service never
+%% makes, replaces it and is logged as the first provider dropped: the commander's
+%% grant moves to the newer provider.
+a_newer_provider_replaces_the_older_and_is_logged_test() ->
+    Newer = ?APP + 1,
+    {Actions, State} = run([provider(), app_ready(?ADMIN, #{commands => ro}, #{}),
+                            app_ready(Newer, #{serves => ?DASH}, #{svc => mint(Newer)})], trees_new()),
+    ?assertEqual([{dropped, provider_replaced, {session, ?APP}}],
+                 [A || {dropped, _, _} = A <- lists:last(Actions)]),
+    ?assertMatch({introducing, {Newer, ?ADMIN}, _}, tree_grant(State, ?ADMIN)).

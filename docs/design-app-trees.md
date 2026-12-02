@@ -451,6 +451,9 @@ its fields has one source:
   `quantity` lines, the ones every facet row the build derives takes
   ([design-packaging.md](design-packaging.md#the-apps-row)).
 
+A session that both provides NAME and holds `start` keeps no record of
+NAME: it serves that tree itself, and is granted every other app's.
+
 Like the `code_objects` facet, it is granted by the domain service's own
 policy ([design-system.md](design-system.md#creating-a-domain)), and no
 manifest row grants it.
@@ -614,12 +617,14 @@ with a session in place of a configured domain's incarnation:
 * the session runs its principal NAME's start row, from the manifest or
   an admitted package
   ([design-packaging.md](design-packaging.md#the-start-tables-rows)): a
-  keeper of the start service started it, kept or by `onestart`, and the
-  keeper's `Start` says so with `row => true`, which the domain service
-  records with the session. Only `erx_starter_keeper` sets `row`, which
-  AP2's source check ([design-apps.md](design-apps.md#invariants)), the
-  one that names the keepers as the starters of a row's sessions, also
-  checks;
+  keeper of the start service started it, kept or by `onestart`, through
+  one of the two entries only a keeper calls, `erx_domain:start_row/2`
+  for a manifest principal's row and `erx_domain:start_app/2` for an
+  app's, and the domain service records that with the session.
+  `erx_domain:start_session/2`, the login's entry, refuses a start that
+  says so, and the source check that names the keepers as the only
+  callers of `start_app/2` ([design-packaging.md](design-packaging.md#invariants),
+  PK7) names them for `start_row/2` too;
 * its plan serves `svc` ([Serving](#serving-erx_svc));
 * NAME is no service of interface `svc` in the running manifest (AT9);
 * the mint is a pid the session owns, node and creation both, as for a
@@ -1008,7 +1013,7 @@ it shows any file another principal wrote ([Security](#security)).
   ([design-files.md](design-files.md#namespaces)), the `/svc` entry of
   every domain, and `erx_ns:mount_own/2` placing the system domain's own
   service trees at `/svc/NAME`.
-* **Domain service**: the key `row => true` of a keeper's `Start`, the
+* **Domain service**: `erx_domain:start_row/2`, a keeper's start of a row's session, the
   environment word `serves=svc` of a session's plan, the provide check
   of AT9, and `erx_domain:grant/4` and `erx_domain:create/1` refusing an
   `svc` facet.

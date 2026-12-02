@@ -1016,7 +1016,8 @@ start_session(Principal, Start, #{templates := Templates, principals := #{system
 %% The app tree a session may provide (docs/design-app-trees.md, "Providing"): its
 %% principal's name Name when a keeper of the start service started it for the
 %% principal's start row, which its start says with row => true and only
-%% erx_starter_keeper sets, and its plan serves svc; none otherwise. So neither an
+%% erx_domain:start_row/2 and start_app/2, a keeper's entries, set, and its plan
+%% serves svc; none otherwise. So neither an
 %% app's own start of erx_svc nor a session another starter made provides a tree.
 tree(#{row := true}, svc, Name) when is_binary(Name) -> Name;
 tree(_Start, _Serves, _Name) -> none.
@@ -1488,10 +1489,10 @@ with_interfaces(Services, #{interfaces := Interfaces}) ->
 %% "Providing" and "The grant"): serves => Name for the tree its record says it may
 %% provide (tree/3), and commands => Rights where its template holds the start
 %% service, Rights rw where that facet row's are rw or states none, and ro otherwise.
-trees(#{rows := Rows} = Domain) ->
-    Serves = case Domain of
-                 #{tree := Name} when is_binary(Name) -> #{serves => Name};
-                 #{} -> #{}
+trees(#{rows := Rows, tree := Tree}) ->
+    Serves = case Tree of
+                 none -> #{};
+                 Name -> #{serves => Name}
              end,
     maps:merge(Serves, maps:from_list([{commands, case maps:get(rights, Limits, rw) of rw -> rw; _ -> ro end}
                                        || {start, system, Limits} <- Rows])).

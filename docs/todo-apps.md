@@ -21,11 +21,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   session templates and packages through admission and the registry entry to the session's plan
   (`serves=svc`), the session's start of `erx_svc` under `kernel_safe_sup`, the domain service's session
   providers (a keeper's `Start` with `row`, the plan's `serves=svc`, AT9's refusal of a manifest `svc` service's
-  name, a mint the session owns; the `row-starters` source check), the derived grants of each provided tree to
-  every session whose template holds `start`, with that grant's rights, installed under `{svc, Name}` with the
+  name, a mint the session owns; `erx_domain:start_row/2` and `start_app/2`, the keepers' entries, alone marking a
+  row's session), the derived grants of each provided tree to
+  every session whose template holds `start` but its provider, with that grant's rights, installed under `{svc, Name}` with the
   `svc` interface's number, and `/svc/NAME` listing and resolving them are built and host-tested; what
   remains: the manifest check counting the connections of those grants
-  ([design-app-trees.md](design-app-trees.md#what-the-grants-count)); a QEMU case of an image package declaring
+  ([design-app-trees.md](design-app-trees.md#what-the-grants-count)), which has no sum to join yet: the check
+  counts no principal's connections (clause 2's item below), so the two land together; the mint core's fuzz
+  target driving session reports with app trees (`tools/fuzz/erx_domain_mints.rb` drives configured rows only); a QEMU case of an image package declaring
   `serves svc` whose session provides `svc` and a reader that cats `/svc/NAME/status` and writes `ctl`, and one
   that does not declare it, refused; an empty `/svc` in the
   release slice; `service NAME status` showing the app's words;

@@ -68,7 +68,7 @@ class AppsChokepointsTest < Minitest::Test
       """.
       -spec k(pos_integer(), erx_domain:spec(), atom()) -> erx_domain:domain().
       k(P, S, D) ->
-          {ok, H} = erx_domain:start_session(P, S\#{display => D}),
+          {ok, H} = erx_domain:start_row(P, S\#{display => D}),
           link(erx_domain:pid(H)), _ = erx_domain:id(H),
           F = fun erx_domain:stop/2, ok = ?MODULE:apply_text(<<>>),
           _ = erx_domain:server_settled(<<"screen">>), _ = erx_domain:system_namespace(),
@@ -80,9 +80,10 @@ class AppsChokepointsTest < Minitest::Test
 
   def test_only_the_console_and_the_keeper_start_a_session
     assert_empty found(CONSOLE => START)
-    assert_empty found(KEEPER => START)
+    # The keeper starts a row's session with start_row/2, never start_session/2.
+    assert_equal [['starter-reach', KEEPER, 1]], found(KEEPER => START)
     assert_equal [['start-callers', OTHER, 1]], found(OTHER => START)
-    assert_equal [['start-callers', STARTER, 1]], found(STARTER => START)
+    assert_equal [['starter-reach', STARTER, 1], ['start-callers', STARTER, 1]], found(STARTER => START)
     ErlangCallSpellings.all('erx_domain', 'start_session').each do |spelling|
       assert_equal [['start-callers', OTHER, spelling.line]], session_found(OTHER => spelling.source), spelling.form
     end
@@ -97,7 +98,7 @@ class AppsChokepointsTest < Minitest::Test
 
   def test_only_the_starter_passes_a_display
     with_display = "s(P, D) -> erx_domain:start_session(P, \#{display => D}).\n"
-    assert_empty found(KEEPER => with_display)
+    assert_empty found(KEEPER => with_display.sub("start_session", "start_row"))
     assert_equal [['start-display', CONSOLE, 1]], found(CONSOLE => with_display)
     # A module outside the callers that starts a session fails start-callers, display or not.
     assert_equal [['start-callers', OTHER, 1]], found(OTHER => with_display)
@@ -124,6 +125,18 @@ class AppsChokepointsTest < Minitest::Test
     assert_equal [['app-starters', CONSOLE, 1]],
                  found(CONSOLE => "s(P, S) -> gen_server:call(erx_domain_srv, {start_app, P, S}).\n")
     assert_empty found(CONSOLE => "s() -> \"erx_domain:start_app\".\n")
+  end
+
+  # The keeper alone starts a row's session, the only kind that may provide an app's
+  # tree (docs/design-app-trees.md, "Providing"): the keeper and erx_domain's own
+  # definition pass, the console and the start table do not.
+  def test_only_the_keeper_starts_a_rows_session
+    row_start = "s(P) -> erx_domain:start_row(P, \#{}).\n"
+    assert_empty found(KEEPER => row_start)
+    assert_empty found('erlang/apps/erx_domain/src/erx_domain.erl' =>
+                         "-export([start_row/2]).\nstart_row(P, S) -> gen_server:call(erx_domain_srv, {start_session, P, S}).\n")
+    assert_equal [['app-starters', CONSOLE, 1]], found(CONSOLE => row_start)
+    assert_equal [['app-starters', STARTER, 1]], found(STARTER => row_start)
   end
 
   # The table alone stops a row: the tree's own modules name it, and any other module

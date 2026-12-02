@@ -425,6 +425,18 @@ class ErxDomainTest < Minitest::Test
               from: 'case lists:member(Name, Reserved) of',
               to: 'case lists:member(Name, Reserved -- Reserved) of',
               caught_by: 'a_tree_only_its_serving_session_provides_test'),
+    # A provider that also commands serves its own tree, so a grant of it would be a
+    # second connection to itself (docs/design-app-trees.md, "The grant"); and a
+    # keeper's start of a row that does not say so leaves the row's session no provider.
+    Fault.new(name: 'a commander granted the tree it provides', file: MINTS,
+              from: 'Name := {Provider, _Mint} <- Next, Provider =/= S]',
+              to: 'Name := {_Provider, _Mint} <- Next]',
+              caught_by: 'a_provider_that_commands_holds_no_grant_of_its_own_tree_test'),
+    Fault.new(name: "a row's start that does not say it runs the row",
+              file: File.join(APPLICATION, 'erx_domain.erl'),
+              from: '{start_session, Principal, Start#{row => true}}',
+              to: '{start_session, Principal, Start}',
+              caught_by: 'session_app_tree_test'),
     # The CPU frequency service's keeper (docs/design-frequency.md, "Bounds"): one
     # restarted as an ordinary child hands the next service an empty table, with no
     # cap that was held in it.

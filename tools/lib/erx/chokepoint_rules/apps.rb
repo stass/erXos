@@ -15,14 +15,14 @@ module Erx
     START_CALLERS = ['erlang/apps/erx/src/erx_console.erl', KEEPER].freeze
     # The table, the supervisor module that owns its tree, and the application that starts it.
     START_TREE = %w[erx_starter erx_starter_sup erx_starter_app].map { |name| "erlang/apps/erx_starter/src/#{name}.erl" }.freeze
-    # What erx_starter may call of erx_domain: start_session/2, start_app/2 and stop/2;
+    # What erx_starter may call of erx_domain: start_row/2, start_app/2 and stop/2;
     # system_namespace/0, the wait before the first read of rc.conf, and
     # server_settled/1, the wait before a row that names a display starts,
     # neither of which changes anything; grant_deadline/0, the bound of the
     # first read of rc.conf, a constant; the handle's accessors id/1 and
     # pid/1, which reach nothing; and the handle's types, domain() and
     # spec(), which a -spec names.
-    STARTER_REACHES = %w[start_session start_app stop system_namespace grant_deadline server_settled id pid domain spec].freeze
+    STARTER_REACHES = %w[start_row start_app stop system_namespace grant_deadline server_settled id pid domain spec].freeze
     STARTER_REACH = "#{ErlangText::ATOM.call('erx_domain')}\\s*:\\s*" \
                     "(?:#{STARTER_REACHES.map { |name| ErlangText::ATOM.call(name) }.join('|')})"
     # An atom or a variable in a function's place.
@@ -40,7 +40,7 @@ module Erx
         # refused: with every erx_domain* atom refused, the module they name
         # would have to come from outside the module's source.
         Chokepoints::ErlangForbidden.new(
-          name: 'starter-reach', rule: 'erx_starter reaches the domain service only through erx_domain:start_session/2, ' \
+          name: 'starter-reach', rule: 'erx_starter reaches the domain service only through erx_domain:start_row/2, erx_domain:start_app/2, ' \
                                        'erx_domain:stop/2, erx_domain:system_namespace/0, erx_domain:grant_deadline/0 and ' \
                                        'erx_domain:server_settled/1 ' \
                                        '(reading a handle with id/1 and pid/1), ' \
@@ -80,27 +80,18 @@ module Erx
         ),
         # PK7: the keepers alone start an app's sessions, so a package process
         # that waits for a package set without the app knows no other starter
-        # runs one. The call in every form ErlangText.calls refuses, and the
-        # service's registered name, which reaches start_app/2 by another
-        # spelling.
+        # runs one; and the keepers alone start a row's session, start_row/2, the
+        # only sessions that may provide an app's tree (docs/design-app-trees.md,
+        # "Providing"). The call in every form ErlangText.calls refuses, and the
+        # service's registered name, which reaches both by another spelling.
         Chokepoints::ErlangForbidden.new(
-          name: 'app-starters', rule: "only erx_starter_keeper calls erx_domain:start_app/2, the start of an app's session",
+          name: 'app-starters', rule: "only erx_starter_keeper calls erx_domain:start_app/2, the start of an app's session, " \
+                                      "and erx_domain:start_row/2, the start of a row's",
           design: "#{PACKAGING}#invariants", strings: :blanked,
-          pattern: /#{ErlangText.calls(module_name: 'erx_domain', functions: %w[start_app])}
+          pattern: /#{ErlangText.calls(module_name: 'erx_domain', functions: %w[start_app start_row])}
                    | #{ErlangText::ATOM.call('erx_domain_srv')}/x,
           sites: [KEEPER, 'erlang/apps/erx_domain/**/*'],
           seed: { START_CALLERS.first => "f(S) -> erx_domain:start_app(S, \#{}).\n" }
-        ),
-        # AP2 with app trees (docs/design-app-trees.md, "Providing"): only a keeper says
-        # that a session runs its principal's start row, with row => true in its start,
-        # and only such a session may provide its app's tree at /svc/NAME, so no other
-        # starter of a session, erx_console's login among them, makes a provider.
-        Chokepoints::ErlangForbidden.new(
-          name: 'row-starters', rule: 'only erx_starter_keeper sets row => true in a start, a row session\'s mark',
-          design: 'docs/design-app-trees.md#providing', strings: :blanked,
-          scope: START_CALLERS, sites: [KEEPER],
-          pattern: /(?<!:)#{ErlangText::ATOM.call('row')}(?!\s*[(\/])/,
-          seed: { START_CALLERS.first => "f(S) -> erx_domain:start_session(S, maps:put(row, true, S)).\n" }
         ),
         # The table alone stops a row, so its reads of a row's supervisor
         # (erx_starter_row:session/1) wait on no stop another process began. Every

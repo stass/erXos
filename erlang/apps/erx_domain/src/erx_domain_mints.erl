@@ -143,8 +143,10 @@ start, Rights that grant's. Its provides may name svc beside its lines, and a
 mint under svc is accepted only from a session that serves, for a Name the
 manifest gives no service of the svc interface (AT9), and owned by the session;
 any other is refused, and the rest of the report stands. The accepted session is
-Name's provider until it ends. Each commanding session holds one grant of each
-provided tree, keyed {{session, S}, {svc, Name}}, of the service svc with its
+Name's provider until it ends; a provider accepted while another of Name stands,
+which the domain service never makes, replaces it and is logged as a dropped
+provider_replaced. Each commanding session holds one grant of each
+provided tree but its own, which it serves itself, keyed {{session, S}, {svc, Name}}, of the service svc with its
 server {app, Name}, the interface's quantities (?ERX_TREE_QUANTITIES) and the
 commander's rights: a commander's report adds one for each provider, and a
 provider's report one for each commander that has none. A provider's end leaves
@@ -512,12 +514,13 @@ on_event({session_ready, Rows, Id, Node, Marked, Trees, Provides},
         false ->
             Added = maps:from_list([{{{session, Id}, Name}, entry(Server, Name, Limits, {display, Name} =:= Marked)}
                                     || {Name, Server, Limits} <- Rows]),
-            {Refusals, Accepted} = session_lines(Id, Node, Provides, State),
+            {Refusals, Accepted} = session_provides(Id, Node, Provides, State),
             {Refused, Provided} = provided_tree(Id, Trees, maps:find(svc, Accepted), State),
             Ready = State#{sessions := sets:add_element(Id, Sessions), grants := maps:merge(Grants, Added),
                            lines := Lines#{Id => {Node, maps:remove(svc, Accepted)}}},
-            {Actions, Next} = reconcile(tree_grants(Id, Trees, Provided, Ready)),
-            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals ++ Refused] ++ Actions, Next}
+            {Notes, Granted} = tree_grants(Id, Trees, Provided, Ready),
+            {Actions, Next} = reconcile(Granted),
+            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals ++ Refused] ++ Notes ++ Actions, Next}
     end;
 on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
     case sets:is_element(Id, Sessions) of
@@ -709,10 +712,11 @@ find_line(Tag, #{line_ops := Ops}) ->
 set_line(Key, Op, #{line_ops := Ops} = State) ->
     State#{line_ops := Ops#{Key := Op}}.
 
-%% The mints session Id's ready report names for its lines, at its node Node:
-%% {Refusals, Accepted}. A name outside ?ERX_LINES and svc refuses the map whole; a
-%% value that is no pid the session owns refuses its entry alone.
-session_lines(Id, Node, Provides, State) when is_map(Provides) ->
+%% The mints session Id's ready report provides, at its node Node: its lines' and its
+%% app tree's, svc, which provided_tree/4 then judges: {Refusals, Accepted}. A name
+%% outside ?ERX_LINES and svc refuses the map whole; a value that is no pid the session
+%% owns refuses its entry alone.
+session_provides(Id, Node, Provides, State) when is_map(Provides) ->
     case lists:all(fun(Name) -> Name =:= svc orelse is_map_key(Name, ?ERX_LINES) end, maps:keys(Provides)) of
         false ->
             {[{undeclared, {session, Id}}], #{}};
@@ -726,7 +730,7 @@ session_lines(Id, Node, Provides, State) when is_map(Provides) ->
                                 end
                         end, {[], #{}}, lists:sort(maps:to_list(Provides)))
     end;
-session_lines(Id, _Node, _Provides, _State) ->
+session_provides(Id, _Node, _Provides, _State) ->
     {[{not_a_map, {session, Id}}], #{}}.
 
 %% The app tree session Id provides, from its accepted mint under svc, if any:
@@ -744,22 +748,27 @@ provided_tree(Id, #{serves := Name}, {ok, Mint}, #{reserved := Reserved}) ->
 provided_tree(Id, _Trees, {ok, _Mint}, _State) ->
     {[{not_serving, {session, Id}}], none}.
 
-%% State with session Id's part in app trees: its provided tree Provided, if any, as
-%% its name's provider, with a grant of it for each commander that holds none, and if
-%% Trees says it commands, itself as a commander with a grant of each provided tree.
-%% A grant already held is kept as it is, so a provider's successor carries it on.
+%% Session Id's part in app trees: {Notes, State} with its provided tree Provided, if
+%% any, as its name's provider, with a grant of it for each commander that holds none,
+%% and if Trees says it commands, itself as a commander with a grant of each provided
+%% tree but its own, which it serves itself (docs/design-app-trees.md, "The grant").
+%% A grant already held is kept as it is, so a provider's successor carries it on. A
+%% provider that replaces one still standing, which the domain service never makes,
+%% is noted as the older one dropped, and the newer one serves.
 tree_grants(Id, Trees, Provided, #{providers := Providers, commanders := Commanders, grants := Grants} = State) ->
-    Next = case Provided of
-               none -> Providers;
-               {Name, Mint} -> Providers#{Name => {Id, Mint}}
-           end,
+    {Notes, Next} = case Provided of
+                        none -> {[], Providers};
+                        {Name, Mint} -> {[{dropped, provider_replaced, {session, Old}}
+                                          || #{Name := {Old, _}} <- [Providers]],
+                                         Providers#{Name => {Id, Mint}}}
+                    end,
     Held = case Trees of
                #{commands := Rights} -> Commanders#{Id => Rights};
                #{} -> Commanders
            end,
     Added = maps:from_list([{{{session, S}, {svc, Name}}, tree_entry(Name, Rights)}
-                            || S := Rights <- Held, Name := _ <- Next]),
-    State#{providers := Next, commanders := Held, grants := maps:merge(Added, Grants)}.
+                            || S := Rights <- Held, Name := {Provider, _Mint} <- Next, Provider =/= S]),
+    {Notes, State#{providers := Next, commanders := Held, grants := maps:merge(Added, Grants)}}.
 
 %% An app tree's grant record: of the service svc from Name's provider, with the
 %% interface's quantities and Rights, its commander's start grant's.

@@ -44,7 +44,7 @@ domain. Monitoring the domain pid watches the domain: it ends with
 or stopped.
 """.
 
--export([create/1, start_session/2, start_session_request/2, start_app/2, info/1, introduce/2, line/4,
+-export([create/1, start_session/2, start_session_request/2, start_row/2, start_app/2, info/1, introduce/2, line/4,
          line_request/4, stop/2, id/1, node/1, pid/1]).
 -export([system_principal/0, system_principal_request/0, system_namespace/0, grant_deadline/0, server_settled/1,
          await_grant/2, system_granted/1, end_begin/0, release_held/0]).
@@ -56,10 +56,7 @@ or stopped.
 -opaque domain() :: {erx_domain, Id :: pos_integer(), Node :: node(), Pid :: pid()}.
 -type spec() :: #{name := binary(), atom() => term()}.
 %% A session's start (start_session/2).
-%% row => true says the session runs its principal's start row, which only a keeper
-%% of the start service says (docs/design-app-trees.md, "Providing").
--type start() :: #{console => term(), display => atom(), default_display => atom(), ends_with => [pid()],
-                   row => true}.
+-type start() :: #{console => term(), display => atom(), default_display => atom(), ends_with => [pid()]}.
 
 -doc """
 Creates a domain: {ok, Domain}, or {error, Reason}, Reason ending (the
@@ -139,8 +136,20 @@ The service holds the start until the system release's boot has ended
 boot would never end.
 """.
 -spec start_session(pos_integer(), start()) -> {ok, domain()} | {error, term()}.
-start_session(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start) ->
+start_session(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start),
+                                     not is_map_key(row, Start) ->
     gen_server:call(erx_domain_srv, {start_session, Principal, Start}, infinity).
+
+-doc """
+start_session/2 for a keeper of the start service, the only caller (the build
+check app-starters): the session runs Principal's start row, which this entry
+alone says, with row in the start it sends. Only such a session may provide its
+app's tree at /svc/NAME (docs/design-app-trees.md, "Providing"), so no other
+starter of a session, the console's login among them, makes a provider.
+""".
+-spec start_row(pos_integer(), #{display => atom(), default_display => atom()}) -> {ok, domain()} | {error, term()}.
+start_row(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start) ->
+    gen_server:call(erx_domain_srv, {start_session, Principal, Start#{row => true}}, infinity).
 
 -doc """
 start_session/2 sent, not waited on: the caller takes its answer as a message with
@@ -150,7 +159,8 @@ service goes on answering its front ends while sessions start
 bonded as the service admits it, whatever becomes of the caller.
 """.
 -spec start_session_request(pos_integer(), start()) -> gen_server:request_id().
-start_session_request(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start) ->
+start_session_request(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start),
+                                             not is_map_key(row, Start) ->
     gen_server:send_request(erx_domain_srv, {start_session, Principal, Start}).
 
 -doc """
@@ -166,12 +176,12 @@ app-starters), since an app principal has no credentials and no login
 starts its session (AP2). {error, no_app} for a name not registered, a
 display the session does not hold refuses it as start_session/2 does, and
 every error of create/1 else. The service holds it, as start_session/2's
-start, until the system release's boot has ended.
+start, until the system release's boot has ended. As every app session is a
+keeper's, the session runs its row, as start_row/2's does.
 """.
--spec start_app(binary(), #{display => atom(), default_display => atom(), row => true}) ->
-          {ok, domain()} | {error, term()}.
+-spec start_app(binary(), #{display => atom(), default_display => atom()}) -> {ok, domain()} | {error, term()}.
 start_app(Name, Start) when is_binary(Name), is_map(Start) ->
-    gen_server:call(erx_domain_srv, {start_app, Name, Start}, infinity).
+    gen_server:call(erx_domain_srv, {start_app, Name, Start#{row => true}}, infinity).
 
 -doc """
 The domains Scope covers, `all` or `{principal, P}`, each with its
