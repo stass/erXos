@@ -15,10 +15,13 @@ module Erx
     # from stringified macro arguments and from headers an assembly file
     # includes, except in the two C shapes that cannot be one: a member
     # access (s.word, f().word, a[0].word) and a designator (.word = 1,
-    # .word.x = 1, .word[0] = 1). Any other misreading reports too much,
-    # never too little.
+    # .word.x = 1, .word[0] = 1). A trap mnemonic likewise counts in any
+    # literal except one returned whole, return ("svc");, which is no asm
+    # template: the generated ABI header's name tables return each enum
+    # member's name so, and mf_serves has the member svc. Any other
+    # misreading reports too much, never too little.
     TRAP = Regexp.union(
-      /\b(?:svc|hvc|smc)\b(?:[ \t]+#?[0-9A-Fa-fx]+)?/i,
+      /(?!(?<=return \(")(?:svc|hvc|smc)"\);)\b(?:svc|hvc|smc)\b(?:[ \t]+#?[0-9A-Fa-fx]+)?/i,
       /(?<![A-Za-z0-9_)\]])\.(?:inst|word|long|[248]?byte|hword|quad|include|incbin)\b(?!#{DESIGNATOR_REST})/i
     )
     ERX_TRAP = /\A#{Regexp.escape(TRAP_OPCODE)}[ \t]+##{Regexp.escape(TRAP_IMMEDIATE)}\z/
@@ -411,6 +414,7 @@ module Erx
                   'kernel/core/joined.c' => "void f(void) { __asm__ volatile(\"s\" \"vc #0\"); }\n",
                   'kernel/core/word.c' => "void f(void) { __asm__ volatile(\".word 0xd4000001\"); }\n",
                   'kernel/core/word.S' => "\t.word 0xd4000001\n",
+                  'kernel/core/named.h' => "#define ERX_TRAP_MNEMONIC \"svc\"\n",
                   'liberx/backend/erx/arch/aarch64/seeded.c' => "void g(void) { __asm__ volatile(\"svc #0\"); }\n" }
         ),
         Chokepoints::Forbidden.new(

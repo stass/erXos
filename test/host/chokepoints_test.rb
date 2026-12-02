@@ -51,6 +51,20 @@ class ChokepointsTest < Minitest::Test
     refute_empty evaluate(Rules::ACTIVE, { 'kernel/core/x.c' => "void f(void) { __asm__(\"#{trap}\"); }\n" })
   end
 
+  # The generated ABI header's name tables return each enum member's name
+  # as a literal, mf_serves's svc among them. A literal returned whole is no
+  # asm template; any other place of the mnemonic counts, operand or none.
+  def test_a_member_name_returned_whole_is_no_trap
+    trap = [rule('one-erx-trap')]
+    name = "static inline const char *\nerx_mf_serves_name(uint32_t value)\n{\n\tswitch (value) {\n" \
+           "\tcase ERX_MF_SERVES_SVC:\n\t\treturn (\"svc\");\n\tdefault:\n\t\treturn (NULL);\n\t}\n}\n"
+    assert_empty evaluate(trap, { 'include/erx/abi.h' => name })
+    refute_empty evaluate(trap, { 'include/erx/abi.h' => "#define ERX_TRAP_MNEMONIC \"svc\"\n" })
+    refute_empty evaluate(trap, { 'include/erx/abi.h' => "void f(void) { __asm__(\"svc %[n]\" :: [n] \"i\"(0)); }\n" })
+    refute_empty evaluate(trap, { 'include/erx/abi.h' => "void f(void) { __asm__ volatile(\"svc\"); }\n" })
+    refute_empty evaluate(trap, { 'include/erx/abi.h' => "const char *f(void) { return (\"svc\" \" #0\"); }\n" })
+  end
+
   # A raw-word directive counts wherever an assembler may read it, in a
   # literal, a stringified macro argument, a header an assembly file
   # includes or an assembly file, but a C member access or designator of
