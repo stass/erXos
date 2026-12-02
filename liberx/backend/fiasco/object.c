@@ -38,7 +38,7 @@
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/root_layout.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
 
@@ -230,6 +230,27 @@ erx_fiasco_arg_memory_record(const erx_fiasco_arg_memory_t *memory)
 	return (memory->admitted.index);
 }
 
+/* A reserved value reaches no entry, so a record reached through entry 0 is the caller's own space. */
+const uint32_t *
+erx_fiasco_arg_space_record(const erx_fiasco_arg_space_t *space)
+{
+	const erx_backend_admitted_t *const admitted = &space->admitted;
+
+	return (admitted->named == ERX_BACKEND_NAMED_RECORD && admitted->entry != 0 ? &admitted->index : NULL);
+}
+
+uint32_t
+erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate)
+{
+	return (gate->admitted.index);
+}
+
+int
+erx_fiasco_object_root_close(uint64_t handle)
+{
+	return (erx_fiasco_cap_close_body(ERX_FIASCO_TASK_ROOT, handle));
+}
+
 bool
 erx_fiasco_caller_root(const erx_fiasco_caller_t *caller)
 {
@@ -356,7 +377,8 @@ object_unheld(uint32_t index)
  * and each is checked and passed from that copy before its result is written back.
  */
 int
-erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request)
+erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request,
+    const erx_fiasco_arg_space_t *to)
 {
 	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(caller->task, caller->thread);
 	erx_msg_item_t items[ERX_MSG_CAPS];
@@ -367,7 +389,7 @@ erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap
 		return (ERX_ENOTSUP);
 	if (thread == NULL || request->count > ERX_MSG_CAPS)
 		return (ERX_EINVAL);
-	status = erx_fiasco_task_space_target(caller->task, request->to.raw, &target);
+	status = erx_fiasco_task_space_live(caller, to, &target);
 	if (status != ERX_OK)
 		return (status);
 	for (size_t at = 0; at < request->count; at++) {

@@ -4520,7 +4520,7 @@ What happens on each path:
   (`erx_crash_frame_line_count`, `kernel/core/crash_frame.c:85-93`), only for a space with no fault gate
   (`erx_fiasco_task_crash_write`, `end.c:164-177`, from `erx_fiasco_task_fault`, `service_task.c:1144-1150`, when
   `erx_fiasco_gate_fault` finds no gate, `fault_gate.c:171-172`), and only the launcher's root-only `test_space_create`
-  (`service_task.c:392-398`) makes one: the null case of `erx_fiasco_gate_named` (`fault_gate.c`) is taken for that create alone, and every other create (`service_task.c:428`)
+  (`service_task.c`, `erx_fiasco_task_create_test_body`) makes one: its wire row alone admits `ERX_CAP_NULL` as the fault gate, which `erx_fiasco_gate_named` (`fault_gate.c`) takes for no gate, and every other create's admission
   refuses `ERX_CAP_NULL` as its fault gate as it refuses any handle that names no gate. The domain library and a
   session already pass a gate (`liberx/system/dom_core.c:964-967`, `otp/erts/emulator/sys/erxos/erx_program_drv.c:822-826`). A space whose gate is destroyed has its later faults counted, not written
   (`fault_gate.c:186-197`). So no domain's or session's task writes a frame, and a test task's frame reaches the UART

@@ -24,8 +24,7 @@ erx_fiasco_body_image_map(const erx_fiasco_caller_t *caller,
     const erx_fiasco_image_map_request_t *request, const erx_fiasco_arg_space_t *space,
     const erx_fiasco_arg_memory_t *image, erx_fiasco_reply_t *reply)
 {
-	(void)space;
-	return (erx_fiasco_task_image_map_body(caller, erx_fiasco_arg_raw(request->space), image, request->entry,
+	return (erx_fiasco_task_image_map_body(caller, space, image, request->entry,
 	    &reply->first));
 }
 

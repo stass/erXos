@@ -156,6 +156,7 @@ module Erx
         liberx/backend/fiasco/service_receive.h
         liberx/backend/fiasco/service_task.c
         liberx/backend/fiasco/service_task.h
+        liberx/backend/fiasco/service_task_impl.h
         liberx/backend/fiasco/service_stubs.c
         liberx/backend/fiasco/service_wire.c
         liberx/backend/fiasco/service_wire.h
@@ -408,12 +409,13 @@ module Erx
         # the member, which is what this check refuses.
         Chokepoints::Forbidden.new(
           name: 'fiasco-domain-band-opaque',
-          rule: "only the task table, liberx/backend/fiasco/service_task.[ch], names a task row's domain_record " \
-                "member, so every read of a domain record goes through a row's domain",
+          rule: "only the task table, liberx/backend/fiasco/service_task.c and service_task_impl.h, names a task " \
+                "row's domain_record member, so every read of a domain record goes through a row's domain",
           design: "#{FIASCO}#threads-bands-and-stops",
           scope: ERXOS_C,
           pattern: /\bdomain_record\b/,
-          sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/service_task.[ch]')],
+          sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/service_task.c'),
+                  Chokepoints::Site.new(glob: 'liberx/backend/fiasco/service_task_impl.h')],
           seed: { 'liberx/backend/fiasco/service.c' =>
                     "\tbcopy(&erx_fiasco_task(task)->domain_record, &domain, sizeof(domain));\n" }
         ),

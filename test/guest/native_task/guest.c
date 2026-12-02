@@ -22,7 +22,7 @@
 #include "liberx/backend/fiasco/root_open.h"
 #include "liberx/backend/fiasco/service.h"
 #include "erx/pack.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "test/guest/native_task/modes.h"
@@ -265,6 +265,45 @@ case_first_thread_handle(void)
 }
 
 /*
+ * A space argument acts on the space its handle names, never on the caller's own: a range
+ * call on a space the root created succeeds while it lives and is ERX_EINVAL once it has
+ * stopped, where the root's own, live space would take it. Only the launcher's test create admits ERX_CAP_NULL as its
+ * fault gate, so the root's erx_space_create with none answers the lookup's refusal and
+ * makes nothing (docs/design-fiasco.md, "Handles"). Once joined, the root's table holds
+ * what it held before.
+ */
+static void
+case_space_named(void)
+{
+	uint64_t gate = ERX_CAP_NULL, space = 0, none = 0, reserved = 0;
+	const uint32_t used = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT);
+	enum { STEPS = 7 };
+	static const int expected[STEPS] = { ERX_ESTALE, ERX_OK, ERX_OK, ERX_OK, ERX_EINVAL, ERX_OK, ERX_OK };
+	int got[STEPS] = { ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_OK, ERX_EINVAL, ERX_EINVAL };
+	int64_t status = INT64_MIN;
+	bool matched = true;
+
+	got[0] = erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, ERX_CAP_NULL, 0, 0, erx_space_cap_limit_max(), &none);
+	if (erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK)
+		got[1] = erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
+	if (got[1] == ERX_OK) {
+		got[2] = erx_vm_reserve(space, 0, ERX_PAGE_SIZE, 0, &reserved);
+		got[3] = erx_space_stop(space, 3);
+		got[4] = erx_vm_reserve(space, 0, ERX_PAGE_SIZE, 0, &reserved);
+		got[5] = erx_fiasco_task_join(space, &status);
+	}
+	got[6] = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT) == used + 1 ? ERX_OK : ERX_ELIMIT;
+	if (gate != ERX_CAP_NULL && erx_object_destroy(gate) != ERX_OK)
+		matched = false;
+	for (size_t step = 0; step < STEPS; step++) {
+		say_status(got[step]);
+		matched = matched && got[step] == expected[step];
+	}
+	say_status(status);
+	say_case("space_named", matched && none == 0 && status == 3);
+}
+
+/*
  * A task cannot make a line, and reaches no IRQ object through a handle it was not given:
  * the root holds an object while the task runs, the task's probes of its own handles 1 to
  * IRQ_SCAN reach nothing, and the root still holds the object afterwards. The doorbell the
@@ -471,6 +510,7 @@ erx_fiasco_root_main(void)
 	case_ends("write", 0, MODE_WRITE, 0);
 	case_write_refused();
 	case_first_thread_handle();
+	case_space_named();
 	case_ends("spin_stop", 0, MODE_SPIN_STOP, STATUS_SPIN_STOP);
 	case_band();
 	case_share();

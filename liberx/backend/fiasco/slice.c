@@ -26,7 +26,7 @@
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/slice.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/verdict.h"

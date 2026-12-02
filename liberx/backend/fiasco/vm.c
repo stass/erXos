@@ -49,6 +49,7 @@
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/page_pool.h"
 #include "liberx/backend/fiasco/vm.h"
@@ -711,6 +712,16 @@ erx_fiasco_vm_object_revoke(uint32_t index)
 	}
 	for (uint32_t task = 0; task < erx_backend_grow_table_capacity(&vm_tasks); task++)
 		erx_backend_vm_forget_object(&vm_task(task)->table, index);
+}
+
+int
+erx_fiasco_vm_range(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space, erx_backend_vm_op_t op,
+    uint64_t addr, uint64_t size, uint32_t word, uint64_t *reserved)
+{
+	uint32_t task;
+	const int status = erx_fiasco_task_space_live(caller, space, &task);
+
+	return (status != ERX_OK ? status : erx_fiasco_vm_body(task, op, addr, size, word, reserved));
 }
 
 int

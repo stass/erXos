@@ -15,7 +15,7 @@
 #include "kernel/crypto/blake3/blake3.h"
 #include "liberx/backend/fiasco/root_handoff.h"
 #include "liberx/backend/fiasco/root_open.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/vm.h"
 
 /* No stack holds these: the archive's checks want them large and long-lived. */

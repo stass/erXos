@@ -67,6 +67,7 @@ module Erx
        case_point('log', seconds: 30),
        case_point('write', seconds: 30), case_point('write_refused', seconds: 30),
        case_point('first_thread_handle', seconds: 30),
+       case_point('space_named', seconds: 30),
        case_point('spin_stop', seconds: 60), case_point('band', seconds: 30),
        case_point('share', seconds: SHARE_SECONDS),
        case_point('quantum', seconds: 30), case_point('root_stops', seconds: 30),

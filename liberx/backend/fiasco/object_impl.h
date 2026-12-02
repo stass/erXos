@@ -37,6 +37,22 @@ struct erx_fiasco_caller {
  * (erx_fiasco_arg_absent), and an absent argument's record is no object of the request.
  */
 uint32_t	erx_fiasco_arg_memory_record(const erx_fiasco_arg_memory_t *memory);
+/*
+ * The space record a space argument's handle names, or NULL where it names none: the
+ * caller's own space (ERX_CAP_SELF), which an effect takes from the caller's own task,
+ * and an absent argument. So no effect can take the caller's own space for a record,
+ * the root's own space having none at all.
+ */
+const uint32_t	*erx_fiasco_arg_space_record(const erx_fiasco_arg_space_t *space);
+/* The record a present gate argument names; a caller whose row admits ERX_CAP_NULL tells absence first. */
+uint32_t	erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate);
+
+/*
+ * The root's own close of a value in its own table, after an effect has deleted the
+ * object its handle named, as task_join's of the space it joined: the entry step alone
+ * (docs/design-fiasco.md, "What a body can reach"), so it frees that entry too.
+ */
+int	erx_fiasco_object_root_close(uint64_t handle) ERX_WARN_UNUSED_RESULT;
 
 /* The record at index, or NULL past the table; and one past the last index, for budget.c's sweeps. */
 const erx_backend_object_t	*erx_fiasco_object_at(uint32_t index);

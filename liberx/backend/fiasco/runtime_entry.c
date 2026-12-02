@@ -37,7 +37,7 @@
 #include "liberx/backend/fiasco/rng200.h"
 #include "liberx/backend/fiasco/runtime_entry.h"
 #include "liberx/backend/fiasco/service.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/time.h"
 #include "liberx/backend/fiasco/vc_mbox.h"
 #include "liberx/backend/runtime_entry.h"

@@ -24,7 +24,7 @@
 #include "liberx/backend/fiasco/end_record.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/service.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/trace.h"
 #include "liberx/backend/fiasco/trace_window.h"

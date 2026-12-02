@@ -28,7 +28,7 @@
 #include "liberx/backend/fiasco/launcher.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/service.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/vm.h"
 #include "test/guest/native_bench/bench_root.h"
 #include "test/guest/native_bench/vm.h"

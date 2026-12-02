@@ -25,7 +25,7 @@
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/park.h"
 #include "liberx/backend/fiasco/service.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 
 static int	group_fill(uint32_t, const void *);

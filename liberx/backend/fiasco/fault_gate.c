@@ -22,7 +22,8 @@
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/object.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/object_impl.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
 
@@ -66,18 +67,15 @@ erx_fiasco_gate_init(void)
 }
 
 int
-erx_fiasco_gate_named(uint32_t caller, uint64_t fault, bool test_task, uint32_t *gate)
+erx_fiasco_gate_named(const erx_fiasco_arg_gate_t *fault, uint32_t *gate)
 {
 	uint32_t index;
-	int status;
 
-	if (test_task && fault == ERX_CAP_NULL) {
+	if (erx_fiasco_arg_absent(fault)) {
 		*gate = GATE_NONE;
 		return (ERX_OK);
 	}
-	status = erx_fiasco_object_find(caller, fault, ERX_K_GATE, 0, &index);
-	if (status != ERX_OK)
-		return (status);
+	index = erx_fiasco_arg_gate_record(fault);
 	if (index >= GATE_GONE - 1)
 		return (ERX_ETYPE);
 	*gate = index + 1;

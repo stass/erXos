@@ -47,7 +47,7 @@
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/service_receive.h"
-#include "liberx/backend/fiasco/service_task.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/slice.h"
 #include "liberx/backend/fiasco/service_wire.h"
 #include "liberx/backend/fiasco/thread.h"
@@ -342,17 +342,6 @@ service_message(l4_msgtag_t tag, l4_umword_t label, const l4_msg_regs_t *mr, erx
 	return (false);
 }
 
-/* A range call in the caller's space or one it created. */
-int
-erx_fiasco_vm_range_body(uint32_t caller, uint64_t space, erx_backend_vm_op_t op, uint64_t addr, uint64_t size, uint32_t word,
-    uint64_t *reserved)
-{
-	uint32_t task;
-	const int status = erx_fiasco_task_space_target(caller, space, &task);
-
-	return (status != ERX_OK ? status : erx_fiasco_vm_body(task, op, addr, size, word, reserved));
-}
-
 /*
  * erx_log_read and erx_log_take (docs/design-fiasco.md, "The console"). The window is an
  * address in the root, whose address space the service shares, so it is written in place
@@ -444,7 +433,8 @@ erx_fiasco_log_take_body(const erx_fiasco_log_take_request_t *request, erx_fiasc
  * place, as erx_log_read's records are, so only the root may ask.
  */
 int
-erx_fiasco_object_info_body(uint32_t task, const erx_fiasco_object_info_request_t *request)
+erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_object_info_request_t *request,
+    const erx_fiasco_arg_space_t *object)
 {
 	erx_info_facts_t facts = { 0 };
 	uint32_t space = ERX_FIASCO_TASK_ROOT;
@@ -471,7 +461,7 @@ erx_fiasco_object_info_body(uint32_t task, const erx_fiasco_object_info_request_
 		facts.budget_used = erx_fiasco_vm_used_pages();
 		break;
 	case ERX_INFO_THREAD:
-		if (erx_fiasco_task_space_target(task, request->object.raw, &space) != ERX_OK)
+		if (erx_fiasco_arg_absent(object) || erx_fiasco_task_space_live(caller, object, &space) != ERX_OK)
 			return (ERX_ENOTSUP);
 		erx_fiasco_task_thread_map(space, facts.threads);
 		break;
@@ -562,18 +552,20 @@ erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed,
  * names, whose home its task becomes (group.c).
  */
 int
-erx_fiasco_thread_create_body(uint32_t caller, const erx_fiasco_thread_create_request_t *request, erx_fiasco_reply_t *reply)
+erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fiasco_thread_create_request_t *request,
+    const erx_fiasco_arg_space_t *space, erx_fiasco_reply_t *reply)
 {
 	erx_fiasco_thread_record_t *record;
 	const erx_fiasco_thread_record_t *from;
 	erx_fiasco_domain_band_t domain;
 	erx_fiasco_task_t *row;
 	uint64_t *start;
+	const uint32_t caller = calling->task;
 	uint32_t index, group, task = caller;
 	int status;
 
-	if (request->space.raw != ERX_CAP_NULL && request->space.raw != ERX_CAP_SELF) {
-		status = erx_fiasco_task_space_target(caller, request->space.raw, &task);
+	if (erx_fiasco_arg_space_record(space) != NULL) {
+		status = erx_fiasco_task_space_live(calling, space, &task);
 		if (status != ERX_OK)
 			return (status);
 		if (task == caller || request->index != 0)

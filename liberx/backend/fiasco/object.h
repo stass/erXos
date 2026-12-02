@@ -29,6 +29,8 @@
  * one, and only object_impl.h's owners read it.
  */
 typedef struct erx_fiasco_caller	erx_fiasco_caller_t;
+/* The admitted space argument, generated/wire.h's erx_fiasco_arg_space_t, which includes this header first. */
+struct erx_fiasco_arg_space;
 
 /*
  * Admits a request's capability fields, as plan names them in the words the decoder
@@ -122,8 +124,8 @@ int	erx_fiasco_cap_dup_body(uint32_t task, uint64_t handle, uint64_t *copy) ERX_
 int	erx_fiasco_cap_close_body(uint32_t task, uint64_t handle) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_object_destroy_body(uint32_t task, uint64_t handle) ERX_WARN_UNUSED_RESULT;
 /* The body of erx_cap_pass for its caller: service.h says what it does. */
-int	erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request)
-	    ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request,
+	    const struct erx_fiasco_arg_space *to) ERX_WARN_UNUSED_RESULT;
 
 /*
  * The entries in use in task's handle table: what a test compares before and after

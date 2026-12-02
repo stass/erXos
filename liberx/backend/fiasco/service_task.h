@@ -6,247 +6,47 @@
 #ifndef ERX_FIASCO_SERVICE_TASK_H
 #define ERX_FIASCO_SERVICE_TASK_H
 
-#include <stdatomic.h>
-#include <stdbool.h>
-#include <stddef.h>
 #include <stdint.h>
 
 #include "erx/abi.h"
-#include "erx/grant.h"
-#include "erx/log.h"
-#include "erx/pack.h"
-#include "erx/core/crash.h"
-#include "liberx/backend/core/slot_pool.h"
-#include "liberx/backend/fiasco/band.h"
-#include "liberx/backend/fiasco/service_wire.h"
+#include "liberx/backend/fiasco/generated/wire.h"
+#include "liberx/backend/fiasco/object.h"
 
 /*
- * The service's table of tasks (docs/design-fiasco.md, "Task exit", "Capabilities in
- * Fiasco's object space"): each task's capabilities in the root, its threads' states,
- * and the bodies of the calls that make and end one. Only the service touches a row,
- * so nothing here takes a lock, and a body runs to its end before the next receive.
+ * The effects of the space, image and memory calls that service_task.c owns, which the
+ * bodies call with the dispatch's caller and their admitted arguments (docs/design-fiasco.md,
+ * "What a body can reach"): none takes a task's or a record's index. The operations that do,
+ * on a task or a record no request names, are service_task_impl.h's, which only the owner
+ * modules include. Each result is the call table's.
  */
-
-#define ERX_FIASCO_TASK_ROOT		0u
-/* The words of erx_fiasco_task_thread_map's map, a bit for each thread index. */
-#define ERX_FIASCO_TASK_THREAD_MAP_WORDS	((ERX_FIASCO_THREADS_MAX + 63) / 64)
-/* A stopped task's status when a fault ended it. */
-#define ERX_FIASCO_TASK_STATUS_FAULT	INT64_C(-1)
-
-typedef enum erx_fiasco_task_thread {
-	ERX_FIASCO_TASK_THREAD_ABSENT = 0,
-	ERX_FIASCO_TASK_THREAD_CREATED,
-	ERX_FIASCO_TASK_THREAD_STARTED
-} erx_fiasco_task_thread_t;
-_Static_assert(ERX_FIASCO_TASK_THREAD_STARTED <= UINT8_MAX, "a task row keeps each thread's state in a byte");
-
-typedef enum erx_fiasco_task_state {
-	ERX_FIASCO_TASK_ABSENT = 0,
-	ERX_FIASCO_TASK_LIVE,
-	ERX_FIASCO_TASK_STOPPING,	/* no thread of it runs, and its teardown gives its memory back */
-	ERX_FIASCO_TASK_ENDED	/* its status waits for erx_fiasco_task_join */
-} erx_fiasco_task_state_t;
 
 /*
- * A task's place in the tree of spaces (docs/design-fiasco.md, "Spaces, parents and
- * exit records"), kept from its create until its deletion. The root is no task's child,
- * so 0 ends a list; a child is on its parent's list from its create to its deletion,
- * stopped or not. space is its space record's index plus one, the record every handle
- * to it names, or 0 for the root, which has none; first is its first thread's record
- * index plus one, the record its creator's handles to that thread name, while that
- * record lives, else 0.
+ * erx_space_create, the launcher's test_space_create and the domain library's
+ * domain_space_create: a space below the admitted parent, whose faults go to the admitted
+ * gate. Only the test create's row admits ERX_CAP_NULL as the fault gate, a test task's
+ * having none; the test and domain creates are `caller root` on the wire.
  */
-typedef struct erx_fiasco_task_tree {
-	uint32_t	parent;
-	uint32_t	child;		/* the first on its list of children */
-	uint32_t	sibling;	/* the next on its parent's list */
-	uint32_t	space;
-	uint32_t	first;
-} erx_fiasco_task_tree_t;
-
-/*
- * A task's pairs of the root's slot pool (docs/design-fiasco.md, "Handles"), taken with
- * its row and freed at its row's deletion, after the last object in them: its gate and
- * its task object in the first, the semaphore its end ups in the second, whose other
- * slot is unused. Kept from its create until its deletion, as its place in the tree is.
- */
-typedef struct erx_fiasco_task_pairs {
-	erx_slot_pair_t	objects;
-	erx_slot_pair_t	ended;
-} erx_fiasco_task_pairs_t;
-
-/*
- * A domain row's erx_fiasco_domain_band_t, as bytes: zero in a sub-space's row, and read
- * only by erx_fiasco_task_domain, through a row's domain, so the record a thread's set,
- * seat and quantum come from is always its domain's. Reading a field of the bytes does not
- * build, and only the task table names the row's domain_record member (chokepoint
- * fiasco-domain-band-opaque), so no other code copies or casts them out of a row.
- */
-typedef struct erx_fiasco_domain_bytes {
-	_Alignas(erx_fiasco_domain_band_t) unsigned char opaque[sizeof(erx_fiasco_domain_band_t)];
-} erx_fiasco_domain_bytes_t;
-
-typedef struct erx_fiasco_task {
-	erx_fiasco_task_state_t	 state;
-	uint32_t		 flags;		/* ERX_SPACE_* */
-	uint32_t		 group;		/* its home group's record index plus one, 0 for none */
-	uint32_t		 dispatcher;	/* its dispatcher's thread index plus one, 0 until it is named */
-	erx_fiasco_task_tree_t	 tree;
-	erx_fiasco_task_pairs_t	 pairs;		/* none in the root's row */
-	bool			 first_made;	/* its creator made index 0, so another create there is ERX_ENOTSUP */
-	int64_t			 status;
-	uint32_t		 stopper;	/* while stopping: the task that stopped it, whom its exit record names */
-	uint64_t		 stop_order;	/* while stopping: the count of stops when it stopped, which orders the teardowns */
-	/* Each an erx_fiasco_task_thread_t, a byte each, so the row stays two a page with the seats beside. */
-	uint8_t			 threads[ERX_FIASCO_TASK_THREADS];
-	uint64_t		 affinity[ERX_FIASCO_TASK_THREADS];	/* as last set, 0 for none */
-	uint8_t			 seat[ERX_FIASCO_TASK_THREADS];	/* erx_seat of the slot its create named, in its domain's run */
-	/* Thread n's pair, its thread and its semaphore, from its create's take until its deletion; none in the root's row. */
-	erx_slot_pair_t		 thread_pairs[ERX_FIASCO_TASK_THREADS];
-	erx_log_rate_t		 log_rate;	/* what its erx_debug_log lines have cost, zero at its start */
-	bool			 test_task;	/* the launcher made it, so its task_write reaches the console */
-	erx_fiasco_task_band_t	 bands;		/* fixed when it is made (band.h) */
-	erx_fiasco_domain_bytes_t domain_record;	/* in a domain row, fixed when it is made */
-	/* Counted, never printed: its messages the decoder refused, zero at its start. */
-	_Atomic uint64_t	 refused;
-} erx_fiasco_task_t;
-
-/*
- * The table is pool pages that it takes as it fills (docs/design-fiasco.md, "Table
- * sizes"), so a row exists for every index below its capacity; erx_fiasco_task gives
- * the row of an index the caller knows to have one, a live task's or a decoded space's.
- */
-erx_fiasco_task_t	*erx_fiasco_task(uint32_t task);
-/*
- * The live task whose row names the group record as its home, by a scan of the rows:
- * the row is the home's one record, so an ended task is no group's home.
- */
-bool		erx_fiasco_task_group_home(uint32_t record, uint32_t *task);
-/*
- * The record of the domain row a task's row names (band.h): its domain's sub-space band,
- * slice and run, the one read of them, for the task at any index that has a row.
- */
-erx_fiasco_domain_band_t	erx_fiasco_task_domain(uint32_t task);
-/* Whether the index names a live task: what the decoder asks about a gate's label. */
-bool		erx_fiasco_task_live(uint32_t task);
-/*
- * Marks the root live, once its window is up, with its row the system domain's domain row,
- * whose threads take system's slice as their quantum and sit in its run; NULL, or why the
- * boot cannot go on.
- */
-const char	*erx_fiasco_task_table_init(const erx_grant_effective_t *system);
-
-/*
- * A thread's pair of the slot pool, which its capabilities in the root name (docs/design-fiasco.md,
- * "Handles"): the take, before any Fiasco call of the thread's create, ERX_ENOMEM with nothing
- * taken when the pool has no free pair; the free, once Fiasco has deleted the thread and its
- * semaphore, by every path that deletes them. The root's own threads keep their fixed slots,
- * so both do nothing for the root.
- */
-int		erx_fiasco_task_thread_pair_take(uint32_t task, uint32_t index) ERX_WARN_UNUSED_RESULT;
-void		erx_fiasco_task_thread_pair_free(uint32_t task, uint32_t index);
-
-/* A task's capabilities in the root. */
-uint64_t	erx_fiasco_task_thread_cap(uint32_t task, uint32_t index);
-uint64_t	erx_fiasco_task_semaphore_cap(uint32_t task, uint32_t index);
-uint64_t	erx_fiasco_task_gate_cap(uint32_t task);
-
-/*
- * Deletes the kernel objects that the root's capabilities caps[0..count) name, in as few
- * kernel calls as a message holds (docs/design-fiasco.md, "Thread exit"). Fiasco's unmap
- * removes every capability of one call, puts its objects on one reap list, kills each listed
- * thread, and waits for the one RCU grace period the list needs before it returns. So on
- * return the capabilities are gone, no listed thread reaches user mode again, and every slot
- * is free for the caller to reuse. A capability that names nothing is a no-op to the kernel.
- * A refusal ends the machine.
- */
-void		erx_fiasco_caps_delete(const uint64_t *caps, size_t count);
-
-/* Sets bit n of map for each thread n the task has created and not reaped, from the table alone. */
-void		erx_fiasco_task_thread_map(uint32_t task, uint64_t map[ERX_FIASCO_TASK_THREAD_MAP_WORDS]);
-
-/* The slot in a task's own space that its threads name the gate by. */
-uint64_t	erx_fiasco_task_gate_slot(uint32_t task);
-
-/*
- * The record of a task's thread, through the window: the service alone reads and writes
- * it this way. NULL when the task has given up the table's page.
- */
-void		*erx_fiasco_task_record(uint32_t task, uint32_t index);
-
-/*
- * The task and index a thread handle names for the caller: its own thread's handle
- * (erx_fiasco_thread_handle), or an entry of its table naming the first thread of a
- * space it created, through an entry holding every right of needed. The lookup's
- * refusal; ERX_EINVAL for a task that is not live. Defined in service.c.
- */
-int	erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed, uint32_t *task, uint32_t *index)
+int	erx_fiasco_task_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_space_create_request_t *request,
+	    const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault,
+	    uint64_t *space) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_task_create_test_body(const erx_fiasco_caller_t *caller,
+	    const erx_fiasco_space_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+	    const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault, uint64_t *space) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_task_create_domain_body(const erx_fiasco_caller_t *caller,
+	    const erx_fiasco_domain_space_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+	    const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault, uint64_t *space) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space,
+	    const erx_fiasco_arg_memory_t *image, uint64_t entry, uint64_t *start) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_task_stop_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space, int64_t status)
 	    ERX_WARN_UNUSED_RESULT;
-
 /*
- * Deletes a created or started thread's kernel objects and frees its index's pair; the
- * thread never reaches user mode again. Defined in service.c.
+ * The root's join of a space it created: ERX_EBUSY with the slot of the task's ended
+ * semaphore in *ended while the space runs, for the stub to wait on; once it has stopped,
+ * its status, its deletion with every space below it, and the root's own close of the
+ * handle request names, whose object the deletion ended.
  */
-void	erx_fiasco_thread_delete(uint32_t task, uint32_t index);
-
-/*
- * A created space's first thread's record (docs/design-fiasco.md, "Thread creation"),
- * which its creator's handle names. The fill of a new one, for the task its argument
- * points at; the task a live one names; whether that thread has started; and the
- * release of its end, which deletes the thread if it never started, as no handle can
- * start it any more. A record ends at the latest with its task's row, so a value of it
- * never names the thread of a later task given the same row.
- */
-int	erx_fiasco_task_first_fill(uint32_t record, const void *task) ERX_WARN_UNUSED_RESULT;
-uint32_t	erx_fiasco_task_first_task(uint32_t record);
-bool	erx_fiasco_task_first_started(uint32_t record);
-void	erx_fiasco_task_first_release(uint32_t record);
-
-/* The archive that erx_image_map and erx_image_slice read, which outlives every call; NULL until named. */
-void		erx_fiasco_task_set_archive(const erx_pack_view_t *view);
-const erx_pack_view_t	*erx_fiasco_task_archive(void);
-
-/*
- * The bodies. caller is the calling task, as its index or as the dispatch's caller; each
- * result is the call table's. A create
- * with test_task is the launcher's test_space_create, and a domain create the domain library's
- * domain_space_create, both `caller root` on the wire, as task_join, mem_create_physical and
- * mem_create_contiguous are: the dispatch has refused any other task.
- */
-int	erx_fiasco_task_create_body(uint32_t caller, const erx_fiasco_space_create_request_t *request, bool test_task,
-	    uint64_t *space);
-int	erx_fiasco_task_create_domain_body(uint32_t caller, const erx_fiasco_domain_space_create_request_t *request,
-	    uint64_t *space);
-int	erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, uint64_t space,
-	    const erx_fiasco_arg_memory_t *image, uint64_t entry, uint64_t *start);
-int	erx_fiasco_task_stop_body(uint32_t caller, uint64_t space, int64_t status);
-/*
- * The root's join of a space it created: ERX_EBUSY with the task's index in *task while
- * the space runs, for the stub to wait on its ended semaphore; once it has stopped, its
- * status, its deletion with every space below it, and the handle's close.
- */
-int	erx_fiasco_task_join_body(uint32_t caller, uint64_t space, int64_t *status, uint64_t *ended);
-/*
- * The task a call naming space acts on: the caller's for ERX_CAP_SELF, else the live
- * task a space handle in the caller's table names; a handle's refusals as
- * erx_fiasco_object_find gives them, and ERX_EINVAL for a space that has stopped.
- */
-int	erx_fiasco_task_space_target(uint32_t caller, uint64_t space, uint32_t *task) ERX_WARN_UNUSED_RESULT;
-/*
- * A space record's end, from object.c: the last handle's close or its creator's
- * destroy or end releases the space, which stops with ERX_EXIT_RELEASED if it runs,
- * finishes its teardown in this call, and is deleted with every space below it. A
- * record whose space was deleted first is no-op.
- */
-void	erx_fiasco_task_space_release(uint32_t record);
-/*
- * One piece of the teardown of the stopping task that stopped first (docs/design-fiasco.md,
- * "Task exit"), its end once its memory is back, or nothing when no task is stopping. The
- * service's loop runs it between requests.
- */
-void	erx_fiasco_task_teardown_step(void);
-/* Whether any task is stopping, so the loop has a piece to run. */
-bool	erx_fiasco_task_teardown_pending(void);
+int	erx_fiasco_task_join_body(const erx_fiasco_caller_t *caller, const erx_fiasco_task_join_request_t *request,
+	    const erx_fiasco_arg_space_t *space, int64_t *status, uint64_t *ended) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_task_mem_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
 	    const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
 /*
@@ -267,12 +67,6 @@ int	erx_fiasco_task_mem_physical_body(const erx_fiasco_caller_t *caller,
 int	erx_fiasco_task_mem_contiguous_body(const erx_fiasco_caller_t *caller,
 	    const erx_fiasco_mem_contiguous_request_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
 int	erx_fiasco_task_vm_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_vm_map_request_t *request,
-	    const erx_fiasco_arg_memory_t *mem);
-
-/*
- * A task's fault: a fault record at its space's fault gate, its thread left blocked;
- * with no fault gate, its crash record, then its end. The root's own fault never comes here.
- */
-void	erx_fiasco_task_fault(uint32_t task, const erx_fault_t *fault);
+	    const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_memory_t *mem);
 
 #endif /* ERX_FIASCO_SERVICE_TASK_H */

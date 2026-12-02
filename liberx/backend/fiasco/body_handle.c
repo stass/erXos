@@ -58,9 +58,8 @@ erx_fiasco_body_cap_pass(const erx_fiasco_caller_t *caller,
     const erx_fiasco_arg_space_t *to, erx_fiasco_reply_t *reply)
 {
 	(void)from;
-	(void)to;
 	(void)reply;
-	return (erx_fiasco_cap_pass_body(caller, request));
+	return (erx_fiasco_cap_pass_body(caller, request, to));
 }
 
 int
@@ -68,9 +67,6 @@ erx_fiasco_body_object_info(const erx_fiasco_caller_t *caller,
     const erx_fiasco_object_info_request_t *request, const erx_fiasco_arg_space_t *object,
     erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
-	(void)object;
 	(void)reply;
-	return (erx_fiasco_object_info_body(task, request));
+	return (erx_fiasco_object_info_body(caller, request, object));
 }
