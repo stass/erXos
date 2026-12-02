@@ -218,8 +218,9 @@ enum bt_pair_reason u8
 
 # erXos's deadlines (docs/design-bluetooth.md, "The bring-up"): every command's answer,
 # and the patch's two waits, NetBSD's (usr.sbin/btattach/init_bcm43xx.c, lines 123-125
-# and 139), and the vendor command that starts the download, as the design cites it
-# (docs/design-bluetooth.md, "The hardware").
+# and 139), and the vendor commands of the download, as the design cites them
+# (docs/design-bluetooth.md, "The hardware"): the one that starts it, and the two a patch
+# file's records are.
 limit bt_command_timeout_ms u32 5000
 # The line's reset (docs/design-bluetooth.md, "A reset"): two power notifications, each
 # answered within the mailbox's 1 s, and the 300 ms and 500 ms off and on times.
@@ -227,6 +228,8 @@ limit bt_line_reset_timeout_ms u32 5000
 limit bt_patch_minidriver_ms u32 1000
 limit bt_patch_launch_ms u32 4000
 limit bt_patch_download_minidriver u16 0xfc2e
+limit bt_patch_write_ram u16 0xfc4c
+limit bt_patch_launch_ram u16 0xfc4e
 # A disconnect handed to the controller and not ended by a successful Disconnection
 # Complete within this deadline ends the controller process (docs/design-bluetooth.md,
 # "Commands and data credits"): it must stay above bt_command_timeout_ms plus the longest LE

@@ -21,6 +21,10 @@
 %%   * `garbage`: every command with a byte no H4 packet starts with;
 %%   * `broken`: every write to `data` answered `{error, eio}`, as a line whose driver has
 %%     failed, and logged as `write_refused`.
+%% A good controller answers Launch RAM (`0xFC4E`) and then writes the bytes the model is
+%% made with as `launch` (default none) in the same read, as a controller restarting into
+%% its patch puts on the line what no H4 packet is (docs/design-bluetooth.md, "The
+%% bring-up", step 4).
 %% The test adds bytes from it with inject/2. Every reset, refused reset, read and write is
 %% kept in order in a log the test reads with log/1.
 -module(erx_bt_line_model).
@@ -31,6 +35,7 @@
     delay :: non_neg_integer() | eio | etimedout,  % ctl's answer: after Delay ms, or that error
     credits :: pos_integer(),                  % LE Read Buffer Size's count
     answers :: good | silent | garbage | broken,  % the controller's mode
+    launch :: binary(),                        % what follows Launch RAM's answer
     rx = <<>> :: binary(),
     read = none :: none | {pid(), term()},     % the read waiting
     resetting = false :: boolean(),
@@ -38,10 +43,10 @@
 }).
 
 %% A model with options `ctl` (milliseconds, `eio` or `etimedout`, default 20), `credits` (default 2)
-%% and `answers` (default `good`).
+%% `answers` (default `good`) and `launch` (default none).
 start(Options) ->
     Model = #model{delay = maps:get(ctl, Options, 20), credits = maps:get(credits, Options, 2),
-                   answers = maps:get(answers, Options, good)},
+                   answers = maps:get(answers, Options, good), launch = maps:get(launch, Options, <<>>)},
     spawn(fun() -> loop(Model) end).
 
 %% The group's Open over the model: the file's I/O device, linked to the opener.
@@ -134,9 +139,12 @@ answer(<<1, 16#0406:16/little, 3, Handle:16/little, _Reason>>, Model) ->
 answer(<<1, Opcode:16/little, _Length, _Parameters/binary>>, #model{credits = Credits} = Model) ->
     Return = good(Opcode, Credits),
     deliver(Model#model{rx = <<(Model#model.rx)/binary, 4, 16#0E, (3 + byte_size(Return)), 1,
-                               Opcode:16/little, Return/binary>>});
+                               Opcode:16/little, Return/binary, (restart(Opcode, Model))/binary>>});
 answer(<<2, _/binary>>, Model) ->
     Model.
+
+restart(16#FC4E, #model{launch = Launch}) -> Launch;
+restart(_Opcode, _Model) -> <<>>.
 
 good(16#1001, _) -> <<0, 9, 0, 0, 9, 15:16/little, 0, 0>>;
 good(16#1002, _) -> <<0, 0:512>>;

@@ -100,6 +100,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `bt_state` facet; the release store over the vault's `{state, "bt"}` facet needs the name it awaits.
 
 
+* [Medium] bluetooth, a Launch RAM the controller refuses goes unnoticed (`erx_bt_hci_core` `patch/1`,
+  "The launch"): the launch awaits no answer, so a controller that stays on its ROM reaches `ready` with
+  `/proc/bt` naming the row's patch. On the Pi 4 the patch changes Read Local Version (company 15 to
+  305, HCI version 7 to 9), so identify after the patch could stop when it reads what the first one
+  read; whether every patch changes the version is unknown, so a stop there could refuse a good patch.
+* [Low] bluetooth, the end of the launch window (`erx_bt_hci_core`, "The launch"): bytes the reader read
+  just before `bt_patch_launch_ms` passed but delivered after the wake-up are split as H4; a stray octet
+  then stops the bring-up, and the group's paced restart downloads the patch again (about 8 s).
+
 ## Security residuals
 
 * [Medium] bluetooth, a link's events reach every app's handler (`erlang/apps/erx_bt/src/erx_gatt_registry.erl`,

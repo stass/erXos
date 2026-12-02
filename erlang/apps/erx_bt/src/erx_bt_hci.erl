@@ -26,7 +26,10 @@ stop no restart can change.
   what the last split left, split
   with `erx_h4:split/1`, decoded with `erx_hci` and stepped packet by packet, and then
   acknowledged. A split error stops the process, which counts it first among the
-  domain's framing errors (erx_bt_counters).
+  domain's framing errors (erx_bt_counters). While the controller restarts into its patch
+  (erx_bt_hci_core, "The launch") the bytes, and what the last split left, are dropped
+  and only counted, and the count is logged once the restart's time has passed, when no
+  part of a packet from before it is kept.
 - **Links.** `link_up` starts a temporary `erx_bt_link` under `erx_bt_link_sup` with a fresh
   `Conn`, monitors it and maps the link's full name to it; `to_link` goes as `{hci, Event}`, the
   role the link knows the controller process by, to the process a
@@ -104,7 +107,7 @@ handle_info({erx_bt_line_tx, Answer}, State) when Answer =:= written; Answer =:=
 handle_info({erx_bt_line_tx, {line_refused, _Reason} = Refused}, State) ->
     step_noreply(Refused, State);
 handle_info({erx_bt_line_rx, Bytes}, #hci{core = Core} = State) ->
-    received(erx_bt_hci_core:verdict(Core), Bytes, State);
+    received(erx_bt_hci_core:reading(Core), Bytes, State);
 handle_info({erx_bt_link, Name, Request}, State) ->
     step_noreply({request, Name, Request}, State);
 %% The registry's word that the advertised services changed (docs/design-bluetooth.md,
@@ -125,9 +128,10 @@ handle_info({timeout, Timer, wake}, #hci{timer = {Timer, _Deadline}} = State) ->
 handle_info(_Message, State) ->
     {noreply, State}.
 
-%% The reader's bytes, split, stepped packet by packet and acknowledged; after a final
-%% verdict dropped without an acknowledgement, so the reader reads no more.
-received(none, Bytes, #hci{rest = Rest} = State) ->
+%% The reader's bytes, split, stepped packet by packet and acknowledged; while the
+%% controller restarts, dropped with the rest and acknowledged; after a final verdict
+%% dropped without an acknowledgement, so the reader reads no more.
+received(h4, Bytes, #hci{rest = Rest} = State) ->
     case erx_h4:split(<<Rest/binary, Bytes/binary>>) of
         {error, Reason} ->
             erx_bt_counters:add(framing_errors),
@@ -141,7 +145,10 @@ received(none, Bytes, #hci{rest = Rest} = State) ->
                     {stop, Reason, State}
             end
     end;
-received(_Verdict, _Bytes, State) ->
+received(dropped, Bytes, State) ->
+    erx_bt_line_rx ! {read, self()},
+    step_noreply({dropped, byte_size(Bytes)}, State#hci{rest = <<>>});
+received(none, _Bytes, State) ->
     {noreply, State}.
 
 handle_call(facts, _From, #hci{core = Core, ready = Ready} = State) ->
@@ -206,6 +213,9 @@ perform(line_reset, State) ->
 perform({write, Bytes}, State) ->
     erx_bt_line_tx ! {write, self(), Bytes},
     State;
+perform({launched, Dropped}, State) ->
+    logger:notice("bluetooth: the controller restarted into its patch; ~b octets it wrote meanwhile dropped", [Dropped]),
+    State#hci{rest = <<>>};
 perform({count, Counter}, State) ->
     erx_bt_counters:add(Counter),
     State;

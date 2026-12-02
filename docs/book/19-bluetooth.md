@@ -351,8 +351,12 @@ an early or repeated wake-up changes nothing.
 Hosts that drive this chip first load a patch into its RAM: a vendor
 file of HCI commands, `BCM4345C0.hcd` for the Pi 4, replayed one
 record at a time. `erx_bt_patch` reads the file whole first and
-accepts it only if it consists entirely of complete Write RAM and
-Launch RAM records, so a damaged file sends nothing. A controller
+accepts it only if it consists entirely of complete Write RAM
+records ended by one Launch RAM record, so a damaged file sends nothing. Each Write RAM
+waits for its answer; the Launch RAM does not, because the chip then
+restarts into the patch and what its line carries for the next
+seconds is not HCI: the controller process drops it, and the
+reset that follows starts the line afresh. A controller
 that reports another manufacturer than the manifest names, in two
 answers that agree, stops the bring-up with a final verdict, which no restart retries, so no vendor
 command reaches a chip it was not written for. The reader and these checks are **Built**, with host

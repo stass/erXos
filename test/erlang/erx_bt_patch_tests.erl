@@ -3,7 +3,8 @@
 
 %% The patch reader's cases (docs/design-bluetooth.md, "Host tests of the cores",
 %% erx_bt_patch): the records of a synthetic patch come back in file order, and a file
-%% with a truncated last record or a foreign opcode is refused whole.
+%% with a truncated last record, a foreign opcode, or a Launch RAM that is missing or not
+%% the last record is refused whole.
 -module(erx_bt_patch_tests).
 
 -include_lib("eunit/include/eunit.hrl").
@@ -36,6 +37,15 @@ record_longer_than_the_bytes_left_is_refused_test() ->
 foreign_opcode_is_refused_whole_test() ->
     Foreign = file([hd(synthetic()), {16#FC2E, <<>>}, lists:last(synthetic())]),
     ?assertEqual({error, {foreign_opcode, 10, 16#FC2E}}, erx_bt_patch:parse(Foreign)).
+
+a_patch_without_a_launch_is_refused_test() ->
+    ?assertEqual({error, no_launch}, erx_bt_patch:parse(file(lists:droplast(synthetic())))).
+
+a_launch_before_the_last_record_is_refused_test() ->
+    Early = file([hd(synthetic()), lists:last(synthetic()), hd(synthetic())]),
+    ?assertEqual({error, {launch_not_last, 10}}, erx_bt_patch:parse(Early)),
+    Twice = file(synthetic() ++ [lists:last(synthetic())]),
+    ?assertMatch({error, {launch_not_last, _}}, erx_bt_patch:parse(Twice)).
 
 empty_file_is_refused_test() ->
     ?assertEqual({error, empty}, erx_bt_patch:parse(<<>>)).

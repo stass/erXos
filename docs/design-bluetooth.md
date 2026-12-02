@@ -242,6 +242,7 @@ fetch, so two fetches of it differ in 29 octets and their SHA-256s with them.
 | NetBSD | trunk `5cebe14c1559` | `usr.sbin/btattach/init_bcm43xx.c` | `2c25439d61fbfd410f9cd8216152a7f8bc4dd9f7dbb974b58dc351d4d9f46f53` |
 | | | `usr.sbin/btattach/btattach.c` | `58c3d467335cfb0e2791ef185ca232326f9289e570df887c1387c77df3e92b74` |
 | Zephyr | main `7cd4b562b30a` | `drivers/bluetooth/hci/hci_uart_infineon.c` | `07aa15b3b1db206875ab3df72c739174d83e328ed9b59fc65cacd16917b8a288` |
+| | | `drivers/bluetooth/hci/h4.c` | `71173fcd7895d88992f51cd45e71c9cade0f7c990842bdecb25e120cd5a0de15` |
 | | | `subsys/bluetooth/controller/ll_sw/ull_conn.c` | `d1924c47dc5ce20aba6625c31c226874f75b055d953313febe6f6c39e6feb620` |
 | | | `subsys/bluetooth/controller/ll_sw/ull_llcp.c` | `ecae74df5b3c4baa1e3e8d396a1a768dba3784d952b462b5b9de02bf233a9fa1` |
 | Zephyr | `v4.2.0` | `drivers/bluetooth/hci/Kconfig.infineon` | `faaf674fd582dc4925cf873200b1f01bb6e24bac6c18511ac67e16d1e1310f90` |
@@ -1467,9 +1468,13 @@ status as its reason.
    kind of reset, no word of `ctl` and no state of the line exists for
    it. The step sends Download Minidriver, `0xFC2E`, with no
    parameters, and waits `bt_patch_minidriver_ms`; replays the patch's
-   records in file order, each a command whose Command Complete it
-   awaits, the last of them Launch RAM, `0xFC4E`; waits
-   `bt_patch_launch_ms`; and then runs two steps of its own:
+   records in file order, each Write RAM a command whose Command
+   Complete it awaits; sends Launch RAM, `0xFC4E`, the last, as a
+   command the controller allows, and awaits no answer: for
+   `bt_patch_launch_ms` from then the controller restarts into the
+   patch, and the controller process drops what the line carries,
+   with any part of a packet it held, and counts it for one log
+   record (**the launch**); and then runs two steps of its own:
    **`HCI_Reset` after the patch** and **identify after the patch**, the
    commands of steps 2 and 3 again, so `/proc/bt` shows the patched
    version, after which it goes to step 5. The patched states are
@@ -1477,8 +1482,10 @@ status as its reason.
    and is a line of states, not a loop. The patch is read whole, by
    `erx_bt_patch:records/1`, before its first record is sent: it
    accepts a file made only of complete records of the opcodes `0xFC4C`
-   and `0xFC4E`, which Zephyr's loader also requires, and refuses any
-   other, so a damaged file sends nothing rather than half a patch. The
+   and `0xFC4E`, which Zephyr's loader also requires, with one Launch
+   RAM and that one last, since the launch is the step's one restart
+   of the controller, and refuses any other, so a damaged file sends
+   nothing rather than half a patch. The
    controller's name, which NetBSD uses to choose the file
    (`init_bcm43xx.c:110-114`), is text the controller writes and
    chooses nothing here.
@@ -1510,6 +1517,23 @@ status as its reason.
    the download mode, which no run has read (run 4's launches decided
    nothing); that change comes back to this design before step 4 runs
    on the board.
+
+   **Why the launch awaits no answer.** The Pi 4's controller answers
+   Launch RAM and then, as it restarts, writes what is not H4. A
+   bring-up that reads the line as H4 stops with a framing error at
+   the end of every download, and one that drops the launch's
+   `bt_patch_launch_ms` counts 8 octets, the answer's 7 and one more,
+   and reaches ready on the patched controller (board record
+   `pi4/ble-b6-2026-12-02`, `patch/` and `patch-fixed/`, in the history
+   repository at commit `280c457`). An answer and a stray octet in one read are refused
+   whole by a strict reader, so awaiting the answer first would not
+   help. NetBSD's reader stops at such an octet (`btattach.c:477-478`)
+   and Zephyr's skips it (`h4.c:129-131`); erXos's reader stays strict,
+   and the launch is the one time the core expects a line that is not
+   H4, which the patched `HCI_Reset` then starts afresh. The answer
+   decides nothing the next two steps do not: identify after the patch
+   reads Read Local Version again, which on the Pi 4 changes from the
+   ROM's company `0x000f` and HCI version 7 to `0x0131` and 9.
 
    **The waits.** NetBSD waits 1 s after the minidriver and 4 s after
    the launch (`init_bcm43xx.c:125`, `:139`); Zephyr waits none and
@@ -4229,7 +4253,7 @@ and stops in the reverse order, the controller process first.
 | a power notification answered other than `ERX_OK` or `ERX_ETIMEDOUT` | `reset`'s answer, `eio` | the bring-up; the line, left broken with no driver, the holding one ended | the group's restart, once per `bt_controller_hold_ms` |
 | a power notification that times out | `reset`'s answer, `etimedout` | the bring-up; the line, left broken with no driver, the holding one ended | none: every later notification of the boot answers `ERX_ETIMEDOUT` at once, the VL805's included, so the core's final verdict `{line_reset_refused, etimedout}` ends the ladder; the group is not restarted, and `/proc/bt` and one log record show the verdict |
 | a configuration write the store does not keep | the store, `unknown` or a `put` not `ok` | nothing: Unlikely Error, the configuration unchanged | the phone writes again |
-| the row's patch file missing, or not made only of complete Write RAM and Launch RAM records | `erx_bt_patch:records/1`, as the controller process starts, before the line is touched | nothing: the core's final verdict `{patch_refused, File, Reason}` at its start | none: the image is wrong; the line is never touched, the group is not restarted, and `/proc/bt` and one log record name the file and the reason |
+| the row's patch file missing, or not made only of complete Write RAM records ended by one Launch RAM | `erx_bt_patch:records/1`, as the controller process starts, before the line is touched | nothing: the core's final verdict `{patch_refused, File, Reason}` at its start | none: the image is wrong; the line is never touched, the group is not restarted, and `/proc/bt` and one log record name the file and the reason |
 | a controller reporting another manufacturer than the row's `patch_manufacturer` | the first identify's Read Local Version, asked again and answered alike | the bring-up, the core's final verdict `{patch_for_other_controller, Company}`, before any vendor command; a second answer that differs stops with `version_disagrees` and the group's restart retries | none: the manifest names a patch for another controller; the group is not restarted, and `/proc/bt` and one log record show the manufacturer |
 | a patch command answered with a status other than success, or not within the command deadline | the controller process, as any bring-up step | the controller group, with the record's number as the step | the group restarts; its `reset` power-cycles the controller, so no part of a half-loaded patch survives in its RAM |
 

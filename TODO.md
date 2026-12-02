@@ -86,7 +86,7 @@ goes to the document of the subsystem its component pointer names.
 * [USB](docs/todo-usb.md#bugs-by-subsystem): the USB stack and its class drivers.
   42 items (16 Medium, 26 Low).
 * [Bluetooth](docs/todo-bluetooth.md#bugs-by-subsystem): the Bluetooth host and controller, GATT and the security manager.
-  19 items (6 Medium, 13 Low).
+  21 items (7 Medium, 14 Low).
 * [Drivers and platforms](docs/todo-drivers.md#bugs-by-subsystem): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the CPU's clock, the platforms and boards.
   74 items (1 High, 38 Medium, 35 Low).
 * [Shell and programs](docs/todo-shell.md#bugs-by-subsystem): the command shell (rc), programs, the console line and the terminal.

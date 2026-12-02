@@ -25,6 +25,7 @@
 %%                                                              2: a_refused_line_reset_restarts_the_group_t..   every refusal taken as final
 %%                                  versions that disagree      1: a_disagreeing_second_version_stops_test       the second answer not compared
 %%                                  another manufacturer        1: a_patch_for_another_controller_is_a_fina..    the verdict restarted
+%%   the launch window              bytes after Launch RAM      2: a_controller_restarting_into_its_patch_re..   the restart read as H4
 %%   QEMU: line_silent              the relay stops forwarding  3: the bluetooth suite's cell, to write          the idle probe removed
 -module(erx_bt_group_tests).
 
@@ -255,6 +256,54 @@ a_refused_patch_file_is_a_final_verdict_test_() ->
             end
         end)
     end}.
+
+%% A controller restarting into its patch (docs/design-bluetooth.md, "The bring-up", step
+%% 4): Launch RAM's answer comes with a byte no H4 packet starts with, in the same read,
+%% as the Pi 4's controller puts on the line what is no H4 while it restarts. The
+%% bring-up reaches ready at its first start, with the patched HCI_Reset straight after
+%% the launch.
+a_controller_restarting_into_its_patch_reaches_ready_test_() ->
+    Launch = <<1, 16#FC4E:16/little, 4, 16#FFFFFFFF:32>>,
+    Patch = <<16#FC4C:16/little, 5, 0:32, 7, 16#FC4E:16/little, 4, 16#FFFFFFFF:32>>,
+    {timeout, 60, fun() ->
+        with_patch(Patch, fun() ->
+            with_store(fun() ->
+                Model = erx_bt_line_model:start(#{launch => <<0>>}),
+                {ok, Group} = erx_bt_host_sup:start_link(erx_bt_line_model:open(Model)),
+                unlink(Group),
+                try
+                    await_within(?ERX_BT_PATCH_MINIDRIVER_MS + ?ERX_BT_PATCH_LAUNCH_MS + ?WAIT_MS, fun is_ready/0),
+                    ?assertEqual(1, resets(Model)),
+                    Writes = [W || {write, W} <- erx_bt_line_model:log(Model)],
+                    ?assertMatch([Launch, <<1, 16#0C03:16/little, 0>> | _],
+                                 lists:dropwhile(fun(W) -> W =/= Launch end, Writes))
+                after
+                    end_group(Group),
+                    erx_bt_line_model:stop(Model)
+                end
+            end)
+        end)
+    end}.
+
+%% Runs Case with the row naming a patch file of Bytes for the model's manufacturer, 15,
+%% in the priv directory of an empty erx_bt application directory put first on the code
+%% path, since the host build has none.
+with_patch(Bytes, Case) ->
+    Dir = filename:join([os:getenv("TMPDIR", "/tmp"), "erx_bt_group_tests", "erx_bt"]),
+    Ebin = filename:join(Dir, "ebin"),
+    ok = filelib:ensure_path(Ebin),
+    ok = filelib:ensure_path(filename:join(Dir, "priv")),
+    ok = file:write_file(filename:join([Dir, "priv", "patch.hcd"]), Bytes),
+    true = code:add_patha(Ebin),
+    ok = application:set_env(erx_bt, patch, "patch.hcd"),
+    ok = application:set_env(erx_bt, patch_manufacturer, 15),
+    try
+        Case()
+    after
+        application:unset_env(erx_bt, patch),
+        application:unset_env(erx_bt, patch_manufacturer),
+        code:del_path(Ebin)
+    end.
 
 %% A controller that dies while the group is ready and only advertising
 %% (docs/design-recovery.md, the Bluetooth table): once nothing has been outstanding for

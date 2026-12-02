@@ -66,6 +66,11 @@ class ErxBtGroupTest < Minitest::Test
              anchor: 'case erx_smp_crypto:static_random(Address) of',
              replacement: 'case erx_smp_crypto:static_random(<<2#11:2, 1:46>>) of',
              catching_case: 'static_addresses_test'),
+    Seed.new(fault: "the controller's restart into its patch read as H4, so its first byte that starts no packet stops the bring-up",
+             module_path: CORE,
+             anchor: "reading(#core{slot = {launch, _Deadline, _Dropped}}) -> dropped;\n",
+             replacement: '',
+             catching_case: 'a_controller_restarting_into_its_patch_reaches_ready_test_'),
     # docs/design-recovery.md, "A driver lives at least its hold": the Bluetooth table's
     # controller row, its rung the group's restart, held.
     Seed.new(fault: "the writer's hold removed, so a line that fails at once spends the group's intensity",

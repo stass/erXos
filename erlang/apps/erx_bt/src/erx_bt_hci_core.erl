@@ -20,11 +20,20 @@ process lives on with the line still and the group is never restarted for it.
 
 **The bring-up** is a line of steps fixed by `new/1`: reset the line, `HCI_Reset`,
 identify, the patch where the configuration names one (its own reset and identify after
-it), the buffers, the configuration, then `ready`. The line's reset stops unless the
+it, see **The launch**), the buffers, the configuration, then `ready`. The line's reset stops unless the
 line is ready within `bt_line_reset_timeout_ms`. Each command step waits for its
 Command Complete with status success; any other answer, or none within
 `bt_command_timeout_ms`, stops with the step and the status. The patched steps are
 distinct from the first ones, so the bring-up patches at most once.
+
+**The launch**: a patch's Launch RAM record is written as a command, once the controller
+allows one, but no answer is awaited: the controller restarts into the patch, and what
+its line carries from then until `bt_patch_launch_ms` has passed is not H4. While the
+slot is `launch`, `reading/1` tells the process to drop what it reads, with whatever
+the last split left, and to step `{dropped, Octets}`, which only counts them; at the
+deadline the action `{launched, Dropped}` gives the count for the log, the controller
+allows one command, as after any reset (Part E, 4.4), and the patched `HCI_Reset`
+starts the line afresh.
 
 **The slot** holds the one thing a deadline guards, with that deadline, so a bring-up
 wait and a command are never both active and leaving a state drops its deadline:
@@ -42,6 +51,9 @@ wait and a command are never both active and leaving a state drops its deadline:
 - `{line_reset, Deadline}`: the line is being reset, until `line_ready`; the process
   does not wait on the reset, so its deadline can pass while the line service holds it;
 - `{wait, Deadline}`: a bring-up wait, which ends when its deadline passes;
+- `{launch, Deadline, Dropped}`: Launch RAM has been handed to the writer and the
+  controller restarts into its patch until the deadline; `Dropped` counts the octets
+  read meanwhile;
 - `{due, Deadline}`: a command is due and waits for the writer and for the controller's
   `Num_HCI_Command_Packets` to be at least one (Part E, 4.4), or was due and the line
   has been unable to take a command since;
@@ -139,13 +151,13 @@ a field of the state it guards, the slot or a taken disconnect, and `next_deadli
 answers the earliest of them. The process reads the clock, keeps one
 wake-up timer at that deadline and steps `expired` when it fires; `expired` runs a
 deadline at or before the time given and changes nothing otherwise, so a late, early or
-repeated wake-up costs one look. Inputs and actions are terms. The patch arrives as records already read whole by `erx_bt_patch` (a later
-slice): this core sends what it is given.
+repeated wake-up costs one look. Inputs and actions are terms. The patch arrives as records already read whole by
+`erx_bt_patch`: this core sends what it is given.
 """.
 
 -include("generated/erx_abi.hrl").
 
--export([new/1, verdict/1, step/3, next_deadline/1, facts/1]).
+-export([new/1, verdict/1, reading/1, step/3, next_deadline/1, facts/1]).
 -export_type([time/0]).
 -export_type([config/0, input/0, action/0, core/0, link/0, request/0]).
 
@@ -156,17 +168,18 @@ slice): this core sends what it is given.
                     patch := none | #{manufacturer := 0..16#FFFF, records := [{0..16#FFFF, binary()}]}
                            | {refused, file:filename_all(), term()}}.
 -type time() :: integer().                    % milliseconds, the process's monotonic clock
--type input() :: start | line_ready | {line_refused, term()} | written | expired
+-type input() :: start | line_ready | {line_refused, term()} | written | expired | {dropped, pos_integer()}
                | {event, erx_hci:event()}
                | {acl, handle(), 0..3, 0..3, binary()}
                | {request, link(), request()}
                | {advertising_data, binary()}.
 -type request() :: {send, 0..3, binary()} | {disconnect, byte()} | {ltk_reply, erx_hci:key() | none} | taken.
--type action() :: line_reset | {count, dropped_events} | {write, binary()} | {ready, map()} | {link_up, link(), map()} | {link_down, link()}
+-type action() :: line_reset | {count, dropped_events} | {write, binary()} | {launched, non_neg_integer()}
+                 | {ready, map()} | {link_up, link(), map()} | {link_down, link()}
                  | {to_link, link(), term()} | {stop, term()} | {unusable, term()}.
 
-%% A bring-up step: reset the line, send a command under a label, or wait.
--type step() :: line_reset | {command, term(), erx_hci:command()} | {wait, pos_integer()}
+%% A bring-up step: reset the line, send a command under a label, launch a patch, or wait.
+-type step() :: line_reset | {command, term(), erx_hci:command()} | {launch, erx_hci:command()} | {wait, pos_integer()}
               | {refused, file:filename_all(), term()}.
 
 %% A live handle's link: the serial of the connection that gave it the handle, its packets
@@ -183,7 +196,8 @@ slice): this core sends what it is given.
     manufacturer :: none | 0..16#FFFF,
     plan :: [step()],                          % the bring-up steps left; [] once ready
     stage = bringup :: bringup | ready | {unusable, term()},
-    slot = idle :: idle | {quiet, time()} | {line_reset, time()} | {wait, time()} | {due, time()}  % moduledoc
+    slot = idle :: idle | {quiet, time()} | {line_reset, time()} | {wait, time()} | {launch, time(), non_neg_integer()}
+                 | {due, time()}  % moduledoc
                  | {sent, Label :: term(), erx_hci:command(), Opcode :: 0..16#FFFF, time()},
     probe = false :: boolean(),                % the idle probe asked and not yet taken
     allowed = 1 :: byte(),                     % Num_HCI_Command_Packets
@@ -227,14 +241,16 @@ plan(#{address := Address, advertising_data := AdvertisingData, scan_response_da
 identify(Run) ->
     [{command, {Run, Name}, Name} || Name <- [read_local_version, read_local_commands, le_read_features, read_bd_addr]].
 
-%% The patch (design step 4): the download command and its wait, each record, the launch
-%% wait, then HCI_Reset and identify again.
+%% The patch (design step 4): the download command and its wait, each record, a Launch RAM
+%% as the launch, then HCI_Reset and identify again.
 patch(none) -> [];
 patch(#{records := Records}) ->
     [{command, minidriver, {vendor, ?ERX_BT_PATCH_DOWNLOAD_MINIDRIVER, <<>>}}, {wait, ?ERX_BT_PATCH_MINIDRIVER_MS}] ++
-        [{command, {patch_record, N}, {vendor, Opcode, Parameters}}
-         || {N, {Opcode, Parameters}} <- lists:enumerate(Records)] ++
-        [{wait, ?ERX_BT_PATCH_LAUNCH_MS}, {command, patched_reset, reset} | identify(patched)].
+        [patch_step(N, Record) || {N, Record} <- lists:enumerate(Records)] ++
+        [{command, patched_reset, reset} | identify(patched)].
+
+patch_step(_N, {?ERX_BT_PATCH_LAUNCH_RAM, Parameters}) -> {launch, {vendor, ?ERX_BT_PATCH_LAUNCH_RAM, Parameters}};
+patch_step(N, {Opcode, Parameters}) -> {command, {patch_record, N}, {vendor, Opcode, Parameters}}.
 
 mask(Members) -> lists:foldl(fun({_Event, Bit}, Mask) -> Mask bor (1 bsl Bit) end, 0, Members).
 
@@ -253,6 +269,17 @@ facts(#core{facts = Facts, limit = Limit, links = Links, advertising = Advertisi
 -spec verdict(core()) -> term().
 verdict(#core{stage = {unusable, Why}}) -> Why;
 verdict(#core{}) -> none.
+
+-doc """
+What the process does with the bytes it reads: `h4` splits them into packets and steps
+each; `dropped` drops them, with what the last split left, and steps `{dropped, Octets}`,
+while the controller restarts into its patch; `none` drops them and reads no more, once
+the core holds a final verdict.
+""".
+-spec reading(core()) -> h4 | dropped | none.
+reading(#core{stage = {unusable, _Why}}) -> none;
+reading(#core{slot = {launch, _Deadline, _Dropped}}) -> dropped;
+reading(#core{}) -> h4.
 
 -doc """
 One input at the time `Now`: the next state and the actions to perform, in order. A stop
@@ -297,6 +324,7 @@ slot_deadline({quiet, ProbeAt}, []) -> [ProbeAt];
 slot_deadline({quiet, _ProbeAt}, _Taken) -> [];
 slot_deadline({line_reset, Deadline}, _Taken) -> [Deadline];
 slot_deadline({wait, Deadline}, _Taken) -> [Deadline];
+slot_deadline({launch, Deadline, _Dropped}, _Taken) -> [Deadline];
 slot_deadline({due, Deadline}, _Taken) -> [Deadline];
 slot_deadline({sent, _Label, _Command, _Opcode, Deadline}, _Taken) -> [Deadline].
 
@@ -333,6 +361,8 @@ expired(slot, _Now, #core{slot = {line_reset, _}}) ->
     stop(line_reset_timeout);
 expired(slot, _Now, #core{slot = {wait, _}} = Core) ->
     {[], Core#core{slot = idle}};
+expired(slot, _Now, #core{slot = {launch, _, Dropped}} = Core) ->
+    {[{launched, Dropped}], Core#core{slot = idle, allowed = 1}};
 %% Nothing outstanding for the probe interval: the probe falls due (command/2).
 expired(slot, _Now, #core{slot = {quiet, _}} = Core) ->
     {[], Core#core{probe = true}};
@@ -349,6 +379,8 @@ expired(slot, _Now, #core{slot = {sent, Label, _, _, _}}) ->
 %% The inputs that do not read the time, and start or line_ready out of their state.
 untimed(written, #core{writer = busy} = Core) ->
     {[], Core#core{writer = idle}};
+untimed({dropped, Octets}, #core{slot = {launch, Deadline, Dropped}} = Core) when is_integer(Octets), Octets > 0 ->
+    {[], Core#core{slot = {launch, Deadline, Dropped + Octets}}};
 untimed({event, Event}, Core) ->
     event(Event, Core);
 untimed({acl, Handle, Boundary, _Broadcast, Data}, Core) ->
@@ -640,6 +672,8 @@ next_step(_Now, Core) ->
 %% else advertising while connections are below the limit, else the idle probe.
 due(_Now, #core{stage = bringup, plan = [{command, Label, Command} | Plan]} = Core) ->
     {Label, Command, Core#core{plan = Plan}};
+due(_Now, #core{stage = bringup, plan = [{launch, Command} | Plan]} = Core) ->
+    {launch, Command, Core#core{plan = Plan}};
 due(Now, #core{stage = ready, disconnects = Disconnects} = Core) ->
     case [Asked || {_Handle, {asked, _Reason}} = Asked <- Disconnects] of
         [{Handle, {asked, Reason}} | _] ->
@@ -709,13 +743,17 @@ line_takes_command(#core{writer = Writer, allowed = Allowed}) -> Writer =:= idle
 
 %% The writer, when the line takes a command, takes the due one, which is decided and
 %% sent at that moment and keeps the deadline it fell due with, else the next packet. The
-%% slot is due here only with a command due: command/2 has just emptied it otherwise.
+%% slot is due here only with a command due: command/2 has just emptied it otherwise. A
+%% launch awaits no answer: the controller restarts until the launch's own deadline.
 feed(Now, #core{writer = idle, slot = {due, Deadline}, allowed = Allowed} = Core) when Allowed > 0 ->
     {Label, Command, Taken} = due(Now, Core),
     {Opcode, Parameters} = erx_hci:command(Command),
     {[{write, erx_h4:command(Opcode, Parameters)}],
-     Taken#core{writer = busy, slot = {sent, Label, Command, Opcode, Deadline}, allowed = Allowed - 1}};
+     Taken#core{writer = busy, slot = sent(Label, Command, Opcode, Deadline, Now), allowed = Allowed - 1}};
 feed(_Now, #core{writer = idle, out = [{_Handle, Packet} | Out]} = Core) ->
     {[{write, Packet}], Core#core{writer = busy, out = Out}};
 feed(_Now, Core) ->
     {[], Core}.
+
+sent(launch, _Command, _Opcode, _Deadline, Now) -> {launch, Now + ?ERX_BT_PATCH_LAUNCH_MS, 0};
+sent(Label, Command, Opcode, Deadline, _Now) -> {sent, Label, Command, Opcode, Deadline}.

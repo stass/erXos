@@ -210,6 +210,30 @@ asked_again() ->
     {Written, [{write, <<1, 16#01, 16#10, 0>>}]} = step(written, First),
     {Again, Written}.
 
+%% Launch RAM is written once the record before it is answered and awaits no answer: until
+%% bt_patch_launch_ms has passed the process drops what it reads, which the core only
+%% counts, and then the patched HCI_Reset is written, the controller allowing it as after
+%% any reset, and the line is read as H4 again.
+a_launch_awaits_no_answer_and_its_restart_is_dropped_test() ->
+    Records = [{16#FC4C, <<1>>}, {16#FC4E, <<255, 255, 255, 255>>}],
+    Patched = erx_bt_hci_core:new((?READY_CONFIG(1))#{patch => #{manufacturer => 15, records => Records}}),
+    {_, Minidriver} = to_command(16#FC2E, Patched),
+    {MinidriverWritten, []} = step(written, Minidriver),
+    {Waiting, []} = answer(MinidriverWritten, complete(16#FC2E, <<0>>)),
+    Now = erx_bt_hci_core:next_deadline(Waiting),
+    {Record, [{write, <<1, 16#FC4C:16/little, 1, 1>>}]} = erx_bt_hci_core:step(expired, Now, Waiting),
+    {RecordWritten, []} = erx_bt_hci_core:step(written, Now, Record),
+    {Launching, [{write, <<1, 16#FC4E:16/little, 4, 255, 255, 255, 255>>}]} =
+        erx_bt_hci_core:step({event, complete(16#FC4C, <<0>>)}, Now, RecordWritten),
+    ?assertEqual(dropped, erx_bt_hci_core:reading(Launching)),
+    {Restarting, []} = erx_bt_hci_core:step(written, Now, Launching),
+    {Counted, []} = erx_bt_hci_core:step({dropped, 3}, Now, Restarting),
+    Restarted = Now + ?ERX_BT_PATCH_LAUNCH_MS,
+    ?assertEqual(Restarted, erx_bt_hci_core:next_deadline(Counted)),
+    ?assertEqual({Counted, []}, erx_bt_hci_core:step(expired, Restarted - 1, Counted)),
+    {Reset, [{launched, 3}, {write, <<1, 16#03, 16#0C, 0>>}]} = erx_bt_hci_core:step(expired, Restarted, Counted),
+    ?assertEqual(h4, erx_bt_hci_core:reading(Reset)).
+
 a_timed_out_line_reset_is_a_final_verdict_test() ->
     {Resetting, [line_reset]} = step(start, new(1)),
     {Unusable, [{unusable, {line_reset_refused, etimedout}}]} = step({line_refused, etimedout}, Resetting),
@@ -781,10 +805,11 @@ a_malformed_reply_stops_without_its_key_test() ->
 %% disconnect was asked for since they connected and whether it was written, each live link's identity from its
 %% link_up, the identities of the links gone, and the connections made. The clock starts
 %% at 0 and moves only to the core's deadline, when it passes; only a bring-up wait's
-%% passing and the idle probe's falling due leave the core running, and a path lets the
+%% or the launch's passing and the idle probe's falling due leave the core running, and a path lets the
 %% probe fall due once, with no link live, and makes no connection after it and ends at
 %% its answer, a deadline passing afterwards only to stop the core, so the
-%% clock takes at most two values more than the waits (four, with the patch's two), and
+%% clock takes at most two values more than the waits (four, with the patch's wait and
+%% its launch), and
 %% every deadline is one of those values plus a timeout. A link's identity is new with every connection, so a path makes at most
 %% ?EXPLORE_CONNECTIONS connections on a handle not live, enough for a handle to be given
 %% a new peer while the other handle is live, and the states are finite. From start, at
@@ -811,7 +836,7 @@ a_malformed_reply_stops_without_its_key_test() ->
 %% it.
 -record(world, {core, line = none, writer = idle, command = none, now = 0, asked = #{}, patches = 0,
                 ready = false, names = #{}, gone = [], connections = 0, replied = #{}, replies = false,
-                probed = false}).
+                probed = false, dropped = false}).
 
 %% The connections on a handle not live that one path makes.
 -define(EXPLORE_CONNECTIONS, 3).
@@ -931,9 +956,24 @@ count_reused(#world{names = Ids, gone = Gone}, #{reused := N} = Stats) ->
 %% none of which the core reads beyond passing it on or ignoring it.
 %% Once the probe has fallen due the walk makes no connection: the probe meets links only
 %% through the command slot, which the walk explores with every other command.
-inputs(#world{probed = true} = World) ->
+%% While the controller restarts into its patch the process steps no packet: the line,
+%% the clock and one read the process drops are all that can happen, and the key need
+%% not hold `dropped`, which the core's own count follows. Left out: packets of the read
+%% that held the last Write RAM's answer, after it; that read is the only one split once
+%% the launch is due, and a_launch_awaits_no_answer_and_its_restart_is_dropped_test
+%% covers the launch's own steps.
+inputs(#world{core = Core, writer = Writer, dropped = Dropped} = World) ->
+    case erx_bt_hci_core:reading(Core) of
+        dropped ->
+            [written || Writer =:= busy] ++ [{expired, erx_bt_hci_core:next_deadline(Core)}] ++
+                [{dropped, 1} || not Dropped];
+        _ ->
+            reading_inputs(World)
+    end.
+
+reading_inputs(#world{probed = true} = World) ->
     [Input || Input <- offered(World), not is_connection(Input)];
-inputs(World) ->
+reading_inputs(World) ->
     offered(World).
 
 is_connection({event, {le_connection_complete, _Handle, _Peer}}) -> true;
@@ -1020,6 +1060,7 @@ is_buffers(Opcode) -> buffers(Opcode) =/= [].
 %% for by its current link (the only links whose requests are fed), a live handle gone.
 consume(line_ready, World) -> World#world{line = none};
 consume(written, World) -> World#world{writer = idle};
+consume({dropped, _}, World) -> World#world{dropped = true};
 consume({request, {Handle, _}, {disconnect, _}}, #world{asked = Asked} = World) ->
     World#world{asked = maps:merge(#{Handle => asked}, Asked)};
 consume({request, {Handle, _}, {ltk_reply, Key}}, #world{replied = Replied} = World) ->
@@ -1048,6 +1089,9 @@ observe_action({write, <<1, Opcode:16/little, _, Handle:16/little, Key/binary>> 
                #world{command = none, replied = Replied} = World) when ?IS_LTK(Opcode) ->
     ?assertEqual({ok, asked_key(Opcode, Key)}, maps:find(Handle, Replied)),
     World#world{writer = busy, command = {Opcode, Bytes}, replied = maps:remove(Handle, Replied)};
+%% Launch RAM awaits no answer: the controller restarts into its patch.
+observe_action({write, <<1, 16#FC4E:16/little, _/binary>>}, #world{command = none} = World) ->
+    World#world{writer = busy};
 observe_action({write, <<1, Opcode:16/little, _/binary>> = Bytes}, #world{command = none, patches = P} = World) ->
     World#world{writer = busy, command = {Opcode, Bytes}, patches = P + patch_start(Opcode)};
 observe_action({write, <<1, _/binary>>}, _World) ->
@@ -1094,16 +1138,25 @@ check(#world{core = Core, patches = Patches}) ->
 %% when the line would take a command and none is due, so the deadline never comes
 %% earlier. The clock moves only at a deadline, so a deadline started at the clock would
 %% equal the one kept: the input is stepped again a millisecond later, where only a
-%% deadline started at the input differs.
+%% deadline started at the input differs. The one exception is the launch: the writer
+%% taking Launch RAM starts the controller's restart, whose deadline no input moves.
 check_deadline_kept(Input, #world{core = Before, now = Now}) ->
     case keeps_deadline(Input) andalso {erx_bt_hci_core:step(Input, Now, Before),
                                          erx_bt_hci_core:step(Input, Now + 1, Before)} of
         {{_, [{stop, _}]}, _} -> ok;
         {{AtNow, _}, {Later, _}} ->
-            ?assertEqual(erx_bt_hci_core:next_deadline(AtNow), erx_bt_hci_core:next_deadline(Later)),
-            ?assert(erx_bt_hci_core:next_deadline(Later) >= erx_bt_hci_core:next_deadline(Before));
+            case launched(Before, AtNow) of
+                true -> ok;
+                false ->
+                    ?assertEqual(erx_bt_hci_core:next_deadline(AtNow), erx_bt_hci_core:next_deadline(Later)),
+                    ?assert(erx_bt_hci_core:next_deadline(Later) >= erx_bt_hci_core:next_deadline(Before))
+            end;
         false -> ok
     end.
+
+%% Whether the step from Before to After handed Launch RAM to the writer.
+launched(Before, After) ->
+    erx_bt_hci_core:reading(Before) =/= dropped andalso erx_bt_hci_core:reading(After) =:= dropped.
 
 keeps_deadline(written) -> true;
 keeps_deadline({event, {command_complete, _, 0, _}}) -> true;
