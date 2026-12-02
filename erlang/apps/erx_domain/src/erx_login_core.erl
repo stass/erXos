@@ -3,7 +3,7 @@
 
 -module(erx_login_core).
 -moduledoc """
-The login service's decisions (docs/design-login.md, "A row's states"), pure:
+The login service's decisions (docs/design-login.md, "An owner's states"), pure:
 the table of logins, one row per owner, the front end's process a request
 came from, and the transitions of the design's table for root_line, the
 interface's one operation, each answering the next table and the effects

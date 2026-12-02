@@ -157,7 +157,7 @@ start_row(Principal, Start) when is_integer(Principal), Principal > 0, is_map(St
 start_session/2 sent, not waited on: the caller takes its answer as a message with
 gen_server:check_response/2 or receive_response/2 on the returned id, so the login
 service goes on answering its front ends while sessions start
-(docs/design-login.md, "A row's states"). The start is the same, its ends_with
+(docs/design-login.md, "An owner's states"). The start is the same, its ends_with
 bonded as the service admits it, whatever becomes of the caller.
 """.
 -spec start_session_request(pos_integer(), start()) -> gen_server:request_id().

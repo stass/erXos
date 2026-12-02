@@ -9,7 +9,7 @@ require_relative '../fixtures/erlang_build'
 require_relative '../../tools/fuzz/erx_login_facet'
 
 # Runs test/erlang/erx_login_core_tests.erl, the login service's core against
-# docs/design-login.md's table of a row's states, and test/erlang/erx_login_tests.erl,
+# docs/design-login.md's table of an owner's states, and test/erlang/erx_login_tests.erl,
 # the service behind it with stand-ins for the domain service and the console, and
 # test/erlang/erx_login_facet_tests.erl, a real login facet in front of the service, on
 # stock's emulator (ERX_ERL and ERX_ERLC). Then each seeded fault of the design's

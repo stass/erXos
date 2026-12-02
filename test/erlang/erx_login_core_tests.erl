@@ -1,7 +1,7 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
-%% The login service's core against docs/design-login.md's table, "A row's states",
+%% The login service's core against docs/design-login.md's table, "An owner's states",
 %% for root_line, exhaustively: every state a row can be in, against every event, gives
 %% the next state, the effects by kind and the answer the table names. Then the cases
 %% the table's rows imply beyond one step: the bound and late answers.
