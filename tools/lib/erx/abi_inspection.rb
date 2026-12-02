@@ -580,18 +580,29 @@ module Erx
 
         # What the served_by mark promises (docs/design-abi.md, "Inspection
         # schema"): a served path's kind is reported by runtime alone, the
-        # serving domain's, and a kind runtime reports sits at a top-level
-        # path only where a configured domain serves it, so no runtime speaks
-        # for the machine.
+        # serving domain's, and a kind runtime reports sits only below a
+        # domain id, a process id or a device, or at a top-level path a
+        # configured domain serves, so no runtime speaks for the machine.
         def check_served(line, item, shapes, kinds)
           attrs = kinds.fetch(item.kind, [])
           if served_by(item, shapes)
             others = attrs.reject { |attr| attr.reporters == ['runtime'] }.map(&:key)
             line.fail!("served kind #{item.kind} has attributes another reporter than runtime reports: #{others.join(', ')}") if others.any?
-          elsif item.segments.size == 1 && attrs.any? { |attr| attr.reporters.include?('runtime') }
+          elsif attrs.none? { |attr| attr.reporters.include?('runtime') } || owned(item)
+            nil
+          elsif item.segments.size == 1
             line.fail!("kind #{item.kind}, which runtime reports, is at a top-level path no served_by marks")
+          else
+            line.fail!("kind #{item.kind}, which runtime reports, is at a machine path that names no domain, process or device")
           end
         end
+
+        # The segment types that name what a runtime may report about: its
+        # own domain, its own processes, and a device installed in its domain
+        # (docs/design-app-trees.md, AT1).
+        OWNING_TYPES = %w[domain_id proc_id device].freeze
+
+        def owned(item) = item.segments.any? { |segment| segment.variable? && OWNING_TYPES.include?(segment.type) }
 
         # The mark of ITEM's top-level prefix, which every path below it inherits.
         def served_by(item, shapes)

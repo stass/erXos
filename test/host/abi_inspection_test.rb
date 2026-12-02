@@ -185,7 +185,7 @@ class AbiInspectionTest < Minitest::Test
     assert_refused(with_attr('n index reporters kernel visible any build release projections shell'), /unknown build release/)
     assert_refused(with_attr('n index reporters kernel visible any build all projections tty'), /unknown projection tty/)
     assert_refused(with_attr('n index reporters kernel visible any build all projections shell,shell'), /duplicate or empty/)
-    model(with_attr('n index reporters kernel,service,runtime visible system_shell build development projections none'))
+    model(with_attr('n index reporters kernel,service visible system_shell build development projections none'))
   end
 
   def test_a_stopgap_is_listed_with_its_category_and_has_its_own_label
@@ -321,6 +321,15 @@ class AbiInspectionTest < Minitest::Test
            "  path stack ntp\n"
     assert_refused(bare, /kind stack, which runtime reports, is at a top-level path no served_by marks/)
     model(bare.sub('reporters runtime', 'reporters service'))
+  end
+
+  # AT1 below the top level (docs/design-app-trees.md): a runtime kind deeper
+  # in a machine path that names no domain, process or device is refused too.
+  def test_a_runtime_kind_at_a_machine_path_of_no_owner_is_refused
+    deep = SERVED.sub("    served_by bt\n", '').sub("  path stack radio *index\n", "  path listing radio *index\n") +
+           "  path listing ntp\n  path stack ntp peer\n"
+    assert_refused(deep, /kind stack, which runtime reports, is at a machine path that names no domain, process or device/)
+    model(deep.sub('reporters runtime', 'reporters service'))
   end
 
   # A path's visibility is its own mark and every mark above it.
