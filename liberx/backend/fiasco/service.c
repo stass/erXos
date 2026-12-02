@@ -159,7 +159,7 @@ erx_fiasco_service_boot_value(void)
 
 const char *
 erx_fiasco_root_up(const void *archive, size_t archive_bytes, uint64_t dma_bytes,
-    const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule, const erx_grant_effective_t *system)
+    erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule, const erx_grant_effective_t *system)
 {
 	const erx_share_t unread = { .cpuset = UINT64_MAX, .quota_ns = ERX_QUOTA_NONE, .slice_us = ERX_FIASCO_ROOT_SLICE_US };
 	erx_grant_effective_t every_cpu;

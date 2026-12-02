@@ -10,6 +10,7 @@
 #include "erx/abi.h"
 #include "erx/core/rng.h"
 #include "erx/core/rng_seed.h"
+#include "erx/explicit_bzero.h"
 #include "liberx/backend/core/entropy_line.h"
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/entropy.h"
@@ -26,7 +27,7 @@
 static erx_rng_t generator;
 
 void
-erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule)
+erx_fiasco_entropy_init(erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule)
 {
 	static const char refused[] = ERX_ENTROPY_REFUSED_LINE;
 	const erx_rng_seeded_t seeded = erx_rng_seed(&generator, erx_fiasco_counter(), seeds == NULL ? NULL : &seeds->chosen);
@@ -41,6 +42,10 @@ erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule
 	erx_fiasco_console_write(line, erx_entropy_line(line, &seeded, board));
 	if (rule != ERX_ENTROPY_GOES_ON && erx_entropy_short(&seeded, board)) {
 		erx_fiasco_console_write(refused, sizeof(refused) - 1);
+		/* The end does not return, so the caller's erasure never runs: erase here. */
+		if (seeds != NULL)
+			erx_explicit_bzero(seeds, sizeof(*seeds));
+		erx_explicit_bzero(&generator, sizeof(generator));
 		erx_fiasco_end(ERX_FIASCO_END_UNSEEDED, NULL);
 	}
 }

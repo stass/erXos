@@ -34,15 +34,15 @@ class FiascoEntropyTest < Minitest::Test
   # name => [requests, answers], each run by a driver of its own, as each is one boot.
   BOOTS = {
     'a development build on the counter alone' => [['rule development', 'init 0 0 none'], [COUNTER, 'goes on']],
-    'a release on the counter alone' => [['rule release', 'init 0 0 none'], [COUNTER, REFUSED, 'end off']],
-    'a release whose board timed out' => [['rule release', 'init 0 0 timed_out'], [TIMED_OUT, REFUSED, 'end off']],
+    'a release on the counter alone' => [['rule release', 'init 0 0 none'], [COUNTER, REFUSED, 'seeds erased', 'end off']],
+    'a release whose board timed out' => [['rule release', 'init 0 0 timed_out'], [TIMED_OUT, REFUSED, 'seeds erased', 'end off']],
     'a release seeded by the board alone' =>
       [['rule release', 'init 0 0 read'], ['console erx: entropy: from the RNG200 (32 bytes) and the counter', 'goes on']],
     'a release with QEMU\'s seeds' =>
       [['rule release', 'init 32 8 none'],
        ['console erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter', 'goes on']],
     'a release one byte short' =>
-      [['rule release', 'init 31 0 none'], ['console erx: entropy: from /chosen/rng-seed (31 bytes) and the counter', REFUSED,
+      [['rule release', 'init 31 0 none'], ['console erx: entropy: from /chosen/rng-seed (31 bytes) and the counter', REFUSED, 'seeds erased',
                                                'end off']],
     'a release with 32 bytes from /chosen together' =>
       [['rule release', 'init 24 8 none'],
@@ -51,14 +51,14 @@ class FiascoEntropyTest < Minitest::Test
       [['rule release', 'init 0 8 read'],
        ['console erx: entropy: from /chosen/kaslr-seed (8 bytes), the RNG200 (32 bytes) and the counter', 'goes on']],
     'a release with a short /chosen seed and a board that timed out' =>
-      [['rule release', 'init 0 8 timed_out'], [KASLR, REFUSED, 'end off']],
+      [['rule release', 'init 0 8 timed_out'], [KASLR, REFUSED, 'seeds erased', 'end off']],
     'a development build with a short /chosen seed and a board that could not be read' =>
       [['rule development', 'init 0 8 unreadable'], [KASLR, 'goes on']],
     'a test root' => [['rule development', 'init null'], [COUNTER, 'goes on']],
-    'a rule nobody set' => [['rule none', 'init 0 8 none'], [KASLR, REFUSED, 'end off']],
+    'a rule nobody set' => [['rule none', 'init 0 8 none'], [KASLR, REFUSED, 'seeds erased', 'end off']],
     'a release whose board repeated its words' =>
-      [['rule release', 'init 0 0 repeated'], ["#{COUNTER}, since the RNG200's words repeated", REFUSED, 'end off']],
-    'a release image\'s root seeded from nothing' => [['rule release', 'init null'], [COUNTER, REFUSED, 'end off']]
+      [['rule release', 'init 0 0 repeated'], ["#{COUNTER}, since the RNG200's words repeated", REFUSED, 'seeds erased', 'end off']],
+    'a release image\'s root seeded from nothing' => [['rule release', 'init null'], [COUNTER, REFUSED, 'seeds erased', 'end off']]
   }.freeze
 
   # The board is read whenever /chosen's seeds hold fewer than 32 bytes together.
@@ -71,6 +71,7 @@ class FiascoEntropyTest < Minitest::Test
   MUTANTS = {
     'the stuck-output check skipped' =>
       [ENTROPY, "\tif (board == ERX_BOARD_READ && erx_rng200_repeated(&seeds->board_read))\n\t\tboard = ERX_BOARD_REPEATED;\n\telse ", "\t"],
+    'the seeds kept at the refusal' => [ENTROPY, "\t\t\terx_explicit_bzero(seeds, sizeof(*seeds));\n", ''],
     'the refusal skipped' => [ENTROPY, "\t\terx_fiasco_end(ERX_FIASCO_END_UNSEEDED, NULL);\n", ''],
     'a rule nobody set goes on' => [ENTROPY, 'rule != ERX_ENTROPY_GOES_ON &&', 'rule == ERX_ENTROPY_REFUSED &&'],
     'a release taken for a development image' =>

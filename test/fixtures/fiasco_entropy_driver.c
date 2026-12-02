@@ -17,7 +17,8 @@
  *                    read whose eight words are one stuck generator's
  *   init null        seeds it as a test root does, from no seeds at all
  *
- * A console line answers as "console TEXT", the machine's end as "end off" or "end reset",
+ * A console line answers as "console TEXT", the machine's end as "seeds erased" or "seeds
+ * kept", whether the seeds record holds only zeros then, and "end off" or "end reset",
  * which ends the driver, and an init that returns as "goes on".
  */
 
@@ -52,7 +53,13 @@ erx_fiasco_console_write(const char *bytes, size_t length)
 _Noreturn void
 erx_fiasco_end(erx_fiasco_end_cause_t cause, const erx_fault_t *fault)
 {
+	const uint8_t *byte = (const uint8_t *)&driver_seeds;
+	size_t at = 0;
+
 	(void)fault;
+	while (at < sizeof(driver_seeds) && byte[at] == 0)
+		at++;
+	puts(at == sizeof(driver_seeds) ? "seeds erased" : "seeds kept");
 	/* A committed boot's end; how a trial boot ends is the end path's (fiasco_end_test.rb). */
 	printf("end %s\n", erx_fiasco_end_how(cause, ERX_BOOT_VALUE_NORMAL) == ERX_END_OFF ? "off" : "reset");
 	exit(0);

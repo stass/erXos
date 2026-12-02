@@ -52,7 +52,7 @@ _Static_assert(ERX_FIASCO_ROOT_SLICE_US >= ERX_SLICE_MIN_US && ERX_FIASCO_ROOT_S
  * NULL, or why the boot cannot go on.
  */
 const char	*erx_fiasco_root_up(const void *archive, size_t archive_bytes, uint64_t dma_bytes,
-	    const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule, const erx_grant_effective_t *system);
+	    erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule, const erx_grant_effective_t *system);
 /*
  * Keeps what bootstrap's handoff said of the machine, its build identifier and boot
  * value, for erx_object_info's machine report. It runs once, before
