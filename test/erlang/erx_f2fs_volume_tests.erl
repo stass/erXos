@@ -705,7 +705,7 @@ oracle_compare_reads_every_record_test() ->
     Directory = filename:join(os:getenv("TMPDIR", "/tmp"), "erx-oracle-compare-" ++ os:getpid()),
     ok = filelib:ensure_path(Directory),
     try
-        {Partition, Blocks} = fresh(),
+        {Partition, Blocks} = fresh(erx_f2fs_workload:geometry_sectors(small)),
         ok = file:write_file(filename:join(Directory, "one.img"), image(Partition, Blocks)),
         ok = file:write_file(filename:join(Directory, "one.recovered"), <<"no record">>),
         oracle_compare([Directory, "4096", "linux", "recovered"]),

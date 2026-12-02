@@ -102,9 +102,9 @@ them, its first sampled state or, in a phase without one, the middle of
 its enumerated ones. Each is named {Request, Phase, State}: its request's
 index, its phase's number and its place among the phase's states, the
 enumerated first, which with the workload and Options reproduce it. Each
-is a state the crash rule passed, so erXos mounted it, and a mount refuses
-a roll-forward chain: the tree its read-only mount lists is its
-checkpoint's.
+is a state the crash rule passed, so erXos mounted it; erXos's mount
+refuses a roll-forward chain and its writes leave none, so the tree its
+read-only mount lists is its checkpoint's.
 """.
 -spec cuts(options(), [erx_f2fs_model:op()], non_neg_integer()) ->
           {report(), [{{non_neg_integer(), pos_integer(), pos_integer()}, term()}]}.
@@ -128,15 +128,16 @@ cuts(#{geometry := Geometry} = Options, Workload, Count) ->
                     lists:enumerate(Phases)),
     {Report, lists:reverse(Cuts)}.
 
-%% Count phase numbers of Total spread evenly, the first and the last among
-%% them, or every phase when Count reaches Total.
+%% Count phase numbers of Total spread evenly: none, the first alone, or the
+%% first and the last among them, and every phase when Count reaches Total.
 spread(Count, Total) when Count >= Total -> lists:seq(1, Total);
 spread(0, _Total) -> [];
 spread(1, _Total) -> [1];
 spread(Count, Total) -> lists:usort([1 + I * (Total - 1) div (Count - 1) || I <- lists:seq(0, Count - 1)]).
 
-%% The state a phase keeps and its place among the phase's states: its first
-%% sampled one, every sector drawn on its own, or its middle enumerated one.
+%% Of a phase's {Enumerated, Sampled} masks, the one it keeps and its place,
+%% counted from 1 with the enumerated first: the first sampled mask, every
+%% sector drawn on its own, or the middle enumerated one.
 kept({Enumerated, []}) ->
     Middle = (length(Enumerated) + 1) div 2,
     {Middle, lists:nth(Middle, Enumerated)};

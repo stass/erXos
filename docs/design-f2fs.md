@@ -2930,11 +2930,10 @@ a scratch `tmpfs`, then examines it as erXos's images are; per copy it
 mounts a copy of an image read-write on a scratch `tmpfs`, which runs
 Linux's recovery, writes to it or not, unmounts it, and examines and
 prints what is left. The power-cut harness's states reach the guest this
-way: a sample of each run's states, each one the crash rule passed on the
-host, examined as an image and as a copy, so the host compares Linux's
-listings without and with recovery with erXos's. In the 0.2 form erXos
-writes no roll-forward chain and its mount refuses one, so one listing of
-erXos's is both the checkpoint's tree and the replayed tree.
+way, each one the crash rule passed on the host, examined as an image and
+as a copy, so the host compares Linux's listing without recovery with
+erXos's checkpoint tree and its listing after recovery with erXos's
+replayed tree.
 
 Its one output is its lines on the serial console, which it shares with
 the kernel. Each begins `erx-f2fs: `: a step's output as base64 chunks

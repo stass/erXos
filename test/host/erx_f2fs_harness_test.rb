@@ -43,9 +43,6 @@ class ErxF2fsHarnessTest < Minitest::Test
   # set and its blocks held back, and the next checkpoint sends them with its last block, past
   # the flush that should cover them. The medium ends whole, so only a cut that keeps the
   # last block and loses a data sector shows the slot naming a block its write never reached.
-  # The oracle guest's cuts (cuts_are_states_the_run_checked_test_) must refuse it too: a
-  # cut reaches Linux only after the crash rule passed every state of its run, not only the
-  # states kept.
   HELD_DATA = [
     Edit.new(anchor: "    case written(Writes, kinds(Core, data), State) of\n        {ok, State1} -> {Reply, State1\#{core := Core}};",
              replacement: "    put(seeded_held, case get(seeded_held) of undefined -> Writes; H -> H ++ Writes end),\n" \
@@ -59,9 +56,6 @@ class ErxF2fsHarnessTest < Minitest::Test
   SEEDS = [
     Seed.new(fault: 'an address installed before its write is answered',
              source: VOLUME, edits: HELD_DATA, caught_by: 'no_stale_block_after_a_cut_test_',
-             failure: /cut_failed.*failure =>\s*\{read_only,/m),
-    Seed.new(fault: "an address installed before its write is answered, in the oracle guest's cuts",
-             source: VOLUME, edits: HELD_DATA, caught_by: 'cuts_are_states_the_run_checked_test_',
              failure: /cut_failed.*failure =>\s*\{read_only,/m),
     # The format's superblocks written with the body, so a cut of the second phase that keeps
     # them and loses part of the body mounts a volume the format never finished.

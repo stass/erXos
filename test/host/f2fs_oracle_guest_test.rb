@@ -537,7 +537,8 @@ class F2fsOracleGuestTest < Minitest::Test
       erxos(work, 'oracle_compare', trees, GUEST::HASHED_BYTES.to_s, 'linux', 'recovered', seconds: 120)
       assert_equal images.map { |image| "#{image.name}\n" }, File.readlines(File.join(trees, 'compared.txt'))
     end
-    assert_empty File.read(File.join(trees, 'uncompared.txt'))
+    uncompared = File.binread(File.join(trees, 'uncompared.txt')).lines
+    assert_empty uncompared, uncompared.first(40).map { |line| Erx::LineEscape.escape(line.chomp) }.join("\n")
     differences = File.binread(File.join(trees, 'differences.txt')).lines
     assert_empty differences, differences.first(40).map { |line| Erx::LineEscape.escape(line.chomp) }.join("\n")
   end

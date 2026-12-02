@@ -1037,7 +1037,12 @@ design does not have, to be deleted so no side-by-side table can show it under s
   (`erx_f2fs_harness:cuts/3`), through `fsck.f2fs` and Linux's `ro,norecovery` and recovery mounts;
   every state of the fixed workloads, a sample of every cell's generated ones, and the states of
   the mount checkpoint's cuts (C14) still reach only erXos's own mount
-  ([design-f2fs.md](design-f2fs.md#the-power-cut-harness), stage 13 of M13). The churn (`erx_f2fs_harness_tests:churn/0`) overwrites 8-block
+  ([design-f2fs.md](design-f2fs.md#the-power-cut-harness), stage 13 of M13). In the 0.2 form erXos
+  writes no record and its mount refuses a chain, so one erXos listing serves as both the
+  checkpoint tree and the replayed tree; with stage 17's records `oracle_compare/1` needs erXos's
+  checkpoint-only tree as a second listing for the `linux` kind. A copy without a workload still
+  prints its whole image gzipped, which the cuts test never reads, and is a `Churn` that does not
+  churn: name it a copy with an optional workload and print the image only when asked. The churn (`erx_f2fs_harness_tests:churn/0`) overwrites 8-block
   pieces for three times the 2,048 blocks the small geometry offers, not twice as
   `erx_f2fs_clean_volume_tests:churned/1` does: a fresh volume has 14 free sections, about 7,168
   blocks, so twice fits beside the fill and checkpoints alone free enough sections, and the seed "the

@@ -59,14 +59,11 @@ module Erx
     CPUS = 2
     # A batch's deadlines: the boot, then each image's and probe's checks. A boot takes
     # under a minute and a batch of 19 corpus images under one more. The guest test's
-    # file runs its formats batch of six names in 180 s at most, boot included, its corpus
-    # batch of 19 images in 310 s, its batch of erXos's five written images and a probe in
-    # 180 s, its churn batch of an image, a probe and a churn in 270 s, its cuts batch of
-    # 24 images, a probe and 24 copies without a workload in 1330 s (75 s measured, boot
-    # and erXos's side included), and its eight runs of erXos's side in 60 s each but one
-    # of 180 s and one of 300 s, 3110 s in all, so the file passes the test runner's 900 s
-    # (TEST_FILE_DEADLINE in tools/erx) only when steps keep far from their deadlines. A
-    # churn writes about 30 MiB and checks and prints a whole image.
+    # file's batches and its runs of erXos's side together have deadlines far past the
+    # test runner's 900 s (TEST_FILE_DEADLINE in tools/erx), so the file passes it only
+    # when steps keep far from theirs: its cuts batch of 24 images, a probe and 24 copies
+    # without a workload has 1330 s and took 75 s with erXos's side. A churn writes about
+    # 30 MiB and checks and prints a whole image.
     BOOT_SECONDS = 120
     IMAGE_SECONDS = 10
     CHURN_SECONDS = 120

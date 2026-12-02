@@ -64,8 +64,20 @@ samples_reach_past_the_families_test() ->
 %% a gap and overwritten in part, fsynced and synced: every cut of every
 %% phase reads each block as a write put it there or as zeros, never as a
 %% block another write's slot names before that write reached the medium.
+%% The run keeps, as the oracle guest's cuts do, one state of each of three
+%% phases spread over it, the first and the last among them, each named by
+%% its request, its phase and its place among the phase's states, and each
+%% a medium erXos mounts.
 no_stale_block_after_a_cut_test_() ->
-    {timeout, 600, fun() -> report(no_stale_block, erx_f2fs_harness:run(slice(), stale_block_workload())) end}.
+    {timeout, 600,
+     fun() ->
+             {Report, Cuts} = erx_f2fs_harness:cuts(slice(), stale_block_workload(), 3),
+             report(no_stale_block, Report),
+             #{phases := Phases} = Report,
+             Names = [Name || {Name, _Medium} <- Cuts],
+             ?assertMatch([{_, 1, _}, {_, Middle, _}, {_, Phases, _}] when Middle > 1 andalso Middle < Phases, Names),
+             [?assertMatch(#{checkpoint := _}, erx_f2fs_volume_tests:mount_of(Medium)) || {_Name, Medium} <- Cuts]
+     end}.
 
 stale_block_workload() ->
     Pay = fun erx_f2fs_workload:payload/3,
@@ -161,21 +173,6 @@ unlinked_room_workload() ->
 %% volume, no valid superblock or the empty volume, as its phase allows.
 a_cut_format_test_() ->
     {timeout, 600, fun() -> report(format, erx_f2fs_harness:format(slice(), stale_block_workload())) end}.
-
-%% The oracle guest's cuts: the run checks every state as run/2 does, and
-%% keeps one state of each of three phases spread over the run, the first
-%% and the last among them, each named by its request, its phase and its
-%% place among the phase's states, and each a medium erXos mounts.
-cuts_are_states_the_run_checked_test_() ->
-    {timeout, 600,
-     fun() ->
-             {Report, Cuts} = erx_f2fs_harness:cuts(slice(), stale_block_workload(), 3),
-             report(cuts, Report),
-             #{phases := Phases} = Report,
-             Names = [Name || {Name, _Medium} <- Cuts],
-             ?assertMatch([{_, 1, _}, {_, Middle, _}, {_, Phases, _}] when Middle > 1 andalso Middle < Phases, Names),
-             [?assertMatch(#{checkpoint := _}, erx_f2fs_volume_tests:mount_of(Medium)) || {_Name, Medium} <- Cuts]
-     end}.
 
 report(Name, #{phases := Phases, enumerated := Enumerated, sampled := Sampled}) ->
     io:format(user, "harness ~s: ~b phases, ~b states enumerated, ~b sampled~n",
