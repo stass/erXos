@@ -755,7 +755,7 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 	uint32_t index, group, task = caller;
 	int status;
 
-	if (request->space != 0) {
+	if (request->space != ERX_CAP_NULL && request->space != ERX_CAP_SELF) {
 		status = erx_fiasco_task_space_target(caller, request->space, &task);
 		if (status != ERX_OK)
 			return (status);

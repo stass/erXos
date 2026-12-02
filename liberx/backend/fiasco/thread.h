@@ -114,7 +114,7 @@ void		erx_fiasco_thread_trampoline(void);
 uint64_t	erx_fiasco_thread_pointer(void);
 
 /*
- * The starting registers are in the caller's public UTCB. space 0 is the caller's
+ * The starting registers are in the caller's public UTCB. space 0 or ERX_CAP_SELF is the caller's
  * own task; the root may also name a task with no thread yet, whose first thread this
  * makes. budget and group are ignored, and an executor takes a slot in the task's one
  * group, or ERX_ENOMEM.

@@ -142,10 +142,10 @@ say_number(uint64_t value)
 	say(digits + at);
 }
 
-/* A thread on the given stack and the next CPU in turn, not started yet. */
+/* A thread on the given stack and the next CPU in turn, not started yet, in the budget and space named. */
 static int
-create_on(uint64_t stack_top, void (*entry)(uint64_t), uint64_t arg, uint64_t tls, uint64_t thread_class,
-    uint64_t *thread)
+create_in(uint64_t budget, uint64_t space, uint64_t stack_top, void (*entry)(uint64_t), uint64_t arg, uint64_t tls,
+    uint64_t thread_class, uint64_t *thread)
 {
 	erx_fiasco_start_t start = { 0 };
 	const uint64_t *const words = (const uint64_t *)(const void *)&start;
@@ -158,10 +158,17 @@ create_on(uint64_t stack_top, void (*entry)(uint64_t), uint64_t arg, uint64_t tl
 	start.tls = tls;
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	status = erx_thread_create(0, 0, 0, thread_class, thread);
+	status = erx_thread_create(budget, space, 0, thread_class, thread);
 	if (status != ERX_OK)
 		return (status);
 	return (erx_thread_set_affinity(*thread, UINT64_C(1) << (cpu_next++ % cpu_count)));
+}
+
+static int
+create_on(uint64_t stack_top, void (*entry)(uint64_t), uint64_t arg, uint64_t tls, uint64_t thread_class,
+    uint64_t *thread)
+{
+	return (create_in(0, 0, stack_top, entry, arg, tls, thread_class, thread));
 }
 
 /* As above on a stack of its own, for a thread that never gives it back. */
@@ -290,6 +297,22 @@ case_double_start_refused(void)
 	    !wait_for(&done, 1))
 		return (false);
 	return (erx_thread_start(thread) == ERX_EINVAL);
+}
+
+/* The own space is named ERX_CAP_SELF as well as by a null handle; the budget is ignored on the own path. */
+static bool
+case_self_names_own(void)
+{
+	uint64_t thread;
+
+	if (stacks_used >= STACKS)
+		return (false);
+	stacks_used++;
+	atomic_store(&done, 0);
+	if (create_in(ERX_CAP_SELF, ERX_CAP_SELF, (uint64_t)(uintptr_t)(stacks[stacks_used - 1] + STACK_BYTES), idle_helper,
+	    0, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK)
+		return (false);
+	return (erx_thread_start(thread) == ERX_OK && wait_for(&done, 1));
 }
 
 /*
@@ -1108,6 +1131,7 @@ erx_fiasco_root_main(void)
 	report("tls_and_arg", case_tls_and_arg());
 	report("first_thread_null_call", case_first_thread_null_call());
 	report("double_start_refused", case_double_start_refused());
+	report("self_names_own", case_self_names_own());
 	report("bad_handle_refused", case_bad_handle_refused());
 	report("wire_refusals", case_wire_refusals());
 	report("umtx_word_differs", case_umtx_word_differs());

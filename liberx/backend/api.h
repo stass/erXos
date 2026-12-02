@@ -52,7 +52,7 @@ uint64_t erx_vm_free_pages(void);
 
 /*
  * Threads. The starting registers are in the caller's UTCB: gpr[0] is the entry's
- * argument, and the entry never returns. Space 0 is the caller's own, the only one;
+ * argument, and the entry never returns. Space 0 or ERX_CAP_SELF is the caller's own;
  * budget and group are ignored, and an executor takes a slot in the one group. No
  * free index, or no free slot, is ERX_ENOMEM.
  */

@@ -416,6 +416,9 @@ cpus_learn(uint64_t thread)
 		cpu_count = cpu + 1;
 }
 
+/* The space and budget create_on names: NULL, the own, unless a case says otherwise. */
+static uint64_t create_handle = ERX_CAP_NULL;
+
 /* The thread is created, on its way to its share of the CPUs, and not started. */
 static int
 create_on(uint64_t stack_top, void (*entry)(uint64_t), uint64_t arg, uint64_t tls, uint64_t thread_class,
@@ -432,7 +435,7 @@ create_on(uint64_t stack_top, void (*entry)(uint64_t), uint64_t arg, uint64_t tl
 	start.tls = tls;
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		erx_utcb_mr_store(utcb, word, words[word]);
-	status = erx_thread_create(0, 0, 0, thread_class, thread);
+	status = erx_thread_create(create_handle, create_handle, 0, thread_class, thread);
 	if (status != ERX_OK)
 		return (status);
 	if (cpu_count == 0)
@@ -535,6 +538,20 @@ idle_helper(uint64_t arg)
 	park_forever();
 }
 
+/* ERX_CAP_SELF names the own space as NULL does, and the thread runs. */
+static bool
+case_self_names_own(void)
+{
+	uint64_t thread;
+	int status;
+
+	atomic_store(&function_api_done, 0);
+	create_handle = ERX_CAP_SELF;
+	status = create_class(idle_helper, 0, 0, ERX_THREAD_CLASS_WORKER, &thread);
+	create_handle = ERX_CAP_NULL;
+	return (status == ERX_OK && erx_thread_start(thread) == ERX_OK && function_api_wait_for(&function_api_done, 1));
+}
+
 static bool
 case_double_start_refused(void)
 {
@@ -561,7 +578,6 @@ case_bad_handle_refused(void)
 	    erx_thread_set_clear_word(UINT64_C(1) << 40, 0) == ERX_EINVAL &&
 	    erx_thread_set_affinity(UINT64_C(1) << 40, 1) == ERX_ESTALE &&
 	    erx_thread_create(0, 0, 0, 2, &thread) == ERX_EINVAL &&
-	    erx_thread_create(0, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_EINVAL &&
 	    erx_thread_create(0, UINT64_C(1) << 40, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_ESTALE);
 }
 
@@ -1283,6 +1299,7 @@ static const function_api_case_t shared_cases[] = {
 	{ "tls_and_arg", case_tls_and_arg },
 	{ "utcb_is_each_threads", case_utcb_is_each_threads },
 	{ "double_start_refused", case_double_start_refused },
+	{ "self_names_own", case_self_names_own },
 	{ "bad_handle_refused", case_bad_handle_refused },
 	{ "unsupported_refused", case_unsupported_refused },
 	{ "group_info_and_configure", case_group_info_and_configure },
