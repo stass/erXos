@@ -1018,8 +1018,8 @@ in exactly those states, in reset with the SerDes powered down (section
 6), and what the boot firmware leaves at handover the record does not
 establish (its unknowns 8 and 9). On the Raspberry Pi 4 a read of
 `MISC_PCIE_STATUS` made first, with the bridge as the boot firmware
-leaves it, does not complete, and the board's watchdog resets the board
-([TODO.md](../TODO.md), the bridge's start on the board). Such a
+leaves it, does not complete, and the board's watchdog resets the board.
+Such a
 bridge goes to bring-up without the turn-off, whose L23 handshake reads
 `MISC_PCIE_STATUS`, since bring-up's first steps read and write only
 `0x9210` and `0x4204`, with waits between. The keep, which must read

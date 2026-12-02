@@ -226,8 +226,8 @@ document's "residual risks accepted" paragraph.
   waits on what the design's RECEIPT names (the published card's build record, with the card
   image's SHA-256 given and checked, is the candidate) and on reaching an address other than
   127.0.0.1 (`DevKey.ssh_argv`), and writes every quote fresh into its record; the QEMU
-  soak's two screenshots. The inspect reads `/proc/apps` while docs/design-app-trees.md names
-  `/proc/svc`. Open in the driver and judge, each Low:
+  soak's two screenshots. The inspect reads `/proc/apps`, which the system serves until
+  the service-trees item of docs/todo-apps.md renames it `/proc/svc` as docs/design-app-trees.md names it. Open in the driver and judge, each Low:
   a boot that fails before its first round still uses up the record's name; ssh's stderr from
   the machine can read as the host's failure, and the admission wait blames the machine for a
   host error; attribution reads the first boot's lines while the quotes check reads the last

@@ -115,34 +115,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the reply's cost that admission by measured share charges (the `erx_facet.erl` item); the identity check
   of a reported function against its row's compatible string ("The catalogue and gives"); and the `pcie` QEMU
   suite's cases beyond walk-and-report and hold (design-pcie.md, "The `pcie` QEMU suite").
-* [Medium] PCIe, the BCM2711 bridge on the Pi 4 (`config/platforms/raspi4b.json`, `config/manifest/`,
-  [design-pcie.md](design-pcie.md#the-bridge-seam)): the driver starts on the target over the bridge's device
-  record, but the Pi 4's platform record has no bridge unit or VL805 unit and its manifest no PCIe domain, so the
-  enumerator finds no configuration record there and the driver has run only over the host tests' register model.
-* [High] PCIe, the VL805's DMA memory on the Pi 4, unconfirmed on the board (`kernel/core/dt.c` `range_read`,
-  [design-pcie.md](design-pcie.md#dma)): one boot's root line showed the handed-over tree mapping CPU `0`
-  through `0x3fffffff` to PCI `0x4_0000_0000` (`window 0x0 0x400000000 0x3fffffff`), for which the reader gives the
-  VL805's row `range 0x0 0x400000000 0x3bffffff` in the host tests (`pci-high-window`); a boot on the board
-  confirms it, or its line shows what differs.
-* [High] Pi 4 USB, the VL805 must reach 64-bit bus addresses (`otp/erts/emulator/nifs/erxos/erx_device.c`
-  `trb_ring_create`, [design-usb.md](design-usb.md#install), "Address width"): with the handed-over tree's window at
-  PCI `0x4_0000_0000` every bus address of the VL805's memory lies above 4 GiB, so unless its `HCCPARAMS1.AC64`
-  is set the TRB ring's install refuses with `ERX_ERANGE` (`erx_device.c:2499-2501`, the test at `erx_device_trb_form.c:926`;
-  [design-usb.md](design-usb.md#refusals-and-error-results), `{error, erange}`) and the USB domain cannot run the controller. FreeBSD's VL805 driver uses 32-bit DMA
-  and Linux 36-bit and 40-bit masks (design-usb.md, "The BCM2711 bridge"); what the VL805 reports is unverified on
-  the board. If `AC64` is clear, the bridge's window has to move below 4 GiB on the bus, which the bridge driver
-  programs from the tree (`erx_pcie_bcm2711_core:inbound/1`), and the tree's window is the firmware's.
-* [High] PCIe, the bridge's start on the board (`erlang/apps/erx_pcie/src/erx_pcie_bcm2711_core.erl` `decide/1`,
-  `erlang/apps/erx_pcie/src/erx_pcie_bcm2711.erl` `describe/1`,
-  [design-usb.md](design-usb.md#the-bcm2711-bridge)): on a Raspberry Pi 4 the console stopped mid-line as the
-  bridge driver started and the watchdog reset the board at every boot, with a JTAG halt of cpu0 timing out, while
-  the core's first access was a read of `MISC_PCIE_STATUS`. The core reads `RGR1_SW_INIT_1` and `HARD_DEBUG` first
-  and runs bring-up for a bridge in reset or with its SerDes powered down; that the boot firmware leaves the bridge
-  in one of those states is an inference from the facts record's order (unknowns 8 and 9), not confirmed on the
-  board. The start's log line says `reset` alike for a bridge in reset, one with its SerDes off and one whose link
-  was down, and nothing is logged before the first access, so a board run cannot tell which branch ran or whether
-  the `RGR1_SW_INIT_1` read itself hangs: carry the branch in the start's result and log it, with one line before
-  the first register access.
 * [Medium] PCIe, the BCM2711 bridge's keep path (`erlang/apps/erx_pcie/src/erx_pcie_bcm2711_core.erl` `keep/1`,
   `by_link/1`, [design-usb.md](design-usb.md#the-bcm2711-bridge)): a kept bridge rewrites `MISC_CTRL`
   (`SCB0_SIZE`, the burst size and the read modes) and `BAR1`/`BAR2`/`BAR3_CONFIG_LO` with the link up, and the
@@ -849,12 +821,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_domain_srv:boot_args/2`: a row's `args` may carry `-erx_record`, as they may not carry `-boot`, so
   a row's own words can read as a record the domain library writes (for `system_image`, the
   `record_volume` mark, which grants nothing without the block device). Refuse `-erx_record` there.
-* [High] Raspberry Pi 4 platform clock: cards and netboot images run at 600 MHz after the first 60 s. The firmware
-  drops to `arm_freq_min` when no OS driver sets a clock, and `tools/lib/erx/boot_partition.rb` (`card_settings`,
-  :142-144, :207-212, :520-525) writes `arm_freq` and `force_turbo` on benchmark cards only;
-  `docs/design-bench.md:2927-2946` assumes a normal card "keeps the firmware's dynamic clocking". Measured 2.5x
-  slower (4 MiB SHA-256: 31 ms against 78 ms). The fix is the frequency control design in progress
-  (`docs/design-frequency.md`).
 
 
 ## Security residuals
