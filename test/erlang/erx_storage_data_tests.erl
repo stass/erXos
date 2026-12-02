@@ -529,46 +529,55 @@ a_grant_without_its_root_is_not_started(Module, Volume, Stop) ->
     {error, eio} = Module:root(Data),
     ok.
 
-%%% The holder's start (docs/design-recovery.md, "Restarts are paced")
+%%% The supervisor's start (docs/design-startup.md, "Starts and devices")
 
-%% The volume's start returns while the block service has not yet answered for the
-%% data window, so the storage domain's start waits on no device; a mint's mount,
-%% volume/0, waits for the holder's mount, and on a machine whose block service
-%% names no data window answers none, over which every tree's grant attaches and
-%% answers eio, a home's included.
-the_volume_start_waits_on_no_device_test() ->
+%% The supervisor's start returns within a second while the block service has not
+%% answered for the data window, every declared data tree's mint named; the holder asks
+%% for the window only after the start, and a service that answers it has no window, or
+%% has no device, leaves the supervisor and its mints up with nothing to serve.
+the_data_start_waits_on_no_device_test_() ->
+    [{lists:flatten(io_lib:format("~0p", [Answer])),
+      fun() -> with_silent_service(fun(Down, From) ->
+                   gen_server:reply(From, Answer),
+                   ?assertEqual(running, receive {'DOWN', Down, _, _, Why} -> {ended, Why} after 200 -> running end),
+                   ?assert(lists:all(fun is_process_alive/1, maps:values(persistent_term:get({erx, provides}))))
+               end) end}
+     || Answer <- [{error, no_window}, {error, {refused, no_device}}]].
+
+%% A window ask that fails otherwise, as the block service answers {refused, no_answer}
+%% when the device did not answer within its deadline, a refused read of the medium or no
+%% service, is a failed mount: the holder ends, and with it the supervisor, whose domain's
+%% restart is paced, so a silent device never leaves /data absent for a run.
+a_failed_window_ask_ends_the_data_supervisor_test_() ->
+    [{lists:flatten(io_lib:format("~0p", [Answer])),
+      fun() -> with_silent_service(fun(Down, From) ->
+                   gen_server:reply(From, Answer),
+                   ?assertMatch({ended, _}, receive {'DOWN', Down, _, _, Why} -> {ended, Why} after 2000 -> running end)
+               end) end}
+     || Answer <- [{error, {refused, no_answer}}, {error, {refused, {read, boot, eio}}}, {error, no_service}]].
+
+%% Runs Then(Down, From), Down the test's monitor of the supervisor, once
+%% erx_storage_data's start, by a process standing for erx_storage_sup, has returned
+%% within a second, with the data and packages trees declared, and the block service's
+%% stand-in has taken the holder's ask for the data window, From, which it has not
+%% answered.
+with_silent_service(Then) ->
     Test = self(),
+    persistent_term:put(erx_serves, [{<<"data">>, ?ERX_SERVICE_FILES}, {<<"packages">>, ?ERX_SERVICE_FILES}]),
     Service = spawn(fun() -> true = register(erx_blk_service, self()), Test ! registered, forward(Test) end),
     receive registered -> ok end,
-    Starter = spawn(fun() -> Test ! {started, erx_storage_data:start_volume()}, receive stop -> ok end end),
-    Holder = receive
-                 {started, {ok, Pid}} -> Pid
-             after 2000 ->
-                 exit(Starter, kill),
-                 exit(Service, kill),
-                 error(the_start_waited_on_the_device)
-             end,
+    Starter = spawn(fun() -> Test ! {started, erx_storage_data:start_link()}, receive stop -> ok end end),
     try
+        Sup = receive {started, {ok, Pid}} -> Pid after 1000 -> error(the_start_waited_on_the_device) end,
+        Down = monitor(process, Sup),
+        ?assertMatch(#{data := _, packages := _}, persistent_term:get({erx, provides})),
         From = receive {asked, Caller, {window, data}} -> Caller after 2000 -> error(no_window_asked) end,
-        Asker = spawn_link(fun() -> Test ! {volume, erx_storage_data:volume()} end),
-        receive {volume, Early} -> error({answered_before_the_mount, Early}) after 200 -> ok end,
-        gen_server:reply(From, {error, {refused, no_device}}),
-        none = receive {volume, Volume} -> Volume after 2000 -> error({no_volume_answer, Asker}) end,
-        [begin
-             {ok, Fs} = erx_f2fs:init(erx_storage_data:args(erx_f2fs, none, Tree)),
-             {ok, <<"data">>, Root, _} = erx_f2fs:root(Fs),
-             ?assertEqual({error, eio}, erx_f2fs:walk(Root, <<"x">>, Fs)),
-             ?assertEqual({error, eio}, erx_f2fs:open(Root, 0, Fs)),
-             ?assertEqual({error, eio}, erx_f2fs:statfs(Fs))
-         end || Tree <- [data, packages, bt_state]],
-        {ok, Home} = subtree(erx_f2fs, none, home, home, <<"alice">>),
-        {ok, HomeFs} = erx_f2fs:init(Home),
-        {ok, _, HomeRoot, _} = erx_f2fs:root(HomeFs),
-        ?assertEqual({error, eio}, erx_f2fs:getattr(HomeRoot, HomeFs))
+        Then(Down, From)
     after
-        exit(Holder, kill),
-        Starter ! stop,
-        exit(Service, kill)
+        exit(Starter, kill),
+        exit(Service, kill),
+        persistent_term:erase(erx_serves),
+        persistent_term:erase({erx, provides})
     end.
 
 %% The block service's stand-in: each call it takes, handed to Test to answer.

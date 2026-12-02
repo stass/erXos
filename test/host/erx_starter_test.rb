@@ -33,6 +33,16 @@ class ErxStarterTest < Minitest::Test
 
   # Each fault replaces one passage of one source; the case named in caught_by must fail.
   FAULTS = [
+    Fault.new(name: 'no bound on the first read, so no row starts while the mount is held',
+              file: "#{APP}/erx_starter.erl",
+              from: '(read(State))#{bound := erlang:start_timer(erx_domain:grant_deadline(), self(), first_read)};',
+              to: 'read(State);',
+              caught_by: 'a_held_first_read_starts_the_defaults_at_its_bound'),
+    Fault.new(name: "the bound's timer not cancelled, so a late timer replaces the file's table",
+              file: "#{APP}/erx_starter.erl",
+              from: "    _ = erlang:cancel_timer(Bound),\n    State\#{bound := none}.",
+              to: "    State\#{bound := Bound}.",
+              caught_by: 'a_first_read_answered_in_time_is_kept_past_the_bound'),
     Fault.new(name: 'a keeper that does not link to its session',
               file: "#{APP}/erx_starter_keeper.erl",
               from: 'true = link(Pid),', to: 'true = is_pid(Pid),',

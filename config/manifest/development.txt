@@ -286,7 +286,7 @@ service packages
 # partition's apps/ alone and every one refuses writes (docs/design-storage.md, "The
 # `system` tree"). Its name is system_service (abi/manifest.txt), and its server holds
 # the manifest's `system` window (property 19), as on every board this part serves. The
-# mint serves the tree with no image on a boot whose block service names no such window.
+# tree is absent, and every grant of it ends, on a boot whose block service names no such window.
 service system
   server @domain.storage
   interface files

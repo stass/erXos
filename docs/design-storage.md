@@ -2377,7 +2377,7 @@ and [Where design and code disagree](design-recovery.md#where-design-and-code-di
 **`/data` for other domains.** Each tree of the volume is a files service
 of its name, and its mint, an `erx_fs_mint`, the module of every files
 service mint of the storage domain, is a child of `erx_storage_data`
-after the holder and names itself the service's mint before the domain
+before the holder and names itself the service's mint before the domain
 reports ready. It takes only a mint request in the
 system domain's envelope and drops anything else. For each one it starts
 at once an `erx_fs` grant of its tree, whose root is pending until the
@@ -4054,7 +4054,9 @@ home ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)).
 The reader runs in a process of its own, spawned and monitored by the
 tree's one holder, a process the `login_keys` mint's mount starts over
 the `record_volume` window, after asking the block service for it, and
-links to the mint; a boot without the window makes the mount's outcome
+links to the mount's process, which stays linked to the mint after it
+sends the outcome, so the holder lives and ends with the mint; a boot
+without the window makes the mount's outcome
 `none` ([design-startup.md](design-startup.md#the-pending-root)). The
 holder publishes the first of the reader's result and
 its end once for the incarnation, so the domain serves `system` and its

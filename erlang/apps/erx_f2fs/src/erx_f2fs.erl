@@ -26,10 +26,9 @@ packages. root/1 walks the root's path from the volume's root, one name at a
 time, so the walk refuses `.` and `..` as every walk does, and the grant
 holds its root for its life; a root the volume lacks fails the grant's
 start. A grant's tree is the volume and its root's path, or the volume's
-pid alone for its root, as the volume's own tests hold it. A grant over no
-volume, `none`, the storage domain's on a machine without a data window,
-attaches at a root of node `none` and answers every other call `eio`; it holds no
-node and no handle, so no forget or clunk reaches it.
+pid alone for its root, as the volume's own tests hold it. A machine without
+a data window has no volume and so no grant of one: its trees' outcome is
+`none` (erx_storage_data).
 
 format/2 writes a new volume to a window before any volume process runs on
 it: the storage domain's mount step formats a fresh window with it and then
@@ -37,7 +36,7 @@ starts the volume (docs/design-storage.md, "The first boot").
 """.
 -behaviour(erx_fs).
 
--export([format/2]).
+-export([format/2, tree_name/0]).
 -export([init/1, subtree/3, root/1, largest_node/0, walk/3, forget/2, getattr/2, open/3, read/4, readdir/4, readlink/2, statfs/1,
          clunk/2, write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2, xattr/3]).
 
@@ -50,10 +49,9 @@ starts the volume (docs/design-storage.md, "The first boot").
 -type node_ref() :: erx_f2fs_request:node_ref().
 -type error() :: {error, file:posix()}.
 -type handle() :: erx_f2fs_request:handle().
--type args() :: {pid() | none, binary() | none, erx_fs_grants:rules()}.
+-type args() :: {pid(), binary() | none, erx_fs_grants:rules()}.
 %% A grant's tree: the volume and its root's path, or the volume alone for its root.
-%% none for a grant over no volume.
--type fs() :: pid() | {pid(), binary()} | none.
+-type fs() :: pid() | {pid(), binary()}.
 
 -doc """
 Formats Window with a new volume (docs/design-f2fs.md, "Formatting a volume"):
@@ -114,8 +112,14 @@ runs(First, _Count, Run, Rest, Max) ->
 -doc false.
 -spec init(pid() | args()) -> {ok, fs()}.
 init(Volume) when is_pid(Volume) -> {ok, Volume};
-init({Volume, Root, _Rules}) when is_pid(Volume), is_binary(Root) -> {ok, {Volume, Root}};
-init({none, Root, _Rules}) when is_binary(Root) -> {ok, none}.
+init({Volume, Root, _Rules}) when is_pid(Volume), is_binary(Root) -> {ok, {Volume, Root}}.
+
+-doc """
+The name of the tree every grant of this module serves, which its root names, so a
+files mint knows it before the volume mounts (erx_fs_mint).
+""".
+-spec tree_name() -> binary().
+tree_name() -> ?TREE.
 
 -doc false.
 -spec subtree(args(), atom(), erx_fs_grants:grantee()) -> {ok, args()} | {error, einval}.
@@ -128,9 +132,7 @@ subtree(Args, Tree, Grantee) -> erx_fs_grants:ruled(Args, Tree, Grantee).
 largest_node() -> erx_f2fs_request:largest_handle().
 
 -doc false.
--spec root(fs()) -> {ok, binary(), node_ref() | none, erx_fs:qid()} | error().
-root(none) ->
-    {ok, ?TREE, none, {?ERX_P9_QTDIR, 0, 0}};
+-spec root(fs()) -> {ok, binary(), node_ref(), erx_fs:qid()} | error().
 root(Fs) ->
     Volume = volume(Fs),
     case erx_f2fs_volume:call(Volume, root) of
@@ -157,8 +159,7 @@ walked({error, _} = Error, _Names, _Volume) ->
 names({_Volume, Root}) -> binary:split(Root, <<"/">>, [global, trim_all]);
 names(_Volume) -> [].
 
-%% Request to the volume of Fs, eio for a grant over no volume.
-call(none, _Request) -> {error, eio};
+%% Request to the volume of Fs.
 call(Fs, Request) -> erx_f2fs_volume:call(volume(Fs), Request).
 
 volume({Volume, _Root}) -> Volume;

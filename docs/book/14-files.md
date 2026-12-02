@@ -270,7 +270,8 @@ In the design a grant that a server's mint makes exists before the
 server has mounted its tree. It admits each request exactly as a
 serving grant does, with the same bounds and the same flush and clunk
 rules, but runs none of them: each waits for the root as a read waits
-for bytes, so a flush cancels it with `eintr`. Once the mount answers,
+for bytes, so a flush cancels it with `eintr`, except a clunk, which has
+begun to end its fid and is waited for as at a serving grant. Once the mount answers,
 the grant checks its root and runs the waiting requests in order
 ([design-files.md, Version and attach](../design-files.md#version-and-attach)).
 A file request has no deadline of its own, as a read of a disk has

@@ -332,8 +332,10 @@ caller_of(Request, Server, Wait) ->
 
 %% Both mints start with erx_bt_top, before its start returns, which is before init's
 %% ready report (docs/design-bluetooth.md, "The control tree", "Concurrency"): a mint
-%% request for bluetooth sent before the stack starts waits in the mint's queue and is
-%% answered with a grant once erx_bt_fs has started, and the window's end ends erx_bt_top.
+%% request for bluetooth sent before the stack starts is answered at once with a grant
+%% whose root is pending (docs/design-startup.md, "The pending root"); an attach sent to
+%% it then is answered once erx_bt_fs has started and sent the mint its outcome, and the
+%% window's end ends erx_bt_top and with it the grant.
 %% The stack is the store and the window under erx_bt_sup's flags, started below the top
 %% as start_stack/0 starts erx_bt_sup; the test plays the domain pid the mint answers.
 both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
@@ -348,16 +350,18 @@ both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
                             ?assertMatch(#{ble := _, bluetooth := Mint}, persistent_term:get({erx, provides})),
                             Mint ! {erx_origin, ?ERX_SYSTEM_DOMAIN_ID,
                                     {erx_facet_mint, 9, bluetooth, ?ERX_SYSTEM_DOMAIN_ID, <<"system">>, #{}}},
-                            ?assertEqual(none, minted(9, 200)),
+                            {ok, Grant, <<"bt">>} = minted(9, 1000),
+                            GrantDown = monitor(process, Grant),
+                            _ = erlang:trace_pattern({erlang, send, 2}, true, []),
+                            1 = erlang:trace(Grant, true, [call]),
+                            Attach = system_send(Grant, {attach, 1, ?NOFID, <<"user">>, <<"bt">>, 0}),
+                            ?assertEqual(none, system_answer(Grant, Attach, 200)),
                             {ok, _} = supervisor:start_child(Top, #{id => erx_bt_sup, type => supervisor,
                                                                     start => {supervisor, start_link, [?MODULE, stack(Volume)]}}),
-                            ?assertMatch({ok, Grant, _} when is_pid(Grant), minted(9, 1000)),
-                            %% The mount took the window's pid, the grants' argument, and
-                            %% linked the mint to it.
-                            Window = whereis(erx_bt_fs),
-                            ?assert(lists:member(Window, element(2, process_info(Mint, links)))),
-                            exit(Window, kill),
-                            ?assertEqual(ended, receive {'DOWN', Down, _, _, _} -> ended after 1000 -> running end)
+                            ?assertMatch({ok, _}, system_answer(Grant, Attach, 1000)),
+                            exit(whereis(erx_bt_fs), kill),
+                            ?assertEqual(ended, receive {'DOWN', Down, _, _, _} -> ended after 1000 -> running end),
+                            ?assertEqual(ended, receive {'DOWN', GrantDown, _, _, _} -> ended after 1000 -> running end)
                         after
                             %% The top's end ends the mints and the stack, its linked children.
                             exit(Top, kill),
@@ -367,6 +371,24 @@ both_mints_start_before_the_top_returns_and_the_window_ends_it_test() ->
                             process_flag(trap_exit, Trap)
                         end
                 end).
+
+%% Sends Request to Grant in the system domain's envelope, with the system domain's names,
+%% and answers its alias.
+system_send(Grant, Request) ->
+    System = ?ERX_SYSTEM_DOMAIN_ID,
+    Alias = binary_to_term(<<131, 90, 3:16, 119, 9, "d@erxos11", System:32, 1:32, 2:32, 3:32>>),
+    Owner = binary_to_term(<<131, 88, 119, 9, "d@erxos11", 1:32, 0:32, System:32>>),
+    Grant ! {erx_origin, System, {erx_9p, Alias, Owner, Request}},
+    Alias.
+
+%% Grant's answer to Alias, which the test reads from a trace of the grant's calls of
+%% erlang:send/2, as stock cannot reach another domain's alias, within Wait ms, or none.
+system_answer(Grant, Alias, Wait) ->
+    receive
+        {trace, Grant, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
+    after Wait ->
+        none
+    end.
 
 %% The mint's answer to the request tagged Tag, within Wait ms, or none.
 minted(Tag, Wait) ->

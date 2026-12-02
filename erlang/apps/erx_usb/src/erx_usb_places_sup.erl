@@ -37,11 +37,13 @@ served, and its unit shows `no drive` (erx_usb_bot). Drive records the
 reader refuses start no grant: the places log the reason, and every ready
 medium finds no drive, as on a domain whose manifest names none.
 
-The mint names itself the service's mint and acknowledges its start before
-it mounts the tree; its mount, in the mint's own process, reads the streams
-from the places, which by then have started every child and serve the call
-(erx_fs_mint). Each grant of the tree holds the streams' pids, which end
-only with the places, and so with every grant.
+The mint names itself the service's mint, acknowledges its start and answers
+mint requests at once with grants whose root is pending; its preparer, a
+process of its own after the mint's start, reads the streams from the places,
+which by then have started every child and serve the call, and sends them as
+the tree's outcome (erx_fs_mint; docs/design-startup.md, "The pending root").
+Each grant of the tree holds the streams' pids, which end only with the
+places, and so with every grant.
 """.
 -behaviour(supervisor).
 
@@ -114,8 +116,8 @@ init(Drives) ->
 -doc false.
 -spec start_mint(pid()) -> {ok, pid()}.
 start_mint(Places) ->
-    erx_fs_mint:start_link(usb_input, erx_usb_input_tree,
-                           fun() -> list_to_tuple(streams(Places)) end).
+    erx_fs_mint:start_link(usb_input, ?ERX_INPUT_TREE_BYTES, erx_usb_input_tree,
+                           fun() -> {ok, list_to_tuple(streams(Places))} end).
 
 %% The drives' mint (erx_blk_drive:start_mint/1), which finds a drive's grant among the
 %% places' children at each ask.

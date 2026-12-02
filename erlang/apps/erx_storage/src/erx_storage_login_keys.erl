@@ -8,10 +8,13 @@ docs/design-storage.md, "The record volume's one reader"): root's login keys
 read from the record volume's `authorized_keys`, served read-only as the file
 `root`, of 51-byte key blobs one after the other.
 
-* **The holder.** start_mint/0 starts the service's mint, erx_fs_mint,
-  whose mount starts the holder, a process of this module linked to the mint,
-  and answers its pid as the tree, so the mount waits for no read and the mint
-  answers mint requests at once. The holder is the one owner of the result. It
+* **The holder.** start_mint/0 starts the service's mint, erx_fs_mint, which
+  answers mint requests at once with grants whose root is pending. Its
+  one-step preparer (mount/0) asks for the `record_volume` window and starts
+  the holder over it, a process of this module linked to the preparer, which
+  stays linked to the mint, so the holder lives and ends with the mint; the
+  holder's pid is the tree's outcome, so the mount waits for no read. The
+  holder is the one owner of the result. It
   reads nothing until `root` is first asked for, so a boot whose session has
   imported its keys never reads the medium; then it spawns the reader with a monitor and sends it the monitor's reference, which
   tags the reader's one result message, so no other message can be taken for
@@ -66,27 +69,30 @@ Starts the mint of `login_keys_service`, `login_keys`, linked to the caller
 (erx_storage_sup), whose reader reads the block service's `record_volume`
 window, which the service starts exactly when the domain's `-erx_record
 system_image` names it, the domain library's mark of the manifest's
-`record_volume` window (erx_blk_table:booted/1). Neither the start nor the
-mint asks for the window: the reader does, for each sector, so the domain's
-start waits on no device, and a domain whose block service names no such
-window answers `root` with `eio`, as for a sector that does not read.
+`record_volume` window (erx_blk_table:booted/1). The start asks for no window:
+the mint's preparer does (mount/0), so the domain's start waits on no device,
+and a domain whose block service has no such window, or no device, has no
+tree: the outcome is `none` and every grant ends.
 """.
 -spec start_mint() -> {ok, pid()}.
 start_mint() ->
-    erx_fs_mint:start_link(login_keys, ?MODULE, fun() -> holder(fun read_sector/1) end).
+    erx_fs_mint:start_link(login_keys, ?TREE, ?MODULE, fun mount/0).
 
-%% Sector of the record volume, through the block service's record_volume window;
-%% eio when the service names no such window.
-read_sector(Sector) ->
+%% The mount: the holder over the block service's record_volume window, logging to
+%% the kernel log; none without the window or the device. Any other refusal of the
+%% window, a device that did not answer within its deadline among them, ends the
+%% preparer and with it the mint and the domain, whose restart is paced
+%% (docs/design-startup.md, "Waiting at use").
+mount() ->
     case erx_blk_service:window(record_volume) of
-        {ok, Window} -> erx_blk_window:read(Window, Sector, 1);
-        {error, _} -> {error, eio}
+        {ok, Window} ->
+            {ok, Holder} = start_link(fun(Sector) -> erx_blk_window:read(Window, Sector, 1) end,
+                                      fun ?MODULE:log/1),
+            {ok, Holder};
+        {error, no_window} -> none;
+        {error, {refused, no_device}} -> none;
+        {error, Reason} -> exit({login_keys_mount, Reason})
     end.
-
-%% The mount: the holder, linked to the mint that runs this, logging to the kernel log.
-holder(Read) ->
-    {ok, Holder} = start_link(Read, fun ?MODULE:log/1),
-    Holder.
 
 -doc """
 Starts the holder linked to the caller, and its reader, which reads one sector of

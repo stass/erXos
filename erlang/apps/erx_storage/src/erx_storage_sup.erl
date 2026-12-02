@@ -19,18 +19,18 @@ the node and the storage domain:
   which its holder mounts after its start. The domain service's restart
   mounts `/data` afresh;
 * the `system` tree, the booted slot's system partition, served as
-  `system_service` by its mint, which asks for the block service's `system`
-  window and mounts the tree once on it in its own process
+  `system_service` by its mint, whose preparer asks for the block service's
+  `system` window and mounts the tree once on it in its own process
   (erx_storage_system:start_mint/0; docs/design-storage.md, "The `system`
-  tree"). A boot whose block service names no `system` window serves the
-  tree with no image. The domain service's restart mounts the tree afresh;
+  tree"). A boot whose block service names no `system` window has no tree,
+  and every grant of it ends. The domain service's restart mounts the tree afresh;
 * the `login_keys` tree, root's login keys from the record volume, served as
   `login_keys_service` by its mint, whose mount only starts the tree's holder,
   which reads the volume in a reader of its own, so neither this supervisor's
   start nor the mint waits for the medium (erx_storage_login_keys:start_mint/0;
   docs/design-ssh.md, "Root's login keys on the medium"). A boot whose block
-  service names no `record_volume` window answers `root` with `eio`, and a
-  restart reads the medium again when `root` is next asked for.
+  service names no `record_volume` window has no tree, and every grant of it
+  ends; a restart reads the medium again when `root` is next asked for.
 
 The `system` and `login_keys` mints start when the domain's declaration
 names their services (erx_serves), as the data trees' do, so the ready

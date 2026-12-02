@@ -80,6 +80,46 @@ namespace_test_() ->
     {foreach, fun() -> setup(fun unreadable/1, held) end,
      fun cleanup/1, [fun no_row_starts_before_the_namespace_is_in_place/1]}.
 
+%% The first read's bound (docs/design-startup.md, "The first read of start.conf"):
+%% rc.conf disables clock, which the card's defaults run, and keeps kiosk on, which
+%% they leave off. Each case waits out the 10 s bound.
+first_read_bound_test_() ->
+    Clockless = fun(Dir) -> file:write_file(filename:join(Dir, "rc.conf"), <<"clock_enable=\"NO\"\n">>) end,
+    [{foreach, fun() -> setup(Clockless, Namespace, published_manifest()) end, fun cleanup/1,
+      [fun(Setup) -> {timeout, 30, Case(Setup)} end]}
+     || {Namespace, Case} <- [{held, fun a_held_first_read_starts_the_defaults_at_its_bound/1},
+                              {answer, fun a_first_read_answered_in_time_is_kept_past_the_bound/1}]].
+
+%% A first read held past its bound, as by the data grant's held mount: the rows start
+%% at the card's defaults 10 s after the namespace's answer, and the read's answer then
+%% makes the table from the file, stopping clock.
+a_held_first_read_starts_the_defaults_at_its_bound(_Setup) ->
+    fun() ->
+            ok = watch(),
+            ok = sys:suspend(erx_starter_rc),
+            Released = erlang:monotonic_time(millisecond),
+            erx_domain_srv ! release_namespace,
+            Clock = started_within(?CLOCK, 12000),
+            ?assert(is_pid(Clock)),
+            ?assert(erlang:monotonic_time(millisecond) - Released >= 9000),
+            ?assertEqual(unread, rc_conf()),
+            ok = sys:resume(erx_starter_rc),
+            receive {ended, ?CLOCK, Clock, _} -> ok after ?WAIT_MS -> error(the_file_not_applied) end,
+            _ = started(?KIOSK),
+            ?assertEqual(read, rc_conf())
+    end.
+
+%% A first read answered before its bound makes the table from the file, and the bound
+%% passing changes nothing: clock does not start and kiosk keeps running.
+a_first_read_answered_in_time_is_kept_past_the_bound(_Setup) ->
+    fun() ->
+            ok = watch(),
+            Kiosk = started(?KIOSK),
+            ok = wait_until(fun() -> rc_conf() =:= read end),
+            ?assertEqual(none, started_within(?CLOCK, 11000)),
+            ?assert(is_process_alive(Kiosk))
+    end.
+
 %% A package set (erx_starter:packages/2): the image's package dash, which its
 %% manifest row enables, and the installed package notes, which no row enables.
 packages_test_() ->

@@ -290,3 +290,199 @@ domain_pid(D) ->
 
 domain_ref(D) ->
     binary_to_term(<<131, 90, 3:16, 119, 9, "d@erxos11", D:32, 1:32, 2:32, 3:32>>).
+
+%% The pending root (docs/design-startup.md, "The pending root") ------------
+%%
+%% A real mint, of the test tree, for the system domain as its grantee, whose grant needs
+%% no connection; the test is the domain pid the mint answers and the tree's preparer.
+
+-define(SERVICE, fs_mint_test).
+
+%% Runs Fun with a mint of the test tree whose preparer is Mount, or none, linked to the
+%% test, which traps its exit.
+with_mint(Mount, Fun) ->
+    Trap = process_flag(trap_exit, true),
+    persistent_term:put({erx, domain_pid}, self()),
+    {ok, Mint} = erx_fs_mint:start_link(?SERVICE, <<"test">>, erx_fs_test_tree, Mount),
+    try
+        Fun(Mint)
+    after
+        unlink(Mint),
+        exit(Mint, kill),
+        persistent_term:erase({erx, domain_pid}),
+        persistent_term:erase({erx, provides}),
+        process_flag(trap_exit, Trap)
+    end.
+
+%% The mint's answer to a mint request tagged Tag with Limits, within 1 s, or none.
+mint(Mint, Tag) ->
+    mint(Mint, Tag, #{}).
+
+mint(Mint, Tag, Limits) ->
+    System = erx_kernel_records:system_domain(),
+    Mint ! {erx_origin, System, {erx_facet_mint, Tag, ?SERVICE, System, ?PRINCIPAL, Limits}},
+    receive {erx_facet_minted, Tag, Reply} -> Reply after 1000 -> none end.
+
+%% Sends Request to Grant in the system domain's envelope, from owner N on an alias of
+%% its own, N, and answers the alias; system_send/4 names the owner apart.
+system_send(Grant, N, Request) ->
+    system_send(Grant, N, N, Request).
+
+system_send(Grant, Owner, N, Request) ->
+    System = erx_kernel_records:system_domain(),
+    Alias = binary_to_term(<<131, 90, 3:16, 119, 9, "d@erxos11", System:32, N:32, 2:32, 3:32>>),
+    Pid = binary_to_term(<<131, 88, 119, 9, "d@erxos11", Owner:32, 0:32, System:32>>),
+    Grant ! {erx_origin, System, {erx_9p, Alias, Pid, Request}},
+    Alias.
+
+%% Grant's answer to Alias since trace_sends/1, within Wait ms, or none.
+answer_to(Grant, Alias, Wait) ->
+    receive
+        {trace, Grant, call, {erlang, send, [Alias, {erx_9p, Alias, Reply}]}} -> Reply
+    after Wait ->
+        none
+    end.
+
+%% A held Mount, which tells the test its pid and answers {ok, []} once told to go.
+held_mount() ->
+    Test = self(),
+    fun() -> Test ! {mounting, self()}, receive go -> {ok, []} end end.
+
+preparer() ->
+    receive {mounting, Preparer} -> Preparer after ?WAIT -> error(no_mount) end.
+
+%% A mint request is answered while no outcome has come, and its grant serves the request
+%% it holds once the preparer sends {ok, Args}: sent by the test as the preparer, and run
+%% by a held Mount of start_link/4.
+a_mint_answers_before_its_outcome_test_() ->
+    [{"start_link/3", fun() -> answered_before_outcome(none, fun(Mint) -> erx_fs_mint:outcome(Mint, {ok, []}) end) end},
+     {"start_link/4", fun() -> answered_before_outcome(held_mount(), fun(_) -> preparer() ! go, ok end) end}].
+
+answered_before_outcome(Mount, Outcome) ->
+    with_mint(Mount, fun(Mint) ->
+        {ok, Grant, <<"test">>} = mint(Mint, 1),
+        trace_sends(Grant),
+        Version = system_send(Grant, 1, {version, 8192, ?VERSION}),
+        ?assertEqual(none, answer_to(Grant, Version, 200)),
+        ok = Outcome(Mint),
+        ?assertEqual({ok, 8192, ?VERSION}, answer_to(Grant, Version, ?WAIT))
+    end).
+
+%% Over every order of two mint requests, the first grant's end and the outcome, the
+%% mint sends the outcome once to each grant that is live when it comes or starts after
+%% it, and none to a grant that ended before it.
+every_order_hands_each_live_grant_the_outcome_once_test() ->
+    Events = [{mint, 1}, {mint, 2}, {'end', 1}, outcome],
+    Orders = [Order || Order <- permutations(Events),
+                       index({mint, 1}, Order) < index({'end', 1}, Order)],
+    ?assertEqual(12, length(Orders)),
+    lists:foreach(fun outcome_order/1, Orders).
+
+outcome_order(Order) ->
+    with_mint(none, fun(Mint) ->
+        1 = erlang:trace(Mint, true, [send]),
+        [Grants] = [Pid || Pid <- element(2, process_info(Mint, links)), Pid =/= self()],
+        Minted = lists:foldl(fun(Event, Acc) -> order_event(Event, Mint, Grants, Acc) end, #{}, Order),
+        %% A last request, answered only after the mint took every message before it.
+        {ok, _, _} = mint(Mint, 99),
+        Sent = [To || {trace, M, send, {erx_fs_outcome, {ok, []}}, To} <- flush_trace(), M =:= Mint],
+        Expected = #{1 => case index({'end', 1}, Order) < index(outcome, Order) of true -> 0; false -> 1 end, 2 => 1},
+        ?assertEqual({Order, Expected},
+                     {Order, maps:map(fun(_, Grant) -> length([To || To <- Sent, To =:= Grant]) end, Minted)})
+    end).
+
+order_event({mint, Tag}, Mint, _Grants, Minted) ->
+    {ok, Grant, _} = mint(Mint, Tag),
+    Minted#{Tag => Grant};
+order_event({'end', Tag}, _Mint, Grants, Minted) ->
+    Grant = maps:get(Tag, Minted),
+    exit(Grant, kill),
+    dropped(Grants, Grant, ?WAIT),
+    Minted;
+order_event(outcome, Mint, _Grants, Minted) ->
+    ok = erx_fs_mint:outcome(Mint, {ok, []}),
+    ok = taken(Mint, ?WAIT),
+    Minted.
+
+%% Once Mint has taken every message sent to it: its queue empty and Mint waiting in its
+%% receive.
+taken(Mint, Wait) ->
+    case process_info(Mint, [message_queue_len, status]) of
+        [{message_queue_len, 0}, {status, waiting}] -> ok;
+        _ when Wait > 0 -> timer:sleep(1), taken(Mint, Wait - 1);
+        Info -> error({busy, Info})
+    end.
+
+flush_trace() ->
+    receive {trace, _, send, _, _} = Trace -> [Trace | flush_trace()] after 100 -> [] end.
+
+permutations([]) -> [[]];
+permutations(List) -> [[Head | Tail] || Head <- List, Tail <- permutations(List -- [Head])].
+
+index(Event, Order) ->
+    length(lists:takewhile(fun(Other) -> Other =/= Event end, Order)).
+
+%% At none every grant ends, the mint stays up and answers a later request with a grant
+%% that ends at once; a second outcome ends the mint.
+none_ends_every_grant_and_not_the_mint_test() ->
+    with_mint(none, fun(Mint) ->
+        {ok, First, _} = mint(Mint, 1),
+        FirstDown = monitor(process, First),
+        ok = erx_fs_mint:outcome(Mint, none),
+        ?assertEqual({shutdown, no_tree}, receive {'DOWN', FirstDown, _, _, Why} -> Why after ?WAIT -> running end),
+        ?assert(is_process_alive(Mint)),
+        {ok, Later, _} = mint(Mint, 2),
+        LaterDown = monitor(process, Later),
+        %% It may have ended before the test's monitor.
+        ?assertMatch(Ended when Ended =:= noproc; Ended =:= {shutdown, no_tree},
+                     receive {'DOWN', LaterDown, _, _, Why2} -> Why2 after ?WAIT -> running end),
+        ok = erx_fs_mint:outcome(Mint, none),
+        ?assertEqual({second_outcome, ?SERVICE}, receive {'EXIT', Mint, Why3} -> Why3 after ?WAIT -> running end)
+    end).
+
+%% A Mount that crashes ends the mint and every grant.
+a_crashing_mount_ends_the_mint_and_its_grants_test() ->
+    Test = self(),
+    Mount = fun() -> Test ! {mounting, self()}, receive go -> exit(boom) end end,
+    with_mint(Mount, fun(Mint) ->
+        {ok, Grant, _} = mint(Mint, 1),
+        Down = monitor(process, Grant),
+        preparer() ! go,
+        ?assertEqual(boom, receive {'EXIT', Mint, Why} -> Why after ?WAIT -> running end),
+        ?assertEqual(ended, receive {'DOWN', Down, _, _, _} -> ended after ?WAIT -> running end)
+    end).
+
+%% A caller that leaves while its requests are held takes nothing with it: its four
+%% requests fill a window of four, which refuses a fifth emfile, and the mount, which no
+%% request owns, goes on; at admission they run, the caller's fids end with it, its slots
+%% are free, and a second caller's attach is answered from the mounted tree.
+a_caller_that_leaves_leaves_the_mount_running_test() ->
+    with_mint(held_mount(), fun(Mint) ->
+        {ok, Grant, _} = mint(Mint, 1, #{in_flight => 4}),
+        trace_sends(Grant),
+        Left = [system_send(Grant, 1, N, Request)
+                || {N, Request} <- lists:enumerate([{attach, 1, 16#ffffffff, <<"u">>, <<"test">>, 0},
+                                                    {walk, 1, 2, [<<"a">>]}, {getattr, 2, 16#7ff},
+                                                    {getattr, 1, 16#7ff}])],
+        ?assertEqual({error, emfile}, answer_to(Grant, system_send(Grant, 5, {getattr, 1, 16#7ff}), ?WAIT)),
+        preparer() ! go,
+        ?assertMatch([{ok, _}, {ok, [_]}, {ok, _}, {ok, _}], [answer_to(Grant, Alias, ?WAIT) || Alias <- Left]),
+        Second = system_send(Grant, 6, {attach, 3, 16#ffffffff, <<"u">>, <<"test">>, 0}),
+        ?assertMatch({ok, _}, answer_to(Grant, Second, ?WAIT))
+    end).
+
+%% The one-step preparer stays linked to the mint after its outcome, so a process Mount
+%% starts linked to itself, as the login_keys tree's holder, lives and ends with the mint.
+what_a_mount_starts_ends_with_the_mint_test() ->
+    Test = self(),
+    Mount = fun() ->
+                    Test ! {held, spawn_link(fun() -> receive after infinity -> ok end end)},
+                    {ok, []}
+            end,
+    with_mint(Mount, fun(Mint) ->
+        Held = receive {held, Pid} -> Pid after ?WAIT -> error(no_mount) end,
+        Down = monitor(process, Held),
+        ?assertEqual(running, receive {'DOWN', Down, _, _, _} -> ended after 200 -> running end),
+        exit(Mint, kill),
+        ?assertEqual(ended, receive {'DOWN', Down, _, _, _} -> ended after ?WAIT -> running end)
+    end).

@@ -38,9 +38,7 @@ and the files of a drive's EROFS volume, rooted at the image's root
 * **Answers.** Every answer is the decoder's: an error it gives reaches the
   client as it is. There is no writing callback, so every grant of the tree,
   an `rw` one included, refuses each writing operation with `erofs` before
-  any callback (F5). A tree with no image, none/1, still roots a grant,
-  which attaches, answers statfs and clunks, and answers every walk, getattr
-  and open `eio`.
+  any callback (F5).
 
 It runs its reads in the process that calls it, a grant's for the `system`
 tree and the volume's for a drive's volume.
@@ -50,7 +48,7 @@ tree and the volume's for a drive's volume.
 
 -include("generated/erx_abi.hrl").
 
--export([new/3, none/1, path_node/2, entries/2]).
+-export([new/3, path_node/2, entries/2]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, readdir/4, readlink/2,
          statfs/1, clunk/2]).
 -export_type([tree/0, kind/0]).
@@ -60,8 +58,8 @@ tree and the volume's for a drive's volume.
 
 -doc "A file type a tree may serve, as the decoder names it.".
 -type kind() :: directory | regular | symlink.
--doc "A tree over a mount, or `{none, Name}`, a tree with no image.".
--opaque tree() :: #tree{} | {none, binary()}.
+-doc "A tree over a mount.".
+-opaque tree() :: #tree{}.
 
 -doc """
 The tree named Name, which attach's Aname names, over the mount Fs, rooted at
@@ -80,10 +78,6 @@ new(Name, Fs, #{at := At, base := Base, kinds := Kinds}) ->
         {error, _} = Error ->
             Error
     end.
-
--doc "The tree named Name with no image.".
--spec none(binary()) -> tree().
-none(Name) -> {none, Name}.
 
 -doc "The node of a qid path the tree answered.".
 -spec path_node(non_neg_integer(), tree()) -> non_neg_integer().
@@ -112,9 +106,8 @@ init(Tree) ->
     {ok, Tree}.
 
 -doc false.
--spec root(tree()) -> {ok, binary(), non_neg_integer() | none, erx_fs:qid()}.
-root(#tree{name = Name, top = Top, base = Base}) -> {ok, Name, Top, {?ERX_P9_QTDIR, 0, Base}};
-root({none, Name}) -> {ok, Name, none, {?ERX_P9_QTDIR, 0, 0}}.
+-spec root(tree()) -> {ok, binary(), non_neg_integer(), erx_fs:qid()}.
+root(#tree{name = Name, top = Top, base = Base}) -> {ok, Name, Top, {?ERX_P9_QTDIR, 0, Base}}.
 
 %% The decoder would walk a directory's own `.` and `..` entries, neither of which
 %% names anything below the node; the tree refuses both before any walk.
@@ -167,14 +160,12 @@ readdir(Handle, Offset, Max, _Tree) ->
 %% A link's text, on a tree that serves links; einval for any other node, as
 %% readlink(2) answers for a file that is not a link.
 -doc false.
--spec readlink(non_neg_integer() | none, tree()) -> {ok, binary()} | {error, file:posix()}.
+-spec readlink(non_neg_integer(), tree()) -> {ok, binary()} | {error, file:posix()}.
 readlink(Node, #tree{fs = Fs, kinds = Kinds}) ->
     case lists:member(symlink, Kinds) of
         true -> erx_erofs:read_link(Fs, {Node, []});
         false -> {error, einval}
-    end;
-readlink(_Node, {none, _}) ->
-    {error, eio}.
+    end.
 
 -doc false.
 statfs(_Tree) ->
@@ -188,8 +179,7 @@ clunk(_Handle, _Tree) ->
 %% Nodes
 %% ---------------------------------------------------------------------------
 
-%% What the decoder answers of the file File names, of a kind the tree serves; eio
-%% for a tree with no image.
+%% What the decoder answers of the file File names, of a kind the tree serves.
 -spec info(erx_erofs:file(), tree()) -> {ok, erx_erofs:info()} | {error, file:posix()}.
 info(File, #tree{fs = Fs, kinds = Kinds}) ->
     case erx_erofs:read_file_info(Fs, File) of
@@ -200,9 +190,7 @@ info(File, #tree{fs = Fs, kinds = Kinds}) ->
             end;
         {error, _} = Error ->
             Error
-    end;
-info(_File, {none, _}) ->
-    {error, eio}.
+    end.
 
 %% The qid of inode Nid, of file type Type: the inode's (erx_erofs:info()) or a
 %% directory entry's (erx_erofs:entry_type()).

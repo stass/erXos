@@ -413,14 +413,12 @@ data partition whose blocks the mount reader refuses
 boot](../design-storage.md#the-first-boot)). A trial boot mounts the
 volume read-only and writes nothing. A mount that fails ends the
 storage domain, which the domain service starts again at its paced
-rate. In the design the mount runs after the domain's start, so the
-domain reports ready whatever its disk does: the grants of `/data` it
-hands out exist from the start and hold each request until the volume
-has mounted, and a first boot's format delays the first read of
-`/data`, never the grant
+rate. The mount runs after the domain's start, so the domain reports
+ready whatever its disk does: the grants of `/data` it hands out exist
+from the start and hold each request until the volume has mounted, and
+a first boot's format delays the first read of `/data`, never the grant
 ([design-startup.md, The pending root](../design-startup.md#the-pending-root)).
-What is built mounts the volume inside the domain's start, so a mount
-that fails fails the domain's boot before it reports ready.
+A mount that fails ends the running domain, and every grant with it.
 
 ### 16.3.2 What reaches it, and what its failure ends
 

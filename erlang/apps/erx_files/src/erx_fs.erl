@@ -47,9 +47,10 @@ docs/design-tmp.md). A callback's answer that is not one of its shapes
 reaches the client as `eio`.
 """.
 
--export([start_link/3, start_link/4, start_mounted/4, start_mounted/5, reserve_words/2]).
--export([init/2, loop/2, drain/1, format_status/1]).
--export([handle_tree/1]).
+-export([start_link/3, start_link/4, start_pending/4, outcome/2, start_mounted/4, start_mounted/5,
+         reserve_words/2]).
+-export([init/2, init_pending/2, pending/3, loop/2, drain/1, format_status/1]).
+-export([handle_tree/1, subtree/4]).
 -export([open_permitted/3, search_permitted/1, setattr_changes/1, setattr_permitted/5]).
 
 -include("erx_fs_waits.hrl").
@@ -59,6 +60,8 @@ reaches the client as `eio`.
 -define(OWNER_WRITE, 8#200).
 -define(OWNER_SEARCH, 8#100).
 -define(NS, 1000000000).
+%% The message that hands a pending grant its tree's outcome (outcome/2).
+-define(OUTCOME(Outcome), {erx_fs_outcome, Outcome}).
 
 -export_type([qid/0, attr/0, statfs/0, dirent/0, what/0, changes/0, time_change/0, wait/0, grant_handle/0]).
 
@@ -94,8 +97,9 @@ reaches the client as `eio`.
 %% A tree whose grants a facet row's `tree` may root within it (abi/services/files.txt)
 %% adds subtree: the init Args of a grant of the tree Args name, rooted at the root Tree
 %% names for Grantee, the domain the grant is for and the principal its mint named
-%% (erx_fs_grants:grantee/0), or {error, einval}. erx_fs_grants asks it before such a
-%% grant starts; a tree without it starts no grant whose row states a tree.
+%% (erx_fs_grants:grantee/0), or {error, einval}. subtree/4 asks it before such a
+%% grant starts, or a pending one admits its root; a tree without it starts no grant
+%% whose row states a tree.
 -callback subtree(Args :: term(), Tree :: atom(), Grantee :: erx_fs_grants:grantee()) ->
               {ok, Args1 :: term()} | {error, einval}.
 %% The tree the grant roots in: its name, which attach's Aname must match, and its root.
@@ -260,14 +264,49 @@ lives as long as this domain without it.
                    exports => module()}) ->
           {ok, pid(), grant_handle()} | {error, term()}.
 start_link(Module, Args, Rights, Options) ->
+    proc_lib:start_link(?MODULE, init, [self(), {Module, Args, Rights, Options}],
+                        infinity, [{max_heap_size, heap(Module, Options)}]).
+
+%% A grant's heap bound: the row's, or the reserve of reserve_words/2.
+heap(Module, Options) ->
     Bound = case Options of
                 #{max_heap_size := Words} -> Words;
                 #{} -> reserve_words(Module, Options)
             end,
-    Heap = #{size => Bound, kill => true,
-             include_shared_binaries => true},
-    proc_lib:start_link(?MODULE, init, [self(), {Module, Args, Rights, Options}],
-                        infinity, [{max_heap_size, Heap}]).
+    #{size => Bound, kill => true, include_shared_binaries => true}.
+
+-doc """
+Serves one grant of the tree `Tree` that `Module` serves, before the tree is
+there: a files mint's grant (erx_fs_mint), whose root is pending
+(docs/design-files.md, "A mint's grant runs nothing until its root is
+admitted"). It takes `Options` as start_link/4 does, and `subtree`,
+`{Tree, Grantee}` for a grant a facet row roots at the tree's subtree `Tree`
+(subtree/4), which turns the arguments of the tree's outcome into those of
+this grant's tree (by default the outcome's own). It
+answers its start with its handle, `{Pid, Tree, Rights}`, at once; it takes
+every frame through its core, which holds each request it admits, until
+outcome/2 brings it the tree's outcome: at `{ok, Args}` it starts its tree
+from those arguments and admits the root, which must name
+`Tree`, and then runs what it holds; at `none` it ends, as it does at a root
+refused, with one line in the log.
+""".
+-spec start_pending(module(), binary(), erx_fs_grant:rights(), map()) ->
+          {ok, pid(), grant_handle()} | {error, term()}.
+start_pending(Module, Tree, Rights, Options) when is_binary(Tree) ->
+    proc_lib:start_link(?MODULE, init_pending, [self(), {Module, Tree, Rights, Options}],
+                        infinity, [{max_heap_size, heap(Module, Options)}]).
+
+-doc """
+Hands a grant started by start_pending/4 its tree's outcome: `{ok, Args}`, the
+arguments its tree starts from, or `none`, the tree having nothing to serve.
+Only a process of the grant's own domain sends it, bare: a message of any other
+domain reaches the grant in its envelope, which the grant's funnel takes as a
+frame.
+""".
+-spec outcome(pid(), {ok, term()} | none) -> ok.
+outcome(Grant, Outcome) when Outcome =:= none; tuple_size(Outcome) =:= 2, element(1, Outcome) =:= ok ->
+    Grant ! ?OUTCOME(Outcome),
+    ok.
 
 -doc """
 What any grant of `Module`'s tree and these bounds may hold beside the tree's own
@@ -298,10 +337,7 @@ largest_node(Module) ->
 init(Parent, {Module, Args, Rights, Options}) ->
     _ = process_flag(sensitive, maps:get(sensitive, Options, false)),
     {module, Module} = code:ensure_loaded(Module),
-    Fs = case Module:init(Args) of
-             {ok, _} = Handle -> Handle;
-             {own, _} = Own -> Own
-         end,
+    Fs = start_tree(Module, Args),
     Client = maps:get(client, Options, own),
     case erx_fs_grant:new((maps:with([pool, in_flight, msize], Options))#{
                             module => Module, fs => Fs, rights => Rights, client => Client}) of
@@ -314,6 +350,10 @@ init(Parent, {Module, Args, Rights, Options}) ->
 %% A grant whose root the core admitted, exported to its client and then
 %% answered with its handle.
 serve(Parent, Grant, Client, Options) ->
+    serve(Parent, Grant, Client, Options, fun loop/2).
+
+%% A grant exported to its client and answered with its handle, then served by Next.
+serve(Parent, Grant, Client, Options, Next) ->
     %% The monitor comes first: a connection that ends at any time from here on,
     %% before the export or after it, ends the grant, and a port or process that
     %% has ended already is answered at once with a 'DOWN'.
@@ -321,10 +361,93 @@ serve(Parent, Grant, Client, Options) ->
     case export(Client, maps:get(exports, Options, erx_dist)) of
         ok ->
             proc_lib:init_ack(Parent, {ok, self(), handle(Grant)}),
-            loop(Grant, ConnectionMonitor);
+            Next(Grant, ConnectionMonitor);
         {error, _} = Refused ->
             proc_lib:init_ack(Parent, Refused)
     end.
+
+%% The root a pending grant admits at its tree's outcome, as plain data: its tree's
+%% module and name, its client, and the subtree a facet row roots it at, or none.
+-record(root, {module :: module(), tree :: binary(), client :: term(),
+               subtree :: {atom(), erx_fs_grants:grantee()} | none}).
+
+-doc false.
+-spec init_pending(pid(), {module(), binary(), erx_fs_grant:rights(), map()}) -> no_return().
+init_pending(Parent, {Module, Tree, Rights, Options}) ->
+    _ = process_flag(sensitive, maps:get(sensitive, Options, false)),
+    {module, Module} = code:ensure_loaded(Module),
+    Client = maps:get(client, Options, own),
+    {ok, Grant} = erx_fs_grant:new((maps:with([pool, in_flight, msize], Options))#{
+                                     module => Module, tree => Tree, rights => Rights, client => Client}),
+    Root = #root{module = Module, tree = Tree, client = Client, subtree = maps:get(subtree, Options, none)},
+    serve(Parent, Grant, Client, Options, fun(G, Monitor) -> pending(G, Monitor, Root) end).
+
+%% A callback module's tree from its arguments: a handle to it, or the tree itself.
+start_tree(Module, Args) ->
+    case Module:init(Args) of
+        {ok, _} = Handle -> Handle;
+        {own, _} = Own -> Own
+    end.
+
+%% A grant whose root is pending takes every frame through its core, which holds
+%% what it admits, until its tree's outcome: then it admits its root and is served
+%% as every grant is, or ends. Its connection's end ends it as at any time.
+-doc false.
+-spec pending(erx_fs_grant:grant(), reference() | none, #root{}) -> no_return().
+pending(Grant, ConnectionMonitor, Root) ->
+    receive
+        {'DOWN', ConnectionMonitor, _PortOrProcess, _, _} when is_reference(ConnectionMonitor) ->
+            ?MODULE:drain(perform(erx_fs_grant:client_ended(Grant)));
+        ?OUTCOME({ok, Args}) ->
+            ?MODULE:loop(admit(Args, Grant, Root), ConnectionMonitor);
+        ?OUTCOME(none) ->
+            exit({shutdown, no_tree});
+        Frame ->
+            ?MODULE:pending(perform(erx_fs_grant:handle_frame(Frame, Grant)), ConnectionMonitor, Root)
+    end.
+
+%% The outcome's arguments, rooted at the grant's subtree if it has one, start its tree
+%% and admit its root.
+admit(Args, Grant, #root{module = Module, tree = Tree, client = Client, subtree = Subtree}) ->
+    case rooted(Module, Args, Subtree) of
+        {ok, Rooted} -> admitted(erx_fs_grant:admit_root(start_tree(Module, Rooted), Grant), Tree, Client);
+        {error, Reason} -> refused(Tree, Client, Reason)
+    end.
+
+rooted(_Module, Args, none) -> {ok, Args};
+rooted(Module, Args, {Subtree, Grantee}) -> subtree(Module, Args, Subtree, Grantee).
+
+-doc """
+The arguments of a grant for `Grantee` rooted at `Tree` within the tree `Args`
+name, from the tree's module, which roots none there unless it has subtree/3 and
+that answers it: `{ok, Args1}` or `{error, einval}`.
+""".
+-spec subtree(module(), term(), atom(), erx_fs_grants:grantee()) -> {ok, term()} | {error, einval}.
+subtree(Module, Args, Tree, Grantee) ->
+    _ = code:ensure_loaded(Module),
+    case erlang:function_exported(Module, subtree, 3) of
+        true -> Module:subtree(Args, Tree, Grantee);
+        false -> {error, einval}
+    end.
+
+admitted({ok, Grant}, _Tree, _Client) -> run_held(Grant);
+admitted({error, Reason}, Tree, Client) -> refused(Tree, Client, Reason).
+
+%% Every request held while the root was pending runs, oldest first, each as one
+%% step whose effects are performed before the next.
+run_held(Grant) ->
+    case erx_fs_grant:next_held(Grant) of
+        none -> Grant;
+        Step -> run_held(perform(Step))
+    end.
+
+%% A root refused, by the check or by its subtree's rooting, ends the grant with one
+%% line naming the tree, the client and the reason; each held request's client
+%% answers eio at the end, through its monitor of the grant.
+refused(Tree, Client, Reason) ->
+    logger:notice("files: a grant of ~ts for domain ~0p ended: its root was refused (~0p)",
+                  [Tree, Client, Reason]),
+    exit({shutdown, {root, Reason}}).
 
 %% The grant's handle: its pid, the tree it reaches and the rights it serves.
 handle(Grant) ->

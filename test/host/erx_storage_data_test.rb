@@ -39,6 +39,14 @@ class ErxStorageDataTest < Minitest::Test
              anchor: 'names({_Volume, Root}) -> binary:split(Root, <<"/">>, [global, trim_all]);',
              replacement: 'names({_Volume, _Root}) -> [];',
              caught_by: 'a_state_tree_reaches_only_its_own_test'),
+    Seed.new(fault: 'a failed window ask taken as no window, so /data is absent for the run', source: LAYOUT,
+             anchor: "mounted({error, Reason}) ->\n    exit({data_mount, Reason}).",
+             replacement: "mounted({error, _Reason}) ->\n    none.",
+             caught_by: 'a_failed_window_ask_ends_the_data_supervisor_test_'),
+    Seed.new(fault: 'a window ask the device did not answer taken as no device, so /data is absent for the run',
+             source: LAYOUT, anchor: 'mounted({error, {refused, no_device}}) ->',
+             replacement: 'mounted({error, {refused, _}}) ->',
+             caught_by: 'a_failed_window_ask_ends_the_data_supervisor_test_'),
     Seed.new(fault: 'a mount step that formats on any failed mount', source: LAYOUT,
              anchor: 'recovery(_Role, _Mode, _Recovery) -> none.',
              replacement: 'recovery(_Role, _Mode, _Recovery) -> format.',
@@ -112,9 +120,10 @@ class ErxStorageDataTest < Minitest::Test
              replacement: "runs_written([], _Window) ->\n    case ok of",
              caught_by: 'a_fresh_partition_is_formatted_mounted_and_laid_out_once_test'),
     Seed.new(fault: "the data window asked for in the volume's start", source: LAYOUT,
-             anchor: "    proc_lib:init_ack(Parent, {ok, self()}),\n    hold(mounted(erx_blk_service:window(data))).",
-             replacement: "    Window = erx_blk_service:window(data),\n    proc_lib:init_ack(Parent, {ok, self()}),\n    hold(mounted(Window)).",
-             caught_by: 'the_volume_start_waits_on_no_device_test')
+             anchor: "    proc_lib:init_ack(Parent, {ok, self()}),\n    Volume = mounted(erx_blk_service:window(data)),\n",
+             replacement: "    Window = erx_blk_service:window(data),\n    proc_lib:init_ack(Parent, {ok, self()}),\n" \
+                          "    Volume = mounted(Window),\n",
+             caught_by: 'the_data_start_waits_on_no_device_test_')
   ].freeze
 
   def test_eunit_cases_pass

@@ -161,7 +161,7 @@ of the operation is kept after it. Grants and line operations take their tags
 from one counter, so a tag names one of them at most.
 """.
 
--export([new/1, step/2, grants/1, granted/3, granted_names/2, granted_services/2, granted_of/3, in_place/3, settled/3,
+-export([new/1, step/2, deadline/0, grants/1, granted/3, granted_names/2, granted_services/2, granted_of/3, in_place/3, settled/3,
          pair_area/3]).
 -export_type([state/0, config/0, event/0, action/0, grant/0, key/0, pair/0, query/0]).
 
@@ -302,6 +302,13 @@ entry(Server, Service, Limits, Mark) ->
 
 is_template({template, _}) -> true;
 is_template(_Grantee) -> false.
+
+-doc """
+The deadline, in milliseconds, a grant's whole operation is given unless the
+configuration names another (new/1).
+""".
+-spec deadline() -> pos_integer().
+deadline() -> ?DEADLINE.
 
 -doc "Each grant's state, by its key.".
 -spec grants(state()) -> #{key() => grant()}.

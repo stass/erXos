@@ -527,16 +527,23 @@ What the funnel admits the grant then holds instead of running: each
 request but a flush waits, in arrival order, for its root, an event of
 which nothing has begun, so [Flush](#flush) applies unchanged. A flush
 of a held request has that request answered `{error, eintr}` at once
-and is answered after it, and a flush of anything else is answered at
-once. A clunk or
-`remove` whose fid no held request names finds no fid and answers
-`ebadf` at once, as at a serving grant, and one whose fid a held
-request names, as the fid it acts on or the fid it makes, is held
-behind that request. Since admission comes before retention, every
-held request is one of the requests in flight that the grant's heap
-reserve counts at the frame size the funnel admits
-(`erx_fs:reserve_words/2`), so a pending grant needs no memory a
-serving one does not; and its monitor of what it ends with comes before
+and is answered after it; a flush of a held clunk or `remove`, which
+has begun to end its fid, waits for it and is answered after its clunk
+runs, as at a serving grant; and a flush of anything else is answered
+at once. A clunk or `remove` whose fid no held request names finds no
+fid and answers `ebadf` at once, as at a serving grant. One whose fid
+a held request names, as the fid it acts on or the fid it makes, is
+held behind that request, unless a held clunk or `remove` already
+names that fid, when it too finds no fid; and a held one runs, finding
+no fid, as soon as a flush leaves no held request but itself naming
+its fid. So every held request other than a clunk or `remove` is one
+of the requests in flight, and each held clunk or `remove` ends a
+different fid that one of them names. Since admission comes before
+retention, those requests in flight are what the grant's heap reserve
+counts at the frame size the funnel admits (`erx_fs:reserve_words/2`),
+and the endings beside them are bounded by the fids they name, as a
+serving grant's endings are by its fids, so a pending grant needs no
+memory a serving one does not; and its monitor of what it ends with comes before
 its export, as for every grant, so a connection that ends while the
 root is pending ends the grant.
 
@@ -550,7 +557,10 @@ the walk runs and makes its fid, as for every walk, so an owner that
 ended while its walk was held gives its `DOWN` at once and its fid is
 clunked ([Fid owners](#fid-owners)). A root the check refuses ends the
 grant, with one log line in the server's domain naming the tree, the
-grantee's domain id and the reason. A grant that ends with requests
+grantee's domain id and the reason, and so does a subtree its row
+states that the tree's module refuses to root for the grantee
+(`subtree/3`), which a grant whose root is pending learns only at the
+outcome, where a serving start would have refused the grant itself. A grant that ends with requests
 held answers none of them: each client's request answers `eio` through
 the client's monitor of the grant, as at any server's end
 ([Erlang clients](#erlang-clients-prim_file-and-erx_file_remote)). The
@@ -1930,7 +1940,10 @@ added:
   `erx_ns:home_place/1` refuses a name that is not one path name, so
   no name reaches above `/home`, and maps `root` to `/root`. A grant
   of `home` whose row states no tree has no root and is not started,
-  so no grant reaches the homes as a whole.
+  so no grant reaches the homes as a whole; a mint's grant, whose root is
+  pending until the volume's outcome, ends there instead, its tree's
+  `init` refusing a home with no root
+  ([Version and attach](#version-and-attach)).
 * **The row.** The build derives a read-write facet row `home` of the
   manifest's service `home_service`, with `tree home`, for every session
   template but the app template, whose sessions have their own directory

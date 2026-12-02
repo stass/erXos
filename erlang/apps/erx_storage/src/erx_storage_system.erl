@@ -21,15 +21,16 @@ partition.
   fails with `undef`. So no caller can hand the mount a layout or a root
   hash, and only the mint mounts the tree: every block the
   reader parses, the directories included, matched the root hash the boot
-  image pins before it is parsed (E1), and a partition changed under a
-  rebuilt tree answers `eio`. A mount that serves its tree logs `serving the system
+  image pins before it is parsed (E1), so a partition changed under a
+  rebuilt tree opens no image. A mount that serves its tree logs `serving the system
   tree`, so a boot shows it served one. A record that is absent or refused, an image the reader refuses,
-  and an image whose `apps/` is not a directory leave a tree with no image
-  (erx_erofs_tree:none/1); the reason goes to the log once.
+  and an image whose `apps/` is not a directory leave no tree: the outcome
+  is `none`, and the reason goes to the log once.
 * **Serving.** start_mint/0 starts the service's mint, erx_fs_mint, which
-  mounts the tree once, in its own process, and starts each grant,
-  `erx_fs:start_link(erx_erofs_tree, Tree, Rights)` with its facet row's
-  rights, on the one tree mount/0 answers, which never changes, so a grant
+  answers each mint request at once with an erx_fs grant of the tree with
+  its facet row's rights, its root pending; the mint's preparer mounts the
+  tree once (mount/0) and sends the mint the outcome, so each grant serves
+  the one tree mount/0 answers, which never changes, and a grant
   reads the image in its own processes and grants share nothing but the
   window. The tree roots at the partition's `apps/`: a node is an inode a
   walk below it answered, so no request reaches a file outside it (no walk
@@ -39,9 +40,8 @@ partition.
   writing operation with `erofs` before any callback (F5).
 
 Every answer is the reader's: an error it gives reaches the client as it
-is, a block that did not match its tree as `eio`. A grant of a tree with no
-image attaches, answers statfs and clunks, and answers every walk, getattr
-and open `eio`, so it reaches no file.
+is, a block that did not match its tree as `eio`. At the outcome `none`
+every grant of the tree ends, so it reaches no file.
 """.
 
 -export([start_mint/0, log/1]).
@@ -59,40 +59,46 @@ and open `eio`, so it reaches no file.
 
 -doc """
 Starts the mint of `system_service`, `system`, linked to the caller
-(erx_storage_sup), which names itself the service's mint at once. Only then,
-in its own process, does the mint ask the block service for the `system`
-window and mount the tree once on it (mount/0), so the domain's start waits
-on no device, and it hands each grantee an erx_fs grant of that tree with its
-facet row's rights (erx_fs_mint). A boot whose block service names no
-`system` window serves the tree with no image.
+(erx_storage_sup), which names itself the service's mint and answers mint
+requests at once, each with a grant whose root is pending. Its preparer, a
+process linked to it, asks the block service for the `system` window and
+mounts the tree once on it (mount/0), so the domain's start waits on no
+device; each grant then serves that tree with its facet row's rights
+(erx_fs_mint). A boot whose block service has no `system` window, or no
+device, has no tree: the outcome is `none` and every grant ends.
 """.
 -spec start_mint() -> {ok, pid()}.
 start_mint() ->
-    erx_fs_mint:start_link(system, erx_erofs_tree, fun mount/0).
+    erx_fs_mint:start_link(system, ?TREE, erx_erofs_tree, fun mount/0).
 
 %% The image of the block service's `system` window, mounted with the layout of this
-%% domain's `system_image` record and logging to the kernel log, or the tree with no
-%% image when the service names no such window.
+%% domain's `system_image` record and logging to the kernel log; none when the service
+%% has no such window or no device. Any other refusal of the window, a device that did
+%% not answer within its deadline among them, ends the preparer and with it the mint
+%% and the domain, whose restart is paced (docs/design-startup.md, "Waiting at use").
 mount() ->
     case erx_blk_service:window(system) of
         {ok, Window} -> mount(Window, erx_device_record:system_image(), fun ?MODULE:log/1);
-        {error, _} -> erx_erofs_tree:none(?TREE)
+        {error, no_window} -> none;
+        {error, {refused, no_device}} -> none;
+        {error, Reason} -> exit({system_mount, Reason})
     end.
 
 -doc """
 Mounts the image of `Window` with `Record`, the layout of the `system_image`
-record as erx_device_record:system_image/0 answers it, or answers a tree with
-no image for a refused record, an image the reader refuses or one whose
-`apps/` is not a directory, the reason handed to `Log`.
+record as erx_device_record:system_image/0 answers it: the tree's outcome,
+`{ok, Tree}`, or `none` for a refused record, an image the reader refuses or
+one whose `apps/` is not a directory, the reason handed to `Log`.
 """.
--spec mount(pid(), erx_device_record:system_image(), fun((binary()) -> term())) -> erx_erofs_tree:tree().
+-spec mount(pid(), erx_device_record:system_image(), fun((binary()) -> term())) ->
+          {ok, erx_erofs_tree:tree()} | none.
 mount(Window, Record, Log) ->
     case Record of
         {ok, Layout} ->
             mounted(mount_window(Window, Layout, Log), Log);
         {error, {bad_device_record, Reason}} ->
             _ = Log(iolist_to_binary(["no system tree: ", Reason])),
-            erx_erofs_tree:none(?TREE)
+            none
     end.
 
 %% The mount of the window's image, opened against Layout, its later diagnostics handed
@@ -107,14 +113,14 @@ mounted({ok, Fs}, Log) ->
     case erx_erofs_tree:new(?TREE, Fs, #{at => [?APPS], base => 0, kinds => ?KINDS}) of
         {ok, Tree} ->
             _ = Log(<<"serving the system tree">>),
-            Tree;
+            {ok, Tree};
         {error, _} ->
             _ = Log(<<"no system tree: the image has no apps directory">>),
-            erx_erofs_tree:none(?TREE)
+            none
     end;
 mounted({error, _Posix, Diagnostic}, Log) ->
     _ = Log(Diagnostic),
-    erx_erofs_tree:none(?TREE).
+    none.
 
 %% The kernel log line of a refused mount or a failed operation, which runs in the
 %% process that read the image: a fun of an exported function, so a reload of this

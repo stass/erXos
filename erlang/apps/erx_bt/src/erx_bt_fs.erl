@@ -28,12 +28,13 @@ What reaches it:
 
 **The tree's grants are the mint's** (docs/design-bluetooth.md, "The control tree"). The
 mint of `bluetooth`, `erx_bt_tree_mint` (start_mint/0), starts with `erx_bt_top`, before
-init's ready report, while this process starts with the rest of the stack after it; the
-mint's mount, mounted/0, waits for the message this process sends it once its start has
-taken the store's state, and every grant of the tree serves from the pid it carries. This
-process is a temporary, `significant` child of `erx_bt_sup`, so its end ends the domain,
-and the mount links the mint to it, so its end ends the mint and every grant even before
-that: no grant ever holds the pid of a window process that has ended. It registers
+init's ready report, and answers each mint request at once with a grant whose root is
+pending (docs/design-startup.md, "The pending root"); this process starts with the rest
+of the stack after it and is the tree's preparer: its start sends the mint the tree's
+outcome, `{ok, self()}`, and every grant of the tree serves from that pid. This process is
+a temporary, `significant` child of `erx_bt_sup`, so its end ends `erx_bt_sup`, then
+`erx_bt_top`, which restarts nothing, and with it the mint and every grant: no link joins
+the mint and this process, and no grant outlives it to serve another. It registers
 before it takes the store's state, so a `forget` the store
 confirms after that reaches it as `{store, read}`, and one confirmed before is in the
 state it takes.
@@ -46,7 +47,7 @@ report and `sys:get_status/1` show the core's `facts/1` alone.
 -include_lib("kernel/include/logger.hrl").
 -include("erx_fs_waits.hrl").
 
--export([start_link/0, start_mint/0, mounted/0]).
+-export([start_link/0, start_mint/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, format_status/1]).
 
 -record(fs, {core :: erx_bt_window:core(),
@@ -67,32 +68,22 @@ start_link() ->
 -doc """
 Starts the mint of the control tree, the service `bluetooth`, below `erx_bt_top` from the
 boot script, registered as `erx_bt_tree_mint`, the name this process tells its pid to.
-The mint names itself the service's mint and returns before it runs mounted/0.
+The mint names itself the service's mint, returns and takes mint requests at once.
 """.
 -spec start_mint() -> {ok, pid()}.
 start_mint() ->
-    {ok, Mint} = erx_fs_mint:start_link(bluetooth, erx_bt_fs_tree, fun mounted/0),
+    {ok, Mint} = erx_fs_mint:start_link(bluetooth, erx_bt_fs_tree:tree_name(), erx_bt_fs_tree),
     true = register(erx_bt_tree_mint, Mint),
     {ok, Mint}.
-
--doc """
-The tree's mount, run in the mint's process: the pid of this service, which the mint's
-grants serve from, once its start has sent it as `{erx_bt_fs, Pid}`, linked to the mint,
-so the window's end ends the mint and every grant with it whatever restarts the
-supervisors allow. A mint request that comes first waits in the mint's queue.
-""".
--spec mounted() -> pid().
-mounted() ->
-    receive {erx_bt_fs, Pid} when is_pid(Pid) -> link(Pid), Pid end.
 
 %% gen_server registers the name before init/1 runs, so the store's notice of a forget
 %% confirmed after known/0 answers finds this process. The mint is erx_bt_top's, so it
 %% is there whenever erx_bt_sup runs; a host test that runs the service alone has none,
-%% and the send to its name reaches no one.
+%% and the outcome sent to its name reaches no one.
 -doc false.
 init([]) ->
     Core = erx_bt_window:new(erx_bt_store:known()),
-    {erx_bt_tree_mint, node()} ! {erx_bt_fs, self()},
+    ok = erx_fs_mint:outcome(erx_bt_tree_mint, {ok, self()}),
     {ok, #fs{core = Core}}.
 
 %% An open is named by the opening grant and a reference, and its grant is monitored, so

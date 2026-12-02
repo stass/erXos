@@ -120,8 +120,10 @@ wait for a successor facet (`otp/erts/preloaded/src/erx_facets.erl:129-165`).
 
 1. **Every wait ends.** Every wait on a device or a peer, recovery
    steps included, has a deadline in the state of a pure core. Consumer:
-   every caller of a driver; without it a silent device hangs its
-   callers (virtio-blk today).
+   every caller of a driver and the driver's own recovery; without it a
+   silent device hangs its callers, or, where only a caller's deadline
+   answers them, is never reset (virtio-blk today: `erx_blk`'s call
+   timeout answers its callers `eio`, and nothing resets the device).
 2. **A failure costs the least it can.** A request's failure tries
    that request's, pipe's and device's rungs before one that ends a
    neighbour. Consumer: the keyboard and every other drive on a USB
@@ -768,10 +770,13 @@ The gaps between the code and this model, by stack:
   (`erx_blk_sd.erl:30-38`, `erx_blk_sup.erl:16-20`, `:53`), and that
   supervisor starts the device process ahead of the service, so the
   device's end would take the service with it. virtio-blk has no request
-  deadline (no timer in `erx_blk_virtio.erl`), and a device that fails a
-  step of its bring-up makes `init/1` return `ignore`, so no driver runs
-  and nothing tries again (`erx_blk_virtio.erl:18-19`). Nothing is
-  retried. Each window is bound to the device process it first reached
+  deadline of its own on the device (no timer in `erx_blk_virtio.erl`):
+  `erx_blk`'s call timeout, 30 s, answers each caller of a silent device
+  `eio` (`erx_blk.erl:42,135`), but nothing resets the device. An empty
+  virtio-mmio transport makes `init/1` answer `ignore`, a configuration
+  and not a fault; a bring-up that fails runs after the start and ends
+  the device process, and with it the storage domain, whose paced
+  restart is the only retry (`erx_blk_virtio.erl:20-29`). Each window is bound to the device process it first reached
   and answers `eio` once that process ends
   ([design-storage.md](design-storage.md#read-write-storage)).
 * **Bluetooth.** As the model, except as follows: deadlines are in state, a ready core's

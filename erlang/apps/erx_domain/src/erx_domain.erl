@@ -46,7 +46,7 @@ or stopped.
 
 -export([create/1, start_session/2, start_session_request/2, start_app/2, info/1, introduce/2, line/4,
          line_request/4, stop/2, id/1, node/1, pid/1]).
--export([system_principal/0, system_principal_request/0, system_namespace/0, server_settled/1,
+-export([system_principal/0, system_principal_request/0, system_namespace/0, grant_deadline/0, server_settled/1,
          await_grant/2, system_granted/1, end_begin/0, release_held/0]).
 -export([inspect_view/1, system_report/0]).
 -export_type([domain/0, spec/0, start/0]).
@@ -235,6 +235,16 @@ debuggability").
 -spec system_namespace() -> gen_server:request_id().
 system_namespace() ->
     gen_server:send_request(erx_domain_srv, {settled, namespace}).
+
+-doc """
+The deadline, in milliseconds, a files grant's whole operation is given
+(erx_domain_mints:deadline/0): how long the start table awaits its first read
+of rc.conf before it starts the rows at their defaults (docs/design-startup.md,
+"The first read of start.conf").
+""".
+-spec grant_deadline() -> pos_integer().
+grant_deadline() ->
+    erx_domain_mints:deadline().
 
 -doc """
 Asks the domain service to answer once the server of service Name has

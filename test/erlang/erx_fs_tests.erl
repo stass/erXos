@@ -21,6 +21,8 @@ test/host/erx_fs_test.rb runs these on stock OTP and seeds a fault for each.
 
 %% This module is also a tree with a root and no write/4 (tree_without_write_is_read_only_test).
 -export([root/1]).
+%% A logger handler that hands each event to the test (pending_root_log/1).
+-export([log/2]).
 
 -define(NOFID, 16#ffffffff).
 -define(TREE, <<"test">>).
@@ -1564,3 +1566,130 @@ made_pages(Handle, Offset) ->
         {ok, []} -> [];
         {ok, Page} -> Page ++ made_pages(Handle, Offset + length(Page))
     end.
+
+%% The pending root (docs/design-startup.md, "The pending root") -----------
+
+%% A grant of the test tree whose root is pending, with Options, unlinked.
+pending_grant(Options) ->
+    {ok, Grant, {Grant, ?TREE, rw}} = erx_fs:start_pending(erx_fs_test_tree, ?TREE, rw, Options),
+    unlink(Grant),
+    Grant.
+
+%% A pending grant answers its start with its pid and tree at once; a walk from NOFID,
+%% an open, a read and a clunk pipelined before the outcome are answered none before it
+%% and every one, in order, after it.
+a_pending_grant_runs_pipelined_requests_after_its_outcome_test() ->
+    Grant = pending_grant(#{}),
+    Aliases = [send(Grant, self(), Request)
+               || Request <- [{walk, ?NOFID, 2, [<<"x">>]}, {lopen, 2, ?O_RDONLY}, {read, 2, 0, 100}, {clunk, 2}]],
+    ?assertEqual([none, none, none, none], [reply_within(Alias, 100) || Alias <- Aliases]),
+    ok = erx_fs:outcome(Grant, {ok, [{file, <<"x">>, <<"hello">>}]}),
+    ?assertMatch([{ok, [{0, 0, 7}]}, {ok, {0, 0, 7}, _}, {ok, <<"hello">>}, ok], [answer(Alias) || Alias <- Aliases]),
+    stop(Grant).
+
+%% The full window: with in_flight 4, four held reads fill it and a fifth is refused emfile
+%% at once; a flush of each held read, sent past the bound, answers that read eintr and
+%% then itself, so nothing is left to run at admission.
+a_full_pending_window_still_takes_flushes_test() ->
+    flush_tree_calls(),
+    Grant = pending_grant(#{in_flight => 4}),
+    Reads = [send(Grant, self(), {read, 1, 0, 10}) || _ <- lists:seq(1, 4)],
+    ?assertEqual({error, emfile}, call(Grant, {read, 1, 0, 10})),
+    [begin
+         Flush = send(Grant, self(), {flush, Read}),
+         ?assertEqual({error, eintr}, answer(Read)),
+         ?assertEqual(ok, answer(Flush))
+     end || Read <- Reads],
+    ok = erx_fs:outcome(Grant, {ok, [{observer, self()}]}),
+    ?assertEqual({ok, ?ROOT_QID}, attach(Grant, 1)),
+    ?assertEqual([], [Callback || Callback <- tree_calls(), Callback =:= read]),
+    stop(Grant).
+
+%% A frame on the alias of a held request is dropped, and the held request is answered
+%% once, after admission.
+a_live_alias_of_a_held_request_takes_no_second_frame_test() ->
+    Grant = pending_grant(#{}),
+    Alias = alias([reply]),
+    Grant ! {erx_9p, Alias, self(), {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}},
+    Grant ! {erx_9p, Alias, self(), {statfs, 1}},
+    ok = erx_fs:outcome(Grant, {ok, []}),
+    ?assertEqual({ok, ?ROOT_QID}, answer(Alias)),
+    ?assertEqual(none, reply_within(Alias, 100)),
+    stop(Grant).
+
+%% The funnel holds nothing it would not keep at a serving grant: a malformed frame, one
+%% over the largest msize and one in another domain's envelope, sent while the root is
+%% pending, are refused or dropped, and the core holds no request and is no larger.
+the_pending_funnel_keeps_nothing_it_refuses_test() ->
+    {ok, Core} = erx_fs_grant:new(#{module => erx_fs_test_tree, tree => ?TREE, rights => rw, client => ?CLIENT}),
+    Frame = fun(D, Request) -> {erx_origin, D, {erx_9p, domain_ref(?CLIENT), domain_pid(?CLIENT), Request}} end,
+    Size = erts_debug:flat_size(Core),
+    [begin
+         {_, After} = erx_fs_grant:handle_frame(Message, Core),
+         ?assertMatch(#{held := 0, in_flight := 0, aliases := 0}, erx_fs_grant:info(After)),
+         ?assertEqual(Size, erts_debug:flat_size(After))
+     end || Message <- [Frame(?CLIENT, {walk, 1, 2, [<<"a/b">>]}),
+                        Frame(?CLIENT, {write, 1, 0, binary:copy(<<0>>, 70000)}),
+                        Frame(?THIRD, {attach, 1, ?NOFID, <<"u">>, ?TREE, 0})]],
+    {_, Held} = erx_fs_grant:handle_frame(Frame(?CLIENT, {attach, 1, ?NOFID, <<"u">>, ?TREE, 0}), Core),
+    ?assertMatch(#{held := 1}, erx_fs_grant:info(Held)).
+
+%% A walk whose owner ends while the walk is held runs at admission, and its fid is
+%% clunked at the owner's 'DOWN': no fid and no monitor of the owner is left.
+a_held_walk_of_an_owner_that_ended_leaves_no_fid_test() ->
+    Grant = pending_grant(#{}),
+    Attach = send(Grant, self(), {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}),
+    {Owner, Ref} = spawn_monitor(fun() -> receive stop -> ok end end),
+    Walk = send(Grant, Owner, {walk, 1, 2, [<<"a">>]}),
+    Owner ! stop,
+    receive {'DOWN', Ref, process, Owner, _} -> ok end,
+    ok = erx_fs:outcome(Grant, {ok, []}),
+    ?assertEqual({ok, ?ROOT_QID}, answer(Attach)),
+    ?assertEqual({ok, [?A_QID]}, answer(Walk)),
+    wait_for_monitors(Grant, 1),
+    ?assertEqual(ebadf, qid_of(Grant, 2)),
+    stop(Grant).
+
+%% The connection's 'DOWN' while the root is pending ends the grant, and its held
+%% request is never run.
+a_pending_grant_ends_with_its_connection_test() ->
+    Connection = spawn(fun() -> receive stop -> ok end end),
+    Grant = pending_grant(#{ends_with => Connection}),
+    Monitor = monitor(process, Grant),
+    Attach = send(Grant, self(), {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}),
+    Connection ! stop,
+    ?assertEqual(ended, receive {'DOWN', Monitor, process, Grant, _} -> ended after 2000 -> running end),
+    ?assertEqual(none, reply_within(Attach, 0)).
+
+%% An outcome whose root names another tree, or is no directory, ends the grant with one
+%% log line naming the tree, and its held request is never run.
+a_refused_pending_root_ends_the_grant_test_() ->
+    File = fun({ok, Tree, _, _}) -> {ok, Tree, 6, {0, 0, 6}} end,
+    [fun() -> refused_pending_root(Args) end || Args <- [[{name, <<"other">>}], [{root_answer, File}]]].
+
+refused_pending_root(Args) ->
+    ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{test => self()}, level => all}),
+    try
+        Grant = pending_grant(#{}),
+        Monitor = monitor(process, Grant),
+        Attach = send(Grant, self(), {attach, 1, ?NOFID, <<"user">>, ?TREE, 0}),
+        ok = erx_fs:outcome(Grant, {ok, Args}),
+        ?assertMatch({shutdown, {root, _}}, receive {'DOWN', Monitor, process, Grant, Why} -> Why after 2000 -> running end),
+        ?assertEqual(none, reply_within(Attach, 0)),
+        ?assertMatch([_], pending_root_log([]))
+    after
+        logger:remove_handler(?MODULE)
+    end.
+
+%% The log lines a grant's refused root gave, as the handler handed them over.
+pending_root_log(Lines) ->
+    receive
+        {logged, #{msg := {Format, _}}} when is_list(Format) ->
+            pending_root_log([Format || lists:prefix("files: a grant of", Format)] ++ Lines)
+    after 100 ->
+        Lines
+    end.
+
+-doc false.
+log(Event, #{config := #{test := Test}}) ->
+    Test ! {logged, Event}.

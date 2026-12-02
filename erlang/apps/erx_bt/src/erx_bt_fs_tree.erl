@@ -45,14 +45,19 @@ other answers, a `pair` line among them, wait with it.
 
 -include("generated/erx_abi.hrl").
 
--export([parse/1]).
+-export([parse/1, tree_name/0]).
 -export([init/1, root/1, walk/3, getattr/2, open/3, read/4, write/4, make/4, readdir/4,
          statfs/1, clunk/2]).
 
 -type node_() :: root | pair | ctl | bonds.
 
 -define(TREE, <<"bt">>).
+
 -define(FILES, [{pair, <<"pair">>}, {bonds, <<"bonds">>}, {ctl, <<"ctl">>}]).
+
+-doc "The name of the tree, which its root names, so its mint knows it before the window process starts.".
+-spec tree_name() -> binary().
+tree_name() -> ?TREE.
 
 -doc """
 What one ctl write Bytes asks: `{forget, all}` for `forget all`, or `{forget, Id}` for

@@ -13,7 +13,7 @@
   {vsn, "1"},
   {modules, [erx_storage_app, erx_storage_data, erx_storage_sup, erx_storage_login_keys,
               erx_storage_system]},
-  {registered, [erx_storage_sup, erx_storage_volume, erx_storage_data_volume]},
+  {registered, [erx_storage_sup, erx_storage_volume]},
   {applications, [kernel, stdlib, erx, erx_files, erx_blk, erx_fat, erx_f2fs]},
   {mod, {erx_storage_app, []}},
   {env, []}]}.

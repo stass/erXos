@@ -35,8 +35,10 @@ partition(Name) ->
 %% earlier mount of the same process sent and no case read are dropped first.
 open(Name) ->
     {Bytes, Records} = partition(Name),
-    open(Bytes, Records).
+    {ok, Tree} = open(Bytes, Records),
+    Tree.
 
+%% The outcome of the mount of Bytes with Records: {ok, Tree} or none.
 open(Bytes, Records) ->
     _ = logged(),
     Self = self(),
@@ -176,19 +178,16 @@ refuses_writes(Tree, Rights) ->
 
 %% No tree -------------------------------------------------------------------
 
-%% A record that is absent or refused opens no image: every request answers eio, and the
+%% A record that is absent or refused opens no image: the tree's outcome is none, and the
 %% refusal is logged.
 refused_record_serves_no_tree_test_() ->
     {Bytes, _} = partition("good"),
     [fun() -> serves_nothing(open(Bytes, Records)) end
      || Records <- [[], [["system_image", "1"]]]].
 
-serves_nothing(Tree) ->
-    ?assertMatch([<<"no system tree: ", _/binary>>], logged()),
-    Grant = grant(Tree, rx),
-    ?assertEqual({error, eio}, call(Grant, {walk, 1, 2, [<<"big.app">>]})),
-    ?assertEqual({error, eio}, call(Grant, {getattr, 1, 16#7ff})),
-    ?assertEqual({error, eio}, call(Grant, {lopen, 1, ?O_RDONLY})).
+serves_nothing(Outcome) ->
+    ?assertEqual(none, Outcome),
+    ?assertMatch([<<"no system tree: ", _/binary>>], logged()).
 
 %% A flipped bit of the apps/ directory's entries, which turns big.app into big.apq and
 %% keeps their order, answers eio before the reader parses the block: neither a walk of
@@ -200,14 +199,14 @@ flipped_directory_bit_answers_eio_test() ->
     ?assertNotMatch({ok, _, _}, call(Grant, {lopen, 1, ?O_RDONLY})).
 
 %% A changed partition whose tree was rebuilt to match it, opened with the record of the
-%% original: every request answers eio, so none of the changed bytes is served. With the
-%% record of its own tree the same partition serves them, so the image itself is sound.
-changed_partition_under_the_original_root_answers_eio_test() ->
-    Grant = grant(open("changed"), rx),
-    ?assertEqual({error, eio}, call(Grant, {walk, 1, 2, [<<"big.app">>]})),
-    ?assertEqual({error, eio}, call(Grant, {walk, 1, 2, [<<"small.app">>]})),
-    ?assertEqual({error, eio}, call(Grant, {lopen, 1, ?O_RDONLY})),
-    ?assertNotEqual([], logged() -- [?SERVED]),
+%% original: its image does not open, so the tree's outcome is none and none of the
+%% changed bytes is served. With the record of its own tree the same partition serves
+%% them, so the image itself is sound.
+changed_partition_under_the_original_root_serves_no_tree_test() ->
+    {Bytes, Records} = partition("changed"),
+    ?assertEqual(none, open(Bytes, Records)),
+    Logged = logged(),
+    ?assert(Logged =/= [] andalso not lists:member(?SERVED, Logged)),
     Own = grant(open("changed-own"), rx),
     {ok, [_]} = call(Own, {walk, 1, 2, [<<"big.app">>]}),
     {ok, _, _} = call(Own, {lopen, 2, ?O_RDONLY}),
@@ -217,26 +216,27 @@ changed_partition_under_the_original_root_answers_eio_test() ->
 
 %% The service's mint over the mounted tree names itself the mint of `system`.
 the_mint_names_itself_system_s_mint_test() ->
-    {ok, Mint} = erx_fs_mint:start_link(system, erx_erofs_tree, fun() -> open("good") end),
+    {ok, Mint} = erx_fs_mint:start_link(system, <<"system">>, erx_erofs_tree, fun() -> {ok, open("good")} end),
     unlink(Mint),
     ?assertMatch(#{system := Mint}, persistent_term:get({erx, provides})),
     exit(Mint, kill).
 
-%% The mint has started and named itself before it mounts the tree, and mounts it in its
-%% own process, so the supervisor that starts it, and with it the domain's ready report,
+%% The mint has started and named itself before it mounts the tree, and the mount runs in a
+%% process of its own, the preparer, so the supervisor that starts it, and with it the domain's ready report,
 %% waits for no mount. Here the mount waits until it is told to go: started by a process
 %% of its own, which stands in for the supervisor, the start must answer meanwhile.
 the_mint_starts_before_it_mounts_its_tree_test() ->
     Self = self(),
-    Mount = fun() -> Self ! {mounting, self()}, receive go -> open("good") end end,
-    Starter = spawn(fun() -> Self ! {started, erx_fs_mint:start_link(system, erx_erofs_tree, Mount)},
+    Mount = fun() -> Self ! {mounting, self()}, receive go -> {ok, open("good")} end end,
+    Starter = spawn(fun() -> Self ! {started, erx_fs_mint:start_link(system, <<"system">>, erx_erofs_tree, Mount)},
                              receive after infinity -> ok end end),
     Started = receive {started, Answer} -> Answer after 2000 -> no_answer end,
     ?assertMatch({ok, _}, Started),
     {ok, Mint} = Started,
     ?assertMatch(#{system := Mint}, persistent_term:get({erx, provides})),
-    ?assertEqual(Mint, receive {mounting, Pid} -> Pid after 2000 -> no_mount end),
-    Mint ! go,
+    Preparer = receive {mounting, Pid} -> Pid after 2000 -> no_mount end,
+    ?assert(is_pid(Preparer) andalso Preparer =/= Mint),
+    Preparer ! go,
     exit(Starter, kill).
 
 %% The mint's start returns while the block service has not yet answered for the
@@ -244,6 +244,37 @@ the_mint_starts_before_it_mounts_its_tree_test() ->
 %% once started, asks for the window.
 the_start_waits_on_no_device_test() ->
     ?assertMatch({{ok, _}, {window, system}}, start_with_silent_service(fun erx_storage_system:start_mint/0)).
+
+%% The block service's answer for the system window: only no window and no device
+%% mean the machine has no such tree, the outcome none, and leave the mint up; any
+%% other refusal, such as a device that did not answer within its deadline, ends the
+%% preparer and with it the mint and the domain, whose restart is paced
+%% (docs/design-startup.md, "Waiting at use").
+a_window_refusal_ends_the_mint_unless_there_is_no_tree_test() ->
+    Answers = [{error, no_window}, {error, {refused, no_device}}, {error, {refused, no_answer}},
+               {error, {refused, {read, boot, eio}}}, {error, no_service}],
+    ?assertEqual(lists:zip(Answers, [running, running, ended, ended, ended]),
+                 [{Answer, after_window_answer(fun erx_storage_system:start_mint/0, Answer)} || Answer <- Answers]).
+
+%% Whether the mint Start starts is running or has ended 300 ms after the block
+%% service's stand-in answered the preparer's window ask with Answer.
+after_window_answer(Start, Answer) ->
+    Self = self(),
+    Service = spawn(fun() -> forward(Self) end),
+    true = register(erx_blk_service, Service),
+    Starter = spawn(fun() -> Self ! {started, Start()}, receive stop -> ok end end),
+    try
+        {ok, Mint} = receive {started, Started} -> Started after 2000 -> error(no_start) end,
+        Down = monitor(process, Mint),
+        From = receive {asked, Caller, {window, system}} -> Caller after 2000 -> error(no_window_asked) end,
+        gen_server:reply(From, Answer),
+        receive {'DOWN', Down, _, _, _} -> ended after 300 -> running end
+    after
+        exit(Starter, kill),
+        exit(Service, kill),
+        _ = persistent_term:erase({erx, provides}),
+        wait_unregistered()
+    end.
 
 %% Start's answer, run by a process that stays up as the supervisor would, while a
 %% stand-in of the block service answers nothing, no_answer if it waits 2 s, and
@@ -254,17 +285,17 @@ start_with_silent_service(Start) ->
     true = register(erx_blk_service, Service),
     Starter = spawn(fun() -> Self ! {started, Start()}, receive stop -> ok end end),
     Started = receive {started, Answer} -> Answer after 2000 -> no_answer end,
-    Asked = receive {asked, Request} -> Request after 200 -> none end,
+    Asked = receive {asked, _, Request} -> Request after 200 -> none end,
     exit(Starter, kill),
     exit(Service, kill),
     _ = persistent_term:erase({erx, provides}),
     wait_unregistered(),
     {Started, Asked}.
 
-%% The block service's stand-in: each call it takes handed to Test, never answered.
+%% The block service's stand-in: each call it takes handed to Test with its caller.
 forward(Test) ->
     receive
-        {'$gen_call', _From, Request} -> Test ! {asked, Request}
+        {'$gen_call', From, Request} -> Test ! {asked, From, Request}
     end,
     forward(Test).
 
@@ -276,7 +307,7 @@ wait_unregistered() ->
 
 %% A grant the mint makes for the system domain, as it makes one for each row, with the
 %% row's rights, ro or rx, reads a file of the tree and answers each write erofs before any
-%% callback; over a tree mounted from no record every walk answers eio.
+%% callback; at the outcome none, a tree mounted from no record, the grant ends.
 minted_grants_read_and_refuse_writes_test_() ->
     Tree = open("good"),
     [{atom_to_list(Rights), fun() -> minted_reads(Tree, Rights) end} || Rights <- [ro, rx]].
@@ -285,26 +316,29 @@ minted_reads(Tree, Rights) ->
     Small = erx_erofs_tests:contents(100, 1),
     ?assertMatch([{ok, _, _}, {ok, _}, {ok, [_]}, {error, erofs}, {ok, _, _}, {ok, Small},
                   {error, erofs}, {error, erofs}],
-                 exchange(minted(Tree, Rights),
+                 exchange(minted({ok, Tree}, Rights),
                           [{version, 65560, <<"9P2000.L">>}, {attach, 1, ?NOFID, <<"user">>, ?TREE, 0},
                            {walk, 1, 2, [<<"small.app">>]}, {lopen, 2, ?O_WRONLY}, {lopen, 2, ?O_RDONLY},
                            {read, 2, 0, 4096}, {write, 2, 0, <<"x">>},
                            {lcreate, 1, <<"new.app">>, 0, 8#644, 0}])).
 
-minted_grants_of_no_tree_answer_eio_test() ->
+minted_grants_of_no_tree_end_test() ->
     {Bytes, _} = partition("good"),
-    Grant = minted(open(Bytes, []), ro),
+    Outcome = open(Bytes, []),
+    ?assertEqual(none, Outcome),
     ?assertMatch([<<"no system tree: ", _/binary>>], logged()),
-    ?assertMatch([{ok, _, _}, {ok, _}, {error, eio}, {error, eio}],
-                 exchange(Grant, [{version, 65560, <<"9P2000.L">>}, {attach, 1, ?NOFID, <<"user">>, ?TREE, 0},
-                                  {walk, 1, 2, [<<"small.app">>]}, {lopen, 1, ?O_RDONLY}])).
+    Grant = minted(Outcome, ro),
+    Monitor = monitor(process, Grant),
+    ?assertEqual({shutdown, no_tree}, receive {'DOWN', Monitor, _, _, Why} -> Why after 5000 -> alive end).
 
-%% The system domain's grant of Tree with Rights, as the mint makes it: under the mint's
-%% grants supervisor, bound to the system domain, exported through export/3.
-minted(Tree, Rights) ->
-    {ok, Grants} = erx_fs_grants:start_link(erx_erofs_tree, Tree),
+%% The system domain's grant with Rights, as the mint makes it: under the mint's
+%% grants supervisor, bound to the system domain, exported through export/3, its root
+%% pending until it is handed Outcome, the tree's outcome.
+minted(Outcome, Rights) ->
+    {ok, Grants} = erx_fs_grants:start_pending(erx_erofs_tree, ?TREE),
     unlink(Grants),
     {ok, Grant, _Tree} = erx_fs_mint:grant(Grants, ?SYSTEM, ?SYSTEM, <<"system">>, #{rights => Rights}, ?MODULE),
+    ok = erx_fs:outcome(Grant, Outcome),
     Grant.
 
 %% The stand-in of the export table, which exports every grant.

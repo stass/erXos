@@ -53,10 +53,12 @@ freeze() ->
 -doc false.
 init([]) ->
     ok = erx_media_volume:new_mounts(),
-    Mint = #{id => media, start => {erx_fs_mint, start_link, [media, erx_media_tree, fun() -> media end]},
+    Mint = #{id => media, start => {erx_fs_mint, start_link, [media, erx_media_tree:tree_name(), erx_media_tree,
+                                                              fun() -> {ok, media} end]},
              restart => temporary, significant => true, modules => [erx_fs_mint, erx_media_tree]},
     RawMint = #{id => media_raw,
-            start => {erx_fs_mint, start_link, [media_raw, erx_media_raw_tree, fun() -> media_raw end]},
+            start => {erx_fs_mint, start_link, [media_raw, erx_media_raw_tree:tree_name(), erx_media_raw_tree,
+                                                fun() -> {ok, media_raw} end]},
             restart => temporary, significant => true, modules => [erx_fs_mint, erx_media_raw_tree]},
     Durability = #{id => durability, start => {erx_media_durability, start_link, [fun freeze/0]},
                    restart => temporary, significant => true, modules => [erx_media_durability]},

@@ -188,11 +188,42 @@ reads_stay_within_the_file_test() ->
     ?assertEqual({error, enoent}, erx_storage_login_keys:walk(root, <<"other">>, Tree)).
 
 %% start_mint/0 returns while the block service has not yet answered, so the storage
-%% domain's start waits on no device, and nothing asks for the record_volume window
-%% until root is asked for: the reader then asks for it at each sector, and a boot
-%% whose service names no such window answers root eio, as for a failed read.
+%% domain's start waits on no device: only the mint's preparer, once the mint has
+%% started, asks for the record_volume window, over which it starts the holder.
 the_start_waits_on_no_device_test() ->
-    ?assertMatch({{ok, _}, none}, start_with_silent_service(fun erx_storage_login_keys:start_mint/0)).
+    ?assertMatch({{ok, _}, {window, record_volume}},
+                 start_with_silent_service(fun erx_storage_login_keys:start_mint/0)).
+
+%% The block service's answer for the record_volume window: only no window and no device
+%% mean the machine has no such tree, the outcome none, and leave the mint up; any
+%% other refusal, such as a device that did not answer within its deadline, ends the
+%% preparer and with it the mint and the domain, whose restart is paced
+%% (docs/design-startup.md, "Waiting at use").
+a_window_refusal_ends_the_mint_unless_there_is_no_tree_test() ->
+    Answers = [{error, no_window}, {error, {refused, no_device}}, {error, {refused, no_answer}},
+               {error, {refused, {read, boot, eio}}}, {error, no_service}],
+    ?assertEqual(lists:zip(Answers, [running, running, ended, ended, ended]),
+                 [{Answer, after_window_answer(fun erx_storage_login_keys:start_mint/0, Answer)} || Answer <- Answers]).
+
+%% Whether the mint Start starts is running or has ended 300 ms after the block
+%% service's stand-in answered the preparer's window ask with Answer.
+after_window_answer(Start, Answer) ->
+    Self = self(),
+    Service = spawn(fun() -> forward(Self) end),
+    true = register(erx_blk_service, Service),
+    Starter = spawn(fun() -> Self ! {started, Start()}, receive stop -> ok end end),
+    try
+        {ok, Mint} = receive {started, Started} -> Started after 2000 -> error(no_start) end,
+        Down = monitor(process, Mint),
+        From = receive {asked, Caller, {window, record_volume}} -> Caller after 2000 -> error(no_window_asked) end,
+        gen_server:reply(From, Answer),
+        receive {'DOWN', Down, _, _, _} -> ended after 300 -> running end
+    after
+        exit(Starter, kill),
+        exit(Service, kill),
+        _ = persistent_term:erase({erx, provides}),
+        wait_unregistered()
+    end.
 
 %% Start's answer, run by a process that stays up as the supervisor would, while a
 %% stand-in of the block service answers nothing, no_answer if it waits 2 s, and
@@ -203,17 +234,17 @@ start_with_silent_service(Start) ->
     true = register(erx_blk_service, Service),
     Starter = spawn(fun() -> Self ! {started, Start()}, receive stop -> ok end end),
     Started = receive {started, Answer} -> Answer after 2000 -> no_answer end,
-    Asked = receive {asked, Request} -> Request after 200 -> none end,
+    Asked = receive {asked, _, Request} -> Request after 200 -> none end,
     exit(Starter, kill),
     exit(Service, kill),
     _ = persistent_term:erase({erx, provides}),
     wait_unregistered(),
     {Started, Asked}.
 
-%% The block service's stand-in: each call it takes handed to Test, never answered.
+%% The block service's stand-in: each call it takes handed to Test with its caller.
 forward(Test) ->
     receive
-        {'$gen_call', _From, Request} -> Test ! {asked, Request}
+        {'$gen_call', From, Request} -> Test ! {asked, From, Request}
     end,
     forward(Test).
 

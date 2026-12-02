@@ -15,7 +15,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
--export([export/3, mint_grants/1]).
+-export([export/3, own_grant/1]).
 
 -define(NOFID, 16#ffffffff).
 -define(O_RDONLY, 0).
@@ -33,7 +33,7 @@ places() ->
     {ok, Places} = erx_usb_places_sup:start_link(),
     unlink(Places),
     Streams = streams(Places),
-    {ok, {Grant, _Tree, _Rights}} = erx_fs_grants:own(mint_grants(Places)),
+    Grant = own_grant(Places),
     {ok, _} = call(Grant, {attach, 1, ?NOFID, <<"user">>, ?ERX_INPUT_TREE_BYTES, 0}),
     {ok, _} = call(Grant, {walk, 1, 2, []}),
     {ok, _, _} = call(Grant, {lopen, 2, ?O_RDONLY}),
@@ -43,18 +43,26 @@ places() ->
      end || N <- numbers()],
     #{places => Places, grant => Grant, streams => Streams}.
 
-%% The supervisor of the input tree's grants, which the places' mint starts linked to
-%% itself once it has mounted the tree, in its own process after its start; the HID
-%% function's cases take it too (erx_usb_hid_tests).
-mint_grants(Places) -> mint_grants(Places, 1000).
+%% An own grant of the places' input tree, under the supervisor of the tree's grants,
+%% handed the tree's outcome by the test: the mint hands it to the grants it starts, and
+%% the test starts this one there itself. The HID function's cases take it too
+%% (erx_usb_hid_tests).
+own_grant(Places) ->
+    {ok, {Grant, _Tree, _Rights}} = erx_fs_grants:own(mint_grants(Places)),
+    ok = erx_fs:outcome(Grant, {ok, streams(Places)}),
+    Grant.
 
-mint_grants(Places, Wait) ->
+%% The supervisor of the input tree's grants, which the places' mint starts linked to
+%% itself at its start, beside its preparer.
+mint_grants(Places) ->
     [Mint] = [Pid || {mint, Pid, _, _} <- supervisor:which_children(Places)],
     {links, Links} = process_info(Mint, links),
-    case Links -- [Places] of
-        [Grants] -> Grants;
-        [] when Wait > 0 -> timer:sleep(10), mint_grants(Places, Wait - 10)
-    end.
+    [Grants] = [Pid || Pid <- Links, initial_call(Pid) =:= {supervisor, erx_fs_grants, 1}],
+    Grants.
+
+initial_call(Pid) ->
+    {dictionary, Dictionary} = process_info(Pid, dictionary),
+    proplists:get_value('$initial_call', Dictionary).
 
 %% The streams of the places' input numbers, number 0 first, the tree's arguments.
 streams(Places) ->

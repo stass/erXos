@@ -42,7 +42,7 @@ module Erx
   #   key read from erx:caps/0), a command's -erx_needs, a
   #   mount of {facet, Name}, a
   #   server's mint (erx_facet:provide/2 and serve/2, erx_driver_ctl's start_mint and
-  #   mint_request, erx_fs_mint:start_link/3) and a mint request {erx_facet_mint, Tag, Name, ...}, each with its
+  #   mint_request, erx_fs_mint:start_link/3,4) and a mint request {erx_facet_mint, Tag, Name, ...}, each with its
   #   name written out. A session's lines, the interfaces abi/services declares served_by
   #   session, are no manifest service's and pass: a session provides each under its
   #   name and passes it to erx_domain:line/4, which mints it for the grantee the system

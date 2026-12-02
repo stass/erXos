@@ -65,8 +65,9 @@ fids name, whichever way the step went: a walk that stopped, a reply the
 check rejected, a clunk, an owner's end.
 """.
 
--export([new/1, tree/1, rights/1, handle_frame/2, monitored/3, waiting/3, answered/3, down/3, client_ended/1,
-         drained/1, info/1, in_flight_max/0, fid_words/2]).
+-export([new/1, admit_root/2, next_held/1, tree/1, rights/1, handle_frame/2, monitored/3, waiting/3,
+         answered/3, down/3,
+         client_ended/1, drained/1, info/1, in_flight_max/0, fid_words/2]).
 
 -export_type([grant/0, effect/0, rights/0, client/0]).
 
@@ -122,13 +123,16 @@ check rejected, a clunk, an owner's end.
 %%   keepers hold are answered and its clunk has run (rule 5); its #closing{}
 %%   holds the rest;
 %% * {keeper, Alias}: a keeper alias, naming the client's Alias of the request
-%%   the keeper holds, whose answer comes to it.
+%%   the keeper holds, whose answer comes to it;
+%% * {pending, Taken}: a request the funnel admitted while the root is pending,
+%%   held for the root as a request waiting for an event of which nothing has
+%%   begun, Taken being what the funnel answered for its frame (take/2).
 %%
 %% `flush` is the one flush of the client's waiting on the alias. A frame sent
 %% to a live alias is dropped and counted, and so is a second flush of one. A
 %% flush of a flush is answered at once and never live, so no flush waits on
 %% another.
--record(live, {what :: #held{} | {flush, reference()} | ending | {keeper, reference()},
+-record(live, {what :: #held{} | {flush, reference()} | ending | {keeper, reference()} | {pending, taken()},
                flush = none :: reference() | none}).
 
 %% A fid whose clunk or remove waits for the requests of it that keepers hold:
@@ -144,13 +148,18 @@ check rejected, a clunk, an owner's end.
 -record(grant, {module :: module(),
                 %% init's answer: {ok, Fs}, a handle to a tree kept elsewhere, or
                 %% {own, Tree}, the tree itself, which tree/4 alone passes to the
-                %% callbacks and replaces with their next tree.
-                fs :: {ok, term()} | {own, term()},
+                %% callbacks and replaces with their next tree; none while the root
+                %% is pending.
+                fs :: {ok, term()} | {own, term()} | none,
                 %% The tree the grant reaches files of and the step a walk from NOFID
-                %% starts at, the root the start admitted (new/1); undefined only inside
-                %% new/1, while the grant asks its tree for the root.
+                %% starts at, the root admitted (new/1, admit_root/2); `pending` for a
+                %% mint's grant until its tree's outcome, undefined only while the
+                %% grant asks its tree for the root.
                 tree :: binary() | undefined,
-                root :: place() | undefined,
+                root :: place() | pending | undefined,
+                %% The aliases of the requests held while the root is pending, in
+                %% the order they came.
+                pending = queue:new() :: queue:queue(reference()),
                 rights :: rights(),
                 client :: client(),
                 self :: pid(),
@@ -172,6 +181,8 @@ check rejected, a clunk, an owner's end.
                 effects = [] :: [effect()]}).
 
 -opaque grant() :: #grant{}.
+%% What the funnel answers for a frame it takes (decode/2).
+-type taken() :: {admit, reference(), pid(), tuple()} | {refuse, reference(), atom(), tuple() | none}.
 -type effect() :: {reply, reference(), term()}
                 | {monitor, pid()}
                 | {demonitor, reference()}
@@ -192,20 +203,86 @@ bound, `in_flight` the most requests it holds at once (64 at most, and the
 default) and `msize` the largest message size it agrees to (4,096 to 65,560,
 the default).
 
-The grant asks the tree's `root` once, before it takes any request, and
-admits the answer by one check: the tree a plain name of 1 to 255 bytes and
-the qid the grammar's, a directory's. An answer that fails it is
-`{error, root}`, so no grant exists whose root is unchecked. The grant then
-fixes the tree's name and the root's node and qid for its life: a walk from
-`NOFID` starts there, and an `attach` there once the tree's fresh answer
-names the same tree, type and path (docs/design-files.md, "The root is
-admitted when the grant is made").
+With `fs`, init's answer for a tree in hand, the grant asks the tree's
+`root` once, before it takes any request, and admits the answer by one
+check: the tree a plain name of 1 to 255 bytes and the qid the grammar's, a
+directory's. An answer that fails it is `{error, root}`, so no grant exists
+whose root is unchecked. The grant then fixes the tree's name and the root's
+node and qid for its life: a walk from `NOFID` starts there, and an `attach`
+there once the tree's fresh answer names the same tree, type and path
+(docs/design-files.md, "The root is admitted when the grant is made").
+
+With `tree` in its place, the name of the tree a files mint serves, the
+grant's root is pending (docs/design-files.md, "A mint's grant runs nothing
+until its root is admitted"): every frame passes the funnel and the table of
+live aliases as at a serving grant, and each request the funnel admits is
+held, in arrival order, until admit_root/2 admits the root and runs them.
 """.
--spec new(#{module := module(), fs := {ok, term()} | {own, term()}, rights := rights(),
-            client := client(), pool => pos_integer(),
+-spec new(#{module := module(), fs => {ok, term()} | {own, term()}, tree => binary(),
+            rights := rights(), client := client(), pool => pos_integer(),
             in_flight => 1..?IN_FLIGHT_MAX, msize => ?MSIZE_MIN..?MSIZE_MAX}) ->
           {ok, grant()} | {error, root}.
-new(#{module := Module, fs := Fs, rights := Rights, client := Client} = Options)
+new(#{tree := Tree} = Options) when not is_map_key(fs, Options), is_binary(Tree) ->
+    {ok, (bounded(Options))#grant{fs = none, tree = Tree, root = pending}};
+new(#{fs := Fs} = Options) ->
+    {Answer, Grant} = tree(root, [], (bounded(Options))#grant{fs = Fs}),
+    case admitted_root(Answer) of
+        {ok, Tree, Root} -> {ok, Grant#grant{tree = Tree, root = Root}};
+        error -> {error, root}
+    end.
+
+-doc """
+The root of a grant whose root is pending, from `Fs`, init's answer for the
+arguments its tree's outcome carried: the tree's `root`, admitted by the one
+check, which also holds it to the tree the grant was made for, or
+`{error, root}`. Admitted, the grant still holds its held requests, which
+next_held/1 runs before the grant takes another frame.
+""".
+-spec admit_root({ok, term()} | {own, term()}, grant()) -> {ok, grant()} | {error, root}.
+admit_root(Fs, #grant{root = pending, tree = Tree} = Grant) ->
+    {Answer, Rooted} = tree(root, [], Grant#grant{fs = Fs}),
+    case admitted_root(Answer) of
+        {ok, Tree, Root} -> {ok, Rooted#grant{root = Root}};
+        _ -> {error, root}
+    end.
+
+-doc """
+The oldest request held while the root was pending, run, once the root is
+admitted, through the step that runs every request, as if its frame had just
+come; `none` once every held request has run. Each is a step of its own, so
+the shell performs one's effects before the next runs.
+""".
+-spec next_held(grant()) -> {[effect()], grant()} | none.
+next_held(#grant{root = pending}) ->
+    none;
+next_held(#grant{pending = Held} = Grant) ->
+    case queue:out(Held) of
+        {empty, _} ->
+            none;
+        {{value, Alias}, Later} ->
+            run_pending(Alias, Grant#grant{pending = Later})
+    end.
+
+%% A held request, already out of the queue, leaves the hold and runs as if its
+%% frame had just come, the flush that waited on it, if any, then waiting on it
+%% as it runs.
+run_pending(Alias, Grant) ->
+    {#live{what = {pending, Taken}, flush = Flush}, Grant1} = unlive(Alias, Grant),
+    then(run(Taken, Grant1), fun(G) -> rejoin_flush(Alias, Flush, G) end).
+
+%% The flush that waited on a held clunk or remove waits on it as it runs: on its
+%% live alias while its clunk waits for the requests keepers hold, or answered
+%% now, after the ending, when the ending was answered as it ran.
+rejoin_flush(_, none, Grant) ->
+    {[], Grant};
+rejoin_flush(Alias, Flush, #grant{aliases = Live} = Grant) ->
+    case Live of
+        #{Alias := Entry} -> {[], Grant#grant{aliases = Live#{Alias := Entry#live{flush = Flush}}}};
+        #{} -> answer_flush(Flush, Grant)
+    end.
+
+%% A grant with no fids and no root, its bounds and rights checked.
+bounded(#{module := Module, rights := Rights, client := Client} = Options)
   when ?ERX_IS_FILES_RIGHTS(Rights),
        Client =:= own orelse is_integer(Client) andalso Client > 0 ->
     Pool = maps:get(pool, Options, ?DEFAULT_POOL),
@@ -215,14 +292,9 @@ new(#{module := Module, fs := Fs, rights := Rights, client := Client} = Options)
     MsizeMax = maps:get(msize, Options, ?MSIZE_MAX),
     true = is_integer(MsizeMax) andalso MsizeMax >= ?MSIZE_MIN andalso MsizeMax =< ?MSIZE_MAX,
     Writes = erlang:function_exported(Module, write, 4),
-    Grant = #grant{module = Module, fs = Fs, client = Client, self = self(), pool = Pool,
-                   in_flight_max = InFlightMax, msize_max = MsizeMax,
-                   rights = effective_rights(Rights, Writes)},
-    {Answer, Grant1} = tree(root, [], Grant),
-    case admitted_root(Answer) of
-        {ok, Tree, Root} -> {ok, Grant1#grant{tree = Tree, root = Root}};
-        error -> {error, root}
-    end.
+    #grant{module = Module, client = Client, self = self(), pool = Pool,
+           in_flight_max = InFlightMax, msize_max = MsizeMax,
+           rights = effective_rights(Rights, Writes)}.
 
 effective_rights(rw, false) -> ro;
 effective_rights(Rights, _) -> Rights.
@@ -238,7 +310,10 @@ admitted_root({ok, Tree, Node, {Type, _, _} = Qid}) ->
 admitted_root(_) ->
     error.
 
--doc "The tree the grant reaches files of, as its start admitted it.".
+-doc """
+The tree the grant reaches files of: the one its start admitted, or for a grant
+whose root is pending, the one it was made for, which admit_root/2 holds its root to.
+""".
 -spec tree(grant()) -> binary().
 tree(#grant{tree = Tree}) -> Tree.
 
@@ -254,13 +329,101 @@ handle_frame(Frame, #grant{aliases = Live} = Grant) ->
             dropped(Grant);
         {_, Alias, _, _} when is_map_key(Alias, Live) ->
             dropped(Grant);
-        {refuse, Alias, Posix, {Ends, Fid} = Request} when Ends =:= clunk; Ends =:= remove ->
-            end_fid(Alias, Fid, Request, {error, Posix}, Grant);
-        {refuse, Alias, Posix, Request} ->
-            finish(Alias, Request, {error, Posix}, Grant);
-        {admit, Alias, Owner, Request} ->
-            admit(Alias, Owner, Request, Grant)
+        Taken ->
+            take(Taken, Grant)
     end.
+
+%% What the funnel took, run at once, or held while the root is pending.
+take(Taken, #grant{root = pending} = Grant) ->
+    hold(Taken, Grant);
+take(Taken, Grant) ->
+    run(Taken, Grant).
+
+run({refuse, Alias, Posix, {Ends, Fid} = Request}, Grant) when Ends =:= clunk; Ends =:= remove ->
+    end_fid(Alias, Fid, Request, {error, Posix}, Grant);
+run({refuse, Alias, Posix, Request}, Grant) ->
+    finish(Alias, Request, {error, Posix}, Grant);
+run({admit, Alias, Owner, Request}, Grant) ->
+    admit(Alias, Owner, Request, Grant).
+
+%% While the root is pending (docs/design-files.md, "A mint's grant runs nothing
+%% until its root is admitted") a request waits for its root as for an event of
+%% which nothing has begun, so the bounds and flush rules of a serving grant hold
+%% unchanged:
+%%
+%% * a flush of a held request answers that request eintr and then itself;
+%% * a flush of a held clunk or remove, which has begun to end its fid, waits
+%%   for it and is answered after its clunk runs;
+%% * a flush of anything else is answered at once;
+%% * a clunk or a remove is held, at any bound, behind a held request that
+%%   names its fid, unless a held clunk or remove already names it, and runs
+%%   once no held request but itself names its fid (release_endings/2), so the
+%%   endings held are at most the fids the window's requests name;
+%% * any other clunk or remove, and a refusal, runs at once;
+%% * every other request takes a slot of the window, or is emfile when the
+%%   window is full.
+%%
+%% What runs here before admission runs on an empty fid table, as at a serving
+%% grant that has made no fid, and calls no callback.
+hold({admit, Alias, _, {flush, Old} = Request}, #grant{aliases = Live} = Grant) ->
+    case Live of
+        #{Old := #live{what = {pending, {_, Old, _, Held}}} = Entry} ->
+            case is_ending(Held) of
+                false -> then(cancel(Old, Held, Grant), fun(G) -> finish(Alias, Request, ok, G) end);
+                true when Entry#live.flush =:= none -> flush_waits(Alias, Old, Entry, Grant);
+                true -> dropped(Grant)
+            end;
+        #{} ->
+            finish(Alias, Request, ok, Grant)
+    end;
+hold({_, _, _, {Ends, Fid}} = Taken, Grant) when Ends =:= clunk; Ends =:= remove ->
+    case ending_waits(Fid, Grant) of
+        true -> keep(Taken, Grant);
+        false -> run(Taken, Grant)
+    end;
+hold({refuse, _, _, _} = Taken, Grant) ->
+    run(Taken, Grant);
+hold({admit, Alias, _, Request}, #grant{in_flight = InFlight, in_flight_max = Max} = Grant)
+  when InFlight >= Max ->
+    finish(Alias, Request, {error, emfile}, Grant);
+hold(Taken, Grant) ->
+    keep(Taken, Grant).
+
+keep({_, Alias, _, _} = Taken, #grant{pending = Held} = Grant) ->
+    drain(live(Alias, {pending, Taken}, Grant#grant{pending = queue:in(Alias, Held)})).
+
+%% A held request flushed: it did nothing, so it leaves the hold answered eintr,
+%% and each held ending it alone held back runs then.
+cancel(Alias, Request, #grant{pending = Held} = Grant) ->
+    {_, Grant1} = unlive(Alias, Grant),
+    then(finish(Alias, Request, {error, eintr}, Grant1#grant{pending = queue:delete(Alias, Held)}),
+         fun(G) -> release_endings(Request, G) end).
+
+%% The held endings of the fids Request named that no held request but an
+%% ending names any more: each leaves the hold and runs, on the empty fid table,
+%% as it would have run had Request never come.
+release_endings(Request, #grant{aliases = Live, pending = Held} = Grant) ->
+    Fids = [element(2, Named) || Named <- erx_9p:fids(Request)],
+    Freed = [Alias || Alias := #live{what = {pending, {_, _, _, {Ends, Fid}}}} <- Live,
+                      Ends =:= clunk orelse Ends =:= remove, lists:member(Fid, Fids),
+                      lists:all(fun is_ending/1, naming(Fid, Grant))],
+    lists:foldl(fun(Alias, Step) -> then(Step, fun(G) -> run_pending(Alias, G) end) end,
+                {[], Grant#grant{pending = queue:filter(fun(A) -> not lists:member(A, Freed) end, Held)}},
+                Freed).
+
+%% Whether an ending of Fid waits in the hold: a held request names Fid and no
+%% held ending does yet.
+ending_waits(Fid, Grant) ->
+    Naming = naming(Fid, Grant),
+    Naming =/= [] andalso not lists:any(fun is_ending/1, Naming).
+
+%% The held requests that name Fid, as the fid they act on or one they make.
+naming(Fid, #grant{aliases = Live}) ->
+    [Request || #live{what = {pending, {_, _, _, Request}}} <- maps:values(Live),
+                lists:keymember(Fid, 2, erx_9p:fids(Request))].
+
+is_ending({Ends, _}) -> Ends =:= clunk orelse Ends =:= remove;
+is_ending(_) -> false.
 
 %% A frame the grant takes nothing from: one it may not answer, one sent to a
 %% live alias, which an answer would reach as its earlier request's, and a
@@ -437,17 +600,19 @@ packed_entry(Name) ->
 
 -doc """
 What the grant holds, for inspection and tests: its fids, closing ones
-included, their owners, the requests keepers hold, the requests' window,
-every live alias, the frames it refused or dropped, and its rights.
+included, their owners, the requests keepers hold, the requests held while
+the root is pending, the requests' window, every live alias, the frames it
+refused or dropped, and its rights.
 """.
 -spec info(grant()) -> #{fids := non_neg_integer(), owners := non_neg_integer(),
-                         waiting := non_neg_integer(), in_flight := non_neg_integer(),
+                         waiting := non_neg_integer(), held := non_neg_integer(),
+                         in_flight := non_neg_integer(),
                          aliases := non_neg_integer(), refused := non_neg_integer(),
                          rights := rights()}.
 info(#grant{fids = Fids, closing = Closing, owners = Owners, aliases = Live,
-            in_flight = InFlight, refused = Refused, rights = Rights}) ->
+            pending = Held, in_flight = InFlight, refused = Refused, rights = Rights}) ->
     #{fids => map_size(Fids) + map_size(Closing), owners => map_size(Owners),
-      waiting => length([Alias || Alias := #live{what = {keeper, _}} <- Live]),
+      waiting => length([Alias || Alias := #live{what = {keeper, _}} <- Live]), held => queue:len(Held),
       in_flight => InFlight, aliases => map_size(Live), refused => Refused, rights => Rights}.
 
 -doc """
@@ -510,6 +675,8 @@ unlive(Alias, #grant{aliases = Live, in_flight = InFlight} = Grant) ->
     {Entry, Grant#grant{aliases = Rest, in_flight = InFlight - window(What)}}.
 
 window(#held{}) -> 1;
+window({pending, {_, _, _, {Ends, _}}}) when Ends =:= clunk; Ends =:= remove -> 0;
+window({pending, _}) -> 1;
 window(_) -> 0.
 
 %% A held request's answer, from its keeper or its keeper's end: the keeper
@@ -748,8 +915,8 @@ flush_at_keeper(Alias, #grant{aliases = Live, effects = Effects} = Grant) ->
 %% effects included, as a refusal does, but for a tree of the grant's own,
 %% whose step has run and is kept (kept_when_rejected/3).
 %% Every qid the grant records travels in the reply that records it (attach,
-%% walk, lcreate) or is the root's, which new/1 admitted before the grant took
-%% any request (a walk from NOFID), so a callback's malformed answer, a qid
+%% walk, lcreate) or is the root's, which new/1 or admit_root/2 admitted before
+%% the grant ran any request (a walk from NOFID), so a callback's malformed answer, a qid
 %% included, leaves no fid or open behind. Callers of finish/4 have nothing to undo: a
 %% refusal, a keeper's answer, or a clunk or a remove, whose fid has ended
 %% through run_clunk/3 whatever its answer, as clunk(5) says.

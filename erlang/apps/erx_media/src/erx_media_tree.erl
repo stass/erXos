@@ -51,6 +51,8 @@ within the volume in its low 40 (erx_media_volume:path/0); the root, each `diskN
 
 -include("generated/erx_abi.hrl").
 
+%% The name of the tree, which its root names, for its mint (erx_fs_mint).
+-export([tree_name/0]).
 -export([init/1, root/1, walk/3, forget/2, getattr/2, open/3, read/4, readdir/4, readlink/2, statfs/1, clunk/2,
          write/4, make/4, setattr/3, unlink/4, rename/5, fsync/2]).
 -export([fat_changes/1]).
@@ -72,6 +74,10 @@ within the volume in its low 40 (erx_media_volume:path/0); the root, each `diskN
 -doc false.
 init(media) ->
     {ok, media}.
+
+-doc "The name of the tree, which its root names, so its mint knows it at its start.".
+-spec tree_name() -> binary().
+tree_name() -> ?TREE.
 
 -doc false.
 root(_Fs) ->

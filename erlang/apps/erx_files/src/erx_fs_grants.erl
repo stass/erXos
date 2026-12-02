@@ -6,7 +6,10 @@
 The grants of one file tree that a files service hands to other domains: a
 supervisor of temporary erx_fs grants of the tree a callback module serves, each
 with its facet row's rights and bound to one client domain (erx_fs:start_link/4).
-A files service of a configured domain asks it through its mint (erx_fs_mint); one the system
+A files service of a configured domain asks it through its mint (erx_fs_mint), whose
+supervisor, start_pending/2, starts each grant with its root pending
+(erx_fs:start_pending/4) and hands every grant it lists the tree's outcome (outcome/2;
+docs/design-startup.md, "The pending root"); one the system
 domain serves names it with erx_facet:serve/2, and the domain service asks it for
 each grantee's grant in the grantee's ready answer (docs/design-system.md,
 "Facets of the system domain's services").
@@ -24,7 +27,9 @@ Of a facet row's limits and parameters a grant applies five (grant_options/1):
   grant starts from the arguments its tree's module answers for that root
   for its grantee (erx_fs's subtree/3), and a module that roots none there refuses the grant
   with `{error, einval}`, so a grant is rooted where its row says or not started;
-  a row that states none roots the grant at the tree's root;
+  a row that states none roots the grant at the tree's root. A pending grant has
+  its tree's arguments only at the outcome, so there a refused subtree ends the
+  grant, with the one line of a refused root (erx_fs:start_pending/4);
 * `in_flight`, the most requests it holds at once, at most erx_fs_grant's 64;
 * `max_request`, the largest message size it agrees to at version (advertised,
   not checked against each frame), at most 9P's 65,560; a row below 9P's least,
@@ -37,9 +42,10 @@ Of a facet row's limits and parameters a grant applies five (grant_options/1):
 
 -behaviour(supervisor).
 
--export([start_link/1, start_link/2, grant/3, grant/4, own/1, own/2, grant_options/1, facet/3, ruled/3]).
-%% The supervisor's callback and its child's start.
--export([init/1, start_grant/3]).
+-export([start_link/1, start_link/2, start_pending/2, outcome/2, grant/3, grant/4, own/1, own/2,
+         grant_options/1, facet/3, ruled/3]).
+%% The supervisor's callback and its children's starts.
+-export([init/1, start_grant/3, start_pending_grant/3]).
 
 -include("generated/erx_abi.hrl").
 
@@ -74,6 +80,25 @@ its own directory.
 -spec start_link(module()) -> {ok, pid()}.
 start_link(Module) when is_atom(Module) ->
     supervisor:start_link(?MODULE, Module).
+
+-doc """
+Starts the supervisor of the grants of a files mint's tree, named Tree and
+served by Module, linked to the caller, the mint: each grant starts with its
+root pending (erx_fs:start_pending/4) and comes by it through outcome/2.
+""".
+-spec start_pending(module(), binary()) -> {ok, pid()}.
+start_pending(Module, Tree) when is_atom(Module), is_binary(Tree) ->
+    supervisor:start_link(?MODULE, {pending, Module, Tree}).
+
+-doc """
+Hands every grant under Grants, a supervisor start_pending/2 started, the tree's
+Outcome (erx_fs:outcome/2): the grants it has started and not yet ended, which it
+lists.
+""".
+-spec outcome(pid(), {ok, term()} | none) -> ok.
+outcome(Grants, Outcome) ->
+    lists:foreach(fun(Grant) -> erx_fs:outcome(Grant, Outcome) end,
+                  [Pid || {_, Pid, _, _} <- supervisor:which_children(Grants), is_pid(Pid)]).
 
 -doc """
 One grant under Grants, a supervisor start_link/1 started, of the tree Args
@@ -188,6 +213,8 @@ grant_options(Limits) ->
 -doc false.
 init(Module) when is_atom(Module) ->
     {ok, {grants_spec(), [grant_spec({?MODULE, start_grant, [Module]})]}};
+init({pending, Module, Tree}) ->
+    {ok, {grants_spec(), [grant_spec({?MODULE, start_pending_grant, [Module, Tree]})]}};
 init({Module, Args}) ->
     {ok, {grants_spec(), [grant_spec({?MODULE, start_grant, [Module, Args]})]}}.
 
@@ -205,20 +232,23 @@ start_grant(Module, Args, Options) ->
     {Rights, Rest} = maps:take(rights, maps:remove(principal, Options)),
     case maps:take(tree, Rest) of
         error -> erx_fs:start_link(Module, Args, Rights, Rest);
-        {Tree, FsOptions} -> start_rooted(Module, subtree(Module, Args, Tree, Grantee), Rights, FsOptions)
+        {Tree, FsOptions} -> start_rooted(Module, erx_fs:subtree(Module, Args, Tree, Grantee), Rights, FsOptions)
+    end.
+
+-doc false.
+-spec start_pending_grant(module(), binary(), map()) -> {ok, pid(), erx_fs:grant_handle()} | {error, term()}.
+start_pending_grant(Module, Tree, Options) ->
+    Grantee = maps:with([client, principal], Options),
+    {Rights, Rest} = maps:take(rights, maps:remove(principal, Options)),
+    case maps:take(tree, Rest) of
+        error ->
+            erx_fs:start_pending(Module, Tree, Rights, Rest);
+        {Subtree, FsOptions} ->
+            erx_fs:start_pending(Module, Tree, Rights, FsOptions#{subtree => {Subtree, Grantee}})
     end.
 
 start_rooted(Module, {ok, Rooted}, Rights, FsOptions) -> erx_fs:start_link(Module, Rooted, Rights, FsOptions);
 start_rooted(_Module, {error, einval} = Refused, _Rights, _FsOptions) -> Refused.
-
-%% The arguments of a grant for Grantee rooted at Tree within the tree Args name, from
-%% the tree's module, which roots none there unless it has subtree/3 and that answers it.
-subtree(Module, Args, Tree, Grantee) ->
-    _ = code:ensure_loaded(Module),
-    case erlang:function_exported(Module, subtree, 3) of
-        true -> Module:subtree(Args, Tree, Grantee);
-        false -> {error, einval}
-    end.
 
 -doc """
 subtree/3 of a tree whose grant arguments are its volume, the path of its root and its

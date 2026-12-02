@@ -25,11 +25,16 @@ erx_start_table's; this process carries them out.
   published card starts run while the storage domain is down and a row it
   ships off, which the unread file may have left on, does not. The first read
   follows the domain service's answer that the system domain's namespace
-  is in place (erx_domain:system_namespace/0), so a storage domain that
-  comes up on its first boot, its grant made within the grant's deadline,
-  has installed the system domain's data grant before it; a failure means
-  the storage domain is down, ended before its grant was made, or did not
-  make it in time. Until a read
+  is in place (erx_domain:system_namespace/0), which a storage domain's
+  data grant joins as soon as the domain is ready, its root pending until
+  the volume mounts (docs/design-startup.md, "The pending root"), so the
+  read waits for the mount; a failure means the storage domain is down or
+  its mount failed. The first read, while no table has been made, has 10 s,
+  the mint core's deadline: if it has not answered by then, the table is
+  made from the published defaults, as at a first read that failed, and
+  the read is still awaited, whose answer then makes the table; the bound's
+  timer is cancelled at the answer, so a late one changes nothing
+  (docs/design-startup.md, "The first read of start.conf"). Until a read
   has answered, rows/0 says rc.conf is unread, and a command that writes
   rc.conf is refused with `rc_conf_unread`, so it never writes over
   settings it has not read.
@@ -108,6 +113,7 @@ erx_start_table's; this process carries them out.
 %% read failed, the published card's defaults of those rows with no settings
 %% (erx_start_table:published_defaults/1). The keepers' branch records it.
 -type basis() :: {rc_conf, binary()} | card_defaults.
+
 %% Where an enabled row's session stands, from the keepers' branch alone
 %% (erx_starter_sup:held/0, erx_starter_row:session/1): `running`, its keeper
 %% holding its session; `down`, its supervisor ended at its intensity; `stopped`,
@@ -267,7 +273,8 @@ init({system, Directory}) ->
 %% took, whose rows and grants follow the manifest's (rows_and_grants/1).
 init({#{rows := _, grants := _, packages := _, windows := _} = Manifest, Directory}) ->
     {ok, Manifest#{set => [], directory => Directory, basis => {rc_conf, <<>>}, local => {unread, 0}, merged => none,
-                   skipped => [], reader => none, writer => none, queue => queue:new(), displays => #{}},
+                   skipped => [], reader => none, bound => none, writer => none, queue => queue:new(),
+                   displays => #{}},
      {continue, read}}.
 
 %% The first read of rc.conf waits for the system domain's namespace: the
@@ -312,6 +319,8 @@ handle_cast(_Request, State) ->
 %% timer's.
 handle_info(read, #{reader := none} = State) ->
     {noreply, read(State)};
+handle_info({timeout, Bound, first_read}, #{bound := Bound} = State) ->
+    {noreply, apply_basis(card_defaults, State#{bound := none})};
 handle_info(Message, #{reader := Reader, writer := Writer} = State) ->
     {noreply, case {reader_answer(Message, Reader), response(Message, request(Writer))} of
                   {{namespace, Answer}, none} ->
@@ -336,10 +345,30 @@ handle_info(Message, #{reader := Reader, writer := Writer} = State) ->
 %% domain; the read follows all the same, and read_answered/3 decides what its
 %% answer leads to.
 namespace_answered(ok, State) ->
-    read(State);
+    first_read(State);
 namespace_answered({error, Why}, State) ->
     logger:warning("erx_starter: no answer to the wait for the system domain's namespace: ~0P", [Why, 8]),
+    first_read(State).
+
+%% The first read, bounded while no table has been made (docs/design-startup.md, "The
+%% first read of start.conf"): if it has not answered within the deadline a grant's
+%% whole operation is given (erx_domain:grant_deadline/0), as when a mount holds the
+%% data grant's first request past it, the table is made from the card's defaults, as
+%% at a first read that failed, and the read is still awaited, whose answer then makes
+%% the table as any read's does. A table
+%% restarted from its recorded basis has one already, and its read is not bounded.
+first_read(#{merged := none} = State) ->
+    (read(State))#{bound := erlang:start_timer(erx_domain:grant_deadline(), self(), first_read)};
+first_read(State) ->
     read(State).
+
+%% The bound disarmed at the read's answer. A timer that has already fired names a bound
+%% the state no longer holds, so its message is dropped as a stray.
+unbound(#{bound := none} = State) ->
+    State;
+unbound(#{bound := Bound} = State) ->
+    _ = erlang:cancel_timer(Bound),
+    State#{bound := none}.
 
 read(#{directory := Directory} = State) ->
     State#{reader := {rc_conf, erx_starter_rc:read(Directory)}}.
@@ -373,7 +402,7 @@ request(none) -> none.
 %% Answer.
 read_answered(Answer, #{local := Local, merged := Merged} = State) ->
     {Reading, Effects} = erx_start_table:read_answered(Answer, Local, Merged =/= none),
-    lists:foldl(fun effect/2, State#{local := Reading}, Effects).
+    lists:foldl(fun effect/2, (unbound(State))#{local := Reading}, Effects).
 
 effect({log, Format, Args}, State) ->
     logger:warning(Format, Args),

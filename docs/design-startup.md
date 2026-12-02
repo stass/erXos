@@ -211,7 +211,12 @@ mounted.
   itself the service's mint, acknowledges its start, starts the
   supervisor of its grants and takes mint requests at once. `Tree` is the
   tree's name, which the server knows before the mount as it knows the
-  module that serves it. The tree's **outcome** reaches the mint as one
+  module that serves it: a module that serves one tree under a name of
+  its own states the name once, as `tree_name/0`, which its `root`
+  answers (`erx_f2fs`, `erx_bt_fs_tree`, `erx_media_tree`,
+  `erx_media_raw_tree`), and the caller of a mint over a module that
+  serves trees of several names passes the name it gives that module.
+  The tree's **outcome** reaches the mint as one
   message, `erx_fs_mint:outcome(Mint, Outcome)`, from the tree's
   **preparer**, a process of the mint's own domain that the tree's design
   names; a bare message comes only from the mint's own domain, since
@@ -226,7 +231,10 @@ mounted.
   is the same mint with a preparer of one step: a process linked to the
   mint runs `Mount` and sends its answer as the outcome, so a `Mount`
   that fails ends the mint, every grant and the domain, which restarts
-  paced ([design-recovery.md](design-recovery.md#restarts-are-paced)). A
+  paced ([design-recovery.md](design-recovery.md#restarts-are-paced)).
+  That process stays, linked to the mint, after the outcome, so a
+  process `Mount` starts linked to itself, the `login_keys` tree's
+  holder, lives and ends with the mint. A
   preparer that lives on after its outcome, a volume's holder or a
   window process, is a sibling the mint shares one life with through
   their supervisors, not through a link the mint keeps: its end ends the
@@ -256,7 +264,10 @@ mounted.
   in order, through the step that runs every request, before it takes
   another frame. A root the check refuses ends the grant with one log
   line in the server's domain, naming the tree, the grantee's domain id
-  and the reason. At `none` the grant ends with no line of its own; the
+  and the reason; so does a subtree the grant's row states that the
+  tree's module refuses to root for the grantee (`subtree/3`), which a
+  pending grant learns only at the outcome, where a grant over a tree
+  in hand is refused at its start. At `none` the grant ends with no line of its own; the
   mint logged the outcome once.
 
 A grant that ends answers nothing more: each client's request in flight
@@ -275,9 +286,9 @@ Every files mint's tree, its preparer and its outcome:
 
 | Tree | Its preparer | `none` when |
 | --- | --- | --- |
-| the data volume's trees (`data`, `packages`, `home`, `bt_state`, `ssh_state`) | the volume's holder, started after the mints under `erx_storage_data`'s `one_for_all`: after its start it asks the block service for the data window, mounts the volume, formatting it on a first boot, makes each tree's directory the volume lacks, and sends each data mint, found among its supervisor's children by its id, the outcome | the block service answers that it has no data window or refused the device; a window ask that fails otherwise, its deadline included, is a failed mount ([design-storage.md](design-storage.md#read-write-storage)) |
-| `system` | `Mount`: asks for the `system` window and mounts the image | no `system` window, the boot value is `unknown`, or the record or image is refused |
-| `login_keys` | `Mount`: asks for the `record_volume` window and starts the tree's holder over it, which reads root's keys only when they are first asked for ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)) | no `record_volume` window |
+| the data volume's trees (`data`, `packages`, `home`, `bt_state`, `ssh_state`) | the volume's holder, started after the mints under `erx_storage_data`'s `one_for_all`: after its start it asks the block service for the data window, mounts the volume, formatting it on a first boot, makes each tree's directory the volume lacks, and sends each data mint, found among its supervisor's children by its id, the outcome | the block service answers that it has no data window or no device (`no_window`, `{refused, no_device}`); any other refusal of the window, a device that did not answer within its deadline (`{refused, no_answer}`) among them, is a failed mount, which ends the holder and with it the domain, whose restart is paced ([Waiting at use](#waiting-at-use), [design-storage.md](design-storage.md#read-write-storage)) |
+| `system` | `Mount`: asks for the `system` window and mounts the image | no `system` window or no device, the boot value is `unknown`, or the record or image is refused; any other refusal of the window ends the preparer and with it the domain ([Waiting at use](#waiting-at-use)) |
+| `login_keys` | `Mount`: asks for the `record_volume` window and starts the tree's holder over it, linked to the preparer, so it ends with the mint, and reading root's keys only when they are first asked for ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)) | no `record_volume` window, or no device; any other refusal of the window ends the preparer and with it the domain ([Waiting at use](#waiting-at-use)) |
 | `usb_input` | `Mount`: reads the streams from the places once they have all started ([design-usb.md](design-usb.md)) | never |
 | `bluetooth` | the window process `erx_bt_fs`, which sends `{ok, self()}` to the registered `erx_bt_tree_mint` from its start and asks the store for its state only after it ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)) | never |
 
@@ -352,7 +363,9 @@ stock OTP's `file` has none
   it derives from that timeout
   ([design-storage.md](design-storage.md#data-model)). A mount whose
   read or write fails, and a window ask that fails other than by having
-  no window, end the preparer, and so the domain, whose grants' end
+  no window or no device (`no_window`, `{refused, no_device}`), such as
+  one the device did not answer within its deadline (`{refused,
+  no_answer}`), end the preparer, and so the domain, whose grants' end
   answers every held and waiting request `eio`
   ([design-f2fs.md](design-f2fs.md#failure-handling)); the domain then
   restarts paced. So a silent device answers a held request `eio` within
@@ -485,14 +498,14 @@ first; each fails against the tree it replaces.
 | `erx_fs_tests` | a pending grant answers its start with its pid and tree; a pipelined walk from `NOFID`, open, read and clunk sent before the outcome are answered in order after it | requests run before admission: the walk is answered from no root |
 | same, the full window | with `in_flight` 4 and four held reads, a fifth read is refused `emfile`, and a flush of each held read, sent past the bound, answers that read `{error, eintr}` and then itself; nothing runs at admission | the pending bound counting every frame: the flushes are refused `emfile` |
 | same, a live alias | a frame on the alias of a held request is dropped and counted, and the held request is answered once after admission | the held queue keeping its own aliases: the second frame answers the first request's alias |
-| same, the funnel | a malformed frame, one over the grant's `msize` and one in another domain's envelope sent while pending are refused or dropped as at a serving grant and nothing of them is held: the count of held requests and the grant's heap do not change | holding before the funnel: the oversized frame is kept and counted as held |
+| same, the funnel | a malformed frame, one past the 9P grammar's largest message (a write of more than 65,536 bytes of data, past the 65,560-byte maximum) and one in another domain's envelope sent while pending are refused or dropped as at a serving grant and nothing of them is held: the count of held requests and the grant's heap do not change | holding before the funnel: the oversized frame is kept and counted as held |
 | same, owners | a walk whose owner ends while the walk is held runs at admission and its fid is clunked at the owner's `'DOWN'`, leaving no fid and no monitor | the owner left unmonitored when the walk runs from the hold: the fid outlives its owner |
 | same | the connection's `'DOWN'` while the root is pending ends the grant, and every held request's client answers `eio` | the pending state without the `'DOWN'` clause: the grant outlives its connection |
 | same | an outcome whose root names another tree, or a non-directory, ends the grant with one log line, and the held request's client answers `eio` | the tree comparison dropped: the grant serves another tree's root |
 | `erx_fs_mint_tests` | a mint request is answered while no outcome has come, and its grant serves once the preparer sends `{ok, Args}`; with `start_link/4`, a held `Mount` behaves the same | the mint waiting for the outcome before it takes requests: no answer within the test's deadline |
 | same, exhaustive over orders | the outcome placed before, between and after two mint requests and a grant's end: every live grant gets the outcome exactly once, and an ended one none | the outcome sent only to the grants the supervisor lists when it comes, not kept for later ones: a grant minted after it stays pending |
 | same | `none` ends every grant, the mint stays up and answers a later request with a grant that ends at once; a crashing `Mount` ends the mint and every grant; a second outcome ends the mint | the mint ending at `none`: the domain would restart for good on a machine without the window |
-| same, a caller that leaves | a client process killed while its read is held leaves the mount running; the read's slot is freed at admission, and a second client's read, sent after the kill, is answered from the mounted tree | the hold cancelling the mount when its first requester ends: the second read answers `eio` |
+| same, a caller that leaves | a caller of another domain that sends four requests and waits for none, whose four held requests fill a window of four, which refuses a fifth `emfile`, leaves the mount running; at admission every held request runs and frees its slot, and a second caller's attach is answered from the mounted tree | the hold running only its first request at admission: the window stays taken and the held requests after the first are never answered |
 | `erx_storage_sup_tests`, the storage domain's silent-device start | the supervisor's start returns within a second with the block stand-in silent, every declared mint provided; the system domain's data grant is installed before the volume mounts, and a read through it answers once it does | the data window asked for in the volume holder's start: the start does not return |
 | same, a silent device | with the block stand-in silent and `erx_blk`'s call timeout shortened, a read held on a data grant answers `eio` once the mount's first read times out, and the supervisor ends | a failed window ask taken as no window: the supervisor stays up and `/data` is absent for the run |
 | `erx_bt_top_tests`, the Bluetooth domain's silent-device start | with the line's stand-in silent and the `bt_state` grant never installed, the top supervisor's start returns within a second, the stack started from the boot script, `erx_bt_tree_mint` holding the outcome, and the store answers `known/0` with `{unknown, start}` once `bt_store_timeout_ms` has passed | the store's wait and first read in its `init/1`: the start does not return within the second |
@@ -579,23 +592,23 @@ Each step lands with its suites passing.
 
 ## Open decisions
 
-* **Whether a mount or a file request gets a deadline of its own.** A
-  mount deadline would answer a held request `eio` sooner than the
-  block stack does when a device has gone silent, and a deadline on
-  every file request, kept by `erx_file_remote`, would give every caller
-  one without its ending a process. A fixed mount deadline either cuts a
-  healthy first-boot format on a slow medium or is minutes long, and a
-  file request deadline turns a slow medium into errors that no disk and
-  no stock OTP `file` call gives, against the rule that a slow medium
-  makes a request wait, never fail.
-  **Recommendation:** neither. The block stack's call deadline already
-  ends a mount on a silent device within one request's deadline, a slow
-  device that answers runs its format to the end, and a caller with a
-  shorter deadline leaves by ending the process that waits
-  ([Waiting at use](#waiting-at-use)); virtio-blk's missing device
-  deadline is a row of
-  [design-recovery.md](design-recovery.md#where-design-and-code-disagree)
-  to close for the device's reset, not for its callers.
+None. The question that was open, whether a mount or a file request
+gets a deadline of its own, is settled: **neither does.** `erx_blk`'s
+call timeout, `blk_call_timeout_ms`, 30 s, bounds every block request a
+mount sends and answers a silent device's caller `eio`
+(`erx_blk.erl:42,135`), and a window answers `eio` for a device process
+that is gone or did not answer within it (`erx_blk_window.erl:156-158`,
+`287-294`); a failed read or a failed window ask ends the preparer and
+the domain, whose grants' end answers every held request `eio`
+([Waiting at use](#waiting-at-use)). A fixed mount deadline would
+either cut a healthy first-boot format on a slow medium or be minutes
+long, and a deadline on every file request would turn a slow medium
+into errors that no disk and no stock OTP `file` call gives. A caller
+with a shorter deadline of its own leaves by ending the process that
+waits. virtio-blk's missing deadline on the device costs the device's
+reset, a row of
+[design-recovery.md](design-recovery.md#where-design-and-code-disagree),
+not an answer to its callers.
 
 ## References
 

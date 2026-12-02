@@ -45,7 +45,10 @@ class ErxStorageLoginKeysTest < Minitest::Test
               caught_by: 'no_sector_is_read_until_root_is_asked_test'),
     Fault.new(name: 'a read past the request',
               from: 'min(Count, byte_size(Bytes) - Offset)', to: 'byte_size(Bytes) - Offset',
-              caught_by: 'reads_stay_within_the_file_test')
+              caught_by: 'reads_stay_within_the_file_test'),
+    Fault.new(name: 'a window ask the device did not answer taken as no tree, so the keys are absent for the run',
+              from: '{error, {refused, no_device}} -> none;', to: '{error, {refused, _}} -> none;',
+              caught_by: 'a_window_refusal_ends_the_mint_unless_there_is_no_tree_test')
   ].freeze
 
   def self.volumes
