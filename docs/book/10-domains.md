@@ -888,8 +888,8 @@ domain is ready, whatever the receiving domain's own applications are
 doing. The ready report then says only what started applications can
 say: which services the domain provides
 ([design-startup.md, The agent report](../design-startup.md#the-agent-report)).
-That ordering is Built. Three domains still start their real work from
-an `-eval`, a second phase the ordering no longer needs and whose
+That ordering is Built. Three domains start their real work from
+an `-eval`, a second phase the ordering does not need and whose
 removal is Designed.
 
 ### 10.8.3 Ending a domain

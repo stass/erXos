@@ -2962,7 +2962,7 @@ log a refusal, a dropped message or a failure, which `erx_domain_srv`
 applies; it logs and counts every refusal and drop. The actions for the
 log carry only atoms, the service's own numbers and the reasons the core
 names, never a term a domain sent. A session template's grant is held
-per live session, keyed by the session's id: the session's ready report adds
+per live session, keyed by the session's id: the session's agent report adds
 one for each of the template's grants, its end cancels their operations and
 deletes them, and the server's restart makes them anew for every live
 session, so two sessions of a template never share a grant and an ended

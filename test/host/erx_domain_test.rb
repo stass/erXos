@@ -483,12 +483,25 @@ class ErxDomainTest < Minitest::Test
               to: 'Name := {_Provider, _Mint} <- Next]',
               caught_by: 'a_provider_that_commands_holds_no_grant_of_its_own_tree_test'),
     # The exhaustive model of app trees (explore_app_trees_test_) catches each of the
-    # tree's own faults: a provider granted its own tree, a provider kept after its
-    # session ends, and an older provider kept over the newer one.
+    # tree's own faults: a provider granted its own tree, the grant of it a commander
+    # held from its agent report kept once its ready report makes it the provider, a
+    # provider kept after its session ends, and an older provider kept over the newer one.
     Fault.new(name: 'the model: a provider granted its own tree', file: MINTS,
               from: 'Name := {Provider, _Mint} <- Next, Provider =/= S]',
               to: 'Name := {_Provider, _Mint} <- Next]',
               caught_by: 'explore_app_trees_test_'),
+    Fault.new(name: "the model: a commander's grant of the tree it comes to provide kept", file: MINTS,
+              from: "        \#{Key := \#{state := Grant}} -> {cancel(Grant), State\#{grants := maps:remove(Key, Grants)}};",
+              to: "        \#{Key := \#{state := _Grant}} -> {[], State};",
+              caught_by: 'explore_app_trees_test_'),
+    # A session is a grantee from its agent report (docs/design-startup.md, "A grantee
+    # from its agent report"): one taken only once ready leaves its grant idle with a
+    # full pair, which the model's honest_progress finds.
+    Fault.new(name: 'the model: a session taken as a grantee only once ready', file: MINTS,
+              from: "grantee_id({session, Id}, \#{sessions := Sessions}) ->\n    case sets:is_element(Id, Sessions) of",
+              to: "grantee_id({session, Id}, \#{sessions := Sessions, lines := Lines}) ->\n" \
+                  "    case sets:is_element(Id, Sessions) andalso is_map_key(Id, Lines) of",
+              caught_by: 'explore_two_sessions_test_'),
     Fault.new(name: 'the model: a provider kept after its end', file: MINTS,
               from: 'providers := maps:filter(fun(_Name, {Of, _}) -> Of =/= Id end, Providers)}),',
               to: 'providers := Providers}),',

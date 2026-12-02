@@ -275,8 +275,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the system domain's served ones need grant records of their own for a starter other than
   the system domain to hand one on. Until then the funnel's table lookup (`declared/2`)
   decides nothing a test can see, since `attenuated/2` refuses every name of the table too.
-  Missing besides: `erx_domain:grant/4`. Init waits at most 5 s for the answer and then
-  runs with none.
+  Missing besides: `erx_domain:grant/4`.
 * [Medium] domains, `liberx/system/dom_life.c` (`life_connections`) and design-domains'
   limits table: the table says a domain's `connections` counts the system connection,
   and `life_connections` leaves it out of the quota, which the development manifest's

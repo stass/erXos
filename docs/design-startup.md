@@ -95,7 +95,7 @@ deadline.
 A domain's facets come in the answer to its connection agent's report,
 and `kernel`'s start waits for them, so every application after
 `kernel` starts holding them. The PCIe enumerator, the USB controllers
-and the Bluetooth stack still start from `-eval`. `erx_fs_mint` mounts before
+and the Bluetooth stack start from `-eval`. `erx_fs_mint` mounts before
 answering. The storage domain mounts and formats `/data` in its start
 and starts a data mint only when the volume is present; a window ask
 that fails for any reason, its deadline included, starts no data tree
@@ -502,12 +502,12 @@ first; each fails against the tree it replaces.
 
 | Test | Passing case | Seeded fault |
 | --- | --- | --- |
-| `erx_domain_pid_tests` | the first agent report in the domain's envelope naming an owned agent is passed on and kept; a second, one naming a pid of the previous incarnation's creation, and one in another domain's envelope are refused and counted | the creation check removed: the previous incarnation's agent is kept |
+| `erx_domain_tests` (`erx_domain_pid`) | the first agent report in the domain's envelope naming an owned agent is passed on and kept; a second, one naming a pid of the previous incarnation's creation, and one in another domain's envelope are refused and counted | the creation check removed: the previous incarnation's agent is kept |
 | same | a ready report before the agent report is dropped and counted; after it, it is passed on | the ready report taken with no agent: the service hears ready from a domain it never answered |
 | `erx_connections_tests` | a domain's agent sends its report once its system connection's entry is up, and `await_facets/0` answers only after the answer is installed, granted names first; in the system domain it answers at once | `await_facets/0` answered at the report: the caller reads no facet |
 | hosted runtime, `test/integration` | an application after `kernel` finds a facet of the answer at its start; with the domain pid's stand-in silent, no application after `kernel` starts and no ready report is sent | a 5 s timer on the wait: the applications start without facets |
 | `erx_domain_tests` | the facets answer and the creator's `connection_up` are sent at the agent report, before the ready report; a domain that reached `reachable` and never reports ready is stopped at its original boot timeout and its grants' operations are cancelled | the answer sent at the ready report: a test application waiting in its start for a system facet holds the domain to its boot timeout |
-| `erx_domain_mints_tests`, exhaustive over event orders | a configured grant is installed in a reachable grantee that has not reported ready, once its server is ready; no installation precedes the facets answer; the grantee's end cancels | grantee eligibility at the ready report: a grantee whose start waits for its grant never gets it |
+| `erx_domain_mints_tests`, exhaustive over event orders | a configured grant is installed in a reachable grantee that has not reported ready, once its server is ready; the grantee's end cancels | grantee eligibility at the ready report: a grantee whose start waits for its grant never gets it |
 | `erx_fs_core_model_tests`, the grant core's exhaustive model from a pending root | over every order of requests, flushes, clunks, the outcome `{ok, Args}` or `none`, the client's end and a walk owner's end, every request the funnel admits is answered once and in the order a serving grant would answer it, and no callback runs before admission | the pending root as a separate queue in front of the funnel: a flush held behind its request runs the request after the client was told it did nothing |
 | `erx_fs_tests` | a pending grant answers its start with its pid and tree; a pipelined walk from `NOFID`, open, read and clunk sent before the outcome are answered in order after it | requests run before admission: the walk is answered from no root |
 | same, the full window | with `in_flight` 4 and four held reads, a fifth read is refused `emfile`, and a flush of each held read, sent past the bound, answers that read `{error, eintr}` and then itself; nothing runs at admission | the pending bound counting every frame: the flushes are refused `emfile` |

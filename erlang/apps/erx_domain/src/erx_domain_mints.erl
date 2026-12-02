@@ -544,10 +544,11 @@ on_event({session_ready, Id, Node, Trees, Provides}, #{sessions := Sessions, lin
             {Refusals, Accepted} = session_provides(Id, Node, Provides, State),
             {Refused, Provided} = provided_tree(Id, Trees, maps:find(svc, Accepted), State),
             Ready = State#{lines := Lines#{Id => {Node, maps:remove(svc, Accepted)}}},
-            {Notes, Granted} = tree_grants(Id, #{}, Provided, Ready),
+            {Dropped, Serving} = drop_own_tree(Id, Provided, Ready),
+            {Notes, Granted} = tree_grants(Id, Trees, Provided, Serving),
             {Actions, Next} = reconcile(Granted),
-            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals ++ Refused] ++ Notes ++ Actions,
-             drop_own_tree(Id, Provided, Next)}
+            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals ++ Refused] ++ Dropped ++ Notes ++ Actions,
+             Next}
     end;
 on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
     case sets:is_element(Id, Sessions) of
@@ -565,7 +566,7 @@ on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
              Last#{grants := maps:filter(fun({Grantee, _}, _) -> Grantee =/= {session, Id} end, Grants),
                    lines := maps:remove(Id, Lines)}};
         false ->
-            %% A session the core never heard ready may still be a line's peer.
+            %% A session the core never heard reach it may still be a line's peer.
             end_lines(Id, State)
     end;
 on_event({line, Asker, Name, Session, Peer, Opening}, State) ->
@@ -1027,17 +1028,20 @@ current_pair({Grantee, _Installed} = Key, State) ->
     case {server_id(Server, Service, State), grantee_id(Grantee, State)} of
         {none, _} -> none;
         {_, none} -> none;
-        {Same, Same} -> none;
         Pair -> Pair
     end.
 
 %% A commander that becomes its tree's provider serves the tree itself, so the grant of
-%% it it held from its agent report, which reconcile/1 has just cancelled, is deleted
-%% (docs/design-app-trees.md, "The grant").
+%% it it held from its agent report is cancelled and deleted before its tree is granted
+%% (docs/design-app-trees.md, "The grant"): {Actions, State}.
 drop_own_tree(_Id, none, State) ->
-    State;
+    {[], State};
 drop_own_tree(Id, {Name, _Mint}, #{grants := Grants} = State) ->
-    State#{grants := maps:remove({{session, Id}, {svc, Name}}, Grants)}.
+    Key = {{session, Id}, {svc, Name}},
+    case Grants of
+        #{Key := #{state := Grant}} -> {cancel(Grant), State#{grants := maps:remove(Key, Grants)}};
+        #{} -> {[], State}
+    end.
 
 %% The id of Server's ready incarnation that provides Service, or none.
 server_id({app, Name}, svc, #{providers := Providers}) ->
