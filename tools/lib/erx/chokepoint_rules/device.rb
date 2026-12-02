@@ -155,7 +155,9 @@ module Erx
                   # GENET's harness, whose stand-in engines answer the register ring through them.
                   Chokepoints::Site.new(glob: 'test/fixtures/erx_device_genet_harness.c'),
                   # The FIFO harness, whose stand-in data port logs each access a run makes.
-                  Chokepoints::Site.new(glob: 'test/fixtures/erx_device_fifo_harness.c'), XHCI_HARNESS],
+                  Chokepoints::Site.new(glob: 'test/fixtures/erx_device_fifo_harness.c'),
+                  # The virtio-pci harness, whose stand-in logs each access and replaces two answers.
+                  Chokepoints::Site.new(glob: 'test/fixtures/erx_device_virtio_pci_harness.c'), XHCI_HARNESS],
           seed: { 'otp/erts/emulator/beam/seeded.c' => "void f(void) { erx_device_access_load32(0, 0); }\n" }
         ),
         # The generated peripheral accessors are static inline, so they leave no symbol for the

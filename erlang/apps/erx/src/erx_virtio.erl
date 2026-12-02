@@ -78,8 +78,8 @@ interrupt(virtio_pci, Read, _Write) ->
     Read(isr_status) band 3.
 
 -doc """
-The device's negotiation through `Negotiate`, the driver's fun over
-erx_device:negotiate/2, for the features `Wanted`.
+The device's negotiation through `Negotiate`, the driver's fun over the device NIF's
+negotiation, for the features `Wanted`.
 
 On virtio-mmio it is one call. On virtio-pci the call stops at `reset`, once the device is
 reset and its MSI-X table written and before any queue's address is, the function is let
