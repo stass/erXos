@@ -457,9 +457,11 @@ class DtTest < Minitest::Test
     # PCI 0 at CPU 0 for 3 GiB, and buses 0 to 255, the tree having no bus-range (bcm2711.dtsi,
     # pcie@7d500000).
     bridge = 'bridge ok buses 0 255 window 0xf8000000 0x600000000 0x4000000 0 inbound 0x0 0x0 0xc0000000 0'
-    # The model's tree has the memory node the firmware fills. The PCIe bridge's one dma-ranges
-    # entry maps PCI address 0 to physical 0 for 3 GiB (docs/design-device-tree.md, "The reader").
-    assert_equal ['accept ok memory 1',
+    # The model's tree has the memory node the firmware fills, with the record's two RAM ranges
+    # below the model's 2 GiB: below the VideoCore's memory, and from 1 GiB (QemuPlan.model_ram).
+    # The PCIe bridge's one dma-ranges entry maps PCI address 0 to physical 0 for 3 GiB
+    # (docs/design-device-tree.md, "The reader").
+    assert_equal ['accept ok memory 2',
                   'device ok coherent 0 range 0x0 0xc0000000 0x3fffffff mac none',
                   "device ok coherent 0 #{IDENTITY} mac none",
                   'device ok coherent 0 range 0x0 0x0 0xbfffffff mac none',
