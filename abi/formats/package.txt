@@ -5,7 +5,7 @@
 # EROFS block boundary. This file lays the header; erx_pkg_header:decode/2 reads it
 # through the reader below and then checks where the parts lie. Every field is
 # little-endian, and every offset is from the start of the file.
-limit pkg_version u16 1
+limit pkg_version u16 2
 # The most bytes of a header, which is also how many bytes of a file the system
 # domain reads to judge it; a multiple of the EROFS block size, so the block
 # boundary after any header lies within the bytes read of a file that long.
@@ -55,9 +55,11 @@ enum pkg_kind u32
 # the ble interface's services set, the bound the generator takes from
 # abi/services/ble.txt. The image starts at the first
 # block boundary at or after header_length and is image_blocks EROFS blocks long; the
-# hash tree follows it and is tree_blocks blocks long. The seal, the signer's key and
-# the signature over every byte of the header before the signature, ends the header.
-layout erx_pkg_header wire_le 8 184
+# hash tree follows it and is tree_blocks blocks long. serves is the tree the app's
+# sessions serve (docs/design-app-trees.md, "The declaration"), none for a native app,
+# which has no erx_svc. The seal, the signer's key and the signature over every byte of
+# the header before the signature, ends the header.
+layout erx_pkg_header wire_le 8 192
   field magic pkg_magic 0
   field version u16 6
   field header_length u32 8
@@ -79,6 +81,8 @@ layout erx_pkg_header wire_le 8 184
   field applications erx_mf_span 160
   field strings erx_mf_span 168
   field seal erx_mf_span 176
+  field serves mf_serves 184
+  padding 188 4
 layout erx_pkg_seal wire_le 1 96
   field key pkg_key 0
   field signature pkg_signature 32
@@ -88,9 +92,9 @@ reader pkg_reader erx_pkg_header @pkg_header_max
   value root.version @pkg_version
   range root.app_version 1 0xffffffff
   range root.image_blocks 1 0xffffffff
-  choice root.kind pkg_kind root.applications.count,root.program.offset,root.program.length,root.args.offset,root.args.length
-    case erlang root.applications.count
-    case erlang_jit root.applications.count
+  choice root.kind pkg_kind root.applications.count,root.serves,root.program.offset,root.program.length,root.args.offset,root.args.length
+    case erlang root.applications.count,root.serves
+    case erlang_jit root.applications.count,root.serves
     case native root.program.offset,root.program.length,root.args.offset,root.args.length
   range root.applications.count 1 @pkg_applications_max when root.kind erlang
   range root.applications.count 1 @pkg_applications_max when root.kind erlang_jit

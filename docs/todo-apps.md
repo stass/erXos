@@ -17,11 +17,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   Bluetooth code is next touched, and the Bluetooth design serves its control tree at `/svc/bluetooth` with
   `interface svc` ([design-bluetooth.md](design-bluetooth.md)).
 * [Medium] apps, an app's own tree ([design-app-trees.md](design-app-trees.md)): build `/svc/NAME` for apps, on the item above.
-  `erx_svc` (the tree server and mint) and `erx_svc_status` (format, parser, fuzz target) are built; the session's
-  start of `erx_svc` before its ready report when its environment holds `serves=svc`; the `serves` field
-  in `abi/manifest.txt`'s session template and `abi/formats/package.txt`'s declaration, and admission
-  carrying the declaration's `serves` in `erx_app_admit`'s `Admitted` to the registry entry, for the
-  session's plan ([design-packaging.md](design-packaging.md#admission)); the provide check
+  `erx_svc` (the tree server and mint), `erx_svc_status` (format, parser, fuzz target), the `serves` field of
+  session templates and packages through admission and the registry entry to the session's plan
+  (`serves=svc`), and the session's start of `erx_svc` under `kernel_safe_sup` are built and host-tested; what
+  remains: a QEMU case of an image package declaring `serves svc` whose session holds the word and
+  provides `svc`, and one that does not; the provide check
   refusing a name the running manifest gives an `svc` service; the domain service's session providers (a keeper's `Start` with `row`, the plan's `serves=svc`) and derived `svc` grants, with their connections counted by the manifest check
   ([design-system.md](design-system.md#facets-a-configured-domain-serves)); app trees installed with the `svc` interface's number, and an empty `/svc` in the
   release slice; `service NAME status` showing the app's words;

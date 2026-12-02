@@ -27,7 +27,7 @@ module Erx
     ROOT_HASH = "\xa5".b * 32
     ERLANG = AppPackage::Declaration.new(name: 'dashboard', needs: %w[display data], gatt: %w[nus],
                                          start: AppPackage::Applications.new(names: %w[erx_dashboard erx_charts]),
-                                         license: 'BSD-2-Clause', memory: 67_108_864, version: 3)
+                                         license: 'BSD-2-Clause', memory: 67_108_864, version: 3, serves: :svc)
     # An Erlang app on BeamAsm, whose header's kind is erlang_jit.
     JIT = ERLANG.with(name: 'solver', start: AppPackage::Applications.new(names: %w[erx_solver], runtime: :jit))
     NATIVE = AppPackage::Declaration.new(name: 'doom', needs: %w[display], gatt: [],

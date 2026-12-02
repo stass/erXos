@@ -28,9 +28,12 @@ module Erx
     end
     Program = Data.define(:path, :args)
     # The declaration's fields; start is an Applications or a Program, gatt the GATT
-    # services the app handles, [] when app.txt names none, and license '' when it
-    # names none.
-    Declaration = Data.define(:name, :needs, :gatt, :start, :license, :memory, :version)
+    # services the app handles, [] when app.txt names none, license '' when it names
+    # none, and serves the tree its sessions serve, a member of mf_serves: :svc, or
+    # :none when app.txt names none (docs/design-app-trees.md, "The declaration").
+    Declaration = Data.define(:name, :needs, :gatt, :start, :license, :memory, :version, :serves) do
+      def initialize(serves: :none, **fields) = super
+    end
     # A hash tree's bytes, its levels top first, the salt every hash was salted with, and
     # its root hash.
     Tree = Data.define(:bytes, :salt, :root_hash)
@@ -48,7 +51,10 @@ module Erx
     GATT_NAME = GattDecl::NAME
     # The service only gatt takes (docs/design-packaging.md, "The declaration").
     BLE = 'ble'
-    FIELDS = %w[needs gatt applications program runtime memory version license].freeze
+    FIELDS = %w[needs gatt serves applications program runtime memory version license].freeze
+    # The one tree an app may declare it serves; mf_serves's other member, none, is no word
+    # of app.txt.
+    SERVES = 'svc'
     # The runtime field's words, each the image erlang:system_info(emu_flavor) names.
     RUNTIMES = { 'emu' => :emu, 'jit' => :jit }.freeze
     U32_MAX = 0xffff_ffff
@@ -109,7 +115,8 @@ module Erx
                       start: start(row, fields), license: license(fields['license']),
                       memory: number(fields['memory'], minimum: codec.constant('app_memory_min'), maximum: U64_MAX,
                                                        default: codec.constant('app_memory_default')),
-                      version: number(fields['version'], minimum: 1, maximum: U32_MAX, default: 1))
+                      version: number(fields['version'], minimum: 1, maximum: U32_MAX, default: 1),
+                      serves: serves(fields['serves'], program: fields['program']))
     end
 
     # The dm-verity tree, format version 1 with SHA-256, over image, whose length is a
@@ -165,7 +172,8 @@ module Erx
       references = string_references(strings)
       none = { 'offset' => 0, 'length' => 0 }
       root = { 'version' => codec.constant('pkg_version'), 'abi_version' => codec.abi_version,
-               'kind' => codec.member('pkg_kind', kind), 'app_version' => declaration.version,
+               'kind' => codec.member('pkg_kind', kind), 'serves' => codec.member('mf_serves', declaration.serves),
+               'app_version' => declaration.version,
                'memory' => declaration.memory, 'image_blocks' => image_blocks, 'tree_blocks' => tree_blocks,
                'salt' => salt, 'root_hash' => root_hash, 'program' => none, 'args' => none,
                **texts.keys.zip(references.first(texts.size)).to_h }
@@ -196,6 +204,17 @@ module Erx
         program(line)
       else row.fail!('a declaration names exactly one of applications and program')
       end
+    end
+
+    # The tree the app's sessions serve: svc, the field's one word, never beside program,
+    # since a native app has no erx_svc to serve it; :none when app.txt names none.
+    def serves(line, program:)
+      return :none unless line
+
+      line.fail!("serves names #{SERVES}") unless line.tokens.size == 2 && !line.tokens.last.quoted &&
+                                                   line.tokens.last.value == SERVES
+      line.fail!('a native app serves no tree: serves is refused beside program') if program
+      SERVES.to_sym
     end
 
     def runtime(line)
@@ -262,6 +281,6 @@ module Erx
       words.first.to_i
     end
 
-    private_class_method :levels, :string_references, :start, :program, :needs, :names, :identifier, :license, :number
+    private_class_method :levels, :string_references, :start, :serves, :program, :needs, :names, :identifier, :license, :number
   end
 end

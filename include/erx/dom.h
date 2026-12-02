@@ -67,14 +67,17 @@
  * template's: principal=N, its principal's number in decimal, which its
  * export's /etc/passwd and /etc/group name (docs/design-programs.md,
  * "Users and files"), and display=NAME, its start's display, its default
- * display (docs/design-display.md, "Choosing a display").
- * ERX_DOM_SESSION_WORDS_MAX is the two at their longest, the number at
- * ten digits and the name at ERX_DOM_NAME_MAX bytes; each sizeof counts
- * its key's '=' and the word's NUL.
+ * display (docs/design-display.md, "Choosing a display"), and
+ * serves=svc, the tree its template or package serves
+ * (docs/design-app-trees.md, "Serving: erx_svc").
+ * ERX_DOM_SESSION_WORDS_MAX is the three at their longest, the number at
+ * ten digits, the name at ERX_DOM_NAME_MAX bytes and the tree at its
+ * longest member name; each sizeof counts its key's '=' and the word's NUL.
  */
 #define ERX_DOM_SESSION_WORDS_MAX					\
 	(sizeof(ERX_PRINCIPAL_KEY_STRING "=4294967295") +		\
-	    sizeof(ERX_DISPLAY_KEY_STRING "=") + ERX_DOM_NAME_MAX)
+	    sizeof(ERX_DISPLAY_KEY_STRING "=") + ERX_DOM_NAME_MAX +	\
+	    sizeof(ERX_SERVES_KEY_STRING "=") + ERX_MF_SERVES_NAME_MAX)
 
 /* Origin kinds; zero is no origin, so a zeroed origin fails planning. */
 #define ERX_DOM_REQUEST		1u
@@ -640,6 +643,7 @@ typedef struct erx_dom_template {
 	uint32_t	lane, connections;
 	erx_band_t	band;		/* its limits record's; an app's session ignores it */
 	uint32_t	release, release_files, runtime;
+	uint32_t	serves;		/* the tree its sessions serve, ERX_MF_SERVES_* */
 	/* Its arguments and environment, as a configured row's. */
 	const char	*args, *env;
 	uint32_t	args_len, env_len;
@@ -1186,8 +1190,10 @@ bool		erx_dom_from_row(const erx_dom_origin_t *origin, uint32_t row);
  * session and applies none. Its environment gains, after the template's
  * words, principal=N, the template's principal's number, and, when
  * display_len is not 0, display=NAME for the display_len bytes of
- * `display`, the session's default display (ERX_DOM_SESSION_WORDS_MAX);
- * a name longer than ERX_DOM_NAME_MAX or holding a NUL is ERX_EINVAL.
+ * `display`, the session's default display, and, for a template whose
+ * serves is not ERX_MF_SERVES_NONE, serves=NAME for that member's name
+ * (ERX_DOM_SESSION_WORDS_MAX); a display name longer than
+ * ERX_DOM_NAME_MAX or holding a NUL is ERX_EINVAL.
  * Everything else but the name, id and
  * pid is the template's and its limits record's, so a session is its
  * template by construction, and planning it as any other domain judges
@@ -1219,20 +1225,23 @@ typedef enum erx_dom_app_runtime {
  * memory of the app's record, for its own budget, `runtime`'s image, the
  * template's runtime or the apps row's jit_runtime, as its runtime, whose
  * manifest alone decides whether the space allows JIT objects, the app band whatever
- * the template's limits record names (docs/design-fiasco.md, "Bands"), and
- * principal=N naming the entry's principal. The pairing is the function's own: the app
+ * the template's limits record names (docs/design-fiasco.md, "Bands"),
+ * principal=N naming the entry's principal, and `serves`, the tree the
+ * app's record says its package declares, as its serves word, whatever
+ * the app template's own (docs/design-app-trees.md, "Serving: erx_svc"). The pairing is the function's own: the app
  * template names no principal, so erx_dom_plan_session refuses it, and
  * this function plans nothing but it, so no other template is planned for
  * an app principal and the app template for no other principal. Beside
  * what planning any session judges, the sessions of all app entries carve
  * within the apps budget together. ERX_EINVAL for an entry past apps.max,
- * a memory past the apps budget, a runtime outside the two, or the reasons erx_dom_plan_session
+ * a memory past the apps budget, a runtime outside the two, a serves that is no
+ * member of mf_serves, or the reasons erx_dom_plan_session
  * gives; ERX_ELIMIT for an app already running a session; ERX_ENOMEM for
  * a session the apps budget does not hold beside the others.
  */
 erx_status_t	erx_dom_plan_app_session(const erx_dom_view_t *, uint32_t id,
-		    uint32_t entry, uint64_t memory, erx_dom_app_runtime_t runtime, const char *name,
-		    uint32_t name_len, const char *display, uint32_t display_len,
+		    uint32_t entry, uint64_t memory, erx_dom_app_runtime_t runtime, uint32_t serves,
+		    const char *name, uint32_t name_len, const char *display, uint32_t display_len,
 		    erx_dom_pid_t domain_pid, erx_dom_plan_t *plan);
 /*
  * Places the apps row's max app entries in the view, after its manifest

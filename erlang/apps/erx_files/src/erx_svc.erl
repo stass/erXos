@@ -51,7 +51,7 @@ as a mint's end ends its domain: the start table's keeper starts the next.
 -include("generated/erx_abi.hrl").
 -include("erx_fs_waits.hrl").
 
--export([start_link/0, set_status/1, set_file/2, set_ctl/1, reply/2]).
+-export([start_serving/0, start_link/0, set_status/1, set_file/2, set_ctl/1, reply/2]).
 -export([ctl_line/2, result/3]).
 %% The process.
 -export([svc_init/1]).
@@ -87,6 +87,23 @@ the write, which reply/2 sends the answer to.
 %% ---------------------------------------------------------------------------
 %% The app's calls
 %% ---------------------------------------------------------------------------
+
+-doc """
+The session's start of its tree (docs/design-app-trees.md, "Serving: erx_svc"):
+start_link/0 when the session's environment word serves, which the domain
+service's plan writes from its template or its app's record, is `svc`, and
+`ignore` otherwise. kernel_safe_sup calls it in every domain, so the tree's process
+runs, and is named the mint of `svc`, before the domain's ready report and before
+the app's own applications start. A restart after the report finds the mint
+reported and fails, so the supervisor gives up and the session ends, as a mint's
+end ends its domain.
+""".
+-spec start_serving() -> {ok, pid()} | ignore.
+start_serving() ->
+    case os:getenv(binary_to_list(?ERX_SERVES_KEY_BYTES)) of
+        "svc" -> start_link();
+        _ -> ignore
+    end.
 
 -doc """
 Starts the tree's process, linked to the caller, and names it the mint of the

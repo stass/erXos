@@ -782,6 +782,7 @@ constructors(void)
 	 */
 	session_template.env = "LANG=C";
 	session_template.env_len = sizeof("LANG=C");
+	session_template.serves = ERX_MF_SERVES_SVC;
 	status = erx_dom_plan_session(&view, 8, 0, "sess", 4, "screen", 6,
 	    (erx_dom_pid_t){ 3, 1 }, &plan);
 	printf("ctor session_display %d ", (int)status);
@@ -797,6 +798,7 @@ constructors(void)
 	    (erx_dom_pid_t){ 3, 1 }, &plan));
 	session_template.env = NULL;
 	session_template.env_len = 0;
+	session_template.serves = ERX_MF_SERVES_NONE;
 	status = erx_dom_plan_partial(&view, 7, 0, &plan);
 	printf("ctor partial_owned %d %u %u %u %.*s\n", (int)status,
 	    plan.spec.origin.kind, plan.connection, plan.connection_row,
@@ -1148,7 +1150,7 @@ app_session(uint32_t id, uint32_t entry, uint64_t mib, erx_dom_plan_t *plan)
 {
 	erx_status_t status;
 
-	status = erx_dom_plan_app_session(&view, id, entry, mib * MIB, ERX_DOM_APP_EMU, "app_1", 5, NULL, 0,
+	status = erx_dom_plan_app_session(&view, id, entry, mib * MIB, ERX_DOM_APP_EMU, ERX_MF_SERVES_NONE, "app_1", 5, NULL, 0,
 	    (erx_dom_pid_t){ id, 1 }, plan);
 	return (status == ERX_OK ? erx_dom_plan_record(&view, plan) : status);
 }
@@ -1581,7 +1583,7 @@ app_runtime(uint32_t jit_runtime, const char *variant, erx_dom_app_runtime_t run
 	(void)erx_dom_apps_place(&view, 1, jit_runtime, APPS_MIB * MIB, APP_ENTRIES);
 	memset(plan, 0, sizeof(*plan));
 	printf("apps runtime %s %d file=%u\n", variant, (int)erx_dom_plan_app_session(&view, 8, 0,
-	    8 * MIB, runtime, "app_1", 5, NULL, 0, (erx_dom_pid_t){ 3, 1 }, plan), plan->spec.runtime);
+	    8 * MIB, runtime, ERX_MF_SERVES_NONE, "app_1", 5, NULL, 0, (erx_dom_pid_t){ 3, 1 }, plan), plan->spec.runtime);
 	(void)snprintf(space, sizeof(space), "app-%s", variant);
 	print_space(space, plan);
 }
@@ -1618,7 +1620,7 @@ apps(void)
 
 	reset_apps();
 	(void)erx_dom_apps_place(&view, 1, 1, APPS_MIB * MIB, APP_ENTRIES);
-	printf("apps session %d", (int)erx_dom_plan_app_session(&view, 8, 2, 8 * MIB, ERX_DOM_APP_EMU, "app_1", 5,
+	printf("apps session %d", (int)erx_dom_plan_app_session(&view, 8, 2, 8 * MIB, ERX_DOM_APP_EMU, ERX_MF_SERVES_SVC, "app_1", 5,
 	    "screen", 6, (erx_dom_pid_t){ 3, 1 }, &plan));
 	printf(" principal=%u memory=%u outer=%u origin=%u,%u band=%u,%u words=", plan.spec.principal,
 	    (unsigned)(plan.spec.memory / MIB), (unsigned)(plan.spec.outer / MIB),
@@ -1629,15 +1631,17 @@ apps(void)
 		putchar(byte == '\0' ? '|' : byte);
 	}
 	printf("\n");
-	printf("apps session_refused %d %d %d %d %d\n",
+	printf("apps session_refused %d %d %d %d %d %d\n",
 	    (int)erx_dom_plan_session(&view, 8, 1, "app_1", 5, NULL, 0, (erx_dom_pid_t){ 3, 1 }, &plan),
-	    (int)erx_dom_plan_app_session(&view, 8, APP_ENTRIES, 8 * MIB, ERX_DOM_APP_EMU, "app_1", 5, NULL, 0,
+	    (int)erx_dom_plan_app_session(&view, 8, APP_ENTRIES, 8 * MIB, ERX_DOM_APP_EMU, ERX_MF_SERVES_NONE, "app_1", 5, NULL, 0,
 	    (erx_dom_pid_t){ 3, 1 }, &plan),
-	    (int)erx_dom_plan_app_session(&view, 8, 0, (APPS_MIB + 1) * MIB, ERX_DOM_APP_EMU, "app_1", 5, NULL, 0,
+	    (int)erx_dom_plan_app_session(&view, 8, 0, (APPS_MIB + 1) * MIB, ERX_DOM_APP_EMU, ERX_MF_SERVES_NONE, "app_1", 5, NULL, 0,
 	    (erx_dom_pid_t){ 3, 1 }, &plan),
-	    (int)erx_dom_plan_app_session(&view, 8, 0, 8 * MIB, ERX_DOM_APP_EMU, "app_1", 5, "a\0b", 3,
+	    (int)erx_dom_plan_app_session(&view, 8, 0, 8 * MIB, ERX_DOM_APP_EMU, ERX_MF_SERVES_NONE, "app_1", 5, "a\0b", 3,
 	    (erx_dom_pid_t){ 3, 1 }, &plan),
-	    (int)erx_dom_plan_app_session(&view, 8, 0, 8 * MIB, (erx_dom_app_runtime_t)2, "app_1", 5, NULL, 0,
+	    (int)erx_dom_plan_app_session(&view, 8, 0, 8 * MIB, (erx_dom_app_runtime_t)2, ERX_MF_SERVES_NONE, "app_1", 5, NULL, 0,
+	    (erx_dom_pid_t){ 3, 1 }, &plan),
+	    (int)erx_dom_plan_app_session(&view, 8, 0, 8 * MIB, ERX_DOM_APP_EMU, ERX_MF_SERVES_SVC + 1, "app_1", 5, NULL, 0,
 	    (erx_dom_pid_t){ 3, 1 }, &plan));
 	/* One session per app; the apps budget bounds what every app's sessions carve together. */
 	/* The last entry first, so the sum that counts every entry is seen to count it. */

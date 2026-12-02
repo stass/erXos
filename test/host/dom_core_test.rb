@@ -57,6 +57,11 @@ class DomCoreTest < Minitest::Test
 
   # One-line edits of the core, each a failure the driver must catch.
   MUTANTS = {
+    # The design's seed (docs/design-app-trees.md, Verification): the plan of an app's
+    # session leaving its serves word out, so the app declaring svc has no tree.
+    'an app session that leaves its serves word out' =>
+      ["\tdom_spec_session(view, id, apps->template, apps->first + entry, memory, serves, name, name_len,\n",
+       "\tdom_spec_session(view, id, apps->template, apps->first + entry, memory, ERX_MF_SERVES_NONE, name, name_len,\n"],
     'an app session always on the template runtime' =>
       ["\tif (runtime == ERX_DOM_APP_JIT)\n\t\tspec.runtime = apps->jit_runtime;\n", ''],
     'an app session always on jit_runtime' => ["\tif (runtime == ERX_DOM_APP_JIT)\n", "\tif (true)\n"],
@@ -262,9 +267,9 @@ class DomCoreTest < Minitest::Test
     assert_includes lines, "ctor session_owned 0 4 0 2 2 6000 4 3 sess #{'principal=1'.bytesize + 1}",
                     'a session is its template: under its principal, SPACES, the template\'s limits and memory, ' \
                     'with the caller\'s pid and name, its principal\'s word alone, and with no display no word of one'
-    assert_includes lines, 'ctor session_display 0 LANG=C|principal=1|display=screen|',
-                    'a session\'s principal, its template\'s, then its default display are words after its ' \
-                    'template\'s environment'
+    assert_includes lines, 'ctor session_display 0 LANG=C|principal=1|display=screen|serves=svc|',
+                    'a session\'s principal, its template\'s, then its default display, then the tree its ' \
+                    'template serves are words after its template\'s environment'
     assert_includes lines, "ctor session_display_refused #{EINVAL} #{EINVAL}",
                     'a display name holding a NUL, or longer than a name, is refused'
     assert_includes lines, 'ctor partial_owned 0 3 0 4294967295 7',
@@ -343,8 +348,8 @@ class DomCoreTest < Minitest::Test
     "apps place_twice #{EINVAL} 4",
     "apps place_refused #{([EINVAL] * 6).join(' ')} 1",
     "apps place_entry_refused #{EINVAL} 1 0",
-    'apps session 0 principal=4 memory=8 outer=1 origin=4,1 band=3,3 words=principal=4|display=screen|',
-    "apps session_refused #{([EINVAL] * 5).join(' ')}",
+    'apps session 0 principal=4 memory=8 outer=1 origin=4,1 band=3,3 words=principal=4|display=screen|serves=svc|',
+    "apps session_refused #{([EINVAL] * 6).join(' ')}",
     "apps budget 0 second=#{ELIMIT} over=#{ENOMEM} fits=0 full=#{ENOMEM}",
     'apps runtime emu 0 file=0', 'space app-emu plain',
     'apps runtime jit 0 file=1', 'space app-jit jit',

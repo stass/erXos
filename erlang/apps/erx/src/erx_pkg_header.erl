@@ -24,7 +24,7 @@ header before the signature.
 """.
 
 -export([decode/2, layout/2, check_file/2]).
--export_type([decoded/0, start/0, runtime/0, reason/0, authority/0, signer/0, authenticator/0, checked/0,
+-export_type([decoded/0, start/0, runtime/0, serves/0, reason/0, authority/0, signer/0, authenticator/0, checked/0,
               check_reason/0]).
 
 -include("generated/erx_abi.hrl").
@@ -50,6 +50,13 @@ interpreter. The two are the answers of `erlang:system_info(emu_flavor)`.
 -type runtime() :: emu | jit.
 
 -doc """
+The tree an app's sessions serve (docs/design-app-trees.md, "The declaration"):
+`svc`, its own tree at `/svc/NAME`, or `none`. A native app's is `none`, which the
+reader checks.
+""".
+-type serves() :: none | svc.
+
+-doc """
 A decoded header: the packed declaration, the build's ABI version and
 architecture, the seal and the header's length, and the image's layout.
 """.
@@ -62,6 +69,7 @@ architecture, the seal and the header's length, and the image's layout.
                      gatt := [binary()],
                      start := start(),
                      runtime := runtime(),
+                     serves := serves(),
                      license := binary(),
                      key := binary(),
                      signature := binary(),
@@ -241,6 +249,7 @@ declaration(View, Header, Layout) ->
       gatt => strings(View, gatt),
       start => start(View, Header),
       runtime => runtime(Header),
+      serves => serves(Header),
       license => string(View, License),
       key => Key,
       signature => Signature,
@@ -255,6 +264,10 @@ start(View, #{kind := ?ERX_PKG_NATIVE, program := Program, args := Args}) ->
 %% The reader refused a kind outside the three.
 runtime(#{kind := ?ERX_PKG_ERLANG_JIT}) -> jit;
 runtime(#{kind := Kind}) when Kind =:= ?ERX_PKG_ERLANG; Kind =:= ?ERX_PKG_NATIVE -> emu.
+
+%% The reader refused a serves outside mf_serves.
+serves(#{serves := ?ERX_MF_SERVES_NONE}) -> none;
+serves(#{serves := ?ERX_MF_SERVES_SVC}) -> svc.
 
 %% The arguments are NUL-terminated strings, which the reader checked.
 arguments(Bytes) ->

@@ -51,7 +51,7 @@ header(Name, Memory, Needs) ->
     header(Name, Memory, Needs, []).
 
 header(Name, Memory, Needs, Gatt) ->
-    #{name => Name, memory => Memory, needs => Needs, gatt => Gatt, runtime => emu,
+    #{name => Name, memory => Memory, needs => Needs, gatt => Gatt, runtime => emu, serves => none,
       abi_version => ?ERX_ABI_VERSION, arch => ?ERX_ARCH_MACHINE_ARCH_BYTES}.
 
 %% Admits Header signed by Signer against Manifest, registers it in Apps, and plans
@@ -81,6 +81,14 @@ the_rows_are_packages_system_and_the_needs_test() ->
     ?assertEqual([row(packages, storage), row(data, storage), row(panel, panel), row(system, storage)],
                  maps:get(rows, Both)).
 
+%% A package's declaration reaches its session (docs/design-app-trees.md, "Serving:
+%% erx_svc"): the plan serves svc exactly when the admitted header declares it, from
+%% the record its registration wrote, as it takes the memory.
+the_plan_serves_what_the_package_declares_test() ->
+    Header = header(<<"dashboard">>, 16 * ?MIB, [<<"display">>]),
+    ?assertMatch(#{serves := svc}, started(Header#{serves => svc}, <<"vendor">>)),
+    ?assertMatch(#{serves := none}, started(Header, <<"vendor">>)).
+
 %% PK13: the ble row reaches a session only with the services the app's record
 %% holds, never the row's whole set; and only for an app whose declaration names gatt.
 the_ble_row_names_the_records_services_test() ->
@@ -92,7 +100,7 @@ the_ble_row_names_the_records_services_test() ->
 %% Whatever a record holds, the grant names only services the row offers: the
 %% intersection, in the row's order.
 the_ble_row_is_never_wider_than_the_templates_test() ->
-    Record = #{entry => 0, signer => <<"vendor">>, memory => 16 * ?MIB, runtime => emu, rows => [7, 11],
+    Record = #{entry => 0, signer => <<"vendor">>, memory => 16 * ?MIB, runtime => emu, serves => none, rows => [7, 11],
                ble => #{row => 12, gatt => [<<"bas">>, <<"nus">>]}, app => #{}},
     #{rows := Rows} = erx_domain_core:app_session(<<"beacon">>, Record, ?APPS, template_rows()),
     ?assertEqual([row(packages, storage), row(system, storage), ble([<<"nus">>])], Rows).

@@ -114,8 +114,8 @@ static void	dom_spec_configured(const erx_dom_view_t *, uint32_t,
 		    uint32_t, erx_dom_pid_t, erx_dom_spec_t *);
 static void	dom_spec_partial(const erx_dom_view_t *, uint32_t, uint32_t,
 		    erx_dom_spec_t *);
-static bool	dom_session_words(uint32_t, const char *, uint32_t, erx_dom_spec_t *);
-static void	dom_spec_session(const erx_dom_view_t *, uint32_t, uint32_t, uint32_t, uint64_t,
+static bool	dom_session_words(uint32_t, const char *, uint32_t, uint32_t, erx_dom_spec_t *);
+static void	dom_spec_session(const erx_dom_view_t *, uint32_t, uint32_t, uint32_t, uint64_t, uint32_t,
 		    const char *, uint32_t, const char *, uint32_t, erx_dom_pid_t, erx_dom_spec_t *);
 static bool	dom_apps_hold(const erx_dom_view_t *, uint64_t);
 static bool	dom_display_name(const char *, uint32_t);
@@ -769,8 +769,9 @@ dom_spec_partial(const erx_dom_view_t *view, uint32_t id, uint32_t row,
  * resolved limits'; the principal and memory are the template's own or,
  * for an app's session, its entry's and its record's
  * (erx_dom_plan_app_session); the name is the one the domain service
- * chose, and its environment the template's with the session's principal
- * and default display after it
+ * chose, and its environment the template's with the session's principal,
+ * default display and the tree it serves, the template's or, for an app's
+ * session, its record's, after it
  * (dom_session_words). The template's arguments and environment, with
  * those words at their longest, fit the spec's strings, which
  * boot_templates checked when it built the view. A name that does not fit
@@ -779,7 +780,7 @@ dom_spec_partial(const erx_dom_view_t *view, uint32_t id, uint32_t row,
  */
 static void
 dom_spec_session(const erx_dom_view_t *view, uint32_t id, uint32_t template,
-    uint32_t principal, uint64_t memory, const char *name, uint32_t name_len,
+    uint32_t principal, uint64_t memory, uint32_t serves, const char *name, uint32_t name_len,
     const char *display, uint32_t display_len, erx_dom_pid_t domain_pid, erx_dom_spec_t *spec)
 {
 	const erx_dom_template_t *source = &view->templates[template];
@@ -816,7 +817,7 @@ dom_spec_session(const erx_dom_view_t *view, uint32_t id, uint32_t template,
 		memcpy(spec->strings, source->args, source->args_len);
 	if (source->env_len != 0)
 		memcpy(spec->strings + source->args_len, source->env, source->env_len);
-	if (!dom_session_words(principal, display, display_len, spec))
+	if (!dom_session_words(principal, display, display_len, serves, spec))
 		spec->name_len = 0;
 }
 
@@ -825,19 +826,27 @@ dom_spec_session(const erx_dom_view_t *view, uint32_t id, uint32_t template,
  * principal=N, its principal's number (docs/design-programs.md, "Users
  * and files"), and display=NAME, its default display
  * (docs/design-display.md, "Choosing a display"), which a display_len of 0
+ * leaves out, and serves=NAME, the name of the tree it serves
+ * (docs/design-app-trees.md, "Serving: erx_svc"), which ERX_MF_SERVES_NONE
  * leaves out. False when the words overrun the strings, which the view's
- * reserve for them rules out; the caller then leaves the name empty.
+ * reserve for them rules out, or for a serves that is no member, which the
+ * reader and erx_dom_plan_app_session refuse; the caller then leaves the
+ * name empty.
  */
 static bool
-dom_session_words(uint32_t principal, const char *display, uint32_t display_len, erx_dom_spec_t *spec)
+dom_session_words(uint32_t principal, const char *display, uint32_t display_len, uint32_t serves,
+    erx_dom_spec_t *spec)
 {
+	const char *tree = erx_mf_serves_name(serves);
 	const size_t start = (size_t)spec->args_len + spec->env_len;
 	size_t used = start;
 
-	if (start > sizeof(spec->strings) ||
+	if (start > sizeof(spec->strings) || tree == NULL ||
 	    !dom_number_put(spec->strings, sizeof(spec->strings), &used, ERX_PRINCIPAL_KEY_STRING "=", principal) ||
 	    (display_len != 0 &&
-	    !dom_word_put(spec->strings, sizeof(spec->strings), &used, ERX_DISPLAY_KEY_STRING "=", display, display_len)))
+	    !dom_word_put(spec->strings, sizeof(spec->strings), &used, ERX_DISPLAY_KEY_STRING "=", display, display_len)) ||
+	    (serves != ERX_MF_SERVES_NONE &&
+	    !dom_word_put(spec->strings, sizeof(spec->strings), &used, ERX_SERVES_KEY_STRING "=", tree, strlen(tree))))
 		return (false);
 	spec->env_len += (uint32_t)(used - start);
 	return (true);
@@ -1083,25 +1092,25 @@ erx_dom_plan_session(const erx_dom_view_t *view, uint32_t id,
 		return (ERX_EINVAL);
 	/* The app template names no principal, so its plan finds none and is refused. */
 	source = &view->templates[template];
-	dom_spec_session(view, id, template, source->principal, source->memory, name, name_len,
+	dom_spec_session(view, id, template, source->principal, source->memory, source->serves, name, name_len,
 	    display, display_len, domain_pid, &spec);
 	return (dom_plan(&spec, view, plan));
 }
 
 erx_status_t
 erx_dom_plan_app_session(const erx_dom_view_t *view, uint32_t id,
-    uint32_t entry, uint64_t memory, erx_dom_app_runtime_t runtime, const char *name, uint32_t name_len,
-    const char *display, uint32_t display_len, erx_dom_pid_t domain_pid,
+    uint32_t entry, uint64_t memory, erx_dom_app_runtime_t runtime, uint32_t serves, const char *name,
+    uint32_t name_len, const char *display, uint32_t display_len, erx_dom_pid_t domain_pid,
     erx_dom_plan_t *plan)
 {
 	const erx_dom_apps_t *apps = &view->apps;
 	erx_dom_spec_t spec;
 
 	if (entry >= apps->max || memory > apps->memory ||
-	    (runtime != ERX_DOM_APP_EMU && runtime != ERX_DOM_APP_JIT) ||
+	    (runtime != ERX_DOM_APP_EMU && runtime != ERX_DOM_APP_JIT) || erx_mf_serves_name(serves) == NULL ||
 	    !dom_display_name(display, display_len))
 		return (ERX_EINVAL);
-	dom_spec_session(view, id, apps->template, apps->first + entry, memory, name, name_len,
+	dom_spec_session(view, id, apps->template, apps->first + entry, memory, serves, name, name_len,
 	    display, display_len, domain_pid, &spec);
 	/*
 	 * The image the app's header names, of the two the build named; whether

@@ -150,7 +150,7 @@ erx_dom_lib_session(erx_dom_lib_t *lib, uint32_t id, uint32_t template, const ch
 
 erx_status_t
 erx_dom_lib_app_session(erx_dom_lib_t *lib, uint32_t id, uint32_t entry, uint64_t memory,
-    erx_dom_app_runtime_t runtime, const char *name,
+    erx_dom_app_runtime_t runtime, uint32_t serves, const char *name,
     uint32_t name_len, const char *display, uint32_t display_len, erx_dom_pid_t domain_pid,
     erx_dom_created_t *created)
 {
@@ -158,7 +158,8 @@ erx_dom_lib_app_session(erx_dom_lib_t *lib, uint32_t id, uint32_t entry, uint64_
 	static erx_dom_plan_t plan;
 	erx_status_t status;
 
-	status = erx_dom_plan_app_session(&lib->view, id, entry, memory, runtime, name, name_len, display, display_len,
+	status = erx_dom_plan_app_session(&lib->view, id, entry, memory, runtime, serves, name, name_len, display,
+	    display_len,
 	    domain_pid, &plan);
 	if (status == ERX_OK)
 		status = erx_dom_lib_apply(lib, &plan, created);

@@ -338,7 +338,20 @@ init(safe) ->
     %% (design-time.md, Concurrency and failure); none but in the system domain.
     Clock = erx_service_sup:child_spec(clock),
 
-    {ok, {SupFlags, Boot ++ DiskLog ++ Pg ++ [Ns, Tmp, Proc, Agent, Inspect, Clock]}}.
+    %% erXos: a session's own tree at /svc/NAME, its runtime's mint of svc, when
+    %% its plan's environment word serves is svc (design-app-trees.md, Serving:
+    %% erx_svc): before the ready report and before the app's applications, so
+    %% the report provides it. Permanent: a restart after the report cannot
+    %% provide again and fails, so this supervisor gives up and the session
+    %% ends, as a mint's end ends its domain.
+    Svc = #{id => erx_svc,
+            start => {erx_svc, start_serving, []},
+            restart => permanent,
+            shutdown => brutal_kill,
+            type => worker,
+            modules => [erx_svc]},
+
+    {ok, {SupFlags, Boot ++ DiskLog ++ Pg ++ [Ns, Tmp, Proc, Agent, Inspect, Clock, Svc]}}.
 
 start_distribution(Part) ->
     Rpc = #{id => rex,

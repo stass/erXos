@@ -563,9 +563,17 @@ repeat it. The `ntp` kind, its path `[ntp]` and its value types
 when its environment holds `serves=svc`, and calls
 `erx_facet:provide(svc, Pid)`, so the report names it
 ([design-system.md](design-system.md#facets-a-configured-domain-serves),
-"Providers"). It is the mint and the tree's `erx_fs` server in one
-process. Its end ends the session, as a mint's end ends its domain, and
-the start table's keeper starts the next.
+"Providers"). It starts as the runtime's other `erx_files` processes
+start, as a child of `kernel_safe_sup` beside the namespace table and
+`/tmp`, whose `erx_svc:start_serving/0` reads the word and answers
+`ignore` for any other value, so the tree is served before the app's
+own applications start, as authority comes before applications
+([design-startup.md](design-startup.md)), and an app's `set_status/1`
+from its first moment finds it running. It is the mint and the tree's
+`erx_fs` server in one process. Its end ends the session, as a mint's
+end ends its domain: its child is permanent, and its restart after the
+ready report cannot provide again and fails, so the supervisor gives
+up and the runtime stops; the start table's keeper starts the next.
 
 The domain service's plan of the session sets `serves=svc`, after the
 template's own words as it sets `principal` and `display`

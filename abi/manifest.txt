@@ -178,6 +178,13 @@ enum mf_display_policy u32
 enum mf_display_palette u32
   value light 1
   value dark 2
+# The tree a session serves (docs/design-app-trees.md, "The declaration"):
+# none, or svc, its app's own tree at /svc/NAME. A session template's serves,
+# and an app package's (abi/formats/package.txt), which the domain service's
+# plan of the session writes as the environment word serves=svc.
+enum mf_serves u32
+  value none 0
+  value svc 1
 # The keys of the environment a display domain gains from its display
 # record (docs/design-display.md, "A display's session"), each word
 # KEY=VALUE: "display", the display's service name; "display_policy", a
@@ -194,8 +201,12 @@ bytes display_palette_key 15 value 646973706c61795f70616c65747465
 # The key of the word a session gains at its start, after its template's
 # environment and before its display (docs/design-programs.md, "Users and
 # files"): "principal", its principal's number in decimal. A session
-# template's environment may set neither it nor "display".
+# template's environment may set none of it, "display" and "serves".
 bytes principal_key 9 value 7072696e636970616c
+# The key of the word a session whose template or package serves a tree gains
+# after its display (docs/design-app-trees.md, "Serving: erx_svc"): "serves",
+# a member of mf_serves other than none.
+bytes serves_key 6 value 736572766573
 # The name of the service whose facet rows hold the packages
 # (docs/design-packaging.md, "The apps row"): "packages". The app
 # template's row of it is the one every app's session keeps.
@@ -443,10 +454,9 @@ layout erx_mf_session wire_le 8 40
   field runtime u32 8
   field release u32 12
   field release_files u32 16
-  field reserved u32 20
+  field serves mf_serves 20
   field args erx_mf_str 24
   field env erx_mf_str 32
-  zero reserved all
 # A start row (docs/design-apps.md, "The start table"): the principal whose session
 # exists without a person, whether it starts at boot and whether it does on the
 # published card, which a boot reads only when it cannot read start.conf, the

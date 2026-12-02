@@ -1098,24 +1098,26 @@ boot_templates(erx_dom_view_t *view, const erx_manifest_view_t *manifest, erx_do
 			return ("manifest: the session templates are not one per principal in principal order, "
 			    "with the app template last");
 		/*
-		 * A session's principal and default display are the words its start
-		 * adds after the template's environment (erx_dom_plan_session), which
+		 * A session's principal, default display and the tree it serves are
+		 * the words its start adds after the template's environment
+		 * (erx_dom_plan_session), which
 		 * must neither be shadowed by the template's own nor overrun the
 		 * strings. The reader's string class has ended the template's last
 		 * word.
 		 */
 		if (boot_env_sets(strings + session.env.offset, session.env.length, ERX_PRINCIPAL_KEY_STRING) ||
-		    boot_env_sets(strings + session.env.offset, session.env.length, ERX_DISPLAY_KEY_STRING))
+		    boot_env_sets(strings + session.env.offset, session.env.length, ERX_DISPLAY_KEY_STRING) ||
+		    boot_env_sets(strings + session.env.offset, session.env.length, ERX_SERVES_KEY_STRING))
 			return ("manifest: a session template's environment sets a variable its start gives it");
 		if (!boot_strings_fit(session.args.length, session.env.length + ERX_DOM_SESSION_WORDS_MAX, 0, 0, false, false))
 			return ("manifest: a session template's arguments and environment leave the boot page's strings "
-			    "no reserve for its node names, principal and display");
+			    "no reserve for its node names, principal, display and serves");
 		templates[index] = (erx_dom_template_t){ .principal = principal,
 		    .flags = (profile.flags & ERX_MF_LIMITS_SPACES) != 0 ? ERX_DOM_SPACES : 0,
 		    .memory = profile.memory, .outer = profile.outer, .grant = profile.grant,
 		    .spaces = profile.spaces, .lane = profile.lane, .connections = profile.connections,
 		    .band = profile.band, .release = session.release,
-		    .release_files = session.release_files, .runtime = session.runtime,
+		    .release_files = session.release_files, .runtime = session.runtime, .serves = session.serves,
 		    .args = strings + session.args.offset, .args_len = session.args.length,
 		    .env = strings + session.env.offset, .env_len = session.env.length };
 		if (!boot_limits(manifest, session.limits, &templates[index].runtime_limits))

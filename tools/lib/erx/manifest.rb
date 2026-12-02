@@ -1962,7 +1962,7 @@ module Erx
           release = artifact(record, 'release', 'release', field: 'session.release')
           { 'principal' => principal, 'limits' => limits, 'runtime' => runtime.fetch('entry'),
             'release' => release.fetch('entry'), 'release_files' => release.fetch('files'),
-            'args' => args, 'env' => words(record, 'env') }
+            'args' => args, 'env' => words(record, 'env'), 'serves' => template_serves(record) }
         end.sort_by { |row| row.fetch('principal') }
         @apps == NO_APPS ? templates : [*templates, app_template(rows)]
       end
@@ -1982,7 +1982,19 @@ module Erx
         release = named_artifact(recipe.release, 'release', field: 'apps')
         { 'principal' => @codec.constant('mf_none'), 'limits' => limits, 'runtime' => runtime.fetch('entry'),
           'release' => release.fetch('entry'), 'release_files' => release.fetch('files'),
-          'args' => boot_page_args(recipe.args.split(' '), recipe.release), 'env' => recipe.env.b }
+          'args' => boot_page_args(recipe.args.split(' '), recipe.release), 'env' => recipe.env.b,
+          'serves' => @codec.member('mf_serves', 'none') }
+      end
+
+      # The tree a template's sessions serve (docs/design-app-trees.md, "The declaration"):
+      # svc, the field's one word, or none for a template that names none. The app template
+      # serves none: each app's package says whether its sessions serve.
+      def template_serves(record)
+        return @codec.member('mf_serves', 'none') unless record.properties.key?('serves')
+
+        token = one(record, 'serves')
+        invalid('serves names svc', 'session.serves') unless !token.quoted && token.value == 'svc'
+        @codec.member('mf_serves', 'svc')
       end
 
       # Whether a facet row is granted to the app template.

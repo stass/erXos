@@ -65,7 +65,7 @@ module Erx
         'limits' => %w[memory outer grant spaces lane connections crash flags runtime_limits band peer_held peer_held_total],
         'lane_class' => %w[lane],
         'domain' => %w[principal limits kind flags runtime release restarts restart_period_s args env],
-        'session' => %w[limits runtime release args env],
+        'session' => %w[limits runtime release args env serves],
         'unit' => %w[placement holder],
         'window' => %w[holder device role partition image drive],
         'service' => %w[name server interface],
@@ -79,7 +79,7 @@ module Erx
         'signer' => %w[key],
         'system_image' => %w[input]
       }.freeze
-      OPTIONAL = { 'machine' => %w[system_args boot_timeout_s], 'domain' => %w[args env], 'session' => %w[args env], 'service' => %w[name],
+      OPTIONAL = { 'machine' => %w[system_args boot_timeout_s], 'domain' => %w[args env], 'session' => %w[args env serves], 'service' => %w[name],
                    # A facet row's quantities default to its interface's (manifest.rb, facet_quantities).
                    'facet' => %w[name queue max_request in_flight reductions period_ns max_heap_size],
                    'image' => %w[salt], 'window' => %w[partition drive],

@@ -46,7 +46,7 @@ class ErxPkgHeaderTest < Minitest::Test
   # check sees; the native app's image is a few blocks, a tree of one level. Its program
   # is a minimal executable the loader accepts, since the packer plans it as the loader
   # will and refuses anything else.
-  ERLANG_APP = { 'app.txt' => "app hello\n  needs display data\n  gatt nus\n  runtime jit\n  applications erx_hello\n" \
+  ERLANG_APP = { 'app.txt' => "app hello\n  needs display data\n  gatt nus\n  serves svc\n  runtime jit\n  applications erx_hello\n" \
                               "  license \"BSD-2-Clause\"\n  version 2\n",
                  'lib/erx_hello/ebin/erx_hello.app' => "{application, erx_hello, [{modules, []}]}.\n",
                  'lib/erx_hello/ebin/erx_hello.beam' => 'not compiled',
@@ -56,10 +56,10 @@ class ErxPkgHeaderTest < Minitest::Test
                  'bin/tiny' => ElfFixture.valid,
                  'share/words' => "one\ntwo\n" * 1500 }.freeze
   PACKED = [['hello.app', ERLANG_APP, { name: 'hello', arch: Seeds::ARCH, needs: %w[display data], gatt: %w[nus],
-                                        start: Tuple.new([:applications, %w[erx_hello]]), runtime: :jit, license: 'BSD-2-Clause',
+                                        start: Tuple.new([:applications, %w[erx_hello]]), runtime: :jit, serves: :svc, license: 'BSD-2-Clause',
                                         version: 2, memory: 67_108_864 }],
             ['tiny.app', NATIVE_APP, { name: 'tiny', arch: Seeds::ARCH, needs: [], gatt: [],
-                                       start: Tuple.new([:program, 'bin/tiny', ['-v', '']]), runtime: :emu, license: '',
+                                       start: Tuple.new([:program, 'bin/tiny', ['-v', '']]), runtime: :emu, serves: :none, license: '',
                                        version: 1, memory: 8_388_608 }]].freeze
 
   def test_decoder_cases_pass_under_eunit
@@ -144,6 +144,11 @@ class ErxPkgHeaderTest < Minitest::Test
                                          declaration: Seeds::JIT.with(start: Erx::AppPackage::Applications.new(names: [], runtime: :jit))),
       header(Refused.new(:range))],
      [erlang('kind_four', edits: ->(values) { values.merge('kind' => 4) }), header(Refused.new(:tag))],
+     # serves is svc or none, and a native app, which has no erx_svc, serves none.
+     [erlang('serves_two', edits: ->(values) { values.merge('serves' => 2) }), header(Refused.new(:SERVES_TWO))],
+     [Seeds.sample('native_serves', declaration: Seeds::NATIVE, image_blocks: 3, tree_blocks: 1,
+                                    edits: ->(values) { values.merge('serves' => Seeds.codec.member('mf_serves', 'svc')) }),
+      header(Refused.new(:inactive))],
      *program_escapes,
      [erlang('header_past_max', edits: ->(values) { values.merge('header_length' => Seeds.header_max + 1) },
                                 length_edit: ->(_) { 2 * Seeds.header_max }), header(Refused.new(:length))],
@@ -174,7 +179,8 @@ class ErxPkgHeaderTest < Minitest::Test
     Tuple.new([:ok, { name: declaration.name, abi_version: Seeds.codec.abi_version, arch: Seeds::ARCH,
                       version: declaration.version, memory: declaration.memory, needs: declaration.needs,
                       gatt: declaration.gatt,
-                      start: start, runtime: runtime(declaration), license: declaration.license,
+                      start: start, runtime: runtime(declaration), serves: declaration.serves,
+                      license: declaration.license,
                       key: Seeds::SIGNER.public_key,
                       signature: Seeds::SIGNER.signature,
                       header_length: Seeds.header(declaration, image_blocks: 3, tree_blocks: 1).bytesize,

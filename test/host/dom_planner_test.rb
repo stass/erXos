@@ -283,16 +283,17 @@ class DomPlannerTest < Minitest::Test
     system.sub(/(limits native\n(?:  .*\n)*?  grant )@share\.users/, '\1@share.narrow') + SESSIONS
   end
 
-  # A session's principal and default display are the words its start adds after its
-  # template's environment (erx_dom_plan_session). A template whose environment sets
-  # either variable, which would shadow its word, is refused by the view, which the build
+  # A session's principal, default display and the tree it serves are the words its
+  # start adds after its template's environment (erx_dom_plan_session). A template whose
+  # environment sets any of the variables, which would shadow its word, is refused by the
+  # view, which the build
   # runs. A key that only starts with one of them is the template's own. The view keeps
   # room for the words at their longest: an environment that leaves exactly that room is
   # admitted, one byte more is refused.
   def test_a_session_template_leaves_its_start_room_for_its_variables
     with_env = ->(words) { with_sessions.sub("session guest\n", "session guest\n  env \"#{words}\"\n") }
     view_refusal = ->(bytes, name) { view_lines(bytes, name).grep(/\Arefused /) }
-    %w[display principal].each do |key|
+    %w[display principal serves].each do |key|
       refused(with_env.call("LANG=C #{key}=other"), 'view', /a session template's environment sets a variable its start gives it/)
       assert_empty view_refusal.call(admit(with_env.call("LANG=C #{key}ed=yes")).bytes, "session-#{key}ed")
     end
@@ -301,7 +302,7 @@ class DomPlannerTest < Minitest::Test
     word =->(bytes) { "E=#{'a' * (bytes - 3)}" }
     assert_empty view_refusal.call(admit(with_env.call(word.call(room))).bytes, 'session-room')
     error = assert_raises(Erx::Manifest::Invalid) { admit(with_env.call(word.call(room + 1))) }
-    assert_match(/a session template's arguments and environment leave the boot page's strings no reserve for its node names, principal and display/,
+    assert_match(/a session template's arguments and environment leave the boot page's strings no reserve for its node names, principal, display and serves/,
                  error.message)
   end
 
@@ -477,6 +478,25 @@ class DomPlannerTest < Minitest::Test
             "  operations none\n  max_request 1\n  in_flight 1\n  reductions 1\n  period_ns 1\n  max_heap_size 1\n"
     admit(with_sessions + facet)
     admit(with_sessions + facet.sub('server @domain.alpha', 'server system'))
+  end
+
+  # A template declares that its sessions serve their tree with `serves svc`
+  # (docs/design-app-trees.md, "The declaration"), which its row packs and the view
+  # keeps; svc is the field's one value, and a template that says nothing serves none.
+  def test_a_session_template_declares_the_tree_it_serves
+    header = ->(bytes) { @codec.open('manifest', bytes).header.fetch('sessions') }
+    serves = lambda do |bytes|
+      sessions = header.call(bytes)
+      (0...sessions.fetch('count')).map { |index| bytes[sessions.fetch('offset') + (40 * index) + 20, 4].unpack1('V') }
+    end
+    svc = @codec.member('mf_serves', 'svc')
+    manifest = admit(with_sessions.sub("session guest\n", "session guest\n  serves svc\n")).bytes
+    assert_equal [0, svc], serves.call(manifest).sort
+    assert_empty view_lines(manifest, 'serves').grep(/\Arefused /)
+    assert_equal [0, 0], serves.call(admit(with_sessions).bytes)
+    %w[none files].each do |word|
+      refused(with_sessions.sub("session guest\n", "session guest\n  serves #{word}\n"), 'session.serves', /serves names svc/)
+    end
   end
 
   # What the check never writes, which the root's view refuses: two templates out

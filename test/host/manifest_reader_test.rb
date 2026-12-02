@@ -147,10 +147,15 @@ class ManifestReaderTest < Minitest::Test
     assert_equal "ok 1 0\n", output
   end
 
-  def test_session_reserved_field_must_be_zero
-    status, output = decode(AbiManifestFixture.session_template(reserved: 1))
+  # A template's serves is a member of mf_serves: none, or svc, the one tree a session
+  # serves (docs/design-app-trees.md, "The declaration").
+  def test_session_serves_is_a_member
+    svc = 1 # mf_serves's svc; the reader refuses every value past it
+    status, output = decode(AbiManifestFixture.session_template(serves: svc))
+    assert_equal 0, status, output
+    status, output = decode(AbiManifestFixture.session_template(serves: svc + 1))
     assert_equal 1, status, output
-    assert_match(/error .*sessions\[\].reserved/, output)
+    assert_match(/error .*sessions\[\].serves/, output)
   end
 
   def test_session_principal_must_exist

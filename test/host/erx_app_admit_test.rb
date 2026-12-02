@@ -85,9 +85,10 @@ class ErxAppAdmitTest < Minitest::Test
 
   # A package's declaration, with gatt written as given: the packer refuses a repeated name,
   # so one that repeats is a crafted header's.
-  def package(name, needs: %w[display data], gatt: [], memory: 64 * MIB, runtime: :emu, edits: ->(values) { values })
+  def package(name, needs: %w[display data], gatt: [], memory: 64 * MIB, runtime: :emu, serves: :svc,
+              edits: ->(values) { values })
     start = Erx::AppPackage::Applications.new(names: Seeds::ERLANG.start.names, runtime: runtime)
-    declaration = Seeds::ERLANG.with(name: name, needs: needs, gatt: gatt, memory: memory, start: start)
+    declaration = Seeds::ERLANG.with(name: name, needs: needs, gatt: gatt, memory: memory, start: start, serves: serves)
     Seeds.sample(name, declaration: declaration, image_blocks: 3, tree_blocks: 1, edits: edits)
   end
 
@@ -101,6 +102,8 @@ class ErxAppAdmitTest < Minitest::Test
     [[package('dashboard'), 'vendor', :base, ok([PACKAGES, DISPLAY, DATA], 'display')],
      [package('notes', needs: %w[data]), :development, :base, ok([PACKAGES, DATA], :none)],
      [package('board', needs: %w[display panel]), :development, :base, ok([PACKAGES, DISPLAY, PANEL], :none)],
+     # The declaration's serves is the admitted package's, which its registry entry records.
+     [package('quiet', serves: :none), :development, :base, ok([PACKAGES, DISPLAY, DATA], 'display', serves: :none)],
      [package('kiosk', needs: []), :image, :base, ok([PACKAGES], :none)],
      [package('clock'), 'vendor', :base, ok([PACKAGES, DISPLAY, DATA], 'display')],
      [package('clock', needs: %w[panel]), 'vendor', :full, ok([PACKAGES, PANEL], 'panel')],
@@ -184,9 +187,10 @@ class ErxAppAdmitTest < Minitest::Test
 
   # An admission's answer: the kept rows with system, and the ble row with the services
   # admitted, or none when the declaration names no gatt.
-  def ok(rows, display, memory: 64 * MIB, gatt: [], runtime: :emu)
+  def ok(rows, display, memory: 64 * MIB, gatt: [], runtime: :emu, serves: :svc)
     ble = gatt.empty? ? :none : { row: BLE, gatt: gatt }
-    Tuple.new([:ok, { rows: (rows + [SYSTEM]).sort, ble: ble, display: display, memory: memory, runtime: runtime }])
+    Tuple.new([:ok, { rows: (rows + [SYSTEM]).sort, ble: ble, display: display, memory: memory, runtime: runtime,
+                         serves: serves }])
   end
 
   def error(reason) = Tuple.new([:error, reason])

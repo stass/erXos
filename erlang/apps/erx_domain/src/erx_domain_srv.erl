@@ -1030,13 +1030,14 @@ start_app(_Name, _Start, #{lib := none} = State) ->
 start_app(Name, Start, #{lib := Lib, core := Core, boot_timeout := Timeout} = State) ->
     maybe
         {ok, #{entry := Entry, principal := Principal, prefix := Prefix, memory := Memory, runtime := Runtime,
+               serves := Serves,
                rows := Rows, app := App}} ?= app_plan(Name, State),
         {ok, #{start := Displays} = Record} ?= session_start(Rows, Start, State),
         SessionName = erx_domain_core:session_name(Prefix, Principal, Core),
         Ident = erx_ident:new(SessionName),
         true ?= Ident =/= {error, bad_identifier},
         Display = default_display(Displays),
-        Make = fun(Id, Pid) -> Lib:app_session(Id, Entry, Memory, Runtime, SessionName, Display, Pid) end,
+        Make = fun(Id, Pid) -> Lib:app_session(Id, Entry, Memory, Runtime, Serves, SessionName, Display, Pid) end,
         #{app_entries := #{template := Template}} = State,
         build(Ident, Principal, {session, Template}, Make, Record#{rows => Rows, app => App}, Timeout, State)
     else

@@ -105,6 +105,7 @@ state is a bug of the caller and fails with a badmatch.
 -type app_session() :: #{entry := non_neg_integer(), principal := pos_integer(),
                          prefix := binary(),
                          memory := pos_integer(), runtime := erx_pkg_header:runtime(),
+                         serves := erx_pkg_header:serves(),
                          rows := [template_row()]}.
 %% A facet row of the app template as the domain service keeps it: its service's
 %% name, its server, and its limits, each parameter among them under its
@@ -241,9 +242,11 @@ template's.
 """.
 -spec app_session(binary(), erx_principal:app(), erx_domain_lib:apps(), [{non_neg_integer(), template_row()}]) ->
           app_session().
-app_session(Name, #{entry := Entry, memory := Memory, runtime := Runtime, rows := Kept, ble := Ble},
+app_session(Name, #{entry := Entry, memory := Memory, runtime := Runtime, serves := Serves, rows := Kept,
+                    ble := Ble},
             #{first := First}, TemplateRows) ->
     #{entry => Entry, principal => First + Entry, prefix => Name, memory => Memory, runtime => Runtime,
+      serves => Serves,
       rows => [Granted || {Index, Row} <- TemplateRows, Granted <- granted(Index, Row, Kept, Ble)]}.
 
 %% A template row as the session holds it: the ble row narrowed to the record's

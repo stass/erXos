@@ -63,6 +63,23 @@ class ErxAppPackTest < Minitest::Test
     end
   end
 
+  # serves svc declares that the app's sessions serve its tree at /svc/NAME
+  # (docs/design-app-trees.md, "The declaration"): svc is the field's one value, and a
+  # native app, which has no erx_svc, serves none.
+  def test_serves_names_svc_and_never_a_native_app
+    assert_equal :svc, parse("app dashboard\n  serves svc\n  applications erx_dashboard\n").serves
+    assert_equal :none, parse("app dashboard\n  applications erx_dashboard\n").serves
+    { "app x\n  serves none\n  applications x\n" => /serves names svc/,
+      "app x\n  serves files\n  applications x\n" => /serves names svc/,
+      "app x\n  serves \"svc\"\n  applications x\n" => /serves names svc/,
+      "app x\n  serves svc svc\n  applications x\n" => /serves names svc/,
+      "app x\n  serves svc\n  serves svc\n  applications x\n" => /serves given twice/,
+      "app x\n  serves svc\n  program \"bin/x\"\n" => /a native app serves no tree/ }.each do |text, message|
+      error = assert_raises(Erx::Error, text) { parse(text) }
+      assert_match message, error.message, text
+    end
+  end
+
   # gatt names the GATT services an app handles, and is how it takes ble: needs never
   # names ble, and gatt holds at most the ble interface's services set, the bound the
   # generator takes from abi/services/ble.txt.

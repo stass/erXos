@@ -113,6 +113,29 @@ handler_answers_map_to_the_write_test() ->
 %% The tree's process
 %% ---------------------------------------------------------------------------
 
+%% A session's runtime starts the tree's process exactly when its plan serves svc
+%% (docs/design-app-trees.md, "Serving: erx_svc"): kernel_safe_sup's child reads the
+%% environment word serves=svc the domain service's plan writes, and starts nothing for
+%% any other value or none.
+serving_follows_the_plans_word_test() ->
+    Key = binary_to_list(?ERX_SERVES_KEY_BYTES),
+    process_flag(trap_exit, true),
+    try
+        [begin
+             true = os:putenv(Key, Value),
+             ?assertEqual(ignore, erx_svc:start_serving())
+         end || Value <- ["", "none", "svcx", "files"]],
+        true = os:unsetenv(Key),
+        ?assertEqual(ignore, erx_svc:start_serving()),
+        ?assertEqual(undefined, whereis(erx_svc)),
+        true = os:putenv(Key, "svc"),
+        {ok, Svc} = erx_svc:start_serving(),
+        ?assertEqual(Svc, whereis(erx_svc)),
+        stop(Svc)
+    after
+        os:unsetenv(Key)
+    end.
+
 tree_test_() ->
     {foreach, fun start/0, fun stop/1,
      [fun status_is_empty_until_set_and_then_reads_the_text/1,

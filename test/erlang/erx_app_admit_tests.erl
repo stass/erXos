@@ -87,7 +87,8 @@ entry_rule_test_() ->
 %% which the domain library's plan of the app's session would refuse.
 unaligned_memory_test_() ->
     Header = #{name => <<"pager">>, abi_version => ?ERX_ABI_VERSION,
-               arch => ?ERX_ARCH_MACHINE_ARCH_BYTES, needs => [], gatt => [], runtime => emu},
+               arch => ?ERX_ARCH_MACHINE_ARCH_BYTES, needs => [], gatt => [], runtime => emu,
+               serves => none},
     Admit = fun(Memory) ->
                     erx_app_admit:admit(checked(Header#{memory => Memory}, development),
                                         manifest(base), registry(base), held(base))
@@ -103,7 +104,7 @@ unaligned_memory_test_() ->
 %% identifier), so these headers are written here rather than decoded.
 bad_names_test_() ->
     Header = #{abi_version => ?ERX_ABI_VERSION, arch => ?ERX_ARCH_MACHINE_ARCH_BYTES,
-               memory => 64 * ?MIB, needs => [], gatt => [], runtime => emu},
+               memory => 64 * ?MIB, needs => [], gatt => [], runtime => emu, serves => none},
     [?_assertEqual({error, {bad_name, Name}},
                    erx_app_admit:admit(checked(Header#{name => Name}, development),
                                        manifest(base), registry(base), held(base)))
