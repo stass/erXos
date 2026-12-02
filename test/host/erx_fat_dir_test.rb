@@ -29,6 +29,12 @@ class ErxFatDirTest < Minitest::Test
 
   # Each fault replaces one passage of a module; the case named in caught_by must fail.
   FAULTS = [
+    # A page from inside a long name's run that forgets where it started would list the
+    # rest of the run under its short name.
+    Fault.new(name: "a page's slot before its offset not taken as inside a run", file: FAT,
+              from: 'Entry when Index < From -> page_entries(Rest, Left - 1, From, Max, End, before(Entry, Cursor));',
+              to: 'Entry when Index < From -> page_entries(Rest, Left - 1, From, Max, End, Cursor#{index := Index + 1});',
+              caught_by: 'a_listing_is_read_a_page_from_an_offset_test'),
     Fault.new(name: "a removed file's cut or growth keeps a read's chain position", file: FAT,
               from: 'File#fat_node{first = First, size = Size, chain = none}',
               to: 'File#fat_node{first = First, size = Size}',

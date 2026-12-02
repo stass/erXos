@@ -263,6 +263,45 @@ a_longest_name_spans_a_directory_s_clusters_test() ->
     {ok, [{Long, _}]} = erx_fat:list(D, Fat),
     {0, _} = erx_fat_alloc_tests:verify(erx_fat_alloc_tests:flat()).
 
+%% A listing's pages (docs/design-storage.md, "Listing"): each name carries the offset
+%% after its short entry, from which the next page goes on; a page from an offset
+%% inside a long name's run lists nothing of that name, not even its short name, while
+%% one from the run's first slot lists it; an offset at or past the end answers none;
+%% and an end found before a name was made bounds the page, which a fresh end does not.
+a_listing_is_read_a_page_from_an_offset_test() ->
+    Fat = mounted("fat32.img"),
+    Root = erx_fat:root(Fat),
+    [First, Last] = [binary:copy(<<C>>, 255) || C <- [$f, $l]],
+    B = committed(Fat, fun cuts/2, element(1, node_of(erx_fat_dir:mkdir(dirty(Fat), Root, <<"d">>, ?TIME)))),
+    D = walked(B, Root, <<"d">>),
+    Made = lists:foldl(fun(Name, Batch) -> {ok, _, Next} = erx_fat_dir:create(Batch, D, Name, ?TIME), Next end,
+                       B, [First, <<"m">>, Last]),
+    View = erx_fat_dir:view(Made),
+    {ok, End} = erx_fat:dir_end(D, View),
+    {ok, Whole} = erx_fat:page(D, View, 0, 64, End),
+    ?assertEqual([First, <<"m">>, Last], [Name || {Name, _, _} <- Whole]),
+    [AfterFirst, AfterM, End] = [Next || {_, _, Next} <- Whole],
+    ?assertEqual(Whole, pages_of_one(D, View, 0, End)),
+    {ok, Inside} = erx_fat:page(D, View, AfterFirst - 5, 64, End),
+    ?assertEqual([<<"m">>, Last], [Name || {Name, _, _} <- Inside]),
+    {ok, FromRun} = erx_fat:page(D, View, AfterM, 64, End),
+    ?assertEqual([Last], [Name || {Name, _, _} <- FromRun]),
+    ?assertEqual({ok, []}, erx_fat:page(D, View, End, 64, End)),
+    ?assertEqual({ok, []}, erx_fat:page(D, View, End + 100_000, 64, End)),
+    {ok, _, Later} = erx_fat_dir:create(Made, D, <<"z">>, ?TIME),
+    LaterView = erx_fat_dir:view(Later),
+    {ok, Stale} = erx_fat:page(D, LaterView, 0, 64, End),
+    ?assertEqual([First, <<"m">>, Last], [Name || {Name, _, _} <- Stale]),
+    {ok, Grown} = erx_fat:dir_end(D, LaterView),
+    ?assertMatch({ok, [{<<"z">>, _, Grown}]}, erx_fat:page(D, LaterView, End, 64, Grown)).
+
+%% The pages of one name each from From to End, one list.
+pages_of_one(D, View, From, End) ->
+    case erx_fat:page(D, View, From, 1, End) of
+        {ok, []} -> [];
+        {ok, [{_, _, Next}] = Page} -> Page ++ pages_of_one(D, View, Next, End)
+    end.
+
 fat16s_root_fills_and_answers_enospc_test() ->
     Fat = mounted("fat16.img"),
     Root = erx_fat:root(Fat),

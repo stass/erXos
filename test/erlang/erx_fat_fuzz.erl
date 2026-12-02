@@ -239,6 +239,7 @@ tree(_Fat, _Dir, 0) ->
 tree(Fat, Dir, Depth) ->
     case erx_fat:list(Dir, Fat) of
         {ok, Entries} ->
+            paged(Fat, Dir, Entries),
             lists:append([begin
                               served(Name) orelse error({served, Name}),
                               {ok, Node} =:= erx_fat:walk(Dir, Name, Fat) orelse error({walk_differs, Name}),
@@ -260,6 +261,19 @@ tree(Fat, Dir, Depth) ->
         {error, Finding} ->
             [finding(Finding)]
     end.
+
+%% A page of Dir's listing from an offset anywhere in it or past its end, Entries the
+%% whole listing: it lists only names the whole listing holds, so none under its short
+%% name for want of its long name's start, each carrying an offset past the page's own
+%% and within the end, in increasing order (docs/design-storage.md, "Listing").
+paged(Fat, Dir, Entries) ->
+    {ok, End} = erx_fat:dir_end(Dir, Fat),
+    From = erlang:phash2(Dir, End + 17),
+    {ok, Page} = erx_fat:page(Dir, Fat, From, erlang:phash2(Entries, 64) + 1, End),
+    Offsets = [Next || {_Name, _Node, Next} <- Page],
+    [lists:keymember(Name, 1, Entries) orelse error({page_invents, Name, From}) || {Name, _Node, _Next} <- Page],
+    Offsets =:= lists:usort(Offsets) andalso lists:all(fun(Next) -> Next > From andalso Next =< End end, Offsets)
+        orelse error({page_offsets, From, Offsets}).
 
 %% A name the server may serve: no slash, no control, not . or .., and no space
 %% first or space or period last.

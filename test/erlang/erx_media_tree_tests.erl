@@ -14,7 +14,7 @@
 %% The stand-in for erx_media_sup, under which the drive processes start.
 -export([init/1]).
 
--import(erx_media_volume_tests, [image/1, mbr/2, sectors/1, facet/1]).
+-import(erx_media_volume_tests, [image/1, mbr/2, sectors/1, facet/1, fat32_long_named/3, long_name/1]).
 -import(erx_media_volume_write_tests, [extracted/1]).
 -import(erx_ram_window, [proxy/2, ram/2, ram_final/1]).
 
@@ -80,9 +80,17 @@ names(Grant, Fid, Spare) ->
 entries(Grant, Fid, Spare) ->
     {ok, []} = call(Grant, {walk, Fid, Spare, []}),
     {ok, _, _} = call(Grant, {lopen, Spare, ?ERX_P9_O_DIRECTORY}),
-    {ok, Entries} = call(Grant, {readdir, Spare, 0, 4096}),
+    Entries = lists:append(pages(Grant, Spare, 0)),
     ok = call(Grant, {clunk, Spare}),
     Entries.
+
+%% The pages of the listing of the open directory fid Fid from Offset on, each
+%% readdir's answer to a count of 64 KiB, until one answers none.
+pages(Grant, Fid, Offset) ->
+    case call(Grant, {readdir, Fid, Offset, 65536}) of
+        {ok, []} -> [];
+        {ok, Page} -> {_Qid, Next, _Type, _Name} = lists:last(Page), [Page | pages(Grant, Fid, Next)]
+    end.
 
 %% The file at Path's bytes, read through fid Spare.
 contents(Grant, Path, Spare) ->
@@ -261,6 +269,30 @@ list_and_read_through_the_tree_test() ->
     after
         stop(Tree)
     end.
+
+%% A directory of 2,000 names of 255 characters, 21 slots each and 1.3 MiB of
+%% directory, is listed through a grant a page of at most media_list_entries names at
+%% a time, each name once and in the directory's order, by a volume that lives under
+%% its memory bound throughout: its last name walks afterwards. A listing held whole,
+%% in the volume and again in the tree's handle, ends the volume
+%% (docs/design-storage.md, "Listing").
+a_directory_of_2000_long_names_is_listed_a_page_at_a_time_test_() ->
+    {timeout, 300,
+     fun() ->
+             #{grant := Grant} = Tree = start(fat32_long_named(80_000, 1, 2_000)),
+             try
+                 {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
+                 {ok, _, _} = call(Grant, {lopen, 2, ?ERX_P9_O_DIRECTORY}),
+                 Pages = pages(Grant, 2, 0),
+                 ?assertEqual([], [length(Page) || Page <- Pages, length(Page) > ?ERX_MEDIA_LIST_ENTRIES]),
+                 ?assertEqual([long_name(N) || N <- lists:seq(0, 1_999)],
+                              [Name || {_Qid, _Offset, _Type, Name} <- lists:append(Pages)]),
+                 ?assertMatch({ok, [_, _, _]},
+                              call(Grant, {walk, 1, 3, [<<"disk0">>, <<"s1">>, long_name(1_999)]}))
+             after
+                 stop(Tree)
+             end
+     end}.
 
 %% No node the tree presents is a link: every attribute is a directory's or a regular
 %% file's, every listed entry a directory or a regular file, and no qid a symlink's.

@@ -13,7 +13,7 @@
 -include("erx_fs_waits.hrl").
 
 %% The fixtures the media tree's cases share (erx_media_tree_tests).
--export([image/1, mbr/2, sectors/1, facet/1, fat32_shaped/4]).
+-export([image/1, mbr/2, sectors/1, facet/1, fat32_shaped/4, fat32_long_named/3, long_name/1]).
 %% The logger handler a case adds.
 -export([log/2]).
 
@@ -649,6 +649,25 @@ drained() ->
 %% cluster after them; a root that names Subdirs subdirectories, D0000000 on, each
 %% holding its dot entries alone, then Files empty files; and zeros elsewhere.
 fat32_shaped(Total, PerCluster, Subdirs, Files) ->
+    fat32_root(Total, PerCluster, Subdirs, {Files, 1, fun(_File, 0, Short) -> Short end}).
+
+%% The same with no subdirectory and Files files named long_name/1 of their number,
+%% each name's 20 long-name entries before its short entry: 21 slots a name.
+fat32_long_named(Total, PerCluster, Files) ->
+    Slot = fun(_File, 20, Short) -> Short;
+              (File, J, Short) ->
+                   Units = unicode:characters_to_binary(long_name(File), utf8, {utf16, little}),
+                   lists:nth(J + 1, erx_fat_name:long_entries(Units, binary:part(Short, 0, 11)))
+           end,
+    fat32_root(Total, PerCluster, 0, {Files, 21, Slot}).
+
+%% File N's name of 255 characters, its number first.
+long_name(N) ->
+    iolist_to_binary([io_lib:format("~5..0B", [N]), lists:duplicate(250, $n)]).
+
+%% The volume of fat32_shaped/4 whose root's files are {Files, Slots, Slot}: Slots
+%% entries each, Slot(File, J, Short) the J-th of file File's, Short its short entry.
+fat32_root(Total, PerCluster, Subdirs, {Files, Slots, Slot}) ->
     Seed = image("fat32.img"),
     <<Head:13/binary, _PerCluster, Reserved:16/little, Fats, Middle:15/binary, _Total32:32, _FatSectors32:32,
       _FlagsVersion:32, _RootCluster:32, Tail:(?SECTOR - 48)/binary, _/binary>> = Seed,
@@ -661,7 +680,8 @@ fat32_shaped(Total, PerCluster, Subdirs, Files) ->
     <<Media:4/binary, Flags:4/binary, _/binary>> = binary:part(Seed, Reserved * ?SECTOR, ?SECTOR),
     Data = Reserved + Fats * FatSectors,
     PerSector = ?SECTOR div 32,
-    FirstSub = 2 + max(1, (Subdirs + Files + PerSector * PerCluster - 1) div (PerSector * PerCluster)),
+    RootSlots = Subdirs + Files * Slots,
+    FirstSub = 2 + max(1, (RootSlots + PerSector * PerCluster - 1) div (PerSector * PerCluster)),
     Entry = fun(0) -> Media;
                (1) -> Flags;
                (C) when C < FirstSub - 1 -> <<(C + 1):32/little>>;
@@ -673,7 +693,10 @@ fat32_shaped(Total, PerCluster, Subdirs, Files) ->
                       (Cluster band 16#ffff):16/little, 0:32>>
             end,
     Named = fun(K) when K < Subdirs -> Short(iolist_to_binary(io_lib:format("D~7..0B   ", [K])), 16#10, FirstSub + K);
-               (K) when K < Subdirs + Files -> Short(iolist_to_binary(io_lib:format("F~7..0B   ", [K])), 16#20, 0);
+               (K) when K < RootSlots ->
+     File = (K - Subdirs) div Slots,
+     Slot(File, (K - Subdirs) rem Slots,
+          Short(iolist_to_binary(io_lib:format("F~7..0B   ", [Subdirs + File])), 16#20, 0));
                (_K) -> <<0:32/unit:8>>
             end,
     Zero = <<0:?SECTOR/unit:8>>,

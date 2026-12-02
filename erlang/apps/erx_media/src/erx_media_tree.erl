@@ -174,8 +174,13 @@ open({status, N}, _Flags, _Fs) ->
         {error, _NoMedium} ->
             {ok, {text, status(none, none, fun outcome/1)}}
     end;
+%% A FAT directory's open holds its volume, its path and its end, a cell that the
+%% handle's first readdir and each at offset 0 fill (readdir/4); an EROFS directory's
+%% takes its entries whole.
 open({volume, Pid, dir, Dir}, _Flags, _Fs) ->
     case erx_media_volume:list(Pid, Dir) of
+        {ok, paged} ->
+            {ok, {paged, Pid, Dir, atomics:new(1, [{signed, false}])}};
         {ok, Entries} ->
             {ok, erx_fs_node:listing([{qid(Kind, Path), dirent_type(Kind), Name} || {Name, Kind, Path} <- Entries])};
         {error, _} = Refused ->
@@ -226,9 +231,29 @@ read({file, _Pid, _File, #{read := false}}, _Offset, _Count, _Fs) ->
 read({ctl, _N}, _Offset, _Count, _Fs) ->
     {ok, <<>>};
 read({entries, _}, _Offset, _Count, _Fs) ->
+    {error, eisdir};
+read({paged, _Pid, _Dir, _End}, _Offset, _Count, _Fs) ->
     {error, eisdir}.
 
+%% A FAT directory is read a page from Offset at a time, by its volume. The handle's
+%% cell holds the directory's end plus one, 0 until a page found it: a readdir at
+%% offset 0, and the first of the handle at any offset, has the volume find it afresh,
+%% so a listing started again sees the directory as it is then (docs/design-storage.md,
+%% "Listing").
 -doc false.
+readdir({paged, Pid, Dir, Cell}, Offset, Max, _Fs) ->
+    Known = case {Offset, atomics:get(Cell, 1)} of
+                {0, _} -> unknown;
+                {_, 0} -> unknown;
+                {_, Kept} -> Kept - 1
+            end,
+    case erx_media_volume:page(Pid, Dir, Offset, Max, Known) of
+        {ok, Names, End} ->
+            ok = atomics:put(Cell, 1, End + 1),
+            {ok, [{qid(Kind, Path), Next, dirent_type(Kind), Name} || {Name, Kind, Path, Next} <- Names]};
+        {error, _} = Refused ->
+            Refused
+    end;
 readdir(Handle, Offset, Max, _Fs) ->
     erx_fs_node:readdir(Handle, Offset, Max).
 

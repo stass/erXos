@@ -62,6 +62,7 @@ mounts rather than waiting for the bound to end the volume.
 -export([main/1]).
 
 -include("erx_fs_waits.hrl").
+-include("generated/erx_abi.hrl").
 
 -define(SECTOR, 512).
 %% The model's unit of contents.
@@ -271,9 +272,28 @@ walk(Ctx, Dir, Name, Kind) ->
     end.
 
 list(Ctx, Dir) ->
-    case timed(Ctx, list, fun() -> erx_media_volume:list(pid(Ctx), Dir) end) of
+    case timed(Ctx, list, fun() -> listed(pid(Ctx), Dir) end) of
         {{ok, Entries}, Next} -> {Entries, Next};
         {Other, Next} -> failed(Next, {list, Other})
+    end.
+
+%% Directory Dir's entries, each name, kind and path, read a page at a time from
+%% offset 0 as the media tree reads them.
+listed(Pid, Dir) ->
+    case erx_media_volume:list(Pid, Dir) of
+        {ok, paged} -> pages(Pid, Dir, 0, unknown, []);
+        Other -> Other
+    end.
+
+pages(Pid, Dir, From, End, Got) ->
+    case erx_media_volume:page(Pid, Dir, From, ?ERX_MEDIA_LIST_ENTRIES, End) of
+        {ok, [], _End} ->
+            {ok, lists:append(lists:reverse(Got))};
+        {ok, Page, Found} ->
+            {_Name, _Kind, _Path, Next} = lists:last(Page),
+            pages(Pid, Dir, Next, Found, [[{Name, Kind, Path} || {Name, Kind, Path, _} <- Page] | Got]);
+        {error, _} = Refused ->
+            Refused
     end.
 
 %% The node is no longer named by the test.

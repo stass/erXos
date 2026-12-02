@@ -98,8 +98,8 @@ a second finish among them, answers `eio` without reaching its format, while
 outcome/1 and root_path/1, which only describe the mount, still answer.
 
 Once mounted it serves its files to the media tree (erx_media_tree, "The media tree"):
-root/1, walk/3, attr/2 and list/2 are calls, each naming a node by its FAT node and
-its qid path (path/0), and a read is a waiting request whose keeper is this process,
+root/1, walk/3, attr/2, list/2 and page/5 are calls, each naming a node by its FAT
+node and its qid path (path/0), and a read is a waiting request whose keeper is this process,
 answered as soon as its sectors are read. The calls carry no timer, as "Time and
 memory" has it: they end when the volume answers or ends, and a volume that has ended,
 or that mounted no files, answers `eio`.
@@ -118,7 +118,7 @@ number answers `enfile`.
 -behaviour(gen_server).
 
 -export([start_link/2, outcome/1, reading/2, writable/4, ro_reason/1, new_mounts/0, freeze_mounts/0, frozen/0]).
--export([root/1, root_path/1, walk/3, attr/2, list/2, readlink/2, finish/1]).
+-export([root/1, root_path/1, walk/3, attr/2, list/2, page/5, readlink/2, finish/1]).
 -export([create/3, create/4, mkdir/3, write/4, append/3, truncate/3, setattr/3, remove/3, rmdir/3, unlink_node/4, rename/5, fsync/1,
          forget/2]).
 -export([format_status/1, table_max/0]).
@@ -232,9 +232,23 @@ walk(Pid, Dir, Name) -> call(Pid, {walk, Dir, Name, self()}).
 -spec attr(pid(), path()) -> {ok, map(), path()} | {error, errno()}.
 attr(Pid, Path) -> call(Pid, {attr, Path}).
 
--doc "Directory Dir's entries, in the volume's order: each name, its kind and its qid path.".
--spec list(pid(), path()) -> {ok, [{binary(), dir | file | link, path()}]} | {error, errno()}.
+-doc """
+How directory Dir is listed: an EROFS volume answers its entries whole, as its open
+reads them, each name, its kind and its qid path; a FAT volume answers `paged`, and
+its listing is read a page at a time by page/5 (docs/design-storage.md, "Listing").
+""".
+-spec list(pid(), path()) -> {ok, paged | [{binary(), dir | file | link, path()}]} | {error, errno()}.
 list(Pid, Dir) -> call(Pid, {list, Dir}).
+
+-doc """
+A page of FAT directory Dir's listing from slot From: at most min(Max,
+`media_list_entries`) names, each with its kind, its qid path and the offset of the
+page after it, and the directory's end, End when the caller knows it, found afresh
+when it is `unknown` (erx_fat:page/5, erx_fat:dir_end/2).
+""".
+-spec page(pid(), path(), non_neg_integer(), pos_integer(), non_neg_integer() | unknown) ->
+          {ok, [{binary(), dir | file | link, path(), pos_integer()}], non_neg_integer()} | {error, errno()}.
+page(Pid, Dir, From, Max, End) -> call(Pid, {page, Dir, From, Max, End}).
 
 -doc "The text of the link at Path, which only an EROFS volume serves.".
 -spec readlink(pid(), path()) -> {ok, binary()} | {error, errno()}.
@@ -524,7 +538,19 @@ request({walk, Dir, Name, Holder}, State) ->
 request({attr, Path}, State) ->
     {{ok, erx_fat:attr(node(Path, State)), Path}, State};
 request({list, Dir}, State) ->
-    listed(fat(erx_fat:list(node(Dir, State), view(State))), [], State);
+    case kind(node(Dir, State)) of
+        dir -> {{ok, paged}, State};
+        file -> {{error, enotdir}, State}
+    end;
+request({page, Dir, From, Max, Known}, State) ->
+    Node = node(Dir, State),
+    End = case Known of
+              unknown -> fat(erx_fat:dir_end(Node, view(State)));
+              _ -> Known
+          end,
+    Page = fat(erx_fat:page(Node, view(State), From, min(Max, ?ERX_MEDIA_LIST_ENTRIES), End)),
+    {{ok, Listed}, Next} = listed(Page, [], State),
+    {{ok, Listed, End}, Next};
 request(_Change, #{batch := read_only} = State) ->
     {{error, erofs}, State};
 request(fsync, State) ->
@@ -956,17 +982,17 @@ placed(Node, Path, Holder, #{places := Places, nodes := Nodes} = State) ->
     watched(Holder, State#{places := Places#{erx_fat:key(Node) => Path},
                              nodes := Nodes#{Path => {named, Node, #{Holder => []}}}}).
 
-%% A directory's entries, each under the path its place leads to, or one drawn for
-%% the listing alone, since no fid names it.
+%% A page's names, each under the path its place leads to, or one drawn for the
+%% listing alone, since no fid names it, with the offset that follows it.
 listed([], Acc, State) ->
     {{ok, lists:reverse(Acc)}, State};
-listed([{Name, Node} | Rest], Acc, #{places := Places} = State) ->
+listed([{Name, Node, Offset} | Rest], Acc, #{places := Places} = State) ->
     Key = erx_fat:key(Node),
     {Path, Next} = case Places of
                        #{Key := Kept} -> {Kept, State};
                        #{} -> drawn(State)
                    end,
-    listed(Rest, [{Name, kind(Node), Path} | Acc], Next).
+    listed(Rest, [{Name, kind(Node), Path, Offset} | Acc], Next).
 
 %% The next of the mount's paths, which are never drawn twice.
 drawn(#{mount := Mount, next := Next} = State) when Next < 1 bsl ?NODE_BITS ->

@@ -89,7 +89,8 @@ throw, `{erx_fat, Finding}`, caught at each exported entry; anything else the re
 function raises propagates.
 """.
 
--export([mount/2, mount/3, sector_runs/1, admission/2, info/1, layout/1, geometry/1, checked_clusters_max/0, check/1, check/3, root/1, walk/3, attr/1, list/2, read/4, key/1]).
+-export([mount/2, mount/3, sector_runs/1, admission/2, info/1, layout/1, geometry/1, checked_clusters_max/0, check/1, check/3, root/1, walk/3, attr/1, list/2, dir_end/2, page/5,
+         read/4, key/1]).
 -export([with_read/2, first/1, fold/4, entry_node/4, cluster_sectors/2, entry_slot/2, refreshed/2, with_contents/3,
          with_attributes/3]).
 -export_type([fat/0, fat_node/0, finding/0, refusal/0, read_sector/0, read_run/0, dir/0, event/0]).
@@ -320,12 +321,135 @@ walk(#fat_node{kind = dir} = Dir, Name, Fat) ->
 walk(#fat_node{kind = file}, _Name, _Fat) ->
     {error, not_dir}.
 
--doc "Directory Dir's entries, each name with its node, in the order the volume holds them.".
+-doc """
+Directory Dir's entries, each name with its node, in the order the volume holds them:
+its pages (page/5) from offset 0 to its end, for a caller that holds a whole listing,
+as a check or a test does; the volume serves pages.
+""".
 -spec list(fat_node(), fat()) -> {ok, [{binary(), fat_node()}]} | {error, not_dir | finding()}.
 list(#fat_node{kind = dir} = Dir, Fat) ->
-    guarded(fun() -> entries(Dir, Fat) end);
+    guarded(fun() -> pages(Dir, Fat, 0, dir_end_of(Dir, Fat)) end);
 list(#fat_node{kind = file}, _Fat) ->
     {error, not_dir}.
+
+pages(Dir, Fat, From, End) ->
+    case page_of(Dir, Fat, From, ?ERX_MEDIA_LIST_ENTRIES, End) of
+        [] -> [];
+        Page -> {_Name, _Node, Next} = lists:last(Page),
+                [{Name, Node} || {Name, Node, _} <- Page] ++ pages(Dir, Fat, Next, End)
+    end.
+
+-doc """
+Directory Dir's end, which bounds its listing's offsets: the least of its end marker's
+index, its count of slots and the 65,536 entries a directory holds at most, read a
+sector at a time, holding nothing of the directory (docs/design-storage.md,
+"Listing").
+""".
+-spec dir_end(fat_node(), fat()) -> {ok, non_neg_integer()} | {error, not_dir | finding()}.
+dir_end(#fat_node{kind = dir} = Dir, Fat) ->
+    guarded(fun() -> dir_end_of(Dir, Fat) end);
+dir_end(#fat_node{kind = file}, _Fat) ->
+    {error, not_dir}.
+
+dir_end_of(Dir, Fat) ->
+    {Before, _Total} = fold_entries(Dir, Fat, fun(_Entry, Count) -> Count + 1 end, 0),
+    min(Before, ?DIR_ENTRIES_MAX).
+
+-doc """
+A page of directory Dir's listing: at most Max of its names whose first slot lies at
+or after slot From and before End, its end as dir_end/2 found it, in order, each with
+its node and the index of the slot after its short entry, the offset of the page that
+follows. An offset at or past End answers no name and reads nothing. The page follows
+the chain to the sector of the slot before From and reads on from there, a sector at
+a time, only until it holds Max names or reaches End or an end marker, and holds
+nothing of the directory but its names. Where the slot before From is a long-name
+entry, From lies inside a run that began before it, and the page passes over the rest
+of that run, its short entry included, so no name is listed under its short name for
+want of the start of its long name (docs/design-storage.md, "Listing").
+""".
+-spec page(fat_node(), fat(), non_neg_integer(), pos_integer(), non_neg_integer()) ->
+          {ok, [{binary(), fat_node(), pos_integer()}]} | {error, not_dir | finding()}.
+page(#fat_node{kind = dir} = Dir, Fat, From, Max, End) ->
+    guarded(fun() -> page_of(Dir, Fat, From, Max, End) end);
+page(#fat_node{kind = file}, _Fat, _From, _Max, _End) ->
+    {error, not_dir}.
+
+page_of(_Dir, _Fat, From, _Max, End) when From >= End ->
+    [];
+page_of(Dir, Fat, From, Max, End) ->
+    First = max(From - 1, 0),
+    Collect = fun(Index, {short, _Short, {Name, Node, _Start}}, {Count, Names}) ->
+                      {Count + 1, [{Name, Node, Index + 1} | Names]};
+                 (_Index, _Event, Acc) ->
+                      Acc
+              end,
+    Cursor = (cursor(Dir, Fat, Collect, {0, []}))#{index := First},
+    Step = page_step(Fat, First div ?ENTRIES_PER_SECTOR, From, Max, End),
+    {Folded, _Total} = dir_fold(Dir, Fat, Step, {0, Cursor}),
+    {_Sectors, #{acc := {_Count, Names}}} = stopped(Folded),
+    lists:reverse(Names).
+
+%% A dir_fold/4 step of a page, whose accumulator is {Sectors, Cursor}, the count of
+%% sectors met and the page's cursor: sectors before the Skip-th are passed unread;
+%% from it, each sector's entries from the cursor's index on are fed to the cursor
+%% (page_entries/6) until the page stops.
+page_step(#fat{read = Read}, Skip, From, Max, End) ->
+    fun(_Sector, _Entries, {Sectors, Cursor}) when Sectors < Skip ->
+            {Sectors + 1, Cursor};
+       (Sector, Entries, {Sectors, Cursor = #{index := Index}}) ->
+            Bytes = run(Read, Sector, 1),
+            Within = Index - Sectors * ?ENTRIES_PER_SECTOR,
+            <<_:Within/binary-unit:256, Rest/binary>> = Bytes,
+            case page_entries(Rest, Entries - Within, From, Max, End, Cursor) of
+                {stopped, Stopped} -> {stopped, {Sectors + 1, Stopped}};
+                Next -> {Sectors + 1, Next}
+            end
+    end.
+
+%% Bytes, the entries left of a sector, Left of them the directory's, fed to the
+%% page's Cursor: {stopped, Cursor} once the page holds Max names or meets End or an
+%% end marker, else the cursor at the next sector.
+page_entries(_Bytes, _Left, _From, Max, _End, #{acc := {Max, _}} = Cursor) ->
+    {stopped, Cursor};
+page_entries(_Bytes, _Left, _From, _Max, End, #{index := End} = Cursor) ->
+    {stopped, Cursor};
+page_entries(_Bytes, 0, _From, _Max, _End, Cursor) ->
+    Cursor;
+page_entries(<<Bytes:?ENTRY/binary, Rest/binary>>, Left, From, Max, End, Cursor = #{index := Index}) ->
+    case erx_fat_entry:decode(Bytes) of
+        end_of_directory -> {stopped, Cursor};
+        Entry when Index < From -> page_entries(Rest, Left - 1, From, Max, End, before(Entry, Cursor));
+        Entry -> page_entries(Rest, Left - 1, From, Max, End, paged(Entry, Cursor))
+    end.
+
+%% The cursor after the slot before a page's offset: inside a run when that slot is a
+%% long-name entry.
+before(Entry, Cursor = #{index := Index}) ->
+    Long = case Entry of
+               {long, _Order, _Last, _Sum, _Part} -> inside;
+               bad_long -> inside;
+               _ -> none
+           end,
+    Cursor#{long := Long, index := Index + 1}.
+
+%% Entry fed to a page's cursor: inside a run that began before the page's offset,
+%% every entry up to and including the run's short entry is passed over, and a
+%% sequence's first long-name entry starts a run of its own; else event/2.
+paged({long, _Order, true, _Sum, _Part} = Entry, Cursor) ->
+    event(Entry, Cursor);
+paged(Entry, Cursor = #{long := inside, index := Index}) ->
+    Long = case Entry of
+               {short, _Short} -> none;
+               deleted -> none;
+               _ -> inside
+           end,
+    Cursor#{long := Long, index := Index + 1};
+paged(Entry, Cursor) ->
+    event(Entry, Cursor).
+
+%% A page's fold as it ended: stopped, or run to the directory's last slot.
+stopped({stopped, Folded}) -> Folded;
+stopped(Folded) -> Folded.
 
 -doc """
 At most Count bytes of file File from Offset, none past its size, and File holding
@@ -933,16 +1057,23 @@ chain_fold(Fat = #fat{per_cluster = PerCluster, clusters = Clusters}, First, Fun
 %% its FAT read a run at a time through Cache (cached_entry/4).
 links_fold(Fat = #fat{per_cluster = PerCluster}, Cluster, Taken, Max, Fun, Acc, Cache) ->
     Entries = PerCluster * ?ENTRIES_PER_SECTOR,
-    Folded = region_fold(cluster_start(Fat, Cluster), Entries, Fun, Acc),
-    case cached_link(Fat, Cluster, Max - Taken + 1, Cache) of
-        {end_of_chain, _} -> {Folded, Taken * Entries};
-        {_Next, _} when Taken =:= Max -> fail(does_not_read);
-        {Next, Cache1} -> links_fold(Fat, Next, Taken + 1, Max, Fun, Folded, Cache1)
+    case region_fold(cluster_start(Fat, Cluster), Entries, Fun, Acc) of
+        {stopped, _} = Stopped ->
+            {Stopped, Taken * Entries};
+        Folded ->
+            case cached_link(Fat, Cluster, Max - Taken + 1, Cache) of
+                {end_of_chain, _} -> {Folded, Taken * Entries};
+                {_Next, _} when Taken =:= Max -> fail(does_not_read);
+                {Next, Cache1} -> links_fold(Fat, Next, Taken + 1, Max, Fun, Folded, Cache1)
+            end
     end.
 
-%% Fun folded over the sectors from Sector on that hold Left entries.
+%% Fun folded over the sectors from Sector on that hold Left entries, or until Fun
+%% answers {stopped, Acc}, which ends the fold there.
 region_fold(_Sector, 0, _Fun, Acc) ->
     Acc;
+region_fold(_Sector, _Left, _Fun, {stopped, _} = Stopped) ->
+    Stopped;
 region_fold(Sector, Left, Fun, Acc) ->
     Entries = min(?ENTRIES_PER_SECTOR, Left),
     region_fold(Sector + 1, Left - Entries, Fun, Fun(Sector, Entries, Acc)).
@@ -975,13 +1106,6 @@ entries_of(<<Bytes:?ENTRY/binary, Rest/binary>>, Left, Fun, Acc) ->
         Entry -> entries_of(Rest, Left - 1, Fun, Fun(Entry, Acc))
     end.
 
-%% A directory's entries, each name with its node, in order.
-entries(Dir, Fat) ->
-    Got = fold_dir(Dir, Fat, fun(_Index, {short, _, {Name, Node, _}}, Acc) -> [{Name, Node} | Acc];
-                                (_Index, _Event, Acc) -> Acc
-                             end, []),
-    lists:reverse(Got).
-
 %% Fun folded over a directory's entries through one cursor (cursor/4), to its end
 %% marker.
 fold_dir(Dir, Fat, Fun, Acc) ->
@@ -993,7 +1117,8 @@ fold_dir(Dir, Fat, Fun, Acc) ->
 %% Long, the long name being gathered across entries and sectors, none or
 %% {long, Next, Sum, Parts, Start}: the order number the next entry must carry, the
 %% checksum all carry, the parts read so far, first part first, and the index of its
-%% first entry.
+%% first entry; or, on a page alone, inside, within a run that began before the page's
+%% offset (paged/2).
 cursor(#fat_node{key = Parent}, Fat, Fun, Acc) ->
     #{fat => Fat, parent => Parent, step => Fun, index => 0, long => none, acc => Acc}.
 
