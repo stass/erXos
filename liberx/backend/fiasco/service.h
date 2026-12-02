@@ -61,6 +61,8 @@ const char	*erx_fiasco_root_up(const void *archive, size_t archive_bytes, uint64
  * reports neither: libc_root, and the native test guests, though they read a handoff.
  */
 void		 erx_fiasco_service_boot(const erx_boot_handoff_view_t *handoff);
+/* The boot value erx_fiasco_service_boot recorded, or ERX_BOOT_VALUE_UNKNOWN before it. */
+uint32_t	 erx_fiasco_service_boot_value(void);
 /* The CPUs the kernel reports online, as a mask. */
 uint64_t	 erx_fiasco_cpus_online(void);
 

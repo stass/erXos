@@ -9,12 +9,13 @@
 #include "liberx/backend/fiasco/end_how.h"
 
 uint32_t
-erx_fiasco_end_how(erx_fiasco_end_cause_t cause)
+erx_fiasco_end_how(erx_fiasco_end_cause_t cause, uint32_t boot_value)
 {
 	switch (cause) {
 	case ERX_FIASCO_END_ASKED_OFF:
-	case ERX_FIASCO_END_UNSEEDED:
 		return (ERX_END_OFF);
+	case ERX_FIASCO_END_UNSEEDED:
+		return (boot_value == ERX_BOOT_VALUE_TRIAL ? ERX_END_RESET : ERX_END_OFF);
 	case ERX_FIASCO_END_ASKED_RESET:
 	case ERX_FIASCO_END_STOP:
 	case ERX_FIASCO_END_FAULT:

@@ -35,9 +35,8 @@ typedef struct erx_fiasco_seeds {
  * Seeds the generator from the counter and seeds, or NULL (erx_rng_seed, then
  * erx_rng_seed_add for the board's words), and says on the console what went in. Under
  * any rule but ERX_ENTROPY_GOES_ON, with fewer than ERX_ENTROPY_SEED_MIN bytes besides
- * the counter, it then prints the refusal and ends the machine, by reset under
- * ERX_ENTROPY_REFUSED_RESET (ERX_FIASCO_END_REFUSED) and otherwise off
- * (ERX_FIASCO_END_UNSEEDED), and does not return.
+ * the counter, it then prints the refusal and ends the machine as ERX_FIASCO_END_UNSEEDED
+ * (off, or by reset on a trial boot: erx_fiasco_end_how), and does not return.
  */
 void	erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule);
 /* The next two words of output. */

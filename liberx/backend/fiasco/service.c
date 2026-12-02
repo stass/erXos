@@ -151,6 +151,12 @@ erx_fiasco_service_boot(const erx_boot_handoff_view_t *handoff)
 	service_boot_known = true;
 }
 
+uint32_t
+erx_fiasco_service_boot_value(void)
+{
+	return (service_boot_known ? service_boot_value : ERX_BOOT_VALUE_UNKNOWN);
+}
+
 const char *
 erx_fiasco_root_up(const void *archive, size_t archive_bytes, uint64_t dma_bytes,
     const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule, const erx_grant_effective_t *system)

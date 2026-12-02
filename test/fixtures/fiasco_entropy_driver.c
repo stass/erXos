@@ -10,9 +10,8 @@
  * request a line:
  *
  *   wanted R K       whether the root reads the board with /chosen seeds of R and K bytes
- *   rule KIND        the rule (erx_entropy_rule) of a development image, of a release's
- *                    committed boot, its trial boot or a boot of unknown value, or none,
- *                    a rule nobody set: development, release, trial, unknown or none
+ *   rule KIND        the rule (erx_entropy_rule) of a development or a release image's
+ *                    handoff, or none, a rule nobody set
  *   init R K BOARD   seeds the generator from /chosen seeds of R and K bytes and what the
  *                    board gave: none, read, timed_out or unreadable, or repeated, a
  *                    read whose eight words are one stuck generator's
@@ -54,7 +53,8 @@ _Noreturn void
 erx_fiasco_end(erx_fiasco_end_cause_t cause, const erx_fault_t *fault)
 {
 	(void)fault;
-	printf("end %s\n", erx_fiasco_end_how(cause) == ERX_END_OFF ? "off" : "reset");
+	/* A committed boot's end; how a trial boot ends is the end path's (fiasco_end_test.rb). */
+	printf("end %s\n", erx_fiasco_end_how(cause, ERX_BOOT_VALUE_NORMAL) == ERX_END_OFF ? "off" : "reset");
 	exit(0);
 }
 
@@ -92,13 +92,9 @@ main(void)
 		if (sscanf(request, "wanted %llu %llu", &rng, &kaslr) == 2 && chosen_set(&chosen, rng, kaslr)) {
 			printf("wanted %s\n", erx_entropy_board_wanted(&chosen) ? "yes" : "no");
 		} else if (strcmp(request, "rule development\n") == 0) {
-			rule = erx_entropy_rule(true, ERX_BOOT_VALUE_TRIAL);
+			rule = erx_entropy_rule(&(erx_boot_handoff_view_t){ .development = true });
 		} else if (strcmp(request, "rule release\n") == 0) {
-			rule = erx_entropy_rule(false, ERX_BOOT_VALUE_NORMAL);
-		} else if (strcmp(request, "rule trial\n") == 0) {
-			rule = erx_entropy_rule(false, ERX_BOOT_VALUE_TRIAL);
-		} else if (strcmp(request, "rule unknown\n") == 0) {
-			rule = erx_entropy_rule(false, ERX_BOOT_VALUE_UNKNOWN);
+			rule = erx_entropy_rule(&(erx_boot_handoff_view_t){ .development = false });
 		} else if (strcmp(request, "rule none\n") == 0) {
 			rule = 0;
 		} else if (strcmp(request, "init null\n") == 0) {

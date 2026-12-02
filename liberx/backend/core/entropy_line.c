@@ -74,11 +74,9 @@ erx_entropy_short(const erx_rng_seeded_t *seeded, erx_board_seed_t board)
 }
 
 erx_entropy_rule_t
-erx_entropy_rule(bool development, uint32_t boot_value)
+erx_entropy_rule(const erx_boot_handoff_view_t *handoff)
 {
-	if (development)
-		return (ERX_ENTROPY_GOES_ON);
-	return (boot_value == ERX_BOOT_VALUE_TRIAL ? ERX_ENTROPY_REFUSED_RESET : ERX_ENTROPY_REFUSED_OFF);
+	return (handoff->development ? ERX_ENTROPY_GOES_ON : ERX_ENTROPY_REFUSED);
 }
 
 /* The bytes of the seeds together; each is at most ERX_DT_SEED_MAX, so the sum cannot wrap. */

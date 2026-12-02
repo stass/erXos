@@ -11,8 +11,8 @@
  * ring may be under way, so the ring is skipped, and the watchdog's end writes only its
  * frame. Every end names its cause, which alone decides how it ends (end_how.c): it
  * writes its last line, erx: end off or erx: end reset, and only a requested power-off
- * and a release's refusal of a short seed on a boot that is not a trial turn the machine
- * off. machine_end is static, so nothing ends the machine without a
+ * and, on a boot that is not a trial, a release's refusal of a short seed turn the
+ * machine off. machine_end is static, so nothing ends the machine without a
  * cause.
  */
 
@@ -72,7 +72,7 @@ machine_end(erx_fiasco_end_cause_t cause)
 {
 	static const char off[] = "erx: end off\n";
 	static const char reset[] = "erx: end reset\n";
-	const bool reboot = erx_fiasco_end_how(cause) == ERX_END_RESET;
+	const bool reboot = erx_fiasco_end_how(cause, erx_fiasco_service_boot_value()) == ERX_END_RESET;
 
 	if (reboot)
 		erx_fiasco_console_write(reset, sizeof(reset) - 1);

@@ -50,7 +50,19 @@ class FiascoEndTest < Minitest::Test
   def test_each_cause_ends_the_machine_as_the_design_says
     log, status = Open3.capture2e(build(File.join(ROOT, CORE), name: 'end'), stdin_data: '')
     assert status.success?, log
-    assert_equal "end: 7 cases\n", log
+    assert_equal "end: 10 cases\n", log
+  end
+
+  # The end path's invariant (docs/design-fiasco.md, "The end path"): on a trial boot no end
+  # nobody ordered turns the machine off, so a trial that fails falls back to the committed
+  # slot. The seeded fault ends a trial's short seed off.
+  def test_no_end_nobody_ordered_turns_a_trial_off
+    seeded = mutant('boot_value == ERX_BOOT_VALUE_TRIAL ? ERX_END_RESET : ERX_END_OFF', '((void)boot_value, ERX_END_OFF)',
+                    source: File.join(ROOT, CORE))
+    log, status = Open3.capture2e(build(seeded, name: 'trial off'), stdin_data: '')
+    refute status.success?, log
+    assert_includes log, "a release's short seed on a trial boot ends off, not reset"
+    assert_includes log, "cause #{Integer(File.read(File.join(ROOT, 'liberx/backend/fiasco/end_how.h')).scan(/^\tERX_FIASCO_END_\w+/).size)} on a trial boot ends off"
   end
 
   # The core with the cause's label moved to the group of joins' label.

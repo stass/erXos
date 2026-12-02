@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "erx/core/boot_handoff.h"
 #include "erx/core/dt.h"
 #include "erx/core/rng_seed.h"
 
@@ -77,22 +78,13 @@ bool	erx_entropy_short(const erx_rng_seeded_t *seeded, erx_board_seed_t board);
  * rule is zero, so a rule nobody set refuses as a release's does.
  */
 typedef enum erx_entropy_rule {
-	/* A release image's boot that is not a trial: a short seed ends it off. */
-	ERX_ENTROPY_REFUSED_OFF = 1,
-	/*
-	 * A release image's trial boot: a short seed ends it by reset, as every other
-	 * refused boot ends, so that the committed slot boots.
-	 */
-	ERX_ENTROPY_REFUSED_RESET,
+	/* A release image: a short seed ends the boot (ERX_FIASCO_END_UNSEEDED). */
+	ERX_ENTROPY_REFUSED = 1,
 	/* A development image: any seed goes on. */
 	ERX_ENTROPY_GOES_ON
 } erx_entropy_rule_t;
 
-/*
- * The rule of an image whose handoff says whether it is a development build and gives
- * the boot value bootstrap derived (ERX_BOOT_VALUE_*); a value other than a trial's,
- * unknown included, ends a release off.
- */
-erx_entropy_rule_t	erx_entropy_rule(bool development, uint32_t boot_value);
+/* The rule of the image whose handoff the root read. */
+erx_entropy_rule_t	erx_entropy_rule(const erx_boot_handoff_view_t *handoff);
 
 #endif /* ERX_BACKEND_ENTROPY_LINE_H */
