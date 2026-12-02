@@ -411,7 +411,9 @@ reader shows a missing attribute as `[unknown]`, never as a value.
 
 The SDK writes it: `erx_svc:set_status([{Name, Value}])` takes
 identifiers and text, escapes each value, renders the lines and keeps
-them. One parser reads it, `erx_svc_status:parse(Bytes)`, which returns
+them; it refuses, with `{error, badarg}`, text longer than
+`svc_status_max`, the most a reader reads, as `set_file/2` refuses such
+bytes, so no file of an app's tree is longer. One parser reads it, `erx_svc_status:parse(Bytes)`, which returns
 each line as `{Name, Value}` with the value still escaped, or `invalid`
 for a line that is not an identifier, one tab and a field
 `unescape_field/1` accepts, for a repeated name and for a last line with
@@ -1030,7 +1032,7 @@ it shows any file another principal wrote ([Security](#security)).
 | Request | Answer |
 | --- | --- |
 | a path under `/svc` for a tree the domain does not hold | `enoent` |
-| a write to `ctl` through a read-only grant | `eacces`, from the grant, before the server |
+| a write to `ctl` through a read-only grant | `erofs`, from the grant, before the server ([design-files.md](design-files.md#invariants), F5) |
 | an operation that would follow a link in a service tree | `eacces`, as FreeBSD's `nosymfollow` |
 | a create, remove or rename in an app's tree | `eacces` |
 | `service NAME start`, `stop`, `restart`, `enable`, `disable` or a `one` form, for a system or domain name or a configured domain | `NAME is part of the system: it starts at boot and is not started or stopped`, status 1, nothing written |
@@ -1181,7 +1183,7 @@ Each test is paired with the fault that proves the code ran.
   provider listing the manifest's services instead of the registry's
   facets; the second finds `/svc/machine`.
 * **Rights per grant.** A session holding `bluetooth` `ro` and `machine`
-  `rw`: `echo forget all > /svc/bluetooth/ctl` answers `eacces` with the
+  `rw`: `echo forget all > /svc/bluetooth/ctl` answers `erofs` with the
   stub's count 0, and a write to `/svc/machine/ctl` in a stub coordinator
   reaches it. Seeded: the entry's rights taken from the session's
   `start` grant; the `machine` write is refused.
@@ -1270,7 +1272,7 @@ Each test is paired with the fault that proves the code ran.
   provide refusal removed makes it count 1.
 * **Rights follow `start` for apps.** A session whose template's `start`
   grant is read-only: `/svc/app/status` reads, and
-  `echo x > /svc/app/ctl` answers `eacces` with the handler's count 0.
+  `echo x > /svc/app/ctl` answers `erofs` with the handler's count 0.
   Seeded: the domain service granting `rw` to every holder of `start`;
   the count is 1.
 * **`reboot` reaches `/svc/machine`.** In root's session, `reboot` ends

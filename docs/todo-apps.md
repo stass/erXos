@@ -16,9 +16,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   facet; `docs/plan.md`'s paths in the same branches. The controller's line moves to `/dev/line` when the
   Bluetooth code is next touched, and the Bluetooth design serves its control tree at `/svc/bluetooth` with
   `interface svc` ([design-bluetooth.md](design-bluetooth.md)).
-* [Medium] apps, an app's own tree ([design-app-trees.md](design-app-trees.md)): build `/svc/NAME` for apps, on the item above:
-  `erx_svc` (the SDK's tree server and mint, started before a session's ready report when its template or
-  package declares `serves svc`) and `erx_svc_status` (format and parser, with its fuzz target); the `serves` field
+* [Medium] apps, an app's own tree ([design-app-trees.md](design-app-trees.md)): build `/svc/NAME` for apps, on the item above.
+  `erx_svc` (the tree server and mint) and `erx_svc_status` (format, parser, fuzz target) are built; the session's
+  start of `erx_svc` before its ready report when its environment holds `serves=svc`; the `serves` field
   in `abi/manifest.txt`'s session template and `abi/formats/package.txt`'s declaration, and admission
   carrying the declaration's `serves` in `erx_app_admit`'s `Admitted` to the registry entry, for the
   session's plan ([design-packaging.md](design-packaging.md#admission)); the provide check
@@ -30,6 +30,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   design's Verification list, each with its seeded fault. `service NAME CMD` lands with the first app whose
   tree has a `ctl`, since ntpd's has none; the administrator's documentation says that `cat` of an app's file
   shows its bytes unescaped.
+* [Low] apps, `erx_svc` (`erlang/apps/erx_files/src/erx_svc.erl`): its `sent` map repeats the count and offset the
+  waits set holds for each ctl write; key the handler's commands by the write's alias instead, so one model holds
+  them; take the identifier rule of `erx_svc_status` from one module with `erx_ident` and `erx_abi_reader`'s
+  copies (one source for every fact); share the mint step with `erx_fs_mint` (one exported function); pass the
+  table's id rather than its name to the grants; bump the root's qid version when a file is added; and test a
+  flush of a begun ctl write and a mint request granted and dropped.
 * [Low] apps, `service` ([design-apps.md](design-apps.md#interfaces)): rc.subr's `enabled`, `rcvar`, `describe`, `delete` and `poll`, and the `fast`, `force` and `quiet` forms of every verb, are refused with the usage line, so a script testing `service NAME enabled` reads every row as disabled; offer them from `/etc/start.conf` as FreeBSD does (`libexec/rc/rc.subr:1094-1126`, 1176, 1188-1191).
 * [High] apps, [design-packaging.md](design-packaging.md): the design is reviewed and Track A's part 2,
   packages added to an image, is built; part 3, installing at run time, is not

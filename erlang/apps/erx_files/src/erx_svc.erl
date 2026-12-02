@@ -24,8 +24,8 @@ but `ctl`.
 
 * **Reads never wait on the app.** What the tree shows is kept in a protected
   table this process owns and alone writes; each grant reads it in its own
-  callbacks, and an open takes the file's bytes as they are then, so a reader
-  sees one version of a file however it reads it. set_status/1, set_file/2
+  callbacks, and a read takes the file as it is then. No file is longer than
+  `svc_status_max`, the most a reader reads of one. set_status/1, set_file/2
   and set_ctl/1 return once the table holds the change.
 * **A ctl write** is checked here first (ctl_line/2): the bytes of one write
   at offset 0, at most `svc_ctl_max` bytes, one line whose trailing newline is
@@ -99,24 +99,27 @@ start_link() ->
 -doc """
 Sets `status` to Attributes, each `{Name, Value}` an identifier and its
 value's bytes, in their order (erx_svc_status:render/1); `{error, badarg}`
-leaves it as it was when a name is not an identifier or is repeated.
+leaves it as it was when a name is not an identifier or is repeated, or
+the text would be longer than `svc_status_max`.
 """.
 -spec set_status([erx_svc_status:attribute()]) -> ok | {error, badarg}.
 set_status(Attributes) ->
     case erx_svc_status:render(Attributes) of
-        {ok, Text} -> call({set, ?STATUS, Text});
+        {ok, Text} when byte_size(Text) =< ?ERX_SVC_STATUS_MAX -> call({set, ?STATUS, Text});
+        {ok, _TooLong} -> {error, badarg};
         {error, badarg} = Refused -> Refused
     end.
 
 -doc """
 Sets the file Name, one name of the file protocol other than `status` and
 `ctl`, to Bytes, adding it to the tree the first time; `{error, badarg}` for
-any other Name.
+any other Name, or Bytes longer than `svc_status_max`.
 """.
 -spec set_file(binary(), iodata()) -> ok | {error, badarg}.
 set_file(Name, Bytes) when Name =/= ?STATUS, Name =/= ?CTL ->
-    case is_binary(Name) andalso erx_9p_grammar:is_name(Name) of
-        true -> call({set, Name, iolist_to_binary(Bytes)});
+    Content = iolist_to_binary(Bytes),
+    case is_binary(Name) andalso erx_9p_grammar:is_name(Name) andalso byte_size(Content) =< ?ERX_SVC_STATUS_MAX of
+        true -> call({set, Name, Content});
         false -> {error, badarg}
     end;
 set_file(_Name, _Bytes) ->
@@ -143,10 +146,14 @@ reply({Svc, Tag}, Answer) when is_pid(Svc), is_reference(Tag) ->
     Svc ! {erx_svc_reply, Tag, Answer},
     ok.
 
-%% A call of this session's tree process, which answers at once.
+%% A call of this session's tree process, which answers at once. A session whose
+%% template or package does not declare `serves svc` runs none, and the call ends its
+%% caller saying so.
 call(Request) ->
-    Svc = whereis(?MODULE),
-    true = is_pid(Svc),
+    Svc = case whereis(?MODULE) of
+              undefined -> exit({erx_svc, not_serving});
+              Pid -> Pid
+          end,
     Alias = erlang:monitor(process, Svc, [{alias, reply_demonitor}]),
     Svc ! {erx_svc_call, Alias, Request},
     receive
@@ -246,10 +253,10 @@ handle({'DOWN', Monitor, process, _Pid, _Reason} = Down, #svc{handler = Handler,
             Ended = Svc#svc{handler = ended(Handler, Monitor), sent = Kept},
             maps:fold(fun(_Tag, #sent{wait = Wait}, Acc) -> answer(Wait, {error, eio}, Acc) end, Ended, Lost);
         false ->
-            waits(Down, Svc)
+            waits_then_mint(Down, Svc)
     end;
 handle(Message, Svc) ->
-    waits(Message, Svc).
+    waits_then_mint(Message, Svc).
 
 %% The monitors of handlers: the current one's, and those of earlier ones that still
 %% hold a command.
@@ -261,12 +268,16 @@ monitors(#svc{handler = Handler, sent = Sent}) ->
 ended({_Pid, Monitor}, Monitor) -> none;
 ended(Handler, _Monitor) -> Handler.
 
-waits(Message, #svc{waits = Waits} = Svc) ->
+%% A message of the waits set, or else a mint request, or else nothing. A grant's end
+%% drops its writes, and with them the commands sent for them.
+waits_then_mint(Message, #svc{waits = Waits, sent = Sent} = Svc) ->
     case erx_fs_waits:info(Message, Waits) of
         {flushed, Waits1} -> Svc#svc{waits = Waits1};
         %% The handler has the line: its answer settles the write.
         {begun, _Wait, _Request, Waits1} -> Svc#svc{waits = Waits1};
-        {dropped, Waits1} -> Svc#svc{waits = Waits1};
+        {dropped, Waits1} ->
+            {'DOWN', _, process, Grant, _} = Message,
+            Svc#svc{waits = Waits1, sent = maps:filter(fun(_, #sent{wait = {G, _}}) -> G =/= Grant end, Sent)};
         unknown -> mint(Message, Svc)
     end.
 
@@ -279,12 +290,16 @@ apply_call({set, Name, Bytes}, #svc{table = Table, next_path = Next} = Svc) ->
             true = ets:insert(Table, {Name, Next, 0, Bytes}),
             {ok, Svc#svc{next_path = Next + 1}}
     end;
-%% An earlier handler keeps its monitor, so a command sent to it fails eio if it ends
-%% without answering; a monitor that watches no handler and no command is idle, and
-%% its DOWN finds nothing (monitors/1).
-apply_call({ctl, Handler}, #svc{table = Table} = Svc) ->
+%% Naming the current handler again keeps it. An earlier handler keeps its monitor while
+%% a command sent to it waits, so the command fails eio if it ends without answering;
+%% one that holds none is released.
+apply_call({ctl, Handler}, #svc{handler = {Handler, _}} = Svc) ->
+    {ok, Svc};
+apply_call({ctl, Handler}, #svc{table = Table, handler = Old} = Svc) ->
     _ = ets:insert_new(Table, {?CTL, ?CTL_PATH, 0, <<>>}),
-    {ok, Svc#svc{handler = {Handler, erlang:monitor(process, Handler)}}}.
+    New = Svc#svc{handler = {Handler, erlang:monitor(process, Handler)}},
+    _ = [erlang:demonitor(Monitor, [flush]) || {_, Monitor} <- [Old], not is_map_key(Monitor, monitors(New))],
+    {ok, New}.
 
 %% A held ctl write: sent to the handler, or eio when there is none.
 command(?ERX_FS_WAIT(Wait, {ctl, Line, Count, Offset}), #svc{handler = {Handler, Monitor}, waits = Waits,
@@ -341,7 +356,7 @@ mode(?CTL) -> 8#644;
 mode(_Name) -> 8#444.
 
 %% ctl opens for writing or reading, reading as empty; every other file for reading
-%% only, as its bytes are at the open; the root, whose listing the open takes, for
+%% only; the root, whose listing the open takes, for
 %% reading only.
 -doc false.
 open(root, Flags, #{table := Table}) ->
@@ -352,22 +367,22 @@ open(root, Flags, #{table := Table}) ->
         _ ->
             {error, eisdir}
     end;
-open({file, ?CTL}, Flags, _Fs) ->
+open({file, ?CTL}, _Flags, _Fs) ->
+    {ok, ctl};
+open({file, Name}, Flags, _Fs) ->
     case Flags band ?ERX_P9_O_ACCMODE of
-        ?O_RDONLY -> {ok, {bytes, <<>>}};
-        _ -> {ok, ctl}
-    end;
-open({file, Name}, Flags, Fs) ->
-    case Flags band ?ERX_P9_O_ACCMODE of
-        ?O_RDONLY -> {ok, {bytes, element(4, row(Name, Fs))}};
+        ?O_RDONLY -> {ok, {file, Name}};
         _ -> {error, eacces}
     end.
 
+%% A read takes the file as it is then. A handle holds the file's name alone, so a
+%% grant's fids hold none of the bytes, which its heap reserve does not count
+%% (erx_fs, largest_node/0); a read holds at most svc_status_max bytes at once.
 -doc false.
-read({bytes, Bytes}, Offset, _Count, _Fs) when Offset >= byte_size(Bytes) ->
-    {ok, <<>>};
-read({bytes, Bytes}, Offset, Count, _Fs) ->
-    {ok, binary:part(Bytes, Offset, min(Count, byte_size(Bytes) - Offset))};
+read({file, Name}, Offset, Count, Fs) ->
+    {Name, _, _, Bytes} = row(Name, Fs),
+    Start = min(Offset, byte_size(Bytes)),
+    {ok, binary:part(Bytes, Start, min(Count, byte_size(Bytes) - Start))};
 read(ctl, _Offset, _Count, _Fs) ->
     {ok, <<>>};
 read({entries, _}, _Offset, _Count, _Fs) ->

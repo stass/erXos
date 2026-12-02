@@ -37,10 +37,9 @@ class ErxSvcTest < Minitest::Test
      'maps:fold(fun(_Tag, #sent{wait = Wait}, Acc) -> answer(Wait, {error, eio}, Acc) end, Ended, Lost);',
      'Ended;',
      'a_handler_that_ends_fails_its_commands_eio'],
-    ['a read of the file as it is at the read, not at the open', SVC,
-     "read({bytes, Bytes}, Offset, Count, _Fs) ->\n",
-     "read({bytes, _}, Offset, Count, Fs) ->\n    Bytes = element(4, row(<<\"status\">>, Fs)),\n",
-     'an_open_reads_the_bytes_as_they_were_at_the_open']
+    ['a file past svc_status_max taken', SVC,
+     ' andalso byte_size(Content) =< ?ERX_SVC_STATUS_MAX of', ' of',
+     'a_read_takes_the_file_as_it_is_and_no_file_passes_the_bound']
   ].map { |fields| Seed.new(*fields) }.freeze
 
   def test_tree_cases_pass_under_eunit

@@ -73,7 +73,7 @@ a_cut_status_ends_partial_test() ->
     Lines = binary:copy(Line, ?ERX_SVC_STATUS_MAX div byte_size(Line)),
     Filler = binary:copy(<<"x">>, ?ERX_SVC_STATUS_MAX - byte_size(Lines) - 1),
     %% A first svc_status_max bytes that end with a newline, and one byte more.
-    AtNewline = <<Lines/binary, (binary:part(Filler, 0, byte_size(Filler)))/binary, "\n", "y">>,
+    AtNewline = <<Lines/binary, Filler/binary, "\n", "y">>,
     ?assertEqual(?ERX_SVC_STATUS_MAX + 1, byte_size(AtNewline)),
     ?assertEqual(partial, lists:last(erx_svc_status:parse(AtNewline))),
     %% A cut inside a line drops that line.
@@ -116,7 +116,7 @@ handler_answers_map_to_the_write_test() ->
 tree_test_() ->
     {foreach, fun start/0, fun stop/1,
      [fun status_is_empty_until_set_and_then_reads_the_text/1,
-      fun an_open_reads_the_bytes_as_they_were_at_the_open/1,
+      fun a_read_takes_the_file_as_it_is_and_no_file_passes_the_bound/1,
       fun ctl_and_files_appear_when_the_app_sets_them/1,
       fun nothing_is_written_made_removed_or_renamed_but_ctl/1,
       fun set_file_takes_one_name_other_than_status_and_ctl/1,
@@ -162,19 +162,25 @@ status_is_empty_until_set_and_then_reads_the_text(Svc) ->
             ?assertEqual(<<"state\tup\npeers\t2\n">>, read_file(<<"status">>, Svc))
     end.
 
-an_open_reads_the_bytes_as_they_were_at_the_open(Svc) ->
+a_read_takes_the_file_as_it_is_and_no_file_passes_the_bound(Svc) ->
     fun() ->
             ok = erx_svc:set_status([{<<"n">>, <<"1">>}]),
             Fs = fs(Svc),
             {ok, Node, {_, Version1, Path}} = erx_svc:walk(root, <<"status">>, Fs),
             {ok, Handle} = erx_svc:open(Node, ?O_RDONLY, Fs),
-            ok = erx_svc:set_status([{<<"n">>, <<"2">>}]),
-            ?assertEqual({ok, <<"n\t1\n">>}, erx_svc:read(Handle, 0, 100, Fs)),
             ?assertEqual({ok, <<"\t1\n">>}, erx_svc:read(Handle, 1, 100, Fs)),
-            ?assertEqual({ok, <<>>}, erx_svc:read(Handle, 4, 100, Fs)),
+            ok = erx_svc:set_status([{<<"n">>, <<"22">>}]),
+            ?assertEqual({ok, <<"n\t22\n">>}, erx_svc:read(Handle, 0, 100, Fs)),
+            ?assertEqual({ok, <<>>}, erx_svc:read(Handle, 9, 100, Fs)),
             {ok, _, {_, Version2, Path}} = erx_svc:walk(root, <<"status">>, Fs),
             ?assertNotEqual(Version1, Version2),
-            ?assertEqual(<<"n\t2\n">>, read_file(<<"status">>, Svc))
+            Max = binary:copy(<<"x">>, ?ERX_SVC_STATUS_MAX),
+            ?assertEqual(ok, erx_svc:set_file(<<"big">>, Max)),
+            ?assertEqual({error, badarg}, erx_svc:set_file(<<"big">>, [Max, $y])),
+            ?assertEqual(Max, read_file(<<"big">>, Svc)),
+            Value = binary:copy(<<"v">>, ?ERX_SVC_STATUS_MAX),
+            ?assertEqual({error, badarg}, erx_svc:set_status([{<<"n">>, Value}])),
+            ?assertEqual(<<"n\t22\n">>, read_file(<<"status">>, Svc))
     end.
 
 ctl_and_files_appear_when_the_app_sets_them(Svc) ->
@@ -270,5 +276,8 @@ a_read_does_not_wait_on_a_busy_handler(Svc) ->
             ok = erx_svc:set_status([{<<"busy">>, <<"yes">>}]),
             _Alias = write_ctl(<<"slow">>, Svc),
             receive {erx_svc_ctl, _, <<"slow">>} -> ok end,
-            ?assertEqual(<<"busy\tyes\n">>, read_file(<<"status">>, Svc))
+            %% The tree's process is held still: a read goes on without it.
+            true = erlang:suspend_process(Svc),
+            ?assertEqual(<<"busy\tyes\n">>, read_file(<<"status">>, Svc)),
+            true = erlang:resume_process(Svc)
     end.
