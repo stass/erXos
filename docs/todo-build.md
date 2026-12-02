@@ -1031,10 +1031,13 @@ design does not have, to be deleted so no side-by-side table can show it under s
   round, so no fixed workload places one between a truncate's steps, and a file of the 65 nodes a
   second step needs spans 265 MiB, which each state's listing would hash; concurrent `fsync`s;
   directory growth past several levels (the slice grows one past its first block); and Linux images
-  with chains, which come with replay. No cut state reaches the oracle guest yet: `fsck.f2fs` and
-  Linux's `ro,norecovery` and recovery mounts of each cut of the fixed workloads, and of a sample of
-  the generated ones ([design-f2fs.md](design-f2fs.md#the-power-cut-harness), stage 13 of M13), are
-  unbuilt, so only erXos's own mount checks the cut states. The churn (`erx_f2fs_harness_tests:churn/0`) overwrites 8-block
+  with chains, which come with replay. The oracle guest checks a sample of cut states:
+  `f2fs_oracle_guest_test.rb`'s `test_linux_checks_erxos_power_cuts` sends eight states of each
+  fixed workload and of one generated workload (`general` seed 1), one per phase spread over the run
+  (`erx_f2fs_harness:cuts/3`), through `fsck.f2fs` and Linux's `ro,norecovery` and recovery mounts;
+  every state of the fixed workloads, a sample of every cell's generated ones, and the states of
+  the mount checkpoint's cuts (C14) still reach only erXos's own mount
+  ([design-f2fs.md](design-f2fs.md#the-power-cut-harness), stage 13 of M13). The churn (`erx_f2fs_harness_tests:churn/0`) overwrites 8-block
   pieces for three times the 2,048 blocks the small geometry offers, not twice as
   `erx_f2fs_clean_volume_tests:churned/1` does: a fresh volume has 14 free sections, about 7,168
   blocks, so twice fits beside the fill and checkpoints alone free enough sections, and the seed "the
