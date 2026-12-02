@@ -64,7 +64,7 @@ class NativeSeedsTest < Minitest::Test
                                                suite: :threads, cpus: 1, expected: /park_alone FAILED/),
     'the trampoline omits the thread pointer' => Seed.new(file: 'liberx/backend/fiasco/arch/aarch64/thread_start.S', from: "\tmsr\ttpidr_el0, x11\n", to: '',
                                                           suite: :threads, cpus: 1, expected: /tls_and_arg FAILED/),
-    'the failed start deletes nothing' => Seed.new(file: SERVICE, from: "\tif (!service_thread_steps(task, index, ip)) {\n\t\tservice_thread_delete(task, index);\n", to: "\tif (!service_thread_steps(task, index, ip)) {\n",
+    'the failed start deletes nothing' => Seed.new(file: SERVICE, from: "\tif (!service_thread_steps(task, index, ip)) {\n\t\terx_fiasco_thread_delete(task, index);\n", to: "\tif (!service_thread_steps(task, index, ip)) {\n",
                                                    suite: :threads, cpus: 1, expected: /failed_start FAILED/),
     'the watchdog never ends the machine' => Seed.new(file: WATCHDOG, from: "\t\tif (step.action == ERX_WATCHDOG_END)\n\t\t\terx_fiasco_end_watchdog(&step.end);\n", to: '',
                                                       suite: :watchdog, cpus: 1, expected: /UNCAUGHT/),

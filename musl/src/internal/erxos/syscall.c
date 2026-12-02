@@ -297,7 +297,7 @@ set_affinity(long tid, size_t size, const unsigned long *mask)
 {
 	if (size < sizeof(unsigned long))
 		return (-EINVAL);
-	return (errno_of(erx_thread_set_affinity(index_of(tid), mask[0])));
+	return (errno_of(erx_thread_set_affinity(erx_fiasco_thread_handle((uint32_t)index_of(tid)), mask[0])));
 }
 
 /*

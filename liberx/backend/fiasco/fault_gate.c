@@ -205,8 +205,8 @@ erx_fiasco_gate_create_body(uint32_t task, uint64_t budget, uint64_t *gate)
 
 /*
  * thread is ERX_CAP_NULL, which unbinds; ERX_CAP_SELF_THREAD; or a handle of one of
- * the caller's own threads, its index. A handle the root or a creator holds of another
- * task's thread is ERX_ENOTSUP, as on Fiasco a gate's thread is always its binder's.
+ * the caller's own threads. A handle the root or a creator holds of another task's
+ * thread is ERX_ENOTSUP, as on Fiasco a gate's thread is always its binder's.
  */
 int
 erx_fiasco_gate_bind_body(uint32_t task, uint32_t caller, uint64_t gate, uint64_t thread)
@@ -221,11 +221,13 @@ erx_fiasco_gate_bind_body(uint32_t task, uint32_t caller, uint64_t gate, uint64_
 	if (thread == ERX_CAP_NULL) {
 		id = ERX_BACKEND_GATE_NO_THREAD;
 	} else {
-		status = erx_fiasco_thread_handle_name(task, thread == ERX_CAP_SELF_THREAD ? caller : thread, &named,
-		    &thread_index);
-		if (status == ERX_OK && named != task)
+		status = erx_fiasco_thread_handle_name(task, thread == ERX_CAP_SELF_THREAD ? erx_fiasco_thread_handle(caller) :
+		    thread, 0, &named, &thread_index);
+		if (status != ERX_OK)
+			return (status);
+		if (named != task)
 			return (ERX_ENOTSUP);
-		if (status != ERX_OK || row->threads[thread_index] == ERX_FIASCO_TASK_THREAD_ABSENT)
+		if (row->threads[thread_index] == ERX_FIASCO_TASK_THREAD_ABSENT)
 			return (ERX_EINVAL);
 		id = gate_thread_id(task, thread_index);
 	}

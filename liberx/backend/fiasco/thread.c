@@ -268,20 +268,20 @@ erx_thread_start(uint64_t thread)
 	erx_fiasco_thread_record_t *record;
 	l4_thread_regs_t *native;
 	erx_fiasco_reply_t reply;
-	uint32_t state = ERX_FIASCO_THREAD_CREATED;
+	uint32_t state = ERX_FIASCO_THREAD_CREATED, index;
 	int status;
 
 	request.caller = erx_fiasco_thread_self()->index;
 	request.thread = thread;
 	request.trampoline = (uint64_t)(uintptr_t)erx_fiasco_thread_trampoline;
 	/* Another task's first thread has no record here and no trampoline of ours. */
-	if (thread >= ERX_FIASCO_TASK_THREADS)
+	if (!erx_fiasco_thread_handle_index(thread, &index))
 		return (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_START, &request, sizeof(request), &reply));
-	record = erx_fiasco_thread_record((uint32_t)thread);
+	record = erx_fiasco_thread_record(index);
 	if (!atomic_compare_exchange_strong_explicit(&record->used, &state, ERX_FIASCO_THREAD_STARTED,
 	    memory_order_acquire, memory_order_relaxed))
 		return (ERX_EINVAL);
-	native = (l4_thread_regs_t *)(uintptr_t)(erx_fiasco_thread_native_slot((uint32_t)thread) +
+	native = (l4_thread_regs_t *)(uintptr_t)(erx_fiasco_thread_native_slot(index) +
 	    L4_UTCB_THREAD_REGS_OFFSET);
 	__atomic_store_n(&native->free_marker, 1, __ATOMIC_RELEASE);
 
@@ -308,10 +308,12 @@ erx_thread_set_affinity(uint64_t thread, uint64_t mask)
 int
 erx_fiasco_thread_set_clear_word(uint64_t thread, uint64_t word)
 {
-	if (thread >= ERX_FIASCO_TASK_THREADS ||
-	    atomic_load_explicit(&erx_fiasco_thread_record((uint32_t)thread)->used, memory_order_acquire) == ERX_FIASCO_THREAD_FREE)
+	uint32_t index;
+
+	if (!erx_fiasco_thread_handle_index(thread, &index) ||
+	    atomic_load_explicit(&erx_fiasco_thread_record(index)->used, memory_order_acquire) == ERX_FIASCO_THREAD_FREE)
 		return (ERX_EINVAL);
-	erx_fiasco_thread_record((uint32_t)thread)->clear_word = word;
+	erx_fiasco_thread_record(index)->clear_word = word;
 	return (ERX_OK);
 }
 
@@ -462,6 +464,7 @@ erx_fiasco_reaper_start(void)
 	const uint64_t *const words = (const uint64_t *)(const void *)&start;
 	erx_utcb_t *const utcb = erx_utcb_self();
 	uint64_t thread;
+	uint32_t index;
 
 	start.regs.sp = (uint64_t)(uintptr_t)(reaper_stack + sizeof(reaper_stack));
 	start.regs.pc = (uint64_t)(uintptr_t)reaper_main;
@@ -469,7 +472,8 @@ erx_fiasco_reaper_start(void)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
 	if (erx_thread_create(0, 0, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK)
 		return ("threads: no thread for the reaper");
-	reaper_record = erx_fiasco_thread_record((uint32_t)thread);
+	(void)erx_fiasco_thread_handle_index(thread, &index);
+	reaper_record = erx_fiasco_thread_record(index);
 	if (erx_thread_start(thread) != ERX_OK)
 		return ("threads: the reaper would not start");
 	return (NULL);

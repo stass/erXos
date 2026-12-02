@@ -548,17 +548,18 @@ case_double_start_refused(void)
 }
 
 /*
- * Handles nothing could have issued, and a class that is none. A thread handle is no entry of
- * the handle table, so a forged one is ERX_EINVAL; a space goes to the lookup, ERX_ESTALE.
+ * Handles nothing could have issued, and a class that is none. A forged thread or space handle
+ * names no thread or entry, ERX_ESTALE, as a stale one does; a clear word is the stub's own,
+ * which knows only its task's threads, so a forged handle there is ERX_EINVAL.
  */
 static bool
 case_bad_handle_refused(void)
 {
 	uint64_t thread;
 
-	return (erx_thread_start(UINT64_C(1) << 40) == ERX_EINVAL &&
+	return (erx_thread_start(UINT64_C(1) << 40) == ERX_ESTALE &&
 	    erx_thread_set_clear_word(UINT64_C(1) << 40, 0) == ERX_EINVAL &&
-	    erx_thread_set_affinity(UINT64_C(1) << 40, 1) == ERX_EINVAL &&
+	    erx_thread_set_affinity(UINT64_C(1) << 40, 1) == ERX_ESTALE &&
 	    erx_thread_create(0, 0, 0, 2, &thread) == ERX_EINVAL &&
 	    erx_thread_create(0, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_EINVAL &&
 	    erx_thread_create(0, UINT64_C(1) << 40, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_ESTALE);

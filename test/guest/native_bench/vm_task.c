@@ -258,7 +258,8 @@ cells_check(vm_page_t *page)
 static int64_t
 timed_task(vm_page_t *page)
 {
-	if (erx_thread_set_affinity(erx_fiasco_thread_self()->index, UINT64_C(1) << page->cpu) != ERX_OK)
+	if (erx_thread_set_affinity(erx_fiasco_thread_handle(erx_fiasco_thread_self()->index),
+	    UINT64_C(1) << page->cpu) != ERX_OK)
 		return (VM_STATUS_AFFINITY);
 	if (erx_vm_reserve(ERX_CAP_SELF, 0, ERX_BENCH_BATCH_MAX * PAGE, 0, &area) != ERX_OK)
 		return (VM_STATUS_SETUP);

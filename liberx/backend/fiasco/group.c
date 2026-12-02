@@ -132,10 +132,12 @@ int
 erx_fiasco_dispatcher_set_body(uint32_t task, uint64_t thread)
 {
 	erx_fiasco_task_t *const row = erx_fiasco_task(task);
+	uint32_t index;
 
-	if (thread >= ERX_FIASCO_TASK_THREADS || row->threads[thread] == ERX_FIASCO_TASK_THREAD_ABSENT || row->dispatcher != 0)
+	if (!erx_fiasco_thread_handle_index(thread, &index) || row->threads[index] == ERX_FIASCO_TASK_THREAD_ABSENT ||
+	    row->dispatcher != 0)
 		return (ERX_EINVAL);
-	row->dispatcher = (uint32_t)thread + 1;
+	row->dispatcher = index + 1;
 	if (row->group != 0)
 		erx_fiasco_irq_group_ready(row->group - 1);
 	return (ERX_OK);

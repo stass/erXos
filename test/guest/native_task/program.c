@@ -199,7 +199,7 @@ mode_yield(void)
 	uint64_t thread;
 	int64_t step;
 
-	if (erx_thread_set_affinity(erx_fiasco_thread_self()->index, UINT64_C(1)) != ERX_OK)
+	if (erx_thread_set_affinity(erx_fiasco_thread_handle(erx_fiasco_thread_self()->index), UINT64_C(1)) != ERX_OK)
 		return (80);
 	atomic_store_explicit(&posted, 0, memory_order_relaxed);
 	atomic_store_explicit(&clear_word, 1, memory_order_relaxed);
@@ -369,7 +369,7 @@ mode_turns(void)
 	bool started = false;
 	int64_t step;
 
-	if (erx_thread_set_affinity(erx_fiasco_thread_self()->index, UINT64_C(1)) != ERX_OK)
+	if (erx_thread_set_affinity(erx_fiasco_thread_handle(erx_fiasco_thread_self()->index), UINT64_C(1)) != ERX_OK)
 		return (TURNS_PINNED);
 	step = thread_spawn(spin_helper, 0, UINT64_C(1), NULL, &thread);
 	if (step != 0)
@@ -502,7 +502,7 @@ mode_share(uint64_t argument)
 	if (spinners == 0 || spinners > SHARE_SPINNERS_MAX || cpu >= 64 || windows == 0 || windows > SHARE_WINDOWS_MAX ||
 	    window_ms == 0 || window_ms > SHARE_WINDOW_MS_MAX)
 		return (SHARE_ARGUMENT_BAD);
-	if (erx_thread_set_affinity(erx_fiasco_thread_self()->index, UINT64_C(1)) != ERX_OK)
+	if (erx_thread_set_affinity(erx_fiasco_thread_handle(erx_fiasco_thread_self()->index), UINT64_C(1)) != ERX_OK)
 		return (SHARE_PINNED);
 	share_plan.start = erx_fiasco_counter();
 	share_plan.first = share_plan.start + hz * SHARE_WARMUP_MS / 1000;

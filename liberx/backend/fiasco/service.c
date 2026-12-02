@@ -81,11 +81,9 @@ static void	service_main(void);
 static bool	service_message(l4_msgtag_t, l4_umword_t, const l4_msg_regs_t *, erx_fiasco_reply_t *);
 static int	service_run(const erx_fiasco_wire_decoded_t *, erx_fiasco_reply_t *);
 static int	service_vm(uint32_t, uint64_t, erx_backend_vm_op_t, uint64_t, uint64_t, uint32_t, uint64_t *);
-static bool	service_thread_name(uint32_t, uint64_t, uint32_t *, uint32_t *);
 static int	service_thread_create(uint32_t, const erx_fiasco_thread_create_request_t *, erx_fiasco_reply_t *);
 static int	service_thread_start(uint32_t, const erx_fiasco_thread_start_request_t *);
 static bool	service_thread_steps(uint32_t, uint32_t, uint64_t);
-static void	service_thread_delete(uint32_t, uint32_t);
 static int	service_thread_reap(uint32_t, uint64_t);
 static int	service_thread_set_affinity(uint32_t, uint64_t, uint64_t);
 static l4_sched_param_t service_sched_param(uint32_t, uint32_t);
@@ -722,42 +720,28 @@ service_task_write(uint32_t task, const erx_fiasco_task_write_request_t *request
 }
 
 /*
- * A thread handle, for the calling task: a task's own handle is an index, and the
- * handle the root or a creator holds of another task's thread is the core's
- * (erx_backend_thread_handle_other), whose slot bits no entry's number can have, so
- * it names no object of the caller's handle table. These two are the service's
- * directions; the stubs in thread.c and irq.c read a task's own handle as its index.
+ * A thread handle, for the calling task (docs/design-fiasco.md, "Thread creation"): its
+ * own thread's is the base plus the index, which the stubs in thread.c read locally, and
+ * any other is an entry of its handle table naming a created space's first thread, which
+ * only that space's creator holds, since no thread handle passes. The entry goes through
+ * the one lookup, whose refusal comes back unchanged.
  */
-_Static_assert(ERX_FIASCO_TASK_THREADS <= ERX_BACKEND_THREAD_INDEX_LIMIT, "every thread index fits a thread handle");
-
-static uint64_t
-service_thread_handle(uint32_t caller, uint32_t task, uint32_t index)
-{
-	return (task == caller ? index : erx_backend_thread_handle_other(task, index));
-}
-
-static bool
-service_thread_name(uint32_t caller, uint64_t handle, uint32_t *task, uint32_t *index)
-{
-	return (erx_fiasco_thread_handle_name(caller, handle, task, index) == ERX_OK);
-}
-
 int
-erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t *task, uint32_t *index)
+erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed, uint32_t *task, uint32_t *index)
 {
-	const bool other = erx_backend_thread_handle_other_name(handle, task, index);
+	uint32_t record;
+	int status;
 
-	if (!other) {
-		if (handle >= ERX_FIASCO_TASK_THREADS)
-			return (ERX_EINVAL);
+	if (erx_fiasco_thread_handle_index(handle, index)) {
 		*task = caller;
-		*index = (uint32_t)handle;
+	} else {
+		status = erx_fiasco_object_find(caller, handle, ERX_BACKEND_OBJECT_THREAD, needed, &record);
+		if (status != ERX_OK)
+			return (status);
+		*task = erx_fiasco_task_first_task(record);
+		*index = 0;
 	}
-	if (*index >= ERX_FIASCO_TASK_THREADS || !erx_fiasco_task_live(*task))
-		return (ERX_EINVAL);
-	if (other && caller != ERX_FIASCO_TASK_ROOT && !erx_fiasco_task_created_by(*task, caller))
-		return (ERX_EINVAL);
-	return (ERX_OK);
+	return (erx_fiasco_task_live(*task) ? ERX_OK : ERX_EINVAL);
 }
 
 /*
@@ -813,8 +797,20 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 	    (task != ERX_FIASCO_TASK_ROOT && service_failed(l4_task_map(erx_fiasco_task_cap(task), L4_BASE_TASK_CAP,
 	    l4_obj_fpage(erx_fiasco_task_semaphore_cap(task, index), 0, L4_CAP_FPAGE_RWS),
 	    l4_map_obj_control(erx_fiasco_thread_semaphore_cap(index), L4_MAP_ITEM_MAP))))) {
-		service_thread_delete(task, index);
+		erx_fiasco_thread_delete(task, index);
 		return (ERX_ENOMEM);
+	}
+	/* The creator's entry last, so a refusal of it deletes only what this create made. */
+	if (task != caller) {
+		status = erx_fiasco_object_create(caller, ERX_BACKEND_OBJECT_THREAD, request->budget,
+		    erx_fiasco_task_first_fill, &task, &reply->first);
+		if (status != ERX_OK) {
+			erx_fiasco_thread_delete(task, index);
+			return (status);
+		}
+		row->first_made = true;
+	} else {
+		reply->first = erx_fiasco_thread_handle(index);
 	}
 
 	/* Any slot is a seat of the run, which is fixed for the domain's life, so the row keeps the seat. */
@@ -825,10 +821,7 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 	for (size_t word = 0; word < sizeof(record->start) / sizeof(uint64_t); word++)
 		start[word] = atomic_load_explicit(&from->utcb.mr[word], memory_order_relaxed);
 	row->threads[index] = ERX_FIASCO_TASK_THREAD_CREATED;
-	if (task != caller)
-		row->first_made = true;
 	erx_fiasco_group_join(task, group);
-	reply->first = service_thread_handle(caller, task, index);
 	reply->second = erx_fiasco_thread_semaphore_cap(index);
 	return (ERX_OK);
 }
@@ -846,15 +839,17 @@ service_thread_start(uint32_t caller, const erx_fiasco_thread_start_request_t *r
 	const erx_fiasco_thread_record_t *record;
 	uint32_t index, task;
 	uint64_t ip;
+	const int status = erx_fiasco_thread_handle_name(caller, request->thread, ERX_HR_CONTROL, &task, &index);
 
-	if (!service_thread_name(caller, request->thread, &task, &index) ||
-	    erx_fiasco_task(task)->threads[index] != ERX_FIASCO_TASK_THREAD_CREATED || (task != caller && index != 0))
+	if (status != ERX_OK)
+		return (status);
+	if (erx_fiasco_task(task)->threads[index] != ERX_FIASCO_TASK_THREAD_CREATED || (task != caller && index != 0))
 		return (ERX_EINVAL);
 	record = erx_fiasco_task_record(task, index);
 	ip = task == caller ? request->trampoline : record->start.regs.pc;
 
 	if (!service_thread_steps(task, index, ip)) {
-		service_thread_delete(task, index);
+		erx_fiasco_thread_delete(task, index);
 		return (ERX_ENOMEM);
 	}
 	erx_fiasco_task(task)->threads[index] = ERX_FIASCO_TASK_THREAD_STARTED;
@@ -926,9 +921,10 @@ service_thread_set_affinity(uint32_t caller, uint64_t thread, uint64_t mask)
 	erx_fiasco_task_t *row;
 	l4_sched_param_t param;
 	uint32_t index, task;
+	const int status = erx_fiasco_thread_handle_name(caller, thread, ERX_HR_CONFIGURE, &task, &index);
 
-	if (!service_thread_name(caller, thread, &task, &index))
-		return (ERX_EINVAL);
+	if (status != ERX_OK)
+		return (status);
 	row = erx_fiasco_task(task);
 	if (row->threads[index] == ERX_FIASCO_TASK_THREAD_ABSENT ||
 	    (mask & erx_fiasco_task_domain(task).run.cpuset) == 0)
@@ -953,7 +949,7 @@ service_thread_reap(uint32_t caller, uint64_t thread)
 	if (thread >= ERX_FIASCO_TASK_THREADS ||
 	    erx_fiasco_task(caller)->threads[thread] != ERX_FIASCO_TASK_THREAD_STARTED)
 		return (ERX_EINVAL);
-	service_thread_delete(caller, (uint32_t)thread);
+	erx_fiasco_thread_delete(caller, (uint32_t)thread);
 	return (ERX_OK);
 }
 
@@ -961,8 +957,8 @@ service_thread_reap(uint32_t caller, uint64_t thread)
  * The thread and its semaphore go in one kernel call, behind one grace period. Once it
  * returns the thread never reaches user mode again and their pair is free.
  */
-static void
-service_thread_delete(uint32_t task, uint32_t index)
+void
+erx_fiasco_thread_delete(uint32_t task, uint32_t index)
 {
 	erx_fiasco_task_t *const row = erx_fiasco_task(task);
 	const uint64_t caps[] = { erx_fiasco_task_thread_cap(task, index), erx_fiasco_task_semaphore_cap(task, index) };

@@ -218,8 +218,12 @@ case_first_thread_handle(void)
 	uint64_t gate = ERX_CAP_NULL, space = 0, pc = 0, thread = ERX_CAP_NULL, copy = ERX_CAP_NULL;
 	int result = erx_gate_create(0, &gate);
 	const uint32_t used = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT);
+	enum { STEPS = 11 };
+	static const int expected[STEPS] = { ERX_OK, ERX_ESTALE, ERX_OK, ERX_ESTALE, ERX_ESTALE, ERX_ENOTSUP, ERX_ESTALE,
+	    ERX_OK, ERX_ESTALE, ERX_ESTALE, ERX_OK };
+	int got[STEPS] = { ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL };
 	int64_t status = INT64_MIN;
-	bool handled = false, ended;
+	bool matched = true;
 
 	if (result == ERX_OK)
 		result = erx_space_create(0, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
@@ -229,19 +233,17 @@ case_first_thread_handle(void)
 		erx_fiasco_launch_set_registers(pc, MODE_YIELD);
 		result = erx_thread_create(0, space, 0, ERX_THREAD_CLASS_WORKER, &thread);
 	}
+	/* Each step's answer, said in order, against what it must be. */
 	if (result == ERX_OK) {
-		const int dup = erx_cap_dup(thread, &copy);
-		const int forged = erx_thread_start(thread ^ (UINT64_C(1) << ERX_CAP_SLOT_BITS));
-		const int closed = erx_cap_close((erx_cap_t){ .raw = thread });
-
-		handled = dup == ERX_OK && forged == ERX_ESTALE && closed == ERX_OK &&
-		    erx_cap_close((erx_cap_t){ .raw = thread }) == ERX_ESTALE && erx_thread_start(thread) == ERX_ESTALE &&
-		    pass_one(space, copy) == ERX_ENOTSUP &&
-		    pass_one(space, erx_fiasco_thread_handle(erx_fiasco_thread_self()->index)) == ERX_ESTALE;
-		say_status(dup);
-		say_status(forged);
-		say_status(closed);
-		result = erx_thread_start(copy);
+		got[0] = erx_cap_dup(thread, &copy);
+		got[1] = erx_thread_start(thread ^ (UINT64_C(1) << ERX_CAP_SLOT_BITS));
+		got[2] = erx_cap_close((erx_cap_t){ .raw = thread });
+		got[3] = erx_cap_close((erx_cap_t){ .raw = thread });
+		got[4] = erx_thread_start(thread);
+		got[5] = pass_one(space, copy);
+		got[6] = pass_one(space, erx_fiasco_thread_handle(erx_fiasco_thread_self()->index));
+		got[7] = erx_thread_start(copy);
+		result = got[7];
 	}
 	if (result == ERX_OK) {
 		result = erx_fiasco_task_join(space, &status);
@@ -249,12 +251,17 @@ case_first_thread_handle(void)
 		(void)erx_space_stop(space, ERX_EINVAL);
 		(void)erx_fiasco_task_join(space, &status);
 	}
-	ended = erx_thread_start(copy) == ERX_ESTALE && erx_cap_close((erx_cap_t){ .raw = copy }) == ERX_ESTALE &&
-	    erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT) == used;
+	got[8] = erx_thread_start(copy);
+	got[9] = erx_cap_close((erx_cap_t){ .raw = copy });
+	got[10] = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT) == used ? ERX_OK : ERX_ELIMIT;
 	if (gate != ERX_CAP_NULL && erx_object_destroy(gate) != ERX_OK)
 		result = ERX_EINVAL;
+	for (size_t step = 0; step < STEPS; step++) {
+		say_status(got[step]);
+		matched = matched && got[step] == expected[step];
+	}
 	say_status(status);
-	say_case("first_thread_handle", result == ERX_OK && status == 0 && handled && ended);
+	say_case("first_thread_handle", result == ERX_OK && status == 0 && matched);
 }
 
 /*

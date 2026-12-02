@@ -264,6 +264,9 @@ erx_fiasco_object_destroy_body(uint32_t task, uint64_t handle)
 	/* A group never goes before its threads, which end only by their own exit or with their task. */
 	if (record->kind == ERX_BACKEND_OBJECT_GROUP && erx_fiasco_group_home_has_threads(index))
 		return (ERX_ENOTSUP);
+	/* A started thread ends only by its own exit or with its task. */
+	if (record->kind == ERX_BACKEND_OBJECT_THREAD && erx_fiasco_task_first_started(index))
+		return (ERX_ENOTSUP);
 	erx_fiasco_object_end(index);
 	return (ERX_OK);
 }
@@ -378,14 +381,14 @@ object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
  * The type a passed handle of a record's kind reports: a memory object's; an IRQ
  * object's, which its holder triggers and acks; and a budget's and a group's, for the
  * domain library's install. A task that holds a budget's last handle ends it after its
- * own end, by the drain. A space's or a gate's handle never passes, so that handles flow
- * down from an object's creator. Every kind has its case, so a new one is a build
- * warning here.
+ * own end, by the drain. A space's, a gate's or a thread's handle never passes, so that
+ * handles flow down from an object's creator, and a thread entry names a thread only
+ * for the creator of its space.
  */
 static int
 object_pass_type(uint32_t kind, erx_ktype_t *type)
 {
-	if (kind == ERX_BACKEND_OBJECT_GATE || kind == ERX_BACKEND_OBJECT_SPACE)
+	if (kind == ERX_BACKEND_OBJECT_GATE || kind == ERX_BACKEND_OBJECT_SPACE || kind == ERX_BACKEND_OBJECT_THREAD)
 		return (ERX_ENOTSUP);
 	*type = object_type(kind);
 	return (ERX_OK);
@@ -411,6 +414,8 @@ object_type(uint32_t kind)
 		return (ERX_K_GROUP);
 	case ERX_BACKEND_OBJECT_IRQ:
 		return (ERX_K_IRQ);
+	case ERX_BACKEND_OBJECT_THREAD:
+		return (ERX_K_THREAD);
 	case ERX_BACKEND_OBJECT_FREE:
 	case ERX_BACKEND_OBJECT_RETIRED:
 		break;
@@ -486,6 +491,9 @@ object_release(uint32_t index)
 		break;
 	case ERX_BACKEND_OBJECT_IRQ:
 		erx_fiasco_irq_free(index);
+		break;
+	case ERX_BACKEND_OBJECT_THREAD:
+		erx_fiasco_task_first_release(index);
 		break;
 	case ERX_BACKEND_OBJECT_FREE:
 	case ERX_BACKEND_OBJECT_RETIRED:

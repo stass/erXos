@@ -102,9 +102,9 @@ _Static_assert(ERX_FIASCO_TASK_ROWS == ERX_BACKEND_GROW_PAGES_MAX * (ERX_PAGE_SI
 /* erx_fiasco_task_t by index, the root's first. */
 static erx_backend_grow_table_t task_rows;
 /*
- * A uint32_t by space record's index: its task's index plus one while the task's row
- * lives, so a live record always names a row; 0 once the space is deleted, as its
- * record is ended.
+ * A uint32_t by the index of a space's record, or of its first thread's: its task's
+ * index plus one while the task's row lives, so a live record always names a row; 0
+ * once the space is deleted, as its records are ended.
  */
 static erx_backend_grow_table_t task_spaces;
 static const erx_pack_view_t *task_archive;
@@ -248,15 +248,6 @@ erx_fiasco_task_space_target(uint32_t caller, uint64_t space, uint32_t *task)
 	if (status != ERX_OK)
 		return (status);
 	return (erx_fiasco_task(*task)->state == ERX_FIASCO_TASK_LIVE ? ERX_OK : ERX_EINVAL);
-}
-
-/* The space record outlives no creator: the creator's end releases the space with it. */
-bool
-erx_fiasco_task_created_by(uint32_t task, uint32_t caller)
-{
-	const uint32_t space = erx_fiasco_task(task)->tree.space;
-
-	return (space != 0 && erx_fiasco_object_at(space - 1)->creator == caller);
 }
 
 /* A record that names no pair names no slot either, so a stale use is Fiasco's refusal. */
@@ -937,7 +928,7 @@ static void
 task_remove(uint32_t task)
 {
 	erx_fiasco_task_t *const row = erx_fiasco_task(task);
-	const uint32_t record = row->tree.space;
+	const uint32_t record = row->tree.space, first = row->tree.first;
 	uint32_t *link = &erx_fiasco_task(row->tree.parent)->tree.child;
 
 	while (*link != task)
@@ -949,11 +940,57 @@ task_remove(uint32_t task)
 	pair_free(&task_pairs, &row->pairs.ended);
 	pair_free(&task_pairs, &row->pairs.objects);
 	*row = (erx_fiasco_task_t){ .state = ERX_FIASCO_TASK_ABSENT };
+	/* Each cleared first, so the record's end finds no space or thread left to release. */
 	if (record != 0) {
-		/* Cleared first, so the record's end finds no space left to release. */
 		*task_space_of(record - 1) = 0;
 		erx_fiasco_object_end(record - 1);
 	}
+	if (first != 0) {
+		*task_space_of(first - 1) = 0;
+		erx_fiasco_object_end(first - 1);
+	}
+}
+
+int
+erx_fiasco_task_first_fill(uint32_t record, const void *task)
+{
+	const uint32_t named = *(const uint32_t *)task;
+
+	if (erx_backend_grow_table_room(&task_spaces, record + 1) != ERX_OK)
+		return (ERX_ENOMEM);
+	*task_space_of(record) = named + 1;
+	erx_fiasco_task(named)->tree.first = record + 1;
+	return (ERX_OK);
+}
+
+uint32_t
+erx_fiasco_task_first_task(uint32_t record)
+{
+	return (*task_space_of(record) - 1);
+}
+
+bool
+erx_fiasco_task_first_started(uint32_t record)
+{
+	const uint32_t task = *task_space_of(record);
+
+	return (task != 0 && erx_fiasco_task(task - 1)->threads[0] == ERX_FIASCO_TASK_THREAD_STARTED);
+}
+
+void
+erx_fiasco_task_first_release(uint32_t record)
+{
+	uint32_t *const of = task_space_of(record);
+	uint32_t task;
+
+	if (*of == 0)
+		return;
+	task = *of - 1;
+	*of = 0;
+	erx_fiasco_task(task)->tree.first = 0;
+	if (erx_fiasco_task(task)->state == ERX_FIASCO_TASK_LIVE &&
+	    erx_fiasco_task(task)->threads[0] == ERX_FIASCO_TASK_THREAD_CREATED)
+		erx_fiasco_thread_delete(task, 0);
 }
 
 /*

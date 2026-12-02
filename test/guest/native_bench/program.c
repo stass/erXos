@@ -30,7 +30,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 	nullcall_page_t *const page = (nullcall_page_t *)(uintptr_t)args[0];
 	int64_t status = STATUS_AFFINITY;
 
-	if (erx_thread_set_affinity(erx_fiasco_thread_self()->index, UINT64_C(1) << page->cpu) == ERX_OK) {
+	if (erx_thread_set_affinity(erx_fiasco_thread_handle(erx_fiasco_thread_self()->index),
+	    UINT64_C(1) << page->cpu) == ERX_OK) {
 		page->run = nullcall_time(nullcall_refusal, ERX_EINVAL, page->samples, &scratch);
 		status = 0;
 	}

@@ -216,6 +216,9 @@ erx_thread_start(uint64_t thread)
 
 	(void)pthread_mutex_lock(&thread_lock);
 	self = thread_find(thread);
+	/* A value that names no thread is ERX_ESTALE, as a stale capability is on every backend. */
+	if (self == NULL)
+		status = ERX_ESTALE;
 	if (self != NULL && self->state == THREAD_CREATED) {
 		self->state = THREAD_STARTED;
 		status = ERX_OK;
@@ -324,7 +327,9 @@ erx_thread_set_affinity(uint64_t thread, uint64_t mask)
 	(void)pthread_mutex_lock(&thread_lock);
 	named = thread_find(thread) != NULL;
 	(void)pthread_mutex_unlock(&thread_lock);
-	return (named && (mask & all) != 0 ? ERX_OK : ERX_EINVAL);
+	if (!named)
+		return (ERX_ESTALE);
+	return ((mask & all) != 0 ? ERX_OK : ERX_EINVAL);
 }
 
 int

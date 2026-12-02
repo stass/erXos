@@ -30,6 +30,7 @@ __clone(int (*func)(void *), void *stack, int flags, void *arg, ...)
 	const uint64_t *const words = (const uint64_t *)(const void *)&start;
 	erx_utcb_t *const utcb = erx_utcb_self();
 	uint64_t thread;
+	uint32_t index;
 	va_list list;
 	pid_t *tid_word;
 	void *tls;
@@ -57,7 +58,8 @@ __clone(int (*func)(void *), void *stack, int flags, void *arg, ...)
 	status = erx_fiasco_thread_set_clear_word(thread, (uint64_t)(uintptr_t)clear_word);
 	if (status != ERX_OK)
 		return (-EAGAIN);
-	*tid_word = (pid_t)thread + 1;
+	(void)erx_fiasco_thread_handle_index(thread, &index);
+	*tid_word = (pid_t)index + 1;
 	status = erx_thread_start(thread);
-	return (status == ERX_OK ? (int)thread + 1 : -EAGAIN);
+	return (status == ERX_OK ? (int)index + 1 : -EAGAIN);
 }

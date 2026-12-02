@@ -73,10 +73,6 @@ class HandlesTest < Minitest::Test
                                 "\treturn (capacity);\n", 'a table of one entry gave another'],
     'a mapping ignored' => ["\treturn (record->handles == 0 && record->mappings == 0 && record->kept == 0);\n",
                           "\treturn (record->handles == 0 && record->kept == 0);\n", 'a mapped object went with its last handle'],
-    'a thread handle built as the task above the index' => [
-      "\treturn ((uint64_t)task << ERX_CAP_SLOT_BITS | (ERX_BACKEND_THREAD_HANDLE_OTHER + index));\n",
-      "\treturn ((uint64_t)task << 8 | index);\n", 'a thread handle duplicated an entry'
-    ],
     'a keep ignored' => ["\treturn (record->handles == 0 && record->mappings == 0 && record->kept == 0);\n",
                        "\treturn (record->handles == 0 && record->mappings == 0);\n", 'a kept record went unreferenced'],
     'a reap that never runs' => ["\t\tif (entry->object != 0 && !entry_live(objects, entry))\n", "\t\tif (entry == NULL)\n",
