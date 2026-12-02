@@ -279,11 +279,11 @@ word count, which the decoder checks, the prototype of the call's body, and the 
 from call to plan and body, so a call without a body fails the link.
 
 **Who may call.** `caller root` marks a call this backend answers only for the root:
-`erx_machine_end`, `erx_log_read`, `erx_log_take`, `erx_object_info`, `erx_mem_create_physical`,
-`erx_mem_create_contiguous`, `erx_image_slice`, `erx_budget_resize`, and the wire's own
-`task_join`, `domain_space_create` and `test_space_create`. Where erXos's kernel takes a resource
-capability for the call, `POWER` for the machine's end, `TRACE` for the log and `CARVE` for device
-memory, the member stands for that capability, since this backend has no resource objects; for the
+`erx_machine_end`, `erx_log_read`, `erx_log_take`, `erx_entropy_add`, `erx_object_info`,
+`erx_mem_create_physical`, `erx_mem_create_contiguous`, `erx_image_slice`, `erx_budget_resize`,
+and the wire's own `task_join`, `domain_space_create` and `test_space_create`. Where erXos's
+kernel takes a resource capability for the call, `POWER` for the machine's end, `TRACE` for the
+log and `CARVE` for device memory and for adding entropy, the member stands for that capability, since this backend has no resource objects; for the
 other calls it is this backend's own rule, with the reason [the admission table](#handles) gives.
 The dispatch checks it once the decoder has accepted the request, before admission, and answers a
 task's call `ERX_ENOTSUP`, so no body checks who called it. A rule that follows a value of the
@@ -298,30 +298,44 @@ the caller's handle table, the object records and those facts (its space's recor
 space is charged to, its home group, its live thread indices), which builds for the host. It takes
 the plan's fields in order. A reserved value resolves as the table below says, and any other value
 goes through the one lookup with the field's types and rights. The first refusal ends the request
-with its status before the body runs, so a refused request changes nothing. Otherwise the body runs
-with the request and one admitted argument for each capability field, of its object type's C type.
-The generator emits one such type for each object type a wire row takes, space, memory, gate,
-group, IRQ object, budget and thread, and one general type for an argument of several types or of
-any, whose accessor also gives its object type; no type stands for a set of rights or for a call.
-Each is opaque outside `object.c`: `object.h` gives the rights of the entry that reached it and
-whether it is absent, and only `object_impl.h`, below, gives the record or the task it names, to the
-modules whose effects take it. A memory argument does not convert to a space argument, so a body that
-passes one where the other belongs fails to build.
+with its status before the body runs, so a request refused before its body changes nothing; a pass
+refused at a later item keeps the items before it (FD4, [Passing a handle](#passing-a-handle)). Otherwise the
+body runs with its caller, the request and one admitted argument for each capability field, of its
+object type's C type. The generator emits one such type for each object type a wire row takes,
+space, memory, gate, group, IRQ object, budget and thread, and one general type for an argument of
+several types or of any, whose accessor also gives its object type; no type stands for a set of
+rights or for a call. Each is opaque outside `object.c`: `object.h` gives the rights of the entry
+that reached it and whether it is absent, and only `object_impl.h`, below, gives the record or the
+task it names, to the modules whose effects take it. The caller is `erx_fiasco_caller_t`, which
+only the dispatch makes, from the task the decoder took from the gate's label. A memory argument
+does not convert to a space argument, so a body that passes one where the other belongs fails to
+build.
 
-**What a body can reach.** A body acts on a request's objects only through its admitted
-arguments. Every effect a body calls on an object or a space a request names takes that argument's
-type, never a record index or a task index: the map and the image map, the seal, the device
-address, the supply and the copy, a slice's entries, a group's join and an IRQ object's bind among
-them; and no function outside `object.c` makes an admitted argument. The operations that take a
-record's index act on a record no request names: the fill a create's one path calls on the record
-it has just taken, and the ends, frees and sweeps of the drain, a budget's end and a task's
-teardown. They are private to the module that owns the record, static there or declared in its
-`_impl.h` header, which only the create path and the teardown include, as `object_impl.h` declares
-the record at an index and an object's end, keep and mapping counts, which `object.h` does not. So
-a body holds nothing that names an object but its admitted arguments and its caller's own task,
-which the decoder took from the gate's label. Where one file holds both a body and a walk, as
-`budget.c` holds the body of `erx_budget_resize` and the sweeps, review keeps the body to its
-arguments, as review keeps `object.c`'s other functions off the add ([Rights](#rights)).
+**The dispatch runs its own row's plan.** The generator emits a member's dispatch entry, its plan
+and its body's prototype from the one wire row, in one pass over the members, so an entry names the
+plan and the body of its own member and of no other. A generator test reads the emitted dispatch
+and checks, for every member, that its entry passes its own row's plan and calls its own member's
+body; seeded fault: the emitter taking the plan of the next member, under which the test fails at
+the first member.
+
+**What a body can reach.** A body acts on a request's objects only through its admitted arguments,
+by construction of the files. Every body lives in a body file, `body_*.c`, one for each area of
+[the call table](#the-call-table), which holds bodies and nothing else. Every effect a body calls
+on an object or a space a request names takes that argument's type, and an effect on the caller's
+own task takes its `erx_fiasco_caller_t`, never a record index or a task index: the map and the
+image map, the seal, the device address, the supply and the copy, a slice's entries, a group's
+join, an IRQ object's bind, a thread's start, a destroy, a close, a duplicate and a pass among
+them; these effects live in the modules that own the records, `object.c`, `vm.c`, `budget.c`,
+`group.c`, `irq.c`, `slice.c` and `service_task.c`. The operations that take a record's index or a
+task's index act on a record or a task no request names: the fill a create's one path calls on the
+record it has just taken, and the ends, frees and sweeps of the drain, a budget's end and a task's
+teardown. They are static in their owner or declared in its `_impl.h` header, as `object_impl.h`
+declares the record at an index and an object's end, keep and mapping counts and `budget_impl.h` a
+budget's sweeps, and only owner modules include an `_impl.h`; the headers a body file includes,
+`object.h` and each owner's public header, declare no function that takes an index. The
+`impl-includes` build check keeps every `_impl.h` include out of the body files. So a body holds
+nothing that names an object or a task but its admitted arguments and its caller: no function it
+can call turns an integer into either, and no function it can see takes one.
 
 An argument keeps the holder's rights because later behavior depends on them. A carve records its
 kind's set intersected with the parent entry's rights ([Rights](#rights)), and a map asks the
@@ -335,16 +349,17 @@ No function a body can call takes a raw handle, so the handle words left in a re
 body can only compare. The handle table's operations take admitted entries: a close frees the
 admitted entry ([Close and destroy](#handles)) and a duplicate copies it through the one copy, so
 each takes one lookup in all; a destroy ends the admitted object after its creator and keep checks;
-a pass takes `from` and `to` as admitted spaces, admits each item of the caller's UTCB through
-`erx_fiasco_object_admit` as an argument of any type with no right, and moves it through the one
-copy. A close's argument is admitted by the lookup, of any type and with no right: the reap frees
-every entry whose object went before the service takes its next request, so an entry a request
-names is in use exactly when its object lives, and the lookup refuses what the entry step alone
-would. The one close of a value is the root's own, after a body has deleted the object its handle
-named, as `erx_fiasco_task_join_body` closes the handle of the space it joined: it takes the entry
-step alone, so it frees that entry too. Every create's one path, `erx_fiasco_object_create`, takes
-the admitted budget and returns the record it made beside the handle, so the root's own creates of
-an image entry's slice and of the time page need no lookup of the handle they were just given.
+a pass takes `from` and `to` as admitted spaces, and `object.c`'s pass effect admits each item of
+the caller's UTCB through `erx_fiasco_object_admit` as an argument of any type with no right,
+refuses a type that does not pass ([Passing a handle](#passing-a-handle)), and moves it through the
+one copy. A close's argument is admitted by the lookup, of any type and with no right: the reap
+frees every entry whose object went before the service takes its next request, so an entry a
+request names is in use exactly when its object lives, and the lookup refuses what the entry step
+alone would. The one close of a value is the root's own, after an effect has deleted the object its
+handle named, as `task_join`'s closes the handle of the space it joined: it takes the entry step
+alone, so it frees that entry too. Every create's one path, `erx_fiasco_object_create`, takes the
+admitted budget and returns the record it made beside the handle, so the root's own creates of an
+image entry's slice and of the time page need no lookup of the handle they were just given.
 
 **Reserved values.** The core resolves a reserved value by the type of the argument that admits it,
 the same in every call, so a row states only whether its field admits `ERX_CAP_NULL`:
@@ -354,23 +369,33 @@ the same in every call, so a row states only whether its field admits `ERX_CAP_N
 | `ERX_CAP_SELF` | space | the caller's own space | `reserved_space`'s: `MAP`, `THREADS`, `CAPS`, `STOP`, as on erXos's kernel |
 | `ERX_CAP_SELF` | budget | the budget the caller's own space is charged to; in the root, the root's own budget | `fiasco_own_budget`'s: `ALLOC`, `SPACES`, `CARVE`, `INSPECT`, `DUP`, `GIVE` |
 | `ERX_CAP_SELF` | group | the caller's home group; `ERX_EINVAL` when it has none | `fiasco_home_group`'s: `SIGNAL` |
-| `ERX_CAP_SELF_THREAD`, or an own-task thread value | thread | the calling thread, or the caller's thread at that index ([Thread creation](#thread-creation)); `ERX_EINVAL` when the index holds none | `reserved_thread`'s: `CONFIGURE`, as on erXos's kernel |
+| `ERX_CAP_SELF_THREAD` | thread | the calling thread | `reserved_thread`'s: `CONFIGURE`, as on erXos's kernel |
+| an own-task thread value, `ERX_FIASCO_THREAD_HANDLE_BASE` plus an index | thread | the caller's thread at that index ([Thread creation](#thread-creation)); `ERX_EINVAL` when the index holds none | `fiasco_own_thread`'s: `CONTROL`, `CONFIGURE` |
 | `ERX_CAP_NULL` | an argument whose row admits it | no object; the body gives the absence the meaning its row states | none |
 
 `reserved_space` and `reserved_thread` are the kinds `abi/kernel.txt` declares for erXos's
-kernel's reserved values; `fiasco_own_budget` and `fiasco_home_group` are two kinds the wire
-declares beside `fiasco_call` for this backend's, and no call creates an object of any of them. The
-own budget carries what a carved budget holds less `DESTROY`, since no task destroys the budget it
-is charged to, and less `CODE`, which stays the system domain's by the creates' own rules, so a
-budget carved under it holds that set and the `DESTROY` every carve gives; the home group carries
-only what binding an IRQ object to it needs. A caller names its own budget as it names its own
-space, by `ERX_CAP_SELF`, and `ERX_CAP_NULL` means no object wherever an argument admits it. A
-thread argument's other values are entries of the caller's handle table: the handle a creator holds
-to the first thread of a space it created is an ordinary entry of type thread, made by the one
-create path ([Thread creation](#thread-creation)), and the lookup admits it as it admits any
-entry. Any other reserved value, or one on an argument whose type gives it no meaning here,
-`ERX_CAP_NULL` on an argument that does not admit it included, goes to the lookup and fails there
-as any value that names no entry, `ERX_ESTALE`.
+kernel's reserved values; `fiasco_own_budget`, `fiasco_home_group` and `fiasco_own_thread` are
+three kinds the wire declares beside `fiasco_call` for this backend's, and no call creates an object
+of any of them. The own budget carries what a carved budget holds less `DESTROY`, since no task
+destroys the budget it is charged to, and less `CODE`, since no create here reads a budget's `CODE`
+(`mem_create_paged`'s row below), so a budget carved under it holds that set and the `DESTROY`
+every carve gives; the home group carries only what binding an IRQ object to it needs. An own-task
+thread value stands for the capability erXos's kernel's `erx_thread_create` gives its caller, of
+the `new_thread` kind, less `INSPECT`, `DUP`, `GIVE` and `DESTROY`: it names no entry, so nothing
+copies, passes, inspects or deletes through it, as through the kernel's reserved values, where
+the kernel's creator holds the whole set ([Thread handles](#thread-creation) records that
+difference). So a task's own thread is started (`CONTROL`) and moved (`CONFIGURE`) through its
+value as on erXos's kernel, where a thread's start needs `CONTROL`
+([design-kernel.md](design-kernel.md#threads-and-faults)) and its affinity `CONFIGURE`
+([Rights](design-kernel.md#rights)), and `ERX_CAP_SELF_THREAD` starts nothing. A caller
+names its own budget as it names its own space, by `ERX_CAP_SELF`, and `ERX_CAP_NULL` means no
+object wherever an argument admits it, carrying no rights. A thread argument's other values are
+entries of the caller's handle table: the handle a creator holds to the first thread of a space it
+created is an ordinary entry of type thread, made by the one create path with every right its type
+carries ([Thread creation](#thread-creation)), and the lookup admits it as it admits any entry. Any
+other reserved value, or one on an argument whose type gives it no meaning here, `ERX_CAP_NULL` on
+an argument that does not admit it included, goes to the lookup and fails there as any value that
+names no entry, `ERX_ESTALE`.
 
 **Error precedence.** The decoder's refusals come first, then `caller root`'s `ERX_ENOTSUP`, then
 admission's, argument by argument in the request's field order, then the body's own, as erXos's
@@ -384,9 +409,12 @@ type's alternative names. Every failure reaches the caller unchanged: no wrapper
 **The admission table.** A call erXos's kernel has takes the capability arguments and rights its
 row of [Kernel calls](design-kernel.md#kernel-calls) names, and is `caller any`, unless this table
 lists it; that table, and this one, are what the independent denials of the Verification note below
-are written from, never the wire's rows. A kernel call that admits `ERX_CAP_NULL` says so in its
-section, as `erx_gate_bind`'s unbind does ([IPC gates](design-kernel.md#ipc-gates)), and its wire row
-admits it the same. This table lists the calls only the wire has, and the calls whose arguments or
+are written from, never the wire's rows. Where a kernel call's section states what its table row
+leaves out, the section holds: `erx_thread_start` needs `CONTROL` and `erx_thread_set_affinity`
+`CONFIGURE` ([Threads and faults](design-kernel.md#threads-and-faults),
+[Rights](design-kernel.md#rights)), and `erx_gate_bind`
+admits `ERX_CAP_NULL` as an unbind ([IPC gates](design-kernel.md#ipc-gates)); their wire rows
+state the same. This table lists the calls only the wire has, and the calls whose arguments or
 caller depart from the kernel's, with the reason. "Or NULL" marks an argument that admits
 `ERX_CAP_NULL`, with the meaning its absence has.
 
@@ -396,13 +424,14 @@ caller depart from the kernel's, with the reason. "Or NULL" marks an argument th
 | `thread_reap` | any | `thread`: thread (none) | the wire's own: the reaper's request, which deletes an exited thread's Fiasco thread and semaphore ([Thread exit](#thread-exit)) |
 | `dispatcher_set` | any | `thread`: thread (`CONFIGURE`) | the wire's own |
 | `image_map` | any | `space`: space (`MAP`); `image`: memory (`MAP`), or NULL, the archive, which the root alone names, a task's NULL being `ERX_EINVAL` | the archive has no object here |
-| `image_slice` | root | `budget`: budget (`ALLOC`); `image`: memory (`CARVE`), or NULL, the archive, the one image this backend has, so a memory object there is the body's `ERX_ETYPE` | the archive has no object, and only the root slices it (`slice.c`) |
+| `image_slice` | root | `budget`: budget (`ALLOC`); `image`: memory (`CARVE`), or NULL, the archive, the one image this backend has, so a memory object there is the body's `ERX_ETYPE` | the archive has no object, and only the root slices it (`slice.c`); the carve's parent rights are the `boot_image` kind's default, which the root's own boot-image capability holds on erXos's kernel, so a slice records `image_slice`'s default intersected with them and `DESTROY`; `ERX_CAP_NULL` itself carries no rights, and `caller root` is what lets it name the archive |
 | `domain_space_create` | root | as `space_create`'s | the wire's own: the domain library's create, which carries the domain's bands and CPU set |
 | `test_space_create` | root | as `space_create`'s, with `fault` or NULL, no fault gate | the wire's own: the test-task launcher's create, which marks a test task |
 | `task_join` | root | `task`: space (`STOP`), since a join ends what a stop began | the wire's own |
+| `mem_create_paged` | any | `budget`: budget (`ALLOC`) | no budget's `CODE` is read: `ERX_MEM_CODE` is the root's alone, the body's rule over its caller (`vm_rules.c`, `erx_fiasco_vm_paged_rule`), `ERX_ERIGHTS` from any other task: the root's identity stands for the system domain's budget `CODE`, as `caller root` stands for a resource capability, since a code object, a sealed copy a session runs, is the system domain's to make (`liberx/system/dom_apply.c`, `erx_dom_lib_code_object`); FD8 records what Fiasco gives of the code rules |
 | `mem_create_physical`, `mem_create_contiguous` | root | `budget`: budget (`ALLOC`) | no `resource (CARVE)`: `caller root` stands for it |
 | `irq_create` | any | `budget`: budget (`ALLOC`) | no `resource (CARVE) or ERX_CAP_NULL`: a line or an MSI is the root's by the body's rule, a doorbell anyone's |
-| `group_create` | any | `budget`: budget (`ALLOC`) | no `parent (CONFIGURE)` |
+| `group_create` | any | `budget`: budget (`ALLOC`) | no `parent (CONFIGURE)`: a group here is a record with a home task and a CPU set, and no quota is charged up a tree of groups (FD15), so a parent would name a group nothing reads; the function API takes the argument and drops it |
 | `release_entry` | any | `release`: memory (`READ`), since the entries' names and offsets are the slice's to read | the wire's own |
 | `budget_resize` | root | `budget`: budget (`DESTROY`) | only the domain library, in the root, resizes ([Budgets and groups as records](#budgets-and-groups-as-records)); in the root, `ERX_CAP_SELF` names the own budget, which carries no `DESTROY`, so `ERX_ERIGHTS` |
 | `irq_bind` | any | `irq`: IRQ object (`BIND`); `target`: group (`SIGNAL`) or thread (`CONFIGURE`) | no `ERX_CAP_NULL`: `irq_unbind` unbinds |
@@ -410,7 +439,7 @@ caller depart from the kernel's, with the reason. "Or NULL" marks an argument th
 | `object_info` | root | `object`: space (none), or NULL; each topic's own rules stay the body's | the report's window is the root's own memory; a topic names the caller's space, a space it created, or nothing |
 | `log_read`, `log_take` | root | none | no `res (TRACE)`: `caller root` stands for it |
 | `machine_end` | root | none; the request carries `how` alone | no `res (POWER)`: `caller root` stands for it |
-| `entropy_add` | any | none | no `res (CARVE)` |
+| `entropy_add` | root | none | no `res (CARVE)`: `caller root` stands for it, as for the other resource capabilities this backend lacks |
 | `task_write`, `gate_wait`, `gate_cancel` | any | none | the wire's own; `task_write` answers a test task alone |
 
 **What admission costs.** A request with k capability arguments takes k lookups, each a bounds
@@ -609,11 +638,22 @@ fault that test must catch:
   * `caller root`: a test task's `erx_budget_resize` with a closed handle answers `ERX_ENOTSUP`, not
     the lookup's `ERX_ESTALE`. Seeded fault: the dispatch's check moved after admission, under which
     it answers `ERX_ESTALE`.
-  * The boundary: the `admit-callers` build check keeps calls of `erx_fiasco_object_admit` to
-    `object.c` and the generated dispatch; seeded bypass: a body in `service_task.c` calling it fails
-    the build. A test that expects the build to fail holds two bodies: one passing a memory argument
-    where a space argument belongs, and one calling `handle_lookup` or an object's end by an
-    integer index from `service.c`. The generator's refusals, a member without `caller`, a `cap`
+  * Own threads and thread entries: in the `native_threads` suite a task starts a thread it made
+    and moves its affinity through its own-task value, each `ERX_OK`; a creator's duplicate of its
+    first-thread entry masked without `CONTROL` starts nothing, `ERX_ERIGHTS`; and a pass of the
+    creator's first-thread entry answers `ERX_ENOTSUP` and leaves the target's table as it was.
+    Seeded faults: `fiasco_own_thread` declared without `CONTROL`, under which the own start
+    answers `ERX_ERIGHTS`; the thread entry's plan for `thread_start` naming no right, under which
+    the masked duplicate starts the thread; and `object_pass_type` letting a thread through, under
+    which the pass makes an entry in the target.
+  * The boundary, from the files bodies live in: the `admit-callers` build check keeps calls of
+    `erx_fiasco_object_admit` to `object.c` and the generated dispatch, and the `impl-includes`
+    check keeps every `_impl.h` include to its owner modules. Seeded bypasses, each in a body file:
+    a call of `erx_fiasco_object_admit` in `body_budget.c`, and an include of `budget_impl.h` there
+    to reach a sweep, each failing the build. A test that expects the build to fail holds two bodies
+    of `body_memory.c`: one passing a memory argument where a space argument belongs, and one
+    calling an object's end by an integer index. The dispatch's tie to its plans is the generator
+    test of [Admission](#handles). The generator's refusals, a member without `caller`, a `cap`
     field no row names and a `call` member whose call takes a capability among them, are
     [design-abi.md](design-abi.md#verification)'s invalid-schema tests.
 * The slot pool: its take and free, built for the host in `liberx/backend/core`, and the root's
@@ -641,7 +681,10 @@ ways of making a memory object give the rights their kinds name and no more. A c
 a budget or a slice from the boot image, records its creation kind's set intersected with the
 parent entry's rights and `DESTROY`, as on erXos's kernel
 ([design-kernel.md](design-kernel.md#rights), K2), so a budget carved through an entry without
-`SPACES` holds no `SPACES`, and no right is regained by creating. A duplicate or a pass
+`SPACES` holds no `SPACES`, and no right is regained by creating. The archive has no entry, so a
+slice of it, which only the root makes, takes as its parent's rights the `boot_image` kind's
+default, the set the root's boot-image capability holds on erXos's kernel ([the admission
+table](#handles), `image_slice`). A duplicate or a pass
 intersects the source entry's rights with the call's mask and records the result in the new entry.
 A pass also drops `DESTROY`, since only an object's creator destroys it here. So rights only shrink.
 Admission checks the rights each call's plan names against the entry, and a body checks a right
@@ -880,7 +923,7 @@ reserved values of their own.
 | `erx_mem_create_physical` | `erx_device`: the console UART (M3) and the host link's; through a give in its holder's creation, each device's register window for its holder, and the root's own give at boot for each such device the system domain holds ([Device records](#device-records)) | service, from the root only: `l4sigma0_map_iomem` into a fresh range of the root's device window, over the base and size its caller reads from the manifest's device entry; each map is then `l4_task_map` from there into the space named, as for a shared object; for the console UART also [the handoff](#the-console) | RAM, which `sigma0` keeps, `ERX_ERANGE`; execute `ERX_ERIGHTS`; no free range of the device window that holds it `ERX_ENOMEM`, asked before `sigma0`; a create from a task other than the root `ERX_ENOTSUP`, since the domain library makes every device's objects and passes them | FD13 |
 | `erx_mem_create_contiguous`, `erx_mem_create_contiguous_in`, `erx_mem_dma_addr` | a device's one memory for the boot, which the device NIF carves its rings and buffers from, in whichever domain holds the device | service: a create from the root only, first fit from the [contiguous pool](#the-pool), aligned to a page, which no cache-writeback granule exceeds, at most `ERX_MEM_CONTIGUOUS_MAX` (16 MiB), wholly inside the DMA range the device tree gives the device it is made for ([design-device-tree.md](design-device-tree.md#facts-into-records)), cached, zeroed, and never given back; the domain library passes it to the device's holder, and the root makes one at boot for each device of a kind the system domain holds ([Device records](#device-records)). `dma_addr`, from any task holding the object, is physical address plus offset plus that device's `dma_bus - dma_cpu`, or, for a device the root confines ([Devices](#devices)), the address its DMA space maps the object at; no device on QEMU `virt` as the harness starts it or on the Pi 4 is behind an IOMMU ([design-device-dma.md](design-device-dma.md#device-addresses-and-reach)) | no such run `ERX_ENOMEM`; `dma_addr` through an entry without `PHYS` `ERX_ERIGHTS`, of another kind of object `ERX_ETYPE`, past the object `ERX_ERANGE`; execute `ERX_ERIGHTS`; a create from a task other than the root `ERX_ENOTSUP`; unconfined unless the root confines the device; `erx_dma_map`, windows `ERX_ENOTSUP` | FD12, FD13 |
 | `erx_irq_create`, `erx_irq_bind`, `erx_irq_ack`, `erx_irq_trigger` | device lines, in whichever domain holds the device; a connection's bells; a channel's and a pipe end's doorbells; ERTS's wakes | service: `l4_factory_create_irq`, from any task for a doorbell (`ERX_IRQ_SOFT`); for a line, from the root only, `l4_icu_bind`; for an MSI (`ERX_IRQ_MSI`), from the root only, a free line of the range the platform's MSI frame serves, bound the same way, answering, beside the object, its `erx_msi_message`: the doorbell address, the frame's base plus `0x40`, and the data, the line's interrupt id ([design-pcie.md](design-pcie.md#the-msi-frame-on-fiasco)); a bind to a group, from the root into any group it holds and from another task holding the object only into the group that task is the home of or a group it created, as a session binds a program's doorbell into the program's group ([design-programs.md](design-programs.md#the-channel)), gives the object a free entry of the group, records the label and runs `l4_rcv_ep_bind_thread(irq, dispatcher, entry)` on the group's home task's dispatcher, once both exist, a bind again to the same group moves the label, and an unbind runs `l4_irq_detach` ([Interrupts and readiness](#interrupts-and-readiness)); a bind to a worker thread of the caller's own task gives the object a free entry of the task's label page and runs `l4_rcv_ep_bind_thread(irq, thread, entry)`, so its deliveries reach that thread's `erx_ipc_wait` ([Urgency](#urgency), "A bind to a thread"); the object's destroy runs `l4_irq_detach`; an ack and a trigger are the holder's own `l4_irq_unmask` and `l4_irq_trigger` on the capability the root placed at the IRQ slot the handle's number fixes, without Fiasco's special right, so only the root binds or detaches, and they make no request ([Handles](#handles)); a bind checks `BIND` in the caller's entry; a delivery goes from Fiasco to the dispatcher, or to the thread the object is bound to, directly | each label once, the line masked until acked; `erx_irq_route` `ERX_ENOTSUP`; a target that is neither a group the caller holds nor a thread `ERX_ETYPE`, and so is an executor, whose group's ready list is its wait; a thread of another task `ERX_ENOTSUP`; in a task of the root or driver band, a bind to a thread of a doorbell another task holds `ERX_ENOTSUP`, and so is a pass of a doorbell bound to a thread ([Urgency](#urgency), "What reaches the urgent level"); a delivery to a thread armed for [vCPU upcalls](#vcpu-upcalls-on-fiasco) is an upcall; a bind of a bound object to another group `ERX_ENOTSUP`; from a task other than the root, a bind to a group it neither created nor is the home of, or a bind or an unbind of an object bound to such a group, `ERX_ETYPE`; a group's 65th bound object `ERX_ELIMIT`; a create past the domain's object limit `ERX_ELIMIT`; a line's second object `ERX_EBUSY`; a line or an MSI created from a task other than the root `ERX_ENOTSUP`; an MSI with no free line of the frame `ERX_ELIMIT`; the resource ignored | FD13, FD14, FD23 |
-| `erx_group_create`, `_configure`, `_info`, `_take_ready` | the adapter's five changes (M3); the domain library's group and sub-space group for each domain; a session's group for each program | service for `create`, from any task under a budget it holds or its own, and for `configure`, local for `info` in the root, on the root's own group only (`ERX_EINVAL` on another group there, `ERX_ENOTSUP` in a task), and local for `take_ready` in the group's home task: [Budgets and groups as records](#budgets-and-groups-as-records), [Interrupts and readiness](#interrupts-and-readiness). `configure` reads the grant in the caller's UTCB and answers `ERX_EINVAL` for an empty CPU set; on the root's own group it keeps that set, locally, and on any other group the service checks the handle and keeps nothing of the grant, since a domain's CPUs are its domain row's, fixed at its start ([Threads, bands and stops](#threads-bands-and-stops)), and Fiasco enforces no quota (FD15), so a [live adjustment](design-runtime.md#cpus-and-threads) of a domain's quota and period changes only the domain library's record. `info` writes an `erx_info_group` there, with the root's kept set as `cpuset` and the root's status page's `parked` and `ready`, and only their bits of `reported` set, `cpuset`'s only once a set was configured ([Reporting kernel objects](#reporting-kernel-objects)) | correct readiness; everything else `unsupported`; no guarantee, quota or throttling; budget and parent recorded, and a group goes with its budget; every thread of a group runs in one task, its home, so a thread created in another task `ERX_ENOTSUP`; a task's second home group `ERX_ENOTSUP` | FD6, FD14, FD15 |
+| `erx_group_create`, `_configure`, `_info`, `_take_ready` | the adapter's five changes (M3); the domain library's group and sub-space group for each domain; a session's group for each program | service for `create`, from any task under a budget it holds or its own, and for `configure`, local for `info` in the root, on the root's own group only (`ERX_EINVAL` on another group there, `ERX_ENOTSUP` in a task), and local for `take_ready` in the group's home task: [Budgets and groups as records](#budgets-and-groups-as-records), [Interrupts and readiness](#interrupts-and-readiness). `configure` reads the grant in the caller's UTCB and answers `ERX_EINVAL` for an empty CPU set; on the root's own group it keeps that set, locally, and on any other group the service checks the handle and keeps nothing of the grant, since a domain's CPUs are its domain row's, fixed at its start ([Threads, bands and stops](#threads-bands-and-stops)), and Fiasco enforces no quota (FD15), so a [live adjustment](design-runtime.md#cpus-and-threads) of a domain's quota and period changes only the domain library's record. `info` writes an `erx_info_group` there, with the root's kept set as `cpuset` and the root's status page's `parked` and `ready`, and only their bits of `reported` set, `cpuset`'s only once a set was configured ([Reporting kernel objects](#reporting-kernel-objects)) | correct readiness; everything else `unsupported`; no guarantee, quota or throttling; budget recorded, and the parent not taken, since no quota is charged up a tree of groups (FD15), and a group goes with its budget; every thread of a group runs in one task, its home, so a thread created in another task `ERX_ENOTSUP`; a task's second home group `ERX_ENOTSUP` | FD6, FD14, FD15 |
 | `erx_park`, `erx_executor_wake`, `erx_yield` | ERTS's schedulers (M3) | local: [The park protocol](#the-park-protocol); `l4_thread_yield` | no lost wake; a worker `ERX_ETYPE` | FD16 |
 | a blocking call from an executor | ERTS's executors | local: `liberx`'s stub | `ERX_EWOULDBLOCK`, which the domain's own code can bypass | FD18 |
 | `erx_thread_set_urgency` | the ERTS adapter, once, for a runtime's urgent scheduler | service: the root records the level in the thread's row and runs the thread at it with `l4_scheduler_run_thread` ([Urgency](#urgency), "The level") | on the caller's own thread: its band's ceiling for an urgency above its group's base, its band's base otherwise, kept whatever affinity change follows, and no change in a band whose ceiling is its base; above `ERX_URGENCY_MAX` `ERX_EINVAL`; on any other thread `ERX_ENOTSUP`; no refresh of other threads and no clamp along a group path | FD15, FD16 |
@@ -893,7 +936,7 @@ reserved values of their own.
 | `erx_cap_dup`, `erx_cap_close`, `erx_cap_pass`, `erx_object_destroy`, `erx_object_info` | Erlang NIF handles, the launcher, the inspector; the domain library installing a domain's capabilities (`erx_dom_install`); a session installing a program's budget, group, channel, data area, code objects and pipe ends | service: the handle tables ([Handles](#handles)); a duplicate or a pass makes an entry at the rights of the source entry intersected with the mask, a pass in a space the caller created, from any task, and for an IRQ object calls the one placement function, which places the capability at the new entry's IRQ slot only when the entry's rights hold `TRIGGER` or `ACK` ([Handles](#handles), [Passing a handle](#passing-a-handle)); a close frees the entry and advances its generation; destroy deletes the Fiasco objects, for memory revokes every mapping first, and for a budget deletes everything charged to it; `erx_object_info` as [Reporting kernel objects](#reporting-kernel-objects) says | a stale handle, a handle used after its own close, and a value that names no entry `ERX_ESTALE`, in every service call, but at the reserved values a call's row names ([Handles](#handles)); a destroy frees every entry naming the object, in every table, before it answers, so a later close of such a value is `ERX_ESTALE`; a ring or an acknowledgement through an IRQ handle after its own close or its object's destroy reaches what the root has placed at its slot since (FD1); a right the source entry lacks stays absent whatever the mask; destroying a started thread, or a group that still has a thread, `ERX_ENOTSUP`; destroying an object from a task other than its creator's `ERX_ERIGHTS`, since no pass conveys the delete right; a pass from a space other than the caller's own, into its own, or of a space or gate handle `ERX_ENOTSUP`, as is an item naming the type its handle must have; an own-task thread handle is no entry of the table and a creator's thread entry does not pass (`ERX_ENOTSUP`), so no thread passes; a pass stops at its first refused item with that item's error, an item past a full table `ERX_ELIMIT`, and leaves the items before it passed, which the caller undoes (the domain library by its budget's destroy); the topics and fields that section names `ERX_ENOTSUP` or clear | FD1, FD3, FD4, FD5, FD6 |
 | `erx_budget_create`, `_resize`, `_watch`; `erx_object_destroy` of a budget | the domain library: each domain's own and outer budgets and each connection's child budget; a session: each program's budget; the inspector | service, a create from any task and a resize from the root: a budget is a record of its parent and its wall, one number that is both its guarantee and its cap, with `used` and `carved` under `used + carved <= wall`: its user pages are charged to the record and refused past the wall, and its kernel memory is a Fiasco factory carved from its parent's ([Memory and budgets](#memory-and-budgets), [Budgets and groups as records](#budgets-and-groups-as-records)); its destroy deletes the budgets carved from it and everything charged to them | a handle per create; an elastic kind `ERX_ENOTSUP`, and a wall whose cap is not its guarantee `ERX_EINVAL`; a carve, or a resize that grows, past the parent's unspent wall `ERX_ENOMEM`; resize records the one wall, below the pages held plus the guarantees carved `ERX_EINVAL`, and a task's resize `ERX_ENOTSUP`; `used` partial (user pages, not kernel memory), `guarantee`, `cap` and `carved` exact, every other field `unsupported` ([Reporting a budget](#reporting-a-budget)); watch `ERX_ENOTSUP`; a charge past the cap, or past the kernel memory of the budget's factory, `ERX_ENOMEM`; a resize of the kernel-memory part `ERX_ENOTSUP` | FD25 |
 | the time page, `erx_time_set_offset` | ERTS's time, deadlines | service: one pool page, recorded as a memory object of the root budget, holding the scale of the architecture's user-readable counter and the wall offset. The service maps it read-only into every task at the task's creation, at a constant address just above the task area, the thread table and its label page, that no `erx_vm_reserve` hands out; `erx_time_page` returns that address in a task and the page's window address in the root. Reading is local. `erx_time_set_offset(time_page, offset)` is a service call whose plan admits the handle through an entry holding `WRITE`, which only the system domain holds, else `ERX_ERIGHTS`, as on erXos's kernel, and whose body refuses a memory object that is not the time page with `ERX_ETYPE`; it then stores the offset as the page's, refusing one outside `0..time_offset_max` with `ERX_EINVAL` ([design-time.md](design-time.md#on-fiasco)) | correct layout; the boot information's `time_page` names the object and nothing maps from it | FD27 |
-| `erx_entropy_read`, `erx_entropy_add` | ERTS's `crypto` seed, the host link, musl's `getrandom` | service: `liberx/backend/fiasco/entropy.c` over `rng.c`, keyed from the counter, then mixed with `/chosen`'s `rng-seed` and `kaslr-seed` where the device tree carries them (`kernel/core/rng_seed.c`), and on the Raspberry Pi 4 with the board's random generator on the condition of [Entropy sources](design-platforms.md#entropy-sources) ([The Raspberry Pi 4](#the-raspberry-pi-4)); each reply holds 16 bytes and each request 32, so the stubs loop | the banner names what went in, `erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter`, or on the Raspberry Pi 4 `erx: entropy: from the RNG200 (32 bytes) and the counter`, each `/chosen` seed before the RNG200 when both went in (`erx: entropy: from /chosen/kaslr-seed (8 bytes), the RNG200 (32 bytes) and the counter`), or says `erx: entropy: quality: low, from the counter alone` when nothing else went in, followed on the Pi 4 by `, since the RNG200 gave too few words within 100 ms`, `, since the RNG200 could not be read` when its read failed, or `, since the RNG200's words repeated` when a word of its read equals the one before it, as a stuck generator's do (`erx_rng200_repeated`), so that the read counts no bytes. A release image never runs on such a seed, as [design-crypto.md](design-crypto.md) requires: its root counts the bytes that went in from sources other than the counter, the count the banner prints, and with fewer than 32, after the banner's line, writes `erx: entropy: refused: a release does not run without a seed` and ends the machine before it starts any domain (off, or by reset on a trial boot, as [the end path](#the-end-path) ends every end nobody ordered on one); no key, vault or authentication path ever runs on the counter alone; a development build prints the line and goes on, its banner saying `development build: trusted code only`. `entropy_quality` stays unreported; at most 256 bytes a call; a read the generator cannot serve `ERX_ENOTSUP`; `ERX_ENTROPY_CREDIT` `ERX_ENOTSUP`, since no source is trusted | FD26 |
+| `erx_entropy_read`, `erx_entropy_add` | ERTS's `crypto` seed, the host link, musl's `getrandom` | service: `liberx/backend/fiasco/entropy.c` over `rng.c`, keyed from the counter, then mixed with `/chosen`'s `rng-seed` and `kaslr-seed` where the device tree carries them (`kernel/core/rng_seed.c`), and on the Raspberry Pi 4 with the board's random generator on the condition of [Entropy sources](design-platforms.md#entropy-sources) ([The Raspberry Pi 4](#the-raspberry-pi-4)); each reply holds 16 bytes and each request 32, so the stubs loop | the banner names what went in, `erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter`, or on the Raspberry Pi 4 `erx: entropy: from the RNG200 (32 bytes) and the counter`, each `/chosen` seed before the RNG200 when both went in (`erx: entropy: from /chosen/kaslr-seed (8 bytes), the RNG200 (32 bytes) and the counter`), or says `erx: entropy: quality: low, from the counter alone` when nothing else went in, followed on the Pi 4 by `, since the RNG200 gave too few words within 100 ms`, `, since the RNG200 could not be read` when its read failed, or `, since the RNG200's words repeated` when a word of its read equals the one before it, as a stuck generator's do (`erx_rng200_repeated`), so that the read counts no bytes. A release image never runs on such a seed, as [design-crypto.md](design-crypto.md) requires: its root counts the bytes that went in from sources other than the counter, the count the banner prints, and with fewer than 32, after the banner's line, writes `erx: entropy: refused: a release does not run without a seed` and ends the machine before it starts any domain (off, or by reset on a trial boot, as [the end path](#the-end-path) ends every end nobody ordered on one); no key, vault or authentication path ever runs on the counter alone; a development build prints the line and goes on, its banner saying `development build: trusted code only`. `entropy_quality` stays unreported; at most 256 bytes a call; a read the generator cannot serve `ERX_ENOTSUP`; `ERX_ENTROPY_CREDIT` `ERX_ENOTSUP`, since no source is trusted; an add from a task other than the root `ERX_ENOTSUP`, since the root stands for the kernel's `CARVE` on the resource ([Handles](#handles)) | FD26 |
 | `erx_debug_log`, `erx_log_read`, `erx_log_take` | `liberx`, ERTS's crash path, test tasks; the Erlang log readers, of which the log service, `erx_syslog`, alone takes | service: [The console](#the-console) | correct | FD26 |
 | `erx_backend_trace_read`, `erx_trace_read` | `erx_trace_ring:read/3`, for `erx:trace` | local, in the root: [The trace ring](#the-trace-ring), and for `erx_trace_read` the kernel's rings through the root's read-only window ([The kernel's trace rings](#the-kernels-trace-rings)) | the root's parks, wakes, IRQ deliveries and task starts and ends, reported by `liberx trace`, and the kernel's IPC, faults, switches, preemptions, placements, interrupts and objects, reported by `kernel`; a cursor past the head, or `max` of 0 or over 512, `ERX_EINVAL`; an exhausted ring `ERX_ELIMIT`; `erx_trace_read` for a CPU with no ring `ERX_EINVAL`; either call in a task, and `erx_trace_read` in a boot whose root could not map the rings, `ERX_ENOTSUP` | FD26 |
 | `erx_watchdog_pet`, the crash record, `erx_machine_end(res, how)` | M1's criteria | pet: a local atomic store in the root, a task's call `ERX_ENOTSUP`, and hosted `ERX_OK` with no effect. End: the root's alone, a task's call `ERX_ENOTSUP`, as the kernel's `POWER` check leaves it to the system domain ([design-system.md](design-system.md#a-sessions-request)); [The end path](#the-end-path) | `ERX_END_OFF`, `_RESET` and `_PANIC` as erXos's kernel ends them; `ERX_END_TRIAL` `ERX_ENOTSUP`, before anything stops, while the boot value is `unknown`, and otherwise the platform's trial request made by the root and a reset, a kernel hang or a stalled watchdog is caught only on a board whose platform record names a hardware watchdog, from the start of the root's watchdog thread ([The watchdog](#the-watchdog)) | FD26, FD29 |
@@ -1750,9 +1793,10 @@ Fiasco calls that charge a task's quota, `l4_task_map`, every `l4_factory_create
 `l4_task_add_ku_mem`, appear only in `charge.c` (the `fiasco-charge` rule), so the module that turns
 each refusal into `ERX_ENOMEM` and the undo of its call is the only route to one
 ([The construction](#the-construction)). Only `object.c` and the generated dispatch call
-`object.c`'s admission entry, `erx_fiasco_object_admit` (the `admit-callers` rule), and the lookup
-is static in `handles.c` behind the tables `object.c` keeps, so no body reaches an object its plan
-did not admit ([Handles](#handles)).
+`object.c`'s admission entry, `erx_fiasco_object_admit` (the `admit-callers` rule), only a record's
+owner modules include its `_impl.h`, which no body file does (the `impl-includes` rule), and the
+lookup is static in `handles.c` behind the tables `object.c` keeps, so no body reaches an object its
+plan did not admit ([Handles](#handles)).
 Each is a build check that fails on a new site, and each
 has a seeded violation.
 
@@ -3628,10 +3672,14 @@ entry, which raises the object's count of holders; a move is a copy and then a c
 caller's entry. erXos's kernel checks every item before any moves, so a refused pass moves nothing there.
 
 What it leaves out, each refused with `ERX_ENOTSUP`, has no consumer: a pass from a space other than the caller's own, a
-pass into the caller's own space, and a pass of a space or gate handle. A budget or a group handle passes, for the
+pass into the caller's own space, and a pass of a space, gate or thread handle. A budget or a group handle passes, for the
 domain library's install; a task that holds a budget's last handle ends that budget after its own end, not inside it
-([task exit](#task-exit)), so the sweeps above never meet a space whose end is under way. An own-task thread handle is no entry of the table and a thread entry does not pass ([Thread creation](#thread-creation)),
-so the body reads an item only as an entry of the caller's table and never passes a thread. These are the passes through which a handle
+([task exit](#task-exit)), so the sweeps above never meet a space whose end is under way. A thread does not pass: an
+own-task thread value is no entry, so an item holding one fails the lookup with `ERX_ESTALE`, and a thread entry, the
+one a creator holds to the first thread of a space it created ([Thread creation](#thread-creation)), is refused with
+`ERX_ENOTSUP` by the pass's type rule (`object.c`, `object_pass_type`), whose switch names every record type, so a new
+one is a build warning there until it is ruled on. So the effect reads an item only as an entry of the caller's
+table, after admission, and never passes a thread. These are the passes through which a handle
 could reach a task that is not below the object's creator, so leaving them out is what keeps
 [handles flowing down](#erxos-on-fiasco), and with it the safety of deleting an object at any moment; a row that
 passes at a rendezvous would let a handle reach a task outside the creator's tree, and that argument would have to be made
@@ -5106,7 +5154,7 @@ ran the code it claims to:
 | **Console handoff**, `dispatch_test.rb` and the console suite: each line once and in order across the take; a tab and an escape sequence logged after the take arrive escaped | the sink never switched: the service's write counter moves |
 | **Manifest check** | each kept property's seeded violation and each refusal's seeded record ([the table](#the-phase-1-manifest-check)) |
 | **Service decoder**: a fuzz target, and a task sending an unknown number, a wrong count, a bad index, a long payload | the word-count check removed |
-| **Chokepoints**: a Fiasco header outside the backend; `fiasco-charge`; `admit-callers` | the violation itself: an `l4_task_map`, an `l4_factory_create_irq` and an `l4_task_add_ku_mem` in `service.c` each fail the build, and so does a call of `erx_fiasco_object_admit` in `service_task.c` |
+| **Chokepoints**: a Fiasco header outside the backend; `fiasco-charge`; `admit-callers`; `impl-includes` | the violation itself: an `l4_task_map`, an `l4_factory_create_irq` and an `l4_task_add_ku_mem` in `service.c` each fail the build, and so do a call of `erx_fiasco_object_admit` and an include of `budget_impl.h` in `body_budget.c` |
 | **Production image**, `production_image`: device paths and windows against QEMU's tree; boots with the watchdog's numbers and exact argument count; refusals of an unknown `erx.` word and a small machine; the serial console; the TCG smoke boot with no host link | a wrong path, compatible or window; a console driver dropping input or output; a misread `root_memory` or a lost `-append`; a host link record handed without the word: eight more arguments and a root fault |
 | **The manifest's C reader**, `manifest_fuzz.c`: each table read back to its count | a row out of a table's range aborts it |
 | `make check-reproducible`: two builds byte-identical | a time or a build path reaching an output |

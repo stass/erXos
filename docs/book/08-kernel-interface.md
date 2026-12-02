@@ -518,14 +518,18 @@ of object it must name and the rights it needs; the build turns that
 into the call's **admission plan**. The service refuses a root-only
 call from any other task first, then runs the plan before the call's
 code, one lookup per handle, and stops at the first refusal, so a
-refused call changes nothing. The call's code receives the objects the
-plan admitted, each with the rights its holder has, and every
-operation it can apply to an object takes one of those, never a bare
-record number, so it can act only on what it was handed. A new call
+call refused before its code runs changes nothing. (A pass refused at
+a later item keeps the items it already passed.) The call's code
+receives the objects the plan admitted, each with the rights its
+holder has, and every operation it can apply to an object takes one
+of those, never a bare record number, so it can act only on what it
+was handed. The code of the calls lives in files of its own, which
+cannot see the operations that take record numbers. A new call
 cannot reach the service without its plan, since the build refuses a
 request whose handle fields are not all declared, the lookup is
-private to the handle table, and a build check fails on any other
-caller of admission ([design-fiasco.md,
+private to the handle table, and build checks fail on any other
+caller of admission and on a call's file that includes a private
+header ([design-fiasco.md,
 Handles](../design-fiasco.md#handles)). This is designed and not
 built: in the built service each call's code looks its handles up
 itself.

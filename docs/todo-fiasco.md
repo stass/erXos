@@ -1070,7 +1070,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   "Admission"): a `caller root|any` member on every member, checked before admission, in place of the root-only
   checks of eleven bodies; the admission loop in `handles.c` with the lookup static and no
   `erx_backend_handle_find` or `erx_fiasco_object_find`; one admitted type per object type, taken by the
-  effects a body calls; and the `admit-callers` check. Every caller that passes `ERX_CAP_NULL` or 0 as its own
+  effects a body calls, with the bodies moved into `body_*.c` files and every index form into its owner's
+  `_impl.h`; the `admit-callers` and `impl-includes` checks; the own-task thread value carrying
+  `fiasco_own_thread`'s `CONTROL` and `CONFIGURE`; and `erx_entropy_add` made `caller root`, with a case that a
+  test task's add answers `ERX_ENOTSUP`. Every caller that passes `ERX_CAP_NULL` or 0 as its own
   budget, or as `erx_thread_create`'s space, passes `ERX_CAP_SELF` instead, with no shim, and the guards that
   keep `ERX_CAP_NULL` away from a budget argument go (`liberx/system/dom_apply.c`, `apply_object`'s default case
   and `erx_dom_lib_code_object`'s check; `dom_boot_view.c`, `boot_principals`). The plans need the thread

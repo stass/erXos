@@ -104,7 +104,7 @@ The declaration forms are:
 | `termios FIELD` | a part of the termios table, in `termios.txt` ([The tty](design-live.md#the-tty)): `iflag`, `oflag`, `cflag` or `lflag` with indented `flag NAME BIT` and `size NAME MASK FIRST` members, `cc COUNT UNNAMED` with `char NAME INDEX` members, or `speed` with `rate SPEED` members, each rate distinct and 32-bit; the file's header states the forms |
 | `right NAME POSITION DESCRIPTION` | a distinct position 0 through 31 within the kernel's 32-bit `erx_rights_t` word |
 | `type NAME INTEGER` | explicit `rights` and `pass` lists, including an explicit empty pass list |
-| `kind NAME INTEGER TYPE` | a creation kind of an object type: its `default` list, within the type's rights, and for a carved kind `carves KIND`, the kind it is carved from, whose default it does not exceed but by `destroy`; `reserved_space` and `reserved_thread` state what the reserved values `cap_self` and `cap_self_thread` carry, and the Fiasco wire's `fiasco_own_budget` and `fiasco_home_group` what that backend's own-budget and home-group values carry ([The Fiasco request binding](#the-fiasco-request-binding)); no call creates them |
+| `kind NAME INTEGER TYPE` | a creation kind of an object type: its `default` list, within the type's rights, and for a carved kind `carves KIND`, the kind it is carved from, whose default it does not exceed but by `destroy`; `reserved_space` and `reserved_thread` state what the reserved values `cap_self` and `cap_self_thread` carry, and the Fiasco wire's `fiasco_own_budget`, `fiasco_home_group` and `fiasco_own_thread` what that backend's own-budget, home-group and own-thread values carry ([The Fiasco request binding](#the-fiasco-request-binding)); no call creates them |
 | `cap NAME SLOT KIND [optional]` | a well-known root slot and the creation kind its capability is installed as, which fixes its object type and rights; `optional` when the boot may leave the slot null. Slots run from 1 without a gap, and the generator derives the layout `erx_boot_root_extension` from these lines, one `cap` field per slot |
 | `call NAME NUMBER` | the call metadata and members described below |
 | `wire NAME TYPE` | a backend's request numbers: indented `value NAME INTEGER` members for calls only that wire has and `call NAME` members for declared calls, each with four-space `request LAYOUT` and `caller root\|any` and, for a `value`, capability `arg` members ([The Fiasco request binding](#the-fiasco-request-binding)) |
@@ -562,10 +562,11 @@ link. This emitter alone writes alternatives, since the kernel's plan
 holds one type per argument ([Kernel calls and
 bindings](#kernel-calls-and-bindings)). What the backend's admission does
 with a plan, and what its reserved values name, is design-fiasco's
-([Handles](design-fiasco.md#handles)). The wire also declares the two
+([Handles](design-fiasco.md#handles)). The wire also declares the three
 kinds that state the rights of that backend's own reserved values,
-`fiasco_own_budget` and `fiasco_home_group`, beside `fiasco_call`, as
-`abi/kernel.txt` declares `reserved_space` and `reserved_thread`.
+`fiasco_own_budget`, `fiasco_home_group` and `fiasco_own_thread`, beside
+`fiasco_call`, as `abi/kernel.txt` declares `reserved_space` and
+`reserved_thread`.
 
 ### Structural readers
 
