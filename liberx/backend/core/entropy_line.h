@@ -47,7 +47,10 @@ typedef enum erx_board_seed {
 	 * its bytes could not be mixed.
 	 */
 	ERX_BOARD_UNREADABLE,
-	/* Its words came in, but one equals the word before it (erx_rng200_repeated): none went in. */
+	/*
+	 * Its words came in, but one equals the word before it (erx_rng200_repeated), so the
+	 * root mixed none in (erx_fiasco_entropy_init).
+	 */
 	ERX_BOARD_REPEATED
 } erx_board_seed_t;
 

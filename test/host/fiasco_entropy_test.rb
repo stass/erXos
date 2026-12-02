@@ -24,7 +24,7 @@ class FiascoEntropyTest < Minitest::Test
   DRIVER = 'test/fixtures/fiasco_entropy_driver.c'
   ENTROPY = 'liberx/backend/fiasco/entropy.c'
   LINE = 'liberx/backend/core/entropy_line.c'
-  SOURCES = [ENTROPY, LINE, 'liberx/backend/fiasco/end_how.c', *CryptoFixture::SOURCES].freeze
+  SOURCES = [ENTROPY, LINE, 'liberx/backend/fiasco/end_how.c', 'kernel/core/rng200.c', *CryptoFixture::SOURCES].freeze
 
   COUNTER = 'console erx: entropy: quality: low, from the counter alone'
   TIMED_OUT = "#{COUNTER}, since the RNG200 gave too few words within 100 ms".freeze
@@ -74,6 +74,8 @@ class FiascoEntropyTest < Minitest::Test
 
   # name => [source, original, replacement]; each must change an answer of BOOTS or WANTED.
   MUTANTS = {
+    'the stuck-output check skipped' =>
+      [ENTROPY, "\tif (board == ERX_BOARD_READ && erx_rng200_repeated(&seeds->board_read))\n\t\tboard = ERX_BOARD_REPEATED;\n\telse ", "\t"],
     'the refusal skipped' => [ENTROPY, "\t\terx_fiasco_end(rule == ERX_ENTROPY_REFUSED_RESET ? ERX_FIASCO_END_REFUSED : ERX_FIASCO_END_UNSEEDED, NULL);\n", ''],
     'a rule nobody set goes on' => [ENTROPY, 'rule != ERX_ENTROPY_GOES_ON &&', 'rule == ERX_ENTROPY_REFUSED_OFF &&'],
     'a trial ends off' => [ENTROPY, 'ERX_ENTROPY_REFUSED_RESET ? ERX_FIASCO_END_REFUSED', 'ERX_ENTROPY_REFUSED_RESET ? ERX_FIASCO_END_UNSEEDED'],

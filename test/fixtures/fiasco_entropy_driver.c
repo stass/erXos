@@ -14,7 +14,8 @@
  *                    committed boot, its trial boot or a boot of unknown value, or none,
  *                    a rule nobody set: development, release, trial, unknown or none
  *   init R K BOARD   seeds the generator from /chosen seeds of R and K bytes and what the
- *                    board gave: none, read, timed_out, unreadable or repeated
+ *                    board gave: none, read, timed_out or unreadable, or repeated, a
+ *                    read whose eight words are one stuck generator's
  *   init null        seeds it as a test root does, from no seeds at all
  *
  * A console line answers as "console TEXT", the machine's end as "end off" or "end reset",
@@ -105,9 +106,11 @@ main(void)
 			puts("goes on");
 		} else if (sscanf(request, "init %llu %llu %15s", &rng, &kaslr, word) == 3 &&
 		    (board = board_of(word)) >= 0 && chosen_set(&driver_seeds.chosen, rng, kaslr)) {
-			driver_seeds.board = (erx_board_seed_t)board;
+			/* The board's words: distinct as a working generator's, or all one word. */
+			driver_seeds.board = board == ERX_BOARD_REPEATED ? ERX_BOARD_READ : (erx_board_seed_t)board;
 			driver_seeds.board_read.words = ERX_RNG200_WORDS;
-			memset(driver_seeds.board_read.data, 0x5a, sizeof(driver_seeds.board_read.data));
+			for (uint32_t at = 0; at < ERX_RNG200_WORDS; at++)
+				driver_seeds.board_read.data[at] = board == ERX_BOARD_REPEATED ? 0x5a5a5a5au : 0x5a5a5a5au + at;
 			erx_fiasco_entropy_init(&driver_seeds, rule);
 			puts("goes on");
 		} else {

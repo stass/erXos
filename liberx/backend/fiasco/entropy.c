@@ -33,7 +33,9 @@ erx_fiasco_entropy_init(const erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule
 	erx_board_seed_t board = seeds == NULL ? ERX_BOARD_NONE : seeds->board;
 	char line[ERX_ENTROPY_LINE_MAX];
 
-	if (board == ERX_BOARD_READ &&
+	if (board == ERX_BOARD_READ && erx_rng200_repeated(&seeds->board_read))
+		board = ERX_BOARD_REPEATED;
+	else if (board == ERX_BOARD_READ &&
 	    !erx_rng_seed_add(&generator, seeds->board_read.data, sizeof(seeds->board_read.data)))
 		board = ERX_BOARD_UNREADABLE;
 	erx_fiasco_console_write(line, erx_entropy_line(line, &seeded, board));

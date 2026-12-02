@@ -833,7 +833,9 @@ or disk is up. QEMU passes 32 bytes in the device tree's
 `/chosen/rng-seed`. The Pi 4's firmware may pass seeds there too; when
 they hold fewer than 32 bytes together, the root task also reads 32
 bytes from the board's RNG200 hardware generator
-([design-platforms.md, Entropy sources](../design-platforms.md#entropy-sources)).
+([design-platforms.md, Entropy sources](../design-platforms.md#entropy-sources)),
+and counts nothing from a read in which a word repeats the one before
+it, as a stuck generator's do.
 Either way the root task seeds its generator in step 5 of section
 24.2.2, prints a line naming each source that went in, and erases its
 copy of the seeds once its threads run.
