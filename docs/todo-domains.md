@@ -768,6 +768,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   tree services of every server but is asked only about the system domain's, by name, so a configured domain's tree
   service named `log` or `inspect` makes the system's message service of that name minted as a tree grant, which
   fails and leaves the grantee without the facet; build it from `{system, Name, Interface}` rows, with a test.
+* [Low] connection agent, `await_facets/0` (`erlang/apps/erx/src/erx_connections.erl`): it takes `noproc` for a
+  runtime that is no node and answers at once, so in a domain whose boot page names a domain pid a missing agent
+  would let `kernel` start applications without their facets; the agent is registered in `start/2` and linked to
+  `net_kernel`, so nothing reaches that today. Decide "no node" from `erx_dist`'s boot record instead, with a test.
+* [Low] domain pid, repeated reports (`erlang/apps/erx_domain/src/erx_domain_pid.erl`, `from_domain/2`): every
+  further `{erx_agent, _}` is logged at notice with no bound, and one after a refused first report is logged as a
+  second report; log the first refusal and count the rest, as the service does for mint refusals.
+* [Low] mint core, app trees (`erlang/apps/erx_domain/src/erx_domain_mints.erl`, `drop_own_tree/3`): a commander
+  whose grant of a tree was installed before its own ready report made it that tree's provider keeps the facet in
+  its registry once the core forgets the record, since `cancel/1` of an installed grant sends nothing; reachable
+  only with two providers of a name standing at once, which the domain service never makes.
 * [Low] protocol apps, one clock seam (`erlang/apps/erx_net/src/erx_net_clock.erl`; the process edges of
   `erx_bt`, `erx_uart`'s `erx_line`, `erx_blk_virtio`, USB, Wi-Fi and `erx_ntpd`): each protocol process keeps one wake-up timer at its core's
   `next_deadline/1` (docs/design.md, "Deadlines in state"), and only `erx_net` has a clock module, with the
