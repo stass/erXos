@@ -1,0 +1,3 @@
+app svcnone
+  applications erx_svcecho
+  license "BSD-2-Clause"

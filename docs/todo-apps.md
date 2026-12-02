@@ -24,13 +24,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   name, a mint the session owns; `erx_domain:start_row/2` and `start_app/2`, the keepers' entries, alone marking a
   row's session), the derived grants of each provided tree to
   every session whose template holds `start` but its provider, with that grant's rights, installed under `{svc, Name}` with the
-  `svc` interface's number, and `/svc/NAME` listing and resolving them are built and host-tested; what
+  `svc` interface's number, and `/svc/NAME` listing and resolving them are built and host-tested, and the kiosk suite's svc
+  cell boots a package that serves its tree, which root reads and commands, beside one that does not; what
   remains: the manifest check counting the connections of those grants
   ([design-app-trees.md](design-app-trees.md#what-the-grants-count)), which has no sum to join yet: the check
   counts no principal's connections (clause 2's item below), so the two land together; the mint core's fuzz
-  target driving session reports with app trees (`tools/fuzz/erx_domain_mints.rb` drives configured rows only); a QEMU case of an image package declaring
-  `serves svc` whose session provides `svc` and a reader that cats `/svc/NAME/status` and writes `ctl`, and one
-  that does not declare it, refused; an empty `/svc` in the
+  target driving session reports with app trees (`tools/fuzz/erx_domain_mints.rb` drives configured rows only); an empty `/svc` in the
   release slice; `service NAME status` showing the app's words;
   and ntpd serving `/svc/ntpd/status` and `ntpctl -s` reading it, where it says plainly that the file is not
   served yet. The tests are the

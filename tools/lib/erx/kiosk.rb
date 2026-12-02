@@ -83,6 +83,19 @@ module Erx
   # creating the program's image space with ERX_SPACE_JIT
   # (otp/erts/emulator/sys/erxos/erx_program_drv.c, ERX_PROGRAM_IMAGE_CREATE), after
   # which the probe under flavorjit is given its JIT object and ends {exited,1}.
+  #
+  # The svc cell (docs/design-app-trees.md, Verification, "A package's declaration
+  # reaches its session") boots two fixture packages of one Erlang application
+  # (test/fixtures/app_svc), both enabled: svcecho, whose declaration says `serves svc`,
+  # and svcnone, whose declaration does not. svcecho's session sets its tree's status and
+  # takes its ctl (erx_svc); svcnone's runs no tree, and its first call says so. Each
+  # logs one line, and once both have, root's session, which holds `start` and so
+  # commands every app, types SVC_COMMANDS: it reads /svc/svcecho/status, writes a
+  # command to its ctl, which the app answers and records, reads the status again and
+  # lists /svc, which names svcecho and not svcnone. Seeded, by hand in the tree, a
+  # rebuilt image that must fail the cell (Run#svc boots it alone): the domain service's
+  # tree/3 answering none for a row's session, after which no session provides a tree
+  # and /svc/svcecho does not resolve.
   module Kiosk
     NAME = 'dashboard'
     SERVED = /erx_storage_system: serving the system tree/n
@@ -195,6 +208,24 @@ module Erx
     RUNTIME_REFUSED = '{exited,0}'
     # How long the harness waits after the command shell for both sessions' lines.
     RUNTIME_SECONDS = 120
+    SVC = '-svc'
+    # The svc cell's fixture, one Erlang application, erx_svcecho, under two declarations,
+    # each package's name at RUNTIME_PACKAGE as the runtime cell's are.
+    SVC_FIXTURE = 'test/fixtures/app_svc'
+    # A fixture package of the svc cell: its name, its declaration in SVC_FIXTURE and
+    # whether its session serves its tree, which its line (SVC_LINE) says.
+    SvcApp = Data.define(:name, :declaration, :serves)
+    SVC_APPS = [SvcApp.new(name: 'svcecho', declaration: 'serves.txt', serves: true),
+                SvcApp.new(name: 'svcnone', declaration: 'none.txt', serves: false)].freeze
+    SVC_LINE = /erx_svcecho: ([^ \r\n]+) (serving|not_serving)\r?\n/n
+    # What root's session types once both lines are in: the status before and after a
+    # command, the listing of /svc, and a last line the typed echo of the command does not
+    # match (SVC_ENDS).
+    SVC_COMMANDS = "cat /svc/svcecho/status; echo hello > /svc/svcecho/ctl; cat /svc/svcecho/status; ls /svc; echo 'svc end'\r"
+    SVC_ENDS = /^svc end\r*\n/n
+    # The answer: the status as the app set it, then with the command it recorded.
+    SVC_SHOWN = /state\tready\r*\n(?:[^\r\n]*\r*\n)*?state\tready\r*\nlast\thello\r*\n/n
+    SVC_COMMANDED = /erx_svcecho: svcecho ctl hello\r?\n/n
     module_function
 
     # Plants the leak in the dashboard copy at app (ImageApps.packed's seed); raises when
@@ -210,18 +241,57 @@ module Erx
       File.write(path, source.sub(LEAK_ANCHOR, LEAK_LINE + LEAK_ANCHOR))
     end
 
-    # The runtime cell's app directory of app (RuntimeApp) under work: RUNTIME_FIXTURE's lib/
-    # copied, so the packer's ebin/ never lands in the source tree, its declaration as
-    # app.txt, and its name at RUNTIME_PACKAGE.
-    def runtime_app(app, work:, root:)
+    # A fixture package's app directory under work, for app (a RuntimeApp or an SvcApp) of
+    # fixture: the fixture's lib/ copied, so the packer's ebin/ never lands in the source
+    # tree, the app's declaration as app.txt, and its name at RUNTIME_PACKAGE.
+    def fixture_app(app, fixture:, work:, root:)
       directory = FileUtils.mkdir_p(File.join(work, app.name)).first
-      fixture = File.join(root, RUNTIME_FIXTURE)
+      fixture = File.join(root, fixture)
       FileUtils.cp_r(File.join(fixture, 'lib'), directory)
       FileUtils.cp(File.join(fixture, app.declaration), File.join(directory, AppPack::DECLARATION))
       package = File.join(directory, RUNTIME_PACKAGE)
       FileUtils.mkdir_p(File.dirname(package))
       File.write(package, "#{app.name}\n")
       directory
+    end
+
+    # The svc cell's points from the command shell on, over the serial log at serial: at the
+    # shell, one SVC_LINE for each of SVC_APPS saying whether it serves, then SVC_COMMANDS
+    # typed; at SVC_ENDS, the answer after the command's last echo (check_svc_answer).
+    def svc_points(shell, serial:)
+      [shell.merge(verify: ->(_text) { check_svc_lines(serial: serial) }, type: SVC_COMMANDS).freeze,
+       { name: 'svc-answer', pattern: SVC_ENDS, seconds: APP_STATUS_SECONDS,
+         verify: ->(_line) { check_svc_answer(serial: serial) } }.freeze]
+    end
+
+    # Each of SVC_APPS logged its line within RUNTIME_SECONDS of the shell, serving exactly
+    # when its declaration says `serves svc`.
+    def check_svc_lines(serial:)
+      log = DisplayDomain.await_log(serial, wait_seconds: RUNTIME_SECONDS) { |text| text.scan(SVC_LINE).size >= SVC_APPS.size }
+      lines = log.scan(SVC_LINE).to_h
+      SVC_APPS.each do |app|
+        said = lines[app.name]
+        raise Error, "#{app.name}'s session logged no erx_svcecho line; see #{serial}" unless said
+        raise Error, "#{app.name}'s session logged #{said}, not #{app.serves ? 'serving' : 'not_serving'}; see #{serial}" unless
+          (said == 'serving') == app.serves
+      end
+    end
+
+    # The answer to SVC_COMMANDS in the serial log at serial, the text after the command's
+    # last echo: the status before and after the command (SVC_SHOWN), a listing of /svc
+    # that names svcecho and not svcnone, and the app's record of the command. The listing
+    # is looked for without the app's own line (SVC_COMMANDED), which names it too.
+    def check_svc_answer(serial:)
+      log = File.binread(serial).b
+      typed = SVC_COMMANDS.chomp("\r")
+      echoed = log.rindex(typed) or raise Error, "root's shell did not echo the svc commands; see #{serial}"
+      answer = log[(echoed + typed.bytesize)..]
+      listing = answer.gsub(SVC_COMMANDED, '')
+      raise Error, "/svc/svcecho/status does not show the status and the command the app recorded; see #{serial}" unless
+        answer.match?(SVC_SHOWN)
+      raise Error, "ls /svc does not list svcecho; see #{serial}" unless listing.include?('svcecho')
+      raise Error, "ls /svc lists svcnone, whose package does not declare serves svc; see #{serial}" if listing.include?('svcnone')
+      raise Error, "svcecho did not record the command hello; see #{serial}" unless log.match?(SVC_COMMANDED)
     end
 
     # The runtime cell's check, on the first whole erx_flavor lines in the serial log at
@@ -441,10 +511,10 @@ module Erx
 
       # Packs the package once (ImageApps.packed_kiosk), then an image of it and one of its
       # altered copy, and boots each at one CPU, the altered cell whatever the first found,
-      # then the quotes cell, the front cell and the runtime cell, whose packages are packed
+      # then the quotes cell, the front cell, the runtime cell and the svc cell, whose packages are packed
       # over the kiosk's SDK. Returns { "hvf-1cpu" => 'passed', "hvf-1cpu-altered" =>
       # 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-front" => 'passed',
-      # "hvf-1cpu-runtime" => 'passed' }, a cell that failed 'failed' with its reason in
+      # "hvf-1cpu-runtime" => 'passed', "hvf-1cpu-svc" => 'passed' }, a cell that failed 'failed' with its reason in
       # notes. trusted false seeds the quotes cell: its store trusts another root; front
       # false seeds the front cell: root's display grant has no front.
       def call(jobs: 4, build: true, trusted: true, front: true)
@@ -458,10 +528,11 @@ module Erx
         draw.call(WARM_MINUTE)
         shown = { 'hvf-1cpu' => package, "hvf-1cpu#{ALTERED}" => Kiosk.altered(package, directory: altered_directory) }
                 .to_h { |cell, packed| [cell, status(cell) { shown_boot(cell, packed, fiasco, work, draw: draw) }] }
-        quotes, fronted, runtime = [QUOTES, FRONT, RUNTIME].map { |suffix| "hvf-1cpu#{suffix}" }
+        quotes, fronted, runtime, svc = [QUOTES, FRONT, RUNTIME, SVC].map { |suffix| "hvf-1cpu#{suffix}" }
         shown.merge(quotes => status(quotes) { quotes_boot(quotes, package, fiasco, work, trusted: trusted) },
                     fronted => status(fronted) { front_boot(fronted, package, fiasco, work, draw: draw, front: front) },
-                    runtime => status(runtime) { runtime_boot(runtime, fiasco, work, sdk: kiosk.sdk) })
+                    runtime => status(runtime) { runtime_boot(runtime, fiasco, work, sdk: kiosk.sdk) },
+                    svc => status(svc) { svc_boot(svc, fiasco, work, sdk: kiosk.sdk) })
       end
 
       # The runtime cell alone, in a work directory of its own over an SDK it exports there,
@@ -475,6 +546,19 @@ module Erx
                                                                                        compiler: @compiler, linker: @linker)
         cell = "hvf-1cpu#{RUNTIME}"
         { cell => status(cell) { runtime_boot(cell, fiasco, work, sdk: sdk) } }
+      end
+
+      # The svc cell alone, in a work directory of its own over an SDK it exports there, as
+      # { "hvf-1cpu-svc" => 'passed' } or 'failed' with its reason in notes: the boot a
+      # seeded tree takes (the module's comment) without the kiosk's other cells.
+      def svc(jobs: 4, build: true)
+        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
+        fiasco.build(jobs: jobs) if build
+        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-svc'))
+        sdk = ImageApps.exported_sdk(FileUtils.mkdir_p(File.join(work, 'sdk')).first, root: @root, runner: @runner,
+                                                                                       compiler: @compiler, linker: @linker)
+        cell = "hvf-1cpu#{SVC}"
+        { cell => status(cell) { svc_boot(cell, fiasco, work, sdk: sdk) } }
       end
 
       # The soak on QEMU (docs/design-platforms.md, "On QEMU"): the quotes cell's image with
@@ -563,13 +647,13 @@ module Erx
       end
 
       # The runtime cell's boot: RUNTIME_APPS each made into an app directory
-      # (Kiosk.runtime_app) and packed over sdk, sealed by the published package key as
+      # (Kiosk.fixture_app) and packed over sdk, sealed by the published package key as
       # ImageApps.packed seals the kiosk, both enabled, on a test image whose domain release
       # adds RUNTIME_PROBE (added_program), and both sessions' lines checked from the shell
       # on (Kiosk.check_runtime).
       def runtime_boot(cell, fiasco, work, sdk:)
         directory = FileUtils.mkdir_p(File.join(work, "#{cell}-apps")).first
-        apps = RUNTIME_APPS.map { |app| Kiosk.runtime_app(app, work: directory, root: @root) }
+        apps = RUNTIME_APPS.map { |app| Kiosk.fixture_app(app, fixture: RUNTIME_FIXTURE, work: directory, root: @root) }
         packages = ImageApps.gather(apps, into: FileUtils.mkdir_p(File.join(directory, 'packages')).first, sdk: sdk,
                                           signer: PackageKey.published, runner: @runner, root: @root, compiler: @compiler)
         kind = ProductionImage::MediumKind.test(test_programs: added_program(fiasco, directory, name: RUNTIME_PROBE,
@@ -577,6 +661,17 @@ module Erx
         boot(cell, packages, fiasco, work, kind: kind) do |shell, serial, _socket, _directory|
           Kiosk.at_shell(shell) { Kiosk.check_runtime(serial: serial) }
         end
+      end
+
+      # The svc cell's boot: SVC_APPS each made into an app directory (Kiosk.fixture_app)
+      # and packed over sdk as the runtime cell's are, both enabled, on the development
+      # medium, and the tree read and commanded from root's session (Kiosk.svc_points).
+      def svc_boot(cell, fiasco, work, sdk:)
+        directory = FileUtils.mkdir_p(File.join(work, "#{cell}-apps")).first
+        apps = SVC_APPS.map { |app| Kiosk.fixture_app(app, fixture: SVC_FIXTURE, work: directory, root: @root) }
+        packages = ImageApps.gather(apps, into: FileUtils.mkdir_p(File.join(directory, 'packages')).first, sdk: sdk,
+                                          signer: PackageKey.published, runner: @runner, root: @root, compiler: @compiler)
+        boot(cell, packages, fiasco, work) { |shell, serial, _socket, _directory| Kiosk.svc_points(shell, serial: serial) }
       end
 
       # The quotes cell's boot against the fixture answering answers, its root in the
