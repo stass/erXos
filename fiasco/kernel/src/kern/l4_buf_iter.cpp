@@ -1,3 +1,6 @@
+// Modified by erXos: a test kernel's seed (ERX_TEST_SND_ITEM_BOUND,
+// tools/lib/erx/native_syscall_fuzz.rb) removes L4_snd_item_iter::next's
+// bound, which no other kernel builds (docs/design-fiasco.md, "Test kernels' seeds").
 INTERFACE:
 
 #include <types.h>
@@ -115,11 +118,15 @@ IMPLEMENT inline
 bool
 L4_snd_item_iter::next()
 {
+#ifndef ERX_TEST_SND_ITEM_BOUND
+  // The test kernel of the fuzz campaign's seeded run lacks this bound
+  // (Thread::transfer_msg_items prints the seed's line).
   if (_buf >= _max) [[unlikely]]
     {
       c.b = L4_snd_item(0);
       return false;
     }
+#endif
 
   c.b = L4_snd_item(_buf[0]);
   c.d = 0;

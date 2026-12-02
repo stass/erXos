@@ -39,6 +39,12 @@ module Erx
     ROUNDS_MAX = 1_000_000
     COUNT_MAX = (1 << 64) - 1
     OPS_MAX = 64
+    # The seeded kernel's define (docs/design-fiasco.md, "Verification", the fuzz campaign's
+    # row): the bound removed from L4_snd_item_iter::next (fiasco/kernel/src/kern/l4_buf_iter.cpp);
+    # the first void item it lets the kernel write past a receiver's message registers prints
+    # KERNEL_SEED_PASSED (Thread::transfer_msg_items, thread-ipc.cpp).
+    KERNEL_SEED = 'ERX_TEST_SND_ITEM_BOUND'
+    KERNEL_SEED_PASSED = 'erx: test seed: the send item bound passed'
 
     # One fuzz task: its number from 1 through the run, how it ended (:fault, :exit, :stop
     # or :refused, when it never started, or :running, when no line says it ended), and
@@ -462,13 +468,16 @@ module Erx
     end
 
     class Run
-      # source is the tree the C comes from, which a test may seed with a fault. A Run
-      # builds its kernel and boot image at its first boot and boots that image every time
-      # after, so a minimizer's replays differ only in their command lines.
+      # source is the tree the C comes from, which a test may seed with a fault; seeded
+      # boots the kernel built with KERNEL_SEED, in directories of its own. A Run builds
+      # its kernel and boot image at its first boot and boots that image every time after,
+      # so a minimizer's replays differ only in their command lines.
       def initialize(root:, source: root, runner: Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs')),
-                     compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''), platform: Platform.development(root))
+                     compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''), platform: Platform.development(root),
+                     seeded: false)
         @root = File.expand_path(root)
         @source = File.expand_path(source)
+        @seeded = seeded
         @platform = platform
         @runner = runner
         @compiler = compiler
@@ -478,8 +487,8 @@ module Erx
 
       # Runs the campaign for a budget of seconds under accel on cpus CPUs, with threads
       # fuzz threads in each task, from seed or a random one, on the release test kernel
-      # built from the tree, and returns its Outcome. Each finding's record is written
-      # into the directory findings, if given.
+      # built from the tree (seeded when asked), and returns its Outcome. Each finding's
+      # record is written into the directory findings, if given.
       def call(accel:, seconds:, cpus: 1, threads: 4, seed: Random.new_seed & NativeSyscallFuzz::COUNT_MAX, jobs: 4, build: true,
                findings: nil)
         rounds = NativeSyscallFuzz.rounds_for(@source, seconds: seconds)
@@ -511,10 +520,10 @@ module Erx
         image = @image ||= begin
           fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
           fiasco.build(jobs: jobs) if build
-          image(fiasco, fiasco.build_test_kernel(name: 'syscall-fuzz', defines: [], kind: BuildKind::RELEASE, jobs: jobs))
+          image(fiasco, kernel(fiasco, jobs))
         end
         cell = "#{accel}-#{cpus}cpu"
-        directory = File.join(@build, "qemu-#{cell}")
+        directory = File.join(@build, "qemu-#{cell}#{suffix}")
         ended = boot(image: image, accel: accel, cpus: cpus, command_line: command_line, rounds: rounds, directory: directory)
         serial = Qemu.serial_log(directory)
         outcome = NativeSyscallFuzz.judge(File.binread(serial), rounds: rounds, threads: threads, names: NativeSyscallFuzz.surfaces(@source),
@@ -530,6 +539,14 @@ module Erx
         outcome.records.each_with_index do |record, index|
           File.write(File.join(directory, format('finding-%016x-%s-%s-%d.txt', record.seed, outcome.cell, stamp, index + 1)), record.text)
         end
+      end
+
+      # The seeded run's part of the kernel's and the cell's directory names.
+      def suffix = @seeded ? '-seeded' : ''
+
+      def kernel(fiasco, jobs)
+        defines = @seeded ? ["-D#{KERNEL_SEED}"] : []
+        fiasco.build_test_kernel(name: "syscall-fuzz#{suffix}", defines: defines, kind: BuildKind::RELEASE, jobs: jobs)
       end
 
       # Boots the image; nil when the run reached its done line, else how it ended.

@@ -173,9 +173,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   neighbour still answer and no outside memory changed; its seeded failure is the bound removed from
   `L4_snd_item_iter::next` ([design-fiasco.md](design-fiasco.md#verification)). Its generator,
   `test/guest/syscall_fuzz/gen.c`, its guest on the release kernel with many threads, the outside-memory
-  check, and finding records with their replay and minimizer (`tools/lib/erx/native_syscall_fuzz.rb`) are
-  built; the seeded kernel, a committed corpus of findings that every run replays first, and the gate
-  wiring are not.
+  check, finding records with their replay and minimizer (`tools/lib/erx/native_syscall_fuzz.rb`), and the
+  seeded kernel (`ERX_TEST_SND_ITEM_BOUND`) with its case in `native_seeds_test.rb` are built; the campaign
+  reaches the seed but does not find it until the oracle sees zeros written over zeros in the receiving
+  root thread's UTCB. A committed corpus of findings that every run replays first, and the gate wiring,
+  are not built.
 * [Medium] 0.2 on Fiasco, the system-call fuzz campaign and the assembler: the campaign's baselines, coverage
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for

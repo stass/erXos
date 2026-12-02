@@ -47,6 +47,10 @@ class NativeSeedsTest < Minitest::Test
           "\t\tatomic_store_explicit((_Atomic uint32_t *)(uintptr_t)record->clear_word, 0, memory_order_release);\n" \
           "\t\t(void)erx_umtx_wake(record->clear_word, 1);\n" \
           "\t}\n"
+  # The seeded fuzz campaign's budget. A gate send that writes past the root's message
+  # registers is about one in 2,000 (an even word count of 62, a zero last register, two or
+  # more items), and the campaign makes some 800 gate sends a second.
+  FUZZ_SECONDS = 120
   Seed = Data.define(:file, :from, :to, :suite, :cpus, :expected)
   SEEDS = {
     # The quantum case's seed (docs/design-bench.md, "Verification"): a thread takes no slice
@@ -144,6 +148,18 @@ class NativeSeedsTest < Minitest::Test
     serial = File.binread(Erx::NativeConsoleRing::Run.new(root: ROOT).call(build: true))
     assert_equal({ trap_dumps: 0, stops: 1 },
                  { trap_dumps: serial.scan('EXCEPTION:').size, stops: serial.scan('erx: kernel stop: kernel trap').size })
+  end
+
+  # A seed of the kernel's own (docs/design-fiasco.md, "Verification", the fuzz campaign's
+  # row): a release test kernel with the bound removed from L4_snd_item_iter::next. The
+  # campaign must reach the defect, which the kernel's line at its first write past a
+  # receiver's message registers shows, so the case cannot pass without it, and must then
+  # report a finding of the kernel's and no failure of its own.
+  def test_the_fuzz_campaign_finds_the_send_item_bound_removed
+    outcome = Erx::NativeSyscallFuzz::Run.new(root: ROOT, seeded: true).call(accel: 'hvf', seconds: FUZZ_SECONDS, build: true)
+    assert_includes File.binread(outcome.serial), Erx::NativeSyscallFuzz::KERNEL_SEED_PASSED, 'no send passed the removed bound'
+    assert_empty outcome.failures, 'the campaign failed on its own'
+    refute_empty outcome.findings, "the campaign reported no finding of the kernel's: #{outcome.lines.join('; ')}"
   end
 
   # Each native bench guest's seeded build (Erx::NativeBench::GUESTS), booted as the

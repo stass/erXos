@@ -200,6 +200,22 @@ class FiascoTest < Minitest::Test
     assert_includes names, 'fiasco-users-raspi4b-config'
   end
 
+  # No test kernel's seed (an ERX_TEST_* define) is in the development or the release
+  # kernel: a define reaches the kernel's compiles only through its build directory's
+  # Makeconf.local or the make command, and the build's environment holds none of the
+  # caller's. A test kernel's define is the control that the check looks where defines go.
+  def test_no_seed_reaches_the_development_or_release_kernel
+    @fiasco.build_release_kernel(jobs: 2)
+    seeded = File.dirname(@fiasco.build_test_kernel(name: 'seeded', defines: ['-DERX_TEST_SEED'], kind: Erx::BuildKind::RELEASE, jobs: 2))
+    kernels = { 'kernel' => Erx::BuildKind::DEVELOPMENT, 'kernel-release' => Erx::BuildKind::RELEASE }.to_h do |name, kind|
+      directory = Erx::Fiasco.kernel_directory(root: @directory, kind: kind)
+      command = @runner.commands.find { |entry| entry.fetch(:options).fetch(:name) == "fiasco-#{name}-build" }
+      [name, File.read(File.join(directory, 'Makeconf.local')) + command.fetch(:argv).join(' ')]
+    end
+    kernels.each { |name, settings| refute_includes settings, 'ERX_TEST_', "the #{name} build takes a test kernel's define" }
+    assert_includes File.read(File.join(seeded, 'Makeconf.local')), "CPPFLAGS += -DERX_TEST_SEED\n"
+  end
+
   # A release kernel stays only beside its pass record: an earlier record goes
   # before the build, and a kernel whose audit fails is removed with it.
   def test_a_refused_release_kernel_is_removed_with_any_pass_record

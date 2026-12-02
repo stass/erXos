@@ -4,6 +4,9 @@
 // and a test kernel's seeded warning at the marked one (ERX_TEST_KERNEL_WARN,
 // tools/lib/erx/native_console_ring.rb); no other kernel builds it. Sigma0's
 // exception enters the machine stop without printing (docs/design-debugger.md).
+// Modified by erXos: a test kernel's seed (ERX_TEST_SND_ITEM_BOUND,
+// tools/lib/erx/native_syscall_fuzz.rb) prints a line at the first void item
+// written past the receiver's message registers; no other kernel builds it.
 INTERFACE:
 
 #include "l4_buf_iter.h"
@@ -108,6 +111,9 @@ IMPLEMENTATION:
 //-
 
 #include <cstdlib>		// panic()
+#ifdef ERX_TEST_SND_ITEM_BOUND
+#include <cstdio>
+#endif
 
 #include "l4_types.h"
 #include "l4_msg_item.h"
@@ -1228,6 +1234,17 @@ Thread::transfer_msg_items(L4_msg_tag const &tag, Thread* snd, Utcb *snd_utcb,
         { // XXX: not sure if void fpages are needed
           // skip send item and current rcv_buffer
           --items;
+#ifdef ERX_TEST_SND_ITEM_BOUND
+          // The test kernel of tools/lib/erx/native_syscall_fuzz.rb's seeded
+          // run only, whose L4_snd_item_iter::next lacks its bound: the first
+          // write past the receiver's message registers prints a line, so a
+          // run that never reached the defect is told apart from one that
+          // reached it and found nothing.
+          static bool passed;
+          if (rcv_word >= rcv_utcb->values + Utcb::Max_words
+              && !__atomic_exchange_n(&passed, true, __ATOMIC_RELAXED))
+            printf("erx: test seed: the send item bound passed\n");
+#endif
           *rcv_word = 0;
           rcv_word += 2;
           continue;
