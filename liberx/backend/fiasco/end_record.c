@@ -22,12 +22,20 @@ static _Atomic uint32_t end_form = ERX_CRASH_FORM_BRIEF;
 static const void *_Atomic end_rings;
 static _Atomic uint32_t end_ring_count;
 static atomic_bool end_trace_none = true;
+static _Atomic uint32_t end_boot_value = ERX_BOOT_VALUE_UNKNOWN;
 
 void
-erx_fiasco_end_boot(bool development)
+erx_fiasco_end_boot(bool development, uint32_t boot_value)
 {
+	atomic_store_explicit(&end_boot_value, boot_value, memory_order_release);
 	atomic_store_explicit(&end_form, development ? ERX_CRASH_FORM_FULL : ERX_CRASH_FORM_BRIEF,
 	    memory_order_release);
+}
+
+uint32_t
+erx_fiasco_end_boot_value(void)
+{
+	return (atomic_load_explicit(&end_boot_value, memory_order_acquire));
 }
 
 void

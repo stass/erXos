@@ -9,7 +9,8 @@
  * thread that owns the debug log (erx_fiasco_log_owned) first writes the records that
  * wait for a reader to the console, so none is lost; on any other thread a write to the
  * ring may be under way, so the ring is skipped, and the watchdog's end writes only its
- * frame. Every end names its cause, which alone decides how it ends (end_how.c): it
+ * frame. Every end names its cause, which with the handoff's boot value decides how it
+ * ends (end_how.c): it
  * writes its last line, erx: end off or erx: end reset, and only a requested power-off
  * and, on a boot that is not a trial, a release's refusal of a short seed turn the
  * machine off. machine_end is static, so nothing ends the machine without a
@@ -72,7 +73,7 @@ machine_end(erx_fiasco_end_cause_t cause)
 {
 	static const char off[] = "erx: end off\n";
 	static const char reset[] = "erx: end reset\n";
-	const bool reboot = erx_fiasco_end_how(cause, erx_fiasco_service_boot_value()) == ERX_END_RESET;
+	const bool reboot = erx_fiasco_end_how(cause, erx_fiasco_end_boot_value()) == ERX_END_RESET;
 
 	if (reboot)
 		erx_fiasco_console_write(reset, sizeof(reset) - 1);

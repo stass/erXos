@@ -23,7 +23,9 @@
  * The boot image's kind, from its handoff, as a root reads it (erx_fiasco_root_handoff);
  * until it is told, every record is brief, so a root that reads no handoff writes brief.
  */
-void		erx_fiasco_end_boot(bool development);
+void		erx_fiasco_end_boot(bool development, uint32_t boot_value);
+/* The boot value erx_fiasco_end_boot recorded, ERX_BOOT_VALUE_UNKNOWN before it: how the end path ends. */
+uint32_t	erx_fiasco_end_boot_value(void);
 /*
  * Whether the kernel's rings record in this boot (erx_fiasco_trace_boot). Until it is
  * told, every record sets trace_none: a root that has not decided cannot say they recorded.

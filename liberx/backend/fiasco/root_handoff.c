@@ -40,11 +40,12 @@ erx_fiasco_root_handoff(erx_boot_handoff_view_t *handoff)
 	/*
 	 * Every root that reads its handoff passes here, the product root, the musl
 	 * test root and the native bench root alike, so the boot's decisions for its
-	 * crash records are made here: the form from the image's kind, and whether the
-	 * kernel's rings record. A root that reads none keeps both undecided.
+	 * end are made here: the crash records' form from the image's kind, the boot value
+	 * that decides how a refused seed ends (end_how.c), and whether the kernel's rings
+	 * record. A root that reads none keeps them undecided.
 	 */
 	if (reason == NULL) {
-		erx_fiasco_end_boot(handoff->development);
+		erx_fiasco_end_boot(handoff->development, handoff->boot.value);
 		erx_fiasco_trace_boot(erx_boot_line_trace(handoff->bootargs, handoff->bootargs_len,
 		    handoff->development));
 	}

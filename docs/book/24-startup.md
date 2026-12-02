@@ -847,7 +847,7 @@ the counter, and with fewer than 32 prints
 `erx: entropy: refused: a release does not run without a seed` and
 powers off before any domain starts, so no domain makes a key from a
 guessable seed. It powers off rather than resets, since every boot of
-that slot would meet the same seed; an update's trial boot resets
+that slot would likely meet the same seed; an update's trial boot resets
 instead, so the committed slot boots.
 
 ### 24.7.3 What a board does not give

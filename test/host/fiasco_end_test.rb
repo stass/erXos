@@ -57,12 +57,23 @@ class FiascoEndTest < Minitest::Test
   # nobody ordered turns the machine off, so a trial that fails falls back to the committed
   # slot. The seeded fault ends a trial's short seed off.
   def test_no_end_nobody_ordered_turns_a_trial_off
-    seeded = mutant('boot_value == ERX_BOOT_VALUE_TRIAL ? ERX_END_RESET : ERX_END_OFF', '((void)boot_value, ERX_END_OFF)',
+    seeded = mutant('boot_value == ERX_BOOT_VALUE_TRIAL && cause', 'boot_value == ERX_BOOT_VALUE_NORMAL && cause',
                     source: File.join(ROOT, CORE))
     log, status = Open3.capture2e(build(seeded, name: 'trial off'), stdin_data: '')
     refute status.success?, log
     assert_includes log, "a release's short seed on a trial boot ends off, not reset"
     assert_includes log, "cause #{Integer(File.read(File.join(ROOT, 'liberx/backend/fiasco/end_how.h')).scan(/^\tERX_FIASCO_END_\w+/).size)} on a trial boot ends off"
+  end
+
+  # The end path ends by the boot value of the handoff the root read (root_handoff.c), so a
+  # musl or bench root's trial boot resets as the product root's does. The seeded fault
+  # records an unknown value instead.
+  def test_the_end_reads_the_handoffs_boot_value
+    assert_equal "the end's boot value: trial", record_lines(File.join(ROOT, RECORD_CORE)).last
+    seeded = mutant('erx_fiasco_end_boot(handoff->development, handoff->boot.value)',
+                    'erx_fiasco_end_boot(handoff->development, ERX_BOOT_VALUE_UNKNOWN)', source: File.join(ROOT, HANDOFF))
+    assert_equal "the end's boot value: other",
+                 record_lines(File.join(ROOT, RECORD_CORE), sources: [seeded, *(RECORD_SOURCES - [HANDOFF])]).last
   end
 
   # The core with the cause's label moved to the group of joins' label.
@@ -122,7 +133,7 @@ class FiascoEndTest < Minitest::Test
     assert_match(/\Aa development image: full \d+ trace 12 flags 0\z/, lines.fetch(2))
     assert_match(/\Aa task's fault: full \d+ trace 0 flags 0\z/, lines.fetch(3))
     assert_equal "a release image with erx.trace=1: brief #{brief} trace 0 flags 0", lines.fetch(5)
-    assert_equal 7, lines.size
+    assert_equal 8, lines.size
   end
 
   # A root reads its handoff through erx_fiasco_root_handoff, the product root, the musl
@@ -132,7 +143,7 @@ class FiascoEndTest < Minitest::Test
   def test_a_root_that_only_reads_its_handoff_writes_the_images_form
     assert_match(/\Aa root that only reads its handoff: full \d+ trace 12 flags 0\z/,
                  record_lines(File.join(ROOT, RECORD_CORE)).fetch(6))
-    seeded = mutant("\t\terx_fiasco_end_boot(handoff->development);\n", '', source: File.join(ROOT, HANDOFF))
+    seeded = mutant("\t\terx_fiasco_end_boot(handoff->development, handoff->boot.value);\n", '', source: File.join(ROOT, HANDOFF))
     assert_match(/\Aa root that only reads its handoff: brief \d+ trace 0 flags 0\z/,
                  record_lines(File.join(ROOT, RECORD_CORE), sources: [seeded, *(RECORD_SOURCES - [HANDOFF])]).fetch(6),
                  'the seeded fault, no form from the handoff, survived')
