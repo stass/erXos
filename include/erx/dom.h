@@ -1098,8 +1098,9 @@ typedef enum erx_dom_refused {
 /*
  * The facts of a refusal that its status alone would lose (docs/design-runtime.md,
  * "CPUs and threads"): a grant that has no effective grant on this machine, because its
- * CPU set names no online CPU or its quota is 0, a fact no manifest check or request
- * check can see, since only the booted machine decides its CPUs. The plan finds them and
+ * CPU set names no online CPU, its quota is 0 or its period is out of range, which no
+ * manifest check or request check fully sees, since only the booted machine decides its
+ * CPUs. The plan finds them and
  * the caller that knows the domain's name reports them.
  */
 typedef struct erx_dom_refusal {

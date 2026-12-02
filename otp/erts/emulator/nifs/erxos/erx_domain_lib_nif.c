@@ -57,7 +57,6 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 
 #include "erl_nif.h"
@@ -115,12 +114,12 @@ static ERL_NIF_TERM
 refusal_error(ErlNifEnv *env, erx_status_t status, const erx_dom_refusal_t *refusal)
 {
 	ERL_NIF_TERM binary;
-	char text[160];
+	char text[256];
 	int length;
 
 	if (refusal->what == ERX_DOM_REFUSED_NONE)
 		return (status_error(env, status));
-	length = snprintf(text, sizeof(text), "%s%s (its CPU set %#llx, the machine's %#llx)",
+	length = enif_snprintf(text, sizeof(text), "%s%s (its CPU set %#llx, the machine's %#llx)",
 	    refusal->what == ERX_DOM_REFUSED_SPACES ? "the sub-space grant: " : "", refusal->reason,
 	    (unsigned long long)refusal->cpuset, (unsigned long long)refusal->cpus_online);
 	if (length < 0 || (size_t)length >= sizeof(text))

@@ -71,13 +71,14 @@ typedef struct erx_fiasco_task_pairs {
 } erx_fiasco_task_pairs_t;
 
 /*
- * A domain row's erx_fiasco_domain_band_t, as bytes only service_task.c names (chokepoint
- * fiasco-domain-band-opaque): zero in a sub-space's row, and read only by
- * erx_fiasco_task_domain, through a row's domain, so the record a thread's set, seat and
- * quantum come from is always its domain's and reading a sub-space's own does not build.
+ * A domain row's erx_fiasco_domain_band_t, as bytes: zero in a sub-space's row, and read
+ * only by erx_fiasco_task_domain, through a row's domain, so the record a thread's set,
+ * seat and quantum come from is always its domain's. Reading a field of the bytes does not
+ * build, and only the task table names the row's domain_record member (chokepoint
+ * fiasco-domain-band-opaque), so no other code copies or casts them out of a row.
  */
 typedef struct erx_fiasco_domain_bytes {
-	_Alignas(erx_fiasco_domain_band_t) unsigned char domain_opaque[sizeof(erx_fiasco_domain_band_t)];
+	_Alignas(erx_fiasco_domain_band_t) unsigned char opaque[sizeof(erx_fiasco_domain_band_t)];
 } erx_fiasco_domain_bytes_t;
 
 typedef struct erx_fiasco_task {
@@ -100,7 +101,7 @@ typedef struct erx_fiasco_task {
 	erx_log_rate_t		 log_rate;	/* what its erx_debug_log lines have cost, zero at its start */
 	bool			 test_task;	/* the launcher made it, so its task_write reaches the console */
 	erx_fiasco_task_band_t	 bands;		/* fixed when it is made (band.h) */
-	erx_fiasco_domain_bytes_t domain;	/* in a domain row, fixed when it is made */
+	erx_fiasco_domain_bytes_t domain_record;	/* in a domain row, fixed when it is made */
 	/* Counted, never printed: its messages the decoder refused, zero at its start. */
 	_Atomic uint64_t	 refused;
 } erx_fiasco_task_t;

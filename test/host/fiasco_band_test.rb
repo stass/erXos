@@ -84,8 +84,9 @@ class FiascoBandTest < Minitest::Test
     assert_equal 1, source.scan(original).size, 'the attempt no longer applies'
     seeded = File.join(@directory, File.basename(BAND))
     File.write(seeded, source.sub(original) { '.band = domain->band' })
-    _, status = compile(cores.map { |path| path.end_with?(BAND) ? seeded : path }, name: 'unbuildable')
+    log, status = compile(cores.map { |path| path.end_with?(BAND) ? seeded : path }, name: 'unbuildable')
     refute status.success?, 'a space took a band its domain record does not hold'
+    assert_match(/no member named 'band'/, log)
   end
 
   private

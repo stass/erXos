@@ -134,7 +134,7 @@ erx_fiasco_task_domain(uint32_t task)
 {
 	erx_fiasco_domain_band_t domain;
 
-	bcopy(erx_fiasco_task(erx_fiasco_task(task)->bands.domain)->domain.domain_opaque, &domain, sizeof(domain));
+	bcopy(erx_fiasco_task(erx_fiasco_task(task)->bands.domain)->domain_record.opaque, &domain, sizeof(domain));
 	return (domain);
 }
 
@@ -142,7 +142,7 @@ erx_fiasco_task_domain(uint32_t task)
 static void
 task_domain_set(uint32_t task, const erx_fiasco_domain_band_t *domain)
 {
-	bcopy(domain, erx_fiasco_task(task)->domain.domain_opaque, sizeof(*domain));
+	bcopy(domain, erx_fiasco_task(task)->domain_record.opaque, sizeof(*domain));
 }
 
 bool

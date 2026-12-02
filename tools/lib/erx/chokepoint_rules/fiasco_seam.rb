@@ -366,19 +366,20 @@ module Erx
           seed: { 'liberx/backend/fiasco/seeded.c' => "void f(void) { erx_fiasco_vm_body(0, 0, 0, 0, 0); }\n" }
         ),
         # A thread's CPU set, seat and quantum are its domain's: only a domain row holds them,
-        # as bytes only the task table names, and erx_fiasco_task_domain reads them through a
-        # row's domain, so no code reads a sub-space's own row for them. Reading the bytes
-        # through a field name does not build; naming them is what this check refuses.
+        # as bytes in the row's domain_record member, and erx_fiasco_task_domain reads them
+        # through a row's domain, so no code reads a sub-space's own row for them. Reading a
+        # field of the bytes does not build; every copy or cast of them out of a row names
+        # the member, which is what this check refuses.
         Chokepoints::Forbidden.new(
           name: 'fiasco-domain-band-opaque',
-          rule: "only the task table, liberx/backend/fiasco/service_task.[ch], names a domain row's domain_opaque " \
-                "bytes, so every read of a domain record goes through a row's domain",
+          rule: "only the task table, liberx/backend/fiasco/service_task.[ch], names a task row's domain_record " \
+                "member, so every read of a domain record goes through a row's domain",
           design: "#{FIASCO}#threads-bands-and-stops",
           scope: ERXOS_C,
-          pattern: /\bdomain_opaque\b/,
+          pattern: /\bdomain_record\b/,
           sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/service_task.[ch]')],
           seed: { 'liberx/backend/fiasco/service.c' =>
-                    "\tbcopy(erx_fiasco_task(task)->domain.domain_opaque, &domain, sizeof(domain));\n" }
+                    "\tbcopy(&erx_fiasco_task(task)->domain_record, &domain, sizeof(domain));\n" }
         ),
         # A device's memory is made once, inside the range erx_boot_dma_range builds from its
         # catalogue entry's facts, by the root's device step (runtime_entry.c, device_memory) or

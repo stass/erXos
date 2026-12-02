@@ -74,7 +74,7 @@ module Erx
     # refs case's system connection ended on the party's malformed reference, after its steps;
     # and the spoiled page's runtime ended with the reader's reason.
     CONSOLE = { 'offline' => /\Aerx: domain: offline_refusal the grant's CPU set names no CPU this machine has\r?\n/n,
-                'erts' =>/\A#{RECORD}init_started/n,
+                'erts' => /\A#{RECORD}init_started/n,
                 'logger' => [/\A#{RECORD}error: tab\\x09here esc\\x1B\[31mred nl, end\r?\n/n,
                              /\A#{RECORD}warning: raw\\x09t\\x1B\[0m\\x0Ax\r?\n/n,
                              /\A#{RECORD}logger_done/n],

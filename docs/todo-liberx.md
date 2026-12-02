@@ -182,6 +182,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] the domain library, a plan refusal's text (`otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`,
+  `refusal_error`): no test checks the `{error, {einval, Text}}` the four creating NIFs answer, nor the
+  configured-domain log line that prints it; the host plan test and the `native_domain` guest's `offline`
+  case check only the refusal record. The reason reaches Erlang as English text, so a caller cannot tell a
+  CPU set from a quota or a period without matching it; returning the facts as a term (an enum from
+  `erx_grant_effective`, formatted at the log sink) would make both testable on the host.
+* [Low] the domain library, `liberx/system/dom_core.c`: each of the five plan entries zeroes the plan
+  itself before `dom_plan`, which relies on it for the refusal and every field it fills; one private
+  helper that zeroes and then plans would make a sixth entry unable to forget it.
 * [Medium] ABI, the generated C readers hand out raw views: `erx_manifest_view_t` and the other views
   the ABI reader generator emits have public members, so a caller can build one from bytes no check read.
   `erx_pack_accepted_t` and `erx_manifest_accepted_t` (`include/erx/pack.h`, chokepoint rule

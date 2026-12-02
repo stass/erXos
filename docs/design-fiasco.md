@@ -569,7 +569,7 @@ takes, so a mask that skipped the narrowing fails to build, as a placement of a 
 does ([Who holds what](#who-holds-what)), and a test that tries one is kept as a build that must
 fail. The domain library's plan refuses a domain whose grant holds no online CPU before it
 creates anything, with a refusal that carries the grant's set and the machine's, which the domain
-service logs with the domain's name ([design-runtime.md](design-runtime.md#cpus-and-threads)), so
+service logs with a configured domain's name and answers to the caller of any other creation ([design-runtime.md](design-runtime.md#cpus-and-threads)), so
 the narrowed mask of a thread with none requested is never empty. So no start or affinity change places a thread outside its domain's set, and a thread
 runs on the root service's CPU only when its domain's set holds that CPU. A group's
 configured CPU set is recorded narrowed to the domain's set, as erXos's kernel narrows a group's set
@@ -976,9 +976,9 @@ changes it:
   creating task.
 * Only a domain row holds the domain's sub-space band, CPU set and slice: every row keeps its domain
   row's index and its own threads' band, and the rest is a record a sub-space's row does not hold,
-  whose bytes only the task table names and which it reads only through a row's domain. So every
-  thread takes its seat, CPU set and quantum from its domain, and a read of a sub-space's own row
-  for them does not build.
+  kept as bytes in a member only the task table names, a build check, and read only through a
+  row's domain. So every thread takes its seat, CPU set and quantum from its domain, and a read
+  of a sub-space's own row for them does not build or does not pass the check.
 * The root's own row is the system domain's domain row: the root band for its own threads, the
   app band for the spaces it makes with `erx_space_create` (the native suites' tasks and the
   launcher's test tasks), and no limits but the root's own tables.

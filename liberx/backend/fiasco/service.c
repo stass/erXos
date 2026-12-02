@@ -774,6 +774,7 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 {
 	erx_fiasco_thread_record_t *record;
 	const erx_fiasco_thread_record_t *from;
+	erx_fiasco_domain_band_t domain;
 	erx_fiasco_task_t *row;
 	uint64_t *start;
 	uint32_t index, group, task = caller;
@@ -817,7 +818,8 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 	}
 
 	/* Any slot is a seat of the run, which is fixed for the domain's life, so the row keeps the seat. */
-	row->seat[index] = (uint8_t)erx_seat(&erx_fiasco_task_domain(task).run,
+	domain = erx_fiasco_task_domain(task);
+	row->seat[index] = (uint8_t)erx_seat(&domain.run,
 	    request->slot > ERX_SLOT_NONE ? ERX_SLOT_NONE : (uint32_t)request->slot);
 	start = (uint64_t *)(void *)&record->start;
 	for (size_t word = 0; word < sizeof(record->start) / sizeof(uint64_t); word++)
