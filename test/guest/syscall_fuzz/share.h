@@ -75,35 +75,57 @@ sysfuzz_canary_kept(const volatile uint64_t *canary, uint64_t key)
 	return (true);
 }
 
-/* The call a fuzz task has in flight: its index, surface and operation. */
+/*
+ * A thread's calls are a list of runs of gen.c's indices, each FIRST+COUNT, walked in
+ * order: a fuzz run's is the one run of every index, a replay's (the command line's
+ * fourth and later erx.arg words) the runs of a recorded finding. A call's number is its
+ * place in that list from 0, so in a fuzz run a call's number is its index.
+ */
 typedef struct {
-	uint64_t	index;
+	uint64_t	first;
+	uint64_t	count;
+} sysfuzz_run_t;
+
+/* The most runs a replay names over all its threads; the command line holds fewer. */
+#define SYSFUZZ_RUNS_MAX	256u
+
+/* The call a fuzz thread has in flight: its number in the thread's list, surface and operation. */
+typedef struct {
+	uint64_t	number;
 	uint32_t	surface;	/* ERX_SYSFUZZ_SURFACES while no call has started */
 	uint32_t	op;
 } sysfuzz_pending_t;
 
-/* One fuzz thread's part of the run's page: the root writes first, the thread pending. */
+/*
+ * One fuzz thread's part of the run's page: the root writes its runs, as the place of
+ * the first and their number in the page's table, and the number of its first call;
+ * the thread writes pending.
+ */
 typedef struct {
+	uint32_t		runs_first;
+	uint32_t		runs;
 	uint64_t		first;
 	sysfuzz_pending_t	pending;
 } sysfuzz_lane_t;
 
 /*
- * The page the root maps into each fuzz task and keeps mapped in its own space. The
- * root writes the run's seed, the number of threads and each thread's first index
- * before the task starts; each thread writes its call in flight before each call, and
- * every thread counts each call that reached its operation in the one reach table,
- * with atomic adds. The root reads the page once the task has ended, and holds what
- * the task wrote as a domain's input.
+ * The pages the root maps into each fuzz task and keeps mapped in its own space. The
+ * root writes the run's seed, the number of threads, the runs table and each thread's
+ * lane before the task starts; each thread writes its call in flight before each call,
+ * and every thread counts each call that reached its operation in the one reach table,
+ * with atomic adds. The root reads the pages once the task has ended, and holds what the
+ * task wrote as a domain's input.
  */
 typedef struct {
 	uint64_t		seed;
 	uint32_t		threads;	/* 1 to SYSFUZZ_THREADS_MAX */
 	uint32_t		pad;
 	sysfuzz_lane_t		lane[SYSFUZZ_THREADS_MAX];
+	sysfuzz_run_t		runs[SYSFUZZ_RUNS_MAX];
 	erx_sysfuzz_reach_t	reach;
 } sysfuzz_page_t;
 
-_Static_assert(sizeof(sysfuzz_page_t) <= ERX_PAGE_SIZE, "the run's page is one page");
+#define SYSFUZZ_PAGE_BYTES	(2u * ERX_PAGE_SIZE)
+_Static_assert(sizeof(sysfuzz_page_t) <= SYSFUZZ_PAGE_BYTES, "the run's pages hold its page");
 
 #endif /* ERX_SYSFUZZ_SHARE_H */

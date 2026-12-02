@@ -51,6 +51,8 @@ _Static_assert(ERX_FIASCO_CALL_DOMAIN_SPACE_CREATE < SERVICE_LABELS, "the servic
 /* The neighbour's pause between its service calls, and a fuzz thread's between looks at the start. */
 #define NEIGHBOUR_PAUSE_US	1000u
 #define START_PAUSE_US		100u
+/* A fuzz thread's sleep once its list is done, until the root stops the task. */
+#define LIST_DONE_PAUSE_US	100000u
 /* A fuzz thread's stack. */
 #define STACK_BYTES		(4u * ERX_PAGE_SIZE)
 
@@ -210,15 +212,19 @@ invoke(const erx_sysfuzz_call_t *call, l4_utcb_t *utcb)
 static volatile sysfuzz_page_t *page;
 
 /*
- * Fuzz thread thread: once every thread is made, calls from its lane's first index on,
- * until the root stops the task or a call ends it. Every thread adds to the one reach
- * table, so each count is an atomic add.
+ * Fuzz thread thread: once every thread is made, makes its list's calls from its lane's
+ * first on, until the root stops the task or a call ends it; past the list's last call
+ * it sleeps until the root stops the task. Every thread adds to the one reach table, so
+ * each count is an atomic add. The runs are the root's, read once here, and bounded by
+ * the page's table.
  */
 static _Noreturn void
 lane(uint64_t thread)
 {
 	volatile sysfuzz_lane_t *const mine = &page->lane[thread];
-	const uint64_t seed = page->seed, first = mine->first;
+	const uint64_t seed = page->seed;
+	const uint32_t runs_first = mine->runs_first, runs = mine->runs;
+	uint64_t number = 0, skip = mine->first;
 	l4_utcb_t *const utcb = l4_utcb();
 	erx_sysfuzz_call_t call;
 
@@ -226,14 +232,24 @@ lane(uint64_t thread)
 		atomic_store_explicit(&record_of[thread], erx_fiasco_thread_self()->index + 1, memory_order_release);
 	while (!atomic_load_explicit(&started, memory_order_acquire))
 		erx_fiasco_test_ipc_sleep_us(START_PAUSE_US);
-	for (uint64_t index = first;; index++) {
-		erx_sysfuzz_draw(&limits, seed, (uint32_t)thread, index, &call);
-		mine->pending.index = index;
-		mine->pending.surface = call.surface;
-		mine->pending.op = call.op;
-		if (invoke(&call, utcb))
-			__atomic_fetch_add((uint64_t *)(uintptr_t)&page->reach.count[call.surface][call.op], 1, __ATOMIC_RELAXED);
+	for (uint32_t run = runs_first; run < SYSFUZZ_RUNS_MAX && run - runs_first < runs; run++) {
+		const uint64_t first = page->runs[run].first, count = page->runs[run].count;
+		const uint64_t from = skip < count ? skip : count;
+
+		skip -= from;
+		number += from;
+		for (uint64_t offset = from; offset < count; offset++, number++) {
+			erx_sysfuzz_draw(&limits, seed, (uint32_t)thread, first + offset, &call);
+			mine->pending.number = number;
+			mine->pending.surface = call.surface;
+			mine->pending.op = call.op;
+			if (invoke(&call, utcb))
+				__atomic_fetch_add((uint64_t *)(uintptr_t)&page->reach.count[call.surface][call.op], 1,
+				    __ATOMIC_RELAXED);
+		}
 	}
+	for (;;)
+		erx_fiasco_test_ipc_sleep_us(LIST_DONE_PAUSE_US);
 }
 
 /*

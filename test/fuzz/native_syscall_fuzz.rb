@@ -9,30 +9,40 @@ require_relative '../../tools/lib/erx/native_syscall_fuzz'
 require_relative '../../tools/lib/erx/runner'
 
 # The system-call fuzz campaign's reader of its root's lines (Erx::NativeSyscallFuzz.parse
-# and .judge) over mutated serial logs, as a guest could print them: each input either
-# raises Erx::Error and nothing else from parse, and judge answers an Outcome whatever the
-# input. Whether the answers are right is test/host/native_syscall_fuzz_test.rb's.
+# and .judge) over mutated serial logs, as a guest could print them, a fuzz run's and a
+# replay's, and its reader of finding records (Record.parse) over mutated records: each
+# input either raises Erx::Error and nothing else from a reader, and judge answers an
+# Outcome whatever the input. Whether the answers are right is
+# test/host/native_syscall_fuzz_test.rb's.
 module Erx
   module NativeSyscallFuzzFuzz
     ROOT = File.expand_path('../..', __dir__)
     SEED = 0x5eed
     SAMPLE = ["erx: sysfuzz: seed #{format('%016x', SEED)} rounds 2 threads 2\r\n",
+              "erx: sysfuzz: task 1 starts 0 0\r\n",
               "erx: sysfuzz: task 1 ended stop calls 0+100 0+90\r\n",
+              "erx: sysfuzz: task 2 starts 100 90\r\n",
               "erx: sysfuzz: task 2 ended fault calls 100+3 90+0\r\n",
               "erx: sysfuzz: round 1 neighbour ok 0 memory root ok neighbour ok\r\n",
+              "erx: sysfuzz: task 3 starts 103 90\r\n",
               "erx: sysfuzz: task 3 ended refused calls 103+0 90+0\r\n",
               "erx: sysfuzz: round 2 neighbour FAILED 12 memory root CHANGED neighbour unknown\r\n",
+              "erx: sysfuzz: task 4 starts 103 90\r\n",
               "erx: sysfuzz: reach irq 0 5\r\n", "erx: sysfuzz: reach self 10 0\r\n",
               "erx: sysfuzz: verdict missing self 10\r\n", "erx: sysfuzz: done\r\n"].join.b.freeze
     # Bytes the mutations insert: the grammar's own, so mutants stay near it.
     TOKENS = ['erx: sysfuzz: ', 'round ', 'task ', ' ended ', ' calls ', '+', ' 1+1', ' memory root ', 'CHANGED', 'unknown',
-              'reach ', ' neighbour ', 'FAILED ', 'ok 0', 'verdict ', 'done', 'stopped: ', ' threads ',
+              'reach ', ' neighbour ', 'FAILED ', 'ok 0', 'verdict ', 'done', 'stopped: ', ' threads ', ' starts ', ' replay',
+              'thread 0 ', ',', 'found ', 'sysfuzz finding', "\n",
               "\r\n", "\n", '18446744073709551616', '0', ' 64 ', 'self', 'seed '].map(&:b).freeze
+
+    RECORD = "sysfuzz finding\nseed 0000000000005eed\nfound round 2: the neighbour 12; tasks 3 to 4\nthread 0 0+100,103+5\nthread 1 0+0\n".b.freeze
+    REPLAYED = NativeSyscallFuzz::Record.parse(RECORD)
 
     module_function
 
-    def mutate(random)
-      bytes = SAMPLE.dup
+    def mutate(random, sample = SAMPLE)
+      bytes = sample.dup
       random.rand(1..6).times do
         at = random.rand(bytes.bytesize + 1)
         case random.rand(4)
@@ -57,8 +67,17 @@ module Erx
         rescue Error
           # A typed refusal is the reader's answer to a line out of its grammar.
         end
-        outcome = NativeSyscallFuzz.judge(bytes, rounds: 2, threads: 2, names: names, seed: SEED, cell: 'fuzz', path: 'serial.log')
+        replay = random.rand(2).zero?
+        bytes = bytes.sub('threads 2', 'threads 2 replay') if replay
+        outcome = NativeSyscallFuzz.judge(bytes, rounds: 2, threads: 2, names: names, seed: SEED, cell: 'fuzz', path: 'serial.log',
+                                                 replayed: replay ? REPLAYED : nil)
         raise "judge answered #{outcome.class}" unless outcome.is_a?(NativeSyscallFuzz::Outcome)
+
+        begin
+          NativeSyscallFuzz::Record.parse(mutate(random, RECORD))
+        rescue Error
+          # A typed refusal is the record reader's answer to text out of its grammar.
+        end
 
         count += 1
       end

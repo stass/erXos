@@ -7,7 +7,10 @@
  * The system-call fuzz campaign's stand-in root (docs/design-fiasco.md, "The system-call
  * fuzz campaign"), on a release build of the kernel. The command line's erx.arg words are
  * the run's seed, sixteen lowercase hexadecimal digits, the number of rounds and the
- * number of threads of each fuzz task. Each round the root fills its canary, launches a
+ * number of threads of each fuzz task; a replay adds one word a thread, its list of calls
+ * as runs of gen.c's indices, FIRST+COUNT joined by commas, which every round makes again.
+ * A fuzz run's threads each carry on through every index from round to round. Each round
+ * the root fills its canary, launches a
  * neighbour task, then fuzz tasks one after another until the round's end, each a task
  * of its own made as the domain library makes a domain's, with a fault gate of the
  * root's and the run's page mapped in. A fuzz task's threads make their calls at once;
@@ -19,8 +22,10 @@
  * reach and the verdict.
  *
  * Lines (tools/lib/erx/native_syscall_fuzz.rb reads them):
- *	erx: sysfuzz: seed S rounds R threads T
+ *	erx: sysfuzz: seed S rounds R threads T [replay]
+ *	erx: sysfuzz: task K starts FIRST ... (one number a thread, before the task is made)
  *	erx: sysfuzz: task K ended fault|exit|stop|refused calls FIRST+COUNT ... (one pair a thread)
+ * FIRST and COUNT number calls in the thread's list, from 0 (share.h).
  *	erx: sysfuzz: round N neighbour ok 0|FAILED STATUS memory root ok|CHANGED neighbour ok|CHANGED|unknown
  *	erx: sysfuzz: reach SURFACE OP COUNT
  *	erx: sysfuzz: verdict complete | verdict missing SURFACE OP
@@ -57,6 +62,12 @@ void erx_fiasco_root_main(void);
 
 static uint32_t program_entry;
 static uint64_t run_seed, run_rounds, run_threads;
+/* Each thread's list of calls: a fuzz run's one run of every index, or a replay's runs. */
+static bool replaying;
+static sysfuzz_run_t runs[SYSFUZZ_RUNS_MAX];
+static uint32_t runs_used, runs_first[SYSFUZZ_THREADS_MAX], runs_of[SYSFUZZ_THREADS_MAX];
+/* The number of calls in each thread's list. */
+static uint64_t calls_of[SYSFUZZ_THREADS_MAX];
 static volatile sysfuzz_page_t *page;
 static uint64_t page_mem;
 /* The root's canary, which nothing but the root maps. */
@@ -138,7 +149,66 @@ word_number(const char *word, size_t length, uint32_t base, size_t max_digits, u
 	return (true);
 }
 
-/* The seed, the rounds and the threads from the first three erx.arg words. */
+/*
+ * One thread's list from a replay word, FIRST+COUNT runs joined by commas, into the
+ * runs table after those taken; false on a word out of that grammar, a run past the
+ * last index, a list past 2^64 - 1 calls or a full table.
+ */
+static bool
+read_list(uint64_t thread, const char *word, size_t length)
+{
+	size_t at = 0;
+
+	runs_first[thread] = runs_used;
+	while (at < length) {
+		size_t plus = at, end;
+		sysfuzz_run_t run;
+
+		while (plus < length && word[plus] != '+')
+			plus++;
+		end = plus;
+		while (end < length && word[end] != ',')
+			end++;
+		if (plus == length || runs_used == SYSFUZZ_RUNS_MAX ||
+		    !word_number(word + at, plus - at, 10, 19, &run.first) ||
+		    !word_number(word + plus + 1, end - plus - 1, 10, 19, &run.count) ||
+		    run.first + run.count < run.first || calls_of[thread] + run.count < calls_of[thread] ||
+		    (end < length && end + 1 == length))
+			return (false);
+		runs[runs_used++] = run;
+		calls_of[thread] += run.count;
+		at = end + 1;
+	}
+	runs_of[thread] = runs_used - runs_first[thread];
+	return (runs_of[thread] > 0);
+}
+
+/*
+ * Each thread's list: a replay's words, one a thread and no more, or with none a fuzz
+ * run's one run of every index for each thread.
+ */
+static bool
+read_lists(const erx_boot_handoff_view_t *handoff, size_t cursor)
+{
+	const char *word;
+	size_t length;
+
+	replaying = erx_boot_args_next_arg(handoff->bootargs, handoff->bootargs_len, &cursor, &word, &length);
+	for (uint64_t thread = 0; thread < run_threads; thread++) {
+		if (!replaying) {
+			runs_first[thread] = runs_used;
+			runs_of[thread] = 1;
+			runs[runs_used++] = (sysfuzz_run_t){ 0, UINT64_MAX };
+			calls_of[thread] = UINT64_MAX;
+		} else if ((thread > 0 && !erx_boot_args_next_arg(handoff->bootargs, handoff->bootargs_len, &cursor,
+		    &word, &length)) || !read_list(thread, word, length)) {
+			return (false);
+		}
+	}
+	return (!replaying || !erx_boot_args_next_arg(handoff->bootargs, handoff->bootargs_len, &cursor, &word, &length));
+}
+
+/* The seed, the rounds and the threads from the first three erx.arg words, then the lists. */
 static bool
 read_arguments(const erx_boot_handoff_view_t *handoff)
 {
@@ -152,7 +222,8 @@ read_arguments(const erx_boot_handoff_view_t *handoff)
 	    erx_boot_args_next_arg(handoff->bootargs, handoff->bootargs_len, &cursor, &word, &length) &&
 	    word_number(word, length, 10, 7, &run_rounds) && run_rounds >= 1 && run_rounds <= ROUNDS_MAX &&
 	    erx_boot_args_next_arg(handoff->bootargs, handoff->bootargs_len, &cursor, &word, &length) &&
-	    word_number(word, length, 10, 1, &run_threads) && run_threads >= 1 && run_threads <= SYSFUZZ_THREADS_MAX);
+	    word_number(word, length, 10, 1, &run_threads) && run_threads >= 1 && run_threads <= SYSFUZZ_THREADS_MAX &&
+	    read_lists(handoff, cursor));
 }
 
 /* Memory of size bytes, mapped read-write in the root's own space, at *addr; its object in *mem. */
@@ -163,13 +234,13 @@ root_memory(uint64_t size, uint64_t *mem, uint64_t *addr)
 	    erx_vm_map(ERX_CAP_SELF, *addr, size, *mem, 0, ERX_PROT_RW) == ERX_OK);
 }
 
-/* The run's page, which each fuzz task maps too, and the root's canary, which none does. */
+/* The run's pages, which each fuzz task maps too, and the root's canary, which none does. */
 static bool
 pages_make(void)
 {
 	uint64_t page_addr, canary_mem, canary_addr;
 
-	if (!root_memory(ERX_PAGE_SIZE, &page_mem, &page_addr) ||
+	if (!root_memory(SYSFUZZ_PAGE_BYTES, &page_mem, &page_addr) ||
 	    !root_memory(SYSFUZZ_CANARY_PAGES * ERX_PAGE_SIZE, &canary_mem, &canary_addr))
 		return (false);
 	page = (volatile sysfuzz_page_t *)(uintptr_t)page_addr;
@@ -235,8 +306,8 @@ task_line(uint64_t label, ended_t ended, const uint64_t first[SYSFUZZ_THREADS_MA
 
 /*
  * Where each thread of the task that just ended carries on: after the call it had in
- * flight, or at its first again if it made none. The page is the task's to write, so an
- * index from it counts only within the thread's own run of indices.
+ * flight, or at its first again if it made none. The page is the task's to write, so a
+ * number from it counts only within the thread's own list from its first call.
  */
 static void
 lanes_advance(const uint64_t first[SYSFUZZ_THREADS_MAX], uint64_t next[SYSFUZZ_THREADS_MAX])
@@ -244,8 +315,8 @@ lanes_advance(const uint64_t first[SYSFUZZ_THREADS_MAX], uint64_t next[SYSFUZZ_T
 	for (uint64_t thread = 0; thread < run_threads; thread++) {
 		const sysfuzz_pending_t pending = page->lane[thread].pending;
 
-		next[thread] = pending.surface < ERX_SYSFUZZ_SURFACES && pending.index >= first[thread] &&
-		    pending.index < UINT64_MAX ? pending.index + 1 : first[thread];
+		next[thread] = pending.surface < ERX_SYSFUZZ_SURFACES && pending.number >= first[thread] &&
+		    pending.number < calls_of[thread] ? pending.number + 1 : first[thread];
 	}
 }
 
@@ -264,14 +335,18 @@ fuzz_task_run(uint64_t gate, uint64_t label, const uint64_t first[SYSFUZZ_THREAD
 	__builtin_memset((void *)(uintptr_t)page, 0, sizeof(*page));
 	page->seed = run_seed;
 	page->threads = (uint32_t)run_threads;
+	for (uint32_t run = 0; run < runs_used; run++)
+		page->runs[run] = runs[run];
 	for (uint64_t thread = 0; thread < run_threads; thread++) {
+		page->lane[thread].runs_first = runs_first[thread];
+		page->lane[thread].runs = runs_of[thread];
 		page->lane[thread].first = first[thread];
 		page->lane[thread].pending.surface = ERX_SYSFUZZ_SURFACES;
 	}
 	if (erx_space_create(0, ERX_CAP_SELF, gate, label, 0, erx_space_cap_limit_max(), &space) != ERX_OK)
 		return (ENDED_REFUSED);
-	if (erx_vm_reserve(space, 0, ERX_PAGE_SIZE, 0, &addr) != ERX_OK ||
-	    erx_vm_map(space, addr, ERX_PAGE_SIZE, page_mem, 0, ERX_PROT_RW) != ERX_OK ||
+	if (erx_vm_reserve(space, 0, SYSFUZZ_PAGE_BYTES, 0, &addr) != ERX_OK ||
+	    erx_vm_map(space, addr, SYSFUZZ_PAGE_BYTES, page_mem, 0, ERX_PROT_RW) != ERX_OK ||
 	    erx_image_map(space, 0, program_entry, &pc) != ERX_OK) {
 		(void)erx_space_stop(space, STATUS_STOPPED);
 		(void)erx_fiasco_task_join(space, &status);
@@ -294,8 +369,25 @@ fuzz_task_run(uint64_t gate, uint64_t label, const uint64_t first[SYSFUZZ_THREAD
 }
 
 /*
- * One fuzz task, each thread from its first call at next[thread] to the task's end, then
- * its line; next[thread] is then where the thread carries on. Its counts join the run's.
+ * The line before a task is made, with each thread's first call, so that a kernel stop
+ * or hang while it runs names its calls.
+ */
+static void
+task_starts_line(uint64_t label, const uint64_t first[SYSFUZZ_THREADS_MAX])
+{
+	say("erx: sysfuzz: task ");
+	say_number(label);
+	say(" starts");
+	for (uint64_t thread = 0; thread < run_threads; thread++) {
+		say(" ");
+		say_number(first[thread]);
+	}
+	say("\n");
+}
+
+/*
+ * One fuzz task, each thread from its first call at next[thread] to the task's end, with
+ * a line before and one after; next[thread] is then where the thread carries on. Its counts join the run's.
  * A call in flight when the task ended is not counted: its thread may have faulted before
  * the call was made.
  */
@@ -307,6 +399,7 @@ fuzz_task(uint64_t gate, uint64_t label, uint64_t next[SYSFUZZ_THREADS_MAX], uin
 
 	for (uint64_t thread = 0; thread < run_threads; thread++)
 		first[thread] = next[thread];
+	task_starts_line(label, first);
 	ended = fuzz_task_run(gate, label, first, round_end);
 	/* The page is the task's to write: every count and index from it is bounded here. */
 	for (uint32_t surface = 0; surface < ERX_SYSFUZZ_SURFACES; surface++)
@@ -377,10 +470,21 @@ neighbour_verdict(bool joined, int64_t status)
 	});
 }
 
+/* Whether a thread's list has calls left from next, which only a replay's runs out of. */
+static bool
+calls_left(const uint64_t next[SYSFUZZ_THREADS_MAX])
+{
+	for (uint64_t thread = 0; thread < run_threads; thread++)
+		if (next[thread] < calls_of[thread])
+			return (true);
+	return (false);
+}
+
 /*
  * One round: the root's canary filled, the neighbour launched, fuzz tasks until the
- * round's end, then the round's line, with the neighbour's status and both canaries.
- * Each thread's next index carries over from round to round.
+ * round's end or every list's end, then the round's line, with the neighbour's status
+ * and both canaries. A fuzz run's threads carry on from round to round; a replay's make
+ * their lists again from the first call each round.
  */
 static void
 round_run(uint64_t round, uint64_t gate, uint64_t next[SYSFUZZ_THREADS_MAX], uint64_t *label)
@@ -395,10 +499,13 @@ round_run(uint64_t round, uint64_t gate, uint64_t next[SYSFUZZ_THREADS_MAX], uin
 	neighbour_verdict_t verdict;
 	bool joined, root_kept;
 
+	if (replaying)
+		for (uint64_t thread = 0; thread < run_threads; thread++)
+			next[thread] = 0;
 	sysfuzz_canary_fill(canary, key);
 	if (erx_fiasco_launch(program_entry, 0, SYSFUZZ_NEIGHBOUR, &neighbour_space) != ERX_OK)
 		stop_run("the neighbour's launch refused");
-	while (erx_fiasco_clock_ns() < round_end)
+	while (erx_fiasco_clock_ns() < round_end && calls_left(next))
 		fuzz_task(gate, ++*label, next, round_end);
 	joined = erx_fiasco_task_join_until(neighbour_space, round_end + NEIGHBOUR_SLACK_NS, &status) == ERX_OK;
 	if (!joined) {
@@ -436,7 +543,7 @@ erx_fiasco_root_main(void)
 	if (reason != NULL)
 		stop_run(reason);
 	if (!read_arguments(&handoff))
-		stop_run("the command line names no seed, rounds and threads");
+		stop_run("the command line names no seed, rounds and threads, or a list out of its grammar");
 	if (erx_fiasco_launcher_find(pack, SYSFUZZ_PROGRAM, &program_entry) != ERX_OK)
 		stop_run("no program");
 	if (!pages_make())
@@ -449,7 +556,7 @@ erx_fiasco_root_main(void)
 	say_number(run_rounds);
 	say(" threads ");
 	say_number(run_threads);
-	say("\n");
+	say(replaying ? " replay\n" : "\n");
 	for (uint64_t round = 1; round <= run_rounds; round++)
 		round_run(round, gate, next, &label);
 	report();

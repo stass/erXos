@@ -169,9 +169,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   object space with random operations, words and typed items from many threads, checking that the root and a
   neighbour still answer and no outside memory changed; its seeded failure is the bound removed from
   `L4_snd_item_iter::next` ([design-fiasco.md](design-fiasco.md#verification)). Its generator,
-  `test/guest/syscall_fuzz/gen.c`, is built and host-tested (`test/host/sysfuzz_gen_test.rb`); the guest
-  that runs it on the release kernel, its threads, the outside-memory check, the seeded kernel, the
-  findings corpus and its minimizer, and the gate wiring are not.
+  `test/guest/syscall_fuzz/gen.c`, its guest on the release kernel with many threads, the outside-memory
+  check, and finding records with their replay and minimizer (`tools/lib/erx/native_syscall_fuzz.rb`) are
+  built; the seeded kernel, a committed corpus of findings that every run replays first, and the gate
+  wiring are not.
 * [Medium] 0.2 on Fiasco, the system-call fuzz campaign and the assembler: the campaign's baselines, coverage
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for
@@ -503,13 +504,23 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 * [High] The system-call fuzz campaign's first finding, `test/guest/syscall_fuzz` on the release test kernel:
   with four fuzz threads a task, the neighbour's `erx_irq_trigger` on a doorbell it has just made fails
-  (status 11) in rounds 2 and 3 of a 3-second HVF 1-CPU run of seed `cd5bf5f01eabcc3b`, while the same seed
-  with one thread runs clean, and so does the seed with four threads that make no calls. 60-second runs with
-  four threads find it in 37 of 60 rounds on 1 CPU (seed `2621db286292990b`) and 40 of 60 on 4 CPUs (seed
-  `f23bfb9d235831a0`), with no kernel stop and no canary changed. Whether Fiasco or the root service lets one
-  task's calls reach another task's IRQ object is not yet known; the serial logs are kept in the history
-  repository (`syscall-fuzz/p3-*`).
-  Its replay and minimizing wait on the campaign's findings tooling.
+  (status 11) in about two rounds of three (seed `cd5bf5f01eabcc3b`; 37 of 60 rounds on 1 CPU, 40 of 60 on
+  4), with no kernel stop and no canary changed; one thread, or four that make no calls, run clean. The
+  trigger fails with Fiasco's `Not_existent` and the neighbour's IRQ slot then holds no capability at all
+  (a diagnostic build's `l4_task_cap_valid`), so the doorbell's placement in the neighbour is gone or was
+  never made, though its create answered `ERX_OK`. Replaying round 2's calls reproduces it in 5 rounds of
+  6; the minimizer drops threads 0 and 1 whole and shrinks thread 2 to 24 calls, which with thread 3 reproduce it in 3 rounds of 6
+  (`10416+4,10426+4,10438+4,10460+4,10469+1,10477+3,10493+4`: request-gate sends and calls with words and
+  typed items past the registers, refused as overflows; semaphore ups and downs; an IRQ detach, refused;
+  one self `Modify_senders` that succeeds; empty-slot and reply-wait forms) while thread 3 still needs its
+  6,928 calls (`7161+6928`), not yet shrunk. Its record and the serial logs are in the history repository
+  (`syscall-fuzz/p5/`). Ruled out by reading: the root service's receive buffers (none is set, so no item
+  maps into the root), the delete and doorbell IRQ registrations on a task's doorbell (Fiasco wants the
+  write right, which the doorbell's read-only placement lacks; a task's semaphores are placed with it, so
+  registering one stays open). Whether one
+  task's calls reach another task's IRQ placement, through the root's IRQ table (`irq_of` by record,
+  `irq_place`, `irq_unplace` after a task's delete) or through Fiasco's map into an occupied slot, is not
+  yet known; the next step is shrinking thread 3 from that record, then tracing the remaining calls.
 * [Medium] A group's CPU time, `liberx/backend/fiasco/group.c` and `liberx/backend/core/group_report.h`: the
   backend never reports `used_ns` ([the reporting table](design-fiasco.md#reporting-kernel-objects)), so
   `erts_sys_cpu_time_ms` (`otp/erts/emulator/sys/erxos/sys_time.c`) returns 0 and `statistics(runtime)` raises

@@ -5108,8 +5108,12 @@ run's seed, the thread and the call's index (`test/guest/syscall_fuzz/gen.c`), d
 slots and operation counts the guest gives each seed, so every call of a finding regenerates from
 those three numbers: a finding is recorded as each thread's calls in the order that thread made them,
 and it shrinks by dropping calls and running the rest in order again. A fuzz task's threads call at
-once, so between threads the order is the schedule's; the root prints a line for each task with the
-first index and the number of calls of each thread, and that is what names a finding's calls. No
+once, so between threads the order is the schedule's; the root prints a line before each task with
+each thread's first call and one after it with each thread's number of calls, and those lines name a
+finding's calls, a task's that the kernel stopped or hung in among them. A finding's record is the
+seed and each thread's calls as runs of indices; a replay passes them on the command line (`erx.arg`)
+and makes them again every round, and the minimizer drops whole threads, then ever smaller chunks of
+each thread's calls, keeping each drop whose replay still finds what the record found. No
 memory outside the domain changed is checked through canaries: pages of the root's own and pages of
 the neighbour's own, which each fills with a pattern before a round and finds unchanged after it.
 It runs on QEMU under HVF and TCG at a budget the milestone

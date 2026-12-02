@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'fileutils'
+require_relative 'abi'
 require_relative 'boot_image'
 require_relative 'build_kind'
 require_relative 'crash_frame'
@@ -39,27 +41,34 @@ module Erx
     OPS_MAX = 64
 
     # One fuzz task: its number from 1 through the run, how it ended (:fault, :exit, :stop
-    # or :refused, when it never started), and each thread's calls as [first, count]: the
-    # thread's calls first to first + count - 1 were made, the last perhaps still in flight.
+    # or :refused, when it never started, or :running, when no line says it ended), and
+    # each thread's calls as [first, count]: the thread's calls first to first + count - 1
+    # were made, the last perhaps still in flight. A call's number is its place in the
+    # thread's list (test/guest/syscall_fuzz/share.h), its index in a fuzz run; a running
+    # task's count is unknown and given as UNENDED_CALLS.
     Task = Data.define(:number, :ended, :calls)
+    UNENDED_CALLS = 1_000_000
     # One round: its tasks; neighbour is :ok, or what the root said of it: 'timeout',
     # 'negative' or the status it ended with; root_memory and neighbour_memory are :ok,
     # :changed, or for the neighbour's :unknown when it did not answer.
     Round = Data.define(:number, :tasks, :neighbour, :root_memory, :neighbour_memory)
-    # The run's lines read whole. tasks holds the tasks after the last round's line; reach
-    # maps [surface, op] to its count; verdict is :complete or [surface, op]; stopped is
-    # the root's reason, or nil.
+    # The run's lines read whole. replay is whether the seed line says the run replays a
+    # record. tasks holds the tasks after the last round's line, the one started and not
+    # ended among them; reach maps [surface, op] to its count; verdict is :complete or
+    # [surface, op]; stopped is the root's reason, or nil.
     # nexts is where each thread's next task starts, as the guest carries it.
-    Report = Data.define(:seed, :rounds_asked, :threads, :tasks, :task_count, :nexts, :rounds, :reach, :verdict, :done, :stopped)
-    # What a run found: findings are the kernel's, failures the campaign's.
-    Outcome = Data.define(:seed, :cell, :serial, :findings, :failures, :report) do
+    Report = Data.define(:seed, :rounds_asked, :threads, :replay, :tasks, :task_count, :nexts, :rounds, :reach, :verdict, :done,
+                         :stopped)
+    # What a run found: findings are the kernel's, failures the campaign's; records holds
+    # a Record for each finding, of the calls of the round or of the tasks it names.
+    Outcome = Data.define(:seed, :cell, :serial, :findings, :failures, :report, :records) do
       def clean? = findings.empty? && failures.empty?
 
       # The reach table, per operation of each surface, then each finding and failure with the seed.
       def lines
         table = report ? report.reach.map { |(surface, op), count| format('reach %-9s %2d %d', surface, op, count) } : []
-        [*table, *findings.map { |text| "FINDING #{cell} seed #{seed}: #{text}" },
-         *failures.map { |text| "FAILED #{cell} seed #{seed}: #{text}" }]
+        [*table, *findings.map { |text| "FINDING #{cell} seed #{format('%016x', seed)}: #{text}" },
+         *failures.map { |text| "FAILED #{cell} seed #{format('%016x', seed)}: #{text}" }]
       end
     end
 
@@ -67,7 +76,8 @@ module Erx
 
     NUMBER = '(?:0|[1-9][0-9]{0,19})'
     LINE = /\Aerx: sysfuzz: (?<body>.*?)\r?\z/n
-    SEED_LINE = /\Aseed (?<seed>[0-9a-f]{16}) rounds (?<rounds>[1-9][0-9]{0,6}) threads (?<threads>[1-9][0-9]?)\z/n
+    SEED_LINE = /\Aseed (?<seed>[0-9a-f]{16}) rounds (?<rounds>[1-9][0-9]{0,6}) threads (?<threads>[1-9][0-9]?)(?<replay> replay)?\z/n
+    STARTS_LINE = /\Atask (?<number>#{NUMBER}) starts (?<firsts>#{NUMBER}(?: #{NUMBER}){0,98})\z/n
     TASK_LINE = /\Atask (?<number>#{NUMBER}) ended (?<ended>fault|exit|stop|refused) calls (?<calls>#{NUMBER}\+#{NUMBER}(?: #{NUMBER}\+#{NUMBER}){0,98})\z/n
     ROUND_LINE = /\Around (?<number>#{NUMBER}) neighbour (?:ok 0|FAILED (?<why>timeout|negative|[1-9][0-9]{0,18})) memory root (?<root>ok|CHANGED) neighbour (?<other>ok|CHANGED|unknown)\z/n
     MEMORY = { 'ok' => :ok, 'CHANGED' => :changed, 'unknown' => :unknown }.freeze
@@ -104,7 +114,11 @@ module Erx
       Integer(match[1], 10)
     end
 
-    def command_line(seed, rounds, threads) = format('erx.arg=%016x erx.arg=%d erx.arg=%d', seed, rounds, threads)
+    # A fuzz run's command line, or with a record a replay's, whose lists follow as one word a thread.
+    def command_line(seed, rounds, threads, record: nil)
+      [format('erx.arg=%016x erx.arg=%d erx.arg=%d', seed, rounds, threads),
+       *record&.calls&.map { |runs| "erx.arg=#{Record.list_word(runs)}" }].join(' ')
+    end
 
     def checkpoints(rounds)
       [*Qemu.boot_transcript(memory_mib: MEMORY_MIB),
@@ -122,10 +136,12 @@ module Erx
 
     # Reads the root's lines from a serial log, which a guest writes and so is untrusted:
     # every line that starts with the campaign's prefix must be one of its forms, in
-    # order (the seed; each round's task lines, numbered from 1 through the run and each
-    # with one pair of calls per thread, then its round line, rounds numbered from 1; then
-    # reach lines, the verdict and done), with every number within 64 bits and every
-    # surface one of names. Raises ReportError on the first that is not.
+    # order (the seed; each round's tasks, each a starts line with one first call per
+    # thread and an ended line with one pair of calls per thread, numbered from 1 through
+    # the run, then its round line, rounds numbered from 1; then reach lines, the verdict
+    # and done), with every number within 64 bits and every surface one of names. Raises
+    # ReportError on the first that is not. A task with a starts line and no ended line is
+    # kept as :running.
     def parse(serial, names:)
       lines = serial.b.split("\n").filter_map { |line| LINE.match(line)&.[](:body) }
       raise ReportError, 'no seed line' if lines.empty?
@@ -133,8 +149,8 @@ module Erx
       lines.each_with_index.reduce(empty_report) { |report, (body, index)| take(report, body, index, names) }.then { |report| finish(report) }
     end
 
-    def empty_report = Report.new(seed: nil, rounds_asked: nil, threads: nil, tasks: [].freeze, task_count: 0, nexts: nil, rounds: [].freeze,
-                                  reach: {}.freeze, verdict: nil, done: false, stopped: nil)
+    def empty_report = Report.new(seed: nil, rounds_asked: nil, threads: nil, replay: false, tasks: [].freeze, task_count: 0, nexts: nil,
+                                  rounds: [].freeze, reach: {}.freeze, verdict: nil, done: false, stopped: nil)
 
     # The report with one more line, which must come where it does.
     def take(report, body, index, names)
@@ -145,12 +161,15 @@ module Erx
       in SEED_LINE if index.zero?
         match = SEED_LINE.match(body)
         threads = number(match[:threads])
-        report.with(seed: match[:seed], rounds_asked: number(match[:rounds]), threads: threads, nexts: Array.new(threads, 0).freeze)
-      in TASK_LINE if report.verdict.nil? && report.reach.empty?
+        report.with(seed: match[:seed], rounds_asked: number(match[:rounds]), threads: threads, replay: !match[:replay].nil?,
+                    nexts: Array.new(threads, 0).freeze)
+      in STARTS_LINE if report.verdict.nil? && report.reach.empty? && running(report).nil?
+        take_starts(report, STARTS_LINE.match(body))
+      in TASK_LINE if report.verdict.nil? && report.reach.empty? && running(report)
         take_task(report, TASK_LINE.match(body))
-      in ROUND_LINE if report.verdict.nil? && report.reach.empty?
+      in ROUND_LINE if report.verdict.nil? && report.reach.empty? && running(report).nil?
         take_round(report, ROUND_LINE.match(body))
-      in REACH_LINE if report.verdict.nil?
+      in REACH_LINE if report.verdict.nil? && running(report).nil?
         take_reach(report, REACH_LINE.match(body), names)
       in VERDICT_LINE if report.verdict.nil?
         match = VERDICT_LINE.match(body)
@@ -164,24 +183,44 @@ module Erx
       end
     end
 
-    def take_task(report, match)
+    # The task started and not yet ended, or nil.
+    def running(report) = report.tasks.last&.then { |task| task if task.ended == :running }
+
+    # A task's starts line: the next task, each thread at the call it carries on from.
+    def take_starts(report, match)
       number = number(match[:number])
       raise ReportError, "task #{number} follows #{report.task_count}" unless number == report.task_count + 1
+
+      firsts = match[:firsts].split(' ').map { |text| number(text) }
+      raise ReportError, "task #{number} starts #{firsts.size} threads, not #{report.threads}" unless firsts.size == report.threads
+
+      firsts.each_with_index do |first, thread|
+        raise ReportError, "task #{number} starts thread #{thread} at #{first}, not #{report.nexts[thread]}" unless first == report.nexts[thread]
+      end
+      task = Task.new(number: number, ended: :running, calls: firsts.map { |first| [first, UNENDED_CALLS].freeze }.freeze)
+      report.with(tasks: [*report.tasks, task].freeze, task_count: number)
+    end
+
+    # A task's ended line, which follows its starts line and starts each thread where that did.
+    def take_task(report, match)
+      started = running(report)
+      number = number(match[:number])
+      raise ReportError, "task #{number} ends while task #{started.number} runs" unless number == started.number
 
       calls = match[:calls].split(' ').map { |pair| pair.split('+').map { |text| number(text) }.freeze }
       raise ReportError, "task #{number} names #{calls.size} threads, not #{report.threads}" unless calls.size == report.threads
 
-      calls.each_with_index do |(first, _count), thread|
-        raise ReportError, "task #{number} starts thread #{thread} at #{first}, not #{report.nexts[thread]}" unless first == report.nexts[thread]
+      calls.zip(started.calls).each_with_index do |((first, _count), (start, _unknown)), thread|
+        raise ReportError, "task #{number} ends thread #{thread} from #{first}, not #{start}" unless first == start
       end
       ended = match[:ended].to_sym
       raise ReportError, "task #{number} was refused but made calls" if ended == :refused && calls.any? { |_first, count| count.positive? }
 
       task = Task.new(number: number, ended: ended, calls: calls.freeze)
-      report.with(tasks: [*report.tasks, task].freeze, task_count: number, nexts: calls.map(&:sum).freeze)
+      report.with(tasks: [*report.tasks[0...-1], task].freeze, nexts: calls.map(&:sum).freeze)
     end
 
-    # The round's line closes the tasks since the last one.
+    # The round's line closes the tasks since the last one; a replay's threads start their lists again.
     def take_round(report, match)
       number = number(match[:number])
       raise ReportError, "round #{number} follows #{report.rounds.size}" unless number == report.rounds.size + 1
@@ -190,7 +229,8 @@ module Erx
 
       round = Round.new(number: number, tasks: report.tasks, neighbour: match[:why] || :ok,
                         root_memory: MEMORY.fetch(match[:root]), neighbour_memory: MEMORY.fetch(match[:other]))
-      report.with(rounds: [*report.rounds, round].freeze, tasks: [].freeze)
+      report.with(rounds: [*report.rounds, round].freeze, tasks: [].freeze,
+                  nexts: report.replay ? Array.new(report.threads, 0).freeze : report.nexts)
     end
 
     def take_reach(report, match, names)
@@ -219,36 +259,51 @@ module Erx
       report
     end
 
-    # Judges a run: the kernel's findings and the campaign's failures, as an Outcome.
-    # ended is how QEMU ended when it did not reach the done line, or nil.
-    def judge(serial, rounds:, threads:, names:, seed:, cell:, path:, ended: nil)
+    # Judges a run: the kernel's findings and the campaign's failures, as an Outcome, with
+    # a record of each finding's calls. ended is how QEMU ended when it did not reach the
+    # done line, or nil. replayed is the record a replay ran, whose lists the task lines
+    # count calls of, or nil for a fuzz run.
+    def judge(serial, rounds:, threads:, names:, seed:, cell:, path:, ended: nil, replayed: nil)
       frame = CrashFrame.read(serial)
-      findings = []
-      findings << "kernel stop: #{CrashFrame.report(frame).join(' / ')}" unless frame.status == :absent
+      stop = ("kernel stop: #{CrashFrame.report(frame).join(' / ')}" unless frame.status == :absent)
       report, failures = begin
         [parse(serial, names: names), []]
       rescue ReportError => error
         [nil, ["the guest's lines: #{error.message}"]]
       end
+      hang = ("hang or end: #{ended}" if ended && report&.stopped.nil?)
       unless report
-        findings << "hang or end: #{ended}" if ended
-        return Outcome.new(seed: seed, cell: cell, serial: path, findings: findings, failures: failures, report: nil)
+        return Outcome.new(seed: seed, cell: cell, serial: path, findings: [stop, hang].compact, failures: failures, report: nil,
+                           records: [].freeze)
       end
 
       # A run the root stopped itself ends early by its own choice, which is the campaign's failure.
-      findings << "hang or end: #{ended}" if ended && report.stopped.nil?
-      findings.concat(report.rounds.flat_map { |round| round_findings(round) })
-      failures.concat(campaign_failures(report, rounds: rounds, threads: threads, seed: seed))
-      Outcome.new(seed: seed, cell: cell, serial: path, findings: findings, failures: failures, report: report)
+      # Each finding with its tasks and the short kind its record keeps, which a replay's finding matches.
+      found = report.rounds.flat_map { |round| round_findings(round).map { |text| [text, round.tasks, text] } }
+      found += [[stop, 'kernel stop'], [hang, 'hang or end']].select(&:first).map do |text, kind|
+        named = tasks_named(report.tasks)
+        ["#{text}; #{named}", report.tasks, "#{kind}; #{named}"]
+      end
+      failures.concat(campaign_failures(report, rounds: rounds, threads: threads, seed: seed, replay: !replayed.nil?))
+      # A seed line of other threads than asked is a failure already, and its tasks name no thread of the record.
+      records = report.threads == threads ? found.filter_map { |_text, tasks, kind| Record.of_tasks(seed: seed, threads: threads, tasks: tasks, found: kind, replayed: replayed) } : []
+      Outcome.new(seed: seed, cell: cell, serial: path, findings: found.map(&:first), failures: failures, report: report,
+                  records: records.freeze)
     end
+
+    def tasks_named(tasks) = tasks.empty? ? 'no tasks' : "tasks #{tasks.first.number} to #{tasks.last.number}"
 
     # A round's findings, each with the round's tasks, whose lines name each thread's calls.
     def round_findings(round)
-      tasks = round.tasks.empty? ? 'no tasks' : "tasks #{round.tasks.first.number} to #{round.tasks.last.number}"
       [("the neighbour #{round.neighbour}" unless round.neighbour == :ok),
        ('memory outside the domain changed in the root' if round.root_memory == :changed),
        ('memory outside the domain changed in the neighbour' if round.neighbour_memory == :changed)]
-        .compact.map { |what| "round #{round.number}: #{what}; #{tasks}" }
+        .compact.map { |what| "round #{round.number}: #{what}; #{tasks_named(round.tasks)}" }
+    end
+
+    # What a finding says, without its round and its tasks, so a replay's finding matches the record's.
+    def finding_kind(text)
+      text.sub(/\Around [0-9]+: /, '').sub(/; (?:no tasks|tasks [0-9]+ to [0-9]+)\z/, '').sub(/\A(kernel stop|hang or end)(?::.*)?\z/m, '')
     end
 
     # The threads of the seed line that no task's line shows a call of.
@@ -257,21 +312,159 @@ module Erx
       (0...report.threads.to_i).select { |thread| calls.sum { |pairs| pairs.fetch(thread).last }.zero? }
     end
 
-    def campaign_failures(report, rounds:, threads:, seed:)
+    # The campaign's failures; a replay's few calls need not reach every operation or call from every thread.
+    def campaign_failures(report, rounds:, threads:, seed:, replay:)
       unreached = report.reach.select { |_key, count| count.zero? }.keys.map { |key| key.join(' ') }
       [("the root stopped: #{report.stopped}" if report.stopped),
        ("the seed line says #{report.seed}" unless report.seed == format('%016x', seed)),
        ("the seed line says #{report.threads} threads, not #{threads}" unless report.threads == threads),
-       *idle_threads(report).map { |thread| "thread #{thread} made no call" },
+       ("the seed line says replay #{report.replay}, not #{replay}" unless report.replay == replay || report.stopped),
+       *(replay ? [] : idle_threads(report).map { |thread| "thread #{thread} made no call" }),
        ("#{report.rounds.size} rounds, not #{rounds}" unless report.rounds.size == rounds),
        ('no reach lines' if report.reach.empty?),
-       ("no input reached #{unreached.join(', ')}" unless unreached.empty?),
-       ("the guest's verdict is #{report.verdict.inspect}" unless report.verdict == :complete),
+       ("no input reached #{unreached.join(', ')}" unless replay || unreached.empty?),
+       ("the guest's verdict is #{report.verdict.inspect}" unless replay || report.verdict == :complete),
        ('no done line' unless report.done)].compact
     end
 
+    RECORD_TEXT = /\Asysfuzz finding\nseed (?<seed>[0-9a-f]{16})\nfound (?<found>[ -~]{1,300})\n(?<threads>(?:thread [0-9] [0-9+,]{3,4096}\n){1,9})\z/n
+    RECORD_THREAD = /\Athread (?<thread>[0-9]) (?<word>[0-9]{1,19}\+[0-9]{1,19}(?:,[0-9]{1,19}\+[0-9]{1,19})*)\z/n
+
+    # A finding's record: the run's seed, its threads, and each thread's calls in the
+    # order that thread made them, as runs [first, count] of gen.c's indices; found is
+    # what the run found (docs/design-fiasco.md, "The system-call fuzz campaign"). Its text
+    # is lines of the grammar below, its replay the command line's list words.
+    Record = Data.define(:seed, :threads, :calls, :found) do
+      # The list word of one thread: FIRST+COUNT runs joined by commas, 0+0 for none.
+      def self.list_word(runs) = runs.empty? ? '0+0' : runs.map { |first, count| "#{first}+#{count}" }.join(',')
+
+      # The record of the tasks' calls, in a fuzz run their numbers, in a replay the
+      # replayed record's calls at those numbers; nil for no tasks.
+      def self.of_tasks(seed:, threads:, tasks:, found:, replayed:)
+        return nil if tasks.empty?
+
+        calls = (0...threads).map do |thread|
+          first = tasks.first.calls.fetch(thread).first
+          count = tasks.sum { |task| task.calls.fetch(thread).last }
+          replayed ? Runs.take(replayed.calls.fetch(thread), first, count) : Runs.normal([[first, count]])
+        end
+        new(seed: seed, threads: threads, calls: calls.freeze, found: found)
+      end
+
+      # A record from its text, which must be the grammar's whole, each thread once in order.
+      def self.parse(text)
+        match = RECORD_TEXT.match(text.b) or raise ReportError, 'a finding record is not its grammar'
+        calls = match[:threads].split("\n").each_with_index.map do |line, thread|
+          words = RECORD_THREAD.match(line)
+          raise ReportError, "a finding record's line #{line.inspect} is not thread #{thread}'s" unless words && Integer(words[:thread], 10) == thread
+
+          Runs.normal(words[:word].split(',').map { |run| run.split('+').map { |text| NativeSyscallFuzz.number(text) } })
+        end
+        new(seed: Integer(match[:seed], 16), threads: calls.size, calls: calls.freeze, found: match[:found])
+      end
+
+      def text
+        ["sysfuzz finding\n", format("seed %016x\n", seed), "found #{found}\n",
+         *calls.each_with_index.map { |runs, thread| "thread #{thread} #{Record.list_word(runs)}\n" }].join
+      end
+
+      def size = calls.sum { |runs| Runs.size(runs) }
+
+      def with_thread(thread, runs) = with(calls: calls.each_with_index.map { |old, index| index == thread ? runs : old }.freeze)
+    end
+
+    # A thread's list as runs [first, count] of indices, in order: the pure operations the
+    # record and the minimizer need.
+    module Runs
+      module_function
+
+      def size(runs) = runs.sum(&:last)
+
+      # Without empty runs, and with each run that ends where the next starts joined to it.
+      def normal(runs)
+        runs.reject { |_first, count| count.zero? }.each_with_object([]) do |(first, count), out|
+          if out.any? && out.last.sum == first
+            out[-1] = [out.last.first, out.last.last + count].freeze
+          else
+            out << [first, count].freeze
+          end
+        end.freeze
+      end
+
+      # The calls from number from to from + count - 1 of the list, as runs.
+      def take(runs, from, count)
+        at = 0
+        normal(runs.filter_map do |first, length|
+          start = from.clamp(at, at + length)
+          stop = (from + count).clamp(at, at + length)
+          at += length
+          [first + start - (at - length), stop - start] if stop > start
+        end)
+      end
+
+      # The list without its calls from number from to from + count - 1.
+      def drop(runs, from, count) = normal(take(runs, 0, from) + take(runs, from + count, size(runs)))
+    end
+
+    # Shrinks a finding's record to calls that still reproduce it, by dropping calls and
+    # running the rest in order again (docs/design-fiasco.md, "The system-call fuzz
+    # campaign"): first each thread's whole list, then for each thread chunks of its list,
+    # halving the chunk when no chunk can go, until no single call can; last the threads
+    # past the last that still calls, which a thread's number keeps from renumbering.
+    # reproduces is a callable from a Record to whether its replay finds what it found;
+    # log, if given, is told each step.
+    class Minimizer
+      def initialize(reproduces:, log: ->(_line) {})
+        @reproduces = reproduces
+        @log = log
+      end
+
+      def call(record)
+        record = (0...record.threads).reduce(record) { |kept, thread| try(kept, kept.with_thread(thread, [].freeze), "thread #{thread} whole") }
+        record = (0...record.threads).reduce(record) { |kept, thread| shrink(kept, thread) }
+        last = record.calls.rindex { |runs| !runs.empty? }
+        return record if last.nil? || last + 1 == record.threads
+
+        try(record, record.with(threads: last + 1, calls: record.calls.take(last + 1).freeze), "threads to #{last + 1}")
+      end
+
+      private
+
+      def try(kept, candidate, what)
+        kept_it = @reproduces.call(candidate)
+        @log.call("#{kept_it ? 'dropped' : 'kept'} #{what}: #{candidate.size} calls")
+        kept_it ? candidate : kept
+      end
+
+      # ddmin's complement steps over one thread's list.
+      def shrink(record, thread)
+        chunks = 2
+        loop do
+          runs = record.calls.fetch(thread)
+          size = Runs.size(runs)
+          return record if size.zero?
+
+          length = (size + chunks - 1) / chunks
+          dropped = (0...size).step(length).lazy.map do |from|
+            candidate = record.with_thread(thread, Runs.drop(runs, from, length))
+            try(record, candidate, "thread #{thread} calls #{from}+#{length}").then { |kept| kept.equal?(candidate) ? kept : nil }
+          end.find(&:itself)
+          if dropped
+            record = dropped
+            chunks = [chunks - 1, 2].max
+          else
+            return record if length == 1
+
+            chunks = [chunks * 2, size].min
+          end
+        end
+      end
+    end
+
     class Run
-      # source is the tree the C comes from, which a test may seed with a fault.
+      # source is the tree the C comes from, which a test may seed with a fault. A Run
+      # builds its kernel and boot image at its first boot and boots that image every time
+      # after, so a minimizer's replays differ only in their command lines.
       def initialize(root:, source: root, runner: Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs')),
                      compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''), platform: Platform.development(root))
         @root = File.expand_path(root)
@@ -285,27 +478,59 @@ module Erx
 
       # Runs the campaign for a budget of seconds under accel on cpus CPUs, with threads
       # fuzz threads in each task, from seed or a random one, on the release test kernel
-      # built from the tree, and returns its Outcome.
-      def call(accel:, seconds:, cpus: 1, threads: 4, seed: Random.new_seed & NativeSyscallFuzz::COUNT_MAX, jobs: 4, build: true)
+      # built from the tree, and returns its Outcome. Each finding's record is written
+      # into the directory findings, if given.
+      def call(accel:, seconds:, cpus: 1, threads: 4, seed: Random.new_seed & NativeSyscallFuzz::COUNT_MAX, jobs: 4, build: true,
+               findings: nil)
         rounds = NativeSyscallFuzz.rounds_for(@source, seconds: seconds)
+        run(accel: accel, cpus: cpus, seed: seed, rounds: rounds, threads: threads, record: nil, jobs: jobs, build: build, findings: findings)
+      end
+
+      # Replays a finding's record for rounds rounds, each making every thread's list
+      # again from its first call, and returns its Outcome.
+      def replay(record, accel:, rounds:, cpus: 1, jobs: 4, build: true, findings: nil)
+        unless rounds.is_a?(Integer) && rounds.between?(1, ROUNDS_MAX)
+          raise Error, "a replay runs 1 to #{ROUNDS_MAX} rounds, not #{rounds.inspect}"
+        end
+
+        run(accel: accel, cpus: cpus, seed: record.seed, rounds: rounds, threads: record.threads, record: record, jobs: jobs, build: build,
+            findings: findings)
+      end
+
+      private
+
+      def run(accel:, cpus:, seed:, rounds:, threads:, record:, jobs:, build:, findings:)
         unless threads.is_a?(Integer) && threads.between?(1, NativeSyscallFuzz.threads_max(@source))
           raise Error, "a task runs 1 to #{NativeSyscallFuzz.threads_max(@source)} threads, not #{threads.inspect}"
         end
 
-        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
-        fiasco.build(jobs: jobs) if build
-        kernel = fiasco.build_test_kernel(name: 'syscall-fuzz', defines: [], kind: BuildKind::RELEASE, jobs: jobs)
-        image = image(fiasco, kernel)
+        command_line = NativeSyscallFuzz.command_line(seed, rounds, threads, record: record)
+        limit = ABI::Codec.new(ABI::Generator.plan(root: @root).schema).constant('boot_strings_max')
+        raise Error, "the command line takes #{command_line.bytesize} bytes, past the boot's #{limit}" if command_line.bytesize > limit
+
+        image = @image ||= begin
+          fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
+          fiasco.build(jobs: jobs) if build
+          image(fiasco, fiasco.build_test_kernel(name: 'syscall-fuzz', defines: [], kind: BuildKind::RELEASE, jobs: jobs))
+        end
         cell = "#{accel}-#{cpus}cpu"
         directory = File.join(@build, "qemu-#{cell}")
-        ended = boot(image: image, accel: accel, cpus: cpus, command_line: NativeSyscallFuzz.command_line(seed, rounds, threads),
-                     rounds: rounds, directory: directory)
+        ended = boot(image: image, accel: accel, cpus: cpus, command_line: command_line, rounds: rounds, directory: directory)
         serial = Qemu.serial_log(directory)
-        NativeSyscallFuzz.judge(File.binread(serial), rounds: rounds, threads: threads, names: NativeSyscallFuzz.surfaces(@source),
-                                                      seed: seed, cell: cell, path: serial, ended: ended)
+        outcome = NativeSyscallFuzz.judge(File.binread(serial), rounds: rounds, threads: threads, names: NativeSyscallFuzz.surfaces(@source),
+                                                                seed: seed, cell: cell, path: serial, ended: ended, replayed: record)
+        write_records(outcome, findings) if findings
+        outcome
       end
 
-      private
+      # Each record into its own file, named by the seed, the cell and the time.
+      def write_records(outcome, directory)
+        FileUtils.mkdir_p(directory)
+        stamp = Time.now.utc.strftime('%Y%m%dT%H%M%S')
+        outcome.records.each_with_index do |record, index|
+          File.write(File.join(directory, format('finding-%016x-%s-%s-%d.txt', record.seed, outcome.cell, stamp, index + 1)), record.text)
+        end
+      end
 
       # Boots the image; nil when the run reached its done line, else how it ended.
       def boot(image:, accel:, cpus:, command_line:, rounds:, directory:)
