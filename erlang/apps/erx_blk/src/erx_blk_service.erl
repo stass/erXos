@@ -69,12 +69,13 @@
 %%
 %% Where the medium is not served, window/1 answers this process's own reading of why
 %% (serve/1), the one place that is decided: none for no device and for a verdict on the
-%% medium, which never changes at this boot (a capacity too small for the layout, a record
-%% that differs from it, a mix a cut or a failed write of the rewrite left), as for a role
-%% with no window, so the asker has no tree; and {error, Reason} for a device that failed,
-%% which ends the asker for its domain's paced restart to retry. A reason admission does
-%% not tag as a verdict is taken for a device failure, so a new kind of refusal retries
-%% rather than leaving a tree silently absent.
+%% medium reached with every device step of admission answering, which never changes at
+%% this boot (a capacity too small for the layout, a record that differs from it, a mix a
+%% cut left), as for a role with no window, so the asker has no tree; and {error, Reason}
+%% for a device that failed, a refusal of the table after a device step that failed among
+%% them (medium/2), which ends the asker for its domain's paced restart to retry. A reason
+%% admission does not tag as a verdict is taken for a device failure, so a new kind of
+%% refusal retries rather than leaving a tree silently absent.
 
 -module(erx_blk_service).
 -behaviour(gen_server).
@@ -137,12 +138,13 @@ serve({ok, Windows, MaxSectors, FirstBoot = {Flags, Fresh}}) ->
     {served, Served, FirstBoot};
 %% no_device is either a machine without a disk, a configuration that has no line, or a disk
 %% erx_blk refused, which erx_blk has already logged: either way, no second line here.
-%% A verdict on the medium, which medium/1 tagged where erx_blk_table gave it, never
-%% changes at this boot, so window/1 answers none (docs/design-recovery.md, "The
-%% ladder": a device that can never work is final). Every other reason is a device
-%% that failed, an atom of erx_blk's or a read that failed, or one admission does not
-%% tag, and window/1 answers it as the error it is, so the asker ends and its paced
-%% restart retries rather than leaving a tree silently absent.
+%% A verdict on the medium, which medium/2 tagged where erx_blk_table gave it with every
+%% device step answering, never changes at this boot, so window/1 answers none
+%% (docs/design-recovery.md, "The ladder": a device that can never work is final). Every
+%% other reason is a device that failed, an atom of erx_blk's, a read that failed or a
+%% refusal after a failed step, or one admission does not tag, and window/1 answers it as
+%% the error it is, so the asker ends and its paced restart retries rather than leaving a
+%% tree silently absent.
 serve({error, no_device}) ->
     {refused, none};
 serve({error, {medium, Verdict}}) ->
@@ -200,15 +202,21 @@ manifest_path() ->
 %% admits, that most and the flags the fresh sector names.
 %% Every value in a refusal is an atom of this driver's or an integer, never bytes the
 %% medium holds.
+%% The device steps that fail without ending admission are gathered for medium/2, which
+%% weighs a refusal of the table against them: Failed, the fresh sector's read and a
+%% block 0's, before the rewrite, and Unwritten, the rewrite's failed write or flush.
+%% Every other device step that fails ends admission as a device failure.
 admit() ->
     maybe
         {ok, #{capacity := Capacity, max_sectors := MaxSectors}} ?= device(catch_exit(fun erx_blk:info/0)),
-        ok ?= medium(erx_blk_table:check_capacity(Capacity)),
-        Flags = read_flags(),
-        FoundFresh = erx_blk_table:fresh(Flags, read_blocks(Flags)),
+        ok ?= medium(erx_blk_table:check_capacity(Capacity), []),
+        {Flags, Unread} = read_flags(),
+        Blocks = read_blocks(Flags),
+        FoundFresh = erx_blk_table:fresh(Flags, Blocks),
+        Failed = Unread ++ [{block_zero, Role} || Role <- Flags, not is_map_key(Role, Blocks)],
         {ok, Read} ?= read_records(erx_blk_table:records(), []),
-        {ok, Records, Fresh} ?= grown(Capacity, Read, FoundFresh),
-        {ok, Windows} ?= medium(erx_blk_table:admit(Capacity, Records)),
+        {ok, Records, Fresh, Unwritten} ?= grown(Capacity, Read, FoundFresh, Failed),
+        {ok, Windows} ?= medium(erx_blk_table:admit(Capacity, Records), Failed ++ Unwritten),
         {ok, Windows, MaxSectors, {Flags, Fresh}}
     end.
 
@@ -226,29 +234,40 @@ admit() ->
 %% writes the device acknowledged and lost, leaves it not fresh at this boot, so no volume
 %% is made shorter than the medium allows; the flag stays for the next boot. The records
 %% read back are admitted as they are: the table as found when nothing was written, and a
-%% refused mix, which serves none of the medium at this boot, when a write failed after
-%% another was taken.
-grown(Capacity, Read, Fresh) ->
+%% refused mix when a write failed after another was taken, which follows a failed step
+%% and so is retried (medium/2): the domain's restart finds the partition still fresh and
+%% its rewrite mends the mix. Unwritten names the rewrite's failed write or flush, if any;
+%% Failed, the steps that failed before it, weighs a refusal of the table as read.
+grown(Capacity, Read, Fresh, Failed) ->
     case lists:member(data, Fresh) andalso erx_blk_table:grow(Capacity, Read) of
         false ->
-            {ok, Read, Fresh};
+            {ok, Read, Fresh, []};
         {ok, _DataSectors, []} ->
-            {ok, Read, Fresh};
+            {ok, Read, Fresh, []};
         {ok, DataSectors, Writes} ->
             Written = write_records(Writes),
             maybe
                 {ok, Records} ?= read_records(erx_blk_table:records(), []),
                 Settled = {Written, erx_blk_table:grow(Capacity, Records)},
-                {ok, Records, settled(Settled, DataSectors, Fresh)}
+                {ok, Records, settled(Settled, DataSectors, Fresh), unwritten(Written)}
             end;
         {error, _Reason} = Refused ->
-            medium(Refused)
+            medium(Refused, Failed)
     end.
 
-%% erx_blk_table's refusal of what the medium holds, tagged as a verdict on the medium
-%% (serve/1); erx_blk_table refuses nothing else.
-medium({error, Verdict}) -> {error, {medium, Verdict}};
-medium(Admitted) -> Admitted.
+%% erx_blk_table's refusal of what the medium holds (it refuses nothing else), weighed
+%% against the device steps of this admission that failed before it. With none failed it
+%% is a verdict on the medium, final at this boot, tagged for serve/1. After a failed step
+%% the table refused may be that failure's, a mix a failed rewrite write left or one a
+%% failed read kept the rewrite from mending, so the refusal is that failure's, which
+%% serve/1 answers as an error for the domain's paced restart to retry
+%% (docs/design-recovery.md, "The ladder": a device that failed climbs, never final).
+medium({error, Verdict}, []) -> {error, {medium, Verdict}};
+medium({error, Verdict}, Failed) -> {error, {failed, Failed, Verdict}};
+medium(Admitted, _Failed) -> Admitted.
+
+unwritten(ok) -> [];
+unwritten({error, Reason}) -> [{rewrite, Reason}].
 
 %% The fresh partitions after a rewrite, from its answer and the rewrite the records read
 %% back would still need.
@@ -274,14 +293,15 @@ write_records([{Sector, Bytes} | Rest]) ->
 written(ok) -> ok;
 written(Failed) -> device(Failed).
 
-%% The flags the fresh sector sets: none when its read fails, which is one line of the log.
+%% The flags the fresh sector sets, and the failed read if it failed: no flag then, which
+%% is one line of the log.
 read_flags() ->
     case device(catch_exit(fun() -> erx_blk:read(erx_blk_table:fresh_place(), 1) end)) of
         {ok, Sector} ->
-            erx_blk_table:flags(Sector);
+            {erx_blk_table:flags(Sector), []};
         {error, Reason} ->
             log("the fresh sector does not read (~w); no partition is fresh", [Reason]),
-            []
+            {[], [{fresh_sector, Reason}]}
     end.
 
 %% Block 0 of each partition of Flags, by role, read a sector a request, which every

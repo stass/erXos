@@ -465,7 +465,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   offset 0, is caught by none of them. A hosted case of the network driver over the NIF's stand-in closes it.
 * [Medium] virtio input driver, its drain (`erx_virtio_input`): it takes buffers until the device has none, so a device that refills at once holds the driver; take one batch and ask for more, as
   `erx_virtio_console` and `erx_virtio_net` do.
- * [Low] domain service, `served_kind/2` (`erlang/apps/erx_domain/src/erx_domain_srv.erl`, `init`): `Trees` lists the
+* [Low] domain service, `served_kind/2` (`erlang/apps/erx_domain/src/erx_domain_srv.erl`, `init`): `Trees` lists the
 * [Medium] device-tree reader, split DMA translations (`kernel/core/dt.c`, `range_read`): a translation written as
   several adjacent `dma-ranges` entries, as a full 32-bit identity map under a one-cell `#size-cells` must be,
   leaves several windows with RAM behind them, and the device gets `ranges` (no DMA range). It fails safe. Merge

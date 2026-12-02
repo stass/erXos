@@ -2746,9 +2746,12 @@ it is ever admitted: the rewrite writes neither the fresh sector nor the
 data partition's block 0, so the next boot finds the partition fresh
 again, and its rewrite compares bytes, parses nothing and overwrites
 whatever differs before admission reads the table, which it then admits
-at the grown end. A boot after such a cut whose read of the fresh sector
-or of block 0 fails grows nothing, admits no mix and serves none of the
-medium; the boot after it reads them again. Admission reads the records
+at the grown end. An admission after such a cut whose read of the fresh
+sector or of block 0 fails grows nothing and admits no mix; the
+refusal follows a device step that failed, so the window ask answers
+it as an error, the storage domain ends, and its paced restart's
+admission reads them again and mends the mix
+([design-startup.md](design-startup.md#waiting-at-use)). Admission reads the records
 back after the flush, never the bytes meant to be written, and admits
 them as they are. A fresh data window always ends at the grown end:
 after a rewrite the data partition stays fresh only when every write
@@ -2760,8 +2763,14 @@ the next boot, so no volume is ever made shorter than the medium
 allows. What is then admitted is what the medium holds: the table as
 found when nothing reached it, whose data partition mounts or fails on
 its stamp, and a mix, refused, when a write failed after another was
-taken or the device lost some of them, which serves none of the medium
-at that boot, as after a cut. The rewrite fits the data partition to
+taken or the device lost some of them. A verdict reached with every
+device step of the admission answering, as when the device
+acknowledged writes it lost, is final: it serves none of the medium at
+that boot. A refusal after a write or the flush failed is that
+failure's: the storage domain's paced restart admits again, finds the
+partition still fresh and its rewrite mends the mix; a step that keeps
+failing restarts the domain at the paced rate for as long as it fails
+([design-recovery.md](design-recovery.md#the-ladder)). The rewrite fits the data partition to
 the grown end in either direction: a packed partition that ends past it,
 an image written to a smaller medium, is shortened to it, which no
 volume yet occupies. The one state no rewrite can mend is a master

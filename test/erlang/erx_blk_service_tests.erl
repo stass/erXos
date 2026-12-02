@@ -87,7 +87,8 @@ service_test_() ->
       fun a_refused_rewrite_serves_the_table_as_found_and_formats_nothing/0,
       fun a_rewrite_the_medium_lost_is_refused_not_admitted/0,
       fun a_rewrite_whose_flush_fails_formats_nothing/0,
-      fun a_rewrite_failing_after_a_write_serves_nothing/0,
+      fun a_rewrite_failing_after_a_write_is_retried_and_mended/0,
+      fun a_mixed_table_after_a_failed_read_is_retried_and_mended/0,
       fun a_rewrite_the_medium_lost_whole_leaves_the_partition_not_fresh/0,
       fun a_medium_verdict_answers_every_window_ask_none/0,
       fun a_silent_device_answers_every_window_ask_its_error/0]}.
@@ -307,16 +308,39 @@ a_rewrite_whose_flush_fails_formats_nothing() ->
     ?assertEqual(sector(?BOTH), medium_sector(?FRESH)).
 
 %% A write that fails after an earlier one was taken leaves a mix, the master boot record
-%% grown and the vault's record not, which is refused: this boot serves none of the medium,
-%% as after a cut, and the fresh sector is untouched, so the next boot mends it.
-a_rewrite_failing_after_a_write_serves_nothing() ->
+%% grown and the vault's record not, which is refused after a device step that failed: the
+%% window ask answers an error, not none, so the asker ends and its domain's paced restart
+%% retries. The fresh sector is untouched, so the service started again finds the data
+%% partition still fresh, and its rewrite mends the mix and admits the grown end.
+a_rewrite_failing_after_a_write_is_retried_and_mended() ->
     start(sector(?BOTH), #{{write, ?ERX_MEDIUM_VAULT_EBR} => {error, eio}}, #{}, ?LONG),
-    ?assertEqual(none, erx_blk_service:window(data)),
-    ?assertEqual(sector(?BOTH), medium_sector(?FRESH)).
+    ?assertMatch({error, _}, erx_blk_service:window(data)),
+    ?assertEqual(sector(?BOTH), medium_sector(?FRESH)),
+    restart(#{}),
+    #{data := Data} = windows(),
+    ?assertEqual({{ok, ?GROWN}, true}, {sectors(Data), fresh(Data)}).
+
+%% A mixed table found after the fresh sector or the data partition's block 0 failed to
+%% read is refused after a device step that failed: the read named no fresh data
+%% partition, so no rewrite ran that would have mended the mix, and the window ask
+%% answers an error for the asker's restart to retry; once the read answers, the rewrite
+%% mends the mix. The same table found with every device step answering is a verdict on
+%% the medium, none (without_the_data_flag_nothing_grows_and_a_mixed_table_is_refused).
+a_mixed_table_after_a_failed_read_is_retried_and_mended() ->
+    Mix = #{?ERX_MEDIUM_DATA_EBR => maps:get(?ERX_MEDIUM_DATA_EBR, new_records())},
+    lists:foreach(fun(Unread) ->
+                          start(sector(?BOTH), #{{read, Unread} => {error, io}}, Mix, ?LONG),
+                          ?assertMatch({Unread, {error, _}}, {Unread, erx_blk_service:window(data)}),
+                          ?assertEqual({Unread, []}, {Unread, writes()}),
+                          restart(#{}),
+                          ?assertEqual({Unread, {ok, ?GROWN}}, {Unread, sectors(maps:get(data, windows()))}),
+                          stop()
+                  end, [?FRESH, ?ERX_MEDIUM_DATA_START]).
 
 %% Admission reads the records back after the flush rather than trusting what was written:
 %% a device that acknowledges the data partition's record but returns the old one leaves a
-%% mixed table, which is refused, not admitted at the grown end.
+%% mixed table, which is refused, not admitted at the grown end; every device step
+%% answered, so the refusal is a verdict on the medium, none.
 a_rewrite_the_medium_lost_is_refused_not_admitted() ->
     start(sector(?BOTH), #{{read_back, ?ERX_MEDIUM_DATA_EBR} => old(?ERX_MEDIUM_DATA_EBR)}, #{}, ?LONG),
     ?assertEqual(none, erx_blk_service:window(data)).
@@ -402,6 +426,15 @@ a_medium_verdict_answers_every_window_ask_none() ->
 a_silent_device_answers_every_window_ask_its_error() ->
     start(zeros(), #{info => silent}),
     ?assertEqual([{error, no_answer}], lists:usort([erx_blk_service:window(Role) || Role <- [vault, data]])).
+
+%% The partition process started again over the same stand-in, as its domain's restart
+%% starts it, the stand-in failing what Faults names from then on.
+restart(Faults) ->
+    end_process(whereis(erx_blk_service)),
+    fault(Faults),
+    {ok, Service} = erx_blk_service:start_link(),
+    unlink(Service),
+    ok.
 
 stop() ->
     lists:foreach(fun(Name) ->

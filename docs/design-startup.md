@@ -286,9 +286,9 @@ Every files mint's tree, its preparer and its outcome:
 
 | Tree | Its preparer | `none` when |
 | --- | --- | --- |
-| the data volume's trees (`data`, `packages`, `home`, `bt_state`, `ssh_state`) | the volume's holder, started after the mints under `erx_storage_data`'s `one_for_all`: after its start it asks the block service for the data window, mounts the volume, formatting it on a first boot, makes each tree's directory the volume lacks, and sends each data mint, found among its supervisor's children by its id, the outcome | the block service answers `none` for the data window: no device, or a medium it refused for good ([Waiting at use](#waiting-at-use)); an error of the window, a device that did not answer within its deadline (`no_answer`) among them, is a failed mount, which ends the holder and with it the domain, whose restart is paced ([Waiting at use](#waiting-at-use), [design-storage.md](design-storage.md#read-write-storage)) |
-| `system` | `Mount`: asks for the `system` window and mounts the image | the window ask answers `none` (no `system` window, no device or a medium refused for good), the boot value is `unknown`, or the record or image is refused; an error of the window ends the preparer and with it the domain ([Waiting at use](#waiting-at-use)) |
-| `login_keys` | `Mount`: asks for the `record_volume` window and starts the tree's holder over it, linked to the preparer, so it ends with the mint, and reading root's keys only when they are first asked for ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)) | the window ask answers `none` (no `record_volume` window, no device or a medium refused for good); an error of the window ends the preparer and with it the domain ([Waiting at use](#waiting-at-use)) |
+| the data volume's trees (`data`, `packages`, `home`, `bt_state`, `ssh_state`) | the volume's holder, started after the mints under `erx_storage_data`'s `one_for_all`: after its start it asks the block service for the data window, mounts the volume, formatting it on a first boot, makes each tree's directory the volume lacks, and sends each data mint, found among its supervisor's children by its id, the outcome | the block service answers `none` for the data window: no device, or a medium it refused for good, a verdict reached with every device step of its admission answering ([Waiting at use](#waiting-at-use)); an error of the window, such as a device that did not answer within its deadline (`no_answer`) or a verdict after a failed device step, is a failed mount, which ends the holder and with it the domain, whose restart is paced ([Waiting at use](#waiting-at-use), [design-storage.md](design-storage.md#read-write-storage)) |
+| `system` | `Mount`: asks for the `system` window and mounts the image | the window ask answers `none` (no `system` window, no device or a medium refused for good), the boot value is `unknown`, or the record or image is refused; an error of the window, a verdict after a failed device step among them, ends the preparer and with it the domain ([Waiting at use](#waiting-at-use)) |
+| `login_keys` | `Mount`: asks for the `record_volume` window and starts the tree's holder over it, linked to the preparer, so it ends with the mint, and reading root's keys only when they are first asked for ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)) | the window ask answers `none` (no `record_volume` window, no device or a medium refused for good); an error of the window, a verdict after a failed device step among them, ends the preparer and with it the domain ([Waiting at use](#waiting-at-use)) |
 | `usb_input` | `Mount`: reads the streams from the places once they have all started ([design-usb.md](design-usb.md)) | never |
 | `bluetooth` | the window process `erx_bt_fs`, which sends `{ok, self()}` to the registered `erx_bt_tree_mint` from its start and asks the store for its state only after it ([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)) | never |
 
@@ -364,14 +364,19 @@ stock OTP's `file` has none
   ([design-storage.md](design-storage.md#data-model)). The block
   service alone reads why it serves no window, so the window ask answers
   in two kinds: `none` when this boot has no such window, a role it does
-  not serve, no device, or a verdict on the medium itself (a capacity
-  too small for the layout, a table that differs from it, a mix a cut or
-  a failed write of the rewrite left), which never changes at this boot, as a device that can
-  never work stays final
-  ([design-recovery.md](design-recovery.md#the-ladder)); and `{error, Reason}` for
-  a device that failed, such as one that did not answer within its
-  deadline (`no_answer`) or a record read that failed, which a restart
-  may cure. A reason the service does not know as a verdict is a device
+  not serve, no device, or a verdict on the medium itself reached with
+  every device step of its admission answering (a capacity too small
+  for the layout, a table that differs from it, a mix a cut left),
+  which never changes at this boot, as a device that can never work
+  stays final ([design-recovery.md](design-recovery.md#the-ladder));
+  and `{error, Reason}` for a device that failed, such as one that did
+  not answer within its deadline (`no_answer`) or a record read that
+  failed, which a restart may cure. A verdict reached after a device
+  step of the admission failed (the fresh sector's read, a block 0's,
+  a write or the flush of the table's rewrite) is that failure's and
+  answers an error too, so the restart's admission reads again and its
+  rewrite mends a mix the failure left or kept unmended
+  ([design-storage.md](design-storage.md#the-first-boot), "The table's rewrite"). A reason the service does not know as a verdict is a device
   failure, so a new kind of refusal retries rather than leaving a tree
   absent. The preparer takes `none` as no tree. A mount whose read or
   write fails, and a window ask that answers an error, end the preparer, and so the domain, whose grants' end
@@ -517,7 +522,7 @@ first; each fails against the tree it replaces.
 | same, a caller that leaves | a caller of another domain that sends four requests and waits for none, whose four held requests fill a window of four, which refuses a fifth `emfile`, leaves the mount running; at admission every held request runs and frees its slot, and a second caller's attach is answered from the mounted tree | the hold running only its first request at admission: the window stays taken and the held requests after the first are never answered |
 | `erx_storage_sup_tests`, the storage domain's silent-device start | the supervisor's start returns within a second with the block stand-in silent, every declared mint provided; the system domain's data grant is installed before the volume mounts, and a read through it answers once it does | the data window asked for in the volume holder's start: the start does not return |
 | same, a silent device | with the block stand-in silent and `erx_blk`'s call timeout shortened, a read held on a data grant answers `eio` once the mount's first read times out, and the supervisor ends | a failed window ask taken as no window: the supervisor stays up and `/data` is absent for the run |
-| `erx_blk_service_tests`, the window ask's two kinds | a medium too small for the layout answers every window ask `none`, as a role the service does not serve does; a device that does not answer admission's first ask answers every window ask `{error, no_answer}` | a device that failed answered `none`: a tree is absent for the run; a verdict on the medium answered as an error: the storage domain restarts for ever |
+| `erx_blk_service_tests`, the window ask's two kinds | a medium too small for the layout answers every window ask `none`, as a role the service does not serve does; a device that does not answer admission's first ask answers every window ask `{error, no_answer}`; a mixed table refused after the fresh sector, a block 0 or a rewrite write failed answers an error, and the service started again mends it | a device that failed answered `none`: a tree is absent for the run; a verdict on the medium answered as an error: the storage domain restarts for ever; a refusal after a failed device step answered `none`: a mix stays until reboot |
 | `erx_bt_top_tests`, the Bluetooth domain's silent-device start | with the line's stand-in silent and the `bt_state` grant never installed, the top supervisor's start returns within a second, the stack started from the boot script, `erx_bt_tree_mint` holding the outcome, and the store answers `known/0` with `{unknown, start}` once `bt_store_timeout_ms` has passed | the store's wait and first read in its `init/1`: the start does not return within the second |
 | same | a grant of the control tree, minted before `erx_bt_fs` starts, serves once it has, and the window process's end ends the domain's supervisors and so the grant | `erx_bt_fs` sending its pid to the mint's mailbox as a bare tuple: the grant stays pending |
 | `erx_usb_tests`, the USB domain's silent-device start | the top supervisor's start returns within a second over a silent controller stand-in, the controllers started from the boot script, the input tree's grants served from the streams | an `-eval`-only start left in place: the controllers are not running when the start returns |
