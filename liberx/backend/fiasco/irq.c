@@ -77,6 +77,12 @@ typedef struct irq_object {
 } irq_object_t;
 
 static irq_object_t irq_objects[ERX_FIASCO_IRQS_MAX];
+
+/* What a create's fill reads, and the reply an MSI's message goes to. */
+typedef struct irq_make {
+	const erx_fiasco_irq_create_request_t *request;
+	erx_fiasco_reply_t *reply;
+} irq_make_t;
 /* The manifest's MSI frame: its lines and its doorbell, no lines until the root sets it. */
 static erx_fiasco_msi_range_t irq_msi_range;
 static uint64_t irq_msi_doorbell;
@@ -97,17 +103,11 @@ irq_of(uint32_t record)
 	return (NULL);
 }
 
-/* The object a task's handle names, or the lookup's refusal. */
-static int
-irq_named(uint32_t task, uint64_t irq, irq_object_t **object)
+/* The object an admitted argument names: a live IRQ record holds one from its fill to its free. */
+static irq_object_t *
+irq_admitted(const erx_fiasco_arg_irq_t *irq)
 {
-	uint32_t record;
-	const int status = erx_fiasco_object_find(task, irq, ERX_K_IRQ, 0, &record);
-
-	if (status != ERX_OK)
-		return (status);
-	*object = irq_of(record);
-	return (*object != NULL ? ERX_OK : ERX_ESTALE);
+	return (irq_of(*erx_fiasco_arg_irq_record(irq)));
 }
 
 /*
@@ -226,11 +226,15 @@ irq_attach(const irq_object_t *slot, uint32_t kind, uint32_t line)
 	return (l4_error(l4_icu_bind(L4_BASE_ICU_CAP, line, irq_cap(slot))) >= 0);
 }
 
-/* The record's object, in the lowest free slot: a line's or an MSI's is attached to its interrupt here. */
+/*
+ * The record's object, in the lowest free slot: a line's or an MSI's is attached to its
+ * interrupt here, and an MSI's message goes to the create's reply.
+ */
 static int
 irq_fill(uint32_t record, const void *argument)
 {
-	const erx_fiasco_irq_create_request_t *const request = argument;
+	const irq_make_t *const make = argument;
+	const erx_fiasco_irq_create_request_t *const request = make->request;
 	const uint32_t kind = (uint32_t)request->kind;
 	irq_object_t *object = irq_objects;
 	uint32_t line;
@@ -250,6 +254,10 @@ irq_fill(uint32_t record, const void *argument)
 		return (ERX_EBUSY);
 	}
 	*object = (irq_object_t){ .record = record + 1, .kind = kind, .line = line };
+	if (kind == ERX_IRQ_MSI) {
+		make->reply->second = irq_msi_doorbell;
+		make->reply->third = line;
+	}
 	return (ERX_OK);
 }
 
@@ -268,29 +276,20 @@ erx_fiasco_irq_msi_frame(const erx_mf_msi_frame_t *frame)
 }
 
 int
-erx_fiasco_irq_create_body(uint32_t task, const erx_fiasco_irq_create_request_t *request, erx_fiasco_reply_t *reply)
+erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_irq_create_request_t *request,
+    erx_fiasco_reply_t *reply)
 {
-	irq_object_t *object;
-	int status;
+	const irq_make_t make = { .request = request, .reply = reply };
 
 	if (request->kind != ERX_IRQ_SOFT && request->kind != ERX_IRQ_LINE && request->kind != ERX_IRQ_MSI)
 		return (ERX_EINVAL);
 	/* A line and an MSI are the root's alone. */
-	if (task != ERX_FIASCO_TASK_ROOT && request->kind != ERX_IRQ_SOFT)
+	if (!erx_fiasco_caller_root(caller) && request->kind != ERX_IRQ_SOFT)
 		return (ERX_ENOTSUP);
 	/* A line names its interrupt; an MSI's is the frame's to choose, so it names none. */
 	if (request->selector > UINT32_MAX || (request->kind == ERX_IRQ_MSI && request->selector != 0))
 		return (ERX_EINVAL);
-	status = erx_fiasco_object_create(task, ERX_K_IRQ, request->budget.raw, irq_fill, request, &reply->first);
-	if (status != ERX_OK || request->kind != ERX_IRQ_MSI)
-		return (status);
-	/* The message comes from the line the fill took; the handle was just given, so it names the object. */
-	status = irq_named(task, reply->first, &object);
-	if (status == ERX_OK) {
-		reply->second = irq_msi_doorbell;
-		reply->third = object->line;
-	}
-	return (status);
+	return (erx_fiasco_object_create(caller->task, ERX_K_IRQ, request->budget.raw, irq_fill, &make, &reply->first));
 }
 
 /*
@@ -311,30 +310,23 @@ irq_group_allowed(uint32_t task, uint32_t group)
 	    erx_fiasco_object_at(group)->creator == task);
 }
 
-/* ERX_CAP_SELF names the caller's home group, which the root's first group is for the root. */
-static int
-irq_group_named(uint32_t task, uint64_t group, uint32_t *record)
-{
-	if (group != ERX_CAP_SELF)
-		return (erx_fiasco_object_find(task, group, ERX_K_GROUP, 0, record));
-	if (erx_fiasco_task(task)->group == 0)
-		return (ERX_EINVAL);
-	*record = erx_fiasco_task(task)->group - 1;
-	return (ERX_OK);
-}
-
+/*
+ * The target is a group, ERX_CAP_SELF's home group among them as admission resolved it;
+ * a thread target, which erXos's kernel binds to, is ERX_ENOTSUP here, as Fiasco's
+ * objects reach a task only through its dispatcher.
+ */
 int
-erx_fiasco_irq_bind_body(uint32_t task, const erx_fiasco_irq_bind_request_t *request)
+erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq,
+    const erx_fiasco_arg_object_t *target, uint64_t label)
 {
-	irq_object_t *object;
+	irq_object_t *const object = irq_admitted(irq);
+	const uint32_t task = caller->task;
 	uint32_t group, entry, home;
 	int status;
 
-	status = irq_named(task, request->irq.raw, &object);
-	if (status == ERX_OK)
-		status = irq_group_named(task, request->target.raw, &group);
-	if (status != ERX_OK)
-		return (status);
+	if (erx_fiasco_arg_object_type(target) != ERX_K_GROUP)
+		return (ERX_ENOTSUP);
+	group = *erx_fiasco_arg_object_record(target);
 	/* The target, and the group a bound object is in, must both be the caller's to name. */
 	if (!irq_group_allowed(task, group) || (object->group != IRQ_UNBOUND && !irq_group_allowed(task, object->group - 1)))
 		return (ERX_ETYPE);
@@ -343,11 +335,11 @@ erx_fiasco_irq_bind_body(uint32_t task, const erx_fiasco_irq_bind_request_t *req
 		if (object->group != group + 1)
 			return (ERX_ENOTSUP);
 		if (object->made && erx_fiasco_task_group_home(group, &home)) {
-			status = irq_label_store(home, object->entry, request->label);
+			status = irq_label_store(home, object->entry, label);
 			if (status != ERX_OK)
 				return (status);
 		}
-		object->label = request->label;
+		object->label = label;
 		return (ERX_OK);
 	}
 	entry = irq_free_entry(group);
@@ -356,7 +348,7 @@ erx_fiasco_irq_bind_body(uint32_t task, const erx_fiasco_irq_bind_request_t *req
 	/* A new bind starts unacknowledged: an unbind left the line masked, as a create did. */
 	object->group = group + 1;
 	object->entry = entry;
-	object->label = request->label;
+	object->label = label;
 	status = irq_try_make(object);
 	if (status != ERX_OK)
 		irq_unbind(object);
@@ -364,16 +356,14 @@ erx_fiasco_irq_bind_body(uint32_t task, const erx_fiasco_irq_bind_request_t *req
 }
 
 int
-erx_fiasco_irq_unbind_body(uint32_t task, uint64_t irq)
+erx_fiasco_irq_unbind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq)
 {
-	irq_object_t *object;
-	int status = irq_named(task, irq, &object);
+	irq_object_t *const object = irq_admitted(irq);
 
-	if (status == ERX_OK && object->group != IRQ_UNBOUND && !irq_group_allowed(task, object->group - 1))
-		status = ERX_ETYPE;
-	if (status == ERX_OK)
-		irq_unbind(object);
-	return (status);
+	if (object->group != IRQ_UNBOUND && !irq_group_allowed(caller->task, object->group - 1))
+		return (ERX_ETYPE);
+	irq_unbind(object);
+	return (ERX_OK);
 }
 
 int
@@ -402,8 +392,6 @@ erx_fiasco_irq_free(uint32_t record)
 {
 	irq_object_t *const object = irq_of(record);
 
-	if (object == NULL)
-		return;
 	irq_unbind(object);
 	(void)l4_task_delete_obj(L4_BASE_TASK_CAP, irq_cap(object));
 	*object = (irq_object_t){ 0 };

@@ -553,7 +553,7 @@ erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed,
  */
 int
 erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fiasco_thread_create_request_t *request,
-    const erx_fiasco_arg_space_t *space, erx_fiasco_reply_t *reply)
+    const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group_arg, erx_fiasco_reply_t *reply)
 {
 	erx_fiasco_thread_record_t *record;
 	const erx_fiasco_thread_record_t *from;
@@ -582,7 +582,7 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	from = erx_fiasco_task_record(caller, (uint32_t)request->caller);
 	if (record == NULL || from == NULL)
 		return (ERX_EINVAL);
-	status = erx_fiasco_group_admit(caller, task, request->group.raw, &group);
+	status = erx_fiasco_group_admit(task, group_arg, &group);
 	if (status != ERX_OK)
 		return (status);
 	/* A task's thread may fault, and its fault takes an entry it has before it runs. */

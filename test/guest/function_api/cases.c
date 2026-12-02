@@ -1330,26 +1330,30 @@ static const function_api_case_t shared_cases[] = {
 	{ "mem_device_refusals", case_mem_device_refusals },
 };
 
-static void
+static bool
 report(const char *name, bool ok)
 {
 	function_api_say("erx: function-api: ");
 	function_api_say(name);
 	function_api_say(ok ? " ok\n" : " FAILED\n");
+	return (ok);
 }
 
 void
 function_api_run(const function_api_case_t *extra, size_t nextra, const function_api_case_t *device, size_t ndevice)
 {
+	bool passed = true;
+
 	pool_at_start = erx_vm_free_pages();
 	for (size_t index = 0; index < sizeof(shared_cases) / sizeof(shared_cases[0]); index++)
-		report(shared_cases[index].name, shared_cases[index].run());
+		passed = report(shared_cases[index].name, shared_cases[index].run()) && passed;
 	for (size_t index = 0; index < nextra; index++)
-		report(extra[index].name, extra[index].run());
+		passed = report(extra[index].name, extra[index].run()) && passed;
 	for (size_t index = 0; index < ndevice; index++)
-		report(device[index].name, device[index].run());
-	report("indices_run_out", case_indices_run_out());
-	function_api_say("erx: function-api: done\n");
+		passed = report(device[index].name, device[index].run()) && passed;
+	passed = report("indices_run_out", case_indices_run_out()) && passed;
+	/* Done only when every case passed, so a failing case that no harness list names still fails the run. */
+	function_api_say(passed ? "erx: function-api: done\n" : "erx: function-api: a case FAILED\n");
 	(void)erx_machine_end(0, ERX_END_OFF);
 	function_api_say("erx: function-api: machine end refused FAILED\n");
 }

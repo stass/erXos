@@ -54,10 +54,11 @@ uint64_t erx_vm_free_pages(void);
  * Threads. The starting registers are in the caller's UTCB: gpr[0] is the entry's
  * argument, and the entry never returns. Space 0 or ERX_CAP_SELF is the caller's own.
  * Natively, budget is the budget a thread created in another task's space is charged
- * to, and group is 0 for none, else a group handle of the caller's (not ERX_CAP_SELF)
- * that the thread joins, as its home allows; for the caller's own space the budget is
- * not read. The hosted backend ignores both, and an executor takes a slot in the one
- * group. No free index, or no free slot, is ERX_ENOMEM.
+ * to, and group is 0 for none, else a group handle of the caller's that the thread
+ * joins, as its home allows (ERX_CAP_SELF, the home group, carries no ATTACH:
+ * ERX_ERIGHTS, or ERX_EINVAL with no home group); for the caller's own space the
+ * budget is not read. The hosted backend ignores both, and an executor takes a slot in
+ * the one group. No free index, or no free slot, is ERX_ENOMEM.
  */
 int	erx_thread_create(uint64_t budget, uint64_t space, uint64_t group, uint64_t thread_class,
 	    uint64_t *thread) ERX_WARN_UNUSED_RESULT;

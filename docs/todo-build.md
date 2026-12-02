@@ -315,6 +315,11 @@ design does not have, to be deleted so no side-by-side table can show it under s
   `erx_facet:forward/4`, `erx_blk_drive_proxy:grant_answer/2`, `erx_cmd_load:call/3` and
   the preloaded `erx_verity:call/2`. One function for a call that keeps its own reply alias
   would hold the protocol and the one suppression.
+* [Low] tests, `tools/lib/erx/function_api.rb`: `CASES`, `IRQ_CASES`, `HOSTED_IRQ_CASES`,
+  `DEVICE_CASES` and `HOSTED_DEVICE_CASES` copy by hand the case arrays of
+  `test/guest/function_api/`, so a case added to one and not the other runs unjudged or is
+  awaited and never printed. Generating one from the other, or the guest printing its list
+  first, would leave one copy.
 * [Low] gates, `make check` time: `erx_abi_packed` (`PackedEmitter`) decodes a nested layout through one recursive
   `decode/2`, which Dialyzer's analysis time grows with as it did for `erx_abi_layout`'s
   `record/2` (101 s and 9.8 GB of a 142 s run before each layout got its own decoder);

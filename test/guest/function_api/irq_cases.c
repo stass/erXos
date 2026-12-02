@@ -4,10 +4,11 @@
  */
 
 /*
- * The IRQ objects' and the ready list's row. function_api_irq_cases is what both
- * backends pass. function_api_hosted_irq_cases adds what holds only where an object
- * fires in the caller's thread, each fire counted, with no lines to bind
- * (docs/design-fiasco.md, "The hosted backend").
+ * The IRQ objects' and the ready list's row. function_api_irq_cases is Fiasco's: what
+ * both backends pass, and a thread target's refusal, which holds only where an object
+ * reaches a task through its dispatcher. function_api_hosted_irq_cases adds to what both
+ * pass what holds only where an object fires in the caller's thread, each fire counted,
+ * with no lines to bind (docs/design-fiasco.md, "The hosted backend").
  */
 
 #include <stdatomic.h>
@@ -66,6 +67,21 @@ case_irq_ack_unbound(void)
 	uint64_t irq;
 
 	return (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) == ERX_OK && erx_irq_ack(irq) == ERX_OK);
+}
+
+/*
+ * On Fiasco an object reaches a task only through its dispatcher, so a thread is no
+ * bind's target: ERX_ENOTSUP, though the calling thread is admitted as one
+ * (docs/design-fiasco.md, "Admission"); a group then takes the object.
+ */
+static bool
+case_irq_thread_target(void)
+{
+	uint64_t irq;
+
+	return (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) == ERX_OK &&
+	    erx_irq_bind(irq, ERX_CAP_SELF_THREAD, LABEL_A) == ERX_ENOTSUP &&
+	    erx_irq_bind(irq, function_api_group(), LABEL_A) == ERX_OK && erx_irq_bind(irq, ERX_CAP_NULL, 0) == ERX_OK);
 }
 
 /* A label comes once however often its object fired; each fire moves the epoch; rebinding moves the label. */
@@ -171,6 +187,7 @@ case_irq_objects_run_out(void)
 const function_api_case_t function_api_irq_cases[] = {
 	{ "irq_refusals", case_irq_refusals },
 	{ "irq_ack_unbound", case_irq_ack_unbound },
+	{ "irq_thread_target", case_irq_thread_target },
 	{ "irq_wakes_parked", case_irq_wakes_parked },
 	{ "irq_objects_run_out", case_irq_objects_run_out },
 };

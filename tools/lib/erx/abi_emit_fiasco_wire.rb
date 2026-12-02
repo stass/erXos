@@ -20,6 +20,9 @@ module Erx
     #   admitted argument for each capability field in the request's order,
     #   and the reply last.
     # * wire_impl.h: the complete argument types, for wire.c and object.c.
+    # * wire_admitted.h: what an owner module reads of an argument, the
+    #   record it names; object_impl.h, which no body file includes, and
+    #   wire.c, which defines it, alone include it.
     # * wire.c: the accessors; each member's admission plan, in handles.h's
     #   types, and its entry, which refuses a caller its plan does not allow
     #   (ERX_ENOTSUP), admits the request's words by that plan when it has
@@ -44,6 +47,7 @@ module Erx
 
         rows = wire.members.map { |member| Row.new(schema: schema, wire: wire, member: member) }
         { "#{DIRECTORY}/wire.h" => header(rows), "#{DIRECTORY}/wire_impl.h" => impl_header(rows),
+          "#{DIRECTORY}/wire_admitted.h" => admitted_header(rows),
           "#{DIRECTORY}/wire.c" => source(rows) }
       end
 
@@ -115,6 +119,35 @@ module Erx
                "\treturn (erx_fiasco_admitted_type(&argument->admitted));", '}', '']
       end
 
+      # What an owner reads of an argument of each type: the record it names,
+      # as the record's index, or NULL where it names none (absent, the root's
+      # own space or budget, the calling thread or an own thread), so no owner
+      # can take index 0 of an argument that names no record for record 0.
+      def admitted_header(rows)
+        guard = 'ERX_FIASCO_GENERATED_WIRE_ADMITTED_H'
+        [CEmitter::NOTICE.chomp, "#ifndef #{guard}", "#define #{guard}", '',
+         '#include <stdint.h>', '', '#include "liberx/backend/fiasco/generated/wire.h"', '',
+         '/*',
+         ' * The record an admitted argument names, for the modules that own records',
+         ' * (docs/design-fiasco.md, "What a body can reach"): its index, or NULL where the',
+         ' * argument names no record (absent, the root\'s own space or budget, the calling',
+         ' * thread or an own thread).',
+         ' * Only object_impl.h and wire.c include this.',
+         ' */',
+         *argument_objects(rows).map { |object| "const uint32_t\t*#{record_name(object)}(const #{argument_type(object)} *argument);" },
+         '', "#endif /* #{guard} */", ''].join("\n")
+      end
+
+      def record_name(object) = "erx_fiasco_arg_#{object}_record"
+
+      def record_definitions(objects)
+        objects.flat_map do |object|
+          ['const uint32_t *', "#{record_name(object)}(const #{argument_type(object)} *argument)", '{',
+           "\treturn (argument->admitted.named == ERX_BACKEND_NAMED_RECORD ? &argument->admitted.index : NULL);",
+           '}', '']
+        end
+      end
+
       def impl_header(rows)
         guard = 'ERX_FIASCO_GENERATED_WIRE_IMPL_H'
         structs = argument_objects(rows).flat_map do |object|
@@ -133,8 +166,10 @@ module Erx
         definitions, cases = rows.map { |row| [row.definitions, row.dispatch_case] }.transpose
         [CEmitter::NOTICE.chomp, '#include <stddef.h>', '#include <stdint.h>', '',
          '#include "erx/abi.h"', '#include "liberx/backend/core/handles.h"',
-         '#include "liberx/backend/fiasco/object.h"', '#include "liberx/backend/fiasco/generated/wire_impl.h"', '',
+         '#include "liberx/backend/fiasco/object.h"', '#include "liberx/backend/fiasco/generated/wire_admitted.h"',
+         '#include "liberx/backend/fiasco/generated/wire_impl.h"', '',
          *accessor_definitions(argument_objects(rows)),
+         *record_definitions(argument_objects(rows)),
          *definitions.flatten,
          'int',
          'erx_fiasco_wire_dispatch(const erx_fiasco_caller_t *caller, uint32_t call, const uint64_t *words,',

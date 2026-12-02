@@ -35,11 +35,15 @@ erx_fiasco_body_group_configure(const erx_fiasco_caller_t *caller,
     const erx_fiasco_group_configure_request_t *request, const erx_fiasco_arg_group_t *group,
     erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
+	(void)caller;
 	(void)group;
 	(void)reply;
-	return (erx_fiasco_group_configure_body(task, request));
+	/*
+	 * The admitted group is one the caller holds with CONFIGURE; the grant is checked and
+	 * not kept, since nothing in the Fiasco backend reads a CPU set of a group the root
+	 * did not take as its own (docs/design-fiasco.md, "The call table").
+	 */
+	return (request->cpuset == 0 ? ERX_EINVAL : ERX_OK);
 }
 
 int

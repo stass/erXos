@@ -23,6 +23,7 @@
 #include "liberx/backend/core/object_info.h"
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/object.h"
+#include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/park.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
@@ -58,29 +59,16 @@ erx_fiasco_group_create_body(uint32_t task, uint64_t budget, uint64_t *group)
 }
 
 int
-erx_fiasco_group_configure_body(uint32_t task, const erx_fiasco_group_configure_request_t *request)
+erx_fiasco_group_admit(uint32_t task, const erx_fiasco_arg_group_t *group, uint32_t *record)
 {
-	uint32_t index;
-	int status;
-
-	status = erx_fiasco_object_find(task, request->group.raw, ERX_K_GROUP, 0, &index);
-	if (status != ERX_OK)
-		return (status);
-	return (request->cpuset == 0 ? ERX_EINVAL : ERX_OK);
-}
-
-int
-erx_fiasco_group_admit(uint32_t caller, uint32_t task, uint64_t group, uint32_t *record)
-{
+	const uint32_t *const record_index = erx_fiasco_arg_group_record(group);
 	uint32_t index, home;
-	int status;
 
 	*record = ERX_FIASCO_GROUP_NONE;
-	if (group == ERX_CAP_NULL)
+	/* An absent group names no record; ERX_CAP_SELF names the home group's. */
+	if (record_index == NULL)
 		return (ERX_OK);
-	status = erx_fiasco_object_find(caller, group, ERX_K_GROUP, 0, &index);
-	if (status != ERX_OK)
-		return (status);
+	index = *record_index;
 	if (erx_fiasco_task_group_home(index, &home)) {
 		/* Every thread of a group runs in its home. */
 		if (home != task)

@@ -91,6 +91,7 @@ module Erx
         liberx/backend/fiasco/generated/calls.h
         liberx/backend/fiasco/generated/wire.c
         liberx/backend/fiasco/generated/wire.h
+        liberx/backend/fiasco/generated/wire_admitted.h
         liberx/backend/fiasco/generated/wire_impl.h
         liberx/backend/fiasco/group.c
         liberx/backend/fiasco/group.h

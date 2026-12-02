@@ -11,6 +11,7 @@
 #include "erx/cdefs.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/generated/wire.h"
+#include "liberx/backend/fiasco/generated/wire_admitted.h"
 #include "liberx/backend/fiasco/object.h"
 
 /*
@@ -18,9 +19,10 @@
  * body can reach"): the operations that take a record's index, for records no request
  * names (the fill a create's one path calls, the drain's ends, a budget's sweeps, a
  * task's teardown, the counts of a mapping and the keep of a record the root made), and
- * the caller's task and thread. Only the owners may include it: object.c, budget.c,
- * fault_gate.c, irq.c, service.c, service_task.c, slice.c, time_page.c and vm.c; a body
- * reaches a record only through an admitted argument.
+ * the caller's task and thread; and, through wire_admitted.h's
+ * erx_fiasco_arg_*_record, the record an admitted argument names, for the effects a
+ * body calls with it. Only the owners may include it: object.c, budget.c, fault_gate.c,
+ * group.c, irq.c, service.c, service_task.c, slice.c, time_page.c and vm.c; a body reaches a record only through an admitted argument.
  */
 
 /*

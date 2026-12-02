@@ -12,6 +12,7 @@
 
 #include "erx/abi.h"
 #include "erx/cdefs.h"
+#include "liberx/backend/fiasco/generated/wire.h"
 
 /*
  * Groups as records and interrupts (docs/design-fiasco.md, "Budgets and groups as
@@ -40,18 +41,11 @@ int	erx_group_take_ready(uint32_t max) ERX_WARN_UNUSED_RESULT;
 /* The service's group bodies. */
 int	erx_fiasco_group_create_body(uint32_t task, uint64_t budget, uint64_t *group);
 /*
- * erx_group_configure on a group the root did not take as its own: a handle that names
- * no group of task's is the lookup's refusal, an empty CPU set ERX_EINVAL; the grant is
- * otherwise accepted and not kept, since nothing in the Fiasco backend reads it.
+ * Before a thread's kernel objects: the record of the admitted group a thread created in
+ * task joins, or ERX_FIASCO_GROUP_NONE for an absent one (ERX_CAP_NULL). A group homed
+ * in another task, or a homeless one while task is another group's home, is ERX_ENOTSUP.
  */
-int	erx_fiasco_group_configure_body(uint32_t task, const erx_fiasco_group_configure_request_t *request);
-/*
- * Before a thread's kernel objects: the record of the group a thread created in task by
- * caller joins, or ERX_FIASCO_GROUP_NONE for ERX_CAP_NULL, which names none. A group
- * homed in another task, or a homeless one while task is another group's home, is
- * ERX_ENOTSUP; a handle that names no group of the caller's, the lookup's refusal.
- */
-int	erx_fiasco_group_admit(uint32_t caller, uint32_t task, uint64_t group, uint32_t *record);
+int	erx_fiasco_group_admit(uint32_t task, const erx_fiasco_arg_group_t *group, uint32_t *record);
 /* Once the thread exists: makes task the home of what admit gave. */
 void	erx_fiasco_group_join(uint32_t task, uint32_t record);
 /*
@@ -84,7 +78,8 @@ int	erx_irq_create(uint64_t budget, uint64_t resource, uint32_t kind, uint64_t s
  * another group, ERX_ENOTSUP. A group's 65th object is ERX_ELIMIT. A group of ERX_CAP_NULL
  * unbinds it. A task other than the root names only the group it is the home of or a
  * group it created, as the target and as the group a bound object is in, and any other
- * is ERX_ETYPE.
+ * is ERX_ETYPE. The object needs BIND and the group SIGNAL, else ERX_ERIGHTS; a
+ * thread, the wire's other target, is ERX_ENOTSUP here.
  */
 int	erx_irq_bind(uint64_t irq, uint64_t group, uint64_t label) ERX_WARN_UNUSED_RESULT;
 /*
@@ -96,14 +91,16 @@ int	erx_irq_ack(uint64_t irq) ERX_WARN_UNUSED_RESULT;
 int	erx_irq_trigger(uint64_t irq) ERX_WARN_UNUSED_RESULT;
 
 /*
- * The calls' bodies, on the service, for the calling task. A create's reply carries the
+ * The calls' bodies, on the service, for the calling task and the arguments admission
+ * gave them (docs/design-fiasco.md, "Admission"). A create's reply carries the
  * object in its first word and the message's address and data in its second and third
  * (abi/erx_abi.txt, erx_fiasco_irq_create_request).
  */
-int	erx_fiasco_irq_create_body(uint32_t task, const erx_fiasco_irq_create_request_t *request,
+int	erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_irq_create_request_t *request,
 	    erx_fiasco_reply_t *reply);
-int	erx_fiasco_irq_bind_body(uint32_t task, const erx_fiasco_irq_bind_request_t *request);
-int	erx_fiasco_irq_unbind_body(uint32_t task, uint64_t irq);
+int	erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq,
+	    const erx_fiasco_arg_object_t *target, uint64_t label);
+int	erx_fiasco_irq_unbind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq);
 /*
  * The one placement of an IRQ capability in a holder (docs/design-fiasco.md, "Handles"),
  * which every create, duplicate and pass of an IRQ entry ends in: the record's object goes

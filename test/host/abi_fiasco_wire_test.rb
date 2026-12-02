@@ -64,6 +64,47 @@ class AbiFiascoWireTest < Minitest::Test
     assert status.success?, output
   end
 
+  # An owner takes a record only from an argument that names one: the emitted
+  # record accessors give the record's index for a record, and NULL for an
+  # absent argument, the root's own space or budget, the calling thread and an own
+  # thread, never index 0.
+  RECORD_DRIVER = <<~C
+    int
+    main(void)
+    {
+    	const erx_fiasco_arg_group_t group = { .admitted = { .named = ERX_BACKEND_NAMED_RECORD, .index = 7 } };
+    	const erx_fiasco_arg_group_t absent = { .admitted = { .named = ERX_BACKEND_NAMED_NOTHING } };
+    	const erx_fiasco_arg_space_t root_space = { .admitted = { .named = ERX_BACKEND_NAMED_ROOT_SPACE } };
+    	const erx_fiasco_arg_budget_t root_budget = { .admitted = { .named = ERX_BACKEND_NAMED_ROOT_BUDGET } };
+    	const erx_fiasco_arg_thread_t own = { .admitted = { .named = ERX_BACKEND_NAMED_OWN_THREAD, .index = 2 } };
+    	const erx_fiasco_arg_object_t calling = { .admitted = { .named = ERX_BACKEND_NAMED_CALLING_THREAD } };
+    	const uint32_t *const named = erx_fiasco_arg_group_record(&group);
+
+    	return (named == NULL || *named != 7 || erx_fiasco_arg_group_record(&absent) != NULL ||
+    	    erx_fiasco_arg_space_record(&root_space) != NULL || erx_fiasco_arg_budget_record(&root_budget) != NULL ||
+    	    erx_fiasco_arg_thread_record(&own) != NULL || erx_fiasco_arg_object_record(&calling) != NULL);
+    }
+  C
+
+  def test_a_record_accessor_gives_a_record_only_for_an_argument_that_names_one
+    source = File.read(File.join(Erx::Generated::OUTPUT, GENERATED, 'wire.c'))
+    accessors = source.scan(/^const uint32_t \*\nerx_fiasco_arg_\w+_record\(.*?\n\}\n/m)
+    refute_empty accessors, 'wire.c defines no record accessor'
+    Dir.mktmpdir('erx-fiasco-record-') do |directory|
+      File.write(File.join(directory, 'driver.c'),
+                 ['#include <stddef.h>', '#include <stdint.h>', '#include "liberx/backend/core/handles.h"',
+                  "#include \"#{GENERATED}/wire_admitted.h\"", "#include \"#{GENERATED}/wire_impl.h\"",
+                  *accessors, RECORD_DRIVER].join("\n"))
+      program = File.join(directory, 'driver')
+      output, status = Open3.capture2e(ENV.fetch('ERX_CLANG', 'clang'), '-std=c17', '-Wall', '-Werror',
+                                       *Erx::Generated.include_flags(root: ROOT), '-I', File.join(ROOT, 'include'),
+                                       '-I', ROOT, '-o', program, File.join(directory, 'driver.c'), stdin_data: '')
+      assert status.success?, output
+      output, status = Open3.capture2e(program, stdin_data: '')
+      assert status.success?, "a record accessor gave a record for an argument that names none: #{output}"
+    end
+  end
+
   private
 
   def seeded_outputs(seed = SEED)
