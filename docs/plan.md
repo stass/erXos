@@ -132,8 +132,8 @@ development build of part of that system on the Raspberry Pi 4 and QEMU
 ([0.1](#01-the-preview)).
 0.2, the first release and the target the work is ordered towards, is
 a development build of that system on Fiasco: beyond Phase 1b and track A, less the parts that follow 0.2,
-it takes M9's virtio-pci with MSIs, USB, FAT32 and
-Bluetooth LE complete, and M12's boards and storage with erXos's F2FS
+it takes M9's virtio-pci with MSIs, USB and FAT32 complete, track B's
+Bluetooth LE demo path, and M12's boards and storage with erXos's F2FS
 on the data partition, each in its Fiasco form, ahead of erXos's
 kernel; track Q follows 0.2 ([0.2](#02-the-first-release-a-development-build)).
 The first release build follows 0.2, with the
@@ -183,7 +183,7 @@ numbers are names; the table's order is the order.
 | 1b-I The Raspberry Pi 4 on Fiasco | the Pi 4 boots from its firmware to the shell on its console; a file synced on its SD card survives a power cut; its Ethernet carries UDP echo and a TCP transfer; the kiosk shows on its screen; a clock module on its header keeps the time across a power cut; every guarantee deferred | estimated per part before it starts; the designs give no figure | part (a): Phase 1; (b): 1b-E; (c): 1b-E and 1b-G; (d): 1b-C's part 3; (e): (a) and 1b-E | GR |
 | 1b-J The Raspberry Pi 5 on Fiasco | the Pi 5 boots from its firmware to the shell on its debug UART; its Ethernet carries UDP echo and a TCP transfer through RP1; a USB keyboard and stick work on RP1's hosts; every guarantee deferred | estimated per part before it starts; the designs give no figure | (a), (b): 1b-I's part (a); (c): 1b-I's part (b); (d): 1b-E; (f): 1b-G; (g): 1b-C's part 3; (h): Track U's part (a) | GR5 |
 | 0.1 The preview, erXos's first public preview | a development build's published card boots a Raspberry Pi 4 to the kiosk with live quotes on its screen, root reaches `rc` over SSH with the key on the card's record partition, sets the clock and runs `ps` and `top`, `/data` survives a power cut and a fault or a hang resets the board; the QEMU image of the same build does the same, and Doom, in both images, plays on QEMU with the virtio keyboard and runs its demo loop on the Pi | the clean-room interface header (its images keep the kernel debugger by decision, with its source offered; leaving it out is 0.2's), the end path's reset, the hardware watchdog on every boot, the set-time command and the login key's reader, each estimated before it starts; the milestones it takes carry their own figures | [0.1's dependencies](#01-the-preview) | |
-| 0.2 The first release, a development build | a development build on QEMU `virt` and the Raspberry Pi 4 reaches the console, the kiosk and SSH; a USB keyboard types into the kiosk, a USB stick's FAT32 volume is read and written at `/media`, a phone pairs over Bluetooth LE and talks over its serial line, and `/data` is erXos's F2FS, formatted by the first boot | the backend's parts a development build uses and two Fiasco patches (the clean-room interface header, the debugger's removal and the stop in its place); the milestones it takes carry their own figures | 0.1, Phase 1b and track A, less the parts that follow 0.2, and the Fiasco forms of M9's kernel part's devices, track U, track B and M12's boards and storage | the gates of the milestones it takes: G12, G13, GN-board |
+| 0.2 The first release, a development build | a development build on QEMU `virt` and the Raspberry Pi 4 reaches the console, the kiosk and SSH; a USB keyboard types into the kiosk, a USB stick's FAT32 volume is read and written at `/media`, a phone talks to the Pi 4 over Bluetooth LE through its open serial line and pairs and bonds with the board's pairing card, and `/data` is erXos's F2FS, formatted by the first boot | the backend's parts a development build uses and two Fiasco patches (the clean-room interface header, the debugger's removal and the stop in its place); the milestones it takes carry their own figures | 0.1, Phase 1b and track A, less the parts that follow 0.2, and the Fiasco forms of M9's kernel part's devices, track U, track B's demo path and M12's boards and storage | the gates of the milestones it takes: G12, G13, GN-board |
 | The first release build, on Fiasco | a release build on QEMU `virt` and the Raspberry Pi 4 boots without the development banner, asks for a login and runs an installed app whose code is untrusted, which reaches no other domain, stops at its memory wall and spins in its own band without delaying the display or a driver; the release notes carry the downsides against erXos's kernel | the backend's walls and limits on Fiasco's own mechanisms and two more Fiasco patches (writable or executable, eager FP switching), three if the null-request bench shows that FD32's hardening of its entry costs nothing measurable, estimated before it starts; the milestones it takes carry their own figures | 0.2, and the Fiasco forms of the rest of track P, M10, M12's updates, track D's parts 5 and 9 and M11's closure | the gates of the milestones it takes: GP, GD |
 | Track F Fiasco, improved to the decision | a closed IRQ handle whose slot was reused answers `ERX_ESTALE`; a debugger stops, reads and resumes a thread; a domain spinning in its band gets no more than its grant; a program borrows memory its session has free; a copy-on-write `fork` or a shared file mapping works on Fiasco through the root as pager; each stage removes or narrows its rows of the downsides | about 7,000 to 16,000 lines of C17 and C++ in the fork, the backend and the root, the scheduler stages' 2,000 to 4,050 among them (unverified estimates, none prototyped; [design-fiasco.md](design-fiasco.md#stages-beyond-bands)) | 0.2 | each stage by its tests, the scheduler stages by their before-and-after numbers on Fiasco over the workloads G8 names (E-S1, E-S3 to E-S9); then GF |
 | **Phase 2, if gate GF chooses erXos's kernel** | | | | |
@@ -1714,8 +1714,8 @@ and 1b-I's parts (a) to (d), with SSH's stage 1 over Ethernet in part (c).
 ## 0.2: The first release, a development build
 
 **Goal.** erXos's first release, a development build on Fiasco: the
-system of Phase 1b and track A, less the parts that follow 0.2, with USB, FAT32 and Bluetooth LE
-complete and erXos's F2FS on the data partition. Like every
+system of Phase 1b and track A, less the parts that follow 0.2, with USB and FAT32 complete, Bluetooth
+LE along track B's demo path, and erXos's F2FS on the data partition. Like every
 development build it runs trusted code only and its banner says so.
 What a release build needs, the Fiasco target's walls and limits, the
 release's Fiasco build and the security closure in its Fiasco form,
@@ -1724,8 +1724,11 @@ follows in [the first release build](#the-first-release-build-on-fiasco).
 **Demo.** A development build boots on QEMU `virt` and on a Raspberry
 Pi 4 to the console, the kiosk and SSH. A USB keyboard types into the
 kiosk, a USB stick's FAT32 volume is read and written through a drive
-at `/media`, and a phone finds the machine over Bluetooth Low Energy,
-pairs and bonds with it and talks to it over its serial line. `/data`
+at `/media`, and a phone finds the machine over Bluetooth Low Energy
+and talks to it over its serial line, which is open, with no pairing;
+pairing and bonding are shown on the Pi 4's pairing card, the board's
+test image that serves the bond check
+([design-bluetooth.md](design-bluetooth.md#on-the-board)). `/data`
 is erXos's F2FS, which the card's first boot formats, and keeps its
 files through a power cut. On QEMU the block, network and console
 devices are virtio-pci functions whose interrupts are MSIs.
@@ -1755,8 +1758,8 @@ devices are virtio-pci functions whose interrupts are MSIs.
   SD bring-ups after their starts, follows it;
   USB as [track U](#track-u-usb) takes it in Phase 1b, with FAT32
   volumes served through drives
-  ([design-drives.md](design-drives.md)); Bluetooth LE as
-  [track B](#track-b-bluetooth) takes it, with `bleuart`, root's shell
+  ([design-drives.md](design-drives.md)); Bluetooth LE along
+  [track B](#track-b-bluetooth)'s demo path, with `bleuart`, root's shell
   over its serial service, on the login facet's `root_line`; SSH's
   stages 2 and 3 ([design-ssh.md](design-ssh.md#stages)): the SSH
   domain on port 22 in stage 1's `erx_ssh_dev`'s place, with its login
@@ -1778,7 +1781,9 @@ devices are virtio-pci functions whose interrupts are MSIs.
   part 3, installing an app at run time, and these parts of Phase 1b
   (toybox's applets and evi of 1b-B, the desktop of 1b-F,
   1b-I's header and Wi-Fi in its parts (e) and (f), and the Raspberry
-  Pi 5 of 1b-J) follow 0.2. Track Q follows 0.2, since its
+  Pi 5 of 1b-J) follow 0.2, and so does what track B's demo path does
+  not need ([Track B](#track-b-bluetooth)), an installed app's `ble`
+  grant, which waits for track A's part 3, among it. Track Q follows 0.2, since its
   copy-on-write children, store tracking and space copy
   (`erx_mem_child`, `erx_mem_dirty`, `erx_space_copy`) are refused on
   Fiasco (FD9). The system-call fuzz campaign runs on 0.2; its full
@@ -3271,7 +3276,16 @@ points of the shared mappings meet the named application corpus.
 first"): parts (a) to (c) run beside every other item, since 1b-A is in
 place and QEMU `virt` runs the Bluetooth domain, and part (d) runs beside
 1b-I's board work. No
-milestone depends on the track.
+milestone depends on the track. 0.2 takes its demo path: parts (a) to
+(c), and (d) as far as the board's checklist reaches, with pairing and
+bonding shown on the Pi 4's pairing card, a test image whose `bleuart`
+grant names the bond check `bondcheck` beside `nus`, while the card the
+board ships keeps `bleuart`'s serial line open, with no pairing
+([design-bluetooth.md](design-bluetooth.md#on-the-board)). What the
+demo does not need follows 0.2: an installed app's `ble` grant, which
+waits for [track A](#track-a-apps)'s part 3, installing at run time,
+and the open items of [todo-bluetooth.md](todo-bluetooth.md) that no
+step of the checklist reaches.
 
 **Goal.** A phone app finds an erXos machine, connects to it and talks
 to it over Bluetooth Low Energy, along
@@ -3286,9 +3300,9 @@ authenticated link.
 name; a GATT browser on the phone lists the declared table, writes a
 characteristic that an Erlang handler answers, and receives its
 notifications; a terminal app for Nordic's UART service echoes through
-an app; the phone pairs by typing the passkey the `pair` file shows,
-the machine reboots, and the phone reads an `authenticated` value again
-without pairing.
+an app; on the board's pairing card the phone pairs by typing the
+passkey `btpair display` prints, the machine reboots, and the phone
+reads the bond check's `bonded` value again without pairing.
 
 **Parts.** (a) needs nothing new below it.
 
@@ -3885,7 +3899,7 @@ Phase 1b, in order of its demos (backend rows, hosted backend too; BeamAsm besid
 
 0.1:       published (see 0.1)
 
-0.2:       0.1, Phase 1b and track A, less the parts that follow 0.2 --> virtio-pci with MSIs, USB, FAT32, Bluetooth LE, erXos's F2FS on /data
+0.2:       0.1, Phase 1b and track A, less the parts that follow 0.2 --> virtio-pci with MSIs, USB, FAT32, Bluetooth LE's demo path, erXos's F2FS on /data
              --> the soak and the Pi's manual passes, the images
 
 Release:   0.2 --> the backend on Fiasco's mechanisms, the release's Fiasco build, the closure on Fiasco

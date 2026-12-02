@@ -4430,13 +4430,23 @@ with a Just Works bond's key reads `encrypted` alone; a link encrypted
 with a Passkey Entry bond's key reads all three, `bonded` once the
 store has kept the bond. It is a declaration like any other, so the
 generator, the manifest check and the gate need nothing for it. The
-suite's `ble` grant names it beside `nus`, and the board's pairing
-checklist runs on a test image whose `apps` row offers `ble` with `gatt
-bondcheck`, which serves the service with no app installed, as the
-domain serves every service a `ble` row names
-([The `ble` facet](#the-ble-facet)). `bleuart`'s grant never names it
-and no shipped manifest serves it: the console over Nordic's UART service stays without a bond
-([The console](#the-console)).
+suite's echo domain's `ble` grant names it beside `nus`, and its
+pairing cell's `apps` row offers `ble` with `gatt bondcheck`. The
+board's pairing checklist runs on the Raspberry Pi 4's pairing card, a
+test image that `tools/erx pack --bondcheck` packs from the board's
+development manifest with one change: `bleuart`'s `ble` grant names
+`bondcheck` beside `nus`. The board has no room for another domain, and
+`bondcheck` runs no handler, so the grant that already reaches the
+domain carries it. Each of these serves the service with no app
+installed, as the domain serves every service a `ble` row names
+([The `ble` facet](#the-ble-facet)); `bleuart` attaches `nus` alone. On
+the pairing card a phone reaches what it reaches on the board's card,
+plus the bond check's three constants, each read only on a link
+encrypted to its level, and a pairing only inside a window `btpair`
+opens at the console. The card the board ships and the one the website
+offers name `nus` alone in `bleuart`'s grant, and no shipped manifest
+serves `bondcheck`: the console over Nordic's UART service stays
+without a bond ([The console](#the-console)).
 
 **The exchange check.** What stage 2's exchange needs beyond the
 serial service's writes is shown on a second test service,
@@ -4525,8 +4535,9 @@ unknown when `blew` times out or cannot use Bluetooth. The list:
 the machine appears in the phone's scanner with its name; nRF-style GATT
 browsers show the declared table; a terminal app for Nordic's UART
 service gets root's shell through `bleuart` ([The console](#the-console),
-[Decisions](#decisions), 7); on the test image that serves `bondcheck`
-([On QEMU against Bumble](#on-qemu-against-bumble)), the Bumble peer on
+[Decisions](#decisions), 7); on the pairing card, the test image that
+serves `bondcheck` ([On QEMU against Bumble](#on-qemu-against-bumble),
+"The bond check"), the Bumble peer on
 the dongle runs that table's three pairing rows and its rows for the
 bond's name and for `forget` against the board, with `btpair` typed at
 the board's console, and a phone then pairs by typing the passkey that
@@ -4921,8 +4932,10 @@ list ([todo-performance.md](todo-performance.md)):
     `bleuart`'s grant names `nus` alone, and it holds no grant of the
     control tree and opens no window ([The console](#the-console)).
     Pairing and the gate's levels are exercised on the test service
-    `bondcheck`, which no shipped manifest serves
-    ([On QEMU against Bumble](#on-qemu-against-bumble)).
+    `bondcheck`, which no shipped manifest serves; on the Raspberry Pi
+    4's pairing card, a test image, `bleuart`'s grant also names it,
+    and `bleuart` does not handle it
+    ([On QEMU against Bumble](#on-qemu-against-bumble), "The bond check").
 11. **Decided: the control tree is the service `bluetooth`, found at
     `/svc/bluetooth`.** Every service's control tree, an app's, a
     configured domain's or the system domain's, is at `/svc/NAME`

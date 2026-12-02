@@ -99,6 +99,19 @@ Either writes `build/production-image/raspi4b/`:
   tree had changes, and the digests;
 * `boot/`, the boot partition's files, which netbooting serves.
 
+The Bluetooth pairing checklist runs on the pairing card, the
+development card with one change: `bleuart`'s grant also names the bond
+check, a test service whose values a phone reads only once it has
+paired ([design-bluetooth.md](../design-bluetooth.md#on-the-board)).
+Build it with
+
+```sh
+tools/erx pack --platform raspi4b --bondcheck
+```
+
+It writes the same files to the same directory, so netbooting serves
+it; pack again without `--bondcheck` to go back to the development card.
+
 The website offers the same card as `sdcard-DIGEST.img.xz` with its
 `sdcard-DIGEST.img.receipt.json`, where `DIGEST` is the first 16
 hexadecimal digits of the card image's SHA-256. Check a downloaded card

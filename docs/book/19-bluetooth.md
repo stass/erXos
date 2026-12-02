@@ -755,7 +755,10 @@ through the scripted steps (scan, connect and discover, write and read the
 serial service) and two sessions of root's shell over `bleuart`, which
 the board passes; pairing is not yet run on the board. The design
 runs the same pairing tests against the board from a Bumble peer whose
-controller is a USB dongle on the development host
+controller is a USB dongle on the development host, on the board's
+pairing card: a test image whose `bleuart` grant names `bondcheck`
+beside the serial service, while the card the board ships serves the
+open serial service alone
 ([design-bluetooth.md, On the board](../design-bluetooth.md#on-the-board)).
 
 ## 19.8 Design choices

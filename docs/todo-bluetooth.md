@@ -288,9 +288,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   app), and has its Pairing Request answered Pairing Failed, Pairing Not Supported (a run before stage 4's pairing).
   Still open on the board: the echo
   through decision 7's planned `bleuart` service (the serial item above); a NUS write
-  and its notification answered by it; and pairing, which needs a characteristic that asks for encryption or a
-  peer that starts pairing itself, as the Bumble peer's Pairing Request does (whether macOS starts pairing only at an
-  Insufficient Authentication answer is unverified, and blew has no pairing command).
+  and its notification answered by it; and pairing, which runs on the Pi 4's pairing card (`tools/erx pack
+  --bondcheck`, `BtDomain.pairing_card_manifest`), whose `bondcheck` answers a read on an unencrypted link
+  Insufficient Authentication, with a phone and with a peer that starts pairing itself, as the Bumble peer's Pairing
+  Request does (whether macOS starts pairing only at an Insufficient Authentication answer is unverified, and blew has
+  no pairing command); host tests admit and plan the card's manifest, but the card has not been packed or booted.
 * [Medium] bluetooth, the line device's record (`liberx/backend/core/boot_manifest.c`, `tools/lib/erx/manifest.rb`
   `check_serial_devices`): the `serial` kind row makes the root write a given record for every placed serial device,
   so rule serial-device-granted refuses an ungranted one by exclusion. Choosing the line's record by the grant's index
