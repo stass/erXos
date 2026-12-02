@@ -66,6 +66,15 @@
 %% client's windows by role and hands their pids out as grants, the boot, system A,
 %% system B and record windows to the slot writer alone and the system window to the
 %% manifest's holder of it (PW1).
+%%
+%% Where the medium is not served, window/1 answers this process's own reading of why
+%% (serve/1), the one place that is decided: none for no device and for a verdict on the
+%% medium, which never changes at this boot (a capacity too small for the layout, a record
+%% that differs from it, a mix a cut or a failed write of the rewrite left), as for a role
+%% with no window, so the asker has no tree; and {error, Reason} for a device that failed,
+%% which ends the asker for its domain's paced restart to retry. A reason admission does
+%% not tag as a verdict is taken for a device failure, so a new kind of refusal retries
+%% rather than leaving a tree silently absent.
 
 -module(erx_blk_service).
 -behaviour(gen_server).
@@ -81,18 +90,21 @@
 %% The flags the fresh sector set when it was read, less those cleared since, and of them
 %% the fresh partitions, those whose block 0 held the stamp.
 -type first_boot() :: {Flags :: erx_blk_table:fresh(), Fresh :: erx_blk_table:fresh()}.
-%% served maps each role to its window and holds the first boot's flags; refused holds why
-%% the medium is not served.
+%% served maps each role to its window and holds the first boot's flags; refused holds
+%% window/1's answer for a medium that is not served (serve/1).
 -type state() :: admitting
                | {served, #{erx_blk_table:role() => pid()}, first_boot()}
-               | {refused, term()}.
+               | {refused, none | {error, term()}}.
 
 -spec start_link() -> {ok, pid()} | {error, term()}.
 start_link() ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
 
-%% The window on the partition of Role.
--spec window(erx_blk_table:role()) -> {ok, pid()} | {error, no_window | no_service | {refused, term()}}.
+%% The window on the partition of Role; none when this boot has no such window, the
+%% role's or the medium's, which no restart of the asker changes; or the error of a
+%% device that failed or a service that did not answer, which the asker's paced restart
+%% retries (serve/1).
+-spec window(erx_blk_table:role()) -> {ok, pid()} | none | {error, term()}.
 window(Role) ->
     case whereis(?MODULE) of
         undefined -> {error, no_service};
@@ -125,11 +137,20 @@ serve({ok, Windows, MaxSectors, FirstBoot = {Flags, Fresh}}) ->
     {served, Served, FirstBoot};
 %% no_device is either a machine without a disk, a configuration that has no line, or a disk
 %% erx_blk refused, which erx_blk has already logged: either way, no second line here.
+%% A verdict on the medium, which medium/1 tagged where erx_blk_table gave it, never
+%% changes at this boot, so window/1 answers none (docs/design-recovery.md, "The
+%% ladder": a device that can never work is final). Every other reason is a device
+%% that failed, an atom of erx_blk's or a read that failed, or one admission does not
+%% tag, and window/1 answers it as the error it is, so the asker ends and its paced
+%% restart retries rather than leaving a tree silently absent.
 serve({error, no_device}) ->
-    {refused, no_device};
+    {refused, none};
+serve({error, {medium, Verdict}}) ->
+    log("the medium is not served: ~0p", [Verdict]),
+    {refused, none};
 serve({error, Reason}) ->
     log("the medium is not served: ~0p", [Reason]),
-    {refused, Reason}.
+    {refused, {error, Reason}}.
 
 %% Every window's client is in the driver's own domain, the one window/1 hands it to.
 start_window(Window, MaxSectors) ->
@@ -182,12 +203,12 @@ manifest_path() ->
 admit() ->
     maybe
         {ok, #{capacity := Capacity, max_sectors := MaxSectors}} ?= device(catch_exit(fun erx_blk:info/0)),
-        ok ?= erx_blk_table:check_capacity(Capacity),
+        ok ?= medium(erx_blk_table:check_capacity(Capacity)),
         Flags = read_flags(),
         FoundFresh = erx_blk_table:fresh(Flags, read_blocks(Flags)),
         {ok, Read} ?= read_records(erx_blk_table:records(), []),
         {ok, Records, Fresh} ?= grown(Capacity, Read, FoundFresh),
-        {ok, Windows} ?= erx_blk_table:admit(Capacity, Records),
+        {ok, Windows} ?= medium(erx_blk_table:admit(Capacity, Records)),
         {ok, Windows, MaxSectors, {Flags, Fresh}}
     end.
 
@@ -221,8 +242,13 @@ grown(Capacity, Read, Fresh) ->
                 {ok, Records, settled(Settled, DataSectors, Fresh)}
             end;
         {error, _Reason} = Refused ->
-            Refused
+            medium(Refused)
     end.
+
+%% erx_blk_table's refusal of what the medium holds, tagged as a verdict on the medium
+%% (serve/1); erx_blk_table refuses nothing else.
+medium({error, Verdict}) -> {error, {medium, Verdict}};
+medium(Admitted) -> Admitted.
 
 %% The fresh partitions after a rewrite, from its answer and the rewrite the records read
 %% back would still need.
@@ -339,10 +365,10 @@ handle_call(clear_fresh, {Caller, _Tag}, State = {served, Windows, {Flags, Fresh
 handle_call({window, Role}, _From, State = {served, Windows, _FirstBoot}) ->
     case Windows of
         #{Role := Pid} -> {reply, {ok, Pid}, State};
-        #{} -> {reply, {error, no_window}, State}
+        #{} -> {reply, none, State}
     end;
-handle_call({window, _Role}, _From, State = {refused, Reason}) ->
-    {reply, {error, {refused, Reason}}, State};
+handle_call({window, _Role}, _From, State = {refused, Answer}) ->
+    {reply, Answer, State};
 handle_call(_Other, _From, State) ->
     {reply, {error, badarg}, State}.
 

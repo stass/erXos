@@ -153,21 +153,19 @@ outcome(Volume, Tree) -> {ok, args(?FS, Volume, Tree)}.
 
 %% The volume on the block service's answer for the data window, registered and its
 %% `data` tree mounted at /data, both linked to the holder; none when the service
-%% answers that it has no data window or no device. A mount or a /data mount that
-%% fails, and any other refusal of the window, a device that did not answer within its
-%% deadline or a block service that is gone among them, end the holder with
-%% {data_mount, Reason}, a running child's failure, which the domain's paced restart
-%% retries, so a slow or silent device never makes /data absent for a run.
+%% answers that this boot has no data window: no disk, or a medium it refused for good
+%% (erx_blk_service:window/1). A mount or a /data mount that fails, and an error of the
+%% window, a device that did not answer within its deadline or a block service that is
+%% gone among them, end the holder with {data_mount, Reason}, a running child's failure,
+%% which the domain's paced restart retries, so a slow or silent device never makes
+%% /data absent for a run.
 mounted({ok, Window}) ->
     Volume = data_mount(mount(Window, mode(erx_device_record:records()), boot_option())),
     true = register(?NAME, Volume),
     ok = code:ensure_modules_loaded([erx_fs, erx_fs_grant, ?FS]),
     _Grant = data_mount(erx_fs:start_mounted(?FS, args(?FS, Volume, data), rw, ?POINT)),
     Volume;
-mounted({error, no_window}) ->
-    none;
-mounted({error, {refused, no_device}}) ->
-    %% No disk, no line for one, or a disk erx_blk refused and logged.
+mounted(none) ->
     none;
 mounted({error, Reason}) ->
     exit({data_mount, Reason}).

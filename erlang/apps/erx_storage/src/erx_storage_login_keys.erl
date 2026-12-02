@@ -71,7 +71,7 @@ window, which the service starts exactly when the domain's `-erx_record
 system_image` names it, the domain library's mark of the manifest's
 `record_volume` window (erx_blk_table:booted/1). The start asks for no window:
 the mint's preparer does (mount/0), so the domain's start waits on no device,
-and a domain whose block service has no such window, or no device, has no
+and a domain whose block service answers that it has no such window has no
 tree: the outcome is `none` and every grant ends.
 """.
 -spec start_mint() -> {ok, pid()}.
@@ -79,18 +79,17 @@ start_mint() ->
     erx_fs_mint:start_link(login_keys, ?TREE, ?MODULE, fun mount/0).
 
 %% The mount: the holder over the block service's record_volume window, logging to
-%% the kernel log; none without the window or the device. Any other refusal of the
-%% window, a device that did not answer within its deadline among them, ends the
-%% preparer and with it the mint and the domain, whose restart is paced
-%% (docs/design-startup.md, "Waiting at use").
+%% the kernel log; none when the service answers that this boot has no such window
+%% (erx_blk_service:window/1). An error, a device that did not answer within its
+%% deadline among them, ends the preparer and with it the mint and the domain, whose
+%% restart is paced (docs/design-startup.md, "Waiting at use").
 mount() ->
     case erx_blk_service:window(record_volume) of
         {ok, Window} ->
             {ok, Holder} = start_link(fun(Sector) -> erx_blk_window:read(Window, Sector, 1) end,
                                       fun ?MODULE:log/1),
             {ok, Holder};
-        {error, no_window} -> none;
-        {error, {refused, no_device}} -> none;
+        none -> none;
         {error, Reason} -> exit({login_keys_mount, Reason})
     end.
 

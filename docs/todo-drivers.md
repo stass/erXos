@@ -602,12 +602,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   followed by the domain's paced restart, and each domain's silent-device start test
   ([design-startup.md](design-startup.md#starts-and-devices)); branch `virtio-pci-7` carries a design of
   the links' part.
-* [Low] storage, `erx_storage_data`'s holder: a block service refusal other than `no_device` and
-  `no_service` (`{refused, no_answer}` when admission's `info` times out, `{refused, device}` for a read
-  error) makes every data tree's outcome `none`, so every data grant ends and the machine has no `/data`
-  for the domain's run, with one notice line from each mint;
-  passing refusals should end the holder for a paced restart, configuration ones (a table that differs
-  from the layout) stay final. Needs the block service's refusals split into the two kinds.
 * [Low] storage, `erx_blk_virtio`: a failed bring-up ends the device process, and so the storage domain,
   without a hold of its own, so the pacing is the domain service's alone (design-recovery.md, "A driver
   lives at least its hold"); and a PCIe function that can never work (a device id that disagrees, no

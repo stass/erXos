@@ -88,7 +88,9 @@ service_test_() ->
       fun a_rewrite_the_medium_lost_is_refused_not_admitted/0,
       fun a_rewrite_whose_flush_fails_formats_nothing/0,
       fun a_rewrite_failing_after_a_write_serves_nothing/0,
-      fun a_rewrite_the_medium_lost_whole_leaves_the_partition_not_fresh/0]}.
+      fun a_rewrite_the_medium_lost_whole_leaves_the_partition_not_fresh/0,
+      fun a_medium_verdict_answers_every_window_ask_none/0,
+      fun a_silent_device_answers_every_window_ask_its_error/0]}.
 
 a_packed_medium_names_both_windows_fresh() ->
     start(sector(?BOTH), #{}),
@@ -270,7 +272,7 @@ without_the_data_flag_nothing_grows_and_a_mixed_table_is_refused() ->
     ?assertEqual([], writes()),
     stop(),
     start(sector(?VAULT), #{}, #{?ERX_MEDIUM_DATA_EBR => maps:get(?ERX_MEDIUM_DATA_EBR, new_records())}, ?LONG),
-    ?assertMatch({error, {refused, {mbr, 4, sectors}}}, erx_blk_service:window(data)),
+    ?assertEqual(none, erx_blk_service:window(data)),
     ?assertEqual([], writes()).
 
 %% The data flag alone grows nothing: over a block 0 whose last byte differs from the
@@ -309,7 +311,7 @@ a_rewrite_whose_flush_fails_formats_nothing() ->
 %% as after a cut, and the fresh sector is untouched, so the next boot mends it.
 a_rewrite_failing_after_a_write_serves_nothing() ->
     start(sector(?BOTH), #{{write, ?ERX_MEDIUM_VAULT_EBR} => {error, eio}}, #{}, ?LONG),
-    ?assertMatch({error, {refused, {mbr, 4, sectors}}}, erx_blk_service:window(data)),
+    ?assertEqual(none, erx_blk_service:window(data)),
     ?assertEqual(sector(?BOTH), medium_sector(?FRESH)).
 
 %% Admission reads the records back after the flush rather than trusting what was written:
@@ -317,7 +319,7 @@ a_rewrite_failing_after_a_write_serves_nothing() ->
 %% mixed table, which is refused, not admitted at the grown end.
 a_rewrite_the_medium_lost_is_refused_not_admitted() ->
     start(sector(?BOTH), #{{read_back, ?ERX_MEDIUM_DATA_EBR} => old(?ERX_MEDIUM_DATA_EBR)}, #{}, ?LONG),
-    ?assertMatch({error, {refused, {mbr, 4, sectors}}}, erx_blk_service:window(data)).
+    ?assertEqual(none, erx_blk_service:window(data)).
 
 %% A device that acknowledges all three writes and the flush but returns the old records
 %% leaves a whole table at the packed length, which is admitted, but the data partition is
@@ -380,6 +382,27 @@ start(Fresh, Faults, Sectors, Capacity) ->
     unlink(Service),
     ok.
 
+%% A medium too small for the layout, and a blank one, whose master boot record has no
+%% signature, are verdicts on the medium, which no restart of the asker changes: every
+%% window ask answers none, as an ask for a role the service does not serve does on a
+%% medium it serves.
+a_medium_verdict_answers_every_window_ask_none() ->
+    Roles = [record, boot_a, boot_b, vault, data],
+    start(zeros(), #{}, #{}, 16),
+    ?assertEqual([none], lists:usort([erx_blk_service:window(Role) || Role <- Roles])),
+    stop(),
+    start(zeros(), #{}, #{0 => zeros()}),
+    ?assertEqual([none], lists:usort([erx_blk_service:window(Role) || Role <- Roles])),
+    stop(),
+    start(zeros(), #{}),
+    ?assertEqual(none, erx_blk_service:window({image, <<"none">>})).
+
+%% A device that does not answer admission's first ask, its process gone before it does,
+%% is a device failure, which the asker's restart retries: every window ask answers it.
+a_silent_device_answers_every_window_ask_its_error() ->
+    start(zeros(), #{info => silent}),
+    ?assertEqual([{error, no_answer}], lists:usort([erx_blk_service:window(Role) || Role <- [vault, data]])).
+
 stop() ->
     lists:foreach(fun(Name) ->
                           case whereis(Name) of
@@ -441,6 +464,8 @@ unstamped({write, current, Sector, Bytes, _Accepted}) -> {write, Sector, Bytes};
 unstamped({flush, current, _Accepted}) -> flush;
 unstamped(info) -> info.
 
+answer(info, #{faults := #{info := silent}}) ->
+    exit(silent);
 answer(info, State = #{capacity := Capacity}) ->
     {{ok, #{transport => virtio_mmio, capacity => Capacity, max_sectors => 8, flush => true, detail => #{}}}, State};
 answer({read, Sector, 1}, State = #{medium := Medium, faults := Faults}) ->

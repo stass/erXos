@@ -2327,10 +2327,15 @@ the volume's `data` tree at the storage domain's own `/data`, and sends
 each data tree's mint, which it finds among its supervisor's children
 by its id, the outcome every grant of the tree waits for
 (`erx_fs_mint:outcome/2`,
-[design-startup.md](design-startup.md#the-pending-root)). Only an
-answer that the block service has no data window, or has refused the
-device, makes that outcome `none`; a window ask that fails otherwise,
-its deadline included, is a failed mount, so a slow or silent device
+[design-startup.md](design-startup.md#the-pending-root)). The block
+service alone decides what its refusal means, so the window ask
+answers in two kinds ([design-startup.md](design-startup.md#waiting-at-use)):
+`none` when this boot has no data window, no device or a verdict on
+the medium itself, a capacity too small for the layout, a table that
+differs from it or a mix a cut or a failed write of the rewrite left, which never changes at
+this boot, and that makes the outcome `none`; and an error for a device
+that failed, its deadline included, or a reason the service does not
+know as a verdict, which is a failed mount, so a slow or silent device
 never makes `/data` absent for a run.
 The volume process runs one request at a time, so a request waits for
 the volume's queue, which each client's grant bounds by its requests in

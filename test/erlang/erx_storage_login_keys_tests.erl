@@ -194,15 +194,13 @@ the_start_waits_on_no_device_test() ->
     ?assertMatch({{ok, _}, {window, record_volume}},
                  start_with_silent_service(fun erx_storage_login_keys:start_mint/0)).
 
-%% The block service's answer for the record_volume window: only no window and no device
-%% mean the machine has no such tree, the outcome none, and leave the mint up; any
-%% other refusal, such as a device that did not answer within its deadline, ends the
-%% preparer and with it the mint and the domain, whose restart is paced
-%% (docs/design-startup.md, "Waiting at use").
+%% The block service's answer for the record_volume window: none, the machine has no
+%% such tree, makes the outcome none and leaves the mint up; an error, such as a device
+%% that did not answer within its deadline, ends the preparer and with it the mint and
+%% the domain, whose restart is paced (docs/design-startup.md, "Waiting at use").
 a_window_refusal_ends_the_mint_unless_there_is_no_tree_test() ->
-    Answers = [{error, no_window}, {error, {refused, no_device}}, {error, {refused, no_answer}},
-               {error, {refused, {read, boot, eio}}}, {error, no_service}],
-    ?assertEqual(lists:zip(Answers, [running, running, ended, ended, ended]),
+    Answers = [none, {error, no_answer}, {error, {read, boot, eio}}, {error, no_service}],
+    ?assertEqual(lists:zip(Answers, [running, ended, ended, ended]),
                  [{Answer, after_window_answer(fun erx_storage_login_keys:start_mint/0, Answer)} || Answer <- Answers]).
 
 %% Whether the mint Start starts is running or has ended 300 ms after the block

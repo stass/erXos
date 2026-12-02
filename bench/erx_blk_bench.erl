@@ -81,6 +81,8 @@ region(#{scratch := Scratch}) ->
                 true ->
                     {error, erx_bench_hist:reason("the data window is smaller than the scratch region", Sectors)}
             end;
+        none ->
+            {error, erx_bench_hist:reason("the storage domain serves no data window", none)};
         {error, Why} ->
             {error, erx_bench_hist:reason("the storage domain serves no data window", Why)}
     end.

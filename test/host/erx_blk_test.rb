@@ -92,6 +92,13 @@ class ErxBlkTest < Minitest::Test
     Fault.new(name: "the record window's ban applied to a window of every role", path: TABLE,
               from: '{{record, _Start, _Sectors}, {ok, First}}', to: '{{_Role, _Start, _Sectors}, {ok, First}}',
               caught_by: 'no_window_writes_the_fresh_sector'),
+    # The window ask's answer for a medium not served (docs/design-startup.md, "Waiting at use").
+    Fault.new(name: 'a device that failed answered as no window, so a tree is absent for the run', path: SERVICE,
+              from: '{refused, {error, Reason}}.', to: '{refused, none}.',
+              caught_by: 'a_silent_device_answers_every_window_ask_its_error'),
+    Fault.new(name: 'a verdict on the medium answered as an error, so its domain restarts for ever', path: SERVICE,
+              from: 'medium({error, Verdict}) -> {error, {medium, Verdict}};', to: 'medium({error, Verdict}) -> {error, Verdict};',
+              caught_by: 'a_medium_verdict_answers_every_window_ask_none'),
     Fault.new(name: 'a failed read of the fresh sector answered as a refused medium', path: SERVICE,
               from: 'Flags = read_flags(),', to: '{ok, Flags} ?= {error, fresh},',
               caught_by: 'a_failed_read_of_the_fresh_sector_names_every_window_and_none_fresh'),

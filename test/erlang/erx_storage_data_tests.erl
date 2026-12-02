@@ -533,20 +533,18 @@ a_grant_without_its_root_is_not_started(Module, Volume, Stop) ->
 
 %% The supervisor's start returns within a second while the block service has not
 %% answered for the data window, every declared data tree's mint named; the holder asks
-%% for the window only after the start, and a service that answers it has no window, or
-%% has no device, leaves the supervisor and its mints up with nothing to serve.
-the_data_start_waits_on_no_device_test_() ->
-    [{lists:flatten(io_lib:format("~0p", [Answer])),
-      fun() -> with_silent_service(fun(Down, From) ->
-                   gen_server:reply(From, Answer),
-                   ?assertEqual(running, receive {'DOWN', Down, _, _, Why} -> {ended, Why} after 200 -> running end),
-                   ?assert(lists:all(fun is_process_alive/1, maps:values(persistent_term:get({erx, provides}))))
-               end) end}
-     || Answer <- [{error, no_window}, {error, {refused, no_device}}]].
+%% for the window only after the start, and a service that answers none, the machine has
+%% no data window, leaves the supervisor and its mints up with nothing to serve.
+the_data_start_waits_on_no_device_test() ->
+    with_silent_service(fun(Down, From) ->
+        gen_server:reply(From, none),
+        ?assertEqual(running, receive {'DOWN', Down, _, _, Why} -> {ended, Why} after 200 -> running end),
+        ?assert(lists:all(fun is_process_alive/1, maps:values(persistent_term:get({erx, provides}))))
+    end).
 
-%% A window ask that fails otherwise, as the block service answers {refused, no_answer}
-%% when the device did not answer within its deadline, a refused read of the medium or no
-%% service, is a failed mount: the holder ends, and with it the supervisor, whose domain's
+%% A window ask that answers an error, as the block service answers no_answer when the
+%% device did not answer within its deadline, a failed read of the medium or no service,
+%% is a failed mount: the holder ends, and with it the supervisor, whose domain's
 %% restart is paced, so a silent device never leaves /data absent for a run.
 a_failed_window_ask_ends_the_data_supervisor_test_() ->
     [{lists:flatten(io_lib:format("~0p", [Answer])),
@@ -554,7 +552,7 @@ a_failed_window_ask_ends_the_data_supervisor_test_() ->
                    gen_server:reply(From, Answer),
                    ?assertMatch({ended, _}, receive {'DOWN', Down, _, _, Why} -> {ended, Why} after 2000 -> running end)
                end) end}
-     || Answer <- [{error, {refused, no_answer}}, {error, {refused, {read, boot, eio}}}, {error, no_service}]].
+     || Answer <- [{error, no_answer}, {error, {read, boot, eio}}, {error, no_service}]].
 
 %% Runs Then(Down, From), Down the test's monitor of the supervisor, once
 %% erx_storage_data's start, by a process standing for erx_storage_sup, has returned

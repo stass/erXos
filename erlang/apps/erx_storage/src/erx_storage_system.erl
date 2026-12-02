@@ -64,8 +64,8 @@ requests at once, each with a grant whose root is pending. Its preparer, a
 process linked to it, asks the block service for the `system` window and
 mounts the tree once on it (mount/0), so the domain's start waits on no
 device; each grant then serves that tree with its facet row's rights
-(erx_fs_mint). A boot whose block service has no `system` window, or no
-device, has no tree: the outcome is `none` and every grant ends.
+(erx_fs_mint). A boot whose block service answers that it has no `system`
+window has no tree: the outcome is `none` and every grant ends.
 """.
 -spec start_mint() -> {ok, pid()}.
 start_mint() ->
@@ -73,14 +73,14 @@ start_mint() ->
 
 %% The image of the block service's `system` window, mounted with the layout of this
 %% domain's `system_image` record and logging to the kernel log; none when the service
-%% has no such window or no device. Any other refusal of the window, a device that did
-%% not answer within its deadline among them, ends the preparer and with it the mint
-%% and the domain, whose restart is paced (docs/design-startup.md, "Waiting at use").
+%% answers that this boot has no such window (erx_blk_service:window/1). An error, a
+%% device that did not answer within its deadline among them, ends the preparer and with
+%% it the mint and the domain, whose restart is paced (docs/design-startup.md, "Waiting
+%% at use").
 mount() ->
     case erx_blk_service:window(system) of
         {ok, Window} -> mount(Window, erx_device_record:system_image(), fun ?MODULE:log/1);
-        {error, no_window} -> none;
-        {error, {refused, no_device}} -> none;
+        none -> none;
         {error, Reason} -> exit({system_mount, Reason})
     end.
 
