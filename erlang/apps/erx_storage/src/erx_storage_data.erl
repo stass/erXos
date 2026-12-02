@@ -302,15 +302,17 @@ refused(Reason) -> throw({?MODULE, Reason}).
 
 -doc """
 The mode the data volume mounts in on a boot of Records, the domain library's
-`-erx_record` word lists (erx_device_record:records/0): read_only on a trial
-boot, `boot trial SLOT`, whose mount writes nothing (docs/design-f2fs.md,
-F2-R5), and read_write on any other.
+`-erx_record` word lists (erx_device_record:records/0), as
+erx_blk_table:boot/1 reads them: read_only on a trial boot, whose mount writes
+nothing (docs/design-f2fs.md, F2-R5), and on boot words it refuses, which
+cannot be told from a trial's; read_write on any other.
 """.
 -spec mode([[string()]]) -> read_only | read_write.
 mode(Records) ->
-    case [Slot || ["boot", "trial", Slot] <- Records] of
-        [] -> read_write;
-        [_ | _] -> read_only
+    case erx_blk_table:boot(Records) of
+        {ok, {trial, _Slot}} -> read_only;
+        {ok, _NormalOrNone} -> read_write;
+        {error, bad_boot} -> read_only
     end.
 
 %% ---------------------------------------------------------------------------

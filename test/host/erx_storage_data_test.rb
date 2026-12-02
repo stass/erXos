@@ -90,8 +90,21 @@ class ErxStorageDataTest < Minitest::Test
              replacement: "    ok = formatted(Window),\n    ok = erx_blk_window:clear_fresh(Window),\n" \
                           "    Volume = volume(started(Window, read_write)),\n",
              caught_by: 'a_fresh_partition_is_formatted_mounted_and_laid_out_once_test'),
+    Seed.new(fault: 'the clear issued before the format', source: LAYOUT,
+             anchor: "    ok = formatted(Window),\n    Volume = volume(started(Window, read_write)),\n",
+             replacement: "    ok = erx_blk_window:clear_fresh(Window),\n    ok = formatted(Window),\n" \
+                          "    Volume = volume(started(Window, read_write)),\n",
+             caught_by: 'cuts_in_the_first_boot_end_in_a_whole_volume_test_'),
+    Seed.new(fault: 'a mount tried first on a fresh window', source: LAYOUT,
+             anchor: '                     {true, read_write} -> first_mount(Window, Sectors);',
+             replacement: '                     {true, read_write} -> case started(Window, read_write) of ' \
+                          '{ok, Tried} -> Tried; _ -> first_mount(Window, Sectors) end;',
+             caught_by: 'a_fresh_window_is_formatted_whatever_it_holds_test'),
     Seed.new(fault: 'a trial boot mounting read-write', source: LAYOUT,
-             anchor: '        [_ | _] -> read_only', replacement: '        [_ | _] -> read_write',
+             anchor: '        {ok, {trial, _Slot}} -> read_only;', replacement: '        {ok, {trial, _Slot}} -> read_write;',
+             caught_by: 'a_trial_boot_mounts_read_only_test'),
+    Seed.new(fault: 'boot words the parser refuses mounting read-write', source: LAYOUT,
+             anchor: '        {error, bad_boot} -> read_only', replacement: '        {error, bad_boot} -> read_write',
              caught_by: 'a_trial_boot_mounts_read_only_test'),
     Seed.new(fault: 'a trial formatting a fresh partition', source: LAYOUT,
              anchor: '                 {true, read_only} -> refused(erofs);',

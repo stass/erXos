@@ -64,7 +64,7 @@
 -module(erx_blk_table).
 
 -export([records/0, minimum_sectors/0, check_capacity/1, admit/2, grow/2, place/3]).
--export([booted/1, system_partition/1, read_only/1, grown_end/1]).
+-export([boot/1, booted/1, system_partition/1, read_only/1, grown_end/1]).
 -export([fresh_place/0, flags/1, block_zero/1, fresh/2, fresh_sector/1, place_write/3]).
 -export_type([role/0, window/0, slot/0, record_name/0, reason/0, fresh/0]).
 
@@ -219,7 +219,7 @@ base(_Ebr, _Mbr) -> <<0:(?ERX_MBR_SECTOR_SIZE * 8)>>.
 
 %% The booted slot and the windows it decides, from Arguments, what
 %% erx_device_record:records/0 returns: the slot and its system window, or none and no
-%% window on a boot that names no slot; on boot words boot_slot/1 refuses, none and no
+%% window on a boot that names no slot; on boot words boot/1 refuses, none and no
 %% window too, with the refusal for the caller's log. The system window is the holder's
 %% of the manifest's system window row, the one domain the domain library gives a
 %% system_image record: a holder whose record erx_device_record:system_image/1 does not
@@ -231,9 +231,9 @@ base(_Ebr, _Mbr) -> <<0:(?ERX_MBR_SECTOR_SIZE * 8)>>.
 -spec booted(term()) -> {slot() | none, [window()],
                          ok | {error, bad_boot | {bad_device_record, string()}}}.
 booted(Arguments) ->
-    {Slot, System, Status} = case boot_slot(Arguments) of
+    {Slot, System, Status} = case boot(Arguments) of
                                  {ok, none} -> {none, [], ok};
-                                 {ok, Booted} -> system_window(Booted, erx_device_record:system_image(Arguments));
+                                 {ok, {_Value, Booted}} -> system_window(Booted, erx_device_record:system_image(Arguments));
                                  Refused -> {none, [], Refused}
                              end,
     {Slot, System ++ record_volume_window(erx_device_record:record_volume(Arguments)), Status}.
@@ -246,19 +246,27 @@ record_volume_window(false) ->
 system_window(Slot, {ok, _Layout}) -> {Slot, system_window(Slot), ok};
 system_window(Slot, {error, _} = Refused) -> {Slot, [], Refused}.
 
-%% The slot of `-erx_record boot VALUE SLOT` in Arguments, by the names of
-%% include/erx/core/boot_pair.h: none when there is no such word list or its value is
-%% unknown; bad_boot for more than one, for words after the slot, or for a value and slot
-%% that are not a pair boot_pair.h accepts.
-boot_slot(Arguments) when is_list(Arguments) ->
+-doc """
+The boot `-erx_record boot VALUE SLOT` in Arguments names, what
+erx_device_record:records/0 returns, by the names of include/erx/core/boot_pair.h:
+none when there is no such word list or its value is unknown, {Value, Slot} for a
+normal or trial boot of slot a or b, and bad_boot for more than one list, for
+words after the slot, or for a value and slot that are not a pair boot_pair.h
+accepts. The one reader of the boot words: booted/1 takes the slot from it and
+erx_storage_data:mode/1 the trial.
+""".
+-spec boot(term()) -> {ok, none | {normal | trial, slot()}} | {error, bad_boot}.
+boot(Arguments) when is_list(Arguments) ->
     case [Words || ["boot" | Words] <- Arguments] of
         [] -> {ok, none};
         [["unknown", "none"]] -> {ok, none};
-        [[Value, "a"]] when Value =:= "normal"; Value =:= "trial" -> {ok, a};
-        [[Value, "b"]] when Value =:= "normal"; Value =:= "trial" -> {ok, b};
+        [["normal", "a"]] -> {ok, {normal, a}};
+        [["normal", "b"]] -> {ok, {normal, b}};
+        [["trial", "a"]] -> {ok, {trial, a}};
+        [["trial", "b"]] -> {ok, {trial, b}};
         _ -> {error, bad_boot}
     end;
-boot_slot(_Arguments) ->
+boot(_Arguments) ->
     {error, bad_boot}.
 
 %% The system window of a boot that booted Slot, on that slot's system partition.
