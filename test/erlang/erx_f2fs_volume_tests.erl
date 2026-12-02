@@ -632,7 +632,9 @@ churn_seed_workload(Volume, Root) ->
     ok = marked(Volume, Gone, [{0, 4}, {1000, 5}]),
     _E = directory(Volume, D, <<"e">>),
     ?assertEqual(ok, erx_f2fs:fsync(BigHandle, Volume)),
-    {paths(Volume, Root), D, Big}.
+    {DirNid, _} = D,
+    {BigNid, _} = Big,
+    {paths(Volume, Root), DirNid, BigNid}.
 
 %% oracle_churn_facts([Directory]) writes to Directory, as facts.txt, what
 %% Linux's churn changed between seed.img and churned.img there: a line
