@@ -36,10 +36,9 @@
 %%
 %% * one_timer: the armed deadlines are exactly the pending operations' tags,
 %%   so every operation ends and none has two;
-%% * current_pair: every grant that is not idle carries the server's and its
-%%   grantee's current ready and reachable incarnations (a grantee from its
-%%   agent report), and an installed facet is the
-%%   server's;
+%% * current_pair: every grant that is not idle carries its server's current
+%%   ready incarnation and its grantee's current one, reachable or ready (a
+%%   grantee from its agent report), and an installed facet is the server's;
 %% * authentic_mint: every mint request goes to the mint of the server's
 %%   current incarnation, never to another domain's;
 %% * authentic_install: every install goes to a current grantee, a row
@@ -658,12 +657,15 @@ explore_two_sessions_test_() ->
 
 %% App trees (docs/design-app-trees.md, "Providing" and "Granting"): two sessions,
 %% each a provider of dash, a commander or both by its id (tree_role/1), which may
-%% report a forged mint while the hostile act is left. Two, not three: a third
-%% session's state space outruns the module's deadline, so a commander-only session's
-%% ro rights are pinned by an_app_tree_is_granted_to_each_commander_test and
+%% report a forged mint while the hostile act is left. No incarnation of S starts: an app
+%% tree's server is its provider, never S, and S's grants to two sessions are
+%% explore_two_sessions_test_'s, so S's moves would only interleave with the trees'. Two
+%% sessions, not three: a third session's state space outruns the module's deadline, so
+%% two commanders beside a provider are pinned by
+%% an_app_tree_is_granted_to_each_commander_test and
 %% a_newer_provider_replaces_the_older_and_is_logged_test instead.
 explore_app_trees_test_() ->
-    {timeout, 300, fun() -> explore_and_report([], 1, 2, true) end}.
+    {timeout, 300, fun() -> explore_and_report([], 0, 2, true) end}.
 
 explore_and_report(Grantees, Incarnations, Sessions) ->
     explore_and_report(Grantees, Incarnations, Sessions, false).
@@ -675,8 +677,8 @@ explore_and_report(Grantees, Incarnations, Sessions, Trees) ->
 %% The model's state: per row its incarnations started and its live one, as
 %% {running | reachable | reported | ready, Id, Honest}; the next domain id; the messages
 %% in flight to the core; the requests the core made of a party; the armed
-%% deadlines; the tags whose introduction succeeded; the installs sent, as
-%% {Tag, GranteeId}; the highest tag issued; the hostile act and the duplicate
+%% deadlines; of the armed tags, those whose introduction succeeded and the installs
+%% sent, as {Tag, GranteeId}, sorted; the highest tag issued; the hostile act and the duplicate
 %% left; whether the run is honest; and each session started, running or
 %% ready by its id, and how many more may start; whether sessions take part in app
 %% trees, and the current provider of dash, if any.
@@ -738,7 +740,7 @@ apply_action({arm, Tag, _}, #{armed := Armed, tags := Tags} = Env, Node, Label, 
     Env#{armed := lists:sort([Tag | Armed]), tags := Tag};
 apply_action({disarm, Tag}, #{armed := Armed} = Env, Node, Label, Seen) ->
     lists:member(Tag, Armed) orelse violation(one_timer, Node, Label, Seen),
-    Env#{armed := Armed -- [Tag]};
+    retire(Tag, Env);
 apply_action({introduce, Tag, ServerId, GranteeId}, #{reqs := Reqs} = Env, Node, Label, Seen) ->
     (lists:member(ServerId, [ready_id(?S, Env), provider_id(Env)]) andalso GranteeId =/= 4
      andalso is_grantee(GranteeId, Env))
@@ -755,7 +757,7 @@ apply_action({install, Tag, GranteeId, {svc, ?DASH}, Interface, Facet},
     (is_commander(GranteeId, Env) andalso Interface =:= ?ERX_SERVICE_SVC
      andalso Facet =:= {facet(provider_id(Env)), ?TREE, tree_rights(GranteeId)} andalso lists:member(Tag, Introduced))
         orelse violation(authentic_tree_install, Node, Label, Seen),
-    Env#{reqs := lists:sort([{install, Tag, GranteeId} | Reqs]), installs := [{Tag, GranteeId} | Installs]};
+    Env#{reqs := lists:sort([{install, Tag, GranteeId} | Reqs]), installs := lists:sort([{Tag, GranteeId} | Installs])};
 apply_action({mint, Tag, Mint, data, GranteeId, Limits}, #{reqs := Reqs} = Env, Node, Label, Seen) ->
     ServerId = ready_id(?S, Env),
     (Mint =:= mint(ServerId) andalso honest_report(?S, Env) andalso is_grantee(GranteeId, Env))
@@ -767,7 +769,7 @@ apply_action({install, Tag, GranteeId, data, Interface, Facet},
     (is_grantee(GranteeId, Env) andalso Interface =:= ?ERX_SERVICE_FILES andalso Facet =:= held(ready_id(?S, Env))
      andalso (GranteeId =:= 4 orelse lists:member(Tag, Introduced)))
         orelse violation(authentic_install, Node, Label, Seen),
-    Env#{reqs := lists:sort([{install, Tag, GranteeId} | Reqs]), installs := [{Tag, GranteeId} | Installs]};
+    Env#{reqs := lists:sort([{install, Tag, GranteeId} | Reqs]), installs := lists:sort([{Tag, GranteeId} | Installs])};
 apply_action({Log, _Reason, _Detail}, Env, _Node, _Label, _Seen) when Log =:= refused; Log =:= dropped; Log =:= superseded ->
     Env;
 apply_action({failed, _Key, _Pair, _Reason}, Env, _Node, _Label, _Seen) ->
@@ -823,9 +825,14 @@ check_session_entries(Grants, #{sessions := Sessions}, Node, Seen) ->
 
 check_honest_progress(Grants, #{msgs := Msgs, reqs := Reqs, honest := Honest} = Env, Node, Seen) ->
     Stuck = [Key || Key := Grant <- Grants, Grant =:= idle orelse element(1, Grant) =/= installed,
-                    honest_report(?S, Env), not lists:member(none, tuple_to_list(current_pair(Key, Env)))],
+                    honest_server(Key, Env), not lists:member(none, tuple_to_list(current_pair(Key, Env)))],
     (Honest andalso Msgs =:= [] andalso Reqs =:= [] andalso Stuck =/= [])
         andalso violation(honest_progress, Node, state, Seen).
+
+%% Whether grant Key's server reported honestly: S's ready incarnation for data; an app
+%% tree's provider always, since a forged mint spends the hostile act.
+honest_server({_Grantee, data}, Env) -> honest_report(?S, Env);
+honest_server({_Grantee, {svc, _Name}}, _Env) -> true.
 
 %% The pair the model says grant Key should carry.
 current_pair({system, data}, Env) -> {ready_id(?S, Env), 4};
@@ -940,9 +947,9 @@ provides(?T, Id, honest) -> #{data => mint(Id)}.
 %% A session started with the next id while starts are left; a running session's agent
 %% reporting, then its ready report, each of which the core hears at once; any session ending, its requests
 %% gone with it.
-session_moves(#{sessions := Sessions, session_starts := Left, next_id := Id, reqs := Reqs} = Env) ->
+session_moves(#{sessions := Sessions, session_starts := Left, next_id := Next, reqs := Reqs} = Env) ->
     [{{session_start, Id}, none, Env#{sessions := Sessions#{Id => running}, session_starts := Left - 1, next_id := Id + 1}}
-     || Left > 0] ++
+     || Left > 0, Id <- session_ids(Next, Env)] ++
     [{{session_agent, S}, {session_reachable, rows(S), S, node_of(S), mark(S), session_trees(S, Env)},
       Env#{sessions := Sessions#{S := reachable}}}
      || S := running <- Sessions] ++
@@ -963,6 +970,12 @@ session_reports(S, Env) ->
 
 session_ready(S, Provides, Env) -> {session_ready, S, node_of(S), session_trees(S, Env), Provides}.
 
+%% The ids a session may start with: the next, or with app trees, where no row starts,
+%% also either of the two after it, as if another domain had taken them, so two sessions
+%% take any two of the three parts tree_role/1 gives.
+session_ids(Next, #{trees := true}) -> [Next, Next + 1, Next + 2];
+session_ids(Next, _Env) -> [Next].
+
 %% Each message in flight delivered, once, or once and kept for a duplicate.
 message_moves(#{msgs := Msgs, dup := Dup} = Env) ->
     lists:append([deliver(Msg, Env#{msgs := Msgs -- [Msg]}) ++
@@ -981,8 +994,12 @@ deliver(Msg, Env) ->
 request_moves(#{reqs := Reqs} = Env) ->
     lists:append([answers(Req, Env#{reqs := Reqs -- [Req]}) || Req <- lists:usort(Reqs)]).
 
-answers({introduce, Tag}, #{introduced := Introduced} = Env) ->
-    [{{introduced, Tag}, {introduced, Tag, ok}, Env#{introduced := lists:sort([Tag | Introduced])}} |
+answers({introduce, Tag}, #{introduced := Introduced, armed := Armed} = Env) ->
+    Kept = case lists:member(Tag, Armed) of
+               true -> lists:sort([Tag | Introduced]);
+               false -> Introduced
+           end,
+    [{{introduced, Tag}, {introduced, Tag, ok}, Env#{introduced := Kept}} |
      [{{introduce_refused, Tag}, {introduced, Tag, {error, elimit}}, spend(hostile, Env)} || hostile(Env)]];
 answers({mint, Tag, ServerId}, Env) ->
     Replies = [{honest, reply(ServerId)}] ++
@@ -994,7 +1011,15 @@ answers({install, Tag, GranteeId}, Env) ->
     [{{acknowledge, Tag}, none, send({installed, GranteeId, Tag}, Env)}].
 
 deadline_moves(#{armed := Armed} = Env) ->
-    [{{deadline, Tag}, {deadline, Tag}, Env#{armed := Armed -- [Tag], honest := false}} || Tag <- Armed].
+    [{{deadline, Tag}, {deadline, Tag}, (retire(Tag, Env))#{honest := false}} || Tag <- Armed].
+
+%% Tag's operation is over: its deadline is gone, and so is what the model kept of its
+%% introduction and installs, which a check reads only for an armed tag. A step the core
+%% took for a retired tag finds neither, so forgetting them makes the model no laxer, and
+%% runs that differ only in a finished operation's history become one state.
+retire(Tag, #{armed := Armed, introduced := Introduced, installs := Installs} = Env) ->
+    Env#{armed := Armed -- [Tag], introduced := Introduced -- [Tag],
+         installs := [Install || {Installed, _} = Install <- Installs, Installed =/= Tag]}.
 
 %% Any domain the model started, or 99, answers any tag issued so far, as a mint
 %% with a facet of its own or as a grantee.
