@@ -262,10 +262,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   device-layer inspection item), and move counters the line drivers write to the log, such as `erx_mini_uart`'s
   receive overruns (todo-drivers.md), onto it.
 * [Medium] bluetooth, the Pi 4's patch (docs/design-bluetooth.md "The bring-up", step 4, and "Decisions", 4):
-  the Pi 4's development manifest names no patch, so its controller runs on the ROM alone, because no Pi 4 image
-  carries `BCM4345C0.hcd` and the fetch step does not pin it; fetch and pack it into `erx_bt`'s `priv` directory of
-  the Pi 4's images, with its license, and add `-erx_bt patch` and `-erx_bt patch_manufacturer` to the Bluetooth
-  row of `config/manifest/raspi4b-development.txt`.
+  the Pi 4's images pack `BCM4345C0.hcd` into `erx_bt`'s `priv` from its `deps.lock` pin, tested on the host against
+  a stand-in file only; no board run has loaded the patch, so whether the controller takes it in the mode every
+  reset boots, and advertises after it, is unverified. A Pi 4 image builds only on a host whose fetch step has
+  fetched the pin, and that fetch accepts Cypress's driver license on that host.
 * [Medium] bluetooth, the line's service side (docs/design-bluetooth.md "The controller's line"): the keeper, `erx_line`,
   serves its tree's grants as the system domain's `line` service (`erx_facet:serve/2`, with its seeded fault in
   `test/host/erx_line_test.rb`), under the development manifest's `service line`, ungranted; the line grant's device is a

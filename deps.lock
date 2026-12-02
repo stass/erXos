@@ -353,6 +353,26 @@
       "status": "permanent"
     },
     {
+      "id": "cypress-bt-bcm4345c0",
+      "kind": "file",
+      "version": "1.2-13+rpt2",
+      "url": "https://raw.githubusercontent.com/RPi-Distro/bluez-firmware/cdf61dc691a49ff01a124752bd04194907f0f9cd/debian/firmware/broadcom/BCM4345C0.hcd",
+      "sha256": "51c45e77ddad91a19e96dc8fb75295b2087c279940df2634b23baf71b6dea42c",
+      "filename": "BCM4345C0.hcd",
+      "license": "LicenseRef-Cypress-driver",
+      "status": "permanent"
+    },
+    {
+      "id": "cypress-bt-license",
+      "kind": "file",
+      "version": "a1ebb5ad7eae",
+      "url": "https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/LICENSES/LICENCE.cypress?id=a1ebb5ad7eae3caca60b8b3db5792cf43339ba58",
+      "sha256": "ae0db6cc4db33941148df0f67de53e76a77b1b5a46b3165edb7040aa2750015f",
+      "filename": "LICENCE.cypress",
+      "license": "LicenseRef-Cypress-driver",
+      "status": "permanent"
+    },
+    {
       "id": "rpi-firmware-start4",
       "kind": "file",
       "version": "1.20260915",

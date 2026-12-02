@@ -356,12 +356,15 @@ Launch RAM records, so a damaged file sends nothing. A controller
 that reports another manufacturer than the manifest names, in two
 answers that agree, stops the bring-up with a final verdict, which no restart retries, so no vendor
 command reaches a chip it was not written for. The reader and these checks are **Built**, with host
-tests. The Pi 4's development image carries no patch: the controller's ROM
-alone advertises on the board. The design has the image carry
-`BCM4345C0.hcd`, unmodified under Cypress's license, and load it in the
+tests. The Pi 4's development manifest names its patch,
+`BCM4345C0.hcd`, and the image build packs the file the fetch step
+verified, unmodified under Cypress's license, into `erx_bt`'s `priv`,
+with the license's text in the image's notices; that is **Built**, with
+host tests against a stand-in file. The bring-up loads it in the
 mode every reset boots, the one that answers every command, so the patch
 needs no other kind of reset; that this mode takes the patch is a board
-probe's question.
+probe's question, since the controller's ROM alone has advertised on the
+board.
 
 ### 19.4.3 Commands and controller credits
 

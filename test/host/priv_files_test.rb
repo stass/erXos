@@ -7,7 +7,10 @@ require 'fileutils'
 require 'json'
 require 'minitest/autorun'
 require 'tmpdir'
+require_relative '../../tools/lib/erx/abi'
 require_relative '../../tools/lib/erx/dependencies'
+require_relative '../../tools/lib/erx/manifest'
+require_relative '../../tools/lib/erx/platform'
 require_relative '../../tools/lib/erx/priv_files'
 
 # A data file of an application's priv/ that a manifest names (PrivFiles): the Pi 4's
@@ -51,6 +54,7 @@ class PrivFilesTest < Minitest::Test
 
   def bt_row(*words) = [*words, *BT_ARGS]
 
+  def codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
 
   # A row naming the patch packs the fetched file itself, under the license and status
   # its pin records, with the license's pinned text as its notice.
@@ -108,5 +112,15 @@ class PrivFilesTest < Minitest::Test
     assert_match(/source cypress-bt-bcm4345c0 is not fetched; .*fetch --source cypress-bt-bcm4345c0/, error.message)
     File.write(File.join(@root, 'deps.lock'), JSON.generate('version' => 1, 'sources' => [@license]))
     assert_raises(Erx::Error) { Erx::PrivFiles.place(named, dependencies: dependencies) }
+  end
+
+  # The boards' manifests: the Pi 4's Bluetooth row names its patch and manufacturer, and
+  # QEMU virt's names none, so its images and the browser demo carry no patch.
+  def test_the_pi_4_manifest_names_the_patch_and_qemu_virt_none
+    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
+    named = Erx::PrivFiles.named(Erx::Manifest.domain_args(source: pi, codec: codec))
+    assert_equal [Erx::PrivFiles::Named.new(kind: Erx::PrivFiles::BT_PATCH, name: 'BCM4345C0.hcd')], named
+    virt = Erx::Platform.development(ROOT).manifest_source(ROOT)
+    assert_empty Erx::PrivFiles.named(Erx::Manifest.domain_args(source: virt, codec: codec))
   end
 end

@@ -590,7 +590,7 @@ domain bt
   release @artifact.bt
   restarts 5
   restart_period_s 600
-  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -eval ok=erx_bt_top:start_stack()"
+  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -erx_bt patch 'BCM4345C0.hcd' -erx_bt patch_manufacturer 15 -eval ok=erx_bt_top:start_stack()"
 service ble
   server @domain.bt
   interface ble
