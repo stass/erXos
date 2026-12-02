@@ -142,15 +142,15 @@ Each requirement that would otherwise be a rule of its own follows:
   of the restarted service: the recovery that exists for any domain's
   end, with no reconnection protocol of its own.
 
-The login service still keeps a table of logins, keyed by owner, which
-it monitors. The table is bookkeeping for the bounds and the cookie, not
-for lifetimes: a row is what the owner has outstanding, and it goes when
+The login service still keeps its tables of cookies and logins, keyed by
+owner, which it monitors. The tables are bookkeeping for the bounds and
+the cookie, not for lifetimes: what an owner has outstanding goes when
 the owner ends.
 
 * **The owner is the front end's word.** The facet behaviour checks that
   the caller is a process of the grantee's domain, and no more
   ([Context](#context)). A front end's own code calls from the process
-  that serves a connection, so the row is that connection's: SSH's key
+  that serves a connection, so the owner is that connection's: SSH's key
   login binds a signature to the cookie of one connection's first
   exchange ([design-ssh.md](design-ssh.md#logging-in)), and both the
   cookie and the login that uses it come from the connection's state
@@ -161,17 +161,21 @@ the owner ends.
   not hold already, since it runs every one of its connections' code and
   keeps any of its processes alive as long as it likes. What the facet
   guarantees is the boundary between domains: no front end names a
-  process of another domain, so none reaches another front end's rows,
+  process of another domain, so none reaches another front end's cookies or logins,
   and no session it starts is bound to a process it does not own.
 * **One login per owner.** An owner logs in at most once in its life; a
   second login from it is refused `badarg`. A front end that serves
   several people runs a process for each, as the SSH daemon does for
   each connection.
-* **L6, a bound per grant.** Each grant's rows are at most its `logins`
+* **L6, a bound per grant.** Each grant's owners are at most its `logins`
   parameter; past it `cookie` and the logins answer `unavailable`. Each
-  row costs the system domain a monitor and a few words, so the
-  manifest's grants bound the table. Nothing evicts a row to make room:
-  a row goes only with its owner, a failed login or its cookie's grace.
+  owner costs the system domain a monitor and a few words, so the
+  manifest's grants bound the tables, counting each owner once whether it
+  holds a cookie, a login or both; a `key_ok` takes no row and is bounded
+  instead by the facet's forwards in flight, which the lookup's deadline
+  frees. Nothing evicts an owner to make room: a cookie goes with its
+  owner, its grace or its match, and a login with its owner or a failed
+  check.
 
 ### Who holds it
 
@@ -183,7 +187,7 @@ by a facet row of the manifest naming two parameters:
   the `served_by session` interfaces (`?ERX_LINES`): `tty_line` for a
   front end whose connections master ttys, `web_line` for the web
   domain;
-* `logins`, the grant's bound on rows.
+* `logins`, the grant's bound on owners.
 
 The row's operation list is the grant's methods, through the facet
 behaviour's operation check: a front end calls only the operations its
@@ -222,9 +226,9 @@ the row does not list.
 
 | Operation | Checks | Answer |
 | --- | --- | --- |
-| `cookie()` | the owner has not logged in and has no login being checked; draws 16 bytes from `erx_bytes:entropy/1` and keeps them in the owner's row for the login grace, 120 s, replacing the row's last | `{ok, Cookie}`, or `{error, unavailable}` when the generator fails or the grant's rows are full |
-| `key_ok(User, KeyBlob)` | `User` names an enrolled principal whose login keys hold `KeyBlob` | `true` or `false`, the same for an unknown principal and an unknown key |
-| `login_key(User, Exchange, Alg, KeyBlob, Sig, Peer)` | the owner's row holds an outstanding cookie; the exchange, signed data and signature as [design-ssh.md](design-ssh.md#logging-in) gives them, checked by the verifier against `KeyBlob` as the request arrives; then `KeyBlob` among `User`'s login keys, as `key_ok` checks | `{ok, Line}` or `{error, no_match \| unavailable \| badarg}` |
+| `cookie()` | the owner has not logged in and has no login being checked; draws 16 bytes from `erx_bytes:entropy/1` and keeps them as the owner's cookie for the login grace, 120 s, replacing its last | `{ok, Cookie}`, or `{error, unavailable}` when the generator fails or the grant's `logins` are full |
+| `key_ok(User, KeyBlob)` | `User` names an enrolled principal whose login keys hold `KeyBlob`: the facet forwards it straight to the principal service's lookup of keys ([The keys lookup](#the-keys-lookup)), which compares `KeyBlob` whole with each of root's blobs; the login service never sees it | `true` for a match, else `false`, the same for an unknown principal, an unknown key, a failed lookup and a lookup that is not running |
+| `login_key(User, Exchange, Alg, KeyBlob, Sig, Peer)` | the owner holds an outstanding cookie; the exchange, signed data and signature as [design-ssh.md](design-ssh.md#logging-in) gives them, checked by the verifier against `KeyBlob` as the request arrives; then `KeyBlob` among `User`'s login keys, as the lookup of `key_ok` decides | `{ok, Line}` or `{error, no_match \| unavailable \| badarg}` |
 | `login_passphrase(User, Passphrase, Peer)` | the owner has not logged in and has no login being checked; the passphrase checker of [The passphrase check](#the-passphrase-check), class `network` | `{ok, Line}` or `{error, no_match \| limited \| unavailable \| badarg}` |
 | `root_line()` | the owner has not logged in; the console holds a root session, `erx_console:login_session/0` | `{ok, Line}`, that session's `line` minted for the grantee with the login facet as the opening, as the host link's `web` facet mints root's `web_line` (`erx_hostlink_web:root_line/2`); `{error, unavailable}` when the console holds none or the mint fails, which leaves no row |
 
@@ -234,9 +238,8 @@ which only a development build has, and which only a development
 manifest can grant (above). The line ends with the login facet, so with
 the grantee's session, and with the console's session; each tty opened
 through it ends with its master, as every session tty does. The owner's
-row is kept for the owner's life, as a login's is, so the grant's
-`logins` of 1 bounds what `bleuart` can make the service keep to one
-row and one line.
+login is kept for the owner's life, so the grant's `logins` of 1 bounds
+what `bleuart` can make the service keep to one owner and one line.
 
 On a match the service starts a session of the principal from its
 template (`erx_domain:start_session/2`) with `ends_with` naming the
@@ -288,41 +291,50 @@ key and with its timing not equalized
 grants the system-shell facet, at a secure line, and no front end's line
 is one.
 
-### A row's states
+### An owner's states
 
-The login service keeps one row per owner that has something
-outstanding, in one of three states: **cookie**, an outstanding cookie
-and its grace timer; **pending**, a login whose check, session start or
-line mint is outstanding, holding the request id of that one step, the
-facet's reply address, the state to return to on a failed check and
-the session the row started, none for `root_line`, which borrows
-the console's; and **logged in**, which holds the session and is final. No owner has
-more than one row, and a row in pending or logged in refuses every
-operation `badarg`, so an owner has at most one login in progress, and a
-second request from it while one is checked takes no row and starts
-nothing.
+The login service keeps two tables, both by owner. **Cookies** hold an
+owner's outstanding cookie and its grace timer. **Logins** hold an owner's
+login, in one of two states: **pending**, a login whose check, session
+start or line mint is outstanding, in the phase **checking**,
+**starting** or **minting**, holding the request id of that one step, the
+facet's reply address and the session the login started, none for
+`root_line`, which borrows the console's; and **logged in**, which holds
+the session and is final. An owner with a login has no operation but
+`badarg`, so it has at most one login in progress, and a second request
+from it while one is checked takes nothing and starts nothing. A request
+through another grant than the one holding the owner's cookie is `badarg`
+too, so no grant acts on another's. A cookie and a login are independent:
+a failed check frees the login alone, and the cookie stays for another
+try while its grace lasts; a grace ends its cookie whatever state the
+owner's login is in. A match retires the owner's cookie, so a cookie logs
+in at most once.
 
 | State | Event | Next | Effect and answer |
 | --- | --- | --- | --- |
-| none | `cookie()` | cookie | a row taken, or `unavailable` when the grant's are full or the generator fails; the owner monitored; the grace armed |
+| none | `cookie()` | cookie | an owner taken, or `unavailable` when the grant's `logins` are full or the generator fails; the owner monitored; the grace armed |
 | cookie | `cookie()` | cookie | the cookie replaced, the grace armed again |
-| none, cookie | `login_passphrase` | pending | a row taken from none, or `unavailable`; the checker asked |
-| cookie | `login_key`, its signature verified | pending | the principal service asked whether `KeyBlob` is among `User`'s login keys |
-| cookie | `login_key`, its signature not verified | cookie | `no_match` |
+| none, cookie | `login_passphrase` | pending, checking | an owner taken from none, or `unavailable` when the grant's are full; the checker asked |
+| cookie | `login_key`, its signature verified over an exchange that carries the owner's cookie | pending, checking | the principal service's lookup asked whether root's keys hold `KeyBlob` |
+| cookie | `login_key`, its signature not verified, or verified over an exchange that carries another cookie | cookie | `no_match` |
 | none | `login_key` | none | `no_match` |
-| none | `root_line()`, the console holding a root session | pending | a row taken, or `unavailable`; that session's line minted |
+| none | `root_line()`, the console holding a root session | pending, minting | an owner taken, or `unavailable` when the grant's are full; that session's line minted |
 | none | `root_line()`, the console holding none | none | `unavailable` |
 | pending, logged in | any operation | unchanged | `badarg` |
-| pending | the checker's match, or the key found | pending | a cookie the row returns to retired; the session started |
-| pending | the checker's other answer, or the key not found | the state returned to | that answer, `no_match` for a key not found; returning to none frees the row |
-| pending | the session started | pending | the line minted |
-| pending | the start refused | none | `unavailable`, logged; the row freed |
-| pending | the line minted | logged in | `{ok, Line}` |
-| pending | the mint refused | none | the session the row started stopped, and none for a `root_line` row, so the console's session is never stopped; `unavailable`; the row freed |
-| cookie | the grace's end | none | the row freed |
-| pending | the grace's end | pending | the state to return to becomes none |
-| any | the owner's end | none | the row freed; its request id forgotten; a pending row answers `unavailable` to the ended caller, so the facet frees the forward's slot in flight |
-| any | an answer whose request id no row holds | unchanged | dropped |
+| checking | the check's match, of the passphrase or of the key | starting | the owner's cookie retired; the session started |
+| checking | the check's other answer | none, or cookie when the owner holds one | that answer, `no_match` for a key not found; the login freed |
+| starting | the session started | minting | the line minted |
+| starting | the start refused | none, or cookie | `unavailable`, logged; the login freed |
+| minting | the line minted | logged in | `{ok, Line}` |
+| minting | the mint refused | none, or cookie | the session the login started stopped, and none for a `root_line` login, so the console's session is never stopped; `unavailable`; the login freed |
+| cookie | the grace's end | none | the cookie freed |
+| any | the owner's end | none | the cookie and the login freed, their request ids forgotten by the core, so late answers are dropped; a pending login answers `unavailable` to the ended caller, so the facet frees the forward's slot in flight |
+| any | an answer whose request id no login holds | unchanged | dropped |
+
+The owner is monitored while it holds a cookie or a login, and the
+grant's `logins` bound counts each owner over both tables once. A
+`key_ok` is not in the tables: the facet forwards it, and the core holds
+nothing of it.
 
 The last two rows need no further effect: a session whose owner ended is
 stopped by the domain service, which monitors that owner from the
@@ -333,7 +345,7 @@ A login whose session started answers `{ok, Line}` only after the mint;
 the cookie of a key login is retired at the match, so no login reuses
 one. Each step of a pending login is one asynchronous request of the
 service's, the checker's answer, the start's and the mint's, matched to
-its row by the request id the row holds; the service never waits on
+its login by the request id the login holds; the service never waits on
 one, so eight logins of a grant in flight wait on the checker together
 and not on each other.
 
@@ -412,15 +424,15 @@ system domain takes out of a process:
   before they register their names.
 * **No report shows a secret.** `erx_login` and the principal service
   export `format_status/1` through `erx_report:status/2`, whose views
-  show each row as its state and the counts, never a cookie, and
+  show each owner as its state and the counts, never a cookie, and
   requests and reasons by their kind
   ([design-log.md](design-log.md)).
-* **No state keeps one.** A row never holds a passphrase or an exchange
+* **No state keeps one.** An owner's state never holds a passphrase or an exchange
   input: the service hands the passphrase to the checker as it asks,
   and verifies a key login's signature over its exchange as the request
   arrives, against the public key the request names, so what a key
   login waits on afterwards, whether that key is the principal's, is
-  public. A cookie lives in its row until it is used, replaced or its
+  public. A cookie lives in its table until it is used, replaced or its
   grace ends.
 
 The supervisor's report of a child's exit quotes the child's raw reason,
@@ -440,25 +452,28 @@ the report filter every domain but the system domain runs
 ### The service and its facet
 
 `erx_login`, a process of the system domain, owns the table. Its
-decisions are a pure core, `erx_login_core`: the row states and the
-transitions of [A row's states](#a-rows-states), each returning the next
+decisions are a pure core, `erx_login_core`: the owner's states and the
+transitions of [An owner's states](#an-owners-states), each returning the next
 table and the effects to carry out (ask the checker, start a session,
 mint a line, stop a session, monitor or demonitor an owner, arm a
 grace). The process carries the effects out as asynchronous requests and
 hands each answer, with its request id, back to the core.
 `erx_login_facet` is the facet callback: `operation/1` maps a request to
 its operation, and `admit/3` checks the arguments' bounds and forwards
-`{Request, Caller, Grant}`, `Grant` holding the row's `line`, `logins`
+`{Request, Caller, Grant}`, `Grant` holding the grant's `line`, `logins`
 and holder name and the facet's own pid, which the front end never
-supplies.
+supplies. A `key_ok` takes no owner's state: the facet forwards it, when
+the lookup of keys is running, straight to it, and answers `false` when
+it is not. The lookup answers under its own 30 s deadline, and the
+facet's `in_flight` bound bounds the forwards, which that deadline frees.
 
 ## Invariants
 
 | Invariant | Holds because |
 | --- | --- |
-| **G1.** A front end acts only on rows of its own grant, each keyed by a process of its own domain | the key is the caller the facet checked is a name of the grantee's domain; within the grant the key is the front end's word |
+| **G1.** A front end acts only on the cookies and logins of its own grant, each keyed by a process of its own domain | the key is the caller the facet checked is a name of the grantee's domain; within the grant the key is the front end's word |
 | **G2.** No session started by a login outlives its owner or its login facet | the start names both in `ends_with`, which the domain service monitors from the start's admission |
-| **G3.** No grant holds more than `logins` rows, and no owner more than one row or one login in progress | the core takes a row before any effect and refuses past the bound; a pending or logged-in row refuses every operation |
+| **G3.** No grant holds more than `logins` owners, and no owner more than one login in progress | the core counts each owner once over its cookies and its logins, takes it before any effect and refuses past the bound; an owner with a login refuses every operation |
 | **G4.** A login mints exactly its grant's `line` for its holder | the line comes from the grant the facet forwards, never from the request |
 | **G5.** A passphrase is checked only by the principal service's checker, class `network`, at a terminal of the front end's own | the service has no other path; the class and the holder name are fixed by the grant, not the request |
 | **G6.** No secret of a request leaves the system domain's processes that hold it | a facet ends with an atom; `admit/3` is total; the holders are sensitive and report through `erx_report:status/2` |
@@ -467,8 +482,8 @@ supplies.
 
 | Failure | Detected by | Effect | Recovery |
 | --- | --- | --- | --- |
-| a front end's connection process ends | the domain service's monitor of the owner; the login service's of the row | its session stops, the line's facet and ttys with it; its row goes | the person connects again |
-| a front end's domain ends | the facet's grantee | the facet ends; every session started through it stops by its `ends_with`; the owners' rows go with the owners | the manifest restarts the domain |
+| a front end's connection process ends | the domain service's monitor of the owner; the login service's of the owner | its session stops, the line's facet and ttys with it; its cookie and login go | the person connects again |
+| a front end's domain ends | the facet's grantee | the facet ends; every session started through it stops by its `ends_with`; the owners' cookies and logins go with the owners | the manifest restarts the domain |
 | the login service crashes | its supervisor in the system domain | every login facet ends with it, with an atom; every session started through them stops; the table is rebuilt empty | each front end takes its facet's end as its own and ends; the manifest restarts its domain, which is granted a new facet; the service's supervisor restarts it within an intensity of its own (design-system.md, "System services"); a lost cookie fails only the login in progress |
 | the login service crashes while a start is in flight | the domain service's monitor of the facet | the start is refused or its session stopped | as above |
 | the checker is unavailable | its answer | `unavailable` | the person tries later |
@@ -480,7 +495,7 @@ supplies.
 | --- | --- |
 | `no_match` | wrong passphrase, key or signature; unknown, app or unenrolled principal; no outstanding cookie for a key login |
 | `limited` | the checker's per-terminal limit |
-| `unavailable` | no checker, the checker failing, the grant's rows full, the generator failing, a session start or line mint refused |
+| `unavailable` | no checker, the checker failing, the grant's `logins` full, the generator failing, a session start or line mint refused |
 | `badarg` | an argument out of bounds, or an owner with a login in progress or done |
 | `busy` | the grant's `in_flight` requests outstanding (the facet behaviour) |
 | `eperm` | an operation the grant's row does not list (the facet behaviour) |
@@ -493,7 +508,7 @@ supplies.
   passphrase or private key it starts no session but through a person
   logging in; it guesses under the checker's network limits alone, at
   terminals of its own; it can never reach the system shell, another
-  front end's rows or terminals, a line of another interface, or a
+  front end's cookies, logins or terminals, a line of another interface, or a
   secret another front end handed the system domain.
 * **What the system domain parses.** The arguments above, each bounded in
   `admit/3` before the service sees it, and SSH's blobs through
@@ -510,14 +525,15 @@ ran the code it names.
 
 | Test | Passing case | Seeded fault the test must catch |
 | --- | --- | --- |
-| core, exhaustive (host) | every row state against every event gives the table of [A row's states](#a-rows-states) | a pending row that admits a second `login_passphrase` |
+| core, exhaustive (host) | every owner's state (none, cookie, a check from none, a key check from a cookie, starting, minting, logged in) against every event gives the table of [An owner's states](#an-owners-states) | a pending login that admits a second operation; a key match that keeps the cookie |
 | connection binding (host) | `login_key` from a process other than the cookie's answers `no_match` | the table keyed by the facet's forward instead of the caller |
 | keys lookup (host) | the first lookup waits out the tree's `eagain` and logs in; a key removed from the medium is refused at the next login; `eio`, no grant, `eagain` past the deadline, a refused file and no system principal answer `unavailable`; any name but root answers `no_match` with nothing read | the wait out of `eagain` removed: the first login answers `unavailable`; the answer kept between lookups: the removed key still logs in; a failed read answered `no_match` |
-| forged caller (host) | a call whose `From` names a process of another domain is dropped by the facet; one naming another process of the grantee acts on that process's row and no other grant's | `erx:call_from/3`'s domain check removed |
+| `key_ok` forward (host) | the facet forwards a `key_ok` straight to the lookup, which answers `true` for root's key and `false` for another key, another name and a failed lookup; with the lookup not running the facet answers `false`; an owner that ends while its `key_ok` waits on a lookup that never answers leaves the facet's forward freed by the lookup's deadline | the lookup reading root's keys as holding any key |
+| forged caller (host) | a call whose `From` names a process of another domain is dropped by the facet; one naming another process of the grantee acts on that process's cookie and login and no other grant's | `erx:call_from/3`'s domain check removed |
 | L3 (QEMU) | killing a front end's logged-in process ends its session domain within 5 s | the start's `ends_with` dropped |
 | start in flight (host) | an owner that ends, and a login service killed, while `start_session` is outstanding each leave no session | the domain service's monitor taken after the domain is made instead of at admission |
-| one login per owner (host) | a second login from a logged-in owner, and from one whose login is pending, answers `badarg` | the pending state's refusal removed: a second session starts |
-| bound (host) | the `logins`th row is taken, the next answers `unavailable`, and a row freed by its owner's end makes room | the bound compared with `>` |
+| one login per owner (host) | a second login from a logged-in owner, and from one whose login is pending, answers `badarg`; a failed check frees the login and keeps the cookie for another try | the pending state's refusal removed: a second session starts |
+| bound (host) | the `logins`th owner is taken, the next answers `unavailable`, an owner holding a cookie and a login counts once, and an owner's end makes room | the bound compared with `>` |
 | failed mint (host) | a mint refused answers `unavailable` and stops the session it started | the stop removed: a session runs with no line |
 | terminal (host) | the same `Peer` from two holders counts at two terminals | the holder dropped from the terminal |
 | secrets (host) | a sentinel passphrase, with the login service seeded to crash holding it: absent from the system log, from a crash dump of the service and from the `'DOWN'` reason a monitor of another front end's facet receives | each of the sensitive flag, the status view and the facet's cut reason removed in turn |
@@ -526,7 +542,7 @@ ran the code it names.
 | passphrase (QEMU, with a checker) | the right passphrase opens a session; a wrong one and an unknown name answer `no_match`; the sixth failure in 60 s from one terminal answers `limited`, and a failure from another terminal for the same name still derives | the checker's answer ignored, so a wrong passphrase opens a session |
 | bounds and fuzz (host) | `admit/3` refuses each argument one past its bound and returns on every input of the fuzz target | one bound removed |
 | manifest check (host) | a `login` row on another domain, the Bluetooth domain included, with another `line`, another operation list, or another `max_request` or `in_flight` is refused | the allow-list rule removed; the quantities' rule removed |
-| `root_line` (host) | with a console root session it answers that session's `tty_line` minted for the grantee with the login facet as the opening; with none it answers `unavailable` and keeps no row, so the owner's next call is answered; a second call after a success answers `badarg`; a mint that fails answers `unavailable`, frees the row and leaves the console's session running; in a release manifest a row listing `root_line` is refused, and so is a `login` row granted to a configured domain named `bleuart` | the caller named as the opening, so the line outlives the grant; the failed mint taken as a login's, which stops the console's session; the release rule removed; the holder table keyed by name alone, so the domain named `bleuart` packs |
+| `root_line` (host) | with a console root session it answers that session's `tty_line` minted for the grantee with the login facet as the opening; with none it answers `unavailable` and keeps no login, so the owner's next call is answered; a second call after a success answers `badarg`; a mint that fails answers `unavailable`, frees the login and leaves the console's session running; in a release manifest a row listing `root_line` is refused, and so is a `login` row granted to a configured domain named `bleuart` | the caller named as the opening, so the line outlives the grant; the failed mint taken as a login's, which stops the console's session; the release rule removed; the holder table keyed by name alone, so the domain named `bleuart` packs |
 | user name (host) | every system identifier decodes, a digit, a hyphen and 63 bytes included; an uppercase letter, a leading `-` or `_`, a `.`, a space, 64 bytes and a non-binary are `badarg` | the facet checking a name of its own instead of `erx_ident:new/1` |
 | supervision (host) | the domain service's supervisor allows a restart of each permanent child, the login service among them, within one period | the intensity left at OTP's default of 1 |
 
@@ -567,7 +583,7 @@ names; the full gates run once per batch.
    documents together.
 4. **SSH's key login.** `cookie` and `login_key` in the core and the
    service, `key_ok` outside the core, forwarded by the facet to the
-   principal service's lookup of keys, which holds no row,
+   principal service's lookup of keys, which holds no state,
    `erx_ssh_wire` with its fuzz target, and the verifier's
    direct tests ([design-ssh.md](design-ssh.md#verification)).
 5. **The SSH domain on the facet.** SSH stage 2's switch: `erx_ssh_keys`'
@@ -632,11 +648,11 @@ the facet with the web's network front end.
 3. **Keys open only to sessions that gave the passphrase.** A key login
    opens nothing in the vault and uses the principal's keys while another
    session holds them open ([design-ssh.md](design-ssh.md#logging-in)).
-   A per-session unlock would be a field of the login's row and a vault
+   A per-session unlock would be a field of the owner's login and a vault
    record; it is an item of [todo-session.md](todo-session.md).
 4. **Monitors across domains.** The domain service monitors an owner in a
    front end's domain, and the login service monitors the same process
-   for its row. Package 1 confirms on QEMU that such a monitor takes its
+   for its cookie and login. Package 1 confirms on QEMU that such a monitor takes its
    `'DOWN'` when the process ends, when its domain ends (`noconnection`)
    and when the process had ended before the monitor was taken
    (`noproc`), and treats each alike; where one fails, it says so before
