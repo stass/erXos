@@ -306,6 +306,32 @@ set_node_counts() ->
         mount({Partition, written(After, Plan2)}),
     expect_counts(Committed2, Header, 2, 2 + 2).
 
+%% set_node/5's free of an inode decides its nid itself (docs/design-f2fs.md,
+%% "Inodes"): the fresh volume's root, of a generation ahead of the
+%% mount's epochs as every inode an earlier life made is, freed through
+%% set_node/5 alone retires its nid, so at the NAT's end a step that needs
+%% one nid more than the pool holds is spent, which only a new life
+%% serves. A set_node/5 that left the nid pending for a commit to return
+%% would answer checkpoint.
+an_inode_freed_through_set_node_retires_its_nid_test() ->
+    {_Partition, Medium} = Image = fresh(),
+    {ok, #{root := Root} = Mounted} = mount(Image),
+    Ino = ?ERX_F2FS_ROOT_INO,
+    State = erx_f2fs_core:put_node(state(Mounted, Medium), Ino, {inode, Root}),
+    {ok, Freed} = erx_f2fs_cached:answered(
+                    State, fun(B) -> erx_f2fs_core:set_node(State, Ino, Ino, ?ERX_F2FS_NULL_ADDR, B) end,
+                    Medium, ?ROUNDS),
+    Scanned = scanned_to_nat_end(Freed, Medium),
+    ?assertEqual(spent, erx_f2fs_core:scan(Scanned, erx_f2fs_core:free_nids(Scanned) + 1, #{})).
+
+%% State with the scan run to the NAT's end, one nid past the pool each run.
+scanned_to_nat_end(State, Medium) ->
+    Need = erx_f2fs_core:free_nids(State) + 1,
+    case erx_f2fs_cached:answered(State, fun(B) -> erx_f2fs_core:scan(State, Need, B) end, Medium, ?ROUNDS) of
+        {ok, Scanned} -> scanned_to_nat_end(Scanned, Medium);
+        _AtTheEnd -> State
+    end.
+
 %% The counters Created nodes past the format's and the root's i_blocks.
 expect_counts(State, #{valid_block_count := Blocks, valid_node_count := Nodes, valid_inode_count := Inodes},
               Created, IBlocks) ->

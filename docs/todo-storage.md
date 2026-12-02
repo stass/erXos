@@ -1012,13 +1012,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   volume, or one on a read-only window, admits the masks too. Ending the life when a retirement
   would pass a share, as the `spent` verdict does, would remove the first; passing the ask to
   erx_f2fs_mount:mount/3 the second ([design-f2fs.md](design-f2fs.md#mount)).
-* [Medium] storage, F2FS retirement by call order (erx_f2fs_core:inode_freed/3): a freed inode's
-  nid is retired only because reaped/3, the one place that frees an inode, calls inode_freed/3
-  right after set_node/5, whose free left the nid pending; a new path that freed an inode without
-  it would return a found inode's nid to the pool and let a later create repeat its qid path.
-  Deciding the retirement inside set_node/5's free of an inode (Delta -1, Nid =:= Ino), where the
-  inode and its i_generation are still at hand, makes it hold by construction and removes the
-  pending deletion ([design-f2fs.md](design-f2fs.md#inodes)).
 * [Medium] security, F2FS admits any node of its own volume (erx_f2fs_request, erx_f2fs_core):
   a node is its nid and generation, so a stale node never reaches the next file at its nid, but
   the generation is predictable and the volume admits a node no grant holds: a grant that

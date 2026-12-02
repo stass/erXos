@@ -853,7 +853,11 @@ indirect or xattr node, adds one to `valid_node_count`, one to
 `valid_block_count`, since a node block counts there ([F 21], [T 75]),
 and one to its inode's `i_blocks` ([T 61]); an inode, and only an
 inode, also adds one to `valid_inode_count`. A freed node takes away
-exactly what its coming into being added; a node that only moves to a
+exactly what its coming into being added, and its nid leaves the pool:
+pending for the next commit, or, for an inode whose `i_generation` is
+ahead of its epoch, retired ([Inodes](#inodes)). `set_node` decides
+that itself, as the one place a NAT entry is freed, so no path frees an
+inode without the test. A node that only moves to a
 new address, as a checkpoint moves every dirty node, changes no count.
 The inode whose `i_blocks` changes is dirty, so the charge counts it.
 A count never falls below its floor: a live inode's `i_blocks` counts
@@ -3227,7 +3231,8 @@ inputs, each paired with the seeded fault it must catch:
 | every block written lands in the warm node or warm data log, and the other four logs keep their positions through every workload | a checkpoint's dirty dentry block placed in the hot data log |
 | a phase's runs cover exactly its blocks, each run contiguous, at most `max_sectors` and within one phase | two blocks one block apart merged into a run |
 | a workload that crosses many data segments with few dirty nodes, and an unlink of a large file, each take a checkpoint when the epoch's dirty state reaches its share | the unpublished summaries left out of the count |
-| a file the mount found, of a generation ahead of its epoch, retires its nid when freed: a create after the commit takes another | the ahead test removed |
+| a file the mount found, of a generation ahead of its epoch, retires its nid when freed: a create after the commit takes another | the ahead test removed; `set_node`'s free of an inode leaving its nid pending |
+| an inode freed through `set_node` alone retires its nid, so a step short of nids at the NAT's end is `spent` | `set_node`'s free of an inode leaving its nid pending |
 | a file the mount made, freed, gives its nid to the next epoch's create | every freed nid retired |
 | a retired nid past the scan's cursor stays out of the pool | the scan's mask test removed |
 | a retired nid below the scan's cursor stays out of the pool the commit fills | the nid left pending for the commit |

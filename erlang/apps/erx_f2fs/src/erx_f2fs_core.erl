@@ -1271,9 +1271,11 @@ every count a node block is in. A node that comes into being, its entry
 NULL_ADDR before, adds one to valid_node_count, valid_block_count and
 its inode's i_blocks, and an inode one to valid_inode_count; a freed
 node, Address NULL_ADDR, takes away exactly that, bumps its entry's
-version ([F 33]) and leaves its nid pending, out of the free nid pool
-until the next commit ([R 25]); a node that moves changes no count. The inode whose
-i_blocks changes must be dirty.
+version ([F 33]) and takes its nid out of the free nid pool (freed_nid/4):
+pending until the next commit ([R 25]), or for an inode whose
+i_generation is ahead of its epoch retired for the mount's life; a node
+that moves changes no count. The inode whose i_blocks changes must be
+dirty.
 """.
 -spec set_node(state(), non_neg_integer(), non_neg_integer(), non_neg_integer(), blocks()) ->
           result(state()).
@@ -1281,14 +1283,13 @@ set_node(State, Nid, Ino, Address, Blocks) ->
     run(fun() ->
                 #{block_addr := Old, version := Version} = Entry = epoch_nat_entry(State, Nid, Blocks),
                 Delta = weight(Address) - weight(Old),
-                {Bumped, Pending} = case Delta of
-                                        -1 -> {(Version + 1) band 16#ff, gb_sets:add(Nid, State#state.pending)};
-                                        _ -> {Version, State#state.pending}
-                                    end,
+                {Bumped, State0} = case Delta of
+                                       -1 -> {(Version + 1) band 16#ff, freed_nid(State, Nid, Ino, Blocks)};
+                                       _ -> {Version, State}
+                                   end,
                 #state{volume = #{nat := Nat} = Volume} = State1 =
-                    mark(unmark(State, Old), Address, #{nid => Nid, version => 0, ofs_in_node => 0}),
-                State2 = State1#state{pending = Pending,
-                                      volume = Volume#{nat := Nat#{Nid => Entry#{block_addr := Address,
+                    mark(unmark(State0, Old), Address, #{nid => Nid, version => 0, ofs_in_node => 0}),
+                State2 = State1#state{volume = Volume#{nat := Nat#{Nid => Entry#{block_addr := Address,
                                                                                  ino := Ino,
                                                                                  version := Bumped}}}},
                 Counts = [{valid_node_count, Delta}, {valid_block_count, Delta}] ++
@@ -1299,6 +1300,37 @@ set_node(State, Nid, Ino, Address, Blocks) ->
                     _ -> count(State2, Ino, Delta, Counts)
                 end
         end).
+
+%% State with freed node Nid of inode Ino out of the free nid pool
+%% (docs/design-f2fs.md, "Inodes" and "The volume state"): an inode whose
+%% i_generation is ahead of its epoch retires its nid for the mount's life
+%% (retired/2), so no later epoch's version gives a new inode there the
+%% freed one's generation and qid path; any other freed nid is pending
+%% until the commit that records it free returns it ([R 25]). set_node/5's
+%% free is the one place a node's NAT entry is freed, so no inode is freed
+%% without this test. Epochs are counted from the one after the mounted
+%% version, the life's first, so the 2^32 a life admits are 0 to 2^32 - 1
+%% and every generation is one of them: an inode made in the life is at
+%% or behind its epoch, and only one the mount found can be ahead.
+freed_nid(State, Ino, Ino, Blocks) ->
+    #{i_generation := Generation} = inode_of(dirty_inode(State, Ino, Blocks), Ino),
+    case life_epoch(State, Generation) > life_epoch(State, epoch_version(State)) of
+        true -> retired(State, Ino);
+        false -> State#state{pending = gb_sets:add(Ino, State#state.pending)}
+    end;
+freed_nid(#state{pending = Pending} = State, Nid, _Ino, _Blocks) ->
+    State#state{pending = gb_sets:add(Nid, Pending)}.
+
+%% State with inode Ino's nid retired for the mount's life: counted, and
+%% at or past the scan's cursor masked in its NAT block for the scan to
+%% pass over; one below it the pool never sees again, as no commit
+%% returns a nid that is not pending.
+retired(#state{nid_cursor = Cursor, retired = Count} = State, Ino) when Ino < Cursor ->
+    State#state{retired = Count + 1};
+retired(#state{retired = Count, retired_unscanned = Unscanned} = State, Ino) ->
+    Block = Ino div ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK,
+    Bit = 1 bsl (Ino rem ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK),
+    State#state{retired = Count + 1, retired_unscanned = Unscanned#{Block => maps:get(Block, Unscanned, 0) bor Bit}}.
 
 %% Whether Old, the real address slot Index of node Owner held, is a valid
 %% block of a data log's segment whose summary names that slot: the
@@ -1777,7 +1809,7 @@ parented(Inode, _Name) ->
 %% the times Time, and i_generation the low 32 bits of the epoch's version,
 %% the version of the checkpoint that commits it. A freed nid waits for the
 %% next commit, so a nid takes one new inode an epoch, and a freed inode
-%% whose generation a later epoch could give retires its nid (inode_freed/3),
+%% whose generation a later epoch could give retires its nid (freed_nid/4),
 %% so no two inodes at one nid share a generation in the mount's life.
 new_inode(#state{volume = #{superblock := Super}} = State, Nid, Kind, Mode, Uid, Gid, Name, Time) ->
     {Type, Links, Size, Depth} = case Kind of
@@ -2174,12 +2206,12 @@ orphaned(#state{orphans = Orphans, volume = #{superblock := #{cp_payload := Payl
 %% cleanup" and "The interface"): its file blocks pruned from the first,
 %% then, once no node is left below it, its xattr node and the inode itself
 %% freed through set_node/5, the orphan gone and its nid retired or pending
-%% (inode_freed/3).
+%% (freed_nid/4).
 %% An orphan that keeps a link, or is the root, fails {orphan, links}.
 reaped(#state{volume = #{superblock := #{root_ino := Root}}} = State0, Ino, Blocks) ->
     require(Ino =/= Root, {orphan, links}),
     State1 = dirty_inode(State0, Ino, Blocks),
-    #{i_links := Links, i_xattr_nid := Xattr, i_generation := Generation} = inode_of(State1, Ino),
+    #{i_links := Links, i_xattr_nid := Xattr} = inode_of(State1, Ino),
     require(Links =:= 0, {orphan, links}),
     require(Xattr =:= 0 orelse xattr_node(view(State1), Xattr, Ino, Blocks), {nat, owner}),
     case pruned(State1, Ino, 0, Blocks) of
@@ -2188,33 +2220,7 @@ reaped(#state{volume = #{superblock := #{root_ino := Root}}} = State0, Ino, Bloc
         {done, State2} ->
             State3 = lists:foldl(fun(Nid, S) -> ok(set_node(S, Nid, Ino, ?ERX_F2FS_NULL_ADDR, Blocks)) end,
                                  State2, [Xattr || Xattr =/= 0] ++ [Ino]),
-            {done, inode_freed(State3#state{orphans = lists:delete(Ino, State3#state.orphans)}, Ino, Generation)}
-    end.
-
-%% State after inode Ino of i_generation Generation is freed
-%% (docs/design-f2fs.md, "Inodes"): its nid retired for the mount's life
-%% when the generation is ahead of the epoch, so no later epoch's version
-%% gives a new inode there the freed one's generation, else left pending
-%% for the commit that records it free. Epochs are counted from the one
-%% after the mounted version, the life's first, so the 2^32 a life admits
-%% are 0 to 2^32 - 1 and every generation is one of them: an inode made in
-%% the life is at or behind its epoch, and only one the mount found can be
-%% ahead. A retired nid at or past the scan's cursor is masked in its NAT
-%% block for the scan to pass over; one below it the pool never sees again.
-%% set_node/5 has just freed the inode, leaving Ino pending, so
-%% gb_sets:delete/2, which fails on an absent element, finds it there.
-inode_freed(#state{pending = Pending, nid_cursor = Cursor, retired = Count, retired_unscanned = Unscanned} = State,
-            Ino, Generation) ->
-    case life_epoch(State, Generation) > life_epoch(State, epoch_version(State)) of
-        false ->
-            State;
-        true when Ino < Cursor ->
-            State#state{pending = gb_sets:delete(Ino, Pending), retired = Count + 1};
-        true ->
-            Block = Ino div ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK,
-            Bit = 1 bsl (Ino rem ?ERX_F2FS_NAT_ENTRIES_PER_BLOCK),
-            State#state{pending = gb_sets:delete(Ino, Pending), retired = Count + 1,
-                        retired_unscanned = Unscanned#{Block => maps:get(Block, Unscanned, 0) bor Bit}}
+            {done, State3#state{orphans = lists:delete(Ino, State3#state.orphans)}}
     end.
 
 %% The epoch of the mount's life that Version, or its low 32 bits, falls
