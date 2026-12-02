@@ -1145,7 +1145,7 @@ Deleted outright: the `rx` value and the rule that `rw` and `rx` meet
 at `ro`; the principal, session and `start` rows, the release script
 and the argument and environment strings of `ntpd` and `bleuart`,
 whose facet rows are kept and granted to `@app.NAME`; `root_memory`,
-every principal's `memory`, `max_domains`, `max_connections`, the
+every principal's `memory`, `max_domains`, the
 display's outer budget and the `apps` row's `memory` as written
 values, with the comment blocks that reckon them; facet quantity lines
 that repeat their service's.

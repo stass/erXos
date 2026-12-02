@@ -80,14 +80,14 @@ module Erx
     # profile's memory and outer budget; clock's principal holds two at once, so a kept session's
     # successor is admitted while its predecessor's domain is still being taken down,
     # and 1 MiB of slack, as the system principal keeps. The machine's root_memory grows
-    # by the principal's memory, max_domains by its two domains, and max_connections by
-    # the system connection and home grant of a session and of its successor.
+    # by the principal's memory and max_domains by its two domains, and the storage
+    # domain's connections quota by the home grants of the two (property 20 of
+    # docs/design-system.md).
     LIMITS_MEMORY = 37_748_736
     LIMITS_OUTER = 1_048_576
     SESSION_MEMORY = LIMITS_MEMORY + LIMITS_OUTER
     MEMORY = (2 * SESSION_MEMORY) + 1_048_576
     DOMAINS = 2
-    CONNECTIONS = 4
     TEMPLATE_ARGS = '-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx ' \
                     '-eval ok=application:start(erx_session)'
     APP = <<~ROWS.freeze
@@ -123,7 +123,7 @@ module Erx
               disabled: "start #{PRINCIPAL}\n  enable NO\n  restarts 1\n  restart_period_s 600\n",
               unlisted: '' }.freeze
     GROWTH = { %w[machine root_memory] => MEMORY, %w[machine max_domains] => DOMAINS,
-               %w[machine max_connections] => CONNECTIONS }.freeze
+               ['limits storage', 'connections'] => DOMAINS }.freeze
 
     PROMPT = SessionDomain::PROMPT
     CTRL_G = ProductionImage::Run::CTRL_G

@@ -123,6 +123,28 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] manifest check, property 20 (`tools/lib/erx/manifest.rb`, `connection_pairs`,
+  `app_tree_pairs`, `unrowed_pairs`): the counter restates which pairs the domain service connects
+  at run time (facet grants, app-tree mints, lines, drive grants). Only an interface served by
+  session or drive with no case fails closed; another connection the Erlang side starts making from
+  manifest facts is silently uncounted. By construction: the packer emits the pair table into the
+  manifest and the domain service makes manifest connections only from it.
+* [Low] domains, a requested domain's `connections` (`liberx/system/dom_core.c`,
+  `dom_spec_request`): bounded only by `max_connections`, while property 20 derives the table from
+  each quota place at its template's `connections`, or 1 without a template; requests past that
+  fail safe with `ERX_ELIMIT` at connect. Bound a request's `connections` to its place's and derive
+  from the same value.
+* [Low] manifest check, `tools/lib/erx/manifest.rb` (`connection_counts`, `max_connections`):
+  parties and pairs are positional arrays (`[:domain, i]`, `[a, b]`); a `Party` value with its
+  instances, limits and name would make the counter read without reconstructing the tuples.
+* [Medium] manifest check, property 20 (`tools/lib/erx/manifest.rb`, `check_connections`): a
+  domain's or template's `outer` budget is checked against its `connections` quota nowhere but the
+  display. Each connection's child takes 8 KiB of side header (`lane_side_data`), the lane and a
+  4 KiB bell (`ERX_DOM_BELL_BYTES`), and the system connection's child a 928-byte control slot for
+  each quota place, all from `outer`, so at 64 KiB lanes 1 MiB funds about 12 connections. A quota
+  raised to its floor can then make a run-time connection fail with `ENOMEM`. Add the clause: each
+  record's `outer` holds its system connection's child, a child for each connection its quota
+  allows and its crash area, and property 18's sum becomes this clause plus the display's areas.
 * [Low] manifest compiler, `operations none` rows: a row granting an operation-checked service
   (clock, install, login, pci, pci_bus: a callback that exports `operation/1`) with `operations none`
   builds, and is refused only when the domain service mints it (`erx_facet:start/3`,
@@ -280,8 +302,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   limits table: the table says a domain's `connections` counts the system connection,
   and `life_connections` leaves it out of the quota, which the development manifest's
   counts follow (storage 2, root's session 3). Make the two agree, and check whether
-  `ctl_slots = connections` (`dom_apply.c`) then needs a slot for the system connection;
-  write the derivation of the machine's `max_connections 8` beside it in the manifest.
+  `ctl_slots = connections` (`dom_apply.c`) then needs a slot for the system connection.
 * [Medium] facets, `erlang/apps/erx/src/erx_facet.erl` (`provide/2`) and `erx_domain_srv`: that a
   mint's end ends its domain, so its restart provides again and the grants are made anew, is each
   server's duty (a permanent application whose process the mint is), and nothing enforces it: a
@@ -415,14 +436,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   like another artifact fails as an artifact clash, not a manifest diagnostic.
 
 * [Medium] domain service, `erlang/apps/erx_domain/src/erx_domain_core.erl`: the names quota is the constant `NAMES_QUOTA`, 64, for every principal; the manifest's per-principal `names` is read by no one. Take each principal's from its row, as the domain quota is.
-* [Medium] manifest check, display grants (`check_display_grants`, `tools/lib/erx/manifest.rb`;
-  `config/manifest/qemu-virt-development.txt`, `limits display`): a session template's grant is priced once
-  for each slot of its principal's domains quota, though the system principal's configured domains hold five
-  of its six slots and the display domain's six connections bound the live grants, so the display's outer
-  budget, the system principal's memory and `root_memory` carry about 32 MiB for grants that cannot exist at
-  once, 8 MiB and 4 KiB more for each configured domain the system principal gains. Count a template's
-  sessions as the quota less the principal's configured domains, or cap the grants by the display's
-  connections.
 * [Medium] domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a domain whose pid died and whose stop the library refused never ends, so `ending/2` counts it for good and every later create and session start of its principal waits the full `release_wait` (10 s); record the refused stop and leave such a domain out of the hold.
 * [Low] domain service, `erlang/apps/erx_domain/src/erx_domain_srv.erl`: a held start runs even if its caller died while it was held, and a start invalid on its face (a bad name, no template) waits out the hold before its refusal; monitor the caller while held and check the request before holding it.
 * [Low] Domain service, `erx_domain_srv.erl` `retire/2` and `act/2`: a refusal of

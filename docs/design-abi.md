@@ -2075,7 +2075,7 @@ image's format.
 
 | Source form | Accepted properties and value forms |
 | --- | --- |
-| `machine` | `flags` flag list; `host`, `console`, `hostlink`, `platform` strings; `root_memory`, `system_baseline`, `max_domains`, `max_connections`, `system_lane`, `system_queue`, `peer_held`, `system_reserve` integers; `system_share`, `users_share` share references; `system_principal` principal reference; `system_runtime_limits` runtime-limits reference; `native_limits` limits reference; `sealing none\|device\|tpm`; `boot_timeout_s` integer, 1 to `boot_timeout_max_s` (3,600), `boot_timeout_default_s` (60) when absent; `system_args` vector |
+| `machine` | `flags` flag list; `host`, `console`, `hostlink`, `platform` strings; `root_memory`, `system_baseline`, `max_domains`, `system_lane`, `system_queue`, `peer_held`, `system_reserve` integers, the build deriving `max_connections` ([design-system.md](design-system.md#the-manifest), property 20); `system_share`, `users_share` share references; `system_principal` principal reference; `system_runtime_limits` runtime-limits reference; `native_limits` limits reference; `sealing none\|device\|tpm`; `boot_timeout_s` integer, 1 to `boot_timeout_max_s` (3,600), `boot_timeout_default_s` (60) when absent; `system_args` vector |
 | `share NAME` | exactly `quota_ns`, `period_ns`, `cpuset`, `capacity_mcpu`, `capacity_first`, `slice_us`, `grace_us`, `base`, `ceiling`, `flags`; integers except quota's optional `uncapped` literal and the flag list |
 | `principal NAME` | `memory`, `domains`, `names` integers; `grant` share reference; `default_limits`, `ceiling_limits` limits references |
 | `runtime_limits NAME` | exactly the nine non-name, non-reserved fields of the packed runtime-limits record, each an integer |

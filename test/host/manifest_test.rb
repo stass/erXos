@@ -31,7 +31,8 @@ class ManifestTest < Minitest::Test
   end
 
   def test_equivalent_source_order_has_identical_bytes
-    changed = @source.sub("  max_domains 4\n  max_connections 4", "  max_connections 4\n  max_domains 4")
+    changed = @source.sub("  max_domains 4\n  system_lane 4096", "  system_lane 4096\n  max_domains 4")
+    refute_equal @source, changed
     assert_equal fixture.bytes, fixture(changed).bytes
   end
 

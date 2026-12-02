@@ -28,8 +28,10 @@ module Erx
       RESTARTS_LINE = "  restarts 0\n"
       raise Error, 'the configured rows have no restarts 0 line' unless ECHO_ROW.include?(RESTARTS_LINE)
 
-      # erts serves echo over two introduced connections, peer's and root_1's, so the
-      # limits record erts and peer share allows two.
+      # erts serves echo over two introduced connections, peer's and root_1's, and the
+      # limits record erts and peer share allows them and one for a predecessor still
+      # closing (property 20 of docs/design-system.md): erts's next incarnation may connect
+      # before each survivor has let go of its predecessor's rows.
       CONNECTIONS_LINE = "  connections 1\n"
       raise Error, 'the echo row has no connections 1 line' unless ECHO_ROW.include?(CONNECTIONS_LINE)
 
@@ -37,7 +39,7 @@ module Erx
                      "  in_flight 4\n  reductions 100000\n  period_ns 1000000000\n  max_heap_size 65536\n"
       # The grant of echo to peer, which the xdomain bench image (XdomainBench) makes too.
       PEER_FACET = "facet echo_peer\n  grantee @domain.peer\n#{FACET_LIMITS}"
-      ROWS = [ECHO_ROW.sub(CONNECTIONS_LINE, "  connections 2\n"), PEER_ROW]
+      ROWS = [ECHO_ROW.sub(CONNECTIONS_LINE, "  connections 3\n"), PEER_ROW]
              .map { |row| row.sub(RESTARTS_LINE, "  restarts 1\n") }.join +
              ECHO_SERVICES + PEER_FACET
       # The grant to every session made from the system principal's template. It follows
@@ -129,26 +131,15 @@ module Erx
 
       module_function
 
-      # The machine's connection table holds every domain's system connection and every
-      # introduced pair. The development manifest's rows fit erts's, peer's and storage's
-      # and the pair erts-peer; root_1's system connection and the pair erts-root_1 take
-      # two more, with no slack. After erts halts, its system row is freed at once but
-      # each introduced pair row only when its survivor lets go, and root_1's own quota
-      # (connections 1) counts its old pair row until then; the cell relies on a domain
-      # boot (seconds) outlasting that release (milliseconds). Losing that race fails
-      # the cell with a grant left at none, never a false pass.
-      MORE_CONNECTIONS = 2
-
       # The manifest: MediumBoot's with ROWS, the source's session templates and
-      # SESSION_FACET, room for erts and peer and a spare for the remains of an ended
-      # incarnation's introduced connection, and MORE_CONNECTIONS; root_1 takes the room
-      # the development manifest keeps for a session.
+      # SESSION_FACET, and room for erts and peer, configured domains, which take no place
+      # in the principal's quota; root_1 takes the room the development manifest keeps for
+      # a session. erts's next incarnation starts once its predecessor has retired.
       def manifest(source)
         sessions = ProductionImage.sessions(source)
         raise Error, 'the manifest has no session template of the system principal' unless sessions.start_with?("session system\n")
 
-        Manifest::Edit.grow(MediumBoot.manifest(source, row: ROWS + sessions + SESSION_FACET, domains: 3),
-                          { %w[machine max_connections] => MORE_CONNECTIONS })
+        MediumBoot.manifest(source, row: ROWS + sessions + SESSION_FACET, domains: 2)
       end
 
       # The production checkpoints to the system's command shell, root_1's command shell,

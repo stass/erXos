@@ -324,8 +324,10 @@ module Erx
     # the build's planner plans against the principal and which runs while the shell starts,
     # and one domain of the shell's, or two at once after a kill, whose domain the service
     # stops behind its pid while the next create runs, once the configured one has ended. So
-    # the system principal's quota and max_domains each grow by domains (2), and its memory
-    # and root_memory each by that many domains' budgets. ProductionImage.without_sessions drops the system
+    # max_domains grows by domains (2), the system principal's memory and root_memory each
+    # by that many domains' budgets, and its domains quota by those of them the row does not
+    # configure, since a configured domain takes no place in it (docs/design-system.md,
+    # "Domains per principal"). ProductionImage.without_sessions drops the system
     # principal's session template, so the console's login at boot starts no session. The
     # site manifest has no web, display, USB, PCIe or media domain, so the ids and the room are the
     # cell's own: the five domains' grants would take 450 mcpu, of what the system share's reserve
@@ -335,16 +337,19 @@ module Erx
     # way (SystemDomain); domains is how many of domain_memory's domains the principal
     # gains room for.
     def manifest(source, row: DOMAIN_ROW, domains: 2, domain_memory: DOMAIN_MEMORY)
-      grown(ProductionImage.without_sessions(source), memory: domains * (domain_memory + DOMAIN_OUTER), domains: domains) + row
+      sessionless = ProductionImage.without_sessions(source)
+      configured = Manifest::Frontend.read(sessionless + row).records.fetch('domain').size -
+                   Manifest::Frontend.read(sessionless).records.fetch('domain').size
+      grown(sessionless, memory: domains * (domain_memory + DOMAIN_OUTER), domains: domains, configured: configured) + row
     end
 
-    # source with the system principal's memory and root_memory each grown by memory, its
-    # domain quota and max_domains each by domains, and max_connections by connections; a
-    # negative figure shrinks them.
-    def grown(source, memory:, domains:, connections: 0)
+    # source with the system principal's memory and root_memory each grown by memory,
+    # max_domains by domains, and the principal's domains quota by those domains less the
+    # configured ones among them, which take no place in it; a negative figure shrinks them.
+    def grown(source, memory:, domains:, configured:)
       Manifest::Edit.grow(source, { ['principal system', 'memory'] => memory, %w[machine root_memory] => memory,
-                                  ['principal system', 'domains'] => domains, %w[machine max_domains] => domains,
-                                  %w[machine max_connections] => connections })
+                                  ['principal system', 'domains'] => domains - configured,
+                                  %w[machine max_domains] => domains })
     end
 
     # The domain's runtime images and release in the archive at path: the indexes of the

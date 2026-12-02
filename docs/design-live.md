@@ -1131,8 +1131,8 @@ through the log service, `erx_syslog`, which takes the kernel's ring with
   is not started again, so a session that ends as it comes up does not
   loop. A
   new session, from the login or the menu, takes the lowest name no living
-  session holds: `root_1` again once it has ended, `root_2` beside it,
-  within the principal's domain quota. Logins at a
+  session holds: `root_1` again once it has ended, `root_2` beside it
+  where the principal's domain quota lets two live. Logins at a
   display are not designed: a display serves the session its manifest
   entry names, started without a login
   ([design-display.md](design-display.md#a-displays-session)).

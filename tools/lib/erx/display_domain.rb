@@ -138,20 +138,18 @@ module Erx
     # display domain (Platform#site_manifest_source, keep), so the suite boots the
     # display row, unit and gpu DMA memory the development image ships: without the
     # session template (ProductionImage.without_sessions), with the display domain's
-    # outer budget grown by CLIENT_AREAS and its connections by a connection to each
-    # session, with no restart, so a failing display fails the cell, and with CLIENT; the
+    # outer budget grown by CLIENT_AREAS, whose connections quota already holds the
+    # client's (property 20), with no restart, so a failing display fails the cell, and
+    # with CLIENT; the
     # system principal's memory grows by CLIENT_AREAS, root_memory by that and by the
-    # client principal's memory, and max_domains and max_connections each by the client's
-    # sessions: the principals' domains quotas sum within max_domains, and each session
-    # has its connection to the display.
+    # client principal's memory, and max_domains by the client's sessions: the principals'
+    # domains quotas sum within max_domains.
     def manifest(source)
       grown = Manifest::Edit.grow(ProductionImage.without_sessions(source),
                                 { ["limits #{DOMAIN}", 'outer'] => CLIENT_AREAS,
-                                  ["limits #{DOMAIN}", 'connections'] => CLIENT_SESSIONS,
                                   ['principal system', 'memory'] => CLIENT_AREAS,
                                   %w[machine root_memory] => CLIENT_AREAS + CLIENT_MEMORY,
-                                  %w[machine max_domains] => CLIENT_SESSIONS,
-                                  %w[machine max_connections] => CLIENT_SESSIONS })
+                                  %w[machine max_domains] => CLIENT_SESSIONS })
       Manifest::Edit.set(grown, { ["domain #{DOMAIN}", 'restarts'] => 0 }) + CLIENT
     end
 

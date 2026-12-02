@@ -16,8 +16,11 @@ require_relative '../fixtures/manifest_context'
 # added, so a seed fails for its own reason. A recording planner stands in for the
 # domain library's host build, which test/host/dom_planner_test.rb runs.
 class ManifestDomainsTest < Minitest::Test
+  # The configured domains' limits, with a connections quota no seed here reaches, so
+  # each seed fails for its own reason; test/host/manifest_check_test.rb judges the
+  # quota against the count (property 20).
   APP_LIMITS = "limits app\n  memory 4194304\n  outer 1048576\n  grant @share.users\n  spaces none\n  lane 4096\n" \
-               "  connections 2\n  crash 0\n  flags none\n  runtime_limits @runtime_limits.system\n  band app\n" \
+               "  connections 128\n  crash 0\n  flags none\n  runtime_limits @runtime_limits.system\n  band app\n" \
                "  peer_held 4096\n  peer_held_total 4096\n"
 
   # Each domain's status, in boot order, and each introduction's; [] plans them all,
@@ -55,10 +58,10 @@ class ManifestDomainsTest < Minitest::Test
     @planner = RecordingPlanner.new
   end
 
-  # The rows, with the system principal's domain quota covering them, and max_domains
-  # the sum of the quotas, as property 4 asks.
-  def with_domains(*rows)
-    ManifestContextFixture.with_quota(@plain, rows.size) + APP_LIMITS + rows.join
+  # The rows, configured, so they take no place in the system principal's domain quota,
+  # quota, none unless given, and max_domains holding them, as property 4 asks.
+  def with_domains(*rows, quota: 0)
+    ManifestContextFixture.with_quota(@plain, quota, configured: rows.size) + APP_LIMITS + rows.join
   end
 
   def admit(source = @source, planner: @planner, context: @context)
@@ -105,7 +108,7 @@ class ManifestDomainsTest < Minitest::Test
   # encoded header; a machine without one gets boot_timeout_default_s; 0 and anything
   # past boot_timeout_max_s are refused. A domain row takes no boot timeout of its own.
   def test_the_machines_boot_timeout_is_its_own_or_the_default_within_bounds
-    stated = ->(seconds) { @source.sub(/^(  max_connections \d+\n)/) { "#{Regexp.last_match(1)}  boot_timeout_s #{seconds}\n" } }
+    stated = ->(seconds) { @source.sub(/^(  max_domains \d+\n)/) { "#{Regexp.last_match(1)}  boot_timeout_s #{seconds}\n" } }
     assert_equal 600, @codec.open('manifest', admit(stated.call(600)).bytes).header.fetch('boot_timeout_s')
     assert_equal @codec.constant('boot_timeout_default_s'), @codec.open('manifest', admit.bytes).header.fetch('boot_timeout_s')
     [0, @codec.constant('boot_timeout_max_s') + 1].each do |seconds|
@@ -517,7 +520,11 @@ class ManifestDomainsTest < Minitest::Test
     "session #{principal}\n  limits #{limits}\n  runtime @artifact.emu\n  release @artifact.app\n  args \"-x y\"\n"
   end
 
-  def with_session(*sessions) = with_domains(self.class.domain('alpha'), self.class.domain('beta', flags: 'rescue')) + sessions.join
+  # Alpha, beta and sessions, the system principal's quota letting two sessions of its
+  # template live at once.
+  def with_session(*sessions)
+    with_domains(self.class.domain('alpha'), self.class.domain('beta', flags: 'rescue'), quota: 2) + sessions.join
+  end
 
   def test_a_session_template_is_packed_but_neither_ordered_nor_planned
     admitted = admit(with_session(self.class.session))
@@ -1117,11 +1124,14 @@ class ManifestDomainsTest < Minitest::Test
 
   # Seed: a template's grant costs its pixel area and the display's side once for each
   # session its principal's domains quota allows, 2 for the system principal and 0 for
-  # other. 127 pages and the side's page, twice, fill beta's 1 MiB outer budget; one
-  # page more each passes it, which counting the template once would accept.
+  # other, and the costliest grant of a template that can live once more, for a
+  # predecessor still closing: sb's. 84 pages and the side's page, three times, fit
+  # beta's 1 MiB outer budget of 256 pages; one page more passes it, which counting the
+  # template once would accept. Other's grant, whose template lets no session live, costs
+  # nothing, however large.
   def test_a_template_s_pixel_areas_count_once_for_each_session_it_can_have
-    admit(with_windows(sb: "  parameter pixels #{127 * 4096}\n", ob: "  parameter pixels #{1 << 30}\n"))
-    refused(Erx::Manifest::Invalid, 'facet.parameter', with_windows(sb: "  parameter pixels #{128 * 4096}\n"),
+    admit(with_windows(sb: "  parameter pixels #{84 * 4096}\n", ob: "  parameter pixels #{1 << 30}\n"))
+    refused(Erx::Manifest::Invalid, 'facet.parameter', with_windows(sb: "  parameter pixels #{85 * 4096}\n"),
             message: /past its domain's outer budget/)
     refused(Erx::Manifest::Invalid, 'facet.parameter', with_windows(sb: ''), message: /past its domain's outer budget/)
   end
@@ -1274,10 +1284,11 @@ class ManifestDomainsTest < Minitest::Test
   end
 
   # Seed: the app template counted once in property 18. Beta's outer budget holds sb's
-  # two grants of a page and its side and one app's default pixel area and side, so one
-  # app is accepted and two pass the budget.
+  # two grants of a page and its side and one app's default pixel area and side, and that
+  # costliest grant once more for a predecessor still closing, so one app is accepted and
+  # two pass the budget.
   def test_every_app_counts_against_a_display_its_row_names
-    outer = 2 * (4096 + 4096) + @codec.constant('windows_pixels_default') + 4096
+    outer = 2 * (4096 + 4096) + 2 * (@codec.constant('windows_pixels_default') + 4096)
     roomy = ->(source) { source.sub("  memory 4194304\n  outer 1048576\n", "  memory 16777216\n  outer #{outer}\n") }
     admit(for_apps(roomy.call(with_windows + self.class.apps(services: 'b', max: 1)), 1))
     refused(Erx::Manifest::Invalid, 'apps.max', for_apps(roomy.call(with_windows + self.class.apps(services: 'b', max: 2)), 2),
@@ -1292,7 +1303,7 @@ class ManifestDomainsTest < Minitest::Test
   # service's declared quantities; and the apps row naming the template and its rows by
   # index. The derivation skipped, or the template's packages row granted rw, fails it.
   def test_the_build_derives_the_app_template_and_its_rows
-    outer = 2 * (4096 + 4096) + @codec.constant('windows_pixels_default') + 4096
+    outer = 2 * (4096 + 4096) + 2 * (@codec.constant('windows_pixels_default') + 4096)
     roomy = with_windows.sub("  memory 4194304\n  outer 1048576\n", "  memory 16777216\n  outer #{outer}\n")
     view = @codec.open('manifest', admit(for_apps(roomy + self.class.apps(services: 'b', max: 1), 1)).bytes)
     sessions = view.each('sessions').to_a
@@ -1876,7 +1887,7 @@ class ManifestDomainsTest < Minitest::Test
             .sub("principal other\n  memory 1048576\n  grant @share.half\n  domains 0\n",
                  "principal other\n  memory 1048576\n  grant @share.half\n  domains 2\n")
             .sub(ManifestContextFixture::SYSTEM_QUOTA) { "#{Regexp.last_match(1)}1" }
-            .sub(ManifestContextFixture::MAX_DOMAINS) { "#{Regexp.last_match(1)}3" }
+            .sub(ManifestContextFixture::MAX_DOMAINS) { |line| line.sub(/\d+$/) { |count| (count.to_i + 3).to_s } }
     [source.call(start: ''), source.call(domains: 2), source.call(start: self.class.start)].each do |seeded|
       refused(Erx::Manifest::Invalid, 'facet.grantee', seeded, message: /ble grant nm is granted to a session template/)
     end

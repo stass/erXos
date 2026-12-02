@@ -71,8 +71,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      "Processes a facet starts"), which wait for `erx_facet`'s account: its residuals in TODO.md; the facet table check passing
      `served_by drive` as it passes a session's lines; the manifest check's refusal of a service or
      facet row of `drive`; and in each board
-     manifest one more of the media domain's and the serving domain's `connections` and of
-     `max_connections` for each pair of media and serving domain, however many drives it carries;
+     manifest one more of the media domain's and the serving domain's `connections` for each
+     pair of media and serving domain, however many drives it carries;
      with the host tests and QEMU cases those sections' tables name;
      the release check that `erx_media` lies only in the media domain's release, which names
      no `erx_storage` or `erx_blk`. QEMU virt's and the

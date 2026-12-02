@@ -1926,8 +1926,8 @@ in: its record, the units it holds, the services it serves with their display
 records and the system domain's facets of them, the facets that grant it a
 service the system domain serves, and the limits, share and
 runtime limits only it names; it gives the room back where the manifest reckons
-it (the principal's memory and domain quota, and the machine's `root_memory`,
-including the domain's units' DMA memory, `max_domains` and `max_connections`), so
+it (the principal's memory, and the machine's `root_memory`, including the
+domain's units' DMA memory, and `max_domains`), so
 the result keeps the development manifest's margin and gains no record, grant or
 authority it lacks. A domain whose service another domain or another principal's
 template is granted, that is granted a service another domain serves, or whose

@@ -61,12 +61,11 @@ module Erx
     # it and whose one row the build derives, read-write to the server of ble
     # (docs/design-bluetooth.md, "The Bluetooth domain"): a connection between the domain
     # and the storage domain. A connection counts against both its ends' quotas, so the
-    # domain's connections quota of 5 holds its bt_state grant, the one client of ble each
-    # cell has, the echo domain, the app or bleuart, with bleuart's successor while the
-    # bleuart cell's stop and start overlap, and in that cell root's session's grant of
-    # bluetooth and its replacement's (BLEUART_ROOT_RECORDS). The rows' restarts are 0, so
-    # no successor of the domain itself needs room, except in the pairing cell, which
-    # restarts it (pair_manifest) and makes the room.
+    # domain's connections quota of 6 holds what property 20 of docs/design-system.md
+    # counts in the cell that needs the most, the app cell: its bt_state grant, a ble
+    # connection to each of the app template's max sessions, and one for a predecessor
+    # still closing. The pairing cell adds root's grant of bluetooth and grows it
+    # (pair_manifest).
     ROWS = <<~ROWS.freeze
       runtime_limits #{DOMAIN}
         max_frame 131072
@@ -95,7 +94,7 @@ module Erx
         grant @share.#{DOMAIN}
         spaces none
         lane 4096
-        connections 5
+        connections 6
         crash 0
         flags none
         runtime_limits @runtime_limits.#{DOMAIN}
@@ -140,13 +139,10 @@ module Erx
     # handler (docs/design-bluetooth.md, "The bond check"), and gattcheck, the exchange
     # check's ("The exchange check"): the grant names bondcheck so the Bluetooth domain
     # serves it, and the echo app attaches nus and gattcheck. The domain service makes it by introducing the two
-    # domains, so the echo's limits allow one connection (the Bluetooth domain's already
-    # allow one) and the machine's max_connections grows by ECHO_CONNECTIONS (manifest). Its
+    # domains, so the echo's limits and the Bluetooth domain's hold that connection and
+    # one for a predecessor still closing (property 20 of docs/design-system.md). Its
     # quantities are the ble interface's, which abi/services/ble.txt states and the row
     # leaves out.
-    # The connections the echo domain's one facet, ble for its three services, adds to the machine's
-    # max_connections (manifest).
-    ECHO_CONNECTIONS = 1
     ECHO_DOMAIN = 'echo'
     # The services the echo domain's ble grant names (ECHO_ROWS), whose declarations stages 1
     # and 2 check (GattRows); the echo's serial service, its rx and its tx; and the exchange
@@ -164,7 +160,7 @@ module Erx
         grant @share.#{DOMAIN}
         spaces none
         lane 4096
-        connections 1
+        connections 2
         crash 0
         flags none
         runtime_limits @runtime_limits.system
@@ -205,11 +201,11 @@ module Erx
 
     # The suite's manifest from the development manifest's text, source, on platform: the
     # cells' medium manifest (medium) with the echo domain's rows (ECHO_ROWS), and room
-    # for the echo domain: one more domain of MEMORY in the principal's quota and
-    # max_domains, and the ECHO_CONNECTIONS its grant makes in max_connections.
+    # for the echo domain: one more domain of MEMORY in the principal's memory and
+    # max_domains, a configured one, which takes no place in the principal's quota.
     def self.manifest(source, platform:)
       MediumBoot.grown(medium(source, platform: platform) + ECHO_ROWS, memory: MEMORY + MediumBoot::DOMAIN_OUTER,
-                                                                       domains: 1, connections: ECHO_CONNECTIONS)
+                                                                       domains: 1, configured: 1)
     end
 
     # The medium manifest both cells start from, from the development manifest's text,
@@ -267,21 +263,15 @@ module Erx
     # it reads the rows at /proc/apps, and start, the start service's tree, through which
     # it stops bleuart's row.
     ROOT_SESSION_RECORDS = [%w[facet inspect], %w[facet start]].freeze
-    # The connections bleuart's session makes: its system connection, its ble connection
-    # and the line root_line mints (config/manifest/raspi4b-development.txt).
-    BLEUART_CONNECTIONS = 3
     # Root's grant of the Bluetooth domain's control tree, which every development
     # manifest with a bt row gives root's template (docs/design-bluetooth.md, "Who is
     # granted it"), from the Pi 4's manifest, its one source. The bleuart cell is the one
-    # with root's template, so the one that carries it. ROOT_BLUETOOTH_CONNECTIONS is what
-    # it adds to max_connections, root's session's connection and its replacement's.
-    # STORAGE_CONNECTIONS is what the storage domain's quota grows by in that cell, the
-    # Bluetooth domain's bt_state beside root's session's data connection, its
-    # replacement's and the four apps' packages, which take the quota's six; that cell does
-    # not restart the Bluetooth domain, so it has no successor to make room for.
+    # with root's template, so the one that carries it. STORAGE_CONNECTIONS is what the
+    # storage domain's quota grows by in that cell to the floor property 20 counts: its
+    # home grants to root's session and bleuart's and the Bluetooth domain's bt_state
+    # beside the four apps' packages, which take the quota's six.
     BLEUART_ROOT_RECORDS = [%w[facet bluetooth_root]].freeze
-    ROOT_BLUETOOTH_CONNECTIONS = 2
-    STORAGE_CONNECTIONS = 1
+    STORAGE_CONNECTIONS = 2
     STOP_BLEUART = "service bleuart stop\r"
     STOPPED = /\AStopping bleuart\.\r\n/n
     STOP_SECONDS = 60
@@ -292,7 +282,7 @@ module Erx
     # and the Pi 4's, board: the cells' medium manifest (medium) with the system principal's
     # session templates back, which MediumBoot drops, so the console logs root in and
     # root_line has root's session to answer; and bleuart's records, with room for its
-    # principal's memory, its domain and its connections. Root's session gets back its
+    # principal's memory and its domain. Root's session gets back its
     # grants of ROOT_SESSION_RECORDS from source, which MediumBoot drops with the template,
     # and its grant of the control tree (BLEUART_ROOT_RECORDS) from board.
     def self.bleuart_manifest(source, platform:, board:)
@@ -301,7 +291,6 @@ module Erx
              Manifest::Frontend.records_text(named_records(source, ROOT_SESSION_RECORDS) + rows +
                                              named_records(board, BLEUART_ROOT_RECORDS))
       Manifest::Edit.grow(text, { %w[machine root_memory] => rows.first.decimal('memory'), %w[machine max_domains] => 1,
-                                  %w[machine max_connections] => BLEUART_CONNECTIONS + ROOT_BLUETOOTH_CONNECTIONS,
                                   ['limits storage', 'connections'] => STORAGE_CONNECTIONS })
     end
 
@@ -401,12 +390,7 @@ module Erx
     PAIR_CELL = '-pair'
     PAIR_GATT = %w[bondcheck].freeze
     PAIR_RESTARTS = 1
-    # The successor's connections beside what its predecessor's end may still leave: its
-    # bt_state and a spare, as SystemDomain::Regrant's (root's grant made again to the
-    # successor is ROOT_BLUETOOTH_CONNECTIONS' replacement, since root's session is not
-    # replaced in this cell); and the storage domain's for the successor's bt_state.
-    SUCCESSOR_CONNECTIONS = 2
-    SUCCESSOR_STORAGE_CONNECTIONS = 1
+    PAIR_CONNECTIONS = 1
     # The rows' peers, each a static random address of its own and a key store in the
     # cell's directory; the reconnection reuses the display row's, the forget's held
     # link and stranger the nodisplay row's, and the copier takes the display row's
@@ -433,19 +417,21 @@ module Erx
     # platform, and the Pi 4's, board: the cells' medium manifest (medium) with the
     # Bluetooth domain's PAIR_RESTARTS, the system principal's session templates back, so
     # the console logs root in, root's grant of the control tree from board
-    # (BLEUART_ROOT_RECORDS), the apps row offering ble with PAIR_GATT, and room for root's
-    # grant and its replacement, the successor's (ROOT_BLUETOOTH_CONNECTIONS), for the
-    # domain's successor (one more domain of MEMORY and SUCCESSOR_CONNECTIONS) and for the
-    # storage domain's connections to root's session (STORAGE_CONNECTIONS, as the bleuart
-    # cell's) and to the successor (SUCCESSOR_STORAGE_CONNECTIONS).
+    # (BLEUART_ROOT_RECORDS), the apps row offering ble with PAIR_GATT, and room for the
+    # domain's successor, one more domain of MEMORY, a configured one, which takes no place
+    # in the principal's quota. The connections the successor finds its predecessor's
+    # still closing beside are the one predecessor the build counts (property 20). Root's
+    # grant of bluetooth takes one more of the Bluetooth domain's quota than the app
+    # cell's, and the Bluetooth domain's bt_state one more of the storage domain's
+    # (PAIR_CONNECTIONS).
     def self.pair_manifest(source, platform:, board:)
       restarted = Manifest::Edit.set(medium(source, platform: platform), { ["domain #{DOMAIN}", 'restarts'] => PAIR_RESTARTS })
       text = restarted + ProductionImage.sessions(source) +
              Manifest::Frontend.records_text(named_records(board, BLEUART_ROOT_RECORDS))
       offered = Manifest::Edit.offering(text, service: 'ble', gatt: PAIR_GATT)
-      grown = MediumBoot.grown(offered, memory: MEMORY + MediumBoot::DOMAIN_OUTER, domains: 1,
-                                        connections: ROOT_BLUETOOTH_CONNECTIONS + SUCCESSOR_CONNECTIONS)
-      Manifest::Edit.grow(grown, { ['limits storage', 'connections'] => STORAGE_CONNECTIONS + SUCCESSOR_STORAGE_CONNECTIONS })
+      grown = MediumBoot.grown(offered, memory: MEMORY + MediumBoot::DOMAIN_OUTER, domains: 1, configured: 1)
+      Manifest::Edit.grow(grown, { ["limits #{DOMAIN}", 'connections'] => PAIR_CONNECTIONS,
+                                   ['limits storage', 'connections'] => PAIR_CONNECTIONS })
     end
 
     # bleuart's grant of ble in the Pi 4's development manifest.

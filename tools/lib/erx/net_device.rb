@@ -281,15 +281,17 @@ module Erx
     def machine(platform) = MediumBoot.machine(platform)
 
     # The development manifest source with ntpd's session (NTPD), for which root_memory
-    # grows by its principal's memory and max_domains and max_connections by its session
-    # and that session's net connection, and with one edit: the network row runs BeamAsm, as
+    # grows by its principal's memory and max_domains by its session, the storage and
+    # network domains' connections quotas each by ntpd's session's home and net
+    # connections (property 20 of docs/design-system.md), and with one edit: the network
+    # row runs BeamAsm, as
     # a service domain does by default (docs/design-runtime.md, "BeamAsm"), so the TCP
     # line times the stack on the runtime a throughput figure assumes; the development
     # manifest runs it on the interpreter for a faster boot.
     def manifest(source)
       jit = Manifest::Edit.repoint(source, record: 'domain network', field: 'runtime', from: '@artifact.emu', to: '@artifact.jit')
       Manifest::Edit.grow(jit, { %w[machine root_memory] => NTPD_MEMORY, %w[machine max_domains] => 1,
-                                 %w[machine max_connections] => 1 }) + NTPD
+                                 ['limits storage', 'connections'] => 1, ['limits network', 'connections'] => 1 }) + NTPD
     end
 
     # What the shell shows after the exchange, whose result mac reads the guest's

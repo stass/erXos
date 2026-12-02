@@ -471,7 +471,8 @@ The manifest check counts these connections wherever it counts a
 server's and a grantee's connections
 ([design-packaging.md](design-packaging.md#the-apps-row)), as if the
 build derived one facet row of the `svc` interface from every serving
-template to every template that holds `start`:
+template to every template that holds `start` (property 20 of
+[design-system.md](design-system.md#the-manifest)):
 
 * the serving templates are every template that declares `serves svc`
   and whose principal has a `start` row, and the app template when the
@@ -481,14 +482,16 @@ template to every template that holds `start`:
   19, item 2), whether or not a package declares `serves svc`, since
   `max` is reserved in full;
 * on both sides a session template counts as many times as its
-  principal's `domains` quota lets sessions of it live at once, as
-  property 18 counts a template's display grants
+  principal's `domains` quota lets sessions of it live at once, the
+  quota configured domains take no place in, as property 18 counts a
+  template's display grants
   ([design-system.md](design-system.md#the-manifest)), so an app's
   session holds a connection to every administrator session that can
   live at once, one for each of root's logins among them, and an
   administrator's session holds one to every app that can serve.
 
-A manifest whose quotas cannot hold them fails the build. A manifest
+A manifest whose quotas cannot hold them, with one more for a
+predecessor still closing, fails the build. A manifest
 service's tree is counted by its facet rows, as any facet is.
 
 ### The namespace entry
@@ -1045,7 +1048,7 @@ it shows any file another principal wrote ([Security](#security)).
 | a server serves a link | the resolver | `eacces` for any operation that would follow it | none needed |
 | a server ends | the facets' ends | `/svc/NAME` is gone; open descriptors answer `eio` | the keeper's or the domain service's restart |
 | a session reports `svc` it may not provide, or under a name a service of the manifest holds | the provider rule | refused, logged and counted; the session runs on without a tree | the template's or package's declaration; the app's rename |
-| an introduction is refused, the machine's `max_connections` reached | the introduction | the record fails for the pair and is logged; `/svc/NAME` is absent there | either side's restart; the build's count ([What the grants count](#what-the-grants-count)) keeps each domain's own quota from refusing it |
+| an introduction is refused at a `connections` quota: two predecessors still closing at one survivor, or a survivor that never answers `connection_down` | the introduction | the record fails for the pair and is logged; `/svc/NAME` is absent there | either side's restart; the build's count ([What the grants count](#what-the-grants-count)) keeps each domain's own quota from refusing it |
 
 ## Refusals
 

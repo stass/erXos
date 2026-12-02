@@ -20,7 +20,9 @@ class SystemDomainTest < Minitest::Test
   # control_table step hold a domain's ring; the manifest differs from MediumBoot's only in
   # that row's arguments, its one connection, the control table's one slot, erts's test
   # script (ECHO_BOOT), the second row, peer, and the echo checkpoint's service and facet
-  # rows.
+  # rows, and in the system principal's domains quota, one less than MediumBoot's, whose
+  # room for two holds one domain the shell creates, where the suite's two are both
+  # configured rows, which take no place in it.
   def test_the_configured_domains_stay_up_as_nodes_and_are_the_manifests_one_change
     row_args = Suite::DOMAIN_ROW[/^  args "(.*)"$/, 1].split
     medium_args = Erx::MediumBoot::DOMAIN_ARGS[0...-2]
@@ -37,6 +39,9 @@ class SystemDomainTest < Minitest::Test
     assert_equal Suite::DOMAIN_ROW, Suite::ECHO_ROW.sub("  release @artifact.echo\n", "  release @artifact.erts\n")
     assert Suite::ECHO_BOOT.test
     assert_includes Suite::ECHO_BOOT.applications, 'erx_echo_test'
+    quota = /^(principal system\n(?:  .*\n)*?  domains )([0-9]+)$/
+    assert_equal Integer(medium[quota, 2], 10) - 1, Integer(ours[quota, 2], 10)
+    medium = medium.sub(quota) { "#{Regexp.last_match(1)}#{ours[quota, 2]}" }
     assert ours.start_with?(medium.delete_suffix(Erx::MediumBoot::DOMAIN_ROW) + Erx::MediumBoot::EIGHTH_SHARE)
     rows = ours
     kept = medium.lines.size - 1
@@ -222,7 +227,7 @@ class SystemDomainTest < Minitest::Test
     assert_equal 2, rows.scan("  restarts 1\n").size
     refute_includes rows, "  restarts 0\n"
     assert_includes rows, "limits erts\n"
-    assert_includes rows, "  connections 2\n"
+    assert_includes rows, "  connections 3\n"
     assert_includes rows, "facet echo_peer\n  grantee @domain.peer\n  service @service.echo\n"
     manifest = regrant.manifest(SITE)
     # Each record the boot adds is in the manifest whole (the edits print it again,
@@ -233,8 +238,6 @@ class SystemDomainTest < Minitest::Test
     assert_includes manifest, "facet echo_session\n  grantee @session.system\n  service @service.echo\n" \
                               "#{regrant::FACET_LIMITS.sub("  service @service.echo\n", '')}"
     assert_equal 1, manifest.scan(/^session /).size
-    assert_equal Integer(SITE[/^  max_connections ([0-9]+)$/, 1], 10) + 2,
-                 Integer(manifest[/^  max_connections ([0-9]+)$/, 1], 10)
     assert_raises(Erx::Error) { regrant.manifest(Erx::ProductionImage.without_sessions(SITE)) }
     shell = { name: 'release-shell', pattern: /y/n, seconds: 30 }.freeze
     points = regrant.checkpoints([shell])

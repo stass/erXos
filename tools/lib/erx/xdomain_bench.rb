@@ -45,9 +45,12 @@ module Erx
 
     module_function
 
-    # The system domain suite's echo rows and peer's grant of echo.
+    # The system domain suite's echo rows and peer's grant of echo, whose limits, which
+    # erts and peer share, hold that connection and one for a predecessor still closing
+    # (property 20 of docs/design-system.md).
     def manifest(source)
-      MediumBoot.manifest(source, row: SystemDomain::ECHO_ROW + SystemDomain::PEER_ROW + SystemDomain::ECHO_SERVICES +
+      echo = SystemDomain::ECHO_ROW.sub(SystemDomain::Regrant::CONNECTIONS_LINE, "  connections 2\n")
+      MediumBoot.manifest(source, row: echo + SystemDomain::PEER_ROW + SystemDomain::ECHO_SERVICES +
                                        SystemDomain::Regrant::PEER_FACET)
     end
 

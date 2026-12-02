@@ -52,8 +52,7 @@ class BtDomainTest < Minitest::Test
   # each of its apps gains the connection to ble's server, and no echo domain or grant of
   # ble to one is left, so the echo answers only through the app's own grant. Both cells
   # start from one medium manifest, so the app cell leaves out the media domain as the
-  # echo cell does, and its connections are the echo cell's without the echo's own
-  # (BtDomain::ECHO_CONNECTIONS) and with one per app.
+  # echo cell does.
   def test_the_app_cell_offers_ble_and_nus_to_apps_in_place_of_the_echo_domain
     source = Erx::BtDomain.app_manifest(PLATFORM.manifest_source(ROOT), platform: PLATFORM)
     apps = source[source.index("\napps\n")..][/\A\napps\n(?:  [^\n]*\n)+/]
@@ -64,10 +63,6 @@ class BtDomainTest < Minitest::Test
     refute_includes source, "domain media\n"
     assert_includes source, "service ble\n  server @domain.bt\n"
     assert_includes source, "service bluetooth\n  server @domain.bt\n  interface svc\n"
-    plain = Erx::BtDomain.manifest(PLATFORM.manifest_source(ROOT), platform: PLATFORM)
-    connections = ->(text) { Erx::Manifest::Edit.value(text, record: 'machine', field: 'max_connections') }
-    max = Erx::Manifest::Edit.value(source, record: 'apps', field: 'max')
-    assert_equal connections.call(plain) - Erx::BtDomain::ECHO_CONNECTIONS + max, connections.call(source)
   end
 
   # The echo case passes only when the echo domain answers that its handler attached nus.
@@ -109,8 +104,8 @@ class BtDomainTest < Minitest::Test
 
   # Every cell declares the store's development grant, bt_state, whose row the build
   # derives to the Bluetooth domain; the bleuart cell, the one with root's template,
-  # carries root's grant of the control tree from the Pi 4's manifest, with room for it
-  # and its replacement in max_connections.
+  # carries root's grant of the control tree from the Pi 4's manifest, and the storage
+  # domain's quota grows by STORAGE_CONNECTIONS.
   def test_the_cells_declare_the_store_and_the_bleuart_cell_grants_root_the_tree
     store = "service bt_state\n  server @domain.storage\n  interface files\n"
     plain = Erx::BtDomain.app_manifest(PLATFORM.manifest_source(ROOT), platform: PLATFORM)
@@ -123,10 +118,7 @@ class BtDomainTest < Minitest::Test
     grant = source[source.index("facet bluetooth_root\n")..][/\Afacet bluetooth_root\n(?:  [^\n]*\n)+/]
     assert_includes grant, "  grantee @session.system\n  service @service.bluetooth\n"
     assert_includes grant, "  parameter rights rw\n"
-    connections = ->(text) { Erx::Manifest::Edit.value(text, record: 'machine', field: 'max_connections') }
     echo = Erx::BtDomain.manifest(PLATFORM.manifest_source(ROOT), platform: PLATFORM)
-    assert_equal connections.call(echo) - Erx::BtDomain::ECHO_CONNECTIONS + Erx::BtDomain::BLEUART_CONNECTIONS +
-                 Erx::BtDomain::ROOT_BLUETOOTH_CONNECTIONS, connections.call(source)
     storage = ->(text) { Erx::Manifest::Edit.value(text, record: 'limits storage', field: 'connections') }
     assert_equal storage.call(echo) + Erx::BtDomain::STORAGE_CONNECTIONS, storage.call(source)
   end
@@ -197,9 +189,9 @@ class BtDomainTest < Minitest::Test
   # root's session template and its grant of the control tree, so btpair runs at root's
   # shell; the apps row offering ble with gatt bondcheck alone, so the Bluetooth domain
   # serves the bond check with no app; no echo domain and no bleuart; and the Bluetooth
-  # domain restarted once, with room for its successor beside what its end leaves: one
-  # more domain of its memory, its bt_state and root's grant made again, and the storage
-  # domain's quota for root's data connection and both incarnations' bt_state.
+  # domain restarted once, with room for its successor, one more domain of its memory,
+  # and the Bluetooth and storage domains' quotas grown by PAIR_CONNECTIONS for root's
+  # grant of bluetooth and the Bluetooth domain's bt_state.
   def test_the_pairing_manifest_restarts_the_domain_once_and_offers_the_bond_check
     board = Erx::Platform.load(root: ROOT, name: Erx::BtDomain::BLEUART_PLATFORM).manifest_source(ROOT)
     source = Erx::BtDomain.pair_manifest(PLATFORM.manifest_source(ROOT), platform: PLATFORM, board: board)
@@ -214,11 +206,10 @@ class BtDomainTest < Minitest::Test
     plain = Erx::BtDomain.app_manifest(PLATFORM.manifest_source(ROOT), platform: PLATFORM)
     value = ->(text, record, field) { Erx::Manifest::Edit.value(text, record: record, field: field) }
     assert_equal value.call(plain, 'machine', 'max_domains') + 1, value.call(source, 'machine', 'max_domains')
-    assert_equal value.call(plain, 'machine', 'max_connections') + Erx::BtDomain::ROOT_BLUETOOTH_CONNECTIONS +
-                 Erx::BtDomain::SUCCESSOR_CONNECTIONS, value.call(source, 'machine', 'max_connections')
-    assert_equal value.call(plain, 'limits storage', 'connections') + Erx::BtDomain::STORAGE_CONNECTIONS +
-                 Erx::BtDomain::SUCCESSOR_STORAGE_CONNECTIONS,
-                 value.call(source, 'limits storage', 'connections')
+    %w[storage bt].each do |name|
+      assert_equal value.call(plain, "limits #{name}", 'connections') + Erx::BtDomain::PAIR_CONNECTIONS,
+                   value.call(source, "limits #{name}", 'connections')
+    end
     echo = Erx::BtDomain.manifest(PLATFORM.manifest_source(ROOT), platform: PLATFORM)
     assert_includes echo[echo.index("domain bt\n")..][/\Adomain bt\n(?:  [^\n]*\n)+/], "  restarts 0\n"
   end

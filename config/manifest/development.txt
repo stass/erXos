@@ -227,21 +227,8 @@ facet storage_ctl
 # largest 9P msize, 65560, since a request is measured as its encoded Erlang term, which
 # for a 64 KiB write with its envelope is longer than that; in_flight caps the requests the grant holds at once; max_heap_size, in
 # words (2 MiB), bounds the grant's process, which holds up to in_flight write requests of
-# 64 KiB with their data. reductions and period_ns bind no erx_fs grant. The storage
-# domain takes eight connections: two, root's session and one more while a session is
-# replaced; four, one for each of the four apps of each board's apps row, whose template
-# the build grants packages; and two on the Raspberry Pi 4 (on QEMU virt they are spare),
-# the Bluetooth domain's bt_state, which the build derives, and its successor's. Root's
-# session takes ten: data, net, the display and media, and on a board with a
-# Bluetooth domain bluetooth, its control tree, and one
-# more for each while its server is replaced; a domain's system connection counts against no quota (life_connections,
-# liberx/system/dom_life.c). The network domain takes eight: two, as the storage domain
-# does for sessions; four, one for each app, whose template the build grants net; and
-# two on the Raspberry Pi 4, ntpd's session's net and its successor's; the display domain takes one for root's session, which display_root
-# grants the display, and one more while that session is replaced, and one for each
-# app of the board's apps row, whose template the build grants the display (its
-# limits, in the board's part). Each board's machine
-# record reckons its max_connections from these rows.
+# 64 KiB with their data. reductions and period_ns bind no erx_fs grant.
+# Its connections quota holds what property 20 of docs/design-system.md counts.
 service data
   server @domain.storage
   interface files
@@ -521,7 +508,7 @@ facet pcie
   max_heap_size 8192
 # inspect: the inspector's queries for each session made from root's template
 # (docs/design-live.md, "The inspect service"), served by the system domain, so it
-# travels on the session's system connection and takes none of max_connections. A
+# travels on the session's system connection and takes no connection of its own. A
 # request is a path and its options within 4 KiB; in_flight is the design's default of
 # two query workers at once; max_heap_size, in words (512 KiB), bounds the facet's
 # process, which holds the requests in flight, not the answers.
@@ -541,7 +528,7 @@ facet inspect
 # "Interfaces"), a service tree of the svc interface (docs/design-app-trees.md), for each
 # session made from root's template: one erx_fs grant served by
 # the system domain, bound to the session and ending with it, so it travels on the
-# session's system connection and takes none of max_connections. Its max_request is
+# session's system connection and takes no connection of its own. Its max_request is
 # files_max_frame_min (property 16), as for every grant of a tree; a ctl write is one line of at most
 # 4 KiB, so in_flight is small; max_heap_size, in words (1 MiB), bounds the grant's
 # process, which holds its fids and the line it answers.
@@ -562,7 +549,7 @@ facet start
 # interface (docs/design-app-trees.md), for each session made
 # from root's template alone: one erx_fs grant served by the system domain, bound to the
 # session, ending with it and started with its principal, so it travels on the session's
-# system connection and takes none of max_connections. Holding the grant is the right to
+# system connection and takes no connection of its own. Holding the grant is the right to
 # end the machine. Its max_request is files_max_frame_min (property 16); a ctl write is
 # one word, so one write is in flight; max_heap_size, in words (512 KiB), bounds the
 # grant's process, which holds only its fids.
@@ -581,8 +568,8 @@ facet machine
 # dev: the device service's read-only tree of the device catalogue (docs/design-system.md,
 # "The /dev tree"), which an administrator's session mounts at /dev: one erx_fs grant
 # served by the system domain (erx_devfs:start_grants/0), bound to the session and ending
-# with it, so it travels on the session's system connection and takes none of
-# max_connections. The records every development manifest takes grant it to root's
+# with it, so it travels on the session's system connection and takes no
+# connection of its own. The records every development manifest takes grant it to root's
 # template alone. The tree is read-only whatever the grant's rights: it holds no ctl and
 # refuses every write, so the row keeps the default rights, and a program started with a
 # window from the session replaces the entry with its own /dev instead of being refused
@@ -625,7 +612,7 @@ facet root_clock
 # install: the code service of the system domain, for each session made from root's
 # template (docs/design-live.md, "Code from the host", "One load, three routes"), served
 # by the system domain, where erx_code_sup registers as its server (erx_facet:serve/2),
-# so it travels on the session's system connection and takes none of max_connections.
+# so it travels on the session's system connection and takes no connection of its own.
 # Through it the session's load -s loads modules into the system domain. Its max_request,
 # 80 KiB, is at least code_request_max, which the generator derives from
 # abi/services/code.txt and the manifest check holds it to: the bound load holds every

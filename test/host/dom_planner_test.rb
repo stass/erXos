@@ -88,13 +88,14 @@ class DomPlannerTest < Minitest::Test
 
   def admit(source) = Erx::Manifest.admit(source: source, codec: @codec, context: @context, planner: @planner)
 
-  # The named domains of the app profile, the system principal's quota covering them
-  # and max_domains the sum of the quotas; share names the profile's grant in place of
-  # users, NARROW's half a CPU keeping three domains within system's reserve.
-  def with_domains(*names, quota: names.size, share: 'users')
+  # The named domains of the app profile, configured, so they take no place in the
+  # system principal's quota, which is quota, and max_domains the quota and the domains;
+  # share names the profile's grant in place of users, NARROW's half a CPU keeping three
+  # domains within system's reserve.
+  def with_domains(*names, quota: 0, share: 'users')
     rows = names.map { |name| DOMAINS.delete_prefix(LIMITS).sub('domain alpha', "domain #{name}") }
     limits = LIMITS.sub('grant @share.users', "grant @share.#{share}")
-    ManifestContextFixture.with_quota(@plain, quota) + limits + rows.join
+    ManifestContextFixture.with_quota(@plain, quota, configured: names.size) + limits + rows.join
   end
 
   def development_manifest = admit_development(development_source)
@@ -106,12 +107,6 @@ class DomPlannerTest < Minitest::Test
     path = File.join(@directory, "view-#{name}.bin")
     File.binwrite(path, manifest)
     File.readlines(@runner.run([driver, path, *mode], name: "dom-view-#{name}", deadline: 30).fetch('log'), chomp: true)
-  end
-
-  # source with the machine's max_connections set to count; raises when the manifest
-  # has no such row, so a manifest change cannot quietly disable a test.
-  def with_max_connections(source, count)
-    ManifestContextFixture.substitute(source, /^(  max_connections )\d+$/, "\\1#{count}")
   end
 
   def refused(source, field, message)
@@ -256,7 +251,7 @@ class DomPlannerTest < Minitest::Test
       read = Erx::Manifest::Frontend.read(text)
       [read.machine, *read.records.values.flatten].to_h { |record| [record.header, record.to_h.except(:line)] }
     end
-    assert_equal ['machine', 'domain network'], before.keys.reject { |header| before[header] == after[header] }
+    assert_equal ['machine', 'limits storage', 'limits network', 'domain network'], before.keys.reject { |header| before[header] == after[header] }
     assert_equal ['principal ntpd', 'session ntpd', 'facet ntpd_net', 'facet ntpd_clock', 'start ntpd'].sort,
                  (after.keys - before.keys).sort
     runtimes = Erx::Manifest::Frontend.read(edited).records.fetch('domain').to_h { |row| [row.name, row.reference('runtime')] }
@@ -295,7 +290,7 @@ class DomPlannerTest < Minitest::Test
              end.join
 
   def with_sessions
-    source = with_domains('alpha', quota: 2, share: 'narrow')
+    source = with_domains('alpha', quota: 1, share: 'narrow')
     system = source.sub(/^(principal system\n  memory )(\d+)\n  grant @share\.users$/) do
       "#{Regexp.last_match(1)}#{Integer(Regexp.last_match(2)) - 4096}\n  grant @share.narrow"
     end
@@ -446,12 +441,13 @@ class DomPlannerTest < Minitest::Test
   # Property 17's planning clause: each enabled start row's session is planned with
   # erx_dom_plan_session after the configured domains and introductions, as the boot
   # starts it, and recorded before the next. Each principal's quota takes its session
-  # here, system's beside alpha and root's console session. Guest has a page of memory,
+  # here, system's beside root's console session; alpha, configured, takes none. Guest
+  # has a page of memory,
   # which holds no session of the split profile, so its enabled row fails the build;
   # left off, it is not planned.
   def test_an_enabled_start_row_whose_session_cannot_be_planned_fails_the_build
     fixture = ManifestContextFixture
-    source = fixture.substitute(fixture.substitute(with_sessions, fixture::SYSTEM_QUOTA, '\13'), fixture::MAX_DOMAINS, '\14')
+    source = fixture.substitute(fixture.substitute(with_sessions, fixture::SYSTEM_QUOTA, '\12'), fixture::MAX_DOMAINS, '\14')
     source = fixture.substitute(source, /^(principal guest\n(?:  .*\n)*?  domains )0$/, '\11')
     admit(source + "start system\n")
     admit(source + "start guest\n  enable NO\n")
@@ -477,7 +473,7 @@ class DomPlannerTest < Minitest::Test
     fixture = ManifestContextFixture
     domain = 4_194_304 + 1_048_576
     memory = /^(principal system\n  memory )\d+$/
-    source = fixture.substitute(fixture.substitute(with_sessions, fixture::SYSTEM_QUOTA, '\13'), fixture::MAX_DOMAINS, '\13')
+    source = fixture.substitute(fixture.substitute(with_sessions, fixture::SYSTEM_QUOTA, '\12'), fixture::MAX_DOMAINS, '\13')
     source = fixture.substitute(source, memory, "\\1#{2 * domain}")
     admit(source)
     error = assert_raises(Erx::Manifest::Invalid) { admit(source + "start system\n") }
@@ -557,7 +553,7 @@ class DomPlannerTest < Minitest::Test
         "  max_request 1\n  in_flight 1\n  reductions 1\n  period_ns 1\n  max_heap_size 1\n"
     end
     services = "service b\n  server @domain.beta\n  interface 1\nservice c\n  name \"b\"\n  server @domain.gamma\n  interface 1\n"
-    refused(with_domains('alpha', 'beta', 'gamma', share: 'narrow') + NARROW + services +
+    refused(with_domains('alpha', 'beta', 'gamma', share: 'narrow').sub('  connections 2', '  connections 3') + NARROW + services +
             facet.call('ab', 'alpha', 'b') + facet.call('ac', 'alpha', 'c'), 'view', /a grantee takes two facets of one service name/)
   end
 
@@ -596,9 +592,10 @@ class DomPlannerTest < Minitest::Test
     refused(source.sub("limits app\n  memory 4194304", "limits app\n  memory 8388608"), 'domain', /configured domain beta with nomem/)
   end
 
-  def test_domains_past_their_principal_quota_fail_the_build
-    refused(NARROW + with_domains('alpha', 'beta', 'gamma', quota: 2, share: 'narrow'), 'domain',
-            /configured domain gamma with limit/)
+  # Configured domains take no place in their principal's domains quota: three of them
+  # plan with a quota of none.
+  def test_configured_domains_take_no_place_in_their_principal_s_quota
+    assert_equal 3, admit(NARROW + with_domains('alpha', 'beta', 'gamma', share: 'narrow')).report.fetch('child_plan_instances')
   end
 
   def test_a_grant_past_system_fails_the_build
@@ -612,28 +609,19 @@ class DomPlannerTest < Minitest::Test
     refused(source, 'domain', /configured domain alpha with inval/)
   end
 
-  def test_system_connections_past_the_table_fail_the_build
-    source = with_max_connections(with_domains('alpha', 'beta'), 1).sub('  connections 2', '  connections 1')
-    refused(source, 'domain', /configured domain beta with limit/)
-  end
-
   def test_introductions_within_every_bound_are_admitted
-    source = "#{NARROW}#{with_max_connections(with_domains('alpha', 'beta', 'gamma', share: 'narrow'), 5)}" \
+    source = "#{NARROW}#{with_domains('alpha', 'beta', 'gamma', share: 'narrow').sub('  connections 2', '  connections 3')}" \
              "introduce @domain.alpha @domain.beta\nintroduce @domain.beta @domain.gamma\n"
     assert_equal 3, admit(source).report.fetch('child_plan_instances')
   end
 
-  def test_an_introduction_past_the_connection_table_fails_the_build
-    source = "#{with_max_connections(with_domains('alpha', 'beta'), 2)}introduce @domain.alpha @domain.beta\n"
-    refused(source, 'introduce', /introduction of alpha and beta with limit/)
-  end
-
-  # Each recorded introduction counts against both parties' connections quota.
+  # Each recorded introduction counts against both parties' connections quota, which the
+  # manifest check judges before the library plans (property 20): alpha's two
+  # introductions and a predecessor still closing need three.
   def test_an_introduction_past_a_partys_connections_quota_fails_the_build
-    source = NARROW + with_max_connections(with_domains('alpha', 'beta', 'gamma', share: 'narrow'), 6)
-                      .sub('  connections 2', '  connections 1')
+    source = NARROW + with_domains('alpha', 'beta', 'gamma', share: 'narrow')
     source += "introduce @domain.alpha @domain.beta\nintroduce @domain.alpha @domain.gamma\n"
-    refused(source, 'introduce', /introduction of alpha and gamma with limit/)
+    refused(source, 'limits.connections', /domain alpha makes 2 connections, .* needs 3, past its quota of 2/)
   end
 
   def test_a_runtime_without_an_accepted_image_fails_the_build

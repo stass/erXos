@@ -223,7 +223,8 @@ manifest holds:
   the size of root budget the configuration assumes; the shares of the
   `system` and `users` groups; the
   system domain's own limits,
-  `max_domains`, `max_connections`, `system_lane`, `system_queue`,
+  `max_domains`, `max_connections`, which the build derives (property
+  20), `system_lane`, `system_queue`,
   `peer_held` and `system_reserve`, the part of `system` the service
   grants inside it leave to the system domain's own threads; its **boot
   timeout** (`boot_timeout_s`), the seconds a domain's runtime has to
@@ -386,8 +387,9 @@ violation fails the build with the property, the record and the field:
    principal's; the shares of `system` and `users` sum within the root
    group, the configured domains' grants within `system`, each principal's
    share within `users`, and each sub-space grant within its domain's;
-   and the principals' quotas of domains sum within `max_domains`, every
-   living domain, configured or requested, being one of its principal's.
+   and the configured domains, the principals' quotas of domains and the
+   apps row's `max` sum within `max_domains`, every living domain being a
+   configured row's or one of its principal's quota.
 5. **Every name is a system identifier,** the host name included, and so
    is every pooled name a principal's `names` quota allows
    ([Identifiers](#identifiers)); no two configured domains or principals
@@ -721,7 +723,10 @@ violation fails the build with the property, the record and the field:
     sizes only for a configured domain or a session; a grant
     counts once for a configured domain and, for a
     session template, as many times as its principal's `domains` quota
-    lets sessions of it live at once; the costs sum within the display
+    lets sessions of it live at once, and the costliest grant of a holder
+    that can live once more, for the area of a predecessor still closing
+    (property 20); the costs
+    sum within the display
     domain's outer budget, since the display pays for every pixel area it
     maps and every side it reads; no facet row sets the `session`
     parameter, which the domain service alone sets
@@ -760,6 +765,58 @@ violation fails the build with the property, the record and the field:
 Property 19, which holds the board's own domains to their proof with
 every installed app present, is the packaging design's
 ([design-packaging.md](design-packaging.md#the-builds-check)).
+
+20. **Every connection the manifest makes fits a quota:** the check
+    counts the connections of each domain the manifest can run at once:
+    each configured domain, each session its template's principal's
+    `domains` quota admits, and the app template's `max` sessions
+    (property 19). A connection joins a pair of domains once, whatever
+    grants it carries
+    ([design-domains.md](design-domains.md#introduction-and-connection-down)),
+    and the manifest joins a pair by a facet row whose server and
+    grantee are both other than the system domain, the rows the build
+    derives included (`home`, `packages`, `system`, `bt_state`); by an
+    `introduce` row; by an app tree, as
+    [design-app-trees.md](design-app-trees.md#what-the-grants-count)
+    counts; and by each grant of an interface no row grants, one case
+    for each such interface `abi/services` declares, so a new one fails
+    the build until it is counted: a drive window joins its holder and
+    the holder of its device's unit
+    ([design-drives.md](design-drives.md#manifest-rows)), and a line
+    joins its holder and the session it is minted from
+    ([A session's lines](#a-sessions-lines)): a `login` row's holder and
+    the console's root session for `root_line`, and the `web` service's
+    server and that session for `web_line`. A facet the system domain
+    serves or holds travels on a system connection and joins no pair. A
+    template's sessions are counted as its fullest one. Each limits
+    record's `connections`, for every domain and template that takes
+    it, holds the connections naming it and, if it has any, one more,
+    for **one predecessor at a time**: a domain that ends leaves its
+    connections closing until each survivor answers `connection_down`,
+    and its successor, a configured domain's restart, a session's next
+    login or an app's next start, may connect before they all have
+    ([Ending a domain](#ending-a-domain)). Two predecessors closing at
+    one survivor, or a survivor that never answers, refuses an
+    introduction at the survivor's quota, which fails that grant for its
+    pair and is logged; the survivor's own quota bounds what it keeps
+    (A3). A quota above the count is room for what domains ask at run
+    time, a creation, `erx_domain:introduce/2` or a carrier's request,
+    which the check does not count. The build derives `max_connections`,
+    which no source states: a system connection and the whole
+    `connections` quota of each domain the manifest can run at once, a
+    configured domain at its record's, each place of a principal's
+    `domains` quota at its template's and each app at the app
+    template's, since every row but a system connection names a living
+    domain whose quota counts it (`life_connections`,
+    `liberx/system/dom_life.c`); so the table never refuses what the
+    quotas of configured domains and sessions admit, and every such
+    refusal is one domain's quota's. A requested domain chooses its own
+    `connections` within `max_connections`, so its rows past its place's
+    count are refused at connect with `ERX_ELIMIT`. Seeded
+    violations: a count that leaves out one pair, which admits a domain
+    whose quota that pair fills; a check that counts a session template
+    once, which admits a server whose quota a template's second session
+    fills; and a check without the predecessor's one more.
 
 Each property has a test that seeds one violation into a manifest and
 expects the build to fail with that property's diagnostic.
@@ -823,7 +880,8 @@ crash area and alone receives the sealing page.
 
 The library keeps four tables, allocated at boot from the root budget:
 the manifest's `max_domains` domain records (1,024 in the default
-manifests), its `max_connections` connection rows (4,096), twice
+manifests), its `max_connections` connection rows (derived, property
+20 of [The manifest](#the-manifest)), twice
 `max_connections` remains rows, and one device record per entry of the
 device catalogue. One lock guards the four; every entry holds
 it for bounded work, and the fault thread's open wait is outside it.
@@ -1534,10 +1592,10 @@ baseline remains the manifest's; runtime changes do not edit it.
    the grant fits the parent derived from that origin and `spaces` fits
    `grant`; for a configured origin, that the complete service-grant
    set satisfies the same system-reserve predicate as the manifest
-   checker; that the principal holds fewer
-   domains than its quota, so that a record is free, since every living
-   domain is one of its principal's and the quotas sum within the
-   manifest's `max_domains`; that `ERX_DOM_SECRET` is set exactly when the release is
+   checker; for a requested domain or a session, that the principal
+   holds fewer such domains than its quota (`erx_dom_in_quota`); and that
+   a record is free, since the configured rows and the quotas sum within
+   the manifest's `max_domains`; that `ERX_DOM_SECRET` is set exactly when the release is
    the one marked `ERX_ENTRY_SEAL`, and that no other living domain holds
    the sealing page then; and that the ending record is not installed,
    since no domain is created once the machine is ending. It returns a
@@ -1674,8 +1732,8 @@ the report came, its end otherwise. A runtime that is no node reports
 nothing, so a domain with a system connection runs its release over the
 `erx` carrier, as every domain's release does.
 
-A domain counts against its principal's domain quota until the library
-retires it, but its domain pid can end first: a kill ends the pid at once,
+A requested domain or a session counts against its principal's domain
+quota until the library retires it, but its domain pid can end first: a kill ends the pid at once,
 while the library is still tearing the domain down. A caller that acts on
 the pid's end, as the console starting a login again after its session was
 killed does, would then be refused with `elimit` for a domain it saw end.
@@ -4026,16 +4084,23 @@ class's, set in the manifest and tuned by the domains design's
 experiments ([design-domains.md](design-domains.md#connections)).
 
 **Domains per principal.** `erx_dom_principal` gives each principal a
-quota of domains; the library counts the domains each principal has, from
-creation to destroy, and refuses a creation beyond the quota with
-`ERX_ELIMIT`, which the domain service reports as `quota`. Each principal
+quota of domains: the domains it requests, its sessions and the domains
+its domains create, which the library counts from creation to retire
+and refuses beyond the quota with `ERX_ELIMIT`, which the domain service
+reports as `quota` (`erx_dom_in_quota`). A configured domain, or a
+partial boot's child, takes no place in its principal's quota: its
+manifest row is its place, as it binds its name outside the `names`
+quota, so no session or creation holds the place a configured domain's
+restart needs, and a principal's quota is the number of its sessions
+that can live at once, which the manifest check counts (properties 18
+and 20). Each principal
 also has a `names` quota, 64 by default, of node names it may bind within
 the boot ([Identifiers](#identifiers)), so that the atoms the system
 domain makes of peer node names are bounded by the sum of the quotas the
 manifest gives, beside the configured domains' own names. The manifest's
-quotas sum within `max_domains`, which the manifest check proves, and
-every living domain, configured or requested, is one of its principal's,
-so a creation within a quota always finds a record and no principal can
+configured domains, its principals' quotas and the apps row's `max` sum
+within `max_domains`, which the manifest check proves, so every
+configured domain's start and every creation within a quota finds a record and no principal can
 take another's domains, as budgets keep one principal's memory from
 another's. Principal numbers are
 fixed within a boot.
@@ -5435,7 +5500,7 @@ read at boot and changed by a new build, never at run time. Its limits:
 | Field | Meaning | Default manifests |
 | --- | --- | --- |
 | `max_domains` | records in the domain library's domain table: the most domains alive at once, for which the system domain sizes its own budget and lanes | 1,024 |
-| `max_connections` | rows of the domain library's connection table | 4,096 |
+| `max_connections` | rows of the domain library's connection table, which the build derives (property 20) | derived |
 | `system_lane` | data area of the lane the system domain reads from each domain | 16 KiB |
 | `system_queue` | the system domain's outbound queue to a domain whose lane is full, and the queue quota of each system process whose facet's grant names none: the bytes of undecoded frames from other domains queued on it past which the funnel leaves the next frame for it in the lane ([design-domains.md](design-domains.md#flow-control)) | 16 KiB |
 | `peer_held` | what the system domain holds for one domain's processes: links, monitors and queued signals | 64 KiB |

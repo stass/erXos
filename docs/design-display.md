@@ -498,8 +498,10 @@ connection's two sides and two bells:
   the manifest check sums every grant's `pixels` against the display
   domain's outer budget as it sums lanes: a facet row's `pixels` once
   for a configured domain, and for a session template as many times as
-  its principal's `domains` quota lets sessions of it live at once
-  (property 18 of [The manifest](design-system.md#the-manifest)). So
+  its principal's `domains` quota lets sessions of it live at once,
+  and the costliest grant of a holder that can live once more, for a
+  predecessor's area still closing (properties 18 and 20 of
+  [The manifest](design-system.md#the-manifest)). So
   however many sessions of a template start, an app's among them, the
   display never pays more than the board's manifest states.
 * **It lives exactly as long as the connection.** It is deleted with the

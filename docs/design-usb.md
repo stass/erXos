@@ -815,11 +815,10 @@ display](#hid-reaches-the-display).
 Its memory, 32 MiB and outer 1 MiB, is not measured yet; its grant is a
 share of its own, 100 mcpu on CPU 0, out of what the system share's
 reserve leaves the configured domains. The system principal's memory,
-its domains quota, `max_domains`, `max_connections` and `root_memory`
-count the row, its system connection and the function's 1 MiB of DMA
-memory, and one more slot of the domains quota prices one more
-`display_root` grant in the display's outer budget, as for the PCIe
-domain. The website's manifest leaves the USB domain out with the PCIe
+`max_domains` and `root_memory` count the row and the function's 1 MiB
+of DMA memory; as a configured domain it takes no place in the domains
+quota, so root's sessions, and their `display_root` grants in the
+display's outer budget, are as many as without it. The website's manifest leaves the USB domain out with the PCIe
 domain it depends on, and the `pcie` QEMU suite leaves it out too, since
 its test holder holds the same unit.
 

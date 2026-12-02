@@ -184,22 +184,21 @@ class ManifestEditTest < Minitest::Test
   # Taking the display domain out takes its records and those only it named, keeps the
   # share and runtime limits other records still name, and gives back its room: its
   # budgets from the principal and root_memory, its unit's DMA memory (4 and 3) from
-  # root_memory, one domain, and one connection with the two of root's display_root,
-  # its session's and a replacement session's, and the one usb_input takes, of the USB
-  # domain's limits too.
+  # root_memory, and one domain of max_domains. A configured domain takes no place in its
+  # principal's domains quota, and the connections it made stay room in the quotas that
+  # held them, which the build counts (property 20), so neither changes.
   def test_without_domain_takes_its_records_and_gives_back_its_room
     gone = Edit.without_domain(SOURCE, 'display', units: UNITS)
     taken = records(SOURCE).keys - records(gone).keys
     assert_equal [%w[display display], %w[domain display], %w[facet display_root], %w[facet usb_input], %w[limits display], %w[runtime_limits display],
                   %w[service display], %w[share display], %w[unit display]], taken.sort
     budget = value(SOURCE, 'limits display', 'memory') + value(SOURCE, 'limits display', 'outer')
-    { ['principal system', 'memory'] => -budget, ['principal system', 'domains'] => -1,
-      %w[machine root_memory] => -budget - 7, %w[machine max_domains] => -1, %w[machine max_connections] => -4,
-      ['limits usb', 'connections'] => -1 }
+    { ['principal system', 'memory'] => -budget, ['principal system', 'domains'] => 0,
+      %w[machine root_memory] => -budget - 7, %w[machine max_domains] => -1, ['limits usb', 'connections'] => 0 }
       .each do |(record, field), change|
         assert_equal value(SOURCE, record, field) + change, value(gone, record, field), "#{record} #{field}"
       end
-    kept = records(gone).reject { |key, _held| [%w[machine], %w[principal system], %w[limits usb]].include?(key.compact) }
+    kept = records(gone).reject { |key, _held| [%w[machine], %w[principal system]].include?(key.compact) }
     assert_equal records(SOURCE).slice(*kept.keys), kept
   end
 
@@ -207,47 +206,42 @@ class ManifestEditTest < Minitest::Test
   # disk0 leaves with the domain, as root's session's facets of its services media and
   # media_raw do, and nothing else that names no record taken out. Its service
   # durability leaves too, with the system domain's facet of it. The window is the
-  # drive grant that joins the media domain to the USB domain, whose xhci unit the drive lies on, so its connection
-  # comes back to the USB domain's limits and to max_connections beside the media
-  # domain's system connection, which carries the durability facet, and root's two, its
-  # session's and its replacement's, each of which carries both of its facets.
+  # drive grant that joins the media domain to the USB domain, whose xhci unit the drive
+  # lies on.
   def test_without_domain_takes_the_windows_it_holds
     gone = Edit.without_domain(SOURCE, 'media', units: VIRT.record.fetch('units'))
     taken = records(SOURCE).keys - records(gone).keys
     assert_equal [%w[domain media], %w[facet durability], %w[facet media], %w[facet media_raw], %w[limits media],
                   %w[runtime_limits media], %w[service durability], %w[service media], %w[service media_raw],
                   %w[share media], %w[window disk0]], taken.sort
-    { %w[machine max_connections] => -4, ['limits usb', 'connections'] => -1 }.each do |(record, field), change|
-      assert_equal value(SOURCE, record, field) + change, value(gone, record, field), "#{record} #{field}"
-    end
   end
 
   # A window lies on its device's unit, so taking out the domain that holds the unit takes
   # out every window on it, another domain's too: the USB domain takes the media domain's
-  # drive window disk0 on its xhci unit, and its drive grant's connection, of the media
-  # domain's limits and of max_connections, beside the USB domain's system connection and
-  # the one usb_input takes. The xhci unit's DMA memory comes back to root_memory.
+  # drive window disk0 on its xhci unit.
   def test_without_domain_takes_the_windows_on_its_units
     units = VIRT.record.fetch('units')
     gone = Edit.without_domain(SOURCE, 'usb', units: units)
     taken = records(SOURCE).keys - records(gone).keys
     assert_includes taken, %w[window disk0]
     assert_equal [%w[window disk0]], taken.select { |kind, _name| kind == 'window' }
-    { %w[machine max_connections] => -3, ['limits media', 'connections'] => -1, ['limits display', 'connections'] => -1 }
-      .each do |(record, field), change|
-        assert_equal value(SOURCE, record, field) + change, value(gone, record, field), "#{record} #{field}"
-      end
   end
 
   # A platform device the edit cannot name, a PCIe function without its bridge or an entry
-  # that is not a record, is refused as the edit's error, not a Ruby one, whether the
-  # domain taken holds the unit it lies on (usb) or only a drive window (media).
+  # that is not a record, on a unit the domain taken holds (usb's xhci), whose drive
+  # windows the edit finds through the platform, is refused as the edit's error, not a
+  # Ruby one. The edit reads no other unit, so a stray unit of such a device changes
+  # nothing, whether the domain taken holds a unit (usb) or only drive windows (media).
   def test_without_domain_refuses_a_platform_device_it_cannot_name
     units = VIRT.record.fetch('units')
-    [{ 'selector' => 'pci', 'bus' => 0, 'device' => 1, 'function' => 0 }, 'pci'].product(%w[usb media]).each do |device, name|
-      malformed = [{ 'key' => 'malformed', 'devices' => [device] }, *units]
-      error = assert_raises(Erx::Error) { Edit.without_domain(SOURCE, name, units: malformed) }
-      assert_match(/malformed/, error.message)
+    [{ 'selector' => 'pci', 'bus' => 0, 'device' => 1, 'function' => 0 }, 'pci'].each do |device|
+      malformed = units.map { |unit| unit.fetch('key') == 'xhci' ? unit.merge('devices' => [device]) : unit }
+      error = assert_raises(Erx::Error) { Edit.without_domain(SOURCE, 'usb', units: malformed) }
+      assert_match(/platform unit xhci has a device with no name/, error.message)
+      stray = [{ 'key' => 'stray', 'devices' => [device] }, *units]
+      %w[usb media].each do |name|
+        assert_equal Edit.without_domain(SOURCE, name, units: units), Edit.without_domain(SOURCE, name, units: stray)
+      end
     end
   end
 
@@ -261,17 +255,15 @@ class ManifestEditTest < Minitest::Test
     assert_raises(Erx::Error) { Edit.with_unit(gone, 'absent', holder: 'system', units: UNITS) }
   end
 
-  # The apps row taken out gives back its memory in root_memory, its max apps in
-  # max_domains and, in max_connections, each app's system connection, its packages
-  # connection and one for each service of the row, and nothing else changes; a
+  # The apps row taken out gives back its memory in root_memory and its max apps in
+  # max_domains, and nothing else changes; a
   # manifest with no apps row is returned as it is, and the site manifest carries none.
   def test_without_apps_takes_the_row_and_gives_back_its_room
     gone = Edit.without_apps(SOURCE)
     assert_equal [%w[apps]], records(SOURCE).keys.map(&:compact) - records(gone).keys.map(&:compact)
     apps = Frontend.read(SOURCE).records.fetch('apps').first
     max = apps.decimal('max')
-    { 'root_memory' => -apps.decimal('memory'), 'max_domains' => -max,
-      'max_connections' => -max * (2 + apps.properties.fetch('services').size) }.each do |field, change|
+    { 'root_memory' => -apps.decimal('memory'), 'max_domains' => -max }.each do |field, change|
       assert_equal value(SOURCE, 'machine', field) + change, value(gone, 'machine', field), field
     end
     kept = records(gone).reject { |key, _held| key.compact == %w[machine] }
@@ -303,44 +295,28 @@ class ManifestEditTest < Minitest::Test
     end
   end
 
-  # A facet granting the domain's service to root's template goes with the domain and
-  # gives back two of max_connections beside the domain's own one: its session's
-  # connection and the one a replacement session makes beside it.
-  def test_without_domain_takes_a_session_template_s_grant_with_its_connections
-    granted = SOURCE.sub("facet web\n  grantee system\n", "facet web\n  grantee @session.system\n")
-    connections = ->(text) { Erx::Manifest::Frontend.read(text).machine.decimal('max_connections') }
-    taken = Edit.without_domain(granted, 'web', units: UNITS)
-    assert_equal connections.(Edit.without_domain(SOURCE, 'web', units: UNITS)) - 2, connections.(taken)
-    refute_match(/^facet web$/, taken)
-  end
-
-  # A facet granting the domain's service to another configured domain, as usb_input is
-  # the display's, goes with the domain and gives back that domain's connection to it,
-  # from its limits and from max_connections, beside the domain's own system connection.
-  def test_without_domain_takes_a_grant_to_another_domain_with_its_connections
-    granted = SOURCE.sub("facet web\n  grantee system\n", "facet web\n  grantee @domain.storage\n")
-    taken = Edit.without_domain(granted, 'web', units: UNITS)
-    refute_match(/^facet web$/, taken)
-    assert_equal value(granted, 'machine', 'max_connections') - 2, value(taken, 'machine', 'max_connections')
-    assert_equal value(granted, 'limits storage', 'connections') - 1, value(taken, 'limits storage', 'connections')
+  # A facet granting the domain's service, to root's template or to another configured
+  # domain, goes with the domain, and the grantee's connections quota stays as it was.
+  def test_without_domain_takes_the_grants_of_its_service
+    ["@session.system", "@domain.storage"].each do |grantee|
+      granted = SOURCE.sub("facet web\n  grantee system\n", "facet web\n  grantee #{grantee}\n")
+      taken = Edit.without_domain(granted, 'web', units: UNITS)
+      refute_match(/^facet web$/, taken)
+      assert_equal value(granted, 'limits storage', 'connections'), value(taken, 'limits storage', 'connections')
+    end
   end
 
   # A facet granting the domain a service of the system domain, as pci_bus is the PCIe
-  # domain's, goes with the domain and gives back nothing beside the domain's own system
-  # connection, which carries it; one granting it a service another domain serves goes too, and gives back
-  # one connection of the server's limits and one of max_connections.
+  # domain's, goes with the domain; one granting it a service another domain serves goes
+  # too.
   def test_without_domain_takes_the_system_services_granted_to_it
     units = VIRT.record.fetch('units')
-    connections = ->(text) { Erx::Manifest::Frontend.read(text).machine.decimal('max_connections') }
     taken = Edit.without_domain(SOURCE, 'pcie', units: units)
     refute_match(/^facet pci_bus$/, taken)
-    assert_equal connections.(SOURCE) - 1, connections.(taken)
     peer = "#{SOURCE}facet peer\n  grantee @domain.pcie\n  service @service.storage_ctl\n  operations none\n" \
            "  max_request 1024\n  in_flight 1\n  reductions 100000\n  period_ns 1000000000\n  max_heap_size 8192\n"
     taken_peer = Edit.without_domain(peer, 'pcie', units: units)
     refute_match(/^facet peer$/, taken_peer)
-    assert_equal connections.(peer) - 2, connections.(taken_peer)
-    assert_equal value(peer, 'limits storage', 'connections') - 1, value(taken_peer, 'limits storage', 'connections')
   end
 
   # A unit moved to another platform unit keeps its holder and takes every window and image

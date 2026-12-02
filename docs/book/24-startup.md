@@ -370,7 +370,6 @@ machine
   platform "qemu-virt"
   root_memory 443977728
   max_domains 9
-  max_connections 30
   sealing none
   system_args "-- -root / ... -boot /bin/start -user erx_console ..."
 ```
@@ -378,7 +377,8 @@ machine
 The console is named by device-tree path, which is what the root task
 compares with the firmware's `stdout-path`. Step 4 of section 24.2.2
 refuses a machine with less than `root_memory`, and `max_domains`
-sizes the domain library's tables. Beside the system domain, this
+sizes the domain library's tables, beside the table of connections, which
+the build derives from the domains' connection quotas. Beside the system domain, this
 manifest and the part it shares with the other development manifests,
 `config/manifest/development.txt`, configure four domains: storage,
 network, web and display.

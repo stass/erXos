@@ -1708,10 +1708,9 @@ of the development manifest's shared part, `config/manifest/development.txt`,
 which every board takes. Each board's part, QEMU `virt`'s
 `config/manifest/qemu-virt-development.txt` and the Raspberry Pi 4's
 `config/manifest/raspi4b-development.txt`, holds the unit `pcie`, which
-places its own bridge, and the system principal's memory, its domains
-quota, `max_domains`, `max_connections` and `root_memory` with the PCIe
-domain's 25 MiB and outer 1 MiB, its place in the quota and its system
-connection counted. Its grant's room in `system` comes from the
+places its own bridge, and the system principal's memory, `max_domains`
+and `root_memory` with the PCIe domain's 25 MiB and outer 1 MiB and its
+place in `max_domains` counted. Its grant's room in `system` comes from the
 development manifest's shared part, `config/manifest/development.txt`:
 `system` is 31 ms per 10 ms, 3.1 CPUs, and `users` 9 ms per 10 ms, 0.9
 CPUs, so the two together keep to the root's four CPUs, which the

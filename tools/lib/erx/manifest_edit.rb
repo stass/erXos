@@ -141,21 +141,12 @@ module Erx
       # share too). A window takes no budget, so it gives back no room.
       #
       # Given back, where the manifest reckons the room: the domain's principal loses its
-      # limits' memory and outer budget and one domain of its quota; the machine loses the
-      # same budgets and its units' DMA memory from root_memory (each a device's dma_memory
-      # in units, the platform record's units, which the domain library charges to the
-      # system's budget), one domain from max_domains, and the domain's system connection
-      # from max_connections (which the manifest reckons in its comments, one per
-      # configured domain); and when root's template, the system principal's, is granted
-      # one of its services, two of max_connections, its session's one connection to the
-      # domain and the one a replacement session makes beside it, as the manifest reckons
-      # root's display_root; and for each other configured domain joined to it by a facet,
-      # one of its services granted to that domain or one of that domain's granted to it,
-      # as usb_input joins the USB and display domains, one of max_connections and one of
-      # the other domain's limits' connections: their one connection, however many facets
-      # it carries, a drive window counting as such a grant: one it holds on a unit of the
-      # other domain's, or the other's on one of its units (docs/design-drives.md, "How the
-      # grant reaches the media domain").
+      # limits' memory and outer budget; the machine loses the same budgets and its units'
+      # DMA memory from root_memory (each a device's dma_memory in units, the platform
+      # record's units, which the domain library charges to the system's budget) and one
+      # domain from max_domains. A configured domain takes no place in its principal's
+      # domains quota, and the connections it made leave room in the quotas that held
+      # them, which the build's count (property 20) admits, as it derives max_connections.
       #
       # Refused: a domain that is not there; one whose service another principal's
       # template is granted; a removal that
@@ -170,9 +161,6 @@ module Erx
         held = all.select { |record| %w[unit window service].include?(record.kind) && names?(record, reference_of(domain)) }
         on_units = windows_on(all, held.select { |record| record.kind == 'unit' }, units)
                    .select { |window| window.reference('role') == 'drive' }
-        joined = [*on_units, *held.select { |record| record.kind == 'window' }].flat_map do |window|
-          window.reference('role') == 'drive' ? drive_holders(all, window, units) : []
-        end
         services = held.select { |record| record.kind == 'service' }
         facets = all.select { |record| record.kind == 'facet' && services.any? { |service| names?(record, reference_of(service)) } }
         displays = all.select { |record| record.kind == 'display' && services.any? { |service| service.name == record.name } }
@@ -181,21 +169,14 @@ module Erx
         raise Error, "domain #{name}'s service is granted by facet #{foreign.name}, not to the system domain or root" if foreign
 
         held_facets = all.select { |record| record.kind == 'facet' && record.reference('grantee') == reference_of(domain) }
-        servers = held_facets.map { |facet| defined_by(all, facet.reference('service')).reference('server') } - ['system']
-        others = (peers.map { |facet| facet.reference('grantee') } + servers + joined).uniq - [reference_of(domain)]
-
-        root = facets.any? { |facet| facet.reference('grantee') == '@session.system' } ? 1 : 0
 
         definitions = [limits, defined_by(all, limits.reference('grant')), defined_by(all, limits.reference('runtime_limits'))]
         remaining = removed(source, with_unused_definitions([source.machine, *all], [domain, *held, *on_units, *facets, *held_facets, *displays].uniq, definitions))
 
         budget = %w[memory outer].sum { |field| limits.decimal(field) }
         dma = held.select { |record| record.kind == 'unit' }.sum { |unit| unit_dma(unit, units) }
-        connections = others.map { |other| [defined_by(all, defined_by(all, other).reference('limits')).header, 'connections'] }
-                            .tally.transform_values(&:-@)
-        changes = { [principal.header, 'memory'] => -budget, [principal.header, 'domains'] => -1,
-                    %w[machine root_memory] => -(budget + dma), %w[machine max_domains] => -1,
-                    %w[machine max_connections] => -1 - (2 * root) - others.size }.merge(connections)
+        changes = { [principal.header, 'memory'] => -budget, %w[machine root_memory] => -(budget + dma),
+                    %w[machine max_domains] => -1 }
         Frontend.render(grown(remaining, changes))
       end
 
@@ -270,9 +251,7 @@ module Erx
       # text without its apps row, as if it had never been written in, or text itself when
       # it has none (docs/design-packaging.md, "The apps row"). Given back: the row's
       # memory from root_memory, its max apps from max_domains, each app a principal with
-      # a domains quota of one, and from max_connections each app's system connection, its
-      # packages connection and one for each service of its services, which the manifest
-      # reckons in its comments (TODO.md: property 19's second clause should count them).
+      # a domains quota of one.
       # The row must state max: what it takes is reckoned from the number written. What
       # the row's services took of their servers stays: a server's limits are shared
       # records, and a site that leaves the server out gives its room back with it.
@@ -282,16 +261,12 @@ module Erx
         return text unless apps
 
         max = apps.decimal('max')
-        services = apps.properties.fetch('services', []).size
-        changes = { %w[machine root_memory] => -apps.decimal('memory'), %w[machine max_domains] => -max,
-                    %w[machine max_connections] => -max * (2 + services) }
+        changes = { %w[machine root_memory] => -apps.decimal('memory'), %w[machine max_domains] => -max }
         Frontend.render(grown(removed(source, [apps]), changes))
       end
 
       # text with its apps row offering service beside the services it offers and gatt as
-      # the GATT services apps may handle, and max_connections grown by the connection
-      # each of the row's max apps makes to service's server, as without_apps reckons a
-      # session's connections. A row that offers service already is refused.
+      # the GATT services apps may handle. A row that offers service already is refused.
       def offering(text, service:, gatt:)
         source = Frontend.read(text)
         apps = named(source, 'apps')
@@ -301,7 +276,7 @@ module Erx
         words = ->(names) { names.map { |name| ABI::Token.new(value: name.dup.freeze, quoted: false).freeze }.freeze }
         properties = apps.properties.merge('services' => words.call([*services, service]), 'gatt' => words.call(gatt)).freeze
         offered = replaced(source, apps, Record.new(**apps.to_h, properties: properties).freeze)
-        Frontend.render(grown(offered, { %w[machine max_connections] => apps.decimal('max') }))
+        Frontend.render(offered)
       end
 
       # source with each [record, field] of growth grown by its number.
@@ -418,15 +393,6 @@ module Erx
         records.select { |record| record.kind == 'window' && names.include?(record.string('device')) }
       end
 
-      # The holders of a drive window and of the unit its device lies on, when they are two
-      # configured domains, which its drive grant joins by one connection; none otherwise.
-      def drive_holders(records, window, units)
-        placed = units.find { |row| placed_unit?(row) && device_names(row).include?(window.string('device')) }
-        unit = placed && records.find { |record| record.kind == 'unit' && record.string('placement') == placed['key'] }
-        holders = [window.reference('holder'), unit&.reference('holder')].compact.uniq - ['system']
-        holders.size == 2 ? holders : []
-      end
-
       # The names windows give the devices of platform_unit (Manifest.device_name).
       # Refused: a device that is neither a device-tree node nor a whole PCIe place.
       def device_names(platform_unit)
@@ -437,7 +403,7 @@ module Erx
       end
       private_class_method :changed, :with_field, :replaced, :removed, :named, :defined_by, :with_unused_definitions,
                            :reference_of, :names?, :unit_dma, :platform_dma, :platform_unit, :placed_unit?, :windows_on,
-                           :drive_holders, :device_names, :with_pci_device, :pci_function?
+                           :device_names, :with_pci_device, :pci_function?
     end
   end
 end

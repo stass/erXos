@@ -50,7 +50,7 @@ module Erx
   # halt(3) ends the session's domain: the console writes `session root_1 ended:
   # {halt,3}` and logs root in again, and the new session, root_1 again in a new domain,
   # takes the line. The menu lists it, refuses "start a session" past the principal's
-  # domain quota, which the manifest's configured domains and the session fill, and gives the line to
+  # domain quota, which the session fills, and gives the line to
   # the system shell, whose `ps` lists the domain service and whose `cat` reads
   # /data/across through the system domain's own `data` facet. Its Erlang shell answers
   # node() as system@erxos, shows root_1's init process with its runtime attributes, which

@@ -58,7 +58,7 @@ module Erx
 
     module Frontend
       FIELDS = {
-        'machine' => %w[flags host console hostlink platform root_memory system_baseline system_share users_share system_principal max_domains max_connections system_lane system_queue peer_held system_reserve sealing system_runtime_limits native_limits system_args boot_timeout_s],
+        'machine' => %w[flags host console hostlink platform root_memory system_baseline system_share users_share system_principal max_domains system_lane system_queue peer_held system_reserve sealing system_runtime_limits native_limits system_args boot_timeout_s],
         'share' => %w[quota_ns period_ns cpuset capacity_mcpu capacity_first slice_us grace_us base ceiling flags],
         'principal' => %w[memory grant domains names default_limits ceiling_limits],
         'runtime_limits' => %w[max_frame max_message_heap funnel_depth exports tmp overlay atoms foreign_atoms processes],

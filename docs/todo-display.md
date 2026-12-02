@@ -410,6 +410,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Low] display, the display domains' outer budgets (`limits display` in
+  `config/manifest/qemu-virt-development.txt` and `raspi4b-development.txt`) hold more than property
+  18 sums: root's template lives once (the system principal's `domains` 1), so it needs about 48 MiB less on
+  QEMU virt and 56 MiB less on the Raspberry Pi 4; lower each to its sum and give the memory back to
+  `root_memory`.
 * [Low] display, a display domain learns the name of the display it serves from the
   `display=` word the domain library writes into its environment from its display record
   (`liberx/system/dom_core.c`), a second route beside the `-erx_serves` declaration every

@@ -75,7 +75,7 @@
 # configured domain's restart is admitted before that answer arrives. One such budget
 # is the bound as long as one domain at a time ends and the survivor answers before its
 # peer ends a second time; a second leftover refuses the next start
-# (docs/todo-domains.md, "a refused restart is not retried"). The web and PCIe domains each hold a
+# (docs/todo-domains.md, "A keeper's restart of a crashed session can be refused once"). The web and PCIe domains each hold a
 # connection to the system domain alone, so their ends leave no such budget; the USB domain, which
 # the display's usb_input and the media domain's drive grant connect to, and the media domain each
 # leave their 1 MiB, which this 1 MiB holds; the display domain, which
@@ -95,12 +95,11 @@
 # grant, the display share, is a tenth of one CPU, to be sized from measurement. Its
 # outer budget is 1 MiB and the four pixel areas of windows_pixels_default, 8 MiB, with
 # their 4 KiB lanes that the apps row's four apps hold, since the build grants the app
-# template the display, and eight more for the sessions of root's template that the
-# system principal's domains quota lets live at once, which display_root grants it
-# (development.txt), 64 MiB and 32 KiB in all: a grant
-# adds its pixel area and lane to it (docs/design-system.md, "The manifest", property
-# 18), a connection to the domain's quota and one to max_connections, as the
-# display_domain suite adds them for its client (DisplayDomain.manifest). The two grants and the PCIe, USB and media
+# template the display, and eight more, 96 MiB and 48 KiB in all, of which property 18
+# (docs/design-system.md, "The manifest") counts two, for root's one session, which
+# display_root grants it (development.txt), and for a predecessor's area still
+# closing: a grant adds its pixel area and lane to it and a connection to the
+# domain's quota, as the display_domain suite adds them for its client (DisplayDomain.manifest). The two grants and the PCIe, USB and media
 # domains' 50, 100 and 50 mcpu come out of what the system share's reserve leaves beside the storage
 # and network domains' 900 mcpu each, and leave 75 mcpu (property 13); the web, display, pcie, usb and media
 # shares' rates, each under one CPU, give each domain one scheduler. The gpu's 9 MiB of DMA memory is made at every boot, a gpu attached or not,
@@ -240,7 +239,7 @@ limits web
   grant @share.web
   spaces none
   lane 4096
-  connections 1
+  connections 2
   crash 0
   flags none
   runtime_limits @runtime_limits.web
@@ -248,10 +247,8 @@ limits web
   peer_held 4096
   peer_held_total 4096
 # The display domain's limits, whose figures this part's opening comment explains (its
-# display domain paragraph): 24 MiB, outer 1 MiB and the apps row's four
-# pixel areas with their lanes and root's template's eight, and one connection for each
-# of the four apps, two for root's session and its replacement, and one for the USB
-# domain's input tree.
+# display domain paragraph): 24 MiB and outer 1 MiB and twelve pixel areas with their
+# lanes. Its connections quota holds what property 20 of docs/design-system.md counts.
 limits display
   memory 25165824
   outer 101761024
@@ -268,7 +265,7 @@ limits display
 principal system
   memory 353419264
   grant @share.users
-  domains 8
+  domains 1
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
@@ -276,24 +273,12 @@ principal system
 # default 64 MiB with their sessions' outer 1 MiB and the outer budget of one that has
 # ended; max 4, which the archive's room beside root_memory bounds; and the display and
 # net, which the build grants the app template. Each app is a principal with a domains
-# quota of one, so max_domains is the system principal's eight and the four apps.
+# quota of one, so max_domains is the seven configured domains, the system principal's one session
+# and the four apps.
 apps
   memory 137363456
   max 4
   services display net
-# A domain's quota counts every connection naming it but its system connection
-# (life_connections, liberx/system/dom_life.c): the web and PCIe domains hold none and
-# a quota of one, the USB domain two, the display's to its input tree and the media
-# domain's that carries its drive grant, and the media domain three, that one and root's
-# session's media with its replacement's, one connection that carries its media_raw too.
-# max_connections, 38, holds the sixteen of the four apps' sessions (each its system
-# connection, packages, the display and net) and the fourteen rows at rest (the system connections of root's
-# session and of the seven configured domains, the session's data, net, display and media, the
-# display's usb_input and the media domain's drive grant), the five
-# a replacement session makes beside its predecessor's closing rows, and the three at most a
-# restarted configured domain makes beside its own closing rows, which keep their pages until
-# the disconnect: the USB domain's three, its system connection, usb_input and the drive
-# grant's, as the display domain's are its system connection, usb_input and root's display.
 machine
   flags development
   host "erxos"
@@ -306,7 +291,6 @@ machine
   users_share @share.users
   system_principal @principal.system
   max_domains 12
-  max_connections 38
   system_lane 4096
   system_queue 16384
   peer_held 4096
@@ -451,8 +435,7 @@ unit pcie
 # input tree, granted to the display domain read-only, as the input interface makes every
 # grant of it, with max_request 131,072, property 16's floor for a files interface, which
 # the domain's max_frame meets, and in_flight 16, above the eight reads the display's
-# follower keeps outstanding, one for each file (input_tree_files_max). The grant takes a
-# connection from each domain's quota and one from max_connections.
+# follower keeps outstanding, one for each file (input_tree_files_max).
 #
 # The driver-control service (docs/design-usb.md, "Restarting a controller"): usb_ctl,
 # through which the device service's /dev tree stops, starts and restarts the xhci unit's
@@ -486,7 +469,7 @@ limits usb
   grant @share.usb
   spaces none
   lane 4096
-  connections 2
+  connections 3
   crash 0
   flags none
   runtime_limits @runtime_limits.usb

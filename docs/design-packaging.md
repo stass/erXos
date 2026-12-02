@@ -526,7 +526,7 @@ the packages are well formed**, beside those of
    when it names `inspect`, the scope `erx_domain_core:inspect_scope/4`
    gives an app principal is its own, with no machine tree, never `all`,
    which would show an app the other apps' domains;
-2. wherever properties 4, 5, 17 and 18 count a principal or a session
+2. wherever properties 4, 5, 17, 18 and 20 count a principal or a session
    template's rows, the app template counts as `max` principals with a
    `domains` quota of 1, each holding every facet row granted to it: the
    display's pixel areas and sides, the domain table and `max_domains`,

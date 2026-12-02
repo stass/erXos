@@ -760,9 +760,10 @@ What follows from the construction:
   names `{drive, N}`, so the media domain hands no drive on
   ([design-domains.md](design-domains.md#facets), "The facet table").
 * **What it costs.** One connection carries every drive of one serving
-  domain: it takes one of the media domain's `connections`, one of the
-  serving domain's and one of the machine's `max_connections`, as a
-  facet row's grant does. A `window` crosses the facet once for each
+  domain: it takes one of the media domain's `connections` and one of
+  the serving domain's, as a facet row's grant does, and the build
+  counts it as a pair of the two (property 20 of
+  [design-system.md](design-system.md#the-manifest)). A `window` crosses the facet once for each
   walk that finds a new medium, and starts one proxy; a sector request
   crosses once, to the proxy, and takes one local hop more, to the
   window. Its reply carries at most the window's limit,

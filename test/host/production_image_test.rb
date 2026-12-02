@@ -890,7 +890,8 @@ class ProductionImageTest < Minitest::Test
               "  parameter pixels 4096\n" \
               "domain d\n  principal @principal.system\n  limits @limits.native\n  kind service\n  flags none\n" \
               "  runtime @artifact.emu\n  release @artifact.erts\n  restarts 0\n  restart_period_s 1\n"
-    refused.call(source + granted, [], 'facet.grantee', /whose release erts does not start erx_memdraw, erx_win/)
+    roomy = Erx::Manifest::Edit.grow(source, { %w[machine max_domains] => 1 })
+    refused.call(roomy + granted, [], 'facet.grantee', /whose release erts does not start erx_memdraw, erx_win/)
   end
 
   # The production image carries the domain releases its manifest's domain rows and

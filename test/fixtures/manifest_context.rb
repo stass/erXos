@@ -110,18 +110,20 @@ module ManifestContextFixture
   # release app and the runtime emu (arguments), alpha and beta, beta started
   # by the rescue configuration; a service alpha serves, their introduction and the
   # data window held by alpha. The manifest's own session template stays. The system
-  # principal's quota covers the domains and one session, and max_domains is that quota.
+  # principal's quota covers one session, and max_domains that and the two domains.
   # introduce: false leaves alpha and beta unintroduced, as a manifest whose beta serves
   # ble must be (the Bluetooth domain's allow-list, Manifest::Check#check_bluetooth_domains).
+  # Each domain's connections quota, three, holds the introduction, a grant of probe to
+  # one session and a predecessor still closing (property 20).
   def domain_source(plain, introduce: true)
     domain = lambda do |name, flags|
       "domain #{name}\n  principal @principal.system\n  limits @limits.app\n  kind service\n  flags #{flags}\n" \
         "  runtime @artifact.emu\n  release @artifact.app\n  restarts 3\n  restart_period_s 5\n  args \"-x y\"\n"
     end
     app = "limits app\n  memory 4194304\n  outer 1048576\n  grant @share.users\n  spaces none\n  lane 4096\n" \
-          "  connections 2\n  crash 0\n  flags none\n  runtime_limits @runtime_limits.system\n  band app\n" \
+          "  connections 3\n  crash 0\n  flags none\n  runtime_limits @runtime_limits.system\n  band app\n" \
           "  peer_held 4096\n  peer_held_total 4096\n"
-    with_quota(domainless(plain), 3).sub("window data\n  holder system", "window data\n  holder @domain.alpha") +
+    with_quota(domainless(plain), 1, configured: 2).sub("window data\n  holder system", "window data\n  holder @domain.alpha") +
       app + domain.call('alpha', 'required') + domain.call('beta', 'rescue') +
       "service probe\n  server @domain.alpha\n  interface 1\n" + (introduce ? "introduce @domain.alpha @domain.beta\n" : "")
   end
@@ -225,8 +227,12 @@ module ManifestContextFixture
     DOMAIN_ROWS.reduce(held) { |text, row| substitute(text, row, '') }
   end
 
-  # source with the system principal's domain quota and max_domains both quota.
-  def with_quota(source, quota) = substitute(substitute(source, SYSTEM_QUOTA, "\\1#{quota}"), MAX_DOMAINS, "\\1#{quota}")
+  # source with the system principal's domain quota quota and max_domains that quota and
+  # the configured domains source has beside the ones it states, which take no place in
+  # the quota (docs/design-system.md, "Domains per principal"), so property 4's sum holds.
+  def with_quota(source, quota, configured: 0)
+    substitute(substitute(source, SYSTEM_QUOTA, "\\1#{quota}"), MAX_DOMAINS, "\\1#{quota + configured}")
+  end
 
   # source with pattern's first match replaced. A pattern that no longer matches the
   # manifest raises, so a test built on it fails rather than testing the manifest

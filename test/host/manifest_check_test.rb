@@ -601,7 +601,10 @@ class ManifestCheckTest < Minitest::Test
   # The media domain of these manifests (docs/design-drives.md, "Manifest rows"): the
   # development manifest's usb domain, renamed media, without its usb_input and usb_ctl
   # services and their facets (usb_source has taken its unit and its pci facet already), so
-  # it holds nothing and serves the media service alone.
+  # it holds nothing and serves the media service alone. Each configured domain holding the
+  # stick's or the xhci function's unit takes one more connection, for the drive pair a
+  # window on its device joins it in with the media domain (property 20); a holder the
+  # caller adds afterwards, block_drive_source's disk, is not there to grow.
   MEDIA_RAW_SERVICE = "service media_raw\n  server @domain.media\n  interface media\n"
   MEDIA_SERVICE = "service media\n  server @domain.media\n  interface media\n#{MEDIA_RAW_SERVICE}"
 
@@ -609,7 +612,16 @@ class ManifestCheckTest < Minitest::Test
     bare = %w[usb_input usb_ctl].reduce(usb_source(holders)) do |source, name|
       source.sub(/^service #{name}\n(?:  .*\n)*/, '').sub(/^facet #{name}\n(?:  .*\n)*/, '')
     end
-    changed(bare.sub("domain usb\n", "domain media\n").gsub('@domain.usb', '@domain.media')) + MEDIA_SERVICE
+    media = changed(bare.sub("domain usb\n", "domain media\n").gsub('@domain.usb', '@domain.media'))
+    Erx::Manifest::Edit.grow(media, drive_room(media, holders)) + MEDIA_SERVICE
+  end
+
+  def drive_room(source, holders)
+    names = holders.values_at('stick', 'xhci').grep(/\A@domain\./).map { |holder| holder.delete_prefix('@domain.') }
+    names.uniq.select { |name| source.match?(/^domain #{name}\n/) }.to_h do |name|
+      limits = Erx::Manifest::Edit.referenced(source, record: "domain #{name}", field: 'limits')
+      [[limits.header, 'connections'], 1]
+    end
   end
 
   def drive_window(drive, name: 'stick', device: STICK, role: 'drive', holder: '@domain.media', partition: nil)
@@ -712,10 +724,12 @@ class ManifestCheckTest < Minitest::Test
 
   # media_source with a block device's drive, disk0, whose device's unit holder holds
   # (by default disk, a copy of the development manifest's usb domain, which holds
-  # nothing else), and the platform that places the device: block, which path names.
+  # nothing else, one more configured domain within max_domains), and the platform that
+  # places the device: block, which path names.
   def block_drive_source(holder: '@domain.disk', holders: USB_HOLDERS, block: extra_block_row, path: '/extra@0')
     disk = @source[/^domain usb\n(?:  .*\n)*/].sub("domain usb\n", "domain disk\n")
-    [media_source(holders) + SPARE_UNIT + disk + "unit extra\n  placement \"extra\"\n  holder #{holder}\n" + drive_window('disk0', device: path),
+    room = Erx::Manifest::Edit.grow(media_source(holders), { %w[machine max_domains] => 1 })
+    [room + SPARE_UNIT + disk + "unit extra\n  placement \"extra\"\n  holder #{holder}\n" + drive_window('disk0', device: path),
      context(platform: usb_platform(extra: [block], spare: [spare_block_row]))]
   end
 
@@ -885,8 +899,9 @@ class ManifestCheckTest < Minitest::Test
                 usb_source + drive_window('disk0', holder: '@domain.usb'))
     second = @source[/^domain usb\n(?:  .*\n)*/].sub("domain usb\n", "domain media_too\n") +
              "service media_too\n  name \"media\"\n  server @domain.media_too\n  interface files\n"
+    room = Erx::Manifest::Edit.grow(media_source, { %w[machine max_domains] => 1 })
     usb_refused('service.name', /a manifest with a drive window holds one service named media/,
-                media_source + second + drive_window('disk0'))
+                room + second + drive_window('disk0'))
     usb_refused('service.name', /a manifest without a drive window holds no service named media/, media_source)
   end
 
@@ -1022,14 +1037,13 @@ class ManifestCheckTest < Minitest::Test
   end
 
   # Every start row's name is a principal's, so no svc service is named like a principal
-  # (AT9): beside a principal wifi, which takes one of the system principal's domains and
-  # 36 MiB of its memory, a service tree named wifi is refused, and one named otherwise is
-  # admitted.
+  # (AT9): beside a principal wifi, which takes one more of max_domains and 36 MiB of the
+  # system principal's memory, a service tree named wifi is refused, and one named
+  # otherwise is admitted.
   def test_an_svc_service_named_like_a_principal_is_refused
-    system = "principal system\n  memory 353419264\n  grant @share.users\n  domains 8\n"
     wifi = "principal wifi\n  memory 37748736\n  grant @share.users\n  domains 1\n  names 1\n" \
            "  default_limits @limits.native\n  ceiling_limits @limits.native\n"
-    source = changed(@source.sub(system, "principal system\n  memory 315670528\n  grant @share.users\n  domains 7\n")) + wifi
+    source = Erx::Manifest::Edit.grow(@source, { ['principal system', 'memory'] => -37_748_736, %w[machine max_domains] => 1 }) + wifi
     admit(source + svc_tree('bluetooth'))
     refused(Erx::Manifest::Invalid, 'service.name', source + svc_tree('wifi'),
             message: /service wifi of interface svc is named like principal wifi/)
@@ -1078,6 +1092,47 @@ class ManifestCheckTest < Minitest::Test
   def test_a_principal_domain_quota_is_refused
     refused(Erx::Manifest::Invalid, 'principals.domains', changed(@source.sub(/^(principal system\n(?:  .*\n)*?  domains )(\d+)$/) { "#{Regexp.last_match(1)}#{Integer(Regexp.last_match(2)) + 1}" }),
             message: /principal domain quotas and the apps row's max exceed/)
+  end
+
+  # Property 4 counts the configured domains beside the quotas, in which they take no
+  # place: max_domains one short of them is refused.
+  def test_max_domains_holds_the_configured_domains
+    refused(Erx::Manifest::Invalid, 'principals.domains', Erx::Manifest::Edit.grow(@source, { %w[machine max_domains] => -1 }),
+            message: /the configured domains, principal domain quotas and the apps row's max exceed/)
+  end
+
+  # Property 20: each quota holds the connections the manifest makes, counted pair by
+  # pair, and one for a predecessor still closing. Each seed lowers one shipped quota
+  # to its count, which the refusal names: the web domain's, whose one pair is root's
+  # web line, so a count that leaves lines out admits it; the storage domain's, whose
+  # pairs are root's session and each of the app template's max sessions, so a count
+  # of the template once admits it; and limits session's, which root's template and the
+  # app template share, root's needing more, so judging the record by one template
+  # admits it.
+  def test_a_connections_quota_short_of_the_count_is_refused
+    { 'web' => /domain web makes 1 connection, and one more for a predecessor still closing needs 2, past its quota of 1/,
+      'storage' => /domain storage makes 5 connections, .* needs 6, past its quota of 5/,
+      'session' => /session template system \(1 session at once\) makes 9 connections, .* needs 10, past its quota of 9/ }
+      .each do |limits, message|
+        lowered = Erx::Manifest::Edit.grow(@source, { ["limits #{limits}", 'connections'] => -1 })
+        refused(Erx::Manifest::Invalid, 'limits.connections', lowered, message: message)
+      end
+  end
+
+  # The packer derives max_connections: a system connection and the whole connections
+  # quota of each domain the manifest can run at once, the configured domains, each place
+  # of a principal's domains quota at its template's quota, and the app template's max.
+  def test_max_connections_is_derived_from_the_quotas
+    records = Erx::Manifest::Frontend.read(@source).records
+    quota = ->(reference) { records.fetch('limits').find { |row| "@limits.#{row.name}" == reference }.decimal('connections') + 1 }
+    configured = records.fetch('domain').sum { |row| quota.call(row.reference('limits')) }
+    templates = records.fetch('session').sum do |row|
+      records.fetch('principal').find { |principal| principal.name == row.name }.decimal('domains') * quota.call(row.reference('limits'))
+    end
+    # The app template takes limits session (docs/design-packaging.md, "The apps row").
+    expected = configured + templates + records.fetch('apps').first.decimal('max') * quota.call('@limits.session')
+    assert_equal 90, expected
+    assert_equal expected, @codec.open('manifest', admit.bytes).header.fetch('max_connections')
   end
 
   # A principal row of the given name granted the share named share, small enough that
@@ -1375,9 +1430,10 @@ class ManifestCheckTest < Minitest::Test
   # (docs/design-header-io.md), whose header map gives GPIO 14 and 15 to the console and
   # GPIO 4 and 5 to the host link. pi_source leaves out the shipped manifest's gpio unit,
   # which the system domain holds for the on-board pins (docs/design-header-io.md,
-  # "On-board pins"), so each test places gpio itself.
+  # "On-board pins"), so each test places gpio itself, and has a place more in max_domains
+  # for the pins domain (pi_pins_domain) a test may add.
   def pi_shipped = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
-  def pi_source = pi_shipped.sub(PI_GPIO_UNIT, '')
+  def pi_source = Erx::Manifest::Edit.grow(pi_shipped.sub(PI_GPIO_UNIT, ''), { %w[machine max_domains] => 1 })
   PI_GPIO_UNIT = "unit gpio\n  placement \"gpio\"\n  holder system\n"
   def pi_record = JSON.parse(File.read(File.join(ROOT, 'config/platforms/raspi4b.json')))
   def pi_context(record = pi_record) = context(platform: record)
@@ -1471,10 +1527,12 @@ class ManifestCheckTest < Minitest::Test
   end
 
   # A domain holding gpio that is introduced to another, so that the other's processes may
-  # message it, may not hold gpio.
+  # message it, may not hold gpio. The display domain's quota grows by the connection the
+  # introduction adds (property 20), so the refusal is the holder's.
   def test_a_pin_controller_holder_introduced_to_another_is_refused
+    room = Erx::Manifest::Edit.grow(pi_source, { ['limits display', 'connections'] => 1 })
     refused(Erx::Manifest::Invalid, 'unit.holder',
-            "#{pi_source}#{pi_pins_domain}#{pi_unit('gpio', '@domain.pins')}introduce @domain.pins @domain.display\n",
+            "#{room}#{pi_pins_domain}#{pi_unit('gpio', '@domain.pins')}introduce @domain.pins @domain.display\n",
             pi_context, message: /domain pins .*a row of introductions names it/)
   end
 

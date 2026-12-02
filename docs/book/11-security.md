@@ -705,6 +705,18 @@ are atoms in the system domain, and the quota keeps a principal from
 filling the system domain's atom table by naming domains. It does not
 cover the atoms inside other domains' messages (section 11.5.1).
 
+A principal's quota of domains counts the domains it requests: its
+sessions and what its domains create. A configured domain takes no
+place in it, since its manifest row is its place, so the quota is the
+number of the principal's sessions that can live at once, and no
+session can take the place a configured domain's restart needs. The
+build counts every connection the manifest makes, one for each pair of
+domains it joins, against both domains' connection quotas, with one
+more for a predecessor whose connections are still closing, and derives
+the machine's table of connections from those quotas, so the table
+never refuses what a configured domain's or a session's quota admits
+([design-system.md, The manifest](../design-system.md#the-manifest), property 20).
+
 Login with a passphrase, into a session of one's own principal, is
 designed and not built. The console opens root's session at boot with
 no login, and SSH logs root in with the development key, or with the

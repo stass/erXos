@@ -137,7 +137,8 @@ class MediumBootTest < Minitest::Test
   end
 
   # The medium manifest gives the system principal room for two more domains, drops its
-  # session template, appends the configured one, and leaves every other field of the site
+  # session template, appends the configured one, which takes a place of max_domains but
+  # none of the principal's domains quota, and leaves every other field of the site
   # manifest as it was.
   def test_the_medium_manifest_has_room_for_two_domains_and_changes_nothing_else
     site = site_manifest
@@ -145,11 +146,11 @@ class MediumBootTest < Minitest::Test
     growth = 2 * (Boot::DOMAIN_MEMORY + Boot::DOMAIN_OUTER)
     memory, root_memory, domains = [/^principal system\n  memory ([0-9]+)$/, /^  root_memory ([0-9]+)$/, /^  max_domains ([0-9]+)$/]
                                    .map { |pattern| Integer(site[pattern, 1], 10) }
+    quota = Integer(site[/^principal system\n(?:  .*\n)*?  domains ([0-9]+)$/, 1], 10)
     assert_equal ["principal system\n  memory #{memory + growth}", "  root_memory #{root_memory + growth}",
-                  "  domains #{domains + 2}", "  max_domains #{domains + 2}"],
+                  "  domains #{quota + 1}", "  max_domains #{domains + 2}"],
                  [grown[/^principal system\n  memory [0-9]+$/], grown[/^  root_memory [0-9]+$/],
                   grown[/^principal system\n(?:  .*\n)*?(  domains [0-9]+)$/, 1], grown[/^  max_domains [0-9]+$/]]
-    assert_equal site[/^  max_connections [0-9]+$/], grown[/^  max_connections [0-9]+$/]
     sessionless = Erx::ProductionImage.without_sessions(site)
     refute_match(/^session /, sessionless)
     refute_match(/^  grantee @session\./, sessionless)

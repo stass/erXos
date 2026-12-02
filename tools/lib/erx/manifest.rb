@@ -709,10 +709,11 @@ module Erx
         normalize_profiles(rows)
         principals = normalize_principals(rows, users_cpus, users_rate)
         max_domains = number(machine, 'max_domains')
-        # Every living domain, configured or requested, is one of its principal's quota,
-        # and every app is a principal with a quota of one (property 19's second clause).
-        if principals.sum { |row| row.fetch('domains') } + @apps.max > max_domains
-          invalid('principal domain quotas and the apps row\'s max exceed max_domains', 'principals.domains')
+        # Every living domain is a configured row's or one of its principal's quota, and
+        # every app is a principal with a quota of one (property 19's second clause).
+        if records('domain').size + principals.sum { |row| row.fetch('domains') } + @apps.max > max_domains
+          invalid('the configured domains, principal domain quotas and the apps row\'s max exceed max_domains',
+                  'principals.domains')
         end
         normalize_units(rows)
         rows['firmware_requests'] = firmware_requests(rows.fetch('devices'))
@@ -756,7 +757,7 @@ module Erx
           'system_baseline' => baseline, 'system_reservation' => 0,
           'system_share' => system_share, 'users_share' => users_share,
           'system_principal' => system_principal,
-          'max_domains' => max_domains, 'max_connections' => number(machine, 'max_connections'),
+          'max_domains' => max_domains, 'max_connections' => max_connections(rows),
           'system_lane' => number(machine, 'system_lane'), 'system_queue' => number(machine, 'system_queue'),
           'peer_held' => number(machine, 'peer_held'), 'system_reserve' => number(machine, 'system_reserve'),
           'sealing' => @codec.member('seal', 'none'),
@@ -882,6 +883,7 @@ module Erx
         check_durability_grantees(rows)
         check_state_servers(rows)
         check_bluetooth_domains(rows)
+        check_connections(rows)
         RootStartup.check(loadable: root_loadable_bytes, baseline: baseline,
                           root_memory: root_memory, platform: @context.platform)
       end
@@ -3272,7 +3274,8 @@ module Erx
       # windows_pixels_default, and the side the display reads for it, the display's own
       # lane, each rounded up to pages; a session template's grant costs that once for
       # each session its principal's domains quota lets live at once, a configured
-      # domain's once. When the apps row's services name the display, its apps hold max
+      # domain's once, and the costliest grant of a holder that can live once more, for a
+      # predecessor's area still closing (property 20). When the apps row's services name the display, its apps hold max
       # grants more, each of the parameters' defaults (property 19's second clause).
       def check_display_grants(display, tables, facet_values)
         service = tables.fetch('services').fetch(display.fetch('service'))
@@ -3294,10 +3297,13 @@ module Erx
           [grant_instances(facet, tables), values]
         end
         apps = grants.any? { |facet, _values| app_template?(facet, tables) }
-        cost = counted.sum do |instances, values|
-          pixels = values.fetch('pixels') { @codec.constant('windows_pixels_default') }
-          instances * (pages(pixels) + pages(limits.fetch('lane')))
+        costs = counted.map do |instances, values|
+          [instances, pages(values.fetch('pixels') { @codec.constant('windows_pixels_default') }) + pages(limits.fetch('lane'))]
         end
+        # The costliest grant once more, for a predecessor's area still closing (property 20);
+        # a template whose principal's quota lets no session live has no predecessor either.
+        closing = costs.filter_map { |instances, each| each if instances.positive? }.max || 0
+        cost = costs.sum { |instances, each| instances * each } + closing
         return if cost <= limits.fetch('outer')
 
         invalid("display #{service.fetch('name')}'s grants#{' and the apps row\'s max apps' if apps} cost #{cost} bytes, " \
@@ -3359,16 +3365,180 @@ module Erx
       # build whose root's template a few grants (front, the whole data volume) may reach.
       def development_root?(kind, index, tables) = BuildKind.development?(@context.build_kind) && root_template?(kind, index, tables)
 
-      # How many grants a facet row makes at once: one for a domain, for the app template
-      # the apps row's max, each app a principal with a domains quota of one (property
-      # 19's second clause), and for another session template its principal's domains
-      # quota, the sessions of it that can live at once.
+      # How many grants a facet row makes at once: one for a domain, and for a session
+      # template the sessions of it that can live at once.
       def grant_instances(facet, tables)
         return 1 unless facet.fetch('grantee_kind') == grantee_kind('session')
-        return @apps.max if app_template?(facet, tables)
 
-        principal = tables.fetch('sessions').fetch(facet.fetch('grantee')).fetch('principal')
-        tables.fetch('principals').fetch(principal).fetch('domains')
+        template_instances(facet.fetch('grantee'), tables)
+      end
+
+      # The sessions of template index that can live at once: for the app template the
+      # apps row's max, each app a principal with a domains quota of one (property 19's
+      # second clause), and for another its principal's domains quota, in which configured
+      # domains take no place (docs/design-system.md, "Domains per principal").
+      def template_instances(index, tables)
+        row = tables.fetch('sessions').fetch(index)
+        return @apps.max if app_session?(row)
+
+        tables.fetch('principals').fetch(row.fetch('principal')).fetch('domains')
+      end
+
+      # Property 20 of docs/design-system.md ("The manifest"): every connection the
+      # manifest makes fits a quota. A party is a configured domain, [:domain, INDEX], or a
+      # session template, [:session, INDEX], which stands for every session of it that can
+      # live at once (template_instances); the system domain is none, since what it serves
+      # or holds travels on a system connection. Each distinct pair the manifest joins
+      # (connection_pairs) is one connection for each session of the one party to each of
+      # the other's, so a party's count is the sum of its partners' instances, and its
+      # quota holds that and, with any pair, one more, for one predecessor still closing:
+      # a domain that ended leaves its connections closing until each survivor answers,
+      # and its successor may connect first. A template is counted at its fullest session.
+      def check_connections(tables)
+        connection_counts(tables).each do |party, count|
+          next if count.zero?
+
+          quota = party_limits(party, tables).fetch('connections')
+          next if count + 1 <= quota
+
+          invalid("#{party_named(party, tables)} makes #{counted(count, 'connection')}, and one more for a predecessor still closing " \
+                  "needs #{count + 1}, past its quota of #{quota}", 'limits.connections')
+        end
+      end
+
+      # Each party's connections, by party: for a pair of two parties, each gains the
+      # other's instances; a pair within one template, its sessions with each other, the
+      # template's instances less one.
+      def connection_counts(tables)
+        counts = Hash.new(0)
+        connection_pairs(tables).each do |a, b|
+          counts[a] += a == b ? party_instances(a, tables) - 1 : party_instances(b, tables)
+          counts[b] += party_instances(a, tables) unless a == b
+        end
+        counts
+      end
+
+      # The distinct unordered pairs of parties the manifest joins, one connection each,
+      # whatever grants it carries (docs/design-domains.md, "Introduction and connection
+      # down"): its facet rows, those the build derives among them, its introduce rows,
+      # and one case for each grant the domain service makes from what the manifest states
+      # rather than from a row (docs/design-system.md, "Facets a configured domain
+      # serves"): a drive window's, an app tree's and a session's lines. A pair with the
+      # system domain on either side is none.
+      def connection_pairs(tables)
+        services = tables.fetch('services')
+        pairs = tables.fetch('facets').map { |row| [domain_party(services.fetch(row.fetch('service')).fetch('server')), grantee_party(row)] } +
+                tables.fetch('introductions').map { |row| [domain_party(row.fetch('from')), domain_party(row.fetch('to'))] } +
+                unrowed_pairs(tables) + app_tree_pairs(tables)
+        pairs.reject { |pair| pair.include?(nil) }.map(&:sort).uniq
+      end
+
+      # The pairs of the grants of interfaces no manifest row grants
+      # (check_no_line_services): one case for each such interface abi/services declares,
+      # so an interface added there fails the build here until its pairs are counted. A
+      # drive window joins its holder and its device's unit's holder
+      # (docs/design-drives.md, "Manifest rows"); root's line joins a login row's holder
+      # and the console's root session, and the web line the web service's server and that
+      # session (docs/design-system.md, "A session's lines").
+      def unrowed_pairs(tables)
+        schema = @codec.schema
+        (schema.session_lines + schema.drive_grants).flat_map do |interface|
+          case interface.fetch(:name)
+          when 'drive'
+            tables.fetch('windows').select { |row| row.fetch('role') == drive_role }.map do |row|
+              [domain_party(row.fetch('holder')), domain_party(device_holder(tables, row.fetch('device')))]
+            end
+          when 'tty_line' then login_holders(tables).map { |holder| [holder, root_party(tables)] }
+          when 'web_line' then servers_of(tables, 'web').map { |server| [domain_party(server), root_party(tables)] }
+          else raise Erx::Error, "the connection count (property 20) counts no grant of #{interface.fetch(:name)}"
+          end
+        end
+      end
+
+      # The grantees of the login rows, each of which mints root's line for its sessions.
+      def login_holders(tables) = facets_of(tables.fetch('facets'), 'login', tables).map { |row| grantee_party(row) }
+
+      # The app trees' pairs (docs/design-app-trees.md, "What the grants count"): every
+      # serving template, one that declares serves svc and whose principal has a start
+      # row, or the app template, with every template that holds the start service.
+      def app_tree_pairs(tables)
+        sessions = tables.fetch('sessions')
+        starting = records('start').map { |record| @indices.fetch('principal')[record.name] }
+        svc = @codec.member('mf_serves', 'svc')
+        serving = sessions.each_index.select do |index|
+          row = sessions.fetch(index)
+          app_session?(row) || (row.fetch('serves') == svc && starting.include?(row.fetch('principal')))
+        end
+        holders = tables.fetch('facets').select { |row| start_grant?(row, tables) }.map { |row| grantee_party(row) }
+        serving.product(holders).map { |index, holder| [[:session, index], holder] }
+      end
+
+      # Whether a facet row grants the start service, the system domain's svc tree of the
+      # start table.
+      def start_grant?(row, tables)
+        service = tables.fetch('services').fetch(row.fetch('service'))
+        service.fetch('server') == @codec.constant('mf_none') && service.fetch('name') == 'start'.b
+      end
+
+      # The party of a domain field: none for the system domain.
+      def domain_party(index) = index == @codec.constant('mf_none') ? nil : [:domain, index]
+
+      # The party of a facet row's grantee: none for the system domain.
+      def grantee_party(row)
+        case row.fetch('grantee_kind')
+        when grantee_kind('system') then nil
+        when grantee_kind('domain') then [:domain, row.fetch('grantee')]
+        else [:session, row.fetch('grantee')]
+        end
+      end
+
+      # The console's root session's party: root's template, or none without one.
+      def root_party(tables)
+        index = tables.fetch('sessions').index { |row| row.fetch('principal') == reference(@source.machine, 'system_principal', 'principal') }
+        index && [:session, index]
+      end
+
+      # A party's sessions that can live at once: one for a configured domain.
+      def party_instances((kind, index), tables) = kind == :domain ? 1 : template_instances(index, tables)
+
+      # The limits record a party takes.
+      def party_limits((kind, index), tables)
+        row = tables.fetch(kind == :domain ? 'domains' : 'sessions').fetch(index)
+        tables.fetch('limits').fetch(row.fetch('limits'))
+      end
+
+      # A party as a refusal names it.
+      def party_named((kind, index), tables)
+        return "domain #{tables.fetch('domains').fetch(index).fetch('name')}" if kind == :domain
+
+        row = tables.fetch('sessions').fetch(index)
+        return "the app template (#{counted(@apps.max, 'session')} at once)" if app_session?(row)
+
+        "session template #{tables.fetch('principals').fetch(row.fetch('principal')).fetch('name')} " \
+          "(#{counted(template_instances(index, tables), 'session')} at once)"
+      end
+
+      # count and noun, the noun plural unless count is one.
+      def counted(count, noun) = "#{count} #{noun}#{'s' unless count == 1}"
+
+      # max_connections, the connection table's rows (property 20): each domain the
+      # manifest can run at once takes its system connection and its whole quota, since
+      # every row but a system connection names a living domain whose quota counts it
+      # (life_connections, liberx/system/dom_life.c). A configured domain takes its
+      # record's quota, and each place of a principal's domains quota its template's, the
+      # app template's places being the apps row's max; a place of a principal with no
+      # template takes its system connection alone.
+      def max_connections(tables)
+        limits = tables.fetch('limits')
+        # A system connection and the whole quota of one domain of a record's limits.
+        rows_of = ->(record) { 1 + limits.fetch(record.fetch('limits')).fetch('connections') }
+        sessions = tables.fetch('sessions')
+        principal_places = tables.fetch('principals').each_with_index.sum do |principal, number|
+          template = sessions.find { |row| row.fetch('principal') == number }
+          principal.fetch('domains') * (template ? rows_of.call(template) : 1)
+        end
+        apps = sessions.find { |row| app_session?(row) }
+        tables.fetch('domains').sum(&rows_of) + principal_places + (apps ? @apps.max * rows_of.call(apps) : 0)
       end
 
       # Bytes rounded up to whole pages.

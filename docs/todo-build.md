@@ -676,12 +676,6 @@ design does not have, to be deleted so no side-by-side table can show it under s
   the display client clause, docs/design-display.md's "the display domain's release does not
   hold" `erx_win`, is checked nowhere; with `started` in the checker's context it is a few lines
   and a seeded test.
-* [Low] build, property 18 (`tools/lib/erx/manifest.rb` `check_display_grants`): the check counts
-  root's template's display grant once per slot of the system principal's `domains` quota, but the
-  principal's configured domains take slots of that quota too, so each configured domain costs the
-  display's outer budget a pixel area and a lane no session can use (QEMU virt's media domain, 8 MiB
-  and 4 KiB of root_memory on each board; about 56 MiB over all the configured domains' slots). Count
-  the quota less the principal's configured domains.
 * [Medium] build, the media domain's rows (`config/manifest/qemu-virt-development.txt`,
   `config/manifest/raspi4b-development.txt`): its runtime limits, share, limits, domain, service and
   `media` facet are copied word for word in both board parts, kept in step by a comment; only the

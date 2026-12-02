@@ -681,7 +681,7 @@ reader manifest erx_manifest @manifest_bytes_max
   value root.version @manifest_version
   value root.header_size 512
   range root.max_domains 0 65536
-  range root.max_connections 1 65536
+  range root.max_connections 0 65536
   range root.system_reserve 1 1000
   range root.boot_timeout_s 1 @boot_timeout_max_s
   range root.msi_frame.first 0 @msi_frame_lines_max
