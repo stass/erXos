@@ -42,6 +42,7 @@ ns_test_() ->
       fun facets_mount_only_where_granted/0,
       fun the_system_domain_trees_mount_at_their_places/0,
       fun the_svc_entry_shows_each_svc_facet_by_name/0,
+      fun an_apps_tree_shows_at_svc_by_its_name/0,
       fun an_own_tree_mounts_its_grant_at_its_place/0,
       fun an_own_service_tree_is_marked/0,
       fun a_mount_below_svc_shadows_the_facet_of_its_name/0,
@@ -487,6 +488,34 @@ the_svc_entry_shows_each_svc_facet_by_name() ->
     persistent_term:put({erx, facets}, erx_facets:value(2, #{bluetooth => {?ERX_SERVICE_SVC, {Bt, <<"bt">>, ro}}})),
     ?assertEqual([#{point => [<<"mnt">>], provider => ended, root => [<<"start">>], rights => ro, nofollow => true}],
                  [Entry || #{point := [<<"mnt">>]} = Entry <- at_use()]).
+
+%% An app's tree, held under {svc, Name}, shows at /svc/Name among the manifest services'
+%% trees, one name space sorted by each name's text, and a place below /svc reaches it by
+%% that text; a facet of another interface under such a pair shows nowhere, and once the
+%% registry no longer holds the tree, its place is ended (docs/design-app-trees.md, "The
+%% name" and "Mounting and resolving /svc").
+an_apps_tree_shows_at_svc_by_its_name() ->
+    ?assertEqual(ok, erx_ns:mount_facets([])),
+    ok = erx_ns:bind(<<"/svc/dash/x">>, <<"/mnt">>, [ro]),
+    Dash = grant(),
+    Start = grant(),
+    persistent_term:put({erx, facets},
+                        erx_facets:value(1, #{start => {?ERX_SERVICE_SVC, {Start, <<"start">>, rw}},
+                                              {svc, <<"dash">>} => {?ERX_SERVICE_SVC, {Dash, <<"dash">>, ro}},
+                                              {svc, <<"zz">>} => {?ERX_SERVICE_FILES, {grant(), <<"zz">>, rw}}})),
+    Svc = fun(Name, Grant, Tree, Rights) ->
+                  #{point => [<<"svc">>, Name], provider => {grant, Grant, Tree}, root => [], rights => Rights,
+                    nofollow => true}
+          end,
+    ?assertEqual([?RELEASE, Svc(<<"dash">>, Dash, <<"dash">>, ro), Svc(<<"start">>, Start, <<"start">>, rw),
+                  #{point => [<<"mnt">>], provider => {grant, Dash, <<"dash">>}, root => [<<"x">>], rights => ro,
+                    nofollow => true}],
+                 at_use()),
+    persistent_term:put({erx, facets}, erx_facets:value(2, #{start => {?ERX_SERVICE_SVC, {Start, <<"start">>, rw}}})),
+    ?assertEqual([?RELEASE, Svc(<<"start">>, Start, <<"start">>, rw),
+                  #{point => [<<"mnt">>], provider => ended, root => [<<"dash">>, <<"x">>], rights => ro,
+                    nofollow => true}],
+                 at_use()).
 
 %% A tree the domain serves itself mounts its own grant where a domain that holds the
 %% facet of its name reaches it, from the interface the domain's declaration gives the

@@ -117,8 +117,9 @@ class ErxNsTest < Minitest::Test
     assert_match(/a_media_facet_entry_follows_no_link\.\.\.\*failed\*/, output)
     assert_match(/a_service_tree_entry_follows_no_link\.\.\.\*failed\*/, output)
     assert_match(/the_svc_entry_shows_each_svc_facet_by_name\.\.\.\*failed\*/, output)
+    assert_match(/an_apps_tree_shows_at_svc_by_its_name\.\.\.\*failed\*/, output)
     assert_match(/an_own_service_tree_is_marked\.\.\.\*failed\*/, output)
-    assert_match(/Failed: 4\./, output)
+    assert_match(/Failed: 5\./, output)
   end
 
   def test_a_resolution_that_marks_only_the_media_interface_is_caught
@@ -126,8 +127,9 @@ class ErxNsTest < Minitest::Test
     refute status.success?, output
     assert_match(/a_service_tree_entry_follows_no_link\.\.\.\*failed\*/, output)
     assert_match(/the_svc_entry_shows_each_svc_facet_by_name\.\.\.\*failed\*/, output)
+    assert_match(/an_apps_tree_shows_at_svc_by_its_name\.\.\.\*failed\*/, output)
     assert_match(/an_own_service_tree_is_marked\.\.\.\*failed\*/, output)
-    assert_match(/Failed: 3\./, output)
+    assert_match(/Failed: 4\./, output)
   end
 
   # erx_facets with its one occurrence of from replaced by to.

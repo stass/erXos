@@ -156,7 +156,7 @@ module Erx
         end
         schema.signals.sets.sort.each { |name, signals| lines << signal_set_members(schema, name, signals) }
         lines << tree_services(schema) << files_grant_services(schema) << links_none_services(schema)
-        lines << session_lines(schema) << drive_grants(schema)
+        lines << session_lines(schema) << drive_grants(schema) << tree_quantities(schema)
         (lines + ['', '-endif.', '']).join("\n")
       end
 
@@ -226,6 +226,17 @@ module Erx
           service.fetch(:quantities).merge('operations' => "[#{service.fetch(:operations).sort_by { |_, id| id }
                                                                  .map { |name, _| literal(atom(name)) }.join(', ')}]")
         end
+      end
+
+      # ?ERX_TREE_QUANTITIES: each abi/services interface served_as tree, by its name, to its
+      # quantities, so a grant the domain service makes by its own policy, with no facet row
+      # behind it, takes the quantities its interface states (docs/design-app-trees.md,
+      # "The grant": an app's tree, of the svc interface).
+      def tree_quantities(schema)
+        raise SchemaError, 'tree_quantities collides with a constant' if schema.constants.key?('tree_quantities')
+
+        trees = schema.services.select { |service| service.fetch(:served_as) == 'tree' }
+        unrowed_grants('ERX_TREE_QUANTITIES', trees) { |service| service.fetch(:quantities) }
       end
 
       # A map macro from each of services' names to the limits the block gives it, sorted.

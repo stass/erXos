@@ -74,12 +74,16 @@ mint's reply, and its grant's rights, as the manifest's facet row states them
 -type facet() :: pid() | {pid(), Tree :: binary(), erx_abi_enums:files_rights()}.
 
 -doc """
-The name a facet is held under: its service's name, or for a drive's grant
+The name a facet is held under: its service's name; for a drive's grant
 its installed name, `{drive, N}`, N the drive window row's number
 (docs/design-drives.md, "How the grant reaches the media domain"), so the
-several drives of one serving domain are held apart.
+several drives of one serving domain are held apart; and for an app's tree
+`{svc, Name}`, Name the app's admitted name, a plain name of a path, which
+the domain service takes from the providing session's principal, so no
+registry makes an atom of an app's name (docs/design-app-trees.md, "The
+name"). The `/svc` entry lists an atom's text and a pair's Name alike.
 """.
--type name() :: atom() | {drive, non_neg_integer()}.
+-type name() :: atom() | {drive, non_neg_integer()} | {svc, binary()}.
 
 -doc """
 The interface number of a facet's service (abi/services), which the system
@@ -137,7 +141,13 @@ value(Generation, Facets) ->
 %% svc_entry/3), made once at each installation so no resolution scans or sorts the
 %% registry. By insertion, since lists:sort/1 is no BIF and the registry is small.
 svc(Registry) ->
-    sorted([{atom_to_binary(Name), Name} || Name := {?ERX_SERVICE_SVC, _Facet} <- Registry, is_atom(Name)]).
+    sorted([{text(Name), Name} || Name := {?ERX_SERVICE_SVC, _Facet} <- Registry, text(Name) =/= none]).
+
+%% A name's text in the /svc listing: a manifest service's atom's, an app's own Name, and
+%% none for a drive's, which serves no service tree.
+text(Name) when is_atom(Name) -> atom_to_binary(Name);
+text({svc, Name}) -> Name;
+text(_Name) -> none.
 
 sorted([]) -> [];
 sorted([Item | Rest]) -> inserted(Item, sorted(Rest)).
@@ -214,6 +224,7 @@ changed(Generation) ->
 -doc "Whether `Term` is a name as the system domain sends one, name/0's.".
 -spec is_name(term()) -> boolean().
 is_name({drive, N}) -> is_integer(N) andalso N >= 0;
+is_name({svc, Name}) -> is_binary(Name) andalso erx_9p_grammar:is_name(Name);
 is_name(Name) -> is_atom(Name).
 
 -doc "Whether `Term` is an interface as the system domain sends one, interface/0's.".

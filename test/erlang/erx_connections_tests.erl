@@ -34,7 +34,8 @@ agent_test_() ->
                          {refused_open, fun refused_open/1}, {down, fun down/1}, {forged, fun forged/1},
                          {facets, fun facets/1}, {app, fun app/1}, {installs, fun installs/1},
                          {untyped_facets_are_dropped, fun untyped_facets_are_dropped/1},
-                         {drive_installs, fun drive_installs/1}, {connection, fun connection/1},
+                         {drive_installs, fun drive_installs/1}, {app_tree_installs, fun app_tree_installs/1},
+                         {connection, fun connection/1},
                          {area_down, fun area_down/1}, {area_lost, fun area_lost/1},
                          {area_lost_then_down, fun area_lost_then_down/1}, {area_refused, fun area_refused/1},
                          {malformed_calls, fun malformed_calls/1}]]
@@ -437,6 +438,29 @@ drive_installs(Agent) ->
         ?assertEqual(erx_facets:value(2, #{{drive, 3} => {?ERX_SERVICE_DRIVE, Facet}}), persistent_term:get({erx, facets})),
         ?assertEqual(Facet, erx:cap({drive, 3})),
         ?assertEqual(undefined, erx:cap({drive, 4}))
+    after
+        persistent_term:erase({erx, facets}),
+        Facet ! stop
+    end.
+
+app_tree_installs(Agent) ->
+    %% An app's tree is installed under {svc, Name}, Name the app's admitted name as a
+    %% binary (docs/design-app-trees.md, "The name"), and erx:cap/1 finds it there; a pair
+    %% whose name is no plain name of a path, or no binary, is dropped and counted, and
+    %% installs nothing, so no installation puts an entry at a point that is no name.
+    Facet = spawn(fun() -> receive stop -> ok end end),
+    Tree = {Facet, <<"dash">>, ro},
+    try
+        record(Agent, {erx_facets, #{}, []}),
+        [record(Agent, {erx_facets_install, 1, Name, ?ERX_SERVICE_SVC, Tree})
+         || Name <- [{svc, dash}, {svc, <<>>}, {svc, <<".">>}, {svc, <<"..">>}, {svc, <<"a/b">>},
+                     {svc, <<"a", 0, "b">>}, {svc, "dash"}, {svc, <<"dash">>, 1}, {app, <<"dash">>}]],
+        record(Agent, {erx_facets_install, 2, {svc, <<"dash">>}, ?ERX_SERVICE_SVC, Tree}),
+        ?assertEqual({erx_facets_installed, 2}, answer()),
+        ?assertEqual(9, erx_connections:dropped()),
+        ?assertEqual(erx_facets:value(2, #{{svc, <<"dash">>} => {?ERX_SERVICE_SVC, Tree}}),
+                     persistent_term:get({erx, facets})),
+        ?assertEqual(Facet, erx:cap({svc, <<"dash">>}))
     after
         persistent_term:erase({erx, facets}),
         Facet ! stop
