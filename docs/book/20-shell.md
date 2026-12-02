@@ -669,9 +669,10 @@ discipline, job control, `termios`, window size and hangup are the tty
 layer's, unchanged.
 
 What is built is the development form. A daemon, `erx_ssh_dev`, runs
-OTP's `ssh` server in root's session, listening on port 2222. The first
-boot imports the `authorized_keys` file of the card's FAT volume into
-root's home. A channel's process, `erx_ssh_dev_channel`, opens a tty of
+OTP's `ssh` server in root's session, listening on port 2222, and
+checks keys itself: the first boot imports the `authorized_keys` file
+of the card's FAT volume into root's home, a copy root's session can
+write. A channel's process, `erx_ssh_dev_channel`, opens a tty of
 the session with the size from `pty-req`, and the command shell runs on
 it. `window-change` becomes `{tty_size, Rows, Columns}`, closing the
 channel hangs the tty up, and an `exec` runs `rc -c` on its command: on
@@ -685,6 +686,10 @@ everything the network sends. It holds only its listener, a login
 facet of the system domain and the use of its host key, which the key
 vault signs with so the domain never holds the private key
 ([design-ssh.md, The SSH domain](../design-ssh.md#the-ssh-domain)).
+The daemon's own check of keys and the copy in root's home go with it:
+until the vault, root's keys are only those on the card, which the
+principal service's one lookup reads at each key login
+([design-ssh.md, Login keys](../design-ssh.md#login-keys)).
 Figure 20.3 shows a login's path.
 
 ```mermaid

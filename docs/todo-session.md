@@ -468,25 +468,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
-* [Low] login, the parked facet ([design-login.md](design-login.md#risks-and-open-decisions), 1): when the
-  login design resumes, add the credential operations (`cookie`, `key_ok`, `login_key`,
-  `login_passphrase`) to `abi/services/login.txt`, `erx_login_facet` and `erx_login_core`, with the
-  vault's checker and the key login's verifier behind them, and grant the facet to their front ends;
-  until then the interface declares `root_line` alone. The same change moves `erx_ident` into the `erx`
-  application, its bound from `identifier_max`, so a front end's prompt checks a user name as the facet
-  does, and bounds the names of principals with a session template in the manifest check, since a
-  principal named in 62 or 63 bytes has a session name `NAME_N` that is no identifier.
-* [Low] domain service, the session start's bond (`erx_domain:start_session_request/2`, the `ends_with`
-  start key, `erx_domain_srv`'s `bonds` and `bond/3` to `unbond_session/2`): its one caller was the login
-  service's session start, which the interface no longer declares, so only `erx_domain_tests`'
-  `session_ends_with` reaches it, and `erx_domain`'s moduledoc still names the login service as its user.
-  Delete it with its tests, and bring it back with the credential operations above.
-* [Medium] SSH, stage 2's source of root's keys ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)):
-  stage 1 reads root's home copy, `/root/.ssh/authorized_keys`, imported from `login_keys`, while the design's
-  stage 2 facet reads `login_keys` from the record volume. The direction is that 0.2's storage domain serves
-  `login_keys` from the home copy, so the SSH domain admits what stage 1 admits; that needs a design: which
-  domain reads the home copy under which facet, where the first-boot import then reads the medium, and the
-  manifest check's binding of `login_keys` to the `record_volume` holder.
+* [Medium] SSH on the login facet, login package 5 ([design-login.md](design-login.md#build-order),
+  [design-ssh.md](design-ssh.md#stages), stage 2; `erlang/apps/erx_session/src/erx_ssh_dev.erl`): when SSH
+  moves onto the login facet, `erx_ssh_dev`'s own check of keys and the writable copy in root's home,
+  `/root/.ssh/authorized_keys`, with its first-boot import (`import/2`, `import_when_ready/1`), retire, so
+  root's keys come only from the card's `login_keys` tree, through the principal service's lookup, read at each key
+  login, until the vault. Root's session template's grant of `login_keys` goes in the same change (the item
+  on that grant below). The README's SSH steps, the Raspberry Pi 4 guide and the book's appendix C
+  (`docs/book/c-building.md`), which tell users of the copy, change with it.
 * [Medium] SSH, the QEMU test of a downloadable medium ([design-ssh.md](design-ssh.md#the-ssh-domain)):
   `MediumBoot` packs its medium from `site_manifest_source` (`tools/lib/erx/medium_boot.rb:499`,
   `tools/lib/erx/bench_g5.rb:82`), the browser demo's manifest, which leaves the SSH domain out, so no harness

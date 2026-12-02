@@ -4015,8 +4015,8 @@ writes with its verify (`fsimg W`).
 record partition is read on the target: root's `authorized_keys`
 ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)). The
 storage domain that serves `system` reads it when the tree that serves
-its keys is first read, which root's session does only while it has no
-home copy of them, through the read-only `record_volume` window, which its block service starts
+its keys is first read, which the principal service's lookup does at
+each key login, through the read-only `record_volume` window, which its block service starts
 exactly when the manifest gives the domain that window: on erXos's
 kernel from the device service's derivation (PW1), and on
 Fiasco from the sixth word, `record_volume`, of the domain's

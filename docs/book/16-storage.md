@@ -482,9 +482,11 @@ put on the record partition. It reads the card only when the file is
 first asked for, with the FAT reader of section 16.5.1. At boot, while
 `/root/.ssh/authorized_keys` does not exist, root's session reads
 `login_keys` and writes the keys there; from then on SSH reads only
-that copy, which root edits like any file ([design-ssh.md, Root's
-login keys on the medium](../design-ssh.md#roots-login-keys-on-the-medium)).
-This is built.
+that copy, which root edits like any file. This is built. In the
+design the copy goes when SSH moves onto the login facet: root's keys
+then come from the card alone, read at each key login and kept
+nowhere, until the vault ([design-ssh.md, Root's login keys on the
+medium](../design-ssh.md#roots-login-keys-on-the-medium)).
 
 ## 16.4 erXos's F2FS
 

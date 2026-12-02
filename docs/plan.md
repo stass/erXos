@@ -1595,10 +1595,12 @@ website's browser demo runs 0.1's image.
   is the user's, written to `authorized_keys` on the card's record
   partition, which the first boot imports into root's home copy,
   `/root/.ssh/authorized_keys`, the only file read from then on
-  ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)); root's
+  ([design-ssh.md](design-ssh.md#stages), stage 1); root's
   session can write the home copy, so a root login can add a key that
   lasts, and whoever can write the card can make themselves root: known
-  limitations.
+  limitations. The home copy and stage 1's own check of keys go with
+  `erx_ssh_dev` when SSH moves onto the login facet, after which root's
+  keys are read from the card at each key login until the vault.
 * **`ps` and `top` over SSH**: the command shell's `ps` and `top` in
   root's SSH session list the session's own process table, its `rc` and
   the programs it runs, as a UNIX user's `ps` lists their own processes
@@ -1762,7 +1764,9 @@ devices are virtio-pci functions whose interrupts are MSIs.
   which run `rc -c` on the channel's tty or as a job in the session the
   login starts, on QEMU in 1b-G and over the Pi 4's Ethernet in 1b-I's
   part (c), for `root` and root's login keys
-  ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)); and M12's boards and storage,
+  ([design-ssh.md](design-ssh.md#roots-login-keys-on-the-medium)),
+  logging in by `publickey` alone until the vault; SFTP and `scp`
+  ([design-ssh.md](design-ssh.md#sftp)) follow 0.2; and M12's boards and storage,
   with erXos's F2FS, M13 in its 0.2 form, in littlefs's place on the
   boards' data and vault partitions, every grant of the data
   partition's services rooted at its client's home, its app's

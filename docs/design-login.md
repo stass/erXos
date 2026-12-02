@@ -542,12 +542,17 @@ names; the full gates run once per batch.
    interface, served by `erx_tty_line`, with its operations and limits in
    `abi/services/tty_line.txt`, in the ABI, the code, the tests and the
    documents together.
-4. **SSH's key login.** `cookie`, `key_ok` and `login_key` in the core and
-   the service, `erx_ssh_wire` with its fuzz target, and the verifier's
+4. **SSH's key login.** `cookie` and `login_key` in the core and the
+   service, `key_ok` outside the core, forwarded by the facet to the
+   principal service's lookup of keys, which holds no row,
+   `erx_ssh_wire` with its fuzz target, and the verifier's
    direct tests ([design-ssh.md](design-ssh.md#verification)).
 5. **The SSH domain on the facet.** SSH stage 2's switch: `erx_ssh_keys`'
    hooks call the facet from the connection process, the connection
-   process holds its line, and `erx_ssh_dev` goes
+   process holds its line, and `erx_ssh_dev` goes, with its own check of
+   keys, the copy of root's keys in root's home and its import, so
+   root's keys come only from the medium's `login_keys` tree, through
+   the principal service's lookup, read at each key login, until the vault
    ([design-ssh.md](design-ssh.md#stages)). SSH stage 2's other parts
    are its own packages.
 6. **`root_line`**, with `bleuart`'s row of the holder table and the
