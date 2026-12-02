@@ -15,8 +15,12 @@ program's fstat and mmap of descriptor 3, the driver's map of the lease,
 the pipes of a session process's program and the renderer's protocol over
 them all run on the target.
 
-run/0 logs `erx_lvgl_lease_test: started`, then the lease run's ?ROUNDS rounds. Each
-starts the renderer at ?WIDTH by ?HEIGHT with a buffer of ?BYTES, applies a
+run/0 logs `erx_lvgl_lease_test: started`, waits for the display's grant and for the
+session (erx_session is not among the application's dependencies, since the
+template's -eval starts it after boot, and its pipe server, erx_pipe_srv, is what
+the renderer makes its program's pipes with), then runs the lease run's ?ROUNDS
+rounds. Each starts the renderer at ?WIDTH by ?HEIGHT with a buffer of ?BYTES,
+applies a
 tree, a column of a label and a button that takes clicks, waits for the
 program's first report after the apply returned, presented at that size,
 answers it and stops the renderer. The apply runs in a process of its own
@@ -29,7 +33,7 @@ report and its answer and waits for the click's hit. The rounds lend ?ROUNDS tim
 stopped program's range rejoins the free list once its lease is returned
 (docs/design-display.md, "The pixel area"). A start is retried while it is
 refused for want of room or of the area (`enomem`, `einval`, `enodev`):
-the pixel area and its allocator arrive after the session starts, and a
+the pixel area and its allocator may arrive after the session starts, and a
 stopped round's range comes back only after its program's mapping is
 gone. Any other refusal fails the round at once.
 
@@ -59,8 +63,8 @@ Each run's outcome is one notice that names it,
     erx_lvgl_lease_test: lease passed
 
 or `erx_lvgl_lease_test: lease {error, Round, Reason}` naming the round
-that failed, round 0 for the wait for the display's grant. The process
-then waits for ever.
+that failed, round 0 for the wait for the display's grant and the session,
+whose reason names what had not arrived. The process then waits for ever.
 """.
 
 -export([run/0]).
@@ -89,8 +93,8 @@ run() ->
     process_flag(trap_exit, false),
     receive after infinity -> ok end.
 
-%% Run's outcome line: its rounds' outcome, or the wait for the display's
-%% grant's failure.
+%% Run's outcome line: its rounds' outcome, or the failure of the wait for
+%% the display's grant and the session.
 report(Run, Found) ->
     Outcome = case Found of
                   {ok, Peer} -> attempt(fun() -> rounds(Run, Peer) end);
@@ -117,14 +121,16 @@ rounds(damage, Peer) ->
 rounds(confine, Peer) ->
     probe_round(Peer, ?ROUNDS + 3, [<<"past">>, integer_to_binary(?BYTES)], shown, 1, {exit, {signaled, sigsegv}}).
 
-%% The display domain whose area the session shares: the owner of the
-%% display's grant, which arrives after the session starts.
-peer(0) ->
-    throw({failed, 0, no_display});
+%% The display domain whose area the session shares, the owner of the
+%% display's grant, once the grant has arrived and erx_session has started,
+%% so its pipe server is up. Ends: each step lowers the finite count.
 peer(N) ->
-    case erx:cap(?DISPLAY) of
-        undefined -> timer:sleep(?POLL_MS), peer(N - 1);
-        Grant -> erx:owner(Grant)
+    Started = lists:keymember(erx_session, 1, application:which_applications()),
+    case {Started, erx:cap(?DISPLAY)} of
+        {true, Grant} when Grant =/= undefined -> erx:owner(Grant);
+        {_, Grant} when N =:= 0 ->
+            throw({failed, 0, {missing, [display || Grant =:= undefined] ++ [erx_session || not Started]}});
+        _ -> timer:sleep(?POLL_MS), peer(N - 1)
     end.
 
 lend_round(Peer, Round) ->
