@@ -67,7 +67,7 @@ window_map(void)
 
 /*
  * The run maps, and its DMA address is the one the root got and wrote into its first
- * word; past its end it is ERX_ERANGE, and the window, which is no run, is ERX_ETYPE.
+ * word; past its end it is ERX_ERANGE, and the window, held without PHYS, is ERX_ERIGHTS.
  */
 static int64_t
 run_check(void)
@@ -82,7 +82,7 @@ run_check(void)
 		return (21);
 	if (erx_mem_dma_addr(handles[HOLDER_RUN], HOLDER_RUN_BYTES, &unused) != ERX_ERANGE)
 		return (22);
-	if (erx_mem_dma_addr(handles[HOLDER_WINDOW], 0, &unused) != ERX_ETYPE)
+	if (erx_mem_dma_addr(handles[HOLDER_WINDOW], 0, &unused) != ERX_ERIGHTS)
 		return (23);
 	return (0);
 }

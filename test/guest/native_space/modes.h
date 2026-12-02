@@ -27,6 +27,7 @@
 #define MODE_CODE_RUN	16	/* may not make a code object, runs the root's at CODE_ADDR: ends with its result */
 #define MODE_CLOCK	17	/* sets the clock, maps the time page writable and copies into it, through the handle the root passed: ends with 0 */
 #define MODE_SHRINK	18	/* passes its read-only time page handle on with WRITE added, to a copy and a child: ends with 0 */
+#define MODE_RIGHTS	19	/* each call refused for each right its handle lacks, and allowed with it: ends with the refusals it missed */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
 /* MODE_CLOCK's second handle, above the first at SLOT_SHIFT. */
@@ -127,5 +128,15 @@
 #define SESSION_SIDE_ADDR	UINT64_C(0x4000c00000)
 #define CHANNEL_LABEL	UINT64_C(0xc4a1000000000001)
 #define CHANNEL_OTHER_WORD	1u
+
+/*
+ * MODE_RIGHTS's handles, one word each at SHARED_ADDR, in order: the slice of the program's
+ * entry held READ alone and MAP alone; a sealed code object held without CHILD, without
+ * READ, and with both; an unsealed paged object held without SUPPLY; a contiguous run
+ * held without PHYS and with it. Each check the task misses sets its bit in the status.
+ */
+enum { RIGHTS_SLICE_READ, RIGHTS_SLICE_MAP, RIGHTS_PARENT_NO_CHILD, RIGHTS_PARENT_NO_READ, RIGHTS_PARENT,
+    RIGHTS_OPEN, RIGHTS_RUN_NO_PHYS, RIGHTS_RUN, RIGHTS_HANDLES };
+#define RIGHTS_LABEL	UINT64_C(10)
 
 #endif /* ERX_NATIVE_SPACE_MODES_H */

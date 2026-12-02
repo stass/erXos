@@ -472,7 +472,7 @@ case_created(void)
 		    erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) == ERX_OK;
 	}
 	if (passed) {
-		item_put(0, slice, ERX_HR_READ, false);
+		item_put(0, slice, ERX_HR_READ | ERX_HR_MAP, false);
 		passed = erx_cap_pass(ERX_CAP_SELF, space, 1) == ERX_OK;
 	}
 	if (passed)
@@ -921,7 +921,7 @@ case_made(void)
 	bool passed = erx_group_create(0, 0, &domain) == ERX_OK && erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK &&
 	    erx_fiasco_launch_make(program_entry, 0, &task, &program_pc) == ERX_OK;
 
-	item_put(0, slice, ERX_HR_READ, false);
+	item_put(0, slice, ERX_HR_READ | ERX_HR_MAP, false);
 	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 1) == ERX_OK;
 	if (passed && group_start(task, domain, MODE_MAKER | (item_word(0, 1) & HANDLE_MASK) << MAKER_SLICE_SHIFT)) {
 		if (erx_fiasco_task_join_until(task, erx_fiasco_clock_ns() + MADE_WAIT_NS, &status) != ERX_OK)
@@ -1209,6 +1209,61 @@ case_child_objects(void)
 }
 
 /*
+ * The rights four calls need (MODE_RIGHTS in program.c): the root passes a task the
+ * slice of the program's entry READ alone and MAP alone, a sealed code object without
+ * CHILD, without READ and with both, an unsealed paged object without SUPPLY, and a
+ * contiguous run without PHYS and with it, and writes the task's values of them at
+ * SHARED_ADDR. The task is refused each call through the entry that lacks a right and
+ * allowed it through the one that holds it. Its refused seal left the object open, so the
+ * root's supply into it then succeeds, and every page comes back.
+ */
+static void
+case_call_rights(void)
+{
+	static const uint32_t rights[RIGHTS_HANDLES] = {
+		[RIGHTS_SLICE_READ] = ERX_HR_READ, [RIGHTS_SLICE_MAP] = ERX_HR_MAP,
+		[RIGHTS_PARENT_NO_CHILD] = ERX_HR_READ | ERX_HR_MAP, [RIGHTS_PARENT_NO_READ] = ERX_HR_CHILD | ERX_HR_MAP,
+		[RIGHTS_PARENT] = ERX_HR_READ | ERX_HR_CHILD, [RIGHTS_OPEN] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP,
+		[RIGHTS_RUN_NO_PHYS] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP, [RIGHTS_RUN] = ERX_HR_PHYS,
+	};
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	uint64_t slice = 0, code = 0, open = 0, run = 0, stage = 0, stage_addr = 0, table = 0, table_addr = 0, space = 0;
+	int64_t status = INT64_MIN;
+	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(0, PAGE, ERX_MEM_CODE, &code) == ERX_OK &&
+	    erx_mem_supply(code, 0, stage, 0, CODE_BYTES) == ERX_OK && erx_mem_seal(code) == ERX_OK &&
+	    erx_mem_create_paged(0, PAGE, 0, &open) == ERX_OK && erx_mem_create_contiguous(0, 0, PAGE, 0, &run) == ERX_OK &&
+	    erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK && copy_object(PAGE, &table, &table_addr) &&
+	    task_make(&space, SHARED_ADDR, 1);
+	const uint64_t objects[RIGHTS_HANDLES] = { slice, slice, code, code, code, open, run, run };
+	_Static_assert(RIGHTS_HANDLES % ERX_MSG_CAPS == 0, "the handles pass in whole rounds");
+
+	for (size_t first = 0; passed && first < RIGHTS_HANDLES; first += ERX_MSG_CAPS) {
+		for (size_t item = 0; item < ERX_MSG_CAPS; item++)
+			item_put(item, objects[first + item], rights[first + item], false);
+		passed = erx_cap_pass(ERX_CAP_SELF, space, ERX_MSG_CAPS) == ERX_OK;
+		for (size_t item = 0; passed && item < ERX_MSG_CAPS; item++) {
+			passed = item_passed(item, rights[first + item]);
+			((volatile uint64_t *)(uintptr_t)table_addr)[first + item] = item_word(item, 1);
+		}
+	}
+	passed = passed && erx_vm_map(space, SHARED_ADDR, PAGE, table, 0, ERX_PROT_R) == ERX_OK;
+	if (passed)
+		status = task_finish(space, MODE_RIGHTS);
+	else if (space != 0)
+		task_drop(space);
+	say_count("call_rights_missed", (uint64_t)status);
+	passed = passed && status == 0 && erx_mem_supply(open, 0, stage, 0, CODE_BYTES) == ERX_OK;
+	if (table_addr != 0)
+		passed = erx_vm_release(ERX_CAP_SELF, table_addr, PAGE) == ERX_OK && passed;
+	if (stage_addr != 0)
+		passed = erx_vm_release(ERX_CAP_SELF, stage_addr, PAGE) == ERX_OK && passed;
+	passed = (stage == 0 || handle_close(stage) == ERX_OK) && (code == 0 || handle_close(code) == ERX_OK) &&
+	    (open == 0 || handle_close(open) == ERX_OK) && (run == 0 || handle_close(run) == ERX_OK) &&
+	    (slice == 0 || handle_close(slice) == ERX_OK) && (table == 0 || handle_close(table) == ERX_OK) && passed;
+	say_case("call_rights", passed && erx_fiasco_vm_free_pages() == before);
+}
+
+/*
  * A child of a two-page sealed object from its second page: it reads that page's bytes,
  * eight bytes in, and not the first page's, which holds the same bytes at its start.
  */
@@ -1371,7 +1426,8 @@ case_clock(void)
 
 /*
  * Rights only shrink (docs/design-fiasco.md, "Rights" and "The release's cases"): the
- * root passes a task the time page handle without WRITE, and the task asks for WRITE
+ * root passes a task the time page handle READ, MAP and DUP, without WRITE, and the slice
+ * its child loads from READ and MAP (the image map needs MAP). The task asks for WRITE
  * again, by a duplicate and by a pass into a child it creates (MODE_SHRINK in program.c).
  * Neither copy holds WRITE, so the setter refuses the task and its child, and the page
  * keeps the root's offset.
@@ -1386,9 +1442,9 @@ case_rights_shrink(void)
 	bool passed = set_exact(CLOCK_HELD_NS) && erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK &&
 	    task_make(&task, SHARED_ADDR, SHARED_PAGES);
 
-	item_put(0, erx_fiasco_time_object(), read, false);
-	item_put(1, slice, ERX_HR_READ, false);
-	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK && item_passed(0, read);
+	item_put(0, erx_fiasco_time_object(), read | ERX_HR_DUP, false);
+	item_put(1, slice, read, false);
+	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK && item_passed(0, read | ERX_HR_DUP);
 	time_held = item_word(0, 1);
 	slice_held = item_word(1, 1);
 	/* The task's first entries are young, so both values fit the argument's fields. */
@@ -1541,6 +1597,7 @@ erx_fiasco_root_main(void)
 	case_code_objects();
 	case_supply_bounds();
 	case_child_objects();
+	case_call_rights();
 	case_child_offset();
 	if (erx_fiasco_launcher_find(pack, IMAGE_PROGRAM, &image_entry) != ERX_OK)
 		say("erx: space: no image program\n");
