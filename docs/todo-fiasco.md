@@ -502,6 +502,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] Admission, `liberx/backend/core/handles.c` (`OWN_BUDGET_RIGHTS`, `HOME_GROUP_RIGHTS`,
+  `OWN_THREAD_RIGHTS`): the rights the own budget, the home group and an own thread's handle carry are spelled
+  by hand, since `abi/erx_abi.txt` declares no kinds `fiasco_own_budget`, `fiasco_home_group` and
+  `fiasco_own_thread` ([Reserved values](design-fiasco.md#handles)); once it does, the three macros become
+  `erx_kind_default_mask` of those kinds, so the ABI is their one source.
+* [Low] Admission, `liberx/backend/core/handles.h` (`erx_backend_admit_facts_t`): the own threads' handle base
+  and count are run-time facts beside a bitmap the type does not size, because the core may not include
+  `service_wire.h`; with `ERX_FIASCO_THREADS_MAX` and `ERX_FIASCO_THREAD_HANDLE_BASE` as ABI facts, the
+  facts take a bitmap of fixed size and the core asserts the base clear of every entry and reserved value.
 * [Medium] Object release, `liberx/backend/fiasco/object.c` (`object_release`): a record's type is the ABI's
   `erx_ktype_t`, a plain integer, so the release's switch has a default case and no build warning names a type
   without a case; a create of a new type (`ERX_K_RESOURCE`, `ERX_K_DMA`) whose case is missing would end without

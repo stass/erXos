@@ -32,11 +32,11 @@
  * Free entries are taken first in, first out, and a table grows by a page only when
  * none is free.
  *
- * Every use of a handle goes through erx_backend_handle_find, or erx_backend_handle_close
- * for the holder's own entry, and so through the one lookup: the entry's number within
- * the table, the entry in use and the value's generation equal to the entry's, then
- * the record live at the entry's record generation, each failing ERX_ESTALE; then the
- * type, ERX_ETYPE; then the rights, ERX_ERIGHTS.
+ * Every use of a handle goes through erx_backend_handles_admit, erx_backend_handle_find,
+ * or erx_backend_handle_close for the holder's own entry, and so through the one lookup:
+ * the entry's number within the table, the entry in use and the value's generation
+ * equal to the entry's, then the record live at the entry's record generation, each
+ * failing ERX_ESTALE; then the type, ERX_ETYPE; then the rights, ERX_ERIGHTS.
  *
  * Every decision is here and every effect is the caller's: the core says which record
  * a create took, or that a close left a record with no handle and no mapping, and the
@@ -58,7 +58,7 @@
 #define ERX_BACKEND_HANDLE_NUMBER_MASK	((UINT64_C(1) << ERX_CAP_SLOT_BITS) - 1)
 #define ERX_BACKEND_HANDLE_NUMBER(handle)	((uint32_t)((handle) & ERX_BACKEND_HANDLE_NUMBER_MASK))
 
-/* For erx_backend_handle_find: a live object of any type will do. Neither a type number nor a state. */
+/* A plan's `any`, and erx_backend_handle_find's: a live object of any type will do. Neither a type number nor a state. */
 #define ERX_BACKEND_TYPE_ANY	(UINT32_MAX - 1)
 
 /* The last value of an entry's generation, the most a handle's generation bits hold. */
@@ -92,6 +92,84 @@ typedef struct erx_backend_handles {
 	uint32_t	free_first;		/* the free list's head and tail, as entry numbers, or 0 when empty */
 	uint32_t	free_last;
 } erx_backend_handles_t;
+
+/*
+ * Admission (docs/design-fiasco.md, "Admission"). Each call the service answers has an
+ * admission plan, a constant the wire's generator emits from the call's rows in
+ * abi/erx_abi.txt: who may make the call, and each capability field of its request in
+ * the request's order, with the word it lies in, the object types it takes, each with
+ * the rights it needs, and whether it admits ERX_CAP_NULL as no object.
+ * erx_backend_handles_admit takes the fields in that order and gives one admitted
+ * argument for each, or the first refusal.
+ */
+
+/*
+ * Who may make a call. The dispatch checks it before admission, which does not read it.
+ * The root alone is zero, so a plan that leaves it out fails closed.
+ */
+typedef enum erx_backend_caller_rule {
+	ERX_BACKEND_CALLER_ROOT,
+	ERX_BACKEND_CALLER_ANY
+} erx_backend_caller_rule_t;
+
+/*
+ * One object type a field takes, ERX_K_* or ERX_BACKEND_TYPE_ANY, with the rights
+ * (ERX_HR_*) it needs. A field's types are distinct, at most one of them space, budget
+ * or group, and ERX_BACKEND_TYPE_ANY stands alone, as the wire's rows are, so no value
+ * depends on their order.
+ */
+typedef struct erx_backend_admit_alternative {
+	erx_ktype_t	type;
+	uint32_t	rights;
+} erx_backend_admit_alternative_t;
+
+typedef struct erx_backend_admit_field {
+	uint32_t	word;		/* its index in the request's words */
+	bool		null;		/* whether it admits ERX_CAP_NULL, as no object */
+	uint32_t	count;		/* how many alternatives, at least one */
+	const erx_backend_admit_alternative_t *alternatives;	/* in the row's order */
+} erx_backend_admit_field_t;
+
+typedef struct erx_backend_admit_plan {
+	erx_backend_caller_rule_t caller;
+	uint32_t	count;		/* how many capability fields */
+	const erx_backend_admit_field_t *fields;	/* in the request's order */
+} erx_backend_admit_plan_t;
+
+/*
+ * What admission knows of the caller beside its handle table, from its task's row: its
+ * space, the budget its space is charged to, its home group, and which of its own
+ * threads live. An own thread's handle is thread_base plus its index (the backend's
+ * wire gives both), and threads_live has a bit for each of threads indices. Each record
+ * is its index plus one, 0 for the root's own space and budget, which have none, and
+ * for no home group.
+ */
+typedef struct erx_backend_admit_facts {
+	uint32_t	space;		/* its space's record */
+	uint32_t	budget;		/* the budget record its space is charged to */
+	uint32_t	group;		/* its home group's record */
+	uint32_t	threads;	/* how many indices an own thread may have */
+	uint64_t	thread_base;	/* the handle of the own thread at index 0 */
+	const uint64_t	*threads_live;	/* a bit for each index, set while a thread is there */
+} erx_backend_admit_facts_t;
+
+/* What an admitted argument names. */
+typedef enum erx_backend_named {
+	ERX_BACKEND_NAMED_NOTHING,		/* ERX_CAP_NULL, where the field admits it */
+	ERX_BACKEND_NAMED_RECORD,		/* the record at index: an entry's, or the own space, budget or home group */
+	ERX_BACKEND_NAMED_ROOT_SPACE,		/* the root's own space, which has no record */
+	ERX_BACKEND_NAMED_ROOT_BUDGET,		/* the own budget when it is the root's, which has no record */
+	ERX_BACKEND_NAMED_CALLING_THREAD,	/* the thread that made the request */
+	ERX_BACKEND_NAMED_OWN_THREAD		/* the caller's own thread at index */
+} erx_backend_named_t;
+
+typedef struct erx_backend_admitted {
+	erx_backend_named_t named;
+	erx_ktype_t	type;		/* the record's type, or the type a reserved value resolved by; 0 for nothing */
+	uint32_t	index;		/* the record's index, or the own thread's; else 0 */
+	uint32_t	entry;		/* the number of the entry that reached it, or 0 */
+	uint32_t	rights;		/* the entry's rights, or those the reserved value carries */
+} erx_backend_admitted_t;
 
 /* The object records, empty, whose pages come from source. */
 void	erx_backend_objects_init(erx_backend_grow_table_t *objects, const erx_backend_grow_pages_t *source);
@@ -151,6 +229,29 @@ int	erx_backend_handle_add(erx_backend_grow_table_t *objects, erx_backend_handle
  */
 int	erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *, uint64_t handle,
 	    erx_ktype_t type, uint32_t needed, uint32_t *index) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * Admits a request's capability fields, as plan names them, into one argument each, in
+ * the request's order: admitted holds plan->count of them, and words every word a
+ * field names, as the decoder accepted them. ERX_CAP_NULL is no object on a field that
+ * admits it. A reserved value resolves by the first of the field's types that gives it
+ * a meaning (docs/design-fiasco.md, "Reserved values"): ERX_CAP_SELF names the own
+ * space, the own budget or the home group, ERX_EINVAL when there is none;
+ * ERX_CAP_SELF_THREAD the calling thread; an own thread's handle that thread, ERX_EINVAL
+ * when its index holds none; and ERX_ERIGHTS when what it carries lacks a right the
+ * type needs. Every other value goes through the one lookup with the field's types and
+ * rights, and on a field of several types answers ERX_ETYPE when its object has none of
+ * them. Returns the first refusal; the arguments from the refused field on are then
+ * unset, and no table changes.
+ */
+int	erx_backend_handles_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *,
+	    const erx_backend_admit_facts_t *facts, const erx_backend_admit_plan_t *plan, const uint64_t *words,
+	    erx_backend_admitted_t *admitted) ERX_WARN_UNUSED_RESULT;
+
+#ifdef ERX_BACKEND_HANDLES_TEST_HOOKS
+/* Called at each run of the one lookup; the host driver defines it to count admission's lookups. */
+void	erx_backend_handles_test_lookup(void);
+#endif
 
 /*
  * Adds an entry to to's table naming what handle names in from's, holding the rights of

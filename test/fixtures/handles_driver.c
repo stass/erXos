@@ -16,8 +16,10 @@
  * values, as the Fiasco backend's test hook does for records, so a sequence that reuses
  * either meets its retirement. Then the fixed cases: a value used after its entry is
  * taken again, an entry's retirement, the reuse order, the limit and the pool running
- * dry, every refusal of the lookup, and the reap after a destroy. Prints
- * "ok: N checks" or fails with the case and what disagreed.
+ * dry, every refusal of the lookup, and the reap after a destroy. Admission's cases
+ * come first: an argument of one type, of several and of any, ERX_CAP_NULL, each
+ * reserved value, and a request's order and lookups, counted by the core's test hook.
+ * Prints "ok: N checks" or fails with the case and what disagreed.
  */
 
 #include <stdbool.h>
@@ -29,6 +31,10 @@
 #include "erx/abi.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/service_wire.h"
+
+#ifndef ERX_BACKEND_HANDLES_TEST_HOOKS
+#error "the driver counts lookups through the core's test hook"
+#endif
 
 #define PAGE		((size_t)ERX_PAGE_SIZE)
 #define LIMIT		3u
@@ -754,9 +760,299 @@ case_thread_handle_names_no_entry(void)
 	close_tables(&objects, &handles);
 }
 
+/*
+ * Admission, through hand-written plans read from design-fiasco.md's "Admission" and
+ * "Reserved values", never from the wire's rows. Each plan's field lies in word 1, so
+ * a field read from another word answers otherwise.
+ */
+#define OWN_THREAD_LIVE		3u	/* the one index the facts' own threads hold */
+#define OWN_THREAD_GONE		4u
+#define OWN_BUDGET		(ERX_HR_ALLOC | ERX_HR_SPACES | ERX_HR_CARVE | ERX_HR_INSPECT | ERX_HR_DUP | ERX_HR_GIVE)
+#define ADMIT(a, takes, null, value, out) \
+	admit_one((a), (takes), (uint32_t)(sizeof(takes) / sizeof((takes)[0])), (null), (value), (out))
+
+static const erx_backend_admit_alternative_t takes_memory[] = { { .type = ERX_K_MEMORY, .rights = ERX_HR_MAP } };
+static const erx_backend_admit_alternative_t takes_target[] = {
+	{ .type = ERX_K_GROUP, .rights = ERX_HR_SIGNAL },
+	{ .type = ERX_K_THREAD, .rights = ERX_HR_CONFIGURE },
+};
+static const erx_backend_admit_alternative_t takes_any[] = { { .type = ERX_BACKEND_TYPE_ANY, .rights = 0 } };
+static const erx_backend_admit_alternative_t takes_space[] = { { .type = ERX_K_SPACE, .rights = ERX_HR_MAP } };
+static const erx_backend_admit_alternative_t takes_space_destroy[] = { { .type = ERX_K_SPACE, .rights = ERX_HR_DESTROY } };
+static const erx_backend_admit_alternative_t takes_budget[] = { { .type = ERX_K_BUDGET, .rights = ERX_HR_ALLOC } };
+static const erx_backend_admit_alternative_t takes_budget_destroy[] = { { .type = ERX_K_BUDGET, .rights = ERX_HR_DESTROY } };
+static const erx_backend_admit_alternative_t takes_group[] = { { .type = ERX_K_GROUP, .rights = ERX_HR_SIGNAL } };
+static const erx_backend_admit_alternative_t takes_thread_control[] = { { .type = ERX_K_THREAD, .rights = ERX_HR_CONTROL } };
+
+static unsigned long	 lookups;
+
+/* The core's test hook: one call for each run of the one lookup. */
+void
+erx_backend_handles_test_lookup(void)
+{
+	lookups++;
+}
+
+/* A record of each type the plans take, each named by an entry; the own threads; and the caller's facts. */
+typedef struct admission {
+	erx_backend_grow_table_t  objects;
+	erx_backend_handles_t	  handles;
+	uint64_t		  memory;	/* RIGHTS */
+	uint64_t		  memory_read;	/* the same record, ERX_HR_READ alone */
+	uint64_t		  group;	/* ERX_HR_SIGNAL */
+	uint64_t		  thread;	/* ERX_HR_CONTROL, no ERX_HR_CONFIGURE */
+	uint64_t		  stale;	/* a closed entry's value */
+	uint32_t		  memory_index;
+	uint32_t		  group_index;	/* also the home group */
+	uint32_t		  budget_index;	/* the budget the facts' space is charged to */
+	uint32_t		  space_index;	/* the facts' own space */
+	uint64_t		  live[(ERX_FIASCO_THREADS_MAX + 63) / 64];
+	erx_backend_admit_facts_t facts;
+} admission_t;
+
+static uint64_t
+admission_entry(admission_t *a, uint32_t index, uint32_t rights)
+{
+	uint64_t value = 0;
+
+	check(erx_backend_handle_add(&a->objects, &a->handles, index, rights, &value) == ERX_OK, "an add failed", index);
+	return (value);
+}
+
+static void
+admission_open(admission_t *a, const char *name)
+{
+	uint32_t index;
+	bool freed;
+
+	*a = (admission_t){ 0 };
+	open_tables(&a->objects, &a->handles, 16, name);
+	a->memory = create(&a->objects, &a->handles, ERX_K_MEMORY, &a->memory_index);
+	a->memory_read = admission_entry(a, a->memory_index, ERX_HR_READ);
+	check(erx_backend_object_take(&a->objects, ERX_K_GROUP, 0, 0, &a->group_index) == ERX_OK, "a take failed", 0);
+	a->group = admission_entry(a, a->group_index, ERX_HR_SIGNAL);
+	check(erx_backend_object_take(&a->objects, ERX_K_THREAD, 0, 0, &index) == ERX_OK, "a take failed", 0);
+	a->thread = admission_entry(a, index, ERX_HR_CONTROL);
+	check(erx_backend_object_take(&a->objects, ERX_K_BUDGET, 0, 0, &a->budget_index) == ERX_OK, "a take failed", 0);
+	check(erx_backend_object_take(&a->objects, ERX_K_SPACE, 0, 0, &a->space_index) == ERX_OK, "a take failed", 0);
+	a->stale = create(&a->objects, &a->handles, ERX_K_MEMORY, &index);
+	check(erx_backend_handle_close(&a->objects, &a->handles, a->stale, &freed, &index) == ERX_OK, "a close failed", 0);
+	a->live[OWN_THREAD_LIVE / 64] |= UINT64_C(1) << (OWN_THREAD_LIVE % 64);
+	a->facts = (erx_backend_admit_facts_t){
+		.space = a->space_index + 1,
+		.budget = a->budget_index + 1,
+		.group = a->group_index + 1,
+		.threads = ERX_FIASCO_THREADS_MAX,
+		.thread_base = ERX_FIASCO_THREAD_HANDLE_BASE,
+		.threads_live = a->live,
+	};
+}
+
+/* Admits value through a plan of one field, in word 1, that takes alternatives. */
+static int
+admit_one(const admission_t *a, const erx_backend_admit_alternative_t *alternatives, uint32_t count, bool null,
+    uint64_t value, erx_backend_admitted_t *out)
+{
+	const erx_backend_admit_field_t field = { .word = 1, .null = null, .count = count, .alternatives = alternatives };
+	const erx_backend_admit_plan_t plan = { .caller = ERX_BACKEND_CALLER_ANY, .count = 1, .fields = &field };
+	const uint64_t words[] = { a->memory, value };
+
+	return (erx_backend_handles_admit(&a->objects, &a->handles, &a->facts, &plan, words, out));
+}
+
+/* Whether out is what an admission named. */
+static bool
+admitted_is(const erx_backend_admitted_t *out, erx_backend_named_t named, erx_ktype_t type, uint32_t index,
+    uint32_t entry, uint32_t rights)
+{
+	return (out->named == named && out->type == type && out->index == index && out->entry == entry &&
+	    out->rights == rights);
+}
+
+/* An argument of one type: its entry's object and rights, then each refusal of the lookup. */
+static void
+case_admission_one_type(void)
+{
+	admission_t a;
+	erx_backend_admitted_t out;
+
+	admission_open(&a, "admission_one_type");
+	check(ADMIT(&a, takes_memory, false, a.memory, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_RECORD, ERX_K_MEMORY, a.memory_index,
+	    ERX_BACKEND_HANDLE_NUMBER(a.memory), RIGHTS), "an entry with the right was not admitted as itself", a.memory);
+	check(ADMIT(&a, takes_memory, false, a.memory_read, &out) == ERX_ERIGHTS,
+	    "an entry without the right the plan names was admitted", a.memory_read);
+	check(ADMIT(&a, takes_memory, false, a.group, &out) == ERX_ETYPE, "an object of another type was admitted", a.group);
+	check(ADMIT(&a, takes_memory, false, a.stale, &out) == ERX_ESTALE, "a closed entry was admitted", a.stale);
+	close_tables(&a.objects, &a.handles);
+}
+
+/* An argument of several types: whichever of them the object has, with that type's rights. */
+static void
+case_admission_several_types(void)
+{
+	admission_t a;
+	erx_backend_admitted_t out;
+
+	admission_open(&a, "admission_several_types");
+	check(ADMIT(&a, takes_target, false, a.group, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_RECORD, ERX_K_GROUP, a.group_index, ERX_BACKEND_HANDLE_NUMBER(a.group),
+	    ERX_HR_SIGNAL), "a group was not admitted as one of two types", a.group);
+	check(ADMIT(&a, takes_target, false, a.thread, &out) == ERX_ERIGHTS,
+	    "a thread without its type's right was admitted", a.thread);
+	check(ADMIT(&a, takes_target, false, a.memory, &out) == ERX_ETYPE,
+	    "an object of none of the field's types was admitted", a.memory);
+	check(ADMIT(&a, takes_target, false, a.stale, &out) == ERX_ESTALE, "a closed entry was admitted", a.stale);
+	close_tables(&a.objects, &a.handles);
+}
+
+/* An argument of any type: every live object, and no reserved value, which goes to the lookup. */
+static void
+case_admission_any(void)
+{
+	const uint64_t reserved[] = { ERX_CAP_SELF, ERX_CAP_SELF_THREAD, erx_fiasco_thread_handle(OWN_THREAD_LIVE),
+		ERX_CAP_NULL };
+	admission_t a;
+	erx_backend_admitted_t out;
+
+	admission_open(&a, "admission_any");
+	check(ADMIT(&a, takes_any, false, a.memory_read, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_RECORD, ERX_K_MEMORY, a.memory_index,
+	    ERX_BACKEND_HANDLE_NUMBER(a.memory_read), ERX_HR_READ), "a memory entry was not admitted as any", a.memory_read);
+	check(ADMIT(&a, takes_any, false, a.group, &out) == ERX_OK && out.type == ERX_K_GROUP,
+	    "a group entry was not admitted as any", a.group);
+	for (size_t at = 0; at < sizeof(reserved) / sizeof(reserved[0]); at++)
+		check(ADMIT(&a, takes_any, false, reserved[at], &out) == ERX_ESTALE,
+		    "a reserved value was admitted on an argument of any type", reserved[at]);
+	close_tables(&a.objects, &a.handles);
+}
+
+/* ERX_CAP_NULL: no object, with no right, where the field admits it; the lookup's ERX_ESTALE where it does not. */
+static void
+case_admission_null(void)
+{
+	admission_t a;
+	erx_backend_admitted_t out;
+
+	admission_open(&a, "admission_null");
+	check(ADMIT(&a, takes_memory, true, ERX_CAP_NULL, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_NOTHING, 0, 0, 0, 0), "ERX_CAP_NULL was not admitted as no object", 0);
+	check(ADMIT(&a, takes_memory, true, a.memory, &out) == ERX_OK && out.named == ERX_BACKEND_NAMED_RECORD,
+	    "a field that admits ERX_CAP_NULL refused an entry", a.memory);
+	check(ADMIT(&a, takes_memory, false, ERX_CAP_NULL, &out) == ERX_ESTALE,
+	    "ERX_CAP_NULL was admitted where the field does not admit it", 0);
+	check(ADMIT(&a, takes_target, false, ERX_CAP_NULL, &out) == ERX_ESTALE,
+	    "ERX_CAP_NULL was admitted where the field does not admit it", 0);
+	close_tables(&a.objects, &a.handles);
+}
+
+/* Each reserved value, as the table of "Reserved values" resolves it, with the rights it carries, and no lookup. */
+static void
+case_admission_reserved(void)
+{
+	const uint64_t own = erx_fiasco_thread_handle(OWN_THREAD_LIVE);
+	admission_t a;
+	erx_backend_admitted_t out;
+
+	admission_open(&a, "admission_reserved");
+	lookups = 0;
+	check(ADMIT(&a, takes_space, false, ERX_CAP_SELF, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_RECORD, ERX_K_SPACE, a.space_index, 0,
+	    ERX_HR_MAP | ERX_HR_THREADS | ERX_HR_CAPS | ERX_HR_STOP), "ERX_CAP_SELF is not the own space", 0);
+	check(ADMIT(&a, takes_space_destroy, false, ERX_CAP_SELF, &out) == ERX_ERIGHTS,
+	    "the own space carried a right reserved_space lacks", 0);
+	check(ADMIT(&a, takes_budget, false, ERX_CAP_SELF, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_RECORD, ERX_K_BUDGET, a.budget_index, 0, OWN_BUDGET),
+	    "ERX_CAP_SELF is not the budget the own space is charged to", 0);
+	check(ADMIT(&a, takes_budget_destroy, false, ERX_CAP_SELF, &out) == ERX_ERIGHTS,
+	    "the own budget carried ERX_HR_DESTROY", 0);
+	check(ADMIT(&a, takes_group, false, ERX_CAP_SELF, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_RECORD, ERX_K_GROUP, a.group_index, 0, ERX_HR_SIGNAL),
+	    "ERX_CAP_SELF is not the home group", 0);
+	check(ADMIT(&a, takes_target, false, ERX_CAP_SELF, &out) == ERX_OK && out.type == ERX_K_GROUP &&
+	    out.index == a.group_index, "ERX_CAP_SELF on a group or a thread is not the home group", 0);
+	check(ADMIT(&a, takes_target, false, ERX_CAP_SELF_THREAD, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_CALLING_THREAD, ERX_K_THREAD, 0, 0, ERX_HR_CONFIGURE),
+	    "ERX_CAP_SELF_THREAD is not the calling thread", 0);
+	check(ADMIT(&a, takes_thread_control, false, ERX_CAP_SELF_THREAD, &out) == ERX_ERIGHTS,
+	    "ERX_CAP_SELF_THREAD carried ERX_HR_CONTROL", 0);
+	check(ADMIT(&a, takes_thread_control, false, own, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_OWN_THREAD, ERX_K_THREAD, OWN_THREAD_LIVE, 0,
+	    ERX_HR_CONTROL | ERX_HR_CONFIGURE), "an own thread's handle is not that thread", own);
+	check(ADMIT(&a, takes_target, false, own, &out) == ERX_OK && out.named == ERX_BACKEND_NAMED_OWN_THREAD,
+	    "an own thread's handle on a group or a thread is not that thread", own);
+	check(ADMIT(&a, takes_thread_control, false, erx_fiasco_thread_handle(OWN_THREAD_GONE), &out) == ERX_EINVAL,
+	    "an own thread's handle with no thread at its index was admitted", OWN_THREAD_GONE);
+	check(lookups == 0, "a reserved value took a lookup", lookups);
+	check(ADMIT(&a, takes_thread_control, false, erx_fiasco_thread_handle(ERX_FIASCO_THREADS_MAX), &out) ==
+	    ERX_ESTALE, "a handle past the own threads was not the lookup's", ERX_FIASCO_THREADS_MAX);
+	check(ADMIT(&a, takes_thread_control, false, ERX_FIASCO_THREAD_HANDLE_BASE - 1, &out) == ERX_ESTALE,
+	    "a handle below the own threads was not the lookup's", 0);
+	check(ADMIT(&a, takes_memory, false, ERX_CAP_SELF, &out) == ERX_ESTALE &&
+	    ADMIT(&a, takes_space, false, ERX_CAP_SELF_THREAD, &out) == ERX_ESTALE &&
+	    ADMIT(&a, takes_group, false, own, &out) == ERX_ESTALE,
+	    "a reserved value was admitted on a type that gives it no meaning", 0);
+	a.facts.group = 0;
+	check(ADMIT(&a, takes_group, false, ERX_CAP_SELF, &out) == ERX_EINVAL, "a home group was admitted with none", 0);
+	a.facts.budget = 0;
+	check(ADMIT(&a, takes_budget, false, ERX_CAP_SELF, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_ROOT_BUDGET, ERX_K_BUDGET, 0, 0, OWN_BUDGET),
+	    "ERX_CAP_SELF charged to the root's budget is not that budget", 0);
+	a.facts.space = 0;
+	check(ADMIT(&a, takes_space, false, ERX_CAP_SELF, &out) == ERX_OK &&
+	    admitted_is(&out, ERX_BACKEND_NAMED_ROOT_SPACE, ERX_K_SPACE, 0, 0,
+	    ERX_HR_MAP | ERX_HR_THREADS | ERX_HR_CAPS | ERX_HR_STOP), "the root's ERX_CAP_SELF is not its own space", 0);
+	close_tables(&a.objects, &a.handles);
+}
+
+/*
+ * A request of three fields: the first refusal answers, whatever follows it; an admitted
+ * request gives each field its own argument, from its own word, with one lookup for each
+ * argument that is not a reserved value, the cost "What admission costs" states.
+ */
+static void
+case_admission_request(void)
+{
+	const erx_backend_admit_field_t fields[] = {
+		{ .word = 2, .null = false, .count = 1, .alternatives = takes_memory },
+		{ .word = 0, .null = false, .count = 2, .alternatives = takes_target },
+		{ .word = 1, .null = true, .count = 1, .alternatives = takes_space },
+	};
+	const erx_backend_admit_plan_t plan = { .caller = ERX_BACKEND_CALLER_ROOT, .count = 3, .fields = fields };
+	admission_t a;
+	erx_backend_admitted_t out[3];
+
+	admission_open(&a, "admission_request");
+	check(erx_backend_handles_admit(&a.objects, &a.handles, &a.facts, &plan,
+	    (const uint64_t[]){ a.stale, ERX_CAP_SELF, a.group }, out) == ERX_ETYPE,
+	    "a request whose first two arguments are refused answered otherwise than the first's", 0);
+	check(erx_backend_handles_admit(&a.objects, &a.handles, &a.facts, &plan,
+	    (const uint64_t[]){ a.memory, ERX_CAP_SELF, a.memory_read }, out) == ERX_ERIGHTS,
+	    "a request whose first argument is refused answered otherwise", 0);
+	lookups = 0;
+	check(erx_backend_handles_admit(&a.objects, &a.handles, &a.facts, &plan,
+	    (const uint64_t[]){ erx_fiasco_thread_handle(OWN_THREAD_LIVE), ERX_CAP_SELF, a.memory }, out) == ERX_OK &&
+	    out[0].index == a.memory_index && out[1].named == ERX_BACKEND_NAMED_OWN_THREAD &&
+	    out[2].type == ERX_K_SPACE && out[2].index == a.space_index, "a request's arguments are not its own fields'", 0);
+	check(lookups == 1, "an admitted request took other than one lookup for its one entry", lookups);
+	lookups = 0;
+	check(erx_backend_handles_admit(&a.objects, &a.handles, &a.facts, &plan,
+	    (const uint64_t[]){ a.group, ERX_CAP_NULL, a.memory }, out) == ERX_OK &&
+	    out[1].named == ERX_BACKEND_NAMED_RECORD && out[2].named == ERX_BACKEND_NAMED_NOTHING,
+	    "a request of two entries and no object was refused", 0);
+	check(lookups == 2, "an admitted request took other than one lookup for each entry", lookups);
+	close_tables(&a.objects, &a.handles);
+}
+
 int
 main(void)
 {
+	case_admission_one_type();
+	case_admission_several_types();
+	case_admission_null();
+	case_admission_any();
+	case_admission_reserved();
+	case_admission_request();
 	case_stale_after_reuse();
 	case_reuse_order();
 	case_retirement();

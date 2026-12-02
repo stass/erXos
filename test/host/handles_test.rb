@@ -12,7 +12,9 @@ require_relative '../fixtures/generated_tree'
 # The object records and handle tables on the host: the driver test/fixtures/handles_driver.c
 # runs the fixed cases (a value used after its entry is taken again, an entry's retirement,
 # the reuse order, the limit and the pool, every refusal of the lookup, the reap after the
-# object's destroy, a creator's handle to another task's thread in a table of 1000 entries), then replays every sequence of creates, dups, closes, destroys, reaps and the
+# object's destroy, a creator's handle to another task's thread in a table of 1000 entries, and
+# admission through hand-written plans, its lookups counted through the core's test hook),
+# then replays every sequence of creates, dups, closes, destroys, reaps and the
 # aging hook up to a fixed depth against a model. Each mutant below seeds a bug the core could
 # have, and the driver must name it. liberx/backend/core/handles.c is the core under test.
 class HandlesTest < Minitest::Test
@@ -21,24 +23,23 @@ class HandlesTest < Minitest::Test
   DRIVER = 'test/fixtures/handles_driver.c'
 
   # The lookup with the entry's generation compared after the type (the design's seeded fault).
-  LOOKUP = <<~C
-    \tconst erx_backend_handle_entry_t *const entry = entry_step(handles, handle);
+  LOOKUP_REST = <<~C
+    \tconst erx_backend_admit_alternative_t *alternative;
 
+    #ifdef ERX_BACKEND_HANDLES_TEST_HOOKS
+    \terx_backend_handles_test_lookup();
+    #endif
     \tif (entry == NULL || !entry_live(objects, entry))
     \t\treturn (ERX_ESTALE);
-    \tif (type != ERX_BACKEND_TYPE_ANY && erx_backend_object_at(objects, entry->object - 1)->type != type)
+    \talternative = alternative_matching(alternatives, count, erx_backend_object_at(objects, entry->object - 1)->type);
+    \tif (alternative == NULL)
     \t\treturn (ERX_ETYPE);
   C
-  LOOKUP_GENERATION_LAST = <<~C
-    \tconst erx_backend_handle_entry_t *const entry = entry_in_use(handles, handle);
-
-    \tif (entry == NULL || !entry_live(objects, entry))
-    \t\treturn (ERX_ESTALE);
-    \tif (type != ERX_BACKEND_TYPE_ANY && erx_backend_object_at(objects, entry->object - 1)->type != type)
-    \t\treturn (ERX_ETYPE);
-    \tif (entry->generation != handle >> ERX_CAP_SLOT_BITS)
-    \t\treturn (ERX_ESTALE);
-  C
+  LOOKUP = "\tconst erx_backend_handle_entry_t *const entry = entry_step(handles, handle);\n#{LOOKUP_REST}".freeze
+  LOOKUP_GENERATION_LAST = "\tconst erx_backend_handle_entry_t *const entry = entry_in_use(handles, handle);\n" \
+                           "#{LOOKUP_REST}\tif (entry->generation != handle >> ERX_CAP_SLOT_BITS)\n\t\treturn (ERX_ESTALE);\n"
+  # Admission's loop going on past a refusal (the design's seeded fault): the last field's status answers.
+  ADMIT_LOOP = "\tfor (uint32_t at = 0; at < plan->count && status == ERX_OK; at++)\n"
   APPEND = <<~C
     \tentry_slot(handles, number - 1)->next_free = 0;
     \tif (handles->free_last == 0)
@@ -84,7 +85,17 @@ class HandlesTest < Minitest::Test
     ],
     'a freed record taken while retired' => ["\twhile (found < capacity && erx_backend_object_at(objects, found)->type != ERX_BACKEND_OBJECT_FREE)\n",
                                            "\twhile (found < capacity && erx_backend_object_live(erx_backend_object_at(objects, found)))\n",
-                                           'a handle answers otherwise than the model']
+                                           'a handle answers otherwise than the model'],
+    # Admission's three seeded faults (docs/design-fiasco.md, "Verification").
+    'the rights compare dropped' => ["\treturn ((held & needed) == needed);\n", "\t(void)held;\n\t(void)needed;\n\treturn (true);\n",
+                                     'an entry without the right the plan names was admitted'],
+    'the admission loop going on past a refusal' => [ADMIT_LOOP, ADMIT_LOOP.sub(' && status == ERX_OK', ''),
+                                                     'a request whose first two arguments are refused answered ' \
+                                                     'otherwise than the first\'s'],
+    'the null value admitted where the field does not admit it' => [
+      "\tif (value == ERX_CAP_NULL && field->null) {\n", "\tif (value == ERX_CAP_NULL) {\n",
+      'ERX_CAP_NULL was admitted where the field does not admit it'
+    ]
   }.freeze
 
   def setup
@@ -117,7 +128,7 @@ class HandlesTest < Minitest::Test
   def build(core, name:)
     output = File.join(@directory, name.tr(' ', '-'))
     @runner.run([compiler, '-std=c17', '-Wall', '-Wextra', '-Werror', '-pedantic', '-O1', '-g', '-D_DARWIN_C_SOURCE',
-                 '-D_GNU_SOURCE', *@sanitizer_flags, *Erx::Generated.include_flags(root: ROOT),
+                 '-D_GNU_SOURCE', '-DERX_BACKEND_HANDLES_TEST_HOOKS', *@sanitizer_flags, *Erx::Generated.include_flags(root: ROOT),
                  '-I', File.join(ROOT, 'include'), '-I', ROOT, core, File.join(ROOT, CORE.last), File.join(ROOT, DRIVER),
                  '-o', output],
                 name: "compile-#{name.tr(' ', '-')}", deadline: 60)

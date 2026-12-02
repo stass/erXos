@@ -23,8 +23,30 @@ _Static_assert((uint64_t)ERX_BACKEND_GROW_PAGES_MAX * (ERX_PAGE_SIZE / sizeof(er
 _Static_assert(ERX_CAPS_MAX < (ERX_CAP_SELF_THREAD & ERX_BACKEND_HANDLE_NUMBER_MASK) && ERX_CAPS_MAX < (ERX_CAP_SELF & ERX_BACKEND_HANDLE_NUMBER_MASK),
     "no entry's number is a reserved value's");
 
-static int	handle_lookup(const erx_backend_grow_table_t *, const erx_backend_handles_t *, uint64_t, uint32_t, uint32_t,
-		    const erx_backend_handle_entry_t **);
+/*
+ * The rights the wire's kinds fiasco_own_budget, fiasco_home_group and fiasco_own_thread
+ * give the own budget, the home group and an own thread's handle (docs/design-fiasco.md,
+ * "Reserved values"). The own space and the calling thread carry the kinds
+ * reserved_space's and reserved_thread's, as on erXos's kernel.
+ */
+#define OWN_BUDGET_RIGHTS	(ERX_HR_ALLOC | ERX_HR_SPACES | ERX_HR_CARVE | ERX_HR_INSPECT | ERX_HR_DUP | ERX_HR_GIVE)
+#define HOME_GROUP_RIGHTS	ERX_HR_SIGNAL
+#define OWN_THREAD_RIGHTS	(ERX_HR_CONTROL | ERX_HR_CONFIGURE)
+
+/* reserved_admit's answer for a value that is no reserved value of the type: the lookup's to admit. No status is positive. */
+#define NOT_RESERVED	1
+
+static int	field_admit(const erx_backend_grow_table_t *, const erx_backend_handles_t *, const erx_backend_admit_facts_t *,
+		    const erx_backend_admit_field_t *, uint64_t, erx_backend_admitted_t *);
+static int	reserved_admit(const erx_backend_admit_facts_t *, const erx_backend_admit_alternative_t *, uint64_t,
+		    erx_backend_admitted_t *);
+static int	entry_admit(const erx_backend_grow_table_t *, const erx_backend_handles_t *, const erx_backend_admit_field_t *,
+		    uint64_t, erx_backend_admitted_t *);
+static int	handle_lookup(const erx_backend_grow_table_t *, const erx_backend_handles_t *, uint64_t,
+		    const erx_backend_admit_alternative_t *, uint32_t, const erx_backend_handle_entry_t **);
+static const erx_backend_admit_alternative_t *alternative_matching(const erx_backend_admit_alternative_t *, uint32_t,
+		    erx_ktype_t);
+static bool	rights_hold(uint32_t, uint32_t);
 static uint32_t	entries_usable(const erx_backend_handles_t *);
 static int	entries_grow(erx_backend_handles_t *);
 static erx_backend_handle_entry_t *entry_slot(const erx_backend_handles_t *, uint32_t);
@@ -159,8 +181,9 @@ int
 erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles, uint64_t handle,
     erx_ktype_t type, uint32_t needed, uint32_t *index)
 {
+	const erx_backend_admit_alternative_t alternative = { .type = type, .rights = needed };
 	const erx_backend_handle_entry_t *entry;
-	const int status = handle_lookup(objects, handles, handle, type, needed, &entry);
+	const int status = handle_lookup(objects, handles, handle, &alternative, 1, &entry);
 
 	if (status == ERX_OK)
 		*index = entry->object - 1;
@@ -168,11 +191,24 @@ erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_backe
 }
 
 int
+erx_backend_handles_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles,
+    const erx_backend_admit_facts_t *facts, const erx_backend_admit_plan_t *plan, const uint64_t *words,
+    erx_backend_admitted_t *admitted)
+{
+	int status = ERX_OK;
+
+	for (uint32_t at = 0; at < plan->count && status == ERX_OK; at++)
+		status = field_admit(objects, handles, facts, &plan->fields[at], words[plan->fields[at].word], &admitted[at]);
+	return (status);
+}
+
+int
 erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_handles_t *from, uint64_t handle,
     erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *index, uint32_t *rights)
 {
+	static const erx_backend_admit_alternative_t any = { .type = ERX_BACKEND_TYPE_ANY, .rights = 0 };
 	const erx_backend_handle_entry_t *entry;
-	const int status = handle_lookup(objects, from, handle, ERX_BACKEND_TYPE_ANY, 0, &entry);
+	const int status = handle_lookup(objects, from, handle, &any, 1, &entry);
 
 	if (status != ERX_OK)
 		return (status);
@@ -232,25 +268,155 @@ erx_backend_handles_clear(erx_backend_handles_t *handles)
 }
 
 /*
+ * One capability field: no object, a reserved value resolved by the first of the
+ * field's types that gives it a meaning, or an entry the one lookup admits. The
+ * argument is stored only once admitted.
+ */
+static int
+field_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles,
+    const erx_backend_admit_facts_t *facts, const erx_backend_admit_field_t *field, uint64_t value,
+    erx_backend_admitted_t *admitted)
+{
+	erx_backend_admitted_t argument = { .named = ERX_BACKEND_NAMED_NOTHING };
+	int status = NOT_RESERVED;
+
+	if (value == ERX_CAP_NULL && field->null) {
+		*admitted = argument;
+		return (ERX_OK);
+	}
+	for (uint32_t at = 0; at < field->count && status == NOT_RESERVED; at++)
+		status = reserved_admit(facts, &field->alternatives[at], value, &argument);
+	if (status == NOT_RESERVED)
+		status = entry_admit(objects, handles, field, value, &argument);
+	if (status == ERX_OK)
+		*admitted = argument;
+	return (status);
+}
+
+/*
+ * A reserved value as an argument of the alternative's type ("Reserved values"):
+ * ERX_CAP_SELF names the own space, the own budget or the home group, and
+ * ERX_CAP_SELF_THREAD and an own thread's handle a thread, each with the rights its
+ * kind carries. NOT_RESERVED for any other value, and for every value on a type that
+ * gives none a meaning, ERX_BACKEND_TYPE_ANY's included; ERX_EINVAL for a home group or
+ * an own thread that is not there; then ERX_ERIGHTS for a right the alternative needs
+ * that the value lacks.
+ */
+static int
+reserved_admit(const erx_backend_admit_facts_t *facts, const erx_backend_admit_alternative_t *alternative,
+    uint64_t value, erx_backend_admitted_t *argument)
+{
+	const uint64_t own_thread = value - facts->thread_base;	/* past threads for a value below the base, too */
+
+	*argument = (erx_backend_admitted_t){ .type = alternative->type };
+	switch (alternative->type) {
+	case ERX_K_SPACE:
+		if (value != ERX_CAP_SELF)
+			return (NOT_RESERVED);
+		argument->named = facts->space == 0 ? ERX_BACKEND_NAMED_ROOT_SPACE : ERX_BACKEND_NAMED_RECORD;
+		argument->index = facts->space == 0 ? 0 : facts->space - 1;
+		argument->rights = erx_kind_default_mask(ERX_KIND_RESERVED_SPACE);
+		break;
+	case ERX_K_BUDGET:
+		if (value != ERX_CAP_SELF)
+			return (NOT_RESERVED);
+		argument->named = facts->budget == 0 ? ERX_BACKEND_NAMED_ROOT_BUDGET : ERX_BACKEND_NAMED_RECORD;
+		argument->index = facts->budget == 0 ? 0 : facts->budget - 1;
+		argument->rights = OWN_BUDGET_RIGHTS;
+		break;
+	case ERX_K_GROUP:
+		if (value != ERX_CAP_SELF)
+			return (NOT_RESERVED);
+		if (facts->group == 0)
+			return (ERX_EINVAL);
+		argument->named = ERX_BACKEND_NAMED_RECORD;
+		argument->index = facts->group - 1;
+		argument->rights = HOME_GROUP_RIGHTS;
+		break;
+	case ERX_K_THREAD:
+		if (value == ERX_CAP_SELF_THREAD) {
+			argument->named = ERX_BACKEND_NAMED_CALLING_THREAD;
+			argument->rights = erx_kind_default_mask(ERX_KIND_RESERVED_THREAD);
+			break;
+		}
+		if (own_thread >= facts->threads)
+			return (NOT_RESERVED);
+		if ((facts->threads_live[own_thread / 64] >> (own_thread % 64) & 1) == 0)
+			return (ERX_EINVAL);
+		argument->named = ERX_BACKEND_NAMED_OWN_THREAD;
+		argument->index = (uint32_t)own_thread;
+		argument->rights = OWN_THREAD_RIGHTS;
+		break;
+	default:
+		return (NOT_RESERVED);
+	}
+	return (rights_hold(argument->rights, alternative->rights) ? ERX_OK : ERX_ERIGHTS);
+}
+
+/* An entry of the caller's table, through the one lookup with the field's types and rights. */
+static int
+entry_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles,
+    const erx_backend_admit_field_t *field, uint64_t value, erx_backend_admitted_t *argument)
+{
+	const erx_backend_handle_entry_t *entry;
+	const int status = handle_lookup(objects, handles, value, field->alternatives, field->count, &entry);
+
+	if (status != ERX_OK)
+		return (status);
+	*argument = (erx_backend_admitted_t){
+		.named = ERX_BACKEND_NAMED_RECORD,
+		.type = erx_backend_object_at(objects, entry->object - 1)->type,
+		.index = entry->object - 1,
+		.entry = ERX_BACKEND_HANDLE_NUMBER(value),
+		.rights = entry->rights,
+	};
+	return (ERX_OK);
+}
+
+/*
  * The one lookup. The entry step (the number within the table, the entry in use, the
  * generation) and then the object step (the record live at the entry's record
  * generation) each fail ERX_ESTALE, before the type and the rights are looked at, so
- * ERX_ETYPE means a live object of another type and nothing else.
+ * ERX_ETYPE means a live object of none of the argument's types and nothing else. The
+ * rights are those of the first of its types the object has.
  */
 static int
 handle_lookup(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles, uint64_t handle,
-    erx_ktype_t type, uint32_t needed, const erx_backend_handle_entry_t **found)
+    const erx_backend_admit_alternative_t *alternatives, uint32_t count, const erx_backend_handle_entry_t **found)
 {
 	const erx_backend_handle_entry_t *const entry = entry_step(handles, handle);
+	const erx_backend_admit_alternative_t *alternative;
 
+#ifdef ERX_BACKEND_HANDLES_TEST_HOOKS
+	erx_backend_handles_test_lookup();
+#endif
 	if (entry == NULL || !entry_live(objects, entry))
 		return (ERX_ESTALE);
-	if (type != ERX_BACKEND_TYPE_ANY && erx_backend_object_at(objects, entry->object - 1)->type != type)
+	alternative = alternative_matching(alternatives, count, erx_backend_object_at(objects, entry->object - 1)->type);
+	if (alternative == NULL)
 		return (ERX_ETYPE);
-	if ((entry->rights & needed) != needed)
+	if (!rights_hold(entry->rights, alternative->rights))
 		return (ERX_ERIGHTS);
 	*found = entry;
 	return (ERX_OK);
+}
+
+/* The first alternative a live object of type matches, ERX_BACKEND_TYPE_ANY matching every type, or NULL. */
+static const erx_backend_admit_alternative_t *
+alternative_matching(const erx_backend_admit_alternative_t *alternatives, uint32_t count, erx_ktype_t type)
+{
+	for (uint32_t at = 0; at < count; at++) {
+		if (alternatives[at].type == type || alternatives[at].type == ERX_BACKEND_TYPE_ANY)
+			return (&alternatives[at]);
+	}
+	return (NULL);
+}
+
+/* Whether held holds every right of needed: the one rights compare, of entries and reserved values alike. */
+static bool
+rights_hold(uint32_t held, uint32_t needed)
+{
+	return ((held & needed) == needed);
 }
 
 /* How many entries may be used: those the table has pages for, up to its limit. */
