@@ -600,8 +600,8 @@ one of root's keys connects to it. It compares no host key until the
 vault holds it: before then the SSH domain holds the key's file, so the
 comparison would add nothing against a compromised SSH domain. That gap
 and the host key's file are a development-build residual recorded in
-`TODO.md`. `login_passphrase` answers `unavailable`, since no passphrase
-exists.
+`TODO.md`. The interface has no passphrase operation before the vault,
+since no passphrase exists.
 
 ### Root's login keys on the medium
 

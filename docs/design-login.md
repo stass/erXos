@@ -258,9 +258,10 @@ principal the manifest admits can be named at a login; `Passphrase` 1 to
 1,024 bytes, `Peer` at most 64 bytes, kept only for the terminal counter
 and the log, through the log's escaping; SSH's blobs and exchange input
 are `erx_ssh_wire`'s ([design-ssh.md](design-ssh.md#logging-in), S3).
-Anything else is `badarg`. The bounds are one header of the `erx`
-application, `erx_login.hrl`, which `erx_login_facet` and every front
-end's prompt include. The largest request is a `login_key` with its
+Anything else is `badarg`. The peer's bound is the interface's limit
+`login_peer_max`, which `abi/services/login.txt` declares and
+`erx_login_facet` reads as `?ERX_LOGIN_PEER_MAX`; the blobs' and the
+exchange input's bounds are `abi/formats/ssh.txt`'s. The largest request is a `login_key` with its
 64 KiB exchange input, so the grant's `max_request` is 131,072, derived
 as a line's is; `in_flight` is 8, each passphrase login waiting on the
 checker's network queue.
@@ -557,7 +558,6 @@ ran the code it names.
 | Interface | Between | Declared in |
 | --- | --- | --- |
 | `login`: `cookie`, `key_ok`, `login_key`, `login_passphrase`, `root_line`; parameters `line` and `logins` | each front end and the system domain | `abi/services/login.txt`, citing this document |
-| `erx_login.hrl`: the bounds of a login's arguments | `erx_login_facet` and each front end's prompt | the `erx` application |
 | `tty_line`: `open_tty`, later `open_job` | a front end and a session | `abi/services/tty_line.txt` ([design-system.md](design-system.md#a-sessions-lines)) |
 | `web_line` | the web domain and a session | `abi/services/web.txt` |
 | `start_session/2`'s `ends_with` | the login service and the domain service | `erx_domain` ([design-domains.md](design-domains.md#principals-sessions-and-quotas)) |
@@ -574,7 +574,7 @@ names; the full gates run once per batch.
    `ends_with`, monitored from the start's admission, with the
    start-in-flight test; the asynchronous request forms of
    `start_session/2` and `line/4` the login service issues.
-2. **The login facet.** `abi/services/login.txt` and `erx_login.hrl`;
+2. **The login facet.** `abi/services/login.txt`;
    `erx_login_core` with its exhaustive host test; `erx_login` and
    `erx_login_facet` in the system domain, sensitive and reporting
    through `erx_report:status/2`; `login_passphrase` wired to the
