@@ -290,6 +290,36 @@
       "status": "permanent"
     },
     {
+      "id": "bumble-libusb1",
+      "kind": "file",
+      "version": "3.4.0",
+      "url": "https://files.pythonhosted.org/packages/d4/64/d4b59444e4d3b6979aa5eb58840634465a24b41a9ab03dcf8434c9b89551/libusb1-3.4.0-py3-none-any.whl",
+      "sha256": "e83d034e44c3efe1c4599c6281d34bca50a38c12cab3b7b6217d583161a01ffd",
+      "filename": "libusb1-3.4.0-py3-none-any.whl",
+      "license": "LGPL-2.1-or-later",
+      "status": "permanent"
+    },
+    {
+      "id": "bumble-libusb-package",
+      "kind": "file",
+      "version": "1.0.26.4",
+      "url": "https://files.pythonhosted.org/packages/4e/49/bcc1e79a0d86f3da7cc3494093b4973cb1c74852d7356ce533bb1bd58342/libusb_package-1.0.26.4-py3-none-macosx_11_0_arm64.whl",
+      "sha256": "4ef4accbadd40f8a054b0298604555d8175ebd376a87978302a83d0311a0b116",
+      "filename": "libusb_package-1.0.26.4-py3-none-macosx_11_0_arm64.whl",
+      "license": "Apache-2.0 AND LGPL-2.1-or-later",
+      "status": "permanent"
+    },
+    {
+      "id": "bumble-importlib-resources",
+      "kind": "file",
+      "version": "7.1.0",
+      "url": "https://files.pythonhosted.org/packages/8a/db/55a262f3606bebcae07cc14095338471ad7c0bbcaa37707e6f0ee49725b7/importlib_resources-7.1.0-py3-none-any.whl",
+      "sha256": "1bd7b48b4088eddb2cd16382150bb515af0bd2c70128194392725f82ad2c96a1",
+      "filename": "importlib_resources-7.1.0-py3-none-any.whl",
+      "license": "Apache-2.0",
+      "status": "permanent"
+    },
+    {
       "id": "9front",
       "kind": "tar",
       "version": "2859ae04e800737307470538a942ab8f8261253b",

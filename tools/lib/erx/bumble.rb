@@ -35,15 +35,24 @@ module Erx
   #
   # Of Bumble's declared dependencies only those the scripts the harness runs
   # import are pinned: pyee and typing_extensions, which Bumble and pyee import,
-  # for its codecs, controller, local link and TCP transports; and click, which
+  # for its codecs, controller, local link and TCP transports; click, which
   # apps/pair.py, apps/gatt_dump.py and apps/scan.py import and which imports
-  # nothing beyond Python's own library on a POSIX host.
-  # The USB, serial and WebSocket dependencies are imported only by transports
+  # nothing beyond Python's own library on a POSIX host; and, for the USB
+  # transport that opens a dongle named usb:VID:PID, libusb1, libusb-package,
+  # which bundles the libusb shared library that bumble/transport/usb.py loads
+  # first, and the importlib_resources that libusb-package imports (without it
+  # Bumble's import of libusb-package fails quietly and the transport looks for
+  # a system libusb). libusb-package's wheel is the one for macOS on Apple
+  # Silicon, the primary host: another host's pip refuses it, so a Linux host
+  # needs its own pin. These are test tools, never shipped, so their licenses
+  # (libusb is LGPL-2.1-or-later) bind no release.
+  # The serial and WebSocket dependencies are imported only by transports
   # the harness never opens; cryptography is optional to Bumble (bumble/crypto
   # falls back to its built-in primitives).
   module Bumble
     SOURCE_ID = 'bumble'
-    WHEEL_IDS = %w[bumble-pyee bumble-typing-extensions bumble-click].freeze
+    WHEEL_IDS = %w[bumble-pyee bumble-typing-extensions bumble-click bumble-libusb1 bumble-libusb-package
+                   bumble-importlib-resources].freeze
     OUTPUT = 'build/bumble'
     STAMP = 'build.json'
     PTH = 'erx-bumble.pth'

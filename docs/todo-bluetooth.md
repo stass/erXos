@@ -373,12 +373,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `write` and `subscribed` name the characteristic without its service, though a handler may handle several
   services whose characteristics share a name.
   Settle it in the design: the key in the events, or one service a handler.
-* [Low] Bluetooth tests, the Bumble environment's USB transport (`tools/lib/erx/bumble.rb`): the environment pins
-  only what Bumble's codecs and TCP transports import, so `tools/ble_bumble_check.rb` reaches a USB HCI dongle
-  through `bumble-hci-bridge tcp-server:_:PORT usb:VID:PID` run from an environment outside the tree. Pinning
-  what Bumble's USB transport imports (libusb1 3.4.0, LGPL-2.1-or-later by its metadata, allowed as a test tool
-  that is never shipped; libusb-package 1.0.26.4, Apache-2.0 by its metadata, which bundles libusb) would let the
-  check open the dongle itself.
+* [Low] Bluetooth tests, the Bumble environment on a Linux host (`tools/lib/erx/bumble.rb`): libusb-package's
+  pinned wheel (`bumble-libusb-package` in `deps.lock`) is the one for macOS on Apple Silicon, so pip refuses
+  it on another host. A Linux host needs its own pin, which `deps.lock`'s `file` sources, with no `host`
+  field as `zip` sources have, cannot yet name per host. The dongle itself has not been opened by the
+  environment: only the transport's import and the load of the bundled libusb are tested
+  (`test/host/bumble_environment_test.rb`).
 * [Medium] bluetooth, the hci core's explored walk (`test/erlang/erx_bt_hci_tests.erl`, `visit/3` and `inputs/1`): an
   `expired` input that does not stop the core is left unexplored once the probe has fallen due or while the core is
   ready with a link, and no connection is offered after the probe falls due, so the probe in flight beside a live

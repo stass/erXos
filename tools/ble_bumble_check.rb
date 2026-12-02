@@ -17,12 +17,11 @@
 #
 #   ruby tools/ble_bumble_check.rb --name erxos --hci tcp-client:127.0.0.1:9001 --logs DIR
 #
-# The tree's Bumble environment carries Bumble's TCP transports only, so a USB
-# controller such as an nRF52840 Dongle running Zephyr's hci_usb is reached
-# through Bumble's HCI bridge, run from an environment that has Bumble's USB
-# transport:
+# The tree's Bumble environment carries Bumble's USB transport (libusb1 and the
+# libusb of libusb-package), so a USB controller such as an nRF52840 Dongle
+# running Zephyr's hci_usb is named directly:
 #
-#   bumble-hci-bridge tcp-server:_:9001 usb:2FE3:000B
+#   ruby tools/ble_bumble_check.rb --name erxos --hci usb:2FE3:000B --logs DIR
 #
 # --serves names the services the board serves, the names its manifest's ble rows
 # give (the build's -erx_bt services; docs/design-bluetooth.md, "The Bluetooth
