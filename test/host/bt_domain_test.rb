@@ -223,6 +223,32 @@ class BtDomainTest < Minitest::Test
     assert_includes echo[echo.index("domain bt\n")..][/\Adomain bt\n(?:  [^\n]*\n)+/], "  restarts 0\n"
   end
 
+  # The Pi 4's pairing card (docs/design-bluetooth.md, "On the board") is the board's
+  # development card with bleuart's grant of ble naming bondcheck beside nus, and nothing
+  # else changed; the board's own manifest, the card's, names bondcheck in no ble grant
+  # and no apps row, so the card serves only nus.
+  def test_the_pairing_card_names_the_bond_check_in_bleuart_s_grant_alone
+    board = Erx::Platform.load(root: ROOT, name: Erx::BtDomain::BLEUART_PLATFORM).manifest_source(ROOT)
+    read = Erx::Manifest::Frontend.read(board)
+    ble = read.records.fetch('facet').select { |facet| facet.reference('service') == '@service.ble' }
+    assert_equal %w[bleuart_ble], ble.map(&:name)
+    assert_equal %w[nus], ble_services(board, 'bleuart_ble')
+    assert_equal [], read.records.fetch('apps', []).flat_map { |apps| apps.properties.fetch('gatt', []).map(&:value) }
+    card = Erx::BtDomain.pairing_card_manifest(board)
+    before, after = [board, card].map do |text|
+      records = Erx::Manifest::Frontend.read(text)
+      [records.machine, *records.records.values.flatten].to_h { |record| [record.header, record.to_h.except(:line)] }
+    end
+    assert_equal ['facet bleuart_ble'], before.keys.reject { |header| before[header] == after[header] }
+    assert_equal %w[nus bondcheck], ble_services(card, 'bleuart_ble')
+  end
+
+  # The services the ble facet named name of the manifest text source grants, in order.
+  def ble_services(source, name)
+    facet = Erx::Manifest::Frontend.read(source).records.fetch('facet').find { |record| record.name == name }
+    facet.parameters.select { |key, _value| key.value == 'services' }.map { |_key, value| value.value }
+  end
+
   # The restart passes only when the domain's next incarnation answers its bring-up's
   # facts; no successor, no domain or a timeout is refused with what came.
   def test_the_restart_case_wants_the_successor_s_facts

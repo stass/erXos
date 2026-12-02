@@ -213,6 +213,26 @@ class DomPlannerTest < Minitest::Test
     assert_equal ManifestContextFixture.rows(source, 'domain'), admitted.report.fetch('child_plan_instances')
   end
 
+  # The Pi 4's pairing card (BtDomain.pairing_card_manifest), on the board's own record:
+  # the check admits it, the library plans the board's domains, and its Bluetooth domain
+  # serves bondcheck beside nus, where the board's development card, packed from the
+  # board's own manifest, serves nus alone.
+  def test_the_pi_s_pairing_card_serves_the_bond_check_and_its_card_does_not
+    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
+    board = pi.manifest_source(ROOT)
+    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: pi.record))
+    served = lambda do |source|
+      admitted = Erx::Manifest.admit(source: source, codec: @codec, context: context, planner: @planner)
+      assert_equal ManifestContextFixture.rows(source, 'domain'), admitted.report.fetch('child_plan_instances')
+      view = @codec.open('manifest', admitted.bytes)
+      args = view.count('domains').times.map { |index| view.fetch('domains', index) }
+                 .to_h { |row| [view.string(row.fetch('name')), view.string(row.fetch('args'))] }.fetch('bt')
+      args[/\0-erx_bt\0services\0([^\0]*)\0--\0/, 1]
+    end
+    assert_equal "['nus']", served.call(board)
+    assert_equal "['bondcheck','nus']", served.call(Erx::BtDomain.pairing_card_manifest(board))
+  end
+
   # The network domain cell's manifest (NetworkDomain.manifest), the development manifest
   # with the network row's restarts at 0, on the medium machine: the library plans it.
   def test_the_library_plans_the_network_domain_cells_domains

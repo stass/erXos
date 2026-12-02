@@ -133,6 +133,23 @@ class ManifestEditTest < Minitest::Test
     assert_equal "the manifest's facet display_root sets no parameter front", error.message
   end
 
+  # A facet's parameter is added after the ones it sets and nothing else changes: the Pi
+  # 4's bleuart grant naming bondcheck beside nus, as its pairing card has it. The same
+  # parameter again is refused, so a second edit of the row is not silently a no-op.
+  def test_with_parameter_adds_only_that_parameter
+    source = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
+    added = Edit.with_parameter(source, record: 'facet bleuart_ble', key: 'services', value: 'bondcheck')
+    before, after = [source, added].map { |text| records(text) }
+    grant = %w[facet bleuart_ble]
+    assert_equal before.except(grant), after.except(grant)
+    properties, parameters = before.fetch(grant)
+    assert_equal [properties, [*parameters, [['services', false], ['bondcheck', true]]]], after.fetch(grant)
+    error = assert_raises(Erx::Error) do
+      Edit.with_parameter(added, record: 'facet bleuart_ble', key: 'services', value: 'bondcheck')
+    end
+    assert_equal "the manifest's facet bleuart_ble sets parameter services \"bondcheck\" already", error.message
+  end
+
   # The session templates go with the facets granted to them and the start rows that
   # start them, and nothing else does: on raspi4b, whose manifest starts ntpd's and
   # bleuart's sessions, a start row left behind names a principal with no template.

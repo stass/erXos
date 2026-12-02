@@ -448,6 +448,19 @@ module Erx
       Manifest::Edit.grow(grown, { ['limits storage', 'connections'] => STORAGE_CONNECTIONS + SUCCESSOR_STORAGE_CONNECTIONS })
     end
 
+    # The Raspberry Pi 4's pairing card's manifest (docs/design-bluetooth.md, "On the
+    # board"), from the board's development manifest's text, board, the card's: bleuart's
+    # grant of ble (BLEUART_BLE) names PAIR_GATT, the bond check, beside nus, so the
+    # Bluetooth domain serves it with no handler and no other domain, which the board has
+    # no room for, and nothing else changes. `tools/erx pack --bondcheck` packs it; the
+    # card the board ships and the website offers serves nus alone.
+    BLEUART_BLE = 'facet bleuart_ble'
+    def self.pairing_card_manifest(board)
+      PAIR_GATT.reduce(board) do |text, service|
+        Manifest::Edit.with_parameter(text, record: BLEUART_BLE, key: 'services', value: service)
+      end
+    end
+
     # The line typed at the system's Erlang shell to restart the Bluetooth domain, one
     # expression per element: the waits (PcieDomain::WAIT), BtFacts and BtReady as line has
     # them, then BtNext(Id, K), which polls every 100 ms at most K times until the domain's

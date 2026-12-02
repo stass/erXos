@@ -10,7 +10,7 @@ module Erx
     # How a harness changes a manifest: a number of a named record read, grown or set, the
     # record a reference names read (referenced), a reference pointed elsewhere, a named record copied under another
     # name (copy), named records taken out (without), a facet's parameter
-    # taken out (without_parameter), the session templates taken out (without_sessions), the apps row taken out with the room it took
+    # taken out (without_parameter) or added (with_parameter), the session templates taken out (without_sessions), the apps row taken out with the room it took
     # (without_apps), or a configured domain taken out with the records only it uses
     # (without_domain). Each reads the text with the manifest's own
     # reader (Frontend.read), changes the records it read, and writes them with its one
@@ -100,6 +100,20 @@ module Erx
         raise Error, "the manifest's #{record} sets no parameter #{key}" if kept.size == found.parameters.size
 
         Frontend.render(replaced(source, found, Record.new(**found.to_h, parameters: kept.freeze).freeze))
+      end
+
+      # text with the facet named record setting parameter key to the quoted value too,
+      # after the parameters it sets, as a ble grant names one more service; one it sets
+      # already is refused, so a second edit of the same row is not silently a no-op.
+      def with_parameter(text, record:, key:, value:)
+        source = Frontend.read(text)
+        found = named(source, record)
+        raise Error, "the manifest's #{record} sets parameter #{key} #{value.inspect} already" if
+          found.parameters.any? { |tokens| tokens.map(&:value) == [key, value] }
+
+        tokens = [ABI::Token.new(value: key.dup.freeze, quoted: false).freeze,
+                  ABI::Token.new(value: value.dup.freeze, quoted: true).freeze].freeze
+        Frontend.render(replaced(source, found, Record.new(**found.to_h, parameters: [*found.parameters, tokens].freeze).freeze))
       end
 
       # text with no session template: every session record, every facet granted to one,
