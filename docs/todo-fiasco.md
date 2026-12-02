@@ -196,15 +196,28 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the app template's object limit passes the page index's 4,096 labels beside the configured domains'. Its run-time
   half is the domain service's admission of a session from the unreserved part, with a test: apps started to
   `max` and a configured domain then ended restarts; admission that does not reserve the configured shares fails it.
-* [High] 0.2, storage, an app's `data` grant (`erlang/apps/erx_storage/src/erx_storage_data.erl`'s `rules/3`):
-  the data tree has no rule for `tree apps`, so no grant is rooted at `apps/NAME/SIGNER/`
-  ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)), and `check_apps` keeps refusing a files
-  service on the `apps` row (docs/todo-apps.md). The design does not yet say how the signer reaches the storage
-  domain: the mint request `{erx_facet_mint, Tag, Service, Grantee, Principal, Limits}`
-  ([design-system.md](design-system.md#facets-a-configured-domain-serves)) names the principal's user name
-  alone, while design-storage.md's interface says the root is "the app's name and its signer as the mint names
-  them" and PK4 takes "both parts from the principal's record". Settle that in design-system.md first, then the
-  rule with PK4's host test of one name under two signers, two roots, seeded with a root of the name alone.
+* [High] 0.2, storage, the data service's grants (`erlang/apps/erx_storage/src/erx_storage_data.erl`'s rules,
+  `erlang/apps/erx_f2fs/src/erx_f2fs.erl`'s `subtree/3` and `root/1`): root an app's `data` grant at `apps/NAME/SIGNER/`, with `root/1`
+  walking the grant's root names, so no walk leaves it (`erx_f2fs_request:name/1` refuses `.` and `..` in every
+  walk, `root/1`'s included), and give `tree apps` its root, which lifts `tools/lib/erx/manifest.rb`'s `check_apps`
+  refusal of a files service in the `apps` row; with design-packaging.md's two-apps test, seeded by a grant minted
+  at the volume's root. Blocked on a design question: how the signer reaches the storage service's rule. The
+  design takes NAME and SIGNER from the principal's record "as the mint names them"
+  ([design-packaging.md](design-packaging.md#where-an-apps-files-lie), PK4;
+  [design-storage.md](design-storage.md#interfaces)), but the mint request
+  ([design-system.md](design-system.md), "the introduction's result") carries only `Principal`, the user name,
+  and the record holds the signer as a manifest `signer` row's name, `development` or `image`
+  (`erx_pkg_header:signer()`), not the key whose SHA-256 names the directory. Options: (A) the domain service
+  adds the directory's SIGNER, derived from the manifest's keys, to the limits of a row carrying `tree apps`, as
+  it adds `session`, and the mint passes it in the grantee; (B) a seventh field of every mint request, which
+  every mint's parser takes and only this one uses; (C) an app's user name that carries the signer, which
+  changes its session names and scopes. (A) is recommended. The release case is the first release build's, not
+  0.2's: a development manifest grants root's template the whole volume
+  ([design-packaging.md](design-packaging.md#the-builds-check), property 19's tenth clause;
+  [design-files.md](design-files.md#building-binding-and-mounting), "A user's home"). The first release build
+  checks that a session of a second user opening a file of the first user's home gets `enoent`, seeded by a
+  grant minted at the volume's root, and that closes the residuals of root's whole-volume grant: the log's store
+  ([todo-inspection.md](todo-inspection.md)) and the installed packages ([todo-apps.md](todo-apps.md)).
 * [High] first release build (M11), storage, the vault's partition: a test that reads the vault's files raw from the partition and finds
   no key in the clear, with a file written unsealed as the seeded failure
   ([design-system.md](design-system.md#the-vault)).
