@@ -129,7 +129,7 @@ class PcieDomainTest < Minitest::Test
     pcie = PCIE.new(qmp_socket: @socket, functions: { 2 => 'qemu-xhci' }, usb: ['usb-kbd'])
     argv = plan(pcie: pcie, display: Erx::QemuPlan::Display.new(qmp_socket: @socket))
     assert_equal 1, argv.count('-qmp')
-    assert_includes argv.each_cons(2).to_a, ['-device', 'qemu-xhci,addr=2,id=pcie2']
+    assert_includes argv.each_cons(2).to_a, ['-device', 'qemu-xhci,addr=02.0,id=pcie2']
     assert(argv.any? { |word| word.start_with?('virtio-gpu-device,') })
   end
 
