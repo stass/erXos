@@ -54,6 +54,9 @@ class ErxMediaVolumeTest < Minitest::Test
   # The 2,000-name listing runs in its generator's one fun.
   LISTING_CASE = 'a_directory_of_2000_long_names_is_listed_a_page_at_a_time_test_/0-fun-6-'
   FAULTS = [
+    Fault.new(name: "a rewound listing that keeps its handle's end", path: TREE,
+              from: "                {0, _} -> unknown;\n", to: '',
+              caught_by: 'a_rewound_listing_sees_a_name_made_after_its_end_was_found_test'),
     Fault.new(name: "a listing's page cap removed", path: VOLUME,
               from: 'min(Max, ?ERX_MEDIA_LIST_ENTRIES)', to: 'Max',
               caught_by: LISTING_CASE),

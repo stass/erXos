@@ -272,14 +272,14 @@ walk(Ctx, Dir, Name, Kind) ->
     end.
 
 list(Ctx, Dir) ->
-    case timed(Ctx, list, fun() -> listed(pid(Ctx), Dir) end) of
+    case timed(Ctx, list, fun() -> paged_listing(pid(Ctx), Dir) end) of
         {{ok, Entries}, Next} -> {Entries, Next};
         {Other, Next} -> failed(Next, {list, Other})
     end.
 
 %% Directory Dir's entries, each name, kind and path, read a page at a time from
 %% offset 0 as the media tree reads them.
-listed(Pid, Dir) ->
+paged_listing(Pid, Dir) ->
     case erx_media_volume:list(Pid, Dir) of
         {ok, paged} -> pages(Pid, Dir, 0, unknown, []);
         Other -> Other

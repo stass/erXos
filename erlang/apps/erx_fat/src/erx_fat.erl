@@ -322,22 +322,15 @@ walk(#fat_node{kind = file}, _Name, _Fat) ->
     {error, not_dir}.
 
 -doc """
-Directory Dir's entries, each name with its node, in the order the volume holds them:
-its pages (page/5) from offset 0 to its end, for a caller that holds a whole listing,
-as a check or a test does; the volume serves pages.
+Directory Dir's entries, each name with its node, in the order the volume holds them,
+read in one pass to its end marker: the whole listing a check, a tool or a test holds,
+and the reference the fuzz target holds pages to; the volume serves pages (page/5).
 """.
 -spec list(fat_node(), fat()) -> {ok, [{binary(), fat_node()}]} | {error, not_dir | finding()}.
 list(#fat_node{kind = dir} = Dir, Fat) ->
-    guarded(fun() -> pages(Dir, Fat, 0, dir_end_of(Dir, Fat)) end);
+    guarded(fun() -> entries(Dir, Fat) end);
 list(#fat_node{kind = file}, _Fat) ->
     {error, not_dir}.
-
-pages(Dir, Fat, From, End) ->
-    case page_of(Dir, Fat, From, ?ERX_MEDIA_LIST_ENTRIES, End) of
-        [] -> [];
-        Page -> {_Name, _Node, Next} = lists:last(Page),
-                [{Name, Node} || {Name, Node, _} <- Page] ++ pages(Dir, Fat, Next, End)
-    end.
 
 -doc """
 Directory Dir's end, which bounds its listing's offsets: the least of its end marker's
@@ -413,7 +406,7 @@ page_entries(_Bytes, _Left, _From, Max, _End, #{acc := {Max, _}} = Cursor) ->
     {stopped, Cursor};
 page_entries(_Bytes, _Left, _From, _Max, End, #{index := End} = Cursor) ->
     {stopped, Cursor};
-page_entries(_Bytes, 0, _From, _Max, _End, Cursor) ->
+page_entries(_Bytes, Left, _From, _Max, _End, Cursor) when Left =< 0 ->
     Cursor;
 page_entries(<<Bytes:?ENTRY/binary, Rest/binary>>, Left, From, Max, End, Cursor = #{index := Index}) ->
     case erx_fat_entry:decode(Bytes) of
@@ -1105,6 +1098,13 @@ entries_of(<<Bytes:?ENTRY/binary, Rest/binary>>, Left, Fun, Acc) ->
         end_of_directory -> {ended, Acc};
         Entry -> entries_of(Rest, Left - 1, Fun, Fun(Entry, Acc))
     end.
+
+%% A directory's entries, each name with its node, in order.
+entries(Dir, Fat) ->
+    Got = fold_dir(Dir, Fat, fun(_Index, {short, _, {Name, Node, _}}, Acc) -> [{Name, Node} | Acc];
+                                (_Index, _Event, Acc) -> Acc
+                             end, []),
+    lists:reverse(Got).
 
 %% Fun folded over a directory's entries through one cursor (cursor/4), to its end
 %% marker.

@@ -357,6 +357,25 @@ removal_cut(Base, Cut) ->
     end,
     finish(Again).
 
+%% Directory Dir's entries on the FAT volume Pid, each name, kind and path, read a page
+%% at a time from offset 0 as the media tree reads them, or the volume's refusal.
+entries(Pid, Dir) ->
+    case erx_media_volume:list(Pid, Dir) of
+        {ok, paged} -> pages(Pid, Dir, 0, unknown, []);
+        Refused -> Refused
+    end.
+
+pages(Pid, Dir, From, End, Got) ->
+    case erx_media_volume:page(Pid, Dir, From, 64, End) of
+        {ok, [], _End} ->
+            {ok, lists:append(lists:reverse(Got))};
+        {ok, Page, Found} ->
+            {_Name, _Kind, _Path, Next} = lists:last(Page),
+            pages(Pid, Dir, Next, Found, [[{Name, Kind, Path} || {Name, Kind, Path, _} <- Page] | Got]);
+        {error, _} = Refused ->
+            Refused
+    end.
+
 %% The directories of the volume Pid that do not read, from the root down, each with
 %% its refusal: [] for a tree that reads whole.
 unreadable(Pid) ->
@@ -364,7 +383,7 @@ unreadable(Pid) ->
     unreadable(Pid, Root, <<>>).
 
 unreadable(Pid, Dir, Name) ->
-    case erx_media_volume:list(Pid, Dir) of
+    case entries(Pid, Dir) of
         {ok, Entries} ->
             lists:append([case erx_media_volume:walk(Pid, Dir, Sub) of
                               {ok, dir, Path} -> unreadable(Pid, Path, <<Name/binary, "/", Sub/binary>>);
@@ -705,7 +724,7 @@ a_refused_change_leaves_a_clean_volume_clean_test() ->
     {ok, dir, Root} = erx_media_volume:root(Pid),
     ?assertEqual({error, enoent}, erx_media_volume:mkdir(Pid, Root + 1, <<"d">>)),
     ?assertEqual({error, enoent}, erx_media_volume:remove(Pid, Root + 1, <<"d">>)),
-    {ok, [{Name, _, _} | _]} = erx_media_volume:list(Pid, Root),
+    {ok, [{Name, _, _} | _]} = entries(Pid, Root),
     ?assertEqual({error, enoent}, erx_media_volume:rename(Pid, Root, Name, Root + 1, <<"e">>)),
     ?assertEqual({error, eexist}, erx_media_volume:mkdir(Pid, Root, Name)),
     ?assertMatch(#{dirty := false}, sys:get_state(Pid)),

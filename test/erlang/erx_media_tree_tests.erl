@@ -294,6 +294,28 @@ a_directory_of_2000_long_names_is_listed_a_page_at_a_time_test_() ->
              end
      end}.
 
+%% An open directory's handle keeps the end its first readdir found: a name made after
+%% it lies past that end, so a readdir from the old end lists nothing, and a readdir at
+%% offset 0, a rewinddir, finds the end afresh and lists the new name, as POSIX has
+%% rewinddir see the directory as it is then (docs/design-storage.md, "Listing").
+a_rewound_listing_sees_a_name_made_after_its_end_was_found_test() ->
+    #{grant := Grant} = Tree = start_proxy(ram(image("fat16.img"), infinity)),
+    try
+        {ok, _} = call(Grant, {walk, 1, 2, [<<"disk0">>, <<"s1">>]}),
+        {ok, []} = call(Grant, {walk, 2, 3, []}),
+        {ok, _, _} = call(Grant, {lopen, 3, ?ERX_P9_O_DIRECTORY}),
+        Before = lists:append(pages(Grant, 3, 0)),
+        {_Qid, End, _Type, _Name} = lists:last(Before),
+        {ok, []} = call(Grant, {walk, 2, 4, []}),
+        {ok, _, _} = call(Grant, {lcreate, 4, <<"made later">>, ?ERX_P9_O_WRONLY, 8#644, 0}),
+        ok = call(Grant, {clunk, 4}),
+        ?assertEqual({ok, []}, call(Grant, {readdir, 3, End, 65536})),
+        Rewound = [Name || {_, _, _, Name} <- lists:append(pages(Grant, 3, 0))],
+        ?assertEqual([Name || {_, _, _, Name} <- Before] ++ [<<"made later">>], Rewound)
+    after
+        stop(Tree)
+    end.
+
 %% No node the tree presents is a link: every attribute is a directory's or a regular
 %% file's, every listed entry a directory or a regular file, and no qid a symlink's.
 no_node_is_a_link_test() ->

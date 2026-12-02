@@ -359,25 +359,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   RAM proxy fails every write after the cut, so a write after a failed one is never seen; check each
   cut medium with `erx_fat:check` or fsimg's verify (lost clusters allowed) and add a proxy that
   fails one write and takes the next, with a seeded fault on `terminate`'s failed clause.
-* [High] storage, a FAT directory of 2,000 names kills its volume (`erx_media_volume:listed/3`,
-  `erx_fat:list/2`, `erx_media_tree.erl:167`, `erx_fs_node:readdir/3`): a listing holds every
-  entry twice in the volume and once more in the tree's directory handle, so at
-  `media_volume_bytes` 2 MiB the volume was killed listing a directory of 2,000 files with
-  33-character names, and at 4 MiB the listing passed (1.16 MiB held, sampled) but the first walk
-  into that directory, right after, killed it, likely counted against the heap the listing grew
-  (not bisected). 1,000 names list and walk at 723 KiB sampled; the 64 MiB write peaks at 715 to
-  762 KiB. Reproduction: the record `~/erxos-history/media-memory-2026-11-28/` (commit
-  `f2846ad`, `media_mem.rb`, runs 3 to 5 over erXos `010de05c3`) creates 1..2000 files of
-  33-character names in one directory of the `usb` suite's FAT volume, then `file:list_dir`s it
-  and reads each file. [design-storage.md](design-storage.md#removable-media-fat) ("Listing")
-  reads a listing a page of at most `media_list_entries` names at a time, from a slot offset,
-  keeping nothing between pages but the directory's end, found afresh at each page at offset 0, and the volume's memory
-  test lists and walks directories of 2,000 and 65,536 names at the bound; building it adds
-  `media_list_entries` to `abi/formats/probe.txt` and holds a removed directory's chain until
-  its last fid is clunked.
+* [Low] storage, a FAT listing's pages fall short of [design-storage.md](design-storage.md#removable-media-fat)
+  ("Listing") in three ways (`erx_fat:page/5`, `erx_media_volume`, `erx_media_tree:readdir/4`). A page reads its
+  directory a sector at a time through the volume's reads, as a walk and a change do, where the design reads a run
+  of the directory's sectors in a row at a time. A directory removed while a fid has it open leaves the volume's
+  table and its chain is released at once, so a `readdir` on that fid answers `enoent` instead of the empty
+  directory the design keeps by holding the chain until the last fid is clunked; nothing stale is read. And the
+  volume's memory tests list and walk a directory of 2,000 names of 255 characters at the bound
+  (`erx_media_tree_tests`) but not one of 65,536 names, which the design names beside it.
 * [High] storage, a FAT volume that ended never comes back and its mount point answers `enoent`
   (`erx_media_drive`, which does not monitor the volumes; `erx_media_medium`, the volume's
-  temporary child spec; `erx_media_tree:walk/3`): after the kill above, every call on
+  temporary child spec; `erx_media_tree:walk/3`): after a volume killed past its memory bound (record `~/erxos-history/media-memory-2026-11-28/`, a directory of 2,000 names listed whole), every call on
   `/media/disk0/s1` answered `enoent` for the 2 to 4 minutes the runs lasted and no mount
   happened, while its sibling volumes went on over the window the ended volume may still have a
   write on its way to. [design-drives.md](design-drives.md#time-and-memory) ("A writer's end
