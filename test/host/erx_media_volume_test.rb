@@ -36,6 +36,7 @@ class ErxMediaVolumeTest < Minitest::Test
   TREE = 'erlang/apps/erx_media/src/erx_media_tree.erl'
   FAT = 'erlang/apps/erx_fat/src/erx_fat.erl'
   FAT_DIR = 'erlang/apps/erx_fat/src/erx_fat_dir.erl'
+  ALLOC = 'erlang/apps/erx_fat/src/erx_fat_alloc.erl'
   DURABILITY = 'erlang/apps/erx_media/src/erx_media_durability.erl'
   MACHINE = 'erlang/apps/erx_domain/src/erx_machine.erl'
 
@@ -48,7 +49,26 @@ class ErxMediaVolumeTest < Minitest::Test
   # Each fault replaces one passage of a module; the case named in caught_by must fail.
   # The board's workload runs in its generator's one fun, which eunit names so.
   BOARD_CASE = 'the_boards_workload_leaves_no_lost_chain_test_/0-fun-0-'
+  # The full batch's commits run in its generator's one fun, named so too.
+  FULL_CASE = 'a_full_batch_commits_within_its_share_test_/0-fun-0-'
   FAULTS = [
+    Fault.new(name: 'a heap word costed at four words, the young block alone', path: MEDIUM,
+              from: 'heap_word => 4 * (1 + Phi) * Word', to: 'heap_word => 4 * Word',
+              caught_by: FULL_CASE),
+    Fault.new(name: "a batch's room of half the bound, not three eighths", path: VOLUME,
+              from: 'erx_fat_alloc:room(Bound * 3 / 8, Costs)', to: 'erx_fat_alloc:room(Bound / 2, Costs)',
+              caught_by: FULL_CASE),
+    Fault.new(name: "a release that takes the whole room beside the batch's items", path: ALLOC,
+              from: '    Budget = Bytes - Beside - (held(Alloc) - length(Waiting) * Chain),',
+              to: '    Budget = Bytes + 0 * (Beside + Chain + length(Waiting)),',
+              caught_by: FULL_CASE),
+    Fault.new(name: "a write past a file's end that zeroes the gap itself", path: VOLUME,
+              from: 'grown(Path, Target, Size, State) when Target > Size ->',
+              to: 'grown(Path, Target, Size, State) when Target > Size + 16#7fffffff ->',
+              caught_by: FULL_CASE),
+    Fault.new(name: 'a sector image costed at its heap words alone', path: ALLOC,
+              from: 'image => ceil(?SECTOR * Byte + Image * Word),', to: 'image => ceil(Image * Word),',
+              caught_by: FULL_CASE),
     Fault.new(name: 'max_heap_size given media_volume_bytes as words unconverted', path: MEDIUM,
               from: '?ERX_MEDIA_VOLUME_BYTES div erlang:system_info(wordsize)', to: '?ERX_MEDIA_VOLUME_BYTES',
               caught_by: 'each_volume_runs_under_its_memory_bound_and_ends_alone_test'),

@@ -621,7 +621,7 @@ a_change_the_room_cannot_hold_answers_full_test() ->
                        {error, full} -> {B, N}
                    end
            end,
-    {Full, N} = Fill(erx_fat_dir:new(Fat, Room), 1),
+    {Full, N} = Fill(erx_fat_dir:new(Fat, erx_fat_alloc:counted_room(Room)), 1),
     ?assert(N > 1, {first_create_refused, N}),
     Apply = fun(_, Plan) -> erx_fat_alloc_tests:apply_plan(Plan) end,
     Empty = committed(Fat, Apply, Full),
@@ -637,7 +637,7 @@ a_scattered_growth_stays_within_the_room_test() ->
     {ok, Base} = file:read_file(filename:join(os:getenv("ERX_FAT_IMAGES"), "fat32.img")),
     erx_fat_alloc_tests:use(scattered(Base)),
     {ok, Fat} = erx_fat:mount(erx_fat_alloc_tests:reader(), byte_size(Base) div ?SECTOR),
-    Room = erx_fat_alloc:batch_sectors(),
+    Room = erx_fat_alloc:room_bytes(erx_fat_alloc:new(erx_fat:layout(Fat))),
     {B, File} = node_of(erx_fat_dir:create(dirty(Fat), erx_fat:root(Fat), <<"scattered">>, ?TIME)),
     Bytes = binary:copy(<<"scatter!">>, 2048),
     Fill = fun Fill(Batch, Node, N) ->

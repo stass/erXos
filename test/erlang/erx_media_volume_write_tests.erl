@@ -661,7 +661,8 @@ refused_create() ->
     finish(Measured),
     Proxy = ram(Base, infinity),
     Pid = volume(Proxy, Base),
-    sys:replace_state(Pid, fun(#{fat := Fat} = S) -> S#{batch := erx_fat_dir:new(Fat, Room)} end),
+    Costs = erx_media_medium:memory_costs(),
+    sys:replace_state(Pid, fun(#{fat := Fat} = S) -> S#{batch := erx_fat_dir:new(Fat, erx_fat_alloc:room(Room, Costs))} end),
     ?assertEqual(Room, erx_fat_dir:held(waiting_release(Pid))),
     {ok, dir, Root} = erx_media_volume:root(Pid),
     #{nodes := Nodes} = Before = sys:get_state(Pid),
@@ -769,7 +770,7 @@ a_crash_report_holds_no_file_contents_test() ->
     Report = term_to_binary(Shown),
     ?assertEqual(nomatch, binary:match(Report, <<"SECRET-BYTES-">>)),
     ?assert(byte_size(Report) < 2048),
-    #{state := #{outcome := #{mount := rw}, nodes := Nodes, batch_sectors := Held}, message := Message,
+    #{state := #{outcome := #{mount := rw}, nodes := Nodes, batch_bytes := Held}, message := Message,
       reason := Reason, log := []} = Shown,
     ?assert(Nodes >= 2 andalso Held > 0),
     ?assertEqual(write, Message),
@@ -947,25 +948,36 @@ finished_ignores_forget() ->
     ?assertEqual(Before, sys:get_state(Pid)),
     finish(Pid).
 
-%% A batch held past half its room costs no more heap than its items' share of
-%% erx_fat_alloc's HELD_SECTOR_BYTES says, held_sector_words/0 words each beyond
-%% the batch the creates start from. Creates fill it, since a write's bytes leave the
-%% batch when it answers (docs/design-storage.md, "A batch's room"): a share past it would let a batch end its volume
-%% before it commits
-%% (docs/design-drives.md, "Time and memory").
-a_held_sector_costs_its_share_of_heap_test() ->
+%% A batch held past half its room costs no more than held/1 counts for it, its heap
+%% words and the bytes of its images each at what a collection counts for them
+%% (erx_media_medium:memory_costs/0), beyond the batch the creates start from.
+%% Creates fill it, since a write's bytes leave the batch when it answers
+%% (docs/design-storage.md, "A batch's room"): an item costed below what it holds
+%% would let a batch end its volume before it commits (docs/design-drives.md, "Time
+%% and memory").
+a_held_item_costs_what_the_room_counts_test() ->
     Base = image("fat16.img"),
     Pid = volume(ram(Base, infinity), Base),
     {ok, dir, Root} = erx_media_volume:root(Pid),
     {ok, dir, Dir} = erx_media_volume:mkdir(Pid, Root, <<"held">>),
     #{batch := Before} = sys:get_state(Pid),
-    Bound = erx_fat_alloc:batch_sectors(),
-    Batch = filled(Pid, Dir, 1, erx_fat_dir:held(Before), Bound div 2),
-    Held = erx_fat_dir:held(Batch),
-    ?assert(Held > Bound div 2, {held, Held}),
-    Words = erts_debug:flat_size(Batch) - erts_debug:flat_size(Before),
-    ?assert(Words =< erx_fat_alloc:held_sector_words() * (Held - erx_fat_dir:held(Before)), {words, Words, Held}),
+    Room = batch_share(),
+    Batch = filled(Pid, Dir, 1, erx_fat_dir:held(Before), Room / 2),
+    #{heap_word := Word, binary_byte := Byte} = erx_media_medium:memory_costs(),
+    Counted = (erts_debug:flat_size(Batch) - erts_debug:flat_size(Before)) * Word
+        + (binary_bytes(Batch) - binary_bytes(Before)) * Byte,
+    Held = erx_fat_dir:held(Batch) - erx_fat_dir:held(Before),
+    ?assert(Counted =< Held, {counted, Counted, Held}),
     finish(Pid).
+
+%% The bytes of the distinct binaries Term holds.
+binary_bytes(Term) -> lists:sum([byte_size(B) || B <- lists:usort(binaries(Term, []))]).
+
+binaries(B, Acc) when is_binary(B) -> [B | Acc];
+binaries(T, Acc) when is_tuple(T) -> binaries(tuple_to_list(T), Acc);
+binaries(M, Acc) when is_map(M) -> binaries(maps:to_list(M), Acc);
+binaries([H | T], Acc) -> binaries(T, binaries(H, Acc));
+binaries(_Other, Acc) -> Acc.
 
 %% The volume's batch once creates in Dir from the Nth make it hold more than Past,
 %% each create adding to the batch the last one left, which held Last.
@@ -979,6 +991,95 @@ filled(Pid, Dir, N, Last, Past) ->
         true -> Batch;
         false -> filled(Pid, Dir, N + 1, Held, Past)
     end.
+
+%% A batch filled by creates of the longest names until one answers `full`, with a
+%% long chain waiting for its release, and then a write of the file protocol's
+%% largest count 4 MiB past a file's end, which grows the file in parts: no commit's
+%% plan holds more than the batch's share of the memory bound, three eighths, at
+%% what a collection counts for what the plan holds live, from ERTS's own figures
+%% rather than the volume's (counted/1) (docs/design-drives.md, "Time and memory";
+%% docs/design-storage.md, "A batch's room").
+a_full_batch_commits_within_its_share_test_() ->
+    {timeout, 600, fun() -> full_volume() end}.
+
+full_volume() ->
+    Medium = long_file(8, 30_000),
+    Pid = volume(ram(Medium, infinity), Medium),
+    {ok, dir, Root} = erx_media_volume:root(Pid),
+    {ok, dir, Dir} = erx_media_volume:mkdir(Pid, Root, <<"held">>),
+    {ok, file, Grown} = erx_media_volume:create(Pid, Root, <<"grown">>),
+    ok = erx_media_volume:fsync(Pid),
+    {ok, file, Long} = erx_media_volume:walk(Pid, Root, <<"LONG.DAT">>),
+    Filled = plans_of(Pid, fun() ->
+                                   ok = erx_media_volume:remove(Pid, Root, <<"LONG.DAT">>),
+                                   ok = erx_media_volume:forget(Pid, Long),
+                                   #{batch := B} = sys:get_state(Pid),
+                                   created_until_commit(Pid, Dir, 1, erx_fat_dir:held(B))
+                           end),
+    Run = 65536,
+    Gapped = plans_of(Pid, fun() -> {ok, Run} = erx_media_volume:write(Pid, Grown, 4 bsl 20, pattern(Run, 7)) end),
+    {ok, Data} = read(Pid, Grown, 4 bsl 20, Run),
+    ?assertEqual(pattern(Run, 7), Data),
+    Released = [Plan || {_Batch, Plan} <- Filled, lists:keymember(release, 1, Plan)],
+    Costs = [counted(Plan) || Plan <- Filled ++ Gapped],
+    Share = batch_share(),
+    ?assert(Released =/= [] andalso length(Gapped) > 1, {plans, length(Filled), length(Released), length(Gapped)}),
+    ?assert(lists:max(Costs) =< Share, {costs, Costs, Share}),
+    finish(Pid).
+
+%% Creates of names of 255 characters in Dir from the Nth until one commits, which
+%% the batch's measure falling below what the create before it left, Last, shows.
+created_until_commit(Pid, Dir, N, Last) ->
+    Name = iolist_to_binary(io_lib:format("~255.10.xB", [N])),
+    {ok, file, Path} = erx_media_volume:create(Pid, Dir, Name),
+    ok = erx_media_volume:forget(Pid, Path),
+    #{batch := Batch} = sys:get_state(Pid),
+    Held = erx_fat_dir:held(Batch),
+    case Held < Last of
+        true -> ok;
+        false when N < 5000 -> created_until_commit(Pid, Dir, N + 1, Held);
+        false -> error({no_commit, N, Held})
+    end.
+
+%% Each batch the volume Pid commits while Act runs with its plan, traced as
+%% erx_fat_dir:commit/1 takes and returns them.
+plans_of(Pid, Act) ->
+    1 = erlang:trace_pattern({erx_fat_dir, commit, 1}, [{'_', [], [{return_trace}]}], [global]),
+    1 = erlang:trace(Pid, true, [call]),
+    Act(),
+    Ref = erlang:trace_delivered(Pid),
+    receive {trace_delivered, Pid, Ref} -> ok end,
+    _ = erlang:trace(Pid, false, [call]),
+    _ = erlang:trace_pattern({erx_fat_dir, commit, 1}, false, [global]),
+    traced_plans([]).
+
+traced_plans(Acc) ->
+    receive
+        {trace, _, call, {erx_fat_dir, commit, [Batch]}} -> traced_plans([Batch | Acc]);
+        {trace, _, return_from, {erx_fat_dir, commit, 1}, {ok, Plan, _}} -> [Batch | Rest] = Acc, traced_plans([{Batch, Plan} | Rest])
+    after 0 -> lists:reverse(Acc)
+    end.
+
+%% What a collection counts for a commit's terms live, Batch and the Plan it makes
+%% from it, from ERTS's own figures rather than the volume's: the heap words of each
+%% as traced, which copies a binary's reference once for each place that holds it,
+%% and the bytes of every distinct binary of the two; a heap word at 4 x (1 + phi)
+%% words, the young block up to four times what it holds live beside the block a
+%% collection copies into a size step above it, and a binary byte at 4/3 x phi, the
+%% binary heap's growth over three quarters of what is live; phi the ratio of two of
+%% ERTS's heap sizes.
+counted({Batch, Plan}) ->
+    Sizes = erlang:system_info(heap_sizes),
+    Phi = lists:nth(22, Sizes) / lists:nth(21, Sizes),
+    Word = 4 * (1 + Phi) * erlang:system_info(wordsize),
+    (erts_debug:flat_size(Batch) + erts_debug:flat_size(Plan)) * Word
+        + lists:sum([byte_size(B) || B <- lists:usort(binaries({Batch, Plan}, []))]) * 4 / 3 * Phi.
+
+%% The batch's share of the volume's memory bound, three eighths, from the bound its
+%% spawn options give it.
+batch_share() ->
+    {max_heap_size, #{size := Words}} = lists:keyfind(max_heap_size, 1, erx_media_medium:spawn_options()),
+    Words * erlang:system_info(wordsize) * 3 / 8.
 
 %% ---------------------------------------------------------------------------
 %% Releases without a finish

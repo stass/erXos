@@ -43,8 +43,7 @@ every write in a volume to the volume's changes below, each of which answers
 with a flush after each (docs/design-storage.md, "Durability"): before the first
 change after the mount the dirty flag's plan, and then each batch at `fsync`, 5 s
 after a change while changes wait, whenever a change answers `full` because the
-batch's room (erx_fat_dir:new/2, a quarter of `media_volume_bytes` at what a held
-sector costs it) does not hold it, after which the change runs again on the empty
+batch's room (erx_fat_dir:new/2, batch_room/0) does not hold it, after which the change runs again on the empty
 batch, and at the volume's finish, its last batches and the clean bit: at
 finish/1, or when its process ends without one. Every change reaches the batch
 through batched/2, which writes the bytes the change put in clusters
@@ -442,6 +441,13 @@ table_max() ->
     #{bound := Bound, heap_word := Word} = erx_media_medium:memory_costs(),
     floor(Bound / 4 / (?HOLD_WORDS * Word)).
 
+%% The room of the volume's batch: three eighths of its memory bound, each item it
+%% holds costed at what a collection counts for it (erx_media_medium:memory_costs/0;
+%% docs/design-drives.md, "Time and memory").
+batch_room() ->
+    #{bound := Bound} = Costs = erx_media_medium:memory_costs(),
+    erx_fat_alloc:room(Bound * 3 / 8, Costs).
+
 -doc false.
 %% A finished volume changes nothing more, whatever the cast.
 handle_cast(_Cast, #{finished := true} = State) ->
@@ -502,7 +508,7 @@ format_status(Status) -> erx_report:status(Status, #{state => fun shown/1, messa
 
 shown(#{batch := Batch, nodes := Nodes, holders := Holders} = State) ->
     (maps:with([volume, outcome, mount, dirty, next], State))#{
-        batch_sectors => case Batch of read_only -> read_only; _ -> erx_fat_dir:held(Batch) end,
+        batch_bytes => case Batch of read_only -> read_only; _ -> erx_fat_dir:held(Batch) end,
         nodes => map_size(Nodes), holders => map_size(Holders)};
 shown(_Other) ->
     unknown.
@@ -891,7 +897,7 @@ serving({erofs, Fs}, #{mount := Mount, outcome := Outcome} = State) ->
     end;
 serving(Fat, #{outcome := Outcome} = State) ->
     Batch = case Outcome of
-                #{mount := rw} -> erx_fat_dir:new(Fat, erx_fat_alloc:batch_sectors());
+                #{mount := rw} -> erx_fat_dir:new(Fat, batch_room());
                 #{} -> read_only
             end,
     named_root(State#{fat => Fat, batch => Batch}).

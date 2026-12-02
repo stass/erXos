@@ -28,7 +28,7 @@ and no chain reaches a free cluster.
 * **Release.** What a shrink cuts off, or a chain freed whole, waits as its first
   cluster alone. Each commit/1 frees the waiting chains in one round, its
   `release` step, each from its first cluster on through the batch's entries and
-  the medium, for as long as the step's FAT sectors stay within ?BATCH_SECTORS.
+  the medium, for as long as the step's FAT sectors and its chains stay within the room left.
   Each FAT sector stands alone within its step, since a medium lands a step's
   sectors in any order and any part: a round frees only clusters that nothing
   links to or whose one link the same sector's write removes, so where a chain
@@ -36,7 +36,7 @@ and no chain reaches a free cluster.
   mark, follows that cluster's old link on, and keeps the cluster as a chain of
   its own, which the next commit's round frees after the flush between them
   (release/3); it keeps one only while the chains it leaves waiting stay within
-  ?BATCH_SECTORS, and otherwise leaves that chain waiting from the cluster it
+  the room left, and otherwise leaves that chain waiting from the cluster it
   entered. A cut then leaves lost pieces of a chain, never an allocated entry
   linking to a free cluster. A chain a round does not finish waits from the
   cluster it reached, for the next commit. Releases are chosen only at commit,
@@ -81,9 +81,9 @@ throw, `{erx_fat_alloc, Finding}`, caught at each exported entry, and leaves the
 allocator as it was.
 """.
 
--export([new/1, chain/2, span/3, grow/3, shrink/3, free/2, held/1, commit/1, dirty/1, finish/1, finish/2, volume_flags/2, fsinfo/1, entry_place/2, run_entry/4,
-         writable/1, view/1, batch_sectors/0, held_sector_words/0, first_entries/2]).
--export_type([alloc/0, layout/0, plan/0, step/0, finding/0, cluster/0, fat_run/0]).
+-export([new/1, new/2, room/2, counted_room/1, room_bytes/1, image_cost/1, chain/2, span/3, grow/3, shrink/3, free/2, held/1, commit/1, commit/2, dirty/1, finish/1, finish/2, finish/3, volume_flags/2, fsinfo/1, entry_place/2, run_entry/4,
+         writable/1, view/1, first_entries/2]).
+-export_type([alloc/0, layout/0, room/0, plan/0, step/0, finding/0, cluster/0, fat_run/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -110,21 +110,17 @@ allocator as it was.
 %% The steps that write FAT entries of the overlay, in the batch's order; the
 %% caller's publication step lies between linking and cutting, and release follows.
 -define(STEPS, [preparation, linking, cutting]).
-%% What one sector a batch holds costs the volume's memory bound when a collection
-%% checks it (docs/design-drives.md, "Time and memory"): its 512-byte image, and as
-%% much again for the image a later change replaced until a collection frees it; and
-%% its share of the batch's maps, at most ?HELD_SECTOR_WORDS words of heap, which a
-%% collection counts four times (the young heap's slack, the new heap it builds and
-%% the old one at once; measured on the BEAM for the node table, erx_media_volume's
-%% TABLE_MAX): 2 x 512 + 4 x ?HELD_SECTOR_WORDS x 8 bytes, rounded up to a whole KiB.
-%% (erx_media_volume_write_tests checks the heap words a held sector costs against
-%% ?HELD_SECTOR_WORDS.)
--define(HELD_SECTOR_WORDS, 30).
--define(HELD_SECTOR_BYTES, ((2 * ?SECTOR + 4 * ?HELD_SECTOR_WORDS * 8 + 1023) div 1024 * 1024)).
-%% The room a batch holds before it commits (erx_fat_dir:new/2) and the FAT
-%% sectors one release step names at most: a quarter of the volume's memory bound,
-%% media_volume_bytes, at what each costs.
--define(BATCH_SECTORS, (?ERX_MEDIA_VOLUME_BYTES div 4 div ?HELD_SECTOR_BYTES)).
+%% The heap words each item a batch holds may cost at a commit's peak, beside an
+%% image's bytes (room/2): a FAT entry its slot in the batch's map with its step and
+%% value, and its places in the commit's working lists, crossing entries twice; a
+%% sector image its references in the plan, one for each FAT it is written to, and
+%% in the batch's maps; a chain waiting its place in the list and in the round's
+%% walk. Estimates: erx_media_volume_write_tests checks a full batch's commits, and
+%% a batch of directory images, against them, not each item alone.
+-define(ITEM_WORDS, #{entry => 20, image => 26, chain => 8}).
+%% The room an allocator has when its holder gives none (new/1): the items counted
+%% one each, at most ?COUNTED_ITEMS of them.
+-define(COUNTED_ITEMS, 256).
 
 -type cluster() :: pos_integer().
 %% A run of the FAT a walk holds: the index in the FAT of its first sector, and its bytes.
@@ -134,6 +130,9 @@ allocator as it was.
 -type step() :: dirty | dirty_mirrors | preparation | linking | publication | cutting | release | clean_mirrors | clean.
 -type plan() :: [{step(), [{erx_fat_plan:place(), binary()}]}].
 -type finding() :: does_not_read | read_failed | no_space.
+%% A batch's room: the bytes it may hold, and what each item costs of them; made
+%% only by room/2 and counted_room/1.
+-opaque room() :: #{bytes := pos_integer(), entry := pos_integer(), image := pos_integer(), chain := pos_integer()}.
 
 %% next is where the next search starts; allocated whether the mount has allocated
 %% a cluster, so next names the one after the last it allocated. batch maps each
@@ -154,7 +153,8 @@ allocator as it was.
                 next = 2 :: cluster(),
                 allocated = false :: boolean(),
                 batch = #{} :: #{cluster() => {fresh | live, non_neg_integer()}},
-                waiting = [] :: [{cluster(), non_neg_integer()}]}).
+                waiting = [] :: [{cluster(), non_neg_integer()}],
+                room :: room()}).
 
 -opaque alloc() :: #alloc{}.
 
@@ -207,23 +207,45 @@ writable(#{mirrored := false}) -> {read_only, mirror};
 writable(#{}) -> ok.
 
 -doc """
-The sectors a batch holds, by held/1's measure and erx_fat_dir's, before it
-commits, and the FAT sectors one release step names at most: a quarter of
-media_volume_bytes at what one held sector costs the volume's memory bound.
+A batch's room of Bytes, each item costing what a collection counts for it at
+Costs' rates (erx_media_medium:memory_costs/0): its heap words (?ITEM_WORDS) and,
+for a sector image, its 512 bytes (docs/design-drives.md, "Time and memory"); the
+room's whole bytes and each cost rounded up, so held/1 counts in integers.
 """.
--spec batch_sectors() -> pos_integer().
-batch_sectors() -> ?BATCH_SECTORS.
+-spec room(number(), #{heap_word := number(), binary_byte := number(), _ => _}) -> room().
+room(Bytes, #{heap_word := Word, binary_byte := Byte}) when Bytes >= 1 ->
+    #{entry := Entry, image := Image, chain := Chain} = ?ITEM_WORDS,
+    #{bytes => floor(Bytes), entry => ceil(Entry * Word), image => ceil(?SECTOR * Byte + Image * Word),
+      chain => ceil(Chain * Word)}.
 
--doc "The heap words a sector a batch holds may cost at most, beside its image (?HELD_SECTOR_BYTES).".
--spec held_sector_words() -> pos_integer().
-held_sector_words() -> ?HELD_SECTOR_WORDS.
+-doc "A room of Items items, each counted as one.".
+-spec counted_room(pos_integer()) -> room().
+counted_room(Items) when is_integer(Items), Items > 0 ->
+    #{bytes => Items, entry => 1, image => 1, chain => 1}.
 
--doc "The allocator of a volume a writable mount admitted, with no batch open.".
+-doc "The bytes of the allocator's room, held/1's measure.".
+-spec room_bytes(alloc()) -> pos_integer().
+room_bytes(#alloc{room = #{bytes := Bytes}}) -> Bytes.
+
+-doc "What one sector image costs of the allocator's room.".
+-spec image_cost(alloc()) -> pos_integer().
+image_cost(#alloc{room = #{image := Image}}) -> Image.
+
+-doc """
+The allocator of a volume a writable mount admitted, with no batch open, for a
+holder with no room of its own to give (new/2): each item counted as one, at most
+?COUNTED_ITEMS of them.
+""".
 -spec new(layout()) -> alloc().
+new(Layout) ->
+    new(Layout, counted_room(?COUNTED_ITEMS)).
+
+-doc "The allocator of a volume a writable mount admitted, with no batch open, its batches within Room.".
+-spec new(layout(), room()) -> alloc().
 new(#{read := Read, run_max := RunMax, type := Type, fat_start := FatStart, fats := Fats, fat_sectors := FatSectors,
-      clusters := Clusters, fsinfo := FsInfo}) ->
+      clusters := Clusters, fsinfo := FsInfo}, Room = #{bytes := _, entry := _, image := _, chain := _}) ->
     #alloc{read = Read, run_max = RunMax, type = Type, fat_start = FatStart, fats = Fats, fat_sectors = FatSectors,
-           clusters = Clusters, fsinfo = FsInfo}.
+           clusters = Clusters, fsinfo = FsInfo, room = Room}.
 
 %% ---------------------------------------------------------------------------
 %% Chains
@@ -459,21 +481,19 @@ after_cluster(_Alloc, Cluster) -> Cluster + 1.
 %% ---------------------------------------------------------------------------
 
 -doc """
-The batch's share of what the volume holds, in held sectors, at most: each FAT
-sector once for preparation when it holds a fresh entry, once more for linking
-when one of those links into another FAT sector, once each for linking and
-cutting when it holds a live one, which bound the images a commit builds; one for
-each entry the batch sets, which bounds what the batch keeps of them between
-commits, a growth of 64 KiB in 512-byte clusters setting 128 in one or two FAT
-sectors; and one for each waiting chain. It reads
+What the batch holds of its room (room/1), at most: each FAT sector's image once
+for preparation when it holds a fresh entry, once more for linking when one of
+those links into another FAT sector, once each for linking and cutting when it
+holds a live one, which bound the images a commit builds; each entry the batch
+sets, which a commit's working lists hold too; and each waiting chain. It reads
 nothing. It is non-zero after a commit exactly when a chain still waits, and the
 caller commits again at once.
 """.
 -spec held(alloc()) -> non_neg_integer().
-held(Alloc = #alloc{batch = Batch, waiting = Waiting}) ->
+held(Alloc = #alloc{batch = Batch, waiting = Waiting, room = #{entry := EntryCost, image := Image, chain := Chain}}) ->
     Writes = lists:usort([{Step, entry_sector(Alloc, Cluster)} || Cluster := Entry <- Batch,
                                                                  Step <- held_steps(Alloc, Cluster, Entry)]),
-    length(Writes) + map_size(Batch) + length(Waiting).
+    length(Writes) * Image + map_size(Batch) * EntryCost + length(Waiting) * Chain.
 
 held_steps(Alloc, Cluster, {fresh, Value}) ->
     case crosses(Alloc, Cluster, Value) of true -> [preparation, linking]; false -> [preparation] end;
@@ -486,9 +506,17 @@ FAT sectors it writes, steps without a write left out; and the allocator with no
 batch open, holding the chains the release did not finish.
 """.
 -spec commit(alloc()) -> {ok, plan(), alloc()} | {error, finding()}.
-commit(Alloc) ->
+commit(Alloc) -> commit(Alloc, 0).
+
+-doc """
+commit/1, its holder keeping Beside of the room beside the allocator's own items
+while the plan is made, which the release leaves to it; commit/1 is for a holder
+that keeps nothing beside them.
+""".
+-spec commit(alloc(), number()) -> {ok, plan(), alloc()} | {error, finding()}.
+commit(Alloc, Beside) ->
     guarded(fun() ->
-                    {Plan, Waiting} = batch_plan(Alloc),
+                    {Plan, Waiting} = batch_plan(Alloc, Beside),
                     {Plan, Alloc#alloc{batch = #{}, waiting = Waiting}}
             end).
 
@@ -513,7 +541,7 @@ the clean bit set in the other copies and last in the FAT the server reads, and
 `finished`.
 """.
 -spec finish(alloc()) -> {ok, plan(), alloc() | finished} | {error, finding()}.
-finish(Alloc) -> finish(Alloc, clean).
+finish(Alloc) -> finish(Alloc, clean, 0).
 
 -doc """
 finish/1, with the second entry written as Entry says: `clean`, the clean bit set
@@ -522,9 +550,13 @@ or `correct`, the entry written whole as FreeBSD's "Correct" writes it, every bi
 set, which a repair writes (docs/design-fsck-fat.md, "The repair order").
 """.
 -spec finish(alloc(), clean | correct) -> {ok, plan(), alloc() | finished} | {error, finding()}.
-finish(Alloc = #alloc{allocated = Allocated}, Entry) ->
+finish(Alloc, Entry) -> finish(Alloc, Entry, 0).
+
+-doc "finish/2, its holder keeping Beside of the room beside the allocator's own items, as for commit/2.".
+-spec finish(alloc(), clean | correct, number()) -> {ok, plan(), alloc() | finished} | {error, finding()}.
+finish(Alloc = #alloc{allocated = Allocated}, Entry, Beside) ->
     guarded(fun() ->
-                    case batch_plan(Alloc) of
+                    case batch_plan(Alloc, Beside) of
                         {Plan, [_ | _] = Waiting} ->
                             {Plan, Alloc#alloc{batch = #{}, waiting = Waiting}};
                         {Plan, []} ->
@@ -545,14 +577,17 @@ finish(Alloc = #alloc{allocated = Allocated}, Entry) ->
 
 %% The overlay's steps, each FAT sector built from the medium's with the entries of
 %% that step and of every step before it, then the release; with the chains still
-%% waiting after it.
-batch_plan(Alloc) ->
+%% waiting after it. The release takes the room the batch's items and Beside leave,
+%% its waiting chains given back, since the round counts each chain it walks or
+%% leaves waiting itself.
+batch_plan(Alloc = #alloc{room = #{bytes := Bytes, chain := Chain}, waiting = Waiting}, Beside) ->
     BySector = lists:sort(maps:to_list(by_sector(Alloc))),
     Steps = [{Step, fat_writes(Alloc, [{Index, patched(Alloc, Index, upto(Step, Entries))}
                                    || {Index, Entries} <- BySector, lists:keymember(Step, 1, Entries)])}
              || Step <- ?STEPS],
-    {Released, Waiting} = release(Alloc, maps:from_list(BySector), Alloc#alloc.waiting),
-    {[{Step, Writes} || {Step, Writes} <- Steps ++ [{release, fat_writes(Alloc, Released)}], Writes =/= []], Waiting}.
+    Budget = Bytes - Beside - (held(Alloc) - length(Waiting) * Chain),
+    {Released, Left} = release(Alloc, Budget, maps:from_list(BySector), Waiting),
+    {[{Step, Writes} || {Step, Writes} <- Steps ++ [{release, fat_writes(Alloc, Released)}], Writes =/= []], Left}.
 
 %% Entries' {Cluster, Value} of Step and of the steps before it.
 %% A cluster written in two steps takes the later step's value.
@@ -588,14 +623,15 @@ crosses(Alloc, Cluster, Value) ->
 %% One round of the release (docs/design-storage.md, "Durability"): the waiting
 %% chains freed in order, each from its first cluster on, each entry read from its
 %% sector as the overlay's steps and the round leave it, for as long as the round's
-%% FAT sectors stay within ?BATCH_SECTORS. A medium lands the round's sectors in any
+%% FAT sectors and chains stay within Room, the room the batch leaves, one sector at
+%% least so that every round frees a cluster. A medium lands the round's sectors in any
 %% order and any part, so each sector frees only clusters that nothing links to or
 %% whose one link the same sector's write removes: where a chain enters another FAT
 %% sector, the round writes the cluster it enters as an end-of-chain mark, follows
 %% that cluster's old link on, and keeps the cluster as a chain of its own, which the
 %% next round frees once this one's flush has freed the entry that linked to it. It
 %% keeps one only while the chains it leaves waiting, with a place for each it has
-%% still to walk, stay within ?BATCH_SECTORS, and otherwise leaves that chain to wait
+%% still to walk, and its sectors stay within Room, and otherwise leaves that chain to wait
 %% from the cluster it entered, unwritten, and goes on with the next.
 %%
 %% The answer is the round's sectors, sorted, and the chains still waiting, each as
@@ -605,25 +641,33 @@ crosses(Alloc, Cluster, Value) ->
 %% past its budget loops; a cluster is freed or left waiting before its link is
 %% followed, so a link back to one reads it free or finds it waiting, and either is
 %% does_not_read.
-release(Alloc, BySector, Waiting) ->
-    round(Alloc, BySector, [{Cluster, Left, free} || {Cluster, Left} <- Waiting], #{}, #{}).
+release(Alloc, Budget, BySector, Waiting) ->
+    round(Alloc, Budget, BySector, [{Cluster, Left, free} || {Cluster, Left} <- Waiting], #{}, #{}).
 
 %% Walk holds the chains the round has still to walk, the one it is walking first,
 %% each as {Cluster, Left, How}: How says how the round reached Cluster, free for a
 %% chain's first cluster and for one its chain reaches within a FAT sector, which it
 %% frees, and keep for one its chain enters from another, which it keeps. Waits maps
-%% the first cluster of each chain the round leaves waiting to its budget.
-round(_Alloc, _BySector, [], Sectors, Waits) ->
+%% the first cluster of each chain the round leaves waiting to its budget. Budget
+%% is the bytes of the room the round may take for its sectors and chains (fits/4).
+round(_Alloc, _Budget, _BySector, [], Sectors, Waits) ->
     {lists:sort(maps:to_list(Sectors)), lists:sort(maps:to_list(Waits))};
-round(_Alloc, _BySector, [{_Cluster, 0, _How} | _Rest], _Sectors, _Waits) ->
+round(_Alloc, _Budget, _BySector, [{_Cluster, 0, _How} | _Rest], _Sectors, _Waits) ->
     fail(does_not_read);
-round(Alloc, BySector, [{Cluster, Left, keep} | Rest] = Walk, Sectors, Waits)
-  when map_size(Waits) + length(Walk) >= ?BATCH_SECTORS ->
-    reached(Alloc, Cluster, Sectors, Waits),
-    round(Alloc, BySector, Rest, Sectors, Waits#{Cluster => Left});
-round(Alloc, BySector, [{Cluster, Left, How} | Rest] = Walk, Sectors, Waits) ->
+round(Alloc, Budget, BySector, [{Cluster, Left, How} | Rest] = Walk, Sectors, Waits) ->
     Index = entry_sector(Alloc, Cluster),
+    %% What taking Cluster adds to the round: its sector, when the round does not
+    %% hold it yet, and for a kept cluster the chain it leaves waiting.
+    Added = case is_map_key(Index, Sectors) of true -> 0; false -> 1 end,
+    Kept = case How of keep -> 1; free -> 0 end,
+    Fits = Added + Kept =:= 0 orelse
+        fits(Alloc, Budget, map_size(Sectors) + Added, map_size(Waits) + length(Walk) + Kept),
     case Sectors of
+        #{} when not Fits, How =:= keep ->
+            reached(Alloc, Cluster, Sectors, Waits),
+            round(Alloc, Budget, BySector, Rest, Sectors, Waits#{Cluster => Left});
+        #{} when not Fits, map_size(Sectors) > 0 ->
+            stopped(Walk, Sectors, Waits);
         #{Index := Sector} ->
             Value = reached(Alloc, Cluster, Sectors, Waits),
             {Entry, Waits1} = case How of
@@ -633,18 +677,20 @@ round(Alloc, BySector, [{Cluster, Left, How} | Rest] = Walk, Sectors, Waits) ->
             Freed = Sectors#{Index := put_entry(Alloc, Cluster, Entry, Sector)},
             case end_of_chain(Alloc, Value) of
                 true ->
-                    round(Alloc, BySector, Rest, Freed, Waits1);
+                    round(Alloc, Budget, BySector, Rest, Freed, Waits1);
                 false ->
                     Next = data_cluster(Alloc, Value),
                     NextHow = case entry_sector(Alloc, Next) of Index -> free; _ -> keep end,
-                    round(Alloc, BySector, [{Next, Left - 1, NextHow} | Rest], Freed, Waits1)
+                    round(Alloc, Budget, BySector, [{Next, Left - 1, NextHow} | Rest], Freed, Waits1)
             end;
-        #{} when map_size(Sectors) >= ?BATCH_SECTORS ->
-            stopped(Walk, Sectors, Waits);
         #{} ->
             Overlay = upto(lists:last(?STEPS), maps:get(Index, BySector, [])),
-            round(Alloc, BySector, Walk, Sectors#{Index => patched(Alloc, Index, Overlay)}, Waits)
+            round(Alloc, Budget, BySector, Walk, Sectors#{Index => patched(Alloc, Index, Overlay)}, Waits)
     end.
+
+%% Whether Images sector images and Chains chains fit Budget at Alloc's costs.
+fits(#alloc{room = #{image := Image, chain := Chain}}, Budget, Images, Chains) ->
+    Images * Image + Chains * Chain =< Budget.
 
 %% Cluster's entry as the round leaves it, when the round holds its sector, else
 %% none: does_not_read when the round reached it before, freed or left waiting.

@@ -109,13 +109,12 @@ as it was.
 %% An entry's place on the medium: its sector and its byte offset in it.
 -type slot() :: {non_neg_integer(), non_neg_integer()}.
 
-%% fat is the volume as mounted and alloc its allocator; room is what the batch may
-%% hold, in held/1's measure; images maps each directory sector the batch changes to
+%% fat is the volume as mounted and alloc its allocator, which holds the batch's room
+%% (erx_fat_alloc:room/1); images maps each directory sector the batch changes to
 %% its image at each step that changes it; sent holds the bytes the last change put
 %% in clusters, each sector's image, until the holder takes them (sent/1).
 -record(batch, {fat :: erx_fat:fat(),
                 alloc :: erx_fat_alloc:alloc(),
-                room :: pos_integer(),
                 images = #{} :: #{non_neg_integer() => #{step() => binary()}},
                 sent = #{} :: #{non_neg_integer() => binary()},
                 %% Whether the holder took bytes (sent/1) since the batch was last
@@ -144,18 +143,18 @@ as it was.
 %% The batch
 %% ---------------------------------------------------------------------------
 
--doc "An empty batch over mounted volume Fat, whose allocator it makes.".
+-doc "An empty batch over mounted volume Fat, whose allocator it makes with erx_fat_alloc:new/1's room.".
 -spec new(erx_fat:fat()) -> batch().
 new(Fat) ->
-    new(Fat, erx_fat_alloc:batch_sectors()).
+    #batch{fat = Fat, alloc = erx_fat_alloc:new(erx_fat:layout(Fat))}.
 
 -doc """
-An empty batch on Fat that holds at most Room of held/1's measure: a change that
+An empty batch on Fat that holds at most Room's bytes of held/1's measure: a change that
 would make it hold more answers `full` and leaves it as it was.
 """.
--spec new(erx_fat:fat(), pos_integer()) -> batch().
-new(Fat, Room) when is_integer(Room), Room > 0 ->
-    #batch{fat = Fat, alloc = erx_fat_alloc:new(erx_fat:layout(Fat)), room = Room}.
+-spec new(erx_fat:fat(), erx_fat_alloc:room()) -> batch().
+new(Fat, Room) ->
+    #batch{fat = Fat, alloc = erx_fat_alloc:new(erx_fat:layout(Fat), Room)}.
 
 -doc """
 The bytes the batch's changes put in clusters since the last call, `[{Sector,
@@ -200,13 +199,22 @@ held_image(#batch{images = Images, sent = Sent}, Sector) ->
 
 
 -doc """
-The batch's share of what the volume holds: each directory sector once for every
-step that writes it, with the allocator's measure (erx_fat_alloc:held/1). The bytes
-a change puts in clusters are not the batch's: its holder takes them with sent/1.
+What the batch holds of its room (erx_fat_alloc:room/1): each directory sector's
+image once for every step that writes it, with the allocator's measure
+(erx_fat_alloc:held/1). The bytes a change puts in clusters are not the batch's:
+its holder takes them with sent/1.
 """.
 -spec held(batch()) -> non_neg_integer().
-held(#batch{alloc = Alloc, images = Images}) ->
-    lists:sum([map_size(Steps) || _Sector := Steps <- Images]) + erx_fat_alloc:held(Alloc).
+held(B = #batch{alloc = Alloc}) ->
+    images_held(B) + erx_fat_alloc:held(Alloc).
+
+%% What the batch's directory images hold of its room.
+images_held(B = #batch{images = Images}) ->
+    lists:sum([map_size(Steps) || _Sector := Steps <- Images]) * image_cost(B).
+
+%% What one directory sector's image costs of the batch's room.
+image_cost(#batch{alloc = Alloc}) ->
+    erx_fat_alloc:image_cost(Alloc).
 
 
 -doc """
@@ -218,7 +226,7 @@ the allocator's release did not finish.
 -spec commit(batch()) -> {ok, erx_fat_alloc:plan(), batch()} | {error, error()}.
 commit(B = #batch{alloc = Alloc}) ->
     guarded(fun() ->
-                    {Plan, Alloc1} = ok(erx_fat_alloc:commit(Alloc)),
+                    {Plan, Alloc1} = ok(erx_fat_alloc:commit(Alloc, images_held(B))),
                     {merged(B, Plan), B#batch{alloc = Alloc1, images = #{}, sent = #{}, took = false}}
             end).
 
@@ -230,7 +238,7 @@ is set.
 -spec finish(batch()) -> {ok, erx_fat_alloc:plan(), batch() | finished} | {error, error()}.
 finish(B = #batch{alloc = Alloc}) ->
     guarded(fun() ->
-                    case ok(erx_fat_alloc:finish(Alloc)) of
+                    case ok(erx_fat_alloc:finish(Alloc, clean, images_held(B))) of
                         {Plan, finished} -> {merged(B, Plan), finished};
                         {Plan, Alloc1} -> {merged(B, Plan), B#batch{alloc = Alloc1, images = #{}, sent = #{}, took = false}}
                     end
@@ -721,7 +729,7 @@ entry_at(B, {Sector, Offset}) -> binary:part(sector(B, Sector), Offset, ?ENTRY).
 %% new image is admitted first.
 set_entry(B0 = #batch{images = Images}, Step, {Sector, Offset}, Bytes) ->
     Steps = maps:get(Sector, Images, #{}),
-    B = case is_map_key(Step, Steps) of true -> B0; false -> admitted(B0, 1) end,
+    B = case is_map_key(Step, Steps) of true -> B0; false -> admitted(B0, image_cost(B0)) end,
     {Before, [Step | After]} = lists:splitwith(fun(Other) -> Other =/= Step end, ?STEPS),
     Base = case [maps:get(Other, Steps) || Other <- [Step | lists:reverse(Before)], is_map_key(Other, Steps)] of
                [Latest | _] -> Latest;
@@ -763,12 +771,13 @@ zeroed(B = #batch{sent = Sent}, Cluster, Head) ->
 %% The room
 %% ---------------------------------------------------------------------------
 
-%% B, once Items more of held/1's measure fit its room; else the change answers
+%% B, once Cost more of held/1's measure fits its room; else the change answers
 %% `full`, leaving the batch it was given as it was. Every directory image a change
 %% adds to a batch is admitted here before it is made (docs/design-storage.md, "A
 %% batch's room").
-admitted(B = #batch{room = Room}, Items) ->
-    held(B) + Items =< Room orelse fail(full),
+admitted(B = #batch{alloc = Alloc}, Cost) ->
+    Room = erx_fat_alloc:room_bytes(Alloc),
+    held(B) + Cost =< Room orelse fail(full),
     B.
 
 %% B, whose allocator a call has just changed, once it holds no more than its room:

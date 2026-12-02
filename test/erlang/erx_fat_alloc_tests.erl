@@ -388,23 +388,25 @@ long_chain(Clusters, Last) ->
 
 %% A chain of 140,000 clusters cut to its first: the cut's sector, counted for linking
 %% and cutting, the entry it sets and one waiting chain are what the batch holds; its release's first
-%% round writes a batch's worth of FAT sectors (erx_fat_alloc:batch_sectors/0) from
+%% round writes as many FAT sectors as the room leaves beside the chains it keeps from
 %% cluster 3 on, freeing their clusters but the first of each sector after the first,
 %% which it enters from the sector before and writes as a chain of its own, an
 %% end-of-chain mark; it leaves those and the rest waiting, allocated and reached by
 %% nothing; the next batch can allocate what the first freed; and the finish frees
-%% the rest, a batch's worth at a time, before it cleans.
+%% the rest, a room's worth at a time, before it cleans.
 a_long_chain_is_released_over_several_batches_each_within_the_bound_test_() ->
     {timeout, 120,
      fun() ->
              Clusters = 140000,
              L = long_chain(Clusters, 16#0fffffff),
-             Bound = erx_fat_alloc:batch_sectors(),
+             Room = room_bytes(L),
              {ok, A} = erx_fat_alloc:shrink(erx_fat_alloc:new(L), 2, 1),
              ?assertEqual(4, erx_fat_alloc:held(A)),
              {ok, Plan, A1} = erx_fat_alloc:commit(A),
              ?assertEqual([cutting, release], [Step || {Step, _} <- Plan]),
              Released = proplists:get_value(release, Plan),
+             Bound = length(plan_writes(Released)),
+             ?assert(2 * Bound =< Room andalso 3 * Bound > Room, {sectors, Bound, Room}),
              ?assertEqual(lists:seq(2, 2 + Bound - 1), [Sector || {Sector, _} <- plan_writes(Released)]),
              apply_plan(Plan),
              ?assertEqual(Bound, erx_fat_alloc:held(A1)),
@@ -432,7 +434,7 @@ a_release_ends_on_a_medium_that_forgets_its_writes_test_() ->
      fun() ->
              L = long_chain(140000, 3),
              {ok, A} = erx_fat_alloc:shrink(erx_fat_alloc:new(L), 2, 1),
-             Passes = 140000 div (erx_fat_alloc:batch_sectors() * 128) + 2,
+             Passes = 140000 div (room_bytes(L) div 2 * 128) + 2,
              ?assertEqual({error, does_not_read}, forgetful(A, Passes)),
              {ok, Short} = erx_fat_alloc:shrink(erx_fat_alloc:new(long_chain(200, 16#0fffffff)), 2, 1),
              ?assertEqual({error, does_not_read}, forgetful(Short, 3))
@@ -447,7 +449,6 @@ a_release_ends_on_a_medium_that_forgets_its_writes_test_() ->
 a_plan_names_each_fat_sector_once_whatever_the_count_of_fats_test_() ->
     {timeout, 120,
      fun() ->
-             Bound = erx_fat_alloc:batch_sectors(),
              L = long_chain(140000, 16#0fffffff),
              Released = fun(Fats) ->
                                 {ok, A} = erx_fat_alloc:shrink(erx_fat_alloc:new(L#{fats := Fats}), 2, 1),
@@ -456,6 +457,7 @@ a_plan_names_each_fat_sector_once_whatever_the_count_of_fats_test_() ->
                         end,
              One = Released(1),
              Many = Released(255),
+             Bound = length(One),
              ?assertEqual(Bound, length(Many)),
              ?assertEqual(erts_debug:flat_size(One), erts_debug:flat_size(Many)),
              Writes = plan_writes(Many),
@@ -464,31 +466,59 @@ a_plan_names_each_fat_sector_once_whatever_the_count_of_fats_test_() ->
              ?assertEqual(plan_writes(One), [W || {S, _} = W <- Writes, S < Start + FatSectors])
      end}.
 
-%% More chains of a cluster each, in FAT sectors of their own, than a release step
-%% names FAT sectors: the first round frees a batch's worth of them
-%% (erx_fat_alloc:batch_sectors/0), and the last waits for the next.
-a_round_names_at_most_a_batch_of_fat_sectors_test() ->
-    Bound = erx_fat_alloc:batch_sectors(),
-    L = synthetic(32, 128 * (Bound + 1), 1, fun zero/1),
-    Chains = [2 + 128 * K || K <- lists:seq(0, Bound)],
+%% As many chains of a cluster each, in FAT sectors of their own, as the room holds:
+%% the first round's sectors and the chains it walks stay within the room, so it
+%% names one FAT sector, the least a round names, and leaves the rest waiting; the
+%% next round, with one chain fewer, names every sector the rest need.
+a_round_names_at_most_the_room_of_fat_sectors_test() ->
+    Bound = room_bytes(synthetic(32, 128, 1, fun zero/1)),
+    L = synthetic(32, 128 * Bound, 1, fun zero/1),
+    Chains = [2 + 128 * K || K <- lists:seq(0, Bound - 1)],
     craft(L, [{C, eoc(L)} || C <- Chains]),
     A = lists:foldl(fun(C, Ai) -> checked(erx_fat_alloc:free(Ai, C)) end, erx_fat_alloc:new(L), Chains),
     {ok, [{release, Released}], A1} = erx_fat_alloc:commit(A),
-    ?assertEqual(Bound, length(Released)),
-    ?assertEqual(1, erx_fat_alloc:held(A1)),
+    ?assertEqual(1, length(Released)),
+    ?assertEqual(Bound - 1, erx_fat_alloc:held(A1)),
     apply_plan([{release, Released}]),
-    ?assertEqual([lists:last(Chains)], allocated(L)).
+    {ok, [{release, Rest}], A2} = erx_fat_alloc:commit(A1),
+    ?assertEqual(Bound - 1, length(Rest)),
+    ?assertEqual(0, erx_fat_alloc:held(A2)),
+    apply_plan([{release, Rest}]),
+    ?assertEqual([], allocated(L)).
+
+%% The bytes of the room an allocator of L has when its holder gives none.
+room_bytes(L) -> erx_fat_alloc:room_bytes(erx_fat_alloc:new(L)).
+
+%% A room of 1,000 bytes at a byte a heap word and nothing a binary byte, so a FAT
+%% entry costs 20, a sector image 26 and a chain 8 (erx_fat_alloc:room/2): 40 chains
+%% of a cluster each, in FAT sectors of their own, hold 320 bytes, and a round adds
+%% a sector while it and the chains still to walk fit, each sector freeing one chain:
+%% the 37th makes 37 x 26 + 4 x 8 = 994 bytes, and a 38th 1,012. It leaves the three
+%% chains it did not reach waiting.
+a_round_charges_each_item_its_own_cost_test() ->
+    Count = 40,
+    L = synthetic(32, 128 * Count, 1, fun zero/1),
+    Chains = [2 + 128 * K || K <- lists:seq(0, Count - 1)],
+    craft(L, [{C, eoc(L)} || C <- Chains]),
+    Room = erx_fat_alloc:room(1000, #{heap_word => 1, binary_byte => 0}),
+    A = lists:foldl(fun(C, Ai) -> checked(erx_fat_alloc:free(Ai, C)) end, erx_fat_alloc:new(L, Room), Chains),
+    ?assertEqual(Count * 8, erx_fat_alloc:held(A)),
+    {ok, [{release, Released}], A1} = erx_fat_alloc:commit(A),
+    Sectors = 37,
+    ?assertEqual(Sectors, length(Released)),
+    ?assertEqual((Count - Sectors) * 8, erx_fat_alloc:held(A1)).
 
 %% A chain whose every link crosses into another of six FAT sectors, cut to its first
 %% cluster: its first round keeps the clusters it enters only while the chains it
-%% leaves waiting stay within a batch's bound, and the rounds after free the rest.
+%% leaves waiting stay within the room, and the rounds after free the rest.
 a_round_leaves_at_most_a_batch_of_chains_waiting_test() ->
     L = synthetic(32, 6 * 128 - 2, 1, fun zero/1),
     Chain = [2 | lists:append([[128 * S + K || S <- lists:seq(1, 5)] ++ [3 + K] || K <- lists:seq(0, 100)])],
     craft(L, links(L, Chain)),
     {ok, A} = erx_fat_alloc:shrink(erx_fat_alloc:new(L), 2, 1),
     {ok, Plan, A1} = erx_fat_alloc:commit(A),
-    ?assertEqual(erx_fat_alloc:batch_sectors(), erx_fat_alloc:held(A1)),
+    Held = erx_fat_alloc:held(A1),
+    ?assert(Held < room_bytes(L) andalso Held > room_bytes(L) div 2, {held, Held}),
     apply_plan(Plan),
     committed(A1),
     ?assertEqual([2], allocated(L)).
