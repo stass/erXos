@@ -354,6 +354,32 @@ item_value(size_t item)
 	return (value);
 }
 
+/*
+ * Carves through the two budget entries the root passed (MODE_CARVE): through the one
+ * without CARVE admission refuses the carve, ERX_ERIGHTS; through the one without SPACES
+ * the carve is made, and the new budget holds the carved kind's rights that entry holds,
+ * and DESTROY, so no SPACES. A space create through it then stops at its budget,
+ * ERX_ERIGHTS, before its parent argument, which names no space (ERX_ESTALE).
+ */
+static int64_t
+mode_carve(uint64_t argument)
+{
+	const uint64_t no_carve = argument >> SLOT_SHIFT & HANDLE_MASK;
+	const uint64_t no_spaces = argument >> CARVE_NO_SPACES_SHIFT & HANDLE_MASK;
+	uint64_t refused = ERX_CAP_NULL, carved = ERX_CAP_NULL, space = ERX_CAP_NULL;
+	int64_t missed = 0;
+
+	if (erx_budget_create(no_carve, ERX_BUDGET_WALL, 1, 1, &refused) != ERX_ERIGHTS || refused != ERX_CAP_NULL)
+		missed |= CARVE_MISSED_REFUSED;
+	if (erx_budget_create(no_spaces, ERX_BUDGET_WALL, 1, 1, &carved) != ERX_OK)
+		return (missed | CARVE_MISSED_MADE);
+	if (erx_space_create(carved, ERX_CAP_NULL, ERX_CAP_NULL, 0, 0, 1, &space) != ERX_ERIGHTS)
+		missed |= CARVE_MISSED_SPACES;
+	if (erx_object_destroy(carved) != ERX_OK)
+		missed |= CARVE_MISSED_DESTROY;
+	return (missed);
+}
+
 /* What MODE_SHRINK adds to its child's status when the child ends with another than 0. */
 #define SHRINK_CHILD_FAILED	INT64_C(100)
 
@@ -875,6 +901,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (mode_shrink(argument));
 	case MODE_RIGHTS:
 		return (mode_rights());
+	case MODE_CARVE:
+		return (mode_carve(argument));
 	case MODE_BELL:
 		return (bell_run(argument, BELL_LABEL));
 	case MODE_MAKER:

@@ -13,6 +13,7 @@
 #include "erx/cdefs.h"
 #include "erx/core/crash.h"
 #include "liberx/backend/fiasco/generated/wire.h"
+#include "liberx/backend/fiasco/object.h"
 
 /*
  * Fault gates on the service (docs/design-fiasco.md, "Fault gates"), over the core in
@@ -61,10 +62,15 @@ bool	erx_fiasco_gate_fault(uint32_t task, const erx_fault_t *fault);
 /* The gate record's end: its queue is dropped and every space naming it is left with none. */
 void	erx_fiasco_gate_free(uint32_t index);
 
-/* The bodies. task is the calling task and caller its thread's index. */
-int	erx_fiasco_gate_create_body(uint32_t task, uint64_t budget, uint64_t *gate) ERX_WARN_UNUSED_RESULT;
-int	erx_fiasco_gate_bind_body(uint32_t task, uint32_t caller, uint64_t gate, uint64_t thread) ERX_WARN_UNUSED_RESULT;
-int	erx_fiasco_gate_wait_body(uint32_t task, uint32_t caller, uint64_t *taken, uint64_t *label) ERX_WARN_UNUSED_RESULT;
-int	erx_fiasco_gate_cancel_body(uint32_t task, uint32_t caller, uint64_t *listed) ERX_WARN_UNUSED_RESULT;
+/*
+ * The effects of erx_gate_create, erx_gate_bind and erx_ipc_wait's two requests, for the
+ * caller and the arguments admission gave.
+ */
+int	erx_fiasco_gate_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget, uint64_t *gate)
+	    ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_gate_bind(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gate_t *gate,
+	    const erx_fiasco_arg_thread_t *thread) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_gate_wait(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_gate_cancel(const erx_fiasco_caller_t *caller, uint64_t *listed) ERX_WARN_UNUSED_RESULT;
 
 #endif /* ERX_FIASCO_FAULT_GATE_H */

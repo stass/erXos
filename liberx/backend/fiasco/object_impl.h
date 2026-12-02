@@ -8,6 +8,7 @@
 
 #include <stdint.h>
 
+#include "erx/cdefs.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
@@ -44,8 +45,6 @@ uint32_t	erx_fiasco_arg_memory_record(const erx_fiasco_arg_memory_t *memory);
  * the root's own space having none at all.
  */
 const uint32_t	*erx_fiasco_arg_space_record(const erx_fiasco_arg_space_t *space);
-/* The record a present gate argument names; a caller whose row admits ERX_CAP_NULL tells absence first. */
-uint32_t	erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate);
 
 /*
  * The root's own close of a value in its own table, after an effect has deleted the
@@ -53,6 +52,38 @@ uint32_t	erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate);
  * (docs/design-fiasco.md, "What a body can reach"), so it frees that entry too.
  */
 int	erx_fiasco_object_root_close(uint64_t handle) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * Every create's one path for an owner's effect (docs/design-fiasco.md, "Rights"): charges
+ * a record to the budget the caller's admitted budget argument names, takes it, fills it,
+ * and gives the caller's task an entry of the creation kind's default rights, its handle
+ * in *handle and the record's index in *record, for the owner's own use of what it made.
+ * erx_fiasco_object_carve is a carve's form: the entry holds the kind's default set
+ * intersected with parent_rights, the rights of the admitted parent argument and never
+ * another value, and DESTROY, so no right is regained by carving. A full record table, or a full handle table (ERX_ELIMIT) or one that cannot
+ * grow (ERX_ENOMEM), or the fill's own refusal leaves nothing of the object and the
+ * record at the generation it had.
+ */
+int	erx_fiasco_object_make(const erx_fiasco_caller_t *caller, erx_create_kind_t kind,
+	    const erx_fiasco_arg_budget_t *budget, erx_fiasco_object_fill_t fill, const void *request, uint64_t *handle,
+	    uint32_t *record) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_object_carve(const erx_fiasco_caller_t *caller, erx_create_kind_t kind,
+	    const erx_fiasco_arg_budget_t *budget, uint32_t parent_rights, erx_fiasco_object_fill_t fill, const void *request,
+	    uint64_t *handle, uint32_t *record) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * What an owner's effect reads of an admitted argument: the budget a budget argument
+ * names, a record's index or ERX_BACKEND_BUDGET_ROOT; the record a gate argument names;
+ * and the index of the caller's own thread a thread argument names, which is the calling
+ * thread or an own-thread value's, ERX_EINVAL when no thread is there or for a thread
+ * argument that is no object; a thread's entry, which names the first thread of a space
+ * the caller created, is ERX_ENOTSUP. The budget and gate accessors read a record, so
+ * their caller first asks erx_fiasco_arg_absent of an argument that admits ERX_CAP_NULL.
+ */
+uint64_t	erx_fiasco_arg_budget_charged(const erx_fiasco_arg_budget_t *budget);
+uint32_t	erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate);
+int	erx_fiasco_arg_thread_own(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread,
+	    uint32_t *index) ERX_WARN_UNUSED_RESULT;
 
 /* The record at index, or NULL past the table; and one past the last index, for budget.c's sweeps. */
 const erx_backend_object_t	*erx_fiasco_object_at(uint32_t index);

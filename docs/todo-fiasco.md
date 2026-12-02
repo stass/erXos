@@ -1074,8 +1074,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `CONTROL` and an affinity for `CONFIGURE` (`service.c`, `erx_fiasco_thread_handle_name`). A connection's
   peer side, a program's lane side, a pipe's ring and the time page, each passed without `WRITE`, map read-only
   and take no copy. But a create records its type's whole mask, a carve is a create (so a slice carved from a
-  `READ|MAP` slice holds its kind's whole set), and these ask the lookup for no right: the budget a create charges
-  (`budget.c`, `erx_fiasco_budget_named`, so `erx_mem_child`'s budget needs no `ALLOC`), a release listing
+  `READ|MAP` slice holds its kind's whole set), and these ask the lookup for no right: the budget a raw create
+  charges (`object.c`, `object_budget_raw`, so `erx_mem_child`'s budget needs no `ALLOC`), a release listing
   (`slice.c`, `erx_fiasco_release_entry_body`, so a slice held without `READ` still lists its entries), a
   pass (`object.c`, `erx_fiasco_cap_pass_body`, no `GIVE`), a gate's bind of a first thread's entry (`fault_gate.c`),
   and every call on a group, a gate or an interrupt

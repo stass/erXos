@@ -52,7 +52,7 @@ module Erx
     # Files of the same name as a kernel private header that are not it: the
     # Fiasco backend's own private headers (docs/design-fiasco.md, "What a body
     # can reach"), each included by its whole tree path.
-    NAMESAKES = %w[liberx/backend/fiasco/object_impl.h].freeze
+    NAMESAKES = %w[liberx/backend/fiasco/budget_impl.h liberx/backend/fiasco/object_impl.h].freeze
 
     # An include of the header at path by any path ending in its file name,
     # in any case, as a case-insensitive file system resolves it, but for a

@@ -21,6 +21,7 @@
 #include "liberx/backend/core/grow_table.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/fault_gate.h"
+#include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
@@ -196,57 +197,51 @@ erx_fiasco_gate_free(uint32_t index)
 }
 
 int
-erx_fiasco_gate_create_body(uint32_t task, uint64_t budget, uint64_t *gate)
+erx_fiasco_gate_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget, uint64_t *gate)
 {
-	return (erx_fiasco_object_create(task, ERX_K_GATE, budget, gate_fill, NULL, gate));
+	uint32_t record;
+
+	return (erx_fiasco_object_make(caller, ERX_KIND_NEW_GATE, budget, gate_fill, NULL, gate, &record));
 }
 
 /*
- * thread is ERX_CAP_NULL, which unbinds; ERX_CAP_SELF_THREAD; or a handle of one of
- * the caller's own threads. A handle the root or a creator holds of another task's
- * thread is ERX_ENOTSUP, as on Fiasco a gate's thread is always its binder's.
+ * thread is no object, ERX_CAP_NULL, which unbinds; or one of the caller's own threads.
+ * An entry the root or a creator holds of another task's thread is ERX_ENOTSUP, as on
+ * Fiasco a gate's thread is always its binder's.
  */
 int
-erx_fiasco_gate_bind_body(uint32_t task, uint32_t caller, uint64_t gate, uint64_t thread)
+erx_fiasco_gate_bind(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gate_t *gate,
+    const erx_fiasco_arg_thread_t *thread)
 {
-	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
-	uint32_t index, named, thread_index;
-	uint64_t id;
-	int status = erx_fiasco_object_find(task, gate, ERX_K_GATE, 0, &index);
+	uint32_t index;
+	uint64_t id = ERX_BACKEND_GATE_NO_THREAD;
 
-	if (status != ERX_OK)
-		return (status);
-	if (thread == ERX_CAP_NULL) {
-		id = ERX_BACKEND_GATE_NO_THREAD;
-	} else {
-		status = erx_fiasco_thread_handle_name(task, thread == ERX_CAP_SELF_THREAD ? erx_fiasco_thread_handle(caller) :
-		    thread, 0, &named, &thread_index);
+	if (!erx_fiasco_arg_absent(thread)) {
+		const int status = erx_fiasco_arg_thread_own(caller, thread, &index);
+
 		if (status != ERX_OK)
 			return (status);
-		if (named != task)
-			return (ERX_ENOTSUP);
-		if (row->threads[thread_index] == ERX_FIASCO_TASK_THREAD_ABSENT)
-			return (ERX_EINVAL);
-		id = gate_thread_id(task, thread_index);
+		id = gate_thread_id(caller->task, index);
 	}
-	gate_up(erx_backend_gate_bind(&gates, erx_backend_gate_at(&gates, index), id));
+	gate_up(erx_backend_gate_bind(&gates, erx_backend_gate_at(&gates, erx_fiasco_arg_gate_record(gate)), id));
 	return (ERX_OK);
 }
 
 /* The record's words go to the caller's public UTCB through the window, whose reply orders them. */
 int
-erx_fiasco_gate_wait_body(uint32_t task, uint32_t caller, uint64_t *taken, uint64_t *label)
+erx_fiasco_gate_wait(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
 {
-	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(task, caller);
+	const uint32_t task = caller->task;
+	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(task, caller->thread);
 	uint64_t words[sizeof(erx_fault_t) / sizeof(uint64_t)];
 	erx_fault_t record;
 	bool took;
 	int status;
 
 	_Static_assert(sizeof(words) <= sizeof(thread->utcb.mr), "a record fits the message registers");
-	if (thread == NULL || erx_fiasco_task(task)->threads[caller] == ERX_FIASCO_TASK_THREAD_ABSENT)
+	if (thread == NULL || erx_fiasco_task(task)->threads[caller->thread] == ERX_FIASCO_TASK_THREAD_ABSENT)
 		return (ERX_EINVAL);
-	status = erx_backend_gate_take(&gates, gate_thread_id(task, caller), &took, &record, label);
+	status = erx_backend_gate_take(&gates, gate_thread_id(task, caller->thread), &took, &record, label);
 	if (status != ERX_OK)
 		return (status);
 	*taken = took;
@@ -259,11 +254,11 @@ erx_fiasco_gate_wait_body(uint32_t task, uint32_t caller, uint64_t *taken, uint6
 }
 
 int
-erx_fiasco_gate_cancel_body(uint32_t task, uint32_t caller, uint64_t *listed)
+erx_fiasco_gate_cancel(const erx_fiasco_caller_t *caller, uint64_t *listed)
 {
-	if (erx_fiasco_task(task)->threads[caller] == ERX_FIASCO_TASK_THREAD_ABSENT)
+	if (erx_fiasco_task(caller->task)->threads[caller->thread] == ERX_FIASCO_TASK_THREAD_ABSENT)
 		return (ERX_EINVAL);
-	*listed = erx_backend_gate_cancel(&gates, gate_thread_id(task, caller));
+	*listed = erx_backend_gate_cancel(&gates, gate_thread_id(caller->task, caller->thread));
 	return (ERX_OK);
 }
 

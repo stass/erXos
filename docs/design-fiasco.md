@@ -623,7 +623,7 @@ fault that test must catch:
   the mask and the rights a body reads from its admitted arguments: a map asks them for `READ`,
   `WRITE` or `EXEC` as its protection gives each (`vm_rules.c`, `erx_fiasco_vm_map_rights`), and a
   carve records its kind's set intersected with its parent's. The
-  *rights shrink*, *the wall clock* and *a creator's
+  *rights shrink*, *the wall clock*, *carve* and *a creator's
   pass* cases prove it, with a budget carved through an entry that lacks `SPACES`, expecting the new
   entry without `SPACES`. Seeded faults: the pass recording the source's rights unmasked, the copy
   recording the mask without the source entry's rights, the map body not asking the admitted rights

@@ -92,12 +92,12 @@ void	erx_fiasco_object_task_close(uint32_t task);
 typedef int	(*erx_fiasco_object_fill_t)(uint32_t index, const void *request);
 
 /*
- * Every create's one path: charges the record to the budget a budget argument of
- * task's names (erx_fiasco_budget_named, whose refusal it returns), takes a record,
- * fills it, and gives task a handle to it.
- * A full record table, or a full handle table (ERX_ELIMIT) or one that cannot grow
- * (ERX_ENOMEM), or the fill's own refusal leaves nothing of the object and the record
- * at the generation it had.
+ * The raw form of erx_fiasco_object_make (object_impl.h), for the effects that still take
+ * a budget handle's value and a task's index: ERX_CAP_SELF, or ERX_CAP_NULL, which is
+ * read the same, is the budget task's own space is charged to (the root's, for the root);
+ * any other value is looked up again as a handle of task's naming a budget. The entry
+ * holds every right the type can carry. It goes once those effects take admitted
+ * arguments and the caller.
  */
 int	erx_fiasco_object_create(uint32_t task, erx_ktype_t type, uint64_t budget, erx_fiasco_object_fill_t fill,
 	    const void *request, uint64_t *handle) ERX_WARN_UNUSED_RESULT;

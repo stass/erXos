@@ -9,6 +9,8 @@
 #include <stdint.h>
 
 #include "erx/cdefs.h"
+#include "liberx/backend/fiasco/generated/wire.h"
+#include "liberx/backend/fiasco/object.h"
 
 /*
  * Budgets as records (docs/design-fiasco.md, "Budgets and groups as records"). A
@@ -32,35 +34,20 @@
 const char	*erx_fiasco_budget_init(void);
 
 /*
- * The budget a create of task's charges, from the create's budget argument:
- * ERX_CAP_SELF, or ERX_CAP_NULL, which is read the same, is the budget task's own
- * space is charged to (the root's, for the root); any other value is a handle of
- * task's naming a budget, else erx_backend_handle_find's refusal. *charged is a budget
- * record's index or ERX_BACKEND_BUDGET_ROOT.
+ * erx_budget_create's effect, for any task: a record carved from parent, admitted with
+ * CARVE, with the three values recorded. Its entry holds the carved_budget kind's rights
+ * that parent's entry holds, and DESTROY. A kind other than wall or elastic is
+ * ERX_EINVAL.
  */
-int	erx_fiasco_budget_named(uint32_t task, uint64_t handle, uint64_t *charged) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_budget_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *parent, uint64_t kind,
+	    uint64_t guarantee, uint64_t cap, uint64_t *budget) ERX_WARN_UNUSED_RESULT;
 
 /*
- * erx_budget_create's body, for any task: a record under parent, as
- * erx_fiasco_budget_named names it, with the three values recorded. A kind other than
- * wall or elastic is ERX_EINVAL.
- */
-int	erx_fiasco_budget_create_body(uint32_t task, uint64_t parent, uint64_t kind, uint64_t guarantee, uint64_t cap,
-	    uint64_t *budget) ERX_WARN_UNUSED_RESULT;
-
-/*
- * erx_budget_resize's body, for the root, the wire's `caller root`: records the two
- * values for a budget handle of the root's. Admission has refused the root's own budget,
+ * erx_budget_resize's effect, for the root, the wire's `caller root`: records the two
+ * values for a budget admitted with DESTROY. Admission has refused the root's own budget,
  * ERX_CAP_SELF, whose rights hold no DESTROY (ERX_ERIGHTS).
  */
-int	erx_fiasco_budget_resize_body(uint32_t task, uint64_t handle, uint64_t guarantee, uint64_t cap)
+int	erx_fiasco_budget_resize(const erx_fiasco_arg_budget_t *budget, uint64_t guarantee, uint64_t cap)
 	    ERX_WARN_UNUSED_RESULT;
-
-/*
- * A budget's end, before its record is freed: ends every space charged to it or to a
- * budget carved from it, then every other such object, then the carved budgets,
- * leaves first.
- */
-void	erx_fiasco_budget_end(uint32_t index);
 
 #endif /* ERX_FIASCO_BUDGET_H */

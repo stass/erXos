@@ -1472,6 +1472,42 @@ case_rights_shrink(void)
 	say_case("rights_shrink", passed);
 }
 
+/*
+ * A carve keeps only the parent entry's rights (docs/design-fiasco.md, "Rights"): the
+ * root carves a budget from its own and passes it to a task twice, once without CARVE
+ * and once without SPACES; the task's carve through the first is refused and its carve
+ * through the second holds no SPACES (MODE_CARVE in program.c).
+ */
+static void
+case_carve(void)
+{
+	const uint32_t no_carve = ERX_HR_ALLOC | ERX_HR_SPACES | ERX_HR_INSPECT;
+	const uint32_t no_spaces = ERX_HR_ALLOC | ERX_HR_CARVE | ERX_HR_INSPECT;
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	uint64_t budget = ERX_CAP_NULL, task = 0, carve_held, spaces_held;
+	int64_t status = INT64_MIN;
+	bool passed = erx_budget_create(ERX_CAP_SELF, ERX_BUDGET_WALL, 4, 4, &budget) == ERX_OK &&
+	    task_make(&task, SHARED_ADDR, SHARED_PAGES);
+
+	item_put(0, budget, no_carve, false);
+	item_put(1, budget, no_spaces, false);
+	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK && item_typed(0, ERX_K_BUDGET, no_carve) &&
+	    item_typed(1, ERX_K_BUDGET, no_spaces);
+	carve_held = item_word(0, 1);
+	spaces_held = item_word(1, 1);
+	/* The task's first entries are young, so both values fit the argument's fields. */
+	passed = passed && carve_held >> (CARVE_NO_SPACES_SHIFT - SLOT_SHIFT) == 0 &&
+	    spaces_held >> (CARVE_NO_SPACES_SHIFT - SLOT_SHIFT) == 0;
+	if (task != 0 && passed)
+		status = task_finish(task, MODE_CARVE | carve_held << SLOT_SHIFT | spaces_held << CARVE_NO_SPACES_SHIFT);
+	else if (task != 0)
+		task_drop(task);
+	say_count("carve_status", (uint64_t)status);
+	passed = passed && status == 0;
+	passed = (budget == ERX_CAP_NULL || handle_close(budget) == ERX_OK) && passed;
+	say_case("carve", passed && erx_fiasco_vm_free_pages() == before);
+}
+
 /* A task of the image entry, its records going to gate under label, started with argument. */
 static bool
 image_task_start(uint32_t entry, uint64_t budget, uint64_t gate, uint64_t label, uint64_t argument, uint64_t *space)
@@ -1599,6 +1635,7 @@ erx_fiasco_root_main(void)
 	case_time();
 	case_clock();
 	case_rights_shrink();
+	case_carve();
 	case_budget_held();
 	case_doorbells();
 	case_made();

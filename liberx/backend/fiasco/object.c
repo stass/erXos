@@ -31,7 +31,7 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
-#include "liberx/backend/fiasco/budget.h"
+#include "liberx/backend/fiasco/budget_impl.h"
 #include "liberx/backend/fiasco/fault_gate.h"
 #include "liberx/backend/fiasco/generated/wire_impl.h"
 #include "liberx/backend/fiasco/group.h"
@@ -45,7 +45,10 @@
 static int	object_entry_close(uint32_t, uint64_t, bool *, uint32_t *);
 static int	object_entry_place(uint32_t, uint32_t, uint64_t, uint32_t);
 static erx_backend_handles_t *object_handles_of(uint32_t);
+static int	object_budget_raw(uint32_t, uint64_t, uint64_t *);
 static int	object_facts(uint32_t, erx_backend_admit_facts_t *, uint64_t *);
+static int	object_make(uint32_t, erx_ktype_t, uint64_t, uint32_t, erx_fiasco_object_fill_t, const void *, uint64_t *,
+	    uint32_t *);
 static int	object_pass_item(const erx_fiasco_caller_t *, uint32_t, erx_msg_item_t *);
 static int	object_pass_type(erx_ktype_t);
 static void	object_later(uint32_t);
@@ -136,31 +139,64 @@ erx_fiasco_object_drain(void)
 }
 
 int
+erx_fiasco_object_make(const erx_fiasco_caller_t *caller, erx_create_kind_t kind, const erx_fiasco_arg_budget_t *budget,
+    erx_fiasco_object_fill_t fill, const void *request, uint64_t *handle, uint32_t *record)
+{
+	return (object_make(caller->task, erx_kind_ktype(kind), erx_fiasco_arg_budget_charged(budget),
+	    erx_kind_default_mask(kind), fill, request, handle, record));
+}
+
+int
+erx_fiasco_object_carve(const erx_fiasco_caller_t *caller, erx_create_kind_t kind, const erx_fiasco_arg_budget_t *budget,
+    uint32_t parent_rights, erx_fiasco_object_fill_t fill, const void *request, uint64_t *handle, uint32_t *record)
+{
+	return (object_make(caller->task, erx_kind_ktype(kind), erx_fiasco_arg_budget_charged(budget),
+	    erx_kind_default_mask(kind) & (parent_rights | ERX_HR_DESTROY), fill, request, handle, record));
+}
+
+int
 erx_fiasco_object_create(uint32_t task, erx_ktype_t type, uint64_t budget, erx_fiasco_object_fill_t fill, const void *request,
     uint64_t *handle)
 {
-	const uint32_t rights = erx_ktype_rights_mask(type);
 	uint64_t charged;
-	uint32_t index;
-	int status = erx_fiasco_budget_named(task, budget, &charged);
+	uint32_t record;
+	int status = object_budget_raw(task, budget, &charged);
 
 	if (status != ERX_OK)
 		return (status);
-	status = erx_backend_object_take(&object_records, type, task, charged, &index);
-	if (status != ERX_OK)
-		return (status);
-	status = fill(index, request);
-	if (status == ERX_OK) {
-		status = erx_backend_handle_add(&object_records, object_handles_of(task), index, rights, handle);
-		if (status == ERX_OK)
-			status = object_entry_place(task, index, *handle, rights);
-		if (status != ERX_OK)
-			object_release(index);
+	return (object_make(task, type, charged, erx_ktype_rights_mask(type), fill, request, handle, &record));
+}
+
+uint64_t
+erx_fiasco_arg_budget_charged(const erx_fiasco_arg_budget_t *budget)
+{
+	return (budget->admitted.named == ERX_BACKEND_NAMED_ROOT_BUDGET ? ERX_BACKEND_BUDGET_ROOT : budget->admitted.index);
+}
+
+uint32_t
+erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate)
+{
+	return (gate->admitted.index);
+}
+
+int
+erx_fiasco_arg_thread_own(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread, uint32_t *index)
+{
+	switch (thread->admitted.named) {
+	case ERX_BACKEND_NAMED_CALLING_THREAD:
+		/* The decoder bounds the caller's thread word, but only the task's row says a thread is there. */
+		*index = caller->thread;
+		return (erx_fiasco_task(caller->task)->threads[*index] != ERX_FIASCO_TASK_THREAD_ABSENT ? ERX_OK : ERX_EINVAL);
+	case ERX_BACKEND_NAMED_OWN_THREAD:
+		/* Admission found the index's thread live. */
+		*index = thread->admitted.index;
+		return (ERX_OK);
+	case ERX_BACKEND_NAMED_RECORD:
+		/* A thread's entry names the first thread of a space its holder created, never the holder's own. */
+		return (ERX_ENOTSUP);
+	default:
+		return (ERX_EINVAL);
 	}
-	/* No entry the caller saw ever named the record, so it goes back at the generation it had. */
-	if (status != ERX_OK)
-		erx_backend_object_unmake(&object_records, index);
-	return (status);
 }
 
 const erx_backend_object_t *
@@ -237,12 +273,6 @@ erx_fiasco_arg_space_record(const erx_fiasco_arg_space_t *space)
 	const erx_backend_admitted_t *const admitted = &space->admitted;
 
 	return (admitted->named == ERX_BACKEND_NAMED_RECORD && admitted->entry != 0 ? &admitted->index : NULL);
-}
-
-uint32_t
-erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate)
-{
-	return (gate->admitted.index);
 }
 
 int
@@ -514,6 +544,60 @@ object_pass_type(erx_ktype_t type)
 	default:
 		return (ERX_ENOTSUP);
 	}
+}
+
+/*
+ * Every create's one path: takes a record charged to charged (a budget record's index or
+ * ERX_BACKEND_BUDGET_ROOT), fills it, and gives task an entry of rights to it.
+ */
+static int
+object_make(uint32_t task, erx_ktype_t type, uint64_t charged, uint32_t rights, erx_fiasco_object_fill_t fill,
+    const void *request, uint64_t *handle, uint32_t *record)
+{
+	uint32_t index;
+	int status = erx_backend_object_take(&object_records, type, task, charged, &index);
+
+	if (status != ERX_OK)
+		return (status);
+	status = fill(index, request);
+	if (status == ERX_OK) {
+		status = erx_backend_handle_add(&object_records, object_handles_of(task), index, rights, handle);
+		if (status == ERX_OK)
+			status = object_entry_place(task, index, *handle, rights);
+		if (status != ERX_OK)
+			object_release(index);
+	}
+	/* No entry the caller saw ever named the record, so it goes back at the generation it had. */
+	if (status != ERX_OK)
+		erx_backend_object_unmake(&object_records, index);
+	else
+		*record = index;
+	return (status);
+}
+
+/* The budget erx_fiasco_object_create's raw budget value names, as object.h says. */
+static int
+object_budget_raw(uint32_t task, uint64_t handle, uint64_t *charged)
+{
+	uint32_t index;
+	int status;
+
+	if (handle == ERX_CAP_SELF || handle == ERX_CAP_NULL) {
+		const uint32_t space = erx_fiasco_task(task)->tree.space;
+
+		/* The root has no space record and is charged to its own budget; a live task always has one. */
+		if (task == ERX_FIASCO_TASK_ROOT)
+			*charged = ERX_BACKEND_BUDGET_ROOT;
+		else if (space != 0)
+			*charged = erx_backend_object_at(&object_records, space - 1)->budget;
+		else
+			return (ERX_EINVAL);
+		return (ERX_OK);
+	}
+	status = erx_fiasco_object_find(task, handle, ERX_K_BUDGET, 0, &index);
+	if (status == ERX_OK)
+		*charged = index;
+	return (status);
 }
 
 /*

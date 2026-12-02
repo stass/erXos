@@ -27,6 +27,7 @@
 #include "liberx/backend/core/grow_table.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/budget.h"
+#include "liberx/backend/fiasco/budget_impl.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
@@ -66,54 +67,35 @@ erx_fiasco_budget_init(void)
 	return (NULL);
 }
 
-int
-erx_fiasco_budget_named(uint32_t task, uint64_t handle, uint64_t *charged)
-{
-	uint32_t index;
-	int status;
-
-	if (handle == ERX_CAP_SELF || handle == ERX_CAP_NULL) {
-		const uint32_t space = erx_fiasco_task(task)->tree.space;
-
-		/* The root has no space record and is charged to its own budget; a live task always has one. */
-		if (task == ERX_FIASCO_TASK_ROOT)
-			*charged = ERX_BACKEND_BUDGET_ROOT;
-		else if (space != 0)
-			*charged = erx_fiasco_object_at(space - 1)->budget;
-		else
-			return (ERX_EINVAL);
-		return (ERX_OK);
-	}
-	status = erx_fiasco_object_find(task, handle, ERX_K_BUDGET, 0, &index);
-	if (status == ERX_OK)
-		*charged = index;
-	return (status);
-}
-
 /* Any task carves, as a session carves each program's budget from its own; only the root resizes. */
 int
-erx_fiasco_budget_create_body(uint32_t task, uint64_t parent, uint64_t kind, uint64_t guarantee, uint64_t cap,
-    uint64_t *budget)
+erx_fiasco_budget_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *parent, uint64_t kind,
+    uint64_t guarantee, uint64_t cap, uint64_t *budget)
 {
 	const budget_row_t row = { .kind = kind, .guarantee = guarantee, .cap = cap };
+	uint32_t record;
 
 	if (kind != ERX_BUDGET_WALL && kind != ERX_BUDGET_ELASTIC)
 		return (ERX_EINVAL);
-	/* The create's one path names parent as the budget the new record is charged to. */
-	return (erx_fiasco_object_create(task, ERX_K_BUDGET, parent, budget_fill, &row, budget));
+	/* The new record is charged to parent, the budget it is carved from. */
+	return (erx_fiasco_object_carve(caller, ERX_KIND_CARVED_BUDGET, parent, erx_fiasco_arg_rights(parent), budget_fill,
+	    &row, budget, &record));
 }
 
+/*
+ * A budget admitted with DESTROY is a record: the root's own budget, which has none,
+ * carries no DESTROY. The check below keeps a change to that kind's rights from
+ * writing a row that is not there.
+ */
 int
-erx_fiasco_budget_resize_body(uint32_t task, uint64_t handle, uint64_t guarantee, uint64_t cap)
+erx_fiasco_budget_resize(const erx_fiasco_arg_budget_t *budget, uint64_t guarantee, uint64_t cap)
 {
-	uint32_t index;
-	int status;
+	const uint64_t index = erx_fiasco_arg_budget_charged(budget);
 
-	status = erx_fiasco_object_find(task, handle, ERX_K_BUDGET, 0, &index);
-	if (status != ERX_OK)
-		return (status);
-	budget_row_of(index)->guarantee = guarantee;
-	budget_row_of(index)->cap = cap;
+	if (index == ERX_BACKEND_BUDGET_ROOT)
+		return (ERX_ERIGHTS);
+	budget_row_of((uint32_t)index)->guarantee = guarantee;
+	budget_row_of((uint32_t)index)->cap = cap;
 	return (ERX_OK);
 }
 

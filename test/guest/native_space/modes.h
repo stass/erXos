@@ -28,6 +28,7 @@
 #define MODE_CLOCK	17	/* sets the clock, maps the time page writable and copies into it, through the handle the root passed: ends with 0 */
 #define MODE_SHRINK	18	/* passes its read-only time page handle on with WRITE added, to a copy and a child: ends with 0 */
 #define MODE_RIGHTS	19	/* each call refused for each right its handle lacks, and allowed with it: ends with the refusals it missed */
+#define MODE_CARVE	20	/* carves through a budget entry without CARVE and one without SPACES: ends with the checks it missed */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
 /* MODE_CLOCK's second handle, above the first at SLOT_SHIFT. */
@@ -79,6 +80,19 @@
  */
 #define SHRINK_SLICE_SHIFT	32u
 #define SHRINK_LABEL	UINT64_C(9)
+/*
+ * MODE_CARVE's argument: a budget handle the root passed it without CARVE, at
+ * SLOT_SHIFT, and one of the same budget without SPACES, at CARVE_NO_SPACES_SHIFT. Its
+ * status is the checks it missed, one CARVE_MISSED_ bit each: the carve through the
+ * first refused (REFUSED), the carve through the second made (MADE), the budget that
+ * carve made refused as a space's budget, which needs SPACES (SPACES), and destroyed
+ * by its carver (DESTROY).
+ */
+#define CARVE_NO_SPACES_SHIFT	32u
+#define CARVE_MISSED_REFUSED	INT64_C(1)
+#define CARVE_MISSED_MADE	INT64_C(2)
+#define CARVE_MISSED_SPACES	INT64_C(4)
+#define CARVE_MISSED_DESTROY	INT64_C(8)
 
 /* The doorbells case: where MODE_BELL finds its two handles, and the labels their binds give. */
 #define BELL_SHIFT	8u
