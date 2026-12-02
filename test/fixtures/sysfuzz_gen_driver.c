@@ -37,6 +37,7 @@
 /* How many registers the gate's tag fills with a typed item taking two. */
 #define REGISTERS	63u
 #define TIMEOUTS	2u
+#define LABELS		5u
 /* What the driver fills a call with before a draw, which a register the draw wrote cannot hold. */
 #define UNWRITTEN	0xa5
 #define UNWRITTEN_WORD	UINT64_C(0xa5a5a5a5a5a5a5a5)
@@ -63,6 +64,7 @@ static const erx_sysfuzz_limits_t limits = {
 	.words_max = WORDS_MAX,
 	.items_max = ITEMS_MAX,
 	.timeouts = TIMEOUTS,
+	.labels = LABELS,
 };
 
 /* The register values a run must draw: gen.c's edges. */
@@ -77,6 +79,9 @@ static const uint64_t edges[] = {
 typedef struct {
 	bool	surface_op[ERX_SYSFUZZ_SURFACES][ERX_SYSFUZZ_OPS_MAX];
 	bool	timeout[TIMEOUTS];
+	bool	label[LABELS];	/* each known label */
+	bool	label_any;	/* a label that is any value */
+	bool	flags[ERX_SYSFUZZ_TAG_FLAGS];
 	bool	any_slot[SLOTS];
 	bool	empty_slot[EMPTY_SLOTS];
 	bool	gate_words[WORDS_MAX + 1];
@@ -127,7 +132,8 @@ within(const erx_sysfuzz_call_t *call)
 	    !range_position(surface->ranges, surface->range_count, call->slot, &position))
 		return (false);
 	return (call->op < surface->ops && call->words <= WORDS_MAX && call->items <= ITEMS_MAX &&
-	    call->timeout < TIMEOUTS);
+	    call->timeout < TIMEOUTS && (!call->label_known || call->label < LABELS) &&
+	    call->flags < ERX_SYSFUZZ_TAG_FLAGS);
 }
 
 static void
@@ -159,6 +165,11 @@ note(const erx_sysfuzz_call_t *call)
 	}
 	seen.surface_op[call->surface][call->op] = true;
 	seen.timeout[call->timeout] = true;
+	if (call->label_known)
+		seen.label[call->label] = true;
+	else
+		seen.label_any = true;
+	seen.flags[call->flags] = true;
 	for (uint32_t i = 0; i < ERX_SYSFUZZ_MRS; i++)
 		note_register(call->mr[i]);
 	switch (call->surface) {
@@ -215,6 +226,10 @@ draws(void)
 		}
 	if (!all(seen.timeout, TIMEOUTS))
 		return (fail("draws", "a timeout never drawn"));
+	if (!all(seen.label, LABELS) || !seen.label_any)
+		return (fail("draws", "a known label, or any label, never drawn"));
+	if (!all(seen.flags, ERX_SYSFUZZ_TAG_FLAGS))
+		return (fail("draws", "a value of the tag's flags never drawn"));
 	if (!all(seen.empty_slot, EMPTY_SLOTS))
 		return (fail("draws", "an empty slot never drawn"));
 	if (!all(seen.any_slot, SLOTS))
@@ -274,6 +289,10 @@ limits_mode(void)
 	changed.timeouts = 0;
 	if (erx_sysfuzz_limits_valid(&changed))
 		return (fail("limits", "limits without a timeout passed"));
+	changed = limits;
+	changed.labels = 0;
+	if (erx_sysfuzz_limits_valid(&changed))
+		return (fail("limits", "limits without a label passed"));
 	return (0);
 }
 

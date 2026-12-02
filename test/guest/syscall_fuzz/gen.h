@@ -44,6 +44,8 @@ typedef enum {
 /* The message registers every call fills, and the most operations a surface offers. */
 #define ERX_SYSFUZZ_MRS		64u
 #define ERX_SYSFUZZ_OPS_MAX	64u
+/* The values of the tag's flags field: its four bits. */
+#define ERX_SYSFUZZ_TAG_FLAGS	16u
 
 /* A run of slot indices: first, first + 1, ..., first + count - 1. */
 typedef struct {
@@ -60,21 +62,26 @@ typedef struct {
 
 /*
  * The guest's facts: each surface's slots and operations, the most untyped words and
- * typed items the tag holds, and how many timeouts the guest's table of bounded ones
- * has (at least one).
+ * typed items the tag holds, how many timeouts the guest's table of bounded ones has
+ * (at least one), and how many labels its table of labels a receiver knows has (at
+ * least one), such as the root service's call numbers.
  */
 typedef struct {
 	erx_sysfuzz_surface_limits_t	surface[ERX_SYSFUZZ_SURFACES];
 	uint32_t			words_max;
 	uint32_t			items_max;
 	uint32_t			timeouts;
+	uint32_t			labels;
 } erx_sysfuzz_limits_t;
 
 /*
  * One call. slot is 0 for a surface with no slots. words and items are what the tag
  * says, each within its maximum, so together they may pass the message registers. mr
  * holds a value for every register whatever the tag says, and the guest copies all
- * ERX_SYSFUZZ_MRS of them, or the kernel's fewer, never a count the tag gives.
+ * ERX_SYSFUZZ_MRS of them, or the kernel's fewer, never a count the tag gives. The
+ * label is, for an operation that names no protocol of its own, the tag's label: when
+ * known, an index of the guest's table of labels, else any value. flags is the tag's
+ * flags field, below ERX_SYSFUZZ_TAG_FLAGS.
  */
 typedef struct {
 	erx_sysfuzz_surface_t	surface;
@@ -83,6 +90,9 @@ typedef struct {
 	uint32_t		words;
 	uint32_t		items;
 	uint32_t		timeout;
+	bool			label_known;
+	uint64_t		label;
+	uint32_t		flags;
 	uint64_t		mr[ERX_SYSFUZZ_MRS];
 } erx_sysfuzz_call_t;
 
@@ -93,7 +103,7 @@ typedef struct {
 
 /*
  * Whether the guest's limits keep every draw within them: each surface offers 1 to
- * ERX_SYSFUZZ_OPS_MAX operations and there is a timeout. The guest checks its limits
+ * ERX_SYSFUZZ_OPS_MAX operations and there is a timeout and a label. The guest checks its limits
  * once, before its first draw; erx_sysfuzz_draw assumes them.
  */
 bool	erx_sysfuzz_limits_valid(const erx_sysfuzz_limits_t *limits);

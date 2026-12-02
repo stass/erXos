@@ -5110,6 +5110,11 @@ those three numbers: a finding is recorded as its calls in the order they ran, a
 dropping calls and running the rest in order again. It runs on QEMU under HVF and TCG at a budget the milestone
 gate sets; a crash or hang of Fiasco, a stop at one of `kdb_ke`'s three checks among them
 ([design-debugger.md](design-debugger.md#decisions), 5), is a HIGH finding and its input joins the corpus.
+On 0.2 the test domain and its neighbour are tasks under the native suites' stand-in root, each with
+its own Fiasco object space and served by the same root service code, and the campaign runs at the
+milestone gate for 30 minutes in each of three cells (HVF on 1 and 4 CPUs, TCG on 1), plus a 60-second
+HVF 1-CPU smoke run at the landing gate when its guest or `l4_buf_iter.cpp` changes; the first release
+build's budget is 24 hours under HVF and 4 under TCG.
 
 ### The backend's cases
 

@@ -91,7 +91,7 @@ erx_sysfuzz_limits_valid(const erx_sysfuzz_limits_t *limits)
 	for (erx_sysfuzz_surface_t surface = 0; surface < ERX_SYSFUZZ_SURFACES; surface++)
 		if (limits->surface[surface].ops == 0 || limits->surface[surface].ops > ERX_SYSFUZZ_OPS_MAX)
 			return (false);
-	return (limits->timeouts != 0);
+	return (limits->timeouts != 0 && limits->labels != 0);
 }
 
 void
@@ -108,6 +108,9 @@ erx_sysfuzz_draw(const erx_sysfuzz_limits_t *limits, uint64_t run_seed, uint32_t
 	call->words = (uint32_t)below(&state, (uint64_t)limits->words_max + 1);
 	call->items = (uint32_t)below(&state, (uint64_t)limits->items_max + 1);
 	call->timeout = (uint32_t)below(&state, limits->timeouts);
+	call->label_known = below(&state, 2) == 0;
+	call->label = call->label_known ? below(&state, limits->labels) : register_value(&state);
+	call->flags = (uint32_t)below(&state, ERX_SYSFUZZ_TAG_FLAGS);
 	for (uint32_t i = 0; i < ERX_SYSFUZZ_MRS; i++)
 		call->mr[i] = register_value(&state);
 }

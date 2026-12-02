@@ -1049,7 +1049,10 @@ section 8.5.1
 ([design-fiasco.md, The release's Fiasco build](../design-fiasco.md#the-releases-fiasco-build)).
 The design adds a system-call fuzz campaign, which
 invokes every slot of a task's table with random arguments and watches
-the kernel. The campaign is designed and not built.
+the kernel, from a task under a stand-in root beside a neighbour task
+that must keep its answers. On 0.2 it runs for half an hour in each of
+three QEMU cells at the milestone gate; the first release build runs
+it for a day under HVF and four hours under TCG. The campaign is designed and not built.
 
 ### 8.8.2 What a hostile domain could do, and what fails
 
