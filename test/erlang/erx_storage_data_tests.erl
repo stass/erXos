@@ -17,7 +17,8 @@
 -export([log/2]).
 -export([a_tree_reaches_only_its_own/3, a_state_tree_reaches_only_its_own/3,
          a_home_reaches_only_its_own/3, a_home_grant_never_leaves_its_root/3,
-         a_grant_without_its_root_is_not_started/3]).
+         a_grant_without_its_root_is_not_started/3,
+         a_large_directory_lists_and_empties_through_a_grant/3]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
@@ -26,11 +27,16 @@
 -define(BLOCK, 4096).
 -define(SECTOR, 512).
 -define(DIRECTORY, {directory, 8#755, self()}).
+%% The data facet row's grant heap, in words (config/manifest/development.txt, facet data).
+-define(DATA_HEAP_WORDS, 262144).
+%% The files the fs bench's directory cells make, and one more.
+-define(LARGE_ENTRIES, 2001).
 
 -doc "The layout's cases, each run by run/2.".
 cases() ->
     [a_home_reaches_only_its_own, a_home_grant_never_leaves_its_root, a_tree_reaches_only_its_own,
-     a_state_tree_reaches_only_its_own, a_grant_without_its_root_is_not_started].
+     a_state_tree_reaches_only_its_own, a_grant_without_its_root_is_not_started,
+     a_large_directory_lists_and_empties_through_a_grant].
 
 -doc "Case over a fresh volume of Start's backend, after the mount step made its layout.".
 run(Case, Start) ->
@@ -49,6 +55,8 @@ a_home_grant_never_leaves_its_root_test() -> run(a_home_grant_never_leaves_its_r
 a_tree_reaches_only_its_own_test() -> run(a_tree_reaches_only_its_own, fun f2fs/0).
 a_state_tree_reaches_only_its_own_test() -> run(a_state_tree_reaches_only_its_own, fun f2fs/0).
 a_grant_without_its_root_is_not_started_test() -> run(a_grant_without_its_root_is_not_started, fun f2fs/0).
+a_large_directory_lists_and_empties_through_a_grant_test_() ->
+    {timeout, 300, fun() -> run(a_large_directory_lists_and_empties_through_a_grant, fun f2fs/0) end}.
 
 f2fs() ->
     {Volume, _Device} = erx_f2fs_volume_tests:start_on(erx_f2fs_volume_tests:fresh(), read_write),
@@ -586,6 +594,34 @@ a_grant_without_its_root_is_not_started(Module, Volume, Stop) ->
     {error, eio} = Module:root(Data),
     ok.
 
+%% Large directories made, listed a page of p9_io_max bytes at a time and emptied
+%% through a grant of the data tree under the data facet row's limits
+%% (config/manifest/development.txt, facet data): 2,001 files of short names, as the
+%% fs bench's dir-lookup and dir-list cells fill, and 400 of 255-byte names, which
+%% F2FS packs a few to a dentry block. The grant serves throughout, every name lists
+%% once, and each emptied directory lists nothing and is removed. How many names a
+%% client makes in one directory, and how long, must not end the grant that serves it.
+a_large_directory_lists_and_empties_through_a_grant(Module, Volume, _Stop) ->
+    {ok, Options} = erx_fs_grants:grant_options(#{max_request => ?ERX_FILES_MAX_FRAME_MIN,
+                                                  in_flight => 16, max_heap_size => ?DATA_HEAP_WORDS}),
+    {ok, Grant, _} = erx_fs:start_link(Module, erx_storage_data:args(Module, Volume, data), rw, Options),
+    unlink(Grant),
+    Monitor = monitor(process, Grant),
+    try
+        {ok, _} = p9(Grant, {attach, 1, ?ERX_P9_NOFID, <<"user">>, <<"data">>, 0}),
+        Short = [integer_to_binary(Index) || Index <- lists:seq(1, ?LARGE_ENTRIES)],
+        Long = [iolist_to_binary(io_lib:format("~255..0w", [Index])) || Index <- lists:seq(1, 400)],
+        ok = filled_listed_emptied(Grant, <<"short">>, Short),
+        ok = filled_listed_emptied(Grant, <<"long">>, Long),
+        true = erlang:garbage_collect(Grant),
+        receive
+            {'DOWN', Monitor, _, _, Reason} -> erlang:error({grant_ended, Reason})
+        after 0 -> ok
+        end
+    after
+        exit(Grant, kill)
+    end.
+
 %%% The supervisor's start (docs/design-startup.md, "Starts and devices")
 
 %% The supervisor's start returns within a second while the block service has not
@@ -645,6 +681,48 @@ forward(Test) ->
 %%% Helpers
 
 grantee(User) -> #{client => 5, principal => User}.
+
+%% Directory Name made under fid 1 and walked to fid 2, Names made in it, listed,
+%% removed, listed again and the directory removed, all through Grant.
+filled_listed_emptied(Grant, Name, Names) ->
+    {ok, _} = p9(Grant, {mkdir, 1, Name, 8#755, 0}),
+    {ok, [_]} = p9(Grant, {walk, 1, 2, [Name]}),
+    [begin
+         {ok, []} = p9(Grant, {walk, 2, 3, []}),
+         {ok, _, _} = p9(Grant, {lcreate, 3, Entry, ?ERX_P9_O_RDWR, 8#644, 0}),
+         ok = p9(Grant, {clunk, 3})
+     end || Entry <- Names],
+    ?assertEqual(lists:sort(Names), grant_listed(Grant, 2, 4)),
+    [ok = p9(Grant, {unlinkat, 2, Entry, 0}) || Entry <- Names],
+    ?assertEqual([], grant_listed(Grant, 2, 4)),
+    ok = p9(Grant, {clunk, 2}),
+    ok = p9(Grant, {unlinkat, 1, Name, ?ERX_P9_AT_REMOVEDIR}).
+
+%% One 9P request to Grant and its reply, as erx_file_remote sends it: to a fresh alias.
+p9(Grant, Request) ->
+    Alias = alias([reply]),
+    Grant ! {erx_9p, Alias, self(), Request},
+    receive
+        {erx_9p, Alias, Reply} -> Reply;
+        {'DOWN', _, process, Grant, Reason} -> erlang:error({grant_ended, Reason, Request})
+    after 10000 ->
+        erlang:error({no_reply, Request})
+    end.
+
+%% The names directory fid Dir lists through Grant, less `.` and `..`, sorted: a walk
+%% to Fid, opened, read a page of p9_io_max bytes at a time to the end, and clunked.
+grant_listed(Grant, Dir, Fid) ->
+    {ok, []} = p9(Grant, {walk, Dir, Fid, []}),
+    {ok, _, _} = p9(Grant, {lopen, Fid, ?ERX_P9_O_DIRECTORY}),
+    Entries = grant_pages(Grant, Fid, 0, []),
+    ok = p9(Grant, {clunk, Fid}),
+    lists:sort([Name || {_, _, _, Name} <- Entries, Name =/= <<".">>, Name =/= <<"..">>]).
+
+grant_pages(Grant, Fid, Offset, Seen) ->
+    case p9(Grant, {readdir, Fid, Offset, ?ERX_P9_IO_MAX}) of
+        {ok, []} -> lists:append(lists:reverse(Seen));
+        {ok, Page} -> grant_pages(Grant, Fid, element(2, lists:last(Page)), [Page | Seen])
+    end.
 
 %% A grant of Tree as its mint starts one: the tree's arguments, with no row's tree.
 grant(Module, Volume, Tree) ->

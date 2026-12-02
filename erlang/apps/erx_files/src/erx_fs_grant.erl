@@ -67,7 +67,8 @@ check rejected, a clunk, an owner's end.
 
 -export([new/1, admit_root/2, next_held/1, tree/1, rights/1, handle_frame/2, monitored/3, waiting/3,
          answered/3, down/3,
-         client_ended/1, drained/1, info/1, in_flight_max/0, fid_words/2]).
+         client_ended/1, drained/1, info/1, in_flight_max/0, fid_words/2,
+         page_entries/1]).
 
 -export_type([grant/0, effect/0, rights/0, client/0]).
 
@@ -524,9 +525,10 @@ call({read, Handle, Offset, Count}, Grant) ->
 call({write, Handle, Offset, Data}, Grant) ->
     answered_by(fun(A) -> may_wait(write, A) end, tree(write, [Handle, Offset, Data], Grant));
 %% A readdir asks its tree for the most entries Count holds, a name being a byte at
-%% least, so a page of p9_io_max bytes can come back full (design-files.md, Open files
-%% and offsets); that is p9_dirents_max at most, the grammar bounding Count.
-call({readdir, Handle, Offset, Count}, Grant) ->
+%% least, and no more than the grant's page holds (page_entries/1), so the answer the
+%% grant takes onto its heap is never larger than a request's frame, whatever the
+%% directory (design-files.md, Open files and offsets).
+call({readdir, Handle, Offset, Count}, #grant{msize_max = Msize} = Grant) ->
     case Count div (?ERX_P9_DIRENT_FIXED + 1) of
         0 ->
             {{error, einval}, Grant};
@@ -534,7 +536,7 @@ call({readdir, Handle, Offset, Count}, Grant) ->
             answered_by(fun({ok, Entries}) -> fit_listing(Entries, Count);
                            (Other) -> failed(Other)
                         end,
-                        tree(readdir, [Handle, Offset, Fit], Grant))
+                        tree(readdir, [Handle, Offset, min(Fit, page_entries(Msize))], Grant))
     end;
 call({fsync, Handle}, Grant) ->
     answered_by(fun done/1, tree(fsync, [Handle], ok, Grant));
@@ -598,6 +600,26 @@ take_fitting([], _, Kept) ->
 
 packed_entry(Name) ->
     erx_9p_grammar:packed_dirents([{{0, 0, 0}, 0, 0, Name}]).
+
+-doc """
+The grant's page: the most entries a readdir asks its tree for, as many of the
+largest entry as fill the words of `Msize` bytes, so a listing's answer, on the
+grant's heap from the message that brings it, is no larger than the frame the heap
+reserve counts for each request in flight (erx_fs:reserve_words/2), whatever the
+directory, before the collection factor, which the data row's hand-set bound does
+not derive (docs/todo-storage.md). A page of the full count would put up to
+p9_dirents_max entries there, five times the frame for short names, and grow the
+heap that each later collection counts again. The largest entry is a list cell
+holding an entry of a u64 qid path and offset and a name of the longest length
+that owns its bytes (each tree answers such names), its binary counted once more
+off the heap, as include_shared_binaries counts it.
+""".
+-spec page_entries(pos_integer()) -> pos_integer().
+page_entries(Msize) ->
+    Largest = [{{255, 16#ffffffff, 16#ffffffffffffffff}, 16#ffffffffffffffff, 255,
+                binary:copy(<<"x">>, ?ERX_NAME_MAX)}],
+    EntryWords = erts_debug:flat_size(Largest) + off_heap_words(Largest),
+    max(1, Msize div erlang:system_info(wordsize) div EntryWords).
 
 -doc """
 What the grant holds, for inspection and tests: its fids, closing ones

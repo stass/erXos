@@ -22,9 +22,9 @@ the boot's clock after Warmup untimed samples:
   dir-list      list that directory
 
 A cell that cannot run, or whose call answers anything but what was asked, fails
-with a reason a BENCH line carries; the scratch directory is removed after the
-run. cells/2 runs under erx_bench_hist:run/1, which prints the CLOCK line before
-these cells' BENCH lines.
+with a reason a BENCH line carries, as does one whose files are not removed after
+it; the scratch directory is removed after the run. cells/2 runs under
+erx_bench_hist:run/1, which prints the CLOCK line before these cells' BENCH lines.
 """.
 
 -export([cells/2]).
@@ -56,13 +56,17 @@ outcome(_Operation, _Parameters, _Directory, _Arguments, {error, Why}) ->
 outcome(Operation, Parameters, Directory, #{warmup := Warmup, samples := Samples}, ok) ->
     try
         {Act, Cleanup} = prepare(Operation, Parameters, Directory),
-        try
-            {_, Seeded} = sample(Act, Warmup, rand:seed_s(exsss, ?SEED), []),
-            {Taken, _} = sample(Act, Samples, Seeded, []),
-            {measured, <<>>, Taken}
-        after
-            Cleanup()
-        end
+        Taken = try
+                    {_, Seeded} = sample(Act, Warmup, rand:seed_s(exsss, ?SEED), []),
+                    {Measured, _} = sample(Act, Samples, Seeded, []),
+                    Measured
+                catch
+                    Kind:Error:Stack ->
+                        _ = Cleanup(),
+                        erlang:raise(Kind, Error, Stack)
+                end,
+        ok = ok(Cleanup(), "the files of the cell were not removed"),
+        {measured, <<>>, Taken}
     catch
         throw:{failed, Why} -> {failed, Why, []};
         Class:Raised -> {failed, erx_bench_hist:reason("the cell raised", {Class, Raised}), []}
@@ -95,7 +99,7 @@ prepare(<<"seq-write">>, #{bytes := Bytes, chunk := Chunk}, Directory) ->
               ok = ok(file:delete(Path), "a delete failed"),
               {Ticks, Rand}
           end,
-    {Act, fun() -> file:delete(Path) end};
+    {Act, fun() -> removed(Path) end};
 prepare(<<"seq-read">>, #{bytes := Bytes, chunk := Chunk}, Directory) ->
     Path = path(Directory, <<"seq-read">>),
     ok = ok(file:write_file(Path, binary:copy(<<$r>>, Bytes)), "the file was not made"),
@@ -110,7 +114,7 @@ prepare(<<"seq-read">>, #{bytes := Bytes, chunk := Chunk}, Directory) ->
                            end),
               {Ticks, Rand}
           end,
-    {Act, fun() -> file:delete(Path) end};
+    {Act, fun() -> removed(Path) end};
 prepare(<<"append-sync">>, #{bytes := Bytes}, Directory) ->
     appending(<<"append-sync">>, Bytes, true, Directory);
 prepare(<<"append-small">>, #{bytes := Bytes}, Directory) ->
@@ -123,7 +127,7 @@ prepare(<<"create-small">>, #{bytes := Bytes}, Directory) ->
               ok = ok(file:delete(Path), "a delete failed"),
               {Ticks, Rand}
           end,
-    {Act, fun() -> file:delete(Path) end};
+    {Act, fun() -> removed(Path) end};
 prepare(<<"dir-lookup">>, #{entries := Entries}, Directory) ->
     Tree = filled(Directory, <<"dir-lookup">>, Entries),
     Act = fun(Rand) ->
@@ -157,7 +161,14 @@ appending(Name, Bytes, Sync, Directory) ->
                            end),
               {Ticks, Rand}
           end,
-    {Act, fun() -> _ = file:close(F), file:delete(Path) end}.
+    {Act, fun() -> _ = file:close(F), removed(Path) end}.
+
+%% ok once Path is gone, whether the cleanup removed it or a sample already had.
+removed(Path) ->
+    case file:delete(Path) of
+        {error, enoent} -> ok;
+        Answer -> Answer
+    end.
 
 %% A directory of Entries empty files, made untimed.
 filled(Directory, Name, Entries) ->

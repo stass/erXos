@@ -222,18 +222,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   volume's holder mounts after the domain's start and sends its outcome to the mints, so the
   format meets no deadline); this item closes when that step is built, with a QEMU case that
   formats under a `boot_timeout_s` shorter than the format.
-* [High] storage, F2FS on /data loses a process under `tools/erx bench fs` (`bench/erx_fs_bench.erl`,
-  `erx_storage_data`, `erx_f2fs_volume`): on QEMU `virt` under HVF at one CPU, between the dir-lookup
-  and dir-list cells a supervisor's child in the storage domain ends with reason `killed` (a second
-  error record names another process with no other fields), and the dir-list cell's `mkdir` of its
-  own directory answers `{error, eio}`, so the run is incomplete and G13 has no dir-list figure.
-  Between the cells runs dir-lookup's cleanup, `file:del_dir_r/1` of its 2,001-file directory (a
-  whole listing, then 2,001 unlinks), whose result the bench discards (`outcome/5`), so a failed
-  cleanup does not show in its cell; the FAT item "a directory of 2,000 names kills its volume" and
-  the grant heap-bound item below are the likely leads. Which process ends, and what kills it, is
-  not known: the run's serial log and report are in the history repository's
-  `g13-2026-12-01/bench-fs/` (commit 78b0d42; image SHA-256 be8ca7b9...). Find the process first,
-  then write the regression test; the bench should also report a failed cleanup.
 * [Low] files, `erlang/apps/erx_files/src/erx_fs.erl` (`setattr_changes/1`): an `atime_nsec` or `mtime_nsec` of
   10^9 or more carries into the seconds, where `utimensat` answers `EINVAL`. Only a native program can send one.
 * **[Medium] storage, a partition window's client is named by hand.** `erx_blk_service` starts every partition window with the client `own_domain` (`erx_blk_window`, [design-storage.md](design-storage.md#data-model)), true while `window/1` hands windows only inside the driver's domain; the manifest's slot windows are held by the system domain, and the vault's and a separate driver's windows will be too, so the device service that hands them out must start them `other_domain`, from the window row's holder against its device's holder, or a 1,024-sector SD read's reply passes the 128 KiB frame and its caller sees `eio`. The driver's domain reads no manifest ([design-fiasco.md](design-fiasco.md#drive-records)), so the client cannot be derived there: the domain library would write it beside each window, as it writes `-erx_record drive ROLE N`, a record kind the design does not yet name; the pure core that derives it from the rows, `erx_blk_image:clients/1` with its tests, is on branch `sd-reqsize-1-clients-wip`.

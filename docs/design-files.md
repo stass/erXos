@@ -909,14 +909,23 @@ with `O_APPEND`.
 A listing is read the same way, a `readdir` of a unit at a time from the
 offset of the last entry before it until an empty page answers its end,
 and the grant asks its tree for every entry the count can hold, a name
-being a byte at least: `p9_dirents_max` for a count of `p9_io_max`. So a
-directory whose entries pack in B bytes is at least ceil(B / 64 KiB) + 1
-round trips, and one more for each page the whole entries leave short,
-the least a client that cannot know where a listing ends can take, since
-a tree may answer a page short of its count; 2,048 names of eight bytes
-are two. A tree asked for more entries than the page carries makes the
-ones left over again on the next page, as many as 2,387 of 2,621 for
-names of 255 bytes ([todo-performance.md](todo-performance.md)). A made
+being a byte at least, up to its **page**: as many entries of the
+largest shape, a u64 qid path and offset and a name of 255 bytes that
+owns them, as fill the words of a frame of the grant's largest message
+size, 149 for a 65,560-byte frame on a 64-bit runtime. The tree's
+answer arrives on the grant's heap as terms, about five times its packed
+size for short names, and a heap grown to hold `p9_dirents_max` of them
+is what each later collection counts against the grant's heap bound, so
+a full page of a large directory would end the grant that lists it; the
+page keeps the answer within the frame the heap reserve counts for each
+request. So a directory of N entries that pack in B bytes is at least
+max(ceil(N / 149), ceil(B / 64 KiB)) + 1 round trips, and one more for
+each page the whole entries leave short, the least a client that cannot
+know where a listing ends can take, since a tree may answer a page short
+of its count; 2,048 names of eight bytes are fifteen. A page of
+`p9_io_max` bytes carries all 149, even of names of 255 bytes; a tree
+asked for more entries than a smaller count carries makes the ones left
+over again on the next page ([todo-performance.md](todo-performance.md)). A made
 tree's listing is indexed by offset
 ([Serving](#serving-the-erx_fs-behaviour), "Made trees"), so each page
 costs its own entries wherever it starts, and the listing costs its

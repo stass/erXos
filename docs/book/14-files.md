@@ -331,8 +331,9 @@ read is several requests, and a client sends together those that lie
 below the file's size, four at a time, so a megabyte takes five round
 trips rather than sixteen; a file of size 0, as a stream is, is read one request at a
 time. A listing is read a unit of 64 KiB at a time, each page as full as
-the count allows, until an empty page ends it, so 2,048 eight-byte names take
-two round trips ([design-files.md](../design-files.md#open-files-and-offsets)).
+the count and the grant's page of 149 entries allow, so what a grant holds of
+an answer stays within one request's frame, until an empty page ends it;
+2,048 eight-byte names take fifteen round trips ([design-files.md](../design-files.md#open-files-and-offsets)).
 A client keys a file by the server's domain, the grant's **tree** and the qid's
 path. A tree is the numbering the server draws qid paths from, not
 the place a grant starts: the `data`, `packages` and `home` grants of

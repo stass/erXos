@@ -1525,10 +1525,11 @@ a_grant_whose_client_ended_drains_test() ->
     exit(Keeper, kill).
 
 %% Counting a listing's work (docs/design-files.md, Open files and offsets). A readdir of
-%% p9_io_max bytes asks its tree for every entry the count holds, so a directory of 600
-%% short names comes back in one page, not 256 entries at a time. The tree is asked for
-%% as many entries as one-byte names would fit, and the page keeps those that pack: 83
-%% bytes ask three names of four bytes and carry two.
+%% p9_io_max bytes asks its tree for every entry the count holds up to the grant's page,
+%% so a directory of 603 short names comes back a full page at a time, neither fewer
+%% entries nor the whole directory at once, and the pages read on to the end. Below the
+%% page the tree is asked for as many entries as one-byte names would fit, and the page
+%% keeps those that pack: 83 bytes ask three names of four bytes and carry two.
 readdir_fills_its_count_test() ->
     Grant = quiet_grant(),
     {ok, _} = attach(Grant, 1),
@@ -1540,10 +1541,21 @@ readdir_fills_its_count_test() ->
      end || Name <- Names],
     {ok, []} = walk(Grant, 1, 2, []),
     {ok, _, 0} = call(Grant, {lopen, 2, ?O_RDONLY}),
+    Listed = lists:sort([<<"a">>, <<"f">>, <<"l">> | Names]),
+    %% The grant's page at its default msize, 65,560 bytes.
+    Full = erx_fs_grant:page_entries(65560),
     {ok, Page} = call(Grant, {readdir, 2, 0, ?ERX_P9_IO_MAX}),
-    ?assertEqual(lists:sort([<<"a">>, <<"f">>, <<"l">> | Names]), [Name || {_, _, _, Name} <- Page]),
+    ?assertEqual(lists:sublist(Listed, Full), [Name || {_, _, _, Name} <- Page]),
+    ?assertEqual(Listed, [Name || {_, _, _, Name} <- listed_pages(Grant, 2, 0)]),
     ?assertMatch({ok, [{_, 4, _, <<"n001">>}, {_, 5, _, <<"n002">>}]}, call(Grant, {readdir, 2, 3, 83})),
     stop(Grant).
+
+%% Every entry of open directory Fid from Offset, a page of p9_io_max bytes at a time.
+listed_pages(Grant, Fid, Offset) ->
+    case call(Grant, {readdir, Fid, Offset, ?ERX_P9_IO_MAX}) of
+        {ok, []} -> [];
+        {ok, Page} -> Page ++ listed_pages(Grant, Fid, element(2, lists:last(Page)))
+    end.
 
 %% A made tree's listing, read 16 entries a page, costs each page its own entries wherever
 %% it starts: four times the entries cost about four times the reductions, where a

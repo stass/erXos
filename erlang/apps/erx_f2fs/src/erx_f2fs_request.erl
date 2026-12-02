@@ -868,7 +868,9 @@ after_call(#{footer := #{ino := Nid}}, Found, Next, Max, _Call) when Next =:= do
 after_call(Dir, Found, Next, Max, Call) ->
     {then, core_call(erx_f2fs_core:file_ref(Dir), Next, Max, Found, Call + 1)}.
 
-%% Each entry of directory Dir with its inode's qid, read a step each.
+%% Each entry of directory Dir with its inode's qid, read a step each. A name
+%% owns its bytes: decoded, it is a part of its cached dentry block, whose whole
+%% 4 KiB a grant's heap bound would count for each name it answers.
 dirents(_Dir, [], Dirents) ->
     {reply, {ok, lists:reverse(Dirents)}};
 dirents(Dir, [#{name := Name, ino := Ino, file_type := Type, position := At} | Entries], Dirents) ->
@@ -877,7 +879,7 @@ dirents(Dir, [#{name := Name, ino := Ino, file_type := Type, position := At} | E
               _ -> Ino
           end,
     {then, step(Nid, fun(Inode, Reader, _) ->
-                              Dirent = {qid(Inode, Reader), At + 1, dirent_type(Type), Name},
+                              Dirent = {qid(Inode, Reader), At + 1, dirent_type(Type), binary:copy(Name)},
                               dirents(Dir, Entries, [Dirent | Dirents])
                       end)}.
 
