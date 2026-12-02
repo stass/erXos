@@ -8,6 +8,7 @@ require_relative 'abi_emit_c'
 require_relative 'abi_emit_reader'
 require_relative 'abi_emit_ruby'
 require_relative 'abi_emit_calls'
+require_relative 'abi_emit_fiasco_wire'
 require_relative 'abi_emit_support'
 require_relative 'abi_emit_erlang'
 require_relative 'abi_emit_protocol'
@@ -60,6 +61,7 @@ module Erx
         defconfig = Kconfig.read(File.join(root, Kconfig::FIASCO_KERNEL_DEFCONFIG))
         files['include/erx/core/abi_trace.h'] = CallEmitter.trace_seam(schema, rings: Kconfig.max_cpus(defconfig))
         files.merge!(CallEmitter.outputs(schema))
+        files.merge!(FiascoWireEmitter.outputs(schema))
         files.merge!(ErlangEmitter.outputs(schema))
         files.merge!(ProtocolEmitter.outputs(schema))
         files.merge!(ProfileEmitter.outputs(schema))

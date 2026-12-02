@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "erx/abi.h"
+#include "liberx/backend/fiasco/generated/wire.h"
 
 /*
  * The root service's decoder (docs/design-fiasco.md, "The root service"): what a
@@ -54,13 +55,6 @@ erx_fiasco_thread_handle_index(uint64_t handle, uint32_t *index)
 #define ERX_FIASCO_WIRE_EXCEPTION_WORDS	40u
 /* The gate label holds the task's index above the sender's rights. */
 #define ERX_FIASCO_WIRE_LABEL_SHIFT	2u
-/*
- * The longest request, in words: domain_space_create's layout. Each case of the decoder's
- * word table fails to build for a layout longer than this, so a longer request added to the
- * ABI moves this to its own layout.
- */
-#define ERX_FIASCO_WIRE_WORDS_MAX	((uint32_t)(sizeof(erx_fiasco_domain_space_create_request_t) / sizeof(uint64_t)))
-
 typedef enum erx_fiasco_wire_kind {
 	ERX_FIASCO_WIRE_DROP = 1,	/* no live task: its answer reaches no running thread */
 	ERX_FIASCO_WIRE_REFUSE,		/* reply with status */
@@ -87,8 +81,5 @@ typedef struct erx_fiasco_wire_decoded {
 } erx_fiasco_wire_decoded_t;
 
 erx_fiasco_wire_decoded_t erx_fiasco_wire_decode(const erx_fiasco_wire_input_t *);
-
-/* How many words a request of this number has, or 0 when it has none. */
-uint32_t erx_fiasco_wire_words(int64_t);
 
 #endif /* ERX_FIASCO_SERVICE_WIRE_H */

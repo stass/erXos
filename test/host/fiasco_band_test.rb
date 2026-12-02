@@ -50,7 +50,6 @@ class FiascoBandTest < Minitest::Test
                                              '[ERX_FIASCO_BAND_ROOT] = { .base = LEVEL_URGENT,'],
 'the interactive band reaches the urgent level' => [BAND, '.base = LEVEL_BASE, .ceiling = LEVEL_BASE }',
                                                     '.base = LEVEL_BASE, .ceiling = LEVEL_URGENT }'],
-'the domain create has no word count' => [WIRE, "\tcase ERX_FIASCO_CALL_DOMAIN_SPACE_CREATE:\n", ''],
 'a request longer than its layout is taken' => [WIRE, 'input->words != expected', 'input->words < expected']
   }.freeze
 

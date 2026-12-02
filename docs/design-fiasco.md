@@ -313,7 +313,8 @@ body runs with its caller, the request and one admitted argument for each capabi
 object type's C type. The generator emits one such type for each object type a wire row takes,
 space, memory, gate, group, IRQ object, budget and thread, and one general type for an argument of
 several types or of any, whose accessor also gives its object type; no type stands for a set of
-rights or for a call. Each is opaque outside `object.c`: `object.h` gives the rights of the entry
+rights or for a call. Each is opaque outside `object.c` and the generated dispatch, which alone
+include the generated `wire_impl.h` that completes them: `object.h` gives the rights of the entry
 that reached it and whether it is absent, and only `object_impl.h`, below, gives the record or the
 task it names, to the modules whose effects take it. The caller is `erx_fiasco_caller_t`, which
 only the dispatch makes, from the task the decoder took from the gate's label. A memory argument

@@ -818,7 +818,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `native_task` case. More widely, "root only" is a check in each body (`cap_pass`,
   `image_map`, `slice_create`, `task_join`, the thread and IRQ bodies, the physical and
   contiguous creates), and this one was missed: give each call a caller class in
-  `erx_fiasco_wire_words`' table (`service_wire.c`), refuse wholly root-only calls in
+  the wire's rows (`abi/erx_abi.txt`), whose plans the generated dispatch holds, refuse wholly root-only calls in
   `erx_fiasco_wire_decode`, and hold the table to the call table's root-only rows with a
   host test, leaving only the partly root-only calls' checks in their bodies.
 * [Medium] liberx Fiasco backend, `test/guest/native_task` (`case_ends("service", ...)`): the first

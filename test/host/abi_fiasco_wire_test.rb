@@ -1,0 +1,164 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+require 'minitest/autorun'
+require 'open3'
+require 'tmpdir'
+require_relative '../../tools/lib/erx/abi'
+require_relative '../../tools/lib/erx/native_root'
+require_relative '../fixtures/generated_tree'
+
+# The Fiasco wire's dispatch runs its own row's plan (docs/design-fiasco.md,
+# "The dispatch runs its own row's plan"): the emitted wire.c is read back,
+# and for every member of `wire fiasco_call` its dispatch case must reach an
+# entry that admits by a plan whose caller, words, alternatives, rights and
+# null flags are that member's row, and calls that member's body with one
+# admitted argument of the row's type per capability field, in order.
+class AbiFiascoWireTest < Minitest::Test
+  ROOT = File.expand_path('../..', __dir__)
+  EMITTER = File.join(ROOT, 'tools/lib/erx/abi_emit_fiasco_wire.rb')
+  GENERATED = 'liberx/backend/fiasco/generated'
+  # The seed: every row is emitted with the plan (caller and arguments) of the member after it.
+  SEED = ['rows = wire.members.map { |member| Row.new(schema: schema, wire: wire, member: member) }',
+          'rows = wire.members.zip(wire.members.rotate).map { |member, following| ' \
+          'Row.new(schema: schema, wire: wire, member: member.with(caller: following.caller, ' \
+          'arguments: following.arguments)) }'].freeze
+
+  Plan = Data.define(:caller, :fields)
+  Entry = Data.define(:request, :plan, :body, :arguments)
+
+  def setup
+    @schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT))
+    @wire = @schema.wires.fetch('fiasco_call')
+  end
+
+  def test_every_entry_runs_its_own_rows_plan_and_body
+    assert_equal [], mismatches(Erx::ABI::FiascoWireEmitter.outputs(@schema))
+  end
+
+  def test_an_entry_with_the_next_members_plan_fails_at_the_first_member
+    refute_nil File.read(EMITTER)[SEED.first], 'the seed no longer applies'
+    first, = mismatches(seeded_outputs)
+    refute_nil first, 'the seeded emitter passed'
+    assert_equal @wire.members.first.name, first.first
+  end
+
+  # The root compiles wire.c with these flags once D1 links it.
+  def test_wire_c_compiles_with_the_roots_flags
+    compiler = ENV.fetch('ERX_CLANG', 'clang')
+    source = File.join(Erx::Generated::OUTPUT, GENERATED, 'wire.c')
+    output, status = Open3.capture2e(compiler, *Erx::NativeRoot::FLAGS, '-fsyntax-only', source, chdir: ROOT, stdin_data: '')
+    assert status.success?, output
+  end
+
+  private
+
+  def seeded_outputs
+    Dir.mktmpdir('erx-fiasco-wire-') do |directory|
+      seeded = File.read(EMITTER).sub(SEED.first, SEED.last)
+                   .gsub(/^require_relative '(\w+)'$/) { "require #{File.join(ROOT, 'tools/lib/erx', Regexp.last_match(1)).dump}" }
+      File.write(File.join(directory, 'seeded.rb'), seeded)
+      script = <<~RUBY
+        require #{File.join(ROOT, 'tools/lib/erx/abi_model').dump}
+        require #{File.join(ROOT, 'tools/lib/erx/abi_source').dump}
+        load #{File.join(directory, 'seeded.rb').dump}
+        schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: #{ROOT.dump}))
+        print Marshal.dump(Erx::ABI::FiascoWireEmitter.outputs(schema))
+      RUBY
+      output, errors, status = Open3.capture3(RbConfig.ruby, '-e', script, stdin_data: '', binmode: true)
+      assert status.success?, errors
+      Marshal.load(output)
+    end
+  end
+
+  # The members whose emitted path does not match their row, in wire order:
+  # [member, what differs].
+  def mismatches(outputs)
+    source = outputs.fetch("#{GENERATED}/wire.c")
+    dispatch = cases(source, 'erx_fiasco_wire_dispatch', /case (\w+):\n\t\treturn \((\w+)\(caller, words, reply\)\);/)
+    words = cases(outputs.fetch("#{GENERATED}/wire.h"), 'erx_fiasco_wire_words', /case (\w+):[^\n]*\n\t\treturn \((\d+)\);/)
+    entries = entries(source)
+    plans = plans(source)
+    @wire.members.filter_map do |member|
+      problem = member_problem(member, dispatch: dispatch, words: words, entries: entries, plans: plans)
+      [member.name, problem] if problem
+    end
+  end
+
+  def member_problem(member, dispatch:, words:, entries:, plans:)
+    count = member.request.size / 8
+    return "words #{words[constant(member)]}, not #{count}" unless words[constant(member)] == count.to_s
+
+    entry = entries[dispatch[constant(member)]] or return 'no dispatch case reaches an entry'
+    return "body #{entry.body}" unless entry.body == "erx_fiasco_body_#{member.name}"
+    return "request #{entry.request}" unless entry.request == "#{member.request.name}_t"
+
+    plan = plans[entry.plan] or return "plan #{entry.plan} is not defined"
+    return "caller #{plan.caller}" unless plan.caller == "ERX_BACKEND_CALLER_#{member.caller.upcase}"
+    return "plan fields #{plan.fields}" unless plan.fields == member.arguments.map { |argument| field_of(argument) }
+
+    expected = member.arguments.each_with_index.map { |argument, index| [argument_type(argument), index] }
+    "body arguments #{entry.arguments}" unless entry.arguments == expected
+  end
+
+  def constant(member)
+    prefix = @schema.types.fetch('fiasco_call').members.key?(member.name) ? 'ERX_FIASCO_CALL_' : 'ERX_CALL_'
+    "#{prefix}#{member.name.upcase}"
+  end
+
+  # A field as the plan should hold it: word, null, and [type, rights mask] per alternative.
+  def field_of(argument)
+    alternatives = argument.capability.alternatives.map { |choice| [choice.object, choice.rights] }
+    [argument.offset / 8, argument.capability.null, alternatives]
+  end
+
+  def argument_type(argument)
+    alternatives = argument.capability.alternatives
+    single = alternatives.size == 1 && alternatives.first.object != 'any'
+    "erx_fiasco_arg_#{single ? alternatives.first.object : 'object'}_t"
+  end
+
+  def cases(source, function, pattern)
+    body = source[/^#{function}\(.*?^\}/m] or flunk("no #{function}")
+    body.scan(pattern).to_h
+  end
+
+  def entries(source)
+    source.scan(/^static int\n(wire_\w+)\(const erx_fiasco_caller_t \*caller.*?\n\{\n(.*?)^\}/m).to_h do |name, body|
+      request = body[/^\t(\w+) request;$/, 1]
+      plan = body[/erx_fiasco_object_admit\(caller,\s+&(\w+),\s+words,/, 1]
+      call, called = body.match(/return \((\w+)\(caller, &request,(.*?)reply\)\);/m)&.captures
+      arguments = called.to_s.scan(/&\(const (\w+)\)\{ \.admitted = admitted\[(\d+)\] \}/).map { |type, index| [type, index.to_i] }
+      [name, Entry.new(request: request, plan: plan, body: call, arguments: arguments)]
+    end
+  end
+
+  def plans(source)
+    alternatives = arrays(source, 'erx_backend_admit_alternative_t', /\{ \.type = (\w+), \.rights = ([^}]+?) \}/)
+                   .transform_values { |rows| rows.map { |type, rights| [object_of(type), rights_of(rights)] } }
+    fields = arrays(source, 'erx_backend_admit_field_t',
+                    /\{ \.word = (\d+), \.null = (true|false), \.count = (\d+), \.alternatives = (\w+) \}/)
+    source.scan(/^static const erx_backend_admit_plan_t (\w+) = \{\n\t\.caller = (\w+), \.count = (\d+), \.fields = (\w+)\n\};/)
+          .to_h do |name, caller, count, table|
+      rows = fields.fetch(table, []).map do |word, null, many, choices|
+        listed = alternatives.fetch(choices)
+        [word.to_i, null == 'true', listed.size == many.to_i ? listed : :count_differs]
+      end
+      [name, Plan.new(caller: caller, fields: rows.size == count.to_i ? rows : :count_differs)]
+    end
+  end
+
+  def arrays(source, type, pattern)
+    source.scan(/^static const #{type} (\w+)\[\] = \{\n(.*?)^\};/m).to_h { |name, rows| [name, rows.scan(pattern)] }
+  end
+
+  def object_of(type) = type == 'ERX_BACKEND_TYPE_ANY' ? 'any' : type.delete_prefix('ERX_K_').downcase
+
+  # The mask a rights expression names, read through the ABI's own rights.
+  def rights_of(expression)
+    return 0 if expression == 'UINT32_C(0)'
+
+    expression.split(' | ').sum { |name| @schema.rights.fetch(name.delete_prefix('ERX_HR_').downcase) }
+  end
+end

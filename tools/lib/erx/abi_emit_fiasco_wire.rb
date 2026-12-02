@@ -1,0 +1,224 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+require_relative 'abi_emit_c'
+require_relative 'abi_emit_calls'
+
+module Erx
+  module ABI
+    # Emits the Fiasco root service's request binding from `wire fiasco_call`
+    # (docs/design-abi.md, "The Fiasco request binding"; docs/design-fiasco.md,
+    # "Admission"):
+    #
+    # * wire.h: each request's word count, which the decoder checks, and the
+    #   longest; one opaque type for each object type a row's argument takes
+    #   and one general type for an argument of several types or of any; the
+    #   dispatch; and each member's body prototype, which takes the caller,
+    #   the request, one admitted argument for each capability field in the
+    #   request's order, and the reply last.
+    # * wire_impl.h: the complete argument types, for wire.c and object.c.
+    # * wire.c: each member's admission plan, in handles.h's types, and its
+    #   entry, which admits the request's words by that plan and calls that
+    #   member's body; and the dispatch from call number to entry.
+    #
+    # Every part of a member comes from one Row built from its wire row, and
+    # a member's plan, entry and dispatch case are emitted together, so an
+    # entry names the plan and the body of its own member and of no other.
+    module FiascoWireEmitter
+      WIRE = 'fiasco_call'
+      DIRECTORY = 'liberx/backend/fiasco/generated'
+      # The type of an argument of several object types or of any.
+      GENERAL = 'object'
+      WORD_BYTES = 8
+
+      module_function
+
+      def outputs(schema)
+        wire = schema.wires[WIRE]
+        return {} unless wire
+
+        rows = wire.members.map { |member| Row.new(schema: schema, wire: wire, member: member) }
+        { "#{DIRECTORY}/wire.h" => header(rows), "#{DIRECTORY}/wire_impl.h" => impl_header(rows),
+          "#{DIRECTORY}/wire.c" => source(rows) }
+      end
+
+      def argument_type(object) = "erx_fiasco_arg_#{object}_t"
+
+      # The object types the rows' arguments take, general last.
+      def argument_objects(rows)
+        objects = rows.flat_map { |row| row.arguments.map(&:object) }.uniq
+        (objects - [GENERAL]).sort + (objects & [GENERAL])
+      end
+
+      def header(rows)
+        guard = 'ERX_FIASCO_GENERATED_WIRE_H'
+        [CEmitter::NOTICE.chomp, "#ifndef #{guard}", "#define #{guard}", '',
+         '#include <stdint.h>', '', '#include "erx/abi.h"', '#include "liberx/backend/fiasco/object.h"', '',
+         '/* The longest request, in words: the decoder holds this many. */',
+         "#define ERX_FIASCO_WIRE_WORDS_MAX\tUINT32_C(#{rows.map(&:words).max})", '',
+         '/* How many words a request of this number has, or 0 when it has none. */',
+         'static inline uint32_t', 'erx_fiasco_wire_words(int64_t number)', '{', "\tswitch (number) {",
+         *rows.flat_map(&:words_case), "\tdefault:", "\t\treturn (0);", "\t}", '}', '',
+         '/*',
+         ' * An admitted argument of one object type, and of several or any (object): opaque',
+         ' * outside object.c and wire.c, which alone include wire_impl.h.',
+         ' */',
+         *argument_objects(rows).map { |object| "typedef struct erx_fiasco_arg_#{object}\t#{argument_type(object)};" }, '',
+         '/*',
+         ' * Runs a request the decoder accepted: admits its capability fields by its',
+         " * member's plan, then calls that member's body, whose status it returns. words are",
+         ' * the request, caller first.',
+         ' */',
+         "int\terx_fiasco_wire_dispatch(const erx_fiasco_caller_t *caller, uint32_t call,",
+         "\t    const uint64_t *words, erx_fiasco_reply_t *reply);", '',
+         "/* Each member's body: caller, request, admitted arguments in the request's order, reply. */",
+         *rows.map(&:prototype), '', "#endif /* #{guard} */", ''].join("\n")
+      end
+
+      def impl_header(rows)
+        guard = 'ERX_FIASCO_GENERATED_WIRE_IMPL_H'
+        structs = argument_objects(rows).flat_map do |object|
+          ["struct erx_fiasco_arg_#{object} {", "\terx_backend_admitted_t\tadmitted;", '};', '']
+        end
+        [CEmitter::NOTICE.chomp, "#ifndef #{guard}", "#define #{guard}", '',
+         '#include "liberx/backend/core/handles.h"', '#include "liberx/backend/fiasco/generated/wire.h"', '',
+         '/*',
+         " * The admitted arguments' types, each one admitted argument in a struct of its own,",
+         ' * so one type does not convert to another. Only object.c and wire.c include this.',
+         ' */',
+         *structs, "#endif /* #{guard} */", ''].join("\n")
+      end
+
+      def source(rows)
+        definitions, cases = rows.map { |row| [row.definitions, row.dispatch_case] }.transpose
+        [CEmitter::NOTICE.chomp, '#include <stddef.h>', '#include <stdint.h>', '',
+         '#include "erx/abi.h"', '#include "liberx/backend/core/handles.h"',
+         '#include "liberx/backend/fiasco/object.h"', '#include "liberx/backend/fiasco/generated/wire_impl.h"', '',
+         *definitions.flatten,
+         'int',
+         'erx_fiasco_wire_dispatch(const erx_fiasco_caller_t *caller, uint32_t call, const uint64_t *words,',
+         '    erx_fiasco_reply_t *reply)', '{', "\tswitch (call) {", *cases.flatten,
+         "\tdefault:", "\t\treturn (ERX_EINVAL);", "\t}", '}', ''].join("\n")
+      end
+
+      # One capability field of a member's request: its C name, the word it
+      # lies in, the argument type it takes and its plan alternatives.
+      Argument = Data.define(:name, :word, :object, :capability)
+
+      # One member of the wire, and every part of it the emitter writes.
+      class Row
+        attr_reader :arguments
+
+        def initialize(schema:, wire:, member:)
+          @schema = schema
+          @member = member
+          @name = member.name
+          @constant = if schema.types.fetch(wire.name).members.key?(member.name)
+                        CEmitter.constant("#{wire.name}_#{member.name}")
+                      else
+                        CEmitter.constant("call_#{member.name}")
+                      end
+          @arguments = member.arguments.map { |argument| argument_of(argument) }.freeze
+        end
+
+        def words = @member.request.size / WORD_BYTES
+
+        def words_case = ["\tcase #{@constant}:\t/* #{@member.request.name} */", "\t\treturn (#{words});"]
+
+        def prototype
+          parameters = ['const erx_fiasco_caller_t *caller', "const #{request_type} *request",
+                        *@arguments.map { |argument| "const #{FiascoWireEmitter.argument_type(argument.object)} *#{argument.name}" },
+                        'erx_fiasco_reply_t *reply']
+          wrapped("int\t#{body}(", parameters, ');')
+        end
+
+        def definitions = [*plan, *entry]
+
+        def dispatch_case = ["\tcase #{@constant}:", "\t\treturn (#{entry_name}(caller, words, reply));"]
+
+        private
+
+        def body = "erx_fiasco_body_#{@name}"
+        def entry_name = "wire_#{@name}"
+        def plan_name = "wire_#{@name}_plan"
+        def fields_name = "wire_#{@name}_fields"
+        def request_type = CEmitter.c_type(@member.request)
+
+        def argument_of(argument)
+          alternatives = argument.capability.alternatives
+          object = alternatives.size == 1 && alternatives.first.object != Model::CAPABILITY_ANY ? alternatives.first.object : GENERAL
+          Argument.new(name: argument.field.tr('.', '_'), word: argument.offset / WORD_BYTES, object: object,
+                       capability: argument.capability)
+        end
+
+        def alternatives_name(argument) = "wire_#{@name}_#{argument.name}"
+
+        def alternative(choice)
+          type = choice.object == Model::CAPABILITY_ANY ? 'ERX_BACKEND_TYPE_ANY' : CEmitter.constant("k_#{choice.object}")
+          "\t{ .type = #{type}, .rights = #{CallEmitter.rights_expression(@schema, choice.rights)} },"
+        end
+
+        def field(argument)
+          "\t{ .word = #{argument.word}, .null = #{argument.capability.null}, " \
+            ".count = #{argument.capability.alternatives.size}, .alternatives = #{alternatives_name(argument)} },"
+        end
+
+        def plan
+          alternatives = @arguments.flat_map do |argument|
+            ["static const erx_backend_admit_alternative_t #{alternatives_name(argument)}[] = {",
+             *argument.capability.alternatives.map { |choice| alternative(choice) }, '};']
+          end
+          fields, table = if @arguments.empty?
+                            ['NULL', []]
+                          else
+                            [fields_name, ["static const erx_backend_admit_field_t #{fields_name}[] = {",
+                                           *@arguments.map { |argument| field(argument) }, '};']]
+                          end
+          ["/* #{@name}: caller #{@member.caller} */", *alternatives, *table,
+           "static const erx_backend_admit_plan_t #{plan_name} = {",
+           "\t.caller = #{CEmitter.constant("backend_caller_#{@member.caller}")}, .count = #{@arguments.size}, .fields = #{fields}",
+           '};', '']
+        end
+
+        # Admits the request's words by this member's plan, copies them into
+        # its request and calls its body. The copy, not a cast of the words,
+        # is how they become the request's typed fields (some are not words)
+        # without reading one type through another; the root is freestanding,
+        # hence __builtin_memcpy. A member without capability fields admits
+        # into no array.
+        def entry
+          array = @arguments.empty? ? [] : ["\terx_backend_admitted_t admitted[#{@arguments.size}];"]
+          admit = wrapped("\tconst int status = erx_fiasco_object_admit(",
+                          ['caller', "&#{plan_name}", 'words', @arguments.empty? ? 'NULL' : 'admitted'], ');')
+          handed = @arguments.each_with_index.map do |argument, index|
+            "&(const #{FiascoWireEmitter.argument_type(argument.object)}){ .admitted = admitted[#{index}] }"
+          end
+          ['static int',
+           wrapped("#{entry_name}(", ['const erx_fiasco_caller_t *caller', 'const uint64_t *words', 'erx_fiasco_reply_t *reply'],
+                   ')').gsub(/^\t    /, '    '),
+           '{', *array, "\t#{request_type} request;", admit, '',
+           "\tif (status != ERX_OK)", "\t\treturn (status);",
+           "\t__builtin_memcpy(&request, words, sizeof(request));",
+           wrapped("\treturn (#{body}(", ['caller', '&request', *handed, 'reply'], '));'), '}', '']
+        end
+
+        # A call or prototype filled to 100 columns, a tab counting eight, its
+        # continuation lines indented by a tab and four spaces.
+        def wrapped(head, arguments, tail)
+          lines = [head]
+          arguments.each_with_index do |argument, index|
+            text = index == arguments.size - 1 ? "#{argument}#{tail}" : "#{argument},"
+            joined = lines.last.end_with?('(') ? "#{lines.last}#{text}" : "#{lines.last} #{text}"
+            if joined.gsub("\t", ' ' * 8).length <= 100
+              lines[-1] = joined
+            else
+              lines << "\t    #{text}"
+            end
+          end
+          lines.join("\n")
+        end
+      end
+    end
+  end
+end
