@@ -119,6 +119,8 @@ class PcieDomainTest < Minitest::Test
     error = assert_raises(Erx::Error) { plan(pcie: pcie, display: Erx::QemuPlan::Display.new(qmp_socket: "#{@socket}2")) }
     assert_match(/one QMP socket/, error.message)
     assert_raises(Erx::Error) { plan(pcie: pcie, display: Erx::QemuPlan::Display.window) }
+    error = assert_raises(Erx::Error) { plan(pcie: pcie, display: @socket) }
+    assert_match(/QemuPlan::Display/, error.message)
   end
 
   # A display beside the functions, as the kiosk's USB keyboard cell boots, shares their

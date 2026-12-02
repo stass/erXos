@@ -313,6 +313,7 @@ module Erx
         raise Error, 'a USB port is 1 to 4, or a hub port 1 to 8 after one' unless port.is_a?(String) && port.match?(/\A[1-4](\.[1-8])?\z/)
 
         raise Error, "a USB device's display is the display's console, #{DISPLAY_ID}" unless display.nil? || display == DISPLAY_ID
+        raise Error, "only an input device, #{USB_INPUT_MODELS.join(' or ')}, is bound to a display" unless display.nil? || USB_INPUT_MODELS.include?(model)
 
         super(model: model.dup.freeze, id: id.dup.freeze, port: port.dup.freeze, display: display&.dup&.freeze)
       end
@@ -327,8 +328,10 @@ module Erx
     # bound (UsbDevice#properties).
     DISPLAY_ID = 'video0'
 
-    # The models a UsbDevice may be.
-    USB_MODELS = %w[usb-kbd usb-tablet usb-hub].freeze
+    # The models a UsbDevice may be, and those of them whose input a display's console
+    # takes (UsbDevice#properties).
+    USB_INPUT_MODELS = %w[usb-kbd usb-tablet].freeze
+    USB_MODELS = [*USB_INPUT_MODELS, 'usb-hub'].freeze
     # The PCIe devices a plan may attach.
     PCIE_DEVICES = %w[qemu-xhci].freeze
     # The USB devices a plan may attach to its controller.
@@ -440,9 +443,6 @@ module Erx
       raise Error, "a plan's manifest is the image's manifest text, or none" unless manifest.nil? || manifest.is_a?(String)
       board = machine_of(platform)
       raise Error, 'PCIe functions are a QemuPlan::Pcie' unless pcie.nil? || pcie.is_a?(Pcie)
-      if display && pcie && display.qmp_socket != pcie.qmp_socket
-        raise Error, 'a plan with a display and PCIe functions gives both the one QMP socket'
-      end
       if board.loads
         raise Error, "#{board.base} takes no PCIe functions" if pcie
         raise Error, "#{board.base} is not entered at the hypervisor's level" if virtualization
@@ -465,6 +465,9 @@ module Erx
       end
       raise Error, 'a network device is a QemuPlan::Nic, Relay or UserNet' unless [NilClass, Nic, Relay, UserNet].include?(nic.class)
       raise Error, 'a display is a QemuPlan::Display' unless display.nil? || display.is_a?(Display)
+      if display && pcie && display.qmp_socket != pcie.qmp_socket
+        raise Error, 'a plan with a display and PCIe functions gives both the one QMP socket'
+      end
       raise Error, 'a line is a QemuPlan::Line' unless line.nil? || line.is_a?(Line)
       devices = placements(platform, disks: disks, nic: nic, display: display, line: line, placed: units_placed(manifest))
       check_pages(devices)

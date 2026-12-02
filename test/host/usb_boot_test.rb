@@ -376,6 +376,19 @@ class UsbBootTest < Minitest::Test
     assert_raises(Erx::Error) { Erx::QemuPlan::UsbDevice.new(model: 'usb-kbd', id: 'k,x', port: '1') }
   end
 
+  # Only an input device's input is bound to the display's console: a hub with a display
+  # is refused, so QEMU is never handed a property its device does not take.
+  def test_only_an_input_device_is_bound_to_the_display
+    %w[usb-kbd usb-tablet].each do |model|
+      device = Erx::QemuPlan::UsbDevice.new(model: model, id: 'i', port: '1', display: Erx::QemuPlan::DISPLAY_ID)
+      assert_equal Erx::QemuPlan::DISPLAY_ID, device.properties(BUS).fetch('display')
+    end
+    error = assert_raises(Erx::Error) do
+      Erx::QemuPlan::UsbDevice.new(model: 'usb-hub', id: 'h', port: '1', display: Erx::QemuPlan::DISPLAY_ID)
+    end
+    assert_match(/input device/, error.message)
+  end
+
   # Every line the devices boot types is an Erlang expression sequence the shell parses,
   # inside the terminal's input bound.
   def test_the_devices_lines_parse_inside_the_input_bound

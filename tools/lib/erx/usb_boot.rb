@@ -299,8 +299,10 @@ module Erx
 
     # How long the first line may take to print its answer: the domain's wait (the hold at
     # boot, which PcieDomain::HOLD_SECONDS covers), the enumeration poll's 150 rounds of
-    # 200 ms and the follower poll's 100. The second waits at most 15 s for the tracer.
+    # 200 ms and the follower poll's 100. The second waits at most TRACER_WAIT_MS for the
+    # tracer.
     ANSWER_SECONDS = PcieDomain::HOLD_SECONDS + 90
+    TRACER_WAIT_MS = 15_000
     TYPED_SECONDS = 30
     # How long UbAt (AT) lets a call run; the third line's wait follows from it
     # (STICK_SECONDS).
@@ -388,7 +390,7 @@ module Erx
     # pointed too, whether an absolute position, the tablet's, is among the records.
     def self.typed_body(pointed: false) = [
       'ub_tracer!{ub_get,self()}',
-      'UbRs=receive {ub_records,UbRe}->UbRe after 15000->[] end',
+      "UbRs=receive {ub_records,UbRe}->UbRe after #{TRACER_WAIT_MS}->[] end",
       'erlang:trace(all,false,[call])', 'erlang:trace_pattern({erx_winfs,input,2},false,[global])',
       "UbTyped=lists:member({key,up,#{KEY_A}},lists:dropwhile(fun(UbRd)->UbRd=/={key,down,#{KEY_A}} end,UbRs))",
       "UbText=iolist_to_binary(io_lib:format(\"~0kP\",[{[{typed,UbTyped}#{pointed ? POINTED : ''}],UbRs},40]))",
@@ -769,11 +771,11 @@ MEDIA_BODY = [
     # its answer, after which sends is called with socket, typing the key, and the second
     # line, typed, and its answer, after which next_line is typed. Given prelude, its line
     # is typed at the Erlang shell before first, and its answer read as the others are.
-    # Each answer's text goes through note, and
+    # The second answer may take typed_seconds. Each answer's text goes through note, and
     # each stage of it that sides names through side as its cell. points must end at the
     # command shell and type nothing there, since root's session takes the line next.
     def self.first_key(points, socket:, sides:, side:, note:, next_line:, first: line, typed: typed_line, sends: method(:type_key),
-                       prelude: nil)
+                       prelude: nil, typed_seconds: TYPED_SECONDS)
       raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
       raise Error, 'the production checkpoints type at the shell' if points.last.key?(:type)
 
@@ -793,7 +795,7 @@ MEDIA_BODY = [
            answer('usb_enum', sides: sides, side: side, note: note).call(text)
            sends.call(socket)
          end, type: typed }.freeze,
-       { name: 'usb-typed', pattern: /\A#{PcieDomain::PROMPT}\{usb_typed,/n, seconds: TYPED_SECONDS,
+       { name: 'usb-typed', pattern: /\A#{PcieDomain::PROMPT}\{usb_typed,/n, seconds: typed_seconds,
          verify: answer('usb_typed', sides: sides, side: side, note: note), type: next_line }.freeze]
     end
 

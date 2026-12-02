@@ -285,6 +285,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   level since the shell keeps bindings, keep one tracer, and give `UsbDevice` an optional port so it replaces the
   strings. The line test parses each line alone; linting them in order with the shell's accumulated bindings
   (`erl_lint:exprs/2`) would catch a binding one line leaves that a later one matches.
+* [Medium] USB and the kiosk, the QEMU cells' display tracers (`tools/lib/erx/usb_boot.rb`'s follow_body,
+  `tools/lib/erx/kiosk.rb`'s `KIOSK_ARM`): one tracer generator for the kiosk and usb cells. Both write by hand an
+  Erlang loop that keeps what a trace sees, answers when asked once a wanted record arrives or a deadline passes,
+  and differ only in what they trace, keep and wait for. follow_body's keeps the first 64 records, so a late one can
+  be dropped, and waits 5 s at a time with no overall deadline; the kiosk's keeps a bounded tail and one deadline.
+  One Ruby function emitting the loop from the trace pattern, the kept shape, the wanted record and the deadline
+  would serve both; it changes the usb suite's lines, so it lands with a run of that suite. The shared loop keeps
+  no key codes, only kinds and the verdict, as the kiosk's does (typed_body prints follow_body's raw
+  `{key,Dir,Code}` records into the host log), and caps its life from arming too, since before the ask the kiosk's
+  waits with no deadline when a failed first line means the ask never comes.
 * [Medium] USB, inspection ([design-usb.md](design-usb.md#inspection)): `abi/inspection.txt` declares the stack's
   kinds below `[devices, C, usb]`, and `literals` of `[devices, C]` names `usb` from the device service's table,
   but nothing collects them: `inspect` and `entries` of `[devices, C, usb]` and every path below it answer

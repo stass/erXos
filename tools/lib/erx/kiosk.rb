@@ -256,13 +256,24 @@ module Erx
     KEYBOARD_STAGES = %w[windowed described followed typed kiosk_typed].freeze
     # The record a read of a window's `kbd` takes for the typed a (erx_window's typed/2).
     KIOSK_RECORD = '{ok,<<$c,$a,0>>}'
+    # The kbd records' kinds the tracer keeps, the most recent: the typed a takes three (k,
+    # c, K).
+    KIOSK_KINDS_KEPT = 16
+    # How long the tracer, once asked, waits for KIOSK_RECORD, and how long the second line
+    # waits for its answer, a little longer.
+    KIOSK_ASK_MS = 10_000
+    KIOSK_ANSWER_MS = KIOSK_ASK_MS + 5000
     # The body of the fun the prelude runs at the display domain. KiFind() is the
     # erx_window whose label is the dashboard's, looked for every 200 ms until
     # SHOWN_SECONDS have passed, or none. KiTr, registered ki_tracer, traces in a session of
-    # its own what that process answers its client's reads (erx_fs_waits:answer/3) and
-    # keeps the first 64 answers until asked, then waits up to 5 s at a time for more until
-    # it holds KIOSK_RECORD, and ends its session once it answers. It answers, as text,
-    # whether the window was found and the tracer armed, and the window.
+    # its own what that process answers its client's reads (erx_fs_waits:answer/3). Of
+    # those it keeps only what the cell judges: whether one was KIOSK_RECORD, and the kinds
+    # (c, k or K) of the KIOSK_KINDS_KEPT most recent kbd records, never their runes, so
+    # its answer shows no key a user types (typed_body's, beside it, still shows key
+    # codes: docs/todo-usb.md). Asked by {ki_get,Pid}, it answers {ki_records,Seen,Kinds}
+    # once it has seen KIOSK_RECORD, or at one deadline KIOSK_ASK_MS after the ask, and
+    # ends its session. The arm answers, as text, whether the window was found and the
+    # tracer armed, and the window.
     KIOSK_ARM = [
       "KiEnd=erlang:monotonic_time(millisecond)+#{SHOWN_SECONDS * 1000}",
       'KiFind=fun KiFi()->case [KiW||KiW<-processes(),case proc_lib:initial_call(KiW) of {erx_window,_,_}->true;_->false end,' \
@@ -271,24 +282,31 @@ module Erx
       'KiWin=KiFind()', 'KiSelf=self()',
       'KiArm=fun()->KiTr=spawn(fun()->KiS=trace:session_create(ki_kiosk,self(),[]),' \
       'trace:function(KiS,{erx_fs_waits,answer,3},true,[global]),trace:process(KiS,KiWin,true,[call]),KiSelf!ki_armed,' \
-      '(fun KiTl(KiA)->receive {trace,_,call,{erx_fs_waits,answer,[_,KiR,_]}} when length(KiA)<64->KiTl([KiR|KiA]);' \
-      "{ki_get,KiP}->(fun KiGe(KiB)->case lists:member(#{KIOSK_RECORD},KiB) of " \
-      'true->trace:session_destroy(KiS),KiP!{ki_records,lists:reverse(KiB)};' \
-      'false->receive {trace,_,call,{erx_fs_waits,answer,[_,KiR2,_]}}->KiGe([KiR2|KiB]) ' \
-      'after 5000->trace:session_destroy(KiS),KiP!{ki_records,lists:reverse(KiB)} end end end)(KiA);' \
-      '_->KiTl(KiA) end end)([]) end),true=register(ki_tracer,KiTr),receive ki_armed->true after 5000->false end end',
+      'KiDone=fun(KiP,KiSn,KiA)->trace:session_destroy(KiS),KiP!{ki_records,KiSn,lists:reverse(KiA)} end,' \
+      '(fun KiL(true,KiA,{KiP,_})->KiDone(KiP,true,KiA);' \
+      'KiL(KiSn,KiA,KiAsk)->receive ' \
+      "{trace,_,call,{erx_fs_waits,answer,[_,{ok,<<KiK,_/binary>>}=KiR,_]}} when KiK=:=$c;KiK=:=$k;KiK=:=$K->" \
+      "KiL(KiSn orelse KiR=:=#{KIOSK_RECORD},lists:sublist([[KiK]|KiA],#{KIOSK_KINDS_KEPT}),KiAsk);" \
+      "{ki_get,KiP}->KiL(KiSn,KiA,{KiP,erlang:monotonic_time(millisecond)+#{KIOSK_ASK_MS}});" \
+      '_->KiL(KiSn,KiA,KiAsk) ' \
+      'after case KiAsk of none->infinity;{_,KiDl}->max(0,KiDl-erlang:monotonic_time(millisecond)) end->' \
+      '{KiP,_}=KiAsk,KiDone(KiP,KiSn,KiA) end end)(false,[],none) end),' \
+      'true=register(ki_tracer,KiTr),receive ki_armed->true after 5000->false end end',
       'KiArmed=is_pid(KiWin) andalso KiArm()',
       'KiText=iolist_to_binary(io_lib:format("~0kP",[{[{windowed,KiArmed}],KiWin},40]))',
       'binary:part(KiText,0,min(byte_size(KiText),1000))'
     ].join(',').freeze
     # How long the prelude may take: the window's search, then the arm.
     KIOSK_SECONDS = SHOWN_SECONDS + 20
-    # The body of the fun the second line runs at the display domain: the answers the
-    # dashboard window's tracer saw, as text, whether one is KIOSK_RECORD first.
+    # The second line's wait at the shell: typed_body's wait for its tracer, then
+    # KEYBOARD_TYPED's, and 15 s for the calls, so a failed line still prints its answer.
+    KEYBOARD_TYPED_SECONDS = ((UsbBoot::TRACER_WAIT_MS + KIOSK_ANSWER_MS) / 1000) + 15
+    # The body of the fun the second line runs at the display domain: whether the dashboard
+    # window's tracer saw KIOSK_RECORD, and the kinds of the kbd records it kept, as text.
     KEYBOARD_TYPED = [
       'ki_tracer!{ki_get,self()}',
-      'KiRs=receive {ki_records,KiRe}->KiRe after 15000->[] end',
-      "KiText=iolist_to_binary(io_lib:format(\"~0kP\",[{[{kiosk_typed,lists:member(#{KIOSK_RECORD},KiRs)}],KiRs},40]))",
+      "{KiSeen,KiKinds}=receive {ki_records,KiSn2,KiRe}->{KiSn2,KiRe} after #{KIOSK_ANSWER_MS}->{false,[]} end",
+      'KiText=iolist_to_binary(io_lib:format("~0kP",[{[{kiosk_typed,KiSeen}],KiKinds},40]))',
       'binary:part(KiText,0,min(byte_size(KiText),1000))'
     ].join(',').freeze
     module_function
@@ -489,7 +507,8 @@ module Erx
       prelude = UsbBoot::Prelude.new(tag: 'usb_kiosk', line: kiosk_line, seconds: KIOSK_SECONDS)
       UsbBoot.first_key([shell], socket: socket, sides: KEYBOARD_STAGES.to_h { |stage| [stage, stage] }, side: side,
                                  note: note, next_line: '', prelude: prelude, sends: method(:keyboard_sends),
-                                 first: UsbBoot.line(devices: KEYBOARD_PLUGS.size), typed: keyboard_typed_line)
+                                 first: UsbBoot.line(devices: KEYBOARD_PLUGS.size), typed: keyboard_typed_line,
+                                 typed_seconds: KEYBOARD_TYPED_SECONDS)
     end
 
     # The points of a cell that checks its boot at the command shell alone: shell, the
