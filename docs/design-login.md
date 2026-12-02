@@ -390,6 +390,11 @@ file, which is logged by its reason, or when no system principal is
 found. A front end can so drive the storage domain's reads at login
 rate, up to the grant's `in_flight` of 8 at a time.
 
+The login service's check of a key login and the facet's `key_ok` reach
+the lookup at one registered name, so the service and the facet cannot
+judge one key two ways; with the lookup not running, a key login answers
+`unavailable` and a `key_ok` `false`.
+
 ### Secrets
 
 The system domain receives three secrets through the facet: a
@@ -495,7 +500,7 @@ facet's `in_flight` bound bounds the forwards, which that deadline frees.
 | --- | --- |
 | `no_match` | wrong passphrase, key or signature; unknown, app or unenrolled principal; no outstanding cookie for a key login |
 | `limited` | the checker's per-terminal limit |
-| `unavailable` | no checker, the checker failing, the grant's `logins` full, the generator failing, a session start or line mint refused |
+| `unavailable` | no checker, the checker or the lookup of keys failing or not running, the grant's `logins` full, the generator failing, a session start or line mint refused |
 | `badarg` | an argument out of bounds, or an owner with a login in progress or done |
 | `busy` | the grant's `in_flight` requests outstanding (the facet behaviour) |
 | `eperm` | an operation the grant's row does not list (the facet behaviour) |
@@ -528,6 +533,7 @@ ran the code it names.
 | core, exhaustive (host) | every owner's state (none, cookie, a check from none, a key check from a cookie, starting, minting, logged in) against every event gives the table of [An owner's states](#an-owners-states) | a pending login that admits a second operation; a key match that keeps the cookie |
 | connection binding (host) | `login_key` from a process other than the cookie's answers `no_match` | the table keyed by the facet's forward instead of the caller |
 | keys lookup (host) | the first lookup waits out the tree's `eagain` and logs in; a key removed from the medium is refused at the next login; `eio`, no grant, `eagain` past the deadline, a refused file and no system principal answer `unavailable`; any name but root answers `no_match` with nothing read | the wait out of `eagain` removed: the first login answers `unavailable`; the answer kept between lookups: the removed key still logs in; a failed read answered `no_match` |
+| no lookup (host) | with the lookup not running, a key login answers `unavailable` | a lookup that ended unanswered read as a match |
 | `key_ok` forward (host) | the facet forwards a `key_ok` straight to the lookup, which answers `true` for root's key and `false` for another key, another name and a failed lookup; with the lookup not running the facet answers `false`; an owner that ends while its `key_ok` waits on a lookup that never answers leaves the facet's forward freed by the lookup's deadline | the lookup reading root's keys as holding any key |
 | forged caller (host) | a call whose `From` names a process of another domain is dropped by the facet; one naming another process of the grantee acts on that process's cookie and login and no other grant's | `erx:call_from/3`'s domain check removed |
 | L3 (QEMU) | killing a front end's logged-in process ends its session domain within 5 s | the start's `ends_with` dropped |
