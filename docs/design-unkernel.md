@@ -569,7 +569,8 @@ A machine is in one of these states:
 | `booting` | `unkernel_beam:boot/1` was called and has not answered |
 | `running` | the machine runs |
 | `saving` | a snapshot is being written; the machine runs on |
-| `halted` | the kernel exited, with its code, or `halt` stopped it |
+| `stopping` | `halt` stopped the machine and it has not ended yet; a `boot` or `restore` of its kernel is refused with `ebusy` until it has, so one machine of a kernel runs at a time |
+| `halted` | the kernel exited, with its code, or `halt` stopped it and it ended |
 | `failed` | the machine's process ended without the kernel's exit, with its reason |
 
 At its start the app sets `schedulers_online` to the schedulers its
@@ -602,7 +603,7 @@ None is one of rc.subr's words, which `service` keeps for itself:
 | Command | Effect |
 | --- | --- |
 | `boot KERNEL` | boot a machine of the kernel |
-| `halt KERNEL` | stop the machine at once (`unkernel_beam:stop/1`) |
+| `halt KERNEL` | stop the machine at once (`unkernel_beam:stop/1`), killing it if it has not stopped in 30 s; refused with `ebusy` while a snapshot is being written, whose answer is then the file's fate |
 | `snapshot KERNEL` | save the running machine to `/data/KERNEL.uksnap`; it runs on |
 | `restore KERNEL` | boot a machine of the kernel from `/data/KERNEL.uksnap` |
 | `input KERNEL TEXT` | type TEXT and a newline at the machine's console |
