@@ -4458,36 +4458,15 @@ failure, each device's identity, each function's run, and each unit's
 medium or why it is not served. Every value comes from the process that
 decides it, and each one it cannot give shows its status instead.
 
-### What the code does today
+### Facts kept for inspection
 
-`abi/inspection.txt` declares no USB kind, type or path. The stack
-already holds most of what the records show, each fact in one process,
-and nothing reads it for inspection:
-
-| Fact | Held by | Where |
-| --- | --- | --- |
-| every port's state, a `disabling` or `disabled` port's reason among them | the bus core | `port_state()`, `erx_usb_bus_core.erl:209-215`, exported by `ports/1` (`:349-352`) |
-| every port's attempts in the window and over-current changes | the bus core | `port_history()` (`:225-226`), exported by `histories/1` (`:354-357`) |
-| every device's route, speed, slot, decoded device descriptor, functions and runs, each run's state, number and ends | the bus core | `device()` and `run()` (`:311-318`, `:328-329`), exported by `devices/1` (`:414-416`) |
-| each living function instance's device reference, interface and run number | the bus process | `instance()` in `erx_usb_bus.erl:72` |
-| each slot's device reference and address, and each pipe's state | the controller process | `slot_record()` and `pipe_record()`, `erx_xhci_core.erl:381`, `:369-372`, `:248` |
-| a HID function's unmapped keys, short reports and reports of an unknown id | the HID function | `counts()`, `erx_hid_core.erl:69` |
-| each unit's course, and the reason a unit is not served | the BOT function | `unit()`, `erx_usb_bot.erl:98-102`, set `{unserved, Reason}` at `:332`, `:334` and `:382` |
-
-`erx_usb_pipe` holds only its pipe's handle; the controller owns the
-pipe's state. The bus core drops the address the controller assigns
-(`erx_usb_bus_core.erl:505-506`) and keeps no copy of it: the
-controller's slot record is its one holder. The bus group's restart
-count is OTP's supervisor's own and is not exported.
-
-Three facts this section shows are held by no process yet, and the
-design gives each to the process that decides it:
+Every value the records show is held by one process of the stack, the
+one that decides it ([Who reports each value](#who-reports-each-value)).
+Three of them are kept only because the records show them:
 
 * **A device's three strings**, kept by the bus core in the device's
   record at step 3 of the enumeration
-  ([Ports, hubs and devices](#ports-hubs-and-devices-the-bus-core)),
-  which the code does not perform, so until it does every string reads
-  `unknown`.
+  ([Ports, hubs and devices](#ports-hubs-and-devices-the-bus-core)).
 * **A port's last failure**, its step and reason, kept by the bus core
   in the port's history, set in the same update that moves the port
   into `disabling`, and replaced only by the port's next failure. The
@@ -4497,23 +4476,22 @@ design gives each to the process that decides it:
 * **A BOT function's breaks within its window**, the history no
   success clears ([Recovery](#recovery)), kept by the BOT function.
 
-The runtime agent answers only `[domains, Self | _]`, its own
-processes' paths and, in a configured domain that serves one, its
-served path ([design-live.md](design-live.md#the-runtime-agent)).
-
 ### The construction: a device's paths belong to its holder
 
-A path's owner is decided by construction: a process's domain is its
-pid's creation, and a domain's path names it
+Which runtime reports at a path is decided by construction: a
+process's path by the runtime of its domain, which its pid's creation
+names, and a domain's path by that domain's
 ([design-live.md](design-live.md#inspection)). This design adds one
-more owner of the same kind. A **device** is a built-in segment type of
+more reporter of the same kind. A **device** is a built-in segment type of
 the schema, as `proc_id` is: a name of the device service's table, in
-`/dev`'s encoding, whose owner is the domain the device service
-installed it in ([design-system.md](design-system.md#devices)). The
-manifest fixes that holder for the boot, and the domain service gives
-each incarnation of the holder a fresh domain id, so the owner of a
-device's path is a fact the system domain already holds and no domain
-can claim.
+`/dev`'s encoding, whose **holder** is the domain the device service
+installed it in ([design-system.md](design-system.md#devices)), the
+device table's own word. The manifest fixes the holder for the boot,
+and the domain service gives each incarnation of the holder a fresh
+domain id, so which runtime reports at a device's path is a fact the
+system domain already holds and no domain can claim. The holder reports
+at the path and never owns it: in the inspector a path's owner is whom
+its visibility lets read it, and below `[devices]` that is the machine.
 
 From that one rule:
 
@@ -4522,7 +4500,7 @@ From that one rule:
   heap size is its runtime's word. No fourth reporter is needed, and
   the record still says who spoke: the reporter `runtime`, and the
   controller record's `domain` attribute, which the service side fills.
-* **AT1 is widened by one owner.** The generator accepts a kind
+* **AT1 is widened by one reporter.** The generator accepts a kind
   reported by `runtime` at a path under a domain id, a process id or a
   device, or under a top-level path a configured domain serves, and
   refuses it anywhere else
@@ -4544,9 +4522,15 @@ From that one rule:
   `erx_schema:validate_record/1`. The worker fills `domain` itself and
   marks every attribute it takes `runtime`, whatever the frame says. So
   a domain can lie about its own controller, but cannot report another
-  holder's, or a controller after its holder's incarnation ended. A
-  device of no domain, or one whose holder is down, gets `unknown`
-  runtime attributes and the service attributes alone.
+  holder's, or a controller after its holder's incarnation ended.
+  While no incarnation of the holder lives, as while it restarts, or for
+  a device installed in no domain, each runtime attribute reads `{error,
+  unavailable}`; while the holder lives with no agent yet, booting or
+  refused, or the view is unknown, `unknown`; and when its agent misses
+  the wait, `{timeout, 500}`: the statuses a path a configured domain
+  serves takes in the same cases ([design-live.md](design-live.md#the-proc-tree),
+  "Never a stand-in's guess"). The service attributes are given
+  beside them.
 * **The agent answers only for its devices.** `erx_inspect_agent`
   answers a question below C for a C its domain's boot information
   names, and any other `{error, scope}`, as it answers a path of
@@ -4582,7 +4566,8 @@ collects, as it holds whether a domain lives, so `literals` of
 `[devices, C]` names `usb` from the table alone and never asks the USB
 domain ([design-live.md](design-live.md#the-inspect-service)). A
 controller whose holder is down still has its `usb` directory, and its
-`status` reads `unknown` but for `domain` ([Statuses](#statuses)):
+`status` reads `{error, unavailable}` but for `domain`
+([Statuses](#statuses)):
 nothing the USB domain does or fails to do makes the directory come or
 go.
 
@@ -4759,7 +4744,8 @@ Nothing is shown as a value that is not one ([design-live.md](design-live.md#ins
 
 | Status | When | Set by |
 | --- | --- | --- |
-| `unknown` | the holder is down or booting, or has no agent: every runtime attribute | the inspector |
+| `{error, unavailable}` | no incarnation of the holder lives, or the device is installed in no domain: every runtime attribute | the inspector |
+| `unknown` | the holder lives with no agent yet, or the view is unknown: every runtime attribute | the inspector |
 | `unknown` | the bus process is not there, while the bus group restarts: every attribute but `domain`, and the listings | the collector |
 | `unknown` | a string whose read failed, or not yet read; `flushes`, `blocks` and `block_length` before the readiness sequence ends; a device's `address` and `pipes` when no slot of the controller's answer names its reference; the attributes of a function instance that ended after the view | the collector |
 | `unsupported` | a string the device declares none of, its index 0; a counter of another function kind (`breaks` on a HID function, `keys_unmapped` on a BOT one) | the collector |
@@ -4769,7 +4755,7 @@ Nothing is shown as a value that is not one ([design-live.md](design-live.md#ins
 | `partial` | a listing cut at the inspector's page or at `inspect_reply_max` | the inspector |
 
 So a reader tells the Pi 4's cases apart: a domain that is down reads
-`[unknown]` everywhere but `domain`; a domain alive whose `pci` facet
+`[error]`, `{error, unavailable}`, everywhere but `domain`; a domain alive whose `pci` facet
 never came reads `state waiting`; a controller that stalled reads
 `[timeout N]` on its own attributes beside a bus view that answers; a
 stick that never answers reads a port in `settling` with `attempts`,
@@ -4852,6 +4838,7 @@ agents:
 | --- | --- |
 | the agent answers `{error, scope}` for a controller its domain does not hold | the agent's device check removed |
 | the inspector drops an answer for `U` from a domain other than C's holder, and from the holder's ended incarnation | the envelope check against the device service's holder removed |
+| with no living incarnation of C's holder every runtime attribute of `U` reads `{error, unavailable}`, and with one that has no agent `unknown` | the two stand-ins swapped, or both given `unknown` |
 | an answer claiming `domain` and a `kernel` reporter shows the worker's `domain` and `runtime` | the answer's attributes taken as the frame gives them |
 | an answer holding a string that is not UTF-8 reads `{error, invalid}` on every runtime attribute | the answer validated attribute by attribute and the rest kept |
 | a principal below scope `all`, the USB domain's own session among them, gets `{error, scope}` from `inspect`, `entries` and `literals` of `U` and its listings | `visible all` missing on a listing |

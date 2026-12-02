@@ -889,6 +889,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `tools/lib/erx/manifest.rb`), which a PCI function has none of, and rule serial-device-granted refuses a placed
   serial device no line grant names, so an image with the line unit on `line-pci` does not pack; the suite
   leaves the console out until line grants name a PCI function by its place (`Manifest.device_name`).
+* [Medium] device layer, inspection (`abi/inspection.txt`, [design-live.md](design-live.md#paths)): the `[devices]`
+  listing and each `[devices, Name]`, a `device_entry` record, are declared and nothing collects them, so
+  `/proc/devices` lists nothing and `/proc/devices/C/status` reads `{error, unsupported}`; only `literals` of
+  `[devices, Name]` answers, from the device service's table. Write their collector in the system domain over
+  `erx_inspector:devices/0`: the listing from the table, each record's `domain`, the holder, from the table and
+  the domain service; then declare the record's other attributes design-live.md names, the driver process,
+  interrupt bindings and DMA profile, with their types.
 * [Low] DMA check and device NIF, simplicity pass (CLAUDE.md, "Checks stay few and earn their place"): the DMA
   check is past the 1,000-line mark (`erx_device_ledger.c`, `erx_device_sequencer.c`, `erx_device_rules.c` and
   their headers, about 3,600 lines), and `otp/erts/emulator/nifs/erxos/erx_device.c` (about 3,250 lines) holds the

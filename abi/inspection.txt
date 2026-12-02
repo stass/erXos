@@ -317,6 +317,11 @@ inspection 1
     attr sets count reporters service visible any build all projections shell,host,proc,web
     attr set_duration duration reporters service visible any build all projections shell,host,proc,web
 
+  # A device of the device service's table, at [devices, Name]: the domain
+  # that holds it (docs/design-live.md, "Paths").
+  kind device_entry
+    attr domain domain_id reporters service visible all build all projections shell,host,proc,web
+
   # The USB stack's records, below a controller's [devices, C, usb]; every
   # value but a controller's domain is its holder's runtime's word.
   kind usb_controller
@@ -418,7 +423,7 @@ inspection 1
   # its stack's tree below it (docs/design-usb.md, "The root").
   path listing devices
     visible all
-  path listing devices *device
+  path device_entry devices *device
   path usb_controller devices *device usb
   path listing devices *device usb ports
   path usb_port devices *device usb ports *usb_route

@@ -711,7 +711,8 @@ A path's SEGMENTs are literal segments, identifiers that become atoms of
 `erx_schema`, and variable segments `*TYPE`, each one segment holding a
 value of TYPE, which is an integer, text or `proc_id` type, or the built-in
 `device`, a device of the device service's table by the name `/dev` gives
-it, of at most 255 bytes, whose owner is the domain that holds the device
+it, of at most 255 bytes, whose holder, the domain the device is
+installed in, is the one domain whose runtime reports at its paths
 ([design-usb.md](design-usb.md#the-construction-a-devices-paths-belong-to-its-holder));
 a path has at
 most 16 segments and a text segment type a MAX of at most 256, the web's

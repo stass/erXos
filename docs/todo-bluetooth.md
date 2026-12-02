@@ -257,10 +257,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   whole (`{error, failed}`). Let the schema bound a list of an enum's tuples by that enum, or derive the number.
 * [Medium] line service, inspection (docs/design-bluetooth.md, "Inspection"): the line service's line at the
   system domain's `/proc` (bytes each way, breaks, resets, `since` in monotonic seconds) is not declared in
-  `abi/inspection.txt`; declare it with its prefixes `[devices]` and `[devices, Name]`, whose device record no
-  collector gives yet,
-  and move counters the line drivers write to the log, such as `erx_mini_uart`'s receive overruns
-  (todo-drivers.md), onto it, at `[devices, Name, line]` as design-live.md's Paths table gives it.
+  `abi/inspection.txt`; declare it at `[devices, Name, line]`, as design-live.md's Paths table gives it, below the
+  `[devices]` listing and `[devices, Name]` record the schema declares (their collector is todo-drivers.md's
+  device-layer inspection item), and move counters the line drivers write to the log, such as `erx_mini_uart`'s
+  receive overruns (todo-drivers.md), onto it.
 * [Medium] bluetooth, the Pi 4's patch (docs/design-bluetooth.md "The bring-up", step 4, and "Decisions", 4):
   the Pi 4's development manifest names no patch, so its controller runs on the ROM alone, because no Pi 4 image
   carries `BCM4345C0.hcd` and the fetch step does not pin it; fetch and pack it into `erx_bt`'s `priv` directory of

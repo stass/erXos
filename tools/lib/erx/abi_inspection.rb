@@ -61,7 +61,7 @@ module Erx
       # A device of the device service's table, named as /dev names it: its
       # catalogue index and compatible string, "9-pci1b36,000d"
       # (docs/design-usb.md, "The construction: a device's paths belong to its
-      # holder"). Its owner is the domain the device service installed it in.
+      # holder"). Its holder is the domain the device service installed it in.
       DEVICE_NAME_MAX = 255
       VALUE_MEMBERS = %w[integer text atoms list tuple].freeze
       RESERVED = (CATEGORIES + BUILTIN_TYPES + %w[listing none]).freeze
@@ -588,7 +588,7 @@ module Erx
           if served_by(item, shapes)
             others = attrs.reject { |attr| attr.reporters == ['runtime'] }.map(&:key)
             line.fail!("served kind #{item.kind} has attributes another reporter than runtime reports: #{others.join(', ')}") if others.any?
-          elsif attrs.none? { |attr| attr.reporters.include?('runtime') } || owned(item)
+          elsif attrs.none? { |attr| attr.reporters.include?('runtime') } || names_reporter(item)
             nil
           elsif item.segments.size == 1
             line.fail!("kind #{item.kind}, which runtime reports, is at a top-level path no served_by marks")
@@ -597,12 +597,13 @@ module Erx
           end
         end
 
-        # The segment types that name what a runtime may report about: its
-        # own domain, its own processes, and a device installed in its domain
-        # (docs/design-app-trees.md, AT1).
-        OWNING_TYPES = %w[domain_id proc_id device].freeze
+        # The segment types that name the domain whose runtime reports a
+        # path: the domain itself, a process's domain, and a device's
+        # holder, the domain it is installed in (docs/design-app-trees.md,
+        # AT1).
+        REPORTER_TYPES = %w[domain_id proc_id device].freeze
 
-        def owned(item) = item.segments.any? { |segment| segment.variable? && OWNING_TYPES.include?(segment.type) }
+        def names_reporter(item) = item.segments.any? { |segment| segment.variable? && REPORTER_TYPES.include?(segment.type) }
 
         # The mark of ITEM's top-level prefix, which every path below it inherits.
         def served_by(item, shapes)

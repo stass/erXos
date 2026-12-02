@@ -106,7 +106,7 @@ handle(_Message, _Self, _SystemId) ->
 
 -doc """
 The answer of domain Self's runtime to Query: its collectors' record or
-listing for a path Self owns, `{error, scope}` for any other question.
+listing for a path Self reports, `{error, scope}` for any other question.
 """.
 -spec answer(query() | term(), agent_self()) -> answer().
 answer({entries, [processes]}, _Self) ->
@@ -114,12 +114,12 @@ answer({entries, [processes]}, _Self) ->
 answer({inspect, [domains, Id], Options}, {Id, _Name}) when is_map(Options) ->
     erx_runtime_records:domain(Id);
 answer({inspect, Path, Options}, Self) when is_map(Options) ->
-    case owns(Path, Self) of
+    case reports(Path, Self) of
         true -> erx_inspector:inspect(Path, all, Options);
         false -> {error, scope}
     end;
 answer({entries, Path}, Self) ->
-    case owns(Path, Self) of
+    case reports(Path, Self) of
         true -> erx_inspector:entries(Path, all);
         false -> {error, scope}
     end;
@@ -140,19 +140,20 @@ runtime_only(#{kind := Kind, attrs := Attrs} = Record) ->
                                  end, Attrs)}.
 
 -doc """
-Whether domain Self owns Path: its own domain's paths, a process of its
-own domain with every path below it, and a path the schema marks as
-served by a configured domain of Self's name. This is the bound on what the
+Whether domain Self reports Path, a path its runtime speaks for: its own
+domain's paths, a process of its own domain with every path below it,
+and a path the schema marks as served by a configured domain of Self's
+name. This is the bound on what the
 agent answers, not a promise of an answer: below `[domains, Self]`,
 erx_inspector collects a domain's paths only in the system domain
 (erx_inspector:collects_domain/2), so such a path is still `{error,
 scope}`, which is why answer/2 takes `[domains, Self]` itself from
 erx_runtime_records.
 """.
--spec owns(term(), agent_self()) -> boolean().
-owns([domains, Id | _], {Id, _Name}) -> true;
-owns([processes, {pid, Id, _Number, _Serial} | _], {Id, _Name}) -> true;
-owns(Path, {_Id, Name}) -> erx_schema:served_by(Path) =:= {ok, Name}.
+-spec reports(term(), agent_self()) -> boolean().
+reports([domains, Id | _], {Id, _Name}) -> true;
+reports([processes, {pid, Id, _Number, _Serial} | _], {Id, _Name}) -> true;
+reports(Path, {_Id, Name}) -> erx_schema:served_by(Path) =:= {ok, Name}.
 
 -doc "A domain's name as its node Node spells it: the node's name before the `@`.".
 -spec node_name(node()) -> binary().

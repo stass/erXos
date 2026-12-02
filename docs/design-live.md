@@ -2524,11 +2524,11 @@ memory and work, charged to it.
   domain id, a process id or a device, or under a top-level path a
   configured domain serves (below), and its generator refuses any
   other. A device is a built-in segment type naming an entry of the
-  device service's table, owned by the domain the device service
+  device service's table, whose holder is the domain the device service
   installed it in: the worker asks only that domain's current
   incarnation about a device's path and takes the answer only by the
   checks of "What the inspector believes", filling the `domain`
-  attribute itself ([design-usb.md](design-usb.md#inspection)). Owning
+  attribute itself ([design-usb.md](design-usb.md#inspection)). Holding
   a device lets a runtime report at its paths, never read them: who
   reads is the kinds' visibility alone. So `/proc` holds what the
   system observes, the kernel's, the system services', the configured

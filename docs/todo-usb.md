@@ -285,13 +285,36 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   level since the shell keeps bindings, keep one tracer, and give `UsbDevice` an optional port so it replaces the
   strings. The line test parses each line alone; linting them in order with the shell's accumulated bindings
   (`erl_lint:exprs/2`) would catch a binding one line leaves that a later one matches.
-* [Medium] USB, `abi/inspection.txt` ([design-usb.md](design-usb.md#inspection)): no `usb` kind. Declare
-  the kinds, types and paths of its "Inspection" below `[devices, C, usb]`, the `device` segment type and
-  AT1's device clause, give `literals` of `[devices, C]` the device's role from the device service's table,
-  keep the three facts it names in their processes, and write `erx_usb_inspect` and the agent's device check.
-  Without these paths a device that never enumerates leaves no trace: on the Raspberry
-  Pi 4 a dead stick showed only as silence after the PCIe lines and `medium none` at `/media/disk0/status`,
-  which a stalled controller, a lost grant or a regression would show the same way.
+* [Medium] USB, inspection ([design-usb.md](design-usb.md#inspection)): `abi/inspection.txt` declares the stack's
+  kinds below `[devices, C, usb]`, and `literals` of `[devices, C]` names `usb` from the device service's table,
+  but nothing collects them: every path below `usb` answers `{error, unsupported}`. Write `erx_usb_inspect`, the
+  collector in the USB domain; route a path below a device to its holder's current incarnation in
+  `erx_inspect_worker`, with `{error, unavailable}` while no incarnation lives and `unknown` while it has no agent;
+  give the agent its device check; and keep the three facts "Facts kept for inspection" names in their processes.
+  Without these paths a device that never enumerates leaves no trace: on the Raspberry Pi 4 a dead stick showed
+  only as silence after the PCIe lines and `medium none` at `/media/disk0/status`, which a stalled controller, a
+  lost grant or a regression would show the same way. The stack holds most of what the records show, each fact in
+  one process, and nothing reads it for inspection:
+
+  | Fact | Held by | Where |
+  | --- | --- | --- |
+  | every port's state, a `disabling` or `disabled` port's reason among them | the bus core | `port_state()`, `erx_usb_bus_core.erl:209-215`, exported by `ports/1` (`:349-352`) |
+  | every port's attempts in the window and over-current changes | the bus core | `port_history()` (`:225-226`), exported by `histories/1` (`:354-357`) |
+  | every device's route, speed, slot, decoded device descriptor, functions and runs, each run's state, number and ends | the bus core | `device()` and `run()` (`:311-318`, `:328-329`), exported by `devices/1` (`:414-416`) |
+  | each living function instance's device reference, interface and run number | the bus process | `instance()` in `erx_usb_bus.erl:72` |
+  | each slot's device reference and address, and each pipe's state | the controller process | `slot_record()` and `pipe_record()`, `erx_xhci_core.erl:381`, `:369-372`, `:248` |
+  | a HID function's unmapped keys, short reports and reports of an unknown id | the HID function | `counts()`, `erx_hid_core.erl:69` |
+  | each unit's course, and the reason a unit is not served | the BOT function | `unit()`, `erx_usb_bot.erl:98-102`, set `{unserved, Reason}` at `:332`, `:334` and `:382` |
+
+  `erx_usb_pipe` holds only its pipe's handle; the controller owns the
+  pipe's state. The bus core drops the address the controller assigns
+  (`erx_usb_bus_core.erl:505-506`) and keeps no copy of it: the
+  controller's slot record is its one holder. The bus group's restart
+  count is OTP's supervisor's own and is not exported.
+
+  The bus core does not perform step 3 of the enumeration, so until it does every string reads `unknown`.
+  The runtime agent answers only `[domains, Self | _]`, its own processes' paths and, in a configured domain that
+  serves one, its served path ([design-live.md](design-live.md#the-runtime-agent)).
 * [Medium] USB, `docs/design-usb.md` ([The TRB ring form](design-usb.md#the-trb-ring-form)): the design names
   neither `complete/2`'s second argument nor `negotiate/2`'s wanted value and answer for the TRB form. `erx_xhci`
   assumes `complete(Dev, events)` and `negotiate(Dev, 0)` answering `{ok, _}`, all in its section "The device NIF's TRB

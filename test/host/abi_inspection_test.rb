@@ -461,7 +461,7 @@ class AbiInspectionTest < Minitest::Test
     stopgap = inspection.stopgaps.fetch('liberx_pool')
     assert_equal %w[kernel root\ pool], [stopgap.category, stopgap.label]
     assert_equal %w[machine cpu group budget domain thread process log module start_table app clock bt bt_connection bt_bond
-                    cpu_clock usb_controller usb_port usb_device usb_function usb_unit],
+                    cpu_clock device_entry usb_controller usb_port usb_device usb_function usb_unit],
                  inspection.kinds.keys
     derived = inspection.kinds.fetch('budget').reject { |attr| attr.derived.empty? }.map(&:key)
     assert_equal %w[spending borrowing room deficit give_back], derived
