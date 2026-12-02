@@ -81,7 +81,8 @@ handle_entry(uint64_t handle)
  * After a close, the old value is ERX_ESTALE once its entry holds a handle again, to a
  * memory object that a two-page map would take. Free entries are taken first in, first
  * out, so dups closed again go behind the closed entry and the dups reach it after at most
- * the table's free entries.
+ * the table's free entries, fewer than ERX_CAPS_MAX. The successor comes first, so it
+ * cannot take the closed entry itself.
  */
 static bool
 stale_after_reuse(void)
@@ -89,11 +90,11 @@ stale_after_reuse(void)
 	uint64_t closed, successor, copy = ERX_CAP_NULL;
 	bool reused = false;
 
-	if (erx_mem_create(0, PAGE, 0, &closed) != ERX_OK || handle_close(closed) != ERX_OK)
-		return (false);
 	if (erx_mem_create(0, 2 * PAGE, 0, &successor) != ERX_OK)
 		return (false);
-	for (uint32_t tries = 0; !reused && tries < erx_space_cap_limit_max(); tries++) {
+	if (erx_mem_create(0, PAGE, 0, &closed) != ERX_OK || handle_close(closed) != ERX_OK)
+		return (false);
+	for (uint32_t tries = 0; !reused && tries < ERX_CAPS_MAX; tries++) {
 		if (erx_cap_dup(successor, &copy) != ERX_OK)
 			break;
 		reused = handle_entry(copy) == handle_entry(closed);
@@ -116,6 +117,7 @@ wrappers_stale(uint64_t gone)
 
 	if (erx_gate_create(0, &gate) != ERX_OK)
 		return (false);
+	/* erx_space_create(budget, parent, fault, label, flags, cap_limit): a stale parent, fault gate, budget. */
 	stale = erx_space_create(0, gone, gate, 0, 0, 4, &space) == ERX_ESTALE &&
 	    erx_space_create(0, ERX_CAP_SELF, gone, 0, 0, 4, &space) == ERX_ESTALE &&
 	    erx_space_create(gone, ERX_CAP_SELF, gate, 0, 0, 4, &space) == ERX_ESTALE && space == ERX_CAP_NULL &&

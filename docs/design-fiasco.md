@@ -405,12 +405,13 @@ fault that test must catch:
   `ERX_ESTALE`, drives one entry through retirement, and checks the reuse order and every refusal
   of the lookup, reaps after a destroy whose record is already taken again, expecting the
   destroyed object's entries freed in every table, their old values `ERX_ESTALE` to a find and a
-  close, the new object's holders unchanged and a reused entry at a new generation, and drives the space-create, image-map and pass
-  wrappers with a stale handle, expecting `ERX_ESTALE` from each. Seeded faults: the close not
+  close, the new object's holders unchanged and a reused entry at a new generation. Seeded faults: the close not
   advancing the generation, under which the old value names the new object; the generation compared
   after the kind, under which a reused entry of another kind answers `ERX_ETYPE`; a retired entry put
-  back on the list; the close decrementing without comparing the record's generation, under which the
-  new object loses a holder; and a wrapper mapping a lookup failure to `ERX_ETYPE`.
+  back on the list; and the close decrementing without comparing the record's generation, under which the
+  new object loses a holder. The wrappers that pass the lookup's answer on (`service_task.c`,
+  `object.c`) include Fiasco's headers and build only for the target, so the *A stale handle* case of
+  [The backend's cases](#the-backends-cases) drives them.
 * IRQ placement and the direct stubs, in `irq.c`, `object.c` and the stubs: the window, the
   placement at create, duplicate and pass, the unmap at close, and the `l4_irq_trigger` and
   `l4_irq_unmask` stubs. The *direct doorbell* and *destroyed handle* cases of
@@ -4894,7 +4895,7 @@ ran the code it claims to:
 | **Function-API set** on each backend that carries a case's row, refusals included | a refusal changed in one backend |
 | **Mapping between tasks**, `native_space` and `fiasco_vm_test.rb`: the writer's bytes reach the reader; the pool returns only after the last release; maps over committed pages refused | the mapping list's decrement removed; the overlap check removed |
 | **Revoke**, `native_space`: the creator's destroy faults every holder's next read; another task's destroy is `ERX_ERIGHTS` | the revoke step removed |
-| **A stale handle**, `function_api`: after a destroy, a doorbell's trigger and a service call on its handle both answer `ERX_ESTALE` while the holder keeps the entry; after a close, a service call on the old value answers `ERX_ESTALE` once the entry is taken again by an object of the same kind | the root freeing the holder's entry at the destroy; the close not advancing the entry's generation, under which the old value names the new object |
+| **A stale handle**, `function_api`: after a destroy, a service call on the handle, a duplicate, a destroy and a close each answer `ERX_ESTALE`, as do the space-create wrapper given it as parent, fault gate or budget, the image-map wrapper given it as the space and the pass wrapper given it as the target, and the map still does once the record holds a new object; after a close, a service call on the old value answers `ERX_ESTALE` once the entry is taken again by an object of the same kind. A destroyed doorbell is the *destroyed handle* case of [The release's cases](#the-releases-cases) | the close not advancing the entry's generation, under which the old value names the new object; a wrapper mapping a lookup failure to `ERX_ETYPE` |
 | **The tree**, `native_space`: a child's exit record, `ERX_EXIT_PARENT`, before its parent's | children walked after their parent |
 | **Passing**, `native_space`: copies and moves within the mask less `DESTROY`, `ERX_ELIMIT` past room, a gate's handle `ERX_ENOTSUP` | none of its own: the holder's map fails if a copy does not raise the count |
 | **A session's install**, `native_space`: a parent binds into its child's group before the child runs, installs a budget, a group, both channel sides and a doorbell, and starts it with the values in `program_arg`'s registers; the child is refused a bind into a group it neither created nor is home of, and the parent a pass into its own space | the creator's bind refused; a bind into any group allowed; a pass into the caller's own space allowed; the trampoline loading fewer than eight registers |

@@ -58,6 +58,9 @@ uint32_t	erx_fiasco_object_capacity(void);
 
 /* The record a task's handle names, of this kind: erx_backend_handle_find's refusals. */
 int	erx_fiasco_object_find(uint32_t task, uint64_t handle, uint32_t kind, uint32_t *index) ERX_WARN_UNUSED_RESULT;
+/* The same, through an entry holding every right of needed (ERX_HR_*): else ERX_ERIGHTS. */
+int	erx_fiasco_object_find_right(uint32_t task, uint64_t handle, uint32_t kind, uint32_t needed, uint32_t *index)
+	    ERX_WARN_UNUSED_RESULT;
 
 /*
  * An object's end: its mappings go from every space, what it holds goes, then its

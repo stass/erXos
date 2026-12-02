@@ -191,11 +191,21 @@ erx_fiasco_object_handles_used_all(void)
 	return (used);
 }
 
-/* The lookup with no right needed: no call names the right it needs. */
+/*
+ * The lookup that asks for no right. The calls that need one but still come here are the
+ * rights-per-handle item of docs/todo-fiasco.md.
+ */
 int
 erx_fiasco_object_find(uint32_t task, uint64_t handle, uint32_t kind, uint32_t *index)
 {
 	return (erx_backend_handle_find(&object_records, object_handles_of(task), handle, kind, 0, index));
+}
+
+/* The lookup of a call that needs every right of needed (ERX_HR_*). */
+int
+erx_fiasco_object_find_right(uint32_t task, uint64_t handle, uint32_t kind, uint32_t needed, uint32_t *index)
+{
+	return (erx_backend_handle_find(&object_records, object_handles_of(task), handle, kind, needed, index));
 }
 
 void

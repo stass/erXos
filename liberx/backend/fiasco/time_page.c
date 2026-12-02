@@ -90,10 +90,7 @@ erx_fiasco_time_page_map(uint32_t task)
 	return (erx_fiasco_vm_object_map(task, time_record, ERX_FIASCO_TIME_PAGE_ADDR, ERX_PAGE_SIZE, 0, ERX_PROT_R));
 }
 
-/*
- * The root's check of the caller's WRITE right on the time page (docs/design-time.md, "On Fiasco")
- * is not built: the backend checks no right, so time_page_cap names nothing here (TODO.md).
- */
+/* A service call, which checks the caller's handle (erx_fiasco_time_set_offset_body). */
 int
 erx_time_set_offset(erx_cap_t time_page_cap, uint64_t offset_ns)
 {
@@ -104,12 +101,25 @@ erx_time_set_offset(erx_cap_t time_page_cap, uint64_t offset_ns)
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_TIME_SET_OFFSET, &request, sizeof(request), &reply));
 }
 
-/* Stores the offset as given: the page moves wall time only, never the counter. */
+/*
+ * Stores the offset as given: the page moves wall time only, never the counter. The caller's
+ * handle must name the time page through an entry holding WRITE, which only the root's does
+ * (docs/design-time.md, "On Fiasco"): the lookup's refusal, ERX_ERIGHTS without WRITE, and
+ * ERX_ETYPE for any other memory object.
+ */
 int
-erx_fiasco_time_set_offset_body(uint64_t offset_ns)
+erx_fiasco_time_set_offset_body(uint32_t caller, uint64_t time_page_cap, uint64_t offset_ns)
 {
-	const uint64_t seq = atomic_load_explicit(&time_page->seq, memory_order_relaxed);
+	uint32_t record;
+	const int status = erx_fiasco_object_find_right(caller, time_page_cap, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_WRITE,
+	    &record);
+	uint64_t seq;
 
+	if (status != ERX_OK)
+		return (status);
+	if (record != time_record)
+		return (ERX_ETYPE);
+	seq = atomic_load_explicit(&time_page->seq, memory_order_relaxed);
 	if (offset_ns > ERX_TIME_OFFSET_MAX)
 		return (ERX_EINVAL);
 	if (seq >= ERX_FIASCO_TIME_SEQ_LAST)

@@ -1338,16 +1338,16 @@ case_time(void)
 static void
 case_clock(void)
 {
-	const uint32_t read = ERX_HR_READ | ERX_HR_MAP, write = read | ERX_HR_WRITE;
+	const uint32_t reader = ERX_HR_READ | ERX_HR_MAP, writer = reader | ERX_HR_WRITE;
 	uint64_t other = ERX_CAP_NULL, task = 0, time_held, other_held;
 	int64_t status = INT64_MIN, offset = 0;
 	bool cold = true;
 	bool passed = set_exact(CLOCK_HELD_NS) && erx_mem_create(0, PAGE, 0, &other) == ERX_OK &&
 	    task_make(&task, SHARED_ADDR, SHARED_PAGES);
 
-	item_put(0, erx_fiasco_time_object(), read, false);
-	item_put(1, other, write, false);
-	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK && item_passed(0, read) && item_passed(1, write);
+	item_put(0, erx_fiasco_time_object(), reader, false);
+	item_put(1, other, writer, false);
+	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK && item_passed(0, reader) && item_passed(1, writer);
 	time_held = item_word(0, 1);
 	other_held = item_word(1, 1);
 	/* The task's first entries are young, so both values fit the argument's fields. */

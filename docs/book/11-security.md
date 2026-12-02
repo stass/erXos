@@ -575,8 +575,8 @@ not built ([chapter 14](14-files.md)).
 
 A clock set a year ahead rejects every TLS certificate; a clock set
 back accepts expired ones. This section follows the right to set it,
-and ends where the system as built does not hold that right: any task
-can ask the root service to set the clock.
+and ends where the system as built does not hold that right: a pass
+can add it to a handle that lacks it.
 
 ### 11.8.1 The grants
 
@@ -643,7 +643,7 @@ which domain asked.*
    checks the offset's range and writes the time page, which every
    domain maps read-only. The answer travels back the same way.
 
-### 11.8.3 Three refusals, and one gap
+### 11.8.3 Four refusals, and one gap
 
 **A session that holds `sample` asks to set.** The operation check in
 `ntpd`'s clock facet finds `set` missing from the grant and answers
@@ -657,23 +657,23 @@ learned the pid of root's clock facet, the system domain's funnel
 would drop its frame, because the facet is exported to root's session
 only; the facet's own check of `D` stands behind that.
 
-**Code that bypasses `liberx`.** Here the system as built falls short.
-The root service does not check which task asks it to set the clock:
-it serves that request from any task. What keeps other domains from
-sending it is their own `liberx`, whose setter answers `ERX_ENOTSUP`
-in every task but the system domain without sending anything. Code
-that builds the request itself can set the clock. In a build that
-runs trusted code only, no code does, so the facet rows are held by
-the code that follows them, not enforced against code that does not
-([design-time.md, On Fiasco](../design-time.md#on-fiasco)).
-
-The design closes the gap with section 11.4.3's rights. The setter
-names the time page's handle, and the root checks the caller's write
-right on it, answering `ERX_ERIGHTS` without one. Only the system
-domain holds the time page with that right. The facet then decides
-which domain may ask the clock service, and the root decides that
-only the clock service may write the page. That check is designed and
-not built.
+**Code that bypasses `liberx`.** A domain's own `liberx` answers
+`ERX_ENOTSUP` to the setter in every task but the system domain,
+without sending anything, but code that builds the request itself
+still reaches the root service. The request names the time page's
+handle, and the root checks the caller's write right on it with
+section 11.4.3's rights: it answers `ERX_ERIGHTS` to a handle without
+that right and `ERX_ETYPE` to a handle with it to any other object.
+The system domain alone is given the time page with that right
+([design-time.md, On Fiasco](../design-time.md#on-fiasco)). The facet
+decides which domain may ask the clock service, and the root decides
+that only the system domain may write the page. Here the system as
+built still falls short: every domain holds the time page read-only,
+and a pass gives the receiver the rights the pass's mask names, not
+those the sender holds, so a domain can pass its handle into a space
+of its own with the write right added, and that space can set the
+clock. Section 11.4.3's intersection at a pass is designed and not
+built.
 
 ## 11.9 Principals, sessions and quotas
 
@@ -966,7 +966,8 @@ it could still:
   plain memory object (section 11.10.2);
 * commit pages past its budget until the machine's pool runs dry
   (section 11.9.2);
-* set the wall clock by sending the root the setter's request itself
+* set the wall clock, through a pass of its read-only handle to the
+  time page into a space of its own with the write right added
   (section 11.8.3);
 * spin every thread it can create, and send requests and take faults
   as fast as its threads can, delaying every other domain's setup on
@@ -1033,7 +1034,8 @@ facets and file grants, each checked on the target's side, and none
 conferred by knowing a name. The Erlang layer's checks hold against
 any code, except that other domains' messages can fill the system
 domain's atom table. The root's layer holds less: handles carry no
-rights, budgets refuse nothing, any task can set the clock, and any
+rights past their first holder, budgets refuse nothing, a pass can
+hand on the right to set the clock, and any
 domain can run code it wrote into its own memory. Every sink that
 shows a stranger's text escapes it with tables generated from one
 file, and every build says at boot that it runs trusted code only.

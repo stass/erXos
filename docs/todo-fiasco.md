@@ -5,13 +5,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Major initiatives
 
-* [High] 0.2 on Fiasco, `liberx/backend/fiasco`: two pieces of the first part of the design's
-  [Verification](design-fiasco.md#handles) note are open: the *A stale handle* case of the function API
-  suite, and the test that drives the space-create, image-map and pass wrappers with a stale handle, expecting
-  `ERX_ESTALE`, with a wrapper mapping a lookup failure to `ERX_ETYPE` as its seeded fault. The design puts that
-  test in `test/host/handles_test.rb`, but the wrappers (`service_task.c`, `erx_fiasco_task_create_body`,
-  `erx_fiasco_task_image_map_body`; `object.c`, `erx_fiasco_cap_pass_body`) include Fiasco's headers and build
-  only for the target, so it belongs in a guest suite, or the design's note changes.
 * [Medium] 0.2 on Fiasco, `tools/lib/erx/manifest.rb`: property 19's clause 9
   ([design-packaging.md](design-packaging.md#the-builds-check)) is not built, so nothing shares out the
   page index's labels, the task table's `ERX_FIASCO_TASK_ROWS` or the threads' share of the root's slot pool
@@ -217,11 +210,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service_task.c` (`:515-526`): `erx_image_map` answers
   `ERX_ENOMEM` for any failure of the slice lookup or of a segment's share or load; pass on the slice's and the
   reserve's own statuses ([design-fiasco.md](design-fiasco.md#the-call-table)).
-* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.c` (the `ERX_FIASCO_CALL_TIME_SET_WALL` case): the
-  setter takes no handle, its dispatch passes the body the request's `wall_ns` alone, and it checks no right,
-  so any task sets the wall clock. Make it a call on the time page's handle that checks `WRITE` and answers
-  `ERX_ERIGHTS` without it, with the release case "the wall clock"
-  ([design-fiasco.md](design-fiasco.md#the-releases-cases), [design-time.md](design-time.md#on-fiasco)).
 * [High] 0.2 on Fiasco, `liberx/backend/fiasco` (`vm.c:735`, `irq.c:174`, `watchdog_thread.c:87`, `service.c:198-232`,
   `:728-734`, `service_task.c:302-308`): the design's `charge.c` and its `fiasco-charge` chokepoint do not exist:
   there is no such file and no such rule under `tools/lib/erx/chokepoint_rules`. The Fiasco calls that charge a
@@ -345,12 +333,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   a umtx wait on the semaphore the park shares, so an up the race left over returns that wait early and is
   gone before the quiet park looks. The quiet park catches only an up arriving after `settle`; a wait that
   does not block on the semaphore, or a zero-deadline down right after the race, would catch both.
-* [Medium] Fiasco backend, lookup error precedence (`liberx/backend/fiasco/service_task.c:330`): the space-create
-  wrapper turns every failure of its `parent` and `fault` lookups into `ERX_ETYPE`, so a stale handle answers
-  `ERX_ETYPE` where design-fiasco.md's "Reserved values and error precedence" passes the lookup's `ERX_ESTALE`
-  through unchanged and keeps `ERX_ETYPE` for a live object of another kind. Return the lookup's status, check the
-  other wrappers that take a handle for the same collapse, and test the wrappers with a stale handle, not only
-  `handle_find`, with the seeded fault the design names.
 * [Low] Fiasco backend, `musl/src/internal/erxos/syscall.c`: `munmap` of part of an object's mapping is `EINVAL` and
   `mprotect` over one `ENOTSUP`, where FreeBSD does both; nothing reaches it until musl maps objects.
 * [Low] Fiasco backend, `liberx/backend/fiasco/runtime_entry.c` (`tree_facts`): the root accepts the firmware's tree
@@ -1058,7 +1040,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   its request carries only the caller and the handle (`abi/erx_abi.txt`, `erx_fiasco_cap_request`): give
   `erx_cap_dup` the mask erXos's kernel's call takes (`include/erx/cap.h`), a generated request with a mask field,
   the decoder and the dispatch (`service.c`, `ERX_FIASCO_CALL_CAP_DUP`) passing it to the body, and its callers
-  passing their masks.
+  passing their masks. The wall clock's setter is the one call that checks a right (`time_page.c`, through
+  `erx_fiasco_object_find_right`, which the needed-right argument folds into `erx_fiasco_object_find`), and the
+  pass undoes it: every domain holds the time page read-only, and a pass of that handle into a space it created
+  with `WRITE` in the mask gives that space a handle the setter accepts, so any domain can still set the clock.
 * [Medium] Fiasco backend, placement rights of the request gate and the thread semaphores
   (`liberx/backend/fiasco/service_task.c:306-308`, `service.c:732-734`): both are mapped into the task with
   `L4_CAP_FPAGE_RWS`, where the design places the gate with the send right alone and a semaphore with only the
@@ -1069,12 +1054,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   capability with S named through the call's typed item, is unverified: the lookup lives in a Fiasco header
   erXos does not read. If it can, it most likely harms only that task. Map the gate without S, since a send
   needs no right (`ipc_gate.cpp:471-512`), and each semaphore with what up and down need.
-* [High] Fiasco backend, `liberx/backend/fiasco/service.c` (the `ERX_FIASCO_CALL_TIME_SET_OFFSET` case),
-  blocks 0.2: the dispatch passes the body the request's `offset_ns` alone, never its `caller`, and checks
-  no right, so any task sets the wall clock, against the first release build's contract that an app cannot
-  ([design-fiasco.md](design-fiasco.md), the release's cases) and the root's `WRITE` check of
-  [design-time.md](design-time.md#on-fiasco); certificate checks follow the clock. Pass the caller, check
-  `WRITE` on its time-page handle, answer `ERX_ERIGHTS` without it, with a backend case.
 * [Low] Fiasco backend, the Pi 4's hardware watchdog (`liberx/backend/fiasco/watchdog_thread.c`): a Fiasco panic
   resets through PSCI's system reset on the panicking CPU alone, and TF-A's BL31 makes it by writing WDOG with
   10 ticks, about 153 us (`plat/rpi/common/rpi3_pm.c`, `rpi3_watchdog_reset`). The root's watchdog thread, still

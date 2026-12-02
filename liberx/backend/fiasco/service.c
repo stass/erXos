@@ -401,6 +401,7 @@ service_run(const erx_fiasco_wire_decoded_t *decoded, erx_fiasco_reply_t *reply)
 	const void *const words = decoded->request;
 	const erx_fiasco_vm_range_request_t *const range = words;
 	const erx_fiasco_vm_flagged_request_t *const flagged = words;
+	const erx_fiasco_time_set_offset_request_t *const set_offset = words;
 
 	switch (decoded->call) {
 	case ERX_CALL_DEBUG_LOG:
@@ -443,7 +444,7 @@ service_run(const erx_fiasco_wire_decoded_t *decoded, erx_fiasco_reply_t *reply)
 	case ERX_FIASCO_CALL_IRQ_UNBIND:
 		return (service_irq(decoded, reply));
 	case ERX_FIASCO_CALL_TIME_SET_OFFSET:
-		return (erx_fiasco_time_set_offset_body(((const erx_fiasco_time_set_offset_request_t *)words)->offset_ns));
+		return (erx_fiasco_time_set_offset_body(decoded->task, set_offset->time_page, set_offset->offset_ns));
 	case ERX_FIASCO_CALL_MEM_CREATE:
 		return (erx_fiasco_task_mem_create_body(decoded->task, words, &reply->first));
 	case ERX_FIASCO_CALL_MEM_CREATE_PAGED:
