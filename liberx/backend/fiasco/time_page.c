@@ -98,10 +98,9 @@ int
 erx_time_set_offset(erx_cap_t time_page_cap, uint64_t offset_ns)
 {
 	const erx_fiasco_time_set_offset_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .offset_ns = offset_ns };
+	    .time_page = time_page_cap.raw, .offset_ns = offset_ns };
 	erx_fiasco_reply_t reply;
 
-	(void)time_page_cap;
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_TIME_SET_OFFSET, &request, sizeof(request), &reply));
 }
 

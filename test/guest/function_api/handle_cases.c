@@ -70,9 +70,63 @@ function_api_case_generations(void)
 	    handle_close(next) == ERX_ESTALE);
 }
 
+/* A handle value's entry number, its bits below the generation (abi/kernel.txt, "Capability values and tables"). */
+static uint64_t
+handle_entry(uint64_t handle)
+{
+	return (handle & ((UINT64_C(1) << ERX_CAP_SLOT_BITS) - 1));
+}
+
+/*
+ * After a close, the old value is ERX_ESTALE once its entry holds a handle again, to a
+ * memory object that a two-page map would take. Free entries are taken first in, first
+ * out, so dups closed again go behind the closed entry and the dups reach it after at most
+ * the table's free entries.
+ */
+static bool
+stale_after_reuse(void)
+{
+	uint64_t closed, successor, copy = ERX_CAP_NULL;
+	bool reused = false;
+
+	if (erx_mem_create(0, PAGE, 0, &closed) != ERX_OK || handle_close(closed) != ERX_OK)
+		return (false);
+	if (erx_mem_create(0, 2 * PAGE, 0, &successor) != ERX_OK)
+		return (false);
+	for (uint32_t tries = 0; !reused && tries < erx_space_cap_limit_max(); tries++) {
+		if (erx_cap_dup(successor, &copy) != ERX_OK)
+			break;
+		reused = handle_entry(copy) == handle_entry(closed);
+		if (!reused && handle_close(copy) != ERX_OK)
+			break;
+	}
+	return (reused && map_two_pages(closed) == ERX_ESTALE && handle_close(closed) == ERX_ESTALE &&
+	    map_two_pages(copy) == ERX_OK && erx_object_destroy(successor) == ERX_OK && handle_close(copy) == ERX_ESTALE);
+}
+
+/*
+ * The space-create, image-map and pass wrappers pass a stale handle's lookup failure on
+ * unchanged, whichever argument names it (docs/design-fiasco.md, "Handles").
+ */
+static bool
+wrappers_stale(uint64_t gone)
+{
+	uint64_t gate, space = ERX_CAP_NULL, start;
+	bool stale;
+
+	if (erx_gate_create(0, &gate) != ERX_OK)
+		return (false);
+	stale = erx_space_create(0, gone, gate, 0, 0, 4, &space) == ERX_ESTALE &&
+	    erx_space_create(0, ERX_CAP_SELF, gone, 0, 0, 4, &space) == ERX_ESTALE &&
+	    erx_space_create(gone, ERX_CAP_SELF, gate, 0, 0, 4, &space) == ERX_ESTALE && space == ERX_CAP_NULL &&
+	    erx_image_map(gone, ERX_CAP_NULL, 0, &start) == ERX_ESTALE && erx_cap_pass(ERX_CAP_SELF, gone, 1) == ERX_ESTALE;
+	return (handle_close(gate) == ERX_OK && stale);
+}
+
 /*
  * A handle to a destroyed object is ERX_ESTALE, its entry freed by the destroy, so a close
- * of it is ERX_ESTALE too; and it stays so once its record holds a new object.
+ * of it is ERX_ESTALE too, in every wrapper that takes it; and it stays so once its record
+ * holds a new object. A closed handle's old value stays so once its entry is taken again.
  */
 bool
 function_api_case_stale_handle(void)
@@ -82,13 +136,13 @@ function_api_case_stale_handle(void)
 	if (erx_mem_create(0, PAGE, 0, &gone) != ERX_OK || erx_object_destroy(gone) != ERX_OK)
 		return (false);
 	if (map_two_pages(gone) != ERX_ESTALE || erx_cap_dup(gone, &copy) != ERX_ESTALE ||
-	    erx_object_destroy(gone) != ERX_ESTALE)
+	    erx_object_destroy(gone) != ERX_ESTALE || !wrappers_stale(gone))
 		return (false);
 	if (erx_mem_create(0, 2 * PAGE, 0, &successor) != ERX_OK)
 		return (false);
 	return (map_two_pages(gone) == ERX_ESTALE && erx_object_destroy(gone) == ERX_ESTALE &&
 	    handle_close(gone) == ERX_ESTALE && erx_object_destroy(successor) == ERX_OK &&
-	    handle_close(successor) == ERX_ESTALE);
+	    handle_close(successor) == ERX_ESTALE && stale_after_reuse());
 }
 
 /*

@@ -202,6 +202,34 @@ mode_time(void)
 	return (wall - TIME_SECOND_NS > TIME_SLACK_NS ? 63 : 0);
 }
 
+/* The service's setter asked directly, as a task's liberx would if it linked the root's stub. */
+static int
+clock_ask(uint64_t time_page)
+{
+	const erx_fiasco_time_set_offset_request_t request = { .caller = erx_fiasco_thread_self()->index,
+	    .time_page = time_page, .offset_ns = CLOCK_ASKED_NS };
+	erx_fiasco_reply_t reply;
+
+	return (erx_fiasco_service_call(ERX_FIASCO_CALL_TIME_SET_OFFSET, &request, sizeof(request), &reply));
+}
+
+/*
+ * Asks the service to set the clock through the time page's handle the root passed without
+ * WRITE, through a memory object the root passed with WRITE, and through a value that names
+ * no entry: ERX_ERIGHTS, ERX_ETYPE and ERX_ESTALE.
+ */
+static int64_t
+mode_clock(uint64_t argument)
+{
+	const uint64_t time_page = (argument & ((UINT64_C(1) << CLOCK_OTHER_SHIFT) - 1)) >> SLOT_SHIFT;
+
+	if (clock_ask(time_page) != ERX_ERIGHTS)
+		return (70);
+	if (clock_ask(argument >> CLOCK_OTHER_SHIFT) != ERX_ETYPE)
+		return (71);
+	return (clock_ask(ERX_CAP_NULL) == ERX_ESTALE ? 0 : 72);
+}
+
 /* What the bell's executor ends with, BELL_RUNNING until it ends. */
 #define BELL_RUNNING	INT64_C(-1)
 #define BELL_WAIT_NS	UINT64_C(10000000000)
@@ -706,6 +734,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (mode_holder(argument >> SLOT_SHIFT));
 	case MODE_TIME:
 		return (mode_time());
+	case MODE_CLOCK:
+		return (mode_clock(argument));
 	case MODE_BELL:
 		return (bell_run(argument, BELL_LABEL));
 	case MODE_MAKER:

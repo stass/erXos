@@ -25,8 +25,11 @@
 #define MODE_MAKER	14	/* in its domain group: makes and installs a program's handles, runs it: ends with 0 */
 #define MODE_RINGER	15	/* beside MODE_MAKER's child: may not unbind the child's doorbell, rings it: ends with 0 */
 #define MODE_CODE_RUN	16	/* may not make a code object, runs the root's at CODE_ADDR: ends with its result */
+#define MODE_CLOCK	17	/* asks the service itself to set the clock, through the time page's handle the root passed: ends with 0 */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
+/* MODE_CLOCK's second handle, above the first at SLOT_SHIFT. */
+#define CLOCK_OTHER_SHIFT	32u
 
 /* Where the root maps into each task: the shared object's pages, and the root's signal page. */
 #define SHARED_ADDR	UINT64_C(0x4000400000)
@@ -62,6 +65,9 @@
 #define TIME_SECOND_NS	UINT64_C(0x2000000000000000)
 /* How far past either setting a read may land: the case's whole wait. */
 #define TIME_SLACK_NS	UINT64_C(10000000000)
+/* The offset the root holds while a MODE_CLOCK task asks for CLOCK_ASKED_NS, which no setter of the task may store. */
+#define CLOCK_HELD_NS	UINT64_C(0x0123456789abcdef)
+#define CLOCK_ASKED_NS	UINT64_C(0x0fedcba987654321)
 
 /* The doorbells case: where MODE_BELL finds its two handles, and the labels their binds give. */
 #define BELL_SHIFT	8u

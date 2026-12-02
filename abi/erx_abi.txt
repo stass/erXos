@@ -1057,9 +1057,11 @@ layout erx_fiasco_irq_request wire_le 8 16
   field caller u64 0
   field irq u64 8
 
-layout erx_fiasco_time_set_offset_request wire_le 8 16
+# erx_time_set_offset: the setter names the time page by its handle, which needs WRITE.
+layout erx_fiasco_time_set_offset_request wire_le 8 24
   field caller u64 0
-  field offset_ns u64 8
+  field time_page u64 8
+  field offset_ns u64 16
 
 # erx_mem_create, and erx_mem_create_paged, whose flags are ERX_MEM_CODE or 0.
 layout erx_fiasco_mem_create_request wire_le 8 32

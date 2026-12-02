@@ -1328,6 +1328,40 @@ case_time(void)
 	say_case("time", passed);
 }
 
+/*
+ * The wall clock (docs/design-fiasco.md, "The release's cases"): the root's handle to the
+ * time page holds WRITE, which no other holder has. The root passes a task a copy without
+ * it, and a memory object of the root's with it; the task's own requests to the service,
+ * through either or through a value that names no entry, are refused (MODE_CLOCK), and the
+ * page keeps the root's offset.
+ */
+static void
+case_clock(void)
+{
+	const uint32_t read = ERX_HR_READ | ERX_HR_MAP, write = read | ERX_HR_WRITE;
+	uint64_t other = ERX_CAP_NULL, task = 0, time_held, other_held;
+	int64_t status = INT64_MIN, offset = 0;
+	bool cold = true;
+	bool passed = set_exact(CLOCK_HELD_NS) && erx_mem_create(0, PAGE, 0, &other) == ERX_OK &&
+	    task_make(&task, SHARED_ADDR, SHARED_PAGES);
+
+	item_put(0, erx_fiasco_time_object(), read, false);
+	item_put(1, other, write, false);
+	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK && item_passed(0, read) && item_passed(1, write);
+	time_held = item_word(0, 1);
+	other_held = item_word(1, 1);
+	/* The task's first entries are young, so both values fit the argument's fields. */
+	passed = passed && time_held >> (CLOCK_OTHER_SHIFT - SLOT_SHIFT) == 0 && other_held >> (64 - CLOCK_OTHER_SHIFT) == 0;
+	if (task != 0 && passed)
+		status = task_finish(task, MODE_CLOCK | time_held << SLOT_SHIFT | other_held << CLOCK_OTHER_SHIFT);
+	else if (task != 0)
+		task_drop(task);
+	say_count("clock_status", (uint64_t)status);
+	passed = passed && status == 0 && erx_time_offset(&offset, &cold) && !cold && (uint64_t)offset == CLOCK_HELD_NS;
+	passed = (other == ERX_CAP_NULL || handle_close(other) == ERX_OK) && passed;
+	say_case("clock", passed);
+}
+
 /* A task of the image entry, its records going to gate under label, started with argument. */
 static bool
 image_task_start(uint32_t entry, uint64_t budget, uint64_t gate, uint64_t label, uint64_t argument, uint64_t *space)
@@ -1452,6 +1486,7 @@ erx_fiasco_root_main(void)
 	case_groups();
 	case_passing();
 	case_time();
+	case_clock();
 	case_budget_held();
 	case_doorbells();
 	case_made();
