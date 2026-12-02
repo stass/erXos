@@ -520,41 +520,52 @@ a_home_reaches_only_its_own(Module, Volume, _Stop) ->
 
 %% A second user's home grant never reaches the first user's files (docs/design-files.md,
 %% "A user's home", "The entry"): bob's grant, and root's, find no other home and none
-%% of the volume's other trees (packages, log, etc, apps, bt, ssh) below their roots, so
-%% opening alice's note answers enoent; a name that is absolute or holds more
-%% than one path name is refused before any walk, make or rename; and a symlink bob
-%% makes pointing above his home, relative or absolute, is a node of his own that the
-%% server never follows: a walk below it answers enotdir, an open eloop, and its
-%% readlink only the target text, which a client resolves in its own namespace.
+%% of the volume's other directories (packages, log, etc, apps, bt, ssh) below their
+%% roots, so a walk to alice's note answers enoent; a name that is absolute, holds more
+%% than one path name or holds a zero byte is refused before any walk, make, remove or
+%% rename; and a symlink bob makes pointing above his home, relative or absolute, is a
+%% node of his own that the server never follows: a walk below it answers enotdir, an
+%% open eloop, and its readlink only the target text, which a client resolves in its own
+%% namespace. This is the file system's own line; the 9P grammar refuses the same names
+%% before a grant's callback, and a client names only nodes its fids reached from the root.
 a_home_grant_never_leaves_its_root(Module, Volume, _Stop) ->
+    Data = grant(Module, Volume, data),
+    {ok, <<"data">>, Top, _} = Module:root(Data),
+    _ = [{ok, _, _} = Module:make(Top, Dir, ?DIRECTORY, Data) || Dir <- [<<"log">>, <<"etc">>, <<"apps">>]],
     {Alice, AliceRoot} = home_grant(Module, Volume, <<"alice">>),
     {Bob, BobRoot} = home_grant(Module, Volume, <<"bob">>),
+    {RootsHome, RootsRoot} = home_grant(Module, Volume, <<"root">>),
     ok = made(Module, AliceRoot, <<"note">>, Alice),
-    {RootHome, RootRoot} = home_grant(Module, Volume, <<"root">>),
     Others = [<<"alice">>, <<"home">>, <<"root">>, <<"note">>, <<"packages">>, <<"log">>, <<"etc">>,
               <<"apps">>, <<"bt">>, <<"ssh">>],
     [{error, enoent}] = lists:usort([Module:walk(Root, Name, Grant)
-                                     || {Grant, Root} <- [{Bob, BobRoot}, {RootHome, RootRoot}], Name <- Others]),
+                                     || {Grant, Root} <- [{Bob, BobRoot}, {RootsHome, RootsRoot}], Name <- Others]),
     Paths = [<<"/">>, <<"/home/alice/note">>, <<"/data/home/alice">>, <<"alice/note">>,
              <<"home/alice/note">>, <<"../alice">>, <<"./alice">>, <<"alice", 0>>],
     [{error, einval}] = lists:usort([Module:walk(BobRoot, Path, Bob) || Path <- Paths] ++
                                     [Module:make(BobRoot, Path, ?RDWR, Bob) || Path <- Paths] ++
                                     [Module:make(BobRoot, Path, ?DIRECTORY, Bob) || Path <- Paths] ++
+                                    [Module:unlink(BobRoot, Path, file, Bob) || Path <- Paths] ++
                                     [Module:rename(BobRoot, Path, BobRoot, <<"moved">>, Bob) || Path <- Paths]),
+    ok = made(Module, BobRoot, <<"mine">>, Bob),
+    [{error, einval}] = lists:usort([Module:rename(BobRoot, <<"mine">>, BobRoot, Path, Bob) || Path <- Paths]),
     Targets = [<<"../alice/note">>, <<"../alice">>, <<"/data/home/alice/note">>, <<"/home/alice">>, <<"/">>],
-    Links = [begin
-                 Name = integer_to_binary(erlang:phash2(Target)),
-                 {ok, _, {?ERX_P9_QTSYMLINK, _, _}} = Module:make(BobRoot, Name, {symlink, Target}, Bob),
-                 {ok, Link, {?ERX_P9_QTSYMLINK, _, _}} = Module:walk(BobRoot, Name, Bob),
-                 {ok, Target} = Module:readlink(Link, Bob),
-                 {error, eloop} = Module:open(Link, 0, Bob),
-                 [{error, enotdir}] = lists:usort([Module:walk(Link, Below, Bob) || Below <- [<<"note">>, <<"alice">>]]),
-                 Name
-             end || Target <- Targets],
-    Listed = lists:sort(Links),
+    LinkNames = [link_never_followed(Module, BobRoot, <<"link", (integer_to_binary(Index))/binary>>, Target, Bob)
+                 || {Index, Target} <- lists:enumerate(Targets)],
+    Listed = lists:sort([<<"mine">> | LinkNames]),
     Listed = listed(Module, BobRoot, Bob),
     [<<"note">>] = listed(Module, AliceRoot, Alice),
     ok.
+
+%% Name, made in Root a symlink to Target, which stays a node of Fs's own: its walk and
+%% readlink answer the link itself, its open eloop and a walk below it enotdir.
+link_never_followed(Module, Root, Name, Target, Fs) ->
+    {ok, _, {?ERX_P9_QTSYMLINK, _, _}} = Module:make(Root, Name, {symlink, Target}, Fs),
+    {ok, Link, {?ERX_P9_QTSYMLINK, _, _}} = Module:walk(Root, Name, Fs),
+    {ok, Target} = Module:readlink(Link, Fs),
+    {error, eloop} = Module:open(Link, 0, Fs),
+    [{error, enotdir}] = lists:usort([Module:walk(Link, Below, Fs) || Below <- [<<"note">>, <<"alice">>]]),
+    Name.
 
 %% The home grant of User and its root.
 home_grant(Module, Volume, User) ->
