@@ -230,10 +230,13 @@ class ErxStarterTest < Minitest::Test
       codec = Erx::ABI::Codec.new(Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT)))
       platform = Erx::MediumBoot.machine(Erx::Platform.development(ROOT)).record
       # Clock's published default is off, so the table's decode of it is read apart from enable.
-      source = Erx::Apps.manifest(Erx::Platform.load(root: ROOT, name: 'qemu-virt').manifest_source(ROOT),
-                                  boot: :kept)
-                  .sub(Erx::Apps::START.fetch(:kept), Erx::Apps::START.fetch(:kept).sub("  enable YES\n", "  enable YES\n  published_enable NO\n")) +
-               SCREEN
+      # SCREEN's facet joins the web domain, which serves screen, to each of the clock
+      # principal's sessions that can live at once (property 20); the board's web quota
+      # already holds the one for a predecessor still closing.
+      apps = Erx::Apps.manifest(Erx::Platform.load(root: ROOT, name: 'qemu-virt').manifest_source(ROOT),
+                                boot: :kept)
+                .sub(Erx::Apps::START.fetch(:kept), Erx::Apps::START.fetch(:kept).sub("  enable YES\n", "  enable YES\n  published_enable NO\n"))
+      source = Erx::Manifest::Edit.grow(apps, { ['limits web', 'connections'] => Erx::Apps::DOMAINS }) + SCREEN
       arguments = ManifestContextFixture.manifest_arguments(codec, source)
       Erx::Manifest.admit(source: source, codec: codec,
                           context: Erx::Manifest::Context.new(**arguments, platform: platform),
