@@ -267,16 +267,6 @@ a grant that answer at once, so that an empty transport, a
 configuration, starts nothing
 ([design-virtio-pci.md](design-virtio-pci.md#the-drivers)).
 
-The rule holds for every child start of a domain, not for drivers
-alone: no start waits on a device. What waits on one, a file system's
-mount on its window, a mint's tree on the volume it serves, a network
-interface's attach on its driver, runs in its own process after its
-start has returned, and a failure there is a running child's failure.
-So the domain answers ready, and a grant that reaches it only after
-that answer, such as a PCIe function's `pci` facet
-([design-system.md](design-system.md#waiting-for-a-grant)), never
-holds a start that waits on the device it is for.
-
 **No start waits on a device.** The rule holds for every child start of
 a domain, not for drivers alone: what waits on a device, a file system's
 mount on its window, a files mint's tree on its volume, a link's first
