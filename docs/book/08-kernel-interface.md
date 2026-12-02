@@ -665,7 +665,13 @@ Each task has a fixed table of 128 threads, made with the task
 (`fiasco_task_threads`, an ABI limit in `abi/erx_abi.txt`).
 An index into that table names a thread's record, its UTCB and musl's
 thread identifier at once, so there is nothing to keep in step. A
-create past the last free index gets `ERX_ENOMEM`.
+create past the last free index gets `ERX_ENOMEM`. A task names its
+own threads by index, at values above every entry of its handle
+table. The task that creates a space makes that space's first thread
+and holds it as an ordinary entry of its own table, which the one
+lookup checks like any other, which never passes to another task, and
+which goes stale when the space ends
+([design-fiasco.md, Thread creation](../design-fiasco.md#thread-creation)).
 
 `erx_thread_create` is a service call. The root makes a Fiasco thread
 and a semaphore for it, places the semaphore in the task, and copies

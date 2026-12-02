@@ -531,8 +531,8 @@ design does not have, to be deleted so no side-by-side table can show it under s
   `design-programs.md ("The terminal", "/dev/tty")`) and a possessive (`design-tmp.md's "Core"
   item`, which can also introduce a quoted phrase) are not read either; each needs the citation's
   grammar to say which document a name belongs to. In the Fiasco design, two bold lead-ins, "A
-  page's identity is its window address" and "Thread handles" (which a Fiasco backend item cites in
-  the possessive), start no paragraph: each follows its previous line with no blank line between,
+  page's identity is its window address" and "Thread handles", start no
+  paragraph: each follows its previous line with no blank line between,
   so it renders inside that paragraph and a citation of it would fail once the form is read.
 
 ## Bugs by subsystem

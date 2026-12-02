@@ -270,7 +270,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the console path, the clock and the cross-compiled core, not a kernel entry.
   The test that a call keeps the caller's registers left with the trap route
   and returns with the `erx` backend's kernel.
-* [High] Fiasco backend, `liberx/backend/fiasco`, thread handles, blocks 0.2: the handle the root or a creator holds to a created space's first thread is `erx_backend_thread_handle_other`'s value (`liberx/backend/core/handles.h`), the task in the generation bits above slot bits no entry can have, so a close, dup or pass of it is `ERX_ESTALE`, but it is not the entry of the creator's handle table that design-fiasco.md's "Thread creation" names, so `erx_object_info` and the lookup's type and rights checks do not see it. It carries the task row and no generation, so a creator that keeps it past its child's end names the thread 0 of its next child given the same row (`erx_thread_start`, `erx_thread_set_affinity`), beyond FD2's index reuse within one task; the entry's space record generation removes that. Make it the design's ordinary entry, made by the one create path and checked by the one lookup; that needs own-task handles moved first, since an entry value of generation 0 and an own index are the same number. Own-task thread handles are still the bare index, not `ERX_FIASCO_THREAD_HANDLE_BASE` plus the index that "Thread handles" names, so thread 0's handle equals `ERX_CAP_NULL` and `erx_gate_bind` reaches thread 0 only through `ERX_CAP_SELF_THREAD`, and an `erx_cap_pass` item holding an own thread's handle is read as the handle table's entry of that number, so it may pass a memory object instead of being refused; move them onto the base, above `caps_max`, as the design's reserved values. Tests: a pass of an own-thread handle refused (test/host/handles_test.rb covers a close and duplicate of a first-thread handle in a table of 1000 entries).
 * [Low] Fiasco backend, `erx_mem_child`: the child's handle is in its caller's table before the eager copy fills it, so a thread of the same task that closes the parent's handle and makes another object under the same number between the two calls has the child filled from that object. Make the creation and the copy one service request.
 * [Medium] Fiasco backend, native boot's seeded failures: `user_ptr` left 0, the
   archive's sub-type removed and shutdown removed were each run by hand and
@@ -1027,14 +1026,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   memory calls ask it: a map for `MAP` and the `READ`, `WRITE` or `EXEC` its protection gives
   (`vm_rules.c`, `erx_fiasco_vm_map_rights`), a copy for `WRITE` on its destination and `READ` on its source, a
   supply and a seal for `SUPPLY`, an image map for the slice's `MAP` (`service_task.c`, `task_image_entry`),
-  `erx_mem_child` for its parent's `READ` and `CHILD`, and `erx_mem_dma_addr` for `PHYS`; so does the wall clock's setter (`time_page.c`, `WRITE`). A connection's
+  `erx_mem_child` for its parent's `READ` and `CHILD`, and `erx_mem_dma_addr` for `PHYS`; so does the wall clock's setter (`time_page.c`, `WRITE`), and a created space's first thread's entry, a start for
+  `CONTROL` and an affinity for `CONFIGURE` (`service.c`, `erx_fiasco_thread_handle_name`). A connection's
   peer side, a program's lane side, a pipe's ring and the time page, each passed without `WRITE`, map read-only
   and take no copy. But a create records its type's whole mask, a carve is a create (so a slice carved from a
   `READ|MAP` slice holds its kind's whole set), and these ask the lookup for no right: a space a call names
   (`service_task.c`, `task_space_named`, so an image map's space needs no `MAP`), the budget a create charges
   (`budget.c`, `erx_fiasco_budget_named`, so `erx_mem_child`'s budget needs no `ALLOC`), a release listing
   (`slice.c`, `erx_fiasco_release_entry_body`, so a slice held without `READ` still lists its entries), a
-  pass (`object.c`, `erx_fiasco_cap_pass_body`, no `GIVE`), and every call on a group, a gate or an interrupt
+  pass (`object.c`, `erx_fiasco_cap_pass_body`, no `GIVE`), a gate's bind of a first thread's entry (`fault_gate.c`),
+  and every call on a group, a gate or an interrupt
   object (`irq.c`, `irq_group_named`: a bind's group needs `SIGNAL`,
   `design-kernel.md`'s call table). The only
   other right enforced is destroy, as creator-only (`object.c`, `erx_fiasco_object_destroy_body`). A build check,
