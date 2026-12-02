@@ -273,28 +273,28 @@ the domain's task
 
 ### 11.4.2 What a handle does not protect
 
-**A handle's rights are recorded, not checked.** Chapter 2's
+**A handle's rights are checked by a few calls only.** Chapter 2's
 capability is a reference *with rights*, and a holder can pass on
 fewer rights, never more
 ([chapter 2](02-microkernels.md#235-delegation-shrinking-rights-and-revocation)).
 An erXos handle's entry records its holder's rights, and a duplicate
 or a pass keeps only those of the source's rights that the caller's
 mask names, so no copy holds a right its source lacks
-([chapter 8](08-kernel-interface.md#844-rights)). But a create
-records every right of the object's type, and only two calls check a
-right: the wall clock's setter (section 11.8.3), and the destroy,
-which checks instead that its caller created the object. Whoever
-holds a handle may otherwise use the object in any way its kind
-allows.
+([chapter 8](08-kernel-interface.md#844-rights)). Memory checks them:
+a mapping needs the right to read, write or execute that its
+protection gives, and a copy needs the right to write its destination
+and to read its source. A connection between two domains is a pair of
+shared-memory rings, one for each direction; each domain writes its
+own ring and reads its peer's, and is handed its peer's without the
+right to write, so a writable mapping of it, or a copy into it,
+answers `ERX_ERIGHTS` whatever code asks. The wall clock's setter
+checks its right too (section 11.8.3), and the destroy checks instead
+that its caller created the object.
 
-The consequence is concrete. A connection between two domains is a
-pair of shared-memory rings, one for each direction; each domain
-writes its own ring and reads its peer's, and holds handles to both.
-A domain whose code asks the root for a writable mapping of the ring
-it should only read gets one. Its own `liberx` never asks, but nothing
-below `liberx` stops code that bypasses it. The read side stays
-read-only through the holder's own code, not through the root, and
-that is a limit of the system.
+But a create records every right of the object's type, and the other
+calls check none: whoever holds a handle to a budget, a group or an
+interrupt object may use it in any way its kind allows, and a domain
+that makes an object holds every right to it.
 
 A closed number, by contrast, does not come back: its value answers
 `ERX_ESTALE` to every service call even after its entry is taken
@@ -309,11 +309,10 @@ In the design
 gives the rights its creation kind names, and a carve, a budget from
 a budget, keeps only those of the parent entry's. The root's one
 lookup checks the right each call needs and refuses a missing one
-with `ERX_ERIGHTS`, so a domain handed a ring to read cannot map it
-writable. Doorbells and interrupts keep a fast path with only
-Fiasco's check, so a ring through a reused slot there stays
-unchecked. The creation kinds' rights and the check at every call
-are designed and not built.
+with `ERX_ERIGHTS`. Doorbells and interrupts keep a fast path with
+only Fiasco's check, so a ring through a reused slot there stays
+unchecked. Memory's checks are built; the creation kinds' rights and
+the check at every other call are designed and not built.
 
 ## 11.5 Exports and the funnel: authority over processes
 
@@ -645,7 +644,7 @@ which domain asked.*
    checks the offset's range and writes the time page, which every
    domain maps read-only. The answer travels back the same way.
 
-### 11.8.3 Four refusals, and one gap
+### 11.8.3 Five refusals
 
 **A session that holds `sample` asks to set.** The operation check in
 `ntpd`'s clock facet finds `set` missing from the grant and answers
@@ -672,12 +671,14 @@ decides which domain may ask the clock service, and the root decides
 that only the system domain may set the clock through it. Every other
 domain holds the time page without that right, and neither a duplicate
 nor a pass into a space of its own gives it back, since a copy keeps
-only rights its source holds. Here the system as built still falls
-short: a mapping and a copy into memory check no right (section
-11.4.2), so a domain can map its read-only handle to the time page
-writable, or copy into it, and change the clock's offset or its
-scale for every domain. Section 11.4.3's check at every call is
-designed and not built.
+only rights its source holds.
+
+**Code that writes the time page itself.** The page holds the
+clock's offset and its scale for every domain, and every domain maps
+it read-only. A domain that asks the root to map its handle to the
+page writable, or to copy into the page, is refused with
+`ERX_ERIGHTS` for the same missing right (section 11.4.2), so the
+system domain's setter stays the page's one writer.
 
 ## 11.9 Principals, sessions and quotas
 
@@ -943,11 +944,11 @@ gathers what holds today and what is designed.
 | Area | Built | Designed |
 | --- | --- | --- |
 | walls between domains | Fiasco and the root service keep memory and kernel objects apart | devices behind an IOMMU; the branch-predictor workaround at kernel entry; the PCIe domain; a fuzz campaign over Fiasco's calls |
-| handles | a per-task table; only the creator destroys; a destroyed object's or a closed handle's value answers `ERX_ESTALE`; rights in each entry, which a duplicate or a pass only narrows; the wall clock's setter checks its right | rights per creation kind; the right each call needs checked at every call |
+| handles | a per-task table; only the creator destroys; a destroyed object's or a closed handle's value answers `ERX_ESTALE`; rights in each entry, which a duplicate or a pass only narrows; a mapping and a copy check the memory rights they need, and the wall clock's setter its own | rights per creation kind; the right each other call needs checked at every call |
 | processes | exports, the funnel and the envelope | a safe decode of other domains' messages in the system domain; `max_request` checked in the funnel |
 | services | facets and their five checks; 64 domain names per principal | admission by CPU share; a generated admission path |
 | files | file grants of `ro`, `rw` or `rx`; narrowing for programs | |
-| the clock | the facet path; the root's setter checks the write right on the time page | the write right checked at a mapping of, or a copy into, the time page |
+| the clock | the facet path; the root's setter, a mapping of the time page and a copy into it each check the write right | |
 | memory and CPU | budget records that refuse nothing; a priority per band, apps lowest | budgets as walls; bands as a base and a ceiling; the urgent scheduler |
 | machine code | no single mapping writable and executable; JIT memory only for marked images; a plain object mappable writable and executable at two addresses | Fiasco's own refusal of a writable and executable mapping |
 | keys | three runtime images; the Ed25519 check; development keys | the vault, key facets and login with a passphrase |
@@ -965,13 +966,10 @@ it could still:
 
 * fill the system domain's atom table with frames, which ends the
   machine (section 11.5.1);
-* map writable a ring it was handed to read (section 11.4.2);
 * run code it wrote into its own memory, through two mappings of one
   plain memory object (section 11.10.2);
 * commit pages past its budget until the machine's pool runs dry
   (section 11.9.2);
-* set or corrupt the wall clock, through a writable mapping of, or a
-  copy into, its read-only handle to the time page (section 11.8.3);
 * spin every thread it can create, and send requests and take faults
   as fast as its threads can, delaying every other domain's setup on
   the root's one thread;

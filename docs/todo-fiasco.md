@@ -1023,21 +1023,24 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   or a pass, and checks the right each call needs in the one lookup ([design-fiasco.md](design-fiasco.md#rights),
   the call table's `erx_vm_map` row: a right the caller's entry lacks is `ERX_ERIGHTS`). The entries record
   rights, a duplicate and a pass make their entry through the one copy (`handles.c`, `erx_backend_handle_copy`:
-  the source entry's rights within the mask), and `erx_fiasco_object_find` takes the right a call needs, but a
-  create records its type's whole mask, a carve is a create, and every call but the wall clock's setter
-  (`time_page.c`, `WRITE`) asks the lookup for no right, so the only other right enforced is destroy, as
-  creator-only (`object.c`, `erx_fiasco_object_destroy_body`). So a domain maps read-write, or `erx_mem_copy`s
-  into, any memory object it was passed read-only: a connection's peer side, a program's lane side, a pipe's ring
-  (`vm_rules.c`, `erx_fiasco_vm_map_rule` and the copy rule check only kinds; `service_task.c`,
-  `erx_fiasco_task_vm_map_body` checks only that the caller holds the handle). Read-only sharing does not exist
-  on this backend, and any domain sets or corrupts the wall clock by mapping its read-only time page handle
-  writable or copying into it (`slice.c`, `copy_objects`), past the setter's `WRITE` check. Nothing but
-  convention keeps `erx_backend_handle_add` to the create: a build check that only `erx_fiasco_object_create`
-  calls it, or a core create that derives the rights from the kind, makes the one copy the only way an
-  entry is made from another. Development builds run trusted code only; the gap blocks release. The work left of the
+  the source entry's rights within the mask), and `erx_fiasco_object_find` takes the right a call needs. The
+  memory calls ask it: a map for `MAP` and the `READ`, `WRITE` or `EXEC` its protection gives
+  (`vm_rules.c`, `erx_fiasco_vm_map_rights`), a copy for `WRITE` on its destination and `READ` on its source, a
+  supply for `SUPPLY` on its destination; so does the wall clock's setter (`time_page.c`, `WRITE`). A connection's
+  peer side, a program's lane side, a pipe's ring and the time page, each passed without `WRITE`, map read-only
+  and take no copy. But a create records its type's whole mask, a carve is a create (so a slice carved from a
+  `READ|MAP` slice holds its kind's whole set), and these ask the lookup for no right: the image map for `MAP`
+  (`service_task.c`, `task_image_entry`; the tests pass slices `READ` alone), `erx_mem_child` for `READ` and
+  `CHILD`, `erx_mem_seal` for `SUPPLY` (so any holder seals a paged object before its supplier ends), and
+  `erx_mem_dma_addr` for `PHYS` (`design-kernel.md`'s call table), and every call on a budget, a group, a gate
+  or an interrupt object; the supply row of the call table names no refusal for a destination without
+  `SUPPLY` yet. The only
+  other right enforced is destroy, as creator-only (`object.c`, `erx_fiasco_object_destroy_body`). A build check,
+  `handle-add-callers`, keeps `erx_backend_handle_add` to the create and the one copy, by file: within `object.c`
+  only review keeps it to the create. Development builds run trusted code only; the gap blocks release. The work left of the
   design's [Verification](design-fiasco.md#handles) note: the entry's rights set at create from the creation
   kind's default set in `abi/kernel.txt`, at a carve intersected with the parent entry's rights and `DESTROY`,
-  and each call passing the right it needs to `erx_fiasco_object_find`; the *a creator's pass* and *writable
+  and each other call passing the right it needs to `erx_fiasco_object_find`; the *a creator's pass* and *writable
   peer side* cases, and a budget carved through an entry without `SPACES`, with their seeded faults. A
   duplicate's mask needs a path end to end, since `erx_cap_dup` takes none (`service.h:148`), so a duplicate
   keeps every right of its source, and its request carries only the caller and the handle (`abi/erx_abi.txt`,

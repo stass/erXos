@@ -567,10 +567,15 @@ entry through one copy (`erx_backend_handle_copy` in `handles.c`):
 a pass records the source entry's rights within the caller's mask,
 less the right to destroy, and a duplicate, whose call takes no mask
 here, the source's rights, so no copy holds a right its source
-lacks. But a create records its type's whole mask, and no call but
-the wall clock's setter checks a right. Two things limit a holder
-otherwise: the creator-only destroy, and the rules each kind of
-object carries (section 8.6.3):
+lacks. A mapping asks the one lookup for the right to map and for
+the rights to read, write or execute that its protection gives; a
+copy asks for the right to write its destination and to read its
+source, and a supply for the right to supply its destination; the
+wall clock's setter asks for the right to write the time page. Each
+answers `ERX_ERIGHTS` without it. But a create records its type's
+whole mask, and no other call checks a right. Two things limit a
+holder otherwise: the creator-only destroy, and the rules each kind
+of object carries (section 8.6.3):
 
 * every mapping is read-only, readable and writable, or readable and
   executable, never writable and executable at once, because the range
@@ -582,13 +587,13 @@ object carries (section 8.6.3):
 * a sealed code object maps for reading or running, never for
   writing.
 
-So a domain passed one side of a connection "to read" can ask for a
-writable mapping of it and get one. Every build runs trusted code only
-and prints `development build: trusted code only` in its banner. In
-such a build, the masks the domain library passes are kept by the
-discipline of the code that receives them, not by the root.
+So a domain passed one side of a connection to read gets
+`ERX_ERIGHTS` when it asks for a writable mapping of it, but a
+domain passed a budget or a group may use it in every way its kind
+allows. Every build runs trusted code only and prints
+`development build: trusted code only` in its banner.
 
-The design closes this gap; it is designed and not built. A create
+The design closes the rest; it is designed and not built. A create
 records its creation kind's default rights, rights are intersected
 with the mask on every duplicate and pass, and every call checks the
 right it needs, answering `ERX_ERIGHTS` without it.
@@ -1032,9 +1037,8 @@ A hostile domain could:
   it runs on, and no domain is guaranteed any share of CPU time;
 * send requests and take faults as fast as its threads can, delaying
   every other domain's setup on the root service's one thread;
-* map writable a side of a connection it was passed to read, and
-  commit pages past its budget's limit, since no call checks a
-  handle's rights and budgets refuse nothing (sections 8.4.4 and 8.6.4).
+* commit pages past its budget's limit, since budgets refuse nothing
+  (section 8.6.4).
 
 It could not reach another domain's memory or objects without a defect
 in Fiasco or in the root. It could not change any capability table or
@@ -1104,7 +1108,7 @@ whose shape the ABI file does not give. A handle is an entry in the
 caller's table in the root: a destroyed object's handles answer
 `ERX_ESTALE`, and so does a handle used after its own close, since
 its value carries the entry's generation; entries record rights, which
-no call but destroy checks yet. Threads wait on one semaphore each, gates
+the memory calls, the clock's setter and destroy check. Threads wait on one semaphore each, gates
 carry fault and exit records to each space's creator, and a fault of
 the root task ends the machine. Isolation rests on Fiasco and on the
 root service, and, for a device that masters DMA without an IOMMU, on

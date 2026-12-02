@@ -1130,7 +1130,7 @@ the key vault.
    narrowing it for a program.
    *Draws on:* [design-files.md, Who a grant is for](../design-files.md#who-a-grant-is-for).
 8. **A worked example: who may set the clock.** The grants, one set
-   followed end to end, four refusals and one gap.
+   followed end to end, and five refusals.
    *Draws on:* [design-time.md, Who may set it](../design-time.md#who-may-set-it).
 9. **Principals, sessions and quotas.** What a principal holds, and
    which limits hold and which are only records.
