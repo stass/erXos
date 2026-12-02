@@ -113,17 +113,19 @@ erx_fiasco_group_free(uint32_t record)
 }
 
 /*
- * The thread is one of the task's own, created and not reaped; a task names one
+ * The thread is one of the caller's own, created and not reaped; a task names one
  * dispatcher, which receives every IRQ object bound to its home group (irq.c).
  */
 int
-erx_fiasco_dispatcher_set_body(uint32_t task, uint64_t thread)
+erx_fiasco_dispatcher_set_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread)
 {
-	erx_fiasco_task_t *const row = erx_fiasco_task(task);
+	erx_fiasco_task_t *const row = erx_fiasco_task(caller->task);
 	uint32_t index;
+	const int status = erx_fiasco_arg_thread_own(caller, thread, &index);
 
-	if (!erx_fiasco_thread_handle_index(thread, &index) || row->threads[index] == ERX_FIASCO_TASK_THREAD_ABSENT ||
-	    row->dispatcher != 0)
+	if (status != ERX_OK)
+		return (status);
+	if (row->dispatcher != 0)
 		return (ERX_EINVAL);
 	row->dispatcher = index + 1;
 	if (row->group != 0)

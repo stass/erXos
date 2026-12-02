@@ -82,6 +82,7 @@ extern char erx_fiasco_image_end[];
 
 static void	service_main(void);
 static bool	service_message(l4_msgtag_t, l4_umword_t, const l4_msg_regs_t *, erx_fiasco_reply_t *);
+static int	service_thread_target(const erx_fiasco_caller_t *, const erx_fiasco_arg_thread_t *, uint32_t *, uint32_t *);
 static bool	service_thread_steps(uint32_t, uint32_t, uint64_t);
 static l4_sched_param_t service_sched_param(uint32_t, uint32_t);
 static uint64_t service_cpus_online(void);
@@ -627,6 +628,27 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 }
 
 /*
+ * The task and index of the thread a start or an affinity names (docs/design-fiasco.md,
+ * "Thread creation"): the first thread of a space the caller created, through the entry
+ * admission found, ERX_EINVAL once that space's task is not live; or one of the caller's
+ * own threads, as erx_fiasco_arg_thread_own gives it.
+ */
+static int
+service_thread_target(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread, uint32_t *task,
+    uint32_t *index)
+{
+	const uint32_t *const first = erx_fiasco_arg_thread_record(thread);
+
+	if (first == NULL) {
+		*task = caller->task;
+		return (erx_fiasco_arg_thread_own(caller, thread, index));
+	}
+	*task = erx_fiasco_task_first_task(*first);
+	*index = 0;
+	return (erx_fiasco_task_live(*task) ? ERX_OK : ERX_EINVAL);
+}
+
+/*
  * If a step fails the thread and semaphore go first, and only then the reply: the
  * thread was never runnable, or the deletion's return means it never reaches user
  * mode again, so the caller may free its stack. A thread starts at its own task's
@@ -634,19 +656,25 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
  * the starting registers its creator wrote, as on erXos's kernel.
  */
 int
-erx_fiasco_thread_start_body(uint32_t caller, const erx_fiasco_thread_start_request_t *request)
+erx_fiasco_thread_start_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_start_request_t *request,
+    const erx_fiasco_arg_thread_t *thread)
 {
 	const erx_fiasco_thread_record_t *record;
 	uint32_t index, task;
-	uint64_t ip;
-	const int status = erx_fiasco_thread_handle_name(caller, request->thread.raw, ERX_HR_CONTROL, &task, &index);
+	uint64_t ip = request->trampoline;
+	const int status = service_thread_target(caller, thread, &task, &index);
 
 	if (status != ERX_OK)
 		return (status);
 	if (erx_fiasco_task(task)->threads[index] != ERX_FIASCO_TASK_THREAD_CREATED)
 		return (ERX_EINVAL);
-	record = erx_fiasco_task_record(task, index);
-	ip = task == caller ? request->trampoline : record->start.regs.pc;
+	/* Only a created space's first thread is another task's, since no thread entry passes. */
+	if (task != caller->task) {
+		record = erx_fiasco_task_record(task, index);
+		if (record == NULL)
+			return (ERX_EINVAL);
+		ip = record->start.regs.pc;
+	}
 
 	if (!service_thread_steps(task, index, ip)) {
 		erx_fiasco_thread_delete(task, index);
@@ -716,12 +744,13 @@ service_cpus_online(void)
  * set is ERX_EINVAL and changes nothing (docs/design-fiasco.md, "Scheduling").
  */
 int
-erx_fiasco_thread_set_affinity_body(uint32_t caller, uint64_t thread, uint64_t mask)
+erx_fiasco_thread_set_affinity_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread,
+    uint64_t mask)
 {
 	erx_fiasco_task_t *row;
 	l4_sched_param_t param;
 	uint32_t index, task;
-	const int status = erx_fiasco_thread_handle_name(caller, thread, ERX_HR_CONFIGURE, &task, &index);
+	const int status = service_thread_target(caller, thread, &task, &index);
 
 	if (status != ERX_OK)
 		return (status);
@@ -742,16 +771,21 @@ erx_fiasco_thread_set_affinity_body(uint32_t caller, uint64_t thread, uint64_t m
 	return (ERX_OK);
 }
 
-/* The reaper's request: the thread has exited, and asked for this by its record; thread is its own-thread handle. */
+/*
+ * The reaper's request: the thread, one of the caller's own other than the one the request
+ * names as calling, has exited, and asked for this by its record.
+ */
 int
-erx_fiasco_thread_reap_body(uint32_t caller, uint64_t thread)
+erx_fiasco_thread_reap_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread)
 {
 	uint32_t index;
+	const int status = erx_fiasco_arg_thread_own(caller, thread, &index);
 
-	if (!erx_fiasco_thread_handle_index(thread, &index) ||
-	    erx_fiasco_task(caller)->threads[index] != ERX_FIASCO_TASK_THREAD_STARTED)
+	if (status != ERX_OK)
+		return (status);
+	if (index == caller->thread || erx_fiasco_task(caller->task)->threads[index] != ERX_FIASCO_TASK_THREAD_STARTED)
 		return (ERX_EINVAL);
-	erx_fiasco_thread_delete(caller, index);
+	erx_fiasco_thread_delete(caller->task, index);
 	return (ERX_OK);
 }
 

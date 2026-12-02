@@ -2883,7 +2883,8 @@ names no thread until the index is reused, and then names the new thread (FD2). 
 kept past the space's end is `ERX_ESTALE` and never names a thread of a later task; its end deletes the thread if it
 was never started, and a started one runs on. Any task makes the first thread of a space it created, as a session
 does a program's. Every call reaches the thread through the one lookup: a start for `CONTROL`, an affinity for
-`CONFIGURE`, a gate's bind for no right and then `ERX_ENOTSUP`, a destroy of a started thread `ERX_ENOTSUP`. The entry
+`CONFIGURE`, a gate's bind for no right and then `ERX_ENOTSUP`, a destroy of a started thread `ERX_ENOTSUP`, and a
+reap or a `dispatcher_set`, which act only on the caller's own threads, `ERX_ENOTSUP`. The entry
 does not pass, so only the space's creator holds it, and a task starts no thread of a space it did not create. Its
 start is a request, and the task's own entry marks record 0 started when the thread first runs, as the root's does,
 and the trampoline below writes its marker.

@@ -204,13 +204,26 @@ pass_one(uint64_t space, uint64_t handle)
 	return (erx_cap_pass(ERX_CAP_SELF, space, 1));
 }
 
+/* A reap or a dispatcher_set naming a thread argument, through the root's gate. */
+static int
+own_thread_call(uint32_t call, uint64_t thread)
+{
+	const erx_fiasco_thread_reap_request_t request = { .caller = erx_fiasco_thread_self()->index, .thread.raw = thread };
+	erx_fiasco_reply_t reply;
+
+	_Static_assert(sizeof(erx_fiasco_thread_reap_request_t) == sizeof(erx_fiasco_dispatcher_request_t),
+	    "a reap and a dispatcher_set carry the same two words");
+	return (erx_fiasco_service_call(call, &request, sizeof(request), &reply));
+}
+
 /*
  * The root's handle to a created space's first thread is an entry of its handle table
  * (docs/design-fiasco.md, "Thread creation"), reached through the one lookup: it
  * duplicates and closes, a closed value and a value of its number at another generation
  * are ERX_ESTALE, it does not pass, its copy starts the thread, and once the space has
  * ended the copy is ERX_ESTALE and the root's table holds what it held before. An own
- * thread's handle is no entry, so it passes nothing.
+ * thread's handle is no entry, so it passes nothing. A reap and a dispatcher_set act only
+ * on the caller's own threads, so the entry is ERX_ENOTSUP for both.
  */
 static void
 case_first_thread_handle(void)
@@ -218,13 +231,15 @@ case_first_thread_handle(void)
 	uint64_t gate = ERX_CAP_NULL, space = 0, pc = 0, thread = ERX_CAP_NULL, copy = ERX_CAP_NULL;
 	int result = erx_gate_create(ERX_CAP_SELF, &gate);
 	const uint32_t used = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT);
-	enum { STEPS = 11 };
+	enum { STEPS = 13 };
 	static const int expected[STEPS] = { ERX_OK, ERX_ESTALE, ERX_OK, ERX_ESTALE, ERX_ESTALE, ERX_ENOTSUP, ERX_ESTALE,
-	    ERX_OK, ERX_ESTALE, ERX_ESTALE, ERX_OK };
-	int got[STEPS] = { ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL };
+	    ERX_OK, ERX_ESTALE, ERX_ESTALE, ERX_OK, ERX_ENOTSUP, ERX_ENOTSUP };
+	int got[STEPS];
 	int64_t status = INT64_MIN;
 	bool matched = true;
 
+	for (size_t step = 0; step < STEPS; step++)
+		got[step] = ERX_EINVAL;
 	if (result == ERX_OK)
 		result = erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
 	if (result == ERX_OK)
@@ -242,6 +257,8 @@ case_first_thread_handle(void)
 		got[4] = erx_thread_start(thread);
 		got[5] = pass_one(space, copy);
 		got[6] = pass_one(space, erx_fiasco_thread_handle(erx_fiasco_thread_self()->index));
+		got[11] = own_thread_call(ERX_FIASCO_CALL_THREAD_REAP, copy);
+		got[12] = own_thread_call(ERX_FIASCO_CALL_DISPATCHER_SET, copy);
 		got[7] = erx_thread_start(copy);
 		result = got[7];
 	}

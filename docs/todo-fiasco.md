@@ -282,9 +282,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   ends with its child's first thread unstarted; nor does a seeded fault drop the release's "never started" check or
   the thread case of `object_pass_type`. A task that sends a raw `THREAD_CREATE` for index 0 after its first thread is
   reaped gives its creator's entry that thread (FD2), and the creator's close then deletes it while unstarted; only the
-  forging task is harmed. `erx_fiasco_dispatcher_set_body` (`group.c`) and the clear-word stub (`thread.c`) answer
-  `ERX_EINVAL` for a value outside the own range where other calls send it to the lookup, and the reaper's request
-  carries a bare index where every other request's `thread` is a handle; align them or say so in "Thread handles".
+  forging task is harmed. The clear-word stub (`thread.c`), which runs in the caller's own task, answers
+  `ERX_EINVAL` for a value outside the own range where every service call sends it to the lookup; align it or say so
+  in "Thread handles".
 * [Low] Fiasco backend, `erx_mem_child`: the child's handle is in its caller's table before the eager copy fills it, so a thread of the same task that closes the parent's handle and makes another object under the same number between the two calls has the child filled from that object. Make the creation and the copy one service request.
 * [Medium] Fiasco backend, native boot's seeded failures: `user_ptr` left 0, the
   archive's sub-type removed and shutdown removed were each run by hand and

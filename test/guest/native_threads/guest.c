@@ -300,6 +300,24 @@ case_double_start_refused(void)
 }
 
 /*
+ * An own thread's value carries CONTROL and CONFIGURE, so its creator moves and starts it
+ * through the value; ERX_CAP_SELF_THREAD carries CONFIGURE alone, so a start through it is
+ * ERX_ERIGHTS at admission, never a start of the calling thread (docs/design-fiasco.md,
+ * "Handles").
+ */
+static bool
+case_own_thread_rights(void)
+{
+	uint64_t thread;
+
+	atomic_store(&done, 0);
+	if (erx_thread_start(ERX_CAP_SELF_THREAD) != ERX_ERIGHTS || create(idle_helper, 0, 0, &thread) != ERX_OK)
+		return (false);
+	return (erx_thread_set_affinity(thread, UINT64_C(1)) == ERX_OK && erx_thread_start(thread) == ERX_OK &&
+	    wait_for(&done, 1));
+}
+
+/*
  * NULL names no object (docs/design-fiasco.md, "Reserved values"): neither thread_create's budget nor
  * its space admits ERX_CAP_NULL, so the create is ERX_ESTALE at its first argument and makes nothing.
  */
@@ -1128,6 +1146,7 @@ erx_fiasco_root_main(void)
 	report("tls_and_arg", case_tls_and_arg());
 	report("first_thread_null_call", case_first_thread_null_call());
 	report("double_start_refused", case_double_start_refused());
+	report("own_thread_rights", case_own_thread_rights());
 	report("null_names_no_object", case_null_names_no_object());
 	report("bad_handle_refused", case_bad_handle_refused());
 	report("wire_refusals", case_wire_refusals());

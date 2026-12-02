@@ -55,8 +55,8 @@ void	erx_fiasco_group_join(uint32_t task, uint32_t record);
 bool	erx_fiasco_group_home_has_threads(uint32_t record);
 /* The release of a record that ends: its binds go, and its home, if any, is a home no more. */
 void	erx_fiasco_group_free(uint32_t record);
-/* Names the task's dispatcher, one of its own threads, once; a second is ERX_EINVAL. */
-int	erx_fiasco_dispatcher_set_body(uint32_t task, uint64_t thread);
+/* Names the caller's dispatcher, one of its own threads, once; a second is ERX_EINVAL. */
+int	erx_fiasco_dispatcher_set_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread);
 
 /*
  * IRQ objects (docs/design-fiasco.md, "Interrupts and readiness"): kind is

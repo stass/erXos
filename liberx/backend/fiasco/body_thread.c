@@ -33,11 +33,8 @@ erx_fiasco_body_thread_start(const erx_fiasco_caller_t *caller,
     const erx_fiasco_thread_start_request_t *request, const erx_fiasco_arg_thread_t *thread,
     erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
-	(void)thread;
 	(void)reply;
-	return (erx_fiasco_thread_start_body(task, request));
+	return (erx_fiasco_thread_start_body(caller, request, thread));
 }
 
 int
@@ -45,12 +42,8 @@ erx_fiasco_body_thread_set_affinity(const erx_fiasco_caller_t *caller,
     const erx_fiasco_thread_set_affinity_request_t *request, const erx_fiasco_arg_thread_t *thread,
     erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
-	(void)thread;
 	(void)reply;
-	return (erx_fiasco_thread_set_affinity_body(task, erx_fiasco_arg_raw(request->thread),
-	    request->mask));
+	return (erx_fiasco_thread_set_affinity_body(caller, thread, request->mask));
 }
 
 int
@@ -58,9 +51,7 @@ erx_fiasco_body_thread_reap(const erx_fiasco_caller_t *caller,
     const erx_fiasco_thread_reap_request_t *request, const erx_fiasco_arg_thread_t *thread,
     erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
-	(void)thread;
+	(void)request;
 	(void)reply;
-	return (erx_fiasco_thread_reap_body(task, erx_fiasco_arg_raw(request->thread)));
+	return (erx_fiasco_thread_reap_body(caller, thread));
 }
