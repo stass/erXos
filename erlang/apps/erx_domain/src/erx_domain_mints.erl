@@ -100,7 +100,7 @@ or for a service of an interface abi/services declares served_as tree
 {ok, Facet, Tree}, Tree a plain name, moves to installing; any other reply
 fails the operation (admitted/4). Since an operation
 exists only while its pair is current, a reply after either domain's end
-matches nothing. Refused, dropped and failed actions carry only bounded
+matches nothing. Refused, dropped, superseded and failed actions carry only bounded
 terms: atoms, the service's own numbers, or a reason the core names.
 
 Namespaces. A grantee's namespace is in place (docs/design-system.md, "A
@@ -144,7 +144,7 @@ mint under svc is accepted only from a session that serves, for a Name the
 manifest gives no service of the svc interface (AT9), and owned by the session;
 any other is refused, and the rest of the report stands. The accepted session is
 Name's provider until it ends; a provider accepted while another of Name stands,
-which the domain service never makes, replaces it and is logged as a dropped
+which the domain service never makes, replaces it and is logged as a superseded
 provider_replaced. Each commanding session holds one grant of each
 provided tree but its own, which it serves itself, keyed {{session, S}, {svc, Name}}, of the service svc with its
 server {app, Name}, the interface's quantities (?ERX_TREE_QUANTITIES) and the
@@ -244,6 +244,7 @@ from one counter, so a tag names one of them at most.
                 | {disarm, tag()}
                 | {refused, atom(), Detail :: tuple()}
                 | {dropped, atom(), Detail :: tuple()}
+                | {superseded, atom(), Detail :: tuple()}
                 | {failed, key(), pair(), reason()}
                 | {answer, Asker :: term(), line_reply()}.
 %% A line operation's answer (erx_domain:line/4).
@@ -754,13 +755,17 @@ provided_tree(Id, _Trees, {ok, _Mint}, _State) ->
 %% tree but its own, which it serves itself (docs/design-app-trees.md, "The grant").
 %% A grant already held is kept as it is, so a provider's successor carries it on. A
 %% provider that replaces one still standing, which the domain service never makes,
-%% is noted as the older one dropped, and the newer one serves.
+%% is noted as the older one superseded, and the newer one serves.
 tree_grants(Id, Trees, Provided, #{providers := Providers, commanders := Commanders, grants := Grants} = State) ->
     {Notes, Next} = case Provided of
-                        none -> {[], Providers};
-                        {Name, Mint} -> {[{dropped, provider_replaced, {session, Old}}
-                                          || #{Name := {Old, _}} <- [Providers]],
-                                         Providers#{Name => {Id, Mint}}}
+                        none ->
+                            {[], Providers};
+                        {Name, Mint} ->
+                            Superseded = case Providers of
+                                             #{Name := {Old, _}} -> [{superseded, provider_replaced, {session, Old}}];
+                                             #{} -> []
+                                         end,
+                            {Superseded, Providers#{Name => {Id, Mint}}}
                     end,
     Held = case Trees of
                #{commands := Rights} -> Commanders#{Id => Rights};

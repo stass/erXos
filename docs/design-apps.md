@@ -159,7 +159,7 @@ device ([design-system.md](design-system.md#devices)).
    session template (release               erx_starter merges the `start` rows with start.conf,
    @artifact.clock), facet rows                |       one supervisor and keeper per kept row;
    granting the template, `start` rows         |       reads /etc/start.conf, serves /svc/start/ctl
- the boot image's domain release:              |  erx_domain:start_session(clock, Start)
+ the boot image's domain release:              |  erx_domain:start_row(clock, Start)
    clock's applications and its                v
    boot script bin/clock.boot             domain service: a session of clock's template,
                                           named clock_1, granted the template's rows
@@ -188,8 +188,8 @@ supervisor starts the keeper again within the row's intensity.
 
 | Invariant | Why it holds | What would break it | How it is checked |
 | --- | --- | --- | --- |
-| **AP1.** Enabling, disabling or starting a row changes nothing the manifest check proved | a row carries a principal, a flag, a display, an intensity and start flags, and no limit, grant, device, service or code; the start flags are opaque data, bounded printable bytes that reach the session only as the value of one environment variable, `ERX_START_FLAGS`, which no shell, runtime or ERTS option parser reads ([The start table](#the-start-table)); the keeper's session is planned by `erx_dom_plan_session` from its principal's template index as every session is, and its facets pass the domain service's one funnel, which installs only rows of the manifest; so the manifest stays the only source of every domain row, device holder, service, budget, share, quota, limit and grant ([design-system.md](design-system.md#invariants), A10) | a row field that names a grant, a limit or a release; start flags delivered as runtime arguments or in a variable ERTS parses, such as `ERL_FLAGS`; a keeper that creates a domain by any call but `start_session/2` | a source check that `erx_starter`, the table and its keepers, every module of the start service's application but packaging's own (`erx_pkg*`, which [design-packaging.md](design-packaging.md#invariants) bounds), reaches the domain service only through `erx_domain:start_session/2`, `erx_domain:stop/2`, `erx_domain:system_namespace/0` (the wait before its first read of `start.conf`) and `erx_domain:server_settled/1` (the wait the table makes before it starts the supervisor of a row on a display), both of which change nothing, reading a handle with `erx_domain:id/1` and `erx_domain:pid/1`, which reach nothing, with a seeded call of `erx_domain:create/1` |
-| **AP2.** A session exists without a person only by a row of the start table | the keepers of `erx_starter` are the only callers of `erx_domain:start_session/2` besides the console and the web login, and a keeper exists only for a row the boot or the row's own `start` or `restart` admitted, or for one `onestart`; a publication of the package set after the boot's admits no row ([When the file is read](#the-start-table)) | another boot-time starter | a source check that only `erx_console`, the web login and `erx_starter_keeper` call `erx_domain:start_session/2`, with a seeded call from another module; the source check of AP1; a QEMU test that boots a manifest with no `start` row and finds no session but the console's |
+| **AP1.** Enabling, disabling or starting a row changes nothing the manifest check proved | a row carries a principal, a flag, a display, an intensity and start flags, and no limit, grant, device, service or code; the start flags are opaque data, bounded printable bytes that reach the session only as the value of one environment variable, `ERX_START_FLAGS`, which no shell, runtime or ERTS option parser reads ([The start table](#the-start-table)); the keeper's session is planned by `erx_dom_plan_session` from its principal's template index as every session is, and its facets pass the domain service's one funnel, which installs only rows of the manifest; so the manifest stays the only source of every domain row, device holder, service, budget, share, quota, limit and grant ([design-system.md](design-system.md#invariants), A10) | a row field that names a grant, a limit or a release; start flags delivered as runtime arguments or in a variable ERTS parses, such as `ERL_FLAGS`; a keeper that creates a domain by any call but `start_row/2` or `start_app/2` | a source check that `erx_starter`, the table and its keepers, every module of the start service's application but packaging's own (`erx_pkg*`, which [design-packaging.md](design-packaging.md#invariants) bounds), reaches the domain service only through `erx_domain:start_row/2`, `erx_domain:start_app/2`, `erx_domain:stop/2`, `erx_domain:system_namespace/0` (the wait before its first read of `start.conf`) and `erx_domain:server_settled/1` (the wait the table makes before it starts the supervisor of a row on a display), both of which change nothing, reading a handle with `erx_domain:id/1` and `erx_domain:pid/1`, which reach nothing, with a seeded call of `erx_domain:create/1` |
+| **AP2.** A session exists without a person only by a row of the start table | the keepers of `erx_starter` alone start a session for a row, by `erx_domain:start_row/2` or, for an app, `erx_domain:start_app/2`; the console and the web login start theirs by `erx_domain:start_session/2`, whose start can say no row; and a keeper exists only for a row the boot or the row's own `start` or `restart` admitted, or for one `onestart`; a publication of the package set after the boot's admits no row ([When the file is read](#the-start-table)) | another boot-time starter | source checks that only `erx_console` and the web login call `erx_domain:start_session/2` and only `erx_starter_keeper` calls `erx_domain:start_row/2` and `erx_domain:start_app/2`, each with a seeded call from another module; the source check of AP1; a QEMU test that boots a manifest with no `start` row and finds no session but the console's |
 | **AP3.** The table names only principals the manifest or an admitted package declares startable | a row exists only for a manifest `start` row or the start row of an admitted package ([design-packaging.md](design-packaging.md#the-start-tables-rows)); a `start.conf` line or a `ctl` command for a name with no such row is skipped or refused, so the data partition, the `etc` grant and the `start` grant only enable, disable or set the display, intensity and start flags of a declared row | a local line that adds a row | the merge's host test, a line for an unknown name skipped; seeded: a merge that adds a row for a principal with a template but no `start` row |
 | **AP4.** A display's session is the session of the row kept on it, and no other, across a restart of either domain | at most one kept row names each display: a row's supervisor starts only after the one admission ([The start table](#the-start-table)) finds no other kept row on its display, and the table's process admits one row at a time; only a row's keeper names a display with `display`; the domain service fixes the session mark in the record of that session's grant on the display and every mint of the record carries it ([design-system.md](design-system.md#facets-a-configured-domain-serves)) | an admission judged against the rows the file enables rather than the rows kept; a mark set by whichever session opens a window first; a re-mint that drops the mark | the merge's host test with two enabled rows on one display, the second refused; the judgement's test of a `start` on a kept row's display, refused, and on a stopped row's, admitted; the kiosk tests of [Verification and testing](#verification-and-testing), the display domain's restart among them |
 | **AP5.** A row whose display its principal cannot draw on never starts | the admission refuses a row whose display is not a `windows` service granted to its principal's template: at boot with `{no_grant, Display}` at `/proc/svc`, and at a `start` of a row a local setting gave such a display with `eperm`; the manifest check refuses such a manifest row (property 17) | a reserved display that stays blank because its session holds no grant there | the merge's host test; the judgement's host test; the QEMU test of a local line naming such a display |
@@ -674,7 +674,8 @@ app and nothing else:
   the packer and by the manifest reader or the package reader
   ([design-packaging.md](design-packaging.md#the-declaration)).
 * **Opaque.** The start table never splits or reads them. A keeper
-  passes its row's flags to `erx_domain:start_session/2` as `Start`'s
+  passes its row's flags to `erx_domain:start_row/2`, or for an app's
+  row to `erx_domain:start_app/2`, as `Start`'s
   `flags`, and so does `onestart`, and the session's environment is
   its template's with `ERX_START_FLAGS` set to them, empty for a row
   with none; no other session has the variable. A package's native app
@@ -707,7 +708,8 @@ app and nothing else:
 ### Starting a session
 
 Every session a row keeps is started by a **keeper**, a process of
-`erx_starter`, with `erx_domain:start_session(Principal, Start)`. `Start`
+`erx_starter`, with `erx_domain:start_row(Principal, Start)`, or for an
+app's row `erx_domain:start_app(Name, Start)`. `Start`
 gives the row's start flags as `flags` ([Start flags](#start-flags)),
 and names the display in one of two ways: `#{display => D}` from an enabled
 row's keeper, which makes the session the display's session, or
@@ -1002,8 +1004,9 @@ the session templates and their `windows` grants through `erx_manifest`.
 `start_period_max_s` and `start_flags_max`, and the `start` row's
 default flags in its packed record.
 
-**Erlang**: `erx_domain:start_session/2`, whose second argument may
-name a display and give start flags.
+**Erlang**: `erx_domain:start_row/2` and `erx_domain:start_app/2`, the
+keeper's entries, whose second argument may name a display and give
+start flags.
 
 **The session's environment**: `ERX_START_FLAGS`, a row's start flags,
 in every session a row or a `onestart` starts.
@@ -1388,9 +1391,9 @@ bounds and names a row.
 * `erx_starter` reaches the domain service only through the calls
   AP1 lists;
 * only `erx_starter` passes `display`, `default_display` or `flags` to
-  `start_session/2`;
-* only `erx_console`, the web login and `erx_starter_keeper` call
-  `start_session/2` (AP2);
+  `start_row/2` or `start_app/2`;
+* only `erx_console` and the web login call `start_session/2`, and only
+  `erx_starter_keeper` calls `start_row/2` and `start_app/2` (AP2);
 * only `erx_starter_rc` writes, creates or renames a file on the `etc`
   grant, and only to carry out `enable` and `disable`;
 * only `erx_starter` stops a row: only it, `erx_starter_sup` and the

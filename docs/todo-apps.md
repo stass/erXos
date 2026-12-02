@@ -315,9 +315,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] The start table's display key (`tools/lib/erx/chokepoint_rules/apps.rb`, start-display): the check that only
   `erx_starter` passes `display` or `default_display` to `erx_domain:start_session/2` reads the atoms in the
   calling module only, so a start map built in a helper module that never starts a session passes unseen (the
-  keeper already passes a map built elsewhere). Make it hold by construction: a separate entry for a start at a
-  display (`start_session/3`, or `start_display_session`) that only the keeper calls, and `start_session/2`
-  refusing both keys; start-display then becomes a call-site rule like start-callers.
+  keeper already passes a map built elsewhere). Make it hold by construction: the keeper's entries,
+  `erx_domain:start_row/2` and `start_app/2`, which only it calls (app-starters), are the starts at a display, so
+  what remains is `start_session/2` refusing both keys (its tests in `erx_domain_tests`,
+  `erx_domain_mints_srv_tests` and `facet_names_test.rb` move to `start_row/2`) and start-display deleted.
 * [Low] `erx_starter` review residuals (A5b): the rename over rc.conf is not followed by a sync of its directory;
     the process tests make their rc.conf directories in the current directory.
 * [Low] `/proc/apps` and `service` (A7) leave out what the start service's read API does not expose: a down row's

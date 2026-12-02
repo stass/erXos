@@ -75,7 +75,7 @@ state is a bug of the caller and fails with a badmatch.
                     ctl_slots := non_neg_integer(), reader := non_neg_integer(),
                     facets := #{atom() => {pid(), map()}}, start := start(), inspect := pid() | none,
                     rows := [session_row()], app := erx:app_record() | none,
-                    tree => binary() | none}.
+                    tree := binary() | none}.
 %% A session's facet row, decided once as the session is planned (erx_domain_srv): the
 %% service's name, its server, a configured row or system, and the grant's limits; a
 %% domain of no session holds none. An app's session alone carries the app's record.

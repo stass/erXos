@@ -124,7 +124,8 @@ quota. Start names, each optional:
 display and default_display exclude each other, and either one naming a
 display the template is not granted refuses the start with {bad_spec, Key};
 ends_with that is no list of pids refuses it with {bad_spec, ends_with}, and
-any other key is no facet the funnel lets through, {bad_spec, facets}. The
+any other key is no facet the funnel lets through, {bad_spec, facets}: no key
+says the session runs a start row, which only start_row/2 does. The
 session's name is its principal's name in the system manifest, root for the
 system principal, and the lowest number no living session of the principal
 holds: root_1 and root_2 beside it, or clock_1 for principal clock. {error,
@@ -136,20 +137,21 @@ The service holds the start until the system release's boot has ended
 boot would never end.
 """.
 -spec start_session(pos_integer(), start()) -> {ok, domain()} | {error, term()}.
-start_session(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start),
-                                     not is_map_key(row, Start) ->
+start_session(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start) ->
     gen_server:call(erx_domain_srv, {start_session, Principal, Start}, infinity).
 
 -doc """
 start_session/2 for a keeper of the start service, the only caller (the build
-check app-starters): the session runs Principal's start row, which this entry
-alone says, with row in the start it sends. Only such a session may provide its
-app's tree at /svc/NAME (docs/design-app-trees.md, "Providing"), so no other
-starter of a session, the console's login among them, makes a provider.
+check app-starters), with a display or default_display in Start and nothing
+else: the session runs Principal's start row, which the service takes from
+this entry's own request, start_row, and from no key of Start. Only such a
+session, or an app's session (start_app/2), may provide its app's tree at
+/svc/NAME (docs/design-app-trees.md, "Providing"), so no other starter of a
+session, the console's login among them, makes a provider.
 """.
 -spec start_row(pos_integer(), #{display => atom(), default_display => atom()}) -> {ok, domain()} | {error, term()}.
 start_row(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start) ->
-    gen_server:call(erx_domain_srv, {start_session, Principal, Start#{row => true}}, infinity).
+    gen_server:call(erx_domain_srv, {start_row, Principal, Start}, infinity).
 
 -doc """
 start_session/2 sent, not waited on: the caller takes its answer as a message with
@@ -159,8 +161,7 @@ service goes on answering its front ends while sessions start
 bonded as the service admits it, whatever becomes of the caller.
 """.
 -spec start_session_request(pos_integer(), start()) -> gen_server:request_id().
-start_session_request(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start),
-                                             not is_map_key(row, Start) ->
+start_session_request(Principal, Start) when is_integer(Principal), Principal > 0, is_map(Start) ->
     gen_server:send_request(erx_domain_srv, {start_session, Principal, Start}).
 
 -doc """
@@ -177,11 +178,11 @@ starts its session (AP2). {error, no_app} for a name not registered, a
 display the session does not hold refuses it as start_session/2 does, and
 every error of create/1 else. The service holds it, as start_session/2's
 start, until the system release's boot has ended. As every app session is a
-keeper's, the session runs its row, as start_row/2's does.
+keeper's, the service takes it as running its row, as start_row/2's.
 """.
 -spec start_app(binary(), #{display => atom(), default_display => atom()}) -> {ok, domain()} | {error, term()}.
 start_app(Name, Start) when is_binary(Name), is_map(Start) ->
-    gen_server:call(erx_domain_srv, {start_app, Name, Start#{row => true}}, infinity).
+    gen_server:call(erx_domain_srv, {start_app, Name, Start}, infinity).
 
 -doc """
 The domains Scope covers, `all` or `{principal, P}`, each with its

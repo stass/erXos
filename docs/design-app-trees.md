@@ -453,9 +453,12 @@ its fields has one source:
 
 A session that both provides NAME and holds `start` keeps no record of
 NAME: it serves that tree itself, and is granted every other app's.
+Its own namespace has no `/svc/NAME` entry: `erx_svc` mounts nothing
+in the session that serves it, so `cat /svc/NAME/status` there answers
+`enoent`, while every other commander reads it.
 
-Like the `code_objects` facet, it is granted by the domain service's own
-policy ([design-system.md](design-system.md#creating-a-domain)), and no
+Like the `code_objects` facet, an app tree's grant record comes from the
+domain service's own policy ([design-system.md](design-system.md#creating-a-domain)), and no
 manifest row grants it.
 
 ### What the grants count
@@ -620,9 +623,11 @@ with a session in place of a configured domain's incarnation:
   keeper of the start service started it, kept or by `onestart`, through
   one of the two entries only a keeper calls, `erx_domain:start_row/2`
   for a manifest principal's row and `erx_domain:start_app/2` for an
-  app's, and the domain service records that with the session.
-  `erx_domain:start_session/2`, the login's entry, refuses a start that
-  says so, and the source check that names the keepers as the only
+  app's, and the domain service records that with the session from
+  the entry's own request, never from a key of its start.
+  `erx_domain:start_session/2`, the login's entry, has no way to say
+  so: a `row` in its start is no facet, refused as any other, and the
+  source check that names the keepers as the only
   callers of `start_app/2` ([design-packaging.md](design-packaging.md#invariants),
   PK7) names them for `start_row/2` too;
 * its plan serves `svc` ([Serving](#serving-erx_svc));

@@ -78,10 +78,10 @@ class AppsChokepointsTest < Minitest::Test
     assert_empty found(KEEPER => allowed)
   end
 
-  def test_only_the_console_and_the_keeper_start_a_session
+  def test_only_the_console_starts_a_login_session
     assert_empty found(CONSOLE => START)
     # The keeper starts a row's session with start_row/2, never start_session/2.
-    assert_equal [['starter-reach', KEEPER, 1]], found(KEEPER => START)
+    assert_equal [['starter-reach', KEEPER, 1], ['start-callers', KEEPER, 1]], found(KEEPER => START)
     assert_equal [['start-callers', OTHER, 1]], found(OTHER => START)
     assert_equal [['starter-reach', STARTER, 1], ['start-callers', STARTER, 1]], found(STARTER => START)
     ErlangCallSpellings.all('erx_domain', 'start_session').each do |spelling|
@@ -134,7 +134,7 @@ class AppsChokepointsTest < Minitest::Test
     row_start = "s(P) -> erx_domain:start_row(P, \#{}).\n"
     assert_empty found(KEEPER => row_start)
     assert_empty found('erlang/apps/erx_domain/src/erx_domain.erl' =>
-                         "-export([start_row/2]).\nstart_row(P, S) -> gen_server:call(erx_domain_srv, {start_session, P, S}).\n")
+                         "-export([start_row/2]).\nstart_row(P, S) -> gen_server:call(erx_domain_srv, {start_row, P, S}).\n")
     assert_equal [['app-starters', CONSOLE, 1]], found(CONSOLE => row_start)
     assert_equal [['app-starters', STARTER, 1]], found(STARTER => row_start)
   end

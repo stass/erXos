@@ -639,7 +639,10 @@ explore_two_sessions_test_() ->
 
 %% App trees (docs/design-app-trees.md, "Providing" and "Granting"): two sessions,
 %% each a provider of dash, a commander or both by its id (tree_role/1), which may
-%% report a forged mint while the hostile act is left.
+%% report a forged mint while the hostile act is left. Two, not three: a third
+%% session's state space outruns the module's deadline, so a commander-only session's
+%% ro rights are pinned by an_app_tree_is_granted_to_each_commander_test and
+%% a_newer_provider_replaces_the_older_and_is_logged_test instead.
 explore_app_trees_test_() ->
     {timeout, 300, fun() -> explore_and_report([], 1, 2, true) end}.
 
@@ -746,7 +749,7 @@ apply_action({install, Tag, GranteeId, data, Interface, Facet},
      andalso (GranteeId =:= 4 orelse lists:member(Tag, Introduced)))
         orelse violation(authentic_install, Node, Label, Seen),
     Env#{reqs := lists:sort([{install, Tag, GranteeId} | Reqs]), installs := [{Tag, GranteeId} | Installs]};
-apply_action({Log, _Reason, _Detail}, Env, _Node, _Label, _Seen) when Log =:= refused; Log =:= dropped ->
+apply_action({Log, _Reason, _Detail}, Env, _Node, _Label, _Seen) when Log =:= refused; Log =:= dropped; Log =:= superseded ->
     Env;
 apply_action({failed, _Key, _Pair, _Reason}, Env, _Node, _Label, _Seen) ->
     Env;
@@ -1282,12 +1285,15 @@ a_provider_that_commands_holds_no_grant_of_its_own_tree_test() ->
                  [Key || {{session, _}, {svc, _}} = Key <- maps:keys(erx_domain_mints:grants(State))]).
 
 %% A second provider of a name while the first stands, which the domain service never
-%% makes, replaces it and is logged as the first provider dropped: the commander's
-%% grant moves to the newer provider.
+%% makes, replaces it and is logged as the first provider superseded: the commander's
+%% grant moves to the newer provider, which is asked to mint it with the commander's
+%% start rights, ro, as the older was.
 a_newer_provider_replaces_the_older_and_is_logged_test() ->
     Newer = ?APP + 1,
     {Actions, State} = run([provider(), app_ready(?ADMIN, #{commands => ro}, #{}),
                             app_ready(Newer, #{serves => ?DASH}, #{svc => mint(Newer)})], trees_new()),
-    ?assertEqual([{dropped, provider_replaced, {session, ?APP}}],
-                 [A || {dropped, _, _} = A <- lists:last(Actions)]),
-    ?assertMatch({introducing, {Newer, ?ADMIN}, _}, tree_grant(State, ?ADMIN)).
+    ?assertEqual([{superseded, provider_replaced, {session, ?APP}}],
+                 [A || {superseded, _, _} = A <- lists:last(Actions)]),
+    {introducing, {Newer, ?ADMIN}, Tag} = tree_grant(State, ?ADMIN),
+    {[Minted], _} = run([{introduced, Tag, ok}], State),
+    ?assertEqual([{mint, Tag, mint(Newer), svc, ?ADMIN, tree_limits(ro)}], Minted).

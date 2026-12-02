@@ -427,15 +427,30 @@ class ErxDomainTest < Minitest::Test
               caught_by: 'a_tree_only_its_serving_session_provides_test'),
     # A provider that also commands serves its own tree, so a grant of it would be a
     # second connection to itself (docs/design-app-trees.md, "The grant"); and a
-    # keeper's start of a row that does not say so leaves the row's session no provider.
+    # keeper's start of a row the service takes as a login's leaves the row's session no provider.
     Fault.new(name: 'a commander granted the tree it provides', file: MINTS,
               from: 'Name := {Provider, _Mint} <- Next, Provider =/= S]',
               to: 'Name := {_Provider, _Mint} <- Next]',
               caught_by: 'a_provider_that_commands_holds_no_grant_of_its_own_tree_test'),
-    Fault.new(name: "a row's start that does not say it runs the row",
-              file: File.join(APPLICATION, 'erx_domain.erl'),
-              from: '{start_session, Principal, Start#{row => true}}',
-              to: '{start_session, Principal, Start}',
+    # The exhaustive model of app trees (explore_app_trees_test_) catches each of the
+    # tree's own faults: a provider granted its own tree, a provider kept after its
+    # session ends, and an older provider kept over the newer one.
+    Fault.new(name: 'the model: a provider granted its own tree', file: MINTS,
+              from: 'Name := {Provider, _Mint} <- Next, Provider =/= S]',
+              to: 'Name := {_Provider, _Mint} <- Next]',
+              caught_by: 'explore_app_trees_test_'),
+    Fault.new(name: 'the model: a provider kept after its end', file: MINTS,
+              from: 'providers := maps:filter(fun(_Name, {Of, _}) -> Of =/= Id end, Providers)}),',
+              to: 'providers := Providers}),',
+              caught_by: 'explore_app_trees_test_'),
+    Fault.new(name: 'the model: the older provider kept', file: MINTS,
+              from: '{Superseded, Providers#{Name => {Id, Mint}}}',
+              to: '{Superseded, maps:merge(#{Name => {Id, Mint}}, Providers)}',
+              caught_by: 'explore_app_trees_test_'),
+    Fault.new(name: "a row's start taken as a login's",
+              file: File.join(APPLICATION, 'erx_domain_srv.erl'),
+              from: 'answer_create(start_session(Principal, Start, row, State), From);',
+              to: 'answer_create(start_session(Principal, Start, login, State), From);',
               caught_by: 'session_app_tree_test'),
     # The CPU frequency service's keeper (docs/design-frequency.md, "Bounds"): one
     # restarted as an ordinary child hands the next service an empty table, with no

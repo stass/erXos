@@ -236,7 +236,7 @@ state(Lib, Principals, InspectPolicy, Opts) ->
     %% until they are released, and fallback the release's own bound (fallback/1), none
     %% once armed or released (handle_continue/2).
     %% Mints is erx_domain_mints' state, its pending operations' deadlines by tag in
-    %% mint_timers, and mint_counts and mint_log what was refused or dropped (note/4).
+    %% mint_timers, and mint_counts and mint_log what was refused, dropped or superseded (note/4).
     %% Served holds, by configured row, the facets of services the system domain serves
     %% that the manifest grants the row, each its service's name, its kind (served_kind/2)
     %% and the grant's limits; a session's are its own facet rows and its code_objects facet
@@ -463,6 +463,8 @@ handle_call({start_session, Principal, Start}, From, State) ->
         {ok, Bonded, Next} -> {noreply, after_boot({start_session, Principal, Bonded}, From, Next)};
         {error, _} = Refused -> {reply, Refused, State}
     end;
+handle_call({start_row, Principal, Start}, From, State) ->
+    {noreply, after_boot({start_row, Principal, Start}, From, State)};
 handle_call({start_app, Name, Start}, From, State) ->
     {noreply, after_boot({start_app, Name, Start}, From, State)};
 handle_call({info, Id}, From, #{core := Core} = State) ->
@@ -576,6 +578,7 @@ start(Start, From, #{held := Held, release_wait := Wait} = State) ->
 %% The principal a start is charged to: a create's is the system principal.
 principal({create, _Spec}, #{principals := #{system := System}}) -> System;
 principal({start_session, Principal, _Start}, _State) -> Principal;
+principal({start_row, Principal, _Start}, _State) -> Principal;
 principal({start_app, Name, _Start}, State) ->
     case app_plan(Name, State) of
         {ok, #{principal := Principal}} -> Principal;
@@ -623,8 +626,11 @@ run({start_session, Principal, #{ends_with := Ends} = Start}, From, State) ->
             gen_server:reply(From, {error, ended}),
             unbond(Monitors, State);
         live ->
-            answer_create(bound(Monitors, start_session(Principal, maps:remove(ends_with, Start), State)), From)
+            answer_create(bound(Monitors, start_session(Principal, maps:remove(ends_with, Start), login, State)),
+                          From)
     end;
+run({start_row, Principal, Start}, From, State) ->
+    answer_create(start_session(Principal, Start, row, State), From);
 run({start_app, Name, Start}, From, State) ->
     answer_create(start_app(Name, Start, State), From).
 
@@ -988,10 +994,13 @@ grant(_Grant) ->
 %% and the lowest number no living session holds (erx_domain_core:session_name/3), so a
 %% refused start binds no name for good. A principal the manifest's names do not name is
 %% refused with no_name, and a name too long for an identifier with bad_identifier, as a
-%% request's.
-start_session(_Principal, _Start, #{lib := none} = State) ->
+%% request's. Kind is row for a keeper's start of the principal's start row, the
+%% service's own start_row request (erx_domain:start_row/2), and login for every other
+%% start, so what the session may provide (tree/3) follows from the request, never from
+%% a key of Start.
+start_session(_Principal, _Start, _Kind, #{lib := none} = State) ->
     {{error, enotsup}, State};
-start_session(Principal, Start, #{templates := Templates, principals := #{system := System, names := Names},
+start_session(Principal, Start, Kind, #{templates := Templates, principals := #{system := System, names := Names},
                                   lib := Lib, core := Core, boot_timeout := Timeout} = State) ->
     maybe
         #{Principal := #{template := Template, serves := Serves}} ?= Templates,
@@ -1003,7 +1012,7 @@ start_session(Principal, Start, #{templates := Templates, principals := #{system
         true ?= Ident =/= {error, bad_identifier},
         Display = default_display(Displays),
         Make = fun(Id, Pid) -> Lib:session(Id, Template, Name, Display, Pid) end,
-        Tree = tree(Start, Serves, maps:get(Principal, Names, none)),
+        Tree = tree(Kind, Serves, maps:get(Principal, Names, none)),
         build(Ident, Principal, {session, Template}, Make, Record#{rows => Rows, app => none, tree => Tree}, Timeout,
               State)
     else
@@ -1015,12 +1024,12 @@ start_session(Principal, Start, #{templates := Templates, principals := #{system
 
 %% The app tree a session may provide (docs/design-app-trees.md, "Providing"): its
 %% principal's name Name when a keeper of the start service started it for the
-%% principal's start row, which its start says with row => true and only
-%% erx_domain:start_row/2 and start_app/2, a keeper's entries, set, and its plan
-%% serves svc; none otherwise. So neither an
-%% app's own start of erx_svc nor a session another starter made provides a tree.
-tree(#{row := true}, svc, Name) when is_binary(Name) -> Name;
-tree(_Start, _Serves, _Name) -> none.
+%% principal's start row, Kind row, which only the service's start_row and start_app
+%% requests give, a keeper's entries (erx_domain:start_row/2, start_app/2), and its plan
+%% serves svc; none otherwise. So neither an app's own start of erx_svc nor a session
+%% another starter made provides a tree.
+tree(row, svc, Name) when is_binary(Name) -> Name;
+tree(_Kind, _Serves, _Name) -> none.
 
 %% The rows of a session of template Template: every facet row granted to the template,
 %% each {Name, Server, Limits}, Server a configured row or system. Decided once, as the
@@ -1050,7 +1059,7 @@ start_app(Name, Start, #{lib := Lib, core := Core, boot_timeout := Timeout} = St
         Display = default_display(Displays),
         Make = fun(Id, Pid) -> Lib:app_session(Id, Entry, Memory, Runtime, Serves, SessionName, Display, Pid) end,
         #{app_entries := #{template := Template}} = State,
-        Tree = tree(Start, Serves, Name),
+        Tree = tree(row, Serves, Name),
         build(Ident, Principal, {session, Template}, Make, Record#{rows => Rows, app => App, tree => Tree}, Timeout,
               State)
     else
@@ -1084,7 +1093,7 @@ session_start(Rows, Start, #{mints := Mints} = State) when is_map(Start) ->
     Granted = maps:filter(fun(_Key, Display) ->
                                   is_atom(Display) andalso erx_domain_mints:granted(Rows, Display, Mints)
                           end, Displays),
-    case {facets(maps:without([row | ?START_DISPLAYS], Start), State), maps:keys(Displays)} of
+    case {facets(maps:without(?START_DISPLAYS, Start), State), maps:keys(Displays)} of
         {invalid, _} -> {error, {bad_spec, facets}};
         {_, [_, _]} -> {error, {bad_spec, display}};
         {_, [Key]} when Granted =/= Displays -> {error, {bad_spec, Key}};
@@ -2094,12 +2103,13 @@ mint_act({failed, {Grantee, Name}, {ServerId, GranteeId}, Reason}, State) ->
 mint_act({answer, Asker, Reply}, State) ->
     gen_server:reply(Asker, Reply),
     State;
-mint_act({Kind, Reason, Detail}, State) when Kind =:= refused; Kind =:= dropped ->
+mint_act({Kind, Reason, Detail}, State) when Kind =:= refused; Kind =:= dropped; Kind =:= superseded ->
     note(Kind, Reason, Detail, State).
 
-%% A refusal or a dropped message, counted by its kind and reason, and logged unless
-%% throttle/2 holds the line back. Detail holds only atoms and the service's own
-%% numbers, which the core chose, so nothing a domain wrote reaches the log.
+%% A refusal, a dropped message or a superseded provider, counted by its kind and
+%% reason, and logged unless throttle/2 holds the line back. Detail holds only atoms
+%% and the service's own numbers, which the core chose, so nothing a domain wrote
+%% reaches the log.
 note(Kind, Reason, Detail, #{mint_counts := Counts, mint_log := Log} = State) ->
     Key = {Kind, Reason},
     Counted = State#{mint_counts := Counts#{Key => maps:get(Key, Counts, 0) + 1}},

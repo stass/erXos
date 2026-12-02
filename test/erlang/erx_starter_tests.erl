@@ -274,7 +274,7 @@ watch() ->
     erx_domain_srv ! {watch, self()},
     ok.
 
-%% The stub answers start_session with a session, a process that traps exits as
+%% The stub answers start_row and start_app with a session, a process that traps exits as
 %% a domain pid does and ends with {domain_down, Id, Info} when it is told to or
 %% when a linked process ends with any reason but normal. It reports each start,
 %% and each end, to the test. A start of a principal the test holds is answered
@@ -288,8 +288,8 @@ watch() ->
 stub(#{refuse := Refuse, hold := Hold, held := Held, next := Id} = State) ->
     Stub = self(),
     receive
-        {'$gen_call', From, {Call, Who, Start}} when Call =:= start_session; Call =:= start_app ->
-            Principal = case Call of start_app -> {app, Who}; start_session -> Who end,
+        {'$gen_call', From, {Call, Who, Start}} when Call =:= start_row; Call =:= start_app ->
+            Principal = case Call of start_app -> {app, Who}; start_row -> Who end,
             case lists:member(Principal, Refuse) of
                 true ->
                     gen:reply(From, {error, quota}),

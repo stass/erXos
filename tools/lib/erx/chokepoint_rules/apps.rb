@@ -7,12 +7,13 @@ module Erx
     APPS = 'docs/design-apps.md'
     PACKAGING = 'docs/design-packaging.md'
     STARTER = 'erlang/apps/erx_starter/**/*'
-    # The modules that start a session; the web login joins them when it is built.
+    # The start service's keeper, which alone starts a row's or an app's session.
     KEEPER = 'erlang/apps/erx_starter/src/erx_starter_keeper.erl'
     # Packaging's modules, which share the start service's application but not its
     # table: AP1 bounds the table and its keepers, and design-packaging.md bounds these.
     PACKAGE_PROCESS = 'erlang/apps/erx_starter/src/erx_pkg*.erl'
-    START_CALLERS = ['erlang/apps/erx/src/erx_console.erl', KEEPER].freeze
+    # The modules that start a login's session; the web login joins them when it is built.
+    START_CALLERS = ['erlang/apps/erx/src/erx_console.erl'].freeze
     # The table, the supervisor module that owns its tree, and the application that starts it.
     START_TREE = %w[erx_starter erx_starter_sup erx_starter_app].map { |name| "erlang/apps/erx_starter/src/#{name}.erl" }.freeze
     # What erx_starter may call of erx_domain: start_row/2, start_app/2 and stop/2;
@@ -60,7 +61,7 @@ module Erx
         # The call in every form ErlangText.calls refuses, outside the callers
         # and erx_domain's own application, and the service's registered name.
         Chokepoints::ErlangForbidden.new(
-          name: 'start-callers', rule: 'only erx_console and erx_starter_keeper call erx_domain:start_session/2, and only ' \
+          name: 'start-callers', rule: 'only erx_console calls erx_domain:start_session/2, a login\'s start, and only ' \
                                        "erx_domain's own modules name its service, erx_domain_srv; the web login " \
                                        'joins the callers when it is built',
           design: "#{APPS}#invariants", strings: :blanked,
@@ -69,12 +70,13 @@ module Erx
           sites: [*START_CALLERS, 'erlang/apps/erx_domain/**/*'],
           seed: { 'erlang/apps/erx/src/seeded.erl' => "f(S) -> erx_domain:start_session(S, \#{}).\n" }
         ),
-        # A caller outside erx_starter names neither atom except as a
-        # function's name: not after a colon, not before a parenthesis or a
-        # slash. Any other module that starts a session fails start-callers.
+        # A login's starter names neither atom except as a function's name:
+        # not after a colon, not before a parenthesis or a slash. Any other
+        # module that starts a session fails start-callers or app-starters.
         Chokepoints::ErlangForbidden.new(
-          name: 'start-display', rule: 'only erx_starter passes display or default_display to erx_domain:start_session/2',
-          design: "#{APPS}#verification-and-testing", strings: :blanked, scope: START_CALLERS, sites: [STARTER],
+          name: 'start-display', rule: 'erx_console passes neither display nor default_display to erx_domain:start_session/2: ' \
+                                       "only erx_starter's keeper names a session's display, by start_row/2 or start_app/2",
+          design: "#{APPS}#verification-and-testing", strings: :blanked, scope: START_CALLERS,
           pattern: /(?<!:)(?:#{%w[display default_display].map { |name| ErlangText::ATOM.call(name) }.join('|')})(?!\s*[(\/])/,
           seed: { START_CALLERS.first => "f(S) -> erx_domain:start_session(S, \#{display => d}).\n" }
         ),
