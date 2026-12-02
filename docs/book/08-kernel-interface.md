@@ -563,13 +563,14 @@ delays a closed slot from naming another object.
 ### 8.4.4 Rights
 
 Each entry stores its rights. A duplicate or a pass makes its new
-entry through one copy, which records the source entry's rights
-within the caller's mask (`erx_backend_handle_copy` in `handles.c`),
-and a pass also drops the right to destroy, so no copy holds a right
-its source lacks. But a create records its type's whole mask, and no
-call but destroy and the wall clock's setter checks a right. Two
-things limit a holder otherwise: the creator-only destroy, and the
-rules each kind of object carries (section 8.6.3):
+entry through one copy (`erx_backend_handle_copy` in `handles.c`):
+a pass records the source entry's rights within the caller's mask,
+less the right to destroy, and a duplicate, whose call takes no mask
+here, the source's rights, so no copy holds a right its source
+lacks. But a create records its type's whole mask, and no call but
+the wall clock's setter checks a right. Two things limit a holder
+otherwise: the creator-only destroy, and the rules each kind of
+object carries (section 8.6.3):
 
 * every mapping is read-only, readable and writable, or readable and
   executable, never writable and executable at once, because the range

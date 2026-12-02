@@ -179,7 +179,7 @@ erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_han
 
 	if (status != ERX_OK)
 		return (status);
-	/* The add may grow to's table, which a duplicate's from is, so the entry is read before it. */
+	/* The add takes a free entry and moves none, so entry stays the source's even when to is from. */
 	*index = entry->object - 1;
 	*rights = entry->rights & mask;
 	return (erx_backend_handle_add(objects, to, *index, *rights, copy));

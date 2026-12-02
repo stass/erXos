@@ -1386,7 +1386,7 @@ case_rights_shrink(void)
 	slice_held = item_word(1, 1);
 	/* The task's first entries are young, so both values fit the argument's fields. */
 	passed = passed && time_held >> (SHRINK_SLICE_SHIFT - SLOT_SHIFT) == 0 &&
-	    slice_held >> (64 - SHRINK_SLICE_SHIFT) == 0;
+	    slice_held >> (SHRINK_SLICE_SHIFT - SLOT_SHIFT) == 0;
 	if (task != 0 && passed)
 		status = task_finish(task, MODE_SHRINK | time_held << SLOT_SHIFT | slice_held << SHRINK_SLICE_SHIFT);
 	else if (task != 0)

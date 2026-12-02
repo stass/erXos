@@ -1030,7 +1030,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   into, any memory object it was passed read-only: a connection's peer side, a program's lane side, a pipe's ring
   (`vm_rules.c`, `erx_fiasco_vm_map_rule` and the copy rule check only kinds; `service_task.c`,
   `erx_fiasco_task_vm_map_body` checks only that the caller holds the handle). Read-only sharing does not exist
-  on this backend. Development builds run trusted code only; the gap blocks release. The work left of the
+  on this backend, and any domain sets or corrupts the wall clock by mapping its read-only time page handle
+  writable or copying into it (`slice.c`, `copy_objects`), past the setter's `WRITE` check. Nothing but
+  convention keeps `erx_backend_handle_add` to the create: a build check that only `erx_fiasco_object_create`
+  calls it, or a core create that derives the rights from the kind, makes the one copy the only way an
+  entry is made from another. Development builds run trusted code only; the gap blocks release. The work left of the
   design's [Verification](design-fiasco.md#handles) note: the entry's rights set at create from the creation
   kind's default set in `abi/kernel.txt`, at a carve intersected with the parent entry's rights and `DESTROY`,
   and each call passing the right it needs to `erx_fiasco_object_find`; the *a creator's pass* and *writable
@@ -1039,7 +1043,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   keeps every right of its source, and its request carries only the caller and the handle (`abi/erx_abi.txt`,
   `erx_fiasco_cap_request`): give `erx_cap_dup` the mask erXos's kernel's call takes (`include/erx/cap.h`), a
   generated request with a mask field, the decoder and the dispatch (`service.c`, `ERX_FIASCO_CALL_CAP_DUP`)
-  passing it to the body's copy, and its callers passing their masks.
+  passing it to the body's copy, and its callers passing their masks, with the
+  *rights shrink* case's first clause, a duplicate with a narrower mask, as its test.
 * [Medium] Fiasco backend, placement rights of the request gate and the thread semaphores
   (`liberx/backend/fiasco/service_task.c:306-308`, `service.c:732-734`): both are mapped into the task with
   `L4_CAP_FPAGE_RWS`, where the design places the gate with the send right alone and a semaphore with only the

@@ -282,9 +282,10 @@ or a pass keeps only those of the source's rights that the caller's
 mask names, so no copy holds a right its source lacks
 ([chapter 8](08-kernel-interface.md#844-rights)). But a create
 records every right of the object's type, and only two calls check a
-right: the destroy, which only the object's creator may make, and the
-wall clock's setter (section 11.8.3). Whoever holds a handle may
-otherwise use the object in any way its kind allows.
+right: the wall clock's setter (section 11.8.3), and the destroy,
+which checks instead that its caller created the object. Whoever
+holds a handle may otherwise use the object in any way its kind
+allows.
 
 The consequence is concrete. A connection between two domains is a
 pair of shared-memory rings, one for each direction; each domain
@@ -295,8 +296,10 @@ below `liberx` stops code that bypasses it. The read side stays
 read-only through the holder's own code, not through the root, and
 that is a limit of the system.
 
-A closed number does not come back: its value answers `ERX_ESTALE`
-even after its entry is taken again
+A closed number, by contrast, does not come back: its value answers
+`ERX_ESTALE` to every service call even after its entry is taken
+again, though a doorbell or interrupt rung directly through it
+reaches whatever took its slot
 ([chapter 8](08-kernel-interface.md#843-using-a-handle-after-closing-it)).
 
 ### 11.4.3 The design that closes it
@@ -642,7 +645,7 @@ which domain asked.*
    checks the offset's range and writes the time page, which every
    domain maps read-only. The answer travels back the same way.
 
-### 11.8.3 Four refusals
+### 11.8.3 Four refusals, and one gap
 
 **A session that holds `sample` asks to set.** The operation check in
 `ntpd`'s clock facet finds `set` missing from the grant and answers
@@ -661,15 +664,20 @@ only; the facet's own check of `D` stands behind that.
 without sending anything, but code that builds the request itself
 still reaches the root service. The request names the time page's
 handle, and the root checks the caller's write right on it with
-section 11.4.3's rights: it answers `ERX_ERIGHTS` to a handle without
+section 11.4.2's rights: it answers `ERX_ERIGHTS` to a handle without
 that right and `ERX_ETYPE` to a handle with it to any other object.
 The system domain alone is given the time page with that right
 ([design-time.md, On Fiasco](../design-time.md#on-fiasco)). The facet
 decides which domain may ask the clock service, and the root decides
-that only the system domain may write the page. Every other domain
-holds the time page without that right, and neither a duplicate nor
-a pass into a space of its own gives it back, since a copy keeps only
-rights its source holds.
+that only the system domain may set the clock through it. Every other
+domain holds the time page without that right, and neither a duplicate
+nor a pass into a space of its own gives it back, since a copy keeps
+only rights its source holds. Here the system as built still falls
+short: a mapping and a copy into memory check no right (section
+11.4.2), so a domain can map its read-only handle to the time page
+writable, or copy into it, and change the clock's offset or its
+scale for every domain. Section 11.4.3's check at every call is
+designed and not built.
 
 ## 11.9 Principals, sessions and quotas
 
@@ -939,7 +947,7 @@ gathers what holds today and what is designed.
 | processes | exports, the funnel and the envelope | a safe decode of other domains' messages in the system domain; `max_request` checked in the funnel |
 | services | facets and their five checks; 64 domain names per principal | admission by CPU share; a generated admission path |
 | files | file grants of `ro`, `rw` or `rx`; narrowing for programs | |
-| the clock | the facet path; the root sets the clock for any task | the root's check of the write right on the time page |
+| the clock | the facet path; the root's setter checks the write right on the time page | the write right checked at a mapping of, or a copy into, the time page |
 | memory and CPU | budget records that refuse nothing; a priority per band, apps lowest | budgets as walls; bands as a base and a ceiling; the urgent scheduler |
 | machine code | no single mapping writable and executable; JIT memory only for marked images; a plain object mappable writable and executable at two addresses | Fiasco's own refusal of a writable and executable mapping |
 | keys | three runtime images; the Ed25519 check; development keys | the vault, key facets and login with a passphrase |
@@ -962,9 +970,8 @@ it could still:
   plain memory object (section 11.10.2);
 * commit pages past its budget until the machine's pool runs dry
   (section 11.9.2);
-* set the wall clock, through a pass of its read-only handle to the
-  time page into a space of its own with the write right added
-  (section 11.8.3);
+* set or corrupt the wall clock, through a writable mapping of, or a
+  copy into, its read-only handle to the time page (section 11.8.3);
 * spin every thread it can create, and send requests and take faults
   as fast as its threads can, delaying every other domain's setup on
   the root's one thread;
@@ -1029,9 +1036,10 @@ run on damaged records. Authority takes four forms, handles, exports,
 facets and file grants, each checked on the target's side, and none
 conferred by knowing a name. The Erlang layer's checks hold against
 any code, except that other domains' messages can fill the system
-domain's atom table. The root's layer holds less: handles carry no
-rights past their first holder, budgets refuse nothing, a pass can
-hand on the right to set the clock, and any
+domain's atom table. The root's layer holds less: handles' rights
+only narrow but almost no call checks them, so a read-only handle
+maps writable and the clock can be set through one, budgets refuse
+nothing, and any
 domain can run code it wrote into its own memory. Every sink that
 shows a stranger's text escapes it with tables generated from one
 file, and every build says at boot that it runs trusted code only.

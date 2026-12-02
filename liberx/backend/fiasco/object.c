@@ -353,6 +353,7 @@ object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
 	status = erx_fiasco_object_find(from, item->cap.raw, ERX_BACKEND_OBJECT_ANY, 0, &index);
 	if (status == ERX_OK)
 		status = object_pass_type(erx_backend_object_at(&object_records, index)->kind, &type);
+	/* The kind is checked before anything is added; the copy then looks the handle up again. */
 	if (status == ERX_OK)
 		status = erx_backend_handle_copy(&object_records, object_handles_of(from), item->cap.raw,
 		    object_handles_of(to), mask & ~ERX_HR_DESTROY, &value, &index, &rights);
