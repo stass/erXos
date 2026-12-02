@@ -481,7 +481,7 @@ device_map(uint64_t base, uint64_t size, uint64_t window)
 
 	/*
 	 * sigma0's library leaves the calling thread's receive window armed. Every receive of the
-	 * root closes the window first (service_receive.c); the root's other threads make only
+	 * root closes the window first (receive.h); the root's other threads make only
 	 * calls to trusted partners.
 	 */
 	return (status == 0 ? ERX_OK : ERX_ERANGE);

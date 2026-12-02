@@ -79,6 +79,7 @@ module Erx
         liberx/backend/fiasco/group.c
         liberx/backend/fiasco/group.h
         liberx/backend/fiasco/irq.c
+        liberx/backend/fiasco/irq_receive.c
         liberx/backend/fiasco/launcher.c
         liberx/backend/fiasco/launcher.h
         liberx/backend/fiasco/lock.h
@@ -135,6 +136,7 @@ module Erx
         liberx/backend/fiasco/root_layout.h
         liberx/backend/fiasco/service.c
         liberx/backend/fiasco/service.h
+        liberx/backend/fiasco/receive.h
         liberx/backend/fiasco/service_receive.c
         liberx/backend/fiasco/service_receive.h
         liberx/backend/fiasco/service_task.c
@@ -398,9 +400,10 @@ module Erx
         ),
         # Fiasco maps a request's map items into the receiver's window before the root's decoder
         # sees the message, and the root's own creates and sigma0 calls leave that window armed, so
-        # a request could replace what the root holds in a slot. Every wait of the root (the
-        # service's, and the IRQ dispatcher's, which also runs in the root's task) is a function of
-        # service_receive.c, which closes the window first. The rule is an allow-list of the
+        # a request could replace what the root holds in a slot. Every wait of liberx is the
+        # service's, in service_receive.c, which only the root links, or the IRQ dispatcher's, in
+        # irq_receive.c, which every task's image links, the root's among them; each closes the
+        # window first (receive.h). The rule is an allow-list of the
         # l4_ipc_* and l4_irq_* names that cannot wait for a message from any sender (a call's
         # reply comes from its callee alone, which is a kernel object, sigma0 or the root's own
         # gate, never a task; a send, a reply, a sleep, a trigger, an unmask and a detach receive
@@ -410,18 +413,20 @@ module Erx
         # once, and the fuzz program's raw operations are what the campaign sends the root.
         Chokepoints::Forbidden.new(
           name: 'fiasco-service-receive',
-          rule: "only service_receive.c, and the programs that run in a domain's own task, wait for a message " \
+          rule: "only service_receive.c and irq_receive.c, and the programs that run in a domain's own task, wait for a message " \
                 "from any sender, so no receive of the root leaves a map item a window to land in",
           design: "#{FIASCO}#the-root-service",
           scope: Chokepoints::Scope.new(own: true, extra: ['otp/erts/emulator/nifs/erxos/**/*',
                                                            'otp/erts/emulator/sys/erxos/**/*']),
           pattern: /\bl4_(?:ipc(?!_(?:call|send|reply|sleep|error)\b)|irq_(?!(?:trigger|unmask|detach)\b))\w*/,
           sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/service_receive.c'),
+                  Chokepoints::Site.new(glob: 'liberx/backend/fiasco/irq_receive.c', permits: /\Al4_ipc_wait\z/),
                   Chokepoints::Site.new(glob: 'liberx/backend/fiasco/console_warn.c', permits: /\Al4_ipc\z/),
                   Chokepoints::Site.new(glob: 'test/guest/syscall_fuzz/program.c')],
           seed: { 'liberx/backend/fiasco/service.c' => "void f(void) { l4_ipc_reply_and_wait_ext(0, 0, 0, 0, 0); }\n",
                   'liberx/backend/fiasco/thread.c' => "void f(void) { l4_ipc_wait(0, 0, 0); }\n",
                   'liberx/backend/fiasco/park.c' => "void f(void) { l4_ipc_receive(0, 0, 0); }\n",
+                  'liberx/backend/fiasco/irq_receive.c' => "void f(void) { l4_ipc_reply_and_wait(0, 0, 0, 0); }\n",
                   'liberx/backend/fiasco/console_warn.c' => "void f(void) { l4_ipc_wait(0, 0, 0); }\n",
                   'liberx/backend/fiasco/irq.c' => "void f(void) { l4_irq_receive(0, 0); }\n",
                   'liberx/backend/fiasco/umtx.c' => "void f(void) { l4_ipc(0, 0, 0, 0, 0, 0, 0); }\n",

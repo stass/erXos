@@ -26,8 +26,8 @@
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/lock.h"
 #include "liberx/backend/fiasco/park.h"
+#include "liberx/backend/fiasco/receive.h"
 #include "liberx/backend/fiasco/service.h"
-#include "liberx/backend/fiasco/service_receive.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/umtx.h"
 
