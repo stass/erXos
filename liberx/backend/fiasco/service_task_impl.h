@@ -179,7 +179,6 @@ uint64_t	erx_fiasco_task_gate_slot(uint32_t task);
  */
 void		*erx_fiasco_task_record(uint32_t task, uint32_t index);
 
-
 /*
  * Deletes a created or started thread's kernel objects and frees its index's pair; the
  * thread never reaches user mode again. Defined in service.c.

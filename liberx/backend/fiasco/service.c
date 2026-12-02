@@ -525,7 +525,8 @@ erx_fiasco_task_write_body(uint32_t task, const erx_fiasco_task_write_request_t 
  * A task holds its semaphore at the same slot the root's own threads use. A created
  * space takes one first thread from its creator, ever, the caller holding the space's
  * handle: a second create there is ERX_ENOTSUP. The thread joins the group the request
- * names, whose home its task becomes (group.c).
+ * names, whose home its task becomes (group.c). The creator's entry to a first thread is
+ * charged to the admitted budget.
  */
 int
 erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fiasco_thread_create_request_t *request,
@@ -559,7 +560,7 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	from = erx_fiasco_task_record(caller, (uint32_t)request->caller);
 	if (record == NULL || from == NULL)
 		return (ERX_EINVAL);
-	status = erx_fiasco_group_admit(task, group_arg, &group);
+	status = erx_fiasco_group_admit(caller, task, group_arg, &group);
 	if (status != ERX_OK)
 		return (status);
 	/* A task's thread may fault, and its fault takes an entry it has before it runs. */

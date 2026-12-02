@@ -1171,7 +1171,8 @@ case_supply_bounds(void)
 /*
  * erx_mem_child of a sealed code object: the child reads its parent's bytes, maps
  * read-write but never to run (ERX_ERIGHTS), and a write to it leaves the parent as it
- * was. A child of an unsealed paged object, of a plain one and of a child is ERX_ETYPE;
+ * was. A child of an unsealed paged object and of a plain one is ERX_ETYPE, and of a child
+ * ERX_ERIGHTS, since a copy-on-write child's entry holds no CHILD (its creation kind);
  * a range past the parent's end, or one whose sum wraps, ERX_ERANGE; a size off a page
  * ERX_EINVAL. Every page comes back once the handles are closed.
  */
@@ -1190,7 +1191,7 @@ case_child_objects(void)
 	    erx_mem_child(code, ERX_CAP_SELF, PAGE, UINT64_MAX - PAGE + 1, &refused) == ERX_ERANGE &&
 	    erx_mem_child(code, ERX_CAP_SELF, 0, PAGE / 2, &refused) == ERX_EINVAL &&
 	    erx_mem_child(code, ERX_CAP_SELF, 0, PAGE, &child) == ERX_OK &&
-	    erx_mem_child(child, ERX_CAP_SELF, 0, PAGE, &refused) == ERX_ETYPE &&
+	    erx_mem_child(child, ERX_CAP_SELF, 0, PAGE, &refused) == ERX_ERIGHTS &&
 	    erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &child_addr) == ERX_OK &&
 	    erx_vm_map(ERX_CAP_SELF, child_addr, PAGE, child, 0, ERX_PROT_RX) == ERX_ERIGHTS &&
 	    erx_vm_map(ERX_CAP_SELF, child_addr, PAGE, child, 0, ERX_PROT_RW) == ERX_OK &&
@@ -1228,7 +1229,7 @@ case_call_rights(void)
 	static const uint32_t rights[RIGHTS_HANDLES] = {
 		[RIGHTS_SLICE_READ] = ERX_HR_READ, [RIGHTS_SLICE_MAP] = ERX_HR_MAP,
 		[RIGHTS_PARENT_NO_CHILD] = ERX_HR_READ | ERX_HR_MAP, [RIGHTS_PARENT_NO_READ] = ERX_HR_CHILD | ERX_HR_MAP,
-		[RIGHTS_PARENT] = ERX_HR_READ | ERX_HR_CHILD, [RIGHTS_OPEN] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP,
+		[RIGHTS_PARENT] = ERX_HR_READ | ERX_HR_CHILD, [RIGHTS_OPEN] = ERX_HR_READ | ERX_HR_MAP,
 		[RIGHTS_OPEN_SUPPLY] = ERX_HR_SUPPLY, [RIGHTS_RUN_NO_PHYS] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP,
 		[RIGHTS_RUN] = ERX_HR_PHYS,
 	};

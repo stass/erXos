@@ -201,11 +201,10 @@ function_api_case_dup_and_close(void)
 /*
  * A memory object where a call takes another (docs/design-fiasco.md, the admission
  * table): image_slice's image is the archive alone, named by ERX_CAP_NULL, so a memory
- * object there is ERX_ETYPE and makes no slice; and time_set_offset names the time page
- * alone, so another object reached through an entry holding WRITE is ERX_ETYPE. The
- * image_slice half reaches its body because every memory object here holds the memory
- * type's whole rights mask, CARVE among them (object.c, erx_fiasco_object_create); once a
- * create records its kind's default set, admission answers it ERX_ERIGHTS instead.
+ * object there makes no slice, refused at admission with ERX_ERIGHTS since a shared
+ * memory object's entry holds its kind's default set, which has no CARVE; and
+ * time_set_offset names the time page alone, so another object reached through an entry
+ * holding WRITE is ERX_ETYPE.
  */
 bool
 function_api_case_memory_where_another_belongs(void)
@@ -215,7 +214,7 @@ function_api_case_memory_where_another_belongs(void)
 
 	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) != ERX_OK)
 		return (false);
-	passed = erx_image_slice(ERX_CAP_SELF, mem, 0, 1, &slice) == ERX_ETYPE && slice == 0 &&
+	passed = erx_image_slice(ERX_CAP_SELF, mem, 0, 1, &slice) == ERX_ERIGHTS && slice == 0 &&
 	    erx_time_set_offset((erx_cap_t){ .raw = mem }, 0) == ERX_ETYPE;
 	if (slice != 0)
 		(void)handle_close(slice);

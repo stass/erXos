@@ -311,19 +311,6 @@ irq_group_allowed(uint32_t task, uint32_t group)
 }
 
 /*
- * The group record a group target names: an entry's record, or for ERX_CAP_SELF, which
- * reaches the caller's home group through no entry, that home group, which admission
- * found there (a task with none is refused ERX_EINVAL before the body).
- */
-static uint32_t
-irq_target_group(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_object_t *target)
-{
-	const uint32_t *const record = erx_fiasco_arg_object_record(target);
-
-	return (record != NULL ? *record : erx_fiasco_task(caller->task)->group - 1);
-}
-
-/*
  * The target is a group, ERX_CAP_SELF's home group among them as admission resolved it;
  * a thread target, which erXos's kernel binds to, is ERX_ENOTSUP here, as Fiasco's
  * objects reach a task only through its dispatcher.
@@ -339,7 +326,7 @@ erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg
 
 	if (erx_fiasco_arg_object_type(target) != ERX_K_GROUP)
 		return (ERX_ENOTSUP);
-	group = irq_target_group(caller, target);
+	group = erx_fiasco_group_named(task, erx_fiasco_arg_object_record(target));
 	/* The target, and the group a bound object is in, must both be the caller's to name. */
 	if (!irq_group_allowed(task, group) || (object->group != IRQ_UNBOUND && !irq_group_allowed(task, object->group - 1)))
 		return (ERX_ETYPE);

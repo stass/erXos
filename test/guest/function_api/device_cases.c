@@ -71,7 +71,11 @@ case_physical_reads_registers(void)
 	    FW_CFG_DMA_SIGNATURE);
 }
 
-/* RAM is no device's, registers never run, and they have no address a device would use. */
+/*
+ * RAM is no device's, registers never run, and they have no address a device would use:
+ * a physical object's entry holds no PHYS (its creation kind's default set), so admission
+ * refuses its dma_addr with ERX_ERIGHTS.
+ */
 static bool
 case_physical_refusals(void)
 {
@@ -83,7 +87,7 @@ case_physical_refusals(void)
 		return (false);
 	return (erx_vm_map(ERX_CAP_SELF, addr, ERX_PAGE_SIZE, mem, 0, ERX_PROT_RX) == ERX_ERIGHTS &&
 	    erx_vm_map(ERX_CAP_SELF, addr, ERX_PAGE_SIZE, mem, 0, ERX_PROT_RW) == ERX_OK &&
-	    erx_mem_dma_addr(mem, 0, &unused) == ERX_ETYPE);
+	    erx_mem_dma_addr(mem, 0, &unused) == ERX_ERIGHTS);
 }
 
 /*

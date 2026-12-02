@@ -45,7 +45,6 @@ typedef struct slice_fill {
 	uintptr_t	window;		/* the root's address of the run's first page */
 	uint64_t	size;
 	uint32_t	first, count;
-	uint32_t	*record;
 } slice_fill_t;
 
 static int	slice_run(const erx_fiasco_image_slice_request_t *, slice_fill_t *);

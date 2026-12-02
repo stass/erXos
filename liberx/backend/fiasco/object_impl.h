@@ -48,9 +48,10 @@ int	erx_fiasco_object_root_close(uint64_t handle) ERX_WARN_UNUSED_RESULT;
  * in *handle and the record's index in *record, for the owner's own use of what it made.
  * erx_fiasco_object_carve is a carve's form: the entry holds the kind's default set
  * intersected with parent_rights, the rights of the admitted parent argument and never
- * another value, and DESTROY, so no right is regained by carving. A full record table, or a full handle table (ERX_ELIMIT) or one that cannot
- * grow (ERX_ENOMEM), or the fill's own refusal leaves nothing of the object and the
- * record at the generation it had.
+ * another value, and DESTROY, so no right is regained by carving. A full record table,
+ * or a full handle table (ERX_ELIMIT) or one that cannot grow (ERX_ENOMEM), or the
+ * fill's own refusal leaves nothing of the object and the record at the generation it
+ * had.
  */
 int	erx_fiasco_object_make(const erx_fiasco_caller_t *caller, erx_create_kind_t kind,
 	    const erx_fiasco_arg_budget_t *budget, erx_fiasco_object_fill_t fill, const void *request, uint64_t *handle,

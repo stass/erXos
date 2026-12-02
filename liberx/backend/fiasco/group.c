@@ -59,16 +59,14 @@ erx_fiasco_group_create_body(uint32_t task, uint64_t budget, uint64_t *group)
 }
 
 int
-erx_fiasco_group_admit(uint32_t task, const erx_fiasco_arg_group_t *group, uint32_t *record)
+erx_fiasco_group_admit(uint32_t caller, uint32_t task, const erx_fiasco_arg_group_t *group, uint32_t *record)
 {
-	const uint32_t *const record_index = erx_fiasco_arg_group_record(group);
 	uint32_t index, home;
 
 	*record = ERX_FIASCO_GROUP_NONE;
-	/* An absent group names no record; ERX_CAP_SELF names the home group's. */
-	if (record_index == NULL)
+	if (erx_fiasco_arg_absent(group))
 		return (ERX_OK);
-	index = *record_index;
+	index = erx_fiasco_group_named(caller, erx_fiasco_arg_group_record(group));
 	if (erx_fiasco_task_group_home(index, &home)) {
 		/* Every thread of a group runs in its home. */
 		if (home != task)
@@ -79,6 +77,12 @@ erx_fiasco_group_admit(uint32_t task, const erx_fiasco_arg_group_t *group, uint3
 	}
 	*record = index;
 	return (ERX_OK);
+}
+
+uint32_t
+erx_fiasco_group_named(uint32_t caller, const uint32_t *record)
+{
+	return (record != NULL ? *record : erx_fiasco_task(caller)->group - 1);
 }
 
 void

@@ -1075,12 +1075,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `thread_set_affinity`). A connection's
   peer side, a program's lane side, a pipe's ring and the time page, each passed without `WRITE`, map read-only
   and take no copy. But a group's and an interrupt's create still record their type's whole mask, and these ask the lookup for
-  no right: the budget those raw creates charge (`object.c`, `object_budget_raw`), a release listing
-  (`slice.c`, `erx_fiasco_release_entry_body`, so a slice held without `READ` still lists its entries), a
-  pass (`object.c`, `erx_fiasco_cap_pass_body`, no `GIVE`), a gate's bind of a first thread's entry (`fault_gate.c`),
-  and every call on a group, a gate or an interrupt
-  object (`irq.c`, `irq_group_named`: a bind's group needs `SIGNAL`,
-  `design-kernel.md`'s call table). The only
+  no right: the budget those raw creates charge (`object.c`, `object_budget_raw`) and a pass (`object.c`,
+  `erx_fiasco_cap_pass_body`, no `GIVE`). The only
   other right enforced is destroy, as creator-only (`object.c`, `erx_fiasco_object_destroy_body`). A build check,
   `handle-add-callers`, keeps `erx_backend_handle_add` to the create and the one copy, by file: within `object.c`
   only review keeps it to the create. Development builds run trusted code only; the gap blocks release. The work left of the
