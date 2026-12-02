@@ -24,8 +24,10 @@
 #
 #   bumble-hci-bridge tcp-server:_:9001 usb:2FE3:000B
 #
-# --serves names the services the board serves (default: every service abi/gatt
-# declares), which the expected table holds after GAP's and GATT's own.
+# --serves names the services the board serves, the names its manifest's ble rows
+# give (the build's -erx_bt services; docs/design-bluetooth.md, "The Bluetooth
+# domain"), which the expected table holds after GAP's and GATT's own. A board
+# serves only the declarations its grants name, so the check has no default.
 
 require 'fileutils'
 require 'optparse'
@@ -39,7 +41,7 @@ require_relative 'lib/erx/ble_bumble_check'
 ROOT = File.expand_path('..', __dir__)
 PEER = File.join(ROOT, 'test/bt/board_peer.py')
 USAGE = 'usage: ruby tools/ble_bumble_check.rb --name NAME --hci TRANSPORT --logs DIR ' \
-        '[--serves SERVICE,...] [--deadline SECONDS]'
+        '--serves SERVICE,... [--deadline SECONDS]'
 # The peer's waits for a table like the declared one (a scan, a connection, a
 # pairing's 30 s timer and a few 10 s requests at most); a larger table may need
 # more, and a peer killed at its deadline reports failed.
@@ -58,22 +60,13 @@ end.parse!
 
 # Bumble formats the trace's path with str.format, so --logs takes no brace.
 unless [options[:name], options[:hci]].all? { |value| value&.match?(/\A[[:print:]]{1,64}\z/) && value.ascii_only? } &&
-       options[:logs] && !options[:logs].match?(/[{}]/) && ARGV.empty?
+       options[:serves] && options[:logs] && !options[:logs].match?(/[{}]/) && ARGV.empty?
   warn(USAGE)
   exit 2
 end
 
 def show(step)
   puts(Erx::Terminal.escape("#{step.status}: #{step.name}: #{step.detail}"))
-end
-
-# The declared services the board serves, by --serves's names.
-def served(declared, names)
-  return declared unless names
-
-  names.map do |name|
-    declared.find { |service| service.name == name } or raise Erx::Error, "abi/gatt declares no service #{name}"
-  end
 end
 
 # The peer's run, its results in results, as the Runner's state of it.
@@ -91,7 +84,7 @@ end
 
 begin
   schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT))
-  services = served(Erx::GattDecl.services(root: ROOT, schema: schema), options[:serves])
+  services = Erx::BleBumbleCheck.served(Erx::GattDecl.services(root: ROOT, schema: schema), options[:serves])
   FileUtils.mkdir_p(options[:logs])
   results = File.join(options[:logs], 'results.jsonl')
   FileUtils.rm_f(results)

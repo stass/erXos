@@ -377,13 +377,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   what Bumble's USB transport imports (libusb1 3.4.0, LGPL-2.1-or-later by its metadata, allowed as a test tool
   that is never shipped; libusb-package 1.0.26.4, Apache-2.0 by its metadata, which bundles libusb) would let the
   check open the dongle itself.
-* [Medium] Bluetooth tests, the Bumble board check's expected table (`tools/lib/erx/ble_bumble_check.rb`,
-  `expected_table/2`; `test/host/ble_bumble_check_test.rb`): the check expects every service `abi/gatt` declares,
-  but a board serves only the services its manifest's `ble` rows name (`erx_bt`'s `services` key), and `abi/gatt`
-  has gained `bondcheck` and a second test service since the fixture `TABLE` was taken, so two host cases fail
-  (`test_the_served_table_and_its_advertising_pass`, `test_unsupported_passes_and_timed_out_fails`) and a Pi 4
-  run would fail its `table as declared` step. Fix: judge the table against the served services of the board's
-  manifest, as the build derives them, and take the fixture from that.
 * [Medium] bluetooth, the hci core's explored walk (`test/erlang/erx_bt_hci_tests.erl`, `visit/3` and `inputs/1`): an
   `expired` input that does not stop the core is left unexplored once the probe has fallen due or while the core is
   ready with a link, and no connection is offered after the probe falls due, so the probe in flight beside a live

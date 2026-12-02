@@ -88,6 +88,14 @@ module Erx
 
     def exit_status(steps) = steps.any? { |step| FAILING.include?(step.status) } ? 1 : 0
 
+    # The declared services (GattDecl::Service) a board serves, by the names its
+    # manifest's ble rows give: a board serves only the declarations its grants name.
+    def served(declared, names)
+      names.map do |name|
+        declared.find { |service| service.name == name } or raise Error, "abi/gatt declares no service #{name}"
+      end
+    end
+
     # The table the board lays out, given its served services (GattDecl::Service,
     # in the order of their names), and the UUIDs of those that say advertise, from
     # the ABI's gatt_uuid and gatt_property enums. It restates the layout the design gives

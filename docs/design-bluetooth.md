@@ -4505,7 +4505,8 @@ pairing is unverified until its first run), and
 connection, discovery, a read or a refused read of every characteristic,
 a write of every writable one, a subscription to every notifying one, a
 Pairing Request and a disconnection, and judges the table and the
-advertising against `abi/gatt`; and with a Mac as a second
+advertising against `abi/gatt`'s declarations of the services its
+`--serves` names; and with a Mac as a second
 scripted peer: `tools/ble_board_check.rb` drives
 `blew`, a macOS command-line tool over CoreBluetooth, to scan, connect and
 discover, write and read Nordic's UART service, one `blew` run per step

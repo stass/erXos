@@ -12,7 +12,7 @@ require_relative '../../tools/lib/erx/ble_bumble_check'
 # the peer's lines read strictly, the discovered table judged against abi/gatt's
 # declarations, the advertised UUIDs against the table's advertise services, and a
 # run that stopped early shown as failed. TABLE is the table the Pi 4 served to
-# the peer (2026-11-23, every abi/gatt service served).
+# the peer (2026-11-23) under SERVED, the served set it was recorded under.
 class BleBumbleCheckTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   Check = Erx::BleBumbleCheck
@@ -26,9 +26,10 @@ class BleBumbleCheckTest < Minitest::Test
       { 'uuid' => '6e400003-b5a3-f393-e0a9-e50e24dcca9e', 'properties' => 16, 'descriptors' => ['2902'] }
     ] }
   ].freeze
+  SERVED = %w[nus].freeze
 
   def self.schema = @schema ||= Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT))
-  def self.declared = @declared ||= Erx::GattDecl.services(root: ROOT, schema: schema)
+  def self.declared = @declared ||= Check.served(Erx::GattDecl.services(root: ROOT, schema: schema), SERVED)
 
   def lines(*objects) = objects.map { |object| "#{JSON.generate(object)}\n" }.join
 
@@ -114,6 +115,11 @@ class BleBumbleCheckTest < Minitest::Test
       assert_raises(Erx::BleBumbleCheck::ResultError) { Check.read_report(text) }
     end
     assert_raises(Erx::Error) { Check.read_report("{\"done\": tru\n") }
+  end
+
+  def test_a_service_abi_gatt_does_not_declare_is_refused
+    error = assert_raises(Erx::Error) { Check.served(self.class.declared, %w[nus nope]) }
+    assert_match(/abi\/gatt declares no service nope/, error.message)
   end
 
   def test_uuids_are_spelled_as_abi_gatt_spells_them
