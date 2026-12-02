@@ -78,11 +78,35 @@ handle_entry(uint64_t handle)
 }
 
 /*
+ * The space-create, image-map and pass wrappers pass a stale handle's lookup failure on
+ * unchanged, whichever argument names it (docs/design-fiasco.md, "Handles").
+ */
+static bool
+wrappers_stale(uint64_t gone)
+{
+	uint64_t gate, space = ERX_CAP_NULL, start;
+	bool stale;
+
+	if (erx_gate_create(0, &gate) != ERX_OK)
+		return (false);
+	/* erx_space_create(budget, parent, fault, label, flags, cap_limit): a stale parent, fault gate, budget. */
+	stale = erx_space_create(0, gone, gate, 0, 0, 4, &space) == ERX_ESTALE &&
+	    erx_space_create(0, ERX_CAP_SELF, gone, 0, 0, 4, &space) == ERX_ESTALE &&
+	    erx_space_create(gone, ERX_CAP_SELF, gate, 0, 0, 4, &space) == ERX_ESTALE && space == ERX_CAP_NULL &&
+	    erx_image_map(gone, ERX_CAP_NULL, 0, &start) == ERX_ESTALE && erx_cap_pass(ERX_CAP_SELF, gone, 1) == ERX_ESTALE;
+	/* A wrapper that took the stale handle made a space: end it, so a failure leaves nothing behind. */
+	if (space != ERX_CAP_NULL)
+		(void)erx_object_destroy(space);
+	return (handle_close(gate) == ERX_OK && stale);
+}
+
+/*
  * After a close, the old value is ERX_ESTALE once its entry holds a handle again, to a
  * memory object that a two-page map would take. Free entries are taken first in, first
  * out, so dups closed again go behind the closed entry and the dups reach it after at most
  * the table's free entries, fewer than ERX_CAPS_MAX. The successor comes first, so it
- * cannot take the closed entry itself.
+ * cannot take the closed entry itself. The wrappers refuse the closed value too: its entry
+ * holds a live memory object, so a lookup that checked the kind first would answer ERX_ETYPE.
  */
 static bool
 stale_after_reuse(void)
@@ -101,28 +125,9 @@ stale_after_reuse(void)
 		if (!reused && handle_close(copy) != ERX_OK)
 			break;
 	}
-	return (reused && map_two_pages(closed) == ERX_ESTALE && handle_close(closed) == ERX_ESTALE &&
+	return (reused && map_two_pages(closed) == ERX_ESTALE && wrappers_stale(closed) &&
+	    handle_close(closed) == ERX_ESTALE &&
 	    map_two_pages(copy) == ERX_OK && erx_object_destroy(successor) == ERX_OK && handle_close(copy) == ERX_ESTALE);
-}
-
-/*
- * The space-create, image-map and pass wrappers pass a stale handle's lookup failure on
- * unchanged, whichever argument names it (docs/design-fiasco.md, "Handles").
- */
-static bool
-wrappers_stale(uint64_t gone)
-{
-	uint64_t gate, space = ERX_CAP_NULL, start;
-	bool stale;
-
-	if (erx_gate_create(0, &gate) != ERX_OK)
-		return (false);
-	/* erx_space_create(budget, parent, fault, label, flags, cap_limit): a stale parent, fault gate, budget. */
-	stale = erx_space_create(0, gone, gate, 0, 0, 4, &space) == ERX_ESTALE &&
-	    erx_space_create(0, ERX_CAP_SELF, gone, 0, 0, 4, &space) == ERX_ESTALE &&
-	    erx_space_create(gone, ERX_CAP_SELF, gate, 0, 0, 4, &space) == ERX_ESTALE && space == ERX_CAP_NULL &&
-	    erx_image_map(gone, ERX_CAP_NULL, 0, &start) == ERX_ESTALE && erx_cap_pass(ERX_CAP_SELF, gone, 1) == ERX_ESTALE;
-	return (handle_close(gate) == ERX_OK && stale);
 }
 
 /*
