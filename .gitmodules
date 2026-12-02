@@ -5,3 +5,7 @@
 	path = examples/doom/doom
 	url = https://github.com/stass/erxos-doom
 	update = none
+[submodule "examples/unkernel/unkernel"]
+	path = examples/unkernel/unkernel
+	url = https://github.com/stass/erxos-unkernel
+	update = none

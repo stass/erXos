@@ -425,6 +425,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `ERX_LLD` from the environment as given, not through `host_environment`, so it skips the minimum-LLVM
   check and the resolved `llvm-ar` beside clang that `pack` gets, and a missing linker is found only after
   the Erlang half. Fix: resolve the toolchain with `host_environment` and check it at `Sdk.new`.
+* [Medium] packer, an application's `-include_lib` of another application in the same package does not
+  resolve (`tools/lib/erx/app_pack.rb`, `build`): erlc runs from the app directory with `-I` for the
+  application's own `include/` only, so unkernel_beam's `-include_lib("wasm/include/wasm.hrl")` in the
+  unkernel example (`examples/unkernel/unkernel`) fails with "can't find include lib" and records
+  undefined. Checked by hand with stock erlc from the written app directory: it fails without `-I lib` and
+  compiles with it. The fix is the packer passing the package's own `lib/` as an include directory, with a
+  host test packing two applications, one including the other's header.
 * [Low] examples, the Doom fork (`examples/doom/doom`) builds with its own `run.rb` over erXos's internal
   build library and keeps `app.txt` in `app/`, where docs/design-packaging.md ("Examples") has a `Makefile`
   over the SDK's `sdk.mk` and `app.txt` at the fork's root, so `tools/erx app run examples/doom/doom` finds
