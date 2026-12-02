@@ -58,13 +58,14 @@ module Erx
                     'test/guest/native_domain/guest.c'].freeze
     ROOT_FLAGS = %w[-DERX_DOM_TEST_HOOKS].freeze
     PROGRAM_SOURCES = [*NativeRoot::TASK, 'test/guest/native_domain/program.c'].freeze
-    CASES = %w[library warm halt fault stop lanes code erts logger crypto ssh_key erts_refused crash jit_reload jit_write_rx
+    CASES = %w[library warm halt fault stop lanes code offline erts logger crypto ssh_key erts_refused crash jit_reload jit_write_rx
                  jit_run_rw jit_crypto jit_ssh_key connection
                  exports refs origins link_warm link link_area link_undo link_end undo
                  given_undo given given_kept].freeze
     RECORD = NativeRoot::DOMAIN_RECORD
-    # What a case's domain prints before its case line, each a record of its space and in
-    # order: init ran the ERTS domain's release; the logger case's two log records, which
+    # What a case prints before its case line: the offline case's refusal, the guest's own
+    # line, naming why its grant has no CPU here; and, each a record of its domain's space
+    # and in order: init ran the ERTS domain's release; the logger case's two log records, which
     # the logger proxy wrote into the kernel log, each whole with its tab, escape and
     # newline shown as the log's tokens, the first formatted on one line by erx_log_h and
     # the second of the domain's own making; each crypto and ssh_key case's checks passed,
@@ -72,7 +73,8 @@ module Erx
     # with the party's flood unread; the exports case's filler filled the export table; the
     # refs case's system connection ended on the party's malformed reference, after its steps;
     # and the spoiled page's runtime ended with the reader's reason.
-    CONSOLE = { 'erts' => /\A#{RECORD}init_started/n,
+    CONSOLE = { 'offline' => /\Aerx: domain: offline_refusal the grant's CPU set names no CPU this machine has\r?\n/n,
+                'erts' =>/\A#{RECORD}init_started/n,
                 'logger' => [/\A#{RECORD}error: tab\\x09here esc\\x1B\[31mred nl, end\r?\n/n,
                              /\A#{RECORD}warning: raw\\x09t\\x1B\[0m\\x0Ax\r?\n/n,
                              /\A#{RECORD}logger_done/n],

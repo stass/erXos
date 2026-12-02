@@ -146,9 +146,9 @@ class DomCoreTest < Minitest::Test
        "return (bridge->answered != 0 && layout->confirmed && layout->state == ERX_PCIE_STATE_READY ? layout : NULL);"],
     'a firmware row of another tag resolves' =>
       ['if (view->firmware[at].tag != tag)', 'if (view->firmware[at].tag != tag && false)'],
-    'a plan takes the sub-spaces grant on every cpu' =>
-      ['erx_grant_effective(&spec->spaces, view->cpus_online, &plan->spaces)',
-       'erx_grant_effective(&spec->spaces, UINT64_MAX, &plan->spaces)']
+    'a plan takes its grants on every cpu' =>
+      ['erx_grant_effective(grant, view->cpus_online, effective)',
+       'erx_grant_effective(grant, UINT64_MAX, effective)']
   }.freeze
 
   # The effective grant is decided in its header, which the core's build reads through a
@@ -436,6 +436,7 @@ class DomCoreTest < Minitest::Test
   # the machine's CPUs, the quota lowered to what they can spend, everything else as
   # declared; a grant with no CPU of the machine or a zero quota has none, and a plan that
   # meets one holds no step. One rounding, up, for every rate.
+  NO_CPU = "the grant's CPU set names no CPU this machine has"
   EFFECTIVE = [
     'effective users_1 cpuset=0x1 quota=9000000 rate=900 slice=1000 ceiling=40',
     'effective users_4 cpuset=0xf quota=9000000 rate=900 slice=1000 ceiling=40',
@@ -454,9 +455,14 @@ class DomCoreTest < Minitest::Test
     assert_equal EFFECTIVE, lines.take(EFFECTIVE.size)
     plans = lines.drop(EFFECTIVE.size).to_h { |line| line.split(' ', 3).then { |_, name, rest| [name, rest] } }
     assert_match(/\A0 steps=[1-9][0-9]* grant=0x1,10000000 spaces=0x1,2500000\z/, plans.fetch('plan'))
-    assert_equal "#{EINVAL} steps=0", plans.fetch('plan_spaces_offline')
-    assert_equal "#{EINVAL} steps=0", plans.fetch('plan_offline')
-    assert_equal "#{EINVAL} steps=0", plans.fetch('plan_quota_zero')
+    assert_match(/\A0 steps=[1-9][0-9]* refused=none\z/, plans.fetch('plan_made'))
+    # A refusal carries the facts its diagnostic names: which grant, both sets and why.
+    assert_equal "#{EINVAL} steps=0 refused=spaces cpuset=0x2 online=0x1: #{NO_CPU}",
+                 plans.fetch('plan_spaces_offline')
+    assert_equal "#{EINVAL} steps=0 refused=grant cpuset=0x2 online=0x1: #{NO_CPU}", plans.fetch('plan_offline')
+    assert_equal "#{EINVAL} steps=0 refused=none", plans.fetch('plan_no_row')
+    assert_equal "#{EINVAL} steps=0 refused=grant cpuset=0x1 online=0x1: " \
+                 "the grant's quota is 0: its runtime could never run", plans.fetch('plan_quota_zero')
     assert_equal '0 grant=0x3 spaces=0x1', plans.fetch('configured_4')
   end
 

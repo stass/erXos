@@ -2077,6 +2077,7 @@ static bool
 domain_run(const erx_dom_spec_t *spec, run_action_t action, erx_dom_end_kind_t kind, int64_t status)
 {
 	erx_dom_created_t created;
+	erx_dom_refusal_t refusal;
 	erx_dom_report_t report = { 0 };
 	erx_status_t made;
 	uint64_t free_before, create_start;
@@ -2088,7 +2089,7 @@ domain_run(const erx_dom_spec_t *spec, run_action_t action, erx_dom_end_kind_t k
 	party_ended = false;
 	free_before = erx_fiasco_vm_free_pages();
 	create_start = erx_fiasco_clock_ns();
-	made = erx_dom_lib_create(&lib, spec, NULL, 0, &created);
+	made = erx_dom_lib_create(&lib, spec, NULL, 0, &created, &refusal);
 	/* What a creation costs, the pool pages it took and its time, for the transcript: the image map is on this path. */
 	say_count("create_ns", erx_fiasco_clock_ns() - create_start);
 	say_count("create_pages", free_before - erx_fiasco_vm_free_pages());
@@ -2265,6 +2266,7 @@ code_run(uint32_t program)
 {
 	static const char word[] = CODE_WORD "0000000000000000";
 	erx_dom_created_t created;
+	erx_dom_refusal_t refusal;
 	erx_dom_report_t report = { 0 };
 	erx_dom_code_t *row;
 	uint64_t value = 0, first = 0, kept = ERX_CAP_NULL, scratch;
@@ -2275,7 +2277,7 @@ code_run(uint32_t program)
 	_Static_assert(sizeof(word) - sizeof(CODE_WORD) == CODE_DIGITS, "the placeholder is CODE_DIGITS digits");
 	(void)request_for(word, program, 0);
 	request.memory = 4 * MIB;
-	passed = erx_dom_lib_create(&lib, &request, NULL, 0, &created) == ERX_OK;
+	passed = erx_dom_lib_create(&lib, &request, NULL, 0, &created, &refusal) == ERX_OK;
 	row = passed ? code_row(created.id) : NULL;
 	passed = row != NULL && erx_dom_lib_code_object(&lib, created.id, 0, &number, &value) == ERX_EINVAL;
 	while (passed && made <= ERX_CODE_OBJECTS_MAX) {
@@ -2337,14 +2339,52 @@ case_code(uint32_t program)
 	say_case("code", warm && passed && erx_fiasco_vm_free_pages() == before && handles_used() == held);
 }
 
+/*
+ * A request whose grant names only a CPU this machine lacks, the lowest past the online
+ * ones, is refused by its plan before anything is made, and the refusal names the grant,
+ * its set and the machine's CPUs, the facts the domain service's log line prints after
+ * the domain's name (docs/design-runtime.md, "CPUs and threads"). The principal's share
+ * holds that CPU for the case, since admission reads grants as declared and only the plan
+ * meets the machine. The refusal is printed as that line prints it.
+ */
+static void
+case_offline(uint32_t program)
+{
+	const uint64_t cpus = erx_fiasco_cpus_online();
+	const uint64_t outside = ~cpus & (cpus + 1);
+	const erx_grant_t share = principals[0].share;
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	const uint32_t held = handles_used();
+	erx_dom_refusal_t refusal;
+	erx_dom_created_t created;
+	erx_status_t status;
+
+	principals[0].share.cpuset = cpus | outside;
+	(void)request_for("halt", program, 0);
+	request.grant.cpuset = outside;
+	status = erx_dom_lib_create(&lib, &request, NULL, 0, &created, &refusal);
+	principals[0].share = share;
+	if (refusal.what == ERX_DOM_REFUSED_GRANT) {
+		say("erx: domain: offline_refusal ");
+		say(refusal.reason);
+		say("\n");
+	}
+	say_count("offline_cpuset", refusal.cpuset);
+	say_count("offline_online", refusal.cpus_online);
+	say_case("offline", status == ERX_EINVAL && refusal.what == ERX_DOM_REFUSED_GRANT &&
+	    refusal.cpuset == outside && refusal.cpus_online == cpus &&
+	    erx_fiasco_vm_free_pages() == before && handles_used() == held);
+}
+
 /* Creates and starts a domain that waits to be stopped; its id, or 0. */
 static uint32_t
 waiter(uint32_t program, uint32_t *connection)
 {
 	erx_dom_created_t created;
+	erx_dom_refusal_t refusal;
 
 	*connection = 0;
-	if (erx_dom_lib_create(&lib, request_for("wait", program, 1), NULL, 0, &created) != ERX_OK ||
+	if (erx_dom_lib_create(&lib, request_for("wait", program, 1), NULL, 0, &created, &refusal) != ERX_OK ||
 	    erx_dom_lib_start(&lib, created.id) != ERX_OK)
 		return (0);
 	*connection = created.connection;
@@ -2481,6 +2521,7 @@ case_undo(uint32_t program)
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	const uint32_t held = handles_used();
 	erx_dom_created_t created;
+	erx_dom_refusal_t refusal;
 	bool passed = erx_dom_plan_request(&lib.view, request_for("halt", program, 0), NULL, 0, &plan) == ERX_OK;
 	uint32_t failed = 0;
 
@@ -2488,7 +2529,7 @@ case_undo(uint32_t program)
 	for (uint32_t step = 0; passed && step < 2 * plan.nsteps; step++) {
 		lib.fail_step = step / 2;
 		lib.fail_made = step % 2 != 0;
-		passed = erx_dom_lib_create(&lib, request_for("halt", program, 0), NULL, 0, &created) == ERX_ENOMEM &&
+		passed = erx_dom_lib_create(&lib, request_for("halt", program, 0), NULL, 0, &created, &refusal) == ERX_ENOMEM &&
 		    lib.failed_at == step / 2 && erx_fiasco_vm_free_pages() == before && handles_used() == held &&
 		    principals[0].domains == 0 && domains[0].id == 0 && connections[0].number == 0;
 		failed = passed ? step + 1 : step;
@@ -2752,7 +2793,8 @@ static erx_status_t
 given_create(uint32_t id)
 {
 	erx_dom_created_t created = { 0 };
-	const erx_status_t status = erx_dom_lib_configured(&lib, id, 0, (erx_dom_pid_t){ 0 }, &created);
+	erx_dom_refusal_t refusal;
+	const erx_status_t status = erx_dom_lib_configured(&lib, id, 0, (erx_dom_pid_t){ 0 }, &created, &refusal);
 
 	if (status == ERX_OK)
 		given_connection = created.connection;
@@ -2899,6 +2941,7 @@ erx_fiasco_root_main(void)
 	case_end("stop", request_for("wait", program, 0), RUN_STOP, ERX_DOM_END_STOPPED, 0);
 	case_end("lanes", request_for("halt", program, 1), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
 	case_code(program);
+	case_offline(program);
 	case_end("erts", erts_request(erts), RUN_PLAIN, ERX_DOM_END_HALT, 0);
 	case_end("logger", logger_request(erts), RUN_PLAIN, ERX_DOM_END_HALT, 0);
 	case_end("crypto", args_request(erts, crypto_args, sizeof(crypto_args)), RUN_PLAIN, ERX_DOM_END_HALT, 0);

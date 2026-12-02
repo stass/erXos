@@ -1502,6 +1502,26 @@ effective_case(const char *name, erx_grant_t declared, uint64_t cpus)
 }
 
 /*
+ * A plan's status and steps, and its refusal: which grant had no effective grant, the
+ * grant's CPU set, the machine's and why, the facts the domain service logs.
+ */
+static void
+effective_refusal(const char *name, erx_status_t status, const erx_dom_plan_t *plan)
+{
+	static const char *const what[] = { [ERX_DOM_REFUSED_NONE] = "none", [ERX_DOM_REFUSED_GRANT] = "grant",
+	    [ERX_DOM_REFUSED_SPACES] = "spaces" };
+	const erx_dom_refusal_t *const refusal = &plan->refusal;
+
+	if (refusal->what == ERX_DOM_REFUSED_NONE) {
+		printf("effective %s %d steps=%u refused=none\n", name, (int)status, plan->nsteps);
+		return;
+	}
+	printf("effective %s %d steps=%u refused=%s cpuset=%#llx online=%#llx: %s\n", name, (int)status,
+	    plan->nsteps, what[refusal->what], (unsigned long long)refusal->cpuset,
+	    (unsigned long long)refusal->cpus_online, refusal->reason);
+}
+
+/*
  * The effective grant (docs/design-runtime.md, "CPUs and threads"): the development
  * manifest's users share, 0.9 CPUs on 0xf, and system share, 3.1 CPUs on 0xf, on one
  * online CPU and on four; a set that meets no CPU and a zero quota refused; narrowing over
@@ -1556,17 +1576,21 @@ effectives(void)
 	printf("effective plan %d steps=%u grant=%#llx,%llu spaces=%#llx,%llu\n", (int)status, plan.nsteps,
 	    (unsigned long long)planned.cpuset, (unsigned long long)planned.quota_ns,
 	    (unsigned long long)spaces.cpuset, (unsigned long long)spaces.quota_ns);
+	effective_refusal("plan_made", status, &plan);
 	req.spaces = grant(UINT64_C(2500000), 0x2, 30);
 	status = erx_dom_plan_request(&view, &req, NULL, 0, &plan);
-	printf("effective plan_spaces_offline %d steps=%u\n", (int)status, plan.nsteps);
+	effective_refusal("plan_spaces_offline", status, &plan);
 	req.flags = 0;
 	req.spaces = (erx_grant_t){ 0 };
 	req.grant = grant(UINT64_C(5000000), 0x2, 30);
 	status = erx_dom_plan_request(&view, &req, NULL, 0, &plan);
-	printf("effective plan_offline %d steps=%u\n", (int)status, plan.nsteps);
+	effective_refusal("plan_offline", status, &plan);
+	/* A refusal before any grant is read leaves none of the last plan's facts behind. */
+	status = erx_dom_plan_configured(&view, 7, UINT32_MAX, ERX_DOM_PID_NONE, &plan);
+	effective_refusal("plan_no_row", status, &plan);
 	req.grant = grant(0, 0x1, 30);
 	status = erx_dom_plan_request(&view, &req, NULL, 0, &plan);
-	printf("effective plan_quota_zero %d steps=%u\n", (int)status, plan.nsteps);
+	effective_refusal("plan_quota_zero", status, &plan);
 	reset_view();
 	status = erx_dom_plan_configured(&view, 7, 0, ERX_DOM_PID_NONE, &plan);
 	planned = erx_grant_effective_read(&plan.grant);

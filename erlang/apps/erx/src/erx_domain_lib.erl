@@ -59,7 +59,10 @@ notification or a power line's phase, whose caller is the device service.
 -export_type([spec/0, created/0, error/0, cpu_clock/0, configured/0, template/0, apps/0, device/0, role/0,
               pci_place/0, pci_catalogue/0, pci_layout/0]).
 
--type error() :: {error, atom() | {status, integer()}}.
+%% A refusal: the status as an atom (einval), or {status, N} for one the ABI does not
+%% name; a creation whose grant has no effective grant on this machine is einval with the
+%% text naming the grant, why, its CPU set and the machine's, for the caller's log line.
+-type error() :: {error, atom() | {status, integer()} | {einval, binary()}}.
 %% A group's grant (erx_grant_t): its quota_ns, cpuset and slice_us, and its
 %% period_ns and capacity_mcpu, each 0 when left out, so a capped grant (a quota
 %% other than ERX_QUOTA_NONE) names its period. The slice is the quantum of the

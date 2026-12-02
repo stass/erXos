@@ -57,6 +57,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "erl_nif.h"
@@ -101,6 +102,31 @@ static ERL_NIF_TERM
 status_term(ErlNifEnv *env, erx_status_t status)
 {
 	return (status == ERX_OK ? atom(env, "ok") : status_error(env, status));
+}
+
+/*
+ * A creating entry's refusal. Where the plan found a grant of the domain with no
+ * effective grant on this machine, {error, {einval, Text}}, Text naming the grant, why,
+ * its CPU set and the machine's (docs/design-runtime.md, "CPUs and threads"), which the
+ * domain service's log line prints after the domain's name; else status_error's. Every
+ * byte of Text is the library's own: a static reason and two numbers.
+ */
+static ERL_NIF_TERM
+refusal_error(ErlNifEnv *env, erx_status_t status, const erx_dom_refusal_t *refusal)
+{
+	ERL_NIF_TERM binary;
+	char text[160];
+	int length;
+
+	if (refusal->what == ERX_DOM_REFUSED_NONE)
+		return (status_error(env, status));
+	length = snprintf(text, sizeof(text), "%s%s (its CPU set %#llx, the machine's %#llx)",
+	    refusal->what == ERX_DOM_REFUSED_SPACES ? "the sub-space grant: " : "", refusal->reason,
+	    (unsigned long long)refusal->cpuset, (unsigned long long)refusal->cpus_online);
+	if (length < 0 || (size_t)length >= sizeof(text))
+		return (status_error(env, status));
+	memcpy(enif_make_new_binary(env, (size_t)length, &binary), text, (size_t)length);
+	return (enif_make_tuple2(env, atom(env, "error"), enif_make_tuple2(env, atom(env, "einval"), binary)));
 }
 
 /*
@@ -733,6 +759,7 @@ apps_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 static ERL_NIF_TERM
 configured_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
+	erx_dom_refusal_t refusal = { .what = ERX_DOM_REFUSED_NONE };
 	erx_dom_created_t created;
 	erx_dom_pid_t domain_pid;
 	erx_status_t status;
@@ -744,10 +771,10 @@ configured_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	if (lib == NULL)
 		return (status_error(env, ERX_ENOTSUP));
 	enif_mutex_lock(lib_lock);
-	status = caller_is_service(env) ? erx_dom_lib_configured(lib, id, row, domain_pid, &created) : ERX_ERIGHTS;
+	status = caller_is_service(env) ? erx_dom_lib_configured(lib, id, row, domain_pid, &created, &refusal) : ERX_ERIGHTS;
 	enif_mutex_unlock(lib_lock);
 	if (status != ERX_OK)
-		return (status_error(env, status));
+		return (refusal_error(env, status, &refusal));
 	return (created_term(env, &created));
 }
 
@@ -761,6 +788,7 @@ configured_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 static ERL_NIF_TERM
 session_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
+	erx_dom_refusal_t refusal = { .what = ERX_DOM_REFUSED_NONE };
 	erx_dom_created_t created;
 	erx_dom_pid_t domain_pid;
 	erx_status_t status;
@@ -777,11 +805,11 @@ session_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	enif_mutex_lock(lib_lock);
 	status = caller_is_service(env) ?
 	    erx_dom_lib_session(lib, id, template, (const char *)name.data, (uint32_t)name.size,
-	    (const char *)display.data, (uint32_t)display.size, domain_pid, &created) :
+	    (const char *)display.data, (uint32_t)display.size, domain_pid, &created, &refusal) :
 	    ERX_ERIGHTS;
 	enif_mutex_unlock(lib_lock);
 	if (status != ERX_OK)
-		return (status_error(env, status));
+		return (refusal_error(env, status, &refusal));
 	return (created_term(env, &created));
 }
 
@@ -800,6 +828,7 @@ session_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 static ERL_NIF_TERM
 app_session_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
+	erx_dom_refusal_t refusal = { .what = ERX_DOM_REFUSED_NONE };
 	erx_dom_created_t created;
 	erx_dom_pid_t domain_pid;
 	erx_status_t status;
@@ -833,11 +862,11 @@ app_session_create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	status = caller_is_service(env) ?
 	    erx_dom_lib_app_session(lib, id, entry, memory, runtime, serves, (const char *)name.data,
 	    (uint32_t)name.size,
-	    (const char *)display.data, (uint32_t)display.size, domain_pid, &created) :
+	    (const char *)display.data, (uint32_t)display.size, domain_pid, &created, &refusal) :
 	    ERX_ERIGHTS;
 	enif_mutex_unlock(lib_lock);
 	if (status != ERX_OK)
-		return (status_error(env, status));
+		return (refusal_error(env, status, &refusal));
 	return (created_term(env, &created));
 }
 
@@ -846,6 +875,7 @@ create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 {
 	static erx_dom_spec_t spec;	/* under lib_lock: 2 KiB of strings stay off the stack */
 	erx_runtime_limits_t limits;
+	erx_dom_refusal_t refusal = { .what = ERX_DOM_REFUSED_NONE };
 	erx_dom_created_t created;
 	erx_status_t status;
 	uint32_t given;
@@ -862,14 +892,14 @@ create_nif(ErlNifEnv *env, int argc, const ERL_NIF_TERM argv[])
 	else if (!caller_is_service(env))
 		status = ERX_ERIGHTS;
 	else
-		status = erx_dom_lib_create(lib, &spec, &limits, given, &created);
+		status = erx_dom_lib_create(lib, &spec, &limits, given, &created, &refusal);
 	/* No copy of the request's strings stays past the call, as in the library's own buffers. */
 	memset(&spec, 0, sizeof(spec));
 	enif_mutex_unlock(lib_lock);
 	if (!shaped)
 		return (enif_make_badarg(env));
 	if (status != ERX_OK)
-		return (status_error(env, status));
+		return (refusal_error(env, status, &refusal));
 	return (created_term(env, &created));
 }
 

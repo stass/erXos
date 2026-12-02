@@ -28,26 +28,29 @@ erx_dom_lib_system(void)
 
 erx_status_t
 erx_dom_lib_create(erx_dom_lib_t *lib, const erx_dom_spec_t *req, const erx_runtime_limits_t *limits,
-    uint32_t given, erx_dom_created_t *created)
+    uint32_t given, erx_dom_created_t *created, erx_dom_refusal_t *refusal)
 {
 	(void)lib, (void)req, (void)limits, (void)given, (void)created;
+	*refusal = (erx_dom_refusal_t){ 0 };
 	return (ERX_ENOTSUP);
 }
 
 erx_status_t
 erx_dom_lib_configured(erx_dom_lib_t *lib, uint32_t id, uint32_t row, erx_dom_pid_t domain_pid,
-    erx_dom_created_t *created)
+    erx_dom_created_t *created, erx_dom_refusal_t *refusal)
 {
 	(void)lib, (void)id, (void)row, (void)domain_pid, (void)created;
+	*refusal = (erx_dom_refusal_t){ 0 };
 	return (ERX_ENOTSUP);
 }
 
 erx_status_t
 erx_dom_lib_session(erx_dom_lib_t *lib, uint32_t id, uint32_t template, const char *name, uint32_t name_len,
-    const char *display, uint32_t display_len, erx_dom_pid_t domain_pid, erx_dom_created_t *created)
+    const char *display, uint32_t display_len, erx_dom_pid_t domain_pid, erx_dom_created_t *created, erx_dom_refusal_t *refusal)
 {
 	(void)lib, (void)id, (void)template, (void)name, (void)name_len, (void)display, (void)display_len;
 	(void)domain_pid, (void)created;
+	*refusal = (erx_dom_refusal_t){ 0 };
 	return (ERX_ENOTSUP);
 }
 
@@ -55,10 +58,11 @@ erx_status_t
 erx_dom_lib_app_session(erx_dom_lib_t *lib, uint32_t id, uint32_t entry, uint64_t memory,
     erx_dom_app_runtime_t runtime, uint32_t serves, const char *name,
     uint32_t name_len, const char *display, uint32_t display_len, erx_dom_pid_t domain_pid,
-    erx_dom_created_t *created)
+    erx_dom_created_t *created, erx_dom_refusal_t *refusal)
 {
 	(void)lib, (void)id, (void)entry, (void)memory, (void)runtime, (void)serves, (void)name, (void)name_len;
 	(void)display, (void)display_len, (void)domain_pid, (void)created;
+	*refusal = (erx_dom_refusal_t){ 0 };
 	return (ERX_ENOTSUP);
 }
 

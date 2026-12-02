@@ -1088,7 +1088,33 @@ typedef struct erx_dom_unit_plan {
 	erx_dom_step_t	steps[ERX_DOM_UNIT_STEPS];
 } erx_dom_unit_plan_t;
 
+/* Which grant of a domain a plan found with no effective grant on this machine. */
+typedef enum erx_dom_refused {
+	ERX_DOM_REFUSED_NONE = 0,	/* a plan made, or refused for another reason */
+	ERX_DOM_REFUSED_GRANT,		/* spec.grant, the domain's own */
+	ERX_DOM_REFUSED_SPACES		/* spec.spaces, its sub-space group's */
+} erx_dom_refused_t;
+
+/*
+ * The facts of a refusal that its status alone would lose (docs/design-runtime.md,
+ * "CPUs and threads"): a grant that has no effective grant on this machine, because its
+ * CPU set names no online CPU or its quota is 0, a fact no manifest check or request
+ * check can see, since only the booted machine decides its CPUs. The plan finds them and
+ * the caller that knows the domain's name reports them.
+ */
+typedef struct erx_dom_refusal {
+	erx_dom_refused_t what;
+	const char	*reason;	/* erx_grant_effective's, a static string */
+	uint64_t	cpuset;		/* the grant's CPU set as declared */
+	uint64_t	cpus_online;	/* the machine's CPUs */
+} erx_dom_refusal_t;
+
+/*
+ * A plan, or on a refusal a zeroed plan whose refusal holds the facts above, which every
+ * plan entry writes on every return: ERX_DOM_REFUSED_NONE but for a grant refused.
+ */
 typedef struct erx_dom_plan {
+	erx_dom_refusal_t refusal;
 	erx_dom_spec_t	spec;		/* the validated specification */
 	erx_grant_effective_t grant;	/* spec.grant on the view's CPUs */
 	erx_grant_effective_t spaces;	/* ERX_DOM_SPACES: spec.spaces on them */

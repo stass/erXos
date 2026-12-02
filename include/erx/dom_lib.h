@@ -194,10 +194,13 @@ typedef struct erx_dom_report {
  * plans, applies each step in order, and records the plan in the view. On a
  * refused step every applied one is undone, which destroys the two budgets the
  * plan carved, and the step's status is returned with *created untouched.
+ * *refusal is the plan's refusal on every return (include/erx/dom.h), so the
+ * caller that knows the domain can name what no status says; the other
+ * creating entries below write theirs the same way.
  */
 erx_status_t	erx_dom_lib_create(erx_dom_lib_t *, const erx_dom_spec_t *req,
 		    const erx_runtime_limits_t *limits, uint32_t given,
-		    erx_dom_created_t *created) ERX_WARN_UNUSED_RESULT;
+		    erx_dom_created_t *created, erx_dom_refusal_t *refusal) ERX_WARN_UNUSED_RESULT;
 
 /* erx_dom_start: ERX_OK; ERX_EINVAL for a domain not built; the backend's refusal otherwise. */
 erx_status_t	erx_dom_lib_start(erx_dom_lib_t *, uint32_t id) ERX_WARN_UNUSED_RESULT;
@@ -532,7 +535,7 @@ const char	*erx_dom_boot_up(erx_dom_lib_t *, const erx_boot_info_t *system_page,
  * ERX_SYSTEM_DOMAIN_ID + 1 + p, so startup gives the same ids.
  */
 erx_status_t	erx_dom_lib_configured(erx_dom_lib_t *, uint32_t id, uint32_t row,
-		    erx_dom_pid_t domain_pid, erx_dom_created_t *created) ERX_WARN_UNUSED_RESULT;
+		    erx_dom_pid_t domain_pid, erx_dom_created_t *created, erx_dom_refusal_t *refusal) ERX_WARN_UNUSED_RESULT;
 
 /*
  * A session's start: erx_dom_create of a session of session template
@@ -545,7 +548,7 @@ erx_status_t	erx_dom_lib_configured(erx_dom_lib_t *, uint32_t id, uint32_t row,
  */
 erx_status_t	erx_dom_lib_session(erx_dom_lib_t *, uint32_t id, uint32_t template,
 		    const char *name, uint32_t name_len, const char *display, uint32_t display_len,
-		    erx_dom_pid_t domain_pid, erx_dom_created_t *created) ERX_WARN_UNUSED_RESULT;
+		    erx_dom_pid_t domain_pid, erx_dom_created_t *created, erx_dom_refusal_t *refusal) ERX_WARN_UNUSED_RESULT;
 
 /*
  * An app's session's start (docs/design-packaging.md, "An app's session"):
@@ -563,6 +566,6 @@ erx_status_t	erx_dom_lib_app_session(erx_dom_lib_t *, uint32_t id, uint32_t entr
 		    uint64_t memory, erx_dom_app_runtime_t runtime, uint32_t serves, const char *name, uint32_t name_len,
 		    const char *display,
 		    uint32_t display_len, erx_dom_pid_t domain_pid,
-		    erx_dom_created_t *created) ERX_WARN_UNUSED_RESULT;
+		    erx_dom_created_t *created, erx_dom_refusal_t *refusal) ERX_WARN_UNUSED_RESULT;
 
 #endif /* ERX_DOM_LIB_H */

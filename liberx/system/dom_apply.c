@@ -930,7 +930,8 @@ apply_plan(apply_t *apply, erx_dom_created_t *created)
 
 erx_status_t
 erx_dom_lib_create(erx_dom_lib_t *lib, const erx_dom_spec_t *req,
-    const erx_runtime_limits_t *limits, uint32_t given, erx_dom_created_t *created)
+    const erx_runtime_limits_t *limits, uint32_t given, erx_dom_created_t *created,
+    erx_dom_refusal_t *refusal)
 {
 	/* A plan holds a specification with its strings: too large for a stack. */
 	static erx_dom_plan_t plan;
@@ -939,6 +940,7 @@ erx_dom_lib_create(erx_dom_lib_t *lib, const erx_dom_spec_t *req,
 	status = erx_dom_plan_request(&lib->view, req, limits, given, &plan);
 	if (status == ERX_OK)
 		status = erx_dom_lib_apply(lib, &plan, created);
+	*refusal = plan.refusal;
 	/* No copy of the plan or its strings stays in this static buffer past the call. */
 	memset(&plan, 0, sizeof(plan));
 	return (status);

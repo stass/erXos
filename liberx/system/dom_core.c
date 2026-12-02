@@ -126,6 +126,8 @@ static bool	dom_display_words(const erx_dom_display_t *, erx_dom_spec_t *);
 static erx_status_t dom_plan_in(const erx_dom_spec_t *, const erx_dom_view_t *,
 		    erx_dom_plan_t *, bool *, uint64_t *, uint64_t *, uint64_t *);
 static erx_status_t dom_plan_gives(const erx_dom_view_t *, erx_dom_plan_t *);
+static bool	dom_plan_effective(const erx_dom_view_t *, erx_dom_refused_t, const erx_grant_t *,
+		    erx_grant_effective_t *, erx_dom_refusal_t *);
 static erx_status_t dom_plan(const erx_dom_spec_t *, const erx_dom_view_t *,
 		    erx_dom_plan_t *);
 static erx_status_t dom_check_files(const erx_dom_spec_t *,
@@ -1050,6 +1052,7 @@ erx_dom_plan_request(const erx_dom_view_t *view, const erx_dom_spec_t *req,
 	erx_dom_spec_t spec;
 	erx_status_t status;
 
+	memset(plan, 0, sizeof(*plan));
 	principal = dom_principal(view, req->principal);
 	if (principal == NULL || (given & ~ERX_DOM_LIMITS_ALL) != 0 ||
 	    (given != 0 && limits == NULL))
@@ -1068,6 +1071,7 @@ erx_dom_plan_configured(const erx_dom_view_t *view, uint32_t id,
 {
 	erx_dom_spec_t spec;
 
+	memset(plan, 0, sizeof(*plan));
 	if (row >= view->nconfigured)
 		return (ERX_EINVAL);
 	dom_spec_configured(view, id, row, domain_pid, &spec);
@@ -1080,6 +1084,7 @@ erx_dom_plan_partial(const erx_dom_view_t *view, uint32_t id, uint32_t row,
 {
 	erx_dom_spec_t spec;
 
+	memset(plan, 0, sizeof(*plan));
 	if (row >= view->npartial)
 		return (ERX_EINVAL);
 	dom_spec_partial(view, id, row, &spec);
@@ -1095,6 +1100,7 @@ erx_dom_plan_session(const erx_dom_view_t *view, uint32_t id,
 	const erx_dom_template_t *source;
 	erx_dom_spec_t spec;
 
+	memset(plan, 0, sizeof(*plan));
 	if (template >= view->ntemplates || !dom_display_name(display, display_len))
 		return (ERX_EINVAL);
 	/* The app template names no principal, so its plan finds none and is refused. */
@@ -1113,6 +1119,7 @@ erx_dom_plan_app_session(const erx_dom_view_t *view, uint32_t id,
 	const erx_dom_apps_t *apps = &view->apps;
 	erx_dom_spec_t spec;
 
+	memset(plan, 0, sizeof(*plan));
 	if (entry >= apps->max || memory > apps->memory ||
 	    (runtime != ERX_DOM_APP_EMU && runtime != ERX_DOM_APP_JIT) || erx_mf_serves_name(serves) == NULL ||
 	    !dom_display_name(display, display_len))
@@ -1215,8 +1222,12 @@ dom_plan(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 		dom_plan_steps(plan, jit, span, child);
 		status = erx_dom_plan_check(plan);
 	}
-	if (status != ERX_OK)
+	if (status != ERX_OK) {
+		const erx_dom_refusal_t refusal = plan->refusal;
+
 		memset(plan, 0, sizeof(*plan));
+		plan->refusal = refusal;
+	}
 	return (status);
 }
 
@@ -1255,18 +1266,34 @@ dom_plan_in(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 	if ((status = dom_check_grants(spec, view, principal)) != ERX_OK)
 		return (status);
 
-	memset(plan, 0, sizeof(*plan));
 	plan->spec = *spec;
 	/* What the domain gets is its grants on this machine's CPUs; admission read them as declared. */
-	if (erx_grant_effective(&spec->grant, view->cpus_online, &plan->grant) != NULL ||
+	if (!dom_plan_effective(view, ERX_DOM_REFUSED_GRANT, &spec->grant, &plan->grant, &plan->refusal) ||
 	    ((spec->flags & ERX_DOM_SPACES) != 0 &&
-	    erx_grant_effective(&spec->spaces, view->cpus_online, &plan->spaces) != NULL))
+	    !dom_plan_effective(view, ERX_DOM_REFUSED_SPACES, &spec->spaces, &plan->spaces, &plan->refusal)))
 		return (ERX_EINVAL);
 	plan->parent = spec->origin.kind == ERX_DOM_CONFIGURED ?
 	    ERX_DOM_PARENT_SYSTEM : ERX_DOM_PARENT_PRINCIPAL;
 	if ((status = dom_check_room(spec, view, principal, plan)) != ERX_OK)
 		return (status);
 	return (spec->origin.kind == ERX_DOM_CONFIGURED ? dom_plan_gives(view, plan) : ERX_OK);
+}
+
+/*
+ * One grant of the domain on the view's CPUs, or false with *refusal naming the grant,
+ * its set, the machine's and erx_grant_effective's reason, which only the booted machine
+ * can decide, so its caller can say what no status says.
+ */
+static bool
+dom_plan_effective(const erx_dom_view_t *view, erx_dom_refused_t what, const erx_grant_t *grant,
+    erx_grant_effective_t *effective, erx_dom_refusal_t *refusal)
+{
+	const char *const reason = erx_grant_effective(grant, view->cpus_online, effective);
+
+	if (reason != NULL)
+		*refusal = (erx_dom_refusal_t){ .what = what, .reason = reason, .cpuset = grant->cpuset,
+		    .cpus_online = view->cpus_online };
+	return (reason == NULL);
 }
 
 /*
