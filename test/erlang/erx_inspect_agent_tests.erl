@@ -71,10 +71,10 @@ answers_another_domains_path_scope_test() ->
 answers_paths_below_its_processes_test() ->
     {Id, _Name} = Self = self_domain(),
     Me = erx_inspector:proc_id(self()),
-    ?assert(erx_inspect_agent:owns([processes, Me], Self)),
-    ?assert(erx_inspect_agent:owns([processes, Me, source], Self)),
-    ?assert(erx_inspect_agent:owns([domains, Id, processes], Self)),
-    ?assertNot(erx_inspect_agent:owns([processes, {pid, Id + 1, 1, 0}, source], Self)),
+    ?assert(erx_inspect_agent:reports([processes, Me], Self)),
+    ?assert(erx_inspect_agent:reports([processes, Me, source], Self)),
+    ?assert(erx_inspect_agent:reports([domains, Id, processes], Self)),
+    ?assertNot(erx_inspect_agent:reports([processes, {pid, Id + 1, 1, 0}, source], Self)),
     ?assertMatch({ok, #{kind := process}}, erx_inspect_agent:answer({inspect, [processes, Me], #{}}, Self)),
     {_, Records} = erx_inspect_agent:answer({entries, [processes]}, Self),
     ?assert(lists:any(fun(#{id := Listed}) -> Listed =:= Me end, Records)).
@@ -83,13 +83,13 @@ answers_paths_below_its_processes_test() ->
 %% when the mark names its domain, the node's name before the `@`, and every path
 %% below it with it; the agent of a domain of another name answers it
 %% {error, scope} (docs/design-live.md, "A path a configured domain serves").
-owns_the_paths_its_domain_serves_test() ->
+reports_the_paths_its_domain_serves_test() ->
     {Id, _Name} = self_domain(),
     Bt = {Id, <<"bt">>},
-    [?assert(erx_inspect_agent:owns(Path, Bt)) || Path <- [[bt], [bt, connections], [bt, bonds, <<"00ff">>]]],
-    ?assertNot(erx_inspect_agent:owns([bt], self_domain())),
-    ?assertNot(erx_inspect_agent:owns([time], Bt)),
-    ?assertNot(erx_inspect_agent:owns([<<"bt">>], Bt)),
+    [?assert(erx_inspect_agent:reports(Path, Bt)) || Path <- [[bt], [bt, connections], [bt, bonds, <<"00ff">>]]],
+    ?assertNot(erx_inspect_agent:reports([bt], self_domain())),
+    ?assertNot(erx_inspect_agent:reports([time], Bt)),
+    ?assertNot(erx_inspect_agent:reports([<<"bt">>], Bt)),
     ?assertEqual({error, scope}, erx_inspect_agent:answer({inspect, [bt], #{}}, self_domain())),
     ?assertEqual({error, scope}, erx_inspect_agent:answer({entries, [bt, connections]}, self_domain())).
 

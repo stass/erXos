@@ -18,7 +18,8 @@
 > Bluetooth domain's record at `/proc/bt`, with its counters and
 > bonds, whose connections are not yet collected;
 > the USB stack's tree at `/proc/devices/C/usb`, whose schema and
-> device checks are built and whose collector is not;
+> the worker's check of the device table are built, and whose
+> collector, route to the holder and agent's device check are not;
 > the host's tree mounted in the machine; the kernel's stop with every
 > CPU's state and its last trace records in the crash record, the
 > kernel's per-CPU trace rings read live, the hold, and `tools/erx debug` over

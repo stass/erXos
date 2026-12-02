@@ -18,7 +18,7 @@ only this runtime knows, its processes and the paths below them.
   Every other message, another domain's question included, it drops and
   counts in its process dictionary as `dropped`, for a local debugger;
   no inspection record shows the count yet.
-* It answers only what its own domain owns (owns/2): `[domains, Self |
+* It answers only what its own domain reports (reports/2): `[domains, Self |
   _]`, and `[processes, P | _]` for a `P` of its own domain, every path
   the schema declares below a process included; a path the schema marks
   as served by a configured domain of its domain's name, its node's name
@@ -39,7 +39,7 @@ only this runtime knows, its processes and the paths below them.
   starts it `temporary`, and a domain whose agent ended has none.
 """.
 
--export([start_link/0, start_link/2, answer/2, handle/3, owns/2, node_name/1]).
+-export([start_link/0, start_link/2, answer/2, handle/3, reports/2, node_name/1]).
 -export_type([agent_self/0]).
 -export([init/2]).
 

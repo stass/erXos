@@ -14,7 +14,7 @@
 schema_test() ->
     ?assertEqual(1, erx_schema:schema()),
     ?assertEqual([machine, cpu, group, budget, domain, thread, process, log, module, start_table, app, clock, bt,
-                  bt_connection, bt_bond, cpu_clock, usb_controller, usb_port, usb_device, usb_function, usb_unit,
+                  bt_connection, bt_bond, cpu_clock, device_entry, usb_controller, usb_port, usb_device, usb_function, usb_unit,
                   listing], erx_schema:kinds()).
 
 %% The configured domain that serves a top-level path, inherited below it

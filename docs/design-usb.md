@@ -4462,7 +4462,8 @@ decides it, and each one it cannot give shows its status instead.
 
 Every value the records show is held by one process of the stack, the
 one that decides it ([Who reports each value](#who-reports-each-value)).
-Three of them are kept only because the records show them:
+Three of them come from this section's needs, each kept where it is
+decided:
 
 * **A device's three strings**, kept by the bus core in the device's
   record at step 3 of the enumeration
@@ -4490,8 +4491,9 @@ device table's own word. The manifest fixes the holder for the boot,
 and the domain service gives each incarnation of the holder a fresh
 domain id, so which runtime reports at a device's path is a fact the
 system domain already holds and no domain can claim. The holder reports
-at the path and never owns it: in the inspector a path's owner is whom
-its visibility lets read it, and below `[devices]` that is the machine.
+at the path and never owns it: in the inspector a path's owner is the
+domain whose scope reaches it, or the machine, and below `[devices]` it
+is the machine.
 
 From that one rule:
 
@@ -4755,7 +4757,7 @@ Nothing is shown as a value that is not one ([design-live.md](design-live.md#ins
 | `partial` | a listing cut at the inspector's page or at `inspect_reply_max` | the inspector |
 
 So a reader tells the Pi 4's cases apart: a domain that is down reads
-`[error]`, `{error, unavailable}`, everywhere but `domain`; a domain alive whose `pci` facet
+`{error, unavailable}` everywhere but `domain`; a domain alive whose `pci` facet
 never came reads `state waiting`; a controller that stalled reads
 `[timeout N]` on its own attributes beside a bus view that answers; a
 stick that never answers reads a port in `settling` with `attempts`,

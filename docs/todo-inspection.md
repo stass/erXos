@@ -28,6 +28,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] inspection, `erx_render:value/1` (`erlang/apps/erx_shell/src/erx_render.erl`): every `{error, _}` prints
+  as `[error]`, so in a `/proc` status file a stand-in for a domain that is down (`{error, unavailable}`, at
+  `/proc/bt` and below a device of a holder that is down) reads the same as an answer the inspector dropped
+  (`{error, invalid}`), and the reader cannot tell the cases apart that docs/design-usb.md "Statuses" says it
+  can. Print the error's reason, `[unavailable]`, `[invalid]`, from the closed set the schema gives.
 * [Low] inspection, a served path on a machine whose manifest the domain service could not read
   (`erlang/apps/erx_domain/src/erx_domain_srv.erl` booted/1 and handle_call inspect_view): the service keeps no
   configured row then, and the view says `configured => []`, so `/proc/bt` reads absent rather than unknown; no
