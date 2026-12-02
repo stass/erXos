@@ -88,6 +88,9 @@ module Erx
     SESSION_MEMORY = LIMITS_MEMORY + LIMITS_OUTER
     MEMORY = (2 * SESSION_MEMORY) + 1_048_576
     DOMAINS = 2
+    # The Fiasco limits, threads, objects and mappings, of the development manifest's
+    # session record, which every session takes (config/manifest/development.txt).
+    FIASCO_LIMITS = { threads: 64, objects: 64, mappings: 128 }.freeze
     TEMPLATE_ARGS = '-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx ' \
                     '-eval ok=application:start(erx_session)'
     APP = <<~ROWS.freeze
@@ -104,6 +107,9 @@ module Erx
         band app
         peer_held 4096
         peer_held_total 4096
+        threads #{FIASCO_LIMITS.fetch(:threads)}
+        objects #{FIASCO_LIMITS.fetch(:objects)}
+        mappings #{FIASCO_LIMITS.fetch(:mappings)}
       principal #{PRINCIPAL}
         memory #{MEMORY}
         grant @share.users

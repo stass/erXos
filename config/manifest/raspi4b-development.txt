@@ -80,6 +80,9 @@ limits display
   band interactive
   peer_held 4096
   peer_held_total 4096
+  threads 32
+  objects 32
+  mappings 64
 # The system principal holds root's one session, 36 MiB and outer 1 MiB, and 1 MiB for
 # the outer budget of a domain that has ended while another still holds a connection to
 # it, as QEMU virt's comment explains; the storage domain, 30 MiB and outer 1 MiB; the
@@ -360,6 +363,9 @@ limits usb
   band driver
   peer_held 4096
   peer_held_total 4096
+  threads 32
+  objects 32
+  mappings 32
 domain usb
   principal @principal.system
   limits @limits.usb
@@ -452,6 +458,9 @@ limits media
   band interactive
   peer_held 4096
   peer_held_total 4096
+  threads 32
+  objects 32
+  mappings 32
 domain media
   principal @principal.system
   limits @limits.media
@@ -581,6 +590,9 @@ limits bt
   band driver
   peer_held 4096
   peer_held_total 4096
+  threads 32
+  objects 32
+  mappings 32
 domain bt
   principal @principal.system
   limits @limits.bt

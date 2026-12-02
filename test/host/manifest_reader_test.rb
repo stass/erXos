@@ -95,6 +95,18 @@ class ManifestReaderTest < Minitest::Test
     end
   end
 
+  # A limits record's threads, objects and mappings are each at least one (abi/manifest.txt),
+  # so the reader refuses a zero that did not come through the build's check.
+  def test_limits_zero_fiasco_limit_is_refused
+    { 'threads' => 160, 'objects' => 164, 'mappings' => 168 }.each do |field, offset|
+      bytes = AbiManifestFixture.valid
+      AbiManifestFixture.integer(bytes, AbiManifestFixture::LIMITS_AT + offset, 0)
+      status, output = decode(bytes)
+      assert_equal 1, status, output
+      assert_match(/error range limits\[\].#{field}/, output)
+    end
+  end
+
   # Every share's slice becomes a thread quantum as read: the system share's is the root's own
   # (docs/design-fiasco.md, "Bands"), so the reader refuses one outside slice_min_us..slice_max_us
   # in each of the five shares, and takes the bounds themselves.

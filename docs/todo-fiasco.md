@@ -8,15 +8,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] 0.2 on Fiasco, `tools/lib/erx/manifest.rb`: property 19's clause 9
   ([design-packaging.md](design-packaging.md#the-builds-check)) is not built, so nothing shares out the
   page index's labels, the task table's `ERX_FIASCO_TASK_ROWS` or the threads' share of the root's slot pool
-  (`ERX_FIASCO_POOL_PAIRS` less two pairs a row, `liberx/backend/fiasco/root_layout.h`), and one domain can
-  run the pool or the task table dry for every other, whose creates then answer `ERX_ENOMEM`. It waits on the
-  manifest's limits record, which holds no thread, object or mapping limit (the per-domain thread limits
-  item). When it lands, the threads' share needs one source: `root_layout.h` derives the pool from the ABI's
-  `fiasco_obj_space_slots`, `fiasco_root_handles` and `fiasco_irqs_max` and from Fiasco's base capabilities
-  and `ERX_FIASCO_THREADS_MAX`, which the check cannot read, so either those two become ABI facts too, checked
-  against Fiasco's header, and the generator derives the pool's pairs for the backend and the check alike,
-  or the check repeats the derivation, which the one-source rule forbids. Seeded fault: the clause leaving
-  the pool out, under which a manifest whose thread limits pass the threads' share passes.
+  (`ERX_FIASCO_POOL_PAIRS` less two pairs a row, `liberx/backend/fiasco/root_layout.h`) by the limits
+  records' `threads`, `objects` and `mappings`, and one domain can run the pool or the task table dry for
+  every other, whose creates then answer `ERX_ENOMEM`. Every input of the pool's size is an ABI fact
+  (`fiasco_base_caps`, `fiasco_task_threads`, `fiasco_obj_space_slots`, `fiasco_root_handles`,
+  `fiasco_irqs_max`), but the derivation itself, the root's fixed slots in `root_layout.h`'s plan, is C the
+  check cannot read, so either the generator derives the pool's pairs for the backend and the check alike,
+  or the check repeats the derivation, which the one-source rule forbids. Seeded fault: the clause leaving the pool
+  out, under which a manifest whose thread limits pass the threads' share passes.
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/irq.c`: an ack is the holder's own `l4_irq_unmask`, so the
   root no longer sees it, and an ack of a level line that is not bound, or whose bind waits for the group's
   dispatcher, reaches an object with no receiver: Fiasco unmasks the line (`irq.cpp:1172-1177`), its next
@@ -164,8 +163,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for
   Fiasco's `.S` files is covered only by the QEMU suites until then.
-* [High] 0.2 on Fiasco, `liberx/backend/fiasco` and `abi/manifest.txt`: per-domain thread, object and mapping
-  limits in the domain-limits record, carried to the root in `domain_space_create` beside the bands and the
+* [High] 0.2 on Fiasco, `liberx/backend/fiasco` and `liberx/system`: the per-domain thread, object and
+  mapping limits the domain-limits record holds (`threads`, `objects`, `mappings`, sized from a measured
+  boot) are not enforced. They are carried to the root in `domain_space_create` beside the bands and the
   CPU set it carries ([design-abi.md](design-abi.md#principal-domain-and-limit-records)), so an app's session
   takes them from the app template's `limits session` record as every other limit but its band
   ([design-packaging.md](design-packaging.md)), with no
@@ -175,7 +175,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   domain service admits a domain only when the root's kernel memory and tables have its cost left, a session
   only from what lies outside the configured domains' shares
   ([design-fiasco.md](design-fiasco.md#memory-and-budgets), FD14;
-  [design-system.md](design-system.md#the-manifest) lists the fields).
+  [design-system.md](design-system.md#the-manifest) lists the fields). With enforcement the build's check
+  refuses a record whose `threads` is below its runtime's start under the effective grant (ERTS sizes its
+  schedulers from the grant's CPU set), so a wider `cpuset` or a board with more CPUs that does not raise
+  `threads` fails the build rather than the boot; the reader refuses only zero today.
 * [High] 0.2 on Fiasco, `tools/lib/erx` manifest check: property 19's clause 9
   ([design-packaging.md](design-packaging.md#the-builds-check)), the root's machine-wide tables and its
   kernel memory holding the configured domains' shares plus `max` times the app template's and every session

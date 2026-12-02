@@ -1650,6 +1650,9 @@ limits pcie
   runtime_limits @runtime_limits.pcie
   peer_held 4096
   peer_held_total 4096
+  threads 128
+  objects 4096
+  mappings 4096
 domain pcie
   principal @principal.system
   limits @limits.pcie
