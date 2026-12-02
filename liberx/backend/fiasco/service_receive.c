@@ -3,9 +3,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <stdatomic.h>
+
 #include "liberx/backend/fiasco/service_receive.h"
 
-/* The receive window: no buffer register names a slot or a range, so the kernel maps no item. */
+/*
+ * The receive window: no buffer register names a slot or a range, so the kernel maps no item.
+ * The fence keeps the compiler from moving the two stores past the IPC that follows, whatever
+ * the IPC's own assembly declares it clobbers.
+ */
 static void
 close_window(l4_utcb_t *utcb)
 {
@@ -13,6 +19,7 @@ close_window(l4_utcb_t *utcb)
 
 	buffers->bdr = 0;
 	buffers->br[0] = 0;
+	atomic_signal_fence(memory_order_seq_cst);
 }
 
 /*
