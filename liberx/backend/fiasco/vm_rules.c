@@ -40,6 +40,22 @@ erx_fiasco_vm_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot)
 	return (ERX_ERIGHTS);
 }
 
+uint32_t
+erx_fiasco_vm_map_rights(uint32_t prot)
+{
+	switch (prot) {
+	case ERX_PROT_NONE:
+		return (ERX_HR_MAP);
+	case ERX_PROT_R:
+		return (ERX_HR_MAP | ERX_HR_READ);
+	case ERX_PROT_RW:
+		return (ERX_HR_MAP | ERX_HR_READ | ERX_HR_WRITE);
+	case ERX_PROT_RX:
+		return (ERX_HR_MAP | ERX_HR_READ | ERX_HR_EXEC);
+	}
+	return (ERX_HR_MAP | ERX_HR_READ | ERX_HR_WRITE | ERX_HR_EXEC);
+}
+
 /* The archive's pages, which the root holds read and execute and no task writes. */
 int
 erx_fiasco_vm_image_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot)

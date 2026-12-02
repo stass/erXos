@@ -28,6 +28,8 @@ class FiascoVmTest < Minitest::Test
   # wrong: name => [core, original, replacement, the driver's diagnostic].
   MUTANTS = {
     'the sealed flag not read at the map' => ['vm_rules.c', 'return (object.sealed ? ERX_OK : ERX_EBUSY);', 'return (ERX_OK);', 'an unsealed paged object maps'],
+    'a writable map without the write right' => ['vm_rules.c', 'return (ERX_HR_MAP | ERX_HR_READ | ERX_HR_WRITE);', 'return (ERX_HR_MAP | ERX_HR_READ);', %q(a map's need of WRITE is not its protection's)],
+    'an executable map without the exec right' => ['vm_rules.c', 'return (ERX_HR_MAP | ERX_HR_READ | ERX_HR_EXEC);', 'return (ERX_HR_MAP | ERX_HR_READ);', %q(a map's need of EXEC is not its protection's)],
     'a paged object mapped writable' => ['vm_rules.c', 'if (prot == ERX_PROT_RW || (prot', 'if ((prot', 'a paged object maps writable'],
     'a copy into a paged object' => ['vm_rules.c', ' || dst.kind == ERX_FIASCO_VM_PAGED)', ')', 'a paged object takes a copy'],
     'a supply after the seal' => ['vm_rules.c', 'return (dst.sealed ? ERX_ERIGHTS : ERX_OK);', 'return (ERX_OK);', 'a sealed object takes a supply'],

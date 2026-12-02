@@ -968,7 +968,8 @@ check_shed(void)
  * judged by what each must never allow: nothing writes a paged object through a
  * mapping or after its seal, an unsealed one maps nowhere, only pool pages and a
  * sealed code object run, only the root makes code, a child is made only of an
- * immutable object's range and never runs, and nothing copies a JIT object.
+ * immutable object's range and never runs, and nothing copies a JIT object. A map needs
+ * the entry's MAP, and READ, WRITE or EXEC for each access its protection gives.
  */
 static void
 check_object_rules(void)
@@ -994,7 +995,14 @@ check_object_rules(void)
 			for (size_t index = 0; index < sizeof(prots) / sizeof(prots[0]); index++) {
 				const uint32_t prot = prots[index];
 				const int map = erx_fiasco_vm_map_rule(object, prot);
+				const uint32_t rights = erx_fiasco_vm_map_rights(prot);
 
+				if ((rights & ERX_HR_MAP) == 0 || ((rights & ERX_HR_READ) != 0) != (prot != ERX_PROT_NONE))
+					fail("a map needs no MAP, or READ against its protection", prot);
+				if (((rights & ERX_HR_WRITE) != 0) != (prot == ERX_PROT_RW))
+					fail("a map's need of WRITE is not its protection's", prot);
+				if (((rights & ERX_HR_EXEC) != 0) != (prot == ERX_PROT_RX))
+					fail("a map's need of EXEC is not its protection's", prot);
 				if (paged && !object.sealed && map == ERX_OK)
 					fail("an unsealed paged object maps", prot);
 				if (paged && prot == ERX_PROT_RW && map != ERX_ERIGHTS)

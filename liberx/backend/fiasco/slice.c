@@ -174,21 +174,25 @@ slice_fill(uint32_t object, const void *request)
 	return (erx_fiasco_vm_slice_create(object, fill->window, fill->size, fill->first, fill->count));
 }
 
-/* The two objects of a copy or a supply request, each one the caller holds. */
+/*
+ * The two objects of a copy or a supply request: dst through an entry of the caller's that
+ * holds dst_right, WRITE for a copy and SUPPLY for a supply, and src through one holding READ.
+ */
 static int
-copy_objects(uint32_t caller, const erx_fiasco_mem_copy_request_t *request, uint32_t *dst, uint32_t *src)
+copy_objects(uint32_t caller, const erx_fiasco_mem_copy_request_t *request, uint32_t dst_right, uint32_t *dst,
+    uint32_t *src)
 {
-	const int status = erx_fiasco_object_find(caller, request->dst, ERX_BACKEND_OBJECT_MEMORY, 0, dst);
+	const int status = erx_fiasco_object_find(caller, request->dst, ERX_BACKEND_OBJECT_MEMORY, dst_right, dst);
 
 	return (status != ERX_OK ? status :
-	    erx_fiasco_object_find(caller, request->src, ERX_BACKEND_OBJECT_MEMORY, 0, src));
+	    erx_fiasco_object_find(caller, request->src, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_READ, src));
 }
 
 int
 erx_fiasco_mem_copy_body(uint32_t caller, const erx_fiasco_mem_copy_request_t *request, uint64_t *done)
 {
 	uint32_t dst, src;
-	const int status = copy_objects(caller, request, &dst, &src);
+	const int status = copy_objects(caller, request, ERX_HR_WRITE, &dst, &src);
 
 	if (status != ERX_OK)
 		return (status);
@@ -200,7 +204,7 @@ int
 erx_fiasco_mem_supply_body(uint32_t caller, const erx_fiasco_mem_copy_request_t *request, uint64_t *done)
 {
 	uint32_t dst, src;
-	const int status = copy_objects(caller, request, &dst, &src);
+	const int status = copy_objects(caller, request, ERX_HR_SUPPLY, &dst, &src);
 
 	if (status != ERX_OK)
 		return (status);

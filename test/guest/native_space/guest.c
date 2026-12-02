@@ -1332,14 +1332,17 @@ case_time(void)
  * The wall clock (docs/design-fiasco.md, "The release's cases"): the root's handle to the
  * time page holds WRITE, which no other holder has. The root passes a task a copy without
  * it, and a memory object of the root's with it; the task's own requests to the service,
- * through either or through a value that names no entry, are refused (MODE_CLOCK), and the
- * page keeps the root's offset.
+ * through either or through a value that names no entry, are refused, as are its writable
+ * map of the page and its copy into it (MODE_CLOCK), and the page keeps the root's offset,
+ * its multiplier, which a zeroed page would clear, and the setter's sequence.
  */
 static void
 case_clock(void)
 {
 	const uint32_t reader = ERX_HR_READ | ERX_HR_MAP, writer = reader | ERX_HR_WRITE;
 	uint64_t other = ERX_CAP_NULL, task = 0, time_held, other_held;
+	const erx_time_page_t *const page = erx_time_page();
+	uint64_t mult, seq;
 	int64_t status = INT64_MIN, offset = 0;
 	bool cold = true;
 	bool passed = set_exact(CLOCK_HELD_NS) && erx_mem_create(0, PAGE, 0, &other) == ERX_OK &&
@@ -1347,6 +1350,8 @@ case_clock(void)
 
 	item_put(0, erx_fiasco_time_object(), reader, false);
 	item_put(1, other, writer, false);
+	mult = atomic_load_explicit(&page->mult, memory_order_acquire);
+	seq = atomic_load_explicit(&page->seq, memory_order_acquire);
 	passed = passed && erx_cap_pass(ERX_CAP_SELF, task, 2) == ERX_OK && item_passed(0, reader) && item_passed(1, writer);
 	time_held = item_word(0, 1);
 	other_held = item_word(1, 1);
@@ -1357,7 +1362,9 @@ case_clock(void)
 	else if (task != 0)
 		task_drop(task);
 	say_count("clock_status", (uint64_t)status);
-	passed = passed && status == 0 && erx_time_offset(&offset, &cold) && !cold && (uint64_t)offset == CLOCK_HELD_NS;
+	passed = passed && status == 0 && erx_time_offset(&offset, &cold) && !cold && (uint64_t)offset == CLOCK_HELD_NS &&
+	    atomic_load_explicit(&page->mult, memory_order_acquire) == mult &&
+	    atomic_load_explicit(&page->seq, memory_order_acquire) == seq;
 	passed = (other == ERX_CAP_NULL || handle_close(other) == ERX_OK) && passed;
 	say_case("clock", passed);
 }

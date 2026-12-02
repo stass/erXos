@@ -25,12 +25,14 @@
 #define MODE_MAKER	14	/* in its domain group: makes and installs a program's handles, runs it: ends with 0 */
 #define MODE_RINGER	15	/* beside MODE_MAKER's child: may not unbind the child's doorbell, rings it: ends with 0 */
 #define MODE_CODE_RUN	16	/* may not make a code object, runs the root's at CODE_ADDR: ends with its result */
-#define MODE_CLOCK	17	/* asks the service itself to set the clock, through the time page's handle the root passed: ends with 0 */
+#define MODE_CLOCK	17	/* sets the clock, maps the time page writable and copies into it, through the handle the root passed: ends with 0 */
 #define MODE_SHRINK	18	/* passes its read-only time page handle on with WRITE added, to a copy and a child: ends with 0 */
 #define MODE_MASK	UINT64_C(0xff)
 #define SLOT_SHIFT	8u
 /* MODE_CLOCK's second handle, above the first at SLOT_SHIFT. */
 #define CLOCK_OTHER_SHIFT	32u
+/* Where MODE_CLOCK reserves a page to map the time page. */
+#define CLOCK_MAP_ADDR	UINT64_C(0x4001000000)
 
 /* Where the root maps into each task: the shared object's pages, and the root's signal page. */
 #define SHARED_ADDR	UINT64_C(0x4000400000)

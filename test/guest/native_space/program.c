@@ -216,18 +216,32 @@ clock_ask(uint64_t time_page)
 /*
  * Asks the service to set the clock through the time page's handle the root passed without
  * WRITE, through a memory object the root passed with WRITE, and through a value that names
- * no entry: ERX_ERIGHTS, ERX_ETYPE and ERX_ESTALE.
+ * no entry: ERX_ERIGHTS, ERX_ETYPE and ERX_ESTALE. Then reaches the page's words past the
+ * setter through the same handle: a writable map and a copy into the page are ERX_ERIGHTS,
+ * while a read-only map and a copy out of it, which READ allows, go through. The copy into
+ * the page carries the bytes just copied out, so a missing check leaves the clock as it was.
  */
 static int64_t
 mode_clock(uint64_t argument)
 {
 	const uint64_t time_page = (argument & ((UINT64_C(1) << CLOCK_OTHER_SHIFT) - 1)) >> SLOT_SHIFT;
+	const uint64_t other = argument >> CLOCK_OTHER_SHIFT;
 
 	if (clock_ask(time_page) != ERX_ERIGHTS)
 		return (70);
-	if (clock_ask(argument >> CLOCK_OTHER_SHIFT) != ERX_ETYPE)
+	if (clock_ask(other) != ERX_ETYPE)
 		return (71);
-	return (clock_ask(ERX_CAP_NULL) == ERX_ESTALE ? 0 : 72);
+	if (clock_ask(ERX_CAP_NULL) != ERX_ESTALE)
+		return (72);
+	if (erx_vm_reserve(ERX_CAP_SELF, CLOCK_MAP_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) != ERX_OK)
+		return (73);
+	if (erx_vm_map(ERX_CAP_SELF, CLOCK_MAP_ADDR, PAGE, time_page, 0, ERX_PROT_RW) != ERX_ERIGHTS)
+		return (74);
+	if (erx_vm_map(ERX_CAP_SELF, CLOCK_MAP_ADDR, PAGE, time_page, 0, ERX_PROT_R) != ERX_OK)
+		return (75);
+	if (erx_mem_copy(other, 0, time_page, 0, PAGE) != ERX_OK)
+		return (76);
+	return (erx_mem_copy(time_page, 0, other, 0, PAGE) == ERX_ERIGHTS ? 0 : 77);
 }
 
 /* What the bell's executor ends with, BELL_RUNNING until it ends. */

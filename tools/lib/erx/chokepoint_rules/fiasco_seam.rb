@@ -397,6 +397,25 @@ module Erx
                   'otp/erts/emulator/nifs/erxos/erx_device.c' =>
                     "void f(void) { erx_mem_create_contiguous_in(0, 4096, &r, &m); }\n" }
         ),
+        # An entry with rights of its own making comes only from a create, which records its
+        # kind's set (object.c, erx_fiasco_object_create); every entry made from another goes
+        # through the one copy (handles.c, erx_backend_handle_copy), which keeps only the
+        # source's rights within the mask. Another caller of the add could make an entry with
+        # rights its source lacks. The rule is by file, so object.c's other functions are held
+        # to it by review.
+        Chokepoints::Forbidden.new(
+          name: 'handle-add-callers',
+          rule: "only the Fiasco backend's create and the handle table's one copy add a handle entry, so an entry " \
+                "made from another holds no right its source's lacks",
+          design: "#{FIASCO}#rights",
+          scope: ERXOS_C,
+          pattern: /\berx_backend_handle_add\b/,
+          sites: [Chokepoints::Site.new(glob: 'liberx/backend/core/handles.[ch]'),
+                  Chokepoints::Site.new(glob: 'liberx/backend/fiasco/object.c'),
+                  Chokepoints::Site.new(glob: 'test/fixtures/handles_driver.c')],
+          seed: { 'liberx/backend/fiasco/irq.c' => "void f(void) { erx_backend_handle_add(&o, h, 0, ~0u, &v); }\n",
+                  'liberx/backend/fiasco/object_seeded.c' => "int (*add)() = erx_backend_handle_add;\n" }
+        ),
         Chokepoints::Forbidden.new(
           name: 'one-erx-trap',
           rule: "kernel calls only through liberx: the ABI's trap only in liberx's erx and fiasco backends, " \

@@ -46,6 +46,12 @@ typedef struct erx_fiasco_vm_traits {
  * ERX_ERIGHTS; an unsealed paged object ERX_EBUSY, since its supplier may still write it.
  */
 int	erx_fiasco_vm_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot) ERX_WARN_UNUSED_RESULT;
+/*
+ * The rights erx_vm_map with prot needs in the caller's entry for the object: MAP, and
+ * READ, WRITE and EXEC for each access prot gives. An unknown prot needs every one of them,
+ * and the range table refuses it after.
+ */
+uint32_t	erx_fiasco_vm_map_rights(uint32_t prot) ERX_WARN_UNUSED_RESULT;
 /* The loader's map of an image entry's segment: only a code slice, read or read-execute. */
 int	erx_fiasco_vm_image_map_rule(erx_fiasco_vm_traits_t object, uint32_t prot) ERX_WARN_UNUSED_RESULT;
 /*

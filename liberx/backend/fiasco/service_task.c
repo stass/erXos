@@ -1150,7 +1150,10 @@ erx_fiasco_task_mem_contiguous_body(uint32_t caller, const erx_fiasco_mem_contig
 	    mem));
 }
 
-/* An object the caller holds, into its own space or one it created. */
+/*
+ * An object the caller holds through an entry with the rights prot needs, into its own
+ * space or one it created.
+ */
 int
 erx_fiasco_task_vm_map_body(uint32_t caller, const erx_fiasco_vm_map_request_t *request)
 {
@@ -1161,7 +1164,8 @@ erx_fiasco_task_vm_map_body(uint32_t caller, const erx_fiasco_vm_map_request_t *
 		return (ERX_EINVAL);
 	status = erx_fiasco_task_space_target(caller, request->space, &target);
 	if (status == ERX_OK)
-		status = erx_fiasco_object_find(caller, request->mem, ERX_BACKEND_OBJECT_MEMORY, 0, &object);
+		status = erx_fiasco_object_find(caller, request->mem, ERX_BACKEND_OBJECT_MEMORY,
+		    erx_fiasco_vm_map_rights((uint32_t)request->prot), &object);
 	if (status == ERX_OK)
 		status = erx_fiasco_vm_object_map(target, object, request->addr, request->size, request->offset,
 		    (uint32_t)request->prot);
