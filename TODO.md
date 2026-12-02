@@ -72,7 +72,7 @@ goes to the document of the subsystem its component pointer names.
 ## Bugs by subsystem
 
 * [Runtime](docs/todo-runtime.md#bugs-by-subsystem): ERTS and OTP, musl and the C library seam, the device NIF, time, tracing, crypto and the runtime build.
-  197 items (2 High, 93 Medium, 102 Low).
+  198 items (2 High, 94 Medium, 102 Low).
 * [erXos's kernel](docs/todo-kernel.md#bugs-by-subsystem): erXos's own kernel (Phase 2, Track K): the C17 cores, the chokepoint checks, the scheduler and the kernel ABI generator.
   56 items (1 Critical, 1 High, 43 Medium, 11 Low).
 * [Fiasco](docs/todo-fiasco.md#bugs-by-subsystem): Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
