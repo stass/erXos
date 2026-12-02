@@ -331,7 +331,7 @@ module Erx
         directory: directory
       )
     end
-    private_class_method :ancestors, :member, :subject, :compile_beams, :boot_script, :text, :fetch_member
+    private_class_method :ancestors, :subject, :compile_beams, :boot_script, :text
 
     # Linux's Erlang guest of the xdomain boot in a comparison session (BenchSystem): one
     # boot of the kernel and the initramfs, built once per session at its first boot in a

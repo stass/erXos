@@ -10,8 +10,9 @@ reference model, erx_f2fs_model.
 
 A backend is a module with this module's callbacks: erx_f2fs_backend_model
 runs the model itself and erx_f2fs_backend_volume erXos's F2FS over the
-test window; each further backend (OTP's file module over a
-mounted directory) is one more such module. The client, a process of its
+test window, and erx_f2fs_backend_posix OTP's file module over a mounted
+directory, Linux's F2FS or tmpfs in the oracle guest. compare/2 sets two
+traces of one workload side by side. The client, a process of its
 own, holds the backend and runs the workload, and reports every request
 and reply to the run's recorder, a second process, with the version the
 backend's medium has committed after the reply. It also reports listings:
@@ -30,7 +31,7 @@ request's states of progress (erx_f2fs_model:committed/2). The first
 disagreement is the run's failure, with the trace's index of the event.
 """.
 
--export([run/2, check/1, check/2, agree/2, advance/2]).
+-export([run/2, check/1, check/2, compare/2, agree/2, advance/2]).
 -export_type([trace/0, event/0, failure/0, cell/0]).
 
 -doc """
@@ -64,8 +65,12 @@ of the image it starts on.
 -callback committed(State :: term()) -> non_neg_integer().
 -doc "The listing of the backend's current tree, comparable to the model's.".
 -callback current(State :: term()) -> erx_f2fs_listing:listing().
--doc "The listing of what the backend's medium holds durably.".
--callback durable(State :: term()) -> erx_f2fs_listing:listing().
+-doc """
+The listing of what the backend's medium holds durably, or none for a
+backend that reads its medium only through its mount (a mounted
+directory), whose trace then holds no durable listing.
+""".
+-callback durable(State :: term()) -> erx_f2fs_listing:listing() | none.
 -callback stop(State :: term()) -> ok.
 
 %%% Running
@@ -118,9 +123,10 @@ listings(Backend, State, Op, Moved) ->
                   remount -> #{current => Backend:current(State)};
                   _ -> #{}
               end,
-    case Moved orelse durable_point(Op) of
-        true -> Current#{durable => Backend:durable(State)};
-        false -> Current
+    case (Moved orelse durable_point(Op)) andalso Backend:durable(State) of
+        false -> Current;
+        none -> Current;
+        Durable -> Current#{durable => Durable}
     end.
 
 %% Where a client lists the durable tree whatever the version did: an
@@ -191,6 +197,49 @@ listed(Index, Op, Which, [First | _] = Trees, Listing, View) ->
     case lists:member([], Diffs) of
         true -> ok;
         false -> throw({failed, {Index, Op, {Which, erx_f2fs_listing:diff(View(erx_f2fs_model:listing(First)), View(Listing))}}})
+    end.
+
+-doc """
+Two traces of one workload compared with each other, as the corpus
+compares erXos's F2FS with Linux's: same, or their first difference, a
+reply, a listing after a sync or remount, or the final listing. Two
+replies the model both allows are no difference, since POSIX leaves open
+which of several failures an operation reports; whether a reply is one
+the model allows at all is check/1's question. Durable listings are left
+out, since a backend over a mounted directory takes none.
+""".
+-spec compare(trace(), trace()) ->
+          same | {differs, {pos_integer() | final, erx_f2fs_model:op() | none,
+                            {reply, erx_f2fs_model:reply(), erx_f2fs_model:reply()} | {current, [term()]}}}.
+compare(#{events := Events, final := Final}, #{events := Others, final := OtherFinal}) ->
+    [Op || #{op := Op} <- Events] =:= [Op || #{op := Op} <- Others] orelse error({compare, traces_of_two_workloads}),
+    {_Model, Differing} =
+        lists:foldl(fun({#{index := Index, op := Op} = Event, Other}, {Model, Found}) ->
+                            {Model1, Replies} = erx_f2fs_model:step(Op, Model),
+                            case event_difference(Event, Other, Replies) of
+                                none -> {Model1, Found};
+                                Difference -> {Model1, [{Index, Op, Difference} | Found]}
+                            end
+                    end, {erx_f2fs_model:new(), []}, lists:zip(Events, Others)),
+    case {lists:reverse(Differing), erx_f2fs_listing:diff(Final, OtherFinal)} of
+        {[First | _], _} -> {differs, First};
+        {[], []} -> same;
+        {[], Diff} -> {differs, {final, none, {current, Diff}}}
+    end.
+
+%% Two replies differ unless they are equal or both among the replies the
+%% model allows, where POSIX leaves open which failure an operation
+%% reports; two listings differ in any entry.
+event_difference(#{reply := Reply} = Event, #{reply := OtherReply} = Other, Replies) ->
+    Agree = Reply =:= OtherReply orelse (lists:member(Reply, Replies) andalso lists:member(OtherReply, Replies)),
+    case {Agree, Event, Other} of
+        {false, _, _} -> {reply, Reply, OtherReply};
+        {true, #{current := Current}, #{current := OtherCurrent}} ->
+            case erx_f2fs_listing:diff(Current, OtherCurrent) of
+                [] -> none;
+                Diff -> {current, Diff}
+            end;
+        {true, _, _} -> none
     end.
 
 %%% For EUnit

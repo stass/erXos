@@ -163,3 +163,18 @@ random_workloads_agree_with_the_volume_test_() ->
              [erx_f2fs_interp:agree(volume(general, Seed), erx_f2fs_workload:generate(Seed, general))
               || Seed <- lists:seq(1, ?SEEDS)]
      end}.
+
+%% The file-semantics corpus as the oracle guest compares it
+%% (erx_f2fs_volume_tests:oracle_semantics/1): erXos's trace of every
+%% workload set beside another backend's by erx_f2fs_interp:compare/2, here
+%% the model's in place of Linux's, so a semantic difference planted in
+%% erXos's F2FS shows as the comparison's difference.
+corpus_compares_the_volume_with_another_backend_test_() ->
+    {timeout, 600,
+     fun() ->
+             Traced = fun(Cell, Backend, Ops) -> erx_f2fs_interp:run(Cell#{backend => Backend}, Ops) end,
+             [?assertEqual({Label, same},
+                           {Label, erx_f2fs_interp:compare(Traced(Cell, erx_f2fs_backend_volume, Ops),
+                                                           Traced(Cell, erx_f2fs_backend_model, Ops))})
+              || {Label, Cell, Ops} <- erx_f2fs_workload:corpus()]
+     end}.

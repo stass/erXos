@@ -3,12 +3,14 @@
 # frozen_string_literal: true
 
 require 'digest'
+require 'rubygems/package'
 require 'fileutils'
 require 'stringio'
 require 'zlib'
 require_relative 'error'
 require_relative 'json_input'
 require_relative 'line_escape'
+require_relative 'linux_erlang_guest'
 require_relative 'output_directory'
 require_relative 'platform'
 require_relative 'qemu'
@@ -66,6 +68,9 @@ module Erx
     BOOT_SECONDS = 120
     IMAGE_SECONDS = 10
     CHURN_SECONDS = 120
+    # A corpus run formats a file system and runs a workload for each of the corpus's
+    # workloads; the guest's own deadline on it is CORPUS_SECONDS less ten.
+    CORPUS_SECONDS = 600
     # The serial log read, at most: a 1 GiB probe's gzipped image is about 1.5 MiB of lines.
     SERIAL_BYTES = 64 << 20
     # A QEMU report read back after a boot ended, at most.
@@ -78,8 +83,8 @@ module Erx
     NAME = /\A[a-z0-9][a-z0-9_.-]{0,63}\z/
     RELEASE = /\A[0-9A-Za-z.+_~-]{1,64}\z/
     BASE64 = %r{\A[A-Za-z0-9+/]+=*\z}
-    STEPS = %w[mkfs churn image fsck mount dmesg list].freeze
-    STATUS_STEPS = %w[mkfs churn fsck mount list].freeze
+    STEPS = %w[mkfs churn image fsck mount dmesg list corpus traces].freeze
+    STATUS_STEPS = %w[mkfs churn fsck mount list corpus].freeze
     # Where a batch's images come from: erXos's own writes, or images made elsewhere,
     # hostile ones among them.
     ORIGINS = %i[erxos foreign].freeze
@@ -122,6 +127,32 @@ module Erx
       end
     end
 
+    # One run of the file-semantics corpus in a batch: erx_f2fs_backend_posix's run of
+    # every workload of the batch's Erlang bundle over a fresh Linux file system of kind
+    # (f2fs or tmpfs) each, its node's output as the `corpus` step and its traces as the
+    # `traces` step under name.
+    Corpus = Data.define(:name, :kind) do
+      def initialize(name:, kind:)
+        raise Error, "f2fs oracle: corpus name #{name.inspect} is not a short lowercase token" unless name.is_a?(String) && name.match?(NAME)
+        raise Error, 'f2fs oracle: a corpus runs over f2fs or tmpfs' unless %w[f2fs tmpfs].include?(kind)
+
+        super
+      end
+    end
+
+    # What a corpus run needs: the tar of stock OTP's tree for Linux, the corpus's modules
+    # and its input (erlang_bundle), and the ERTS bin directory in the guest.
+    Erlang = Data.define(:bundle, :bindir)
+
+    # Where the Erlang bundle's members lie in the guest: its tree at the prefix the
+    # install export's programs were built for.
+    ERLANG_ROOT = '/tmp/erx-oracle'
+    # The corpus's modules the guest's node loads, and its input, in the bundle.
+    CORPUS_MODULES = %w[erx_f2fs_backend_posix erx_f2fs_interp erx_f2fs_listing erx_f2fs_model].freeze
+    CORPUS_INPUT = 'corpus/runs.etf'
+    # The crypto application, which the listings' hashes load, beside what the boot loads.
+    CRYPTO = %r{\Ainstall/lib/erlang/lib/crypto-[0-9.]+/(?:ebin|priv/lib)/}
+
     # What the guest printed for one image: each step's output (bytes) it printed whole,
     # and each exit status.
     Result = Data.define(:outputs, :statuses)
@@ -161,13 +192,16 @@ module Erx
     end
 
     # The script with its calls: the bytes a listing hashes, tools' extent, a check of each
-    # image's, each probe, each churn of its image's extent and the end.
-    def script(body, tools:, images:, probes: [], churns: [])
+    # image's, each probe, each churn of its image's extent, the Erlang bundle's extent and
+    # bin directory and each corpus run, and the end.
+    def script(body, tools:, images:, probes: [], churns: [], erlang: nil, corpora: [])
       extent = images.to_h
       calls = ["hashed=#{HASHED_BYTES}", "tools #{tools.first} #{tools.last}",
                *images.map { |image, (offset, size)| "check #{image.name} #{offset} #{size}" },
                *probes.map { |probe| ['probe', probe.name, probe.mib, *probe.arguments].join(' ') },
-               *churns.map { |churn| ['churn', churn.name, *churn_extent(extent, churn)].join(' ') }, 'finish']
+               *churns.map { |churn| ['churn', churn.name, *churn_extent(extent, churn)].join(' ') },
+               *(erlang ? ["erlang #{erlang.first} #{erlang.last} #{erlang[1]}"] : []),
+               *corpora.map { |corpus| "corpus #{corpus.name} #{corpus.kind} #{CORPUS_SECONDS - 10}" }, 'finish']
       text = "#{body}#{calls.join("\n")}\n"
       raise Error, 'f2fs oracle: the batch script outgrows its extent' if text.bytesize > SCRIPT_BYTES
 
@@ -189,14 +223,22 @@ module Erx
 
     def align(offset) = (offset + ALIGN - 1) / ALIGN * ALIGN
 
-    # Writes the batch disk at path: the script, f2fs-tools' package and images. An
-    # all-zero MiB of an image is left a hole.
-    def write_batch(path, body:, tools:, images:, probes: [], churns: [])
-      tools_extent, *image_extents = extents([tools, *images.map(&:path)].map { |file| File.size(file) }, first: SCRIPT_BYTES)
-      text = script(body, tools: tools_extent, images: images.zip(image_extents), probes: probes, churns: churns)
+    # Writes the batch disk at path: the script, f2fs-tools' package, the Erlang bundle
+    # when the batch runs the corpus, and images. An all-zero MiB of an image is left a
+    # hole.
+    def write_batch(path, body:, tools:, images:, probes: [], churns: [], erlang: nil, corpora: [])
+      raise Error, 'f2fs oracle: a corpus run needs the Erlang bundle' if erlang.nil? && !corpora.empty?
+
+      files = [tools, *(erlang ? [erlang.bundle] : []), *images.map(&:path)]
+      placed = extents(files.map { |file| File.size(file) }, first: SCRIPT_BYTES)
+      tools_extent = placed.first
+      bundle_extent = erlang && [*placed[1], erlang.bindir]
+      image_extents = placed.drop(erlang ? 2 : 1)
+      text = script(body, tools: tools_extent, images: images.zip(image_extents), probes: probes, churns: churns,
+                          erlang: bundle_extent, corpora: corpora)
       File.open(path, 'wb') do |disk|
         disk.write(text)
-        [[tools, tools_extent], *images.map(&:path).zip(image_extents)].each do |file, (offset, size)|
+        files.zip(placed).each do |file, (offset, size)|
           disk.seek(offset)
           copy_sparse(file, disk)
           disk.truncate(offset + size) if disk.size < offset + size
@@ -214,9 +256,10 @@ module Erx
 
     # Boots one batch of images, probes and churns, its files in directory, which the
     # caller owns; answers the Batch read from the serial log and the QEMU report.
-    def run(root:, runner:, images:, directory:, probes: [], churns: [], accel: 'hvf')
-      names = [*images, *probes, *churns].map(&:name)
-      report = boot(root: root, runner: runner, images: images, directory: directory, probes: probes, churns: churns, accel: accel)
+    def run(root:, runner:, images:, directory:, probes: [], churns: [], erlang: nil, corpora: [], accel: 'hvf')
+      names = [*images, *probes, *churns, *corpora].map(&:name)
+      report = boot(root: root, runner: runner, images: images, directory: directory, probes: probes, churns: churns,
+                    erlang: erlang, corpora: corpora, accel: accel)
       [read(serial_log(report.fetch('serial_log')), names: names), report]
     end
 
@@ -313,8 +356,8 @@ module Erx
 
     # Writes the batch disk in directory and boots it; answers QEMU's report. Raises when
     # the boot ends early or passes a deadline.
-    def boot(root:, runner:, images:, directory:, probes: [], churns: [], accel: 'hvf')
-      names = [*images, *probes, *churns].map(&:name)
+    def boot(root:, runner:, images:, directory:, probes: [], churns: [], erlang: nil, corpora: [], accel: 'hvf')
+      names = [*images, *probes, *churns, *corpora].map(&:name)
       raise Error, 'f2fs oracle: a batch names each image, probe and churn once' unless names.uniq.size == names.size
       raise Error, 'f2fs oracle: a batch holds images of one origin' unless images.map(&:origin).uniq.size <= 1
       raise Error, 'f2fs oracle: a churn starts from an image of its batch' unless churns.all? { |churn| images.include?(churn.from) }
@@ -324,12 +367,13 @@ module Erx
       dependencies = lock(root: root, runner: runner)
       batch = File.join(directory, 'batch.img')
       write_batch(batch, body: File.binread(File.join(root, SCRIPT)), tools: dependencies.fetched_file(TOOLS), images: images,
-                         probes: probes, churns: churns)
+                         probes: probes, churns: churns, erlang: erlang, corpora: corpora)
       disks = [QemuPlan::Disk.new(path: dependencies.fetched_file(ROOT_DISK), format: 'qcow2', access: :snapshot),
                QemuPlan::Disk.new(path: batch, access: :read, serial: BATCH_SERIAL)]
       checkpoints = [{ name: 'f2fs-oracle-kernel', pattern: /\Aerx-f2fs: kernel /n, seconds: BOOT_SECONDS },
                      { name: 'f2fs-oracle-done', pattern: /\Aerx-f2fs: done/n,
-                       seconds: (IMAGE_SECONDS * names.size) + (CHURN_SECONDS * churns.size) }]
+                       seconds: (IMAGE_SECONDS * names.size) + (CHURN_SECONDS * churns.size) +
+                                (CORPUS_SECONDS * corpora.size) }]
       Qemu.new(root: root, runner: runner).run(
         platform: Platform.development(root), accel: accel, cpus: CPUS, memory_mib: MEMORY_MIB,
         image: dependencies.fetched_file(KERNEL), initrd: dependencies.fetched_file(INITRD),
@@ -442,6 +486,34 @@ module Erx
     end
 
     def failing_lines(result) = result.outputs.fetch('fsck', '').split("\n").grep(FSCK_FAILURE)
+
+    # Writes the Erlang bundle at path, a tar the guest unpacks at ERLANG_ROOT, and answers
+    # the Erlang a batch runs: of the oracle's verified install export, the members the
+    # corpus's node loads (the ERTS programs, the boot, the code path the boot sets, and
+    # crypto), each read through the export's inventory hash check, but not the export's
+    # libraries, since the guest's own glibc, ncurses and OpenSSL serve its programs; the
+    # corpus's modules, beams of name => bytes compiled by the stock oracle's erlc; and the
+    # corpus's input, input.
+    def erlang_bundle(path, export:, beams:, input:)
+      raise Error, 'f2fs oracle: the bundle carries exactly the corpus modules' unless beams.keys.sort == CORPUS_MODULES.sort
+
+      listed = export.inventory.fetch('files')
+      boot = LinuxErlangGuest.member(export.directory, LinuxErlangGuest.fetch_member(listed, LinuxErlangGuest::BOOT))
+      loaded = LinuxErlangGuest.packed(listed, boot: boot).reject { |file| file.fetch('path').start_with?('libraries/') } |
+               listed.select { |file| file.fetch('path').match?(CRYPTO) }
+      File.open(path, 'wb') do |io|
+        Gem::Package::TarWriter.new(io) do |tar|
+          add = ->(name, mode, data) { tar.add_file_simple(name, mode, data.bytesize) { |entry| entry.write(data) } }
+          loaded.each do |file|
+            name = file.fetch('path')
+            add.call(name, LinuxErlangGuest.program?(name) ? 0o755 : 0o644, LinuxErlangGuest.member(export.directory, file))
+          end
+          beams.each { |name, data| add.call("corpus/#{name}.beam", 0o644, data) }
+          add.call(CORPUS_INPUT, 0o644, input)
+        end
+      end
+      Erlang.new(bundle: path, bindir: LinuxErlangGuest.bindir(export.inventory))
+    end
 
     # The image a probe or churn printed, gunzipped: refused unless it is exactly bytes
     # long, at most bytes and one more read, so a guest's gzip bomb never fills the

@@ -19,10 +19,10 @@ require_relative '../lib/erx/f2fs_oracle_guest'
 module Erx
   module F2fsOracleSerialFuzz
     GUEST = F2fsOracleGuest
-    NAMES = %w[vault linux-vault].freeze
+    NAMES = %w[vault linux-vault corpus-f2fs].freeze
     # The tokens that turn one field of a line into another, or one line into two.
     TOKENS = [GUEST::PREFIX, ' ', "\r", "\n", "\r\n", '=', 'out', 'size', 'exit', 'done', 'kernel', 'vault', 'fsck', '0',
-              '999', '1000', "\e[2J", "\e]8;;x\a", "\xff".b, "\u202e"].freeze
+              '999', '1000', 'corpus', 'traces', "\e[2J", "\e]8;;x\a", "\xff".b, "\u202e"].freeze
     CONTROL = /[\x00-\x1f\x7f]|\xc2[\x80-\x9f]|\xe2\x80[\xa8-\xae]/n
 
     module_function
@@ -41,7 +41,10 @@ module Erx
          *step(name, 'list', record.flatten.map { |field| "#{field}\0" }.join), "#{GUEST::PREFIX}exit #{name} list 0",
          *step(name, 'dmesg', "[ 3.1] F2FS-fs (loop0): Mounted\n")]
       end
-      ['[    0.0] Booting Linux', "\e[?25l", "#{GUEST::PREFIX}kernel 7.0.0-34-generic", *images, "#{GUEST::PREFIX}done"]
+      corpus = [*step('corpus-f2fs', 'corpus', ''), "#{GUEST::PREFIX}exit corpus-f2fs corpus 0",
+                *step('corpus-f2fs', 'traces', "\x83P\x00\x00\x00\x10x\x9c\xcb`\x00\x00\x00\x6a\x00\x6a".b)]
+      ['[    0.0] Booting Linux', "\e[?25l", "#{GUEST::PREFIX}kernel 7.0.0-34-generic", *images, *corpus,
+       "#{GUEST::PREFIX}done"]
     end
 
     # A seed's lines mutated: a line's bytes changed, cut or inserted, or a line dropped,

@@ -6,7 +6,8 @@
 # runs it from the start of the batch disk, as the kernel command line's systemd.run
 # asks. tools/lib/erx/f2fs_oracle_guest.rb appends the `hashed` bytes, a `tools` line, a
 # `check` line per image, a `probe` line per format of Linux's own, a `churn` line per
-# read-write churn of a copy of an image and `finish`; the bytes after `finish` are never
+# read-write churn of a copy of an image, an `erlang` line and a `corpus` line per run of
+# the file-semantics corpus, and `finish`; the bytes after `finish` are never
 # read. Each image is a read-only loop device over its extent of the read-only batch disk,
 # so nothing the guest runs writes it; a churn writes only its copy on a scratch tmpfs. Every result is a line
 # beginning `erx-f2fs: ` on the serial console, and the host alone judges them, so no
@@ -157,6 +158,33 @@ churn() {
 	dev=$(losetup -r -f --show "$image") || exit 1
 	examine "$name" "$dev"
 	losetup -d "$dev"
+	umount /mnt/probe || exit 1
+}
+
+# erlang OFFSET SIZE BINDIR: unpacks the Erlang bundle, stock OTP's tree for Linux with
+# the corpus's modules and input, from its extent of the batch disk onto a tmpfs at the
+# prefix its programs were built for; BINDIR is its ERTS bin directory there.
+erlang() {
+	mkdir -p /tmp/erx-oracle /mnt/corpus || exit 1
+	mount -t tmpfs -o size=512M tmpfs /tmp/erx-oracle || exit 1
+	dd if="$batch" iflag=skip_bytes,count_bytes skip="$1" count="$2" bs=1M status=none | tar -x -C /tmp/erx-oracle || exit 1
+	erts=$3
+}
+
+# corpus NAME KIND SECONDS: erx_f2fs_backend_posix:guest/1 on stock OTP runs every
+# workload of the corpus over a fresh KIND (f2fs or tmpfs) each, mounted at /mnt/corpus,
+# an F2FS image on a scratch tmpfs, within SECONDS; the node's output and status as the
+# `corpus` step and the traces it wrote as the `traces` step.
+corpus() {
+	mount -t tmpfs -o size=256M tmpfs /mnt/probe || exit 1
+	rm -f /run/erx-traces
+	ROOTDIR=/tmp/erx-oracle/install/lib/erlang BINDIR=$erts EMU=beam PROGNAME=erl \
+		timeout -k 5 "$3" "$erts/erlexec" -noshell -boot no_dot_erlang -pa /tmp/erx-oracle/corpus \
+		-eval 'erx_f2fs_backend_posix:guest(init:get_plain_arguments())' \
+		-extra "$2" /mnt/corpus /mnt/probe "$sbin" /tmp/erx-oracle/corpus/runs.etf /run/erx-traces 2>&1 </dev/null | out corpus "$1"
+	status corpus "$1" "${PIPESTATUS[0]}"
+	if mountpoint -q /mnt/corpus; then umount /mnt/corpus || exit 1; fi
+	cat /run/erx-traces 2>/dev/null | out traces "$1"
 	umount /mnt/probe || exit 1
 }
 

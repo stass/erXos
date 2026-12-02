@@ -13,6 +13,7 @@ require_relative '../fixtures/erlang_build'
 require_relative '../../tools/lib/erx/data_volume'
 require_relative '../../tools/lib/erx/f2fs_oracle_guest'
 require_relative '../../tools/lib/erx/line_escape'
+require_relative '../../tools/lib/erx/linux_erlang_guest'
 require_relative '../../tools/lib/erx/runner'
 
 # The F2FS oracle guest (docs/design-f2fs.md, "The Linux oracle guest"): how the host reads
@@ -37,6 +38,15 @@ class F2fsOracleGuestTest < Minitest::Test
              test/erlang/erx_f2fs_mount_tests.erl
              test/erlang/erx_f2fs_core_tests.erl test/erlang/erx_f2fs_listing.erl
              test/erlang/erx_f2fs_volume_tests.erl].freeze
+  # The corpus's modules: the interpreter, the model, the backends and the volume tests'
+  # oracle functions.
+  CORPUS_TESTS = [*TESTS, *%w[workload interp model backend_model backend_volume backend_posix]
+    .map { |name| "test/erlang/erx_f2fs_#{name}.erl" }].freeze
+  # The workloads of erx_f2fs_workload:corpus/0: the two fixed ones and nine seeds.
+  CORPUS_SIZE = 11
+  # Each workload and file system whose trace differs from the model or from erXos's, as
+  # LABEL KIND, each a documented difference with its reason in docs/design-f2fs.md.
+  KNOWN_DIFFERENCES = [].freeze
 
   # A step's lines as the guest prints them: its chunks, then its size line.
   def lines(name, step, bytes)
@@ -377,6 +387,42 @@ class F2fsOracleGuestTest < Minitest::Test
     assert_empty File.read(File.join(trees, 'uncompared.txt'))
     differences = File.binread(File.join(trees, 'differences.txt')).lines
     assert_empty differences, differences.first(40).map { |line| Erx::LineEscape.escape(line.chomp) }.join("\n")
+  end
+
+  # The file-semantics corpus over Linux (docs/design-f2fs.md, "Testing on the host"):
+  # stock OTP for Linux, from the oracle's install export, runs every workload of
+  # erx_f2fs_workload:corpus/0 in the guest over a fresh Linux F2FS and a fresh tmpfs
+  # each (erx_f2fs_backend_posix), and the host judges each trace against the model and
+  # against erXos's F2FS's trace of the same workload (oracle_semantics/1). Every line
+  # that is not ok both ways must be a documented difference: KNOWN_DIFFERENCES.
+  def test_the_corpus_over_linux
+    runner, directory = guest('corpus')
+    export = Erx::LinuxErlangGuest.find_export(root: ROOT)
+    skip "the corpus over Linux needs the oracle's install export: run `#{Erx::LinuxErlangGuest::INSTALL_COMMAND}`" unless export
+
+    Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
+      ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: CORPUS_TESTS)
+      input = File.join(work, 'runs.etf')
+      erxos(work, 'oracle_corpus', input, seconds: 60)
+      beams = GUEST::CORPUS_MODULES.to_h { |name| [name, File.binread(File.join(work, "#{name}.beam"))] }
+      erlang = GUEST.erlang_bundle(File.join(directory, 'erlang.tar'), export: export, beams: beams, input: File.binread(input))
+      corpora = %w[f2fs tmpfs].map { |kind| GUEST::Corpus.new(name: "corpus-#{kind}", kind: kind) }
+      batch, = GUEST.run(root: ROOT, runner: runner, images: [], directory: directory, erlang: erlang, corpora: corpora)
+      keep(directory, batch)
+      assert batch.done, 'the guest did not reach its end'
+      corpora.each do |corpus|
+        result = batch.results.fetch(corpus.name, NOTHING)
+        assert_equal 0, result.statuses['corpus'], "#{corpus.name}:\n#{escaped(result, 'corpus')}"
+        File.binwrite(File.join(work, "#{corpus.kind}.traces"), result.outputs.fetch('traces'))
+      end
+      erxos(work, 'oracle_semantics', work, *corpora.map(&:kind), seconds: 600)
+      FileUtils.cp(File.join(work, 'semantics.txt'), directory)
+    end
+    lines = File.readlines(File.join(directory, 'semantics.txt'), chomp: true)
+    assert_equal 2 * CORPUS_SIZE, lines.size
+    differing = lines.grep_v(/ model ok erxos same\z/)
+    assert_equal KNOWN_DIFFERENCES, differing.map { |line| line.split(' ', 3).first(2).join(' ') },
+                 differing.map { |line| Erx::LineEscape.escape(line[0, 400]) }.join("\n")
   end
 
   # The two-log placement (docs/design-f2fs.md, "Unit and property tests"): an image whose

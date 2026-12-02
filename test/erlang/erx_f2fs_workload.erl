@@ -36,7 +36,7 @@ The design's near-full profile, which meets the cleaner, waits for the
 cleaner (TODO.md); a run that answers enospc fails.
 """.
 
--export([generate/2, cells/0, fixed/0, geometry_sectors/1, profiles/0, payload/3]).
+-export([generate/2, cells/0, fixed/0, corpus/0, geometry_sectors/1, profiles/0, payload/3]).
 -export_type([profile/0, geometry/0, cell/0]).
 
 -include("generated/erx_abi.hrl").
@@ -100,6 +100,19 @@ fixed() ->
                 {write, 1, ?BLOCK - 2, binary:copy(<<"z">>, 9000)}, {truncate, G, 1}, {read, 2, 0, 1},
                 {read, 1, 0, 4}, {close, 2}, {close, 1}, {symlink, <<"g">>, F}, {truncate, F, 0},
                 {open, 3, F, read}, remount]}].
+
+-doc """
+The file-semantics corpus (docs/design-f2fs.md, "Testing on the host"),
+each workload with its label and its cell, the backend left to the run:
+the fixed workloads at the data geometry, then every cell's workload at
+each of its seeds. The oracle guest runs it over Linux's F2FS and tmpfs.
+""".
+-spec corpus() -> [{string(), erx_f2fs_interp:cell(), [erx_f2fs_model:op()]}].
+corpus() ->
+    [{Label, #{seed => none, profile => fixed, geometry => data, backend => none}, Ops} || {Label, Ops} <- fixed()] ++
+        [{lists:flatten(io_lib:format("~s-~s-~b", [Geometry, Profile, Seed])),
+          #{seed => Seed, profile => Profile, geometry => Geometry, backend => none}, generate(Seed, Profile)}
+         || #{geometry := Geometry, profile := Profile, seeds := Seeds} <- cells(), Seed <- Seeds].
 
 -doc "Every profile.".
 -spec profiles() -> [profile()].

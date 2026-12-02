@@ -44,7 +44,11 @@ class ErxF2fsModelTest < Minitest::Test
     Seed.new(fault: 'the volume answering an fsync without a checkpoint', source: REQUEST,
              anchor: '        true -> checkpoint;',
              replacement: '        true -> {reply, ok};',
-             caught_by: 'fixed_workloads_agree_with_the_volume_test_')
+             caught_by: 'fixed_workloads_agree_with_the_volume_test_'),
+    Seed.new(fault: 'the volume answering a rename over a name without replacing it', source: REQUEST,
+             anchor: '        false ?= same_node(Replaced, Ino) andalso {reply, ok},',
+             replacement: '        false ?= (same_node(Replaced, Ino) orelse Replaced =/= none) andalso {reply, ok},',
+             caught_by: 'corpus_compares_the_volume_with_another_backend_test_')
   ].freeze
 
   def test_eunit_cases_pass

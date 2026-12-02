@@ -21,7 +21,7 @@
 -module(erx_f2fs_volume_tests).
 
 -export([oracle_images/1, oracle_written/1, oracle_compare/1, oracle_verdicts/1, oracle_churn_seed/1,
-         oracle_churn_facts/1]).
+         oracle_churn_facts/1, oracle_corpus/1, oracle_semantics/1]).
 %% A volume on a fresh medium, its reader and its checkpoint version, for
 %% the interpreter's volume backend (erx_f2fs_backend_volume).
 -export([fresh/0, fresh/1, start_on/2, root_of/1, stop/1, volume_reader/1, volume_reader/2, version/1]).
@@ -716,6 +716,40 @@ oracle_compared(Name, _ErxosReader, {error, enoent}) ->
 
 oracle_line(Name, {Path, Linux, Erxos}) ->
     io_lib:format("~s: ~0p: Linux ~0p, erXos ~0p~n", [Name, Path, Linux, Erxos]).
+
+%% oracle_corpus([File]) writes to File the F2FS oracle guest's input for
+%% erx_f2fs_backend_posix:guest/1: each workload of the file-semantics
+%% corpus (erx_f2fs_workload:corpus/0) with its cell and its geometry's
+%% sectors, in the external term format.
+oracle_corpus([File]) ->
+    Runs = [{Cell, erx_f2fs_workload:geometry_sectors(Geometry), Ops}
+            || {_Label, #{geometry := Geometry} = Cell, Ops} <- erx_f2fs_workload:corpus()],
+    ok = file:write_file(File, term_to_binary(Runs)).
+
+%% oracle_semantics([Directory | Kinds]) judges the guest's traces of the
+%% corpus, Directory's KIND.traces for each of Kinds (f2fs, tmpfs): each
+%% against the model, and against erXos's F2FS's trace of the same
+%% workload, run here (erx_f2fs_interp:compare/2). Writes to Directory a
+%% line per workload and kind, LABEL KIND model VERDICT erxos VERDICT, in
+%% semantics.txt, each verdict ok, same or the first difference. A file
+%% that does not decode to a trace per workload fails the run.
+oracle_semantics([Directory | Kinds]) ->
+    Corpus = erx_f2fs_workload:corpus(),
+    Erxos = [erx_f2fs_interp:run(Cell#{backend => erx_f2fs_backend_volume}, Ops) || {_, Cell, Ops} <- Corpus],
+    Lines = [semantics_line(Label, Kind, Trace, Own)
+             || Kind <- Kinds,
+                {{Label, _, _}, Own, Trace} <- lists:zip3(Corpus, Erxos, guest_traces(Directory, Kind, length(Corpus)))],
+    ok = file:write_file(filename:join(Directory, "semantics.txt"), Lines).
+
+guest_traces(Directory, Kind, Count) ->
+    {ok, Bytes} = file:read_file(filename:join(Directory, Kind ++ ".traces")),
+    Traces = binary_to_term(Bytes, [safe]),
+    true = is_list(Traces) andalso length(Traces) =:= Count,
+    Traces.
+
+semantics_line(Label, Kind, Trace, Own) ->
+    io_lib:format("~s ~s model ~0tp erxos ~0tp~n",
+                  [Label, Kind, erx_f2fs_interp:check(Trace), erx_f2fs_interp:compare(Own, Trace)]).
 
 %% oracle_verdicts([Directory, HashedBytes]) judges each image Directory
 %% holds as NAME.img by erx_f2fs_corpus:verdict/2, from Linux's observation
