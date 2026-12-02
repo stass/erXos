@@ -52,7 +52,7 @@ module Erx
             liberx/backend/core/gate.c].freeze
     # The root service and what it runs on: threads, waits and the end path. The
     # crash writer comes in source, since Fiasco's boot archive holds no crash core.
-    SERVICE = %W[#{BACKEND}/service.c #{BACKEND}/service_receive.c #{BACKEND}/irq_receive.c #{BACKEND}/service_task.c #{BACKEND}/band.c liberx/backend/core/slot_pool.c #{BACKEND}/service_wire.c #{BACKEND}/reply_slots.c #{BACKEND}/arch/aarch64/exception.c #{BACKEND}/arch/aarch64/cache.c #{BACKEND}/service_stubs.c #{BACKEND}/slice.c #{BACKEND}/verdict.c #{BACKEND}/thread.c
+    SERVICE = %W[#{BACKEND}/service.c #{BACKEND}/service_receive.c #{BACKEND}/service_task.c #{BACKEND}/band.c liberx/backend/core/slot_pool.c #{BACKEND}/service_wire.c #{BACKEND}/reply_slots.c #{BACKEND}/arch/aarch64/exception.c #{BACKEND}/arch/aarch64/cache.c #{BACKEND}/service_stubs.c #{BACKEND}/slice.c #{BACKEND}/verdict.c #{BACKEND}/thread.c
                  #{BACKEND}/arch/aarch64/thread_start.S #{BACKEND}/thread_claim.c #{BACKEND}/umtx.c #{BACKEND}/umtx_table.c
                  liberx/backend/core/object_info.c
                  #{BACKEND}/park.c liberx/backend/core/park_table.c #{BACKEND}/group.c #{BACKEND}/irq.c #{BACKEND}/msi_lines.c #{BACKEND}/time.c #{BACKEND}/time_page.c #{BACKEND}/time_table.c
@@ -79,7 +79,7 @@ module Erx
     # threads it reaches the service through.
     TASK = %W[#{BACKEND}/arch/aarch64/task_start.S #{BACKEND}/task_start.c #{BACKEND}/console.c #{BACKEND}/root_mem.c
               #{BACKEND}/service_stubs.c liberx/backend/core/entropy_take.c liberx/backend/core/gate.c liberx/backend/core/grow_table.c #{BACKEND}/thread.c
-              #{BACKEND}/arch/aarch64/thread_start.S #{BACKEND}/thread_claim.c #{BACKEND}/umtx.c #{BACKEND}/umtx_table.c #{BACKEND}/park.c #{BACKEND}/irq_receive.c liberx/backend/core/park_table.c #{BACKEND}/time.c #{BACKEND}/time_table.c
+              #{BACKEND}/arch/aarch64/thread_start.S #{BACKEND}/thread_claim.c #{BACKEND}/umtx.c #{BACKEND}/umtx_table.c #{BACKEND}/park.c liberx/backend/core/park_table.c #{BACKEND}/time.c #{BACKEND}/time_table.c
               #{BACKEND}/arch/aarch64/clock.c #{BACKEND}/arch/aarch64/cache.c #{BACKEND}/trace_stub.c].freeze
     # A task's test program linked with musl: TASK's entry, less root_mem.c, whose memcpy
     # musl gives, with libc_task.c, which stops the task with main's return. libc-test's

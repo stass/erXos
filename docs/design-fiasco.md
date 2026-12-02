@@ -175,13 +175,12 @@ No request maps anything into the root. The kernel maps a request's map items be
 decoder sees the message, into the receive window the receiver's buffer registers name
 (`Thread::transfer_msg_items`, `thread-ipc.cpp`). The service's own kernel calls arm that window
 and Fiasco keeps it armed: a factory create names its new object's slot, and a `sigma0` call arms
-a window of its own. So the service's one receive function closes the window, with a zero buffer
-descriptor and first buffer register, before every receive (`erx_fiasco_service_receive` in
-`service_receive.c`, which only the root links; the IRQ dispatcher's wait, in `irq_receive.c`, which
-every task's image links, closes it the same way), and the kernel refuses any request that
-carries a map item. The chokepoint `fiasco-service-receive` allows only the `l4_ipc_*` and `l4_irq_*` names
+a window of its own. So liberx's one wait, `erx_fiasco_wait` in `receive.h`, closes the window, with a
+zero buffer descriptor and first buffer register, before every form of wait it makes (the service's
+receive in `service_receive.c` and the IRQ dispatcher's in `park.c` both wait through it), and the
+kernel refuses any request that carries a map item. The chokepoint `fiasco-service-receive` allows only the `l4_ipc_*` and `l4_irq_*` names
 that cannot wait for a sender (calls, sends, replies, sleeps, trigger, unmask, detach), so any other name
-fails the build outside those two files and the programs that run in a domain's own task.
+fails the build outside `receive.h` and the programs that run in a domain's own task.
 
 **A step that takes kernel memory finishes or leaves nothing.** Fiasco charges what a placement or a
 map needs to the receiving task's quota, which is its domain's factory: a placement may need a new

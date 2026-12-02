@@ -188,7 +188,7 @@ dispatcher_main(uint64_t unused)
 
 	(void)unused;
 	for (;;) {
-		tag = erx_fiasco_irq_receive(utcb, &record);
+		tag = erx_fiasco_wait(utcb, ERX_FIASCO_WAIT_ANY, L4_INVALID_CAP, l4_msgtag(0, 0, 0, 0), &record, L4_IPC_NEVER);
 		if (l4_ipc_error(tag, utcb) != 0)
 			continue;
 		/* Before the trigger, so the delivery precedes the wake it causes in the ring. */

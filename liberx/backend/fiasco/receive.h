@@ -13,19 +13,19 @@
 #include <l4/sys/utcb.h>
 
 /*
- * The backend's waits in the root's task (docs/design-fiasco.md, "The root service"). The
- * chokepoint fiasco-service-receive allows liberx a wait only in service_receive.c, the root
- * service's, irq_receive.c, the IRQ dispatcher's, and console_warn.c, which runs in a
- * domain's own task and receives from no capability. The first two close the receive window
- * with this function before they wait. The service's own kernel calls arm the window and
- * Fiasco keeps it armed, so an open window would let a request's map item replace what the
- * root holds in a slot.
+ * The backend's one wait for a message (docs/design-fiasco.md, "The root service"). The
+ * service's own kernel calls arm the receive window and Fiasco keeps it armed, so an open
+ * window would let a request's map item replace what the root holds in a slot. The
+ * chokepoint fiasco-service-receive makes erx_fiasco_wait liberx's only wait, so every wait
+ * closes the window first: the service's (service_receive.c) and the IRQ dispatcher's
+ * (park.c), which every task's image runs, the root's among them.
  */
 
 /*
  * The receive window: no buffer register names a slot or a range, so the kernel maps no item.
  * The fence keeps the compiler from moving the two stores past the IPC that follows, whatever
- * the IPC's own assembly declares it clobbers.
+ * the IPC's own assembly declares it clobbers. A task's program that calls the service with
+ * no buffers of its own closes it the same way.
  */
 static inline void
 erx_fiasco_window_close(l4_utcb_t *utcb)
@@ -37,10 +37,32 @@ erx_fiasco_window_close(l4_utcb_t *utcb)
 	atomic_signal_fence(memory_order_seq_cst);
 }
 
+/* The forms of erx_fiasco_wait. */
+typedef enum {
+	ERX_FIASCO_WAIT_ANY,		/* the next message to this thread */
+	ERX_FIASCO_WAIT_SLOT,		/* the next message, its sender's reply kept in slot */
+	ERX_FIASCO_REPLY_AND_WAIT_SLOT,	/* answer tag from slot, then as ERX_FIASCO_WAIT_SLOT */
+} erx_fiasco_wait_form_t;
+
 /*
- * The IRQ dispatcher's wait (park.c): the label of the IRQ object that fired, with the
- * window closed. Every task's image runs a dispatcher, the root's among them.
+ * Closes the window, then waits in form `form` until `timeout`. slot names the explicit
+ * reply slot of the two slot forms, and tag the answer of the reply form; the forms that do
+ * not use them ignore them. Returns the tag and sets *label to the sender's label.
  */
-l4_msgtag_t	erx_fiasco_irq_receive(l4_utcb_t *utcb, l4_umword_t *label);
+static inline l4_msgtag_t
+erx_fiasco_wait(l4_utcb_t *utcb, erx_fiasco_wait_form_t form, l4_cap_idx_t slot, l4_msgtag_t tag, l4_umword_t *label,
+    l4_timeout_t timeout)
+{
+	erx_fiasco_window_close(utcb);
+	switch (form) {
+	case ERX_FIASCO_WAIT_SLOT:
+		return (l4_ipc_wait_ext(slot, utcb, label, timeout));
+	case ERX_FIASCO_REPLY_AND_WAIT_SLOT:
+		return (l4_ipc_reply_and_wait_ext(slot, utcb, tag, label, timeout));
+	case ERX_FIASCO_WAIT_ANY:
+		break;
+	}
+	return (l4_ipc_wait(utcb, label, timeout));
+}
 
 #endif

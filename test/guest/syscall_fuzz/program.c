@@ -30,6 +30,7 @@
 #include "liberx/backend/api.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/log.h"
+#include "liberx/backend/fiasco/receive.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/task_start.h"
 #include "liberx/backend/fiasco/thread.h"
@@ -183,8 +184,7 @@ invoke(const erx_sysfuzz_call_t *call, l4_utcb_t *utcb)
 	if (op->opcode != DRAWN)
 		mr->mr[0] = (call->mr[0] & ~OPCODE_MASK) | (uint64_t)op->opcode;
 	/* No receive buffers: nothing an answer carries is mapped into this task. */
-	l4_utcb_br_u(utcb)->bdr = 0;
-	l4_utcb_br_u(utcb)->br[0] = 0;
+	erx_fiasco_window_close(utcb);
 	switch (op->form) {
 	case FORM_SEND:
 		answer = l4_ipc_send(slot, utcb, tag, timeout);

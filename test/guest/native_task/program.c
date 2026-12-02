@@ -26,6 +26,7 @@
 #include "liberx/backend/fiasco/cache.h"
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/log.h"
+#include "liberx/backend/fiasco/receive.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/task_start.h"
@@ -630,8 +631,7 @@ mode_cap_sent(void)
 	mr->mr[0] = l4_map_obj_control(0, L4_MAP_ITEM_MAP);
 	mr->mr[1] = l4_obj_fpage(semaphore, 0, L4_CAP_FPAGE_RO).raw;
 	/* No receive buffers here either: an answer maps nothing into this task. */
-	l4_utcb_br_u(utcb)->bdr = 0;
-	l4_utcb_br_u(utcb)->br[0] = 0;
+	erx_fiasco_window_close(utcb);
 	tag = l4_ipc_call((l4_cap_idx_t)erx_fiasco_service_gate(), utcb, l4_msgtag(0, 0, 1, 0), L4_IPC_NEVER);
 	if (!l4_msgtag_has_error(tag) || l4_ipc_error(tag, utcb) != IPC_SEND_OVERFLOW)
 		return (131);
