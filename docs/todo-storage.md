@@ -1101,14 +1101,19 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   partition process reads the sector and each flagged partition's block 0, names each window's `fresh` (flag
   and stamp), serves `clear_fresh` by the calling window's pid, and grows a fresh data partition to the grown
   end before admission (`erx_blk_table:grow/2`), and the storage domain's mount step formats a fresh window and,
-  under `erx.data=format`, a data window whose volume its checks refuse; what remains: (5) The mount step reads the boot
-  words for a trial (`erx_storage_data:mode/1`) beside `erx_blk_table:boot_slot/1`, which parses the same
-  `boot VALUE SLOT` list; fold both into one parser in `erx_blk_table`. (6) The QEMU recovery test of
-  [design-storage.md](design-storage.md#verification-and-testing). (8) Check that no start deadline of the storage domain ends it during a first boot's
-  format, and that the storage domain's memory row covers the format. (9) The tests of
-  [design-storage.md](design-storage.md#verification-and-testing), "The first boot", each with its seed, but
-  those of the fresh sector, of the packer's stamps, of no format in the stamp, of the table's derivation and of
-  the partition process, which are built.
+  under `erx.data=format`, a data window whose volume its checks refuse; one parser in `erx_blk_table`
+  (`boot/1`) reads the boot words for the slot and the trial; the mount step's host tests and the cuts of the
+  format's writes and of the clear, each followed by a boot (cuts at each flush and at the clear, with none, all,
+  all but the last and two drawn subsets of the writes since the flush before it kept, rather than
+  `erx_crash_states`'s states), are built with their seeds
+  (`test/host/erx_storage_data_test.rb`). What remains: (6) The QEMU recovery test of
+  [design-storage.md](design-storage.md#verification-and-testing). (8) Check that no start deadline of the storage
+  domain ends it during a first boot's format, and that the storage domain's memory row covers the format; it
+  waits on the startup work that stops a start deadline from ending storage. (9) The QEMU first boot on a larger
+  disk of [design-storage.md](design-storage.md#verification-and-testing), "The first boot", with its two seeds;
+  and the cuts of the table's three records and of a torn fresh sector are checked by the partition process's
+  and the stamps' host tests alone: a case that boots each such state through the partition process and the
+  mount step together.
 * [Low] storage, stale fresh flags (`erx_blk_service`): a flag over a partition that is not fresh, such as
   one whose clear a cut stopped after the format, stays set and names nothing; it
   would format that partition again if its block 0 ever held the stamp again, which only the packer and a
