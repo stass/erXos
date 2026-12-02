@@ -49,6 +49,15 @@ class BleBumbleCheckTest < Minitest::Test
 
   def status_of(steps, name) = steps.find { |step| step.name == name }&.status
 
+  def test_the_peer_expects_the_level_each_readable_characteristic_declares
+    bondcheck = Check.served(Erx::GattDecl.services(root: ROOT, schema: self.class.schema), %w[bondcheck])
+    assert_equal({ 'eb417d8e-58b1-4f45-b9f5-e9e24e229b0f/eb417d8f-58b1-4f45-b9f5-e9e24e229b0f' => 'encrypted',
+                   'eb417d8e-58b1-4f45-b9f5-e9e24e229b0f/eb417d90-58b1-4f45-b9f5-e9e24e229b0f' => 'authenticated',
+                   'eb417d8e-58b1-4f45-b9f5-e9e24e229b0f/eb417d91-58b1-4f45-b9f5-e9e24e229b0f' => 'bonded' },
+                 Check.read_levels(bondcheck))
+    assert_empty Check.read_levels(self.class.declared), 'nus declares no read'
+  end
+
   def test_the_served_table_and_its_advertising_pass
     steps = verdicts(run_lines)
     assert_equal ['scan', 'connect', 'exchange MTU', 'discover', 'table as declared', 'advertised services',

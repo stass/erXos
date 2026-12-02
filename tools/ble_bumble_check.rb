@@ -7,7 +7,8 @@
 # "On the board") against a board that advertises under --name: the peer,
 # test/bt/board_peer.py in the tree's Bumble environment (Erx::Bumble), scans,
 # connects, exchanges the MTU, discovers the table, reads, writes and subscribes
-# to what each characteristic offers, sends a Pairing Request and disconnects,
+# to what each characteristic offers (a read above the level open, which abi/gatt
+# declares, answers Insufficient Authentication on a link with no key), sends a Pairing Request and disconnects,
 # over the HCI controller --hci names. Each step prints passed, failed,
 # unsupported or timed out, as the peer saw it, never a guess; the table and the
 # advertised UUIDs are judged here against abi/gatt (Erx::BleBumbleCheck). Logs
@@ -40,6 +41,7 @@
 #   ruby tools/ble_bumble_check.rb --pair --name erxos --hci usb:2FE3:000B --logs DIR
 
 require 'fileutils'
+require 'json'
 require 'optparse'
 require_relative 'lib/erx/runner'
 require_relative 'lib/erx/abi'
@@ -84,12 +86,13 @@ def show(step)
   puts(Erx::Terminal.escape("#{step.status}: #{step.name}: #{step.detail}"))
 end
 
-# The peer's run, its results in results, as the Runner's state of it.
-def run_peer(options, results)
+# The peer's run, its results in results, as the Runner's state of it. levels is each
+# readable characteristic's declared level, which the peer's reads expect.
+def run_peer(options, results, levels)
   runner = Erx::Runner.new(owner_root: File.dirname(options[:logs]), log_dir: options[:logs])
   trace = "btsnoop:file:#{File.join(options[:logs], 'hci.btsnoop')}"
   Erx::Bumble.use(root: ROOT, runner: Erx::Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))) do |environment|
-    runner.run(environment.argv(PEER, options[:hci], options[:name]), name: 'board-peer', deadline: options[:deadline],
+    runner.run(environment.argv(PEER, options[:hci], options[:name], JSON.generate(levels)), name: 'board-peer', deadline: options[:deadline],
                                                                       env: { 'BUMBLE_SNOOPER' => trace }, stdout: results)
     'succeeded'
   rescue Erx::CommandError => error
@@ -136,7 +139,7 @@ begin
   FileUtils.mkdir_p(options[:logs])
   results = File.join(options[:logs], 'results.jsonl')
   FileUtils.rm_f(results)
-  state = run_peer(options, results)
+  state = run_peer(options, results, Erx::BleBumbleCheck.read_levels(services))
   report = Erx::BleBumbleCheck.read_report(File.file?(results) ? Erx::BoundedFile.read(results, maximum: MAX_RESULT_BYTES) : '')
   steps = Erx::BleBumbleCheck.steps(report, run_state: state,
                                             expected: Erx::BleBumbleCheck.expected_table(services, schema: schema),

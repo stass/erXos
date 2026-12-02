@@ -2,12 +2,19 @@
 # SPDX-License-Identifier: BSD-2-Clause
 """Bumble's side of the Bluetooth board check (tools/ble_bumble_check.rb).
 
-Usage: board_peer.py TRANSPORT NAME
+Usage: board_peer.py TRANSPORT NAME LEVELS
+
+LEVELS is a JSON object from a characteristic's label, its service's UUID and its own
+joined by a slash, to the level abi/gatt declares for its read (open, encrypted,
+authenticated or bonded); a characteristic without an entry, GAP's and GATT's own,
+reads open. The board must hold no bond for this script's address (PEER_ADDRESS), or
+the link starts with a key and a protected read answers Insufficient Encryption.
 
 As a central on the HCI controller TRANSPORT names (a Bumble transport spec), the
 script scans for the board advertising as NAME, connects, exchanges the MTU,
 discovers the table, reads every characteristic (a read of one without read must
-be refused), subscribes to every one that notifies or indicates, writes every
+be refused; a read of one whose level is above open must be refused with Insufficient
+Authentication, as the link has no key), subscribes to every one that notifies or indicates, writes every
 writable one and waits for its service to notify, sends a Pairing Request, which with no
 `btpair` window open must be refused while the link stays up, and disconnects. It prints one JSON object a line on standard output, in order:
 
@@ -66,6 +73,9 @@ NOTIFY_SECONDS = 5.0
 # How long the link must outlive a refused pairing.
 LINGER_SECONDS = 2.0
 
+# The level a characteristic without an entry in LEVELS reads at: the table's own GAP
+# and GATT characteristics, which abi/gatt does not declare, are open.
+OPEN = "open"
 DEVICE_NAME = "2a00"
 # The configuration each kind of subscription writes, notify preferred.
 SUBSCRIPTIONS = ((Properties.NOTIFY, b"\x01\x00", True), (Properties.INDICATE, b"\x02\x00", False))
@@ -170,9 +180,10 @@ class Board:
     used again. received holds, by handle, for each subscribed characteristic, an event set
     by each value it notifies or indicates."""
 
-    def __init__(self, peer, name):
+    def __init__(self, peer, name, levels):
         self.peer = peer
         self.name = name
+        self.levels = levels
         self.received = {}
 
     async def run(self, name, action):
@@ -195,8 +206,18 @@ class Board:
         # Bumble keeps the smaller of the two, so a board answering more also shows 247.
         return ("passed" if answered == MTU else "failed"), f"MTU {answered}, the smaller of the two"
 
-    async def read(self, characteristic):
-        value = await self.request(self.peer.read_value(characteristic))
+    async def read(self, service, characteristic):
+        """A read on a link with no key: the value where the level is open, and
+        Insufficient Authentication where it is above (erx_gatt_gate:check/2)."""
+        level = self.levels.get(label(service, characteristic), OPEN)
+        try:
+            value = await self.request(self.peer.read_value(characteristic))
+        except att.ATT_Error as error:
+            if level != OPEN and error.error_code == att.ErrorCode.INSUFFICIENT_AUTHENTICATION:
+                return "passed", f"Insufficient Authentication, as its level {level} says"
+            raise
+        if level != OPEN:
+            return "failed", f"read {octets(value)} of a characteristic at level {level} on a link with no key"
         if spelling(characteristic.uuid) == DEVICE_NAME and bytes(value) != self.name.encode():
             return "failed", f"Device Name {octets(value)} is not the advertised name"
         return "passed", octets(value)
@@ -247,7 +268,7 @@ class Board:
         for service in services:
             for characteristic in service.characteristics:
                 if characteristic.properties & Properties.READ:
-                    await self.run(f"read {label(service, characteristic)}", lambda: self.read(characteristic))
+                    await self.run(f"read {label(service, characteristic)}", lambda: self.read(service, characteristic))
                 else:
                     await self.run(f"read {label(service, characteristic)}, refused",
                                    lambda: self.refused_read(characteristic))
@@ -335,9 +356,9 @@ async def disconnect(connection):
     return "passed", f"disconnected, reason 0x{int(reason):02x}"
 
 
-async def connected(connection, name):
+async def connected(connection, name, levels):
     """The steps on a connection, ending in its disconnection whatever they do."""
-    board = Board(Peer(connection), name)
+    board = Board(Peer(connection), name, levels)
     try:
         await board.run("exchange MTU", board.mtu)
         try:
@@ -358,7 +379,7 @@ async def connected(connection, name):
         step("disconnect", *await disconnect(connection))
 
 
-async def check(transport, name):
+async def check(transport, name, levels):
     async with await open_transport(transport) as (source, sink):
         device = Device.with_hci("erxos-check", PEER_ADDRESS, source, sink)
         await device.power_on()
@@ -379,16 +400,16 @@ async def check(transport, name):
             step("connect", "failed", type(error).__name__)
             return
         step("connect", "passed", f"connection handle 0x{connection.handle:04x}")
-        if await connected(connection, name):
+        if await connected(connection, name, levels):
             emit(done=True)
 
 
 def main(arguments):
-    if len(arguments) != 2 or not arguments[1].isascii() or not arguments[1].isprintable():
-        print("usage: board_peer.py TRANSPORT NAME", file=sys.stderr)
+    if len(arguments) != 3 or not arguments[1].isascii() or not arguments[1].isprintable():
+        print("usage: board_peer.py TRANSPORT NAME LEVELS", file=sys.stderr)
         return 2
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
-    asyncio.run(check(*arguments))
+    asyncio.run(check(arguments[0], arguments[1], json.loads(arguments[2])))
     return 0
 
 

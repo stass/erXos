@@ -124,6 +124,21 @@ module Erx
 
     def advertised_uuids(served) = served.select(&:advertise).map { |service| spelling(service.uuid) }
 
+    # The level each served characteristic with a read declares, by the peer's label for
+    # it (the service's UUID, a slash, the characteristic's): the one source of what the
+    # peer expects a read on a link with no key to answer. A characteristic of the table
+    # that abi/gatt does not declare (GAP's, GATT's) has no entry, and reads open.
+    def read_levels(served)
+      served.flat_map do |service|
+        service.characteristics.filter_map do |characteristic|
+          [label(service, characteristic), characteristic.access.fetch('read')] if characteristic.access.key?('read')
+        end
+      end.to_h
+    end
+
+    # The peer's label of a characteristic: its service's UUID, a slash, its own.
+    def label(service, characteristic) = "#{spelling(service.uuid)}/#{spelling(characteristic.uuid)}"
+
     # A GattDecl::Uuid as abi/gatt and the peer spell it.
     def spelling(uuid)
       return format('%04x', uuid.value) if uuid.bits == 16

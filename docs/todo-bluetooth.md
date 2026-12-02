@@ -5,6 +5,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Low] Bluetooth board check, `test/bt/board_peer.py` and `Erx::BleBumbleCheck.read_levels`: only reads follow the
+  level `abi/gatt` declares on the link with no key; a write's read-back and a subscription's configuration write
+  expect success, so a declaration such as `write open read encrypted` or `notify encrypted` fails a correct board.
+  No declaration has one. Pass every access's level, and refuse a service UUID declared twice in `GattDecl.parse_all`
+  (the peer's `service/characteristic` label would collide).
 * [Low] Bluetooth, `abi/formats/bluetooth.txt` and `erx_bt_adv`: `bt_ad_flags_octets` is declared
   by hand rather than derived from the Flags structure `erx_bt_adv` builds, and `erx_bt_adv` does
   not use it, so the manifest check's count and the builder agree only by the group test.
