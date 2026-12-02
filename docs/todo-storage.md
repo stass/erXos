@@ -698,7 +698,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   stable paths across a close would need a persistent identity the format
   lacks ([design-storage.md](design-storage.md#data-model)).
 * [Low] block layer, netboot ([design-storage.md](design-storage.md)): a netbooted Pi 4 (HTTP boot) has no
-  `-erx_record boot` slot (`boot_slot/1`, `erlang/apps/erx_blk/src/erx_blk_table.erl:219`), so it has no system
+  `-erx_record boot` slot (`erx_blk_table:boot/1`), so it has no system
   window and no packages; `service NAME` then says "NAME does not exist in the system manifest" and nothing logs why
   packages are absent. Log one line at boot that packages are not loaded on a boot with no slot.
 * [Low] SD erase, `docs/design-storage.md:1371`: the fact that a block-addressed card erases any whole sectors cites
@@ -1102,18 +1102,20 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and stamp), serves `clear_fresh` by the calling window's pid, and grows a fresh data partition to the grown
   end before admission (`erx_blk_table:grow/2`), and the storage domain's mount step formats a fresh window and,
   under `erx.data=format`, a data window whose volume its checks refuse; one parser in `erx_blk_table`
-  (`boot/1`) reads the boot words for the slot and the trial; the mount step's host tests and the cuts of the
-  format's writes and of the clear, each followed by a boot (cuts at each flush and at the clear, with none, all,
-  all but the last and two drawn subsets of the writes since the flush before it kept, rather than
-  `erx_crash_states`'s states), are built with their seeds
-  (`test/host/erx_storage_data_test.rb`). What remains: (6) The QEMU recovery test of
-  [design-storage.md](design-storage.md#verification-and-testing). (8) Check that no start deadline of the storage
-  domain ends it during a first boot's format, and that the storage domain's memory row covers the format; it
-  waits on the startup work that stops a start deadline from ending storage. (9) The QEMU first boot on a larger
-  disk of [design-storage.md](design-storage.md#verification-and-testing), "The first boot", with its two seeds;
-  and the cuts of the table's three records and of a torn fresh sector are checked by the partition process's
-  and the stamps' host tests alone: a case that boots each such state through the partition process and the
-  mount step together.
+    (`boot/1`) reads the boot words for the slot and the trial; the mount step's host tests are built with their
+  seeds (`test/host/erx_storage_data_test.rb`), and a sample of the first boot's cuts: at each flush, at the
+  clear and at the end, with whole write requests since the flush before it lost (none, all, all but the last
+  and two drawn subsets). What remains: (6) the QEMU recovery test of
+  [design-storage.md](design-storage.md#verification-and-testing); (8) a check that no start deadline of the
+  storage domain ends it during a first boot's format, and that the storage domain's memory row covers the
+  format, which waits on the startup work that stops a start deadline from ending storage; (9) from that
+  section's "The first boot" rows: the QEMU first boot on a larger disk with its two seeds; the cuts as
+  `erx_crash_states`'s per-sector states rather than whole requests (a torn superblock copy in block 0 is
+  never produced), with the design's seed of a clear issued between the format's last write and its flush; a
+  case and seed for "no request answered before the clear's answer", which holds by structure today
+  (`start_volume/0` registers the volume only after `mount/3` returns); and a case that boots the cut states
+  of the table's three records and of a torn fresh sector through the partition process and the mount step
+  together, which the partition process's and the stamps' host tests check apart.
 * [Low] storage, stale fresh flags (`erx_blk_service`): a flag over a partition that is not fresh, such as
   one whose clear a cut stopped after the format, stays set and names nothing; it
   would format that partition again if its block 0 ever held the stamp again, which only the packer and a

@@ -48,7 +48,8 @@ carries it formats the data window whose blocks the mount reader refuses,
 {refused, eintegrity} (erx_f2fs_volume:start_link/2), after a warning line, and mounts the new volume, growing nothing and clearing no flag. Only this
 module reads the option, once, in the holder's mount after its start (mounted/1), and the mount step applies it
 to the data window alone. The volume mounts read-write, but read-only
-on a trial boot (mode/1), whose mount writes nothing: a trial meets a fresh
+on a trial boot, and on boot words erx_blk_table:boot/1 refuses (mode/1), whose
+mount writes nothing: a trial meets a fresh
 window only if the medium was written again after its update, and refuses it
 with erofs before any write, so the trial is unhealthy and the committed slot
 formats it (docs/design-storage.md, "Trial boots and concurrency"). After a read-write mount
@@ -305,7 +306,8 @@ The mode the data volume mounts in on a boot of Records, the domain library's
 `-erx_record` word lists (erx_device_record:records/0), as
 erx_blk_table:boot/1 reads them: read_only on a trial boot, whose mount writes
 nothing (docs/design-f2fs.md, F2-R5), and on boot words it refuses, which
-cannot be told from a trial's; read_write on any other.
+cannot be told from a trial's; read_write on any other, `boot unknown none`
+included, a boot with no slot selection (a netboot), which has no trial.
 """.
 -spec mode([[string()]]) -> read_only | read_write.
 mode(Records) ->

@@ -83,8 +83,7 @@ a_partition_without_a_volume_is_refused_and_written_nothing_test() ->
 %% the first left neither formats nor makes a directory: each has the qid
 %% path the first mount made it with.
 a_fresh_partition_is_formatted_mounted_and_laid_out_once_test() ->
-    Stamp = binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK div ?ERX_MEDIUM_PARTITION_STAMP_SIZE),
-    First = window({partition(), #{0 => Stamp, 1 => Stamp}}, #{flag => true, failing => false}),
+    First = window({partition(), stamped()}, #{flag => true, failing => false}),
     {ok, Volume} = erx_storage_data:mount(First, read_write, none),
     Made = layout_qids(Volume),
     ok = erx_f2fs_volume:unmount(Volume),
@@ -105,30 +104,29 @@ a_fresh_partition_is_formatted_mounted_and_laid_out_once_test() ->
                      [clear || clear <- journal(Second)]),
     ok = erx_f2fs_volume:unmount(Again).
 
-%% The data volume mounts read-only on a trial boot, whose mount writes
-%% nothing (docs/design-f2fs.md, F2-R5), and read-write on any other; a
-%% trial's mount step refuses a fresh partition, erofs, writing nothing.
+%% The data volume mounts read-only on a trial boot of either slot, whose
+%% mount writes nothing (docs/design-f2fs.md, F2-R5), and on boot words
+%% erx_blk_table refuses, which cannot be told from a trial's; read-write on
+%% any other; a trial's mount step refuses a fresh partition, erofs, writing
+%% nothing.
 a_trial_boot_mounts_read_only_test() ->
-    ?assertEqual([read_only, read_write, read_write, read_write],
+    ?assertEqual([read_only, read_only, read_write, read_write, read_write, read_write],
                  [erx_storage_data:mode(Records)
-                  || Records <- [[["build", "7"], ["boot", "trial", "b"]], [["boot", "normal", "a"]],
-                                                              [["boot", "unknown", "none"]], []]]),
-%% Boot words erx_blk_table refuses cannot be told from a trial's, so
-%% their mount writes nothing either.
-?assertEqual([read_only, read_only, read_only],
-             [erx_storage_data:mode(Records)
-              || Records <- [[["boot", "trial", "b", "x"]], [["boot", "normal", "c"]],
-                             [["boot", "normal", "a"], ["boot", "normal", "b"]]]]),
-    Stamp = binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK div ?ERX_MEDIUM_PARTITION_STAMP_SIZE),
-    Window = window({partition(), #{0 => Stamp, 1 => Stamp}}, #{flag => true, failing => false}),
+                  || Records <- [[["build", "7"], ["boot", "trial", "b"]], [["boot", "trial", "a"]],
+                                 [["boot", "normal", "a"]], [["boot", "normal", "b"]],
+                                 [["boot", "unknown", "none"]], []]]),
+    ?assertEqual([read_only, read_only, read_only],
+                 [erx_storage_data:mode(Records)
+                  || Records <- [[["boot", "trial", "b", "x"]], [["boot", "normal", "c"]],
+                                 [["boot", "normal", "a"], ["boot", "normal", "b"]]]]),
+    Window = window({partition(), stamped()}, #{flag => true, failing => false}),
     ?assertEqual({error, erofs}, erx_storage_data:mount(Window, read_only, none)),
     ?assertEqual([], journal(Window)).
 
 %% A clear that fails after the format and the mount ends the volume and
 %% answers the failure, the flag kept, so the domain's restart asks again.
 a_failed_clear_ends_the_volume_test() ->
-    Stamp = binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK div ?ERX_MEDIUM_PARTITION_STAMP_SIZE),
-    Window = window({partition(), #{0 => Stamp, 1 => Stamp}}, #{flag => true, failing => clear}),
+    Window = window({partition(), stamped()}, #{flag => true, failing => clear}),
     Volumes = fun() -> [P || P <- processes(), proc_lib:translate_initial_call(P) =:= {erx_f2fs_volume, init, 1}] end,
     Before = Volumes(),
     ?assertEqual({error, eio}, erx_storage_data:mount(Window, read_write, none)),
@@ -267,21 +265,22 @@ a_window_shorter_than_its_volume_is_not_formatted_under_the_option_test() ->
 
 %%% Cuts in the first boot (docs/design-storage.md, "Verification and testing")
 
-%% Every crash state of a first boot, followed by a boot, mounts a whole
+%% Each sampled crash state of a first boot, followed by a boot, mounts a whole
 %% volume with its layout: a state before the format's last write, block 0
 %% still the stamp under the set flag, is formatted anew and cleared; one after
 %% it and before the clear mounts the volume the format made, its flag left
 %% set and naming nothing; one after the clear mounts as it was. A crash state
 %% is a cut at a flush, at the clear or at the end of the first boot's
-%% journal, with any of the writes sent since the flush before it lost; the
-%% clear is durable once answered, as the partition process answers it only
-%% after its read-back.
+%% journal, with whole write requests sent since the flush before it lost
+%% (kept/2's subsets), not erx_crash_states's per-sector states; the clear is
+%% durable once answered, as the partition process answers it only after its
+%% flush.
 cuts_in_the_first_boot_end_in_a_whole_volume_test_() ->
-    {timeout, 900, fun() ->
+    {timeout, 100, fun() ->
                            States = crash_states(),
                            %% Fresh again, mounted under the flag, mounted after the clear.
                            ?assertEqual([{false, false}, {false, true}, {true, true}],
-                                        lists:usort(lists:map(fun booted/1, States)))
+                                        lists:usort(lists:map(fun boot_state/1, States)))
                    end}.
 
 %% The crash states of a fresh partition's first boot, each {Cut, Blocks,
@@ -330,7 +329,7 @@ applied(Blocks, Writes) ->
 
 %% A boot of one crash state: it mounts a volume with the layout, and formats
 %% and clears exactly when the state is fresh; {Fresh, Flag}.
-booted({Cut, Blocks, Flag}) ->
+boot_state({Cut, Blocks, Flag}) ->
     Fresh = Flag andalso maps:get(0, Blocks) =:= stamp(),
     Window = window({partition(), Blocks}, #{flag => Flag, failing => false}),
     Mounted = erx_storage_data:mount(Window, read_write, none),
@@ -364,8 +363,7 @@ unformatted(Reason, Medium, Options) ->
 
 %% The medium a fresh partition's first mount and its unmount leave.
 unmounted() ->
-    Stamp = binary:copy(?ERX_MEDIUM_PARTITION_STAMP_BYTES, ?BLOCK div ?ERX_MEDIUM_PARTITION_STAMP_SIZE),
-    Window = window({partition(), #{0 => Stamp, 1 => Stamp}}, #{flag => true, failing => false}),
+    Window = window({partition(), stamped()}, #{flag => true, failing => false}),
     {ok, Volume} = erx_storage_data:mount(Window, read_write, none),
     ok = erx_f2fs_volume:unmount(Volume),
     medium(Window).
@@ -434,7 +432,7 @@ partition() -> ?ERX_MEDIUM_DATA_SECTORS_MIN * ?SECTOR div ?BLOCK.
 %% and every warning logged/2 hands it.
 window(Medium, #{flag := Flag, failing := Failing} = Options) ->
     Role = maps:get(role, Options, data),
-Rule = maps:get(fresh, Options, stamp),
+    Rule = maps:get(fresh, Options, stamp),
     Mode = case Failing of
                reread -> {reread, #{}};
                _ -> Failing

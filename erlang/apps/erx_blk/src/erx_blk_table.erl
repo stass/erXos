@@ -260,14 +260,22 @@ boot(Arguments) when is_list(Arguments) ->
     case [Words || ["boot" | Words] <- Arguments] of
         [] -> {ok, none};
         [["unknown", "none"]] -> {ok, none};
-        [["normal", "a"]] -> {ok, {normal, a}};
-        [["normal", "b"]] -> {ok, {normal, b}};
-        [["trial", "a"]] -> {ok, {trial, a}};
-        [["trial", "b"]] -> {ok, {trial, b}};
+        [[Value, Slot]] -> pair(boot_value(Value), boot_slot(Slot));
         _ -> {error, bad_boot}
     end;
 boot(_Arguments) ->
     {error, bad_boot}.
+
+pair(Value, Slot) when Value =/= none, Slot =/= none -> {ok, {Value, Slot}};
+pair(_Value, _Slot) -> {error, bad_boot}.
+
+boot_value("normal") -> normal;
+boot_value("trial") -> trial;
+boot_value(_Value) -> none.
+
+boot_slot("a") -> a;
+boot_slot("b") -> b;
+boot_slot(_Slot) -> none.
 
 %% The system window of a boot that booted Slot, on that slot's system partition.
 system_window(Slot) ->
