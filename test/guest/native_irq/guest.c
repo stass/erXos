@@ -36,6 +36,7 @@
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/backend/runtime_entry.h"
 #include "otp/erts/emulator/nifs/erxos/erx_device.h"
+#include "test/fixtures/erx_boot_info_stub.h"
 #include "test/guest/native_irq/holder.h"
 
 /* QEMU virt's PL011: its registers, and its receive line, SPI 1. */
@@ -543,10 +544,12 @@ check_object_space(void)
 
 	if (erx_space_cap_limit_max() != ERX_FIASCO_CAP_LIMIT_MAX)
 		fail("erx: irq: the largest cap_limit answered is not the object space's FAILED\n");
-	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, 0, 0, erx_space_cap_limit_max() + 1, &space) != ERX_EINVAL)
+	/* A live fault gate, so admission passes and the body's window check answers. */
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK)
+		fail("erx: irq: the space's fault gate was not made FAILED\n");
+	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max() + 1, &space) != ERX_EINVAL)
 		fail("erx: irq: a window past the object space was admitted FAILED\n");
-	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK ||
-	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space) != ERX_OK)
+	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space) != ERX_OK)
 		fail("erx: irq: the largest window that fits was refused FAILED\n");
 	(void)erx_space_stop(space, 0);
 	(void)erx_fiasco_task_join(space, &ignored);

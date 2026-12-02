@@ -4,9 +4,9 @@
  */
 
 /*
- * The boot page a host harness gives the NIF it links (erx_device.c, erx_pipe_nif.c),
- * which read only its budget, the domain's own. It defines the function, so one source
- * file of each harness program includes it.
+ * The boot page a host harness or a native test root gives the NIF it links
+ * (erx_device.c, erx_pipe_nif.c), which read only its budget, the domain's own. It
+ * defines the function, so one source file of each such program includes it.
  */
 
 #ifndef ERX_TEST_BOOT_INFO_STUB_H

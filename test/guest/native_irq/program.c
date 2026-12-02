@@ -88,17 +88,19 @@ run_check(void)
 }
 
 /*
- * A group the holder does not home is ERX_ETYPE, both as a bind's target and as the
- * group the root's own object is bound to, which the holder neither moves nor unbinds.
+ * The root's group, held with ATTACH alone, is no bind's target, and the root's own
+ * object, held with TRIGGER alone, is neither moved nor unbound: admission refuses each
+ * with ERX_ERIGHTS, since a bind takes the group's SIGNAL and the object's BIND, before
+ * the body's group check.
  */
 static int64_t
 foreign_groups_refused(void)
 {
-	if (erx_irq_bind(handles[HOLDER_LINE], handles[HOLDER_ROOT_GROUP], HOLDER_LABEL) != ERX_ETYPE)
+	if (erx_irq_bind(handles[HOLDER_LINE], handles[HOLDER_ROOT_GROUP], HOLDER_LABEL) != ERX_ERIGHTS)
 		return (30);
-	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_SELF, HOLDER_LABEL) != ERX_ETYPE)
+	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_SELF, HOLDER_LABEL) != ERX_ERIGHTS)
 		return (31);
-	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_NULL, 0) != ERX_ETYPE)
+	if (erx_irq_bind(handles[HOLDER_ROOT_SOFT], ERX_CAP_NULL, 0) != ERX_ERIGHTS)
 		return (32);
 	return (0);
 }
