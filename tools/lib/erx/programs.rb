@@ -41,6 +41,9 @@ module Erx
   # * spin runs until port_close/1, which stops its space and reports nothing, since the
   #   port is gone (erx_program_core.c, ERX_PROGRAM_CLOSE): the close answers true, the
   #   port goes down, and no message of it follows;
+  # * spin_band runs several spin programs, each spinning its one thread, in
+  #   the app band, while root_1's echo, in the interactive band, waits no more than one
+  #   quantum (band_expression);
   # * many runs MANY_RUNS rounds, one after another, each an exit42 that reports 42 and a
   #   spin that port_close/1 ends, each port down before the next program starts. Every
   #   program holds two of the gate worker's 64 registrations (ERX_GATE_SINKS) while it
@@ -500,6 +503,7 @@ ERLANG
             end
           end)().
        ERLANG
+       Case.new(name: 'spin_band', seconds: 60, answer: '{spin_band,true,true,true,[down],[]}', expression: line(band_expression)),
        # Run(Image, Pid, End) starts a program, lets End see its port, and waits for the
        # port's end: ok, or what went wrong instead.
        Case.new(name: 'many', seconds: 300, answer: "{many,#{MANY_RUNS}}", expression: line(<<~ERLANG))
@@ -529,6 +533,67 @@ ERLANG
           end)().
        ERLANG
       ].freeze
+    end
+
+    # The spin_band case (docs/design-fiasco.md, "Verification", sub-space band): root_1 runs
+    # in the interactive band, at the base level, and its programs in the app band below
+    # it, so BAND_SPINNERS spin programs, each spinning its one thread, delay root_1's echo
+    # by no more than one quantum. A program's thread takes the first seat of the session's
+    # CPU set, the CPU of scheduler 1, which runs the echo: a message to a process and its
+    # answer back, both bound to scheduler 1, so its thread never waits in the kernel, where
+    # a wake would give it its CPU back at once, and once its quantum ends it waits behind
+    # every ready thread of its level on that CPU. The delay is the time from one answer to
+    # the next, so a stall between two echoes counts too. Over each of BAND_WINDOWS windows
+    # of BAND_WINDOW_MS the longest is kept, and the shortest of those, which the shell
+    # prints, must be at most BAND_ECHO_US, so a moment of another domain's work does not
+    # fail the case. Were the programs in root_1's own band, they would take a quantum each
+    # in turn before the echo's thread ran again.
+    BAND_SPINNERS = 4
+    BAND_WINDOWS = 3
+    BAND_WINDOW_MS = 100
+    # One quantum: the session's slice of 1000 us (config/manifest/development.txt) is one
+    # to two of Fiasco's 1 ms ticks, as the native_task suite's quantum case finds for the
+    # root's slice of the same length (test/guest/native_task/guest.c).
+    BAND_ECHO_US = 2000
+
+    def band_expression
+      starts = (1..BAND_SPINNERS).map { |each| "erx_program:start(#{spec('spin', 46 + each)})" }.join(', ')
+      <<~ERLANG
+        (fun() ->
+           case [P || P <- [#{starts}], is_port(P)] of
+             Ports when length(Ports) =:= #{BAND_SPINNERS} ->
+               timer:sleep(500),
+               Shell = self(),
+               Echo = spawn(fun() ->
+                              process_flag(scheduler, 1), erlang:yield(),
+                              (fun Loop() -> receive {From, ping} -> From ! pong, Loop() end end)()
+                            end),
+               spawn(fun() ->
+                       process_flag(scheduler, 1), erlang:yield(),
+                       Window = fun Win(End, Last, Most) ->
+                                    Echo ! {self(), ping},
+                                    receive pong -> ok end,
+                                    Now = erlang:monotonic_time(microsecond),
+                                    Longest = max(Most, Now - Last),
+                                    case Now >= End of true -> Longest; false -> Win(End, Now, Longest) end
+                                  end,
+                       Shell ! {echo, lists:min([begin
+                                                   Start = erlang:monotonic_time(microsecond),
+                                                   Window(Start + #{BAND_WINDOW_MS * 1000}, Start, 0)
+                                                 end || _ <- lists:seq(1, #{BAND_WINDOWS})])}
+                     end),
+               Best = receive {echo, Us} -> Us after #{WAIT_MS} -> timeout end,
+               exit(Echo, kill),
+               io:format("spin_band echo ~p us~n", [Best]),
+               Refs = [{P, erlang:monitor(port, P)} || P <- Ports],
+               Closed = lists:all(fun(P) -> port_close(P) end, Ports),
+               Down = [receive {'DOWN', R, port, P, _} -> down after #{WAIT_MS} -> open end || {P, R} <- Refs],
+               {spin_band, is_integer(Best), is_integer(Best) andalso Best =< #{BAND_ECHO_US}, Closed,
+                lists:usort(Down), [M || P <- Ports, M <- [receive {P, M} -> M after 0 -> none end], M =/= none]};
+             Started -> {spin_band, Started}
+           end
+         end)().
+      ERLANG
     end
 
     # The production checkpoints of a test image's boot to the system's command shell,
