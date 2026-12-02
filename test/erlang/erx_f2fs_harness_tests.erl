@@ -162,6 +162,21 @@ unlinked_room_workload() ->
 a_cut_format_test_() ->
     {timeout, 600, fun() -> report(format, erx_f2fs_harness:format(slice(), stale_block_workload())) end}.
 
+%% The oracle guest's cuts: the run checks every state as run/2 does, and
+%% keeps one state of each of three phases spread over the run, the first
+%% and the last among them, each named by its request, its phase and its
+%% place among the phase's states, and each a medium erXos mounts.
+cuts_are_states_the_run_checked_test_() ->
+    {timeout, 600,
+     fun() ->
+             {Report, Cuts} = erx_f2fs_harness:cuts(slice(), stale_block_workload(), 3),
+             report(cuts, Report),
+             #{phases := Phases} = Report,
+             Names = [Name || {Name, _Medium} <- Cuts],
+             ?assertMatch([{_, 1, _}, {_, Middle, _}, {_, Phases, _}] when Middle > 1 andalso Middle < Phases, Names),
+             [?assertMatch(#{checkpoint := _}, erx_f2fs_volume_tests:mount_of(Medium)) || {_Name, Medium} <- Cuts]
+     end}.
+
 report(Name, #{phases := Phases, enumerated := Enumerated, sampled := Sampled}) ->
     io:format(user, "harness ~s: ~b phases, ~b states enumerated, ~b sampled~n",
               [Name, Phases, Enumerated, Sampled]).

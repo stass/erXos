@@ -53,7 +53,7 @@ each state of the first mounting as the earlier volume or not at all, of
 the second not at all, and of the third not at all or as the empty volume.
 """.
 
--export([run/2, format/2, states/2]).
+-export([run/2, cuts/3, format/2, states/2]).
 -export_type([options/0, report/0]).
 
 -define(BLOCK, 4096).
@@ -89,14 +89,59 @@ Workload run through the harness under Options: the report, or an error
 naming the first state that breaks the crash rule.
 """.
 -spec run(options(), [erx_f2fs_model:op()]) -> report().
-run(#{geometry := Geometry} = Options, Workload) ->
+run(Options, Workload) ->
+    {Report, []} = cuts(Options, Workload, 0),
+    Report.
+
+-doc """
+Workload run through the harness under Options as run/2 runs it, every
+state checked, and Count of those states for the oracle guest to check in
+Linux (docs/design-f2fs.md, "The power-cut harness"): one from each of
+Count phases spread evenly over the run's, the first and the last among
+them, its first sampled state or, in a phase without one, the middle of
+its enumerated ones. Each is named {Request, Phase, State}: its request's
+index, its phase's number and its place among the phase's states, the
+enumerated first, which with the workload and Options reproduce it. Each
+is a state the crash rule passed, so erXos mounted it, and a mount refuses
+a roll-forward chain: the tree its read-only mount lists is its
+checkpoint's.
+""".
+-spec cuts(options(), [erx_f2fs_model:op()], non_neg_integer()) ->
+          {report(), [{{non_neg_integer(), pos_integer(), pos_integer()}, term()}]}.
+cuts(#{geometry := Geometry} = Options, Workload, Count) ->
     {Requests, Origin, Journal} = recorded(Geometry, Workload),
     Phases = phases(Origin, Journal),
+    Kept = spread(Count, length(Phases)),
     process_flag(trap_exit, true),
-    lists:foldl(fun({Number, Phase}, Report) ->
-                        phase_checked(Number, Phase, under_way(Phase, Requests), Options, Report)
-                end, #{phases => length(Phases), enumerated => 0, sampled => 0},
-                lists:enumerate(Phases)).
+    {Report, Cuts} =
+        lists:foldl(fun({Number, Phase}, {Report, Cuts}) ->
+                            #{index := Index} = Request = under_way(Phase, Requests),
+                            {Report1, Masks} = phase_checked(Number, Phase, Request, Options, Report),
+                            case lists:member(Number, Kept) of
+                                true ->
+                                    {State, Mask} = kept(Masks),
+                                    {Report1, [{{Index, Number, State}, state(Phase, Mask)} | Cuts]};
+                                false ->
+                                    {Report1, Cuts}
+                            end
+                    end, {#{phases => length(Phases), enumerated => 0, sampled => 0}, []},
+                    lists:enumerate(Phases)),
+    {Report, lists:reverse(Cuts)}.
+
+%% Count phase numbers of Total spread evenly, the first and the last among
+%% them, or every phase when Count reaches Total.
+spread(Count, Total) when Count >= Total -> lists:seq(1, Total);
+spread(0, _Total) -> [];
+spread(1, _Total) -> [1];
+spread(Count, Total) -> lists:usort([1 + I * (Total - 1) div (Count - 1) || I <- lists:seq(0, Count - 1)]).
+
+%% The state a phase keeps and its place among the phase's states: its first
+%% sampled one, every sector drawn on its own, or its middle enumerated one.
+kept({Enumerated, []}) ->
+    Middle = (length(Enumerated) + 1) div 2,
+    {Middle, lists:nth(Middle, Enumerated)};
+kept({Enumerated, [Sampled | _]}) ->
+    {length(Enumerated) + 1, Sampled}.
 
 %% The workload's requests on a fresh volume, each with the model before
 %% it, the versions committed before and after it and the journal index its
@@ -217,7 +262,7 @@ phase_checked(Number, #{prefix := Prefix, writes := Writes} = Phase, Request, Op
     [state_checked(Request, Number, Mask, Opened, state(Phase, Mask), Options)
      || Mask <- Enumerated ++ Sampled],
     #{enumerated := E, sampled := S} = Report,
-    Report#{enumerated := E + length(Enumerated), sampled := S + length(Sampled)}.
+    {Report#{enumerated := E + length(Enumerated), sampled := S + length(Sampled)}, {Enumerated, Sampled}}.
 
 %% Medium's checkpoint version, or the failure the mount refused it with;
 %% a crash of the mount is no refusal and propagates.
