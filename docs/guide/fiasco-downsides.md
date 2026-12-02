@@ -33,14 +33,19 @@ as the release runs on Fiasco.
 
 ### FD2: A thread number can name a thread of a later space
 
-A thread is an index of its task's table, with no generation, so an index
-that outlives its space can name a thread of a space that reuses it. That
-shows in a thread handle, in the thread ids the inspector lists, in the
-trace ring's `thread`, `space` and `target` and in an exit or fault record's
-`space`, and a fault record's thread is `unknown`. A receiver tells which
+A thread is an index of its task's table, and the index carries no
+generation. A program's own thread handles (`ERX_FIASCO_THREAD_HANDLE_BASE`
+plus the index), the thread ids the inspector lists, the trace ring's
+`thread`, `space` and `target`, and an exit or fault record's `space` all
+hold such an index. An id or a record's `space` that outlives its space can
+name a thread of a later space that reuses the index, and a fault record's
+thread is `unknown`. A creator's handle to the first thread of a space it
+created is an ordinary handle-table entry, and it answers `ERX_ESTALE` from
+the end of its space on. So a thread handle, a listed id or a record's
+`space` is good only while what it names lives, and a receiver tells which
 space a record is for by its label.
 
-<!-- row 6a774473507b -->
+<!-- row 23c5e8c7092f -->
 
 ### FD3: Servers of other domains are reached through connections only
 
