@@ -42,6 +42,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   copies (one source for every fact); share the mint step with `erx_fs_mint` (one exported function); pass the
   table's id rather than its name to the grants; bump the root's qid version when a file is added; and test a
   flush of a begun ctl write and a mint request granted and dropped.
+* [Medium] apps, the kiosk suite's svc cell (`tools/lib/erx/kiosk.rb`, `svc_points`): root types its commands
+  once both fixture apps log their lines, but an app logs `serving` when its own `erx_svc` takes the status,
+  before the domain service installs root's grant of the tree (design-app-trees.md, "Granting", within 10 s),
+  so on a loaded host the first `cat /svc/svcecho/status` can answer no such file and the cell fail with the
+  system sound; wait for `/svc/svcecho` in root's namespace, with a deadline, before the commands. The cell
+  also shares `Run#runtime`'s shape and `runtime_boot`'s packing lines; fold them into one cell runner over a
+  boot. The refusal of a provide from a session whose plan does not serve is tested on the host only
+  (`session_app_tree_test`): svcnone's session runs no `erx_svc`, so its report offers nothing to refuse.
+* [Low] apps, the domain service's `superseded` note (`erx_domain_mints.erl`, `provider_replaced`): a newer
+  provider of a tree replacing an older one is logged under a class no design document names, and the code
+  calls it impossible; name it in design-app-trees.md, "Providing", with the bound that can produce it (a
+  held start run while a domain of the principal is still ending), or show it cannot occur and drop it.
 * [Low] apps, `service` ([design-apps.md](design-apps.md#interfaces)): rc.subr's `enabled`, `rcvar`, `describe`, `delete` and `poll`, and the `fast`, `force` and `quiet` forms of every verb, are refused with the usage line, so a script testing `service NAME enabled` reads every row as disabled; offer them from `/etc/start.conf` as FreeBSD does (`libexec/rc/rc.subr:1094-1126`, 1176, 1188-1191).
 * [High] apps, [design-packaging.md](design-packaging.md): the design is reviewed and Track A's part 2,
   packages added to an image, is built; part 3, installing at run time, is not

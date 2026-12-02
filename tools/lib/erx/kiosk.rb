@@ -267,7 +267,9 @@ module Erx
     # Each of SVC_APPS logged its line within RUNTIME_SECONDS of the shell, serving exactly
     # when its declaration says `serves svc`.
     def check_svc_lines(serial:)
-      log = DisplayDomain.await_log(serial, wait_seconds: RUNTIME_SECONDS) { |text| text.scan(SVC_LINE).size >= SVC_APPS.size }
+      log = DisplayDomain.await_log(serial, wait_seconds: RUNTIME_SECONDS) do |text|
+        text.scan(SVC_LINE).map(&:first).uniq.size >= SVC_APPS.size
+      end
       lines = log.scan(SVC_LINE).to_h
       SVC_APPS.each do |app|
         said = lines[app.name]
@@ -278,20 +280,26 @@ module Erx
     end
 
     # The answer to SVC_COMMANDS in the serial log at serial, the text after the command's
-    # last echo: the status before and after the command (SVC_SHOWN), a listing of /svc
-    # that names svcecho and not svcnone, and the app's record of the command. The listing
-    # is looked for without the app's own line (SVC_COMMANDED), which names it too.
+    # last echo: the status before and after the command (SVC_SHOWN), then the listing of
+    # /svc up to SVC_ENDS, whose names include svcecho and not svcnone, and the app's record
+    # of the command (SVC_COMMANDED), which it logs after it answers, so it may reach the
+    # serial after SVC_ENDS and is awaited for APP_STATUS_SECONDS.
     def check_svc_answer(serial:)
       log = File.binread(serial).b
       typed = SVC_COMMANDS.chomp("\r")
-      echoed = log.rindex(typed) or raise Error, "root's shell did not echo the svc commands; see #{serial}"
+      echoed = log.rindex(typed)
+      raise Error, "root's shell did not echo the svc commands; see #{serial}" unless echoed
+
       answer = log[(echoed + typed.bytesize)..]
-      listing = answer.gsub(SVC_COMMANDED, '')
-      raise Error, "/svc/svcecho/status does not show the status and the command the app recorded; see #{serial}" unless
-        answer.match?(SVC_SHOWN)
-      raise Error, "ls /svc does not list svcecho; see #{serial}" unless listing.include?('svcecho')
-      raise Error, "ls /svc lists svcnone, whose package does not declare serves svc; see #{serial}" if listing.include?('svcnone')
-      raise Error, "svcecho did not record the command hello; see #{serial}" unless log.match?(SVC_COMMANDED)
+      shown = answer.match(SVC_SHOWN)
+      raise Error, "/svc/svcecho/status does not show the status and the command the app recorded; see #{serial}" unless shown
+
+      listing = answer[shown.end(0)...answer.index(SVC_ENDS, shown.end(0)).to_i]
+      names = listing.gsub(SVC_COMMANDED, '').split
+      raise Error, "ls /svc does not list svcecho; see #{serial}" unless names.include?('svcecho')
+      raise Error, "ls /svc lists svcnone, whose package does not declare serves svc; see #{serial}" if names.include?('svcnone')
+      recorded = DisplayDomain.await_log(serial, wait_seconds: APP_STATUS_SECONDS) { |text| text[echoed..].match?(SVC_COMMANDED) }
+      raise Error, "svcecho did not record the command hello; see #{serial}" unless recorded[echoed..].match?(SVC_COMMANDED)
     end
 
     # The runtime cell's check, on the first whole erx_flavor lines in the serial log at
