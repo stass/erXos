@@ -26,7 +26,13 @@ table's answers.
   it. A file that does not exist is `absent`: a machine with no settings.
 * A write writes the new text to a temporary file beside rc.conf, syncs
   it to storage and renames it over rc.conf, so a reader finds the old
-  text or the new one, never part of either.
+  text or the new one, never part of either. A rename becomes durable
+  only at the data partition's next F2FS checkpoint, so the write then
+  syncs the file again through the descriptor it wrote and answers only
+  once that sync has answered: F2FS waits for a checkpoint for a sync of
+  a file renamed since the last one (docs/design-apps.md, "Who writes
+  it"; docs/design-f2fs.md, "What is durable when"), so a power cut after
+  a write has answered never undoes it.
 
 **One table at a time.** The process outlives the table: it is the
 table's elder sibling in erx_starter_sup's rest_for_one tree, so a crash
@@ -124,22 +130,20 @@ read_file(File, Left, Read) ->
         {error, _} = Error -> Error
     end.
 
+%% Text as the whole of rc.conf: written and synced under the temporary
+%% name, so the rename never puts a file whose bytes are not on storage in
+%% place, then synced again under its new name, so the rename is durable
+%% before the write answers.
 write_file(Directory, Text) ->
     Temporary = filename:join(Directory, <<"rc.conf.new">>),
     maybe
         ok ?= make_directory(Directory),
-        ok ?= write_synced(Temporary, Text),
-        file:rename(Temporary, path(Directory))
-    end.
-
-%% Writes Text as the whole of the file at Path and syncs it, so the rename
-%% that follows never puts a file whose bytes are not on storage in place.
-write_synced(Path, Text) ->
-    maybe
-        {ok, File} ?= file:open(Path, [write, binary]),
+        {ok, File} ?= file:open(Temporary, [write, binary]),
         try
             maybe
                 ok ?= file:write(File, Text),
+                ok ?= file:sync(File),
+                ok ?= file:rename(Temporary, path(Directory)),
                 file:sync(File)
             end
         after
