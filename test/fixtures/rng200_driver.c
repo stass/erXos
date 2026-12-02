@@ -26,7 +26,7 @@
 #include "liberx/backend/core/entropy_line.h"
 
 static const char *const actions[] = { "poll", "take", "done", "timed_out" };
-static const char *const boards[] = { "none", "read", "timed_out", "unreadable" };
+static const char *const boards[] = { "none", "read", "timed_out", "unreadable", "repeated" };
 
 static int
 board_of(const char *name)
@@ -56,6 +56,8 @@ main(void)
 			const erx_rng200_action_t action = erx_rng200_next(&read, (uint32_t)a, b, &take);
 
 			printf("next %s %" PRIu32 "\n", actions[action], take);
+		} else if (strcmp(request, "check\n") == 0) {
+			printf("check %s\n", erx_rng200_repeated(&read) ? "yes" : "no");
 		} else if (sscanf(request, "take %llu", &a) == 1) {
 			erx_rng200_take(&read, (uint32_t)a);
 			printf("take %" PRIu32 "\n", read.words);

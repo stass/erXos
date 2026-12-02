@@ -6,6 +6,7 @@
 #ifndef ERX_CORE_RNG200_H
 #define ERX_CORE_RNG200_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /*
@@ -69,6 +70,12 @@ erx_rng200_action_t	erx_rng200_next(const erx_rng200_read_t *read, uint32_t coun
 			    uint32_t *take);
 /* Adds one word the FIFO gave. A word past ERX_RNG200_WORDS is dropped. */
 void			erx_rng200_take(erx_rng200_read_t *read, uint32_t word);
+/*
+ * The stuck-output check: whether a word of the read equals the one before it, as a
+ * generator stuck on one output gives, so that the read seeds nothing. A working
+ * generator's eight words repeat so with odds of 7 in 2^32.
+ */
+bool			erx_rng200_repeated(const erx_rng200_read_t *read);
 
 #ifdef __cplusplus
 }

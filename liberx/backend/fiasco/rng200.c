@@ -54,7 +54,9 @@ erx_fiasco_rng200_read(const erx_dt_t *tree, const char *path, erx_dt_window_t w
 			erx_rng200_take(read, word);
 	}
 	erx_explicit_bzero(&word, sizeof(word));
-	return (action == ERX_RNG200_DONE ? ERX_BOARD_READ : ERX_BOARD_TIMED_OUT);
+	if (action != ERX_RNG200_DONE)
+		return (ERX_BOARD_TIMED_OUT);
+	return (erx_rng200_repeated(read) ? ERX_BOARD_REPEATED : ERX_BOARD_READ);
 }
 
 /*

@@ -30,6 +30,9 @@ class Rng200Test < Minitest::Test
        "\tif (count == 0)\n\t\treturn (now_ns >= read->deadline_ns ? ERX_RNG200_TIMED_OUT : ERX_RNG200_POLL);\n"],
     'a take of the whole count' => ['*take = count < missing ? count : missing;', '*take = count;'],
     'the bound one tick late' => ['if (now_ns >= read->deadline_ns)', 'if (now_ns > read->deadline_ns)'],
+    'the stuck-output check off' => ["\t\t\treturn (true);\n", "\t\t\treturn (false);\n"],
+    'the last pair not compared' => ['at < read->words;', 'at + 1 < read->words;'],
+    'the first pair not compared' => ['for (uint32_t at = 1;', 'for (uint32_t at = 2;'],
     'no saturation at the clock\'s end' =>
       ["\tif (__builtin_add_overflow(now_ns, ERX_RNG200_WAIT_NS, &read.deadline_ns))\n\t\tread.deadline_ns = UINT64_MAX;\n",
        "\tread.deadline_ns = now_ns + ERX_RNG200_WAIT_NS;\n"]
@@ -77,8 +80,21 @@ class Rng200Test < Minitest::Test
       # Words that arrive after the bound are not taken.
       'late' => [['start 0', "start #{WAIT}"], ["next 8 #{WAIT}", 'next timed_out 0']],
       # A start near the clock's end saturates its deadline rather than wrapping.
-      'end of clock' => [["start #{2**64 - 10}", "start #{2**64 - 1}"], ["next 0 #{2**64 - 2}", 'next poll 0']]
+      'end of clock' => [["start #{2**64 - 10}", "start #{2**64 - 1}"], ["next 0 #{2**64 - 2}", 'next poll 0']],
+      # The stuck-output check: a word equal to the one before it, anywhere in the read,
+      # marks the read repeated; equal words apart do not.
+      'distinct words' => repeat_check([1, 2, 3, 4, 5, 6, 7, 8], 'no'),
+      'a stuck generator' => repeat_check([5] * 8, 'yes'),
+      'the first pair repeated' => repeat_check([4, 4, 1, 2, 3, 5, 6, 7], 'yes'),
+      'the last pair repeated' => repeat_check([1, 2, 3, 4, 5, 6, 7, 7], 'yes'),
+      'equal words apart' => repeat_check([1, 2, 1, 2, 1, 2, 1, 2], 'no')
     }
+  end
+
+  # A read of words from a start at 0, then the stuck-output check's answer.
+  def repeat_check(words, answer)
+    [['start 0', "start #{WAIT}"], *words.each_with_index.map { |word, at| ["take #{word}", "take #{at + 1}"] },
+     ['check', "check #{answer}"]]
   end
 
   def test_reads
@@ -94,6 +110,9 @@ class Rng200Test < Minitest::Test
       'line 0 0 timed_out' =>
         'line erx: entropy: quality: low, from the counter alone, since the RNG200 gave too few words within 100 ms',
       'line 0 0 unreadable' => 'line erx: entropy: quality: low, from the counter alone, since the RNG200 could not be read',
+      'line 0 0 repeated' => 'line erx: entropy: quality: low, from the counter alone, since the RNG200\'s words repeated',
+      # A repeated read counts nothing, so the line names /chosen's short seed alone.
+      'line 0 8 repeated' => 'line erx: entropy: from /chosen/kaslr-seed (8 bytes) and the counter',
       'line 32 8 none' => 'line erx: entropy: from /chosen/rng-seed (32 bytes), /chosen/kaslr-seed (8 bytes) and the counter',
       'line 1024 0 none' => 'line erx: entropy: from /chosen/rng-seed (1024 bytes) and the counter',
       'line 0 8 none' => 'line erx: entropy: from /chosen/kaslr-seed (8 bytes) and the counter',

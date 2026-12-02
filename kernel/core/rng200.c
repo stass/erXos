@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "erx/core/rng200.h"
@@ -38,4 +39,13 @@ erx_rng200_take(erx_rng200_read_t *read, uint32_t word)
 {
 	if (read->words < ERX_RNG200_WORDS)
 		read->data[read->words++] = word;
+}
+
+bool
+erx_rng200_repeated(const erx_rng200_read_t *read)
+{
+	for (uint32_t at = 1; at < read->words; at++)
+		if (read->data[at] == read->data[at - 1])
+			return (true);
+	return (false);
 }

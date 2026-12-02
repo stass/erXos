@@ -1034,7 +1034,8 @@ random generator, which the platform layer reads, 32 bytes, when the
 firmware's `rng-seed` and `kaslr-seed` in `/chosen` hold fewer than 32
 bytes together, the least a release runs on, and for which the kernel
 waits at most 100 ms; the bytes seed the kernel's
-generator at boot
+generator at boot, unless a word of the read equals the one before it,
+as a stuck generator's do, when the read counts nothing
 ([design-kernel.md](design-kernel.md#interrupts-time-and-entropy),
 [research](research-boards-storage.md#raspberry-pi-5-bcm2712-and-rp1)).
 On the Raspberry Pi 4 under Fiasco, the root reads it on the same

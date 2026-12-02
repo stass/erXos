@@ -46,7 +46,9 @@ typedef enum erx_board_seed {
 	 * (erx_dt_registers), it is stopped with CTRL bits the root cannot write back, or
 	 * its bytes could not be mixed.
 	 */
-	ERX_BOARD_UNREADABLE
+	ERX_BOARD_UNREADABLE,
+	/* Its words came in, but one equals the word before it (erx_rng200_repeated): none went in. */
+	ERX_BOARD_REPEATED
 } erx_board_seed_t;
 
 /* The longest line, its newline included. */

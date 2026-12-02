@@ -56,6 +56,8 @@ class FiascoEntropyTest < Minitest::Test
       [['rule development', 'init 0 8 unreadable'], [KASLR, 'goes on']],
     'a test root' => [['rule development', 'init null'], [COUNTER, 'goes on']],
     'a rule nobody set' => [['rule none', 'init 0 8 none'], [KASLR, REFUSED, 'end off']],
+    'a release whose board repeated its words' =>
+      [['rule release', 'init 0 0 repeated'], ["#{COUNTER}, since the RNG200's words repeated", REFUSED, 'end off']],
     'a release\'s trial boot on the counter alone' => [['rule trial', 'init 0 0 none'], [COUNTER, REFUSED, 'end reset']],
     'a release\'s trial boot with a seed' =>
       [['rule trial', 'init 0 0 read'], ['console erx: entropy: from the RNG200 (32 bytes) and the counter', 'goes on']],

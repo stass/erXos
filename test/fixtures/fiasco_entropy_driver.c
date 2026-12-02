@@ -14,7 +14,7 @@
  *                    committed boot, its trial boot or a boot of unknown value, or none,
  *                    a rule nobody set: development, release, trial, unknown or none
  *   init R K BOARD   seeds the generator from /chosen seeds of R and K bytes and what the
- *                    board gave: none, read, timed_out or unreadable
+ *                    board gave: none, read, timed_out, unreadable or repeated
  *   init null        seeds it as a test root does, from no seeds at all
  *
  * A console line answers as "console TEXT", the machine's end as "end off" or "end reset",
@@ -32,7 +32,7 @@
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/service.h"
 
-static const char *const boards[] = { "none", "read", "timed_out", "unreadable" };
+static const char *const boards[] = { "none", "read", "timed_out", "unreadable", "repeated" };
 static erx_fiasco_seeds_t driver_seeds;
 
 uint64_t

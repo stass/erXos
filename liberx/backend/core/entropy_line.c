@@ -111,6 +111,8 @@ line_counter(char *line, erx_board_seed_t board)
 		return (line_append(line, 0, LINE_COUNTER ", since " LINE_BOARD " gave too few words within 100 ms\n"));
 	case ERX_BOARD_UNREADABLE:
 		return (line_append(line, 0, LINE_COUNTER ", since " LINE_BOARD " could not be read\n"));
+	case ERX_BOARD_REPEATED:
+		return (line_append(line, 0, LINE_COUNTER ", since " LINE_BOARD "'s words repeated\n"));
 	case ERX_BOARD_NONE:
 	case ERX_BOARD_READ:	/* its words went in, so the line names them instead */
 		break;
