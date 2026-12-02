@@ -754,8 +754,12 @@ root at boot. A script, `tools/ble_board_check.rb`, drives a Mac's `blew`
 through the scripted steps (scan, connect and discover, write and read the
 serial service) and two sessions of root's shell over `bleuart`, which
 the board passes; pairing is not yet run on the board. The design
-runs the same pairing tests against the board from a Bumble peer whose
-controller is a USB dongle on the development host, on the board's
+runs the pairing tests against the board from a Bumble peer whose
+controller is a USB dongle on the development host and which finds the
+board by its advertised name: the display, reconnection and nodisplay
+rows and `forget`, with the bond's id checked through `bonds` alone, since
+the card cannot run the echo domain whose log is the bond-name row's
+second half, which runs only on QEMU. They run on the board's
 pairing card: a test image whose `bleuart` grant names `bondcheck`
 beside the serial service, while the card the board ships serves the
 open serial service alone

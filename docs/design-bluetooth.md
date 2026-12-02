@@ -4538,10 +4538,17 @@ service gets root's shell through `bleuart` ([The console](#the-console),
 [Decisions](#decisions), 7); on the pairing card, the test image that
 serves `bondcheck` ([On QEMU against Bumble](#on-qemu-against-bumble),
 "The bond check"), the Bumble peer on
-the dongle runs that table's three pairing rows and its rows for the
-bond's name and for `forget` against the board, with `btpair` typed at
-the board's console, and a phone then pairs by typing the passkey that
-`btpair display` prints, the machine is rebooted, and the phone reads
+the dongle runs that table's three pairing rows (display, reconnection
+and nodisplay; its refusal rows are the QEMU suite's and the plain
+check's) and its row for `forget` against the board, with `btpair` typed
+at the board's console, and checks the bond's id through `bonds` alone:
+the card cannot run the echo domain, whose log of the bond's name is the
+bond-name row's second half, so that half runs only on QEMU. The peer
+finds the board by the name it advertises (`--name`, the bare host name
+of [The Bluetooth domain](#the-bluetooth-domain), the lab's way to pick this board among
+others, not a claim that the name identifies erXos, which the QEMU
+row's remark denies for Bumble's local link), and a phone then pairs by
+typing the passkey that `btpair display` prints, the machine is rebooted, and the phone reads
 `bondcheck`'s `bonded` value again with no new pairing. The seeded
 failure of that last step is the development store's directory emptied
 before the reboot: the phone's link then does not encrypt and the read
