@@ -40,9 +40,9 @@ class ChokepointsTest < Minitest::Test
                  evaluate(Rules::ACTIVE, { 'kernel/core/trap.c' => text }).map(&:rule).uniq.sort
   end
 
-  # Every wait of liberx is a function of service_receive.c or irq_receive.c, which close the receive window first. The rule
+  # Every wait in the root's task is a function of service_receive.c or irq_receive.c, which close the receive window first. The rule
   # lists the names that cannot wait for a sender, so a name it does not list is refused, and a call stays free.
-  def test_only_service_receive_waits_for_a_message_from_any_sender
+  def test_only_the_receive_files_wait_for_a_message_from_any_sender
     rules = [rule('fiasco-service-receive')]
     assert_empty evaluate(rules, { 'liberx/backend/fiasco/service_receive.c' => "void f(void) { l4_ipc_reply_and_wait_ext(0, 0, 0, 0, 0); l4_ipc_wait(0, 0, 0); }\n",
                                    'liberx/backend/fiasco/irq_receive.c' => "void f(void) { l4_ipc_wait(0, 0, 0); }\n",

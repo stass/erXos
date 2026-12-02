@@ -403,7 +403,7 @@ module Erx
         ),
         # Fiasco maps a request's map items into the receiver's window before the root's decoder
         # sees the message, and the root's own creates and sigma0 calls leave that window armed, so
-        # a request could replace what the root holds in a slot. Every wait of liberx is the
+        # a request could replace what the root holds in a slot. Every wait in the root's task is the
         # service's, in service_receive.c, which only the root links, or the IRQ dispatcher's, in
         # irq_receive.c, which every task's image links, the root's among them; each closes the
         # window first (receive.h). The rule is an allow-list of the

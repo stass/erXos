@@ -13,10 +13,11 @@
 #include <l4/sys/utcb.h>
 
 /*
- * The backend's waits for a message (docs/design-fiasco.md, "The root service"). The
- * chokepoint fiasco-service-receive allows a wait only in service_receive.c, the root
- * service's, and irq_receive.c, the IRQ dispatcher's, and each closes the receive window
- * with this function before it waits. The service's own kernel calls arm the window and
+ * The backend's waits in the root's task (docs/design-fiasco.md, "The root service"). The
+ * chokepoint fiasco-service-receive allows liberx a wait only in service_receive.c, the root
+ * service's, irq_receive.c, the IRQ dispatcher's, and console_warn.c, which runs in a
+ * domain's own task and receives from no capability. The first two close the receive window
+ * with this function before they wait. The service's own kernel calls arm the window and
  * Fiasco keeps it armed, so an open window would let a request's map item replace what the
  * root holds in a slot.
  */
