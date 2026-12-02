@@ -1511,7 +1511,10 @@ DIR/Makefile           optional: builds bin/ with the SDK's make variables
 
 * `erx-app pack DIR [--key FILE] [--output OUT]` compiles each `lib/APP/src` afresh,
   into a new `lib/APP/ebin` that replaces the old one whole, with the host's stock OTP 29.1.2
-  `erlc`, `+deterministic`, against the SDK's public applications, and,
+  `erlc`, `+deterministic`, against the SDK's public applications, with
+  the application's `include/` and `DIR/lib/` on the include path, so
+  `-include_lib("APP/include/X.hrl")` finds a header of any application of
+  the package ahead of an SDK application of the same name, and,
   when `DIR/Makefile` exists, runs `make` there with the SDK's variables.
   It then parses `app.txt`, checks that each application has its OTP
   application resource file, `lib/APP/ebin/APP.app`, or that the program
@@ -2507,7 +2510,8 @@ storage domain; an app's code; an app directory on the build host.
 * **The build host.** Packing an app runs its compile steps, its parse
   transforms and its makefile, so an image builder packs only sources
   they trust and adds anyone else's app as a package file, which builds
-  nothing. The packer follows no link out of an app directory and writes
+  nothing. The packer's walk of an app directory follows no link out of
+  it, while its compile steps read whatever files the sources name, and it writes
   no host metadata into an image. Diagnostics quote a declaration's bytes
   through the host terminal's escaper.
 * **Text from a package.** A package's name, version and license, and

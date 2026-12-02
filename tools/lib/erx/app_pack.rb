@@ -251,7 +251,12 @@ module Erx
       resource = sources.find { |host| File.basename(host) == "#{application}.app.src" } or
         raise Error, "#{relative}/src has no #{application}.app.src"
       modules = sources.select { |host| host.end_with?('.erl') }.sort
-      include = part_kind(directory, "#{relative}/include") == :directory ? ['-I', File.join(home, 'include')] : []
+      # The application's include/, then the package's lib/, which epp searches before it
+      # asks the code path, so include_lib("APP/include/X.hrl") finds a header of any
+      # application of the package whatever the order they compile in, ahead of an SDK
+      # application of the same name. +deterministic keeps these host paths out of the beams.
+      own = part_kind(directory, "#{relative}/include") == :directory ? [File.join(home, 'include')] : []
+      include = [*own, File.join(directory, 'lib')].flat_map { |path| ['-I', path] }
       work = Dir.mktmpdir('.ebin-', home)
       begin
         # Stock erlc shortens a source path by its working directory as a string prefix

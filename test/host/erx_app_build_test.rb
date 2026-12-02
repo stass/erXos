@@ -80,6 +80,27 @@ class ErxAppBuildTest < Minitest::Test
     end
   end
 
+  # An application includes a header of another application of the same package by
+  # include_lib. erx_widgets sorts after erx_dashboard, so the header is found before the
+  # sibling has any ebin/ by which the code path could find it; without the header the
+  # dashboard's module does not compile and the pack fails.
+  def test_include_lib_finds_a_header_of_another_application_of_the_package
+    Dir.mktmpdir('erx-app-build-') do |work|
+      directory = File.join(work, 'dashboard')
+      FileUtils.cp_r(DASHBOARD, directory)
+      write(directory, 'lib/erx_widgets/include/erx_widgets.hrl', "-define(ERX_WIDGETS_NAME, widgets).\n")
+      write(directory, 'lib/erx_widgets/src/erx_widgets.app.src',
+            "{application, erx_widgets, [{vsn, \"1\"}, {modules, []}, {applications, [kernel, stdlib]}]}.\n")
+      write(directory, 'lib/erx_widgets/src/erx_widgets.erl', "-module(erx_widgets).\n")
+      write(directory, 'lib/erx_dashboard/src/erx_dashboard_widgets.erl',
+            "-module(erx_dashboard_widgets).\n-export([name/0]).\n" \
+            "-include_lib(\"erx_widgets/include/erx_widgets.hrl\").\nname() -> ?ERX_WIDGETS_NAME.\n")
+      pack(directory, output: work)
+      assert File.file?(File.join(directory, 'lib/erx_dashboard/ebin/erx_dashboard_widgets.beam'))
+      assert File.file?(File.join(directory, 'lib/erx_widgets/ebin/erx_widgets.beam'))
+    end
+  end
+
   def test_the_file_check_refuses_a_package_sealed_by_another_key
     Dir.mktmpdir('erx-app-build-') do |work|
       directory = File.join(work, 'dashboard')
@@ -98,5 +119,11 @@ class ErxAppBuildTest < Minitest::Test
   def pack(directory, output:)
     Erx::AppPack.pack(directory: directory, sdk: self.class.sdk, signer: self.class.signer, output_directory: output,
                       runner: self.class.runner, root: ROOT)
+  end
+
+  def write(directory, relative, text)
+    path = File.join(directory, relative)
+    FileUtils.mkdir_p(File.dirname(path))
+    File.write(path, text)
   end
 end
