@@ -9,7 +9,7 @@
 > `web`; the code store; loading into the system domain over the host
 > link socket, over SSH and as the shell's `load -s`; booting a domain
 > from its release slice; the log service to the console; the report
-> filter; the crash record on the console. Designed: tracing other domains and the frames between
+> filter; the crash record on the console, and `tools/erx debug` over it. Designed: tracing other domains and the frames between
 > them; the host link's inspect, trace, source and console commands;
 > loading code into other domains, with overlays and `load -r`; the
 > system domain refusing code outside installed storage; the host
@@ -23,7 +23,7 @@
 > the host's tree mounted in the machine; the kernel's stop with every
 > CPU's state and its last trace records in the crash record, the
 > kernel's per-CPU trace rings read live, the hold, and `tools/erx debug` over
-> records, memory images, held boards, stubs and recorded runs, in place
+> memory images, held boards, stubs and recorded runs, in place
 > of Fiasco's kernel debugger, which no erXos kernel carries.
 
 **Background needed.** [Chapter 3](03-erlang.md), sections 3.6 and

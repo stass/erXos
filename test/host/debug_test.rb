@@ -1,0 +1,200 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# frozen_string_literal: true
+
+require 'minitest/autorun'
+require 'stringio'
+require 'tmpdir'
+require_relative '../../tools/lib/erx/debug'
+require_relative '../../tools/fuzz/debug_record'
+
+# tools/erx debug over crash records (docs/design-debugger.md, "The host's
+# debugger"): each command a record serves prints the seeded values, a record
+# serves trace from its tail with each gap counted, the commands that need
+# what a record lacks are refused with the need named, and nothing a target
+# holds reaches the terminal unescaped.
+class DebugTest < Minitest::Test
+  FUZZ = Erx::DebugRecordFuzz
+  LEADER_PC = 0xffff_0000_0008_1234
+  CPUS = [{ 'state' => 'stopped', 'pc' => 0xffff_0000_0008_2000, 'sp' => 0xffff_0000_0011_0000 },
+          { 'state' => 'waiting', 'pc' => 0xffff_0000_0008_3000, 'sp' => 0xffff_0000_0012_0000, 'aux' => 0xffff_0000_00de_ad00 },
+          { 'state' => 'leader', 'pc' => LEADER_PC, 'sp' => 0xffff_0000_0013_0000 },
+          { 'state' => 'unanswered' }].freeze
+  # CPU 0 lost two records between its indices 4 and 7; CPU 2's run ahead of CPU 0's in time.
+  TRACE = [{ 'cpu' => 0, 'index' => 3, 'time_ns' => 100 }, { 'cpu' => 0, 'index' => 4, 'time_ns' => 300 },
+           { 'cpu' => 0, 'index' => 7, 'time_ns' => 500, 'thread' => 0xabc, 'space' => 0xdef, 'arg' => [0x11, 0x22, 0] },
+           { 'cpu' => 2, 'index' => 10, 'time_ns' => 200, 'event' => 'park', 'arg' => [5, 6_000, 0] },
+           { 'cpu' => 2, 'index' => 11, 'time_ns' => 400 }].freeze
+
+  def record(**fields)
+    FUZZ.stop_record(**{ leader: 2, cpus: CPUS, trace: TRACE, frames: [LEADER_PC, 0xffff_0000_0008_0100],
+                         text: "panic: seeded on cpu 2\nlog line\n" }.merge(fields))
+  end
+
+  # The lines tools/erx debug prints for target bytes, its status and what it said on standard error.
+  def debug(bytes, *command, numeric: true)
+    Dir.mktmpdir('debug-test') do |directory|
+      path = File.join(directory, 'target')
+      File.binwrite(path, bytes)
+      out = StringIO.new
+      err = StringIO.new
+      status = Erx::Debug.run([*(numeric ? ['-n'] : []), path, *command], out: out, err: err)
+      [out.string.lines.map(&:chomp).drop(1), status, err.string]
+    end
+  end
+
+  def test_show_panic_names_the_cause_message_build_and_leader
+    lines, status, = debug(record, 'show', 'panic')
+    assert_equal 0, status
+    assert_equal ['cause: panic', 'message: panic: seeded on cpu 2', "build: #{'BUILDID8'.unpack1('H*')}", 'leader: cpu 2'], lines
+  end
+
+  def test_cpus_gives_each_entry_with_the_lock_of_a_waiting_cpu
+    lines, = debug(record, 'cpus')
+    assert_equal ['cpu 0 stopped pc 0xffff000000082000 sp 0xffff000000110000',
+                  'cpu 1 waiting pc 0xffff000000083000 sp 0xffff000000120000 lock 0xffff000000dead00',
+                  'cpu 2 leader pc 0xffff000000081234 sp 0xffff000000130000', 'cpu 3 unanswered'], lines
+  end
+
+  def test_regs_gives_the_leaders_registers_and_another_cpus_words
+    lines, = debug(record, 'regs')
+    assert_equal 'gpr0 0x0000000000001000', lines.first
+    assert_includes lines, 'pc 0xffff000000081234'
+    assert_equal 34, lines.size
+    other, = debug(record, 'show', 'registers', '1')
+    assert_equal ['pc 0xffff000000083000', 'sp 0xffff000000120000', 'fp 0x0000000000000000',
+                  'return_address 0x0000000000000000', 'processor_state 0x0000000000000000', 'aux 0xffff000000dead00'].sort, other.sort
+  end
+
+  def test_bt_gives_the_leaders_frames_and_refuses_another_cpus
+    lines, = debug(record, 'where')
+    assert_equal ['#0 0xffff000000081234', '#1 0xffff000000080100'], lines
+    _, status, err = debug(record, 'bt', '0')
+    assert_equal 1, status
+    assert_match(/needs memory/, err)
+  end
+
+  def test_trace_merges_by_time_and_counts_each_gap
+    lines, = debug(record, 'trace')
+    assert_equal ["trace: the record's tail; what lies before and after each CPU's records is unknown",
+                  'cpu 0 tail index 3 to 7', 'cpu 2 tail index 10 to 11',
+                  'cpu 0 index 3 time_ns 100 switch thread 0x0 space 0x0 next 0x0 next_space 0x0',
+                  'cpu 2 index 10 time_ns 200 park thread 0x0 space 0x0 slot 0x5 deadline 0x1770',
+                  'cpu 0 index 4 time_ns 300 switch thread 0x0 space 0x0 next 0x0 next_space 0x0',
+                  'cpu 2 index 11 time_ns 400 switch thread 0x0 space 0x0 next 0x0 next_space 0x0',
+                  'cpu 0 gap of 2 records after index 4, half written or overwritten while read',
+                  'cpu 0 index 7 time_ns 500 switch thread 0xabc space 0xdef next 0x11 next_space 0x22'], lines
+    last, = debug(record, 'trace', '1')
+    assert_equal lines.first(3) + lines.last(2), last
+  end
+
+  def test_trace_says_when_the_rings_did_not_record
+    none = record(trace: [], header: { 'flags' => Erx::CrashFrame::TRACE_NONE })
+    assert_equal ['kernel trace rings did not record'], debug(none, 'trace').first
+  end
+
+  def test_report_warns_first_of_a_cpu_that_did_not_answer
+    lines, status, = debug(record, numeric: false)
+    assert_equal 0, status
+    assert_match(/\Acpu 3 did not answer the stop and may still run/, lines.first)
+    assert_includes lines, 'symbols: none: no debug bundle is read, so addresses are numbers'
+    assert_includes lines, 'cpu 1 waiting pc 0xffff000000083000 sp 0xffff000000120000 lock 0xffff000000dead00'
+    assert_includes lines, '#1 0xffff000000080100'
+    assert_includes lines, 'text: log line'
+    refute_includes debug(record).first, 'symbols: none: no debug bundle is read, so addresses are numbers'
+  end
+
+  def test_a_frame_in_a_console_log_is_the_same_record
+    framed = "boot banner\n#{Erx::CrashFrameFuzz.frame_of(record)}after\n"
+    assert_equal debug(record, 'report').first, debug(framed, 'report').first
+  end
+
+  def test_log_gives_the_records_text
+    assert_equal ['log line'], debug(record, 'show', 'msgbuf', '1').first
+  end
+
+  def test_commands_that_need_more_than_a_record_are_refused_by_need
+    { %w[threads] => 'memory', %w[x 0x1000] => 'memory', %w[continue] => 'control', %w[now] => 'time',
+      %w[reset] => 'a held board' }.each do |command, need|
+      _, status, err = debug(record, *command)
+      assert_equal 1, status, command.join(' ')
+      assert_match(/needs #{need}/, err, command.join(' '))
+    end
+  end
+
+  def test_arguments_out_of_their_bounds_are_refused
+    [%w[regs 16], %w[regs 4], %w[regs 3], %w[trace 0], %w[trace 0x1ffffffffffffffff], %w[trace 1 2], %w[bogus],
+     %w[regs -1]].each do |command|
+      _, status, err = debug(record, *command)
+      assert_equal 1, status, command.join(' ')
+      refute_empty err, command.join(' ')
+    end
+  end
+
+  def test_a_raw_record_must_end_where_its_length_says
+    _, status, err = debug("#{record}x", 'report')
+    assert_equal 1, status
+    assert_match(/length/, err)
+  end
+
+  def test_a_memory_image_is_refused_as_unsupported
+    _, status, err = debug("\x7fELF#{"\0" * 60}", 'report')
+    assert_equal 1, status
+    assert_match(/memory image.*unsupported/, err)
+  end
+
+  # A frame whose text holds what a terminal would act on is refused, and the
+  # refusal prints the frame's lines escaped.
+  def test_hostile_text_reaches_the_terminal_escaped
+    hostile = record(text: "\e]0;owned\a\u202e\xc2\x9b\xff\tend\n".b)
+    out, status, = debug("x\n#{Erx::CrashFrameFuzz.frame_of(hostile)}", 'report')
+    assert_equal 1, status
+    refute_empty out
+    out.each { |line| refute FUZZ.unsafe?(line) }
+  end
+
+  # The one writer escapes every line, the target's name among them.
+  def test_a_target_name_reaches_the_terminal_escaped
+    Dir.mktmpdir('debug-test') do |directory|
+      path = File.join(directory, "rec\e]0;owned\a\u202e")
+      File.binwrite(path, record)
+      out = StringIO.new
+      assert_equal 0, Erx::Debug.run(['-n', path, 'help'], out: out, err: StringIO.new)
+      refute FUZZ.unsafe?(out.string.lines.first.chomp)
+      assert_includes out.string.lines.first, '<U+202E>'
+    end
+  end
+
+  def test_the_commands_read_from_standard_input_one_a_line
+    Dir.mktmpdir('debug-test') do |directory|
+      path = File.join(directory, 'target')
+      File.binwrite(path, record)
+      out = StringIO.new
+      status = Erx::Debug.run(['-n', path, '-'], out: out, err: StringIO.new, input: StringIO.new("show panic\n\nbogus\nlog 1\n"))
+      assert_equal 1, status
+      assert_equal ['cause: panic', 'log line'], out.string.lines.map(&:chomp).values_at(1, -1)
+    end
+  end
+
+def test_a_fault_record_names_its_fault_and_an_unknown_event_its_number
+  fault = { 'kind' => Erx::CrashFrame::CODEC.member('fault_kind', 'memory'), 'addr' => 0x40 }
+  trace = [{ 'cpu' => 1, 'index' => 0, 'time_ns' => 7, 'event' => 0xdeadbeef, 'arg' => [1, 2, 3] }]
+  lines, = debug(record(cause: :fault, frames: [], trace: trace, header: { 'fault' => Erx::CrashFrameFuzz::NO_FAULT.merge(fault) }))
+  assert_includes lines, 'fault: kind memory cause 0x0 addr 0x40 pc 0x0 thread 0x0 space 0x0 status 0'
+  assert_includes lines, 'cpu 1 index 0 time_ns 7 event 3735928559 thread 0x0 space 0x0 arg0 0x1 arg1 0x2 arg2 0x3'
+end
+
+def test_a_brief_record_refuses_what_it_does_not_carry
+  brief = Erx::CrashFrameFuzz.brief_record
+  assert_equal 0, debug(brief, 'show', 'panic')[1]
+  { %w[regs] => 'needs CPUs', %w[trace] => 'brief form carries no trace tail', %w[cpus] => 'needs CPUs' }.each do |command, said|
+    _, status, err = debug(brief, *command)
+    assert_equal 1, status, command.join(' ')
+    assert_match(/#{said}/, err, command.join(' '))
+  end
+end
+
+  def test_the_fuzz_target_runs_its_seeds
+    FUZZ.seeds.each { |seed| FUZZ.exercise(seed) }
+  end
+end

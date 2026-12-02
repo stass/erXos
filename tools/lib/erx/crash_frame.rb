@@ -65,8 +65,9 @@ module Erx
     def self.offset(layout, field)
       SCHEMA.types.fetch(layout).fields.find { |member| member.name == field }.offset
     end
-    private_class_method :offset
 
+    # The causes whose full record keeps the leader's registers; every other cause's are zero.
+    REGISTER_CAUSES = [CAUSE.fetch(:fault), CAUSE.fetch(:panic)].freeze
     CRC_START = offset('erx_crash_brief', 'crc') + 4
     REGS_OFFSET = offset('erx_crash_record', 'regs')
     FRAMES_OFFSET = offset('erx_crash_record', 'frames')
@@ -110,6 +111,21 @@ module Erx
       absent
     end
 
+    # A record's bytes alone, as a file holds them: valid only when the check
+    # passes and the record ends where its length says.
+    def read_record(bytes)
+      bytes = bytes.b
+      failed = check(bytes)
+      failed = :length if failed == :ok && CODEC.decode_layout('erx_crash_brief', bytes, prefix: true).fetch('length') != bytes.bytesize
+      unless failed == :ok
+        return Result.new(status: :corrupt, reason: :record, check: failed, length: bytes.bytesize, record: nil, text: nil,
+                          lines: [].freeze)
+      end
+
+      Result.new(status: :valid, reason: nil, check: :ok, length: bytes.bytesize, record: decode_valid(bytes),
+                 text: text_of(bytes), lines: [].freeze)
+    end
+
     # The first thing wrong with a record, as a symbol; :ok when nothing is.
     # The order and the rules are the design's, as erx_crash_check has them.
     def check(bytes)
@@ -135,11 +151,14 @@ module Erx
       [*head, *fields, *cpus, *trace, *text, *kept].map { |line| Terminal.escape(line) }
     end
 
+    # A tail record's index in its CPU's ring: seq is twice the index plus two, so even and nonzero.
+    def trace_index(entry) = entry.fetch('seq') / 2 - 1
+
     # A record of a checked trace tail: its CPU, its index in its ring, its time and its event.
     def trace_line(entry)
       event = TRACE_EVENTS.fetch(entry.fetch('event'), entry.fetch('event'))
       format('trace cpu %<cpu>d index %<index>d time_ns %<time>d %<event>s', cpu: entry.fetch('cpu'),
-                                                                            index: (entry.fetch('seq') - 2) / 2,
+                                                                            index: trace_index(entry),
                                                                             time: entry.fetch('time_ns'), event: event)
     end
     private_class_method :trace_line
@@ -348,7 +367,7 @@ module Erx
       return nil unless header.fetch('form') == FORMS.fetch('full')
 
       cause = header.fetch('cause')
-      unless [CAUSE.fetch(:fault), CAUSE.fetch(:panic)].include?(cause)
+      unless REGISTER_CAUSES.include?(cause)
         return :regs unless zero?(bytes.byteslice(REGS_OFFSET, REGS_SIZE))
       end
       unused = FRAMES_OFFSET + header.fetch('nframes') * 8

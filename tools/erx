@@ -153,6 +153,8 @@ module Erx
         check_oracle(command_arguments, **collaborators)
       when 'load', 'watch'
         code_command(command, command_arguments)
+      when 'debug'
+        debug_command(command_arguments)
       when 'files'
         files_command(command_arguments)
       when 'netboot'
@@ -730,6 +732,13 @@ module Erx
                                                    out: Terminal.method(:puts))
     end
 
+    # tools/erx debug (docs/design-debugger.md, "The host's debugger"): its own
+    # module parses its arguments, since - and -n are its words, not options.
+    def self.debug_command(arguments)
+      require_relative 'lib/erx/debug'
+      Debug.run(arguments)
+    end
+
     # tools/erx files --socket PATH --listen SOCK [--build HEX] [--once]: relays the UNIX
     # socket SOCK, in an owner-only directory, to the host link's files stream of the guest
     # whose host link socket is PATH (FilesRelay); --once serves one client and exits.
@@ -900,7 +909,7 @@ module Erx
     end
 
     def self.help(_arguments)
-      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak] | soak board --address A --identity KEY --receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]')
+      Terminal.puts('usage: tools/erx boot [--accel tcg|hvf] [--cpus N] [--jobs N] [--hostlink] [--without-web] [--medium PATH [--print]] | build fiasco | build release-kernel | build runtime | build rc-oracle | build glyphs | build fsimg | build herd7 | build lvgl | build web | build l4re --docker-context NAME [--jobs N] | qemu | oracle build|run|probe|install | oracle hosted [--suites LIST] | oracle qemu [--suites LIST] | bench WORKLOAD | bench NAME --systems LIST [--kernel-words LIST] | bench g3 --accel tcg|hvf | bench g5 --accel tcg|hvf | bench boot --accel tcg|hvf [--runs N] [--image PATH] | bench bytes --accel hvf [--image PATH] | bench web --accel hvf | bench NAME --env pi4-4gb-erxos --console DEVICE|tcp:HOST:PORT --ssh DEST [--ssh-identity FILE] --key FILE [--http DIR] [--runs N] [--set DIR... | --kernel-words LIST] | bench import NAME --env pi4-4gb-erxos --queue FILE LOG | bench NAME --env pi4-4gb-l4re --console DEVICE|tcp:HOST:PORT --ssh DEST --key FILE [--http DIR] | bench import NAME --env pi4-4gb-l4re --subject FILE LOG | bench net-freebsd --host H [--runs N] [--only LIST] [--require-fast-path] | conformance | check-boot-image | check-debug-log | check-qemu [--suite NAME] [--fresh] [--one-at-a-time] [--remote DEST] [--busy-load LOAD] | fetch | generate | check | check-reproducible [--platform NAME] | check-runtime-seam | check-fuzz | check-sanitizers | check-stack-proof | check-oracle | check-libc-test ACCEL CPUS | check-tla | check-cbmc [--filter TEXT] | probe-faults [--directory DIR] | probe-faults --fetch [--cache DIR] | check-litmus | sysreg refresh [--verify] [--root PATH] | gates | pack [--medium | --published] [--platform NAME] [--app DIR|FILE]... [--enable NAME]... [--signer FILE]... | pack --bondcheck --platform raspi4b | pack --probe header --platform raspi4b | sdk export DIR | load (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) FILE... | watch (--socket PATH [--build HEX] | --ssh DEST) (--system | --domain D) [--interval S] DIR | debug [-n] FILE [COMMAND [ARGUMENT...] | -] | files --socket PATH --listen SOCK [--build HEX] [--once] | netboot [--tftp DIR] [--platform NAME] [--bondcheck] | web --socket PATH [--build HEX] [--port N] | status | setup [--bootstrap] [--jobs N] | ssh [--port N] [COMMAND ...] | soak judge RUN [--console FILE] | soak qemu [--length SECONDS] [--run NAME] [--no-build] [--leak] | soak board --address A --identity KEY --receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]')
       0
     end
 

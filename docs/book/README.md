@@ -1763,14 +1763,15 @@ and `top`; `erx:source/1` within the caller's runtime; `erx:trace/1`
 over the system domain's processes and the root service's trace ring;
 the host link with `tools/erx load`, `watch`, `files` and `web`; the
 code store, loading into the system domain; the log service to the
-console; the report filter; the crash record on the console. Designed:
+console; the report filter; the crash record on the console, and
+`tools/erx debug` over it. Designed:
 tracing other domains and the frames between them; the host link's
 inspect, trace, source and console commands; loading code into other
 domains, with overlays; refusing code outside installed storage; log
 files under `/var/log`; a crash record that survives the reset; domain
 crash dumps under `/proc`; the host's tree mounted in the machine; the
 kernel's stop with every CPU's state in the crash record, the hold, and
-`tools/erx debug` over records, memory images, held boards, stubs and
+`tools/erx debug` over memory images, held boards, stubs and
 recorded runs, in place of Fiasco's kernel debugger.
 
 1. **The machine is an object.** `erx:i()` shows CPUs, threads, groups,

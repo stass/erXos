@@ -1278,7 +1278,8 @@ and runs one command, `report` when none is given; with `-` for the
 command it reads commands from standard input, one a line. With `-n` it
 prints an address as a number and no symbol beside it, as `netstat -n`
 prints a host. `TARGET` is a file (a
-crash record or a memory image, told apart by its first bytes),
+crash record, alone or in the console log that holds its frame, or a
+memory image, told apart by its first bytes),
 `--tty DEVICE` or `--socket PATH` (a held board's console), `--stub PATH`
 (a stub's UNIX socket) or `--replay DIRECTORY` (a recorded run). The tool
 is Ruby host tooling, never runs on the target, and holds one target at a

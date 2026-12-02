@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'stringio'
 require_relative 'boot_image'
 require_relative 'bounded_file'
 require_relative 'build_kind'
 require_relative 'crash_frame'
+require_relative 'debug'
 require_relative 'fiasco'
 require_relative 'fiasco_toolchain'
 require_relative 'platform'
@@ -222,6 +224,24 @@ module Erx
       record
     end
 
+    # That tools/erx debug FRAME trace, over the serial log at path, prints each
+    # record of the record's tail (docs/design-debugger.md, "Verification and
+    # testing"). Raises naming how many records it left out.
+    def self.trace_printed(path, record)
+      out = StringIO.new
+      err = StringIO.new
+      status = Debug.run(['-n', path, 'trace'], out: out, err: err)
+      printed = out.string.lines.map(&:chomp)
+      missing = record.fetch('trace').reject do |entry|
+        head = format('cpu %<cpu>d index %<index>d time_ns %<time>d ', cpu: entry.fetch('cpu'), index: CrashFrame.trace_index(entry),
+                                                                      time: entry.fetch('time_ns'))
+        printed.any? { |line| line.start_with?(head) }
+      end
+      return if status.zero? && missing.empty?
+
+      raise Error, "machine stop: tools/erx debug trace exited #{status} and left out #{missing.size} tail records: #{err.string.strip}"
+    end
+
     class Run
       def initialize(root:, runner: Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs')),
                      compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''), platform: Platform.development(root))
@@ -252,8 +272,10 @@ module Erx
                      .run(platform: @platform, accel: accel, cpus: CPUS, remote: remote, image: image.single,
                           memory_mib: MEMORY_MIB, checkpoints: NativeMachineStop.checkpoints(variant),
                           machine_end: variant.machine_end?)
-        NativeMachineStop.judge(File.binread(File.expand_path(report.fetch('serial_log'), @root)), variant: variant,
-                                symbols: symbols(kernel, variant))
+        serial = File.expand_path(report.fetch('serial_log'), @root)
+        record = NativeMachineStop.judge(File.binread(serial), variant: variant, symbols: symbols(kernel, variant))
+        NativeMachineStop.trace_printed(serial, record)
+        record
       end
 
       # The symbols of the test kernel's ELF with symbols, which its build leaves

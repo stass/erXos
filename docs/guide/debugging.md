@@ -146,9 +146,14 @@ resets the machine, on QEMU and on a Pi 4 alike
 ([design-debugger.md](../design-debugger.md)). A kernel trap still prints
 Fiasco's own trap state and takes Fiasco's panic path.
 
-Designed, not built: `tools/erx debug` reads what the machine left:
+`tools/erx debug` reads what the machine left. It reads the crash
+record, alone or from a console log that holds its frame:
+`tools/erx debug LOG` prints its report, and `cpus`, `regs [CPU]`, `bt`,
+`log [N]` and `trace [N]` after the file name print one part of it;
+`trace` merges the record's trace tail by time and counts each gap.
+Addresses are numbers, without symbols. Designed, not built, it also
+reads:
 
-* the crash record, from a console log;
 * a memory image, which the harness takes of every failing QEMU run and
   reports on;
 * a board that holds after its stop, when its command line carries

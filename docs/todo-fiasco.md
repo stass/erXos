@@ -105,8 +105,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      admission and a lock's wait share `erx_stop_park_here`); cells for a
      nested stop and the brief form's report, a kernel trap's among them; every development boot is one of a kernel without the
      object, and a boot checks that `sigma0` ignores its object-naming calls failing (P9);
-  2. `tools/erx debug` over crash records and memory images (its `trace` reads a record's trace tail), the debug bundle with its layout table and
-     walkers, and the harness's image and report on a failing QEMU run;
+  2. the rest of `tools/erx debug` (`tools/lib/erx/debug.rb`; over a crash record, alone or in a console log, it serves `report`, `show panic`,
+     `cpus`, `regs`, `bt`, `log`, `trace` and `help`, checked by `test/host/debug_test.rb`, the fuzz target `tools/fuzz/debug_record.rb` and the
+     `native_machine_stop` judge's print of `trace`): the command table as the `command` rows of `abi/kernel.txt`, with the generator that
+     writes the tool's table and the kernel's and checks the prompt's rows, in place of the hand-written `Debug::COMMANDS` (part 3's prompt needs
+     the same rows); the debug bundle under the build identifier (each image with its debug information, the layout table generated from the
+     ABI, the walkers checked and resolved), and symbolized addresses from it in place of the report's `symbols: none` line; the memory image
+     reader (the ELF core's headers, segments and register notes) and the anchor reader and search, each with its fuzz target; the commands
+     that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `x`, `whatis`, `audit`, `save`), `bt` of a CPU other than
+     the leader, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a
+     failing QEMU run (`dump-guest-memory` into the run's log directory at `--erx-held` or at the deadline, then `tools/erx debug IMAGE
+     report` into the run's log), which needs part 3's hold for the first and the image reader for both; and the `native_machine_stop`
+     judge's check that the image's `report` symbolizes the leader's backtrace to the seeded function;
   3. the hold and `erx.hold=1`, in the kernel, with the anchor's remaining fields and its crc, its readable-RAM map, the
      classification of Fiasco's memory descriptors and the `Modules.generic` line that keeps the UART's polling members for it, the root's watchdog
      arming and the card writer; and the hold's prompt, with its frames or after them: the line reader, the

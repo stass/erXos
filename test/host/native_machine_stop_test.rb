@@ -3,7 +3,9 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
+require 'tmpdir'
 require_relative '../../tools/lib/erx/native_machine_stop'
+require_relative '../../tools/fuzz/debug_record'
 
 # The native_machine_stop judge's hold on the record's trace tail (docs/design-debugger.md,
 # "The record's trace tail"): each written ring gives the newest of its records up to an
@@ -119,5 +121,21 @@ class NativeMachineStopTest < Minitest::Test
 
   def test_a_record_newer_than_the_stop_is_named
     assert_includes M.trace_problems(record({ 0 => [0] }, time_ns: UPTIME + 1), STOPPED), '1 trace records newer than the stop'
+  end
+
+  # tools/erx debug FRAME trace prints every record of the tail; a record the
+  # print left out, seeded here as one the file does not hold, is named.
+  def test_the_debug_tool_prints_the_tail
+    tail = [{ 'cpu' => 0, 'index' => 4, 'time_ns' => 10 }, { 'cpu' => 2, 'index' => 9, 'time_ns' => 20 }]
+    bytes = Erx::DebugRecordFuzz.stop_record(cpus: [{ 'state' => 'leader' }], trace: tail, text: '')
+    Dir.mktmpdir('machine-stop-test') do |directory|
+      path = File.join(directory, 'serial.log')
+      File.binwrite(path, "boot\n#{Erx::CrashFrameFuzz.frame_of(bytes)}")
+      record = Erx::CrashFrame.read(File.binread(path)).record
+      assert_nil M.trace_printed(path, record)
+      extra = record.merge('trace' => [*record.fetch('trace'), { 'cpu' => 3, 'seq' => 2, 'time_ns' => 30 }])
+      error = assert_raises(Erx::Error) { M.trace_printed(path, extra) }
+      assert_match(/left out 1 tail records/, error.message)
+    end
   end
 end
