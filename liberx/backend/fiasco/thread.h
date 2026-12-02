@@ -47,7 +47,7 @@ typedef enum erx_fiasco_thread_state {
  * service's bind writes through the window. Each task commits the area whole.
  */
 #define ERX_FIASCO_THREAD_RECORD_BYTES	2048u
-#define ERX_FIASCO_THREAD_TABLE_BYTES	((uint64_t)ERX_FIASCO_THREADS_MAX * ERX_FIASCO_THREAD_RECORD_BYTES)
+#define ERX_FIASCO_THREAD_TABLE_BYTES	((uint64_t)ERX_FIASCO_TASK_THREADS * ERX_FIASCO_THREAD_RECORD_BYTES)
 #define ERX_FIASCO_TASK_AREA_BYTES	(ERX_FIASCO_THREAD_TABLE_BYTES + ERX_PAGE_SIZE)
 
 /* The label page: entry n's label at index n, read by the home task with acquire order. */

@@ -662,7 +662,7 @@ waiting for work, or failing. Each has its kernel objects.
 
 The root creates every thread of every task, so it knows them all.
 Each task has a fixed table of 128 threads, made with the task
-(`ERX_FIASCO_THREADS_MAX`, in `liberx/backend/fiasco/service_wire.h`).
+(`fiasco_task_threads`, an ABI limit in `abi/erx_abi.txt`).
 An index into that table names a thread's record, its UTCB and musl's
 thread identifier at once, so there is nothing to keep in step. A
 create past the last free index gets `ERX_ENOMEM`.

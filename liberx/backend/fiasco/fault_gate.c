@@ -113,7 +113,7 @@ erx_fiasco_gate_thread_gone(uint32_t task, uint32_t index)
 void
 erx_fiasco_gate_task_gone(uint32_t task)
 {
-	for (uint32_t index = 0; index < ERX_FIASCO_THREADS_MAX; index++)
+	for (uint32_t index = 0; index < ERX_FIASCO_TASK_THREADS; index++)
 		erx_fiasco_gate_thread_gone(task, index);
 }
 
@@ -277,15 +277,15 @@ gate_space(uint32_t task)
 static uint64_t
 gate_thread_id(uint32_t task, uint32_t index)
 {
-	return ((uint64_t)task * ERX_FIASCO_THREADS_MAX + index + 1);
+	return ((uint64_t)task * ERX_FIASCO_TASK_THREADS + index + 1);
 }
 
 /* gate_thread_id's inverse, for an id it gave. */
 static void
 gate_thread_name(uint64_t thread, uint32_t *task, uint32_t *index)
 {
-	*task = (uint32_t)((thread - 1) / ERX_FIASCO_THREADS_MAX);
-	*index = (uint32_t)((thread - 1) % ERX_FIASCO_THREADS_MAX);
+	*task = (uint32_t)((thread - 1) / ERX_FIASCO_TASK_THREADS);
+	*index = (uint32_t)((thread - 1) % ERX_FIASCO_TASK_THREADS);
 }
 
 /* The up a post or a bind owes a thread it took off the list. */

@@ -778,6 +778,13 @@ limit fiasco_obj_space_slots u32 65536
 limit fiasco_root_handles u32 16384
 limit fiasco_irqs_max u32 256
 limit fiasco_task_rows u32 1024
+# The two facts the layout starts from below its object space: Fiasco's base
+# capabilities, the slots up to L4_BASE_CAPS_LAST's, which root_layout.h fails
+# to build unless Fiasco's header gives; and a task's threads, the size of its
+# thread table, of liberx's thread handles and of each of the two per-thread
+# runs of slots every task's object space opens with.
+limit fiasco_base_caps u32 12
+limit fiasco_task_threads u32 128
 
 # The Phase 1 root service's wire, in a native UTCB's message registers
 # (docs/design-fiasco.md, "The root service"). A request's tag label is its

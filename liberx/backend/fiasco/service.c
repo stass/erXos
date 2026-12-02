@@ -728,7 +728,7 @@ service_task_write(uint32_t task, const erx_fiasco_task_write_request_t *request
  * it names no object of the caller's handle table. These two are the service's
  * directions; the stubs in thread.c and irq.c read a task's own handle as its index.
  */
-_Static_assert(ERX_FIASCO_THREADS_MAX <= ERX_BACKEND_THREAD_INDEX_LIMIT, "every thread index fits a thread handle");
+_Static_assert(ERX_FIASCO_TASK_THREADS <= ERX_BACKEND_THREAD_INDEX_LIMIT, "every thread index fits a thread handle");
 
 static uint64_t
 service_thread_handle(uint32_t caller, uint32_t task, uint32_t index)
@@ -748,12 +748,12 @@ erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t *task, 
 	const bool other = erx_backend_thread_handle_other_name(handle, task, index);
 
 	if (!other) {
-		if (handle >= ERX_FIASCO_THREADS_MAX)
+		if (handle >= ERX_FIASCO_TASK_THREADS)
 			return (ERX_EINVAL);
 		*task = caller;
 		*index = (uint32_t)handle;
 	}
-	if (*index >= ERX_FIASCO_THREADS_MAX || !erx_fiasco_task_live(*task))
+	if (*index >= ERX_FIASCO_TASK_THREADS || !erx_fiasco_task_live(*task))
 		return (ERX_EINVAL);
 	if (other && caller != ERX_FIASCO_TASK_ROOT && !erx_fiasco_task_created_by(*task, caller))
 		return (ERX_EINVAL);
@@ -790,7 +790,7 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 			return (ERX_ENOTSUP);
 	}
 	row = erx_fiasco_task(task);
-	if (request->index >= ERX_FIASCO_THREADS_MAX || row->state != ERX_FIASCO_TASK_LIVE ||
+	if (request->index >= ERX_FIASCO_TASK_THREADS || row->state != ERX_FIASCO_TASK_LIVE ||
 	    row->threads[request->index] != ERX_FIASCO_TASK_THREAD_ABSENT)
 		return (ERX_EINVAL);
 	index = (uint32_t)request->index;
@@ -950,7 +950,7 @@ service_thread_set_affinity(uint32_t caller, uint64_t thread, uint64_t mask)
 static int
 service_thread_reap(uint32_t caller, uint64_t thread)
 {
-	if (thread >= ERX_FIASCO_THREADS_MAX ||
+	if (thread >= ERX_FIASCO_TASK_THREADS ||
 	    erx_fiasco_task(caller)->threads[thread] != ERX_FIASCO_TASK_THREAD_STARTED)
 		return (ERX_EINVAL);
 	service_thread_delete(caller, (uint32_t)thread);

@@ -17,7 +17,6 @@
  * nothing else, and every word it sees is the sender's.
  */
 
-#define ERX_FIASCO_THREADS_MAX		128u
 /* Fiasco's fault protocols; service.c pins these to Fiasco's own. */
 #define ERX_FIASCO_WIRE_PAGE_FAULT	(-2)
 #define ERX_FIASCO_WIRE_EXCEPTION	(-5)
@@ -55,7 +54,7 @@ typedef struct erx_fiasco_wire_decoded {
 	int32_t		 status;	/* for REFUSE */
 	uint32_t	 task;
 	uint32_t	 call;		/* for REQUEST: an erx_fiasco_call_t */
-	uint32_t	 caller;	/* for REQUEST: below ERX_FIASCO_THREADS_MAX */
+	uint32_t	 caller;	/* for REQUEST: below ERX_FIASCO_TASK_THREADS */
 	uint64_t	 request[ERX_FIASCO_WIRE_WORDS_MAX];	/* for REQUEST */
 } erx_fiasco_wire_decoded_t;
 

@@ -205,7 +205,7 @@ void	erx_backend_handles_clear(erx_backend_handles_t *);
  * number can be, so the value names no entry of any table and a close, a dup or a pass of
  * it is the lookup's ERX_ESTALE. A task's handle to its own thread is its bare index, which
  * the service tells apart by the task bits being 0. index is below
- * ERX_BACKEND_THREAD_INDEX_LIMIT, the service's ERX_FIASCO_THREADS_MAX at most. The base
+ * ERX_BACKEND_THREAD_INDEX_LIMIT, the service's ERX_FIASCO_TASK_THREADS at most. The base
  * leaves the design's own-task base, 0x800000, and the 128 indices above it free.
  */
 #define ERX_BACKEND_THREAD_INDEX_LIMIT	128u

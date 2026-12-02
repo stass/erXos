@@ -337,11 +337,11 @@ erx_fiasco_task_gate_cap(uint32_t task)
 void
 erx_fiasco_task_thread_map(uint32_t task, uint64_t map[2])
 {
-	_Static_assert(ERX_FIASCO_THREADS_MAX <= 2 * 64, "a task's threads fit the map");
+	_Static_assert(ERX_FIASCO_TASK_THREADS <= 2 * 64, "a task's threads fit the map");
 	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
 
 	map[0] = map[1] = 0;
-	for (uint32_t index = 0; index < ERX_FIASCO_THREADS_MAX; index++)
+	for (uint32_t index = 0; index < ERX_FIASCO_TASK_THREADS; index++)
 		if (row->threads[index] != ERX_FIASCO_TASK_THREAD_ABSENT)
 			map[index / 64] |= UINT64_C(1) << (index % 64);
 }
@@ -737,20 +737,20 @@ static void
 task_unrun(uint32_t task)
 {
 	const erx_fiasco_task_t *const row = erx_fiasco_task(task);
-	uint64_t caps[ERX_FIASCO_THREADS_MAX + 1];
+	uint64_t caps[ERX_FIASCO_TASK_THREADS + 1];
 	size_t count = 0;
 
-	for (uint32_t index = ERX_FIASCO_THREADS_MAX; index-- > 0;)
+	for (uint32_t index = ERX_FIASCO_TASK_THREADS; index-- > 0;)
 		if (row->threads[index] != ERX_FIASCO_TASK_THREAD_ABSENT)
 			caps[count++] = erx_fiasco_task_thread_cap(task, index);
 	erx_fiasco_caps_delete(caps, count);
 	count = 0;
-	for (uint32_t index = ERX_FIASCO_THREADS_MAX; index-- > 0;)
+	for (uint32_t index = ERX_FIASCO_TASK_THREADS; index-- > 0;)
 		if (row->threads[index] != ERX_FIASCO_TASK_THREAD_ABSENT)
 			caps[count++] = erx_fiasco_task_semaphore_cap(task, index);
 	caps[count++] = erx_fiasco_task_gate_cap(task);
 	erx_fiasco_caps_delete(caps, count);
-	for (uint32_t index = 0; index < ERX_FIASCO_THREADS_MAX; index++)
+	for (uint32_t index = 0; index < ERX_FIASCO_TASK_THREADS; index++)
 		if (row->threads[index] != ERX_FIASCO_TASK_THREAD_ABSENT)
 			erx_fiasco_task_thread_pair_free(task, index);
 	erx_fiasco_gate_task_gone(task);

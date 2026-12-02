@@ -43,7 +43,7 @@ _Static_assert(ERX_FIASCO_TRACE_WINDOW + (UINT64_C(1) << ERX_FIASCO_TRACE_WINDOW
  */
 static _Atomic uint32_t trace_kernel_rings;
 /* Each root thread's affinity mask, as the service last set it; 0 for wherever it was created. */
-static _Atomic uint64_t trace_mask[ERX_FIASCO_THREADS_MAX];
+static _Atomic uint64_t trace_mask[ERX_FIASCO_TASK_THREADS];
 /* The boot's decision (erx_fiasco_trace_boot), on the first thread before any other runs. */
 static bool trace_on;
 
@@ -57,7 +57,7 @@ erx_fiasco_trace_boot(bool on)
 void
 erx_fiasco_trace_set_mask(uint32_t index, uint64_t mask)
 {
-	if (index < ERX_FIASCO_THREADS_MAX)
+	if (index < ERX_FIASCO_TASK_THREADS)
 		atomic_store_explicit(&trace_mask[index], mask, memory_order_relaxed);
 }
 
@@ -75,7 +75,7 @@ void
 erx_backend_trace_write(uint32_t event, uint64_t arg0, uint64_t arg1, uint64_t arg2)
 {
 	const uint32_t index = erx_fiasco_thread_self()->index;
-	const uint64_t mask = index < ERX_FIASCO_THREADS_MAX ?
+	const uint64_t mask = index < ERX_FIASCO_TASK_THREADS ?
 	    atomic_load_explicit(&trace_mask[index], memory_order_relaxed) : 0;
 	erx_trace_entry_t entry = { .event = event, .thread = (uint64_t)index + 1,
 	    .space = ERX_FIASCO_TASK_ROOT + 1, .arg = { arg0, arg1, arg2 } };

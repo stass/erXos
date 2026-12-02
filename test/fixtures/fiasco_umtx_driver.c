@@ -501,11 +501,11 @@ run_wire(void)
 	got = decode(0, ERX_FIASCO_CALL_THREAD_START, start_words + 1, 0);
 	if (got.kind != ERX_FIASCO_WIRE_REFUSE || got.status != ERX_EINVAL)
 		fail("a word count the ABI does not give is ERX_EINVAL");
-	got = decode(0, ERX_FIASCO_CALL_THREAD_START, start_words, ERX_FIASCO_THREADS_MAX);
+	got = decode(0, ERX_FIASCO_CALL_THREAD_START, start_words, ERX_FIASCO_TASK_THREADS);
 	if (got.kind != ERX_FIASCO_WIRE_REFUSE || got.status != ERX_EINVAL)
 		fail("a thread index past the table is ERX_EINVAL");
-	got = decode(0, ERX_FIASCO_CALL_THREAD_START, start_words, ERX_FIASCO_THREADS_MAX - 1);
-	if (got.kind != ERX_FIASCO_WIRE_REQUEST || got.caller != ERX_FIASCO_THREADS_MAX - 1 || got.request[1] != 7)
+	got = decode(0, ERX_FIASCO_CALL_THREAD_START, start_words, ERX_FIASCO_TASK_THREADS - 1);
+	if (got.kind != ERX_FIASCO_WIRE_REQUEST || got.caller != ERX_FIASCO_TASK_THREADS - 1 || got.request[1] != 7)
 		fail("a good request must decode");
 	printf("wire: 11 cases\n");
 }

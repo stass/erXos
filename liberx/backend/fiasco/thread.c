@@ -134,7 +134,7 @@ erx_fiasco_thread_semaphore_cap(uint32_t index)
 uint64_t
 erx_fiasco_thread_cap(uint32_t index)
 {
-	return (THREAD_SLOT(ERX_FIASCO_THREADS_MAX + index));
+	return (THREAD_SLOT(ERX_FIASCO_TASK_THREADS + index));
 }
 
 uint64_t
@@ -182,7 +182,7 @@ thread_claim_marker(void *context, uint32_t index)
 	return (__atomic_load_n(&native->free_marker, __ATOMIC_ACQUIRE));
 }
 
-/* Returns ERX_FIASCO_THREADS_MAX when no index is claimable. */
+/* Returns ERX_FIASCO_TASK_THREADS when no index is claimable. */
 static uint32_t
 thread_claim(void)
 {
@@ -190,8 +190,8 @@ thread_claim(void)
 	uint32_t index;
 
 	erx_fiasco_lock(&thread_lock);
-	index = erx_fiasco_thread_claim_pick(&view, NULL, 1, ERX_FIASCO_THREADS_MAX);
-	if (index < ERX_FIASCO_THREADS_MAX)
+	index = erx_fiasco_thread_claim_pick(&view, NULL, 1, ERX_FIASCO_TASK_THREADS);
+	if (index < ERX_FIASCO_TASK_THREADS)
 		atomic_store_explicit(&erx_fiasco_thread_record(index)->used, ERX_FIASCO_THREAD_CLAIMED, memory_order_relaxed);
 	erx_fiasco_unlock(&thread_lock);
 	return (index);
@@ -219,7 +219,7 @@ erx_thread_create(uint64_t budget, uint64_t space, uint64_t group, uint64_t thre
 		return (status);
 	}
 	index = thread_claim();
-	if (index >= ERX_FIASCO_THREADS_MAX)
+	if (index >= ERX_FIASCO_TASK_THREADS)
 		return (ERX_ENOMEM);
 	record = erx_fiasco_thread_record(index);
 	if (thread_class == ERX_THREAD_CLASS_EXECUTOR) {
@@ -275,7 +275,7 @@ erx_thread_start(uint64_t thread)
 	request.thread = thread;
 	request.trampoline = (uint64_t)(uintptr_t)erx_fiasco_thread_trampoline;
 	/* Another task's first thread has no record here and no trampoline of ours. */
-	if (thread >= ERX_FIASCO_THREADS_MAX)
+	if (thread >= ERX_FIASCO_TASK_THREADS)
 		return (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_START, &request, sizeof(request), &reply));
 	record = erx_fiasco_thread_record((uint32_t)thread);
 	if (!atomic_compare_exchange_strong_explicit(&record->used, &state, ERX_FIASCO_THREAD_STARTED,
@@ -308,7 +308,7 @@ erx_thread_set_affinity(uint64_t thread, uint64_t mask)
 int
 erx_fiasco_thread_set_clear_word(uint64_t thread, uint64_t word)
 {
-	if (thread >= ERX_FIASCO_THREADS_MAX ||
+	if (thread >= ERX_FIASCO_TASK_THREADS ||
 	    atomic_load_explicit(&erx_fiasco_thread_record((uint32_t)thread)->used, memory_order_acquire) == ERX_FIASCO_THREAD_FREE)
 		return (ERX_EINVAL);
 	erx_fiasco_thread_record((uint32_t)thread)->clear_word = word;

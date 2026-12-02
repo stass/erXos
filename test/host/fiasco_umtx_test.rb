@@ -32,7 +32,7 @@ class FiascoUmtxTest < Minitest::Test
                                 'exhaustive', 'oldest first'],
     'word ignored by a take' => [UMTX, "\t\tif (node->addr != addr)\n\t\t\tcontinue;\n", '', 'exhaustive', 'a take'],
       'word count unchecked' => [WIRE, 'expected == 0 || input->words != expected || ', 'expected == 0 || ', 'wire', 'word count'],
-    'caller unchecked' => [WIRE, ' || input->mr[0] >= ERX_FIASCO_THREADS_MAX', '', 'wire', 'thread index'],
+    'caller unchecked' => [WIRE, ' || input->mr[0] >= ERX_FIASCO_TASK_THREADS', '', 'wire', 'thread index'],
     'rights in the label kept' => [WIRE, 'input->label >> ERX_FIASCO_WIRE_LABEL_SHIFT', 'input->label', 'wire', 'rights']
   }.freeze
 

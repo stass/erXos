@@ -399,7 +399,7 @@ case_gate_refusals(void)
 	    erx_gate_bind(mem, ERX_CAP_SELF_THREAD, 0) == ERX_ETYPE &&
 	    erx_gate_bind(gate + 1000, ERX_CAP_SELF_THREAD, 0) == ERX_ESTALE &&
 	    erx_gate_bind(gate, thread, 0) == ERX_ENOTSUP &&
-	    erx_gate_bind(gate, ERX_FIASCO_THREADS_MAX - 1, 0) == ERX_EINVAL &&
+	    erx_gate_bind(gate, ERX_FIASCO_TASK_THREADS - 1, 0) == ERX_EINVAL &&
 	    erx_space_create(0, ERX_CAP_SELF, mem, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ETYPE &&
 	    erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
 	    erx_ipc_wait(erx_fiasco_clock_ns() + SHORT_NS, &tag, &label) == ERX_ETIMEDOUT &&

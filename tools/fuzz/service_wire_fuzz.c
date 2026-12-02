@@ -74,7 +74,7 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		break;
 	case ERX_FIASCO_WIRE_REQUEST:
 		if (!label_live(input.label) || decoded.task != fuzz_asked ||
-		    decoded.task != input.label >> ERX_FIASCO_WIRE_LABEL_SHIFT || decoded.caller >= ERX_FIASCO_THREADS_MAX ||
+		    decoded.task != input.label >> ERX_FIASCO_WIRE_LABEL_SHIFT || decoded.caller >= ERX_FIASCO_TASK_THREADS ||
 		    decoded.status != ERX_OK || erx_fiasco_wire_words(decoded.call) != input.words ||
 		    input.words > ERX_FIASCO_WIRE_WORDS_MAX || decoded.call != tag_label ||
 		    decoded.request[0] != decoded.caller ||

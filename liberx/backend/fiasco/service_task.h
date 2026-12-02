@@ -93,11 +93,11 @@ typedef struct erx_fiasco_task {
 	uint32_t		 stopper;	/* while stopping: the task that stopped it, whom its exit record names */
 	uint64_t		 stop_order;	/* while stopping: the count of stops when it stopped, which orders the teardowns */
 	/* Each an erx_fiasco_task_thread_t, a byte each, so the row stays two a page with the seats beside. */
-	uint8_t			 threads[ERX_FIASCO_THREADS_MAX];
-	uint64_t		 affinity[ERX_FIASCO_THREADS_MAX];	/* as last set, 0 for none */
-	uint8_t			 seat[ERX_FIASCO_THREADS_MAX];	/* erx_seat of the slot its create named, in its domain's run */
+	uint8_t			 threads[ERX_FIASCO_TASK_THREADS];
+	uint64_t		 affinity[ERX_FIASCO_TASK_THREADS];	/* as last set, 0 for none */
+	uint8_t			 seat[ERX_FIASCO_TASK_THREADS];	/* erx_seat of the slot its create named, in its domain's run */
 	/* Thread n's pair, its thread and its semaphore, from its create's take until its deletion; none in the root's row. */
-	erx_slot_pair_t		 thread_pairs[ERX_FIASCO_THREADS_MAX];
+	erx_slot_pair_t		 thread_pairs[ERX_FIASCO_TASK_THREADS];
 	erx_log_rate_t		 log_rate;	/* what its erx_debug_log lines have cost, zero at its start */
 	bool			 test_task;	/* the launcher made it, so its task_write reaches the console */
 	erx_fiasco_task_band_t	 bands;		/* fixed when it is made (band.h) */

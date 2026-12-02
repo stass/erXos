@@ -148,7 +148,7 @@ erx_fiasco_wire_decode(const erx_fiasco_wire_input_t *input)
 		return (decoded);
 	}
 	expected = erx_fiasco_wire_words(input->tag_label);
-	if (expected == 0 || input->words != expected || input->mr[0] >= ERX_FIASCO_THREADS_MAX)
+	if (expected == 0 || input->words != expected || input->mr[0] >= ERX_FIASCO_TASK_THREADS)
 		return (decoded);
 
 	decoded.kind = ERX_FIASCO_WIRE_REQUEST;

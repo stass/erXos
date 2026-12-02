@@ -30,7 +30,7 @@
 #define STACK_BYTES	16384u
 #define MANY_THREADS	32u
 #define START_STEPS	3u
-#define UNSTARTED_ROUNDS	(2u * ERX_FIASCO_THREADS_MAX)
+#define UNSTARTED_ROUNDS	(2u * ERX_FIASCO_TASK_THREADS)
 #define PING_ROUNDS	2000u
 #define RACE_ROUNDS	2000u
 #define JOIN_ROUNDS	10000u
@@ -297,7 +297,7 @@ case_bad_handle_refused(void)
 {
 	return (erx_thread_start(77) == ERX_EINVAL && erx_thread_start(UINT64_C(1) << 40) == ERX_EINVAL &&
 	    erx_thread_start(0) == ERX_EINVAL && erx_fiasco_thread_set_clear_word(77, 0) == ERX_EINVAL &&
-	    erx_fiasco_thread_set_clear_word(ERX_FIASCO_THREADS_MAX, 0) == ERX_EINVAL);
+	    erx_fiasco_thread_set_clear_word(ERX_FIASCO_TASK_THREADS, 0) == ERX_EINVAL);
 }
 
 /* Malformed requests through the real gate: none of them may reach a body. */
@@ -306,7 +306,7 @@ case_wire_refusals(void)
 {
 	const uint64_t self = erx_fiasco_thread_self()->index;
 	const erx_fiasco_thread_start_request_t good = { .caller = self, .thread = 77 };
-	const erx_fiasco_thread_start_request_t bad_caller = { .caller = ERX_FIASCO_THREADS_MAX, .thread = 77 };
+	const erx_fiasco_thread_start_request_t bad_caller = { .caller = ERX_FIASCO_TASK_THREADS, .thread = 77 };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(200, &good, sizeof(good), &reply) == ERX_EINVAL &&
@@ -692,7 +692,7 @@ case_affinity_refused(void)
 	if (create(idle_helper, 0, 0, &thread) != ERX_OK)
 		return (false);
 	ok = erx_thread_set_affinity(thread, 0) == ERX_EINVAL && erx_thread_set_affinity(thread, UINT64_C(1) << 63) == ERX_EINVAL &&
-	    erx_thread_set_affinity(ERX_FIASCO_THREADS_MAX, 1) == ERX_EINVAL && erx_thread_set_affinity(77, 1) == ERX_EINVAL;
+	    erx_thread_set_affinity(ERX_FIASCO_TASK_THREADS, 1) == ERX_EINVAL && erx_thread_set_affinity(77, 1) == ERX_EINVAL;
 	/* The refusals left the mask the create's helper set. */
 	return (ok && erx_thread_start(thread) == ERX_OK && wait_for(&done, 1));
 }
@@ -727,7 +727,7 @@ join_refused(const char *why, uint32_t round)
 static bool
 case_join_loop(void)
 {
-	static uint8_t seen_index[ERX_FIASCO_THREADS_MAX];
+	static uint8_t seen_index[ERX_FIASCO_TASK_THREADS];
 	uint32_t reused = 0;
 
 	for (uint32_t round = 0; round < JOIN_ROUNDS; round++) {
@@ -1076,9 +1076,9 @@ case_indices_run_out(void)
 
 	for (size_t word = 0; word < sizeof(erx_fiasco_start_t) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], 0, memory_order_relaxed);
-	while ((status = erx_thread_create(0, 0, 0, 0, &thread)) == ERX_OK && made < ERX_FIASCO_THREADS_MAX)
+	while ((status = erx_thread_create(0, 0, 0, 0, &thread)) == ERX_OK && made < ERX_FIASCO_TASK_THREADS)
 		made++;
-	return (status == ERX_ENOMEM && made + MANY_THREADS + 15 <= ERX_FIASCO_THREADS_MAX);
+	return (status == ERX_ENOMEM && made + MANY_THREADS + 15 <= ERX_FIASCO_TASK_THREADS);
 }
 
 void

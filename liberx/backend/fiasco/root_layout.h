@@ -22,7 +22,10 @@
  */
 
 /*
- * The facts the plan starts from are the ABI's (abi/erx_abi.txt): ERX_FIASCO_OBJ_SPACE_SLOTS,
+ * The facts the plan starts from are the ABI's (abi/erx_abi.txt): ERX_FIASCO_BASE_CAPS, the
+ * slots of Fiasco's base capabilities, which Fiasco's header fixes and the assertion below
+ * checks; ERX_FIASCO_TASK_THREADS, a task's threads, each with a slot in each of the two
+ * per-thread runs; ERX_FIASCO_OBJ_SPACE_SLOTS,
  * the slots of Fiasco's object space under config/fiasco/kernel.defconfig, a two-level
  * table of 512 directory entries of 128 slots each, whose slot ERX_FIASCO_OBJ_SPACE_SLOTS
  * is the first a lookup refuses (docs/design-fiasco.md, "Handles"); ERX_FIASCO_ROOT_HANDLES,
@@ -32,13 +35,15 @@
  */
 
 /* The slot of erx_fiasco_thread_semaphore_cap(0), the first past Fiasco's base capabilities. */
-#define ERX_FIASCO_SLOT_FIRST	((uint32_t)(L4_BASE_CAPS_LAST >> L4_CAP_SHIFT) + 1u)
+#define ERX_FIASCO_SLOT_FIRST	ERX_FIASCO_BASE_CAPS
+_Static_assert(ERX_FIASCO_BASE_CAPS == (L4_BASE_CAPS_LAST >> L4_CAP_SHIFT) + 1u,
+    "the ABI's fiasco_base_caps holds Fiasco's base capabilities and no more");
 /*
  * The IRQ slot of a handle table's entry 0, the same in every task: the first slot past
  * the per-thread runs, the semaphores and then the threads. Entry i's is the base plus i,
  * which erx_fiasco_irq_slot_cap gives.
  */
-#define ERX_FIASCO_IRQ_SLOT_BASE	(ERX_FIASCO_SLOT_FIRST + 2u * ERX_FIASCO_THREADS_MAX)
+#define ERX_FIASCO_IRQ_SLOT_BASE	(ERX_FIASCO_SLOT_FIRST + 2u * ERX_FIASCO_TASK_THREADS)
 /*
  * The most cap_limit erx_space_create takes: it counts ERX_CAP_NULL, which has no slot,
  * so the last entry's IRQ slot is the object space's last.
@@ -54,7 +59,7 @@
  * One list, so that no two users can pick the same slot.
  */
 enum {
-	ERX_FIASCO_SLOT_ROOT_WINDOW = ERX_FIASCO_THREADS_MAX,
+	ERX_FIASCO_SLOT_ROOT_WINDOW = ERX_FIASCO_TASK_THREADS,
 	ERX_FIASCO_SLOT_SERVICE_GATE = ERX_FIASCO_SLOT_ROOT_WINDOW + ERX_FIASCO_ROOT_HANDLES,
 	ERX_FIASCO_SLOT_SERVICE_THREAD,
 	ERX_FIASCO_SLOT_WATCHDOG,
@@ -67,7 +72,7 @@ enum {
  * space, two a pair, an odd last slot unused. Derived, never written down, so no part of
  * the plan can overlap another.
  */
-#define ERX_FIASCO_POOL_PAIRS	((ERX_FIASCO_OBJ_SPACE_SLOTS - (ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_THREADS_MAX + \
+#define ERX_FIASCO_POOL_PAIRS	((ERX_FIASCO_OBJ_SPACE_SLOTS - (ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_TASK_THREADS + \
 	    ERX_FIASCO_SLOT_POOL)) / 2u)
 
 /*
@@ -77,7 +82,7 @@ enum {
 #define ERX_FIASCO_POOL_TASK_PAIRS	(2u * ERX_FIASCO_TASK_ROWS)
 #define ERX_FIASCO_POOL_THREAD_PAIRS	(ERX_FIASCO_POOL_PAIRS - ERX_FIASCO_POOL_TASK_PAIRS)
 
-_Static_assert(ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_THREADS_MAX + ERX_FIASCO_SLOT_POOL < ERX_FIASCO_OBJ_SPACE_SLOTS,
+_Static_assert(ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_TASK_THREADS + ERX_FIASCO_SLOT_POOL < ERX_FIASCO_OBJ_SPACE_SLOTS,
     "the root's fixed slots lie within Fiasco's object space");
 _Static_assert(ERX_FIASCO_POOL_PAIRS <= UINT16_MAX, "a pair's number, its index plus one, fits the 16 bits of erx_slot_pair_t");
 _Static_assert(ERX_FIASCO_POOL_PAIRS > ERX_FIASCO_POOL_TASK_PAIRS,

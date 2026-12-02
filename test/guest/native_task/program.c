@@ -638,7 +638,7 @@ mode_log(void)
 	erx_utcb_t *const utcb = erx_utcb_self();
 	const uint64_t self = erx_fiasco_thread_self()->index;
 	const erx_fiasco_debug_log_request_t wide = { .caller = self, .len = UINT64_C(1) << 32 };
-	const erx_fiasco_debug_log_request_t past_table = { .caller = ERX_FIASCO_THREADS_MAX, .len = 1 };
+	const erx_fiasco_debug_log_request_t past_table = { .caller = ERX_FIASCO_TASK_THREADS, .len = 1 };
 	erx_fiasco_reply_t reply;
 
 	for (size_t done = 0; done < sizeof(forged) - 1; done += sizeof(uint64_t)) {
@@ -670,7 +670,7 @@ mode_write(void)
 	const uint64_t self = erx_fiasco_thread_self()->index;
 	const erx_fiasco_task_write_request_t past = { .caller = self, .len = ERX_UTCB_BYTES_MAX + 1 };
 	const erx_fiasco_task_write_request_t wide = { .caller = self, .len = UINT64_C(1) << 32 };
-	const erx_fiasco_task_write_request_t past_table = { .caller = ERX_FIASCO_THREADS_MAX, .len = 1 };
+	const erx_fiasco_task_write_request_t past_table = { .caller = ERX_FIASCO_TASK_THREADS, .len = 1 };
 	erx_fiasco_reply_t reply;
 
 	__builtin_memcpy(bytes, WRITE_HEAD, sizeof(WRITE_HEAD) - 1);
