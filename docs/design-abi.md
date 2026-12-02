@@ -104,9 +104,10 @@ The declaration forms are:
 | `termios FIELD` | a part of the termios table, in `termios.txt` ([The tty](design-live.md#the-tty)): `iflag`, `oflag`, `cflag` or `lflag` with indented `flag NAME BIT` and `size NAME MASK FIRST` members, `cc COUNT UNNAMED` with `char NAME INDEX` members, or `speed` with `rate SPEED` members, each rate distinct and 32-bit; the file's header states the forms |
 | `right NAME POSITION DESCRIPTION` | a distinct position 0 through 31 within the kernel's 32-bit `erx_rights_t` word |
 | `type NAME INTEGER` | explicit `rights` and `pass` lists, including an explicit empty pass list |
-| `kind NAME INTEGER TYPE` | a creation kind of an object type: its `default` list, within the type's rights, and for a carved kind `carves KIND`, the kind it is carved from, whose default it does not exceed but by `destroy`; `reserved_space` and `reserved_thread` state what the reserved values `cap_self` and `cap_self_thread` carry, and no call creates them |
+| `kind NAME INTEGER TYPE` | a creation kind of an object type: its `default` list, within the type's rights, and for a carved kind `carves KIND`, the kind it is carved from, whose default it does not exceed but by `destroy`; `reserved_space` and `reserved_thread` state what the reserved values `cap_self` and `cap_self_thread` carry, and the Fiasco wire's `fiasco_own_budget` and `fiasco_home_group` what that backend's own-budget and home-group values carry ([The Fiasco request binding](#the-fiasco-request-binding)); no call creates them |
 | `cap NAME SLOT KIND [optional]` | a well-known root slot and the creation kind its capability is installed as, which fixes its object type and rights; `optional` when the boot may leave the slot null. Slots run from 1 without a gap, and the generator derives the layout `erx_boot_root_extension` from these lines, one `cap` field per slot |
 | `call NAME NUMBER` | the call metadata and members described below |
+| `wire NAME TYPE` | a backend's request numbers: indented `value NAME INTEGER` members for calls only that wire has and `call NAME` members for declared calls, each with four-space `request LAYOUT` and, for a `value`, capability `arg` members ([The Fiasco request binding](#the-fiasco-request-binding)) |
 | `reader NAME ROOT_LAYOUT MAX_BYTES` | bounded tables and references described below |
 | `target NAME cpu\|device [needs_binding]` | a structure a DMA region may hold and its writer, in a format file of `abi/formats` ([What the formats say](design-device-dma.md#what-the-formats-say)) |
 | `translation NAME SOURCE TARGET` | a directed mapping for one named consumer context, from a closed enum or a base integer type to a closed enum; `erx_abi_translations` gives each as a function of its name from a source value to its target's value, or `none` |
@@ -424,14 +425,23 @@ gate does. Only such a call's generated handler prototype takes the
 and the action is never a status or a result register. Only a call that
 may wait and takes a capability can be marked `retry`.
 
-A capability argument names an object type and its required rights. The
+A capability argument names an object type and its required rights, or
+several types each with its own, or any type, and may admit `ERX_CAP_NULL`
+as no object, as `erx_irq_bind`'s target, a thread or a group, and
+`erx_irq_create`'s resource, a resource or none, need ([Kernel
+calls](design-kernel.md#kernel-calls)). The lookup admits a value that names
+a live object of one of the argument's types through a capability holding
+that type's rights, answers `ERX_ETYPE` for an object of none of them, and
+admits `ERX_CAP_NULL` only where the argument says so; the handler learns
+which type it got, or that the argument is absent. The
 `exists` property names the argument whose existence lock the dispatch
 holds across the handler; a call declares at most one, and a result none.
 A call that needs two existence locks marks neither, and its handler takes
 both as its first act. The generated admission
 plan lists a call's capability arguments in the order the dispatch takes
 them, the existence-locked one first, then the rest in declaration
-order, with each one's object type and required rights; the admission
+order, with each one's object types, the rights each needs, and whether
+it admits `ERX_CAP_NULL`; the admission
 core, `kernel/core/admit.c`, turns the plan into lookups and locks
 ([System-call dispatch](design-kernel.md#system-call-dispatch)), and
 `ERX_SYS_POSITION_CALL_ARGUMENT` names each argument's place in that
@@ -486,8 +496,14 @@ Call members use these exact token forms, at two-space indentation:
 `arg NAME TYPE utcb mr[INDEX]`, `result NAME TYPE register INDEX` and
 `result NAME TYPE utcb mr[INDEX]`, where `INDEX` is a decimal message-word
 index without leading zeros. A capability argument replaces `TYPE`
-with `cap OBJECT_TYPE RIGHTS`, where rights are a comma-separated list
-of declared rights or `none`; optional `exists` follows its location.
+with `cap ALTERNATIVE [or ALTERNATIVE]...`, where an alternative is
+`OBJECT_TYPE RIGHTS`, `any RIGHTS` or `null`, and rights are a
+comma-separated list of declared rights or `none`. Each right is one the
+alternative's type carries, or for `any` one some type carries, so an
+object whose type lacks it is refused; no type appears twice, `any`
+stands with no other type, `null` comes once and last, and an
+existence-locked argument has one type and no `null`. Optional `exists`
+follows its location.
 `window NAME CAP_ARG OFFSET_ARG LENGTH_ARG DIRECTION MAXIMUM` relates
 already declared argument values. Bound units are unique within a call.
 `type` declarations use one `rights LIST` and one `pass LIST` member,
@@ -501,6 +517,57 @@ source value fails. A translation from a base integer type, such as
 HID's keyboard usages to evdev codes in `formats/hid.txt`, has `map`
 members only, each an integer within the type, and a value it does not
 list has no target.
+
+### The Fiasco request binding
+
+The Fiasco backend's root service carries the kernel's calls over a wire of
+its own ([The root service](design-fiasco.md#the-root-service)), and it
+admits each request's capabilities in the kernel's capability-argument
+form, so an argument's types and rights are written in one form whichever
+backend carries the call. The wire is one declaration, `wire fiasco_call
+u32`. Its `value NAME INTEGER` members are calls only that wire has, which
+generate the same constants an `enum`'s values do; its `call NAME` members
+are calls declared with `call`, whose numbers they take. Each member has
+exactly one four-space `request LAYOUT`, the `wire_le` layout of its
+request, and a `value` has one `arg FIELD cap ALTERNATIVE [or
+ALTERNATIVE]...` per capability field of that layout, in the form above
+without a location: `FIELD` names the field, through a nested layout with
+`.` as `space.budget` does, and the field's place is the argument's
+location. A `call` member has no `arg` members: its capability arguments
+are its call's, each carried by the request field of the same name, and
+the request's capability fields follow the call's declaration order.
+Arguments belong to the member, not the layout, so calls that share a
+layout state their own rights, as `mem_copy` and `mem_supply` do for their
+destination.
+
+A field holds a capability exactly when its type is the `cap` scalar, so
+the layout alone says which fields an admission must cover. The generator
+refuses a member without its request, a request with a `cap` field, nested
+ones included, that no argument names, an argument that names a field of
+another type or no field, two arguments for one field, and a type or right
+as it refuses them for a call's argument, by the same validation
+(`tools/lib/erx/abi_contracts.rb`). A capability in a request is therefore
+always declared with its rights, where a kernel call's aggregate argument
+carries none.
+
+From the wire the generator emits each request's word count, which the
+service's decoder checks; each call's admission plan in the ABI's own
+types and rights, its arguments in the request's field order, each with
+its offset, its alternatives and whether it admits `ERX_CAP_NULL`; a C
+type per call holding its admitted arguments; each call's body prototype;
+and the dispatch's table from call number to plan and body, so a member
+without its body fails the link. What the backend's admission core does
+with a plan, and what its reserved values name, is design-fiasco's
+([Handles](design-fiasco.md#handles)). The wire also declares the two
+kinds that state the rights of that backend's own reserved values,
+`fiasco_own_budget` and `fiasco_home_group`, beside `fiasco_call`, as
+`abi/kernel.txt` declares `reserved_space` and `reserved_thread`.
+
+When a call of the wire gains its `call` declaration, its member changes
+from `value` with `arg` members to `call` with its request alone, and its
+plan comes from the call's arguments: the types and rights are declared
+once, in the call, and the binding supplies only the transport. The plan's
+form, the admission core and the bodies' admitted types stay as they are.
 
 ### Structural readers
 
@@ -2158,8 +2225,11 @@ and cycles, unknown declarations, undefined or cyclic types, generated
 symbol collisions, integer overflow, misalignment, holes and overlapping
 fields, invalid bits and shifts, unbounded tails, bad references, missing
 pass sets, illegal rights, missing call bounds, invalid window effects,
-register/UTCB overflow, incomplete mappings, and incomplete sequence
-metadata, and in the inspection schema a report layout field or a
+register/UTCB overflow, incomplete mappings, incomplete sequence
+metadata, a capability alternative repeated or `null` before another, a
+wire member without its request, a `cap` field of a request that no
+argument names and an argument naming a field that is not one, and in
+the inspection schema a report layout field or a
 `reported` bit named after no attribute of its kind that lists `kernel`,
 a field for a `derived` attribute, a `derived` input that names no
 attribute of the kind or a `derived` one, and an attribute that lists

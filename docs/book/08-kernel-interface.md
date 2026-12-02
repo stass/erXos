@@ -13,7 +13,8 @@
 > its band's priority. **Designed:** priority bands as a base and a
 > ceiling, and per-domain CPU sets; signals through vCPU upcalls; DMA
 > spaces behind an IOMMU; rights narrowed per creation kind and checked
-> on every use; and the system-call fuzz campaign.
+> on every use, by an admission plan the build generates for each call;
+> and the system-call fuzz campaign.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for system
 calls, address spaces and page tables; [chapter 2](02-microkernels.md)
@@ -360,6 +361,10 @@ the caller's other threads can rewrite the UTCB meanwhile. The decoder
 has a fuzz target that feeds it random messages
 (`tools/fuzz/service_wire_fuzz.c`). All of this is Built.
 
+What the decoder passes on goes next to admission, which checks every
+handle the request names before the call's own code runs (section
+8.4.1). That step is designed and not built.
+
 ### 8.3.4 One request end to end: a domain's crash area
 
 A domain that crashes should leave a record of why, and the record must
@@ -505,6 +510,21 @@ any of these answers `ERX_ESTALE`, whatever the reason the value names
 no live slot, so a forged, closed and stale handle look alike. Only then does an object of the wrong kind for the call answer
 `ERX_ETYPE`. Otherwise the lookup returns the record.
 
+In the design, no call's code looks a handle up at all. Each call's
+request is declared once in `abi/erx_abi.txt`, with every field that
+holds a handle, the kind of object it must name and the rights it
+needs, and the build turns that into the call's **admission plan**.
+The service runs the plan before the call's code, one lookup per
+handle, and stops at the first refusal, so a refused call changes
+nothing; the call's code receives the records the plan admitted, each
+with the rights its holder has, and nothing that would let it look up
+another. A new call cannot reach the service without its plan, since
+the build refuses a request whose handle fields are not all declared,
+and a build check fails on any other caller of the lookup
+([design-fiasco.md, Handles](../design-fiasco.md#handles)). This is
+designed and not built: today each call's code looks its handles up
+itself.
+
 So a handle is meaningless outside its table, as chapter 2's slot
 numbers are. Domain A's handle 7 and domain B's handle 7 are two
 different entries, and B cannot use A's number to reach A's object.
@@ -595,8 +615,9 @@ allows. Every build runs trusted code only and prints
 
 The design closes the rest; it is designed and not built. A create
 records its creation kind's default rights, rights are intersected
-with the mask on every duplicate and pass, and every call checks the
-right it needs, answering `ERX_ERIGHTS` without it.
+with the mask on every duplicate and pass, and every call's admission
+plan (section 8.4.1) checks the rights each handle needs, answering
+`ERX_ERIGHTS` without them.
 
 Interrupt objects and doorbells are the one kind a holder invokes
 itself, and that part is built. Each create, duplicate and pass of one
