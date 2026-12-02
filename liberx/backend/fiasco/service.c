@@ -519,31 +519,6 @@ erx_fiasco_task_write_body(uint32_t task, const erx_fiasco_task_write_request_t 
 }
 
 /*
- * A thread handle, for the calling task (docs/design-fiasco.md, "Thread creation"): its
- * own thread's is the base plus the index, which the stubs in thread.c read locally, and
- * any other is an entry of its handle table naming a created space's first thread, which
- * only that space's creator holds, since no thread handle passes. The entry goes through
- * the one lookup, whose refusal comes back unchanged.
- */
-int
-erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed, uint32_t *task, uint32_t *index)
-{
-	uint32_t record;
-	int status;
-
-	if (erx_fiasco_thread_handle_index(handle, index)) {
-		*task = caller;
-	} else {
-		status = erx_fiasco_object_find(caller, handle, ERX_K_THREAD, needed, &record);
-		if (status != ERX_OK)
-			return (status);
-		*task = erx_fiasco_task_first_task(record);
-		*index = 0;
-	}
-	return (erx_fiasco_task_live(*task) ? ERX_OK : ERX_EINVAL);
-}
-
-/*
  * Makes the kernel's objects for an index the stub claimed, or for the first thread
  * of a space its creator names, and takes the starting registers from the caller's
  * public UTCB. Everything goes through the window, so the record may be another task's.
@@ -554,7 +529,8 @@ erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed,
  */
 int
 erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fiasco_thread_create_request_t *request,
-    const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group_arg, erx_fiasco_reply_t *reply)
+    const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group_arg,
+    erx_fiasco_reply_t *reply)
 {
 	erx_fiasco_thread_record_t *record;
 	const erx_fiasco_thread_record_t *from;
@@ -562,7 +538,7 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	erx_fiasco_task_t *row;
 	uint64_t *start;
 	const uint32_t caller = calling->task;
-	uint32_t index, group, task = caller;
+	uint32_t index, group, first, task = caller;
 	int status;
 
 	if (erx_fiasco_arg_space_record(space) != NULL) {
@@ -603,8 +579,8 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	}
 	/* The creator's entry last, so a refusal of it deletes only what this create made. */
 	if (task != caller) {
-		status = erx_fiasco_object_create(caller, ERX_K_THREAD, request->budget.raw,
-		    erx_fiasco_task_first_fill, &task, &reply->first);
+		status = erx_fiasco_object_make(calling, ERX_KIND_NEW_THREAD, budget, erx_fiasco_task_first_fill, &task,
+		    &reply->first, &first);
 		if (status != ERX_OK) {
 			erx_fiasco_thread_delete(task, index);
 			return (status);

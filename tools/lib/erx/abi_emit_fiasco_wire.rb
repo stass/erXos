@@ -130,8 +130,9 @@ module Erx
          '/*',
          ' * The record an admitted argument names, for the modules that own records',
          ' * (docs/design-fiasco.md, "What a body can reach"): its index, or NULL where the',
-         ' * argument names no record (absent, the root\'s own space or budget, the calling',
-         ' * thread or an own thread).',
+         ' * argument names no record of an entry: absent, or a reserved value (any caller\'s',
+         ' * ERX_CAP_SELF, the calling thread or an own thread), which reaches its record, if',
+         ' * any, through no entry, so no owner takes the caller\'s own object for a record.',
          ' * Only object_impl.h and wire.c include this.',
          ' */',
          *argument_objects(rows).map { |object| "const uint32_t\t*#{record_name(object)}(const #{argument_type(object)} *argument);" },
@@ -143,7 +144,8 @@ module Erx
       def record_definitions(objects)
         objects.flat_map do |object|
           ['const uint32_t *', "#{record_name(object)}(const #{argument_type(object)} *argument)", '{',
-           "\treturn (argument->admitted.named == ERX_BACKEND_NAMED_RECORD ? &argument->admitted.index : NULL);",
+           "\treturn (argument->admitted.named == ERX_BACKEND_NAMED_RECORD && argument->admitted.entry != 0 ?",
+           "\t    &argument->admitted.index : NULL);",
            '}', '']
         end
       end

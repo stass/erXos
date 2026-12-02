@@ -179,14 +179,6 @@ uint64_t	erx_fiasco_task_gate_slot(uint32_t task);
  */
 void		*erx_fiasco_task_record(uint32_t task, uint32_t index);
 
-/*
- * The task and index a thread handle names for the caller: its own thread's handle
- * (erx_fiasco_thread_handle), or an entry of its table naming the first thread of a
- * space it created, through an entry holding every right of needed. The lookup's
- * refusal; ERX_EINVAL for a task that is not live. Defined in service.c.
- */
-int	erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed, uint32_t *task, uint32_t *index)
-	    ERX_WARN_UNUSED_RESULT;
 
 /*
  * Deletes a created or started thread's kernel objects and frees its index's pair; the

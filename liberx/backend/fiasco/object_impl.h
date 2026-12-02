@@ -35,20 +35,6 @@ struct erx_fiasco_caller {
 };
 
 /*
- * The record an admitted memory argument names, which the owner's effect acts on. Only a
- * present argument names one: a body whose row admits ERX_CAP_NULL tells absence first
- * (erx_fiasco_arg_absent), and an absent argument's record is no object of the request.
- */
-uint32_t	erx_fiasco_arg_memory_record(const erx_fiasco_arg_memory_t *memory);
-/*
- * The space record a space argument's handle names, or NULL where it names none: the
- * caller's own space (ERX_CAP_SELF), which an effect takes from the caller's own task,
- * and an absent argument. So no effect can take the caller's own space for a record,
- * the root's own space having none at all.
- */
-const uint32_t	*erx_fiasco_arg_space_record(const erx_fiasco_arg_space_t *space);
-
-/*
  * The root's own close of a value in its own table, after an effect has deleted the
  * object its handle named, as task_join's of the space it joined: the entry step alone
  * (docs/design-fiasco.md, "What a body can reach"), so it frees that entry too.
@@ -72,18 +58,22 @@ int	erx_fiasco_object_make(const erx_fiasco_caller_t *caller, erx_create_kind_t 
 int	erx_fiasco_object_carve(const erx_fiasco_caller_t *caller, erx_create_kind_t kind,
 	    const erx_fiasco_arg_budget_t *budget, uint32_t parent_rights, erx_fiasco_object_fill_t fill, const void *request,
 	    uint64_t *handle, uint32_t *record) ERX_WARN_UNUSED_RESULT;
+/*
+ * The root's own create, charged to the root's budget, of an object no request names a
+ * budget for: the time page, and an image entry's slice (erx_fiasco_slice_image).
+ */
+int	erx_fiasco_object_root_make(erx_create_kind_t kind, erx_fiasco_object_fill_t fill, const void *request,
+	    uint64_t *handle, uint32_t *record) ERX_WARN_UNUSED_RESULT;
 
 /*
  * What an owner's effect reads of an admitted argument: the budget a budget argument
- * names, a record's index or ERX_BACKEND_BUDGET_ROOT; the record a gate argument names;
- * and the index of the caller's own thread a thread argument names, which is the calling
+ * names, a record's index or ERX_BACKEND_BUDGET_ROOT; and the index of the caller's own thread a thread argument names, which is the calling
  * thread or an own-thread value's, ERX_EINVAL when no thread is there or for a thread
  * argument that is no object; a thread's entry, which names the first thread of a space
- * the caller created, is ERX_ENOTSUP. The budget and gate accessors read a record, so
- * their caller first asks erx_fiasco_arg_absent of an argument that admits ERX_CAP_NULL.
+ * the caller created, is ERX_ENOTSUP. The record any other argument names is
+ * wire_admitted.h's erx_fiasco_arg_<type>_record, NULL where it names none.
  */
 uint64_t	erx_fiasco_arg_budget_charged(const erx_fiasco_arg_budget_t *budget);
-uint32_t	erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate);
 int	erx_fiasco_arg_thread_own(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread,
 	    uint32_t *index) ERX_WARN_UNUSED_RESULT;
 

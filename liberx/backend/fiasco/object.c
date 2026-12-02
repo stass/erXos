@@ -155,6 +155,14 @@ erx_fiasco_object_carve(const erx_fiasco_caller_t *caller, erx_create_kind_t kin
 }
 
 int
+erx_fiasco_object_root_make(erx_create_kind_t kind, erx_fiasco_object_fill_t fill, const void *request,
+    uint64_t *handle, uint32_t *record)
+{
+	return (object_make(ERX_FIASCO_TASK_ROOT, erx_kind_ktype(kind), ERX_BACKEND_BUDGET_ROOT, erx_kind_default_mask(kind),
+	    fill, request, handle, record));
+}
+
+int
 erx_fiasco_object_create(uint32_t task, erx_ktype_t type, uint64_t budget, erx_fiasco_object_fill_t fill, const void *request,
     uint64_t *handle)
 {
@@ -171,12 +179,6 @@ uint64_t
 erx_fiasco_arg_budget_charged(const erx_fiasco_arg_budget_t *budget)
 {
 	return (budget->admitted.named == ERX_BACKEND_NAMED_ROOT_BUDGET ? ERX_BACKEND_BUDGET_ROOT : budget->admitted.index);
-}
-
-uint32_t
-erx_fiasco_arg_gate_record(const erx_fiasco_arg_gate_t *gate)
-{
-	return (gate->admitted.index);
 }
 
 int
@@ -258,21 +260,6 @@ erx_ktype_t
 erx_fiasco_admitted_type(const erx_backend_admitted_t *argument)
 {
 	return (argument->type);
-}
-
-uint32_t
-erx_fiasco_arg_memory_record(const erx_fiasco_arg_memory_t *memory)
-{
-	return (memory->admitted.index);
-}
-
-/* A reserved value reaches no entry, so a record reached through entry 0 is the caller's own space. */
-const uint32_t *
-erx_fiasco_arg_space_record(const erx_fiasco_arg_space_t *space)
-{
-	const erx_backend_admitted_t *const admitted = &space->admitted;
-
-	return (admitted->named == ERX_BACKEND_NAMED_RECORD && admitted->entry != 0 ? &admitted->index : NULL);
 }
 
 int

@@ -38,8 +38,8 @@ static uint32_t time_record;
 static int	time_fill(uint32_t, const void *);
 
 /*
- * The page is the root's own create, charged to the root's budget. Its fill, time_fill,
- * keeps the record it filled in time_record, so nothing looks the new handle up.
+ * The page is the root's own create, charged to the root's budget, which gives its
+ * record, so nothing looks the new handle up.
  */
 const char *
 erx_fiasco_time_init(void)
@@ -48,8 +48,7 @@ erx_fiasco_time_init(void)
 	erx_fiasco_time_scale_t scale;
 	uintptr_t window;
 
-	if (erx_fiasco_object_create(ERX_FIASCO_TASK_ROOT, ERX_K_MEMORY, ERX_CAP_SELF, time_fill, NULL, &handle) !=
-	    ERX_OK)
+	if (erx_fiasco_object_root_make(ERX_KIND_TIME_PAGE, time_fill, NULL, &handle, &time_record) != ERX_OK)
 		return ("time: no memory for the time page");
 	window = erx_fiasco_vm_object_window(time_record, 0);
 	if (window == 0)
@@ -126,7 +125,7 @@ erx_fiasco_time_set_offset_body(const erx_fiasco_arg_memory_t *time_page_arg, ui
 {
 	uint64_t seq;
 
-	if (erx_fiasco_arg_memory_record(time_page_arg) != time_record)
+	if (*erx_fiasco_arg_memory_record(time_page_arg) != time_record)
 		return (ERX_ETYPE);
 	seq = atomic_load_explicit(&time_page->seq, memory_order_relaxed);
 	if (offset_ns > ERX_TIME_OFFSET_MAX)

@@ -24,8 +24,7 @@ erx_fiasco_body_thread_create(const erx_fiasco_caller_t *caller,
     const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group,
     erx_fiasco_reply_t *reply)
 {
-	(void)budget;
-	return (erx_fiasco_thread_create_body(caller, request, space, group, reply));
+	return (erx_fiasco_thread_create_body(caller, request, budget, space, group, reply));
 }
 
 int

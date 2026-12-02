@@ -248,7 +248,8 @@ int	erx_fiasco_log_take_body(const erx_fiasco_log_take_request_t *request, erx_f
 int	erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_object_info_request_t *request,
 	    const erx_fiasco_arg_space_t *object);
 int	erx_fiasco_thread_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_create_request_t *request,
-	    const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group_arg, erx_fiasco_reply_t *reply);
+	    const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group_arg,
+	    erx_fiasco_reply_t *reply);
 int	erx_fiasco_thread_start_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_start_request_t *request,
 	    const erx_fiasco_arg_thread_t *thread);
 int	erx_fiasco_thread_set_affinity_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread,

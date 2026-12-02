@@ -70,16 +70,15 @@ erx_fiasco_gate_init(void)
 int
 erx_fiasco_gate_named(const erx_fiasco_arg_gate_t *fault, uint32_t *gate)
 {
-	uint32_t index;
+	const uint32_t *const record = erx_fiasco_arg_gate_record(fault);
 
-	if (erx_fiasco_arg_absent(fault)) {
+	if (record == NULL) {
 		*gate = GATE_NONE;
 		return (ERX_OK);
 	}
-	index = erx_fiasco_arg_gate_record(fault);
-	if (index >= GATE_GONE - 1)
+	if (*record >= GATE_GONE - 1)
 		return (ERX_ETYPE);
-	*gate = index + 1;
+	*gate = *record + 1;
 	return (ERX_OK);
 }
 
@@ -223,7 +222,7 @@ erx_fiasco_gate_bind(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gat
 			return (status);
 		id = gate_thread_id(caller->task, index);
 	}
-	gate_up(erx_backend_gate_bind(&gates, erx_backend_gate_at(&gates, erx_fiasco_arg_gate_record(gate)), id));
+	gate_up(erx_backend_gate_bind(&gates, erx_backend_gate_at(&gates, *erx_fiasco_arg_gate_record(gate)), id));
 	return (ERX_OK);
 }
 

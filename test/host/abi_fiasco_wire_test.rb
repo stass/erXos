@@ -64,27 +64,33 @@ class AbiFiascoWireTest < Minitest::Test
     assert status.success?, output
   end
 
-  # An owner takes a record only from an argument that names one: the emitted
-  # record accessors give the record's index for a record, and NULL for an
-  # absent argument, the root's own space or budget, the calling thread and an own
-  # thread, never index 0.
-  RECORD_DRIVER = <<~C
-    int
-    main(void)
-    {
-    	const erx_fiasco_arg_group_t group = { .admitted = { .named = ERX_BACKEND_NAMED_RECORD, .index = 7 } };
-    	const erx_fiasco_arg_group_t absent = { .admitted = { .named = ERX_BACKEND_NAMED_NOTHING } };
-    	const erx_fiasco_arg_space_t root_space = { .admitted = { .named = ERX_BACKEND_NAMED_ROOT_SPACE } };
-    	const erx_fiasco_arg_budget_t root_budget = { .admitted = { .named = ERX_BACKEND_NAMED_ROOT_BUDGET } };
-    	const erx_fiasco_arg_thread_t own = { .admitted = { .named = ERX_BACKEND_NAMED_OWN_THREAD, .index = 2 } };
-    	const erx_fiasco_arg_object_t calling = { .admitted = { .named = ERX_BACKEND_NAMED_CALLING_THREAD } };
-    	const uint32_t *const named = erx_fiasco_arg_group_record(&group);
+# An owner takes a record only from an argument whose entry names one: the
+# emitted record accessors give the record's index for an entry's record, and
+# NULL for an absent argument and for every reserved value, the root's or any
+# task's ERX_CAP_SELF (its own space, its budget, its home group, which reach a
+# record through no entry), the calling thread and an own thread, never index 0.
+RECORD_DRIVER = <<~C
+  int
+  main(void)
+  {
+  	const erx_fiasco_arg_group_t group = { .admitted = { .named = ERX_BACKEND_NAMED_RECORD, .index = 7, .entry = 3 } };
+  	const erx_fiasco_arg_group_t absent = { .admitted = { .named = ERX_BACKEND_NAMED_NOTHING } };
+  	const erx_fiasco_arg_group_t home = { .admitted = { .named = ERX_BACKEND_NAMED_RECORD, .index = 5 } };
+  	const erx_fiasco_arg_space_t root_space = { .admitted = { .named = ERX_BACKEND_NAMED_ROOT_SPACE } };
+  	const erx_fiasco_arg_space_t own_space = { .admitted = { .named = ERX_BACKEND_NAMED_RECORD, .index = 4 } };
+  	const erx_fiasco_arg_budget_t root_budget = { .admitted = { .named = ERX_BACKEND_NAMED_ROOT_BUDGET } };
+  	const erx_fiasco_arg_budget_t own_budget = { .admitted = { .named = ERX_BACKEND_NAMED_RECORD, .index = 6 } };
+  	const erx_fiasco_arg_thread_t own = { .admitted = { .named = ERX_BACKEND_NAMED_OWN_THREAD, .index = 2 } };
+  	const erx_fiasco_arg_object_t calling = { .admitted = { .named = ERX_BACKEND_NAMED_CALLING_THREAD } };
+  	const uint32_t *const named = erx_fiasco_arg_group_record(&group);
 
-    	return (named == NULL || *named != 7 || erx_fiasco_arg_group_record(&absent) != NULL ||
-    	    erx_fiasco_arg_space_record(&root_space) != NULL || erx_fiasco_arg_budget_record(&root_budget) != NULL ||
-    	    erx_fiasco_arg_thread_record(&own) != NULL || erx_fiasco_arg_object_record(&calling) != NULL);
-    }
-  C
+  	return (named == NULL || *named != 7 || erx_fiasco_arg_group_record(&absent) != NULL ||
+  	    erx_fiasco_arg_group_record(&home) != NULL || erx_fiasco_arg_space_record(&own_space) != NULL ||
+  	    erx_fiasco_arg_budget_record(&own_budget) != NULL ||
+  	    erx_fiasco_arg_space_record(&root_space) != NULL || erx_fiasco_arg_budget_record(&root_budget) != NULL ||
+  	    erx_fiasco_arg_thread_record(&own) != NULL || erx_fiasco_arg_object_record(&calling) != NULL);
+  }
+C
 
   def test_a_record_accessor_gives_a_record_only_for_an_argument_that_names_one
     source = File.read(File.join(Erx::Generated::OUTPUT, GENERATED, 'wire.c'))

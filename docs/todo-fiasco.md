@@ -1071,11 +1071,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   (`vm_rules.c`, `erx_fiasco_vm_map_rights`), a copy for `WRITE` on its destination and `READ` on its source, a
   supply and a seal for `SUPPLY`, an image map for the slice's `MAP` (`service_task.c`, `task_image_entry`),
   `erx_mem_child` for its parent's `READ` and `CHILD`, and `erx_mem_dma_addr` for `PHYS`; so does the wall clock's setter (`time_page.c`, `WRITE`), and a created space's first thread's entry, a start for
-  `CONTROL` and an affinity for `CONFIGURE` (`service.c`, `erx_fiasco_thread_handle_name`). A connection's
+  `CONTROL` and an affinity for `CONFIGURE` (the wire rows of `abi/erx_abi.txt`, `thread_start` and
+  `thread_set_affinity`). A connection's
   peer side, a program's lane side, a pipe's ring and the time page, each passed without `WRITE`, map read-only
-  and take no copy. But a create records its type's whole mask, a carve is a create (so a slice carved from a
-  `READ|MAP` slice holds its kind's whole set), and these ask the lookup for no right: the budget a raw create
-  charges (`object.c`, `object_budget_raw`, so `erx_mem_child`'s budget needs no `ALLOC`), a release listing
+  and take no copy. But a group's and an interrupt's create still record their type's whole mask, and these ask the lookup for
+  no right: the budget those raw creates charge (`object.c`, `object_budget_raw`), a release listing
   (`slice.c`, `erx_fiasco_release_entry_body`, so a slice held without `READ` still lists its entries), a
   pass (`object.c`, `erx_fiasco_cap_pass_body`, no `GIVE`), a gate's bind of a first thread's entry (`fault_gate.c`),
   and every call on a group, a gate or an interrupt
