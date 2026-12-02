@@ -47,20 +47,20 @@ erx_backend_object_at(const erx_backend_grow_table_t *objects, uint32_t index)
 }
 
 int
-erx_backend_object_take(erx_backend_grow_table_t *objects, uint32_t kind, uint32_t creator, uint64_t budget,
+erx_backend_object_take(erx_backend_grow_table_t *objects, erx_ktype_t type, uint32_t creator, uint64_t budget,
     uint32_t *index)
 {
 	const uint32_t capacity = erx_backend_grow_table_capacity(objects);
 	uint32_t found = 0;
 	erx_backend_object_t *record;
 
-	while (found < capacity && erx_backend_object_at(objects, found)->kind != ERX_BACKEND_OBJECT_FREE)
+	while (found < capacity && erx_backend_object_at(objects, found)->type != ERX_BACKEND_OBJECT_FREE)
 		found++;
 	/* A record a grow adds reads zero: free, at generation 0. */
 	if (found == capacity && (capacity == UINT32_MAX || erx_backend_grow_table_room(objects, capacity + 1) != ERX_OK))
 		return (ERX_ENOMEM);
 	record = erx_backend_object_at(objects, found);
-	record->kind = kind;
+	record->type = type;
 	record->creator = creator;
 	record->budget = budget;
 	record->handles = 0;
@@ -82,24 +82,24 @@ erx_backend_object_free(erx_backend_grow_table_t *objects, uint32_t index)
 	record->ending = 0;
 	record->kept = 0;
 	if (record->generation == UINT32_MAX) {
-		record->kind = ERX_BACKEND_OBJECT_RETIRED;
+		record->type = ERX_BACKEND_OBJECT_RETIRED;
 		return (held);
 	}
 	record->generation++;
-	record->kind = ERX_BACKEND_OBJECT_FREE;
+	record->type = ERX_BACKEND_OBJECT_FREE;
 	return (held);
 }
 
 void
 erx_backend_object_unmake(erx_backend_grow_table_t *objects, uint32_t index)
 {
-	erx_backend_object_at(objects, index)->kind = ERX_BACKEND_OBJECT_FREE;
+	erx_backend_object_at(objects, index)->type = ERX_BACKEND_OBJECT_FREE;
 }
 
 bool
 erx_backend_object_live(const erx_backend_object_t *record)
 {
-	return (record->kind != ERX_BACKEND_OBJECT_FREE && record->kind != ERX_BACKEND_OBJECT_RETIRED);
+	return (record->type != ERX_BACKEND_OBJECT_FREE && record->type != ERX_BACKEND_OBJECT_RETIRED);
 }
 
 bool
@@ -157,10 +157,10 @@ erx_backend_handle_add(erx_backend_grow_table_t *objects, erx_backend_handles_t 
 
 int
 erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles, uint64_t handle,
-    uint32_t kind, uint32_t needed, uint32_t *index)
+    erx_ktype_t type, uint32_t needed, uint32_t *index)
 {
 	const erx_backend_handle_entry_t *entry;
-	const int status = handle_lookup(objects, handles, handle, kind, needed, &entry);
+	const int status = handle_lookup(objects, handles, handle, type, needed, &entry);
 
 	if (status == ERX_OK)
 		*index = entry->object - 1;
@@ -172,7 +172,7 @@ erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_han
     erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *index, uint32_t *rights)
 {
 	const erx_backend_handle_entry_t *entry;
-	const int status = handle_lookup(objects, from, handle, ERX_BACKEND_OBJECT_ANY, 0, &entry);
+	const int status = handle_lookup(objects, from, handle, ERX_BACKEND_TYPE_ANY, 0, &entry);
 
 	if (status != ERX_OK)
 		return (status);
@@ -234,18 +234,18 @@ erx_backend_handles_clear(erx_backend_handles_t *handles)
 /*
  * The one lookup. The entry step (the number within the table, the entry in use, the
  * generation) and then the object step (the record live at the entry's record
- * generation) each fail ERX_ESTALE, before the kind and the rights are looked at, so
- * ERX_ETYPE means a live object of another kind and nothing else.
+ * generation) each fail ERX_ESTALE, before the type and the rights are looked at, so
+ * ERX_ETYPE means a live object of another type and nothing else.
  */
 static int
 handle_lookup(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles, uint64_t handle,
-    uint32_t kind, uint32_t needed, const erx_backend_handle_entry_t **found)
+    erx_ktype_t type, uint32_t needed, const erx_backend_handle_entry_t **found)
 {
 	const erx_backend_handle_entry_t *const entry = entry_step(handles, handle);
 
 	if (entry == NULL || !entry_live(objects, entry))
 		return (ERX_ESTALE);
-	if (kind != ERX_BACKEND_OBJECT_ANY && erx_backend_object_at(objects, entry->object - 1)->kind != kind)
+	if (type != ERX_BACKEND_TYPE_ANY && erx_backend_object_at(objects, entry->object - 1)->type != type)
 		return (ERX_ETYPE);
 	if ((entry->rights & needed) != needed)
 		return (ERX_ERIGHTS);

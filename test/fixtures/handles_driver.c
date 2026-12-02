@@ -34,7 +34,7 @@
 #define LIMIT		3u
 #define DEPTH		6u
 #define SERIALS		(DEPTH + 1u)
-#define OTHER_KIND	(ERX_BACKEND_OBJECT_MEMORY + 1u)
+#define OTHER_TYPE	ERX_K_GATE
 #define RIGHTS		(ERX_HR_READ | ERX_HR_MAP)
 #define GENERATION_LAST	ERX_BACKEND_HANDLE_GENERATION_LAST
 #define NUMBER_MASK	((UINT64_C(1) << ERX_CAP_SLOT_BITS) - 1)
@@ -147,7 +147,7 @@ model_entry(const model_t *model, uint64_t value)
 	    model->generation[number - 1] == value >> ERX_CAP_SLOT_BITS);
 }
 
-/* What the lookup must answer for value, of any kind and needing no right, by the model alone. */
+/* What the lookup must answer for value, of any type and needing no right, by the model alone. */
 static int
 model_find(const model_t *model, uint64_t value)
 {
@@ -212,7 +212,7 @@ static void
 age(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles, model_t *model)
 {
 	for (uint32_t index = 0; index < erx_backend_grow_table_capacity(objects); index++)
-		if (erx_backend_object_at(objects, index)->kind == ERX_BACKEND_OBJECT_FREE) {
+		if (erx_backend_object_at(objects, index)->type == ERX_BACKEND_OBJECT_FREE) {
 			erx_backend_object_at(objects, index)->generation = UINT32_MAX;
 			break;
 		}
@@ -229,7 +229,7 @@ check_value(const erx_backend_grow_table_t *objects, const erx_backend_handles_t
 {
 	uint32_t index = UINT32_MAX;
 	const int want = model_find(model, value);
-	const int got = erx_backend_handle_find(objects, handles, value, ERX_BACKEND_OBJECT_MEMORY, 0, &index);
+	const int got = erx_backend_handle_find(objects, handles, value, ERX_K_MEMORY, 0, &index);
 
 	check(got == want, "a handle answers otherwise than the model", value);
 	if (got == ERX_OK)
@@ -266,7 +266,7 @@ apply(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles, model_t
 
 	switch (step->op) {
 	case OP_CREATE:
-		check(erx_backend_object_take(objects, ERX_BACKEND_OBJECT_MEMORY, 7, 9, &index) == ERX_OK, "a take failed", 0);
+		check(erx_backend_object_take(objects, ERX_K_MEMORY, 7, 9, &index) == ERX_OK, "a take failed", 0);
 		for (serial = 0; serial < model->serials; serial++)
 			check(!model->live[serial] || model->record[serial] != index, "a take reused a live record", index);
 		status = erx_backend_handle_add(objects, handles, index, RIGHTS, &handle);
@@ -319,7 +319,7 @@ apply(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles, model_t
 		model_release(model, step->number);
 		return;
 	case OP_DESTROY:
-		status = erx_backend_handle_find(objects, handles, value, ERX_BACKEND_OBJECT_ANY, 0, &index);
+		status = erx_backend_handle_find(objects, handles, value, ERX_BACKEND_TYPE_ANY, 0, &index);
 		check(status == model_find(model, value), "a destroy's find answered otherwise", value);
 		if (status == ERX_OK) {
 			erx_backend_object_free(objects, index);
@@ -398,14 +398,14 @@ close_tables(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles)
 	check(pages_held == 0, "a table kept a page", pages_held);
 }
 
-/* A new record of kind with an entry naming it; returns the entry's value. */
+/* A new record of type with an entry naming it; returns the entry's value. */
 static uint64_t
-create(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles, uint32_t kind, uint32_t *index)
+create(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles, erx_ktype_t type, uint32_t *index)
 {
 	uint64_t value = 0;
 
-	check(erx_backend_object_take(objects, kind, 0, 0, index) == ERX_OK &&
-	    erx_backend_handle_add(objects, handles, *index, RIGHTS, &value) == ERX_OK, "a create failed", kind);
+	check(erx_backend_object_take(objects, type, 0, 0, index) == ERX_OK &&
+	    erx_backend_handle_add(objects, handles, *index, RIGHTS, &value) == ERX_OK, "a create failed", type);
 	return (value);
 }
 
@@ -430,7 +430,7 @@ count_unheld(uint32_t index)
 
 /*
  * The old value, used after its entry is taken again, names nothing: ERX_ESTALE, never
- * the new object, whether the new object is of the old one's kind or of another.
+ * the new object, whether the new object is of the old one's type or of another.
  */
 static void
 case_stale_after_reuse(void)
@@ -441,16 +441,16 @@ case_stale_after_reuse(void)
 	uint64_t old, fresh, other;
 
 	open_tables(&objects, &handles, 1, "stale_after_reuse");
-	old = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+	old = create(&objects, &handles, ERX_K_MEMORY, &index);
 	close_last(&objects, &handles, old);
-	fresh = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+	fresh = create(&objects, &handles, ERX_K_MEMORY, &index);
 	check((fresh & NUMBER_MASK) == (old & NUMBER_MASK), "a table of one entry gave another", fresh);
-	check(erx_backend_handle_find(&objects, &handles, old, ERX_BACKEND_OBJECT_MEMORY, 0, &found) == ERX_ESTALE,
+	check(erx_backend_handle_find(&objects, &handles, old, ERX_K_MEMORY, 0, &found) == ERX_ESTALE,
 	    "the old value names the new object", found);
 	close_last(&objects, &handles, fresh);
-	other = create(&objects, &handles, OTHER_KIND, &index);
-	check(erx_backend_handle_find(&objects, &handles, fresh, ERX_BACKEND_OBJECT_MEMORY, 0, &found) == ERX_ESTALE,
-	    "a value whose entry another kind took answers otherwise than ERX_ESTALE", other);
+	other = create(&objects, &handles, OTHER_TYPE, &index);
+	check(erx_backend_handle_find(&objects, &handles, fresh, ERX_K_MEMORY, 0, &found) == ERX_ESTALE,
+	    "a value whose entry another type took answers otherwise than ERX_ESTALE", other);
 	close_tables(&objects, &handles);
 }
 
@@ -464,23 +464,23 @@ case_retirement(void)
 	uint64_t first, second, last, refused = 0;
 
 	open_tables(&objects, &handles, 2, "retirement");
-	first = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+	first = create(&objects, &handles, ERX_K_MEMORY, &index);
 	close_last(&objects, &handles, first);
 	entry_age(&handles, 1, GENERATION_LAST);
-	second = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
-	last = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+	second = create(&objects, &handles, ERX_K_MEMORY, &index);
+	last = create(&objects, &handles, ERX_K_MEMORY, &index);
 	check(second == value_of(2, 0) && last == value_of(1, GENERATION_LAST), "the entries came in another order", last);
-	check(erx_backend_handle_find(&objects, &handles, last, ERX_BACKEND_OBJECT_MEMORY, 0, &found) == ERX_OK,
+	check(erx_backend_handle_find(&objects, &handles, last, ERX_K_MEMORY, 0, &found) == ERX_OK,
 	    "a value at the last generation was refused", last);
 	close_last(&objects, &handles, last);
-	check(erx_backend_handle_find(&objects, &handles, last, ERX_BACKEND_OBJECT_MEMORY, 0, &found) == ERX_ESTALE &&
-	    erx_backend_handle_find(&objects, &handles, first, ERX_BACKEND_OBJECT_MEMORY, 0, &found) == ERX_ESTALE,
+	check(erx_backend_handle_find(&objects, &handles, last, ERX_K_MEMORY, 0, &found) == ERX_ESTALE &&
+	    erx_backend_handle_find(&objects, &handles, first, ERX_K_MEMORY, 0, &found) == ERX_ESTALE,
 	    "a retired entry's value was found", last);
-	check(erx_backend_object_take(&objects, ERX_BACKEND_OBJECT_MEMORY, 0, 0, &index) == ERX_OK, "a take failed", 0);
+	check(erx_backend_object_take(&objects, ERX_K_MEMORY, 0, 0, &index) == ERX_OK, "a take failed", 0);
 	check(erx_backend_handle_add(&objects, &handles, index, RIGHTS, &refused) == ERX_ELIMIT,
 	    "a retired entry was taken again", refused);
 	close_last(&objects, &handles, second);
-	check(erx_backend_object_take(&objects, ERX_BACKEND_OBJECT_MEMORY, 0, 0, &index) == ERX_OK, "a take failed", 0);
+	check(erx_backend_object_take(&objects, ERX_K_MEMORY, 0, 0, &index) == ERX_OK, "a take failed", 0);
 	check(erx_backend_handle_add(&objects, &handles, index, RIGHTS, &refused) == ERX_OK && refused == value_of(2, 1),
 	    "the one entry left was not taken", refused);
 	check(erx_backend_handles_used(&handles) == 1, "a retired entry counts as in use", 0);
@@ -497,21 +497,21 @@ case_reuse_order(void)
 	uint32_t index;
 
 	open_tables(&objects, &handles, 4, "reuse_order");
-	value[0] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
-	value[1] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+	value[0] = create(&objects, &handles, ERX_K_MEMORY, &index);
+	value[1] = create(&objects, &handles, ERX_K_MEMORY, &index);
 	check(value[0] == value_of(1, 0) && value[1] == value_of(2, 0), "never-used entries were taken out of index order",
 	    value[0]);
 	close_last(&objects, &handles, value[0]);
-	value[2] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
-	value[3] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+	value[2] = create(&objects, &handles, ERX_K_MEMORY, &index);
+	value[3] = create(&objects, &handles, ERX_K_MEMORY, &index);
 	check(value[2] == value_of(3, 0) && value[3] == value_of(4, 0),
 	    "a closed entry was taken before a never-used one", value[2]);
-	value[0] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+	value[0] = create(&objects, &handles, ERX_K_MEMORY, &index);
 	check(value[0] == value_of(1, 1), "the closed entry was not taken last", value[0]);
 	close_last(&objects, &handles, value[2]);
 	close_last(&objects, &handles, value[0]);
-	value[2] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
-	value[0] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+	value[2] = create(&objects, &handles, ERX_K_MEMORY, &index);
+	value[0] = create(&objects, &handles, ERX_K_MEMORY, &index);
 	check(value[2] == value_of(3, 1) && value[0] == value_of(1, 2), "the entry freed first was not taken first",
 	    value[2]);
 	close_tables(&objects, &handles);
@@ -534,10 +534,10 @@ case_limits_and_pool(void)
 	current_case = "limits_and_pool";
 	pages_left = 0;
 	erx_backend_objects_init(&objects, &source);
-	check(erx_backend_object_take(&objects, ERX_BACKEND_OBJECT_MEMORY, 0, 0, &index) == ERX_ENOMEM,
+	check(erx_backend_object_take(&objects, ERX_K_MEMORY, 0, 0, &index) == ERX_ENOMEM,
 	    "a take with no page was given", 0);
 	pages_left = 2;
-	check(erx_backend_object_take(&objects, ERX_BACKEND_OBJECT_MEMORY, 0, 0, &index) == ERX_OK && index == 0,
+	check(erx_backend_object_take(&objects, ERX_K_MEMORY, 0, 0, &index) == ERX_OK && index == 0,
 	    "the first take is not record 0", index);
 	erx_backend_handles_init(&handles, per_page + 1, &source);
 	pages_left = 0;
@@ -562,7 +562,7 @@ case_limits_and_pool(void)
 	    "the add the limit allows failed", handle);
 	check(erx_backend_handle_add(&objects, &handles, index, RIGHTS, &handle) == ERX_ELIMIT,
 	    "an add past the limit was given", 0);
-	check(erx_backend_handle_find(&objects, &handles, per_page + 2u, ERX_BACKEND_OBJECT_ANY, 0, &found) == ERX_ESTALE,
+	check(erx_backend_handle_find(&objects, &handles, per_page + 2u, ERX_BACKEND_TYPE_ANY, 0, &found) == ERX_ESTALE,
 	    "an entry past the limit was found", 0);
 	check(erx_backend_object_at(&objects, 0)->handles == per_page + 1u &&
 	    erx_backend_handles_used(&handles) == per_page + 1u, "the record or the table miscounts its handles", 0);
@@ -590,38 +590,38 @@ case_refusals(void)
 	bool freed;
 
 	open_tables(&objects, &handles, 0, "refusals");
-	check(erx_backend_object_take(&objects, ERX_BACKEND_OBJECT_MEMORY, 3, 4, &index) == ERX_OK, "a take failed", 0);
+	check(erx_backend_object_take(&objects, ERX_K_MEMORY, 3, 4, &index) == ERX_OK, "a take failed", 0);
 	check(erx_backend_handle_add(&objects, &handles, index, RIGHTS, &handle) == ERX_ELIMIT,
 	    "a table of no entries took one", 0);
 	erx_backend_handles_init(&handles, ERX_CAPS_MAX, &source);
 	check(erx_backend_handle_add(&objects, &handles, index, RIGHTS, &handle) == ERX_OK && handle == 1, "an add failed",
 	    0);
 	for (size_t at = 0; at < sizeof(strays) / sizeof(strays[0]); at++)
-		check(erx_backend_handle_find(&objects, &handles, strays[at], ERX_BACKEND_OBJECT_ANY, 0, &found) == ERX_ESTALE,
+		check(erx_backend_handle_find(&objects, &handles, strays[at], ERX_BACKEND_TYPE_ANY, 0, &found) == ERX_ESTALE,
 		    "a value that names no entry in use was found", strays[at]);
-	check(erx_backend_handle_find(&objects, &handles, value_of(1, 1), ERX_BACKEND_OBJECT_ANY, 0, &found) == ERX_ESTALE,
+	check(erx_backend_handle_find(&objects, &handles, value_of(1, 1), ERX_BACKEND_TYPE_ANY, 0, &found) == ERX_ESTALE,
 	    "a value of another generation was found", 0);
-	check(erx_backend_handle_find(&objects, &handles, handle, OTHER_KIND, 0, &found) == ERX_ETYPE,
-	    "a kind was not checked", 0);
-	check(erx_backend_handle_find(&objects, &handles, handle, OTHER_KIND, ERX_HR_WRITE, &found) == ERX_ETYPE,
-	    "the rights were checked before the kind", 0);
-	check(erx_backend_handle_find(&objects, &handles, handle, ERX_BACKEND_OBJECT_MEMORY, RIGHTS | ERX_HR_WRITE,
+	check(erx_backend_handle_find(&objects, &handles, handle, OTHER_TYPE, 0, &found) == ERX_ETYPE,
+	    "a type was not checked", 0);
+	check(erx_backend_handle_find(&objects, &handles, handle, OTHER_TYPE, ERX_HR_WRITE, &found) == ERX_ETYPE,
+	    "the rights were checked before the type", 0);
+	check(erx_backend_handle_find(&objects, &handles, handle, ERX_K_MEMORY, RIGHTS | ERX_HR_WRITE,
 	    &found) == ERX_ERIGHTS, "a right the entry lacks was granted", 0);
-	check(erx_backend_handle_find(&objects, &handles, handle, ERX_BACKEND_OBJECT_MEMORY, RIGHTS, &found) == ERX_OK &&
+	check(erx_backend_handle_find(&objects, &handles, handle, ERX_K_MEMORY, RIGHTS, &found) == ERX_OK &&
 	    found == index, "the rights the entry holds were refused", found);
 	check(erx_backend_handle_copy(&objects, &handles, handle, &handles, UINT32_MAX, &copy, &found, &copy_rights) ==
 	    ERX_OK && found == index && copy_rights == RIGHTS &&
-	    erx_backend_handle_find(&objects, &handles, copy, ERX_BACKEND_OBJECT_MEMORY, RIGHTS, &found) == ERX_OK &&
-	    erx_backend_handle_find(&objects, &handles, copy, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_WRITE, &found) ==
+	    erx_backend_handle_find(&objects, &handles, copy, ERX_K_MEMORY, RIGHTS, &found) == ERX_OK &&
+	    erx_backend_handle_find(&objects, &handles, copy, ERX_K_MEMORY, ERX_HR_WRITE, &found) ==
 	    ERX_ERIGHTS, "a dup's rights are not its source's", copy);
 	check(erx_backend_handle_copy(&objects, &handles, handle, &handles, ERX_HR_READ, &narrow, &found, &copy_rights) ==
 	    ERX_OK && copy_rights == ERX_HR_READ &&
-	    erx_backend_handle_find(&objects, &handles, narrow, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_MAP, &found) ==
+	    erx_backend_handle_find(&objects, &handles, narrow, ERX_K_MEMORY, ERX_HR_MAP, &found) ==
 	    ERX_ERIGHTS, "a copy kept a right its mask left out", narrow);
 	erx_backend_handles_init(&other, 1, &source);
 	check(erx_backend_handle_copy(&objects, &handles, handle, &other, RIGHTS | ERX_HR_WRITE, &theirs, &found,
 	    &copy_rights) == ERX_OK && found == index && copy_rights == RIGHTS &&
-	    erx_backend_handle_find(&objects, &other, theirs, ERX_BACKEND_OBJECT_MEMORY, ERX_HR_WRITE, &found) ==
+	    erx_backend_handle_find(&objects, &other, theirs, ERX_K_MEMORY, ERX_HR_WRITE, &found) ==
 	    ERX_ERIGHTS, "a copy into another table gained a right its source lacks", theirs);
 	check(erx_backend_handle_close(&objects, &other, theirs, &freed, &found) == ERX_OK && !freed &&
 	    erx_backend_handle_close(&objects, &handles, narrow, &freed, &found) == ERX_OK && !freed,
@@ -649,13 +649,13 @@ case_refusals(void)
 	/* A record taken again is not kept, whatever its last object was. */
 	erx_backend_object_at(&objects, index)->kept = 1;
 	erx_backend_object_free(&objects, index);
-	check(erx_backend_object_at(&objects, index)->kind == ERX_BACKEND_OBJECT_FREE &&
+	check(erx_backend_object_at(&objects, index)->type == ERX_BACKEND_OBJECT_FREE &&
 	    erx_backend_object_at(&objects, index)->generation == 1, "a free did not move the generation on", 0);
-	check(erx_backend_object_take(&objects, ERX_BACKEND_OBJECT_MEMORY, 3, 4, &found) == ERX_OK && found == index,
+	check(erx_backend_object_take(&objects, ERX_K_MEMORY, 3, 4, &found) == ERX_OK && found == index,
 	    "a freed record was not taken again", found);
 	check(erx_backend_object_at(&objects, index)->kept == 0, "a freed record kept its keep", 0);
 	erx_backend_object_unmake(&objects, index);
-	check(erx_backend_object_at(&objects, index)->kind == ERX_BACKEND_OBJECT_FREE &&
+	check(erx_backend_object_at(&objects, index)->type == ERX_BACKEND_OBJECT_FREE &&
 	    erx_backend_object_at(&objects, index)->generation == 1, "an unmake moved the generation", 0);
 	close_tables(&objects, &handles);
 }
@@ -679,15 +679,15 @@ case_reap_after_destroy(void)
 
 	open_tables(&objects, &creator, 4, "reap_after_destroy");
 	erx_backend_handles_init(&other, 2, &source);
-	gone = create(&objects, &creator, ERX_BACKEND_OBJECT_MEMORY, &index);
+	gone = create(&objects, &creator, ERX_K_MEMORY, &index);
 	check(erx_backend_handle_add(&objects, &other, index, RIGHTS, &theirs) == ERX_OK && theirs == value_of(1, 0),
 	    "the other table's add failed", theirs);
 	erx_backend_object_free(&objects, index);
-	kept = create(&objects, &creator, OTHER_KIND, &again);
+	kept = create(&objects, &creator, OTHER_TYPE, &again);
 	check(again == index, "the record was not taken again", again);
 	check(erx_backend_handle_add(&objects, &other, again, RIGHTS, &kept_theirs) == ERX_OK &&
 	    kept_theirs == value_of(2, 0), "the other table's second add failed", kept_theirs);
-	check(erx_backend_handle_find(&objects, &other, theirs, ERX_BACKEND_OBJECT_ANY, 0, &found) == ERX_ESTALE,
+	check(erx_backend_handle_find(&objects, &other, theirs, ERX_BACKEND_TYPE_ANY, 0, &found) == ERX_ESTALE,
 	    "a destroyed object's entry names the new one", found);
 	erx_backend_handles_reap(&objects, &creator);
 	erx_backend_handles_reap(&objects, &other);
@@ -695,17 +695,17 @@ case_reap_after_destroy(void)
 	    "a destroyed object's entry stayed taken", erx_backend_handles_used(&other));
 	check(erx_backend_object_at(&objects, again)->handles == 2, "the new object lost a holder",
 	    erx_backend_object_at(&objects, again)->handles);
-	check(erx_backend_handle_find(&objects, &creator, gone, ERX_BACKEND_OBJECT_ANY, 0, &found) == ERX_ESTALE &&
-	    erx_backend_handle_find(&objects, &other, theirs, ERX_BACKEND_OBJECT_ANY, 0, &found) == ERX_ESTALE &&
+	check(erx_backend_handle_find(&objects, &creator, gone, ERX_BACKEND_TYPE_ANY, 0, &found) == ERX_ESTALE &&
+	    erx_backend_handle_find(&objects, &other, theirs, ERX_BACKEND_TYPE_ANY, 0, &found) == ERX_ESTALE &&
 	    erx_backend_handle_close(&objects, &other, theirs, &freed, &found) == ERX_ESTALE,
 	    "a reaped entry's value answers otherwise than ERX_ESTALE", theirs);
-	check(erx_backend_handle_find(&objects, &other, kept_theirs, OTHER_KIND, 0, &found) == ERX_OK && found == again,
+	check(erx_backend_handle_find(&objects, &other, kept_theirs, OTHER_TYPE, 0, &found) == ERX_OK && found == again,
 	    "the new object's handle went with the reap", kept_theirs);
 	check(erx_backend_handle_close(&objects, &other, kept_theirs, &freed, &found) == ERX_OK && !freed,
 	    "a close of one of two handles failed", kept_theirs);
 	check(erx_backend_handle_add(&objects, &other, again, RIGHTS, &fresh) == ERX_OK, "the other table's add failed",
 	    fresh);
-	check(erx_backend_handle_find(&objects, &other, theirs, OTHER_KIND, 0, &found) == ERX_ESTALE,
+	check(erx_backend_handle_find(&objects, &other, theirs, OTHER_TYPE, 0, &found) == ERX_ESTALE,
 	    "a reaped entry's old value names the new object", found);
 	check(fresh == value_of(1, 1), "the reaped entry was not taken first", fresh);
 	check(erx_backend_handle_close(&objects, &other, fresh, &freed, &found) == ERX_OK && !freed,
@@ -733,7 +733,7 @@ case_thread_handle_names_no_entry(void)
 
 	open_tables(&objects, &handles, ENTRIES, "thread_handle_names_no_entry");
 	for (uint32_t at = 0; at < ENTRIES; at++)
-		values[at] = create(&objects, &handles, ERX_BACKEND_OBJECT_MEMORY, &index);
+		values[at] = create(&objects, &handles, ERX_K_MEMORY, &index);
 	for (uint32_t at = 0; at < ERX_FIASCO_TASK_THREADS; at++) {
 		const uint64_t thread = erx_fiasco_thread_handle(at);
 
@@ -746,7 +746,7 @@ case_thread_handle_names_no_entry(void)
 		    thread);
 	}
 	for (uint32_t at = 0; at < ENTRIES; at++) {
-		check(erx_backend_handle_find(&objects, &handles, values[at], ERX_BACKEND_OBJECT_MEMORY, 0, &found) == ERX_OK,
+		check(erx_backend_handle_find(&objects, &handles, values[at], ERX_K_MEMORY, 0, &found) == ERX_OK,
 		    "an entry went with a thread handle's close", values[at]);
 		check(!erx_fiasco_thread_handle_index(values[at], &slot), "an entry reads as a thread handle", values[at]);
 		close_last(&objects, &handles, values[at]);

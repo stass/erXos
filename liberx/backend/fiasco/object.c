@@ -5,7 +5,7 @@
 
 /*
  * The effects around handles.c: which table is a task's, and what ending an object
- * of each kind gives back. Every decision about records, generations and entries is
+ * of each type gives back. Every decision about records, generations and entries is
  * the core's.
  *
  * Each task's range table keeps its mapping records (vm.c); a record here counts them,
@@ -44,8 +44,7 @@ static int	object_entry_close(uint32_t, uint64_t, bool *, uint32_t *);
 static int	object_entry_place(uint32_t, uint32_t, uint64_t, uint32_t);
 static erx_backend_handles_t *object_handles_of(uint32_t);
 static int	object_pass_item(uint32_t, uint32_t, erx_msg_item_t *);
-static int	object_pass_type(uint32_t, erx_ktype_t *);
-static erx_ktype_t object_type(uint32_t);
+static int	object_pass_type(erx_ktype_t);
 static void	object_later(uint32_t);
 static void	object_release(uint32_t);
 static void	object_unheld(uint32_t);
@@ -134,17 +133,17 @@ erx_fiasco_object_drain(void)
 }
 
 int
-erx_fiasco_object_create(uint32_t task, uint32_t kind, uint64_t budget, erx_fiasco_object_fill_t fill, const void *request,
+erx_fiasco_object_create(uint32_t task, erx_ktype_t type, uint64_t budget, erx_fiasco_object_fill_t fill, const void *request,
     uint64_t *handle)
 {
-	const uint32_t rights = erx_ktype_rights_mask(object_type(kind));
+	const uint32_t rights = erx_ktype_rights_mask(type);
 	uint64_t charged;
 	uint32_t index;
 	int status = erx_fiasco_budget_named(task, budget, &charged);
 
 	if (status != ERX_OK)
 		return (status);
-	status = erx_backend_object_take(&object_records, kind, task, charged, &index);
+	status = erx_backend_object_take(&object_records, type, task, charged, &index);
 	if (status != ERX_OK)
 		return (status);
 	status = fill(index, request);
@@ -192,9 +191,9 @@ erx_fiasco_object_handles_used_all(void)
 }
 
 int
-erx_fiasco_object_find(uint32_t task, uint64_t handle, uint32_t kind, uint32_t needed, uint32_t *index)
+erx_fiasco_object_find(uint32_t task, uint64_t handle, erx_ktype_t type, uint32_t needed, uint32_t *index)
 {
-	return (erx_backend_handle_find(&object_records, object_handles_of(task), handle, kind, needed, index));
+	return (erx_backend_handle_find(&object_records, object_handles_of(task), handle, type, needed, index));
 }
 
 void
@@ -253,7 +252,7 @@ int
 erx_fiasco_object_destroy_body(uint32_t task, uint64_t handle)
 {
 	uint32_t index;
-	const int status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_ANY, 0, &index);
+	const int status = erx_fiasco_object_find(task, handle, ERX_BACKEND_TYPE_ANY, 0, &index);
 	const erx_backend_object_t *record;
 
 	if (status != ERX_OK)
@@ -262,10 +261,10 @@ erx_fiasco_object_destroy_body(uint32_t task, uint64_t handle)
 	if (record->creator != task || record->kept != 0)
 		return (ERX_ERIGHTS);
 	/* A group never goes before its threads, which end only by their own exit or with their task. */
-	if (record->kind == ERX_BACKEND_OBJECT_GROUP && erx_fiasco_group_home_has_threads(index))
+	if (record->type == ERX_K_GROUP && erx_fiasco_group_home_has_threads(index))
 		return (ERX_ENOTSUP);
 	/* A started thread ends only by its own exit or with its task. */
-	if (record->kind == ERX_BACKEND_OBJECT_THREAD && erx_fiasco_task_first_started(index))
+	if (record->type == ERX_K_THREAD && erx_fiasco_task_first_started(index))
 		return (ERX_ENOTSUP);
 	erx_fiasco_object_end(index);
 	return (ERX_OK);
@@ -286,7 +285,7 @@ object_later(uint32_t index)
 static void
 object_unheld(uint32_t index)
 {
-	if (erx_backend_object_at(&object_records, index)->kind == ERX_BACKEND_OBJECT_GROUP &&
+	if (erx_backend_object_at(&object_records, index)->type == ERX_K_GROUP &&
 	    erx_fiasco_group_home_has_threads(index))
 		return;
 	erx_fiasco_object_end(index);
@@ -353,10 +352,12 @@ object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
 		return (ERX_EINVAL);
 	if (erx_msg_item_desc_type_get(item->desc) != 0)
 		return (ERX_ENOTSUP);
-	status = erx_fiasco_object_find(from, item->cap.raw, ERX_BACKEND_OBJECT_ANY, 0, &index);
-	if (status == ERX_OK)
-		status = object_pass_type(erx_backend_object_at(&object_records, index)->kind, &type);
-	/* The kind is checked before anything is added; the copy then looks the handle up again. */
+	status = erx_fiasco_object_find(from, item->cap.raw, ERX_BACKEND_TYPE_ANY, 0, &index);
+	if (status == ERX_OK) {
+		type = erx_backend_object_at(&object_records, index)->type;
+		status = object_pass_type(type);
+	}
+	/* The type is checked before anything is added; the copy then looks the handle up again. */
 	if (status == ERX_OK)
 		status = erx_backend_handle_copy(&object_records, object_handles_of(from), item->cap.raw,
 		    object_handles_of(to), mask & ~ERX_HR_DESTROY, &value, &index, &rights);
@@ -378,66 +379,30 @@ object_pass_item(uint32_t from, uint32_t to, erx_msg_item_t *item)
 }
 
 /*
- * The type a passed handle of a record's kind reports: a memory object's; an IRQ
- * object's, which its holder triggers and acks; and a budget's and a group's, for the
- * domain library's install. A task that holds a budget's last handle ends it after its
- * own end, by the drain. A space's, a gate's or a thread's handle never passes, so that
- * handles flow down from an object's creator, and a thread entry names a thread only
- * for the creator of its space. The kinds that pass are an allow-list: every kind has
- * its case, so a new one is a build warning here until it is placed.
+ * Whether a handle of this type passes: a memory object, an IRQ object, which its
+ * holder triggers and acks, and a budget and a group, for the domain library's install.
+ * A task that holds a budget's last handle ends it after its own end, by the drain. A
+ * space's, a gate's or a thread's handle never passes, so that handles flow down from an
+ * object's creator, and a thread entry names a thread only for the creator of its space.
+ * The types that pass are an allow-list, so a new one is refused until it is placed here.
  */
 static int
-object_pass_type(uint32_t kind, erx_ktype_t *type)
+object_pass_type(erx_ktype_t type)
 {
-	switch ((erx_backend_object_kind_t)kind) {
-	case ERX_BACKEND_OBJECT_MEMORY:
-	case ERX_BACKEND_OBJECT_BUDGET:
-	case ERX_BACKEND_OBJECT_GROUP:
-	case ERX_BACKEND_OBJECT_IRQ:
-		*type = object_type(kind);
+	switch (type) {
+	case ERX_K_MEMORY:
+	case ERX_K_BUDGET:
+	case ERX_K_GROUP:
+	case ERX_K_IRQ:
 		return (ERX_OK);
-	case ERX_BACKEND_OBJECT_GATE:
-	case ERX_BACKEND_OBJECT_SPACE:
-	case ERX_BACKEND_OBJECT_THREAD:
-	case ERX_BACKEND_OBJECT_FREE:
-	case ERX_BACKEND_OBJECT_RETIRED:
-		break;
+	default:
+		return (ERX_ENOTSUP);
 	}
-	return (ERX_ENOTSUP);
-}
-
-/*
- * The ABI type of a live record's kind, whose whole rights mask a create records in
- * its entry. Every kind has its case, so a new one is a build warning here.
- */
-static erx_ktype_t
-object_type(uint32_t kind)
-{
-	switch ((erx_backend_object_kind_t)kind) {
-	case ERX_BACKEND_OBJECT_MEMORY:
-		return (ERX_K_MEMORY);
-	case ERX_BACKEND_OBJECT_GATE:
-		return (ERX_K_GATE);
-	case ERX_BACKEND_OBJECT_SPACE:
-		return (ERX_K_SPACE);
-	case ERX_BACKEND_OBJECT_BUDGET:
-		return (ERX_K_BUDGET);
-	case ERX_BACKEND_OBJECT_GROUP:
-		return (ERX_K_GROUP);
-	case ERX_BACKEND_OBJECT_IRQ:
-		return (ERX_K_IRQ);
-	case ERX_BACKEND_OBJECT_THREAD:
-		return (ERX_K_THREAD);
-	case ERX_BACKEND_OBJECT_FREE:
-	case ERX_BACKEND_OBJECT_RETIRED:
-		break;
-	}
-	return (0);
 }
 
 /*
  * Every entry a call adds ends here: an IRQ entry in irq.c's one placement, and no other
- * kind has a capability in its holder. A placement that fails takes the new entry back,
+ * type has a capability in its holder. A placement that fails takes the new entry back,
  * which leaves its record's holders as they were.
  */
 static int
@@ -447,7 +412,7 @@ object_entry_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t righ
 	bool freed;
 	int status;
 
-	if (erx_backend_object_at(&object_records, index)->kind != ERX_BACKEND_OBJECT_IRQ)
+	if (erx_backend_object_at(&object_records, index)->type != ERX_K_IRQ)
 		return (ERX_OK);
 	status = erx_fiasco_irq_place(task, index, handle, rights);
 	if (status != ERX_OK)
@@ -469,7 +434,7 @@ object_entry_close(uint32_t task, uint64_t handle, bool *freed, uint32_t *index)
 
 	if (status != ERX_OK)
 		return (status);
-	if (record != UINT32_MAX && erx_backend_object_at(&object_records, record)->kind == ERX_BACKEND_OBJECT_IRQ)
+	if (record != UINT32_MAX && erx_backend_object_at(&object_records, record)->type == ERX_K_IRQ)
 		erx_fiasco_irq_unplace(task, handle);
 	*index = record;
 	return (ERX_OK);
@@ -481,34 +446,33 @@ object_handles_of(uint32_t task)
 	return (erx_backend_grow_table_at(&object_tables, task));
 }
 
-/* Gives back what a live record's object holds; every kind has its case, so a new one is a build warning here. */
+/* Gives back what a live record's object holds: the types this backend makes; no other holds anything here. */
 static void
 object_release(uint32_t index)
 {
-	switch ((erx_backend_object_kind_t)erx_backend_object_at(&object_records, index)->kind) {
-	case ERX_BACKEND_OBJECT_MEMORY:
+	switch (erx_backend_object_at(&object_records, index)->type) {
+	case ERX_K_MEMORY:
 		erx_fiasco_vm_object_free(index);
 		break;
-	case ERX_BACKEND_OBJECT_GATE:
+	case ERX_K_GATE:
 		erx_fiasco_gate_free(index);
 		break;
-	case ERX_BACKEND_OBJECT_GROUP:
+	case ERX_K_GROUP:
 		erx_fiasco_group_free(index);
 		break;
-	case ERX_BACKEND_OBJECT_SPACE:
+	case ERX_K_SPACE:
 		erx_fiasco_task_space_release(index);
 		break;
-	case ERX_BACKEND_OBJECT_BUDGET:
+	case ERX_K_BUDGET:
 		erx_fiasco_budget_end(index);
 		break;
-	case ERX_BACKEND_OBJECT_IRQ:
+	case ERX_K_IRQ:
 		erx_fiasco_irq_free(index);
 		break;
-	case ERX_BACKEND_OBJECT_THREAD:
+	case ERX_K_THREAD:
 		erx_fiasco_task_first_release(index);
 		break;
-	case ERX_BACKEND_OBJECT_FREE:
-	case ERX_BACKEND_OBJECT_RETIRED:
+	default:
 		break;
 	}
 }
@@ -534,7 +498,7 @@ erx_fiasco_test_object_age(void)
 	for (uint32_t index = 0; index < erx_backend_grow_table_capacity(&object_records); index++) {
 		erx_backend_object_t *const record = erx_backend_object_at(&object_records, index);
 
-		if (record->kind == ERX_BACKEND_OBJECT_FREE) {
+		if (record->type == ERX_BACKEND_OBJECT_FREE) {
 			record->generation = UINT32_MAX;
 			return;
 		}

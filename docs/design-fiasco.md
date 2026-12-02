@@ -238,7 +238,7 @@ release configuration that turns those options off is the exact allowlist of
 ### Handles
 
 A handle is an entry of the holder's handle table, which the root keeps, one table per task. An
-entry names an object's record, which holds the object's kind, together with the generation that
+entry names an object's record, which holds the object's type, together with the generation that
 record had when the entry was made, and it holds the erXos rights this holder has to the object.
 A handle's value is laid out as every capability value is (`abi/kernel.txt`, "Capability values
 and tables"). Bits 0-23 hold the entry's number, which is its index plus one, so 0 stays

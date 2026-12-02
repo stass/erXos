@@ -726,7 +726,7 @@ erx_fiasco_thread_handle_name(uint32_t caller, uint64_t handle, uint32_t needed,
 	if (erx_fiasco_thread_handle_index(handle, index)) {
 		*task = caller;
 	} else {
-		status = erx_fiasco_object_find(caller, handle, ERX_BACKEND_OBJECT_THREAD, needed, &record);
+		status = erx_fiasco_object_find(caller, handle, ERX_K_THREAD, needed, &record);
 		if (status != ERX_OK)
 			return (status);
 		*task = erx_fiasco_task_first_task(record);
@@ -793,7 +793,7 @@ service_thread_create(uint32_t caller, const erx_fiasco_thread_create_request_t 
 	}
 	/* The creator's entry last, so a refusal of it deletes only what this create made. */
 	if (task != caller) {
-		status = erx_fiasco_object_create(caller, ERX_BACKEND_OBJECT_THREAD, request->budget,
+		status = erx_fiasco_object_create(caller, ERX_K_THREAD, request->budget,
 		    erx_fiasco_task_first_fill, &task, &reply->first);
 		if (status != ERX_OK) {
 			erx_fiasco_thread_delete(task, index);

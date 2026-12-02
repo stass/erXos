@@ -20,13 +20,13 @@ class HandlesTest < Minitest::Test
   CORE = %w[liberx/backend/core/handles.c liberx/backend/core/grow_table.c].freeze
   DRIVER = 'test/fixtures/handles_driver.c'
 
-  # The lookup with the entry's generation compared after the kind (the design's seeded fault).
+  # The lookup with the entry's generation compared after the type (the design's seeded fault).
   LOOKUP = <<~C
     \tconst erx_backend_handle_entry_t *const entry = entry_step(handles, handle);
 
     \tif (entry == NULL || !entry_live(objects, entry))
     \t\treturn (ERX_ESTALE);
-    \tif (kind != ERX_BACKEND_OBJECT_ANY && erx_backend_object_at(objects, entry->object - 1)->kind != kind)
+    \tif (type != ERX_BACKEND_TYPE_ANY && erx_backend_object_at(objects, entry->object - 1)->type != type)
     \t\treturn (ERX_ETYPE);
   C
   LOOKUP_GENERATION_LAST = <<~C
@@ -34,7 +34,7 @@ class HandlesTest < Minitest::Test
 
     \tif (entry == NULL || !entry_live(objects, entry))
     \t\treturn (ERX_ESTALE);
-    \tif (kind != ERX_BACKEND_OBJECT_ANY && erx_backend_object_at(objects, entry->object - 1)->kind != kind)
+    \tif (type != ERX_BACKEND_TYPE_ANY && erx_backend_object_at(objects, entry->object - 1)->type != type)
     \t\treturn (ERX_ETYPE);
     \tif (entry->generation != handle >> ERX_CAP_SLOT_BITS)
     \t\treturn (ERX_ESTALE);
@@ -57,8 +57,8 @@ class HandlesTest < Minitest::Test
   # name => [original, replacement, the driver's diagnostic]; each edits one place in handles.c.
   MUTANTS = {
     'the close not advancing the generation' => ["\tentry->generation++;\n", '', 'the old value names the new object'],
-    'the generation compared after the kind' => [LOOKUP, LOOKUP_GENERATION_LAST,
-                                                 'a value whose entry another kind took answers otherwise'],
+    'the generation compared after the type' => [LOOKUP, LOOKUP_GENERATION_LAST,
+                                                 'a value whose entry another type took answers otherwise'],
     'a retired entry put back on the list' => ["\tif (entry->generation == ERX_BACKEND_HANDLE_GENERATION_LAST)\n\t\treturn;\n",
                                                '', 'a retired entry was taken again'],
     'a stale close counted' => ["\tif (entry_live(objects, entry)) {\n",
@@ -82,8 +82,8 @@ class HandlesTest < Minitest::Test
       "\t\t\t{ (void)freed; (void)index; entry_slot(handles, number - 1)->object = 0; entry_append(handles, number); }\n",
       'a reaped entry\'s old value names the new object'
     ],
-    'a freed record taken while retired' => ["\twhile (found < capacity && erx_backend_object_at(objects, found)->kind != ERX_BACKEND_OBJECT_FREE)\n",
-                                           "\twhile (found < capacity && erx_backend_object_at(objects, found)->kind > ERX_BACKEND_OBJECT_RETIRED)\n",
+    'a freed record taken while retired' => ["\twhile (found < capacity && erx_backend_object_at(objects, found)->type != ERX_BACKEND_OBJECT_FREE)\n",
+                                           "\twhile (found < capacity && erx_backend_object_live(erx_backend_object_at(objects, found)))\n",
                                            'a handle answers otherwise than the model']
   }.freeze
 

@@ -83,7 +83,7 @@ erx_fiasco_budget_named(uint32_t task, uint64_t handle, uint64_t *charged)
 			return (ERX_EINVAL);
 		return (ERX_OK);
 	}
-	status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_BUDGET, 0, &index);
+	status = erx_fiasco_object_find(task, handle, ERX_K_BUDGET, 0, &index);
 	if (status == ERX_OK)
 		*charged = index;
 	return (status);
@@ -99,7 +99,7 @@ erx_fiasco_budget_create_body(uint32_t task, uint64_t parent, uint64_t kind, uin
 	if (kind != ERX_BUDGET_WALL && kind != ERX_BUDGET_ELASTIC)
 		return (ERX_EINVAL);
 	/* The create's one path names parent as the budget the new record is charged to. */
-	return (erx_fiasco_object_create(task, ERX_BACKEND_OBJECT_BUDGET, parent, budget_fill, &row, budget));
+	return (erx_fiasco_object_create(task, ERX_K_BUDGET, parent, budget_fill, &row, budget));
 }
 
 int
@@ -110,7 +110,7 @@ erx_fiasco_budget_resize_body(uint32_t task, uint64_t handle, uint64_t guarantee
 
 	if (task != ERX_FIASCO_TASK_ROOT || handle == ERX_CAP_SELF)
 		return (ERX_ENOTSUP);
-	status = erx_fiasco_object_find(task, handle, ERX_BACKEND_OBJECT_BUDGET, 0, &index);
+	status = erx_fiasco_object_find(task, handle, ERX_K_BUDGET, 0, &index);
 	if (status != ERX_OK)
 		return (status);
 	budget_row_of(index)->guarantee = guarantee;
@@ -156,7 +156,7 @@ budget_below(uint64_t charged, uint32_t ending)
 		if (charged == ending)
 			return (true);
 		record = charged < UINT32_MAX ? erx_fiasco_object_at((uint32_t)charged) : NULL;
-		if (record == NULL || record->kind != ERX_BACKEND_OBJECT_BUDGET)
+		if (record == NULL || record->type != ERX_K_BUDGET)
 			return (false);
 		charged = record->budget;
 	}
@@ -181,11 +181,11 @@ budget_takes(budget_sweep_t sweep, uint32_t index, const erx_backend_object_t *r
 {
 	switch (sweep) {
 	case BUDGET_SWEEP_SPACES:
-		return (record->kind == ERX_BACKEND_OBJECT_SPACE);
+		return (record->type == ERX_K_SPACE);
 	case BUDGET_SWEEP_OBJECTS:
-		return (record->kind != ERX_BACKEND_OBJECT_BUDGET);
+		return (record->type != ERX_K_BUDGET);
 	case BUDGET_SWEEP_LEAVES:
-		return (record->kind == ERX_BACKEND_OBJECT_BUDGET && !budget_charged(index));
+		return (record->type == ERX_K_BUDGET && !budget_charged(index));
 	}
 	return (false);
 }

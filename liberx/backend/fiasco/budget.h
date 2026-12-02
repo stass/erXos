@@ -12,7 +12,7 @@
 
 /*
  * Budgets as records (docs/design-fiasco.md, "Budgets and groups as records"). A
- * budget is an object record of kind budget, and like every object record it names
+ * budget is an object record of type budget, and like every object record it names
  * the budget it is charged to, which for a budget is its parent. Its kind, guarantee
  * and cap are kept here by the record's index, as given: nothing reads them back, so
  * no create, commit or carve is refused for them. The root's own budget has no record,

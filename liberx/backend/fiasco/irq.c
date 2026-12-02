@@ -6,7 +6,7 @@
 /*
  * The IRQ calls' bodies, on the service, which alone touches this table
  * (docs/design-fiasco.md, "Interrupts and readiness"). An IRQ object is an object
- * record of kind IRQ, any task's to make as a doorbell and the root's alone as a line or an MSI,
+ * record of type IRQ, any task's to make as a doorbell and the root's alone as a line or an MSI,
  * and any holder's to bind; its kernel object sits in one of the root's slots, kept here
  * with its bind. A holder triggers and acks it itself, on the capability erx_fiasco_irq_place
  * put at its entry's IRQ slot, with no request (docs/design-fiasco.md, "Handles"). The root binds
@@ -101,7 +101,7 @@ static int
 irq_named(uint32_t task, uint64_t irq, irq_object_t **object)
 {
 	uint32_t record;
-	const int status = erx_fiasco_object_find(task, irq, ERX_BACKEND_OBJECT_IRQ, 0, &record);
+	const int status = erx_fiasco_object_find(task, irq, ERX_K_IRQ, 0, &record);
 
 	if (status != ERX_OK)
 		return (status);
@@ -280,7 +280,7 @@ erx_fiasco_irq_create_body(uint32_t task, const erx_fiasco_irq_create_request_t 
 	/* A line names its interrupt; an MSI's is the frame's to choose, so it names none. */
 	if (request->selector > UINT32_MAX || (request->kind == ERX_IRQ_MSI && request->selector != 0))
 		return (ERX_EINVAL);
-	status = erx_fiasco_object_create(task, ERX_BACKEND_OBJECT_IRQ, request->budget, irq_fill, request, &reply->first);
+	status = erx_fiasco_object_create(task, ERX_K_IRQ, request->budget, irq_fill, request, &reply->first);
 	if (status != ERX_OK || request->kind != ERX_IRQ_MSI)
 		return (status);
 	/* The message comes from the line the fill took; the handle was just given, so it names the object. */
@@ -315,7 +315,7 @@ static int
 irq_group_named(uint32_t task, uint64_t group, uint32_t *record)
 {
 	if (group != ERX_CAP_SELF)
-		return (erx_fiasco_object_find(task, group, ERX_BACKEND_OBJECT_GROUP, 0, record));
+		return (erx_fiasco_object_find(task, group, ERX_K_GROUP, 0, record));
 	if (erx_fiasco_task(task)->group == 0)
 		return (ERX_EINVAL);
 	*record = erx_fiasco_task(task)->group - 1;

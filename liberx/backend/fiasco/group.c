@@ -54,7 +54,7 @@ group_fill(uint32_t index, const void *request)
 int
 erx_fiasco_group_create_body(uint32_t task, uint64_t budget, uint64_t *group)
 {
-	return (erx_fiasco_object_create(task, ERX_BACKEND_OBJECT_GROUP, budget, group_fill, NULL, group));
+	return (erx_fiasco_object_create(task, ERX_K_GROUP, budget, group_fill, NULL, group));
 }
 
 int
@@ -63,7 +63,7 @@ erx_fiasco_group_configure_body(uint32_t task, const erx_fiasco_group_configure_
 	uint32_t index;
 	int status;
 
-	status = erx_fiasco_object_find(task, request->group, ERX_BACKEND_OBJECT_GROUP, 0, &index);
+	status = erx_fiasco_object_find(task, request->group, ERX_K_GROUP, 0, &index);
 	if (status != ERX_OK)
 		return (status);
 	return (request->cpuset == 0 ? ERX_EINVAL : ERX_OK);
@@ -78,7 +78,7 @@ erx_fiasco_group_admit(uint32_t caller, uint32_t task, uint64_t group, uint32_t 
 	*record = ERX_FIASCO_GROUP_NONE;
 	if (group == ERX_CAP_NULL)
 		return (ERX_OK);
-	status = erx_fiasco_object_find(caller, group, ERX_BACKEND_OBJECT_GROUP, 0, &index);
+	status = erx_fiasco_object_find(caller, group, ERX_K_GROUP, 0, &index);
 	if (status != ERX_OK)
 		return (status);
 	if (erx_fiasco_task_group_home(index, &home)) {

@@ -36,7 +36,7 @@ int	erx_fiasco_object_task_open(uint32_t task, uint32_t cap_limit) ERX_WARN_UNUS
 void	erx_fiasco_object_task_close(uint32_t task);
 
 /*
- * Makes what an object of a kind holds, for the record at index, from a create's
+ * Makes what an object of a type holds, for the record at index, from a create's
  * request; on failure it holds nothing.
  */
 typedef int	(*erx_fiasco_object_fill_t)(uint32_t index, const void *request);
@@ -49,7 +49,7 @@ typedef int	(*erx_fiasco_object_fill_t)(uint32_t index, const void *request);
  * (ERX_ENOMEM), or the fill's own refusal leaves nothing of the object and the record
  * at the generation it had.
  */
-int	erx_fiasco_object_create(uint32_t task, uint32_t kind, uint64_t budget, erx_fiasco_object_fill_t fill,
+int	erx_fiasco_object_create(uint32_t task, erx_ktype_t type, uint64_t budget, erx_fiasco_object_fill_t fill,
 	    const void *request, uint64_t *handle) ERX_WARN_UNUSED_RESULT;
 
 /* The record at index, or NULL past the table; and one past the last index, for budget.c's sweeps. */
@@ -57,10 +57,10 @@ const erx_backend_object_t	*erx_fiasco_object_at(uint32_t index);
 uint32_t	erx_fiasco_object_capacity(void);
 
 /*
- * The record a task's handle names, of this kind, through an entry holding every right of
+ * The record a task's handle names, of this type, through an entry holding every right of
  * needed (ERX_HR_*, 0 for a call that checks none): erx_backend_handle_find's refusals.
  */
-int	erx_fiasco_object_find(uint32_t task, uint64_t handle, uint32_t kind, uint32_t needed, uint32_t *index)
+int	erx_fiasco_object_find(uint32_t task, uint64_t handle, erx_ktype_t type, uint32_t needed, uint32_t *index)
 	    ERX_WARN_UNUSED_RESULT;
 
 /*

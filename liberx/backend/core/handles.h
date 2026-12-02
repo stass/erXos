@@ -36,34 +36,30 @@
  * for the holder's own entry, and so through the one lookup: the entry's number within
  * the table, the entry in use and the value's generation equal to the entry's, then
  * the record live at the entry's record generation, each failing ERX_ESTALE; then the
- * kind, ERX_ETYPE; then the rights, ERX_ERIGHTS.
+ * type, ERX_ETYPE; then the rights, ERX_ERIGHTS.
  *
  * Every decision is here and every effect is the caller's: the core says which record
  * a create took, or that a close left a record with no handle and no mapping, and the
- * caller frees what the record's kind holds before it frees the record. The core takes
+ * caller frees what the record's type holds before it frees the record. The core takes
  * pages only through each table's source, so it builds for the host and its tests run
  * there.
  */
 
-/* What a record is: free, retired, or the kind of object it holds. */
-typedef enum erx_backend_object_kind {
-	ERX_BACKEND_OBJECT_FREE = 0,
-	ERX_BACKEND_OBJECT_RETIRED,
-	ERX_BACKEND_OBJECT_MEMORY,
-	ERX_BACKEND_OBJECT_GATE,
-	ERX_BACKEND_OBJECT_SPACE,
-	ERX_BACKEND_OBJECT_BUDGET,
-	ERX_BACKEND_OBJECT_GROUP,
-	ERX_BACKEND_OBJECT_IRQ,
-	ERX_BACKEND_OBJECT_THREAD
-} erx_backend_object_kind_t;
+/*
+ * What a record is: the ABI object type of the object it holds (ERX_K_*), or one of
+ * the two record states, free and retired. The ABI numbers its types from 1 to 65535
+ * (abi/kernel.txt, "Object types"), so neither state is a type number, and a record
+ * that a grow adds reads zero, free.
+ */
+#define ERX_BACKEND_OBJECT_FREE		UINT32_C(0)
+#define ERX_BACKEND_OBJECT_RETIRED	UINT32_MAX
 
 /* The number of the entry a handle names: its index plus one, 0 for ERX_CAP_NULL's, which names none. */
 #define ERX_BACKEND_HANDLE_NUMBER_MASK	((UINT64_C(1) << ERX_CAP_SLOT_BITS) - 1)
 #define ERX_BACKEND_HANDLE_NUMBER(handle)	((uint32_t)((handle) & ERX_BACKEND_HANDLE_NUMBER_MASK))
 
-/* For erx_backend_handle_find: any live kind will do. */
-#define ERX_BACKEND_OBJECT_ANY	UINT32_MAX
+/* For erx_backend_handle_find: a live object of any type will do. Neither a type number nor a state. */
+#define ERX_BACKEND_TYPE_ANY	(UINT32_MAX - 1)
 
 /* The last value of an entry's generation, the most a handle's generation bits hold. */
 #define ERX_BACKEND_HANDLE_GENERATION_LAST	((UINT64_C(1) << ERX_CAP_GENERATION_BITS) - 1)
@@ -72,7 +68,7 @@ typedef enum erx_backend_object_kind {
 #define ERX_BACKEND_BUDGET_ROOT	UINT64_MAX
 
 typedef struct erx_backend_object {
-	uint32_t	kind;		/* erx_backend_object_kind_t */
+	erx_ktype_t	type;		/* ERX_K_*, or ERX_BACKEND_OBJECT_FREE or _RETIRED */
 	uint32_t	creator;	/* the task that made it, the one whose destroy is honoured */
 	uint64_t	budget;		/* the index of the budget record it is charged to, or ERX_BACKEND_BUDGET_ROOT */
 	uint32_t	generation;
@@ -104,10 +100,10 @@ void	erx_backend_objects_init(erx_backend_grow_table_t *objects, const erx_backe
 erx_backend_object_t	*erx_backend_object_at(const erx_backend_grow_table_t *objects, uint32_t index);
 
 /*
- * Takes the lowest free record for an object of this kind and creator, with no handle
+ * Takes the lowest free record for an object of this type and creator, with no handle
  * and no mapping. ERX_ENOMEM when the table cannot grow.
  */
-int	erx_backend_object_take(erx_backend_grow_table_t *objects, uint32_t kind, uint32_t creator, uint64_t budget,
+int	erx_backend_object_take(erx_backend_grow_table_t *objects, erx_ktype_t type, uint32_t creator, uint64_t budget,
 	    uint32_t *index) ERX_WARN_UNUSED_RESULT;
 
 /*
@@ -147,14 +143,14 @@ int	erx_backend_handle_add(erx_backend_grow_table_t *objects, erx_backend_handle
 	    uint32_t rights, uint64_t *handle) ERX_WARN_UNUSED_RESULT;
 
 /*
- * The record a handle names, which must be of kind, or of any live kind for
- * ERX_BACKEND_OBJECT_ANY, through an entry holding every right of needed. ERX_ESTALE
+ * The record a handle names, which must be of type, or of any live type for
+ * ERX_BACKEND_TYPE_ANY, through an entry holding every right of needed. ERX_ESTALE
  * for a value that names no entry in use at its generation, or whose object has gone;
- * ERX_ETYPE for a live object of another kind; ERX_ERIGHTS for an entry that lacks a
+ * ERX_ETYPE for a live object of another type; ERX_ERIGHTS for an entry that lacks a
  * right of needed.
  */
 int	erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *, uint64_t handle,
-	    uint32_t kind, uint32_t needed, uint32_t *index) ERX_WARN_UNUSED_RESULT;
+	    erx_ktype_t type, uint32_t needed, uint32_t *index) ERX_WARN_UNUSED_RESULT;
 
 /*
  * Adds an entry to to's table naming what handle names in from's, holding the rights of
