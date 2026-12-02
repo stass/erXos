@@ -528,7 +528,8 @@ dom_check_room(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 			plan->slot = index;
 	}
 	if (plan->slot == view->max_domains ||
-	    principal->domains >= principal->domains_max)
+	    (erx_dom_in_quota(&spec->origin) &&
+	    principal->domains >= principal->domains_max))
 		return (ERX_ELIMIT);
 	if (!dom_add(spec->memory, spec->outer, &need) ||
 	    !dom_add(principal->carved, need, &carved) ||
@@ -624,6 +625,12 @@ bool
 erx_dom_from_row(const erx_dom_origin_t *origin, uint32_t row)
 {
 	return (origin->kind == ERX_DOM_CONFIGURED && origin->record == row);
+}
+
+bool
+erx_dom_in_quota(const erx_dom_origin_t *origin)
+{
+	return (origin->kind == ERX_DOM_REQUEST || origin->kind == ERX_DOM_SESSION);
 }
 
 /*
@@ -1363,7 +1370,8 @@ erx_dom_plan_record(erx_dom_view_t *view, const erx_dom_plan_t *plan)
 	/* The sum above was checked, so its two terms cannot wrap. */
 	dom->own_bytes = spec->memory;
 	dom->outer_bytes = spec->outer;
-	principal->domains++;
+	if (erx_dom_in_quota(&spec->origin))
+		principal->domains++;
 	principal->carved = carved;
 	if (connected) {
 		row = &view->connections[plan->connection_row];

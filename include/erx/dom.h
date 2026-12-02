@@ -1182,6 +1182,14 @@ uint32_t	erx_dom_plan_boot_flags(const erx_dom_view_t *view,
  */
 bool		erx_dom_from_row(const erx_dom_origin_t *origin, uint32_t row);
 /*
+ * Whether a domain of origin takes a place in its principal's domains
+ * quota: a requested domain or a session. A configured domain or a
+ * partial boot's child takes none, since its manifest row is its place,
+ * so a principal's quota is the domains it can request at once
+ * (docs/design-system.md, "Domains per principal").
+ */
+bool		erx_dom_in_quota(const erx_dom_origin_t *origin);
+/*
  * erx_dom_plan_session plans a session of session template `template` of
  * the view, under domain id `id`, domain pid `domain_pid` and name_len
  * bytes of `name`, the name the domain service chose; only the domain

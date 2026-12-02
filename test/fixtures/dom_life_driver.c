@@ -82,6 +82,7 @@ reset_view(void)
 	    .budget = { 601 }, .outer = { 602 }, .connections = 1, .labels = 3 };
 	principals[0] = (erx_dom_principal_t){ .number = 1, .domains = 1, .carved = 12288 };
 	domains[2] = (erx_dom_t){ .id = 7, .principal = 1, .state = ERX_DOM_ENDED,
+	    .origin = { ERX_DOM_REQUEST, ERX_MF_NONE },
 	    .budget = { 701 }, .outer = { 702 }, .crash = { 703 }, .connections = 1,
 	    .labels = 1, .own_bytes = 4096, .outer_bytes = 8192 };
 	domains[3] = (erx_dom_t){ .id = 8, .state = ERX_DOM_BUILDING,
@@ -593,6 +594,7 @@ static void
 teardown_cases(void)
 {
 	erx_dom_teardown_t teardown;
+	erx_status_t status;
 
 	reset_view();
 	teardown_case("disconnect_system",
@@ -618,6 +620,15 @@ teardown_cases(void)
 	    .a = ERX_SYSTEM_DOMAIN_ID, .b = 7 };
 	teardown_case("retire_busy_system",
 	    erx_dom_plan_retire(&view, 7, &teardown), &teardown);
+	/* A configured domain took no place in the quota, so its retire gives none back. */
+	reset_view();
+	domains[2].origin = (erx_dom_origin_t){ ERX_DOM_CONFIGURED, 0 };
+	principals[0].domains = 0;
+	status = erx_dom_plan_retire(&view, 7, &teardown);
+	teardown_case("retire_configured", status, &teardown);
+	if (status == ERX_OK)
+		erx_dom_retire_record(&view, &teardown);
+	remains_line("retire_configured_record");
 	remains_cases();
 }
 

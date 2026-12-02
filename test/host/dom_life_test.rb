@@ -66,6 +66,9 @@ class DomLifeTest < Minitest::Test
     'retire_ok' => '0 kind=3 index=2 destroy=702',
     'retire_running' => EINVAL, 'retire_unknown' => EINVAL, 'retire_zero' => EINVAL,
     'retire_busy_system' => EBUSY,
+    # A configured domain's retire leaves its principal's count of domains as it was.
+    'retire_configured' => '0 kind=3 index=2 destroy=702',
+    'retire_configured_record' => 'principal=0,0 remains=0,0,0;0,0,0 record7=0 row9=0',
     # A survivor holds row 9 with 7: the retire destroys the crash area and
     # moves the outer budget to remains row 0, which the last row's disconnect
     # destroys with it.

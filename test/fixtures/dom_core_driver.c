@@ -668,6 +668,9 @@ cases(void)
 	run_case("connections_full", PICK_REQUEST, m_connections_full);
 	run_case("principal_memory", PICK_REQUEST, m_principal_memory);
 	run_case("ending", PICK_REQUEST, m_ending);
+	/* A configured domain takes no place in its principal's quota. */
+	run_case("configured_quota_full", PICK_CONFIGURED, m_quota_full);
+	run_case("partial_quota_full", PICK_PARTIAL, m_quota_full);
 	run_case("configured_outside", PICK_CONFIGURED, m_configured_outside);
 	run_case("configured_ceiling", PICK_CONFIGURED, m_configured_ceiling);
 	run_case("configured_flags", PICK_CONFIGURED, m_configured_flags);
@@ -1017,9 +1020,14 @@ static int
 records(void)
 {
 	erx_dom_spec_t req = base_request();
-	erx_dom_plan_t plan, spent;
+	erx_dom_plan_t plan;
 
+	/*
+	 * A quota of one: the manifest's rows take no place in it, so a
+	 * session still finds its place with every row recorded.
+	 */
 	plan = configured_plan();
+	principal.domains_max = 1;
 	print_record("configured", erx_dom_plan_record(&view, &plan), &plan);
 	if (erx_dom_plan_configured(&view, 7, 0, ERX_DOM_PID_NONE, &plan) != ERX_OK)
 		failures++;
@@ -1028,9 +1036,10 @@ records(void)
 	if (erx_dom_plan_partial(&view, 8, 0, &plan) != ERX_OK)
 		failures++;
 	print_record("partial", erx_dom_plan_record(&view, &plan), &plan);
-	req.id = 9;
-	printf("record quota_spent %d\n",
-	    (int)erx_dom_plan_request(&view, &req, NULL, 0, &spent));
+	if (erx_dom_plan_session(&view, 9, 0, req.name, req.name_len, NULL, 0,
+	    ERX_DOM_PID_NONE, &plan) != ERX_OK)
+		failures++;
+	print_record("session_in_quota", erx_dom_plan_record(&view, &plan), &plan);
 
 	plan = configured_plan();
 	(void)erx_dom_plan_record(&view, &plan);

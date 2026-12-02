@@ -84,8 +84,9 @@ life_principal(const erx_dom_view_t *view, uint32_t number)
 }
 
 /*
- * Whether dom's principal counts it, so its retire can give the domain
- * and the bytes of both its budgets back without wrapping either count.
+ * Whether dom's principal holds it, so its retire can give back its place
+ * in the quota, if it takes one, and the bytes of both its budgets without
+ * wrapping either count.
  */
 static bool
 life_gives_back(const erx_dom_view_t *view, const erx_dom_t *dom)
@@ -93,7 +94,8 @@ life_gives_back(const erx_dom_view_t *view, const erx_dom_t *dom)
 	const erx_dom_principal_t *principal = life_principal(view, dom->principal);
 	uint64_t bytes;
 
-	return (principal != NULL && principal->domains != 0 &&
+	return (principal != NULL &&
+	    (!erx_dom_in_quota(&dom->origin) || principal->domains != 0) &&
 	    life_add(dom->own_bytes, dom->outer_bytes, &bytes) &&
 	    principal->carved >= bytes);
 }
@@ -581,7 +583,8 @@ erx_dom_retire_record(erx_dom_view_t *view,
 	erx_dom_principal_t *principal = life_principal(view, dom->principal);
 
 	/* erx_dom_plan_retire checked that the counts hold the domain. */
-	principal->domains--;
+	if (erx_dom_in_quota(&dom->origin))
+		principal->domains--;
 	principal->carved -= dom->own_bytes;
 	if (teardown->nremains == 0)
 		principal->carved -= dom->outer_bytes;

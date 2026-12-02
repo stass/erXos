@@ -40,7 +40,7 @@ class DomCoreTest < Minitest::Test
 
   OK_CASES = %w[ok_request ok_configured ok_partial partial_connections_full env_ok spaces_ok grant_slice_min spaces_slice_max
                 services_room services_request narrow_share_configured limits_reserved_cleared
-                ok_session].freeze
+                ok_session configured_quota_full partial_quota_full].freeze
   OTHER_CASES = { 'quota_full' => ELIMIT, 'table_full' => ELIMIT, 'connections_full' => ELIMIT,
                   'principal_memory' => ENOMEM, 'ending' => EBUSY,
                   'session_quota_full' => ELIMIT, 'session_principal_memory' => ENOMEM }.freeze
@@ -219,14 +219,15 @@ class DomCoreTest < Minitest::Test
 
   # erx_dom_plan_record: the record, the principal's domains and carved bytes, the
   # built configured records keeping their grant, the next connection number and the plan's connection row after
-  # each record. Recorded plans are what the next plan sees, so the fourth domain
-  # is past the quota of three; a plan that no longer fits leaves the view as it was.
+  # each record. Recorded plans are what the next plan sees; the manifest's rows take
+  # no place in the quota of one, which the session then takes; a plan that no longer
+  # fits leaves the view as it was.
   RECORDS = {
-    'configured' => '0 id=6 state=2 labels=1 connection=1 principal=1,5242880 services=1 next=2 row=1,4,6',
-    'configured_again' => '0 id=7 state=2 labels=1 connection=2 principal=2,10485760 services=2 next=3 row=2,4,7',
-    'partial' => '0 id=8 state=2 labels=0 connection=0 principal=3,11599872 services=2 next=3 row=-',
-    'quota_spent' => ELIMIT.to_s,
-    'twice' => '-1 id=6 state=2 labels=1 connection=1 principal=1,5242880 services=1 next=2 row=1,4,6',
+    'configured' => '0 id=6 state=2 labels=1 connection=1 principal=0,5242880 services=1 next=2 row=1,4,6',
+    'configured_again' => '0 id=7 state=2 labels=1 connection=2 principal=0,10485760 services=2 next=3 row=2,4,7',
+    'partial' => '0 id=8 state=2 labels=0 connection=0 principal=0,11599872 services=2 next=3 row=-',
+    'session_in_quota' => '0 id=9 state=2 labels=1 connection=3 principal=1,16842752 services=2 next=4 row=3,4,9',
+    'twice' => '-1 id=6 state=2 labels=1 connection=1 principal=0,5242880 services=1 next=2 row=1,4,6',
     'slot_taken' => '-1 id=9 state=0 labels=0 connection=0 principal=0,0 services=0 next=1 row=0,0,0',
     'not_next' => '-1 id=0 state=0 labels=0 connection=0 principal=0,0 services=0 next=2 row=0,0,0',
     'unknown_principal' => '-1 id=0 state=0 labels=0 connection=0 principal=0,0 services=0 next=1 row=0,0,0',
