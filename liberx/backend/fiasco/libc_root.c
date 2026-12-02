@@ -30,7 +30,7 @@ erx_fiasco_root_main(void)
 	reason = erx_fiasco_root_handoff(&handoff);
 	if (reason == NULL) {
 		features = erx_cpu_features(handoff.cpu_id);
-		reason = erx_fiasco_root_up(NULL, 0, 0, NULL, ERX_ENTROPY_GOES_ON, NULL);
+		reason = erx_fiasco_root_up(NULL, 0, 0, NULL, erx_entropy_rule(&handoff), NULL);
 	}
 
 	if (reason != NULL)

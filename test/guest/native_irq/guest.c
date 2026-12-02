@@ -960,7 +960,8 @@ erx_fiasco_root_main(void)
 	const char *reason = erx_fiasco_root_open(&handoff, &root_accepted, NULL);
 
 	if (reason == NULL)
-		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0, NULL, ERX_ENTROPY_GOES_ON, NULL);
+		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0,
+		    NULL, erx_entropy_rule(&handoff), NULL);
 	if (reason != NULL) {
 		say(reason);
 		erx_fiasco_end(ERX_FIASCO_END_ASKED_OFF, NULL);

@@ -80,7 +80,7 @@ bool	erx_entropy_short(const erx_rng_seeded_t *seeded, erx_board_seed_t board);
 typedef enum erx_entropy_rule {
 	/* A release image: a short seed ends the boot (ERX_FIASCO_END_UNSEEDED). */
 	ERX_ENTROPY_REFUSED = 1,
-	/* A development image: any seed goes on. */
+	/* A development image, or a test's root that reads no handoff: any seed goes on. */
 	ERX_ENTROPY_GOES_ON
 } erx_entropy_rule_t;
 
