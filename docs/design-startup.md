@@ -85,10 +85,12 @@ the service is announced; FreeBSD attaches a driver with its resources,
 defers interrupt-driven bring-up to hooks after attach, and has
 `mountroot` wait for the root device rather than fail.
 
-No measurement bears on the design. The one figure the problem rests on,
-about 7 s to format a 32 GiB data partition on the Raspberry Pi 4, is
-computed and was never measured; under this design it meets no
-deadline.
+One measurement bears on the design: a Raspberry Pi 4 first boot
+formatted a 60,316 MiB data partition in 37.4 s at 8 KiB SD requests,
+and its storage domain reported ready at about 54 s against the 60 s
+boot timeout, so a slower card is stopped mid-format at every boot
+([todo-storage.md](todo-storage.md)); under this design the format
+meets no deadline.
 
 ## What the code does today
 

@@ -179,12 +179,17 @@ valid(#{start := Start, sectors := Sectors} = Geometry) ->
 %% The Pi 4's data partition on a 64 GB card, 60316 MiB, formatted through a
 %% window of the SD host's largest request on the Pi 4's 1 MiB of DMA memory,
 %% 512 KiB, for a client in the window's own domain, as the storage domain's
-%% data volume is (docs/design-f2fs.md, "Formatting a volume", its cost):
+%% data volume is (docs/design-f2fs.md, "Formatting a volume", its cost). The
+%% sizing mirrors raspi4b.json's SD dma_memory and erx_blk_service's own_domain
+%% windows. It writes
 %% each block the layout needs written once, but the two superblock blocks
 %% twice, the stamp and then a copy; the checkpoint's pack 1 and pack 2's
 %% header; the SIT's and the NAT's first copies whole; the root's three blocks
 %% and nothing else of the main area; nothing of the SSA or the tables' second
-%% copies; contiguous blocks in one request; and one flush a phase.
+%% copies; contiguous blocks in one request; and one flush a phase. At 128
+%% blocks a request that is 247 requests: the superblock 3 (the stamp pair,
+%% then each copy), the checkpoint 2, the SIT 1,024 / 128 = 8, the NAT
+%% 29,696 / 128 = 232 and the root 2.
 the_formats_cost_test_() ->
     {timeout, 120,
      fun() ->

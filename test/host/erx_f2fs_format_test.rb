@@ -69,7 +69,7 @@ class ErxF2fsFormatTest < Minitest::Test
              anchor: 'Next =:= First + Count, Count < Max ->',
              replacement: 'Next =:= First + Count, Count < 1 ->',
              failure: /\{expected,247\}/),
-    Seed.new(fault: "the SD host's earlier limit of 16 sectors", file: SD_HOST, test: COST,
+    Seed.new(fault: 'an SD host limit of 16 sectors', file: SD_HOST, test: COST,
              anchor: 'max_sectors(Memory) -> largest_fitting(Memory, 0).',
              replacement: 'max_sectors(Memory) -> min(16, largest_fitting(Memory, 0)).',
              failure: /\{expected,247\}/),

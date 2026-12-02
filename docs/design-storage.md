@@ -4530,7 +4530,7 @@ the SD core over the card model, that a contiguous 1 MiB write is two
 CMD25s and two CMD13s and a 1 MiB read two CMD18s, seeded by a limit
 of 16, which makes it 128 of each, and the F2FS format's own counting
 test, whose request count for a 60,316 MiB volume falls from 15,370 at
-16 sectors to about 250 at 1,024 with four flushes, seeded the same
+16 sectors to 247 at 1,024 with four flushes, seeded the same
 way; host tests that
 virtio-blk and the Bulk-Only engine count a request from the stamp its
 caller took, that virtio-blk decides its deadlines before it takes a
@@ -5247,7 +5247,7 @@ default and high speed, and ADMA2 is the fix if it does not keep up.
 **Requests per run.** A contiguous run of n sectors on the SD card is
 ceil(n / 1,024) commands, each with its one CMD13 and, at a write's
 end, Auto CMD12: a contiguous 1 MiB write is two CMD25s, against 128 at
-16 sectors, and the first boot's format of a 60,316 MiB card about 250
+16 sectors, and the first boot's format of a 60,316 MiB card 247
 requests where 8 KiB requests made 15,370, which took 37.4 s, about
 2.4 ms and 3.3 MB/s a request, on the Raspberry Pi 4 at 25 MHz with
 programmed I/O. What each request costs once per command, its command
@@ -5267,13 +5267,14 @@ of the NAT as zeros, since a reused card's old bytes there would read as
 entries; the NAT's size follows the main area until the checkpoint's
 bitmap caps it at about 58 segments a copy
 ([design-f2fs.md](design-f2fs.md#formatting-a-volume)), so the format
-writes about 70 MiB on a 32 GB card and about 120 MiB on a card of 64 GB
-or more (estimates from the sizing rules the format follows). At the
-12.5 MB/s that the SD controller's programmed I/O carries at most, that is
-at least 6 and 10 s, and a first boot takes that much longer; the fresh
+writes about 70 MiB on a 32 GB card and 120 MiB on a card of 64 GB or
+more, as `the_formats_cost_test_` counts for a 60,316 MiB partition. A
+Raspberry Pi 4 formatted that partition in 37.4 s at 8 KiB requests,
+about 3.3 MB/s, and a first boot takes that much longer; the fresh
 sector's read, the table's rewrite and the two clears add one sector read
-and at most five sector writes. The rate is unmeasured, and the cost is on
-the watch list ([todo-performance.md](todo-performance.md)).
+and at most five sector writes. The time at 512 KiB requests is not yet
+measured, and the cost is on the watch list
+([todo-performance.md](todo-performance.md)).
 
 ## Portability
 
