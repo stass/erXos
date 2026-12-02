@@ -33,6 +33,7 @@
 #include "erx/abi.h"
 #include "liberx/backend/fiasco/budget.h"
 #include "liberx/backend/fiasco/fault_gate.h"
+#include "liberx/backend/fiasco/generated/wire_impl.h"
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
@@ -221,6 +222,12 @@ erx_ktype_t
 erx_fiasco_admitted_type(const erx_backend_admitted_t *argument)
 {
 	return (argument->type);
+}
+
+uint32_t
+erx_fiasco_arg_memory_record(const erx_fiasco_arg_memory_t *memory)
+{
+	return (memory->admitted.index);
 }
 
 bool

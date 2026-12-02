@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "liberx/backend/core/handles.h"
+#include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
 
 /*
@@ -29,6 +30,13 @@ struct erx_fiasco_caller {
 	uint32_t	task;
 	uint32_t	thread;
 };
+
+/*
+ * The record an admitted memory argument names, which the owner's effect acts on. Only a
+ * present argument names one: a body whose row admits ERX_CAP_NULL tells absence first
+ * (erx_fiasco_arg_absent), and an absent argument's record is no object of the request.
+ */
+uint32_t	erx_fiasco_arg_memory_record(const erx_fiasco_arg_memory_t *memory);
 
 /* The record at index, or NULL past the table; and one past the last index, for budget.c's sweeps. */
 const erx_backend_object_t	*erx_fiasco_object_at(uint32_t index);

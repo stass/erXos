@@ -595,28 +595,27 @@ task_image_slice(uint32_t entry, uint32_t *slice)
 }
 
 /*
- * The archive index a map names. A slice the caller holds with MAP names its run of entries,
- * and entry counts from the run's first, ERX_ERANGE past its last; a handle that names
- * no slice is the lookup's refusal, ERX_ETYPE for another type. The root alone may name
- * ERX_CAP_NULL, the whole archive, and then entry is the archive's own index: how the
- * domain library maps a runtime's image entry, which no slice may hold. ERX_CAP_NULL
- * from any other task is ERX_EINVAL, before the lookup.
+ * The archive index a map names. A slice, which admission reached through an entry holding
+ * MAP, names its run of entries, and entry counts from the run's first, ERX_ERANGE past its
+ * last; another memory object is ERX_ETYPE. The root alone may name ERX_CAP_NULL, the whole
+ * archive, and then entry is the archive's own index: how the domain library maps a
+ * runtime's image entry, which no slice may hold. ERX_CAP_NULL from any other task is
+ * ERX_EINVAL.
  */
 static int
-task_image_entry(uint32_t caller, uint64_t image, uint64_t entry, uint32_t *index)
+task_image_entry(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_memory_t *image, uint64_t entry,
+    uint32_t *index)
 {
-	uint32_t object, first, count;
+	uint32_t first, count;
 	int status;
 
-	if (image == ERX_CAP_NULL) {
-		if (caller != ERX_FIASCO_TASK_ROOT || entry > UINT32_MAX)
+	if (erx_fiasco_arg_absent(image)) {
+		if (!erx_fiasco_caller_root(caller) || entry > UINT32_MAX)
 			return (ERX_EINVAL);
 		*index = (uint32_t)entry;
 		return (ERX_OK);
 	}
-	status = erx_fiasco_object_find(caller, image, ERX_K_MEMORY, ERX_HR_MAP, &object);
-	if (status == ERX_OK)
-		status = erx_fiasco_vm_slice_entries(object, &first, &count);
+	status = erx_fiasco_vm_slice_entries(erx_fiasco_arg_memory_record(image), &first, &count);
 	if (status != ERX_OK)
 		return (status);
 	if (entry >= count)
@@ -638,7 +637,8 @@ task_image_entry(uint32_t caller, uint64_t image, uint64_t entry, uint32_t *inde
  * offsets are the ELF file's, are copied into the space.
  */
 int
-erx_fiasco_task_image_map_body(uint32_t caller, uint64_t space, uint64_t image, uint64_t entry, uint64_t *start)
+erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, uint64_t space, const erx_fiasco_arg_memory_t *image,
+    uint64_t entry, uint64_t *start)
 {
 	erx_pack_entry_t file;
 	erx_elf_error_t error;
@@ -647,12 +647,12 @@ erx_fiasco_task_image_map_body(uint32_t caller, uint64_t space, uint64_t image, 
 	bool planned;
 	int status;
 
-	status = erx_fiasco_task_space_target(caller, space, &task);
+	status = erx_fiasco_task_space_target(caller->task, space, &task);
 	if (status == ERX_OK)
 		status = task_image_entry(caller, image, entry, &index);
 	if (status != ERX_OK)
 		return (status);
-	if (task == caller || task_archive == NULL || !erx_pack_entry_at(task_archive, index, &file))
+	if (task == caller->task || task_archive == NULL || !erx_pack_entry_at(task_archive, index, &file))
 		return (ERX_EINVAL);
 	bytes = task_archive->bytes + file.data_off;
 	/* An image entry is read only once its slice exists, which takes its file's good verdict. */
@@ -1078,14 +1078,16 @@ erx_fiasco_task_join_body(uint32_t caller, uint64_t space, int64_t *status, uint
 }
 
 int
-erx_fiasco_task_mem_create_body(uint32_t caller, const erx_fiasco_mem_create_request_t *request, uint64_t *mem)
+erx_fiasco_task_mem_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
+    const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
+	(void)budget;
 	if ((request->flags & ~(uint64_t)ERX_MEM_JIT) != 0 || request->size == 0 ||
 	    (request->size & ERX_BACKEND_VM_PAGE_MASK) != 0)
 		return (ERX_EINVAL);
-	if ((request->flags & ERX_MEM_JIT) != 0 && (erx_fiasco_task(caller)->flags & ERX_SPACE_JIT) == 0)
+	if ((request->flags & ERX_MEM_JIT) != 0 && (erx_fiasco_task(caller->task)->flags & ERX_SPACE_JIT) == 0)
 		return (ERX_ERIGHTS);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_pages, request, mem));
+	return (erx_fiasco_object_create(caller->task, ERX_K_MEMORY, request->budget.raw, task_fill_pages, request, mem));
 }
 
 static int
@@ -1097,13 +1099,15 @@ task_fill_pages(uint32_t object, const void *request)
 }
 
 int
-erx_fiasco_task_mem_paged_body(uint32_t caller, const erx_fiasco_mem_create_request_t *request, uint64_t *mem)
+erx_fiasco_task_mem_paged_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
+    const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
-	const int status = erx_fiasco_vm_paged_rule(request->flags, request->size, caller == ERX_FIASCO_TASK_ROOT);
+	const int status = erx_fiasco_vm_paged_rule(request->flags, request->size, erx_fiasco_caller_root(caller));
 
+	(void)budget;
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_paged, request, mem));
+	return (erx_fiasco_object_create(caller->task, ERX_K_MEMORY, request->budget.raw, task_fill_paged, request, mem));
 }
 
 static int
@@ -1121,15 +1125,13 @@ typedef struct task_child {
 } task_child_t;
 
 int
-erx_fiasco_task_mem_child_body(uint32_t caller, const erx_fiasco_mem_child_request_t *request, uint64_t *mem)
+erx_fiasco_task_mem_child_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_child_request_t *request,
+    const erx_fiasco_arg_memory_t *parent, const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
-	task_child_t child = { .request = request };
-	const int status = erx_fiasco_object_find(caller, request->parent.raw, ERX_K_MEMORY,
-	    ERX_HR_READ | ERX_HR_CHILD, &child.parent);
+	const task_child_t child = { .request = request, .parent = erx_fiasco_arg_memory_record(parent) };
 
-	if (status != ERX_OK)
-		return (status);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_child, &child, mem));
+	(void)budget;
+	return (erx_fiasco_object_create(caller->task, ERX_K_MEMORY, request->budget.raw, task_fill_child, &child, mem));
 }
 
 static int
@@ -1141,12 +1143,9 @@ task_fill_child(uint32_t object, const void *request)
 }
 
 int
-erx_fiasco_task_mem_seal_body(uint32_t caller, uint64_t mem)
+erx_fiasco_task_mem_seal_body(const erx_fiasco_arg_memory_t *mem)
 {
-	uint32_t object;
-	const int status = erx_fiasco_object_find(caller, mem, ERX_K_MEMORY, ERX_HR_SUPPLY, &object);
-
-	return (status != ERX_OK ? status : erx_fiasco_vm_object_seal(object));
+	return (erx_fiasco_vm_object_seal(erx_fiasco_arg_memory_record(mem)));
 }
 
 static int
@@ -1168,68 +1167,70 @@ task_fill_contiguous(uint32_t object, const void *request)
 
 /*
  * Device memory, a physical object or a contiguous run, comes from the root only
- * (docs/design-fiasco.md, "The call table"): the root's own drivers make theirs, and the
- * domain library makes every other holder's and passes it, so a create from any other
- * task is ERX_ENOTSUP before its request is read. This body and the contiguous one below
- * are the only callers of task_fill_physical and task_fill_contiguous, and the service's
- * dispatch the only caller of the bodies, so the check in each covers every create.
+ * (docs/design-fiasco.md, "The call table"): both members are `caller root` on the wire,
+ * so the dispatch has refused any other task before its request is read. The root's own
+ * drivers make theirs, and the domain library makes every other holder's and passes it.
  */
 int
-erx_fiasco_task_mem_physical_body(uint32_t caller, const erx_fiasco_mem_physical_request_t *request, uint64_t *mem)
+erx_fiasco_task_mem_physical_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_physical_request_t *request,
+    const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
 	int status;
 
+	(void)budget;
 	status = request->attr > UINT32_MAX ? ERX_EINVAL :
 	    erx_backend_physical_check(request->base, request->size, (uint32_t)request->attr);
 	if (status != ERX_OK)
 		return (status);
-	status = erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_physical, request, mem);
-	return (status);
+	return (erx_fiasco_object_create(caller->task, ERX_K_MEMORY, request->budget.raw, task_fill_physical, request,
+	    mem));
 }
 
 int
-erx_fiasco_task_mem_contiguous_body(uint32_t caller, const erx_fiasco_mem_contiguous_request_t *request, uint64_t *mem)
+erx_fiasco_task_mem_contiguous_body(const erx_fiasco_caller_t *caller,
+    const erx_fiasco_mem_contiguous_request_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
 	int status;
 
+	(void)budget;
 	status = erx_backend_contiguous_check(request->size);
 	if (status == ERX_OK)
 		status = erx_backend_dma_range_check(request->cpu, request->bus, request->last);
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_contiguous, request,
+	return (erx_fiasco_object_create(caller->task, ERX_K_MEMORY, request->budget.raw, task_fill_contiguous, request,
 	    mem));
 }
 
 /*
- * An object the caller holds through an entry with the rights prot needs, into its own
- * space or one it created.
+ * A memory object, admitted through an entry holding MAP, into the caller's own space or
+ * one it created. The rights prot needs beyond MAP follow a value of the request, so they
+ * are this body's rule over the admitted rights (erx_fiasco_vm_map_rights): ERX_ERIGHTS
+ * without them.
  */
 int
-erx_fiasco_task_vm_map_body(uint32_t caller, const erx_fiasco_vm_map_request_t *request)
+erx_fiasco_task_vm_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_vm_map_request_t *request,
+    const erx_fiasco_arg_memory_t *mem)
 {
-	uint32_t object, target;
+	uint32_t needed, target;
 	int status;
 
 	if (request->prot > UINT32_MAX)
 		return (ERX_EINVAL);
-	status = erx_fiasco_task_space_target(caller, request->space.raw, &target);
+	needed = erx_fiasco_vm_map_rights((uint32_t)request->prot);
+	if ((erx_fiasco_arg_rights(mem) & needed) != needed)
+		return (ERX_ERIGHTS);
+	status = erx_fiasco_task_space_target(caller->task, request->space.raw, &target);
 	if (status == ERX_OK)
-		status = erx_fiasco_object_find(caller, request->mem.raw, ERX_K_MEMORY,
-		    erx_fiasco_vm_map_rights((uint32_t)request->prot), &object);
-	if (status == ERX_OK)
-		status = erx_fiasco_vm_object_map(target, object, request->addr, request->size, request->offset,
-		    (uint32_t)request->prot);
+		status = erx_fiasco_vm_object_map(target, erx_fiasco_arg_memory_record(mem), request->addr, request->size,
+		    request->offset, (uint32_t)request->prot);
 	return (status);
 }
 
 int
-erx_fiasco_task_mem_dma_body(uint32_t caller, uint64_t mem, uint64_t offset, uint64_t *addr)
+erx_fiasco_task_mem_dma_body(const erx_fiasco_arg_memory_t *mem, uint64_t offset, uint64_t *addr)
 {
-	uint32_t object;
-	const int status = erx_fiasco_object_find(caller, mem, ERX_K_MEMORY, ERX_HR_PHYS, &object);
-
-	return (status != ERX_OK ? status : erx_fiasco_vm_object_dma_addr(object, offset, addr));
+	return (erx_fiasco_vm_object_dma_addr(erx_fiasco_arg_memory_record(mem), offset, addr));
 }
 
 void

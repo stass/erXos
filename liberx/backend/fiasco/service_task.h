@@ -207,7 +207,8 @@ void		erx_fiasco_task_set_archive(const erx_pack_view_t *view);
 const erx_pack_view_t	*erx_fiasco_task_archive(void);
 
 /*
- * The bodies. caller is the calling task; each result is the call table's. A create
+ * The bodies. caller is the calling task, as its index or as the dispatch's caller; each
+ * result is the call table's. A create
  * with test_task is the launcher's test_space_create, and a domain create the domain library's
  * domain_space_create, both `caller root` on the wire, as task_join, mem_create_physical and
  * mem_create_contiguous are: the dispatch has refused any other task.
@@ -216,7 +217,8 @@ int	erx_fiasco_task_create_body(uint32_t caller, const erx_fiasco_space_create_r
 	    uint64_t *space);
 int	erx_fiasco_task_create_domain_body(uint32_t caller, const erx_fiasco_domain_space_create_request_t *request,
 	    uint64_t *space);
-int	erx_fiasco_task_image_map_body(uint32_t caller, uint64_t space, uint64_t image, uint64_t entry, uint64_t *start);
+int	erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, uint64_t space,
+	    const erx_fiasco_arg_memory_t *image, uint64_t entry, uint64_t *start);
 int	erx_fiasco_task_stop_body(uint32_t caller, uint64_t space, int64_t status);
 /*
  * The root's join of a space it created: ERX_EBUSY with the task's index in *task while
@@ -245,21 +247,27 @@ void	erx_fiasco_task_space_release(uint32_t record);
 void	erx_fiasco_task_teardown_step(void);
 /* Whether any task is stopping, so the loop has a piece to run. */
 bool	erx_fiasco_task_teardown_pending(void);
-int	erx_fiasco_task_mem_create_body(uint32_t caller, const erx_fiasco_mem_create_request_t *request, uint64_t *mem);
+int	erx_fiasco_task_mem_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
+	    const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
 /*
  * erx_mem_create_paged and erx_mem_seal (docs/design-fiasco.md, "The call table"):
  * erx_fiasco_vm_paged_rule's refusals, then the object's charge to its budget; a seal
- * of an object the caller holds, erx_fiasco_vm_object_seal's results; erx_mem_child's
- * child of a parent the caller holds, charged to its budget, erx_fiasco_vm_child_create's
- * refusals and results.
+ * of the admitted object, erx_fiasco_vm_object_seal's results; erx_mem_child's child of
+ * the admitted parent, charged to its budget, erx_fiasco_vm_child_create's refusals and
+ * results; erx_mem_dma_addr's device address of the admitted object.
  */
-int	erx_fiasco_task_mem_paged_body(uint32_t caller, const erx_fiasco_mem_create_request_t *request, uint64_t *mem);
-int	erx_fiasco_task_mem_seal_body(uint32_t caller, uint64_t mem);
-int	erx_fiasco_task_mem_child_body(uint32_t caller, const erx_fiasco_mem_child_request_t *request, uint64_t *mem);
-int	erx_fiasco_task_mem_dma_body(uint32_t caller, uint64_t mem, uint64_t offset, uint64_t *addr);
-int	erx_fiasco_task_mem_physical_body(uint32_t caller, const erx_fiasco_mem_physical_request_t *request, uint64_t *mem);
-int	erx_fiasco_task_mem_contiguous_body(uint32_t caller, const erx_fiasco_mem_contiguous_request_t *request, uint64_t *mem);
-int	erx_fiasco_task_vm_map_body(uint32_t caller, const erx_fiasco_vm_map_request_t *request);
+int	erx_fiasco_task_mem_paged_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
+	    const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
+int	erx_fiasco_task_mem_seal_body(const erx_fiasco_arg_memory_t *mem);
+int	erx_fiasco_task_mem_child_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_child_request_t *request,
+	    const erx_fiasco_arg_memory_t *parent, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
+int	erx_fiasco_task_mem_dma_body(const erx_fiasco_arg_memory_t *mem, uint64_t offset, uint64_t *addr);
+int	erx_fiasco_task_mem_physical_body(const erx_fiasco_caller_t *caller,
+	    const erx_fiasco_mem_physical_request_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
+int	erx_fiasco_task_mem_contiguous_body(const erx_fiasco_caller_t *caller,
+	    const erx_fiasco_mem_contiguous_request_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
+int	erx_fiasco_task_vm_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_vm_map_request_t *request,
+	    const erx_fiasco_arg_memory_t *mem);
 
 /*
  * A task's fault: a fault record at its space's fault gate, its thread left blocked;

@@ -93,10 +93,7 @@ erx_fiasco_body_vm_map(const erx_fiasco_caller_t *caller,
     const erx_fiasco_vm_map_request_t *request, const erx_fiasco_arg_space_t *space,
     const erx_fiasco_arg_memory_t *mem, erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
 	(void)space;
-	(void)mem;
 	(void)reply;
-	return (erx_fiasco_task_vm_map_body(task, request));
+	return (erx_fiasco_task_vm_map_body(caller, request, mem));
 }

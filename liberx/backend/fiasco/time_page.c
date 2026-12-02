@@ -35,26 +35,28 @@ static erx_time_page_t *time_page = &time_unset;
 static uint64_t time_handle;
 static uint32_t time_record;
 
+static int	time_fill(uint32_t, const void *);
+
+/*
+ * The page is the root's own create, charged to the root's budget. Its fill, time_fill,
+ * keeps the record it filled in time_record, so nothing looks the new handle up.
+ */
 const char *
 erx_fiasco_time_init(void)
 {
-	const erx_fiasco_mem_create_request_t request = { .caller = ERX_FIASCO_TASK_ROOT, .budget.raw = ERX_CAP_SELF,
-	    .size = ERX_PAGE_SIZE };
 	uint64_t hz, handle;
 	erx_fiasco_time_scale_t scale;
-	uint32_t record;
 	uintptr_t window;
 
-	if (erx_fiasco_task_mem_create_body(ERX_FIASCO_TASK_ROOT, &request, &handle) != ERX_OK ||
-	    erx_fiasco_object_find(ERX_FIASCO_TASK_ROOT, handle, ERX_K_MEMORY, 0, &record) != ERX_OK)
+	if (erx_fiasco_object_create(ERX_FIASCO_TASK_ROOT, ERX_K_MEMORY, ERX_CAP_SELF, time_fill, NULL, &handle) !=
+	    ERX_OK)
 		return ("time: no memory for the time page");
-	window = erx_fiasco_vm_object_window(record, 0);
+	window = erx_fiasco_vm_object_window(time_record, 0);
 	if (window == 0)
 		return ("time: the time page has no window page");
-	erx_fiasco_object_keep(record);
+	erx_fiasco_object_keep(time_record);
 	time_page = (erx_time_page_t *)window;
 	time_handle = handle;
-	time_record = record;
 
 	/*
 	 * A counter without a frequency reads as time 0 for ever (erx_fiasco_clock_ns), and a
@@ -71,6 +73,18 @@ erx_fiasco_time_init(void)
 	atomic_store_explicit(&time_page->shift, scale.shift, memory_order_relaxed);
 	atomic_store_explicit(&time_page->seq, 0, memory_order_release);
 	return (NULL);
+}
+
+/* One page of zeroes; its record goes to time_record, which the root's own effects on the page take. */
+static int
+time_fill(uint32_t object, const void *unused)
+{
+	const int status = erx_fiasco_vm_object_create(object, ERX_PAGE_SIZE, false);
+
+	(void)unused;
+	if (status == ERX_OK)
+		time_record = object;
+	return (status);
 }
 
 const erx_time_page_t *
@@ -91,7 +105,7 @@ erx_fiasco_time_page_map(uint32_t task)
 	return (erx_fiasco_vm_object_map(task, time_record, ERX_FIASCO_TIME_PAGE_ADDR, ERX_PAGE_SIZE, 0, ERX_PROT_R));
 }
 
-/* A service call, which checks the caller's handle (erx_fiasco_time_set_offset_body). */
+/* A service call: admission checks the caller's handle, then erx_fiasco_time_set_offset_body runs. */
 int
 erx_time_set_offset(erx_cap_t time_page_cap, uint64_t offset_ns)
 {
@@ -103,22 +117,16 @@ erx_time_set_offset(erx_cap_t time_page_cap, uint64_t offset_ns)
 }
 
 /*
- * Stores the offset as given: the page moves wall time only, never the counter. The caller's
- * handle must name the time page through an entry holding WRITE, which only the root's does
- * (docs/design-time.md, "On Fiasco"): the lookup's refusal, ERX_ERIGHTS without WRITE, and
- * ERX_ETYPE for any other memory object.
+ * Stores the offset as given: the page moves wall time only, never the counter. Admission
+ * reached the argument through an entry holding WRITE, which only the root's to the time
+ * page holds (docs/design-time.md, "On Fiasco"); any other memory object is ERX_ETYPE.
  */
 int
-erx_fiasco_time_set_offset_body(uint32_t caller, uint64_t time_page_cap, uint64_t offset_ns)
+erx_fiasco_time_set_offset_body(const erx_fiasco_arg_memory_t *time_page_arg, uint64_t offset_ns)
 {
-	uint32_t record;
-	const int status = erx_fiasco_object_find(caller, time_page_cap, ERX_K_MEMORY, ERX_HR_WRITE,
-	    &record);
 	uint64_t seq;
 
-	if (status != ERX_OK)
-		return (status);
-	if (record != time_record)
+	if (erx_fiasco_arg_memory_record(time_page_arg) != time_record)
 		return (ERX_ETYPE);
 	seq = atomic_load_explicit(&time_page->seq, memory_order_relaxed);
 	if (offset_ns > ERX_TIME_OFFSET_MAX)

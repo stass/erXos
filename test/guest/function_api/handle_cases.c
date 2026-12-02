@@ -24,6 +24,7 @@
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/runtime_entry.h"
 
 /* Closes a handle an integer-typed call returned (erx_cap_close takes erx_cap_t). */
 static int
@@ -35,6 +36,7 @@ handle_close(uint64_t handle)
 bool	function_api_case_generations(void);
 bool	function_api_case_stale_handle(void);
 bool	function_api_case_dup_and_close(void);
+bool	function_api_case_memory_where_another_belongs(void);
 
 #define PAGE	((uint64_t)ERX_PAGE_SIZE)
 
@@ -194,4 +196,28 @@ function_api_case_dup_and_close(void)
 	return (erx_object_destroy(mapped) == ERX_OK && erx_vm_free_pages() == held + cost &&
 	    erx_vm_map(ERX_CAP_SELF, addr, PAGE, mapped, 0, ERX_PROT_RW) == ERX_ESTALE &&
 	    erx_vm_release(ERX_CAP_SELF, addr, PAGE) == ERX_OK && handle_close(mapped) == ERX_ESTALE);
+}
+
+/*
+ * A memory object where a call takes another (docs/design-fiasco.md, the admission
+ * table): image_slice's image is the archive alone, named by ERX_CAP_NULL, so a memory
+ * object there is ERX_ETYPE and makes no slice; and time_set_offset names the time page
+ * alone, so another object reached through an entry holding WRITE is ERX_ETYPE. The
+ * image_slice half reaches its body because every memory object here holds the memory
+ * type's whole rights mask, CARVE among them (object.c, erx_fiasco_object_create); once a
+ * create records its kind's default set, admission answers it ERX_ERIGHTS instead.
+ */
+bool
+function_api_case_memory_where_another_belongs(void)
+{
+	uint64_t mem, slice = 0;
+	bool passed;
+
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) != ERX_OK)
+		return (false);
+	passed = erx_image_slice(ERX_CAP_SELF, mem, 0, 1, &slice) == ERX_ETYPE && slice == 0 &&
+	    erx_time_set_offset((erx_cap_t){ .raw = mem }, 0) == ERX_ETYPE;
+	if (slice != 0)
+		(void)handle_close(slice);
+	return (handle_close(mem) == ERX_OK && passed);
 }

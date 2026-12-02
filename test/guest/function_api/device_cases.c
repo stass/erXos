@@ -28,6 +28,7 @@ extern const size_t function_api_device_case_count;
 bool	function_api_case_generations(void);
 bool	function_api_case_stale_handle(void);
 bool	function_api_case_dup_and_close(void);
+bool	function_api_case_memory_where_another_belongs(void);
 
 /* QEMU's docs/specs/fw_cfg.rst and hw/arm/virt.c. Each register and field is big-endian. */
 #define FW_CFG_PHYS		UINT64_C(0x9020000)
@@ -183,5 +184,6 @@ const function_api_case_t function_api_device_cases[] = {
 	{ "generations", function_api_case_generations },
 	{ "stale_handle", function_api_case_stale_handle },
 	{ "dup_and_close", function_api_case_dup_and_close },
+	{ "memory_where_another_belongs", function_api_case_memory_where_another_belongs },
 };
 const size_t function_api_device_case_count = sizeof(function_api_device_cases) / sizeof(function_api_device_cases[0]);

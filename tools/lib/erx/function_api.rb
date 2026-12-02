@@ -35,7 +35,7 @@ module Erx
     # The devices' row: what takes a device natively, then the handle cases, whose calls only
     # native has; and hosted, that there is no device.
     DEVICE_CASES = %w[physical_reads_registers physical_refusals contiguous_runs contiguous_device_writes
-                      generations stale_handle dup_and_close].freeze
+                      generations stale_handle dup_and_close memory_where_another_belongs].freeze
     HOSTED_DEVICE_CASES = %w[mem_device_refused].freeze
     LAST_CASE = 'indices_run_out'
     GUEST = HostedSources::GUEST
