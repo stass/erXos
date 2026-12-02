@@ -13,10 +13,12 @@ what they produce as events.
 Rows and incarnations. A configured domain is named by its row in the
 manifest, and each start of it is an incarnation, named by its domain id,
 which no other domain takes within a boot, and reached at its node. The core
-keeps, per row, the newest incarnation it has heard of: ready, with its node
-and its accepted providers, or ended. A ready report of an id no newer than
-that one is stale and provides nothing. The system domain, id 4, is always
-ready.
+keeps, per row, the newest incarnation it has heard of: reachable, with its
+node, once its connection agent reported (docs/design-startup.md, "A grantee
+from its agent report"); ready, with its node and its accepted providers; or
+ended. An agent report of an id no newer than that one is stale, and so is a
+ready report unless it is of a newer id or of the reachable newest one; a
+stale report changes nothing. The system domain, id 4, is always ready.
 
 Owned pids. A pid belongs to an incarnation when its node is the
 incarnation's node and its creation, erx:owner/1, is the incarnation's id.
@@ -36,20 +38,21 @@ Its rows, the facet rows of configured domains' services it holds, are
 decided once, by the service, when the session is planned: a template's
 session holds every row granted to its template, and an app's session the
 app template's packages row and the rows its admission kept, and no other
-(docs/design-packaging.md, "An app's session"). Its ready report,
-{session_ready, Rows, Id, Node, Marked, Provides}, carries them and adds a grant keyed by
+(docs/design-packaging.md, "An app's session"). Its agent report,
+{session_reachable, Rows, Id, Node, Marked, Trees}, carries them and adds a grant keyed by
 {session, Id} for each, so no session holds a row its plan did not give
 it, whatever else its template is granted; its end,
 {session_ended, Id}, cancels their operations and deletes them, so the
 core holds entries only for live sessions, each its own. The service
-passes a session's report on at most once and before its end, and takes
-its rows from its own record of the domain, never from the report;
-a second report of a live session is refused as stale, and an end of a
-session the core does not hold changes nothing.
+passes each of a session's reports on at most once and before its end, and takes
+its rows from its own record of the domain, never from a report;
+a second agent report of a live session is refused as stale, as is a ready
+report of a session the core holds no agent report of or one that reported
+ready already, and an end of a session the core does not hold changes nothing.
 
 The session mark (docs/design-system.md, "Facets a configured domain
 serves"). Each grant carries a mark, fixed when the grant is added and
-never changed. A session's ready report names {display, Name} for the
+never changed. A session's agent report names {display, Name} for the
 display its start named, or none; the mark is true only for that
 session's grant of Name, and false for every other grant, a configured
 row's and the system domain's included. Every
@@ -68,8 +71,8 @@ and its service's name, has one state:
 
 Pair is {ServerId, GranteeId}. A grant's current pair is its server row's
 ready incarnation, if that provides the grant's name, and its grantee's
-ready incarnation; its carried pair is the one its state names. After every
-ready and end, reconcile/1 brings each grant whose carried pair differs from
+reachable or ready incarnation; its carried pair is the one its state names.
+After every report and end, reconcile/1 brings each grant whose carried pair differs from
 its current one to the current one: the pending operation is cancelled and
 its deadline disarmed, and a new operation starts if there is a current
 pair. So a grant has at most one operation, every operation is bound to two
@@ -135,7 +138,7 @@ so the domain service keeps every waiter in one list and asks it again after
 each change of the grants or the starting rows.
 
 An app's tree (docs/design-app-trees.md, "Providing" and "Granting"). A
-session's ready report also carries its part in app trees, which the service
+session's agent and ready reports also carry its part in app trees, Trees, which the service
 decided from its own record of the session, never from the report:
 serves => Name when a keeper started the session for its principal Name's start
 row and its plan serves svc, and commands => Rights when its template holds
@@ -148,14 +151,14 @@ which the domain service never makes, replaces it and is logged as a superseded
 provider_replaced. Each commanding session holds one grant of each
 provided tree but its own, which it serves itself, keyed {{session, S}, {svc, Name}}, of the service svc with its
 server {app, Name}, the interface's quantities (?ERX_TREE_QUANTITIES) and the
-commander's rights: a commander's report adds one for each provider, and a
-provider's report one for each commander that has none. A provider's end leaves
+commander's rights: a commander's agent report adds one for each provider, and a
+provider's ready report one for each commander that has none. A provider's end leaves
 each record, which reconcile/1 moves to idle, so the next provider of Name
 carries it on; a commander's end deletes its records. A grant's current pair is
 then its tree's provider and its grantee.
 
 A session's lines (docs/design-system.md, "A session's lines"). A session's
-ready report also carries its node and its provides, the mints of its lines,
+ready report, {session_ready, Id, Node, Trees, Provides}, carries its node and its provides, the mints of its lines,
 each under a name of ?ERX_LINES. A name outside them refuses the map whole; a
 value that is no pid the session owns refuses its entry alone, and the other
 lines stand. Beside its grants the core keeps one line operation for each
@@ -226,11 +229,13 @@ from one counter, so a tag names one of them at most.
                     interfaces => #{{Server :: row(), name()} => pos_integer()},
                     drives => [{Server :: row(), Grantee :: row(), Drive :: non_neg_integer()}],
                     deadline => pos_integer()}.
-%% ready carries the incarnation's node, which the service knows; the rest of the
+%% A report carries the incarnation's node, which the service knows; the rest of the
 %% untrusted events' fields are any term a domain sent.
--type event() :: {ready, row(), id(), node(), Provides :: term()}
+-type event() :: {reachable, row(), id(), node()}
+               | {ready, row(), id(), node(), Provides :: term()}
                | {ended, row(), id()}
-               | {session_ready, [{name(), row(), map()}], id(), node(), marked(), trees(), Provides :: term()}
+               | {session_reachable, [{name(), row(), map()}], id(), node(), marked(), trees()}
+               | {session_ready, id(), node(), trees(), Provides :: term()}
                | {line, Asker :: term(), name(), Session :: id(), Peer :: id(), Opening :: pid()}
                | {session_ended, id()}
                | {introduced, tag(), ok | {error, term()}}
@@ -251,7 +256,8 @@ from one counter, so a tag names one of them at most.
 -type line_reply() :: {ok, pid()} | {error, no_line | busy | ended | refused | unavailable | term()}.
 %% A pending line operation, keyed by its session and line name.
 -type line_op() :: #{state := {introducing | minting, pair(), tag()}, asker := term(), opening := pid()}.
--type incarnation() :: {id(), ready, node(), Providers :: #{name() => pid()}} | {id(), ended}.
+-type incarnation() :: {id(), reachable, node()} | {id(), ready, node(), Providers :: #{name() => pid()}}
+                     | {id(), ended}.
 -opaque state() :: #{declared := #{row() => [name()]},
                      grants := #{key() => #{server := row() | {app, binary()}, service := name(), limits := map(),
                                             mark := boolean(), state := grant()}},
@@ -471,6 +477,8 @@ other_grant(_Id, _AnotherPair) -> {error, ended}.
 %% Newest ready, ended, or not at all: a row's incarnations follow one another, so one
 %% older than the newest has ended.
 heard(Id, {Id, ready, _Node, _Providers}) -> ready;
+%% Reachable, its ready report still to come within the row's boot timeout: as unheard.
+heard(Id, {Id, reachable, _Node}) -> unheard;
 heard(Id, {Id, ended}) -> ended;
 heard(Id, Newest) when is_tuple(Newest), element(1, Newest) > Id -> ended;
 heard(_Id, _NewestOrNone) -> unheard.
@@ -489,14 +497,21 @@ step(Event, State) ->
     {Next, Actions}.
 
 %% Event's actions and the next state, as the decisions below build them.
-on_event({ready, Row, Id, Node, Provides}, #{rows := Rows} = State) ->
+on_event({reachable, Row, Id, Node}, #{rows := Rows} = State) ->
     case Rows of
         #{Row := Newest} when Id =< element(1, Newest) ->
             {[{refused, stale_report, {Row, Id}}], State};
         #{} ->
-            {Refusals, Accepted} = authenticate(Row, {Id, Node}, Provides, State),
-            {Actions, Next} = reconcile(State#{rows := Rows#{Row => {Id, ready, Node, Accepted}}}),
-            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals] ++ Actions, Next}
+            reconcile(State#{rows := Rows#{Row => {Id, reachable, Node}}})
+    end;
+on_event({ready, Row, Id, Node, Provides}, #{rows := Rows} = State) ->
+    case Rows of
+        #{Row := {Id, reachable, _}} ->
+            ready_row(Row, Id, Node, Provides, State);
+        #{Row := Newest} when Id =< element(1, Newest) ->
+            {[{refused, stale_report, {Row, Id}}], State};
+        #{} ->
+            ready_row(Row, Id, Node, Provides, State)
     end;
 on_event({ended, Row, Id}, #{rows := Rows} = State) ->
     case Rows of
@@ -507,21 +522,32 @@ on_event({ended, Row, Id}, #{rows := Rows} = State) ->
             {Ended, Last} = end_lines(Id, Next),
             {Actions ++ Ended, Last}
     end;
-on_event({session_ready, Rows, Id, Node, Marked, Trees, Provides},
-         #{sessions := Sessions, grants := Grants, lines := Lines} = State) ->
+on_event({session_reachable, Rows, Id, _Node, Marked, Trees}, #{sessions := Sessions, grants := Grants} = State) ->
     case sets:is_element(Id, Sessions) of
         true ->
             {[{refused, stale_report, {session, Id}}], State};
         false ->
             Added = maps:from_list([{{{session, Id}, Name}, entry(Server, Name, Limits, {display, Name} =:= Marked)}
                                     || {Name, Server, Limits} <- Rows]),
+            %% It commands at its agent report, as it holds its rows' grants then.
+            {Notes, Granted} = tree_grants(Id, Trees, none, State#{sessions := sets:add_element(Id, Sessions),
+                                                                   grants := maps:merge(Grants, Added)}),
+            {Actions, Next} = reconcile(Granted),
+            {Notes ++ Actions, Next}
+    end;
+on_event({session_ready, Id, Node, Trees, Provides}, #{sessions := Sessions, lines := Lines} = State) ->
+    case sets:is_element(Id, Sessions) andalso not is_map_key(Id, Lines) of
+        false ->
+            {[{refused, stale_report, {session, Id}}], State};
+        true ->
+            %% It provides at its ready report, which names its mints; it commands already.
             {Refusals, Accepted} = session_provides(Id, Node, Provides, State),
             {Refused, Provided} = provided_tree(Id, Trees, maps:find(svc, Accepted), State),
-            Ready = State#{sessions := sets:add_element(Id, Sessions), grants := maps:merge(Grants, Added),
-                           lines := Lines#{Id => {Node, maps:remove(svc, Accepted)}}},
-            {Notes, Granted} = tree_grants(Id, Trees, Provided, Ready),
+            Ready = State#{lines := Lines#{Id => {Node, maps:remove(svc, Accepted)}}},
+            {Notes, Granted} = tree_grants(Id, #{}, Provided, Ready),
             {Actions, Next} = reconcile(Granted),
-            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals ++ Refused] ++ Notes ++ Actions, Next}
+            {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals ++ Refused] ++ Notes ++ Actions,
+             drop_own_tree(Id, Provided, Next)}
     end;
 on_event({session_ended, Id}, #{sessions := Sessions} = State) ->
     case sets:is_element(Id, Sessions) of
@@ -611,12 +637,15 @@ request_line(Asker, Name, Session, Peer, Opening, #{lines := Lines, line_ops := 
     end.
 
 %% Whether Peer is a domain whose end the core hears, so no line operation outlives it:
-%% the system domain, a ready session, or a configured row's ready incarnation.
+%% the system domain, a session it holds, or a configured row's reachable or ready
+%% incarnation.
 live_peer(?ERX_SYSTEM_DOMAIN_ID, _State) ->
     true;
 live_peer(Peer, #{sessions := Sessions, rows := Rows}) ->
     sets:is_element(Peer, Sessions)
-        orelse lists:any(fun({Id, ready, _Node, _Providers}) -> Id =:= Peer; (_Ended) -> false end,
+        orelse lists:any(fun({Id, ready, _Node, _Providers}) -> Id =:= Peer;
+                            ({Id, reachable, _Node}) -> Id =:= Peer;
+                            (_Ended) -> false end,
                          maps:values(Rows)).
 
 %% The operation for Key, its deadline armed: minting at once for the system domain as
@@ -974,6 +1003,13 @@ cancel(Grant) ->
         Tag -> [{disarm, Tag}]
     end.
 
+%% Row's incarnation Id is ready at node Node: the providers its report names that
+%% authenticate are kept, and every grant moves to its current pair.
+ready_row(Row, Id, Node, Provides, #{rows := Rows} = State) ->
+    {Refusals, Accepted} = authenticate(Row, {Id, Node}, Provides, State),
+    {Actions, Next} = reconcile(State#{rows := Rows#{Row => {Id, ready, Node, Accepted}}}),
+    {[{refused, Reason, Detail} || {Reason, Detail} <- Refusals] ++ Actions, Next}.
+
 %% An operation that failed before its deadline: its deadline is disarmed.
 fail_pending(Key, Pair, Tag, Reason, State) ->
     {Failed, Next} = fail_at_deadline(Key, Pair, Reason, State),
@@ -984,14 +1020,24 @@ fail_at_deadline(Key, Pair, Reason, State) ->
     {[{failed, Key, Pair, Reason}], set_grant(Key, {failed, Pair, Reason}, State)}.
 
 %% The pair the grant Key should have: its server's ready incarnation, if that provides
-%% the grant's service, or for an app tree its provider, and its grantee's.
+%% the grant's service, or for an app tree its provider, and its grantee's reachable or
+%% ready one.
 current_pair({Grantee, _Installed} = Key, State) ->
     #{server := Server, service := Service} = grant_entry(Key, State),
-    case {server_id(Server, Service, State), ready_id(Grantee, State)} of
+    case {server_id(Server, Service, State), grantee_id(Grantee, State)} of
         {none, _} -> none;
         {_, none} -> none;
+        {Same, Same} -> none;
         Pair -> Pair
     end.
+
+%% A commander that becomes its tree's provider serves the tree itself, so the grant of
+%% it it held from its agent report, which reconcile/1 has just cancelled, is deleted
+%% (docs/design-app-trees.md, "The grant").
+drop_own_tree(_Id, none, State) ->
+    State;
+drop_own_tree(Id, {Name, _Mint}, #{grants := Grants} = State) ->
+    State#{grants := maps:remove({{session, Id}, {svc, Name}}, Grants)}.
 
 %% The id of Server's ready incarnation that provides Service, or none.
 server_id({app, Name}, svc, #{providers := Providers}) ->
@@ -1005,16 +1051,17 @@ server_id(Server, Service, #{rows := Rows}) ->
         #{} -> none
     end.
 
-ready_id(system, _State) ->
+grantee_id(system, _State) ->
     ?ERX_SYSTEM_DOMAIN_ID;
-ready_id({session, Id}, #{sessions := Sessions}) ->
+grantee_id({session, Id}, #{sessions := Sessions}) ->
     case sets:is_element(Id, Sessions) of
         true -> Id;
         false -> none
     end;
-ready_id(Row, #{rows := Rows}) ->
+grantee_id(Row, #{rows := Rows}) ->
     case Rows of
         #{Row := {Id, ready, _, _}} -> Id;
+        #{Row := {Id, reachable, _}} -> Id;
         #{} -> none
     end.
 

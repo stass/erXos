@@ -648,6 +648,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Planned features
 
+* [Low] startup, the hosted runtime's agent report case unbuilt
+  ([design-startup.md](design-startup.md#tests), the `test/integration` row): the hosted runtime runs only
+  as the system domain, which gets no facets answer, so no hosted case shows an application after `kernel`
+  finding a facet of the answer at its start. It needs a hosted domain with a domain pid stand-in. The
+  `native_domain` suite's lane party covers the wait itself: it holds the answer back for 6 s and fails on
+  any record in that time, which a 5 s timer on the wait would send. The host cases cover the parts: `erx_connections_tests`'
+  `await_facets/0` answered only after the answer is installed, and `erx_domain_tests`' answer at the agent
+  report of a domain that never reports ready.
+
 * [Medium] web views, a paused view (`erlang/apps/erx_web_line/src/erx_web_line.erl`, the view's loop;
   [design-system.md](design-system.md#a-sessions-lines), "Views and ttys"): the design has a view charge its
   facet's account and, its share spent, pause, taking only the resume message and its facet's `'DOWN'`. No facet

@@ -78,7 +78,7 @@ goes to the document of the subsystem its component pointer names.
 * [Fiasco](docs/todo-fiasco.md#bugs-by-subsystem): Fiasco, the release kernel, and `liberx`'s Fiasco backend: 0.2's work, the patches, the boot and the build.
   69 items (1 High, 34 Medium, 34 Low).
 * [liberx and the ABI](docs/todo-liberx.md#bugs-by-subsystem): liberx and its program layer, the ABI and its generators, the domain library.
-  99 items (1 High, 42 Medium, 56 Low).
+  98 items (42 Medium, 56 Low).
 * [Domains and the system manifest](docs/todo-domains.md#bugs-by-subsystem): the domain service, domains, the code service, facets, the system manifest and its checks, the funnel.
   64 items (1 High, 35 Medium, 28 Low).
 * [Network](docs/todo-network.md#bugs-by-subsystem): the network stack (`erx_net`), WiFi and HTTPS clients.
@@ -88,7 +88,7 @@ goes to the document of the subsystem its component pointer names.
 * [Bluetooth](docs/todo-bluetooth.md#bugs-by-subsystem): the Bluetooth host and controller, GATT and the security manager.
   19 items (6 Medium, 13 Low).
 * [Drivers and platforms](docs/todo-drivers.md#bugs-by-subsystem): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the CPU's clock, the platforms and boards.
-  74 items (2 High, 38 Medium, 34 Low).
+  75 items (2 High, 38 Medium, 35 Low).
 * [Shell and programs](docs/todo-shell.md#bugs-by-subsystem): the command shell (rc), programs, the console line and the terminal.
   100 items (48 Medium, 52 Low).
 * [Sessions and SSH](docs/todo-session.md#bugs-by-subsystem): sessions, SSH, the vault and login.

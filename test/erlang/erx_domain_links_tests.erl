@@ -55,7 +55,7 @@ nothing_goes_before_ready_test() ->
     {S1, Connected} = erx_domain_links:connect(c1, {?A, up_a}, {11, up_p}, S0),
     ?assertEqual([], Connected),
     ?assertEqual(up_pending, erx_domain_links:phase(?A, 11, S1)),
-    {_, Ready} = erx_domain_links:ready(?A, S1),
+    {_, Ready} = erx_domain_links:reachable(?A, S1),
     ?assertEqual([{send, ?A, 0, {connection_up, 11, ?PEER_NAME, up_a}}], Ready).
 
 %% A later domain of a name reaches A only once A has answered the earlier
@@ -70,7 +70,7 @@ later_incarnation_waits_for_the_earlier_down_test() ->
     {S4, Down} = erx_domain_links:ended(11, crash, S3),
     ?assertEqual([{send, ?A, 0, {connection_down, 11, {domain_down, 11, crash}}}], Down),
     S5 = erx_domain_links:add_party(12, ?PEER_NAME, 4, S4),
-    {S6, Ready} = erx_domain_links:ready(12, S5),
+    {S6, Ready} = erx_domain_links:reachable(12, S5),
     {S7, Connected} = erx_domain_links:connect(c2, {?A, up_a2}, {12, up_p2}, S6),
     ?assertEqual([], Ready),
     ?assertEqual([{send, 12, 0, {connection_up, ?A, ?A_NAME, up_p2}}], Connected),
@@ -103,7 +103,7 @@ deleted_connection_counts_until_answered_test() ->
 ready_after_end_is_nothing_test() ->
     S0 = core([?A, 11]),
     {S1, []} = erx_domain_links:ended(11, crash, S0),
-    ?assertEqual({S1, []}, erx_domain_links:ready(11, S1)).
+    ?assertEqual({S1, []}, erx_domain_links:reachable(11, S1)).
 
 %% A survivor that never answers its connection_down keeps the connection
 %% closing, with its objects, whatever else happens.
@@ -140,7 +140,7 @@ core(Parties) ->
                 end, erx_domain_links:new(), Parties).
 
 ready_all(S0, Parties) ->
-    lists:foldl(fun(P, S) -> {Next, []} = erx_domain_links:ready(P, S), Next end, S0, Parties).
+    lists:foldl(fun(P, S) -> {Next, []} = erx_domain_links:reachable(P, S), Next end, S0, Parties).
 
 %% A party that cannot map its connection_up answers connection_lost alone,
 %% which frees its slot and closes the connection: the peer that mapped is
@@ -365,7 +365,7 @@ steps(S, Mode) ->
 
 %% Domain A's connection agent and lane ports.
 survivor_steps(#{a := #{ready := false}}) ->
-    [{a_ready, fun(S) -> call(fun(Core) -> erx_domain_links:ready(?A, Core) end,
+    [{a_ready, fun(S) -> call(fun(Core) -> erx_domain_links:reachable(?A, Core) end,
                               set_a(#{ready => true}, S)) end}];
 survivor_steps(#{a := #{inbox := Inbox}} = S) ->
     read_steps(Inbox) ++ lists:append([lane_steps(C, S) || C <- [1, 2]]).
@@ -427,7 +427,7 @@ peer_steps(S) ->
 
 one_peer_steps(C, #{life := alive} = Peer) ->
     #{ready := Ready, inbox := Inbox, answer := Answer, sent := Sent} = Peer,
-    [{{p_ready, C}, fun(S) -> call(fun(Core) -> erx_domain_links:ready(peer_id(C), Core) end,
+    [{{p_ready, C}, fun(S) -> call(fun(Core) -> erx_domain_links:reachable(peer_id(C), Core) end,
                                    set_peer(C, #{ready => true}, S)) end} || not Ready]
         ++ peer_read_steps(C, Inbox, Answer)
         ++ [{{p_write, C}, fun(S) -> set_peer(C, #{sent => Sent + 1}, S) end}

@@ -171,11 +171,15 @@ module Erx
       '#{bus:=PcBu,device:=PcDe,function:=PcFu,vendor:=PcVe,device_id:=PcDi,state:=PcSt,bars:=PcBa}<-PcRecs])}])',
       # The network case: the network domain's first DHCP interface with an IPv4 address,
       # its link and that address, polled every 100 ms until NET_POLL_SECONDS have passed.
+      # The answer is reduced in the network domain: the system domain decodes no atom it
+      # lacks, so an answer naming an interface (vtnet0) would come back as a foreign reason.
       "PcNetEnd=erlang:monotonic_time(millisecond)+#{NET_POLL_SECONDS * 1000}",
+      'PcNetAsk=fun()->case erx_net:interfaces() of ' \
+      '{ok,PcIs}->[{PcLk,PcAd4}||#{link:=PcLk,config:=dhcp,addrs:=PcAs}<-PcIs,#{addr:={_,_,_,_}=PcAd4}<-PcAs];' \
+      '_->[] end end',
       'PcNet=fun PcNt()->case erlang:monotonic_time(millisecond)>PcNetEnd of true->timeout;false->' \
-      'case catch erpc:call(network@erxos,erx_net,interfaces,[],1000) of ' \
-      '{ok,PcIs}->case [{PcLk,PcAd4}||#{link:=PcLk,config:=dhcp,addrs:=PcAs}<-PcIs,#{addr:={_,_,_,_}=PcAd4}<-PcAs] of ' \
-      '[PcGot|_]->PcGot;[]->timer:sleep(100),PcNt() end;_->timer:sleep(100),PcNt() end end end',
+      'case catch erpc:call(network@erxos,PcNetAsk,1000) of ' \
+      '[PcGot|_]->PcGot;_->timer:sleep(100),PcNt() end end end',
       'io:format("~0kp~n",[{pcie_net,PcNet()}])',
       # The block case: a file of the data volume, which the storage domain mounts from the
       # boot medium, written and read back.

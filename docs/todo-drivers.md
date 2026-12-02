@@ -373,6 +373,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Low] PCIe device service, one `pcie` call at a time (`erlang/apps/erx_domain/src/erx_devices_pci.erl`,
+  `erlang/apps/erx/src/erx_pci.erl`): the PCIe domain's `pcie` grant admits one call in flight, so a holder's
+  `open`, `master` or `reset` waits behind every call queued before it, each up to its 2 s deadline, and one
+  past its deadline holds the rest until the enumerator answers it or ends. `erx_pci`'s 5 s call timeout
+  assumes no queue: a holder of several functions that resets them in a loop can push another holder's
+  bring-up past it (`{pci, timeout}`, the driver climbs its ladder). Trusted domains in Phase 1; a per-holder
+  share of the queue, or a timeout derived from the queue's bound, settles it.
 * [Medium] erx_blk_sd_host, a capabilities word naming no timeout clock:
   `timeout_counter/1` refuses the controller, where FreeBSD falls back to counter `0xE`
   (`sdhci.c:944-947`). No board erXos runs has such a word.

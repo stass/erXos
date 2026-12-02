@@ -161,7 +161,10 @@ reach it only through facets, which arrive with the connections.
 -define(MINT_LOG_BURST, 10).
 -define(MINT_LOG_WINDOW, 60000).
 %% A domain that has not ended, whose domain pid stands for it (erx_domain_core:ended/5).
--define(IS_LIVE(Life), (Life =:= built orelse Life =:= running orelse Life =:= ready orelse Life =:= stopping)).
+-define(IS_LIVE(Life), (Life =:= built orelse Life =:= running orelse Life =:= reachable orelse Life =:= ready
+                        orelse Life =:= stopping)).
+%% A domain that has not reported ready: its boot timer still runs.
+-define(IS_UNREADY(Life), (Life =:= running orelse Life =:= reachable)).
 
 start_link() ->
     start_link(#{}).
@@ -762,6 +765,8 @@ handle_info({domain_ended, Id, End, Record}, #{device_service := Devices, core :
              end,
     ok = Devices:domain_ended(Id, Origin),
     {noreply, ended(Id, End, erx_domain_core:fault_where(End, Record), unbond_session(Id, State))};
+handle_info({domain_agent, Ref, Id, _Agent}, State) ->
+    {noreply, reachable(Id, Ref, State)};
 handle_info({domain_ready, Ref, Id, Provides, Inspect}, State) ->
     {noreply, ready(Id, Ref, provided_atoms(Provides), Inspect, State)};
 handle_info({mint_introduced, Tag, Result}, State) ->
@@ -794,9 +799,9 @@ handle_info({held_start, Row, Timer}, #{core := Core, configured := Configured} 
 handle_info({timeout, _Timer, {boot_timeout, Id}}, #{core := Core} = State) ->
     %% Ids are never reused, so the timer of a domain that reported ready or ended finds
     %% it ready or gone. A domain stopping for its timeout takes no late report
-    %% (ready/4), and its create is answered timeout once the stop's end arrives.
+    %% (ready/5), and its create is answered timeout once the stop's end arrives.
     case erx_domain_core:fetch(Id, Core) of
-        {ok, #{state := running}} ->
+        {ok, #{state := Life}} when ?IS_UNREADY(Life) ->
             logger:notice("erx_domain: domain ~b did not report ready in time; stopping it", [Id]),
             stop(Id, State),
             %% A configured row stopping is no longer starting, so a session waiting for
@@ -1162,8 +1167,11 @@ build(Ident, Principal, Origin, Make, Record, Timeout, #{core := Core} = State) 
                     Domain = {erx_domain, Id, Node, Pid},
                     case started(Id, Pid, Ref, Created#{node => Node}, Next) of
                         ok when Connection =:= 0 ->
-                            %% Admitted in this call, so not once the end began: ready.
-                            {ready, Ready} = erx_domain_core:ready(Id, none, erx_domain_core:running(Id, Built)),
+                            %% Admitted in this call, so not once the end began. With no
+                            %% system connection the domain sends neither report, so it
+                            %% is reachable and ready at once.
+                            {reachable, Reachable} = erx_domain_core:reachable(Id, erx_domain_core:running(Id, Built)),
+                            {ready, Ready} = erx_domain_core:ready(Id, none, Reachable),
                             {{ready, Domain}, Next#{core := Ready}};
                         ok ->
                             boot_timer(Id, Timeout),
@@ -1235,57 +1243,82 @@ export(Exports, Pid, Id, _Values) -> Exports:export(Pid, [send], Id).
 boot_timer(_Id, infinity) -> ok;
 boot_timer(Id, Timeout) -> _ = erlang:start_timer(Timeout, self(), {boot_timeout, Id}), ok.
 
+%% Domain Id's agent report (docs/design-startup.md, "The agent report"), which its
+%% domain pid passed on with Ref once it found the agent owned by the reporting
+%% incarnation: the domain is reachable, and in this order it gets its facets answer
+%% (grant_facets/4), its connections' records, its creator's connection_up first
+%% (erx_domain_links:reachable/2), and the mint core hears of it as a grantee, so every
+%% configured grant to it whose server is ready is installed after the answer. A
+%% configured domain goes to the core at its node, and a session with its facet rows
+%% and the display its start named, if any (marked/1). Only a running domain's report
+%% is taken, so the core hears each report at most once and before the domain's end
+%% (unprovide/3). Once the machine's end has begun, the report stops the domain
+%% instead (stop_unready/2).
+reachable(Id, Ref, #{core := Core} = State) ->
+    case erx_domain_core:fetch(Id, Core) of
+        {ok, #{ref := Ref, state := running} = Domain} ->
+            case erx_domain_core:reachable(Id, Core) of
+                {reachable, Reachable} -> answer_agent(Id, Domain, State#{core := Reachable});
+                {ending, Stopping} -> stop_unready(Id, State#{core := Stopping})
+            end;
+        _ ->
+            State
+    end.
+
+answer_agent(Id, #{origin := Origin, node := Node, start := Start} = Domain, State) ->
+    Answered = grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State),
+    {Links, Actions} = erx_domain_links:reachable(Id, maps:get(links, Answered)),
+    Recorded = perform(Actions, Answered#{links := Links}),
+    case Origin of
+        {configured, Row} -> mints({reachable, Row, Id, Node}, Recorded);
+        {session, _Template} -> mints({session_reachable, minted_rows(Domain), Id, Node, marked(Start), trees(Domain)},
+                                      Recorded);
+        request -> Recorded
+    end.
+
 %% Domain Id's ready report, which its domain pid passed on with Ref and with the
 %% inspection agent it kept, Inspect, which the domain's record holds for its life
-%% (docs/design-live.md, "The runtime agent"): the domain is ready
-%% and its create, if any, answered, a session's start only once its namespace is in
-%% place (answer_in_place/1). A domain that ended while running, its end having
-%% overtaken a report its pid passed on before the pid's own end, reported too, and its
-%% create answers ok; a session's start, whose grants the mint core never heard of,
-%% answers its end's error (settle/2). A report for a domain that is ready already, or
-%% that ended stopping for its boot timeout, changes nothing. A configured domain's
-%% report goes to the mint core with the provides it names, at its node, and a session's
-%% with its facet rows, the display its start named, if any (marked/1), and its provides,
-%% its lines, at its node, after the answer
-%% to the report, so the answer reaches the domain before any installation the report
-%% starts. Only a running domain's report is taken, so the core hears a session's
-%% report at most once and before its end (unprovide/3). Once the machine's end has
-%% begun, a running domain's report stops it instead (stop_unready/2).
+%% (docs/design-live.md, "The runtime agent"): the domain is ready, its create, if any,
+%% answered, a session's start only once its namespace is in place
+%% (answer_in_place/1), and the mint core hears of the providers it names, a
+%% configured domain's mints or a session's lines, at its node. The pid passes a ready
+%% report on only after the agent report, so only a reachable domain's is taken. A
+%% domain that ended before it was ready, its end having overtaken reports its pid
+%% passed on before the pid's own end, reported too, and its create answers ok; a session's
+%% start answers its end's error (settle/2). A report for a domain that is ready
+%% already, or that ended stopping for its boot timeout, changes nothing. Once the
+%% machine's end has begun, the report stops the domain instead (stop_unready/2).
 ready(Id, Ref, Provides, Inspect, #{core := Core, waiting := Waiting} = State) ->
     case {erx_domain_core:fetch(Id, Core), Waiting} of
-        {{ok, #{ref := Ref, state := running} = Domain}, _} ->
+        {{ok, #{ref := Ref, state := reachable} = Domain}, _} ->
             case erx_domain_core:ready(Id, Inspect, Core) of
                 {ready, Ready} -> serve(Id, Domain, Provides, State#{core := Ready});
                 {ending, Stopping} -> stop_unready(Id, State#{core := Stopping})
             end;
-        {_, #{Id := #{ref := Ref, ended := {running, _Info}}}} ->
+        {_, #{Id := #{ref := Ref, ended := {Life, _Info}}}} when ?IS_UNREADY(Life) ->
             answer_ready(Id, State);
         _ ->
             State
     end.
 
-%% Ready domain Id, Domain as it was running, gets its facets and grants, and its create
-%% and the mint core hear of its report (ready/5).
-serve(Id, #{origin := Origin, node := Node, start := Start} = Domain, Provides, State) ->
-    {Links, Actions} = erx_domain_links:ready(Id, maps:get(links, State)),
-    Ready = State#{links := Links},
-    Answered = answer_ready(Id, grant_facets(Id, served(Origin, Domain, Ready), granted(Origin, Domain, Ready),
-                                             perform(Actions, Ready))),
+%% Ready domain Id, Domain as it was reachable: its create and the mint core hear of its
+%% report (ready/5).
+serve(Id, #{origin := Origin, node := Node} = Domain, Provides, State) ->
+    Answered = answer_ready(Id, State),
     case Origin of
         {configured, Row} -> mints({ready, Row, Id, Node, Provides}, Answered);
-        {session, _Template} -> mints({session_ready, minted_rows(Domain), Id, Node, marked(Start), trees(Domain),
-                                       Provides},
-                                      Answered);
+        {session, _Template} -> mints({session_ready, Id, Node, trees(Domain), Provides}, Answered);
         request -> Answered
     end.
 
-%% Domain Id reported ready once the machine's end had begun and is stopping instead
-%% (erx_domain_core:ready/3), so it serves nothing the end would lose: it gets no facet,
-%% grant or connection, and the mint core never hears of it. Its create answers ending
-%% once it has ended (settle/2), or now if the library refuses the stop and no end will
-%% come; a session waiting for its row's grant is answered, as at a boot timeout.
+%% Domain Id reported once the machine's end had begun and is stopping instead
+%% (erx_domain_core:reachable/2, ready/3), so it serves nothing the end would lose: a
+%% domain stopped at its agent report gets no facet, grant or connection, and the mint
+%% core never hears of it. Its create answers ending once it has ended (settle/2), or
+%% now if the library refuses the stop and no end will come; a session waiting for its
+%% row's grant is answered, as at a boot timeout.
 stop_unready(Id, #{waiting := Waiting} = State) ->
-    logger:notice("erx_domain: domain ~b reported ready once the machine's end had begun; stopping it", [Id]),
+    logger:notice("erx_domain: domain ~b reported once the machine's end had begun; stopping it", [Id]),
     Answered = case {stop(Id, State), Waiting} of
                    {ok, #{Id := #{refusal := none} = Waiter}} ->
                        State#{waiting := Waiting#{Id := Waiter#{refusal := {error, ending}}}};
@@ -1303,15 +1336,16 @@ stop_unready(Id, #{waiting := Waiting} = State) ->
 marked(#{display := Display}) -> {display, Display};
 marked(#{}) -> none.
 
-%% The answer to domain Id's ready report, its facets by name: its spec's, and Served,
+%% The facets answer to domain Id's agent report, its facets by name: its spec's, and Served,
 %% its grants of services the system domain serves (served/2). Each is bound to the
 %% domain, exported to it and ends with the domain pid (mint/5). A spec's facet and a
 %% message service's facet stand in front of the process the spec or the service
 %% named (erx_facet:start/3) and end with it too; their callback is erx_domain_facet,
 %% or the one system_facet/4 picks for the service. A tree service's grant is an
 %% erx_fs grant its erx_fs_grants supervisor starts, and ends with that supervisor. The answer
-%% goes to the domain pid, which hands it to the domain's agent for init (edit 65). Init
-%% waits for it, so every domain that reported is answered, with no facets too. Granted,
+%% goes to the domain pid, which hands it to the domain's agent, which installs it before
+%% `kernel`'s start returns (erx_connections:await_facets/0). The runtime waits for it,
+%% so every domain that reported is answered, with no facets too. Granted,
 %% the names and interfaces of the facets of configured domains the manifest grants the
 %% domain (granted/3), goes with it, so the domain mounts what it is granted before the grants
 %% are installed (docs/design-system.md, "Facets a configured domain serves"). Each facet goes
@@ -1671,11 +1705,11 @@ connection_area(PartyA, PartyB, Mints) ->
     end.
 
 %% A domain that can be introduced, with its lane and what it holds as the mint core's
-%% pair_area/3 takes it: one built and not ended.
+%% pair_area/3 takes it: one built and neither stopping nor ended.
 introducible(Id, Core) ->
     case erx_domain_core:fetch(Id, Core) of
         {ok, #{state := Life, reader := Reader, origin := Origin, rows := Rows}}
-          when Life =:= built; Life =:= running; Life =:= ready ->
+          when Life =:= built; Life =:= running; Life =:= reachable; Life =:= ready ->
             {ok, Reader, holds(Origin, Rows)};
         _ ->
             none
@@ -1958,8 +1992,9 @@ mints(Event, #{mints := Mints} = State) ->
 
 %% Each session's start still waiting after its ready report, answered once its
 %% namespace is in place (erx_domain_mints:in_place/3). The mint core hears of a session
-%% only at its report, so only a ready session's grants are checked: before then it
-%% holds none, which would read as in place. A session whose domain pid has died is
+%% at its agent report, before which it holds none, which would read as in place; a
+%% start is answered only after the ready report, which comes after the agent report,
+%% so only a ready session's grants are checked. A session whose domain pid has died is
 %% ending, and its end answers it with an error (settle/2).
 %%
 %% The settlement queries wait in settling until their facts settle, and are answered
@@ -1969,7 +2004,8 @@ mints(Event, #{mints := Mints} = State) ->
 %% held at boot, which stays starting until the release starts it; the same evaluation
 %% arms the release's fallback once its server has settled (arm_fallback/2).
 answer_in_place(#{core := Core, mints := Mints, boot_held := Held} = State) ->
-    Starting = [Row || #{origin := {configured, Row}, state := running} <- erx_domain_core:domains(Core)]
+    Starting = [Row || #{origin := {configured, Row}, state := Life} <- erx_domain_core:domains(Core),
+                       ?IS_UNREADY(Life)]
         ++ [Row || #{row := Row} <- Held],
     InPlace = fun(Grantee) -> erx_domain_mints:in_place(Grantee, Starting, Mints) end,
     arm_fallback(Starting, answer_settling(Starting, answer_sessions(InPlace, State))).
@@ -2026,7 +2062,7 @@ is_ready(Id, Core) ->
 %% The user name of the principal of grantee GranteeId, which its mint carries
 %% (docs/design-system.md, "Facets a configured domain serves"): the system principal's
 %% for the system domain, and for any other the one its record names, a configured row's
-%% or a session's template's. The core mints only for a grantee that is ready.
+%% or a session's template's. The core mints only for a grantee that is reachable.
 principal_name(?ERX_SYSTEM_DOMAIN_ID, #{principals := #{system := System}} = State) ->
     user_name(System, State);
 principal_name(GranteeId, #{core := Core} = State) ->

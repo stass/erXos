@@ -184,8 +184,8 @@ call_from(_D, _From, _Owner) ->
 -doc """
 The facet named `Name` that this domain holds, or `undefined` when it holds
 none of that name: one the domain service minted for it when it started, as
-its spec's `facets` named it, which init waits for after its ready report,
-before any `-eval`, `-s` or `-run` (edit 65), or one a configured domain
+its spec's `facets` named it, which `kernel`'s start waits for, before any
+later application, `-eval`, `-s` or `-run` (edit 41), or one a configured domain
 minted for it under a facet row of the manifest, installed whenever that
 domain is ready and replacing an older pid of the name
 (docs/design-system.md, "Facets a configured domain serves"). The system

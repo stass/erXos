@@ -69,14 +69,18 @@ started(Mode, Pcie) ->
     over([row(Mode)], [], Pcie, [?PCIE]).
 
 %% The process over a library of Devices and pci bridge catalogues Bridges, its
-%% pcie facet answering Pcie(Call); the domain service answers await_grant with
-%% that facet for each incarnation of Live and {error, ended} for any other.
+%% pcie facet answering Pcie(Call), or the stand-in Pcie when it is a process;
+%% the domain service answers await_grant with that facet for each incarnation
+%% of Live and {error, ended} for any other.
 over(Devices, Bridges, Pcie, Live) ->
     flushed(),
     persistent_term:put({?MODULE, test}, self()),
     persistent_term:put({?MODULE, devices}, Devices),
     persistent_term:put({?MODULE, bridges}, Bridges),
-    Facet = server(Pcie),
+    Facet = case is_pid(Pcie) of
+                true -> Pcie;
+                false -> server(Pcie)
+            end,
     Domains = server(fun({settled, {grant, pcie, D}}) ->
                              case lists:member(D, Live) of
                                  true -> {ok, Facet};
@@ -139,6 +143,81 @@ a_request_between_waits_for_the_report_test() ->
     end,
     receive {answer, Answer} -> ?assertEqual(ok, Answer) after 1000 -> ?assert(false) end,
     stopped(Pid).
+
+%% A stand-in for the PCIe domain's pcie facet, whose in_flight is 1
+%% (docs/design-pcie.md, "Facets"): it answers each call ok the next of
+%% Delays ms (the last repeated) after it arrives, and refuses a call that
+%% arrives meanwhile {error, busy}, as erx_facet:admit/3 does past the
+%% grant's in_flight.
+one_at_a_time(Delays) ->
+    Test = self(),
+    spawn_link(fun() -> idle(Test, Delays) end).
+
+idle(Test, [Delay | Later] = Delays) ->
+    receive
+        {'$gen_call', From, Request} ->
+            Test ! {called, self(), Request},
+            erlang:send_after(Delay, self(), answer),
+            holding(Test, case Later of [] -> Delays; _ -> Later end, From)
+    end.
+
+holding(Test, Delays, Held) ->
+    receive
+        answer ->
+            gen_server:reply(Held, ok),
+            idle(Test, Delays);
+        {'$gen_call', From, Request} ->
+            Test ! {called, self(), Request},
+            gen_server:reply(From, {error, busy}),
+            holding(Test, Delays, Held)
+    end.
+
+%% Two holders' opens wait between and are handled together at the report's
+%% answer; the process makes one pcie call at a time, so the facet admits both.
+two_holders_opens_handled_at_the_report_are_sent_one_at_a_time_test() ->
+    Place = {3, 2, 0, 0},
+    Second = #{index => ?ROW + 1, holder => ?HOLDER + 1, place => Place,
+               setting => #{mode => decoding, route => none}},
+    {Pid, Facet} = over([row(decoding), Second], [], one_at_a_time([50]), [?PCIE]),
+    Caller = self(),
+    [spawn_link(fun() -> Caller ! {answer, Holder, gen_server:call(Pid, {pci, Holder, {open, At}})} end)
+     || {Holder, At} <- [{?HOLDER, ?PLACE}, {?HOLDER + 1, Place}]],
+    timer:sleep(100),
+    synced(Pid),
+    Answers = [receive {answer, Holder, Answer} -> Answer after 2000 -> none end
+               || Holder <- [?HOLDER, ?HOLDER + 1]],
+    ?assertEqual([ok, ok], Answers),
+    unlink(Facet),
+    exit(Facet, kill),
+    stopped(Pid).
+
+%% A call past its 2 s deadline is answered unavailable but stays in flight, as
+%% the facet still counts it: the open queued behind it is sent only after the
+%% late answer, and is admitted.
+a_call_past_its_deadline_keeps_the_next_behind_it_test_() ->
+    {timeout, 15,
+     fun() ->
+             Place = {3, 2, 0, 0},
+             Second = #{index => ?ROW + 1, holder => ?HOLDER + 1, place => Place,
+                        setting => #{mode => decoding, route => none}},
+             {Pid, Facet} = over([row(decoding), Second], [], one_at_a_time([2500, 50]), [?PCIE]),
+             synced(Pid),
+             Caller = self(),
+             Open = fun(Holder, At) ->
+                            spawn_link(fun() ->
+                                               Caller ! {answer, Holder, gen_server:call(Pid, {pci, Holder, {open, At}}, 10000)}
+                                       end)
+                    end,
+             Open(?HOLDER, ?PLACE),
+             timer:sleep(100),
+             Open(?HOLDER + 1, Place),
+             Answers = [receive {answer, Holder, Answer} -> Answer after 8000 -> none end
+                        || Holder <- [?HOLDER, ?HOLDER + 1]],
+             ?assertEqual([{error, unavailable}, ok], Answers),
+             unlink(Facet),
+             exit(Facet, kill),
+             stopped(Pid)
+     end}.
 
 a_request_of_another_domains_row_is_not_held_test() ->
     {Pid, _Facet} = started(decoding, fun(_) -> ok end),

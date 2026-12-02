@@ -12,9 +12,9 @@ actions to perform, in order, and the domain service performs them.
 
 Parties. A party is a domain, the system domain included, named by its id,
 which no other domain takes within a boot, and known by its node name. The
-domain service adds a party when the library has built the domain, marks it ready when
-its init reports ready, and removes it when its end arrives. Nothing is
-sent to a party before it is ready.
+domain service adds a party when the library has built the domain, marks it reachable when
+its connection agent reports (docs/design-startup.md, "The agent report"), and removes it when its end arrives. Nothing is
+sent to a party before it is reachable.
 
 Connections. A connection joins two parties, at most one per pair, and has a
 side for each party: the service's view of that party's part. A side goes
@@ -41,7 +41,7 @@ answer, so that answer is recognised; then it is forgotten.
 
 Queues. Each party keeps, for each peer node name, the list of its sides
 that are not done, oldest connection first. Only the head of a list ever
-has a record sent: connection_up from waiting once the party is ready,
+has a record sent: connection_up from waiting once the party is reachable,
 connection_down from mapped once the connection is closing. Every entry
 behind the head is waiting, so at most one record per party and peer name is
 outstanding, and a later domain of a name has its connection_up sent only
@@ -80,13 +80,13 @@ connection_down waits frees nothing, since the party may not have taken the
 record yet. A table never runs out: a party's outstanding records are at
 most its sides not done, which room/2 keeps within its slots.
 
-Every other function is called by the domain service itself. ready/2 may
-come after the party's end, since the init's report and the fault gate race,
+Every other function is called by the domain service itself. reachable/2 may
+come after the party's end, since the agent's report and the fault gate race,
 and is then nothing; any other call in a state that does not allow it is a
 bug of the caller and fails with a badmatch or function_clause.
 """.
 
--export([new/0, add_party/4, ready/2, connect/4, answer/3, close/3, ended/3,
+-export([new/0, add_party/4, reachable/2, connect/4, answer/3, close/3, ended/3,
          phase/3, held/2, room/2, dropped/1]).
 -export_type([state/0, party/0, slot/0, phase/0, control_record/0, action/0, down_reason/0]).
 
@@ -110,7 +110,7 @@ bug of the caller and fails with a badmatch or function_clause.
                         sides := #{party() => side()}}.
 %% Slots is the size of the party's control table, held the slots its
 %% outstanding records hold, each with the peer the record is about.
--type party_record() :: #{name := node(), ready := boolean(),
+-type party_record() :: #{name := node(), reachable := boolean(),
                           queues := #{node() => [party()]},
                           slots := non_neg_integer(), held := #{slot() => party()},
                           dropped := non_neg_integer()}.
@@ -135,24 +135,24 @@ new() ->
 
 -doc """
 Adds party Id, known by node name Name, whose control table has Slots slots,
-its connections, and not yet ready.
+its connections, and not yet reachable.
 """.
 -spec add_party(party(), node(), non_neg_integer(), state()) -> state().
 add_party(Id, Name, Slots, #{parties := Parties} = State)
   when not is_map_key(Id, Parties), is_integer(Slots), Slots >= 0 ->
-    Party = #{name => Name, ready => false, queues => #{}, slots => Slots, held => #{},
+    Party = #{name => Name, reachable => false, queues => #{}, slots => Slots, held => #{},
               dropped => 0},
     State#{parties := Parties#{Id => Party}}.
 
 -doc """
-Party Id's init reported ready: the records waiting for it may go. Ready
-again, or for a party that has ended, is nothing.
+Party Id's connection agent reported: the records waiting for it may go.
+Reachable again, or for a party that has ended, is nothing.
 """.
--spec ready(party(), state()) -> {state(), [action()]}.
-ready(Id, #{parties := Parties} = State) ->
+-spec reachable(party(), state()) -> {state(), [action()]}.
+reachable(Id, #{parties := Parties} = State) ->
     case Parties of
-        #{Id := #{ready := false, queues := Queues} = Party} ->
-            Next = State#{parties := Parties#{Id := Party#{ready := true}}},
+        #{Id := #{reachable := false, queues := Queues} = Party} ->
+            Next = State#{parties := Parties#{Id := Party#{reachable := true}}},
             finish(lists:foldl(fun(Name, Acc) -> advance(Id, Name, Acc) end,
                                {[], Next}, lists:sort(maps:keys(Queues))));
         #{} ->
@@ -378,15 +378,15 @@ done(S) -> lists:member(S, [unmapped, lost, ended, untold]).
 %% Queues.
 
 %% Send the head of P's queue for peer name Name its next record, if it has
-%% one due: connection_up once P is ready, connection_down once the
+%% one due: connection_up once P is reachable, connection_down once the
 %% connection closes. A party removed or a queue empty sends nothing.
 advance(P, Name, {_Actions, #{parties := Parties} = State} = Acc) ->
     case Parties of
-        #{P := #{ready := Ready, queues := #{Name := [Peer | _]}}} ->
+        #{P := #{reachable := Reachable, queues := #{Name := [Peer | _]}}} ->
             Key = key(P, Peer),
             #{phase := Phase, reason := Reason, sides := #{P := Side}} = connection(Key, State),
             #{state := SideState, up := Up} = Side,
-            case next_record(SideState, Phase, Ready) of
+            case next_record(SideState, Phase, Reachable) of
                 up ->
                     send(Key, P, up_sent, {connection_up, Peer, Name, Up}, Acc);
                 down ->

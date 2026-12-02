@@ -154,14 +154,15 @@ create(#{id := Id, name := Name, domain_pid := DomainPid} = Spec) ->
 start(Id) ->
     case get({domain, Id}) of
         {_, Quiet} when Quiet =:= <<"silent">>; Quiet =:= <<"late">> -> ok;
+        {DomainPid, <<"unready">> = Name} -> DomainPid ! agent_report(Name, Id);
         {DomainPid, <<"slow">> = Name} ->
             case put(slow_started, true) of
                 undefined -> ok;
-                true -> DomainPid ! {erx_origin, Id, {erx_ready, ready_report(Name, Id)}}
+                true -> send_reports(DomainPid, Name, Id)
             end;
         {_, Ends} when Ends =:= <<"overtaken">>; Ends =:= <<"behind">> ->
             self() ! {domain_ended, Id, {halt, 0}, #{}};
-        {DomainPid, Name} -> DomainPid ! {erx_origin, Id, {erx_ready, ready_report(Name, Id)}}
+        {DomainPid, Name} -> send_reports(DomainPid, Name, Id)
     end,
     log({start, Id}).
 stop(Id, _Status) ->
@@ -183,7 +184,7 @@ retire(Id) ->
 retired(Id) ->
     case get({domain, Id}) of
         {DomainPid, <<"behind">> = Name} ->
-            DomainPid ! report(Name, Id),
+            send_reports(DomainPid, Name, Id),
             true = erlang:resume_process(DomainPid);
         _ ->
             ok
@@ -248,7 +249,7 @@ open_side(Id, #{node := Node, connection := Connection}) ->
 close_side(Id, Reason) ->
     case get({domain, Id}) of
         {DomainPid, <<"overtaken">> = Name} ->
-            DomainPid ! report(Name, Id);
+            send_reports(DomainPid, Name, Id);
         {DomainPid, <<"behind">>} ->
             true = erlang:suspend_process(DomainPid);
         _ ->
@@ -267,15 +268,21 @@ grant(Facets) ->
 become_installer() -> ok.
 export(Pid, Rights, Peer) when is_pid(Pid) -> log({export, Peer, Rights}).
 
-%% Init's ready report from domain Id, in its envelope.
-report(Name, Id) -> {erx_origin, Id, {erx_ready, #{connections => agent(Name, Id), inspect => agent(Name, Id)}}}.
+%% A started domain's two reports, in its envelope, as its runtime sends them: its
+%% connection agent's (docs/design-startup.md, "The agent report"), then init's ready
+%% report.
+send_reports(DomainPid, Name, Id) ->
+    DomainPid ! agent_report(Name, Id),
+    DomainPid ! {erx_origin, Id, {erx_ready, ready_report(Name, Id)}}.
 
-%% A started domain's report: its agent, and the provides that the persistent term
+agent_report(Name, Id) -> {erx_origin, Id, {erx_agent, agent(Name, Id)}}.
+
+%% Init's ready report: its inspection agent, and the provides that the persistent term
 %% {?MODULE, provides} makes for its name and id, if any.
 ready_report(Name, Id) ->
     case persistent_term:get({?MODULE, provides}, #{}) of
-        #{Name := Provides} -> #{connections => agent(Name, Id), inspect => agent(Name, Id), provides => Provides(Id)};
-        #{} -> #{connections => agent(Name, Id), inspect => agent(Name, Id)}
+        #{Name := Provides} -> #{inspect => agent(Name, Id), provides => Provides(Id)};
+        #{} -> #{inspect => agent(Name, Id)}
     end.
 
 %% A pid of domain Id's node, Name@erxos, as a frame from the domain carries one:

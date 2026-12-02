@@ -701,11 +701,6 @@ boot_loop(BootPid, State) ->
 	    boot_loop(BootPid,State#state{status = {InS,NewStatus}});
 	{BootPid,{script_id,Id}} ->
 	    boot_loop(BootPid,State#state{script_id = Id});
-	%% erXos edit 65: the domain's facets, which its connection agent hands init,
-	%% for the boot process, which waits for them in report_ready/0.
-	{erx_facets, Facets} when is_map(Facets) ->
-	    BootPid ! {erx_facets, Facets},
-	    boot_loop(BootPid, State);
 	{'EXIT',BootPid,normal} ->
             {_,PS} = State#state.status,
 	    notify(State#state.subscribed),
@@ -1252,21 +1247,17 @@ do_boot(Init,Flags,Start) ->
 %% erXos edit 65 (docs/design-runtime.md, "The edits outside sys/erxos"): once the boot
 %% script has started every application, and before any -s, -run or -eval, a domain's
 %% runtime reports ready to its domain pid, which the boot page names, with
-%% {erx_ready, #{connections => Agent, inspect => InspectAgent, provides => Provides}},
-%% naming its connection agent, its inspection agent (docs/design-live.md, "The runtime
-%% agent"; the key is left out when none is registered) and the mints its services
-%% provide (below); the frame's encoding hands both agents out to the system domain
-%% with send (edit 8). The system
-%% domain, whose boot page names no domain pid, and a runtime that is no node, which
-%% runs no agent and has no system connection up, report nothing. The boot process,
-%% which reports, then waits for the domain service's answer, the domain's facets by
-%% name, which its agent keeps in the domain's facet registry, erx_facets, which erx:cap/1
-%% reads, and hands init as {erx_facets, Facets}, which init's boot_loop/2 passes on
-%% to it, so -eval and every -s and -run find them. The agent is the registry's one
-%% writer, so no facet installed later is lost to this answer. An answer that has not
-%% come in ?FACETS_TIMEOUT milliseconds is logged, and the boot goes on without
-%% waiting for it. The report also carries, as provides, the mints the domain's
-%% services named with erx_facet:provide/2 while their applications started
+%% {erx_ready, #{inspect => InspectAgent, provides => Provides}}, naming its inspection
+%% agent (docs/design-live.md, "The runtime agent"; the key is left out when none is
+%% registered) and the mints its services provide (below); the frame's encoding hands
+%% the agent out to the system domain with send (edit 8). The system domain, whose boot
+%% page names no domain pid, and a runtime that is no node, which runs no connection
+%% agent and has no system connection up, report nothing. Init waits for nothing after
+%% the report: the domain's facets came before any application after kernel started,
+%% in the answer to its connection agent's own report (erx_connections:await_facets/0,
+%% docs/design-startup.md, "The agent report"). The report carries, as provides, the
+%% mints the domain's services named with erx_facet:provide/2 while their applications
+%% started
 %% (docs/design-system.md, "Facets a configured domain serves"), each name as its
 %% atom's text, a binary, since the system domain decodes the report in safe mode and
 %% makes no atom from it (edit 9 of docs/design-runtime.md), and leaves the term
@@ -1279,8 +1270,8 @@ report_ready() ->
                 {{_Id, {_SystemId, _SystemNode, DomainPid}}, Agent} when is_pid(Agent) ->
                     Provides = persistent_term:get({erx, provides}, #{}),
                     persistent_term:put({erx, provides}, reported),
-                    DomainPid ! {erx_ready, ready_report(Agent, whereis(erx_inspect_agent), Provides)},
-                    receive_facets();
+                    DomainPid ! {erx_ready, ready_report(whereis(erx_inspect_agent), Provides)},
+                    ok;
                 _ ->
                     ok
             end;
@@ -1290,26 +1281,14 @@ report_ready() ->
 
 %% The ready report's map. A runtime whose inspection agent is not registered leaves the
 %% inspect key out, so the domain pid keeps no agent and has nothing to refuse.
-ready_report(Agent, undefined, Provides) ->
-    #{connections => Agent, provides => provided_names(Provides)};
-ready_report(Agent, Inspect, Provides) ->
-    #{connections => Agent, inspect => Inspect, provides => provided_names(Provides)}.
+ready_report(undefined, Provides) ->
+    #{provides => provided_names(Provides)};
+ready_report(Inspect, Provides) ->
+    #{inspect => Inspect, provides => provided_names(Provides)}.
 
 %% The provides as the report carries them: each mint under its name's text.
 provided_names(Provides) ->
     #{atom_to_binary(Name) => Mint || Name := Mint <- Provides}.
-
--define(FACETS_TIMEOUT, 5000).
-
-receive_facets() ->
-    receive
-        {erx_facets, Facets} when is_map(Facets) ->
-            ok
-    after ?FACETS_TIMEOUT ->
-            %% The boot script has started kernel, whose logger runs by now.
-            logger:error("init: no answer to the ready report in ~b ms; booting on without the domain's facets",
-                         [?FACETS_TIMEOUT])
-    end.
 
 get_root(Flags) ->
     case get_argument(root, Flags) of

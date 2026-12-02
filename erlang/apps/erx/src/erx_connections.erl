@@ -10,8 +10,10 @@
 %% domain service asks, closes it at the domain's end, and tells the service when a side
 %% ends by itself. A domain's agent also maps each connection the system domain introduces
 %% it to, on the connection_up its domain pid writes, finishes and ends it on
-%% connection_down, and tells the domain pid when one ends by itself (records/3); it hands
-%% init the domain's facets, the domain service's answer to init's ready report, and, in
+%% connection_down, and tells the domain pid when one ends by itself (records/3); it
+%% reports itself to the domain pid once its system connection's entry is up, installs
+%% the domain's facets, the domain service's answer to that report, and answers
+%% await_facets/0 once it has (docs/design-startup.md, "The agent report"), and, in
 %% an app's session, answers erx_app with the app's record once it has come (app/0) and
 %% erx_ns with the record it holds, never waiting (app_held/0). Each agent is its
 %% domain's facet registry's one writer, the system domain's installing what the domain
@@ -23,8 +25,8 @@
 -module(erx_connections).
 -moduledoc false.
 
--export([start/2, open_side/2, close_side/2, become_installer/0, grant/1, dropped/0, connection/1, area/1, app/0,
-         app_held/0]).
+-export([start/2, open_side/2, close_side/2, become_installer/0, grant/1, await_facets/0, dropped/0, connection/1,
+         area/1, app/0, app_held/0]).
 %% A domain's agent past its system connection's hand-over, and the system domain's agent,
 %% which start/2 runs and the host test (test/erlang/erx_connections_tests.erl) runs with
 %% a stand-in opener.
@@ -45,10 +47,14 @@
                          ctl_slots := non_neg_integer(), domain_pid_number := non_neg_integer(),
                          domain_pid_serial := non_neg_integer(), atom() => term()}.
 
-%% The acceptor, linked to net_kernel as OTP's carriers start theirs.
+%% The acceptor, linked to net_kernel as OTP's carriers start theirs, and registered
+%% before net_kernel's start returns, so await_facets/0, which kernel's start calls
+%% after, finds it in every runtime that runs one.
 -spec start(pid(), {pos_integer(), node(), pid()} | none) -> pid().
 start(Kernel, System) ->
-    spawn_opt(fun() -> init(Kernel, System) end, [link, {priority, max}]).
+    Agent = spawn_opt(fun() -> init(Kernel, System) end, [link, {priority, max}]),
+    true = register(?MODULE, Agent),
+    Agent.
 
 %% In the system domain: opens the system side of domain Id's system connection and hands
 %% it to net_kernel as an accepted connection to the domain's node, before the domain's
@@ -94,6 +100,20 @@ grant(Facets) when is_map(Facets) ->
 -spec become_installer() -> ok | {error, noproc | badarg}.
 become_installer() ->
     call(become_installer).
+
+%% Returns once this runtime holds the domain's facets (docs/design-startup.md, "The
+%% agent report"): in a domain, once its agent has installed the facets answer, however
+%% long that takes, since a domain whose answer never comes is stopped at its boot
+%% timeout outside it; at once in the system domain, and in a runtime that is no node,
+%% which run no agent that will get one. kernel's start calls it once kernel_sup has
+%% started (edit 41 of docs/design-runtime.md), so every application after kernel, and
+%% every -eval, -s and -run, starts holding the domain's facets.
+-spec await_facets() -> ok.
+await_facets() ->
+    case call(await_facets) of
+        ok -> ok;
+        {error, noproc} -> ok
+    end.
 
 %% How many messages this runtime's agent has dropped, each one it does not act on:
 %% in a domain, a record that did not come from the system connection among them
@@ -145,7 +165,6 @@ call(Request) ->
 
 init(Kernel, System) ->
     process_flag(trap_exit, true),
-    true = register(?MODULE, self()),
     serve(Kernel, System).
 
 %% Any process handed this pid can reach it, and what arrives from another domain comes as
@@ -185,7 +204,7 @@ serve(Kernel, {PeerId, PeerNode, DomainPid}) ->
 introduced(Kernel, SystemId, DomainPid, Open, MapArea) ->
     persistent_term:put({erx, domain_pid}, DomainPid),
     records(#{kernel => Kernel, system => SystemId, domain_pid => DomainPid, open => Open, map_area => MapArea,
-              app => {waiting, []}, waiters => #{}}, #{}, 0).
+              app => {waiting, []}, waiters => #{}, reported => false, facets => {waiting, []}}, #{}, 0).
 
 %% An introduced connection's port, on the lane driver.
 lane_open(Command) ->
@@ -273,6 +292,10 @@ sides(#{kernel := Kernel, open := Open, installer := Installer} = Env, Sides, Dr
             sides(waiter_ended(Monitor, Pid, Env), Sides, Dropped);
         {'$gen_call', {_, _} = From, dropped} ->
             gen:reply(From, Dropped),
+            sides(Env, Sides, Dropped);
+        %% The system domain gets no facets answer: its facets are the installer's.
+        {'$gen_call', {_, _} = From, await_facets} ->
+            gen:reply(From, ok),
             sides(Env, Sides, Dropped);
         {'$gen_call', {_, _} = From, _Request} ->
             gen:reply(From, {error, badarg}),
@@ -405,8 +428,12 @@ hand_over(Kernel, #{port := Port} = Connection) ->
 %%   control table, only as they arrive in the envelope of the system connection,
 %%   {erx_origin, SystemId, Record}, so a peer handed the agent's pid can reach it but
 %%   not steer it;
-%% * in the same envelope, the domain service's answer to init's ready report, the
-%%   domain's facets by name, which the agent hands init (edit 65), with the names and
+%% * erx_dist's word that the system connection's entry is up, at which the agent
+%%   reports itself to the domain pid, {erx_agent, Agent}, once (docs/design-startup.md,
+%%   "The agent report");
+%% * in the same envelope, the domain service's answer to that report, the domain's
+%%   facets by name, which the agent installs and then answers each await_facets/0
+%%   waiting and every later one, with the names and
 %%   interfaces of the facets of configured domains the manifest grants it, which the agent keeps for
 %%   erx:granted/0 (docs/design-system.md, "Facets a configured domain serves"), and each later
 %%   installation of a facet a configured domain minted for this one (minted_install/4);
@@ -430,7 +457,11 @@ hand_over(Kernel, #{port := Port} = Connection) ->
 %% capabilities left in their slots.
 %% Env is what the agent works with, as introduced/5 gives it, with, as app,
 %% {waiting, Askers} until the app's record comes and {record, App} from then on
-%% (app/0); the system domain sends the record once, so a second is dropped.
+%% (app/0); the system domain sends the record once, so a second is dropped. Its
+%% reported is whether the agent has reported itself, and its facets {waiting, Froms},
+%% the await_facets/0 calls to answer, until the facets answer is installed, and
+%% installed from then on; the domain service answers an agent report once, so a
+%% second answer is dropped, as a second record is.
 records(#{kernel := Kernel, system := SystemId} = Env, Held, Dropped) ->
     receive
         {erx_origin, SystemId,
@@ -440,7 +471,8 @@ records(#{kernel := Kernel, system := SystemId} = Env, Held, Dropped) ->
             records(Env, connection_up(Env, Peer, PeerNode, Values, Area, Held), Dropped);
         {erx_origin, SystemId, {erx_connection_down, Peer, Reason}} when is_integer(Peer) ->
             records(Env, connection_down(Env, Peer, Reason, Held), Dropped);
-        {erx_origin, SystemId, {erx_facets, Facets, Granted}} when is_map(Facets) ->
+        {erx_origin, SystemId, {erx_facets, Facets, Granted}}
+          when is_map(Facets), element(1, map_get(facets, Env)) =:= waiting ->
             %% Each facet comes with its service's interface number, which the system
             %% domain takes from the manifest (erx_facets:program_table/1).
             Valid = #{Name => {Interface, Facet} || Name := {Interface, Facet} <- Facets,
@@ -449,12 +481,10 @@ records(#{kernel := Kernel, system := SystemId} = Env, Held, Dropped) ->
             %% One installation, an empty one included: the granted names first, which
             %% erx:granted/0,1 read, then the facets, whose installation raises the
             %% generation, so a waiter that finds it past the one it read finds the names
-            %% in place. Both are kept before init hears of the facets, so the
-            %% applications init then starts find them.
+            %% in place. Both are kept before await_facets/0 returns, so the
+            %% applications kernel's start lets start find them.
             persistent_term:put({erx, granted}, lists:usort(grants(Granted))),
-            Next = write(Valid, Env),
-            init ! {erx_facets, Valid},
-            records(Next, Held, Dropped);
+            records(facets_installed(write(Valid, Env)), Held, Dropped);
         {erx_origin, SystemId, {erx_app, App}} when is_map(App), element(1, map_get(app, Env)) =:= waiting ->
             records(app_came(App, Env), Held, Dropped);
         {erx_origin, SystemId, {erx_facets_install, Tag, Name, Interface, Facet}} when is_integer(Tag) ->
@@ -465,6 +495,9 @@ records(#{kernel := Kernel, system := SystemId} = Env, Held, Dropped) ->
                 false ->
                     records(Env, Held, Dropped + 1)
             end;
+        {erx_connection_inserted, SystemId, _Port} when not map_get(reported, Env) ->
+            map_get(domain_pid, Env) ! {erx_agent, self()},
+            records(Env#{reported := true}, Held, Dropped);
         {erx_connection_inserted, Peer, Port} ->
             records(Env, inserted(Env, Peer, Port, Held), Dropped);
         {{connection_ended, Peer}, Monitor, port, Port, Reason} ->
@@ -497,6 +530,8 @@ records(#{kernel := Kernel, system := SystemId} = Env, Held, Dropped) ->
             records(Env, Held, Dropped);
         {'$gen_call', {_, _} = From, app} ->
             records(app_asked(From, Env), Held, Dropped);
+        {'$gen_call', {_, _} = From, await_facets} ->
+            records(facets_asked(From, Env), Held, Dropped);
         {'$gen_call', {_, _} = From, app_held} ->
             gen:reply(From, case Env of
                                 #{app := {record, App}} -> {ok, App};
@@ -571,6 +606,18 @@ waiter_ended(Monitor, Pid, #{waiters := Waiters} = Env) ->
 grants([{Name, Interface} | Rest]) when is_atom(Name), is_integer(Interface) -> [{Name, Interface} | grants(Rest)];
 grants([_ | Rest]) -> grants(Rest);
 grants(_) -> [].
+
+%% The facets answer is installed, in the registry and erx:granted/0's names alike: every
+%% await_facets/0 waiting is answered, and every later one at once.
+facets_installed(#{facets := {waiting, Froms}} = Env) ->
+    lists:foreach(fun(From) -> gen:reply(From, ok) end, lists:reverse(Froms)),
+    Env#{facets := installed}.
+
+facets_asked(From, #{facets := {waiting, Froms}} = Env) ->
+    Env#{facets := {waiting, [From | Froms]}};
+facets_asked(From, #{facets := installed} = Env) ->
+    gen:reply(From, ok),
+    Env.
 
 %% The app's record has come: each asker waiting for it is answered, and it is kept for
 %% those who ask later (app/0).

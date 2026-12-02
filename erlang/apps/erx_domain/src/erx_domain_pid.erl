@@ -23,23 +23,32 @@ it come from the service.
 The pid is also its domain's correspondent. A message from the domain arrives
 as {erx_origin, Id, Msg}, the envelope the system domain's peer puts on every
 frame of the domain's lane (edit 16 of docs/design-runtime.md), and the pid
-acts on Msg only when Id is its own domain's and Msg is the code server's report, init's
-ready report (edit 65) or one of the agent's three answers (docs/design-domains.md,
-"Messages between the domain service and a runtime"). The first report must
-name, as the connection agent, a pid of the domain's own node; the pid keeps
-that agent, the one process of the system domain that does, and passes on
-the report's provides, the mints the domain names for its services
-(docs/design-system.md, "Facets a configured domain serves"), as
-{domain_ready, Ref, Id, Provides, Inspect}, untouched for the service to
-authenticate, with the inspection agent the report names as `inspect`, kept
-only when the domain's incarnation owns it, and `none` otherwise, and each
-answer as {domain_answer, Ref, Id, Answer}. The code server's report,
+acts on Msg only when Id is its own domain's and Msg is the connection agent's report,
+the code server's report, init's ready report (edit 65) or one of the agent's answers
+(docs/design-domains.md, "Messages between the domain service and a runtime").
+
+The agent report, {erx_agent, Agent} (docs/design-startup.md, "The agent report"),
+which the connection agent sends once its system connection's entry is up, the pid
+takes once: the first, and only when the domain's incarnation owns Agent, node and
+creation both (is_owned/2). It keeps that agent, the one process of the system domain
+that does, and passes the report on as {domain_agent, Ref, Id, Agent}. A first report
+naming any other value is refused, logged and counted, and leaves the pid with no
+agent for good, as is every later one: the domain then gets no facets answer and is
+stopped at its boot timeout.
+
+Init's ready report, {erx_ready, Report}, the pid takes once and only after it kept an
+agent; one before, and a second, are dropped and counted. It passes on the report's
+provides, the mints the domain names for its services (docs/design-system.md,
+"Facets a configured domain serves"), as {domain_ready, Ref, Id, Provides, Inspect},
+untouched for the service to authenticate, with the inspection agent the report names
+as `inspect`, kept only when the domain's incarnation owns it, and `none` otherwise.
+Each answer it passes on as {domain_answer, Ref, Id, Answer}. The code server's report,
 {erx_code_agent, Agent}, which `kernel` sends before init's ready report
 (docs/design-live.md, "The code server"), the pid takes once: the first, kept only
 when the domain's incarnation owns Agent, node and creation both, and passed on as
 {domain_code_agent, Ref, Id, Agent}; a first report naming any other value is refused,
-logged and counted, as is every later one. Every other message, a second ready report,
-the creator's or any other domain's included, is dropped and counted; the
+logged and counted, as is every later one. Every other message, the creator's or any
+other domain's included, is dropped and counted; the
 service reads the count with {Ref, info, From}. A process of the system
 domain can write the envelope itself, so the check keeps other domains,
 not the system domain's own trusted processes, from speaking for this one.
@@ -54,14 +63,13 @@ and for a record that does not fit; the pid does not catch it, so its end
 stops the domain. A record for a side that has ended is dropped, since the
 domain's end is under way.
 
-The service's answer to the ready report, {Ref, facets, Facets, Granted}, the
-domain's facets by name and the names and interfaces of the facets of configured
-domains the manifest grants it, the pid sends its agent as {erx_facets, Facets, Granted}, an ordinary
-message, which the agent hands its init (edit 65), and never suspended: if the
-domain's lane is too full to take it, the pid asks the service to stop the
-domain, whose init would wait in vain. The service sends it only
-after the report, which named the agent; one that comes before is dropped
-and counted.
+The facets answer, {Ref, facets, Facets, Granted}, the domain's facets by name and the
+names and interfaces of the facets of configured domains the manifest grants it, the
+pid sends its agent as {erx_facets, Facets, Granted}, an ordinary message, which the
+agent installs before `kernel`'s start returns (erx_connections:await_facets/0), and
+never suspended: if the domain's lane is too full to take it, the pid asks the
+service to stop the domain, whose start would wait in vain. The service sends it
+only after the agent report; one that comes before is dropped and counted.
 
 An app's session's record, {Ref, app, App} (docs/design-packaging.md, "An app's
 session"), which the service sends once the session's namespace is in place, the pid
@@ -91,12 +99,14 @@ domain.
 -define(CONTROL_RECORD, 3).
 -define(SEND_SENDER, 22).
 
-%% What the pid knows of its domain: its service, id, node and secret, the agent and the
-%% inspection agent its ready report named (none before the report, and none for an
-%% inspection agent it refused), the code server it took (none before its report, refused
-%% for a refused one) and how many messages it dropped.
+%% What the pid knows of its domain: its service, id, node and secret, the agent its agent
+%% report named (none before the report, refused for a refused one), the inspection agent
+%% its ready report named (none before the report, and none for an inspection agent it
+%% refused), whether it took the ready report, the code server it took (none before its
+%% report, refused for a refused one) and how many messages it dropped.
 -type state() :: #{service := pid(), id := pos_integer(), node := node(), ref := reference(),
-                   agent := pid() | none, inspect := pid() | none, code := pid() | none | refused,
+                   agent := pid() | none | refused, inspect := pid() | none, ready := boolean(),
+                   code := pid() | none | refused,
                    port := port() | none,
                    dropped := non_neg_integer()}.
 
@@ -105,7 +115,7 @@ start_link(Service, Id, Node, Ref) ->
     %% Not proc_lib: a domain pid ends with {domain_down, Id, Info} at every
     %% end of its domain, which is no crash to report.
     State = #{service => Service, id => Id, node => Node, ref => Ref, agent => none, inspect => none,
-              code => none, port => none, dropped => 0},
+              ready => false, code => none, port => none, dropped => 0},
     spawn_link(fun() -> init(State) end).
 
 init(State) ->
@@ -140,7 +150,7 @@ loop(#{service := Service, id := Id, ref := Ref} = State) ->
             loop(State);
         {Ref, info, From} ->
             #{agent := Agent, inspect := Inspect, dropped := Dropped} = State,
-            gen_server:reply(From, {ok, #{connections => Agent, inspect => Inspect, dropped => Dropped}}),
+            gen_server:reply(From, {ok, #{connections => kept(Agent), inspect => Inspect, dropped => Dropped}}),
             loop(State);
         {'EXIT', Service, Reason} ->
             %% A trapped exit is a message, which any process here can forge;
@@ -190,15 +200,27 @@ finish(Info, #{id := Id} = State) ->
         exit({domain_down, Id, Info})
     end.
 
-%% A message of the pid's own domain: its first ready report, which names a pid of the
-%% domain's node as its agent, or, after it, an answer by its shape; nothing else. The
-%% service sends no record before the report, so an answer before it answers nothing.
-from_domain({erx_ready, #{connections := Agent} = Report},
-            #{service := Service, id := Id, node := Node, ref := Ref, agent := none} = State)
-  when is_pid(Agent), node(Agent) =:= Node ->
+%% A message of the pid's own domain: its first agent report, naming a pid the reporting
+%% incarnation owns; after it, its first ready report and each answer by its shape; and
+%% the code server's first report; nothing else. The service sends no record before the
+%% agent report, so an answer before it answers nothing.
+from_domain({erx_agent, Agent}, #{service := Service, id := Id, ref := Ref, agent := none} = State) ->
+    case is_owned(Agent, State) of
+        true ->
+            Service ! {domain_agent, Ref, Id, Agent},
+            State#{agent := Agent};
+        false ->
+            logger:notice("erx_domain: domain ~b's agent report named a process it does not own; refused", [Id]),
+            dropped(State#{agent := refused})
+    end;
+from_domain({erx_agent, _Agent}, #{id := Id} = State) ->
+    logger:notice("erx_domain: domain ~b sent a second agent report; refused", [Id]),
+    dropped(State);
+from_domain({erx_ready, Report}, #{service := Service, id := Id, ref := Ref, agent := Agent, ready := false} = State)
+  when is_pid(Agent), is_map(Report) ->
     {Inspect, Checked} = inspect_agent(Report, State),
     Service ! {domain_ready, Ref, Id, maps:get(provides, Report, #{}), Inspect},
-    Checked#{agent := Agent, inspect := Inspect};
+    Checked#{inspect := Inspect, ready := true};
 from_domain({erx_code_agent, Agent},
             #{service := Service, id := Id, ref := Ref, code := none} = State) ->
     case is_owned(Agent, State) of
@@ -213,7 +235,7 @@ from_domain({erx_code_agent, Agent},
 from_domain({erx_code_agent, _Agent}, #{id := Id} = State) ->
     logger:notice("erx_domain: domain ~b sent a second code server report; refused", [Id]),
     dropped(State);
-from_domain(_Message, #{agent := none} = State) ->
+from_domain(_Message, #{agent := Agent} = State) when not is_pid(Agent) ->
     dropped(State);
 from_domain(Answer, #{service := Service, id := Id, ref := Ref} = State) ->
     case is_answer(Answer) of
@@ -264,6 +286,10 @@ is_answer({erx_connection_lost, Peer, _Reason}) -> is_integer(Peer);
 is_answer({erx_facets_installed, Tag}) -> is_integer(Tag);
 is_answer({erx_facet_minted, Tag, _Reply}) -> is_integer(Tag);
 is_answer(_Message) -> false.
+
+%% The agent as the service's info shows it: none until a report kept one.
+kept(Agent) when is_pid(Agent) -> Agent;
+kept(_NoneOrRefused) -> none.
 
 dropped(#{dropped := Dropped} = State) ->
     State#{dropped := Dropped + 1}.

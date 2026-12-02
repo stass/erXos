@@ -2125,6 +2125,8 @@ returns its facets. `kernel`'s start returns only once the agent has
 installed it (`erx_connections:await_facets/0`), so every application
 after `kernel`, and every `-eval`, `-s` and `-run`, starts holding the
 domain's facets ([design-startup.md](design-startup.md#the-agent-report)).
+The agent is registered under its name before distribution's start
+returns, so that call, which comes after, always finds it.
 The runtime keeps no timer on the answer: a domain whose answer never
 comes starts nothing after `kernel`, never reports ready and is stopped
 at its boot timeout.

@@ -280,8 +280,11 @@ forged(Agent) ->
     ?assertEqual({erx_connection_unmapped, ?PEER}, answer()).
 
 facets(Agent) ->
-    %% The domain service's facets answer reaches init only in the system connection's
-    %% envelope, and as a map, of which init gets the entries naming a facet's pid by an
+    %% The agent reports itself to its domain pid once erx_dist's owner says the system
+    %% connection's entry is up, and once only (docs/design-startup.md, "The agent
+    %% report"); await_facets/0 answers only once the answer is installed.
+    %% The domain service's facets answer counts only in the system connection's
+    %% envelope, and as a map, of which the registry gets the entries naming a facet's pid by an
     %% atom, a facet of a tree as the pid with its tree, a plain name, and its grant's
     %% rights, ro, rw or rx, each with its service's interface number; one of a tree
     %% without its tree, or whose tree is no plain name, is left out, as are a bare pid
@@ -293,10 +296,15 @@ facets(Agent) ->
     %% by installation, are kept for erx:granted/0,1, the {Name, Interface} pairs alone, before init hears
     %% of the facets, so a domain mounts only what it is granted; a forged answer
     %% changes them no more than it changes the facets.
-    Init = whereis(init),
+    Test = self(),
     Facet = spawn(fun() -> receive stop -> ok end end),
-    erlang:trace(Init, true, ['receive']),
+    Agent ! {erx_connection_inserted, ?SYSTEM, list_to_port("#Port<0.1>")},
+    ?assertEqual({erx_agent, Agent}, receive {erx_agent, _} = Report -> Report after 2000 -> none end),
+    Agent ! {erx_connection_inserted, ?SYSTEM, list_to_port("#Port<0.1>")},
+    ?assertEqual(none, receive {erx_agent, _} = Again -> Again after 200 -> none end),
+    spawn(fun() -> Test ! {awaited, erx_connections:await_facets(), erx:caps()} end),
     try
+        ?assertEqual(none, receive {awaited, _, _} = Early -> Early after 200 -> none end),
         Agent ! {erx_origin, ?PEER, {erx_facets, #{forged => Facet}, [forged]}},
         Agent ! {erx_facets, #{forged => Facet}, [forged]},
         Agent ! {erx_origin, ?SYSTEM, {erx_facets, [forged], [forged]}},
@@ -311,14 +319,19 @@ facets(Agent) ->
                                      triple => {?ERX_SERVICE_CONSOLE, {Facet, <<"triple">>, ro}}},
                        [{data, 5}, data, {<<"bin">>, 5}, {data, files}, 3 | tail]}),
         ?assertEqual(4, erx_connections:dropped()),
-        First = init_facets(2000),
-        erlang:trace(Init, false, ['receive']),
-        ?assertEqual([#{echo => {?ERX_SERVICE_CONSOLE, Facet}, tree => {?ERX_SERVICE_FILES, {Facet, <<"tree">>, ro}}}],
-                     First ++ init_facets(100)),
+        ?assertEqual({awaited, ok, #{echo => Facet, tree => Facet}},
+                     receive {awaited, _, _} = Awaited -> Awaited after 2000 -> none end),
+        ?assertEqual(ok, erx_connections:await_facets()),
         ?assertEqual(Facet, erx:cap(tree)),
         ?assertEqual(#{echo => Facet, tree => Facet}, erx:caps()),
         ?assertEqual([data], erx:granted()),
         ?assertEqual([data], erx:granted(5)),
+        %% The service answers an agent report once: a second answer is a fault of the
+        %% system domain, dropped and counted, and changes neither facets nor names.
+        record(Agent, {erx_facets, #{second => {?ERX_SERVICE_CONSOLE, Facet}}, [{second, ?ERX_SERVICE_CONSOLE}]}),
+        ?assertEqual(5, erx_connections:dropped()),
+        ?assertEqual(#{echo => Facet, tree => Facet}, erx:caps()),
+        ?assertEqual([data], erx:granted()),
         ?assertEqual([], erx:granted(15))
     after
         persistent_term:erase({erx, granted}),
@@ -466,16 +479,6 @@ app_tree_installs(Agent) ->
         Facet ! stop
     end.
 
-%% The facets answers init received, in order, from the trace of its receives, waiting
-%% at most Ms for each. The first wait is long: the agent has answered dropped/0 once it
-%% has sent the answer, but the trace of init's receive may come later on a loaded host.
-init_facets(Ms) ->
-    receive
-        {trace, _, 'receive', {erx_facets, Facets}} -> [Facets | init_facets(100)];
-        {trace, _, 'receive', _} -> init_facets(Ms)
-    after Ms -> []
-    end.
-
 %% The system domain's agent, serving the domain service's open_side and close_side over
 %% the same stand-in opener; the test is its net_kernel and the owner's word that the
 %% side's entry is up. Each open_side runs in a caller of its own, which plays the domain
@@ -486,7 +489,14 @@ side_test_() ->
                          {side_ended_before_up, fun side_ended_before_up/1},
                          {side_ended_after_up, fun side_ended_after_up/1},
                          {sides_only_from_service, fun sides_only_from_service/1},
-                         {malformed_calls, fun malformed_calls/1}]].
+                         {malformed_calls, fun malformed_calls/1},
+                         {system_facets_at_once, fun system_facets_at_once/1}]].
+
+%% The system domain gets no facets answer, its facets being the installer's, so
+%% await_facets/0, which kernel's start calls, answers at once (docs/design-startup.md,
+%% "The agent report").
+system_facets_at_once(_Agent) ->
+    ?assertEqual(ok, erx_connections:await_facets()).
 
 with_sides(Case) ->
     Test = self(),
@@ -882,12 +892,11 @@ granted_before_wake(Agent) ->
     end.
 
 %% The agent's persistent_term writes and its answers, in order, from the trace: every
-%% send but init's facets is the answer to the one waiter, which goes to its request's
-%% alias rather than to its pid.
+%% send is the answer to the one waiter, which goes to its request's alias rather than
+%% to its pid.
 agent_effects() ->
     receive
         {trace, _, call, {persistent_term, put, [Key, _]}} -> [{put, Key} | agent_effects()];
-        {trace, _, send, {erx_facets, _}, _} -> agent_effects();
         {trace, _, send, _, _} -> [woke | agent_effects()]
     after 200 -> []
     end.

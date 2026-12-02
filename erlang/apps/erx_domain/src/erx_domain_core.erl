@@ -27,17 +27,18 @@ domains bind theirs at boot outside the quota, since the checked manifest
 bounds them.
 
 A domain's life: building (admitted, the library not yet asked) -> built
-(the library made it) -> running (its first thread started) -> ready (its
-init reported ready), and at its end the domain leaves the table, as the
-library retires it then. A running domain whose boot timeout passed, or whose report
-arrives once the machine's end has begun, is stopping instead of ready, so no late
-report makes it ready; a domain may end from built,
-running, ready or stopping. A creation the library refuses
+(the library made it) -> running (its first thread started) -> reachable (its
+connection agent reported, docs/design-startup.md) -> ready (its init reported
+ready), and at its end the domain leaves the table, as the
+library retires it then. A running or reachable domain whose boot timeout passed, or
+whose report arrives once the machine's end has begun, is stopping instead of ready, so no late
+report makes it reachable or ready; a domain may end from built,
+running, reachable, ready or stopping. A creation the library refuses
 goes from building to nothing, freeing its name. A transition from any other
 state is a bug of the caller and fails with a badmatch.
 """.
 
--export([new/1, host/1, end_begin/1, admit/4, built/5, running/2, ready/3, stopping/2, failed/2, ended/5,
+-export([new/1, host/1, end_begin/1, admit/4, built/5, running/2, reachable/2, ready/3, stopping/2, failed/2, ended/5,
          restart/6, held_start/4, held/1, intensity/4, fetch/2, find_pid/2, deaths/2, domains/1, info/1, fault_where/2, session_prefix/3,
          session_name/3, session_reserved/1, names_quota/0, system_user/0, app_session/4]).
 -export([inspect_scope/3, inspect_view/2, system_report/3]).
@@ -53,7 +54,7 @@ state is a bug of the caller and fails with a badmatch.
 -define(DEATHS_KEPT, 16).
 
 -type origin() :: request | {configured, Row :: non_neg_integer()} | {session, Template :: non_neg_integer()}.
--type life() :: building | built | running | ready | stopping.
+-type life() :: building | built | running | reachable | ready | stopping.
 -type info() :: {halt, integer()} | crash | {fault, integer()} | stopped.
 %% A restart intensity (intensity/4): at most restarts restarts that still count.
 -type intensity() :: #{restarts := non_neg_integer(), period_s := non_neg_integer()}.
@@ -325,27 +326,45 @@ running(Id, State) ->
     update(Id, built, #{state => running}, State).
 
 -doc """
+Domain Id's connection agent reported (docs/design-startup.md, "The agent
+report"): reachable, and the domain gets its facets answer, its connections'
+records and its configured grants. Once the machine's end has begun
+(end_begin/1) the report is answered ending and the domain is stopping
+instead, as at its boot timeout: a domain started before the end began, such
+as a media domain restarted just before halt, would otherwise mount and take
+writes the end loses.
+""".
+-spec reachable(pos_integer(), state()) -> {reachable | ending, state()}.
+reachable(Id, #{ending := true} = State) ->
+    {ending, stopping(Id, State)};
+reachable(Id, State) ->
+    {reachable, update(Id, running, #{state => reachable}, State)}.
+
+-doc """
 Domain Id's init reported ready, naming Inspect as its inspection agent, which
 the domain's pid kept only when the domain owns it, or none: ready, and the
-domain gets its facets. Once the machine's end has begun (end_begin/1) the
-report is answered ending and the domain is stopping instead, as at its boot
-timeout: a domain started before the end began, such as a media domain
-restarted just before halt, would otherwise mount and take writes the end
-loses.
+domain's providers serve. Once the machine's end has begun the report is
+answered ending and the domain is stopping instead, as at its agent report.
 """.
 -spec ready(pos_integer(), pid() | none, state()) -> {ready | ending, state()}.
 ready(Id, _Inspect, #{ending := true} = State) ->
     {ending, stopping(Id, State)};
 ready(Id, Inspect, State) ->
-    {ready, update(Id, running, #{state => ready, inspect => Inspect}, State)}.
+    {ready, update(Id, reachable, #{state => ready, inspect => Inspect}, State)}.
 
 -doc """
-Domain Id is being stopped before its init reported ready: its boot timeout
-passed, or its report came once the machine's end had begun (ready/3).
+Domain Id is being stopped before its init reported ready, running or reachable:
+its boot timeout passed, or a report came once the machine's end had begun
+(reachable/2, ready/3).
 """.
 -spec stopping(pos_integer(), state()) -> state().
-stopping(Id, State) ->
-    update(Id, running, #{state => stopping}, State).
+stopping(Id, #{domains := Domains} = State) ->
+    #{Id := #{state := Life}} = Domains,
+    update(Id, unready(Life), #{state => stopping}, State).
+
+%% A life a domain stops from before it reported ready.
+unready(running) -> running;
+unready(reachable) -> reachable.
 
 -doc "The library refused to build domain Id: its record goes and its name is free. Its id stays spent.".
 -spec failed(pos_integer(), state()) -> state().
@@ -359,7 +378,7 @@ Info for {domain_down, Id, Info}, the domain as it was, and the state without
 the domain, its name free and its death recorded, the last ?DEATHS_KEPT per
 principal. Slogan is what the domain service read from a crash's crash
 area, which the crash's death record keeps; none for any other end. The end
-of an unknown id, or of a domain neither built, running, ready nor stopping,
+of an unknown id, or of a domain neither built, running, reachable, ready nor stopping,
 is none.
 """.
 -spec ended(pos_integer(), {atom(), integer()}, slogan() | none, integer(), state()) ->
@@ -367,7 +386,7 @@ is none.
 ended(Id, End, Slogan, Now, #{domains := Domains, deaths := Deaths} = State) ->
     case Domains of
         #{Id := #{state := Life, principal := Principal, name := Name} = Domain}
-          when Life =:= built; Life =:= running; Life =:= ready; Life =:= stopping ->
+          when Life =:= built; Life =:= running; Life =:= reachable; Life =:= ready; Life =:= stopping ->
             Info = info(End),
             Death = death(#{id => Id, name => Name, info => Info, at => Now}, Slogan),
             Kept = lists:sublist([Death | maps:get(Principal, Deaths, [])], ?DEATHS_KEPT),
@@ -453,7 +472,7 @@ due(Counted, #{restarts := Restarts, period_s := PeriodS}, Now) ->
 %% ending first.
 reached(stopping) -> timed_out;
 reached(ready) -> ready;
-reached(Life) when Life =:= built; Life =:= running -> before_ready.
+reached(Life) when Life =:= built; Life =:= running; Life =:= reachable -> before_ready.
 
 -doc """
 The restart intensity, as OTP's supervisors count it, except for boots that
@@ -621,6 +640,7 @@ configured(_Origin) -> false.
 inspect_state(building) -> booting;
 inspect_state(built) -> booting;
 inspect_state(running) -> booting;
+inspect_state(reachable) -> booting;
 inspect_state(ready) -> running;
 inspect_state(stopping) -> ending.
 

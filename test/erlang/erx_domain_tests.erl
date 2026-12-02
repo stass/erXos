@@ -249,16 +249,21 @@ ending_test() ->
     [?assertEqual({error, ending}, erx_domain_core:admit(erx_ident:new(<<"media">>), 1, Origin, Ending))
      || Origin <- [{configured, 0}, request, {session, 1}]].
 
-%% A domain admitted before the machine's end began, still waiting for its ready report
-%% when the end begins, is not made ready by a later report: it is stopping, as at its
-%% boot timeout, so it never gets its facets and the end loses nothing it took.
+%% A domain admitted before the machine's end began, still waiting for its agent or ready
+%% report when the end begins, is not made reachable or ready by a later report: it is
+%% stopping, as at its boot timeout, so it never gets its facets and the end loses
+%% nothing it took.
 a_report_once_ending_stops_the_domain_test() ->
     {ok, #{id := Id}, Core1} = erx_domain_core:admit(erx_ident:new(<<"media">>), 1, {configured, 0},
                                                      erx_domain_core:new(<<"erxos">>)),
     Running = erx_domain_core:running(Id, erx_domain_core:built(Id, #{connection => 7, ctl_slots => 0, reader => 4096},
                                                                self(), make_ref(), Core1)),
-    ?assertMatch({ready, _}, erx_domain_core:ready(Id, none, Running)),
-    {ending, Stopping} = erx_domain_core:ready(Id, none, erx_domain_core:end_begin(Running)),
+    {reachable, Reachable} = erx_domain_core:reachable(Id, Running),
+    ?assertMatch({ok, #{state := reachable}}, erx_domain_core:fetch(Id, Reachable)),
+    ?assertMatch({ready, _}, erx_domain_core:ready(Id, none, Reachable)),
+    {ending, Stopped} = erx_domain_core:reachable(Id, erx_domain_core:end_begin(Running)),
+    ?assertMatch({ok, #{state := stopping}}, erx_domain_core:fetch(Id, Stopped)),
+    {ending, Stopping} = erx_domain_core:ready(Id, none, erx_domain_core:end_begin(Reachable)),
     ?assertMatch({ok, #{state := stopping}}, erx_domain_core:fetch(Id, Stopping)).
 
 %% A held start is counted from when it starts, however late its timer is delivered:
@@ -550,7 +555,7 @@ no_restart_once_the_end_begins() ->
     ?assertEqual({error, ending}, erx_domain:create(#{boot => <<"base">>, name => <<"late">>, memory => 4096})),
     ?assertEqual(timeout, next_call()).
 
-%% A domain created before the machine's end began and still waiting for its ready report
+%% A domain created before the machine's end began and still waiting for its agent report
 %% when it begins (a media domain restarted just before halt) is ended by that report
 %% instead of being given its facets: it would otherwise mount and take writes the end
 %% loses. Its create answers ending once nothing of it remains.
@@ -580,7 +585,7 @@ a_report_once_ending_ends_the_domain() ->
     [{open_side, Id, 'silent@erxos', _}, {export, Id, [send]}, {start, Id}] = [next_call() || _ <- lists:seq(1, 3)],
     _ = erlang:trace(Pid, true, ['receive', {tracer, Self}]),
     ?assertEqual({reply, ok}, gen_server:receive_response(erx_domain:end_begin(), 1000)),
-    Pid ! {erx_origin, Id, {erx_ready, #{connections => erx_domain_fake_lib:agent(<<"silent">>, Id)}}},
+    Pid ! {erx_origin, Id, {erx_agent, erx_domain_fake_lib:agent(<<"silent">>, Id)}},
     ?assertEqual([{stop, Id}, {close_side, Id, {domain_down, Id, stopped}}, {disconnect, Id * 10}, {retire, Id}],
                  [next_call() || _ <- lists:seq(1, 4)]),
     ?assertEqual({created, {error, ending}}, receive {created, _} = Created -> Created after 5000 -> none end),
@@ -974,7 +979,7 @@ service_test_() ->
                           fun refused_side/0, fun side_ended/0, fun ready_report/0, fun boot_timeout/0,
                           fun report_overtaken/0, fun introduce/0, {timeout, 30, fun connection_down/0},
                           fun retire_answers_create/0, fun lost_side/0, fun ended_in_library/0,
-                          fun forged_answer/0, fun refused_stop/0, fun facets/0,
+                          fun forged_answer/0, fun refused_stop/0, fun facets/0, fun agent_answer/0,
                           fun configured_restart_held/0, fun sessions/0, fun killed_session_restarts/0,
                           fun session_ends_with/0, fun start_in_flight/0, fun release_wait_bound/0,
                           fun service_end_ends_domain_pids/0]} end}.
@@ -1232,8 +1237,9 @@ ready_report() ->
     ?assertEqual({start, 15}, next_call()),
     Agent = erx_domain_fake_lib:agent(<<"ready">>, 15),
     ?assertEqual({ok, #{connections => Agent, inspect => Agent, dropped => 0}}, erx_domain:info(Domain)),
-    erx_domain:pid(Domain) ! {erx_origin, 15, {erx_ready, #{connections => Agent}}},
-    ?assertEqual({ok, #{connections => Agent, inspect => Agent, dropped => 1}}, erx_domain:info(Domain)),
+    erx_domain:pid(Domain) ! {erx_origin, 15, {erx_ready, #{}}},
+    erx_domain:pid(Domain) ! {erx_origin, 15, {erx_agent, erx_domain_fake_lib:agent(<<"ready">>, 15)}},
+    ?assertEqual({ok, #{connections => Agent, inspect => Agent, dropped => 2}}, erx_domain:info(Domain)),
     ok = erx_domain:stop(Domain, shutdown),
     ?assertEqual({stop, 15}, next_call()),
     ?assertEqual({close_side, 15, {domain_down, 15, stopped}}, next_call()),
@@ -1254,10 +1260,12 @@ boot_timeout() ->
     ?assertEqual({export, 16, [send]}, next_call()),
     ?assertEqual({start, 16}, next_call()),
     Agent = erx_domain_fake_lib:agent(<<"silent">>, 16),
-    Pid ! {erx_ready, #{connections => Agent}},
-    Pid ! {erx_origin, 5, {erx_ready, #{connections => Agent}}},
-    Pid ! {erx_origin, 16, {erx_ready, #{connections => erx_domain_fake_lib:agent(<<"a">>, 5)}}},
-    ?assertEqual({ok, #{connections => none, inspect => none, dropped => 3}},
+    Pid ! {erx_agent, Agent},
+    Pid ! {erx_origin, 5, {erx_agent, Agent}},
+    Pid ! {erx_origin, 16, {erx_ready, #{inspect => Agent}}},
+    Pid ! {erx_origin, 16, {erx_agent, erx_domain_fake_lib:agent(<<"a">>, 5)}},
+    Pid ! {erx_origin, 16, {erx_agent, Agent}},
+    ?assertEqual({ok, #{connections => none, inspect => none, dropped => 5}},
                  gen_server:call(erx_domain_srv, {info, 16})),
     ?assertEqual({stop, 16}, next_call()),
     ?assertEqual({close_side, 16, {domain_down, 16, stopped}}, next_call()),
@@ -1313,7 +1321,8 @@ introduce() ->
     %% Two domains introduced (docs/design-domains.md, "Introduction and connection
     %% down"): the library builds the connection, each ring sized by its reader's lane,
     %% and each party's domain pid is handed connection_up with the slot the protocol's
-    %% core gave it, but only once that party's init has reported ready: until then its
+    %% core gave it, but only once that party's connection agent has reported, before its
+    %% init reports ready (docs/design-startup.md, "The agent report"): until then its
     %% record waits in the service. A second pair with a party in common takes the
     %% party's next free slot while its first record is unanswered. introduce/2 answers
     %% ok once both parties answered connection_mapped, and at once for a pair already
@@ -1342,10 +1351,11 @@ introduce() ->
     ?assertEqual({0, {erx_connection_up, LateId, 'silent@erxos', 1, 2, 3, 7, Reader(LateId), Reader(EarlyId), none}},
                  Record(EarlyPid)),
     ?assertEqual(none, Record(LatePid)),
-    LatePid ! {erx_origin, LateId, {erx_ready, #{connections => erx_domain_fake_lib:agent(<<"silent">>, LateId)}}},
-    ?assertEqual({created, {ok, Late}}, receive {created, _} = Created -> Created after 5000 -> none end),
+    LatePid ! {erx_origin, LateId, {erx_agent, erx_domain_fake_lib:agent(<<"silent">>, LateId)}},
     ?assertEqual({0, {erx_connection_up, EarlyId, 'early@erxos', 4, 5, 6, 8, Reader(EarlyId), Reader(LateId), none}},
                  Record(LatePid)),
+    LatePid ! {erx_origin, LateId, {erx_ready, #{}}},
+    ?assertEqual({created, {ok, Late}}, receive {created, _} = Created -> Created after 5000 -> none end),
     {ok, Third} = erx_domain:create(#{boot => <<"base">>, name => <<"third">>, memory => 4096}),
     _ = [next_call() || _ <- lists:seq(1, 4)],
     {ThirdId, ThirdPid} = {erx_domain:id(Third), erx_domain:pid(Third)},
@@ -1628,7 +1638,8 @@ facets() ->
     ?assertEqual({start, Id}, next_call()),
     ?assertEqual({export, Id, [send]}, next_call()),
     Received = [Message || {trace, P, 'receive', Message} <- trace_messages(), P =:= Pid],
-    ?assertMatch([{_, port, _}, {erx_origin, Id, {erx_ready, _}}, {_, facets, #{console := _}, []}], Received),
+    ?assertMatch([{_, port, _}, {erx_origin, Id, {erx_agent, _}}, {erx_origin, Id, {erx_ready, _}},
+                  {_, facets, #{console := _}, []}], Received),
     [#{console := {?ERX_SERVICE_CONSOLE, Facet}}] = [Facets || {_, facets, Facets, _Granted} <- Received],
     _ = [erlang:trace(Traced, false, ['receive']) || Traced <- [Pid, Facet]],
     _ = trace_messages(),
@@ -1641,6 +1652,35 @@ facets() ->
     ?assertEqual({disconnect, Id * 10}, next_call()),
     ?assertEqual({retire, Id}, next_call()),
     ?assertEqual(domain_down, receive {'DOWN', Monitor, process, _, R} -> R after 2000 -> timeout end),
+    exit(Echo, kill).
+
+agent_answer() ->
+    %% The service answers a domain's agent report (docs/design-startup.md, "The agent
+    %% report"): the facets answer reaches its domain pid with no ready report, so an
+    %% application waiting in its start for a facet finds it; a domain that is reachable
+    %% and never reports ready is stopped at its boot timeout, as one that never reports
+    %% at all, and its create answers timeout.
+    Echo = spawn(fun() -> receive stop -> ok end end),
+    Self = self(),
+    erlang:trace(new_processes, true, ['receive', {tracer, Self}]),
+    spawn_link(fun() -> Self ! {created, erx_domain:create(#{boot => <<"base">>, name => <<"unready">>, memory => 4096,
+                                                             boot_timeout => 500, facets => #{console => Echo}})} end),
+    {create, #{id := Id, domain_pid := Pid}} = next_call(),
+    erlang:trace(new_processes, false, ['receive']),
+    ?assertEqual({open_side, Id, 'unready@erxos', Id * 10}, next_call()),
+    ?assertEqual({export, Id, [send]}, next_call()),
+    ?assertEqual({start, Id}, next_call()),
+    ?assertEqual({export, Id, [send]}, next_call()),
+    ?assertMatch({ok, #{state := reachable}},
+                 erx_domain_core:fetch(Id, maps:get(core, sys:get_state(erx_domain_srv)))),
+    Received = [Message || {trace, P, 'receive', Message} <- trace_messages(), P =:= Pid],
+    ?assertMatch([{_, port, _}, {erx_origin, Id, {erx_agent, _}}, {_, facets, #{console := _}, []}], Received),
+    ?assertEqual({stop, Id}, next_call()),
+    ?assertEqual({close_side, Id, {domain_down, Id, stopped}}, next_call()),
+    ?assertEqual({disconnect, Id * 10}, next_call()),
+    ?assertEqual({retire, Id}, next_call()),
+    ?assertEqual({created, {error, timeout}}, receive {created, _} = Created -> Created after 5000 -> none end),
+    _ = trace_messages(),
     exit(Echo, kill).
 
 %% The trace messages that have come, in order.
@@ -1857,7 +1897,9 @@ inspect_agent_of_another_incarnation_test() ->
     [begin
          Ref = make_ref(),
          Pid = erx_domain_pid:start_link(self(), 16, 'own@erxos', Ref),
-         Pid ! {erx_origin, 16, {erx_ready, Named#{connections => Own}}},
+         Pid ! {erx_origin, 16, {erx_agent, Own}},
+         {domain_agent, Ref, 16, Own} = receive {domain_agent, Ref, _, _} = Agent -> Agent after 5000 -> timeout end,
+         Pid ! {erx_origin, 16, {erx_ready, Named}},
          Got = receive {domain_ready, Ref, 16, #{}, Inspect} -> Inspect after 5000 -> timeout end,
          Tag = make_ref(),
          Pid ! {Ref, info, {self(), Tag}},
@@ -1916,7 +1958,8 @@ inspect_view_states_test() ->
                  [{9, none, #{state := Seen}}] = erx_domain_core:inspect_view(all, State),
                  Seen
          end,
-    ?assertEqual([booting, booting, booting, running, ending], [Of(L) || L <- [building, built, running, ready, stopping]]).
+    ?assertEqual([booting, booting, booting, booting, running, ending],
+                 [Of(L) || L <- [building, built, running, reachable, ready, stopping]]).
 
 %% The code server's report (docs/design-live.md, "The code server") is taken once,
 %% before the ready report: the first is passed to the service only when the reporting
@@ -1934,7 +1977,8 @@ code_agent_report_of_another_incarnation_test() ->
          Pid = erx_domain_pid:start_link(self(), 16, 'own@erxos', Ref),
          Pid ! {erx_origin, 16, {erx_code_agent, Named}},
          Pid ! {erx_origin, 16, {erx_code_agent, Own}},
-         Pid ! {erx_origin, 16, {erx_ready, #{connections => Own}}},
+         Pid ! {erx_origin, 16, {erx_agent, Own}},
+         Pid ! {erx_origin, 16, {erx_ready, #{}}},
          Got = receive {domain_code_agent, Ref, 16, Agent} -> Agent after 200 -> none end,
          receive {domain_ready, Ref, 16, _, _} -> ok after 5000 -> error(no_ready) end,
          Tag = make_ref(),
@@ -1944,3 +1988,40 @@ code_agent_report_of_another_incarnation_test() ->
          exit(Pid, kill),
          ?assertEqual({Named, Kept, Expected + 1}, {Named, Got, Dropped})
      end || {Named, Kept, Expected} <- Cases].
+
+%% The connection agent's report (docs/design-startup.md, "The agent report") is taken
+%% once, in the domain's own envelope: the first is passed to the service and kept only
+%% when the reporting incarnation owns the pid, node and creation both; a pid of the
+%% previous incarnation's creation, one on another node and any other value are refused
+%% and counted, and so is every report after the first. A ready report before a kept
+%% agent is dropped and counted, and the service never hears it; after one, it is
+%% passed on.
+agent_report_of_another_incarnation_test() ->
+    Own = erx_domain_fake_lib:agent(<<"own">>, 16),
+    Cases = [{Own, Own},
+             {erx_domain_fake_lib:agent(<<"own">>, 15), refused},
+             {erx_domain_fake_lib:agent(<<"a">>, 16), refused},
+             {undefined, refused}],
+    [begin
+         Ref = make_ref(),
+         Pid = erx_domain_pid:start_link(self(), 16, 'own@erxos', Ref),
+         Pid ! {erx_origin, 16, {erx_ready, #{}}},
+         Pid ! {erx_origin, 15, {erx_agent, Own}},
+         Pid ! {erx_origin, 16, {erx_agent, Named}},
+         Pid ! {erx_origin, 16, {erx_agent, Own}},
+         Pid ! {erx_origin, 16, {erx_ready, #{}}},
+         Got = receive {domain_agent, Ref, 16, Agent} -> Agent after 200 -> refused end,
+         Ready = receive {domain_ready, Ref, 16, _, _} -> ready after 200 -> none end,
+         Tag = make_ref(),
+         Pid ! {Ref, info, {self(), Tag}},
+         {ok, #{connections := Connections, dropped := Dropped}} = receive {Tag, Reply} -> Reply after 5000 -> timeout end,
+         unlink(Pid),
+         exit(Pid, kill),
+         %% Dropped: the early ready report, the other envelope's report and the second
+         %% report, and for a refused agent the refusal and the late ready report too.
+         Expected = case Kept of
+                        Own -> {Own, ready, Own, 3};
+                        refused -> {refused, none, none, 5}
+                    end,
+         ?assertEqual({Named, Expected}, {Named, {Got, Ready, Connections, Dropped}})
+     end || {Named, Kept} <- Cases].

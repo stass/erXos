@@ -25,7 +25,10 @@
 %% table's writer, /tmp, /proc, the domain's inspection agent and the process behind
 %% the inspect facets and the clock service's erx_clock_sup (an erx_service_sup, as
 %% erx_syslog_sup is);
-%% start_distribution false starts the local part of distribution alone.
+%% start_distribution false starts the local part of distribution alone; and start/2
+%% returns only once the domain's connection agent holds the domain's facets
+%% (erx_connections:await_facets/0, edit 41 of docs/design-runtime.md), so every
+%% application after kernel starts holding them.
 %%
 %% %CopyrightEnd%
 %%
@@ -51,6 +54,9 @@ start(_, []) ->
 	{ok, Pid} ->
             ok = erl_signal_handler:start(),
             ok = logger:add_handlers(kernel),
+            %% erXos: no timer; a domain whose answer never comes is stopped at its
+            %% boot timeout (docs/design-startup.md, "The agent report").
+            ok = erx_connections:await_facets(),
             {ok, Pid, []};
 	Error -> Error
     end.

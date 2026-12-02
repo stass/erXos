@@ -92,10 +92,10 @@ deadline.
 
 ## What the code does today
 
-A domain's applications start before its ready report and hold no
-system-domain facet while they start; init waits up to 5 s for the
-answer and then boots on. The PCIe enumerator, the USB controllers and
-the Bluetooth stack start from `-eval`. `erx_fs_mint` mounts before
+A domain's facets come in the answer to its connection agent's report,
+and `kernel`'s start waits for them, so every application after
+`kernel` starts holding them. The PCIe enumerator, the USB controllers
+and the Bluetooth stack still start from `-eval`. `erx_fs_mint` mounts before
 answering. The storage domain mounts and formats `/data` in its start
 and starts a data mint only when the volume is present; a window ask
 that fails for any reason, its deadline included, starts no data tree

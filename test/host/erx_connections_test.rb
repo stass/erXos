@@ -72,6 +72,14 @@ class ErxConnectionsTest < Minitest::Test
     'an agent that installs a pid with a tree under an interface served as messages' =>
       Mutant.new(file: FACETS, original: 'lists:member(Interface, ?ERX_TREE_SERVICES) andalso is_pid(Pid) andalso',
                  replacement: 'is_pid(Pid) andalso', caught_by: 'installs'),
+    'await_facets answered at the report' =>
+      Mutant.new(original: "            records(Env\#{reported := true}, Held, Dropped);\n",
+                 replacement: "            records(facets_installed(Env\#{reported := true}), Held, Dropped);\n",
+                 caught_by: 'facets'),
+    'an agent that installs a second facets answer' =>
+      Mutant.new(original: "          when is_map(Facets), element(1, map_get(facets, Env)) =:= waiting ->\n",
+                 replacement: "          when is_map(Facets) ->\n",
+                 caught_by: 'facets'),
     'an agent that leaves the port it opened for a refused area' =>
       Mutant.new(original: "    refuse(Port),\n    let_go(Env, Peer, none, Refused, Held);\n",
                  replacement: "    _ = Port,\n    let_go(Env, Peer, none, Refused, Held);\n", caught_by: 'area_refused')

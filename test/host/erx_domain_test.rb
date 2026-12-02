@@ -116,6 +116,20 @@ class ErxDomainTest < Minitest::Test
               from: 'is_pid(Name) andalso node(Name) =:= Node andalso erx_dist:owner(Name) =:= Id',
               to: 'is_pid(Name) andalso is_atom(Node) andalso erx_dist:owner(Name) =:= Id',
               caught_by: 'inspect_agent_of_another_incarnation_test'),
+    # The connection agent's owner (docs/design-startup.md, "The agent report"): without
+    # the creation check the previous incarnation's agent is kept and answered.
+    Fault.new(name: 'an agent checked by its node alone',
+              file: File.join(APPLICATION, 'erx_domain_pid.erl'),
+              from: 'is_pid(Name) andalso node(Name) =:= Node andalso erx_dist:owner(Name) =:= Id',
+              to: 'is_pid(Name) andalso node(Name) =:= Node andalso is_integer(Id)',
+              caught_by: 'agent_report_of_another_incarnation_test'),
+    # A ready report taken with no agent: the service hears ready from a domain it never
+    # answered.
+    Fault.new(name: 'a ready report taken before the agent report',
+              file: File.join(APPLICATION, 'erx_domain_pid.erl'),
+              from: '  when is_pid(Agent), is_map(Report) ->',
+              to: '  when is_atom(Agent) orelse is_pid(Agent), is_map(Report) ->',
+              caught_by: 'agent_report_of_another_incarnation_test'),
     # The funnel's gates (docs/design.md, the facet table's chokepoint row): a funnel that
     # hands a name of the table on as the starter's own facet hands the starter's recorded
     # facets on unattenuated; and without the node check a stopgap name stands in front of
@@ -332,6 +346,23 @@ class ErxDomainTest < Minitest::Test
     Fault.new(name: "an enumerator's answer passed on", file: File.join(APPLICATION, 'erx_devices_pci.erl'),
               from: 'pcie_answered(Then, interface(Answer), State)', to: 'pcie_answered(Then, Answer, State)',
               caught_by: 'an_enumerator_answer_outside_the_interface_is_not_passed_on_test'),
+    # The PCIe domain's pcie grant admits one call in flight (docs/design-pcie.md,
+    # "Facets"): a call sent while another is in flight is refused busy, and that
+    # holder's driver fails its bring-up.
+    Fault.new(name: 'a pcie call sent while another is in flight', file: File.join(APPLICATION, 'erx_devices_pci.erl'),
+              from: "Rest]} = State) when map_size(Calls) =:= 0 ->\n    ReqId = gen_server:send_request(Facet, Call),\n" \
+                    "    Timer = erlang:start_timer(?PCIE_DEADLINE, self(), {pcie_deadline, ReqId}),\n" \
+                    '    State#{calls := #{ReqId => {Then, Timer, Id}}, queued := Rest};',
+              to: "Rest]} = State) ->\n    ReqId = gen_server:send_request(Facet, Call),\n" \
+                  "    Timer = erlang:start_timer(?PCIE_DEADLINE, self(), {pcie_deadline, ReqId}),\n" \
+                  '    State#{calls := Calls#{ReqId => {Then, Timer, Id}}, queued := Rest};',
+              caught_by: 'two_holders_opens_handled_at_the_report_are_sent_one_at_a_time_test'),
+    # A call past its deadline still counts against that in_flight until the enumerator
+    # answers it: one freed at the deadline lets the next go out to be refused busy.
+    Fault.new(name: 'a call freed at its deadline', file: File.join(APPLICATION, 'erx_devices_pci.erl'),
+              from: 'Kept = State#{calls := Calls#{ReqId := {abandoned, Timer, Id}}},',
+              to: 'Kept = completed(ReqId, State#{calls := Calls#{ReqId := {abandoned, Timer, Id}}}),',
+              caught_by: 'a_call_past_its_deadline_keeps_the_next_behind_it_test_'),
     # Firmware requests (docs/design-system.md, "Firmware requests"): one for a bridge the
     # library does not hold reaches the kernel call; one the process makes itself stops it
     # answering every other call for up to the request's 1 s; and a worker that is not
@@ -385,9 +416,22 @@ class ErxDomainTest < Minitest::Test
     # A held row that does not count as starting settles the display it serves as if
     # nothing would ever serve it, so the start table starts a row naming it at once.
     Fault.new(name: 'a held row that is not starting', file: SERVICE,
-              from: "<- erx_domain_core:domains(Core)]\n        ++ [Row || \#{row := Row} <- Held],",
-              to: "<- erx_domain_core:domains(Core)]\n        -- [Row || \#{row := Row} <- Held],",
+              from: "?IS_UNREADY(Life)]\n        ++ [Row || \#{row := Row} <- Held],",
+              to: "?IS_UNREADY(Life)]\n        -- [Row || \#{row := Row} <- Held],",
               caught_by: 'hold_released_by_release_held_test_'),
+    # The facets answer left to the ready report (docs/design-startup.md, "The agent
+    # report"): a domain whose start waits for a facet never reports ready, so it is
+    # held to its boot timeout with nothing to start from.
+    Fault.new(name: 'the facets answer not sent at the agent report', file: SERVICE,
+              from: '    Answered = grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State),',
+              to: '    Answered = State, _ = fun() -> grant_facets(Id, served(Origin, Domain, State), granted(Origin, Domain, State), State) end,',
+              caught_by: 'service_test_'),
+    # Grantee eligibility at the ready report (docs/design-startup.md, "A grantee from
+    # its agent report"): a grantee whose start waits for its grant never gets it.
+    Fault.new(name: 'a configured grantee taken only once ready', file: MINTS,
+              from: "        \#{Row := {Id, reachable, _}} -> Id;\n        \#{} -> none\n    end.",
+              to: "        \#{Row := {_Id, reachable, _}} -> none;\n        \#{} -> none\n    end.",
+              caught_by: 'explore_row_grantee_test_'),
     # The device service's release: dropped at a PCIe row's forwarded end, a PCIe row
     # that ends before it reports holds the rows until the fallback; made at every
     # restart, the held rows start with no report taken and are given nothing.
@@ -405,14 +449,20 @@ class ErxDomainTest < Minitest::Test
               from: '                    again(Entry, built, fun(Level, Then) ->',
               to: '                    (fun(_, _, _, Refused) -> Refused end)(Entry, built, fun(Level, Then) ->',
               caught_by: 'refused_held_start_held_again_test_'),
-    # The ordered end (docs/design-system.md, "Shutting down"): a core that takes a ready
-    # report once the end has begun gives a domain started just before it its facets, so a
-    # media domain restarted before halt mounts and takes writes the end loses.
+    # The ordered end (docs/design-system.md, "Shutting down"): a core that takes an
+    # agent report once the end has begun gives a domain started just before it its
+    # facets, so a media domain restarted before halt mounts and takes writes the end
+    # loses; one that takes a ready report then makes a stopping domain's providers serve.
+    Fault.new(name: 'an agent report taken once the end has begun',
+              file: File.join(APPLICATION, 'erx_domain_core.erl'),
+              from: 'reachable(Id, #{ending := true} = State) ->',
+              to: 'reachable(Id, #{ending := never} = State) ->',
+              caught_by: 'a_report_once_ending_ends_the_domain_test_'),
     Fault.new(name: 'a ready report taken once the end has begun',
               file: File.join(APPLICATION, 'erx_domain_core.erl'),
               from: 'ready(Id, _Inspect, #{ending := true} = State) ->',
               to: 'ready(Id, _Inspect, #{ending := never} = State) ->',
-              caught_by: 'a_report_once_ending_ends_the_domain_test_'),
+              caught_by: 'a_report_once_ending_stops_the_domain_test'),
     # Only a session the service says serves a name provides its tree
     # (docs/design-app-trees.md, "Providing"): a core that takes any session's svc mint,
     # or one that takes a name the manifest gives an svc service, makes a provider the

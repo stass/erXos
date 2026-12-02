@@ -689,8 +689,10 @@ An app's grant records follow two more events:
 * **a provider's ready report** adds a record `{S, {svc, NAME}}` for each
   live session `S` whose template holds `start`, and a provider's end
   moves each such record to `idle` and ends nothing the end did not;
-* **a session's ready report**, for a template that holds `start`, adds a
-  record for each name that has a provider; its end deletes its records.
+* **a session's agent report**, for a template that holds `start`, adds a
+  record for each name that has a provider, as a session holds its grants
+  from its agent report ([design-startup.md](design-startup.md)); its end
+  deletes its records.
 
 Each record then runs the existing operation: introduce, mint, install,
 under one deadline of 10 s, with a fresh tag, failing once for the pair
@@ -1505,9 +1507,9 @@ steps.
    `service` writes a verb that carries no rc.subr prefix and is none of
    rc.subr's keywords, with its arguments, to `/svc/NAME/ctl`, for every
    kind of name ([What the commands show](#what-the-commands-show)).
-4. **App grants follow the ready reports.** Every session that holds
-   `start` is introduced to every serving app by the two sessions' ready
-   reports, one connection each from both budgets
+4. **App grants follow the reports.** Every session that holds
+   `start` is introduced to every serving app by the provider's ready
+   report and the commander's agent report, one connection each from both budgets
    ([Granting](#granting)), which the build counts against both sides'
    quotas ([What the grants count](#what-the-grants-count)) and which
    needs no new request; a grant made at the first walk of `/svc/NAME`

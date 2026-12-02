@@ -55,9 +55,18 @@ bridges, the process sends erx_domain:await_grant(pcie, D) and, on
 then, and on any other answer, it is `between`.
 
 **A `pcie` call** is sent with gen_server:send_request/2 and a 2 s
-deadline. The end of the facet before it answered is the end of the
-incarnation it was made on; past the deadline the call is abandoned, its
-late answer dropped. An answer outside the interface (`ok`, `{ok, flr |
+deadline, one at a time and in the order the core returned them: the
+PCIe domain's `pcie` grant admits one call in flight and refuses a
+second `{error, busy}` (docs/design-pcie.md, "Facets", "Concurrency"),
+so each waits in `queued` until the one before it is answered or its
+facet has ended (completed/2), and its deadline runs from when it is
+sent. The end of the facet before it answered is the end of the
+incarnation it was made on. Past the deadline the holder is answered
+`{error, unavailable}`, but the call stays in flight, `abandoned`, until
+its late answer, which is dropped, or its facet's end: the facet still
+counts it, and the enumerator applies what follows it in order after it.
+
+An answer outside the interface (`ok`, `{ok, flr |
 none}`, or `{error, Reason}` with Reason one of the results "Refusals and
 error results" names for `pcie`) is taken as `{error, failed}`, the
 facet's own answer for a service that failed a request (erx_facet), so no
@@ -136,9 +145,10 @@ init(Opts) ->
               %% The reports held by the firmware request in flight, {D, Reported, From}, in
               %% arrival order.
               parked => [],
-              %% Outstanding pcie calls, and await_grant waits, {report, From, D} for a report's
-              %% answer or {resume, D} for a restart's, by request id.
-              calls => #{}, reports => #{}},
+              %% The pcie call in flight, at most one, and await_grant waits, {report, From, D}
+              %% for a report's answer or {resume, D} for a restart's, by request id; the pcie
+              %% calls not yet sent, {Facet, Call, Then, Id} in order.
+              calls => #{}, reports => #{}, queued => []},
     {Devices, Read} = read(State),
     Armed = act({arm_down, start}, Read),
     Released = perform(erx_devices_pci_core:released_at_start(catalogues(Lib)), Armed),
@@ -194,10 +204,11 @@ handle_info({timeout, _Timer, {down, Since}}, #{phase := Phase, waiting := Waiti
     {noreply, perform(Actions, State#{phase := Next, waiting := Left})};
 handle_info({timeout, _Timer, {pcie_deadline, ReqId}}, #{calls := Calls} = State) ->
     case Calls of
-        #{ReqId := {Then, _Timer2, _Id}} ->
-            %% Abandoned: the monitor and the alias go, so a late answer never arrives.
-            erlang:demonitor(ReqId, [flush]),
-            {noreply, pcie_answered(Then, timeout, State#{calls := maps:remove(ReqId, Calls)})};
+        #{ReqId := {Then, Timer, Id}} ->
+            %% Answered, but still in flight: the facet counts it until the enumerator
+            %% answers it or ends, and the calls queued behind it follow it there.
+            Kept = State#{calls := Calls#{ReqId := {abandoned, Timer, Id}}},
+            {noreply, pcie_answered(Then, timeout, Kept)};
         #{} ->
             {noreply, State}
     end;
@@ -252,7 +263,7 @@ response(Message, #{reports := Reports, calls := Calls} = State) ->
         {none, {ReqId, Answer}} ->
             {Then, Timer, Id} = maps:get(ReqId, Calls),
             _ = erlang:cancel_timer(Timer),
-            pcie_ended_or_answered(Then, Id, Answer, State#{calls := maps:remove(ReqId, Calls)});
+            completed(ReqId, pcie_ended_or_answered(Then, Id, Answer, State));
         {none, none} -> State
     end.
 
@@ -295,6 +306,10 @@ pcie_ended_or_answered(Then, Id, {error, _Down}, #{phase := Phase} = State) ->
 pcie_ended_or_answered(Then, _Id, {reply, Answer}, State) ->
     pcie_answered(Then, interface(Answer), State).
 
+%% A call past its deadline was answered then: its late answer, or its end, completes
+%% nothing more.
+pcie_answered(abandoned, _Answer, State) ->
+    State;
 pcie_answered(Then, Answer, #{phase := Phase, waiting := Waiting} = State) ->
     {Devices, Read} = read(State),
     {Actions, Again} = erx_devices_pci_core:pcie_answer(Then, Answer, Phase, Devices),
@@ -317,10 +332,8 @@ act({mode, Index, Mode}, #{lib := Lib} = State) ->
             logger:error("erx_devices_pci: the library refused mode ~ts for row ~b: ~0p", [Mode, Index, Reason])
     end,
     State;
-act({pcie, Facet, Call, Then}, #{phase := Phase, calls := Calls} = State) ->
-    ReqId = gen_server:send_request(Facet, Call),
-    Timer = erlang:start_timer(?PCIE_DEADLINE, self(), {pcie_deadline, ReqId}),
-    State#{calls := Calls#{ReqId => {Then, Timer, incarnation(Phase)}}};
+act({pcie, Facet, Call, Then}, #{phase := Phase, queued := Queued} = State) ->
+    sent(State#{queued := Queued ++ [{Facet, Call, Then, incarnation(Phase)}]});
 act({reply, From, Answer}, State) ->
     gen_server:reply(From, Answer),
     State;
@@ -332,6 +345,20 @@ act({firmware, Request}, #{worker := Worker} = State) ->
     State;
 act(release_held, #{release := Release} = State) ->
     ok = Release(),
+    State.
+
+%% The end of the pcie call ReqId, whose answer State has already handled while
+%% the call still counted as in flight, so a call that answer queued waits behind
+%% those queued before it; then the next queued call is sent.
+completed(ReqId, #{calls := Calls} = State) ->
+    sent(State#{calls := maps:remove(ReqId, Calls)}).
+
+%% The first queued pcie call sent, if none is in flight.
+sent(#{calls := Calls, queued := [{Facet, Call, Then, Id} | Rest]} = State) when map_size(Calls) =:= 0 ->
+    ReqId = gen_server:send_request(Facet, Call),
+    Timer = erlang:start_timer(?PCIE_DEADLINE, self(), {pcie_deadline, ReqId}),
+    State#{calls := #{ReqId => {Then, Timer, Id}}, queued := Rest};
+sent(State) ->
     State.
 
 %% The core sends pcie calls only synced, on the answered incarnation's facet.

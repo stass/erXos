@@ -972,8 +972,8 @@ display_waits() ->
 %% late's ready report answers the wait, and a later wait at once.
 display_ready() ->
     Wait = display_waits(),
-    domain_pid(5) ! {erx_origin, 5, {erx_ready, #{connections => erx_domain_fake_lib:agent(<<"late">>, 5),
-                                                  inspect => erx_domain_fake_lib:agent(<<"late">>, 5)}}},
+    domain_pid(5) ! {erx_origin, 5, {erx_agent, erx_domain_fake_lib:agent(<<"late">>, 5)}},
+    domain_pid(5) ! {erx_origin, 5, {erx_ready, #{inspect => erx_domain_fake_lib:agent(<<"late">>, 5)}}},
     ?assertEqual({reply, ok}, gen_server:receive_response(Wait, 2000)),
     ?assertEqual({reply, ok}, gen_server:receive_response(erx_domain:server_settled(<<"screen">>), 2000)).
 
@@ -1005,8 +1005,8 @@ three_askers() ->
     %% wait_response/2 keeps the request on its timeout, where receive_response/2 abandons it.
     ?assertEqual(timeout, gen_server:wait_response(Server, 200)),
     ?assertEqual(timeout, gen_server:wait_response(Grant, 0)),
-    domain_pid(5) ! {erx_origin, 5, {erx_ready, #{connections => erx_domain_fake_lib:agent(<<"late">>, 5),
-                                                  inspect => erx_domain_fake_lib:agent(<<"late">>, 5),
+    domain_pid(5) ! {erx_origin, 5, {erx_agent, erx_domain_fake_lib:agent(<<"late">>, 5)}},
+    domain_pid(5) ! {erx_origin, 5, {erx_ready, #{inspect => erx_domain_fake_lib:agent(<<"late">>, 5),
                                                   provides => #{<<"echo">> => pid('late@erxos', 5, 1)}}}},
     ?assertEqual({reply, ok}, gen_server:receive_response(Server, 2000)),
     #{{system, echo} := {minting, {5, 4}, Tag}} = wait(fun(#{{system, echo} := {minting, _, _}}) -> true end),

@@ -751,11 +751,19 @@ static const char refs_eval[] =
     "receive after infinity->ok end";
 
 /*
- * How long the party waits for each of the domain's two boot reports, the code server's
- * and init's, which comes once every application has started, and for each later frame.
+ * How long the party waits for each of the domain's three boot reports, the code
+ * server's, the connection agent's and init's, which comes once every application has
+ * started, and for each later frame.
  */
 #define FIRST_NS	UINT64_C(60000000000)
 #define NEXT_NS		UINT64_C(10000000000)
+/*
+ * How long the party holds the facets answer back and hears nothing: kernel's start
+ * waits for the answer, so init's ready report, which comes once every application
+ * after kernel has started, cannot come in that time, nor once a 5 s timer on the
+ * wait, the design's seeded fault, would have let them start.
+ */
+#define HOLD_NS		UINT64_C(6000000000)
 /* How long it leaves the lane unread, so the burst fills it. */
 #define STALL_NS	UINT64_C(1000000000)
 #define POLL_NS		UINT64_C(10000000)
@@ -1449,15 +1457,15 @@ party_forged(lane_party_t *party, const erx_etf_pid_t *eval)
 
 /*
  * Reads one key-value pair of the ready report's map at payload + *at and moves *at past
- * it: the key connections or inspect with a pid of the domain, or provides with the empty
- * map, each key at most once, as seen's bit for its index in keys records. False on any
- * other key or value, on a repeated key, or on a pair that runs past len.
+ * it: the key inspect with a pid of the domain, or provides with the empty map, each key
+ * at most once, as seen's bit for its index in keys records. False on any other key or
+ * value, on a repeated key, or on a pair that runs past len.
  */
 static bool
 party_ready_pair(const lane_party_t *party, const uint8_t *payload, size_t len, size_t *at, unsigned *seen)
 {
-	/* provides, whose value is a map, is the last key; the others name pids */
-	static const char *const keys[] = { "connections", "inspect", "provides" };
+	/* provides, whose value is a map, is the last key; the other names a pid */
+	static const char *const keys[] = { "inspect", "provides" };
 	const size_t provides = sizeof(keys) / sizeof(keys[0]) - 1;
 	/* MAP_EXT of no pairs */
 	static const uint8_t empty_map[] = { 116, 0, 0, 0, 0 };
@@ -1520,36 +1528,95 @@ party_to_domain_pid(const lane_party_t *party, const uint8_t *record, size_t len
 }
 
 /*
- * Whether a frame record is the code server's report to the domain pid,
- * {erx_code_agent, Agent} from Agent itself, a pid of the domain, which kernel's start
- * sends before init's ready report (docs/design-live.md, "The code server"). The root
- * marks no domain supervised, so the code server starts with no start load to wait
- * for, and the root sends no answer.
+ * Whether a frame record is a report {Tag, Agent} to the domain pid from Agent itself, a
+ * pid of the domain; reads Agent into agent, meaningful only when it is.
  */
 static bool
-party_code_agent(const lane_party_t *party, const uint8_t *record, size_t len)
+party_reporter(const lane_party_t *party, const uint8_t *record, size_t len, const char *tag, erx_etf_pid_t *agent)
 {
 	party_frame_t frame;
-	erx_etf_pid_t from, agent;
+	erx_etf_pid_t from;
 
-	return (party_to_domain_pid(party, record, len, &frame, &from) &&
-	    party_tagged(party, &frame, "erx_code_agent", &agent) && agent.id == from.id &&
-	    agent.serial == from.serial);
+	return (party_to_domain_pid(party, record, len, &frame, &from) && party_tagged(party, &frame, tag, agent) &&
+	    agent->id == from.id && agent->serial == from.serial);
+}
+
+/*
+ * Takes the domain's first two frames, its two reports to the domain pid, in either
+ * order, since the runtime starts their senders independently: the code server's
+ * {erx_code_agent, Code} (docs/design-live.md, "The code server") and the connection
+ * agent's {erx_agent, Agent} (docs/design-startup.md, "The agent report"), whose Agent
+ * it reads into agent. False unless each comes once. The code server's report gets no
+ * answer: the root marks no domain supervised, so the code server waits for no start load.
+ */
+static bool
+party_reports(lane_party_t *party, uint8_t *record, erx_etf_pid_t *agent)
+{
+	erx_etf_pid_t code;
+	bool code_seen = false, agent_seen = false;
+	size_t len;
+
+	for (int i = 0; i < 2; i++) {
+		if (!party_take(party, record, FIRST_NS, &len))
+			return (false);
+		if (!agent_seen && party_reporter(party, record, len, "erx_agent", agent))
+			agent_seen = true;
+		else if (!code_seen && party_reporter(party, record, len, "erx_code_agent", &code))
+			code_seen = true;
+		else
+			return (false);
+	}
+	return (true);
+}
+
+/*
+ * Whether the domain sends nothing for HOLD_NS while its facets answer is held back:
+ * kernel's start waits for the answer (erx_connections:await_facets/0, edit 41 of
+ * docs/design-runtime.md), so no application after kernel starts and init's ready
+ * report cannot come before it. A record taken in that time fails the boot.
+ */
+static bool
+party_quiet(lane_party_t *party, uint8_t *record)
+{
+	size_t len;
+
+	return (!party_take(party, record, HOLD_NS, &len));
+}
+
+/*
+ * Answers the agent report as the domain service does when it grants the domain nothing
+ * (docs/design-startup.md, "The agent report"): the facets answer {erx_facets, #{}, []},
+ * no facet and no configured grant's name, which the agent installs before any
+ * application after kernel starts. The agent checks only the answer's envelope, which
+ * the domain's ERTS writes from the system connection whatever system process sent it.
+ */
+static bool
+party_facets(lane_party_t *party, const erx_etf_pid_t *agent)
+{
+	uint8_t message[32];
+	size_t message_len;
+	erx_etf_writer_t writer;
+
+	erx_etf_writer_init(&writer, message, sizeof(message));
+	erx_etf_put_tuple(&writer, 3);
+	erx_etf_put_atom(&writer, "erx_facets", 10);
+	erx_etf_put_map(&writer, 0);
+	erx_etf_put_nil(&writer);
+	return (erx_etf_writer_done(&writer, &message_len) && party_send(party, agent, message, message_len));
 }
 
 /*
  * Whether a frame record is init's ready report (edit 65 of docs/design-runtime.md) to
- * the domain pid, {erx_ready, #{connections => Agent, inspect => Inspect, provides =>
- * #{}}}, Agent and Inspect pids of the domain: nothing in the test release calls
- * erx_facet:provide/2, so provides is the empty map. ERTS writes a small map's atom keys
- * in atom-table order, which this test does not know, so the pairs are read by key. The
- * root sends no answer, so init boots on after its wait.
+ * the domain pid, {erx_ready, #{inspect => Inspect, provides => #{}}}, Inspect a pid of
+ * the domain: nothing in the test release calls erx_facet:provide/2, so provides is
+ * the empty map. ERTS writes a small map's atom keys in atom-table order, which this test
+ * does not know, so the pairs are read by key. Init waits for no answer.
  */
 static bool
 party_ready(const lane_party_t *party, const uint8_t *record, size_t len)
 {
-	/* SMALL_TUPLE_EXT of 2, the atom erx_ready, MAP_EXT of three pairs */
-	static const uint8_t head[] = { 104, 2, 119, 9, 'e', 'r', 'x', '_', 'r', 'e', 'a', 'd', 'y', 116, 0, 0, 0, 3 };
+	/* SMALL_TUPLE_EXT of 2, the atom erx_ready, MAP_EXT of two pairs */
+	static const uint8_t head[] = { 104, 2, 119, 9, 'e', 'r', 'x', '_', 'r', 'e', 'a', 'd', 'y', 116, 0, 0, 0, 2 };
 	party_frame_t frame;
 	erx_etf_pid_t from;
 	size_t at;
@@ -1560,7 +1627,7 @@ party_ready(const lane_party_t *party, const uint8_t *record, size_t len)
 		return (false);
 	at = sizeof(head);
 	seen = 0;
-	for (pair = 0; pair < 3; pair++) {
+	for (pair = 0; pair < 2; pair++) {
 		if (!party_ready_pair(party, frame.payload, frame.payload_len, &at, &seen))
 			return (false);
 	}
@@ -1569,9 +1636,11 @@ party_ready(const lane_party_t *party, const uint8_t *record, size_t len)
 
 /*
  * Maps both sides of domain id's system connection into the root as the system domain's
- * runtime would, opens party on them and takes the domain's first two frames, its code
- * server's report and its init's ready report, in the order the runtime sends them. False
- * on any failure; party_close releases what it mapped either way.
+ * runtime would, opens party on them, takes the domain's two reports (party_reports),
+ * hears nothing while it holds the answer back (party_quiet), answers its connection
+ * agent's with the facets answer (party_facets) and takes its init's ready report,
+ * which comes only after the answer. False on any failure;
+ * party_close releases what it mapped either way.
  */
 static bool
 party_open(uint32_t id, lane_party_t *party)
@@ -1580,6 +1649,7 @@ party_open(uint32_t id, lane_party_t *party)
 	static uint8_t record[RECORD_MAX];
 	size_t len;
 	erx_boot_connection_t sys;
+	erx_etf_pid_t agent;
 	uint64_t page;
 
 	*party = (lane_party_t){ .id = id };
@@ -1602,7 +1672,8 @@ party_open(uint32_t id, lane_party_t *party)
 	    erx_lane_writer_init(&party->writer, (void *)(uintptr_t)party->own, (const void *)(uintptr_t)party->peer_side,
 	    sys.in_size) &&
 	    erx_lane_reader_init(&party->reader, (const void *)(uintptr_t)party->peer_side, (void *)(uintptr_t)party->own,
-	    sys.out_size) && party_take(party, record, FIRST_NS, &len) && party_code_agent(party, record, len) &&
+	    sys.out_size) && party_reports(party, record, &agent) && party_quiet(party, record) &&
+	    party_facets(party, &agent) &&
 	    party_take(party, record, FIRST_NS, &len) && party_ready(party, record, len));
 }
 
