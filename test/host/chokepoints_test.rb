@@ -40,6 +40,18 @@ class ChokepointsTest < Minitest::Test
                  evaluate(Rules::ACTIVE, { 'kernel/core/trap.c' => text }).map(&:rule).uniq.sort
   end
 
+  # Every wait of the root is a function of service_receive.c, which closes the receive window first. The rule
+  # lists the names that cannot wait for a sender, so a name it does not list is refused, and a call stays free.
+  def test_only_service_receive_waits_for_a_message_from_any_sender
+    rules = [rule('fiasco-service-receive')]
+    assert_empty evaluate(rules, { 'liberx/backend/fiasco/service_receive.c' => "void f(void) { l4_ipc_reply_and_wait_ext(0, 0, 0, 0, 0); l4_ipc_wait(0, 0, 0); }\n",
+                                   'liberx/backend/fiasco/console.c' => "void f(void) { l4_ipc_call(0, 0, 0, 0); l4_ipc_send(0); l4_ipc_reply(0); l4_ipc_sleep(0); l4_ipc_error(0, 0); l4_irq_trigger(0); l4_irq_unmask(0); l4_irq_detach(0); }\n" })
+    %w[l4_ipc_wait_ext l4_ipc_reply_and_wait l4_ipc_receive l4_ipc_send_and_wait l4_ipc_unheard_of l4_irq_wait l4_irq_receive l4_ipc].each do |form|
+      refute_empty evaluate(rules, { 'liberx/backend/fiasco/park.c' => "void f(void) { #{form}(0); }\n" }), form
+    end
+    refute_empty evaluate(rules, { 'otp/erts/emulator/nifs/erxos/a.c' => "void f(void) { l4_ipc_wait(0, 0, 0); }\n" })
+  end
+
   def test_only_the_abi_trap_is_allowed_in_the_erx_backend
     site = 'liberx/backend/erx/arch/aarch64/generated/calls.c'
     trap = "#{Rules::TRAP_OPCODE} ##{Rules::TRAP_IMMEDIATE}"

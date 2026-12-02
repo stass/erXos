@@ -176,8 +176,11 @@ decoder sees the message, into the receive window the receiver's buffer register
 (`Thread::transfer_msg_items`, `thread-ipc.cpp`). The service's own kernel calls arm that window
 and Fiasco keeps it armed: a factory create names its new object's slot, and a `sigma0` call arms
 a window of its own. So the service's one receive function closes the window, with a zero buffer
-descriptor and first buffer register, before every receive (`service_receive` in `service.c`), and
-the kernel refuses any request that carries a map item.
+descriptor and first buffer register, before every receive (`erx_fiasco_service_receive` in
+`service_receive.c`, which also holds the IRQ dispatcher's wait), and the kernel refuses any request that
+carries a map item. The chokepoint `fiasco-service-receive` allows only the `l4_ipc_*` and `l4_irq_*` names
+that cannot wait for a sender (calls, sends, replies, sleeps, trigger, unmask, detach), so any other name
+fails the build outside `service_receive.c` and the programs that run in a domain's own task.
 
 **A step that takes kernel memory finishes or leaves nothing.** Fiasco charges what a placement or a
 map needs to the receiving task's quota, which is its domain's factory: a placement may need a new

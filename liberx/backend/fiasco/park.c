@@ -27,6 +27,7 @@
 #include "liberx/backend/fiasco/lock.h"
 #include "liberx/backend/fiasco/park.h"
 #include "liberx/backend/fiasco/service.h"
+#include "liberx/backend/fiasco/service_receive.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/umtx.h"
 
@@ -187,7 +188,7 @@ dispatcher_main(uint64_t unused)
 
 	(void)unused;
 	for (;;) {
-		tag = l4_ipc_wait(utcb, &record, L4_IPC_NEVER);
+		tag = erx_fiasco_irq_receive(utcb, &record);
 		if (l4_ipc_error(tag, utcb) != 0)
 			continue;
 		/* Before the trigger, so the delivery precedes the wake it causes in the ring. */
