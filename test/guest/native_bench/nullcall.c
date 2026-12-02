@@ -126,7 +126,7 @@ page_make(void)
 {
 	uint64_t addr;
 
-	if (erx_mem_create(0, NULLCALL_PAGE_BYTES, 0, &page_object) != ERX_OK ||
+	if (erx_mem_create(ERX_CAP_SELF, NULLCALL_PAGE_BYTES, 0, &page_object) != ERX_OK ||
 	    erx_vm_reserve(ERX_CAP_SELF, 0, NULLCALL_PAGE_BYTES, 0, &addr) != ERX_OK ||
 	    erx_vm_map(ERX_CAP_SELF, addr, NULLCALL_PAGE_BYTES, page_object, 0, ERX_PROT_RW) != ERX_OK)
 		bench_fail("erx: bench: no page for the task FAILED\n");

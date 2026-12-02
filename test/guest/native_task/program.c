@@ -85,7 +85,7 @@ aliases_map(void)
 {
 	uint64_t mem, reserved;
 
-	if (erx_mem_create(0, PAGE, ERX_MEM_JIT, &mem) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, ERX_MEM_JIT, &mem) != ERX_OK)
 		return (20);
 	if (erx_vm_reserve(ERX_CAP_SELF, ALIAS_RW, PAGE, ERX_VM_FIXED, &reserved) != ERX_OK ||
 	    erx_vm_reserve(ERX_CAP_SELF, ALIAS_RX, PAGE, ERX_VM_FIXED, &reserved) != ERX_OK)
@@ -126,7 +126,7 @@ thread_spawn_on(uint64_t stack, void (*entry)(uint64_t), uint64_t argument, uint
 	start.regs.pc = (uint64_t)(uintptr_t)entry;
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	if (erx_thread_create(0, 0, 0, ERX_THREAD_CLASS_WORKER, thread) != ERX_OK)
+	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_WORKER, thread) != ERX_OK)
 		return (31);
 	if (clear != NULL && erx_fiasco_thread_set_clear_word(*thread, (uint64_t)(uintptr_t)clear) != ERX_OK)
 		return (33);
@@ -577,9 +577,9 @@ static int64_t
 mode_irq_refused(void)
 {
 	const uint64_t caller = erx_fiasco_thread_self()->index;
-	const erx_fiasco_irq_create_request_t soft = { .caller = caller, .kind = ERX_IRQ_SOFT };
-	const erx_fiasco_irq_create_request_t line = { .caller = caller, .kind = ERX_IRQ_LINE };
-	const erx_fiasco_irq_create_request_t msi = { .caller = caller, .kind = ERX_IRQ_MSI };
+	const erx_fiasco_irq_create_request_t soft = { .caller = caller, .budget.raw = ERX_CAP_SELF, .kind = ERX_IRQ_SOFT };
+	const erx_fiasco_irq_create_request_t line = { .caller = caller, .budget.raw = ERX_CAP_SELF, .kind = ERX_IRQ_LINE };
+	const erx_fiasco_irq_create_request_t msi = { .caller = caller, .budget.raw = ERX_CAP_SELF, .kind = ERX_IRQ_MSI };
 	const erx_fiasco_irq_bind_request_t bind = { .caller = caller, .irq.raw = ERX_CAP_NULL, .target.raw = ERX_CAP_SELF };
 	const erx_fiasco_irq_request_t none = { .caller = caller, .irq.raw = ERX_CAP_NULL };
 	erx_fiasco_reply_t reply;
@@ -626,7 +626,7 @@ mode_cap_sent(void)
 	uint64_t bell;
 	l4_msgtag_t tag;
 
-	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &bell, NULL) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &bell, NULL) != ERX_OK)
 		return (130);
 	mr->mr[0] = l4_map_obj_control(0, L4_MAP_ITEM_MAP);
 	mr->mr[1] = l4_obj_fpage(semaphore, 0, L4_CAP_FPAGE_RO).raw;
@@ -654,11 +654,11 @@ static int64_t
 mode_device_refused(void)
 {
 	uint64_t mem;
-	const bool physical_served = erx_mem_create_physical(0, 0, FW_CFG_PHYS, PAGE,
+	const bool physical_served = erx_mem_create_physical(ERX_CAP_SELF, 0, FW_CFG_PHYS, PAGE,
 	    ERX_MEM_ATTR_DEVICE, &mem) != ERX_ENOTSUP;
-	const bool contiguous_served = erx_mem_create_contiguous(0, 0, PAGE, 0, &mem) !=
+	const bool contiguous_served = erx_mem_create_contiguous(ERX_CAP_SELF, 0, PAGE, 0, &mem) !=
 	    ERX_ENOTSUP;
-	const bool ram_served = erx_mem_create_physical(0, 0, RAM_PHYS, PAGE,
+	const bool ram_served = erx_mem_create_physical(ERX_CAP_SELF, 0, RAM_PHYS, PAGE,
 	    ERX_MEM_ATTR_DEVICE, &mem) != ERX_ENOTSUP;
 
 	if (!physical_served && !contiguous_served && !ram_served)
@@ -736,7 +736,7 @@ mode_write_refused(void)
 {
 	static const char text[] = WRITE_REFUSED_TEXT;
 	const erx_fiasco_space_create_request_t create = { .caller = erx_fiasco_thread_self()->index,
-	    .parent.raw = ERX_CAP_SELF, .cap_limit = 16 };
+	    .budget.raw = ERX_CAP_SELF, .parent.raw = ERX_CAP_SELF, .cap_limit = 16 };
 	const erx_fiasco_domain_space_create_request_t domain = { .space = create, .band = ERX_BAND_DRIVER,
 	    .space_band = ERX_BAND_DRIVER, .cpuset = 1, .slice_us = ERX_SLICE_MIN_US };
 	const erx_fiasco_task_write_request_t request = { .caller = erx_fiasco_thread_self()->index,
@@ -808,7 +808,7 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 	case MODE_NO_JIT: {
 		uint64_t mem;
 
-		return (erx_mem_create(0, PAGE, ERX_MEM_JIT, &mem) == ERX_ERIGHTS ? 0 : 70);
+		return (erx_mem_create(ERX_CAP_SELF, PAGE, ERX_MEM_JIT, &mem) == ERX_ERIGHTS ? 0 : 70);
 	}
 	case MODE_SPIN_STOP:
 		return (mode_spin_stop());

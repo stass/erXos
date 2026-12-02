@@ -904,9 +904,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   show it.
 * [Low] liberx Fiasco backend, `liberx/backend/fiasco/budget.c` (`erx_fiasco_budget_named`): a
   create whose budget is `ERX_CAP_NULL` charges the caller's own budget, as `ERX_CAP_SELF` does, because
-  about two hundred test-guest call sites (the function_api and native_* guests) still pass 0.
-  `erx_budget_create`'s parent is read the same way. Move them to `ERX_CAP_SELF` and refuse `ERX_CAP_NULL`
-  with `ERX_ETYPE`, on the hosted backend too.
+  the system domain's boot information still holds `ERX_CAP_NULL` as its budget (the item below). Only the
+  `null_names_own` cases of function_api and native_threads pass NULL on purpose; they flip to refusals
+  with the refusal. `erx_budget_create`'s parent is read the same way. Refuse `ERX_CAP_NULL` with
+  `ERX_ETYPE`, on the hosted backend too.
 * [Medium] liberx and the kernel interface, `liberx/backend/api.h` (budget arguments): on the Fiasco backend a
   caller names its own budget by `ERX_CAP_SELF`, a reserved value that no handle table holds, and every
   production creator passes it or boot information's budget (the runtimes, the NIFs, the domain library).

@@ -50,7 +50,7 @@ erx_fiasco_root_main(void)
 		function_api_say("\n");
 		erx_fiasco_end(ERX_FIASCO_END_ASKED_OFF, NULL);
 	}
-	if (erx_group_create(0, 0, &group) != ERX_OK) {
+	if (erx_group_create(ERX_CAP_SELF, 0, &group) != ERX_OK) {
 		function_api_say("erx: function-api: init FAILED: no group\n");
 		erx_fiasco_end(ERX_FIASCO_END_ASKED_OFF, NULL);
 	}

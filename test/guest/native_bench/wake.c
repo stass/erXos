@@ -355,9 +355,9 @@ print_periodic(void)
 static void
 bind_doorbell(void)
 {
-	if (erx_group_create(0, 0, &root_group) != ERX_OK)
+	if (erx_group_create(ERX_CAP_SELF, 0, &root_group) != ERX_OK)
 		bench_fail("erx: bench: no group FAILED\n");
-	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK ||
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK ||
 	    erx_irq_bind(doorbell, root_group, LABEL_DOORBELL) != ERX_OK)
 		bench_fail("erx: bench: no doorbell FAILED\n");
 }

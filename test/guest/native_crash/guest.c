@@ -119,7 +119,7 @@ erx_fiasco_root_main(void)
 		for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 			atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
 		say_address(page);
-		if (erx_thread_create(0, 0, 0, 0, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
+		if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, 0, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 			say("erx: crash: thread FAILED\n");
 		(void)erx_umtx_wait((uint64_t)(uintptr_t)&never, 0, ERX_FIASCO_UMTX_FOREVER);
 	}

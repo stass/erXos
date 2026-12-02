@@ -168,7 +168,7 @@ static int
 create_on(uint64_t stack_top, void (*entry)(uint64_t), uint64_t arg, uint64_t tls, uint64_t thread_class,
     uint64_t *thread)
 {
-	return (create_in(0, 0, stack_top, entry, arg, tls, thread_class, thread));
+	return (create_in(ERX_CAP_SELF, ERX_CAP_SELF, stack_top, entry, arg, tls, thread_class, thread));
 }
 
 /* As above on a stack of its own, for a thread that never gives it back. */
@@ -299,9 +299,13 @@ case_double_start_refused(void)
 	return (erx_thread_start(thread) == ERX_EINVAL);
 }
 
-/* The own space is named ERX_CAP_SELF as well as by a null handle; the budget is ignored on the own path. */
+/*
+ * The own space is named by a null handle as well as by ERX_CAP_SELF; the budget is ignored on the own path.
+ * The root accepts NULL as the own space and budget, a gap design-fiasco.md (Handles: NULL names no object)
+ * closes and docs/todo-fiasco.md holds.
+ */
 static bool
-case_self_names_own(void)
+case_null_names_own(void)
 {
 	uint64_t thread;
 
@@ -309,7 +313,7 @@ case_self_names_own(void)
 		return (false);
 	stacks_used++;
 	atomic_store(&done, 0);
-	if (create_in(ERX_CAP_SELF, ERX_CAP_SELF, (uint64_t)(uintptr_t)(stacks[stacks_used - 1] + STACK_BYTES), idle_helper,
+	if (create_in(ERX_CAP_NULL, ERX_CAP_NULL, (uint64_t)(uintptr_t)(stacks[stacks_used - 1] + STACK_BYTES), idle_helper,
 	    0, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK)
 		return (false);
 	return (erx_thread_start(thread) == ERX_OK && wait_for(&done, 1));
@@ -1109,7 +1113,7 @@ case_indices_run_out(void)
 
 	for (size_t word = 0; word < sizeof(erx_fiasco_start_t) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], 0, memory_order_relaxed);
-	while ((status = erx_thread_create(0, 0, 0, 0, &thread)) == ERX_OK && made < ERX_FIASCO_TASK_THREADS)
+	while ((status = erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, 0, &thread)) == ERX_OK && made < ERX_FIASCO_TASK_THREADS)
 		made++;
 	return (status == ERX_ENOMEM && made + MANY_THREADS + 15 <= ERX_FIASCO_TASK_THREADS);
 }
@@ -1131,7 +1135,7 @@ erx_fiasco_root_main(void)
 	report("tls_and_arg", case_tls_and_arg());
 	report("first_thread_null_call", case_first_thread_null_call());
 	report("double_start_refused", case_double_start_refused());
-	report("self_names_own", case_self_names_own());
+	report("null_names_own", case_null_names_own());
 	report("bad_handle_refused", case_bad_handle_refused());
 	report("wire_refusals", case_wire_refusals());
 	report("umtx_word_differs", case_umtx_word_differs());

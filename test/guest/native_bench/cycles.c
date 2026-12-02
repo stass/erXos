@@ -55,8 +55,8 @@ bench_cycles_probe(const erx_pack_view_t *pack)
 
 	if (erx_fiasco_launcher_find(pack, PROGRAM, &entry) != ERX_OK)
 		bench_fail("erx: bench: no program for the cycle probe FAILED\n");
-	if (erx_gate_create(0, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK ||
-	    erx_space_create(0, ERX_CAP_SELF, gate, PROBE_LABEL, 0, TASK_CAP_LIMIT, &space) != ERX_OK ||
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK ||
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, PROBE_LABEL, 0, TASK_CAP_LIMIT, &space) != ERX_OK ||
 	    erx_image_map(space, 0, entry, &pc) != ERX_OK || erx_fiasco_launch_start(space, pc, MODE_CYCLES) != ERX_OK)
 		bench_fail("erx: bench: the cycle probe did not start FAILED\n");
 	if (!bench_record_wait(erx_fiasco_clock_ns() + PATIENCE_NS, &answer, &label) || label != PROBE_LABEL)

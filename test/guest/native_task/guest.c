@@ -166,14 +166,14 @@ static void
 case_write_refused(void)
 {
 	uint64_t gate = ERX_CAP_NULL, space = 0, pc;
-	int result = erx_gate_create(0, &gate);
+	int result = erx_gate_create(ERX_CAP_SELF, &gate);
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	const uint32_t pairs = erx_fiasco_test_pool_free();
 	int64_t status = INT64_MIN;
 	bool counted;
 
 	if (result == ERX_OK)
-		result = erx_space_create(0, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
+		result = erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
 	if (result == ERX_OK && erx_image_map(space, 0, program_entry, &pc) != ERX_OK) {
 		(void)erx_space_stop(space, ERX_EINVAL);
 		(void)erx_fiasco_task_join(space, &status);
@@ -216,7 +216,7 @@ static void
 case_first_thread_handle(void)
 {
 	uint64_t gate = ERX_CAP_NULL, space = 0, pc = 0, thread = ERX_CAP_NULL, copy = ERX_CAP_NULL;
-	int result = erx_gate_create(0, &gate);
+	int result = erx_gate_create(ERX_CAP_SELF, &gate);
 	const uint32_t used = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT);
 	enum { STEPS = 11 };
 	static const int expected[STEPS] = { ERX_OK, ERX_ESTALE, ERX_OK, ERX_ESTALE, ERX_ESTALE, ERX_ENOTSUP, ERX_ESTALE,
@@ -226,12 +226,12 @@ case_first_thread_handle(void)
 	bool matched = true;
 
 	if (result == ERX_OK)
-		result = erx_space_create(0, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
+		result = erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space);
 	if (result == ERX_OK)
 		result = erx_image_map(space, 0, program_entry, &pc);
 	if (result == ERX_OK) {
 		erx_fiasco_launch_set_registers(pc, MODE_YIELD);
-		result = erx_thread_create(0, space, 0, ERX_THREAD_CLASS_WORKER, &thread);
+		result = erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread);
 	}
 	/* Each step's answer, said in order, against what it must be. */
 	if (result == ERX_OK) {
@@ -275,7 +275,7 @@ case_irq_refused(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t bell = 0, space = 0;
-	const bool made = erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &bell, NULL) == ERX_OK;
+	const bool made = erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &bell, NULL) == ERX_OK;
 	const int64_t status = made ? task_run(0, MODE_IRQ_REFUSED, &space) : INT64_MIN;
 	const bool kept = made && erx_object_destroy(bell) == ERX_OK;
 

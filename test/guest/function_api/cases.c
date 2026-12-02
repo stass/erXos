@@ -416,8 +416,8 @@ cpus_learn(uint64_t thread)
 		cpu_count = cpu + 1;
 }
 
-/* The space and budget create_on names: NULL, the own, unless a case says otherwise. */
-static uint64_t create_handle = ERX_CAP_NULL;
+/* The space and budget create_on names: ERX_CAP_SELF, the own, unless a case says otherwise. */
+static uint64_t create_handle = ERX_CAP_SELF;
 
 /* The thread is created, on its way to its share of the CPUs, and not started. */
 static int
@@ -538,17 +538,20 @@ idle_helper(uint64_t arg)
 	park_forever();
 }
 
-/* ERX_CAP_SELF names the own space as NULL does, and the thread runs. */
+/*
+ * NULL names the own space as ERX_CAP_SELF does, and the thread runs: both backends accept NULL as the own
+ * space and budget, a gap design-fiasco.md (Handles: NULL names no object) closes and docs/todo-fiasco.md holds.
+ */
 static bool
-case_self_names_own(void)
+case_null_names_own(void)
 {
 	uint64_t thread;
 	int status;
 
 	atomic_store(&function_api_done, 0);
-	create_handle = ERX_CAP_SELF;
-	status = create_class(idle_helper, 0, 0, ERX_THREAD_CLASS_WORKER, &thread);
 	create_handle = ERX_CAP_NULL;
+	status = create_class(idle_helper, 0, 0, ERX_THREAD_CLASS_WORKER, &thread);
+	create_handle = ERX_CAP_SELF;
 	return (status == ERX_OK && erx_thread_start(thread) == ERX_OK && function_api_wait_for(&function_api_done, 1));
 }
 
@@ -577,8 +580,8 @@ case_bad_handle_refused(void)
 	return (erx_thread_start(UINT64_C(1) << 40) == ERX_ESTALE &&
 	    erx_thread_set_clear_word(UINT64_C(1) << 40, 0) == ERX_EINVAL &&
 	    erx_thread_set_affinity(UINT64_C(1) << 40, 1) == ERX_ESTALE &&
-	    erx_thread_create(0, 0, 0, 2, &thread) == ERX_EINVAL &&
-	    erx_thread_create(0, UINT64_C(1) << 40, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_ESTALE);
+	    erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, 2, &thread) == ERX_EINVAL &&
+	    erx_thread_create(ERX_CAP_SELF, UINT64_C(1) << 40, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_ESTALE);
 }
 
 /* The calls this table refuses, whatever they are handed. */
@@ -1166,7 +1169,7 @@ case_indices_run_out(void)
 
 	for (size_t word = 0; word < sizeof(erx_thread_start_t) / sizeof(uint64_t); word++)
 		erx_utcb_mr_store(utcb, word, 0);
-	while ((status = erx_thread_create(0, 0, 0, ERX_THREAD_CLASS_WORKER, &thread)) == ERX_OK && made < 4096)
+	while ((status = erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_WORKER, &thread)) == ERX_OK && made < 4096)
 		made++;
 	return (status == ERX_ENOMEM && made > 0);
 }
@@ -1271,14 +1274,14 @@ case_mem_device_refusals(void)
 	const uint64_t page = ERX_PAGE_SIZE;
 	uint64_t mem, addr;
 
-	return (erx_mem_create_physical(0, 0, page, 0, ERX_MEM_ATTR_DEVICE, &mem) == ERX_EINVAL &&
-	    erx_mem_create_physical(0, 0, page + 1, page, ERX_MEM_ATTR_DEVICE, &mem) == ERX_EINVAL &&
-	    erx_mem_create_physical(0, 0, page, page + 1, ERX_MEM_ATTR_DEVICE, &mem) == ERX_EINVAL &&
-	    erx_mem_create_physical(0, 0, UINT64_MAX - page + 1, page, ERX_MEM_ATTR_DEVICE, &mem) == ERX_EINVAL &&
-	    erx_mem_create_physical(0, 0, page, page, ERX_MEM_ATTR_DEVICE + 1, &mem) == ERX_EINVAL &&
-	    erx_mem_create_contiguous(0, 0, 0, 0, &mem) == ERX_EINVAL &&
-	    erx_mem_create_contiguous(0, 0, page + 1, 0, &mem) == ERX_EINVAL &&
-	    erx_mem_create_contiguous(0, 0, ERX_MEM_CONTIGUOUS_MAX + page, 0, &mem) == ERX_EINVAL &&
+	return (erx_mem_create_physical(ERX_CAP_SELF, 0, page, 0, ERX_MEM_ATTR_DEVICE, &mem) == ERX_EINVAL &&
+	    erx_mem_create_physical(ERX_CAP_SELF, 0, page + 1, page, ERX_MEM_ATTR_DEVICE, &mem) == ERX_EINVAL &&
+	    erx_mem_create_physical(ERX_CAP_SELF, 0, page, page + 1, ERX_MEM_ATTR_DEVICE, &mem) == ERX_EINVAL &&
+	    erx_mem_create_physical(ERX_CAP_SELF, 0, UINT64_MAX - page + 1, page, ERX_MEM_ATTR_DEVICE, &mem) == ERX_EINVAL &&
+	    erx_mem_create_physical(ERX_CAP_SELF, 0, page, page, ERX_MEM_ATTR_DEVICE + 1, &mem) == ERX_EINVAL &&
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, 0, 0, &mem) == ERX_EINVAL &&
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, page + 1, 0, &mem) == ERX_EINVAL &&
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, ERX_MEM_CONTIGUOUS_MAX + page, 0, &mem) == ERX_EINVAL &&
 	    erx_mem_dma_addr(UINT64_C(1) << 40, 0, &addr) == ERX_ESTALE);
 }
 
@@ -1299,7 +1302,7 @@ static const function_api_case_t shared_cases[] = {
 	{ "tls_and_arg", case_tls_and_arg },
 	{ "utcb_is_each_threads", case_utcb_is_each_threads },
 	{ "double_start_refused", case_double_start_refused },
-	{ "self_names_own", case_self_names_own },
+	{ "null_names_own", case_null_names_own },
 	{ "bad_handle_refused", case_bad_handle_refused },
 	{ "unsupported_refused", case_unsupported_refused },
 	{ "group_info_and_configure", case_group_info_and_configure },

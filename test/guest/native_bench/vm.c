@@ -74,7 +74,7 @@ timed_start(uint32_t cpu)
 {
 	uint64_t task, pc, object, addr;
 
-	if (erx_mem_create(0, VM_PAGE_BYTES, 0, &object) != ERX_OK ||
+	if (erx_mem_create(ERX_CAP_SELF, VM_PAGE_BYTES, 0, &object) != ERX_OK ||
 	    erx_vm_reserve(ERX_CAP_SELF, 0, VM_PAGE_BYTES, 0, &addr) != ERX_OK ||
 	    erx_vm_map(ERX_CAP_SELF, addr, VM_PAGE_BYTES, object, 0, ERX_PROT_RW) != ERX_OK)
 		bench_fail("erx: bench: no page for the task FAILED\n");
@@ -147,8 +147,8 @@ protect_faults(void)
 	int64_t status = INT64_MIN;
 	bool faulted, written, ended;
 
-	if (erx_gate_create(0, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK ||
-	    erx_space_create(0, ERX_CAP_SELF, gate, FAULT_LABEL, 0, TASK_CAP_LIMIT, &space) != ERX_OK ||
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK ||
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, FAULT_LABEL, 0, TASK_CAP_LIMIT, &space) != ERX_OK ||
 	    erx_image_map(space, 0, program_entry, &pc) != ERX_OK ||
 	    erx_vm_reserve(space, VM_FAULT_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) != ERX_OK ||
 	    erx_fiasco_launch_start(space, pc, VM_FAULT_ADDR) != ERX_OK)

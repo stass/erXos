@@ -63,7 +63,7 @@ case_physical_reads_registers(void)
 {
 	uint64_t mem;
 
-	if (erx_mem_create_physical(0, 0, FW_CFG_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &mem) != ERX_OK ||
+	if (erx_mem_create_physical(ERX_CAP_SELF, 0, FW_CFG_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &mem) != ERX_OK ||
 	    !map_object(mem, ERX_PAGE_SIZE, ERX_PROT_RW, &fw_cfg_registers))
 		return (false);
 	return (__builtin_bswap64(*(volatile uint64_t *)(uintptr_t)(fw_cfg_registers + FW_CFG_DMA_REGISTER)) ==
@@ -76,8 +76,8 @@ case_physical_refusals(void)
 {
 	uint64_t mem, addr, unused;
 
-	if (erx_mem_create_physical(0, 0, RAM_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &mem) != ERX_ERANGE ||
-	    erx_mem_create_physical(0, 0, FW_CFG_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &mem) != ERX_OK ||
+	if (erx_mem_create_physical(ERX_CAP_SELF, 0, RAM_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &mem) != ERX_ERANGE ||
+	    erx_mem_create_physical(ERX_CAP_SELF, 0, FW_CFG_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &mem) != ERX_OK ||
 	    erx_vm_reserve(ERX_CAP_SELF, 0, ERX_PAGE_SIZE, 0, &addr) != ERX_OK)
 		return (false);
 	return (erx_vm_map(ERX_CAP_SELF, addr, ERX_PAGE_SIZE, mem, 0, ERX_PROT_RX) == ERX_ERIGHTS &&
@@ -102,14 +102,14 @@ contiguous_in_range(uint64_t pool, uint64_t next)
 	const erx_mem_dma_range_t above = { .cpu = pool + ERX_PAGE_SIZE, .bus = 0, .last = UINT64_MAX };
 	uint64_t mem, addr, unused;
 
-	if (erx_mem_create_contiguous_in(0, ERX_PAGE_SIZE, &offset, &mem) != ERX_OK ||
+	if (erx_mem_create_contiguous_in(ERX_CAP_SELF, ERX_PAGE_SIZE, &offset, &mem) != ERX_OK ||
 	    erx_mem_dma_addr(mem, 0, &addr) != ERX_OK || addr != next + bus ||
 	    erx_mem_dma_addr(mem, 8, &addr) != ERX_OK || addr != next + bus + 8)
 		return (false);
-	return (erx_mem_create_contiguous_in(0, ERX_PAGE_SIZE, &backwards, &unused) == ERX_EINVAL &&
-	    erx_mem_create_contiguous_in(0, ERX_PAGE_SIZE, &past_top, &unused) == ERX_EINVAL &&
-	    erx_mem_create_contiguous_in(0, ERX_PAGE_SIZE, &below, &unused) == ERX_ERANGE &&
-	    erx_mem_create_contiguous_in(0, ERX_PAGE_SIZE, &above, &unused) == ERX_ERANGE);
+	return (erx_mem_create_contiguous_in(ERX_CAP_SELF, ERX_PAGE_SIZE, &backwards, &unused) == ERX_EINVAL &&
+	    erx_mem_create_contiguous_in(ERX_CAP_SELF, ERX_PAGE_SIZE, &past_top, &unused) == ERX_EINVAL &&
+	    erx_mem_create_contiguous_in(ERX_CAP_SELF, ERX_PAGE_SIZE, &below, &unused) == ERX_ERANGE &&
+	    erx_mem_create_contiguous_in(ERX_CAP_SELF, ERX_PAGE_SIZE, &above, &unused) == ERX_ERANGE);
 }
 
 /*
@@ -123,9 +123,9 @@ case_contiguous_runs(void)
 	const uint64_t screen = 9 * (UINT64_C(1) << 20);
 	uint64_t one, three, large, again, addr_one, addr_three, addr_large, unused;
 
-	if (erx_mem_create_contiguous(0, 0, ERX_PAGE_SIZE, 0, &one) != ERX_OK ||
-	    erx_mem_create_contiguous(0, 0, pages_3, 0, &three) != ERX_OK ||
-	    erx_mem_create_contiguous(0, 0, screen, 0, &large) != ERX_OK)
+	if (erx_mem_create_contiguous(ERX_CAP_SELF, 0, ERX_PAGE_SIZE, 0, &one) != ERX_OK ||
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, pages_3, 0, &three) != ERX_OK ||
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, screen, 0, &large) != ERX_OK)
 		return (false);
 	if (erx_mem_dma_addr(one, 0, &addr_one) != ERX_OK || erx_mem_dma_addr(three, 0, &addr_three) != ERX_OK ||
 	    erx_mem_dma_addr(large, 0, &addr_large) != ERX_OK ||
@@ -136,14 +136,14 @@ case_contiguous_runs(void)
 	if (addr_three < addr_one + ERX_PAGE_SIZE || addr_large < addr_three + pages_3)
 		return (false);
 	/* The pool is ERX_MEM_CONTIGUOUS_MAX and holds these runs, so nothing so large has room. */
-	if (erx_mem_create_contiguous(0, 0, ERX_MEM_CONTIGUOUS_MAX, 0, &again) != ERX_ENOMEM)
+	if (erx_mem_create_contiguous(ERX_CAP_SELF, 0, ERX_MEM_CONTIGUOUS_MAX, 0, &again) != ERX_ENOMEM)
 		return (false);
 	if (erx_mem_dma_addr(one, ERX_PAGE_SIZE, &unused) != ERX_ERANGE ||
 	    erx_mem_dma_addr(three, 2 * (uint64_t)ERX_PAGE_SIZE, &unused) != ERX_OK || unused != addr_three + 2 * ERX_PAGE_SIZE)
 		return (false);
 	/* A limit at the pool's lowest address leaves no room, and one a page past the large run does. */
-	if (!(erx_mem_create_contiguous(0, 0, ERX_PAGE_SIZE, addr_one, &again) == ERX_ERANGE &&
-	    erx_mem_create_contiguous(0, 0, ERX_PAGE_SIZE, addr_large + screen + ERX_PAGE_SIZE, &again) == ERX_OK))
+	if (!(erx_mem_create_contiguous(ERX_CAP_SELF, 0, ERX_PAGE_SIZE, addr_one, &again) == ERX_ERANGE &&
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, ERX_PAGE_SIZE, addr_large + screen + ERX_PAGE_SIZE, &again) == ERX_OK))
 		return (false);
 	return (contiguous_in_range(addr_one, addr_large + screen + ERX_PAGE_SIZE));
 }
@@ -156,7 +156,7 @@ case_contiguous_device_writes(void)
 	volatile fw_cfg_dma_access_t *request;
 	volatile uint32_t *buffer;
 
-	if (erx_mem_create_contiguous(0, 0, 2 * (uint64_t)ERX_PAGE_SIZE, 0, &mem) != ERX_OK ||
+	if (erx_mem_create_contiguous(ERX_CAP_SELF, 0, 2 * (uint64_t)ERX_PAGE_SIZE, 0, &mem) != ERX_OK ||
 	    !map_object(mem, 2 * (uint64_t)ERX_PAGE_SIZE, ERX_PROT_RW, &addr) ||
 	    erx_mem_dma_addr(mem, 0, &request_device) != ERX_OK ||
 	    erx_mem_dma_addr(mem, ERX_PAGE_SIZE, &buffer_device) != ERX_OK)

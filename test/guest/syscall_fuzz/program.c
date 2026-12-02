@@ -272,7 +272,7 @@ thread_spawn(uint64_t thread)
 	start.regs.pc = (uint64_t)(uintptr_t)lane;
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&self->mr[word], words[word], memory_order_relaxed);
-	if (erx_thread_create(0, 0, 0, ERX_THREAD_CLASS_WORKER, &handle) != ERX_OK)
+	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_WORKER, &handle) != ERX_OK)
 		return (false);
 	(void)erx_thread_set_affinity(handle, UINT64_C(1) << (thread % 64));
 	return (erx_thread_start(handle) == ERX_OK);
@@ -314,7 +314,7 @@ fuzz(volatile sysfuzz_page_t *run_page)
 	threads = page->threads;
 	if (threads < 1 || threads > SYSFUZZ_THREADS_MAX)
 		return (FUZZ_THREADS);
-	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK)
 		return (FUZZ_NO_DOORBELL);
 	range_irq[0] = (erx_sysfuzz_range_t){ ERX_FIASCO_IRQ_SLOT_BASE + ERX_BACKEND_HANDLE_NUMBER(doorbell) - 1, 1 };
 	atomic_store_explicit(&record_of[0], erx_fiasco_thread_self()->index + 1, memory_order_release);
@@ -339,7 +339,7 @@ neighbour_calls(void)
 	uint64_t doorbell;
 
 	do {
-		if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK)
+		if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK)
 			return (SYSFUZZ_NEIGHBOUR_CREATE);
 		if (erx_irq_trigger(doorbell) != ERX_OK)
 			return (SYSFUZZ_NEIGHBOUR_TRIGGER);

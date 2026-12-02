@@ -168,7 +168,7 @@ task_make_gated(uint64_t *space, uint64_t gate, uint64_t label)
 {
 	uint64_t pc;
 
-	if (erx_space_create(0, ERX_CAP_SELF, gate, label, 0, TASK_CAP_LIMIT, space) != ERX_OK)
+	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, label, 0, TASK_CAP_LIMIT, space) != ERX_OK)
 		return (false);
 	if (erx_image_map(*space, 0, program_entry, &pc) == ERX_OK)
 		return (true);
@@ -257,7 +257,7 @@ case_between_tasks(void)
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	int64_t writer_status;
 	uint64_t writer = 0, reader = 0, mem, object_cost, reader_from, reader_cost, after_writer;
-	bool passed = erx_mem_create(0, SHARED_PAGES * PAGE, 0, &mem) == ERX_OK;
+	bool passed = erx_mem_create(ERX_CAP_SELF, SHARED_PAGES * PAGE, 0, &mem) == ERX_OK;
 
 	/* An object holds its range table's record pages as well as its data pages. */
 	object_cost = before - erx_fiasco_vm_free_pages();
@@ -295,7 +295,7 @@ case_bounds(void)
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	const uint64_t past = (UINT64_MAX / PAGE) * PAGE;
 	uint64_t space, mem, committed;
-	bool passed = task_make(&space, SHARED_ADDR, 4) && erx_mem_create(0, 2 * PAGE, 0, &mem) == ERX_OK &&
+	bool passed = task_make(&space, SHARED_ADDR, 4) && erx_mem_create(ERX_CAP_SELF, 2 * PAGE, 0, &mem) == ERX_OK &&
 	    erx_vm_map(space, SHARED_ADDR, 2 * PAGE, mem, 0, ERX_PROT_RW) == ERX_OK &&
 	    erx_vm_commit(space, SHARED_ADDR + 3 * PAGE, PAGE) == ERX_OK;
 
@@ -329,10 +329,10 @@ case_revoke(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t spaces[2], mem, signal, signal_addr, gate;
-	bool passed = erx_mem_create(0, PAGE, 0, &mem) == ERX_OK && object_fill(mem, 1, ROOT_PATTERN) &&
-	    erx_mem_create(0, PAGE, 0, &signal) == ERX_OK && erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &signal_addr) == ERX_OK &&
+	bool passed = erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) == ERX_OK && object_fill(mem, 1, ROOT_PATTERN) &&
+	    erx_mem_create(ERX_CAP_SELF, PAGE, 0, &signal) == ERX_OK && erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &signal_addr) == ERX_OK &&
 	    erx_vm_map(ERX_CAP_SELF, signal_addr, PAGE, signal, 0, ERX_PROT_RW) == ERX_OK &&
-	    erx_gate_create(0, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK;
+	    erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK;
 	uint64_t deadline, seen = 0;
 
 	for (uint64_t slot = 0; slot < 2 && passed; slot++)
@@ -390,9 +390,9 @@ static void
 case_gate_refusals(void)
 {
 	uint64_t gate, mem, space = 0, thread = 0, refused, label;
-	bool passed = erx_gate_create(0, &gate) == ERX_OK && erx_mem_create(0, PAGE, 0, &mem) == ERX_OK &&
+	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) == ERX_OK &&
 	    task_make_gated(&space, gate, 1) &&
-	    erx_thread_create(0, space, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK;
+	    erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK;
 
 	passed = passed && erx_ipc_call(gate, 0, 0, 0) == ERX_ENOTSUP && erx_ipc_send(gate, 0, 0) == ERX_ENOTSUP &&
 	    erx_ipc_reply(0) == ERX_ENOTSUP && erx_ipc_reply_wait(0, 0) == ERX_ENOTSUP &&
@@ -400,7 +400,7 @@ case_gate_refusals(void)
 	    erx_gate_bind(gate + 1000, ERX_CAP_SELF_THREAD, 0) == ERX_ESTALE &&
 	    erx_gate_bind(gate, thread, 0) == ERX_ENOTSUP &&
 	    erx_gate_bind(gate, erx_fiasco_thread_handle(ERX_FIASCO_TASK_THREADS - 1), 0) == ERX_EINVAL &&
-	    erx_space_create(0, ERX_CAP_SELF, mem, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ETYPE &&
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, mem, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ETYPE &&
 	    erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
 	    erx_ipc_wait(erx_fiasco_clock_ns() + SHORT_NS, &tag, &label) == ERX_ETIMEDOUT &&
 	    erx_gate_bind(gate, ERX_CAP_NULL, 0) == ERX_OK;
@@ -427,7 +427,7 @@ case_gate_queue(void)
 	uint64_t gate, other, first, second, third, label;
 	erx_fault_t record;
 	int64_t status;
-	bool passed = erx_gate_create(0, &gate) == ERX_OK && task_make_gated(&first, gate, QUEUE_LABEL) &&
+	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && task_make_gated(&first, gate, QUEUE_LABEL) &&
 	    task_make_gated(&second, gate, QUEUE_LABEL + 1);
 
 	passed = passed && erx_space_stop(second, 6) == ERX_OK && erx_space_stop(first, 5) == ERX_OK &&
@@ -437,7 +437,7 @@ case_gate_queue(void)
 	    erx_fiasco_task_join(first, &status) == ERX_OK && status == 5 &&
 	    erx_fiasco_task_join(second, &status) == ERX_OK && status == 6;
 	/* Destroyed with a record queued: the record goes, and so does the next of a space that named it. */
-	passed = passed && erx_gate_create(0, &other) == ERX_OK && task_make_gated(&first, other, QUEUE_LABEL) &&
+	passed = passed && erx_gate_create(ERX_CAP_SELF, &other) == ERX_OK && task_make_gated(&first, other, QUEUE_LABEL) &&
 	    task_make_gated(&third, other, QUEUE_LABEL + 2) && erx_gate_bind(other, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
 	    erx_space_stop(first, 7) == ERX_OK && erx_object_destroy(other) == ERX_OK &&
 	    erx_space_stop(third, 8) == ERX_OK &&
@@ -464,12 +464,12 @@ case_created(void)
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t space = 0, other = 0, slice = 0, thread = 0;
 	int64_t status = INT64_MIN, other_status = INT64_MIN;
-	bool passed = erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK &&
+	bool passed = erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK &&
 	    erx_fiasco_launch_make(program_entry, 0, &other, &program_pc) == ERX_OK;
 
 	if (passed) {
 		erx_fiasco_launch_set_registers(program_pc, FIRST_TAG << SLOT_SHIFT | MODE_FIRST);
-		passed = erx_thread_create(0, other, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
+		passed = erx_thread_create(ERX_CAP_SELF, other, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
 		    erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) == ERX_OK;
 	}
 	if (passed) {
@@ -501,11 +501,11 @@ static void
 case_space_refusals(void)
 {
 	uint64_t mem, refused;
-	bool passed = erx_mem_create(0, PAGE, 0, &mem) == ERX_OK;
+	bool passed = erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) == ERX_OK;
 
-	passed = passed && erx_space_create(0, mem, ERX_CAP_NULL, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ETYPE &&
-	    erx_space_create(0, ERX_CAP_SELF, mem, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ETYPE &&
-	    erx_space_create(0, ERX_CAP_SELF, ERX_CAP_NULL, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ESTALE;
+	passed = passed && erx_space_create(ERX_CAP_SELF, mem, ERX_CAP_NULL, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ETYPE &&
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, mem, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ETYPE &&
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, ERX_CAP_NULL, 0, 0, TASK_CAP_LIMIT, &refused) == ERX_ESTALE;
 	passed = handle_close(mem) == ERX_OK && passed;
 	say_case("space_refusals", passed);
 }
@@ -520,7 +520,7 @@ case_released(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t gate, space, label;
-	bool passed = erx_gate_create(0, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
+	bool passed = erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
 	    task_make_gated(&space, gate, RELEASE_LABEL) && handle_close(space) == ERX_OK &&
 	    erx_ipc_wait(erx_fiasco_clock_ns() + SHORT_NS, &tag, &label) == ERX_ETIMEDOUT;
 
@@ -578,7 +578,7 @@ group_start(uint64_t space, uint64_t group, uint64_t argument)
 	uint64_t thread;
 
 	erx_fiasco_launch_set_registers(program_pc, argument);
-	return (erx_thread_create(0, space, group, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
+	return (erx_thread_create(ERX_CAP_SELF, space, group, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
 	    erx_thread_start(thread) == ERX_OK);
 }
 
@@ -598,15 +598,15 @@ case_groups(void)
 	const erx_share_t empty = { .cpuset = 0 };
 	uint64_t own, second, domain, space, thread;
 	int64_t status = INT64_MIN;
-	bool passed = erx_group_create(0, 0, &own) == ERX_OK && erx_group_create(0, 0, &second) == ERX_OK &&
-	    erx_group_create(0, 0, &domain) == ERX_OK;
+	bool passed = erx_group_create(ERX_CAP_SELF, 0, &own) == ERX_OK && erx_group_create(ERX_CAP_SELF, 0, &second) == ERX_OK &&
+	    erx_group_create(ERX_CAP_SELF, 0, &domain) == ERX_OK;
 
 	/* A group the root holds that is not its own takes a grant the service checks and keeps none of. */
 	erx_group_grant_store(erx_utcb_self(), &grant);
 	passed = passed && erx_group_configure(second) == ERX_OK;
 	erx_group_grant_store(erx_utcb_self(), &empty);
 	passed = passed && erx_group_configure(second) == ERX_EINVAL &&
-	    erx_thread_create(0, 0, second, ERX_THREAD_CLASS_WORKER, &thread) == ERX_ENOTSUP &&
+	    erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, second, ERX_THREAD_CLASS_WORKER, &thread) == ERX_ENOTSUP &&
 	    erx_object_destroy(own) == ERX_ENOTSUP && erx_object_destroy(second) == ERX_OK;
 	if (passed && erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) == ERX_OK) {
 		if (!group_start(space, domain, MODE_GROUP))
@@ -638,8 +638,8 @@ case_first_thread(void)
 		return;
 	}
 	erx_fiasco_launch_set_registers(program_pc, FIRST_TAG << SLOT_SHIFT | MODE_FIRST);
-	if (erx_thread_create(0, space, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
-	    erx_thread_create(0, space, 0, ERX_THREAD_CLASS_WORKER, &refused) != ERX_ENOTSUP ||
+	if (erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
+	    erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &refused) != ERX_ENOTSUP ||
 	    erx_thread_start(thread) != ERX_OK) {
 		task_drop(space);
 		say_case("first_thread", false);
@@ -705,7 +705,7 @@ case_budget_destroy(void)
 	    object_fill(shared, 1, ROOT_PATTERN) && erx_mem_create(link, PAGE, 0, &side) == ERX_OK &&
 	    erx_budget_create(link, ERX_BUDGET_WALL, 1, 1, &deep) == ERX_OK &&
 	    erx_mem_create(deep, PAGE, 0, &deep_side) == ERX_OK &&
-	    erx_mem_create(0, PAGE, 0, &signal) == ERX_OK && erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &signal_addr) == ERX_OK &&
+	    erx_mem_create(ERX_CAP_SELF, PAGE, 0, &signal) == ERX_OK && erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &signal_addr) == ERX_OK &&
 	    erx_vm_map(ERX_CAP_SELF, signal_addr, PAGE, signal, 0, ERX_PROT_RW) == ERX_OK &&
 	    erx_vm_reserve(space, SHARED_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) == ERX_OK &&
 	    erx_vm_reserve(space, SIGNAL_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) == ERX_OK &&
@@ -808,10 +808,10 @@ case_passing(void)
 	const uint32_t write = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP;
 	uint64_t mem = ERX_CAP_NULL, moved = ERX_CAP_NULL, gate = ERX_CAP_NULL, held, task = 0, small = 0;
 	int64_t status = INT64_MIN;
-	bool passed = erx_mem_create(0, SHARED_PAGES * PAGE, 0, &mem) == ERX_OK &&
+	bool passed = erx_mem_create(ERX_CAP_SELF, SHARED_PAGES * PAGE, 0, &mem) == ERX_OK &&
 	    object_fill(mem, SHARED_PAGES, ROOT_PATTERN) && erx_cap_dup(mem, &moved) == ERX_OK &&
-	    erx_gate_create(0, &gate) == ERX_OK && task_make(&task, SHARED_ADDR, SHARED_PAGES) &&
-	    erx_space_create(0, ERX_CAP_SELF, gate, 0, 0, 4, &small) == ERX_OK;
+	    erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && task_make(&task, SHARED_ADDR, SHARED_PAGES) &&
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, 4, &small) == ERX_OK;
 
 	item_put(0, mem, ERX_HR_READ | ERX_HR_MAP, false);
 	item_put(1, moved, write | ERX_HR_DESTROY, true);
@@ -876,8 +876,8 @@ case_doorbells(void)
 	const uint64_t epoch = atomic_load_explicit(&erx_fiasco_group_status()->epoch, memory_order_acquire);
 	uint64_t domain = ERX_CAP_NULL, bell = ERX_CAP_NULL, back = ERX_CAP_NULL, task = 0, argument;
 	int64_t status = INT64_MIN;
-	bool passed = erx_group_create(0, 0, &domain) == ERX_OK && erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &bell, NULL) == ERX_OK &&
-	    erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &back, NULL) == ERX_OK && erx_irq_bind(bell, domain, BELL_LABEL) == ERX_OK &&
+	bool passed = erx_group_create(ERX_CAP_SELF, 0, &domain) == ERX_OK && erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &bell, NULL) == ERX_OK &&
+	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &back, NULL) == ERX_OK && erx_irq_bind(bell, domain, BELL_LABEL) == ERX_OK &&
 	    erx_irq_bind(bell, ERX_CAP_SELF, BELL_LABEL) == ERX_ENOTSUP &&
 	    erx_irq_bind(back, ERX_CAP_SELF, BACK_LABEL) == ERX_OK && erx_irq_trigger(bell) == ERX_OK &&
 	    erx_fiasco_launch_make(program_entry, 0, &task, &program_pc) == ERX_OK;
@@ -920,7 +920,7 @@ case_made(void)
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t domain = ERX_CAP_NULL, slice = ERX_CAP_NULL, task = 0;
 	int64_t status = INT64_MIN;
-	bool passed = erx_group_create(0, 0, &domain) == ERX_OK && erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK &&
+	bool passed = erx_group_create(ERX_CAP_SELF, 0, &domain) == ERX_OK && erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK &&
 	    erx_fiasco_launch_make(program_entry, 0, &task, &program_pc) == ERX_OK;
 
 	item_put(0, slice, ERX_HR_READ | ERX_HR_MAP, false);
@@ -957,7 +957,7 @@ case_budget_held(void)
 	uint64_t mem = ERX_CAP_NULL, copy, thread, pc, label, deadline;
 	erx_fault_t record;
 	bool passed = say_step(name, "objects",
-		    erx_gate_create(0, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
+		    erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
 		    erx_budget_create(ERX_CAP_SELF, ERX_BUDGET_WALL, 64, 64, &budget) == ERX_OK &&
 		    erx_group_create(budget, 0, &group) == ERX_OK && erx_mem_create(budget, PAGE, 0, &mem) == ERX_OK &&
 		    erx_space_create(budget, ERX_CAP_SELF, gate, HELD_LABEL, 0, TASK_CAP_LIMIT, &space) == ERX_OK &&
@@ -972,7 +972,7 @@ case_budget_held(void)
 		    handle_close(budget) == ERX_ESTALE && handle_close(group) == ERX_ESTALE);
 	erx_fiasco_launch_set_registers(program_pc, FIRST_TAG << SLOT_SHIFT | MODE_FIRST);
 	passed = passed && say_step(name, "thread_start",
-		    erx_thread_create(0, space, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
+		    erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK &&
 		    erx_thread_start(thread) == ERX_OK);
 
 	/*
@@ -1017,9 +1017,9 @@ case_slices(uint32_t first)
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t space = 0, slice = 0, mem = 0, refused;
 	int64_t status = INT64_MIN;
-	bool passed = erx_image_slice(0, 0, first, 2, &slice) == ERX_OK &&
-	    erx_image_slice(0, 0, first, UINT64_C(1) << 32, &refused) == ERX_ERANGE &&
-	    erx_mem_create(0, PAGE, 0, &mem) == ERX_OK && erx_fiasco_release_entry(mem, 0, false, &entry) == ERX_ETYPE &&
+	bool passed = erx_image_slice(ERX_CAP_SELF, 0, first, 2, &slice) == ERX_OK &&
+	    erx_image_slice(ERX_CAP_SELF, 0, first, UINT64_C(1) << 32, &refused) == ERX_ERANGE &&
+	    erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) == ERX_OK && erx_fiasco_release_entry(mem, 0, false, &entry) == ERX_ETYPE &&
 	    task_make(&space, SLICE_ADDR, SLICE_PAGES) &&
 	    erx_vm_map(space, SLICE_ADDR, SLICE_PAGES * PAGE, slice, 0, ERX_PROT_RW) == ERX_ERIGHTS &&
 	    erx_vm_map(space, SLICE_ADDR, SLICE_PAGES * PAGE, slice, 0, ERX_PROT_R) == ERX_OK;
@@ -1042,7 +1042,7 @@ case_slices(uint32_t first)
 static bool
 copy_object(uint64_t size, uint64_t *mem, uint64_t *addr)
 {
-	return (erx_mem_create(0, size, 0, mem) == ERX_OK && erx_vm_reserve(ERX_CAP_SELF, 0, size, 0, addr) == ERX_OK &&
+	return (erx_mem_create(ERX_CAP_SELF, size, 0, mem) == ERX_OK && erx_vm_reserve(ERX_CAP_SELF, 0, size, 0, addr) == ERX_OK &&
 	    erx_vm_map(ERX_CAP_SELF, *addr, size, *mem, 0, ERX_PROT_RW) == ERX_OK);
 }
 
@@ -1065,7 +1065,7 @@ case_copy(uint32_t first)
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t src = 0, dst = 0, slice = 0, src_addr = 0, dst_addr = 0;
 	bool passed = copy_object(size, &src, &src_addr) && copy_object(size, &dst, &dst_addr) &&
-	    erx_image_slice(0, 0, first, 1, &slice) == ERX_OK;
+	    erx_image_slice(ERX_CAP_SELF, 0, first, 1, &slice) == ERX_OK;
 
 	for (uint64_t page = 0; passed && page < COPY_PAGES; page++)
 		*(volatile uint64_t *)(uintptr_t)(src_addr + page * PAGE + sizeof(uint64_t)) = ROOT_PATTERN + page;
@@ -1113,9 +1113,9 @@ case_code_objects(void)
 	uint64_t space = 0, code = 0, data = 0, stage = 0, stage_addr = 0, refused = 0;
 	bool started = false;
 	bool passed = task_make(&space, CODE_ADDR, 1) && code_stage(&stage, &stage_addr) &&
-	    erx_mem_create_paged(0, PAGE, ERX_MEM_CODE, &code) == ERX_OK && erx_mem_create_paged(0, PAGE, 0, &data) == ERX_OK;
+	    erx_mem_create_paged(ERX_CAP_SELF, PAGE, ERX_MEM_CODE, &code) == ERX_OK && erx_mem_create_paged(ERX_CAP_SELF, PAGE, 0, &data) == ERX_OK;
 
-	passed = passed && erx_mem_create_paged(0, PAGE, ERX_MEM_CODE | ERX_MEM_JIT, &refused) == ERX_EINVAL &&
+	passed = passed && erx_mem_create_paged(ERX_CAP_SELF, PAGE, ERX_MEM_CODE | ERX_MEM_JIT, &refused) == ERX_EINVAL &&
 	    erx_vm_map(space, CODE_ADDR, PAGE, code, 0, ERX_PROT_RX) == ERX_EBUSY &&
 	    erx_mem_supply(code, 0, stage, 0, CODE_BYTES) == ERX_OK && erx_mem_seal(code) == ERX_OK &&
 	    erx_mem_supply(code, 0, stage, 0, CODE_BYTES) == ERX_ERIGHTS &&
@@ -1147,7 +1147,7 @@ case_supply_bounds(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t code = 0, stage = 0, stage_addr = 0, addr = 0;
-	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(0, PAGE, ERX_MEM_CODE, &code) == ERX_OK;
+	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(ERX_CAP_SELF, PAGE, ERX_MEM_CODE, &code) == ERX_OK;
 
 	passed = passed && erx_mem_supply(code, CODE_BYTES, stage, 0, PAGE) == ERX_ERANGE &&
 	    erx_mem_supply(code, PAGE, stage, 0, PAGE) == ERX_ERANGE &&
@@ -1178,17 +1178,17 @@ case_child_objects(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t code = 0, data = 0, child = 0, stage = 0, stage_addr = 0, child_addr = 0, code_addr = 0, refused = 0;
-	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(0, PAGE, ERX_MEM_CODE, &code) == ERX_OK &&
-	    erx_mem_create_paged(0, PAGE, 0, &data) == ERX_OK && erx_mem_supply(code, 0, stage, 0, CODE_BYTES) == ERX_OK;
+	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(ERX_CAP_SELF, PAGE, ERX_MEM_CODE, &code) == ERX_OK &&
+	    erx_mem_create_paged(ERX_CAP_SELF, PAGE, 0, &data) == ERX_OK && erx_mem_supply(code, 0, stage, 0, CODE_BYTES) == ERX_OK;
 
-	passed = passed && erx_mem_child(code, 0, 0, PAGE, &refused) == ERX_ETYPE && erx_mem_seal(code) == ERX_OK &&
-	    erx_mem_child(data, 0, 0, PAGE, &refused) == ERX_ETYPE &&
-	    erx_mem_child(stage, 0, 0, PAGE, &refused) == ERX_ETYPE &&
-	    erx_mem_child(code, 0, PAGE, PAGE, &refused) == ERX_ERANGE &&
-	    erx_mem_child(code, 0, PAGE, UINT64_MAX - PAGE + 1, &refused) == ERX_ERANGE &&
-	    erx_mem_child(code, 0, 0, PAGE / 2, &refused) == ERX_EINVAL &&
-	    erx_mem_child(code, 0, 0, PAGE, &child) == ERX_OK &&
-	    erx_mem_child(child, 0, 0, PAGE, &refused) == ERX_ETYPE &&
+	passed = passed && erx_mem_child(code, ERX_CAP_SELF, 0, PAGE, &refused) == ERX_ETYPE && erx_mem_seal(code) == ERX_OK &&
+	    erx_mem_child(data, ERX_CAP_SELF, 0, PAGE, &refused) == ERX_ETYPE &&
+	    erx_mem_child(stage, ERX_CAP_SELF, 0, PAGE, &refused) == ERX_ETYPE &&
+	    erx_mem_child(code, ERX_CAP_SELF, PAGE, PAGE, &refused) == ERX_ERANGE &&
+	    erx_mem_child(code, ERX_CAP_SELF, PAGE, UINT64_MAX - PAGE + 1, &refused) == ERX_ERANGE &&
+	    erx_mem_child(code, ERX_CAP_SELF, 0, PAGE / 2, &refused) == ERX_EINVAL &&
+	    erx_mem_child(code, ERX_CAP_SELF, 0, PAGE, &child) == ERX_OK &&
+	    erx_mem_child(child, ERX_CAP_SELF, 0, PAGE, &refused) == ERX_ETYPE &&
 	    erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &child_addr) == ERX_OK &&
 	    erx_vm_map(ERX_CAP_SELF, child_addr, PAGE, child, 0, ERX_PROT_RX) == ERX_ERIGHTS &&
 	    erx_vm_map(ERX_CAP_SELF, child_addr, PAGE, child, 0, ERX_PROT_RW) == ERX_OK &&
@@ -1234,11 +1234,11 @@ case_call_rights(void)
 	uint64_t slice = 0, code = 0, open = 0, sealed = 0, run = 0, stage = 0, stage_addr = 0, table = 0, table_addr = 0;
 	uint64_t space = 0;
 	int64_t status = INT64_MIN;
-	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(0, PAGE, ERX_MEM_CODE, &code) == ERX_OK &&
+	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(ERX_CAP_SELF, PAGE, ERX_MEM_CODE, &code) == ERX_OK &&
 	    erx_mem_supply(code, 0, stage, 0, CODE_BYTES) == ERX_OK && erx_mem_seal(code) == ERX_OK &&
-	    erx_mem_create_paged(0, PAGE, 0, &open) == ERX_OK && erx_mem_create_paged(0, PAGE, 0, &sealed) == ERX_OK &&
-	    erx_mem_create_contiguous(0, 0, PAGE, 0, &run) == ERX_OK &&
-	    erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK && copy_object(PAGE, &table, &table_addr) &&
+	    erx_mem_create_paged(ERX_CAP_SELF, PAGE, 0, &open) == ERX_OK && erx_mem_create_paged(ERX_CAP_SELF, PAGE, 0, &sealed) == ERX_OK &&
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, PAGE, 0, &run) == ERX_OK &&
+	    erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK && copy_object(PAGE, &table, &table_addr) &&
 	    task_make(&space, SHARED_ADDR, 1);
 	const uint64_t objects[RIGHTS_HANDLES] = { slice, slice, code, code, code, open, sealed, run, run };
 
@@ -1282,10 +1282,10 @@ case_child_offset(void)
 {
 	const uint64_t before = erx_fiasco_vm_free_pages();
 	uint64_t wide = 0, child = 0, stage = 0, stage_addr = 0, addr = 0;
-	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(0, 2 * PAGE, 0, &wide) == ERX_OK &&
+	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(ERX_CAP_SELF, 2 * PAGE, 0, &wide) == ERX_OK &&
 	    erx_mem_supply(wide, 0, stage, 0, CODE_BYTES) == ERX_OK &&
 	    erx_mem_supply(wide, PAGE + 8, stage, 0, CODE_BYTES) == ERX_OK && erx_mem_seal(wide) == ERX_OK &&
-	    erx_mem_child(wide, 0, PAGE, PAGE, &child) == ERX_OK &&
+	    erx_mem_child(wide, ERX_CAP_SELF, PAGE, PAGE, &child) == ERX_OK &&
 	    erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &addr) == ERX_OK &&
 	    erx_vm_map(ERX_CAP_SELF, addr, PAGE, child, 0, ERX_PROT_R) == ERX_OK;
 
@@ -1319,12 +1319,12 @@ warm_up(void)
 		if (tasks[made - 1] != 0)
 			task_drop(tasks[made - 1]);
 
-	if (erx_mem_create(0, PAGE, 0, &mem) != ERX_OK || erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &addr) != ERX_OK ||
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) != ERX_OK || erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &addr) != ERX_OK ||
 	    erx_vm_map(ERX_CAP_SELF, addr, PAGE, mem, 0, ERX_PROT_RW) != ERX_OK ||
 	    erx_vm_release(ERX_CAP_SELF, addr, PAGE) != ERX_OK || handle_close(mem) != ERX_OK)
 		say("erx: space: warm-up refused\n");
 	/* The gate table, and the list of waiting threads up to the root's first thread. */
-	if (erx_gate_create(0, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK ||
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK ||
 	    erx_ipc_wait(erx_fiasco_clock_ns() + SHORT_NS, &tag, &label) != ERX_ETIMEDOUT || handle_close(gate) != ERX_OK)
 		say("erx: space: warm-up refused\n");
 }
@@ -1370,7 +1370,7 @@ case_time(void)
 {
 	uint64_t signal, signal_addr, space, deadline;
 	int64_t status = INT64_MIN;
-	bool passed = set_wall(TIME_FIRST_NS) && erx_mem_create(0, PAGE, 0, &signal) == ERX_OK &&
+	bool passed = set_wall(TIME_FIRST_NS) && erx_mem_create(ERX_CAP_SELF, PAGE, 0, &signal) == ERX_OK &&
 	    erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &signal_addr) == ERX_OK &&
 	    erx_vm_map(ERX_CAP_SELF, signal_addr, PAGE, signal, 0, ERX_PROT_RW) == ERX_OK && task_make(&space, SIGNAL_ADDR, 1) &&
 	    erx_vm_map(space, SIGNAL_ADDR, PAGE, signal, 0, ERX_PROT_RW) == ERX_OK &&
@@ -1410,7 +1410,7 @@ case_clock(void)
 	uint64_t mult, seq;
 	int64_t status = INT64_MIN, offset = 0;
 	bool cold = true;
-	bool passed = set_exact(CLOCK_HELD_NS) && erx_mem_create(0, PAGE, 0, &other) == ERX_OK &&
+	bool passed = set_exact(CLOCK_HELD_NS) && erx_mem_create(ERX_CAP_SELF, PAGE, 0, &other) == ERX_OK &&
 	    task_make(&task, SHARED_ADDR, SHARED_PAGES);
 
 	item_put(0, erx_fiasco_time_object(), reader, false);
@@ -1449,7 +1449,7 @@ case_rights_shrink(void)
 	uint64_t slice = ERX_CAP_NULL, task = 0, time_held, slice_held;
 	int64_t status = INT64_MIN, offset = 0;
 	bool cold = true;
-	bool passed = set_exact(CLOCK_HELD_NS) && erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK &&
+	bool passed = set_exact(CLOCK_HELD_NS) && erx_image_slice(ERX_CAP_SELF, 0, program_entry, 1, &slice) == ERX_OK &&
 	    task_make(&task, SHARED_ADDR, SHARED_PAGES);
 
 	item_put(0, erx_fiasco_time_object(), read | ERX_HR_DUP, false);
@@ -1495,7 +1495,7 @@ image_task_run(uint32_t entry, uint64_t budget, uint64_t argument)
 	uint64_t gate, space;
 	int64_t status = INT64_MIN;
 
-	if (erx_gate_create(0, &gate) != ERX_OK)
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK)
 		return (INT64_MIN);
 	if (!image_task_start(entry, budget, gate, 0, argument, &space) ||
 	    erx_fiasco_task_join_until(space, erx_fiasco_clock_ns() + WAIT_NS, &status) != ERX_OK)
@@ -1527,7 +1527,7 @@ case_image_shared(uint32_t entry)
 	erx_fault_t record;
 	bool passed = erx_budget_create(ERX_CAP_SELF, ERX_BUDGET_WALL, 64, 64, &budget) == ERX_OK &&
 	    image_task_run(entry, budget, MODE_DATA) == 0 && erx_object_destroy(budget) == ERX_OK &&
-	    erx_gate_create(0, &quiet) == ERX_OK;
+	    erx_gate_create(ERX_CAP_SELF, &quiet) == ERX_OK;
 
 	steady = erx_fiasco_vm_free_pages();
 	before = steady;
@@ -1546,7 +1546,7 @@ case_image_shared(uint32_t entry)
 
 	code_before = passed ? image_task_run(entry, ERX_CAP_SELF, MODE_CODE_READ) : INT64_MIN;
 	passed = passed && code_before != INT64_MIN && code_before != 0 &&
-	    erx_gate_create(0, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
+	    erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) == ERX_OK &&
 	    image_task_start(entry, ERX_CAP_SELF, gate, IMAGE_LABEL, MODE_CODE_WRITE, &writer) &&
 	    record_wait(erx_fiasco_clock_ns() + WAIT_NS, &record, &label) && label == IMAGE_LABEL &&
 	    record.kind == ERX_FAULT_MEMORY && record.space != ERX_FIASCO_TASK_ROOT &&

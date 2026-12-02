@@ -498,7 +498,7 @@ case_destroyed_handle(void)
 	uint64_t again;
 	uint32_t taken;
 
-	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &made, NULL) != ERX_OK || erx_cap_dup(made, &copy) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &made, NULL) != ERX_OK || erx_cap_dup(made, &copy) != ERX_OK)
 		fail("erx: irq: the doorbell and its copy were not made FAILED\n");
 	if (erx_object_destroy(made) != ERX_OK)
 		fail("erx: irq: the doorbell was not destroyed FAILED\n");
@@ -507,7 +507,7 @@ case_destroyed_handle(void)
 	if (erx_irq_trigger(copy) != ERX_ESTALE || erx_irq_bind(copy, ERX_CAP_SELF, LABEL_OTHER) != ERX_ESTALE ||
 	    erx_cap_close((erx_cap_t){ .raw = copy }) != ERX_ESTALE || erx_cap_close((erx_cap_t){ .raw = made }) != ERX_ESTALE)
 		fail("erx: irq: a destroyed doorbell's holder reached it FAILED\n");
-	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &other, NULL) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &other, NULL) != ERX_OK)
 		fail("erx: irq: no doorbell after the destroy FAILED\n");
 	/* The new doorbell's entry, or one of its copies', takes the copy's number again. */
 	again = other;
@@ -543,10 +543,10 @@ check_object_space(void)
 
 	if (erx_space_cap_limit_max() != ERX_FIASCO_CAP_LIMIT_MAX)
 		fail("erx: irq: the largest cap_limit answered is not the object space's FAILED\n");
-	if (erx_space_create(0, ERX_CAP_SELF, 0, 0, 0, erx_space_cap_limit_max() + 1, &space) != ERX_EINVAL)
+	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, 0, 0, erx_space_cap_limit_max() + 1, &space) != ERX_EINVAL)
 		fail("erx: irq: a window past the object space was admitted FAILED\n");
-	if (erx_gate_create(0, &gate) != ERX_OK ||
-	    erx_space_create(0, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space) != ERX_OK)
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK ||
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, erx_space_cap_limit_max(), &space) != ERX_OK)
 		fail("erx: irq: the largest window that fits was refused FAILED\n");
 	(void)erx_space_stop(space, 0);
 	(void)erx_fiasco_task_join(space, &ignored);
@@ -610,11 +610,11 @@ holder_objects_make(uint64_t objects[HOLDER_HANDLES])
 
 	if (erx_object_destroy(irq_uart) != ERX_OK)
 		fail("erx: irq: the root's line object was not destroyed FAILED\n");
-	if (erx_irq_create(0, 0, ERX_IRQ_LINE, UART_LINE, &objects[HOLDER_LINE], NULL) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_LINE, UART_LINE, &objects[HOLDER_LINE], NULL) != ERX_OK)
 		fail("erx: irq: the line's object was not made again FAILED\n");
-	if (erx_mem_create_physical(0, 0, UART_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &objects[HOLDER_WINDOW]) != ERX_OK)
+	if (erx_mem_create_physical(ERX_CAP_SELF, 0, UART_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &objects[HOLDER_WINDOW]) != ERX_OK)
 		fail("erx: irq: the holder's window was not made FAILED\n");
-	if (erx_mem_create_contiguous(0, 0, HOLDER_RUN_BYTES, 0, &objects[HOLDER_RUN]) != ERX_OK)
+	if (erx_mem_create_contiguous(ERX_CAP_SELF, 0, HOLDER_RUN_BYTES, 0, &objects[HOLDER_RUN]) != ERX_OK)
 		fail("erx: irq: the holder's run was not made FAILED\n");
 	if (erx_vm_reserve(ERX_CAP_SELF, 0, HOLDER_RUN_BYTES, 0, &addr) != ERX_OK ||
 	    erx_vm_map(ERX_CAP_SELF, addr, HOLDER_RUN_BYTES, objects[HOLDER_RUN], 0, ERX_PROT_RW) != ERX_OK)
@@ -624,7 +624,7 @@ holder_objects_make(uint64_t objects[HOLDER_HANDLES])
 	*(volatile uint64_t *)(uintptr_t)addr = dma;
 	objects[HOLDER_ROOT_GROUP] = root_group;
 	objects[HOLDER_ROOT_SOFT] = irq_soft;
-	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &objects[HOLDER_INSPECT], NULL) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &objects[HOLDER_INSPECT], NULL) != ERX_OK)
 		fail("erx: irq: the holder's inspection-only object was not made FAILED\n");
 }
 
@@ -666,7 +666,7 @@ holder_run(const uint64_t objects[HOLDER_HANDLES])
 	uint64_t group, task, pc, thread, argument;
 	int64_t status = INT64_MIN;
 
-	if (erx_group_create(0, 0, &group) != ERX_OK)
+	if (erx_group_create(ERX_CAP_SELF, 0, &group) != ERX_OK)
 		fail("erx: irq: no group for the holder FAILED\n");
 	if (erx_fiasco_launch_make(holder_entry, 0, &task, &pc) != ERX_OK)
 		fail("erx: irq: no holder task FAILED\n");
@@ -674,7 +674,7 @@ holder_run(const uint64_t objects[HOLDER_HANDLES])
 	/* Before the registers, which erx_thread_create takes from the same UTCB words. */
 	moved_check(task);
 	erx_fiasco_launch_set_registers(pc, argument);
-	if (erx_thread_create(0, task, group, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
+	if (erx_thread_create(ERX_CAP_SELF, task, group, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		fail("erx: irq: the holder's first thread did not start FAILED\n");
 	if (erx_fiasco_task_join(task, &status) != ERX_OK)
 		fail("erx: irq: the holder was not joined FAILED\n");
@@ -745,7 +745,7 @@ start_executor(void)
 	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	if (erx_thread_create(0, 0, 0, ERX_THREAD_CLASS_EXECUTOR, &thread) != ERX_OK ||
+	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, ERX_THREAD_CLASS_EXECUTOR, &thread) != ERX_OK ||
 	    erx_thread_set_affinity(thread, UINT64_C(1) << (cpus - 1)) != ERX_OK ||
 	    erx_thread_start(thread) != ERX_OK)
 		fail("erx: irq: no executor FAILED\n");
@@ -802,11 +802,11 @@ bind_objects(void)
 	uint32_t device, again;
 	uint64_t group, unused, gone;
 
-	if (erx_group_create(0, 0, &group) != ERX_OK)
+	if (erx_group_create(ERX_CAP_SELF, 0, &group) != ERX_OK)
 		fail("erx: irq: no group FAILED\n");
 	root_group = group;
 	/* A second group has no home, so nothing holds it but its handle, whose entry its destroy frees. */
-	if (erx_group_create(0, 0, &gone) != ERX_OK || erx_irq_bind(0, gone, 1) != ERX_ESTALE ||
+	if (erx_group_create(ERX_CAP_SELF, 0, &gone) != ERX_OK || erx_irq_bind(0, gone, 1) != ERX_ESTALE ||
 	    erx_object_destroy(gone) != ERX_OK)
 		fail("erx: irq: a second group was not a homeless record FAILED\n");
 	if (pl011 == NULL)
@@ -824,10 +824,10 @@ bind_objects(void)
 	say("erx: irq: the UART's receive line is free\n");
 	if (erx_device_open(&spec, NULL, NULL, &again, NULL) != ERX_OK || again != device)
 		fail("erx: irq: a second open was not the same device FAILED\n");
-	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &irq_soft, NULL) != ERX_OK ||
-	    erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &irq_other, NULL) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq_soft, NULL) != ERX_OK ||
+	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq_other, NULL) != ERX_OK)
 		fail("erx: irq: no software object FAILED\n");
-	if (erx_irq_create(0, 0, ERX_IRQ_LINE, UART_LINE, &unused, NULL) != ERX_EBUSY)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_LINE, UART_LINE, &unused, NULL) != ERX_EBUSY)
 		fail("erx: irq: a second object on the line was not refused FAILED\n");
 	if (erx_irq_bind(irq_uart, group, LABEL_UART) != ERX_OK || erx_irq_bind(irq_soft, group, LABEL_SOFT) != ERX_OK ||
 	    erx_irq_bind(irq_other, group, LABEL_OTHER) != ERX_OK)
@@ -850,7 +850,7 @@ window_mapped(uint64_t phys, uint64_t *object)
 {
 	uint64_t addr;
 
-	if (erx_mem_create_physical(0, 0, phys, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, object) != ERX_OK ||
+	if (erx_mem_create_physical(ERX_CAP_SELF, 0, phys, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, object) != ERX_OK ||
 	    erx_vm_reserve(ERX_CAP_SELF, 0, ERX_PAGE_SIZE, 0, &addr) != ERX_OK ||
 	    erx_vm_map(ERX_CAP_SELF, addr, ERX_PAGE_SIZE, *object, 0, ERX_PROT_RW) != ERX_OK)
 		fail("erx: irq: a window over a device was not made and mapped FAILED\n");
@@ -888,7 +888,7 @@ check_device_window(void)
 	int status;
 
 	for (uint32_t round = 0; round < WINDOW_ROUNDS; round++) {
-		status = erx_mem_create_physical(0, 0, UART_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &first);
+		status = erx_mem_create_physical(ERX_CAP_SELF, 0, UART_PHYS, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &first);
 		if (status != ERX_OK) {
 			report("erx: irq: a create again of the UART's window: round and status", round, (uint64_t)(int64_t)status);
 			fail("erx: irq: a window made again spent the device window FAILED\n");
@@ -930,7 +930,7 @@ check_msi(void)
 	if (!erx_fiasco_irq_msi_frame(&frame))
 		fail("erx: irq: the MSI frame was refused FAILED\n");
 	for (uint32_t index = 0; index < MSI_COUNT; index++) {
-		status = erx_irq_create(0, 0, ERX_IRQ_MSI, 0, &objects[index], &message);
+		status = erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_MSI, 0, &objects[index], &message);
 		if (status != ERX_OK) {
 			report("erx: irq: an MSI create's status and line", (uint64_t)(int64_t)status, MSI_FIRST + index);
 			fail("erx: irq: the frame refused a free line FAILED\n");
@@ -938,12 +938,12 @@ check_msi(void)
 		if (message.address != MSI_FRAME_BASE + MSI_DOORBELL || message.data != MSI_FIRST + index)
 			fail("erx: irq: an MSI's message is not the frame's doorbell and its lowest free line FAILED\n");
 	}
-	if (erx_irq_create(0, 0, ERX_IRQ_MSI, 0, &extra, NULL) != ERX_ELIMIT)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_MSI, 0, &extra, NULL) != ERX_ELIMIT)
 		fail("erx: irq: an MSI past the frame's last line was not refused FAILED\n");
-	if (erx_object_destroy(objects[0]) != ERX_OK || erx_irq_create(0, 0, ERX_IRQ_MSI, 0, &objects[0], &message) != ERX_OK ||
+	if (erx_object_destroy(objects[0]) != ERX_OK || erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_MSI, 0, &objects[0], &message) != ERX_OK ||
 	    message.data != MSI_FIRST)
 		fail("erx: irq: a destroyed MSI's line was not taken again FAILED\n");
-	if (erx_irq_create(0, 0, ERX_IRQ_MSI, 1, &extra, NULL) != ERX_EINVAL)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_MSI, 1, &extra, NULL) != ERX_EINVAL)
 		fail("erx: irq: an MSI that names a line was not refused FAILED\n");
 	for (uint32_t index = 0; index < MSI_COUNT; index++)
 		if (erx_object_destroy(objects[index]) != ERX_OK)

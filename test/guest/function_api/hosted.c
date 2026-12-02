@@ -43,10 +43,10 @@ case_mem_device_refused(void)
 	const uint64_t mib = UINT64_C(1) << 20;
 	uint64_t mem, addr;
 
-	return (erx_mem_create_physical(0, 0, ERX_PAGE_SIZE, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &mem) == ERX_ENOTSUP &&
-	    erx_mem_create_contiguous(0, 0, ERX_PAGE_SIZE, 0, &mem) == ERX_ENOTSUP &&
-	    erx_mem_create_contiguous(0, 0, 9 * mib, 0, &mem) == ERX_ENOTSUP &&
-	    erx_mem_create_contiguous(0, 0, 17 * mib, 0, &mem) == ERX_EINVAL && erx_mem_dma_addr(0, 0, &addr) == ERX_ESTALE);
+	return (erx_mem_create_physical(ERX_CAP_SELF, 0, ERX_PAGE_SIZE, ERX_PAGE_SIZE, ERX_MEM_ATTR_DEVICE, &mem) == ERX_ENOTSUP &&
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, ERX_PAGE_SIZE, 0, &mem) == ERX_ENOTSUP &&
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, 9 * mib, 0, &mem) == ERX_ENOTSUP &&
+	    erx_mem_create_contiguous(ERX_CAP_SELF, 0, 17 * mib, 0, &mem) == ERX_EINVAL && erx_mem_dma_addr(0, 0, &addr) == ERX_ESTALE);
 }
 
 static const function_api_case_t hosted_device_cases[] = {

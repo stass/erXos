@@ -230,7 +230,7 @@ read_arguments(const erx_boot_handoff_view_t *handoff)
 static bool
 root_memory(uint64_t size, uint64_t *mem, uint64_t *addr)
 {
-	return (erx_mem_create(0, size, 0, mem) == ERX_OK && erx_vm_reserve(ERX_CAP_SELF, 0, size, 0, addr) == ERX_OK &&
+	return (erx_mem_create(ERX_CAP_SELF, size, 0, mem) == ERX_OK && erx_vm_reserve(ERX_CAP_SELF, 0, size, 0, addr) == ERX_OK &&
 	    erx_vm_map(ERX_CAP_SELF, *addr, size, *mem, 0, ERX_PROT_RW) == ERX_OK);
 }
 
@@ -343,7 +343,7 @@ fuzz_task_run(uint64_t gate, uint64_t label, const uint64_t first[SYSFUZZ_THREAD
 		page->lane[thread].first = first[thread];
 		page->lane[thread].pending.surface = ERX_SYSFUZZ_SURFACES;
 	}
-	if (erx_space_create(0, ERX_CAP_SELF, gate, label, 0, erx_space_cap_limit_max(), &space) != ERX_OK)
+	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, label, 0, erx_space_cap_limit_max(), &space) != ERX_OK)
 		return (ENDED_REFUSED);
 	if (erx_vm_reserve(space, 0, SYSFUZZ_PAGE_BYTES, 0, &addr) != ERX_OK ||
 	    erx_vm_map(space, addr, SYSFUZZ_PAGE_BYTES, page_mem, 0, ERX_PROT_RW) != ERX_OK ||
@@ -548,7 +548,7 @@ erx_fiasco_root_main(void)
 		stop_run("no program");
 	if (!pages_make())
 		stop_run("the run's page or the canary refused");
-	if (erx_gate_create(0, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK)
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK)
 		stop_run("the fault gate refused");
 	say("erx: sysfuzz: seed ");
 	say_hex(run_seed);

@@ -59,11 +59,11 @@ function_api_case_generations(void)
 {
 	uint64_t first, aged, next;
 
-	if (erx_mem_create(0, PAGE, 0, &first) != ERX_OK || erx_object_destroy(first) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &first) != ERX_OK || erx_object_destroy(first) != ERX_OK)
 		return (false);
 	erx_fiasco_test_object_age();
-	if (erx_mem_create(0, PAGE, 0, &aged) != ERX_OK || erx_object_destroy(aged) != ERX_OK ||
-	    erx_mem_create(0, 2 * PAGE, 0, &next) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &aged) != ERX_OK || erx_object_destroy(aged) != ERX_OK ||
+	    erx_mem_create(ERX_CAP_SELF, 2 * PAGE, 0, &next) != ERX_OK)
 		return (false);
 	return (map_two_pages(first) == ERX_ESTALE && map_two_pages(aged) == ERX_ESTALE &&
 	    handle_close(first) == ERX_ESTALE && handle_close(aged) == ERX_ESTALE && erx_object_destroy(next) == ERX_OK &&
@@ -87,11 +87,11 @@ wrappers_stale(uint64_t gone)
 	uint64_t gate, space = ERX_CAP_NULL, start;
 	bool stale;
 
-	if (erx_gate_create(0, &gate) != ERX_OK)
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK)
 		return (false);
 	/* erx_space_create(budget, parent, fault, label, flags, cap_limit): a stale parent, fault gate, budget. */
-	stale = erx_space_create(0, gone, gate, 0, 0, 4, &space) == ERX_ESTALE &&
-	    erx_space_create(0, ERX_CAP_SELF, gone, 0, 0, 4, &space) == ERX_ESTALE &&
+	stale = erx_space_create(ERX_CAP_SELF, gone, gate, 0, 0, 4, &space) == ERX_ESTALE &&
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gone, 0, 0, 4, &space) == ERX_ESTALE &&
 	    erx_space_create(gone, ERX_CAP_SELF, gate, 0, 0, 4, &space) == ERX_ESTALE && space == ERX_CAP_NULL &&
 	    erx_image_map(gone, ERX_CAP_NULL, 0, &start) == ERX_ESTALE && erx_cap_pass(ERX_CAP_SELF, gone, 1) == ERX_ESTALE;
 	/* A wrapper that took the stale handle made a space: end it, so a failure leaves nothing behind. */
@@ -114,9 +114,9 @@ stale_after_reuse(void)
 	uint64_t closed, successor, copy = ERX_CAP_NULL;
 	bool reused = false;
 
-	if (erx_mem_create(0, 2 * PAGE, 0, &successor) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, 2 * PAGE, 0, &successor) != ERX_OK)
 		return (false);
-	if (erx_mem_create(0, PAGE, 0, &closed) != ERX_OK || handle_close(closed) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &closed) != ERX_OK || handle_close(closed) != ERX_OK)
 		return (false);
 	for (uint32_t tries = 0; !reused && tries < ERX_CAPS_MAX; tries++) {
 		if (erx_cap_dup(successor, &copy) != ERX_OK)
@@ -140,12 +140,12 @@ function_api_case_stale_handle(void)
 {
 	uint64_t gone, successor, copy;
 
-	if (erx_mem_create(0, PAGE, 0, &gone) != ERX_OK || erx_object_destroy(gone) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &gone) != ERX_OK || erx_object_destroy(gone) != ERX_OK)
 		return (false);
 	if (map_two_pages(gone) != ERX_ESTALE || erx_cap_dup(gone, &copy) != ERX_ESTALE ||
 	    erx_object_destroy(gone) != ERX_ESTALE || !wrappers_stale(gone))
 		return (false);
-	if (erx_mem_create(0, 2 * PAGE, 0, &successor) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, 2 * PAGE, 0, &successor) != ERX_OK)
 		return (false);
 	return (map_two_pages(gone) == ERX_ESTALE && erx_object_destroy(gone) == ERX_ESTALE &&
 	    handle_close(gone) == ERX_ESTALE && erx_object_destroy(successor) == ERX_OK &&
@@ -164,7 +164,7 @@ function_api_case_dup_and_close(void)
 	const uint64_t before = erx_vm_free_pages();
 	uint64_t mem, copy, probe, mapped, addr, held, cost;
 
-	if (erx_mem_create(0, 2 * PAGE, 0, &mem) != ERX_OK || erx_cap_dup(mem, &copy) != ERX_OK || copy == mem ||
+	if (erx_mem_create(ERX_CAP_SELF, 2 * PAGE, 0, &mem) != ERX_OK || erx_cap_dup(mem, &copy) != ERX_OK || copy == mem ||
 	    erx_vm_free_pages() >= before)
 		return (false);
 	if (handle_close(mem) != ERX_OK || erx_cap_dup(copy, &probe) != ERX_OK || handle_close(probe) != ERX_OK ||
@@ -175,7 +175,7 @@ function_api_case_dup_and_close(void)
 		return (false);
 	/* An object holds its range table's record pages as well as its data page: cost counts both. */
 	cost = erx_vm_free_pages();
-	if (erx_mem_create(0, PAGE, 0, &mapped) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mapped) != ERX_OK)
 		return (false);
 	cost -= erx_vm_free_pages();
 	if (erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &addr) != ERX_OK ||
@@ -187,7 +187,7 @@ function_api_case_dup_and_close(void)
 	    erx_vm_release(ERX_CAP_SELF, addr, PAGE) != ERX_OK || erx_vm_free_pages() != held + cost)
 		return (false);
 	/* The destroy revokes the mapping, so nothing reads the page after it; the release then finds no mapping. */
-	if (erx_mem_create(0, PAGE, 0, &mapped) != ERX_OK || erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &addr) != ERX_OK ||
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mapped) != ERX_OK || erx_vm_reserve(ERX_CAP_SELF, 0, PAGE, 0, &addr) != ERX_OK ||
 	    erx_vm_map(ERX_CAP_SELF, addr, PAGE, mapped, 0, ERX_PROT_RW) != ERX_OK)
 		return (false);
 	held = erx_vm_free_pages();

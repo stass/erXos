@@ -252,7 +252,7 @@ bench_thread_start(uint32_t index, uint32_t cpu, uint32_t thread_class, void (*e
 	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		atomic_store_explicit(&utcb->mr[word], words[word], memory_order_relaxed);
-	if (erx_thread_create(0, 0, 0, thread_class, &thread) != ERX_OK ||
+	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, 0, thread_class, &thread) != ERX_OK ||
 	    erx_thread_set_affinity(thread, UINT64_C(1) << cpu) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		bench_fail("erx: bench: no thread FAILED\n");
 }

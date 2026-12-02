@@ -294,7 +294,7 @@ library_up(void)
 	lib.cap_limit = 64;
 	lib.fail_step = UINT32_MAX;
 	lib.held.principals = principals_held;
-	if (erx_group_create(0, 0, &system_page.group.raw) != ERX_OK)
+	if (erx_group_create(ERX_CAP_SELF, 0, &system_page.group.raw) != ERX_OK)
 		return ("erx: domain: no system group\n");
 	if (erx_dom_boot_up(&lib, &system_page, ERX_FIASCO_TASK_ROOT, cpus) != NULL)
 		return ("erx: domain: the library's budget, group or gate was refused\n");
@@ -2049,7 +2049,7 @@ crash_read(uint32_t id)
 	uint64_t mem, addr = 0;
 	bool passed;
 
-	if (erx_mem_create(ERX_CAP_NULL, ERX_CRASH_SIZE, 0, &mem) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, ERX_CRASH_SIZE, 0, &mem) != ERX_OK)
 		return (false);
 	passed = erx_dom_lib_crash_copy(&lib, id, mem) == ERX_OK &&
 	    erx_vm_reserve(ERX_CAP_SELF, 0, ERX_CRASH_SIZE, 0, &addr) == ERX_OK &&
@@ -2236,7 +2236,7 @@ code_drop_refused(uint32_t id, erx_dom_code_t *row)
 	erx_status_t status;
 	bool kept;
 
-	if (erx_mem_create(ERX_CAP_NULL, ERX_PAGE_SIZE, 0, &gone) != ERX_OK)
+	if (erx_mem_create(ERX_CAP_SELF, ERX_PAGE_SIZE, 0, &gone) != ERX_OK)
 		return (false);
 	status = erx_cap_dup(gone, &stale);
 	(void)erx_object_destroy(gone);

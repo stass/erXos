@@ -129,16 +129,16 @@ mode_creator(uint64_t argument)
 	erx_fault_t record;
 	bool child_ended = false, grandchild_ended = false;
 
-	if (erx_gate_create(0, &gate) != ERX_OK || erx_mem_create(0, PAGE, 0, &mem) != ERX_OK)
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) != ERX_OK)
 		return (40);
-	if (erx_space_create(0, ERX_CAP_SELF, gate, CREATOR_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
+	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, CREATOR_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
 		return (41);
-	if (erx_space_create(0, child, gate, CREATOR_LABEL + 1, 0, CREATED_CAP_LIMIT, &grandchild) != ERX_OK)
+	if (erx_space_create(ERX_CAP_SELF, child, gate, CREATOR_LABEL + 1, 0, CREATED_CAP_LIMIT, &grandchild) != ERX_OK)
 		return (42);
 	if (erx_vm_reserve(child, SHARED_ADDR, PAGE, ERX_VM_FIXED | ERX_VM_NOREPLACE, NULL) != ERX_OK ||
 	    erx_vm_map(child, SHARED_ADDR, PAGE, mem, 0, ERX_PROT_RW) != ERX_OK)
 		return (43);
-	if (erx_space_create(0, mem, gate, 3, 0, CREATED_CAP_LIMIT, &refused) != ERX_ETYPE)
+	if (erx_space_create(ERX_CAP_SELF, mem, gate, 3, 0, CREATED_CAP_LIMIT, &refused) != ERX_ETYPE)
 		return (44);
 	if (erx_image_map(child, slice, 1, &pc) != ERX_ERANGE || erx_image_map(mem, slice, 0, &pc) != ERX_ETYPE ||
 	    erx_image_map(child, mem, 0, &pc) != ERX_ETYPE || erx_image_map(child, ERX_CAP_NULL, entry, &pc) != ERX_EINVAL)
@@ -146,8 +146,8 @@ mode_creator(uint64_t argument)
 	if (erx_image_map(child, slice, 0, &pc) != ERX_OK)
 		return (46);
 	first_registers(pc, FIRST_TAG << SLOT_SHIFT | MODE_FIRST);
-	if (erx_thread_create(0, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
-	    erx_thread_create(0, child, 0, ERX_THREAD_CLASS_WORKER, &refused) != ERX_ENOTSUP)
+	if (erx_thread_create(ERX_CAP_SELF, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
+	    erx_thread_create(ERX_CAP_SELF, child, 0, ERX_THREAD_CLASS_WORKER, &refused) != ERX_ENOTSUP)
 		return (47);
 	if (erx_thread_start(others) != ERX_ESTALE)
 		return (48);
@@ -304,7 +304,7 @@ bell_run(uint64_t argument, uint64_t label)
 	/* erx_thread_create takes the new thread's starting registers from the caller's UTCB. */
 	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
 		(void)erx_utcb_mr_store(erx_utcb_self(), word, words[word]);
-	if (erx_thread_create(0, 0, ERX_CAP_NULL, ERX_THREAD_CLASS_EXECUTOR, &thread) != ERX_OK ||
+	if (erx_thread_create(ERX_CAP_SELF, ERX_CAP_SELF, ERX_CAP_NULL, ERX_THREAD_CLASS_EXECUTOR, &thread) != ERX_OK ||
 	    erx_thread_start(thread) != ERX_OK)
 		return (60);
 	while ((result = atomic_load_explicit(&bell_result, memory_order_acquire)) == BELL_RUNNING &&
@@ -377,8 +377,8 @@ mode_shrink(uint64_t argument)
 		return (80);
 	if (clock_ask(copy) != ERX_ERIGHTS)
 		return (81);
-	if (erx_gate_create(0, &gate) != ERX_OK || erx_mem_create(0, PAGE, 0, &mem) != ERX_OK ||
-	    erx_space_create(0, ERX_CAP_SELF, gate, SHRINK_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) != ERX_OK ||
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, SHRINK_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
 		return (82);
 	item_put(0, time_page, write);
 	item_put(1, mem, write);
@@ -392,7 +392,7 @@ mode_shrink(uint64_t argument)
 	if (erx_image_map(child, slice, 0, &pc) != ERX_OK)
 		return (85);
 	first_registers(pc, MODE_CLOCK | time_value << SLOT_SHIFT | mem_value << CLOCK_OTHER_SHIFT);
-	if (erx_thread_create(0, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
+	if (erx_thread_create(ERX_CAP_SELF, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
 	    erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		return (86);
 	if (!record_take(&record, &label) || record.kind != ERX_FAULT_EXIT || label != SHRINK_LABEL)
@@ -410,7 +410,7 @@ static int
 child_ask(uint64_t parent)
 {
 	const erx_fiasco_mem_child_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent.raw = parent,
-	    .budget.raw = 0, .offset = 0, .size = PAGE };
+	    .budget.raw = ERX_CAP_SELF, .offset = 0, .size = PAGE };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CHILD, &request, sizeof(request), &reply);
 
@@ -439,8 +439,8 @@ mode_rights(void)
 
 	for (size_t at = 0; at < RIGHTS_HANDLES; at++)
 		handles[at] = atomic_load_explicit((_Atomic uint64_t *)(uintptr_t)SHARED_ADDR + at, memory_order_acquire);
-	if (erx_gate_create(0, &gate) != ERX_OK ||
-	    erx_space_create(0, ERX_CAP_SELF, gate, RIGHTS_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
+	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK ||
+	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, RIGHTS_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
 		return (RIGHTS_MISSED_SETUP);
 	if (erx_image_map(child, handles[RIGHTS_SLICE_READ], 0, &pc) != ERX_ERIGHTS)
 		missed |= RIGHTS_MISSED_SLICE_READ;
@@ -451,7 +451,7 @@ mode_rights(void)
 	if (child_ask(handles[RIGHTS_PARENT_NO_READ]) != ERX_ERIGHTS)
 		missed |= RIGHTS_MISSED_PARENT_NO_READ;
 	made = unset;
-	if (erx_mem_child(handles[RIGHTS_PARENT], 0, 0, PAGE, &made) != ERX_OK ||
+	if (erx_mem_child(handles[RIGHTS_PARENT], ERX_CAP_SELF, 0, PAGE, &made) != ERX_OK ||
 	    erx_cap_close((erx_cap_t){ .raw = made }) != ERX_OK)
 		missed |= RIGHTS_MISSED_PARENT;
 	if (erx_mem_seal(handles[RIGHTS_OPEN]) != ERX_ERIGHTS)
@@ -577,7 +577,7 @@ ringer_start(uint64_t slice, uint64_t gate, uint64_t program_bell)
 {
 	uint64_t ringer, pc, desc = 0, thread;
 
-	if (erx_space_create(0, ERX_CAP_SELF, gate, RINGER_LABEL, 0, CREATED_CAP_LIMIT, &ringer) != ERX_OK ||
+	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, RINGER_LABEL, 0, CREATED_CAP_LIMIT, &ringer) != ERX_OK ||
 	    erx_image_map(ringer, slice, 0, &pc) != ERX_OK)
 		return (85);
 	item_put(0, program_bell, ERX_HR_TRIGGER);
@@ -586,7 +586,7 @@ ringer_start(uint64_t slice, uint64_t gate, uint64_t program_bell)
 	    item_value(0) == ERX_CAP_NULL)
 		return (86);
 	first_registers(pc, MODE_RINGER | item_value(0) << SLOT_SHIFT);
-	if (erx_thread_create(0, ringer, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
+	if (erx_thread_create(ERX_CAP_SELF, ringer, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
 	    erx_thread_start(thread) != ERX_OK)
 		return (87);
 	return (0);
@@ -670,8 +670,8 @@ mode_maker(uint64_t argument)
 	    erx_space_create(budget, ERX_CAP_SELF, gate, MAKER_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK ||
 	    erx_image_map(child, slice, 0, &pc) != ERX_OK)
 		return (74);
-	if (erx_mem_create(0, PAGE, 0, &program_side) != ERX_OK || erx_mem_create(0, PAGE, 0, &session_side) != ERX_OK ||
-	    erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &program_bell, NULL) != ERX_OK ||
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &program_side) != ERX_OK || erx_mem_create(ERX_CAP_SELF, PAGE, 0, &session_side) != ERX_OK ||
+	    erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &program_bell, NULL) != ERX_OK ||
 	    !channel_map(SESSION_SIDE_ADDR, session_side, PROGRAM_SIDE_ADDR, program_side))
 		return (75);
 	if (erx_irq_bind(program_bell, group, CHANNEL_LABEL) != ERX_OK)
@@ -690,7 +690,7 @@ mode_maker(uint64_t argument)
 	atomic_store_explicit(channel_word(SESSION_SIDE_ADDR, CHANNEL_OTHER_WORD), values[INSTALL_OTHER],
 	    memory_order_release);
 	program_registers(pc, values);
-	if (erx_thread_create(0, child, group, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK)
+	if (erx_thread_create(ERX_CAP_SELF, child, group, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK)
 		return (78);
 	if (erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		return (79);
@@ -833,7 +833,7 @@ mode_code_run(void)
 	int64_t (*const code)(void) = (int64_t (*)(void))(uintptr_t)CODE_ADDR;
 	uint64_t mem;
 
-	if (erx_mem_create_paged(0, PAGE, ERX_MEM_CODE, &mem) != ERX_ERIGHTS)
+	if (erx_mem_create_paged(ERX_CAP_SELF, PAGE, ERX_MEM_CODE, &mem) != ERX_ERIGHTS)
 		return (120);
 	return (code());
 }
