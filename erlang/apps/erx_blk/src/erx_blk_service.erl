@@ -42,7 +42,7 @@
 %% names no partition, as a malformed sector does, a block 0 that does not read or differs
 %% from the stamp makes its partition not fresh, and the table is admitted as at every
 %% boot. When the data partition is fresh, the process first sets it to the medium's
-%% grown end (grown/3, "The table's rewrite"), so its window is born at its final length.
+%% grown end (grown/4, "The table's rewrite"), so its window is born at its final length.
 %% The flags and the fresh partitions are this process's own state, the one place
 %% they are held: a window answers its info's fresh from here, and its clear_fresh/1 asks
 %% this process to clear its flag. Both are asked of the window by its pid, which the
@@ -73,7 +73,7 @@
 %% this boot (a capacity too small for the layout, a record that differs from it, a mix a
 %% cut left), as for a role with no window, so the asker has no tree; and {error, Reason}
 %% for a device that failed, a refusal of the table after a device step that failed among
-%% them (medium/2), which ends the asker for its domain's paced restart to retry. A reason
+%% them (weigh/1), which ends the asker for its domain's paced restart to retry. A reason
 %% admission does not tag as a verdict is taken for a device failure, so a new kind of
 %% refusal retries rather than leaving a tree silently absent.
 
@@ -138,7 +138,7 @@ serve({ok, Windows, MaxSectors, FirstBoot = {Flags, Fresh}}) ->
     {served, Served, FirstBoot};
 %% no_device is either a machine without a disk, a configuration that has no line, or a disk
 %% erx_blk refused, which erx_blk has already logged: either way, no second line here.
-%% A verdict on the medium, which medium/2 tagged where erx_blk_table gave it with every
+%% A verdict on the medium, which weigh/1 tagged where erx_blk_table gave it with every
 %% device step answering, never changes at this boot, so window/1 answers none
 %% (docs/design-recovery.md, "The ladder": a device that can never work is final). Every
 %% other reason is a device that failed, an atom of erx_blk's, a read that failed or a
@@ -199,26 +199,51 @@ manifest_path() ->
 
 %% The capacity and the most sectors a request carries, then the fresh sector, then the
 %% records at the sectors the layout fixes, then the table, answered with the windows it
-%% admits, that most and the flags the fresh sector names.
+%% admits, that most and the flags the fresh sector names (admission/1), weighed once
+%% against the device steps of this admission that failed (weigh/1).
+admit() ->
+    weigh(admission([])).
+
+%% Admission's steps. Each that can stop answers {ok, Value, Failed} to go on or {error,
+%% Reason, Failed} to stop, and each that cannot, read_flags/1 and read_blocks/2, answers
+%% {Value, Failed}, where Failed is this admission's record of the device steps that failed so
+%% far: every device step is a request made through step/2, the one funnel, which alone
+%% adds to the record, so no step that fails is left out of it. A refusal of
+%% erx_blk_table's stops tagged table (table/2), for weigh/1; a failed request admission
+%% cannot go on without, the capacity's or a record's read, stops with its failure; one it
+%% goes on without, the fresh sector's read, a block 0's, or the rewrite's write or flush,
+%% leaves its failure in the record only.
+admission(Failed0) ->
+    maybe
+        {ok, #{capacity := Capacity, max_sectors := MaxSectors}, Failed1} ?= step(info, Failed0),
+        {ok, ok, Failed2} ?= table(erx_blk_table:check_capacity(Capacity), Failed1),
+        {Flags, Failed3} = read_flags(Failed2),
+        {Blocks, Failed4} = read_blocks(Flags, Failed3),
+        {ok, Read, Failed5} ?= read_records(erx_blk_table:records(), [], Failed4),
+        {ok, {Records, Fresh}, Failed6} ?= grown(Capacity, Read, erx_blk_table:fresh(Flags, Blocks), Failed5),
+        {ok, Windows, Failed7} ?= table(erx_blk_table:admit(Capacity, Records), Failed6),
+        {ok, {Windows, MaxSectors, {Flags, Fresh}}, Failed7}
+    end.
+
+%% Admission's answer for serve/1, with a refusal of erx_blk_table's weighed against the
+%% record of the device steps that failed, the one place this is decided. With none
+%% failed the refusal is a verdict on the medium, final at this boot, tagged medium. After
+%% a failed step the table refused may be that failure's, a mix a failed rewrite write
+%% left or one a failed read kept the rewrite from mending, so the refusal is that
+%% failure's, which serve/1 answers as an error for the domain's paced restart to retry
+%% (docs/design-recovery.md, "The ladder": a device that failed climbs, never final).
 %% Every value in a refusal is an atom of this driver's or an integer, never bytes the
 %% medium holds.
-%% The device steps that fail without ending admission are gathered for medium/2, which
-%% weighs a refusal of the table against them: Failed, the fresh sector's read and a
-%% block 0's, before the rewrite, and Unwritten, the rewrite's failed write or flush.
-%% Every other device step that fails ends admission as a device failure.
-admit() ->
-    maybe
-        {ok, #{capacity := Capacity, max_sectors := MaxSectors}} ?= device(catch_exit(fun erx_blk:info/0)),
-        ok ?= medium(erx_blk_table:check_capacity(Capacity), []),
-        {Flags, Unread} = read_flags(),
-        Blocks = read_blocks(Flags),
-        FoundFresh = erx_blk_table:fresh(Flags, Blocks),
-        Failed = Unread ++ [{block_zero, Role} || Role <- Flags, not is_map_key(Role, Blocks)],
-        {ok, Read} ?= read_records(erx_blk_table:records(), []),
-        {ok, Records, Fresh, Unwritten} ?= grown(Capacity, Read, FoundFresh, Failed),
-        {ok, Windows} ?= medium(erx_blk_table:admit(Capacity, Records), Failed ++ Unwritten),
-        {ok, Windows, MaxSectors, {Flags, Fresh}}
-    end.
+weigh({ok, {Windows, MaxSectors, FirstBoot}, _Failed}) -> {ok, Windows, MaxSectors, FirstBoot};
+weigh({error, {table, Verdict}, []}) -> {error, {medium, Verdict}};
+weigh({error, {table, Verdict}, Failed}) -> {error, {failed, lists:reverse(Failed), Verdict}};
+weigh({error, Reason, _Failed}) -> {error, Reason}.
+
+%% erx_blk_table's answer as an admission step; its refusal, which is of what the medium
+%% holds (it refuses nothing else), stops tagged table.
+table(ok, Failed) -> {ok, ok, Failed};
+table({ok, Value}, Failed) -> {ok, Value, Failed};
+table({error, Verdict}, Failed) -> {error, {table, Verdict}, Failed}.
 
 %% The table's rewrite (docs/design-storage.md, "The table's rewrite"): the records to
 %% admit and the fresh partitions. Only a fresh data partition is rewritten, never one
@@ -234,40 +259,25 @@ admit() ->
 %% writes the device acknowledged and lost, leaves it not fresh at this boot, so no volume
 %% is made shorter than the medium allows; the flag stays for the next boot. The records
 %% read back are admitted as they are: the table as found when nothing was written, and a
-%% refused mix when a write failed after another was taken, which follows a failed step
-%% and so is retried (medium/2): the domain's restart finds the partition still fresh and
-%% its rewrite mends the mix. Unwritten names the rewrite's failed write or flush, if any;
-%% Failed, the steps that failed before it, weighs a refusal of the table as read.
+%% refused mix when a write failed after another was taken, which the record holds and
+%% so is retried (weigh/1): the domain's restart finds the partition still fresh and its
+%% rewrite mends the mix.
 grown(Capacity, Read, Fresh, Failed) ->
     case lists:member(data, Fresh) andalso erx_blk_table:grow(Capacity, Read) of
         false ->
-            {ok, Read, Fresh, []};
+            {ok, {Read, Fresh}, Failed};
         {ok, _DataSectors, []} ->
-            {ok, Read, Fresh, []};
+            {ok, {Read, Fresh}, Failed};
         {ok, DataSectors, Writes} ->
-            Written = write_records(Writes),
+            {Written, Failed1} = rewrite([{write, Sector, Bytes} || {Sector, Bytes} <- Writes] ++ [flush], Failed),
             maybe
-                {ok, Records} ?= read_records(erx_blk_table:records(), []),
+                {ok, Records, Failed2} ?= read_records(erx_blk_table:records(), [], Failed1),
                 Settled = {Written, erx_blk_table:grow(Capacity, Records)},
-                {ok, Records, settled(Settled, DataSectors, Fresh), unwritten(Written)}
+                {ok, {Records, settled(Settled, DataSectors, Fresh)}, Failed2}
             end;
-        {error, _Reason} = Refused ->
-            medium(Refused, Failed)
+        {error, _Verdict} = Refused ->
+            table(Refused, Failed)
     end.
-
-%% erx_blk_table's refusal of what the medium holds (it refuses nothing else), weighed
-%% against the device steps of this admission that failed before it. With none failed it
-%% is a verdict on the medium, final at this boot, tagged for serve/1. After a failed step
-%% the table refused may be that failure's, a mix a failed rewrite write left or one a
-%% failed read kept the rewrite from mending, so the refusal is that failure's, which
-%% serve/1 answers as an error for the domain's paced restart to retry
-%% (docs/design-recovery.md, "The ladder": a device that failed climbs, never final).
-medium({error, Verdict}, []) -> {error, {medium, Verdict}};
-medium({error, Verdict}, Failed) -> {error, {failed, Failed, Verdict}};
-medium(Admitted, _Failed) -> Admitted.
-
-unwritten(ok) -> [];
-unwritten({error, Reason}) -> [{rewrite, Reason}].
 
 %% The fresh partitions after a rewrite, from its answer and the rewrite the records read
 %% back would still need.
@@ -281,45 +291,47 @@ settled({Written, _Again}, _DataSectors, Fresh) ->
 not_settled(ok) -> lost;
 not_settled({error, Reason}) -> Reason.
 
-%% Writes each record, a sector a request, then flushes, stopping at the first failure.
-write_records([]) ->
-    written(catch_exit(fun erx_blk:flush/0));
-write_records([{Sector, Bytes} | Rest]) ->
-    case written(catch_exit(fun() -> erx_blk:write(Sector, Bytes) end)) of
-        ok -> write_records(Rest);
-        Failed -> Failed
+%% The rewrite's requests in turn, its writes, a sector a request, then its flush, stopping
+%% at the first that fails: ok or that failure, and the record.
+rewrite([], Failed) ->
+    {ok, Failed};
+rewrite([Op | Rest], Failed) ->
+    case step(Op, Failed) of
+        {ok, ok, Failed1} -> rewrite(Rest, Failed1);
+        {error, Reason, Failed1} -> {{error, Reason}, Failed1}
     end.
 
-written(ok) -> ok;
-written(Failed) -> device(Failed).
-
-%% The flags the fresh sector sets, and the failed read if it failed: no flag then, which
-%% is one line of the log.
-read_flags() ->
-    case device(catch_exit(fun() -> erx_blk:read(erx_blk_table:fresh_place(), 1) end)) of
-        {ok, Sector} ->
-            {erx_blk_table:flags(Sector), []};
-        {error, Reason} ->
+%% The flags the fresh sector sets, and the record: no flag when the read failed, which is
+%% one line of the log.
+read_flags(Failed) ->
+    case step({read, erx_blk_table:fresh_place()}, Failed) of
+        {ok, Sector, Failed1} ->
+            {erx_blk_table:flags(Sector), Failed1};
+        {error, Reason, Failed1} ->
             log("the fresh sector does not read (~w); no partition is fresh", [Reason]),
-            {[], [{fresh_sector, Reason}]}
+            {[], Failed1}
     end.
 
 %% Block 0 of each partition of Flags, by role, read a sector a request, which every
-%% device's max_sectors admits; a block 0 that does not read is left out, which is one
-%% line of the log.
-read_blocks(Flags) ->
-    maps:from_list([{Role, Block} || Role <- Flags,
-                                     {ok, Block} <- [read_block(Role, erx_blk_table:block_zero(Role), <<>>)]]).
+%% device's max_sectors admits, and the record; a block 0 that does not read is left out,
+%% which is one line of the log.
+read_blocks(Flags, Failed) ->
+    lists:foldl(fun(Role, {Blocks, Failed0}) ->
+                        case read_block(Role, erx_blk_table:block_zero(Role), <<>>, Failed0) of
+                            {ok, Block, Failed1} -> {Blocks#{Role => Block}, Failed1};
+                            {error, _Reason, Failed1} -> {Blocks, Failed1}
+                        end
+                end, {#{}, Failed}, Flags).
 
-read_block(_Role, {_Sector, 0}, Read) ->
-    {ok, Read};
-read_block(Role, {Sector, Left}, Read) ->
-    case device(catch_exit(fun() -> erx_blk:read(Sector, 1) end)) of
-        {ok, Bytes} ->
-            read_block(Role, {Sector + 1, Left - 1}, <<Read/binary, Bytes/binary>>);
-        {error, Reason} = Failed ->
+read_block(_Role, {_Sector, 0}, Read, Failed) ->
+    {ok, Read, Failed};
+read_block(Role, {Sector, Left}, Read, Failed) ->
+    case step({read, Sector}, Failed) of
+        {ok, Bytes, Failed1} ->
+            read_block(Role, {Sector + 1, Left - 1}, <<Read/binary, Bytes/binary>>, Failed1);
+        {error, Reason, _Failed1} = Unread ->
             log("~w partition's block 0 does not read (~w); it is not fresh", [Role, Reason]),
-            Failed
+            Unread
     end.
 
 %% Clears Role's flag of Flags: writes the sector naming the rest, flushes and reads it
@@ -339,17 +351,49 @@ clear(Role, Flags) ->
         _Failed -> {error, eio}
     end.
 
-read_records([], Read) ->
-    {ok, lists:reverse(Read)};
-read_records([{Name, Sector} | Rest], Read) ->
-    case device(catch_exit(fun() -> erx_blk:read(Sector, 1) end)) of
-        {ok, Bytes} -> read_records(Rest, [Bytes | Read]);
-        {error, Reason} -> {error, {read, Name, Reason}}
+%% The records at the sectors the layout fixes, by name, a sector a request; a record that
+%% does not read stops admission with its name.
+read_records([], Read, Failed) ->
+    {ok, lists:reverse(Read), Failed};
+read_records([{Name, Sector} | Rest], Read, Failed) ->
+    case step({read, Sector}, Failed) of
+        {ok, Bytes, Failed1} -> read_records(Rest, [Bytes | Read], Failed1);
+        {error, Reason, Failed1} -> {error, {read, Name, Reason}, Failed1}
     end.
 
-device({ok, Value}) -> {ok, Value};
-device({error, Reason}) when is_atom(Reason) -> {error, Reason};
-device({error, _Reason}) -> {error, device}.
+%% The one funnel of admission's device steps: the request Op made of erx_blk, as an
+%% admission step whose failure is added to the record Failed. A request that exits fails
+%% as no_answer and a reason that is not an atom of erx_blk's as device, so every value in
+%% the record is an atom or an integer, never bytes the medium holds.
+step(Op, Failed) ->
+    case catch_exit(fun() -> request(Op) end) of
+        {ok, Value} ->
+            {ok, Value, Failed};
+        {error, Answer} ->
+            Reason = device(Answer),
+            {error, Reason, [{step_name(Op), Reason} | Failed]}
+    end.
+
+%% Each request of erx_blk by its operation, answering {ok, Value} or {error, Reason}: a
+%% write's or the flush's ok is {ok, ok}, so an answer of a shape its operation never gives
+%% crashes step/2.
+request(info) -> erx_blk:info();
+request({read, Sector}) -> erx_blk:read(Sector, 1);
+request({write, Sector, Bytes}) -> done(erx_blk:write(Sector, Bytes));
+request(flush) -> done(erx_blk:flush()).
+
+done(ok) -> {ok, ok};
+done({error, _Reason} = Failed) -> Failed.
+
+%% The record's name of each operation, one clause each, so no bytes a write carries enter
+%% the record and an operation added without its name crashes rather than leaks.
+step_name(info) -> info;
+step_name({read, Sector}) -> {read, Sector};
+step_name({write, Sector, _Bytes}) -> {write, Sector};
+step_name(flush) -> flush.
+
+device(Reason) when is_atom(Reason) -> Reason;
+device(_Reason) -> device.
 
 catch_exit(Fun) ->
     try Fun() catch exit:_ -> {error, no_answer} end.
@@ -369,7 +413,9 @@ caller_role(Caller, Windows) ->
 %% flag already cleared, is einval.
 handle_call(fresh, {Caller, _Tag}, State = {served, Windows, {_Flags, Fresh}}) ->
     Asked = [Role || Role <- Fresh, Role =:= caller_role(Caller, Windows)],
-    {reply, erx_blk_table:fresh(Asked, read_blocks(Asked)) =/= [], State};
+    %% No admission runs here, so the record of failed steps is dropped.
+    {Blocks, _Failed} = read_blocks(Asked, []),
+    {reply, erx_blk_table:fresh(Asked, Blocks) =/= [], State};
 handle_call(clear_fresh, {Caller, _Tag}, State = {served, Windows, {Flags, Fresh}}) ->
     Role = caller_role(Caller, Windows),
     case lists:member(Role, Fresh) andalso clear(Role, Flags) of
