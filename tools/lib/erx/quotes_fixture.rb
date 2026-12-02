@@ -48,6 +48,9 @@ module Erx
       QUOTES.to_h { |quote| [quote.name, ends.fetch(answers_of(answers, quote).last)] }.freeze
     end
 
+    # Each quote fresh: the board's expected last states, whose sources answer live.
+    def all_fresh = QUOTES.to_h { |quote| [quote.name, { 'state' => 'fresh' }.freeze] }.freeze
+
     # Kraken's Ticker answer for quote: `c` the last trade as [price, volume], `o` the
     # opening price (erx_quotes_table's paths).
     def body(quote)

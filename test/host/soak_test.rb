@@ -54,6 +54,8 @@ class SoakTest < Minitest::Test
         Outcome.new(state: :succeeded, exit: 0, output: '', error: nil)
       when %r{\Acat /data/soak/([0-9]+) && rm}
         Outcome.new(state: :succeeded, exit: 0, output: @files.delete(Regexp.last_match(1)), error: nil)
+      when 'echo soak: up'
+        Outcome.new(state: :succeeded, exit: 0, output: "soak: up\n", error: nil)
       else
         raise "unexpected #{name}" unless command.start_with?('mkdir /data/soak && date -u ')
 
@@ -96,7 +98,7 @@ class SoakTest < Minitest::Test
       clock = Clock.new(START)
       record = Soak::Record.new(directory: File.join(work, 'run'))
       record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: length, quotes: quotes, seed: seed)
-      Soak::Rounds.new(record: record, login: Machine.new(clock, &figures), clock: clock, slot: 10, length: length).call
+      Soak::Rounds.new(record: record, login: Machine.new(clock, &figures), clock: clock, target: 'qemu', length: length).call
       log = File.join(work, 'console')
       File.binwrite(log, console)
       yield_report = Soak.judge_directory(record.directory, console: log)
@@ -167,7 +169,7 @@ class SoakTest < Minitest::Test
               "ssh: connect to host 192.168.1.20 port 22: Connection refused\n" \
               "Connection closed by fe80::1%en0 port 22\n"
       runner = FailingSsh.new(work, error)
-      outcome = Soak::SshLogin.new(pair: pair, port: 2222, known_hosts: record.known_hosts, runner: runner)
+      outcome = Soak::SshLogin.new(identity: pair.private_path, port: 2222, known_hosts: record.known_hosts, runner: runner)
                               .call(name: 'soak-inspect-1', command: 'echo', input: nil)
       [pair.private_path, record.known_hosts, home, '192.168.1.20', 'fe80::1'].each { |word| refute_includes outcome.error, word }
       assert_includes outcome.error, 'Load key "IDENTITY"'
@@ -187,12 +189,12 @@ class SoakTest < Minitest::Test
   def test_a_length_under_120_slots_is_refused
     Dir.mktmpdir do |work|
       record = Soak::Record.new(directory: File.join(work, 'run'))
-      assert_raises(Erx::Error) { Soak::Rounds.new(record: record, login: nil, clock: Clock.new(START), slot: 10, length: 1190) }
+      assert_raises(Erx::Error) { Soak::Rounds.new(record: record, login: nil, clock: Clock.new(START), target: 'qemu', length: 1190) }
     end
     # A length whose boot would exceed the host tools' deadline cap is refused before
     # anything is built: Soak.qemu checks the length first.
-    assert_raises(Erx::Error) { Soak.check_length(Soak::MAX_LENGTH + 1, slot: 10) }
-    Soak.check_length(Soak::MAX_LENGTH, slot: 60)
+    assert_raises(Erx::Error) { Soak.check_length(Soak::MAX_LENGTHS.fetch('qemu') + 1, target: 'qemu') }
+    Soak.check_length(86_400, target: 'board')
     refused = assert_raises(Erx::Error) { Soak.qemu(root: '/nonexistent', run: 'x', length: Erx::Runner::MAX_DEADLINE, kiosk: nil, runner: nil) }
     assert_match(/at most/, refused.message)
   end
@@ -219,7 +221,7 @@ class SoakTest < Minitest::Test
       clock = Clock.new(START)
       record = Soak::Record.new(directory: File.join(work, 'run'))
       record.start(target: 'qemu', commit: 'abc', image_sha256: '0' * 64, slot: 10, length: 1200, quotes: Erx::Kiosk::SOAK_STATES)
-      Soak::Rounds.new(record: record, login: Machine.new(clock) { {} }, clock: clock, slot: 10, length: 1200).call
+      Soak::Rounds.new(record: record, login: Machine.new(clock) { {} }, clock: clock, target: 'qemu', length: 1200).call
       log = File.join(work, 'console')
       File.binwrite(log, quotes_console)
       assert_equal :passed, Soak.judge_directory(record.directory, console: log).answer
@@ -551,9 +553,10 @@ class SoakTest < Minitest::Test
   def test_the_qemu_points_run_the_rounds_in_the_shells_verify_and_wait_for_the_mark
     ran = []
     shell = { name: 'release-shell', pattern: /%/, seconds: 30 }.freeze
-    points = Soak.qemu_points(shell, rounds: -> { ran << :rounds }, admitted: -> { ran << :admitted }, length: 1200)
+    points = Soak.qemu_points(shell, rounds: -> { ran << :rounds }, admitted: -> { ran << :admitted },
+                                     screens: -> { ran << :screens }, length: 1200)
     points.first.fetch(:verify).call('% ')
-    assert_equal %i[admitted rounds], ran
+    assert_equal %i[admitted rounds screens], ran
     assert_equal [Soak::END_MARK, 1200 + Soak::TAIL_SECONDS], points.first.values_at(:type, :verify_seconds)
     assert_match points.last.fetch(:pattern), "soak: end\r\n"
     refute_match points.last.fetch(:pattern), "% echo soak: end\r\n"
@@ -588,6 +591,118 @@ class SoakTest < Minitest::Test
       refute_includes File.read(File.join(__dir__, '../../examples/dashboard', Erx::Kiosk::LEAK_SOURCE)), 'erx_soak_leak'
       File.write(File.join(app, Erx::Kiosk::LEAK_SOURCE), source.sub(Erx::Kiosk::LEAK_ANCHOR, ''))
       assert_raises(Erx::Error) { Erx::Kiosk.leaking(app) }
+    end
+  end
+
+  # The board's soak (docs/design-platforms.md, "The soak") ---------------------------
+
+  CARD = 'c' * 64
+  BOARD_LENGTH = Soak::MIN_SLOTS * 60
+
+  # A card's build record as BootPartition writes it: the card as its artifact and the
+  # source it was built from.
+  def card_receipt(work, sha256: CARD, source: { 'commit' => 'a' * 40, 'dirty' => false })
+    path = File.join(work, "#{sha256[0, 8]}-sdcard.img.receipt.json")
+    File.write(path, JSON.generate({ 'version' => 1, 'kind' => 'assembled', 'artifact' => { 'path' => 'sdcard.img', 'sha256' => sha256 },
+                                     'components' => [], 'source' => source }))
+    path
+  end
+
+  def fresh_console = quotes_console(Erx::QuotesFixture.fresh_lines)
+
+  # The board runs the QEMU soak's rounds and judge, its slot a minute, against a machine
+  # booted by hand from the card its build record names. Its record names that card and
+  # expects every quote fresh; with no console the quotes are unknown, so the soak is
+  # incomplete until judged again with the console the operator kept, which passes it.
+  def test_the_board_soak_runs_the_same_rounds_and_judge_against_the_named_card
+    Dir.mktmpdir('soak-board') do |work|
+      clock = Clock.new(START)
+      directory = File.join(work, 'run')
+      report = Soak.board(directory: directory, receipt: card_receipt(work), card_sha256: CARD, length: BOARD_LENGTH,
+                          login: ->(**) { Machine.new(clock) }, clock: clock)
+      assert_equal :incomplete, report.answer, Judge.text(report)
+      assert_equal 'unknown', check(report, 'quotes').status.to_s
+      facts = JSON.parse(File.read(File.join(directory, 'record.json')))
+      assert_equal ['board', 'a' * 40, CARD, 60, BOARD_LENGTH], facts.values_at('target', 'commit', 'image_sha256', 'slot_seconds', 'length_seconds')
+      assert_equal(Erx::QuotesFixture::QUOTES.to_h { |quote| [quote.name, { 'state' => 'fresh' }] }, facts.fetch('quotes'))
+      assert_operator JSON.parse(File.read(File.join(directory, 'end.json'))).fetch('rounds'), :>=, Soak::MIN_SLOTS
+      console = File.join(work, 'screenlog.0')
+      File.binwrite(console, fresh_console)
+      judged = Soak.judge_directory(directory, console: console)
+      assert_equal :passed, judged.answer, Judge.text(judged)
+    end
+  end
+
+  # A card built from a changed tree is named so in the record's commit.
+  def test_the_board_soak_names_a_changed_trees_card
+    Dir.mktmpdir('soak-board') do |work|
+      clock = Clock.new(START)
+      directory = File.join(work, 'run')
+      receipt = card_receipt(work, source: { 'commit' => 'b' * 40, 'dirty' => true })
+      Soak.board(directory: directory, receipt: receipt, card_sha256: CARD, length: BOARD_LENGTH, login: ->(**) { Machine.new(clock) }, clock: clock)
+      assert_equal "#{'b' * 40}-dirty", JSON.parse(File.read(File.join(directory, 'record.json'))).fetch('commit')
+    end
+  end
+
+  # Before any login and before the record's directory is made, the board's soak refuses
+  # a build record of another card, one that is no card's, a card named in another form,
+  # and a length under 120 slots of a minute.
+  def test_the_board_soak_refuses_another_card_and_a_short_length_before_any_login
+    Dir.mktmpdir('soak-board') do |work|
+      directory = File.join(work, 'run')
+      never = ->(**) { flunk 'a refused soak logged in' }
+      other = card_receipt(work, sha256: 'd' * 64)
+      run = ->(**given) { Soak.board(directory: directory, clock: Clock.new(START), **{ login: never }, **given) }
+      [{ receipt: other, card_sha256: CARD, length: BOARD_LENGTH },
+       { receipt: card_receipt(work), card_sha256: CARD.upcase, length: BOARD_LENGTH },
+       { receipt: card_receipt(work), card_sha256: CARD, length: BOARD_LENGTH - 1 },
+       { receipt: File.join(work, 'none.json'), card_sha256: CARD, length: BOARD_LENGTH }].each do |given|
+        assert_raises(Erx::Error) { run.call(**given) }
+        refute File.exist?(directory)
+      end
+      File.write(other, '{"artifact":')
+      assert_raises(Erx::Error) { run.call(receipt: other, card_sha256: CARD, length: BOARD_LENGTH) }
+      File.write(other, JSON.generate({ 'artifact' => { 'path' => 'sdcard.img', 'sha256' => CARD }, 'source' => { 'commit' => '-o x', 'dirty' => false } }))
+      assert_raises(Erx::Error) { run.call(receipt: other, card_sha256: CARD, length: BOARD_LENGTH) }
+      bad = lambda do |known_hosts:|
+        Soak::SshLogin.new(identity: File.join(work, 'id'), host: '-oProxyCommand=x', port: 2222, known_hosts: known_hosts, runner: nil)
+      end
+      assert_raises(Erx::Error) { run.call(receipt: card_receipt(work), card_sha256: CARD, length: BOARD_LENGTH, login: bad) }
+      refute File.exist?(directory)
+    end
+  end
+
+  # ssh names a board by the host name it was given; the record keeps MACHINE instead.
+  def test_a_board_logins_error_output_keeps_no_host_name
+    Dir.mktmpdir('soak-ssh') do |work|
+      record = Soak::Record.new(directory: File.join(work, 'run'))
+      runner = FailingSsh.new(work, "ssh: Could not resolve hostname pi4.lab.example: nodename nor servname provided\n")
+      outcome = Soak::SshLogin.new(identity: File.join(work, 'id'), host: 'Pi4.Lab.Example', port: 2222, known_hosts: record.known_hosts,
+                                   runner: runner).call(name: 'soak-inspect-1', command: 'echo', input: nil)
+      refute_includes outcome.error, 'pi4.lab.example'
+      refute_includes outcome.error.downcase, 'pi4.lab.example'
+      assert_includes outcome.error, 'Could not resolve hostname MACHINE'
+      assert_equal :host_error, outcome.state
+    end
+  end
+
+  # On QEMU the verify keeps two screenshots of the machine's screen 61 s apart in the
+  # record, owner-only, for a person to look at; the judge reads neither.
+  def test_the_qemu_soak_keeps_two_screenshots_61_s_apart
+    Dir.mktmpdir('soak-screens') do |work|
+      record = Soak::Record.new(directory: File.join(work, 'run'))
+      clock = Clock.new(START)
+      taken = []
+      image = Erx::Ppm::Image.new(width: 1, height: 1, pixels: "\x01\x02\x03".b)
+      Soak.screenshots(lambda { |index|
+        taken << [index, clock.now]
+        image
+      }, record: record, clock: clock)
+      assert_equal [[0, START], [1, START + 61]], taken
+      %w[screen-0.ppm screen-1.ppm].each do |name|
+        assert_equal image.to_ppm, File.binread(record.path(name))
+        assert_equal 0o600, File.stat(record.path(name)).mode & 0o777
+      end
     end
   end
 end

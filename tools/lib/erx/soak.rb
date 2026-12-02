@@ -7,9 +7,13 @@ require 'fileutils'
 require 'json'
 require 'time'
 require 'tmpdir'
+require_relative 'boot_partition'
+require_relative 'bounded_file'
 require_relative 'dev_key'
 require_relative 'error'
 require_relative 'line_escape'
+require_relative 'qmp'
+require_relative 'quotes_fixture'
 require_relative 'runner'
 require_relative 'source_revision'
 require_relative 'soak_judge'
@@ -26,10 +30,13 @@ module Erx
     SLOTS = { 'qemu' => 10, 'board' => 60 }.freeze
     # The growth rule needs quarters of at least 30 rounds.
     MIN_SLOTS = SoakJudge::MIN_ROUNDS
-    # The longest soak: the QEMU boot runs under one Erx::Runner deadline that holds the
-    # length, the soak's tails and the boot's own points, so half the deadline cap leaves
-    # them room; a longer length is refused before anything is built.
-    MAX_LENGTH = Runner::MAX_DEADLINE / 2
+    # The longest soak on each target: the QEMU boot runs under one Erx::Runner deadline
+    # that holds the length, the soak's tails and the boot's own points, so half the
+    # deadline cap leaves them room; the board runs under no such deadline, and its soak
+    # lasts a day. A longer length is refused before anything is built. The default
+    # lengths are a QEMU soak of four hours and the board's day.
+    MAX_LENGTHS = { 'qemu' => Runner::MAX_DEADLINE / 2, 'board' => 86_400 }.freeze
+    DEFAULT_LENGTHS = { 'qemu' => 4 * 3600, 'board' => 86_400 }.freeze
     LOGIN_DEADLINE = 60
     # What a login's output may hold before it is cut: the read-back's payload with room.
     MAX_OUTPUT = 1 << 20
@@ -43,6 +50,15 @@ module Erx
     END_LINE = /\Asoak: end\r*\n/n
     TAIL_SECONDS = 600
     END_SECONDS = 60
+    # On QEMU: the screenshots the verify keeps after the closing round, for a person to
+    # look at and never judged, and how far apart they are, so the dashboard's minute moves.
+    SCREENS = 2
+    SCREEN_GAP = 61
+    # On the board: the card is named by its image's SHA-256, which its build record (the
+    # card's receipt, BootPartition::RECORD) must name as its artifact's, and the commit
+    # that record names the card built from is a git object name.
+    CARD_SHA256 = /\A[0-9a-f]{64}\z/
+    CARD_COMMIT = /\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/
     # How long the driver waits for the machine's SSH daemon to admit root, probing every
     # ADMISSION_PAUSE s with a login that only echoes.
     ADMISSION_SECONDS = 240
@@ -93,12 +109,14 @@ module Erx
     # The set-time command of the setup login: FreeBSD's date with a UTC time to the second.
     def set_time(time) = "date -u #{time.utc.strftime('%Y%m%d%H%M.%S')}"
 
-    # Refuses a length under MIN_SLOTS slots, since the growth rule needs quarters of 30
-    # rounds, or over MAX_LENGTH.
-    def check_length(length, slot:)
-      return if length.is_a?(Integer) && length.between?(MIN_SLOTS * slot, MAX_LENGTH)
+    # Refuses a length under MIN_SLOTS of target's slots, since the growth rule needs
+    # quarters of 30 rounds, or over target's MAX_LENGTHS.
+    def check_length(length, target:)
+      slot = SLOTS.fetch(target)
+      maximum = MAX_LENGTHS.fetch(target)
+      return if length.is_a?(Integer) && length.between?(MIN_SLOTS * slot, maximum)
 
-      raise Error, "a soak lasts at least #{MIN_SLOTS} slots of #{slot} s and at most #{MAX_LENGTH} s"
+      raise Error, "a soak on #{target} lasts at least #{MIN_SLOTS} slots of #{slot} s and at most #{maximum} s"
     end
 
     # `tools/erx soak qemu` (docs/design-platforms.md, "On QEMU"): a new record at
@@ -108,18 +126,19 @@ module Erx
     # leak boots the leaking fixture (Kiosk.leaking), which record.json names.
     def qemu(root:, run:, length:, kiosk:, runner:, build: true, leak: false)
       slot = SLOTS.fetch('qemu')
-      check_length(length, slot: slot)
+      check_length(length, target: 'qemu')
       record = Record.new(directory: File.join(root, 'build', DIRECTORY, run))
       revision = SourceRevision.read(root: root, runner: runner)
       serial = nil
       begin
-        kiosk.soak(build: build, leak: leak) do |shell, key:, port:, image:, serial_log:, quotes:|
+        kiosk.soak(build: build, leak: leak) do |shell, key:, port:, image:, serial_log:, socket:, quotes:|
           serial = serial_log
           record.start(target: 'qemu', commit: revision&.to_s, image_sha256: Digest::SHA256.file(image).hexdigest, slot: slot, length: length,
                        quotes: quotes, seed: leak ? 'leaking' : nil)
-          login = SshLogin.new(pair: key, port: port, known_hosts: record.known_hosts, runner: runner)
-          rounds = Rounds.new(record: record, login: login, clock: HostClock, slot: slot, length: length)
-          qemu_points(shell, rounds: rounds, admitted: -> { await_admission(login, clock: HostClock) }, length: length)
+          login = SshLogin.new(identity: key.private_path, port: port, known_hosts: record.known_hosts, runner: runner)
+          rounds = Rounds.new(record: record, login: login, clock: HostClock, target: 'qemu', length: length)
+          qemu_points(shell, rounds: rounds, admitted: -> { await_admission(login, clock: HostClock) },
+                             screens: -> { qemu_screenshots(socket, record: record) }, length: length)
         end
       rescue Error => e
         failure = e.message
@@ -135,14 +154,79 @@ module Erx
     end
 
     # The QEMU points from the command shell's on: its verify waits for the daemon to admit
-    # root and runs the rounds, and the end mark is typed once it returns; the last point
-    # waits for the mark's line.
-    def qemu_points(shell, rounds:, admitted:, length:)
+    # root, runs the rounds and keeps the screenshots, and the end mark is typed once it
+    # returns; the last point waits for the mark's line.
+    def qemu_points(shell, rounds:, admitted:, screens:, length:)
       [shell.merge(verify: lambda { |_line|
         admitted.call
         rounds.call
+        screens.call
       }, verify_seconds: length + TAIL_SECONDS, type: END_MARK).freeze,
        { name: 'soak-end', pattern: END_LINE, seconds: END_SECONDS }.freeze]
+    end
+
+    # The QEMU machine's screenshots through its QMP socket (screenshots). QEMU writes each
+    # into the socket's own directory, the only place Qmp lets it write, and the record
+    # keeps it from there.
+    # Since the screenshots are not judged, one that fails is noted in the record's
+    # screens.txt, which the judge does not read, and the soak goes on to its end mark.
+    def qemu_screenshots(socket, record:)
+      client = Qmp.connect(socket)
+      begin
+        screenshots(->(index) { client.screendump_image(File.join(File.dirname(socket), "soak-screen-#{index}.ppm")) },
+                    record: record, clock: HostClock)
+      ensure
+        client.close
+      end
+    rescue Error, SystemCallError => e
+      record.screens_failure(e.message)
+    end
+
+    # Keeps SCREENS screenshots, SCREEN_GAP s apart, in the record as screen-I.ppm; screen
+    # answers screenshot I as a Ppm::Image.
+    def screenshots(screen, record:, clock:)
+      SCREENS.times do |index|
+        clock.sleep(SCREEN_GAP) if index.positive?
+        record.screen(index, screen.call(index))
+      end
+    end
+
+    # `tools/erx soak board` (docs/design-platforms.md, "On QEMU", its last paragraph):
+    # the same rounds and judge as on QEMU, one slot a minute, against a board the operator
+    # booted by hand from the card whose image's SHA-256 is card_sha256 and whose build
+    # record is at receipt. login, given the record's known-hosts path, makes the login
+    # that reaches the board's daemon (SshLogin, with the board's address and the
+    # operator's key). The record names that card and the commit its build record names,
+    # and expects every quote fresh. The console is the operator's to keep, so the report
+    # this returns leaves the quotes unknown until the record is judged again with it
+    # (judge_directory). Everything is refused before the record's directory is made and
+    # before any login: the length, the card's name, its build record, and the address
+    # and key path the login refuses.
+    def board(directory:, receipt:, card_sha256:, length:, login:, clock: HostClock)
+      check_length(length, target: 'board')
+      commit = card_commit(receipt, sha256: card_sha256)
+      login = login.call(known_hosts: File.join(directory, DevKey::KNOWN_HOSTS))
+      record = Record.new(directory: directory)
+      record.start(target: 'board', commit: commit, image_sha256: card_sha256, slot: SLOTS.fetch('board'), length: length,
+                   quotes: QuotesFixture.all_fresh)
+      await_admission(login, clock: clock)
+      Rounds.new(record: record, login: login, clock: clock, target: 'board', length: length).call
+      judge_directory(record.directory, console: nil)
+    end
+
+    # The commit the card's build record at path names it built from, its full object
+    # name, with `-dirty` after it for a tree with changes; raises unless the record names
+    # the card whose image's SHA-256 is sha256 (BootPartition.card_record) and a commit.
+    def card_commit(path, sha256:)
+      raise Error, 'the card is named by its SHA-256, 64 lowercase hexadecimal digits' unless CARD_SHA256.match?(sha256.to_s)
+
+      source = BootPartition.card_record(BoundedFile.read(path, maximum: BootPartition::RECORD_BYTES), sha256: sha256)['source']
+      commit, dirty = source.is_a?(Hash) ? source.values_at('commit', 'dirty') : []
+      unless commit.is_a?(String) && CARD_COMMIT.match?(commit) && [true, false].include?(dirty)
+        raise Error, "the card's build record names no commit it was built from"
+      end
+
+      dirty ? "#{commit}-dirty" : commit
     end
 
     # Waits until a login that only echoes succeeds, which no round counts; raises when none
@@ -194,7 +278,8 @@ module Erx
       def path(name) = File.join(@directory, name)
       def known_hosts = path(DevKey::KNOWN_HOSTS)
 
-      # Writes the record's facts: target, commit and the image's SHA-256, never the
+      # Writes the record's facts: target, commit and the image's SHA-256 (on QEMU the
+      # slot image's, on the board the card image's), never the
       # machine's address, each quote's expected last state as the boot's sources leave it
       # (Kiosk::SOAK_STATES on QEMU), and the seeded fault the image carries, if any.
       def start(target:, commit:, image_sha256:, slot:, length:, quotes:, seed: nil)
@@ -212,6 +297,12 @@ module Erx
       # Erx::LineEscape, so one line of printable text.
       def harness(message) = write('harness.txt', "#{LineEscape.escape(message.byteslice(0, MAX_ERROR))}\n")
 
+      # Keeps why the screenshots failed, escaped as the harness's failure is; no judge reads it.
+      def screens_failure(message) = write('screens.txt', "#{LineEscape.escape(message.byteslice(0, MAX_ERROR))}\n")
+
+      # Keeps screenshot index, a Ppm::Image, as screen-INDEX.ppm.
+      def screen(index, image) = write("screen-#{index}.ppm", image.to_ppm)
+
       # Copies the console log into the record.
       def console(source)
         FileUtils.cp(source, path('console.log'))
@@ -221,7 +312,7 @@ module Erx
 
       private
 
-      def write(name, text) = File.open(path(name), 'w', 0o600) { |file| file.write(text) }
+      def write(name, bytes) = File.open(path(name), 'wb', 0o600) { |file| file.write(bytes) }
     end
 
     # The rounds of one soak: login is a callable (name:, command:, input:) returning an
@@ -231,13 +322,13 @@ module Erx
     # read-back logins of the next round. The first round with a login that did not
     # succeed, or that the judge's per-round findings fail, stops the rounds.
     class Rounds
-      def initialize(record:, login:, clock:, slot:, length:)
-        Soak.check_length(length, slot: slot)
+      def initialize(record:, login:, clock:, target:, length:)
+        Soak.check_length(length, target: target)
 
         @record = record
         @login = login
         @clock = clock
-        @slot = slot
+        @slot = SLOTS.fetch(target)
         @length = length
         @overruns = []
         @first = nil
@@ -332,12 +423,13 @@ module Erx
       def sleep(seconds) = Kernel.sleep(seconds)
     end
 
-    # A login as root over SSH with the development login key, through the host's
-    # loopback port that reaches the machine's daemon, each under Erx::Runner with the
-    # login deadline. The host key the first login sees is kept in the record's
+    # A login as root over SSH with the private key at identity, the development login
+    # key on QEMU and the operator's on the board, to the daemon on host's port, by
+    # default the host's loopback port that reaches QEMU's machine, each under
+    # Erx::Runner with the login deadline. The host key the first login sees is kept in the record's
     # known-hosts file, and ssh refuses a changed one, which fails that login. ssh's
     # error output names what it was given and where it went (the identity file, the
-    # known-hosts file, the home directory it looked in, the machine's address); each is
+    # known-hosts file, the home directory it looked in, the machine's name or address); each is
     # replaced by the name of what it was before the outcome leaves the login, so no
     # record keeps one, and the login's log and report in Erx::Runner's log directory,
     # which hold the same text and the command line, are removed once read.
@@ -346,16 +438,20 @@ module Erx
       # An IPv4 address, or an IPv6 one with its zone: what ssh prints of the machine's.
       ADDRESS = /\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b|(?:[0-9A-Fa-f]{0,4}:){2,7}[0-9A-Fa-f]{0,4}(?:%[0-9A-Za-z]+)?/n
 
-      def initialize(pair:, port:, known_hosts:, runner:)
-        DevKey.plain_path(pair.private_path, what: 'the identity file')
+      def initialize(identity:, port:, known_hosts:, runner:, host: DevKey::LOOPBACK)
+        DevKey.plain_path(identity, what: 'the identity file')
         DevKey.plain_path(known_hosts, what: 'the known-hosts file')
-        @pair = pair
+        DevKey.machine(host)
+        @identity = identity
+        @host = host
         @port = port
         @known_hosts = known_hosts
         @runner = runner
         # Longest first, so a path is replaced before the home directory it lies under.
-        @names = { pair.private_path => 'IDENTITY', known_hosts => 'KNOWN_HOSTS', File.dirname(known_hosts) => 'RECORD',
-                   ENV.fetch('HOME', '') => '~' }.reject { |word, _| word.length < 2 }
+        @names = { identity => 'IDENTITY', known_hosts => 'KNOWN_HOSTS', File.dirname(known_hosts) => 'RECORD',
+                   ENV.fetch('HOME', '') => '~', host => 'MACHINE',
+                   # ssh prints a host name in lower case.
+                   host.downcase => 'MACHINE' }.reject { |word, _| word.length < 2 }
                                               .sort_by { |word, _| -word.length }.map { |word, name| [word.b, name] }
       end
 
@@ -364,7 +460,8 @@ module Erx
           stdin = File.join(work, 'input')
           File.binwrite(stdin, input.to_s)
           stdout = File.join(work, 'output')
-          argv = DevKey.ssh_argv(pair: @pair, port: @port, known_hosts: @known_hosts, options: OPTIONS, command: command)
+          argv = DevKey.ssh_argv(identity: @identity, host: @host, port: @port, known_hosts: @known_hosts, options: OPTIONS,
+                                 command: command)
           begin
             forget(@runner.run(argv, name: name, deadline: LOGIN_DEADLINE, stdin: stdin, stdout: stdout, output_limit: MAX_OUTPUT))
             Outcome.new(state: :succeeded, exit: 0, output: read(stdout), error: nil)

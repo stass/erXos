@@ -318,7 +318,7 @@ module Erx
     # by default a tty though ssh's input is a file, and running command, by default a
     # shell; a command's ssh adds SSH_EXEC_OPTIONS.
     def ssh_argv(pair, port:, work:, user: 'root', tty: '-tt', command: nil)
-      DevKey.ssh_argv(pair: pair, port: port, user: user, known_hosts: File.join(work, DevKey::KNOWN_HOSTS),
+      DevKey.ssh_argv(identity: pair.private_path, port: port, user: user, known_hosts: File.join(work, DevKey::KNOWN_HOSTS),
                       options: [*tty, *SSH_OPTIONS, *(command ? SSH_EXEC_OPTIONS : [])], command: command)
     end
 

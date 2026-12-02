@@ -2087,11 +2087,13 @@ quote's expected last state (fresh, or stale with its reason), which the
 driver writes from what that run's sources answer (on QEMU the fixture's
 answers, on a board every quote fresh) so that the judge holds no copy of
 them, the round log, the host key the first login saw (under `DevKey`'s alias, so no
-address), a copy of the console log and the judge's report. A failed
+address), a copy of the console log on QEMU, the two screenshots on
+QEMU and the judge's report. A failed
 login's error output is `ssh`'s, which names what it was given: before
 anything is written, the identity file's path, the known-hosts file's and
-the record's, the home directory and every IPv4 or IPv6 address in it are
-replaced by `IDENTITY`, `KNOWN_HOSTS`, `RECORD`, `~` and `MACHINE`, and
+the record's, the home directory, the machine's host name and every IPv4
+or IPv6 address in it are replaced by `IDENTITY`, `KNOWN_HOSTS`,
+`RECORD`, `~` and `MACHINE`, and
 the login's own log and report in the host tools' log directory, which hold
 the same text and the command line, are removed once read. The bytes a
 read-back returned are not kept: payload M is
@@ -2181,9 +2183,9 @@ login, on a record directory that holds files; an identity file or
 known-hosts path that `ssh` would not read as written (`DevKey`'s
 `plain_path` rule); a machine address that is not a host name or an IP
 address, so an address cannot become an `ssh` option; a length under 120
-slots, since the growth rule needs quarters of at least 30 rounds, or over
+slots, since the growth rule needs quarters of at least 30 rounds, or, on QEMU, over
 half a day, since the QEMU boot runs under one host-tool deadline of at most a
-day that also holds its tails and its boot, refused before anything is built; and, on
+day that also holds its tails and its boot, refused before anything is built, or on the board over a day; and, on
 the board, a build record whose SHA-256 is not the card's the operator
 names. The judge refuses a record whose files do not parse, with a
 diagnostic naming the file and line, and gives no answer for it.
@@ -2198,8 +2200,10 @@ SSH port forward and nothing else. The rounds run in the `verify` of the
 command shell's checkpoint, which first waits up to 240 s for the SSH
 daemon to admit a login that only echoes and counts in no round; that
 verify is given the soak's length plus a fixed 600 s, which covers the
-logins outside the length and two screenshots taken 61 s apart for a
-person to look at (not judged), and once it returns the end mark is typed at
+logins outside the length and two screenshots taken 61 s apart after the
+closing round, kept in the record as `screen-0.ppm` and `screen-1.ppm`
+for a person to look at (not judged; one that fails is noted in the record's
+`screens.txt` and the soak goes on), and once it returns the end mark is typed at
 the shell and the last checkpoint waits for its line. At the end `eth` and
 `sol` read `fresh` and `btc` reads `stale` with `{status,503}`, since the
 fixture answers btc's ticker with 503 after its first five answers. If
@@ -2209,8 +2213,16 @@ judges the serial log and the record it kept. That the cell's console
 offers the `%` prompt is unverified; without it the end mark never comes,
 the checkpoint raises `TranscriptTimeout` and the quotes check is unknown.
 The board's soak is run as `tools/erx soak board --address A --identity KEY
---receipt RECEIPT`, kept awake for the day, and judged with `tools/erx soak
-judge RUN --console screenlog.0` after `echo soak: end` is typed at the
+--receipt RECEIPT --card SHA256 [--length SECONDS] [--run NAME]` against
+a board the operator booted from the card, for a day unless `--length`
+says otherwise, reaching its daemon at A on
+root's SSH port with the private key KEY; RECEIPT is the card's build
+record, `sdcard.img.receipt.json`, and SHA256 the card image's, which
+that record must name as its artifact's, and the record takes the commit
+the build record names. The driver does not read the console: the
+operator keeps it (in `screen`'s log, `screenlog.0`), so the driver's
+own report leaves the quotes unknown, and the soak is judged with
+`tools/erx soak judge RUN --console screenlog.0` after `echo soak: end` is typed at the
 console's `%` prompt; the operator's `notes.md` in the record holds the
 board's revision, the card's make and size, the power supply, the switch or
 router and its DHCP lease time, and what the screen showed at the start and

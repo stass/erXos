@@ -84,22 +84,21 @@ class DevKeyTest < Minitest::Test
   end
 
   def test_the_ssh_argument_vector_keeps_the_key_out_of_the_agent
-    pair = Erx::DevKey::Pair.new(directory: '/k', public_line: 'unused')
     assert_equal ['ssh', '-F', '/dev/null', '-o', 'AddKeysToAgent=no', '-o', 'IdentitiesOnly=yes',
                   '-a', '-x', '-o', 'ClearAllForwardings=yes', '-o', 'ControlMaster=no', '-o', 'ControlPath=none',
-                  '-o', 'StrictHostKeyChecking=accept-new', '-o', 'GlobalKnownHostsFile=/dev/null',
+                  '-o', 'CheckHostIP=no', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'GlobalKnownHostsFile=/dev/null',
                   '-o', 'UserKnownHostsFile=/boot/known_hosts', '-o', 'HostKeyAlias=erxos-development',
                   '-i', '/k/id_ed25519', '-p', '2222', '--', 'root@127.0.0.1'],
-                 Erx::DevKey.ssh_argv(pair: pair, port: 2222, known_hosts: '/boot/known_hosts')
+                 Erx::DevKey.ssh_argv(identity: '/k/id_ed25519', port: 2222, known_hosts: '/boot/known_hosts')
     # A command is one argument after the destination, which ssh sends unchanged.
     assert_equal ['--', 'root@127.0.0.1', 'echo hi'],
-                 Erx::DevKey.ssh_argv(pair: pair, port: 2222, known_hosts: '/boot/known_hosts', command: 'echo hi').last(3)
+                 Erx::DevKey.ssh_argv(identity: '/k/id_ed25519', port: 2222, known_hosts: '/boot/known_hosts', command: 'echo hi').last(3)
     # An empty command would ask for a shell, and an array would be several arguments.
     ['', %w[echo hi]].each do |command|
-      assert_raises(Erx::Error) { Erx::DevKey.ssh_argv(pair: pair, port: 2222, known_hosts: '/boot/known_hosts', command: command) }
+      assert_raises(Erx::Error) { Erx::DevKey.ssh_argv(identity: '/k/id_ed25519', port: 2222, known_hosts: '/boot/known_hosts', command: command) }
     end
     ['-oProxyCommand=x', 'root@elsewhere', ''].each do |user|
-      assert_raises(Erx::Error) { Erx::DevKey.ssh_argv(pair: pair, port: 2222, known_hosts: '/boot/known_hosts', user: user) }
+      assert_raises(Erx::Error) { Erx::DevKey.ssh_argv(identity: '/k/id_ed25519', port: 2222, known_hosts: '/boot/known_hosts', user: user) }
     end
   end
 
@@ -109,10 +108,23 @@ class DevKeyTest < Minitest::Test
   PATHS_SSH_WOULD_REWRITE = ['/a b/known_hosts', '/a/%d', '/a/${HOME}', '~/known_hosts', 'relative', "/a/\"b"].freeze
 
   def test_a_path_ssh_would_rewrite_is_refused
-    pair = Erx::DevKey::Pair.new(directory: '/k', public_line: 'unused')
     PATHS_SSH_WOULD_REWRITE.each do |path|
-      assert_raises(Erx::Error) { Erx::DevKey.ssh_argv(pair: pair, port: 2222, known_hosts: path) }
+      assert_raises(Erx::Error) { Erx::DevKey.ssh_argv(identity: '/k/id_ed25519', port: 2222, known_hosts: path) }
+      assert_raises(Erx::Error) { Erx::DevKey.ssh_argv(identity: path, port: 2222, known_hosts: '/boot/known_hosts') }
       assert_raises(Erx::Error) { Erx::DevKey::Pair.new(directory: path, public_line: 'unused') }
+    end
+  end
+
+  # A machine on the network (the board's soak) is reached by its host name or its IP
+  # address, never by a word ssh would read as an option, a user or a second argument.
+  def test_the_machine_is_a_host_name_or_an_ip_address
+    argv = ->(host) { Erx::DevKey.ssh_argv(identity: '/k/id_ed25519', port: 2222, known_hosts: '/boot/known_hosts', host: host) }
+    ['pi4.example.org', 'pi4', '192.0.2.7', '2001:db8::7', 'fe80::1%en0'].each do |host|
+      assert_equal ['--', "root@#{host}"], argv.call(host).last(2)
+    end
+    ['-oProxyCommand=x', 'root@pi4', 'a b', '', '192.0.2.0/24', '[::1]', 'pi4.', 'a..b', '-pi4', 'pi_4', '::g',
+     "pi4\n", 'x' * 254, nil].each do |host|
+      assert_raises(Erx::Error) { argv.call(host) }
     end
   end
 

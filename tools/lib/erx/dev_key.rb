@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'ipaddr'
 require 'securerandom'
 require_relative 'error'
 require_relative 'generated_abi'
@@ -78,17 +79,29 @@ module Erx
     # agent, and nothing is forwarded to the guest (SshHardening); and the guest's host key
     # is checked against the boot's known-hosts file alone (KNOWN_HOSTS).
     SSH_OPTIONS = ['-F', File::NULL, '-o', 'AddKeysToAgent=no', '-o', 'IdentitiesOnly=yes',
-                   *SshHardening::OPTIONS, '-o', 'StrictHostKeyChecking=accept-new', '-o', "GlobalKnownHostsFile=#{File::NULL}"].freeze
+                   *SshHardening::OPTIONS, '-o', 'CheckHostIP=no', '-o', 'StrictHostKeyChecking=accept-new', '-o', "GlobalKnownHostsFile=#{File::NULL}"].freeze
 
     module_function
 
-    # The host's ssh to user at the guest whose daemon the host's loopback port port
-    # reaches, logging in with pair's key and checking the guest's host key against the
-    # boot's known_hosts file under HOST_KEY_ALIAS, with options before the destination
-    # and command, when given, after it: one argument, which ssh sends unchanged as the
-    # exec request's command and the guest runs with rc -c (docs/design-ssh.md,
-    # "Stages"). Without one the guest runs a shell.
-    def ssh_argv(pair:, port:, known_hosts:, user: 'root', options: [], command: nil)
+    # Where a guest's daemon is reached: the host's loopback port forwarded to it.
+    LOOPBACK = '127.0.0.1'
+    # A machine on the network, the board's soak's (docs/design-platforms.md, "The soak"),
+    # is a host name of letters, digits and inner hyphens in dot-separated labels, or an
+    # IP address, an IPv6 one with its zone; neither can begin with '-' or hold '@',
+    # whitespace or '/', so it is never read as an option, a user or a second argument.
+    HOST_LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+    HOST_NAME = /\A#{HOST_LABEL}(?:\.#{HOST_LABEL})*\z/
+    IPV6 = /\A[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*(?:%[A-Za-z0-9]+)?\z/
+    HOST_BYTES = 253
+
+    # The host's ssh to user at host's daemon on port, by default the guest whose daemon
+    # the host's loopback port port reaches, logging in with the private key at identity
+    # and checking the machine's host key against the known_hosts file under
+    # HOST_KEY_ALIAS, with options before the destination and command, when given, after
+    # it: one argument, which ssh sends unchanged as the exec request's command and the
+    # machine runs with rc -c (docs/design-ssh.md, "Stages"). Without one the machine runs
+    # a shell.
+    def ssh_argv(identity:, port:, known_hosts:, host: LOOPBACK, user: 'root', options: [], command: nil)
       raise Error, 'an ssh port is a port number' unless port.is_a?(Integer) && port.between?(1, 65_535)
       # A name that began with '-' would be read as one of ssh's options.
       raise Error, "#{user.inspect} is not a user name" unless user.is_a?(String) && /\A[a-z_][a-z0-9_-]{0,31}\z/.match?(user)
@@ -97,8 +110,23 @@ module Erx
       raise Error, 'an ssh command is a non-empty string' unless command.nil? || (command.is_a?(String) && !command.empty?)
 
       plain_path(known_hosts, what: 'the known-hosts file')
+      plain_path(identity, what: 'the identity file')
+      machine(host)
       ['ssh', *SSH_OPTIONS, '-o', "UserKnownHostsFile=#{known_hosts}", '-o', "HostKeyAlias=#{HOST_KEY_ALIAS}",
-       '-i', pair.private_path, '-p', port.to_s, *options, '--', "#{user}@127.0.0.1", *command]
+       '-i', identity, '-p', port.to_s, *options, '--', "#{user}@#{host}", *command]
+    end
+
+    # host, once it is a host name or an IP address (HOST_NAME, IPV6); raises otherwise.
+    def machine(host)
+      return host if host.is_a?(String) && host.bytesize <= HOST_BYTES && (HOST_NAME.match?(host) || ipv6?(host))
+
+      raise Error, "#{host.to_s.dump[0, 80]} is not a host name or an IP address"
+    end
+
+    def ipv6?(host)
+      IPV6.match?(host) && IPAddr.new(host).ipv6?
+    rescue IPAddr::Error
+      false
     end
 
     # path, which must be a PLAIN_PATH; what names it in the error.

@@ -702,7 +702,7 @@ module Erx
       # the clone's development login key, booted on a fresh data medium with the SSH
       # forward beside the quotes relay, the fixture answering SOAK_ANSWERS. points is
       # given the command shell's checkpoint, the development login key, the host's port of
-      # the SSH forward, the boot's slot image, its serial log's path and each quote's
+      # the SSH forward, the boot's slot image, its serial log's path, its QMP socket and each quote's
       # expected last state (SOAK_STATES), and answers the points from the shell on (Soak.qemu_points).
       # leak boots the leaking fixture (Kiosk.leaking) instead, in a work directory of its
       # own, so the two soaks can run side by side.
@@ -715,9 +715,9 @@ module Erx
         key = DevKey.ensure(directory: DevKey.directory(root: @root, runner: @runner), runner: @runner)
         forward = QemuPlan::Forward.new(host: NetDevice.free_tcp_port, guest: DevKey::PORT)
         quotes_boot("hvf-1cpu#{QUOTES}", kiosk.package, fiasco, work, answers: SOAK_ANSWERS, login_key: key.public_line,
-                                                                      forward: forward) do |shell, serial, _socket, directory|
+                                                                      forward: forward) do |shell, serial, socket, directory|
           points.call(shell, key: key, port: forward.host, image: File.join(directory, 'slot.boot'), serial_log: serial,
-                             quotes: SOAK_STATES)
+                             socket: socket, quotes: SOAK_STATES)
         end
       end
 

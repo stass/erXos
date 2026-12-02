@@ -180,11 +180,7 @@ module Erx
     # tree that was no checkout, or one that would publish a host's paths, is
     # refused.
     def card_record(bytes, sha256:, commit:)
-      record = JsonInput.parse(bytes, max_bytes: BootPartition::RECORD_BYTES, label: "the card's build record")
-      artifact = { 'path' => BootPartition::IMAGE, 'sha256' => sha256 }
-      unless record.is_a?(Hash) && record['artifact'] == artifact
-        raise Error, "the card's build record is not of this card, #{BootPartition::IMAGE} with SHA-256 #{sha256}"
-      end
+      record = BootPartition.card_record(bytes, sha256: sha256)
       unless record['source'] == { 'commit' => commit, 'dirty' => false }
         raise Error, "the card's build record does not name #{commit}, with no changes, as the source it was built from"
       end

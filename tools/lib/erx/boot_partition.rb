@@ -15,6 +15,7 @@ require_relative 'board_tree'
 require_relative 'boot_partition_settings'
 require_relative 'build_kind'
 require_relative 'bounded_file'
+require_relative 'json_input'
 require_relative 'build_path'
 require_relative 'dependencies'
 require_relative 'device_kinds'
@@ -455,6 +456,15 @@ module Erx
 
     # The most of a place an error names, so a long key does not fill the log.
     PLACE_CHARACTERS = 200
+
+    # The card's build record, parsed from bytes, once it names sha256 as its card's
+    # (IMAGE's); the website and the board's soak each apply their own rule to its source.
+    def card_record(bytes, sha256:)
+      record = JsonInput.parse(bytes, max_bytes: RECORD_BYTES, label: "the card's build record")
+      return record if record.is_a?(Hash) && record['artifact'] == { 'path' => IMAGE, 'sha256' => sha256 }
+
+      raise Error, "the card's build record is not of this card, #{IMAGE} with SHA-256 #{sha256}"
+    end
 
     # receipt, once every string in it is printable ASCII and none names an absolute
     # path, which would carry the build host's directories, and a user's name with

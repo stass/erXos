@@ -53,7 +53,7 @@ goes to the document of the subsystem its component pointer names.
 * [Network](docs/todo-network.md#stopgap-replacements): the network stack (`erx_net`), WiFi and HTTPS clients.
   2 items (2 Medium).
 * [Drivers and platforms](docs/todo-drivers.md#stopgap-replacements): drivers and the device layer: PCIe, DMA, the device tree, GENET, SD, UART, the platforms and boards.
-  54 items (3 High, 30 Medium, 21 Low).
+  53 items (3 High, 29 Medium, 21 Low).
 * [Shell and programs](docs/todo-shell.md#stopgap-replacements): the command shell (rc), programs, the console line and the terminal.
   4 items (1 Medium, 3 Low).
 * [Apps and the start service](docs/todo-apps.md#stopgap-replacements): applications and packages, the demo apps.
@@ -221,12 +221,10 @@ document's "residual risks accepted" paragraph.
   flag. Once built, every domain but the system domain under `erx.det=1` answers `emu`,
   with a plain space and the interpreter's shared-code decision.
 * [High] Soak (tools/lib/erx/soak.rb, tools/lib/erx/soak_judge.rb, docs/design-platforms.md "The
-  soak"): the judge, the record, the rounds, `tools/erx soak judge` and `tools/erx soak qemu` exist,
-  and the 20-minute QEMU soak (120 rounds, HVF, 1 CPU) passes. Still to build: `tools/erx soak board`, which
-  waits on what the design's RECEIPT names (the published card's build record, with the card
-  image's SHA-256 given and checked, is the candidate) and on reaching an address other than
-  127.0.0.1 (`DevKey.ssh_argv`), and writes every quote fresh into its record; the QEMU
-  soak's two screenshots. The inspect reads `/proc/apps`, which the system serves until
+  soak"): the judge, the record, the rounds, `tools/erx soak judge`, `tools/erx soak qemu` with its
+  two screenshots and `tools/erx soak board` exist, and the 20-minute QEMU soak (120 rounds, HVF,
+  1 CPU) passes. Still to do: the board's soak on the 4 GB Pi 4 from the published card, and a
+  QEMU run that shows the screenshots kept. The inspect reads `/proc/apps`, which the system serves until
   the service-trees item of docs/todo-apps.md renames it `/proc/svc` as docs/design-app-trees.md names it. Open in the driver and judge, each Low:
   a boot that fails before its first round still uses up the record's name; ssh's stderr from
   the machine can read as the host's failure, and the admission wait blames the machine for a
