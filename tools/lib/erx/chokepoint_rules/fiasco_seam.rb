@@ -458,6 +458,9 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/function_api/*.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_irq/guest.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_task/program.c'),
+                  # native_space's call_rights case passes a task a contiguous object with PHYS and without,
+                  # for erx_mem_dma_addr.
+                  Chokepoints::Site.new(glob: 'test/guest/native_space/guest.c', permits: /\Aerx_mem_create_contiguous\z/),
                   # The device NIF's harness, whose stand-in for the backend defines the create.
                   Chokepoints::Site.new(glob: 'test/fixtures/erx_device_harness.c')],
           seed: { 'liberx/system/dom_lib.c' => "void f(void) { erx_mem_create_contiguous(0, 0, 4096, 0, &m); }\n",
