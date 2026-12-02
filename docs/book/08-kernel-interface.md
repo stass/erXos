@@ -361,9 +361,10 @@ the caller's other threads can rewrite the UTCB meanwhile. The decoder
 has a fuzz target that feeds it random messages
 (`tools/fuzz/service_wire_fuzz.c`). All of this is Built.
 
-What the decoder passes on goes next to admission, which checks every
-handle the request names before the call's own code runs (section
-8.4.1). That step is designed and not built.
+What the decoder passes on goes next to admission, which refuses a
+root-only call from any other task and then checks every handle the
+request names, before the call's own code runs (section 8.4.1). That
+step is designed and not built.
 
 ### 8.3.4 One request end to end: a domain's crash area
 
@@ -511,18 +512,22 @@ no live slot, so a forged, closed and stale handle look alike. Only then does an
 `ERX_ETYPE`. Otherwise the lookup returns the record.
 
 In the design, no call's code looks a handle up at all. Each call's
-request is declared once in `abi/erx_abi.txt`, with every field that
-holds a handle, the kind of object it must name and the rights it
-needs, and the build turns that into the call's **admission plan**.
-The service runs the plan before the call's code, one lookup per
-handle, and stops at the first refusal, so a refused call changes
-nothing; the call's code receives the records the plan admitted, each
-with the rights its holder has, and nothing that would let it look up
-another. A new call cannot reach the service without its plan, since
-the build refuses a request whose handle fields are not all declared,
-and a build check fails on any other caller of the lookup
-([design-fiasco.md, Handles](../design-fiasco.md#handles)). This is
-designed and not built: today each call's code looks its handles up
+request is declared once in `abi/erx_abi.txt`, with whether the root
+alone may make it, and with every field that holds a handle, the kind
+of object it must name and the rights it needs; the build turns that
+into the call's **admission plan**. The service refuses a root-only
+call from any other task first, then runs the plan before the call's
+code, one lookup per handle, and stops at the first refusal, so a
+refused call changes nothing. The call's code receives the objects the
+plan admitted, each with the rights its holder has, and every
+operation it can apply to an object takes one of those, never a bare
+record number, so it can act only on what it was handed. A new call
+cannot reach the service without its plan, since the build refuses a
+request whose handle fields are not all declared, the lookup is
+private to the handle table, and a build check fails on any other
+caller of admission ([design-fiasco.md,
+Handles](../design-fiasco.md#handles)). This is designed and not
+built: in the built service each call's code looks its handles up
 itself.
 
 So a handle is meaningless outside its table, as chapter 2's slot

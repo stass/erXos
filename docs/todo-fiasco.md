@@ -1065,7 +1065,16 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_fiasco_cap_request`): give `erx_cap_dup` the mask erXos's kernel's call takes (`include/erx/cap.h`), a
   generated request with a mask field, the decoder and the dispatch (`service.c`, `ERX_FIASCO_CALL_CAP_DUP`)
   passing it to the body's copy, and its callers passing their masks, with the
-  *rights shrink* case's first clause, a duplicate with a narrower mask, as its test.
+  *rights shrink* case's first clause, a duplicate with a narrower mask, as its test. The design admits every
+  call's handles before its body by a plan generated from `wire fiasco_call` ([design-fiasco.md](design-fiasco.md#handles),
+  "Admission"): a `caller root|any` member on every member, checked before admission, in place of the root-only
+  checks of eleven bodies; the admission loop in `handles.c` with the lookup static and no
+  `erx_backend_handle_find` or `erx_fiasco_object_find`; one admitted type per object type, taken by the
+  effects a body calls; and the `admit-callers` check. Every caller that passes `ERX_CAP_NULL` or 0 as its own
+  budget, or as `erx_thread_create`'s space, passes `ERX_CAP_SELF` instead, with no shim, and the guards that
+  keep `ERX_CAP_NULL` away from a budget argument go (`liberx/system/dom_apply.c`, `apply_object`'s default case
+  and `erx_dom_lib_code_object`'s check; `dom_boot_view.c`, `boot_principals`). The plans need the thread
+  handles item first, since a thread argument is an entry.
 * [Medium] Fiasco backend, placement rights of the request gate and the thread semaphores
   (`liberx/backend/fiasco/service_task.c:306-308`, `service.c:732-734`): both are mapped into the task with
   `L4_CAP_FPAGE_RWS`, where the design places the gate with the send right alone and a semaphore with only the

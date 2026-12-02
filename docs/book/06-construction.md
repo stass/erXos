@@ -188,11 +188,11 @@ Each entry records its rights, but only a few calls check them: a
 mapping, a copy, a supply and the wall clock's setter ask for the
 rights they need, and destroying an object is kept to the task that
 created it. Any other call lets a holder use an object as its type
-allows. The design closes that gap; it is designed and not built. A create records its creation kind's
-default rights, which shrink when the handle is duplicated or passed,
-and every call checks the rights it needs before its own code runs,
-through a plan the build generates from the call's declaration in the
-ABI file.
+allows. The design closes that gap; it is designed and not built. A
+create records its creation kind's default rights, which shrink when
+the handle is duplicated or passed, and every call checks the rights it
+needs before its own code runs, through a plan the build generates from
+the call's declaration in the ABI file.
 
 ### 6.2.3 Budgets
 
