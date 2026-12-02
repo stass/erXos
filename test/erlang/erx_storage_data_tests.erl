@@ -16,7 +16,8 @@
 -export([cases/0, run/2]).
 -export([log/2]).
 -export([a_tree_reaches_only_its_own/3, a_state_tree_reaches_only_its_own/3,
-         a_home_reaches_only_its_own/3, a_grant_without_its_root_is_not_started/3]).
+         a_home_reaches_only_its_own/3, a_home_grant_never_leaves_its_root/3,
+         a_grant_without_its_root_is_not_started/3]).
 
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
@@ -28,8 +29,8 @@
 
 -doc "The layout's cases, each run by run/2.".
 cases() ->
-    [a_home_reaches_only_its_own, a_tree_reaches_only_its_own, a_state_tree_reaches_only_its_own,
-     a_grant_without_its_root_is_not_started].
+    [a_home_reaches_only_its_own, a_home_grant_never_leaves_its_root, a_tree_reaches_only_its_own,
+     a_state_tree_reaches_only_its_own, a_grant_without_its_root_is_not_started].
 
 -doc "Case over a fresh volume of Start's backend, after the mount step made its layout.".
 run(Case, Start) ->
@@ -44,6 +45,7 @@ run(Case, Start) ->
 %%% erXos's F2FS
 
 a_home_reaches_only_its_own_test() -> run(a_home_reaches_only_its_own, fun f2fs/0).
+a_home_grant_never_leaves_its_root_test() -> run(a_home_grant_never_leaves_its_root, fun f2fs/0).
 a_tree_reaches_only_its_own_test() -> run(a_tree_reaches_only_its_own, fun f2fs/0).
 a_state_tree_reaches_only_its_own_test() -> run(a_state_tree_reaches_only_its_own, fun f2fs/0).
 a_grant_without_its_root_is_not_started_test() -> run(a_grant_without_its_root_is_not_started, fun f2fs/0).
@@ -515,6 +517,50 @@ a_home_reaches_only_its_own(Module, Volume, _Stop) ->
              error:function_clause -> ok
          end,
     ok.
+
+%% A second user's home grant never reaches the first user's files (docs/design-files.md,
+%% "A user's home", "The entry"): bob's grant, and root's, find no other home and none
+%% of the volume's other trees (packages, log, etc, apps, bt, ssh) below their roots, so
+%% opening alice's note answers enoent; a name that is absolute or holds more
+%% than one path name is refused before any walk, make or rename; and a symlink bob
+%% makes pointing above his home, relative or absolute, is a node of his own that the
+%% server never follows: a walk below it answers enotdir, an open eloop, and its
+%% readlink only the target text, which a client resolves in its own namespace.
+a_home_grant_never_leaves_its_root(Module, Volume, _Stop) ->
+    {Alice, AliceRoot} = home_grant(Module, Volume, <<"alice">>),
+    {Bob, BobRoot} = home_grant(Module, Volume, <<"bob">>),
+    ok = made(Module, AliceRoot, <<"note">>, Alice),
+    {RootHome, RootRoot} = home_grant(Module, Volume, <<"root">>),
+    Others = [<<"alice">>, <<"home">>, <<"root">>, <<"note">>, <<"packages">>, <<"log">>, <<"etc">>,
+              <<"apps">>, <<"bt">>, <<"ssh">>],
+    [{error, enoent}] = lists:usort([Module:walk(Root, Name, Grant)
+                                     || {Grant, Root} <- [{Bob, BobRoot}, {RootHome, RootRoot}], Name <- Others]),
+    Paths = [<<"/">>, <<"/home/alice/note">>, <<"/data/home/alice">>, <<"alice/note">>,
+             <<"home/alice/note">>, <<"../alice">>, <<"./alice">>, <<"alice", 0>>],
+    [{error, einval}] = lists:usort([Module:walk(BobRoot, Path, Bob) || Path <- Paths] ++
+                                    [Module:make(BobRoot, Path, ?RDWR, Bob) || Path <- Paths] ++
+                                    [Module:make(BobRoot, Path, ?DIRECTORY, Bob) || Path <- Paths] ++
+                                    [Module:rename(BobRoot, Path, BobRoot, <<"moved">>, Bob) || Path <- Paths]),
+    Targets = [<<"../alice/note">>, <<"../alice">>, <<"/data/home/alice/note">>, <<"/home/alice">>, <<"/">>],
+    Links = [begin
+                 Name = integer_to_binary(erlang:phash2(Target)),
+                 {ok, _, {?ERX_P9_QTSYMLINK, _, _}} = Module:make(BobRoot, Name, {symlink, Target}, Bob),
+                 {ok, Link, {?ERX_P9_QTSYMLINK, _, _}} = Module:walk(BobRoot, Name, Bob),
+                 {ok, Target} = Module:readlink(Link, Bob),
+                 {error, eloop} = Module:open(Link, 0, Bob),
+                 [{error, enotdir}] = lists:usort([Module:walk(Link, Below, Bob) || Below <- [<<"note">>, <<"alice">>]]),
+                 Name
+             end || Target <- Targets],
+    Listed = lists:sort(Links),
+    Listed = listed(Module, BobRoot, Bob),
+    [<<"note">>] = listed(Module, AliceRoot, Alice),
+    ok.
+
+%% The home grant of User and its root.
+home_grant(Module, Volume, User) ->
+    Grant = rooted(Module, Volume, home, home, User),
+    {ok, <<"data">>, Root, {?ERX_P9_QTDIR, _, _}} = Module:root(Grant),
+    {Grant, Root}.
 
 %% A grant whose root the volume lacks fails its start at root/1 rather than fixing a
 %% made-up root, and a grant of a volume that has ended answers eio.

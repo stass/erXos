@@ -15,6 +15,7 @@ class ErxStorageDataTest < Minitest::Test
   F2FS = 'erlang/apps/erx_f2fs/src/erx_f2fs.erl'
   VOLUME = 'erlang/apps/erx_f2fs/src/erx_f2fs_volume.erl'
   GRANTS = 'erlang/apps/erx_files/src/erx_fs_grants.erl'
+  REQUEST = 'erlang/apps/erx_f2fs/src/erx_f2fs_request.erl'
   CASES = 'test/erlang/erx_storage_data_tests.erl'
   # erx_f2fs_volume_tests starts the volumes, and needs the modules its helpers call.
   TESTS = [*%w[test/erlang/erx_f2fs_codec_tests.erl test/erlang/erx_f2fs_corpus.erl
@@ -31,6 +32,15 @@ class ErxStorageDataTest < Minitest::Test
              anchor: "            ok = made_home(Module, Volume, Home),\n            {ok, Home};",
              replacement: "            ok = made_home(Module, Volume, Home),\n            {ok, <<\"/\">>};",
              caught_by: 'a_home_reaches_only_its_own_test'),
+    Seed.new(fault: "the home rule answering the volume's root, so a second user reaches the first's home",
+             source: LAYOUT,
+             anchor: "            ok = made_home(Module, Volume, Home),\n            {ok, Home};",
+             replacement: "            ok = made_home(Module, Volume, Home),\n            {ok, <<\"/\">>};",
+             caught_by: 'a_home_grant_never_leaves_its_root_test'),
+    Seed.new(fault: 'a name holding a slash walked as one name', source: REQUEST,
+             anchor: 'case binary:match(Name, [<<"/">>, <<0>>]) of',
+             replacement: 'case binary:match(Name, [<<0>>]) of',
+             caught_by: 'a_home_grant_never_leaves_its_root_test'),
     Seed.new(fault: "a rooted grant keeping its tree's rules", source: GRANTS,
              anchor: '{ok, Root} -> {ok, {Volume, Root, #{}}};',
              replacement: '{ok, Root} -> {ok, {Volume, Root, Rules}};',
