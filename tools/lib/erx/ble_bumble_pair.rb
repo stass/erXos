@@ -109,13 +109,13 @@ module Erx
     end
 
     # Runs points with the operator (Operator), each to its step; stops at the first that
-    # does not pass, and after the last adds the bond's name row's unsupported half.
+    # does not pass, and after the last shows and adds the bond's name row's unsupported half.
     def run(points, operator:)
       points.each_with_object([]) do |point, steps|
         steps << checkpoint(point, operator)
         operator.show(steps.last)
         return steps unless steps.last.status == 'passed'
-      end.push(BOND_NAME)
+      end.push(BOND_NAME).tap { operator.show(BOND_NAME) }
     end
 
     def checkpoint(point, operator)

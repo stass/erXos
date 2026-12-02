@@ -108,6 +108,14 @@ class BleBumblePairTest < Minitest::Test
     assert_equal 0, Erx::BleBumbleCheck.exit_status(steps)
   end
 
+  # The bond's name row counts toward the exit status, so the run shows it like every other row.
+  def test_the_bond_s_name_row_is_shown_with_the_others
+    steps, shown = run_with(board_lines, peers: Peers.new(LEVELS))
+    row = steps.last
+    assert_equal Pair::BOND_NAME, row
+    assert_equal 1, shown.lines.count { |line| line == "#{row.status}: #{row.name}: #{row.detail}\n" }, shown
+  end
+
   # The seeded fault of the nodisplay row: the Just Works key recorded as authenticated.
   def test_a_just_works_bond_at_authenticated_fails_its_window_and_stops_the_run
     steps, = run_with(board_lines(nodisplay_level: 'authenticated'), peers: Peers.new(LEVELS))
