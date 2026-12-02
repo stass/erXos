@@ -296,11 +296,15 @@ module Erx
             system_growth_mib: 0, tmp_growth_mib: 0, apps_growth_mib: 0, root_mib: NativeRoot::DEVELOPMENT_ROOT_MIB)
       end
 
-      # The machine of memory_mib of RAM that boots the board's manifest: the apps row and
-      # root_memory grow by the room for root_memory, RAM less fiasco_reserve, that it has
-      # beyond the record's machine, or shrink by the room it lacks, so its image leaves the
-      # archive at least the room the board's leaves it and every other budget is the
-      # board's (docs/design-fiasco.md, "The production image"). The record's RAM gives the
+      # The machine of memory_mib of RAM that boots the board's manifest, with the apps row
+      # and root_memory each grown by
+      #
+      #   apps_growth_mib = root_room_mib(this RAM) - root_room_mib(the record's RAM),
+      #
+      # root_room_mib being RAM less fiasco_reserve, and shrunk where that is negative; every
+      # other budget is the board's. The archive keeps the board's room less what the boot's
+      # page index grows by (Manifest::RootStartup.page_index_bytes, 24 MiB at 3072 MiB),
+      # which Pack's check proves (docs/design-fiasco.md, "The production image"). The record's RAM gives the
       # development machine; QEMU virt's machine of more RAM (`tools/erx boot --memory-mib`)
       # gives an app a larger share; a board's RAM ends where its hardware's does, so a
       # board machine of more than its record's is refused (ram_ranges).

@@ -23,6 +23,8 @@ module Erx
   module QemuPlan
     # The guest CPU counts a plan accepts.
     CPUS = (1..8)
+    # The guest RAM, in MiB, a plan accepts.
+    MEMORY_MIB = (96..4096)
     # Where QEMU's generic loader puts a board's boot stages, for a board whose firmware QEMU
     # does not run (docs/design-platforms.md, "Bring-up under QEMU"): the boot stub (BL31,
     # where CPU 0 starts), the bootable file, at the address the stub enters, and the device
@@ -443,8 +445,8 @@ module Erx
       unless cpus.is_a?(Integer) && CPUS.cover?(cpus)
         raise Error, "CPU count must be between #{CPUS.min} and #{CPUS.max}"
       end
-      unless memory_mib.is_a?(Integer) && memory_mib.between?(96, 4096)
-        raise Error, 'guest memory must be between 96 and 4096 MiB'
+      unless memory_mib.is_a?(Integer) && MEMORY_MIB.cover?(memory_mib)
+        raise Error, "guest memory must be between #{MEMORY_MIB.min} and #{MEMORY_MIB.max} MiB"
       end
       unless disks.is_a?(Array) && disks.size <= MAX_DISKS && disks.all?(Disk)
         raise Error, "disks are up to #{MAX_DISKS} QemuPlan::Disk values"

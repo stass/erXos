@@ -201,6 +201,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Stopgap replacements
 
+* [Low] image build, the apps row grown by a machine's added RAM (`ProductionImage::Machine.of_ram`,
+  `tools/erx boot --memory-mib`): QEMU virt's larger test machine gives apps its added RAM through the
+  manifest's `apps` row. Delete that path, keeping only the raspi4b model's shrink, once the `users` pool
+  sizes app memory from the machine at boot ([design-app-model.md](design-app-model.md#memory), step 9
+  of its order of work).
 * [High] [design-apps.md](design-apps.md): the code the design asks for, in the order
   [Track A](plan.md#track-a-apps) builds it. Built: the `start` rows and property 17's structural clauses and
   its planning clause (root's console session and each enabled row's session planned by the domain library beside

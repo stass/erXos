@@ -464,7 +464,9 @@ The row's size follows from how the build counts it:
     1.42 GiB each, room for an unkernel machine apiece. QEMU's `raspi4b`
     model, with less RAM, boots the board's manifest with the row
     shrunk to it ([design-platforms.md](design-platforms.md#bring-up-under-qemu),
-    "The model's image").
+    "The model's image"). A QEMU `virt` machine with more RAM
+    (`tools/erx boot --memory-mib`) grows the row by what it adds
+    ([design-fiasco.md](design-fiasco.md#the-production-image)).
 
   When the archive grows past the room `max` leaves it, the packer
   refuses the image, and the board's `max` is lowered then; a `max` set

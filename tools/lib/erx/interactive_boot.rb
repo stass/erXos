@@ -258,29 +258,35 @@ module Erx
     # Builds the kernel and the image into DIRECTORY under root, replacing the
     # image an earlier boot left there, and returns the path of its boot file.
     def build_image(root:, runner:, jobs:, platform:, **tools)
-      build(root: root, runner: runner, jobs: jobs, hostlink: false, platform: platform, **tools).image
+      build(root: root, runner: runner, jobs: jobs, hostlink: false, machine: machine(platform: platform, without_web: false),
+            **tools).image
     end
 
     # The system manifest the image is built from: when without_web, the website's
     # manifest, which the platform makes from its development manifest
     # (Platform#site_manifest_source), with the website's machine's boot timeout
-    # (Machine#with_boot_timeout), else the board's development manifest as the machine of
-    # memory_mib carries it (machine, Machine#board_manifest): as checked in on the board's RAM.
-    def manifest_source(root:, platform:, without_web:, memory_mib: nil)
-      return machine(platform: platform, without_web: false, memory_mib: memory_mib).board_manifest(root) unless without_web
+    # (Machine#with_boot_timeout), else the board's development manifest as machine carries
+    # it (Machine#board_manifest): as checked in on the board's own RAM.
+    def manifest_source(root:, machine:, without_web:)
+      return machine.with_boot_timeout(machine.platform.site_manifest_source(root)) if without_web
 
-      machine(platform: platform, without_web: true).with_boot_timeout(platform.site_manifest_source(root))
+      machine.board_manifest(root)
     end
 
     # The machine the image is packed and checked on, and boots on: the website's
     # (Machine.site, the RAM the website gives its guest) when without_web, else the
     # board's manifest's (Machine.development), or with memory_mib the machine of that RAM,
     # which gives what it adds to the apps row (Machine.of_ram). Less RAM than the board's
-    # is refused: it would take the shortfall from the apps row.
+    # is refused, since it would take the shortfall from the apps row, and so is more than
+    # QEMU's harness gives a guest (QemuPlan::MEMORY_MIB). `tools/erx boot` asks for it
+    # before it builds anything, so a refusal costs nothing.
     def machine(platform:, without_web:, memory_mib: nil)
       return ProductionImage::Machine.site(platform) if without_web
       return ProductionImage::Machine.development(platform) unless memory_mib
-      raise Error, "--memory-mib #{memory_mib} is less than the board's #{platform.memory_mib} MiB" if memory_mib < platform.memory_mib
+      unless memory_mib.between?(platform.memory_mib, QemuPlan::MEMORY_MIB.max)
+        raise Error, "a machine of #{memory_mib} MiB is outside #{platform.memory_mib} MiB, the board's, to " \
+                     "#{QemuPlan::MEMORY_MIB.max} MiB, the most QEMU's harness gives a guest"
+      end
 
       ProductionImage::Machine.of_ram(platform, memory_mib)
     end
@@ -290,17 +296,16 @@ module Erx
     # medium is written beside it, and HOSTLINK_DIRECTORY under root is first
     # emptied of any socket an earlier boot left, made owner-only, and its
     # socket path checked, so a path QEMU cannot take fails before the build.
-    # With without_web the image is the website's (manifest_source); with memory_mib, the
-    # board's on the machine of that RAM (machine).
-    def build(root:, runner:, jobs:, hostlink:, platform:, without_web: false, memory_mib: nil, compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''))
+    # The image is packed for machine (InteractiveBoot.machine), which QEMU then boots;
+    # with without_web it is the website's (manifest_source).
+    def build(root:, runner:, jobs:, hostlink:, machine:, without_web: false, compiler: ENV.fetch('ERX_CLANG', ''), linker: ENV.fetch('ERX_LLD', ''))
       socket = hostlink_socket(root) if hostlink
       fiasco = Fiasco.new(root: root, runner: runner, compiler: compiler)
       fiasco.build(jobs: jobs)
       directory = ProductionImage.clear_directory(root: root, path: File.join(root, image_directory(without_web: without_web)))
       image_builder = ProductionImage.new(root: root, runner: runner, compiler: compiler, linker: linker,
-                                          machine: machine(platform: platform, without_web: without_web, memory_mib: memory_mib),
-                                          fiasco: fiasco)
-      source = manifest_source(root: root, platform: platform, without_web: without_web, memory_mib: memory_mib)
+                                          machine: machine, fiasco: fiasco)
+      source = manifest_source(root: root, machine: machine, without_web: without_web)
       # The website's image alone gets its build record, which tools/build_site.rb takes it only with.
       return Boot.new(image: image_builder.build(directory: directory, manifest_source: source, record: without_web).single, link: nil) unless socket
 

@@ -64,6 +64,10 @@ The first boots the development image with the serial console on your
 terminal and the Erlang shell's `1>` prompt; quit with Ctrl-A then X. The
 second also opens the host link, a UNIX socket that `tools/erx load`,
 `files` and `web` use. On a board, see [Raspberry Pi 4](raspberry-pi-4.md).
+A 9P2000.L client on the host mounts `tools/erx files`'s socket; the
+machine refuses a walk that names `..` with `EINVAL`, as it does for
+its own clients, which resolve `..` themselves, so a host client that
+sends `..` instead sees that error.
 
 The development image boots on 768 MiB, and its apps share about 131 MiB.
 An app that declares more `memory` than that is refused at install. To run
@@ -76,14 +80,11 @@ tools/erx boot --memory-mib 3072
 The image is then packed for, and QEMU boots, a machine of that RAM, and
 everything it adds beyond 768 MiB, less the part Fiasco keeps, goes to the
 `apps` row and to `root_memory`. 3072 MiB gives apps about 2.2 GiB, enough
-for one app that declares 2 GiB. Every other
-budget stays as the board's manifest states it. `--memory-mib` does not go
-with `--medium` or `--without-web`, whose images keep their own machine,
-and a value below 768 is refused.
-A 9P2000.L client on the host mounts `tools/erx files`'s socket; the
-machine refuses a walk that names `..` with `EINVAL`, as it does for
-its own clients, which resolve `..` themselves, so a host client that
-sends `..` instead sees that error.
+for one app that declares 2 GiB. Every other budget stays as the board's
+manifest states it. The value runs from 768 to 4096, and `--memory-mib`
+does not go with `--medium` or `--without-web`, whose images keep their
+own machine. An image packed this way boots only on its machine: booted
+with less RAM, the root refuses its `root_memory`.
 
 ## 4. Change Erlang code and load it
 

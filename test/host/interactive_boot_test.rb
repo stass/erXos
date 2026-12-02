@@ -118,9 +118,10 @@ class InteractiveBootTest < Minitest::Test
     assert Erx::InteractiveBoot.request(%w[--without-web]).without_web
     assert_raises(OptionParser::ParseError) { Erx::InteractiveBoot.request(%w[--without-web --hostlink]) }
     assert_equal PLATFORM.manifest_source(root),
-                 Erx::InteractiveBoot.manifest_source(root: root, platform: PLATFORM, without_web: false)
+                 Erx::InteractiveBoot.manifest_source(root: root, machine: Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false), without_web: false)
     # The website's image is the site manifest with the website's machine's boot timeout.
-    site = Erx::InteractiveBoot.manifest_source(root: root, platform: PLATFORM, without_web: true)
+    site = Erx::InteractiveBoot.manifest_source(root: root, machine: Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: true),
+                                                without_web: true)
     assert_equal Erx::ProductionImage::Machine.site(PLATFORM).boot_timeout_s,
                  Erx::Manifest::Edit.value(site, record: 'machine', field: 'boot_timeout_s')
     assert_equal Erx::Manifest::Frontend.render(Erx::Manifest::Frontend.read(PLATFORM.site_manifest_source(root))),
@@ -135,19 +136,22 @@ class InteractiveBootTest < Minitest::Test
 
   # --memory-mib names the machine the image is packed for and boots on
   # (Machine.of_ram): the board's manifest with the added RAM in the apps row, and QEMU's
-  # -m from the same machine. A machine with less RAM than the board's is refused.
+  # -m from the same machine. A machine with less RAM than the board's, or more than
+  # QEMU's harness gives a guest, is refused.
   def test_memory_mib_packs_and_boots_a_machine_whose_added_ram_goes_to_apps
     root = File.expand_path('../..', __dir__)
     assert_equal 3072, Erx::InteractiveBoot.request(%w[--memory-mib 3072]).memory_mib
     machine = Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false, memory_mib: 3072)
     assert_equal Erx::ProductionImage::Machine.of_ram(PLATFORM, 3072), machine
     assert_equal machine.board_manifest(root),
-                 Erx::InteractiveBoot.manifest_source(root: root, platform: PLATFORM, without_web: false, memory_mib: 3072)
+                 Erx::InteractiveBoot.manifest_source(root: root, machine: machine, without_web: false)
     argv = Erx::InteractiveBoot.argv(platform: PLATFORM, accel: 'hvf', cpus: 1, image: 'image.boot',
                                      memory_mib: machine.memory_mib)
     assert_equal '3072', argv[argv.index('-m') + 1]
-    error = assert_raises(Erx::Error) { Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false, memory_mib: 512) }
-    assert_match(/768 MiB/, error.message)
+    [512, 4097].each do |memory_mib|
+      error = assert_raises(Erx::Error) { Erx::InteractiveBoot.machine(platform: PLATFORM, without_web: false, memory_mib: memory_mib) }
+      assert_match(/#{memory_mib} MiB is outside 768 MiB, the board's, to 4096 MiB/, error.message)
+    end
   end
 
   # With a link, the second serial line listens on its socket without waiting

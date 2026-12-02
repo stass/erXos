@@ -1073,13 +1073,12 @@ module Erx
       return boot_medium(request, platform: platform, accel: accel, runner: runner) if request.medium
 
       kind = request.without_web ? 'website' : 'development'
+      machine = InteractiveBoot.machine(platform: platform, without_web: request.without_web, memory_mib: request.memory_mib)
       Terminal.puts("building the #{kind} boot image into #{InteractiveBoot.image_directory(without_web: request.without_web)}")
       boot = InteractiveBoot.build(root: ROOT, runner: runner, jobs: request.jobs, hostlink: request.hostlink,
-                                    platform: platform, without_web: request.without_web, memory_mib: request.memory_mib)
-      memory_mib = InteractiveBoot.machine(platform: platform, without_web: request.without_web,
-                                           memory_mib: request.memory_mib).memory_mib
+                                    machine: machine, without_web: request.without_web)
       argv = InteractiveBoot.argv(platform: platform, accel: accel, cpus: request.cpus, image: boot.image,
-                                  memory_mib: memory_mib, link: boot.link)
+                                  memory_mib: machine.memory_mib, link: boot.link)
       Terminal.puts("booting: accelerator #{accel}, #{request.cpus} guest CPU(s); #{InteractiveBoot::QUIT_HINT}")
       if boot.link
         Terminal.puts("host link on #{boot.link.socket}; once root's session has started, run in another terminal:")

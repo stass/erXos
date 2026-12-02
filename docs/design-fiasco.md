@@ -2082,16 +2082,16 @@ gives its guest; and `OracleQemu` boots a larger machine, since OTP's suites nee
 A machine may also differ from the record in RAM alone (`Machine.of_ram`): the board's own manifest,
 sessions and all, with the `apps` row's `memory` and `root_memory` each grown by the room for
 `root_memory`, RAM less `fiasco_reserve`, that the machine has beyond the record's, or shrunk by the
-room it lacks. Every other budget is the board's, and the archive keeps at least the room it has on
-the board. The growth is derived from the machine's RAM, which is also QEMU's `-m`, so the image and
-the boot cannot disagree. QEMU's `raspi4b` model is such a machine with less RAM
+room it lacks. Every other budget is the board's. The archive keeps the room it has on the board
+less what the boot's page index grows by with RAM (`Manifest::RootStartup.page_index_bytes`, 24 MiB
+at 3072 MiB), and Pack's check proves the archive fits. The growth is derived from the machine's
+RAM, which `tools/erx boot` also gives QEMU as `-m`, so its image and its boot cannot disagree; the
+image booted with less RAM is refused by the root, whose `root_memory` the pool cannot hold. QEMU's `raspi4b` model is such a machine with less RAM
 (`Machine.qemu_model`, [design-platforms.md](design-platforms.md#bring-up-under-qemu), "The model's
 image"); on QEMU `virt`, whose `-m` grows the record's one RAM range, `tools/erx boot --memory-mib N`
-packs and boots the development image on one with more, so an app that declares more `memory` than
+(768 to 4096) packs and boots the development image on one with more, so an app that declares more `memory` than
 the development `apps` row holds is admitted: 3072 MiB gives the row about 2.2 GiB. A board's RAM ends
-where its hardware's does, so a board machine with more RAM than its record is refused. This
-growth goes once the `users` pool sizes app memory from the machine's RAM at boot
-([design-app-model.md](design-app-model.md#memory)), which gives apps the added RAM without it.
+where its hardware's does, so a board machine with more RAM than its record is refused.
 
 | Archive entry | Kind | What it is |
 | --- | --- | --- |
