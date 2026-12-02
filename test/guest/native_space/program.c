@@ -111,18 +111,20 @@ record_take(erx_fault_t *record, uint64_t *label)
  * gate of its own, and the child given a page of its object; then a parent that names
  * no space. The child runs this program, index 0 of the slice the root passed: the map
  * refuses an index past the slice, a target that is no space, an image that is no
- * slice, and the whole archive, which only the root names, even at the program's entry. The child's first thread takes FIRST_TAG, a second create there is
- * ERX_ENOTSUP, and the start of the root's first thread in a task this one did not
- * create, whose handle the root passed, ERX_EINVAL. The child's end stops the
+ * slice, and the whole archive, which only the root names, even at the program's
+ * entry. The child's first thread takes FIRST_TAG, a second create there is
+ * ERX_ENOTSUP, and the start through the root's handle of a first thread in a task
+ * this one did not create, a value of the root's table and not of this one's,
+ * ERX_ESTALE. The child's end stops the
  * grandchild below it, and both exit records come to the gate. Its own end frees what
  * is left.
  */
 static int64_t
 mode_creator(uint64_t argument)
 {
-	const uint64_t slice = argument >> CREATOR_SLICE_SHIFT & HANDLE_MASK;
-	const uint64_t others = argument >> CREATOR_THREAD_SHIFT & CREATOR_THREAD_MASK;
-	const uint64_t entry = argument >> CREATOR_ENTRY_SHIFT;
+	const uint64_t slice = argument >> CREATOR_SLICE_SHIFT & CREATOR_SLICE_MASK;
+	const uint64_t entry = argument >> CREATOR_ENTRY_SHIFT & CREATOR_ENTRY_MASK;
+	const uint64_t others = argument >> CREATOR_THREAD_SHIFT;
 	uint64_t gate, mem, child, grandchild, refused, pc, thread, label;
 	erx_fault_t record;
 	bool child_ended = false, grandchild_ended = false;
@@ -147,7 +149,7 @@ mode_creator(uint64_t argument)
 	if (erx_thread_create(0, child, 0, ERX_THREAD_CLASS_WORKER, &thread) != ERX_OK ||
 	    erx_thread_create(0, child, 0, ERX_THREAD_CLASS_WORKER, &refused) != ERX_ENOTSUP)
 		return (47);
-	if (erx_thread_start(others) != ERX_EINVAL)
+	if (erx_thread_start(others) != ERX_ESTALE)
 		return (48);
 	if (erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK || erx_thread_start(thread) != ERX_OK)
 		return (49);

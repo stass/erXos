@@ -453,8 +453,9 @@ case_gate_queue(void)
 /*
  * A task creates spaces below its own and one with a bad parent, and runs the program in
  * its child from a slice of the program's entry that the root passed it (MODE_CREATOR in
- * program.c). The root also makes another task's first thread and passes its handle,
- * which the creator may not start: the root's own start of it then succeeds. Each
+ * program.c). The root also makes another task's first thread and passes the value
+ * of its handle, which names nothing in the creator's table: the root's own start of
+ * it then succeeds. Each
  * task's end stops and frees what it made, so the pool's pages come back.
  */
 static void
@@ -473,11 +474,12 @@ case_created(void)
 	}
 	if (passed) {
 		item_put(0, slice, ERX_HR_READ | ERX_HR_MAP, false);
-		passed = erx_cap_pass(ERX_CAP_SELF, space, 1) == ERX_OK;
+		passed = erx_cap_pass(ERX_CAP_SELF, space, 1) == ERX_OK && item_word(0, 1) <= CREATOR_SLICE_MASK &&
+		    program_entry <= CREATOR_ENTRY_MASK && thread <= UINT32_MAX;
 	}
 	if (passed)
 		status = task_finish(space, MODE_CREATOR | item_word(0, 1) << CREATOR_SLICE_SHIFT |
-		    thread << CREATOR_THREAD_SHIFT | (uint64_t)program_entry << CREATOR_ENTRY_SHIFT);
+		    (uint64_t)program_entry << CREATOR_ENTRY_SHIFT | thread << CREATOR_THREAD_SHIFT);
 	else if (space != 0)
 		task_drop(space);
 	if (thread != 0 && erx_thread_start(thread) == ERX_OK)

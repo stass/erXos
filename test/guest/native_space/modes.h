@@ -89,14 +89,17 @@
 
 /*
  * MODE_CREATOR's argument: the handle of the slice of the program's entry the root
- * passed it, and the root's handle of another task's first thread, which it may not start.
- * Its child reports under CREATOR_LABEL and the grandchild under the next label.
+ * passed it; the program's archive index, which the creator may not map without a
+ * slice; and, whole in the top half, the root's handle of another task's first thread,
+ * a value of the root's table that names nothing in the creator's. The root checks
+ * that each fits its field. Its child reports under CREATOR_LABEL and the grandchild
+ * under the next label.
  */
 #define CREATOR_SLICE_SHIFT	8u
+#define CREATOR_SLICE_MASK	UINT64_C(0xffff)
+#define CREATOR_ENTRY_SHIFT	24u
+#define CREATOR_ENTRY_MASK	UINT64_C(0xff)
 #define CREATOR_THREAD_SHIFT	32u
-#define CREATOR_THREAD_MASK	UINT64_C(0xffff)
-/* The program's archive index, which the creator may not map without a slice. */
-#define CREATOR_ENTRY_SHIFT	48u
 #define CREATOR_LABEL	UINT64_C(1)
 #define CREATOR_WAIT_NS	UINT64_C(10000000000)
 
