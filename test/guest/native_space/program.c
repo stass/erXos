@@ -209,7 +209,7 @@ static int
 clock_ask(uint64_t time_page)
 {
 	const erx_fiasco_time_set_offset_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .time_page = time_page, .offset_ns = CLOCK_ASKED_NS };
+	    .time_page.raw = time_page, .offset_ns = CLOCK_ASKED_NS };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_TIME_SET_OFFSET, &request, sizeof(request), &reply));
@@ -409,8 +409,8 @@ mode_shrink(uint64_t argument)
 static int
 child_ask(uint64_t parent)
 {
-	const erx_fiasco_mem_child_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent = parent,
-	    .budget = 0, .offset = 0, .size = PAGE };
+	const erx_fiasco_mem_child_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent.raw = parent,
+	    .budget.raw = 0, .offset = 0, .size = PAGE };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CHILD, &request, sizeof(request), &reply);
 

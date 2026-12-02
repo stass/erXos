@@ -332,11 +332,11 @@ erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap
 	uint32_t target;
 	int status;
 
-	if (request->from != ERX_CAP_SELF || request->to == ERX_CAP_SELF)
+	if (request->from.raw != ERX_CAP_SELF || request->to.raw == ERX_CAP_SELF)
 		return (ERX_ENOTSUP);
 	if (thread == NULL || request->count > ERX_MSG_CAPS)
 		return (ERX_EINVAL);
-	status = erx_fiasco_task_space_target(caller->task, request->to, &target);
+	status = erx_fiasco_task_space_target(caller->task, request->to.raw, &target);
 	if (status != ERX_OK)
 		return (status);
 	for (size_t at = 0; at < request->count; at++) {

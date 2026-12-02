@@ -795,6 +795,18 @@ limit fiasco_task_threads u32 128
 # 19 read one figure of each (docs/design-packaging.md, "The build's check").
 limit fiasco_root_slots u32 3
 
+# What this backend's own reserved values carry (docs/design-fiasco.md,
+# "Handles"): ERX_CAP_SELF as a budget, the budget the caller's space is
+# charged to; ERX_CAP_SELF as a group, the caller's home group; and an
+# own-task thread value, one of the caller's own threads. No call creates
+# an object of these kinds.
+kind fiasco_own_budget 28 budget
+  default alloc,spaces,carve,inspect,dup,give
+kind fiasco_home_group 29 group
+  default signal
+kind fiasco_own_thread 30 thread
+  default control,configure
+
 # The Phase 1 root service's wire, in a native UTCB's message registers
 # (docs/design-fiasco.md, "The root service"). A request's tag label is its
 # fiasco_call number and its first word names the calling thread; a layout's
@@ -802,59 +814,228 @@ limit fiasco_root_slots u32 3
 # reply is erx_fiasco_reply. Number 1 is the ABI's debug_log. test_space_create
 # is the test-task launcher's space_create, which marks the task as a test task,
 # and domain_space_create the domain library's, which carries the domain's bands
-# and CPU set; the service answers both only for the root.
-enum fiasco_call u32
+# and CPU set. Each member's caller, and each capability field's types and
+# rights, are its row of the admission table (docs/design-fiasco.md,
+# "Handles"), or of design-kernel.md's "Kernel calls" for a call the table
+# does not list; a request names an object only in a cap field
+# (docs/design-abi.md, "The Fiasco request binding").
+wire fiasco_call u32
+  call debug_log
+    request erx_fiasco_debug_log_request
+    caller any
   value thread_create 2
+    request erx_fiasco_thread_create_request
+    caller any
+    arg budget cap budget alloc
+    arg space cap space threads
+    arg group cap group attach or null
   value thread_start 3
+    request erx_fiasco_thread_start_request
+    caller any
+    arg thread cap thread control
   value vm_reserve 4
+    request erx_fiasco_vm_flagged_request
+    caller any
+    arg space cap space map
   value vm_commit 5
+    request erx_fiasco_vm_range_request
+    caller any
+    arg space cap space map
   value vm_decommit 6
+    request erx_fiasco_vm_range_request
+    caller any
+    arg space cap space map
   value vm_release 7
+    request erx_fiasco_vm_range_request
+    caller any
+    arg space cap space map
   value space_protect 8
+    request erx_fiasco_vm_flagged_request
+    caller any
+    arg space cap space map
   value machine_end 9
+    request erx_fiasco_machine_end_request
+    caller root
   value thread_set_affinity 10
+    request erx_fiasco_thread_set_affinity_request
+    caller any
+    arg thread cap thread configure
   value thread_reap 11
+    request erx_fiasco_thread_reap_request
+    caller any
+    arg thread cap thread none
   value mem_create 12
+    request erx_fiasco_mem_create_request
+    caller any
+    arg budget cap budget alloc
   value vm_map 13
+    request erx_fiasco_vm_map_request
+    caller any
+    arg space cap space map
+    arg mem cap memory map
   value space_create 14
+    request erx_fiasco_space_create_request
+    caller any
+    arg budget cap budget alloc,spaces
+    arg parent cap space caps
+    arg fault cap gate serve
   value image_map 15
+    request erx_fiasco_image_map_request
+    caller any
+    arg space cap space map
+    arg image cap memory map or null
   value space_stop 16
+    request erx_fiasco_space_stop_request
+    caller any
+    arg space cap space stop
   value task_join 17
+    request erx_fiasco_task_join_request
+    caller root
+    arg task cap space stop
   value mem_create_physical 18
+    request erx_fiasco_mem_physical_request
+    caller root
+    arg budget cap budget alloc
   value mem_create_contiguous 19
+    request erx_fiasco_mem_contiguous_request
+    caller root
+    arg budget cap budget alloc
   value mem_dma_addr 20
+    request erx_fiasco_mem_dma_request
+    caller any
+    arg mem cap memory phys
   value entropy_read 21
+    request erx_fiasco_entropy_read_request
+    caller any
   value entropy_add 22
+    request erx_fiasco_entropy_add_request
+    caller root
   value task_write 23
+    request erx_fiasco_task_write_request
+    caller any
   value log_read 24
+    request erx_fiasco_log_read_request
+    caller root
   value object_info 25
+    request erx_fiasco_object_info_request
+    caller root
+    arg object cap space none or null
   value cap_dup 26
+    request erx_fiasco_cap_request
+    caller any
+    arg cap cap any dup
   value cap_close 27
+    request erx_fiasco_cap_request
+    caller any
+    arg cap cap any none
   value object_destroy 28
+    request erx_fiasco_cap_request
+    caller any
+    arg cap cap any destroy
   value gate_create 29
+    request erx_fiasco_gate_create_request
+    caller any
+    arg budget cap budget alloc
   value gate_bind 30
+    request erx_fiasco_gate_bind_request
+    caller any
+    arg gate cap gate serve
+    arg thread cap thread configure or null
   value gate_wait 31
+    request erx_fiasco_gate_wait_request
+    caller any
   value irq_create 32
+    request erx_fiasco_irq_create_request
+    caller any
+    arg budget cap budget alloc
   value irq_bind 33
+    request erx_fiasco_irq_bind_request
+    caller any
+    arg irq cap irq bind
+    arg target cap group signal or thread configure
   value time_set_offset 36
+    request erx_fiasco_time_set_offset_request
+    caller any
+    arg time_page cap memory write
   value irq_unbind 37
+    request erx_fiasco_irq_request
+    caller any
+    arg irq cap irq bind
   value gate_cancel 38
+    request erx_fiasco_gate_wait_request
+    caller any
   value budget_create 39
+    request erx_fiasco_budget_create_request
+    caller any
+    arg parent cap budget carve
   value budget_resize 40
+    request erx_fiasco_budget_resize_request
+    caller root
+    arg budget cap budget destroy
   value group_create 41
+    request erx_fiasco_group_create_request
+    caller any
+    arg budget cap budget alloc
   value dispatcher_set 42
+    request erx_fiasco_dispatcher_request
+    caller any
+    arg thread cap thread configure
   value cap_pass 43
+    request erx_fiasco_cap_pass_request
+    caller any
+    arg from cap space caps
+    arg to cap space caps
   value image_slice 44
+    request erx_fiasco_image_slice_request
+    caller root
+    arg budget cap budget alloc
+    arg image cap memory carve or null
   value mem_copy 45
+    request erx_fiasco_mem_copy_request
+    caller any
+    arg dst cap memory write
+    arg src cap memory read
   value release_entry 46
+    request erx_fiasco_release_entry_request
+    caller any
+    arg release cap memory read
   value group_configure 47
+    request erx_fiasco_group_configure_request
+    caller any
+    arg group cap group configure
   value log_take 48
+    request erx_fiasco_log_take_request
+    caller root
   value mem_create_paged 49
+    request erx_fiasco_mem_create_request
+    caller any
+    arg budget cap budget alloc
   value mem_supply 50
+    request erx_fiasco_mem_copy_request
+    caller any
+    arg dst cap memory supply
+    arg src cap memory read
   value mem_seal 51
+    request erx_fiasco_cap_request
+    caller any
+    arg cap cap memory supply
   value mem_child 52
+    request erx_fiasco_mem_child_request
+    caller any
+    arg parent cap memory read,child
+    arg budget cap budget alloc
   value test_space_create 53
+    request erx_fiasco_space_create_request
+    caller root
+    arg budget cap budget alloc,spaces
+    arg parent cap space caps
+    arg fault cap gate serve or null
   value domain_space_create 54
+    request erx_fiasco_domain_space_create_request
+    caller root
+    arg space.budget cap budget alloc,spaces
+    arg space.parent cap space caps
+    arg space.fault cap gate serve
 
 # erx_object_info's topics and the report each writes (docs/design-abi.md,
 # "Inspection schema"; docs/design-kernel.md, "Failure handling, diagnostics
@@ -982,21 +1163,21 @@ layout erx_info_thread wire_le 8 24
 # (docs/design-fiasco.md, "Scheduling").
 layout erx_fiasco_thread_create_request wire_le 8 56
   field caller u64 0
-  field budget u64 8
-  field space u64 16
-  field group u64 24
+  field budget cap 8
+  field space cap 16
+  field group cap 24
   field thread_class u64 32
   field index u64 40
   field slot u64 48
 
 layout erx_fiasco_thread_start_request wire_le 8 24
   field caller u64 0
-  field thread u64 8
+  field thread cap 8
   field trampoline u64 16
 
 layout erx_fiasco_thread_set_affinity_request wire_le 8 24
   field caller u64 0
-  field thread u64 8
+  field thread cap 8
   field mask u64 16
 
 layout erx_fiasco_debug_log_request wire_le 8 16
@@ -1024,7 +1205,7 @@ layout erx_fiasco_log_take_request wire_le 8 24
 # erx_object_info: the window is the root's own memory, so only the root may ask.
 layout erx_fiasco_object_info_request wire_le 8 48
   field caller u64 0
-  field object u64 8
+  field object cap 8
   field topic u64 16
   field index u64 24
   field window u64 32
@@ -1032,25 +1213,24 @@ layout erx_fiasco_object_info_request wire_le 8 48
 
 layout erx_fiasco_thread_reap_request wire_le 8 16
   field caller u64 0
-  field thread u64 8
+  field thread cap 8
 
 layout erx_fiasco_vm_range_request wire_le 8 32
   field caller u64 0
-  field space u64 8
+  field space cap 8
   field addr u64 16
   field size u64 24
 
 layout erx_fiasco_vm_flagged_request wire_le 8 40
   field caller u64 0
-  field space u64 8
+  field space cap 8
   field addr u64 16
   field size u64 24
   field flags u64 32
 
-layout erx_fiasco_machine_end_request wire_le 8 24
+layout erx_fiasco_machine_end_request wire_le 8 16
   field caller u64 0
-  field res u64 8
-  field how u64 16
+  field how u64 8
 
 # erx_irq_create: the record is charged to budget, as every create's. The
 # reply's first word is the IRQ object, its second and third the
@@ -1059,43 +1239,44 @@ layout erx_fiasco_irq_create_request wire_le 8 32
   field caller u64 0
   field kind u64 8
   field selector u64 16
-  field budget u64 24
+  field budget cap 24
 
-# erx_irq_bind to a group, ERX_CAP_SELF for the caller's home group; the
-# unbind is irq_unbind's erx_fiasco_irq_request.
+# erx_irq_bind to its target, a group (ERX_CAP_SELF for the caller's home
+# group) or a thread, which this backend refuses with ERX_ENOTSUP; the unbind
+# is irq_unbind's erx_fiasco_irq_request.
 layout erx_fiasco_irq_bind_request wire_le 8 32
   field caller u64 0
-  field irq u64 8
-  field group u64 16
+  field irq cap 8
+  field target cap 16
   field label u64 24
 
 layout erx_fiasco_irq_request wire_le 8 16
   field caller u64 0
-  field irq u64 8
+  field irq cap 8
 
 # erx_time_set_offset: the setter names the time page by its handle, which needs WRITE.
 layout erx_fiasco_time_set_offset_request wire_le 8 24
   field caller u64 0
-  field time_page u64 8
+  field time_page cap 8
   field offset_ns u64 16
 
 # erx_mem_create, and erx_mem_create_paged, whose flags are ERX_MEM_CODE or 0.
 layout erx_fiasco_mem_create_request wire_le 8 32
   field caller u64 0
-  field budget u64 8
+  field budget cap 8
   field size u64 16
   field flags u64 24
 
 layout erx_fiasco_mem_physical_request wire_le 8 40
   field caller u64 0
-  field budget u64 8
+  field budget cap 8
   field base u64 16
   field size u64 24
   field attr u64 32
 
 layout erx_fiasco_mem_contiguous_request wire_le 8 48
   field caller u64 0
-  field budget u64 8
+  field budget cap 8
   field size u64 16
   field cpu u64 24
   field bus u64 32
@@ -1103,7 +1284,7 @@ layout erx_fiasco_mem_contiguous_request wire_le 8 48
 
 layout erx_fiasco_mem_dma_request wire_le 8 24
   field caller u64 0
-  field mem u64 8
+  field mem cap 8
   field offset u64 16
 
 layout erx_fiasco_entropy_read_request wire_le 8 8
@@ -1119,18 +1300,18 @@ layout erx_fiasco_entropy_add_request wire_le 8 48
 
 layout erx_fiasco_vm_map_request wire_le 8 56
   field caller u64 0
-  field space u64 8
+  field space cap 8
   field addr u64 16
   field size u64 24
-  field mem u64 32
+  field mem cap 32
   field offset u64 40
   field prot u64 48
 
 layout erx_fiasco_space_create_request wire_le 8 56
   field caller u64 0
-  field budget u64 8
-  field parent u64 16
-  field fault u64 24
+  field budget cap 8
+  field parent cap 16
+  field fault cap 24
   field label u64 32
   field flags u64 40
   field cap_limit u64 48
@@ -1153,50 +1334,50 @@ layout erx_fiasco_domain_space_create_request wire_le 8 88
 
 layout erx_fiasco_image_map_request wire_le 8 32
   field caller u64 0
-  field space u64 8
-  field image u64 16
+  field space cap 8
+  field image cap 16
   field entry u64 24
 
 layout erx_fiasco_space_stop_request wire_le 8 24
   field caller u64 0
-  field space u64 8
+  field space cap 8
   field status i64 16
 
 layout erx_fiasco_task_join_request wire_le 8 16
   field caller u64 0
-  field task u64 8
+  field task cap 8
 
 # erx_cap_dup, erx_cap_close, erx_object_destroy and erx_mem_seal, each naming
 # one handle of the caller's own table; a dup's copy is the reply's first word.
 layout erx_fiasco_cap_request wire_le 8 16
   field caller u64 0
-  field cap u64 8
+  field cap cap 8
 
 # erx_group_create, from any task: the group's handle is the reply's first
 # word.
 layout erx_fiasco_group_create_request wire_le 8 16
   field caller u64 0
-  field budget u64 8
+  field budget cap 8
 
 # erx_group_configure on a group other than the root's own, from a holder
 # of its handle: the grant's CPU set, which the service checks and ignores.
 layout erx_fiasco_group_configure_request wire_le 8 24
   field caller u64 0
-  field group u64 8
+  field group cap 8
   field cpuset u64 16
 
 # A task's dispatcher, which one of the task's own threads names once it has
 # started it (docs/design-fiasco.md, "Interrupts and readiness").
 layout erx_fiasco_dispatcher_request wire_le 8 16
   field caller u64 0
-  field thread u64 8
+  field thread cap 8
 
 # erx_cap_pass: count erx_msg_item items in the caller's public UTCB, each
 # rewritten there with its value, type and rights in to's table.
 layout erx_fiasco_cap_pass_request wire_le 8 32
   field caller u64 0
-  field from u64 8
-  field to u64 16
+  field from cap 8
+  field to cap 16
   field count u64 24
 
 # erx_image_slice, from the root alone: the archive's entries [first, first +
@@ -1204,8 +1385,8 @@ layout erx_fiasco_cap_pass_request wire_le 8 32
 # the one this backend has. The slice's handle is the reply's first word.
 layout erx_fiasco_image_slice_request wire_le 8 40
   field caller u64 0
-  field budget u64 8
-  field image u64 16
+  field budget cap 8
+  field image cap 16
   field first u64 24
   field count u64 32
 
@@ -1215,9 +1396,9 @@ layout erx_fiasco_image_slice_request wire_le 8 40
 # the new done. erx_mem_supply sends the same request, its paged object as dst.
 layout erx_fiasco_mem_copy_request wire_le 8 56
   field caller u64 0
-  field dst u64 8
+  field dst cap 8
   field dst_offset u64 16
-  field src u64 24
+  field src cap 24
   field src_offset u64 32
   field len u64 40
   field done u64 48
@@ -1227,8 +1408,8 @@ layout erx_fiasco_mem_copy_request wire_le 8 56
 # child's handle is the reply's first word.
 layout erx_fiasco_mem_child_request wire_le 8 40
   field caller u64 0
-  field parent u64 8
-  field budget u64 16
+  field parent cap 8
+  field budget cap 16
   field offset u64 24
   field size u64 32
 
@@ -1240,7 +1421,7 @@ layout erx_fiasco_mem_child_request wire_le 8 40
 # UTCB.
 layout erx_fiasco_release_entry_request wire_le 8 40
   field caller u64 0
-  field release u64 8
+  field release cap 8
   field index u64 16
   field piece u64 24
   field check u64 32
@@ -1248,13 +1429,13 @@ layout erx_fiasco_release_entry_request wire_le 8 40
 # erx_gate_create: the gate's handle is the reply's first word.
 layout erx_fiasco_gate_create_request wire_le 8 16
   field caller u64 0
-  field budget u64 8
+  field budget cap 8
 
 # erx_budget_create: kind is a budget_kind, guarantee and cap are pages; the
 # budget's handle is the reply's first word.
 layout erx_fiasco_budget_create_request wire_le 8 40
   field caller u64 0
-  field parent u64 8
+  field parent cap 8
   field kind u64 16
   field guarantee u64 24
   field cap u64 32
@@ -1262,7 +1443,7 @@ layout erx_fiasco_budget_create_request wire_le 8 40
 # erx_budget_resize: guarantee and cap are pages.
 layout erx_fiasco_budget_resize_request wire_le 8 32
   field caller u64 0
-  field budget u64 8
+  field budget cap 8
   field guarantee u64 16
   field cap u64 24
 
@@ -1270,8 +1451,8 @@ layout erx_fiasco_budget_resize_request wire_le 8 32
 # one of the caller's own threads.
 layout erx_fiasco_gate_bind_request wire_le 8 32
   field caller u64 0
-  field gate u64 8
-  field thread u64 16
+  field gate cap 8
+  field thread cap 16
   field label u64 24
 
 # erx_ipc_wait's two requests, gate_wait and gate_cancel, name only the

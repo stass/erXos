@@ -88,7 +88,7 @@ erx_fiasco_service_call(uint32_t number, const void *request, size_t bytes, erx_
 static int
 stub_range(uint32_t number, uint64_t space, uint64_t addr, uint64_t size)
 {
-	const erx_fiasco_vm_range_request_t request = { .caller = erx_fiasco_thread_self()->index, .space = space,
+	const erx_fiasco_vm_range_request_t request = { .caller = erx_fiasco_thread_self()->index, .space.raw = space,
 	    .addr = addr, .size = size };
 	erx_fiasco_reply_t reply;
 
@@ -98,7 +98,7 @@ stub_range(uint32_t number, uint64_t space, uint64_t addr, uint64_t size)
 static int
 stub_flagged(uint32_t number, uint64_t space, uint64_t addr, uint64_t size, uint64_t flags, uint64_t *first)
 {
-	const erx_fiasco_vm_flagged_request_t request = { .caller = erx_fiasco_thread_self()->index, .space = space,
+	const erx_fiasco_vm_flagged_request_t request = { .caller = erx_fiasco_thread_self()->index, .space.raw = space,
 	    .addr = addr, .size = size, .flags = flags };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(number, &request, sizeof(request), &reply);
@@ -218,7 +218,7 @@ erx_space_protect(uint64_t space, uint64_t addr, uint64_t size, uint32_t prot)
 int
 erx_mem_create(uint64_t budget, uint64_t size, uint32_t flags, uint64_t *mem)
 {
-	const erx_fiasco_mem_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget,
+	const erx_fiasco_mem_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget,
 	    .size = size, .flags = flags };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CREATE, &request, sizeof(request), &reply);
@@ -231,8 +231,8 @@ erx_mem_create(uint64_t budget, uint64_t size, uint32_t flags, uint64_t *mem)
 int
 erx_vm_map(uint64_t space, uint64_t addr, uint64_t size, uint64_t mem, uint64_t offset, uint32_t prot)
 {
-	const erx_fiasco_vm_map_request_t request = { .caller = erx_fiasco_thread_self()->index, .space = space, .addr = addr,
-	    .size = size, .mem = mem, .offset = offset, .prot = prot };
+	const erx_fiasco_vm_map_request_t request = { .caller = erx_fiasco_thread_self()->index, .space.raw = space, .addr = addr,
+	    .size = size, .mem.raw = mem, .offset = offset, .prot = prot };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_VM_MAP, &request, sizeof(request), &reply));
@@ -241,7 +241,7 @@ erx_vm_map(uint64_t space, uint64_t addr, uint64_t size, uint64_t mem, uint64_t 
 int
 erx_mem_create_physical(uint64_t budget, uint64_t resource, uint64_t base, uint64_t size, uint32_t attr, uint64_t *mem)
 {
-	const erx_fiasco_mem_physical_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget,
+	const erx_fiasco_mem_physical_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget,
 	    .base = base, .size = size, .attr = attr };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CREATE_PHYSICAL, &request, sizeof(request), &reply);
@@ -255,7 +255,7 @@ erx_mem_create_physical(uint64_t budget, uint64_t resource, uint64_t base, uint6
 int
 erx_mem_create_contiguous_in(uint64_t budget, uint64_t size, const erx_mem_dma_range_t *range, uint64_t *mem)
 {
-	const erx_fiasco_mem_contiguous_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget,
+	const erx_fiasco_mem_contiguous_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget,
 	    .size = size, .cpu = range->cpu, .bus = range->bus, .last = range->last };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CREATE_CONTIGUOUS, &request, sizeof(request), &reply);
@@ -278,7 +278,7 @@ erx_mem_create_contiguous(uint64_t budget, uint64_t resource, uint64_t size, uin
 int
 erx_mem_dma_addr(uint64_t mem, uint64_t offset, uint64_t *addr)
 {
-	const erx_fiasco_mem_dma_request_t request = { .caller = erx_fiasco_thread_self()->index, .mem = mem,
+	const erx_fiasco_mem_dma_request_t request = { .caller = erx_fiasco_thread_self()->index, .mem.raw = mem,
 	    .offset = offset };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_DMA_ADDR, &request, sizeof(request), &reply);
@@ -351,8 +351,8 @@ int
 erx_space_create(uint64_t budget, uint64_t parent, uint64_t fault, uint64_t label, uint32_t flags, uint32_t cap_limit,
     uint64_t *space)
 {
-	const erx_fiasco_space_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget,
-	    .parent = parent, .fault = fault, .label = label, .flags = flags, .cap_limit = cap_limit };
+	const erx_fiasco_space_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget,
+	    .parent.raw = parent, .fault.raw = fault, .label = label, .flags = flags, .cap_limit = cap_limit };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_SPACE_CREATE, &request, sizeof(request), &reply);
 
@@ -367,7 +367,7 @@ erx_space_create_domain(uint64_t budget, uint64_t parent, uint64_t fault, uint64
 {
 	const erx_share_t grant = erx_grant_effective_read(&domain->effective);
 	const erx_fiasco_domain_space_create_request_t request = { .space = { .caller = erx_fiasco_thread_self()->index,
-	    .budget = budget, .parent = parent, .fault = fault, .label = label, .flags = flags, .cap_limit = cap_limit },
+	    .budget.raw = budget, .parent.raw = parent, .fault.raw = fault, .label = label, .flags = flags, .cap_limit = cap_limit },
 	    .band = domain->band, .space_band = domain->space_band, .cpuset = grant.cpuset,
 	    .slice_us = grant.slice_us, .capacity_first = grant.capacity_first,
 	    .rate_mcpu = (uint32_t)erx_grant_rate_mcpu(&grant) };
@@ -388,8 +388,8 @@ erx_space_cap_limit_max(void)
 int
 erx_image_map(uint64_t space, uint64_t image, uint64_t entry, uint64_t *start)
 {
-	const erx_fiasco_image_map_request_t request = { .caller = erx_fiasco_thread_self()->index, .space = space,
-	    .image = image, .entry = entry };
+	const erx_fiasco_image_map_request_t request = { .caller = erx_fiasco_thread_self()->index, .space.raw = space,
+	    .image.raw = image, .entry = entry };
 	erx_fiasco_reply_t reply;
 	int status = erx_fiasco_image_check(image, entry);
 
@@ -403,8 +403,8 @@ erx_image_map(uint64_t space, uint64_t image, uint64_t entry, uint64_t *start)
 int
 erx_image_slice(uint64_t budget, uint64_t image, uint64_t first, uint64_t count, uint64_t *slice)
 {
-	const erx_fiasco_image_slice_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget,
-	    .image = image, .first = first, .count = count };
+	const erx_fiasco_image_slice_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget,
+	    .image.raw = image, .first = first, .count = count };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_IMAGE_SLICE, &request, sizeof(request), &reply);
 
@@ -433,8 +433,8 @@ erx_mem_supply(uint64_t mem, uint64_t offset, uint64_t src, uint64_t src_offset,
 static int
 stub_copy(uint32_t call, uint64_t dst, uint64_t dst_offset, uint64_t src, uint64_t src_offset, uint64_t len)
 {
-	erx_fiasco_mem_copy_request_t request = { .caller = erx_fiasco_thread_self()->index, .dst = dst,
-	    .dst_offset = dst_offset, .src = src, .src_offset = src_offset, .len = len, .done = 0 };
+	erx_fiasco_mem_copy_request_t request = { .caller = erx_fiasco_thread_self()->index, .dst.raw = dst,
+	    .dst_offset = dst_offset, .src.raw = src, .src_offset = src_offset, .len = len, .done = 0 };
 	erx_fiasco_reply_t reply;
 
 	do {
@@ -459,7 +459,7 @@ int
 erx_fiasco_release_entry(uint64_t release, uint64_t index, bool check, erx_release_entry_t *entry)
 {
 	erx_utcb_t *const utcb = erx_utcb_self();
-	erx_fiasco_release_entry_request_t request = { .caller = erx_fiasco_thread_self()->index, .release = release,
+	erx_fiasco_release_entry_request_t request = { .caller = erx_fiasco_thread_self()->index, .release.raw = release,
 	    .index = index, .piece = 0, .check = check ? 1 : 0 };
 	erx_fiasco_reply_t reply;
 
@@ -500,7 +500,7 @@ erx_fiasco_release_entry(uint64_t release, uint64_t index, bool check, erx_relea
 int
 erx_mem_create_paged(uint64_t budget, uint64_t size, uint32_t flags, uint64_t *mem)
 {
-	const erx_fiasco_mem_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget,
+	const erx_fiasco_mem_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget,
 	    .size = size, .flags = flags };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CREATE_PAGED, &request, sizeof(request), &reply);
@@ -513,7 +513,7 @@ erx_mem_create_paged(uint64_t budget, uint64_t size, uint32_t flags, uint64_t *m
 int
 erx_mem_seal(uint64_t mem)
 {
-	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap = mem };
+	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap.raw = mem };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_SEAL, &request, sizeof(request), &reply));
@@ -527,8 +527,8 @@ erx_mem_seal(uint64_t mem)
 int
 erx_mem_child(uint64_t parent, uint64_t budget, uint64_t offset, uint64_t size, uint64_t *child)
 {
-	const erx_fiasco_mem_child_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent = parent,
-	    .budget = budget, .offset = offset, .size = size };
+	const erx_fiasco_mem_child_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent.raw = parent,
+	    .budget.raw = budget, .offset = offset, .size = size };
 	erx_fiasco_reply_t reply;
 	int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CHILD, &request, sizeof(request), &reply);
 
@@ -546,7 +546,7 @@ erx_mem_child(uint64_t parent, uint64_t budget, uint64_t offset, uint64_t size, 
 int
 erx_cap_dup(uint64_t cap, uint64_t *copy)
 {
-	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap = cap };
+	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap.raw = cap };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_CAP_DUP, &request, sizeof(request), &reply);
 
@@ -558,7 +558,7 @@ erx_cap_dup(uint64_t cap, uint64_t *copy)
 int
 erx_cap_pass(uint64_t from, uint64_t to, uint32_t n)
 {
-	const erx_fiasco_cap_pass_request_t request = { .caller = erx_fiasco_thread_self()->index, .from = from, .to = to,
+	const erx_fiasco_cap_pass_request_t request = { .caller = erx_fiasco_thread_self()->index, .from.raw = from, .to.raw = to,
 	    .count = n };
 	erx_fiasco_reply_t reply;
 
@@ -568,7 +568,7 @@ erx_cap_pass(uint64_t from, uint64_t to, uint32_t n)
 int
 erx_cap_close(erx_cap_t cap)
 {
-	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap = cap.raw };
+	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap.raw = cap.raw };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_CAP_CLOSE, &request, sizeof(request), &reply));
@@ -577,7 +577,7 @@ erx_cap_close(erx_cap_t cap)
 int
 erx_object_destroy(uint64_t object)
 {
-	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap = object };
+	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap.raw = object };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_OBJECT_DESTROY, &request, sizeof(request), &reply));
@@ -586,7 +586,7 @@ erx_object_destroy(uint64_t object)
 int
 erx_budget_create(uint64_t parent, uint32_t kind, uint64_t guarantee, uint64_t cap, uint64_t *budget)
 {
-	const erx_fiasco_budget_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent = parent,
+	const erx_fiasco_budget_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent.raw = parent,
 	    .kind = kind, .guarantee = guarantee, .cap = cap };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_BUDGET_CREATE, &request, sizeof(request), &reply);
@@ -599,7 +599,7 @@ erx_budget_create(uint64_t parent, uint32_t kind, uint64_t guarantee, uint64_t c
 int
 erx_budget_resize(uint64_t budget, uint64_t guarantee, uint64_t cap)
 {
-	const erx_fiasco_budget_resize_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget,
+	const erx_fiasco_budget_resize_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget,
 	    .guarantee = guarantee, .cap = cap };
 	erx_fiasco_reply_t reply;
 
@@ -621,7 +621,7 @@ erx_irq_create(uint64_t budget, uint64_t resource, uint32_t kind, uint64_t selec
     erx_msi_message_t *message)
 {
 	const erx_fiasco_irq_create_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .kind = kind, .selector = selector, .budget = budget };
+	    .kind = kind, .selector = selector, .budget.raw = budget };
 	erx_fiasco_reply_t reply;
 	int status;
 
@@ -646,13 +646,13 @@ erx_irq_bind(uint64_t irq, uint64_t group, uint64_t label)
 	erx_fiasco_reply_t reply;
 
 	if (group == ERX_CAP_NULL) {
-		const erx_fiasco_irq_request_t request = { .caller = erx_fiasco_thread_self()->index, .irq = irq };
+		const erx_fiasco_irq_request_t request = { .caller = erx_fiasco_thread_self()->index, .irq.raw = irq };
 
 		return (erx_fiasco_service_call(ERX_FIASCO_CALL_IRQ_UNBIND, &request, sizeof(request), &reply));
 	}
 
 	const erx_fiasco_irq_bind_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .irq = irq, .group = group, .label = label };
+	    .irq.raw = irq, .target.raw = group, .label = label };
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_IRQ_BIND, &request, sizeof(request), &reply));
 }
@@ -692,7 +692,7 @@ erx_irq_ack(uint64_t irq)
 int
 erx_gate_create(uint64_t budget, uint64_t *gate)
 {
-	const erx_fiasco_gate_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget };
+	const erx_fiasco_gate_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_CREATE, &request, sizeof(request), &reply);
 
@@ -704,8 +704,8 @@ erx_gate_create(uint64_t budget, uint64_t *gate)
 int
 erx_gate_bind(uint64_t gate, uint64_t thread, uint64_t label)
 {
-	const erx_fiasco_gate_bind_request_t request = { .caller = erx_fiasco_thread_self()->index, .gate = gate,
-	    .thread = thread, .label = label };
+	const erx_fiasco_gate_bind_request_t request = { .caller = erx_fiasco_thread_self()->index, .gate.raw = gate,
+	    .thread.raw = thread, .label = label };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_GATE_BIND, &request, sizeof(request), &reply));
@@ -769,19 +769,20 @@ erx_ipc_wait(uint64_t wait_by, erx_msgtag_t *tag, uint64_t *label)
 int
 erx_space_stop(uint64_t space, int64_t status)
 {
-	const erx_fiasco_space_stop_request_t request = { .caller = erx_fiasco_thread_self()->index, .space = space,
+	const erx_fiasco_space_stop_request_t request = { .caller = erx_fiasco_thread_self()->index, .space.raw = space,
 	    .status = status };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_SPACE_STOP, &request, sizeof(request), &reply));
 }
 
+/* No resource object exists here: the wire's `caller root` stands for res's POWER, so the request carries how alone. */
 int
 erx_machine_end(uint64_t res, uint32_t how)
 {
-	const erx_fiasco_machine_end_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .res = res, .how = how };
+	const erx_fiasco_machine_end_request_t request = { .caller = erx_fiasco_thread_self()->index, .how = how };
 	erx_fiasco_reply_t reply;
 
+	(void)res;
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_MACHINE_END, &request, sizeof(request), &reply));
 }

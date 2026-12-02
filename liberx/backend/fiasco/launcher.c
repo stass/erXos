@@ -42,7 +42,7 @@ launcher_path_equal(const uint8_t *path, size_t length, const char *wanted)
 static int
 launcher_space_create(uint32_t flags, uint64_t *space)
 {
-	const erx_fiasco_space_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent = ERX_CAP_SELF,
+	const erx_fiasco_space_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent.raw = ERX_CAP_SELF,
 	    .flags = flags, .cap_limit = LAUNCHER_CAP_LIMIT };
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_TEST_SPACE_CREATE, &request, sizeof(request), &reply);
@@ -139,7 +139,7 @@ erx_fiasco_task_join(uint64_t task, int64_t *status)
 int
 erx_fiasco_task_join_until(uint64_t task, uint64_t deadline, int64_t *status)
 {
-	const erx_fiasco_task_join_request_t request = { .caller = erx_fiasco_thread_self()->index, .task = task };
+	const erx_fiasco_task_join_request_t request = { .caller = erx_fiasco_thread_self()->index, .task.raw = task };
 	erx_fiasco_reply_t reply;
 	int result;
 

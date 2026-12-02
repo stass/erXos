@@ -337,8 +337,8 @@ case_wire_refusals(void)
 {
 	const uint64_t self = erx_fiasco_thread_self()->index;
 	const uint64_t unheld = erx_fiasco_thread_handle(ERX_FIASCO_TASK_THREADS - 1);
-	const erx_fiasco_thread_start_request_t good = { .caller = self, .thread = unheld };
-	const erx_fiasco_thread_start_request_t bad_caller = { .caller = ERX_FIASCO_TASK_THREADS, .thread = unheld };
+	const erx_fiasco_thread_start_request_t good = { .caller = self, .thread.raw = unheld };
+	const erx_fiasco_thread_start_request_t bad_caller = { .caller = ERX_FIASCO_TASK_THREADS, .thread.raw = unheld };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(200, &good, sizeof(good), &reply) == ERX_EINVAL &&

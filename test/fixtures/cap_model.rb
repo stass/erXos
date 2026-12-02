@@ -97,7 +97,10 @@ module CapModel
     'carved_resource' => mask(:carve, :inspect, :dup, :give),
     'dma_window' => TYPES.fetch(:dma)[1],
     'reserved_space' => mask(:map, :threads, :caps, :stop),
-    'reserved_thread' => mask(:configure)
+    'reserved_thread' => mask(:configure),
+    'fiasco_own_budget' => mask(:alloc, :spaces, :carve, :inspect, :dup, :give),
+    'fiasco_home_group' => mask(:signal),
+    'fiasco_own_thread' => mask(:control, :configure)
   }.freeze
 
   # The type of the object each creation kind makes, from the design's
@@ -106,7 +109,8 @@ module CapModel
     'root_budget' => :budget, 'carved_budget' => :budget, 'new_space' => :space, 'new_thread' => :thread,
     'new_group' => :group, 'new_gate' => :gate, 'software_irq' => :irq, 'line_irq' => :irq, 'msi_irq' => :irq,
     'root_resource' => :resource, 'carved_resource' => :resource, 'dma_window' => :dma,
-    'reserved_space' => :space, 'reserved_thread' => :thread
+    'reserved_space' => :space, 'reserved_thread' => :thread, 'fiasco_own_budget' => :budget,
+    'fiasco_home_group' => :group, 'fiasco_own_thread' => :thread
   }.tap { |known| KINDS.each_key { |name| known[name] ||= :memory } }.freeze
 
   # An object: its type, its state, its count of slots and its slot list,

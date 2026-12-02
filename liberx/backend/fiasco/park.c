@@ -220,7 +220,7 @@ erx_fiasco_dispatcher_start(uint64_t group, uint64_t *thread)
 		return (status);
 	status = erx_thread_start(*thread);
 	if (status == ERX_OK) {
-		const erx_fiasco_dispatcher_request_t request = { .caller = erx_fiasco_thread_self()->index, .thread = *thread };
+		const erx_fiasco_dispatcher_request_t request = { .caller = erx_fiasco_thread_self()->index, .thread.raw = *thread };
 
 		status = erx_fiasco_service_call(ERX_FIASCO_CALL_DISPATCHER_SET, &request, sizeof(request), &reply);
 	}

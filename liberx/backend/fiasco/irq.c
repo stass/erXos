@@ -281,7 +281,7 @@ erx_fiasco_irq_create_body(uint32_t task, const erx_fiasco_irq_create_request_t 
 	/* A line names its interrupt; an MSI's is the frame's to choose, so it names none. */
 	if (request->selector > UINT32_MAX || (request->kind == ERX_IRQ_MSI && request->selector != 0))
 		return (ERX_EINVAL);
-	status = erx_fiasco_object_create(task, ERX_K_IRQ, request->budget, irq_fill, request, &reply->first);
+	status = erx_fiasco_object_create(task, ERX_K_IRQ, request->budget.raw, irq_fill, request, &reply->first);
 	if (status != ERX_OK || request->kind != ERX_IRQ_MSI)
 		return (status);
 	/* The message comes from the line the fill took; the handle was just given, so it names the object. */
@@ -330,9 +330,9 @@ erx_fiasco_irq_bind_body(uint32_t task, const erx_fiasco_irq_bind_request_t *req
 	uint32_t group, entry, home;
 	int status;
 
-	status = irq_named(task, request->irq, &object);
+	status = irq_named(task, request->irq.raw, &object);
 	if (status == ERX_OK)
-		status = irq_group_named(task, request->group, &group);
+		status = irq_group_named(task, request->target.raw, &group);
 	if (status != ERX_OK)
 		return (status);
 	/* The target, and the group a bound object is in, must both be the caller's to name. */

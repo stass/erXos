@@ -580,8 +580,8 @@ mode_irq_refused(void)
 	const erx_fiasco_irq_create_request_t soft = { .caller = caller, .kind = ERX_IRQ_SOFT };
 	const erx_fiasco_irq_create_request_t line = { .caller = caller, .kind = ERX_IRQ_LINE };
 	const erx_fiasco_irq_create_request_t msi = { .caller = caller, .kind = ERX_IRQ_MSI };
-	const erx_fiasco_irq_bind_request_t bind = { .caller = caller, .irq = ERX_CAP_NULL, .group = ERX_CAP_SELF };
-	const erx_fiasco_irq_request_t none = { .caller = caller, .irq = ERX_CAP_NULL };
+	const erx_fiasco_irq_bind_request_t bind = { .caller = caller, .irq.raw = ERX_CAP_NULL, .target.raw = ERX_CAP_SELF };
+	const erx_fiasco_irq_request_t none = { .caller = caller, .irq.raw = ERX_CAP_NULL };
 	erx_fiasco_reply_t reply;
 
 	/* A line and an MSI are the root's alone. */
@@ -597,8 +597,8 @@ mode_irq_refused(void)
 	if (erx_irq_trigger(ERX_CAP_NULL) != ERX_ESTALE)
 		return (85);
 	for (uint64_t handle = 1; handle <= IRQ_SCAN; handle++) {
-		const erx_fiasco_irq_request_t held = { .caller = caller, .irq = handle };
-		const erx_fiasco_irq_bind_request_t held_bind = { .caller = caller, .irq = handle, .group = ERX_CAP_SELF };
+		const erx_fiasco_irq_request_t held = { .caller = caller, .irq.raw = handle };
+		const erx_fiasco_irq_bind_request_t held_bind = { .caller = caller, .irq.raw = handle, .target.raw = ERX_CAP_SELF };
 
 		if (erx_irq_ack(handle) == ERX_OK || erx_irq_trigger(handle) == ERX_OK ||
 		    erx_fiasco_service_call(ERX_FIASCO_CALL_IRQ_BIND, &held_bind, sizeof(held_bind), &reply) == ERX_OK ||
@@ -736,7 +736,7 @@ mode_write_refused(void)
 {
 	static const char text[] = WRITE_REFUSED_TEXT;
 	const erx_fiasco_space_create_request_t create = { .caller = erx_fiasco_thread_self()->index,
-	    .parent = ERX_CAP_SELF, .cap_limit = 16 };
+	    .parent.raw = ERX_CAP_SELF, .cap_limit = 16 };
 	const erx_fiasco_domain_space_create_request_t domain = { .space = create, .band = ERX_BAND_DRIVER,
 	    .space_band = ERX_BAND_DRIVER, .cpuset = 1, .slice_us = ERX_SLICE_MIN_US };
 	const erx_fiasco_task_write_request_t request = { .caller = erx_fiasco_thread_self()->index,

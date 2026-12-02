@@ -23,16 +23,6 @@ _Static_assert((uint64_t)ERX_BACKEND_GROW_PAGES_MAX * (ERX_PAGE_SIZE / sizeof(er
 _Static_assert(ERX_CAPS_MAX < (ERX_CAP_SELF_THREAD & ERX_BACKEND_HANDLE_NUMBER_MASK) && ERX_CAPS_MAX < (ERX_CAP_SELF & ERX_BACKEND_HANDLE_NUMBER_MASK),
     "no entry's number is a reserved value's");
 
-/*
- * The rights the wire's kinds fiasco_own_budget, fiasco_home_group and fiasco_own_thread
- * give the own budget, the home group and an own thread's handle (docs/design-fiasco.md,
- * "Reserved values"). The own space and the calling thread carry the kinds
- * reserved_space's and reserved_thread's, as on erXos's kernel.
- */
-#define OWN_BUDGET_RIGHTS	(ERX_HR_ALLOC | ERX_HR_SPACES | ERX_HR_CARVE | ERX_HR_INSPECT | ERX_HR_DUP | ERX_HR_GIVE)
-#define HOME_GROUP_RIGHTS	ERX_HR_SIGNAL
-#define OWN_THREAD_RIGHTS	(ERX_HR_CONTROL | ERX_HR_CONFIGURE)
-
 /* reserved_admit's answer for a value that is no reserved value of the type: the lookup's to admit. No status is positive. */
 #define NOT_RESERVED	1
 
@@ -297,7 +287,8 @@ field_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t
  * A reserved value as an argument of the alternative's type ("Reserved values"):
  * ERX_CAP_SELF names the own space, the own budget or the home group, and
  * ERX_CAP_SELF_THREAD and an own thread's handle a thread, each with the rights its
- * kind carries. NOT_RESERVED for any other value, and for every value on a type that
+ * kind carries: reserved_space and reserved_thread, as on erXos's kernel, and the
+ * wire's fiasco_own_budget, fiasco_home_group and fiasco_own_thread. NOT_RESERVED for any other value, and for every value on a type that
  * gives none a meaning, ERX_BACKEND_TYPE_ANY's included; ERX_EINVAL for a home group or
  * an own thread that is not there; then ERX_ERIGHTS for a right the alternative needs
  * that the value lacks.
@@ -322,7 +313,7 @@ reserved_admit(const erx_backend_admit_facts_t *facts, const erx_backend_admit_a
 			return (NOT_RESERVED);
 		argument->named = facts->budget == 0 ? ERX_BACKEND_NAMED_ROOT_BUDGET : ERX_BACKEND_NAMED_RECORD;
 		argument->index = facts->budget == 0 ? 0 : facts->budget - 1;
-		argument->rights = OWN_BUDGET_RIGHTS;
+		argument->rights = erx_kind_default_mask(ERX_KIND_FIASCO_OWN_BUDGET);
 		break;
 	case ERX_K_GROUP:
 		if (value != ERX_CAP_SELF)
@@ -331,7 +322,7 @@ reserved_admit(const erx_backend_admit_facts_t *facts, const erx_backend_admit_a
 			return (ERX_EINVAL);
 		argument->named = ERX_BACKEND_NAMED_RECORD;
 		argument->index = facts->group - 1;
-		argument->rights = HOME_GROUP_RIGHTS;
+		argument->rights = erx_kind_default_mask(ERX_KIND_FIASCO_HOME_GROUP);
 		break;
 	case ERX_K_THREAD:
 		if (value == ERX_CAP_SELF_THREAD) {
@@ -345,7 +336,7 @@ reserved_admit(const erx_backend_admit_facts_t *facts, const erx_backend_admit_a
 			return (ERX_EINVAL);
 		argument->named = ERX_BACKEND_NAMED_OWN_THREAD;
 		argument->index = (uint32_t)own_thread;
-		argument->rights = OWN_THREAD_RIGHTS;
+		argument->rights = erx_kind_default_mask(ERX_KIND_FIASCO_OWN_THREAD);
 		break;
 	default:
 		return (NOT_RESERVED);

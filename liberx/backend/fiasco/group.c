@@ -63,7 +63,7 @@ erx_fiasco_group_configure_body(uint32_t task, const erx_fiasco_group_configure_
 	uint32_t index;
 	int status;
 
-	status = erx_fiasco_object_find(task, request->group, ERX_K_GROUP, 0, &index);
+	status = erx_fiasco_object_find(task, request->group.raw, ERX_K_GROUP, 0, &index);
 	if (status != ERX_OK)
 		return (status);
 	return (request->cpuset == 0 ? ERX_EINVAL : ERX_OK);
@@ -154,7 +154,7 @@ erx_fiasco_dispatcher_set_body(uint32_t task, uint64_t thread)
 int
 erx_group_create(uint64_t budget, uint64_t parent, uint64_t *group)
 {
-	const erx_fiasco_group_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget };
+	const erx_fiasco_group_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget };
 	erx_fiasco_reply_t reply;
 	uint64_t thread;
 	int status;
@@ -197,7 +197,7 @@ erx_group_configure(uint64_t group)
 		return (erx_backend_group_configure(erx_utcb_self(), &group_cpuset));
 
 	const erx_fiasco_group_configure_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .group = group, .cpuset = erx_group_grant_load(erx_utcb_self()).cpuset };
+	    .group.raw = group, .cpuset = erx_group_grant_load(erx_utcb_self()).cpuset };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_GROUP_CONFIGURE, &request, sizeof(request), &reply));
@@ -221,7 +221,7 @@ int
 erx_object_info(uint64_t object, uint32_t topic, uint64_t index, void *window, uint64_t size)
 {
 	const erx_fiasco_object_info_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .object = object, .topic = topic, .index = index, .window = (uint64_t)(uintptr_t)window, .size = size };
+	    .object.raw = object, .topic = topic, .index = index, .window = (uint64_t)(uintptr_t)window, .size = size };
 	erx_fiasco_reply_t reply;
 	erx_info_facts_t facts = { 0 };
 

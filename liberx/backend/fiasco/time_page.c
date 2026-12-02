@@ -38,7 +38,7 @@ static uint32_t time_record;
 const char *
 erx_fiasco_time_init(void)
 {
-	const erx_fiasco_mem_create_request_t request = { .caller = ERX_FIASCO_TASK_ROOT, .budget = ERX_CAP_SELF,
+	const erx_fiasco_mem_create_request_t request = { .caller = ERX_FIASCO_TASK_ROOT, .budget.raw = ERX_CAP_SELF,
 	    .size = ERX_PAGE_SIZE };
 	uint64_t hz, handle;
 	erx_fiasco_time_scale_t scale;
@@ -96,7 +96,7 @@ int
 erx_time_set_offset(erx_cap_t time_page_cap, uint64_t offset_ns)
 {
 	const erx_fiasco_time_set_offset_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .time_page = time_page_cap.raw, .offset_ns = offset_ns };
+	    .time_page.raw = time_page_cap.raw, .offset_ns = offset_ns };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_TIME_SET_OFFSET, &request, sizeof(request), &reply));

@@ -211,7 +211,7 @@ erx_thread_create(uint64_t budget, uint64_t space, uint64_t group, uint64_t thre
 	/* Another space takes only its first thread, at index 0 of the table its task was made with. */
 	if (space != ERX_CAP_NULL && space != ERX_CAP_SELF) {
 		const erx_fiasco_thread_create_request_t first = { .caller = erx_fiasco_thread_self()->index,
-		    .budget = budget, .space = space, .group = group, .thread_class = thread_class, .slot = ERX_SLOT_NONE };
+		    .budget.raw = budget, .space.raw = space, .group.raw = group, .thread_class = thread_class, .slot = ERX_SLOT_NONE };
 
 		status = erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_CREATE, &first, sizeof(first), &reply);
 		if (status == ERX_OK)
@@ -230,8 +230,8 @@ erx_thread_create(uint64_t budget, uint64_t space, uint64_t group, uint64_t thre
 		}
 	}
 	const erx_fiasco_thread_create_request_t request = {
-		.caller = erx_fiasco_thread_self()->index, .budget = budget, .space = space,
-		.group = group, .thread_class = thread_class, .index = index, .slot = slot };
+		.caller = erx_fiasco_thread_self()->index, .budget.raw = budget, .space.raw = space,
+		.group.raw = group, .thread_class = thread_class, .index = index, .slot = slot };
 
 	status = erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_CREATE, &request, sizeof(request), &reply);
 	if (status != ERX_OK) {
@@ -272,7 +272,7 @@ erx_thread_start(uint64_t thread)
 	int status;
 
 	request.caller = erx_fiasco_thread_self()->index;
-	request.thread = thread;
+	request.thread.raw = thread;
 	request.trampoline = (uint64_t)(uintptr_t)erx_fiasco_thread_trampoline;
 	/* Another task's first thread has no record here and no trampoline of ours. */
 	if (!erx_fiasco_thread_handle_index(thread, &index))
@@ -299,7 +299,7 @@ int
 erx_thread_set_affinity(uint64_t thread, uint64_t mask)
 {
 	const erx_fiasco_thread_set_affinity_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .thread = thread, .mask = mask };
+	    .thread.raw = thread, .mask = mask };
 	erx_fiasco_reply_t reply;
 
 	return (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_SET_AFFINITY, &request, sizeof(request), &reply));
@@ -416,7 +416,7 @@ static void
 reaper_reap(erx_fiasco_thread_record_t *record)
 {
 	const erx_fiasco_thread_reap_request_t request = { .caller = erx_fiasco_thread_self()->index,
-	    .thread = record->index };
+	    .thread.raw = erx_fiasco_thread_handle(record->index) };
 	erx_fiasco_reply_t reply;
 
 	if (erx_fiasco_service_call(ERX_FIASCO_CALL_THREAD_REAP, &request, sizeof(request), &reply) != ERX_OK)

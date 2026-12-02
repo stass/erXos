@@ -440,9 +440,9 @@ task_create(task_create_t *create, uint64_t *space)
 	if ((flags & ~(uint64_t)ERX_SPACE_JIT) != 0 || cap_limit < 2 ||
 	    cap_limit > ERX_FIASCO_CAP_LIMIT_MAX)
 		return (ERX_EINVAL);
-	status = task_space_named(caller, request->parent, &create->parent);
+	status = task_space_named(caller, request->parent.raw, &create->parent);
 	if (status == ERX_OK)
-		status = erx_fiasco_gate_named(caller, request->fault, create->test_task, &create->gate);
+		status = erx_fiasco_gate_named(caller, request->fault.raw, create->test_task, &create->gate);
 	if (status != ERX_OK)
 		return (status);
 	/* A stopped space takes no child, so a stop's walk of the tree below it is final. */
@@ -452,7 +452,7 @@ task_create(task_create_t *create, uint64_t *space)
 	if ((flags & ERX_SPACE_JIT) != 0 && caller != ERX_FIASCO_TASK_ROOT &&
 	    (erx_fiasco_task(caller)->flags & ERX_SPACE_JIT) == 0)
 		return (ERX_ERIGHTS);
-	return (erx_fiasco_object_create(caller, ERX_K_SPACE, request->budget, task_fill_space, create,
+	return (erx_fiasco_object_create(caller, ERX_K_SPACE, request->budget.raw, task_fill_space, create,
 	    space));
 }
 
@@ -1092,7 +1092,7 @@ erx_fiasco_task_mem_create_body(uint32_t caller, const erx_fiasco_mem_create_req
 		return (ERX_EINVAL);
 	if ((request->flags & ERX_MEM_JIT) != 0 && (erx_fiasco_task(caller)->flags & ERX_SPACE_JIT) == 0)
 		return (ERX_ERIGHTS);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget, task_fill_pages, request, mem));
+	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_pages, request, mem));
 }
 
 static int
@@ -1110,7 +1110,7 @@ erx_fiasco_task_mem_paged_body(uint32_t caller, const erx_fiasco_mem_create_requ
 
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget, task_fill_paged, request, mem));
+	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_paged, request, mem));
 }
 
 static int
@@ -1131,12 +1131,12 @@ int
 erx_fiasco_task_mem_child_body(uint32_t caller, const erx_fiasco_mem_child_request_t *request, uint64_t *mem)
 {
 	task_child_t child = { .request = request };
-	const int status = erx_fiasco_object_find(caller, request->parent, ERX_K_MEMORY,
+	const int status = erx_fiasco_object_find(caller, request->parent.raw, ERX_K_MEMORY,
 	    ERX_HR_READ | ERX_HR_CHILD, &child.parent);
 
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget, task_fill_child, &child, mem));
+	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_child, &child, mem));
 }
 
 static int
@@ -1192,7 +1192,7 @@ erx_fiasco_task_mem_physical_body(uint32_t caller, const erx_fiasco_mem_physical
 	    erx_backend_physical_check(request->base, request->size, (uint32_t)request->attr);
 	if (status != ERX_OK)
 		return (status);
-	status = erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget, task_fill_physical, request, mem);
+	status = erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_physical, request, mem);
 	return (status);
 }
 
@@ -1208,7 +1208,7 @@ erx_fiasco_task_mem_contiguous_body(uint32_t caller, const erx_fiasco_mem_contig
 		status = erx_backend_dma_range_check(request->cpu, request->bus, request->last);
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget, task_fill_contiguous, request,
+	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, task_fill_contiguous, request,
 	    mem));
 }
 
@@ -1224,9 +1224,9 @@ erx_fiasco_task_vm_map_body(uint32_t caller, const erx_fiasco_vm_map_request_t *
 
 	if (request->prot > UINT32_MAX)
 		return (ERX_EINVAL);
-	status = erx_fiasco_task_space_target(caller, request->space, &target);
+	status = erx_fiasco_task_space_target(caller, request->space.raw, &target);
 	if (status == ERX_OK)
-		status = erx_fiasco_object_find(caller, request->mem, ERX_K_MEMORY,
+		status = erx_fiasco_object_find(caller, request->mem.raw, ERX_K_MEMORY,
 		    erx_fiasco_vm_map_rights((uint32_t)request->prot), &object);
 	if (status == ERX_OK)
 		status = erx_fiasco_vm_object_map(target, object, request->addr, request->size, request->offset,

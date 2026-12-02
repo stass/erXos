@@ -68,7 +68,7 @@ erx_fiasco_slice_create_body(uint32_t caller, const erx_fiasco_image_slice_reque
 		status = ERX_ERANGE;
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget, slice_fill, &fill, slice));
+	return (erx_fiasco_object_create(caller, ERX_K_MEMORY, request->budget.raw, slice_fill, &fill, slice));
 }
 
 /*
@@ -102,7 +102,7 @@ erx_fiasco_image_check(uint64_t image, uint64_t entry)
 int
 erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
 {
-	const erx_fiasco_image_slice_request_t request = { .caller = ERX_FIASCO_TASK_ROOT, .budget = ERX_CAP_SELF,
+	const erx_fiasco_image_slice_request_t request = { .caller = ERX_FIASCO_TASK_ROOT, .budget.raw = ERX_CAP_SELF,
 	    .first = entry, .count = 1 };
 	slice_fill_t fill;
 	uint64_t handle;
@@ -112,7 +112,7 @@ erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
 		return (ERX_ECORRUPT);
 	status = slice_run(&request, &fill);
 	if (status == ERX_OK)
-		status = erx_fiasco_object_create(ERX_FIASCO_TASK_ROOT, ERX_K_MEMORY, request.budget, slice_fill, &fill,
+		status = erx_fiasco_object_create(ERX_FIASCO_TASK_ROOT, ERX_K_MEMORY, request.budget.raw, slice_fill, &fill,
 		    &handle);
 	if (status == ERX_OK)
 		status = erx_fiasco_object_find(ERX_FIASCO_TASK_ROOT, handle, ERX_K_MEMORY, 0, object);
@@ -183,10 +183,10 @@ static int
 copy_objects(uint32_t caller, const erx_fiasco_mem_copy_request_t *request, uint32_t dst_right, uint32_t *dst,
     uint32_t *src)
 {
-	const int status = erx_fiasco_object_find(caller, request->dst, ERX_K_MEMORY, dst_right, dst);
+	const int status = erx_fiasco_object_find(caller, request->dst.raw, ERX_K_MEMORY, dst_right, dst);
 
 	return (status != ERX_OK ? status :
-	    erx_fiasco_object_find(caller, request->src, ERX_K_MEMORY, ERX_HR_READ, src));
+	    erx_fiasco_object_find(caller, request->src.raw, ERX_K_MEMORY, ERX_HR_READ, src));
 }
 
 int
@@ -232,7 +232,7 @@ erx_fiasco_release_entry_body(uint32_t task, const erx_fiasco_release_entry_requ
 
 	if (record == NULL || archive == NULL || request->check > 1)
 		return (ERX_EINVAL);
-	status = erx_fiasco_object_find(task, request->release, ERX_K_MEMORY, 0, &object);
+	status = erx_fiasco_object_find(task, request->release.raw, ERX_K_MEMORY, 0, &object);
 	if (status == ERX_OK)
 		status = erx_fiasco_vm_slice_entries(object, &first, &count);
 	if (status != ERX_OK)

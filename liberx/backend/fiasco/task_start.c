@@ -48,7 +48,7 @@ erx_fiasco_service_gate(void)
 int
 erx_group_create(uint64_t budget, uint64_t parent, uint64_t *group)
 {
-	const erx_fiasco_group_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget = budget };
+	const erx_fiasco_group_create_request_t request = { .caller = erx_fiasco_thread_self()->index, .budget.raw = budget };
 	erx_fiasco_reply_t reply;
 	int status;
 
