@@ -481,7 +481,7 @@ children, never restarted: a link that ends is a disconnection.
 | a controller that dies while the stack only advertises | the controller group, at the idle probe: a read-only command sent once nothing has been outstanding for five seconds, unanswered | as above |
 | a link process crashes | that link | the core disconnects its handle with reason Remote User Terminated Connection; the phone may reconnect |
 | a late request from a link that has gone | nothing | the core ignores it |
-| storage that did not answer the store's start, which waited for its grant up to five seconds | nothing at first: the store runs without bonds and refuses pairing | the store reads again at each installation of a grant and on a paced timer, from half a second doubling to 30 seconds; the first read storage answers ends the store and so the domain, whose restart reads the bonds and the address in one bring-up |
+| storage that did not answer the store's start, which waited for its grant up to five seconds | nothing at first: the store runs without bonds and refuses pairing | the store reads again at each installation of a grant and on a paced timer, from half a second doubling to 30 seconds, while its grant lives (after its grant has ended, as when the machine has no data volume, the store reads only when a successor is installed, and logs no more); the first read storage answers ends the store and so the domain, whose restart reads the bonds and the address in one bring-up |
 | a group start that fails at every attempt, past the intensity its hold gives | the group, a significant child, so `erx_bt_sup` and the domain | the domain service starts the domain again at its own pace |
 
 A restart costs one bring-up without advertising, and every

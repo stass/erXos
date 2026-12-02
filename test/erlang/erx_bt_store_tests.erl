@@ -828,6 +828,73 @@ an_installation_starts_the_pause_again_test_() ->
         end)
     end}.
 
+%% A grant that has ended, as a data tree's grant ends when its volume has nothing to
+%% serve on this boot, answers no read until its successor is installed: the start's read
+%% logs `bt_state_unavailable` once, and the store reads nothing more, neither on its pace
+%% nor at an installation that leaves the ended grant in place; its successor's
+%% installation reads at once, and that read ends the store.
+ended_grant_reads_only_at_its_successor_test() ->
+    registry(agent, fun() ->
+        ok = logger:add_handler(?MODULE, ?MODULE, #{config => #{test => self()}}),
+        try
+            Script = script(blob([bond(1)]), [], []),
+            Ended = ended_process(),
+            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files(Ended, <<>>, rw)}}),
+            Store = start_backend(ended_grant(Ended, Script), 150, #{pace => {20, 20}}),
+            ?assertMatch(#{store := unknown, reason := store_unavailable}, erx_bt_store:facts()),
+            ?assertEqual(running, ended(Store, 300)),
+            erx_facets:install(#{other => {?ERX_SERVICE_FILES, erx_facets:files(self(), <<>>, rw)}}),
+            ?assertEqual(running, ended(Store, 200)),
+            ?assertEqual(1, length(gets())),
+            ?assertEqual([{warning, #{what => bt_state_unavailable}}],
+                         [logged_line(Event) || Event <- logged([]), logged_by(Event, Store), level(Event) =:= warning]),
+            grant(),
+            ?assertEqual({shutdown, store_recovered}, ended(Store, 5000))
+        after
+            logger:remove_handler(?MODULE)
+        end
+    end).
+
+%% A re-grant installed while the grant it replaces still lives: the read through the
+%% successor follows it in place of the earlier grant, whose end later is no fault of the
+%% store's, which keeps waiting.
+a_replaced_grant_ending_is_no_fault_test() ->
+    registry(agent, fun() ->
+        Script = script(blob([bond(1)]), [unavailable, unavailable], []),
+        [Earlier, Successor] = [spawn(fun() -> receive stop -> ok end end) || _ <- [1, 2]],
+        try
+            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files(Earlier, <<>>, rw)}}),
+            Store = start_backend(granted(Script), 150, #{pace => {5000, 5000}}),
+            erx_facets:install(#{bt_state => {?ERX_SERVICE_FILES, erx_facets:files(Successor, <<>>, rw)}}),
+            receive {get, _} -> ok end,
+            receive {get, _} -> ok after 2000 -> error(no_read_at_the_re_grant) end,
+            ?assertMatch(#{store := unknown, reason := store_unavailable}, erx_bt_store:facts()),
+            exit(Earlier, kill),
+            ?assertEqual(running, ended(Store, 300))
+        after
+            [exit(Pid, kill) || Pid <- [Earlier, Successor]]
+        end
+    end).
+
+%% A process that has ended, as the pid of a grant whose server ended.
+ended_process() ->
+    {Pid, Monitor} = spawn_monitor(fun() -> ok end),
+    receive {'DOWN', Monitor, process, Pid, _} -> Pid end.
+
+%% The backend behind a grant that ended: while the registry holds that grant its reads
+%% answer unavailable, as a request to an ended grant answers eio; a successor's reads
+%% reach Script. Each get is told to the test.
+ended_grant(Ended, Script) ->
+    Test = self(),
+    #{get => fun() ->
+                     Test ! {get, erlang:monotonic_time(millisecond)},
+                     case erx_facets:find(bt_state) of
+                         Ended -> {error, unavailable};
+                         _Successor -> ask(Script, {get, self()})
+                     end
+             end,
+      put => fun(Generation, Blob) -> ask(Script, {put, Generation, Blob, self()}) end}.
+
 %% A start whose blob does not decode waits for `forget all` and never reads again on its
 %% own, so no recovery reads past corruption or ends the store for it.
 corrupt_start_never_reads_again_test() ->

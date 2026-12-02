@@ -232,13 +232,13 @@ class ErxBtStoreTest < Minitest::Test
              catching_case: 'start_waits_for_the_grant_test'),
     Seed.new(fault: 'an installation answer dropped, so a re-grant waits for the next pause',
              module_path: STORE,
-             anchor: "{reply, ok} ->\n            recover(Store#store{changed = none, retry = cancelled(Retry), pause = erx_ladder:reset_pause(Pause)});",
+             anchor: "{reply, ok} ->\n            installed(Store#store{changed = none, retry = cancelled(Retry), pause = erx_ladder:reset_pause(Pause)});",
              replacement: "{reply, ok} ->\n            {noreply, Store#store{changed = none, retry = Retry, pause = Pause}};",
              catching_case: 'unavailable_start_reads_at_an_installation_test'),
     Seed.new(fault: 'the pause never doubled, its next wait not kept',
              module_path: STORE,
-             anchor: 'retry = erlang:start_timer(Wait, self(), recover), pause = Next}.',
-             replacement: 'retry = erlang:start_timer(Wait, self(), recover), pause = Pause}.',
+             anchor: 'retry = erlang:start_timer(Wait, self(), recover), pause = Next}).',
+             replacement: 'retry = erlang:start_timer(Wait, self(), recover), pause = Pause}).',
              catching_case: 'installed_but_stalled_reads_retry_paced_test_'),
     Seed.new(fault: 'an installation that keeps the doubled pause',
              module_path: STORE,
@@ -259,7 +259,17 @@ class ErxBtStoreTest < Minitest::Test
              module_path: STORE,
              anchor: "        {_, {error, store_unavailable}} ->\n            {noreply, unanswered(Installed, Store)};",
              replacement: "        {unnamed, {error, store_unavailable}} ->\n            {noreply, unanswered(Installed, Store)};",
-             catching_case: 'newest_unread_recovery_reads_on_test_')
+             catching_case: 'newest_unread_recovery_reads_on_test_'),
+    Seed.new(fault: 'an ended grant read on the pace, so a machine without the tree warns at every pause',
+             module_path: STORE,
+             anchor: '{noreply, Store#store{grant = {ended, Grant}, retry = cancelled(Retry)}};',
+             replacement: '{noreply, Store#store{grant = {ended, Grant}, retry = Retry}};',
+             catching_case: 'ended_grant_reads_only_at_its_successor_test'),
+    Seed.new(fault: 'a replaced grant left monitored, so its end stops the store',
+             module_path: STORE,
+             anchor: 'unfollow({Pid, Monitor}) when is_pid(Pid) -> erlang:demonitor(Monitor, [flush]).',
+             replacement: 'unfollow({Pid, _Monitor}) when is_pid(Pid) -> true.',
+             catching_case: 'a_replaced_grant_ending_is_no_fault_test')
   ].freeze
 
   def test_store_cases_pass_under_eunit

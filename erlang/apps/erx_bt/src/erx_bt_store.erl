@@ -52,7 +52,11 @@ read, each link it monitors whose bond is gone is sent `forgotten` (`adopt/2`).
 unanswered (`store_unavailable`) reads again, one bounded read at a time, at each
 installation of a grant (`erx_facets:changed/1`, one request held), a storage restart's
 re-grant included, and paced by `erx_ladder`'s pause, `bt_store_retry_ms` doubled to `bt_store_retry_max_ms`,
-for storage that answers again under the grant it has. The first read storage answers
+for storage that answers again under the grant it has. A grant that has ended, as a data
+tree's does when its volume has nothing to serve on this boot, answers no read until a
+successor is installed, so the store follows the grant by a monitor and, once it has
+ended, reads only at an installation that brings another, and logs no more while it
+waits. The first read storage answers
 ends the store, `{shutdown, store_recovered}`, which ends the domain, and the domain's
 restart reads that state and makes its address in one bring-up
 (docs/design-recovery.md, "Bluetooth"). A start whose blob does not decode does not
@@ -113,6 +117,8 @@ all`; or `unknown` since a put it could not confirm, which reads before the next
     bonds = [] :: [bond()],                                % secret: never shown, see format_status/1
     links = #{} :: #{reference() => {pid(), id()}},        % the links it monitors, by monitor, with their bond
     backend :: backend(),
+    facet :: atom(),                                       % the grant's name in the registry
+    grant = none :: none | {pid(), reference()} | {ended, pid()}, % the recovery's grant: monitored, or ended
     timeout :: pos_integer(),
     pause :: erx_ladder:pause(),                           % the recovery's pause before its next read
     changed = none :: none | gen_server:request_id(),      % the one erx_facets:changed/1 request held
@@ -222,7 +228,7 @@ init(#{backend := Backend, facet := Facet} = Options) ->
     Timeout = maps:get(timeout, Options, ?ERX_BT_STORE_TIMEOUT_MS),
     Deadline = erlang:monotonic_time(millisecond) + Timeout,
     _InstalledOrNot = erx_facets:await(Facet, none, {abs, Deadline}),
-    Store = #store{address = make_address(), known = {unknown, start}, backend = Backend, timeout = Timeout,
+    Store = #store{address = make_address(), known = {unknown, start}, backend = Backend, facet = Facet, timeout = Timeout,
                    pause = pause(maps:get(pace, Options, {?ERX_BT_STORE_RETRY_MS, ?ERX_BT_STORE_RETRY_MAX_MS})),
                    id_source = maps:get(id_source, Options, fun() -> crypto:strong_rand_bytes(16) end)},
     Installed = erx_facets:generation(),
@@ -341,6 +347,8 @@ info({erx_bt_link, Link, {served, <<_:256>> = Hash}}, Store) ->
     end;
 info({'DOWN', Monitor, process, _Link, _Reason}, #store{links = Links} = Store) when is_map_key(Monitor, Links) ->
     {noreply, Store#store{links = maps:remove(Monitor, Links)}};
+info({'DOWN', Monitor, process, Grant, _Reason}, #store{grant = {Grant, Monitor}, retry = Retry} = Store) ->
+    {noreply, Store#store{grant = {ended, Grant}, retry = cancelled(Retry)}};
 info({timeout, Timer, recover}, #store{retry = Timer} = Store) ->
     recover(Store#store{retry = none});
 %% A pause cancelled by an installation's read, its message already queued.
@@ -349,14 +357,15 @@ info({timeout, _Cancelled, recover}, Store) ->
 
 %% The answer to the one changed/1 request the store holds, while it holds one, or a
 %% message for info/2. An installation reads at once, and the pace starts again from
-%% its first pause, as a storage restart's re-grant may meet a reader not yet ready.
+%% its first pause, as a storage restart's re-grant may meet a reader not yet ready; one
+%% that leaves an ended grant in place reads nothing and waits for the next.
 heard(Message, #store{changed = none} = Store) ->
     info(Message, Store);
 heard(Message, #store{changed = Request, retry = Retry, pause = Pause} = Store) ->
     case gen_server:check_response(Message, Request) of
         no_reply -> info(Message, Store);
         {reply, ok} ->
-            recover(Store#store{changed = none, retry = cancelled(Retry), pause = erx_ladder:reset_pause(Pause)});
+            installed(Store#store{changed = none, retry = cancelled(Retry), pause = erx_ladder:reset_pause(Pause)});
         {error, _AgentEnded} -> {noreply, Store#store{changed = none}}
     end.
 
@@ -376,16 +385,48 @@ recover(#store{known = {unknown, start}} = Store) ->
 recover(Store) ->
     {noreply, Store}.
 
+%% An installation while the recovery's grant has ended: a registry that still holds
+%% that grant brings no read, since an ended grant answers none, and the store waits for
+%% the next installation; any other reads.
+installed(#store{known = {unknown, start}, facet = Name, grant = {ended, Ended}} = Store) ->
+    Installed = erx_facets:generation(),
+    case erx_facets:find(Name) of
+        Ended -> {noreply, Store#store{changed = held(erx_facets:changed(Installed))}};
+        _Successor -> recover(Store)
+    end;
+installed(Store) ->
+    recover(Store).
+
 %% Storage left the read unanswered: the store holds one changed/1 request past the
 %% generation it read before the read, so no installation after that read is missed,
-%% and its next pause. A runtime that is no node has no agent, so it paces alone.
+%% follows the grant it reads through (followed/1), and takes its next pause. A grant
+%% that has ended answers no read until a successor is installed (docs/design-startup.md,
+%% "The pending root"), so its 'DOWN' cancels the pause (info/2) and only an
+%% installation reads again (installed/1). A runtime that is no node has no agent, so it
+%% paces alone, and after its grant's end waits for nothing, since no successor comes.
 unanswered(Generation, #store{changed = Held, pause = Pause} = Store) ->
     Changed = case Held of
                   none -> held(erx_facets:changed(Generation));
                   _ -> Held
               end,
     {Wait, Next} = erx_ladder:take_pause(Pause),
-    Store#store{changed = Changed, retry = erlang:start_timer(Wait, self(), recover), pause = Next}.
+    followed(Store#store{changed = Changed, retry = erlang:start_timer(Wait, self(), recover), pause = Next}).
+
+%% The grant the registry holds under the store's facet, monitored, so the store hears
+%% of its end (docs/design-system.md, "Waiting for a grant"); a successor replaces the
+%% grant it followed. No grant installed leaves the store pacing.
+followed(#store{facet = Name, grant = Grant} = Store) ->
+    case erx_facets:find(Name) of
+        undefined -> Store;
+        Pid -> Store#store{grant = follow(Pid, Grant)}
+    end.
+
+follow(Pid, {Pid, _Monitor} = Followed) -> Followed;
+follow(Pid, Earlier) -> unfollow(Earlier), {Pid, erlang:monitor(process, Pid)}.
+
+unfollow(none) -> true;
+unfollow({ended, _Pid}) -> true;
+unfollow({Pid, Monitor}) when is_pid(Pid) -> erlang:demonitor(Monitor, [flush]).
 
 held({error, noproc}) -> none;
 held(Request) -> Request.

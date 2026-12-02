@@ -3464,7 +3464,13 @@ until `forget all`, below, or the next start, which reads again (a store
 at a time, at each installation of a grant, a storage restart's re-grant
 included, holding one `erx_facets:changed/1` request, and paced,
 `bt_store_retry_ms`, 0.5 s, doubled to `bt_store_retry_max_ms`, 30 s,
-for storage that answers again under the grant it holds; the first read
+for storage that answers again under the grant it holds; a grant that
+has ended, as a data tree's does when its volume has nothing to serve on
+this boot ([design-startup.md](design-startup.md#the-pending-root)),
+answers no read until a successor is installed, so the store monitors
+the grant it reads through and, once that grant has ended, paces no
+read and reads only at an installation that brings another, logging no
+more while it waits; the first read
 storage answers, whatever it holds (an `unavailable`, with a generation
 or without, is no answer), ends the store and so the domain,
 whose restart reads the state and makes its address in one bring-up,
