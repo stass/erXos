@@ -87,7 +87,7 @@ class SubmodulesTest < Minitest::Test
     assert status.success?, output
     paths, examples, built_in = JSON.parse(output)
     assert_equal [*Erx::Submodules::TREE.paths, 'examples/quake/quake', 'third_party/zlib/zlib'], paths
-    assert_equal %w[doom quake], examples
+    assert_equal [*Erx::Submodules::TREE.examples.names, 'quake'], examples
     assert_equal %w[lvgl zlib], built_in
   end
 end
