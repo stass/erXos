@@ -331,7 +331,10 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/native_libc_test/guest.c', permits: /\Aerx_fiasco_console_write\z/),
                   Chokepoints::Site.new(glob: 'test/guest/native_task/guest.c', permits: /\Aerx_fiasco_console_write\z/),
                   Chokepoints::Site.new(glob: 'test/guest/native_space/guest.c', permits: /\Aerx_fiasco_console_write\z/),
-                  Chokepoints::Site.new(glob: 'test/guest/native_domain/guest.c', permits: /\Aerx_fiasco_console_write\z/)],
+                  Chokepoints::Site.new(glob: 'test/guest/native_domain/guest.c', permits: /\Aerx_fiasco_console_write\z/),
+                  # The host test's stand-in for the console, which entropy.c calls; it prints to
+                  # the test and is never built for the target.
+                  Chokepoints::Site.new(glob: 'test/fixtures/fiasco_entropy_driver.c', permits: /\Aerx_fiasco_console_write\z/)],
           seed: { 'liberx/backend/fiasco/seeded.c' => "void f(void) { l4_vcon_write(0, \"x\", 1); }\n",
                   'liberx/backend/fiasco/root.c' => "void f(void) { l4_vcon_write(0, \"x\", 1); }\n",
                   'liberx/backend/fiasco/libc_root_write.c' => "void f(void) { erx_fiasco_console_write(\"x\", 1); }\n",
