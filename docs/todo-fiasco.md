@@ -167,8 +167,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   suites on it ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)).
 * [High] 0.2 on Fiasco, `test/guest`: the system-call fuzz campaign, a test domain invoking every slot of its
   object space with random operations, words and typed items from many threads, checking that the root and a
-  neighbour still answer and no outside memory changed; its seeded failure is a removed bound in an IRQ
-  object's bind ([design-fiasco.md](design-fiasco.md#verification)).
+  neighbour still answer and no outside memory changed; its seeded failure is the bound removed from
+  `L4_snd_item_iter::next` ([design-fiasco.md](design-fiasco.md#verification)). Its generator,
+  `test/guest/syscall_fuzz/gen.c`, is built and host-tested (`test/host/sysfuzz_gen_test.rb`); the guest
+  that runs it on the release kernel, its threads, the outside-memory check, the seeded kernel, the
+  findings corpus and its minimizer, and the gate wiring are not.
 * [Medium] 0.2 on Fiasco, the system-call fuzz campaign and the assembler: the campaign's baselines, coverage
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for

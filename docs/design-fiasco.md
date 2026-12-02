@@ -5103,7 +5103,11 @@ trigger and unmask, and its bind and detach, which Fiasco refuses without the sp
 the open wait and the reply forms; and, through the special selector, which Fiasco resolves to the
 calling thread with `CWS` whatever the slots hold (`thread_object.cpp:61-75`), every operation of
 the self table of [Who holds what](#who-holds-what). The campaign reports how many inputs reached
-each of those seeds, and a run in which one reached none fails. It runs on QEMU under HVF and TCG at a budget the milestone
+each of those seeds, and a run in which one reached none fails. Each call is a pure function of the
+run's seed, the thread and the call's index (`test/guest/syscall_fuzz/gen.c`), drawn within the
+slots and operation counts the guest gives each seed, so every call of a finding regenerates from
+those three numbers: a finding is recorded as its calls in the order they ran, and it shrinks by
+dropping calls and running the rest in order again. It runs on QEMU under HVF and TCG at a budget the milestone
 gate sets; a crash or hang of Fiasco, a stop at one of `kdb_ke`'s three checks among them
 ([design-debugger.md](design-debugger.md#decisions), 5), is a HIGH finding and its input joins the corpus.
 
