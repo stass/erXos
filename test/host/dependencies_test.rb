@@ -69,6 +69,18 @@ class DependenciesTest < Minitest::Test
     end
   end
 
+# A file may name a host too, as a wheel that holds a native library, and then only that host fetches it.
+def test_a_file_may_name_its_host
+  file = source.merge('kind' => 'file', 'filename' => 'wheel.whl').except('directory')
+  assert_nil parse([file]).first['host']
+  named = file.merge('host' => 'darwin-arm64')
+  assert_equal 'darwin-arm64', parse([named]).first.fetch('host')
+  assert_raises(Erx::Error) { parse([file.merge('host' => 'freebsd-amd64')]) }
+  assert(Erx::DependencySchema.for_host?(file, platform: 'amd64-freebsd16'))
+  assert(Erx::DependencySchema.for_host?(named, platform: 'arm64-darwin25'))
+  refute(Erx::DependencySchema.for_host?(named, platform: 'x86_64-linux'))
+end
+
   # A zip is a prebuilt program for the one host it names, and only that host fetches it.
   def test_a_zip_names_its_host_and_another_host_leaves_it_out
     zip = source.merge('kind' => 'zip', 'host' => 'darwin-arm64')

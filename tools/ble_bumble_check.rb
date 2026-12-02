@@ -17,11 +17,14 @@
 #
 #   ruby tools/ble_bumble_check.rb --name erxos --hci tcp-client:127.0.0.1:9001 --logs DIR
 #
-# The tree's Bumble environment carries Bumble's USB transport (libusb1 and the
-# libusb of libusb-package), so a USB controller such as an nRF52840 Dongle
-# running Zephyr's hci_usb is named directly:
+# On macOS on Apple Silicon the tree's Bumble environment carries Bumble's USB
+# transport (libusb1 and the libusb of libusb-package), so a USB controller such
+# as an nRF52840 Dongle running Zephyr's hci_usb is named directly (not yet run
+# against a dongle):
 #
 #   ruby tools/ble_bumble_check.rb --name erxos --hci usb:2FE3:000B --logs DIR
+#
+# Another host's environment has libusb1 only, which finds the system's libusb.
 #
 # --serves names the services the board serves, the names its manifest's ble rows
 # give (the build's -erx_bt services; docs/design-bluetooth.md, "The Bluetooth

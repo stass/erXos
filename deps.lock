@@ -306,6 +306,7 @@
       "url": "https://files.pythonhosted.org/packages/4e/49/bcc1e79a0d86f3da7cc3494093b4973cb1c74852d7356ce533bb1bd58342/libusb_package-1.0.26.4-py3-none-macosx_11_0_arm64.whl",
       "sha256": "4ef4accbadd40f8a054b0298604555d8175ebd376a87978302a83d0311a0b116",
       "filename": "libusb_package-1.0.26.4-py3-none-macosx_11_0_arm64.whl",
+      "host": "darwin-arm64",
       "license": "Apache-2.0 AND LGPL-2.1-or-later",
       "status": "permanent"
     },

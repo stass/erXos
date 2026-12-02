@@ -63,7 +63,8 @@ module Erx
         fields = COMMON_FIELDS + %w[url directory commit]
         member = 'directory'
       when 'file'
-        fields = COMMON_FIELDS + %w[url filename] + (DECODED_FIELDS.any? { |field| source.key?(field) } ? DECODED_FIELDS : [])
+        fields = COMMON_FIELDS + %w[url filename] + (source.key?('host') ? %w[host] : []) +
+                 (DECODED_FIELDS.any? { |field| source.key?(field) } ? DECODED_FIELDS : [])
         member = 'filename'
       when 'oci'
         fields = COMMON_FIELDS + %w[repository platform config_sha256]
@@ -92,7 +93,7 @@ module Erx
       end
       raise Error, 'invalid source commit' if source.fetch('kind') == 'git' && !/\A[0-9a-f]{40}\z/.match?(source.fetch('commit'))
       raise Error, 'invalid dependency status' unless DependencyStatus::ALL.include?(source.fetch('status'))
-      raise Error, 'invalid source host' if source.fetch('kind') == 'zip' && !HOSTS.key?(source.fetch('host'))
+      raise Error, 'invalid source host' if source.key?('host') && !HOSTS.key?(source.fetch('host'))
 
       if source.fetch('kind') == 'oci'
         unless /\A[a-z0-9][a-z0-9.:-]*(?:\/[a-z0-9][a-z0-9._-]*)+\z/.match?(source.fetch('repository')) &&
@@ -113,8 +114,9 @@ module Erx
     private_class_method :validate_source
 
     # Whether source is fetched on a host of platform (a RUBY_PLATFORM): every
-    # source but a zip for another host.
-    def for_host?(source, platform:) = source.fetch('kind') != 'zip' || HOSTS.fetch(source.fetch('host')).match?(platform)
+    # source but one that names another host (a zip always does; a file may, as a
+    # wheel that holds a native library).
+    def for_host?(source, platform:) = !source.key?('host') || HOSTS.fetch(source.fetch('host')).match?(platform)
   end
 
   class Dependencies

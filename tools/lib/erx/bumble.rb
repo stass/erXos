@@ -38,14 +38,16 @@ module Erx
   # for its codecs, controller, local link and TCP transports; click, which
   # apps/pair.py, apps/gatt_dump.py and apps/scan.py import and which imports
   # nothing beyond Python's own library on a POSIX host; and, for the USB
-  # transport that opens a dongle named usb:VID:PID, libusb1, libusb-package,
-  # which bundles the libusb shared library that bumble/transport/usb.py loads
-  # first, and the importlib_resources that libusb-package imports (without it
-  # Bumble's import of libusb-package fails quietly and the transport looks for
-  # a system libusb). libusb-package's wheel is the one for macOS on Apple
-  # Silicon, the primary host: another host's pip refuses it, so a Linux host
-  # needs its own pin. These are test tools, never shipped, so their licenses
-  # (libusb is LGPL-2.1-or-later) bind no release.
+  # transport that opens a dongle named usb:VID:PID, three more:
+  # libusb1; libusb-package, which bundles the libusb shared library that
+  # bumble/transport/usb.py loads first; and the importlib_resources that
+  # libusb-package imports (without it Bumble's import of libusb-package fails
+  # quietly and the transport looks for a system libusb). libusb-package's
+  # wheel is the one for macOS on Apple Silicon, the primary host (its deps.lock
+  # pin names that host), so another host installs the rest and loads a system
+  # libusb.
+  # These are test tools, never shipped, so their licenses (libusb is
+  # LGPL-2.1-or-later) bind no release.
   # The serial and WebSocket dependencies are imported only by transports
   # the harness never opens; cryptography is optional to Bumble (bumble/crypto
   # falls back to its built-in primitives).
@@ -122,8 +124,12 @@ module Erx
       File.realpath(found)
     end
 
+    # The wheels this host installs: WHEEL_IDS less the pins deps.lock names for other hosts.
+    def wheel_ids(dependencies) = WHEEL_IDS & dependencies.sources.map { |source| source.fetch('id') }
+    private_class_method :wheel_ids
+
     def record(dependencies, python:)
-      { 'sources' => [SOURCE_ID, *WHEEL_IDS].map { |id| dependencies.pinned(id) },
+      { 'sources' => [SOURCE_ID, *wheel_ids(dependencies)].map { |id| dependencies.pinned(id) },
         'tree' => dependencies.fetched_tree(SOURCE_ID),
         'recipe' => Digest::SHA256.file(__FILE__).hexdigest,
         'python' => python }
@@ -145,7 +151,7 @@ module Erx
     def build(root:, runner:, python:)
       dependencies = Dependencies.new(root: root, runner: runner)
       tree = dependencies.fetched_tree(SOURCE_ID)
-      requirements_text = WHEEL_IDS.map do |id|
+      requirements_text = wheel_ids(dependencies).map do |id|
         "#{dependencies.fetched_file(id)} --hash=sha256:#{dependencies.pinned(id).fetch('sha256')}\n"
       end.join
       # check refuses a path any of whose components is not a directory, a symbolic link included.
