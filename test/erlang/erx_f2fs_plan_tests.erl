@@ -314,6 +314,22 @@ set_node_counts() ->
 %% serves. A set_node/5 that left the nid pending for a commit to return
 %% would answer checkpoint.
 an_inode_freed_through_set_node_retires_its_nid_test() ->
+    Scanned = root_freed_at_nat_end(),
+    ?assertEqual(spent, erx_f2fs_core:scan(Scanned, erx_f2fs_core:free_nids(Scanned) + 1, #{})).
+
+%% A step that needs more nids than the pool, the pending and the retired
+%% nids hold together is refused enospc rather than spent, since a new
+%% life, which takes the retired nids again, could not serve it either
+%% (docs/design-f2fs.md, "The volume state"): with the root's nid retired,
+%% one nid past the pool is spent and two are enospc.
+a_step_no_life_could_serve_answers_enospc_test() ->
+    Scanned = root_freed_at_nat_end(),
+    ?assertEqual({error, {refused, enospc}},
+                 erx_f2fs_core:scan(Scanned, erx_f2fs_core:free_nids(Scanned) + 2, #{})).
+
+%% The fresh volume's state with its root freed through set_node/5, which
+%% retires the root's nid, and the scan run to the NAT's end.
+root_freed_at_nat_end() ->
     {_Partition, Medium} = Image = fresh(),
     {ok, #{root := Root} = Mounted} = mount(Image),
     Ino = ?ERX_F2FS_ROOT_INO,
@@ -321,8 +337,7 @@ an_inode_freed_through_set_node_retires_its_nid_test() ->
     {ok, Freed} = erx_f2fs_cached:answered(
                     State, fun(B) -> erx_f2fs_core:set_node(State, Ino, Ino, ?ERX_F2FS_NULL_ADDR, B) end,
                     Medium, ?ROUNDS),
-    Scanned = scanned_to_nat_end(Freed, Medium),
-    ?assertEqual(spent, erx_f2fs_core:scan(Scanned, erx_f2fs_core:free_nids(Scanned) + 1, #{})).
+    scanned_to_nat_end(Freed, Medium).
 
 %% State with the scan run to the NAT's end, one nid past the pool each run.
 scanned_to_nat_end(State, Medium) ->

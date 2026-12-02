@@ -1002,9 +1002,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   though the commit is on the medium. A reply before the end would narrow it
   ([design-f2fs.md](design-f2fs.md#the-volume-state)). A step the scan's `spent` verdict ends
   (erx_f2fs_core:scan/3) is not in that commit: its eio is true, and the request is served by the
-  next life. That verdict also ends the life when the pool, the pending and the retired nids
-  together fall short of the step's need, which a new life cannot serve either; the guard
-  `Pool + Pending + Retired >= Need` would answer enospc there instead.
+  next life.
 * [Low] storage, F2FS retired nids' admission (erx_f2fs_mount:masks/3): a read-write volume whose
   SIT nearly fills the 8 MiB allowance (about 64 GiB) still refuses with enomem once it holds tens
   of thousands of nodes, at 112 bytes a node up to a NAT copy's blocks; and the mount reader

@@ -2093,16 +2093,16 @@ scan(#state{pool = Pool, nid_cursor = Cursor, pending = Pending, retired_unscann
 %% The scan's verdict at the NAT's end for a step that needs the pool to
 %% hold Need nids (docs/design-f2fs.md, "The volume state"): checkpoint
 %% when the pool and the nids freed since the checkpoint hold Need, since
-%% the commit returns those to the pool; else spent when the life has
-%% retired nids, which only a new life takes again, so the volume commits
-%% and ends; else enospc. A commit leaves no nid pending, so the step's
-%% next shortage after a checkpoint is spent or enospc, and no step
-%% checkpoints twice for nids.
+%% the commit returns those to the pool; else spent when the life's
+%% retired nids make up the rest, which only a new life takes again, so
+%% the volume commits and ends; else enospc, since no life holds Need. A
+%% commit leaves no nid pending, so the step's next shortage after a
+%% checkpoint is spent or enospc, and no step checkpoints twice for nids.
 at_nat_end(#state{pool = Pool, pending = Pending, retired = Retired}, Need) ->
-    case gb_sets:size(Pool) + gb_sets:size(Pending) >= Need of
-        true -> checkpoint;
-        false when Retired > 0 -> spent;
-        false -> {error, {refused, enospc}}
+    case gb_sets:size(Pool) + gb_sets:size(Pending) of
+        Held when Held >= Need -> checkpoint;
+        Held when Held + Retired >= Need -> spent;
+        _Held -> {error, {refused, enospc}}
     end.
 
 -doc """

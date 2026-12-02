@@ -689,10 +689,11 @@ The state is one record that `erx_f2fs_core` alone constructs:
   the pool to hold: `checkpoint` when the pool and the nids freed since
   the checkpoint hold the need, since the commit returns those to the
   pool, and the volume checkpoints and runs the step again; else `spent`
-  when the life has retired nids, and the volume commits what its epoch
-  holds and ends, as at the bound of 2^32 epochs ([Inodes](#inodes)):
-  only a new life takes the retired nids again, and the storage domain's
-  restart begins one; else `enospc`, since no life has more nids to give.
+  when the life's retired nids make up the rest of the need, and the
+  volume commits what its epoch holds and ends, as at the bound of 2^32
+  epochs ([Inodes](#inodes)): only a new life takes the retired nids
+  again, and the storage domain's restart begins one; else `enospc`,
+  since no life has the nids to give.
   The commit leaves no nid waiting, so the step's next shortage after a
   checkpoint is `spent` or `enospc`: no step checkpoints twice for nids,
   and no step a new life could serve is refused `enospc`.
@@ -2512,7 +2513,7 @@ card is among them.
 | the room rule holds a request back | the step's room check | everything | the cleaner and checkpoints | the request waits; `enospc` only when the space check fails or no victim gains |
 | the volume process crashes | its supervisor | the durable view | as for a failed write | as for a failed write |
 | a mount reaches 2^32 epochs, the qid paths' bound ([Inodes](#inodes)) | the checkpoint planner | the durable view, just committed | the volume ends after the commit, the storage domain with it, and the restart mounts afresh | as for a failed write |
-| a step needs more nids than the pool and the nids freed since the checkpoint hold, and the mount's life has retired nids ([The volume state](#the-volume-state)) | the NAT scan's `spent` verdict at the NAT's end | the durable view, just committed | the volume ends after the commit, the storage domain with it, and the restart mounts afresh, taking the retired nids again | as for a failed write |
+| a step needs more nids than the pool and the nids freed since the checkpoint hold, and the mount's life has retired enough nids to make up the rest ([The volume state](#the-volume-state)) | the NAT scan's `spent` verdict at the NAT's end | the durable view, just committed | the volume ends after the commit, the storage domain with it, and the restart mounts afresh, taking the retired nids again | as for a failed write |
 
 ## Security
 
@@ -3239,6 +3240,7 @@ inputs, each paired with the seeded fault it must catch:
 | an inode of the generation the last epoch gives, freed one epoch below the bound, retires its nid | the epochs counted from the mounted version |
 | a volume whose only free nid is retired ends after the commit of the create that finds no nid, and the next mount takes the nid | the life ending without that commit |
 | a write that needs two nids, with one in the pool and one retired, ends the volume after a commit, and the next mount serves it | the `spent` verdict answered `enospc` |
+| a step that needs more nids than the pool, the pending and the retired nids hold together is refused `enospc`, not `spent` | `spent` answered whenever a nid is retired |
 | a read-write mount admits the masks at one for each node the checkpoint counts, up to a NAT copy's blocks | a mask admitted for every NAT block |
 | the SIT is admitted before it is read | the SIT's admission dropped |
 | an inflated `valid_node_count` fails the SIT check, not the allowance | the masks admitted before the SIT check |
