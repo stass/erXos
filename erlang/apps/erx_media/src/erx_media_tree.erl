@@ -166,9 +166,9 @@ open({drive, N}, _Flags, _Fs) ->
     {ok, erx_fs_node:listing([{qid({status, N}), ?ERX_P9_DT_REG, <<"status">>},
                               {qid({ctl, N}), ?ERX_P9_DT_REG, <<"ctl">>} | Volumes])};
 open({status, N}, _Flags, _Fs) ->
-    case medium(N) of
+    case shown(N) of
         {ok, #{proxy := Proxy, table := Table}} ->
-            {ok, {text, status(erx_media_medium:window(Proxy, info), Table, fun outcome/1)}};
+            {ok, {text, status(info(Proxy), Table, fun outcome/1)}};
         {error, eio} = Ended ->
             Ended;
         {error, _NoMedium} ->
@@ -396,6 +396,10 @@ clunk(_Handle, _Fs) ->
 outcome(Pid) ->
     try erx_media_volume:outcome(Pid) catch exit:_Ended -> #{format => unknown, mount => {none, {failed, ended}}} end.
 
+%% The window's answer to `info`, or none for a discarded medium, which has no window.
+info(none) -> none;
+info(Proxy) -> erx_media_medium:info(Proxy).
+
 -doc """
 The text of a drive's `status` ("Status"): one attribute a line, `NAME <tab> VALUE`,
 each value through the field escape (erx_text:escape_field/1), for the window's answer
@@ -491,6 +495,11 @@ name(Prefix, N) -> <<Prefix/binary, (integer_to_binary(N))/binary>>.
 %% answer and not its grant.
 medium(N) ->
     try erx_media_drive:medium(N) catch exit:_Ended -> {error, eio} end.
+
+%% Drive N's medium as it holds it now, asking nothing (erx_media_drive:shown/1), for its
+%% status, or eio for a drive process that ended during the call.
+shown(N) ->
+    try erx_media_drive:shown(N) catch exit:_Ended -> {error, eio} end.
 
 %% Drive N's eject, or eio for a drive process that ended during it.
 eject(N) ->

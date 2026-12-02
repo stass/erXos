@@ -367,34 +367,24 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   directory the design keeps by holding the chain until the last fid is clunked; nothing stale is read. And the
   volume's memory tests list and walk a directory of 2,000 names of 255 characters at the bound
   (`erx_media_tree_tests`) but not one of 65,536 names, which the design names beside it.
-* [High] storage, a FAT volume that ended never comes back and its mount point answers `enoent`
-  (`erx_media_drive`, which does not monitor the volumes; `erx_media_medium`, the volume's
-  temporary child spec; `erx_media_tree:walk/3`): after a volume killed past its memory bound (record `~/erxos-history/media-memory-2026-11-28/`, a directory of 2,000 names listed whole), every call on
-  `/media/disk0/s1` answered `enoent` for the 2 to 4 minutes the runs lasted and no mount
-  happened, while its sibling volumes went on over the window the ended volume may still have a
-  write on its way to. [design-drives.md](design-drives.md#time-and-memory) ("A writer's end
-  other than by its finish is its medium's end") has the drive process monitor every volume and
-  the raw process, drop a monitor only at that writer's own answer to its finish or the raw
-  process's hand-back of the medium, and at every other end of the medium's supervisor, a
-  `normal` end and a reading that ends without its table included, discard the window: end the
-  supervisor, forget the window proxy and show `medium idle failed`, the next walk asking the
-  grant again. The code ends no medium at a volume's end: a writing open of `data` whose finish
-  found a volume already ended still takes it (`taken/2`), and the hand-back that follows reads
-  the table again over the old proxy (`held/1` from `handed_back/2`) while that volume's write
-  may still be on its way; a raw process that ends while it holds something leaves the medium
-  idle on the old proxy until it is removed, rather than asking the grant again; and a reading
-  that fails keeps the old proxy (`held/1` starts the supervisor afresh with no volume) while a
-  volume the reader started may have written at its mount. A window request past its deadline
-  must end its sender, never answer it: `erx_media_medium:window/2` answers `{error, eio}` past
-  `WINDOW_TIMEOUT` and the volume carries on, as `erx_media_recovery_tests`' dropped-read case
-  asserts, so a write it gave up on can land after its finish's answer; and the raw process's
-  requests (`gen_server:send_request/2` in `erx_media_raw`) wait with no deadline. Reproduction:
-  the same record's run 4 or 5; on the host, kill a mounted volume's process under
-  `erx_media_sup` with a write held at the fake window and walk into the drive, or kill the
-  reader after it starts a volume whose mount's write is held. Building it adds
-  `media_restarts` and `media_restart_window_s` to `abi/formats/probe.txt`, keeps the times of
-  the asks after discards in the drive process's state outside the medium's, written only by
-  `erx_ladder:admit/4` ([design-recovery.md](design-recovery.md#restarts-are-paced)).
+* [Medium] storage, the raw process's window requests wait with no deadline
+  (`erx_media_raw`, `gen_server:send_request/2` and its response): a request the proxy
+  drops leaves the raw process waiting for ever, its later requests and its finish
+  unanswered, where [design-drives.md](design-drives.md#time-and-memory) ("A writer's end
+  other than by its finish is its medium's end", point 1) has a request past the deadline
+  of a request through the window proxy end the process that sent it, as
+  `erx_media_medium:window/2` ends a volume or the reader, so the drive process discards
+  the window and the next walk asks the grant again. Reproduction: open `data` for
+  writing over a fake window that drops a write, and wait past 40 s.
+* [Low] storage, the pace of the asks after a discard (`erx_media_drive`,
+  `erx_media_tree`, `erx_media_raw_tree`): an open of `diskN`'s listing and the raw
+  tree's `getattr` ask through `erx_media_drive:medium/1` as a walk does, so one
+  `ls -l /media/raw/disk0` on a medium that fails every mount can spend the minute's three
+  asks; while the rule refuses, a walk of `diskN` answers `eio`, so `status` shows
+  `idle failed` only through a fid walked before; a volume's `'DOWN'` handled before its
+  proxy's, as when a stick is pulled during a write, counts the window's own end as a
+  discard; and no seeded fault removes the rule's refusal. Non-walk reads should use
+  `erx_media_drive:shown/1`.
 * [Medium] storage, the FAT volume's finish within its shutdown (`erx_media_medium.erl`, the
   volume's child spec): a volume that ends without `finish/1`, as when its medium's supervisor
   stops, finishes in `terminate/2`, and the default 5 s shutdown can end a finish that releases many

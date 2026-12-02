@@ -503,13 +503,16 @@ effect(Change, State) ->
         throw:{?MODULE, refused_after, _Errno, Partial} -> {noreply, Partial}
     end.
 
-%% A volume that ends without finish/1 finishes here (last_batch/1); a volume whose
-%% write failed, or that finish/1 already finished, writes nothing more. A failed
-%% volume says why in the log, since its end leaves the drive's status without it.
+%% A volume its medium's supervisor stops, `shutdown`, without finish/1 finishes here
+%% (last_batch/1). Any other end writes nothing more: a write that failed, a window
+%% request past its deadline, which may still be on its way, so the batch from before
+%% it no longer describes the medium, and a discard of the window, whose unflushed
+%% changes are lost (docs/design-drives.md, "Time and memory"). A failed volume says
+%% why in the log, since its end leaves the drive's status without it.
 -doc false.
 terminate({shutdown, {failed, Why}}, #{volume := #{number := Number}}) ->
     logger:notice("erx_media: volume s~b ended: its commit failed: ~s", [Number, erx_report:reason_name(Why)]);
-terminate(_Why, #{finished := false, batch := Batch} = State) when Batch =/= read_only ->
+terminate(shutdown, #{finished := false, batch := Batch} = State) when Batch =/= read_only ->
     try last_batch(State) catch throw:{?MODULE, _, _} -> ok; throw:{?MODULE, refused_after, _, _} -> ok end;
 terminate(_Why, _State) ->
     ok.

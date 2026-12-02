@@ -8,6 +8,12 @@
 limit media_volumes_max u32 8
 limit media_volume_bytes u32 2097152
 limit media_list_entries u32 64
+# The window rule over a drive process's asks for a window after discards
+# (docs/design-drives.md, "Time and memory"; docs/design-recovery.md, "Restarts are
+# paced"): an ask goes ahead while fewer than media_restarts of the earlier ones fall
+# in the last media_restart_window_s seconds.
+limit media_restarts u32 3
+limit media_restart_window_s u32 60
 
 # The signatures of the drives' probe (docs/design-drives.md, "The probe"), in the
 # probe's order: for each format the byte offset in the volume where its signature

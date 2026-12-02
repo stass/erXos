@@ -21,9 +21,23 @@ service first, so a restarted drive process starts with no earlier request outst
 At an ask that gets a proxy, the drive process starts the medium's supervisor,
 erx_media_medium, linked to it, and waits for its reader to read the table and start
 the volume processes ("Reading a medium"), so the answer that follows names every
-volume. A table refused or a reading that failed leaves the medium idle: held, with
-no volume, until its proxy ends. The proxy's end ends the supervisor, and every volume
-of the medium with it. The media tree's walk of `diskN` makes the ask, medium/1.
+volume. A table refused leaves the medium idle: held, with no volume, until its proxy
+ends. The proxy's end ends the supervisor, and every volume of the medium with it. The
+media tree's walk of `diskN` makes the ask, medium/1.
+
+A medium's writers, each volume's process and the raw process, are monitored ("Time
+and memory", "A writer's end other than by its finish is its medium's end"). A
+writer's monitor is dropped only at its own answer to its finish, or at the raw
+process's hand-back; any other end of a writer, and a reading that ends without its
+table, discards the window: the medium's supervisor ends, with every volume and the
+raw process, the proxy is forgotten, so nothing sends on it again, and the medium
+shows `idle failed` with what ended and why. The next walk asks the facet again, so
+the grant orders every request the ended writer left on its way before the new
+window's first. That ask is paced by the window rule (erx_ladder:admit/4): admitted
+while fewer than `media_restarts` asks after discards fall in the last
+`media_restart_window_s` seconds, a walk it refuses answering `eio` and asking
+nothing. The asks' times are the drive process's for its life, kept outside the
+medium; an ask that follows no discard is neither paced nor counted.
 
 Two requests finish a medium's volumes ("Finishing a volume"), each sending every
 volume its finish at once and waiting for each answer, while asks of the drive wait
@@ -33,7 +47,8 @@ behind it:
   and holds the medium idle as ejected, its table `ejected`, until its proxy ends, so
   an ejected medium mounts again only once it has ended. It answers `ok` when every
   finish answered `ok`, `eio` when one did not or its volume had already ended, the
-  medium ended either way, and `enxio` when the drive holds no mounted medium.
+  medium ended either way, and `enxio` when the drive holds no mounted medium. A
+  writer that ended before it answered discards the window instead.
 * freeze/1, the media service's part of the ordered end, finishes every volume of
   every drive it names and keeps each medium as it is; it answers `ok` once all have,
   or the first failure. An eject after it finds every volume already finished, and so
@@ -42,7 +57,9 @@ behind it:
 
 -behaviour(gen_server).
 
--export([medium/1, raw/1, eject/1, freeze/1, start_link/2]).
+-include("generated/erx_abi.hrl").
+
+-export([medium/1, shown/1, raw/1, eject/1, freeze/1, start_link/2]).
 -export_type([medium/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
@@ -52,17 +69,18 @@ behind it:
 
 %% The table as a walk sees it: raw while the raw process holds the whole medium, and raw
 %% in place of a volume's process while the raw process holds that volume; and the raw
-%% files a walk of /media/raw finds.
--type medium() :: #{proxy := pid(), table := erx_media_medium:table() | ejected | raw,
+%% files a walk of /media/raw finds. A discarded medium has no proxy.
+-type medium() :: #{proxy := pid() | none, table := erx_media_medium:table() | ejected | raw,
                     raw := [erx_media_raw:file()]}.
 
 -doc """
 The medium of the drive the registry holds as `{drive, N}`: `{ok, Medium}`, its window
 proxy and the table its reader answered, every served volume started; or
-`{error, no_medium}`; `{error, no_drive}` while the registry holds no such drive, for
-which no drive process starts.
+`{error, no_medium}`; `{error, eio}` for an ask after a discard that the window rule
+refuses; `{error, no_drive}` while the registry holds no such drive, for which no drive
+process starts.
 """.
--spec medium(non_neg_integer()) -> {ok, medium()} | {error, no_medium | no_drive}.
+-spec medium(non_neg_integer()) -> {ok, medium()} | {error, no_medium | eio | no_drive}.
 medium(N) when is_integer(N), N >= 0 ->
     case erx:cap({drive, N}) of
         undefined -> {error, no_drive};
@@ -92,7 +110,8 @@ first failure, `eio` for a drive process or a volume that has ended.
 -spec freeze(fun(() -> [pid()])) -> ok | {error, atom()}.
 freeze(Drives) when is_function(Drives, 0) ->
     ok = erx_media_volume:freeze_mounts(),
-    first_failure(answers([gen_server:send_request(Drive, freeze) || Drive <- Drives()])).
+    Answers = answers([{Drive, gen_server:send_request(Drive, freeze)} || Drive <- Drives()]),
+    first_failure([case Answer of {answered, A} -> A; {ended, _Why} -> {error, eio} end || {_Drive, Answer} <- Answers]).
 
 -doc """
 Starts the drive process of drive N, linked to the caller, erx_media_sup. Find answers
@@ -116,21 +135,38 @@ raw(N) when is_integer(N), N >= 0 ->
         _Facet -> gen_server:call(erx_media_sup:drive(N), raw, infinity)
     end.
 
--doc false.
-init(Find) ->
-    {ok, #{find => Find, medium => none}}.
+-doc """
+The medium drive N holds now, as medium/1 answers it, asking nothing: what a drive's
+`status` shows, so a discarded medium shows `idle failed` until a walk asks again.
+`{error, no_medium}` while it holds none, `{error, no_drive}` as for medium/1.
+""".
+-spec shown(non_neg_integer()) -> {ok, medium()} | {error, no_medium | no_drive}.
+shown(N) when is_integer(N), N >= 0 ->
+    case erx:cap({drive, N}) of
+        undefined -> {error, no_drive};
+        _Facet -> gen_server:call(erx_media_sup:drive(N), shown, infinity)
+    end.
 
 -doc false.
-handle_call(medium, _From, #{medium := #{} = Held} = State) ->
-    {reply, {ok, answer(Held)}, State};
-handle_call(medium, _From, #{find := Find} = State) ->
-    case ask(Find()) of
-        {ok, Proxy} ->
-            Held = held(Proxy),
-            {reply, {ok, answer(Held)}, State#{medium := Held}};
-        no_medium ->
-            {reply, {error, no_medium}, State}
+init(Find) ->
+    {ok, #{find => Find, medium => none, asks => []}}.
+
+%% The medium is none, a discarded one, {discarded, Why}, or one held (held/1).
+-doc false.
+handle_call(medium, _From, #{medium := none} = State) ->
+    asked(State);
+handle_call(medium, _From, #{medium := {discarded, _Why}, asks := Asks} = State) ->
+    Window = ?ERX_MEDIA_RESTART_WINDOW_S * 1000,
+    case erx_ladder:admit(Asks, erlang:monotonic_time(millisecond), ?ERX_MEDIA_RESTARTS, Window) of
+        {admitted, Kept} -> asked(State#{asks := Kept});
+        {refused, _Until} -> {reply, {error, eio}, State}
     end;
+handle_call(medium, _From, #{medium := Held} = State) ->
+    {reply, {ok, answer(Held)}, State};
+handle_call(shown, _From, #{medium := none} = State) ->
+    {reply, {error, no_medium}, State};
+handle_call(shown, _From, #{medium := Medium} = State) ->
+    {reply, {ok, answer(Medium)}, State};
 handle_call(raw, _From, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
     case started_raw(Held) of
         {ok, Raw, Held1} -> {reply, {ok, Raw}, State#{medium := Held1}};
@@ -139,12 +175,15 @@ handle_call(raw, _From, #{medium := #{sup := Sup} = Held} = State) when is_pid(S
 handle_call(raw, _From, State) ->
     {reply, {error, enoent}, State};
 handle_call(eject, _From, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
-    Answer = finish(Held, eio),
-    {reply, Answer, State#{medium := ended(Held, ejected)}};
+    case finish(Held, eio) of
+        {Answer, #{} = Finished} -> {reply, Answer, State#{medium := ended(Finished, ejected)}};
+        {Answer, Discarded} -> {reply, Answer, State#{medium := Discarded}}
+    end;
 handle_call(eject, _From, State) ->
     {reply, {error, enxio}, State};
 handle_call(freeze, _From, #{medium := #{sup := Sup} = Held} = State) when is_pid(Sup) ->
-    {reply, finish(Held, erofs), State};
+    {Answer, Finished} = finish(Held, erofs),
+    {reply, Answer, State#{medium := Finished}};
 handle_call(freeze, _From, State) ->
     {reply, ok, State};
 handle_call(_Other, _From, State) ->
@@ -158,20 +197,20 @@ handle_cast(_Other, State) ->
 %% what it took out of service, which the raw process holds whatever the answer.
 -doc false.
 handle_info({raw_take, Raw, Open, Cover}, #{medium := #{raw := {Raw, _}} = Held} = State) ->
-    {Took, Answer, Held1} = taken(Cover, Held),
+    {Took, Answer, Medium} = taken(Cover, Held),
     Raw ! {raw_took, Open, Took, Answer},
-    {noreply, State#{medium := Held1}};
+    {noreply, State#{medium := Medium}};
 handle_info({raw_take, Raw, Open, _Cover}, State) ->
     Raw ! {raw_took, Open, [], {error, eio}},
     {noreply, State};
 handle_info({raw_hand_back, Raw, Covers}, #{medium := #{raw := {Raw, _}} = Held} = State) ->
     {noreply, State#{medium := handed_back(Covers, Held)}};
-%% The raw process's end: the end of the medium while it holds anything.
+%% A writer's end other than by its finish: the raw process's or a volume's.
 handle_info({'DOWN', Monitor, process, _Raw, Why}, #{medium := #{raw := {_, Monitor}} = Held} = State) ->
-    case Held of
-        #{taken := []} -> {noreply, State#{medium := Held#{raw := none}}};
-        #{} -> {noreply, State#{medium := ended(Held#{raw := none}, {failed, {raw, cause(Why)}})}}
-    end;
+    {noreply, State#{medium := discard(Held, {raw, cause(Why)})}};
+handle_info({'DOWN', Monitor, process, Volume, Why}, #{medium := #{writers := Writers} = Held} = State)
+  when map_get(Volume, Writers) =:= Monitor ->
+    {noreply, State#{medium := discard(Held, {volume, number(Volume, Held), cause(Why)})}};
 %% The proxy's end is the medium's, and its supervisor's.
 handle_info({'DOWN', Monitor, process, _Proxy, _Reason}, #{medium := #{monitor := Monitor} = Held} = State) ->
     _ = ended(Held, ejected),
@@ -179,18 +218,30 @@ handle_info({'DOWN', Monitor, process, _Proxy, _Reason}, #{medium := #{monitor :
 handle_info(_Other, State) ->
     {noreply, State}.
 
+%% The facet asked for a window: the medium it answers, held, or none.
+asked(#{find := Find} = State) ->
+    case ask(Find()) of
+        {ok, Proxy} ->
+            Medium = held(Proxy),
+            {reply, {ok, answer(Medium)}, State#{medium := Medium}};
+        no_medium ->
+            {reply, {error, no_medium}, State#{medium := none}}
+    end.
+
 %% The medium behind Proxy as the drive process holds it: the proxy monitored, its
-%% table read, and the supervisor of its volumes, kept for a table refused, whose raw
-%% sectors are still served, and started afresh, with no volume, for a reading that
-%% failed, whose volumes may still run. No raw process runs yet and nothing is taken.
+%% table read, every volume the reader started monitored as a writer, and the
+%% supervisor of its volumes, kept for a table refused, whose raw sectors are still
+%% served. A reading that failed discards the window, since a volume the reader started
+%% may already have written at its mount. No raw process runs yet and nothing is taken.
 held(Proxy) ->
     Monitor = monitor(process, Proxy),
     {ok, Sup} = erx_media_medium:start_link(),
-    {Table, Served} = case erx_media_medium:read(Sup, Proxy) of
-                          {failed, Why} -> stop(Sup), {ok, Empty} = erx_media_medium:start_link(), {{failed, cause(Why)}, Empty};
-                          Read -> {Read, Sup}
-                      end,
-    #{proxy => Proxy, table => Table, monitor => Monitor, sup => Served, raw => none, taken => []}.
+    Table = erx_media_medium:read(Sup, Proxy),
+    Held = #{proxy => Proxy, table => Table, monitor => Monitor, sup => Sup, raw => none, taken => [], writers => #{}},
+    case Table of
+        {failed, Why} -> discard(Held, cause(Why));
+        _Read -> Held#{writers := maps:from_list([{Pid, monitor(process, Pid)} || {_N, _V, Pid} <- volumes(Held)])}
+    end.
 
 %% A failure's cause as a drive's status shows it: a window's errno with what it answered
 %% (its capacity, a sector or the raw process's flush), or else the reason's leading atom,
@@ -202,14 +253,16 @@ cause(Why) -> erx_report:reason_name(Why).
 
 %% The medium as a walk sees it: the whole medium taken shows as the table raw, with no
 %% volume; a volume taken shows raw in its process's place; and the raw files a walk of
-%% /media/raw finds.
+%% /media/raw finds. A discarded medium is `idle failed` with no proxy and no raw file.
+answer({discarded, Why}) ->
+    #{proxy => none, table => {failed, Why}, raw => []};
 answer(#{taken := Taken} = Held) ->
     #{proxy := Proxy, table := Table} = Held,
     #{proxy => Proxy, table => shown(Table, Taken), raw => raw_files(Held)}.
 
-%% The raw files of the held medium: none once its sectors are no longer served (ejected,
-%% or ended by a failure), `data` alone while the raw process holds the whole medium, and
-%% otherwise `data` and each of raw_volumes/1, a table refused or failed included.
+%% The raw files of the held medium: none once its sectors are no longer served
+%% (ejected), `data` alone while the raw process holds the whole medium, and otherwise
+%% `data` and each of raw_volumes/1, a table refused included.
 raw_files(#{sup := Sup}) when not is_pid(Sup) ->
     [];
 raw_files(#{taken := Taken} = Held) ->
@@ -219,7 +272,7 @@ raw_files(#{taken := Taken} = Held) ->
     end.
 
 %% The volumes the raw process serves: every entry the table lists but an extended one,
-%% served or not; none for a table refused or failed.
+%% served or not; none for a table refused.
 raw_volumes(#{table := {_Scheme, Listed, _Unserved}}) ->
     [V || {V, P} <- Listed, P =/= extended];
 raw_volumes(#{}) ->
@@ -258,64 +311,123 @@ new_raw(#{sup := Sup, proxy := Proxy} = Held) ->
     end.
 
 %% What a take of Cover finishes: volume N, or every volume, less what the raw process
-%% already holds. Each volume finished is taken, a failed finish included.
+%% already holds. Each volume finished is taken, a failed finish included; one that ended
+%% before it answered discards the window, so the raw process ends with the medium.
 taken(Cover, #{taken := Taken} = Held) ->
     Finished = [{N, Pid} || {N, _Volume, Pid} <- volumes(Held), not lists:member({volume, N}, Taken),
                             Cover =:= medium orelse Cover =:= {volume, N}],
-    Answer = first_failure(answers([gen_server:send_request(Pid, finish) || {_N, Pid} <- Finished])),
+    {Answer, Held1} = finished([Pid || {_N, Pid} <- Finished], finish, Held),
     Took = [{volume, N} || {N, _Pid} <- Finished] ++ [medium || Cover =:= medium],
     [logger:notice("erx_media: ~s taken out of service for raw access", [taken_name(Cover)]) || Took =/= []],
-    {Took, Answer, Held#{taken := lists:usort(Taken ++ Took)}}.
+    {Took, Answer, case Held1 of #{} -> Held1#{taken := lists:usort(Taken ++ Took)}; Discarded -> Discarded end}.
 
 taken_name(medium) -> "the medium";
 taken_name({volume, N}) -> io_lib:format("volume s~b", [N]).
 
-%% Covers handed back: the whole medium mounts afresh, its table read again; a volume
-%% starts a new process under the medium's supervisor.
+%% Covers handed back, the raw process's own answer for what it held: the whole medium
+%% mounts afresh over the same proxy, its table read again, every writer having
+%% answered; a volume starts a new process under the medium's supervisor, monitored.
 handed_back(Covers, #{proxy := Proxy, monitor := Monitor, raw := {_Raw, RawMonitor}} = Held) ->
     case lists:member(medium, Covers) of
         true ->
             demonitor(RawMonitor, [flush]),
-            _ = ended(Held, ejected),
+            _ = ended(Held#{raw := none}, ejected),
             demonitor(Monitor, [flush]),
             held(Proxy);
         false ->
             lists:foldl(fun volume_returned/2, Held, Covers)
     end.
 
-volume_returned({volume, N}, #{sup := Sup, proxy := Proxy, table := {Scheme, Volumes, Unserved}, taken := Taken} = Held) ->
+volume_returned({volume, N}, #{sup := Sup, proxy := Proxy, table := {Scheme, Volumes, Unserved}, taken := Taken,
+                               writers := Writers} = Held) ->
     [Volume] = [V || {#{number := Number} = V, _P} <- Volumes, Number =:= N],
     {ok, Pid} = erx_media_medium:restart_volume(Sup, Proxy, Volume),
     Returned = [case Number of N -> {V, Pid}; _ -> {V, P} end || {#{number := Number} = V, P} <- Volumes],
-    Held#{table := {Scheme, Returned, Unserved}, taken := lists:delete({volume, N}, Taken)}.
+    Held#{table := {Scheme, Returned, Unserved}, taken := lists:delete({volume, N}, Taken),
+          writers := Writers#{Pid => monitor(process, Pid)}}.
 
-%% Every volume not taken and the raw process, if it runs, sent their finish at once,
-%% the raw process's naming the errno its later requests answer; the first failure of
-%% their answers, or ok.
+%% Every volume not taken sent its finish at once, then the raw process, if it runs, its
+%% own, naming the errno its later requests answer: the first failure of
+%% their answers, or ok, and the medium with each answering writer's monitor dropped,
+%% or discarded when one ended before it answered.
 finish(#{raw := Raw, taken := Taken} = Held, Errno) ->
-    Volumes = [gen_server:send_request(Pid, finish) || {N, _V, Pid} <- volumes(Held), not lists:member({volume, N}, Taken)],
-    Raws = [gen_server:send_request(Pid, {finish, Errno}) || {Pid, _Monitor} <- [Raw || Raw =/= none]],
-    first_failure(answers(Volumes ++ Raws)).
+    Volumes = [Pid || {N, _V, Pid} <- volumes(Held), not lists:member({volume, N}, Taken)],
+    {VolumesAnswer, Held1} = finished(Volumes, finish, Held),
+    case {Held1, Raw} of
+        {#{}, {RawPid, RawMonitor}} ->
+            {RawAnswer, Held2} = finished_raw(RawPid, RawMonitor, {finish, Errno}, Held1),
+            {first_failure([VolumesAnswer, RawAnswer]), Held2};
+        _NoRaw ->
+            {VolumesAnswer, Held1}
+    end.
 
-%% The medium's supervisor ended, and the medium held idle with Table, until its proxy
-%% ends; the raw process's monitor dropped first, so its end is not taken as a failure.
-ended(#{sup := Sup, raw := Raw} = Held, Table) ->
-    [demonitor(Monitor, [flush]) || {_Pid, Monitor} <- [Raw || Raw =/= none]],
-    stop(Sup),
-    Held#{table := Table, sup := none, raw := none, taken := []}.
+%% Pids, volumes of Held, each sent Request at once: the first failure of their answers,
+%% or ok, and Held with each answering volume's monitor dropped, or discarded at the
+%% first that ended before it answered.
+finished(Pids, Request, Held) ->
+    Answers = answers([{Pid, gen_server:send_request(Pid, Request)} || Pid <- Pids]),
+    case [{Pid, Why} || {Pid, {ended, Why}} <- Answers] of
+        [] ->
+            {first_failure([Answer || {_Pid, {answered, Answer}} <- Answers]), dropped(Pids, Held)};
+        [{Pid, Why} | _] ->
+            {{error, eio}, discard(Held, {volume, number(Pid, Held), cause(Why)})}
+    end.
 
-%% Each request's answer, eio for a process that ended before it answered.
+finished_raw(Raw, Monitor, Request, Held) ->
+    case answers([{Raw, gen_server:send_request(Raw, Request)}]) of
+        [{Raw, {answered, Answer}}] -> demonitor(Monitor, [flush]), {Answer, Held};
+        [{Raw, {ended, Why}}] -> {{error, eio}, discard(Held, {raw, cause(Why)})}
+    end.
+
+%% Each request's answer: {answered, Answer}, or {ended, Why} for a process that ended
+%% before it answered, which is no answer of its own.
 answers(Requests) ->
-    [case gen_server:receive_response(Request, infinity) of
-         {reply, Answer} -> Answer;
-         {error, {_Reason, _Server}} -> {error, eio}
-     end || Request <- Requests].
+    [{Pid, case gen_server:receive_response(Request, infinity) of
+               {reply, Answer} -> {answered, Answer};
+               {error, {Why, _Server}} -> {ended, Why}
+           end} || {Pid, Request} <- Requests].
 
 first_failure(Answers) ->
     case [Failed || {error, _} = Failed <- Answers] of
         [] -> ok;
         [First | _] -> First
     end.
+
+%% Held with the monitors of the volumes Pids dropped, each flushed: each answered.
+dropped(Pids, #{writers := Writers} = Held) ->
+    [demonitor(Monitor, [flush]) || Monitor <- maps:values(maps:with(Pids, Writers))],
+    Held#{writers := maps:without(Pids, Writers)}.
+
+%% The number of the volume whose process is Pid.
+number(Pid, Held) ->
+    hd([N || {N, _V, P} <- volumes(Held), P =:= Pid]).
+
+%% The medium's supervisor stopped in order, each volume not yet finished finishing at
+%% its `shutdown`, and the medium held idle with Table until its proxy ends. Called
+%% once every writer has answered (an eject, a hand-back of the medium) or at the
+%% window's own end, when nothing is left to keep.
+ended(#{sup := Sup} = Held, Table) ->
+    unwatched(Held),
+    stop(Sup),
+    Held#{table := Table, sup := none, raw := none, taken := [], writers := #{}}.
+
+%% Discards the window: the medium's supervisor killed, so its volumes, raw process and
+%% reader end with nothing more written and their unflushed changes lost; every monitor
+%% dropped, the proxy's included, and the proxy forgotten, so nothing sends on it
+%% again. Why is what ended and why, as status shows it.
+discard(#{sup := Sup, monitor := Monitor} = Held, Why) ->
+    unwatched(Held),
+    demonitor(Monitor, [flush]),
+    killed(Sup),
+    logger:warning("erx_media: medium discarded: ~0p", [Why]),
+    {discarded, Why}.
+
+%% Every writer's monitor dropped, flushed, so that the ends that follow are not taken
+%% as failures.
+unwatched(#{raw := Raw, writers := Writers}) ->
+    [demonitor(Monitor, [flush]) || {_Pid, Monitor} <- [Raw || Raw =/= none]],
+    [demonitor(Monitor, [flush]) || Monitor <- maps:values(Writers)],
+    ok.
 
 %% Stops the medium's supervisor Sup, which ends its volumes, unlinked first so that its
 %% end is not the drive process's; an idle medium has none.
@@ -324,6 +436,13 @@ stop(none) ->
 stop(Sup) ->
     unlink(Sup),
     ok = proc_lib:stop(Sup, shutdown, infinity).
+
+%% Kills the medium's supervisor Sup, unlinked first. Its children are linked to it and
+%% see its end as `killed`, never as the `shutdown` at which a volume finishes.
+killed(Sup) ->
+    unlink(Sup),
+    exit(Sup, kill),
+    ok.
 
 %% The facet's answer to `window`: a proxy, or no medium. A late answer after the
 %% timeout goes to an alias that has ended, which delivers nothing.

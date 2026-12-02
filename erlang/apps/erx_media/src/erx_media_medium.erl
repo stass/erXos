@@ -38,7 +38,7 @@ live, the one rule every share of the bound is derived from.
 
 -include("generated/erx_abi.hrl").
 
--export([start_link/0, read/2, restart_volume/3, spawn_options/0, memory_costs/0, window/2, run_sectors/1]).
+-export([start_link/0, read/2, restart_volume/3, spawn_options/0, memory_costs/0, window/2, info/1, run_sectors/1]).
 -export([init/1, start_reader/3]).
 -export_type([table/0]).
 
@@ -193,17 +193,38 @@ volume_spec(Proxy, #{number := Number} = Volume) ->
     #{id => {volume, Number}, start => {erx_media_volume, start_link, [Proxy, Volume]}, restart => temporary}.
 
 -doc """
-A window request through the proxy Proxy, for the reader and the volumes (a volume's
-writes among them, which the proxy passes to the block driver's one write path). The
-window answers within its own deadline, and the call waits a little longer, 40 s:
-past that, as for a proxy that has ended, it answers `{error, eio}`. The proxy is
-another domain's process, which may drop a request unanswered.
+A window request through the proxy Proxy, for the medium's writers, the reader and the
+volumes (a volume's writes among them, which the proxy passes to the block driver's
+one write path). The window answers within its own deadline, and the call waits a
+little longer, 40 s; a proxy that has ended answers `{error, eio}`, which is the
+medium's end. Past the deadline the call ends its caller, `{window_timeout, Kind}`,
+since the request may still be on its way to the medium: no writer carries on past a
+request it gave up on (docs/design-drives.md, "Time and memory"), and the drive
+process takes its end as the medium's. The proxy is another domain's process, which
+may drop a request unanswered.
 """.
 -spec window(pid(), {read, non_neg_integer(), pos_integer()} | {write, non_neg_integer(), binary()}
                     | flush | info) -> term().
 window(Proxy, Request) ->
     try
         gen_server:call(Proxy, Request, ?WINDOW_TIMEOUT)
+    catch
+        exit:{timeout, _Call} -> exit({window_timeout, request_kind(Request)});
+        exit:_Ended -> {error, eio}
+    end.
+
+request_kind(Request) when is_atom(Request) -> Request;
+request_kind(Request) when is_tuple(Request) -> element(1, Request).
+
+-doc """
+The window's answer to `info` for a process that sends the medium nothing else, the
+media trees': `{error, eio}` past the deadline, as for a proxy that has ended, since
+an `info` writes nothing.
+""".
+-spec info(pid()) -> term().
+info(Proxy) ->
+    try
+        gen_server:call(Proxy, info, ?WINDOW_TIMEOUT)
     catch
         exit:_Ended -> {error, eio}
     end.

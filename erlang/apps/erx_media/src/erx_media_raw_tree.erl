@@ -169,8 +169,8 @@ files(N) ->
 %% for a volume.
 sectors(N, data) ->
     case medium(N) of
-        {ok, #{proxy := Proxy}} ->
-            case erx_media_medium:window(Proxy, info) of
+        {ok, #{proxy := Proxy}} when is_pid(Proxy) ->
+            case erx_media_medium:info(Proxy) of
                 {ok, #{sectors := Sectors}} when is_integer(Sectors) -> {ok, Sectors};
                 _Failed -> {error, eio}
             end;

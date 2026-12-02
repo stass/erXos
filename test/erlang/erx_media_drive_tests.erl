@@ -33,23 +33,24 @@ answered(Drive, Answer) ->
     ok = receive {asked, From} -> gen:reply(From, Answer) after 1000 -> no_ask end,
     receive {medium, Caller, Medium} -> Medium after 1000 -> none end.
 
-%% The facet's proxy is the medium, held while it lives without asking again, idle when
-%% its reading fails, and read and written through.
-the_facet_s_proxy_is_the_medium_until_it_ends_test() ->
+%% A reading that fails discards the window (docs/design-drives.md, "Time and memory"):
+%% the medium shows `idle failed` with no proxy and no raw file, and every later walk
+%% asks the facet again, paced by the window rule: the ask at the medium's arrival is
+%% not counted, three asks after discards are admitted within the minute, and the
+%% next walk answers eio and asks nothing. The drive process never asks on its own, so
+%% a medium that can never be read costs a walk's ask at most, never a restart loop.
+a_reading_that_fails_is_asked_again_paced_test() ->
     Test = self(),
     Facet = spawn(fun() -> facet(Test) end),
     Proxy = spawn(fun proxy/0),
     Drive = start(fun() -> Facet end),
     try
-        Idle = {ok, #{proxy => Proxy, table => {failed, {info, {error, eio}}}, raw => [data]}},
-        ?assertEqual(Idle, answered(Drive, {ok, Proxy})),
-        ?assertEqual(Idle, gen_server:call(Drive, medium)),
-        ?assertEqual({ok, <<7:4096>>}, gen_server:call(Proxy, {read, 7, 1})),
-        ?assertEqual(ok, gen_server:call(Proxy, {write, 7, <<0:4096>>})),
-        %% The proxy's end is the medium's: the next ask asks the facet again.
-        exit(Proxy, kill),
-        _ = sys:get_state(Drive),
-        ?assertEqual({error, no_medium}, answered(Drive, {error, no_medium}))
+        Failed = {ok, #{proxy => none, table => {failed, {info, {error, eio}}}, raw => []}},
+        ?assertEqual(Failed, answered(Drive, {ok, Proxy})),
+        [?assertEqual(Failed, answered(Drive, {ok, Proxy})) || _ <- lists:seq(1, 3)],
+        ?assertEqual({error, eio}, gen_server:call(Drive, medium, 5000)),
+        ?assertEqual({error, enoent}, gen_server:call(Drive, raw, 5000)),
+        ?assertEqual(none, receive {asked, _} -> asked after 200 -> none end)
     after
         [exit(P, kill) || P <- [Drive, Facet, Proxy]]
     end.

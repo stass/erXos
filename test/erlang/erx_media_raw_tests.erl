@@ -264,6 +264,7 @@ raw_tree_test_() ->
                           {"a create of a raw file opens it", fun created/1},
                           {"a flush that cannot flush refuses the open", fun enotsup/1},
                           {"a refused open hands nothing back", fun refused_while_writing/1},
+                          {"a volume killed under a raw writer ends the medium", fun sibling_killed/1},
                           {"a grant's end is a close behind its held write", fun grant_end/1},
                           {"eject finishes the raw process", fun eject/1},
                           {"the raw process's end ends the medium", fun raw_killed/1},
@@ -349,9 +350,9 @@ refused_while_writing(#{window := Window}) ->
     Window ! hold,
     Write = send(Raw, {write, 2, 0, <<7:4096>>}),
     ?assertEqual({held, 64}, next_window()),
-    %% A writer of data whose finish of s2 fails is refused while the write is held.
-    S2 = volume(2),
-    exit(S2, kill),
+    %% A writer of data whose finish of s2 fails is refused while the write is held: the
+    %% window's next flush fails, s2's finish's or else the open's own.
+    Window ! {flushes, [{error, eio}]},
     {ok, _} = call(Raw, {walk, 1, 3, [<<"disk0">>, <<"data">>]}),
     ?assertEqual({error, eio}, call(Raw, {lopen, 3, ?ERX_P9_O_RDWR})),
     timer:sleep(100),
@@ -362,6 +363,20 @@ refused_while_writing(#{window := Window}) ->
     ok = returned(1),
     %% The barrier flushed once the write was answered, before the medium mounted again.
     ?assert(lists:member(flush, windows())).
+
+%% A volume killed while a raw writer holds a write at the window is a writer's end
+%% other than by its finish (docs/design-drives.md, "Time and memory"): the medium's
+%% supervisor ends, the raw process with it, and status names the volume.
+sibling_killed(#{window := Window}) ->
+    Raw = grant(erx_media_raw_tree, media_raw),
+    {ok, _, _} = opened(Raw, 2, [<<"disk0">>, <<"s1.data">>], ?ERX_P9_O_RDWR),
+    flush_window(),
+    Window ! hold,
+    _Write = send(Raw, {write, 2, 0, <<7:4096>>}),
+    ?assertEqual({held, 64}, next_window()),
+    exit(volume(2), kill),
+    ?assertEqual(ok, failed_medium({volume, 2, killed}, 250)),
+    Window ! release.
 
 grant_end(#{window := Window}) ->
     Raw = grant(erx_media_raw_tree, media_raw),
@@ -402,15 +417,16 @@ raw_killed(_F) ->
     #{medium := #{raw := {RawPid, _}}} = sys:get_state(Drive),
     %% A reason that carries bytes shows as its leading atom alone.
     exit(RawPid, {killed, <<"queued write bytes">>}),
-    ?assertEqual(ok, failed_medium(killed, 250)),
-    ?assertEqual([], names(Raw, 3, [<<"disk0">>])).
+    ?assertEqual(ok, failed_medium({raw, killed}, 250)),
+    %% The next walk asks the grant again and mounts the medium afresh.
+    ?assertEqual([<<"data">>, <<"s1.data">>, <<"s2.data">>], names(Raw, 3, [<<"disk0">>])).
 
-%% Once drive 0's medium shows the raw process's end: polled every 20 ms.
-failed_medium(_Cause, 0) -> timeout;
-failed_medium(Cause, Rounds) ->
-    case erx_media_drive:medium(0) of
-        {ok, #{table := {failed, {raw, Cause}}}} -> ok;
-        _ -> timer:sleep(20), failed_medium(Cause, Rounds - 1)
+%% Once drive 0's medium shows the failure Why: polled every 20 ms.
+failed_medium(_Why, 0) -> timeout;
+failed_medium(Why, Rounds) ->
+    case erx_media_drive:shown(0) of
+        {ok, #{table := {failed, Why}}} -> ok;
+        _ -> timer:sleep(20), failed_medium(Why, Rounds - 1)
     end.
 
 %% The barrier's flush that fails at the last close ends the medium, its status naming
@@ -421,7 +437,7 @@ barrier_flush_failed(#{window := Window}) ->
     ?assertMatch({ok, 512, _}, call(Raw, {write, 2, 0, <<7:4096>>})),
     Window ! {flushes, [{error, eio}]},
     ok = call(Raw, {clunk, 2}),
-    ?assertEqual(ok, failed_medium({flush, eio}, 250)).
+    ?assertEqual(ok, failed_medium({raw, {flush, eio}}, 250)).
 
 media_reaches_no_sector(_F) ->
     Media = grant(erx_media_tree, media),
@@ -431,16 +447,13 @@ media_reaches_no_sector(_F) ->
     ?assertMatch({ok, [_]}, call(Media, {walk, 1, 2, [<<"disk0">>, <<"data">>]})),
     ?assertMatch({ok, [_]}, call(Media, {walk, 1, 3, [<<"raw">>, <<"disk0">>]})).
 
-%% A medium whose table read failed keeps its sectors served: `data` alone is listed,
-%% and reads.
+%% A medium whose table read failed has its window discarded (docs/design-drives.md,
+%% "Time and memory"): no raw file is listed, and status shows the reading's failure.
 failed_table(#{window := Window}) ->
     Window ! {unreadable, [0]},
     Raw = grant(erx_media_raw_tree, media_raw),
-    ?assertEqual([<<"data">>], names(Raw, 2, [<<"disk0">>])),
-    ?assertMatch({ok, #{table := {failed, _}}}, erx_media_drive:medium(0)),
-    {ok, _, _} = opened(Raw, 3, [<<"disk0">>, <<"data">>], 0),
-    ?assertMatch({ok, <<1:32, _/binary>>}, call(Raw, {read, 3, 512, 512})),
-    ok = call(Raw, {clunk, 3}).
+    ?assertEqual([], names(Raw, 2, [<<"disk0">>])),
+    ?assertMatch({ok, #{proxy := none, table := {failed, _}, raw := []}}, erx_media_drive:shown(0)).
 
 %% A volume whose boot sector cannot be read is still listed, and its sectors read.
 unreadable_volume(#{window := Window}) ->

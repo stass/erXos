@@ -51,17 +51,23 @@ ends(Pid) ->
     Monitor = monitor(process, Pid),
     receive {'DOWN', Monitor, process, Pid, _} -> true after 2000 -> false end.
 
-%% A window request dropped unanswered ends at the volume's own deadline: the read
-%% answers eio, not a hang, and the volume serves the next read.
-a_dropped_window_request_ends_at_the_volumes_deadline_test_() ->
+%% A window request dropped unanswered ends the volume at its deadline, not a hang: the
+%% request may still be on its way, so the volume never carries on past it
+%% (docs/design-drives.md, "Time and memory"), and its drive process takes the end as
+%% the medium's.
+a_dropped_window_request_ends_the_volume_at_its_deadline_test_() ->
     {timeout, ?CASE_BOUND_S, fun dropped_request/0}.
 
 dropped_request() ->
     Window = erx_ram_window:proxy(image("fat16.img"), ok),
     {Volume, File} = mounted(Window),
     ok = erx_ram_window:fault(Window, {read, silent}),
-    ?assertEqual({error, eio}, read(Volume, File, (?CASE_BOUND_S - 5) * 1000)),
-    ?assertEqual({ok, ?HELLO}, read(Volume, File, 2000)).
+    Monitor = monitor(process, Volume),
+    Alias = alias(),
+    Volume ! ?ERX_FS_WAIT({self(), Alias}, {read, File, 0, 64}),
+    ?assertEqual({window_timeout, read},
+                 receive {'DOWN', Monitor, process, Volume, Why} -> Why after (?CASE_BOUND_S - 5) * 1000 -> running end),
+    ?assertEqual(unanswered, answer(Alias, 0)).
 
 %% A window request answered late, within the deadline, is waited for: the read
 %% answers its data.
@@ -125,4 +131,42 @@ written(Volume, Bytes) ->
         erx_media_volume:fsync(Volume)
     catch
         exit:Why -> {ended, Why}
+    end.
+
+%% A writer's end other than by its finish is its medium's end (docs/design-drives.md,
+%% "Time and memory"): a volume that crashes, a volume whose write the device fails,
+%% and the raw process killed each end every volume of the medium with them, and the
+%% next walk asks the grant again, which here answers a fresh window over the same
+%% image, as the grant's restarted block service would, and mounts the medium afresh.
+a_volume_s_crash_ends_its_medium_and_the_next_walk_mounts_it_afresh_test_() ->
+    {timeout, 30, fun() -> writer_ended(fun(A, _Drive, _Window) -> exit(A, kill) end) end}.
+
+a_volume_s_failed_write_ends_its_medium_and_the_next_walk_mounts_it_afresh_test_() ->
+    {timeout, 30, fun() -> writer_ended(fun(A, _Drive, Window) ->
+                                                ok = erx_ram_window:fault(Window, {write, {error, eio}}),
+                                                ?assertNotEqual(ok, try written(A, <<"lost\n">>) catch error:{badmatch, Refused} -> Refused end)
+                                        end) end}.
+
+a_raw_process_s_end_ends_its_medium_and_the_next_walk_mounts_it_afresh_test_() ->
+    {timeout, 30, fun() -> writer_ended(fun(_A, Drive, _Window) ->
+                                                {ok, Raw} = gen_server:call(Drive, raw, 5000),
+                                                exit(Raw, kill)
+                                        end) end}.
+
+writer_ended(End) ->
+    Window = erx_ram_window:start(two_volume_medium(), #{}),
+    Facet = spawn(fun() -> facet(Window) end),
+    ok = erx_media_volume:new_mounts(),
+    {ok, Drive} = erx_media_drive:start_link(0, fun() -> Facet end),
+    unlink(Drive),
+    try
+        {ok, #{table := {mbr, [{_, A}, {_, B}], 0}}} = gen_server:call(Drive, medium, 5000),
+        End(A, Drive, Window),
+        ?assertEqual([true, true], [ends(Volume) || Volume <- [A, B]]),
+        ?assertMatch({ok, #{proxy := none, table := {failed, _}, raw := []}}, gen_server:call(Drive, shown, 5000)),
+        Facet ! {window, erx_ram_window:start(two_volume_medium(), #{})},
+        {ok, #{table := {mbr, [{_, A2}, {_, B2}], 0}}} = gen_server:call(Drive, medium, 5000),
+        ?assertEqual([{ok, ?HELLO}, {ok, ?HELLO}], [read(Volume, hello(Volume), 2000) || Volume <- [A2, B2]])
+    after
+        [exit(P, kill) || P <- [Drive, Facet]]
     end.
