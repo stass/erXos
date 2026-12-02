@@ -294,6 +294,9 @@ module Erx
                   # and placement").
                   Chokepoints::Site.new(glob: 'bench/peer/erx_peer_bench.c'),
                   Chokepoints::Site.new(glob: 'test/fixtures/boot_info_driver.c'),
+                  # The handle table's driver checks that no Fiasco thread handle (service_wire.h)
+                  # names an entry of the table, and no entry reads as one.
+                  Chokepoints::Site.new(glob: 'test/fixtures/handles_driver.c'),
                   Chokepoints::Site.new(glob: 'test/fixtures/fiasco_*_driver.c'),
                   Chokepoints::Site.new(glob: 'tools/fuzz/boot_args_fuzz.c'),
                   Chokepoints::Site.new(glob: 'tools/fuzz/service_wire_fuzz.c')],
