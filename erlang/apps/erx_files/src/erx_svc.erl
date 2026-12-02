@@ -90,18 +90,19 @@ the write, which reply/2 sends the answer to.
 
 -doc """
 The session's start of its tree (docs/design-app-trees.md, "Serving: erx_svc"):
-start_link/0 when the session's environment word serves, which the domain
-service's plan writes from its template or its app's record, is `svc`, and
-`ignore` otherwise. kernel_safe_sup calls it in every domain, so the tree's process
-runs, and is named the mint of `svc`, before the domain's ready report and before
-the app's own applications start. A restart after the report finds the mint
+start_link/0 when the session's environment word serves names mf_serves's
+member svc (the domain service's plan writes the member's name from its
+template or its app's record), and `ignore` otherwise. kernel_safe_sup calls it
+in every domain, so the tree's process runs, and is named the mint of `svc`,
+before the domain's ready report and before the app's own applications start. A restart after the report finds the mint
 reported and fails, so the supervisor gives up and the session ends, as a mint's
 end ends its domain.
 """.
 -spec start_serving() -> {ok, pid()} | ignore | {error, term()}.
 start_serving() ->
-    case os:getenv(binary_to_list(?ERX_SERVES_KEY_BYTES)) of
-        "svc" -> start_link();
+    Word = os:getenv(binary_to_list(?ERX_SERVES_KEY_BYTES)),
+    case [Serves || {Name, Serves} <- ?ERX_MF_SERVES_MEMBERS, atom_to_list(Name) =:= Word] of
+        [?ERX_MF_SERVES_SVC] -> start_link();
         _ -> ignore
     end.
 
