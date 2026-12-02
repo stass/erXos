@@ -358,12 +358,16 @@ copy_device_tree(void const *fdt)
 // Once the copy holds them, the firmware's tree keeps /chosen's seeds no longer:
 // each seed property's value is zeroed in place, its length kept, so the tree
 // still parses for whoever reads it after bootstrap and the root's copy is the
-// seeds' one place (docs/design-device-tree.md, "On Fiasco"). The tree lies in
-// RAM, where the loader wrote it; only its pointer is const.
+// seeds' one place (docs/design-device-tree.md, "On Fiasco"). Only a tree in
+// RAM is written, where both platforms' loaders leave it; one in flash or ROM is
+// no place to write, and its seeds were never secret there. Only the pointer is
+// const.
 static void
 erase_seeds(void const *fdt)
 {
   static char const *const names[ERX_DT_SEEDS] = ERX_DT_SEED_NAMES;
+  if (!mem_manager->ram->contains(Region::start_size(fdt, fdt_totalsize(fdt), ".dtb", Region::Root)))
+    return;
   void *tree = const_cast<void *>(fdt);
   int chosen = fdt_path_offset(tree, "/chosen");
   if (chosen < 0)

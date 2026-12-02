@@ -35,7 +35,6 @@
 #include "liberx/backend/fiasco/park.h"
 #include "liberx/backend/fiasco/pm_wdt.h"
 #include "liberx/backend/fiasco/rng200.h"
-#include "liberx/backend/fiasco/root_open.h"
 #include "liberx/backend/fiasco/runtime_entry.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/service_task.h"
@@ -462,7 +461,7 @@ erx_fiasco_program_tree(erx_dt_t *tree, const erx_manifest_view_t *manifest, erx
 	if (erx_boot_tree(&bytes, &size) != ERX_OK)
 		return ("the device tree: the handoff carries none");
 	if ((reason = erx_dt_accept(bytes, size, tree)) == NULL) {
-		erx_dt_seeds_take(tree, erx_fiasco_root_tree_bytes(), &seeds->chosen);
+		erx_dt_seeds_take(tree, &seeds->chosen);
 		return (board_seed(tree, manifest, seeds));
 	}
 	while (reason[length] != '\0')

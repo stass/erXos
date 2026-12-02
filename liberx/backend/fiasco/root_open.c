@@ -21,11 +21,8 @@
 /* No stack holds these: the archive's checks want them large and long-lived. */
 static erx_blake3_ctx_t root_hasher;
 static erx_pack_scratch_t root_scratch;
-/*
- * The accepted handoff's device-tree copy, which erx_boot_tree returns and
- * erx_fiasco_root_tree_bytes gives writable; size 0 until then.
- */
-static void *root_tree;
+/* The accepted handoff's device-tree copy, which erx_boot_tree returns; size 0 until then. */
+static const void *root_tree;
 static size_t root_tree_size;
 
 const char *
@@ -40,7 +37,7 @@ erx_fiasco_root_open(erx_boot_handoff_view_t *handoff, erx_pack_accepted_t *acce
 	reason = erx_fiasco_root_handoff(handoff);
 	if (reason != NULL)
 		return (reason);
-	root_tree = (void *)(uintptr_t)handoff->tree.start;
+	root_tree = (const void *)(uintptr_t)handoff->tree.start;
 	root_tree_size = (size_t)handoff->tree.size;
 	/*
 	 * Touching each page of the tree's copy now, while sigma0 is still the
@@ -70,10 +67,4 @@ erx_boot_tree(const void **bytes, size_t *size)
 	*bytes = root_tree;
 	*size = root_tree_size;
 	return (ERX_OK);
-}
-
-void *
-erx_fiasco_root_tree_bytes(void)
-{
-	return (root_tree);
 }

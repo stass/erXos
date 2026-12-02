@@ -1086,11 +1086,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   kernel, which reads user-writable state only through accessors that load each field once.
 * [Low] Fiasco boot seeds, what the take leaves open: the harness's boots from a dumped tree (`seeded_stdout_tree`
   in `tools/lib/erx/production_image.rb`, `tools/lib/erx/net_device.rb`) may replay a seed stored on disk; unverified.
-  The root erases its stack copy of the seeds only after `erx_fiasco_root_up` has started the service thread. When
-  bootstrap's `Dt::after_setup_memory_map` moves a tree its allocator cannot reach (`fiasco/bootstrap/server/src/dt.cc:270-283`),
-  the moved-from bytes keep the seeds where the loader wrote them; whether either platform's tree is moved is
-  unverified, and RAM there reaches a domain only through the root's pool, which zeroes each page it gives
-  (`erx_fiasco_pool_take`). A native test root without a program never takes the seeds, so its copy keeps them.
+  The root erases its stack copy of the seeds only after `erx_fiasco_root_up` has started the service thread.
+  bootstrap zeroes the firmware tree's seeds and cleans them to memory only when its data cache is on
+  (`erase_seeds`); with it off, a clean line from the loader holding them may outlive the boot's start, unverified.
+  Should a build ever pass bootstrap `-sysalloc=`, `Dt::after_setup_memory_map` would move a tree outside it
+  (`fiasco/bootstrap/server/src/dt.cc:270-283`) and leave the seeds at the old place; erXos passes none
+  (`tools/lib/erx/bootstrap_memory.rb`), so the one sysalloc region covers everything. A native test root without a
+  program never takes the seeds, so its copy keeps them.
 * [Medium] Fiasco, Phase 1b's deferred guarantees: every guarantee the
   user-facing system on Fiasco rests on but does not get is a row of
   [Downsides against erXos's kernel](design-fiasco.md#downsides-against-erxoss-kernel),

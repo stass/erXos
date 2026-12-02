@@ -1094,11 +1094,11 @@ any_set(const uint8_t *bytes, size_t length)
 }
 
 void
-erx_dt_seeds_take(const erx_dt_t *tree, void *bytes, erx_dt_seeds_t *seeds)
+erx_dt_seeds_take(const erx_dt_t *tree, erx_dt_seeds_t *seeds)
 {
 	static const char *const names[ERX_DT_SEEDS] = ERX_DT_SEED_NAMES;
 	const void *value;
-	size_t length, offset;
+	size_t length;
 	int chosen, len;
 
 	_Static_assert(sizeof(names) / sizeof(names[0]) == ERX_DT_SEEDS, "every seed has its name");
@@ -1118,8 +1118,7 @@ erx_dt_seeds_take(const erx_dt_t *tree, void *bytes, erx_dt_seeds_t *seeds)
 			length = 0;
 		seeds->length[seed] = length;
 		memcpy(seeds->bytes[seed], value, length);
-		/* The value lies inside the accepted tree, so its offset in bytes does too. */
-		offset = (size_t)((const uint8_t *)value - (const uint8_t *)tree->bytes);
-		memset((uint8_t *)bytes + offset, 0, (size_t)len);
+		/* The value lies inside the accepted tree, whose bytes the caller made writable. */
+		memset((void *)(uintptr_t)value, 0, (size_t)len);
 	}
 }

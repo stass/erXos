@@ -120,11 +120,11 @@ virtio-mmio transports among them, and puts 32 bytes of `rng-seed` in
 `/chosen`.
 
 **How Fiasco's boot hands over the tree.** `bootstrap` holds the tree
-(`fiasco/bootstrap/server/src/erx_image.cc:375-376`, refusing a boot
+(`fiasco/bootstrap/server/src/erx_image.cc:400-401`, refusing a boot
 without one) and copies `/chosen`'s `bootargs`, the node `stdout-path`
-names and the boot pair into the boot handoff record (`:426-429`;
+names and the boot pair into the boot handoff record (`:458-461`;
 `abi/kernel.txt:736-752`), which the root reads from a page `sigma0`
-pages to it read-only (`erx_image.cc:292-298`). Upstream `bootstrap`
+pages to it read-only (`erx_image.cc:293-299`). Upstream `bootstrap`
 also reserves the tree's bytes as a root region with no access sub-type
 (`dt.cc:264-287`) and writes its address into the kernel information
 page's `dt_addr` (`platform_dt-arm.h:67-70`, called from
@@ -175,7 +175,8 @@ nothing reads a fact anywhere but in the entry.
 Three pieces make it:
 
 1. **The copy** (below, [How the tree reaches the root](#how-the-tree-reaches-the-root)):
-   read-only, page-aligned, packed, its range validated with the rest of
+   page-aligned, packed, written only by the seeds' take, its range
+   validated with the rest of
    the boot handoff.
 2. **The reader** ([The reader](#the-reader)): accepts the tree whole, then
    answers per device: the DMA facts, the hardware address, and, for a
@@ -554,12 +555,13 @@ address: the window is the row's, so the tree can withhold the read but
 never move it onto another device's page, as the framebuffer's window
 bounds where the tree may place the framebuffer.
 
-**The seeds.** `erx_dt_seeds_take(tree, bytes, &seeds)` copies
+**The seeds.** `erx_dt_seeds_take(tree, &seeds)` copies
 `/chosen`'s `rng-seed` and `kaslr-seed`, each up to 1024 bytes, one
 BLAKE3 chunk, so it mixes as one part; a longer one gives its first 1024.
-It zeroes every byte of each property's value in `bytes`, the writable
-buffer the view was accepted from, keeping its length, so the tree still
-accepts and the seeds are in the caller's record alone. A property that
+It zeroes every byte of each property's value in the tree's own bytes,
+which must be writable, keeping its length, so the tree still accepts
+and the seeds are in the caller's record alone; a read-only tree faults
+rather than keep them. A property that
 is missing, empty or all zeros is absent, as a take leaves it. The bytes
 are secret, and whoever takes them erases
 them. The boot seed's one sequence, `erx_rng_seed` in
@@ -659,7 +661,8 @@ firmware's edits from them.
 The reader runs once, on the root's first thread, before any other
 thread exists ([Boot handoff](design-fiasco.md#boot-handoff), "The
 root's first steps, in order"). The entries it fills are not written
-again, and the copy's pages are read-only and never unmapped, so later
+again, and the copy's pages are never unmapped and written only by the
+seeds' take, on that first thread before any other starts, so later
 readers on other threads read values that no longer change.
 
 | Event | Detected by | Result | Seen as |

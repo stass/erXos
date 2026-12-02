@@ -152,8 +152,9 @@ int	erx_group_take_ready(uint32_t max) ERX_WARN_UNUSED_RESULT;
 
 /*
  * The firmware's device tree, read-only, for the root's reader (docs/design-device-tree.md,
- * "The seam"): *bytes and *size, whose bytes no one writes and whose pages stay mapped for
- * the root's life. Natively the root's handoff range, once erx_fiasco_root_open accepted it,
+ * "The seam"): *bytes and *size, whose pages stay mapped for the root's life and whose bytes
+ * no one writes but the seeds' take (erx_dt_seeds_take), on Fiasco, before the root's other
+ * threads start. Natively the root's handoff range, once erx_fiasco_root_open accepted it,
  * and ERX_ENOTSUP before that; only the root links it. Hosted, which has no devices,
  * ERX_ENOTSUP.
  */

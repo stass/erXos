@@ -156,6 +156,9 @@ class DtTest < Minitest::Test
     'seed-32' => tree("chosen { rng-seed = [#{SEED_32}]; kaslr-seed = <0x01234567 0x89abcdef>; };"),
     # An rng-seed longer than the reader gives, whose bytes past ERX_DT_SEED_MAX differ.
     'seed-long' => tree("chosen { rng-seed = [#{Array.new(SEED_MAX + 8) { |i| format('%02x', (i % 255) + 1) }.join(' ')}]; };"),
+    # The two seeded trees as a take leaves them: each value zeroed, every length kept.
+    'seed-32-taken' => tree("chosen { rng-seed = [#{(['00'] * 32).join(' ')}]; kaslr-seed = <0x0 0x0>; };"),
+    'seed-long-taken' => tree("chosen { rng-seed = [#{(['00'] * (SEED_MAX + 8)).join(' ')}]; };"),
     # An rng-seed whose only non-zero byte lies past the bytes the reader gives.
     'seed-zero-prefix' => tree("chosen { rng-seed = [#{(['00'] * SEED_MAX + ['01']).join(' ')}]; };"),
     # Seeds a kernel has used and zeroed.
@@ -270,10 +273,10 @@ class DtTest < Minitest::Test
   # name => [original, replacement, fixture, query, the line the unseeded reader gives, and
   # the source seeded when it is not the reader].
   MUTANTS = {
-'the take leaving kaslr-seed in the tree' =>
-  ["\t\tmemset((uint8_t *)bytes + offset, 0, (size_t)len);\n",
-   "\t\tif (seed == ERX_DT_SEED_RNG)\n\t\t\tmemset((uint8_t *)bytes + offset, 0, (size_t)len);\n",
-   'seed-32', "seeds\nchosen", 'chosen rng-seed 32 zero kaslr-seed 8 zero accept ok'],
+    'the take leaving kaslr-seed in the tree' =>
+      ["\t\tmemset((void *)(uintptr_t)value, 0, (size_t)len);\n",
+       "\t\tif (seed == ERX_DT_SEED_RNG)\n\t\t\tmemset((void *)(uintptr_t)value, 0, (size_t)len);\n",
+       'seed-32', "seeds\nseeds", 'seeds rng-seed 0 - kaslr-seed 0 -'],
     'the all-zero test turned round' =>
       ["\t\tif (bytes[at] != 0)\n", "\t\tif (bytes[at] == 0)\n", 'seed-zero', 'seeds',
        'seeds rng-seed 0 - kaslr-seed 0 -'],
@@ -595,22 +598,18 @@ end
     }.each { |name, expected| assert_equal expected, fixture_answers(name, ['seeds'])[1], name }
   end
 
-# Taking the seeds zeroes their values in the tree, every byte of one longer than the reader
-# gives too, and keeps each property's length, so the tree still accepts and a second take
-# finds no seed: the bytes are in the caller's record alone.
-def test_taking_the_seeds_erases_them_in_the_tree
-  {
-    'seed-32' => ['chosen rng-seed 32 set kaslr-seed 8 set accept ok',
-                  'chosen rng-seed 32 zero kaslr-seed 8 zero accept ok'],
-    'seed-long' => ["chosen rng-seed #{SEED_MAX + 8} set kaslr-seed - - accept ok",
-                    "chosen rng-seed #{SEED_MAX + 8} zero kaslr-seed - - accept ok"],
-    'seed-zero' => ['chosen rng-seed 16 zero kaslr-seed 8 zero accept ok',
-                    'chosen rng-seed 16 zero kaslr-seed 8 zero accept ok']
-  }.each do |name, (before, after)|
-    lines = fixture_answers(name, %w[chosen seeds chosen seeds])
-    assert_equal [before, after, 'seeds rng-seed 0 - kaslr-seed 0 -'], lines.values_at(1, 3, 4), name
+  # Taking the seeds zeroes their values in the tree, every byte of one longer than the reader
+  # gives too, and changes nothing else: the bytes left are dtc's own tree with zeros for
+  # values, which accepts, and a second take finds no seed. The seeds are in the caller's
+  # record alone.
+  def test_taking_the_seeds_erases_them_in_the_tree
+    %w[seed-32 seed-long].each do |name|
+      taken = fixture("#{name}-taken")
+      assert_match(/\Aaccept ok /, answers(taken).first, name)
+      lines = fixture_answers(name, %w[seeds dump seeds])
+      assert_equal ["dump #{File.binread(taken).unpack1('H*')}", 'seeds rng-seed 0 - kaslr-seed 0 -'], lines.last(2), name
+    end
   end
-end
 
   def test_framebuffer
     query = ["fb /chosen simple-framebuffer #{WINDOW}"]

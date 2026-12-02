@@ -1615,7 +1615,7 @@ Inherited code reads no executable and no modules.
    computes from `/chosen/bootloader`'s `partition` and `tryboot`
    ([design-platforms.md](design-platforms.md#data-model)), `unknown` with slot `none` when either
    is missing or malformed or the partition is not a slot; the range of the device tree's packed
-   copy, without `/chosen`'s `linux,initrd-start` and `linux,initrd-end`, reserved read-only as
+   copy, without `/chosen`'s `linux,initrd-start` and `linux,initrd-end`, reserved read-write as
    `.erxtree`, the boot refused when it exceeds `ERX_BOOT_TREE_MAX`
    ([design-device-tree.md](design-device-tree.md#on-fiasco)); and the boot CPU's identification
    registers, which user mode cannot read and Fiasco publishes nowhere, in the record's `cpu_id`
