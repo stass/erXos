@@ -12,9 +12,11 @@ require_relative '../fixtures/generated_tree'
 # The Fiasco wire's dispatch runs its own row's plan (docs/design-fiasco.md,
 # "The dispatch runs its own row's plan"): the emitted wire.c is read back,
 # and for every member of `wire fiasco_call` its dispatch case must reach an
-# entry that admits by a plan whose caller, words, alternatives, rights and
-# null flags are that member's row, and calls that member's body with one
-# admitted argument of the row's type per capability field, in order.
+# entry that checks the caller by a plan whose caller, words, alternatives,
+# rights and null flags are that member's row, before it admits anything,
+# admits by that plan exactly when the row has capability fields, and calls
+# that member's body with one admitted argument of the row's type per
+# capability field, in order.
 class AbiFiascoWireTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   EMITTER = File.join(ROOT, 'tools/lib/erx/abi_emit_fiasco_wire.rb')
@@ -24,9 +26,12 @@ class AbiFiascoWireTest < Minitest::Test
           'rows = wire.members.zip(wire.members.rotate).map { |member, following| ' \
           'Row.new(schema: schema, wire: wire, member: member.with(caller: following.caller, ' \
           'arguments: following.arguments)) }'].freeze
+  # The seed: every entry admits before it checks the caller, so a task's call of a
+  # root member would answer admission's refusal, not ERX_ENOTSUP.
+  LATE_CHECK = ["'{', *locals, '', *check, *admit,", "'{', *locals, '', *admit, *check,"].freeze
 
   Plan = Data.define(:caller, :fields)
-  Entry = Data.define(:request, :plan, :body, :arguments)
+  Entry = Data.define(:request, :plan, :admitted, :checked_first, :body, :arguments)
 
   def setup
     @schema = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT))
@@ -44,6 +49,13 @@ class AbiFiascoWireTest < Minitest::Test
     assert_equal @wire.members.first.name, first.first
   end
 
+  def test_an_entry_checking_the_caller_after_admission_fails_at_the_first_member_with_arguments
+    refute_nil File.read(EMITTER)[LATE_CHECK.first], 'the seed no longer applies'
+    first, = mismatches(seeded_outputs(LATE_CHECK))
+    refute_nil first, 'the seeded emitter passed'
+    assert_equal @wire.members.find { |member| member.arguments.any? }.name, first.first
+  end
+
   # The root compiles wire.c with these flags once D1 links it.
   def test_wire_c_compiles_with_the_roots_flags
     compiler = ENV.fetch('ERX_CLANG', 'clang')
@@ -54,9 +66,9 @@ class AbiFiascoWireTest < Minitest::Test
 
   private
 
-  def seeded_outputs
+  def seeded_outputs(seed = SEED)
     Dir.mktmpdir('erx-fiasco-wire-') do |directory|
-      seeded = File.read(EMITTER).sub(SEED.first, SEED.last)
+      seeded = File.read(EMITTER).sub(seed.first) { seed.last }
                    .gsub(/^require_relative '(\w+)'$/) { "require #{File.join(ROOT, 'tools/lib/erx', Regexp.last_match(1)).dump}" }
       File.write(File.join(directory, 'seeded.rb'), seeded)
       script = <<~RUBY
@@ -94,7 +106,9 @@ class AbiFiascoWireTest < Minitest::Test
     return "body #{entry.body}" unless entry.body == "erx_fiasco_body_#{member.name}"
     return "request #{entry.request}" unless entry.request == "#{member.request.name}_t"
 
-    plan = plans[entry.plan] or return "plan #{entry.plan} is not defined"
+    plan = plans[entry.plan] or return "no caller check by a defined plan (#{entry.plan.inspect})"
+    return 'caller checked after admission' unless entry.checked_first
+    return "admits by #{entry.admitted.inspect}" unless entry.admitted == (member.arguments.empty? ? nil : entry.plan)
     return "caller #{plan.caller}" unless plan.caller == "ERX_BACKEND_CALLER_#{member.caller.upcase}"
     return "plan fields #{plan.fields}" unless plan.fields == member.arguments.map { |argument| field_of(argument) }
 
@@ -127,10 +141,13 @@ class AbiFiascoWireTest < Minitest::Test
   def entries(source)
     source.scan(/^static int\n(wire_\w+)\(const erx_fiasco_caller_t \*caller.*?\n\{\n(.*?)^\}/m).to_h do |name, body|
       request = body[/^\t(\w+) request;$/, 1]
-      plan = body[/erx_fiasco_object_admit\(caller,\s+&(\w+),\s+words,/, 1]
+      plan = body[/^\tif \((\w+)\.caller == ERX_BACKEND_CALLER_ROOT && !erx_fiasco_caller_root\(caller\)\)\n\t\treturn \(ERX_ENOTSUP\);$/, 1]
+      admitted = body[/erx_fiasco_object_admit\(caller,\s+&(\w+),\s+words,/, 1]
+      checked_first = admitted.nil? || body.index('erx_fiasco_caller_root').to_i < body.index('erx_fiasco_object_admit')
       call, called = body.match(/return \((\w+)\(caller, &request,(.*?)reply\)\);/m)&.captures
       arguments = called.to_s.scan(/&\(const (\w+)\)\{ \.admitted = admitted\[(\d+)\] \}/).map { |type, index| [type, index.to_i] }
-      [name, Entry.new(request: request, plan: plan, body: call, arguments: arguments)]
+      [name, Entry.new(request: request, plan: plan, admitted: admitted, checked_first: checked_first, body: call,
+                              arguments: arguments)]
     end
   end
 

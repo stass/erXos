@@ -14,13 +14,17 @@ module Erx
     # * wire.h: each request's word count, which the decoder checks, and the
     #   longest; one opaque type for each object type a row's argument takes
     #   and one general type for an argument of several types or of any; the
-    #   dispatch; and each member's body prototype, which takes the caller,
-    #   the request, one admitted argument for each capability field in the
-    #   request's order, and the reply last.
+    #   accessors a body reads an argument through (its rights, whether it is
+    #   absent, and a general argument's object type); the dispatch; and each
+    #   member's body prototype, which takes the caller, the request, one
+    #   admitted argument for each capability field in the request's order,
+    #   and the reply last.
     # * wire_impl.h: the complete argument types, for wire.c and object.c.
-    # * wire.c: each member's admission plan, in handles.h's types, and its
-    #   entry, which admits the request's words by that plan and calls that
-    #   member's body; and the dispatch from call number to entry.
+    # * wire.c: the accessors; each member's admission plan, in handles.h's
+    #   types, and its entry, which refuses a caller its plan does not allow
+    #   (ERX_ENOTSUP), admits the request's words by that plan when it has
+    #   capability fields, and calls that member's body; and the dispatch
+    #   from call number to entry.
     #
     # Every part of a member comes from one Row built from its wire row, and
     # a member's plan, entry and dispatch case are emitted together, so an
@@ -65,6 +69,7 @@ module Erx
          ' * outside object.c and wire.c, which alone include wire_impl.h.',
          ' */',
          *argument_objects(rows).map { |object| "typedef struct erx_fiasco_arg_#{object}\t#{argument_type(object)};" }, '',
+         *accessor_declarations(argument_objects(rows)),
          '/*',
          ' * Runs a request the decoder accepted: admits its capability fields by its',
          " * member's plan, then calls that member's body, whose status it returns. words are",
@@ -74,6 +79,40 @@ module Erx
          "\t    const uint64_t *words, erx_fiasco_reply_t *reply);", '',
          "/* Each member's body: caller, request, admitted arguments in the request's order, reply. */",
          *rows.map(&:prototype), '', "#endif /* #{guard} */", ''].join("\n")
+      end
+
+      # What a body reads of an argument of each type, and the generic name
+      # it calls them by: the rights of the entry that admitted it (or of its
+      # reserved value), whether it is absent (ERX_CAP_NULL where its row
+      # admits that), and a general argument's object type.
+      ACCESSORS = { 'rights' => 'uint32_t', 'absent' => 'bool' }.freeze
+
+      def accessor_declarations(objects)
+        functions = objects.flat_map do |object|
+          ACCESSORS.map { |name, type| "#{type}\terx_fiasco_arg_#{object}_#{name}(const #{argument_type(object)} *argument);" }
+        end
+        generic = ACCESSORS.keys.flat_map do |name|
+          ["#define erx_fiasco_arg_#{name}(argument) _Generic((argument), \\",
+           *objects.map { |object| "\tconst #{argument_type(object)} *: erx_fiasco_arg_#{object}_#{name}#{object == objects.last ? ')(argument)' : ', \\'}" }]
+        end
+        ['/*',
+         ' * What a body reads of an admitted argument: erx_fiasco_arg_rights, the rights of the',
+         ' * entry that admitted it or those its reserved value carries; erx_fiasco_arg_absent,',
+         ' * whether it is ERX_CAP_NULL where its row admits that; and a general argument\'s',
+         ' * object type, or 0 when it is absent.',
+         ' */',
+         *functions, "erx_ktype_t\terx_fiasco_arg_#{GENERAL}_type(const #{argument_type(GENERAL)} *argument);",
+         *generic, '']
+      end
+
+      def accessor_definitions(objects)
+        objects.flat_map do |object|
+          ACCESSORS.flat_map do |name, type|
+            [type, "erx_fiasco_arg_#{object}_#{name}(const #{argument_type(object)} *argument)", '{',
+             "\treturn (erx_fiasco_admitted_#{name}(&argument->admitted));", '}', '']
+          end
+        end + ['erx_ktype_t', "erx_fiasco_arg_#{GENERAL}_type(const #{argument_type(GENERAL)} *argument)", '{',
+               "\treturn (erx_fiasco_admitted_type(&argument->admitted));", '}', '']
       end
 
       def impl_header(rows)
@@ -95,6 +134,7 @@ module Erx
         [CEmitter::NOTICE.chomp, '#include <stddef.h>', '#include <stdint.h>', '',
          '#include "erx/abi.h"', '#include "liberx/backend/core/handles.h"',
          '#include "liberx/backend/fiasco/object.h"', '#include "liberx/backend/fiasco/generated/wire_impl.h"', '',
+         *accessor_definitions(argument_objects(rows)),
          *definitions.flatten,
          'int',
          'erx_fiasco_wire_dispatch(const erx_fiasco_caller_t *caller, uint32_t call, const uint64_t *words,',
@@ -181,24 +221,35 @@ module Erx
            '};', '']
         end
 
-        # Admits the request's words by this member's plan, copies them into
-        # its request and calls its body. The copy, not a cast of the words,
-        # is how they become the request's typed fields (some are not words)
-        # without reading one type through another; the root is freestanding,
-        # hence __builtin_memcpy. A member without capability fields admits
-        # into no array.
+        # Refuses a caller this member's plan does not allow, before anything
+        # reads the request's capability fields, so a task's call of a root
+        # member is ERX_ENOTSUP whatever its handles name; then admits the
+        # request's words by the plan, when it has capability fields, copies
+        # them into its request and calls its body. The copy, not a cast of
+        # the words, is how they become the request's typed fields (some are
+        # not words) without reading one type through another; the root is
+        # freestanding, hence __builtin_memcpy.
         def entry
-          array = @arguments.empty? ? [] : ["\terx_backend_admitted_t admitted[#{@arguments.size}];"]
-          admit = wrapped("\tconst int status = erx_fiasco_object_admit(",
-                          ['caller', "&#{plan_name}", 'words', @arguments.empty? ? 'NULL' : 'admitted'], ');')
+          locals = if @arguments.empty?
+                     ["\t#{request_type} request;"]
+                   else
+                     ["\terx_backend_admitted_t admitted[#{@arguments.size}];", "\t#{request_type} request;", "\tint status;"]
+                   end
+          admit = if @arguments.empty?
+                    []
+                  else
+                    [wrapped("\tstatus = erx_fiasco_object_admit(", ['caller', "&#{plan_name}", 'words', 'admitted'], ');'),
+                     "\tif (status != ERX_OK)", "\t\treturn (status);"]
+                  end
+          check = ["\tif (#{plan_name}.caller == ERX_BACKEND_CALLER_ROOT && !erx_fiasco_caller_root(caller))",
+                   "\t\treturn (ERX_ENOTSUP);"]
           handed = @arguments.each_with_index.map do |argument, index|
             "&(const #{FiascoWireEmitter.argument_type(argument.object)}){ .admitted = admitted[#{index}] }"
           end
           ['static int',
            wrapped("#{entry_name}(", ['const erx_fiasco_caller_t *caller', 'const uint64_t *words', 'erx_fiasco_reply_t *reply'],
                    ')').gsub(/^\t    /, '    '),
-           '{', *array, "\t#{request_type} request;", admit, '',
-           "\tif (status != ERX_OK)", "\t\treturn (status);",
+           '{', *locals, '', *check, *admit,
            "\t__builtin_memcpy(&request, words, sizeof(request));",
            wrapped("\treturn (#{body}(", ['caller', '&request', *handed, 'reply'], '));'), '}', '']
         end

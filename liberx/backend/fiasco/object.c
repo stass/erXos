@@ -217,6 +217,30 @@ erx_fiasco_admitted_absent(const erx_backend_admitted_t *argument)
 	return (argument->named == ERX_BACKEND_NAMED_NOTHING);
 }
 
+erx_ktype_t
+erx_fiasco_admitted_type(const erx_backend_admitted_t *argument)
+{
+	return (argument->type);
+}
+
+bool
+erx_fiasco_caller_root(const erx_fiasco_caller_t *caller)
+{
+	return (caller->task == ERX_FIASCO_TASK_ROOT);
+}
+
+uint32_t
+erx_fiasco_caller_task(const erx_fiasco_caller_t *caller)
+{
+	return (caller->task);
+}
+
+uint32_t
+erx_fiasco_caller_thread(const erx_fiasco_caller_t *caller)
+{
+	return (caller->thread);
+}
+
 int
 erx_fiasco_object_find(uint32_t task, uint64_t handle, erx_ktype_t type, uint32_t needed, uint32_t *index)
 {

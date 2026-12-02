@@ -41,10 +41,34 @@ typedef struct erx_fiasco_caller	erx_fiasco_caller_t;
 int	erx_fiasco_object_admit(const erx_fiasco_caller_t *caller, const erx_backend_admit_plan_t *plan,
 	    const uint64_t *words, erx_backend_admitted_t *admitted) ERX_WARN_UNUSED_RESULT;
 
-/* The rights of the entry that admitted an argument, or those its reserved value carries. */
+/*
+ * Whether the caller is the root: what the dispatch checks of a `caller root` member before
+ * admission, and what a body's rule that follows a value of the request asks.
+ */
+bool	erx_fiasco_caller_root(const erx_fiasco_caller_t *caller);
+
+/*
+ * What wire.c's argument accessors read: the rights of the entry that admitted an argument,
+ * or those its reserved value carries; whether it is no object, ERX_CAP_NULL on a field that
+ * admits it; and the object type it was admitted as, 0 for no object.
+ */
 uint32_t	erx_fiasco_admitted_rights(const erx_backend_admitted_t *argument);
-/* Whether an argument is no object: ERX_CAP_NULL on a field that admits it. */
 bool	erx_fiasco_admitted_absent(const erx_backend_admitted_t *argument);
+erx_ktype_t	erx_fiasco_admitted_type(const erx_backend_admitted_t *argument);
+
+/*
+ * The raw forms the body files pass to the effects that still take a handle's value or a
+ * task's index, which look the handle up again: a request's capability field as its value,
+ * and the caller's task and thread. Only body files call them, and each goes once its
+ * effects take admitted arguments and the caller.
+ */
+static inline uint64_t
+erx_fiasco_arg_raw(erx_cap_t field)
+{
+	return (field.raw);
+}
+uint32_t	erx_fiasco_caller_task(const erx_fiasco_caller_t *caller);
+uint32_t	erx_fiasco_caller_thread(const erx_fiasco_caller_t *caller);
 
 /* The record table and the root's handle table, which only the pool bounds. NULL or why not. */
 const char	*erx_fiasco_object_init(void);
