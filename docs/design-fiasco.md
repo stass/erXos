@@ -426,12 +426,13 @@ fault that test must catch:
   entry (`handles.c`): the creation kind's set, the intersection of the source entry's rights with
   the mask and the right each call needs: a map asks for `MAP`, and `READ`, `WRITE` or `EXEC` as its
   protection gives each (`vm_rules.c`, `erx_fiasco_vm_map_rights`), a copy for `WRITE` on its
-  destination and `READ` on its source, and a supply for `SUPPLY` on its destination. The
-  *rights shrink*, *the wall clock* and *a creator's
+  destination and `READ` on its source, a supply and a seal for `SUPPLY`, an image map for the
+  slice's `MAP`, a child for its parent's `READ` and `CHILD`, and a DMA address for `PHYS`. The
+  *rights shrink*, *the wall clock*, *call rights* and *a creator's
   pass* cases prove it, with a budget carved through an entry that lacks `SPACES`, expecting the new
   entry without `SPACES`. Seeded faults: the pass recording the source's rights unmasked, the copy
   recording the mask without the source entry's rights, the map body not asking the lookup for
-  `WRITE`, and a carve recording its creation kind's whole set.
+  `WRITE`, the child's lookup not asking for `READ`, and a carve recording its creation kind's whole set.
 * The slot pool: its take and free, built for the host in `liberx/backend/core`, and the root's
   uses of it, in `service.c` and `service_task.c`: the pair a thread's create takes and its reap and
   its task's teardown free, the two pairs a space's create takes and its row's deletion frees, and
@@ -4918,7 +4919,7 @@ ran the code it claims to:
 | **Doorbells between tasks**, `native_space`: a bind before the task's first thread; a cross-task thread `ERX_ENOTSUP`; an object left unbound at its home's exit | the deferred bind dropped; the home check removed; the detach at task exit removed |
 | **A budget's destroy**, `function_api` and `native_space`: one destroy ends everything charged to a budget and its carved budgets | the walk skipping carved budgets |
 | **Code objects**, `native_space`: a paged object maps nowhere unsealed, refuses a supply and a writable map once sealed; `ERX_MEM_CODE` from a task `ERX_ERIGHTS` | the sealed flag not read at the map |
-| **Call rights**, `native_space`: a task passed a slice `READ` alone, a sealed object without `CHILD` and without `READ`, an unsealed one without `SUPPLY` and a contiguous run without `PHYS` is refused `erx_image_map`, `erx_mem_child`, `erx_mem_seal` and `erx_mem_dma_addr` with `ERX_ERIGHTS`, each writing nothing, and allowed them through entries that hold the right | the right left out of one of the four lookups |
+| **Call rights**, `native_space`: a task passed a slice `READ` alone, a sealed object without `CHILD` and without `READ`, an unsealed one without `SUPPLY` and a contiguous run without `PHYS` is refused `erx_image_map`, `erx_mem_child` (asked of the service directly), `erx_mem_seal` and `erx_mem_dma_addr` with `ERX_ERIGHTS`, each writing nothing, and allowed them through entries that hold the right, a slice `MAP` alone and a paged object `SUPPLY` alone among them | the right left out of one of the four lookups |
 | **Copy and slices**, `native_space`: a copy `ERX_ESTALE` once the source is destroyed; a slice's write faults | the destroyed check removed: the copy reads freed pages; a slice mapped with write: the write lands in the archive |
 | **Shared image segments**, `native_space`: one image entry in six tasks, each with its own writable segment and read-only code | the image slice charged to the space's budget; code mapped writable; the writable segment shared |
 | **A task's start, time and release**, `native_space`: the wall clock, a release slice's entries and offsets, a memory handle refused as a thread | `erx_time_page` returning the root's address; offsets from the archive's start; the stub taking one piece; the base check removed: the start takes the memory handle for the thread |

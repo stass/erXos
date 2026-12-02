@@ -132,11 +132,23 @@
 /*
  * MODE_RIGHTS's handles, one word each at SHARED_ADDR, in order: the slice of the program's
  * entry held READ alone and MAP alone; a sealed code object held without CHILD, without
- * READ, and with both; an unsealed paged object held without SUPPLY; a contiguous run
- * held without PHYS and with it. Each check the task misses sets its bit in the status.
+ * READ, and with both; an unsealed paged object held without SUPPLY and another held with
+ * SUPPLY alone; a contiguous run held without PHYS and with it. The task's status is the
+ * checks it missed, one RIGHTS_MISSED_ bit each: refused without the right (SLICE_READ,
+ * PARENT_NO_CHILD, PARENT_NO_READ, OPEN, RUN_NO_PHYS) or allowed with it (the rest).
  */
 enum { RIGHTS_SLICE_READ, RIGHTS_SLICE_MAP, RIGHTS_PARENT_NO_CHILD, RIGHTS_PARENT_NO_READ, RIGHTS_PARENT,
-    RIGHTS_OPEN, RIGHTS_RUN_NO_PHYS, RIGHTS_RUN, RIGHTS_HANDLES };
+    RIGHTS_OPEN, RIGHTS_OPEN_SUPPLY, RIGHTS_RUN_NO_PHYS, RIGHTS_RUN, RIGHTS_HANDLES };
+#define RIGHTS_MISSED_SLICE_READ	(INT64_C(1) << RIGHTS_SLICE_READ)
+#define RIGHTS_MISSED_SLICE_MAP	(INT64_C(1) << RIGHTS_SLICE_MAP)
+#define RIGHTS_MISSED_PARENT_NO_CHILD	(INT64_C(1) << RIGHTS_PARENT_NO_CHILD)
+#define RIGHTS_MISSED_PARENT_NO_READ	(INT64_C(1) << RIGHTS_PARENT_NO_READ)
+#define RIGHTS_MISSED_PARENT	(INT64_C(1) << RIGHTS_PARENT)
+#define RIGHTS_MISSED_OPEN	(INT64_C(1) << RIGHTS_OPEN)
+#define RIGHTS_MISSED_OPEN_SUPPLY	(INT64_C(1) << RIGHTS_OPEN_SUPPLY)
+#define RIGHTS_MISSED_RUN_NO_PHYS	(INT64_C(1) << RIGHTS_RUN_NO_PHYS)
+#define RIGHTS_MISSED_RUN	(INT64_C(1) << RIGHTS_RUN)
+#define RIGHTS_MISSED_SETUP	(INT64_C(1) << RIGHTS_HANDLES)
 #define RIGHTS_LABEL	UINT64_C(10)
 
 #endif /* ERX_NATIVE_SPACE_MODES_H */

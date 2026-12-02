@@ -1032,8 +1032,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and take no copy. But a create records its type's whole mask, a carve is a create (so a slice carved from a
   `READ|MAP` slice holds its kind's whole set), and these ask the lookup for no right: a space a call names
   (`service_task.c`, `task_space_named`, so an image map's space needs no `MAP`), the budget a create charges
-  (`budget.c`, `erx_fiasco_budget_named`, so `erx_mem_child`'s budget needs no `ALLOC`), and every call on a
-  group, a gate or an interrupt object (`irq.c`, `irq_group_named`: a bind's group needs `SIGNAL`,
+  (`budget.c`, `erx_fiasco_budget_named`, so `erx_mem_child`'s budget needs no `ALLOC`), a release listing
+  (`slice.c`, `erx_fiasco_release_entry_body`, so a slice held without `READ` still lists its entries), a
+  pass (`object.c`, `erx_fiasco_cap_pass_body`, no `GIVE`), and every call on a group, a gate or an interrupt
+  object (`irq.c`, `irq_group_named`: a bind's group needs `SIGNAL`,
   `design-kernel.md`'s call table). The only
   other right enforced is destroy, as creator-only (`object.c`, `erx_fiasco_object_destroy_body`). A build check,
   `handle-add-callers`, keeps `erx_backend_handle_add` to the create and the one copy, by file: within `object.c`
@@ -1042,7 +1044,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   kind's default set in `abi/kernel.txt`, at a carve intersected with the parent entry's rights and `DESTROY`,
   and each call's needed rights taken from the generated admission plan ([design-kernel.md](design-kernel.md),
   "Kernel calls": each call's capability arguments with their types and rights), being designed, in place of
-  a constant at each lookup; the *a creator's pass* and *writable
+  a constant at each lookup (once a create records its kind's default set, a physical window's creator holds
+  no `PHYS`, so `function_api`'s `dma_addr` of one, `device_cases.c`, expects `ERX_ERIGHTS`, not
+  `ERX_ETYPE`); the *a creator's pass* and *writable
   peer side* cases, and a budget carved through an entry without `SPACES`, with their seeded faults. A
   duplicate's mask needs a path end to end, since `erx_cap_dup` takes none (`service.h:148`), so a duplicate
   keeps every right of its source, and its request carries only the caller and the handle (`abi/erx_abi.txt`,

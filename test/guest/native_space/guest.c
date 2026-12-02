@@ -1211,11 +1211,12 @@ case_child_objects(void)
 /*
  * The rights four calls need (MODE_RIGHTS in program.c): the root passes a task the
  * slice of the program's entry READ alone and MAP alone, a sealed code object without
- * CHILD, without READ and with both, an unsealed paged object without SUPPLY, and a
- * contiguous run without PHYS and with it, and writes the task's values of them at
- * SHARED_ADDR. The task is refused each call through the entry that lacks a right and
- * allowed it through the one that holds it. Its refused seal left the object open, so the
- * root's supply into it then succeeds, and every page comes back.
+ * CHILD, without READ and with both, an unsealed paged object without SUPPLY and another
+ * with SUPPLY alone, and a contiguous run without PHYS and with it, and writes the task's
+ * values of them at SHARED_ADDR. The task is refused each call through the entry that
+ * lacks a right and allowed it through the one that holds it. Its refused seal left its
+ * object open, so the root's supply into it succeeds, and its allowed seal sealed the
+ * other, which refuses the supply; every page comes back.
  */
 static void
 case_call_rights(void)
@@ -1224,24 +1225,29 @@ case_call_rights(void)
 		[RIGHTS_SLICE_READ] = ERX_HR_READ, [RIGHTS_SLICE_MAP] = ERX_HR_MAP,
 		[RIGHTS_PARENT_NO_CHILD] = ERX_HR_READ | ERX_HR_MAP, [RIGHTS_PARENT_NO_READ] = ERX_HR_CHILD | ERX_HR_MAP,
 		[RIGHTS_PARENT] = ERX_HR_READ | ERX_HR_CHILD, [RIGHTS_OPEN] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP,
-		[RIGHTS_RUN_NO_PHYS] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP, [RIGHTS_RUN] = ERX_HR_PHYS,
+		[RIGHTS_OPEN_SUPPLY] = ERX_HR_SUPPLY, [RIGHTS_RUN_NO_PHYS] = ERX_HR_READ | ERX_HR_WRITE | ERX_HR_MAP,
+		[RIGHTS_RUN] = ERX_HR_PHYS,
 	};
 	const uint64_t before = erx_fiasco_vm_free_pages();
-	uint64_t slice = 0, code = 0, open = 0, run = 0, stage = 0, stage_addr = 0, table = 0, table_addr = 0, space = 0;
+	uint64_t slice = 0, code = 0, open = 0, sealed = 0, run = 0, stage = 0, stage_addr = 0, table = 0, table_addr = 0;
+	uint64_t space = 0;
 	int64_t status = INT64_MIN;
 	bool passed = code_stage(&stage, &stage_addr) && erx_mem_create_paged(0, PAGE, ERX_MEM_CODE, &code) == ERX_OK &&
 	    erx_mem_supply(code, 0, stage, 0, CODE_BYTES) == ERX_OK && erx_mem_seal(code) == ERX_OK &&
-	    erx_mem_create_paged(0, PAGE, 0, &open) == ERX_OK && erx_mem_create_contiguous(0, 0, PAGE, 0, &run) == ERX_OK &&
+	    erx_mem_create_paged(0, PAGE, 0, &open) == ERX_OK && erx_mem_create_paged(0, PAGE, 0, &sealed) == ERX_OK &&
+	    erx_mem_create_contiguous(0, 0, PAGE, 0, &run) == ERX_OK &&
 	    erx_image_slice(0, 0, program_entry, 1, &slice) == ERX_OK && copy_object(PAGE, &table, &table_addr) &&
 	    task_make(&space, SHARED_ADDR, 1);
-	const uint64_t objects[RIGHTS_HANDLES] = { slice, slice, code, code, code, open, run, run };
-	_Static_assert(RIGHTS_HANDLES % ERX_MSG_CAPS == 0, "the handles pass in whole rounds");
+	const uint64_t objects[RIGHTS_HANDLES] = { slice, slice, code, code, code, open, sealed, run, run };
 
+	/* In rounds of at most ERX_MSG_CAPS items, the most one pass takes. */
 	for (size_t first = 0; passed && first < RIGHTS_HANDLES; first += ERX_MSG_CAPS) {
-		for (size_t item = 0; item < ERX_MSG_CAPS; item++)
+		const size_t count = RIGHTS_HANDLES - first < ERX_MSG_CAPS ? RIGHTS_HANDLES - first : ERX_MSG_CAPS;
+
+		for (size_t item = 0; item < count; item++)
 			item_put(item, objects[first + item], rights[first + item], false);
-		passed = erx_cap_pass(ERX_CAP_SELF, space, ERX_MSG_CAPS) == ERX_OK;
-		for (size_t item = 0; passed && item < ERX_MSG_CAPS; item++) {
+		passed = erx_cap_pass(ERX_CAP_SELF, space, count) == ERX_OK;
+		for (size_t item = 0; passed && item < count; item++) {
 			passed = item_passed(item, rights[first + item]);
 			((volatile uint64_t *)(uintptr_t)table_addr)[first + item] = item_word(item, 1);
 		}
@@ -1252,14 +1258,16 @@ case_call_rights(void)
 	else if (space != 0)
 		task_drop(space);
 	say_count("call_rights_missed", (uint64_t)status);
-	passed = passed && status == 0 && erx_mem_supply(open, 0, stage, 0, CODE_BYTES) == ERX_OK;
+	passed = passed && status == 0 && erx_mem_supply(open, 0, stage, 0, CODE_BYTES) == ERX_OK &&
+	    erx_mem_supply(sealed, 0, stage, 0, CODE_BYTES) == ERX_ERIGHTS;
 	if (table_addr != 0)
 		passed = erx_vm_release(ERX_CAP_SELF, table_addr, PAGE) == ERX_OK && passed;
 	if (stage_addr != 0)
 		passed = erx_vm_release(ERX_CAP_SELF, stage_addr, PAGE) == ERX_OK && passed;
 	passed = (stage == 0 || handle_close(stage) == ERX_OK) && (code == 0 || handle_close(code) == ERX_OK) &&
-	    (open == 0 || handle_close(open) == ERX_OK) && (run == 0 || handle_close(run) == ERX_OK) &&
-	    (slice == 0 || handle_close(slice) == ERX_OK) && (table == 0 || handle_close(table) == ERX_OK) && passed;
+	    (open == 0 || handle_close(open) == ERX_OK) && (sealed == 0 || handle_close(sealed) == ERX_OK) &&
+	    (run == 0 || handle_close(run) == ERX_OK) && (slice == 0 || handle_close(slice) == ERX_OK) &&
+	    (table == 0 || handle_close(table) == ERX_OK) && passed;
 	say_case("call_rights", passed && erx_fiasco_vm_free_pages() == before);
 }
 

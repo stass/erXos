@@ -401,42 +401,66 @@ mode_shrink(uint64_t argument)
 }
 
 /*
+ * The service's child of a page of parent asked directly; a create it allows is closed at
+ * once. The status is the service's alone.
+ */
+static int
+child_ask(uint64_t parent)
+{
+	const erx_fiasco_mem_child_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent = parent,
+	    .budget = 0, .offset = 0, .size = PAGE };
+	erx_fiasco_reply_t reply;
+	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CHILD, &request, sizeof(request), &reply);
+
+	if (status == ERX_OK)
+		(void)erx_cap_close((erx_cap_t){ .raw = reply.first });
+	return (status);
+}
+
+/*
  * The rights the call table names for four calls (docs/design-kernel.md, "Kernel calls"),
  * through the handles the root passed at SHARED_ADDR (modes.h, RIGHTS_SLICE_READ on):
  * erx_image_map needs the slice's MAP, erx_mem_child its parent's READ and CHILD,
  * erx_mem_seal SUPPLY and erx_mem_dma_addr PHYS. Each refusal is ERX_ERIGHTS and leaves
  * nothing behind: no handle or address written, and no image loaded into the space, which
- * the map through the slice held MAP alone then loads. Each check missed sets its bit.
+ * the map through the slice held MAP alone then loads (so bit 1 also proves the refused
+ * map loaded nothing). The child's refusals ask the service directly, since liberx's stub
+ * follows the service's create with a copy that would refuse a parent without READ on
+ * its own. Each check missed sets its bit, RIGHTS_MISSED_* (modes.h).
  */
 static int64_t
 mode_rights(void)
 {
 	const uint64_t unset = UINT64_C(0x5e7);
-	uint64_t gate, child, handles[RIGHTS_HANDLES], pc, made = unset, addr = unset;
+	uint64_t gate, child, handles[RIGHTS_HANDLES], pc, made, addr;
 	int64_t missed = 0;
 
 	for (size_t at = 0; at < RIGHTS_HANDLES; at++)
 		handles[at] = atomic_load_explicit((_Atomic uint64_t *)(uintptr_t)SHARED_ADDR + at, memory_order_acquire);
 	if (erx_gate_create(0, &gate) != ERX_OK ||
 	    erx_space_create(0, ERX_CAP_SELF, gate, RIGHTS_LABEL, 0, CREATED_CAP_LIMIT, &child) != ERX_OK)
-		return (INT64_C(1) << 16);
+		return (RIGHTS_MISSED_SETUP);
 	if (erx_image_map(child, handles[RIGHTS_SLICE_READ], 0, &pc) != ERX_ERIGHTS)
-		missed |= 1 << 0;
+		missed |= RIGHTS_MISSED_SLICE_READ;
 	if (erx_image_map(child, handles[RIGHTS_SLICE_MAP], 0, &pc) != ERX_OK)
-		missed |= 1 << 1;
-	if (erx_mem_child(handles[RIGHTS_PARENT_NO_CHILD], 0, 0, PAGE, &made) != ERX_ERIGHTS || made != unset)
-		missed |= 1 << 2;
-	if (erx_mem_child(handles[RIGHTS_PARENT_NO_READ], 0, 0, PAGE, &made) != ERX_ERIGHTS || made != unset)
-		missed |= 1 << 3;
+		missed |= RIGHTS_MISSED_SLICE_MAP;
+	if (child_ask(handles[RIGHTS_PARENT_NO_CHILD]) != ERX_ERIGHTS)
+		missed |= RIGHTS_MISSED_PARENT_NO_CHILD;
+	if (child_ask(handles[RIGHTS_PARENT_NO_READ]) != ERX_ERIGHTS)
+		missed |= RIGHTS_MISSED_PARENT_NO_READ;
+	made = unset;
 	if (erx_mem_child(handles[RIGHTS_PARENT], 0, 0, PAGE, &made) != ERX_OK ||
 	    erx_cap_close((erx_cap_t){ .raw = made }) != ERX_OK)
-		missed |= 1 << 4;
+		missed |= RIGHTS_MISSED_PARENT;
 	if (erx_mem_seal(handles[RIGHTS_OPEN]) != ERX_ERIGHTS)
-		missed |= 1 << 5;
+		missed |= RIGHTS_MISSED_OPEN;
+	if (erx_mem_seal(handles[RIGHTS_OPEN_SUPPLY]) != ERX_OK)
+		missed |= RIGHTS_MISSED_OPEN_SUPPLY;
+	addr = unset;
 	if (erx_mem_dma_addr(handles[RIGHTS_RUN_NO_PHYS], 0, &addr) != ERX_ERIGHTS || addr != unset)
-		missed |= 1 << 6;
+		missed |= RIGHTS_MISSED_RUN_NO_PHYS;
 	if (erx_mem_dma_addr(handles[RIGHTS_RUN], 0, &addr) != ERX_OK)
-		missed |= 1 << 7;
+		missed |= RIGHTS_MISSED_RUN;
 	return (missed);
 }
 
