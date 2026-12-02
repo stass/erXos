@@ -10,6 +10,7 @@ require 'tmpdir'
 require_relative '../../tools/lib/erx/oracle_hosted'
 require_relative '../../tools/lib/erx/production_image'
 require_relative '../../tools/lib/erx/ns_places'
+require_relative '../../tools/lib/erx/priv_files'
 require_relative '../../tools/lib/erx/release_files'
 
 # What the system release and the oracle's hosted tree ship: each application's
@@ -250,6 +251,34 @@ class ReleaseFilesTest < Minitest::Test
 
   # The domain release is laid out as the system release is, under domains/erxos/, and
   # no file of it carries the system mark, which only the system release's files carry.
+  # A data file a manifest names for an application (PrivFiles) lies in that
+  # application's priv/, the fetched file itself as its artifact and its one source, so
+  # the pack copies it unmodified and judges it by its registration; a release that does
+  # not carry the application refuses it rather than leave it out.
+  def test_a_named_priv_file_lies_in_its_applications_priv
+    patch = File.join(@scratch, 'build/third_party/cypress-bt-bcm4345c0/BCM4345C0.hcd')
+    write(@scratch, 'build/third_party/cypress-bt-bcm4345c0/BCM4345C0.hcd', 'patch bytes')
+    placed = Erx::PrivFiles::Placed.new(application: 'erx_bt', name: 'BCM4345C0.hcd', path: patch,
+                                        license: 'LicenseRef-Cypress-driver', status: 'permanent',
+                                        label: 'cypress-bt-bcm4345c0 BCM4345C0.hcd', notice: patch)
+    bt = Erx::ReleaseFiles.domain([Erx::ReleaseFiles.domain_boot('bt', applications: %w[erx_bt erx_net_client erx_files stdlib erx kernel])])
+    files = Erx::ReleaseFiles.new(root: ROOT, otp: @otp, directory: File.join(@scratch, 'domain'), runner: BootRunner.new,
+                                  codec: Codec.new, oracle: FakeOracle.new, release: bt, priv_files: [placed]).entries
+    entry = files.find { |file| file.fetch('path') == "domains/erxos/lib/erx_bt-#{VERSION}/priv/BCM4345C0.hcd" }
+    assert entry, files.map { |file| file.fetch('path') }.join(', ')
+    assert_equal patch, entry.fetch('artifact')
+    receipt = JSON.parse(File.read(entry.fetch('receipt')))
+    assert_equal [Digest::SHA256.file(patch).hexdigest], receipt.fetch('sources').map { |source| source.fetch('sha256') }
+    assert_equal 1, files.count { |file| file.fetch('path').end_with?('/priv/BCM4345C0.hcd') }
+
+    error = assert_raises(Erx::Error) do
+      Erx::ReleaseFiles.new(root: ROOT, otp: @otp, directory: File.join(@scratch, 'other'), runner: BootRunner.new,
+                            codec: Codec.new, oracle: FakeOracle.new, release: Erx::ReleaseFiles.domain([base_boot]),
+                            priv_files: [placed])
+    end
+    assert_match(/erx_bt/, error.message)
+  end
+
   def test_the_domain_release_lies_under_its_prefix_without_the_system_mark
     files = domain_entries(Erx::ReleaseFiles.domain([base_boot]))
     paths = files.map { |entry| entry.fetch('path') }

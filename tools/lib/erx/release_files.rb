@@ -364,10 +364,16 @@ module Erx
     # boot/<name>/, and the receipts go;
     # release is which release they are, the system release unless a domain's is asked;
     # test_roots are the root files a test image adds to the trust store after the
-    # tree's (TrustStore.store), none in any other image.
+    # tree's (TrustStore.store), none in any other image;
+    # priv_files are the data files the manifest names for the release's applications
+    # (PrivFiles::Placed), each in its application's priv/; one for an application the
+    # release does not carry is refused, since the image would lack a file its manifest names.
     def initialize(root:, otp:, directory:, runner:, codec:, oracle: Oracle.new(root: root, runner: runner), release: SYSTEM,
-                   test_roots: [])
+                   test_roots: [], priv_files: [])
       raise Error, 'a release is a ReleaseFiles::Release' unless release.is_a?(Release)
+
+      missing = priv_files.map(&:application).uniq - release.applications
+      raise Error, "the manifest names priv files of #{missing.join(', ')}, which the release does not carry" unless missing.empty?
 
       @root = root
       @otp = otp
@@ -377,6 +383,7 @@ module Erx
       @oracle = oracle
       @release = release
       @test_roots = test_roots.dup.freeze
+      @priv_files = priv_files.dup.freeze
     end
 
     # Each file as an entry for Pack#build, with its receipt written.
@@ -496,7 +503,8 @@ module Erx
     private
 
     # A header is its own source; a built file names the one it is compiled from.
-    # public_key also carries the trust store.
+    # public_key also carries the trust store. A priv file is the fetched file itself, its
+    # own source, as a header is.
     def application_files
       @release.applications.flat_map do |application|
         directory = "#{@release.prefix}lib/#{application}-#{version(application)}"
@@ -504,7 +512,9 @@ module Erx
           sources = path.start_with?('include/') ? [artifact] : sources_of(application, File.basename(path))
           ReleaseFile.new(path: "#{directory}/#{path}", artifact: artifact, sources: sources)
         end
-        application == TrustStore::APPLICATION ? [*files, trust_store(prefix: directory)] : files
+        priv = @priv_files.select { |file| file.application == application }
+                          .map { |file| ReleaseFile.new(path: "#{directory}/priv/#{file.name}", artifact: file.path, sources: [file.path]) }
+        [*files, *priv, *(trust_store(prefix: directory) if application == TrustStore::APPLICATION)]
       end
     end
 

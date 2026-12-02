@@ -555,6 +555,27 @@ class PackProvenanceTest < Minitest::Test
     end
   end
 
+  # The Pi 4's Bluetooth patch enters every build kind under Cypress's driver license,
+  # registered as PrivFiles registers it, at the path the fetch step publishes it; the same
+  # license under another label, at another path or with another status, and another
+  # license on the patch, are refused (LicenseCheck::BT_PATCH).
+  def test_the_bluetooth_patch_enters_under_its_license_at_its_path_alone
+    patch = { license: 'LicenseRef-Cypress-driver', label: 'cypress-bt-bcm4345c0 BCM4345C0.hcd', status: 'permanent',
+              at: 'build/third_party/cypress-bt-bcm4345c0/BCM4345C0.hcd' }
+    %w[development release].each do |kind|
+      record = resolve_registered_at(patch.fetch(:at), build_kind: kind, **patch.except(:at)).first
+      assert_equal 'LicenseRef-Cypress-driver', record.fetch('license')
+    end
+    [{ at: 'build/third_party/cypress-bt-bcm4345c0/other.hcd' }, { label: 'cypress-bt-bcm4345c0 other.hcd' },
+     { status: 'release' }, { license: 'LicenseRef-Cypress-firmware' }].product(%w[development release]).each do |change, kind|
+      input = patch.merge(change)
+      error = assert_raises(Erx::Error, [change, kind].inspect) do
+        resolve_registered_at(input.fetch(:at), build_kind: kind, **input.except(:at))
+      end
+      assert_match(/no permitted grant/, error.message, [change, kind].inspect)
+    end
+  end
+
   # The Doom example's archive, attributed whole under the label the image build gives it, as
   # the one input of an image registered as example, at the path the image build writes it
   # (EXAMPLE_ARCHIVE) unless at names another.

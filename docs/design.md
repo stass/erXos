@@ -2109,11 +2109,7 @@ copyleft license only for a file
   files of a board's boot partition; it accepts Cypress's binary license
   for the CYW43455's firmware, NVRAM and CLM files in the WiFi
   application's `priv/firmware` of a Raspberry Pi image
-  ([design-wifi.md](design-wifi.md#the-chip)), and Cypress's driver
-  license for the Pi 4's Bluetooth patch, `BCM4345C0.hcd`, which the
-  packer places unmodified as a data file of `erx_bt` and never links
-  into an executable, with the license's text in the image's notices
-  ([design-bluetooth.md](design-bluetooth.md#the-bring-up)), each for
+  ([design-wifi.md](design-wifi.md#the-chip)), each for
   those files and no other. Test images, which are never
   distributed, have an allowlist of their own that adds the licenses of
   the test tools they carry, such as the Open POSIX Test Suite's
@@ -2132,9 +2128,21 @@ Permissive License of l4re-core's `ldscripts/kip_addr.S`, enters every
 build. A license that is not permissive enters only from one closed
 table, `LicenseCheck::TABLE`, whose every row names one input by
 its status, its label, its exact license and where the build reads
-it, and the build kinds that take it. It has one row: Doom's
+it, and the build kinds that take it. It has two rows: Doom's
 archive, the `example`, under GPL-2.0-or-later at
-`build/doom/libdoom.a`, in development builds only.
+`build/doom/libdoom.a`, in development builds only; and the Pi 4's
+Bluetooth patch, `BCM4345C0.hcd`, `permanent`, under Cypress's driver
+license (`LicenseRef-Cypress-driver`) at the path the fetch step
+publishes its `deps.lock` pin, in every build kind, which the packer
+places unmodified as a data file of `erx_bt`'s `priv` in the images
+whose manifest names it, with the license's text in the image's
+notices ([design-bluetooth.md](design-bluetooth.md#the-bring-up)). A
+data file of an application's `priv` that a manifest names is one
+mechanism, whatever the application: a row of the packer's table names
+the application, the application key whose value names the file, and
+the `deps.lock` pins of the file and of its license's text, and the
+file's license enters a build only through a row of
+`LicenseCheck::TABLE`.
 Beyond the table a development build accepts only a local test image's
 own packages (`package-local`), which no published image takes, so a
 copyleft file that comes back into any other closure, a stopgap's or a

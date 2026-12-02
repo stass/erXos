@@ -37,6 +37,7 @@ require_relative 'json_input'
 require_relative 'kernel_words'
 require_relative 'lvgl'
 require_relative 'manifest'
+require_relative 'priv_files'
 require_relative 'manifest_edit'
 require_relative 'native_root'
 require_relative 'native_jit_runtime'
@@ -91,12 +92,14 @@ module Erx
     # Every other OTP archive's attribution: OTP's own license and status.
     OTP_ATTRIBUTION = { license: 'Apache-2.0', notices: ['otp/LICENSE.txt'].freeze, status: DependencyStatus::PERMANENT }.freeze
 
-    # One of the archives that the root or an added program links, attributed whole under the license
-    # stated here, with notices the tree paths of the documents that license names.
+    # One of the archives that the root or an added program links, or a fetched data file the
+    # image carries (priv_archive), attributed whole under the license stated here, with
+    # notices the tree paths of the documents that license names, and evidence saying how.
     # TODO.md holds the gap: the boot cores hold BLAKE3 as well.
     # font_data: true states that the OFL-1.1 content in the license is font data (LicenseExpression::FONT_DATA_ONLY).
-    Archive = Data.define(:path, :label, :license, :status, :notices, :font_data) do
-      def initialize(path:, label:, license:, status:, notices:, font_data: false) = super
+    Archive = Data.define(:path, :label, :license, :status, :notices, :font_data, :evidence) do
+      def initialize(path:, label:, license:, status:, notices:, font_data: false,
+                     evidence: 'archive built by the tree\'s own build, attributed as a whole') = super
     end
 
     # flags are the archive header's, as the kernel's banner line reports them; test_code
@@ -742,7 +745,7 @@ module Erx
         # the pack judges their receipts as it judges its entries'.
         erofs, images = ReleaseMedium.image(entries: release, apps: apps, directory: directory, runner: @runner)
         domain = domain_parts(domains, erts: erts, jit: jit, archives: erts.domain_archives, made: made, directory: directory,
-                              test_roots: test_roots, doom: doom)
+                              test_roots: test_roots, doom: doom, manifest_source: manifest_source)
         packages = self.class.package_entries(apps, directory: directory, root: @root)
         report = pack(entries: [*entries(root_task, kernel, sigma0), *release, *system_release.directories, *domain.entries,
                                 *added.entries],
@@ -2190,22 +2193,26 @@ module Erx
     # system mark, with a boot script for each of boots, and the two runtime images', the
     # interpreter's and the BeamAsm one (jit, NativeJitRuntime's build), with the files
     # their receipts name, and the toolkit's program when the release holds the toolkit
-    # (toolkit_parts), with doom the Doom example's (example_parts); nothing when there are
+    # (toolkit_parts), with doom the Doom example's (example_parts), and the data files
+    # manifest_source's domain rows name for its applications' priv/ (PrivFiles), each
+    # registered as a fetched file (priv_archive); nothing when there are
     # no boot scripts, where doom is refused. ReleaseFiles.domain
     # refuses a script it did not make, whose name could leave the work directory, and
     # two scripts of one name.
-    def domain_parts(boots, erts:, jit:, archives:, made:, directory:, test_roots:, doom:)
+    def domain_parts(boots, erts:, jit:, archives:, made:, directory:, test_roots:, doom:, manifest_source:)
       raise Error, 'the Doom example is a program of the domain release, which this image does not carry' if doom && boots.empty?
       return NOTHING_ADDED if boots.empty?
 
       release = ReleaseFiles.domain(boots)
+      priv_files = PrivFiles.place(PrivFiles.named(Manifest.domain_args(source: manifest_source, codec: @codec)),
+                                   dependencies: Dependencies.new(root: @root, runner: @runner))
       toolkit = self.class.toolkit_parts(release, codec: @codec) { lvgl_program(erts, directory: directory) }
       example = doom ? self.class.example_parts(doom_program(erts, directory: directory), codec: @codec) : NOTHING_ADDED
       runtime = NativeRoot.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @machine.platform,
                                fiasco: @fiasco)
                           .build_domain_runtime_receipted(directory: File.join(directory, 'domain-runtime'), archives: archives)
       domain_release = ReleaseFiles.new(root: @root, otp: erts.otp, directory: File.join(directory, 'domains'), runner: @runner,
-                                        codec: @codec, release: release, test_roots: test_roots)
+                                        codec: @codec, release: release, test_roots: test_roots, priv_files: priv_files)
       releases = [*domain_release.entries, *made_entries(made, release: release)]
       beamasm = NativeRoot.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, platform: @machine.platform,
                                fiasco: @fiasco)
@@ -2218,7 +2225,15 @@ module Erx
       Added.new(entries: [image, jit_image, *releases, *toolkit.entries, *example.entries, *domain_release.directories].freeze,
                 inputs: [*runtime.fetch(:inputs), *beamasm.fetch(:inputs), *ReleaseFiles.inputs_of(releases, root: @root, otp: erts.otp, applications: release.applications),
                          *toolkit.inputs, *example.inputs].freeze,
-                imports: {}.freeze, archives: [*toolkit.archives, *example.archives])
+                imports: {}.freeze, archives: [*toolkit.archives, *example.archives, *priv_files.map { |file| priv_archive(file) }])
+    end
+
+    # A priv file's registration: the fetched file, under the license and status of its
+    # deps.lock pin, with its license's pinned text as its notice.
+    def priv_archive(file)
+      Archive.new(path: file.path, label: file.label, license: file.license, status: file.status,
+                  notices: [file.notice.delete_prefix("#{@root}/")],
+                  evidence: 'a file source of deps.lock, verified by the fetch step and packed unmodified')
     end
 
     # erx-lvgl (Lvgl::Program) linked over erts's musl libc.a and compiler-rt builtins,
@@ -2450,8 +2465,7 @@ module Erx
 
     def external_archive(archive)
       reference(archive.path).merge('path' => File.realpath(archive.path), 'label' => archive.label, 'license' => archive.license,
-                                    'evidence' => 'archive built by the tree\'s own build, attributed as a whole',
-                                    'status' => archive.status, 'font_data' => archive.font_data,
+                                    'evidence' => archive.evidence, 'status' => archive.status, 'font_data' => archive.font_data,
                                     'notices' => archive.notices.map { |notice| reference(File.join(@root, notice)) })
     end
 

@@ -50,8 +50,17 @@ module Erx
     EXAMPLE = Row.new(status: DependencyStatus::EXAMPLE, label: EXAMPLE_LABEL, licenses: EXAMPLE_LICENSES,
                       path: EXAMPLE_ARCHIVE, build_kinds: DEVELOPMENT_ONLY)
 
+    # The Pi 4's Bluetooth controller patch, a data file of erx_bt's priv/ in the images
+    # whose manifest names it (PrivFiles::BT_PATCH), under Cypress's driver license, which
+    # is accepted for this one file (docs/design-bluetooth.md, "The Pi 4's patch and its
+    # license"): the file the fetch step verified against its deps.lock pin, under the
+    # label PrivFiles gives it, in every build kind.
+    BT_PATCH = Row.new(status: DependencyStatus::PERMANENT, label: 'cypress-bt-bcm4345c0 BCM4345C0.hcd',
+                       licenses: ['LicenseRef-Cypress-driver'].freeze,
+                       path: 'build/third_party/cypress-bt-bcm4345c0/BCM4345C0.hcd', build_kinds: BuildKind::ALL)
+
     # The closed table of such inputs (docs/design.md, "Licenses and notices").
-    TABLE = [EXAMPLE].freeze
+    TABLE = [EXAMPLE, BT_PATCH].freeze
 
     module_function
 

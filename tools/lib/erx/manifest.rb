@@ -378,6 +378,31 @@ module Erx
              .then { |names| records.key?('apps') ? [*names, DomainStartup::APP_TEMPLATE.release] : names }.uniq.sort
     end
 
+    # Each domain row's arguments as words, as the row's args field writes them (Check#words).
+    def self.domain_args(source:, codec:)
+      records = Frontend.parse(source, version: codec.constant('manifest_version')).records
+      records.fetch('domain', []).map do |record|
+        tokens = record.properties.fetch('args', [])
+        tokens.size == 1 && tokens.first.quoted ? tokens.first.value.split(' ') : tokens.map(&:value)
+      end
+    end
+
+    # The `Key Value` pairs of every `flag Key Value ...` in args, as written: a flag's
+    # values run to the next word that begins with a dash, and application_controller
+    # takes them in pairs, so a key left without a value is a pair of one.
+    def self.application_pairs(args, flag)
+      args.each_index.select { |at| args.fetch(at) == flag }.flat_map do |at|
+        args.drop(at + 1).take_while { |word| !word.start_with?('-') }.each_slice(2).to_a
+      end
+    end
+
+    # The values args gives key of the application flag names; a key without one is refused.
+    def self.application_values(args, flag:, key:)
+      application_pairs(args, flag).select { |pair| pair.first == key }.map do |pair|
+        pair.fetch(1) { raise Error, "#{flag} #{key} has no value" }
+      end
+    end
+
     # The <name> of a row's `release @artifact.<name>`, nil for a release of another form.
     def self.release_reference(record)
       word(record, 'release')&.then { |value| value.delete_prefix('@artifact.') if value.start_with?('@artifact.') }
@@ -2042,14 +2067,8 @@ module Erx
         end
       end
 
-      # The keys of every `flag Key Value ...` in args, as written: a flag's values run to
-      # the next word that begins with a dash, and application_controller takes them in
-      # pairs.
-      def application_keys(args, flag)
-        args.each_index.select { |at| args.fetch(at) == flag }.flat_map do |at|
-          args.drop(at + 1).take_while { |word| !word.start_with?('-') }.each_slice(2).map(&:first)
-        end
-      end
+      # The keys of every `flag Key Value ...` in args, as written (Manifest.application_pairs).
+      def application_keys(args, flag) = Manifest.application_pairs(args, flag).map(&:first)
 
       # A word list bound to the boot script of the release named name, as boot_args
       # describes, with the derived words, closed by their own --, first among init's.
