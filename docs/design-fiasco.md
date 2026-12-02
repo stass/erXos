@@ -5106,8 +5106,13 @@ the self table of [Who holds what](#who-holds-what). The campaign reports how ma
 each of those seeds, and a run in which one reached none fails. Each call is a pure function of the
 run's seed, the thread and the call's index (`test/guest/syscall_fuzz/gen.c`), drawn within the
 slots and operation counts the guest gives each seed, so every call of a finding regenerates from
-those three numbers: a finding is recorded as its calls in the order they ran, and it shrinks by
-dropping calls and running the rest in order again. It runs on QEMU under HVF and TCG at a budget the milestone
+those three numbers: a finding is recorded as each thread's calls in the order that thread made them,
+and it shrinks by dropping calls and running the rest in order again. A fuzz task's threads call at
+once, so between threads the order is the schedule's; the root prints a line for each task with the
+first index and the number of calls of each thread, and that is what names a finding's calls. No
+memory outside the domain changed is checked through canaries: pages of the root's own and pages of
+the neighbour's own, which each fills with a pattern before a round and finds unchanged after it.
+It runs on QEMU under HVF and TCG at a budget the milestone
 gate sets; a crash or hang of Fiasco, a stop at one of `kdb_ke`'s three checks among them
 ([design-debugger.md](design-debugger.md#decisions), 5), is a HIGH finding and its input joins the corpus.
 On 0.2 the test domain and its neighbour are tasks under the native suites' stand-in root, each with

@@ -6,15 +6,18 @@
 /*
  * The system-call fuzz campaign's program (docs/design-fiasco.md, "The system-call fuzz
  * campaign"), loaded from the boot image by test/guest/syscall_fuzz/guest.c in two
- * roles. A fuzz task, started with the address of the run's page, makes its doorbell,
- * then invokes the calls gen.c draws from the page's seed, thread and first index, one
- * after another until the root stops it or a call ends it: this file only maps each
+ * roles. A fuzz task, started with the address of the run's page, makes its doorbell
+ * and the page's number of threads, then every thread at once invokes the calls gen.c
+ * draws from the page's seed, its own thread number and its first index, one after
+ * another until the root stops the task or a call ends it: this file only maps each
  * drawn call onto Fiasco's invocation and judges from the answer whether it reached its
- * operation. A neighbour task, started with 0, makes service calls of its own through
- * the round and ends with 0 if every one was answered as it should be, or the number of
- * the step that was not.
+ * operation. A neighbour task, started with 0, fills its canary, makes service calls of
+ * its own through the round and ends with 0 if every one was answered as it should be,
+ * or the number of the step that was not, with SYSFUZZ_NEIGHBOUR_CHANGED added if its
+ * canary changed.
  */
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -45,14 +48,25 @@ _Static_assert(ERX_FIASCO_CALL_DOMAIN_SPACE_CREATE < SERVICE_LABELS, "the servic
 #define MRS	(ERX_SYSFUZZ_MRS < L4_UTCB_GENERIC_DATA_SIZE ? ERX_SYSFUZZ_MRS : L4_UTCB_GENERIC_DATA_SIZE)
 /* An opcode sits in the first register's low 16 bits (Fiasco's Opcode_mask, thread.cpp:51). */
 #define OPCODE_MASK	UINT64_C(0xffff)
-/* The neighbour's pause between its service calls. */
+/* The neighbour's pause between its service calls, and a fuzz thread's between looks at the start. */
 #define NEIGHBOUR_PAUSE_US	1000u
+#define START_PAUSE_US		100u
+/* A fuzz thread's stack. */
+#define STACK_BYTES		(4u * ERX_PAGE_SIZE)
 
-/*
- * The UTCB this task's thread had at its start. A call on itself may move the register
- * l4_utcb reads (Set_tpidruro_arm), so every call goes through this one.
- */
-static l4_utcb_t *utcb;
+/* Set once every fuzz thread is made: none calls before, so none disturbs the others' making. */
+static _Atomic bool started;
+/* Each fuzz thread's thread record index plus 1, which the thread writes at its start; 0 until then. */
+static _Atomic uint32_t record_of[SYSFUZZ_THREADS_MAX];
+
+/* A fuzz task's exit statuses when it cannot start fuzzing. */
+enum {
+	FUZZ_NO_DOORBELL = 1,
+	FUZZ_LIMITS,
+	FUZZ_THREADS,
+	FUZZ_SPAWN,
+	FUZZ_SEMAPHORES,
+};
 
 /* The bounded timeouts a call draws from: none waits longer than a millisecond each way. */
 static l4_timeout_t timeouts[4];
@@ -70,14 +84,15 @@ timeouts_init(void)
 
 /*
  * The slots of each surface in this task's object space: every slot index and some past
- * the last; the doorbell's IRQ slot; the first thread's semaphore; the request gate;
+ * the last; the doorbell's IRQ slot; the fuzz threads' semaphores; the request gate;
  * the thread slots and those past the last, which nothing places in a task (docs/
  * design-fiasco.md, "Who holds what"); and, for the forms that keep a reply
  * capability, any slot of the space.
  */
 static erx_sysfuzz_range_t range_any[] = { { 0, ERX_FIASCO_OBJ_SPACE_SLOTS + PAST_SLOTS } };
 static erx_sysfuzz_range_t range_irq[1];
-static const erx_sysfuzz_range_t range_semaphore[] = { { ERX_FIASCO_SLOT_FIRST, 1 } };
+/* Thread 0's semaphore, then the other fuzz threads', placed once their records' indices are known. */
+static erx_sysfuzz_range_t range_semaphore[2];
 static const erx_sysfuzz_range_t range_gate[] = { { L4_BASE_PAGER_CAP >> L4_CAP_SHIFT, 1 } };
 static const erx_sysfuzz_range_t range_empty[] = {
 	{ ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_THREADS_MAX, ERX_FIASCO_THREADS_MAX },
@@ -123,7 +138,7 @@ static erx_sysfuzz_limits_t limits = {
  * since Fiasco refuses a tag without one before it reads the opcode (irq.cpp:312-317).
  */
 static bool
-reached(const erx_sysfuzz_call_t *call, const operation_t *op, l4_msgtag_t answer)
+reached(const erx_sysfuzz_call_t *call, const operation_t *op, l4_msgtag_t answer, l4_utcb_t *utcb)
 {
 	l4_umword_t error;
 
@@ -144,9 +159,13 @@ reached(const erx_sysfuzz_call_t *call, const operation_t *op, l4_msgtag_t answe
 	}
 }
 
-/* Makes the call and judges its answer. */
+/*
+ * Makes the call through utcb and judges its answer. utcb is the one the calling thread
+ * had at its start: a call on itself may move the register l4_utcb reads
+ * (Set_tpidruro_arm), so every call goes through the one taken then.
+ */
 static bool
-invoke(const erx_sysfuzz_call_t *call)
+invoke(const erx_sysfuzz_call_t *call, l4_utcb_t *utcb)
 {
 	l4_msg_regs_t *const mr = l4_utcb_mr_u(utcb);
 	const operation_t *const op = &surface_ops[call->surface].ops[call->op];
@@ -184,55 +203,156 @@ invoke(const erx_sysfuzz_call_t *call)
 		answer = l4_ipc_reply_and_wait_ext(slot, utcb, tag, &received, timeout);
 		break;
 	}
-	return (reached(call, op, answer));
+	return (reached(call, op, answer, utcb));
 }
 
-/* A fuzz task: calls from the page's first index on, until the root stops it or a call ends it. */
-static int64_t
-fuzz(volatile sysfuzz_page_t *page)
-{
-	const uint64_t seed = page->seed, first = page->first;
-	const uint32_t thread = page->thread;
-	erx_sysfuzz_call_t call;
-	uint64_t doorbell;
+/* The run's page, as the root mapped it. */
+static volatile sysfuzz_page_t *page;
 
-	utcb = l4_utcb();
-	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK)
-		return (1);
-	range_irq[0] = (erx_sysfuzz_range_t){ ERX_FIASCO_IRQ_SLOT_BASE + ERX_BACKEND_HANDLE_NUMBER(doorbell) - 1, 1 };
-	timeouts_init();
-	if (!erx_sysfuzz_limits_valid(&limits))
-		return (2);
+/*
+ * Fuzz thread thread: once every thread is made, calls from its lane's first index on,
+ * until the root stops the task or a call ends it. Every thread adds to the one reach
+ * table, so each count is an atomic add.
+ */
+static _Noreturn void
+lane(uint64_t thread)
+{
+	volatile sysfuzz_lane_t *const mine = &page->lane[thread];
+	const uint64_t seed = page->seed, first = mine->first;
+	l4_utcb_t *const utcb = l4_utcb();
+	erx_sysfuzz_call_t call;
+
+	if (thread != 0)
+		atomic_store_explicit(&record_of[thread], erx_fiasco_thread_self()->index + 1, memory_order_release);
+	while (!atomic_load_explicit(&started, memory_order_acquire))
+		erx_fiasco_test_ipc_sleep_us(START_PAUSE_US);
 	for (uint64_t index = first;; index++) {
-		erx_sysfuzz_draw(&limits, seed, thread, index, &call);
-		page->pending.index = index;
-		page->pending.surface = call.surface;
-		page->pending.op = call.op;
-		if (invoke(&call))
-			page->reach.count[call.surface][call.op]++;
+		erx_sysfuzz_draw(&limits, seed, (uint32_t)thread, index, &call);
+		mine->pending.index = index;
+		mine->pending.surface = call.surface;
+		mine->pending.op = call.op;
+		if (invoke(&call, utcb))
+			__atomic_fetch_add((uint64_t *)(uintptr_t)&page->reach.count[call.surface][call.op], 1, __ATOMIC_RELAXED);
 	}
 }
 
 /*
- * The neighbour: through the round, a doorbell made, rung and destroyed, each answered
- * by the root's service. Its status is 0, or the step that went wrong.
+ * Fuzz thread thread, on a committed stack of its own, on CPU thread if that CPU exists,
+ * so that on many CPUs the threads run at the same time; a CPU that does not exist leaves
+ * the thread where the kernel puts it.
+ */
+static bool
+thread_spawn(uint64_t thread)
+{
+	erx_fiasco_start_t start = { 0 };
+	const uint64_t *const words = (const uint64_t *)(const void *)&start;
+	erx_utcb_t *const self = erx_utcb_self();
+	uint64_t stack, handle;
+
+	if (erx_vm_reserve(ERX_CAP_SELF, 0, STACK_BYTES, 0, &stack) != ERX_OK || erx_vm_commit(ERX_CAP_SELF, stack, STACK_BYTES) != ERX_OK)
+		return (false);
+	start.regs.gpr[0] = thread;
+	start.regs.sp = stack + STACK_BYTES;
+	start.regs.pc = (uint64_t)(uintptr_t)lane;
+	for (size_t word = 0; word < sizeof(start) / sizeof(uint64_t); word++)
+		atomic_store_explicit(&self->mr[word], words[word], memory_order_relaxed);
+	if (erx_thread_create(0, 0, 0, ERX_THREAD_CLASS_WORKER, &handle) != ERX_OK)
+		return (false);
+	(void)erx_thread_set_affinity(handle, UINT64_C(1) << (thread % 64));
+	return (erx_thread_start(handle) == ERX_OK);
+}
+
+/*
+ * The semaphore surface: the fuzz threads' own semaphores, whose slots follow their
+ * thread records' indices. liberx's own threads (the reaper and the dispatcher) take
+ * indices too, so thread 0's is one range and the spawned threads', which take
+ * consecutive indices, another. Waits for every spawned thread to write its index.
+ */
+static bool
+semaphores_place(uint64_t threads)
+{
+	uint32_t record[SYSFUZZ_THREADS_MAX];
+
+	for (uint64_t thread = 0; thread < threads; thread++) {
+		while ((record[thread] = atomic_load_explicit(&record_of[thread], memory_order_acquire)) == 0)
+			erx_fiasco_test_ipc_sleep_us(START_PAUSE_US);
+		if (thread > 1 && record[thread] != record[thread - 1] + 1)
+			return (false);
+	}
+	range_semaphore[0] = (erx_sysfuzz_range_t){ ERX_FIASCO_SLOT_FIRST + record[0] - 1, 1 };
+	range_semaphore[1] = (erx_sysfuzz_range_t){ ERX_FIASCO_SLOT_FIRST + record[threads > 1 ? 1 : 0] - 1, (uint32_t)threads - 1 };
+	limits.surface[ERX_SYSFUZZ_SEMAPHORE].range_count = threads > 1 ? 2 : 1;
+	return (true);
+}
+
+/*
+ * A fuzz task: its doorbell and its threads, the first of them this one, then the limits
+ * its threads draw within; then every thread calls at once.
  */
 static int64_t
-neighbour(void)
+fuzz(volatile sysfuzz_page_t *run_page)
 {
-	const uint64_t end = erx_fiasco_clock_ns() + (uint64_t)SYSFUZZ_ROUND_MS * 1000000u;
+	uint64_t doorbell, threads;
+
+	page = run_page;
+	threads = page->threads;
+	if (threads < 1 || threads > SYSFUZZ_THREADS_MAX)
+		return (FUZZ_THREADS);
+	if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK)
+		return (FUZZ_NO_DOORBELL);
+	range_irq[0] = (erx_sysfuzz_range_t){ ERX_FIASCO_IRQ_SLOT_BASE + ERX_BACKEND_HANDLE_NUMBER(doorbell) - 1, 1 };
+	atomic_store_explicit(&record_of[0], erx_fiasco_thread_self()->index + 1, memory_order_release);
+	for (uint64_t thread = 1; thread < threads; thread++)
+		if (!thread_spawn(thread))
+			return (FUZZ_SPAWN);
+	if (!semaphores_place(threads))
+		return (FUZZ_SEMAPHORES);
+	timeouts_init();
+	if (!erx_sysfuzz_limits_valid(&limits))
+		return (FUZZ_LIMITS);
+	atomic_store_explicit(&started, true, memory_order_release);
+	lane(0);
+}
+
+/* Through the round, a doorbell made, rung and destroyed, each answered by the root's service: 0, or the step that went wrong. */
+static int64_t
+neighbour_calls(void)
+{
+	/* Past the round's last fuzz task, which the root stops at most SYSFUZZ_TASK_MS after the round's end. */
+	const uint64_t end = erx_fiasco_clock_ns() + (uint64_t)(SYSFUZZ_ROUND_MS + SYSFUZZ_TASK_MS) * 1000000u;
 	uint64_t doorbell;
 
 	do {
 		if (erx_irq_create(0, 0, ERX_IRQ_SOFT, 0, &doorbell, NULL) != ERX_OK)
-			return (10);
+			return (SYSFUZZ_NEIGHBOUR_CREATE);
 		if (erx_irq_trigger(doorbell) != ERX_OK)
-			return (11);
+			return (SYSFUZZ_NEIGHBOUR_TRIGGER);
 		if (erx_object_destroy(doorbell) != ERX_OK)
-			return (12);
+			return (SYSFUZZ_NEIGHBOUR_DESTROY);
 		erx_fiasco_test_ipc_sleep_us(NEIGHBOUR_PAUSE_US);
 	} while (erx_fiasco_clock_ns() < end);
 	return (0);
+}
+
+/*
+ * The neighbour: its canary, committed memory of its own, filled before its calls and
+ * checked after them. Its status is its calls' with SYSFUZZ_NEIGHBOUR_CHANGED added if
+ * the canary changed; a canary it cannot commit is SYSFUZZ_NEIGHBOUR_NO_CANARY.
+ */
+static int64_t
+neighbour(void)
+{
+	const uint64_t size = SYSFUZZ_CANARY_PAGES * ERX_PAGE_SIZE;
+	volatile uint64_t *canary;
+	uint64_t addr;
+	int64_t status;
+
+	if (erx_vm_reserve(ERX_CAP_SELF, 0, size, 0, &addr) != ERX_OK || erx_vm_commit(ERX_CAP_SELF, addr, size) != ERX_OK)
+		return (SYSFUZZ_NEIGHBOUR_NO_CANARY);
+	canary = (volatile uint64_t *)(uintptr_t)addr;
+	sysfuzz_canary_fill(canary, SYSFUZZ_NEIGHBOUR_KEY);
+	status = neighbour_calls();
+	return (sysfuzz_canary_kept(canary, SYSFUZZ_NEIGHBOUR_KEY) ? status : status + SYSFUZZ_NEIGHBOUR_CHANGED);
 }
 
 int64_t

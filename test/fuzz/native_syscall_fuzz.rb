@@ -16,13 +16,17 @@ module Erx
   module NativeSyscallFuzzFuzz
     ROOT = File.expand_path('../..', __dir__)
     SEED = 0x5eed
-    SAMPLE = ["erx: sysfuzz: seed #{format('%016x', SEED)} rounds 2\r\n",
-              "erx: sysfuzz: round 1 next 100 tasks 4 faults 2 exits 0 stops 2 refused 0 neighbour ok 0\r\n",
-              "erx: sysfuzz: round 2 next 200 tasks 3 faults 1 exits 1 stops 1 refused 0 neighbour FAILED 12\r\n",
+    SAMPLE = ["erx: sysfuzz: seed #{format('%016x', SEED)} rounds 2 threads 2\r\n",
+              "erx: sysfuzz: task 1 ended stop calls 0+100 0+90\r\n",
+              "erx: sysfuzz: task 2 ended fault calls 100+3 90+0\r\n",
+              "erx: sysfuzz: round 1 neighbour ok 0 memory root ok neighbour ok\r\n",
+              "erx: sysfuzz: task 3 ended refused calls 103+0 90+0\r\n",
+              "erx: sysfuzz: round 2 neighbour FAILED 12 memory root CHANGED neighbour unknown\r\n",
               "erx: sysfuzz: reach irq 0 5\r\n", "erx: sysfuzz: reach self 10 0\r\n",
               "erx: sysfuzz: verdict missing self 10\r\n", "erx: sysfuzz: done\r\n"].join.b.freeze
     # Bytes the mutations insert: the grammar's own, so mutants stay near it.
-    TOKENS = ['erx: sysfuzz: ', 'round ', 'reach ', ' neighbour ', 'FAILED ', 'ok 0', 'verdict ', 'done', 'stopped: ',
+    TOKENS = ['erx: sysfuzz: ', 'round ', 'task ', ' ended ', ' calls ', '+', ' 1+1', ' memory root ', 'CHANGED', 'unknown',
+              'reach ', ' neighbour ', 'FAILED ', 'ok 0', 'verdict ', 'done', 'stopped: ', ' threads ',
               "\r\n", "\n", '18446744073709551616', '0', ' 64 ', 'self', 'seed '].map(&:b).freeze
 
     module_function
@@ -53,7 +57,7 @@ module Erx
         rescue Error
           # A typed refusal is the reader's answer to a line out of its grammar.
         end
-        outcome = NativeSyscallFuzz.judge(bytes, rounds: 2, names: names, seed: SEED, cell: 'fuzz', path: 'serial.log')
+        outcome = NativeSyscallFuzz.judge(bytes, rounds: 2, threads: 2, names: names, seed: SEED, cell: 'fuzz', path: 'serial.log')
         raise "judge answered #{outcome.class}" unless outcome.is_a?(NativeSyscallFuzz::Outcome)
 
         count += 1

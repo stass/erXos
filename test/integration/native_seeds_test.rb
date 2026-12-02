@@ -10,6 +10,7 @@ require_relative '../../tools/lib/erx/native_console_ring'
 require_relative '../../tools/lib/erx/native_irq'
 require_relative '../../tools/lib/erx/native_kernel_trap'
 require_relative '../../tools/lib/erx/native_semaphore_race'
+require_relative '../../tools/lib/erx/native_syscall_fuzz'
 require_relative '../../tools/lib/erx/native_threads'
 require_relative '../../tools/lib/erx/native_task'
 require_relative '../../tools/lib/erx/native_watchdog'
@@ -162,20 +163,49 @@ class NativeSeedsTest < Minitest::Test
     end
   end
 
+  # A copy of the tree's sources in directory, with from replaced by to in file.
+  def seed_tree(directory, file, from, to)
+    COPIED.each do |entry|
+      parent = File.join(directory, File.dirname(entry))
+      FileUtils.mkdir_p(parent)
+      FileUtils.cp_r(File.join(ROOT, entry), parent)
+    end
+    path = File.join(directory, file)
+    text = File.read(path)
+    assert_equal 1, text.scan(from).size, 'the seed no longer applies to exactly one place'
+    File.write(path, text.sub(from) { to })
+  end
+
   SEEDS.each do |name, seed|
     define_method("test_#{name.tr(' ', '_')}") do
       Dir.mktmpdir('erx-native-seed-') do |directory|
-        COPIED.each do |entry|
-          parent = File.join(directory, File.dirname(entry))
-          FileUtils.mkdir_p(parent)
-          FileUtils.cp_r(File.join(ROOT, entry), parent)
-        end
-        path = File.join(directory, seed.file)
-        text = File.read(path)
-        assert_equal 1, text.scan(seed.from).size, 'the seed no longer applies to exactly one place'
-        File.write(path, text.sub(seed.from) { seed.to })
+        seed_tree(directory, seed.file, seed.from, seed.to)
         error = assert_raises(Erx::Error) { run_suite(directory, seed) }
         assert_match seed.expected, error.message
+      end
+    end
+  end
+
+  # The system-call fuzz campaign's memory check (docs/design-fiasco.md, "The system-call fuzz
+  # campaign"): a write planted in the root's canary during a round, or in the neighbour's,
+  # stands for the kernel writing memory outside the fuzz task, and must be the round's
+  # finding. One test method per side: test_the_syscall_fuzz_memory_check_catches_a_write_in_the_root
+  # and _neighbour.
+  SYSFUZZ_PLANTS = {
+    'root' => ['test/guest/syscall_fuzz/guest.c', "\troot_kept = sysfuzz_canary_kept(canary, key);\n",
+               "\tcanary[SYSFUZZ_CANARY_WORDS - 1] ^= 1;\n\troot_kept = sysfuzz_canary_kept(canary, key);\n"],
+    'neighbour' => ['test/guest/syscall_fuzz/program.c', "\tstatus = neighbour_calls();\n",
+                    "\tstatus = neighbour_calls();\n\tcanary[0] ^= 1;\n"]
+  }.freeze
+
+  SYSFUZZ_PLANTS.each do |side, (file, from, to)|
+    define_method("test_the_syscall_fuzz_memory_check_catches_a_write_in_the_#{side}") do
+      Dir.mktmpdir('erx-native-seed-') do |directory|
+        seed_tree(directory, file, from, to)
+        outcome = Erx::NativeSyscallFuzz::Run.new(root: ROOT, source: directory).call(accel: 'hvf', seconds: 2, build: false)
+        changed = outcome.findings.grep(/\Around \d+: memory outside the domain changed in the /)
+        assert_equal [1, 2], changed.map { |finding| finding[/\d+/].to_i }, outcome.lines.join("\n")
+        assert(changed.all? { |finding| finding.include?("changed in the #{side};") }, outcome.lines.join("\n"))
       end
     end
   end

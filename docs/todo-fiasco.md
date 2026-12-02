@@ -501,6 +501,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [High] The system-call fuzz campaign's first finding, `test/guest/syscall_fuzz` on the release test kernel:
+  with four fuzz threads a task, the neighbour's `erx_irq_trigger` on a doorbell it has just made fails
+  (status 11) in rounds 2 and 3 of a 3-second HVF 1-CPU run of seed `cd5bf5f01eabcc3b`, while the same seed
+  with one thread runs clean, and so does the seed with four threads that make no calls. 60-second runs with
+  four threads find it in 37 of 60 rounds on 1 CPU (seed `2621db286292990b`) and 40 of 60 on 4 CPUs (seed
+  `f23bfb9d235831a0`), with no kernel stop and no canary changed. Whether Fiasco or the root service lets one
+  task's calls reach another task's IRQ object is not yet known; the serial logs are kept in the history
+  repository (`syscall-fuzz/p3-*`).
+  Its replay and minimizing wait on the campaign's findings tooling.
 * [Medium] A group's CPU time, `liberx/backend/fiasco/group.c` and `liberx/backend/core/group_report.h`: the
   backend never reports `used_ns` ([the reporting table](design-fiasco.md#reporting-kernel-objects)), so
   `erts_sys_cpu_time_ms` (`otp/erts/emulator/sys/erxos/sys_time.c`) returns 0 and `statistics(runtime)` raises
