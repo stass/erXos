@@ -390,6 +390,18 @@ erx_device_layout_offset(const erx_device_peripheral_t *peripheral, const erx_de
  */
 uint32_t	erx_device_space_blocks(const erx_device_space_t *space, uint64_t size);
 /*
+ * The bytes the window of a peripheral's registers at fixed offsets reaches, `size` bytes at
+ * `base` as its record gives them (docs/design-shared-devices.md, "Confinement by name"), or
+ * 0 for a window that cannot hold the peripheral's address block. A PCIe function's BAR
+ * (`bar`) is what the device decodes, so it reaches its own size and holds the block only if
+ * it is at least that long. A device-tree record's range is what the tree confirms and the
+ * block is what the SVD states: the window reaches the longer of the two, so long as the block
+ * lies within the range's pages, which are all its mapping holds. So the BCM2711 GPIO
+ * controller's 0xf4 bytes are reached beside its tree's 0xb4, and an ECAM window's
+ * configuration spaces past its block stay reached; a page beyond the range's never is.
+ */
+uint64_t	erx_device_reach(const erx_device_peripheral_t *peripheral, bool bar, uint64_t base, uint64_t size);
+/*
  * The byte offset in a window of `size` bytes of a configuration access of `width` bytes at
  * `offset` of one block of a space (docs/design-generation.md, "Register inputs"). An array
  * takes an index and nothing else does; the width is 1, 2 or 4 and the offset a multiple of it

@@ -552,6 +552,8 @@ check_open(const char *name, uint64_t block_bytes)
 	spec.peripheral_length = strlen(name) - 1;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 	spec = spec_of(name, 0x9000000);
+	/* A PCIe function's BAR shorter than the block (a tree's range is check_reach's). */
+	spec.function = true;
 	spec.windows[0].size = block_bytes - 1;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 	spec = spec_of(name, 0x9000000);
@@ -1243,7 +1245,7 @@ check_xhci_record(const erx_device_peripheral_t *xhci)
 
 /*
  * An open's failure names its step: the window's map, the layout's refusal with the machine
- * at its end, and a window shorter than the peripheral's; a caller that passes no failure
+ * at its end, and a PCIe BAR shorter than the peripheral's block; a caller that passes no failure
  * gets the status alone.
  */
 static void
@@ -1264,6 +1266,7 @@ check_xhci_open_failures(void)
 	    failure.layout.refusal.rule == ERX_DEVICE_REFUSAL_PAST_WINDOW && failure.layout.refusal.offset == XHCI_BYTES &&
 	    failure.layout.sources == 5 && failure.layout.entries == 4);
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
+	short_spec.function = true;
 	short_spec.windows[0].size = 0x10;
 	short_spec.lines[0] = 37;
 	CHECK(erx_device_open(&short_spec, NULL, NULL, &device, &failure) == ERX_EINVAL &&
@@ -1292,6 +1295,68 @@ check_xhci(void)
  * offset the access does not take, and a block past the window, a bus the window does not
  * cover, are each refused.
  */
+/*
+ * A window's reach (docs/design-shared-devices.md, "Confinement by name"): a device-tree
+ * record reaches the longer of its range and its peripheral's block, the block lying within
+ * the range's pages, as the BCM2711 GPIO controller's 0xf4 bytes beside its tree's 0xb4; a
+ * block past those pages is refused at open, and opening the record again is that record.
+ */
+#ifdef ERX_DEVICE_REACH
+#define GPIO_BASE	0xfe200000u
+#define GPIO_RANGE	0xb4u
+#define GPIO_BLOCK	0xf4u
+
+static void
+check_reach_open(void)
+{
+	const erx_device_peripheral_t *const gpio = erx_device_peripheral_find("bcm2711_gpio", 12);
+	erx_device_spec_t spec = spec_of("bcm2711_gpio", GPIO_BASE), past = spec_of("bcm2711_gpio", GPIO_BASE + 0x1f80);
+	erx_device_spec_t bar = spec_of("pl011", 0x600000000u);
+	erx_device_open_failure_t failure;
+	uint32_t device, again;
+
+	CHECK(gpio != NULL && gpio->window_size == GPIO_BLOCK);
+	spec.windows[0].size = GPIO_RANGE;
+	CHECK(erx_device_open(&spec, NULL, NULL, &device, &failure) == ERX_OK);
+	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_OK && again == device);
+	past.windows[0].size = 0x40;
+	past.lines[0] = 34;
+	CHECK(erx_device_open(&past, NULL, NULL, &again, &failure) == ERX_EINVAL && failure.step == ERX_DEVICE_OPEN_SPEC);
+	/* A PCIe function's BAR shorter than the block, though the block would lie in its page. */
+	bar.function = true;
+	bar.windows[0].size = PL011_BLOCK_BYTES / 2;
+	bar.lines[0] = 35;
+	CHECK(erx_device_open(&bar, NULL, NULL, &again, &failure) == ERX_EINVAL && failure.step == ERX_DEVICE_OPEN_SPEC);
+}
+
+/*
+ * The reach itself: the GPIO block up to its page's last byte and not one past it; an ECAM
+ * range longer than its block stays the reach; and a PCIe BAR, what the device decodes, holds
+ * the block only when it is at least that long, even where the block would lie in its page.
+ */
+static void
+check_reach(void)
+{
+	const erx_device_peripheral_t *const gpio = erx_device_peripheral_find("bcm2711_gpio", 12);
+	const erx_device_peripheral_t *const ecam = erx_device_peripheral_find("pci_ecam", 8);
+	const erx_device_peripheral_t *const pl011 = erx_device_peripheral_find("pl011", 5);
+
+	CHECK(gpio != NULL && ecam != NULL && pl011 != NULL && pl011->window_size == PL011_BLOCK_BYTES);
+	CHECK(erx_device_reach(ecam, false, 0x3000000000u, 0x10000000u) == 0x10000000u);
+	CHECK(erx_device_reach(ecam, false, 0x3000000000u, 0x80000) == 0);
+	CHECK(erx_device_reach(gpio, false, GPIO_BASE, GPIO_RANGE) == GPIO_BLOCK);
+	CHECK(erx_device_reach(gpio, false, GPIO_BASE + 0x1000 - GPIO_BLOCK, 4) == GPIO_BLOCK);
+	CHECK(erx_device_reach(gpio, false, GPIO_BASE + 0x1000 - GPIO_BLOCK + 4, 4) == 0);
+	CHECK(erx_device_reach(gpio, false, GPIO_BASE + 0xf80, 0x40) == 0);
+	CHECK(erx_device_reach(gpio, false, GPIO_BASE, 0) == 0);
+	CHECK(erx_device_reach(gpio, false, GPIO_BASE, 0x2000) == 0x2000);
+	CHECK(erx_device_reach(pl011, true, 0x600000000u, PL011_BLOCK_BYTES / 2) == 0);
+	CHECK(erx_device_reach(pl011, false, 0x600000000u, PL011_BLOCK_BYTES / 2) == PL011_BLOCK_BYTES);
+	CHECK(erx_device_reach(pl011, true, 0x600000000u, PL011_BLOCK_BYTES) == PL011_BLOCK_BYTES);
+	CHECK(erx_device_reach(pl011, true, 0x600000000u, 0x4000) == 0x4000);
+}
+#endif
+
 #ifdef ERX_DEVICE_ECAM
 #define ECAM_BUS_BYTES	0x100000u
 
@@ -1430,6 +1495,12 @@ main(void)
 #ifdef ERX_DEVICE_VIRTIO_PCI
 	check_virtio_pci();
 	printf("erx_device virtio_pci done\n");
+	return (0);
+#endif
+#ifdef ERX_DEVICE_REACH
+	check_reach();
+	check_reach_open();
+	printf("erx_device reach done\n");
 	return (0);
 #endif
 #ifdef ERX_DEVICE_ECAM

@@ -95,6 +95,33 @@ end
                  seeded_failure(FIRST_ELEMENT_SPAN, file: 'erx_device_core.c', flags: ['-DERX_DEVICE_XHCI']))
   end
 
+  def test_a_window_reaches_its_block_within_its_pages
+    assert_match(/^erx_device reach done$/, run_harness('-DERX_DEVICE_REACH'))
+  end
+
+  # The seeded faults of a window's reach (docs/design-shared-devices.md, "Confinement by
+  # name"): a device-tree window held to its range refuses the GPIO block beside it; one with
+  # no page bound reaches past its pages; one held to its block shrinks ECAM's; and an open
+  # that takes every BAR for a tree's range accepts a BAR shorter than the block.
+  REACH_SEEDS = {
+    range_only: ["\treturn (size > block ? size : block);\n", "\treturn (size);\n"],
+    no_page_bound: [' || pages.size - pages.offset < block)', ')'],
+    block_only: ["\treturn (size > block ? size : block);\n", "\treturn (block);\n"]
+  }.freeze
+  REACH_FAILURES = { range_only: /FAILED .*GPIO_BASE, GPIO_RANGE\) == GPIO_BLOCK/,
+                     no_page_bound: /FAILED .*(0x80000|GPIO_BLOCK \+ 4, 4)\) == 0/,
+                     block_only: /FAILED .*0x10000000u\) == 0x10000000u/ }.freeze
+  BAR_AS_RANGE = ['erx_device_reach(peripheral, spec->function, spec->windows[spec->fixed].base',
+                  'erx_device_reach(peripheral, false, spec->windows[spec->fixed].base'].freeze
+
+  def test_each_reach_seed_fails_the_harness
+    REACH_SEEDS.each do |name, seed|
+      assert_match(REACH_FAILURES.fetch(name),
+                   seeded_failure(seed, file: 'erx_device_core.c', flags: ['-DERX_DEVICE_REACH']))
+    end
+    assert_match(/FAILED .*erx_device_open\(&bar,/, seeded_failure(BAR_AS_RANGE, flags: ['-DERX_DEVICE_REACH']))
+  end
+
 def test_the_ecam_configuration_space_and_its_bounds
   assert_match(/^erx_device ecam done$/, run_harness('-DERX_DEVICE_ECAM'))
 end

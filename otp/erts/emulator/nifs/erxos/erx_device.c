@@ -38,6 +38,7 @@ struct erx_device {
 	volatile uint8_t		*windows[ERX_DEVICE_WINDOWS_MAX];	/* each mapped window, by the spec's index */
 	erx_device_form_t		form;
 	erx_device_window_t		given[ERX_DEVICE_WINDOWS_MAX];	/* the spec's windows, a stand-in's sized */
+	uint64_t			reach;		/* the bytes its fixed registers' window reaches */
 	uint8_t				fixed;		/* the window of the registers at fixed offsets */
 	erx_pcie_region_t		regions[ERX_DEVICE_REGIONS];	/* a PCIe function's, as its spec gave them */
 	uint32_t			line_count;
@@ -342,7 +343,8 @@ spec_fits(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripher
 
 	for (uint32_t value = 0; value < ERX_DEVICE_REGIONS; value++)
 		fits = fits && spec->regions[value].bar < ERX_DEVICE_WINDOWS_MAX;
-	fits = fits && (spec->form == ERX_DEVICE_FORM_STAND_IN || spec->windows[spec->fixed].size >= peripheral->window_size);
+	fits = fits && (spec->form == ERX_DEVICE_FORM_STAND_IN ||
+	    erx_device_reach(peripheral, spec->function, spec->windows[spec->fixed].base, spec->windows[spec->fixed].size) != 0);
 	for (uint32_t index = 0; index < ERX_DEVICE_WINDOWS_MAX; index++) {
 		const erx_device_window_t *const window = &spec->windows[index];
 
@@ -393,6 +395,22 @@ stand_in_bytes(const erx_device_spec_t *spec, const erx_device_peripheral_t *per
 	    spec->msix.offset + (uint64_t)spec->msix.entries * ERX_PCIE_MSIX_ENTRY_SIZE > bytes)
 		bytes = spec->msix.offset + (uint64_t)spec->msix.entries * ERX_PCIE_MSIX_ENTRY_SIZE;
 	return (bytes);
+}
+
+/*
+ * The bytes window `index` of a spec that fits reaches: a stand-in's what it must hold, the
+ * fixed registers' window its reach (erx_device_reach), and any other the spec's size.
+ */
+static uint64_t
+window_bytes_at(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral, uint32_t index)
+{
+	const erx_device_window_t *const window = &spec->windows[index];
+
+	if (spec->form == ERX_DEVICE_FORM_STAND_IN)
+		return (stand_in_bytes(spec, peripheral, index));
+	if (index == spec->fixed)
+		return (erx_device_reach(peripheral, spec->function, window->base, window->size));
+	return (window->size);
 }
 
 /* Whether two windows of one form are the same: one window object, or physical memory, at one base. */
@@ -574,7 +592,7 @@ erx_device_open(const erx_device_spec_t *spec, const uintptr_t *register_keys, c
 	const erx_device_peripheral_t *const peripheral = erx_device_peripheral_find(spec->peripheral, spec->peripheral_length);
 	const uint32_t open = atomic_load_explicit(&devices_open, memory_order_relaxed);
 	erx_device_pages_t pages[ERX_DEVICE_WINDOWS_MAX];
-	/* Each window's bytes: a stand-in's what it must hold (stand_in_bytes), any other's the spec's. */
+	/* Each window's bytes (window_bytes_at): a stand-in's what it must hold, the fixed one's its reach. */
 	uint64_t sizes[ERX_DEVICE_WINDOWS_MAX] = { 0 };
 	erx_device_t *record;
 	int status = ERX_OK;
@@ -605,7 +623,7 @@ erx_device_open(const erx_device_spec_t *spec, const uintptr_t *register_keys, c
 		record->windows[index] = NULL;
 		if (status != ERX_OK || !window->present || !window_named(spec, peripheral, index))
 			continue;
-		sizes[index] = spec->form == ERX_DEVICE_FORM_STAND_IN ? stand_in_bytes(spec, peripheral, index) : window->size;
+		sizes[index] = window_bytes_at(spec, peripheral, index);
 		status = take_window(spec->form, window->object, &pages[index], sizes[index], &record->windows[index],
 		    &failure->step);
 	}
@@ -623,8 +641,10 @@ erx_device_open(const erx_device_spec_t *spec, const uintptr_t *register_keys, c
 	record->fixed = spec->fixed;
 	for (uint32_t index = 0; index < ERX_DEVICE_WINDOWS_MAX; index++) {
 		record->given[index] = spec->windows[index];
-		record->given[index].size = sizes[index];
+		if (spec->form == ERX_DEVICE_FORM_STAND_IN)
+			record->given[index].size = sizes[index];
 	}
+	record->reach = sizes[spec->fixed];
 	for (uint32_t value = 0; value < ERX_DEVICE_REGIONS; value++)
 		record->regions[value] = spec->regions[value];
 	record->line_count = spec->line_count;
@@ -1181,7 +1201,7 @@ erx_device_write_field(const erx_device_t *device, const erx_device_register_t *
 static uint64_t
 window_bytes(const erx_device_t *device)
 {
-	return (device->given[device->fixed].size);
+	return (device->reach);
 }
 
 uint32_t

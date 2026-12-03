@@ -46,7 +46,7 @@ typedef enum erx_device_form {
 
 /*
  * What erx_device:open/1 was given. Its windows are by index: a device-tree device's one at 0,
- * a PCIe function's one per placed BAR, by the BAR's index, and `fixed` the one its
+ * a PCIe function's (`function`) one per placed BAR, by the BAR's index, and `fixed` the one its
  * peripheral's registers at fixed offsets lie in, 0 or the function's first placed BAR
  * (docs/design-virtio-pci.md, "Placing the clusters"). A window's `base` is where it starts: a
  * physical address, or for a given device an offset in its window object `object`; a
@@ -82,6 +82,7 @@ typedef struct erx_device_spec {
 	const char		*peripheral;
 	size_t			peripheral_length;
 	erx_device_form_t	form;
+	bool			function;	/* a PCIe function's, its windows BARs */
 	erx_device_window_t	windows[ERX_DEVICE_WINDOWS_MAX];
 	uint8_t			fixed;
 	erx_pcie_region_t	regions[ERX_DEVICE_REGIONS];

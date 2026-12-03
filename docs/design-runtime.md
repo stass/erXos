@@ -3561,7 +3561,10 @@ base and size), and the register table's offsets apply from the
 window's base inside that mapping. The windows of other devices that
 share those pages lie inside the mapping too, but no name in any table
 reaches them: every access is a register of the record's own
-peripheral, at an offset below its window's size. Every device of a
+peripheral, inside its window's reach, the longer of its range and its
+peripheral's address block
+([design-shared-devices.md](design-shared-devices.md#pages-inside-a-domain)).
+Every device of a
 shared page belongs to one domain, since devices whose registers share a
 page form one unit ([design-platforms.md](design-platforms.md#invariants),
 PL2), so the mapping reaches no other domain's device. Records whose
