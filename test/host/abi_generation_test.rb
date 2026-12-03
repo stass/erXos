@@ -417,7 +417,7 @@ class AbiGenerationTest < Minitest::Test
   # station"). The generator also refuses what every file is refused: an
   # unknown declaration, a value outside its type and a name declared twice.
   def test_a_prefixed_file_holds_only_its_names
-    accepted = "abi 1\nprefix chip\nlimit chip_bound u16 16384\nlayout chip_header wire_le 4 4\n  field word u32 0\n"
+    accepted = "prefix chip\nlimit chip_bound u16 16384\nlayout chip_header wire_le 4 4\n  field word u32 0\n"
     schema = validate_text(accepted)
     assert_equal 16_384, schema.constants.fetch('chip_bound').value
     refused = {
@@ -446,7 +446,9 @@ class AbiGenerationTest < Minitest::Test
     assert_operator (bound.type.maximum + 8) / 4, :<=, 0xFFFF
   end
 
+  # text as a file of its own beside a root that declares the ABI.
   def validate_text(text)
-    Erx::ABI::Model.validate(Erx::ABI::SourceSet.new(declarations: Erx::ABI::Syntax.parse(text), inputs: {}).freeze)
+    declarations = Erx::ABI::Syntax.parse("abi 1\n", path: "root.txt") + Erx::ABI::Syntax.parse(text, path: "chip.txt")
+    Erx::ABI::Model.validate(Erx::ABI::SourceSet.new(declarations: declarations, inputs: {}).freeze)
   end
 end
