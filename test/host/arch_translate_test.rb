@@ -124,6 +124,24 @@ class ArchTranslateTest < Minitest::Test
     assert_equal "\0".b * 4, read.call(4)
   end
 
+  # Two virtual pages mapped to physical pages that are not adjacent: a
+  # range across them reads exactly its bytes, half from each.
+  def test_a_range_across_two_mapped_pages_reads_each_page_s_part
+    memory = FUZZ::Memory.new
+    tables = [0x4000_0000, 0x4000_1000, 0x4000_2000, 0x4000_3000]
+    tables.each_cons(2) { |table, below| memory.write(table, [below | 3].pack('Q<')) }
+    memory.write(tables.last, [0x4001_0000 | 3, 0x4000_8000 | 3].pack('Q<2'))
+    memory.write(0x4001_0ffc, 'AAAA'.b)
+    memory.write(0x4000_8000, 'BBBB'.b)
+    memory.write(0x4001_1000, 'XXXX'.b)
+    translation = built_translation
+    assert_equal 'AAAABBBB'.b, T.read(ram: FUZZ::RAM, memory: memory, root: tables.first, translation: translation,
+                                      half: :kernel, address: 0xffff_0000_0000_0ffc, length: 8)
+  end
+
+  # The translation word of a walk of 4 KiB pages and 48-bit addresses.
+  def built_translation = walk(through(4, :page)).translation
+
   def test_a_word_the_walk_cannot_use_is_refused_naming_what
     built = walk(through(4, :page))
     kernel = T::HALVES.fetch(:kernel)
