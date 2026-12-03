@@ -94,9 +94,9 @@ goes to the document of the subsystem its component pointer names.
 * [Sessions and SSH](docs/todo-session.md#bugs-by-subsystem): sessions, SSH, the vault and login.
   72 items (1 High, 43 Medium, 28 Low).
 * [Apps and the start service](docs/todo-apps.md#bugs-by-subsystem): applications and packages, the demo apps.
-  15 items (1 High, 8 Medium, 6 Low).
+  16 items (1 High, 8 Medium, 7 Low).
 * [Storage](docs/todo-storage.md#bugs-by-subsystem): storage: file systems, the storage domain, file clients, the object store, the image tree.
-  84 items (5 High, 46 Medium, 33 Low).
+  86 items (5 High, 46 Medium, 35 Low).
 * [Display and desktop](docs/todo-display.md#bugs-by-subsystem): the display stack, the window system, the desktop and LVGL in apps.
   23 items (9 Medium, 14 Low).
 * [Inspection and logging](docs/todo-inspection.md#bugs-by-subsystem): the inspector, /proc, logging and the live tree.

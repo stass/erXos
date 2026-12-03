@@ -701,6 +701,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   On the Raspberry Pi 4 an app domain therefore starts about 9x slower than root's session, whose release is in
   memory: `unkernel_beam:boot` takes 388 s against 40.8 s at the same clock. Fix: a cache of verified blocks per open
   image, one read per contiguous span, and the open node's inode kept.
+* [Low] storage, `erx_media_medium`'s `binary_min` has no share of the drive memory bound
+  ([design-drives.md](design-drives.md#time-and-memory), "Time and memory").
+* [Low] storage, the price of a directory image: [design-drives.md](design-drives.md#time-and-memory)
+  (about line 1345) prices a directory image at about 10 heap words, 1,942 bytes, while `erx_fat_alloc`'s
+  `?ITEM_WORDS` uses 26 words, 3,283 bytes; reconcile them with the design-fat-memory work.
 
 ## Security residuals
 
