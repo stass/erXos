@@ -229,11 +229,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   holds a task capability; nothing makes that so. Give the placement a closed set of kinds (gate, semaphore,
   IRQ) instead of a raw capability, and state the premise in
   [design-fiasco.md](design-fiasco.md#the-range-table).
-* [Medium] readability, `liberx/backend/core/vm_table.c` (`pages_pass`, `page_map_fresh`, `page_unmap_fresh`): the
-  undo reads each page's state before the call from bits 3-5 of its record, whose zero means uncommitted, so it
-  rests on the fresh pass stamping every page it does not map; a missed stamp gives a live page back to the
-  pool. Keep a "fresh in this call" mark whose zero is safe, split the passes into one range walk and one
-  function per page, and add mutants for the stamp and for `page_is_fresh`'s no-access case.
 * [Low] 0.2 on Fiasco, the charge path: a refused object map keeps the mapping table's grown room
   (`vm_table.c`, `erx_backend_vm_map_object`); `charged()`'s machine end names neither the step nor Fiasco's status;
   the `fiasco-charge` rule lets `service_stubs.c` add a kernel-user area outside its test hooks and misses a raw
