@@ -446,8 +446,6 @@ module Erx
         definitions.freeze
       end
 
-      # Each status's name and its value, in declaration order; the
-      # constants hold them too, under their C names.
       # The wait rows (`wait GROUP NAME BOUND`): each group's waits, by name, with
       # the value of the limit that bounds each (docs/design-wifi.md, "Waits"). A
       # bound is a positive limit; a name comes once in its group.
@@ -464,6 +462,8 @@ module Erx
         end.transform_values { |rows| rows.sort.to_h.freeze }.sort.to_h.freeze
       end
 
+      # Each status's name and its value, in declaration order; the
+      # constants hold them too, under their C names.
       def status_values(by_kind)
         by_kind.fetch('status', []).to_h { |item| [item.args[0], Syntax.integer(item.args[1], line: item.line)] }.freeze
       end
