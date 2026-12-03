@@ -15,7 +15,10 @@ module Erx
   # "Native boot"): bootstrap places the kernel, sigma0 and the native root task;
   # the kernel prints erXos's banner; the root task reports the record it took
   # from the handoff page; and the root task ends the machine, so QEMU exits by
-  # itself. A root that never powers off fails at the run's deadline.
+  # itself. A root that never powers off fails at the run's deadline. The kernel's
+  # capability slot 10 is empty, so sigma0's calls that name its objects fail; the
+  # root's line, which needs sigma0 serving the root's faults, shows that sigma0
+  # ignores the failure (docs/design-debugger.md, "What changes for the backend").
   module NativeBoot
     MEMORY_MIB = 512
 

@@ -4886,7 +4886,7 @@ no test can drive the change:
   rows of `fiasco/kernel/ORIGIN.md`, and the edited ones keep their inventory rows and carry erXos's change notice. The `debug` and `log` preprocessor parts,
   which only the debugger turned on (`src/Modules.arm`), go with it. No MIT file of the kernel refers to the object, and capability slot 10, which it filled, is
   empty in every build, which the boot workload (`std_workload.cpp`) already allows. `sigma0`'s calls that name its
-  objects then fail; that `sigma0` ignores the failure is unverified, and any boot checks it. What erXos knows of the
+  objects then fail, and `sigma0` ignores the failure: the native boot's case below reaches the root's line, which needs `sigma0` serving the root's faults. What erXos knows of the
   object comes from clean-room facts records, each written by an agent that writes none of erXos's code or documents
   (erxos-history `cleanroom/fiasco-gpl-facts.md`, commit `2a1e35e`, and the record
   [design-debugger.md](design-debugger.md#references) cites). In the debugger's place every fatal kernel error takes

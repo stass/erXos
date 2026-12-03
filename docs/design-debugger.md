@@ -1976,9 +1976,12 @@ a translation root ([Alternatives considered](#alternatives-considered)).
 **What changes for the backend.** Capability slot 10 is empty in every
 build, as the release kernel's already is; an invocation of it fails as
 any empty slot does. `sigma0`'s calls that name its objects then fail in
-development boots too, and whether `sigma0` ignores the failure is
-unverified (P9). FD26's development limit, that after a resume the kernel
-writes the UART beside the console's driver, is gone with the resume. The
+development boots too, and `sigma0` ignores the failure and goes on to
+serve the root: the native boot's root line, which needs `sigma0`
+serving the root's faults, shows it (`tools/lib/erx/native_boot.rb`,
+[design-fiasco.md](design-fiasco.md#verification)). FD26's development
+limit, that after a resume the kernel writes the UART beside the
+console's driver, is gone with the resume. The
 race in which the root's watchdog thread on another CPU reloads the
 Raspberry Pi 4's watchdog inside the firmware's 153 us reset window
 closes for every end that passes the stop, since that CPU is parked
@@ -2472,8 +2475,6 @@ this design establishes, with the probe that settles it.
   it, the Fiasco glue does not rest on one request: each millisecond of
   the census it asks again every CPU that has not published, so a CPU
   that took a request before it could see the store is asked once more.
-* P9. Whether `sigma0` ignores its object-naming calls failing on an
-  empty slot 10. Probe: any full boot of a kernel without the object.
 * P10. Whether, on Fiasco, a stop request sent to a secondary CPU that is
   past its admission and has not yet unmasked interrupts is taken when it
   unmasks. The admission is the last step of `App_cpu_thread::bootstrap`
