@@ -180,6 +180,9 @@ module Erx
       # argument is the name it defines.
       UNNAMED = %w[abi arch trap reg cap inspection ui draw input web theme signal reserved_signal realtime
                    signal_set fault errno termios service command unit prefix].freeze
+      # What a prefixed file may declare: the kinds whose every generated name
+      # begins with the name declared.
+      PREFIXED_KINDS = %w[limit layout].freeze
       # A capability alternative's keywords (Contracts.parse_capability).
       CAPABILITY_ANY = 'any'
       CAPABILITY_NULL = 'null'
@@ -408,19 +411,25 @@ module Erx
       # A file's `prefix NAME` puts every name the file defines under NAME_, so a
       # chokepoint that refuses the prefix's generated names outside their owners
       # sees every name of the file, and a name added without it is refused here
-      # rather than missed there (abi/formats/bwfm.txt).
+      # rather than missed there (abi/formats/bwfm.txt). Such a file holds only
+      # limits and layouts, whose generated names all begin with the declared name.
       def validate_prefixes(declarations)
         declarations.group_by { |declaration| declaration.line.path }.each_value do |file|
           prefixes = file.select { |declaration| declaration.kind == 'prefix' }
           next if prefixes.empty?
-      
+
           prefixes.last.fail!('a file declares at most one prefix') if prefixes.size > 1
           arity(prefixes.first.line, 2)
           no_members(prefixes.first)
           prefix = "#{Syntax.identifier(prefixes.first.args.first, line: prefixes.first.line)}_"
           file.each do |declaration|
-            next if UNNAMED.include?(declaration.kind) || declaration.args.first.to_s.start_with?(prefix)
-      
+            next if declaration.kind == 'prefix'
+            unless PREFIXED_KINDS.include?(declaration.kind)
+              declaration.fail!("a prefixed file declares only #{PREFIXED_KINDS.join(' and ')}")
+            end
+            next if declaration.args.first.to_s.start_with?(prefix)
+
+
             declaration.fail!("#{declaration.args.first} is not under the prefix #{prefix}")
           end
         end

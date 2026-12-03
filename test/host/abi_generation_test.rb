@@ -425,6 +425,8 @@ class AbiGenerationTest < Minitest::Test
       'a layout outside the prefix' => ["#{accepted}layout erx_chip_other wire_le 4 4\n  field word u32 0\n",
                                         /erx_chip_other is not under the prefix chip_/],
       'a second prefix' => ["#{accepted}prefix other\n", /a file declares at most one prefix/],
+      'a kind whose names the prefix cannot hold' => ["#{accepted}status chip_busy -1 \"busy\"\n",
+                                                     /a prefixed file declares only limit and layout/],
       'an unknown declaration' => ["#{accepted}register chip_window u32 4\n", /unknown declaration register/],
       'a value outside its type' => [accepted.sub('16384', '65536'), /constant does not fit its type/],
       'a name declared twice' => ["#{accepted}limit chip_bound u16 1\n", /duplicate definition chip_bound/]

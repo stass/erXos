@@ -87,6 +87,7 @@ The declaration forms are:
 | Form | Required contents |
 | --- | --- |
 | `limit NAME TYPE VALUE` | an integer type and a value within it |
+| `prefix NAME` | at most one per file; the file then declares only `limit` and `layout`, each named NAME_..., so a chokepoint over the prefix sees every name the file generates (`abi/formats/bwfm.txt`) |
 | `scalar NAME TYPE` | a fixed-width base integer; optional inclusive `range MIN MAX` and `align POWER_OF_TWO` constraints |
 | `enum NAME TYPE` | indented `value NAME INTEGER [ATTRIBUTE...]` members; every value explicit and distinct. Indented `attribute NAME` lines declare the closed set of attributes the member lines may name after their value, each a boolean fact of the members that carry it: a name no `attribute` line declares, a declaration repeated, an attribute named twice on one member, or one no member carries fails the run. Each language gets the member set and a predicate per attribute |
 | `flags NAME TYPE` | indented `bit NAME POSITION [ATTRIBUTE...]` members; every position explicit and distinct. `attribute NAME` lines declare attributes as an enum's do, under the same rules, and each is generated as the constant `NAME_ATTRIBUTE`, the mask of the bits that carry it, beside `NAME_known`, the mask of every bit; `known` is therefore no attribute name |

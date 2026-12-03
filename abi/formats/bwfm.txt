@@ -64,12 +64,12 @@ limit bwfm_int_chip_active u32 0x20000000
 # The host's acknowledgement in the mailbox to the chip (h:139), and the bits of the
 # chip's data word to the host: a NAK handled, the device ready, flow control, the
 # firmware ready and the firmware halted (h:145-149).
-limit bwfm_mailbox_int_ack u32 0x02
-limit bwfm_mailbox_nak_handled u32 0x01
-limit bwfm_mailbox_device_ready u32 0x02
-limit bwfm_mailbox_flow_control u32 0x04
-limit bwfm_mailbox_firmware_ready u32 0x08
-limit bwfm_mailbox_firmware_halt u32 0x10
+limit bwfm_to_chip_int_ack u32 0x02
+limit bwfm_to_host_nak_handled u32 0x01
+limit bwfm_to_host_device_ready u32 0x02
+limit bwfm_to_host_flow_control u32 0x04
+limit bwfm_to_host_firmware_ready u32 0x08
+limit bwfm_to_host_firmware_halt u32 0x10
 # The SDPCM protocol version the host writes to the mailbox data word, at its shift
 # (h:79-80; c:438-442).
 limit bwfm_sdpcm_version u32 4
@@ -158,7 +158,9 @@ layout bwfm_bcdc_control wire_le 4 16
 limit bwfm_bcdc_error u32 0x1
 limit bwfm_bcdc_set u32 0x2
 limit bwfm_bcdc_interface_shift u32 12
+limit bwfm_bcdc_interface_mask u32 0xf
 limit bwfm_bcdc_id_shift u32 16
+limit bwfm_bcdc_id_mask u32 0xffff
 limit bwfm_command_get_var u32 262
 limit bwfm_command_set_var u32 263
 # BCDC's data header: the flags, with the protocol version in bits 7:4, the priority, the
@@ -189,7 +191,7 @@ limit bwfm_dload_handler_1 u16 0x1000
 limit bwfm_dload_type_clm u16 2
 limit bwfm_dload_max u32 1400
 
-# An event frame's ethertype and Broadcom's OUI (reg:759, 780), and the events a station
+# An event frame's ethertype and Broadcom's OUI (reg:780, 759), and the events a station
 # sets in the firmware's mask (bwfm.c:492-500; reg:662-722).
 limit bwfm_ethertype_event u16 0x886c
 limit bwfm_oui u32 0x001018

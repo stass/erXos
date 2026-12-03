@@ -19,9 +19,10 @@ module Erx
           # The generated header and layout codec that carry the names.
           sites: %w[erlang/apps/erx_wifi/src/erx_bwfm.erl erlang/apps/erx_wifi/src/erx_bwfm_*.erl
                     erlang/apps/erx/include/generated/erx_abi.hrl erlang/apps/erx/src/generated/erx_abi_layout.erl],
-          pattern: /\?ERX_BWFM_\w+|\bbwfm_\w+/,
+          pattern: /\?'?ERX_BWFM_\w+|\bbwfm_\w+/,
           seed: { 'erlang/apps/erx_wifi/src/erx_wifi_sup.erl' => "-define(LOW, ?ERX_BWFM_F1_WINDOW_LOW).\n",
-                  'erlang/apps/erx_net/src/seeded.erl' => "f(B) -> erx_abi_layout:decode(bwfm_sdpcm_sw, B).\n" }
+                  'erlang/apps/erx_net/src/seeded.erl' => "f(B) -> erx_abi_layout:decode(bwfm_sdpcm_sw, B).\n",
+                  'erlang/apps/erx/src/seeded.erl' => "f() -> ?'ERX_BWFM_CHIP_BASE'.\n" }
         )
       ]
     )

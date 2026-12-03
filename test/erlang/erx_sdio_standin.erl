@@ -187,7 +187,7 @@ register(Fn, Addr, #{regs := Regs} = C) ->
 backplane(1, Addr, #{regs := Regs, backplane := Backplane}) when Addr band ?ERX_BWFM_WINDOW_ACCESS_4B =/= 0 ->
     Window = (maps:get({1, ?ERX_BWFM_F1_WINDOW_HIGH}, Regs, 0) bsl 24) bor (maps:get({1, ?ERX_BWFM_F1_WINDOW_MID}, Regs, 0) bsl 16)
         bor ((maps:get({1, ?ERX_BWFM_F1_WINDOW_LOW}, Regs, 0) band 16#80) bsl 8),
-    maps:find(Window bor (Addr band 16#7FFF), Backplane);
+    maps:find(Window bor (Addr band ?ERX_BWFM_WINDOW_OFFSET_MASK), Backplane);
 backplane(_Fn, _Addr, _C) ->
     error.
 
