@@ -52,6 +52,12 @@ class AbiLayoutTest < Minitest::Test
       field name sample_magic 16
       field words u16 20 count 2
       field parts sample_part 24 count 2
+    layout sample_word wire_le 4 8
+      field control u32 0
+        bits ready 0 0
+        bits kind 4 9
+      field base u32 4
+        bits address 4 31 shift 4
   ABI
 
   # The sample's bytes and their map; the part's value is -2 and the tag -1.
@@ -80,6 +86,18 @@ class AbiLayoutTest < Minitest::Test
      || Bad <- [\#{flags => [bogus]}, \#{mode => [locked]}, \#{tag => 128}, \#{tag => -129},
                 \#{count => 10}, \#{name => <<"Name">>}, \#{words => [1]},
                 \#{parts => [\#{kind => middle, value => 0}, \#{kind => low, value => 0}]}]],
+    Word = <<16#31, 16#02, 0, 0, 16#50, 16#34, 16#12, 0>>,
+    WordMap = \#{control => \#{ready => 1, kind => 16#23}, base => \#{address => 16#123450}},
+    {ok, WordMap} = erx_abi_layout:decode(sample_word, Word),
+    Word = erx_abi_layout:encode(sample_word, WordMap),
+    PutWord = fun(Offset, Byte) -> <<Head:Offset/binary, _, Tail/binary>> = Word, <<Head/binary, Byte, Tail/binary>> end,
+    {error, {padding, sample_word}} = erx_abi_layout:decode(sample_word, PutWord(0, 16#33)),
+    {error, {padding, sample_word}} = erx_abi_layout:decode(sample_word, PutWord(4, 16#58)),
+    {ok, \#{control := \#{ready := 1, kind := 16#2f}}} = erx_abi_layout:decode(sample_word, PutWord(0, 16#f1)),
+    [refused = Refused(fun() -> erx_abi_layout:encode(sample_word, maps:merge(WordMap, Bad)) end)
+     || Bad <- [\#{control => \#{ready => 2, kind => 0}}, \#{control => \#{ready => 0, kind => 64}},
+                \#{control => \#{ready => -1, kind => 0}}, \#{control => \#{ready => 1}},
+                \#{base => \#{address => 16#123458}}, \#{base => \#{address => 1 bsl 32}}]],
     io:format("layout ok~n"), halt(0).
   ERLANG
 
@@ -90,7 +108,10 @@ class AbiLayoutTest < Minitest::Test
     ['coded(sample_kind, Kind)', 'Kind'],
     ['Value band bnot 5 =:= 0', 'true'],
     ['Value =< Maximum', 'true'],
-    ['fixed(_Type, Expected, Expected) ->', 'fixed(_Type, Expected, _Bytes) ->']
+    ['fixed(_Type, Expected, Expected) ->', 'fixed(_Type, Expected, _Bytes) ->'],
+    ['unnamed(sample_word, Control, 16#fffffc0e),', ''],
+    ['Value band ((1 bsl Shift) - 1) =:= 0', 'true'],
+    ['Value bsr Shift =< Mask', 'true']
   ].freeze
 
   def schema(body)
@@ -111,6 +132,17 @@ class AbiLayoutTest < Minitest::Test
     SEEDS.each do |fault|
       output, status = run_generated(schema(SAMPLE), SAMPLE_CHECKS, fault: fault)
       refute status.success?, "#{fault.first}: the sample passed:\n#{output}"
+    end
+  end
+
+  # Bits ranges have a map only in a single plain integer field; the generator refuses
+  # them on an array or on an enum, flags or scalar field rather than drop them.
+  def test_bits_only_of_a_single_integer_field
+    { 'array' => "layout sample_words wire_le 4 8\n  field words u32 0 count 2\n    bits low 0 3\n",
+      'scalar' => "scalar sample_count u32 range 1 9\nlayout sample_counted wire_le 4 4\n" \
+                  "  field count sample_count 0\n    bits low 0 3\n" }.each do |kind, body|
+      error = assert_raises(Erx::ABI::SchemaError, kind) { layout_module(schema(body)) }
+      assert_match(/holds bits only of a single integer field/, error.message, kind)
     end
   end
 
@@ -184,6 +216,134 @@ class AbiLayoutTest < Minitest::Test
 
   # One layout's check in the encoder's program: its sample decoded, then encoded into
   # a buffer one byte longer, which must hold the sample and leave the last byte alone.
+  # Every bits range of the ABI's fixed wire_le layouts, against C's accessors: C's
+  # setters write each range's value into a zero word and its getters read the values
+  # back, and erx_abi_layout encodes the same values to the same words and decodes those
+  # words to the same values. The Erlang codec of a schema whose one range is a bit
+  # narrower, a seeded off-by-one width, must fail on C's words.
+  def test_every_bits_field_of_the_abi_codes_the_words_c_sets
+    model = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT, architecture: 'aarch64'))
+    layouts = BitsSamples.layouts(model)
+    refute_empty layouts
+    words = c_bits_words(model, layouts)
+    output, status = run_bits_cases(model, layouts, words)
+    assert status.success?, output
+    assert_match(/#{layouts.size} layouts, wrong: \[\]/, output)
+    output, status = run_bits_cases(model, layouts, words, codec: BitsSamples.narrowed(model, layouts.first))
+    refute status.success?, "a range one bit narrower passed:\n#{output}"
+  end
+
+  # The fixed wire_le layouts with bits fields and, for each of their ranges, a value with
+  # the range's top bit set, so a range one bit too narrow loses it.
+  module BitsSamples
+    PATTERN = 0x9e37_79b9_7f4a_7c15
+    # The codec's input with one layout replaced.
+    Codec = Data.define(:type_order, :types)
+
+    module_function
+
+    def layouts(model)
+      model.type_order.map { |name| model.types.fetch(name) }.select do |type|
+        type.is_a?(Erx::ABI::Layout) && type.storage == 'wire_le' && !type.tail && !fields(type).empty?
+      end
+    end
+
+    def fields(layout) = layout.fields.reject { |field| field.bits.empty? }
+
+    def value(bits)
+      width = bits.fetch(:high) - bits.fetch(:low) + 1
+      (((PATTERN >> bits.fetch(:low)) | (1 << (width - 1))) & ((1 << width) - 1)) << bits.fetch(:shift)
+    end
+
+    def values_term(field) = "\#{#{field.bits.map { |bits| "'#{bits.fetch(:name)}' => #{value(bits)}" }.join(', ')}}"
+
+    # The model's codec with the layout's first range wider than one bit one bit narrower.
+    def narrowed(model, layout)
+      wide = ->(bits) { bits.fetch(:high) > bits.fetch(:low) }
+      field = layout.fields.find { |item| item.bits.any?(&wide) }
+      range = field.bits.find(&wide)
+      narrower = field.dup.tap do |copy|
+        copy.bits = field.bits.map { |bits| bits.equal?(range) ? bits.merge(high: bits.fetch(:high) - 1) : bits }
+      end
+      changed = layout.dup.tap { |copy| copy.fields = layout.fields.map { |item| item.equal?(field) ? narrower : item } }
+      Codec.new(type_order: model.type_order, types: model.types.merge(layout.name => changed))
+    end
+  end
+
+  # Each bits field's word, as C's setters make it from the samples' values, by layout and
+  # field name; C's getters must read every value back.
+  def c_bits_words(model, layouts)
+    checks = layouts.flat_map do |layout|
+      BitsSamples.fields(layout).map do |field|
+        type = Erx::ABI::CEmitter.c_type(field.type)
+        prefix = "#{Erx::ABI::CEmitter.name(layout.name)}_#{field.name}"
+        ranges = field.bits.map do |bits|
+          value = Erx::ABI::CEmitter.unsigned_literal(BitsSamples.value(bits), field.type.integer.bits)
+          "\t\tif (!#{prefix}_#{bits.fetch(:name)}_set(&word, #{value}))\n\t\t\twrong++;\n"
+        end
+        gets = field.bits.map do |bits|
+          value = Erx::ABI::CEmitter.unsigned_literal(BitsSamples.value(bits), field.type.integer.bits)
+          "\t\tif (#{prefix}_#{bits.fetch(:name)}_get(word) != #{value})\n\t\t\twrong++;\n"
+        end
+        "\t{\n\t\t#{type} word = 0;\n\n#{ranges.join}#{gets.join}" \
+          "\t\tprintf(\"#{layout.name} #{field.name} %\" PRIu64 \"\\n\", (uint64_t)word);\n\t}\n"
+      end
+    end
+    program = "#include <inttypes.h>\n#include <stdio.h>\n#include \"erx/abi.h\"\n\nint\nmain(void)\n{\n" \
+              "\tint wrong = 0;\n\n#{checks.join}\treturn (wrong != 0);\n}\n"
+    Dir.mktmpdir('erx-abi-bits-') do |work|
+      include_dir = File.join(work, 'include/erx')
+      FileUtils.mkdir_p(include_dir)
+      File.write(File.join(include_dir, 'abi.h'), Erx::ABI::CEmitter.header(model))
+      File.write(File.join(work, 'main.c'), program)
+      output, status = Open3.capture2e('gtimeout', '-k', '10', '120', 'clang', '-std=c17', '-Wall', '-Wextra',
+                                       '-Werror', '-I', File.join(work, 'include'), '-I', File.join(ROOT, 'include'),
+                                       '-o', File.join(work, 'bits'), File.join(work, 'main.c'), stdin_data: '')
+      assert status.success?, output
+      output, status = Open3.capture2e(File.join(work, 'bits'), stdin_data: '')
+      assert status.success?, output
+      output.lines.to_h { |line| line.split.then { |layout, field, word| [[layout, field], Integer(word)] } }
+    end
+  end
+
+  # Runs every case on the codec of the model, or of the codec given: the layout's
+  # sample with its bits fields set to the samples' values encodes each field to C's word
+  # and decodes back to the same map.
+  def run_bits_cases(model, layouts, words, codec: model)
+    Dir.mktmpdir('erx-abi-bits-cases-') do |work|
+      file = File.join(work, 'cases.terms')
+      terms = layouts.map do |layout|
+        fields = BitsSamples.fields(layout).map do |field|
+          "{'#{field.name}', #{field.offset}, #{field.type.integer.bits}, #{BitsSamples.values_term(field)}, " \
+            "#{words.fetch([layout.name, field.name])}}"
+        end
+        "{'#{layout.name}', <<#{Samples.sample(layout).bytes.join(',')}>>, [#{fields.join(', ')}]}.\n"
+      end
+      File.write(file, terms.join)
+      expression = <<~ERLANG
+        {ok, Cases} = file:consult("#{file}"),
+        Check = fun({Layout, Sample, Fields}) ->
+                    {ok, Map} = erx_abi_layout:decode(Layout, Sample),
+                    Set = maps:merge(Map, maps:from_list([{Field, Values} || {Field, _, _, Values, _} <- Fields])),
+                    Bytes = erx_abi_layout:encode(Layout, Set),
+                    Words = [{Field, Word} || {Field, Offset, Bits, _, _} <- Fields,
+                                              <<_:Offset/binary, Word:Bits/little, _/binary>> <- [Bytes]],
+                    Expected = [{Field, CWord} || {Field, _, _, _, CWord} <- Fields],
+                    case {Words, erx_abi_layout:decode(Layout, Bytes)} of
+                        {Expected, {ok, Set}} -> [];
+                        Other -> [{Layout, Expected, Other}]
+                    end
+                end,
+        Wrong = lists:flatmap(fun(Case) ->
+                                  try Check(Case) catch Class:Reason -> [{element(1, Case), Class, Reason}] end
+                              end, Cases),
+        io:format("~b layouts, wrong: ~p~n", [length(Cases), Wrong]),
+        halt(case Wrong of [] -> 0; _ -> 1 end).
+      ERLANG
+      run_generated(model, expression, codec: codec)
+    end
+  end
+
   def encode_check(layout)
     prefix = Erx::ABI::CEmitter.name(layout.name)
     <<~C
@@ -236,7 +396,8 @@ class AbiLayoutTest < Minitest::Test
       in Erx::ABI::ScalarType then integer_bytes(field.type.maximum, field.type.size)
       in Erx::ABI::BytesType if field.type.fixed then field.type.fixed.b
       in Erx::ABI::BytesType then (1..field.type.size).map(&:chr).join.b
-      else (1..field.type.size).map { |index| ((field.offset + index) % 256).chr }.join.b
+      in Erx::ABI::IntegerType if !field.bits.empty? then integer_bytes(pattern(field) & named(field), field.type.size)
+      else integer_bytes(pattern(field), field.type.size)
       end
     end
 
@@ -247,6 +408,12 @@ class AbiLayoutTest < Minitest::Test
     end
 
     def integer_bytes(value, size) = [value].pack('Q<').byteslice(0, size)
+
+    # An integer field's sample value: its bytes count up from its offset.
+    def pattern(field) = (1..field.type.size).sum { |index| ((field.offset + index) % 256) << (8 * (index - 1)) }
+
+    # The bits a field's ranges name; any other bit of a bits field is padding.
+    def named(field) = field.bits.sum { |bits| ((1 << (bits.fetch(:high) - bits.fetch(:low) + 1)) - 1) << bits.fetch(:low) }
 
     # The field's first element at a value its type does not admit, with the error
     # decode/2 gives for it; nil for a field whose type admits every value.
@@ -261,6 +428,12 @@ class AbiLayoutTest < Minitest::Test
         return nil unless value && value < 1 << (type.size * 8)
 
         term(layout, poke(bytes, field.offset, integer_bytes(value, type.size)), "{error, {'#{type.name}', #{value}}}")
+      in Erx::ABI::IntegerType if !field.bits.empty?
+        unnamed = ((1 << (type.size * 8)) - 1) & ~named(field)
+        return nil if unnamed.zero?
+
+        value = (pattern(field) & named(field)) | (unnamed & -unnamed)
+        term(layout, poke(bytes, field.offset, integer_bytes(value, type.size)), "{error, {padding, '#{layout.name}'}}")
       else nil
       end
     end
@@ -282,12 +455,13 @@ class AbiLayoutTest < Minitest::Test
 
   def layout_module(model) = Erx::ABI::LayoutEmitter.outputs(model).fetch(Erx::ABI::LayoutEmitter::ERLANG_PATH)
 
-  # Compiles erx_abi_enums and erx_abi_layout of the model, with one text of the layout
-  # module replaced when a fault is seeded, and evaluates the expression on them; a crash
-  # in the expression halts with a failure status.
-  def run_generated(model, expression, fault: nil)
+  # Compiles erx_abi_enums of the model and erx_abi_layout of the codec, the model's
+  # unless another is given, with one text of the layout module replaced when a fault is
+  # seeded, and evaluates the expression on them; a crash in the expression halts with a
+  # failure status.
+  def run_generated(model, expression, fault: nil, codec: model)
     Dir.mktmpdir('erx-abi-layout-') do |work|
-      text = layout_module(model)
+      text = layout_module(codec)
       enums = Erx::ABI::ErlangEmitter.outputs(model).fetch(ENUMS_PATH)
       if fault
         assert_includes text + enums, fault.first

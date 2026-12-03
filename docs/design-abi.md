@@ -321,7 +321,11 @@ for field under its declared names, nothing renamed or dropped, so a
 module that holds a record names its type rather than declaring the
 fields again. An integer field is an integer, even one whose values have
 names elsewhere (a header type, a sentinel); an enum field is its
-member's atom; a flags field is the ordset of its bit names; a nested
+member's atom; a flags field is the ordset of its bit names; an integer
+field with `bits` ranges is a map from each range's name to its value as
+C's getter reads it, the range's bits moved down to bit 0 and back up by
+its `shift`, so a word such as an SDIO command's argument is written and
+read by its ranges' names; a nested
 layout is a map and an array of layouts a list of maps; an unsigned byte
 array or a `bytes` field is a binary, and any other array a list.
 `erx_abi_enums` owns the translation between names and integers:
@@ -331,14 +335,19 @@ input creates one.
 
 `decode/2` returns `{ok, Map}` or `{error, Error}`: `{size, Layout}` for
 bytes of another size, `{padding, Layout}` for a padding byte that is not
-zero, and `{Type, Value}` for an enum value no member holds, a flags
+zero or a set bit of a `bits` field that no range names (the map has no
+place for it, so such a bit is padding), and `{Type, Value}` for an enum value no member holds, a flags
 value with a bit its type does not declare, a combination its `allow`
 line does not list, a scalar outside its range, or bytes that differ from
 their type's fixed value. Each refusal is one throw out of the clause that
 finds it, caught once in `decode/2`. `encode/2` is its inverse, so
 `encode(decode(B))` is `B` for every `B` it accepts, and a value wider
 than its field, a value its type does not admit, or a name its type does
-not have, is an error. Neither
+not have, is an error; a range's value is refused where C's setter
+refuses it, wider than the range once shifted or not a multiple of its
+`shift`. `bits` ranges have a map only in a single integer field of a
+plain integer type: the generator refuses them on an array or on an
+enum, flags or scalar field rather than drop them. Neither
 interprets a sentinel, such as an unused slot of zeros: what it means is
 the reader's, which reads it in one module (`erx_pcie` for the PCIe
 records).

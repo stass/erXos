@@ -21,10 +21,12 @@ module Erx
     # Beyond erx_abi_packed's shapes, an enum field decodes to
     # its member's atom and a flags field to the ordset of its bit names, both
     # through erx_abi_enums:name/2, so no input creates an atom; a signed
-    # integer is read signed; and the codec refuses what the layout does not
-    # admit: padding that is not zeros, a scalar outside its range, and bytes
-    # of a fixed value that differ from it. Each layout is also a -type of its
-    # map, field for field under its declared names.
+    # integer is read signed; an integer field with bits ranges is a map of
+    # its ranges' values, each as C's getter gives it; and the codec refuses
+    # what the layout does not admit: padding that is not zeros, a bit of a
+    # bits field that no range names set, a scalar outside its range, and
+    # bytes of a fixed value that differ from it. Each layout is also a -type
+    # of its map, field for field under its declared names.
     #
     # decode/2 has one failure path: a refused value throws {?MODULE, Error}
     # out of a decoder, and decode/2 catches it once.
@@ -36,6 +38,17 @@ module Erx
       # A layout's padding run: its offset and its byte count.
       Padding = Data.define(:offset, :bytes) do
         def variable = "Padding#{offset}"
+      end
+
+      # One bits range of a field, as C's accessors read it: the range's
+      # width bits at its low bit hold its value shifted down by its shift.
+      BitRange = Data.define(:name, :low, :width, :shift) do
+        # The range's bits at bit 0.
+        def mask = (1 << width) - 1
+        # The range's bits in its word.
+        def placed = mask << low
+        # The largest value the range holds.
+        def maximum = mask << shift
       end
 
       module_function
@@ -62,14 +75,20 @@ module Erx
       end
 
       # How a field is held in the map: an integer (a scalar checked against
-      # its range), a list of integers, a binary (an unsigned byte array or a
-      # bytes field, a fixed one checked against its value), a list of
-      # binaries, an enum or flags name, a nested map, or a list of maps. An
-      # array of a checked type has no shape.
+      # its range), a map of its bits ranges' values, a list of integers, a
+      # binary (an unsigned byte array or a bytes field, a fixed one checked
+      # against its value), a list of binaries, an enum or flags name, a
+      # nested map, or a list of maps. An array of a checked type has no
+      # shape, and bits ranges have one only in a single plain integer.
       def shape(field)
         type = field.type
         if field.array? && (type.is_a?(EnumType) || type.is_a?(ScalarType) || (type.is_a?(BytesType) && type.fixed))
           raise SchemaError, "#{field.name}: erx_abi_layout holds no array of #{type.name}"
+        end
+        unless field.bits.empty?
+          return :bits if type.is_a?(IntegerType) && !field.array?
+
+          raise SchemaError, "#{field.name}: erx_abi_layout holds bits only of a single integer field"
         end
 
         case type
@@ -87,9 +106,45 @@ module Erx
       def integer(field) = field.type.integer
       def bits(field) = field.type.size * 8
 
-      # An integer segment of a little-endian layout; a byte has no order.
-      def segment(value, integer)
-        modifiers = [integer.size == 1 ? nil : 'little', integer.signed ? 'signed' : nil].compact
+      # A bits field's ranges, in their declared order.
+      def ranges(field)
+        field.bits.map do |bits|
+          BitRange.new(name: bits.fetch(:name), low: bits.fetch(:low),
+                       width: bits.fetch(:high) - bits.fetch(:low) + 1, shift: bits.fetch(:shift))
+        end
+      end
+
+      # The bits of a bits field's word that no range names.
+      def unnamed(field) = ((1 << bits(field)) - 1) & ~ranges(field).sum(&:placed)
+
+      def hex(value) = "16##{value.to_s(16)}"
+
+      # A range's value read from its field's word, as C's getter reads it.
+      def range_value(word, range)
+        shifted = range.low.zero? ? word : "(#{word} bsr #{range.low})"
+        value = "#{shifted} band #{hex(range.mask)}"
+        range.shift.zero? ? value : "(#{value}) bsl #{range.shift}"
+      end
+
+      # A bits field's map from its word: one key per range, one range a line.
+      def ranges_map(field, indent)
+        values = ranges(field).map { |range| "#{atom(range.name)} => #{range_value(variable(field), range)}" }
+        "\#{#{values.join(",\n#{' ' * (indent + 2)}")}}"
+      end
+
+      # A bits field's word from its map: each range's value placed by bits/4,
+      # which refuses what C's setter refuses, and the ranges or'ed together.
+      def ranges_word(field)
+        placed = ranges(field).map do |range|
+          "bits(map_get(#{atom(range.name)}, #{variable(field)}), #{range.low}, #{hex(range.mask)}, #{range.shift})"
+        end
+        placed.join("\n       bor ")
+      end
+
+      # An integer segment of a little-endian layout; a byte has no order. A
+      # bits field's word is unsigned, as C's accessors read and write it.
+      def segment(value, integer, signed: integer.signed)
+        modifiers = [integer.size == 1 ? nil : 'little', signed ? 'signed' : nil].compact
         modifiers.empty? ? "#{value}:#{integer.bits}" : "#{value}:#{integer.bits}/#{modifiers.join('-')}"
       end
 
@@ -111,6 +166,7 @@ module Erx
       end
 
       def pattern_segment(field)
+        return segment(variable(field), integer(field), signed: false) if shape(field) == :bits
         return segment(variable(field), integer(field)) if %i[integer scalar coded].include?(shape(field))
 
         "#{variable(field)}:#{field.size}/binary"
@@ -121,6 +177,7 @@ module Erx
         element = PackedEmitter::ELEMENT
         case shape(field)
         in :integer | :bytes then name
+        in :bits then ranges_map(field, 6 + "#{atom(field.name)} => ".size)
         in :scalar | :fixed then checked_call(field, name)
         in :coded then "coded(#{atom(field.type.name)}, #{name})"
         in :integers then "[#{element} || <<#{segment(element, integer(field))}>> <= #{name}]"
@@ -136,6 +193,7 @@ module Erx
         element = PackedEmitter::ELEMENT
         case shape(field)
         in :integer then segment("(#{checker(integer(field))}(#{name}, #{bits(field)}))", integer(field))
+        in :bits then segment("(#{ranges_word(field)})", integer(field), signed: false)
         in :scalar then segment("(#{checked_call(field, name)})", integer(field))
         in :fixed then "(#{checked_call(field, name)})/binary"
         in :coded then segment("(erx_abi_enums:value(#{atom(field.type.name)}, #{name}))", integer(field))
@@ -165,7 +223,9 @@ module Erx
         segments = members(layout).map do |member|
           member.is_a?(Padding) ? "#{member.variable}:#{member.bytes}/binary" : pattern_segment(member)
         end
-        checks = paddings(layout).map { |padding| "    padding(#{name}, #{padding.variable}),\n" }
+        checks = paddings(layout).map { |padding| "    padding(#{name}, #{padding.variable}),\n" } +
+                 layout.fields.select { |field| shape(field) == :bits && !unnamed(field).zero? }
+                       .map { |field| "    unnamed(#{name}, #{variable(field)}, #{hex(unnamed(field))}),\n" }
         values = layout.fields.map { |field| "#{atom(field.name)} => #{decoded_value(field)}" }
         "#{decoder(layout)}(\n       <<#{wrapped(segments, 9, closing: 6)}>>) ->\n" \
           "#{checks.join}    #\{#{values.join(",\n      ")}};\n" \
@@ -193,6 +253,9 @@ module Erx
         in :layouts then "[#{atom(type.name)}()]"
         in :integer then "#{atom(type.name)}()"
         in :integers then "[#{atom(type.name)}()]"
+        in :bits
+          ranges = ranges(field).map { |range| "#{atom(range.name)} := 0..#{range.maximum}" }
+          "\#{#{ranges.join(",\n#{' ' * (8 + "#{atom(field.name)} := ".size)}")}}"
         end
       end
 
@@ -264,7 +327,7 @@ module Erx
           fixed(Type, Bytes, _Expected) ->
               fail({Type, Bytes}).
         ERLANG
-        'padding' => <<~ERLANG
+        'padding' => <<~ERLANG,
           %% Padding is zeros; any other byte fails.
           padding(Layout, Bytes) ->
               Bits = bit_size(Bytes),
@@ -273,17 +336,36 @@ module Erx
                   _ -> fail({padding, Layout})
               end.
         ERLANG
+        'unnamed' => <<~ERLANG,
+          %% The bits of a word that no bits range names are zeros, as padding is;
+          %% any other bit fails.
+          unnamed(_Layout, Word, Mask) when Word band Mask =:= 0 ->
+              ok;
+          unnamed(Layout, _Word, _Mask) ->
+              fail({padding, Layout}).
+        ERLANG
+        'bits' => <<~ERLANG
+          %% A bits range's value in its word: a multiple of 1 bsl Shift whose
+          %% bits shifted down fit Mask, placed at bit Low; any other fails, as
+          %% C's setter refuses it.
+          bits(Value, Low, Mask, Shift)
+            when is_integer(Value), Value >= 0, Value band ((1 bsl Shift) - 1) =:= 0,
+                 Value bsr Shift =< Mask ->
+              (Value bsr Shift) bsl Low.
+        ERLANG
       }.freeze
 
       # The helpers a field of each shape calls beyond erx_abi_packed's, whose
       # SHAPE_HELPERS names the rest; 'uint' stands for the field's checker.
-      SHAPE_HELPERS = PackedEmitter::SHAPE_HELPERS.merge(coded: %w[coded], scalar: %w[scalar], fixed: %w[fixed]).freeze
+      SHAPE_HELPERS = PackedEmitter::SHAPE_HELPERS.merge(coded: %w[coded], scalar: %w[scalar], fixed: %w[fixed],
+                                                         bits: %w[bits]).freeze
 
       def helpers(layouts)
         used = layouts.flat_map(&:fields).flat_map do |field|
           SHAPE_HELPERS.fetch(shape(field)).map { |name| name == 'uint' ? checker(integer(field)) : name }
         end
         used << 'padding' if layouts.any? { |layout| !layout.padding.empty? }
+        used << 'unnamed' if layouts.flat_map(&:fields).any? { |field| shape(field) == :bits && !unnamed(field).zero? }
         HELPERS.select { |name, _text| used.include?(name) }.values
       end
 
@@ -304,12 +386,14 @@ module Erx
           decode/2 turns a layout's bytes into a map of its fields under their
           declared names, and encode/2 the map back into the same bytes. An
           integer field is an integer, an enum field its member's atom, a flags
-          field the ordset of its bit names, a nested layout a map, an unsigned
-          byte array or a bytes field a binary, and any other array a list. A
-          value the layout does not admit is refused, never guessed: an enum
-          value no member holds, a flags bit its type does not declare, a scalar
-          outside its range, bytes that differ from their fixed value, padding
-          that is not zeros, or bytes of another size than the layout's.
+          field the ordset of its bit names, an integer field with bits ranges a
+          map of each range's value, a nested layout a map, an unsigned byte
+          array or a bytes field a binary, and any other array a list. A value
+          the layout does not admit is refused, never guessed: an enum value no
+          member holds, a flags bit its type does not declare, a scalar outside
+          its range, bytes that differ from their fixed value, padding that is
+          not zeros, a bit of a bits field that no range names, or bytes of
+          another size than the layout's.
           Sentinels, such as an unused slot of zeros, stay as their fields hold
           them: what they mean is their reader's.
           """.
@@ -321,7 +405,8 @@ module Erx
 
           -doc """
           Why bytes are refused: {size, Layout}, not the layout's size; {padding,
-          Layout}, a padding byte of Layout or a layout it embeds is not zero;
+          Layout}, a padding byte of Layout or a layout it embeds is not zero,
+          or a bit of a bits field that no range names is set;
           {Type, Value}, a field of Type holds Value, which its type does not
           admit.
           """.
@@ -344,10 +429,12 @@ module Erx
               end.
 
           -doc """
-          A layout's bytes from a map holding each of its fields; a missing field,
-          a value wider than its field or of the wrong length, a value its type
-          does not admit, or a name its enum or flags type does not have, is an
-          exception. A flags field may list its bit names in any order.
+          A layout's bytes from a map holding each of its fields; a missing field
+          or bits range, a value wider than its field or range or of the wrong
+          length, a range's value that is not a multiple of its shift, a value
+          its type does not admit, or a name its enum or flags type does not
+          have, is an exception. A flags field may list its bit names in any
+          order.
           """.
           -spec encode(layout(), \#{atom() => term()}) -> binary().
           #{layouts.map { |layout| encode_clause(layout) }.join(";\n")}.
