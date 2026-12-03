@@ -823,7 +823,7 @@ bind_objects(void)
 	if (erx_device_open(&too_small, NULL, NULL, &device, NULL) != ERX_EINVAL)
 		fail("erx: irq: a block past its range's page was not refused FAILED\n");
 	too_small = spec;
-	too_small.function = true;
+	too_small.windows_are_bars = true;
 	too_small.windows[0].size = pl011->window_size - 1;
 	if (erx_device_open(&too_small, NULL, NULL, &device, NULL) != ERX_EINVAL)
 		fail("erx: irq: a BAR shorter than its registers was not refused FAILED\n");

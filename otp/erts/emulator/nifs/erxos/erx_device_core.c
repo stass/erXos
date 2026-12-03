@@ -94,12 +94,13 @@ erx_device_space_blocks(const erx_device_space_t *space, uint64_t size)
 }
 
 uint64_t
-erx_device_reach(const erx_device_peripheral_t *peripheral, bool bar, uint64_t base, uint64_t size)
+erx_device_reach(const erx_device_peripheral_t *peripheral, bool windows_are_bars, uint64_t base,
+    uint64_t size)
 {
 	const uint64_t block = peripheral->window_size;
 	erx_device_pages_t pages;
 
-	if (bar)
+	if (windows_are_bars)
 		return (size >= block ? size : 0);
 	if (!erx_device_window_pages(base, size, &pages) || pages.size - pages.offset < block)
 		return (0);

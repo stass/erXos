@@ -344,7 +344,7 @@ spec_fits(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripher
 	for (uint32_t value = 0; value < ERX_DEVICE_REGIONS; value++)
 		fits = fits && spec->regions[value].bar < ERX_DEVICE_WINDOWS_MAX;
 	fits = fits && (spec->form == ERX_DEVICE_FORM_STAND_IN ||
-	    erx_device_reach(peripheral, spec->function, spec->windows[spec->fixed].base, spec->windows[spec->fixed].size) != 0);
+	    erx_device_reach(peripheral, spec->windows_are_bars, spec->windows[spec->fixed].base, spec->windows[spec->fixed].size) != 0);
 	for (uint32_t index = 0; index < ERX_DEVICE_WINDOWS_MAX; index++) {
 		const erx_device_window_t *const window = &spec->windows[index];
 
@@ -409,7 +409,7 @@ window_bytes_at(const erx_device_spec_t *spec, const erx_device_peripheral_t *pe
 	if (spec->form == ERX_DEVICE_FORM_STAND_IN)
 		return (stand_in_bytes(spec, peripheral, index));
 	if (index == spec->fixed)
-		return (erx_device_reach(peripheral, spec->function, window->base, window->size));
+		return (erx_device_reach(peripheral, spec->windows_are_bars, window->base, window->size));
 	return (window->size);
 }
 

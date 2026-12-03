@@ -82,7 +82,7 @@ typedef struct erx_device_spec {
 	const char		*peripheral;
 	size_t			peripheral_length;
 	erx_device_form_t	form;
-	bool			function;	/* a PCIe function's, its windows BARs */
+	bool			windows_are_bars;	/* a PCIe function's: its windows are BARs */
 	erx_device_window_t	windows[ERX_DEVICE_WINDOWS_MAX];
 	uint8_t			fixed;
 	erx_pcie_region_t	regions[ERX_DEVICE_REGIONS];

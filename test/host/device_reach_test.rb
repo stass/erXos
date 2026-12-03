@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'fileutils'
 require 'json'
 require 'minitest/autorun'
+require 'tmpdir'
 require_relative '../../tools/lib/erx/device_reach'
 require_relative '../../tools/lib/erx/platform'
 
@@ -46,5 +48,22 @@ class DeviceReachTest < Minitest::Test
     gpio['size'] = 0x40
     errors = Erx::DeviceReach.errors(record, blocks: Erx::DeviceReach.blocks(root: ROOT))
     assert(errors.any? { |error| error.match?(%r{/soc/gpio@7e200000.*past the pages}) }, errors.inspect)
+  end
+
+  # The root's own devices come from the compatible strings its shims' headers define, each
+  # named for the SVD peripheral whose generated accessors (ERX_<PERIPHERAL>_...) the shim
+  # uses. The set is pinned here on purpose: it is what catches a device dropping out.
+  def test_the_roots_devices_come_from_its_headers
+    assert_equal [['brcm,bcm2711-gpio', 'bcm2711_gpio'], ['brcm,bcm2711-rng200', 'rng200'],
+                  ['brcm,bcm2835-mbox', 'vc_mbox'], ['brcm,bcm2835-pm-wdt', 'pm_wdt']],
+                 Erx::DeviceReach.root_devices(ROOT).sort
+    Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'include/erx/core'))
+      File.write(File.join(root, 'include/erx/core/rtc.h'), "#define ERX_PL031_COMPATIBLE\t\"test,rtc\"\n")
+      assert_equal [%w[test,rtc pl031]], Erx::DeviceReach.root_devices(root)
+      # Seeded fault: a define the pattern cannot read is refused, not skipped.
+      File.write(File.join(root, 'include/erx/core/rtc.h'), "#define ERX_PL031_COMPATIBLE \"test,rtc\" /* rtc */\n")
+      assert_raises(Erx::Error) { Erx::DeviceReach.root_devices(root) }
+    end
   end
 end

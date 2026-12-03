@@ -24,7 +24,10 @@
  * wait and the time of one pass.
  */
 
-/* The device tree's compatible string of the generator. */
+/*
+ * The device tree's compatible string of the generator.
+ * Named for its SVD peripheral, as tools/lib/erx/device_reach.rb reads it.
+ */
 #define ERX_RNG200_COMPATIBLE	"brcm,bcm2711-rng200"
 /* The bytes the boot read gives, and the 32-bit words that are. */
 #define ERX_RNG200_SEED_BYTES	32

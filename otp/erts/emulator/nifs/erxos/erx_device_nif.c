@@ -304,8 +304,8 @@ decode_spec(ErlNifEnv *env, ERL_NIF_TERM term, char *peripheral, erx_device_spec
 		return (false);
 	spec->peripheral = peripheral;
 	spec->peripheral_length = (size_t)written - 1;
-	spec->function = enif_get_map_value(env, term, enif_make_atom(env, "windows"), &value);
-	if (spec->function) {
+	spec->windows_are_bars = enif_get_map_value(env, term, enif_make_atom(env, "windows"), &value);
+	if (spec->windows_are_bars) {
 		if (!decode_windows(env, value, spec) || !decode_regions(env, term, spec) || !decode_msix(env, term, spec))
 			return (false);
 	} else if (!enif_get_map_value(env, term, enif_make_atom(env, "window"), &value) ||
@@ -315,7 +315,7 @@ decode_spec(ErlNifEnv *env, ERL_NIF_TERM term, char *peripheral, erx_device_spec
 		return (false);
 	}
 	/* A spec naming its window twice says two things: neither is taken. */
-	if (spec->function && enif_get_map_value(env, term, enif_make_atom(env, "window"), &head))
+	if (spec->windows_are_bars && enif_get_map_value(env, term, enif_make_atom(env, "window"), &head))
 		return (false);
 	if (!enif_get_map_value(env, term, enif_make_atom(env, "lines"), &list) ||
 	    !enif_get_list_length(env, list, &length) || length > ERX_DEVICE_LINES_MAX)

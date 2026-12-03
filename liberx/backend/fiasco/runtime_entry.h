@@ -63,10 +63,10 @@ typedef struct erx_fiasco_board {
  *     ERX_PM_WDT_COMPATIBLE, mapped into board->watchdog (erx_fiasco_pm_wdt_open), which
  *     has no device otherwise; nothing is written;
  *   - the firmware's mailbox (docs/design-fiasco.md, "The call table",
- *     erx_firmware_request), of ERX_VC_MAILBOX_COMPATIBLE, mapped by its shim
+ *     erx_firmware_request), of ERX_VC_MBOX_COMPATIBLE, mapped by its shim
  *     (erx_fiasco_vc_mbox_open); nothing is written;
  *   - the on-board pins (docs/design-header-io.md, "On-board pins"): the manifest's
- *     pins rows of the pin controller of ERX_BCM2711_PINS_COMPATIBLE the system domain
+ *     pins rows of the pin controller of ERX_BCM2711_GPIO_COMPATIBLE the system domain
  *     holds that set an on-board pin, bank 1 or 2, to a signal in a device's default
  *     state (erx_boot_pin_rows), set through that controller (erx_fiasco_bcm2711_pins_set).
  * The caller runs it before any domain starts, so no driver finds an on-board pin unset.

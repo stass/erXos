@@ -17,15 +17,13 @@ module Erx
   # grows with the block.
   module DeviceReach
     PAGE_SIZE = ABI::Generated::CODEC.constant('page_size')
-    # The devices the root reaches itself, which no device kind lists: each header that
-    # defines the compatible string the root confirms, the define, and the peripheral whose
-    # generated accessors the root's shim uses.
-    ROOT_DEVICES = [
-      %w[include/erx/core/bcm2711_pins.h ERX_BCM2711_PINS_COMPATIBLE bcm2711_gpio],
-      %w[include/erx/core/pm_wdt.h ERX_PM_WDT_COMPATIBLE pm_wdt],
-      %w[include/erx/core/rng200.h ERX_RNG200_COMPATIBLE rng200],
-      %w[include/erx/core/vc_mailbox.h ERX_VC_MAILBOX_COMPATIBLE vc_mbox]
-    ].freeze
+    # The headers of the devices the root reaches itself, which no device kind lists: each
+    # defines ERX_<PERIPHERAL>_COMPATIBLE, the compatible string the root confirms, named for
+    # the SVD peripheral whose generated accessors (ERX_<PERIPHERAL>_...) its shim uses.
+    ROOT_HEADERS = 'include/erx/core/*.h'
+    ROOT_DEFINE = /^#define ERX_(\w+)_COMPATIBLE\s+"([^"]+)"$/
+    # Any define of that name, so one ROOT_DEFINE cannot read is refused, not skipped.
+    ROOT_NAMED = /^\s*#\s*define\s+ERX_\w+_COMPATIBLE\b/
     # The tree whose tables the running tools read, as DeviceKinds reads its header.
     CODE_ROOT = File.expand_path('../../..', __dir__)
 
@@ -44,7 +42,7 @@ module Erx
     def blocks(root:)
       sizes = Hardware.devices(root: root).to_h { |device| [device.name.downcase, device.size] }
       named = DeviceKinds.context_rows(root).map { |kind| kind.values_at('compatible', 'peripheral') } +
-              ROOT_DEVICES.map { |header, define, peripheral| [root_compatible(root, header, define), peripheral] }
+              root_devices(root)
       named.each_with_object({}) do |(compatible, peripheral), table|
         size = sizes.fetch(peripheral) { raise Error, "no SVD peripheral #{peripheral} for #{compatible}" }
         table[compatible] = [table.fetch(compatible, 0), size].max
@@ -76,9 +74,18 @@ module Erx
 
     def hex(value) = format('%#x', value)
 
-    def root_compatible(root, header, define)
-      text = File.read(File.join(root, header))
-      text[/^#define #{define}\s+"([^"]+)"$/, 1] or raise Error, "#{header} defines no #{define}"
+    # The root's own devices, each a compatible string and its peripheral, from the defines of
+    # its headers (ROOT_HEADERS), in file order. A define of that name the pattern cannot
+    # read fails the run; blocks refuses a peripheral the SVD lacks.
+    def root_devices(root)
+      Dir.glob(ROOT_HEADERS, base: root).sort.flat_map do |header|
+        File.foreach(File.join(root, header)).grep(ROOT_NAMED).map do |line|
+          peripheral, compatible = line.match(ROOT_DEFINE)&.captures
+          raise Error, "#{header}: cannot read #{line.strip}" if compatible.nil?
+
+          [compatible, peripheral.downcase]
+        end
+      end
     end
   end
 end

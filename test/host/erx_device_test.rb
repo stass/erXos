@@ -111,7 +111,7 @@ end
   REACH_FAILURES = { range_only: /FAILED .*GPIO_BASE, GPIO_RANGE\) == GPIO_BLOCK/,
                      no_page_bound: /FAILED .*(0x80000|GPIO_BLOCK \+ 4, 4)\) == 0/,
                      block_only: /FAILED .*0x10000000u\) == 0x10000000u/ }.freeze
-  BAR_AS_RANGE = ['erx_device_reach(peripheral, spec->function, spec->windows[spec->fixed].base',
+  BAR_AS_RANGE = ['erx_device_reach(peripheral, spec->windows_are_bars, spec->windows[spec->fixed].base',
                   'erx_device_reach(peripheral, false, spec->windows[spec->fixed].base'].freeze
   # A record held to its range when another opens beside it, inside its block.
   MEET_RANGE_ONLY = ['mine == record->fixed ? record->reach : a->size', 'a->size'].freeze

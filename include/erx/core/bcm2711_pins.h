@@ -28,8 +28,11 @@
  * manifest reaches them through this core.
  */
 
-/* The device tree's compatible string of the pin controller, which the platform row names. */
-#define ERX_BCM2711_PINS_COMPATIBLE	"brcm,bcm2711-gpio"
+/*
+ * The device tree's compatible string of the pin controller, which the platform row names.
+ * Named for its SVD peripheral, as tools/lib/erx/device_reach.rb reads it.
+ */
+#define ERX_BCM2711_GPIO_COMPATIBLE	"brcm,bcm2711-gpio"
 /* GPFSEL0 to GPFSEL5. */
 #define ERX_BCM2711_PINS_FSEL_REGISTERS	6u
 /* GPIO_PUP_PDN_CNTRL_REG0 to REG3, the SVD's PUP_PDN0 to PUP_PDN3. */

@@ -396,7 +396,7 @@ board_mailbox(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fia
 	erx_boot_row_t row;
 	const char *reason;
 
-	reason = board_row(tree, manifest, ERX_VC_MAILBOX_COMPATIBLE,
+	reason = board_row(tree, manifest, ERX_VC_MBOX_COMPATIBLE,
 	    "the firmware mailbox's record: its device-tree path is not a node path", &row, found);
 	if (*found == ERX_FIASCO_FOUND_READY && !erx_fiasco_vc_mbox_open(row.window))
 		*found = ERX_FIASCO_FOUND_UNCONFIRMED;
@@ -421,7 +421,7 @@ board_pins(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fiasco
 
 	*found = ERX_FIASCO_BOARD_PINS_NONE;
 	*taken = 0;
-	reason = board_row(tree, manifest, ERX_BCM2711_PINS_COMPATIBLE,
+	reason = board_row(tree, manifest, ERX_BCM2711_GPIO_COMPATIBLE,
 	    "the pin controller's record: its device-tree path is not a node path", &row, &controller);
 	if (controller == ERX_FIASCO_FOUND_ABSENT)
 		return (reason);

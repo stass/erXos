@@ -268,6 +268,16 @@ spec_of(const char *name, uint64_t base)
 	return (spec);
 }
 
+/* A PCIe function's spec, as decode_spec makes one from a record's `windows`: its window is a BAR. */
+static erx_device_spec_t
+bar_spec_of(const char *name, uint64_t base)
+{
+	erx_device_spec_t spec = spec_of(name, base);
+
+	spec.windows_are_bars = true;
+	return (spec);
+}
+
 /* The pages a window's mapping covers: from its first page through its last, nothing past them. */
 static void
 check_window_pages(void)
@@ -553,7 +563,7 @@ check_open(const char *name, uint64_t block_bytes)
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 	spec = spec_of(name, 0x9000000);
 	/* A PCIe function's BAR shorter than the block (a tree's range is check_reach's). */
-	spec.function = true;
+	spec.windows_are_bars = true;
 	spec.windows[0].size = block_bytes - 1;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 	spec = spec_of(name, 0x9000000);
@@ -561,7 +571,7 @@ check_open(const char *name, uint64_t block_bytes)
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 
 	/* A peripheral whose clusters sit at a record's regions opens no spec, given or stand-in, until the open binds regions. */
-	spec = spec_of("virtio_pci_blk", 0x9000000);
+	spec = bar_spec_of("virtio_pci_blk", 0x9000000);
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
 	spec.form = ERX_DEVICE_FORM_STAND_IN;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
@@ -1188,8 +1198,8 @@ check_xhci_refusals(const erx_device_peripheral_t *xhci)
 static void
 check_xhci_record(const erx_device_peripheral_t *xhci)
 {
-	const erx_device_spec_t spec = spec_of("xhci", 0x9000000);
-	erx_device_spec_t bare = spec_of("xhci", 0x9001000), far = spec_of("xhci", 0x9002000);
+	const erx_device_spec_t spec = bar_spec_of("xhci", 0x9000000);
+	erx_device_spec_t bare = bar_spec_of("xhci", 0x9001000), far = bar_spec_of("xhci", 0x9002000);
 	const erx_device_register_t *const usbcmd = register_of(xhci, "usbcmd"), *const iman = register_of(xhci, "iman");
 	const erx_device_register_t *const portsc = register_of(xhci, "portsc"), *const revision = register_of(xhci, "revision");
 	const erx_device_register_t *const bios = register_of(xhci, "bios_owned"), *const os = register_of(xhci, "os_owned");
@@ -1251,7 +1261,7 @@ check_xhci_record(const erx_device_peripheral_t *xhci)
 static void
 check_xhci_open_failures(void)
 {
-	erx_device_spec_t spec = spec_of("xhci", 0x9008000), short_spec = spec_of("xhci", 0x9009000);
+	erx_device_spec_t spec = bar_spec_of("xhci", 0x9008000), short_spec = bar_spec_of("xhci", 0x9009000);
 	erx_device_open_failure_t failure;
 	uint32_t device;
 
@@ -1266,7 +1276,6 @@ check_xhci_open_failures(void)
 	    failure.layout.refusal.rule == ERX_DEVICE_REFUSAL_PAST_WINDOW && failure.layout.refusal.offset == XHCI_BYTES &&
 	    failure.layout.sources == 5 && failure.layout.entries == 4);
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, NULL) == ERX_EINVAL);
-	short_spec.function = true;
 	short_spec.windows[0].size = 0x10;
 	short_spec.lines[0] = 37;
 	CHECK(erx_device_open(&short_spec, NULL, NULL, &device, &failure) == ERX_EINVAL &&
@@ -1321,7 +1330,7 @@ check_reach_open(void)
 	past.lines[0] = 34;
 	CHECK(erx_device_open(&past, NULL, NULL, &again, &failure) == ERX_EINVAL && failure.step == ERX_DEVICE_OPEN_SPEC);
 	/* A PCIe function's BAR shorter than the block, though the block would lie in its page. */
-	bar.function = true;
+	bar.windows_are_bars = true;
 	bar.windows[0].size = PL011_BLOCK_BYTES / 2;
 	bar.lines[0] = 35;
 	CHECK(erx_device_open(&bar, NULL, NULL, &again, &failure) == ERX_EINVAL && failure.step == ERX_DEVICE_OPEN_SPEC);

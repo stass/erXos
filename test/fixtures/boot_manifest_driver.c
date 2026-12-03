@@ -276,7 +276,7 @@ main(int argc, char **argv)
 		 * The device the root writes itself once at boot, the pin controller (On-board pins),
 		 * and how many of the pins rows the root takes (erx_boot_pin_rows).
 		 */
-		if (erx_manifest_open(bytes, length, &view, &error) && erx_boot_held_row(&view, ERX_BCM2711_PINS_COMPATIBLE, &row)) {
+		if (erx_manifest_open(bytes, length, &view, &error) && erx_boot_held_row(&view, ERX_BCM2711_GPIO_COMPATIBLE, &row)) {
 			erx_mf_pin_t pins[ERX_BCM2711_PINS_ROWS_MAX];
 			size_t taken;
 
