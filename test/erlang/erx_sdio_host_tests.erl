@@ -72,6 +72,15 @@ attach_brings_the_card_up_test() ->
     ?assert(lists:member({write_field, control0, bus_4bit, 1}, Log)),
     stop(Host).
 
+%% A controller whose card-detect input shows no card clears bus power unless the
+%% card-detect test bits already select an inserted card (SD Host Controller 4.20, 2.2.12,
+%% p.63): the attach sets them before bus power, so it reaches the card either way.
+attach_without_the_card_detect_input_test() ->
+    Record = card(#{detect => false}),
+    Host = host(Record),
+    ?assertMatch({ok, #{ref := _, functions := 1}}, ?H:attach(Host, self(), ?CALL_MS)),
+    stop(Host).
+
 regs(Record) ->
     %% The card's registers follow from the CMD52 writes the host made.
     maps:from_list([{{Fn, Addr}, Byte}

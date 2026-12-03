@@ -26,7 +26,13 @@ start_reaches_the_first_command_test() ->
     ?assertMatch([_ | _], [Word || {command, Word} <- Calls]),
     %% The interrupt enables come before the first command.
     {Before, _} = lists:splitwith(fun(Op) -> element(1, Op) =/= command end, Calls),
-    ?assert(lists:any(fun(Op) -> Op =:= {write, irpt_en, erx_blk_sd_host:enable_mask()} end, Before)).
+    ?assert(lists:any(fun(Op) -> Op =:= {write, irpt_en, erx_blk_sd_host:enable_mask()} end, Before)),
+    %% The card-detect test level, then its selection, then bus power, which a controller
+    %% that sees no card clears (Host Controller 2.2.12, p.63).
+    ?assertMatch([{write_field, control0, card_det, 1}, {write_field, control0, force_card, 1},
+                  {write_field, control0, power_on, 1}],
+                 [Op || {write_field, control0, Field, 1} = Op <- Calls,
+                        lists:member(Field, [card_det, force_card, power_on])]).
 
 %% The start's clock change writes the data timeout counter derived from the capabilities
 %% word (erx_blk_sd_host:timeout_counter/1), never 0xE by default: the model's word names

@@ -206,22 +206,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Medium] Storage and WiFi, the controller's power step before its card-detect test bits
-  (`erx_blk_sdhci:power/1`; [design-storage.md](design-storage.md), "The SD host controller",
-  step 3): bus power is written and required to read back on before `card_det` and
-  `force_card` are set, but a controller that sees no card clears bus power (SD Host
-  Controller 4.20, 2.2.12, "SD Bus Power for VDD1"), so the driver depends on the
-  card-detect input the design says it does not depend on. On the Pi 4, EMMC2's bus power
-  reads back on with the boot card in. Whether the legacy controller's card-detect input
-  shows the soldered-on WiFi chip is recorded nowhere: it is not among design-wifi.md's
-  open facts F1 to F4. If it does not, the WiFi domain's attach answers
-  `{device, {status, {power, off}}}` rather than `no_card`, and the operator never sees the
-  open facts that `no_card`'s line names. On QEMU's raspi4b model, which has no card on
-  either controller, both bring-ups stop at `{power, off}`. Fix: set the card-detect test
-  bits before bus power, in the design's step order and in `power/1`, with a host test
-  whose stand-in clears bus power while its card-detect is not forced, and a board boot
-  from EMMC2 after the reorder. The model is then expected, not known, to reach CMD5 and
-  answer `no_card`, whose record then replaces `Raspi4bShell::WIFI_LINE`.
+* [Medium] Storage, a Pi 4 boot from EMMC2 with the card-detect test bits set before bus
+  power (`erx_blk_sdhci:power/1`; [design-storage.md](design-storage.md), "The SD host
+  controller", step 3): the host stand-in, whose controller clears bus power when it sees no
+  card (SD Host Controller 4.20, 2.2.12, p.63), and QEMU's raspi4b model run this order,
+  but no board has booted from its SD card with it. Boot the Pi 4 from EMMC2 and confirm
+  the root file system mounts. The model clears bus power with no card behind a controller
+  whatever the test bits select (`Raspi4bShell::WIFI_LINE`), so only the board shows
+  whether the WiFi domain's attach then reaches CMD5.
 
 * [High] Storage, a first boot's format against the boot timeout (`erx_storage_data` mount step,
   `erx_domain_srv` `{boot_timeout, Id}`): the storage domain mounts and formats `/data` in its

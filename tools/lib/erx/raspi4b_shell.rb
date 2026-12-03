@@ -187,7 +187,11 @@ module Erx
     # up to its pid.
     BT_HCI_END = 'error: label: {gen_server,terminate}, name: erx_bt_hci, process: <'
     # The record the WiFi domain's chip process (erx_bwfm) leaves on the model when the SDIO
-    # host's attach fails because the legacy controller cleared its bus power.
+    # host's attach fails because the legacy controller cleared its bus power. The model
+    # clears it with no card behind the controller even though the card-detect test bits,
+    # set before bus power, select a card as inserted, and SD Host Controller 4.20 clears bus
+    # power only in the No Card state (2.2.11, p.60; 2.2.12, p.63); the host stand-in
+    # (test/erlang/erx_sdio_standin.erl) follows the specification.
     WIFI_LINE = 'erx_bwfm: attach refused: {device,{status,{power,off}}}'
     # The least share of the screen the background shows under the splash: erx_splash's mark
     # and dots fit in 384 by 189 pixels, under a quarter of FB's 640 by 480, so a screen

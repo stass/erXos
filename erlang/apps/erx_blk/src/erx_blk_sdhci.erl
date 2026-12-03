@@ -69,20 +69,24 @@ reset(Regs, Field) ->
     end.
 
 -doc """
-Power cleared, 3.3 V, bus power on and read back, 1 ms; then the card-detect
-test bits, so the controller takes the card as inserted (the bus stays 1 bit
-wide from the reset).
+`control0` cleared; the card-detect test bits, the level before the selection so
+that no write selects a level of no card, so the controller takes the card as
+inserted whatever its card-detect input shows; then 3.3 V, bus power on and read
+back, 1 ms (the bus stays 1 bit wide from the reset). The test bits come first
+because a controller that sees no card clears bus power (Host Controller 2.2.12,
+p.63).
 """.
 -spec power(erx_blk_sd_regs:regs()) -> {ok, erx_blk_sd_regs:regs()} | {error, {power, off}}.
 power(Regs) ->
     Cleared = erx_blk_sd_regs:write(Regs, control0, 0),
-    Voltage = erx_blk_sd_regs:write_field(Cleared, control0, voltage, ?ERX_HW_SDHCI_CONTROL0_VOLTAGE_V330),
+    Level = erx_blk_sd_regs:write_field(Cleared, control0, card_det, 1),
+    Inserted = erx_blk_sd_regs:write_field(Level, control0, force_card, 1),
+    Voltage = erx_blk_sd_regs:write_field(Inserted, control0, voltage, ?ERX_HW_SDHCI_CONTROL0_VOLTAGE_V330),
     On = erx_blk_sd_regs:write_field(Voltage, control0, power_on, 1),
     case erx_device:read_field(erx_blk_sd_regs:device(Regs), control0, power_on) of
         1 ->
             ok = timer:sleep(?POWER_WAIT_MS),
-            Detect = erx_blk_sd_regs:write_field(On, control0, card_det, 1),
-            {ok, erx_blk_sd_regs:write_field(Detect, control0, force_card, 1)};
+            {ok, On};
         _ ->
             {error, {power, off}}
     end.

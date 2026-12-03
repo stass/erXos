@@ -1125,8 +1125,8 @@ items.
   (`SDHCI_CTRL_CARD_DET`, `SDHCI_CTRL_FORCE_CARD`, `sdhci.h:172-173`) so
   the controller treats the card as inserted whatever its detect input
   says. Whether that input tracks the card on the Pi 4 is *to be settled
-  by the board probe*; with the bits set, the driver does not depend on
-  it.
+  by the board probe*; with the bits set before bus power (step 3 of the
+  start), the driver does not depend on it.
 
 **Registers.** `hw/svd/sdhci/sdhci.svd` describes the controller in
 32-bit words, each named for the 8- and 16-bit registers it holds
@@ -1259,11 +1259,16 @@ configuration carries no quirk (`bcm2835_sdhci.c:129-135`).
    "Reset"). The reset also turns the controller's bus power and card
    clock off (the same section). A version below 3.00 in `slotisr_ver` is
    refused, and the base clock is read from `capabilities` (below).
-3. Power: power control cleared, 3.3 V selected (`SDHCI_POWER_330`,
-   `sdhci.h:179`), then written again with bus power on, which must read
-   back as on, then a wait of 1 ms (facts record, "Power and signalling
-   voltage"; FreeBSD's waits, `mmc.c:659-684`). A 1-bit bus at normal
-   speed and the card-detect test bits in `control0`; the card clock at
+3. Power: `control0` cleared (host control, power, block gap and wakeup
+   control); the card-detect test bits set in it, the test level before
+   the selection so that no write selects a level of no card, so the
+   controller takes the card as inserted before bus power is asked for,
+   since a controller that sees no card clears bus power (Host Controller
+   2.2.12, p.63; the test bits, 2.2.11, p.60); 3.3 V selected
+   (`SDHCI_POWER_330`, `sdhci.h:179`), then written again with bus power
+   on, which must read back as on, then a wait of 1 ms (facts record,
+   "Power and signalling voltage"; FreeBSD's waits, `mmc.c:659-684`). A
+   1-bit bus at normal speed in `control0`; the card clock at
    400 kHz, never below the SoC's 200 kHz floor (facts record, "Quirks of
    the BCM2711 integration"), set as the controller's clock below
    describes, then a wait of 2 ms before the first command; the data

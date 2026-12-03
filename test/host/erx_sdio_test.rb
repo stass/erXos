@@ -36,6 +36,15 @@ class ErxSdioTest < Minitest::Test
     def initialize(ends: :failed, **fields) = super
   end
   ENDS = { failed: /Failed: [1-9]/, cancelled: /tests were cancelled/ }.freeze
+  # erx_blk_sdhci:power/1's writes, and the same writes with bus power first.
+  POWER_STEPS = "    Level = erx_blk_sd_regs:write_field(Cleared, control0, card_det, 1),\n" \
+                "    Inserted = erx_blk_sd_regs:write_field(Level, control0, force_card, 1),\n" \
+                "    Voltage = erx_blk_sd_regs:write_field(Inserted, control0, voltage, ?ERX_HW_SDHCI_CONTROL0_VOLTAGE_V330),\n" \
+                "    On = erx_blk_sd_regs:write_field(Voltage, control0, power_on, 1),\n"
+  POWER_BEFORE_DETECT = "    Voltage = erx_blk_sd_regs:write_field(Cleared, control0, voltage, ?ERX_HW_SDHCI_CONTROL0_VOLTAGE_V330),\n" \
+                        "    Powered = erx_blk_sd_regs:write_field(Voltage, control0, power_on, 1),\n" \
+                        "    Level = erx_blk_sd_regs:write_field(Powered, control0, card_det, 1),\n" \
+                        "    On = erx_blk_sd_regs:write_field(Level, control0, force_card, 1),\n"
   FAULTS = [
     # CMD5 polled without a bound: a card that never reports ready would hold the host forever.
     Fault.new(name: 'CMD5 polled without a bound', source: CARD,
@@ -105,6 +114,11 @@ class ErxSdioTest < Minitest::Test
     Fault.new(name: 'read block without its partial word', source: SDHCI,
               from: '(Size + 3) div 4', to: 'Size div 4',
               cases: 'erx_blk_write_sdio_tests'),
+    # Bus power before the card-detect test bits: a controller whose card-detect input
+    # shows no card clears bus power, and the attach stops at {power, off}.
+    Fault.new(name: 'bus power before the card-detect test bits', source: SDHCI,
+              from: POWER_STEPS, to: POWER_BEFORE_DETECT,
+              cases: 'attach_without_the_card_detect_input_test'),
     Fault.new(name: 'signal enable written', source: SDHCI,
               from: 'mask(erx_blk_sd_regs:write(Regs, irpt_en, 0), false).',
               to: 'mask(erx_blk_sd_regs:write(Regs, irpt_en, erx_blk_sd_host:enable_mask()), false).',

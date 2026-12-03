@@ -35,12 +35,17 @@
 %% how many are left, the card interrupt's level, a transfer's remaining blocks and every call
 %% the host made; and as a CYW43455: its function count, the reads of 03h after which it
 %% shows I/O Ready (`never` for a function that never comes up; absent, 03h is a plain
-%% register), and its backplane's words by address.
+%% register), and its backplane's words by address. The controller keeps bus power only
+%% while it takes a card as inserted (SD Host Controller 4.20, 2.2.12, p.63). While the
+%% card-detect test bits select it, the test level says whether a card is in (2.2.11,
+%% p.60); otherwise the card-detect input does, which shows a card unless `detect` is
+%% false. The reset for all clears the test bits and bus power.
 card(Options) ->
     Player = spawn_link(fun() -> play(maps:merge(#{regs => #{}, mode => normal, flags => #{}, pending => 0,
                                                    delay => 0, hidden => 0, functions => 1, backplane => #{},
                                                    level => false, resp => 0, arg => 0, blk => 0,
-                                                   blocks => [], written => <<>>, log => []},
+                                                   blocks => [], written => <<>>, log => [],
+                                                   detect => true, card_det => 0, force_card => 0, power_on => 0},
                                                  Options)) end),
     #{stand_in => Player, role => sdio, peripheral => sdhci, clock => ?BASE_HZ}.
 
@@ -66,7 +71,13 @@ play(C) ->
 
 device({read_field, control1, clock_int_stable}, C) -> {1, C};
 device({read_field, control1, _Reset}, C) -> {0, C};
-device({read_field, control0, power_on}, C) -> {1, C};
+device({read_field, control0, power_on}, #{power_on := On} = C) -> {On band inserted(C), C};
+device({write_field, control1, reset_all, 1}, C) -> {ok, C#{card_det := 0, force_card := 0, power_on := 0}};
+device({write, control0, V}, C) ->
+    Detect = C#{card_det := ?ERX_HW_SDHCI_CONTROL0_CARD_DET_GET(V), force_card := ?ERX_HW_SDHCI_CONTROL0_FORCE_CARD_GET(V)},
+    {ok, Detect#{power_on := ?ERX_HW_SDHCI_CONTROL0_POWER_ON_GET(V) band inserted(Detect)}};
+device({write_field, control0, power_on, V}, C) -> {ok, C#{power_on := V band inserted(C)}};
+device({write_field, control0, Field, V}, C) when Field =:= card_det; Field =:= force_card -> {ok, C#{Field := V}};
 device({read, present}, C) -> {0, C};
 device({read, interrupt}, #{hidden := Hidden, level := Level} = C) when Hidden > 0 ->
     {card_bit(Level, C), C#{hidden := Hidden - 1}};
@@ -84,6 +95,11 @@ device({write_fifo, data, Bytes}, #{blocks := [_ | Rest], pending := P, written 
     {ok, C#{blocks := Rest, written := <<W/binary, Bytes/binary>>, pending := P bor next_write(Rest)}};
 device({write, _Register, _Value}, C) -> {ok, C};
 device({write_field, _Register, _Field, _Value}, C) -> {ok, C}.
+
+%% 1 while the controller takes a card as inserted, else 0.
+inserted(#{force_card := 1, card_det := Level}) -> Level;
+inserted(#{detect := true}) -> 1;
+inserted(#{detect := false}) -> 0.
 
 %% The card interrupt shows in `interrupt` only while the status enable admits it.
 card_bit(true, #{log := Log}) ->
