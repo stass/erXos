@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
+require 'tmpdir'
 require_relative '../../tools/lib/erx/native_syscall_fuzz'
 
 # The campaign runner's reader of the stand-in root's lines (tools/lib/erx/native_syscall_fuzz.rb)
@@ -10,7 +11,7 @@ require_relative '../../tools/lib/erx/native_syscall_fuzz'
 # answering, memory outside the domain that changed in a round or, in the root's service
 # thread's UTCB, in a task, a thread that made no call, an
 # operation no input reached, and lines out of the guest's grammar or order, each refused
-# or judged by name.
+# or judged by name; and the corpus of findings every run replays first, none skipped.
 class NativeSyscallFuzzTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   SEED = 0x5eed
@@ -250,5 +251,67 @@ class NativeSyscallFuzzTest < Minitest::Test
     assert_equal [[[3, 1]], [[57, 1]]], minimal.calls
     assert_equal 2, minimal.threads
     assert_operator steps, :<, 80
+  end
+
+  CORPUS_RECORD = "sysfuzz finding\nseed 0000000000005eed\nfound round 2: the neighbour 12; tasks 3 to 4\nthread 0 0+100,103+5\nthread 1 0+0\n"
+
+  # A tree whose corpus holds files, each name mapped to its text, beside the guest's share.h.
+  def with_corpus(files)
+    Dir.mktmpdir do |root|
+      directory = File.join(root, Fuzz::CORPUS)
+      FileUtils.mkdir_p(directory)
+      FileUtils.cp(File.join(ROOT, Fuzz::GUEST, 'share.h'), File.join(root, Fuzz::GUEST))
+      files.each { |name, text| File.write(File.join(directory, name), text) }
+      yield root
+    end
+  end
+
+  def outcome_of(findings: [], failures: [])
+    Fuzz::Outcome.new(seed: SEED, cell: 'hvf-1cpu', serial: 'serial.log', findings: findings, failures: failures, report: nil, records: [])
+  end
+
+  # Every record replays, in name order, before the fuzzing; a replay's finding and failure
+  # are the run's, named by the record's file. Seeded fault: a campaign that skips an entry.
+  def test_every_corpus_record_replays_before_the_fuzzing
+    files = %w[b-two.txt a-one.txt c-three.txt].to_h { |name| [name, CORPUS_RECORD.sub('seed 0000000000005eed', "seed #{format('%016x', name.size)}")] }
+    with_corpus(files) do |root|
+      order = []
+      replay = lambda do |name, record|
+        order << [name, record.seed]
+        name == 'b-two.txt' ? outcome_of(findings: ['round 1: the neighbour 12; tasks 1 to 1'], failures: ['no done line']) : outcome_of
+      end
+      outcome = Fuzz.campaign(root, replay: replay, fuzz: -> { order << :fuzz; outcome_of(findings: ['round 3: the neighbour 11; tasks 5 to 6']) })
+
+      assert_equal [['a-one.txt', 9], ['b-two.txt', 9], ['c-three.txt', 11], :fuzz], order
+      assert_equal ['corpus b-two.txt seed 0000000000005eed: round 1: the neighbour 12; tasks 1 to 1', 'round 3: the neighbour 11; tasks 5 to 6'],
+                   outcome.findings
+      assert_equal ['corpus b-two.txt seed 0000000000005eed: no done line'], outcome.failures
+    end
+  end
+
+  # A file the corpus does not name as a record, or a record out of its grammar, stops the
+  # run: skipping it would leave a finding unreplayed with the run reported clean.
+  def test_a_corpus_entry_of_another_name_or_out_of_grammar_is_refused
+    nine = CORPUS_RECORD + (2..8).map { |thread| "thread #{thread} 0+0\n" }.join
+    { 'finding.rec' => CORPUS_RECORD, 'Upper.txt' => CORPUS_RECORD, 'bad.txt' => CORPUS_RECORD.sub('thread 1 ', 'thread 2 '),
+      'nine.txt' => nine }.each do |name, text|
+      with_corpus('a.txt' => CORPUS_RECORD, name => text) do |root|
+        error = assert_raises(Erx::Error) { Fuzz.campaign(root, replay: ->(*) { flunk 'replayed' }, fuzz: -> { flunk 'fuzzed' }) }
+        assert_includes error.message, name
+      end
+    end
+    Dir.mktmpdir { |root| assert_raises(Erx::Error) { Fuzz.corpus(root) } }
+    with_corpus({}) do |root|
+      Dir.mkdir(File.join(root, Fuzz::CORPUS, 'dir.txt'))
+      assert_includes assert_raises(Erx::Error) { Fuzz.corpus(root) }.message, 'dir.txt'
+    end
+  end
+
+  # The committed corpus reads whole, and each record names threads the guest can run.
+  def test_the_committed_corpus_reads
+    corpus = Fuzz.corpus(ROOT)
+
+    refute_empty corpus
+    corpus.each { |name, record| assert_includes 1..Fuzz.threads_max(ROOT), record.threads, name }
   end
 end

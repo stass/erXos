@@ -46,6 +46,12 @@ module Erx
     # KERNEL_SEED_PASSED (Thread::transfer_msg_items, thread-ipc.cpp).
     KERNEL_SEED = 'ERX_TEST_SND_ITEM_BOUND'
     KERNEL_SEED_PASSED = 'erx: test seed: the send item bound passed'
+    # The committed corpus of findings (docs/design-fiasco.md, "The system-call fuzz
+    # campaign"): one Record a file, NAME.txt, which every run replays before it fuzzes.
+    CORPUS = "#{GUEST}/corpus"
+    CORPUS_NAME = /\A[a-z0-9][a-z0-9-]{0,62}\.txt\z/
+    # A corpus record's replay makes its calls again in each of this many rounds.
+    CORPUS_ROUNDS = 2
 
     # One fuzz task: its number from 1 through the run, how it ended (:fault, :exit, :stop
     # or :refused, when it never started, or :running, when no line says it ended), and
@@ -76,8 +82,26 @@ module Erx
       # The reach table, per operation of each surface, then each finding and failure with the seed.
       def lines
         table = report ? report.reach.map { |(surface, op), count| format('reach %-9s %2d %d', surface, op, count) } : []
-        [*table, *findings.map { |text| "FINDING #{cell} seed #{format('%016x', seed)}: #{text}" },
+        [*table, *verdicts]
+      end
+
+      # Each finding and failure with the cell and the seed, without the reach table.
+      def verdicts
+        [*findings.map { |text| "FINDING #{cell} seed #{format('%016x', seed)}: #{text}" },
          *failures.map { |text| "FAILED #{cell} seed #{format('%016x', seed)}: #{text}" }]
+      end
+
+      # This run's outcome after the corpus's replays, each [name, Outcome]: their findings,
+      # failures and records come first, each finding and failure named by its record's file
+      # and seed.
+      def after_corpus(replays)
+        named = lambda do |list|
+          replays.flat_map do |name, outcome|
+            outcome.public_send(list).map { |text| "corpus #{name} seed #{format('%016x', outcome.seed)}: #{text}" }
+          end
+        end
+        with(findings: [*named.call(:findings), *findings].freeze, failures: [*named.call(:failures), *failures].freeze,
+             records: [*replays.flat_map { |_name, outcome| outcome.records }, *records].freeze)
       end
     end
 
@@ -104,6 +128,41 @@ module Erx
       raise Error, "#{GUEST}/gen.h names no surfaces" if names.empty?
 
       names.freeze
+    end
+
+    # Every record of the corpus in the tree root, in name order, each as [name, Record]. A
+    # file of another name, or a record out of its grammar, is refused, never skipped, so no
+    # entry of the corpus goes unreplayed; so is a tree without the corpus directory, an
+    # entry that is not a file, and a record of more threads than the guest runs, before
+    # any record boots.
+    def corpus(root)
+      directory = File.join(root, CORPUS)
+      raise Error, "#{CORPUS} is not a directory" unless File.directory?(directory)
+
+      Dir.children(directory).sort.map do |name|
+        raise Error, "#{CORPUS}/#{name} is not named as a record (NAME.txt: lower case, digits, dashes)" unless CORPUS_NAME.match?(name)
+
+        path = File.join(directory, name)
+        raise Error, "#{CORPUS}/#{name} is not a file" unless File.file?(path)
+
+        record = begin
+          Record.parse(File.binread(path))
+        rescue ReportError => error
+          raise Error, "#{CORPUS}/#{name}: #{error.message}"
+        end
+        raise Error, "#{CORPUS}/#{name} names #{record.threads} threads, past #{threads_max(root)}" if record.threads > threads_max(root)
+
+        [name, record]
+      end
+    end
+
+    # A campaign run: every corpus record of the tree root replayed, in name order, through
+    # replay, a callable from the record's file name and the Record to its Outcome, then the
+    # fuzzing, through fuzz, a callable to its Outcome, which it returns with the replays'
+    # findings, failures and records before its own.
+    def campaign(root, replay:, fuzz:)
+      replays = corpus(root).map { |name, record| [name, replay.call(name, record)] }
+      fuzz.call.after_corpus(replays)
     end
 
     # The guest's round length, from share.h, and the rounds a budget of seconds buys.
@@ -498,14 +557,21 @@ module Erx
         @build = File.join(@root, 'build/native-syscall-fuzz')
       end
 
-      # Runs the campaign for a budget of seconds under accel on cpus CPUs, with threads
-      # fuzz threads in each task, from seed or a random one, on the release test kernel
-      # built from the tree (seeded when asked), and returns its Outcome. Each finding's
-      # record is written into the directory findings, if given.
+      # Runs the campaign under accel on cpus CPUs on the release test kernel built from
+      # the tree (seeded when asked): first each record of the tree's corpus, replayed
+      # for CORPUS_ROUNDS rounds, then fuzzing for a budget of seconds with threads fuzz
+      # threads in each task, from seed or a random one. Returns the fuzzing's Outcome
+      # with the replays' findings and failures before its own. Each finding's record is
+      # written into the directory findings, if given.
       def call(accel:, seconds:, cpus: 1, threads: 4, seed: Random.new_seed & NativeSyscallFuzz::COUNT_MAX, jobs: 4, build: true,
                findings: nil)
         rounds = NativeSyscallFuzz.rounds_for(@source, seconds: seconds)
-        run(accel: accel, cpus: cpus, seed: seed, rounds: rounds, threads: threads, record: nil, jobs: jobs, build: build, findings: findings)
+        replay = lambda do |name, record|
+          run(accel: accel, cpus: cpus, seed: record.seed, rounds: CORPUS_ROUNDS, threads: record.threads, record: record, jobs: jobs,
+              build: build, findings: findings, place: "-corpus-#{File.basename(name, '.txt')}")
+        end
+        fuzz = -> { run(accel: accel, cpus: cpus, seed: seed, rounds: rounds, threads: threads, record: nil, jobs: jobs, build: build, findings: findings) }
+        NativeSyscallFuzz.campaign(@source, replay: replay, fuzz: fuzz)
       end
 
       # Replays a finding's record for rounds rounds, each making every thread's list
@@ -521,7 +587,8 @@ module Erx
 
       private
 
-      def run(accel:, cpus:, seed:, rounds:, threads:, record:, jobs:, build:, findings:)
+      # place names the boot's directory beside its cell's, so no boot's serial log overwrites another's.
+      def run(accel:, cpus:, seed:, rounds:, threads:, record:, jobs:, build:, findings:, place: '')
         unless threads.is_a?(Integer) && threads.between?(1, NativeSyscallFuzz.threads_max(@source))
           raise Error, "a task runs 1 to #{NativeSyscallFuzz.threads_max(@source)} threads, not #{threads.inspect}"
         end
@@ -536,7 +603,7 @@ module Erx
           image(fiasco, kernel(fiasco, jobs))
         end
         cell = "#{accel}-#{cpus}cpu"
-        directory = File.join(@build, "qemu-#{cell}#{suffix}")
+        directory = File.join(@build, "qemu-#{cell}#{suffix}#{place}")
         ended = boot(image: image, accel: accel, cpus: cpus, command_line: command_line, rounds: rounds, directory: directory)
         serial = Qemu.serial_log(directory)
         outcome = NativeSyscallFuzz.judge(File.binread(serial), rounds: rounds, threads: threads, names: NativeSyscallFuzz.surfaces(@source),

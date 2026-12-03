@@ -168,19 +168,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   consumer off), and its check, which fails an option off the list and a release build with the hold on;
   the landing gate boots the release configuration once, a smoke test, and the milestone gate runs the QEMU
   suites on it ([design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)).
-* [High] 0.2 on Fiasco, `test/guest`: the system-call fuzz campaign, a test domain invoking every slot of its
-  object space with random operations, words and typed items from many threads, checking that the root and a
-  neighbour still answer and no outside memory changed; its seeded failure is the bound removed from
-  `L4_snd_item_iter::next` ([design-fiasco.md](design-fiasco.md#verification)). Its generator,
-  `test/guest/syscall_fuzz/gen.c`, its guest on the release kernel with many threads, its outside-memory
-  checks (canary pages in the root and the neighbour, and the root's service thread's UTCB past its message
-  registers, which every fuzz task's gate reaches), finding records with their replay and minimizer
-  (`tools/lib/erx/native_syscall_fuzz.rb`), and the seeded kernel (`ERX_TEST_SND_ITEM_BOUND`) with its
-  case in `native_seeds_test.rb`, which the campaign finds as the UTCB check of the task whose void items
-  ran past the bound, are built. The UTCB check leaves the buffer descriptor, the first two buffer
-  registers and the thread control registers unwatched, since the kernel's own IPC or the thread's
-  libraries write them. A committed corpus of findings that every run replays first, and the gate wiring,
-  are not built.
+* [Medium] 0.2 on Fiasco, `tools/lib/erx/native_syscall_fuzz.rb`: the fuzz campaign's minimizer has no entry point. No
+  code but its tests wires `Minimizer` to `Run#replay` and `finding_kind`, so a record the `syscall_fuzz_full`
+  suite writes reaches the corpus unshrunk, against the design's "minimized before it is committed"
+  ([design-fiasco.md](design-fiasco.md#verification)). Give it one named entry, placed under CLAUDE.md's
+  "One tool, one job", with a `reproduces(record, outcome)` beside `Run#replay`.
 * [Medium] 0.2 on Fiasco, the system-call fuzz campaign and the assembler: the campaign's baselines, coverage
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for

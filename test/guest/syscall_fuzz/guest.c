@@ -623,7 +623,8 @@ erx_fiasco_root_main(void)
 	uint64_t gate, next[SYSFUZZ_THREADS_MAX] = { 0 }, label = 0;
 
 	if (reason == NULL)
-		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0, NULL, NULL);
+		reason = erx_fiasco_root_up((const void *)(uintptr_t)handoff.image.start, (size_t)handoff.image.size, 0, NULL,
+		    erx_entropy_rule(&handoff), NULL);
 	if (reason != NULL)
 		stop_run(reason);
 	if (!read_arguments(&handoff))

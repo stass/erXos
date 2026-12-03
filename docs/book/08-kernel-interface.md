@@ -12,9 +12,9 @@
 > the root places at each handle's slot; thread creation, umtx waits and parking; fault gates and exit
 > records; the machine's end on a fault of the root task; budgets as
 > records that end what is charged to them; each task's threads at
-> its band's priority. **Designed:** priority bands as a base and a
+> its band's priority; the system-call fuzz campaign. **Designed:** priority bands as a base and a
 > ceiling, and per-domain CPU sets; signals through vCPU upcalls; DMA
-> spaces behind an IOMMU; and the system-call fuzz campaign.
+> spaces behind an IOMMU.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for system
 calls, address spaces and page tables; [chapter 2](02-microkernels.md)
@@ -1060,8 +1060,12 @@ root beside a neighbour task that must keep its answers, and checks
 that pages of the root's and the neighbour's own were left unchanged, and so were the
 words past the message registers of the root thread that every fuzz
 message reaches. On 0.2 it runs for half an hour in each of
-three QEMU cells at the milestone gate; the first release build runs
-it for a day under HVF and four hours under TCG. The campaign is designed and not built.
+three QEMU cells at the milestone gate, and for a minute from a fixed
+seed at the landing gate when its guest or the kernel's item transfer
+changes; the first release build runs it for a day under HVF and four
+hours under TCG. Each finding is recorded as each thread's calls,
+shrunk by dropping calls, and committed to a corpus that every run
+replays before it fuzzes.
 
 ### 8.8.2 What a hostile domain could do, and what fails
 

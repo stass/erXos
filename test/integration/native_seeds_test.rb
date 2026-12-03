@@ -156,13 +156,16 @@ class NativeSeedsTest < Minitest::Test
   # receiver's message registers shows, so the case cannot pass without it, and must then
   # name a task whose void items the kernel wrote, as zeros, past the root's service
   # thread's message registers, which only the root's UTCB canary sees, and report no
-  # failure of its own.
+  # failure of its own. The corpus's record of this seed, which every run replays first,
+  # must find it again too.
   def test_the_fuzz_campaign_finds_the_send_item_bound_removed
     outcome = Erx::NativeSyscallFuzz::Run.new(root: ROOT, seeded: true).call(accel: 'hvf', seconds: FUZZ_SECONDS, build: true)
     assert_includes File.binread(outcome.serial), Erx::NativeSyscallFuzz::KERNEL_SEED_PASSED, 'no send passed the removed bound'
     assert_empty outcome.failures, 'the campaign failed on its own'
     changed = outcome.findings.grep(/\Around \d+: memory outside the domain changed in the root's service thread's UTCB; tasks /)
     refute_empty changed, "the campaign named no task that changed the root's UTCB: #{outcome.lines.join('; ')}"
+    again = outcome.findings.grep(/\Acorpus send-items-past-the-bound\.txt seed \h{16}: round \d+: memory outside the domain changed in the root's service thread's UTCB; /)
+    refute_empty again, "the corpus's record of the seed did not find it again: #{outcome.lines.join('; ')}"
   end
 
   # Each native bench guest's seeded build (Erx::NativeBench::GUESTS), booted as the

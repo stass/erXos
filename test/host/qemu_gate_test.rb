@@ -66,15 +66,18 @@ class QemuGateTest < Minitest::Test
   # Every suite runs under HVF, but one: QEMU's raspi4b model, whose CPUs start in EL3 where
   # BL31 runs, which HVF refuses (QEMU 11.1.3: "Cannot enable HVF when guest CPU has EL3
   # enabled"), so its suite runs under TCG alone (docs/design-platforms.md, "Bring-up under
-  # QEMU"). Only the production image and that board model name TCG.
+  # QEMU"). Only the production image, that board model and the fuzz campaign at the
+  # milestone gate, whose third cell is TCG on one CPU (docs/design-fiasco.md, "The
+  # system-call fuzz campaign"), name TCG.
   TCG_ONLY_SUITES = %w[raspi4b].freeze
 
-  def test_every_suite_but_raspi4b_runs_under_hvf_and_only_it_and_the_production_image_name_tcg
+  def test_every_suite_but_raspi4b_runs_under_hvf_and_only_it_the_production_image_and_the_fuzz_campaign_name_tcg
     Gate.suites.reject { |entry| TCG_ONLY_SUITES.include?(entry.name) }.each do |entry|
       refute_empty entry.cells.select { |cell| cell.start_with?("#{Gate::SUITE_ACCELERATOR}-") }, entry.name
     end
     tcg = Gate.suites.to_h { |entry| [entry.name, entry.cells.grep(/\A#{Gate::SMOKE_ACCELERATOR}-/o)] }.reject { |_, cells| cells.empty? }
-    assert_equal({ 'production_image' => %w[tcg-1cpu tcg-deterministic], 'raspi4b' => Erx::Raspi4bShell::CELLS }, tcg)
+    assert_equal({ 'production_image' => %w[tcg-1cpu tcg-deterministic], 'raspi4b' => Erx::Raspi4bShell::CELLS,
+                   'syscall_fuzz_full' => %w[tcg-1cpu] }, tcg)
     assert_empty Gate.suites.find { |entry| entry.name == 'raspi4b' }.cells.grep(/\A#{Gate::SUITE_ACCELERATOR}-/o)
   end
 
