@@ -259,7 +259,7 @@ module Erx
       end
 
       def record(offset, entry)
-        return @declared.call(TypeLayout.bare(qualified(offset)), string(entry, 'DW_AT_name')) if entry.attributes.key?('DW_AT_declaration')
+        return @declared.call(TypeLayout.bare(named(offset)), string(entry, 'DW_AT_name')) if entry.attributes.key?('DW_AT_declaration')
 
         members = entry.children.map { |child| fetch(child) }.filter_map do |child|
           case child.tag
@@ -272,9 +272,9 @@ module Erx
 
       def base_part(entry)
         part = reference(entry)
-        raise Refused, "#{qualified(part)} is a virtual base, which print does not lay out" if entry.attributes.key?('DW_AT_virtuality')
+        raise Refused, "#{named(part)} is a virtual base, which print does not lay out" if entry.attributes.key?('DW_AT_virtuality')
 
-        Member.new(name: TypeLayout.bare(qualified(part)), offset: location(entry), type: type(part), base: true, bits: nil)
+        Member.new(name: TypeLayout.bare(named(part)), offset: location(entry), type: type(part), base: true, bits: nil)
       end
 
       # A member at its byte offset; a bit field at the byte its first bit
@@ -311,6 +311,10 @@ module Erx
         scope = entry.parent && SCOPES.include?(fetch(entry.parent).tag) ? qualified(entry.parent) : nil
         [scope, own || '(anonymous namespace)'].compact.join('::')
       end
+
+      # The qualified name of a type that must have one: a class a unit only
+      # declares, looked up by it, and a base part, shown by it.
+      def named(offset) = qualified(offset) || raise(Refused, format('the %s at 0x%08x has no name', fetch(offset).tag, offset))
 
       def size(entry) = number(entry, 'DW_AT_byte_size') || raise(Refused, "#{entry.tag} has no size")
       def location(entry) = number(entry, 'DW_AT_data_member_location') || 0

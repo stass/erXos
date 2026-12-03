@@ -76,6 +76,20 @@ class TypeLayoutTest < Minitest::Test
     assert_equal 'not a type name: a b', assert_raises(L::Refused) { L.read('-', name: 'a b', toolchain: nil, runner: nil) }.message
   end
 
+  # A class that is only declared, and has no name to look its definition
+  # up by, is refused naming the entry, as is a base part without a name.
+  def test_an_unnamed_type_a_layout_must_name_is_refused
+    unit = "0x0000000b: DW_TAG_compile_unit\n              DW_AT_name\t(\"u.cpp\")\n\n" \
+           "0x00000010:   DW_TAG_structure_type\n                DW_AT_name\t(\"Holder\")\n                DW_AT_byte_size\t(0x08)\n\n"
+    unnamed = "0x00000030:   DW_TAG_structure_type\n                DW_AT_declaration\t(true)\n\n"
+    { 'DW_TAG_member' => 'DW_AT_name	("inner")', 'DW_TAG_inheritance' => 'DW_AT_accessibility	(DW_ACCESS_public)' }.each do |tag, own|
+      dump = "#{unit}0x00000020:     #{tag}\n                  #{own}\n                  DW_AT_type\t(0x00000030 \"\")\n" \
+             "                  DW_AT_data_member_location\t(0x00)\n\n#{unnamed}"
+      error = assert_raises(L::Refused, tag) { L.project(dump, name: 'Holder') }
+      assert_equal 'the DW_TAG_structure_type at 0x00000030 has no name', error.message
+    end
+  end
+
   # Thread of the kernel image of the tree's newest debug bundle: its size
   # is the one the dumper gives Thread's definition, every value lies inside
   # it, and its bases are laid out from the units that define them.
