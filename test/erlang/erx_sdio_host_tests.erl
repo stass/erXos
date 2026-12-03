@@ -153,8 +153,24 @@ crc_is_named_apart_test() ->
     stop(Host),
     ?assertEqual({error, {device, command_crc}}, Answer),
     ?assertMatch([_], [L || L <- Lines, binary:match(L, <<"attach stopped at CMD3 send_relative_addr: "
-                                                          "{device,command_crc}, card clock 400000 Hz">>) =/= nomatch]),
+                                                          "{device,command_crc} (controller: {interrupt,[command_crc]}), "
+                                                          "card clock 400000 Hz">>) =/= nomatch]),
     ?assertEqual({error, {1, {device, data_crc}}, [0]}, Run).
+
+%% The command timeout and the command CRC error together are the controller's CMD line
+%% conflict, not a CRC error (SD Host Controller 4.20, 2.2.19, p.84, Table 2-26, p.85): the
+%% answer names it, and the stop line carries the controller's error names as raised, so a
+%% board console tells a conflict at the first CMD5 from a response the card garbled.
+cmd_line_conflict_is_named_test() ->
+    Record = card(#{mode => {conflict, 5}}),
+    Host = host(Record),
+    {Lines, Answer} = logged(fun() -> ?H:attach(Host, self(), ?CALL_MS) end),
+    stop(Host),
+    ?assertEqual({error, {device, cmd_conflict}}, Answer),
+    ?assertMatch([_], [L || L <- Lines,
+                            binary:match(L, <<"attach stopped at CMD5 {io_send_op_cond,0}: {device,cmd_conflict} "
+                                              "(controller: {interrupt,[command_timeout,command_crc]}), "
+                                              "card clock 400000 Hz">>) =/= nomatch]).
 
 %% The debug lines Fun's call logged, with its answer.
 logged(Fun) ->

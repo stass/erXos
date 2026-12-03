@@ -91,7 +91,7 @@ attach restarts it at most once per hold.
               | {write, function_number(), address(), binary(), incr | fixed}
               | {block_size, function_number(), pos_integer()} | rearm.
 -type result() :: byte() | binary() | ok.
--type detail() :: timeout | command_crc | data_crc | inhibit | {status, term()}.
+-type detail() :: timeout | command_crc | data_crc | cmd_conflict | inhibit | {status, term()}.
 -type failure() :: {device, detail()} | {card, [atom()]} | {refused, term()}.
 
 %% The living attachment: its client, which hears the notices, its holder, the process whose
@@ -233,7 +233,8 @@ card_interrupt(_Card, S) ->
 %% The bring-up: the controller to the identification clock, then erx_sdio_card's
 %% actions. A failure is {error, {Stage, Failure}, Regs}, Stage naming where it stopped,
 %% and is logged with the card clock in force, since the answer to the client names only
-%% the failure.
+%% the failure. Inside the bring-up a controller error stays {controller, Reason}, as the
+%% controller raised it, until the stop line has printed it beside its name (detail/1).
 bring_up(Regs, Clock) ->
     case identification(Regs, Clock) of
         {ok, Clocked, Base, Hz} ->
@@ -241,7 +242,7 @@ bring_up(Regs, Clock) ->
             {{issue, _} = First, Card} = erx_sdio_card:new(),
             logged_stop(card(Clocked, Base, First, Card, none), Hz);
         {error, {Stage, Reason}} ->
-            logged_stop({error, {Stage, {device, detail(Reason)}}, Regs}, unset)
+            logged_stop({error, {Stage, {controller, Reason}}, Regs}, unset)
     end.
 
 %% The reset for all, the base clock, power and the 400 kHz identification clock, each
@@ -261,13 +262,20 @@ identification_clock(Regs, Base) ->
         {error, _} = Error -> Error
     end.
 
-%% The answer to the attach; a failure is logged first with its stage and the card clock
-%% the attach chose, `unset` before the identification clock runs.
+%% The answer to the attach; a failure is logged first with its stage, its name, the
+%% controller's error as raised where it is one, and the card clock the attach chose,
+%% `unset` before the identification clock runs.
 logged_stop({ok, _Card, _Regs} = Up, _Hz) ->
     Up;
-logged_stop({error, {Stage, Failure}, Regs}, Hz) ->
+logged_stop({error, {Stage, Stopped}, Regs}, Hz) ->
+    {Failure, Raised} = case Stopped of
+                            {controller, Reason} ->
+                                {{device, detail(Reason)}, io_lib:format(" (controller: ~0p)", [Reason])};
+                            Named ->
+                                {Named, ""}
+                        end,
     _ = erx_log:debug(["erx_sdio_host: attach stopped at ", stage_text(Stage),
-                       io_lib:format(": ~0p, card clock ~s", [Failure, hz_text(Hz)])]),
+                       io_lib:format(": ~0p~s, card clock ~s", [Failure, Raised, hz_text(Hz)])]),
     {error, Failure, Regs}.
 
 %% A stage is a controller step or a command, by its index and erx_blk_write step.
@@ -304,7 +312,7 @@ card(Regs, Base, {issue, Step}, Card, _Last) ->
             {Action, Stepped} = erx_sdio_card:step(Card, Seen),
             card(Next, Base, Action, Stepped, Issuing);
         {error, Reason} ->
-            {error, {Issuing, {device, detail(Reason)}}, Issued}
+            {error, {Issuing, {controller, Reason}}, Issued}
     end;
 card(Regs, Base, {wait, Ms}, Card, Last) ->
     ok = timer:sleep(Ms),
@@ -320,14 +328,14 @@ card(Regs, Base, {done, #{bus_width := Width, clock_hz := Hz} = Up}, _Card, _Las
             _ = erx_log:debug(io_lib:format("erx_sdio_host: card up, ~b-bit bus at ~b Hz", [Width, Chosen])),
             {ok, Up, Clocked};
         {error, Reason} ->
-            {error, {bus_clock, {device, detail(Reason)}}, Wide}
+            {error, {bus_clock, {controller, Reason}}, Wide}
     end;
 card(Regs, _Base, {fail, no_card}, _Card, Last) ->
     {error, {Last, no_card}, Regs};
 card(Regs, _Base, {fail, {timeout, _Phase}}, _Card, Last) ->
     {error, {Last, {device, timeout}}, Regs};
 card(Regs, _Base, {fail, {device, Reason}}, _Card, Last) ->
-    {error, {Last, {device, detail(Reason)}}, Regs};
+    {error, {Last, {controller, Reason}}, Regs};
 card(Regs, _Base, {fail, Reason}, _Card, Last) ->
     {error, {Last, {device, {status, Reason}}}, Regs}.
 
@@ -422,13 +430,18 @@ failure({error, Reason}) -> Reason;
 failure(Other) -> Other.
 
 %% A controller error as the interface names it: the command timeout and a missed
-%% deadline are timeout, a CRC error the command's or the data's, command_crc before
-%% data_crc since the response precedes the data, the inhibit inhibit; any other is its status.
+%% deadline are timeout; the command timeout and command CRC errors together are the
+%% controller's CMD line conflict, the host driving CMD high and finding it low (SD Host
+%% Controller 4.20, 2.2.19, p.84, Table 2-26, p.85), cmd_conflict; a CRC error is the
+%% command's or the data's, command_crc before data_crc since the response precedes the
+%% data; the inhibit is inhibit; any other is its status.
 detail(timeout) -> timeout;
 detail({deadline, _Awaited}) -> timeout;
 detail({device, inhibit}) -> inhibit;
 detail({interrupt, Names} = Status) ->
+    Conflict = lists:member(command_timeout, Names) andalso lists:member(command_crc, Names),
     case [N || N <- [command_crc, data_crc], lists:member(N, Names)] of
+        _ when Conflict -> cmd_conflict;
         [] -> {status, Status};
         [Crc | _] -> Crc
     end;

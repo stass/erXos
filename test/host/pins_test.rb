@@ -19,12 +19,14 @@ class PinsTest < Minitest::Test
   def test_the_header_maps_functions_are_where_table_94_puts_them
     expected = { [2, 'SDA1'] => 0, [3, 'SCL1'] => 0, [4, 'TXD3'] => 4, [5, 'RXD3'] => 4, [7, 'SPI0_CE1_N'] => 0,
                  [11, 'SPI0_SCLK'] => 0, [14, 'TXD1'] => 5, [15, 'RXD1'] => 5, [22, 'ARM_TRST'] => 4,
-                 [27, 'ARM_TMS'] => 4 }
+                 [27, 'ARM_TMS'] => 4, [34, 'SD1_CLK'] => 3, [35, 'SD1_CMD'] => 3, [39, 'SD1_DAT3'] => 3 }
     expected.each do |(gpio, function), alternate|
       assert_equal alternate, @table.alternate(gpio: gpio, function: function), "GPIO #{gpio} #{function}"
     end
-    assert_equal [*0..27, *30..33], @table.pins.map(&:gpio)
-    assert_equal %i[up] * 9 + %i[down] * 23, @table.pins.map(&:pull)
+    assert_equal [*0..27, *30..39], @table.pins.map(&:gpio)
+    assert_equal %i[up] * 9 + %i[down] * 23 + %i[up] * 3 + %i[down] * 3, @table.pins.map(&:pull)
+    # GPIO 35's empty ALT2 cell, written - as a <reserved> one is.
+    assert_nil @table.pins.find { |pin| pin.gpio == 35 }.functions[2]
     assert_nil @table.pins.fetch(16).functions.first
   end
 

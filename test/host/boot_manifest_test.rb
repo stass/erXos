@@ -535,13 +535,16 @@ end
   # BSC1's GPIO 2 and 3 or SPI0's 7 to 11, whose units the manifest does not place
   # (docs/design-pinctrl.md, "What is generated from it"). UART3, the host link, is the
   # system release's, so rescue uses it; UART0 is the Bluetooth domain's by its line grant,
-  # and that domain is not marked for rescue.
+  # and that domain is not marked for rescue. The WiFi chip's SDIO lines, GPIO 34 to 39, are
+  # the legacy controller's, which the storage domain holds, not marked for rescue, with the pulls
+  # the tree states: none on the clock, up on the rest (docs/design-wifi.md, F1).
   def test_the_pins_rows_are_the_pin_table_s
     assert_equal 0, admitted.byteslice(488, 8).unpack1('x4L<')
     gpio = ->(pin) { [pin, 0xffff_ffff, :controller, 0, 0, 0, 0, 0] }
     device = ->(pin, alternate, pull, uses) { [pin, :device, :controller, 1, alternate, pull, 0, uses] }
     expected = [device.(4, 4, 1, 2), device.(5, 4, 2, 2), gpio.(6), gpio.(12), gpio.(13), *(16..21).map(&gpio),
-                *(30..33).map { |pin| device.(pin, 3, 0, 1) }]
+                *(30..33).map { |pin| device.(pin, 3, 0, 1) }, device.(34, 3, 1, 1),
+                *(35..39).map { |pin| device.(pin, 3, 2, 1) }]
     assert_equal expected, pi_pin_rows
   end
 
@@ -550,7 +553,7 @@ end
   # Bluetooth domain for rescue makes UART0's rows rescue's, and without the line grant
   # UART0 is the system release's own, which rescue uses too.
   def test_the_uses_column_follows_the_holders_grants_and_rescue_marks
-    uart0_uses = ->(source) { pi_pin_rows(source).select { |row| row.first >= 30 }.map(&:last).uniq }
+    uart0_uses = ->(source) { pi_pin_rows(source).select { |row| (30..33).cover?(row.first) }.map(&:last).uniq }
     assert_equal [1], uart0_uses.(pi_source)
     # A rescue Bluetooth domain holds no store, which the rescue configuration's storage
     # domain would serve, and so is granted no control tree.
@@ -742,25 +745,26 @@ end
   end
 
   # The root writes at boot only the rows of the pin controller the system domain holds
-  # (liberx/backend/core/boot_manifest.c, erx_boot_pin_rows): UART0's four on the Pi 4, and
+  # (liberx/backend/core/boot_manifest.c, erx_boot_pin_rows): UART0's four and the legacy SD
+  # controller's six on the Pi 4, and
   # not a row whose device column names another device, which is not that controller's. The
   # packer's report counts the same rows, which the boot's checkpoint expects
   # (ProductionImage::Run.onboard_pins_points), so a record whose UART0 sits in a unit the
-  # manifest does not place gives no row to either.
+  # manifest does not place gives no row of UART0's to either.
   def test_the_root_takes_only_the_held_controller_s_rows
     pi = admission(pi_source, platform: 'raspi4b')
-    assert_equal 4, pi.report.fetch('boot_pin_rows')
-    assert_includes pi_read(pi.bytes), "pin_rows 4\n"
+    assert_equal 10, pi.report.fetch('boot_pin_rows')
+    assert_includes pi_read(pi.bytes), "pin_rows 10\n"
 
     bytes = pi.bytes.dup
     offset, count = bytes.byteslice(488, 8).unpack('L<L<')
     row = offset + (48 * (0...count).find { |at| bytes.byteslice(offset + (48 * at) + 16, 4).unpack1('L<') == 30 })
     bytes[row + 24, 4] = bytes.byteslice(row + 20, 4) # the device column names UART0, the row's owner
-    assert_includes pi_read(bytes), "pin_rows 3\n"
+    assert_includes pi_read(bytes), "pin_rows 9\n"
 
     unplaced = admission(pi_source.sub(/^facet line\n(?:  .*\n)*/, ''), platform: 'raspi4b', record: uart0_unplaced)
-    assert_equal 0, unplaced.report.fetch('boot_pin_rows')
-    assert_includes pi_read(unplaced.bytes), "pin_rows 0\n"
+    assert_equal 6, unplaced.report.fetch('boot_pin_rows')
+    assert_includes pi_read(unplaced.bytes), "pin_rows 6\n"
   end
 
   # What the driver prints of a Pi 4 manifest's bytes.

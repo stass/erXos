@@ -350,6 +350,7 @@ list, beside `rows` in the record's `pins`:
 | GPIO | Device | Function |
 | --- | --- | --- |
 | 30 to 33 | UART0, `/soc/serial@7e201000` | `CTS0`, `RTS0`, `TXD0`, `RXD0` |
+| 34 to 39 | the legacy SD controller, `/soc/mmc@7e300000` | `SD1_CLK`, `SD1_CMD`, `SD1_DAT0` to `SD1_DAT3` |
 
 An on-board row is a device row like the header's, with the same
 keys: the GPIO, the device of the SoC block whose signal the pin
@@ -357,7 +358,11 @@ carries, the function's Table 94 name, and optionally a pull and
 further states
 ([design-pinctrl.md](design-pinctrl.md#the-pin-table)). UART0's rows
 state no pull, so each pin keeps the pull the firmware left it, as in
-the board runs that brought the controller up. Which on-board chips an image's
+the board runs that brought the controller up. The SDIO rows state the
+pulls the board's tree gives the slot, none on the clock and up on the
+command and data lines ([research-wifi-pi4.md](research-wifi-pi4.md), fact 33;
+[design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F1).
+Which on-board chips an image's
 pins are set for is the record's list: a board's record holds a row for
 each on-board pin its images need set, and a row is added with the
 driver or bring-up that needs it, as a controller row is. The SoC table

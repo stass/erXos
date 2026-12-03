@@ -31,7 +31,9 @@
 %% A card as the player holds it: its registers by {Function, Address}, what it does with
 %% a command (normal, silent: no event at all; timeout: the controller's command timeout;
 %% each optionally only for one command index; {crc, command | data, Index}: that command
-%% ends in the controller's command or data CRC error), its R5 flags by address, the controller's
+%% ends in the controller's command or data CRC error; {conflict, Index}: that command ends in the
+%% command timeout and command CRC errors together, the controller's CMD line conflict (SD Host
+%% Controller 4.20, 2.2.19, p.84, Table 2-26, p.85)), its R5 flags by address, the controller's
 %% pending `interrupt` bits, how many polls after a command its answer shows there and
 %% how many are left, the card interrupt's level, a transfer's remaining blocks and every call
 %% the host made; and as a CYW43455: its function count, the reads of 03h after which it
@@ -129,6 +131,8 @@ command(Index, #{mode := Mode} = C) ->
         {timeout, Index} -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK};
         {crc, command, Index} -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_CRC_MASK};
         {crc, data, Index} -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_DATA_CRC_MASK};
+        {conflict, Index} ->
+            C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK bor ?ERX_HW_SDHCI_INTERRUPT_CRC_MASK};
         _ -> answer(Index, C)
     end.
 

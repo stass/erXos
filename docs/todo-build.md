@@ -491,7 +491,9 @@ design does not have, to be deleted so no side-by-side table can show it under s
   every driven device at a controller has rows.
 * [Medium] tooling, the header map reader (`tools/lib/erx/header_map.rb`): the core clock is taken from the devices
   a map names that are not UARTs (`core_clock`), a rule by exclusion that a PWM row with its own clock would break;
-  derive it from what the device is (its kind, or a clock column of the pin table's controller rows). The reader
+  derive it from what the device is (its kind, or a clock column of the pin table's controller rows). It takes
+  header rows alone, so an on-board I2C or SPI row would escape it; the role column cannot tell them (I2C is
+  `ordinary`). The reader
   also reads `hw/pins` from the code tree, not the root `Platform.load` was given (pass the table in); some
   refusals do not name the row (`alternate`'s and `fetch_controller`'s, a decimal address); a record whose
   console or hostlink is no device path skips the UART rule; an overlay whose device the map gives no pins is not

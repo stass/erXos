@@ -170,6 +170,42 @@
           "gpio": 33,
           "use": "/soc/serial@7e201000",
           "function": "RXD0"
+        },
+        {
+          "gpio": 34,
+          "use": "/soc/mmc@7e300000",
+          "function": "SD1_CLK",
+          "pull": "none"
+        },
+        {
+          "gpio": 35,
+          "use": "/soc/mmc@7e300000",
+          "function": "SD1_CMD",
+          "pull": "up"
+        },
+        {
+          "gpio": 36,
+          "use": "/soc/mmc@7e300000",
+          "function": "SD1_DAT0",
+          "pull": "up"
+        },
+        {
+          "gpio": 37,
+          "use": "/soc/mmc@7e300000",
+          "function": "SD1_DAT1",
+          "pull": "up"
+        },
+        {
+          "gpio": 38,
+          "use": "/soc/mmc@7e300000",
+          "function": "SD1_DAT2",
+          "pull": "up"
+        },
+        {
+          "gpio": 39,
+          "use": "/soc/mmc@7e300000",
+          "function": "SD1_DAT3",
+          "pull": "up"
         }
       ]
     }

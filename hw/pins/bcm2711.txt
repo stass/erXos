@@ -6,7 +6,7 @@
 # ARM Peripherals" (release 4, 18 January 2022, SHA-256
 # d6e16ea089a1716e80621f99a26e130a2379f0a81d945dc22e4f80dc49dcdc78). The pin rows are
 # section 5.3, Table 94 ("GPIO Pins Alternative Function Assignment", printed pages 77
-# and 78); the controllers' addresses are sections 2.1 (Table 2), 3.2, 9.5 and 11.5. The
+# to 79); the controllers' addresses are sections 2.1 (Table 2), 3.2, 9.5 and 11.5. The
 # platform record's header map and its on-board rows are checked against this table, and
 # config.txt's gpio= lines take their alternate numbers from it (docs/design-header-io.md,
 # "The construction: one map of the header" and "On-board pins");
@@ -15,12 +15,13 @@
 # pin GPIO PULL ALT0 ALT1 ALT2 ALT3 ALT4 ALT5
 #   One row for each of GPIO 0 to 27, the header's pins, in order; then one for each
 #   on-board pin a platform record's on-board rows name, in increasing order: GPIO 30 to
-#   33, UART0's to the Raspberry Pi 4's Bluetooth controller. An on-board pin's row is
+#   33, UART0's to the Raspberry Pi 4's Bluetooth controller, and GPIO 34 to 39, the legacy
+#   SD controller's to its WiFi chip. An on-board pin's row is
 #   added with the on-board row that needs it. PULL is the pull a pin has after power-on:
 #   Table 94's High is up and Low is down, which the reset values of
 #   GPIO_PUP_PDN_CNTRL_REG0 to REG2 (Tables 90 to 92) confirm pin by pin. ALTn is the
 #   function the pin carries when its FSEL field selects alternate n; - is Table 94's
-#   <reserved>. Table 94's names are kept, with a space inside a name written _ and the
+#   <reserved> or an empty cell (GPIO 35's ALT2 and ALT5). Table 94's names are kept, with a space inside a name written _ and the
 #   spaces around / dropped: "SOE_N / SE" is SOE_N/SE, "BSCSL SDA / MOSI" is
 #   BSCSL_SDA/MOSI. A name the table breaks across two lines of its cell is one word:
 #   SD_CARD_PRES, SD_CARD_WRPROT.
@@ -78,6 +79,12 @@ pin 30 down - SA3 PCM_DIN CTS0 MII_A_CRS CTS1
 pin 31 down - SA2 PCM_DOUT RTS0 MII_A_COL RTS1
 pin 32 down GPCLK0 SA1 - TXD0 SD_CARD_PRES TXD1
 pin 33 down - SA0 - RXD0 SD_CARD_WRPROT RXD1
+pin 34 up GPCLK0 SOE_N/SE - SD1_CLK SD_CARD_LED RGMII_IRQ
+pin 35 up SPI0_CE1_N SWE_N/SRW_N - SD1_CMD RGMII_START_STOP -
+pin 36 up SPI0_CE0_N SD0 TXD0 SD1_DAT0 RGMII_RX_OK MII_A_RX_ERR
+pin 37 down SPI0_MISO SD1 RXD0 SD1_DAT1 RGMII_MDIO MII_A_TX_ERR
+pin 38 down SPI0_MOSI SD2 RTS0 SD1_DAT2 RGMII_MDC MII_A_CRS
+pin 39 down SPI0_SCLK SD3 CTS0 SD1_DAT3 RGMII_IRQ MII_A_COL
 
 controller bsc0 0x7e205000 SDA0 SCL0
 controller bsc1 0x7e804000 SDA1 SCL1
@@ -86,6 +93,9 @@ controller bsc4 0x7e205800 SDA4 SCL4
 controller bsc5 0x7e205a80 SDA5 SCL5
 controller bsc6 0x7e205c00 SDA6 SCL6
 controller jtag none ARM_TCK ARM_TMS ARM_TDI ARM_TDO optional ARM_TRST ARM_RTCK
+# sd1 is the legacy SD controller at 0x7e300000, which the datasheet does not name: its address and
+# its SD1_* group on GPIO 34 to 39 are the board tree's (docs/research-wifi-pi4.md, fact 33).
+controller sd1 0x7e300000 SD1_CLK SD1_CMD SD1_DAT0 optional SD1_DAT1 SD1_DAT2 SD1_DAT3
 controller spi0 0x7e204000 SPI0_SCLK SPI0_MOSI SPI0_MISO optional SPI0_CE0_N SPI0_CE1_N
 controller spi3 0x7e204600 SPI3_SCLK SPI3_MOSI SPI3_MISO optional SPI3_CE0_N SPI3_CE1_N
 controller spi4 0x7e204800 SPI4_SCLK SPI4_MOSI SPI4_MISO optional SPI4_CE0_N SPI4_CE1_N

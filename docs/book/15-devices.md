@@ -788,7 +788,9 @@ a row for each of GPIO 0 to 27
 ([design-header-io.md, The
 construction](../design-header-io.md#the-construction-one-map-of-the-header)),
 and the **on-board pins**, which the board wires to a chip, such as
-GPIO 30 to 33, which carry UART0 to the Bluetooth controller. The
+GPIO 30 to 33, which carry UART0 to the Bluetooth controller, and
+GPIO 34 to 39, which carry the legacy SD controller's lines to the
+WiFi chip. The
 check of the Pi 4's table is **Built**.
 
 In the design one driver, the **pin driver**, runs in the domain that

@@ -245,7 +245,17 @@ class ErxSdioTest < Minitest::Test
               cases: 'crc_is_named_apart_test'),
     Fault.new(name: 'the card clock unnamed', source: SDIO_HOST,
               from: 'hz_text(Hz) -> integer_to_list(Hz) ++ " Hz".', to: 'hz_text(_Hz) -> "unset".',
-              cases: 'crc_is_named_apart_test')
+              cases: 'crc_is_named_apart_test'),
+    # The CMD line conflict read as the command's CRC error: a board line would send the
+    # search to the clock or the card instead of the pins and the chip's power.
+    Fault.new(name: 'the CMD line conflict read as a CRC error', source: SDIO_HOST,
+              from: '        _ when Conflict -> cmd_conflict;', to: '        _ when Conflict -> command_crc;',
+              cases: 'cmd_line_conflict_is_named_test'),
+    # A stop line that names the failure but drops the controller's error bits as raised.
+    Fault.new(name: 'the raised error names dropped', source: SDIO_HOST,
+              from: '{{device, detail(Reason)}, io_lib:format(" (controller: ~0p)", [Reason])};',
+              to: '{{device, detail(Reason)}, ""};',
+              cases: 'cmd_line_conflict_is_named_test')
   ].freeze
 
   def test_sdio_cores_pass_under_eunit

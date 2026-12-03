@@ -55,8 +55,8 @@ module Erx
 
     # The checked table. settings are the boot description's settings whose pins are rows,
     # which config.txt writes on the kinds of card each lists; core_clock is the clock, in
-    # Hz, of the devices other than UARTs that device rows name, which all divide the
-    # VideoCore's core clock, nil when they name none.
+    # Hz, of the devices other than UARTs that the header's device rows name, which all
+    # divide the VideoCore's core clock, nil when they name none.
     Table = Data.define(:controllers, :settings, :core_clock) do
       def rows = controllers.flat_map(&:rows)
     end
@@ -115,7 +115,7 @@ module Erx
       check_driven_have_rows(controllers, devices: devices, driven: context.fetch(:driven))
       Table.new(controllers: controllers.freeze,
                 settings: controllers.flat_map { |entry| written_settings(entry, settings: settings) }.freeze,
-                core_clock: core_clock(controllers.flat_map(&:rows), devices: devices))
+                core_clock: core_clock(controllers.flat_map(&:header_device_rows), devices: devices))
     end
 
     # The record's devices that have a path, by path; a unit or device that is not an object
@@ -348,9 +348,11 @@ module Erx
       Integer(address, 16)
     end
 
-    # The one clock of the devices other than UARTs that device rows name, a whole number of
-    # MHz, the grain config.txt's core_freq takes; devices that disagree, or one without a
-    # clock, are refused.
+    # The one clock of the devices other than UARTs that the header's device rows name, the
+    # buses config.txt's core_freq clocks, a whole number of MHz, the grain core_freq takes;
+    # devices that disagree, or one without a clock, are refused. An on-board device, such
+    # as the legacy SD controller, is not clocked by core_freq: the root asks the firmware
+    # for its clock (docs/design-board-sensors.md, "Device clocks").
     def core_clock(rows, devices:)
       bused = rows.filter_map { |row| devices.fetch(row.use) if row.device? }.uniq.reject { |device| device['role'] == 'uart' }
       clocks = bused.map { |device| device['clock'] }.uniq

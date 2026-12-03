@@ -18,6 +18,7 @@ class PinTableTest < Minitest::Test
   BSC0 = '/soc/i2c@7e205000'
   UART2 = '/soc/serial@7e201400'
   UART0 = '/soc/serial@7e201000'
+  LEGACY = '/soc/mmc@7e300000'
   CONSOLE = PI.record.fetch('console')
   HOSTLINK = PI.record.fetch('hostlink')
 
@@ -35,9 +36,14 @@ class PinTableTest < Minitest::Test
                  entry.header_device_rows.to_h { |row| [row.gpio, [row.use, row.setting.alternate, row.setting.pull]] })
     # The console's rows and JTAG's are the firmware's.
     assert_equal [14, 15, *22..27], entry.rows.select { |row| row.owner == :firmware }.map(&:gpio)
-    # UART0's pins to the Bluetooth controller, CTS0, RTS0, TXD0 and RXD0 in ALT3, with no pull.
+    # UART0's pins to the Bluetooth controller, CTS0, RTS0, TXD0 and RXD0 in ALT3, with no pull;
+    # the WiFi chip's SDIO lines on the legacy controller, GPIO 34 to 39 in ALT3, the clock with
+    # no pull and the command and data lines pulled up (docs/design-wifi.md, F1).
     assert_equal({ 30 => [UART0, 'CTS0', 3, nil], 31 => [UART0, 'RTS0', 3, nil], 32 => [UART0, 'TXD0', 3, nil],
-                   33 => [UART0, 'RXD0', 3, nil] },
+                   33 => [UART0, 'RXD0', 3, nil], 34 => [LEGACY, 'SD1_CLK', 3, :none],
+                   35 => [LEGACY, 'SD1_CMD', 3, :up], 36 => [LEGACY, 'SD1_DAT0', 3, :up],
+                   37 => [LEGACY, 'SD1_DAT1', 3, :up], 38 => [LEGACY, 'SD1_DAT2', 3, :up],
+                   39 => [LEGACY, 'SD1_DAT3', 3, :up] },
                  entry.rows.select { |row| row.gpio >= 28 }
                       .to_h { |row| [row.gpio, [row.use, row.setting.function, row.setting.alternate, row.setting.pull]] })
     assert_equal ['default'], entry.states_of(UART0)
@@ -142,8 +148,8 @@ class PinTableTest < Minitest::Test
     # GPIO 16 carries CTS0 in ALT3 too, so only the header-pin rule breaks.
     'an on-board row on a header pin' => [->(entry) { entry['onboard'][0]['gpio'] = 16 },
                                           /on-board GPIO 16 is not an on-board pin of the pin table/],
-    'an on-board pin the table lacks' => [->(entry) { entry['onboard'] << { 'gpio' => 34, 'use' => UART0, 'function' => 'TXD0' } },
-                                          /on-board GPIO 34 is not an on-board pin/],
+    'an on-board pin the table lacks' => [->(entry) { entry['onboard'] << { 'gpio' => 40, 'use' => UART0, 'function' => 'TXD0' } },
+                                          /on-board GPIO 40 is not an on-board pin/],
     'on-board rows out of order' => [->(entry) { entry['onboard'][0], entry['onboard'][1] = entry['onboard'][1], entry['onboard'][0] },
                                      /on-board rows must be in increasing GPIO order, each GPIO once/],
     'an on-board function not the pin\'s' => [->(entry) { entry['onboard'][2]['function'] = 'RXD0' }, /GPIO 32 does not carry RXD0/],

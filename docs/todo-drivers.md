@@ -945,9 +945,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   so a clean-room facts record of their function and pad registers and encodings comes first; then
   `hw/pins/bcm2712.txt`, the `bcm2712` kind and the Pi 5's rows for the SD slot, the Bluetooth UART and the WiFi slot.
   Until then those pins are as the firmware leaves them.
-* [Low] pin control, WiFi's SDIO pins ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F1): GPIO 34
-  to 39 as on-board rows with their pulls, and their rows of `hw/pins/bcm2711.txt` from Table 94, once `erx_pins`
-  sets pulls.
+* [Medium] pin control, WiFi's SDIO pins' pulls ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F1):
+  GPIO 34 to 39 are on-board rows with the tree's pulls (none on the clock, up on the rest), but the root's boot
+  write sets functions only, so each keeps the pull the firmware left it, unread on the board. Reset pulls are down
+  on GPIO 37 to 39 (Table 94), DAT1 to DAT3, where SDIO 3.00 section 8 (p.59) asks pull-ups on DAT[3:0]: an idle
+  DAT1 held low would read as a card interrupt once the attach passes CMD5. Set the pulls with `erx_pins`, or read
+  GPIO_PUP_PDN_CNTRL_REG2 on the board first; a failed SDIO pin under the pin driver also stops the storage domain,
+  since the legacy controller shares its unit with EMMC2 (design-pinctrl's start-failure list names only UART0).
 * [Medium] WiFi, the legacy controller's record ([design-wifi.md](design-wifi.md#the-legacy-controllers-record)):
   the `sdio` record carries none of the quirks the design lists (32-bit access, the capabilities replaced, no
   high-speed enable, the base clock from `clock`), so `erx_sdio_host` holds the largest block, 1,024 bytes, as its
@@ -959,8 +963,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   which picks the divider's mode, and a stopped attach logs its command and card clock. The controller is 3.00 (F16), and the attach
   stops at CMD5 with the command CRC error, which CMD5's R4 cannot raise with its CRC check off, so it is probably the
   CMD line conflict the controller marks with both CRC and timeout set (Host Controller 2.2.19, p.84, Table 2-26):
-  report that pair apart from a CRC in `erx_sdio_host:detail/1`, then settle F1 and F2. Still open: whether that rate is the one the controller divides (an identified card at the derived divider settles it) and
-  whether `config.txt` moves the rate; rerun on the board; blocks F1, F2, M4 and F15 until a board run shows the attach
+  `erx_sdio_host:detail/1` names that pair `cmd_conflict` and the stop line carries the error bits as raised.
+  The firmware leaves GPIO 34 to 39 inputs (F1), and the root sets them to ALT3 at boot; F2 has no read path. Still open: whether that rate is the one the controller divides (an identified card at the derived divider settles it) and
+  whether `config.txt` moves the rate; rerun on the board; blocks F2, M4 and F15 until a board run shows the attach
   past CMD5.
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR and
   FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not layouts of

@@ -665,8 +665,11 @@ Every function's own registers are the client's, and every read is
 free. A refused list runs nothing.
 
 A step's errors are the controller's, `{device, timeout | command_crc |
-data_crc | inhibit | {status, Bits}}`, a CRC error named as the
-command's or the data's, and the card's, `{card, Flags}` with the R5 response's
+data_crc | cmd_conflict | inhibit | {status, Bits}}`, a CRC error named as the
+command's or the data's, and the command timeout and command CRC
+errors together as `cmd_conflict`, the controller's CMD line conflict:
+it drove the line high and found it low (Host Controller 2.2.19, p.84,
+Table 2-26, p.85); and the card's, `{card, Flags}` with the R5 response's
 error flags, `COM_CRC_ERROR`, `ILLEGAL_COMMAND`, `ERROR`,
 `FUNCTION_NUMBER` and `OUT_OF_RANGE` (Table 5-1, p.36-37), named. A
 device error leaves the controller in a state only a reset clears, so
@@ -2556,7 +2559,7 @@ naming this list, when one is against it.
 
 | Fact | Where it lies | What the design does with it |
 | --- | --- | --- |
-| **F1.** Whether GPIO 34 to 39 are in ALT3 when the firmware starts the kernel | the board probe; the tree gives the slot GPIO 34 to 39 in ALT3, the clock on 34 with no pull and 35 to 39 pulled up, and says nothing of their state at handover (fact 33) | if not, the slot's pins are set as UART0's are: on-board rows of the board's pin table, with the pulls the tree states, which the system domain's pin driver sets at its start, before the WiFi domain exists ([design-pinctrl.md](design-pinctrl.md#at-start)). The root's boot write, the implementation that driver replaces, sets functions only and would leave the pulls as the firmware set them. A `gpio=` line is suspect for them: the firmware leaves UART0's GPIO 30 and 31 inputs whatever such a line asks ([research-bluetooth-pi4.md](research-bluetooth-pi4.md#2026-11-23-the-firmware-leaves-uart0s-flow-control-pins-unset)) |
+| **F1.** Whether GPIO 34 to 39 are in ALT3 when the firmware starts the kernel | settled by the board: they are inputs, GPFSEL3 reading `0x00000fc0` (fields 12 to 29 zero) at every boot of four runs ([research-bluetooth-pi4.md](research-bluetooth-pi4.md#2026-11-23-the-firmware-leaves-uart0s-flow-control-pins-unset)); the tree gives the slot GPIO 34 to 39 in ALT3, the clock on 34 with no pull and 35 to 39 pulled up, and says nothing of their state at handover (fact 33) | so the slot's pins are set as UART0's are: on-board rows of the board's pin table, with the pulls the tree states, which the system domain's pin driver sets at its start, before the WiFi domain exists ([design-pinctrl.md](design-pinctrl.md#at-start)). The root's boot write, the implementation that driver replaces, sets functions only and would leave the pulls as the firmware set them. A `gpio=` line is suspect for them: the firmware leaves UART0's GPIO 30 and 31 inputs whatever such a line asks ([research-bluetooth-pi4.md](research-bluetooth-pi4.md#2026-11-23-the-firmware-leaves-uart0s-flow-control-pins-unset)) |
 | **F2.** `WL_REG_ON`: its line, polarity, power sequence and state at handover | the facts record for all but the state (facts 1 to 5): a line of the firmware's GPIO expander, not a SoC pin, and active-low,
 so the chip runs while the line is high. The state at handover is not in the tree (fact 7): the board probe | No domain reaches the expander (PL2), so nothing in erXos powers the chip: the design depends on the firmware leaving `WL_REG_ON` high at handover, an open board fact. If the probe finds it low, the chip answers no CMD5 and W0 fails with `no_card`. The design then adds no access to the firmware's mailbox or the expander, implicit or otherwise; how the chip gets power returns to the architecture as a decision of its own, taken before anything is built for it |
 | **F3.** A host-wake out-of-band interrupt line | settled by the facts record: there is none (facts 9 and 10) | none is used: the SDIO host polls the card's in-band interrupt |

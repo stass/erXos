@@ -106,7 +106,9 @@ pins need setting:
 * The Wi-Fi chip's SDIO lines, GPIO 34 to 39 in ALT3, the clock with no
   pull and the other five pulled up
   ([research-wifi-pi4.md](research-wifi-pi4.md#f1-and-f4-what-the-tree-states-board-probe-facts-not-settled-here),
-  fact 33). Whether the firmware sets them is that design's probe item;
+  fact 33). The firmware leaves them inputs: GPFSEL3's fields for them
+  read zero in the same board runs (`0x00000fc0`, the record above;
+  [design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F1);
   a writer of function fields alone could not set the pulls.
 
 **Raspberry Pi 5.** Three pin controllers. The BCM2712 has a main and an
