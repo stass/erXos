@@ -119,6 +119,12 @@ class ErxSdioTest < Minitest::Test
     Fault.new(name: 'bus power before the card-detect test bits', source: SDHCI,
               from: POWER_STEPS, to: POWER_BEFORE_DETECT,
               cases: 'attach_without_the_card_detect_input_test'),
+    # The base clock taken from the record alone, not as EMMC2's start finds it: a record
+    # with no clock stops the attach before CMD5 whatever `capabilities` says.
+    Fault.new(name: 'base clock from the record alone', source: SDIO_HOST,
+              from: '{ok, Base} ?= logged_base_clock(Reset, Clock),',
+              to: '{ok, Base} ?= {ok, Clock},',
+              cases: 'base_clock_from_capabilities_test'),
     Fault.new(name: 'signal enable written', source: SDHCI,
               from: 'mask(erx_blk_sd_regs:write(Regs, irpt_en, 0), false).',
               to: 'mask(erx_blk_sd_regs:write(Regs, irpt_en, erx_blk_sd_host:enable_mask()), false).',
@@ -209,8 +215,8 @@ class ErxSdioTest < Minitest::Test
     # The client taken from the call rather than from the message: the proxy, not the
     # grantee's process, would hear the notices.
     Fault.new(name: 'the client taken from the caller', source: SDIO_HOST,
-              from: 'handle_call({attach, Pid}, {Holder, _Tag}, #state{regs = Regs, base = Base} = S) when is_pid(Pid) ->',
-              to: 'handle_call({attach, _Named}, {Holder, _Tag} = {Pid, _}, #state{regs = Regs, base = Base} = S) ->',
+              from: 'handle_call({attach, Pid}, {Holder, _Tag}, #state{regs = Regs, platform_clock = Clock} = S) when is_pid(Pid) ->',
+              to: 'handle_call({attach, _Named}, {Holder, _Tag} = {Pid, _}, #state{regs = Regs, platform_clock = Clock} = S) ->',
               cases: 'named_client_test'),
     # The block size step unbounded by the controller's largest block.
     Fault.new(name: 'block size past the controller', source: SDIO,

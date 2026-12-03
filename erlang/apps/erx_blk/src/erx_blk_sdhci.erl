@@ -27,7 +27,7 @@ block from `data` and feed each block of a write, until the wait is done,
 fails, or the deadline passes.
 """.
 
--export([reset/2, power/1, clock/4, enable/1, polled/1, mask/2, dat0/2, service/2, poll/1, issue/4,
+-export([reset/2, power/1, base_clock/2, clock/4, enable/1, polled/1, mask/2, dat0/2, service/2, poll/1, issue/4,
          poll_issue/4]).
 
 -export_type([delivery/0, event/0]).
@@ -90,6 +90,18 @@ power(Regs) ->
         _ ->
             {error, {power, off}}
     end.
+
+-doc """
+The controller's base clock in hertz, found the one way both processes find it
+(docs/design-storage.md, "The controller's clock"): `capabilities` as the
+controller holds it after the reset for all, decided by
+erx_blk_sd_host:base_clock/2 with Platform, the `clock` of the controller's
+entry in the platform record, which counts only where the word's field is zero.
+""".
+-spec base_clock(erx_blk_sd_regs:regs(), pos_integer() | undefined) ->
+          {ok, pos_integer()} | {error, no_base_clock}.
+base_clock(Regs, Platform) ->
+    erx_blk_sd_host:base_clock(erx_device:read(erx_blk_sd_regs:device(Regs), capabilities), Platform).
 
 -doc """
 A clock change to Target hertz from the base clock Base (docs/design-storage.md,

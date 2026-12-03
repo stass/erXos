@@ -39,13 +39,15 @@
 %% while it takes a card as inserted (SD Host Controller 4.20, 2.2.12, p.63). While the
 %% card-detect test bits select it, the test level says whether a card is in (2.2.11,
 %% p.60); otherwise the card-detect input does, which shows a card unless `detect` is
-%% false. The reset for all clears the test bits and bus power.
+%% false. The reset for all clears the test bits and bus power. The `capabilities` word
+%% is 0 unless given, a base-clock field of zero, so the record's `clock` is the base clock.
 card(Options) ->
     Player = spawn_link(fun() -> play(maps:merge(#{regs => #{}, mode => normal, flags => #{}, pending => 0,
                                                    delay => 0, hidden => 0, functions => 1, backplane => #{},
                                                    level => false, resp => 0, arg => 0, blk => 0,
                                                    blocks => [], written => <<>>, log => [],
-                                                   detect => true, card_det => 0, force_card => 0, power_on => 0},
+                                                   detect => true, card_det => 0, force_card => 0, power_on => 0,
+                                                   capabilities => 0},
                                                  Options)) end),
     #{stand_in => Player, role => sdio, peripheral => sdhci, clock => ?BASE_HZ}.
 
@@ -79,6 +81,7 @@ device({write, control0, V}, C) ->
 device({write_field, control0, power_on, V}, C) -> {ok, C#{power_on := V band inserted(C)}};
 device({write_field, control0, Field, V}, C) when Field =:= card_det; Field =:= force_card -> {ok, C#{Field := V}};
 device({read, present}, C) -> {0, C};
+device({read, capabilities}, #{capabilities := Word} = C) -> {Word, C};
 device({read, interrupt}, #{hidden := Hidden, level := Level} = C) when Hidden > 0 ->
     {card_bit(Level, C), C#{hidden := Hidden - 1}};
 device({read, interrupt}, #{pending := P, level := Level} = C) ->

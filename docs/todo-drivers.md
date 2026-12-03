@@ -354,7 +354,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   in place of the capabilities word's field, but `base_clock/2` takes a platform clock only
   where the field is 0, and no `brcm,bcm2712-sdhci` row marked clocked carries it into the
   record (`manifest.rb` refuses a `clock` on an unclocked kind). Its timeout clock is
-  unverified.
+  unverified. The Pi 4's SDIO host finds its base clock through the same function
+  (`erx_blk_sdhci:base_clock/2`), so a legacy-controller field the board shows wrong (design-wifi.md,
+  F4) meets the same gap; one the board shows zero needs the `brcm,bcm2835-sdhci` row
+  (`include/erx/device_kinds.h`) marked clocked and the measured rate in `raspi4b.json`.
 * [Low] erx_blk_sd, EMMC2's timeout clock at the 50 MHz card clock: the board probe timed
   1 kHz at 25 MHz and 400 kHz only (research-sd-board-probe.md); when high speed is built,
   time one deliberate data timeout at 50 MHz. Counter 3's interval falls below the 1 s

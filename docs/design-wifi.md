@@ -348,11 +348,20 @@ A device-kinds row matches the legacy controller and makes its record
 programmed I/O only. The record carries the controller's quirks as data,
 so one controller core serves both controllers: 32-bit access only, the
 write spacing, the capabilities replaced (3.3 V, a 1,024-byte block, and
-no ADMA, as OpenBSD replaces them), the high-speed enable never set, and
-its base clock from the platform record's `clock` for the unit's entry,
-since FreeBSD marks this controller's capabilities missing and asks the
-firmware for the rate (`bcm2835_sdhci.c:119-126`), which erXos cannot
-(PL2). The record marks the line shared, as EMMC2's does.
+no ADMA, as OpenBSD replaces them), and the high-speed enable never set.
+The base clock is found the one way EMMC2's is
+([design-storage.md](design-storage.md#the-sd-host-controller), "The
+controller's clock"), by the function both processes call: the
+base-clock field of `capabilities`, read after each attach's reset for
+all, or, where the field is zero, the platform record's `clock` for the
+unit's entry; with neither, the attach is refused. FreeBSD marks this
+controller's capabilities missing and asks the firmware for the rate
+(`bcm2835_sdhci.c:119-126`), which erXos cannot (PL2), so whether the
+field holds the rate is an open board fact (F4), and each attach logs the
+clock it found. A record `clock` reaches the device process only for a kind
+whose device-kinds row is marked clocked; the legacy controller's is marked
+so, with the rate the board measures, where F4 shows its field zero or
+wrong. The record marks the line shared, as EMMC2's does.
 
 Linux's driver for this controller adds no quirk to these
 ([research-wifi-pi4.md](research-wifi-pi4.md), facts 16 to 23, "fact N"
@@ -2530,7 +2539,7 @@ naming this list, when one is against it.
 | **F2.** `WL_REG_ON`: its line, polarity, power sequence and state at handover | the facts record for all but the state (facts 1 to 5): a line of the firmware's GPIO expander, not a SoC pin, and active-low,
 so the chip runs while the line is high. The state at handover is not in the tree (fact 7): the board probe | No domain reaches the expander (PL2), so nothing in erXos powers the chip: the design depends on the firmware leaving `WL_REG_ON` high at handover, an open board fact. If the probe finds it low, the chip answers no CMD5 and W0 fails with `no_card`. The design then adds no access to the firmware's mailbox or the expander, implicit or otherwise; how the chip gets power returns to the architecture as a decision of its own, taken before anything is built for it |
 | **F3.** A host-wake out-of-band interrupt line | settled by the facts record: there is none (facts 9 and 10) | none is used: the SDIO host polls the card's in-band interrupt |
-| **F4.** The legacy controller's base clock | the board probe, as for EMMC2 ([design-storage.md](design-storage.md#the-sd-host-controller), "The controller's clock"); the tree names the clock manager's EMMC clock with no rate, which the firmware sets, and Linux takes the rate from its clock framework (facts 21 and 34) | the platform record's `clock` for the unit's entry; with none, the SDIO host refuses to attach |
+| **F4.** The legacy controller's base clock | the board probe, as for EMMC2 ([design-storage.md](design-storage.md#the-sd-host-controller), "The controller's clock"); the tree names the clock manager's EMMC clock with no rate, which the firmware sets, and Linux takes the rate from its clock framework (facts 21 and 34) | as EMMC2's: the base-clock field of `capabilities`, which each attach logs, and the platform record's `clock` for the unit's entry where the field is zero; with neither, the SDIO host refuses to attach. A zero or wrong field takes the rate the board measures into the record, which needs the `brcm,bcm2835-sdhci` row of the device kinds marked clocked |
 | **F5.** The bus width and maximum clock the tree gives the slot | settled by the facts record: 4 bits, limited by the controller's base clock (facts 12 to 15) | 4 bits at 25 MHz, which every full-speed SDIO card supports, after identification at 400 kHz; 50 MHz waits for [Performance](#performance) |
 | **F6.** Quirks of Linux's driver for this controller, beyond FreeBSD's and OpenBSD's | settled by the facts record: none beyond them (facts 16 to 23) | [The legacy controller's record](#the-legacy-controllers-record) carries them; the spacing stays 6 us after every non-data write |
 | **F7.** Byte-mode CMD53 limits and delays after function enable | settled by the facts record (facts 24 to 30) | byte mode within 512 bytes and the function's block size, as [The `sdio` interface](#the-sdio-interface) has it; the chip process's waits and their bounds ([The chip](#the-chip), "Waits") |

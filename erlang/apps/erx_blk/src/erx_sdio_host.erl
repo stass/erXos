@@ -15,7 +15,9 @@ make it fail or wait (docs/design-recovery.md, "Restarts are paced").
 
 **An attach** is the full start, the one recovery path: the reset for all,
 the signal enable `irpt_en` written zero and the status enable with the
-card interrupt out, power, the 400 kHz identification clock, then
+card interrupt out, the base clock found as EMMC2's start finds it
+(erx_blk_sdhci:base_clock/2, the record's `clock` under a zero field, and
+refused when neither gives one), power, the 400 kHz identification clock, then
 erx_sdio_card's bring-up, each command issued and polled within 1 s; at its
 end the controller's bus is set to the card's width and its clock to the
 card's. The client the attach names, the grantee's process the attachment's
@@ -97,7 +99,8 @@ attach restarts it at most once per hold.
                  sizes = #{} :: #{function_number() => pos_integer()}, armed = false :: boolean(),
                  due = false :: boolean(),
                  broken = false :: boolean()}).
--record(state, {regs :: erx_blk_sd_regs:regs(), base :: non_neg_integer(),
+-record(state, {regs :: erx_blk_sd_regs:regs(),
+                platform_clock :: pos_integer() | undefined,  % the record's clock, if it has one
                 started :: erx_driver_hold:started(),   % when the start returned, for the hold
                 client = none :: none | #client{}}).
 
@@ -132,16 +135,16 @@ run(Host, Ref, Steps, Ms) ->
 
 init(Record) ->
     case erx_blk_sd_regs:open(Record) of
-        {ok, Regs} -> {ok, #state{regs = Regs, base = maps:get(clock, Record, 0),
+        {ok, Regs} -> {ok, #state{regs = Regs, platform_clock = maps:get(clock, Record, undefined),
                                   started = erx_driver_hold:started()}};
         {error, Reason} -> {stop, {open, Reason}}
     end.
 
 handle_call({attach, Pid}, _From, #state{client = #client{pid = Other}} = S) when Other =/= Pid ->
     {reply, {error, busy}, S};
-handle_call({attach, Pid}, {Holder, _Tag}, #state{regs = Regs, base = Base} = S) when is_pid(Pid) ->
+handle_call({attach, Pid}, {Holder, _Tag}, #state{regs = Regs, platform_clock = Clock} = S) when is_pid(Pid) ->
     Detached = replaced(Holder, S),
-    case bring_up(Regs, Base) of
+    case bring_up(Regs, Clock) of
         {ok, #{ocr := Ocr, functions := Functions}, Up} ->
             Ref = make_ref(),
             Client = #client{pid = Pid, holder = Holder, monitor = monitor(process, Holder), ref = Ref,
@@ -223,9 +226,10 @@ card_interrupt(_Card, S) ->
 
 %%% The bring-up
 
-bring_up(Regs, Base) ->
+bring_up(Regs, Clock) ->
     maybe
         {ok, Reset} ?= erx_blk_sdhci:reset(Regs, reset_all),
+        {ok, Base} ?= logged_base_clock(Reset, Clock),
         {ok, Powered} ?= erx_blk_sdhci:power(erx_blk_sdhci:polled(Reset)),
         {ok, Clocked, _Hz} ?= erx_blk_sdhci:clock(Powered, Base, ?DATA_TIMEOUT, ?IDENTIFICATION_HZ),
         {Action, Card} = erx_sdio_card:new(),
@@ -233,6 +237,14 @@ bring_up(Regs, Base) ->
     else
         {error, Reason} -> {error, {device, detail(Reason)}, Regs}
     end.
+
+%% The base clock as EMMC2's start finds it (erx_blk_sdhci:base_clock/2), with Clock, the
+%% record's, under a zero field; the answer is logged, since the controller's word is a board
+%% fact (docs/design-wifi.md, F4).
+logged_base_clock(Regs, Clock) ->
+    Found = erx_blk_sdhci:base_clock(Regs, Clock),
+    _ = erx_log:debug(["erx_sdio_host: base clock ", io_lib:format("~0p, the record's clock ~0p", [Found, Clock])]),
+    Found.
 
 %% erx_sdio_card's actions performed until it is done or fails.
 card(Regs, Base, {issue, Step}, Card) ->

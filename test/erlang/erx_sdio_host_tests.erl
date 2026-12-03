@@ -81,6 +81,33 @@ attach_without_the_card_detect_input_test() ->
     ?assertMatch({ok, #{ref := _, functions := 1}}, ?H:attach(Host, self(), ?CALL_MS)),
     stop(Host).
 
+%% The base clock is found as EMMC2's start finds it (docs/design-wifi.md, F4): the
+%% capabilities word's BASE_CLOCK field, read after the reset for all, so a record with no
+%% clock reaches CMD5 when the field names one.
+base_clock_from_capabilities_test() ->
+    Record = maps:remove(clock, card(#{capabilities => ?ERX_HW_SDHCI_CAPABILITIES_BASE_CLOCK_PUT(100)})),
+    Host = host(Record),
+    ?assertMatch({ok, #{ref := _, functions := 1}}, ?H:attach(Host, self(), ?CALL_MS)),
+    {_Before, [_Reset | After]} = lists:splitwith(fun(Call) -> Call =/= {write_field, control1, reset_all, 1} end,
+                                                  log(Record)),
+    ?assert(lists:member({read, capabilities}, After)),
+    ?assert(issued(5, Record)),
+    stop(Host).
+
+%% With the field zero and no clock in the record the attach is refused before any
+%% command, never guessed.
+no_base_clock_test() ->
+    Record = maps:remove(clock, card(#{})),
+    Host = host(Record),
+    ?assertEqual({error, {device, {status, no_base_clock}}}, ?H:attach(Host, self(), ?CALL_MS)),
+    ?assertNot(issued(5, Record)),
+    stop(Host).
+
+issued(Index, Record) ->
+    lists:any(fun({command, W}) -> ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(W) =:= Index;
+                 (_) -> false
+              end, log(Record)).
+
 regs(Record) ->
     %% The card's registers follow from the CMD52 writes the host made.
     maps:from_list([{{Fn, Addr}, Byte}
