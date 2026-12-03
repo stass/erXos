@@ -68,17 +68,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   lines); no case shows where another domain's threads land, and no guest seed breaks the root's narrowing
   to the set
   ([design-runtime.md](design-runtime.md#cpus-and-threads)).
-* [High] 0.2 on Fiasco, `test/guest`: the rest of the band suite of
-  [the verification](design-fiasco.md#verification), its app session band and root-only domain form rows,
-  each with its seeded failure in a guest. The band row is `native_task`'s `band` case and base sharing the
-  `system_domain` suite's load, and the sub-space band row the `programs` suite's `spin_band` case; the pure
-  decisions and their seeds are host tests (`test/host/fiasco_band_test.rb`, `test/host/dom_core_test.rb`).
-  The app session band row cannot be judged as written: an app's session runs one normal scheduler for each
-  CPU, so with its seed it takes one quantum in turn beside the interactive domain's thread, which the row's
-  bound of one quantum allows, and its dirty CPU schedulers add two quanta more, still not above the bound
-  reliably. It wants the band row's measure, the interactive domain's work within a tenth
-  beside the spinning app, or a fixture app with more spinning threads than CPUs, which an app's declaration
-  cannot ask for.
+* [High] 0.2 on Fiasco, `test/guest`: the last row of the band suite of
+  [the verification](design-fiasco.md#verification), root-only domain form, with its seeded failure in a guest;
+  it belongs with the domain admission work. The band row is `native_task`'s `band` case and base sharing the
+  `system_domain` suite's load, the sub-space band row the `programs` suite's `spin_band` case and the app
+  session band row the `kiosk` suite's band cells; the pure decisions and their seeds are host tests
+  (`test/host/fiasco_band_test.rb`, `test/host/dom_core_test.rb`).
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco`: whole-space pause and resume by the root, for `fork`'s copy
   and job control: the request answered only once every thread is held, the root never waiting for a thread;
   each thread not already held stopped by `ex_regs` with `Exr_cancel` and `Exr_trigger_exception`, its

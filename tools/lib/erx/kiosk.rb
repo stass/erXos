@@ -115,6 +115,22 @@ module Erx
   # rebuilt image that must fail the cell (Run#svc boots it alone): the domain service's
   # tree/3 answering none for a row's session, after which no session provides a tree
   # and /svc/svcecho does not resolve.
+  #
+  # The band cells (docs/design-fiasco.md, "Verification", app session band), one at each
+  # of BAND_CPUS, boot one fixture package (test/fixtures/app_band), spinner, installed and
+  # not enabled, on the development medium. An app's session takes the app template, the
+  # `limits session` record whose band is `interactive`, as root's session does, and its
+  # plan (erx_dom_plan_app_session) puts it in the app band below. At root's Erlang
+  # shell BAND_EXPRESSION counts the work one loop does in each of BAND_WINDOWS windows of
+  # BAND_WINDOW_MS and keeps the most, alone; then starts one session of spinner through
+  # the start tree's ctl, as `service spinner onestart` does, which binds a looping process
+  # to every normal scheduler it has, waits for its line in the kernel log, and counts
+  # again beside it. Both sessions' grants name the session share's one CPU, so every
+  # scheduler of both runs on it, and the work beside the app must be at least nine tenths
+  # of the work alone (Kiosk.check_band). Seeded, by hand in the tree, a rebuilt image that
+  # must fail the cells (Run#band boots them alone): erx_dom_plan_app_session keeping the
+  # template's band, after which each of the app's schedulers takes its quantum in turn
+  # with root's, and the work falls to about half.
   module Kiosk
     NAME = 'dashboard'
     SERVED = /erx_storage_system: serving the system tree/n
@@ -309,6 +325,60 @@ module Erx
       'KiText=iolist_to_binary(io_lib:format("~0kP",[{[{kiosk_typed,KiSeen}],KiKinds},40]))',
       'binary:part(KiText,0,min(byte_size(KiText),1000))'
     ].join(',').freeze
+    BAND = '-band'
+    BAND_CPUS = [1, 4].freeze
+    BAND_FIXTURE = 'test/fixtures/app_band'
+    # The band cells' fixture package: its name and its declaration in BAND_FIXTURE.
+    BandApp = Data.define(:name, :declaration)
+    BAND_APP = BandApp.new(name: 'spinner', declaration: 'spinner.txt')
+    # Each window spans two hundred of the session share's 1000 us slices
+    # (config/manifest/development.txt), so a stall of a few quanta in one window does not
+    # decide the case, and the best of BAND_WINDOWS is kept.
+    BAND_WINDOWS = 5
+    BAND_WINDOW_MS = 200
+    # The work beside the app is at least BAND_SHARE of the work alone.
+    BAND_SHARE = Rational(9, 10)
+    # How long the measurement may take: two counts, the session's start, and up to
+    # BAND_POLLS polls 500 ms apart for its line.
+    BAND_POLLS = 240
+    BAND_SECONDS = 180
+    # The wait before the count alone, for the session's own start-up work to settle.
+    BAND_SETTLE_MS = 5000
+    # Typed at root's Erlang shell, its whitespace collapsed to single spaces, so its
+    # strings hold no other: Work() counts in each window and answers the most;
+    # Wait(N) polls /proc/kernel/log for the spinner's line. The answer's line names the
+    # ctl write's answer, whether the line came, and the two counts.
+    BAND_EXPRESSION = <<~ERLANG.split.join(' ').concat("\r").freeze
+      (fun() ->
+         Count = fun Loop(End, N) ->
+                   case erlang:monotonic_time(microsecond) < End of true -> Loop(End, N + 1); false -> N end
+                 end,
+         Work = fun() ->
+                  lists:max([Count(erlang:monotonic_time(microsecond) + #{BAND_WINDOW_MS * 1000}, 0)
+                             || _ <- lists:seq(1, #{BAND_WINDOWS})])
+                end,
+         Wait = fun Poll(0) -> false;
+                    Poll(N) ->
+                      case file:read_file("/proc/kernel/log") of
+                        {ok, Log} when is_binary(Log) ->
+                          case binary:match(Log, <<"erx_spinner: spinning">>) of
+                            nomatch -> timer:sleep(500), Poll(N - 1);
+                            _ -> true
+                          end;
+                        _ -> timer:sleep(500), Poll(N - 1)
+                      end
+                end,
+         timer:sleep(#{BAND_SETTLE_MS}),
+         Alone = Work(),
+         Started = erx_svc_client:command(<<"start">>, <<"start #{BAND_APP.name}\\n">>, 5000),
+         Spinning = Started =:= ok andalso Wait(#{BAND_POLLS}),
+         timer:sleep(500),
+         Beside = Work(),
+         io:format("erx_band: ~0p ~0p ~b ~b~n", [Started, Spinning, Alone, Beside])
+       end)().
+    ERLANG
+    # The start tree's answer is an atom or {error,Posix}, so no capture holds a control byte.
+    BAND_ANSWER = /erx_band: ([a-z_{},]+) (true|false) ([0-9]+) ([0-9]+)\r*\n\z/n
     module_function
 
     # Plants the leak in the dashboard copy at app (ImageApps.packed's seed); raises when
@@ -324,7 +394,7 @@ module Erx
       File.write(path, source.sub(LEAK_ANCHOR, LEAK_LINE + LEAK_ANCHOR))
     end
 
-    # A fixture package's app directory under work, for app (a RuntimeApp or an SvcApp) of
+    # A fixture package's app directory under work, for app (a RuntimeApp, an SvcApp or a BandApp) of
     # fixture: the fixture's lib/ copied, so the packer's ebin/ never lands in the source
     # tree, the app's declaration as app.txt, and its name at RUNTIME_PACKAGE.
     def fixture_app(app, fixture:, work:, root:)
@@ -345,6 +415,28 @@ module Erx
       [shell.merge(verify: ->(_text) { check_svc_lines(serial: serial) }, type: SVC_COMMANDS).freeze,
        { name: 'svc-answer', pattern: SVC_ENDS, seconds: APP_STATUS_SECONDS,
          verify: ->(_line) { check_svc_answer(serial: serial) } }.freeze]
+    end
+
+    # The band cells' points from the shell's checkpoint on: once root's session has taken
+    # the console line from the system's command shell (ConsoleLines::SESSION_BANNER), erl
+    # typed at its command shell, BAND_EXPRESSION at its Erlang shell, and the answer
+    # checked (check_band).
+    def band_points(shell)
+      [shell,
+       { name: 'session-shell', pattern: /\A#{Regexp.escape(ConsoleLines::SESSION_BANNER)}\r*\n\z/n, seconds: BAND_SECONDS,
+         type: ProductionImage::Run::ERL_LINE }.freeze,
+       ProductionImage::Run::ERLANG_SHELL.merge(type: BAND_EXPRESSION).freeze,
+       { name: 'band-answer', pattern: BAND_ANSWER, seconds: BAND_SECONDS, verify: ->(line) { check_band(line) } }.freeze]
+    end
+
+    # The band answer's line: the spinner's session started and spinning, and the work
+    # beside it at least BAND_SHARE of the work alone.
+    def check_band(line)
+      started, spinning, alone, beside = line.match(BAND_ANSWER).captures
+      raise Error, "the start tree answered #{started} to the spinner's start" unless started == 'ok'
+      raise Error, "the spinner's session logged no line within #{BAND_POLLS} polls" unless spinning == 'true'
+      raise Error, "root's work beside the spinning app is #{beside}, below #{BAND_SHARE} of #{alone} alone" unless
+        Integer(alone).positive? && Integer(beside) >= BAND_SHARE * Integer(alone)
     end
 
     # Each of SVC_APPS logged its line within RUNTIME_SECONDS of the shell, serving exactly
@@ -634,10 +726,11 @@ module Erx
 
       # Packs the package once (ImageApps.packed_kiosk), then an image of it and one of its
       # altered copy, and boots each at one CPU, the altered cell whatever the first found,
-      # then the quotes cell, the keyboard cell, the front cell, the runtime cell and the svc cell, whose packages are packed
-      # over the kiosk's SDK. Returns { "hvf-1cpu" => 'passed', "hvf-1cpu-altered" =>
-      # 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-keyboard" => 'passed', "hvf-1cpu-front" => 'passed',
-      # "hvf-1cpu-runtime" => 'passed', "hvf-1cpu-svc" => 'passed' }, a cell that failed 'failed' with its reason in
+      # then the quotes cell, the keyboard cell, the front cell, the runtime cell, the svc cell and the
+      # band cells, whose packages are packed over the kiosk's SDK. Returns { "hvf-1cpu" => 'passed',
+      # "hvf-1cpu-altered" => 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-keyboard" => 'passed',
+      # "hvf-1cpu-front" => 'passed', "hvf-1cpu-runtime" => 'passed', "hvf-1cpu-svc" => 'passed',
+      # "hvf-1cpu-band" => 'passed', "hvf-4cpu-band" => 'passed' }, a cell that failed 'failed' with its reason in
       # notes. trusted false seeds the quotes cell: its store trusts another root; front
       # false seeds the front cell: root's display grant has no front.
       def call(jobs: 4, build: true, trusted: true, front: true)
@@ -656,7 +749,20 @@ module Erx
                     keyboard => status(keyboard) { keyboard_boot(keyboard, package, fiasco, work) },
                     fronted => status(fronted) { front_boot(fronted, package, fiasco, work, draw: draw, front: front) },
                     runtime => status(runtime) { runtime_boot(runtime, fiasco, work, sdk: kiosk.sdk) },
-                    svc => status(svc) { svc_boot(svc, fiasco, work, sdk: kiosk.sdk) })
+                    svc => status(svc) { svc_boot(svc, fiasco, work, sdk: kiosk.sdk) },
+                    **band_cells(fiasco, work, sdk: kiosk.sdk))
+      end
+
+      # The band cells alone, in a work directory of their own over an SDK exported there,
+      # as { "hvf-1cpu-band" => 'passed', "hvf-4cpu-band" => 'passed' }, a cell that
+      # failed 'failed' with its reason in notes.
+      def band(jobs: 4, build: true)
+        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
+        fiasco.build(jobs: jobs) if build
+        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-band'))
+        sdk = ImageApps.exported_sdk(FileUtils.mkdir_p(File.join(work, 'sdk')).first, root: @root, runner: @runner,
+                                                                                       compiler: @compiler, linker: @linker)
+        band_cells(fiasco, work, sdk: sdk)
       end
 
       # The runtime cell alone, in a work directory of its own over an SDK it exports there,
@@ -823,6 +929,25 @@ module Erx
         boot(cell, packages, fiasco, work) { |shell, serial, _socket, _directory| Kiosk.svc_points(shell, serial: serial) }
       end
 
+      # The band cells, one boot at each of BAND_CPUS: BAND_APP made into an app directory
+      # (Kiosk.fixture_app) and packed over sdk as the runtime cell's are, installed and not
+      # enabled, on the development medium, and root's work measured from its Erlang shell
+      # (Kiosk.band_points).
+      def band_cells(fiasco, work, sdk:)
+        BAND_CPUS.to_h do |cpus|
+          cell = "hvf-#{cpus}cpu#{BAND}"
+          [cell, status(cell) { band_boot(cell, fiasco, work, sdk: sdk, cpus: cpus) }]
+        end
+      end
+
+      def band_boot(cell, fiasco, work, sdk:, cpus:)
+        directory = FileUtils.mkdir_p(File.join(work, "#{cell}-apps")).first
+        app = Kiosk.fixture_app(BAND_APP, fixture: BAND_FIXTURE, work: directory, root: @root)
+        packages = ImageApps.gather([app], into: FileUtils.mkdir_p(File.join(directory, 'packages')).first, sdk: sdk,
+                                           signer: PackageKey.published, runner: @runner, root: @root, compiler: @compiler)
+        boot(cell, packages, fiasco, work, cpus: cpus, enable: []) { |shell, *| Kiosk.band_points(shell) }
+      end
+
       # The quotes cell's boot against the fixture answering answers, its root in the
       # image's store unless trusted is false, when the store takes another root in its
       # place; with login_key and the relay's forward when given (the soak's). The block
@@ -851,7 +976,8 @@ module Erx
         end
       end
 
-      # Boots packages, each enabled, on the image's release medium at one CPU under HVF, built from
+      # Boots packages, those enable names enabled (by default every one), on the image's
+      # release medium at cpus CPUs under HVF, built from
       # manifest, with nic and root's login key login_key (DevKey::Pair#public_line) when given, as a medium of kind (ProductionImage::MediumKind):
       # the development medium, or a test medium whose trust store adds its roots or whose
       # domain release adds its programs. The block is given the command shell's
@@ -860,33 +986,33 @@ module Erx
       # shell on. usb, when not empty, is the devices on a qemu-xhci at the manifest's xhci
       # slot (PcieDomain.xhci), which share the display's QMP socket.
       def boot(cell, packages, fiasco, work, manifest: @manifest, kind: ProductionImage::MediumKind.development, nic: nil,
-               login_key: nil, usb: [], &points)
+               login_key: nil, usb: [], cpus: CPUS, enable: packages.map(&:name), &points)
         directory = OutputDirectory.prepare(root: @root, mode: 0o700, path: File.join(work, cell))
         production = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                          fiasco: fiasco, login_key: login_key)
-        apps = ImageApps.plan(packages, enable: packages.map(&:name), signers: [], local: false)
+        apps = ImageApps.plan(packages, enable: enable, signers: [], local: false)
         built, written = production.build_medium(directory: File.join(directory, 'image'), manifest_source: manifest, apps: apps,
                                                  kind: kind)
         socket = File.join(directory, 'qmp.sock')
         display = QemuPlan::Display.new(qmp_socket: socket)
-        slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: CPUS, directory: directory,
+        slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: cpus, directory: directory,
                                         display: display)
         pcie = unless usb.empty?
                  QemuPlan::Pcie.new(qmp_socket: socket, functions: { PcieDomain.xhci(@machine.platform).slot => 'qemu-xhci' },
                                     usb: usb)
                end
         Qemu.new(root: @root, runner: @runner, program: @qemu)
-            .run(platform: @machine.platform, accel: 'hvf', cpus: CPUS, image: slot.image, memory_mib: @machine.memory_mib,
+            .run(platform: @machine.platform, accel: 'hvf', cpus: cpus, image: slot.image, memory_mib: @machine.memory_mib,
                  directory: File.join(directory, 'boot'), display: display, pcie: pcie, dtb: slot.tree, disks: slot.disks, nic: nic,
-                 checkpoints: checkpoints(built, slot.choice, manifest: manifest) { |shell| points.call(shell, File.join(directory, 'boot', 'serial.log'), socket, directory) })
+                 checkpoints: checkpoints(built, slot.choice, manifest: manifest, cpus: cpus) { |shell| points.call(shell, File.join(directory, 'boot', 'serial.log'), socket, directory) })
       end
 
       # The production checkpoints of manifest, a test image's when built is one, with the
       # boot value's after the image's identity, and from the command shell on the points
       # the block answers for the shell's checkpoint, its wait raised for the longest cell's
       # checks there.
-      def checkpoints(built, choice, manifest:)
-        points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: MediumBoot::Run::WATCHDOG, cpus: CPUS,
+      def checkpoints(built, choice, manifest:, cpus:)
+        points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: MediumBoot::Run::WATCHDOG, cpus: cpus,
                                                   manifest_source: manifest, memory_mib: @machine.memory_mib,
                                                   test_image: built.test_code)
         at = points.index { |point| point.fetch(:name) == 'image-identity' }
@@ -895,7 +1021,7 @@ module Erx
 
         shell = points.last
         waits = [SHOWN_SECONDS + (DRAW_SECONDS * 3) + DisplayDomain::WAIT_SECONDS,
-                 REFUSED_SECONDS + SETTLE_SECONDS, QUOTES_SECONDS, RUNTIME_SECONDS]
+                 REFUSED_SECONDS + SETTLE_SECONDS, QUOTES_SECONDS, RUNTIME_SECONDS, BAND_SECONDS]
         [*points[0..at], MediumBoot.boot_value_checkpoint(choice), *points[(at + 1)...-1],
          *yield(shell.merge(seconds: shell.fetch(:seconds) + waits.max).freeze)]
       end
