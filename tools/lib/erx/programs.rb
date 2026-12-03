@@ -547,7 +547,9 @@ ERLANG
     # of BAND_WINDOW_MS the longest is kept, and the shortest of those, which the shell
     # prints, must be at most BAND_ECHO_US, so a moment of another domain's work does not
     # fail the case. Were the programs in root_1's own band, they would take a quantum each
-    # in turn before the echo's thread ran again.
+    # in turn before the echo's thread ran again. When a start is refused, the answer is
+    # how many started and each distinct refusal, short enough for the shell's one line, so
+    # a failure names its reason.
     BAND_SPINNERS = 4
     BAND_WINDOWS = 3
     BAND_WINDOW_MS = 100
@@ -560,7 +562,8 @@ ERLANG
       starts = (1..BAND_SPINNERS).map { |each| "erx_program:start(#{spec('spin', 46 + each)})" }.join(', ')
       <<~ERLANG
         (fun() ->
-           case [P || P <- [#{starts}], is_port(P)] of
+           Starts = [#{starts}],
+           case [P || P <- Starts, is_port(P)] of
              Ports when length(Ports) =:= #{BAND_SPINNERS} ->
                timer:sleep(500),
                Shell = self(),
@@ -590,7 +593,7 @@ ERLANG
                Down = [receive {'DOWN', R, port, P, _} -> down after #{WAIT_MS} -> open end || {P, R} <- Refs],
                {spin_band, is_integer(Best), is_integer(Best) andalso Best =< #{BAND_ECHO_US}, Closed,
                 lists:usort(Down), [M || P <- Ports, M <- [receive {P, M} -> M after 0 -> none end], M =/= none]};
-             Started -> {spin_band, Started}
+             Started -> {spin_band, length(Started), lists:usort([R || R <- Starts, not is_port(R)])}
            end
          end)().
       ERLANG
