@@ -1544,7 +1544,7 @@ every row and writes the bundle:
 | `bound N` | the most rows it reads |
 | `id FIELD` | the row's identifier in its path |
 | `attr KEY REPORTER FIELD [as MAP \| flags ENUM]` | the field that holds an attribute, the reporter whose state it is, and for an enumeration the map from the image's values to the schema's atoms; for a word of combinable flags, the enumeration of the image's debug information that names its bits, shown as the word and its set bits' names, and `unsupported` to `inspect` |
-| `context FIELD LAYOUT` | for a thread, where its saved registers lie, so `bt` can start there |
+| `context FIELD LAYOUT` | for a thread, where its saved registers lie, so `bt` can start there: FIELD and the layout of what it points at, one of a closed set, `switch_stack` alone so far: a pointer to the stack a switched-out thread left at its last switch, with the continuation address at it and the frame pointer eight bytes above ([A thread's registers](#a-threads-registers)) |
 | `map NAME ENUMERATOR ATOM` | one entry of such a map: an enumerator of the field's enumeration and the schema's atom for it |
 
 A FIELD is `TYPE.PATH`, a class and a path in it as `print` shows one.
@@ -1569,6 +1569,7 @@ no debug information and does no arithmetic but adding an offset:
 | `only CLASS size N TYPE OFF...` | a class of the rows, its size, and the offset in it of each TYPE a field line names |
 | `bound N` | the most rows read |
 | `id TYPE.PATH OFF SIZE ENC` | the identifier's field: its offset in TYPE, its size and its encoding |
+| `context TYPE.PATH OFF SIZE ENC LAYOUT` | the saved context's field, as `id`'s, a pointer, and its layout |
 | `attr KEY REPORTER TYPE.PATH OFF SIZE ENC [bits SHIFT WIDTH] flags ENUM` | an attribute's field, as `id`'s, with a bit field's place |
 | `flag ENUM VALUE NAME` | a single-bit enumerator of the flags' enumeration, its value in hexadecimal; a value with two names has two lines |
 | `end` | the walk ends |

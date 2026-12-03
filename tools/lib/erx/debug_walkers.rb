@@ -31,6 +31,12 @@ module Erx
   #   bound N                     the most rows the walk reads
   #   id TYPE.FIELD               the row's identifier
   #   attr KEY REPORTER TYPE.FIELD flags ENUM
+  #   context TYPE.FIELD LAYOUT   where a thread's saved registers lie
+  #
+  # A walk has at most one context line. LAYOUT is one of LAYOUTS: switch_stack,
+  # a pointer to the stack a switched-out thread left at its last switch, the
+  # continuation address at it and the frame pointer eight bytes above
+  # (Fiasco's Context._kernel_sp; docs/design-debugger.md, "A thread's registers").
   #
   # A field is TYPE.PATH: a path as print and list take one (DebugPrint.field)
   # in TYPE, a class that is a part of every `only` class once.
@@ -41,6 +47,7 @@ module Erx
     SOURCE = 'fiasco/erx_walkers.txt'
     RESOLVED = 'walkers.txt'
     BOUND_MAX = 65_536
+    LAYOUTS = %w[switch_stack].freeze
     INSPECTION = 'abi/inspection.txt'
     # The tree this generator is part of, whose inspection schema it checks against.
     TREE = File.expand_path('../../..', __dir__)
@@ -123,7 +130,7 @@ module Erx
       # Each line's shape: a lowercase word is itself, an uppercase one any word.
       SHAPES = { 'from' => 'from symbol CLASS::MEMBER', 'step' => 'step list TYPE.FIELD', 'base' => 'base CLASS',
                  'only' => 'only CLASS', 'bound' => 'bound N', 'id' => 'id TYPE.FIELD',
-                 'attr' => 'attr KEY REPORTER TYPE.FIELD flags ENUM' }.transform_values(&:split).freeze
+                 'attr' => 'attr KEY REPORTER TYPE.FIELD flags ENUM', 'context' => 'context TYPE.FIELD LAYOUT' }.transform_values(&:split).freeze
       ONCE = %w[from step base bound id].freeze
 
       def initialize(walk, source:, image:)
@@ -140,6 +147,7 @@ module Erx
           refuse(walk.lines[word][1], "a second #{word} line") if walk.lines[word].size > 1
         end
         refuse(walk.line, "the walk of #{walk.kind} has no only line") if walk.lines['only'].empty?
+        refuse(walk.lines['context'][1], 'a second context line') if walk.lines['context'].size > 1
         walk.lines['attr'].group_by { |line| line.words[1] }.each_value do |lines|
           refuse(lines[1], "a second attr #{lines[1].words[1]} line") if lines.size > 1
         end
@@ -148,7 +156,7 @@ module Erx
       def text
         step, target, node = link
         lines = ["walk #{@walk.kind}", head(step, target), "step list #{step.type}.#{step.path} link #{step.offset} node #{node}", "base #{base}",
-                 *only, "bound #{bound}", "id #{shown(id)}", *attributes, 'end']
+                 *only, "bound #{bound}", "id #{shown(id)}", *context, *attributes, 'end']
         "#{lines.join("\n")}\n"
       end
 
@@ -217,7 +225,8 @@ module Erx
 
       # Each only class with its size and the offset in it of each TYPE a field names.
       def only
-        types = [one('step').words[2], one('id').words[1], *@walk.lines['attr'].map { |each| each.words[3] }].map { |each| each.split('.').first }.uniq
+        types = [one('step').words[2], one('id').words[1], *@walk.lines['context'].map { |each| each.words[1] },
+                 *@walk.lines['attr'].map { |each| each.words[3] }].map { |each| each.split('.').first }.uniq
         @walk.lines['only'].map do |line|
           layout = at(line) { @image.layout(line.words[1]) }
           parts = DebugPrint.values(layout).flat_map(&:parts)
@@ -242,6 +251,17 @@ module Erx
         found = field(line, line.words[1])
         refuse(line, "#{line.words[1]} is #{found.encoding}, not an integer") unless %w[unsigned signed].include?(found.encoding) && !found.bits
         found
+      end
+
+      # The context line, if the walk has one: a pointer field and its layout.
+      def context
+        @walk.lines['context'].map do |line|
+          _, text, layout = line.words
+          refuse(line, "#{layout} is not a context layout: #{LAYOUTS.join(', ')}") unless LAYOUTS.include?(layout)
+          found = field(line, text)
+          refuse(line, "#{text} is #{found.encoding}, not a pointer to a saved stack") unless found.encoding == 'pointer'
+          "context #{shown(found)} #{layout}"
+        end
       end
 
       # Each attribute with its field, and for flags each single-bit

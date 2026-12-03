@@ -25,6 +25,7 @@ class DebugWalkersTest < Minitest::Test
       only Idle
       bound 64
       id Debug.id
+      context Context.kernel_sp switch_stack
       attr state kernel Context.state flags State
   TEXT
 
@@ -59,6 +60,7 @@ class DebugWalkersTest < Minitest::Test
       only Idle size 56 Debug 0 Context 32
       bound 64
       id Debug.id 24 8 unsigned
+      context Context.kernel_sp 0 8 pointer switch_stack
       attr state kernel Context.state 8 8 unsigned flags State
       flag State 0x1 st_ready
       flag State 0x2 st_wait
@@ -70,7 +72,7 @@ class DebugWalkersTest < Minitest::Test
 
   def test_a_field_the_image_lacks_fails_at_its_line
     assert_equal 'walkers.txt:8: idd names no member of Debug', refusal(WALK.sub('Debug.id', 'Debug.idd'))
-    assert_equal 'walkers.txt:9: Context is not an enumeration', refusal(WALK.sub('flags State', 'flags Context'))
+    assert_equal 'walkers.txt:10: Context is not an enumeration', refusal(WALK.sub('flags State', 'flags Context'))
   end
 
   def test_a_thread_class_no_only_line_names_fails_naming_it
@@ -85,7 +87,7 @@ class DebugWalkersTest < Minitest::Test
 
   def test_the_schema_and_the_lines_are_checked
     assert_equal 'walkers.txt:1: threads is not a kind abi/inspection.txt declares', refusal(WALK.sub('walk thread', 'walk threads'))
-    assert_equal 'walkers.txt:9: root does not report thread state', refusal(WALK.sub('kernel Context', 'root Context'))
+    assert_equal 'walkers.txt:10: root does not report thread state', refusal(WALK.sub('kernel Context', 'root Context'))
     assert_equal 'walkers.txt:1: the walk of thread has no bound line', refusal(WALK.sub("  bound 64\n", ''))
     assert_equal 'walkers.txt:1: from before any walk line', refusal("from symbol Debug::objects\n")
   end
@@ -94,8 +96,15 @@ class DebugWalkersTest < Minitest::Test
   # line is refused at its number, never read past its end.
   def test_a_line_of_the_wrong_shape_is_refused_at_its_line
     assert_equal 'walkers.txt:8: expected `id TYPE.FIELD`', refusal(WALK.sub('id Debug.id', 'id'))
-    assert_equal 'walkers.txt:9: expected `attr KEY REPORTER TYPE.FIELD flags ENUM`', refusal(WALK.sub(/attr .*/, 'attr state'))
+    assert_equal 'walkers.txt:10: expected `attr KEY REPORTER TYPE.FIELD flags ENUM`', refusal(WALK.sub(/attr .*/, 'attr state'))
     assert_equal 'walkers.txt:3: expected `step list TYPE.FIELD`', refusal(WALK.sub('step list', 'step table'))
+  end
+
+  def test_a_context_is_a_pointer_in_a_known_layout
+    assert_equal 'walkers.txt:9: Context.state is unsigned, not a pointer to a saved stack',
+                 refusal(WALK.sub('Context.kernel_sp switch', 'Context.state switch'))
+    assert_equal 'walkers.txt:9: saved_regs is not a context layout: switch_stack', refusal(WALK.sub('switch_stack', 'saved_regs'))
+    assert_equal 'walkers.txt:11: a second context line', refusal(WALK + "  context Context.kernel_sp switch_stack\n")
   end
 
   def test_an_untyped_link_is_refused
@@ -104,8 +113,8 @@ class DebugWalkersTest < Minitest::Test
   end
 
   def test_a_repeated_walk_or_attribute_is_refused
-    assert_equal 'walkers.txt:10: a second walk of thread', refusal(WALK + WALK)
-    assert_equal 'walkers.txt:10: a second attr state line', refusal("#{WALK}  attr state kernel Context.state flags State\n")
+    assert_equal 'walkers.txt:11: a second walk of thread', refusal(WALK + WALK)
+    assert_equal 'walkers.txt:11: a second attr state line', refusal("#{WALK}  attr state kernel Context.state flags State\n")
   end
 
   Toolchain = Data.define(:dumper) do

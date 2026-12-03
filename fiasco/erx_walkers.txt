@@ -15,4 +15,5 @@ walk thread
   only App_cpu_thread
   bound 4096
   id Kobject_dbg._dbg_id
+  context Context._kernel_sp switch_stack
   attr state kernel Context_base._state flags Thread_state

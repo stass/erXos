@@ -35,7 +35,7 @@ struct Debug : Item {
 enum State : unsigned long { st_ready = 1, st_wait = 2, st_both = 3, st_dead = 8, st_gone = 8 };
 
 struct Context {
-	unsigned long pad;
+	unsigned long *kernel_sp;
 	unsigned long state;
 };
 
