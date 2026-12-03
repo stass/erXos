@@ -2,9 +2,11 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require_relative 'arch_translate'
 require_relative 'crash_frame'
 require_relative 'debug_anchor'
 require_relative 'debug_bundle'
+require_relative 'debug_x'
 require_relative 'fiasco_toolchain'
 require_relative 'kernel_symbols'
 require_relative 'line_escape'
@@ -18,8 +20,10 @@ module Erx
   # input. The target is a file: a crash record's bytes, a console log that
   # holds its crash frame, or a memory image, told apart by the first bytes.
   # Of a memory image this build reads its CPUs' register notes (MemoryImage)
-  # and its anchor, and through the anchor the stop slots and the crash
-  # record (DebugAnchor); a console, a stub and a recorded run are refused as
+  # and its anchor, through the anchor the stop slots and the crash record
+  # (DebugAnchor), and the lines of x, each through the walk of its space
+  # and the checked read of the anchor's readable-RAM map (DebugX,
+  # ArchTranslate); a console, a stub and a recorded run are refused as
   # unsupported targets.
   #
   # Every byte of a target is untrusted. CrashFrame reads and checks the
@@ -163,8 +167,9 @@ module Erx
       # address, where the prompt, which prints as it goes, says it.
       def command
         @bare = nil
+        @asked = false
         lines = yield
-        index = @bare && lines.index { |line| line.equal?(@bare) }
+        index = @bare ? lines.index { |line| line.equal?(@bare) } : (0 if @asked)
         index ? [*lines.first(index), "symbols: none: #{@why}; addresses are numbers", *lines.drop(index)] : lines
       end
 
@@ -177,6 +182,14 @@ module Erx
         line = [*head, *words].join(' ')
         @bare ||= line if symbols.nil? && !addresses.empty?
         line
+      end
+
+      # The [name, offset] of the function value falls in, or nil. A command
+      # that asks before its first line, as each line of x/g does, has the
+      # reason symbols are missing before that line.
+      def at(value)
+        @asked = true if symbols.nil?
+        symbols&.at(value, cut: @cut)
       end
 
       private
@@ -196,38 +209,40 @@ module Erx
     def answer(target, words)
       raise Refusal, 'a command word is not valid UTF-8' unless words.all?(&:valid_encoding?)
 
-      command, arguments = lookup(words)
+      command, arguments, letter = lookup(words)
       if arguments.size > command.arity
         raise Refusal, "#{command.name} takes #{command.arity.zero? ? 'no' : "at most #{command.arity}"} argument#{'s' unless command.arity == 1}"
       end
 
       return help_lines if command.name == 'help'
 
-      target.answer(command, arguments)
+      target.answer(command, command.units ? [letter, *arguments] : arguments)
     end
     private_class_method :answer
 
-    # The command words name and the arguments after them; a refusal for an unknown name.
+    # The command words name, the arguments after them and the unit letter
+    # typed after its name (nil for none); a refusal for an unknown name. A
+    # command with units takes the letter as its first argument.
     def lookup(words)
-      head = [unit_name(words.first)]
+      name, letter = unit_word(words.first)
       two = BY_WORDS[words.first(2)]
-      return [two, words.drop(2)] if two && words.size >= 2
+      return [two, words.drop(2), nil] if two && words.size >= 2
 
-      one = BY_WORDS[head]
+      one = BY_WORDS[[name]]
       raise Refusal, "unknown command: #{words.first}" if one.nil?
 
-      [one, words.drop(1)]
+      [one, words.drop(1), letter]
     end
     private_class_method :lookup
 
     # A word that is a command's name, a slash and one of its unit letters
-    # (ddb's x/b) as that name; any other word as it is.
-    def unit_name(word)
+    # (ddb's x/b) as that name and the letter; any other word as it is.
+    def unit_word(word)
       name, unit = word.split('/', 2)
       command = BY_WORDS[[name]]
-      unit&.size == 1 && command&.units&.include?(unit) ? name : word
+      unit&.size == 1 && command&.units&.include?(unit) ? [name, unit] : [word, nil]
     end
-    private_class_method :unit_name
+    private_class_method :unit_word
 
     def help_lines = TABLE.map(&:help_line)
     private_class_method :help_lines
@@ -513,9 +528,10 @@ module Erx
     # and its record the crash buffer's; when it did not, its CPUs are its
     # register notes, a CPU a note in the file's order. Without an anchor,
     # regs of a CPU named still reads the notes, and every other command is
-    # refused naming why there is none.
+    # refused naming why there is none. x reads memory only through the
+    # anchor's map, so it too needs the anchor.
     class ImageTarget
-      HOLDS = 'of a memory image this tool reads the anchor, the stop slots, the crash record and the register notes alone'
+      HOLDS = 'of a memory image this tool reads the anchor, the stop slots, the crash record, the register notes and the lines of x alone'
 
       attr_reader :name
 
@@ -530,11 +546,12 @@ module Erx
 
       def answer(command, arguments)
         raise Refusal, "#{command.name} needs #{command.need_words}: a memory image holds none" unless %w[cpus memory].include?(command.need)
+        return @names.command { x(*arguments) } if command.name == 'x' && machine
         return machine.answer(command, arguments) if machine
         return @names.command { notes_registers(arguments) } if command.name == 'regs'
 
         raise Refusal, "#{command.name} needs the image's anchor and what it names: #{@why}"
-      rescue MemoryImage::Refused => error
+      rescue MemoryImage::Refused, DebugAnchor::Refused, DebugX::Refused, ArchTranslate::Refused => error
         raise Refusal, "#{command.name}: #{error.message}"
       end
 
@@ -590,6 +607,49 @@ module Erx
         { record: record, text: result.text }
       rescue DebugAnchor::Refused => error
         { missing: error.message }
+      end
+
+      # x over the image: each line's bytes through the checked read of the
+      # anchor's readable-RAM map, after the walk of the line's space for a
+      # virtual address.
+      def x(letter, word = nil)
+        request = DebugX.request(letter, word)
+        DebugX.lines(request, symbol: @names.method(:at), &reader(request))
+      end
+
+      # How a request's lines are read: a physical address through the
+      # checked read alone, a virtual one through its space's walk first.
+      def reader(request)
+        checked = ArchTranslate::CheckedRead.new(ram: @anchor.ram, memory: @image)
+        return checked.method(:read) if request.space == 'p'
+
+        root, half = space(request)
+        lambda do |address, length|
+          ArchTranslate.read(checked, root: root, translation: @anchor.translation, half: half, address: address, length: length)
+        end
+      end
+
+      # The translation root and half of a request's space: the kernel's
+      # for none, the root task's for root, and for cpuN the space CPU N was
+      # in when it stopped, from its stop slot.
+      def space(request)
+        case request.space
+        when nil then [@anchor.kernel_root, :kernel]
+        when 'root'
+          raise Refusal, 'x: the anchor names no root task space' if @anchor.root_task_root.zero?
+
+          [@anchor.root_task_root, :space]
+        else [cpu_root(request.cpu), :space]
+        end
+      end
+
+      def cpu_root(cpu)
+        raise Refusal, "x: cpu#{cpu} names the space a CPU stopped in, and the machine did not stop itself" unless @anchor.stopped?
+
+        slot = DebugAnchor.cpus(@image, @anchor).find { |each| each.cpu == cpu }
+        raise Refusal, "x: cpu #{cpu} published no stop slot with registers, so its space is unknown" if slot&.root.nil?
+
+        slot.root
       end
 
       # The registers of the CPU arguments name, from its register note: with

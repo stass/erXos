@@ -254,11 +254,11 @@ class DebugTest < Minitest::Test
 
   # debug over a stop image in a tree that holds a bundle of BUILD, whose
   # kernel image names nothing.
-  def anchored(bytes, *command)
+  def anchored(bytes, *command, none: false)
     Dir.mktmpdir('debug-test-anchored') do |root|
       FileUtils.mkdir_p(Erx::DebugBundle.directory(root: root, build_id: BUILD))
       File.write(File.join(Erx::DebugBundle.directory(root: root, build_id: BUILD), Erx::DebugBundle::KERNEL), 'not an image')
-      debug(bytes, *command, root: root)
+      debug(bytes, *command, root: root, none: none)
     end
   end
 
@@ -294,7 +294,7 @@ class DebugTest < Minitest::Test
     assert_equal [NOT_STOPPED, 'gpr0 0x0000000000019000'], anchored(running, 'regs', '1').first.first(2)
     { %w[regs] => 'regs needs a CPU named: the machine did not stop itself', %w[bt] => 'bt needs a CPU named',
       %w[bt 1] => 'needs its stack walked in memory', %w[log] => 'log needs the crash record: the machine did not stop itself',
-      %w[x 0] => 'x needs memory: of a memory image this tool reads the anchor' }.each do |command, said|
+      %w[threads] => 'threads needs memory: of a memory image this tool reads the anchor' }.each do |command, said|
       _, status, err = anchored(running, *command)
       assert_equal 1, status, command.join(' ')
       assert_match(/#{said}/, err, command.join(' '))
@@ -334,6 +334,75 @@ class DebugTest < Minitest::Test
     assert_equal 1, status
     assert_match(/show panic needs the crash record: the crash buffer at p:0x\h{16} holds no record$/, err)
     assert_equal 0, anchored(cleared, 'cpus')[1]
+  end
+
+  # A stopped image whose tables map the kernel's KERNEL_PAGE and the root
+  # task's SPACE_PAGE to DATA, through four levels of 4 KiB tables; the L3
+  # entries after DATA's point at a hole in the anchor's map, at RAM the map
+  # allows past the image's end, and at nothing. The map holds 64 pages,
+  # the image 24. CPU 1's slot names the root task's space, its root word
+  # carrying an ASID.
+  KERNEL_PAGE = 0xffff_0000_4000_8000
+  SPACE_PAGE = 0x0000_0080_4000_8000
+  RAM = Erx::DebugAnchorFuzz::RAM
+  AT = { kernel_l0: 0x1000, l1: 0x10000, l2: 0x11000, l3: 0x12000, data: 0x13000, space_l0: 0x14000 }.freeze
+  # Both halves 48 bits with a 4 KiB granule, output 48 bits.
+  TRANSLATION = (16 << 16) | (2 << 30) | (5 << 32) | 16
+
+  def x_image(stop: 3)
+    entry = ->(table, index, target) { [AT.fetch(table) + (index * 8), [target | 3].pack('Q<')] }
+    data = "\x7fELF\x02\x01\x01".b.ljust(16, "\0") + [LEADER_PC].pack('Q<')
+    writes = [entry.(:kernel_l0, 0, RAM + AT[:l1]), entry.(:space_l0, 1, RAM + AT[:l1]), entry.(:l1, 1, RAM + AT[:l2]),
+              entry.(:l2, 0, RAM + AT[:l3]), entry.(:l3, 8, RAM + AT[:data]), entry.(:l3, 9, 0x9000_0000),
+              entry.(:l3, 10, RAM + 0x30000), [AT[:data], data], [AT[:data] + 0xff8, [0x1122_3344_5566_7788].pack('Q<')]].to_h
+    page = ANCHOR.anchor_page('ram' => [[RAM, 64 * 4096]], 'translation' => TRANSLATION, 'kernel_root' => RAM + AT[:kernel_l0],
+                              'root_task_root' => RAM + AT[:space_l0], 'stop' => stop)
+    slots = ANCHOR::SLOTS.merge(1 => ANCHOR::SLOTS[1].merge(root: (5 << 48) | (RAM + AT[:space_l0])))
+    ANCHOR.stop_image(page: page, slots: slots, record: ANCHOR.record, writes: writes)
+  end
+
+  def test_x_reads_each_space_through_its_tables_and_the_map
+    image = x_image
+    { %W[x/b #{format('0x%x', KERNEL_PAGE)},16] => ['0xffff000040008000  7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00  |.ELF............|'],
+      %w[x/l p:0x40013000,5] => ['p:0x0000000040013000  464c457f 00010102 00000000 00000000', 'p:0x0000000040013010  00081234'],
+      %W[x/l root:#{format('0x%x', SPACE_PAGE)}] => ['root:0x0000008040008000  464c457f'],
+      %w[x/h cpu1:0x8040008004,2] => ['cpu1:0x0000008040008004  0102 0001'],
+      %w[x/b ffff00004000800e,4] => ['0xffff00004000800e  00 00                                            |..|',
+                                     '0xffff000040008010  34 12                                            |4.|'],
+      %w[x/g 0xffff000040008ff8,3] => ['0xffff000040008ff8  1122334455667788', '0xffff000040009000  not memory'],
+      %w[x 0xffff00004000a000] => ['0xffff00004000a000  not here'],
+      %w[x 0xffff00004000b000] => ['0xffff00004000b000  not mapped'],
+      %w[x root:0x40008000] => ['root:0x0000000040008000  not mapped'],
+      %w[x 0x0000008040008000] => ['0x0000008040008000  not mapped'] }.each do |command, lines|
+      got, status, = anchored(image, *command)
+      assert_equal [lines, 0], [got, status], command.join(' ')
+    end
+    # x/g asks the symbols for a name as it makes its first line, so the
+    # reason there are none comes first; a line that reads nothing, and a
+    # unit that shows no symbol, ask nothing.
+    got, = anchored(image, 'x', '0xffff000040008010', none: true)
+    assert_match(/\Asymbols: none: .*; addresses are numbers\z/, got.first)
+    assert_equal '0xffff000040008010  ffff000000081234', got.last
+    assert_equal ['0xffff00004000b000  not mapped'], anchored(image, 'x', '0xffff00004000b000', none: true).first
+    assert_equal 1, anchored(image, 'x/l', '0xffff000040008010', none: true).first.size
+  end
+
+  def test_x_refuses_in_one_line_before_it_reads
+    image = x_image
+    { %w[x] => 'x: needs an address', %w[x q:0] => 'x: not an address: q:0', %w[x 0,0] => 'x: a count of zero reads nothing',
+      %w[x/b 0,4097] => 'x: 4097 units of 1 bytes are more than hold_read_max, 4096 bytes',
+      %w[x 0xfffffffffffffff8,2] => 'x: the range from 0xfffffffffffffff8 runs past the top of the address space',
+      %w[x/h 1] => 'x: 0x0000000000000001 is not a multiple of 2 bytes', %w[x cpu64:0] => 'x: cpu64 is past the CPU limit 64',
+      %w[x cpu3:0] => 'x: cpu 3 published no stop slot with registers, so its space is unknown',
+      %w[x/z 0] => 'unknown command: x/z' }.each do |command, said|
+      got, status, err = anchored(image, *command)
+      assert_equal [[], 1, "#{said}\n"], [got, status, err], command.join(' ')
+    end
+    _, status, err = anchored(x_image(stop: 0), 'x', 'cpu1:0')
+    assert_equal [1, "x: cpu1 names the space a CPU stopped in, and the machine did not stop itself\n"], [status, err]
+    assert_equal ['0xffff000040008000  464c457f'], anchored(x_image(stop: 0), 'x/l', '0xffff000040008000').first
+    _, status, err = anchored(ANCHOR.stop_image(page: ANCHOR.anchor_page, slots: ANCHOR::SLOTS, record: ''), 'x', '0')
+    assert_equal [1, "x: the translation word 0x0000000000000010 names no granule for the kernel half\n"], [status, err]
   end
 
   # A file that shrinks after its headers were checked is refused by the

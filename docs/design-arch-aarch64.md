@@ -625,9 +625,12 @@ and `cpsr`.
 `TCR_EL1`, its `kernel_root` is `TTBR1_EL1` and its `root_task_root` the
 root task's `TTBR0_EL1`, each without its ASID field. The tool's walk is
 the walk of [Translation](#translation), with the address sizes and the
-granule taken from `TCR_EL1`, so it assumes neither kernel's layout, and
-its host model covers every descriptor kind at every level, as the model
-of `erx_uword_load` does ([Kernel access to memory](#kernel-access-to-memory)).
+granule taken from `TCR_EL1`, so it assumes neither kernel's layout; it
+reads the 48-bit output form both kernels configure and refuses a word
+that names a 52-bit form (`TCR_EL1.DS` set, or `IPS` past 48 bits), and a
+root from a stop slot loses its ASID and `CnP` bits first. Its host
+model covers every descriptor kind at every level, as the model of
+`erx_uword_load` does ([Kernel access to memory](#kernel-access-to-memory)).
 The prompt of a held machine has the same walk as a pure C17 function of
 the same three inputs, which reads each descriptor through the hold's
 checked read, so a table entry or a final address outside readable RAM is

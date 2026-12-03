@@ -117,9 +117,13 @@ module Erx
 
     # NAME+0xOFFSET for an address inside a function, nil for any other; with
     # cut, the name as the kernel symbol table keeps it (NAME_MAX bytes).
-    def name(address, cut: false)
+    def name(address, cut: false) = at(address, cut: cut)&.then { |name, offset| format('%s+0x%x', name, offset) }
+
+    # [NAME, OFFSET] for an address inside a function, nil for any other,
+    # the name cut as name cuts it.
+    def at(address, cut: false)
       function = function_at(address)
-      function && format('%s+0x%x', cut ? function.name.byteslice(0, NAME_MAX) : function.name, address - function.start)
+      function && [cut ? function.name.byteslice(0, NAME_MAX) : function.name, address - function.start]
     end
   end
 end

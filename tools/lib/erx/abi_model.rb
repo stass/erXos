@@ -299,6 +299,7 @@ module Erx
         session_table(all_constants, abi.line) if all_constants.key?('programs_quota')
         Names.validate(types: types, constants: all_constants, calls: calls,
                        readers: readers, marks: marks, architecture: architecture, line: abi.line)
+        commands = validate_commands(by_kind)
         result = Schema.new(version: version, architecture: architecture, types: types.freeze,
                    type_order: type_order.freeze, constants: all_constants.sort.to_h.freeze,
                    rights: rights.freeze, objects: objects.freeze, kinds: kinds.freeze, caps: caps.freeze,
@@ -309,7 +310,7 @@ module Erx
                    statuses: status_values(by_kind), signals: signals, faults: faults,
                    errnos: errnos, elements: elements.sort_by(&:name).freeze,
                    termios: validate_termios(by_kind), marks: marks,
-                   commands: commands = validate_commands(by_kind),
+                   commands: commands,
                    units: DebugUnits.validate(by_kind, commands)).freeze
         freeze_value(result)
       end

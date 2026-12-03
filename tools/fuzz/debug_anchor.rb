@@ -30,13 +30,13 @@ module Erx
     ANCHOR = DebugAnchor
     PAGE = ANCHOR::PAGE
     BUILD = 'BUILDID8'.unpack1('H*')
-    # The stop image's RAM: one segment of 16 pages, the anchor's page, the
+    # The stop image's RAM: one segment of 24 pages, the anchor's page, the
     # slots' array and the crash buffer at these offsets, and the page a
     # forgery is copied to.
     RAM = 0x4000_0000
-    RAM_PAGES = 16
+    RAM_PAGES = 24
     AT = { anchor: 0x2000, slots: 0x4000, record: 0xa000, forgery: 0xf000 }.freeze
-    COMMANDS = ['report', 'show panic', 'cpus', 'regs', 'regs 0', 'regs 3', 'bt', 'bt 1', 'log', 'trace 2', 'x 0'].freeze
+    COMMANDS = ['report', 'show panic', 'cpus', 'regs', 'regs 0', 'regs 3', 'bt', 'bt 1', 'log', 'trace 2', 'x 0', 'x/b p:0x40002000,64', 'x cpu2:0'].freeze
 
     module_function
 
@@ -57,27 +57,30 @@ module Erx
 
     def range_fields(range) = { 'base' => range&.first || 0, 'length' => range&.last || 0 }
 
-    # The stop slot array: slots maps a CPU to its state's name, its aux word
-    # and its registers (erx_regs values); every other slot is unpublished.
+    # The stop slot array: slots maps a CPU to its state's name, its aux word,
+    # its registers (erx_regs values) and its space's root; every other slot
+    # is unpublished.
     def slots_bytes(slots)
       empty = { 'state' => 0, 'aux' => 0, 'regs' => stop_regs(MemoryImageFuzz.registers(0)) }
       (0...ANCHOR::CPU_LIMIT).map do |cpu|
         slot = slots[cpu]
         fields = slot ? { 'state' => CODEC.member('stop_cpu_state', slot.fetch(:state)), 'aux' => slot.fetch(:aux, 0),
-                          'regs' => stop_regs(slot.fetch(:regs, MemoryImageFuzz.registers(0))) } : empty
+                          'regs' => stop_regs(slot.fetch(:regs, MemoryImageFuzz.registers(0)), root: slot.fetch(:root, 0)) } : empty
         CODEC.encode_layout('erx_machine_stop_slot', fields)
       end.join.b
     end
 
-    def stop_regs(regs) = { 'regs' => regs, 'space_root' => 0, 'cause' => 0, 'addr' => 0 }
+    def stop_regs(regs, root: 0) = { 'regs' => regs, 'space_root' => root, 'cause' => 0, 'addr' => 0 }
 
     # A memory image of the RAM segment holding page at the anchor's place,
     # the slots, the crash buffer's bytes and, when given, a forgery's page;
-    # notes are register notes in CPU order.
-    def stop_image(page:, slots:, record:, notes: [], forgery: nil)
+    # notes are register notes in CPU order, and writes maps an offset in
+    # RAM to bytes written there last.
+    def stop_image(page:, slots:, record:, notes: [], forgery: nil, writes: {})
       ram = "\0".b * (RAM_PAGES * PAGE)
       { anchor: page, slots: slots_bytes(slots), record: record.byteslice(0, AT.fetch(:forgery) - AT.fetch(:record)),
         forgery: forgery }.compact.each { |part, bytes| ram[AT.fetch(part), bytes.bytesize] = bytes }
+      writes.each { |at, bytes| ram[at, bytes.bytesize] = bytes }
       MemoryImageFuzz.core(segments: [MemoryImageFuzz::Segment.new(physical: RAM, bytes: ram)], cpus: notes)
     end
 

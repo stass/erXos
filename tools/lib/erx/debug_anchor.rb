@@ -57,8 +57,10 @@ module Erx
 
     # One CPU's stop slot as its CPU published it: its number, its state (a
     # stop_cpu_state value), the auxiliary word and, for a state with
-    # registers, its erx_regs values; nil for a state without.
-    Slot = Data.define(:cpu, :state, :aux, :regs)
+    # registers, its erx_regs values and the translation root of the space
+    # it was in, the register word as the CPU read it; nil for a
+    # state without.
+    Slot = Data.define(:cpu, :state, :aux, :regs, :root)
 
     module_function
 
@@ -128,10 +130,16 @@ module Erx
         next if state.zero?
         raise Refused, "the stop slot of cpu #{cpu} holds state #{state}, which is no stop state" unless STATES.key?(state)
 
-        Slot.new(cpu: cpu, state: state, aux: slot.fetch('aux'),
-                 regs: CrashFrame::WITH_REGISTERS.include?(state) ? slot.fetch('regs').fetch('regs') : nil)
+        Slot.new(cpu: cpu, state: state, aux: slot.fetch('aux'), **stop_registers(state, slot.fetch('regs')))
       end
     end
+
+    def stop_registers(state, regs)
+      return { regs: nil, root: nil } unless CrashFrame::WITH_REGISTERS.include?(state)
+
+      { regs: regs.fetch('regs'), root: regs.fetch('space_root') }
+    end
+    private_class_method :stop_registers
 
     # The crash record's bytes in the crash buffer the anchor names, as far
     # as its length says, at most crash_size; CrashFrame.read_record checks them.

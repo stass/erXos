@@ -168,8 +168,8 @@ module Erx
       module_function
 
       def validate(by_kind, commands)
-        units = by_kind.fetch('unit', []).map { |declaration| row(declaration) }
         declarations = by_kind.fetch('unit', [])
+        units = declarations.map { |declaration| row(declaration) }
         letters = units.map(&:letter)
         taken = commands.filter_map(&:units).uniq
         declarations.first&.fail!("unit letters #{letters.join} are not the command rows' #{taken.join(', ')}") \

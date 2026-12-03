@@ -49,14 +49,16 @@ class AbiCommandsTest < Minitest::Test
   end
 
   # The tool's table is the rows as the plan validated them, and its help
-  # prints each row's line in the table's order; each name and ddb name finds its row.
+  # prints each row's line in the table's order; each name and ddb name finds its row,
+  # and a name with a unit letter its row and the letter.
   def test_the_tools_table_is_the_rows
     assert_equal @rows, Erx::ABI::Generated::SCHEMA.commands
     assert_equal @rows.map(&:help_line), help_of_the_tool
     assert_equal @rows.map(&:name), @rows.map(&:name).sort
     @rows.flat_map { |row| [row.name, row.ddb].compact.map { |name| [name, row] } }.each do |name, row|
-      assert_equal [row, []], Erx::Debug.send(:lookup, name.split), name
+      assert_equal [row, [], nil], Erx::Debug.send(:lookup, name.split), name
     end
+    assert_equal [@rows.find { |row| row.name == 'x' }, ['0'], 'b'], Erx::Debug.send(:lookup, %w[x/b 0])
   end
 
   # The kernel's table, compiled as C17 and printed, holds the prompt's rows
