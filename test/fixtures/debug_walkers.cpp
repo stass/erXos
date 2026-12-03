@@ -7,7 +7,8 @@
  * inside its Debug part, whose head is the Item inside List; the rows are
  * the objects of the classes derived from Thread. Pair holds two Items, so a
  * walk that starts from it has no one head. With -DSTRAY a third class
- * derives from Thread.
+ * derives from Thread. Loose's link is an untyped pointer in a member of
+ * unnamed type, which no walk may take for a link.
  */
 
 struct Item {
@@ -56,5 +57,11 @@ List Debug::objects;
 Pair Debug::pairs;
 Worker worker;
 Idle idle;
+struct Loose {
+	struct {
+		unsigned long x;
+		void *next;
+	} anon;
+} loose;
 
 extern "C" void walker_probe(void) {}

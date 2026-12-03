@@ -108,7 +108,7 @@ module Erx
     # that says how the list ended.
     def list(record, name:, space:, address:, field:, count:, read:, symbol:)
       all = values(record)
-      chain, adjustment = link(all, record: record, name: name, field: field)
+      chain, adjustment = link(all, name: name, field: field)
       lines = []
       shown = {}
       at = address
@@ -149,9 +149,9 @@ module Erx
       found.first
     end
 
-    # The value field names and the offset in record of the part its
+    # The value field names and the offset in name's record of the part its
     # pointer points at, the part of that type innermost around the field.
-    def link(values, record:, name:, field:)
+    def link(values, name:, field:)
       value = field(values, name: name, field: field)
       raise Refused, "#{field} is not a pointer" unless value.type.encoding == 'pointer'
 
@@ -233,6 +233,6 @@ module Erx
         walk(element, offset: offset + (at * element.size), path: steps, parts: parts, bits: nil, &found)
       end
     end
-    private_class_method :link, :node, :shown, :number, :hexadecimal, :names?, :walk, :elements
+    private_class_method :node, :shown, :number, :hexadecimal, :names?, :walk, :elements
   end
 end

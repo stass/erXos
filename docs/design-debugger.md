@@ -1502,7 +1502,7 @@ TYPE to the value: a member's name, a base part's class name without
 its spaces, `[I]` for an array element; an anonymous member adds none.
 An integer, enumeration or bit field is `0x` and its value in
 hexadecimal, zero-padded to its size, an enumeration followed by the
-name of its enumerator of that value if it has one; a bool is `true` or
+names of its enumerators of that value, if it has any; a bool is `true` or
 `false`, or hexadecimal if it holds neither; a pointer is `0x` and 16
 digits and, for one into the kernel's code, a space and
 `FUNCTION+0xOFFSET`, last; an array of char is one value, `x`'s text
@@ -2061,7 +2061,7 @@ kernel's own types in the pass that compiles the kernel:
   the private base and `_dbg_id`. The lines give: the `D_list_item`
   inside a `Kobject_dbg`; for each concrete thread class, the
   `Kobject_dbg` inside it and the `Context` inside it; and inside
-  `Context`, `_state` and `_kernel_sp`. The kernel's walker table is
+  `Context`, `_kernel_sp`, and `_state` of its `Context_base` part. The kernel's walker table is
   then generated from `tcboffset.h` as Fiasco's assembly takes its
   offsets from it, and a renamed member fails that build at the line
   that names it. No `offsetof` over a class that is not standard-layout
@@ -2092,7 +2092,8 @@ kernel's own types in the pass that compiles the kernel:
   `only` lines do not name, so a new thread class fails the build until
   someone says where its word is recorded.
 * **A row's number and state.** A row's ID is `_dbg_id`, the value the
-  fork's trace records carry. Its state is `Context::_state`,
+  fork's trace records carry. Its state is `Context_base::_state`
+  (`kern/context_base.cpp`, a base of `Context`),
   a word of combinable `Thread_state` flags (`kern/thread_state.cpp`),
   not an enumeration. The prompt prints the word in hexadecimal and the
   names of its set bits, which the generator reads from the enumeration's

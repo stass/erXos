@@ -88,4 +88,27 @@ class DebugWalkersTest < Minitest::Test
     assert_equal 'walkers.txt:1: the walk of thread has no bound line', refusal(WALK.sub("  bound 64\n", ''))
     assert_equal 'walkers.txt:1: from before any walk line', refusal("from symbol Debug::objects\n")
   end
+
+  # Every line's shape is checked before any line is resolved, so a short
+  # line is refused at its number, never read past its end.
+  def test_a_line_of_the_wrong_shape_is_refused_at_its_line
+    assert_equal 'walkers.txt:8: expected `id TYPE.FIELD`', refusal(WALK.sub('id Debug.id', 'id'))
+    assert_equal 'walkers.txt:9: expected `attr KEY REPORTER TYPE.FIELD flags ENUM`', refusal(WALK.sub(/attr .*/, 'attr state'))
+    assert_equal 'walkers.txt:3: expected `step list TYPE.FIELD`', refusal(WALK.sub('step list', 'step table'))
+  end
+
+  def test_an_untyped_link_is_refused
+    assert_equal 'walkers.txt:3: anon.next points at void, which encloses it nowhere in Loose',
+                 refusal(WALK.sub('Debug.next', 'Loose.anon.next'))
+  end
+
+  def test_a_repeated_walk_or_attribute_is_refused
+    assert_equal 'walkers.txt:10: a second walk of thread', refusal(WALK + WALK)
+    assert_equal 'walkers.txt:10: a second attr state line', refusal("#{WALK}  attr state kernel Context.state flags State\n")
+  end
+
+  def test_the_header_names_no_host_path
+    assert_equal 'fiasco/erx_walkers.txt', W.shown_source(File.join(W::TREE, W::SOURCE))
+    assert_equal 'walkers.txt', W.shown_source('/elsewhere/walkers.txt')
+  end
 end
