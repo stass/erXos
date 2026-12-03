@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'card_settings'
+require_relative 'device_reach'
 require_relative 'error'
 require_relative 'pin_table'
 require_relative 'ram_ranges'
@@ -99,6 +100,11 @@ module Erx
         PinTable.read(record)
       rescue Error => e
         raise Error, "#{self.class.record_path(name)}: pins: #{e.message}"
+      end
+      begin
+        DeviceReach.check(record)
+      rescue Error => e
+        raise Error, "#{self.class.record_path(name)}: devices: #{e.message}"
       end
       super(name: name, record: record, pins: pins)
     end

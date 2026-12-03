@@ -30,13 +30,14 @@ typedef enum erx_fiasco_board_pins {
 	ERX_FIASCO_BOARD_PINS_REFUSED,
 	/* The changed words are written, but some word reads back otherwise. */
 	ERX_FIASCO_BOARD_PINS_MISMATCH,
-	/* Every row's function is set and all six words read back as planned. */
+	/* Every row's function and pull is set and all ten words read back as planned. */
 	ERX_FIASCO_BOARD_PINS_SET
 } erx_fiasco_board_pins_t;
 
 /*
- * Reads GPFSEL0 to GPFSEL5 through device, writes each word the plan of the count rows
- * changes and reads all six back. SET when every word reads back as planned; REFUSED,
+ * Reads GPIO_PUP_PDN_CNTRL_REG0 to REG3 and GPFSEL0 to GPFSEL5 through device, writes each
+ * word the plan of the count rows changes, the pulls first, and reads all ten back. SET when
+ * every word reads back as planned; REFUSED,
  * having written nothing, when a register lies past device or the plan is refused;
  * MISMATCH when, after the writes, a word reads back otherwise.
  */
@@ -45,8 +46,8 @@ erx_fiasco_board_pins_t	erx_fiasco_bcm2711_pins_apply(erx_mmio_t device, const e
 
 /*
  * Maps the first page of window, which the tree has confirmed, and applies the rows through
- * it (erx_fiasco_bcm2711_pins_apply); REFUSED, having written nothing, when the page cannot
- * be mapped.
+ * the SVD's block placed at its base (erx_fiasco_bcm2711_pins_apply); REFUSED, having written
+ * nothing, when the block runs past that page or the page cannot be mapped.
  */
 erx_fiasco_board_pins_t	erx_fiasco_bcm2711_pins_set(erx_dt_window_t window, const erx_mf_pin_t *rows,
 			    size_t count);

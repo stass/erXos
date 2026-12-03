@@ -778,6 +778,7 @@ class HardwareTest < Minitest::Test
     refute_includes header, 'erx_xhci_portsc_csc_clear'
     refute_includes header, 'erx_xhci_iman_ip_clear'
     assert_includes header, '#define ERX_XHCI_PORTSC_PRESERVE UINT32_C(0xe00c200)'
+    assert_includes header, '#define ERX_XHCI_BLOCK_SIZE 0x20u'
     refute_includes Erx::Hardware.generated_symbols(xhci), 'erx_xhci_portsc_csc_clear'
   end
 
