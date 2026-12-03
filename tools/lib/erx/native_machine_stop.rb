@@ -37,7 +37,9 @@ module Erx
   # record's writer, so it enters the stop again at depth two, prints
   # `erx: nested stop` and resets, with no crash frame. A kernel without the stop prints its panic and
   # records no CPU entries, or none at all; one whose stop waits for the lock prints
-  # nothing.
+  # nothing. Every run but the nested one also holds each published slot's thread, which
+  # the test kernel prints after the frame, off the panic stacks, and the leader's frames
+  # to the zero pair at the start of its thread.
   module NativeMachineStop
     MEMORY_MIB = 512
     CPUS = 4
@@ -78,6 +80,10 @@ module Erx
     # The nested run's end (docs/design-debugger.md, "The stop", step 1): the
     # leader's second entry prints this one line and resets, nothing between them.
     NESTED_END = /^erx: nested stop\r*\nerx: end reset\r*\n\z/n
+    # The CPUs' panic stacks (erx/erx_machine_stop.cpp), where current() names no
+    # thread, and the test kernel's line for each published slot's thread.
+    PANIC_STACKS = 'erx_panic_stacks'
+    THREAD_LINE = /^erx: machine stop seed: cpu (\d+) thread 0x(\h{16})\r?$/n
     # A CPU that answered the census.
     ANSWERED = %w[stopped waiting].freeze
 
@@ -189,6 +195,34 @@ module Erx
       end
     end
 
+    # Each published slot's thread, which the test kernel prints after the frame
+    # (erx/erx_machine_stop.cpp, erx_test_slot_threads): the thread the CPU ran,
+    # taken before its move to a panic stack, so neither zero nor an address in one.
+    def thread_problems(serial, symbols)
+      stacks = symbols[PANIC_STACKS] or return ["no single symbol #{PANIC_STACKS}"]
+      lines = serial.scan(THREAD_LINE)
+      return ['no slot thread printed'] if lines.empty?
+
+      lines.filter_map do |cpu, digits|
+        thread = digits.to_i(16)
+        name = format('cpu %<cpu>s thread 0x%<thread>x', cpu: cpu, thread: thread)
+        next "#{name} names no thread" if thread.zero?
+
+        "#{name} on a panic stack" if stacks.cover?(thread)
+      end
+    end
+
+    # The leader's frames end at its thread's first record, whose return address the
+    # thread's start zeroed with its frame pointer, before the record's limit: a
+    # chain that ends anywhere else ran past a frame record the kernel did not keep.
+    def frame_problems(record)
+      frames = record.fetch('frames').first(record.fetch('nframes'))
+      return ['leader frames fill the record'] if frames.size >= CrashFrame::FRAMES_MAX
+      return [] if frames.last&.zero?
+
+      [format('leader frames end at %<last>s, not zero', last: frames.last ? format('0x%x', frames.last) : 'none')]
+    end
+
     # The test kernel's symbols, name => the addresses of its object, from the listing
     # of its ELF with symbols (fiasco.debug) KernelSymbols.listed reads. A file-static
     # C++ variable goes by its C name, without the internal linkage's mangling
@@ -224,6 +258,8 @@ module Erx
       problems.concat(state_problems(states, variant))
       problems.concat(trace_problems(record, states))
       problems.concat(lock_problems(record, states, variant, symbols))
+      problems.concat(frame_problems(record))
+      problems.concat(thread_problems(serial, symbols))
       problems << "no #{variant.machine_end? ? 'reset' : 'end lock wait'}" unless variant.end_line.match?(serial)
       problems.concat(text_problems(serial, variant, states))
       raise Error, "machine stop #{variant.name}: the record's #{problems.join('; ')} disagree" unless problems.empty?

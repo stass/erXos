@@ -120,6 +120,45 @@ class NativeMachineStopTest < Minitest::Test
     assert_equal ['no single symbol erx_test_stop_spin_lock'], M.lock_problems(entries(0xffff000080052000), SPIN_STATES, SPIN, twice)
   end
 
+  # The slot's thread (docs/design-debugger.md, "Stop slots"): each test kernel prints
+  # every published slot's thread after the frame, and each must name the thread the
+  # CPU ran, taken before its move to a panic stack, which names no thread.
+  PANIC_LISTING = "ffff000080100000 0000000000008000 b _ZL16erx_panic_stacks\n#{LISTING}".freeze
+  THREAD_LINES = "erx: machine stop seed: cpu 0 thread 0xffff00004a3b2000\r\n" \
+                 "erx: machine stop seed: cpu 2 thread 0xffff00004a3b8000\r\n"
+
+  def test_each_slot_names_a_thread_off_the_panic_stacks
+    assert_empty M.thread_problems(THREAD_LINES, M.kernel_symbols(PANIC_LISTING))
+  end
+
+  # Seeds: the thread taken on the panic stack; no slot line; no thread; no symbol.
+  def test_a_slot_on_a_panic_stack_or_without_a_thread_is_named
+    symbols = M.kernel_symbols(PANIC_LISTING)
+    on_stack = "#{THREAD_LINES}erx: machine stop seed: cpu 3 thread 0xffff000080104000\r\n"
+    assert_equal ['cpu 3 thread 0xffff000080104000 on a panic stack'], M.thread_problems(on_stack, symbols)
+    assert_equal ['no slot thread printed'], M.thread_problems("boot\r\n", symbols)
+    assert_equal ['cpu 1 thread 0x0 names no thread'],
+                 M.thread_problems("erx: machine stop seed: cpu 1 thread 0x0000000000000000\r\n", symbols)
+    assert_equal ['no single symbol erx_panic_stacks'], M.thread_problems(THREAD_LINES, {})
+  end
+
+  # The leader's frames (docs/design-debugger.md, "A thread's registers"): the walk
+  # reaches its thread's first record, which the start zeroed, before the record's limit.
+  def frames(list) = { 'nframes' => list.size, 'frames' => list + ([0] * (64 - list.size)) }
+
+  def test_the_leaders_frames_end_at_its_threads_start
+    assert_empty M.frame_problems(frames([0xffff000080011490, 0xffff000080012000, 0]))
+  end
+
+  # Seeds: the start's zeroing removed, so the chain ends in the code that started the
+  # thread; a chain that never ends fills the record; no frame at all.
+  def test_a_chain_that_does_not_end_at_zero_is_named
+    assert_equal ['leader frames end at 0xffff000080001234, not zero'],
+                 M.frame_problems(frames([0xffff000080011490, 0xffff000080001234]))
+    assert_equal ['leader frames fill the record'], M.frame_problems(frames([0xffff000080011490] * 64))
+    assert_equal ['leader frames end at none, not zero'], M.frame_problems(frames([]))
+  end
+
   def test_a_record_newer_than_the_stop_is_named
     assert_includes M.trace_problems(record({ 0 => [0] }, time_ns: UPTIME + 1), STOPPED), '1 trace records newer than the stop'
   end

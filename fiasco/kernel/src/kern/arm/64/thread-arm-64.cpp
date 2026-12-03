@@ -1,6 +1,8 @@
 // Modified by erXos: lazy FP switching is deleted; FP state is switched
 // eagerly (docs/design-fiasco.md, "Eager FP switching"). A kernel trap enters
 // the machine stop without printing (docs/design-debugger.md, "Causes").
+// arm_fast_exit zeroes x29 and x30, so a kernel thread started through it
+// ends its frame chain at zero (docs/design-fiasco.md, "Frame records").
 IMPLEMENTATION [arm && 64bit]:
 
 #include "erx_machine_stop.h"
@@ -39,12 +41,19 @@ Thread::arm_fast_exit(void *sp, void *pc, void *arg)
   register void *r0 asm("x0") = arg;
   asm volatile
     ("  mov sp, %[stack_p]    \n"    // set stack pointer to regs structure
-     "  br  %[rfe]            \n"
+     // A chain of frame records started here ends here: a thread begun
+     // here keeps no caller's frame (docs/design-fiasco.md, "Frame
+     // records"); an exit to user mode reloads both from its frame. The
+     // target is taken into x16 first, so no input is read once zeroed.
+     "  mov x16, %[rfe]       \n"
+     "  mov x29, xzr          \n"
+     "  mov x30, xzr          \n"
+     "  br  x16               \n"
      : :
      [stack_p] "r" (sp),
      [rfe]     "r" (pc),
      "r" (r0)
-     : "memory");
+     : "x16", "x30", "memory");
   __builtin_unreachable();
 }
 

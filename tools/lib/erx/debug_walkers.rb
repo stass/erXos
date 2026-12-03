@@ -8,6 +8,7 @@ require_relative 'build_memo'
 require_relative 'debug_print'
 require_relative 'error'
 require_relative 'generated'
+require_relative 'generated_abi'
 require_relative 'generated_abi_inspection'
 require_relative 'type_layout'
 
@@ -54,6 +55,9 @@ module Erx
     MEMO_STEP = 'debug-walkers'
     CLASS = /\A[A-Za-z_][A-Za-z0-9_:<>,]*\z/
     INSPECTION_KINDS = ABI::Generated::Inspection::KINDS
+    # The kernel records one word for each only class, in a table this long
+    # (erx_debug_walkers, abi/kernel.txt).
+    CLASSES_MAX = ABI::Generated::CODEC.constant('debug_walker_classes')
 
     Line = Data.define(:number, :words)
     Walk = Data.define(:kind, :line, :lines)
@@ -147,6 +151,8 @@ module Erx
           refuse(walk.lines[word][1], "a second #{word} line") if walk.lines[word].size > 1
         end
         refuse(walk.line, "the walk of #{walk.kind} has no only line") if walk.lines['only'].empty?
+        past = walk.lines['only'][CLASSES_MAX]
+        refuse(past, "only line #{CLASSES_MAX + 1}, past debug_walker_classes #{CLASSES_MAX}") if past
         refuse(walk.lines['context'][1], 'a second context line') if walk.lines['context'].size > 1
         walk.lines['attr'].group_by { |line| line.words[1] }.each_value do |lines|
           refuse(lines[1], "a second attr #{lines[1].words[1]} line") if lines.size > 1

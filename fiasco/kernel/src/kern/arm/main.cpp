@@ -1,3 +1,7 @@
+// Modified by erXos: a secondary CPU jumps to its kernel thread with x29 and
+// x30 zero, so the thread ends its frame chain at zero (docs/design-fiasco.md,
+// "Frame records").
+
 INTERFACE [arm]:
 
 #include <cstddef>
@@ -138,7 +142,15 @@ IMPLEMENTATION[arm && mp]:
       // switch to stack of kernel thread and continue thread init
       asm volatile
         ("mov sp, %0             \n"  // switch stack
+#ifdef CONFIG_BIT64
+         // The thread's chain of frame records ends at its first one,
+         // never in boot_ap_cpu's (docs/design-fiasco.md, "Frame records").
+         "mov x29, xzr           \n"
+         "mov x30, xzr           \n"
+         "b   call_ap_bootstrap  \n"
+#else
          "bl  call_ap_bootstrap  \n"
+#endif
          :
          : "r" (sp), "r" (r0), "r" (r1)
          : "memory");

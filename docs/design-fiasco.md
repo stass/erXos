@@ -4976,11 +4976,15 @@ no test can drive the change:
   failure: upstream's handler, under which the trap dumps repeat.
 * **Frame records.** Upstream's performance configuration (`BENCHMARKING`, `src/Kconfig`) selects
   `NO_FRAME_PTR`, which builds the kernel with `-fomit-frame-pointer` (`src/Makeconf`), so a
-  backtrace past its first frame follows arbitrary words. The fork's `BENCHMARKING` no longer
-  selects it and `config/fiasco/kernel.defconfig` turns it off, so every C++ function keeps a
-  frame record, the pair of the caller's `x29` and the return address, for the crash record's and
-  the debugger's backtraces ([design-debugger.md](design-debugger.md#a-threads-registers)). Two
-  stores end every chain at a null frame pointer: the generic and interrupt entries
+  backtrace past its first frame follows arbitrary words. The fork's `BENCHMARKING` does not
+  select it and `config/fiasco/kernel.defconfig` turns it off, so every function that calls
+  another keeps a frame record, the pair of the caller's `x29` and the return address, for the
+  crash record's and the debugger's backtraces
+  ([design-debugger.md](design-debugger.md#a-threads-registers)). Three places end every chain
+  at a null frame pointer. The two starts of a kernel thread from boot code, the boot CPU's
+  `Thread::arm_fast_exit` (`arm/64/thread-arm-64.cpp`) and a secondary CPU's jump to
+  `call_ap_bootstrap` (`arm/main.cpp`), zero `x29` and `x30`, so the thread's first record is a
+  pair of zeros and holds nothing of the boot code's frames. The generic and interrupt entries
   (`arm/64/ivt.S`) zero `x29` after saving it when the exception came from user mode, so no
   kernel chain runs on into the user's frame pointer, and `Context::prepare_switch_to`
   (`arm/64/context-arm-64.cpp`) stores a zero frame pointer above the continuation it prepares,

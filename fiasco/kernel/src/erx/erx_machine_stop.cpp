@@ -239,8 +239,7 @@ static_assert(__is_trivially_constructible(Entry),
 // page; the rest of it is completed with the hold (docs/design-debugger.md,
 // "The anchor"), and until then its crc is zero, which every reader refuses.
 alignas(ERX_PAGE_SIZE) static erx_debug_anchor_t erx_debug_anchor = {
-  ERX_DEBUG_ANCHOR_MAGIC_BYTES, ERX_DEBUG_ANCHOR_VERSION, 0, {}, 0, 0, 0, 0, 0,
-  0, 0, 0, 0, {}, {}, {}
+  .magic = ERX_DEBUG_ANCHOR_MAGIC_BYTES, .version = ERX_DEBUG_ANCHOR_VERSION
 };
 
 static uint64_t erx_stop_admitted;
@@ -476,6 +475,27 @@ erx_stop_walk(erx_stop_regs_t const &regs, uint64_t *frames)
   return n;
 }
 
+#ifdef ERX_TEST_MACHINE_STOP
+// The machine-stop test kernels only (tools/lib/erx/native_machine_stop.rb):
+// each published slot's thread, one line a CPU after the frame, which the
+// judge holds outside erx_panic_stacks, where current() names no thread.
+static void
+erx_test_slot_threads(unsigned ncpus)
+{
+  for (unsigned cpu = 0; cpu < ncpus && cpu < ERX_CPU_LIMIT; ++cpu)
+    {
+      erx_machine_stop_slot_t const &slot = Stop_cpu::slot(cpu);
+      if (__atomic_load_n(&slot.state, __ATOMIC_ACQUIRE) == 0)
+        continue;
+      char line[64];
+      int const length = snprintf(line, sizeof(line), "erx: machine stop seed: cpu %u thread 0x%016llx\n",
+                                  cpu, static_cast<unsigned long long>(slot.thread));
+      if (length > 0 && size_t(length) < sizeof(line))
+        Erx_console_ring::write_uart(line, size_t(length));
+    }
+}
+#endif
+
 // One line of the report's first part, "erx: kernel stop: " and the text.
 __attribute__((format(printf, 1, 2))) static void
 erx_stop_say(char const *format, ...)
@@ -633,6 +653,9 @@ erx_stop_lead(void *arg)
   erx_stop_report(input, regs.regs, leader, locked);
   if (own)
     erx_crash_frame_write(erx_crash_buffer, ERX_CRASH_END_FAULT);
+#ifdef ERX_TEST_MACHINE_STOP
+  erx_test_slot_threads(ncpus);
+#endif
   erx_stop_end(cpu);
 }
 

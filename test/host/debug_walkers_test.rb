@@ -79,6 +79,13 @@ class DebugWalkersTest < Minitest::Test
     assert_equal 'walkers.txt:10: Context is not an enumeration', refusal(WALK.sub('flags State', 'flags Context'))
   end
 
+  # The kernel records one word for each only class in a table of
+  # debug_walker_classes words (abi/kernel.txt), so a ninth class has none.
+  def test_more_only_classes_than_the_kernel_records_fail
+    nine = WALK.sub("  only Worker\n  only Idle\n", (1..9).map { |n| "  only Class#{n}\n" }.join)
+    assert_equal 'walkers.txt:13: only line 9, past debug_walker_classes 8', refusal(nine)
+  end
+
   def test_a_thread_class_no_only_line_names_fails_naming_it
     assert_equal 'walkers.txt:4: Stray derives from Thread and no only line names it', refusal(WALK, defines: ['-DSTRAY'])
     assert_equal 'walkers.txt:7: Context does not derive from Thread', refusal(WALK.sub("  only Idle\n", "  only Idle\n  only Context\n"))

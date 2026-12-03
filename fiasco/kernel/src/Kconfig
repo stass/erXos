@@ -3,7 +3,7 @@
 # switched eagerly (docs/design-fiasco.md, "Eager FP switching").
 # Modified by erXos: the unit test, code rules test and UART checksum
 # options are gone with the sources they built.
-# Modified by erXos: the performance configuration no longer selects
+# Modified by erXos: the performance configuration does not select
 # NO_FRAME_PTR, so a build may keep frame records (docs/design-fiasco.md,
 # "Frame records").
 
