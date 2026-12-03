@@ -36,7 +36,9 @@ class DebugAnchorTest < Minitest::Test
     assert_equal FUZZ::BUILD, anchor.build_id
     assert anchor.stopped?
     assert_equal 2, anchor.leader
-    assert_equal [RAM + 0x4000, RAM + 0xa000, RAM + 0x1000], [anchor.slots, anchor.record, anchor.kernel_root]
+    assert_equal [RAM + 0x4000, RAM + 0xa000, RAM + 0x9800, RAM + 0x1000],
+                 [anchor.slots, anchor.record, anchor.walkers, anchor.kernel_root]
+    assert_equal 0, read(FUZZ.anchor_page('walkers' => 0)).walkers
     assert_equal [[RAM, PAGE], [RAM + (2 * PAGE), 3 * PAGE]], anchor.ram.map { |range| [range.base, range.length] }
     refute read(FUZZ.anchor_page('stop' => 0)).stopped?
   end
@@ -53,7 +55,7 @@ class DebugAnchorTest < Minitest::Test
     flipped.setbyte(200, 1)
     {
       FUZZ.anchor_page('magic' => 'ERX DEBUG ANCHOS') => 'does not hold the anchor magic',
-      FUZZ.anchor_page('version' => 2) => 'is of version 2, not 1',
+      FUZZ.anchor_page('version' => ANCHOR::VERSION - 1) => "is of version #{ANCHOR::VERSION - 1}, not #{ANCHOR::VERSION}",
       FUZZ.anchor_page('crc' => 0) => 'has a crc of zero: the kernel has not sealed it',
       flipped => /has a crc of 0x\h{8}, not 0x\h{8}/,
       FUZZ.anchor_page('stop' => 65) => 'has a stop word of 65, past cpu_limit 64',
@@ -104,6 +106,8 @@ class DebugAnchorTest < Minitest::Test
     slots = ANCHOR.cpus(memory, anchor)
     assert_equal [1, 2, 3], slots.map(&:cpu)
     assert_equal [0xdead00, 0x1000, nil], [slots.first.aux, slots.first.regs.fetch('gpr').first, slots.last.regs]
+    # Each CPU that published names the thread it was running; one without registers names none.
+    assert_equal [0xffff_0000_8101_0000, 0xffff_0000_8102_0000, nil], slots.map(&:thread)
     broken = FUZZ.slots_bytes(FUZZ::SLOTS)
     broken[ANCHOR::SLOT_SIZE * 5, 4] = [9].pack('L<')
     bytes = FUZZ.stop_image(page: FUZZ.anchor_page, slots: {}, record: FUZZ.record)

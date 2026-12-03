@@ -31,11 +31,11 @@ module Erx
     PAGE = ANCHOR::PAGE
     BUILD = 'BUILDID8'.unpack1('H*')
     # The stop image's RAM: one segment of 24 pages, the anchor's page, the
-    # slots' array and the crash buffer at these offsets, and the page a
-    # forgery is copied to.
+    # slots' array, the walker words and the crash buffer at these offsets,
+    # and the page a forgery is copied to.
     RAM = 0x4000_0000
     RAM_PAGES = 24
-    AT = { anchor: 0x2000, slots: 0x4000, record: 0xa000, forgery: 0xf000 }.freeze
+    AT = { anchor: 0x2000, slots: 0x4000, walkers: 0x9800, record: 0xa000, forgery: 0xf000 }.freeze
     COMMANDS = ['report', 'show panic', 'cpus', 'regs', 'regs 0', 'regs 3', 'bt', 'bt 1', 'log', 'trace 2', 'x 0', 'x/b p:0x40002000,64', 'x cpu2:0'].freeze
 
     module_function
@@ -47,7 +47,7 @@ module Erx
       values = { 'magic' => ANCHOR::MAGIC, 'version' => ANCHOR::VERSION, 'crc' => 0, 'build_id' => [BUILD].pack('H*'),
                  'image_virtual' => 0xffff_0000_4000_0000, 'image_physical' => RAM, 'kernel_root' => RAM + 0x1000,
                  'root_task_root' => 0, 'translation' => 0x10, 'slots' => RAM + AT.fetch(:slots),
-                 'record' => RAM + AT.fetch(:record), 'stop' => 3 }.merge(fields.except('ram', 'crc'))
+                 'record' => RAM + AT.fetch(:record), 'walkers' => RAM + AT.fetch(:walkers), 'stop' => 3 }.merge(fields.except('ram', 'crc'))
       values['ram'] = { 'nranges' => ram.size,
                         'range' => Array.new(ANCHOR::RANGES_MAX) { |index| range_fields(ram[index]) } }
       page = CODEC.encode_layout('erx_debug_anchor', values).dup
@@ -58,13 +58,14 @@ module Erx
     def range_fields(range) = { 'base' => range&.first || 0, 'length' => range&.last || 0 }
 
     # The stop slot array: slots maps a CPU to its state's name, its aux word,
-    # its registers (erx_regs values) and its space's root; every other slot
-    # is unpublished.
+    # the thread it was running, its registers (erx_regs values) and its space's
+    # root; every other slot is unpublished.
     def slots_bytes(slots)
-      empty = { 'state' => 0, 'aux' => 0, 'regs' => stop_regs(MemoryImageFuzz.registers(0)) }
+      empty = { 'state' => 0, 'aux' => 0, 'thread' => 0, 'regs' => stop_regs(MemoryImageFuzz.registers(0)) }
       (0...ANCHOR::CPU_LIMIT).map do |cpu|
         slot = slots[cpu]
         fields = slot ? { 'state' => CODEC.member('stop_cpu_state', slot.fetch(:state)), 'aux' => slot.fetch(:aux, 0),
+                          'thread' => slot.fetch(:thread, 0),
                           'regs' => stop_regs(slot.fetch(:regs, MemoryImageFuzz.registers(0)), root: slot.fetch(:root, 0)) } : empty
         CODEC.encode_layout('erx_machine_stop_slot', fields)
       end.join.b
@@ -92,8 +93,9 @@ module Erx
     end
 
     # A stopped machine's slots: CPU 1 waits for a lock, CPU 2 leads, CPU 3 did not answer.
-    SLOTS = { 1 => { state: 'waiting', aux: 0xdead00, regs: MemoryImageFuzz.registers(0x1000) },
-              2 => { state: 'leader', regs: MemoryImageFuzz.registers(0x2000) }, 3 => { state: 'unanswered' } }.freeze
+    SLOTS = { 1 => { state: 'waiting', aux: 0xdead00, thread: 0xffff_0000_8101_0000, regs: MemoryImageFuzz.registers(0x1000) },
+              2 => { state: 'leader', thread: 0xffff_0000_8102_0000, regs: MemoryImageFuzz.registers(0x2000) },
+              3 => { state: 'unanswered' } }.freeze
 
     # The seeds, each a stop image and its pages as sample gives them: a
     # machine that stopped itself, the same with its anchor copied to a second

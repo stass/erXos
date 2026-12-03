@@ -369,9 +369,10 @@ interrupts nor waits for a lock cannot be reached from inside the machine
 Each CPU has a **stop slot**, `erx_machine_stop_slot` in `abi/kernel.txt`:
 its state, one auxiliary word (the lock's address for `waiting`, zero
 otherwise), the kernel address of the thread it was running, read from
-the kernel's own current-thread pointer by the CPU itself as it
-publishes (on Fiasco `current()`, the context of the stack it is on),
-and its registers, in the layout the architecture's ABI file
+the kernel's own current-thread pointer by the CPU itself as it enters
+the stop, before any move to its panic stack (on Fiasco `current()`, the
+context of the stack it is on, which on the panic stack names no
+thread), and its registers, in the layout the architecture's ABI file
 gives a stopped CPU: the general registers, the stack pointer, the program
 counter and the processor state, the translation root of the space the
 CPU was in, by which a reader translates that space's addresses, and for
@@ -407,6 +408,7 @@ starts the root task; after that only its stop word changes.
 | `kernel_root`, `root_task_root`, `translation` | the physical addresses of the translation roots of the kernel's own mappings and of the root task's space, the second zero until the root task exists; and the architecture's word that says how such tables are walked, so the reader assumes no kernel's layout |
 | `ram` | the readable-RAM map: at most `debug_ram_ranges` (16) ranges of whole pages, each a base and a length, sorted and disjoint; no range when the map was refused ([Readable RAM](#readable-ram)) |
 | `slots`, `record` | the physical addresses of the stop slot array and of the crash buffer |
+| `walkers` | the physical address of the kernel's walker words, `erx_debug_walkers` in `abi/kernel.txt`: for each `only` class of the kernel's walker file, in that file's order, the word that tells an object of that class from others, zero until the kernel has recorded it; the field is zero when the kernel keeps none ([On Fiasco](#on-fiasco), "Which objects are threads") |
 | `stop` | the stop word: zero, or the leader's CPU number plus one |
 
 The anchor is why a reader needs no register and no symbol to begin: it
@@ -1271,8 +1273,8 @@ prompt gives registers for each from the one source that is true for
 it:
 
 * **Running on a CPU.** Each stop slot names the thread its CPU was
-  running, a field the CPU writes from the kernel's own current-thread
-  pointer as it publishes ([Stop slots](#stop-slots)). Such a thread's
+  running, a field the CPU takes from the kernel's own current-thread
+  pointer as it enters the stop ([Stop slots](#stop-slots)). Such a thread's
   registers are its CPU's slot, whatever its saved context says: a
   running thread's saved stack pointer is the one it left at its last
   switch, and its stack has been used since. `thread ID` says
@@ -2067,9 +2069,10 @@ kernel's own types in the pass that compiles the kernel:
   offsets from it, and a renamed member fails that build at the line
   that names it. No `offsetof` over a class that is not standard-layout
   is needed.
-* **The sentinel.** The glue records the address of the list object's
-  sentinel in the table at boot, while the kernel is whole: it is the
-  address of a static object and never moves.
+* **The sentinel.** The list object is a static object, so its
+  sentinel's address is a fact of the image: the walk starts from the
+  resolved `from symbol` line, the symbol's address plus the head's
+  offset, and nothing records it at boot.
 * **Which objects are threads.** The rows are objects whose most derived
   class is one of the walker file's `only` classes, `Thread_object`,
   `Kernel_thread` and `App_cpu_thread` (`kern/thread_object.cpp`,
@@ -2081,9 +2084,17 @@ kernel's own types in the pass that compiles the kernel:
   from a live object of each class at a point it already runs: the boot
   CPU's own thread, a `Kernel_thread`, when it sets the stop up; each
   secondary CPU's, an `App_cpu_thread`, at its admission; and the root's
-  first thread, a `Thread_object`, when it completes the anchor. The
+  first thread, a `Thread_object`, when it completes the anchor. It
+  records them in the kernel's walker words, `erx_debug_walkers` in
+  `abi/kernel.txt`, one word for each `only` class in the resolved
+  walker file's `only` order, which the anchor's `walkers` field names
+  ([The anchor](#the-anchor)). The
   walk keeps an object whose word is among those recorded and steps
-  past any other. Calling the object's own type function
+  past any other. A class whose word is still zero is said before the
+  rows, `threads: CLASS not recorded: its threads are not listed`, as
+  for an `App_cpu_thread` listed before its CPU is admitted; an anchor
+  that names no walker words makes the walk unavailable, said as such,
+  never an empty list. Calling the object's own type function
   (`_cxx_dyn_type`) would run the stopped kernel's code, which the
   prompt never does. The walk's `base Thread` line names the class the
   fork's threads share (`Thread_object` derives from `Thread`,

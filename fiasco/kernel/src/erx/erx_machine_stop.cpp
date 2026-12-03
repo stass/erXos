@@ -166,7 +166,9 @@ struct alignas(Panic_stack_bytes) Panic_stack { unsigned char bytes[Panic_stack_
 // into a stop path. enter is the one routine every claim and every park goes
 // through first (docs/design-debugger.md, "The stop", step 1): it counts the
 // entry in the CPU's depth and returns the CPU's number with the depth it now
-// has. The depths and the slots are private here, and publish, the one writer
+// has, and the thread it was running: enter runs on the stack the CPU was on,
+// before any move to its panic stack, where current() names no thread. The
+// depths and the slots are private here, and publish, the one writer
 // of a slot, is a member of what enter returns, so the claim reads its depth
 // from it and no CPU writes its slot before its depth counts the entry; a CPU
 // that faults after any write to its slot claims at depth two or more.
@@ -184,18 +186,20 @@ public:
     Stop_cpu entered;
     entered._cpu = cpu;
     entered._depth = ++depths[cpu];
+    entered._thread = reinterpret_cast<uint64_t>(current());
     return entered;
   }
 
   unsigned cpu() const { return _cpu; }
   uint32_t depth() const { return _depth; }
 
-  // The CPU's slot: its registers and aux, then its state last with release
-  // ordering, which the leader reads first with acquire.
+  // The CPU's slot: its registers, aux and thread, then its state last with
+  // release ordering, which the leader reads first with acquire.
   void publish(erx_stop_cpu_state_t state, erx_stop_regs_t const &regs, uint64_t aux) const
   {
     erx_machine_stop_slot_t *const slot = &slots[_cpu];
     slot->aux = aux;
+    slot->thread = _thread;
     slot->regs = regs;
     __atomic_store_n(&slot->state, state, __ATOMIC_RELEASE);
   }
@@ -211,6 +215,7 @@ private:
   static inline erx_machine_stop_slot_t slots[ERX_CPU_LIMIT] = {};
   unsigned _cpu;
   uint32_t _depth;
+  uint64_t _thread;
 };
 
 struct Entry
@@ -235,7 +240,7 @@ static_assert(__is_trivially_constructible(Entry),
 // "The anchor"), and until then its crc is zero, which every reader refuses.
 alignas(ERX_PAGE_SIZE) static erx_debug_anchor_t erx_debug_anchor = {
   ERX_DEBUG_ANCHOR_MAGIC_BYTES, ERX_DEBUG_ANCHOR_VERSION, 0, {}, 0, 0, 0, 0, 0,
-  0, 0, 0, {}, {}, {}
+  0, 0, 0, 0, {}, {}, {}
 };
 
 static uint64_t erx_stop_admitted;
