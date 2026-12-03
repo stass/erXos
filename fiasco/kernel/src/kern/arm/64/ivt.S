@@ -1,6 +1,8 @@
 /* Modified by erXos: the SError vectors from user mode enter arm_serror_user_entry;
  * the interrupt entry hands the stop its frame, and the stop's switch to a panic
- * stack and its read of the live registers (docs/design-debugger.md, "On Fiasco"). */
+ * stack and its read of the live registers (docs/design-debugger.md, "On Fiasco");
+ * an entry from user mode starts the kernel's frame chain at a null frame pointer
+ * (docs/design-fiasco.md, "Frame records"). */
 /* -*- asm -*- */
 
 #include "globalconfig.h"
@@ -18,6 +20,19 @@
 #define PRBAR2  S3_0_c6_c9_0
 #define PRLAR2  S3_0_c6_c9_1
 #endif
+
+// SPSR's M[3:2], the exception level an entry came from, is below the kernel's
+// exactly when these bits are clear: EL0 under an EL1 kernel, EL1 or EL0 under EL2.
+#ifdef CONFIG_CPU_VIRT
+#define SPSR_KERNEL_EL_BITS 0x8
+#else
+#define SPSR_KERNEL_EL_BITS 0xc
+#endif
+
+.macro ZERO_USER_FP spsr
+	tst	\spsr, #SPSR_KERNEL_EL_BITS
+	csel	x29, xzr, x29, eq
+.endm
 
 #define EF_ERETW  ( 0 * 8)
 #define EF_KSP    (32 * 8)
@@ -363,6 +378,8 @@ sys_call_table:
 	mrs	x3, EL(ELR)
 	mrs	x4, EL(SPSR)
 	stp	x3, x4, [sp, #EF_PC]
+	// The user's x29 is saved; the kernel's chain ends here at a null one.
+	ZERO_USER_FP x4
 	mov	x0, sp
 	str	x0, [sp, #EF_KSP]
 	blr	x7
@@ -397,6 +414,7 @@ sys_call_table:
 	mrs	x3, EL(ELR)
 	mrs	x4, EL(SPSR)
 	stp	x3, x4, [sp, #EF_PC]
+	ZERO_USER_FP x4
 	mov	x0, sp
 	str	x0, [sp, #EF_KSP]
 	// The frame and the stack pointer the interrupt found, for the stop request.

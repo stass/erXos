@@ -3,6 +3,9 @@
 # switched eagerly (docs/design-fiasco.md, "Eager FP switching").
 # Modified by erXos: the unit test, code rules test and UART checksum
 # options are gone with the sources they built.
+# Modified by erXos: the performance configuration no longer selects
+# NO_FRAME_PTR, so a build may keep frame records (docs/design-fiasco.md,
+# "Frame records").
 
 mainmenu "Fiasco configuration"
 
@@ -615,7 +618,6 @@ config BENCHMARKING
 	default PERFORMANCE
 	select INLINE
 	select NDEBUG
-	select NO_FRAME_PTR
 	help
 	  Setup the kernel such that performance is chosen over being friendly
 	  for debugging. With this option, no assertions are included and

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "recipes": {
-    "config/fiasco/kernel.defconfig": "389b3131a2e551929e168de878a4c0fbafcbf6d2c21eb1d1bbf72263b8cedbf9",
+    "config/fiasco/kernel.defconfig": "665de4bd53fd6ee49c07bf754b2192a8e829882af0d2335e061657c3053e34f6",
     "config/fiasco/modules.list": "415aae92ab8b8baf1c43b9229bdf039cc931d580d58e0014f72fbbb63959e2fb",
     "config/fiasco/user.defconfig": "a21e9c2bbb12b9eb4749380fd532dc8abd691dbd5bfc0e224e921c29988e518d",
     "fiasco/bootstrap/server/src/Make.rules": "ebb5d208ab9ff919c5d25fb4e84761b107f8f0934f402eeea92d9a701b848ebe",

@@ -1288,15 +1288,19 @@ it:
   address and, eight bytes above it, the frame pointer
   (`Context::arm_switch_gp_regs`, `kern/arm/64/context-arm-64.cpp`). The
   backtrace starts at that continuation and frame pointer.
-* **Never run.** A thread made and not yet switched to has a saved stack
-  pointer that its creation set, with no frame saved at it (on Fiasco,
-  `Context::Context` sets `_kernel_sp` to the thread's register frame,
-  `kern/context.cpp`, and `prepare_switch_to` stores the continuation
-  alone). The walk's bound settles it with no case of its own: every
-  frame pointer must lie above the last and inside the thread's own
-  stack, which on Fiasco is the thread's block (`context_of`,
-  `kern/context.cpp`), and a word that does not is the end of the
-  backtrace, marked `cut`.
+* **Never run.** A thread made and not yet switched to has the saved
+  context its creation prepared, which the walk reads as a switched-out
+  thread's, with no case of its own. On Fiasco `Context::Context` sets
+  `_kernel_sp` to the thread's register frame (`kern/context.cpp`), and
+  the fork's `prepare_switch_to` (`kern/arm/64/context-arm-64.cpp`)
+  stores the first continuation there and a zero frame pointer eight
+  bytes above it, so the thread's backtrace is that continuation and
+  then `end`, at the null frame pointer. A nonzero frame pointer that is
+  unreadable, misaligned, or outside the thread's own stack, which on
+  Fiasco is the thread's block (`context_of`, `kern/context.cpp`), or
+  that is not above the saved stack pointer for the first frame and
+  above the last frame after that, ends the backtrace marked `cut`.
+  Neither end tells whether the thread has run.
 
 #### Symbols
 
@@ -2318,7 +2322,7 @@ Each test is paired with the seeded fault that proves it ran.
 | the admission's ordering, a litmus test at the milestone gate | under the architecture's memory model, never both at once: the leader's load missing a CPU's bit, and that CPU's load missing the stop word | the barrier removed from either side |
 | the hold's line reader and step, exhaustive, on the host | over every state and byte: the first byte alone chooses a line's kind; a frame line echoes nothing and draws a reply only when it passed every check; a command line echoes exactly the printable bytes it kept, a backspace at an empty line changes nothing, and a line past the bound is refused whole; a newline after a carriage return ends no second line; `range` for every range that leaves the map, over maps of one to 16 ranges and ranges that straddle, touch and wrap; the hold ends at `reset` with the token, a frame's or a typed one, and at no other time, and a bare `reset` or one with another token prints the line that names the token; an erase writes backspace, space, backspace, and no other byte outside printable ASCII is written | the range check comparing the range's start alone; a backspace at an empty line moving the line's start; a frame line echoed; a line past the bound run as its first bytes; the token check removed: a bare `reset` ends the hold |
 | the commands' parser, on the host | each command's accepted forms and each refusal: an unknown name, a missing or extra argument, a number that overflows, a count past its bound, a size letter outside `bhlg`; each `ddb` name reaches its command's row; for every row the prompt has, the kernel's table and the tool's print the same line of `help`, and the generator refuses a prompt row that needs control, time or type data | the count's bound check removed: `x` reads past `hold_read_max`; a prompt row left out of the kernel's table: its line is missing from the kernel's `help`; a row needing `control` marked the prompt's: the generator accepts it |
-| each command over a stop image the test builds, on the host: an anchor, slots for four CPUs in four states, a crash record, trace rings filled by the ring core's writer, translation tables of every descriptor kind, a stack with seeded frames in a second space, a symbol table, and a sentinel-headed list of objects of three classes and one that is no thread, linked through a member that is not at the object's start, under a walker table of the test's own; the same with the list empty | `show panic`, `cpus`, `regs`, `bt`, `threads`, `thread`, `trace` and `x` print the seeded values, with the seeded functions' names and offsets, and `tools/erx debug -n` prints the same lines from the same image; `threads` lists the three threads and not the other object, ends at the sentinel, and prints nothing for the empty list; a thread named by a slot is `running on cpuN` with that slot's registers, a switched-out one starts at its saved continuation, and a never-run one's backtrace ends `cut` after one frame; an address one byte past a function's size prints bare; the C walk and the tool's translate every address alike; an address in a hole, one mapped to a page outside the map and one not mapped are each refused by name; a list linked into a cycle, one that leaves readable memory and one longer than its bound are marked cyclic, cut and truncated | the translation's last step skipping the map check: the page outside the map is read; a walker's field mapped to its neighbour: the prompt's line and the tool's differ; the test for a row already read removed: the cyclic list is marked truncated; the link-to-row adjustment dropped: no thread is found; the sentinel test removed: the walk reads the list object as a row; the symbol search comparing with `<=` at a function's end: the byte past it is named; a running thread given its saved context: its backtrace differs from its CPU's |
+| each command over a stop image the test builds, on the host: an anchor, slots for four CPUs in four states, a crash record, trace rings filled by the ring core's writer, translation tables of every descriptor kind, a stack with seeded frames in a second space, a symbol table, and a sentinel-headed list of objects of three classes and one that is no thread, linked through a member that is not at the object's start, under a walker table of the test's own; the same with the list empty | `show panic`, `cpus`, `regs`, `bt`, `threads`, `thread`, `trace` and `x` print the seeded values, with the seeded functions' names and offsets, and `tools/erx debug -n` prints the same lines from the same image; `threads` lists the three threads and not the other object, ends at the sentinel, and prints nothing for the empty list; a thread named by a slot is `running on cpuN` with that slot's registers, a switched-out one starts at its saved continuation, and a never-run one's backtrace ends `end` after its one continuation; an address one byte past a function's size prints bare; the C walk and the tool's translate every address alike; an address in a hole, one mapped to a page outside the map and one not mapped are each refused by name; a list linked into a cycle, one that leaves readable memory and one longer than its bound are marked cyclic, cut and truncated | the translation's last step skipping the map check: the page outside the map is read; a walker's field mapped to its neighbour: the prompt's line and the tool's differ; the test for a row already read removed: the cyclic list is marked truncated; the link-to-row adjustment dropped: no thread is found; the sentinel test removed: the walk reads the list object as a row; the symbol search comparing with `<=` at a function's end: the byte past it is named; a running thread given its saved context: its backtrace differs from its CPU's |
 | the commands' core cannot follow a machine address | a source that dereferences an address of the stopped machine, or passes one where a pointer is expected, does not compile | the address type made a plain integer: the source compiles, and the test fails |
 | `native_hold_prompt`, the cell with `erx.hold=1` on a development test kernel with a seeded panic on CPU 2 of 4 and a seeded thread blocked in a seeded wait: the harness types at the held machine through the console's socket, runs the tool with `--held` on the same machine, and takes QEMU's own image of it | the echo is what was typed; `show panic` gives the seeded message; `cpus` gives CPU 2 `leader` and three `stopped`; `bt` holds the seeded function's address; `threads` lists the seeded thread in its wait, and `bt thread` reaches its seeded frame, named; the leader's thread and CPU 3's running thread are `running on cpu2` and `running on cpu3`, and `bt` of each equals `bt` of its CPU; `bt` names the seeded function; `trace` ends in the seeded event, whose thread ID `thread` accepts; `x` of a seeded word gives it, and `x` of the UART's register page is refused; every line equals the line `tools/erx debug -n` prints from the image; the tool finds the anchor by `anchor`, and its `report` equals its `report` from the image; a typed `reset` is answered with the token and a typed `reset TOKEN` resets the machine | the glue's window mapping the page before the one asked: `x` and the image differ; the map check removed from the commands' read: the register page is printed; a prompt printed after a reply: the tool's transcript holds a line the cell does not expect |
 | the readable-RAM map, on the host | over boot maps the test builds: a virtual entry that spans every `ram` range changes nothing; an `excluded` entry inside a `ram` range splits it, rounded outward; overlapping and touching `ram` ranges join; a map of 17 ranges, an entry whose end overflows and a `used` entry that leaves the result are each refused, never cut; and over random maps, every page of the result lies in a `ram` entry and in no `excluded` one, and the result is sorted, disjoint and whole pages | the subtraction skipped: the interior exclusion is readable; a 17th range dropped without a refusal |
@@ -2604,9 +2608,13 @@ this design establishes, with the probe that settles it.
   halts each core of a Raspberry Pi 4, serves the GDB remote protocol,
   reads physical memory, and whether the kernel must do anything for it.
   Probe: an attended development card, halted at a known function.
-* P6. Whether Fiasco's kernel and the cores keep frame records in every
-  function, so a frame-pointer walk gives the whole backtrace. Probe: the
-  seeded panic's backtrace in `native_machine_stop`.
+* P6. Whether the fork's assembly that calls compiled code (the
+  exception entries, the stop's switch to a panic stack, a secondary
+  CPU's start) leaves `x29` a frame record or zero, so a frame-pointer
+  walk gives the whole backtrace; every compiled function of the fork
+  and the cores that calls another keeps a frame record, which a
+  disassembly of `fiasco.debug` shows. Probe: the seeded panic's
+  backtrace in `native_machine_stop`.
 * P7. Whether a spinlock waiter that sleeps for an event finds the stop
   word when it wakes. The leader stores the word before it signals the
   event and before it sends the request, so what must hold is an order,

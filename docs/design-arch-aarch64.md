@@ -638,9 +638,15 @@ refused and never loaded
 ([design-debugger.md](design-debugger.md#the-prompt)); one host test runs
 both walks over the model's tables and holds them to one answer.
 A backtrace follows the procedure call standard's frame records: `x29`
-points at a pair, the caller's `x29` and the return address. That every
-function of the Fiasco fork and of the cores keeps one is *unverified*
-(P6; probe: the seeded panic's backtrace in the stop's QEMU cell).
+points at a pair, the caller's `x29` and the return address. The kernel
+is built with frame pointers, and every chain ends at a null frame
+pointer: an entry from user mode zeroes `x29` once it has saved the
+user's, and a thread's first switch loads a zero `x29` with its first
+continuation (on Fiasco, the fork's "Frame records" patch,
+[design-fiasco.md](design-fiasco.md#the-releases-fiasco-build)). That the
+assembly which calls compiled code keeps the chain whole is *unverified*
+(P6 of [design-debugger.md](design-debugger.md#unverified-facts); probe: the seeded
+panic's backtrace in the stop's QEMU cell).
 
 ### CPU start and machine end
 

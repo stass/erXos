@@ -4974,6 +4974,22 @@ no test can drive the change:
   one ([Boot handoff](#boot-handoff)). Its test is the kernel-trap case
   of [The backend's cases](#the-backends-cases), on a test kernel with a seeded trap; seeded
   failure: upstream's handler, under which the trap dumps repeat.
+* **Frame records.** Upstream's performance configuration (`BENCHMARKING`, `src/Kconfig`) selects
+  `NO_FRAME_PTR`, which builds the kernel with `-fomit-frame-pointer` (`src/Makeconf`), so a
+  backtrace past its first frame follows arbitrary words. The fork's `BENCHMARKING` no longer
+  selects it and `config/fiasco/kernel.defconfig` turns it off, so every C++ function keeps a
+  frame record, the pair of the caller's `x29` and the return address, for the crash record's and
+  the debugger's backtraces ([design-debugger.md](design-debugger.md#a-threads-registers)). Two
+  stores end every chain at a null frame pointer: the generic and interrupt entries
+  (`arm/64/ivt.S`) zero `x29` after saving it when the exception came from user mode, so no
+  kernel chain runs on into the user's frame pointer, and `Context::prepare_switch_to`
+  (`arm/64/context-arm-64.cpp`) stores a zero frame pointer above the continuation it prepares,
+  which `arm_switch_gp_regs` loads into `x29`, so a thread that has never run has a chain of one
+  continuation and an end, whatever its new stack held. Its other caller, the interrupt
+  shortcut of `ipc_sender.cpp`, switches into `fast_ret_from_irq`, which reloads `x29` from the
+  entry frame. `nullcall`'s round trips measure its cost; its tests are
+  the seeded panic's backtrace in `native_machine_stop` and the never-run thread's backtrace of
+  [design-debugger.md](design-debugger.md#verification-and-testing).
 * **The kernel's lines after the handoff.** Upstream's kernel writes every line it prints to the console UART by
   polling, whenever it prints, so its warnings land among the console driver's output and, on the mini UART, lose input
   unmarked. The fork's ring console stands in front of the UART's and sends the kernel's lines to a 4 KiB ring from the log

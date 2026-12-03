@@ -1,11 +1,18 @@
+// Modified by erXos: prepare_switch_to stores a null frame pointer above the
+// continuation, so the frame chain a switch starts ends there (docs/design-fiasco.md,
+// "Frame records").
+
 IMPLEMENTATION [arm]:
 
+// The continuation fptr at the new top of the stack and a null frame pointer
+// eight bytes above it, the pair arm_switch_gp_regs loads into x30 and x29.
 PUBLIC inline
 void
 Context::prepare_switch_to(void (*fptr)())
 {
   _kernel_sp -= 2;
   *reinterpret_cast<void (**)()> (_kernel_sp) = fptr;
+  _kernel_sp[1] = 0;
 }
 
 PRIVATE inline void

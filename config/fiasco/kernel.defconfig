@@ -17,6 +17,9 @@ CONFIG_SYNC_CLOCK=y
 # implies tickless idle.
 CONFIG_ONE_SHOT=y
 CONFIG_BENCHMARKING=y
+# Frame records in every kernel function: the crash record's and the debugger's
+# backtraces walk them (docs/design-debugger.md, "A thread's registers").
+# CONFIG_NO_FRAME_PTR is not set
 CONFIG_PERF_CNT=y
 CONFIG_PERF_CNT_USER=y
 # Every kernel object keeps its id, which names threads and spaces in the
