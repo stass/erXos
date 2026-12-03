@@ -69,42 +69,62 @@ decode_property_test() ->
 
 %%% The divider
 
+%% A base clock of Hz on a controller whose version code is Version (Host Controller 2.3.16,
+%% p.138: 0 is 1.00, 1 is 2.00, 2 is 3.00).
+base(Hz, Version) -> #{hz => Hz, version => Version}.
+
 divider_property_test() ->
     Bases = [1, 2, 3, 400000, 41666666, 50000000, 100000000, 200000000, 250000000, 255000000],
     Targets = fun(Base) ->
-                      Exact = [Base div D || D <- [1, 2, 3, 4, 250, 1022, 1023, 2046], Base div D > 0],
+                      Exact = [Base div D || D <- [1, 2, 3, 4, 250, 256, 1022, 1023, 2046], Base div D > 0],
                       lists:usort([1, 200000, 400000, 25000000, Base, Base + 1 | Exact]
                                   ++ [T + Delta || T <- Exact, Delta <- [-1, 1], T + Delta > 0])
               end,
-    Cases = [{B, T} || B <- Bases, T <- Targets(B)],
+    Cases = [{B, T, V} || B <- Bases, T <- Targets(B), V <- [0, 1, 2, 5]],
     lists:foreach(fun divider_case/1, Cases),
     io:format(user, "~ndivider: ~p cases~n", [length(Cases)]).
 
-%% The chosen clock is at most the target and the next smaller divisor would
-%% exceed it; the bits give back half the divisor.
-divider_case({Base, Target}) ->
-    case ?H:divider(Base, Target) of
+%% The chosen clock is at most the target and the next smaller divisor the version allows
+%% would exceed it; the bits give back half the divisor. Version 3.00 and later divide by
+%% every even number up to 2046 (10-bit mode), earlier versions by a power of two up to 256
+%% (8-bit mode), whose bits never reach DIVIDER_HI (Host Controller 2.2.15, pp.68-69).
+divider_case({Base, Target, Version}) ->
+    {Max, Allowed, Smaller} = case Version >= 2 of
+                                  true -> {2046, fun(D) -> D rem 2 =:= 0 end, fun(D) -> D - 2 end};
+                                  false -> {256, fun(D) -> D band (D - 1) =:= 0 end, fun(D) -> D div 2 end}
+                              end,
+    case ?H:divider(base(Base, Version), Target) of
         {ok, 1, 0} ->
             ?assert(Target >= Base);
         {ok, Divisor, Bits} ->
             ?assert(Target < Base),
-            ?assertEqual(0, Divisor rem 2),
-            ?assert(Divisor =< 2046),
+            ?assert(Allowed(Divisor)),
+            ?assert(Divisor >= 2 andalso Divisor =< Max),
             ?assert(Base =< Target * Divisor),
-            ?assert(Divisor =:= 2 orelse Base > Target * (Divisor - 2)),
+            ?assert(Divisor =:= 2 orelse Base > Target * Smaller(Divisor)),
             ?assertEqual(Divisor div 2, ((Bits bsr 8) band 16#FF) bor (((Bits bsr 6) band 3) bsl 8)),
-            ?assertEqual(0, Bits band 16#3F);
+            ?assertEqual(0, Bits band 16#3F),
+            ?assert(Version >= 2 orelse Bits band 16#C0 =:= 0);
         {error, too_slow} ->
-            ?assert(Base > Target * 2046)
+            ?assert(Base > Target * Max)
     end.
 
 divider_known_values_test() ->
     %% 100 MHz to 400 kHz is 250, half 125; to 25 MHz is 4, half 2.
-    ?assertEqual({ok, 250, 125 bsl 8}, ?H:divider(100000000, 400000)),
-    ?assertEqual({ok, 4, 2 bsl 8}, ?H:divider(100000000, 25000000)),
-    ?assertEqual({ok, 2046, (16#FF bsl 8) bor (3 bsl 6)}, ?H:divider(2046, 1)),
-    ?assertEqual({error, too_slow}, ?H:divider(2047, 1)),
-    ?assertEqual({error, bad_clock}, ?H:divider(0, 1)).
+    ?assertEqual({ok, 250, 125 bsl 8}, ?H:divider(base(100000000, 2), 400000)),
+    ?assertEqual({ok, 4, 2 bsl 8}, ?H:divider(base(100000000, 2), 25000000)),
+    %% 250 MHz to 400 kHz is 626, half 0x139: 0x39 in DIVIDER and 1 in DIVIDER_HI.
+    ?assertEqual({ok, 626, (16#39 bsl 8) bor (1 bsl 6)}, ?H:divider(base(250000000, 2), 400000)),
+    ?assertEqual({ok, 2046, (16#FF bsl 8) bor (3 bsl 6)}, ?H:divider(base(2046, 2), 1)),
+    ?assertEqual({error, too_slow}, ?H:divider(base(2047, 2), 1)),
+    %% A 2.00 controller: 100 MHz to 400 kHz is 256 (80h), to 25 MHz is 4 (02h); from
+    %% 250 MHz no setting reaches 400 kHz, the least being 976 kHz.
+    ?assertEqual({ok, 256, 16#80 bsl 8}, ?H:divider(base(100000000, 1), 400000)),
+    ?assertEqual({ok, 4, 2 bsl 8}, ?H:divider(base(100000000, 1), 25000000)),
+    ?assertEqual({error, too_slow}, ?H:divider(base(250000000, 1), 400000)),
+    ?assertEqual({ok, 256, 16#80 bsl 8}, ?H:divider(base(250000000, 1), 976563)),
+    ?assertEqual({error, bad_clock}, ?H:divider(base(0, 2), 1)),
+    ?assertEqual({error, bad_clock}, ?H:divider(100000000, 1)).
 
 %%% The transfer's deadlines
 

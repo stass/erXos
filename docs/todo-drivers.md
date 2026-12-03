@@ -955,11 +955,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] WiFi, the legacy controller's base clock ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4;
   [design-board-sensors.md](design-board-sensors.md#device-clocks)): the root asks the firmware for the EMMC clock's
   measured rate through the controller's clock row and the record carries it; the board answers 250,000,496 Hz and
-  the SDIO host clocks the bus from it, but every attach then stops at `{device,crc}`, a command or data CRC error
-  whose command the line does not name. Still open: whether that rate is the one the controller divides (an
-  identified card at the derived divider settles it), whether the controller takes the SDHCI 3.00 10-bit divider
-  `erx_blk_sd_host:divider/2` writes, and whether `config.txt` moves the rate. Name the failing step and the clock
-  the attach chose in its line, then rerun; blocks F1, F2, M4 and F15 until a board run shows the attach past CMD5.
+  the SDIO host clocks the bus from it, and the attach stops at a CRC error. The attach logs the controller's version,
+  which picks the divider's mode, and a stopped attach logs its command and card clock. Still open: the version (a 2.00
+  controller cannot reach 400 kHz from 250 MHz, so its attach is refused and the rate would have to come down),
+  whether that rate is the one the controller divides (an identified card at the derived divider settles it) and
+  whether `config.txt` moves the rate; rerun on the board; blocks F1, F2, M4 and F15 until a board run shows the attach
+  past CMD5.
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR and
   FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not layouts of
   `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments are. Declare them there as `wire_le` layouts with `bits`

@@ -5,7 +5,7 @@
 -moduledoc """
 The SD host controller's pure core (docs/design-storage.md, "The SD host
 controller"): the decode of the `interrupt` word into a closed set of
-events, the SDHCI 3.00 clock divider, one identification command's wait
+events, the clock divider the controller's version gives, one identification command's wait
 (command/1 and command_step/2), and one request's transfer as a state
 machine with the transport contract's deadlines (erx_blk_request:issue_by/1
 and answer_by/1), and the request limit (max_sectors/1). Nothing here
@@ -39,18 +39,27 @@ longer ends within blk_answer_ms of its acceptance, never issued, or
 
 -export([decode/1, ack_mask/0, enable_mask/0, signalling/1, divider/2]).
 -export([inhibited/2, dat0_high/1, base_clock/2, timeout_counter/1, timeout_periods/1, version/1]).
+-export([spec_version/1]).
 -export([command/1, command_step/2, awaited/1]).
 -export([new/1, step/2, step/3, phase/1, deadline/1, dirty/2, flush_kind/1]).
 -export([max_sectors/1]).
 
 -export_type([event/0, interrupt_event/0, transfer/0, request/0, action/0, command/0, command_action/0]).
+-export_type([base/0]).
 
 -include("generated/erx_abi.hrl").
 -include("generated/erx_hw_sdhci.hrl").
 
-%% SDHCI 3.00's largest divisor of the 10-bit divided clock (Host
-%% Controller p.68-69; SDHCI_300_MAX_DIVIDER).
--define(MAX_DIVISOR, 2046).
+%% The divisors of the base clock each divided clock mode offers (Host Controller 2.2.15,
+%% pp.68-69): from version 3.00 the 10-bit mode, every even divisor up to 2046
+%% (SDHCI_300_MAX_DIVIDER); before it the 8-bit mode, a power of two up to 256.
+-define(DIVISORS_10BIT, lists:seq(2, 2046, 2)).
+-define(DIVISORS_8BIT, [1 bsl N || N <- lists:seq(1, 8)]).
+
+%% A controller's base clock as its divider takes it: the rate in hertz and the
+%% specification version code of its Host Controller Version register, which picks the
+%% divided clock mode (Host Controller 2.3.16, p.138: 1 is 2.00, 2 is 3.00).
+-type base() :: #{hz := pos_integer(), version := 0..255}.
 %% The SD block, and the blocks one ADMA2 entry moves, 32 KiB (docs/design-device-dma.md, the
 %% ADMA2 table's row of the plans).
 -define(BLOCK_BYTES, 512).
@@ -297,12 +306,23 @@ The start's refusal of a controller older than version 3.00, from
 (sdhci.h:335; Host Controller 2.3.16, p.138).
 """.
 -spec version(term()) -> ok | {error, {version, non_neg_integer() | malformed}}.
-version(SlotIsrVer) when ?IS_WORD(SlotIsrVer) ->
-    case ?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_GET(SlotIsrVer) of
-        Spec when Spec >= ?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_V300 -> ok;
-        Spec -> {error, {version, Spec}}
-    end;
-version(_SlotIsrVer) ->
+version(SlotIsrVer) ->
+    case spec_version(SlotIsrVer) of
+        {ok, Spec} when Spec >= ?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_V300 -> ok;
+        {ok, Spec} -> {error, {version, Spec}};
+        {error, _} = Malformed -> Malformed
+    end.
+
+-doc """
+The specification version code of a `slotisr_ver` word, its SPEC_VER, the
+low byte of the Host Controller Version register: 0 is version 1.00, 1 is
+2.00, 2 is 3.00, 3 is 4.00, 4 is 4.10, 5 is 4.20 (Host Controller 2.3.16,
+p.138, Table 2-63).
+""".
+-spec spec_version(term()) -> {ok, 0..255} | {error, {version, malformed}}.
+spec_version(SlotIsrVer) when ?IS_WORD(SlotIsrVer) ->
+    {ok, ?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_GET(SlotIsrVer)};
+spec_version(_SlotIsrVer) ->
     {error, {version, malformed}}.
 
 %%% Signalling
@@ -325,21 +345,26 @@ signalling(_) ->
 %%% The clock
 
 -doc """
-SDHCI 3.00's 10-bit divided clock for a base clock and a target, both in
-Hz: the base itself when the target is at least the base, otherwise the
-smallest even divisor up to 2046 whose quotient is at most the target. The
-result is the divisor and the clock control bits that select it: half the
-divisor, its low 8 bits in bits 15-8 and its high 2 bits in bits 7-6
-(sdhci.c:463-484; sdhci.h:186-190; Host Controller p.68-69). A target no
-divisor reaches is refused rather than exceeded.
+The divided clock for a base clock and a target in Hz, in the mode the
+controller's version gives (Host Controller 2.2.15, pp.68-69): the base
+itself when the target is at least the base, otherwise the smallest divisor
+the mode offers whose quotient is at most the target. From version 3.00 the
+10-bit mode offers every even divisor up to 2046; before it the 8-bit mode
+offers a power of two up to 256, so a 2.00 controller cannot clock 400 kHz
+from more than 102.4 MHz. The result is the divisor and the clock control
+bits that select it: half the divisor, its low 8 bits in bits 15-8 and, in
+the 10-bit mode only, its high 2 bits in bits 7-6 (sdhci.c:463-484;
+sdhci.h:186-190). A target no divisor reaches is refused rather than
+exceeded.
 """.
 -spec divider(term(), term()) -> {ok, pos_integer(), 0..16#FFC0}
                                      | {error, bad_clock | too_slow}.
-divider(Base, Target) when is_integer(Base), Base > 0, is_integer(Target), Target >= Base ->
+divider(#{hz := Base}, Target) when is_integer(Base), Base > 0, is_integer(Target), Target >= Base ->
     {ok, 1, 0};
-divider(Base, Target) when is_integer(Base), Base > 0, is_integer(Target), Target > 0 ->
+divider(#{hz := Base, version := Version}, Target)
+  when is_integer(Base), Base > 0, is_integer(Target), Target > 0, is_integer(Version) ->
     %% Base / Divisor is at most Target exactly when Base =< Target * Divisor.
-    case [D || D <- lists:seq(2, ?MAX_DIVISOR, 2), Base =< Target * D] of
+    case [D || D <- divisors(Version), Base =< Target * D] of
         [Divisor | _] ->
             %% CONTROL1's DIVIDER takes half the divisor's low bits, DIVIDER_HI the rest.
             Half = Divisor div 2,
@@ -351,6 +376,9 @@ divider(Base, Target) when is_integer(Base), Base > 0, is_integer(Target), Targe
     end;
 divider(_, _) ->
     {error, bad_clock}.
+
+divisors(Version) when Version >= ?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_V300 -> ?DIVISORS_10BIT;
+divisors(_Version) -> ?DIVISORS_8BIT.
 
 %%% One command
 

@@ -30,7 +30,8 @@
 
 %% A card as the player holds it: its registers by {Function, Address}, what it does with
 %% a command (normal, silent: no event at all; timeout: the controller's command timeout;
-%% each optionally only for one command index), its R5 flags by address, the controller's
+%% each optionally only for one command index; {crc, command | data, Index}: that command
+%% ends in the controller's command or data CRC error), its R5 flags by address, the controller's
 %% pending `interrupt` bits, how many polls after a command its answer shows there and
 %% how many are left, the card interrupt's level, a transfer's remaining blocks and every call
 %% the host made; and as a CYW43455: its function count, the reads of 03h after which it
@@ -40,14 +41,15 @@
 %% card-detect test bits select it, the test level says whether a card is in (2.2.11,
 %% p.60); otherwise the card-detect input does, which shows a card unless `detect` is
 %% false. The reset for all clears the test bits and bus power. The `capabilities` word
-%% is 0 unless given, a base-clock field of zero, so the record's `clock` is the base clock.
+%% is 0 unless given, a base-clock field of zero, so the record's `clock` is the base clock;
+%% the `slotisr_ver` word names version 3.00 unless given (Host Controller 2.3.16, p.138).
 card(Options) ->
     Player = spawn_link(fun() -> play(maps:merge(#{regs => #{}, mode => normal, flags => #{}, pending => 0,
                                                    delay => 0, hidden => 0, functions => 1, backplane => #{},
                                                    level => false, resp => 0, arg => 0, blk => 0,
                                                    blocks => [], written => <<>>, log => [],
                                                    detect => true, card_det => 0, force_card => 0, power_on => 0,
-                                                   capabilities => 0},
+                                                   capabilities => 0, slotisr_ver => 16#00020000},
                                                  Options)) end),
     #{stand_in => Player, role => sdio, peripheral => sdhci, clock => ?BASE_HZ}.
 
@@ -82,6 +84,7 @@ device({write_field, control0, power_on, V}, C) -> {ok, C#{power_on := V band in
 device({write_field, control0, Field, V}, C) when Field =:= card_det; Field =:= force_card -> {ok, C#{Field := V}};
 device({read, present}, C) -> {0, C};
 device({read, capabilities}, #{capabilities := Word} = C) -> {Word, C};
+device({read, slotisr_ver}, #{slotisr_ver := Word} = C) -> {Word, C};
 device({read, interrupt}, #{hidden := Hidden, level := Level} = C) when Hidden > 0 ->
     {card_bit(Level, C), C#{hidden := Hidden - 1}};
 device({read, interrupt}, #{pending := P, level := Level} = C) ->
@@ -124,6 +127,8 @@ command(Index, #{mode := Mode} = C) ->
         {silent, Index} -> C;
         timeout -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK};
         {timeout, Index} -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK};
+        {crc, command, Index} -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_CRC_MASK};
+        {crc, data, Index} -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_DATA_CRC_MASK};
         _ -> answer(Index, C)
     end.
 

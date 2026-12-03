@@ -92,16 +92,23 @@ power(Regs) ->
     end.
 
 -doc """
-The controller's base clock in hertz, found the one way both processes find it
-(docs/design-storage.md, "The controller's clock"): `capabilities` as the
-controller holds it after the reset for all, decided by
+The controller's base clock, found the one way both processes find it
+(docs/design-storage.md, "The controller's clock"): its rate from
+`capabilities` as the controller holds it after the reset for all, decided by
 erx_blk_sd_host:base_clock/2 with Platform, the `clock` of the controller's
-entry in the platform record, which counts only where the word's field is zero.
+entry in the platform record, which counts only where the word's field is zero;
+and the specification version of `slotisr_ver`, which picks the divider's mode
+(erx_blk_sd_host:divider/2).
 """.
 -spec base_clock(erx_blk_sd_regs:regs(), pos_integer() | undefined) ->
-          {ok, pos_integer()} | {error, no_base_clock}.
+          {ok, erx_blk_sd_host:base()} | {error, no_base_clock | {version, malformed}}.
 base_clock(Regs, Platform) ->
-    erx_blk_sd_host:base_clock(erx_device:read(erx_blk_sd_regs:device(Regs), capabilities), Platform).
+    Dev = erx_blk_sd_regs:device(Regs),
+    maybe
+        {ok, Hz} ?= erx_blk_sd_host:base_clock(erx_device:read(Dev, capabilities), Platform),
+        {ok, Version} ?= erx_blk_sd_host:spec_version(erx_device:read(Dev, slotisr_ver)),
+        {ok, #{hz => Hz, version => Version}}
+    end.
 
 -doc """
 A clock change to Target hertz from the base clock Base (docs/design-storage.md,
@@ -110,15 +117,15 @@ clock enabled and the data timeout counter Timeout in one word, the internal
 clock awaited stable, the card clock started. The answer carries the rate the
 divider gives, which is never above Target nor below the BCM2711's floor.
 """.
--spec clock(erx_blk_sd_regs:regs(), pos_integer(), 0..14, pos_integer()) ->
+-spec clock(erx_blk_sd_regs:regs(), erx_blk_sd_host:base(), 0..14, pos_integer()) ->
           {ok, erx_blk_sd_regs:regs(), pos_integer()} | {error, {clock, term()}}.
-clock(Regs, Base, Timeout, Target) ->
+clock(Regs, #{hz := BaseHz} = Base, Timeout, Target) ->
     maybe
         {ok, Divisor, Bits} ?= case erx_blk_sd_host:divider(Base, Target) of
                                    {ok, D, B} -> {ok, D, B};
                                    {error, Reason} -> {error, {clock, Reason}}
                                end,
-        Hz = Base div Divisor,
+        Hz = BaseHz div Divisor,
         ok ?= above_floor(Hz),
         Stopped = erx_blk_sd_regs:write_field(Regs, control1, clock_card_en, 0),
         Word = Bits bor ?ERX_HW_SDHCI_CONTROL1_CLOCK_INT_EN_PUT(1)

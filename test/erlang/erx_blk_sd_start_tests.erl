@@ -40,6 +40,17 @@ start_reaches_the_first_command_test() ->
 start_sets_the_derived_timeout_counter_test() ->
     ?assertEqual([13], start_counters()).
 
+%% EMMC2, a 3.00 controller, takes the 10-bit divider: a capabilities word naming 250 MHz
+%% gives the identification clock divisor 626, half of it 0x139, whose high bits go to
+%% DIVIDER_HI (Host Controller 2.2.15, pp.68-69).
+start_takes_the_ten_bit_divider_test() ->
+    erx_device:script(#{present => [?PRESENT], capabilities => [16#0521FAB4], slotisr_ver => [?VERSION],
+                        {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),
+    ignore = erx_blk_sd:init(#{role => block, peripheral => sdhci, memory => {object, 0, 1 bsl 20}}),
+    [Word | _] = [W || {_Us, {write, control1, W}} <- erx_device:calls(),
+                       ?ERX_HW_SDHCI_CONTROL1_CLOCK_INT_EN_GET(W) =:= 1],
+    ?assertEqual({16#39, 1}, {?ERX_HW_SDHCI_CONTROL1_DIVIDER_GET(Word), ?ERX_HW_SDHCI_CONTROL1_DIVIDER_HI_GET(Word)}).
+
 start_counters() ->
     erx_device:script(#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
                         {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),

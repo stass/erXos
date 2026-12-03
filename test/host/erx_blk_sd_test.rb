@@ -36,6 +36,11 @@ class ErxBlkSdTest < Minitest::Test
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
   FAULTS = [
+    # The 10-bit divider's high bits dropped: a base clock above 204 MHz would identify a
+    # card at a clock above 400 kHz.
+    Fault.new(name: "the 10-bit divider's high bits dropped", source: HOST,
+              from: 'High = Half bsr ?ERX_HW_SDHCI_CONTROL1_DIVIDER_WIDTH,', to: 'High = 0,',
+              cases: 'erx_blk_sd_start_tests'),
     # The data timeout counter past the smallest above the longest busy: a stuck busy would
     # wait up to twice as long before the controller fails it.
     Fault.new(name: 'timeout counter not the smallest', source: HOST,

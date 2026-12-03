@@ -17,10 +17,13 @@ make it fail or wait (docs/design-recovery.md, "Restarts are paced").
 the signal enable `irpt_en` written zero and the status enable with the
 card interrupt out, the base clock found as EMMC2's start finds it
 (erx_blk_sdhci:base_clock/2, the record's `clock` under a zero field, and
-refused when neither gives one), power, the 400 kHz identification clock, then
-erx_sdio_card's bring-up, each command issued and polled within 1 s; at its
-end the controller's bus is set to the card's width and its clock to the
-card's. The client the attach names, the grantee's process the attachment's
+refused when neither gives one) with the controller's version, power, the
+400 kHz identification clock in the divider mode that version gives, refused
+when the mode cannot reach it, then erx_sdio_card's bring-up, each command
+issued and polled within 1 s; at its end the controller's bus is set to the
+card's width and its clock to the card's. An attach that stops logs the step,
+the command by index for a command, its failure and the card clock it chose.
+The client the attach names, the grantee's process the attachment's
 proxy forwards (erx_sdio_proxy), becomes the one client, which hears the notices;
 the process that made the call, that proxy, holds the attachment under a monitor,
 with a fresh reference, and its end ends the attachment. The client's own attach
@@ -63,6 +66,7 @@ attach restarts it at most once per hold.
 -export_type([step/0, result/0, detail/0]).
 
 -include("generated/erx_abi.hrl").
+-include("generated/erx_hw_sdhci.hrl").
 
 %% Each command, a CMD53 with all its blocks, within 1 s of its issue, erx_blk_sd's
 %% STEP_MS, which is also the most an SDIO register access may take (SDIO 6.2, p.40).
@@ -87,7 +91,7 @@ attach restarts it at most once per hold.
               | {write, function_number(), address(), binary(), incr | fixed}
               | {block_size, function_number(), pos_integer()} | rearm.
 -type result() :: byte() | binary() | ok.
--type detail() :: timeout | crc | inhibit | {status, term()}.
+-type detail() :: timeout | command_crc | data_crc | inhibit | {status, term()}.
 -type failure() :: {device, detail()} | {card, [atom()]} | {refused, term()}.
 
 %% The living attachment: its client, which hears the notices, its holder, the process whose
@@ -226,29 +230,70 @@ card_interrupt(_Card, S) ->
 
 %%% The bring-up
 
+%% The bring-up: the controller to the identification clock, then erx_sdio_card's
+%% actions. A failure is {error, {Stage, Failure}, Regs}, Stage naming where it stopped,
+%% and is logged with the card clock in force, since the answer to the client names only
+%% the failure.
 bring_up(Regs, Clock) ->
-    maybe
-        {ok, Reset} ?= erx_blk_sdhci:reset(Regs, reset_all),
-        {ok, Base} ?= logged_base_clock(Reset, Clock),
-        {ok, Powered} ?= erx_blk_sdhci:power(erx_blk_sdhci:polled(Reset)),
-        {ok, Clocked, _Hz} ?= erx_blk_sdhci:clock(Powered, Base, ?DATA_TIMEOUT, ?IDENTIFICATION_HZ),
-        {Action, Card} = erx_sdio_card:new(),
-        card(Clocked, Base, Action, Card)
-    else
-        {error, Reason} -> {error, {device, detail(Reason)}, Regs}
+    case identification(Regs, Clock) of
+        {ok, Clocked, Base, Hz} ->
+            %% The first action is always an issue, which names the stage before any failure.
+            {{issue, _} = First, Card} = erx_sdio_card:new(),
+            logged_stop(card(Clocked, Base, First, Card, none), Hz);
+        {error, {Stage, Reason}} ->
+            logged_stop({error, {Stage, {device, detail(Reason)}}, Regs}, unset)
     end.
 
+%% The reset for all, the base clock, power and the 400 kHz identification clock, each
+%% a named step of the start (erx_step).
+identification(Regs, Clock) ->
+    maybe
+        {ok, Reset} ?= erx_step:step(reset_all, erx_blk_sdhci:reset(Regs, reset_all)),
+        {ok, Base} ?= erx_step:step(base_clock, logged_base_clock(Reset, Clock)),
+        {ok, Powered} ?= erx_step:step(power, erx_blk_sdhci:power(erx_blk_sdhci:polled(Reset))),
+        {ok, {Clocked, Hz}} ?= erx_step:step(identification_clock, identification_clock(Powered, Base)),
+        {ok, Clocked, Base, Hz}
+    end.
+
+identification_clock(Regs, Base) ->
+    case erx_blk_sdhci:clock(Regs, Base, ?DATA_TIMEOUT, ?IDENTIFICATION_HZ) of
+        {ok, Clocked, Hz} -> {ok, {Clocked, Hz}};
+        {error, _} = Error -> Error
+    end.
+
+%% The answer to the attach; a failure is logged first with its stage and the card clock
+%% the attach chose, `unset` before the identification clock runs.
+logged_stop({ok, _Card, _Regs} = Up, _Hz) ->
+    Up;
+logged_stop({error, {Stage, Failure}, Regs}, Hz) ->
+    _ = erx_log:debug(["erx_sdio_host: attach stopped at ", stage_text(Stage),
+                       io_lib:format(": ~0p, card clock ~s", [Failure, hz_text(Hz)])]),
+    {error, Failure, Regs}.
+
+%% A stage is a controller step or a command, by its index and erx_blk_write step.
+stage_text({command, Index, Step}) -> io_lib:format("CMD~b ~0p", [Index, Step]);
+stage_text(Stage) -> atom_to_list(Stage).
+
+hz_text(unset) -> "unset";
+hz_text(Hz) -> integer_to_list(Hz) ++ " Hz".
+
 %% The base clock as EMMC2's start finds it (erx_blk_sdhci:base_clock/2), with Clock, the
-%% record's, under a zero field; the answer is logged, since the controller's word is a board
-%% fact (docs/design-wifi.md, F4).
+%% record's, under a zero field, and the controller's version, which picks the divider's
+%% mode; the answer is logged, since both are board facts (docs/design-wifi.md, F4).
 logged_base_clock(Regs, Clock) ->
     Found = erx_blk_sdhci:base_clock(Regs, Clock),
-    _ = erx_log:debug(["erx_sdio_host: base clock ", io_lib:format("~0p, the record's clock ~0p", [Found, Clock])]),
+    _ = erx_log:debug(["erx_sdio_host: base clock ",
+                       io_lib:format("~0p, the record's clock ~0p (version: Host Controller 2.3.16's "
+                                     "specification code, 1 for 2.00, 2 for 3.00)", [Found, Clock])]),
     Found.
 
-%% erx_sdio_card's actions performed until it is done or fails.
-card(Regs, Base, {issue, Step}, Card) ->
+%% erx_sdio_card's actions performed until it is done or fails, with Last the stage a
+%% failure names: the command last issued, by its index and erx_blk_write step (none
+%% only until the first issue), or bus_clock for the card's own clock at the end.
+card(Regs, Base, {issue, Step}, Card, _Last) ->
     {ok, Plan} = erx_blk_write:sdio_plan(Step),
+    #{word := Word} = erx_blk_write:sdio_command(Plan),
+    Issuing = {command, ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(Word), Step},
     {Event, _CardInterrupt, Issued} = erx_blk_sdhci:poll_issue(Regs, Plan, {?POLL_MS, ?SPIN_US}, ?STEP_MS),
     {Ready, Seen} = case event(Event) of
                         {answer, _} = Answer -> {{ok, Issued}, Answer};
@@ -257,31 +302,34 @@ card(Regs, Base, {issue, Step}, Card) ->
     case Ready of
         {ok, Next} ->
             {Action, Stepped} = erx_sdio_card:step(Card, Seen),
-            card(Next, Base, Action, Stepped);
+            card(Next, Base, Action, Stepped, Issuing);
         {error, Reason} ->
-            {error, {device, detail(Reason)}, Issued}
+            {error, {Issuing, {device, detail(Reason)}}, Issued}
     end;
-card(Regs, Base, {wait, Ms}, Card) ->
+card(Regs, Base, {wait, Ms}, Card, Last) ->
     ok = timer:sleep(Ms),
     {Action, Stepped} = erx_sdio_card:step(Card, waited),
-    card(Regs, Base, Action, Stepped);
-card(Regs, Base, {done, #{bus_width := Width, clock_hz := Hz} = Up}, _Card) ->
+    card(Regs, Base, Action, Stepped, Last);
+card(Regs, Base, {done, #{bus_width := Width, clock_hz := Hz} = Up}, _Card, _Last) ->
     Wide = case Width of
                4 -> erx_blk_sd_regs:write_field(Regs, control0, bus_4bit, 1);
                1 -> Regs
            end,
     case erx_blk_sdhci:clock(Wide, Base, ?DATA_TIMEOUT, Hz) of
-        {ok, Clocked, _Hz} -> {ok, Up, Clocked};
-        {error, Reason} -> {error, {device, detail(Reason)}, Wide}
+        {ok, Clocked, Chosen} ->
+            _ = erx_log:debug(io_lib:format("erx_sdio_host: card up, ~b-bit bus at ~b Hz", [Width, Chosen])),
+            {ok, Up, Clocked};
+        {error, Reason} ->
+            {error, {bus_clock, {device, detail(Reason)}}, Wide}
     end;
-card(Regs, _Base, {fail, no_card}, _Card) ->
-    {error, no_card, Regs};
-card(Regs, _Base, {fail, {timeout, _Phase}}, _Card) ->
-    {error, {device, timeout}, Regs};
-card(Regs, _Base, {fail, {device, Reason}}, _Card) ->
-    {error, {device, detail(Reason)}, Regs};
-card(Regs, _Base, {fail, Reason}, _Card) ->
-    {error, {device, {status, Reason}}, Regs}.
+card(Regs, _Base, {fail, no_card}, _Card, Last) ->
+    {error, {Last, no_card}, Regs};
+card(Regs, _Base, {fail, {timeout, _Phase}}, _Card, Last) ->
+    {error, {Last, {device, timeout}}, Regs};
+card(Regs, _Base, {fail, {device, Reason}}, _Card, Last) ->
+    {error, {Last, {device, detail(Reason)}}, Regs};
+card(Regs, _Base, {fail, Reason}, _Card, Last) ->
+    {error, {Last, {device, {status, Reason}}}, Regs}.
 
 %% A failed command leaves the command and data lines for their resets before the next
 %% (Host Controller 3.10.1, p.184-186), command line first, as
@@ -374,13 +422,14 @@ failure({error, Reason}) -> Reason;
 failure(Other) -> Other.
 
 %% A controller error as the interface names it: the command timeout and a missed
-%% deadline are timeout, a CRC error crc, the inhibit inhibit; any other is its status.
+%% deadline are timeout, a CRC error the command's or the data's, command_crc before
+%% data_crc since the response precedes the data, the inhibit inhibit; any other is its status.
 detail(timeout) -> timeout;
 detail({deadline, _Awaited}) -> timeout;
 detail({device, inhibit}) -> inhibit;
 detail({interrupt, Names} = Status) ->
-    case [N || N <- Names, N =:= command_crc orelse N =:= data_crc] of
+    case [N || N <- [command_crc, data_crc], lists:member(N, Names)] of
         [] -> {status, Status};
-        _ -> crc
+        [Crc | _] -> Crc
     end;
 detail(Other) -> {status, Other}.

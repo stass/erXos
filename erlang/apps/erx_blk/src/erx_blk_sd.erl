@@ -84,7 +84,7 @@ dropped when no request is in flight.
 %% (erx_blk_sd_host:dirty/2); current is the request in flight with its transfer, the
 %% bytes read so far, one binary each block's FIFO run appends to, and its timer.
 -record(state, {dev :: erx_device:device(), regs :: erx_blk_sd_regs:regs(), irq :: erx_irq_line:handle(),
-                base = 0 :: non_neg_integer(), clock = 0 :: non_neg_integer(),
+                base :: erx_blk_sd_host:base() | undefined, clock = 0 :: non_neg_integer(),
                 timeout :: 0..14 | undefined,
                 max_sectors :: pos_integer() | undefined,
                 card :: undefined | erx_blk_sd_card:card(),

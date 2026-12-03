@@ -368,7 +368,20 @@ record's `clock`
 ([design-board-sensors.md](design-board-sensors.md#device-clocks)). An
 answer the root refuses, or none, leaves the record's `clock` 0, and the
 root's line names why, so the attach is refused (`no_base_clock`), never
-run at a guessed rate. Each attach logs the clock it found. The record marks the line shared, as EMMC2's does.
+run at a guessed rate. Each attach logs the clock it found, with the
+controller's specification version, the low byte of its Host Controller
+Version register (Host Controller 2.3.16, p.138), which picks the
+divider's mode as for EMMC2
+([design-storage.md](design-storage.md#the-sd-host-controller), "The
+controller's clock"). A 2.00 controller's 8-bit divider reaches at
+least the base clock over 256, 976 kHz from 250 MHz, and identification
+runs at 100 to 400 kHz (Physical Layer 4.2, p.41, and 4.3, p.50; a
+low-speed SDIO card takes only 0 to 400 kHz, SDIO 2.1, p.14, and the
+host learns the card's speed only from CCCR `08h` after identification),
+so such an attach is refused at the identification clock rather than
+run out of specification. An attach that stops logs the step it stopped
+at, a command by its index, its failure and the card clock it chose. The
+record marks the line shared, as EMMC2's does.
 
 Linux's driver for this controller adds no quirk to these
 ([research-wifi-pi4.md](research-wifi-pi4.md), facts 16 to 23, "fact N"
@@ -651,8 +664,9 @@ client's reach until the design names it. Among them:
 Every function's own registers are the client's, and every read is
 free. A refused list runs nothing.
 
-A step's errors are the controller's, `{device, timeout | crc | inhibit
-| {status, Bits}}`, and the card's, `{card, Flags}` with the R5 response's
+A step's errors are the controller's, `{device, timeout | command_crc |
+data_crc | inhibit | {status, Bits}}`, a CRC error named as the
+command's or the data's, and the card's, `{card, Flags}` with the R5 response's
 error flags, `COM_CRC_ERROR`, `ILLEGAL_COMMAND`, `ERROR`,
 `FUNCTION_NUMBER` and `OUT_OF_RANGE` (Table 5-1, p.36-37), named. A
 device error leaves the controller in a state only a reset clears, so

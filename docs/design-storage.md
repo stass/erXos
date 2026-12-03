@@ -1439,12 +1439,19 @@ reads a fixed number of blocks at the 400 kHz identification clock on a
 1-bit bus, where the time on the bus dominates, times them with the
 generic timer, and compares the time with the one the field predicts. If
 they disagree, the entry carries a `clock`, which the device process
-then takes in place of the field. The divider is SDHCI 3.00's 10-bit
-divided clock: the base clock itself when the target is at least the
-base, otherwise the smallest even divisor up to 2046 whose quotient is
-at most the target, written as half the divisor, its low 8 bits in bits
-15 to 8 of the clock control and its high 2 bits in bits 7 and 6
-(`sdhci.c:463-484`; `sdhci.h:186-190`; Host Controller p.68-69).
+then takes in place of the field. The divider's mode follows the
+controller's specification version, the low byte of the Host Controller
+Version register (Host Controller 2.3.16, p.138), read with the base
+clock: the base clock itself when the target is at least the base,
+otherwise the smallest divisor the mode offers whose quotient is at most
+the target, written as half the divisor in bits 15 to 8 of the clock
+control. From version 3.00 the 10-bit mode offers every even divisor up
+to 2046, the high 2 bits of the half in bits 7 and 6; before it the
+8-bit mode offers a power of two up to 256 (Host Controller 2.2.15,
+pp.68-69; `sdhci.c:463-484`; `sdhci.h:186-190`). A target no divisor
+reaches is refused. EMMC2's start refuses a controller before 3.00, so
+only the legacy controller, which drives the WiFi chip, can meet the
+8-bit mode.
 A clock change stops the card clock, writes the divider, enables the
 internal clock, polls it stable for at most the 150 ms the
 specification gives the loop (Host Controller 3.2.1, p.153-154; 3.2.3,

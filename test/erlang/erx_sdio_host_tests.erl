@@ -19,6 +19,9 @@
 -define(H, erx_sdio_host).
 -define(CALL_MS, 30000).
 -define(BASE_HZ, 100000000).
+%% `slotisr_ver` words of a 2.00 and a 3.00 controller (Host Controller 2.3.16, p.138).
+-define(SPEC_V200, 16#00010000).
+-define(SPEC_V300, 16#00020000).
 
 -import(erx_sdio_standin, [card/1, set/3, log/1, writes/2, argument/2]).
 
@@ -102,6 +105,69 @@ no_base_clock_test() ->
     ?assertEqual({error, {device, {status, no_base_clock}}}, ?H:attach(Host, self(), ?CALL_MS)),
     ?assertNot(issued(5, Record)),
     stop(Host).
+
+%% The identification clock's divider follows the controller's version (Host Controller
+%% 2.2.15, pp.68-69; 2.3.16, p.138): a 3.00 controller takes the 10-bit divider, 250 MHz to
+%% 400 kHz by 626, half of it 0x139 with its high bits in DIVIDER_HI; a 2.00 controller takes
+%% the 8-bit power-of-two divider, 100 MHz by 256, and from 250 MHz, whose least clock is
+%% 976 kHz, the attach is refused before any command rather than identify out of
+%% specification. The attach logs the version it read.
+divider_follows_the_version_test_() ->
+    [?_assertEqual({16#39, 1}, identification_divider(?SPEC_V300, 250000000)),
+     ?_assertEqual({16#80, 0}, identification_divider(?SPEC_V200, ?BASE_HZ)),
+     ?_test(begin
+                Record = (card(#{slotisr_ver => ?SPEC_V200}))#{clock => 250000000},
+                Host = host(Record),
+                Answer = ?H:attach(Host, self(), ?CALL_MS),
+                Issued = issued(5, Record),
+                stop(Host),
+                ?assertEqual({error, {device, {status, {clock, too_slow}}}}, Answer),
+                ?assertNot(Issued)
+            end)].
+
+identification_divider(Version, Hz) ->
+    Record = (card(#{slotisr_ver => Version}))#{clock => Hz},
+    Host = host(Record),
+    {Lines, Answer} = logged(fun() -> ?H:attach(Host, self(), ?CALL_MS) end),
+    Log = log(Record),
+    stop(Host),
+    ?assertMatch({ok, _}, Answer),
+    ?assertMatch([_], [L || L <- Lines, binary:match(L, version_text(Version)) =/= nomatch]),
+    [Word | _] = [W || {write, control1, W} <- Log],
+    {?ERX_HW_SDHCI_CONTROL1_DIVIDER_GET(Word), ?ERX_HW_SDHCI_CONTROL1_DIVIDER_HI_GET(Word)}.
+
+version_text(Version) ->
+    iolist_to_binary(io_lib:format("version => ~b", [?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_GET(Version)])).
+
+%% A CRC error is the command's or the data's, never one folded word, and an attach that
+%% stops names the command it stopped at and the card clock it chose: CMD3's command CRC
+%% at 100 MHz / 250. A run reports a CMD53's data CRC as data_crc.
+crc_is_named_apart_test() ->
+    Record = card(#{mode => {crc, command, 3}}),
+    Host = host(Record),
+    {Lines, Answer} = logged(fun() -> ?H:attach(Host, self(), ?CALL_MS) end),
+    ok = set(Record, mode, normal),
+    {ok, #{ref := Ref}} = ?H:attach(Host, self(), ?CALL_MS),
+    ok = set(Record, mode, {crc, data, 53}),
+    Run = ?H:run(Host, Ref, [{read, 1, 0}, {read, 1, 0, 4, incr}], ?CALL_MS),
+    stop(Host),
+    ?assertEqual({error, {device, command_crc}}, Answer),
+    ?assertMatch([_], [L || L <- Lines, binary:match(L, <<"attach stopped at CMD3 send_relative_addr: "
+                                                          "{device,command_crc}, card clock 400000 Hz">>) =/= nomatch]),
+    ?assertEqual({error, {1, {device, data_crc}}, [0]}, Run).
+
+%% The debug lines Fun's call logged, with its answer.
+logged(Fun) ->
+    _ = [unregister(erx_log_debug) || whereis(erx_log_debug) =/= undefined],
+    true = register(erx_log_debug, self()),
+    Answer = Fun(),
+    unregister(erx_log_debug),
+    {debug_lines(), Answer}.
+
+debug_lines() ->
+    receive {erx_log_debug, Line} -> [Line | debug_lines()]
+    after 0 -> []
+    end.
 
 issued(Index, Record) ->
     lists:any(fun({command, W}) -> ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(W) =:= Index;

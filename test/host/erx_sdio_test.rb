@@ -122,8 +122,8 @@ class ErxSdioTest < Minitest::Test
     # The base clock taken from the record alone, not as EMMC2's start finds it: a record
     # with no clock stops the attach before CMD5 whatever `capabilities` says.
     Fault.new(name: 'base clock from the record alone', source: SDIO_HOST,
-              from: '{ok, Base} ?= logged_base_clock(Reset, Clock),',
-              to: '{ok, Base} ?= {ok, Clock},',
+              from: '{ok, Base} ?= erx_step:step(base_clock, logged_base_clock(Reset, Clock)),',
+              to: '{ok, Base} ?= {ok, #{hz => Clock, version => 2}},',
               cases: 'base_clock_from_capabilities_test'),
     Fault.new(name: 'signal enable written', source: SDHCI,
               from: 'mask(erx_blk_sd_regs:write(Regs, irpt_en, 0), false).',
@@ -137,7 +137,7 @@ class ErxSdioTest < Minitest::Test
               from: '-define(STEP_MS, 1000).', to: '-define(STEP_MS, 60000).',
               cases: 'silent_card_meets_the_command_deadline_test_', ends: :cancelled),
     Fault.new(name: 'attach without the reset for all', source: SDIO_HOST,
-              from: '{ok, Reset} ?= erx_blk_sdhci:reset(Regs, reset_all),', to: '{ok, Reset} ?= {ok, Regs},',
+              from: '{ok, Reset} ?= erx_step:step(reset_all, erx_blk_sdhci:reset(Regs, reset_all)),', to: '{ok, Reset} ?= {ok, Regs},',
               cases: 'attach_brings_the_card_up_test'),
     Fault.new(name: 'device error leaves the attachment running', source: SDIO_HOST,
               from: 'S#state{regs = erx_blk_sdhci:mask(Regs, false), client = C#client{broken = true, armed = false}};',
@@ -222,7 +222,30 @@ class ErxSdioTest < Minitest::Test
     Fault.new(name: 'block size past the controller', source: SDIO,
               from: 'sized({block_size, _Fn, Size}, Largest) ->',
               to: 'sized({block_size, _Fn, Size}, _Largest) -> Largest = 2048,',
-              cases: 'refused_list_runs_nothing_test')
+              cases: 'refused_list_runs_nothing_test'),
+    # A 2.00 controller given the 10-bit divider: it ignores DIVIDER_HI and the card meets a
+    # clock several times the 400 kHz it is identified at.
+    Fault.new(name: 'a 2.00 controller given the 10-bit divider', source: HOST,
+              from: 'divisors(Version) when Version >= ?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_V300 -> ?DIVISORS_10BIT;',
+              to: 'divisors(Version) when Version >= 0 -> ?DIVISORS_10BIT;',
+              cases: 'divider_follows_the_version_test_'),
+    # A 3.00 controller given the 8-bit divider: its identification clock falls far short.
+    Fault.new(name: 'a 3.00 controller given the 8-bit divider', source: HOST,
+              from: 'divisors(Version) when Version >= ?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_V300 -> ?DIVISORS_10BIT;',
+              to: 'divisors(Version) when Version > ?ERX_HW_SDHCI_SLOTISR_VER_SPEC_VER_V300 -> ?DIVISORS_10BIT;',
+              cases: 'divider_follows_the_version_test_'),
+    # The data's CRC reported as the command's: a board line would point at the wrong phase.
+    Fault.new(name: 'the command and data CRCs folded', source: SDIO_HOST,
+              from: '        [Crc | _] -> Crc', to: '        [_ | _] -> command_crc',
+              cases: 'crc_is_named_apart_test'),
+    # A stopped attach that names no command, or no card clock.
+    Fault.new(name: 'the stopped command unnamed', source: SDIO_HOST,
+              from: 'card(Next, Base, Action, Stepped, Issuing);',
+              to: 'card(Next, Base, Action, Stepped, none);',
+              cases: 'crc_is_named_apart_test'),
+    Fault.new(name: 'the card clock unnamed', source: SDIO_HOST,
+              from: 'hz_text(Hz) -> integer_to_list(Hz) ++ " Hz".', to: 'hz_text(_Hz) -> "unset".',
+              cases: 'crc_is_named_apart_test')
   ].freeze
 
   def test_sdio_cores_pass_under_eunit
