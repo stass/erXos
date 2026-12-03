@@ -116,11 +116,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      tool's parser and the prompt's table accept, so a wider arity alone would let `bt 1 2` through; each form has to be matched
      whole by the tool's parser and carried in the prompt's C table, and `watch` and `when` then read the debug bundle): the rest of the debug bundle (`tools/lib/erx/debug_bundle.rb`, which holds the kernel's image with its
      debug information, from which `bt`, `regs`, `cpus` and `report` name addresses, `tools/lib/erx/kernel_symbols.rb`): the root task's image,
-     the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; the anchor search's first
-     try, the address the bundle's image gives the anchor's symbol, which the tool skips because before it reads an anchor it knows no
-     build whose bundle to take (an open question of design-debugger.md's "Finding the anchor"; the tool looks at every page, and a
-     forged anchor makes the image's anchor-reading commands refuse as ambiguous; until part 3 seals the kernel's anchor, whose crc
-     stays zero, every reader refuses it, so the anchor's commands are checked on images the tests build); a crash record left in
+     the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; until part 3 seals the
+     kernel's anchor, whose crc stays zero, every reader refuses it, so the anchor's commands are checked on images the tests build; if
+     forged anchors come to matter (a domain that writes a page like the anchor into its own memory makes the image's anchor-reading
+     commands refuse as ambiguous, which is enough while a development build runs trusted code only), the step is that the harness
+     names the build it booted, so the tool takes that build's bundle and tries the address it gives the anchor's symbol before it
+     looks at every page (design-debugger.md's "Finding the anchor"); a crash record left in
      the crash buffer by an earlier boot of the same build with the same leader passes the tool's checks of build and leader, so
      an image taken between the stop's claim and its record shows the old record as this stop's (unverified: whether Fiasco's
      crash buffer survives a warm reset): the record has to name its boot, or the boot or the claim has to clear the buffer; that the reader takes QEMU's own image (PT_LOAD segments by

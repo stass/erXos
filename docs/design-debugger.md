@@ -1329,10 +1329,9 @@ types a command at the prompt and never reads the prompt's text as data.
 ### Finding the anchor
 
 Everything but the record starts at the anchor. A held board prints its
-address. For an image and a stub the tool first tries the address the
-bundle's image gives the anchor's symbol when the image lies where it was
-linked, and otherwise looks for the magic at every page of the target's
-RAM. A page that bears the magic and whose build identifier names a
+address. For an image and a stub the tool looks for the magic at every
+page of the target's RAM, since before it reads an anchor it knows no
+build whose bundle could name the anchor's address. A page that bears the magic and whose build identifier names a
 bundle is a candidate, whether or not its version and CRC hold, and the
 tool accepts the anchor only when it finds one candidate and that one's
 version and CRC hold. More than one candidate is refused as ambiguous,
