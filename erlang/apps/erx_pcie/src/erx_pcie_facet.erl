@@ -113,9 +113,9 @@ key(_Key) ->
     false.
 
 %% A setting the codec encodes is one the enumerator's planner takes: its
-%% mode and route members of their enums and its message in range. The set
-%% carries the setting the codec reads back from those bytes, which has the
-%% layout's fields alone.
+%% mode and route members of their enums, its message in range, and no key
+%% its layout does not have. The set carries the setting the codec reads
+%% back from those bytes.
 setting(Key, Setting) when is_map(Setting) ->
     try erx_abi_layout:decode(erx_pcie_setting, erx_abi_layout:encode(erx_pcie_setting, Setting)) of
         {ok, Canonical} -> {ok, {set, Key, Canonical}};

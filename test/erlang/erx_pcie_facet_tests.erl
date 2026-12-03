@@ -78,15 +78,8 @@ a_set_and_a_reset_reach_the_enumerator_test() ->
                        ?assertEqual({took, {reset, ?KEY}}, took(0))
                end).
 
-%% A setting with a key the layout does not have is forwarded as the codec reads it
-%% back, so the enumerator never holds the extra key.
-a_set_reaches_the_enumerator_with_the_layout_s_fields_alone_test() ->
-    with_facet(fun(Facet) ->
-                       Set = {set, ?KEY, setting()},
-                       ?assertEqual({took, Set}, call(Facet, {set, ?KEY, (setting())#{extra => 1}})),
-                       ?assertEqual({took, Set}, took(0))
-               end).
-
+%% A setting with a key its layout does not have, at the top or in its message, is
+%% refused like any other setting the codec does not encode.
 a_request_out_of_shape_reaches_no_enumerator_test() ->
     Refused = [{set, {7, 0, 32, 0}, setting()},
                {set, {7, 256, 2, 0}, setting()},
@@ -95,6 +88,8 @@ a_request_out_of_shape_reaches_no_enumerator_test() ->
                {set, ?KEY, (setting())#{mode := running}},
                {set, ?KEY, (setting())#{route := wired}},
                {set, ?KEY, maps:remove(message, setting())},
+               {set, ?KEY, (setting())#{extra => 1}},
+               {set, ?KEY, (setting())#{message := #{address => 16#8020040, data => 80, extra => 1}}},
                {set, ?KEY, not_a_map},
                {reset, {7, 0, 2}},
                {reset, ?KEY, extra},

@@ -67,7 +67,8 @@ class ErxSdioTest < Minitest::Test
               cases: 'erx_sdio_card_tests'),
     # A count of zero in block mode, the transfer only an abort ends.
     Fault.new(name: 'block mode admits 512 blocks', source: WRITE,
-              from: '-define(SDIO_BLOCKS_MAX, 511).', to: '-define(SDIO_BLOCKS_MAX, 512).',
+              from: '-define(SDIO_BLOCKS_MAX, ?ERX_SDIO_CMD53_ARGUMENT_ARGUMENT_COUNT_MAX).',
+              to: '-define(SDIO_BLOCKS_MAX, (?ERX_SDIO_CMD53_ARGUMENT_ARGUMENT_COUNT_MAX + 1)).',
               cases: 'erx_blk_write_sdio_tests'),
     # CMD53 with Auto CMD12, which an I/O card does not take.
     Fault.new(name: 'CMD53 with Auto CMD12', source: WRITE,

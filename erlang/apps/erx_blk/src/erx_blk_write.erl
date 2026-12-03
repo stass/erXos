@@ -489,34 +489,37 @@ sd_feed(_Regs, _Plan, Index) ->
 %% and I/O OCR in 23:0 (3.2, Figure 3-4, p.23). CMD52's and CMD53's arguments
 %% are the layouts erx_sdio_cmd52_argument and erx_sdio_cmd53_argument of
 %% abi/formats/sdio.txt (5.1, Figure 5-1, p.35; 5.3, Figure 5-4, p.38), which
-%% erx_abi_layout encodes (sdio_argument/2).
+%% erx_abi_layout encodes (sdio_argument/2), and whose ranges' largest values
+%% bound the plan's guards and its step type.
 %% A step this table does not build is refused, so no SD memory command
 %% reaches the I/O card, and sdio_issue/2 issues only on a record of kind sdio.
--define(SDIO_ADDRESS_MAX, 16#1FFFF).
 %% A byte-mode CMD53 carries 1 to 512 bytes, 512 written as a count of 0; a
 %% block-mode one 1 to 511 blocks, since a count of 0 is the transfer that only
 %% an abort ends, which the table never builds (SDIO Table 5-3, p.39). 2,048
 %% bytes is the largest block a function's block size register names (SDIO
 %% Table 6-2, p.49; Table 6-4, p.55).
 -define(SDIO_BYTES_MAX, 512).
--define(SDIO_BLOCKS_MAX, 511).
+-define(SDIO_BLOCKS_MAX, ?ERX_SDIO_CMD53_ARGUMENT_ARGUMENT_COUNT_MAX).
 -define(SDIO_BLOCK_SIZE_MAX, 2048).
 %% CMD5's argument is a part of the 3.3 V window, OCR bits 20 and 21 (3.2-3.3 V
 %% and 3.3-3.4 V, SDIO Table 3-1, p.23), the slot's only voltage; S18R, bit 24,
 %% the request to switch to 1.8 V, is outside it, so no CMD5 the table builds
 %% asks for 1.8 V or another voltage.
 -define(SDIO_OCR_3V3, 16#00300000).
--define(IS_SDIO_FUNCTION(F), (is_integer(F) andalso F >= 0 andalso F =< 7)).
+-define(IS_SDIO_RANGE(V, Max), (is_integer(V) andalso V >= 0 andalso V =< Max)).
+-define(IS_SDIO_CMD52(Fn, Addr), (?IS_SDIO_RANGE(Fn, ?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_FUNCTION_MAX)
+                                  andalso ?IS_SDIO_RANGE(Addr, ?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_ADDRESS_MAX))).
+-define(IS_SDIO_CMD53(Fn, Addr), (?IS_SDIO_RANGE(Fn, ?ERX_SDIO_CMD53_ARGUMENT_ARGUMENT_FUNCTION_MAX)
+                                  andalso ?IS_SDIO_RANGE(Addr, ?ERX_SDIO_CMD53_ARGUMENT_ARGUMENT_ADDRESS_MAX))).
 -define(IS_SDIO_BLOCK_SIZE(Size), (is_integer(Size) andalso Size >= 1 andalso Size =< ?SDIO_BLOCK_SIZE_MAX)).
 -define(IS_SDIO_BLOCKS(Size, Count), (?IS_SDIO_BLOCK_SIZE(Size)
                                       andalso is_integer(Count) andalso Count >= 1 andalso Count =< ?SDIO_BLOCKS_MAX)).
--define(IS_SDIO_ADDRESS(A), (is_integer(A) andalso A >= 0 andalso A =< ?SDIO_ADDRESS_MAX)).
 
 %% One SDIO command as the caller names it. A CMD53 read names its data as
 %% `{bytes, N}` or `{blocks, Size, Count}`; a write gives the bytes, in byte
 %% mode or as Count blocks of Size.
--type sdio_function() :: 0..7.
--type sdio_address() :: 0..16#1FFFF.
+-type sdio_function() :: 0..?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_FUNCTION_MAX.
+-type sdio_address() :: 0..?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_ADDRESS_MAX.
 -type sdio_step() :: {io_send_op_cond, non_neg_integer()}
                    | send_relative_addr
                    | {select, 1..16#FFFF}
@@ -542,13 +545,13 @@ sdio_plan(send_relative_addr) ->
     {ok, sdio_plan_of(3, 0, r6, none, none)};
 sdio_plan({select, Rca}) when is_integer(Rca), Rca >= 1, Rca =< 16#FFFF ->
     {ok, sdio_plan_of(7, Rca bsl 16, r1b, none, none)};
-sdio_plan({direct, read, Fn, Addr}) when ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr) ->
+sdio_plan({direct, read, Fn, Addr}) when ?IS_SDIO_CMD52(Fn, Addr) ->
     {ok, sdio_plan_of(52, sdio_direct(read, Fn, Addr, 0), r5, none, none)};
 sdio_plan({direct, write, Fn, Addr, Byte})
-  when ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr), is_integer(Byte), Byte >= 0, Byte =< 255 ->
+  when ?IS_SDIO_CMD52(Fn, Addr), ?IS_SDIO_RANGE(Byte, ?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_DATA_MAX) ->
     {ok, sdio_plan_of(52, sdio_direct(write, Fn, Addr, Byte), r5, none, none)};
 sdio_plan({extended, Direction, Fn, Addr, Mode, Data})
-  when (Direction =:= read orelse Direction =:= write), ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr),
+  when (Direction =:= read orelse Direction =:= write), ?IS_SDIO_CMD53(Fn, Addr),
        (Mode =:= incr orelse Mode =:= fixed) ->
     case sdio_extent(Direction, Data) of
         {ok, Extent, Blocks, Feed} ->

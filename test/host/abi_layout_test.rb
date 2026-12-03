@@ -83,7 +83,7 @@ class AbiLayoutTest < Minitest::Test
     {error, {padding, sample_part}} = erx_abi_layout:decode(sample, Put(26, 1)),
     {error, {size, sample}} = erx_abi_layout:decode(sample, <<Bytes/binary, 0>>),
     {error, {size, sample}} = erx_abi_layout:decode(sample, binary:part(Bytes, 0, 39)),
-    Refused = fun(F) -> try F() of _ -> accepted catch _:_ -> refused end end,
+    Refused = fun(F) -> try F() of _ -> accepted catch error:_ -> refused end end,
     [refused = Refused(fun() -> erx_abi_layout:encode(sample, maps:merge(Map, Bad)) end)
      || Bad <- [\#{flags => [bogus]}, \#{mode => [locked]}, \#{tag => 128}, \#{tag => -129},
                 \#{count => 10}, \#{name => <<"Name">>}, \#{words => [1]},
@@ -100,6 +100,12 @@ class AbiLayoutTest < Minitest::Test
      || Bad <- [\#{control => \#{ready => 2, kind => 0}}, \#{control => \#{ready => 0, kind => 64}},
                 \#{control => \#{ready => -1, kind => 0}}, \#{control => \#{ready => 1}},
                 \#{base => \#{address => 16#123458}}, \#{base => \#{address => 1 bsl 32}}]],
+    KeyError = fun(F) -> try F() of _ -> accepted catch error:Reason -> Reason end end,
+    {key, sample, extra} = KeyError(fun() -> erx_abi_layout:encode(sample, Map\#{extra => 1}) end),
+    Parts = [\#{kind => high, value => -2, extra => 1}, \#{kind => low, value => 0}],
+    {key, sample_part, extra} = KeyError(fun() -> erx_abi_layout:encode(sample, Map\#{parts := Parts}) end),
+    {key, sample_word, extra} =
+        KeyError(fun() -> erx_abi_layout:encode(sample_word, WordMap\#{base := \#{address => 0, extra => 0}}) end),
     io:format("layout ok~n"), halt(0).
   ERLANG
 
@@ -114,7 +120,8 @@ class AbiLayoutTest < Minitest::Test
     ['unnamed(sample_word, Control, 16#fffffc0e),', ''],
     ['Value band ((1 bsl Shift) - 1) =:= 0', 'true'],
     ['Value bsr Shift =< Mask', 'true'],
-    ['Value >= 0, Value band ((1 bsl Shift) - 1)', 'Value band ((1 bsl Shift) - 1)']
+    ['Value >= 0, Value band ((1 bsl Shift) - 1)', 'Value band ((1 bsl Shift) - 1)'],
+    ['[Key | _] -> fail({key, Layout, Key})', '[_ | _] -> ok']
   ].freeze
 
   def schema(body)
@@ -147,6 +154,24 @@ class AbiLayoutTest < Minitest::Test
       error = assert_raises(Erx::ABI::SchemaError, kind) { layout_module(schema(body)) }
       assert_match(/holds bits only of a single integer field/, error.message, kind)
     end
+  end
+
+  # A field whose variable is one the generated code binds itself would compile to a
+  # clause that matches its own map against the field; the generator refuses it.
+  def test_a_field_named_as_the_code_s_own_variable_is_refused
+    error = assert_raises(Erx::ABI::SchemaError) do
+      layout_module(schema("layout sample_fields wire_le 4 4\n  field fields u32 0\n"))
+    end
+    assert_match(/the variable Fields is the generated code's own/, error.message)
+  end
+
+  # Each bits range's largest value, shift included, is a macro of erx_abi.hrl that a
+  # guard may name, so no module writes a range's bound by hand.
+  def test_each_bits_range_s_largest_value_is_a_macro
+    header = Erx::ABI::ErlangEmitter.outputs(schema(SAMPLE)).fetch('erlang/apps/erx/include/generated/erx_abi.hrl')
+    assert_includes header, '-define(ERX_SAMPLE_WORD_CONTROL_READY_MAX, 1).'
+    assert_includes header, '-define(ERX_SAMPLE_WORD_CONTROL_KIND_MAX, 63).'
+    assert_includes header, "-define(ERX_SAMPLE_WORD_BASE_ADDRESS_MAX, #{0xfffffff0})."
   end
 
   def test_generated_output_is_ascii_and_declares_each_layout_as_a_type

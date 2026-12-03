@@ -78,10 +78,12 @@ attach restarts it at most once per hold.
 %% the record does not carry yet (TODO.md).
 -define(CONTROLLER_BLOCK_MAX, 1024).
 
--type step() :: {read, 0..7, 0..16#1FFFF} | {write, 0..7, 0..16#1FFFF, byte()}
-              | {read, 0..7, 0..16#1FFFF, pos_integer(), incr | fixed}
-              | {write, 0..7, 0..16#1FFFF, binary(), incr | fixed}
-              | {block_size, 0..7, pos_integer()} | rearm.
+-type function_number() :: 0..?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_FUNCTION_MAX.
+-type address() :: 0..?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_ADDRESS_MAX.
+-type step() :: {read, function_number(), address()} | {write, function_number(), address(), byte()}
+              | {read, function_number(), address(), pos_integer(), incr | fixed}
+              | {write, function_number(), address(), binary(), incr | fixed}
+              | {block_size, function_number(), pos_integer()} | rearm.
 -type result() :: byte() | binary() | ok.
 -type detail() :: timeout | crc | inhibit | {status, term()}.
 -type failure() :: {device, detail()} | {card, [atom()]} | {refused, term()}.
@@ -92,7 +94,7 @@ attach restarts it at most once per hold.
 %% is armed and whether a poll is due, and whether a device error left the controller
 %% needing the next attach.
 -record(client, {pid :: pid(), holder :: pid(), monitor :: reference(), ref :: reference(), functions :: 1..7,
-                 sizes = #{} :: #{0..7 => pos_integer()}, armed = false :: boolean(),
+                 sizes = #{} :: #{function_number() => pos_integer()}, armed = false :: boolean(),
                  due = false :: boolean(),
                  broken = false :: boolean()}).
 -record(state, {regs :: erx_blk_sd_regs:regs(), base :: non_neg_integer(),

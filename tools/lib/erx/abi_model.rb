@@ -1021,7 +1021,11 @@ module Erx
         shift = words.size == 6 ? unsigned(words[5], line) : 0
         width = type.integer.bits
         line.fail!('invalid bit range or shift') unless low <= high && high < width && shift < width && high - low + 1 + shift <= width
-        { name: name, low: low, high: high, shift: shift, device_address: device_address, line: line }.freeze
+        # The largest value the range holds, as C's setter takes it: its width's
+        # bits moved up by its shift.
+        maximum = ((1 << (high - low + 1)) - 1) << shift
+        { name: name, low: low, high: high, shift: shift, maximum: maximum, device_address: device_address,
+          line: line }.freeze
       end
 
       # A field or bits line's words without its trailing device_address

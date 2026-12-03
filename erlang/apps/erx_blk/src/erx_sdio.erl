@@ -45,8 +45,8 @@ commands, for the check and the host's run alike.
 
 -export_type([step/0, card/0, refusal/0]).
 
--type function_number() :: 0..7.
--type address() :: 0..16#1FFFF.
+-type function_number() :: 0..?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_FUNCTION_MAX.
+-type address() :: 0..?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_ADDRESS_MAX.
 -type step() :: {read, function_number(), address()}
               | {write, function_number(), address(), byte()}
               | {read, function_number(), address(), pos_integer(), incr | fixed}
@@ -286,7 +286,8 @@ commands({write, Fn, Addr, Bytes, Incr}, Sizes) when is_binary(Bytes) ->
         {blocks, Size, _Count} -> {ok, [{extended, write, Fn, Addr, Incr, {blocks, Size, Bytes}}]};
         refused -> {error, length}
     end;
-commands({block_size, Fn, Size}, _Sizes) when is_integer(Fn), Fn >= 0, Fn =< 7, is_integer(Size) ->
+commands({block_size, Fn, Size}, _Sizes)
+  when is_integer(Fn), Fn >= 0, Fn =< ?ERX_SDIO_CMD52_ARGUMENT_ARGUMENT_FUNCTION_MAX, is_integer(Size) ->
     {ok, [{direct, write, 0, ?BLOCK_SIZE_REG(Fn), Size band 16#FF},
           {direct, write, 0, ?BLOCK_SIZE_REG(Fn) + 1, Size bsr 8}]};
 commands(_Step, _Sizes) ->

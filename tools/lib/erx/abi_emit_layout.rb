@@ -28,10 +28,15 @@ module Erx
     # bytes of a fixed value that differ from it. Each layout is also a -type
     # of its map, field for field under its declared names.
     #
-    # decode/2 has one failure path: a refused value throws {?MODULE, Error}
-    # out of a decoder, and decode/2 catches it once.
+    # Each direction has one failure path: a refused value throws
+    # {?MODULE, Error} out of a decoder or an encoder clause, and decode/2
+    # catches it once and returns it, encode/2 once and raises it as an
+    # error, the class of its guards' refusals, so a caller that catches
+    # error exceptions catches every refusal of encode/2.
     module LayoutEmitter
       ERLANG_PATH = 'erlang/apps/erx/src/generated/erx_abi_layout.erl'
+      # The variable an encode/2 clause binds its whole map to.
+      FIELDS = 'Fields'
       # The atoms of decode/2's own errors; no checked type may share one.
       OWN_ERRORS = %w[size padding].freeze
 
@@ -41,14 +46,13 @@ module Erx
       end
 
       # One bits range of a field, as C's accessors read it: the range's
-      # width bits at its low bit hold its value shifted down by its shift.
-      BitRange = Data.define(:name, :low, :width, :shift) do
+      # width bits at its low bit hold its value shifted down by its shift;
+      # its maximum, the largest value it holds, is the model's.
+      BitRange = Data.define(:name, :low, :width, :shift, :maximum) do
         # The range's bits at bit 0.
         def mask = (1 << width) - 1
         # The range's bits in its word.
         def placed = mask << low
-        # The largest value the range holds.
-        def maximum = mask << shift
       end
 
       module_function
@@ -70,8 +74,12 @@ module Erx
 
       def check_variables(layout)
         names = layout.fields.map { |field| variable(field) } + paddings(layout).map(&:variable)
-        clash = names.tally.find { |name, count| count > 1 || name == PackedEmitter::ELEMENT }
-        raise SchemaError, "layout #{layout.name}: members share the variable #{clash.first}" if clash
+        clash = names.tally.find { |name, count| count > 1 || [PackedEmitter::ELEMENT, FIELDS].include?(name) }
+        return unless clash
+
+        raise SchemaError, "layout #{layout.name}: members share the variable #{clash.first}" if clash.last > 1
+
+        raise SchemaError, "layout #{layout.name}: the variable #{clash.first} is the generated code's own"
       end
 
       # How a field is held in the map: an integer (a scalar checked against
@@ -111,7 +119,8 @@ module Erx
       def ranges(field)
         field.bits.map do |bits|
           BitRange.new(name: bits.fetch(:name), low: bits.fetch(:low),
-                       width: bits.fetch(:high) - bits.fetch(:low) + 1, shift: bits.fetch(:shift))
+                       width: bits.fetch(:high) - bits.fetch(:low) + 1, shift: bits.fetch(:shift),
+                       maximum: bits.fetch(:maximum))
         end
       end
 
@@ -203,7 +212,7 @@ module Erx
           "(<< <<#{checked}>>\n         || #{element} <- count(#{name}, #{field.count}) >>)/binary"
         in :bytes then "(bytes(#{name}, #{field.size}))/binary"
         in :binaries then "(binaries(#{name}, #{field.count}, #{field.type.size}))/binary"
-        in :layout then "(encode(#{atom(field.type.name)}, #{name}))/binary"
+        in :layout then "(encoded(#{atom(field.type.name)}, #{name}))/binary"
         in :layouts then "(layouts(#{atom(field.type.name)}, #{name}, #{field.count}))/binary"
         end
       end
@@ -233,12 +242,24 @@ module Erx
           "#{decoder(layout)}(_Bytes) ->\n    fail({size, #{name}})."
       end
 
+      # The call that refuses a key of Map that none of names names.
+      def known_call(layout, map, names)
+        "known(#{atom(layout.name)}, #{map}, [#{names.map { |name| atom(name) }.join(', ')}])"
+      end
+
+      # A layout's clause of encoded/2: its map holds its fields' keys and no
+      # other, and each bits field's map its ranges' names and no other.
       def encode_clause(layout)
+        name = atom(layout.name)
         keys = layout.fields.map { |field| "#{atom(field.name)} := #{variable(field)}" }
+        known = [known_call(layout, FIELDS, layout.fields.map(&:name))] +
+                layout.fields.select { |field| shape(field) == :bits }
+                      .map { |field| known_call(layout, variable(field), ranges(field).map(&:name)) }
         segments = members(layout).map do |member|
           member.is_a?(Padding) ? "0:#{member.bytes * 8}" : encoded_segment(member)
         end
-        "encode(#{atom(layout.name)},\n       #\{#{wrapped(keys, 9, closing: 5)}}) ->\n" \
+        "encoded(#{name},\n        #\{#{wrapped(keys, 10, closing: 5)}} = #{FIELDS}) ->\n" \
+          "#{known.map { |call| "    #{call},\n" }.join}" \
           "    <<#{segments.join(",\n      ")}>>"
       end
 
@@ -304,7 +325,10 @@ module Erx
         'count' => PackedEmitter::HELPERS.fetch('count'),
         'bytes' => PackedEmitter::HELPERS.fetch('bytes'),
         'binaries' => PackedEmitter::HELPERS.fetch('binaries'),
-        'layouts' => PackedEmitter::HELPERS.fetch('layouts'),
+        'layouts' => <<~ERLANG,
+          layouts(Layout, Values, Count) when length(Values) =:= Count ->
+              << <<(encoded(Layout, Value))/binary>> || Value <- Values >>.
+        ERLANG
         'coded' => <<~ERLANG,
           %% An enum or flags field's name; a value its type does not admit fails.
           coded(Type, Value) ->
@@ -345,6 +369,14 @@ module Erx
           unnamed(Layout, _Word, _Mask) ->
               fail({padding, Layout}).
         ERLANG
+        'known' => <<~ERLANG,
+          %% A map of Layout holds no key but Keys; another key fails, named.
+          known(Layout, Map, Keys) ->
+              case maps:keys(maps:without(Keys, Map)) of
+                  [] -> ok;
+                  [Key | _] -> fail({key, Layout, Key})
+              end.
+        ERLANG
         'bits' => <<~ERLANG
           %% A bits range's value in its word: a multiple of 1 bsl Shift whose
           %% bits shifted down fit Mask, placed at bit Low; any other fails, as
@@ -365,6 +397,7 @@ module Erx
         used = layouts.flat_map(&:fields).flat_map do |field|
           SHAPE_HELPERS.fetch(shape(field)).map { |name| name == 'uint' ? checker(integer(field)) : name }
         end
+        used << 'known'
         used << 'padding' if layouts.any? { |layout| !layout.padding.empty? }
         used << 'unnamed' if layouts.flat_map(&:fields).any? { |field| shape(field) == :bits && !unnamed(field).zero? }
         HELPERS.select { |name, _text| used.include?(name) }.values
@@ -434,10 +467,20 @@ module Erx
           or bits range, a value wider than its field or range or of the wrong
           length, a range's value that is not a multiple of its shift, a value
           its type does not admit, or a name its enum or flags type does not
-          have, is an exception. A flags field may list its bit names in any
-          order.
+          have, is an error exception, and so is every refusal: a key that no
+          field of the layout, or no range of a bits field, names is the error
+          {key, Layout, Key}, and a value a scalar or fixed type does not admit
+          the error {Type, Value}, as decode/2 names them. A flags
+          field may list its bit names in any order.
           """.
           -spec encode(layout(), \#{atom() => term()}) -> binary().
+          encode(Layout, Fields) ->
+              try
+                  encoded(Layout, Fields)
+              catch
+                  throw:{?MODULE, Error} -> error(Error)
+              end.
+
           #{layouts.map { |layout| encode_clause(layout) }.join(";\n")}.
 
           #{layouts.map { |layout| record_clause(layout) }.join(";\n")}.

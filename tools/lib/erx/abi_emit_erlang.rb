@@ -136,6 +136,12 @@ module Erx
 
             type.fields.each do |field|
               lines << "-define(#{prefix}_OFF_#{field.name.upcase}, #{field.offset})."
+              # Each bits range's largest value, for a guard that bounds a value
+              # before the codec places it.
+              field.bits.each do |bits|
+                range = "#{prefix}_#{field.name.upcase}_#{bits.fetch(:name).upcase}"
+                lines << "-define(#{range}_MAX, #{bits.fetch(:maximum)})."
+              end
             end
             if type.sequence
               sequence = type.sequence

@@ -344,9 +344,17 @@ their type's fixed value. Each refusal is one throw out of the clause that
 finds it, caught once in `decode/2`. `encode/2` is its inverse, so
 `encode(decode(B))` is `B` for every `B` it accepts, and a value wider
 than its field, a value its type does not admit, or a name its type does
-not have, is an error; a range's value is refused where C's setter
+not have, is an error exception, so a caller that catches one class
+catches every refusal: the codec's throw, which `encode/2` catches once
+and raises as an error, names what it refuses as `decode/2` does, and a
+key that no field of the layout, or no range of a `bits` field, names is
+`{key, Layout, Key}`, never dropped;
+a range's value is refused where C's setter
 refuses it, wider than the range once shifted or not a multiple of its
-`shift`. `bits` ranges have a map only in a single integer field of a
+`shift`. `erx_abi.hrl` gives each range's largest value, as
+`?<LAYOUT>_<FIELD>_<RANGE>_MAX`, so a module that bounds a value before
+the codec places it, a request's guard or a step's type, names the
+range rather than writing its width again. `bits` ranges have a map only in a single integer field of a
 plain integer type: the generator refuses them on an array or on an
 enum, flags or scalar field rather than drop them. Neither
 interprets a sentinel, such as an unused slot of zeros: what it means is

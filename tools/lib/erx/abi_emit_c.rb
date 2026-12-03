@@ -699,7 +699,7 @@ module Erx
         field.bits.flat_map do |bits|
           width = bits.fetch(:high) - bits.fetch(:low) + 1
           mask = (1 << width) - 1
-          semantic_max = mask << bits.fetch(:shift)
+          semantic_max = bits.fetch(:maximum)
           unsigned = "uint#{base.bits}_t"
           prefix = "#{name(layout.name)}_#{field.name}_#{bits.fetch(:name)}"
           raw = field.type.strong? ? 'value.raw' : 'value'
