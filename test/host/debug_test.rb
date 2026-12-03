@@ -267,8 +267,8 @@ class DebugTest < Minitest::Test
     report, status, = anchored(stopped, 'report')
     assert_equal 0, status
     assert_match(/\Acpu 3 did not answer the stop/, report.first)
-    assert_equal ['cpu 1 waiting pc 0x0000000000001200 sp 0x0000000000001100 lock 0x0000000000dead00',
-                  'cpu 2 leader pc 0x0000000000002200 sp 0x0000000000002100',
+    assert_equal ['cpu 1 waiting pc 0x0000000000001200 sp 0x0000000000001100 thread 0xffff000081010000 lock 0x0000000000dead00',
+                  'cpu 2 leader pc 0x0000000000002200 sp 0x0000000000002100 thread 0xffff000081020000',
                   'cpu 3 unanswered pc 0x0000000000039200 sp 0x0000000000039100'], report.grep(/\Acpu \d (waiting|leader|unanswered) pc/)
     assert_includes report, 'leader: cpu 2'
     assert_equal ['cause: panic', 'message: panic: seeded on cpu 2', "build: #{BUILD}", 'leader: cpu 2'], anchored(stopped, 'show', 'panic').first
@@ -293,8 +293,8 @@ class DebugTest < Minitest::Test
     assert_equal [NOT_STOPPED, *cpus], anchored(running, 'cpus').first
     assert_equal [NOT_STOPPED, 'gpr0 0x0000000000019000'], anchored(running, 'regs', '1').first.first(2)
     { %w[regs] => 'regs needs a CPU named: the machine did not stop itself', %w[bt] => 'bt needs a CPU named',
-      %w[bt 1] => 'needs its stack walked in memory', %w[log] => 'log needs the crash record: the machine did not stop itself',
-      %w[threads] => 'threads needs memory: of a memory image this tool reads the anchor' }.each do |command, said|
+      %w[bt 1] => 'published no stop slot with registers', %w[log] => 'log needs the crash record: the machine did not stop itself',
+      %w[threads] => "the kernel's threads need the build's walkers and symbols" }.each do |command, said|
       _, status, err = anchored(running, *command)
       assert_equal 1, status, command.join(' ')
       assert_match(/#{said}/, err, command.join(' '))
@@ -471,6 +471,171 @@ class DebugTest < Minitest::Test
       assert_equal 1, status, command.join(' ')
       assert_match(/#{said}/, err, command.join(' '))
     end
+  end
+
+  # The kernel's threads in a stop image (docs/design-debugger.md, "A
+  # thread's registers" and the `threads`, `thread ID` and `bt` rows): a
+  # list laid out as Fiasco's (test/host/debug_walk_test.rb) in kernel
+  # pages KERNEL_PAGE (the list object, a stray App_cpu_thread at +0x100)
+  # and the three after it, a thread a page with its stack in the same
+  # page: one running on CPU 2, one switched out, one never run. The
+  # kernel's walker words record Thread_object and Kernel_thread but not
+  # App_cpu_thread. CPU 1 stopped in user mode (its state's mode bits
+  # zero), naming a thread the walk does not list.
+  LIST = KERNEL_PAGE
+  STRAY = KERNEL_PAGE + 0x100
+  RUNNING = KERNEL_PAGE + 0x1000
+  SWITCHED = KERNEL_PAGE + 0x2000
+  FRESH = KERNEL_PAGE + 0x3000
+  PAGES = { LIST => 0x13000, RUNNING => 0x15000, SWITCHED => 0x16000, FRESH => 0x17000 }.freeze
+  KOBJECT = 536
+  RUN_PC = 0xffff_0000_0008_5000
+  WALKERS = <<~TEXT
+    walk thread
+    from symbol Kobject_dbg::_kobjects head 0
+    step list Kobject_dbg._dli_next link 8 node 8
+    base Thread
+    only Thread_object size 672 Kobject_dbg 536 Context 0 Context_base 0
+    only Kernel_thread size 672 Kobject_dbg 536 Context 0 Context_base 0
+    only App_cpu_thread size 672 Kobject_dbg 536 Context 0 Context_base 0
+    bound BOUND
+    id Kobject_dbg._dbg_id 32 8 unsigned
+    context Context._kernel_sp 72 8 pointer switch_stack stack 4096
+    attr state kernel Context_base._state 8 8 unsigned flags Thread_state
+    flag Thread_state 0x1 Thread_ready
+    flag Thread_state 0x8 Thread_receive_wait
+    end
+  TEXT
+
+  def node(object) = object + KOBJECT + 8
+
+  # The words of the threads' memory by kernel address: the list in order
+  # stray, running, switched out, never run; each object's class word, ID,
+  # state and saved stack; the running thread's frame records under its
+  # CPU's frame pointer (and a stale continuation at its saved stack), the
+  # switched-out one's continuation and one record above it, the never-run
+  # one's continuation and a zero frame pointer.
+  def thread_words
+    objects = [[STRAY, 0xc000, 9, 0, 0], [RUNNING, 0xa000, 5, 1, RUNNING + 0xd00], [SWITCHED, 0xb000, 6, 8, SWITCHED + 0xe00],
+               [FRESH, 0xa000, 7, 1, FRESH + 0xf00]]
+    links = [LIST, *objects.map { |object, *| node(object) }].then { |nodes| nodes.zip(nodes.rotate) }
+    fields = objects.flat_map do |object, klass, id, state, saved|
+      [[object + KOBJECT, klass], [object + KOBJECT + 32, id], [object + 8, state], [object + 72, saved]]
+    end
+    stacks = [[RUNNING + 0xd00, 0xdead], [RUNNING + 0xf00, RUNNING + 0xf40], [RUNNING + 0xf08, 0xffff_0000_0008_5100],
+              [RUNNING + 0xf48, 0xffff_0000_0008_5200], [SWITCHED + 0xe00, 0xffff_0000_0008_6000], [SWITCHED + 0xe08, SWITCHED + 0xe40],
+              [SWITCHED + 0xe48, 0xffff_0000_0008_6100], [FRESH + 0xf00, 0xffff_0000_0008_7000]]
+    [*links, *fields, *stacks].to_h
+  end
+
+  # A stop image of the threads, words merged over thread_words; walkers
+  # is the anchor's walker words field, record the crash record.
+  def threads_image(words: {}, walkers: RAM + ANCHOR::AT[:walkers], record: ANCHOR.record)
+    entry = ->(table, index, target) { [AT.fetch(table) + (index * 8), [target | 3].pack('Q<')] }
+    tables = [entry.(:kernel_l0, 0, RAM + AT[:l1]), entry.(:l1, 1, RAM + AT[:l2]), entry.(:l2, 0, RAM + AT[:l3]),
+              *PAGES.map { |page, at| entry.(:l3, (page >> 12) & 0x1ff, RAM + at) }]
+    memory = thread_words.merge(words).map { |address, value| [PAGES.fetch(address & ~0xfff) + (address & 0xfff), [value].pack('Q<')] }
+    page = ANCHOR.anchor_page('ram' => [[RAM, 64 * 4096]], 'translation' => TRANSLATION, 'kernel_root' => RAM + AT[:kernel_l0],
+                              'walkers' => walkers)
+    gpr = Erx::MemoryImageFuzz.registers(0x2000).fetch('gpr').dup.tap { |words| words[29] = RUNNING + 0xf00 }
+    running = Erx::MemoryImageFuzz.registers(0x2000).merge('gpr' => gpr, 'pc' => RUN_PC, 'sp' => RUNNING + 0xe00)
+    slots = { 1 => ANCHOR::SLOTS[1].merge(regs: Erx::MemoryImageFuzz.registers(0x1000).merge('state' => 0)),
+              2 => ANCHOR::SLOTS[2].merge(thread: RUNNING, regs: running), 3 => ANCHOR::SLOTS[3] }
+    ANCHOR.stop_image(page: page, slots: slots, record: record,
+                      writes: [*tables, *memory, [ANCHOR::AT[:walkers], [0xa000, 0xb000, 0].pack('Q<*')]].to_h)
+  end
+
+  # A crash record of CPU 2's stop holding frames.
+  def leader_record(frames) = Erx::DebugRecordFuzz.stop_record(leader: 2, cpus: [{ 'state' => 'stopped' }], trace: [], text: "panic\n", frames: frames)
+
+  # debug over bytes in a tree whose bundle of BUILD holds WALKERS (BOUND
+  # replaced by bound) and a kernel whose Kobject_dbg::_kobjects lies at LIST.
+  def threads_debug(bytes, *command, bound: 16)
+    compiler = ENV.fetch('ERX_CLANG', '')
+    skip 'the threads need ERX_CLANG and ERX_LLD' if compiler.empty? || ENV.fetch('ERX_LLD', '').empty?
+
+    Dir.mktmpdir('debug-test-threads') do |root|
+      bundle = Erx::DebugBundle.directory(root: root, build_id: BUILD)
+      FileUtils.mkdir_p(bundle)
+      source = File.join(root, 'kernel.cpp')
+      File.write(source, "struct Kobject_dbg { static unsigned long _kobjects[2]; };\nunsigned long Kobject_dbg::_kobjects[2] = {1, 1};\n")
+      assert system(compiler, '--target=aarch64-none-elf', '-c', source, '-o', "#{source}.o")
+      assert system(ENV.fetch('ERX_LLD'), "--section-start=.data=0x#{LIST.to_s(16)}", "#{source}.o", '-o',
+                    File.join(bundle, Erx::DebugBundle::KERNEL), err: File::NULL)
+      File.write(File.join(bundle, Erx::DebugWalkers::RESOLVED), WALKERS.sub('BOUND', bound.to_s))
+      debug(bytes, *command, root: root)
+    end
+  end
+
+  def thread_line(id, address, where, state, pc) = format('thread %d 0x%016x %s state %s wait unsupported pc 0x%016x', id, address, where, state, pc)
+
+  RUNNING_LINE = [5, RUNNING, 'running on cpu2', '0x0000000000000001 Thread_ready', RUN_PC].freeze
+  SWITCHED_LINE = [6, SWITCHED, 'switched out', '0x0000000000000008 Thread_receive_wait', 0xffff_0000_0008_6000].freeze
+
+  # Seeded faults: the running thread's pc taken from its saved stack;
+  # the unrecorded class's line dropped.
+  def test_threads_lists_each_thread_where_it_is_after_each_unrecorded_class
+    lines, status, err = threads_debug(threads_image, 'threads')
+    assert_equal 0, status, err
+    assert_equal ['threads: App_cpu_thread not recorded: its threads are not listed', thread_line(*RUNNING_LINE), thread_line(*SWITCHED_LINE),
+                  thread_line(7, FRESH, 'switched out', '0x0000000000000001 Thread_ready', 0xffff_0000_0008_7000)], lines
+    cpus, = threads_debug(threads_image, 'cpus')
+    assert_equal ['cpu 1 waiting pc 0x0000000000001200 sp 0x0000000000001100 thread 0xffff000081010000 lock 0x0000000000dead00',
+                  format('cpu 2 leader pc 0x%016x sp 0x%016x thread 5 0x%016x', RUN_PC, RUNNING + 0xe00, RUNNING)], cpus.grep(/\Acpu [12] /)
+  end
+
+  def test_thread_gives_a_running_threads_registers_and_a_switched_out_ones_line
+    running, status, err = threads_debug(threads_image, 'thread', '5')
+    assert_equal 0, status, err
+    assert_equal [thread_line(*RUNNING_LINE), 'registers of cpu 2:'], running.first(2)
+    assert_equal [format('gpr29 0x%016x', RUNNING + 0xf00), format('pc 0x%016x', RUN_PC)], running.values_at(31, 34)
+    assert_equal [thread_line(*SWITCHED_LINE)], threads_debug(threads_image, 'thread', '6').first
+    _, status, err = threads_debug(threads_image, 'thread', '9')
+    assert_equal 1, status
+    assert_match(/thread: no thread the walk listed has ID 9\Z/, err)
+  end
+
+  # Under a record without frames, bt of the leader walks its stack.
+  # Seeded fault: a CPU stopped in user mode walked as if in the kernel.
+  def test_bt_walks_a_cpus_stack_or_a_threads_saved_one_and_refuses_user_mode
+    bare = threads_image(record: leader_record([]))
+    walked = [RUN_PC, 0xffff_0000_0008_5100, 0xffff_0000_0008_5200].each_with_index.map { |pc, index| format('#%d 0x%016x', index, pc) }
+    [%w[bt], %w[bt 2], %w[bt thread 5]].each { |command| assert_equal walked, threads_debug(bare, *command).first, command.join(' ') }
+    assert_equal ['#0 0xffff000000086000', '#1 0xffff000000086100'], threads_debug(threads_image, 'bt', 'thread', '6').first
+    assert_equal ['#0 0xffff000000087000'], threads_debug(threads_image, 'bt', 'thread', '7').first
+    _, status, err = threads_debug(threads_image, 'bt', '1')
+    assert_equal 1, status
+    assert_match(/bt: cpu1: stopped in user mode: its stack is in a user space the image does not describe\Z/, err)
+  end
+
+  # Seeded fault: the record's frames read past its zero return address.
+  def test_bt_of_the_leader_gives_the_records_frames_to_the_first_zero
+    image = threads_image(record: leader_record([LEADER_PC, 0, 0xffff_0000_0008_0100]))
+    [%w[bt], %w[bt 2]].each { |command| assert_equal [format('#0 0x%016x', LEADER_PC)], threads_debug(image, *command).first, command.join(' ') }
+  end
+
+  # The walk's end after the rows it kept: a link back to a row read, a
+  # list past its bound, a link out of the kernel's space.
+  def test_a_walk_that_does_not_reach_its_sentinel_says_where_it_ended
+    cyclic, = threads_debug(threads_image(words: { node(FRESH) => node(RUNNING) }), 'threads')
+    assert_equal format('cyclic: 0x%016x', node(RUNNING)), cyclic.last
+    truncated, = threads_debug(threads_image, 'threads', bound: 2)
+    assert_equal [thread_line(*RUNNING_LINE), format('truncated: 0x%016x', node(SWITCHED))], truncated.drop(1)
+    broken = threads_image(words: { node(RUNNING) => 0xffff_0000_4100_0008 })
+    cut, = threads_debug(broken, 'threads')
+    assert_equal [thread_line(*RUNNING_LINE), '0xffff000041000000  not mapped'], cut.drop(1)
+    _, status, err = threads_debug(broken, 'bt', 'thread', '6')
+    assert_equal 1, status
+    assert_match(/no thread the walk listed has ID 6; the walk ended cut at 0xffff000041000000\Z/, err)
+  end
+
+  def test_threads_without_the_kernels_walker_words_are_refused
+    _, status, err = threads_debug(threads_image(walkers: 0), 'threads')
+    assert_equal 1, status
+    assert_match(/the kernel's threads need its walker words, and the anchor names none/, err)
+    cpus, status, = threads_debug(threads_image(walkers: 0), 'cpus')
+    assert_equal 0, status
+    assert_includes cpus, format('cpu 2 leader pc 0x%016x sp 0x%016x thread 0x%016x', RUN_PC, RUNNING + 0xe00, RUNNING)
   end
 
   def test_the_fuzz_targets_run_their_seeds

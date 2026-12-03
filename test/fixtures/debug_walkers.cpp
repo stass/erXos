@@ -34,6 +34,11 @@ struct Debug : Item {
 
 enum State : unsigned long { st_ready = 1, st_wait = 2, st_both = 3, st_dead = 8, st_gone = 8 };
 
+/* Two classes declare an enumerator of the same name, as Fiasco's do. */
+struct Stack {
+	enum { Size = 0x10000 };
+};
+
 struct Context {
 	enum { Size = 0x4000 };
 	unsigned long *kernel_sp;
@@ -65,4 +70,4 @@ struct Loose {
 	} anon;
 } loose;
 
-extern "C" unsigned long walker_probe(void) { return Context::Size; }
+extern "C" unsigned long walker_probe(void) { return Context::Size + Stack::Size; }

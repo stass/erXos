@@ -5,6 +5,7 @@
 # erx-gate: fuzz timed
 
 require 'optparse'
+require_relative '../lib/erx/debug'
 require_relative '../lib/erx/debug_walk'
 
 # The walk over a stopped kernel's memory (tools/lib/erx/debug_walk.rb):
@@ -114,6 +115,18 @@ module Erx
       raise 'a backtrace past its bound' if [frames, switched].any? { |each| each.pcs.size > K::FRAMES_MAX }
       raise 'a zero return address kept as a frame' if [frames, switched].any? { |each| each.pcs.drop(1).include?(0) }
       raise 'an end outside the closed set' unless [frames, switched].all? { |each| ENDS.include?(each.end.kind) }
+
+      # The commands over the same memory: the threads' lines are no more
+      # than the walk's rows and its end, each one line, and every listed
+      # thread's backtrace is bounded.
+      words = WALK.only.keys.map { |name| CLASSES.key(name) }
+      threads = DebugThreads.new(walk: WALK, start: BASE, words: words, cpus: [], read: read, names: Debug::Names.new(cut: false) { raise Error, 'none' })
+      lines = threads.threads
+      raise 'more thread lines than rows and an end' if lines.size > result.rows.size + 1
+      raise 'a thread line of more than one line' if lines.any? { |line| line.include?("\n") }
+      result.rows.map(&:id).grep(Integer).uniq.each do |id|
+        raise 'a thread backtrace past its bound' if threads.thread_backtrace(id).size > K::FRAMES_MAX + 1
+      end
     end
 
     def run(seconds:, seed:)

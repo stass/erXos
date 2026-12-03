@@ -169,7 +169,7 @@ budgets/7` prints the record the running machine's `/proc/budgets/7` gave.
 A held board also answers you directly, in any serial terminal and with
 nothing of erXos on the host. It prints `hold> ` and takes a part of the
 tool's commands: `help`, `show panic`, `cpus`, `regs [CPU]`,
-`bt [CPU | thread ID]`, `threads`, `thread ID`, `trace [N]`, `log [N]`,
+`bt [CPU]`, `bt thread ID`, `threads`, `thread ID`, `trace [N]`, `log [N]`,
 `x[/bhlg] ADDRESS[,COUNT]` and `reset TOKEN`. Where FreeBSD's `ddb` has the
 same command its name works too (`show registers`, `where`,
 `show threads`); `trace` is the kernel's trace rings, not a stack trace.

@@ -119,6 +119,14 @@ class DebugWalkersTest < Minitest::Test
     assert_equal 'walkers.txt:9: Context declares no enumerator Depth', refusal(WALK.sub('Context::Size', 'Context::Depth'))
   end
 
+  # The fixture's Stack and Context each declare an enumerator Size, as
+  # Fiasco's Context_base and other classes do. Seeded fault: a lookup by
+  # the enumerator's name alone finds both values and refuses the walk.
+  def test_the_stack_size_is_the_enumerator_of_the_class_named
+    assert_match(/^context Context.kernel_sp 0 8 pointer switch_stack stack 16384$/, resolve(WALK))
+    assert_match(/^context Context.kernel_sp 0 8 pointer switch_stack stack 65536$/, resolve(WALK.sub('Context::Size', 'Stack::Size')))
+  end
+
   def test_an_untyped_link_is_refused
     assert_equal 'walkers.txt:3: anon.next points at void, which encloses it nowhere in Loose',
                  refusal(WALK.sub('Debug.next', 'Loose.anon.next'))

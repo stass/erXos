@@ -81,6 +81,16 @@ module Erx
     def self.preferred(aliases) = aliases.min_by { |symbol| [symbol.weak? ? 1 : 0, symbol.name] }
     private_class_method :preferred
 
+    # The address of the one symbol of a listing named name, a static
+    # object's (Kobject_dbg::_kobjects); refuses none and two.
+    def self.object(listing, name:)
+      found = listed(listing).select { |symbol| symbol.name == name }.map(&:address).uniq
+      raise Refused, "the kernel's symbols hold no #{name}" if found.empty?
+      raise Refused, "the kernel's symbols hold #{found.size} addresses of #{name}" if found.size > 1
+
+      found.first
+    end
+
     # The functions of the image at path, its names demangled.
     def self.read(path, toolchain:, runner:) = project(listing(path, toolchain: toolchain, runner: runner, demangled: true))
 

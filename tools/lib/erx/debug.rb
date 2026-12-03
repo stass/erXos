@@ -7,6 +7,8 @@ require_relative 'crash_frame'
 require_relative 'debug_anchor'
 require_relative 'debug_bundle'
 require_relative 'debug_print'
+require_relative 'debug_threads'
+require_relative 'debug_walkers'
 require_relative 'debug_x'
 require_relative 'fiasco_toolchain'
 require_relative 'kernel_symbols'
@@ -122,7 +124,9 @@ module Erx
       ImageTarget.new(name: "memory image #{path}", image: MemoryImage.open(file), cut: numeric,
                       bundle: ->(build_id) { DebugBundle.present?(root: root, build_id: build_id) },
                       symbols: ->(build_id) { bundle_symbols(root: root, build_id: build_id) },
-                      types: ->(build_id, name) { bundle_type(root: root, build_id: build_id, name: name) })
+                      types: ->(build_id, name) { bundle_type(root: root, build_id: build_id, name: name) },
+                      walkers: ->(build_id) { bundle_walkers(root: root, build_id: build_id) },
+                      object: ->(build_id, name) { bundle_object(root: root, build_id: build_id, name: name) })
     rescue MemoryImage::Refused => error
       raise Refusal, "#{path}: no valid memory image: #{error.message}"
     end
@@ -164,6 +168,20 @@ module Erx
     end
     private_class_method :bundle_type
 
+    # The walks of build_id's bundle in the tree at root (DebugWalkers.read).
+    def bundle_walkers(root:, build_id:)
+      DebugWalkers.read(File.read(File.join(DebugBundle.directory(root: root, build_id: build_id), DebugWalkers::RESOLVED)))
+    end
+    private_class_method :bundle_walkers
+
+    # The address of the object symbol name of build_id's bundle in the tree at root.
+    def bundle_object(root:, build_id:, name:)
+      kernel = DebugBundle.kernel(root: root, build_id: build_id)
+      runner = Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs'))
+      KernelSymbols.object(KernelSymbols.listing(kernel, toolchain: FiascoToolchain.from_environment, runner: runner, demangled: true), name: name)
+    end
+    private_class_method :bundle_object
+
     # How a target's addresses are named: from the kernel's functions of the
     # target's own build, or as numbers alone with the reason, said once in
     # each command that prints a number, before the first. read gives the
@@ -188,11 +206,11 @@ module Erx
 
       # A line of head words, then each label and address of addresses, each
       # with the function and offset it falls at when the build's symbols
-      # name one; the first line a command makes of addresses without
-      # symbols is the one command puts the reason before.
-      def line(head, addresses)
+      # name one, then the tail words; the first line a command makes of
+      # addresses without symbols is the one command puts the reason before.
+      def line(head, addresses, tail = [])
         words = addresses.flat_map { |label, address| [label, format('0x%016x', address), *symbols&.name(address, cut: @cut)] }
-        line = [*head, *words].join(' ')
+        line = [*head, *words, *tail].join(' ')
         @bare ||= line if symbols.nil? && !addresses.empty?
         line
       end
@@ -277,8 +295,11 @@ module Erx
     # One CPU as the commands show it: its number, its stop state (nil when
     # the machine did not stop itself), its auxiliary word, and the registers
     # the target holds of it as [name, value] pairs, none for a CPU of which
-    # it holds none.
-    Cpu = Data.define(:number, :state, :aux, :registers) do
+    # it holds none; thread is how its stop slot names the thread it was
+    # running (DebugThreads#label), nil where no slot names one.
+    Cpu = Data.define(:number, :state, :aux, :registers, :thread) do
+      def initialize(number:, state:, aux:, registers:, thread: nil) = super
+
       def value(name) = registers.assoc(name).last
     end
 
@@ -328,7 +349,7 @@ module Erx
       WAITING = CrashFrame::CODEC.member('stop_cpu_state', 'waiting')
       COUNT_MAX = 0xffff_ffff
 
-      attr_reader :name
+      attr_reader :name, :leader
 
       # cpus are Cpu values; leader is nil for a machine that did not stop
       # itself; record and text are the crash record's, or missing says why
@@ -345,6 +366,9 @@ module Erx
         @text = text.split("\n")
         @missing = missing
       end
+
+      # Whether the crash record holds the leader's frames.
+      def record_frames? = !@record.nil? && !frames.empty?
 
       def answer(command, arguments)
         serve = SERVES[command.name]
@@ -424,13 +448,14 @@ module Erx
       end
 
       # A CPU's number, its state when it has one, then its program counter and
-      # stack pointer when the target holds its registers, and a waiting CPU's lock.
+      # stack pointer when the target holds its registers, the thread its slot
+      # names, and a waiting CPU's lock.
       def cpu_line(cpu)
         head = ["cpu #{cpu.number}", *(CrashFrame::STATES.fetch(cpu.state) if cpu.state)].join(' ')
         return head if cpu.registers.empty?
 
-        lock = cpu.state == WAITING ? [['lock', cpu.aux]] : []
-        @names.line([head], [['pc', cpu.value('pc')], ['sp', cpu.value('sp')], *lock])
+        lock = cpu.state == WAITING ? ['lock', format('0x%016x', cpu.aux)] : []
+        @names.line([head], [['pc', cpu.value('pc')], ['sp', cpu.value('sp')]], [*cpu.thread, *lock])
       end
 
       def leader_lines
@@ -439,7 +464,8 @@ module Erx
       end
 
       def leader_registers? = @record&.key?('regs') && CrashFrame::REGISTER_CAUSES.include?(@record.fetch('cause'))
-      def frames = @record.fetch('frames', []).first(@record.fetch('nframes'))
+      # The record's frames, up to the outermost record's zero return address.
+      def frames = @record.fetch('frames', []).first(@record.fetch('nframes')).take_while(&:positive?)
       def frame_lines = frames.each_with_index.map { |pc, index| address("##{index}", pc) }
       def register_lines(pairs) = pairs.map { |label, value| address(label, value) }
 
@@ -544,14 +570,26 @@ module Erx
     # refused naming why there is none. x reads memory only through the
     # anchor's map, so it too needs the anchor.
     class ImageTarget
-      HOLDS = 'of a memory image this tool reads the anchor, the stop slots, the crash record, the register notes and the lines of x, print and list alone'
+      HOLDS = "of a memory image this tool reads the anchor, the stop slots, the crash record, the register notes, the kernel's threads " \
+              'and the lines of x, print and list alone'
+      # The general register that holds the frame pointer (AArch64's x29, abi/arch/aarch64.txt).
+      FRAME_POINTER = 29
+      # The bits of a saved program state that mark user mode: M[4], set for
+      # AArch32, which runs only in user mode under this kernel, and M[3:2],
+      # the exception level, zero in user mode (Arm ARM DDI 0487 M.d,
+      # C5.2.21 SPSR_EL1, fields M[4] and M[3:0]).
+      AARCH32 = 0x10
+      LEVEL = 0xc
 
       attr_reader :name
 
       # bundle says whether a build identifier has a debug bundle, and symbols
       # reads the kernel's functions of one (Debug.bundle_symbols), types the
-      # layout of a type of one (Debug.bundle_type).
-      def initialize(name:, image:, cut:, bundle:, symbols:, types:)
+      # layout of a type of one (Debug.bundle_type), walkers its walks
+      # (Debug.bundle_walkers) and object an object symbol's address (Debug.bundle_object).
+      def initialize(name:, image:, cut:, bundle:, symbols:, types:, walkers:, object:)
+        @walkers = walkers
+        @object = object
         @name = name
         @image = image
         @bundle = bundle
@@ -564,12 +602,16 @@ module Erx
         return @names.command { x(*arguments) } if command.name == 'x' && machine
         return @names.command { print(*arguments) } if command.name == 'print' && machine
         return @names.command { list(*arguments) } if command.name == 'list' && machine
+        return @names.command { threads.threads } if command.name == 'threads' && machine
+        return @names.command { thread(*arguments) } if command.name == 'thread' && machine
+        return @names.command { thread_backtrace(*arguments) } if command.name == 'bt thread' && machine
+        return @names.command { backtrace(*arguments) } if command.name == 'bt' && machine && !record_backtrace?(arguments)
         return machine.answer(command, arguments) if machine
         return @names.command { notes_registers(arguments) } if command.name == 'regs'
 
         raise Refusal, "#{command.name} needs the image's anchor and what it names: #{@why}"
       rescue MemoryImage::Refused, DebugAnchor::Refused, DebugX::Refused, ArchTranslate::Refused, TypeLayout::Refused,
-             DebugPrint::Refused => error
+             DebugPrint::Refused, DebugThreads::Refused, DebugWalkers::Refused, KernelSymbols::Refused => error
         raise Refusal, "#{command.name}: #{error.message}"
       end
 
@@ -606,9 +648,88 @@ module Erx
         slots = DebugAnchor.cpus(@image, @anchor).to_h { |slot| [slot.cpu, slot] }
         cpus = (slots.keys | @image.cpus.each_index.to_a).sort.map do |cpu|
           slot = slots[cpu]
-          Cpu.new(number: cpu, state: slot&.state, aux: slot&.aux || 0, registers: Debug.register_pairs(slot&.regs || @image.cpus[cpu]))
+          Cpu.new(number: cpu, state: slot&.state, aux: slot&.aux || 0, registers: Debug.register_pairs(slot&.regs || @image.cpus[cpu]),
+                  thread: slot&.thread&.then { |word| thread_label(word) })
         end
         Machine.new(name: @name, build_id: @anchor.build_id, cpus: cpus, holds: HOLDS, names: @names, leader: @anchor.leader, **crash_record)
+      end
+
+      # How cpus names the thread a slot names: its ID when the thread walk
+      # lists it, else the word bare, as it is when the walk is unavailable.
+      def thread_label(word)
+        threads.label(word)
+      rescue Refusal, Error, SystemCallError
+        format('thread 0x%016x', word)
+      end
+
+      # The kernel's threads (DebugThreads), walked once: the walk of kind
+      # thread of the anchor's build's bundle, from its symbol, over the
+      # kernel's space, with the kernel's walker words and the stop slots.
+      def threads
+        @threads ||= begin
+          raise Refusal, "the kernel's threads need its walker words, and the anchor names none: the walk is unavailable" if @anchor.walkers.zero?
+
+          walk = @walkers.call(@anchor.build_id).fetch('thread') { raise Refusal, "the build's walkers hold no walk of kind thread" }
+          size = ABI::Generated::CODEC.layout_size('erx_debug_walkers')
+          bytes = ArchTranslate.read_physical(ram: @anchor.ram, memory: @image, address: @anchor.walkers, length: size)
+          words = ABI::Generated::CODEC.decode_layout('erx_debug_walkers', bytes).fetch('word').first(walk.only.size)
+          DebugThreads.new(walk: walk, start: @object.call(@anchor.build_id, walk.symbol), words: words, cpus: slot_cpus,
+                           read: reader(nil), names: @names)
+        rescue ArchTranslate::Unread => error
+          raise Refusal, format("the kernel's walker words at p:0x%016x cannot be read: %s", @anchor.walkers, error.message)
+        rescue Refusal
+          raise
+        rescue Error, SystemCallError => error
+          raise Refusal, "the kernel's threads need the build's walkers and symbols: #{error.message}"
+        end
+      end
+
+      # Each published slot with registers as the backtrace reads it.
+      def slot_cpus
+        return [] unless @anchor.stopped?
+
+        DebugAnchor.cpus(@image, @anchor).select(&:regs).map do |slot|
+          DebugThreads::Cpu.new(number: slot.cpu, thread: slot.thread, pc: slot.regs.fetch('pc'), fp: slot.regs.fetch('gpr').fetch(FRAME_POINTER),
+                                sp: slot.regs.fetch('sp'), user: user_mode?(slot.regs.fetch('state')))
+        end
+      end
+
+      def user_mode?(state) = state.anybits?(AARCH32) || state.nobits?(LEVEL)
+
+      # The thread of ID word, and a running one's registers, its CPU's.
+      def thread(word = nil)
+        raise Refusal, 'thread needs an ID' if word.nil?
+
+        threads.thread(Debug.number(word, max: (1 << 64) - 1, what: 'thread ID')) do |cpu|
+          slot = DebugAnchor.cpus(@image, @anchor).find { |each| each.cpu == cpu }
+          ["registers of cpu #{cpu}:", *Debug.register_pairs(slot.regs).map { |pair| @names.line([], [pair]) }]
+        end
+      end
+
+      # Whether bt is the leader's from the crash record: no argument, or the
+      # leader named, on a machine whose record holds its frames.
+      def record_backtrace?(arguments)
+        leader = machine.leader
+        named = arguments.empty? || arguments.first == leader.to_s
+        !leader.nil? && named && machine.record_frames?
+      end
+
+      # bt thread ID: the thread's backtrace.
+      def thread_backtrace(word = nil)
+        raise Refusal, 'bt thread needs an ID' if word.nil?
+
+        threads.thread_backtrace(Debug.number(word, max: (1 << 64) - 1, what: 'thread ID'))
+      end
+
+      # bt from memory: a CPU's from its stop slot, the leader's when none is named.
+      def backtrace(word = nil)
+        cpu = word ? Debug.number(word, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu') : machine.leader
+        raise Refusal, 'bt needs a CPU named: the machine did not stop itself, so no CPU leads' if cpu.nil?
+
+        found = slot_cpus.find { |each| each.number == cpu }
+        raise Refusal, "bt: cpu #{cpu} published no stop slot with registers" if found.nil?
+
+        threads.cpu_backtrace(found)
       end
 
       # The crash buffer's record and text, or why it holds none that is this stop's.

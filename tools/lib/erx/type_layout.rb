@@ -211,7 +211,7 @@ module Erx
       def static_member(name, member) = TypeLayout.fold(@tree.static_member(name, member), name: "#{name}::#{member}")
 
       def derived(base) = @tree.derived(base)
-      
+
       # The value of the enumerator name of an enumeration scope declares, an
       # anonymous one included (Fiasco's Context_base::Size), the same in
       # every definition of scope.
@@ -219,7 +219,7 @@ module Erx
         values = @tree.constants(scope, name).uniq
         raise Refused, "#{scope} declares no enumerator #{name}" if values.empty?
         raise Refused, "#{scope}::#{name} has #{values.size} values: #{values.join(' and ')}" if values.size > 1
-      
+
         values.first
       end
     end
@@ -287,7 +287,7 @@ module Erx
                        .select { |child| child.tag == 'DW_TAG_enumerator' && string(child, 'DW_AT_name') == name }
                        .map { |child| number(child, 'DW_AT_const_value') }
       end
-      
+
       # The offsets of the entries that define name: a class, structure,
       # union or typedef of that qualified name that is not a declaration.
       # The text's every definition is indexed by name once, when the first

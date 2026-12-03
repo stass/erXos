@@ -1003,7 +1003,11 @@ trace, the memory at an address, and `reset`. A backtrace names the
 kernel's functions, from a symbol table that development images carry
 beside the kernel. A thread's number is the one the kernel's trace
 records carry, so an event leads to its thread and the thread to its
-backtrace. Where FreeBSD's `ddb` has the same command, its name works
+backtrace: a running thread's is its CPU's, a switched-out one's starts
+where its last switch left it. A CPU that stopped in user mode gets no
+backtrace but a refusal that says why: its stack lies in a user space
+whose extent the tool is not told, and frames followed there would be a
+guess shown as an answer. Where FreeBSD's `ddb` has the same command, its name works
 too, except `trace`, which is the kernel's trace here and not a stack
 trace. The commands only read, through
 the one checked read that also serves the tool, and they run none of

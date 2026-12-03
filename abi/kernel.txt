@@ -909,6 +909,7 @@ command audit memory bundle tool - - "every row of every kind, checked against t
 command back time nothing tool - - "run backwards to the last break or watch"
 command break control nothing tool - ADDRESS "a hardware breakpoint"
 command bt cpus symbols prompt where [CPU] "a backtrace, the leader's when no CPU is named"
+command "bt thread" memory symbols prompt - ID "a thread's backtrace, from its CPU's registers or its saved context"
 command continue control nothing tool - - "resume the whole machine"
 command cpus cpus symbols prompt - - "each CPU: number, state, program counter, stack pointer and a waiting CPU's lock"
 command delete control nothing tool - N "remove a breakpoint or watchpoint"

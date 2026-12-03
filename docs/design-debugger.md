@@ -1126,10 +1126,11 @@ and every other number is decimal unless it begins with `0x`.
 | --- | --- | --- | --- |
 | `help` | `help` | the commands, a line each | the generated table |
 | `show panic` | `show panic` | why the machine stopped: the cause, the message, the build and the leader's CPU | the crash buffer, through the crash core's reader |
-| `cpus` | none | each CPU's number, stop state, program counter and stack pointer, the thread it was running, and for `waiting` the lock's address | the stop slots |
+| `cpus` | none | each CPU's number, stop state, program counter and stack pointer, the thread it was running (`thread ID ADDRESS` when the thread walk lists it, else `thread` and the slot's word bare), and for `waiting` the lock's address | the stop slots |
 | `regs [CPU]` | `show registers` | one CPU's registers, the leader's when none is named, each that falls in the kernel's code with its function and offset | that CPU's stop slot |
-| `bt [CPU \| thread ID]` | `bt`, `where` | a backtrace by frame pointers, 64 frames at most, each an address and, in the kernel's code, its function and offset | the registers of [A thread's registers](#a-threads-registers); then two words a frame, each frame inside the stack it claims, translated in the space that CPU was in or in the kernel's |
-| `threads` | `show threads` | every thread the kernel holds, a line each: its ID, its address, its state, where it is (running on a CPU, switched out, or never run) and its saved program counter | the walk of kind `thread` in the kernel's own image |
+| `bt [CPU]` | `bt`, `where` | a backtrace by frame pointers, 64 frames at most, each an address and, in the kernel's code, its function and offset; the leader's when no CPU is named, and for the leader the crash record's frames when the record holds them, since its stop has already run on that stack; a CPU stopped in user mode is refused with the need named (`cpuN: stopped in user mode: its stack is in a user space the image does not describe`), never walked | the CPU's stop slot, then two words a frame in the kernel's space, each frame above the slot's stack pointer and inside the block of the `context` line's stack size that holds it |
+| `bt thread ID` | `bt`, `where` | a thread's backtrace, as `bt`'s: a running thread's is `bt` of its CPU, a switched-out one's starts at the saved context its walker names | the registers of [A thread's registers](#a-threads-registers), then the frames inside the thread's own stack |
+| `threads` | `show threads` | every thread the kernel holds, a line each: its ID, its address, where it is (`running on cpuN` or `switched out`), each attribute of the schema's `thread` kind and its program counter, after a line for each `only` class whose word the kernel has not recorded (`threads: CLASS not recorded: its threads are not listed`) and before how the walk ended when it did not end at its sentinel (`cyclic: ADDRESS`, `truncated: ADDRESS`, or `x`'s line for an address it could not read) | the walk of kind `thread` in the kernel's own image |
 | `thread ID` | `show thread ID` | one thread: the same, and its registers where it has them | the same walk |
 | `trace [N]` | none: `ddb`'s `trace` is its `bt` | the newest N records of the kernel's trace rings ([design-kernel.md](design-kernel.md#trace-ring)), 32 when no number is given and `hold_trace_max` (256) at most, merged by time, oldest first, each with its CPU, thread, event and named arguments, and a count wherever a ring's own reader rule says records were overwritten or half written | the rings, through the ring core's reader |
 | `log [N]` | `show msgbuf` | the last N lines of the kernel's log | the log, through the log core's reader |
@@ -1283,9 +1284,13 @@ it:
   registers are its CPU's slot, whatever its saved context says: a
   running thread's saved stack pointer is the one it left at its last
   switch, and its stack has been used since. `thread ID` says
-  `running on cpuN`, and `bt ID` is `bt N`. A CPU that is `unanswered`
-  or `offline` names no thread, and a thread it was running is shown as
-  switched out, with the mark `cpu did not answer` beside its context.
+  `running on cpuN`, and `bt thread ID` is `bt N`. A CPU that is
+  `unanswered` or `offline` names no thread, and a thread it was running
+  is shown as switched out; the CPU's own line says it did not answer.
+  A CPU that stopped in user mode was running a thread in user mode,
+  whose stack lies in a user space no walker gives the extent of, so
+  `bt` of it is refused with that need named rather than walked as far
+  as the words allow and shown as a backtrace.
 * **Switched out.** Its saved context is what the kernel's switch left:
   on erXos's kernel the thread's saved registers, which the walker's
   `context` line names; on Fiasco the stack pointer saved in
@@ -1439,10 +1444,10 @@ other image. The generator refuses any other prompt row.
 | `report` | the cause, message and build; each CPU's state and location, symbolized, and for `waiting` the lock and, with memory, the record the lock lies in; the leader's backtrace; with memory, every CPU's backtrace, the last records of each CPU's trace ring and of the log, and the audit's findings | CPUs |
 | `help` | the commands, a line each | nothing |
 | `show panic` | the head of `report`: the cause, the message, the build and the leader's CPU | CPUs |
-| `cpus` | each CPU: number, state, program counter and symbol, stack pointer, and for `waiting` the lock's address | CPUs |
+| `cpus` | each CPU: number, state, program counter and symbol, stack pointer, the thread its slot names (its ID before its address when the thread walk lists it), and for `waiting` the lock's address | CPUs |
 | `regs [CPU]`, also `show registers` | one CPU's registers, the leader's when none is named | CPUs |
-| `bt [CPU \| thread ID]`, also `where` | a backtrace by frame pointers, bounded; a thread's starts from the saved context its walker names | CPUs; memory for more than the record's frames |
-| `threads`, also `show threads`; `thread ID`, also `show thread ID` | every thread the kernel's own image holds, a line each: the kernel's number for it, its address, state, wait and saved program counter; one thread, with its saved registers | memory |
+| `bt [CPU]`, also `where`; `bt thread ID` | a backtrace by frame pointers, bounded: the leader's from the crash record's frames when it holds them, another CPU's from its stop slot, refused for a CPU stopped in user mode; a thread's from its CPU when it runs, else from the saved context its walker names | CPUs; memory for more than the record's frames |
+| `threads`, also `show threads`; `thread ID`, also `show thread ID` | every thread the kernel's own image holds, a line each: the kernel's number for it, its address, where it is, each attribute of the schema's `thread` kind and its program counter; one thread, with its CPU's registers when it runs | memory |
 | `inspect PATH` | the record of an inspection path, as `tools/erx inspect` prints one; `*` in place of a variable segment gives every record of the listing | memory |
 | `export DIRECTORY` | every path the walkers answer, each record in a file named by its path, in `inspect`'s text | memory |
 | `log [N]`, also `show msgbuf`; `trace [N]` | the last lines of the kernel log; the last trace records of every CPU, merged by time; from whole rings, with a count wherever a ring's own reader rule says records were overwritten or half written; from a record's trace tail, with a count for each gap between one CPU's records and each CPU's ends marked unknown | memory; the record's text serves `log` without it, and its trace tail serves `trace` ([The record's trace tail](#the-records-trace-tail)) |
@@ -1555,7 +1560,7 @@ every row and writes the bundle:
 | `bound N` | the most rows it reads |
 | `id FIELD` | the row's identifier in its path |
 | `attr KEY REPORTER FIELD [as MAP \| flags ENUM]` | the field that holds an attribute, the reporter whose state it is, and for an enumeration the map from the image's values to the schema's atoms; for a word of combinable flags, the enumeration of the image's debug information that names its bits, shown as the word and its set bits' names, and `unsupported` to `inspect` |
-| `context FIELD LAYOUT` | for a thread, where its saved registers lie, so `bt` can start there: FIELD and the layout of what it points at, one of a closed set, `switch_stack` alone so far: a pointer to the stack a switched-out thread left at its last switch, with the continuation address at it and the frame pointer eight bytes above ([A thread's registers](#a-threads-registers)) |
+| `context FIELD LAYOUT stack CLASS::NAME` | for a thread, where its saved registers lie, so `bt` can start there: FIELD and the layout of what it points at, one of a closed set, `switch_stack` alone so far: a pointer to the stack a switched-out thread left at its last switch, with the continuation address at it and the frame pointer eight bytes above ([A thread's registers](#a-threads-registers)); and the enumerator of CLASS's own enumerations, an anonymous one included, that gives a thread's stack its size, a power of two: the stack is the block of that size, aligned to it, that holds the address (on Fiasco `Context_base::Size`, the thread block). The generator takes the enumerator declared in CLASS alone, so another class's enumerator of the same name never answers |
 | `map NAME ENUMERATOR ATOM` | one entry of such a map: an enumerator of the field's enumeration and the schema's atom for it |
 
 A FIELD is `TYPE.PATH`, a class and a path in it as `print` shows one.
@@ -1580,7 +1585,7 @@ no debug information and does no arithmetic but adding an offset:
 | `only CLASS size N TYPE OFF...` | a class of the rows, its size, and the offset in it of each TYPE a field line names |
 | `bound N` | the most rows read |
 | `id TYPE.PATH OFF SIZE ENC` | the identifier's field: its offset in TYPE, its size and its encoding |
-| `context TYPE.PATH OFF SIZE ENC LAYOUT` | the saved context's field, as `id`'s, a pointer, and its layout |
+| `context TYPE.PATH OFF SIZE ENC LAYOUT stack N` | the saved context's field, as `id`'s, a pointer, its layout and the stack's size in bytes |
 | `attr KEY REPORTER TYPE.PATH OFF SIZE ENC [bits SHIFT WIDTH] flags ENUM` | an attribute's field, as `id`'s, with a bit field's place |
 | `flag ENUM VALUE NAME` | a single-bit enumerator of the flags' enumeration, its value in hexadecimal; a value with two names has two lines |
 | `end` | the walk ends |
