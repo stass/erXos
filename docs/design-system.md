@@ -4244,7 +4244,10 @@ row, with the resource the bridge's device record holds for its give;
 whose manifest row carries the line's times; a reading, `firmware(machine, Index)`;
 and a CPU clock's level, `firmware(machine, {cpu_clock, Clock, Level})`,
 for a clock and a level of the manifest's tables. The library
-offers each only to such a row and refuses any other with `enotsup`.
+offers each only to such a row and refuses any other with `enotsup`,
+a device's clock row among them, which the root's start alone sends,
+once, before the device service starts
+([design-board-sensors.md](design-board-sensors.md#device-clocks)).
 Those entries are dirty I/O NIFs, since the kernel call waits and an executor's would
 answer `ERX_EWOULDBLOCK`. So two requests never meet in the kernel,
 and the device service answers the watchdog's liveness call ([Boot](#boot)) and every

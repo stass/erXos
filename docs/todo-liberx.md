@@ -783,7 +783,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   so an unanswered request would poll forever; refuse that frequency where the root starts.
 * [Medium] ABI, `abi/erx_abi.txt` and `abi/manifest.txt` ([design-kernel.md](design-kernel.md#firmware-requests),
   [design-board-sensors.md](design-board-sensors.md#the-requests)): no `erx_firmware_request` in the machine
-  family; the system manifest's firmware request record and the closed set `fw_tag` carry the device rows only, and
+  family; the system manifest's firmware request record and the closed set `fw_tag` carry the device rows and the CPU clocks' levels only, and
   no machine row or `fw_reading` exists yet. Add the call and the machine rows.
 * [Medium] domain library, `include/erx/device_kinds.h` ([design-usb.md](design-usb.md#who-holds-a-controller),
   [design-pcie.md](design-pcie.md#the-bridge-seam)): the host bridges' kinds drive a bridge row, but neither

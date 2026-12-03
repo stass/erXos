@@ -850,6 +850,16 @@ notifications, so there is no second route to the firmware
 A sensor driver shows the readings at `/proc/sensors`, which is
 designed and not built.
 
+A clock the firmware sets is asked the same way. The Pi 4's older SD
+controller, the Wi-Fi chip's bus, does not report the rate of the
+clock it is fed, so the platform record names it in a clock row, and
+the root task asks the firmware for that clock's measured rate once,
+before any device is given, and writes the answer into the
+controller's device record. An answer the root refuses, or none,
+leaves the record without a clock, and the controller's driver
+refuses to run rather than guess a rate
+([design-board-sensors.md](../design-board-sensors.md#device-clocks)).
+
 ### 15.8.3 The processor's clock
 
 The rate of a processor's clock decides how much work it does in a

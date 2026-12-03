@@ -212,6 +212,10 @@ row and the call:
   `fw_cpu_clock`, and its levels; the generator derives one machine row
   per level
   ([design-frequency.md](design-frequency.md#cpu-clocks-and-levels)).
+  A device's clock is written as a clock row, the device and a member
+  of the closed set `fw_device_clock`, whose declaration gives the
+  firmware's clock id; the generator derives the device's one row,
+  `get_clock_rate_measured` with that id ([Device clocks](#device-clocks)).
 * **The call**, `erx_firmware_request(resource (CARVE), index)`, sends
   row `index` among the rows of what the resource names, a device's
   resource naming that device's rows and the root resource naming the
@@ -223,7 +227,10 @@ row and the call:
   firmware worker, one at a time, while its own process takes requests
   and answers every other call
   ([design-system.md](design-system.md#devices), "Firmware requests");
-  the sensor driver asks it for each machine row in turn.
+  the sensor driver asks it for each machine row in turn. The one other
+  sender is the root's start, which sends each device's clock row once,
+  before the device service or any domain starts, so the two never meet
+  ([Device clocks](#device-clocks)).
 * **A request costs what it took.** The runtime charges a dirty NIF its
   elapsed time on either pool of dirty schedulers, as ERTS already
   charges one on a dirty CPU scheduler, so the worker's kernel call
@@ -298,7 +305,7 @@ them.
 | `get_temperature` | `0x00030006` | machine | 4 bytes: the id | 8 | 8 | `id_value` |
 | `get_max_temperature` | `0x0003000a` | machine | 4 bytes: the id | 8 | 8 | `id_value` |
 | `get_voltage` | `0x00030003` | machine | 4 bytes: the id | 8 | 8 | `id_value` |
-| `get_clock_rate_measured` | `0x00030047` | machine | 4 bytes: the id | 8 | 8 | `id_value` |
+| `get_clock_rate_measured` | `0x00030047` | machine, or a device as its clock row alone ([Device clocks](#device-clocks)) | 4 bytes: the id | 8 | 8 | `id_value` |
 | `gencmd` | `0x00030080` | machine | 64 bytes: an error word of 0 and a command of the closed set, NUL-terminated and zero-padded | 64 | 4 | `gencmd` |
 | `set_clock_rate` | `0x00038002` | machine, as a CPU clock's level alone ([design-frequency.md](design-frequency.md#cpu-clocks-and-levels)) | 12 bytes: the clock's id, the rate in hertz and a word of 0 | 8 | 8 | `id_value` |
 | the notification tags | as [design-usb.md](design-usb.md#the-vl805s-firmware) and [design-bluetooth.md](design-bluetooth.md#the-power-line) give them | device | as they give them | 0 | 0 | none |
@@ -372,6 +379,58 @@ platform record without the `throttle` row shows `throttle` and
 
 QEMU `virt`'s record has no rows. The Pi 5's has none until its port
 checks the same tags on its firmware.
+
+### Device clocks
+
+A clocked kind's driver divides its rates from a clock only the board
+knows ([design-abi.md](design-abi.md#devices-and-partition-windows)).
+Where the firmware sets that clock and the device cannot report it, the
+platform record cannot write a rate that holds for every boot: the Pi
+4's legacy SD controller, the Wi-Fi chip's SDIO bus, reads its
+capabilities' base-clock field as 0
+([design-wifi.md](design-wifi.md#the-legacy-controllers-record), F4),
+and is fed the firmware's EMMC clock. So the record names the device in
+a **clock row** of its firmware requests, with a member of the closed
+set `fw_device_clock` of `abi/formats/vc_property.txt`, whose value is
+the firmware's clock id: `emmc`, id 1, the base clock of that
+controller (wiki, lines 235-255). The generator derives the device's
+one row: `get_clock_rate_measured`, tag `0x00030047`, with the id. That
+tag answers the rate the clock runs at, which respects clamping,
+throttling and the clock's divider limits, where "Get clock rate",
+`0x00030002`, answers the last rate asked for (wiki, lines 298-310 and
+363-375); the controller divides what it is fed, so the measured rate
+is the fact the driver needs. The generator refuses a clock row for a
+device whose kind is not clocked, for a device whose row carries a rate
+of its own, and a second clock row for one device, and requires one for
+a clocked kind's row that carries no rate.
+
+**The root's start sends it.** After the tree's facts join the device
+catalogue and before any device is given, the system domain's root
+task sends each device's clock row once, through the call every row
+takes, and writes the rate it answers into the device's entry, so the
+holder's record carries it in `clock` as a rate the record wrote would
+be carried ([design-system.md](design-system.md#the-root-task)). No
+domain and no service chooses to send it, and the domain library offers
+no entry that sends it again. The root takes an answer only when the
+call returned `ERX_OK` with exactly the tag's 8 bytes, the first word
+echoing the row's clock id and the second a rate above 0; the pure
+check is the domain library's `erx_dom_clock_answer`, which the host
+tests drive. Any other answer, an ignored tag (`ERX_ENOTSUP`), one
+outside the interface (`ERX_EPROTO`), no answer (`ERX_ETIMEDOUT`), an id
+that does not echo or a rate of 0, which the firmware answers for a
+clock it does not have, leaves the entry's `clock` 0 and prints one
+root line naming the device, the clock and the reason. A clocked
+driver that finds no clock refuses to run with its own reason, the SDIO
+host's `no_base_clock`; nothing supplies a default. A timeout follows
+the kernel's rule: every later firmware call of the boot answers
+`ERX_ETIMEDOUT` at once
+([design-kernel.md](design-kernel.md#firmware-requests)).
+
+The rate is read once per boot. Whether `config.txt` changes the EMMC
+clock, and whether the firmware changes it while the board runs, is
+stated by no source read for this design and is unverified; a board
+probe that reads the clock row's answer and the controller's measured
+behavior settles it ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4).
 
 ## The kernel call
 

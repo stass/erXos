@@ -356,11 +356,19 @@ base-clock field of `capabilities`, read after each attach's reset for
 all, or, where the field is zero, the platform record's `clock` for the
 unit's entry; with neither, the attach is refused. FreeBSD marks this
 controller's capabilities missing and asks the firmware for the rate
-(`bcm2835_sdhci.c:119-126`), which erXos cannot (PL2), and the board shows
-the field zero (F4), so the rate comes from the record's `clock`, which
-reaches the device process only for a kind whose device-kinds row is
-marked clocked: the legacy controller's row is, with the rate the board
-probe measures. Each attach logs the clock it found. The record marks the line shared, as EMMC2's does.
+(`bcm2835_sdhci.c:119-126`), and the board shows the field zero (F4), so
+the rate comes from the record's `clock`, which reaches the device
+process only for a kind whose device-kinds row is marked clocked: the
+legacy controller's row is, and the firmware gives the rate. No driver
+reaches the firmware (PL2), so the Pi 4's platform record names the
+controller in a clock row of its firmware requests, the firmware's EMMC
+clock, and the root's start asks the firmware for that clock's measured
+rate once, before any device is given, and writes the answer into the
+record's `clock`
+([design-board-sensors.md](design-board-sensors.md#device-clocks)). An
+answer the root refuses, or none, leaves the record's `clock` 0, and the
+root's line names why, so the attach is refused (`no_base_clock`), never
+run at a guessed rate. Each attach logs the clock it found. The record marks the line shared, as EMMC2's does.
 
 Linux's driver for this controller adds no quirk to these
 ([research-wifi-pi4.md](research-wifi-pi4.md), facts 16 to 23, "fact N"
@@ -2538,7 +2546,7 @@ naming this list, when one is against it.
 | **F2.** `WL_REG_ON`: its line, polarity, power sequence and state at handover | the facts record for all but the state (facts 1 to 5): a line of the firmware's GPIO expander, not a SoC pin, and active-low,
 so the chip runs while the line is high. The state at handover is not in the tree (fact 7): the board probe | No domain reaches the expander (PL2), so nothing in erXos powers the chip: the design depends on the firmware leaving `WL_REG_ON` high at handover, an open board fact. If the probe finds it low, the chip answers no CMD5 and W0 fails with `no_card`. The design then adds no access to the firmware's mailbox or the expander, implicit or otherwise; how the chip gets power returns to the architecture as a decision of its own, taken before anything is built for it |
 | **F3.** A host-wake out-of-band interrupt line | settled by the facts record: there is none (facts 9 and 10) | none is used: the SDIO host polls the card's in-band interrupt |
-| **F4.** The legacy controller's base clock | the board shows the base-clock field of `capabilities` zero after the reset for all (the SDIO host's base-clock line), as FreeBSD and Linux treating the controller's capabilities as missing implies (fact 20); the rate is the board probe's, as for EMMC2 ([design-storage.md](design-storage.md#the-sd-host-controller), "The controller's clock"): the tree names the clock manager's EMMC clock with no rate, which the firmware sets, and Linux takes the rate from its clock framework (facts 21 and 34) | as EMMC2's, through the one function: the field, read and logged at each attach, gives none, so the rate the board probe measures is the platform record's `clock` for the unit's entry, which the `brcm,bcm2835-sdhci` row of the device kinds, marked clocked, carries; with no clock the SDIO host refuses to attach (`no_base_clock`) |
+| **F4.** The legacy controller's base clock | the board shows the base-clock field of `capabilities` zero after the reset for all (the SDIO host's base-clock line), as FreeBSD and Linux treating the controller's capabilities as missing implies (fact 20); the tree names the clock manager's EMMC clock with no rate, which the firmware sets, and Linux takes the rate from its clock framework (facts 21 and 34); the firmware names that clock EMMC, id 1, and gives its measured rate to `get_clock_rate_measured` (the firmware wiki's "Mailbox property interface", lines 235-255 and 363-375) | as EMMC2's, through the one function: the field, read and logged at each attach, gives none, so the rate is the platform record's `clock` for the unit's entry, which the `brcm,bcm2835-sdhci` row of the device kinds, marked clocked, carries, and which the root writes at boot from the firmware's answer to the controller's clock row ([design-board-sensors.md](design-board-sensors.md#device-clocks)); with no clock the SDIO host refuses to attach (`no_base_clock`). Whether `config.txt` changes the EMMC clock, and whether the firmware changes it after boot, is unverified: no Raspberry Pi document read names it, and the root asks once per boot |
 | **F5.** The bus width and maximum clock the tree gives the slot | settled by the facts record: 4 bits, limited by the controller's base clock (facts 12 to 15) | 4 bits at 25 MHz, which every full-speed SDIO card supports, after identification at 400 kHz; 50 MHz waits for [Performance](#performance) |
 | **F6.** Quirks of Linux's driver for this controller, beyond FreeBSD's and OpenBSD's | settled by the facts record: none beyond them (facts 16 to 23) | [The legacy controller's record](#the-legacy-controllers-record) carries them; the spacing stays 6 us after every non-data write |
 | **F7.** Byte-mode CMD53 limits and delays after function enable | settled by the facts record (facts 24 to 30) | byte mode within 512 bytes and the function's block size, as [The `sdio` interface](#the-sdio-interface) has it; the chip process's waits and their bounds ([The chip](#the-chip), "Waits") |

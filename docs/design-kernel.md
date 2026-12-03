@@ -2808,7 +2808,8 @@ platform record the build checked
   words the record gives, or a power line's declaration for the rows
   the build derives from a power row, or a CPU clock's declaration and
   one of its levels for the rows the build derives from the record's
-  CPU clocks, as many as the tag's request, and a fixed
+  CPU clocks, or a device clock's declaration for the row the build
+  derives from a clock row, as many as the tag's request, and a fixed
   answer window of at most 64 bytes. A resource carved with `ERX_CARVE_DEVICE` from a device entry
   the platform record names with requests names that device's rows, such
   as a PCIe bridge's notification that has the USB controller behind it
@@ -2822,7 +2823,10 @@ platform record the build checked
   resource without `CARVE`, `ERX_ERIGHTS`; each before the mailbox is
   touched. A resource never passes
   ([Rights](#rights)), so only the root task holds one, and the system
-  domain's device service makes every call from its one firmware worker.
+  domain's device service makes every call from its one firmware worker,
+  but for each device's clock row, which the root task's start sends
+  once, before any domain or service starts
+  ([design-board-sensors.md](design-board-sensors.md#device-clocks)).
 * **The deadline.** The kernel writes the request into its buffer, posts
   it and polls for the answer for at most 1 s from the call's start, the
   wait for room to post included, with a preemption point between reads,

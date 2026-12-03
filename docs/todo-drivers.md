@@ -952,12 +952,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the `sdio` record carries none of the quirks the design lists (32-bit access, the capabilities replaced, no
   high-speed enable, the base clock from `clock`), so `erx_sdio_host` holds the largest block, 1,024 bytes, as its
   own constant, and its clock is 0. The record and its kinds row take them as data.
-* [High] WiFi, the legacy controller's base clock ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4):
-  the board shows the `capabilities` base-clock field zero, and the `brcm,bcm2835-sdhci` row
-  (`include/erx/device_kinds.h`) is not marked clocked, so `raspi4b.json` cannot carry a rate and every
-  attach is refused with `no_base_clock` before CMD5. The rate the firmware sets is unmeasured:
-  `erx_blk_sd_probe:base_clock_hz/1` needs timed block reads of an identified card, which the SDIO host
-  cannot make before one. Blocks F1, F2, M4 and F15 on the board.
+* [Medium] WiFi, the legacy controller's base clock ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4;
+  [design-board-sensors.md](design-board-sensors.md#device-clocks)): the root asks the firmware for the EMMC clock's
+  measured rate through the controller's clock row and the record carries it; no board run has yet shown the
+  answer, whether it is the rate the controller divides (an identified card at the derived divider settles it), or
+  whether `config.txt` moves it. Blocks F1, F2, M4 and F15 on the board until a board run shows the attach past CMD5.
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR and
   FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not layouts of
   `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments are. Declare them there as `wire_le` layouts with `bits`

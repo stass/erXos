@@ -1840,7 +1840,10 @@ one is a fact of its kind, the `clocked` column of
 `include/erx/device_kinds.h`: a PL011 divides its baud rate from it, and
 an I2C or SPI controller of the BCM2711 its bus clock from the core
 clock ([design-header-io.md](design-header-io.md#clocks)). Only the board
-knows the rate, so a row of a clocked kind carries a nonzero clock,
+knows the rate, so a row of a clocked kind carries a nonzero clock, or
+0 when a clock row of the platform record's firmware requests names
+the device, whose answer the root's start writes into the record
+([design-board-sensors.md](design-board-sensors.md#device-clocks));
 every other row's clock is 0, and the manifest check refuses a row that
 disagrees.
 
