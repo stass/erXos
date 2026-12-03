@@ -34,6 +34,7 @@
 #include "liberx/backend/core/trace_ring.h"
 #include "liberx/backend/fiasco/band.h"
 #include "liberx/backend/fiasco/budget.h"
+#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/console.h"
 #include "liberx/backend/fiasco/entropy.h"
 #include "liberx/backend/fiasco/exception.h"
@@ -210,10 +211,9 @@ service_thread_table_init(void)
 	    &reserved) != ERX_OK ||
 	    erx_fiasco_vm_body(ERX_FIASCO_TASK_ROOT, ERX_BACKEND_VM_COMMIT, table, ERX_FIASCO_TASK_AREA_BYTES, 0, NULL) != ERX_OK)
 		return ("threads: no memory for the thread table");
-	if (l4_error(l4_task_add_ku_mem(L4_BASE_TASK_CAP, &area)) < 0)
+	if (erx_fiasco_charge_ku_mem(L4_BASE_TASK_CAP, area) != ERX_OK)
 		return ("threads: the kernel refused the UTCB area");
-	if (l4_error(l4_factory_create(L4_BASE_FACTORY_CAP, L4_PROTO_SEMAPHORE,
-	    erx_fiasco_thread_semaphore_cap(0))) < 0)
+	if (erx_fiasco_charge_semaphore(erx_fiasco_thread_semaphore_cap(0)) != ERX_OK)
 		return ("threads: the kernel refused the first thread's semaphore");
 	erx_fiasco_thread_first_init();
 	erx_trace_ring_touch();
@@ -238,7 +238,7 @@ service_start(void)
 	/* At the root's row's level and quantum, the base: it takes the locks every configured domain's threads take. */
 	const l4_sched_param_t param = service_sched_param(ERX_FIASCO_TASK_ROOT, 0);
 
-	if (service_failed(l4_factory_create_thread(L4_BASE_FACTORY_CAP, erx_fiasco_service_thread())))
+	if (erx_fiasco_charge_thread(erx_fiasco_service_thread()) != ERX_OK)
 		return ("service: the kernel refused its thread");
 	l4_thread_control_start();
 	l4_thread_control_pager(L4_BASE_PAGER_CAP);
@@ -247,8 +247,8 @@ service_start(void)
 	l4_thread_control_bind(service_utcb, L4_BASE_TASK_CAP);
 	if (service_failed(l4_thread_control_commit(erx_fiasco_service_thread())))
 		return ("service: the kernel refused its thread's control");
-	if (service_failed(l4_factory_create_gate(L4_BASE_FACTORY_CAP, erx_fiasco_service_gate(), erx_fiasco_service_thread(),
-	    ERX_FIASCO_TASK_ROOT << ERX_FIASCO_WIRE_LABEL_SHIFT)))
+	if (erx_fiasco_charge_gate(erx_fiasco_service_gate(), erx_fiasco_service_thread(),
+	    ERX_FIASCO_TASK_ROOT << ERX_FIASCO_WIRE_LABEL_SHIFT) != ERX_OK)
 		return ("service: the kernel refused the root's gate");
 
 	l4_thread_control_start();
@@ -577,12 +577,10 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	/* The pair before any Fiasco call, so a full pool is ERX_ENOMEM with nothing created. */
 	if (erx_fiasco_task_thread_pair_take(task, index) != ERX_OK)
 		return (ERX_ENOMEM);
-	if (service_failed(l4_factory_create_thread(L4_BASE_FACTORY_CAP, erx_fiasco_task_thread_cap(task, index))) ||
-	    service_failed(l4_factory_create(L4_BASE_FACTORY_CAP, L4_PROTO_SEMAPHORE,
-	    erx_fiasco_task_semaphore_cap(task, index))) ||
-	    (task != ERX_FIASCO_TASK_ROOT && service_failed(l4_task_map(erx_fiasco_task_cap(task), L4_BASE_TASK_CAP,
-	    l4_obj_fpage(erx_fiasco_task_semaphore_cap(task, index), 0, L4_CAP_FPAGE_RWS),
-	    l4_map_obj_control(erx_fiasco_thread_semaphore_cap(index), L4_MAP_ITEM_MAP))))) {
+	if (erx_fiasco_charge_thread(erx_fiasco_task_thread_cap(task, index)) != ERX_OK ||
+	    erx_fiasco_charge_semaphore(erx_fiasco_task_semaphore_cap(task, index)) != ERX_OK ||
+	    (task != ERX_FIASCO_TASK_ROOT && erx_fiasco_charge_place(erx_fiasco_task_cap(task),
+	    erx_fiasco_task_semaphore_cap(task, index), L4_CAP_FPAGE_RWS, erx_fiasco_thread_semaphore_cap(index)) != ERX_OK)) {
 		erx_fiasco_thread_delete(task, index);
 		return (ERX_ENOMEM);
 	}

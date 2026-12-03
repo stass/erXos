@@ -55,7 +55,8 @@
 #define PAGE_DIRTY	UINT8_C(0x80)
 
 static void	vm_init(void);
-static void	vm_map(uint32_t, uintptr_t, uint64_t, uint32_t);
+static int	vm_map(uint32_t, uintptr_t, uint64_t, uint32_t);
+static void	vm_raise(uint32_t, uintptr_t, uint64_t, uint32_t);
 static void	vm_unmap(uint32_t, uint64_t, uint32_t);
 static uintptr_t vm_take(uint64_t);
 static void	vm_give(uintptr_t, uint64_t);
@@ -64,7 +65,7 @@ static uint64_t	vm_free_count(void);
 static uintptr_t vm_record_take(void);
 static void	vm_record_give(uintptr_t);
 
-static const erx_backend_vm_effects_t vm_effects = { .map = vm_map, .unmap = vm_unmap, .take = vm_take,
+static const erx_backend_vm_effects_t vm_effects = { .map = vm_map, .raise = vm_raise, .unmap = vm_unmap, .take = vm_take,
     .give = vm_give, .free_pages = vm_free_count, .unmapped = vm_unmapped };
 static const erx_backend_grow_pages_t vm_records = { .take = vm_record_take, .give = vm_record_give };
 
@@ -200,13 +201,20 @@ page_touched(uint64_t addr)
 		vm_touched_high = addr + PAGE;
 }
 
-static void
+static int
 vm_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 {
 	(void)label;
 	(void)window;
 	*page_byte(addr) |= (uint8_t)prot & PAGE_RIGHTS;
 	page_touched(addr);
+	return (0);
+}
+
+static void
+vm_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
+{
+	(void)vm_map(label, window, addr, prot);
 }
 
 /* As on a real table a read right's unmap takes the mapping whole. */

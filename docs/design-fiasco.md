@@ -200,14 +200,18 @@ the build on such a call anywhere else ([The chokepoint](#the-chokepoint)). The 
 root's one placement function, its one map function, the only code that maps into a task, its one
 factory create and its one kernel-user memory add; the root's own steps at its start use them too,
 and a refusal there fails the boot. Each writes the
-root's record only once Fiasco has accepted the step, and answers a refusal as `ERX_ENOMEM`, the
-domain's own. A refused add arms nothing and leaves no area, since Fiasco has freed it. The call that
+root's record only once Fiasco has accepted the step, and answers as `ERX_ENOMEM`, the domain's own,
+only the one status Fiasco gives when the quota has no memory for that step: a map's or a placement's
+`Map_failed` (`map_util.cpp:749,770,785`; `task.cpp:787`), a create's or an add's `ENomem`
+(`factory.cpp:137,180,202`; `task.cpp:262,278`). A refused add arms nothing and leaves no area, since Fiasco has freed it. The call that
 met a refusal then undoes what that call created, the maps it
 made and the objects it made, and returns `ERX_ENOMEM`; undoing unmaps and deletes, which free and so
 take no kernel memory. The two calls that are sequences of independent items keep the items before
 the refused one, as their rows say: a pass (FD4) and an image load (FD10). A refused unmap or delete
 means the root's records and Fiasco's tables disagree, a defect of the root, which ends the machine
-with the reason; nothing else Fiasco refuses does.
+with the reason; so does any other status of a charged step, a defect of the root too, and a refused
+raise of rights over a present entry ([The range table](#the-range-table)), which takes no kernel
+memory. Nothing else Fiasco refuses ends it.
 
 One object every thread reaches without a slot is itself: Fiasco resolves the special selector to
 the calling thread with the rights `CWS` (`Obj_cap::deref`, `thread_object.cpp:61-75`). Every

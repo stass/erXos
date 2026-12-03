@@ -20,7 +20,7 @@ require_relative '../fixtures/generated_tree'
 # cores under test.
 class FiascoVmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
-  CORES = %w[liberx/backend/fiasco/page_pool.c liberx/backend/core/vm_table.c liberx/backend/core/grow_table.c
+  CORES = %w[liberx/backend/fiasco/page_pool.c liberx/backend/fiasco/charge_verdict.c liberx/backend/core/vm_table.c liberx/backend/core/grow_table.c
              liberx/backend/fiasco/vm_rules.c].freeze
   DRIVER = 'test/fixtures/fiasco_vm_driver.c'
 
@@ -52,37 +52,42 @@ class FiascoVmTest < Minitest::Test
     'a device range one page too large for its gap' => ['page_pool.c', 'start - gap >= size)', 'start - gap + ERX_PAGE_SIZE >= size)', 'device window: ranges not placed first fit, apart'],
     'a run page past its end' => ['vm_table.c', 'addr < table->area_end ?', 'addr <= table->area_end ?', "an address past a run's end has a page"],
     'a request on a run admitted' => ['vm_table.c', "\tif (table->over_run)\n\t\treturn (ERX_EINVAL);\n", '', 'a request on a run was not refused'],
+    'every error a refusal' => ['charge_verdict.c', 'status == refusal ? ERX_FIASCO_CHARGE_REFUSED', 'status == refusal || status < 0 ? ERX_FIASCO_CHARGE_REFUSED', "a status other than the quota's refusal passed for one"],
     'write with execute admitted' => ['vm_table.c', "\t\tdefault:\n\t\t\treturn (ERX_EINVAL);", "\t\tdefault:\n\t\t\tplan->target = ERX_BACKEND_PAGE_RX;\n\t\t\tbreak;", 'a protection that is not one passed'],
     'zeroing skipped' => ['page_pool.c', "\tbzero((void *)page, ERX_PAGE_SIZE);\n", '', 'a taken page is not zero'],
     'a take not counted' => ['page_pool.c', "\tpool->held_pages++;\n", '', 'a take did not count the page as held'],
     'a put not counted' => ['page_pool.c', "\t\tpool->held_pages--;\n", "\t\t;\n", 'a put did not take the page off the held count'],
     'the count wraps' => ['page_pool.c', "\tif (pool->held_pages > 0)\n", '', 'the held count wrapped'],
-    'protect takes a fresh page' => ['vm_table.c', "\tif (steps.take)\n", "\tif (steps.take || steps.map != ERX_PROT_NONE)\n", 'a page lost its contents'],
-    'wrong window page' => ['vm_table.c', 'effects->map(table->label, window, addr, steps.map);', 'effects->map(table->label, steps.take ? window : window + ERX_PAGE_SIZE, addr, steps.map);', 'a page lost its contents'],
+    'protect takes a fresh page' => ['vm_table.c', "\tif (steps.take)\n\t\twindow = effects->take(addr);\n\tif (steps.drop != 0)\n", "\tif (steps.take || steps.map != ERX_PROT_NONE)\n\t\twindow = effects->take(addr);\n\tif (steps.drop != 0)\n", 'a raise over a mapping of a different page'],
+    'wrong window page' => ['vm_table.c', 'effects->map(table->label, window, addr, steps.map) != 0', 'effects->map(table->label, steps.take ? window : window + ERX_PAGE_SIZE, addr, steps.map) != 0', 'a page lost its contents'],
     'pool check removed' => ['vm_table.c', "\tif (plan.pages_needed > effects->free_pages())\n\t\treturn (ERX_ENOMEM);\n", '', "the call's result differs"],
     'plan applied page by page' => ['vm_table.c', "\tif (plan.pages_needed > effects->free_pages())\n\t\treturn (ERX_ENOMEM);\n", "\tif (plan.pages_needed > effects->free_pages()) {\n\t\tplan.end = plan.start + ERX_PAGE_SIZE;\n\t\tapply_plan(table, effects, &plan);\n\t\treturn (ERX_ENOMEM);\n\t}\n", 'a refused call changed something'],
     'commit on access change removed' => ['vm_table.c', '[ERX_BACKEND_PAGE_RW] = { .take = true, .map = ERX_PROT_RW, .after = ERX_BACKEND_PAGE_RW }', '[ERX_BACKEND_PAGE_RW] = { .after = ERX_BACKEND_PAGE_UNCOMMITTED }', 'a page has the wrong rights'],
     'the drop step skipped' => ['vm_table.c', '.drop = VM_RIGHT_W, .map = ERX_PROT_RX,', '.map = ERX_PROT_RX,', 'a page writable and executable at once'],
+    'a raise made as a fresh map' => ['vm_table.c', "\t\teffects->raise(table->label, window, addr, steps.map);", "\t\t(void)effects->map(table->label, window, addr, steps.map);", 'a map over a present entry'],
     'a raise without its map' => ['vm_table.c', '[ERX_BACKEND_PAGE_R] = { .map = ERX_PROT_R, .after = ERX_BACKEND_PAGE_R }', '[ERX_BACKEND_PAGE_R] = { .after = ERX_BACKEND_PAGE_R }', 'a page has the wrong rights'],
     'page given back still mapped' => ['vm_table.c', "[ERX_BACKEND_PAGE_RX] = {\n\t\t[ERX_BACKEND_PAGE_UNCOMMITTED] = { .drop = VM_RIGHTS_ALL, .give_back = true,", "[ERX_BACKEND_PAGE_RX] = {\n\t\t[ERX_BACKEND_PAGE_UNCOMMITTED] = { .give_back = true,", 'a page has the wrong rights'],
     'probe run left with a hole' => ['vm_table.c', "\t\t\ttable->pages[hole] = table->pages[next];\n\t\t\thole = next;\n", '', 'a page has the wrong rights'],
     'adjacent runs do not merge' => ['vm_table.c', 'const bool joins_before = after > 0 && run_at(table, after - 1)->end == start;', 'const bool joins_before = false;', 'a fixed reserve inside a run changed the count'],
     'reserve keeps the runs it replaces' => ['vm_table.c', "\t\tranges_remove(table, plan->start, plan->end);\n", "\t\tif (plan->op == ERX_BACKEND_VM_RELEASE)\n\t\t\tranges_remove(table, plan->start, plan->end);\n", 'a fixed reserve inside a run changed the count'],
-    'reserve keeps the pages it replaces' => ['vm_table.c', "\tpages_move(table, effects, plan->start, plan->end, plan->target);\n", "\tif (plan->op != ERX_BACKEND_VM_RESERVE)\n\t\tpages_move(table, effects, plan->start, plan->end, plan->target);\n", "the pool's count does not add up"],
+    'reserve keeps the pages it replaces' => ['vm_table.c', "\terror = pages_move(table, effects, plan->start, plan->end, plan->target);\n", "\terror = plan->op == ERX_BACKEND_VM_RESERVE ? 0 : pages_move(table, effects, plan->start, plan->end, plan->target);\n", "the pool's count does not add up"],
+    'a refused call left undone' => ['vm_table.c', "(void)pages_pass(table, effects, start, cursor, target, VM_PASS_UNDO);", "(void)pages_pass(table, effects, cursor, cursor, target, VM_PASS_UNDO);", 'a page has the wrong rights'],
+    'an undo gives back a page the call did not take' => ['vm_table.c', "\tif (before == ERX_BACKEND_PAGE_UNCOMMITTED) {\n", "\tif (before == ERX_BACKEND_PAGE_UNCOMMITTED || before == ERX_BACKEND_PAGE_NONE) {\n", "the pool's count does not add up"],
+    'a refused object map keeps its maps' => ['vm_table.c', "\t\t\t\teffects->unmap(table->label, addr + undone, VM_RIGHTS_ALL);\n", '', 'a refused object map left a page mapped'],
     'a splitting release takes no room' => ['vm_table.c', "\tif (request->op == ERX_BACKEND_VM_RELEASE && ranges_split(table, plan->start, end)) {\n", "\tif (false) {\n", "a run written outside the table's room"],
     'a reserve takes no room' => ['vm_table.c', "\treturn (plan_one_more_run(table, plan));\n", "\treturn (0);\n", "a run written outside the table's room"],
     'a refused room ignored' => ['vm_table.c', "\terror = erx_backend_grow_table_room(&table->runs, plan.runs_room);\n\tif (error != 0)\n\t\treturn (error);\n", "\t(void)erx_backend_grow_table_room(&table->runs, plan.runs_room);\n", 'a reserve passed with the table full'],
-    'the overlap check removed' => ['vm_table.c', ' || mappings_meet(table, addr, end))', ')', 'an alias writable and executable at once'],
+    'the overlap check removed' => ['vm_table.c', ' || mappings_meet(table, addr, end))', ')', 'a map over a present entry'],
     'the release decrement removed' => ['vm_table.c', "\t\teffects->unmapped(gone.object);\n", '', 'a release over a mapping left it'],
     'a release that cuts a mapping admitted' => ['vm_table.c', "\tif (request->op == ERX_BACKEND_VM_RELEASE && mappings_cut(table, plan->start, end))\n\t\treturn (ERX_EINVAL);\n", '', 'a call against a mapping answered wrong'],
     'a release over a hole refused' => ['vm_table.c', "\tif (request->op == ERX_BACKEND_VM_PROTECT && !range_reserved(table, plan->start, end))\n", "\tif ((request->op == ERX_BACKEND_VM_PROTECT || request->op == ERX_BACKEND_VM_RELEASE) && !range_reserved(table, plan->start, end))\n", "the call's result differs"],
-    'a commit over a mapping admitted' => ['vm_table.c', "(request->op == ERX_BACKEND_VM_COMMIT || request->op == ERX_BACKEND_VM_DECOMMIT) &&", "request->op == ERX_BACKEND_VM_DECOMMIT &&", 'a call against a mapping answered wrong'],
+    'a commit over a mapping admitted' => ['vm_table.c', "(request->op == ERX_BACKEND_VM_COMMIT || request->op == ERX_BACKEND_VM_DECOMMIT) &&", "request->op == ERX_BACKEND_VM_DECOMMIT &&", 'a map over a present entry'],
     'the index ignores the label' => ['vm_table.c', "\treturn (addr | table->label);\n", "\t(void)table;\n\treturn (addr);\n", 'two tables share a page'],
-    'an alias over a committed page admitted' => ['vm_table.c', 'count_takes(table, addr, end, ERX_BACKEND_PAGE_RW) != size / ERX_PAGE_SIZE || mappings_meet', 'mappings_meet', 'an alias over a committed page passed'],
+    'an alias over a committed page admitted' => ['vm_table.c', 'count_takes(table, addr, end, ERX_BACKEND_PAGE_RW) != size / ERX_PAGE_SIZE || mappings_meet', 'mappings_meet', 'a map over a present entry'],
     'an alias of addresses not reserved admitted' => ['vm_table.c', "\tif (!range_reserved(table, addr, end) || __builtin_add_overflow(object->area_start, offset, &first))\n", "\tif (__builtin_add_overflow(object->area_start, offset, &first))\n", 'a bad alias passed'],
     'clearing leaves the pages' => ['vm_table.c', "\t\terx_backend_vm_shed(table, effects, &piece);\n", "\t\t(void)effects, table->nranges--;\n", 'clearing one table reached'],
     'a piece past the cap' => ['vm_table.c', 'last->end - max_pages * ERX_PAGE_SIZE', 'last->end - (max_pages + 1) * ERX_PAGE_SIZE', "a piece is not the last run's last pages"],
-    'a cut mapping dropped whole' => ['vm_table.c', "\t\tcut->end = piece->start;\n", "\t\t(void)cut;\n", 'a shed changed a page below its piece'],
+    'a cut mapping dropped whole' => ['vm_table.c', "\t\tcut->end = piece->start;\n", "\t\t(void)cut;\n", 'an unmap of nothing'],
     'a cut tail left mapped' => ['vm_table.c', "\t\t\teffects->unmap(table->label, addr, VM_RIGHTS_ALL);\n\t\tcut->end", "\t\t\t(void)addr;\n\t\tcut->end", 'a shed left a page of its piece mapped'],
     'a free range too small accepted' => ['vm_table.c', 'if (gap <= range->start && range->start - gap >= size) {', 'if (gap <= range->start && range->start - gap > 0) {', 'a non-fixed reserve landed wrong'],
   }.freeze

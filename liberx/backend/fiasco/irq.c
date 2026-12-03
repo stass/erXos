@@ -46,6 +46,7 @@
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/core/park_table.h"
 #include "liberx/backend/core/vm_table.h"
+#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/group_impl.h"
 #include "liberx/backend/fiasco/msi_lines.h"
@@ -249,7 +250,7 @@ irq_fill(uint32_t record, const void *argument)
 	status = irq_line_choose(request, &line);
 	if (status != ERX_OK)
 		return (status);
-	if (l4_error(l4_factory_create_irq(L4_BASE_FACTORY_CAP, irq_cap(object))) < 0)
+	if (erx_fiasco_charge_irq(irq_cap(object)) != ERX_OK)
 		return (ERX_ENOMEM);
 	if (kind != ERX_IRQ_SOFT && !irq_attach(object, kind, line)) {
 		(void)l4_task_delete_obj(L4_BASE_TASK_CAP, irq_cap(object));
@@ -380,9 +381,8 @@ erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t r
 
 	if ((rights & (ERX_HR_TRIGGER | ERX_HR_ACK)) == 0)
 		return (ERX_OK);
-	return (l4_error(l4_task_map(erx_fiasco_task_cap(task), L4_BASE_TASK_CAP,
-	    l4_obj_fpage(irq_cap(irq_of(record)), 0, L4_CAP_FPAGE_RO),
-	    l4_map_obj_control(erx_fiasco_irq_slot_cap(index), L4_MAP_ITEM_MAP))) < 0 ? ERX_ENOMEM : ERX_OK);
+	return (erx_fiasco_charge_place(erx_fiasco_task_cap(task), irq_cap(irq_of(record)), L4_CAP_FPAGE_RO,
+	    erx_fiasco_irq_slot_cap(index)));
 }
 
 void
@@ -434,8 +434,7 @@ irq_slot_empty(l4_cap_idx_t slot)
 static void
 irq_probe_place(l4_cap_idx_t from, l4_cap_idx_t to)
 {
-	(void)l4_task_map(L4_BASE_TASK_CAP, L4_BASE_TASK_CAP, l4_obj_fpage(from, 0, L4_CAP_FPAGE_RO),
-	    l4_map_obj_control(to, L4_MAP_ITEM_MAP));
+	erx_fiasco_charge_test_place(from, to);
 }
 
 /*

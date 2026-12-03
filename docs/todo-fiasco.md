@@ -36,6 +36,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   ([design-fiasco.md](design-fiasco.md#memory-and-budgets)). IRQ placement is one more such spend: each
   capability-table page of 128 slots a placement first touches in a task comes from the root's factory, so a
   task duplicating one doorbell up to its `cap_limit` makes Fiasco take up to about 510 pages for it.
+  With it, write the release case "a map at the factory's end"
+  ([design-fiasco.md](design-fiasco.md#the-releases-cases)), whose neighbour keeps committing only once
+  each domain spends its own factory, and whose arming needs `erx_vcpu_control`.
 * [High] first release build on Fiasco, `liberx/backend/fiasco`: budgets are not walls over user pages. `budget.c` records a
   budget's guarantee and cap (`budget.c:37-38`, `:116-117`) but refuses no charge, and the pool takes pages for
   no budget (`vm.c:161-165`'s `vm_take`), so one domain's commits can drain the pool that every domain and the
@@ -216,14 +219,27 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service_task.c` (`:515-526`): `erx_image_map` answers
   `ERX_ENOMEM` for any failure of the slice lookup or of a segment's share or load; pass on the slice's and the
   reserve's own statuses ([design-fiasco.md](design-fiasco.md#the-call-table)).
-* [High] 0.2 on Fiasco, `liberx/backend/fiasco` (`vm.c:735`, `irq.c:174`, `watchdog_thread.c:87`, `service.c:198-232`,
-  `:728-734`, `service_task.c:302-308`): the design's `charge.c` and its `fiasco-charge` chokepoint do not exist:
-  there is no such file and no such rule under `tools/lib/erx/chokepoint_rules`. The Fiasco calls that charge a
-  task's quota are spread over five files, and a map Fiasco refuses under a range call ends the machine. Move
-  every `l4_task_map`, `l4_factory_create` form and
-  `l4_task_add_ku_mem` into `charge.c`, each refusal answered `ERX_ENOMEM` with its call undone, add the
-  `fiasco-charge` chokepoint with its seeded violation, and the release case "a map at the factory's end"
-  ([design-fiasco.md](design-fiasco.md#the-construction)).
+* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/vm.c` (`device_map`): sigma0's `l4sigma0_map_iomem` sends a
+  map item into the root, which charges the root's quota, outside `charge.c` and unseen by the `fiasco-charge`
+  rule; a driver domain reaches it through a physical create, and its refusal answers `ERX_ERANGE`. Route
+  sigma0's receives through `charge.c` with the same verdict, or name them in
+  [design-fiasco.md](design-fiasco.md#the-construction) as the one exception, answered `ERX_ENOMEM`.
+* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/charge.c` (`erx_fiasco_charge_place`): a refused raise of rights
+  ends the machine because only the root's own table removes a task's memory entry, which holds while no task
+  holds a task capability; nothing makes that so. Give the placement a closed set of kinds (gate, semaphore,
+  IRQ) instead of a raw capability, and state the premise in
+  [design-fiasco.md](design-fiasco.md#the-range-table).
+* [Medium] readability, `liberx/backend/core/vm_table.c` (`pages_pass`, `page_map_fresh`, `page_unmap_fresh`): the
+  undo reads each page's state before the call from bits 3-5 of its record, whose zero means uncommitted, so it
+  rests on the fresh pass stamping every page it does not map; a missed stamp gives a live page back to the
+  pool. Keep a "fresh in this call" mark whose zero is safe, split the passes into one range walk and one
+  function per page, and add mutants for the stamp and for `page_is_fresh`'s no-access case.
+* [Low] 0.2 on Fiasco, the charge path: a refused object map keeps the mapping table's grown room
+  (`vm_table.c`, `erx_backend_vm_map_object`); `charged()`'s machine end names neither the step nor Fiasco's status;
+  the `fiasco-charge` rule lets `service_stubs.c` add a kernel-user area outside its test hooks and misses a raw
+  IPC that spells the factory's or task's protocol as a number; the undo of a no-access page's fresh map keeps a
+  write another thread made meanwhile; an IRQ handle's entry is written before its placement is accepted
+  (`object.c`, `object_entry_place`), and is closed on a refusal.
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.h` (`:90`): paged objects are not offered, so
   `erx_mem_create_paged`, `erx_mem_supply` and `erx_mem_seal` answer `ERX_ENOTSUP` and no destination is ever
   sealed. Offer them as the call table's row says ([design-fiasco.md](design-fiasco.md#the-call-table)).

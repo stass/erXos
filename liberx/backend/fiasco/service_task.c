@@ -27,6 +27,7 @@
 #include "erx/elf_plan.h"
 #include "erx/pack.h"
 #include "liberx/backend/fiasco/cache.h"
+#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/root_mem.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/core/device_check.h"
@@ -381,13 +382,12 @@ task_objects_make(uint32_t task)
 	const uint64_t table = (uint64_t)(uintptr_t)erx_fiasco_thread_record(0);
 	uint64_t reserved;
 
-	if (task_failed(l4_factory_create_task(L4_BASE_FACTORY_CAP, erx_fiasco_task_cap(task), &area)) ||
-	    task_failed(l4_factory_create(L4_BASE_FACTORY_CAP, L4_PROTO_SEMAPHORE, task_ended_cap(task))) ||
-	    task_failed(l4_factory_create_gate(L4_BASE_FACTORY_CAP, erx_fiasco_task_gate_cap(task),
-	    erx_fiasco_service_thread(), task << ERX_FIASCO_WIRE_LABEL_SHIFT)) ||
-	    task_failed(l4_task_map(erx_fiasco_task_cap(task), L4_BASE_TASK_CAP,
-	    l4_obj_fpage(erx_fiasco_task_gate_cap(task), 0, L4_CAP_FPAGE_RWS),
-	    l4_map_obj_control(L4_BASE_PAGER_CAP, L4_MAP_ITEM_MAP))))
+	if (erx_fiasco_charge_task(erx_fiasco_task_cap(task), area) != ERX_OK ||
+	    erx_fiasco_charge_semaphore(task_ended_cap(task)) != ERX_OK ||
+	    erx_fiasco_charge_gate(erx_fiasco_task_gate_cap(task), erx_fiasco_service_thread(),
+	    task << ERX_FIASCO_WIRE_LABEL_SHIFT) != ERX_OK ||
+	    erx_fiasco_charge_place(erx_fiasco_task_cap(task), erx_fiasco_task_gate_cap(task), L4_CAP_FPAGE_RWS,
+	    L4_BASE_PAGER_CAP) != ERX_OK)
 		return (false);
 	return (erx_fiasco_vm_body(task, ERX_BACKEND_VM_RESERVE, table, ERX_FIASCO_TASK_AREA_BYTES, ERX_VM_FIXED,
 	    &reserved) == ERX_OK &&

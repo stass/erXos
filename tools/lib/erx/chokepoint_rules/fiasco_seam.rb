@@ -565,6 +565,33 @@ module Erx
                   'liberx/backend/fiasco/umtx.c' => "void f(void) { l4_ipc(0, 0, 0, 0, 0, 0, 0); }\n",
                   'otp/erts/emulator/nifs/erxos/seeded.c' => "void f(void) { l4_ipc_open_wait(0); }\n" }
         ),
+        # A domain spends kernel memory at will, so a refusal of it is an answer, not a defect:
+        # the one module that answers each as ERX_ENOMEM, its call then undone, and ends the
+        # machine on any other error, is the only route to a call that charges a task's quota.
+        # The pattern also takes the calls' opcodes, the task's and the factory's protocols
+        # and the map item's builders, since a map item in any IPC charges its receiver. The
+        # other sites are probes that read Fiasco's own answer: the UTCB probe's add
+        # (service_stubs.c) and the native task program's request that carries a map item,
+        # which the root's receive refuses.
+        Chokepoints::Forbidden.new(
+          name: 'fiasco-charge',
+          rule: "only liberx's Fiasco backend's charge.c makes a Fiasco call that charges a task's quota: " \
+                'l4_task_map, every l4_factory_create form and l4_task_add_ku_mem',
+          design: "#{FIASCO}#the-chokepoint",
+          scope: ERXOS_C,
+          pattern: /\bl4_(?:task_map|factory_create|task_add_ku_mem|map_(?:obj_)?control)\w*|\bL4_(?:TASK_MAP_OP|TASK_ADD_KU_MEM_OP|PROTO_FACTORY|PROTO_TASK|ITEM_MAP)\b|\bL4_MAP_ITEM_\w+/,
+          sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/charge.c'),
+                  Chokepoints::Site.new(glob: 'liberx/backend/fiasco/service_stubs.c', permits: /\Al4_task_add_ku_mem\z/),
+                  Chokepoints::Site.new(glob: 'test/guest/native_task/program.c',
+                                        permits: /\A(?:l4_map_obj_control|L4_MAP_ITEM_MAP)\z/)],
+          seed: { 'liberx/backend/fiasco/service.c' => "int f(void) { return l4_error(l4_task_map(t, L4_BASE_TASK_CAP, p, c)); }\n",
+                  'liberx/backend/fiasco/irq.c' => "int f(void) { return l4_error(l4_factory_create_irq(L4_BASE_FACTORY_CAP, c)); }\n",
+                  'liberx/backend/fiasco/vm.c' => "int f(void) { return l4_error(l4_task_add_ku_mem(L4_BASE_TASK_CAP, &a)); }\n",
+                  'liberx/backend/fiasco/service_stubs.c' =>
+                    "int f(void) { return l4_error(l4_factory_create_thread(L4_BASE_FACTORY_CAP, c)); }\n",
+                  'liberx/seeded.c' => "int f(void) { return l4_ipc_call(c, u, l4_msgtag(L4_PROTO_FACTORY, 3, 0, 0), t).raw; }\n",
+                  'liberx/backend/fiasco/thread.c' => "void f(l4_msg_regs_t *m) { m->mr[1] = l4_map_obj_control(c, L4_MAP_ITEM_MAP); }\n" }
+        ),
         # A device's memory is made once, inside the range erx_boot_dma_range builds from its
         # catalogue entry's facts, by the root's device step (runtime_entry.c, device_memory) or
         # the domain library's give (dom_apply.c, apply_give_step). The pool holds only the

@@ -15,6 +15,7 @@
 
 #include "erx/abi.h"
 #include "liberx/backend/api.h"
+#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/pm_wdt.h"
 #include "liberx/backend/fiasco/band.h"
@@ -87,7 +88,7 @@ erx_fiasco_watchdog_start(const erx_watchdog_config_t *config, erx_watchdog_mode
 	watchdog_config = *config;
 	watchdog_mode = mode;
 	watchdog_board = *board;
-	if (l4_error(l4_factory_create_thread(L4_BASE_FACTORY_CAP, thread)) < 0)
+	if (erx_fiasco_charge_thread(thread) != ERX_OK)
 		return ("watchdog: the kernel refused its thread");
 	l4_thread_control_start();
 	l4_thread_control_pager(L4_BASE_PAGER_CAP);

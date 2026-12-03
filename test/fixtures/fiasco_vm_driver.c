@@ -27,6 +27,7 @@
 #include <unistd.h>
 
 #include "erx/abi.h"
+#include "liberx/backend/fiasco/charge_verdict.h"
 #include "liberx/backend/fiasco/page_pool.h"
 #include "liberx/backend/core/vm_table.h"
 #include "liberx/backend/fiasco/vm_rules.h"
@@ -93,19 +94,52 @@ mmu_index(uint64_t addr)
 	return ((size_t)index);
 }
 
-static void
-fake_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
-{
-	(void)label;
-	mmu_page_t *page = &mmu[mmu_index(addr)];
+/*
+ * The fresh maps the kernel still accepts: the next one past them is refused, as a
+ * spent factory refuses it. A raise of rights over a present mapping takes no memory.
+ */
+static uint64_t		maps_left = UINT64_MAX;
 
-	/* Fiasco keeps the mapping there and adds rights: a different page is a bug. */
-	if (page->window != 0 && page->window != window)
-		fail("a map over a mapping of a different page", addr);
-	page->window = window;
+static void
+fake_add_rights(mmu_page_t *page, uint64_t addr, uint32_t prot)
+{
 	page->rights |= prot;
 	if ((page->rights & RIGHT_W) != 0 && (page->rights & RIGHT_X) != 0)
 		fail("a page writable and executable at once", addr);
+}
+
+/*
+ * A map is fresh: only a fresh map charges the quota, so only it may be refused,
+ * and the core makes one only where nothing is mapped. Over a present entry it raises.
+ */
+static int
+fake_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
+{
+	mmu_page_t *page = &mmu[mmu_index(addr)];
+
+	(void)label;
+	if (page->window != 0)
+		fail("a map over a present entry", addr);
+	if (maps_left == 0)
+		return (ERX_ENOMEM);
+	maps_left--;
+	page->window = window;
+	fake_add_rights(page, addr, prot);
+	return (0);
+}
+
+/* A raise adds rights to the entry there, which Fiasco keeps: a different page is a bug. */
+static void
+fake_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
+{
+	mmu_page_t *page = &mmu[mmu_index(addr)];
+
+	(void)label;
+	if (page->window == 0)
+		fail("a raise where no page is mapped", addr);
+	if (page->window != window)
+		fail("a raise over a mapping of a different page", addr);
+	fake_add_rights(page, addr, prot);
 }
 
 static void
@@ -176,14 +210,17 @@ fake_unmapped(uint32_t object)
 	unmapped_count[object]++;
 }
 
-static const erx_backend_vm_effects_t effects = { .map = fake_map, .unmap = fake_unmap, .take = fake_take,
+static const erx_backend_vm_effects_t effects = { .map = fake_map, .raise = fake_raise, .unmap = fake_unmap, .take = fake_take,
     .give = fake_give, .free_pages = fake_free_pages, .unmapped = fake_unmapped };
 static const erx_backend_grow_pages_t records = { .take = fake_record_take, .give = fake_record_give };
+
+static void	label_reset(void);
 
 static void
 world_reset(unsigned pool_pages)
 {
 	memset(mmu, 0, sizeof(mmu));
+	maps_left = UINT64_MAX;
 	memset(&pool, 0, sizeof(pool));
 	records_left = UINT32_MAX;
 	erx_backend_grow_table_clear(&table.runs);
@@ -192,6 +229,7 @@ world_reset(unsigned pool_pages)
 	    AREA_START + RANDOM_AREA_PAGES * PAGE, &records);
 	for (unsigned page = 0; page < pool_pages; page++)
 		erx_fiasco_pool_add(&pool, (uintptr_t)(window_memory + page * PAGE));
+	label_reset();
 }
 
 static uint32_t
@@ -651,9 +689,44 @@ static label_map_t label_maps[64];
 static size_t label_nmaps;
 /* Table 1's rights, by page: a map adds, as Fiasco's does. */
 static uint32_t label_rights[16];
+/*
+ * Which of the 16 pages each label has mapped. Tables 1 and 2 start at AREA_START,
+ * the object, labelled 3, at PAGE.
+ */
+static bool label_present[4][16];
+
+static bool *
+label_entry(uint32_t label, uint64_t addr)
+{
+	const uint64_t start = label == 3 ? PAGE : AREA_START;
+
+	if (label == 0 || label > 3 || addr < start || (addr - start) / PAGE >= 16)
+		fail("a label's effect outside its pages", addr);
+	return (&label_present[label][(addr - start) / PAGE]);
+}
+
+/* Every label's pages unmapped, as a fresh world has them. */
+static void
+label_reset(void)
+{
+	memset(label_rights, 0, sizeof(label_rights));
+	memset(label_present, 0, sizeof(label_present));
+	label_nmaps = 0;
+}
+
+/*
+ * A table 1 page whose mapping the kernel took away itself, as it does for every
+ * mapping of an object whose capability was revoked: the core forgets it without an effect.
+ */
+static void
+label_forget(uint64_t addr)
+{
+	*label_entry(1, addr) = false;
+	label_rights[(addr - AREA_START) / PAGE] = 0;
+}
 
 static void
-label_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
+label_record(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 {
 	if (label_nmaps == sizeof(label_maps) / sizeof(label_maps[0]))
 		fail("too many maps", addr);
@@ -665,14 +738,49 @@ label_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 	}
 }
 
+/* A fresh map, the one effect the kernel charges, so the one it may refuse. */
+static int
+label_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
+{
+	bool *present = label_entry(label, addr);
+
+	if (*present)
+		fail("a map over a present entry", addr);
+	if (maps_left == 0)
+		return (ERX_ENOMEM);
+	maps_left--;
+	*present = true;
+	label_record(label, window, addr, prot);
+	return (0);
+}
+
+/* A raise of rights over a present entry takes no memory, so the kernel never refuses one. */
+static void
+label_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
+{
+	if (!*label_entry(label, addr))
+		fail("a raise where no page is mapped", addr);
+	label_record(label, window, addr, prot);
+}
+
+/* As in Fiasco and the fake memory unit, taking away read takes the whole entry. */
 static void
 label_unmap(uint32_t label, uint64_t addr, uint32_t rights)
 {
+	bool *present = label_entry(label, addr);
+
+	if (!*present)
+		fail("an unmap of nothing", addr);
 	if (label == 1)
 		label_rights[(addr - AREA_START) / PAGE] &= ~rights;
+	if ((rights & ERX_PROT_R) != 0) {
+		*present = false;
+		if (label == 1)
+			label_rights[(addr - AREA_START) / PAGE] = 0;
+	}
 }
 
-static const erx_backend_vm_effects_t label_effects = { .map = label_map, .unmap = label_unmap, .take = fake_take,
+static const erx_backend_vm_effects_t label_effects = { .map = label_map, .raise = label_raise, .unmap = label_unmap, .take = fake_take,
     .give = fake_give, .free_pages = fake_free_pages, .unmapped = fake_unmapped };
 
 static int
@@ -693,7 +801,6 @@ check_labels(void)
 
 	current_case = "labels";
 	world_reset(POOL_PAGES);
-	memset(label_rights, 0, sizeof(label_rights));
 	full = pool.free_pages;
 	erx_backend_vm_table_init(&a, 1, index_slots, SLOTS, AREA_START, AREA_START + 16 * PAGE, &records);
 	erx_backend_vm_table_init(&b, 2, index_slots, SLOTS, AREA_START, AREA_START + 16 * PAGE, &records);
@@ -769,9 +876,7 @@ static void
 mappings_world(erx_backend_vm_table_t *a, erx_backend_vm_table_t *object)
 {
 	world_reset(POOL_PAGES);
-	memset(label_rights, 0, sizeof(label_rights));
 	memset(unmapped_count, 0, sizeof(unmapped_count));
-	label_nmaps = 0;
 	erx_backend_vm_table_init(a, 1, index_slots, SLOTS, AREA_START, AREA_START + MAPPING_AREA * PAGE, &records);
 	erx_backend_vm_table_init(object, 3, index_slots, SLOTS, PAGE, PAGE + 16 * PAGE, &records);
 	if (table_call(object, ERX_BACKEND_VM_RESERVE, PAGE, 4 * PAGE, ERX_VM_FIXED, 0) != 0 ||
@@ -884,7 +989,8 @@ check_mappings(void)
 	erx_backend_vm_forget_object(&a, 3);
 	if (a.nmappings != 0 || unmapped_count[3] != 1 || label_rights[2] != ERX_PROT_RW)
 		fail("forgetting an object kept a record or had an effect", a.nmappings);
-	label_rights[2] = label_rights[3] = 0;
+	label_forget(AREA_START + 2 * PAGE);
+	label_forget(AREA_START + 3 * PAGE);
 	if (map_into(&a, &object, 2, 1, 0, ERX_PROT_RX) != 0 || map_into(&a, &object, 3, 1, 0, ERX_PROT_RW) != 0)
 		fail("a map where a forgotten mapping was was refused", 0);
 	erx_backend_vm_table_clear(&a, &label_effects);
@@ -1374,6 +1480,128 @@ check_run_tables(void)
 	checks++;
 }
 
+/* A page's kind in a refusal case: a core state, or a hole, which only a commit passes over. */
+#define REFUSAL_KINDS	PAGE_KINDS
+
+/*
+ * Fiasco's answers to a charged step: success, the quota's own refusal, and every
+ * other error, which is the root's defect and must never pass for a refusal.
+ */
+static void
+check_charge_verdicts(void)
+{
+	enum { REFUSAL = -2016 };
+	static const int64_t defects[] = { -1, -12, -22, REFUSAL + 1, REFUSAL - 1, INT64_MIN };
+
+	current_case = "charge verdicts";
+	if (erx_fiasco_charge_verdict(0, REFUSAL) != ERX_FIASCO_CHARGE_TAKEN ||
+	    erx_fiasco_charge_verdict(7, REFUSAL) != ERX_FIASCO_CHARGE_TAKEN)
+		fail("a charged step Fiasco took was not taken", 0);
+	if (erx_fiasco_charge_verdict(REFUSAL, REFUSAL) != ERX_FIASCO_CHARGE_REFUSED)
+		fail("the quota's refusal was not a refusal", 0);
+	for (size_t i = 0; i < sizeof(defects) / sizeof(defects[0]); i++) {
+		if (erx_fiasco_charge_verdict(defects[i], REFUSAL) != ERX_FIASCO_CHARGE_DEFECT)
+			fail("a status other than the quota's refusal passed for one", (uint64_t)defects[i]);
+		checks++;
+	}
+}
+
+/*
+ * Every three-page range of every kind, committed or protected to each mapped state,
+ * with the kernel refusing each fresh map the call makes in turn: the call answers
+ * ERX_ENOMEM and changes nothing, the pool holding every page it took. The same call
+ * then made without a refusal moves every page, so the records were left true too.
+ */
+static void
+check_refused_maps(void)
+{
+	enum { PAGES = 3 };
+	static const int targets[] = { ERX_BACKEND_PAGE_R, ERX_BACKEND_PAGE_RW, ERX_BACKEND_PAGE_RX, -1 };
+	unsigned refusals = 0;
+
+	current_case = "refused maps";
+	for (unsigned combo = 0; combo < REFUSAL_KINDS * REFUSAL_KINDS * REFUSAL_KINDS; combo++) {
+		const int kinds[PAGES] = { (int)(combo % REFUSAL_KINDS), (int)(combo / REFUSAL_KINDS % REFUSAL_KINDS),
+		    (int)(combo / (REFUSAL_KINDS * REFUSAL_KINDS)) };
+		const bool holes = kinds[0] == PAGE_HOLE || kinds[1] == PAGE_HOLE || kinds[2] == PAGE_HOLE;
+
+		for (size_t which = 0; which < sizeof(targets) / sizeof(targets[0]); which++) {
+			/* -1 is a commit, which makes every page read-write and passes over holes. */
+			const bool commit = targets[which] < 0;
+			const int target = commit ? ERX_BACKEND_PAGE_RW : targets[which];
+
+			if (holes && !commit)
+				continue;
+			for (uint64_t accepted = 0; accepted < PAGES; accepted++) {
+				model_page_t model[PAGES];
+				uint64_t word = 0, fresh = 0;
+				int status;
+
+				world_reset(POOL_PAGES);
+				world_build(model, kinds, PAGES, &word);
+				for (size_t index = 0; index < PAGES; index++)
+					if ((kinds[index] == ERX_BACKEND_PAGE_UNCOMMITTED || kinds[index] == ERX_BACKEND_PAGE_NONE))
+						fresh++;
+				maps_left = accepted;
+				status = commit ? call(ERX_BACKEND_VM_COMMIT, AREA_START, PAGES * PAGE, 0, 0, NULL) :
+				    call(ERX_BACKEND_VM_PROTECT, AREA_START, PAGES * PAGE, 0, prot_of(target), NULL);
+				maps_left = UINT64_MAX;
+				if (status != (accepted < fresh ? ERX_ENOMEM : 0))
+					fail("a call met a refused map with the wrong status", (uint64_t)status);
+				if (status == 0) {
+					for (size_t index = 0; index < PAGES; index++)
+						model_page_move(&model[index], target);
+					world_check(model, PAGES, POOL_PAGES);
+					continue;
+				}
+				refusals++;
+				world_check(model, PAGES, POOL_PAGES);
+				status = commit ? call(ERX_BACKEND_VM_COMMIT, AREA_START, PAGES * PAGE, 0, 0, NULL) :
+				    call(ERX_BACKEND_VM_PROTECT, AREA_START, PAGES * PAGE, 0, prot_of(target), NULL);
+				if (status != 0)
+					fail("the call after a refused one was refused", (uint64_t)status);
+				for (size_t index = 0; index < PAGES; index++)
+					model_page_move(&model[index], target);
+				world_check(model, PAGES, POOL_PAGES);
+			}
+		}
+	}
+	if (refusals == 0)
+		fail("no call met a refused map", 0);
+}
+
+/* An object map the kernel refuses part way leaves no page mapped and no record, and the same map then succeeds. */
+static void
+check_refused_object_map(void)
+{
+	erx_backend_vm_table_t a, object;
+
+	current_case = "refused object map";
+	world_reset(POOL_PAGES);
+	erx_backend_vm_table_init(&a, 1, index_slots, SLOTS, AREA_START, AREA_START + 16 * PAGE, &records);
+	erx_backend_vm_table_init(&object, 3, index_slots, SLOTS, PAGE, PAGE + 16 * PAGE, &records);
+	if (table_call(&a, ERX_BACKEND_VM_RESERVE, AREA_START, 4 * PAGE, ERX_VM_FIXED, 0) != 0 ||
+	    table_call(&object, ERX_BACKEND_VM_RESERVE, PAGE, 4 * PAGE, ERX_VM_FIXED, 0) != 0 ||
+	    table_call(&object, ERX_BACKEND_VM_COMMIT, PAGE, 4 * PAGE, 0, 0) != 0)
+		fail("the refused map's setup was refused", 0);
+	maps_left = 2;
+	if (erx_backend_vm_map_object(&a, &object, 3, &label_effects, AREA_START, 4 * PAGE, 0, ERX_PROT_RW) != ERX_ENOMEM)
+		fail("a refused object map was not answered ERX_ENOMEM", 0);
+	maps_left = UINT64_MAX;
+	for (unsigned page = 0; page < 4; page++)
+		if (label_rights[page] != 0)
+			fail("a refused object map left a page mapped", page);
+	if (a.nmappings != 0)
+		fail("a refused object map left its record", a.nmappings);
+	if (erx_backend_vm_map_object(&a, &object, 3, &label_effects, AREA_START, 4 * PAGE, 0, ERX_PROT_RW) != 0)
+		fail("the map after a refused one was refused", 0);
+	for (unsigned page = 0; page < 4; page++)
+		if (label_rights[page] != ERX_PROT_RW)
+			fail("the map after a refused one left a page unmapped", page);
+	erx_backend_vm_table_clear(&a, &label_effects);
+	erx_backend_vm_table_clear(&object, &label_effects);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1402,6 +1630,9 @@ main(int argc, char **argv)
 	check_mappings_every_range();
 	check_mappings();
 	check_shed();
+	check_charge_verdicts();
+	check_refused_maps();
+	check_refused_object_map();
 	erx_backend_grow_table_clear(&table.runs);
 	if (records_held != 0)
 		fail("record pages left after every table was cleared", records_held);

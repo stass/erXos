@@ -13,6 +13,15 @@
 #include "liberx/backend/core/vm_table.h"
 
 #define VM_STATE_MASK		UINT64_C(7)
+/* Above the state, what it was before the current call's first pass, which only that call's undo reads. */
+#define VM_BEFORE_SHIFT		3u
+
+/* The passes of one call over its pages: fresh maps, then the rest, or the undo of the first. */
+typedef enum vm_pass {
+	VM_PASS_FRESH,
+	VM_PASS_REST,
+	VM_PASS_UNDO
+} vm_pass_t;
 /* Native's page numbers stay below this bit, as its addresses stop at 2^39. Only the hash's quality rests on it: a lookup compares the whole key. */
 #define VM_LABEL_SHIFT		27u
 /* Rights by themselves, as ERX_PROT_* spells them only in combinations. */
@@ -28,11 +37,16 @@ static uint64_t	count_takes(const erx_backend_vm_table_t *, uint64_t, uint64_t, 
 static int	find_free_range(const erx_backend_vm_table_t *, uint64_t, uint64_t *);
 static size_t	page_find(const erx_backend_vm_table_t *, uint64_t);
 static void	page_forget(erx_backend_vm_table_t *, size_t);
+static int	pages_pass(erx_backend_vm_table_t *, const erx_backend_vm_effects_t *, uint64_t, uint64_t,
+    erx_backend_vm_state_t, vm_pass_t);
+static bool	page_is_fresh(erx_backend_vm_state_t, const erx_backend_vm_steps_t *);
+static int	page_map_fresh(erx_backend_vm_table_t *, const erx_backend_vm_effects_t *, uint64_t, erx_backend_vm_state_t);
+static void	page_unmap_fresh(erx_backend_vm_table_t *, const erx_backend_vm_effects_t *, uint64_t);
 static size_t	page_home(const erx_backend_vm_table_t *, uint64_t);
 static erx_backend_vm_state_t page_state(const erx_backend_vm_page_t *);
 static void	page_move(erx_backend_vm_table_t *,
 		    const erx_backend_vm_effects_t *, uint64_t, erx_backend_vm_state_t);
-static void	pages_move(erx_backend_vm_table_t *,
+static int	pages_move(erx_backend_vm_table_t *,
 		    const erx_backend_vm_effects_t *, uint64_t, uint64_t, erx_backend_vm_state_t);
 static int	range_decode(const erx_backend_vm_table_t *, uint64_t, uint64_t, uint64_t *);
 static bool	range_overlaps(const erx_backend_vm_table_t *, uint64_t, uint64_t);
@@ -49,7 +63,7 @@ static bool	mappings_cut(const erx_backend_vm_table_t *, uint64_t, uint64_t);
 static void	mappings_drop(erx_backend_vm_table_t *, const erx_backend_vm_effects_t *, uint64_t, uint64_t);
 static int	plan_one_more_run(const erx_backend_vm_table_t *, erx_backend_vm_plan_t *);
 static uint64_t	page_key(const erx_backend_vm_table_t *, uint64_t);
-static void	apply_plan(erx_backend_vm_table_t *,
+static int	apply_plan(erx_backend_vm_table_t *,
 		    const erx_backend_vm_effects_t *, const erx_backend_vm_plan_t *);
 static int	plan_reserve(const erx_backend_vm_table_t *, const erx_backend_vm_request_t *,
 		    erx_backend_vm_plan_t *);
@@ -221,7 +235,9 @@ erx_backend_vm_call(erx_backend_vm_table_t *table,
 		return (error);
 	if (plan.pages_needed > effects->free_pages())
 		return (ERX_ENOMEM);
-	apply_plan(table, effects, &plan);
+	error = apply_plan(table, effects, &plan);
+	if (error != 0)
+		return (error);
 	if (reserved != NULL)
 		*reserved = plan.start;
 	return (0);
@@ -280,27 +296,54 @@ plan_one_more_run(const erx_backend_vm_table_t *table, erx_backend_vm_plan_t *pl
 	return (0);
 }
 
-static void
+/*
+ * Only a commit or a protect maps, so only they meet a refused map, and they change no
+ * run or mapping: their undo is the pages' alone.
+ */
+static int
 apply_plan(erx_backend_vm_table_t *table,
     const erx_backend_vm_effects_t *effects, const erx_backend_vm_plan_t *plan)
 {
 	/* A reserve replaces what it covers as a release does. */
 	const bool releases = plan->op == ERX_BACKEND_VM_RESERVE || plan->op == ERX_BACKEND_VM_RELEASE;
+	int error;
 
 	if (releases)
 		mappings_drop(table, effects, plan->start, plan->end);
-	pages_move(table, effects, plan->start, plan->end, plan->target);
+	error = pages_move(table, effects, plan->start, plan->end, plan->target);
+	if (error != 0)
+		return (error);
 	if (releases)
 		ranges_remove(table, plan->start, plan->end);
 	if (plan->op == ERX_BACKEND_VM_RESERVE)
 		ranges_add(table, plan->start, plan->end);
+	return (0);
 }
 
-/* Each reserved page in [start, end), in ascending address order. */
-static void
+/*
+ * Each reserved page in [start, end), in ascending address order, in two passes
+ * (docs/design-fiasco.md, "The range table"): every fresh map first, the only step
+ * the kernel can refuse, then every other step. A refused fresh map undoes the fresh
+ * maps before it, so a refused call changes nothing.
+ */
+static int
 pages_move(erx_backend_vm_table_t *table,
     const erx_backend_vm_effects_t *effects, uint64_t start, uint64_t end,
     erx_backend_vm_state_t target)
+{
+	/* A move to no access or to uncommitted maps nothing, so it has no fresh pass. */
+	const bool maps = target != ERX_BACKEND_PAGE_UNCOMMITTED && target != ERX_BACKEND_PAGE_NONE;
+	const int error = maps ? pages_pass(table, effects, start, end, target, VM_PASS_FRESH) : 0;
+
+	if (error != 0)
+		return (error);
+	return (pages_pass(table, effects, start, end, target, VM_PASS_REST));
+}
+
+static int
+pages_pass(erx_backend_vm_table_t *table,
+    const erx_backend_vm_effects_t *effects, uint64_t start, uint64_t end,
+    erx_backend_vm_state_t target, vm_pass_t pass)
 {
 	uint64_t cursor = start;
 
@@ -312,11 +355,104 @@ pages_move(erx_backend_vm_table_t *table,
 			break;
 		if (cursor < range->start)
 			cursor = range->start;
-		for (; cursor < run_end; cursor += ERX_PAGE_SIZE)
-			page_move(table, effects, cursor, target);
+		for (; cursor < run_end; cursor += ERX_PAGE_SIZE) {
+			int error = 0;
+
+			switch (pass) {
+			case VM_PASS_FRESH:
+				error = page_map_fresh(table, effects, cursor, target);
+				break;
+			case VM_PASS_REST:
+				page_move(table, effects, cursor, target);
+				break;
+			case VM_PASS_UNDO:
+				page_unmap_fresh(table, effects, cursor);
+				break;
+			}
+			if (error != 0) {
+				if (pass == VM_PASS_FRESH)
+					(void)pages_pass(table, effects, start, cursor, target, VM_PASS_UNDO);
+				return (error);
+			}
+		}
+	}
+	return (0);
+}
+
+/*
+ * A fresh map: a commit of an uncommitted page, or rights for a committed page with
+ * no access, whose entry the kernel cleared. Only it takes kernel memory.
+ */
+static bool
+page_is_fresh(erx_backend_vm_state_t before, const erx_backend_vm_steps_t *steps)
+{
+	return ((before == ERX_BACKEND_PAGE_UNCOMMITTED || before == ERX_BACKEND_PAGE_NONE) && steps->map != ERX_PROT_NONE);
+}
+
+/*
+ * The first pass over one page: a fresh map is made, and its record written once the
+ * kernel has taken it, with the state before it for the undo. Any other page with a
+ * record has its own state written there, so the undo knows it for one this pass did
+ * not move. A refused map gives back the page it took and leaves the page as it was.
+ */
+static int
+page_map_fresh(erx_backend_vm_table_t *table,
+    const erx_backend_vm_effects_t *effects, uint64_t addr, erx_backend_vm_state_t target)
+{
+	erx_backend_vm_page_t *page = &table->pages[page_find(table, addr)];
+	const erx_backend_vm_state_t before = page_state(page);
+	const erx_backend_vm_steps_t steps = erx_backend_vm_steps(before, target);
+	uintptr_t window = (uintptr_t)(page->window_and_state & ~ERX_BACKEND_VM_PAGE_MASK);
+
+	if (!page_is_fresh(before, &steps)) {
+		if (page->key != 0)
+			page->window_and_state = (uint64_t)window | (uint64_t)before | ((uint64_t)before << VM_BEFORE_SHIFT);
+		return (0);
+	}
+	/* The plan counted this page, so the pool holds one for it. */
+	if (steps.take)
+		window = effects->take(addr);
+	if (effects->map(table->label, window, addr, steps.map) != 0) {
+		if (steps.take)
+			effects->give(window, addr);
+		return (ERX_ENOMEM);
+	}
+	page->key = page_key(table, addr);
+	page->window_and_state = (uint64_t)window | (uint64_t)steps.after | ((uint64_t)before << VM_BEFORE_SHIFT);
+	return (0);
+}
+
+/*
+ * Undoes the first pass over one page, by unmapping, which takes no kernel memory: a
+ * page it committed goes back to the pool, and one it gave rights stays committed with
+ * no access, its contents kept.
+ */
+static void
+page_unmap_fresh(erx_backend_vm_table_t *table, const erx_backend_vm_effects_t *effects, uint64_t addr)
+{
+	const size_t slot = page_find(table, addr);
+	erx_backend_vm_page_t *page = &table->pages[slot];
+	const uintptr_t window = (uintptr_t)(page->window_and_state & ~ERX_BACKEND_VM_PAGE_MASK);
+	const erx_backend_vm_state_t before =
+	    (erx_backend_vm_state_t)((page->window_and_state >> VM_BEFORE_SHIFT) & VM_STATE_MASK);
+
+	if (page->key == 0 || (before != ERX_BACKEND_PAGE_UNCOMMITTED && before != ERX_BACKEND_PAGE_NONE))
+		return;
+	effects->unmap(table->label, addr, VM_RIGHTS_ALL);
+	if (before == ERX_BACKEND_PAGE_UNCOMMITTED) {
+		page_forget(table, slot);
+		effects->give(window, addr);
+	} else {
+		page->window_and_state = (uint64_t)window | (uint64_t)ERX_BACKEND_PAGE_NONE;
 	}
 }
 
+/*
+ * The second pass over one page; a page the first pass mapped is already there. No
+ * step here takes kernel memory: a raise of rights over a present entry is an attribute
+ * upgrade (docs/design-fiasco.md, "The range table"), so a kernel that refuses one
+ * breaks that premise, and the raise effect ends the machine.
+ */
 static void
 page_move(erx_backend_vm_table_t *table,
     const erx_backend_vm_effects_t *effects, uint64_t addr, erx_backend_vm_state_t target)
@@ -332,7 +468,7 @@ page_move(erx_backend_vm_table_t *table,
 	if (steps.drop != 0)
 		effects->unmap(table->label, addr, steps.drop);
 	if (steps.map != ERX_PROT_NONE)
-		effects->map(table->label, window, addr, steps.map);
+		effects->raise(table->label, window, addr, steps.map);
 	if (steps.give_back) {
 		page_forget(table, slot);
 		effects->give(window, addr);
@@ -465,14 +601,20 @@ erx_backend_vm_map_object(erx_backend_vm_table_t *table, const erx_backend_vm_ta
 	    erx_backend_grow_table_room(&table->mappings, table->nmappings + 1) != 0)
 		return (ERX_ENOMEM);
 
+	/* Nothing is mapped at these addresses, so each map gives exactly prot, and its undo takes all of it. */
+	for (uint64_t done = 0; done < size; done += ERX_PAGE_SIZE) {
+		if (effects->map(table->label, erx_backend_vm_window(object, first + done), addr + done, prot) != 0) {
+			for (uint64_t undone = 0; undone < done; undone += ERX_PAGE_SIZE)
+				effects->unmap(table->label, addr + undone, VM_RIGHTS_ALL);
+			return (ERX_ENOMEM);
+		}
+	}
+	/* The record is written once the kernel has taken every map; the room for it was made above. */
 	at = mappings_first_after(table, addr);
 	erx_backend_grow_table_move(&table->mappings, at + 1, at, table->nmappings - at);
 	*mapping_at(table, at) = (erx_backend_vm_mapping_t){ .start = addr, .end = end, .offset = offset,
 	    .object = object_index, .prot = prot };
 	table->nmappings++;
-	/* Nothing is mapped at these addresses, so each map gives exactly prot. */
-	for (uint64_t done = 0; done < size; done += ERX_PAGE_SIZE)
-		effects->map(table->label, erx_backend_vm_window(object, first + done), addr + done, prot);
 	return (0);
 }
 
@@ -545,7 +687,8 @@ erx_backend_vm_shed(erx_backend_vm_table_t *table, const erx_backend_vm_effects_
 			effects->unmap(table->label, addr, VM_RIGHTS_ALL);
 		cut->end = piece->start;
 	}
-	apply_plan(table, effects, &plan);
+	/* A release maps nothing, so the kernel refuses none of its steps. */
+	(void)apply_plan(table, effects, &plan);
 }
 
 /* The area's lowest free range of this size. */

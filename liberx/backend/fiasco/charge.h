@@ -1,0 +1,48 @@
+/*
+ * Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#ifndef ERX_FIASCO_CHARGE_H
+#define ERX_FIASCO_CHARGE_H
+
+#include <stdint.h>
+
+#include <l4/sys/types.h>
+
+#include "erx/cdefs.h"
+
+/*
+ * The root's steps that take kernel memory (docs/design-fiasco.md, "The
+ * construction"): every Fiasco call that charges a task's quota, and nothing
+ * else, which the fiasco-charge chokepoint keeps to charge.c. Each answers
+ * ERX_OK once Fiasco has accepted the step, or ERX_ENOMEM when it refused it
+ * and nothing was made, mapped or added. The caller writes its own record only
+ * after ERX_OK, and on ERX_ENOMEM undoes what its call made before, by
+ * unmapping and deleting alone, which take no kernel memory.
+ */
+
+/* Maps the root's page, with the rights its flexpage carries, into task at addr. */
+int	erx_fiasco_charge_map(uint64_t task, l4_fpage_t page, uint64_t addr) ERX_WARN_UNUSED_RESULT;
+/* Places the root's capability cap in task's slot, with Fiasco's capability rights. */
+int	erx_fiasco_charge_place(uint64_t task, uint64_t cap, unsigned rights, uint64_t slot) ERX_WARN_UNUSED_RESULT;
+/* Makes a task at cap, with its first kernel-user area. */
+int	erx_fiasco_charge_task(uint64_t cap, l4_fpage_t area) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_charge_thread(uint64_t cap) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_charge_semaphore(uint64_t cap) ERX_WARN_UNUSED_RESULT;
+/* Makes a gate at cap bound to thread, whose calls carry label. */
+int	erx_fiasco_charge_gate(uint64_t cap, uint64_t thread, uint64_t label) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_charge_irq(uint64_t cap) ERX_WARN_UNUSED_RESULT;
+/*
+ * Adds one kernel-user area to task. Fiasco keeps the areas of a request that it
+ * added before refusing one, so the root adds one per call, and a refused one
+ * Fiasco has freed itself.
+ */
+int	erx_fiasco_charge_ku_mem(uint64_t task, l4_fpage_t area) ERX_WARN_UNUSED_RESULT;
+
+#ifdef ERX_FIASCO_TEST_HOOKS
+/* The handle probe's raw placement in the root's own space, whose answer the probe reads by the slots alone. */
+void	erx_fiasco_charge_test_place(uint64_t from, uint64_t to);
+#endif
+
+#endif /* ERX_FIASCO_CHARGE_H */

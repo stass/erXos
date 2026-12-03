@@ -48,9 +48,9 @@
  * A call is one plan, then one apply. erx_backend_vm_plan validates the whole
  * request and counts the pages it needs, changing nothing; erx_backend_vm_call
  * refuses a plan the pool cannot cover and only then applies it, so a refused
- * call changes nothing and an applied one cannot fail. The effects it calls have
- * no way to report failure: a kernel that refuses a map the plan allows leaves
- * no state worth continuing from, and the effect ends the machine.
+ * call changes nothing. Applying makes every fresh map first, the only step the
+ * kernel can refuse, and a refused one undoes the fresh maps before it, so the
+ * call still changes nothing and answers ERX_ENOMEM.
  *
  * This core touches only the memory it is handed and takes no lock, so it builds
  * for the host; its caller runs one call at a time.
@@ -72,7 +72,7 @@ typedef struct erx_backend_vm_range {
  */
 typedef struct erx_backend_vm_page {
 	uint64_t	key;
-	uint64_t	window_and_state;	/* a window page's address, low bits the state */
+	uint64_t	window_and_state;	/* a window page's address, low bits the state and the state before the current call */
 } erx_backend_vm_page_t;
 
 /* A mapping record: [start, end) of the table shows the object's pages from offset on, with prot. */
@@ -159,9 +159,16 @@ typedef struct erx_backend_vm_steps {
 	erx_backend_vm_state_t	after;
 } erx_backend_vm_steps_t;
 
-/* The kernel-facing half, in the space of the table's label. Each ends the machine rather than report a refusal. */
+/*
+ * The kernel-facing half, in the space of the table's label. A map, at an address
+ * with no entry, answers 0, or ERX_ENOMEM when the kernel has no memory for it and
+ * nothing was mapped. A raise adds rights to the entry already there, which takes no
+ * kernel memory; it and the other effects end the machine rather than report a
+ * refusal.
+ */
 typedef struct erx_backend_vm_effects {
-	void	(*map)(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot);
+	int	(*map)(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot);
+	void	(*raise)(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot);
 	void	(*unmap)(uint32_t label, uint64_t addr, uint32_t rights);
 	/* A page for addr, reading zeros, its address page-aligned and nonzero. The plan counted it, so there is one. */
 	uintptr_t (*take)(uint64_t addr);
@@ -227,7 +234,7 @@ int	erx_backend_vm_plan(const erx_backend_vm_table_t *, const erx_backend_vm_req
 /*
  * Carries out a request whole, or refuses it with nothing changed: the plan's
  * refusals, and ERX_ENOMEM when the records cannot give a page for a run the call
- * adds or the pool holds fewer pages than the plan needs.
+ * adds, the pool holds fewer pages than the plan needs, or the kernel refuses a map.
  * A reserve reports its address in the last argument, which it may leave NULL.
  */
 int	erx_backend_vm_call(erx_backend_vm_table_t *,
@@ -252,7 +259,8 @@ uintptr_t	erx_backend_vm_window(const erx_backend_vm_table_t *, uint64_t);
  *               mapping among the addresses;
  *   ERX_ERANGE  addresses not wholly reserved, or pages the object does not hold,
  *               an offset that wraps included;
- *   ERX_ENOMEM  no room for one more mapping record.
+ *   ERX_ENOMEM  no room for one more mapping record, or the kernel refused a
+ *               map: the maps before it are undone and no record is written.
  */
 int	erx_backend_vm_map_object(erx_backend_vm_table_t *, const erx_backend_vm_table_t *, uint32_t,
 	    const erx_backend_vm_effects_t *, uint64_t, uint64_t, uint64_t, uint32_t) ERX_WARN_UNUSED_RESULT;

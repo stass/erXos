@@ -46,6 +46,7 @@
 #include "erx/abi.h"
 #include "liberx/backend/core/mem.h"
 #include "liberx/backend/fiasco/cache.h"
+#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service.h"
@@ -123,10 +124,12 @@ _Static_assert(sizeof(vm_task_t) <= ERX_PAGE_SIZE, "a task's record fits a page 
 _Static_assert(sizeof(vm_object_t) <= ERX_PAGE_SIZE, "an object's record fits a page of its table");
 
 static unsigned	fpage_rights(uint32_t);
-static void	vm_map(uint32_t, uintptr_t, uint64_t, uint32_t);
+static int	vm_map(uint32_t, uintptr_t, uint64_t, uint32_t);
+static void	vm_raise(uint32_t, uintptr_t, uint64_t, uint32_t);
 static void	vm_unmap(uint32_t, uint64_t, uint32_t);
 static void	vm_unmap_range(l4_cap_idx_t, uint64_t, uint64_t);
-static void	vm_no_map(uint32_t, uintptr_t, uint64_t, uint32_t);
+static int	vm_no_map(uint32_t, uintptr_t, uint64_t, uint32_t);
+static void	vm_no_raise(uint32_t, uintptr_t, uint64_t, uint32_t);
 static void	vm_no_unmap(uint32_t, uint64_t, uint32_t);
 static uintptr_t vm_take(uint64_t);
 static void	vm_give(uintptr_t, uint64_t);
@@ -146,10 +149,10 @@ static int	object_copy(uint32_t, uint64_t, uint32_t, uint64_t, uint64_t, uint64_
 
 const erx_backend_grow_pages_t erx_fiasco_vm_records = { .take = vm_record_take, .give = vm_record_give };
 
-static const erx_backend_vm_effects_t vm_effects = { .map = vm_map, .unmap = vm_unmap, .take = vm_take,
+static const erx_backend_vm_effects_t vm_effects = { .map = vm_map, .raise = vm_raise, .unmap = vm_unmap, .take = vm_take,
     .give = vm_give, .free_pages = erx_fiasco_vm_free_pages, .unmapped = vm_unmapped };
 /* For a table no space sees: an object's, a task's whose mappings went with it, or a piece a shed has unmapped. */
-static const erx_backend_vm_effects_t vm_no_effects = { .map = vm_no_map, .unmap = vm_no_unmap, .take = vm_take,
+static const erx_backend_vm_effects_t vm_no_effects = { .map = vm_no_map, .raise = vm_no_raise, .unmap = vm_no_unmap, .take = vm_take,
     .give = vm_give, .free_pages = erx_fiasco_vm_free_pages, .unmapped = vm_unmapped };
 static erx_fiasco_contig_t vm_contig;
 static uint64_t vm_contig_physical;
@@ -752,13 +755,20 @@ window_grow(uint64_t cursor, unsigned order)
 	return (cursor);
 }
 
-static void
+static int
 vm_no_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 {
 	(void)label;
 	(void)window;
 	(void)addr;
 	(void)prot;
+	return (ERX_OK);
+}
+
+static void
+vm_no_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
+{
+	(void)vm_no_map(label, window, addr, prot);
 }
 
 static void
@@ -769,14 +779,20 @@ vm_no_unmap(uint32_t label, uint64_t addr, uint32_t rights)
 	(void)rights;
 }
 
-static void
+/* A fresh map charges the task's quota; a refusal is ERX_ENOMEM, and the core undoes the call. */
+static int
 vm_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 {
-	const l4_msgtag_t tag = l4_task_map(erx_fiasco_task_cap(vm_label_task(label)), L4_BASE_TASK_CAP,
-	    l4_fpage(window, L4_PAGESHIFT, fpage_rights(prot)), l4_map_control(addr, 0, 0));
+	return (erx_fiasco_charge_map(erx_fiasco_task_cap(vm_label_task(label)), l4_fpage(window, L4_PAGESHIFT,
+	    fpage_rights(prot)), addr));
+}
 
-	if (l4_error(tag) < 0)
-		vm_refused("erx: memory: the kernel refused a map\n");
+/* A raise of rights over a present entry takes no kernel memory, so its refusal is the root's defect. */
+static void
+vm_raise(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
+{
+	if (vm_map(label, window, addr, prot) != ERX_OK)
+		vm_refused("erx: memory: the kernel refused a raise of rights\n");
 }
 
 static void

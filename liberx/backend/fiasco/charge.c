@@ -1,0 +1,125 @@
+/*
+ * Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+/*
+ * The root's one route to the Fiasco calls that charge a task's quota
+ * (docs/design-fiasco.md, "The construction"). Each one's refusal for want of
+ * memory is answered ERX_ENOMEM, and the caller undoes its call; any other error
+ * is the root's defect and ends the machine. Every one charges the root's own
+ * factory, from which every task is made, so a refusal is not yet any one
+ * domain's: one domain spending kernel memory refuses the others' steps too,
+ * until each domain has a factory of its own (docs/todo-fiasco.md).
+ *
+ * The refusals, read in the kernel (fiasco/kernel/src):
+ *  - A map or a placement goes through the one generic map, whose refusal for a
+ *    page table, capability slot or mapping-database entry it cannot allocate is
+ *    Map_failed (kern/map_util.cpp:749,770,785), and, through the same path, for a
+ *    mapping tree at its depth limit, a root defect taken for a refusal.
+ *    Task::sys_map answers it with commit_error (kern/task.cpp:787), the IPC error
+ *    16 (abi/l4_error.cpp:22), which l4_error answers as
+ *    -(L4_EIPC_LO + L4_IPC_SEMAPFAILED); the _Static_assert below pins the value.
+ *  - A create answers -err (Factory::kinvoke, kern/factory.cpp:180,202), err set to
+ *    ENomem before the object's factory allocates; placing the new object in the
+ *    root's space fails with ENomem too (kern/factory.cpp:137). Every other code
+ *    (a short or long message, an Overflow receive error, a task's or gate's EInval or
+ *    EPerm, sys_map's EPerm and EInval) answers an argument only the root supplies.
+ *  - An added kernel-user area answers ENomem when it cannot allocate
+ *    (kern/task.cpp:262,278); EExists and EInval answer an area in use or
+ *    malformed (:280,283).
+ * A root defect taken for a refusal fails safe: the call is undone and answers ERX_ENOMEM.
+ */
+
+#include <l4/sys/consts.h>
+#include <l4/sys/err.h>
+#include <l4/sys/factory.h>
+#include <l4/sys/ipc.h>
+#include <l4/sys/task.h>
+#include <l4/sys/types.h>
+
+#include "erx/abi.h"
+#include "liberx/backend/fiasco/charge.h"
+#include "liberx/backend/fiasco/charge_verdict.h"
+#include "liberx/backend/fiasco/end.h"
+
+static int	charged(l4_msgtag_t, l4_ret_t);
+
+#define MAP_REFUSED	(-(L4_EIPC_LO + L4_IPC_SEMAPFAILED))
+#define CREATE_REFUSED	(-L4_ENOMEM)
+
+_Static_assert(MAP_REFUSED == -(2000 + 16), "a map's refusal is Map_failed, 16, in the IPC error range");
+_Static_assert(CREATE_REFUSED == -12, "a create's refusal is ENOMEM, 12");
+
+int
+erx_fiasco_charge_map(uint64_t task, l4_fpage_t page, uint64_t addr)
+{
+	return (charged(l4_task_map((l4_cap_idx_t)task, L4_BASE_TASK_CAP, page, l4_map_control(addr, 0, 0)), MAP_REFUSED));
+}
+
+int
+erx_fiasco_charge_place(uint64_t task, uint64_t cap, unsigned rights, uint64_t slot)
+{
+	return (charged(l4_task_map((l4_cap_idx_t)task, L4_BASE_TASK_CAP, l4_obj_fpage((l4_cap_idx_t)cap, 0, rights),
+	    l4_map_obj_control((l4_cap_idx_t)slot, L4_MAP_ITEM_MAP)), MAP_REFUSED));
+}
+
+int
+erx_fiasco_charge_task(uint64_t cap, l4_fpage_t area)
+{
+	return (charged(l4_factory_create_task(L4_BASE_FACTORY_CAP, (l4_cap_idx_t)cap, &area), CREATE_REFUSED));
+}
+
+int
+erx_fiasco_charge_thread(uint64_t cap)
+{
+	return (charged(l4_factory_create_thread(L4_BASE_FACTORY_CAP, (l4_cap_idx_t)cap), CREATE_REFUSED));
+}
+
+int
+erx_fiasco_charge_semaphore(uint64_t cap)
+{
+	return (charged(l4_factory_create(L4_BASE_FACTORY_CAP, L4_PROTO_SEMAPHORE, (l4_cap_idx_t)cap), CREATE_REFUSED));
+}
+
+int
+erx_fiasco_charge_gate(uint64_t cap, uint64_t thread, uint64_t label)
+{
+	return (charged(l4_factory_create_gate(L4_BASE_FACTORY_CAP, (l4_cap_idx_t)cap, (l4_cap_idx_t)thread,
+	    (l4_umword_t)label), CREATE_REFUSED));
+}
+
+int
+erx_fiasco_charge_irq(uint64_t cap)
+{
+	return (charged(l4_factory_create_irq(L4_BASE_FACTORY_CAP, (l4_cap_idx_t)cap), CREATE_REFUSED));
+}
+
+int
+erx_fiasco_charge_ku_mem(uint64_t task, l4_fpage_t area)
+{
+	return (charged(l4_task_add_ku_mem((l4_cap_idx_t)task, &area), CREATE_REFUSED));
+}
+
+#ifdef ERX_FIASCO_TEST_HOOKS
+void
+erx_fiasco_charge_test_place(uint64_t from, uint64_t to)
+{
+	(void)l4_task_map(L4_BASE_TASK_CAP, L4_BASE_TASK_CAP, l4_obj_fpage((l4_cap_idx_t)from, 0, L4_CAP_FPAGE_RO),
+	    l4_map_obj_control((l4_cap_idx_t)to, L4_MAP_ITEM_MAP));
+}
+#endif
+
+static int
+charged(l4_msgtag_t tag, l4_ret_t refusal)
+{
+	switch (erx_fiasco_charge_verdict(l4_error(tag), refusal)) {
+	case ERX_FIASCO_CHARGE_TAKEN:
+		return (ERX_OK);
+	case ERX_FIASCO_CHARGE_REFUSED:
+		return (ERX_ENOMEM);
+	case ERX_FIASCO_CHARGE_DEFECT:
+		break;
+	}
+	erx_fiasco_end_refused("erx: charge: the kernel refused a step with an error that is not its quota's\n");
+}
