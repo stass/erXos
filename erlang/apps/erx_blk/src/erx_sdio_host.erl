@@ -20,7 +20,9 @@ erx_sdio_card's bring-up, each command issued and polled within 1 s; at its
 end the controller's bus is set to the card's width and its clock to the
 card's. The client the attach names, the grantee's process the `sdio` facet
 forwards (erx_sdio), becomes the one client, under a monitor, with a fresh
-reference. Another client's attach while one lives answers busy.
+reference; the answer names the host's own process, which the client monitors, since
+the host's end, a restart included, ends the attachment (docs/design-wifi.md, "The
+attachment and its reference"). Another client's attach while one lives answers busy.
 
 **A run** checks its list whole first (erx_sdio:check/2), against the
 functions the card reported, the block sizes programmed and the controller's
@@ -101,12 +103,13 @@ start_link(Record) ->
 -doc """
 Resets the controller and the card, brings the card up and makes Client its
 one client, which the host monitors and sends its notices: the card's
-functions and I/O OCR and the attachment's reference; no_card when nothing
+functions and I/O OCR, the attachment's reference and the host's pid, whose
+end is the attachment's end; no_card when nothing
 answers CMD5; busy while another client lives; or the device error that
 ended the bring-up.
 """.
 -spec attach(gen_server:server_ref(), pid(), timeout()) ->
-          {ok, #{ref := reference(), functions := 1..7, ocr := non_neg_integer()}}
+          {ok, #{ref := reference(), host := pid(), functions := 1..7, ocr := non_neg_integer()}}
           | {error, no_card | busy | {device, term()}}.
 attach(Host, Client, Ms) ->
     gen_server:call(Host, {attach, Client}, Ms).
@@ -137,7 +140,7 @@ handle_call({attach, Pid}, _From, #state{regs = Regs, base = Base} = S) when is_
         {ok, #{ocr := Ocr, functions := Functions}, Up} ->
             Ref = make_ref(),
             Client = #client{pid = Pid, monitor = monitor(process, Pid), ref = Ref, functions = Functions},
-            {reply, {ok, #{ref => Ref, functions => Functions, ocr => Ocr}},
+            {reply, {ok, #{ref => Ref, host => self(), functions => Functions, ocr => Ocr}},
              Detached#state{regs = Up, client = Client}};
         {error, Reason, Down} ->
             {reply, {error, Reason}, Detached#state{regs = Down}}
@@ -175,12 +178,11 @@ terminate(_Reason, #state{started = Started}) ->
     erx_driver_hold:wait(Started, ?HOLD_MS).
 
 %% A crash report shows no client's bytes: a list's steps may carry key material
-%% (docs/design-wifi.md, "Security"), so the message in hand is shown by its kind alone.
+%% (docs/design-wifi.md, "Security"), so the message in hand is shown by its kind alone and
+%% the reason by its leading atom (erx_report:status/2). The state holds no client's bytes:
+%% the register handle and the attachment's pid, references, function count and sizes.
 format_status(Status) ->
-    maps:map(fun(message, {run, _Ref, Steps}) when is_list(Steps) -> {run, length(Steps)};
-                (message, _Other) -> message;
-                (_Key, Value) -> Value
-             end, Status).
+    erx_report:status(Status, #{state => keep, message => fun erx_report:reason_name/1}).
 
 %%% The attachment
 

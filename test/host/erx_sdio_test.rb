@@ -28,7 +28,7 @@ class ErxSdioTest < Minitest::Test
   SDIO = 'erlang/apps/erx_blk/src/erx_sdio.erl'
 
   # Each fault: the module, the text replaced, its replacement, the cases that catch it (a
-  # module, or the one case of erx_sdio_host_tests that guards it, run alone),
+  # module, or the one case of the SDIO tests that guards it, run alone),
   # and how they end: a failed case, or, for a deadline the fault takes away, a case that
   # outlives its EUnit timeout and is cancelled.
   Fault = Data.define(:name, :source, :from, :to, :cases, :ends) do
@@ -167,12 +167,29 @@ class ErxSdioTest < Minitest::Test
               from: 'Len div Size =< ?SDIO_BLOCKS_MAX ->',
               to: 'Len div Size =< ?SDIO_BLOCKS_MAX + 1 ->',
               cases: 'sdio_mode_agrees_with_the_table_test'),
-    # A function's block size register left out of the host's registers: a client could
-    # change the size the controller is programmed with behind the host.
-    Fault.new(name: 'FBR block size writable', source: SDIO,
-              from: '     | [?BLOCK_SIZE_REG(Fn) + Byte || Fn <- lists:seq(1, 7), Byte <- [0, 1]]].',
-              to: '     | [?BLOCK_SIZE_REG(Fn) + Byte || Fn <- lists:seq(1, 0), Byte <- [0, 1]]].',
-              cases: 'host_registers_test'),
+    # CCCR 12h, Enable Master Power Control, added to what a client writes: a client could
+    # raise the card's power past what the board supplies.
+    Fault.new(name: 'CCCR 12h writable', source: SDIO,
+              from: 'client_owned(16#04) -> ok;',
+              to: 'client_owned(Addr) when Addr =:= 16#04; Addr =:= 16#12 -> ok;',
+              cases: 'function_zero_writes_test'),
+    # A CMD53 write of function 0 admitted: a client could write the FBRs, block sizes
+    # included, in one command.
+    Fault.new(name: 'function-0 CMD53 write admitted', source: SDIO,
+              from: "reaches({write, 0, _Addr, _Bytes, _Incr}) ->\n    {error, register};",
+              to: "reaches({write, 0, _Addr, _Bytes, _Incr}) ->\n    ok;",
+              cases: 'function_zero_writes_test'),
+    # The attach answer without the host: an idle client would not learn of the host's end.
+    Fault.new(name: 'attach answers without the host', source: SDIO_HOST,
+              from: '{reply, {ok, #{ref => Ref, host => self(), functions => Functions, ocr => Ocr}},',
+              to: '{reply, {ok, #{ref => Ref, functions => Functions, ocr => Ocr}},',
+              cases: 'host_end_reaches_an_idle_client_test_'),
+    # The client taken from the call rather than from the message: the facet, not the
+    # grantee's process, would become the client.
+    Fault.new(name: 'the client taken from the caller', source: SDIO_HOST,
+              from: 'handle_call({attach, Pid}, _From, #state{regs = Regs, base = Base} = S) when is_pid(Pid) ->',
+              to: 'handle_call({attach, _Named}, {Pid, _}, #state{regs = Regs, base = Base} = S) ->',
+              cases: 'named_client_test'),
     # The block size step unbounded by the controller's largest block.
     Fault.new(name: 'block size past the controller', source: SDIO,
               from: 'sized({block_size, _Fn, Size}, Largest) ->',

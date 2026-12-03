@@ -563,8 +563,8 @@ requests, as `erx_driver_ctl` is for driver control.
 
 | Operation | Request | Answer |
 | --- | --- | --- |
-| `attach` | none | `{ok, #{ref := Ref, functions := 1..7, ocr := Ocr}}`: the card is reset, identified and selected, and the caller is its one client, `Ref` naming this attachment; `{error, no_card}`; `{error, busy}` while another client is attached; `{error, {device, Detail}}` |
-| `run` | `{Ref, Steps}` | `{ok, Results}`, one result per step; or `{error, {Index, Reason}, Results}`, the steps before `Index` done and their results, nothing after it run; `{error, stale}` when `Ref` is not the living attachment's |
+| `attach` | none | `{ok, #{ref := Ref, host := Host, functions := 1..7, ocr := Ocr}}`: the card is reset, identified and selected, and the caller is its one client, `Ref` naming this attachment and `Host` the host's process, whose end is the attachment's end; `{error, no_card}`; `{error, busy}` while another client is attached; `{error, {device, Detail}}`; `{error, failed}` while no host is registered or when the host ends before it answers |
+| `run` | `{Ref, Steps}` | `{ok, Results}`, one result per step; or `{error, {Index, Reason}, Results}`, the steps before `Index` done and their results, nothing after it run; `{error, stale}` when `Ref` is not the living attachment's; `{error, failed}` when no host is registered or the host ends before it answers |
 
 The steps, each one command on the card but the last two:
 
@@ -611,22 +611,27 @@ whose byte mode is limited further (facts 24 to 26). A
 controller's largest block. The host reads no CIS, so a function's
 `TPLFE_MAX_BLK_SIZE`, the largest block and byte count it supports
 (16.7.4), is the client's to respect; the 43455's sizes, 64 and 512, are
-brcmfmac's (`bcmsdh.c:44-45`). And the host refuses a write that reaches
-a register its own state depends on:
+brcmfmac's (`bcmsdh.c:44-45`). And a client writes function 0 by CMD52
+alone, and only the CCCR registers it owns: the function enables
+`02h`, the interrupt enables `04h` and the vendor area `F0h` to `FFh`,
+where the chip's card-control and wake registers lie (Table 6-1, p.43;
+Table 6-2, pp.44-52). Function 0's writes are an allow-list: the host
+refuses every other one, so a register nobody named stays out of a
+client's reach until the design names it. Among them:
 
-* in the CCCR (Table 6-1, p.43): the I/O abort `06h`, the bus interface
-  control `07h`, bus suspend `0Ch`, function select `0Dh`, function 0's
-  block size `10h` to `11h`, bus speed select `13h`, driver strength
-  `15h` and interrupt extension `16h`;
-* in each function's FBR, its I/O block size at `n10h` to `n11h`
-  (Table 6-3, p.53), which only `block_size` writes, since the host
-  programs the controller's block size from it and the specification
-  forbids writing it with a block-mode CMD53 (6.13, p.56).
+* the rest of the CCCR, whether the host's state depends on it (the I/O
+  abort `06h`, the bus interface control `07h`, function 0's block size
+  `10h` to `11h`, bus speed select `13h`), it sets the card's power
+  (Enable Master Power Control at `12h`, which lets the card draw more
+  than 720 mW, p.50), or it is read-only (ready `03h`, p.44);
+* every FBR byte (Tables 6-3 and 6-4, pp.53-55): a function's I/O block
+  size at `n10h` to `n11h` is written only by `block_size`, since the
+  host programs the controller's block size from it and the
+  specification forbids writing it with a block-mode CMD53 (6.13, p.56);
+* every CMD53 write of function 0, which no client needs.
 
-The client owns everything else: function enables and ready (`02h`,
-`03h`), interrupt enables (`04h`), the vendor area (`F0h` to `FFh`, where
-the chip's card-control and wake registers lie) and every function's
-own registers. A refused list runs nothing.
+Every function's own registers are the client's, and every read is
+free. A refused list runs nothing.
 
 A step's errors are the controller's, `{device, timeout | crc | inhibit
 | {status, Bits}}`, and the card's, `{card, Flags}` with the R5 response's
@@ -659,6 +664,29 @@ half-configured by its predecessor and nothing addressed to the old
 attachment acts on the new one. The facet row's `in_flight` is 2: a
 client may send its next list while one runs, and the host runs lists one
 after the other in arrival order, never interleaving their steps.
+
+**The host's end.** The answer to `attach` also names `Host`, the host's
+own process, and the client monitors it, as `ether`'s offering process
+monitors its driver
+([The `ether` interface and `wlan0`](#the-ether-interface-and-wlan0))
+and a drive's client its window proxy
+([design-recovery.md](design-recovery.md#who-holds-what)). The host's
+end, a restart by `erx_sdio_sup` included, ends the attachment, since
+the host that replaces it knows no `Ref`: the client takes the `'DOWN'`
+as its attachment's end, so the chip process ends and the WiFi domain
+restarts and attaches afresh. The `'DOWN'` carries the host's exit
+reason as it is, unlike a facet's end, which carries none
+([design-domains.md](design-domains.md#facets)); the host holds one
+attachment at a time and keeps none of a client's bytes in its state,
+and the manifest grants `wifi_sdio` to the WiFi domain alone, so the
+only domain that can monitor the host is the one whose bytes a reason
+may hold. A second grantee of `wifi_sdio` would break that, and needs a
+design that hands each attachment a process of its own. A `run` in
+flight when the host ends answers `{error, failed}`, beside the
+`'DOWN'`, and both end the attachment. From then until the successor
+registers, the facet answers `attach` `{error, failed}` too: then the
+client has no attachment, so the answer is an absent peer, which it
+waits out with `erx_ladder`'s pause before it asks again.
 
 ## The WiFi domain
 
@@ -2144,7 +2172,7 @@ so that there PT, PWE and `rand` are never terms.
 | --- | --- | --- | --- |
 | **WF1.** The legacy controller's page and line stay in the storage domain | the unit rule and the manifest check; the card reaches another domain only through `sdio` | a manifest that gives the legacy controller to another domain | the boot view's refusal of a split unit, unchanged ([design-shared-devices.md](design-shared-devices.md#the-unit-rule)) |
 | **WF2.** Only `erx_blk_write` issues a command to either SD controller, and no SDIO command writes a medium | the SDIO table in `erx_blk_write`; `sdio_issue/2` and `sd_issue/2` each refuse the other kind's record | a second issuing module; an SD command on the legacy record; a CMD53 on EMMC2 | U4's build check, unchanged; host tests of both refusals |
-| **WF3.** A client never writes a register the host's state depends on, and never issues a CMD53 the wire, the function or the controller cannot carry | `erx_sdio:check/2` refuses the list whole, checking the three limits apart | a CMD52 or CMD53 write that reaches a host-owned CCCR register or a block-size register; a byte-mode CMD53 of more than 512 bytes | the host core's property test over addresses and lengths, seeded below |
+| **WF3.** A client never writes a register the host's state depends on, and never issues a CMD53 the wire, the function or the controller cannot carry | `erx_sdio:check/2` refuses the list whole, checking the three limits apart; function 0's writes are an allow-list, CMD52 of `02h`, `04h` and `F0h` to `FFh` alone | a function-0 write outside the allow-list, by CMD52 or CMD53; a byte-mode CMD53 of more than 512 bytes | `erx_sdio:check/2`'s property test over random lists and the unit test over every function-0 address, seeded below |
 | **WF4.** No data frame passes between the chip and the network domain while the port is closed, and `wlan0`'s link is up exactly while it is open | the chip process gates both directions on the station's `port` request; the link message is the port; the table lets the join machine reach `open` from `keys` only by `set_keys_confirm`, or from `joining` by `connect_confirm` for an open network, and `rekey` only from `open` | a frame forwarded before the keys are in | the exhaustive join test and the fake chip's port test |
 | **WF5.** No PMK or PT, and no passphrase ever, is held by the WiFi domain: the key holder keeps the first two and answers only a commit, an exchange's KCK and a PTK, and the passphrase stays in the administrator's session. The PTK's KCK and KEK and SAE's KCK leave the WiFi domain nowhere; the installed keys reach the chip through the storage domain; and no report or dump of the WiFi domain carries a term its processes held | `wpa_key`'s five operations return no entry's key; `wpa_admin` takes a PMK and hashed values, never a passphrase, and the WiFi domain holds no `wpa_admin`; `ether` carries frames, credits and a link state; the report filter `erx_report` rewrites every report of OTP's domain to names, classes and arities; the holders are `sensitive` ([Where the secrets live](#security)) | an operation that returns a PMK; a station that derives a PTK itself; a passphrase in a request to the holder; a KCK in a termination report; a station's stack in a crash dump | the interfaces' schemas carry no entry key and no passphrase; a build check that only `erx_wpa_arith` calls a PTK derivation or `crypto`'s SAE functions and only `erx_wpa_holder` calls it, that only `erx_wpa_secret` calls `crypto:pbkdf2_hmac/5`, and the unchanged check that the network stack calls no `crypto`; the diagnostics test below. A development build's holder is inside the WiFi domain, the residual of [Security](#security) |
 | **WF6.** Every byte from the chip, the air, the configuration or `ctl` is parsed once, by a bounds-checked core with a fuzz target, before any decision | the cores of [The chip](#the-chip), [The supplicant](#the-supplicant), `erx_sae`, `erx_wpa_conf` and `erx_wifi_fs` | a field read from an unchecked binary | the fuzz targets of [Untrusted input](#untrusted-input) |
@@ -2224,7 +2252,7 @@ so that there PT, PWE and `rand` are never terms.
 | The key holder answers `unavailable`, or not within 2 s | the station | the configuration, open networks of a block, the station's marks, and a port already open, until its next rekey asks for a PTK | a join that needed the answer ends with the class `none`; the names are `unavailable`, so every protected network and every SSID no block names reads `keys_unavailable` and no open BSS is admitted but by a statement; the station asks `names` again before each choice; `wlankey` reports `unavailable` |
 | The holder cannot publish a change: a trial boot, or a store that fails | the publication's answer | the change in the holder's memory, for a mark | `set` and `forget` answer `unavailable`; a mark is recorded and answered `pending`, enforced, and written at the next change the holder publishes ([The SAE-only mark](#the-sae-only-mark)) |
 | The holder restarts, the vault | the facet's answers | the entries and the `kept` marks, which are its file | the exchange in progress is lost with it: the join ends, and the next join starts a new one; a `pending` mark is lost, which the station logged as pending when it learned it |
-| The SDIO host faults | `erx_sdio_sup` | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
+| The SDIO host faults | `erx_sdio_sup`; the client's monitor of the host | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; the attachment ends with it, so the chip process ends and the WiFi domain restarts, its `attach` answered `failed` until the next host registers, which it waits out with `erx_ladder`'s pause; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
 | The storage domain restarts | the attachment's monitor | the network domain | the WiFi domain ends with its attachment, and its restart waits for the storage domain's facet, as at boot |
 | The WiFi domain restarts | the offer's monitor in the network domain | `genet0` and every connection on it; the networks' entries | `wlan0`'s link ends; the new chip process offers again once its firmware runs, and the station joins with an empty memory |
 | The network domain restarts | the chip process's monitor of the driver | the association | the chip process offers again once a second until the network domain answers, with a new `Ref` |
@@ -2240,10 +2268,19 @@ storage domain's or a link's, or the next choice.
 | `sdio` `{error, no_card}` | no answer to CMD5, or a card with memory present |
 | `sdio` `{error, busy}` | an attach while another client's attachment lives |
 | `sdio` `{error, stale}` | a `run` whose `Ref` is not the living attachment's |
-| `sdio` `{error, {I, badarg}}` | step `I` names a function the card lacks or an address of 2^17 or more; a CMD53 length that fits neither byte mode, at most 512 bytes and the function's block size, nor block mode, a multiple of the function's block size within 511 blocks; or a block size outside 1 to the smaller of 2,048 and the controller's largest block |
-| `sdio` `{error, {I, host_owned}}` | step `I` writes a host-owned register |
-| `sdio` `{error, {I, too_large}}` | more than 64 steps or 65,536 bytes |
-| `sdio` `{error, {I, {device, D}}}`, `{error, {I, {card, Flags}}}` | the controller's or the card's error at step `I` |
+| `sdio` `{error, {I, {refused, steps}}, []}` | step `I` is the 65th: more than `sdio_steps_max` steps |
+| `sdio` `{error, {I, {refused, bytes}}, []}` | step `I` takes the list's CMD53 data past `sdio_bytes_max`, 65,536 bytes |
+| `sdio` `{error, {I, {refused, malformed}}, []}` | step `I` is no step's term, or names a function above 7, an address of 2^17 or more, a byte outside 0 to 255 or a mode other than `incr` and `fixed` |
+| `sdio` `{error, {I, {refused, function}}, []}` | step `I` names a function the card lacks |
+| `sdio` `{error, {I, {refused, length}}, []}` | step `I`'s CMD53 length fits neither byte mode, at most 512 bytes and the function's block size, nor block mode, a multiple of the function's block size within 511 blocks |
+| `sdio` `{error, {I, {refused, block_size}}, []}` | step `I` sets a block size outside 1 to the smaller of 2,048 and the controller's largest block |
+| `sdio` `{error, {I, {refused, register}}, []}` | step `I` writes function 0 other than by a CMD52 of `02h`, `04h` or `F0h` to `FFh` |
+| `sdio` `{error, {I, {device, D}}, Results}`, `{error, {I, {card, Flags}}, Results}` | the controller's or the card's error at step `I` |
+| `sdio` `{error, failed}` | no host is registered, or the host ended before it answered |
+
+A step that breaks more than one rule names the first in the check's
+order: its shape, its CMD53 length, its block size, the ranges of the
+commands it issues, its function, then the register it writes.
 | `sdio` `{error, {0, needs_attach}, []}` | a list after a device error, before the next attach |
 | `ether` `{error, busy}` | a second offer of a name whose link lives |
 | `ether` `{error, badarg}` | an address that is not unicast, an MTU outside 1,280 to 1,500, a credit outside 1 to 256 |
@@ -2285,7 +2322,7 @@ the host:
 
 Every layout they read is declared once: `abi/formats/sdio.txt` (the
 CMD52 and CMD53 fields, R4 and R5, the CCCR and FBR offsets and which
-are host-owned), `abi/formats/bwfm.txt` (SDPCM's headers, BCDC's, the
+a client writes), `abi/formats/bwfm.txt` (SDPCM's headers, BCDC's, the
 event message, the BSS record, the escan, join and key structures, the
 management-frame and authentication-status structures, the event
 numbers), `abi/formats/ieee80211.txt` (element ids, RSN and RSNXE
@@ -2528,10 +2565,13 @@ code under test ran.
 * **`erx_sdio:check/2`**, a property test over random lists: every
   accepted list stays within the card's functions, addresses below 2^17
   and the CMD53 limits of the wire, the function, the controller and the
-  list, and writes no host-owned register. Seeded: `07h` left out of the
-  host-owned set (a write to the bus width passes); byte mode bounded by
+  list, and writes function 0 only by a CMD52 of a register the client
+  owns; a unit test checks the same over every address below 2^17.
+  Seeded: `12h` added to the client's registers (a write of Enable
+  Master Power Control passes; the property test and the unit test); a
+  function-0 CMD53 write admitted (the unit test); byte mode bounded by
   the block size alone (a 768-byte CMD53 under a 1,024-byte block
-  passes).
+  passes; the unit test).
 * **The controller core's command wait**: a 3-block CMD53 completes
   after three buffer events and transfer complete, in either order of
   command complete, and EMMC2's identification commands keep their
@@ -2553,9 +2593,13 @@ code under test ran.
   lives on; a host that cannot start leaves `erx_sdio_sup`'s start
   `ignore`; and the counting test of [Performance](#performance): ten
   short commands answered at once take ten polls and no sleep, and ten
-  answered at their second poll no sleep. Seeded: the hold removed; a fixed
-  intensity of 3; a host's start failure returned; the wait's spin
-  removed.
+  answered at their second poll no sleep. The attach answer names the
+  host, and a client that monitors it hears a host restart while idle
+  and armed; the host binds the client its attach names, not the
+  process that made the call; a crash report holds none of a list's
+  bytes. Seeded: the hold removed; a fixed intensity of 3; a host's
+  start failure returned; the wait's spin removed; the attach answered
+  without the host; the client taken from the call.
 * **`erx_blk_write`'s SDIO table**: every command word has the fields of
   SDIO 5.1 and 5.3, checked against OpenBSD's encoding
   (`sdmmc_ioreg.h:27-50`); `sdio_issue/2` refuses an SD record and

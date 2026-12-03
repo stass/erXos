@@ -150,9 +150,10 @@ action({fail, _}) ->
 %%% refuses, or the step past the limits.
 
 -define(S, erx_sdio).
-%% The registers no client writes: the CCCR's and each function's FBR block size.
--define(HOST_REGISTERS, [16#06, 16#07, 16#0C, 16#0D, 16#10, 16#11, 16#13, 16#15, 16#16]
-                        ++ [Fn * 16#100 + Low || Fn <- lists:seq(1, 7), Low <- [16#10, 16#11]]).
+%% The function-0 registers a client writes, by CMD52 alone: the function and interrupt
+%% enables and the vendor area of the CCCR; and addresses beside them.
+-define(CLIENT_REGISTERS, [16#02, 16#04 | lists:seq(16#F0, 16#FF)]).
+-define(NEAR_REGISTERS, [16#02, 16#03, 16#04, 16#05, 16#12, 16#EF, 16#F0, 16#FF, 16#100, 16#110]).
 
 request() ->
     Card = #{functions => rand:uniform(7), largest => lists:nth(rand:uniform(3), [512, 1024, 4096]),
@@ -181,7 +182,7 @@ request_steps(N) ->
 request_step() ->
     Fn = lists:nth(rand:uniform(4), [0, 1, rand:uniform(9) - 1, 0]),
     Addr = case rand:uniform(4) of
-               1 -> lists:nth(rand:uniform(length(?HOST_REGISTERS)), ?HOST_REGISTERS);
+               1 -> lists:nth(rand:uniform(length(?NEAR_REGISTERS)), ?NEAR_REGISTERS);
                2 -> rand:uniform(16#300) - 1;
                3 -> 16#20000 - rand:uniform(16);
                _ -> rand:uniform(16#20001) - 1
@@ -220,14 +221,14 @@ reference_step({read, Fn, Addr}, Sizes, #{functions := F}) ->
     is_fn(Fn, F) andalso is_addr(Addr) andalso {ok, 0, Sizes};
 reference_step({write, Fn, Addr, Byte}, Sizes, #{functions := F}) ->
     is_fn(Fn, F) andalso is_addr(Addr) andalso is_integer(Byte) andalso Byte >= 0 andalso Byte =< 255
-        andalso free(Fn, Addr, 1, fixed) andalso {ok, 0, Sizes};
+        andalso (Fn =/= 0 orelse lists:member(Addr, ?CLIENT_REGISTERS)) andalso {ok, 0, Sizes};
 reference_step({read, Fn, Addr, Len, Mode}, Sizes, #{functions := F}) ->
     is_fn(Fn, F) andalso is_addr(Addr) andalso is_mode(Mode) andalso carried(Len, maps:get(Fn, Sizes, none))
         andalso {ok, Len, Sizes};
 reference_step({write, Fn, Addr, Bytes, Mode}, Sizes, #{functions := F}) when is_binary(Bytes) ->
     Len = byte_size(Bytes),
     is_fn(Fn, F) andalso is_addr(Addr) andalso is_mode(Mode) andalso carried(Len, maps:get(Fn, Sizes, none))
-        andalso free(Fn, Addr, Len, Mode) andalso {ok, Len, Sizes};
+        andalso Fn =/= 0 andalso {ok, Len, Sizes};
 reference_step({block_size, Fn, Size}, Sizes, #{functions := F, largest := L}) ->
     is_fn(Fn, F) andalso is_integer(Size) andalso Size >= 1 andalso Size =< min(2048, L)
         andalso {ok, 0, Sizes#{Fn => Size}};
@@ -244,12 +245,6 @@ carried(Len, Size) when is_integer(Len), Len >= 1 ->
     (Len =< 512 andalso (Size =:= none orelse Len =< Size))
         orelse (is_integer(Size) andalso Len rem Size =:= 0 andalso Len div Size =< 511);
 carried(_Len, _Size) -> false.
-
-%% Every byte address a function-0 write reaches, by the 17-bit address, is no host register.
-free(0, Addr, Len, incr) -> [] =:= [A || I <- lists:seq(0, Len - 1), A <- [(Addr + I) band 16#1FFFF],
-                                         lists:member(A, ?HOST_REGISTERS)];
-free(0, Addr, _Len, fixed) -> not lists:member(Addr, ?HOST_REGISTERS);
-free(_Fn, _Addr, _Len, _Mode) -> true.
 
 %% Every command an admitted list issues is one the table builds.
 issued([], _Sizes) -> ok;

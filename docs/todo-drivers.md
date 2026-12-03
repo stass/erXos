@@ -951,7 +951,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   high-speed enable, the base clock from `clock`), so `erx_sdio_host` holds the largest block, 1,024 bytes, as its
   own constant, and its clock is 0. The record and its kinds row take them as data.
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): the CMD52 and CMD53
-  arguments, R4 and R5 and the host-owned CCCR and FBR registers are macros in `erx_blk_write`, `erx_sdio_card`
+  arguments, R4 and R5, the CCCR and FBR offsets and the client's function-0 registers are macros in `erx_blk_write`, `erx_sdio_card`
   and `erx_sdio`, not layouts of `abi/formats/sdio.txt`, because `erx_abi_layout` emits no `bits` fields for
   Erlang. Extend the Erlang layout emitter to 32-bit words with bit fields, then declare them there.
 * [Low] pin control, the host link's overlay (`hw/dts/raspi4b-uart3.dtso`): remove `pinctrl-names` and `pinctrl-0`,

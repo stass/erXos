@@ -14,8 +14,8 @@ require_relative '../lib/erx/generated'
 # compiled from source and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the
 # oracle's), so they need no hosted build. They run the modules as they are, then a copy of
 # erx_sdio_card whose R4 reads the function count from two bits, FreeBSD's mask, which the
-# R4 target must catch against its three-bit reference, and a copy of erx_sdio whose host
-# registers leave out the FBR block sizes, which the request target must catch.
+# R4 target must catch against its three-bit reference, and a copy of erx_sdio that lets a
+# client write CCCR 12h, Enable Master Power Control, which the request target must catch.
 module ErxSdioFuzz
   ROOT = File.expand_path('../..', __dir__)
   CARD = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_sdio_card.erl')
@@ -24,8 +24,8 @@ module ErxSdioFuzz
   HOST = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_sd_host.erl')
   REQUEST = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_request.erl')
   SDIO = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_sdio.erl')
-  FBR = '[?BLOCK_SIZE_REG(Fn) + Byte || Fn <- lists:seq(1, 7), Byte <- [0, 1]]'
-  NO_FBR = '[?BLOCK_SIZE_REG(Fn) + Byte || Fn <- lists:seq(1, 0), Byte <- [0, 1]]'
+  OWNED = 'client_owned(16#04) -> ok;'
+  EMPC_OWNED = 'client_owned(Addr) when Addr =:= 16#04; Addr =:= 16#12 -> ok;'
   FUZZ = File.join(ROOT, 'test/erlang/erx_sdio_fuzz.erl')
   Erx::Generated.ensure(root: ROOT)
   INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
@@ -39,16 +39,16 @@ module ErxSdioFuzz
     card = File.binread(CARD)
     sdio = File.binread(SDIO)
     raise "no three-bit function count in #{CARD}" unless card.include?(THREE_BITS)
-    raise "no FBR block sizes in #{SDIO}" unless sdio.include?(FBR)
+    raise "no client-owned 04h in #{SDIO}" unless sdio.include?(OWNED)
 
     output, status = fuzz(card, sdio, seed: seed)
     abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ targets$/)
     puts output
     output, status = fuzz(card.sub(THREE_BITS, TWO_BITS), sdio, seed: seed)
     abort("a two-bit function count passed:\n#{output}") if status.success? || !output.include?('{r4,')
-    output, status = fuzz(card, sdio.sub(FBR, NO_FBR), seed: seed)
-    abort("writable FBR block sizes passed:\n#{output}") if status.success? || !output.include?('{request,')
-    puts 'erx_sdio parsers agree with their references; a two-bit function count and writable FBR block sizes do not'
+    output, status = fuzz(card, sdio.sub(OWNED, EMPC_OWNED), seed: seed)
+    abort("a writable CCCR 12h passed:\n#{output}") if status.success? || !output.include?('{request,')
+    puts 'erx_sdio parsers agree with their references; a two-bit function count and a writable CCCR 12h do not'
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.

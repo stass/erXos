@@ -21,7 +21,7 @@ admitted_list_test() ->
                                {write, 1, 0, <<1:(64 * 8)>>, fixed}, {block_size, 1, 512},
                                {read, 1, 0, 1024, incr}, {block_size, 0, 32}, rearm], ?CARD)),
     %% The function enables, interrupt enables and the vendor area are the client's.
-    ?assertEqual(ok, ?S:check([{write, 0, R, 1} || R <- [16#02, 16#03, 16#04, 16#F0, 16#FF]], ?CARD)).
+    ?assertEqual(ok, ?S:check([{write, 0, R, 1} || R <- [16#02, 16#04, 16#F0, 16#FF]], ?CARD)).
 
 refusals_test() ->
     Refused = fun(Steps) -> ?S:check(Steps, ?CARD) end,
@@ -40,6 +40,8 @@ refusals_test() ->
     ?assertEqual({error, {0, length}}, Refused([{write, 1, 0, <<>>, incr}])),
     ?assertEqual({error, {0, block_size}}, Refused([{block_size, 1, 1025}])),
     ?assertEqual({error, {0, block_size}}, Refused([{block_size, 1, 0}])),
+    ?assertEqual({error, {0, block_size}}, Refused([{block_size, 1, -1}])),
+    ?assertEqual({error, {0, malformed}}, Refused([{write, 1, 0, -1}])),
     ?assertEqual({error, {0, block_size}}, Refused([{block_size, 1, 65536}])),
     ?assertEqual({error, {0, function}}, Refused([{block_size, 2, 64}])),
     %% A block size set in the list holds for the steps after it, and only for them.
@@ -53,18 +55,19 @@ limits_test() ->
     ?assertEqual(ok, ?S:check(lists:duplicate(4, Block), ?CARD)),
     ?assertEqual({error, {4, bytes}}, ?S:check(lists:duplicate(4, Block) ++ [{read, 1, 0, 1, incr}], ?CARD)).
 
-%% No write reaches a register the host's state depends on, by CMD52 or by CMD53, fixed or
-%% incrementing, wrapping at the 17-bit address included; reads are free.
-host_registers_test() ->
-    Host = [16#06, 16#07, 16#0C, 16#0D, 16#10, 16#11, 16#13, 16#15, 16#16]
-        ++ [Fn * 16#100 + Low || Fn <- lists:seq(1, 7), Low <- [16#10, 16#11]],
-    [?assertEqual({R, {error, {0, register}}}, {R, ?S:check([{write, 0, R, 0}], ?CARD)}) || R <- Host],
-    [?assertEqual({R, {error, {0, register}}}, {R, ?S:check([{write, 0, R, <<0>>, fixed}], ?CARD)}) || R <- Host],
-    [?assertEqual({R, ok}, {R, ?S:check([{read, 0, R}], ?CARD)}) || R <- Host],
-    ?assertEqual({error, {0, register}}, ?S:check([{write, 0, 16#100, <<0:(32 * 8)>>, incr}], ?CARD)),
-    ?assertEqual(ok, ?S:check([{write, 0, 16#100, <<0:(16 * 8)>>, incr}], ?CARD)),
-    ?assertEqual(ok, ?S:check([{write, 0, 16#112, <<0:(64 * 8)>>, incr}], ?CARD)),
-    ?assertEqual({error, {0, register}}, ?S:check([{write, 0, 16#1FFFE, <<0:(16 * 8)>>, incr}], ?CARD)),
+%% Function 0 is written by CMD52 alone, at exactly the CCCR registers the client owns,
+%% 02h, 04h and F0h to FFh, over the whole 17-bit address: EMPC at 12h, every FBR byte and
+%% the CIS are refused. No CMD53 writes function 0, even the vendor area. Reads are free,
+%% and other functions' registers are their own.
+function_zero_writes_test() ->
+    Owned = [16#02, 16#04 | lists:seq(16#F0, 16#FF)],
+    Written = [Addr || Addr <- lists:seq(0, 16#1FFFF), ?S:check([{write, 0, Addr, 1}], ?CARD) =:= ok],
+    ?assertEqual(Owned, Written),
+    ?assertEqual({error, {0, register}}, ?S:check([{write, 0, 16#12, 1}], ?CARD)),
+    [?assertEqual({Addr, Incr, {error, {0, register}}}, {Addr, Incr, ?S:check([{write, 0, Addr, <<1>>, Incr}], ?CARD)})
+     || Addr <- [16#02, 16#F0, 16#110, 16#1000], Incr <- [incr, fixed]],
+    [?assertEqual({Addr, ok}, {Addr, ?S:check([{read, 0, Addr}], ?CARD)}) || Addr <- [16#03, 16#12, 16#110, 16#1000]],
+    ?assertEqual(ok, ?S:check([{read, 0, 16#1000, 64, incr}], ?CARD)),
     ?assertEqual(ok, ?S:check([{write, 1, 16#110, 0}], ?CARD)).
 
 %% A step's commands: a CMD53 in the mode the block size decides, a block size as the two

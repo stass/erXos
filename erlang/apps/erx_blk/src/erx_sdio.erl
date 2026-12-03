@@ -64,15 +64,18 @@ commands, for the check and the host's run alike.
 %% A function's I/O block size register, in its FBR at N00h + 10h and 11h, low byte first;
 %% function 0's in the CCCR at 10h and 11h (SDIO Table 6-1, p.43; Table 6-3, p.53).
 -define(BLOCK_SIZE_REG(Fn), (Fn * 16#100 + 16#10)).
--define(ADDRESS_SPAN, 16#20000).
 
 %%% The client's side
 
 -doc """
 Resets the card and makes the caller its one client: the card's function count,
-its I/O OCR and the attachment's reference; `no_card`, `busy` or a device error.
+its I/O OCR, the attachment's reference and the host's pid, which the caller
+monitors, since the host's end, a restart included, is its attachment's end;
+`no_card`, `busy`, a device error, or `failed` while no host is registered, an
+absent peer the caller waits out with erx_ladder's pause.
 """.
--spec attach(pid()) -> {ok, #{ref := reference(), functions := 1..7, ocr := non_neg_integer()}}
+-spec attach(pid()) -> {ok, #{ref := reference(), host := pid(), functions := 1..7,
+                              ocr := non_neg_integer()}}
                        | {error, term()}.
 attach(Facet) when is_pid(Facet) ->
     gen_server:call(Facet, attach, ?ATTACH_MS).
@@ -80,7 +83,8 @@ attach(Facet) when is_pid(Facet) ->
 -doc """
 Runs Steps on the attachment Ref names: one result per step; or the index of the
 first step that failed, why, and the results before it, `{refused, Why}` for a
-list the check refused, which runs nothing; or `stale`.
+list the check refused, which runs nothing; or `stale`; or `failed` when no host
+is registered or the host ends before it answers.
 """.
 -spec run(pid(), reference(), [step()]) ->
           {ok, [byte() | binary() | ok]} | {error, {non_neg_integer(), term()}, list()} | {error, term()}.
@@ -158,8 +162,8 @@ erx_blk_write's SDIO table; else the index of the first step that fails and why:
 `malformed` for a term of no step's shape or outside the table's ranges,
 `function` above the card's functions, `length` for a CMD53 no mode carries,
 `block_size` outside 1 to the smaller of 2,048 and the controller's largest
-block, and `register` for a write that reaches a register the host's own state
-depends on (docs/design-wifi.md, "The `sdio` interface"). A `block_size` step
+block, and `register` for a write of function 0 other than a CMD52 of a CCCR
+register the client owns (docs/design-wifi.md, "The `sdio` interface"). A `block_size` step
 sets its function's size for the steps after it. Total over any term.
 """.
 -spec check(term(), card()) -> ok | {error, {non_neg_integer(), refusal()}}.
@@ -216,30 +220,23 @@ sized({block_size, _Fn, Size}, Largest) ->
 sized(_Step, _Largest) ->
     ok.
 
-%% A client's write of function 0 reaches no register the host's state depends on: in the
-%% CCCR the I/O abort 06h, the bus interface control 07h, bus suspend 0Ch, function select
-%% 0Dh, function 0's block size 10h and 11h, bus speed select 13h, driver strength 15h and
-%% interrupt extension 16h (SDIO Table 6-1, p.43); in each function's FBR its block size at
-%% N10h and N11h (Table 6-3, p.53), which only a block_size step writes. An incrementing
-%% CMD53 reaches each address from Addr on, modulo the 17-bit address.
+%% A client writes function 0 by CMD52 alone, and only the CCCR registers it owns: the
+%% function enables 02h, the interrupt enables 04h and the vendor area F0h to FFh (SDIO
+%% Table 6-1, p.43; Table 6-2, pp.44-52). Every other function-0 address is the host's or
+%% read-only: the rest of the CCCR, every FBR byte (Tables 6-3 and 6-4, pp.53-55), whose
+%% block size only a block_size step writes, and the CIS. No client needs a CMD53 write of
+%% function 0, so none is admitted.
 reaches({write, 0, Addr, Byte}) when is_integer(Byte) ->
-    reached(Addr, 1);
-reaches({write, 0, Addr, Bytes, incr}) ->
-    reached(Addr, byte_size(Bytes));
-reaches({write, 0, Addr, _Bytes, fixed}) ->
-    reached(Addr, 1);
+    client_owned(Addr);
+reaches({write, 0, _Addr, _Bytes, _Incr}) ->
+    {error, register};
 reaches(_Step) ->
     ok.
 
-reached(Addr, Len) ->
-    case [R || R <- host_registers(), (R - Addr + ?ADDRESS_SPAN) rem ?ADDRESS_SPAN < Len] of
-        [] -> ok;
-        [_ | _] -> {error, register}
-    end.
-
-host_registers() ->
-    [16#06, 16#07, 16#0C, 16#0D, 16#10, 16#11, 16#13, 16#15, 16#16
-     | [?BLOCK_SIZE_REG(Fn) + Byte || Fn <- lists:seq(1, 7), Byte <- [0, 1]]].
+client_owned(16#02) -> ok;
+client_owned(16#04) -> ok;
+client_owned(Addr) when Addr >= 16#F0, Addr =< 16#FF -> ok;
+client_owned(_Addr) -> {error, register}.
 
 data({read, _Fn, _Addr, Len, _Incr}) -> Len;
 data({write, _Fn, _Addr, Bytes, _Incr}) -> byte_size(Bytes);
@@ -274,7 +271,7 @@ commands({write, Fn, Addr, Bytes, Incr}, Sizes) when is_binary(Bytes) ->
         {blocks, Size, _Count} -> {ok, [{extended, write, Fn, Addr, Incr, {blocks, Size, Bytes}}]};
         refused -> {error, length}
     end;
-commands({block_size, Fn, Size}, _Sizes) when is_integer(Fn), Fn >= 0, Fn =< 7, is_integer(Size), Size >= 0 ->
+commands({block_size, Fn, Size}, _Sizes) when is_integer(Fn), Fn >= 0, Fn =< 7, is_integer(Size) ->
     {ok, [{direct, write, 0, ?BLOCK_SIZE_REG(Fn), Size band 16#FF},
           {direct, write, 0, ?BLOCK_SIZE_REG(Fn) + 1, Size bsr 8}]};
 commands(_Step, _Sizes) ->

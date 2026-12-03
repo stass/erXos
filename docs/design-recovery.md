@@ -410,7 +410,8 @@ A driver is a child of the service its clients hold. The service owns
 everything a client depends on; the driver owns only what it can rebuild
 from its device: rings, the device's state, the operation in flight. So
 a driver restart is, by construction, a loss of soft state, and nothing
-a client holds names the driver process.
+a client holds names the driver process but a monitor of the process
+whose end is its attachment's end (below).
 
 Inside a domain this is the network stack's arrangement
 ([design-network-stack.md](design-network-stack.md#what-fails-and-what-survives)):
@@ -428,7 +429,16 @@ and survive. The model gives every device stack the same tree:
 | display | the screen: windows, layouts, the last frame | the GPU driver; each input driver |
 
 Across domains a client holds a facet by its name in the capability
-registry, never by a pid. When the serving domain ends, the client sees
+registry, never by a pid. A client may monitor the process whose end is
+its attachment's end, which the facet's answer names, as `ether`'s
+offering process monitors the driver its offer answers
+([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0))
+and a drive's client the window proxy
+([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)).
+The pid is the process the client's attachment lives in, a proxy or
+the driver itself, never the facet the client holds the service by,
+and its end is the client's cue to attach afresh through the facet.
+When the serving domain ends, the client sees
 the facet's server end through its monitor, waits for the successor with
 `erx_facets:await(Name, EndedPid, infinity)`, and rebuilds what it held:
 listens again, mounts again, subscribes again. That wait exists and is

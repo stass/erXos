@@ -177,7 +177,7 @@ writes(Record, Register) ->
 attach_brings_the_card_up_test() ->
     Record = card(#{}),
     Host = host(Record),
-    ?assertMatch({ok, #{ref := _, functions := 1, ocr := 16#00300000}}, ?H:attach(Host, self(), ?CALL_MS)),
+    ?assertMatch({ok, #{ref := _, host := Host, functions := 1, ocr := 16#00300000}}, ?H:attach(Host, self(), ?CALL_MS)),
     Log = log(Record),
     %% The signal enable is written zero after the reset for all and never anything else.
     {Before, [_Reset | _]} = lists:splitwith(fun(Call) -> Call =/= {write_field, control1, reset_all, 1} end, Log),
@@ -341,6 +341,62 @@ await_attach(Host, Tries) ->
         {ok, _} -> ok;
         {error, busy} -> timer:sleep(10), await_attach(Host, Tries - 1)
     end.
+
+%% The host binds the client its attach names, the grantee's process the facet forwards, and
+%% not the process that made the call: the named client hears the notices, the caller's end
+%% leaves the attachment living, and the named client's end ends it.
+named_client_test() ->
+    Record = card(#{}),
+    Host = host(Record),
+    Self = self(),
+    Client = spawn(fun() ->
+                       receive {erx_sdio, _, interrupt} = Notice -> Self ! {client, Notice} end,
+                       receive stop -> ok end
+                   end),
+    Caller = spawn(fun() -> Self ! {attached, ?H:attach(Host, Client, ?CALL_MS)} end),
+    {ok, #{ref := Ref}} = receive {attached, Attached} -> Attached end,
+    CallerEnd = monitor(process, Caller),
+    receive {'DOWN', CallerEnd, process, Caller, _} -> ok end,
+    ok = set(Record, level, true),
+    ?assertEqual({ok, [ok]}, ?H:run(Host, Ref, [rearm], ?CALL_MS)),
+    ?assertEqual({erx_sdio, Ref, interrupt}, receive {client, Notice} -> Notice after 500 -> none end),
+    ?assertEqual(none, notice(Ref, 50)),
+    ?assertEqual({error, busy}, ?H:attach(Host, self(), ?CALL_MS)),
+    Client ! stop,
+    ok = await_attach(Host, 50),
+    stop(Host).
+
+%% The attach answer names the host, and a client that monitors it hears the host's end while
+%% idle and armed, a restart by its supervisor included: the restarted host knows no
+%% attachment, so the old reference is stale (docs/design-wifi.md, "The attachment and its
+%% reference").
+host_end_reaches_an_idle_client_test_() ->
+    {timeout, 30, fun() ->
+        {ok, Sup} = erx_sdio_sup:start_link(card(#{})),
+        unlink(Sup),
+        Host = whereis(?H),
+        {ok, #{ref := Ref} = Attached} = ?H:attach(Host, self(), ?CALL_MS),
+        Named = maps:get(host, Attached, none),
+        ?assertEqual(Host, Named),
+        {ok, [ok]} = ?H:run(Host, Ref, [rearm], ?CALL_MS),
+        MRef = monitor(process, Named),
+        ?assertExit(_, gen_server:call(Host, defect)),
+        ?assertEqual(down, receive {'DOWN', MRef, process, Host, _} -> down after 5000 -> none end),
+        ok = await_new(?H, Host, 300),
+        ?assertEqual({error, stale}, ?H:run(?H, Ref, [], ?CALL_MS)),
+        stop(Sup)
+    end}.
+
+%% A crash report shows none of the client's bytes: the message in hand by its kind, the
+%% reason, as gen_server hands it, by its leading atom, and no log.
+format_status_test() ->
+    Secret = <<"client key material">>,
+    Step = {write, 1, 0, Secret, incr},
+    Status = ?H:format_status(#{message => {run, make_ref(), [Step | improper]},
+                                reason => {{badmatch, Step}, [{?H, step, [Step, state], [{line, 1}]}]},
+                                log => [{in, {run, make_ref(), [Step]}}], state => state}),
+    ?assertEqual(nomatch, binary:match(term_to_binary(Status), Secret)),
+    ?assertEqual(#{message => run, reason => badmatch, log => [], state => state}, Status).
 
 %%% The card interrupt
 
