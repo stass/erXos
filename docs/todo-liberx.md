@@ -498,6 +498,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   dereferences NULL (records); `erx_boot_pair_words` also writes a pair
   `erx_boot_pair_valid` would refuse. Pass both to `erx_dom_view_build`, and refuse an invalid
   pair there.
+* [Medium] build, `include/erx/device_kinds.h` (`erx_root_devices`) and `tools/lib/erx/device_reach.rb`: a
+  root device's PERIPHERAL is stated, not tied to the generated accessors its shim includes
+  (`liberx/backend/fiasco/rng200.c` includes `erx/hw/rng200.h`), so a row naming the wrong
+  peripheral makes the reach proof size the wrong block, and a smaller one passes an overrun of
+  the row's pages. Derive the shim's generated header from the column, or check that each root
+  shim includes `erx/hw/PERIPHERAL.h`.
 * [Low] domain library, `include/erx/device_kinds.h`: no check ties a kind's peripheral name to
   `ERX_BOOT_NAME_WORD_MAX`, so a kind with a longer name would make every creation of its holder
   fail with ERX_EINVAL. Refuse it in the view build or test the table.

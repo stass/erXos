@@ -228,7 +228,13 @@ block within the pages of the row's range, meeting no other row's range
 (`tools/lib/erx/device_reach.rb`), so a block longer than the range a tree
 states, as the BCM2711 GPIO controller's `0xf4` bytes beside its tree's
 `0xb4`, reaches only bytes of the row's own pages that no other device
-holds. The NIF refuses a device-tree record whose pages do not hold its
+holds. The proof knows a peripheral from the three tables of
+`include/erx/device_kinds.h` alone: the kinds a give drives, the UARTs a
+console may be, and `erx_root_devices`, the devices the root drives
+through an SVD shim of its own (the Pi 4's pin controller, watchdog,
+firmware mailbox and random generator), whose compatible strings the root
+takes from the same rows, so every such device is proven and a compatible
+string named anywhere else proves nothing. The NIF refuses a device-tree record whose pages do not hold its
 block, and a PCIe function whose BAR, which is what the device decodes, is
 smaller than the block; a device-tree record's range that runs past its
 block stays its reach, as an ECAM window's configuration spaces lie past

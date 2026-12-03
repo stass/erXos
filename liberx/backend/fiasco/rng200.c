@@ -10,6 +10,7 @@
 #include "erx/abi.h"
 #include "erx/core/dt.h"
 #include "erx/core/rng200.h"
+#include "erx/device_kinds.h"
 #include "erx/explicit_bzero.h"
 #include "erx/hw/rng200.h"
 #include "erx/mmio.h"
@@ -31,7 +32,7 @@ erx_fiasco_rng200_read(const erx_dt_t *tree, const char *path, erx_dt_window_t w
 	/* With no counter frequency the clock stands still, and the wait would never end. */
 	if (erx_fiasco_counter_hz() == 0)
 		return (ERX_BOARD_UNREADABLE);
-	switch (erx_dt_registers(tree, path, ERX_RNG200_COMPATIBLE, window)) {
+	switch (erx_dt_registers(tree, path, erx_root_device_compatible(ERX_ROOT_DEVICE_RNG), window)) {
 	case ERX_DT_REGS_NONE:
 		return (ERX_BOARD_NONE);
 	case ERX_DT_REGS_MALFORMED:

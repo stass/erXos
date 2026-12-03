@@ -25,11 +25,6 @@
  * here ever stops the watchdog: no end, requested or not, stops it.
  */
 
-/*
- * The device tree's compatible string of the watchdog's block, which the platform row names.
- * Named for its SVD peripheral, as tools/lib/erx/device_reach.rb reads it.
- */
-#define ERX_PM_WDT_COMPATIBLE	"brcm,bcm2835-pm-wdt"
 /* The time from a write to the reset when no write follows, in seconds. */
 #define ERX_PM_WDT_TIMEOUT_S	4u
 /* WDOG's time counts in units of 1/65536 s. */

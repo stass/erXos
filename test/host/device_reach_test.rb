@@ -50,20 +50,55 @@ class DeviceReachTest < Minitest::Test
     assert(errors.any? { |error| error.match?(%r{/soc/gpio@7e200000.*past the pages}) }, errors.inspect)
   end
 
-  # The root's own devices come from the compatible strings its shims' headers define, each
-  # named for the SVD peripheral whose generated accessors (ERX_<PERIPHERAL>_...) the shim
-  # uses. The set is pinned here on purpose: it is what catches a device dropping out.
-  def test_the_roots_devices_come_from_its_headers
-    assert_equal [['brcm,bcm2711-gpio', 'bcm2711_gpio'], ['brcm,bcm2711-rng200', 'rng200'],
-                  ['brcm,bcm2835-mbox', 'vc_mbox'], ['brcm,bcm2835-pm-wdt', 'pm_wdt']],
-                 Erx::DeviceReach.root_devices(ROOT).sort
+  # The root's own devices are the rows of erx_root_devices, the third table of
+  # include/erx/device_kinds.h, pinned here on purpose: it is what catches a device dropping out.
+  def test_the_roots_devices_are_its_table
+    assert_equal [%w[brcm,bcm2711-gpio bcm2711_gpio], %w[brcm,bcm2835-pm-wdt pm_wdt],
+                  %w[brcm,bcm2835-mbox vc_mbox], %w[brcm,bcm2711-rng200 rng200]],
+                 Erx::DeviceKinds.root_devices(ROOT).map { |device| [device.compatible, device.peripheral] }
+  end
+
+  # The proof knows a root device's block by its row of erx_root_devices alone: the RNG200's
+  # block, run past its row's pages, is refused, and a compatible string a seam header defines
+  # for a device the root never reaches names no block. Seeded faults: the RNG200's row
+  # dropped from the table is refused, as its name has a row no more; dropped with its name,
+  # the same platform row goes unrefused.
+  def test_a_root_device_is_proven_by_its_table_row
+    record = raspi4b
+    rng = record.fetch('units').find { |unit| unit['key'] == 'rng' }.fetch('devices').first
+    rng['base'] = 0xfe104ff8
+    rng['size'] = 0x8
+    with_tree do |blocks|
+      refute blocks.key?('test,rtc')
+      errors = Erx::DeviceReach.errors(record, blocks: blocks)
+      assert(errors.any? { |error| error.match?(%r{/soc/rng@7e104000.*past the pages}) }, errors.inspect)
+    end
+    error = assert_raises(Erx::Error) { with_tree(dropping: ['"brcm,bcm2711-rng200"']) { flunk } }
+    assert_match(/not one row per root device name/, error.message)
+    with_tree(dropping: ['"brcm,bcm2711-rng200"', 'ERX_ROOT_DEVICE_RNG,']) do |blocks|
+      assert_equal [], Erx::DeviceReach.errors(record, blocks: blocks)
+    end
+  end
+
+  private
+
+  # Yields DeviceReach.blocks of a copy of the proof's inputs (the ABI, the SVD files and the
+  # headers DeviceKinds reads), with the one line holding each string of dropping removed
+  # from erx/device_kinds.h, and a seam header defining the compatible string of a device the
+  # root never reaches.
+  def with_tree(dropping: [])
     Dir.mktmpdir do |root|
+      FileUtils.mkdir_p(File.join(root, 'hw'))
       FileUtils.mkdir_p(File.join(root, 'include/erx/core'))
+      FileUtils.cp_r(File.join(ROOT, 'abi'), root)
+      FileUtils.cp_r(File.join(ROOT, 'hw/svd'), File.join(root, 'hw'))
+      FileUtils.cp(File.join(ROOT, 'include/erx/boot_words.h'), File.join(root, 'include/erx'))
+      lines = File.readlines(File.join(ROOT, 'include/erx/device_kinds.h'))
+      kept = lines.reject { |line| dropping.any? { |text| line.include?(text) } }
+      assert_equal dropping.size, lines.size - kept.size
+      File.write(File.join(root, 'include/erx/device_kinds.h'), kept.join)
       File.write(File.join(root, 'include/erx/core/rtc.h'), "#define ERX_PL031_COMPATIBLE\t\"test,rtc\"\n")
-      assert_equal [%w[test,rtc pl031]], Erx::DeviceReach.root_devices(root)
-      # Seeded fault: a define the pattern cannot read is refused, not skipped.
-      File.write(File.join(root, 'include/erx/core/rtc.h'), "#define ERX_PL031_COMPATIBLE \"test,rtc\" /* rtc */\n")
-      assert_raises(Erx::Error) { Erx::DeviceReach.root_devices(root) }
+      yield Erx::DeviceReach.blocks(root: root)
     end
   end
 end

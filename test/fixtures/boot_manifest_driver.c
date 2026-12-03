@@ -261,13 +261,15 @@ main(int argc, char **argv)
 		else
 			printf("dma_total refused\n");
 		/* The device the root reads itself, the RNG200 (erx_boot_held_row). */
-		if (erx_manifest_open(bytes, length, &view, &error) && erx_boot_held_row(&view, "brcm,bcm2711-rng200", &row))
+		if (erx_manifest_open(bytes, length, &view, &error) &&
+		    erx_boot_held_row(&view, erx_root_device_compatible(ERX_ROOT_DEVICE_RNG), &row))
 			printf("held_row %.*s %llu %llu\n", (int)row.path.length, row.path.bytes,
 			    (unsigned long long)row.window.base, (unsigned long long)row.window.size);
 		else
 			printf("held_row none\n");
 		/* The device the root maps itself for firmware requests, the firmware's mailbox. */
-		if (erx_manifest_open(bytes, length, &view, &error) && erx_boot_held_row(&view, "brcm,bcm2835-mbox", &row))
+		if (erx_manifest_open(bytes, length, &view, &error) &&
+		    erx_boot_held_row(&view, erx_root_device_compatible(ERX_ROOT_DEVICE_MAILBOX), &row))
 			printf("held_mailbox %.*s %llu %llu\n", (int)row.path.length, row.path.bytes,
 			    (unsigned long long)row.window.base, (unsigned long long)row.window.size);
 		else
@@ -276,7 +278,8 @@ main(int argc, char **argv)
 		 * The device the root writes itself once at boot, the pin controller (On-board pins),
 		 * and how many of the pins rows the root takes (erx_boot_pin_rows).
 		 */
-		if (erx_manifest_open(bytes, length, &view, &error) && erx_boot_held_row(&view, ERX_BCM2711_GPIO_COMPATIBLE, &row)) {
+		if (erx_manifest_open(bytes, length, &view, &error) &&
+		    erx_boot_held_row(&view, erx_root_device_compatible(ERX_ROOT_DEVICE_PINS), &row)) {
 			erx_mf_pin_t pins[ERX_BCM2711_PINS_ROWS_MAX];
 			size_t taken;
 

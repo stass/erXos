@@ -55,20 +55,20 @@ typedef struct erx_fiasco_board {
 
 /*
  * The board devices the root drives itself, in the platform layer's place, but the RNG200,
- * which erx_fiasco_program_tree reads only when /chosen's seeds are short; each through
- * the unit of its compatible string that manifest gives the system domain
- * (erx_boot_held_row) once tree, the one erx_fiasco_program_tree accepted, confirms its
- * row; *board says what was found and done:
- *   - the hardware watchdog (docs/design-platforms.md, "The watchdog"), of
- *     ERX_PM_WDT_COMPATIBLE, mapped into board->watchdog (erx_fiasco_pm_wdt_open), which
+ * which erx_fiasco_program_tree reads only when /chosen's seeds are short: each a row of
+ * erx_root_devices (erx/device_kinds.h), reached through the unit of its compatible string
+ * that manifest gives the system domain (erx_boot_held_row) once tree, the one
+ * erx_fiasco_program_tree accepted, confirms its row; *board says what was found and done:
+ *   - the hardware watchdog (docs/design-platforms.md, "The watchdog"),
+ *     ERX_ROOT_DEVICE_WATCHDOG, mapped into board->watchdog (erx_fiasco_pm_wdt_open), which
  *     has no device otherwise; nothing is written;
  *   - the firmware's mailbox (docs/design-fiasco.md, "The call table",
- *     erx_firmware_request), of ERX_VC_MBOX_COMPATIBLE, mapped by its shim
+ *     erx_firmware_request), ERX_ROOT_DEVICE_MAILBOX, mapped by its shim
  *     (erx_fiasco_vc_mbox_open); nothing is written;
  *   - the on-board pins (docs/design-header-io.md, "On-board pins"): the manifest's
- *     pins rows of the pin controller of ERX_BCM2711_GPIO_COMPATIBLE the system domain
- *     holds that set an on-board pin, bank 1 or 2, to a signal in a device's default
- *     state (erx_boot_pin_rows), set through that controller (erx_fiasco_bcm2711_pins_set).
+ *     pins rows of the pin controller, ERX_ROOT_DEVICE_PINS, the system domain holds
+ *     that set an on-board pin, bank 1 or 2, to a signal in a device's default state
+ *     (erx_boot_pin_rows), set through that controller (erx_fiasco_bcm2711_pins_set).
  * The caller runs it before any domain starts, so no driver finds an on-board pin unset.
  * Returns NULL, or why the root cannot boot: a row's path is not a node path. A root built
  * without a program finds none of them and sets no pin.

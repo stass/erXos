@@ -5,14 +5,19 @@
 require_relative 'error'
 
 module Erx
-  # The host tools' reader of include/erx/device_kinds.h, the C table of the kinds of device
-  # the root and the domain library read: erx_device_kinds, the kinds a give drives, and
-  # erx_uart_kinds, the UARTs a console may be. The tools read the rows the C code reads, so
-  # a kind is one row in the header and nowhere else.
+  # The host tools' reader of include/erx/device_kinds.h, the C tables of the kinds of device
+  # the root and the domain library read: erx_device_kinds, the kinds a give drives,
+  # erx_uart_kinds, the UARTs a console may be, and erx_root_devices, the devices the root
+  # drives itself. The tools read the rows the C code reads, so a kind or a root device is one
+  # row in the header and nowhere else.
   module DeviceKinds
     SOURCE = 'include/erx/device_kinds.h'
     # One row: { ERX_MF_DEVICE_ROLE_ROLE, "compatible", "role word", "peripheral", clocked }.
     ROW = /\A\s*\{\s*ERX_MF_DEVICE_ROLE_([A-Z0-9_]+),\s*"([^"]+)",\s*"(\w+)",\s*"(\w+)",\s*(true|false)\s*\},\s*\z/
+    # One root device's row: [ERX_ROOT_DEVICE_NAME] = { "compatible", "peripheral" }.
+    ROOT_ROW = /\A\s*\[ERX_ROOT_DEVICE_([A-Z0-9_]+)\]\s*=\s*\{\s*"([^"]+)",\s*"(\w+)"\s*\},\s*\z/
+    # The names erx_root_device_name_t gives the rows, up to its count.
+    ROOT_NAMES = /^typedef enum erx_root_device_name \{\n(.*?)^\s*ERX_ROOT_DEVICES_COUNT\n\} erx_root_device_name_t;/m
     # The header whose ERX_BOOT_NAME_WORD_MAX bounds a record's name word, a role word or a
     # peripheral, with its NUL.
     BOOT_WORDS = 'include/erx/boot_words.h'
@@ -24,6 +29,9 @@ module Erx
     # role is the manifest's mf_device_role member, in lower case, as the platform records name it;
     # clocked, whether a platform row of the kind carries the clock its driver divides rates from.
     Kind = Data.define(:role, :compatible, :role_word, :peripheral, :clocked)
+    # A device the root drives itself: its platform row's compatible string, and the SVD
+    # peripheral its shim's accessors come from.
+    RootDevice = Data.define(:compatible, :peripheral)
 
     module_function
 
@@ -50,6 +58,25 @@ module Erx
       raise Error, "#{SOURCE}: no UART kind of peripheral #{peripheral}" if kind.nil?
 
       kind.compatible
+    end
+
+    # The devices the root drives itself, in the order of their names. A row this reader
+    # cannot take whole, rows that are not one per name of erx_root_device_name_t in its
+    # order, or two rows of one compatible string fails it, rather than a device going unread.
+    def root_devices(root)
+      source = File.read(File.join(root, SOURCE))
+      body = source[/^static const erx_root_device_t erx_root_devices\[\] = \{\n(.*?)^\};/m, 1]
+      names = source[ROOT_NAMES, 1]
+      raise Error, "#{SOURCE}: no erx_root_devices table and erx_root_device_name_t" if body.nil? || names.nil?
+
+      rows = body.lines.reject { |line| line.strip.empty? }.map do |line|
+        ROOT_ROW.match(line)&.captures || raise(Error, "#{SOURCE}: unreadable root device row #{line.strip.inspect}")
+      end
+      expected = names.scan(/^\s*ERX_ROOT_DEVICE_([A-Z0-9_]+),/).flatten
+      raise Error, "#{SOURCE}: erx_root_devices is not one row per root device name, in order" unless rows.map(&:first) == expected
+      raise Error, "#{SOURCE}: erx_root_devices repeats a compatible string" unless rows.uniq { |row| row[1] }.size == rows.size
+
+      rows.map { |_, compatible, peripheral| RootDevice.new(compatible: compatible, peripheral: peripheral) }.freeze
     end
 
     # Every row of table, in order. A row this reader cannot take whole, a name longer than a

@@ -338,7 +338,8 @@ board_seed(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fiasco
 	erx_boot_row_t row;
 
 	seeds->board = ERX_BOARD_NONE;
-	if (!erx_entropy_board_wanted(&seeds->chosen) || !erx_boot_held_row(manifest, ERX_RNG200_COMPATIBLE, &row))
+	if (!erx_entropy_board_wanted(&seeds->chosen) ||
+	    !erx_boot_held_row(manifest, erx_root_device_compatible(ERX_ROOT_DEVICE_RNG), &row))
 		return (NULL);
 	if (!tree_path_set(row.path))
 		return ("the RNG200's record: its device-tree path is not a node path");
@@ -347,9 +348,9 @@ board_seed(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fiasco
 }
 
 /*
- * The row of the unit of compatible that manifest gives the system domain
- * (erx_boot_held_row), with its path put in tree_path, and whether tree places the device
- * there (erx_dt_registers). *found is ABSENT when the manifest gives none, UNCONFIRMED
+ * The row of the unit of device's compatible string (erx/device_kinds.h) that manifest
+ * gives the system domain (erx_boot_held_row), with its path put in tree_path, and whether
+ * tree places the device there (erx_dt_registers). *found is ABSENT when the manifest gives none, UNCONFIRMED
  * when the tree does not confirm the row, and READY when it does: the caller then opens
  * the device at row->window and sets UNCONFIRMED when it cannot, so READY is final only
  * once the device is open. *row is written only with READY or UNCONFIRMED. Returns NULL,
@@ -357,9 +358,10 @@ board_seed(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fiasco
  * is then ABSENT.
  */
 static const char *
-board_row(const erx_dt_t *tree, const erx_manifest_view_t *manifest, const char *compatible, const char *bad_path,
-    erx_boot_row_t *row, erx_fiasco_found_t *found)
+board_row(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_root_device_name_t device,
+    const char *bad_path, erx_boot_row_t *row, erx_fiasco_found_t *found)
 {
+	const char *compatible = erx_root_device_compatible(device);
 	erx_boot_row_t held;
 
 	*found = ERX_FIASCO_FOUND_ABSENT;
@@ -382,7 +384,7 @@ board_watchdog(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fi
 	const char *reason;
 
 	*wdt = (erx_fiasco_pm_wdt_t){ .armed = false };
-	reason = board_row(tree, manifest, ERX_PM_WDT_COMPATIBLE,
+	reason = board_row(tree, manifest, ERX_ROOT_DEVICE_WATCHDOG,
 	    "the hardware watchdog's record: its device-tree path is not a node path", &row, found);
 	if (*found == ERX_FIASCO_FOUND_READY && !erx_fiasco_pm_wdt_open(row.window, wdt))
 		*found = ERX_FIASCO_FOUND_UNCONFIRMED;
@@ -396,7 +398,7 @@ board_mailbox(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fia
 	erx_boot_row_t row;
 	const char *reason;
 
-	reason = board_row(tree, manifest, ERX_VC_MBOX_COMPATIBLE,
+	reason = board_row(tree, manifest, ERX_ROOT_DEVICE_MAILBOX,
 	    "the firmware mailbox's record: its device-tree path is not a node path", &row, found);
 	if (*found == ERX_FIASCO_FOUND_READY && !erx_fiasco_vc_mbox_open(row.window))
 		*found = ERX_FIASCO_FOUND_UNCONFIRMED;
@@ -421,7 +423,7 @@ board_pins(const erx_dt_t *tree, const erx_manifest_view_t *manifest, erx_fiasco
 
 	*found = ERX_FIASCO_BOARD_PINS_NONE;
 	*taken = 0;
-	reason = board_row(tree, manifest, ERX_BCM2711_GPIO_COMPATIBLE,
+	reason = board_row(tree, manifest, ERX_ROOT_DEVICE_PINS,
 	    "the pin controller's record: its device-tree path is not a node path", &row, &controller);
 	if (controller == ERX_FIASCO_FOUND_ABSENT)
 		return (reason);

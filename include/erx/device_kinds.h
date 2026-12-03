@@ -90,9 +90,57 @@ static const erx_device_kind_t erx_uart_kinds[] = {
 	{ ERX_MF_DEVICE_ROLE_UART, "brcm,bcm2835-aux-uart", "console", "mini_uart", false },
 };
 
+/*
+ * The devices the root drives itself, in the platform layer's place
+ * (erx_fiasco_program_board, liberx/backend/fiasco/runtime_entry.h, and the
+ * random generator erx_fiasco_rng200_read reads): each through the unit of
+ * its compatible string that the manifest gives the system domain
+ * (erx_boot_held_row), once the device tree confirms the row. PERIPHERAL is
+ * the CMSIS-SVD peripheral whose generated accessors its shim uses. The root
+ * writes no record of one, so a row has no role word; the root names a row
+ * by the device's erx_root_device_name_t (erx_root_device_compatible). The
+ * build proves that each one's address block lies within the pages of its
+ * platform row (tools/lib/erx/device_reach.rb) from these rows alone, read
+ * through tools/lib/erx/device_kinds.rb, which refuses a table that is not
+ * one row per name in the names' order, so a name left without a row, which
+ * C would leave a NULL row, fails every platform record's load. So a device
+ * the root drives through an SVD shim is one row here, and a compatible
+ * string defined anywhere else is none of the root's.
+ */
+typedef enum erx_root_device_name {
+	ERX_ROOT_DEVICE_PINS,		/* the pin controller (docs/design-header-io.md, "On-board pins") */
+	ERX_ROOT_DEVICE_WATCHDOG,	/* the hardware watchdog (docs/design-platforms.md, "The watchdog") */
+	ERX_ROOT_DEVICE_MAILBOX,	/* the firmware's mailbox (erx/core/vc_mailbox.h) */
+	ERX_ROOT_DEVICE_RNG,		/* the random generator (docs/design-platforms.md, "Entropy sources") */
+	ERX_ROOT_DEVICES_COUNT
+} erx_root_device_name_t;
+
+typedef struct erx_root_device {
+	const char	*compatible;	/* its platform row's compatible string */
+	const char	*peripheral;	/* the CMSIS-SVD peripheral its shim's accessors come from */
+} erx_root_device_t;
+
+static const erx_root_device_t erx_root_devices[] = {
+	[ERX_ROOT_DEVICE_PINS] = { "brcm,bcm2711-gpio", "bcm2711_gpio" },
+	[ERX_ROOT_DEVICE_WATCHDOG] = { "brcm,bcm2835-pm-wdt", "pm_wdt" },
+	[ERX_ROOT_DEVICE_MAILBOX] = { "brcm,bcm2835-mbox", "vc_mbox" },
+	[ERX_ROOT_DEVICE_RNG] = { "brcm,bcm2711-rng200", "rng200" },
+};
+
 #define ERX_FRAMEBUFFER_COMPATIBLE	"simple-framebuffer"
 
 #define ERX_DEVICE_KINDS_COUNT	(sizeof(erx_device_kinds) / sizeof(erx_device_kinds[0]))
 #define ERX_UART_KINDS_COUNT	(sizeof(erx_uart_kinds) / sizeof(erx_uart_kinds[0]))
+
+/* The last name has a row; a name before it without one is device_kinds.rb's to refuse. */
+_Static_assert(sizeof(erx_root_devices) / sizeof(erx_root_devices[0]) == ERX_ROOT_DEVICES_COUNT,
+    "erx_root_devices ends at the last erx_root_device_name_t");
+
+/* The compatible string of the root's device. */
+static inline const char *
+erx_root_device_compatible(erx_root_device_name_t device)
+{
+	return (erx_root_devices[device].compatible);
+}
 
 #endif /* ERX_DEVICE_KINDS_H */
