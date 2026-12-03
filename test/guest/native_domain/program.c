@@ -10,7 +10,8 @@
  * returns HALT_STATUS once the page reads as a domain's, "fault" stores
  * through a null pointer, "wait" sleeps until its domain is stopped, and
  * CODE_WORD followed by a code object's value in its table checks what the
- * session's copy allows (code_check).
+ * session's copy allows (code_check), and "space" asks for a domain's space
+ * (space_check).
  */
 
 #include <stdbool.h>
@@ -81,6 +82,32 @@ code_check(const erx_boot_info_t *info, const char *hex)
 	return (HALT_STATUS);
 }
 
+/*
+ * erx_space_create_domain is the root's alone (docs/design-fiasco.md, the admission
+ * table's domain_space_create row): a domain's call answers ERX_ENOTSUP, and the space
+ * value the stub writes only on success stays ERX_CAP_NULL. The request names what
+ * the domain holds for each argument (its budget, its own space, a gate it makes for
+ * the faults) and the app band, so that with the caller rule gone it would be judged
+ * on those, not on a missing argument. That it made no task is what the root sees
+ * after the run (guest.c, case_end): its table and pages as they were. HALT_STATUS,
+ * else SPACE_STATUS, plus 1 when no grant or gate could be made to ask with.
+ */
+static int64_t
+space_check(const erx_boot_info_t *info)
+{
+	const erx_share_t grant = { .quota_ns = ERX_QUOTA_NONE, .cpuset = info->cpuset, .slice_us = ERX_SLICE_MIN_US };
+	erx_space_domain_t domain = { .band = ERX_BAND_APP, .space_band = ERX_BAND_APP };
+	uint64_t gate, space = ERX_CAP_NULL;
+	int status;
+
+	if (erx_grant_effective(&grant, info->cpuset, &domain.effective) != NULL ||
+	    erx_gate_create(info->budget.raw, &gate) != ERX_OK)
+		return (SPACE_STATUS + 1);
+	status = erx_space_create_domain(info->budget.raw, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &domain, &space);
+	(void)erx_cap_close((erx_cap_t){ .raw = gate });
+	return (status == ERX_ENOTSUP && space == ERX_CAP_NULL ? HALT_STATUS : SPACE_STATUS);
+}
+
 /* Whether text begins with prefix. */
 static bool
 word_starts(const char *text, const char *prefix)
@@ -117,6 +144,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (HALT_STATUS);
 	if (word_starts(word, CODE_WORD))
 		return (code_check(info, word + sizeof(CODE_WORD) - 1));
+	if (word_is(word, "space"))
+		return (space_check(info));
 	if (word_is(word, "fault"))
 		*(volatile uint64_t *)(uintptr_t)0 = 1;
 	for (;;)

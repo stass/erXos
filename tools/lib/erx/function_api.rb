@@ -35,7 +35,7 @@ module Erx
     # The devices' row: what takes a device natively, then the handle cases, whose calls only
     # native has; and hosted, that there is no device.
     DEVICE_CASES = %w[physical_reads_registers physical_refusals contiguous_runs contiguous_device_writes
-                      generations stale_handle dup_and_close memory_where_another_belongs].freeze
+                      generations stale_handle dup_and_close memory_where_another_belongs call_rights].freeze
     HOSTED_DEVICE_CASES = %w[mem_device_refused].freeze
     LAST_CASE = 'indices_run_out'
     GUEST = HostedSources::GUEST
@@ -51,14 +51,14 @@ module Erx
     module_function
 
     def hosted_lines
-      [*(CASES + HOSTED_IRQ_CASES + HOSTED_DEVICE_CASES + [LAST_CASE]).map { |name| "#{PREFIX}#{name} ok" }, "#{PREFIX}done"]
+      [*(CASES + HOSTED_DEVICE_CASES + HOSTED_IRQ_CASES + [LAST_CASE]).map { |name| "#{PREFIX}#{name} ok" }, "#{PREFIX}done"]
     end
 
     def checkpoints
       [*Qemu.boot_transcript(memory_mib: MEMORY_MIB),
        { name: 'entropy-quality', pattern: /\Aerx: entropy: quality: low, from the counter alone/n, seconds: 30 }.freeze,
        { name: 'function-api-up', pattern: /\A#{Regexp.escape(PREFIX)}service up/n, seconds: 30 }.freeze,
-       *[*CASES, *IRQ_CASES, *DEVICE_CASES, LAST_CASE].map do |name|
+       *[*CASES, *DEVICE_CASES, *IRQ_CASES, LAST_CASE].map do |name|
          { name: "function-api-#{name}", pattern: /\A#{Regexp.escape(PREFIX)}#{name} ok/n,
            seconds: LONG_CASES.fetch(name, CASE_SECONDS) }.freeze
        end,

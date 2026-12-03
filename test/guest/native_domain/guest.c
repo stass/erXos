@@ -2958,6 +2958,8 @@ erx_fiasco_root_main(void)
 	case_end("fault", request_for("fault", program, 0), RUN_PLAIN, ERX_DOM_END_FAULT, ERX_FAULT_MEMORY);
 	case_end("stop", request_for("wait", program, 0), RUN_STOP, ERX_DOM_END_STOPPED, 0);
 	case_end("lanes", request_for("halt", program, 1), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	/* The root-only domain form: a domain's own create is refused (program.c, space_check). */
+	case_end("space_refused", request_for("space", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
 	case_code(program);
 	case_offline(program);
 	case_end("erts", erts_request(erts), RUN_PLAIN, ERX_DOM_END_HALT, 0);

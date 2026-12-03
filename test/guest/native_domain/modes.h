@@ -11,6 +11,8 @@
 #define BAD_PAGE_STATUS	13
 /* "code:": a refused step of the code object check ends with CODE_STATUS plus its number. */
 #define CODE_STATUS	60
+/* "space": a domain's erx_space_create_domain not refused, or no grant or gate to ask it with. */
+#define SPACE_STATUS	70
 /* "code:" and the 16 lower-case hex digits of the copy the root writes into the boot page. */
 #define CODE_WORD	"code:"
 #define CODE_DIGITS	16

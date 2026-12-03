@@ -27,7 +27,11 @@ void	function_api_say(const char *text);
 /* The group a bind names: making it is its harness's job too, since only native has a call for that. */
 uint64_t	function_api_group(void);
 
-/* Runs each set's cases in order, one line each, and ends the machine. */
+/*
+ * Runs the shared cases, then the device set, then the extra (IRQ) set, each in order and one
+ * line each, and ends the machine. The device set comes first: its handle cases make IRQ
+ * objects, which the IRQ set's last case uses up and keeps.
+ */
 void	function_api_run(const function_api_case_t *extra, size_t nextra, const function_api_case_t *device, size_t ndevice);
 
 /* The cases helper threads share; irq_cases.c uses them too. */

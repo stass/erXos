@@ -23,8 +23,10 @@
 #include "liberx/backend/api.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/service.h"
+#include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/backend/runtime_entry.h"
+#include "test/guest/function_api/cases.h"
 
 /* Closes a handle an integer-typed call returned (erx_cap_close takes erx_cap_t). */
 static int
@@ -37,6 +39,7 @@ bool	function_api_case_generations(void);
 bool	function_api_case_stale_handle(void);
 bool	function_api_case_dup_and_close(void);
 bool	function_api_case_memory_where_another_belongs(void);
+bool	function_api_case_call_rights(void);
 
 #define PAGE	((uint64_t)ERX_PAGE_SIZE)
 
@@ -219,4 +222,224 @@ function_api_case_memory_where_another_belongs(void)
 	if (slice != 0)
 		(void)handle_close(slice);
 	return (handle_close(mem) == ERX_OK && passed);
+}
+
+/*
+ * Call rights, written from the admission table (docs/design-fiasco.md, "Handles") and
+ * design-kernel.md's "Kernel calls", never from the wire's rows, so a right the wire
+ * names wrongly shows here (docs/design-fiasco.md, "Verification"). Each call goes
+ * through a duplicate of a full entry whose mask drops the one right the design names
+ * for that argument, and answers ERX_ERIGHTS with nothing changed: no entry in any
+ * table and no page taken. Each also goes through the full entry itself, so the dropped
+ * right alone is what refuses it.
+ */
+
+/* What a refused call must leave as it was: the entries every table holds, and the free pages. */
+typedef struct table_state {
+	uint32_t	handles;
+	uint64_t	pages;
+} table_state_t;
+
+static table_state_t
+table_state(void)
+{
+	return ((table_state_t){ .handles = erx_fiasco_object_handles_used_all(), .pages = erx_vm_free_pages() });
+}
+
+/* What a step of the case answers, with the step named in the transcript when it failed. */
+static bool
+rights_step(const char *step, bool passed)
+{
+	if (!passed) {
+		function_api_say("erx: function-api: call_rights: ");
+		function_api_say(step);
+		function_api_say(" failed\n");
+	}
+	return (passed);
+}
+
+/* Whether a call through an entry lacking a right answered ERX_ERIGHTS with the tables as before. */
+static bool
+rights_refused(const char *step, table_state_t before, int status)
+{
+	const table_state_t after = table_state();
+
+	return (rights_step(step, status == ERX_ERIGHTS && after.handles == before.handles && after.pages == before.pages));
+}
+
+/* A duplicate of handle whose mask drops right alone, or 0 when the duplicate is refused. */
+static uint64_t
+rights_lacking(uint64_t handle, uint32_t right)
+{
+	uint64_t copy = 0;
+
+	return (erx_cap_dup(handle, UINT32_MAX & ~right, &copy) == ERX_OK ? copy : 0);
+}
+
+/* Closes the handles a step made, each whether or not another's close failed. */
+static void
+rights_close(uint64_t first, uint64_t second)
+{
+	if (first != 0)
+		(void)handle_close(first);
+	if (second != 0)
+		(void)handle_close(second);
+}
+
+/*
+ * image_map's image: memory (MAP). This root runs with no archive and so makes no
+ * slice; a memory object stands for one, since admission reads an argument's type and
+ * rights alone, and the full entry passes it to the body's ERX_ETYPE for a memory
+ * object that is no slice.
+ */
+static bool
+rights_image_map(void)
+{
+	uint64_t mem, lacking, start;
+	table_state_t before;
+	bool passed;
+
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &mem) != ERX_OK)
+		return (false);
+	lacking = rights_lacking(mem, ERX_HR_MAP);
+	before = table_state();
+	passed = lacking != 0 && rights_refused("image_map", before, erx_image_map(ERX_CAP_SELF, lacking, 0, &start)) &&
+	    erx_image_map(ERX_CAP_SELF, mem, 0, &start) == ERX_ETYPE;
+	rights_close(lacking, mem);
+	return (passed);
+}
+
+/*
+ * mem_child's parent: memory (READ, CHILD), asked by the service request alone: the
+ * function's own copy from the parent, which follows it, needs READ too, and would
+ * refuse in the request's place were the request's row to lose it. A child the request
+ * made wrongly is closed. The parent is sealed.
+ */
+static bool
+rights_child_refused(const char *step, uint64_t parent)
+{
+	const erx_fiasco_mem_child_request_t request = { .caller = erx_fiasco_thread_self()->index, .parent.raw = parent,
+	    .budget.raw = ERX_CAP_SELF, .offset = 0, .size = PAGE };
+	const table_state_t before = table_state();
+	erx_fiasco_reply_t reply = { .first = 0 };
+	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_MEM_CHILD, &request, sizeof(request), &reply);
+
+	if (status == ERX_OK)
+		rights_close(reply.first, 0);
+	return (rights_refused(step, before, status));
+}
+
+/*
+ * mem_supply's and mem_seal's mem: memory (SUPPLY); then mem_child's parent without
+ * READ, and without CHILD. The paged object refused a seal is still unsealed, which the
+ * supply through the full entry after it shows, as a sealed object takes none; the
+ * full entry's seal then makes it a parent, and the full entry's child goes through.
+ */
+static bool
+rights_paged(void)
+{
+	uint64_t src = 0, paged = 0, lacking = 0, unread = 0, childless = 0, child = 0;
+	table_state_t before;
+	bool passed;
+
+	if (erx_mem_create(ERX_CAP_SELF, PAGE, 0, &src) != ERX_OK || erx_mem_create_paged(ERX_CAP_SELF, PAGE, 0, &paged) != ERX_OK) {
+		rights_close(src, 0);
+		return (false);
+	}
+	lacking = rights_lacking(paged, ERX_HR_SUPPLY);
+	unread = rights_lacking(paged, ERX_HR_READ);
+	childless = rights_lacking(paged, ERX_HR_CHILD);
+	passed = lacking != 0 && unread != 0 && childless != 0;
+
+	before = table_state();
+	passed = passed && rights_refused("mem_supply", before, erx_mem_supply(lacking, 0, src, 0, PAGE));
+	before = table_state();
+	passed = passed && rights_refused("mem_seal", before, erx_mem_seal(lacking));
+	passed = passed && rights_step("still unsealed", erx_mem_supply(paged, 0, src, 0, PAGE) == ERX_OK);
+	passed = passed && rights_step("seal", erx_mem_seal(paged) == ERX_OK);
+
+	passed = passed && rights_child_refused("mem_child unread", unread);
+	passed = passed && rights_child_refused("mem_child childless", childless);
+	passed = passed && rights_step("child", erx_mem_child(paged, ERX_CAP_SELF, 0, PAGE, &child) == ERX_OK);
+	rights_close(child, childless);
+	rights_close(unread, lacking);
+	rights_close(paged, src);
+	return (passed);
+}
+
+/* mem_dma_addr's mem: memory (PHYS), on contiguous memory, the kind a device address is asked of. */
+static bool
+rights_dma_addr(void)
+{
+	uint64_t mem, lacking, addr;
+	table_state_t before;
+	bool passed;
+
+	if (erx_mem_create_contiguous(ERX_CAP_SELF, 0, PAGE, 0, &mem) != ERX_OK)
+		return (false);
+	lacking = rights_lacking(mem, ERX_HR_PHYS);
+	before = table_state();
+	passed = lacking != 0 && rights_refused("mem_dma_addr", before, erx_mem_dma_addr(lacking, 0, &addr)) &&
+	    erx_mem_dma_addr(mem, 0, &addr) == ERX_OK;
+	rights_close(lacking, mem);
+	return (passed);
+}
+
+/*
+ * irq_bind's irq: IRQ object (BIND). A bound object binds again only within its own
+ * group, a bind into another being ERX_ENOTSUP, so the full entry's bind into a second
+ * group after the refused bind into the first shows the refused one left it unbound.
+ */
+static bool
+rights_irq_bind(void)
+{
+	uint64_t irq = 0, lacking = 0, other = 0;
+	table_state_t before;
+	bool passed;
+
+	if (erx_group_create(ERX_CAP_SELF, 0, &other) != ERX_OK || erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &irq, NULL) != ERX_OK) {
+		rights_close(other, 0);
+		return (false);
+	}
+	lacking = rights_lacking(irq, ERX_HR_BIND);
+	before = table_state();
+	passed = lacking != 0 && rights_refused("irq_bind", before, erx_irq_bind(lacking, function_api_group(), 1)) &&
+	    rights_step("unbound", erx_irq_bind(irq, other, 1) == ERX_OK) && erx_irq_bind(irq, ERX_CAP_NULL, 0) == ERX_OK;
+	rights_close(lacking, irq);
+	rights_close(other, 0);
+	return (passed);
+}
+
+/* budget_create's parent: budget (CARVE). A budget the refused call made wrongly is closed. */
+static bool
+rights_carve(void)
+{
+	uint64_t budget, lacking, refused = 0, carved = 0;
+	table_state_t before;
+	bool passed;
+
+	if (erx_budget_create(ERX_CAP_SELF, ERX_BUDGET_WALL, 4, 4, &budget) != ERX_OK)
+		return (false);
+	lacking = rights_lacking(budget, ERX_HR_CARVE);
+	before = table_state();
+	passed = lacking != 0 &&
+	    rights_refused("budget_create", before, erx_budget_create(lacking, ERX_BUDGET_ELASTIC, 1, 2, &refused)) &&
+	    erx_budget_create(budget, ERX_BUDGET_ELASTIC, 1, 2, &carved) == ERX_OK;
+	rights_close(refused, carved);
+	rights_close(lacking, budget);
+	return (passed);
+}
+
+bool
+function_api_case_call_rights(void)
+{
+	const uint64_t before = erx_vm_free_pages();
+	bool passed = rights_step("image_map", rights_image_map());
+
+	/* Every call's step runs, so the transcript names each one that failed. */
+	passed = rights_step("paged", rights_paged()) && passed;
+	passed = rights_step("dma_addr", rights_dma_addr()) && passed;
+	passed = rights_step("irq_bind", rights_irq_bind()) && passed;
+	passed = rights_step("carve", rights_carve()) && passed;
+	return (rights_step("pages", erx_vm_free_pages() == before) && passed);
 }

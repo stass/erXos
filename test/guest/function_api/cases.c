@@ -1347,10 +1347,10 @@ function_api_run(const function_api_case_t *extra, size_t nextra, const function
 	pool_at_start = erx_vm_free_pages();
 	for (size_t index = 0; index < sizeof(shared_cases) / sizeof(shared_cases[0]); index++)
 		passed = report(shared_cases[index].name, shared_cases[index].run()) && passed;
-	for (size_t index = 0; index < nextra; index++)
-		passed = report(extra[index].name, extra[index].run()) && passed;
 	for (size_t index = 0; index < ndevice; index++)
 		passed = report(device[index].name, device[index].run()) && passed;
+	for (size_t index = 0; index < nextra; index++)
+		passed = report(extra[index].name, extra[index].run()) && passed;
 	passed = report("indices_run_out", case_indices_run_out()) && passed;
 	/* Done only when every case passed, so a failing case that no harness list names still fails the run. */
 	function_api_say(passed ? "erx: function-api: done\n" : "erx: function-api: a case FAILED\n");
