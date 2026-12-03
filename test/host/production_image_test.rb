@@ -586,7 +586,7 @@ class ProductionImageTest < Minitest::Test
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
     verify = checkpoint_verifier('root-pins', built: fake_built(boot_pin_rows: 4), manifest_source: pi)
     verify.call("erx: root task: on-board pins set: 4 rows\r\n")
-    ['set: 5 rows', 'mismatch: written, but the function-select words read back otherwise',
+    ['set: 5 rows', 'mismatch: written, but the pull or function-select words read back otherwise',
      "not set: the rows or the controller's page are refused; nothing is written"].each do |outcome|
       assert_raises(Erx::Error) { verify.call("erx: root task: on-board pins #{outcome}\r\n") }
     end

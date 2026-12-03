@@ -113,6 +113,8 @@ end
                      block_only: /FAILED .*0x10000000u\) == 0x10000000u/ }.freeze
   BAR_AS_RANGE = ['erx_device_reach(peripheral, spec->function, spec->windows[spec->fixed].base',
                   'erx_device_reach(peripheral, false, spec->windows[spec->fixed].base'].freeze
+  # A record held to its range when another opens beside it, inside its block.
+  MEET_RANGE_ONLY = ['mine == record->fixed ? record->reach : a->size', 'a->size'].freeze
 
   def test_each_reach_seed_fails_the_harness
     REACH_SEEDS.each do |name, seed|
@@ -120,6 +122,7 @@ end
                    seeded_failure(seed, file: 'erx_device_core.c', flags: ['-DERX_DEVICE_REACH']))
     end
     assert_match(/FAILED .*erx_device_open\(&bar,/, seeded_failure(BAR_AS_RANGE, flags: ['-DERX_DEVICE_REACH']))
+    assert_match(/FAILED .*erx_device_open\(&beside,/, seeded_failure(MEET_RANGE_ONLY, flags: ['-DERX_DEVICE_REACH']))
   end
 
 def test_the_ecam_configuration_space_and_its_bounds

@@ -1289,13 +1289,6 @@ check_xhci(void)
 #endif
 
 /*
- * The ECAM window's configuration space (hw/svd/pci_ecam/pci_ecam.svd): one block of 4 KiB per
- * routing ID, (bus - first) << 8 | device << 3 | function, so a function's byte at offset R is at
- * (bus - first) << 20 | device << 15 | function << 12 | R; an offset past the block, a width or
- * offset the access does not take, and a block past the window, a bus the window does not
- * cover, are each refused.
- */
-/*
  * A window's reach (docs/design-shared-devices.md, "Confinement by name"): a device-tree
  * record reaches the longer of its range and its peripheral's block, the block lying within
  * the range's pages, as the BCM2711 GPIO controller's 0xf4 bytes beside its tree's 0xb4; a
@@ -1312,6 +1305,7 @@ check_reach_open(void)
 	const erx_device_peripheral_t *const gpio = erx_device_peripheral_find("bcm2711_gpio", 12);
 	erx_device_spec_t spec = spec_of("bcm2711_gpio", GPIO_BASE), past = spec_of("bcm2711_gpio", GPIO_BASE + 0x1f80);
 	erx_device_spec_t bar = spec_of("pl011", 0x600000000u);
+	erx_device_spec_t beside = spec_of("pl011", GPIO_BASE + 0xc0);
 	erx_device_open_failure_t failure;
 	uint32_t device, again;
 
@@ -1319,6 +1313,10 @@ check_reach_open(void)
 	spec.windows[0].size = GPIO_RANGE;
 	CHECK(erx_device_open(&spec, NULL, NULL, &device, &failure) == ERX_OK);
 	CHECK(erx_device_open(&spec, NULL, NULL, &again, NULL) == ERX_OK && again == device);
+	/* A record past GPIO's range but inside its block would reach GPIO's registers. */
+	beside.windows[0].size = 0x20;
+	beside.lines[0] = 36;
+	CHECK(erx_device_open(&beside, NULL, NULL, &again, &failure) == ERX_EBUSY);
 	past.windows[0].size = 0x40;
 	past.lines[0] = 34;
 	CHECK(erx_device_open(&past, NULL, NULL, &again, &failure) == ERX_EINVAL && failure.step == ERX_DEVICE_OPEN_SPEC);
@@ -1357,6 +1355,13 @@ check_reach(void)
 }
 #endif
 
+/*
+ * The ECAM window's configuration space (hw/svd/pci_ecam/pci_ecam.svd): one block of 4 KiB per
+ * routing ID, (bus - first) << 8 | device << 3 | function, so a function's byte at offset R is at
+ * (bus - first) << 20 | device << 15 | function << 12 | R; an offset past the block, a width or
+ * offset the access does not take, and a block past the window, a bus the window does not
+ * cover, are each refused.
+ */
 #ifdef ERX_DEVICE_ECAM
 #define ECAM_BUS_BYTES	0x100000u
 

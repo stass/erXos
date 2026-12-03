@@ -332,7 +332,7 @@ root_report_pins(erx_fiasco_board_pins_t pins, uint32_t count)
 		what = "not set: the rows or the controller's page are refused; nothing is written";
 		break;
 	case ERX_FIASCO_BOARD_PINS_MISMATCH:
-		what = "mismatch: written, but the function-select words read back otherwise";
+		what = "mismatch: written, but the pull or function-select words read back otherwise";
 		break;
 	}
 	root_append(line, &used, "erx: root task: on-board pins ");

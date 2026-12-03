@@ -3620,7 +3620,8 @@ register the walk read its bases and counts from to the word it read, and
 list order, so one failed open on a board says which value refused it. An open
 fails with a reason of the same shape, the status first, wherever more than one
 step could give that status: `{error, {einval, spec}}` for a record whose window
-is smaller than its peripheral's, misaligned for it or not a whole run of pages,
+cannot hold its peripheral's address block (a device-tree range whose pages do
+not hold it, a PCIe BAR shorter than it), misaligned for it or not a whole run of pages,
 and `{error, {Status, {map, window}}}` or `{error, {Status, {map, memory}}}` when
 the kernel refuses to map the window or the DMA memory; any other step's status
 is bare. A driver that matches the status alone matches `{error, {einval, _}}`.

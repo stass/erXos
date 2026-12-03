@@ -814,10 +814,19 @@ bind_objects(void)
 		fail("erx: irq: a second group was not a homeless record FAILED\n");
 	if (pl011 == NULL)
 		fail("erx: irq: the device table has no pl011 FAILED\n");
-	/* One byte short of the registers' window, as the generated table states it. */
+	/*
+	 * A tree's range whose registers' block, as the generated table states it, runs past the
+	 * range's page, and a PCIe function's BAR one byte short of the block: neither is opened.
+	 */
+	too_small.windows[0].base = UART_PHYS + ERX_PAGE_SIZE - pl011->window_size + 4;
+	too_small.windows[0].size = 4;
+	if (erx_device_open(&too_small, NULL, NULL, &device, NULL) != ERX_EINVAL)
+		fail("erx: irq: a block past its range's page was not refused FAILED\n");
+	too_small = spec;
+	too_small.function = true;
 	too_small.windows[0].size = pl011->window_size - 1;
 	if (erx_device_open(&too_small, NULL, NULL, &device, NULL) != ERX_EINVAL)
-		fail("erx: irq: a window smaller than its registers was not refused FAILED\n");
+		fail("erx: irq: a BAR shorter than its registers was not refused FAILED\n");
 	if (erx_device_open(&spec, NULL, NULL, &device, NULL) != ERX_OK)
 		fail("erx: irq: sigma0 refused the UART's registers, or its line is taken FAILED\n");
 	uart = erx_device_get(device);

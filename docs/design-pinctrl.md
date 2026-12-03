@@ -1223,10 +1223,10 @@ What a maintainer must know, across the system:
 | what says where the console is | rows that name the console's device, checked against the chip's table alone | the same rows, checked also against the settings the build writes for the firmware |
 | writers of pin registers | the firmware; the root at boot; the GPIO driver (planned); `erx_rp1` | the firmware, for the console and JTAG; `erx_pins` |
 | rules that keep writers apart | "two writers, separated by time"; the root's core has no field for header pins; the GPIO core writes only `000` or `001`; read-modify-writes carry another writer's fields | one process per controller |
-| cores that compute a function field | `kernel/core/bcm2711_pins.c` in C, `erx_gpio_core` in Erlang (planned), `erx_rp1_core` | one `plan/2` per kind |
+| cores that compute function and pull fields | `kernel/core/bcm2711_pins.c` in C, `erx_gpio_core` in Erlang (planned), `erx_rp1_core` | one `plan/2` per kind |
 | how a write is checked | the root compares the words it wrote with a second reading | the planner, run again over a second reading |
 | a pin that does not take its setting | the root reports it, and every domain starts | the release boots the larger of its two configurations whose devices are set, or none |
-| what a writer can set | functions on the board; functions never on the header at run time; no pulls off the header | function, pull and level, wherever the table says |
+| what a writer can set | functions and pulls on the board; functions never on the header at run time; no pulls off the header | function, pull and level, wherever the table says |
 | a driver that drives a line | its own register writes (`erx_rp1:phy_reset/1`) | a state name |
 | what remembers a device's pins | nothing; the root writes once | nothing; the state is read from the registers |
 | a unit needed by two holders | the root at boot and the GPIO driver's domain after | one holder, which is also the boot-time writer |

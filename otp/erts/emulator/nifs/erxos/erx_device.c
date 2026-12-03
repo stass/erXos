@@ -420,18 +420,23 @@ same_window(const erx_device_window_t *a, const erx_device_window_t *b)
 	return (a->present && b->present && a->object == b->object && a->base == b->base);
 }
 
-/* Whether any window of the record and any of the spec, of one form, share a byte. */
+/*
+ * Whether any window of the record and any of the spec, of one form, share a byte of what
+ * their registers reach: the fixed window's reach (a block past a tree's range included), and
+ * any other window's size.
+ */
 static bool
-windows_meet(const erx_device_t *record, const erx_device_spec_t *spec)
+windows_meet(const erx_device_t *record, const erx_device_spec_t *spec, const erx_device_peripheral_t *peripheral)
 {
 	for (uint32_t mine = 0; mine < ERX_DEVICE_WINDOWS_MAX && record->form == spec->form; mine++) {
 		const erx_device_window_t *const a = &record->given[mine];
+		const uint64_t a_bytes = mine == record->fixed ? record->reach : a->size;
 
 		for (uint32_t theirs = 0; theirs < ERX_DEVICE_WINDOWS_MAX; theirs++) {
 			const erx_device_window_t *const b = &spec->windows[theirs];
 
-			if (a->present && b->present && a->object == b->object && a->base < b->base + b->size &&
-			    b->base < a->base + a->size)
+			if (a->present && b->present && a->object == b->object &&
+			    a->base < b->base + window_bytes_at(spec, peripheral, theirs) && b->base < a->base + a_bytes)
 				return (true);
 		}
 	}
@@ -489,7 +494,7 @@ find_open(const erx_device_spec_t *spec, const erx_device_peripheral_t *peripher
 			*status = same_spec(record, spec, peripheral) ? ERX_OK : ERX_EBUSY;
 			return (true);
 		}
-		if (windows_meet(record, spec) ||
+		if (windows_meet(record, spec, peripheral) ||
 		    (spec->memory_size != 0 && record->memory_size != 0 && record->memory == spec->memory)) {
 			*status = ERX_EBUSY;
 			return (true);
