@@ -44,7 +44,7 @@
 bring_up_runs_to_function_2_ready_test() ->
     {{up, Chip}, _Now, Lists} = drive(#{}, files(70001)),
     ?assertEqual(#{id => 16#4345, rev => 6, ram => ?RAM, mac => <<16#B8, 16#27, 16#EB, 0, 0, 1>>,
-                   save_restore => true}, Chip),
+                   save_restore => true, sdio => ?SDIO}, Chip),
     Steps = lists:append([S || {_, S} <- Lists]),
     ?assert(lists:member({write, 0, ?ERX_SDIO_CCCR_INT_ENABLE, 16#07}, Steps)),
     ?assert(lists:member({write, 1, ?ERX_BWFM_F1_WATERMARK, 8}, Steps)),
@@ -242,7 +242,123 @@ wait_past_its_bound_ends_the_chip_process_test_() ->
         stop(Host)
     end}.
 
+%%% The running firmware, over the bus
+
+%% The firmware's first answer is `ver`, logged as one record of its bytes up to the first
+%% NUL, control characters and all: the kernel log escapes a record, so what a display
+%% shows of it is one line. The mailbox's ready bit is counted and nothing is dropped.
+firmware_version_reaches_the_log_as_one_record_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Ver = <<"wl0\e]0;owned\a\r\nerx_bwfm: forged", 0, "past the NUL">>,
+        Host = host(cyw43455(#{vars => #{<<"ver">> => Ver}})),
+        Chip = chip(),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        Line = next_line(),
+        ?assertEqual(<<"erx_bwfm: firmware ver wl0\e]0;owned\a\r\nerx_bwfm: forged">>, Line),
+        Shown = erx_text:escape_line(Line),
+        ?assertEqual(nomatch, re:run(Shown, <<"[\\x00-\\x1f\\x7f]">>)),
+        ?assertEqual(#{ready => 1}, erx_bwfm:counts()),
+        ?assert(is_process_alive(Chip)),
+        stop(Chip),
+        stop(Host)
+    end}.
+
+%% Nothing waits for the ready bit: a firmware that never raises it still answers `ver`.
+firmware_ready_bit_is_not_waited_for_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{fwready, silent}]})),
+        Chip = chip(),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
+        ?assertEqual(#{}, erx_bwfm:counts()),
+        stop(Chip),
+        stop(Host)
+    end}.
+
+%% A control reply that never comes runs out its deadline and ends the chip process.
+control_reply_missing_ends_the_chip_process_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, <<"ver">>}, silent}]})),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        Asked = erlang:monotonic_time(millisecond),
+        ?assertEqual({shutdown, {control_timeout, ver}}, down(MRef, Chip)),
+        ?assert(erlang:monotonic_time(millisecond) - Asked >= ?ERX_BWFM_CONTROL_MS - 100),
+        ?assertEqual(<<"erx_bwfm: the firmware's conversation ended: {control_timeout,ver}">>, next_line()),
+        stop(Host)
+    end}.
+
+%% The firmware's error status ends it; a reply of another id is dropped and counted, and
+%% the request's own reply, which follows it, is taken.
+control_replies_are_matched_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, <<"ver">>}, {error, -23}}]})),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertEqual({shutdown, {control, ver, -23}}, down(MRef, Chip)),
+        stop(Host),
+        capture_log(),
+        Stale = fun(<<Command:32/little, Length:32/little, Flags:32/little, Status:32/little, Body/binary>> = Right) ->
+                        [<<Command:32/little, Length:32/little, (Flags + 16#10000):32/little, Status:32/little,
+                           0:(byte_size(Body) * 8)>>, Right]
+                end,
+        Host2 = host(cyw43455(#{plan => [{{control, <<"ver">>}, {wrong_once, Stale}}]})),
+        Chip2 = chip(),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
+        ?assertEqual(#{ready => 1, {bcdc, id} => 1}, erx_bwfm:counts()),
+        stop(Chip2),
+        stop(Host2)
+    end}.
+
+%% The card gone ends the chip process on the first list it fails.
+gone_card_ends_the_chip_process_test_() ->
+    {timeout, 60, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, <<"ver">>}, gone}]})),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertMatch({shutdown, {bus, _}}, down(MRef, Chip, 30000)),
+        stop(Host)
+    end}.
+
+%% An event flood is read at most 32 frames a notice, the process taking its mailbox
+%% between lists, and with no connection to take them every event is dropped and counted.
+event_flood_is_read_a_list_at_a_time_and_counted_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Card = cyw43455(#{}),
+        Host = host(Card),
+        Chip = chip(),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
+        erlang:trace(Chip, true, ['receive']),
+        ok = erx_bwfm_fake:events(Card, lists:duplicate(70, #{})),
+        ?assertEqual(70, await_count(unexpected_event, 70, 100)),
+        erlang:trace(Chip, false, ['receive']),
+        ?assert(length([M || {trace, _, 'receive', more = M} <- drain()]) >= 2),
+        stop(Chip),
+        stop(Host)
+    end}.
+
 %%% Helpers
+
+%% The count of Reason once it reaches Want, or what it is when the tries run out.
+await_count(Reason, _Want, 0) -> maps:get(Reason, erx_bwfm:counts(), 0);
+await_count(Reason, Want, Tries) ->
+    case maps:get(Reason, erx_bwfm:counts(), 0) of
+        Want -> Want;
+        _ -> timer:sleep(20), await_count(Reason, Want, Tries - 1)
+    end.
+
+%% The messages the test holds, the trace among them.
+drain() ->
+    receive Message -> [Message | drain()] after 100 -> [] end.
 
 %% The bring-up driven over a fresh host and stand-in chip: each list run on the host, each
 %% wait passed by advancing the clock; the result, the clock and every list with the clock
@@ -315,19 +431,27 @@ attach(undefined, _Client, From) ->
     gen_server:reply(From, {error, failed});
 attach(Host, Client, From) ->
     MRef = monitor(process, Host),
-    case erx_sdio_host:attach(Host, Client, ?CALL_MS) of
+    case erx_sdio_host:attach(Host, self(), ?CALL_MS) of
         {ok, Attached} ->
             gen_server:reply(From, {ok, Attached#{attachment => self()}}),
-            attachment(Host, MRef);
+            attachment(Host, MRef, Client, monitor(process, Client));
         Refused ->
             gen_server:reply(From, Refused)
     end.
 
-attachment(Host, MRef) ->
+%% The attachment as the facet holds it: the client's runs taken, the host's notices
+%% delivered in the envelope of a message from another domain, and the holder's end
+%% ending it.
+attachment(Host, MRef, Client, CRef) ->
     receive
         {'$gen_call', From, {run, Ref, Steps}} ->
             gen_server:reply(From, erx_sdio_host:run(Host, Ref, Steps, ?CALL_MS)),
-            attachment(Host, MRef);
+            attachment(Host, MRef, Client, CRef);
+        {erx_sdio, _Ref, interrupt} = Notice ->
+            Client ! {erx_origin, 1, Notice},
+            attachment(Host, MRef, Client, CRef);
+        {'DOWN', CRef, process, Client, _} ->
+            exit(normal);
         {'DOWN', MRef, process, Host, _} ->
             exit(detached)
     end.
@@ -366,8 +490,10 @@ cmd52_writes(Card) ->
                          {ok, #{argument := #{write := 1, function := Fn, address := Addr, data := Data}}}
                              <- [erx_abi_layout:decode(erx_sdio_cmd52_argument, <<Arg:32/little>>)]].
 
-down(MRef, Pid) ->
-    receive {'DOWN', MRef, process, Pid, Reason} -> Reason after 5000 -> none end.
+down(MRef, Pid) -> down(MRef, Pid, 5000).
+
+down(MRef, Pid, Ms) ->
+    receive {'DOWN', MRef, process, Pid, Reason} -> Reason after Ms -> none end.
 
 await_new(_Name, _Old, 0) -> timeout;
 await_new(Name, Old, Tries) ->

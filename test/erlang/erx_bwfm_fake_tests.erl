@@ -25,7 +25,8 @@ bring_up_runs_to_a_firmware_that_is_ready_test() ->
     ok = rearm(Bus),
     ok = notice(Bus),
     ?assertEqual(?ERX_BWFM_INT_HOST_MAILBOX, core(Bus, ?ERX_BWFM_SDIO_INT_STATUS) band ?ERX_BWFM_INT_HOST_MAILBOX),
-    ?assertEqual(?ERX_BWFM_TO_HOST_FIRMWARE_READY, core(Bus, ?ERX_BWFM_SDIO_TO_HOST_MAILBOX_DATA)),
+    ?assertEqual(?ERX_BWFM_TO_HOST_FIRMWARE_READY bor (?ERX_BWFM_SDPCM_VERSION bsl ?ERX_BWFM_SDPCM_VERSION_SHIFT),
+                 core(Bus, ?ERX_BWFM_SDIO_TO_HOST_MAILBOX_DATA)),
     ok = clear(Bus, ?ERX_BWFM_INT_HOST_MAILBOX),
     ?assertEqual(0, core(Bus, ?ERX_BWFM_SDIO_INT_STATUS)),
     done(Bus).

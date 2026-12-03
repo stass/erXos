@@ -60,9 +60,9 @@ CR4's reset vector, as `{firmware, short}`.
 
 -doc "The firmware image and the NVRAM text the chip process read from its files.".
 -type files() :: #{firmware := binary(), nvram := binary()}.
--doc "The chip once its firmware runs: identity, RAM, the NVRAM's address and save-and-restore.".
+-doc "The chip once its firmware runs: identity, RAM, the NVRAM's address, save-and-restore and the SDIO core's base.".
 -type chip() :: #{id := ?ERX_BWFM_CHIP_43455, rev := 0..?ERX_BWFM_CHIP_REV_MASK, ram := pos_integer(),
-                  mac := <<_:48>> | none, save_restore := boolean()}.
+                  mac := <<_:48>> | none, save_restore := boolean(), sdio := non_neg_integer()}.
 -doc "What erx_bwfm does next.".
 -type action() :: {run, [erx_sdio:step()]} | {wait, pos_integer()} | {up, chip()} | {fail, reason()}.
 -doc """
@@ -167,7 +167,8 @@ advance(#boot{todo = [Op | Todo], facts = Facts} = Boot) ->
         {then, Ops, Next} -> advance(Boot#boot{todo = Ops ++ Todo, facts = Next})
     end;
 advance(#boot{todo = [], facts = Facts}) ->
-    {{up, maps:with([id, rev, ram, mac, save_restore], Facts)}, done}.
+    #{cores := #{sdio := #{base := Sdio}}} = Facts,
+    {{up, (maps:with([id, rev, ram, mac, save_restore], Facts))#{sdio => Sdio}}, done}.
 
 %%% The operations: each begins as a list, a wait or further operations
 

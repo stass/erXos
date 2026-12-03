@@ -87,6 +87,9 @@ limit bwfm_to_host_firmware_halt u32 0x10
 # (h:79-80; c:438-442).
 limit bwfm_sdpcm_version u32 4
 limit bwfm_sdpcm_version_shift u32 16
+# The version field of the chip's data word to the host, eight bits at that shift
+# (brcmfmac sdio.c:282-283, HMB_DATA_VERSION_MASK).
+limit bwfm_sdpcm_version_mask u32 0xff
 
 # The common core, the enumeration's root at the backplane's fixed base (reg:20); its
 # register 0 holds the chip id in bits 15:0 and the revision in bits 19:16 (reg:21-23),
@@ -277,6 +280,10 @@ limit bwfm_bcdc_version u8 2
 # The control deadline: brcmfmac waits 2.5 s for a control reply (FreeBSD brcmfmac
 # sdio.c:39-40), where OpenBSD waits 1 s (bwfm.c:1707).
 limit bwfm_control_ms u32 2500
+# The buffer a text answer (ver, clmver) is asked into: brcmfmac reads both into
+# BRCMF_DCMD_SMLEN bytes (common.c:283, 378, 401), a value its ISC copy does not define;
+# 256 is erXos's choice, the firmware cutting a longer text at it.
+limit bwfm_text_bytes u32 256
 
 # The clmload header: the flags, the download type, the chunk's length and a CRC, then
 # the chunk; the first chunk flagged as the beginning, the last as the end, every one

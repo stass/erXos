@@ -6,7 +6,7 @@ require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
-# Runs the EUnit cases of the WiFi chip process's bring-up to function 2 ready
+# Runs the EUnit cases of the WiFi chip process's bring-up and its bus over the fake chip
 # (test/erlang/erx_bwfm_tests.erl; docs/design-wifi.md, "The chip" and "Failure handling"):
 # erx_bwfm_boot driven over the SDIO host and the stand-in card playing a CYW43455 chip,
 # then erx_bwfm over the same, compiled from source on stock's emulator. Then each seeded fault is planted and
@@ -17,7 +17,9 @@ require_relative '../fixtures/erlang_build'
 # block short, the 43456 accepted, the window's high byte, the pull-ups left on, the clock
 # kept after the reload, the download without ALP, HT asked for over the download's clock,
 # save-and-restore below PMU revision 17, the revision without its mask, the PMU's
-# capabilities read without the common core's PMU bit).
+# capabilities read without the common core's PMU bit), and the running firmware's (the
+# control deadline removed, the 32-frame cap of a notice removed, the firmware's text logged
+# past its first NUL).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk erx_wifi].freeze
@@ -115,7 +117,17 @@ class ErxBwfmTest < Minitest::Test
               case_name: 'window_is_honoured_and_can_stall_test'),
     Fault.new(name: 'a reply taken whatever its id', source: BCDC,
               from: "{Waited, _} when Waited =/= Id -> throw({drop, {bcdc, id}});\n        ", to: '',
-              case_name: 'reply_of_another_id_is_dropped_test')
+              case_name: 'reply_of_another_id_is_dropped_test'),
+    Fault.new(name: 'the control deadline removed', source: BWFM,
+              from: 'Timer = erlang:start_timer(?ERX_BWFM_CONTROL_MS, self(), control),', to: 'Timer = make_ref(),',
+              case_name: 'control_reply_missing_ends_the_chip_process_test_'),
+    Fault.new(name: 'the 32-frame cap of a notice removed', source: BWFM,
+              from: "frames(State, 0) ->\n    State#state{more = true};\n", to: '',
+              case_name: 'event_flood_is_read_a_list_at_a_time_and_counted_test_'),
+    Fault.new(name: "the firmware's text logged past its first NUL", source: BWFM,
+              from: '{ok, Text} -> text_line(<<"firmware ver ">>, Text);',
+              to: '{ok, _Text} -> text_line(<<"firmware ver ">>, Value);',
+              case_name: 'firmware_version_reaches_the_log_as_one_record_test_')
   ].freeze
 
   def test_bring_up_passes_under_eunit

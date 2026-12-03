@@ -1119,8 +1119,12 @@ source can:
 SDIO core's interrupt status read and cleared, the mailbox read when
 it says so, then the frames of function 2, and `rearm` last once
 function 2 has nothing more or 32 frames have been read, whichever
-comes first. A card whose interrupt is still asserted at the rearm
-brings the next notice at the next poll, so a firmware that always has
+comes first. The status is cleared before any frame is read, so a frame
+that arrives after the clear raises the next notice rather than being
+lost behind it. A card whose interrupt is still asserted at the rearm
+brings the next notice at the next poll, and a list that stops at 32
+frames with more waiting sends the process a message for the next list,
+behind the messages already in its mailbox, so a firmware that always has
 another frame cannot keep the process from its mailbox, where the
 station's requests and the network domain's frames wait. A frame is read one of two ways, as
 OpenBSD reads it (`if_bwfm_sdio.c:1213-1263`):

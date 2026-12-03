@@ -51,7 +51,7 @@ an empty frame that carries the new grant.
 -include("generated/erx_abi.hrl").
 
 %% The card and the test's knobs.
--export([card/1, configure/3, event/2, data/2, glom/2, raw/2, sent/1, log/1, event_frame/1]).
+-export([card/1, configure/3, event/2, events/2, data/2, glom/2, raw/2, sent/1, log/1, event_frame/1]).
 %% The firmware's model, which the stand-in card calls as the chip.
 -export([firmware/1, started/1, core_read/2, core_write/3, f2_read/2, f2_write/2, level/1, gone/1, info/2]).
 
@@ -107,6 +107,8 @@ card(Options) ->
 configure(Card, Key, Value) -> call(Card, {configure, Key, Value}).
 -doc "Queues an event frame of Fields (event_frame/1).".
 event(Card, Fields) -> call(Card, {queue, [{event, Fields}]}).
+-doc "Queues an event frame for each of FieldsList at once, so one notice finds them all.".
+events(Card, FieldsList) -> call(Card, {queue, [{event, Fields} || Fields <- FieldsList]}).
 -doc "Queues a data frame carrying Ethernet, behind a BCDC data header.".
 data(Card, Ethernet) -> call(Card, {queue, [{data, Ethernet}]}).
 -doc "Queues a glom descriptor and its superframe of Subframes, each `{event, Fields}` or `{data, Ethernet}`.".
@@ -160,7 +162,7 @@ firmware(Options) ->
 started(#{started := true} = Fw) -> Fw;
 started(Fw) -> exchange(fwready, Fw#{started := true}, fun ready/2).
 
-ready(pass, Fw) -> mailbox(?ERX_BWFM_TO_HOST_FIRMWARE_READY, Fw);
+ready(pass, Fw) -> mailbox(?ERX_BWFM_TO_HOST_FIRMWARE_READY bor (4 bsl 16), Fw);
 ready({error, _Why}, Fw) -> mailbox(?ERX_BWFM_TO_HOST_FIRMWARE_HALT, Fw);
 ready({wrong_once, Word}, Fw) -> mailbox(Word, Fw).
 
