@@ -1292,9 +1292,9 @@ sync id, so a later result is dropped as `unexpected_event`. A
 firmware that never ends a scan costs one scan, not the radio.
 
 Nothing above the seam names a firmware variable, command or event
-number: only `erx_bwfm` and its cores include `abi/formats/bwfm.txt`'s
-generated headers, and no other module but the supervisor calls one of
-them, which a build check holds. A second chip, or a SoftMAC chip with an MLME of the host's,
+number: only `erx_bwfm` and its cores name what `abi/formats/bwfm.txt`
+declares, every name of which is under its prefix `bwfm`, and no other
+module but the supervisor calls one of them, which build checks hold. A second chip, or a SoftMAC chip with an MLME of the host's,
 replaces the chip process and nothing else. The seam is these few
 requests and no table of optional driver operations: wpa_supplicant's
 driver interface has 193 (`driver.h:3543`), drawn around every driver's

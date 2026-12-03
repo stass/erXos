@@ -1,0 +1,203 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# The CYW43455's registers and the host's formats on its SDIO interface, as the WiFi
+# domain's chip process reads and writes them (docs/design-wifi.md, "The chip").
+#
+# Every name is under the prefix bwfm, and only erx_bwfm and its cores name one: the
+# chokepoint bwfm-names-in-the-chip refuses a bwfm name anywhere else, so nothing above
+# the seam to the station names a register, command or event number (docs/design-wifi.md,
+# "The seam to the station").
+#
+# The facts are OpenBSD 8.0's ISC-licensed driver (docs/design-wifi.md, "Sources"):
+# h: sys/dev/sdmmc/if_bwfm_sdio.h, c: sys/dev/sdmmc/if_bwfm_sdio.c,
+# reg: sys/dev/ic/bwfmreg.h, bwfm.c: sys/dev/ic/bwfm.c, at the line cited; and FreeBSD
+# 95719d8's ISC-licensed brcmfmac, sdio.c, where named so.
+prefix bwfm
+
+# Function 1's registers (h:31-32, 41-44, 68-72).
+limit bwfm_f1_watermark u32 0x10008
+limit bwfm_f1_device_ctl u32 0x10009
+limit bwfm_f1_window_low u32 0x1000a
+limit bwfm_f1_window_mid u32 0x1000b
+limit bwfm_f1_window_high u32 0x1000c
+limit bwfm_f1_chip_clock u32 0x1000e
+limit bwfm_f1_wake_ctl u32 0x1001e
+limit bwfm_f1_sleep u32 0x1001f
+# The chip-clock register's bits: forcing ALP or HT, asking for either, forcing the
+# hardware clock request off, and each clock's availability (h:45-52).
+limit bwfm_clock_force_alp u8 0x01
+limit bwfm_clock_force_ht u8 0x02
+limit bwfm_clock_alp_request u8 0x08
+limit bwfm_clock_ht_request u8 0x10
+limit bwfm_clock_hw_request_off u8 0x20
+limit bwfm_clock_alp_available u8 0x40
+limit bwfm_clock_ht_available u8 0x80
+# The wake control's wait for HT (h:69), and the sleep register's keep-on (KSO) and
+# device-on bits (h:71-72).
+limit bwfm_wake_ht_wait u8 0x02
+limit bwfm_sleep_kso u8 0x01
+limit bwfm_sleep_device_on u8 0x02
+
+# The backplane window: the window registers take a backplane address's bit 15 (as bit
+# 7 of the low register), bits 23:16 and bits 31:24, and an access at the address's low
+# 15 bits with bit 15 set goes through the window 4 bytes wide (h:74-76; c:768-781,
+# 912-950).
+limit bwfm_window_bytes u32 0x8000
+limit bwfm_window_offset_mask u32 0x7fff
+limit bwfm_window_access_4b u32 0x8000
+
+# The SDIO device core's registers, at their offsets in the core (h:87, 132, 137-149).
+limit bwfm_sdio_int_status u32 0x20
+limit bwfm_sdio_host_int_mask u32 0x24
+limit bwfm_sdio_to_chip_mailbox u32 0x40
+limit bwfm_sdio_to_chip_mailbox_data u32 0x48
+limit bwfm_sdio_to_host_mailbox_data u32 0x4c
+# The interrupt status's host mailbox bits: the flow-control state and its change, a
+# frame waiting, the mailbox's data word, and the four together (h:94-102); the chip
+# leaving doze (h:120).
+limit bwfm_int_flow_state u32 0x10
+limit bwfm_int_flow_change u32 0x20
+limit bwfm_int_frame u32 0x40
+limit bwfm_int_host_mailbox u32 0x80
+limit bwfm_int_host_mask u32 0xf0
+limit bwfm_int_chip_active u32 0x20000000
+# The host's acknowledgement in the mailbox to the chip (h:139), and the bits of the
+# chip's data word to the host: a NAK handled, the device ready, flow control, the
+# firmware ready and the firmware halted (h:145-149).
+limit bwfm_mailbox_int_ack u32 0x02
+limit bwfm_mailbox_nak_handled u32 0x01
+limit bwfm_mailbox_device_ready u32 0x02
+limit bwfm_mailbox_flow_control u32 0x04
+limit bwfm_mailbox_firmware_ready u32 0x08
+limit bwfm_mailbox_firmware_halt u32 0x10
+# The SDPCM protocol version the host writes to the mailbox data word, at its shift
+# (h:79-80; c:438-442).
+limit bwfm_sdpcm_version u32 4
+limit bwfm_sdpcm_version_shift u32 16
+
+# The common core, the enumeration's root at the backplane's fixed base (reg:20); its
+# register 0 holds the chip id in bits 15:0 and the revision in bits 19:16 (reg:21-23),
+# and register 0xfc the enumeration ROM's address (reg:34).
+limit bwfm_chip_base u32 0x18000000
+limit bwfm_chip_id_mask u32 0xffff
+limit bwfm_chip_rev_shift u32 16
+limit bwfm_chip_rev_mask u32 0xf
+limit bwfm_chip_rom_pointer u32 0xfc
+# The CYW43455 is chip 0x4345 at every revision but 9, which is the 43456 (c:377-381).
+limit bwfm_chip_43455 u32 0x4345
+limit bwfm_chip_43456_rev u32 9
+# The enumeration ROM is read as one block of at most this many bytes, erXos's bound,
+# since neither driver bounds its walk (docs/design-wifi.md, "The ROM and the RAM").
+limit bwfm_erom_bytes u32 4096
+
+# A core's agent (wrapper) registers, at their offsets in the agent: I/O control, with
+# the clock, the forced gated clock and the CR4's halt, and reset control, with its reset
+# bit (reg:57-59, 63-65).
+limit bwfm_agent_io_ctl u32 0x408
+limit bwfm_agent_clock u32 0x0001
+limit bwfm_agent_force_gated_clock u32 0x0002
+limit bwfm_agent_cpu_halt u32 0x0020
+limit bwfm_agent_reset_ctl u32 0x800
+limit bwfm_agent_reset u32 0x0001
+# The core ids the enumeration ROM names (reg:68-75).
+limit bwfm_core_common u32 0x800
+limit bwfm_core_80211 u32 0x812
+limit bwfm_core_pmu u32 0x827
+limit bwfm_core_sdio u32 0x829
+limit bwfm_core_arm_cr4 u32 0x83e
+# The ARM CR4's capability register, with its two bank counts, its bank index and the
+# selected bank's information: the bank's size in blocks less one, and its 1 KiB block
+# flag (reg:86-94); its RAM starts at 0x198000 (bwfm.c:1564).
+limit bwfm_cr4_cap u32 0x04
+limit bwfm_cr4_cap_banks_a_mask u32 0x0f
+limit bwfm_cr4_cap_banks_b_mask u32 0xf0
+limit bwfm_cr4_cap_banks_b_shift u32 4
+limit bwfm_cr4_bank_index u32 0x40
+limit bwfm_cr4_bank_info u32 0x44
+limit bwfm_cr4_bank_size_mask u32 0x7f
+limit bwfm_cr4_bank_1k u32 0x200
+limit bwfm_cr4_ram_base u32 0x198000
+
+# The NVRAM text is read up to this many bytes (docs/design-wifi.md, "The NVRAM"). A
+# u16, so the converted image, at most the bound plus 8 bytes, counts its 4-byte words
+# in the length token's 16 bits and the count never wraps (bwfm.c:3075 masks it).
+limit bwfm_nvram_bytes u16 16384
+
+# SDPCM's hardware header: the frame's length and its complement (h:151-154).
+layout bwfm_sdpcm_hw wire_le 4 4
+  field length u16 0
+  field check u16 2
+
+# SDPCM's software header: the sequence number, the channel in the low 4 bits of the
+# channel byte, the next frame's length in 16-byte units, the data's offset from the
+# frame's start, flow control, the highest sequence number the chip takes, and a
+# reserved word (h:164-178).
+layout bwfm_sdpcm_sw wire_le 4 8
+  field sequence u8 0
+  field channel u8 1
+  field next_length u8 2
+  field data_offset u8 3
+  field flow_control u8 4
+  field max_sequence u8 5
+  field reserved u16 6
+# The channels (h:167-172).
+limit bwfm_channel_control u8 0
+limit bwfm_channel_event u8 1
+limit bwfm_channel_data u8 2
+limit bwfm_channel_glom u8 3
+limit bwfm_channel_mask u8 0x0f
+
+# BCDC's control header: the command, the length, the flags and the status; the flags
+# carry an error bit, the set bit, the interface in bits 15:12 and the request's id in
+# bits 31:16 (reg:314-329). The commands that get and set a named variable (reg:310-311).
+layout bwfm_bcdc_control wire_le 4 16
+  field command u32 0
+  field length u32 4
+  field flags u32 8
+  field status u32 12
+limit bwfm_bcdc_error u32 0x1
+limit bwfm_bcdc_set u32 0x2
+limit bwfm_bcdc_interface_shift u32 12
+limit bwfm_bcdc_id_shift u32 16
+limit bwfm_command_get_var u32 262
+limit bwfm_command_set_var u32 263
+# BCDC's data header: the flags, with the protocol version in bits 7:4, the priority, the
+# interface in the low 4 bits of the second flags, and the data's offset in 4-byte words
+# (reg:331-341).
+layout bwfm_bcdc_data wire_le 4 4
+  field flags u8 0
+  field priority u8 1
+  field flags2 u8 2
+  field data_offset u8 3
+limit bwfm_bcdc_version u8 2
+limit bwfm_bcdc_version_shift u8 4
+# The control deadline: brcmfmac waits 2.5 s for a control reply (FreeBSD brcmfmac
+# sdio.c:39-40), where OpenBSD waits 1 s (bwfm.c:1707).
+limit bwfm_control_ms u32 2500
+
+# The clmload header: the flags, the download type, the chunk's length and a CRC, then
+# the chunk; the first chunk flagged as the beginning, the last as the end, every one
+# with handler version 1; the CLM's type, and the largest chunk (reg:785-794).
+layout bwfm_dload wire_le 4 12
+  field flags u16 0
+  field type u16 2
+  field length u32 4
+  field crc u32 8
+limit bwfm_dload_begin u16 0x0002
+limit bwfm_dload_end u16 0x0004
+limit bwfm_dload_handler_1 u16 0x1000
+limit bwfm_dload_type_clm u16 2
+limit bwfm_dload_max u32 1400
+
+# An event frame's ethertype and Broadcom's OUI (reg:759, 780), and the events a station
+# sets in the firmware's mask (bwfm.c:492-500; reg:662-722).
+limit bwfm_ethertype_event u16 0x886c
+limit bwfm_oui u32 0x001018
+limit bwfm_event_auth u32 3
+limit bwfm_event_deauth u32 5
+limit bwfm_event_assoc u32 7
+limit bwfm_event_disassoc u32 11
+limit bwfm_event_link u32 16
+limit bwfm_event_eapol u32 25
+limit bwfm_event_if u32 54
+limit bwfm_event_escan_result u32 69

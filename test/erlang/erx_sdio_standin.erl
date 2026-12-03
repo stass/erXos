@@ -22,11 +22,6 @@
 %% once asked with it.
 -define(R4(Functions), ((Functions bsl 28) bor 16#00300000)).
 -define(READY, 16#80000000).
-%% Function 1's backplane window registers and the 4-byte access flag (if_bwfm_sdio.h).
--define(WINDOW_LOW, 16#1000A).
--define(WINDOW_MID, 16#1000B).
--define(WINDOW_HIGH, 16#1000C).
--define(ACCESS_4B, 16#8000).
 
 %% A card as the player holds it: its registers by {Function, Address}, what it does with
 %% a command (normal, silent: no event at all; timeout: the controller's command timeout;
@@ -189,9 +184,9 @@ register(Fn, Addr, #{regs := Regs} = C) ->
 
 %% The backplane word a function-1 access with the 4-byte flag reaches through the window
 %% its registers set, if the card has one there.
-backplane(1, Addr, #{regs := Regs, backplane := Backplane}) when Addr band ?ACCESS_4B =/= 0 ->
-    Window = (maps:get({1, ?WINDOW_HIGH}, Regs, 0) bsl 24) bor (maps:get({1, ?WINDOW_MID}, Regs, 0) bsl 16)
-        bor ((maps:get({1, ?WINDOW_LOW}, Regs, 0) band 16#80) bsl 8),
+backplane(1, Addr, #{regs := Regs, backplane := Backplane}) when Addr band ?ERX_BWFM_WINDOW_ACCESS_4B =/= 0 ->
+    Window = (maps:get({1, ?ERX_BWFM_F1_WINDOW_HIGH}, Regs, 0) bsl 24) bor (maps:get({1, ?ERX_BWFM_F1_WINDOW_MID}, Regs, 0) bsl 16)
+        bor ((maps:get({1, ?ERX_BWFM_F1_WINDOW_LOW}, Regs, 0) band 16#80) bsl 8),
     maps:find(Window bor (Addr band 16#7FFF), Backplane);
 backplane(_Fn, _Addr, _C) ->
     error.

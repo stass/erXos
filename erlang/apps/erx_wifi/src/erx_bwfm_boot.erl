@@ -33,34 +33,19 @@ fails it as `{chip, Id, Rev}`, since the image carries only the 43455's files.
 -define(CCCR_IOE, 16#02).
 -define(CCCR_IOR, 16#03).
 -define(F1_BIT, 16#02).
-%% Function 1's backplane window: a backplane address's bit 15 (as bit 7), bits 23:16 and
-%% bits 31:24 written to 1000Ah, 1000Bh and 1000Ch; an access at the low 15 bits with bit
-%% 15 set goes through the window 4 bytes wide (if_bwfm_sdio.c:768-781, 912-950;
-%% if_bwfm_sdio.h:41-43, 74-76).
--define(WINDOW_LOW, 16#1000A).
--define(WINDOW_MID, 16#1000B).
--define(WINDOW_HIGH, 16#1000C).
--define(WINDOW_OFFSET_MASK, 16#7FFF).
--define(ACCESS_4B, 16#8000).
-%% chipcommon's base; its register 0 holds the chip id in bits 15:0 and the revision in
-%% bits 19:16 (bwfmreg.h:20-23).
--define(CHIPCOMMON, 16#18000000).
-%% The CYW43455 is chip 0x4345 at every revision but 9, which is the 43456
-%% (if_bwfm_sdio.c:377-381).
--define(CYW43455, 16#4345).
--define(CYW43456_REV, 9).
+%% The chip's registers, the backplane window and the chip ids are abi/formats/bwfm.txt's.
 
 -doc "Where the bring-up is: the list in flight, or the ready wait and its deadline.".
 -opaque boot() :: sizes | {ready, Deadline :: integer()} | identity.
 -doc "What erx_bwfm does next.".
 -type action() :: {run, [erx_sdio:step()]} | {wait, pos_integer()}
-                | {up, #{id := ?CYW43455, rev := 0..15}} | {fail, reason()}.
+                | {up, #{id := ?ERX_BWFM_CHIP_43455, rev := 0..?ERX_BWFM_CHIP_REV_MASK}} | {fail, reason()}.
 -doc """
 Why the bring-up failed: function 1 not ready within its bound, a chip other than the
 43455, an answer of another shape than its list, a step's error with its index, or the
 run's own error (`failed` when the attachment ended, `stale`, `busy`).
 """.
--type reason() :: {ready, timeout} | {chip, 0..16#FFFF, 0..15} | malformed
+-type reason() :: {ready, timeout} | {chip, 0..?ERX_BWFM_CHIP_ID_MASK, 0..?ERX_BWFM_CHIP_REV_MASK} | malformed
                 | {step, non_neg_integer(), term()} | atom().
 -type event() :: {ok, list()} | {error, {non_neg_integer(), term()}, list()} | {error, term()} | waited.
 
@@ -78,7 +63,7 @@ next({error, Why}, _Now, _Boot) ->
 next({ok, [ok, ok, ok]}, Now, sizes) ->
     ready_read({ready, Now + ?ERX_WIFI_READY_BOUND_MS});
 next({ok, [Ready]}, _Now, {ready, _Deadline}) when is_integer(Ready), Ready band ?F1_BIT =/= 0 ->
-    {{run, window_read(?CHIPCOMMON)}, identity};
+    {{run, window_read(?ERX_BWFM_CHIP_BASE)}, identity};
 next({ok, [Ready]}, Now, {ready, Deadline} = Boot) when is_integer(Ready) ->
     case Now >= Deadline of
         true -> {{fail, {ready, timeout}}, done};
@@ -87,19 +72,22 @@ next({ok, [Ready]}, Now, {ready, Deadline} = Boot) when is_integer(Ready) ->
 next(waited, _Now, {ready, _Deadline} = Boot) ->
     ready_read(Boot);
 next({ok, [ok, ok, ok, <<Word:32/little>>]}, _Now, identity) ->
-    {identify(Word band 16#FFFF, (Word bsr 16) band 16#F), done};
+    {identify(Word band ?ERX_BWFM_CHIP_ID_MASK, (Word bsr ?ERX_BWFM_CHIP_REV_SHIFT) band ?ERX_BWFM_CHIP_REV_MASK), done};
 next(_Event, _Now, _Boot) ->
     {{fail, malformed}, done}.
 
 ready_read(Boot) ->
     {{run, [{read, 0, ?CCCR_IOR}]}, Boot}.
 
-%% The window set to Address and the 4-byte read of its register.
+%% The window set to Address, its bit 15 as bit 7 of the low register, bits 23:16 and bits
+%% 31:24, and the 4-byte read of its register at its low 15 bits with bit 15 set
+%% (if_bwfm_sdio.c:768-781, 912-950).
 window_read(Address) ->
-    [{write, 1, ?WINDOW_LOW, (Address bsr 8) band 16#80},
-     {write, 1, ?WINDOW_MID, (Address bsr 16) band 16#FF},
-     {write, 1, ?WINDOW_HIGH, (Address bsr 24) band 16#FF},
-     {read, 1, (Address band ?WINDOW_OFFSET_MASK) bor ?ACCESS_4B, 4, incr}].
+    [{write, 1, ?ERX_BWFM_F1_WINDOW_LOW, (Address bsr 8) band 16#80},
+     {write, 1, ?ERX_BWFM_F1_WINDOW_MID, (Address bsr 16) band 16#FF},
+     {write, 1, ?ERX_BWFM_F1_WINDOW_HIGH, (Address bsr 24) band 16#FF},
+     {read, 1, (Address band ?ERX_BWFM_WINDOW_OFFSET_MASK) bor ?ERX_BWFM_WINDOW_ACCESS_4B, 4, incr}].
 
-identify(?CYW43455, Rev) when Rev =/= ?CYW43456_REV -> {up, #{id => ?CYW43455, rev => Rev}};
+identify(?ERX_BWFM_CHIP_43455, Rev) when Rev =/= ?ERX_BWFM_CHIP_43456_REV ->
+    {up, #{id => ?ERX_BWFM_CHIP_43455, rev => Rev}};
 identify(Id, Rev) -> {fail, {chip, Id, Rev}}.

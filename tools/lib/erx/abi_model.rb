@@ -175,7 +175,11 @@ module Erx
       TOP_LEVEL = %w[abi arch trap reg limit scalar enum flags bytes layout
                      status right type kind cap call wire reader translation service
                      projection protocol inspection ui draw input web theme signal reserved_signal realtime
-                     signal_set fault errno elements termios target command unit].freeze
+                     signal_set fault errno elements termios target command unit prefix].freeze
+      # The declarations that define no name of their own; every other one's first
+      # argument is the name it defines.
+      UNNAMED = %w[abi arch trap reg cap inspection ui draw input web theme signal reserved_signal realtime
+                   signal_set fault errno termios service command unit prefix].freeze
       # A capability alternative's keywords (Contracts.parse_capability).
       CAPABILITY_ANY = 'any'
       CAPABILITY_NULL = 'null'
@@ -231,6 +235,7 @@ module Erx
             declaration.fail!('quoted token is not permitted here') unless allowed
           end
         end
+        validate_prefixes(declarations)
         by_kind = declarations.group_by(&:kind)
         abi = exactly_one(by_kind, 'abi')
         arity(abi.line, 2)
@@ -400,11 +405,31 @@ module Erx
         line.fail!("duplicate #{label} number") unless values.values.uniq.size == values.size
       end
 
+      # A file's `prefix NAME` puts every name the file defines under NAME_, so a
+      # chokepoint that refuses the prefix's generated names outside their owners
+      # sees every name of the file, and a name added without it is refused here
+      # rather than missed there (abi/formats/bwfm.txt).
+      def validate_prefixes(declarations)
+        declarations.group_by { |declaration| declaration.line.path }.each_value do |file|
+          prefixes = file.select { |declaration| declaration.kind == 'prefix' }
+          next if prefixes.empty?
+      
+          prefixes.last.fail!('a file declares at most one prefix') if prefixes.size > 1
+          arity(prefixes.first.line, 2)
+          no_members(prefixes.first)
+          prefix = "#{Syntax.identifier(prefixes.first.args.first, line: prefixes.first.line)}_"
+          file.each do |declaration|
+            next if UNNAMED.include?(declaration.kind) || declaration.args.first.to_s.start_with?(prefix)
+      
+            declaration.fail!("#{declaration.args.first} is not under the prefix #{prefix}")
+          end
+        end
+      end
+
       def unique_definitions(declarations)
         definitions = {}
         declarations.each do |declaration|
-          next if %w[abi arch trap reg cap inspection ui draw input web theme signal reserved_signal realtime signal_set
-                     fault errno termios service command unit].include?(declaration.kind)
+          next if UNNAMED.include?(declaration.kind)
           name = Syntax.identifier(declaration.args.first, line: declaration.line)
           declaration.fail!("duplicate definition #{name}") if definitions.key?(name) || BASE_TYPES.key?(name)
           definitions[name] = declaration

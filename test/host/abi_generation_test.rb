@@ -410,4 +410,41 @@ class AbiGenerationTest < Minitest::Test
       end
     end
   end
+
+  # A file that declares a prefix holds only names under it, so a check that
+  # refuses the prefix's generated names outside their owners sees every name
+  # of the file (abi/formats/bwfm.txt, docs/design-wifi.md, "The seam to the
+  # station"). The generator also refuses what every file is refused: an
+  # unknown declaration, a value outside its type and a name declared twice.
+  def test_a_prefixed_file_holds_only_its_names
+    accepted = "abi 1\nprefix chip\nlimit chip_bound u16 16384\nlayout chip_header wire_le 4 4\n  field word u32 0\n"
+    schema = validate_text(accepted)
+    assert_equal 16_384, schema.constants.fetch('chip_bound').value
+    refused = {
+      'a name outside the prefix' => ["#{accepted}limit other_bound u32 1\n", /other_bound is not under the prefix chip_/],
+      'a layout outside the prefix' => ["#{accepted}layout erx_chip_other wire_le 4 4\n  field word u32 0\n",
+                                        /erx_chip_other is not under the prefix chip_/],
+      'a second prefix' => ["#{accepted}prefix other\n", /a file declares at most one prefix/],
+      'an unknown declaration' => ["#{accepted}register chip_window u32 4\n", /unknown declaration register/],
+      'a value outside its type' => [accepted.sub('16384', '65536'), /constant does not fit its type/],
+      'a name declared twice' => ["#{accepted}limit chip_bound u16 1\n", /duplicate definition chip_bound/]
+    }
+    refused.each do |label, (text, message)|
+      error = assert_raises(Erx::ABI::SchemaError, label) { validate_text(text) }
+      assert_match message, error.message, label
+    end
+  end
+
+  # bwfm.txt's NVRAM bound is a u16, so the converted image, at most the bound
+  # plus 8 bytes, counts its 4-byte words in the length token's 16 bits
+  # (docs/design-wifi.md, "The NVRAM").
+  def test_the_nvram_bound_keeps_the_token_count_in_sixteen_bits
+    bound = @plan.schema.constants.fetch('bwfm_nvram_bytes')
+    assert_equal 'u16', bound.type.name
+    assert_operator (bound.type.maximum + 8) / 4, :<=, 0xFFFF
+  end
+
+  def validate_text(text)
+    Erx::ABI::Model.validate(Erx::ABI::SourceSet.new(declarations: Erx::ABI::Syntax.parse(text), inputs: {}).freeze)
+  end
 end

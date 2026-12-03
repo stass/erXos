@@ -1328,8 +1328,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   domains (the Bluetooth suites, its first candidate, run on QEMU `virt` over a virtio-console line); until
   then the hosted backend is one process with the rows 1b-A needs where they are cheap. Its design is
   written and reviewed before its code. Check which hosted suites the other designs name need it (the display
-  suite under ThreadSanitizer, design-display.md G2; the WiFi domain in hosted mode, design-wifi.md and plan.md
-  Track W): each either moves to QEMU or waits for this form.
+  suite under ThreadSanitizer, design-display.md G2): each either moves to QEMU or waits for this form.
 
 * [Low] upstream OTP, `erlc` (stock OTP 29.1.2, the oracle's): run from a directory whose
   path is a string prefix of a source's absolute path without being its parent, it strips
