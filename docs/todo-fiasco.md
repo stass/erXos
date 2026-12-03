@@ -209,7 +209,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and crash triage are taken on the LLVM-built kernel, before the first release build. Upstream's reason for
   `-no-integrated-as` in Fiasco's `Makeconf` is unknown (unverified), so the integrated assembler's output for
   Fiasco's `.S` files is covered only by the QEMU suites until then.
-* [High] 0.2 on Fiasco, `liberx/backend/fiasco` and `liberx/system`: the per-domain thread, object and
+* [High] first release build on Fiasco, `liberx/backend/fiasco` and `liberx/system`: the per-domain thread, object and
   mapping limits the domain-limits record holds (`threads`, `objects`, `mappings`, sized from a measured
   boot) are not enforced. They are carried to the root in `domain_space_create` beside the bands and the
   CPU set it carries ([design-abi.md](design-abi.md#principal-domain-and-limit-records)), so an app's session
@@ -225,13 +225,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   refuses a record whose `threads` is below its runtime's start under the effective grant (ERTS sizes its
   schedulers from the grant's CPU set), so a wider `cpuset` or a board with more CPUs that does not raise
   `threads` fails the build rather than the boot; the reader refuses only zero today.
-* [High] 0.2 on Fiasco, `tools/lib/erx` manifest check: property 19's clause 9
+* [High] first release build on Fiasco, `tools/lib/erx` manifest check: property 19's clause 9
   ([design-packaging.md](design-packaging.md#the-builds-check)), the root's machine-wide tables and its
   kernel memory holding the configured domains' shares plus `max` times the app template's and every session
   template's share, the configured shares reserved, with its seeded violation: an `apps` row whose `max` times
   the app template's object limit passes the page index's 4,096 labels beside the configured domains'. Its run-time
   half is the domain service's admission of a session from the unreserved part, with a test: apps started to
   `max` and a configured domain then ended restarts; admission that does not reserve the configured shares fails it.
+  The per-thread, per-object and per-mapping kernel-memory cost constants of
+  [design-fiasco.md](design-fiasco.md#memory-and-budgets) overcount, because Fiasco makes a submap node per
+  superpage of a parent mapping, not per mapping, so the root's kernel memory is one figure per limits record plus
+  the root's fixed part. A principal's `domains` quota slots are counted at its ceiling limits, since any slot may
+  hold a request.
 * [High] release build, storage, a second user's home (`erlang/apps/erx_storage/src/erx_storage_data.erl`'s
   rules): a development manifest grants root's template the whole volume
   ([design-packaging.md](design-packaging.md#the-builds-check), property 19's tenth clause;
