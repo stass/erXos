@@ -220,6 +220,19 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] runtime, `liberx/system/dom_boot_view.c` (`BOOT_CAP_LIMIT`), `otp/erts/emulator/sys/erxos/erx_program_drv.c`:
+  derive the session handle table's size from declared limits. The table is a fixed 128 entries, a development
+  default; each running program holds about ten of them and pipes hold more, so a table of 64 refuses a fourth
+  concurrent program, and a four-stage pipeline fails with it. The figure should follow from declared limits: a
+  `programs_quota` of 32 beside `pipes_quota` (1024), `ERX_GATE_SINKS` at twice that, `program_session_handles`
+  (10), the handles of each pipe lane, and the runtime's own share counted by a test. None but `pipes_quota` is
+  declared yet. Package: the size computed from those limits; the
+  design edits (`design-runtime.md`, "Programs as ports", step 1, and `design-pipes.md`, the session's handles); the
+  driver refusing a start past the quota while it validates the spec; and three records: the Fiasco and erXos
+  difference in thread lifetime (a thread dies when its last capability closes on erXos's kernel, so the session's
+  entry for a program's first thread cannot be closed early) as an FD row in `design-fiasco.md`, a churn test that
+  counts the table's entries, and the root-pool table pages that Fiasco leaves uncharged as a security residual.
+
 * [Medium] Hosted runtime tests (`test/integration/runtime_device_test.rb`,
   `test_each_seeded_owner_fault_fails_its_case`): the seeds for `OWNER_ROUNDS` pass a
   `-eval` word of about 1,800 bytes (the `code:load_binary` prefix and the 1,689-byte

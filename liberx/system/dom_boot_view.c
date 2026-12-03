@@ -58,11 +58,16 @@
 #include "liberx/backend/core/boot_manifest.h"
 
 /*
- * Each domain's handle table. The manifest names no size for it; this is
- * what a domain's runtime and its connections use, with room to spare,
- * and its ERX_CODE_OBJECTS_MAX code objects' copies beside them.
+ * Each domain's handle table. The manifest names no size for it. A running
+ * program holds about ten of the session's entries (the handles of its
+ * start in erx_program_drv.c) and each pipe holds more, so 64 refused a
+ * fourth concurrent program; 128 is a development default, a placeholder
+ * for a figure derived from the declared ABI limits (docs/todo-runtime.md,
+ * "derive the session handle table's size from declared limits"). The
+ * table also holds the runtime's own handles and a session's
+ * ERX_CODE_OBJECTS_MAX code objects' copies.
  */
-#define BOOT_CAP_LIMIT	64u
+#define BOOT_CAP_LIMIT	128u
 _Static_assert(ERX_CODE_OBJECTS_MAX <= BOOT_CAP_LIMIT / 4, "a session's code objects leave most of its table");
 
 static bool	boot_place(size_t *, size_t, size_t, uint32_t, size_t *);
