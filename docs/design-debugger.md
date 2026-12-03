@@ -1465,9 +1465,59 @@ kernels.
 
 **Layouts come from the build.** The build runs LLVM's DWARF dumper, a
 subprocess like the other LLVM binary tools, over each image of the
-bundle and writes the layout table. It is generated into the build tree,
-never checked in. `print` and `list` read any other type of an image's
-debug information through the same dumper when asked.
+bundle and writes the layout table of the types the walkers name. It is
+generated into the build tree, never checked in. `print` and `list` lay
+out any type of the kernel's image on demand through the same dumper:
+the units whose definition of the name has the same qualified name, each
+unit's dump once, and a class a unit only declares from the units that
+define it. Copies of a definition fold into one only when their layouts
+are equal; a name whose definitions differ is refused, naming two of its
+units. A value's encoding is one of a closed set: unsigned, signed,
+bool, char (only the base type `char`; `signed char` and `unsigned char`
+are integers), pointer (a reference too), enum (with every enumerator),
+struct (a class, structure or union, each member at its offset, a
+union's every member), array (its element and its count in each
+dimension), base (a base part, kept as a named part, never flattened, so
+a class that reaches one base twice shows it twice) and bytes (a float,
+a pointer to member, anything else). A bit field is its integer, bool or
+enum encoding with its bit offset and width; typedefs, `const` and
+`volatile` resolve away; static members are left out, and a virtual base
+is refused. The dumper's text is the build's own output, so its reader
+has no fuzz target; the memory a layout reads is untrusted and goes
+through the checked read as `x`'s does.
+
+**The lines of `print`.** `print TYPE ADDRESS` reads TYPE's bytes at
+ADDRESS and prints a head line, the address as `x` prints one, two
+spaces, TYPE and its size in bytes, then one line for each value TYPE
+holds, in the order of their offsets: the value's address, two spaces,
+its path, a space and the value. A path joins with dots the names from
+TYPE to the value: a member's name, a base part's class name without
+its spaces, `[I]` for an array element; an anonymous member adds none.
+An integer, enumeration or bit field is `0x` and its value in
+hexadecimal, zero-padded to its size, an enumeration followed by the
+name of its enumerator of that value if it has one; a bool is `true` or
+`false`, or hexadecimal if it holds neither; a pointer is `0x` and 16
+digits and, for one into the kernel's code, a space and
+`FUNCTION+0xOFFSET`, last; an array of char is one value, `x`'s text
+column between `|` marks; anything else is its bytes in hexadecimal, in
+memory order. Pointers are not followed. The first range that cannot be
+read ends the command with `x`'s line for it, and nothing after it is
+shown. The type, from the build, bounds both the lines and their depth.
+
+**The lines of `list`.** `list TYPE ADDRESS FIELD [N]` prints the node
+at ADDRESS and each node FIELD leads to, each as `print` prints it.
+FIELD is a path as `print` shows it, from which base parts may be left
+out while it still names one member, and must be a pointer. A link
+points at the part of the next node whose type is the pointer's target
+and that encloses FIELD's path (the node itself for `struct T *next`,
+the `D_list_item` part for Fiasco's `_dli_next`), so the next node
+starts at the link less that part's offset in TYPE, as a `static_cast`
+makes it; a FIELD whose target type encloses it nowhere is refused. N is
+32 when not given and at most 1024. The last line says how the list
+ended: `end: null`; `end: the first node` for a circular list;
+`cyclic: ADDRESS` for a link to another node already shown;
+`truncated: ADDRESS` after the Nth node; or `x`'s line for the first
+node that cannot be read.
 
 **Walkers are declarations.** A walker says, for one inspection kind and
 one image, where its rows lie and which field holds each attribute. They

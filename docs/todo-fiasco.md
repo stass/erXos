@@ -112,13 +112,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      core's headers, segments and notes (`tools/lib/erx/memory_image.rb`, checked by `test/host/memory_image_test.rb` and the fuzz target
      `tools/fuzz/memory_image.rb`), and `x` in each space through the translation walk and the readable-RAM map check of
      `tools/lib/erx/arch_translate.rb` (`test/host/arch_translate_test.rb`, the fuzz target `tools/fuzz/arch_translate.rb`), printing
-     through `tools/lib/erx/debug_x.rb`, whose lines `kernel/core/hold_x.c` prints alike for part 3's prompt (`test/host/hold_x_test.rb`); its command table is the `command` rows of `abi/kernel.txt`, which the ABI generator
+     through `tools/lib/erx/debug_x.rb`, whose lines `kernel/core/hold_x.c` prints alike for part 3's prompt (`test/host/hold_x_test.rb`), and `print` and
+     `list` by layouts read on demand from the bundle's kernel image with llvm-dwarfdump (`tools/lib/erx/type_layout.rb`, `tools/lib/erx/debug_print.rb`,
+     checked by `test/host/type_layout_test.rb` and `test/host/debug_print_test.rb`); its command table is the `command` rows of `abi/kernel.txt`, which the ABI generator
      writes as the tool's table and as the prompt's, `include/erx/core/abi_hold_commands.h`, for part 3; a command with a second form (`bt thread ID`, `watch PATH
      ATTRIBUTE`, `when PATH ATTRIBUTE`) needs forms in the row's arguments: a row's words give its arity, the most arguments the
      tool's parser and the prompt's table accept, so a wider arity alone would let `bt 1 2` through; each form has to be matched
      whole by the tool's parser and carried in the prompt's C table, and `watch` and `when` then read the debug bundle): the rest of the debug bundle (`tools/lib/erx/debug_bundle.rb`, which holds the kernel's image with its
      debug information, from which `bt`, `regs`, `cpus` and `report` name addresses, `tools/lib/erx/kernel_symbols.rb`): the root task's image,
-     the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; until part 3 seals the
+     the layout table (or the walkers resolved as the bundle's one type file), with the build step that writes it, the walkers checked and resolved and the inspection table, each with the command that first reads it; until part 3 seals the
      kernel's anchor, whose crc stays zero, every reader refuses it, so the anchor's commands are checked on images the tests build; if
      forged anchors come to matter (a domain that writes a page like the anchor into its own memory makes the image's anchor-reading
      commands refuse as ambiguous, which is enough while a development build runs trusted code only), the step is that the harness
@@ -128,7 +130,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      the harness's image below, and a CPU is its note's place in the file, which `pr_pid` may confirm (design-debugger.md's P14); the register note's layout
      (`erx_elf64_prstatus`, from musl's `struct elf_prstatus`) is checked against musl by nothing, which needs musl's AArch64 include path
      in the foreign ELF test; the commands
-     that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `whatis`, `audit`, `save`), `bt` of a CPU other than
+     that need memory (`threads`, `thread`, `inspect`, `export`, `whatis`, `audit`, `save`), `bt` of a CPU other than
      the leader and of a CPU of a machine that did not stop itself, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a
      failing QEMU run (`dump-guest-memory` into the run's log directory at `--erx-held` or at the deadline, then `tools/erx debug IMAGE
      report` into the run's log), which needs part 3's hold for the first and the image reader for both; and the `native_machine_stop`

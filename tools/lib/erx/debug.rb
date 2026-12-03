@@ -6,9 +6,11 @@ require_relative 'arch_translate'
 require_relative 'crash_frame'
 require_relative 'debug_anchor'
 require_relative 'debug_bundle'
+require_relative 'debug_print'
 require_relative 'debug_x'
 require_relative 'fiasco_toolchain'
 require_relative 'kernel_symbols'
+require_relative 'type_layout'
 require_relative 'line_escape'
 require_relative 'memory_image'
 require_relative 'runner'
@@ -119,7 +121,8 @@ module Erx
     def open_image(path, file, numeric:, root:)
       ImageTarget.new(name: "memory image #{path}", image: MemoryImage.open(file), cut: numeric,
                       bundle: ->(build_id) { DebugBundle.present?(root: root, build_id: build_id) },
-                      symbols: ->(build_id) { bundle_symbols(root: root, build_id: build_id) })
+                      symbols: ->(build_id) { bundle_symbols(root: root, build_id: build_id) },
+                      types: ->(build_id, name) { bundle_type(root: root, build_id: build_id, name: name) })
     rescue MemoryImage::Refused => error
       raise Refusal, "#{path}: no valid memory image: #{error.message}"
     end
@@ -150,6 +153,16 @@ module Erx
       KernelSymbols.read(kernel, toolchain: FiascoToolchain.from_environment, runner: runner)
     end
     private_class_method :bundle_symbols
+
+    # The layout of the type name of build_id's bundle in the tree at root,
+    # read from its kernel image's debug information with the toolchain's
+    # llvm-dwarfdump (TypeLayout).
+    def bundle_type(root:, build_id:, name:)
+      kernel = DebugBundle.kernel(root: root, build_id: build_id)
+      runner = Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs'))
+      TypeLayout.read(kernel, name: name, toolchain: FiascoToolchain.from_environment, runner: runner)
+    end
+    private_class_method :bundle_type
 
     # How a target's addresses are named: from the kernel's functions of the
     # target's own build, or as numbers alone with the reason, said once in
@@ -531,27 +544,32 @@ module Erx
     # refused naming why there is none. x reads memory only through the
     # anchor's map, so it too needs the anchor.
     class ImageTarget
-      HOLDS = 'of a memory image this tool reads the anchor, the stop slots, the crash record, the register notes and the lines of x alone'
+      HOLDS = 'of a memory image this tool reads the anchor, the stop slots, the crash record, the register notes and the lines of x, print and list alone'
 
       attr_reader :name
 
       # bundle says whether a build identifier has a debug bundle, and symbols
-      # reads the kernel's functions of one (Debug.bundle_symbols).
-      def initialize(name:, image:, cut:, bundle:, symbols:)
+      # reads the kernel's functions of one (Debug.bundle_symbols), types the
+      # layout of a type of one (Debug.bundle_type).
+      def initialize(name:, image:, cut:, bundle:, symbols:, types:)
         @name = name
         @image = image
         @bundle = bundle
+        @types = types
         @names = Names.new(cut: cut) { symbols.call(build_id) }
       end
 
       def answer(command, arguments)
         raise Refusal, "#{command.name} needs #{command.need_words}: a memory image holds none" unless %w[cpus memory].include?(command.need)
         return @names.command { x(*arguments) } if command.name == 'x' && machine
+        return @names.command { print(*arguments) } if command.name == 'print' && machine
+        return @names.command { list(*arguments) } if command.name == 'list' && machine
         return machine.answer(command, arguments) if machine
         return @names.command { notes_registers(arguments) } if command.name == 'regs'
 
         raise Refusal, "#{command.name} needs the image's anchor and what it names: #{@why}"
-      rescue MemoryImage::Refused, DebugAnchor::Refused, DebugX::Refused, ArchTranslate::Refused => error
+      rescue MemoryImage::Refused, DebugAnchor::Refused, DebugX::Refused, ArchTranslate::Refused, TypeLayout::Refused,
+             DebugPrint::Refused => error
         raise Refusal, "#{command.name}: #{error.message}"
       end
 
@@ -614,43 +632,71 @@ module Erx
       # virtual address.
       def x(letter, word = nil)
         request = DebugX.request(letter, word)
-        DebugX.lines(request, symbol: @names.method(:at), &reader(request))
+        DebugX.lines(request, symbol: @names.method(:at), &reader(request.space))
       end
 
-      # How a request's lines are read: a physical address through the
-      # checked read alone, a virtual one through its space's walk first.
-      def reader(request)
-        ram = @anchor.ram
-        return ->(address, length) { ArchTranslate.read_physical(ram: ram, memory: @image, address: address, length: length) } if request.space == 'p'
+      # print over the image: the type's layout from the bundle of the anchor's
+      # build, its memory read as x reads it.
+      def print(type = nil, word = nil)
+        raise Refusal, 'print needs a TYPE and an ADDRESS' if word.nil?
 
-        root, half = space(request)
+        space, address = DebugX.place(word)
+        DebugPrint.print(layout(type), name: type, space: space, address: address, read: reader(space), symbol: @names.method(:at))
+      end
+
+      # list over the image, through FIELD, at most N nodes.
+      def list(type = nil, word = nil, field = nil, count = nil)
+        raise Refusal, 'list needs a TYPE, an ADDRESS and a FIELD' if field.nil?
+
+        space, address = DebugX.place(word)
+        most = count ? Debug.number(count, min: 1, max: DebugPrint::LIST_MAX, what: 'list N') : DebugPrint::LIST_DEFAULT
+        DebugPrint.list(layout(type), name: type, space: space, address: address, field: field, count: most,
+                                      read: reader(space), symbol: @names.method(:at))
+      end
+
+      # The layout of the type name, or a refusal naming why the bundle gives none.
+      def layout(name)
+        @types.call(build_id, name)
+      rescue TypeLayout::Refused
+        raise
+      rescue Error, SystemCallError => error
+        raise Refusal, "#{name} needs the types of the build's debug bundle: #{error.message}"
+      end
+
+      # How memory of a space is read: a physical address through the
+      # checked read alone, a virtual one through its space's walk first.
+      def reader(space)
+        ram = @anchor.ram
+        return ->(address, length) { ArchTranslate.read_physical(ram: ram, memory: @image, address: address, length: length) } if space == 'p'
+
+        root, half = root_of(space)
         lambda do |address, length|
           ArchTranslate.read(ram: ram, memory: @image, root: root, translation: @anchor.translation, half: half, address: address, length: length)
         end
       end
 
-      # The translation root and half of a request's space: the kernel's
-      # for none, the root task's for root, and for cpuN the space CPU N was
-      # in when it stopped, from its stop slot.
-      def space(request)
-        case request.space
+      # The translation root and half of a space: the kernel's for none,
+      # the root task's for root, and for cpuN the space CPU N was in when
+      # it stopped, from its stop slot.
+      def root_of(space)
+        case space
         when nil
-          raise Refusal, 'x: the anchor names no kernel root' if @anchor.kernel_root.zero?
+          raise DebugX::Refused, 'the anchor names no kernel root' if @anchor.kernel_root.zero?
 
           [@anchor.kernel_root, :kernel]
         when 'root'
-          raise Refusal, 'x: the anchor names no root task space' if @anchor.root_task_root.zero?
+          raise DebugX::Refused, 'the anchor names no root task space' if @anchor.root_task_root.zero?
 
           [@anchor.root_task_root, :space]
-        else [cpu_root(request.cpu), :space]
+        else [cpu_root(space.delete_prefix('cpu').to_i), :space]
         end
       end
 
       def cpu_root(cpu)
-        raise Refusal, "x: cpu#{cpu} names the space a CPU stopped in, and the machine did not stop itself" unless @anchor.stopped?
+        raise DebugX::Refused, "cpu#{cpu} names the space a CPU stopped in, and the machine did not stop itself" unless @anchor.stopped?
 
         slot = DebugAnchor.cpus(@image, @anchor).find { |each| each.cpu == cpu }
-        raise Refusal, "x: cpu #{cpu} published no stop slot with registers, so its space is unknown" if slot&.root.nil?
+        raise DebugX::Refused, "cpu #{cpu} published no stop slot with registers, so its space is unknown" if slot&.root.nil?
 
         slot.root
       end

@@ -30,7 +30,10 @@ module Erx
     # zeros, so it prints as the prompt sizes it; the address in
     # hexadecimal, with 0x or without; the count decimal, or hexadecimal
     # after 0x.
-    ARGUMENT = /\A(?:(?<space>p|root|cpu(?<cpu>0|[1-9]\d{0,3})):)?(?:0x)?(?<address>\h{1,16})(?:,(?<count>0x\h{1,16}|\d{1,20}))?\z/
+    LOCATION = /(?:(?<space>p|root|cpu(?<cpu>0|[1-9]\d{0,3})):)?(?:0x)?(?<address>\h{1,16})/
+    ARGUMENT = /\A#{LOCATION}(?:,(?<count>0x\h{1,16}|\d{1,20}))?\z/
+    # An address alone, as print and list take one.
+    PLACE = /\A#{LOCATION}\z/
 
     class Refused < Error; end
 
@@ -77,8 +80,7 @@ module Erx
       match = ARGUMENT.match(word) || raise(Refused, "not an address: #{word}")
       unit = letter ? BY_LETTER.fetch(letter) : DEFAULT
       count = match[:count]&.then { |text| Integer(text, text.start_with?('0x') ? 16 : 10) } || 1
-      request = Request.new(unit: unit, space: match[:space], address: match[:address].hex, count: count)
-      raise Refused, "cpu#{request.cpu} is past the CPU limit #{CPU_LIMIT}" if match[:cpu] && request.cpu >= CPU_LIMIT
+      request = Request.new(unit: unit, space: space(match), address: match[:address].hex, count: count)
       raise Refused, 'a count of zero reads nothing' if count.zero?
       raise Refused, "#{count} units of #{unit.bytes} bytes are more than hold_read_max, #{READ_MAX} bytes" if unit.bytes * count > READ_MAX
       raise Refused, format('the range from 0x%016x runs past the top of the address space', request.address) if request.stop > MemoryImage::ADDRESS_SPACE
@@ -100,13 +102,34 @@ module Erx
       end
     end
 
+    # The space and address of a word that names one place, as print and
+    # list take it: [SPACE:]ADDRESS, refused as x refuses its address.
+    def place(word)
+      raise Refused, 'needs an address' if word.nil?
+
+      match = PLACE.match(word) || raise(Refused, "not an address: #{word}")
+      [space(match), match[:address].hex]
+    end
+
     # The line that ends x where it could not read: why is "not mapped",
     # "not memory" or the target's "not here" (ArchTranslate).
     def unread(space:, address:, why:) = "#{at(space, address)}#{why}"
 
-    def at(space, address) = format('%s0x%016x  ', space ? "#{space}:" : '', address)
+    # An address as x prints it, with the two spaces that follow it.
+    def at(space, address) = "#{address(space, address)}  "
 
+    # An address as x prints it: its space and a colon, when it has one, then 0x and 16 digits.
+    def address(space, address) = format('%s0x%016x', space ? "#{space}:" : '', address)
+
+    # Bytes as the text column x prints between | marks: printable ASCII, and a dot for any other byte.
     def text(bytes) = bytes.bytes.map { |byte| PRINTABLE.cover?(byte) ? byte.chr : '.' }.join
-    private_class_method :at, :text
+
+    # The space a match names, nil for a kernel virtual address; cpuN past the CPU limit is refused.
+    def space(match)
+      raise Refused, "cpu#{match[:cpu]} is past the CPU limit #{CPU_LIMIT}" if match[:cpu] && match[:cpu].to_i >= CPU_LIMIT
+
+      match[:space]
+    end
+    private_class_method :space
   end
 end

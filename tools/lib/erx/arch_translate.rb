@@ -65,6 +65,10 @@ module Erx
       kernel: Half.new(size_at: 16, granule_at: 30, disabled_at: 23, granules: { 1 => 14, 2 => 12, 3 => 16 }.freeze, top: :ones),
       space: Half.new(size_at: 0, granule_at: 14, disabled_at: 7, granules: { 0 => 12, 1 => 16, 2 => 14 }.freeze, top: :zeros)
     }.freeze
+    # The smallest page any granule gives: a range inside one such page lies
+    # in one page of every half, so a reader that cuts its reads at its
+    # multiples meets read's one-page rule whatever the translation word says.
+    PAGE_MIN = 1 << HALVES.values.flat_map { |half| half.granules.values }.min
     # TnSZ's range: 16 gives 48-bit addresses, 39 the smallest the walk
     # takes without the small-table extension.
     SIZE_FIELDS = (16..39)
