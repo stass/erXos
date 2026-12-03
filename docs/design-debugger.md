@@ -1233,7 +1233,8 @@ it:
 #### Symbols
 
 A development image that may hold carries a **kernel symbol table**, so
-`bt`, `regs` and `x` name the function an address of the kernel's code
+the prompt's commands whose `BUILD` is `symbols` ([Commands](#commands)),
+`bt`, `regs` and `x` among them, name the function an address of the kernel's code
 falls in, with the offset into it, on a terminal and nothing else.
 
 * **One source.** The image build makes it from the linked kernel's own
@@ -1315,17 +1316,26 @@ One command set; a command that needs what a target lacks is refused with
 the need named, never answered with a guess. The set is one declaration,
 the `command` rows of `abi/kernel.txt` beside the hold's frames: a
 command's name, the name FreeBSD's `ddb` has for the same command where
-that differs, its arguments, what it needs of a target, its line of
-`help`, and whether a held machine's prompt has it. The generator writes
+that differs, its arguments, what it needs of a target, what it reads of
+the build, its line of `help`, and whether a held machine's prompt has
+it. The generator writes
 the tool's table from every row and the kernel's from the prompt's rows
 ([The prompt](#the-prompt)), so the two answer to the same names, and
 for every row the prompt has, the two print the same line of help; the
 tool's `help` lists its other rows as well. What a row needs is one of a
 closed set: nothing, CPUs, memory, control, time, or a held board, the
-one need of `reset`, which ends a hold and does nothing else. A row can
-be the prompt's only if it needs nothing, CPUs, memory or a held board,
-and nothing of the build beyond the kernel's symbol table: no type data,
-no source lines, no other image. The generator checks it.
+one need of `reset`, which ends a hold and does nothing else. The most a
+row reads of the build beyond the kernel's own image, whose walker table
+is part of it ([Walkers](#walkers)), for the lines it prints with `-n`,
+its addresses typed as numbers, is its `BUILD` column, one of a closed
+set too: nothing; `symbols`, the kernel symbol table
+([Symbols](#symbols)); or `bundle`, the debug bundle's type data,
+walkers, source lines or other images ([The bundle](#the-bundle)). The
+names the tool gives from the build's full debug information without
+`-n` are outside it. A
+row can be the prompt's only if it needs nothing, CPUs, memory or a held
+board, and reads nothing or `symbols`: no type data, no source lines, no
+other image. The generator refuses any other prompt row.
 
 | Command | Shows | Needs |
 | --- | --- | --- |
@@ -2355,7 +2365,8 @@ Each of these was a choice between designs, and is settled as stated.
     events; the name is the one the tool, the guide and the trace's own
     design use, and `help` lists both.
 12. **Development images that may hold carry a kernel symbol table**,
-    so `bt`, `regs` and `x` name kernel functions with no host
+    so `bt`, `regs`, `x` and the prompt's other commands whose `BUILD`
+    is `symbols` name kernel functions with no host
     ([Symbols](#symbols)). It is made from the linked kernel's symbols,
     lies beside the kernel in the boot image, is bounded, is checked
     against the anchor's build identifier before use, and is never in a

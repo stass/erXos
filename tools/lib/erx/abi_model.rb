@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative 'abi_source'
+require_relative 'abi_commands'
 require_relative 'abi_names'
 require_relative 'abi_marks'
 
@@ -223,10 +224,10 @@ module Erx
           tokens.each_with_index do |token, index|
             next unless token.quoted
             # A status's or right's description, and a signal's, which ends its line;
-            # a debugger command's names, arguments and help, which hold spaces.
+            # a debugger command's names, arguments and help (DebugCommands).
             allowed = (%w[status right].include?(declaration.kind) && index == 2) ||
                       (declaration.kind == 'signal' && index == tokens.size - 1) ||
-                      (declaration.kind == 'command' && [0, 3, 4, 5].include?(index))
+                      (declaration.kind == 'command' && DebugCommands::QUOTED_COLUMNS.include?(index))
             declaration.fail!('quoted token is not permitted here') unless allowed
           end
         end
@@ -1391,7 +1392,6 @@ module Erx
       end
 
       def validate_commands(by_kind)
-        require_relative 'abi_commands'
         DebugCommands.validate(by_kind)
       end
 

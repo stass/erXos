@@ -77,24 +77,38 @@ class AbiCommandsTest < Minitest::Test
     assert_equal 'a held board', @rows.find { |row| row.name == 'reset' }.need_words
   end
 
+  # Each row says what it reads of the build: help nothing, bt the kernel
+  # symbol table, inspect the debug bundle's walkers.
+  def test_each_row_says_what_it_reads_of_the_build
+    builds = @rows.to_h { |row| [row.name, row.build] }
+    assert_equal %w[nothing symbols bundle], builds.values_at('help', 'bt', 'inspect')
+  end
+
   # Seeded faults: each breaks one rule of the rows, and the generator
   # refuses the whole plan at that row.
   def test_rows_that_break_a_rule_are_refused
     {
-      ->(text) { text.sub('command now time tool', 'command now hours tool') } => /unknown need hours/,
-      ->(text) { text.sub('command now time tool', 'command now time shell') } => /unknown place shell/,
-      ->(text) { text.sub('command stop control tool', 'command cpus control tool') } => /duplicate command name cpus/,
-      ->(text) { text.sub('command detach control tool -', 'command detach control tool where') } =>
+      ->(text) { text.sub('command now time nothing tool', 'command now hours nothing tool') } => /unknown need hours/,
+      ->(text) { text.sub('command now time nothing tool', 'command now time disk tool') } => /unknown build disk/,
+      ->(text) { text.sub('command now time nothing tool', 'command now time nothing "tool"') } =>
+        /quoted token is not permitted here/,
+      ->(text) { text.sub('command now time nothing tool', 'command now time nothing shell') } => /unknown place shell/,
+      ->(text) { text.sub('command stop control nothing tool', 'command cpus control nothing tool') } =>
+        /duplicate command name cpus/,
+      ->(text) { text.sub('command detach control nothing tool -', 'command detach control nothing tool where') } =>
         /duplicate command name where/,
-      ->(text) { text.sub('command back time tool', 'command back time prompt') } =>
+      ->(text) { text.sub('command back time nothing tool', 'command back time nothing prompt') } =>
         /the prompt cannot serve back, which needs time/,
+      ->(text) { text.sub('command threads memory symbols prompt', 'command threads memory bundle prompt') } =>
+        /the prompt cannot serve threads, which reads the debug bundle/,
       ->(text) { text.sub('"ADDRESS LENGTH read|write|access"', '"ADDRESS length"') } => /invalid argument "length"/,
       ->(text) { text.sub('"TYPE ADDRESS"', '"TYPE  ADDRESS"') } => /not words one space apart/,
       ->(text) { text.sub('command "show panic"', 'command "show  panic"') } => /invalid command name/,
-      ->(text) { text.sub('command stop control tool', 'command "\\x1b]0;t\\x07" control prompt') } => /invalid command name/,
-      ->(text) { text.sub('command detach control tool - - "', 'command detach control tool - "') } =>
-        /expected command NAME NEED PLACE DDB ARGUMENTS HELP/,
-      ->(text) { text.gsub(/^command (\S+|"[^"]*") (\S+) prompt /, 'command \1 \2 tool ') } => /no prompt rows/
+      ->(text) { text.sub('command stop control nothing tool', 'command "\\x1b]0;t\\x07" control nothing prompt') } =>
+        /invalid command name/,
+      ->(text) { text.sub('command detach control nothing tool - - "', 'command detach control nothing tool - "') } =>
+        /expected command NAME NEED BUILD PLACE DDB ARGUMENTS HELP/,
+      ->(text) { text.gsub(/^command (\S+|"[^"]*") (\S+) (\S+) prompt /, 'command \1 \2 \3 tool ') } => /no prompt rows/
     }.each do |seed, message|
       error = assert_raises(Erx::ABI::SchemaError) { seeded_plan(&seed) }
       assert_match message, error.message

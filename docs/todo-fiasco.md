@@ -112,9 +112,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   2. the rest of `tools/erx debug` (`tools/lib/erx/debug.rb`; over a crash record, alone or in a console log, it serves `report`, `show panic`,
      `cpus`, `regs`, `bt`, `log`, `trace` and `help`, checked by `test/host/debug_test.rb`, the fuzz target `tools/fuzz/debug_record.rb` and the
      `native_machine_stop` judge's print of `trace`; its command table is the `command` rows of `abi/kernel.txt`, which the ABI generator
-     writes as the tool's table and as the prompt's, `include/erx/core/abi_hold_commands.h`, for part 3; the rows do not yet say what a command needs of the build, so the generator
-     cannot refuse a prompt row that needs type data as design-debugger.md's Commands says it does, and a command with a second form (`bt
-     thread ID`, `watch PATH ATTRIBUTE`, `when PATH ATTRIBUTE`) needs forms in the row's arguments, whose words now give its arity): the debug bundle under the build identifier (each image with its debug information, the layout table generated from the
+     writes as the tool's table and as the prompt's, `include/erx/core/abi_hold_commands.h`, for part 3; a command with a second form (`bt thread ID`, `watch PATH
+     ATTRIBUTE`, `when PATH ATTRIBUTE`) needs forms in the row's arguments: a row's words give its arity, the most arguments the
+     tool's parser and the prompt's table accept, so a wider arity alone would let `bt 1 2` through; each form has to be matched
+     whole by the tool's parser and carried in the prompt's C table, and `watch` and `when` then read the debug bundle): the debug bundle under the build identifier (each image with its debug information, the layout table generated from the
      ABI, the walkers checked and resolved), and symbolized addresses from it in place of the report's `symbols: none` line; the memory image
      reader (the ELF core's headers, segments and register notes) and the anchor reader and search, each with its fuzz target; the commands
      that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `x`, `whatis`, `audit`, `save`), `bt` of a CPU other than
