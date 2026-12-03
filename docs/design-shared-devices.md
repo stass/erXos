@@ -215,12 +215,26 @@ in that mapping. Opening the same window again is that record again, as
 it is for any record.
 
 **Confinement by name.** A record reaches only the registers its
-peripheral's generated table names, each at an offset below the window's
-size, so the other devices of the page are inside the mapping and outside
-every name the record has. The generator refuses a register outside its
-peripheral's address block, whose size is the window's, and the NIF
-refuses a record whose window is smaller than that block, so a table
-cannot name a sibling's register by accident.
+peripheral's generated table names, each inside the peripheral's address
+block, so the other devices of the page are inside the mapping and outside
+every name the record has. A device's reach is its peripheral's address
+block as the SVD states it, placed at the record's base: the SVD is the
+one source of the registers' layout, and the tree confirms only the
+record's base and range, exactly
+([design-device-tree.md](design-device-tree.md#facts-into-records)). The
+generator refuses a register outside the block. As each platform record
+loads, the build proves that every row whose peripheral it knows has its
+block within the pages of the row's range, meeting no other row's range
+(`tools/lib/erx/device_reach.rb`), so a block longer than the range a tree
+states, as the BCM2711 GPIO controller's `0xf4` bytes beside its tree's
+`0xb4`, reaches only bytes of the row's own pages that no other device
+holds. The NIF refuses a device-tree record whose pages do not hold its
+block, and a PCIe function whose BAR, which is what the device decodes, is
+smaller than the block; a device-tree record's range that runs past its
+block stays its reach, as an ECAM window's configuration spaces lie past
+the block. So a table cannot name a sibling's register by accident, and
+neither a tree nor a record widens what a domain is given: a give is the
+pages of the record's range.
 
 **Registers that serve several sub-devices.** A register of the unit's
 parent, such as the auxiliary block's enables, which switch the mini UART

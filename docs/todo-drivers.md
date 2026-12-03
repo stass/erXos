@@ -924,8 +924,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   line, the chokepoint entry and `/proc/domains/D/pins`. The QEMU `raspi4b` cases run over every row: the model
   keeps function and pull fields and shows GPSET and GPCLR at GPLEV, and no row states an edge
   ([research-qemu-raspi4b-pins.md](research-qemu-raspi4b-pins.md)). The platform record's `gpio` row is 180
-  bytes, shorter than the SVD's block of `0xf4`, which holds the pull registers at `0xe4`; widen it, since the device
-  NIF refuses a record smaller than its peripheral's block. In the same change the root's write goes:
+  bytes, shorter than the SVD's block of `0xf4`, which holds the pull registers at `0xe4`; the driver reaches them
+  through the block (design-shared-devices.md, "Pages inside a domain"). In the same change the root's write goes:
   `kernel/core/bcm2711_pins.c` and its header, `liberx/backend/fiasco/bcm2711_pins.c`, `board_pins` and
   `root_report_pins`, the chokepoint group and `onboard_pins`. Parity on the board: GPFSEL3 reads `0x00000fff` and the
   Bluetooth controller answers; the boot time before and after.
@@ -945,20 +945,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   so a clean-room facts record of their function and pad registers and encodings comes first; then
   `hw/pins/bcm2712.txt`, the `bcm2712` kind and the Pi 5's rows for the SD slot, the Bluetooth UART and the WiFi slot.
   Until then those pins are as the firmware leaves them.
-* [Medium] pin control, WiFi's SDIO pins' pulls ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F1):
-  GPIO 34 to 39 are on-board rows with the tree's pulls (none on the clock, up on the rest), but the root's boot
-  write sets functions only, so each keeps the pull the firmware left it, unread on the board. Reset pulls are down
-  on GPIO 37 to 39 (Table 94), DAT1 to DAT3, where SDIO 3.00 section 8 (p.59) asks pull-ups on DAT[3:0]: an idle
-  DAT1 held low would read as a card interrupt once the attach passes CMD5. The root's write cannot take the pulls
-  as it stands: it reaches the controller only through the window the tree confirms, which must be exactly the
-  record's (design-device-tree.md, "Facts into records"), and the board's tree states 180 bytes (`0xb4`, confirmed
-  by every `on-board pins set` boot), while GPIO_PUP_PDN_CNTRL_REG0 to REG3 lie at `0xe4` to `0xf0` (BCM2711 ARM
-  Peripherals, release 4, Table 63, printed p.66; Tables 90 to 93, pp.74-77). Whether a device's reach is the
-  SVD's register block within the confirmed window's page, or the record states `0xf4` and confirmation accepts a
-  tree range that starts the record's window, is a design decision of its own, which the `erx_pins` item above
-  meets as well. Set the pulls then, or read
-  GPIO_PUP_PDN_CNTRL_REG2 on the board first; a failed SDIO pin under the pin driver also stops the storage domain,
-  since the legacy controller shares its unit with EMMC2 (design-pinctrl's start-failure list names only UART0).
+* [Low] pin control, the SDIO pins under the pin driver: a failed SDIO pin also stops the storage domain, since the
+  legacy controller shares its unit with EMMC2; design-pinctrl's start-failure list names only UART0.
 * [Medium] WiFi, the legacy controller's record ([design-wifi.md](design-wifi.md#the-legacy-controllers-record)):
   the `sdio` record carries none of the quirks the design lists (32-bit access, the capabilities replaced, no
   high-speed enable, the base clock from `clock`), so `erx_sdio_host` holds the largest block, 1,024 bytes, as its

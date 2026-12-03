@@ -553,7 +553,13 @@ is not translated whole and in one piece, or meets the view's RAM gives
 `malformed`; any other range gives `other`. The reader returns no
 address: the window is the row's, so the tree can withhold the read but
 never move it onto another device's page, as the framebuffer's window
-bounds where the tree may place the framebuffer.
+bounds where the tree may place the framebuffer. What a confirmed row's
+code then reaches is its peripheral's address block placed at the row's
+base, which the build proves lies within the row's pages and meets no
+other row's range
+([design-shared-devices.md](design-shared-devices.md#pages-inside-a-domain)):
+a tree that states a shorter range than the block, as the Raspberry Pi
+4's GPIO node does, neither shortens nor widens it.
 
 **The seeds.** `erx_dt_seeds_take(tree, &seeds)` copies
 `/chosen`'s `rng-seed` and `kaslr-seed`, each up to 1024 bytes, one

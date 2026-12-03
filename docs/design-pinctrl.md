@@ -150,12 +150,17 @@ this design states: unverified.
   from it.
 * **The root writes the on-board pins at boot.** The map's `onboard`
   rows become the manifest's `onboard_pins` rows. The system domain's
-  root reads GPFSEL0 to GPFSEL5, plans new words in a pure C core that
-  has fields for GPIO 28 to 57 alone (`kernel/core/bcm2711_pins.c`),
-  writes the words that change, reads them back and prints one line
-  (`liberx/backend/fiasco/bcm2711_pins.c`, `runtime_entry.c`
-  `board_pins`). It writes function fields only, no pulls. Its mapping
-  of the page stays writable for the system domain's life.
+  root reads GPFSEL0 to GPFSEL5 and GPIO_PUP_PDN_CNTRL_REG0 to REG3,
+  plans new words in a pure C core that has fields for GPIO 28 to 57
+  alone (`kernel/core/bcm2711_pins.c`): each row's function, and its
+  pull unless the row's pull is `keep`, whose pull is never written. It
+  writes the pull words that change, then the function words that
+  change, so a pin takes its pull before its function drives it, reads
+  all ten back and prints one line (`liberx/backend/fiasco/bcm2711_pins.c`,
+  `runtime_entry.c` `board_pins`). It reaches the pull registers, past the
+  `0xb4` bytes the tree states, through the SVD's block of `0xf4`
+  ([design-shared-devices.md](design-shared-devices.md#pages-inside-a-domain)).
+  Its mapping of the page stays writable for the system domain's life.
 * **No driver holds the pin controller at run time.** `/dev/gpio` and
   its core are designed in
   [design-header-io.md](design-header-io.md#devgpio) and not built.
@@ -1257,7 +1262,7 @@ here: one pin served both as plain GPIO and as a device's.
   ([design-platforms.md](design-platforms.md#the-pi-5s-device-tree-and-its-license)).
 * **Keep the root's boot write beside a run-time driver.** Two writers
   of one page need a rule that keeps them apart, two cores compute the
-  same fields in two languages, the root's cannot set pulls, and the
+  same fields in two languages, and the
   unit has two would-be holders. Nothing needs a pin before the system
   release runs except the console.
 * **A claim per driver:** each driver asks the pin driver for its pins

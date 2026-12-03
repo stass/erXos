@@ -382,7 +382,7 @@ What follows from the rows:
 * **One table, one writer.** An on-board pin and a header pin differ
   only in where the board wires them: both are rows, and the pin
   driver alone writes either. The root's boot write of the on-board
-  rows' functions is the implementation the pin driver replaces
+  rows' functions and pulls is the implementation the pin driver replaces
   ([design-pinctrl.md](design-pinctrl.md#what-the-code-does-today)).
 * **Nothing is served.** An on-board pin is never a `gpio` row, so no
   GPIO grant can name it.

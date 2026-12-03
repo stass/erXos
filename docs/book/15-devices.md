@@ -545,7 +545,13 @@ the QEMU harness, which places the virtio devices by unit.
 
 Inside a domain, records whose windows share a page share the NIF's
 one mapping of it, and each still reaches only its own registers,
-since every name resolves inside its device's window. A shared line
+since every name resolves inside its device's window. That window is
+the peripheral's address block, as its SVD states it, placed at the
+record's base: the tree confirms the base and range, and the build
+proves that each block lies within its row's pages and meets no other
+row's range, so a tree that states the GPIO controller's range shorter
+than its block, without the pull registers, neither hides them nor
+lets a block reach a neighbour. A shared line
 needs one more rule, because one line delivers one message. The line
 has a **line owner**, a process that binds it once, and the drivers of the devices that name it join the line owner
 instead of binding. The storage domain on the Pi 4 starts the line
@@ -832,7 +838,7 @@ driver is designed and not built.
 What is **Built** is narrower. The firmware sets the header's bus
 pins from the `gpio=` lines the packer writes into `config.txt`, one
 for each device row of the map. The system domain's root sets the
-on-board pins' functions once at boot, from rows the packer copies
+on-board pins' functions and pulls once at boot, from rows the packer copies
 into the manifest: its pure core has a field for GPIO 28 to 57 alone,
 so no row can reach a header pin, and it writes only the registers
 that change, reads them back and prints one line. The pin driver
