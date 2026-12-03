@@ -4,7 +4,9 @@
 > hosted backend, held to one test set; the root service, its request
 > decoder and its tables; handles as entries of the root's per-task
 > tables, each carrying its object's generation and its own in the
-> handle's value, with the rights it holds; memory objects of
+> handle's value, with the rights it holds, set by each creation kind
+> and checked by an admission plan the build generates at every call but a pass's items;
+> memory objects of
 > seven kinds, mappings and the root's page pool; doorbells and device
 > lines, rung and acknowledged straight through Fiasco on a capability
 > the root places at each handle's slot; thread creation, umtx waits and parking; fault gates and exit
@@ -12,9 +14,7 @@
 > records that end what is charged to them; each task's threads at
 > its band's priority. **Designed:** priority bands as a base and a
 > ceiling, and per-domain CPU sets; signals through vCPU upcalls; DMA
-> spaces behind an IOMMU; rights narrowed per creation kind and checked
-> on every use, by an admission plan the build generates for each call;
-> and the system-call fuzz campaign.
+> spaces behind an IOMMU; and the system-call fuzz campaign.
 
 **Background needed.** [Chapter 1](01-operating-systems.md) for system
 calls, address spaces and page tables; [chapter 2](02-microkernels.md)
@@ -413,11 +413,14 @@ request's shape.
 **4. The create.** The service runs the call's code,
 `erx_fiasco_task_mem_create_body` in `service_task.c`. It refuses a
 size that is zero or not a whole number of pages, and an unknown flag,
-with `ERX_EINVAL`. It then calls `erx_fiasco_object_create` in
-`liberx/backend/fiasco/object.c`, which does three things in order:
+with `ERX_EINVAL`. The dispatch has by now admitted the budget's handle, found in the
+caller's own handle table, of the right type and holding the right to
+allocate (section 8.4.1). The body then calls
+`erx_fiasco_object_create` in `liberx/backend/fiasco/object.c` with
+that admitted budget, which does three things in order:
 
-* it finds the budget the caller named, through the caller's own
-  handle table, so a task can charge only a budget it holds;
+* it charges the budget the caller named, which admission found in
+  the caller's own table, so a task can charge only a budget it holds;
 * it takes a free **object record**, the root's entry for one object,
   and fills it with pages from the root's pool, zeroed;
 * it adds an entry to the caller's handle table naming the record, and
@@ -503,36 +506,40 @@ the 40 bits above them are the entry's own generation. Each entry names
 an object record and the generation that record had when the entry was
 made, and holds the rights its holder has to the object.
 
-Every service call that takes a handle looks it up with
-`erx_backend_handle_find`, which checks in order the number within
-the table, the entry in use, the value's generation against the
-entry's, and the record still at the entry's generation. A failure of
-any of these answers `ERX_ESTALE`, whatever the reason the value names
-no live slot, so a forged, closed and stale handle look alike. Only then does an object of the wrong kind for the call answer
-`ERX_ETYPE`. Otherwise the lookup returns the record.
+One function in `handles.c` looks a handle up, and it checks in
+order the number within the table, the entry in use, the value's
+generation against the entry's, and the record still at the entry's
+generation. A failure of any of these answers `ERX_ESTALE`, whatever
+the reason the value names no live slot, so a forged, closed and
+stale handle look alike. Only then does an object of the wrong type
+for the field answer `ERX_ETYPE`, and an entry without the rights the
+field needs `ERX_ERIGHTS`. Otherwise the lookup returns the record.
+No call's code looks a handle up.
 
-In the design, no call's code looks a handle up at all. Each call's
-request is declared once in `abi/erx_abi.txt`, with whether the root
-alone may make it, and with every field that holds a handle, the kind
-of object it must name and the rights it needs; the build turns that
-into the call's **admission plan**. The service refuses a root-only
-call from any other task first, then runs the plan before the call's
-code, one lookup per handle, and stops at the first refusal, so a
-call refused before its code runs changes nothing. (A pass refused at
-a later item keeps the items it already passed.) The call's code
-receives the objects the plan admitted, each with the rights its
-holder has, and every operation it can apply to an object takes one
-of those, never a bare record number, so it can act only on what it
-was handed. The code of the calls lives in files of its own, which
-cannot see the operations that take record numbers. A new call
-cannot reach the service without its plan, since the build refuses a
-request whose handle fields are not all declared, the lookup is
-private to the handle table, and build checks fail on any other
-caller of admission and on a call's file that includes a private
-header ([design-fiasco.md,
-Handles](../design-fiasco.md#handles)). This is designed and not
-built: in the built service each call's code looks its handles up
-itself.
+Each call's request is declared once in `abi/erx_abi.txt`, with
+whether the root alone may make it, and with every field that holds
+a handle, the types of object it may name and the rights it needs;
+the build turns that into the call's **admission plan**. The
+dispatch refuses a root-only call from any other task first, then
+runs the plan before the call's code
+(`erx_fiasco_object_admit` in `object.c`, over the admission loop
+in `handles.c`), one lookup per handle, and stops at the first
+refusal, so a call refused before its code runs changes nothing. (A
+pass refused at a later item keeps the items it already passed.) A
+reserved value, such as the caller's own space or budget, resolves
+by the type of the field that takes it, with no lookup. The call's
+code receives the objects the plan admitted, each with the rights
+its holder has, and a view of the request with no handle words in
+it. Every operation it can apply to an object takes one of those
+admitted arguments, never a bare record number or handle, so it can
+act only on what it was handed. The code of the calls lives in files
+of its own, `body_*.c`, which cannot include the headers that
+declare the operations taking record numbers or raw handles. A new
+call cannot reach the service without its plan, since the build
+refuses a request whose handle fields are not all declared, and
+build checks fail on any other caller of admission and on a call's
+file that includes a header outside its list
+([design-fiasco.md, Handles](../design-fiasco.md#handles)).
 
 So a handle is meaningless outside its table, as chapter 2's slot
 numbers are. Domain A's handle 7 and domain B's handle 7 are two
@@ -596,15 +603,20 @@ entry through one copy (`erx_backend_handle_copy` in `handles.c`):
 a pass records the source entry's rights within the caller's mask,
 less the right to destroy, and a duplicate the source's rights
 within its own mask, so no copy holds a right its source lacks.
-A mapping asks the one lookup for the right to map and for
-the rights to read, write or execute that its protection gives; a
-copy asks for the right to write its destination and to read its
-source, and a supply for the right to supply its destination; the
-wall clock's setter asks for the right to write the time page. Each
-answers `ERX_ERIGHTS` without it. But a create records its type's
-whole mask, and no other call checks a right. Two things limit a
-holder otherwise: the creator-only destroy, and the rules each kind
-of object carries (section 8.6.3):
+A create records its creation kind's default rights
+(`abi/kernel.txt`), a carve those intersected with the parent
+entry's, and every call's admission plan (section 8.4.1) checks the
+rights each handle needs before the call's code runs: a mapping
+needs the right to map and the rights to read, write or execute
+that its protection gives, a copy the right to write its
+destination and to read its source, a supply and a seal the right to
+supply, the wall clock's setter the right to write the time page, a
+thread's start the right to control it, and a bind of an interrupt
+object the right to bind. Each answers `ERX_ERIGHTS` without the
+right and changes nothing. A pass admits its items with no right of
+their own, so it asks for no right to give. Two things
+limit a holder besides rights: the creator-only destroy, and the
+rules each kind of object carries (section 8.6.3):
 
 * every mapping is read-only, readable and writable, or readable and
   executable, never writable and executable at once, because the range
@@ -617,16 +629,10 @@ of object carries (section 8.6.3):
   writing.
 
 So a domain passed one side of a connection to read gets
-`ERX_ERIGHTS` when it asks for a writable mapping of it, but a
-domain passed a budget or a group may use it in every way its kind
-allows. Every build runs trusted code only and prints
+`ERX_ERIGHTS` when it asks for a writable mapping of it, and a
+domain passed a budget without the right to carve cannot carve from
+it. Every build runs trusted code only and prints
 `development build: trusted code only` in its banner.
-
-The design closes the rest; it is designed and not built. A create
-records its creation kind's default rights, rights are intersected
-with the mask on every duplicate and pass, and every call's admission
-plan (section 8.4.1) checks the rights each handle needs, answering
-`ERX_ERIGHTS` without them.
 
 Interrupt objects and doorbells are the one kind a holder invokes
 itself, and that part is built. Each create, duplicate and pass of one

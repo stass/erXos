@@ -6,7 +6,7 @@
 > domain's own and outer budgets, and admission arithmetic; sub-spaces
 > that end with their creator; eager copies; one machine-wide figure
 > reported as partial. **Designed:** budgets as walls over kernel
-> memory, pages and the root's tables; rights recorded per handle;
+> memory, pages and the root's tables;
 > per-budget reports; a refused map that fails only the domain's call;
 > the mapper for shared file mappings.
 
@@ -497,7 +497,7 @@ A connection's rings work this way: each party maps its own side
 writable and its peer's read-only, both tasks' page tables point at
 one physical page, and messages cross with no request to the root.
 That the root refuses a writable mapping of the peer's side rests on
-rights recorded per handle, which are designed and not built
+the rights recorded per handle, which the root's admission checks
 ([design-fiasco.md, Sharing memory between tasks](../design-fiasco.md#sharing-memory-between-tasks)).
 
 The **JIT alias** is the same mechanism inside one domain. BeamAsm,
@@ -568,8 +568,8 @@ and names who reported it
 ### 12.9.1 What is reported
 
 As built, only the root may ask about a budget. Asked about its own,
-it answers with the pool's count of pages held; about any other, it
-answers `ERX_ENOTSUP` (`service.c`). The figure is **partial**,
+it answers with the pool's count of pages held; about a budget record's handle, it
+answers `ERX_ETYPE`, since the call takes a space there (`service.c`). The figure is **partial**,
 labeled "root pool": it counts pool pages handed out across the whole
 machine, not the kernel's or Sigma0's memory. The machine's
 `memory_total` and `memory_free` are the pool's size and free pages,

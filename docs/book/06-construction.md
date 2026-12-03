@@ -5,10 +5,9 @@
 > the actions; the device NIF's pure cores, the independent check of
 > every plan and the one effect loop; the funnel; the chokepoint build
 > checks, each with a seeded violation; and the stack proof of the C17
-> code that Fiasco links. Of the properties in section 6.2, three are
-> Designed: the memory wall of a domain's budget, Fiasco's refusal of
-> a mapping that is writable and executable at once, and rights on
-> handles checked on every use. The rest are Built, with the
+> code that Fiasco links. Of the properties in section 6.2, two are
+> Designed: the memory wall of a domain's budget and Fiasco's refusal of
+> a mapping that is writable and executable at once. The rest are Built, with the
 > limits the section states.
 
 **Background needed.** [Chapter 1](01-operating-systems.md): caches,
@@ -184,15 +183,13 @@ gets `ERX_ESTALE`, even after the entry is taken again: free entries
 are reused first in, first out, and an entry whose generation reaches
 its largest value retires too. **Built.**
 
-Each entry records its rights, but only a few calls check them: a
-mapping, a copy, a supply and the wall clock's setter ask for the
-rights they need, and destroying an object is kept to the task that
-created it. Any other call lets a holder use an object as its type
-allows. The design closes that gap; it is designed and not built. A
-create records its creation kind's default rights, which shrink when
-the handle is duplicated or passed, and every call checks the rights it
-needs before its own code runs, through a plan the build generates from
-the call's declaration in the ABI file.
+Each entry records its rights. A create records its creation kind's
+default rights, which shrink when the handle is duplicated or passed,
+and every call checks the rights it needs before its own code runs,
+through a plan the build generates from the call's declaration in the
+ABI file; destroying an object is also kept to the task that created
+it. A pass admits its items with no right of their own, which is
+the one gap left. **Built.**
 
 ### 6.2.3 Budgets
 

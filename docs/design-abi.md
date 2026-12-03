@@ -552,11 +552,11 @@ call's aggregate argument carries none.
 From the wire the generator emits each request's word count, which the
 service's decoder checks; each call's admission plan in the ABI's own
 types and rights, its `caller` and its arguments in the request's field
-order, each with its offset, its alternatives and whether it admits
+order, each with its word, its alternatives and whether it admits
 `ERX_CAP_NULL`; one opaque C type for each object type a row takes, and
 one for an argument of several types or of any, and no other; each
-call's body prototype, which takes the request and one admitted argument
-of those types for each capability field; and the dispatch's table from
+call's body prototype, which takes the caller, the request's view (its fields but the capability fields), one admitted argument
+of those types for each capability field and the reply; and the dispatch's table from
 call number to plan and body, so a member without its body fails the
 link. This emitter alone writes alternatives, since the kernel's plan
 holds one type per argument ([Kernel calls and

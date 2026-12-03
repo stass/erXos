@@ -3,8 +3,7 @@
 > **Status.** Built: the walls between domains, which rest on Fiasco
 > and the root service; handles, exports, facets and file grants; the
 > refusal of a mapping that is writable and executable; the three
-> runtime images; and the escaping of untrusted text. Designed: rights
-> on handles checked at every call, budgets that refuse, CPU bands, devices behind an IOMMU,
+> runtime images; and the escaping of untrusted text. Designed: budgets that refuse, CPU bands, devices behind an IOMMU,
 > the branch-predictor workaround at kernel entry, a safe decode of other domains' messages in the system domain, login
 > with a passphrase, and the key vault. Table 11.4 in section 11.13
 > lists both in full.
@@ -273,16 +272,16 @@ the domain's task
 
 ### 11.4.2 What a handle does not protect
 
-**A handle's rights are checked by a few calls only.** Chapter 2's
+**A handle's rights are checked at every call, but a pass asks for none.** Chapter 2's
 capability is a reference *with rights*, and a holder can pass on
 fewer rights, never more
 ([chapter 2](02-microkernels.md#235-delegation-shrinking-rights-and-revocation)).
 An erXos handle's entry records its holder's rights, and a duplicate
 or a pass keeps only those of the source's rights that the caller's
 mask names, so no copy holds a right its source lacks
-([chapter 8](08-kernel-interface.md#844-rights)). Memory checks them:
-a mapping needs the right to read, write or execute that its
-protection gives, and a copy needs the right to write its destination
+([chapter 8](08-kernel-interface.md#844-rights)). Every call checks the rights it needs before its code runs: a
+mapping needs the right to map and, by its protection, to read,
+write or execute, and a copy needs the right to write its destination
 and to read its source. A connection between two domains is a pair of
 shared-memory rings, one for each direction; each domain writes its
 own ring and reads its peer's, and is handed its peer's without the
@@ -291,10 +290,10 @@ answers `ERX_ERIGHTS` whatever code asks. The wall clock's setter
 checks its right too (section 11.8.3), and the destroy checks instead
 that its caller created the object.
 
-But a create records every right of the object's type, and the other
-calls check none: whoever holds a handle to a budget, a group or an
-interrupt object may use it in any way its kind allows, and a domain
-that makes an object holds every right to it.
+A create records the rights of its creation kind, not every right of
+the object's type, and a carve keeps only those of its parent
+entry. The one gap is a pass: it admits its items with no right of
+their own, so an entry without the right to give can still be passed.
 
 A closed number, by contrast, does not come back: its value answers
 `ERX_ESTALE` to every service call even after its entry is taken
@@ -307,12 +306,12 @@ reaches whatever took its slot
 In the design
 ([design-fiasco.md, Rights](../design-fiasco.md#rights)), a create
 gives the rights its creation kind names, and a carve, a budget from
-a budget, keeps only those of the parent entry's. The root's one
-lookup checks the right each call needs and refuses a missing one
-with `ERX_ERIGHTS`. Doorbells and interrupts keep a fast path with
+a budget, keeps only those of the parent entry's. The root's admission
+of each request checks the right each call needs and refuses a
+missing one with `ERX_ERIGHTS`, before the call's code runs.
+Doorbells and interrupts keep a fast path with
 only Fiasco's check, so a ring through a reused slot there stays
-unchecked. Memory's checks are built; the creation kinds' rights and
-the check at every other call are designed and not built.
+unchecked.
 
 ## 11.5 Exports and the funnel: authority over processes
 
@@ -962,7 +961,7 @@ gathers what holds today and what is designed.
 | Area | Built | Designed |
 | --- | --- | --- |
 | walls between domains | Fiasco and the root service keep memory and kernel objects apart | devices behind an IOMMU; the branch-predictor workaround at kernel entry; the PCIe domain; a fuzz campaign over Fiasco's calls |
-| handles | a per-task table; only the creator destroys; a destroyed object's or a closed handle's value answers `ERX_ESTALE`; rights in each entry, which a duplicate or a pass only narrows; a mapping and a copy check the memory rights they need, and the wall clock's setter its own | rights per creation kind; the right each other call needs checked at every call |
+| handles | a per-task table; only the creator destroys; a destroyed object's or a closed handle's value answers `ERX_ESTALE`; rights in each entry, set by its creation kind, which a duplicate or a pass only narrows, and the right each call needs checked at every call | the right a pass needs for its items |
 | processes | exports, the funnel and the envelope | a safe decode of other domains' messages in the system domain; `max_request` checked in the funnel |
 | services | facets and their five checks; 64 domain names per principal | admission by CPU share; a generated admission path |
 | files | file grants of `ro`, `rw` or `rx`; narrowing for programs | |

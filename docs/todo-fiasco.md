@@ -810,17 +810,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] Fiasco build on a FreeBSD host, `tools/lib/erx/fiasco.rb`: the Kconfig step now builds with `cc`
   (`HostOs::HOST_CC`) and the users build is given `HOST_CC`/`HOST_CXX`, but `tools/erx build fiasco` has not been
   run through to an image there; run it on the FreeBSD test host and fix what stops it, then delete this item.
-* [Medium] Fiasco backend, `liberx/backend/fiasco/service_task.c` (`erx_fiasco_task_create_body`):
-  a create from a task other than the root is not refused, though the call table and the
-  deferred table say `ERX_ENOTSUP` in 1b-A (docs/design-fiasco.md, `erx_space_create`), so a task with a fault
-  gate of its own makes Fiasco tasks and spends the service's task rows; the child stays
-  inert, since a thread or an image map into it is root only. Refuse it and add a
-  `native_task` case. More widely, "root only" is a check in each body (`cap_pass`,
-  `image_map`, `slice_create`, `task_join`, the thread and IRQ bodies, the physical and
-  contiguous creates), and this one was missed: give each call a caller class in
-  the wire's rows (`abi/erx_abi.txt`), whose plans the generated dispatch holds, refuse wholly root-only calls in
-  `erx_fiasco_wire_decode`, and hold the table to the call table's root-only rows with a
-  host test, leaving only the partly root-only calls' checks in their bodies.
 * [Medium] liberx Fiasco backend, `test/guest/native_task` (`case_ends("service", ...)`): the first
   case hung once under HVF with one CPU, after `erx: task: cpus 1` and before the case's line, so
   `task-service` timed out; the rerun on the same tree passed on one and four CPUs. The task that
@@ -908,7 +897,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] the domain library, `liberx/system/dom_apply.c` (`erx_dom_lib_info`): the budget topic answers
   `ERX_ENOTSUP` without asking the backend, since the Fiasco backend refuses a budget handle with
   `ERX_ETYPE`, so `[domains, D, budget]` is every attribute `unsupported`. On erXos's kernel, which
-  reports any budget its caller holds, the library asks `erx_object_info` on the domain's budget again.
+  reports any budget its caller holds, the library asks `erx_object_info` on the domain's budget again. A budget
+  record's `used`, `guarantee`, `cap` and `carved` are in the record, so admitting a budget in `object_info`'s row and
+  reporting them from its body would show them ([design-fiasco.md](design-fiasco.md#reporting-a-budget)).
 * [Low] liberx and the kernel interface, `liberx/backend/api.h` (budget arguments): on the Fiasco backend a
   caller names its own budget by `ERX_CAP_SELF`, a reserved value that no handle table holds. Every creator
   above the backend (the runtime, its NIFs, the domain library) passes its boot information's budget, and
@@ -919,9 +910,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   system group and device gives, `park_report.c`), launch a boot archive entry for a native test guest
   (`launcher.c`), or create a thread in their own space, where the service does not charge the budget
   but admission still checks it for `ALLOC` (`park.c`, `thread.c`'s reaper, and musl's `clone.c`, which
-  runs in every runtime and includes `liberx/backend/fiasco/thread.h`). Nothing but review keeps a new
-  creator above the backend from passing `ERX_CAP_SELF`; a chokepoint rule allowing it only under
-  `liberx/backend/` and in `clone.c` would.
+  runs in every runtime and includes `liberx/backend/fiasco/thread.h`). The `fiasco-self-budget` chokepoint rule keeps a new
+  creator above the backend from passing `ERX_CAP_SELF`, but it reads a line at a time, so a cast, a variable or a call
+  split before its budget argument gets past it: generate its list of calls from the wire's rows that carry an
+  `arg budget`.
 * [Low] liberx Fiasco backend, `liberx/backend/fiasco/group.c` (`erx_fiasco_group_admit`) and
   `liberx/backend/api.h` (`erx_thread_create`): a group argument of `ERX_CAP_SELF` is `ERX_ESTALE`, because
   admission has no SELF case and `ERX_CAP_NULL` alone means no group; api.h says so. The rule for SELF as a
@@ -1061,45 +1053,28 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the setter once and on no stray store in the system domain's runtime. Deleting the root's write with the pin
   driver's landing closes this ([design-pinctrl.md](design-pinctrl.md#what-the-code-does-today)): the page then has
   one mapping, the driver's.
-* [High] Fiasco backend, rights per handle (`liberx/backend/fiasco`, `liberx/backend/core/handles.h`), blocks
-  0.2: the design records erXos's rights in every handle entry, intersects them with the mask on a duplicate
-  or a pass, and checks the right each call needs in the one lookup ([design-fiasco.md](design-fiasco.md#rights),
-  the call table's `erx_vm_map` row: a right the caller's entry lacks is `ERX_ERIGHTS`). The entries record
-  rights, a duplicate and a pass make their entry through the one copy (`handles.c`, `erx_backend_handle_copy`:
-  the source entry's rights within the mask), and `erx_fiasco_object_find` takes the right a call needs. The
-  memory calls ask it: a map for `MAP` and the `READ`, `WRITE` or `EXEC` its protection gives
-  (`vm_rules.c`, `erx_fiasco_vm_map_rights`), a copy for `WRITE` on its destination and `READ` on its source, a
-  supply and a seal for `SUPPLY`, an image map for the slice's `MAP` (`service_task.c`, `task_image_entry`),
-  `erx_mem_child` for its parent's `READ` and `CHILD`, and `erx_mem_dma_addr` for `PHYS`; so does the wall clock's setter (`time_page.c`, `WRITE`), and a created space's first thread's entry, a start for
-  `CONTROL` and an affinity for `CONFIGURE` (the wire rows of `abi/erx_abi.txt`, `thread_start` and
-  `thread_set_affinity`). A connection's
-  peer side, a program's lane side, a pipe's ring and the time page, each passed without `WRITE`, map read-only
-  and take no copy. These ask the lookup for
-  no right: a pass (`object.c`,
-  `erx_fiasco_cap_pass_body`, no `GIVE`, and a copying pass no `DUP`). The only
-  other right enforced is destroy, as creator-only (`object.c`, `erx_fiasco_object_destroy_body`). A build check,
-  `handle-add-callers`, keeps `erx_backend_handle_add` to the create and the one copy, by file: within `object.c`
-  only review keeps it to the create. Development builds run trusted code only; the gap blocks release. The work left of the
-  design's [Verification](design-fiasco.md#handles) note: the entry's rights set at create from the creation
-  kind's default set in `abi/kernel.txt`, at a carve intersected with the parent entry's rights and `DESTROY`,
-  and each call's needed rights taken from the generated admission plan ([design-kernel.md](design-kernel.md),
-  "Kernel calls": each call's capability arguments with their types and rights), being designed, in place of
-  a constant at each lookup (once a create records its kind's default set, a physical window's creator holds
-  no `PHYS`, so `function_api`'s `dma_addr` of one, `device_cases.c`, expects `ERX_ERIGHTS`, not
-  `ERX_ETYPE`); the *a creator's pass* and *writable
-  peer side* cases, and a budget carved through an entry without `SPACES`, with their seeded faults. The design admits every
-  call's handles before its body by a plan generated from `wire fiasco_call` ([design-fiasco.md](design-fiasco.md#handles),
-  "Admission"): a `caller root|any` member on every member, checked before admission, in place of the root-only
-  checks of eleven bodies; the admission loop in `handles.c` with the lookup static and no
-  `erx_backend_handle_find` or `erx_fiasco_object_find`; one admitted type per object type, taken by the
-  effects a body calls, with the bodies moved into `body_*.c` files and every index form into its owner's
-  `_impl.h`; the `admit-callers` and `impl-includes` checks; the own-task thread value carrying
-  `fiasco_own_thread`'s `CONTROL` and `CONFIGURE`; and `erx_entropy_add` made `caller root`, with a case that a
-  test task's add answers `ERX_ENOTSUP`. Every caller that passes `ERX_CAP_NULL` or 0 as its own
-  budget, or as `erx_thread_create`'s space, passes `ERX_CAP_SELF` instead, with no shim, and the guards that
-  keep `ERX_CAP_NULL` away from a budget argument go (`liberx/system/dom_apply.c`, `apply_object`'s default case
-  and `erx_dom_lib_code_object`'s check; `dom_boot_view.c`, `boot_principals`). The plans need the thread
-  handles item first, since a thread argument is an entry.
+* [Medium] Fiasco backend, rights per handle (`liberx/backend/fiasco/object.c`, `erx_fiasco_cap_pass_body`): the
+  generated admission plans check every call's handles and the rights its row names
+  ([design-fiasco.md](design-fiasco.md#handles)), and each create, duplicate and pass records or intersects rights
+  as [Rights](design-fiasco.md#rights) says. A pass admits each item of the caller's UTCB as an argument of any
+  type with no right, so a pass of an entry without `GIVE`, and a copying pass without `DUP`, makes its entry,
+  which erXos's kernel's pass refuses. Ask the item's rights from the plan the pass builds. Development builds run
+  trusted code only; the gap blocks release. Within `object.c`, only review keeps `erx_backend_handle_add` to the
+  create (`handle-add-callers` is by file).
+* [Medium] Fiasco backend, the bodies' boundary (`liberx/backend/fiasco/generated/wire.h`, `liberx/backend/core/handles.h`,
+  `tools/lib/erx/chokepoint_rules/fiasco_seam.rb`): a body file includes `wire.h`, which declares
+  `erx_fiasco_wire_dispatch`, and `object.h` declares `erx_fiasco_object_admit`, so a body could call either with a plan or a request of its own; and it includes
+  `core/handles.h`, whose index-taking table functions it cannot call only because it holds no table pointer.
+  Declare the dispatch and the admission entry in headers only `service.c`, `object.c` and the dispatch include and the table's raw functions in one only `handles.c`
+  and `object.c` include.
+* [Medium] Fiasco backend, the bodies' build checks (`fiasco-private-headers`, `fiasco-body-includes` in
+  `fiasco_seam.rb`): both read include text, so a macro in an allowed header could hide a call, a namesake of a
+  kernel private header matches by its whole path only, and `service.h` repeats `api.h`'s prototypes by hand.
+  A check of each body's object file, its undefined symbols through `llvm-nm` or the compiler's `.d` files against
+  the list of effects a body may call, reads what the body calls and replaces both lists; a seeded call from a
+  body file would fail it.
+* [Low] liberx and the wire emitter (`tools/lib/erx/abi_emit_fiasco_wire.rb`): a request whose nested layout holds
+  capability fields alone gets an empty view struct; refuse it with a message, as the emitter refuses an array.
 * [Medium] Fiasco backend, placement rights of the request gate and the thread semaphores
   (`liberx/backend/fiasco/service_task.c:306-308`, `service.c:732-734`): both are mapped into the task with
   `L4_CAP_FPAGE_RWS`, where the design places the gate with the send right alone and a semaphore with only the

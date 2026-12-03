@@ -12,8 +12,7 @@ links back to it.
 > create a domain and see a link report its end. Memory and threads are
 > held as records, and ending a domain ends everything charged to it.
 > **Designed** and not built: memory limits that refuse a domain more,
-> CPU limits per domain, rights on handles narrowed per creation kind
-> and checked on every use, a login that gives each person a domain of
+> CPU limits per domain, a login that gives each person a domain of
 > their own, and toybox's UNIX programs in the session's `/bin`.
 
 An erXos machine that runs a web shop has one world in it. The
@@ -219,12 +218,10 @@ once its entry is reused (FD1 of the Fiasco design). The handle's value also car
 its entry's own generation, which a close advances, so a program that
 uses a number after its own close gets `ERX_ESTALE` too, even once the
 entry, reused first in, first out, names another object. Each entry
-records its rights, but unlike chapter 2's capabilities no call except
-destroy checks them yet: whoever holds a handle may use its object, and
-only the object's creator may destroy it
-(`liberx/backend/core/handles.h`). The design gives handles rights that
-start from each creation kind's defaults, only shrink as a handle is
-passed, and are checked on every use; that is designed and not built.
+records its rights, as chapter 2's capabilities do: they start from each
+creation kind's defaults, only shrink as a handle is duplicated or
+passed, and every call but a pass's items checks the rights it needs, while only the
+object's creator may destroy it (`liberx/backend/core/handles.h`).
 
 The second is an **export**, which does the same job for Erlang
 processes. A domain reaches only the processes another domain exported

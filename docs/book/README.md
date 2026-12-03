@@ -563,7 +563,7 @@ Erlang commands; the system's state under `/proc`; inspecting any
 process; creating a domain and seeing a link report its end; memory and
 threads held as records, and ending a domain ends everything charged to
 it. Designed: memory limits that refuse a domain more, CPU limits per
-domain, rights on handles checked on every use, a login that gives each person a domain of their own, and
+domain, a login that gives each person a domain of their own, and
 toybox's UNIX programs in the session's `/bin`.
 
 1. **Seven concepts, each with one owner.** Process, domain, runtime,
@@ -636,10 +636,9 @@ cores that return `{State, Actions}`, with edges that perform the
 actions; the device NIF's pure cores, the independent check of every
 plan and the one effect loop; the funnel; the chokepoint build checks,
 each with a seeded violation; and the stack proof of the C17 code that
-Fiasco links. Of the properties in section 6.2, three are Designed: the
-memory wall of a domain's budget, Fiasco's refusal of a mapping that is
-writable and executable at once, and rights on handles checked on
-every use. The rest are Built, with the limits the
+Fiasco links. Of the properties in section 6.2, two are Designed: the
+memory wall of a domain's budget and Fiasco's refusal of a mapping that is
+writable and executable at once. The rest are Built, with the limits the
 chapter states.
 
 1. **Open-ended enumeration is the smell.** A correctness argument that
@@ -836,8 +835,7 @@ creation, umtx waits and parking; fault gates and exit records; the
 machine's end on a fault of the root task; budgets as records that end
 what is charged to them; each task's threads at its band's priority.
 Designed: priority bands as a base and a ceiling, and per-domain CPU
-sets; signals through vCPU upcalls; DMA spaces behind an IOMMU; rights
-on handles checked on every use; and the system-call
+sets; signals through vCPU upcalls; DMA spaces behind an IOMMU; and the system-call
 fuzz campaign.
 
 1. **What the kernel knows, and what it does not.** Spaces, threads,
@@ -867,10 +865,8 @@ fuzz campaign.
    generation, and the handle's value carries the entry's own, so a
    destroyed object's handles and a handle used after its own close
    both answer `ERX_ESTALE` and never name a successor. Free entries
-   are reused first in, first out. Entries record rights, and only the
-   creator may destroy; rights narrowed per creation kind and checked on
-   every use, and interrupt objects rung straight through Fiasco, are
-   Designed.
+   are reused first in, first out. Entries record rights, set by the creation kind and checked at every call
+   but a pass's items by the call's admission plan, and only the creator may destroy.
    Handles flow only down, from a space's creator into it.
    *Draws on:* [design-fiasco.md, Destroying an object](../design-fiasco.md#destroying-an-object),
    [design-fiasco.md, Passing a handle](../design-fiasco.md#passing-a-handle).
@@ -1096,8 +1092,7 @@ Signatures and a key vault. Terminal escape sequences.
 **Status.** Built: the walls between domains, which rest on Fiasco and
 the root service; handles, exports, facets and file grants; the refusal
 of a mapping that is writable and executable; the three runtime images;
-and the escaping of untrusted text. Designed: rights on handles checked at
-every call, budgets that refuse, CPU bands, devices behind an IOMMU, a safe decode of other
+and the escaping of untrusted text. Designed: budgets that refuse, CPU bands, devices behind an IOMMU, a safe decode of other
 domains' messages in the system domain, login with a passphrase, and
 the key vault.
 
@@ -1179,7 +1174,7 @@ budgets that end everything charged to them, each domain's own and
 outer budgets, and admission arithmetic; sub-spaces that end with their
 creator; eager copies; one machine-wide figure reported as partial.
 Designed: budgets as walls over kernel memory, pages and the root's
-tables; rights recorded per handle; per-budget reports; a refused map
+tables; per-budget reports; a refused map
 that fails only the domain's call; the mapper for shared file
 mappings.
 

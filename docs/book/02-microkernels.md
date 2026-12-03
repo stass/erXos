@@ -2,8 +2,7 @@
 
 > **Status.** Background: the chapter describes microkernels and
 > capabilities in general, so its sections carry no mark. What it says
-> about erXos is **Built**, except rights on handles checked on every
-> use, which are **Designed**: erXos runs on the Fiasco microkernel behind
+> about erXos is **Built**: erXos runs on the Fiasco microkernel behind
 > its own kernel interface, `liberx`, and its system domain, the root
 > task, starts and ends the other domains. How erXos uses Fiasco is
 > told in
@@ -596,8 +595,8 @@ method of the whole design. erXos has some of its capability
 properties in this form. A program names a kernel object only through
 a handle in a table kept for it, and every call that names a handle
 passes one lookup that checks the object's generation, so a destroyed
-object is gone for every holder at once. Section 2.5.4 says what the
-handles do not give yet: no call but destroy checks their rights.
+object is gone for every holder at once. Every call also checks the
+rights its handles need, as section 2.5.4 says.
 
 ## 2.5 The L4 family and Fiasco
 
@@ -737,11 +736,9 @@ the root task keeps for each program, never by Fiasco's slots. Each
 entry records the generation of the object it names, the counter of
 section 2.3.5, so a handle whose object was destroyed, or which its
 holder closed, answers the error `ERX_ESTALE` and never names whatever
-object comes next. Each entry also records its rights, but only
-destroying an object checks them, and only its creator may destroy it.
-The design adds rights that start from each creation kind's defaults,
-only shrink as a handle is duplicated or passed, and are checked on
-every use; that is designed and not built
+object comes next. Each entry also records its rights, which start from each creation
+kind's defaults, only shrink as a handle is duplicated or passed, and
+are checked at every call except a pass's items; only the creator may destroy an object
 ([chapter 8, section 8.4](08-kernel-interface.md#84-handles-and-destroying-an-object)).
 [Chapter 8](08-kernel-interface.md) describes the interface and how it
 sits on Fiasco.
