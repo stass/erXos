@@ -151,7 +151,7 @@ class SoakTest < Minitest::Test
       File.binwrite(log, @error)
       File.write(report, '{}')
       @kept = [log, report]
-      raise Erx::CommandError, { 'state' => 'failed', 'exit_status' => 255, 'log' => log, 'report' => report }
+      raise Erx::CommandError, { 'argv' => %w[ssh], 'state' => 'failed', 'exit_status' => 255, 'log' => log, 'report' => report }
     end
   end
 
@@ -486,9 +486,11 @@ class SoakTest < Minitest::Test
     watchdog = frame.frame_of(frame.brief_record)
     pc = Erx::Platform.development(File.expand_path('../..', __dir__)).ram_first + RootFaultLog::PC_ABOVE_RAM
     fault = RootFaultLog.log(kind: Erx::RootFault::MEMORY, cause: RootFaultLog::READ, pc: pc, address: RootFaultLog::TOUCHED)
+    halt = frame.frame_of(frame.full_record(cause: :halt, fault: { 'kind' => Erx::CrashFrame::CODEC.member('fault_kind', 'exit'), 'status' => 1 }, text: 'root task halt'))
     rows = {
       "erXos\nboot\n#{watchdog}erx: end reset\nerXos\n" => 'a missed pet',
       "erXos\nboot\n#{fault}erXos\n" => 'a fault of the root task',
+      "erXos\nboot\n#{halt}erx: end reset\nerXos\n" => 'a halt of the root task',
       "erXos\nboot\nerx: end off\n" => 'a requested end',
       "erXos\nboot\nerXos\n" => 'a reset nobody logged',
       "erXos\nboot\n" => 'a hang nothing reset'

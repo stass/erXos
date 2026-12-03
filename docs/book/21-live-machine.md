@@ -923,7 +923,11 @@ were lost at either end of them is unknown
 ([design-debugger.md, The record's trace tail](../design-debugger.md#the-records-trace-tail);
 **Designed**). Of the four causes the layout
 names (fault, halt, missed watchdog pet, panic), the root writes a
-fault or a missed pet; even `erlang:halt(abort)` arrives as a fault.
+fault, a halt (its own stop outside an ordered shutdown, with its exit
+status) or a missed pet; even `erlang:halt(abort)` arrives as a fault.
+It then asks the kernel for the reset with the record's cause and
+address, and the kernel stops every CPU and names that cause before it
+resets ([design-debugger.md, On Fiasco](../design-debugger.md#on-fiasco)).
 The root first gives the UART back to the kernel, which writes out its
 own lines still in its ring. When the ending thread owns the kernel
 log, the root then writes the log records still waiting for a reader; on any other thread the log

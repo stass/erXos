@@ -201,6 +201,37 @@ bool	erx_machine_stop_published(erx_stop_cpu_state_t state);
 erx_stop_cpu_state_t	erx_machine_stop_final(const erx_stop_leader_t *leader, uint32_t cpu,
 			    erx_stop_cpu_state_t published);
 
+/*
+ * The root's request for a reset after its own crash record (docs/design-debugger.md,
+ * "On Fiasco"): the platform control object's shutdown, ERX_FIASCO_PFC_SHUTDOWN, with
+ * the fork's value ERX_FIASCO_PFC_SHUTDOWN_RECORD, the cause (ERX_CRASH_CAUSE_FAULT,
+ * _HALT or _WATCHDOG) at word ERX_FIASCO_PFC_SHUTDOWN_CAUSE_WORD and the record's
+ * address in the root's space at word ERX_FIASCO_PFC_SHUTDOWN_ADDRESS_WORD, the
+ * fiasco_pfc_shutdown rows of abi/erx_abi.txt. The root's end path
+ * (liberx/backend/fiasco/end.c) writes it and the platform control object
+ * (kern/platform_control_object.cpp) decodes it with erx_machine_stop_root_end.
+ */
+
+/*
+ * The request decoded: the cause the stop takes, zero when the request is refused,
+ * and the record's address, zero when no record can be there.
+ */
+typedef struct erx_stop_root_end {
+	uint32_t	cause;
+	uint64_t	record;
+} erx_stop_root_end_t;
+
+/*
+ * Decodes the root's request of WORDS words, whose words 2 and 3 are CAUSE and RECORD
+ * (zero when the request is shorter). A request of another length, or a cause the
+ * root's ends do not take (`panic` is the kernel's own), is refused. An address that
+ * cannot hold a record, zero, misaligned for the crash buffer or with its last byte
+ * past the end of the address space, is no record: the stop goes on with the cause,
+ * and the address is never read. The check is of the address space's end, not the
+ * root's range: a reader of the record translates the address and reads it checked.
+ */
+erx_stop_root_end_t	erx_machine_stop_root_end(uint32_t words, uint64_t cause, uint64_t record);
+
 #ifdef __cplusplus
 }
 #endif

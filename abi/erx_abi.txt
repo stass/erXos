@@ -784,6 +784,24 @@ enum end u32
   value off 1
   value reset 2
 
+# The Fiasco fork's requests to its platform control object, which of the domains
+# only the root holds, in message words (docs/design-fiasco.md, "The end path" and "The kernel's
+# trace rings"). The shutdown is upstream's operation, its value word upstream's 0
+# (off) and 1 (reboot) or the fork's record value, a reset after the root's crash
+# record: then the cause (crash_cause) is word cause_word, the record's address in
+# the root's space word address_word, and the request is record_words words.
+# map_trace is the fork's own operation, clear of upstream's generic (0 to 2) and
+# architecture (from 0x10) operations: the operation, then the window as a
+# flexpage word. Both operations are each Op member's number, or the fork fails
+# to build (erx/erx_machine_stop.cpp, erx/erx_trace.cpp).
+limit fiasco_pfc_shutdown u32 0x1
+limit fiasco_pfc_shutdown_record u32 2
+limit fiasco_pfc_shutdown_cause_word u32 2
+limit fiasco_pfc_shutdown_address_word u32 3
+limit fiasco_pfc_shutdown_record_words u32 4
+limit fiasco_pfc_map_trace u32 0x100
+limit fiasco_pfc_map_trace_words u32 2
+
 # The Fiasco backend's contiguous pool, from which every device's memory is made
 # (docs/design-fiasco.md, "The pool"): one run of the smallest power of two
 # that holds the manifest's devices' memory, at least 2 ** fiasco_contig_order_min

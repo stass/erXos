@@ -620,6 +620,7 @@ module Erx
 
       cause = frame.record && frame.record['cause']
       return 'a missed pet: a watchdog crash record, then erx: end reset' if cause == CrashFrame::CAUSE[:watchdog] && RESET.match?(text)
+      return 'a halt of the root task outside an ordered shutdown: a crash record of a halt' if cause == CrashFrame::CAUSE[:halt]
       return 'a fault of the root task: a crash record of a fault' if cause && cause != CrashFrame::CAUSE[:watchdog]
       return 'a requested end: erx: end reset or erx: end off with no crash record' if frame.status == :absent && /erx: end (?:reset|off)\r?$/n.match?(text)
       return 'a reset nobody logged: a boot line with nothing before it' if next_boot

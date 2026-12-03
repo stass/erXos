@@ -44,6 +44,15 @@ public:
   // exception in the record's fault field, and what as the message's
   // start, with the exception's class.
   [[noreturn]] static void trap(Trap_state const *ts, char const *what);
+  // The platform control object's shutdown of words words, values the
+  // message's: the root's request for a reset after its own crash record,
+  // when its value word is the record value, decoded by
+  // erx_machine_stop_root_end, enters the stop from its census on with the
+  // root's cause and no record of the kernel's own, since the root's is on
+  // the console, and never returns. Otherwise it returns what is left to
+  // the caller: a request the core refused, or upstream's own shutdown.
+  enum class Root_end { Upstream, Refused };
+  static Root_end take_root_end(unsigned words, Mword const *values);
 };
 
 // A pass of a spinlock's wait, lock the lock's address: returns at once
@@ -65,6 +74,7 @@ IMPLEMENTATION:
 #include "cpu.h"
 #include "entry_frame.h"
 #include "erx_console_ring.h"
+#include "platform_control_object.h"
 #include "ipi.h"
 #include "mem.h"
 #include "platform_control.h"
@@ -207,6 +217,7 @@ struct Entry
   uint64_t aux;
   char const *format;
   va_list *args;
+  uint32_t cause;
   erx_fault_t fault;
   erx_stop_regs_t regs;
   erx_stop_regs_t site;
@@ -502,7 +513,9 @@ erx_stop_report(erx_crash_input_t const &input, erx_regs_t const &regs,
   message[erx_crash_message_text(&input, message, sizeof(message) - 1)] = '\0';
   erx_stop_say("%s", message);
   bool const full = input.form == ERX_CRASH_FORM_FULL;
-  if (full)
+  // The leader's registers and frames are a panic's alone: at the root's end
+  // they are only the platform control's call.
+  if (full && input.cause == ERX_CRASH_CAUSE_PANIC)
     {
       for (unsigned r = 0; r < 31; r += 4)
         {
@@ -585,7 +598,7 @@ erx_stop_lead(void *arg)
   static uint64_t frames[ERX_CRASH_FRAMES];
   erx_crash_input_t input = {};
   input.form = erx_stop_form;
-  input.cause = ERX_CRASH_CAUSE_PANIC;
+  input.cause = entry->cause;
   input.fault = entry->fault;
   input.cpu = cpu;
   input.nframes = erx_stop_walk(regs, frames);
@@ -604,10 +617,13 @@ erx_stop_lead(void *arg)
   input.trace_none = !Erx_trace::on();
   input.message = erx_stop_message;
   input.message_length = length < 0 ? 0 : (size_t(length) < sizeof(erx_stop_message) ? size_t(length) : sizeof(erx_stop_message) - 1);
-  (void)erx_crash_record_write(&input, erx_crash_buffer, erx_crash_scratch);
+  bool const own = input.cause == ERX_CRASH_CAUSE_PANIC;
+  if (own)
+    (void)erx_crash_record_write(&input, erx_crash_buffer, erx_crash_scratch);
   erx_stop_begin(Step_report);
   erx_stop_report(input, regs.regs, leader, locked);
-  erx_crash_frame_write(erx_crash_buffer, ERX_CRASH_END_FAULT);
+  if (own)
+    erx_crash_frame_write(erx_crash_buffer, ERX_CRASH_END_FAULT);
   erx_stop_end(cpu);
 }
 
@@ -618,13 +634,13 @@ erx_stop_nested_line()
   Erx_console_ring::write_uart(line, sizeof(line) - 1);
 }
 
-// Every stop's entry: the claim, then the leader's or a follower's move to
+// Every stop's entry, with its cause: the claim, then the leader's or a follower's move to
 // its panic stack, or a nested stop's end. trapped is the trap's registers
 // and fault the record's fault field, for a trap; null and zero for a
 // panic, whose registers are the call site's. Nothing is written before
 // the claim decides, so a nested entry leaves the leader's entry whole.
 [[noreturn]] static void
-erx_stop_enter(erx_stop_regs_t const *trapped, erx_fault_t const &fault,
+erx_stop_enter(uint32_t cause, erx_stop_regs_t const *trapped, erx_fault_t const &fault,
                char const *format, va_list args)
 {
   Proc::cli();
@@ -654,6 +670,7 @@ erx_stop_enter(erx_stop_regs_t const *trapped, erx_fault_t const &fault,
   entry->entered = entered;
   entry->format = format;
   entry->args = &copy;
+  entry->cause = cause;
   entry->fault = fault;
   if (trapped)
     entry->regs = *trapped;
@@ -673,7 +690,7 @@ IMPLEMENT
 void
 Erx_machine_stop::panic(char const *format, va_list args)
 {
-  erx_stop_enter(nullptr, erx_fault_t{}, format, args);
+  erx_stop_enter(ERX_CRASH_CAUSE_PANIC, nullptr, erx_fault_t{}, format, args);
 }
 
 IMPLEMENT
@@ -682,7 +699,41 @@ Erx_machine_stop::stop(char const *format, ...)
 {
   va_list args;
   va_start(args, format);
-  erx_stop_enter(nullptr, erx_fault_t{}, format, args);
+  erx_stop_enter(ERX_CRASH_CAUSE_PANIC, nullptr, erx_fault_t{}, format, args);
+}
+
+[[noreturn]] __attribute__((format(printf, 2, 3))) static void
+erx_stop_root(uint32_t cause, char const *format, ...)
+{
+  va_list args;
+  va_start(args, format);
+  erx_stop_enter(cause, nullptr, erx_fault_t{}, format, args);
+}
+
+static_assert(static_cast<Mword>(Platform_control_object::Op::Shutdown_system) == ERX_FIASCO_PFC_SHUTDOWN,
+              "the shutdown's operation number is the core's");
+
+// Reads only the words the message carries; the record's address is never
+// read, only printed.
+IMPLEMENT
+Erx_machine_stop::Root_end
+Erx_machine_stop::take_root_end(unsigned words, Mword const *values)
+{
+  if (words < 2 || values[1] != ERX_FIASCO_PFC_SHUTDOWN_RECORD)
+    return Root_end::Upstream;
+
+  bool const whole = words == ERX_FIASCO_PFC_SHUTDOWN_RECORD_WORDS;
+  erx_stop_root_end_t const end = erx_machine_stop_root_end(words,
+    whole ? values[ERX_FIASCO_PFC_SHUTDOWN_CAUSE_WORD] : 0,
+    whole ? values[ERX_FIASCO_PFC_SHUTDOWN_ADDRESS_WORD] : 0);
+  if (end.cause == 0)
+    return Root_end::Refused;
+
+  char const *const name = erx_crash_cause_name(end.cause);
+  if (end.record == 0)
+    erx_stop_root(end.cause, "the root task's end: %s, with no record", name ? name : "unknown");
+  erx_stop_root(end.cause, "the root task's end: %s, its record at 0x%llx", name ? name : "unknown",
+                static_cast<unsigned long long>(end.record));
 }
 
 [[noreturn]] __attribute__((format(printf, 3, 4))) static void
@@ -691,7 +742,7 @@ erx_stop_trapped(erx_stop_regs_t const &regs, erx_fault_t const &fault,
 {
   va_list args;
   va_start(args, format);
-  erx_stop_enter(&regs, fault, format, args);
+  erx_stop_enter(ERX_CRASH_CAUSE_PANIC, &regs, fault, format, args);
 }
 
 // A kernel-mode trap's frame (kern/arm/64/ivt.S) lies on the stack the

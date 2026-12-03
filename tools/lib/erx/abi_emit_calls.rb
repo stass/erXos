@@ -601,7 +601,7 @@ module Erx
          "#define ERX_CRASH_FAULT_KINDS UINT32_C(#{format('0x%x', kinds)})",
          "#define ERX_CRASH_REGS_BYTES #{regs.size}", '',
          *CEmitter.seam_declarations(schema, 'abi_crash.h'), '',
-         *%w[boot_value boot_slot].flat_map { |name| CEmitter.enum_name_lookup(schema.types.fetch(name)) },
+         *%w[crash_cause boot_value boot_slot].flat_map { |name| CEmitter.enum_name_lookup(schema.types.fetch(name)) },
          '#endif /* ERX_CORE_ABI_CRASH_H */', ''].join("\n")
       end
 
@@ -623,7 +623,8 @@ module Erx
       end
 
       # What the stop core's seam (include/erx/core/machine_stop.h) needs of
-      # the ABI: the CPU limit, the census bound, the readable-RAM map's
+      # the ABI: the CPU limit, the census bound, the words of the root's
+      # shutdown request (fiasco_pfc_shutdown*), the readable-RAM map's
       # capacity and page size, the stop states with their
       # type, which stop states carry registers and each state's name, and the layouts of the stop
       # slot and the debug anchor with everything they hold, the readable-RAM
@@ -636,7 +637,8 @@ module Erx
         members = enums.flat_map do |type|
           type.members.keys.sort.map { |member| schema.constants.fetch("#{Model.constant_prefix(type.name)}_#{member}") }
         end
-        constants = %w[build_id_size cpu_limit debug_anchor_version debug_ram_ranges page_size
+        constants = %w[build_id_size cpu_limit debug_anchor_version debug_ram_ranges fiasco_pfc_shutdown fiasco_pfc_shutdown_address_word
+                       fiasco_pfc_shutdown_cause_word fiasco_pfc_shutdown_record fiasco_pfc_shutdown_record_words page_size
                        stop_census_ms].map { |name| schema.constants.fetch(name) }
         [CEmitter::NOTICE, '#ifndef ERX_CORE_ABI_STOP_H', '#define ERX_CORE_ABI_STOP_H', '',
          '#include <stdbool.h>', '#include <stddef.h>', '#include <stdint.h>', '',
@@ -657,9 +659,9 @@ module Erx
          '', '#endif /* ERX_CORE_ABI_STOP_OFFSETS_H */', ''].join("\n")
       end
 
-      # What the trace rings' seam headers (include/erx/core/trace_kernel.h and
-      # trace_ring.h) need of the ABI (docs/design-fiasco.md, "The kernel's trace rings"):
-      # the record's and the ring's extents, the record's sequence terminal,
+      # What the trace rings' seam headers (include/erx/core/trace_kernel.h,
+      # trace_ring.h and trace_window.h) need of the ABI (docs/design-fiasco.md, "The kernel's trace rings"):
+      # the map_trace request's operation and words, the record's and the ring's extents, the record's sequence terminal,
       # the ring's capacity, the record's arg count, the events and record
       # flags, and the number of rings, which is the CPU count the kernel is
       # configured for, so a CPU number the glue passes always names a ring.
@@ -673,6 +675,8 @@ module Erx
         record = schema.types.fetch('erx_trace_record')
         arg = record.fields.find { |field| field.name == 'arg' } ||
               raise(SchemaError, 'erx_trace_record has no arg field')
+        constants = %w[fiasco_pfc_map_trace fiasco_pfc_map_trace_words trace_ring_records]
+                    .map { |name| schema.constants.fetch(name) }
         members = %w[trace_event trace_record_flags].flat_map do |name|
           schema.types.fetch(name).members.keys.sort.map { |member| schema.constants.fetch("#{Model.constant_prefix(name)}_#{member}") }
         end
@@ -681,7 +685,7 @@ module Erx
          *CEmitter.layout_extent(record),
          *CEmitter.layout_extent(schema.types.fetch('erx_trace_ring')),
          CEmitter.sequence_terminal(record),
-         *[schema.constants.fetch('trace_ring_records'), *members].map { |item| CEmitter.constant_definition(item) },
+         *(constants + members).map { |item| CEmitter.constant_definition(item) },
          "#define ERX_TRACE_ENTRY_ARGS #{arg.count}",
          "#define ERX_TRACE_KERNEL_RINGS #{rings}",
          '', '#endif /* ERX_CORE_ABI_TRACE_H */', ''].join("\n")

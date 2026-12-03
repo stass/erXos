@@ -3922,16 +3922,19 @@ The service answers `erx_machine_end` for the root task alone and refuses it fro
    written are not among them ([design-log.md](design-log.md#the-emergency-path)). On any other thread, the watchdog's or a root
    thread's, whatever the cause, the service may be mid-write, so the ring is skipped. The thread decides, not the cause
    (`erx_fiasco_log_owned`), since the thread is what makes the drain safe.
-3. **The record.** After a fault or missed pet, the crash frame that [design-kernel.md](design-kernel.md) defines and
+3. **The record.** After a fault, the root's own stop or a missed pet, the crash frame that [design-kernel.md](design-kernel.md) defines and
    `tools/lib/erx/crash_frame.rb` reads, through `l4_vcon_write`. No thread is stopped first.
 4. **The end.** A last line through `l4_vcon_write` naming the end taken, `erx: end off`, `reset`, `panic` or `trial`, as erXos's
    kernel's last line names its end ([design-kernel.md](design-kernel.md#console-log-and-panic)), so a test reads which end was taken.
    Then, by `how`:
-   * `ERX_END_OFF`: `l4_platform_ctl_system_shutdown(L4_BASE_ICU_CAP, 0)`. `ERX_END_RESET` and the root's own stop:
+   * `ERX_END_OFF`: `l4_platform_ctl_system_shutdown(L4_BASE_ICU_CAP, 0)`. `ERX_END_RESET`:
      the same with 1 (`platform_control_object.cpp:82-96`).
-   * A reset that follows a crash record of step 3, a root fault's, a missed pet's or `ERX_END_PANIC`'s: the same call with
-     the fork's third value, a reset after a record, and the record's address in the root's space (`end_record`,
-     `end.c`) as a further argument. The kernel then takes its stop from the census on
+   * A reset that follows a crash record of step 3, a root fault's, the root's own stop's (cause `halt`, its exit status in
+     the record's fault field), a missed pet's or `ERX_END_PANIC`'s: the same call with
+     the fork's third value, a reset after a record, and two further words, the record's cause and its address in the
+     root's space (`end_record`, `end.c`), whose words are the `fiasco_pfc_shutdown` rows of
+     `abi/erx_abi.txt` and whose decoding is the stop core's (`erx_machine_stop_root_end`, `kernel/core/machine_stop.c`). The kernel refuses a request of another length or a cause
+     other than `fault`, `halt` and `watchdog`, and the root then takes the plain reset; it takes an address that cannot hold a record as none. The kernel then takes its stop from the census on
      ([design-debugger.md](design-debugger.md#on-fiasco)): it parks every CPU that answers and publishes each one's stop
      slot, writes no record of its own, since the root's is on the console, but in a boot that holds copies the root's through the hold's
      checked read into its crash buffer and checks it, so the stop's readers find it where they find the kernel's, holds when the boot allows it, so the

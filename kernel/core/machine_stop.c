@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "erx/core/crash.h"
 #include "erx/core/machine_stop.h"
 
 _Static_assert(ERX_CPU_LIMIT <= 64, "the admitted set and the census sets are one u64");
@@ -169,4 +170,25 @@ erx_machine_stop_final(const erx_stop_leader_t *leader, uint32_t cpu, erx_stop_c
 	if ((leader->published & cpu_bit(cpu)) != 0 && erx_machine_stop_published(published))
 		return (published);
 	return (ERX_STOP_CPU_STATE_UNANSWERED);
+}
+
+erx_stop_root_end_t
+erx_machine_stop_root_end(uint32_t words, uint64_t cause, uint64_t record)
+{
+	erx_stop_root_end_t end = { .cause = 0, .record = 0 };
+
+	if (words != ERX_FIASCO_PFC_SHUTDOWN_RECORD_WORDS)
+		return (end);
+	switch (cause) {
+	case ERX_CRASH_CAUSE_FAULT:
+	case ERX_CRASH_CAUSE_HALT:
+	case ERX_CRASH_CAUSE_WATCHDOG:
+		end.cause = (uint32_t)cause;
+		break;
+	default:
+		return (end);
+	}
+	if (record != 0 && record % ERX_CRASH_BUFFER_ALIGN == 0 && record <= UINT64_MAX - (ERX_CRASH_SIZE - 1))
+		end.record = record;
+	return (end);
 }

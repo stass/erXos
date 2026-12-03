@@ -1,5 +1,7 @@
 // Modified by erXos: map_trace maps the kernel's trace rings read-only into the
-// root (docs/design-fiasco.md, "The kernel's trace rings").
+// root (docs/design-fiasco.md, "The kernel's trace rings"), and the shutdown's
+// third value, a reset after the root's crash record, enters the machine's stop
+// with the root's cause (docs/design-debugger.md, "On Fiasco").
 INTERFACE:
 
 #include "kobject_helper.h"
@@ -33,6 +35,7 @@ protected:
 //-----------------------------------------------------------------------------
 IMPLEMENTATION:
 
+#include "erx_machine_stop.h"
 #include "erx_trace.h"
 #include "globals.h"
 #include "task.h"
@@ -91,7 +94,15 @@ L4_msg_tag
 Platform_control_object::sys_system_shutdown(L4_fpage::Rights, Syscall_frame *f,
                                              Utcb const *msg)
 {
-  if (f->tag().words() != 2)
+  unsigned const words = f->tag().words();
+
+  // erXos: the root's reset after its own crash record, which the glue
+  // decodes from the words the message carries and takes, stopping the
+  // machine without returning, or refuses; upstream's values go on below.
+  if (Erx_machine_stop::take_root_end(words, msg->values) == Erx_machine_stop::Root_end::Refused)
+    return commit_result(-L4_err::EInval);
+
+  if (words != 2)
     return commit_result(-L4_err::EInval);
 
   if (msg->values[1] == 1) // reboot?

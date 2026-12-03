@@ -496,12 +496,21 @@ module Erx
         Chokepoints::Forbidden.new(
           name: 'fiasco-machine-end',
           rule: 'only the end path, liberx/backend/fiasco/end.c, turns the machine off or resets it, so every end names ' \
-                'its cause and writes its last line',
+                'its cause and writes its last line; the stop core and the kernel glue only decode its request',
           design: "#{FIASCO}#the-end-path",
           scope: ERXOS_C,
-          pattern: /\bl4_platform_ctl_\w+/,
-          sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/end.c')],
+          pattern: /\bl4_platform_ctl_\w+|\bERX_FIASCO_PFC_SHUTDOWN\w*/,
+          sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/end.c'),
+                  # The shutdown's words and their decoding (kernel/core/machine_stop.c), with its
+                  # host test's driver and fuzz target, which never end a machine.
+                  Chokepoints::Site.new(glob: 'include/erx/core/machine_stop.h'),
+                  Chokepoints::Site.new(glob: 'kernel/core/machine_stop.c'),
+                  # The kernel's side, which decodes the request through the core and never sends one.
+                  Chokepoints::Site.new(glob: 'fiasco/kernel/src/erx/erx_machine_stop.cpp'),
+                  Chokepoints::Site.new(glob: 'test/fixtures/machine_stop_driver.c'),
+                  Chokepoints::Site.new(glob: 'tools/fuzz/root_end_fuzz.c')],
           seed: { 'liberx/backend/fiasco/service.c' => "void f(void) { l4_platform_ctl_system_shutdown(0, 1); }\n",
+                  'liberx/backend/fiasco/root.c' => "void f(void) { mr->mr[1] = ERX_FIASCO_PFC_SHUTDOWN_RECORD; }\n",
                   'test/guest/native_crash/guest.c' => "void f(void) { l4_platform_ctl_system_shutdown_u(0, 0, 0); }\n" }
         ),
         # The range table and the pool take no lock, because the service alone runs a

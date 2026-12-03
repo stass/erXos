@@ -26,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "erx/core/crash.h"
 #include "erx/core/machine_stop.h"
 
 #define	MAX_CPUS	4
@@ -628,6 +629,42 @@ check_lock_pass(void)
 	printf("lock pass: %s%s\n", why == NULL ? "ok" : "FAIL ", why == NULL ? "" : why);
 }
 
+/*
+ * The root's request for a reset after its record: only four words and one of the root's
+ * three causes are taken, and an address that cannot hold a record becomes none.
+ */
+static void
+check_root_end(void)
+{
+	const uint64_t at = UINT64_C(0x40000000);
+	const uint64_t last = UINT64_MAX - (ERX_CRASH_SIZE - 1);
+	const char *why = NULL;
+	erx_stop_root_end_t end;
+
+	end = erx_machine_stop_root_end(ERX_FIASCO_PFC_SHUTDOWN_RECORD_WORDS, ERX_CRASH_CAUSE_HALT, at);
+	if (end.cause != ERX_CRASH_CAUSE_HALT || end.record != at)
+		why = "a halt with its record is not taken as it is";
+	else if (erx_machine_stop_root_end(4, ERX_CRASH_CAUSE_FAULT, at).cause != ERX_CRASH_CAUSE_FAULT ||
+	    erx_machine_stop_root_end(4, ERX_CRASH_CAUSE_WATCHDOG, at).cause != ERX_CRASH_CAUSE_WATCHDOG)
+		why = "a fault or a missed pet is not taken";
+	else if (erx_machine_stop_root_end(4, ERX_CRASH_CAUSE_PANIC, at).cause != 0 ||
+	    erx_machine_stop_root_end(4, 0, at).cause != 0 ||
+	    erx_machine_stop_root_end(4, (UINT64_C(1) << 32) | ERX_CRASH_CAUSE_HALT, at).cause != 0)
+		why = "a cause outside the root's three is taken";
+	else if (erx_machine_stop_root_end(3, ERX_CRASH_CAUSE_HALT, at).cause != 0 ||
+	    erx_machine_stop_root_end(5, ERX_CRASH_CAUSE_HALT, at).cause != 0 ||
+	    erx_machine_stop_root_end(2, ERX_CRASH_CAUSE_HALT, at).cause != 0)
+		why = "a request of another length is taken";
+	else if (erx_machine_stop_root_end(4, ERX_CRASH_CAUSE_HALT, 0).record != 0 ||
+	    erx_machine_stop_root_end(4, ERX_CRASH_CAUSE_HALT, at + 4).record != 0 ||
+	    erx_machine_stop_root_end(4, ERX_CRASH_CAUSE_HALT, last + ERX_CRASH_BUFFER_ALIGN).record != 0 ||
+	    erx_machine_stop_root_end(4, ERX_CRASH_CAUSE_HALT, last + ERX_CRASH_BUFFER_ALIGN).cause != ERX_CRASH_CAUSE_HALT)
+		why = "an address that cannot hold a record is kept, or refuses the stop";
+	else if (erx_machine_stop_root_end(4, ERX_CRASH_CAUSE_HALT, last & ~(uint64_t)(ERX_CRASH_BUFFER_ALIGN - 1)).record == 0)
+		why = "the last address that holds a record is dropped";
+	printf("root end: %s%s\n", why == NULL ? "ok" : "FAIL ", why == NULL ? "" : why);
+}
+
 int
 main(void)
 {
@@ -640,6 +677,7 @@ main(void)
 	check_self();
 	check_census_clock();
 	check_lock_pass();
+	check_root_end();
 	for (unsigned n = 1; n <= MAX_CPUS; n++)
 		check_stop(n);
 	free(stack);

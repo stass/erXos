@@ -49,7 +49,16 @@ class MachineStopTest < Minitest::Test
        'return (since_ns < 2 * CENSUS_NS && (now_ns < since_ns || now_ns - since_ns >= CENSUS_NS));', 'stop 2 cpus'],
     "the leader's lock wait never runs out" =>
       [STOP, 'return (passes < ERX_STOP_LOCK_TRIES ? ERX_STOP_WAIT_AGAIN : ERX_STOP_WAIT_END);',
-       'return ((void)passes, ERX_STOP_WAIT_AGAIN);', 'lock pass']
+       'return ((void)passes, ERX_STOP_WAIT_AGAIN);', 'lock pass'],
+    "the root's end takes any cause" =>
+      [STOP, "\tdefault:\n\t\treturn (end);\n\t}\n\tif (record", "\tdefault:\n\t\tend.cause = (uint32_t)cause;\n\t}\n\tif (record",
+       'root end'],
+    "the root's end is taken at any length" =>
+      [STOP, "if (words != ERX_FIASCO_PFC_SHUTDOWN_RECORD_WORDS)\n\t\treturn (end);\n", "(void)words;\n", 'root end'],
+    "the root's end keeps a misaligned record" =>
+      [STOP, 'record % ERX_CRASH_BUFFER_ALIGN == 0 && ', '', 'root end'],
+    "the root's end keeps a record past the address space" =>
+      [STOP, ' && record <= UINT64_MAX - (ERX_CRASH_SIZE - 1)', '', 'root end']
   }.freeze
 
   # A mutant may leave a parameter or helper unused.

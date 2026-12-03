@@ -1056,8 +1056,12 @@ erx_fiasco_task_stop_body(const erx_fiasco_caller_t *caller, const erx_fiasco_ar
 
 	if (status == ERX_EXIT_PARENT || status == ERX_EXIT_RELEASED || status == ERX_EXIT_NOTHREAD)
 		return (ERX_EINVAL);
-	if (task == ERX_FIASCO_TASK_ROOT)
-		erx_fiasco_end(ERX_FIASCO_END_STOP, NULL);
+	if (task == ERX_FIASCO_TASK_ROOT) {
+		/* The root's halt outside an ordered shutdown: its record carries the exit. */
+		const erx_fault_t exit = { .kind = ERX_FAULT_EXIT, .status = status };
+
+		erx_fiasco_end(ERX_FIASCO_END_STOP, &exit);
+	}
 	if (erx_fiasco_task(task)->state == ERX_FIASCO_TASK_LIVE)
 		task_stop_tree(task, caller->task, status);
 	return (ERX_OK);

@@ -4,10 +4,11 @@
  */
 
 /*
- * One fault of a root thread, chosen by ERX_CRASH_CASE at build time, after the
- * line that says where it will land. tools/lib/erx/native_crash.rb reads the crash
- * frame the service prints and holds it to that line. Any line after the touch is
- * a failure: the access was not caught.
+ * One fault of a root thread, or the root's stop of its own space, chosen by
+ * ERX_CRASH_CASE at build time, after the line that says where it will land (address
+ * 0 for the trap and the stop). tools/lib/erx/native_crash.rb reads the crash frame
+ * the service prints and holds it to that line. Any line after the touch or the
+ * stop is a failure: the access was not caught, or the stop returned.
  */
 
 #include <stdatomic.h>
@@ -24,6 +25,7 @@
 #define CASE_READ_ONLY_WRITE	2
 #define CASE_OTHER_THREAD	3
 #define CASE_TRAP		4
+#define CASE_HALT		5
 
 #define PAGE		((uint64_t)ERX_PAGE_SIZE)
 #define HELPER_STACK	16384
@@ -126,6 +128,10 @@ erx_fiasco_root_main(void)
 #elif ERX_CRASH_CASE == CASE_TRAP
 	say_address(0);
 	__builtin_trap();
+#elif ERX_CRASH_CASE == CASE_HALT
+	say_address(0);
+	if (erx_space_stop(ERX_CAP_SELF, ERX_CRASH_HALT_STATUS) != ERX_OK)
+		say("erx: crash: stop FAILED\n");
 #else
 #error "ERX_CRASH_CASE names no case"
 #endif

@@ -19,17 +19,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "erx/core/abi_trace.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /*
- * The operation's number in the platform control protocol's first word, clear of
- * upstream's generic operations (0 to 2) and its architectures' (from 0x10).
+ * The call's operation, ERX_FIASCO_PFC_MAP_TRACE, and its word count,
+ * ERX_FIASCO_PFC_MAP_TRACE_WORDS, are rows of abi/erx_abi.txt (abi_trace.h).
  */
-#define ERX_FIASCO_PFC_MAP_TRACE	0x100u
-/* Its message: the operation, then the window as a flexpage word. */
-#define ERX_FIASCO_PFC_MAP_TRACE_WORDS	2u
 
 /* What the call carries, as the glue decoded it. */
 typedef struct erx_trace_window_call {

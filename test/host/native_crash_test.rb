@@ -16,14 +16,28 @@ class NativeCrashTest < Minitest::Test
   CAUSES = { 'decommitted' => RootFaultLog::READ, 'read_only_write' => RootFaultLog::READ_ONLY_WRITE,
              'other_thread' => RootFaultLog::READ, 'trap' => RootFaultLog::TRAP }.freeze
 
+  # The kernel's lines after the root's own reset line: its stop names the root's end
+  # and the record's address, and it resets.
+  def kernel_end(cause) = "erx: kernel stop: the root task's end: #{cause}, its record at 0x4000ab000\r\nerx: end reset\r\n"
+
   # The guest's address line, then the record of its touch: a memory case's at the
   # touched page, the trap's at address 0, as test/guest/native_crash prints them;
-  # each case's pc is its own.
-  def log(name)
+  # each case's pc is its own. Then the kernel's end. The halt case's record is its
+  # exit, with the guest's status.
+  def log(name, status: Erx::NativeCrash::HALT_STATUS)
     kase = CASES.fetch(name)
+    return halt_log(status) if name == 'halt'
+
     address = kase.kind == Erx::NativeCrash::MEMORY ? RootFaultLog::TOUCHED : 0
     RootFaultLog.log(kind: kase.kind, cause: CAUSES.fetch(name), pc: PLATFORM.ram_first + RootFaultLog::PC_ABOVE_RAM + 4 * kase.number,
-                     address: address, before: format("erx: crash: address %016x\r\n", address))
+                     address: address, before: format("erx: crash: address %016x\r\n", address)) + kernel_end('fault')
+  end
+
+  def halt_log(status)
+    record = Erx::CrashFrameFuzz.full_record(cause: :halt, fault: { 'kind' => Erx::NativeCrash::EXIT, 'status' => status },
+                                             text: "root task halt")
+    "erx: crash: address #{'0' * 16}\r\n#{Erx::CrashFrameFuzz.frame_of(record).gsub("\n", "\r\n")}erx: end reset\r\n" \
+      "#{kernel_end('halt')}"
   end
 
   def refusal(serial, name)
@@ -44,6 +58,22 @@ class NativeCrashTest < Minitest::Test
 
   def test_a_write_held_to_the_read_case_disagrees_on_the_access
     assert_match(/access/, refusal(log('read_only_write'), 'decommitted'))
+  end
+
+  def test_a_halt_with_another_status_disagrees_on_the_status
+    assert_match(/status/, refusal(log('halt', status: 8), 'halt'))
+  end
+
+  def test_a_halt_held_to_a_fault_case_disagrees_on_the_cause
+    assert_match(/cause/, refusal(log('halt'), 'trap'))
+  end
+
+  def test_a_root_end_the_kernel_did_not_take_is_refused
+    assert_match(/did not take the root's end/, refusal(log('trap').sub(/^erx: kernel stop: [^\n]*\n/n, ''), 'trap'))
+  end
+
+  def test_a_kernel_stop_that_names_another_cause_is_refused
+    assert_match(/names cause halt, not fault/, refusal(log('trap').sub("end: fault,", 'end: halt,'), 'trap'))
   end
 
   def test_a_root_fault_that_powered_off_is_refused
