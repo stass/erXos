@@ -62,7 +62,8 @@
 -export([sd_plan/1, sd_read_plan/4, sd_write_plan/4, sd_status_plan/1, sd_probe_timeout_plan/1,
          sd_shape/1]).
 -export([sd_issue/2, sd_feed/3]).
--export([sdio_plan/1, sdio_command/1, sdio_shape/1, sdio_issue/2, sdio_feed/3]).
+-export([sdio_plan/1, sdio_command/1, sdio_shape/1, sdio_issue/2, sdio_feed/3, sdio_mode/2,
+         sdio_block_size/2]).
 -export([bot_cbw/2, bot_command/3, bot_data_out/3]).
 
 -export_type([sd_command/0, sd_plan/0, sdio_plan/0, sdio_step/0]).
@@ -512,7 +513,8 @@ sd_feed(_Regs, _Plan, Index) ->
 %% asks for 1.8 V or another voltage.
 -define(SDIO_OCR_3V3, 16#00300000).
 -define(IS_SDIO_FUNCTION(F), (is_integer(F) andalso F >= 0 andalso F =< 7)).
--define(IS_SDIO_BLOCKS(Size, Count), (is_integer(Size) andalso Size >= 1 andalso Size =< ?SDIO_BLOCK_SIZE_MAX
+-define(IS_SDIO_BLOCK_SIZE(Size), (is_integer(Size) andalso Size >= 1 andalso Size =< ?SDIO_BLOCK_SIZE_MAX)).
+-define(IS_SDIO_BLOCKS(Size, Count), (?IS_SDIO_BLOCK_SIZE(Size)
                                       andalso is_integer(Count) andalso Count >= 1 andalso Count =< ?SDIO_BLOCKS_MAX)).
 -define(IS_SDIO_ADDRESS(A), (is_integer(A) andalso A >= 0 andalso A =< ?SDIO_ADDRESS_MAX)).
 
@@ -582,6 +584,36 @@ sdio_extent(write, {blocks, Size, Bytes}) when is_integer(Size), Size >= 1, is_b
     {ok, ?SDIO_BLOCK_MODE, Count, {write, Size, Count}, Bytes};
 sdio_extent(_Direction, _Data) ->
     refused.
+
+-doc """
+How a CMD53 moves Len bytes on a function whose programmed block size is Size,
+or none when no block size was programmed: in byte mode when Len is 1 to both
+the wire's 512 bytes and Size; else in block mode as Count whole blocks of
+Size, Count 1 to 511; refused when neither holds, and for anything but such
+integers. sdio_plan/1's extents admit exactly what this answers, so a step this
+decides is never refused by the table, and the SDIO host's run and the `sdio`
+request check (erx_sdio:check/2) both ask it.
+""".
+-spec sdio_mode(term(), term()) -> bytes | {blocks, pos_integer(), pos_integer()} | refused.
+sdio_mode(Len, none) when is_integer(Len), Len >= 1, Len =< ?SDIO_BYTES_MAX ->
+    bytes;
+sdio_mode(Len, Size) when is_integer(Len), Len >= 1, Len =< ?SDIO_BYTES_MAX, ?IS_SDIO_BLOCK_SIZE(Size),
+                          Len =< Size ->
+    bytes;
+sdio_mode(Len, Size) when is_integer(Len), Len >= 1, ?IS_SDIO_BLOCK_SIZE(Size), Len rem Size =:= 0,
+                          Len div Size =< ?SDIO_BLOCKS_MAX ->
+    {blocks, Size, Len div Size};
+sdio_mode(_Len, _Size) ->
+    refused.
+
+-doc """
+Whether Size is a block size a function may be given on a controller whose
+largest block is Largest: 1 to the smaller of the register's 2,048 bytes and
+Largest (docs/design-wifi.md, "The `sdio` interface").
+""".
+-spec sdio_block_size(term(), pos_integer()) -> boolean().
+sdio_block_size(Size, Largest) ->
+    ?IS_SDIO_BLOCK_SIZE(Size) andalso Size =< Largest.
 
 sdio_target(Fn, Addr) -> (Fn bsl ?SDIO_FUNCTION_SHIFT) bor (Addr bsl ?SDIO_ADDRESS_SHIFT).
 

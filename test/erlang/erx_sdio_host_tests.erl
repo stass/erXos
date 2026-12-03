@@ -147,7 +147,7 @@ host(Record) ->
 attached(Options) ->
     Record = card(Options),
     Host = host(Record),
-    {ok, #{ref := Ref}} = ?H:attach(Host, ?CALL_MS),
+    {ok, #{ref := Ref}} = ?H:attach(Host, self(), ?CALL_MS),
     {Record, Host, Ref}.
 
 stop(Pid) ->
@@ -177,7 +177,7 @@ writes(Record, Register) ->
 attach_brings_the_card_up_test() ->
     Record = card(#{}),
     Host = host(Record),
-    ?assertMatch({ok, #{ref := _, functions := 1, ocr := 16#00300000}}, ?H:attach(Host, ?CALL_MS)),
+    ?assertMatch({ok, #{ref := _, functions := 1, ocr := 16#00300000}}, ?H:attach(Host, self(), ?CALL_MS)),
     Log = log(Record),
     %% The signal enable is written zero after the reset for all and never anything else.
     {Before, [_Reset | _]} = lists:splitwith(fun(Call) -> Call =/= {write_field, control1, reset_all, 1} end, Log),
@@ -205,7 +205,7 @@ arguments(Record) ->
 no_card_test() ->
     Record = card(#{mode => timeout}),
     Host = host(Record),
-    ?assertEqual({error, no_card}, ?H:attach(Host, ?CALL_MS)),
+    ?assertEqual({error, no_card}, ?H:attach(Host, self(), ?CALL_MS)),
     stop(Host).
 
 %% A card that stops answering CMD5 altogether meets the 1 s deadline of the command.
@@ -213,7 +213,7 @@ silent_card_meets_the_command_deadline_test_() ->
     {timeout, 20, fun() ->
         Record = card(#{mode => {silent, 5}}),
         Host = host(Record),
-        {Answer, Ms} = timed(fun() -> ?H:attach(Host, ?CALL_MS) end),
+        {Answer, Ms} = timed(fun() -> ?H:attach(Host, self(), ?CALL_MS) end),
         ?assertEqual({error, {device, timeout}}, Answer),
         ?assert(Ms >= 1000 andalso Ms < 3000),
         stop(Host)
@@ -252,7 +252,7 @@ device_error_needs_attach_test() ->
     ok = set(Record, mode, normal),
     ?assertEqual({error, {0, needs_attach}, []}, ?H:run(Host, Ref, [{read, 1, 0}], ?CALL_MS)),
     %% The next attach resets the controller and the card and gives a new reference.
-    {ok, #{ref := Ref2}} = ?H:attach(Host, ?CALL_MS),
+    {ok, #{ref := Ref2}} = ?H:attach(Host, self(), ?CALL_MS),
     ?assertNotEqual(Ref, Ref2),
     ?assertEqual({error, stale}, ?H:run(Host, Ref, [{read, 1, 0}], ?CALL_MS)),
     ?assertEqual({ok, [0]}, ?H:run(Host, Ref2, [{read, 1, 0}], ?CALL_MS)),
@@ -302,17 +302,23 @@ count_sleeps(Pid, N) ->
     after 0 -> N
     end.
 
-%% A CMD53's mode: bytes up to the function's block size and the wire's 512, else whole
-%% blocks of that size; with no block size programmed, bytes up to 512 only.
-mode_test() ->
-    ?assertEqual(bytes, ?H:mode(512, none)),
-    ?assertEqual(refused, ?H:mode(513, none)),
-    ?assertEqual(bytes, ?H:mode(64, 64)),
-    ?assertEqual({blocks, 64, 2}, ?H:mode(128, 64)),
-    ?assertEqual(refused, ?H:mode(100, 64)),
-    ?assertEqual(bytes, ?H:mode(512, 1024)),
-    ?assertEqual(refused, ?H:mode(600, 1024)),
-    ?assertEqual({blocks, 1024, 2}, ?H:mode(2048, 1024)).
+%% A list the check refuses runs nothing: its first steps are not run, and the answer names
+%% the step and why (erx_sdio:check/2): a block size past the controller's 1,024 bytes, a
+%% write of a function's block size register outside block_size, a CMD53 longer than the
+%% wire's 512 bytes with no block size programmed.
+refused_list_runs_nothing_test() ->
+    {Record, Host, Ref} = attached(#{}),
+    ?assertEqual({error, {1, {refused, block_size}}, []},
+                 ?H:run(Host, Ref, [{write, 1, 16#1001, 7}, {block_size, 1, 2048}], ?CALL_MS)),
+    ?assertEqual({error, {1, {refused, register}}, []},
+                 ?H:run(Host, Ref, [{write, 1, 16#1001, 7}, {write, 0, 16#111, 1}], ?CALL_MS)),
+    ?assertEqual({error, {1, {refused, length}}, []},
+                 ?H:run(Host, Ref, [{write, 1, 16#1001, 7}, {read, 1, 0, 600, incr}], ?CALL_MS)),
+    ?assertNot(maps:is_key({1, 16#1001}, regs(Record))),
+    %% The same length after a block size of 200 is three blocks of it.
+    ?assertMatch({ok, [ok, <<_:600/binary>>]},
+                 ?H:run(Host, Ref, [{block_size, 1, 200}, {read, 1, 0, 600, incr}], ?CALL_MS)),
+    stop(Host).
 
 %%% The attachment
 
@@ -320,9 +326,9 @@ busy_and_client_end_test() ->
     Record = card(#{}),
     Host = host(Record),
     Self = self(),
-    Client = spawn(fun() -> Self ! {attached, ?H:attach(Host, ?CALL_MS)}, receive stop -> ok end end),
+    Client = spawn(fun() -> Self ! {attached, ?H:attach(Host, self(), ?CALL_MS)}, receive stop -> ok end end),
     {ok, #{ref := Ref}} = receive {attached, A} -> A end,
-    ?assertEqual({error, busy}, ?H:attach(Host, ?CALL_MS)),
+    ?assertEqual({error, busy}, ?H:attach(Host, self(), ?CALL_MS)),
     ?assertEqual({error, stale}, ?H:run(Host, make_ref(), [{read, 0, 0}], ?CALL_MS)),
     Client ! stop,
     ok = await_attach(Host, 50),
@@ -331,7 +337,7 @@ busy_and_client_end_test() ->
 
 await_attach(_Host, 0) -> timeout;
 await_attach(Host, Tries) ->
-    case ?H:attach(Host, ?CALL_MS) of
+    case ?H:attach(Host, self(), ?CALL_MS) of
         {ok, _} -> ok;
         {error, busy} -> timer:sleep(10), await_attach(Host, Tries - 1)
     end.
@@ -373,7 +379,7 @@ client_end_masks_the_card_interrupt_test() ->
     Host = host(Record),
     Self = self(),
     Client = spawn(fun() ->
-                       {ok, #{ref := Ref}} = ?H:attach(Host, ?CALL_MS),
+                       {ok, #{ref := Ref}} = ?H:attach(Host, self(), ?CALL_MS),
                        {ok, [ok]} = ?H:run(Host, Ref, [rearm], ?CALL_MS),
                        Self ! armed
                    end),
@@ -384,7 +390,7 @@ client_end_masks_the_card_interrupt_test() ->
     timer:sleep(20),
     ?assertEqual({error, stale}, ?H:run(Host, make_ref(), [], ?CALL_MS)),
     ?assertEqual(0, lists:last(writes(Record, irpt_mask)) band ?ERX_HW_SDHCI_IRPT_MASK_CARD_INT_MASK),
-    ?assertMatch({ok, _}, ?H:attach(Host, ?CALL_MS)),
+    ?assertMatch({ok, _}, ?H:attach(Host, self(), ?CALL_MS)),
     stop(Host).
 
 %%% Supervision

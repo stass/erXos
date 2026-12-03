@@ -1,0 +1,19 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# The sdio interface (docs/design-wifi.md, "The `sdio` interface"): what the WiFi domain
+# asks of the SDIO host in the storage domain, erx_sdio_host, for the card behind the
+# legacy SD controller. attach resets the card and makes the caller its one client; run
+# takes a list of steps, each a CMD52 or CMD53 on one of the card's functions, a block
+# size or a rearm of the card interrupt, which the host checks whole before it runs any
+# (erx_sdio:check/2). A facet row says operations none and the facet's admit/3 passes
+# only requests of the two operations' shapes; the host decides the rest.
+# A list holds at most sdio_steps_max steps and sdio_bytes_max bytes of CMD53 data in
+# all, erXos's choice: room for a 43455's largest frame, padded to whole 512-byte blocks,
+# with its register steps, and small enough that one list holds the host's one process
+# for well under a second at the card's 25 MHz.
+service sdio 27
+  served_as message
+  operation attach 1
+  operation run 2
+limit sdio_steps_max u32 64
+limit sdio_bytes_max u32 65536

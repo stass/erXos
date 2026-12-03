@@ -637,6 +637,13 @@ facet bluetooth_root
 service bt_state
   server @domain.storage
   interface files
+# wifi_sdio: the SDIO host's `sdio` interface (docs/design-wifi.md, "The `sdio` interface"),
+# served by the storage domain, which holds the legacy controller's record, through the
+# mint it names when this row declares the service (erx_sdio). Its facet row, to the WiFi
+# domain alone, lands with that domain's row.
+service wifi_sdio
+  server @domain.storage
+  interface sdio
 facet line
   grantee @domain.bt
   service @service.line

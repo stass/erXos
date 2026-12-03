@@ -595,10 +595,12 @@ limits, each checked on its own:
 
 So a length is carried in byte mode when it is at most both 512 and the
 function's block size, otherwise in block mode when it is a multiple of
-the block size, and is refused when it is neither. One pure function,
-`erx_sdio_host:mode/2`, makes that decision for both the request
-decoder's whole-list check and the host's run, so a list the check
-admits never stops at a step's mode. The client pads as OpenBSD pads a frame
+the block size in 1 to 511 blocks, and is refused when it is neither.
+One pure function of the SDIO table, `erx_blk_write:sdio_mode/2`, makes
+that decision, with the wire's limits, for both the request decoder's
+whole-list check and the host's run, and the table builds exactly what
+it admits; the check also builds each command the list issues, so a list
+the check admits never stops at a step's mode or at the table. The client pads as OpenBSD pads a frame
 longer than 512 bytes to a multiple of 512 (`if_bwfm_sdio.c:1121`).
 Linux's core draws the same lines, byte mode within 512 bytes, the
 controller's largest block and the function's largest block from its

@@ -8,6 +8,7 @@
 %% issue only steps the SDIO table builds; and random steps through the table,
 %% whose accepted plans must carry the argument a reference encoder makes.
 %% Each target returns a value or a refusal for every input and never raises.
+%% The sdio request check and the facet's admission take what the WiFi domain sends.
 %% The seed comes from make check-fuzz.
 
 -module(erx_sdio_fuzz).
@@ -21,7 +22,8 @@
 run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
     Targets = [{r4, fun r4/0, ?ROUNDS div 20}, {r5, fun r5/0, ?ROUNDS div 20},
-               {sdio_table, fun table/0, ?ROUNDS div 20}, {bring_up, fun bring_up/0, 0}],
+               {sdio_table, fun table/0, ?ROUNDS div 20}, {bring_up, fun bring_up/0, 0},
+               {request, fun request/0, ?ROUNDS div 20}, {admit, fun admit/0, ?ROUNDS div 20}],
     lists:foreach(fun({Name, Round, Floor}) ->
                           Accepted = length([ok || _ <- lists:seq(1, ?ROUNDS), Round() =:= accepted]),
                           Accepted >= Floor orelse error({too_few_accepted, Name, Accepted}),
@@ -141,3 +143,139 @@ action({done, #{functions := F, rca := R}}) when F >= 1, F =< 7, R >= 1 ->
     over;
 action({fail, _}) ->
     over.
+
+%%% The sdio request check (erx_sdio:check/2), a list from the WiFi domain: every list it
+%%% admits must hold every rule by an independent reference, and its table must build every
+%%% command the list issues; a list it refuses must name the first step the reference
+%%% refuses, or the step past the limits.
+
+-define(S, erx_sdio).
+%% The registers no client writes: the CCCR's and each function's FBR block size.
+-define(HOST_REGISTERS, [16#06, 16#07, 16#0C, 16#0D, 16#10, 16#11, 16#13, 16#15, 16#16]
+                        ++ [Fn * 16#100 + Low || Fn <- lists:seq(1, 7), Low <- [16#10, 16#11]]).
+
+request() ->
+    Card = #{functions => rand:uniform(7), largest => lists:nth(rand:uniform(3), [512, 1024, 4096]),
+             sizes => maps:from_list([{rand:uniform(8) - 1, request_size()} || _ <- lists:seq(1, rand:uniform(3) - 1)])},
+    Steps = request_steps(case rand:uniform(4) of 1 -> rand:uniform(70) - 1; _ -> rand:uniform(4) - 1 end),
+    Expected = reference_check(Steps, Card),
+    case ?S:check(Steps, Card) of
+        ok when Expected =:= ok ->
+            issued(Steps, maps:get(sizes, Card)),
+            accepted;
+        {error, {Index, _Why}} when Expected =:= {refused, Index} ->
+            refused;
+        Other ->
+            error({request, Steps, Card, Other, Expected})
+    end.
+
+request_size() -> lists:nth(rand:uniform(5), [1, 64, 512, 1024, 2048]).
+
+request_steps(N) ->
+    Steps = [request_step() || _ <- lists:seq(1, N)],
+    case rand:uniform(20) of
+        1 -> Steps ++ improper;
+        _ -> Steps
+    end.
+
+request_step() ->
+    Fn = lists:nth(rand:uniform(4), [0, 1, rand:uniform(9) - 1, 0]),
+    Addr = case rand:uniform(4) of
+               1 -> lists:nth(rand:uniform(length(?HOST_REGISTERS)), ?HOST_REGISTERS);
+               2 -> rand:uniform(16#300) - 1;
+               3 -> 16#20000 - rand:uniform(16);
+               _ -> rand:uniform(16#20001) - 1
+           end,
+    Mode = lists:nth(rand:uniform(5), [incr, fixed, incr, fixed, other]),
+    Len = lists:nth(rand:uniform(6), [rand:uniform(600), 64 * rand:uniform(520), 512 * rand:uniform(130), 0,
+                                      rand:uniform(20), 1024 * rand:uniform(70)]),
+    case rand:uniform(8) of
+        1 -> {read, Fn, Addr};
+        2 -> {write, Fn, Addr, rand:uniform(260) - 1};
+        3 -> {read, Fn, Addr, Len, Mode};
+        4 -> {write, Fn, Addr, binary:copy(<<7>>, min(Len, 70000)), Mode};
+        5 -> {block_size, Fn, lists:nth(rand:uniform(4), [request_size(), 0, 1025, rand:uniform(70000)])};
+        6 -> rearm;
+        7 -> word();
+        _ -> {write, 0, Addr, rand:uniform(256) - 1}
+    end.
+
+%% The reference: ok, or {refused, Index} for the first step that breaks a rule, each rule
+%% written from the design's text rather than from erx_sdio's code.
+reference_check(Steps, #{sizes := Sizes} = Card) ->
+    reference_walk(Steps, 0, 0, Sizes, Card).
+
+reference_walk([], _I, _Bytes, _Sizes, _Card) -> ok;
+reference_walk([_ | _], 64, _Bytes, _Sizes, _Card) -> {refused, 64};
+reference_walk([Step | Rest], I, Bytes, Sizes, Card) ->
+    case reference_step(Step, Sizes, Card) of
+        {ok, Data, Next} when Bytes + Data =< 65536 -> reference_walk(Rest, I + 1, Bytes + Data, Next, Card);
+        _ -> {refused, I}
+    end;
+reference_walk(_Tail, I, _Bytes, _Sizes, _Card) -> {refused, I}.
+
+reference_step(rearm, Sizes, _Card) ->
+    {ok, 0, Sizes};
+reference_step({read, Fn, Addr}, Sizes, #{functions := F}) ->
+    is_fn(Fn, F) andalso is_addr(Addr) andalso {ok, 0, Sizes};
+reference_step({write, Fn, Addr, Byte}, Sizes, #{functions := F}) ->
+    is_fn(Fn, F) andalso is_addr(Addr) andalso is_integer(Byte) andalso Byte >= 0 andalso Byte =< 255
+        andalso free(Fn, Addr, 1, fixed) andalso {ok, 0, Sizes};
+reference_step({read, Fn, Addr, Len, Mode}, Sizes, #{functions := F}) ->
+    is_fn(Fn, F) andalso is_addr(Addr) andalso is_mode(Mode) andalso carried(Len, maps:get(Fn, Sizes, none))
+        andalso {ok, Len, Sizes};
+reference_step({write, Fn, Addr, Bytes, Mode}, Sizes, #{functions := F}) when is_binary(Bytes) ->
+    Len = byte_size(Bytes),
+    is_fn(Fn, F) andalso is_addr(Addr) andalso is_mode(Mode) andalso carried(Len, maps:get(Fn, Sizes, none))
+        andalso free(Fn, Addr, Len, Mode) andalso {ok, Len, Sizes};
+reference_step({block_size, Fn, Size}, Sizes, #{functions := F, largest := L}) ->
+    is_fn(Fn, F) andalso is_integer(Size) andalso Size >= 1 andalso Size =< min(2048, L)
+        andalso {ok, 0, Sizes#{Fn => Size}};
+reference_step(_Step, _Sizes, _Card) ->
+    false.
+
+is_fn(Fn, F) -> is_integer(Fn) andalso Fn >= 0 andalso Fn =< F.
+is_addr(Addr) -> is_integer(Addr) andalso Addr >= 0 andalso Addr < 16#20000.
+is_mode(Mode) -> Mode =:= incr orelse Mode =:= fixed.
+
+%% The wire's 512 bytes in byte mode, at most the function's block size; else 1 to 511
+%% whole blocks of it.
+carried(Len, Size) when is_integer(Len), Len >= 1 ->
+    (Len =< 512 andalso (Size =:= none orelse Len =< Size))
+        orelse (is_integer(Size) andalso Len rem Size =:= 0 andalso Len div Size =< 511);
+carried(_Len, _Size) -> false.
+
+%% Every byte address a function-0 write reaches, by the 17-bit address, is no host register.
+free(0, Addr, Len, incr) -> [] =:= [A || I <- lists:seq(0, Len - 1), A <- [(Addr + I) band 16#1FFFF],
+                                         lists:member(A, ?HOST_REGISTERS)];
+free(0, Addr, _Len, fixed) -> not lists:member(Addr, ?HOST_REGISTERS);
+free(_Fn, _Addr, _Len, _Mode) -> true.
+
+%% Every command an admitted list issues is one the table builds.
+issued([], _Sizes) -> ok;
+issued([rearm | Rest], Sizes) -> issued(Rest, Sizes);
+issued([Step | Rest], Sizes) ->
+    {ok, Commands} = ?S:commands(Step, Sizes),
+    [{ok, _} = ?W:sdio_plan(Command) || Command <- Commands],
+    issued(Rest, case Step of {block_size, Fn, Size} -> Sizes#{Fn => Size}; _ -> Sizes end).
+
+%% The facet's admission of a request from the WiFi domain (erx_sdio:admit/3): any term is
+%% refused as badarg but an attach or a run of a reference and a list, which no host here
+%% takes, so each is refused as failed; nothing raises.
+admit() ->
+    Request = case rand:uniform(5) of
+                  1 -> attach;
+                  2 -> {run, make_ref(), request_steps(rand:uniform(3) - 1)};
+                  3 -> {run, word(), [rearm]};
+                  4 -> {lists:nth(rand:uniform(3), [run, attach, rearm]), make_ref(), word()};
+                  _ -> request_step()
+              end,
+    Shaped = Request =:= attach orelse (is_tuple(Request) andalso tuple_size(Request) =:= 3
+                                        andalso element(1, Request) =:= run
+                                        andalso is_reference(element(2, Request))
+                                        andalso is_list(element(3, Request))),
+    case ?S:admit(Request, self(), state) of
+        {refuse, failed, state} when Shaped -> accepted;
+        {refuse, badarg, state} when not Shaped -> refused;
+        Other -> error({admit, Request, Other})
+    end.

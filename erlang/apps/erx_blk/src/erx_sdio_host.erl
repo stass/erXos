@@ -18,12 +18,16 @@ the signal enable `irpt_en` written zero and the status enable with the
 card interrupt out, power, the 400 kHz identification clock, then
 erx_sdio_card's bring-up, each command issued and polled within 1 s; at its
 end the controller's bus is set to the card's width and its clock to the
-card's. The caller becomes the one client, under a monitor, with a fresh
+card's. The client the attach names, the grantee's process the `sdio` facet
+forwards (erx_sdio), becomes the one client, under a monitor, with a fresh
 reference. Another client's attach while one lives answers busy.
 
-**A run** takes a list of steps already checked whole by its caller and
-runs them in order, each command polled through to its end within 1 s of
-its issue, stopping at the first step that fails. A card error (R5's flags)
+**A run** checks its list whole first (erx_sdio:check/2), against the
+functions the card reported, the block sizes programmed and the controller's
+largest block, and runs none of a list it refuses, answering
+`{error, {Index, {refused, Why}}, []}`. It runs an admitted list in order,
+each step's commands (erx_sdio:commands/2) polled through to their end
+within 1 s of each issue, stopping at the first step that fails. A card error (R5's flags)
 is that step's result and the attachment goes on; a controller error or a
 missed deadline is a device error, after which every run answers
 `{error, {0, needs_attach}, []}` until the next attach resets the
@@ -46,7 +50,7 @@ attach restarts it at most once per hold.
 
 -behaviour(gen_server).
 
--export([start_link/1, attach/2, run/4, mode/2]).
+-export([start_link/1, attach/3, run/4]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2, terminate/2, format_status/1]).
 
 -export_type([step/0, result/0, detail/0]).
@@ -64,10 +68,10 @@ attach restarts it at most once per hold.
 %% The controller's data timeout at its longest, 2^27 card clocks: the host's deadline
 %% ends a stuck transfer, so the counter only must not end one sooner.
 -define(DATA_TIMEOUT, 14).
-%% Function N's I/O block size, in its FBR at N00h + 10h and 11h, low byte first; function
-%% 0's in the CCCR at 10h and 11h (SDIO Table 6-1, p.43; Table 6-3, p.53).
--define(BLOCK_SIZE_REG(Fn), (Fn * 16#100 + 16#10)).
--define(BYTE_MODE_MAX, 512).
+%% The controller's largest block, 1,024 bytes, from the capabilities the design replaces
+%% for the legacy controller (docs/design-wifi.md, "The legacy controller's record"), which
+%% the record does not carry yet (TODO.md).
+-define(CONTROLLER_BLOCK_MAX, 1024).
 
 -type step() :: {read, 0..7, 0..16#1FFFF} | {write, 0..7, 0..16#1FFFF, byte()}
               | {read, 0..7, 0..16#1FFFF, pos_integer(), incr | fixed}
@@ -81,7 +85,7 @@ attach restarts it at most once per hold.
 %% notice names, the block size last programmed per function, whether the card interrupt
 %% is armed and whether a poll is due, and whether a device error left the controller
 %% needing the next attach.
--record(client, {pid :: pid(), monitor :: reference(), ref :: reference(),
+-record(client, {pid :: pid(), monitor :: reference(), ref :: reference(), functions :: 1..7,
                  sizes = #{} :: #{0..7 => pos_integer()}, armed = false :: boolean(),
                  due = false :: boolean(),
                  broken = false :: boolean()}).
@@ -95,16 +99,17 @@ start_link(Record) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Record, []).
 
 -doc """
-Resets the controller and the card, brings the card up and makes the caller
-its one client: the card's functions and I/O OCR and the attachment's
-reference; no_card when nothing answers CMD5; busy while another client
-lives; or the device error that ended the bring-up.
+Resets the controller and the card, brings the card up and makes Client its
+one client, which the host monitors and sends its notices: the card's
+functions and I/O OCR and the attachment's reference; no_card when nothing
+answers CMD5; busy while another client lives; or the device error that
+ended the bring-up.
 """.
--spec attach(gen_server:server_ref(), timeout()) ->
+-spec attach(gen_server:server_ref(), pid(), timeout()) ->
           {ok, #{ref := reference(), functions := 1..7, ocr := non_neg_integer()}}
           | {error, no_card | busy | {device, term()}}.
-attach(Host, Ms) ->
-    gen_server:call(Host, attach, Ms).
+attach(Host, Client, Ms) ->
+    gen_server:call(Host, {attach, Client}, Ms).
 
 -doc """
 Runs Steps on the attachment Ref names, one result per step; or the index of
@@ -124,14 +129,14 @@ init(Record) ->
         {error, Reason} -> {stop, {open, Reason}}
     end.
 
-handle_call(attach, {Pid, _Tag}, #state{client = #client{pid = Other}} = S) when Other =/= Pid ->
+handle_call({attach, Pid}, _From, #state{client = #client{pid = Other}} = S) when Other =/= Pid ->
     {reply, {error, busy}, S};
-handle_call(attach, {Pid, _Tag}, #state{regs = Regs, base = Base} = S) ->
+handle_call({attach, Pid}, _From, #state{regs = Regs, base = Base} = S) when is_pid(Pid) ->
     Detached = detach(S),
     case bring_up(Regs, Base) of
         {ok, #{ocr := Ocr, functions := Functions}, Up} ->
             Ref = make_ref(),
-            Client = #client{pid = Pid, monitor = monitor(process, Pid), ref = Ref},
+            Client = #client{pid = Pid, monitor = monitor(process, Pid), ref = Ref, functions = Functions},
             {reply, {ok, #{ref => Ref, functions => Functions, ocr => Ocr}},
              Detached#state{regs = Up, client = Client}};
         {error, Reason, Down} ->
@@ -139,9 +144,15 @@ handle_call(attach, {Pid, _Tag}, #state{regs = Regs, base = Base} = S) ->
     end;
 handle_call({run, Ref, _Steps}, _From, #state{client = #client{ref = Ref, broken = true}} = S) ->
     {reply, {error, {0, needs_attach}, []}, S};
-handle_call({run, Ref, Steps}, _From, #state{client = #client{ref = Ref}} = S) ->
-    {Reply, Ran} = run_steps(Steps, 0, [], S),
-    {reply, Reply, Ran};
+handle_call({run, Ref, Steps}, _From, #state{client = #client{ref = Ref, functions = Functions,
+                                                             sizes = Sizes}} = S) ->
+    case erx_sdio:check(Steps, #{functions => Functions, sizes => Sizes, largest => ?CONTROLLER_BLOCK_MAX}) of
+        ok ->
+            {Reply, Ran} = run_steps(Steps, 0, [], S),
+            {reply, Reply, Ran};
+        {error, {Index, Why}} ->
+            {reply, {error, {Index, {refused, Why}}, []}, S}
+    end;
 handle_call({run, _Ref, _Steps}, _From, S) ->
     {reply, {error, stale}, S}.
 
@@ -278,50 +289,30 @@ broken(_Reason, S) -> S.
 step(rearm, #state{regs = Regs, client = C} = S) ->
     Rearmed = S#state{regs = erx_blk_sdhci:mask(Regs, true), client = C#client{armed = true}},
     {ok, ok, card_interrupt(false, Rearmed)};
-step({block_size, Fn, Size}, S) ->
-    maybe
-        {ok, _, Low} ?= command({direct, write, 0, ?BLOCK_SIZE_REG(Fn), Size band 16#FF}, S),
-        {ok, _, High} ?= command({direct, write, 0, ?BLOCK_SIZE_REG(Fn) + 1, Size bsr 8}, Low),
-        #state{client = #client{sizes = Sizes} = C} = High,
-        {ok, ok, High#state{client = C#client{sizes = Sizes#{Fn => Size}}}}
+step({block_size, Fn, Size} = Step, S) ->
+    case commands(Step, S) of
+        {ok, _Byte, #state{client = #client{sizes = Sizes} = C} = Sized} ->
+            {ok, ok, Sized#state{client = C#client{sizes = Sizes#{Fn => Size}}}};
+        Failed ->
+            Failed
     end;
-step({read, Fn, Addr}, S) ->
-    command({direct, read, Fn, Addr}, S);
-step({write, Fn, Addr, Byte}, S) ->
-    ok_result(command({direct, write, Fn, Addr, Byte}, S));
-step({read, Fn, Addr, Len, Incr}, S) ->
-    case function_mode(Fn, Len, S) of
-        bytes -> command({extended, read, Fn, Addr, Incr, {bytes, Len}}, S);
-        {blocks, _Size, _Count} = Blocks -> command({extended, read, Fn, Addr, Incr, Blocks}, S);
-        refused -> {error, {refused, {length, Len}}, S}
-    end;
-step({write, Fn, Addr, Bytes, Incr}, S) ->
-    case function_mode(Fn, byte_size(Bytes), S) of
-        bytes -> ok_result(command({extended, write, Fn, Addr, Incr, {bytes, Bytes}}, S));
-        {blocks, Size, _Count} -> ok_result(command({extended, write, Fn, Addr, Incr, {blocks, Size, Bytes}}, S));
-        refused -> {error, {refused, {length, byte_size(Bytes)}}, S}
-    end.
+step({read, _Fn, _Addr} = Step, S) ->
+    commands(Step, S);
+step({read, _Fn, _Addr, _Len, _Incr} = Step, S) ->
+    commands(Step, S);
+step(Write, S) ->
+    ok_result(commands(Write, S)).
 
-ok_result({ok, _Byte, S}) -> {ok, ok, S};
+ok_result({ok, _Result, S}) -> {ok, ok, S};
 ok_result(Failed) -> Failed.
 
-%% The mode of a CMD53 of Len bytes on function Fn, by the block size last programmed.
-function_mode(Fn, Len, #state{client = #client{sizes = Sizes}}) ->
-    mode(Len, maps:get(Fn, Sizes, none)).
-
--doc """
-How a CMD53 moves Len bytes on a function whose programmed block size is Size,
-or none when no block size was programmed: in byte mode when Len fits both
-the wire's 512 bytes and Size, else in block mode as whole blocks of Size;
-refused when neither holds. The one decision, which the host's run and the
-`sdio` request decoder's whole-list check both make, so a list the check
-admits never stops at a step's mode.
-""".
--spec mode(pos_integer(), pos_integer() | none) -> bytes | {blocks, pos_integer(), pos_integer()} | refused.
-mode(Len, none) when Len =< ?BYTE_MODE_MAX -> bytes;
-mode(Len, Size) when is_integer(Size), Len =< Size, Len =< ?BYTE_MODE_MAX -> bytes;
-mode(Len, Size) when is_integer(Size), Len rem Size =:= 0 -> {blocks, Size, Len div Size};
-mode(_Len, _Size) -> refused.
+%% A checked step's commands, by the block sizes programmed, each run once the one before
+%% it succeeded; the last one's result is the step's.
+commands(Step, #state{client = #client{sizes = Sizes}} = S) ->
+    {ok, Commands} = erx_sdio:commands(Step, Sizes),
+    lists:foldl(fun(Command, {ok, _Result, Next}) -> command(Command, Next);
+                   (_Command, Failed) -> Failed
+                end, {ok, none, S}, Commands).
 
 %% One command of the SDIO table, polled through to its end: its R5's data byte, or a
 %% read's bytes; a card error from R5's flags; or the device error that ended it. A poll

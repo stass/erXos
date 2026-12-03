@@ -946,6 +946,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Low] pin control, WiFi's SDIO pins ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F1): GPIO 34
   to 39 as on-board rows with their pulls, and their rows of `hw/pins/bcm2711.txt` from Table 94, once `erx_pins`
   sets pulls.
+* [Medium] WiFi, the legacy controller's record ([design-wifi.md](design-wifi.md#the-legacy-controllers-record)):
+  the `sdio` record carries none of the quirks the design lists (32-bit access, the capabilities replaced, no
+  high-speed enable, the base clock from `clock`), so `erx_sdio_host` holds the largest block, 1,024 bytes, as its
+  own constant, and its clock is 0. The record and its kinds row take them as data.
+* [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): the CMD52 and CMD53
+  arguments, R4 and R5 and the host-owned CCCR and FBR registers are macros in `erx_blk_write`, `erx_sdio_card`
+  and `erx_sdio`, not layouts of `abi/formats/sdio.txt`, because `erx_abi_layout` emits no `bits` fields for
+  Erlang. Extend the Erlang layout emitter to 32-bit words with bit fields, then declare them there.
 * [Low] pin control, the host link's overlay (`hw/dts/raspi4b-uart3.dtso`): remove `pinctrl-names` and `pinctrl-0`,
   which nothing reads and which state rows 4 and 5 of the header map a second time.
 * [Low] pin control, `erx_pins_bcm2711` (`erlang/apps/erx_pins/src/erx_pins_bcm2711.erl`): a pin's field is read

@@ -15,7 +15,7 @@ class ErxSdioTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk].freeze
   TESTS = %w[test/erlang/erx_sdio_card_tests.erl test/erlang/erx_blk_write_sdio_tests.erl
-             test/erlang/erx_sdio_host_tests.erl
+             test/erlang/erx_sdio_host_tests.erl test/erlang/erx_sdio_tests.erl
              test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   CARD = 'erlang/apps/erx_blk/src/erx_sdio_card.erl'
@@ -25,6 +25,7 @@ class ErxSdioTest < Minitest::Test
   SDHCI = 'erlang/apps/erx_blk/src/erx_blk_sdhci.erl'
   SDIO_HOST = 'erlang/apps/erx_blk/src/erx_sdio_host.erl'
   SDIO_SUP = 'erlang/apps/erx_blk/src/erx_sdio_sup.erl'
+  SDIO = 'erlang/apps/erx_blk/src/erx_sdio.erl'
 
   # Each fault: the module, the text replaced, its replacement, the cases that catch it (a
   # module, or the one case of erx_sdio_host_tests that guards it, run alone),
@@ -121,8 +122,8 @@ class ErxSdioTest < Minitest::Test
               to: 'S#state{regs = Regs, client = C};',
               cases: 'device_error_needs_attach_test'),
     Fault.new(name: 'stale reference runs', source: SDIO_HOST,
-              from: 'handle_call({run, Ref, Steps}, _From, #state{client = #client{ref = Ref}} = S) ->',
-              to: 'handle_call({run, _Ref, Steps}, _From, #state{client = #client{}} = S) ->',
+              from: 'handle_call({run, Ref, Steps}, _From, #state{client = #client{ref = Ref, functions = Functions,',
+              to: 'handle_call({run, _Ref, Steps}, _From, #state{client = #client{functions = Functions,',
               cases: 'device_error_needs_attach_test'),
     Fault.new(name: 'client end not taken', source: SDIO_HOST,
               from: "#state{client = #client{monitor = MRef}} = S) ->\n    {noreply, detach(S)};",
@@ -157,16 +158,32 @@ class ErxSdioTest < Minitest::Test
               to: 'ok = back_off(now_us() - Since < 0 * SpinUs, PollMs, Deadline),',
               cases: 'short_command_cost_test'),
     # A byte-mode CMD53 longer than the function's block size.
-    Fault.new(name: 'byte mode past the block size', source: SDIO_HOST,
-              from: 'mode(Len, Size) when is_integer(Size), Len =< Size, Len =< ?BYTE_MODE_MAX -> bytes;',
-              to: 'mode(Len, Size) when is_integer(Size), Len =< ?BYTE_MODE_MAX -> bytes;',
-              cases: 'mode_test')
+    Fault.new(name: 'byte mode past the block size', source: WRITE,
+              from: '                          Len =< Size ->',
+              to: '                          Len =< 2 * Size ->',
+              cases: 'sdio_mode_test'),
+    # Block mode past the wire's 511 blocks: a list the check admits would stop at the table.
+    Fault.new(name: 'mode past 511 blocks', source: WRITE,
+              from: 'Len div Size =< ?SDIO_BLOCKS_MAX ->',
+              to: 'Len div Size =< ?SDIO_BLOCKS_MAX + 1 ->',
+              cases: 'sdio_mode_agrees_with_the_table_test'),
+    # A function's block size register left out of the host's registers: a client could
+    # change the size the controller is programmed with behind the host.
+    Fault.new(name: 'FBR block size writable', source: SDIO,
+              from: '     | [?BLOCK_SIZE_REG(Fn) + Byte || Fn <- lists:seq(1, 7), Byte <- [0, 1]]].',
+              to: '     | [?BLOCK_SIZE_REG(Fn) + Byte || Fn <- lists:seq(1, 0), Byte <- [0, 1]]].',
+              cases: 'host_registers_test'),
+    # The block size step unbounded by the controller's largest block.
+    Fault.new(name: 'block size past the controller', source: SDIO,
+              from: 'sized({block_size, _Fn, Size}, Largest) ->',
+              to: 'sized({block_size, _Fn, Size}, _Largest) -> Largest = 2048,',
+              cases: 'refused_list_runs_nothing_test')
   ].freeze
 
   def test_sdio_cores_pass_under_eunit
     Dir.mktmpdir('erx-sdio-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: LOG)
-      %w[erx_sdio_card_tests erx_blk_write_sdio_tests erx_sdio_host_tests].each do |cases|
+      %w[erx_sdio_card_tests erx_blk_write_sdio_tests erx_sdio_host_tests erx_sdio_tests].each do |cases|
         output, status = eunit(work, cases)
         assert ErlangBuild.eunit_passed?(output, status), output
       end

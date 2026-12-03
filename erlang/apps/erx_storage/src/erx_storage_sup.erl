@@ -32,7 +32,13 @@ the node and the storage domain:
   service names no `record_volume` window has no tree, and every grant of it
   ends; a restart reads the medium again when `root` is next asked for.
 
-The `system` and `login_keys` mints start when the domain's declaration
+* the mint of `wifi_sdio`, whose facets carry the WiFi domain's requests to the
+  SDIO host that erx_blk_sup starts for the legacy controller
+  (erx_sdio:start_mint/0; docs/design-wifi.md, "The `sdio` interface"). A facet
+  finds the host by name at each request, so a restart of the host under
+  erx_sdio_sup leaves the mint and its facets in place.
+
+The `system`, `login_keys` and `wifi_sdio` mints start when the domain's declaration
 names their services (erx_serves), as the data trees' do, so the ready
 report names no service the row does not declare, whatever the block
 service later serves.
@@ -87,6 +93,14 @@ init([]) ->
                   shutdown => brutal_kill,
                   type => worker,
                   modules => [erx_fs_mint, erx_storage_login_keys]},
-    Served = [Mint || {Name, Mint} <- [{<<"system">>, System}, {<<"login_keys">>, LoginKeys}],
-                      lists:member({Name, ?ERX_SERVICE_FILES}, erx_serves:declared())],
+    Sdio = #{id => wifi_sdio,
+             start => {erx_sdio, start_mint, []},
+             restart => permanent,
+             shutdown => brutal_kill,
+             type => worker,
+             modules => [erx_sdio]},
+    Served = [Mint || {Service, Mint} <- [{{<<"system">>, ?ERX_SERVICE_FILES}, System},
+                                          {{<<"login_keys">>, ?ERX_SERVICE_FILES}, LoginKeys},
+                                          {{<<"wifi_sdio">>, ?ERX_SERVICE_SDIO}, Sdio}],
+                      lists:member(Service, erx_serves:declared())],
     {ok, {#{strategy => one_for_one, intensity => 0, period => 1}, [Block, Control, Data | Served]}}.

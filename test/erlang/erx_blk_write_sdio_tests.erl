@@ -176,3 +176,53 @@ feed_test() ->
 regs(Role) ->
     {ok, Regs} = erx_blk_sd_regs:open(#{role => Role, peripheral => sdhci}),
     Regs.
+
+%% A CMD53's mode: bytes from 1 up to the function's block size and the wire's 512, else
+%% 1 to 511 whole blocks of a size of 1 to 2,048; with no block size programmed, bytes up
+%% to 512 only; anything else refused.
+sdio_mode_test() ->
+    ?assertEqual(bytes, ?W:sdio_mode(512, none)),
+    ?assertEqual(refused, ?W:sdio_mode(513, none)),
+    ?assertEqual(refused, ?W:sdio_mode(0, none)),
+    ?assertEqual(bytes, ?W:sdio_mode(64, 64)),
+    ?assertEqual({blocks, 64, 2}, ?W:sdio_mode(128, 64)),
+    ?assertEqual(refused, ?W:sdio_mode(100, 64)),
+    ?assertEqual(bytes, ?W:sdio_mode(512, 1024)),
+    ?assertEqual(refused, ?W:sdio_mode(600, 1024)),
+    ?assertEqual({blocks, 1024, 2}, ?W:sdio_mode(2048, 1024)),
+    ?assertEqual({blocks, 4, 511}, ?W:sdio_mode(2044, 4)),
+    ?assertEqual(refused, ?W:sdio_mode(2048, 4)),
+    ?assertEqual(refused, ?W:sdio_mode(4096, 4096)),
+    ?assertEqual(refused, ?W:sdio_mode(0, 64)),
+    ?assertEqual(refused, ?W:sdio_mode(64, 0)),
+    ?assertEqual(refused, ?W:sdio_mode(a, 64)).
+
+%% Every mode sdio_mode/2 decides is a CMD53 sdio_plan/1 builds, in both directions, for
+%% every length up to 70,000 bytes over block sizes at and around each limit, so a step
+%% the mode admits never stops at the table.
+sdio_mode_agrees_with_the_table_test() ->
+    Sizes = [none, 1, 2, 4, 64, 511, 512, 513, 1024, 2047, 2048],
+    Lengths = lists:seq(1, 1100) ++ lists:seq(1101, 70000, 7),
+    lists:foreach(
+      fun({Len, Size}) ->
+              case ?W:sdio_mode(Len, Size) of
+                  refused -> ok;
+                  bytes -> planned(Len, {bytes, Len}, {bytes, <<0:(Len * 8)>>});
+                  {blocks, S, C} -> planned(Len, {blocks, S, C}, {blocks, S, <<0:(Len * 8)>>})
+              end
+      end, [{Len, Size} || Size <- Sizes, Len <- Lengths]).
+
+planned(Len, Read, Write) ->
+    ?assertMatch({Len, {ok, _}}, {Len, ?W:sdio_plan({extended, read, 1, 0, incr, Read})}),
+    ?assertMatch({Len, {ok, _}}, {Len, ?W:sdio_plan({extended, write, 1, 0, incr, Write})}).
+
+%% A function's block size is 1 to the smaller of 2,048 and the controller's largest block.
+sdio_block_size_test() ->
+    ?assert(?W:sdio_block_size(1, 1024)),
+    ?assert(?W:sdio_block_size(1024, 1024)),
+    ?assertNot(?W:sdio_block_size(1025, 1024)),
+    ?assert(?W:sdio_block_size(2048, 4096)),
+    ?assertNot(?W:sdio_block_size(2049, 4096)),
+    ?assertNot(?W:sdio_block_size(0, 1024)),
+    ?assertNot(?W:sdio_block_size(65536, 1024)),
+    ?assertNot(?W:sdio_block_size(x, 1024)).
