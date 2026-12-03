@@ -18,7 +18,7 @@ require_relative '../qemu_gate'
 # interpreter and BeamAsm as their packages declare, and the BeamAsm one's program is refused
 # a JIT object; the svc cell's app serves its tree to root's session; and the band cells
 # measure root's work beside an app that spins every scheduler it has, which its band keeps
-# below root's. Every boot is under HVF, at one CPU but for the second band cell's four.
+# below root's. Every boot is under HVF, at one CPU.
 # Its boots carry a display, which no remote host serves, so it does not
 # declare offload. check_qemu builds the kernel before any suite runs, so this suite does
 # not.

@@ -116,8 +116,8 @@ module Erx
   # tree/3 answering none for a row's session, after which no session provides a tree
   # and /svc/svcecho does not resolve.
   #
-  # The band cells (docs/design-fiasco.md, "Verification", app session band), one at each
-  # of BAND_CPUS, boot one fixture package (test/fixtures/app_band), spinner, installed and
+  # The band cell (docs/design-fiasco.md, "Verification", app session band), one at each
+  # of BAND_CPUS, boots one fixture package (test/fixtures/app_band), spinner, installed and
   # not enabled, on the development medium. An app's session takes the app template, the
   # `limits session` record whose band is `interactive`, as root's session does, and its
   # plan (erx_dom_plan_app_session) puts it in the app band below. At root's Erlang
@@ -326,7 +326,10 @@ module Erx
       'binary:part(KiText,0,min(byte_size(KiText),1000))'
     ].join(',').freeze
     BAND = '-band'
-    BAND_CPUS = [1, 4].freeze
+    # One CPU: while the session share's cpuset is one CPU, a 4-CPU band cell measures what
+    # the 1-CPU cell does and costs a boot per run. A 4-CPU band cell returns when the
+    # session share spans CPUs.
+    BAND_CPUS = [1].freeze
     BAND_FIXTURE = 'test/fixtures/app_band'
     # The band cells' fixture package: its name and its declaration in BAND_FIXTURE.
     BandApp = Data.define(:name, :declaration)
@@ -347,7 +350,7 @@ module Erx
     # Typed at root's Erlang shell, its whitespace collapsed to single spaces, so its
     # strings hold no other: Work() counts in each window and answers the most;
     # Wait(N) polls /proc/kernel/log for the spinner's line. The answer's line names the
-    # ctl write's answer, whether the line came, and the two counts.
+    # start's answer, whether the line came, the two counts, and the stop's answer.
     BAND_EXPRESSION = <<~ERLANG.split.join(' ').concat("\r").freeze
       (fun() ->
          Count = fun Loop(End, N) ->
@@ -374,11 +377,12 @@ module Erx
          Spinning = Started =:= ok andalso Wait(#{BAND_POLLS}),
          timer:sleep(500),
          Beside = Work(),
-         io:format("erx_band: ~0p ~0p ~b ~b~n", [Started, Spinning, Alone, Beside])
+         Stopped = erx_svc_client:command(<<"start">>, <<"stop #{BAND_APP.name}\\n">>, 5000),
+         io:format("erx_band: ~0p ~0p ~b ~b ~0p~n", [Started, Spinning, Alone, Beside, Stopped])
        end)().
     ERLANG
     # The start tree's answer is an atom or {error,Posix}, so no capture holds a control byte.
-    BAND_ANSWER = /erx_band: ([a-z_{},]+) (true|false) ([0-9]+) ([0-9]+)\r*\n\z/n
+    BAND_ANSWER = /erx_band: ([a-z_{},]+) (true|false) ([0-9]+) ([0-9]+) ([a-z_{},]+)\r*\n\z/n
     module_function
 
     # Plants the leak in the dashboard copy at app (ImageApps.packed's seed); raises when
@@ -429,12 +433,13 @@ module Erx
        { name: 'band-answer', pattern: BAND_ANSWER, seconds: BAND_SECONDS, verify: ->(line) { check_band(line) } }.freeze]
     end
 
-    # The band answer's line: the spinner's session started and spinning, and the work
-    # beside it at least BAND_SHARE of the work alone.
+    # The band answer's line: the spinner's session started and spinning, the work
+    # beside it at least BAND_SHARE of the work alone, and the spinner stopped.
     def check_band(line)
-      started, spinning, alone, beside = line.match(BAND_ANSWER).captures
+      started, spinning, alone, beside, stopped = line.match(BAND_ANSWER).captures
       raise Error, "the start tree answered #{started} to the spinner's start" unless started == 'ok'
       raise Error, "the spinner's session logged no line within #{BAND_POLLS} polls" unless spinning == 'true'
+      raise Error, "the start tree answered #{stopped} to the spinner's stop" unless stopped == 'ok'
       raise Error, "root's work beside the spinning app is #{beside}, below #{BAND_SHARE} of #{alone} alone" unless
         Integer(alone).positive? && Integer(beside) >= BAND_SHARE * Integer(alone)
     end
@@ -727,10 +732,10 @@ module Erx
       # Packs the package once (ImageApps.packed_kiosk), then an image of it and one of its
       # altered copy, and boots each at one CPU, the altered cell whatever the first found,
       # then the quotes cell, the keyboard cell, the front cell, the runtime cell, the svc cell and the
-      # band cells, whose packages are packed over the kiosk's SDK. Returns { "hvf-1cpu" => 'passed',
+      # band cell, whose packages are packed over the kiosk's SDK. Returns { "hvf-1cpu" => 'passed',
       # "hvf-1cpu-altered" => 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-keyboard" => 'passed',
       # "hvf-1cpu-front" => 'passed', "hvf-1cpu-runtime" => 'passed', "hvf-1cpu-svc" => 'passed',
-      # "hvf-1cpu-band" => 'passed', "hvf-4cpu-band" => 'passed' }, a cell that failed 'failed' with its reason in
+      # "hvf-1cpu-band" => 'passed' }, a cell that failed 'failed' with its reason in
       # notes. trusted false seeds the quotes cell: its store trusts another root; front
       # false seeds the front cell: root's display grant has no front.
       def call(jobs: 4, build: true, trusted: true, front: true)
@@ -754,7 +759,7 @@ module Erx
       end
 
       # The band cells alone, in a work directory of their own over an SDK exported there,
-      # as { "hvf-1cpu-band" => 'passed', "hvf-4cpu-band" => 'passed' }, a cell that
+      # as { "hvf-1cpu-band" => 'passed' }, a cell that
       # failed 'failed' with its reason in notes.
       def band(jobs: 4, build: true)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
@@ -929,7 +934,7 @@ module Erx
         boot(cell, packages, fiasco, work) { |shell, serial, _socket, _directory| Kiosk.svc_points(shell, serial: serial) }
       end
 
-      # The band cells, one boot at each of BAND_CPUS: BAND_APP made into an app directory
+      # The band cell, one boot at each of BAND_CPUS: BAND_APP made into an app directory
       # (Kiosk.fixture_app) and packed over sdk as the runtime cell's are, installed and not
       # enabled, on the development medium, and root's work measured from its Erlang shell
       # (Kiosk.band_points).
