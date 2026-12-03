@@ -9,7 +9,7 @@ process (erx_blk_sd, docs/design-storage.md, "The SD host controller")
 and the legacy controller's SDIO host (docs/design-wifi.md, "One controller
 core"). It knows the controller and no card: the software resets, power, the
 card clock, the interrupt enables, DAT0's release, one delivery of the
-`interrupt` word, and one command's issue and wait. erx_blk_sd's request
+`interrupt` word or one poll of it, and one command's issue and wait. erx_blk_sd's request
 path issues and moves its transfer's blocks itself. The decisions are
 erx_blk_sd_host's, the commands erx_blk_write's, and every register write but
 `data`'s goes through the erx_blk_sd_regs handle, spaced; the caller keeps the
@@ -18,13 +18,17 @@ handle each call returns.
 A command is issued from erx_blk_write's table of the handle's kind, the SD
 table on a block record's handle and the SDIO table on an sdio record's, so
 the caller names the plan and never the table. Its wait takes the `interrupt`
-words of the controller's line, `{line, Irq, Line}`: each word goes whole to
+words of the controller's line, `{line, Irq, Line}`, for EMMC2, or of a poll,
+`{poll, PollMs}`, for the SDIO host, whose controller never signals
+(docs/design-wifi.md, "Transactions and the card interrupt are polled"): each
+word goes whole to
 erx_blk_sd_host's command wait, whose actions read the response, read each
 block from `data` and feed each block of a write, until the wait is done,
 fails, or the deadline passes.
 """.
 
--export([reset/2, power/1, clock/4, enable/1, dat0/2, service/2, issue/4]).
+-export([reset/2, power/1, clock/4, enable/1, polled/1, mask/2, dat0/2, service/2, poll/1, issue/4,
+         poll_issue/4]).
 
 -export_type([delivery/0, event/0]).
 
@@ -39,8 +43,11 @@ fails, or the deadline passes.
 -define(CLOCK_FLOOR_HZ, 200000).
 
 %% How a command's interrupt words arrive: the controller's line, attached as Irq, whose
-%% deliveries are {erx_irq, Dev, Line}.
--type delivery() :: {line, erx_irq_line:handle(), non_neg_integer()}.
+%% deliveries are {erx_irq, Dev, Line}; or a poll of `interrupt`, again at once after a
+%% poll that found nothing while less than SpinUs microseconds have passed since the
+%% issue or the last poll that found events, and PollMs later past that.
+-type delivery() :: {line, erx_irq_line:handle(), non_neg_integer()}
+                  | {poll, pos_integer(), non_neg_integer()}.
 
 %% A finished command: its response, or a read's response and bytes, or the wait's failure
 %% (timeout, a command the card did not answer, or another of erx_blk_sd_host's), or
@@ -123,6 +130,30 @@ enable(Regs) ->
     Mask = erx_blk_sd_regs:write(Regs, irpt_mask, erx_blk_sd_host:enable_mask()),
     erx_blk_sd_regs:write(Mask, irpt_en, erx_blk_sd_host:enable_mask()).
 
+-doc """
+The enables of a controller that never signals, the SDIO host's at every
+attach (docs/design-wifi.md, "Transactions and the card interrupt are
+polled"): the signal enable zero, so no status reaches the line, and the
+status enable as mask/2 with the card interrupt out.
+""".
+-spec polled(erx_blk_sd_regs:regs()) -> erx_blk_sd_regs:regs().
+polled(Regs) ->
+    mask(erx_blk_sd_regs:write(Regs, irpt_en, 0), false).
+
+-doc """
+The status enable alone, `irpt_mask`: every status enable/1 enables, and the
+card interrupt only when Armed, so a status poll sees the card's level only
+between its client's rearm and the poll that finds it. The signal enable is
+not written.
+""".
+-spec mask(erx_blk_sd_regs:regs(), boolean()) -> erx_blk_sd_regs:regs().
+mask(Regs, Armed) ->
+    Card = case Armed of
+               true -> ?ERX_HW_SDHCI_IRPT_MASK_CARD_INT_MASK;
+               false -> 0
+           end,
+    erx_blk_sd_regs:write(Regs, irpt_mask, erx_blk_sd_host:enable_mask() bor Card).
+
 -doc "Polls `present` until DAT0 is high, for at most Ms milliseconds.".
 -spec dat0(erx_blk_sd_regs:regs(), non_neg_integer()) -> ok | timeout.
 dat0(Regs, Ms) ->
@@ -149,6 +180,28 @@ service(Regs, Irq) ->
     end.
 
 -doc """
+One poll of a controller that never signals: the `interrupt` word read once,
+its one-to-clear bits, if any, written back, and its events; and whether the
+word carries the card interrupt, which follows the card's level, is not
+written back and is no event. A word of all ones is not this controller's:
+no events and no card interrupt.
+""".
+-spec poll(erx_blk_sd_regs:regs()) -> {[erx_blk_sd_host:interrupt_event()], boolean(), erx_blk_sd_regs:regs()}.
+poll(Regs) ->
+    Word = erx_device:read(erx_blk_sd_regs:device(Regs), interrupt),
+    Card = Word =/= 16#FFFFFFFF andalso Word band ?ERX_HW_SDHCI_INTERRUPT_CARD_INT_MASK =/= 0,
+    case erx_blk_sd_host:decode(Word) of
+        none ->
+            {[], false, Regs};
+        Events ->
+            Cleared = case Word band erx_blk_sd_host:ack_mask() of
+                          0 -> Regs;
+                          Bits -> erx_blk_sd_regs:write(Regs, interrupt, Bits)
+                      end,
+            {Events, Card, Cleared}
+    end.
+
+-doc """
 Issues Plan, a plan of erx_blk_write's table for the handle's kind, and waits
 for its answer within Ms milliseconds of the issue: erx_blk_sd_host's wait for
 the command takes each delivery's word, and its actions read the response at
@@ -158,54 +211,98 @@ the command whose issue preceded it; the issue clears what an earlier command
 left in `interrupt`. The answer is a read's response and bytes, or the response.
 """.
 -spec issue(erx_blk_sd_regs:regs(), term(), delivery(), non_neg_integer()) -> {event(), erx_blk_sd_regs:regs()}.
-issue(Regs, Plan, Delivery, Ms) ->
+issue(Regs, Plan, {line, _Irq, _Line} = Delivery, Ms) ->
+    {Event, _Card, Next} = run(Regs, Plan, Delivery, Ms),
+    {Event, Next}.
+
+-doc """
+issue/4 on a controller that never signals: the wait takes a poll of
+`interrupt` at once after the issue, and after each poll that found nothing
+another at once while less than SpinUs microseconds have passed since the
+issue or the last poll that found events, else PollMs later, until the
+command ends or Ms pass. The answer also says whether any poll found the
+card interrupt, which goes to the caller's card-interrupt rule.
+""".
+-spec poll_issue(erx_blk_sd_regs:regs(), term(), {pos_integer(), non_neg_integer()}, non_neg_integer()) ->
+          {event(), boolean(), erx_blk_sd_regs:regs()}.
+poll_issue(Regs, Plan, {PollMs, SpinUs}, Ms) ->
+    run(Regs, Plan, {poll, PollMs, SpinUs}, Ms).
+
+run(Regs, Plan, Delivery, Ms) ->
     Deadline = now_ms() + Ms,
     {Issue, Shape, Feed} = table(erx_blk_sd_regs:kind(Regs)),
     maybe
         {ok, Issued} ?= Issue(Regs, Plan),
         Command = {Plan, Shape(Plan), Feed},
-        await(Issued, Delivery, Command, erx_blk_sd_host:command(Shape(Plan)), #{bytes => <<>>, fed => 0}, Deadline)
+        await(Issued, waiting(Delivery), Command, erx_blk_sd_host:command(Shape(Plan)),
+              #{bytes => <<>>, fed => 0, card => false}, Deadline)
     else
-        {error, Reason} -> {{error, Reason}, Regs}
+        {error, Reason} -> {{error, Reason}, false, Regs}
     end.
 
 %% erx_blk_write's table for a handle's kind: its issue, its shape and its feed.
 table(sd) -> {fun erx_blk_write:sd_issue/2, fun erx_blk_write:sd_shape/1, fun erx_blk_write:sd_feed/3};
 table(sdio) -> {fun erx_blk_write:sdio_issue/2, fun erx_blk_write:sdio_shape/1, fun erx_blk_write:sdio_feed/3}.
 
-%% The command's wait, Wait, given each delivery's word until it is done or fails, or
-%% Deadline passes. Got holds what the actions read so far, the response and the bytes, and
-%% how many blocks were fed.
-await(Regs, {line, Irq, Line} = Delivery, Command, Wait, Got, Deadline) ->
-    Dev = erx_blk_sd_regs:device(Regs),
-    receive
-        {erx_irq, Dev, Line} ->
-            {Events, Serviced} = service(Regs, Irq),
+%% The command's wait, Wait, given each word until it is done or fails, or Deadline
+%% passes; a run of words that move no track (no events, or only ignored ones) cannot hold
+%% the wait past it. Got holds what the actions read so far, the response and the bytes,
+%% how many blocks were fed, and whether a word carried the card interrupt.
+await(Regs, Delivery, Command, Wait, #{card := Card} = Got, Deadline) ->
+    case now_ms() < Deadline andalso word(Regs, Delivery, Deadline) of
+        {Events, CardNow, Serviced} ->
+            Seen = Got#{card := Card orelse CardNow},
             case erx_blk_sd_host:command_step(Wait, Events) of
                 {fail, Event} ->
-                    {Event, Serviced};
+                    {Event, Card orelse CardNow, Serviced};
                 Step ->
                     {Actions, Next} = case Step of
                                           {continue, A, N} -> {A, N};
                                           {done, A} -> {A, done}
                                       end,
-                    case act(Serviced, Command, Actions, Got) of
-                        {error, _} = Failed -> {Failed, Serviced};
-                        {ok, Read} when Next =:= done -> {answer(Command, Read), Serviced};
-                        {ok, Read} -> next_word(Serviced, Delivery, Command, Next, Read, Deadline)
+                    case act(Serviced, Command, Actions, Seen) of
+                        {error, _} = Failed -> {Failed, Card orelse CardNow, Serviced};
+                        {ok, Read} when Next =:= done -> {answer(Command, Read), Card orelse CardNow, Serviced};
+                        {ok, Read} -> await(Serviced, moved(Delivery, Events), Command, Next, Read, Deadline)
                     end
-            end
-    after max(0, Deadline - now_ms()) ->
-        {{error, {deadline, erx_blk_sd_host:awaited(Wait)}}, Regs}
+            end;
+        _Passed ->
+            {{error, {deadline, erx_blk_sd_host:awaited(Wait)}}, Card, Regs}
     end.
 
-%% The next word, unless the deadline has passed: a run of deliveries that move no track
-%% (words of no events, or only ignored ones) cannot hold the wait past it.
-next_word(Regs, Delivery, Command, Wait, Got, Deadline) ->
-    case now_ms() >= Deadline of
-        true -> {{error, {deadline, erx_blk_sd_host:awaited(Wait)}}, Regs};
-        false -> await(Regs, Delivery, Command, Wait, Got, Deadline)
+%% The next word's events, whether it carries the card interrupt, and the handle; or
+%% deadline when the line delivers nothing before Deadline.
+word(Regs, {line, Irq, Line}, Deadline) ->
+    Dev = erx_blk_sd_regs:device(Regs),
+    receive
+        {erx_irq, Dev, Line} ->
+            {Events, Serviced} = service(Regs, Irq),
+            {Events, false, Serviced}
+    after max(0, Deadline - now_ms()) ->
+        deadline
+    end;
+word(Regs, {poll, PollMs, SpinUs, Since}, Deadline) ->
+    case poll(Regs) of
+        {[], Card, Polled} ->
+            ok = back_off(now_us() - Since < SpinUs, PollMs, Deadline),
+            {[], Card, Polled};
+        Polled ->
+            Polled
     end.
+
+%% After a poll that found nothing: within the spin the next poll is at once, past it
+%% PollMs later, or at the deadline if that is sooner.
+back_off(true, _PollMs, _Deadline) -> ok;
+back_off(false, PollMs, Deadline) -> timer:sleep(max(0, min(PollMs, Deadline - now_ms()))).
+
+%% The delivery as the wait carries it: a poll's spin counts from the issue.
+waiting({poll, PollMs, SpinUs}) -> {poll, PollMs, SpinUs, now_us()};
+waiting(Line) -> Line.
+
+%% A poll that found events starts the spin again: the command moved, and its next event,
+%% a block's or the end, is due within the spin on a card that keeps pace.
+moved({poll, PollMs, SpinUs, _Since}, [_ | _]) -> {poll, PollMs, SpinUs, now_us()};
+moved(Delivery, _Events) -> Delivery.
 
 %% The wait's actions in order, each adding what it read to Got.
 act(Regs, Command, Actions, Got) ->
@@ -253,6 +350,9 @@ poll_until(Fun, Until) ->
                 false -> ok = timer:sleep(1), poll_until(Fun, Until)
             end
     end.
+
+now_us() ->
+    erlang:monotonic_time(microsecond).
 
 now_ms() ->
     erlang:monotonic_time(millisecond).

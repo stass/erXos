@@ -42,6 +42,7 @@ include formats/xhci.txt
 include formats/sdhci.txt
 include formats/blk.txt
 include formats/uart.txt
+include formats/sdio.txt
 include formats/pcie.txt
 include formats/vc_property.txt
 include medium.txt

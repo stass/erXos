@@ -95,6 +95,8 @@ write_fifo({stand_in, Player}, Register, Binary) ->
 write_fifo(_Dev, Register, Binary) ->
     record({write_fifo, Register, Binary}).
 
+command({stand_in, Player}, Word) ->
+    play(Player, {command, Word});
 command(_Dev, Word) ->
     record({command, Word}).
 

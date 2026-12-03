@@ -1,0 +1,22 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# The SDIO host's bounds (erx_sdio_host in the storage domain, docs/design-wifi.md, "The
+# SDIO host in the storage domain"), erXos's choice.
+#
+# The host polls the legacy controller, which never signals. A command's wait polls again
+# at once while less than sdio_spin_us has passed since the issue or since the last poll
+# that moved the command, and every sdio_poll_ms past that: a short command takes about
+# 15 us (two register writes spaced 6 us and the card's answer), and a 512-byte block
+# 41 us on a 4-bit bus at 25 MHz, so the spin covers both with room and a card that is
+# slower costs a sleep (docs/design-wifi.md, "Performance"). Between lists the card
+# interrupt is polled every sdio_poll_ms while the client has rearmed.
+limit sdio_poll_ms u32 1
+limit sdio_spin_us u32 100
+# Once its start has returned, the host lives at least sdio_host_hold_ms, whatever ends it
+# but its supervisor's stop, so a host that fails at every attach restarts at most once per
+# hold, for as long as the storage domain runs. erx_sdio_sup counts restarts over
+# sdio_restart_window_s and takes its intensity from the hold
+# (erx_driver_hold:starts_within/2), so holds alone never exhaust it (docs/design-recovery.md,
+# "Restarts are paced"). The hold stays below the host's shutdown time, 2 s.
+limit sdio_host_hold_ms u32 1000
+limit sdio_restart_window_s u32 60
