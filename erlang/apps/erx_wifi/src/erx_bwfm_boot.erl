@@ -25,15 +25,10 @@ fails it as `{chip, Id, Rev}`, since the image carries only the 43455's files.
 
 -export_type([boot/0, action/0, reason/0]).
 
-%% Function 1's block size 64 and function 2's 512 (if_bwfm_sdio.c:282-283).
--define(F1_BLOCK, 64).
--define(F2_BLOCK, 512).
-%% The CCCR's I/O Enable and I/O Ready registers, function 1's bit in each (SDIO
-%% Simplified Specification 3.00, Table 6-1, p.43).
--define(CCCR_IOE, 16#02).
--define(CCCR_IOR, 16#03).
--define(F1_BIT, 16#02).
-%% The chip's registers, the backplane window and the chip ids are abi/formats/bwfm.txt's.
+%% The block sizes and the chip's registers, the backplane window and the chip ids are
+%% abi/formats/bwfm.txt's; the CCCR's offsets abi/formats/sdio.txt's. Function 1's bit
+%% in I/O Enable and I/O Ready is bit 1 (SDIO 3.00, Table 6-2, p.44).
+-define(F1_BIT, (1 bsl 1)).
 
 -doc "Where the bring-up is: the list in flight, or the ready wait and its deadline.".
 -opaque boot() :: sizes | {ready, Deadline :: integer()} | identity.
@@ -52,7 +47,8 @@ run's own error (`failed` when the attachment ended, `stale`, `busy`).
 -doc "The first action, once the card is attached: the block sizes and function 1 enabled.".
 -spec start() -> {action(), boot()}.
 start() ->
-    {{run, [{block_size, 1, ?F1_BLOCK}, {block_size, 2, ?F2_BLOCK}, {write, 0, ?CCCR_IOE, ?F1_BIT}]}, sizes}.
+    {{run, [{block_size, 1, ?ERX_BWFM_F1_BLOCK}, {block_size, 2, ?ERX_BWFM_F2_BLOCK},
+             {write, 0, ?ERX_SDIO_CCCR_IO_ENABLE, ?F1_BIT}]}, sizes}.
 
 -doc "The action after Event, at Now ms.".
 -spec next(event(), integer(), boot()) -> {action(), boot()} | {action(), done}.
@@ -77,7 +73,7 @@ next(_Event, _Now, _Boot) ->
     {{fail, malformed}, done}.
 
 ready_read(Boot) ->
-    {{run, [{read, 0, ?CCCR_IOR}]}, Boot}.
+    {{run, [{read, 0, ?ERX_SDIO_CCCR_IO_READY}]}, Boot}.
 
 %% The window set to Address, its bit 15 as bit 7 of the low register, bits 23:16 and bits
 %% 31:24, and the 4-byte read of its register at its low 15 bits with bit 15 set

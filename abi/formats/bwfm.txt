@@ -123,6 +123,13 @@ limit bwfm_cr4_ram_base u32 0x198000
 # in the length token's 16 bits and the count never wraps (bwfm.c:3075 masks it).
 limit bwfm_nvram_bytes u16 16384
 
+# The I/O block sizes the host sets for the chip's functions 1 and 2, the CYW43455's as
+# both drivers set them (if_bwfm_sdio.c:282-283); a frame to function 2 longer than one
+# block and not a whole number of them is padded to whole blocks, any other to 4 bytes
+# (if_bwfm_sdio.c:1120-1124).
+limit bwfm_f1_block u32 64
+limit bwfm_f2_block u32 512
+
 # SDPCM's hardware header: the frame's length and its complement (h:151-154).
 layout bwfm_sdpcm_hw wire_le 4 4
   field length u16 0

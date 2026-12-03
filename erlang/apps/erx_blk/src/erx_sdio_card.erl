@@ -39,6 +39,8 @@ CCCR (6.9, Table 6-1, p.43; Table 6-2, p.44-47).
 
 -export_type([state/0, event/0, action/0, card/0, reason/0]).
 
+-include("generated/erx_abi.hrl").
+
 -define(IS_WORD(W), (is_integer(W) andalso W >= 0 andalso W =< 16#FFFFFFFF)).
 
 %% R4, CMD5's answer, as the response register holds bits 39-8 of it (SDIO
@@ -62,20 +64,17 @@ CCCR (6.9, Table 6-1, p.43; Table 6-2, p.44-47).
 %% state, 13:12, is no error; bit 10 is reserved.
 -define(R5_FLAGS, [{16#8000, com_crc_error}, {16#4000, illegal_command}, {16#0800, error},
                    {16#0200, function_number}, {16#0100, out_of_range}]).
-%% CCCR registers of function 0 and their bits (SDIO Table 6-1, p.43; Table
-%% 6-2, p.44-47).
--define(CCCR_IO_ABORT, 16#06).
+%% The bits of CCCR registers of function 0, whose offsets are abi/formats/sdio.txt's
+%% (SDIO Table 6-1, p.43; Table 6-2, p.44-47).
 %% The I/O abort register's RES bit, which resets the card's I/O functions
 %% (SDIO 4.4, p.30).
 -define(IO_ABORT_RES, 16#08).
--define(CCCR_BUS_INTERFACE, 16#07).
 %% Bus width in 1:0, 00b one bit and 10b four; CD Disable in bit 7, which
 %% disconnects DAT3's card-detect pull-up (Table 6-2, p.45-46).
 -define(BUS_WIDTH_MASK, 16#03).
 -define(BUS_WIDTH_1, 16#00).
 -define(BUS_WIDTH_4, 16#02).
 -define(CD_DISABLE, 16#80).
--define(CCCR_CARD_CAPABILITY, 16#08).
 -define(CAPABILITY_LSC, 16#40).
 -define(CAPABILITY_4BLS, 16#80).
 %% OpenBSD's waits and its bound on CMD5's polling.
@@ -106,7 +105,7 @@ CCCR (6.9, Table 6-1, p.43; Table 6-2, p.44-47).
 -doc "The bring-up from the controller's reset: its first action and state.".
 -spec new() -> {action(), state()}.
 new() ->
-    {{issue, {direct, write, 0, ?CCCR_IO_ABORT, ?IO_ABORT_RES}}, #sdio{}}.
+    {{issue, {direct, write, 0, ?ERX_SDIO_CCCR_IO_ABORT, ?IO_ABORT_RES}}, #sdio{}}.
 
 -doc """
 The next action once Event ends the last one. `done` and `fail` end the
@@ -153,7 +152,7 @@ step(#sdio{phase = address} = S, {answer, W}) when ?IS_WORD(W) ->
         {Rca, 0} -> {{issue, {select, Rca}}, S#sdio{phase = select, rca = Rca}}
     end;
 step(#sdio{phase = select} = S, {answer, W}) when ?IS_WORD(W) ->
-    {{issue, {direct, read, 0, ?CCCR_CARD_CAPABILITY}}, S#sdio{phase = capability}};
+    {{issue, {direct, read, 0, ?ERX_SDIO_CCCR_CARD_CAPABILITY}}, S#sdio{phase = capability}};
 step(#sdio{phase = Phase} = S, {answer, W})
   when ?IS_WORD(W), (Phase =:= capability orelse Phase =:= bus_read orelse Phase =:= bus_write) ->
     case r5(W) of
@@ -174,11 +173,11 @@ card_register(#sdio{phase = capability} = S, Capability) ->
                 true -> 1;
                 false -> 4
             end,
-    {{issue, {direct, read, 0, ?CCCR_BUS_INTERFACE}},
+    {{issue, {direct, read, 0, ?ERX_SDIO_CCCR_BUS_INTERFACE}},
      S#sdio{phase = bus_read, low_speed = LowSpeed, width = Width}};
 card_register(#sdio{phase = bus_read, width = Width} = S, Bus) ->
     Written = (Bus band bnot ?BUS_WIDTH_MASK) bor bus_bits(Width) bor ?CD_DISABLE,
-    {{issue, {direct, write, 0, ?CCCR_BUS_INTERFACE, Written}}, S#sdio{phase = bus_write}};
+    {{issue, {direct, write, 0, ?ERX_SDIO_CCCR_BUS_INTERFACE, Written}}, S#sdio{phase = bus_write}};
 card_register(#sdio{phase = bus_write} = S, _Written) ->
     done(S).
 
