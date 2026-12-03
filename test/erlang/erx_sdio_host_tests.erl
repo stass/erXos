@@ -109,10 +109,13 @@ answer(5, C) -> respond(?R4 bor ?READY, 0, C);
 answer(3, C) -> respond(16#00010000, 0, C);
 answer(7, C) -> respond(0, ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK, C);
 answer(52, #{arg := Arg, regs := Regs} = C) ->
-    #{write := Write, function := Fn, address := Addr, data := Data} = argument(erx_sdio_cmd52_argument, Arg),
+    %% The card models no read-after-write, and a read's data bits must be 0
+    %% (SDIO 3.00, 5.1, p.35).
+    #{write := Write, function := Fn, address := Addr, data := Data, read_after_write := 0} =
+        argument(erx_sdio_cmd52_argument, Arg),
     Byte = case Write of
                1 -> Data;
-               0 -> maps:get({Fn, Addr}, Regs, 0)
+               0 when Data =:= 0 -> maps:get({Fn, Addr}, Regs, 0)
            end,
     Stored = case Write of
                  1 -> C#{regs := Regs#{{Fn, Addr} => Byte}};

@@ -29,6 +29,8 @@ module ErxSdioFuzz
   FUZZ = File.join(ROOT, 'test/erlang/erx_sdio_fuzz.erl')
   Erx::Generated.ensure(root: ROOT)
   INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
+  # erx_blk_write encodes CMD52 and CMD53 arguments through the generated layout codec.
+  LAYOUT = Erx::Generated.path('erlang/apps/erx/src/generated/erx_abi_layout.erl', root: ROOT)
   THREE_BITS = 'functions => (W bsr ?R4_FUNCTIONS_SHIFT) band 7,'
   TWO_BITS = 'functions => (W bsr ?R4_FUNCTIONS_SHIFT) band 3,'
   DEADLINE_SECONDS = '240'
@@ -59,7 +61,7 @@ module ErxSdioFuzz
       sdio_path = File.join(work, 'erx_sdio.erl')
       File.binwrite(sdio_path, sdio_text)
       output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, card_path, sdio_path, SD_CARD,
-                                       WRITE, HOST, REQUEST, FUZZ, stdin_data: '')
+                                       WRITE, HOST, REQUEST, LAYOUT, FUZZ, stdin_data: '')
       raise output unless status.success?
 
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,

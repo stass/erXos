@@ -551,10 +551,10 @@ sdio_plan({extended, Direction, Fn, Addr, Mode, Data})
   when (Direction =:= read orelse Direction =:= write), ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr),
        (Mode =:= incr orelse Mode =:= fixed) ->
     case sdio_extent(Direction, Data) of
-        {ok, BlockMode, Count, Blocks, Feed} ->
+        {ok, Extent, Blocks, Feed} ->
             Arg = sdio_argument(erx_sdio_cmd53_argument,
-                                #{write => sdio_write(Direction), function => Fn, block_mode => BlockMode,
-                                  increment => sdio_increment(Mode), address => Addr, count => Count}),
+                                Extent#{write => sdio_write(Direction), function => Fn,
+                                        increment => sdio_increment(Mode), address => Addr}),
             {ok, sdio_plan_of(53, Arg, r5, Blocks, Feed)};
         refused ->
             {error, {sdio_refused, {length, Direction}}}
@@ -562,21 +562,21 @@ sdio_plan({extended, Direction, Fn, Addr, Mode, Data})
 sdio_plan(_Step) ->
     {error, {sdio_refused, malformed}}.
 
-%% A CMD53's data: the block mode bit, the argument's count field, the controller's
+%% A CMD53's data: the argument's block_mode and count ranges, the controller's
 %% block size and count, and the bytes a write feeds.
 sdio_extent(read, {bytes, N}) when is_integer(N), N >= 1, N =< ?SDIO_BYTES_MAX ->
-    {ok, 0, N rem ?SDIO_BYTES_MAX, {read, N, 1}, none};
+    {ok, #{block_mode => 0, count => N rem ?SDIO_BYTES_MAX}, {read, N, 1}, none};
 sdio_extent(write, {bytes, Bytes}) when is_binary(Bytes), byte_size(Bytes) >= 1,
                                         byte_size(Bytes) =< ?SDIO_BYTES_MAX ->
     N = byte_size(Bytes),
-    {ok, 0, N rem ?SDIO_BYTES_MAX, {write, N, 1}, Bytes};
+    {ok, #{block_mode => 0, count => N rem ?SDIO_BYTES_MAX}, {write, N, 1}, Bytes};
 sdio_extent(read, {blocks, Size, Count}) when ?IS_SDIO_BLOCKS(Size, Count) ->
-    {ok, 1, Count, {read, Size, Count}, none};
+    {ok, #{block_mode => 1, count => Count}, {read, Size, Count}, none};
 sdio_extent(write, {blocks, Size, Bytes}) when is_integer(Size), Size >= 1, is_binary(Bytes),
                                                byte_size(Bytes) rem Size =:= 0,
                                                ?IS_SDIO_BLOCKS(Size, byte_size(Bytes) div Size) ->
     Count = byte_size(Bytes) div Size,
-    {ok, 1, Count, {write, Size, Count}, Bytes};
+    {ok, #{block_mode => 1, count => Count}, {write, Size, Count}, Bytes};
 sdio_extent(_Direction, _Data) ->
     refused.
 
