@@ -52,6 +52,8 @@ int	erx_fiasco_charge_ku_mem(uint64_t task, l4_fpage_t area) ERX_WARN_UNUSED_RES
 #ifdef ERX_FIASCO_TEST_HOOKS
 /* The handle probe's raw placement in the root's own space, whose answer the probe reads by the slots alone. */
 void	erx_fiasco_charge_test_place(uint64_t from, uint64_t to);
+/* The UTCB probe's add to the root's own space, answering Fiasco's status, which the probe reads. */
+int64_t	erx_fiasco_charge_test_ku_mem(l4_fpage_t area);
 #endif
 
 #endif /* ERX_FIASCO_CHARGE_H */

@@ -26,6 +26,7 @@
 #include "liberx/backend/core/entropy_read.h"
 #include "liberx/backend/core/gate.h"
 #include "liberx/backend/core/handles.h"
+#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/thread.h"
@@ -42,7 +43,7 @@ erx_fiasco_test_ku_mem_add(uint64_t address, unsigned order)
 {
 	l4_fpage_t area = l4_fpage(address, order, L4_FPAGE_RW);
 
-	return (l4_error(l4_task_add_ku_mem(L4_BASE_TASK_CAP, &area)));
+	return (erx_fiasco_charge_test_ku_mem(area));
 }
 
 /*

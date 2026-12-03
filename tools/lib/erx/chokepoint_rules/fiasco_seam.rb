@@ -570,8 +570,8 @@ module Erx
         # machine on any other error, is the only route to a call that charges a task's quota.
         # The pattern also takes the calls' opcodes, the task's and the factory's protocols
         # and the map item's builders, since a map item in any IPC charges its receiver. The
-        # other sites are probes that read Fiasco's own answer: the UTCB probe's add
-        # (service_stubs.c) and the native task program's request that carries a map item,
+        # probes that read Fiasco's own answer make theirs in charge.c behind the test hooks;
+        # the one other site is the native task program's request that carries a map item,
         # which the root's receive refuses.
         Chokepoints::Forbidden.new(
           name: 'fiasco-charge',
@@ -581,7 +581,6 @@ module Erx
           scope: ERXOS_C,
           pattern: /\bl4_(?:task_map|factory_create|task_add_ku_mem|map_(?:obj_)?control)\w*|\bL4_(?:TASK_MAP_OP|TASK_ADD_KU_MEM_OP|PROTO_FACTORY|PROTO_TASK|ITEM_MAP)\b|\bL4_MAP_ITEM_\w+/,
           sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/charge.c'),
-                  Chokepoints::Site.new(glob: 'liberx/backend/fiasco/service_stubs.c', permits: /\Al4_task_add_ku_mem\z/),
                   Chokepoints::Site.new(glob: 'test/guest/native_task/program.c',
                                         permits: /\A(?:l4_map_obj_control|L4_MAP_ITEM_MAP)\z/)],
           seed: { 'liberx/backend/fiasco/service.c' => "int f(void) { return l4_error(l4_task_map(t, L4_BASE_TASK_CAP, p, c)); }\n",

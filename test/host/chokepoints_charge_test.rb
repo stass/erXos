@@ -32,10 +32,12 @@ class ChokepointsChargeTest < Minitest::Test
     })
   end
 
-  # The probes read Fiasco's own answer with the one name each needs, and no other.
+  # The UTCB probe makes its add in charge.c, so the stubs make none; the native task
+  # program carries a map item with the one name it needs, and no other.
   def test_the_probes_pass_with_their_names_alone
+    enforce_seeded(CHARGE, 'liberx/backend/fiasco/service_stubs.c',
+                   "int64_t f(void) { return l4_error(l4_task_add_ku_mem(L4_BASE_TASK_CAP, &a)); }\n")
     assert_empty evaluate([rule('fiasco-charge')], {
-      'liberx/backend/fiasco/service_stubs.c' => "int64_t f(void) { return l4_error(l4_task_add_ku_mem(L4_BASE_TASK_CAP, &a)); }\n",
       'test/guest/native_task/program.c' => "void f(l4_msg_regs_t *m) { m->mr[0] = l4_map_obj_control(0, L4_MAP_ITEM_MAP); }\n"
     })
     enforce_seeded(CHARGE, 'test/guest/native_task/program.c', "int f(void) { return l4_error(l4_task_map(t, s, p, c)); }\n")

@@ -225,8 +225,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   sigma0's receives through `charge.c` with the same verdict, or name them in
   [design-fiasco.md](design-fiasco.md#the-construction) as the one exception, answered `ERX_ENOMEM`.
 * [Low] 0.2 on Fiasco, the charge path: a refused object map keeps the mapping table's grown room
-  (`vm_table.c`, `erx_backend_vm_map_object`); `charged()`'s machine end names neither the step nor Fiasco's status;
-  the `fiasco-charge` rule lets `service_stubs.c` add a kernel-user area outside its test hooks and misses a raw
+  (`vm_table.c`, `erx_backend_vm_map_object`); the `fiasco-charge` rule misses a raw
   IPC that spells the factory's or task's protocol as a number; the undo of a no-access page's fresh map keeps a
   write another thread made meanwhile; an IRQ handle's entry is written before its placement is accepted
   (`object.c`, `object_entry_place`), and is closed on a refusal.
