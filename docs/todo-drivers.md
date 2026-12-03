@@ -965,15 +965,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   own constant, and its clock is 0. The record and its kinds row take them as data.
 * [Medium] WiFi, the legacy controller's base clock ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4;
   [design-board-sensors.md](design-board-sensors.md#device-clocks)): the root asks the firmware for the EMMC clock's
-  measured rate through the controller's clock row and the record carries it; the board answers 250,000,496 Hz and
-  the SDIO host clocks the bus from it, and the attach stops at a CRC error. The attach logs the controller's version,
-  which picks the divider's mode, and a stopped attach logs its command and card clock. The controller is 3.00 (F16), and the attach
-  stops at CMD5 with the command CRC error, which CMD5's R4 cannot raise with its CRC check off, so it is probably the
-  CMD line conflict the controller marks with both CRC and timeout set (Host Controller 2.2.19, p.84, Table 2-26):
-  `erx_sdio_host:detail/1` names that pair `cmd_conflict` and the stop line carries the error bits as raised.
-  The firmware leaves GPIO 34 to 39 inputs (F1), and the root sets them to ALT3 at boot; F2 has no read path. Still open: whether that rate is the one the controller divides (an identified card at the derived divider settles it) and
-  whether `config.txt` moves the rate; rerun on the board; blocks F2, M4 and F15 until a board run shows the attach
-  past CMD5.
+  measured rate through the controller's clock row and the record carries it, and the SDIO host clocks the bus from
+  it. On the board the rate is the one the controller divides: with the slot's pins in ALT3 the card comes up at
+  20,833,374 Hz, 250,000,496 Hz divided by 12 (the SDIO host's `card up` line,
+  `~/erxos-scratch/logs-w0/step6f/console.log`:335-336). Still open: whether `config.txt` moves the rate.
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR and
   FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not layouts of
   `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments are. Declare them there as `wire_le` layouts with `bits`
