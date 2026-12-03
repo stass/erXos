@@ -16,7 +16,8 @@ require_relative '../fixtures/erlang_build'
 # the HT clock not awaited, the size check removed, the read-back skipped, the window advanced a
 # block short, the 43456 accepted, the window's high byte, the pull-ups left on, the clock
 # kept after the reload, the download without ALP, HT asked for over the download's clock,
-# save-and-restore below PMU revision 17).
+# save-and-restore below PMU revision 17, the revision without its mask, the PMU's
+# capabilities read without the common core's PMU bit).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk erx_wifi].freeze
@@ -98,6 +99,13 @@ class ErxBwfmTest < Minitest::Test
               case_name: 'clock_and_pull_up_steps_test'),
     Fault.new(name: 'save-and-restore below PMU revision 17', source: BOOT,
               from: 'when Revision >= ?ERX_BWFM_PMU_SR_REVISION ->', to: 'when Revision >= 0 ->',
+              case_name: 'save_restore_needs_pmu_revision_17_test'),
+    Fault.new(name: "the PMU's revision without its mask", source: BOOT,
+              from: '{[], Facts#{pmu_revision => PmuCapabilities band ?ERX_BWFM_PMU_REVISION_MASK}};',
+              to: '{[], Facts#{pmu_revision => PmuCapabilities}};',
+              case_name: 'save_restore_needs_pmu_revision_17_test'),
+    Fault.new(name: "the PMU's capabilities read without the common core's PMU bit", source: BOOT,
+              from: 'when Capabilities band ?ERX_BWFM_CHIP_PMU =/= 0 ->', to: 'when Capabilities >= 0 ->',
               case_name: 'save_restore_needs_pmu_revision_17_test')
   ].freeze
 

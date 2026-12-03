@@ -175,16 +175,22 @@ begin_op(f1, _Facts) ->
     {change, #wait{name = f1_ready, poll = [{read, 0, ?ERX_SDIO_CCCR_IO_READY}], until = {all, ?FN_BIT(1)}},
      [{block_size, 1, ?ERX_BWFM_F1_BLOCK}, {block_size, 2, ?ERX_BWFM_F2_BLOCK},
       {write, 0, ?ERX_SDIO_CCCR_IO_ENABLE, ?FN_BIT(1)}, {read, 0, ?ERX_SDIO_CCCR_IO_READY}]};
-%% The ALP clock requested with the PLL forced off (if_bwfm_sdio.c:294-297, 1008-1032).
+%% The ALP clock requested with the PLL forced off, until ALP or HT reads available
+%% (if_bwfm_sdio.c:294-297, 1008-1032).
 begin_op(alp, _Facts) ->
-    alp_wait(?ERX_BWFM_CLOCK_ALP_REQUEST bor ?ERX_BWFM_CLOCK_HW_REQUEST_OFF);
+    Clock = [{read, 1, ?ERX_BWFM_F1_CHIP_CLOCK}],
+    {change, #wait{name = alp, poll = Clock,
+                   until = {any, ?ERX_BWFM_CLOCK_ALP_AVAILABLE bor ?ERX_BWFM_CLOCK_HT_AVAILABLE}},
+     [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_ALP_REQUEST bor ?ERX_BWFM_CLOCK_HW_REQUEST_OFF}
+      | Clock]};
 %% ALP forced once available and the SDIO pull-ups turned off (if_bwfm_sdio.c:1034-1039;
 %% brcmfmac sdio.c:3880-3885); the chip id, the common core's capabilities and extended
 %% capabilities, and its ROM pointer.
 begin_op(identity, _Facts) ->
     {list, [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_HW_REQUEST_OFF bor ?ERX_BWFM_CLOCK_FORCE_ALP},
             {write, 1, ?ERX_BWFM_F1_PULLUP, 0}
-            | backplane([{read, ?ERX_BWFM_CHIP_BASE}, {read, ?ERX_BWFM_CHIP_BASE + ?ERX_BWFM_CHIP_CAPABILITIES},
+            | backplane([{read, ?ERX_BWFM_CHIP_BASE},
+                         {read, ?ERX_BWFM_CHIP_BASE + ?ERX_BWFM_CHIP_CAPABILITIES},
                          {read, ?ERX_BWFM_CHIP_BASE + ?ERX_BWFM_CHIP_CAPABILITIES_EXT},
                          {read, ?ERX_BWFM_CHIP_BASE + ?ERX_BWFM_CHIP_ROM_POINTER}])]};
 begin_op(rom, #{rom := {Address, Length}}) ->
@@ -192,7 +198,7 @@ begin_op(rom, #{rom := {Address, Length}}) ->
 %% The PMU's revision from its capabilities where the common core reports a PMU, 0 where it
 %% reports none (bwfm.c:980-985; brcmfmac chip.c:1104-1110).
 begin_op(pmu_revision, #{capabilities := Capabilities, pmu := Pmu})
-  when Capabilities band ?ERX_BWFM_CHIP_CAPABILITIES_PMU =/= 0 ->
+  when Capabilities band ?ERX_BWFM_CHIP_PMU =/= 0 ->
     {list, backplane([{read, Pmu + ?ERX_BWFM_PMU_CAPABILITIES}])};
 begin_op(pmu_revision, Facts) ->
     {then, [], Facts#{pmu_revision => 0}};
@@ -228,16 +234,20 @@ begin_op({banks, Cap}, #{cores := #{arm_cr4 := #{base := Base}}} = Facts) ->
     end;
 %% Save-and-restore is read only from the PMU's revision 17 (bwfm.c:1389; brcmfmac
 %% chip.c:1418-1420).
-begin_op(save_restore_read, #{pmu := Pmu, pmu_revision := Revision}) when Revision >= ?ERX_BWFM_PMU_SR_REVISION ->
+begin_op(save_restore_read, #{pmu := Pmu, pmu_revision := Revision})
+  when Revision >= ?ERX_BWFM_PMU_SR_REVISION ->
     {list, backplane([{write, Pmu + ?ERX_BWFM_PMU_CHIP_CONTROL_ADDR, ?ERX_BWFM_PMU_SR_REGISTER},
                       {read, Pmu + ?ERX_BWFM_PMU_CHIP_CONTROL_DATA}])
            ++ [{read, 1, ?ERX_BWFM_F1_WAKE_CTL}]};
 begin_op(save_restore_read, Facts) ->
     {then, [], Facts#{save_restore => false}};
 %% The ALP clock asked for again for the download, with the hardware's own request left
-%% on (if_bwfm_sdio.c:420-421, 506, 604-609; brcmfmac sdio.c:3393, 4233).
+%% on, until ALP alone reads available (if_bwfm_sdio.c:420-421, 506, 604-631;
+%% if_bwfm_sdio.h:64-66; brcmfmac sdio.c:3393, 4233).
 begin_op(download_clock, _Facts) ->
-    alp_wait(?ERX_BWFM_CLOCK_ALP_REQUEST);
+    Clock = [{read, 1, ?ERX_BWFM_F1_CHIP_CLOCK}],
+    {change, #wait{name = download_alp, poll = Clock, until = {all, ?ERX_BWFM_CLOCK_ALP_AVAILABLE}},
+     [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_ALP_REQUEST} | Clock]};
 begin_op(files, Facts) ->
     {then, [], placed(Facts)};
 %% A file is written, then read back, two backplane windows to a list.
@@ -304,8 +314,8 @@ begin_op({io_ctl, Core, Value}, Facts) ->
 
 %%% What each list's values tell
 
-take(identity, [<<Word:32/little>>, <<Capabilities:32/little>>, <<Extended:32/little>>, <<Pointer:32/little>>],
-     Facts) ->
+take(identity, [<<Word:32/little>>, <<Capabilities:32/little>>, <<Extended:32/little>>,
+                <<Pointer:32/little>>], Facts) ->
     Id = Word band ?ERX_BWFM_CHIP_ID_MASK,
     Rev = (Word bsr ?ERX_BWFM_CHIP_REV_SHIFT) band ?ERX_BWFM_CHIP_REV_MASK,
     Id =:= ?ERX_BWFM_CHIP_43455 andalso Rev =/= ?ERX_BWFM_CHIP_43456_REV orelse throw({chip, Id, Rev}),
@@ -314,8 +324,8 @@ take(identity, [<<Word:32/little>>, <<Capabilities:32/little>>, <<Extended:32/li
 take(rom, Parts, #{extended := Extended} = Facts) ->
     Cores = chip(erx_bwfm_chip:cores(iolist_to_binary(Parts))),
     {[], Facts#{cores => Cores, pmu => pmu(Cores, Extended)}};
-take(pmu_revision, [<<Capabilities:32/little>>], Facts) ->
-    {[], Facts#{pmu_revision => Capabilities band ?ERX_BWFM_PMU_REVISION_MASK}};
+take(pmu_revision, [<<PmuCapabilities:32/little>>], Facts) ->
+    {[], Facts#{pmu_revision => PmuCapabilities band ?ERX_BWFM_PMU_REVISION_MASK}};
 take(halt, [<<IoCtl:32/little>>], #{cores := Cores} = Facts) ->
     Halt = ?ERX_BWFM_AGENT_CPU_HALT,
     Disable = [{disable, ieee80211, ?ERX_BWFM_AGENT_PHY_RESET bor ?ERX_BWFM_AGENT_PHY_CLOCK, ?ERX_BWFM_AGENT_PHY_CLOCK}
@@ -343,14 +353,6 @@ take({io_ctl, _Core, _Value}, [_IoCtl], Facts) -> {[], Facts};
 take({assert_reset, _Core, _PreReset}, _Values, Facts) -> {[], Facts};
 take(Op, [], Facts) when element(1, Op) =:= card_reset; element(1, Op) =:= write;
                          Op =:= interrupts; Op =:= save_restore -> {[], Facts}.
-
-%% The ALP clock asked for with Request, awaited as the table's `alp` row: until ALP or HT
-%% reads available.
-alp_wait(Request) ->
-    Clock = [{read, 1, ?ERX_BWFM_F1_CHIP_CLOCK}],
-    {change, #wait{name = alp, poll = Clock,
-                   until = {any, ?ERX_BWFM_CLOCK_ALP_AVAILABLE bor ?ERX_BWFM_CLOCK_HT_AVAILABLE}},
-     [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, Request} | Clock]}.
 
 chip({ok, Value}) -> Value;
 chip({error, {chip, Reason}}) -> throw({erom, Reason}).

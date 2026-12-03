@@ -943,10 +943,11 @@ with `{wait, Name}` in its log line. That is the WiFi stack's one rung,
 | Wait | The change | Each poll | Ends when | Bound | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | `f1_ready` | function 1's enable | reads `03h` | function 1's bit is set | 3 s, `wifi_ready_bound_ms` | facts 28, 29 |
-| `alp` | the ALP request and the PLL forced off, written to function 1's chip-clock register; before the download, the ALP request alone | reads that register | ALP or HT reads available | 1 s, `wifi_clock_bound_ms` | `if_bwfm_sdio.c:506, 604-609, 1008-1032`; brcmfmac `sdio.c:311-312, 3393, 3851-3878` |
+| `alp` | the ALP request and the PLL forced off, written to function 1's chip-clock register | reads that register | ALP or HT reads available | 1 s, `wifi_clock_bound_ms` | `if_bwfm_sdio.c:1008-1032`; brcmfmac `sdio.c:311-312, 3851-3878` |
 | `core_reset` | a core's agent reset written, when its first read shows the core out of reset | reads the agent's reset control | it reads exactly the reset value | 20 ms, `wifi_core_reset_bound_ms` | `bwfm.c:1068-1091`; brcmfmac `chip.c:359-375` |
 | `core_release` | the agent's reset cleared | writes the clear again, then reads | the reset bit reads clear | 20 ms, `wifi_core_reset_bound_ms` | `bwfm.c:1108-1118`; brcmfmac `chip.c:459-467` |
 | `kso` | KSO set on the SDIO core, from revision 12; first read at the first poll | writes KSO again, then reads | keep-on and device-on read set | 1 s, `wifi_clock_bound_ms` | fact 30 |
+| `download_alp` | the ALP request alone, before the download, after the clock was released | reads the chip-clock register | ALP reads available | 1 s, `wifi_clock_bound_ms` | `if_bwfm_sdio.c:420-421, 506, 604-631`; `if_bwfm_sdio.h:64-66`; brcmfmac `sdio.c:3393, 4233` |
 | `ht` | the HT clock requested | reads the chip-clock register | HT reads available | 1 s, `wifi_clock_bound_ms` | fact 30 |
 | `f2_ready` | function 2's enable, after the core starts | reads `03h` | function 2's bit is set | 3 s, `wifi_ready_bound_ms` | `if_bwfm_sdio.c:443`; fact 29 |
 
@@ -969,7 +970,8 @@ function 2 (fact 29), since the host reads no CIS and Linux's core
 waits up to 1 s for a card without the CIS value (fact 28). ALP takes
 brcmfmac's 1 s, `PMU_MAX_TRANSITION_DLY`, where its comment expects up
 to 15 ms (`sdio.c:3859-3860`) and OpenBSD reads the register 1,000
-times back to back. A core's reset and release take 20 ms, two polls:
+times back to back; the download's ALP takes the same, where OpenBSD
+reads up to 5,000 times 1 ms apart (`if_bwfm_sdio.c:625-631`). A core's reset and release take 20 ms, two polls:
 OpenBSD reads the reset back up to 300 times after 20 us and writes
 the release up to 50 times 60 us apart, about 3 ms, and brcmfmac does
 the same, its spin bounded by 300 (whose unit, in a macro the copy

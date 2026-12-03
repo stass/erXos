@@ -48,7 +48,7 @@ card(Options) ->
                                                    detect => true, card_det => 0, force_card => 0, power_on => 0,
                                                    capabilities => 0, slotisr_ver => 16#00020000,
                                                    chip => none, mem => #{}, settle => #{}, resets => #{},
-                                                   avail => 0, target => none},
+                                                   avail => 0, alp_row => alp, target => none},
                                                  Options)) end),
     #{stand_in => Player, role => sdio, peripheral => sdhci, clock => ?BASE_HZ}.
 
@@ -242,7 +242,7 @@ chip_register(1, ?ERX_BWFM_F1_CHIP_CLOCK, #{regs := Regs} = C) ->
                         false -> Acc
                     end
             end,
-    Next = lists:foldl(Clock, C, [{?ERX_BWFM_CLOCK_ALP_REQUEST, alp, ?ERX_BWFM_CLOCK_ALP_AVAILABLE},
+    Next = lists:foldl(Clock, C, [{?ERX_BWFM_CLOCK_ALP_REQUEST, maps:get(alp_row, C), ?ERX_BWFM_CLOCK_ALP_AVAILABLE},
                                   {?ERX_BWFM_CLOCK_HT_REQUEST, ht,
                                    ?ERX_BWFM_CLOCK_HT_AVAILABLE bor ?ERX_BWFM_CLOCK_ALP_AVAILABLE}]),
     {(maps:get({1, ?ERX_BWFM_F1_CHIP_CLOCK}, Regs, 0) band 16#3F) bor maps:get(avail, Next), Next};
@@ -257,14 +257,17 @@ chip_register(Fn, Addr, #{regs := Regs} = C) ->
     {maps:get({Fn, Addr}, Regs, 0), C}.
 
 %% A register write's effect on the waits: an enable starts its function's, a clock
-%% request its clock's, the clock register written 0 releases both clocks, and each KSO
-%% write counts toward `kso` from the first.
-written(Fn, Addr, Data, Old, #{chip := Chip, settle := Settle} = C) when Chip =/= none ->
+%% request its clock's, and each KSO write counts toward `kso` from the first. The clock
+%% register written 0 releases both clocks, and an ALP request after it is the
+%% download's, the `download_alp` row's.
+written(Fn, Addr, Data, Old, #{chip := Chip, settle := Settle, alp_row := Alp} = C)
+  when Chip =/= none ->
+    Released = {Fn, Addr, Data} =:= {1, ?ERX_BWFM_F1_CHIP_CLOCK, 0},
     Starts = case {Fn, Addr} of
                  {0, 16#02} -> [Wait || {Bit, Wait} <- [{2, f1_ready}, {4, f2_ready}],
                                         Data band Bit =/= 0, Old band Bit =:= 0];
                  {1, ?ERX_BWFM_F1_CHIP_CLOCK} ->
-                     [Wait || {Bit, Wait} <- [{?ERX_BWFM_CLOCK_ALP_REQUEST, alp}, {?ERX_BWFM_CLOCK_HT_REQUEST, ht}],
+                     [Wait || {Bit, Wait} <- [{?ERX_BWFM_CLOCK_ALP_REQUEST, Alp}, {?ERX_BWFM_CLOCK_HT_REQUEST, ht}],
                               Data band Bit =/= 0];
                  _ -> []
              end,
@@ -273,11 +276,10 @@ written(Fn, Addr, Data, Old, #{chip := Chip, settle := Settle} = C) when Chip =/
                       Settle#{kso => case maps:find(kso, Settle) of {ok, N} -> N + 1; error -> 0 end};
                   _ -> Settle
               end,
-    Avail = case {Fn, Addr, Data} of
-            {1, ?ERX_BWFM_F1_CHIP_CLOCK, 0} -> 0;
-            _ -> maps:get(avail, C)
-        end,
-C#{settle := maps:merge(Counted, maps:from_keys(Starts, 0)), avail := Avail};
+    case Released of
+        true -> C#{settle := Counted, avail := 0, alp_row := download_alp};
+        false -> C#{settle := maps:merge(Counted, maps:from_keys(Starts, 0))}
+    end;
 written(_Fn, _Addr, _Data, _Old, C) ->
     C.
 

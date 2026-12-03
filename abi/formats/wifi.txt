@@ -5,8 +5,8 @@
 # A bring-up wait reads its register again every wifi_wait_poll_ms until the state it
 # waits for, within its bound (docs/design-wifi.md, "Waits"): a function's ready bit in
 # CCCR 03h after its enable, wifi_ready_bound_ms, the bound brcmfmac gives function 2,
-# for both functions (research-wifi-pi4.md, facts 28 and 29); the ALP clock, KSO and the
-# HT clock, wifi_clock_bound_ms, brcmfmac's PMU_MAX_TRANSITION_DLY and KSO bound (fact
+# for both functions (research-wifi-pi4.md, facts 28 and 29); the ALP clock, at
+# attach and again for the download, KSO and the HT clock, wifi_clock_bound_ms, brcmfmac's PMU_MAX_TRANSITION_DLY and KSO bound (fact
 # 30); a core's reset and its release, wifi_core_reset_bound_ms, two polls, where both
 # drivers spin about 3 ms (bwfm.c:1068-1118).
 limit wifi_wait_poll_ms u32 10
@@ -20,6 +20,7 @@ wait wifi alp wifi_clock_bound_ms
 wait wifi core_reset wifi_core_reset_bound_ms
 wait wifi core_release wifi_core_reset_bound_ms
 wait wifi kso wifi_clock_bound_ms
+wait wifi download_alp wifi_clock_bound_ms
 wait wifi ht wifi_clock_bound_ms
 wait wifi f2_ready wifi_ready_bound_ms
 # An attach the facet answers failed, or a facet not yet installed, is an absent peer:

@@ -73,19 +73,23 @@ clock_and_pull_up_steps_test() ->
     ?assertMatch([Forced, {write, 1, ?ERX_BWFM_F1_PULLUP, 0} | _], lists:dropwhile(fun(S) -> S =/= Forced end, Steps)),
     ?assertMatch([_Alp, _Forced, 0, ?ERX_BWFM_CLOCK_ALP_REQUEST, 0, ?ERX_BWFM_CLOCK_HT_REQUEST, _ForceHt, _Restored],
                  [V || {write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, V} <- Steps]),
+    %% The list that writes the card control, not the one that reads it first.
     [Reset] = [S || {_, S} <- Lists, lists:keymember(?ERX_BWFM_CCCR_CARD_CTL, 3, S), element(1, hd(S)) =:= write],
     ?assertEqual({write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, 0}, lists:last(Reset)),
     Blocks = [N || {N, {write, 1, _, Bytes, incr}} <- lists:enumerate(Steps), byte_size(Bytes) > 4],
-    Clocks = [N || {N, {write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, _}} <- lists:enumerate(Steps)],
-    ?assert(lists:nth(4, Clocks) < hd(Blocks)),
-    ?assert(lists:nth(5, Clocks) > lists:last(Blocks)).
+    [_, _, _, AlpAt, ReleaseAt | _] = [N || {N, {write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, _}} <- lists:enumerate(Steps)],
+    ?assert(AlpAt < hd(Blocks)),
+    ?assert(ReleaseAt > lists:last(Blocks)).
 
-%% A PMU below revision 17 saves and restores nothing, whatever its chip-control register
-%% 3 says, and that register is not read.
+%% A PMU below revision 17, the low byte of its capabilities, saves and restores nothing,
+%% whatever its chip-control register 3 says, and that register is not read; nor is the
+%% PMU's capabilities register where the common core reports no PMU.
 save_restore_needs_pmu_revision_17_test() ->
-    {{up, #{save_restore := true}}, _, Current} = drive(#{}, files(100)),
-    {{up, #{save_restore := false}}, _, Old} = drive(#{pmu_revision => 16}, files(100)),
-    ?assertEqual(1, length(Current) - length(Old)).
+    {{up, #{save_restore := true}}, _, Current} = drive(#{pmu_capabilities => 16#11}, files(100)),
+    {{up, #{save_restore := false}}, _, Old} = drive(#{pmu_capabilities => 16#110}, files(100)),
+    ?assertEqual(1, length(Current) - length(Old)),
+    {{up, #{save_restore := false}}, _, None} = drive(#{capabilities => 0}, files(100)),
+    ?assertEqual(2, length(Current) - length(None)).
 
 %% A ROM whose pointer is not on a block boundary is read as blocks and a byte-mode tail,
 %% and walked whole.
@@ -263,8 +267,8 @@ drive({Result, done}, _Host, _Ref, Now, Lists) ->
 %% The stand-in chip: the ROM names the common, 802.11, SDIO (revision 21, so KSO runs)
 %% and CR4 cores with their wrappers, and a PMU in the common core (of revision 28 unless
 %% given, a synthetic value); Options set the waits' lateness, the chip id, the ROM
-%% pointer, the banks, the PMU's revision, the save-and-restore word and a byte stored
-%% corrupt.
+%% pointer, the banks, the common core's and the PMU's capabilities, the save-and-restore
+%% word and a byte stored corrupt.
 cyw43455(Options) ->
     Rom = iolist_to_binary(
             [[erx_bwfm_chip_tests:component(Id, 0, 1, Rev), erx_bwfm_chip_tests:address(Base, 0),
@@ -280,8 +284,9 @@ cyw43455(Options) ->
       #{functions => 2,
         backplane => Words#{?CHIPCOMMON => maps:get(id, Options, ?CHIP_ID(6)),
                             ?CHIPCOMMON + ?ERX_BWFM_CHIP_ROM_POINTER => Pointer,
-?CHIPCOMMON + ?ERX_BWFM_CHIP_CAPABILITIES => ?ERX_BWFM_CHIP_CAPABILITIES_PMU,
-?CHIPCOMMON + ?ERX_BWFM_PMU_CAPABILITIES => maps:get(pmu_revision, Options, 28),
+                            ?CHIPCOMMON + ?ERX_BWFM_CHIP_CAPABILITIES => maps:get(capabilities, Options,
+                                                                                  ?ERX_BWFM_CHIP_PMU),
+                            ?CHIPCOMMON + ?ERX_BWFM_PMU_CAPABILITIES => maps:get(pmu_capabilities, Options, 28),
                             ?CR4 + ?ERX_BWFM_CR4_CAP => Cap},
         chip => #{late => maps:get(late, Options, #{}), wrappers => ?WRAPPERS, cr4 => ?CR4, banks => Banks,
                   pmu => ?CHIPCOMMON, sr => maps:get(sr, Options, ?ERX_BWFM_PMU_SR_ENABLED),

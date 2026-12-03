@@ -11,7 +11,7 @@
 # The facts are OpenBSD 8.0's ISC-licensed driver (docs/design-wifi.md, "Sources"):
 # h: sys/dev/sdmmc/if_bwfm_sdio.h, c: sys/dev/sdmmc/if_bwfm_sdio.c,
 # reg: sys/dev/ic/bwfmreg.h, bwfm.c: sys/dev/ic/bwfm.c, at the line cited; and FreeBSD
-# 95719d8's ISC-licensed brcmfmac, sdio.c, where named so.
+# 95719d8's ISC-licensed brcmfmac, sdio.c and chip.c, where named so.
 prefix bwfm
 
 # Function 1's registers (h:31-32, 41-44, 67-72): the pull-up control written 0 after
@@ -99,7 +99,7 @@ limit bwfm_chip_rom_pointer u32 0xfc
 # The common core's capabilities, whose PMU bit says the PMU's capabilities hold its
 # revision (reg:29-30; bwfm.c:980-985).
 limit bwfm_chip_capabilities u32 0x04
-limit bwfm_chip_capabilities_pmu u32 0x10000000
+limit bwfm_chip_pmu u32 0x10000000
 # The common core's extended capabilities, whose AOB bit, from revision 35, puts the
 # PMU's registers in a core of their own (reg:31-32; bwfm.c:1027-1040).
 limit bwfm_chip_capabilities_ext u32 0xac
