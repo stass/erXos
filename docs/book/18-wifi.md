@@ -81,16 +81,24 @@ ARM core's registers; both are chip input, decoded by a pure module
 with a fuzz target. It writes the firmware image into that RAM through
 a 32 KiB window, 64 KiB to a list of SDIO transactions, reads every
 byte back and compares it, writes the board's settings, the NVRAM
-text, at the top of RAM, and starts the chip's processor. The firmware
-is running when the chip's second SDIO function reports ready and the
-first control request is answered, each within a deadline; a deadline
-that passes restarts the whole WiFi domain, which loads the firmware
-afresh. The host then hands over the per-country tables, the **CLM
+text, at the top of RAM, and starts the chip's processor. The NVRAM
+text is a file of the image, yet it too is parsed within bounds, by a
+pure module with its own fuzz target. Every wait of the sequence, for
+a clock, a core's reset or a function's ready bit, is a row of one
+table with its own bound, and every row's bound has a test that keeps
+the chip silent. The firmware is running when the chip's second SDIO
+function reports ready and the first control request is answered;
+any wait or answer that misses its bound restarts the whole WiFi
+domain, which loads the firmware afresh. The host then hands over the per-country tables, the **CLM
 blob**, in chunks the firmware must each accept, and reads the
 firmware's version, its capabilities and the interface's hardware
-address. The firmware's address is used unless it is one every Pi
-shares, the NVRAM file's own; then the host sets a random, locally
-administered one.
+address. The firmware's address is used when it could be the chip's
+own; when it is one every Pi shares, the NVRAM file's, Broadcom's
+default, zero or a group address, the host sets a random, locally
+administered one instead and marks it as made, not reported. A random
+address meets another only by chance, and it lasts until the domain
+restarts, the same on every network joined meanwhile, so it does not
+hide one network's visits from another's.
 
 ### 18.1.2 Where the firmware is trusted, and where it is not
 
@@ -506,7 +514,10 @@ SDIO attachment: `wlan0` goes down, and the storage domain's files and
 the network domain's other interfaces carry on. Its restart reloads
 the firmware, which starts with no keys, so the slots and the chip
 agree again. A card that does not answer at bring-up is reported, and
-the WiFi domain stops.
+the WiFi domain stops. A restart of the network domain instead keeps
+the association: the WiFi domain offers the medium again and tells the
+new link the port's state, so the link comes back up without a new
+join.
 
 A break of the WiFi domain's parsers gives an attacker the medium,
 which a radio attacker already has, the keys of the association in

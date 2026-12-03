@@ -680,9 +680,9 @@ state it forgot.
 
 | Part | Rungs | What clients keep |
 | --- | --- | --- |
-| the chip: a bring-up wait past its bound (function 2's ready bit, which is the firmware's ready signal, KSO, the HT clock), a control reply past 2.5 s, a read-back that differs, a refused CLM chunk, a command error | `domain_restart` alone, paced by the domain service's restarts of the row; the firmware is loaded afresh ([design-wifi.md](design-wifi.md#the-chip)) | the storage domain's data and line, the network domain's other links, the key holder's entries; `wlan0`'s link ends and is offered again |
+| the chip: a bring-up wait past its bound, any row of the waits' table (function 1's ready bit, the ALP clock, a core's reset and its release, KSO, the HT clock, and function 2's ready bit, which is the firmware's ready signal), a control reply past 2.5 s, an NVRAM text the converter refuses, a read-back that differs, a refused CLM chunk, a command error | `domain_restart` alone, paced by the domain service's restarts of the row; the firmware is loaded afresh ([design-wifi.md](design-wifi.md#the-chip)) | the storage domain's data and line, the network domain's other links, the key holder's entries; `wlan0`'s link ends and is offered again |
 | the storage domain's `sdio` facet, absent or answering `failed` | an absent peer's pause, `wifi_attach_pause_ms` doubled to `wifi_attach_pause_max_ms` | as above |
-| the network domain, as the `ether` facet's server | an absent peer's pause, the same one, between offers | the association; the link, offered again with a new reference |
+| the network domain, as the `ether` facet's server | an absent peer's pause, the same one, between offers | the association; the link, offered again with a new reference and told the port's current state, so it comes up at once while the port is open |
 
 The chip's state, the station's and the medium's are one conversation,
 so the stack has no in-process rung: rebuilding all three from a reset

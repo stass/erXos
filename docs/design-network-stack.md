@@ -2417,7 +2417,7 @@ tap device or another medium (N12).
 
 | Seam | erXos's implementation | The portable one | Chosen by |
 | --- | --- | --- | --- |
-| the medium | the driver's transport `erx_virtio_net` or `erx_genet`, over the device NIF | the transport `erx_net_pipe`, over `gen_udp` or a test process; `erx_tap`, over a tap device; `erx_netmap`, over netmap's rings; `erx_net_ether`, a medium another domain lends, on erXos and on a host alike | each interface's entry in the `interfaces` key |
+| the medium | the driver's transport `erx_virtio_net` or `erx_genet`, over the device NIF; `erx_net_ether`, over a medium another erXos domain lends | the transport `erx_net_pipe`, over `gen_udp` or a test process; `erx_tap`, over a tap device; `erx_netmap`, over netmap's rings | each interface's entry in the `interfaces` key |
 | the clock and entropy | `erx_net_clock` over ERTS's monotonic clock and `erx_bytes:entropy/1` | the same; in a test run, the virtual clock and its seeded generator | the `clock` key |
 | the per-byte primitives | `erx_bytes` of the `erx` application, BIFs of erXos's ERTS, those of the network over the C of `erx_net`'s `c_src/` | `erx_bytes` of `erx_net`'s `portable/` directory: the same C, loaded from `priv/erx_bytes_nif.so`, and `entropy/1` from `crypto:strong_rand_bytes/1` | the build: one of the two modules is present |
 | the runtime | `erx_net_erxos`: the request limit of erXos's ERTS, and `erx_facet` to run a grant | `erx_net_local`, in `portable/`: no envelopes, no limits, and a plain loop that runs a grant's callbacks | the `runtime` key |
@@ -2466,7 +2466,11 @@ both builds provide; `erxos/` holds the transports `erx_virtio_net` and
 module `erx_ether` and its transport `erx_net_ether`, since only
 another erXos domain lends a medium
 ([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0)), and `erx_net_erxos`,
-built only into erXos's images; `portable/` holds `erx_bytes`,
+built only into erXos's builds, its images and hosted mode, which is
+erXos's ERTS and services on `liberx`'s hosted backend, so the WiFi
+design's cases of the offer compile both modules as an image does and
+play the lending domain with a test process
+([design-wifi.md](design-wifi.md#verification)); `portable/` holds `erx_bytes`,
 `erx_net_local` and the host transports with their NIFs' loaders, built
 only outside erXos, so a network domain can never be configured with the
 local runtime or a host's medium. A key that names a module the build
