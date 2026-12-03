@@ -710,10 +710,11 @@ command takes memory through the second.
 
 The tool reads symbols and layouts from the **debug bundle** of the build
 that made the target, which the image build writes into the build tree
-under the build identifier:
+under the build identifier, as the directory `build/debug/BUILD_ID`, the
+identifier the boot image's header carries:
 
 * each image with its debug information: the kernel's (on Fiasco,
-  `fiasco.debug`) and the root task's;
+  `fiasco.debug`), as `kernel.debug`, and the root task's;
 * the **layout table**: for every type a walker or the tool names, its
   size, and each named field's offset, size and encoding;
 * the walkers, checked and resolved;
@@ -1241,11 +1242,15 @@ falls in, with the offset into it, on a terminal and nothing else.
   symbol table, with LLVM's `llvm-nm` and `llvm-cxxfilt` as subprocesses:
   every function symbol of the kernel's text with its address and size,
   sorted by address, each name demangled and cut to
-  `hold_symbol_name_max` (64) bytes. The generator writes one entry per
+  `hold_symbol_name_max` (64) bytes. A symbol of size zero, an assembly
+  label, covers no address and is left out; two symbols of exactly one
+  range, a constructor's two ABI names or a weak alias of a C function,
+  are one function, named by a strong symbol where there is one and then
+  by the first name in byte order. The generator writes one entry per
   function, its start as an offset from the image's text and its size,
   each 32 bits, and one pool of names, and refuses a table past
   `hold_symbols_max` (1 MiB), a name with a byte outside printable ASCII,
-  and two functions that overlap. Nobody lists a symbol by hand.
+  and two functions that overlap otherwise. Nobody lists a symbol by hand.
 * **Where it lies.** The table is an item of the boot image, beside the
   kernel and not inside it, since a table put back into the image it
   describes would move the addresses it gives. The boot stage loads it
@@ -1276,9 +1281,11 @@ falls in, with the offset into it, on a terminal and nothing else.
 
 `tools/erx debug [-n] TARGET [COMMAND [ARGUMENT...]]` opens one target
 and runs one command, `report` when none is given; with `-` for the
-command it reads commands from standard input, one a line. With `-n` it
-prints an address as a number and no symbol beside it, as `netstat -n`
-prints a host. `TARGET` is a file (a
+command it reads commands from standard input, one a line. Without
+`-n` it names an address of the kernel's code by the build's full debug
+information; with `-n` it names it as the prompt does, from the same
+projection ([Symbols](#symbols)), so the lines the two share agree.
+`TARGET` is a file (a
 crash record, alone or in the console log that holds its frame, or a
 memory image, told apart by its first bytes),
 `--tty DEVICE` or `--socket PATH` (a held board's console), `--stub PATH`

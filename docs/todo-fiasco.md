@@ -115,8 +115,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      writes as the tool's table and as the prompt's, `include/erx/core/abi_hold_commands.h`, for part 3; a command with a second form (`bt thread ID`, `watch PATH
      ATTRIBUTE`, `when PATH ATTRIBUTE`) needs forms in the row's arguments: a row's words give its arity, the most arguments the
      tool's parser and the prompt's table accept, so a wider arity alone would let `bt 1 2` through; each form has to be matched
-     whole by the tool's parser and carried in the prompt's C table, and `watch` and `when` then read the debug bundle): the debug bundle under the build identifier (each image with its debug information, the layout table generated from the
-     ABI, the walkers checked and resolved), and symbolized addresses from it in place of the report's `symbols: none` line; the memory image
+     whole by the tool's parser and carried in the prompt's C table, and `watch` and `when` then read the debug bundle): the rest of the debug bundle (`tools/lib/erx/debug_bundle.rb`, which holds the kernel's image with its
+     debug information, from which `bt`, `regs`, `cpus` and `report` name addresses, `tools/lib/erx/kernel_symbols.rb`): the root task's image,
+     the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; a published build's
+     bundle kept with its release records and found by the tool (decision 4: the tool looks in the tree's `build/debug` alone); source lines
+     beside a frame's full name, which needs a tool choice (`llvm-symbolizer` is not named by the design); build/debug holds one bundle per
+     image identifier and is never pruned; the memory image
      reader (the ELF core's headers, segments and register notes) and the anchor reader and search, each with its fuzz target; the commands
      that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `x`, `whatis`, `audit`, `save`), `bt` of a CPU other than
      the leader, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a
