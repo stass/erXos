@@ -4,12 +4,12 @@
 # The Raspberry Pi 4 Model B's part of its development manifest on Fiasco
 # (config/platforms/raspi4b.json; docs/plan.md, 1b-I). The manifest is the records every
 # board takes, config/manifest/development.txt, followed by these (Platform#manifest_source).
-# Together they configure the system domain, seven configured domains, storage, network,
-# display, pcie, usb, media and bt, and the system principal's session template, from which the console
+# Together they configure the system domain, eight configured domains, storage, network,
+# display, pcie, usb, media, bt and wifi, and the system principal's session template, from which the console
 # starts root's session at boot (docs/design-system.md, "Boot"). This part holds the
 # machine, the system principal, the apps row, the display domain's limits, the units and
 # windows of the board's devices, the network domain's row, whose driver is the board's,
-# the USB domain's rows, the media domain's and the Bluetooth domain's. The common part holds the storage, display and PCIe domains'
+# the USB domain's rows, the media domain's, the Bluetooth domain's and the WiFi domain's. The common part holds the storage, display and PCIe domains'
 # rows, the shares,
 # runtime limits and the other limits, and the services and facets; QEMU virt's part
 # (config/manifest/qemu-virt-development.txt) gives their measurements.
@@ -88,36 +88,36 @@ limits display
 # it, as QEMU virt's comment explains; the storage domain, 30 MiB and outer 1 MiB; the
 # network domain, 36 MiB and outer 1 MiB; the display domain, 40 MiB and outer 105 MiB
 # and 52 KiB; the PCIe domain, 25 MiB and outer 1 MiB; the USB domain, 32 MiB and outer
-# 1 MiB; the media domain, 25 MiB and outer 1 MiB; and the Bluetooth domain, 32 MiB and
-# outer 1 MiB: 369 MiB and 52 KiB in all.
+# 1 MiB; the media domain, 25 MiB and outer 1 MiB; the Bluetooth domain, 32 MiB and
+# outer 1 MiB; and the WiFi domain, 32 MiB and outer 1 MiB: 402 MiB and 52 KiB in all.
 # The system baseline is QEMU virt's 46 MiB.
 # root_memory, 3346 MiB and 52 KiB before ntpd's and bleuart's principals add their own
-# (their comments), admits the baseline, the principal's 369 MiB and 52 KiB, the apps row's 2922 MiB, the SD
+# (their comments), admits the baseline, the principal's 402 MiB and 52 KiB, the apps row's 2888 MiB, the SD
 # controller's 1 MiB of DMA memory, GENET's 1 MiB of device memory and the VL805's 1 MiB
-# of contiguous memory with 6 MiB no one is promised. Of what the 4 GB Pi 4 the record
+# of contiguous memory with 7 MiB no one is promised. Of what the 4 GB Pi 4 the record
 # names leaves the root, RAM less fiasco_reserve, 3718 MiB, it leaves the archive about
 # 256 MiB beside what the boot keeps (Pack's archive rule). QEMU's raspi4b
 # model has less of the record's RAM, so its suite packs this manifest with the apps
 # row and root_memory shrunk by the room the model lacks (ProductionImage::Machine.qemu_model).
 principal system
-  memory 386977792
+  memory 421580800
   grant @share.users
   domains 1
   names 64
   default_limits @limits.native
   ceiling_limits @limits.native
-# The apps row (docs/design-packaging.md, "The apps row"): 2922 MiB, what the 4 GB board
+# The apps row (docs/design-packaging.md, "The apps row"): 2888 MiB, what the 4 GB board
 # leaves beside the system's budgets and the archive's room (root_memory's comment): two
-# apps of 1459 MiB, about 1.42 GiB, each, room for an unkernel machine apiece as separate
+# apps of 1442 MiB, about 1.41 GiB, each, room for an unkernel machine apiece as separate
 # apps, with each session's outer 1 MiB, the outer budget of one that has ended and 1 MiB
 # to spare, or more apps that declare less between them; max 4, the card's dashboard and three more
 # apps a user installs, so the display domain's outer budget pays for four pixel areas,
 # and the storage and network domains' quotas hold four apps' connections; and data, the
 # display and net, which the build grants the app template. Each app is a principal with a domains
-# quota of one, so max_domains is the seven configured domains, the system principal's one
+# quota of one, so max_domains is the eight configured domains, the system principal's one
 # session, the four apps, ntpd and bleuart.
 apps
-  memory 3063939072
+  memory 3028287488
   max 4
   services data display net
 machine
@@ -131,7 +131,7 @@ machine
   system_share @share.system
   users_share @share.users
   system_principal @principal.system
-  max_domains 14
+  max_domains 15
   system_lane 4096
   system_queue 16384
   peer_held 4096
@@ -637,13 +637,88 @@ facet bluetooth_root
 service bt_state
   server @domain.storage
   interface files
+# The WiFi domain's rows (docs/design-wifi.md, "The WiFi domain"): a service domain that
+# holds no device and reaches the card only through wifi_sdio, the storage domain's SDIO
+# host. Its release, wifi, loads crypto, erx_blk, whose erx_sdio is the sdio client, and
+# erx_wifi; the row's -eval starts erx_wifi, permanent, once init holds the ready
+# answer's facets, and its chip process, erx_bwfm, attaches through wifi_sdio, waiting
+# out with erx_ladder's pause a facet not yet installed. The application's end ends the
+# domain, and the domain service restarts it within restarts, 5 in 600 s, as the
+# Bluetooth domain's (docs/design-wifi.md, "Failure handling"). The runtime limits, the
+# share and the limits are the Bluetooth domain's, its 32 MiB not measured on either
+# board (docs/todo-performance.md); the runtime is the BeamAsm image. Its connections
+# quota holds what property 20 of docs/design-system.md counts.
+runtime_limits wifi
+  max_frame 131072
+  max_message_heap 131072
+  funnel_depth 64
+  exports 256
+  tmp 0
+  overlay 0
+  atoms 16384
+  foreign_atoms 1024
+  processes 1024
+share wifi
+  quota_ns 500000
+  period_ns 10000000
+  cpuset 1
+  capacity_mcpu 50
+  capacity_first 0
+  slice_us 1000
+  grace_us 5
+  base 16
+  ceiling 31
+  flags none
+limits wifi
+  memory 33554432
+  outer 1048576
+  grant @share.wifi
+  spaces none
+  lane 4096
+  connections 2
+  crash 0
+  flags none
+  runtime_limits @runtime_limits.wifi
+  band driver
+  peer_held 4096
+  peer_held_total 4096
+  threads 32
+  objects 32
+  mappings 32
+domain wifi
+  principal @principal.system
+  limits @limits.wifi
+  kind service
+  flags none
+  runtime @artifact.jit
+  release @artifact.wifi
+  restarts 5
+  restart_period_s 600
+  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -eval {ok,_}=application:ensure_all_started(erx_wifi,permanent)"
 # wifi_sdio: the SDIO host's `sdio` interface (docs/design-wifi.md, "The `sdio` interface"),
 # served by the storage domain, which holds the legacy controller's record, through the
-# mint it names when this row declares the service (erx_sdio). Its facet row, to the WiFi
-# domain alone, lands with that domain's row.
+# mint it names when this row declares the service (erx_sdio), and granted to the WiFi
+# domain alone. The facet admits attach alone; the attachment's proxy, which the facet
+# starts with the grant's limits, takes the runs (erx_sdio_proxy). Its quantities:
+# max_request 131,072, the smallest power of two that holds a whole list,
+# sdio_steps_max steps and sdio_bytes_max bytes of CMD53 data in its call's envelope
+# (abi/services/sdio.txt); in_flight 2, the runs the proxy keeps; reductions and
+# period_ns a files tree's share of the storage domain's grant; and max_heap_size,
+# 512 KiB on a 64-bit runtime, which holds in_flight requests of max_request and their
+# replies, as drive's is derived (abi/services/drive.txt); the facet and its proxy each
+# run with it.
 service wifi_sdio
   server @domain.storage
   interface sdio
+facet wifi_sdio
+  grantee @domain.wifi
+  service @service.wifi_sdio
+  operations none
+  max_request 131072
+  in_flight 2
+  reductions 100000
+  period_ns 1000000000
+  max_heap_size 65536
 facet line
   grantee @domain.bt
   service @service.line

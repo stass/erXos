@@ -44,9 +44,9 @@ module ManifestContextFixture
   # raspi4b manifest's bleuart session template, the pcie boot script of the pcie
   # suite's PCIe domain, the usb boot script of the USB domain, the media boot script of
   # the media domain, the bt boot script of the raspi4b manifest's Bluetooth domain, the
-  # domain runtime images, runtimes/emu and runtimes/jit, and the system release's
+  # wifi boot script of its WiFi domain, the domain runtime images, runtimes/emu and runtimes/jit, and the system release's
   # generated files and root.
-  def arguments(codec) = archive_arguments(codec, boots: %w[app bleuart bt display media network ntpd pcie session storage usb web])
+  def arguments(codec) = archive_arguments(codec, boots: %w[app bleuart bt display media network ntpd pcie session storage usb web wifi])
 
   # The archive of source's own releases, a boot script for each release its domain rows,
   # session templates and apps row name (Manifest.release_names, as the image carries

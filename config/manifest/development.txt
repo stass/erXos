@@ -164,7 +164,7 @@ limits storage
   grant @share.users
   spaces none
   lane 4096
-  connections 9
+  connections 10
   crash 0
   flags none
   runtime_limits @runtime_limits.storage

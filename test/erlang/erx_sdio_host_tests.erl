@@ -2,11 +2,10 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% Host tests of the SDIO host, erx_sdio_host, and its supervisor, erx_sdio_sup
-%% (docs/design-wifi.md, "The SDIO host in the storage domain"), over a stand-in card: a
-%% process that plays the legacy controller with an SDIO card behind it through the device
-%% stand-in's played form (test/erlang/stand_in/erx_device.erl). The card answers the
-%% bring-up, CMD52 and CMD53 from its registers, and can stop answering, time out a command
-%% or raise R5 flags, so each failure path and each deadline runs.
+%% (docs/design-wifi.md, "The SDIO host in the storage domain"), over the stand-in card,
+%% erx_sdio_standin, which answers the bring-up, CMD52 and CMD53 from its registers, and can
+%% stop answering, time out a command or raise R5 flags, so each failure path and each
+%% deadline runs.
 
 -module(erx_sdio_host_tests).
 
@@ -20,132 +19,8 @@
 -define(H, erx_sdio_host).
 -define(CALL_MS, 30000).
 -define(BASE_HZ, 100000000).
-%% The card's R4: one function, the 3.3 V window, and ready in bit 31 once asked with it.
--define(R4, (16#10000000 bor 16#00300000)).
--define(READY, 16#80000000).
 
-%%% The stand-in card
-
-%% A card as the player holds it: its registers by {Function, Address}, what it does with
-%% a command (normal, silent: no event at all; timeout: the controller's command timeout;
-%% each optionally only for one command index), its R5 flags by address, the controller's
-%% pending `interrupt` bits, how many polls after a command its answer shows there and
-%% how many are left, the card interrupt's level, a transfer's remaining blocks and every call
-%% the host made.
-card(Options) ->
-    Player = spawn_link(fun() -> play(maps:merge(#{regs => #{}, mode => normal, flags => #{}, pending => 0,
-                                                   delay => 0, hidden => 0,
-                                                   level => false, resp => 0, arg => 0, blk => 0,
-                                                   blocks => [], written => <<>>, log => []},
-                                                 Options)) end),
-    #{stand_in => Player, role => sdio, peripheral => sdhci, clock => ?BASE_HZ}.
-
-player(#{stand_in := Player}) -> Player.
-
-set(Record, Key, Value) ->
-    player(Record) ! {set, Key, Value},
-    ok.
-
-log(Record) ->
-    player(Record) ! {log, self()},
-    receive {log, Log} -> lists:reverse(Log) end.
-
-play(C) ->
-    receive
-        {set, Key, Value} -> play(C#{Key := Value});
-        {log, From} -> From ! {log, maps:get(log, C)}, play(C);
-        {erx_device, Caller, Call} ->
-            {Answer, Next} = device(Call, C),
-            Caller ! {erx_device, Answer},
-            play(Next#{log := [Call | maps:get(log, Next)]})
-    end.
-
-device({read_field, control1, clock_int_stable}, C) -> {1, C};
-device({read_field, control1, _Reset}, C) -> {0, C};
-device({read_field, control0, power_on}, C) -> {1, C};
-device({read, present}, C) -> {0, C};
-device({read, interrupt}, #{hidden := Hidden, level := Level} = C) when Hidden > 0 ->
-    {card_bit(Level, C), C#{hidden := Hidden - 1}};
-device({read, interrupt}, #{pending := P, level := Level} = C) ->
-    {P bor card_bit(Level, C), C};
-device({read, {resp, 0}}, #{resp := R} = C) -> {R, C};
-device({write, interrupt, V}, #{pending := P} = C) -> {ok, C#{pending := P band bnot V}};
-device({write, arg, A}, C) -> {ok, C#{arg := A}};
-device({write, blksizecnt, V}, C) -> {ok, C#{blk := V}};
-device({command, Word}, C) -> {ok, command(?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(Word), C)};
-device({read_fifo, data, Count, Acc}, #{blocks := [Block | Rest], pending := P} = C) ->
-    <<Words:(Count * 4)/binary, _/binary>> = <<Block/binary, 0:32>>,
-    {<<Acc/binary, Words/binary>>, C#{blocks := Rest, pending := P bor next_block(Rest)}};
-device({write_fifo, data, Bytes}, #{blocks := [_ | Rest], pending := P, written := W} = C) ->
-    {ok, C#{blocks := Rest, written := <<W/binary, Bytes/binary>>, pending := P bor next_write(Rest)}};
-device({write, _Register, _Value}, C) -> {ok, C};
-device({write_field, _Register, _Field, _Value}, C) -> {ok, C}.
-
-%% The card interrupt shows in `interrupt` only while the status enable admits it.
-card_bit(true, #{log := Log}) ->
-    case [V || {write, irpt_mask, V} <- Log] of
-        [Mask | _] when Mask band ?ERX_HW_SDHCI_IRPT_MASK_CARD_INT_MASK =/= 0 -> ?ERX_HW_SDHCI_INTERRUPT_CARD_INT_MASK;
-        _ -> 0
-    end;
-card_bit(false, _C) -> 0.
-
-next_block([]) -> ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK;
-next_block(_) -> ?ERX_HW_SDHCI_INTERRUPT_DATA_AVAIL_MASK.
-
-next_write([]) -> ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK;
-next_write(_) -> ?ERX_HW_SDHCI_INTERRUPT_SPACE_AVAIL_MASK.
-
-command(Index, #{mode := Mode} = C) ->
-    case Mode of
-        silent -> C;
-        {silent, Index} -> C;
-        timeout -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK};
-        {timeout, Index} -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK};
-        _ -> answer(Index, C)
-    end.
-
-answer(5, #{arg := 0} = C) -> respond(?R4, 0, C);
-answer(5, C) -> respond(?R4 bor ?READY, 0, C);
-answer(3, C) -> respond(16#00010000, 0, C);
-answer(7, C) -> respond(0, ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK, C);
-answer(52, #{arg := Arg, regs := Regs} = C) ->
-    %% The card models no read-after-write, and a read's data bits must be 0
-    %% (SDIO 3.00, 5.1, p.35).
-    #{write := Write, function := Fn, address := Addr, data := Data, read_after_write := 0} =
-        argument(erx_sdio_cmd52_argument, Arg),
-    Byte = case Write of
-               1 -> Data;
-               0 when Data =:= 0 -> maps:get({Fn, Addr}, Regs, 0)
-           end,
-    Stored = case Write of
-                 1 -> C#{regs := Regs#{{Fn, Addr} => Byte}};
-                 0 -> C
-             end,
-    respond(r5(Addr, Byte, C), 0, Stored);
-answer(53, #{arg := Arg, blk := Blk} = C) ->
-    #{write := Write, address := Addr, block_mode := BlockMode} = argument(erx_sdio_cmd53_argument, Arg),
-    {Size, Count} = case BlockMode of
-                        0 -> {Blk band 16#3FF, 1};
-                        1 -> {Blk band 16#3FF, Blk bsr 16}
-                    end,
-    Blocks = [<< <<(B rem 256)>> || B <- lists:seq(N * Size, N * Size + Size - 1) >> || N <- lists:seq(0, Count - 1)],
-    First = case Write of
-                0 -> ?ERX_HW_SDHCI_INTERRUPT_DATA_AVAIL_MASK;
-                1 -> ?ERX_HW_SDHCI_INTERRUPT_SPACE_AVAIL_MASK
-            end,
-    respond(r5(Addr, 0, C), First, C#{blocks := Blocks}).
-
-%% The card reads an argument as abi/formats/sdio.txt lays it out, so a word
-%% with a stuff bit set fails the case.
-argument(Layout, Arg) ->
-    {ok, #{argument := Fields}} = erx_abi_layout:decode(Layout, <<Arg:32/little>>),
-    Fields.
-
-r5(Addr, Byte, #{flags := Flags}) -> maps:get(Addr, Flags, 0) bor Byte.
-
-respond(Response, Also, #{pending := P, delay := Delay} = C) ->
-    C#{resp := Response, pending := P bor ?ERX_HW_SDHCI_INTERRUPT_RESPONSE_MASK bor Also,
-      hidden := Delay}.
+-import(erx_sdio_standin, [card/1, set/3, log/1, writes/2, argument/2]).
 
 %%% Helpers
 
@@ -178,9 +53,6 @@ timed(Fun) ->
     T0 = erlang:monotonic_time(millisecond),
     Result = Fun(),
     {Result, erlang:monotonic_time(millisecond) - T0}.
-
-writes(Record, Register) ->
-    [V || {write, R, V} <- log(Record), R =:= Register].
 
 %%% Bring-up
 

@@ -2,16 +2,19 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% erXos's WiFi (docs/design-wifi.md): the WiFi domain's chip, station and
-%% supplicant. Its modules are pure cores: the station's choice, join machine and failure
-%% memory, erx_wifi_choose, erx_wifi_join and erx_wifi_memory, the key holder's requests,
-%% erx_wifi_keys, SAE's erx_sae, and the supplicant's erx_wpa_kdf, the
-%% key arithmetic over OTP's crypto, and erx_wpa_key, the EAPOL-Key codec; they
-%% start no process.
+%% supplicant. erx_wifi_sup, the application's top supervisor, starts the chip process,
+%% erx_bwfm, which reaches the card through the sdio interface's client, erx_sdio of
+%% the library application erx_blk, and runs the bring-up its core, erx_bwfm_boot,
+%% decides. The other modules are pure cores: the station's choice, join machine and
+%% failure memory, erx_wifi_choose, erx_wifi_join and erx_wifi_memory, the key holder's
+%% requests, erx_wifi_keys, SAE's erx_sae, and the supplicant's erx_wpa_kdf, the key
+%% arithmetic over OTP's crypto, and erx_wpa_key, the EAPOL-Key codec.
 {application, erx_wifi,
  [{description, "erXos WiFi"},
   {vsn, "1"},
-  {modules, [erx_sae, erx_wifi_choose, erx_wifi_join, erx_wifi_keys, erx_wifi_memory, erx_wpa_kdf,
-             erx_wpa_key]},
-  {registered, []},
-  {applications, [kernel, stdlib, crypto, erx]},
+  {modules, [erx_bwfm, erx_bwfm_boot, erx_sae, erx_wifi_choose, erx_wifi_join, erx_wifi_keys,
+             erx_wifi_memory, erx_wifi_sup, erx_wpa_kdf, erx_wpa_key]},
+  {registered, [erx_bwfm, erx_wifi_sup]},
+  {mod, {erx_wifi_sup, []}},
+  {applications, [kernel, stdlib, crypto, erx, erx_blk]},
   {env, []}]}.

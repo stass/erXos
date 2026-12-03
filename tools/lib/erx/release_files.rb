@@ -48,8 +48,8 @@ module Erx
     # ready answer has also brought the app's record (docs/design-packaging.md,
     # "Starting an app"). The system release ships erx_session (SYSTEM_APPLICATIONS)
     # and not erx_app, which only the app script holds. erx_wifi, the WiFi domain's
-    # (docs/design-wifi.md, "The WiFi domain"), is only loaded until the domain's
-    # station starts it once it holds its facets. erx_ntpd, the ntpd session's
+    # (docs/design-wifi.md, "The WiFi domain"), is started by the wifi domain row's
+    # -eval, which runs once init holds the ready answer's facets. erx_ntpd, the ntpd session's
     # (docs/design-time.md, "Who does what"), is started by the ntpd template's -eval,
     # and erx_bleuart, the bleuart session's (docs/design-bluetooth.md, "The console"),
     # by the bleuart template's.
@@ -215,9 +215,10 @@ module Erx
     #   erx_pcie, so no other domain parses what a function writes to its configuration
     #   space. The pcie QEMU suite's manifest names it (Erx::PcieDomain).
     # * wifi, the WiFi domain's (docs/design-wifi.md, "The WiFi domain"): crypto, which
-    #   the supplicant's key arithmetic calls, and erx_wifi (DOMAIN_ONLY), both only
-    #   loaded. No manifest names it; it exists because check_released requires a
-    #   release for erx_wifi.
+    #   the supplicant's key arithmetic calls, erx_blk, a library application, whose
+    #   erx_sdio is the sdio interface's client, and erx_wifi (DOMAIN_ONLY), which the
+    #   row's -eval starts with what it requires. The Raspberry Pi 4's development
+    #   manifest names it for its WiFi domain.
     # * media, the media domain's (docs/design-drives.md, "Manifest rows"): FAT's read
     #   core, erx_fat, and the drives' readers, erx_media, never erx_storage or erx_blk;
     #   QEMU virt's development manifest names it as the holder of the USB domain's drive.
@@ -250,7 +251,7 @@ module Erx
                         'pcie' => [*DOMAIN_BASE, 'erx_pcie'].freeze,
                         'ntpd' => [*DOMAIN_BASE, 'erx_ntpd'].freeze,
                         'bleuart' => [*DOMAIN_BASE, 'erx_bt_client', 'erx_bleuart'].freeze,
-                        'wifi' => [*DOMAIN_BASE, 'crypto', 'erx_wifi'].freeze,
+                        'wifi' => [*DOMAIN_BASE, 'crypto', 'erx_blk', 'erx_wifi'].freeze,
                         'media' => [*DOMAIN_BASE, 'erx_fat', 'erx_media'].freeze }.freeze
 
     # Refuses applications of which no release holds one: an application the runtime

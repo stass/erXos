@@ -77,18 +77,21 @@ domain, which takes its runs, and the caller's monitor of it, set before the
 answer returns, whose 'DOWN' is the attachment's end, the host's end and restart
 included, with the proxy's reason, `detached` (`noproc` when it ended before the
 monitor was set, `killed` past its heap), never a term of the host's; `no_card`, `busy`, a device
-error, or `failed` while no host is registered, an absent peer the caller waits
-out with erx_ladder's pause.
+error, or `failed` while no host is registered or when the facet has ended (its
+server's next incarnation installs another), an absent peer the caller waits out
+with erx_ladder's pause.
 """.
 -spec attach(pid()) -> {ok, #{ref := reference(), attachment := pid(), monitor := reference(),
                               functions := 1..7, ocr := non_neg_integer()}}
                        | {error, term()}.
 attach(Facet) when is_pid(Facet) ->
-    case gen_server:call(Facet, attach, ?ATTACH_MS) of
+    try gen_server:call(Facet, attach, ?ATTACH_MS) of
         {ok, #{attachment := Attachment} = Attached} when is_pid(Attachment) ->
             {ok, Attached#{monitor => monitor(process, Attachment)}};
         Refused ->
             Refused
+    catch
+        exit:{Ended, {gen_server, call, _}} when Ended =/= timeout -> {error, failed}
     end.
 
 -doc """

@@ -1,0 +1,17 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# The WiFi domain's chip process, erx_bwfm (docs/design-wifi.md, "The chip").
+#
+# A bring-up wait reads its register again every wifi_wait_poll_ms until the bit it waits
+# for is set, within its bound: a function's ready bit in CCCR 03h after its enable,
+# wifi_ready_bound_ms, the bound brcmfmac gives function 2, for both functions
+# (docs/design-wifi.md, "Waits"; research-wifi-pi4.md, facts 28 and 29).
+limit wifi_wait_poll_ms u32 10
+limit wifi_ready_bound_ms u32 3000
+# An attach the facet answers failed, or a facet not yet installed, is an absent peer:
+# the chip process asks again after erx_ladder's pause, wifi_attach_pause_ms doubled up to
+# wifi_attach_pause_max_ms (docs/design-recovery.md, "Waiting on an absent peer is a
+# pause"), erXos's choice: the first is one sdio_host_hold_ms, the least time between two
+# hosts' starts, and the cap bounds how long WiFi stays down after the host returns.
+limit wifi_attach_pause_ms u32 1000
+limit wifi_attach_pause_max_ms u32 30000

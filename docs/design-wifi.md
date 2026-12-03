@@ -698,7 +698,12 @@ and attaches afresh. A `run` in flight when the attachment ends answers
 `{error, failed}`, beside the `'DOWN'`. From then until the successor
 registers, the facet answers `attach` `{error, failed}` too: then the
 client has no attachment, so the answer is an absent peer, which it
-waits out with `erx_ladder`'s pause before it asks again.
+waits out with `erx_ladder`'s pause before it asks again:
+`wifi_attach_pause_ms`, 1 s, the least time between two hosts' starts,
+doubled up to `wifi_attach_pause_max_ms`, 30 s. A facet not yet
+installed, at the WiFi domain's start or after the storage domain's
+restart, and one whose server has ended, for which `erx_sdio:attach/1`
+answers `{error, failed}` as well, are the same absent peer.
 
 ## The WiFi domain
 
@@ -744,6 +749,9 @@ erx_wifi_sup  (one_for_all, intensity 0: restarts nothing)
                         wpa_admin to root's session
 ```
 
+The domain row's `-eval` starts `erx_wifi`, permanent, once init holds
+the ready answer's facets, so its processes start after the domain's
+ready report and find `wifi_sdio` installed or wait for it.
 `erx_wifi_sup` restarts nothing: the end of any of its processes ends
 the domain, and the domain service starts it again within its row's
 restarts, which loads the firmware afresh. That is the one recovery, as
@@ -798,8 +806,10 @@ of `ver`, `clmver`, `cur_etheraddr` and `cap` (brcmfmac `common.c:298,
 **Waits.** Every wait of the bring-up is the chip process's, a timer
 between `run` lists and never a step, so the SDIO host holds no list
 open while the chip settles. Each wait reads its register again every
-10 ms until the bit it waits for is set, within a bound: a function's
-ready bit in `03h` after its enable, 3 s, the bound brcmfmac gives
+10 ms (`wifi_wait_poll_ms`) until the bit it waits for is set, within a
+bound: a function's
+ready bit in `03h` after its enable, 3 s (`wifi_ready_bound_ms`),
+counted from the enable's answer, the bound brcmfmac gives
 function 2 (fact 29), for both functions, since the host reads no CIS
 and Linux's core waits up to 1 s for a card without the CIS value
 (fact 28); the SDIO core's wake through KSO, 1 s, after a first 2 ms
