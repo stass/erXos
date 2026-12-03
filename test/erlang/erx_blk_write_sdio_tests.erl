@@ -86,18 +86,28 @@ refusals_test() ->
                {cmd, 17, 0}, {cmd, 0, 0}, garbage],
     [?assertMatch({error, {sdio_refused, _}}, ?W:sdio_plan(Step)) || Step <- Refused].
 
+%% A handle takes its kind from the record it opens: EMMC2's block record is sd, the legacy
+%% controller's sdio record is sdio, and a record of any other role opens nothing.
+record_kind_test() ->
+    erx_device:script(#{}),
+    ?assertEqual(sd, erx_blk_sd_regs:kind(regs(block))),
+    ?assertEqual(sdio, erx_blk_sd_regs:kind(regs(sdio))),
+    ?assertEqual({error, {role, net}}, erx_blk_sd_regs:open(#{role => net})),
+    ?assertEqual({error, {role, none}}, erx_blk_sd_regs:open(#{})),
+    ?assertEqual([], erx_device:calls()).
+
 kinds_test() ->
     erx_device:script(#{}),
     {ok, SdPlan} = ?W:sd_plan({cmd, 0, 0}),
-    ?assertEqual({error, {sdio_refused, kind}}, ?W:sdio_issue(erx_blk_sd_regs:new(dev), plan(send_relative_addr))),
-    ?assertEqual({error, {sd_refused, kind}}, ?W:sd_issue(erx_blk_sd_regs:new(dev, sdio), SdPlan)),
+    ?assertEqual({error, {sdio_refused, kind}}, ?W:sdio_issue(regs(block), plan(send_relative_addr))),
+    ?assertEqual({error, {sd_refused, kind}}, ?W:sd_issue(regs(sdio), SdPlan)),
     ?assertEqual([], erx_device:calls()).
 
 %% An SDIO plan issues through a handle of kind sdio: arg, then the command.
 issue_test() ->
     erx_device:script(#{present => [0]}),
     Plan = plan({direct, read, 1, 16#1000A}),
-    {ok, _} = ?W:sdio_issue(erx_blk_sd_regs:new(dev, sdio), Plan),
+    {ok, _} = ?W:sdio_issue(regs(sdio), Plan),
     #{word := Word} = ?W:sdio_command(Plan),
     Ops = [Op || {_Us, Op} <- erx_device:calls()],
     ?assertEqual([{write, arg, 16#12001400}, {command, Word}], lists:nthtail(length(Ops) - 2, Ops)).
@@ -120,6 +130,11 @@ multi_block_wait_test() ->
 feed_test() ->
     erx_device:script(#{}),
     Plan = plan({extended, write, 1, 0, incr, {bytes, <<1, 2, 3, 4, 5>>}}),
-    ok = ?W:sdio_feed(erx_blk_sd_regs:new(dev, sdio), Plan, 0),
+    ok = ?W:sdio_feed(regs(sdio), Plan, 0),
     ?assertEqual([{write_fifo, data, <<1, 2, 3, 4, 5, 0, 0, 0>>}], [Op || {_Us, Op} <- erx_device:calls()]),
-    ?assertEqual({error, {feed, 1}}, ?W:sdio_feed(erx_blk_sd_regs:new(dev, sdio), Plan, 1)).
+    ?assertEqual({error, {feed, 1}}, ?W:sdio_feed(regs(sdio), Plan, 1)).
+
+%% A handle on a record of Role, opened through the device stand-in.
+regs(Role) ->
+    {ok, Regs} = erx_blk_sd_regs:open(#{role => Role}),
+    Regs.

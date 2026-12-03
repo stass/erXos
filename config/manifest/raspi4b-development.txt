@@ -17,9 +17,9 @@
 # The storage domain, an interpreter service domain, holds the platform record's sd unit,
 # EMMC2 and the legacy SD controller that shares its line (docs/design-storage.md, "The SD
 # controller's line"). The unit is named block, as on QEMU virt, because storage_ctl acts
-# on that unit name. The legacy controller is of no kind a runtime drives, so the domain
-# holds it with the unit and is given no record of it and no register window onto it, and
-# no driver opens it (docs/design-shared-devices.md, "The unit rule"). erx_blk drives
+# on that unit name. The legacy controller is of the sdio kind (docs/design-wifi.md, "The
+# legacy controller's record"), so the domain is given its sdio sdhci record and its
+# register window with the unit; erx_blk opens only the block record. erx_blk drives
 # EMMC2's sdhci record with its SD device process (erx_blk_sd), which logs that the SD card
 # is not driven when no card answers. The domain holds the card's data window and serves
 # /data, erXos's F2FS on that partition, as the data facet. A boot with no card on EMMC2 has no

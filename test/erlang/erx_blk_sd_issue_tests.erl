@@ -29,7 +29,7 @@
 
 issue(Plan, Reads) ->
     erx_device:script(Reads),
-    Result = ?W:sd_issue(erx_blk_sd_regs:new(dev), Plan),
+    Result = ?W:sd_issue(regs(block), Plan),
     {Result, erx_device:calls()}.
 
 ops(Calls) -> [Op || {_Us, Op} <- Calls].
@@ -66,7 +66,7 @@ inhibit_bound_test() ->
 spacing_test() ->
     {ok, Plan} = ?W:sd_read_plan(0, 2, ?SD_MAX_SECTORS, ?CARD),
     erx_device:script(#{}),
-    {ok, Regs} = ?W:sd_issue(erx_blk_sd_regs:new(dev), Plan),
+    {ok, Regs} = ?W:sd_issue(regs(block), Plan),
     {ok, _} = ?W:sd_issue(Regs, Plan),
     Times = [Us || {Us, Op} <- erx_device:calls(), element(1, Op) =/= read],
     ?assertEqual(8, length(Times)),
@@ -78,13 +78,13 @@ feed_test() ->
     Data = << <<I:8>> || I <- lists:seq(0, 1023) >>,
     {ok, Plan} = ?W:sd_write_plan(0, Data, ?SD_MAX_SECTORS, ?CARD),
     erx_device:script(#{}),
-    ok = ?W:sd_feed(erx_blk_sd_regs:new(dev), Plan, 1),
+    ok = ?W:sd_feed(regs(block), Plan, 1),
     ?assertEqual([binary:part(Data, 512, 512)], runs(erx_device:calls())),
     erx_device:script(#{}),
     {ok, Read} = ?W:sd_read_plan(0, 2, ?SD_MAX_SECTORS, ?CARD),
-    ?assertEqual({error, {feed, 2}}, ?W:sd_feed(erx_blk_sd_regs:new(dev), Plan, 2)),
-    ?assertEqual({error, {feed, -1}}, ?W:sd_feed(erx_blk_sd_regs:new(dev), Plan, -1)),
-    ?assertEqual({error, {feed, 0}}, ?W:sd_feed(erx_blk_sd_regs:new(dev), Read, 0)),
+    ?assertEqual({error, {feed, 2}}, ?W:sd_feed(regs(block), Plan, 2)),
+    ?assertEqual({error, {feed, -1}}, ?W:sd_feed(regs(block), Plan, -1)),
+    ?assertEqual({error, {feed, 0}}, ?W:sd_feed(regs(block), Read, 0)),
     ?assertEqual([], erx_device:calls()).
 
 %% CMD49's block is the step's own.
@@ -93,7 +93,7 @@ step_feed_test() ->
     {ok, Plan} = ?W:sd_plan({cmd, 49, (2 bsl 27) bor ((512 + 261) bsl 9), {write, Block}}),
     ?assertEqual(#{response => r1, data => {write, 512, 1}}, ?W:sd_shape(Plan)),
     erx_device:script(#{}),
-    ok = ?W:sd_feed(erx_blk_sd_regs:new(dev), Plan, 0),
+    ok = ?W:sd_feed(regs(block), Plan, 0),
     ?assertEqual([Block], runs(erx_device:calls())).
 
 %% The counting test of a 4 KiB write (docs/design-storage.md, "Verification and testing"):
@@ -157,3 +157,8 @@ probe_timeout_plan_test() ->
     ?assertMatch([{read, present}, {write, interrupt, _}, {write, blksizecnt, (1 bsl 16) bor 512},
                   {write, arg, 16#12340000}, {command, ((((13 bsl 8) bor 16#3A) bsl 16) bor 16#12)}],
                  ops(Calls)).
+
+%% A handle on a record of Role, opened through the device stand-in.
+regs(Role) ->
+    {ok, Regs} = erx_blk_sd_regs:open(#{role => Role}),
+    Regs.

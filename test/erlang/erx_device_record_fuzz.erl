@@ -52,7 +52,7 @@ round_of(Arguments) ->
      system_image_round(Arguments), drives_round(Arguments)}.
 
 devices_round(Arguments) ->
-    Said = erx_device_record:find(block, virtio_mmio, Arguments),
+    Said = found(block, virtio_mmio, Arguments),
     case Said of
         {ok, Specs} when is_list(Specs) -> ok;
         {error, {bad_device_record, Text}} when is_list(Text) -> ok
@@ -65,7 +65,7 @@ devices_round(Arguments) ->
     end.
 
 functions_round(Arguments) ->
-    Said = erx_device_record:find(usb, xhci, Arguments),
+    Said = found(usb, xhci, Arguments),
     case Said of
         {ok, Specs} when is_list(Specs) -> ok;
         {error, {bad_device_record, Text}} when is_list(Text) -> ok
@@ -519,3 +519,13 @@ word() ->
           integer_to_list(rand:uniform(1 bsl 70) - 1),
           Pick(["", "-1", "+1", " 1", "1 ", "1\n", "0x10", "1e3", "x", "device", "block", "direct", "shared"]),
           [Pick([$0, $9, $a, $-, $\s, 16#661, 16#ff10]) || _ <- lists:seq(1, rand:uniform(24))]]).
+
+%% erx_device_record:find/3 with each spec's role checked to be the role asked and then
+%% dropped, so a case compares the rest of the spec.
+found(Role, Peripheral, Arguments) ->
+    case erx_device_record:find(Role, Peripheral, Arguments) of
+        {ok, Specs} -> {ok, [without_role(Role, Spec) || Spec <- Specs]};
+        Refused -> Refused
+    end.
+
+without_role(Role, #{role := Role} = Spec) -> maps:remove(role, Spec).

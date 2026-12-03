@@ -397,7 +397,7 @@
         },
         {
           "selector": "dt",
-          "role": "ordinary",
+          "role": "sdio",
           "path": "/soc/mmc@7e300000",
           "bridge": "",
           "base": 4264558592,

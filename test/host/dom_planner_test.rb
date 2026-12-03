@@ -973,8 +973,8 @@ class DomPlannerTest < Minitest::Test
     assert_equal 1, admit(held).report.fetch('child_plan_instances')
   end
 
-  # The Raspberry Pi 4's sd unit: EMMC2 and, on its line, the legacy SD controller,
-  # whose role and compatible string are in no row of erx/device_kinds.h. A configured
+  # A device of no kind beside a driven one: a row of the ordinary role, which no row
+  # of erx/device_kinds.h names whatever its compatible string. A configured
   # row may hold it, as the system domain holds the auxiliary SPI controllers: the
   # kindless device is given its objects with its unit and gets no -erx_record given record
   # (docs/design-shared-devices.md, "The unit rule"). The view admits that placement.

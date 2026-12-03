@@ -79,17 +79,18 @@
 -type place() :: {non_neg_integer(), byte(), 0..31, 0..7}.
 
 %% What erx_device:open/1 takes: a given device's objects, or a physical device's window and
-%% line, each with its clock for its driver.
--type spec() :: #{peripheral := atom(), path := binary(),
+%% line, each with its clock for its driver, and, for a record find/2 found, the role it was
+%% found under, from which erx_blk_sd_regs:open/1 takes the card protocol.
+-type spec() :: #{role => atom(), peripheral := atom(), path := binary(),
                   window := {object, non_neg_integer(), non_neg_integer(), non_neg_integer()},
                   lines := [{object, non_neg_integer()} | {shared, {object, non_neg_integer()}}],
                   memory => {object, non_neg_integer(), pos_integer()}, clock := non_neg_integer(),
                   coherent := boolean(), mac => 1..16#ffffffffffff,
                   index := non_neg_integer()}
-              | #{peripheral := atom(), path := binary(), window := {physical, non_neg_integer(), non_neg_integer()},
+              | #{role => atom(), peripheral := atom(), path := binary(), window := {physical, non_neg_integer(), non_neg_integer()},
                   lines := [non_neg_integer() | {shared, non_neg_integer()}], clock := non_neg_integer(),
                   index := non_neg_integer(), power => {pos_integer(), pos_integer()}}
-              | #{peripheral := atom(), place := place(),
+              | #{role => atom(), peripheral := atom(), place := place(),
                   windows := #{0..5 => {object, non_neg_integer(), non_neg_integer(), pos_integer()}},
                   regions := #{erx_abi_enums:pcie_virtio_cfg() =>
                                    {byte(), non_neg_integer(), pos_integer(), non_neg_integer()}},
@@ -268,7 +269,10 @@ find(Role, Peripheral, Arguments) ->
     Records = [{Form, Words} || [Form, R, P | Words] <- Arguments,
                                 Form =:= "device" orelse Form =:= "given" orelse Form =:= "function",
                                 R =:= RoleWord, P =:= PeripheralWord],
-    collect(fun(Record) -> spec(Peripheral, Record) end, Records, []).
+    collect(fun(Record) -> with_role(Role, spec(Peripheral, Record)) end, Records, []).
+
+with_role(Role, {ok, Spec}) -> {ok, Spec#{role => Role}};
+with_role(_Role, Error) -> Error.
 
 collect(_Parse, [], Specs) ->
     {ok, lists:reverse(Specs)};

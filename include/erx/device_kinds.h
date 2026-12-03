@@ -57,6 +57,7 @@ static const erx_device_kind_t erx_device_kinds[] = {
 	{ ERX_MF_DEVICE_ROLE_NETWORK, "virtio,mmio", "net", "virtio_net", false },
 	{ ERX_MF_DEVICE_ROLE_NETWORK, "brcm,bcm2711-genet-v5", "net", "genet", false },
 	{ ERX_MF_DEVICE_ROLE_BLOCK, "brcm,bcm2711-emmc2", "block", "sdhci", false },
+	{ ERX_MF_DEVICE_ROLE_SDIO, "brcm,bcm2835-sdhci", "sdio", "sdhci", false },
 	{ ERX_MF_DEVICE_ROLE_GPU, "virtio,mmio", "gpu", "virtio_mmio", false },
 	{ ERX_MF_DEVICE_ROLE_INPUT, "virtio,mmio", "input", "virtio_input", false },
 	{ ERX_MF_DEVICE_ROLE_SERIAL, "virtio,mmio", "line", "virtio_mmio", false },

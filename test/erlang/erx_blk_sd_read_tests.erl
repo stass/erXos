@@ -155,7 +155,7 @@ identified() ->
     erx_device:script(Script#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
                               {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),
     lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, maps:get(interrupt, Script)),
-    {ok, State} = erx_blk_sd:init(#{memory => {object, 0, 1 bsl 20}}),
+    {ok, State} = erx_blk_sd:init(#{role => block, memory => {object, 0, 1 bsl 20}}),
     ?assertEqual(none, receive {erx_irq, dev, 0} = Left -> Left after 0 -> none end),
     State.
 

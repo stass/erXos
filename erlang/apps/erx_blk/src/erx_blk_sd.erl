@@ -14,7 +14,10 @@ It is the effect layer around three pure cores: erx_blk_sd_card, the card's
 identification; erx_blk_sd_host, the `interrupt` word's decode, the divider
 and one request's transfer; and erx_blk_write's SD plans, the only builders
 of the commands it issues and of the blocks it writes to `data`. Every
-register write but `data`'s goes through erx_blk_sd_regs, 6 us apart.
+register write but `data`'s goes through erx_blk_sd_regs, 6 us apart. The
+start's controller effects, its resets, power, clock, enables and each
+identification command's issue and wait, and each interrupt's delivery, go
+through erx_blk_sdhci, which the SDIO host shares.
 
 **The start** (init/1) is the design's start sequence, run whole on every
 start: the record opened and its line attached; a controller left at 1.8 V
@@ -57,23 +60,15 @@ dropped when no request is in flight.
 -export([start_link/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
--include("generated/erx_hw_sdhci.hrl").
-
 -define(IRQ_LINE, 0).
 -define(MAX_WAITING, 64).
 %% The start's bounds (design, "The start sequence" and "Deadlines and
-%% interrupts"): each command and its data 1 s, DAT0's release 1 s, a reset
-%% 100 ms, the internal clock 150 ms (Host Controller 3.2.1, p.153-154).
+%% interrupts"): each command and its data 1 s, DAT0's release 1 s (a reset's and the
+%% internal clock's are erx_blk_sdhci's).
 -define(STEP_MS, 1000).
 -define(DAT0_MS, 1000).
--define(RESET_MS, 100).
--define(CLOCK_STABLE_MS, 150).
--define(POWER_WAIT_MS, 1).
 -define(CLOCK_WAIT_MS, 2).
 -define(IDENTIFICATION_HZ, 400000).
-%% The BCM2711's floor on the card clock (facts record, "Quirks of the
-%% BCM2711 integration").
--define(CLOCK_FLOOR_HZ, 200000).
 -define(BLOCK_WORDS, 128).
 -define(DEPTH, 12).
 
@@ -138,12 +133,13 @@ capacity_name(block) -> "high".
 start(Spec) ->
     maybe
         {ok, Max} ?= erx_step:step(dma_memory, limit(Spec)),
-        {ok, Dev} ?= erx_step:step(open, erx_device:open(Spec)),
+        {ok, Regs} ?= erx_step:step(open, erx_blk_sd_regs:open(Spec)),
+        Dev = erx_blk_sd_regs:device(Regs),
         ok = probe(fun() -> erx_blk_sd_probe:registers(Dev, firmware) end),
         {ok, Irq} ?=erx_step:step(attach, erx_irq_line:attach(Dev, ?IRQ_LINE)),
         ok ?= erx_step:step(signalling, erx_blk_sd_host:signalling(erx_device:read(Dev, control2))),
-        ok = dat0(Dev),
-        Start = #state{dev = Dev, regs = erx_blk_sd_regs:new(Dev), irq = Irq, max_sectors = Max},
+        ok = dat0(Regs),
+        Start = #state{dev = Dev, regs = Regs, irq = Irq, max_sectors = Max},
         {ok, Reset} ?= reset(Start, reset_all),
         ok ?= erx_step:step(version, erx_blk_sd_host:version(erx_device:read(Dev, slotisr_ver))),
         {ok, Base} ?= erx_step:step(base_clock,
@@ -155,7 +151,7 @@ start(Spec) ->
         {ok, Powered} ?= power(Reset#state{base = Base, timeout = Timeout}),
         {ok, Clocked} ?= clock(Powered, ?IDENTIFICATION_HZ),
         ok = timer:sleep(?CLOCK_WAIT_MS),
-        Enabled = enable(Clocked),
+        Enabled = Clocked#state{regs = erx_blk_sdhci:enable(Clocked#state.regs)},
         identify(Enabled, erx_blk_sd_card:start(#{cache => cache_option()}))
     end.
 
@@ -249,66 +245,30 @@ probe_reads(#state{card = Card, max_sectors = Max} = S) ->
 
 %% A card still programming holds DAT0 low, and the CMD0 ahead would end its programming;
 %% past 1 s the start goes on and says so.
-dat0(Dev) ->
-    case poll(fun() -> erx_blk_sd_host:dat0_high(erx_device:read(Dev, present)) end, ?DAT0_MS) of
+dat0(Regs) ->
+    case erx_blk_sdhci:dat0(Regs, ?DAT0_MS) of
         ok -> ok;
         timeout -> log("DAT0 still low after ~b ms; the start goes on", [?DAT0_MS])
     end.
 
-%% A software reset, reset_all, reset_cmd or reset_data in control1: set, then polled
-%% until it clears, for at most 100 ms.
-reset(#state{dev = Dev, regs = Regs} = S, Field) ->
-    Set = erx_blk_sd_regs:write_field(Regs, control1, Field, 1),
-    case poll(fun() -> erx_device:read_field(Dev, control1, Field) =:= 0 end, ?RESET_MS) of
-        ok -> {ok, S#state{regs = Set}};
-        timeout -> {error, {Field, not_cleared}}
-    end.
-
-%% Power cleared, 3.3 V, bus power on and read back, 1 ms; then the card-detect test bits,
-%% so the controller takes the card as inserted (the bus stays 1 bit wide from the reset).
-power(#state{dev = Dev, regs = Regs} = S) ->
-    Cleared = erx_blk_sd_regs:write(Regs, control0, 0),
-    Voltage = erx_blk_sd_regs:write_field(Cleared, control0, voltage, ?ERX_HW_SDHCI_CONTROL0_VOLTAGE_V330),
-    On = erx_blk_sd_regs:write_field(Voltage, control0, power_on, 1),
-    case erx_device:read_field(Dev, control0, power_on) of
-        1 ->
-            ok = timer:sleep(?POWER_WAIT_MS),
-            Detect = erx_blk_sd_regs:write_field(On, control0, card_det, 1),
-            {ok, S#state{regs = erx_blk_sd_regs:write_field(Detect, control0, force_card, 1)}};
-        _ ->
-            {error, {power, off}}
-    end.
-
-%% A clock change (design, "The controller's clock"): the card clock stopped, the divider,
-%% the internal clock enabled and the start's data timeout counter in one word,
-%% the internal clock awaited stable, the card clock started.
-clock(#state{dev = Dev, regs = Regs, base = Base, timeout = Timeout} = S, Target) ->
+%% The controller's effects (erx_blk_sdhci) on the state's handle.
+reset(#state{regs = Regs} = S, Field) ->
     maybe
-        {ok, Divisor, Bits} ?= case erx_blk_sd_host:divider(Base, Target) of
-                                   {ok, D, B} -> {ok, D, B};
-                                   {error, Reason} -> {error, {clock, Reason}}
-                               end,
-        Hz = Base div Divisor,
-        ok ?= above_floor(Hz),
-        Stopped = erx_blk_sd_regs:write_field(Regs, control1, clock_card_en, 0),
-        Word = Bits bor ?ERX_HW_SDHCI_CONTROL1_CLOCK_INT_EN_PUT(1)
-            bor ?ERX_HW_SDHCI_CONTROL1_TIMEOUT_PUT(Timeout),
-        Divided = erx_blk_sd_regs:write(Stopped, control1, Word),
-        ok ?= case poll(fun() -> erx_device:read_field(Dev, control1, clock_int_stable) =:= 1 end,
-                        ?CLOCK_STABLE_MS) of
-                  ok -> ok;
-                  timeout -> {error, {clock, unstable}}
-              end,
-        {ok, S#state{regs = erx_blk_sd_regs:write_field(Divided, control1, clock_card_en, 1), clock = Hz}}
+        {ok, Reset} ?= erx_blk_sdhci:reset(Regs, Field),
+        {ok, S#state{regs = Reset}}
     end.
 
-above_floor(Hz) when Hz >= ?CLOCK_FLOOR_HZ -> ok;
-above_floor(Hz) -> {error, {clock, {below_floor, Hz}}}.
+power(#state{regs = Regs} = S) ->
+    maybe
+        {ok, Powered} ?= erx_blk_sdhci:power(Regs),
+        {ok, S#state{regs = Powered}}
+    end.
 
-%% One mask of every status the transfer acts on, to both status and signal enable.
-enable(#state{regs = Regs} = S) ->
-    Mask = erx_blk_sd_regs:write(Regs, irpt_mask, erx_blk_sd_host:enable_mask()),
-    S#state{regs = erx_blk_sd_regs:write(Mask, irpt_en, erx_blk_sd_host:enable_mask())}.
+clock(#state{regs = Regs, base = Base, timeout = Timeout} = S, Target) ->
+    maybe
+        {ok, Clocked, Hz} ?= erx_blk_sdhci:clock(Regs, Base, Timeout, Target),
+        {ok, S#state{regs = Clocked, clock = Hz}}
+    end.
 
 %% Identification: each action of erx_blk_sd_card in order; an issue is always the last
 %% action of a step, and its answer is the card core's next event.
@@ -341,12 +301,8 @@ line_reset(cmd) -> reset_cmd;
 line_reset(dat) -> reset_data.
 
 %% One identification command through its plan, and its answer as the card core's event,
-%% everything within 1 s of the issue: erx_blk_sd_host's wait for the command takes each
-%% interrupt word, and its actions read the response at command complete, the block from
-%% `data` at buffer read ready and feed the plan's block at buffer write ready. Every
-%% event a word carries goes to the command whose issue preceded it; the issue clears
-%% what an earlier command left in `interrupt` (erx_blk_write:sd_issue/2). issue/2 does the
-%% same for a plan another builder made, which the board probe's steps issue.
+%% within 1 s of the issue (erx_blk_sdhci:issue/4). issue/2 does the same for a plan
+%% another builder made, which the board probe's steps issue.
 command(S, Step) ->
     case erx_blk_write:sd_plan(Step) of
         {ok, Plan} -> issue(S, Plan);
@@ -356,88 +312,9 @@ command(S, Step) ->
 issue(S, Plan) ->
     issue(S, Plan, ?STEP_MS).
 
-issue(#state{regs = Regs} = S, Plan, Ms) ->
-    Deadline = now_ms() + Ms,
-    maybe
-        {ok, Issued} ?= erx_blk_write:sd_issue(Regs, Plan),
-        Shape = erx_blk_write:sd_shape(Plan),
-        await(S#state{regs = Issued}, {Plan, Shape}, erx_blk_sd_host:command(Shape), #{}, Deadline)
-    else
-        {error, Reason} -> {{error, Reason}, S}
-    end.
-
-%% The command's wait, Wait, given each delivery's word until it is done or fails, or
-%% Deadline passes. Got holds what the actions read so far: the response and the bytes.
-await(#state{dev = Dev} = S, Command, Wait, Got, Deadline) ->
-    receive
-        {erx_irq, Dev, ?IRQ_LINE} ->
-            {Events, Serviced} = service(S),
-            case erx_blk_sd_host:command_step(Wait, Events) of
-                {fail, Event} ->
-                    {Event, Serviced};
-                Step ->
-                    {Actions, Next} = case Step of
-                                          {continue, A, N} -> {A, N};
-                                          {done, A} -> {A, done}
-                                      end,
-                    case act(Serviced, Command, Actions, Got) of
-                        {error, _} = Failed -> {Failed, Serviced};
-                        {ok, Read} when Next =:= done -> {answer(Command, Read), Serviced};
-                        {ok, Read} -> next_word(Serviced, Command, Next, Read, Deadline)
-                    end
-            end
-    after max(0, Deadline - now_ms()) ->
-        {{error, {deadline, erx_blk_sd_host:awaited(Wait)}}, S}
-    end.
-
-%% The next word, unless the deadline has passed: a run of deliveries that move no track
-%% (words of no events, or only ignored ones) cannot hold the step past it.
-next_word(S, Command, Wait, Got, Deadline) ->
-    case now_ms() >= Deadline of
-        true -> {{error, {deadline, erx_blk_sd_host:awaited(Wait)}}, S};
-        false -> await(S, Command, Wait, Got, Deadline)
-    end.
-
-%% The wait's actions in order, each adding what it read to Got.
-act(S, Command, Actions, Got) ->
-    lists:foldl(fun(Action, {ok, G}) -> act_one(S, Command, Action, G);
-                   (_Action, Failed) -> Failed
-                end, {ok, Got}, Actions).
-
-act_one(#state{dev = Dev}, {_Plan, #{response := Response}}, read_response, Got) ->
-    {ok, Got#{response => response(Dev, Response)}};
-act_one(#state{dev = Dev}, {_Plan, #{data := {read, Size, 1}}}, read_block, Got) ->
-    {ok, Got#{bytes => erx_device:read_fifo(Dev, data, Size div 4, <<>>)}};
-act_one(#state{regs = Regs}, {Plan, _Shape}, write_block, Got) ->
-    case erx_blk_write:sd_feed(Regs, Plan, 0) of
-        ok -> {ok, Got};
-        {error, _} = Failed -> Failed
-    end.
-
-%% The card core's event for a finished command: a read's R1 and bytes, or the response.
-answer({_Plan, #{data := {read, _Size, 1}}}, #{response := R1, bytes := Bytes}) -> {data, R1, Bytes};
-answer(_Command, #{response := Response}) -> {response, Response}.
-
-%% The response registers: none for CMD0, all four for an R2, resp0 otherwise.
-response(_Dev, none) -> none;
-response(Dev, r2) -> [erx_device:read(Dev, {resp, N}) || N <- [0, 1, 2, 3]];
-response(Dev, _R48) -> erx_device:read(Dev, {resp, 0}).
-
-%%% The interrupt
-
-%% One delivery: the word read once; none for a word that is not this controller's;
-%% otherwise its one-to-clear bits written back, then the line answered, then its events.
-service(#state{dev = Dev, regs = Regs, irq = Irq} = S) ->
-    Word = erx_device:read(Dev, interrupt),
-    case erx_blk_sd_host:decode(Word) of
-        none ->
-            ok = erx_irq_line:ack(Irq),
-            {[], S};
-        Events ->
-            Cleared = erx_blk_sd_regs:write(Regs, interrupt, Word band erx_blk_sd_host:ack_mask()),
-            ok = erx_irq_line:ack(Irq),
-            {Events, S#state{regs = Cleared}}
-    end.
+issue(#state{regs = Regs, irq = Irq} = S, Plan, Ms) ->
+    {Event, Issued} = erx_blk_sdhci:issue(Regs, Plan, {line, Irq, ?IRQ_LINE}, Ms),
+    {Event, S#state{regs = Issued}}.
 
 %%% Requests
 
@@ -463,7 +340,8 @@ handle_cast(_Other, State) ->
     {noreply, State}.
 
 handle_info({erx_irq, Dev, ?IRQ_LINE}, State = #state{dev = Dev}) ->
-    {Events, Serviced} = service(State),
+    {Events, Regs} = erx_blk_sdhci:service(State#state.regs, State#state.irq),
+    Serviced = State#state{regs = Regs},
     lists:foldl(fun(Event, {noreply, S}) -> transfer(S, event(S, Event));
                    (_Event, Stopped) -> Stopped
                 end, {noreply, Serviced}, Events);
@@ -611,20 +489,6 @@ cancel(none) -> ok;
 cancel(Timer) -> erlang:cancel_timer(Timer, [{async, true}, {info, false}]).
 
 %%% Helpers
-
-%% Fun until it holds, checked at once and then every millisecond, for at most Ms.
-poll(Fun, Ms) ->
-    poll_until(Fun, now_ms() + Ms).
-
-poll_until(Fun, Until) ->
-    case Fun() of
-        true -> ok;
-        false ->
-            case now_ms() >= Until of
-                true -> timeout;
-                false -> ok = timer:sleep(1), poll_until(Fun, Until)
-            end
-    end.
 
 now_ms() ->
     erlang:monotonic_time(millisecond).

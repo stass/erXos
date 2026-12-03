@@ -20,6 +20,7 @@ class ErxSdioTest < Minitest::Test
   CARD = 'erlang/apps/erx_blk/src/erx_sdio_card.erl'
   WRITE = 'erlang/apps/erx_blk/src/erx_blk_write.erl'
   HOST = 'erlang/apps/erx_blk/src/erx_blk_sd_host.erl'
+  REGS = 'erlang/apps/erx_blk/src/erx_blk_sd_regs.erl'
 
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
@@ -55,6 +56,12 @@ class ErxSdioTest < Minitest::Test
     Fault.new(name: 'CMD53 with Auto CMD12', source: WRITE,
               from: 'sd_build(Index, Arg, sd_response_class(Response), Blocks, no_stop)',
               to: 'sd_build(Index, Arg, sd_response_class(Response), Blocks, auto_cmd12)',
+              cases: 'erx_blk_write_sdio_tests'),
+    # The handle's kind taken from the caller instead of the record's role: a caller could
+    # issue SD commands through an SDIO record's handle.
+    Fault.new(name: 'the kind taken from the caller', source: REGS,
+              from: '{ok, Kind} ?= kind_of(maps:get(role, Record, none)),',
+              to: '{ok, Kind} ?= {ok, maps:get(kind, Record, sd)},',
               cases: 'erx_blk_write_sdio_tests'),
     # An SDIO plan issued on an SD record.
     Fault.new(name: 'SDIO plan on an SD record', source: WRITE,

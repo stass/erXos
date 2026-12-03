@@ -15,7 +15,7 @@
 -define(PATH, "/virtio_mmio@a003e00").
 
 find(Arguments) ->
-    erx_device_record:find(block, virtio_mmio, Arguments).
+    found(block, virtio_mmio, Arguments).
 
 spec(Base, Size, Line, Clock) ->
     #{peripheral => virtio_mmio, path => <<?PATH>>, window => {physical, Base, Size}, lines => [Line], clock => Clock,
@@ -32,7 +32,7 @@ record(Words) ->
 the_root_s_record_test() ->
     ?assertEqual({ok, [#{peripheral => pl011, path => <<"/pl011@9040000">>, window => {physical, 151257088, 4096}, lines => [40], clock => 24000000,
                           index => 1}]},
-                 erx_device_record:find(hostlink, pl011, [["device", "hostlink", "pl011", "/pl011@9040000", "151257088", "4096", "40",
+                 found(hostlink, pl011, [["device", "hostlink", "pl011", "/pl011@9040000", "151257088", "4096", "40",
                                                            "direct", "24000000", "1", "0", "0"]])).
 
 %% The Raspberry Pi 4's host link UART shares line 153 with the other PL011s, and its
@@ -40,7 +40,7 @@ the_root_s_record_test() ->
 a_shared_line_is_marked_test() ->
     ?assertEqual({ok, [#{peripheral => pl011, path => <<"/soc/serial@7e201600">>, window => {physical, 4263515648, 512}, lines => [{shared, 153}],
                          clock => 48000000, index => 3}]},
-                 erx_device_record:find(hostlink, pl011, [["device", "hostlink", "pl011", "/soc/serial@7e201600", "4263515648", "512", "153",
+                 found(hostlink, pl011, [["device", "hostlink", "pl011", "/soc/serial@7e201600", "4263515648", "512", "153",
                                                            "shared", "48000000", "3", "0", "0"]])),
     ?assertEqual({ok, [(given_spec(12, 0, 512, 13, 0))#{lines => [{shared, {object, 13}}]}]},
                  find([given_marked(["12", "0", "512", "13", "shared", "0", "0", "0", "0", "0", "4"])])).
@@ -66,13 +66,13 @@ a_record_s_power_line_times_test() ->
            end,
     ?assertEqual({ok, [#{peripheral => pl011, path => <<"/soc/serial@7e201000">>, window => {physical, 4263514112, 512},
                          lines => [{shared, 153}], clock => 48000000, index => 5, power => {300, 500}}]},
-                 erx_device_record:find(line, pl011, [Line("300", "500")])),
-    ?assertMatch({ok, [Spec]} when not is_map_key(power, Spec), erx_device_record:find(line, pl011, [Line("0", "0")])),
+                 found(line, pl011, [Line("300", "500")])),
+    ?assertMatch({ok, [Spec]} when not is_map_key(power, Spec), found(line, pl011, [Line("0", "0")])),
     [?assertMatch({error, {bad_device_record, "a device record's power line times" ++ _}},
-                  erx_device_record:find(line, pl011, [Line(Off, On)]))
+                  found(line, pl011, [Line(Off, On)]))
      || {Off, On} <- [{"0", "500"}, {"300", "0"}, {"65536", "500"}, {"300", "x"}, {"", "500"}]],
     ?assertMatch({error, {bad_device_record, "a device record has fewer" ++ _}},
-                 erx_device_record:find(line, pl011, [lists:droplast(Line("300", "500"))])).
+                 found(line, pl011, [lists:droplast(Line("300", "500"))])).
 
 bad_marks() ->
     ["", "Shared", "DIRECT", "shared ", " direct", "share", "directly", "1", "shared\n"].
@@ -134,7 +134,7 @@ a_holder_s_record_test() ->
 a_given_uart_s_clock_test() ->
     ?assertEqual({ok, [#{peripheral => pl011, path => <<"/pl011@9040000">>, window => {object, 12, 0, 4096}, lines => [{object, 13}],
                          clock => 24000000, coherent => false, index => 4}]},
-                 erx_device_record:find(uart, pl011, [["given", "uart", "pl011", "/pl011@9040000", "12", "0", "4096", "13", "direct",
+                 found(uart, pl011, [["given", "uart", "pl011", "/pl011@9040000", "12", "0", "4096", "13", "direct",
                                                        "0", "0", "24000000", "0", "0", "4"]])).
 
 %% QEMU virt's ECAM bridge raises no line, so its holder installs no line object and its
@@ -339,19 +339,19 @@ function_record_reads_place_window_and_table_test() ->
     ?assertEqual({ok, [#{peripheral => xhci, place => {0, 0, 2, 0}, windows => #{0 => {object, 11, 0, 16384}},
                          regions => #{}, lines => [{object, 9}], memory => {object, 10, 65536}, coherent => false,
                          msix => #{address => 134283264, data => 17, bar => 0, offset => 12288, entries => 16}}]},
-                 erx_device_record:find(usb, xhci, [function_words("msix", "11")])).
+                 found(usb, xhci, [function_words("msix", "11")])).
 
 %% A route other than MSI-X carries no table; a record placing no BAR, or with a route the
 %% writer never spells, is refused.
 function_record_route_and_bars_test() ->
     ?assertMatch({ok, [Spec]} when not is_map_key(msix, Spec),
-                 erx_device_record:find(usb, xhci, [function_words("intx", "11")])),
+                 found(usb, xhci, [function_words("intx", "11")])),
     ?assertMatch({error, {bad_device_record, "a function record places no memory BAR"}},
-                 erx_device_record:find(usb, xhci, [function_words("msix", integer_to_list(?ERX_CAP_NULL))])),
+                 found(usb, xhci, [function_words("msix", integer_to_list(?ERX_CAP_NULL))])),
     ?assertMatch({error, {bad_device_record, [_ | _]}},
-                 erx_device_record:find(usb, xhci, [function_words("msiX", "11")])),
+                 found(usb, xhci, [function_words("msiX", "11")])),
     ?assertMatch({error, {bad_device_record, [_ | _]}},
-                 erx_device_record:find(usb, xhci, [lists:sublist(function_words("msix", "11"), 20)])).
+                 found(usb, xhci, [lists:sublist(function_words("msix", "11"), 20)])).
 
 %% function_words/2 with each {Position, Word} of Edits put in place, the form word at 1: the
 %% place at 4 to 7, the line and its mark at 8 and 9, the route at 13, the table's BAR,
@@ -361,7 +361,7 @@ function_edited(Route, Edits) ->
     lists:foldl(fun({At, Word}, Words) -> setelement_list(At, Words, Word) end, function_words(Route, "11"), Edits).
 
 refusal(Words) ->
-    {error, {bad_device_record, Text}} = erx_device_record:find(usb, xhci, [Words]),
+    {error, {bad_device_record, Text}} = found(usb, xhci, [Words]),
     Text.
 
 %% A placed BAR whose size no placed memory BAR has, under 16 bytes or over
@@ -375,7 +375,7 @@ function_record_placed_bar_size_test() ->
     ?assertEqual(Text, refusal(function_edited("intx", [{21, integer_to_list(?ERX_PCIE_BAR_SIZE_LOG2_MAX + 1)}]))),
     ?assertEqual(Text, refusal(function_edited("intx", [{24, "3"} | lists:droplast(Bar1)]))),
     ?assertMatch({ok, [#{windows := #{0 := {object, 11, 0, 16}}}]},
-                 erx_device_record:find(usb, xhci, [function_edited("intx", [{21, "4"}])])).
+                 found(usb, xhci, [function_edited("intx", [{21, "4"}])])).
 
 %% An MSI-X route's table is in a BAR the record places, has 1 to 2048 entries of 16 bytes
 %% and ends within that BAR; any other is refused. Another route's table words are not read.
@@ -385,16 +385,16 @@ function_record_msix_table_inside_a_placed_bar_test() ->
     ?assertEqual(Text, refusal(function_edited("msix", [{16, "1"} | Bar1]))),
     ?assertEqual(Text, refusal(function_edited("msix", [{16, "2"}, {17, "0"} | Bar1]))),
     ?assertMatch({ok, [#{msix := #{bar := 1, offset := 0, entries := 16}, windows := #{0 := _, 1 := {object, 12, 0, 4096}}}]},
-                 erx_device_record:find(usb, xhci, [function_edited("msix", [{16, "1"}, {17, "0"} | Bar1])])),
+                 found(usb, xhci, [function_edited("msix", [{16, "1"}, {17, "0"} | Bar1])])),
     ?assertEqual(Text, refusal(function_edited("msix", [{18, "0"}]))),
     ?assertEqual(Text, refusal(function_edited("msix", [{18, "2049"}, {17, "0"}, {21, "16"}]))),
     ?assertEqual(Text, refusal(function_edited("msix", [{17, "16129"}]))),
     ?assertMatch({ok, [#{msix := #{offset := 16128, entries := 16}}]},
-                 erx_device_record:find(usb, xhci, [function_edited("msix", [{17, "16128"}])])),
+                 found(usb, xhci, [function_edited("msix", [{17, "16128"}])])),
     ?assertMatch({ok, [#{msix := #{entries := 2048}}]},
-                 erx_device_record:find(usb, xhci, [function_edited("msix", [{18, "2048"}, {17, "0"}, {21, "15"}])])),
+                 found(usb, xhci, [function_edited("msix", [{18, "2048"}, {17, "0"}, {21, "15"}])])),
     ?assertMatch({ok, [Spec]} when not is_map_key(msix, Spec),
-                 erx_device_record:find(usb, xhci, [function_edited("msi", [{16, "1"}, {18, "0"}])])).
+                 found(usb, xhci, [function_edited("msi", [{16, "1"}, {18, "0"}])])).
 
 %% A virtio block function's record as erx_boot_function_words writes it
 %% (test/host/boot_manifest_test.rb, the same words): place 7/0/3/0, an MSI-X table of three
@@ -410,7 +410,7 @@ virtio_edited(Edits) ->
     lists:foldl(fun({At, Word}, Words) -> setelement_list(At, Words, Word) end, virtio_words(), Edits).
 
 virtio_refusal(Words) ->
-    {error, {bad_device_record, Text}} = erx_device_record:find(block, virtio_pci_blk, [Words]),
+    {error, {bad_device_record, Text}} = found(block, virtio_pci_blk, [Words]),
     Text.
 
 %% Every placed BAR has its window, by index, and every present region its BAR, offset,
@@ -422,9 +422,9 @@ a_virtio_function_record_gives_its_regions_and_a_window_per_placed_bar_test() ->
                                       isr => {4, 4096, 4096, 0}, device => {4, 8192, 4096, 0}},
                          lines => [{object, 12}], memory => {object, 13, 65536}, coherent => false,
                          msix => #{address => 134742080, data => 81, bar => 1, offset => 0, entries => 3}}]},
-                 erx_device_record:find(block, virtio_pci_blk, [virtio_words()])),
+                 found(block, virtio_pci_blk, [virtio_words()])),
     ?assertMatch({ok, [#{regions := #{common := _, notify := _, isr := _} = Regions}]} when not is_map_key(device, Regions),
-                 erx_device_record:find(block, virtio_pci_blk, [virtio_edited([{49, "0"}, {50, "0"}, {51, "0"}])])).
+                 found(block, virtio_pci_blk, [virtio_edited([{49, "0"}, {50, "0"}, {51, "0"}])])).
 
 %% A region in a BAR the record does not place, a stride on a region other than notify, an
 %% absent region that is not all zero, and a region word wider than its field each refuse
@@ -447,7 +447,7 @@ function_record_null_line_marked_shared_test() ->
     ?assertEqual("a function record marks no line shared",
                  refusal(function_edited("intx", [{8, integer_to_list(?ERX_CAP_NULL)}, {9, "shared"}]))),
     ?assertMatch({ok, [#{lines := [{shared, {object, 9}}]}]},
-                 erx_device_record:find(usb, xhci, [function_edited("intx", [{9, "shared"}])])).
+                 found(usb, xhci, [function_edited("intx", [{9, "shared"}])])).
 
 %% A BAR word that is not a number says so, not that no BAR is placed.
 function_record_bad_bar_word_test() ->
@@ -462,7 +462,7 @@ function_record_place_widths_test() ->
     [?assertEqual(Text, refusal(function_edited("intx", [Edit])))
      || Edit <- [{5, "0255"}, {5, "256"}, {6, "32"}, {6, "031"}, {7, "8"}, {4, "4294967296"}]],
     ?assertMatch({ok, [#{place := {4294967295, 255, 31, 7}}]},
-                 erx_device_record:find(usb, xhci, [function_edited("intx", [{4, "4294967295"}, {5, "255"}, {6, "31"},
+                 found(usb, xhci, [function_edited("intx", [{4, "4294967295"}, {5, "255"}, {6, "31"},
                                                                            {7, "7"}])])).
 
 %% The drive records (docs/design-fiasco.md, "Drive records"): `-erx_record drive ROLE N`, one
@@ -514,6 +514,21 @@ an_unknown_role_word_makes_no_atom_test() ->
 %% A record names where it is by a device-tree node's path or a PCIe function's place,
 %% whichever its spec carries (docs/design-virtio-pci.md, "The drivers").
 where_names_a_path_or_a_place_test() ->
-    {ok, [Function]} = erx_device_record:find(usb, xhci, [function_words("msix", "11")]),
+    {ok, [Function]} = found(usb, xhci, [function_words("msix", "11")]),
     ?assertEqual({0, 0, 2, 0}, erx_device_record:where(Function)),
     ?assertEqual(<<"/pl011@9000000">>, erx_device_record:where(#{peripheral => pl011, path => <<"/pl011@9000000">>})).
+
+%% erx_device_record:find/3 with each spec's role checked to be the role asked and then
+%% dropped, so a case compares the rest of the spec.
+found(Role, Peripheral, Arguments) ->
+    case erx_device_record:find(Role, Peripheral, Arguments) of
+        {ok, Specs} -> {ok, [without_role(Role, Spec) || Spec <- Specs]};
+        Refused -> Refused
+    end.
+
+without_role(Role, #{role := Role} = Spec) -> maps:remove(role, Spec).
+
+%% A record's spec carries the role it was found under, from which erx_blk_sd_regs:open/1
+%% takes a controller's card protocol.
+a_record_carries_its_role_test() ->
+    ?assertMatch({ok, [#{role := block, peripheral := virtio_mmio}]}, erx_device_record:find(block, virtio_mmio, [record(["1", "2", "3", "4"])])).

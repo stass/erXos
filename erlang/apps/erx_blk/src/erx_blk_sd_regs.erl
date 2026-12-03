@@ -17,7 +17,7 @@ wait spins on Erlang's monotonic clock: it is at most 6 us, shorter than
 any timer.
 """.
 
--export([new/1, new/2, device/1, kind/1, spaced/2, write/3, write_field/4, remaining_us/2]).
+-export([open/1, device/1, kind/1, spaced/2, write/3, write_field/4, remaining_us/2]).
 
 -export_type([regs/0, kind/0]).
 
@@ -26,19 +26,28 @@ any timer.
 %% kind is the record's card protocol, sd for EMMC2's memory card and sdio for the legacy
 %% controller's I/O card (docs/design-wifi.md, "Commands go through erx_blk_write"): it
 %% chooses which of erx_blk_write's two tables may issue through the handle.
--record(regs, {dev :: erx_device:device(), kind = sd :: kind(), last :: undefined | integer()}).
+-record(regs, {dev :: erx_device:device(), kind :: kind(), last :: undefined | integer()}).
 -type kind() :: sd | sdio.
 -opaque regs() :: #regs{}.
 
--doc "A handle for the opened device Dev, with no write made yet.".
--spec new(erx_device:device()) -> regs().
-new(Dev) ->
-    #regs{dev = Dev}.
+-doc """
+Opens Record's device and makes a handle for it, with no write made yet, whose
+kind is the record's role: sd for a block record, sdio for an sdio record. A
+record of any other role is refused before the device is opened, so no caller
+names a handle's kind.
+""".
+-spec open(erx_device_record:spec()) ->
+          {ok, regs()} | {error, {role, term()} | atom() | {atom() | {status, integer()}, term()}}.
+open(Record) ->
+    maybe
+        {ok, Kind} ?= kind_of(maps:get(role, Record, none)),
+        {ok, Dev} ?= erx_device:open(Record),
+        {ok, #regs{dev = Dev, kind = Kind}}
+    end.
 
--doc "A handle for the opened device Dev, whose record is of Kind, with no write made yet.".
--spec new(erx_device:device(), kind()) -> regs().
-new(Dev, Kind) when Kind =:= sd; Kind =:= sdio ->
-    #regs{dev = Dev, kind = Kind}.
+kind_of(block) -> {ok, sd};
+kind_of(sdio) -> {ok, sdio};
+kind_of(Role) -> {error, {role, Role}}.
 
 -doc "The card protocol of the record the handle writes.".
 -spec kind(regs()) -> kind().

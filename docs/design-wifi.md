@@ -433,7 +433,9 @@ the platform could not undo (3.2-3.3, p.23-24); CMD3 for its address;
 CMD7 to select it; the 4-bit bus through the bus-interface control
 register `07h` (4.5, p.30; Table 6-1, p.43), after the card capability
 register `08h` shows a full-speed card or a low-speed card with 4-bit
-support (`LSC`, `4BLS`, 6.9); and the card clock at 25 MHz. That is
+support (`LSC`, `4BLS`, 6.9); and the card clock at 25 MHz for a full-speed
+card, while a low-speed card, whose clock tops out at 400 kHz (6.9), stays at
+the identification clock. That is
 OpenBSD's order (`sdmmc_io.c:73-132, 673-686, 688, 873-884`). Every
 command before the last step runs at the 400 kHz identification clock,
 Linux's initial rate on this controller (fact 15). Linux's core issues

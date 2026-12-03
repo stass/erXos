@@ -477,8 +477,8 @@ dirty_test_() ->
 spaced_test() ->
     Self = self(),
     Write = fun() -> Self ! {wrote, erlang:monotonic_time(microsecond)}, ok end,
-    Regs = erx_blk_sd_regs:spaced(erx_blk_sd_regs:spaced(erx_blk_sd_regs:new(0), Write), Write),
-    ?assertEqual(0, erx_blk_sd_regs:device(Regs)),
+    Regs = erx_blk_sd_regs:spaced(erx_blk_sd_regs:spaced(regs(), Write), Write),
+    ?assertEqual(dev, erx_blk_sd_regs:device(Regs)),
     First = receive {wrote, T1} -> T1 end,
     Second = receive {wrote, T2} -> T2 end,
     ?assert(Second - First >= 6).
@@ -554,3 +554,8 @@ command_every_word_test() ->
 ended({continue, Actions, _C}) when is_list(Actions) -> ok;
 ended({done, Actions}) when is_list(Actions) -> ok;
 ended({fail, _Event}) -> ok.
+
+%% A handle on EMMC2's record, opened through the device stand-in.
+regs() ->
+    {ok, Regs} = erx_blk_sd_regs:open(#{role => block}),
+    Regs.

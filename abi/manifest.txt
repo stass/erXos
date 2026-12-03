@@ -109,6 +109,7 @@ enum mf_device_role u32
   value rtc 12
   value usb 13
   value serial 14
+  value sdio 15
 enum mf_grantee u32
   value system 0
   value domain 1
