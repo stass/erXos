@@ -57,6 +57,16 @@ erx_media_medium:spawn_options/0 starts it: the volume's memory bound is sized f
 a process with no old generation, and how close an old generation takes a process
 to the bound depends on the host's collections, so the run checks the option as it
 mounts rather than waiting for the bound to end the volume.
+
+The bound itself is ERTS's when the run's check is `kill`: a collection that counts
+past it ends the volume, and whether one does at a given peak depends on where the
+host's collections fall. With `live` the run also holds the volume to the bound on
+any host. After every call to a running volume it collects the volume, and costs
+what the volume then holds live at erx_media_medium:memory_costs/0's rates, the
+most a later collection may count for it. A cost past the volume's `max_heap_size`
+fails the run in that call's job (live_checked/1). Forcing those collections
+shifts where the volume's own fall, so a `kill` run, which meets the bound as a
+volume in service does, forces none.
 """.
 
 -export([main/1]).
@@ -94,14 +104,15 @@ mounts rather than waiting for the bound to end the volume.
 -doc """
 Runs the load on the FAT32 image at Image, writes the manifest to Manifest, and
 halts: 0 when every check passed, 1 at the first that did not. Seed and Ops (the
-count of each random job's calls) are decimal strings.
+count of each random job's calls) are decimal strings, and Check is `kill` or
+`live`, how the volume's memory bound is checked.
 """.
 -spec main([string()]) -> no_return().
-main([Image, Manifest, Seed, Ops]) ->
+main([Image, Manifest, Seed, Ops, Check]) ->
     process_flag(trap_exit, true),
     ok = erx_media_volume:new_mounts(),
     io:format("OTP ~s ~s", [erlang:system_info(otp_release), erlang:system_info(system_version)]),
-    Status = try run(Image, Manifest, list_to_integer(Seed), list_to_integer(Ops)) of
+    Status = try run(Image, Manifest, list_to_integer(Seed), list_to_integer(Ops), check(Check)) of
                  Results -> lists:foreach(fun print_result/1, Results), 0
              catch throw:{load_failed, Op, Job, What} ->
                      io:format("FAILED seed=~s op=~b job=~s: ~0p~n", [Seed, Op, Job, What]), 1;
@@ -110,11 +121,11 @@ main([Image, Manifest, Seed, Ops]) ->
              end,
     halt(Status).
 
-run(Image, Manifest, Seed, Ops) ->
+run(Image, Manifest, Seed, Ops, Check) ->
     {Proxy, Sectors} = medium(Image),
     Ctx0 = #{proxy => Proxy, sectors => Sectors, cluster => cluster_bytes(Image), seed => Seed, ops => Ops,
-             op => 0, job => "mount", results => #{}, files => #{}, dirs => sets:from_list([[]], [{version, 2}]),
-             held => #{}},
+             op => 0, job => "mount", check => Check, results => #{}, files => #{},
+             dirs => sets:from_list([[]], [{version, 2}]), held => #{}},
     Jobs = [fun mounted/1, fun seq/1, fun rand/1, fun mixed/1, fun interleaved/1, fun truncated/1,
             fun entries/1, fun small_files/1, fun remounted/1],
     Ctx = lists:foldl(fun(Job, C) -> Job(C) end, Ctx0, Jobs),
@@ -182,7 +193,33 @@ timed(Ctx = #{op := Op, job := Job, results := Results}, Kind, Call) ->
     Moved = case Answer of {ok, Bytes} when is_binary(Bytes) -> byte_size(Bytes); {ok, N} when is_integer(N) -> N; _ -> 0 end,
     Key = {Job, Kind},
     {First, Us, Calls, Total} = maps:get(Key, Results, {Op + 1, 0, 0, 0}),
-    {Answer, Ctx#{op := Op + 1, results := Results#{Key => {First, Us + Spent, Calls + 1, Total + Moved}}}}.
+    {Answer, live_checked(Ctx#{op := Op + 1, results := Results#{Key => {First, Us + Spent, Calls + 1, Total + Moved}}})}.
+
+check("kill") -> kill;
+check("live") -> live.
+
+%% Ctx, when the run checks `live` and what the volume holds live after a collection
+%% fits its `max_heap_size` at erx_media_medium:memory_costs/0's rates: its heap and
+%% stack words at heap_word, and its binaries at binary_byte, or binary_min when that
+%% is more, as a collection may count the binary heap's least size whatever is live.
+%% A cost past the bound is one some collection of a volume in service may count,
+%% wherever the host's collections fall. A volume that is not running, before its
+%% mount answers or once it has ended, is not costed here.
+live_checked(Ctx = #{check := live, pid := Pid}) ->
+    case erlang:garbage_collect(Pid) andalso erlang:process_info(Pid, [garbage_collection_info, max_heap_size]) of
+        [{garbage_collection_info, Info}, {max_heap_size, #{size := BoundWords}}] ->
+            #{heap_size := Heap, stack_size := Stack, bin_vheap_size := Binaries} = maps:from_list(Info),
+            #{heap_word := HeapWord, binary_byte := BinaryByte, binary_min := BinaryMin} =
+                erx_media_medium:memory_costs(),
+            Word = erlang:system_info(wordsize),
+            Cost = ceil((Heap + Stack) * HeapWord + max(Binaries * Word * BinaryByte, BinaryMin)),
+            Cost =< BoundWords * Word orelse failed(Ctx, {live_bytes, Cost, bound, BoundWords * Word}),
+            Ctx;
+        _ ->
+            Ctx
+    end;
+live_checked(Ctx) ->
+    Ctx.
 
 %% The run's end at its last call: What is reported with the volume's exit, if it
 %% ended.

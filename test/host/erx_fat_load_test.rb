@@ -67,9 +67,17 @@ class ErxFatLoadTest < Minitest::Test
   # sync or the finish, never on its 5 s timer (UNTIMED), so whether the run reaches
   # the fault does not depend on the host's speed; and it is held a quarter below its
   # bound (MARGIN), as the margin run without a fault passes (baseline), so a fault
-  # that overspends the volume's budgets crosses the bound with that quarter to spare,
-  # not at its edge, where the host's collections decide whether it is caught.
+  # that overspends the volume's budgets crosses the bound with that quarter to spare.
+  # A seeded run checks the bound LIVE: after every call, what the volume holds live,
+  # costed at the rates its budgets are derived from, which no host's collections
+  # change. ERTS's kill alone catches a fault's peak or not as the host's collections
+  # fall, so it decides no seeded run. The margin run passes both checks: the KILL as
+  # a volume in service meets its bound, and LIVE as the seeded runs meet it. The
+  # default run checks only the KILL, since LIVE's forced collections shift where
+  # the volume's own fall.
   IMAGE = 'image'
+  KILL = 'kill'
+  LIVE = 'live'
   UNTIMED = ['-define(BATCH_DELAY_MS, 5000).', '-define(BATCH_DELAY_MS, 86400000).'].freeze
   FAULTS = [
     Fault.new(name: 'a cluster the batch allocated taken as free', path: ALLOC,
@@ -92,7 +100,7 @@ class ErxFatLoadTest < Minitest::Test
   def test_a_seeded_load_reads_back_and_leaves_a_volume_that_checks
     volumes.each do |volume|
       seed = Integer(ENV.fetch('ERX_FAT_LOAD_SEED') { soak? ? rand(1 << 31).to_s : DEFAULT_SEED.to_s }, 10)
-      outcome = load(volume, seed: seed, replaced: {})
+      outcome = load(volume, seed: seed, replaced: {}, check: KILL)
       assert outcome.passed?, outcome.failure
       puts outcome.report if soak?
       outcome.discard
@@ -101,15 +109,17 @@ class ErxFatLoadTest < Minitest::Test
 
   def test_the_load_passes_with_the_volume_a_quarter_below_its_bound
     skip 'a soak runs the load alone' if soak?
-    outcome = load(SHORT, seed: DEFAULT_SEED, replaced: baseline)
-    assert outcome.passed?, outcome.failure
-    outcome.discard
+    [KILL, LIVE].each do |check|
+      outcome = load(SHORT, seed: DEFAULT_SEED, replaced: baseline, check: check)
+      assert outcome.passed?, "#{check}: #{outcome.failure}"
+      outcome.discard
+    end
   end
 
   FAULTS.each_with_index do |fault, index|
     define_method(:"test_seeded_fault_#{index}_is_caught") do
       skip 'a soak runs the load alone' if soak?
-      outcome = load(SHORT, seed: DEFAULT_SEED, replaced: seeded(fault))
+      outcome = load(SHORT, seed: DEFAULT_SEED, replaced: seeded(fault), check: LIVE)
       refute outcome.passed?, "#{fault.name}: the load passed"
       if fault.caught_by == IMAGE
         refute_match(/FAILED/, outcome.output, fault.name)
@@ -185,11 +195,11 @@ class ErxFatLoadTest < Minitest::Test
 
   # The load over a fresh volume, with the replaced module texts, and the checks of
   # the image it leaves.
-  def load(volume, seed:, replaced:)
+  def load(volume, seed:, replaced:, check:)
     directory = Dir.mktmpdir('erx-fat-load')
     image = File.join(directory, 'load.img')
     make_volume(directory, image, volume)
-    output, status = drive(directory, image, volume, seed, replaced)
+    output, status = drive(directory, image, volume, seed: seed, replaced: replaced, check: check)
     failure = status.success? ? image_failure(directory, image) : output.lines.grep(/FAILED/).first || output
     failure &&= Erx::LineEscape.escape(failure)
     Outcome.new(directory: directory, volume: volume, seed: seed, output: output,
@@ -203,14 +213,14 @@ class ErxFatLoadTest < Minitest::Test
          '-o', "cluster=#{volume.cluster}", *Erx::FatVolume::FSIMG_EPOCH, '-C', empty, '.')
   end
 
-  def drive(directory, image, volume, seed, replaced)
+  def drive(directory, image, volume, seed:, replaced:, check:)
     work = File.join(directory, 'beam')
     FileUtils.mkdir_p(work)
     ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: replaced)
     deadline = soak? ? 7200 : 300
     Open3.capture2e(Erx::Oracle::CLEAN_ERLANG_ENV, 'gtimeout', '-k', '10', deadline.to_s, ENV.fetch('ERX_ERL'),
                     '-noshell', '-pa', work, '-run', 'erx_fat_load', 'main', image, File.join(directory, 'manifest'),
-                    seed.to_s, volume.ops.to_s, chdir: directory, stdin_data: '')
+                    seed.to_s, volume.ops.to_s, check, chdir: directory, stdin_data: '')
   end
 
   # The first check the image fails: fsimg's verify, fsck_msdos's, or the extract

@@ -1457,8 +1457,12 @@ Two things finish volumes:
   counts a worst case of one change. The FAT
   load test runs its short load with the bound at three quarters of
   `media_volume_bytes`, so that load's peak, which reaches none of the
-  shares in full, fits a quarter below the bound; the volume's memory
-  test runs the worst shapes at the bound itself
+  shares in full, fits a quarter below the bound. Its seeded runs, at
+  the same three quarters, also cost what the volume holds live after
+  every call at `memory_costs/0`'s rates against that bound, so a
+  fault that overspends a share fails them whatever the host's
+  collections, which decide only whether the kill fires first; the
+  volume's memory test runs the worst shapes at the bound itself
   ([design-storage.md](design-storage.md#verification-and-testing)).
 
   The bound is then a backstop, not the measure: every request a
