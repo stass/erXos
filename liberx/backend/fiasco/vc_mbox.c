@@ -19,7 +19,7 @@
 #include "liberx/backend/fiasco/lock.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/vc_mbox.h"
-#include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_device_impl.h"
 
 /* How long a request sleeps between reads of STATUS while the firmware has not answered. */
 #define VC_MBOX_POLL_US	1000u

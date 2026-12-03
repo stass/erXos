@@ -26,7 +26,7 @@ erx_fiasco_body_vm_reserve(const erx_fiasco_caller_t *caller,
 {
 	if (request->flags > UINT32_MAX)
 		return (ERX_EINVAL);
-	return (erx_fiasco_vm_range(caller, space,
+	return (erx_fiasco_vm_range_body(caller, space,
 	    ERX_BACKEND_VM_RESERVE, request->addr, request->size, (uint32_t)request->flags,
 	    &reply->first));
 }
@@ -37,7 +37,7 @@ erx_fiasco_body_vm_commit(const erx_fiasco_caller_t *caller,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;
-	return (erx_fiasco_vm_range(caller, space,
+	return (erx_fiasco_vm_range_body(caller, space,
 	    ERX_BACKEND_VM_COMMIT, request->addr, request->size, 0, NULL));
 }
 
@@ -47,7 +47,7 @@ erx_fiasco_body_vm_decommit(const erx_fiasco_caller_t *caller,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;
-	return (erx_fiasco_vm_range(caller, space,
+	return (erx_fiasco_vm_range_body(caller, space,
 	    ERX_BACKEND_VM_DECOMMIT, request->addr, request->size, 0, NULL));
 }
 
@@ -57,7 +57,7 @@ erx_fiasco_body_vm_release(const erx_fiasco_caller_t *caller,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;
-	return (erx_fiasco_vm_range(caller, space,
+	return (erx_fiasco_vm_range_body(caller, space,
 	    ERX_BACKEND_VM_RELEASE, request->addr, request->size, 0, NULL));
 }
 
@@ -69,7 +69,7 @@ erx_fiasco_body_space_protect(const erx_fiasco_caller_t *caller,
 	(void)reply;
 	if (request->flags > UINT32_MAX)
 		return (ERX_EINVAL);
-	return (erx_fiasco_vm_range(caller, space,
+	return (erx_fiasco_vm_range_body(caller, space,
 	    ERX_BACKEND_VM_PROTECT, request->addr, request->size, (uint32_t)request->flags, NULL));
 }
 

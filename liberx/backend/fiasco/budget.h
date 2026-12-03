@@ -39,7 +39,8 @@ const char	*erx_fiasco_budget_init(void);
  * that parent's entry holds, and DESTROY. A kind other than wall or elastic is
  * ERX_EINVAL.
  */
-int	erx_fiasco_budget_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *parent, uint64_t kind,
+int	erx_fiasco_budget_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *parent,
+	    uint64_t kind,
 	    uint64_t guarantee, uint64_t cap, uint64_t *budget) ERX_WARN_UNUSED_RESULT;
 
 /*
@@ -47,7 +48,7 @@ int	erx_fiasco_budget_create(const erx_fiasco_caller_t *caller, const erx_fiasco
  * values for a budget admitted with DESTROY. Admission has refused the root's own budget,
  * ERX_CAP_SELF, whose rights hold no DESTROY (ERX_ERIGHTS).
  */
-int	erx_fiasco_budget_resize(const erx_fiasco_arg_budget_t *budget, uint64_t guarantee, uint64_t cap)
+int	erx_fiasco_budget_resize_body(const erx_fiasco_arg_budget_t *budget, uint64_t guarantee, uint64_t cap)
 	    ERX_WARN_UNUSED_RESULT;
 
 #endif /* ERX_FIASCO_BUDGET_H */

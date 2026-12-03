@@ -20,7 +20,7 @@
 
 #include "erx/core/bcm2711_pins.h"
 #include "liberx/backend/fiasco/bcm2711_pins.h"
-#include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_device_impl.h"
 
 /* The shim's mapping step, which the requests never reach: they hand the block to the apply step. */
 int

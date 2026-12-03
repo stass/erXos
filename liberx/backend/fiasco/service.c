@@ -48,6 +48,7 @@
 #include "liberx/backend/fiasco/reply_slots.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
+#include "liberx/backend/fiasco/service_effects.h"
 #include "liberx/backend/fiasco/service_receive.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/slice.h"

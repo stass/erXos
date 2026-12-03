@@ -124,8 +124,9 @@ class AbiFiascoWireTest < Minitest::Test
   # A body cannot reach past admission (docs/design-fiasco.md, "What a body can reach"): a
   # body file as the root compiles it fails to build with a body that hands a memory
   # argument to an effect taking a space, ends an object by its record's index, reads a
-  # capability field's word from its request, or turns a request word into a task index;
-  # unchanged, each builds.
+  # capability field's word from its request, turns a request word into a task index or an
+  # own thread's, calls a task-side call that takes a raw handle (which in the root names the
+  # root's own table), or maps a device page; unchanged, each builds.
   BODY_SEEDS = {
     'a memory argument where a space belongs' =>
       ['body_memory.c',
@@ -157,7 +158,31 @@ class AbiFiascoWireTest < Minitest::Test
        "int seeded(const erx_fiasco_image_slice_view_t *request, uint32_t *object);\n" \
        "int\nseeded(const erx_fiasco_image_slice_view_t *request, uint32_t *object)\n{\n" \
        "\treturn (erx_fiasco_slice_image((uint32_t)request->first, object));\n}\n",
-       /undeclared function 'erx_fiasco_slice_image'/]
+       /undeclared function 'erx_fiasco_slice_image'/],
+    "a task-side call on the root's own table by a request word" =>
+      ['body_handle.c',
+       "int seeded(const erx_fiasco_image_slice_view_t *request, uint64_t *copy);\n" \
+       "int\nseeded(const erx_fiasco_image_slice_view_t *request, uint64_t *copy)\n{\n" \
+       "\treturn (erx_cap_dup(request->first, 0, copy));\n}\n",
+       /undeclared function 'erx_cap_dup'/],
+    "a range call on the root's own space by a request word" =>
+      ['body_vm.c',
+       "int seeded(const erx_fiasco_image_slice_view_t *request);\n" \
+       "int\nseeded(const erx_fiasco_image_slice_view_t *request)\n{\n" \
+       "\treturn (erx_vm_release(request->first, 0, 0));\n}\n",
+       /undeclared function 'erx_vm_release'/],
+    'a device page mapped into the root at a request word' =>
+      ['body_vm.c',
+       "int seeded(const erx_fiasco_image_slice_view_t *request, uintptr_t *window);\n" \
+       "int\nseeded(const erx_fiasco_image_slice_view_t *request, uintptr_t *window)\n{\n" \
+       "\treturn (erx_fiasco_vm_device_page(request->first, window));\n}\n",
+       /undeclared function 'erx_fiasco_vm_device_page'/],
+    "a request word taken as an own thread's index" =>
+      ['body_time.c',
+       "bool seeded(const erx_fiasco_image_slice_view_t *request, uint32_t *index);\n" \
+       "bool\nseeded(const erx_fiasco_image_slice_view_t *request, uint32_t *index)\n{\n" \
+       "\treturn (erx_fiasco_thread_handle_index(request->first, index));\n}\n",
+       /undeclared function 'erx_fiasco_thread_handle_index'/]
   }.freeze
 
   def test_a_body_reaches_no_record_but_through_an_admitted_argument

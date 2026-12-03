@@ -12,7 +12,7 @@
 #include "erx/hw/bcm2711_gpio.h"
 #include "erx/mmio.h"
 #include "liberx/backend/fiasco/bcm2711_pins.h"
-#include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_device_impl.h"
 
 /* GPFSEL0 to GPFSEL5's accessors, in register order. */
 static bool (*const readers[ERX_BCM2711_PINS_REGISTERS])(erx_mmio_t, uint32_t *) = {

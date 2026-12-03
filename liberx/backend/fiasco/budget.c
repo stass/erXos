@@ -69,7 +69,7 @@ erx_fiasco_budget_init(void)
 
 /* Any task carves, as a session carves each program's budget from its own; only the root resizes. */
 int
-erx_fiasco_budget_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *parent, uint64_t kind,
+erx_fiasco_budget_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *parent, uint64_t kind,
     uint64_t guarantee, uint64_t cap, uint64_t *budget)
 {
 	const budget_row_t row = { .kind = kind, .guarantee = guarantee, .cap = cap };
@@ -87,7 +87,7 @@ erx_fiasco_budget_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg
  * writing a row that is not there.
  */
 int
-erx_fiasco_budget_resize(const erx_fiasco_arg_budget_t *budget, uint64_t guarantee, uint64_t cap)
+erx_fiasco_budget_resize_body(const erx_fiasco_arg_budget_t *budget, uint64_t guarantee, uint64_t cap)
 {
 	const uint64_t index = erx_fiasco_arg_budget_charged(budget);
 

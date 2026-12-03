@@ -22,6 +22,7 @@
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/time.h"
+#include "liberx/backend/fiasco/time_page.h"
 #include "liberx/backend/fiasco/time_impl.h"
 #include "liberx/backend/fiasco/time_table.h"
 #include "liberx/backend/runtime_entry.h"

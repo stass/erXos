@@ -15,7 +15,7 @@
 #include "erx/mmio.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/rng200.h"
-#include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_device_impl.h"
 
 static bool	rng200_map(erx_dt_window_t, erx_mmio_t *);
 static bool	rng200_start(erx_mmio_t);

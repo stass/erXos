@@ -32,6 +32,7 @@
 #include "liberx/backend/fiasco/end_how.h"
 #include "liberx/backend/fiasco/end_record.h"
 #include "liberx/backend/fiasco/log.h"
+#include "liberx/backend/fiasco/end.h"
 #include "liberx/backend/fiasco/service.h"
 
 /* A refused boot's line, as long as the root's other lines (root.c). */

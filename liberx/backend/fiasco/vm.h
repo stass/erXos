@@ -14,7 +14,6 @@
 #include "liberx/backend/core/vm_table.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
-#include "liberx/backend/fiasco/service_wire.h"
 
 /*
  * Where the root maps the kernel information page: a page of the backend's address
@@ -37,7 +36,8 @@
  * ownership of pages"). The results are those of the call table's row for these
  * calls; vm_table.h lists each refusal. The service alone runs the bodies, and the
  * root's first thread before the service runs, so nothing here takes a lock. The
- * calls themselves are stubs that send it a request (service_stubs.c).
+ * calls themselves are stubs that send it a request (service_stubs.c), declared in
+ * service.h, which no body includes.
  */
 
 /*
@@ -63,31 +63,10 @@ extern const erx_backend_grow_pages_t erx_fiasco_vm_records;
  * that has stopped. word is the flags of a reserve or the protection of a protect, and
  * otherwise 0; *reserved is set by a reserve alone.
  */
-int	erx_fiasco_vm_range(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space,
+int	erx_fiasco_vm_range_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space,
 	    erx_backend_vm_op_t op, uint64_t addr, uint64_t size, uint32_t word, uint64_t *reserved) ERX_WARN_UNUSED_RESULT;
-
-/*
- * Maps the device page at physical address page, page-aligned, into the root for
- * the root's own use and gives its address in *window. The mapping lasts the root's
- * life. Past the root's own pages of the device window is ERX_ENOMEM, and sigma0's
- * refusal ERX_ERANGE. It works before erx_fiasco_vm_init.
- */
-int	erx_fiasco_vm_device_page(uint64_t page, uintptr_t *window) ERX_WARN_UNUSED_RESULT;
 
 /* The most one erx_mem_copy request copies, so the stub loops for a longer copy. */
 #define ERX_FIASCO_VM_COPY_BYTES_MAX	((uint64_t)64 * ERX_PAGE_SIZE)
-
-/* Without ERX_VM_FIXED the address is ignored; *reserved says where it landed. */
-int	erx_vm_reserve(uint64_t space, uint64_t addr, uint64_t size, uint32_t flags, uint64_t *reserved)
-	    ERX_WARN_UNUSED_RESULT;
-int	erx_vm_commit(uint64_t space, uint64_t addr, uint64_t size) ERX_WARN_UNUSED_RESULT;
-int	erx_vm_decommit(uint64_t space, uint64_t addr, uint64_t size) ERX_WARN_UNUSED_RESULT;
-int	erx_vm_release(uint64_t space, uint64_t addr, uint64_t size) ERX_WARN_UNUSED_RESULT;
-int	erx_space_protect(uint64_t space, uint64_t addr, uint64_t size, uint32_t prot) ERX_WARN_UNUSED_RESULT;
-/*
- * flags is ERX_MEM_JIT or 0; a JIT object is ERX_ERIGHTS from a task made without
- * ERX_SPACE_JIT.
- */
-int	erx_mem_create(uint64_t budget, uint64_t size, uint32_t flags, uint64_t *mem) ERX_WARN_UNUSED_RESULT;
 
 #endif /* ERX_FIASCO_VM_H */

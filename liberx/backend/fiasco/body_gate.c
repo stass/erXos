@@ -24,7 +24,7 @@ erx_fiasco_body_gate_create(const erx_fiasco_caller_t *caller,
     erx_fiasco_reply_t *reply)
 {
 	(void)request;
-	return (erx_fiasco_gate_create(caller, budget, &reply->first));
+	return (erx_fiasco_gate_create_body(caller, budget, &reply->first));
 }
 
 int
@@ -34,7 +34,7 @@ erx_fiasco_body_gate_bind(const erx_fiasco_caller_t *caller,
 {
 	(void)request;
 	(void)reply;
-	return (erx_fiasco_gate_bind(caller, gate, thread));
+	return (erx_fiasco_gate_bind_body(caller, gate, thread));
 }
 
 int
@@ -42,7 +42,7 @@ erx_fiasco_body_gate_wait(const erx_fiasco_caller_t *caller,
     const erx_fiasco_gate_wait_view_t *request, erx_fiasco_reply_t *reply)
 {
 	(void)request;
-	return (erx_fiasco_gate_wait(caller, &reply->first, &reply->second));
+	return (erx_fiasco_gate_wait_body(caller, &reply->first, &reply->second));
 }
 
 int
@@ -50,5 +50,5 @@ erx_fiasco_body_gate_cancel(const erx_fiasco_caller_t *caller,
     const erx_fiasco_gate_wait_view_t *request, erx_fiasco_reply_t *reply)
 {
 	(void)request;
-	return (erx_fiasco_gate_cancel(caller, &reply->first));
+	return (erx_fiasco_gate_cancel_body(caller, &reply->first));
 }

@@ -16,7 +16,7 @@
 #include "erx/abi.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
-#include "liberx/backend/fiasco/service.h"
+#include "liberx/backend/fiasco/service_effects.h"
 
 int
 erx_fiasco_body_thread_create(const erx_fiasco_caller_t *caller,

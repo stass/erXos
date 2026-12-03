@@ -107,13 +107,6 @@ uint32_t	erx_fiasco_object_handles_used_all(void);
  * IPC of the caller's next request orders this write before the service reads it.
  */
 void	erx_fiasco_test_object_age(void);
-
-/*
- * How many of a task's messages the decoder refused (erx_fiasco_wire_decode): the root's
- * for ERX_CAP_SELF, else the task a space handle of the root's names, until its join;
- * UINT64_MAX for a handle that names none.
- */
-uint64_t erx_fiasco_test_refused(uint64_t space);
 #endif
 
 #endif /* ERX_FIASCO_OBJECT_H */

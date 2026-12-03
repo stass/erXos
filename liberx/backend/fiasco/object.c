@@ -39,6 +39,9 @@
 #include "liberx/backend/fiasco/group_impl.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
+#ifdef ERX_FIASCO_TEST_HOOKS
+#include "liberx/backend/fiasco/service.h"
+#endif
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"

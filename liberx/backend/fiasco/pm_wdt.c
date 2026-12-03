@@ -13,7 +13,7 @@
 #include "erx/mmio.h"
 #include "liberx/backend/fiasco/pm_wdt.h"
 #include "liberx/backend/fiasco/service.h"
-#include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_device_impl.h"
 
 bool
 erx_fiasco_pm_wdt_open(erx_dt_window_t window, erx_fiasco_pm_wdt_t *wdt)

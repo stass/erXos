@@ -16,7 +16,7 @@
 #include "erx/abi.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
-#include "liberx/backend/fiasco/service.h"
+#include "liberx/backend/fiasco/service_effects.h"
 
 /* A mask is a set of rights, ERX_HR_*, which fills 32 bits; a word with more set is malformed. */
 int

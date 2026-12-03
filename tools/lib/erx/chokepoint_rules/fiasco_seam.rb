@@ -27,7 +27,7 @@ module Erx
     ERX_TRAP = /\A#{Regexp.escape(TRAP_OPCODE)}[ \t]+##{Regexp.escape(TRAP_IMMEDIATE)}\z/
 
     # The Fiasco backend's private headers (docs/design-fiasco.md, "Handles"), each with the
-    # modules that own records and include it. object_impl.h and budget_impl.h share their
+    # modules that include it: those that own records, and for vm_device_impl.h the device shims. object_impl.h and budget_impl.h share their
     # names with kernel private headers, so those two count only by their whole tree path.
     FIASCO_PRIVATE_OWNERS = {
       'liberx/backend/fiasco/budget_impl.h' => %w[budget.c object.c],
@@ -40,6 +40,9 @@ module Erx
                                                   ../../../test/guest/native_task/program.c],
       'liberx/backend/fiasco/time_impl.h' => %w[service_task.c time_page.c],
       'liberx/backend/fiasco/vm_impl.h' => %w[irq.c object.c service.c service_task.c slice.c time_page.c vm.c],
+      # Any physical page into the root: vm.c and the device shims the root runs itself.
+      'liberx/backend/fiasco/vm_device_impl.h' => %w[bcm2711_pins.c pm_wdt.c rng200.c vc_mbox.c vm.c
+                                                     ../../../test/fixtures/fiasco_bcm2711_pins_driver.c],
       'liberx/backend/fiasco/generated/wire_impl.h' => %w[object.c generated/wire.c],
       'liberx/backend/fiasco/generated/wire_admitted.h' => %w[object_impl.h generated/wire.c],
       # The root's own boot and threads read the task rows, and so do the guests that run as
@@ -79,6 +82,57 @@ module Erx
                              end
                              .reject { |_, effects| effects.empty? }
                              .transform_values { |effects| /\A(?:#{effects.join('|')})\z/ }.freeze
+    # The request effects each backend header declares (a declaration opens a line with its
+    # type), which that header alone of the headers may name: no header calls one.
+    FIASCO_EFFECT_DECLARATIONS = Dir.glob('liberx/backend/fiasco/*.h', base: REPOSITORY)
+                                    .to_h do |path|
+                                      [path, File.read(File.join(REPOSITORY, path))
+                                                 .scan(/^\w[\w \t*]*?\b(erx_fiasco_\w+_body)\(/).flatten]
+                                    end
+                                    .reject { |_, effects| effects.empty? }
+                                    .transform_values { |effects| /\A(?:#{effects.join('|')})\z/ }.freeze
+
+    # The headers a body file may include (docs/design-fiasco.md, "Handles"): standard ones,
+    # erXos's public ones the cores need, the dispatch's types, the lookup's, the owners'
+    # effects and the cores those bring. None declares a call that takes a raw handle, which
+    # in the root would name the root's own table (include/erx/dom_lib.h does); a header not
+    # listed here is refused until it is.
+    FIASCO_BODY_STANDARD_HEADERS = %w[stdbool.h stddef.h stdint.h].freeze
+    FIASCO_BODY_PUBLIC_HEADERS = %w[abi.h cdefs.h core/abi_crash.h core/crash.h core/dt.h
+                                    core/rng.h core/rng200.h core/rng_seed.h
+                                    core/watchdog.h watchdog.h].map { |header| "erx/#{header}" }.freeze
+    FIASCO_BODY_HEADERS = %w[
+      core/entropy_line.h core/grow_table.h core/handles.h core/vm_table.h
+      fiasco/budget.h fiasco/end.h fiasco/end_how.h fiasco/entropy.h fiasco/fault_gate.h fiasco/generated/wire.h
+      fiasco/group.h fiasco/object.h fiasco/service_effects.h fiasco/service_task.h fiasco/slice.h fiasco/time_page.h
+      fiasco/vm.h
+    ].map { |header| "liberx/backend/#{header}" }.freeze
+    # An include a body file, or a header it reaches, may not hold: any but a listed header,
+    # the standard ones in angle brackets, the others quoted. The match takes the include's
+    # operand, so the refusal names it; INCLUDE ends in \s*, so the lookahead looks past any
+    # space it gives back.
+    FIASCO_BODY_INCLUDE_REFUSED = [Regexp.union(FIASCO_BODY_STANDARD_HEADERS),
+                                   Regexp.union(FIASCO_BODY_PUBLIC_HEADERS + FIASCO_BODY_HEADERS)].then do |standard, quoted|
+      %r{#{INCLUDE}(?!\s*(?:<(?:#{standard.source})>|"(?:#{quoted.source})"))\s*\S.*}
+    end
+
+    # The body files and every tree header they reach through a quoted include, resolved as
+    # the compiler resolves it (beside the includer, from the tree's root, from include/). The
+    # queue grows as it is walked, and each file is read once.
+    def self.fiasco_body_reach
+      queue = Dir.glob('liberx/backend/fiasco/body_*.c', base: REPOSITORY).sort
+      queue.each_with_object([]) do |path, reached|
+        next if reached.include?(path)
+
+        reached << path
+        File.read(File.join(REPOSITORY, path)).scan(/^\s*#\s*include\s*"([^"]+)"/).flatten.each do |name|
+          found = [File.join(File.dirname(path), name), name, File.join('include', name)]
+                  .find { |candidate| File.file?(File.join(REPOSITORY, candidate)) }
+          queue << found if found
+        end
+      end.sort.freeze
+    end
+    FIASCO_BODY_REACH = fiasco_body_reach
 
     # What keeps Fiasco's interface behind its backend and the glue, with the
     # Fiasco backend's own pending rules: the seam every core and domain sits above.
@@ -134,6 +188,7 @@ module Erx
         liberx/backend/fiasco/console.h
         liberx/backend/fiasco/console_warn.c
         liberx/backend/fiasco/end.c
+        liberx/backend/fiasco/end.h
         liberx/backend/fiasco/end_how.c
         liberx/backend/fiasco/end_how.h
         liberx/backend/fiasco/end_record.c
@@ -207,6 +262,7 @@ module Erx
         liberx/backend/fiasco/root_layout.h
         liberx/backend/fiasco/service.c
         liberx/backend/fiasco/service.h
+        liberx/backend/fiasco/service_effects.h
         liberx/backend/fiasco/receive.h
         liberx/backend/fiasco/service_receive.c
         liberx/backend/fiasco/service_receive.h
@@ -232,6 +288,7 @@ module Erx
         liberx/backend/fiasco/time.h
         liberx/backend/fiasco/time_impl.h
         liberx/backend/fiasco/time_page.c
+        liberx/backend/fiasco/time_page.h
         liberx/backend/fiasco/time_table.c
         liberx/backend/fiasco/time_table.h
         liberx/backend/fiasco/thread_claim.c
@@ -247,6 +304,7 @@ module Erx
         liberx/backend/fiasco/watchdog_thread.h
         liberx/backend/fiasco/vm.c
         liberx/backend/fiasco/vm.h
+        liberx/backend/fiasco/vm_device_impl.h
         liberx/backend/fiasco/vm_impl.h
         liberx/backend/fiasco/vm_rules.c
         liberx/backend/fiasco/vm_rules.h
@@ -592,10 +650,11 @@ module Erx
         # "Handles"): the operations on a record's or a task's index, and the complete argument
         # types, are in the backend's private headers, which only the modules that own records
         # include, and the generated ones only object.c, object_impl.h and the dispatch. A body
-        # file that included one could act on an index no request named.
+        # file that included one could act on an index no request named. vm_device_impl.h maps
+        # any physical page into the root, so only vm.c and the root's device shims include it.
         Chokepoints::Forbidden.new(
           name: 'fiasco-private-headers',
-          rule: "only the modules that own records include the Fiasco backend's private headers (*_impl.h and the " \
+          rule: "only each of the Fiasco backend's private headers' owners include it (*_impl.h and the " \
                 "generated wire_admitted.h), never a body file",
           design: "#{FIASCO}#handles",
           scope: Chokepoints::Scope.new(own: true, except: ['kernel/**/*']),
@@ -609,7 +668,28 @@ module Erx
           seed: { 'liberx/backend/fiasco/body_budget.c' => "#include \"liberx/backend/fiasco/budget_impl.h\"\n",
                   'liberx/backend/fiasco/body_vm.c' => "#include \"vm_impl.h\"\n",
                   'liberx/backend/fiasco/body_memory.c' => "#include \"liberx/backend/fiasco/generated/wire_impl.h\"\n",
-                  'liberx/backend/fiasco/slice.c' => "#include \"liberx/backend/fiasco/generated/wire_impl.h\"\n" }
+                  'liberx/backend/fiasco/slice.c' => "#include \"liberx/backend/fiasco/generated/wire_impl.h\"\n",
+                  'liberx/backend/fiasco/service_task.c' => "#include \"liberx/backend/fiasco/vm_device_impl.h\"\n" }
+        ),
+        # No function a body can call takes a raw handle (docs/design-fiasco.md, "Handles"): the
+        # task-side calls take one, and in the root it names the root's own table, so a body that
+        # called one would act for its caller on an object no admission checked. A body file and
+        # every tree header it reaches include only standard headers, erXos's public ones and
+        # the listed liberx headers, none of which declares such a call.
+        Chokepoints::Forbidden.new(
+          name: 'fiasco-body-includes',
+          rule: 'a Fiasco body file, and every header it reaches, includes only the headers ' \
+                'FIASCO_BODY_STANDARD_HEADERS, FIASCO_BODY_PUBLIC_HEADERS and FIASCO_BODY_HEADERS list',
+          design: "#{FIASCO}#handles",
+          scope: Chokepoints::Scope.new(own: false, extra: FIASCO_BODY_REACH),
+          pattern: FIASCO_BODY_INCLUDE_REFUSED,
+          sites: [],
+          seed: { 'liberx/backend/fiasco/body_handle.c' => "#include \"liberx/backend/fiasco/service.h\"\n",
+                  'liberx/backend/fiasco/body_vm.c' => "#include \"thread.h\"\n",
+                  'liberx/backend/fiasco/body_time.c' => "#include <liberx/backend/api.h>\n",
+                  'liberx/backend/fiasco/body_space.c' => "#include \"erx/dom_lib.h\"\n",
+                  'liberx/backend/fiasco/body_gate.c' => "#include <budget_impl.h>\n",
+                  'liberx/backend/fiasco/budget.h' => "#include \"liberx/backend/api.h\"\n" }
         ),
         # A request's effects run only from its body file, which the dispatch calls with the
         # arguments admission gave; an owner's module calling another module's effect would run
@@ -622,12 +702,17 @@ module Erx
           scope: ERXOS_C,
           pattern: /\berx_fiasco_(?!vm_body\b)\w+_body\b/,
           sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/body_*.c'),
-                  Chokepoints::Site.new(glob: 'liberx/backend/fiasco/*.h'),
+                  *FIASCO_EFFECT_DECLARATIONS.map do |header, effects|
+                    Chokepoints::Site.new(glob: header, permits: effects)
+                  end,
                   *FIASCO_BODY_EFFECTS.map do |owner, effects|
                     Chokepoints::Site.new(glob: "liberx/backend/fiasco/#{owner}", permits: effects)
                   end],
           seed: { 'liberx/backend/fiasco/service_task.c' => "void f(void) { (void)erx_fiasco_task_write_body(0, 0); }\n",
-                  'liberx/backend/fiasco/runtime_entry.c' => "void f(void) { (void)erx_fiasco_task_stop_body(0, 0, 0); }\n" }
+                  'liberx/backend/fiasco/runtime_entry.c' =>
+                    "void f(void) { (void)erx_fiasco_gate_wait_body(0, 0, 0); }\n",
+                  'liberx/backend/fiasco/budget.h' =>
+                    "static inline int f(void) { return (erx_fiasco_task_stop_body(0, 0, 0)); }\n" }
         ),
         # ERX_CAP_SELF as a budget is the Fiasco backend's reserved value for the caller's own
         # budget (docs/todo-fiasco.md, "budget arguments"); erXos's kernel has none. Every

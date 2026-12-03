@@ -53,6 +53,7 @@
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/page_pool.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_device_impl.h"
 #include "liberx/backend/fiasco/vm_impl.h"
 #include "liberx/backend/fiasco/vm_rules.h"
 #include "liberx/backend/core/vm_table.h"
@@ -716,7 +717,7 @@ erx_fiasco_vm_object_revoke(uint32_t index)
 }
 
 int
-erx_fiasco_vm_range(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space, erx_backend_vm_op_t op,
+erx_fiasco_vm_range_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space, erx_backend_vm_op_t op,
     uint64_t addr, uint64_t size, uint32_t word, uint64_t *reserved)
 {
 	uint32_t task;

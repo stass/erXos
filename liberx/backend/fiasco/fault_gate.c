@@ -197,7 +197,7 @@ erx_fiasco_gate_free(uint32_t index)
 }
 
 int
-erx_fiasco_gate_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget, uint64_t *gate)
+erx_fiasco_gate_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget, uint64_t *gate)
 {
 	return (erx_fiasco_object_create(caller, ERX_KIND_NEW_GATE, budget, gate_fill, NULL, gate));
 }
@@ -208,7 +208,7 @@ erx_fiasco_gate_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_b
  * Fiasco a gate's thread is always its binder's.
  */
 int
-erx_fiasco_gate_bind(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gate_t *gate,
+erx_fiasco_gate_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gate_t *gate,
     const erx_fiasco_arg_thread_t *thread)
 {
 	uint32_t index;
@@ -227,7 +227,7 @@ erx_fiasco_gate_bind(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_gat
 
 /* The record's words go to the caller's public UTCB through the window, whose reply orders them. */
 int
-erx_fiasco_gate_wait(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
+erx_fiasco_gate_wait_body(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_t *label)
 {
 	const uint32_t task = caller->task;
 	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(task, caller->thread);
@@ -252,7 +252,7 @@ erx_fiasco_gate_wait(const erx_fiasco_caller_t *caller, uint64_t *taken, uint64_
 }
 
 int
-erx_fiasco_gate_cancel(const erx_fiasco_caller_t *caller, uint64_t *listed)
+erx_fiasco_gate_cancel_body(const erx_fiasco_caller_t *caller, uint64_t *listed)
 {
 	if (erx_fiasco_task(caller->task)->threads[caller->thread] == ERX_FIASCO_TASK_THREAD_ABSENT)
 		return (ERX_EINVAL);

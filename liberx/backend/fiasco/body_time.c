@@ -16,7 +16,7 @@
 #include "erx/abi.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
-#include "liberx/backend/fiasco/time.h"
+#include "liberx/backend/fiasco/time_page.h"
 
 int
 erx_fiasco_body_time_set_offset(const erx_fiasco_caller_t *caller,

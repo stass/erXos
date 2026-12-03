@@ -18,7 +18,7 @@
 #include "erx/core/dt.h"
 #include "erx/release.h"
 #include "erx/watchdog.h"
-#include "liberx/backend/fiasco/end_how.h"
+#include "liberx/backend/fiasco/end.h"
 #include "liberx/backend/fiasco/entropy.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
@@ -26,7 +26,9 @@
 /*
  * The root service (docs/design-fiasco.md, "The root service"): one thread that
  * owns the root's tables and receives every request and every fault of the root's
- * threads through one gate.
+ * threads through one gate. It also declares the task-side calls; these take raw handles,
+ * which in the root name the root's own table, so no body file includes this header (the
+ * chokepoint fiasco-body-includes). The bodies' effects of service.c are in service_effects.h.
  */
 
 /*
@@ -210,51 +212,68 @@ void	erx_fiasco_task_write(const void *bytes, size_t length);
  */
 void	erx_fiasco_utcb_store_bytes(const void *bytes, size_t length);
 
+
+/* Without ERX_VM_FIXED the address is ignored; *reserved says where it landed. */
+int	erx_vm_reserve(uint64_t space, uint64_t addr, uint64_t size, uint32_t flags, uint64_t *reserved)
+	    ERX_WARN_UNUSED_RESULT;
+int	erx_vm_commit(uint64_t space, uint64_t addr, uint64_t size) ERX_WARN_UNUSED_RESULT;
+int	erx_vm_decommit(uint64_t space, uint64_t addr, uint64_t size) ERX_WARN_UNUSED_RESULT;
+int	erx_vm_release(uint64_t space, uint64_t addr, uint64_t size) ERX_WARN_UNUSED_RESULT;
+int	erx_space_protect(uint64_t space, uint64_t addr, uint64_t size, uint32_t prot) ERX_WARN_UNUSED_RESULT;
+/*
+ * flags is ERX_MEM_JIT or 0; a JIT object is ERX_ERIGHTS from a task made without
+ * ERX_SPACE_JIT.
+ */
+int	erx_mem_create(uint64_t budget, uint64_t size, uint32_t flags, uint64_t *mem) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * Makes a group record with no home and returns its handle, from any task (the root's
+ * stub in group.c, a task's in task_start.c). The root's first also starts the root's
+ * dispatcher in it, which makes it the root's own group. parent is ignored: a recorded difference.
+ */
+int	erx_group_create(uint64_t budget, uint64_t parent, uint64_t *group) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * Writes up to max listed objects' labels, at most ERX_MSG_WORDS, into the caller's
+ * public UTCB and returns how many, each object once however often it fired. Never
+ * blocks. A worker is ERX_ETYPE. Local to the home task (park.c).
+ */
+int	erx_group_take_ready(uint32_t max) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * IRQ objects (docs/design-fiasco.md, "Interrupts and readiness"): kind is
+ * ERX_IRQ_SOFT, a doorbell, which any task makes, ERX_IRQ_LINE with selector the line,
+ * or ERX_IRQ_MSI with selector 0, the lowest free line of the manifest's MSI frame
+ * (docs/design-pcie.md, "The MSI frame on Fiasco"), which only the root makes; resource
+ * is ignored. An MSI's message is the frame's doorbell and the line's interrupt id, and
+ * every other kind's is zero. A line the kernel will not attach, taken or not there, is
+ * ERX_EBUSY; an object past the machine's ERX_FIASCO_IRQS_MAX, ERX_ENOMEM; an MSI when
+ * every line of the frame has an object, ERX_ELIMIT; a task's line or MSI, or an MSI on
+ * a platform without a frame, ERX_ENOTSUP; an MSI that names a selector, ERX_EINVAL.
+ */
+int	erx_irq_create(uint64_t budget, uint64_t resource, uint32_t kind, uint64_t selector,
+	    uint64_t *irq, erx_msi_message_t *message) ERX_WARN_UNUSED_RESULT;
+/*
+ * Binds the object to the group, or ERX_CAP_SELF for the caller's home, with the label
+ * its deliveries report; a line stays masked until the first ack after the bind. A bind waits until the group has a
+ * home with a dispatcher. Binding a bound object to its group again moves its label; to
+ * another group, ERX_ENOTSUP. A group's 65th object is ERX_ELIMIT. A group of ERX_CAP_NULL
+ * unbinds it. A task other than the root names only the group it is the home of or a
+ * group it created, as the target and as the group a bound object is in, and any other
+ * is ERX_ETYPE. The object needs BIND and the group SIGNAL, else ERX_ERIGHTS; a
+ * thread, the wire's other target, is ERX_ENOTSUP here.
+ */
+int	erx_irq_bind(uint64_t irq, uint64_t group, uint64_t label) ERX_WARN_UNUSED_RESULT;
+/*
+ * From any task holding the object. On a bound object, the first ack after the bind lets a line deliver, and each later
+ * one lets it deliver again after a delivery; an ack on an unbound object opens nothing, so a driver binds before its
+ * first ack, which differs from erXos's kernel, where it unmasks.
+ */
+int	erx_irq_ack(uint64_t irq) ERX_WARN_UNUSED_RESULT;
+int	erx_irq_trigger(uint64_t irq) ERX_WARN_UNUSED_RESULT;
+
 /* how is ERX_END_OFF or ERX_END_RESET; res is ignored. Returns only on a refusal. */
 int	erx_machine_end(uint64_t res, uint32_t how);
-
-/*
- * The end path (docs/design-fiasco.md, "The end path"): the first caller wins
- * and the rest sleep. With a fault, the root's, it first prints the crash frame; the
- * cause decides how the machine ends (erx_fiasco_end_how). Takes no lock.
- */
-_Noreturn void	erx_fiasco_end(erx_fiasco_end_cause_t cause, const erx_fault_t *fault);
-/*
- * A refusal's end: line is a NUL-terminated fixed line of the root's own ending in a newline. On
- * the service thread, which owns the log, it follows the records the log still holds, so the
- * console shows them in the order written; on any other thread the ring is skipped, as at
- * every end off the service thread (end.c).
- */
-_Noreturn void	erx_fiasco_end_refused(const char *line);
-/* A refused boot's end, the same with the line "erx: root task refused the boot: REASON". */
-_Noreturn void	erx_fiasco_end_boot_refused(const char *reason);
-/* The same for a missed pet, on the watchdog's own thread. */
-_Noreturn void	erx_fiasco_end_watchdog(const erx_watchdog_end_t *end);
-/* Whether an end has been taken, after which the board's watchdog is written no more (erx_fiasco_pm_wdt_step). */
-bool	erx_fiasco_end_taken(void);
-/* A task's fault: its crash frame on the console, with the machine going on. Only the service calls it. */
-void	erx_fiasco_task_crash_write(const erx_fault_t *fault);
-
-/*
- * The bodies service.c holds, which the body files call for their callers' tasks: the
- * debug log's line and a test task's write, the log's read and take into the root's own
- * window, the object report, and the thread calls (docs/design-fiasco.md, "Thread
- * creation").
- */
-int	erx_fiasco_debug_log_body(const erx_fiasco_caller_t *caller, const erx_fiasco_debug_log_view_t *request);
-int	erx_fiasco_task_write_body(const erx_fiasco_caller_t *caller, const erx_fiasco_task_write_view_t *request);
-int	erx_fiasco_log_read_body(const erx_fiasco_log_read_view_t *request, erx_fiasco_reply_t *reply);
-int	erx_fiasco_log_take_body(const erx_fiasco_log_take_view_t *request, erx_fiasco_reply_t *reply);
-int	erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_object_info_view_t *request,
-	    const erx_fiasco_arg_space_t *object);
-int	erx_fiasco_thread_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_create_view_t *request,
-	    const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group_arg,
-	    erx_fiasco_reply_t *reply);
-int	erx_fiasco_thread_start_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_start_view_t *request,
-	    const erx_fiasco_arg_thread_t *thread);
-int	erx_fiasco_thread_set_affinity_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread,
-	    uint64_t mask);
-int	erx_fiasco_thread_reap_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread);
 
 #ifdef ERX_FIASCO_TEST_HOOKS
 #include <stdatomic.h>
@@ -291,6 +310,13 @@ uint64_t erx_fiasco_test_empty_slot_call(void);
  */
 #define ERX_FIASCO_TEST_KU_MEM_REFUSED	INT64_C(-22)
 int64_t erx_fiasco_test_ku_mem_add(uint64_t, unsigned);
+/* Places at Fiasco's last object-space slot and past it (irq.c); NULL, or the failure line. */
+const char	*erx_fiasco_test_object_space_probe(uint64_t irq);/*
+ * How many of a task's messages the decoder refused (erx_fiasco_wire_decode): the root's
+ * for ERX_CAP_SELF, else the task a space handle of the root's names, until its join;
+ * UINT64_MAX for a handle that names none.
+ */
+uint64_t erx_fiasco_test_refused(uint64_t space);
 #endif
 
 #endif /* ERX_FIASCO_SERVICE_H */
