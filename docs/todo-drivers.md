@@ -949,7 +949,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   GPIO 34 to 39 are on-board rows with the tree's pulls (none on the clock, up on the rest), but the root's boot
   write sets functions only, so each keeps the pull the firmware left it, unread on the board. Reset pulls are down
   on GPIO 37 to 39 (Table 94), DAT1 to DAT3, where SDIO 3.00 section 8 (p.59) asks pull-ups on DAT[3:0]: an idle
-  DAT1 held low would read as a card interrupt once the attach passes CMD5. Set the pulls with `erx_pins`, or read
+  DAT1 held low would read as a card interrupt once the attach passes CMD5. The root's write cannot take the pulls
+  as it stands: it reaches the controller only through the window the tree confirms, which must be exactly the
+  record's (design-device-tree.md, "Facts into records"), and the board's tree states 180 bytes (`0xb4`, confirmed
+  by every `on-board pins set` boot), while GPIO_PUP_PDN_CNTRL_REG0 to REG3 lie at `0xe4` to `0xf0` (BCM2711 ARM
+  Peripherals, release 4, Table 63, printed p.66; Tables 90 to 93, pp.74-77). Whether a device's reach is the
+  SVD's register block within the confirmed window's page, or the record states `0xf4` and confirmation accepts a
+  tree range that starts the record's window, is a design decision of its own, which the `erx_pins` item above
+  meets as well. Set the pulls then, or read
   GPIO_PUP_PDN_CNTRL_REG2 on the board first; a failed SDIO pin under the pin driver also stops the storage domain,
   since the legacy controller shares its unit with EMMC2 (design-pinctrl's start-failure list names only UART0).
 * [Medium] WiFi, the legacy controller's record ([design-wifi.md](design-wifi.md#the-legacy-controllers-record)):
