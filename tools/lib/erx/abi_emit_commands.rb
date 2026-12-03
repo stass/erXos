@@ -93,11 +93,11 @@ module Erx
          "#define ERX_HOLD_UNITS #{units.size}",
          "#define ERX_HOLD_UNIT_DEFAULT #{units.index(&:default)}",
          "#define ERX_HOLD_X_LINE_MAX #{line_max}", '',
+         '/* letter, bytes, digits, per_line, span, column, beside: positional, as the commands are. */',
          'static const erx_hold_unit_t erx_hold_units[ERX_HOLD_UNITS] = {',
          *units.map do |unit|
-           "\t{ .letter = '#{unit.letter}', .bytes = #{unit.bytes}, .digits = #{unit.digits}, " \
-             ".per_line = #{unit.per_line}, .span = #{unit.span}, .column = #{unit.column}, " \
-             ".beside = #{BESIDE.fetch(unit.beside)} },"
+           "\t{ '#{unit.letter}', #{unit.bytes}, #{unit.digits}, #{unit.per_line}, #{unit.span}, #{unit.column}, " \
+             "#{BESIDE.fetch(unit.beside)} },"
          end,
          '};', '']
       end

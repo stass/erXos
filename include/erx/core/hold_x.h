@@ -21,6 +21,10 @@
 
 #include <erx/core/abi_hold_commands.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /*
  * The line of the units at address, which the prompt read: length bytes, a
  * whole number of units, all inside the unit's aligned block of span bytes,
@@ -40,5 +44,9 @@ size_t erx_hold_x_line(char *line, const erx_hold_unit_t *unit, const char *spac
  * two spaces and why, which is "not mapped" or "not memory".
  */
 size_t erx_hold_x_unread(char *line, const char *space, uint64_t address, const char *why);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif /* ERX_CORE_HOLD_X_H */
