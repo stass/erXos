@@ -1217,6 +1217,15 @@ bool		erx_dom_from_row(const erx_dom_origin_t *origin, uint32_t row);
  */
 bool		erx_dom_in_quota(const erx_dom_origin_t *origin);
 /*
+ * A principal's reserve (docs/design-system.md, "Domains per principal"):
+ * the memory and outer budgets of its configured rows, in *reserve. No
+ * request or session of the principal takes it, so each of its configured
+ * domains can always start again once its predecessor is retired. False
+ * when the sum wraps, which the boot's view refuses.
+ */
+bool		erx_dom_reserve(const erx_dom_view_t *view, uint32_t principal,
+		    uint64_t *reserve);
+/*
  * erx_dom_plan_session plans a session of session template `template` of
  * the view, under domain id `id`, domain pid `domain_pid` and name_len
  * bytes of `name`, the name the domain service chose; only the domain

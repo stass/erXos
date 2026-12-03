@@ -108,6 +108,14 @@ class DomCoreTest < Minitest::Test
     'record forgets the principal domain count' => ["\tprincipal->domains++;\n", ''],
     'record skips the reserve' => ["\tif (spec->origin.kind == ERX_DOM_CONFIGURED &&\n\t    !dom_system_reserve(view, &spec->grant))\n\t\treturn (ERX_EINVAL);\n", ''],
     'record forgets the grant' => ["\tdom->grant = spec->grant;\n", ''],
+    'room skips the principal reserve' =>
+      ["(spec->origin.kind != ERX_DOM_CONFIGURED &&\n", "(false &&\n"],
+    'room holds configured domains to the reserve' =>
+      ["(spec->origin.kind != ERX_DOM_CONFIGURED &&\n", "(true &&\n"],
+    'principal reserve counts configured records outside it' =>
+      ["\t\t    dom->origin.kind != ERX_DOM_CONFIGURED &&\n\t\t    (!dom_add(outside", "\t\t    (!dom_add(outside"],
+    'principal reserve forgets the remains' =>
+      ["\t\t    !dom_add(outside, remains->bytes, &outside))\n\t\t\treturn (false);\n", "\t\t    false)\n\t\t\treturn (false);\n"],
     'reserve counts every origin' => ["\tif (dom->origin.kind != ERX_DOM_CONFIGURED)\n\t\treturn (false);\n", ''],
     'reserve counts an ended domain' => ["\tcase ERX_DOM_RUNNING:\n\t\treturn (true);\n\tcase ERX_DOM_FREE:\n\tcase ERX_DOM_ENDED:\n",
                                          "\tcase ERX_DOM_RUNNING:\n\tcase ERX_DOM_ENDED:\n\t\treturn (true);\n\tcase ERX_DOM_FREE:\n"],
@@ -240,7 +248,14 @@ class DomCoreTest < Minitest::Test
     'restart_held' => '0 principal=0,1048576',
     'restart_held_same_id' => EINVAL.to_s,
     'restart_stale' => EINVAL.to_s,
-    'restart_stale_fits' => '0'
+    'restart_stale_fits' => '0',
+    'reserve_beside_live' => '0',
+    'reserve_taken' => ENOMEM.to_s,
+    'reserve_fits' => '0',
+    'reserve_restart' => '0 principal=2,61865984',
+    'reserve_remains' => "#{ENOMEM} principal=0,1048576",
+    'reserve_remains_fits' => '0',
+    'reserve_overflow' => ENOMEM.to_s
   }.freeze
 
   def test_each_record_moves_the_view_as_the_domain_then_lives

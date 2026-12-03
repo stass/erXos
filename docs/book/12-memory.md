@@ -224,7 +224,10 @@ the new domain's own and outer budgets to what the principal's domains
 have already carved. If the sum passes the principal's memory, the
 domain is refused with `ERX_ENOMEM`. A principal with 1 GiB whose
 domains have carved 600 MiB cannot start a domain that asks for 500
-MiB. An app's domain must also fit the apps budget beside what every
+MiB. A session or a requested domain must also leave whole the
+principal's reserve, the memory of its configured domains, so a
+configured domain that ends finds its share again on restart. An
+app's domain must also fit the apps budget beside what every
 other app's domains have carved. This arithmetic is built.
 
 Holding a running domain to its wall is not. As built:

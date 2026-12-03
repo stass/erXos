@@ -708,7 +708,17 @@ A principal's quota of domains counts the domains it requests: its
 sessions and what its domains create. A configured domain takes no
 place in it, since its manifest row is its place, so the quota is the
 number of the principal's sessions that can live at once, and no
-session can take the place a configured domain's restart needs. The
+session can take the place a configured domain's restart needs. Its
+memory is held the same way: the memory a principal's configured
+domains need is its reserve, and a session or a requested domain is
+admitted only if it fits the principal's budget beside that reserve
+and everything else the principal's other domains still hold, ended
+ones not yet retired and outer budgets a survivor's connection keeps
+among them. A configured domain that ends gives its memory back, and
+its restart finds it there once no survivor still holds a connection
+to a retired domain of the principal
+([design-system.md, Resource policy](../design-system.md#resource-policy)).
+The
 build counts every connection the manifest makes, one for each pair of
 domains it joins, against both domains' connection quotas, with one
 more for a predecessor whose connections are still closing, and derives

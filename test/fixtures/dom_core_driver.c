@@ -1010,6 +1010,98 @@ restarts(void)
 	printf("record restart_stale_fits %d\n", (int)erx_dom_plan_record(&view, &again));
 }
 
+/* Plans request id of mib MiB and a 1 MiB outer budget into plan; its status. */
+static erx_status_t
+reserve_plan(uint32_t id, uint64_t mib, erx_dom_plan_t *plan)
+{
+	erx_dom_spec_t req = base_request();
+
+	req.id = id;
+	req.memory = mib * MIB;
+	return (erx_dom_plan_request(&view, &req, NULL, 0, plan));
+}
+
+/* reserve_plan's request, recorded when it is admitted; its status. */
+static erx_status_t
+reserve_request(uint32_t id, uint64_t mib)
+{
+	erx_dom_plan_t plan;
+	erx_status_t status;
+
+	status = reserve_plan(id, mib, &plan);
+	if (status == ERX_OK && erx_dom_plan_record(&view, &plan) != ERX_OK)
+		failures++;
+	return (status);
+}
+
+/* Ends and retires domain id, whose system connection closes first. */
+static void
+reserve_retire(uint32_t id)
+{
+	erx_dom_teardown_t teardown;
+
+	for (uint32_t slot = 0; slot < NDOMAINS; slot++)
+		if (domains[slot].id == id)
+			domains[slot].state = ERX_DOM_ENDED;
+	for (uint32_t row = 0; row < NCONNECTIONS; row++)
+		if (connections[row].a == ERX_SYSTEM_DOMAIN_ID && connections[row].b == id)
+			connections[row] = (erx_dom_connection_t){ 0 };
+	if (erx_dom_plan_retire(&view, id, &teardown) != ERX_OK) {
+		failures++;
+		return;
+	}
+	erx_dom_retire_record(&view, &teardown);
+}
+
+/*
+ * The principal's reserve, its configured row's 5 MiB of 64, which no
+ * request or session takes. Beside the living configured domain and a
+ * 50 MiB request, a 9 MiB request fits exactly, the configured record
+ * counting inside the reserve. The configured domain ends and retires:
+ * a 10 MiB request fits the 14 MiB free but not the 9 MiB outside the
+ * reserve, so it is refused; a 9 MiB one is admitted, and the restart
+ * still fits, held to the budget alone. A survivor's connection keeps
+ * a retired request's outer budget carved, which counts outside the
+ * reserve; and a reserve whose sum wraps refuses every request.
+ */
+static void
+reserves(void)
+{
+	erx_dom_plan_t plan;
+
+	reset_view();
+	if (erx_dom_plan_configured(&view, 6, 0, ERX_DOM_PID_NONE, &plan) != ERX_OK ||
+	    erx_dom_plan_record(&view, &plan) != ERX_OK ||
+	    reserve_request(5, 49) != ERX_OK) {
+		failures++;
+		return;
+	}
+	printf("record reserve_beside_live %d\n", (int)reserve_plan(8, 8, &plan));
+	reserve_retire(6);
+	printf("record reserve_taken %d\n", (int)reserve_request(8, 9));
+	printf("record reserve_fits %d\n", (int)reserve_request(8, 8));
+	printf("record reserve_restart %d principal=%u,%llu\n",
+	    (int)erx_dom_plan_configured(&view, 7, 0, ERX_DOM_PID_NONE, &plan),
+	    principal.domains, (unsigned long long)principal.carved);
+
+	/* Request 5 retires while domain 9 holds their connection: 1 MiB remains. */
+	reset_view();
+	if (reserve_request(5, 49) != ERX_OK) {
+		failures++;
+		return;
+	}
+	connections[NCONNECTIONS - 1] = (erx_dom_connection_t){ .number = 50,
+	    .a = 5, .b = 9, .closing = true };
+	reserve_retire(5);
+	printf("record reserve_remains %d principal=%u,%llu\n", (int)reserve_request(8, 58),
+	    principal.domains, (unsigned long long)principal.carved);
+	printf("record reserve_remains_fits %d\n", (int)reserve_request(8, 57));
+
+	reset_view();
+	configured.memory = UINT64_MAX - ERX_PAGE_SIZE + 1;
+	printf("record reserve_overflow %d\n", (int)reserve_request(8, 1));
+}
+
 /*
  * erx_dom_plan_record: each recorded plan is what the next plan sees, a
  * configured domain's record keeps its grant and its system
@@ -1058,6 +1150,7 @@ records(void)
 	principal.carved = UINT64_MAX;
 	print_record("carve_overflow", erx_dom_plan_record(&view, &plan), &plan);
 	restarts();
+	reserves();
 	return (failures == 0 ? 0 : 1);
 }
 

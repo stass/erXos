@@ -137,6 +137,8 @@ static erx_status_t dom_check_sizes(const erx_dom_spec_t *,
 static erx_status_t dom_check_grants(const erx_dom_spec_t *,
 		    const erx_dom_view_t *, const erx_dom_principal_t *);
 static bool	dom_remains_hold(const erx_dom_view_t *, uint32_t);
+static bool	dom_keeps_reserve(const erx_dom_view_t *,
+		    const erx_dom_principal_t *, uint64_t);
 static erx_status_t dom_check_room(const erx_dom_spec_t *,
 		    const erx_dom_view_t *, const erx_dom_principal_t *,
 		    erx_dom_plan_t *);
@@ -507,9 +509,46 @@ dom_remains_hold(const erx_dom_view_t *view, uint32_t id)
 }
 
 /*
+ * Whether need, the bytes of a domain that is not configured, leaves its
+ * principal's reserve (erx_dom_reserve) whole: the principal's carve
+ * outside the reserve, need and the reserve fit its memory. Outside the
+ * reserve is every record of the principal that is not configured, living
+ * or ended and not yet retired, and every remains of it, a configured
+ * domain's too, since that domain's restart needs its whole share again.
+ * Summed from the records at each call, so no count can drift from them.
+ */
+static bool
+dom_keeps_reserve(const erx_dom_view_t *view,
+    const erx_dom_principal_t *principal, uint64_t need)
+{
+	const erx_dom_t *dom;
+	const erx_dom_remains_t *remains;
+	uint64_t outside = 0, reserve, total;
+
+	for (uint32_t index = 0; index < view->max_domains; index++) {
+		dom = &view->domains[index];
+		if (dom->id != 0 && dom->principal == principal->number &&
+		    dom->origin.kind != ERX_DOM_CONFIGURED &&
+		    (!dom_add(outside, dom->own_bytes, &outside) ||
+		    !dom_add(outside, dom->outer_bytes, &outside)))
+			return (false);
+	}
+	for (uint32_t index = 0; index < view->max_remains; index++) {
+		remains = &view->remains[index];
+		if (remains->id != 0 && remains->principal == principal->number &&
+		    !dom_add(outside, remains->bytes, &outside))
+			return (false);
+	}
+	return (erx_dom_reserve(view, principal->number, &reserve) &&
+	    dom_add(outside, need, &total) && dom_add(total, reserve, &total) &&
+	    total <= principal->memory);
+}
+
+/*
  * Room for the domain: a free record, an id neither a record nor remains
- * hold, the principal's quota, its budget and, for an app entry, the apps
- * budget beside every app's sessions (dom_apps_hold),
+ * hold, the principal's quota, its budget, for a domain that is not
+ * configured the principal's reserve (dom_keeps_reserve), for an app entry
+ * the apps budget beside every app's sessions (dom_apps_hold),
  * and a free connection row for the system connection. Fills the plan's
  * slot and connection.
  */
@@ -536,6 +575,8 @@ dom_check_room(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 	if (!dom_add(spec->memory, spec->outer, &need) ||
 	    !dom_add(principal->carved, need, &carved) ||
 	    carved > principal->memory ||
+	    (spec->origin.kind != ERX_DOM_CONFIGURED &&
+	    !dom_keeps_reserve(view, principal, need)) ||
 	    (erx_dom_app_principal(view, principal->number) && !dom_apps_hold(view, need)))
 		return (ERX_ENOMEM);
 
@@ -633,6 +674,24 @@ bool
 erx_dom_in_quota(const erx_dom_origin_t *origin)
 {
 	return (origin->kind == ERX_DOM_REQUEST || origin->kind == ERX_DOM_SESSION);
+}
+
+bool
+erx_dom_reserve(const erx_dom_view_t *view, uint32_t principal,
+    uint64_t *reserve)
+{
+	const erx_dom_configured_t *row;
+	uint64_t sum = 0;
+
+	for (uint32_t index = 0; index < view->nconfigured; index++) {
+		row = &view->configured[index];
+		if (row->principal == principal &&
+		    (!dom_add(sum, row->memory, &sum) ||
+		    !dom_add(sum, row->outer, &sum)))
+			return (false);
+	}
+	*reserve = sum;
+	return (true);
 }
 
 /*
@@ -1362,7 +1421,11 @@ erx_dom_plan_record(erx_dom_view_t *view, const erx_dom_plan_t *plan)
 	    plan->slot >= view->max_domains ||
 	    view->domains[plan->slot].id != 0)
 		return (ERX_EINVAL);
-	/* A plan made against an older view may no longer leave the reserve. */
+	/*
+	 * A plan made against an older view may no longer leave system's
+	 * grant reserve. Its principal's memory needs no second look: every
+	 * entry plans, applies and records under the library's one lock.
+	 */
 	if (spec->origin.kind == ERX_DOM_CONFIGURED &&
 	    !dom_system_reserve(view, &spec->grant))
 		return (ERX_EINVAL);

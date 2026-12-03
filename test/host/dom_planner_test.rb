@@ -564,6 +564,15 @@ class DomPlannerTest < Minitest::Test
     assert_match(/the domain library refuses configured domain alpha with inval/, error.message)
   end
 
+  # The boot sums a principal's configured rows into its reserve, which only a configured
+  # domain takes: two rows of 2^63 bytes each wrap the sum, and the view refuses it.
+  def test_a_reserve_past_two_to_the_64_fails_the_build
+    source = with_domains('alpha', 'beta').sub("limits app\n  memory 4194304", "limits app\n  memory 9223372036854775808")
+    error = assert_raises(Erx::Manifest::Invalid) { admit(source) }
+    assert_equal 'view', error.field, error.message
+    assert_match(/refuses the manifest's view: a principal's configured domains' budgets sum past 2\^64 bytes/, error.message)
+  end
+
   # Two grants whose exact rates sum to 2.325 CPUs, what system's 3.1 CPUs keep past the
   # reserve, which the library's thousandths, each rounded up, put one over: planned in
   # boot order against the first's record, the second is refused.

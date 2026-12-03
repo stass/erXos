@@ -3098,8 +3098,8 @@ from a control slot, and the agent acts only on the system domain's.
   its slots or the name would bind one past its `names`, `{error,
   name_taken}` when a live domain holds the name or another principal has
   bound it, `{error, {limit, Name}}` when a limit exceeds the principal's
-  ceiling, `{error, no_memory}` when the principal's budget cannot fund the
-  domain, `{error, system_limit}` when domain ids are exhausted or the
+  ceiling, `{error, no_memory}` when the principal's budget, beside its configured
+  domains' reserve, cannot fund the domain, `{error, system_limit}` when domain ids are exhausted or the
   caller's domain is at its `connections`, `{error, bad_identifier}` when
   the name is not an identifier
   ([design-system.md](design-system.md#identifiers)), `{error, {boot,
@@ -3952,7 +3952,7 @@ own domain.
 | The peer's flag set changes semantics in a way tests miss | medium | medium | the two-node differential suite; a closed compatibility table with a test per entry |
 | Printing local pids as `<D.N.S>` breaks code that parses pid text | low | low | OTP's suites find it; each case is a documented difference |
 | A frame admitted by the funnel crashes ERTS's decoder | low | high | the positive grammar; fuzzing funnel and decoder together; the differential against `binary_to_term/1` |
-| A runtime that never answers `connection_down` keeps a dead peer's lane memory | low | low | bounded by that runtime's own `connections` quota; the inspector shows the connection closing and the party that holds it; it holds one outer budget's size of the dead peer's principal's memory, so a principal at its memory ceiling cannot restart the dead domain until the runtime lets go, while the dead domain's record and its place in its principal's `domains` go at its end |
+| A runtime that never answers `connection_down` keeps a dead peer's lane memory | low | low | bounded by that runtime's own `connections` quota; the inspector shows the connection closing and the party that holds it; it holds one outer budget's size of the dead peer's principal's memory, so a principal at its memory ceiling cannot restart the dead domain, nor admit a session or request, since remains stand outside the configured domains' reserve, until the runtime lets go; while the dead domain's record and its place in its principal's `domains` go at its end |
 | The domain service is on the path of every introduction | low | low | introductions happen at creation and at grants, not per message; the domain library's plan is bounded work |
 
 How a principal comes to hold a domain name, bound by first use within

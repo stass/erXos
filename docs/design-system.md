@@ -383,10 +383,12 @@ violation fails the build with the property, the record and the field:
    the system domain's baseline and its reservation for `max_domains`
    admitted domains ([Resource policy](#resource-policy)), the unconfined
    devices' memory and the domain library's tables fit within
-   `root_memory`; each configured domain's two budgets fit within its
-   principal's; the shares of `system` and `users` sum within the root
-   group, the configured domains' grants within `system`, each principal's
-   share within `users`, and each sub-space grant within its domain's;
+   `root_memory`; each principal's configured domains' budgets together
+   fit within its budget, as its reserve
+   ([Resource policy](#resource-policy), "Domains per principal"); the
+   shares of `system` and `users` sum within the root group, the
+   configured domains' grants within `system`, each principal's share
+   within `users`, and each sub-space grant within its domain's;
    and the configured domains, the principals' quotas of domains and the
    apps row's `max` sum within `max_domains`, every living domain being a
    configured row's or one of its principal's quota.
@@ -1418,7 +1420,7 @@ the one entry that waits, is a dirty I/O NIF
 | `erx_dom_create(spec)` | validates an `erx_dom_spec_t` into a plan and applies it ([Creating a domain](#creating-a-domain)); a configured row's plan also gives the domain the devices the manifest places on that row ([Devices](#devices)) | the domain's record, with the number of its connection to the system domain and the system domain's values of that connection's objects, or the failing step's status after every applied step is undone, `ERX_EBUSY` when a device of the row is held by a living domain |
 | `erx_dom_start(id)` | starts the built domain's first thread | `ERX_OK`; `ERX_EDEAD` for a stopped space; `ERX_EINVAL` for any state but built |
 | `erx_dom_stop(id, status)` | stops the domain's space, and with it every sub-space below it | `ERX_OK`; `ERX_EINVAL` for an unknown or ended id |
-| `erx_dom_resize(id, memory)` | resizes a running domain's own budget with `erx_budget_resize`, guarantee and cap together, within its principal's budget ([Resource policy](#resource-policy)); refuses a configured domain, whose sizes are the manifest's (A10) | `ERX_OK`; `ERX_EINVAL` for an unknown, ended or configured id; `ERX_ENOMEM` when the principal's budget cannot cover the growth, after which nothing changes |
+| `erx_dom_resize(id, memory)` | resizes a running domain's own budget with `erx_budget_resize`, guarantee and cap together, within its principal's budget outside the reserve ([Resource policy](#resource-policy), "Domains per principal"); refuses a configured domain, whose sizes are the manifest's (A10) | `ERX_OK`; `ERX_EINVAL` for an unknown, ended or configured id; `ERX_ENOMEM` when the principal's budget outside its reserve cannot cover the growth, after which nothing changes |
 | `erx_dom_destroy(id)` | destroys the stopped domain's own budget, which deletes at once every object charged to it and to every budget carved from it; the fault thread calls it at the exit record | `ERX_OK`; `ERX_EINVAL` unless the domain has stopped |
 | `erx_dom_retire(id)` | releases an ended domain: destroys its crash area, frees its record and gives its principal back the domain and its own budget's bytes; destroys its outer budget when no connection names the domain, and otherwise keeps the outer budget as the domain's remains, which the disconnect of its last connection destroys; the domain service calls it once the crash area is read and the system connection disconnected, without waiting for any other connection | `ERX_OK`; `ERX_EINVAL` unless the domain has ended; `ERX_EBUSY` while its system connection stands |
 | `erx_dom_connect(a, b, a_reads, b_reads, area, area_reader)` | creates a connection between two built or running domains: carves from each domain's outer budget a child budget for the connection; creates two sides, `b`'s sized `a_reads` and charged to `a`'s child, since `a` reads it, and `a`'s sized `b_reads` and charged to `b`'s child; two bells, each charged to the child of the domain whose group it is bound to; and, when `area` is not 0, a pixel area of `area` bytes, charged to the child of `area_reader`, which maps it read-only while the other party writes it ([design-display.md](design-display.md#the-pixel-area)); gives each domain its share ([Authority](#authority)) | the connection's number and each domain's values; `ERX_ENOMEM` when a reader's outer budget cannot cover its child; `ERX_ELIMIT` for a full table; `ERX_EINVAL` for a domain outside built or running, for `a == b`, for an `area` that is not a whole number of pages, or for an `area` whose `area_reader` is neither, or an `area_reader` other than 0 without one |
@@ -1593,7 +1595,10 @@ baseline remains the manifest's; runtime changes do not edit it.
    `grant`; for a configured origin, that the complete service-grant
    set satisfies the same system-reserve predicate as the manifest
    checker; for a requested domain or a session, that the principal
-   holds fewer such domains than its quota (`erx_dom_in_quota`); and that
+   holds fewer such domains than its quota (`erx_dom_in_quota`); that
+   its two budgets fit its principal's, and for a domain that is not
+   configured, beside the principal's reserve ([Resource policy](#resource-policy),
+   "Domains per principal"); and that
    a record is free, since the configured rows and the quotas sum within
    the manifest's `max_domains`; that `ERX_DOM_SECRET` is set exactly when the release is
    the one marked `ERX_ENTRY_SEAL`, and that no other living domain holds
@@ -4024,7 +4029,7 @@ table passes no budget with `DESTROY`, so no domain resizes a budget of
 its own (A7). The policy corrects the size of a domain it created at run
 time with `erx_budget_resize` through the domain library's
 `erx_dom_resize`, which moves the own budget's guarantee and cap together
-within the principal's, so a domain is resized without being restarted;
+within the principal's, outside its reserve, so a domain is resized without being restarted;
 a shrink beneath what the domain holds leaves the excess counted in the
 principal's room until the domain frees it, with every charge that would
 raise the domain's spending refused meanwhile, which is the one way a
@@ -4107,7 +4112,21 @@ manifest row is its place, as it binds its name outside the `names`
 quota, so no session or creation holds the place a configured domain's
 restart needs, and a principal's quota is the number of its sessions
 that can live at once, which the manifest check counts (properties 18
-and 20). Each principal
+and 20). Memory is held the same way: each principal has a reserve,
+the memory and outer budgets of its configured rows
+(`erx_dom_reserve`), a sum the boot's view refuses if it passes 2^64
+bytes. The library's room check, the one place every domain is
+admitted, admits a configured domain against its principal's budget
+alone, and any other domain only when its own two budgets, the reserve
+and its principal's carve outside the reserve fit within the budget,
+or refuses it with `ERX_ENOMEM`. Outside the reserve is every record of
+the principal that is not configured, living or ended and not yet
+retired, and every remains row of the principal, a configured domain's
+too, summed from those records at each admission. So a retired
+configured domain's bytes go back to its principal but no session or
+request takes them, and its restart fits once it is retired while
+the principal holds no remains, each of which, however it was left,
+stands outside the reserve until its last connection closes. Each principal
 also has a `names` quota, 64 by default, of node names it may bind within
 the boot ([Identifiers](#identifiers)), so that the atoms the system
 domain makes of peer node names are bounded by the sum of the quotas the

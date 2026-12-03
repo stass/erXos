@@ -990,6 +990,7 @@ boot_configured(erx_dom_view_t *view, const erx_manifest_view_t *manifest, erx_d
 	erx_mf_limits_t profile;
 	erx_dom_configured_t *row;
 	const char *strings, *reason;
+	uint64_t reserve;
 	uint32_t held, records, drives;
 	bool block;
 
@@ -1052,6 +1053,9 @@ boot_configured(erx_dom_view_t *view, const erx_manifest_view_t *manifest, erx_d
 		row->place = UINT32_MAX;
 		view->nconfigured = index + 1;
 	}
+	for (uint32_t index = 0; index < view->nprincipals; index++)
+		if (!erx_dom_reserve(view, view->principals[index].number, &reserve))
+			return ("manifest: a principal's configured domains' budgets sum past 2^64 bytes");
 	return (boot_places(configured, view->nconfigured, manifest));
 }
 

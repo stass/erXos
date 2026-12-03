@@ -36,6 +36,28 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `Record` and have the checker, `Manifest::Edit` and `FacetNames` call them. `Edit.repoint` also writes
   its `to` unchecked, and the printer writes an unquoted token verbatim, so a value with a space or newline
   would not read back as one word; refuse such a token where the printer writes it.
+* [Medium] A configured domain's restart is admitted against its principal's
+  budget alone (`dom_check_room`, `liberx/system/dom_core.c`), so while one
+  configured row is down another row's restart can take its share when a
+  survivor still holds remains: row r retired and held back by its restart
+  limit, row q retired with remains and restarted at once, and r's restart
+  is then refused with `ERX_ENOMEM` until q's survivor answers
+  `connection_down`, which nothing bounds. Either admit a configured domain
+  only if every other configured row with no record keeps its whole share,
+  or refuse a configured restart while its own row's remains exist. A
+  change to the decided admission shape, for the advisors.
+* [Medium] The principal's memory reserve assumes one record per configured
+  row; `dom_check_origin` checks only the row's range, and the
+  `restart_stale` cases of `test/fixtures/dom_core_driver.c` record two of
+  one row. Refusing a configured plan whose row already has a record
+  (living, or ended and not retired) would make the reserve hold by
+  construction; the domain service retires before it restarts, so the
+  refusal would bind only a service bug.
+* [Low] Remains count outside a principal's reserve even when their row is
+  down, so on `config/manifest/qemu-virt-development.txt` root's re-login
+  is refused while two configured domains are down with survivors that
+  have not answered `connection_down`; the refusal ends when a survivor
+  answers. Size the system principal's slack for it, or accept it.
 * [Medium] A keeper's restart of a crashed session can be refused once with `{refused,no_memory}` before the
   next retry succeeds, seen with a principal whose memory is exactly one session wall plus one outer budget:
   the ended domain's budget is apparently not back when the keeper retries (`erlang/apps/erx_starter`, the domain
