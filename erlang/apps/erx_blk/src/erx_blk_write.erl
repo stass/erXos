@@ -54,9 +54,10 @@
 -export([sd_plan/1, sd_read_plan/4, sd_write_plan/4, sd_status_plan/1, sd_probe_timeout_plan/1,
          sd_shape/1]).
 -export([sd_issue/2, sd_feed/3]).
+-export([sdio_plan/1, sdio_command/1, sdio_shape/1, sdio_issue/2, sdio_feed/3]).
 -export([bot_cbw/2, bot_command/3, bot_data_out/3]).
 
--export_type([sd_command/0, sd_plan/0]).
+-export_type([sd_command/0, sd_plan/0, sdio_plan/0, sdio_step/0]).
 
 -include("generated/erx_abi.hrl").
 -include("generated/erx_hw_sdhci.hrl").
@@ -370,12 +371,14 @@ sd_address(Sector, #{addressing := byte}) -> Sector * ?SD_BLOCK;
 sd_address(Sector, #{addressing := block}) -> Sector.
 
 sd_plan_of(Index, Arg, Response, Blocks, Feed) ->
-    #sd_plan{command = sd_build(Index, Arg, Response, Blocks), response = Response, data = Blocks,
+    #sd_plan{command = sd_build(Index, Arg, Response, Blocks, true), response = Response, data = Blocks,
              feed = Feed}.
 
 %% The command: the cmdtm word from the generated field macros, transfer mode
-%% and command, DMA always off; blksizecnt for a data command.
-sd_build(Index, Arg, Response, Blocks) ->
+%% and command, DMA always off; blksizecnt for a data command. AutoStop sets
+%% Auto CMD12 on a multiple-block transfer, which SD memory needs and a counted
+%% CMD53 does not.
+sd_build(Index, Arg, Response, Blocks, AutoStop) ->
     {Resp, Crc, IndexCheck} = sd_response(Response),
     Data = case Blocks of none -> 0; _ -> 1 end,
     Command = ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_PUT(Index)
@@ -384,7 +387,7 @@ sd_build(Index, Arg, Response, Blocks) ->
         bor ?ERX_HW_SDHCI_CMDTM_CMD_CRC_PUT(Crc)
         bor ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_CHECK_PUT(IndexCheck)
         bor ?ERX_HW_SDHCI_CMDTM_CMD_DATA_PUT(Data),
-    #{argument => Arg, word => Command bor sd_mode(Blocks), blksizecnt => sd_blksizecnt(Blocks),
+    #{argument => Arg, word => Command bor sd_mode(Blocks, AutoStop), blksizecnt => sd_blksizecnt(Blocks),
       dat => Blocks =/= none orelse Response =:= r1b}.
 
 sd_response(none) -> {?ERX_HW_SDHCI_CMDTM_CMD_RESP_NONE, 0, 0};
@@ -396,14 +399,15 @@ sd_response(r1b) -> {?ERX_HW_SDHCI_CMDTM_CMD_RESP_BITS48_BUSY, 1, 1}.
 %% The transfer mode (sdhci.c:1730-1743): block count enabled for every data
 %% command, multiple blocks and Auto CMD12 for more than one, the direction;
 %% TRNS_DMA is never set, and erx_device:command/2 refuses a word that sets it.
-sd_mode(none) ->
+sd_mode(none, _AutoStop) ->
     0;
-sd_mode({Direction, _Size, Count}) ->
+sd_mode({Direction, _Size, Count}, AutoStop) ->
     Multiple = case Count of 1 -> 0; _ -> 1 end,
     Read = case Direction of read -> 1; write -> 0 end,
+    Stop = case AutoStop of true -> Multiple; false -> 0 end,
     ?ERX_HW_SDHCI_CMDTM_TRNS_BLK_CNT_EN_PUT(1)
         bor ?ERX_HW_SDHCI_CMDTM_TRNS_MULTI_PUT(Multiple)
-        bor ?ERX_HW_SDHCI_CMDTM_TRNS_ACMD12_PUT(Multiple)
+        bor ?ERX_HW_SDHCI_CMDTM_TRNS_ACMD12_PUT(Stop)
         bor ?ERX_HW_SDHCI_CMDTM_TRNS_READ_PUT(Read).
 
 sd_blksizecnt(none) ->
@@ -418,8 +422,16 @@ sd_blksizecnt({_Direction, Size, Count}) ->
 %% word, the one write erx_device:command/2 makes. Each write is spaced by
 %% erx_blk_sd_regs.
 %% An inhibited command touches nothing but `present`.
--spec sd_issue(erx_blk_sd_regs:regs(), sd_plan()) -> {ok, erx_blk_sd_regs:regs()} | {error, {device, inhibit}}.
-sd_issue(Regs, #sd_plan{command = #{argument := Arg, word := Word, blksizecnt := BlkSizeCnt, dat := Dat}}) ->
+%% A handle of kind sdio is refused before any access, as sdio_issue/2 refuses one of kind sd.
+-spec sd_issue(erx_blk_sd_regs:regs(), sd_plan()) ->
+          {ok, erx_blk_sd_regs:regs()} | {error, {device, inhibit} | {sd_refused, kind}}.
+sd_issue(Regs, #sd_plan{command = Command}) ->
+    case erx_blk_sd_regs:kind(Regs) of
+        sd -> issue(Regs, Command);
+        _Other -> {error, {sd_refused, kind}}
+    end.
+
+issue(Regs, #{argument := Arg, word := Word, blksizecnt := BlkSizeCnt, dat := Dat}) ->
     Dev = erx_blk_sd_regs:device(Regs),
     case sd_wait_inhibit(Dev, Dat, erlang:monotonic_time(microsecond) + ?INHIBIT_US) of
         ok ->
@@ -455,4 +467,164 @@ sd_feed(Regs, #sd_plan{data = {write, Size, Count}, feed = Feed}, Index)
     Dev = erx_blk_sd_regs:device(Regs),
     erx_device:write_fifo(Dev, data, binary:part(Feed, Index * Size, Size));
 sd_feed(_Regs, _Plan, Index) ->
+    {error, {feed, Index}}.
+
+%%% The SDIO card
+
+%% The SDIO table (docs/design-wifi.md, "Commands go through erx_blk_write"):
+%% the commands the SDIO host issues to the legacy controller's I/O card, each
+%% with the response the controller takes. R4, CMD5's I/O OCR, has neither CRC
+%% nor index, as R3; R5 and R6 have R1's form; CMD7's R1b adds busy on DAT0
+%% (FreeBSD mmcreg.h:87-94). The SDIO specification is not among the sources
+%% read, so CMD5, CMD52 and CMD53 and their argument fields rest on OpenBSD's
+%% sdmmc_ioreg.h:23-50 and FreeBSD's mmcreg.h:542-547, which agree: CMD52's
+%% write flag in bit 31, function in 30:28, read-after-write in 27, register
+%% address in 25:9 and data byte in 7:0; CMD53's write flag, function, block
+%% mode in 27, incrementing address in 26, address in 25:9 and count in 8:0.
+%% A step this table does not build is refused, so no SD memory command
+%% reaches the I/O card, and sdio_issue/2 issues only on a record of kind sdio.
+-define(SDIO_WRITE, 16#80000000).
+-define(SDIO_FUNCTION_SHIFT, 28).
+-define(SDIO_RAW, 16#08000000).
+-define(SDIO_BLOCK_MODE, 16#08000000).
+-define(SDIO_INCREMENT, 16#04000000).
+-define(SDIO_ADDRESS_SHIFT, 9).
+-define(SDIO_ADDRESS_MAX, 16#1FFFF).
+%% A byte-mode CMD53 carries 1 to 512 bytes, 512 written as a count of 0; a
+%% block-mode one 1 to 511 blocks, since a count of 0 is the transfer that only
+%% an abort ends, which the table never builds. 2,048 bytes is the largest
+%% block a function's block size register names.
+-define(SDIO_BYTES_MAX, 512).
+-define(SDIO_BLOCKS_MAX, 511).
+-define(SDIO_BLOCK_SIZE_MAX, 2048).
+%% CMD5's argument is the I/O OCR's voltage window, bits 23:4; S18R, bit 24,
+%% the request to switch to 1.8 V, is outside it, so no CMD5 the table builds
+%% asks for 1.8 V (sdmmc_ioreg.h:61; mmcreg.h:164).
+-define(SDIO_OCR_WINDOW, 16#00FFFFF0).
+-define(IS_SDIO_FUNCTION(F), (is_integer(F) andalso F >= 0 andalso F =< 7)).
+-define(IS_SDIO_BLOCKS(Size, Count), (is_integer(Size) andalso Size >= 1 andalso Size =< ?SDIO_BLOCK_SIZE_MAX
+                                      andalso is_integer(Count) andalso Count >= 1 andalso Count =< ?SDIO_BLOCKS_MAX)).
+-define(IS_SDIO_ADDRESS(A), (is_integer(A) andalso A >= 0 andalso A =< ?SDIO_ADDRESS_MAX)).
+
+%% One SDIO command as the caller names it. A CMD53 read names its data as
+%% `{bytes, N}` or `{blocks, Size, Count}`; a write gives the bytes, in byte
+%% mode or as Count blocks of Size.
+-type sdio_function() :: 0..7.
+-type sdio_address() :: 0..16#1FFFF.
+-type sdio_step() :: {io_send_op_cond, non_neg_integer()}
+                   | send_relative_addr
+                   | {select, 1..16#FFFF}
+                   | {direct, read, sdio_function(), sdio_address()}
+                   | {direct, write, sdio_function(), sdio_address(), byte()}
+                   | {extended, read, sdio_function(), sdio_address(), incr | fixed,
+                      {bytes, 1..512} | {blocks, pos_integer(), 1..511}}
+                   | {extended, write, sdio_function(), sdio_address(), incr | fixed,
+                      {bytes, binary()} | {blocks, pos_integer(), binary()}}.
+
+%% A command ready to issue on an I/O card, made only by sdio_plan/1: the
+%% built command, the response, the data phase, and a write's bytes, which
+%% sdio_feed/3 alone writes to `data`.
+-record(sdio_plan, {command :: sd_command(), response :: r4 | r5 | r6 | r1b,
+                    data :: none | {read | write, pos_integer(), pos_integer()},
+                    feed = none :: none | binary()}).
+-opaque sdio_plan() :: #sdio_plan{}.
+
+-spec sdio_plan(term()) -> {ok, sdio_plan()} | {error, {sdio_refused, term()}}.
+sdio_plan({io_send_op_cond, Ocr}) when is_integer(Ocr), Ocr >= 0, Ocr band (bnot ?SDIO_OCR_WINDOW) =:= 0 ->
+    {ok, sdio_plan_of(5, Ocr, r4, none, none)};
+sdio_plan(send_relative_addr) ->
+    {ok, sdio_plan_of(3, 0, r6, none, none)};
+sdio_plan({select, Rca}) when is_integer(Rca), Rca >= 1, Rca =< 16#FFFF ->
+    {ok, sdio_plan_of(7, Rca bsl 16, r1b, none, none)};
+sdio_plan({direct, read, Fn, Addr}) when ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr) ->
+    {ok, sdio_plan_of(52, sdio_target(Fn, Addr), r5, none, none)};
+sdio_plan({direct, write, Fn, Addr, Byte})
+  when ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr), is_integer(Byte), Byte >= 0, Byte =< 255 ->
+    {ok, sdio_plan_of(52, ?SDIO_WRITE bor sdio_target(Fn, Addr) bor Byte, r5, none, none)};
+sdio_plan({extended, Direction, Fn, Addr, Mode, Data})
+  when (Direction =:= read orelse Direction =:= write), ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr),
+       (Mode =:= incr orelse Mode =:= fixed) ->
+    case sdio_extent(Direction, Data) of
+        {ok, ModeBit, Count, Blocks, Feed} ->
+            Arg = sdio_direction(Direction) bor sdio_target(Fn, Addr) bor ModeBit
+                bor sdio_increment(Mode) bor Count,
+            {ok, sdio_plan_of(53, Arg, r5, Blocks, Feed)};
+        refused ->
+            {error, {sdio_refused, {length, Direction}}}
+    end;
+sdio_plan(_Step) ->
+    {error, {sdio_refused, malformed}}.
+
+%% A CMD53's data: the mode bit, the argument's count field, the controller's
+%% block size and count, and the bytes a write feeds.
+sdio_extent(read, {bytes, N}) when is_integer(N), N >= 1, N =< ?SDIO_BYTES_MAX ->
+    {ok, 0, N rem ?SDIO_BYTES_MAX, {read, N, 1}, none};
+sdio_extent(write, {bytes, Bytes}) when is_binary(Bytes), byte_size(Bytes) >= 1,
+                                        byte_size(Bytes) =< ?SDIO_BYTES_MAX ->
+    N = byte_size(Bytes),
+    {ok, 0, N rem ?SDIO_BYTES_MAX, {write, N, 1}, Bytes};
+sdio_extent(read, {blocks, Size, Count}) when ?IS_SDIO_BLOCKS(Size, Count) ->
+    {ok, ?SDIO_BLOCK_MODE, Count, {read, Size, Count}, none};
+sdio_extent(write, {blocks, Size, Bytes}) when is_integer(Size), Size >= 1, is_binary(Bytes),
+                                               byte_size(Bytes) rem Size =:= 0,
+                                               ?IS_SDIO_BLOCKS(Size, byte_size(Bytes) div Size) ->
+    Count = byte_size(Bytes) div Size,
+    {ok, ?SDIO_BLOCK_MODE, Count, {write, Size, Count}, Bytes};
+sdio_extent(_Direction, _Data) ->
+    refused.
+
+sdio_target(Fn, Addr) -> (Fn bsl ?SDIO_FUNCTION_SHIFT) bor (Addr bsl ?SDIO_ADDRESS_SHIFT).
+
+sdio_direction(read) -> 0;
+sdio_direction(write) -> ?SDIO_WRITE.
+
+sdio_increment(incr) -> ?SDIO_INCREMENT;
+sdio_increment(fixed) -> 0.
+
+%% CMD53's transfer mode: the block count enabled, multiple blocks for more
+%% than one, no Auto CMD12, since a counted CMD53 needs no stop, the direction.
+sdio_plan_of(Index, Arg, Response, Blocks, Feed) ->
+    #sdio_plan{command = sd_build(Index, Arg, sd_response_class(Response), Blocks, false),
+               response = Response, data = Blocks, feed = Feed}.
+
+sd_response_class(r4) -> r3;
+sd_response_class(r5) -> r1;
+sd_response_class(r6) -> r1;
+sd_response_class(r1b) -> r1b.
+
+-doc "The built command of an SDIO plan, which the tests read.".
+-spec sdio_command(sdio_plan()) -> sd_command().
+sdio_command(#sdio_plan{command = Command}) ->
+    Command.
+
+-doc "What the SDIO host waits for after the issue: the response and the data phase.".
+-spec sdio_shape(sdio_plan()) -> #{response := r4 | r5 | r6 | r1b,
+                                   data := none | {read | write, pos_integer(), pos_integer()}}.
+sdio_shape(#sdio_plan{response = Response, data = Data}) ->
+    #{response => Response, data => Data}.
+
+-doc """
+Issues Plan on a handle whose record is of kind sdio, as sd_issue/2 issues an
+SD plan; a handle of any other kind is refused before any access.
+""".
+-spec sdio_issue(erx_blk_sd_regs:regs(), sdio_plan()) ->
+          {ok, erx_blk_sd_regs:regs()} | {error, {device, inhibit} | {sdio_refused, kind}}.
+sdio_issue(Regs, #sdio_plan{command = Command}) ->
+    case erx_blk_sd_regs:kind(Regs) of
+        sdio -> issue(Regs, Command);
+        _Other -> {error, {sdio_refused, kind}}
+    end.
+
+-doc """
+Block Index of a CMD53 write plan's bytes into `data`, in whole 32-bit words,
+the last padded with zeros: the controller sends the block's bytes alone, and
+the data port takes only whole words.
+""".
+-spec sdio_feed(erx_blk_sd_regs:regs(), sdio_plan(), term()) -> ok | {error, {feed, term()}}.
+sdio_feed(Regs, #sdio_plan{data = {write, Size, Count}, feed = Feed}, Index)
+  when is_integer(Index), Index >= 0, Index < Count ->
+    Block = binary:part(Feed, Index * Size, Size),
+    Pad = (4 - Size rem 4) rem 4,
+    erx_device:write_fifo(erx_blk_sd_regs:device(Regs), data, <<Block/binary, 0:(Pad * 8)>>);
+sdio_feed(_Regs, _Plan, Index) ->
     {error, {feed, Index}}.

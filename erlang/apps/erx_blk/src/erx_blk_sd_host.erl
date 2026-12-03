@@ -365,13 +365,16 @@ tracks advance independently, since a controller may raise transfer
 complete before command complete (sdhci.c:2026-2033), and the command is
 answered once both are empty.
 """.
--spec command(#{response := none | r1 | r1b | r2 | r3,
-                data := none | {read | write, pos_integer(), 1}}) -> command().
+-spec command(#{response := none | r1 | r1b | r2 | r3 | r4 | r5 | r6,
+                data := none | {read | write, pos_integer(), 1..511}}) -> command().
 command(#{response := Response, data := Data}) ->
     #wait{data = data_track(Response, Data)}.
 
-data_track(_Response, {read, _Size, 1}) -> [buffer_read_ready, transfer_complete];
-data_track(_Response, {write, _Size, 1}) -> [buffer_write_ready, transfer_complete];
+%% A data command of Count blocks awaits Count buffer events and then transfer
+%% complete: an SD identification command moves one block, a block-mode CMD53
+%% of the SDIO host up to 511 (docs/design-wifi.md, "One controller core").
+data_track(_Response, {read, _Size, Count}) -> lists:duplicate(Count, buffer_read_ready) ++ [transfer_complete];
+data_track(_Response, {write, _Size, Count}) -> lists:duplicate(Count, buffer_write_ready) ++ [transfer_complete];
 data_track(r1b, none) -> [transfer_complete];
 data_track(_Response, none) -> none.
 

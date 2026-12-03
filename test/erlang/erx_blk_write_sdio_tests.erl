@@ -1,0 +1,101 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% erx_blk_write's SDIO table (docs/design-wifi.md, "Commands go through
+%% erx_blk_write"): each command's argument against the fields of OpenBSD's
+%% sdmmc_ioreg.h:28-50 written out by hand, its response and data phase, the
+%% byte and block limits of CMD53, every refusal, and the two kinds: an SDIO
+%% plan issues only on a handle of kind sdio and an SD plan only on one of
+%% kind sd, both refused before any access (the recording stand-in for the
+%% device NIF, test/erlang/stand_in/erx_device.erl, sees nothing).
+
+-module(erx_blk_write_sdio_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_hw_sdhci.hrl").
+
+-define(W, erx_blk_write).
+
+plan(Step) ->
+    {ok, Plan} = ?W:sdio_plan(Step),
+    Plan.
+
+command(Step) ->
+    ?W:sdio_command(plan(Step)).
+
+argument(Step) ->
+    maps:get(argument, command(Step)).
+
+field(Word, Put) ->
+    Word band Put =/= 0.
+
+arguments_test() ->
+    %% CMD52: write 31, function 30:28, read-after-write 27, address 25:9, data 7:0.
+    ?assertEqual(16#80000C08, argument({direct, write, 0, 16#06, 16#08})),
+    ?assertEqual(16#12001400, argument({direct, read, 1, 16#1000A})),
+    ?assertEqual(16#F3FFFE00, argument({direct, write, 7, 16#1FFFF, 0})),
+    %% CMD53: block mode 27, incrementing 26, count 8:0; 512 bytes is count 0.
+    ?assertEqual(16#15000004, argument({extended, read, 1, 16#8000, incr, {bytes, 4}})),
+    ?assertEqual(16#10000000, argument({extended, read, 1, 0, fixed, {bytes, 512}})),
+    ?assertEqual(16#AC000003, argument({extended, write, 2, 0, incr, {blocks, 512, <<0:(3 * 512 * 8)>>}})),
+    ?assertEqual(16#280001FF, argument({extended, read, 2, 0, fixed, {blocks, 64, 511}})),
+    %% CMD5's OCR, CMD3's zero, CMD7's address in 31:16.
+    ?assertEqual(16#00300000, argument({io_send_op_cond, 16#00300000})),
+    ?assertEqual(0, argument(send_relative_addr)),
+    ?assertEqual(16#00010000, argument({select, 1})).
+
+words_test() ->
+    Index = fun(Step) -> ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(maps:get(word, command(Step))) end,
+    ?assertEqual([5, 3, 7, 52, 53],
+                 [Index(S) || S <- [{io_send_op_cond, 0}, send_relative_addr, {select, 1},
+                                    {direct, read, 0, 0}, {extended, read, 1, 0, incr, {bytes, 4}}]]),
+    %% R4 has no CRC or index check, as R3; R5 and R6 both, as R1; CMD7 busy.
+    #{word := R4} = command({io_send_op_cond, 0}),
+    ?assertNot(field(R4, ?ERX_HW_SDHCI_CMDTM_CMD_CRC_PUT(1))),
+    ?assertNot(field(R4, ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_CHECK_PUT(1))),
+    #{word := R5} = command({direct, read, 0, 0}),
+    ?assert(field(R5, ?ERX_HW_SDHCI_CMDTM_CMD_CRC_PUT(1))),
+    ?assert(field(R5, ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_CHECK_PUT(1))),
+    ?assertMatch(#{dat := true}, command({select, 1})),
+    ?assertMatch(#{dat := false, blksizecnt := none}, command({direct, write, 0, 7, 2})).
+
+data_phase_test() ->
+    Many = command({extended, read, 2, 0, fixed, {blocks, 64, 3}}),
+    #{word := Word, blksizecnt := Size} = Many,
+    ?assertEqual(64 bor (3 bsl 16), Size),
+    ?assert(field(Word, ?ERX_HW_SDHCI_CMDTM_TRNS_MULTI_PUT(1))),
+    ?assert(field(Word, ?ERX_HW_SDHCI_CMDTM_TRNS_READ_PUT(1))),
+    %% A counted CMD53 needs no stop command: Auto CMD12 is never set.
+    ?assertNot(field(Word, ?ERX_HW_SDHCI_CMDTM_TRNS_ACMD12_PUT(1))),
+    ?assertEqual(#{response => r5, data => {read, 64, 3}},
+                 ?W:sdio_shape(plan({extended, read, 2, 0, fixed, {blocks, 64, 3}}))),
+    ?assertEqual(#{response => r5, data => {write, 5, 1}},
+                 ?W:sdio_shape(plan({extended, write, 1, 0, incr, {bytes, <<1, 2, 3, 4, 5>>}}))),
+    ?assertEqual(#{response => r4, data => none}, ?W:sdio_shape(plan({io_send_op_cond, 0}))),
+    ?assertEqual(#{response => r1b, data => none}, ?W:sdio_shape(plan({select, 9}))).
+
+refusals_test() ->
+    Refused = [{io_send_op_cond, 1 bsl 24}, {io_send_op_cond, 16#0F}, {select, 0}, {select, 16#10000},
+               {direct, read, 8, 0}, {direct, read, 0, 16#20000}, {direct, write, 0, 0, 256},
+               {extended, read, 1, 0, incr, {bytes, 0}}, {extended, read, 1, 0, incr, {bytes, 513}},
+               {extended, read, 1, 0, incr, {blocks, 64, 0}}, {extended, read, 1, 0, incr, {blocks, 64, 512}},
+               {extended, read, 1, 0, incr, {blocks, 2049, 1}}, {extended, read, 1, 0, sideways, {bytes, 4}},
+               {extended, write, 1, 0, incr, {bytes, <<>>}}, {extended, write, 1, 0, incr, {bytes, <<0:(513 * 8)>>}},
+               {extended, write, 1, 0, incr, {blocks, 64, <<0:(65 * 8)>>}},
+               {extended, write, 1, 0, incr, {blocks, 1, <<0:(512 * 8)>>}},
+               {cmd, 17, 0}, {cmd, 0, 0}, garbage],
+    [?assertMatch({error, {sdio_refused, _}}, ?W:sdio_plan(Step)) || Step <- Refused].
+
+kinds_test() ->
+    erx_device:script(#{}),
+    {ok, SdPlan} = ?W:sd_plan({cmd, 0, 0}),
+    ?assertEqual({error, {sdio_refused, kind}}, ?W:sdio_issue(erx_blk_sd_regs:new(dev), plan(send_relative_addr))),
+    ?assertEqual({error, {sd_refused, kind}}, ?W:sd_issue(erx_blk_sd_regs:new(dev, sdio), SdPlan)),
+    ?assertEqual([], erx_device:calls()).
+
+feed_test() ->
+    erx_device:script(#{}),
+    Plan = plan({extended, write, 1, 0, incr, {bytes, <<1, 2, 3, 4, 5>>}}),
+    ok = ?W:sdio_feed(erx_blk_sd_regs:new(dev, sdio), Plan, 0),
+    ?assertEqual([{write_fifo, data, <<1, 2, 3, 4, 5, 0, 0, 0>>}], [Op || {_Us, Op} <- erx_device:calls()]),
+    ?assertEqual({error, {feed, 1}}, ?W:sdio_feed(erx_blk_sd_regs:new(dev, sdio), Plan, 1)).

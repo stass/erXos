@@ -17,19 +17,33 @@ wait spins on Erlang's monotonic clock: it is at most 6 us, shorter than
 any timer.
 """.
 
--export([new/1, device/1, spaced/2, write/3, write_field/4, remaining_us/2]).
+-export([new/1, new/2, device/1, kind/1, spaced/2, write/3, write_field/4, remaining_us/2]).
 
--export_type([regs/0]).
+-export_type([regs/0, kind/0]).
 
 -define(SPACING_US, 6).
 
--record(regs, {dev :: erx_device:device(), last :: undefined | integer()}).
+%% kind is the record's card protocol, sd for EMMC2's memory card and sdio for the legacy
+%% controller's I/O card (docs/design-wifi.md, "Commands go through erx_blk_write"): it
+%% chooses which of erx_blk_write's two tables may issue through the handle.
+-record(regs, {dev :: erx_device:device(), kind = sd :: kind(), last :: undefined | integer()}).
+-type kind() :: sd | sdio.
 -opaque regs() :: #regs{}.
 
 -doc "A handle for the opened device Dev, with no write made yet.".
 -spec new(erx_device:device()) -> regs().
 new(Dev) ->
     #regs{dev = Dev}.
+
+-doc "A handle for the opened device Dev, whose record is of Kind, with no write made yet.".
+-spec new(erx_device:device(), kind()) -> regs().
+new(Dev, Kind) when Kind =:= sd; Kind =:= sdio ->
+    #regs{dev = Dev, kind = Kind}.
+
+-doc "The card protocol of the record the handle writes.".
+-spec kind(regs()) -> kind().
+kind(#regs{kind = Kind}) ->
+    Kind.
 
 -doc "The device the handle writes.".
 -spec device(regs()) -> erx_device:device().
