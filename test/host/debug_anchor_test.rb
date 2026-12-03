@@ -119,7 +119,7 @@ class DebugAnchorTest < Minitest::Test
     memory = image(stopped)
     anchor = search(stopped)
     assert_equal FUZZ.record, ANCHOR.record(memory, anchor)
-    assert_match(/holds a length of 0\z/, assert_raises(ANCHOR::Refused) { ANCHOR.record(memory, anchor.with(record: RAM)) }.message)
+    assert_match(/holds no record\z/, assert_raises(ANCHOR::Refused) { ANCHOR.record(memory, anchor.with(record: RAM)) }.message)
     edge = anchor.with(record: RAM + (FUZZ::RAM_PAGES * PAGE) - Erx::CrashFrame::BRIEF_SIZE)
     bytes = stopped.dup
     bytes[bytes.index(FUZZ.record), Erx::CrashFrame::BRIEF_SIZE] = "\0" * Erx::CrashFrame::BRIEF_SIZE

@@ -139,6 +139,8 @@ module Erx
       header = memory.read(anchor.record, CrashFrame::BRIEF_SIZE)
       length = header && CODEC.decode_layout('erx_crash_brief', header, prefix: true).fetch('length')
       raise Refused, "the crash buffer at #{address_of(anchor.record)} is not in the image" if header.nil?
+      # A length of zero is a buffer the boot zeroed and no stop has written yet.
+      raise Refused, "the crash buffer at #{address_of(anchor.record)} holds no record" if length.zero?
       raise Refused, "the crash buffer at #{address_of(anchor.record)} holds a length of #{length}" \
         unless length.between?(CrashFrame::BRIEF_SIZE, CrashFrame::CRASH_SIZE)
 

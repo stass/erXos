@@ -121,10 +121,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      forged anchors come to matter (a domain that writes a page like the anchor into its own memory makes the image's anchor-reading
      commands refuse as ambiguous, which is enough while a development build runs trusted code only), the step is that the harness
      names the build it booted, so the tool takes that build's bundle and tries the address it gives the anchor's symbol before it
-     looks at every page (design-debugger.md's "Finding the anchor"); a crash record left in
-     the crash buffer by an earlier boot of the same build with the same leader passes the tool's checks of build and leader, so
-     an image taken between the stop's claim and its record shows the old record as this stop's (unverified: whether Fiasco's
-     crash buffer survives a warm reset): the record has to name its boot, or the boot or the claim has to clear the buffer; that the reader takes QEMU's own image (PT_LOAD segments by
+     looks at every page (design-debugger.md's "Finding the anchor"); that the reader takes QEMU's own image (PT_LOAD segments by
      physical address in `p_paddr`, one `CORE` NT_PRSTATUS note a CPU in the CPUs' order, notes padded to four bytes) is unverified until
      the harness's image below, and a CPU is its note's place in the file, which `pr_pid` may confirm (design-debugger.md's P14); the register note's layout
      (`erx_elf64_prstatus`, from musl's `struct elf_prstatus`) is checked against musl by nothing, which needs musl's AArch64 include path
@@ -138,7 +135,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      `<0xHH>` or `<U+...>` (`token byte`, `token codepoint`, abi/terminal.txt), so raw text of a corrupt record prints differently
      at the prompt and with `tools/erx debug -n`, against the invariant that a held machine's two readers agree; `-n` has to print
      the kernel's form before `native_hold_prompt` compares the two.
-  3. the hold and `erx.hold=1`, in the kernel, with the anchor's remaining fields and its crc, its readable-RAM map, the
+  3. the hold and `erx.hold=1`, in the kernel, with the anchor's remaining fields and its crc (sealed after the glue's setup zeroes the crash buffer, as design-debugger.md's invariant "A stop's record is its boot's" needs), its readable-RAM map, the
      classification of Fiasco's memory descriptors and the `Modules.generic` line that keeps the UART's polling members for it, the root's watchdog
      arming and the card writer; and the hold's prompt, with its frames or after them: the line reader, the
      commands' core, the command table, the kernel image's walker table that the generator writes through

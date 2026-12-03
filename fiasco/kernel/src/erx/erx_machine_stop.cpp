@@ -830,13 +830,21 @@ Erx_machine_stop::trap(Trap_state const *ts, char const *what)
   erx_stop_trapped(regs, fault, "%s: exception class 0x%02x", what, ec);
 }
 
-// The glue's setup, from the boot handoff: the record's form and the build's
-// identifier, ERX_BUILD_ID_SIZE bytes, the panic stacks' headers and the
-// boot CPU's hardware identifier.
+// The glue's setup, from the boot handoff: the crash buffer zeroed, the
+// record's form and the build's identifier, ERX_BUILD_ID_SIZE bytes, the
+// panic stacks' headers and the boot CPU's hardware identifier.
 PUBLIC static
 void
 Erx_machine_stop::boot(bool development, uint8_t const *build_id)
 {
+  // A warm reset may leave the buffer as an earlier boot's stop wrote it,
+  // and that record names the same build and may name the same leader. The
+  // setup runs on the boot CPU alone, before the anchor is completed, and
+  // only a stop writes the buffer, which never returns: so the buffer holds
+  // this boot's record or none, and a reader that takes a record through an
+  // anchor it accepts takes this boot's (docs/design-debugger.md,
+  // "Invariants").
+  __builtin_memset(erx_crash_buffer, 0, sizeof erx_crash_buffer);
   erx_stop_form = development ? ERX_CRASH_FORM_FULL : ERX_CRASH_FORM_BRIEF;
   for (unsigned at = 0; at < ERX_BUILD_ID_SIZE; ++at)
     erx_stop_build_id[at] = build_id[at];

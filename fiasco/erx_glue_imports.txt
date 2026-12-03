@@ -28,6 +28,7 @@ __libc_backend_printf_lock console-ring erx_console_ring.cpp
 __libc_backend_printf_take_stop machine-stop erx_machine_stop.cpp
 __libc_backend_printf_unlock console-ring erx_console_ring.cpp
 memcpy machine-stop erx_machine_stop.cpp
+memset machine-stop erx_machine_stop.cpp
 panic boot-handoff erx_handoff.cpp
 printf boot-handoff erx_handoff.cpp
 puts boot-handoff erx_handoff.cpp

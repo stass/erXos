@@ -325,6 +325,17 @@ class DebugTest < Minitest::Test
     assert_match(/log needs the crash record: the crash buffer holds no valid record: crc/, anchored(garbled, 'log')[2])
   end
 
+  # The boot zeroes the crash buffer, so an image taken between a stop's claim
+  # and its record shows none, never the record an earlier boot of the same
+  # build and leader left there, which every check of the tool would pass.
+  def test_a_stopped_image_whose_crash_buffer_the_boot_zeroed_shows_no_record
+    cleared = ANCHOR.stop_image(page: ANCHOR.anchor_page, slots: ANCHOR::SLOTS, record: '')
+    _, status, err = anchored(cleared, 'show', 'panic')
+    assert_equal 1, status
+    assert_match(/show panic needs the crash record: the crash buffer at p:0x\h{16} holds no record$/, err)
+    assert_equal 0, anchored(cleared, 'cpus')[1]
+  end
+
   # A file that shrinks after its headers were checked is refused by the
   # command that reads past its end, through the target's one refusal.
   def test_an_image_that_shrinks_while_read_is_refused_by_the_command
