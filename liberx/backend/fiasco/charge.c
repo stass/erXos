@@ -42,8 +42,12 @@
 #include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/charge_verdict.h"
 #include "liberx/backend/fiasco/end.h"
+#include "liberx/backend/fiasco/root_layout.h"
+#include "liberx/backend/fiasco/service_task_impl.h"
+#include "liberx/backend/fiasco/thread_impl.h"
 
 static int	charged(l4_msgtag_t, l4_ret_t);
+static int	place(uint32_t, uint64_t, unsigned, uint64_t);
 
 #define MAP_REFUSED	(-(L4_EIPC_LO + L4_IPC_SEMAPFAILED))
 #define CREATE_REFUSED	(-L4_ENOMEM)
@@ -58,10 +62,22 @@ erx_fiasco_charge_map(uint64_t task, l4_fpage_t page, uint64_t addr)
 }
 
 int
-erx_fiasco_charge_place(uint64_t task, uint64_t cap, unsigned rights, uint64_t slot)
+erx_fiasco_charge_place_pager(uint32_t task)
 {
-	return (charged(l4_task_map((l4_cap_idx_t)task, L4_BASE_TASK_CAP, l4_obj_fpage((l4_cap_idx_t)cap, 0, rights),
-	    l4_map_obj_control((l4_cap_idx_t)slot, L4_MAP_ITEM_MAP)), MAP_REFUSED));
+	return (place(task, erx_fiasco_task_gate_cap(task), L4_CAP_FPAGE_RWS, L4_BASE_PAGER_CAP));
+}
+
+int
+erx_fiasco_charge_place_semaphore(uint32_t task, uint32_t index)
+{
+	return (place(task, erx_fiasco_task_semaphore_cap(task, index), L4_CAP_FPAGE_RWS,
+	    erx_fiasco_thread_semaphore_cap(index)));
+}
+
+int
+erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry)
+{
+	return (place(task, erx_fiasco_irq_object_cap(irq), L4_CAP_FPAGE_RO, erx_fiasco_irq_slot_cap(entry)));
 }
 
 int
@@ -109,6 +125,15 @@ erx_fiasco_charge_test_place(uint64_t from, uint64_t to)
 	    l4_map_obj_control((l4_cap_idx_t)to, L4_MAP_ITEM_MAP));
 }
 #endif
+
+/* The one placement, which only the kinds above reach. */
+static int
+place(uint32_t task, uint64_t cap, unsigned rights, uint64_t slot)
+{
+	return (charged(l4_task_map((l4_cap_idx_t)erx_fiasco_task_cap(task), L4_BASE_TASK_CAP,
+	    l4_obj_fpage((l4_cap_idx_t)cap, 0, rights), l4_map_obj_control((l4_cap_idx_t)slot, L4_MAP_ITEM_MAP)),
+	    MAP_REFUSED));
+}
 
 static int
 charged(l4_msgtag_t tag, l4_ret_t refusal)

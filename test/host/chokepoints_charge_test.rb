@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
 
+require 'fileutils'
+require 'open3'
 require_relative 'chokepoints_helper'
 
 # The fiasco-charge chokepoint (docs/design-fiasco.md, "The chokepoint"): only
@@ -37,5 +39,40 @@ class ChokepointsChargeTest < Minitest::Test
       'test/guest/native_task/program.c' => "void f(l4_msg_regs_t *m) { m->mr[0] = l4_map_obj_control(0, L4_MAP_ITEM_MAP); }\n"
     })
     enforce_seeded(CHARGE, 'test/guest/native_task/program.c', "int f(void) { return l4_error(l4_task_map(t, s, p, c)); }\n")
+  end
+
+  # The range table's raise rests on no task holding a task capability
+  # (docs/design-fiasco.md, "The range table"): a placement names one of its
+  # kinds, never a capability. The attempt to place a raw one does not build,
+  # where the kinds do.
+  def test_a_placement_names_a_kind_never_a_capability
+    kinds = 'erx_fiasco_charge_place_pager(1) | erx_fiasco_charge_place_semaphore(1, 0) | ' \
+            'erx_fiasco_charge_place_irq(1, 0, 0)'
+    assert_builds(kinds)
+    refute_builds('erx_fiasco_charge_place(erx_fiasco_task_cap(2), erx_fiasco_task_cap(1), 0, 0)')
+  end
+
+  private
+
+  def placement_build(call)
+    Dir.mktmpdir do |directory|
+      FileUtils.mkdir_p(File.join(directory, 'l4/sys'))
+      File.write(File.join(directory, 'l4/sys/types.h'), "typedef struct { unsigned long raw; } l4_fpage_t;\n")
+      File.write(File.join(directory, 'caller.c'),
+                 "#include \"liberx/backend/fiasco/charge.h\"\n#include <stdint.h>\n" \
+                 "uint64_t erx_fiasco_task_cap(uint32_t);\nint f(void) { return #{call}; }\n")
+      Open3.capture2e(ENV.fetch('ERX_CLANG', 'clang'), '-std=c17', '-Wall', '-Werror', '-fsyntax-only',
+                      '-I', directory, '-I', File.join(ROOT, 'include'), '-I', ROOT, File.join(directory, 'caller.c'))
+    end
+  end
+
+  def assert_builds(call)
+    log, status = placement_build(call)
+    assert status.success?, log
+  end
+
+  def refute_builds(call)
+    log, status = placement_build(call)
+    refute status.success?, "a raw placement built: #{log}"
   end
 end

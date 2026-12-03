@@ -224,11 +224,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   rule; a driver domain reaches it through a physical create, and its refusal answers `ERX_ERANGE`. Route
   sigma0's receives through `charge.c` with the same verdict, or name them in
   [design-fiasco.md](design-fiasco.md#the-construction) as the one exception, answered `ERX_ENOMEM`.
-* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/charge.c` (`erx_fiasco_charge_place`): a refused raise of rights
-  ends the machine because only the root's own table removes a task's memory entry, which holds while no task
-  holds a task capability; nothing makes that so. Give the placement a closed set of kinds (gate, semaphore,
-  IRQ) instead of a raw capability, and state the premise in
-  [design-fiasco.md](design-fiasco.md#the-range-table).
 * [Low] 0.2 on Fiasco, the charge path: a refused object map keeps the mapping table's grown room
   (`vm_table.c`, `erx_backend_vm_map_object`); `charged()`'s machine end names neither the step nor Fiasco's status;
   the `fiasco-charge` rule lets `service_stubs.c` add a kernel-user area outside its test hooks and misses a raw

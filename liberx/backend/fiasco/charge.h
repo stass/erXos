@@ -24,8 +24,17 @@
 
 /* Maps the root's page, with the rights its flexpage carries, into task at addr. */
 int	erx_fiasco_charge_map(uint64_t task, l4_fpage_t page, uint64_t addr) ERX_WARN_UNUSED_RESULT;
-/* Places the root's capability cap in task's slot, with Fiasco's capability rights. */
-int	erx_fiasco_charge_place(uint64_t task, uint64_t cap, unsigned rights, uint64_t slot) ERX_WARN_UNUSED_RESULT;
+/*
+ * The placements: each places one kind of the root's capabilities in task, and names no
+ * capability, so what a task holds is a gate, a semaphore or an IRQ and never a task
+ * capability, the premise of the range table's raise (docs/design-fiasco.md, "The range
+ * table"). The task's own gate, as its pager:
+ */
+int	erx_fiasco_charge_place_pager(uint32_t task) ERX_WARN_UNUSED_RESULT;
+/* The semaphore of task's thread index, in that thread's semaphore slot. */
+int	erx_fiasco_charge_place_semaphore(uint32_t task, uint32_t index) ERX_WARN_UNUSED_RESULT;
+/* The root's IRQ object irq, read-only, in the IRQ slot of task's handle entry entry. */
+int	erx_fiasco_charge_place_irq(uint32_t task, uint32_t irq, uint32_t entry) ERX_WARN_UNUSED_RESULT;
 /* Makes a task at cap, with its first kernel-user area. */
 int	erx_fiasco_charge_task(uint64_t cap, l4_fpage_t area) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_charge_thread(uint64_t cap) ERX_WARN_UNUSED_RESULT;

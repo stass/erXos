@@ -579,8 +579,7 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 		return (ERX_ENOMEM);
 	if (erx_fiasco_charge_thread(erx_fiasco_task_thread_cap(task, index)) != ERX_OK ||
 	    erx_fiasco_charge_semaphore(erx_fiasco_task_semaphore_cap(task, index)) != ERX_OK ||
-	    (task != ERX_FIASCO_TASK_ROOT && erx_fiasco_charge_place(erx_fiasco_task_cap(task),
-	    erx_fiasco_task_semaphore_cap(task, index), L4_CAP_FPAGE_RWS, erx_fiasco_thread_semaphore_cap(index)) != ERX_OK)) {
+	    (task != ERX_FIASCO_TASK_ROOT && erx_fiasco_charge_place_semaphore(task, index) != ERX_OK)) {
 		erx_fiasco_thread_delete(task, index);
 		return (ERX_ENOMEM);
 	}

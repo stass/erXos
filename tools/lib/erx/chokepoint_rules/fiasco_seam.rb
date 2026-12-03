@@ -36,7 +36,7 @@ module Erx
       'liberx/backend/fiasco/object_impl.h' => %w[budget.c fault_gate.c group.c irq.c object.c service.c service_task.c
                                                   slice.c time_page.c vm.c],
       'liberx/backend/fiasco/slice_impl.h' => %w[service_task.c slice.c],
-      'liberx/backend/fiasco/thread_impl.h' => %w[park.c service.c service_task.c thread.c
+      'liberx/backend/fiasco/thread_impl.h' => %w[charge.c park.c service.c service_task.c thread.c
                                                   ../../../test/guest/native_task/program.c],
       'liberx/backend/fiasco/time_impl.h' => %w[service_task.c time_page.c],
       'liberx/backend/fiasco/vm_impl.h' => %w[irq.c object.c service.c service_task.c slice.c time_page.c vm.c],
@@ -51,7 +51,7 @@ module Erx
       # The root's own boot and threads read the task rows, and so do the guests that run as
       # the root and check them (docs/design-fiasco.md, "Handles").
       'liberx/backend/fiasco/service_task_impl.h' =>
-        [*%w[budget.c fault_gate.c group.c irq.c object.c root.c root_open.c runtime_entry.c service.c service_task.c
+        [*%w[budget.c charge.c fault_gate.c group.c irq.c object.c root.c root_open.c runtime_entry.c service.c service_task.c
              slice.c time_page.c trace.c vm.c watchdog_thread.c],
          *%w[native_bench/guest.c native_bench/vm.c native_domain/guest.c native_irq/guest.c native_libc_test/guest.c
              native_space/guest.c native_task/guest.c].map { |guest| "../../../test/guest/#{guest}" }]

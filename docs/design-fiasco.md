@@ -2562,7 +2562,12 @@ refusal is `ERX_ENOMEM`. A fresh map is a commit of an uncommitted page, or a ra
 whose entry the drop to no access cleared (`Mem_space::v_delete`, `arm/mem_space-arm.cpp:334-337`). Every other step needs no
 kernel memory: an unmap frees; a raise of rights over a present entry finds the entry at its level, so the walk allocates nothing,
 and it is an attribute upgrade, which adds no mapping-database node (`map_util.cpp:758`); and a drop of a right other than read
-keeps the entry (`arm/mem_space-arm.cpp:322-340`). So applying runs every fresh map of the plan first, in ascending address order,
+keeps the entry (`arm/mem_space-arm.cpp:322-340`). An entry the root records as present is present, since only the root
+removes one: an unmap names a task capability, and no task holds one. Fiasco places nothing in a task it creates
+(`Task::create`, `task.cpp:636-680`), and the root places in a task only three kinds, each through its own function of
+`charge.c` that names the kind and never a capability: the task's pager gate, its threads' semaphores and the IRQ objects
+of its handles. The one placement those reach is static in `charge.c`, the `fiasco-charge` rule keeps every map item
+there, and a call that names a capability does not build (`test/host/chokepoints_charge_test.rb`). So applying runs every fresh map of the plan first, in ascending address order,
 and only then the steps that cannot fail, also in ascending order. A fresh map Fiasco refuses unmaps the fresh maps before it,
 returns to the pool the pages the plan took, and answers `ERX_ENOMEM`; a committed page with no access whose fresh map is undone
 stays committed with no access, its contents kept. The call changes nothing, as a refused plan does, and the failure is the

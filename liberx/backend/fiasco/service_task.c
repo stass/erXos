@@ -386,8 +386,7 @@ task_objects_make(uint32_t task)
 	    erx_fiasco_charge_semaphore(task_ended_cap(task)) != ERX_OK ||
 	    erx_fiasco_charge_gate(erx_fiasco_task_gate_cap(task), erx_fiasco_service_thread(),
 	    task << ERX_FIASCO_WIRE_LABEL_SHIFT) != ERX_OK ||
-	    erx_fiasco_charge_place(erx_fiasco_task_cap(task), erx_fiasco_task_gate_cap(task), L4_CAP_FPAGE_RWS,
-	    L4_BASE_PAGER_CAP) != ERX_OK)
+	    erx_fiasco_charge_place_pager(task) != ERX_OK)
 		return (false);
 	return (erx_fiasco_vm_body(task, ERX_BACKEND_VM_RESERVE, table, ERX_FIASCO_TASK_AREA_BYTES, ERX_VM_FIXED,
 	    &reserved) == ERX_OK &&

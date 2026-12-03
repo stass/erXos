@@ -93,7 +93,7 @@ static uint64_t irq_msi_doorbell;
 static l4_cap_idx_t
 irq_cap(const irq_object_t *object)
 {
-	return ((l4_cap_idx_t)erx_fiasco_root_slot_cap(ERX_FIASCO_SLOT_IRQS + (uint32_t)(object - irq_objects)));
+	return ((l4_cap_idx_t)erx_fiasco_irq_object_cap((uint32_t)(object - irq_objects)));
 }
 
 /* The slot an IRQ record's object is in: every live IRQ record has one. */
@@ -381,8 +381,7 @@ erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t r
 
 	if ((rights & (ERX_HR_TRIGGER | ERX_HR_ACK)) == 0)
 		return (ERX_OK);
-	return (erx_fiasco_charge_place(erx_fiasco_task_cap(task), irq_cap(irq_of(record)), L4_CAP_FPAGE_RO,
-	    erx_fiasco_irq_slot_cap(index)));
+	return (erx_fiasco_charge_place_irq(task, (uint32_t)(irq_of(record) - irq_objects), index));
 }
 
 void

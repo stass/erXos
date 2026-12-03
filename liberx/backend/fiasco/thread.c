@@ -150,6 +150,12 @@ erx_fiasco_irq_slot_cap(uint32_t index)
 	return ((ERX_FIASCO_IRQ_SLOT_BASE + (uint64_t)index) << L4_CAP_SHIFT);
 }
 
+uint64_t
+erx_fiasco_irq_object_cap(uint32_t irq)
+{
+	return (erx_fiasco_root_slot_cap(ERX_FIASCO_SLOT_IRQS + irq));
+}
+
 void
 erx_fiasco_thread_first_init(void)
 {
