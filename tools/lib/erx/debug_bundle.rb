@@ -85,11 +85,15 @@ module Erx
     # The kernel's image with debug information of build_id's bundle in the tree at
     # root; raises naming why there is none.
     def kernel(root:, build_id:)
-      path = File.join(directory(root: root, build_id: build_id), KERNEL)
-      raise Error, "build #{build_id} has no debug bundle in #{File.dirname(path, 2)}" unless File.file?(path)
+      unless present?(root: root, build_id: build_id)
+        raise Error, "build #{build_id} has no debug bundle in #{File.join(File.expand_path(root), DIRECTORY)}"
+      end
 
-      path
+      File.join(directory(root: root, build_id: build_id), KERNEL)
     end
+
+    # Whether the tree at root holds build_id's bundle.
+    def present?(root:, build_id:) = File.file?(File.join(directory(root: root, build_id: build_id), KERNEL))
 
     # The CRC-32 an ELF image's .gnu_debuglink section holds: the debug image's
     # name and its NUL, padded to four bytes, then the CRC, little-endian as the

@@ -84,6 +84,17 @@ module Erx
         end
         parts.join.b
       end
+
+      # Each address that is a multiple of page_size and starts a page the
+      # image holds whole, in order; a page may span segments that touch.
+      def pages(page_size)
+        return enum_for(:pages, page_size) unless block_given?
+
+        @segments.slice_when { |before, after| before.stop != after.physical }.each do |run|
+          first = -(-run.first.physical / page_size) * page_size
+          first.step(run.last.stop - page_size, page_size) { |address| yield address }
+        end
+      end
     end
 
     module_function

@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require_relative 'crash_frame'
+require_relative 'debug_anchor'
 require_relative 'debug_bundle'
 require_relative 'fiasco_toolchain'
 require_relative 'kernel_symbols'
@@ -16,22 +17,25 @@ module Erx
   # none is given, or with - for the command one command a line of standard
   # input. The target is a file: a crash record's bytes, a console log that
   # holds its crash frame, or a memory image, told apart by the first bytes.
-  # This build reads crash records, and of a memory image its CPUs' register
-  # notes (MemoryImage), not its anchor; a console, a stub and a recorded run
-  # are refused as unsupported targets.
+  # Of a memory image this build reads its CPUs' register notes (MemoryImage)
+  # and its anchor, and through the anchor the stop slots and the crash
+  # record (DebugAnchor); a console, a stub and a recorded run are refused as
+  # unsupported targets.
   #
   # Every byte of a target is untrusted. CrashFrame reads and checks the
-  # record, and MemoryImage the image's headers, segments and notes, before
-  # any command sees them, a command that needs what the target
-  # lacks is refused with the need named, and every line printed passes
-  # through LineEscape in run, the one place output is written.
+  # record, MemoryImage the image's headers, segments and notes, and
+  # DebugAnchor the anchor and what it names, before any command sees them;
+  # a command that needs what the target lacks is refused with the need
+  # named, and every line printed passes through LineEscape in run, the one
+  # place output is written.
   #
-  # Addresses are named from the debug bundle of the record's own build
-  # identifier (DebugBundle) and of no other: the kernel's functions, read
-  # from the bundle's kernel image by LLVM's tools beside ERX_CLANG, name an
-  # address that falls in one, in full, or with -n as the kernel symbol table
-  # keeps the name. Without that bundle every address prints as a number, and
-  # the first command that reads the build says why, once.
+  # Addresses are named from the debug bundle of the target's own build
+  # identifier (DebugBundle), the record's or the anchor's, and of no other:
+  # the kernel's functions, read from the bundle's kernel image by LLVM's
+  # tools beside ERX_CLANG, name an address that falls in one, in full, or
+  # with -n as the kernel symbol table keeps the name. Without that bundle
+  # every address prints as a number, and each command that prints one says
+  # why, once, before the first.
   module Debug
     # A refusal of a target or a command. lines, when given, are what the
     # target said of itself (a refused frame's report), printed before it.
@@ -99,7 +103,7 @@ module Erx
 
       File.open(path, 'rb') do |file|
         if file.read(IMAGE_MAGIC.bytesize) == IMAGE_MAGIC
-          yield open_image(path, file, numeric: numeric)
+          yield open_image(path, file, numeric: numeric, root: root)
         else
           file.rewind
           yield open_record(path, file.read(TARGET_BYTES_MAX + 1) || ''.b, numeric: numeric, root: root)
@@ -108,10 +112,10 @@ module Erx
     end
     private_class_method :with_target
 
-    # An image's build is named by its anchor alone, so its addresses are numbers.
-    def open_image(path, file, numeric:)
-      ImageTarget.new(name: "memory image #{path}", image: MemoryImage.open(file),
-                      names: Names.new(cut: numeric) { raise Error, "a memory image names its build in its anchor, which this tool does not read" })
+    def open_image(path, file, numeric:, root:)
+      ImageTarget.new(name: "memory image #{path}", image: MemoryImage.open(file), cut: numeric,
+                      bundle: ->(build_id) { DebugBundle.present?(root: root, build_id: build_id) },
+                      symbols: ->(build_id) { bundle_symbols(root: root, build_id: build_id) })
     rescue MemoryImage::Refused => error
       raise Refusal, "#{path}: no valid memory image: #{error.message}"
     end
@@ -126,9 +130,11 @@ module Erx
         raise Refusal.new("#{path}: no valid crash record: #{result.status}#{" (#{detail})" unless detail.empty?}",
                           lines: result.lines.map(&:chomp))
       end
-      build_id = result.record.fetch('build_id').unpack1('H*')
-      RecordTarget.new(name: "crash record #{path}", record: result.record, text: result.text,
-                       names: Names.new(cut: numeric) { bundle_symbols(root: root, build_id: build_id) })
+      record = result.record
+      build_id = record.fetch('build_id').unpack1('H*')
+      Machine.new(name: "crash record #{path}", build_id: build_id, cpus: record_cpus(record), leader: record.fetch('cpu'),
+                  record: record, text: result.text, holds: 'a crash record holds only its fields, CPU entries, trace tail and text',
+                  names: Names.new(cut: numeric) { bundle_symbols(root: root, build_id: build_id) })
     end
     private_class_method :open_record
 
@@ -142,25 +148,35 @@ module Erx
     private_class_method :bundle_symbols
 
     # How a target's addresses are named: from the kernel's functions of the
-    # record's own build, or as numbers alone with the reason, said once. read
-    # gives the functions, or raises naming why there are none; it runs once,
-    # when a command first asks for a name.
+    # target's own build, or as numbers alone with the reason, said once in
+    # each command that prints a number, before the first. read gives the
+    # functions, or raises naming why there are none; it runs once, when a
+    # line first asks for a name.
     class Names
       def initialize(cut:, &read)
         @cut = cut
         @read = read
       end
 
-      # The function and offset an address falls at, or nil.
-      def at(address) = symbols&.name(address, cut: @cut)
+      # The lines one command's block gives, with the line that says why
+      # addresses are numbers before the first line that holds a bare
+      # address, where the prompt, which prints as it goes, says it.
+      def command
+        @bare = nil
+        lines = yield
+        index = @bare && lines.index { |line| line.equal?(@bare) }
+        index ? [*lines.first(index), "symbols: none: #{@why}; addresses are numbers", *lines.drop(index)] : lines
+      end
 
-      # The line that says why addresses are numbers, the first time a command
-      # that reads the build asks; nothing after that, or with symbols.
-      def none_once
-        return [] if symbols || @said
-
-        @said = true
-        ["symbols: none: #{@why}; addresses are numbers"]
+      # A line of head words, then each label and address of addresses, each
+      # with the function and offset it falls at when the build's symbols
+      # name one; the first line a command makes of addresses without
+      # symbols is the one command puts the reason before.
+      def line(head, addresses)
+        words = addresses.flat_map { |label, address| [label, format('0x%016x', address), *symbols&.name(address, cut: @cut)] }
+        line = [*head, *words].join(' ')
+        @bare ||= line if symbols.nil? && !addresses.empty?
+        line
       end
 
       private
@@ -230,67 +246,48 @@ module Erx
     # The registers of erx_regs in the layout's order, an array field's members numbered.
     REGISTERS = ABI::Generated::SCHEMA.types.fetch('erx_regs').fields.map { |field| [field.name, field.count] }.freeze
 
-    # A word as its name and its value, and the function and offset it falls at
-    # when names (a Names) says it is in the kernel's code.
-    def address_line(name, value, names:) = [name, format('0x%016x', value), *names.at(value)].join(' ')
+    # One CPU as the commands show it: its number, its stop state (nil when
+    # the machine did not stop itself), its auxiliary word, and the registers
+    # the target holds of it as [name, value] pairs, none for a CPU of which
+    # it holds none.
+    Cpu = Data.define(:number, :state, :aux, :registers) do
+      def value(name) = registers.assoc(name).last
+    end
 
-    # One line a register of regs, erx_regs values, in the layout's order.
-    def register_lines(regs, names:)
+    # erx_regs values as [name, value] pairs, in the layout's order; none for nil.
+    def register_pairs(regs)
+      return [] if regs.nil?
+
       REGISTERS.flat_map do |name, count|
-        values = count ? regs.fetch(name).each_with_index.map { |value, index| ["#{name}#{index}", value] } : [[name, regs.fetch(name)]]
-        values.map { |label, value| address_line(label, value, names: names) }
+        count ? regs.fetch(name).each_with_index.map { |value, index| ["#{name}#{index}", value] } : [[name, regs.fetch(name)]]
       end
     end
 
-    # A memory image, checked (MemoryImage): this build serves regs from the
-    # image's register notes, a CPU a note in the file's order. Every other
-    # command is refused: the image's CPU states, crash record, build and
-    # translation roots are reached through its anchor, which this build
-    # does not read.
-    class ImageTarget
-      attr_reader :name
-
-      def initialize(name:, image:, names:)
-        @name = name
-        @image = image
-        @names = names
-      end
-
-      def answer(command, arguments)
-        return [*@names.none_once, *Debug.register_lines(registers_of(arguments), names: @names)] if command.name == 'regs'
-        if %w[cpus memory].include?(command.need)
-          raise Refusal, "#{command.name} needs the image's anchor, which this tool does not read: it reads the image's register notes alone"
-        end
-
-        raise Refusal, "#{command.name} needs #{command.need_words}: a memory image holds none"
-      end
-
-      private
-
-      # The registers of the CPU arguments name. Without the anchor no CPU is
-      # known to be the leader, so one must be named.
-      def registers_of(arguments)
-        cpus = @image.cpus
-        raise Refusal, 'regs needs CPUs: the image holds no register note' if cpus.empty?
-        raise Refusal, "regs of a memory image needs a CPU named: without the image's anchor no CPU is known to lead" if arguments.empty?
-
-        cpu = Debug.number(arguments.first, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu')
-        raise Refusal, "cpu #{cpu} has no register note in the image, which holds #{cpus.size}" if cpu >= cpus.size
-
-        cpus.fetch(cpu)
+    # The CPUs of a crash record's entries: the words of each entry whose state has registers.
+    def record_cpus(record)
+      record.fetch('cpus', []).map do |entry|
+        state = entry.fetch('state')
+        words = CrashFrame::WITH_REGISTERS.include?(state) ? CrashFrame::REGISTER_WORDS.map { |word| [word, entry.fetch(word)] } : []
+        Cpu.new(number: entry.fetch('cpu'), state: state, aux: entry.fetch('aux'), registers: words)
       end
     end
+    private_class_method :record_cpus
 
-    # One crash record, checked: the commands it serves, from what it holds.
-    class RecordTarget
+    # What a target says of its machine: its CPUs, and when the machine stopped
+    # itself the leader's number and the crash record, nil with the reason
+    # (missing) when the target cannot give a valid one. A machine that did
+    # not stop itself has no leader and no record, and each command that shows
+    # a CPU begins by saying so (docs/design-debugger.md, "Finding the anchor").
+    class Machine
       SCHEMA = CrashFrame::SCHEMA
-      # Each command a record serves, with what answers it from the command's
+      # Each command a machine serves, with what answers it from the command's
       # arguments; every other is refused.
       SERVES = { 'report' => ->(_) { report }, 'show panic' => ->(_) { panic_lines },
-                 'cpus' => ->(_) { cpus }, 'regs' => ->(arguments) { registers(cpu_argument(arguments)) },
-                 'bt' => ->(arguments) { backtrace(cpu_argument(arguments)) },
+                 'cpus' => ->(_) { cpus }, 'regs' => ->(arguments) { registers(cpu_argument(arguments, 'regs')) },
+                 'bt' => ->(arguments) { backtrace(cpu_argument(arguments, 'bt')) },
                  'log' => ->(arguments) { log(count_argument(arguments)) },
                  'trace' => ->(arguments) { trace(count_argument(arguments)) } }.freeze
+      NOT_STOPPED = "the machine did not stop itself: each CPU is shown from the target's own registers"
       # One record of the merged trace with the gap line before it, ordered by key: time, CPU and index.
       TraceItem = Data.define(:key, :lines)
       CAUSES = SCHEMA.types.fetch('crash_cause').members.invert.freeze
@@ -305,46 +302,63 @@ module Erx
 
       attr_reader :name
 
-      # names is the Names the record's addresses are printed with.
-      def initialize(name:, record:, text:, names:)
+      # cpus are Cpu values; leader is nil for a machine that did not stop
+      # itself; record and text are the crash record's, or missing says why
+      # there is none; holds says what the target holds, for a refusal; names
+      # is the Names addresses are printed with.
+      def initialize(name:, build_id:, cpus:, holds:, names:, leader: nil, record: nil, text: '', missing: nil)
         @name = name
+        @build_id = build_id
+        @cpus = cpus
+        @holds = holds
+        @names = names
+        @leader = leader
         @record = record
         @text = text.split("\n")
-        @cpus = record.fetch('cpus', [])
-        @leader = record.fetch('cpu')
-        @names = names
+        @missing = missing
       end
 
       def answer(command, arguments)
         serve = SERVES[command.name]
-        if serve.nil?
-          raise Refusal, "#{command.name} needs #{command.need_words}: a crash record holds only its fields, " \
-                         'CPU entries, trace tail and text'
-        end
+        raise Refusal, "#{command.name} needs #{command.need_words}: #{@holds}" if serve.nil?
 
-        lines = instance_exec(arguments, &serve)
-        command.build == 'nothing' ? lines : [*@names.none_once, *lines]
+        @names.command { instance_exec(arguments, &serve) }
       end
 
       private
 
+      def stopped? = !@leader.nil?
+
+      # The crash record, or a refusal of what needs it naming why there is none.
+      def record(what)
+        @record || raise(Refusal, "#{what} needs the crash record: #{@missing}")
+      end
+
       def report
-        [*unanswered_warnings, *head_lines, *census, *@cpus.map { |entry| cpu_line(entry) },
+        return [NOT_STOPPED, build_line, *cpu_lines('report')] unless stopped?
+
+        record('report')
+        [*unanswered_warnings, *head_lines, *census, *@cpus.map { |cpu| cpu_line(cpu) },
          *leader_lines, *(@record.key?('trace') ? trace(nil) : []), *@text.map { |line| "text: #{line}" }]
       end
 
-      # Said before anything a CPU that may still run could have changed, after only
-      # the line that says why addresses are numbers (answer).
+      # Said before anything a CPU that may still run could have changed.
       def unanswered_warnings
-        @cpus.select { |entry| entry.fetch('state') == UNANSWERED }.map do |entry|
-          "cpu #{entry.fetch('cpu')} did not answer the stop and may still run: what follows may have changed while it was read"
+        @cpus.select { |cpu| cpu.state == UNANSWERED }.map do |cpu|
+          "cpu #{cpu.number} did not answer the stop and may still run: what follows may have changed while it was read"
         end
       end
 
-      def panic_lines = [cause_line, message_line, build_line, "leader: cpu #{@leader}"]
+      def panic_lines
+        return [NOT_STOPPED, build_line] unless stopped?
+
+        record('show panic')
+        [cause_line, message_line, build_line, "leader: cpu #{@leader}"]
+      end
+
       def cause_line = "cause: #{CAUSES.fetch(@record.fetch('cause'))}"
       def message_line = "message: #{@text.first || 'none'}"
-      def build_line = "build: #{@record.fetch('build_id').unpack1('H*')}"
+      def build_line = "build: #{@build_id}"
 
       def head_lines
         boot = [BOOT_VALUES.fetch(@record.fetch('boot_value')), BOOT_SLOTS.fetch(@record.fetch('boot_slot'))]
@@ -364,69 +378,74 @@ module Erx
 
       def census
         ncpus = @record.fetch('ncpus')
+        entries = @record.fetch('cpus', []).size
         return ['census: none'] if ncpus.zero?
 
-        ["census: #{ncpus} cpus#{", the record holds entries for #{@cpus.size}" if ncpus > @cpus.size}"]
+        ["census: #{ncpus} cpus#{", the record holds entries for #{entries}" if ncpus > entries}"]
       end
 
       def cpus
-        raise Refusal, 'cpus needs CPUs: the record holds no CPU entries' if @cpus.empty?
-
-        @cpus.map { |entry| cpu_line(entry) }
+        lines = cpu_lines('cpus')
+        stopped? ? lines : [NOT_STOPPED, *lines]
       end
 
-      def cpu_line(entry)
-        state = entry.fetch('state')
-        words = if CrashFrame::WITH_REGISTERS.include?(state)
-                  [address('pc', entry.fetch('pc')), address('sp', entry.fetch('sp')),
-                   *(state == WAITING ? [address('lock', entry.fetch('aux'))] : [])]
-                else
-                  []
-                end
-        ["cpu #{entry.fetch('cpu')} #{CrashFrame::STATES.fetch(state)}", *words].join(' ')
+      def cpu_lines(what)
+        raise Refusal, "#{what} needs CPUs: #{stopped? ? 'the target' : 'the machine did not stop itself, and the target'} holds none" if @cpus.empty?
+
+        @cpus.map { |cpu| cpu_line(cpu) }
+      end
+
+      # A CPU's number, its state when it has one, then its program counter and
+      # stack pointer when the target holds its registers, and a waiting CPU's lock.
+      def cpu_line(cpu)
+        head = ["cpu #{cpu.number}", *(CrashFrame::STATES.fetch(cpu.state) if cpu.state)].join(' ')
+        return head if cpu.registers.empty?
+
+        lock = cpu.state == WAITING ? [['lock', cpu.aux]] : []
+        @names.line([head], [['pc', cpu.value('pc')], ['sp', cpu.value('sp')], *lock])
       end
 
       def leader_lines
-        lines = leader_registers? ? ["registers of cpu #{@leader}:", *register_lines] : []
+        lines = leader_registers? ? ["registers of cpu #{@leader}:", *register_lines(Debug.register_pairs(@record.fetch('regs')))] : []
         frames.empty? ? lines : [*lines, "backtrace of cpu #{@leader}:", *frame_lines]
       end
 
-      def leader_registers? = @record.key?('regs') && CrashFrame::REGISTER_CAUSES.include?(@record.fetch('cause'))
+      def leader_registers? = @record&.key?('regs') && CrashFrame::REGISTER_CAUSES.include?(@record.fetch('cause'))
       def frames = @record.fetch('frames', []).first(@record.fetch('nframes'))
       def frame_lines = frames.each_with_index.map { |pc, index| address("##{index}", pc) }
+      def register_lines(pairs) = pairs.map { |label, value| address(label, value) }
 
-      def register_lines = Debug.register_lines(@record.fetch('regs'), names: @names)
-
-      # The leader's registers when the record keeps them, else the words of the CPU's entry.
+      # The leader's registers when the record keeps them, else those the target holds of the CPU.
       def registers(cpu)
-        return register_lines if cpu == @leader && leader_registers?
+        return register_lines(Debug.register_pairs(@record.fetch('regs'))) if cpu == @leader && leader_registers?
 
-        entry = entry_of(cpu)
-        state = entry.fetch('state')
-        unless CrashFrame::WITH_REGISTERS.include?(state)
-          raise Refusal, "regs: cpu #{cpu} is #{CrashFrame::STATES.fetch(state)} and has no registers"
-        end
+        found = cpu_of(cpu)
+        raise Refusal, "regs: cpu #{cpu} is #{CrashFrame::STATES.fetch(found.state)} and has no registers" if found.registers.empty?
 
-        CrashFrame::REGISTER_WORDS.map { |word| address(word, entry.fetch(word)) }
+        lines = register_lines(found.registers)
+        stopped? ? lines : [NOT_STOPPED, *lines]
       end
 
       def backtrace(cpu)
-        raise Refusal, "bt of cpu #{cpu} needs memory: a crash record holds the leader's backtrace alone" unless cpu == @leader
+        raise Refusal, "bt of cpu #{cpu} needs its stack walked in memory: this tool gives the leader's backtrace from the crash record alone" unless cpu == @leader
+
+        record('bt')
         raise Refusal, "bt: the record holds no backtrace of cpu #{cpu}" if frames.empty?
 
         frame_lines
       end
 
-      def entry_of(cpu)
-        raise Refusal, 'regs needs CPUs: the record holds no CPU entries' if @cpus.empty?
+      def cpu_of(cpu)
+        raise Refusal, 'regs needs CPUs: the target holds none' if @cpus.empty?
 
-        entry = @cpus[cpu]
-        raise Refusal, "cpu #{cpu} has no entry in the record, which holds #{@cpus.size}" if entry.nil?
+        found = @cpus.find { |each| each.number == cpu }
+        raise Refusal, "cpu #{cpu} is not among the target's #{@cpus.size} CPUs" if found.nil?
 
-        entry
+        found
       end
 
       def log(count)
+        record('log')
         raise Refusal, 'log needs memory: the record holds no text' if @text.empty?
 
         @text.last(count || @text.size)
@@ -435,6 +454,7 @@ module Erx
       # The tail merged by time; a gap between two records of one CPU is
       # counted before the record after it, and nothing is said of either end.
       def trace(count)
+        record('trace')
         return ['kernel trace rings did not record'] if (@record.fetch('flags') & CrashFrame::TRACE_NONE) != 0
         raise Refusal, 'trace needs memory: the brief form carries no trace tail' unless @record.key?('trace')
 
@@ -468,14 +488,121 @@ module Erx
          *args, *flags].join(' ')
       end
 
-      def address(name, value) = Debug.address_line(name, value, names: @names)
+      def address(label, value) = @names.line([], [[label, value]])
 
-      def cpu_argument(arguments)
-        arguments.empty? ? @leader : Debug.number(arguments.first, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu')
+      # The CPU arguments name; the leader when none is named, which a machine
+      # that did not stop itself does not have.
+      def cpu_argument(arguments, what)
+        return Debug.number(arguments.first, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu') unless arguments.empty?
+        raise Refusal, "#{what} needs a CPU named: the machine did not stop itself, so no CPU leads" unless stopped?
+
+        @leader
       end
 
       def count_argument(arguments)
         arguments.empty? ? nil : Debug.number(arguments.first, min: 1, max: COUNT_MAX, what: 'count')
+      end
+    end
+
+    # A memory image, checked (MemoryImage), read through its anchor
+    # (DebugAnchor), which the tool looks for at every page the image holds
+    # and accepts only for a build with a debug bundle in the tree. When the
+    # machine stopped itself its CPUs are its stop slots and its register
+    # notes, a CPU whose state has no registers, or whose slot no CPU
+    # published, shown from its note where the image has one,
+    # and its record the crash buffer's; when it did not, its CPUs are its
+    # register notes, a CPU a note in the file's order. Without an anchor,
+    # regs of a CPU named still reads the notes, and every other command is
+    # refused naming why there is none.
+    class ImageTarget
+      HOLDS = 'of a memory image this tool reads the anchor, the stop slots, the crash record and the register notes alone'
+
+      attr_reader :name
+
+      # bundle says whether a build identifier has a debug bundle, and symbols
+      # reads the kernel's functions of one (Debug.bundle_symbols).
+      def initialize(name:, image:, cut:, bundle:, symbols:)
+        @name = name
+        @image = image
+        @bundle = bundle
+        @names = Names.new(cut: cut) { symbols.call(build_id) }
+      end
+
+      def answer(command, arguments)
+        raise Refusal, "#{command.name} needs #{command.need_words}: a memory image holds none" unless %w[cpus memory].include?(command.need)
+        return machine.answer(command, arguments) if machine
+        return @names.command { notes_registers(arguments) } if command.name == 'regs'
+
+        raise Refusal, "#{command.name} needs the image's anchor and what it names: #{@why}"
+      rescue MemoryImage::Refused => error
+        raise Refusal, "#{command.name}: #{error.message}"
+      end
+
+      private
+
+      # The anchor's build identifier, or why the image names none.
+      def build_id
+        machine
+        @anchor&.build_id || raise(Error, "a memory image names its build in its anchor: #{@why}")
+      end
+
+      # The Machine the anchor describes, or nil with @why set; the anchor is
+      # looked for once.
+      def machine
+        return @machine if defined?(@machine)
+
+        @machine = begin
+          @anchor = DebugAnchor.search(@image, addresses: @image.pages(DebugAnchor::PAGE),
+                                               bundle: @bundle)
+          @anchor.stopped? ? stopped_machine : running_machine
+        rescue DebugAnchor::Refused => error
+          @why = error.message
+          nil
+        end
+      end
+
+      def running_machine
+        cpus = @image.cpus.each_with_index.map { |regs, cpu| Cpu.new(number: cpu, state: nil, aux: 0, registers: Debug.register_pairs(regs)) }
+        Machine.new(name: @name, build_id: @anchor.build_id, cpus: cpus, holds: HOLDS, names: @names,
+                    missing: 'the machine did not stop itself, so its crash buffer holds no record')
+      end
+
+      def stopped_machine
+        slots = DebugAnchor.cpus(@image, @anchor).to_h { |slot| [slot.cpu, slot] }
+        cpus = (slots.keys | @image.cpus.each_index.to_a).sort.map do |cpu|
+          slot = slots[cpu]
+          Cpu.new(number: cpu, state: slot&.state, aux: slot&.aux || 0, registers: Debug.register_pairs(slot&.regs || @image.cpus[cpu]))
+        end
+        Machine.new(name: @name, build_id: @anchor.build_id, cpus: cpus, holds: HOLDS, names: @names, leader: @anchor.leader, **crash_record)
+      end
+
+      # The crash buffer's record and text, or why it holds none that is this stop's.
+      def crash_record
+        result = CrashFrame.read_record(DebugAnchor.record(@image, @anchor))
+        return { missing: "the crash buffer holds no valid record: #{result.check}" } unless result.status == :valid
+
+        record = result.record
+        built = record.fetch('build_id').unpack1('H*')
+        return { missing: "the crash record names build #{built}, not the anchor's #{@anchor.build_id}" } unless built == @anchor.build_id
+        return { missing: "the crash record's leader is cpu #{record.fetch('cpu')}, not the anchor's #{@anchor.leader}" } \
+          unless record.fetch('cpu') == @anchor.leader
+
+        { record: record, text: result.text }
+      rescue DebugAnchor::Refused => error
+        { missing: error.message }
+      end
+
+      # The registers of the CPU arguments name, from its register note: with
+      # no anchor no CPU is known to lead, so one must be named.
+      def notes_registers(arguments)
+        cpus = @image.cpus
+        raise Refusal, 'regs needs CPUs: the image holds no register note' if cpus.empty?
+        raise Refusal, "regs of a memory image needs a CPU named: without the image's anchor no CPU is known to lead (#{@why})" if arguments.empty?
+
+        cpu = Debug.number(arguments.first, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu')
+        raise Refusal, "cpu #{cpu} has no register note in the image, which holds #{cpus.size}" if cpu >= cpus.size
+
+        Debug.register_pairs(cpus.fetch(cpu)).map { |pair| @names.line([], [pair]) }
       end
     end
   end

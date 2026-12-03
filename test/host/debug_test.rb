@@ -7,6 +7,7 @@ require 'minitest/autorun'
 require 'stringio'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/debug'
+require_relative '../../tools/fuzz/debug_anchor'
 require_relative '../../tools/fuzz/debug_record'
 require_relative '../../tools/fuzz/memory_image'
 
@@ -99,15 +100,22 @@ class DebugTest < Minitest::Test
     end
   end
 
-  def test_without_a_bundle_the_first_command_that_reads_the_build_says_why_once
+  # Each command that prints an address without the build's symbols says why
+  # once, just before the first line that holds one, as the prompt, which
+  # prints as it goes, does; a command that prints none says nothing.
+  def test_without_a_bundle_each_command_that_prints_an_address_says_why_once_before_it
     Dir.mktmpdir('debug-test') do |directory|
       path = File.join(directory, 'target')
-      File.binwrite(path, record)
+      File.binwrite(path, record(cpus: [{ 'state' => 'offline' }, *CPUS.drop(1)]))
       out = StringIO.new
-      Erx::Debug.run(['-n', path, '-'], out: out, err: StringIO.new, root: directory, input: StringIO.new("show panic\nbt\nregs\nreport\n"))
-      said = out.string.lines.grep(/\Asymbols: none: /)
-      assert_equal ["symbols: none: build #{BUILD} has no debug bundle in #{directory}/build/debug; addresses are numbers\n"], said
-      assert_equal 'cause: panic', out.string.lines[1].chomp
+      Erx::Debug.run(['-n', path, '-'], out: out, err: StringIO.new, root: directory,
+                                        input: StringIO.new("show panic\ncpus\nbt\ntrace\nregs\n"))
+      lines = out.string.lines.map(&:chomp)
+      said = "symbols: none: build #{BUILD} has no debug bundle in #{directory}/build/debug; addresses are numbers"
+      assert_equal 3, lines.count(said)
+      assert_equal ['cause: panic', 'cpu 0 offline', said, 'cpu 1 waiting pc 0xffff000000083000 sp 0xffff000000120000 lock 0xffff000000dead00'],
+                   lines.values_at(1, 5, 6, 7)
+      lines.each_with_index.select { |line, _| line == said }.each { |_, index| assert_match(/ 0x\h{16}/, lines[index + 1]) }
     end
   end
 
@@ -139,7 +147,7 @@ class DebugTest < Minitest::Test
     assert_equal ['#0 0xffff000000081234', '#1 0xffff000000080100'], lines
     _, status, err = debug(record, 'bt', '0')
     assert_equal 1, status
-    assert_match(/needs memory/, err)
+    assert_match(/needs its stack walked in memory/, err)
   end
 
   def test_trace_merges_by_time_and_counts_each_gap
@@ -161,11 +169,11 @@ class DebugTest < Minitest::Test
     assert_equal ['kernel trace rings did not record'], debug(none, 'trace').first
   end
 
-  def test_report_warns_of_a_cpu_that_did_not_answer_after_the_symbols_line
+  def test_report_warns_first_of_a_cpu_that_did_not_answer
     lines, status, = debug(record, numeric: false, none: true)
     assert_equal 0, status
-    assert_match(/\Asymbols: none: build #{BUILD} has no debug bundle/, lines.first)
-    assert_match(/\Acpu 3 did not answer the stop and may still run/, lines[1])
+    assert_match(/\Acpu 3 did not answer the stop and may still run/, lines.first)
+    assert_match(/\Asymbols: none: build #{BUILD} has no debug bundle/, lines[lines.index { |line| line.start_with?('cpu 0 stopped') } - 1])
     assert_includes lines, 'cpu 1 waiting pc 0xffff000000083000 sp 0xffff000000120000 lock 0xffff000000dead00'
     assert_includes lines, '#1 0xffff000000080100'
     assert_includes lines, 'text: log line'
@@ -241,6 +249,99 @@ class DebugTest < Minitest::Test
     assert_match(/no valid memory image: .*class 0/, err)
   end
 
+  ANCHOR = Erx::DebugAnchorFuzz
+  NOT_STOPPED = "the machine did not stop itself: each CPU is shown from the target's own registers"
+
+  # debug over a stop image in a tree that holds a bundle of BUILD, whose
+  # kernel image names nothing.
+  def anchored(bytes, *command)
+    Dir.mktmpdir('debug-test-anchored') do |root|
+      FileUtils.mkdir_p(Erx::DebugBundle.directory(root: root, build_id: BUILD))
+      File.write(File.join(Erx::DebugBundle.directory(root: root, build_id: BUILD), Erx::DebugBundle::KERNEL), 'not an image')
+      debug(bytes, *command, root: root)
+    end
+  end
+
+  def test_a_stopped_images_commands_read_its_stop_slots_and_crash_buffer
+    stopped, = ANCHOR.seeds.first
+    report, status, = anchored(stopped, 'report')
+    assert_equal 0, status
+    assert_match(/\Acpu 3 did not answer the stop/, report.first)
+    assert_equal ['cpu 1 waiting pc 0x0000000000001200 sp 0x0000000000001100 lock 0x0000000000dead00',
+                  'cpu 2 leader pc 0x0000000000002200 sp 0x0000000000002100',
+                  'cpu 3 unanswered pc 0x0000000000039200 sp 0x0000000000039100'], report.grep(/\Acpu \d (waiting|leader|unanswered) pc/)
+    assert_includes report, 'leader: cpu 2'
+    assert_equal ['cause: panic', 'message: panic: seeded on cpu 2', "build: #{BUILD}", 'leader: cpu 2'], anchored(stopped, 'show', 'panic').first
+    assert_equal 'cpu 0 pc 0x0000000000009200 sp 0x0000000000009100', anchored(stopped, 'cpus').first.first
+    assert_equal 4, anchored(stopped, 'cpus').first.size
+    assert_equal ['gpr0 0x0000000000001000', 'pc 0x0000000000001200'], anchored(stopped, 'regs', '1').first.values_at(0, 32)
+    assert_equal 'pc 0xffff000000081234', anchored(stopped, 'regs').first[32]
+    assert_equal ['#0 0xffff000000081234'], anchored(stopped, 'bt').first
+    assert_equal ['panic: seeded on cpu 2', 'log line'], anchored(stopped, 'log').first
+    assert_equal 'cpu 2 index 1 time_ns 9 switch thread 0x0 space 0x0 next 0x0 next_space 0x0', anchored(stopped, 'trace').first.last
+    assert_equal 'gpr0 0x0000000000009000', anchored(stopped, 'regs', '0').first.first
+    _, status, err = anchored(stopped, 'regs', '4')
+    assert_equal 1, status
+    assert_match(/cpu 4 is not among the target's 4 CPUs/, err)
+  end
+
+  def test_an_image_that_did_not_stop_itself_shows_each_cpu_from_its_register_notes
+    running, = ANCHOR.seeds[2]
+    cpus = (0..3).map { |cpu| format('cpu %<cpu>d pc 0x%<pc>016x sp 0x%<sp>016x', cpu: cpu, pc: 0x9200 + (cpu * 0x10000), sp: 0x9100 + (cpu * 0x10000)) }
+    assert_equal [NOT_STOPPED, "build: #{BUILD}", *cpus], anchored(running, 'report').first
+    assert_equal [NOT_STOPPED, "build: #{BUILD}"], anchored(running, 'show', 'panic').first
+    assert_equal [NOT_STOPPED, *cpus], anchored(running, 'cpus').first
+    assert_equal [NOT_STOPPED, 'gpr0 0x0000000000019000'], anchored(running, 'regs', '1').first.first(2)
+    { %w[regs] => 'regs needs a CPU named: the machine did not stop itself', %w[bt] => 'bt needs a CPU named',
+      %w[bt 1] => 'needs its stack walked in memory', %w[log] => 'log needs the crash record: the machine did not stop itself',
+      %w[x 0] => 'x needs memory: of a memory image this tool reads the anchor' }.each do |command, said|
+      _, status, err = anchored(running, *command)
+      assert_equal 1, status, command.join(' ')
+      assert_match(/#{said}/, err, command.join(' '))
+    end
+  end
+
+  # Two anchors, an unsealed one, or one whose build has no bundle are each
+  # refused by name, and so is a crash buffer that holds another stop's record.
+  def test_an_image_needs_one_sealed_anchor_of_a_build_with_a_bundle_and_its_own_record
+    { 1 => /cpus needs the image's anchor and what it names: 2 pages bear the anchor magic .*: p:0x0000000040002000; p:0x000000004000f000/,
+      3 => /the page at p:0x0000000040002000 has a crc of zero/, 4 => /2 pages bear the anchor magic/ }.each do |seed, said|
+      _, status, err = anchored(ANCHOR.seeds[seed].first, 'cpus')
+      assert_equal 1, status
+      assert_match(said, err)
+    end
+    _, status, err = debug(ANCHOR.seeds.first.first, 'cpus')
+    assert_equal 1, status
+    assert_match(/the first p:0x0000000040002000 names build #{BUILD}\z/, err.chomp)
+    other = ANCHOR.stop_image(page: ANCHOR.anchor_page, slots: ANCHOR::SLOTS, record: ANCHOR.record(leader: 1))
+    _, status, err = anchored(other, 'report')
+    assert_equal 1, status
+    assert_match(/report needs the crash record: the crash record's leader is cpu 1, not the anchor's 2/, err)
+    assert_equal 0, anchored(other, 'cpus')[1]
+    built = ANCHOR.stop_image(page: ANCHOR.anchor_page, slots: ANCHOR::SLOTS,
+                              record: Erx::DebugRecordFuzz.seal(ANCHOR.record.sub('BUILDID8', 'BUILDID9')))
+    assert_match(/the crash record names build 4255494c44494439, not the anchor's #{BUILD}/, anchored(built, 'log')[2])
+    garbled = ANCHOR.stop_image(page: ANCHOR.anchor_page, slots: ANCHOR::SLOTS, record: ANCHOR.record.sub('panic: seeded', 'panic: Seeded'))
+    assert_match(/log needs the crash record: the crash buffer holds no valid record: crc/, anchored(garbled, 'log')[2])
+  end
+
+  # A file that shrinks after its headers were checked is refused by the
+  # command that reads past its end, through the target's one refusal.
+  def test_an_image_that_shrinks_while_read_is_refused_by_the_command
+    Dir.mktmpdir('debug-test') do |directory|
+      path = File.join(directory, 'target')
+      File.binwrite(path, ANCHOR.seeds.first.first)
+      input = Object.new
+      input.define_singleton_method(:each_line) do
+        File.truncate(path, 4096)
+        ["cpus\n"].each
+      end
+      err = StringIO.new
+      assert_equal 1, Erx::Debug.run(['-n', path, '-'], out: StringIO.new, err: err, input: input, root: directory)
+      assert_match(/\Acpus: the image ends before byte \d+: it changed while read/, err.string)
+    end
+  end
+
   # A frame whose text holds what a terminal would act on is refused, and the
   # refusal prints the frame's lines escaped.
   def test_hostile_text_reaches_the_terminal_escaped
@@ -274,25 +375,26 @@ class DebugTest < Minitest::Test
     end
   end
 
-def test_a_fault_record_names_its_fault_and_an_unknown_event_its_number
-  fault = { 'kind' => Erx::CrashFrame::CODEC.member('fault_kind', 'memory'), 'addr' => 0x40 }
-  trace = [{ 'cpu' => 1, 'index' => 0, 'time_ns' => 7, 'event' => 0xdeadbeef, 'arg' => [1, 2, 3] }]
-  lines, = debug(record(cause: :fault, frames: [], trace: trace, header: { 'fault' => Erx::CrashFrameFuzz::NO_FAULT.merge(fault) }))
-  assert_includes lines, 'fault: kind memory cause 0x0 addr 0x40 pc 0x0 thread 0x0 space 0x0 status 0'
-  assert_includes lines, 'cpu 1 index 0 time_ns 7 event 3735928559 thread 0x0 space 0x0 arg0 0x1 arg1 0x2 arg2 0x3'
-end
-
-def test_a_brief_record_refuses_what_it_does_not_carry
-  brief = Erx::CrashFrameFuzz.brief_record
-  assert_equal 0, debug(brief, 'show', 'panic')[1]
-  { %w[regs] => 'needs CPUs', %w[trace] => 'brief form carries no trace tail', %w[cpus] => 'needs CPUs' }.each do |command, said|
-    _, status, err = debug(brief, *command)
-    assert_equal 1, status, command.join(' ')
-    assert_match(/#{said}/, err, command.join(' '))
+  def test_a_fault_record_names_its_fault_and_an_unknown_event_its_number
+    fault = { 'kind' => Erx::CrashFrame::CODEC.member('fault_kind', 'memory'), 'addr' => 0x40 }
+    trace = [{ 'cpu' => 1, 'index' => 0, 'time_ns' => 7, 'event' => 0xdeadbeef, 'arg' => [1, 2, 3] }]
+    lines, = debug(record(cause: :fault, frames: [], trace: trace, header: { 'fault' => Erx::CrashFrameFuzz::NO_FAULT.merge(fault) }))
+    assert_includes lines, 'fault: kind memory cause 0x0 addr 0x40 pc 0x0 thread 0x0 space 0x0 status 0'
+    assert_includes lines, 'cpu 1 index 0 time_ns 7 event 3735928559 thread 0x0 space 0x0 arg0 0x1 arg1 0x2 arg2 0x3'
   end
-end
 
-  def test_the_fuzz_target_runs_its_seeds
+  def test_a_brief_record_refuses_what_it_does_not_carry
+    brief = Erx::CrashFrameFuzz.brief_record
+    assert_equal 0, debug(brief, 'show', 'panic')[1]
+    { %w[regs] => 'needs CPUs', %w[trace] => 'brief form carries no trace tail', %w[cpus] => 'needs CPUs' }.each do |command, said|
+      _, status, err = debug(brief, *command)
+      assert_equal 1, status, command.join(' ')
+      assert_match(/#{said}/, err, command.join(' '))
+    end
+  end
+
+  def test_the_fuzz_targets_run_their_seeds
     FUZZ.seeds.each { |seed| FUZZ.exercise(seed) }
+    ANCHOR.seeds.each { |seed| ANCHOR.exercise(*seed) }
   end
 end

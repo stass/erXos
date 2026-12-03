@@ -116,18 +116,27 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      tool's parser and the prompt's table accept, so a wider arity alone would let `bt 1 2` through; each form has to be matched
      whole by the tool's parser and carried in the prompt's C table, and `watch` and `when` then read the debug bundle): the rest of the debug bundle (`tools/lib/erx/debug_bundle.rb`, which holds the kernel's image with its
      debug information, from which `bt`, `regs`, `cpus` and `report` name addresses, `tools/lib/erx/kernel_symbols.rb`): the root task's image,
-     the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; the anchor reader
-     and search, with its fuzz target, which serve an image's other commands (until part 3 the kernel's anchor keeps its crc zero, which
-     every reader refuses, so these are checked on images the tests build); that the reader takes QEMU's own image (PT_LOAD segments by
+     the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; the anchor search's first
+     try, the address the bundle's image gives the anchor's symbol, which the tool skips because before it reads an anchor it knows no
+     build whose bundle to take (an open question of design-debugger.md's "Finding the anchor"; the tool looks at every page, and a
+     forged anchor makes the image's anchor-reading commands refuse as ambiguous; until part 3 seals the kernel's anchor, whose crc
+     stays zero, every reader refuses it, so the anchor's commands are checked on images the tests build); a crash record left in
+     the crash buffer by an earlier boot of the same build with the same leader passes the tool's checks of build and leader, so
+     an image taken between the stop's claim and its record shows the old record as this stop's (unverified: whether Fiasco's
+     crash buffer survives a warm reset): the record has to name its boot, or the boot or the claim has to clear the buffer; that the reader takes QEMU's own image (PT_LOAD segments by
      physical address in `p_paddr`, one `CORE` NT_PRSTATUS note a CPU in the CPUs' order, notes padded to four bytes) is unverified until
-     the harness's image below, and a CPU is its note's place in the file, which `pr_pid` may confirm; the register note's layout
+     the harness's image below, and a CPU is its note's place in the file, which `pr_pid` may confirm (design-debugger.md's P14); the register note's layout
      (`erx_elf64_prstatus`, from musl's `struct elf_prstatus`) is checked against musl by nothing, which needs musl's AArch64 include path
-     in the foreign ELF test; and the image target maps the reader's refusals at read time to its own once a command reads memory; the commands
+     in the foreign ELF test; the commands
      that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `x`, `whatis`, `audit`, `save`), `bt` of a CPU other than
-     the leader, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a
+     the leader and of a CPU of a machine that did not stop itself, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a
      failing QEMU run (`dump-guest-memory` into the run's log directory at `--erx-held` or at the deadline, then `tools/erx debug IMAGE
      report` into the run's log), which needs part 3's hold for the first and the image reader for both; and the `native_machine_stop`
-     judge's check that the image's `report` symbolizes the leader's backtrace to the seeded function;
+     judge's check that the image's `report` symbolizes the leader's backtrace to the seeded function.
+     The two readers escape apart: the kernel writes an unsafe byte as `\xHH` (`token kernel`) and the host's line escape as
+     `<0xHH>` or `<U+...>` (`token byte`, `token codepoint`, abi/terminal.txt), so raw text of a corrupt record prints differently
+     at the prompt and with `tools/erx debug -n`, against the invariant that a held machine's two readers agree; `-n` has to print
+     the kernel's form before `native_hold_prompt` compares the two.
   3. the hold and `erx.hold=1`, in the kernel, with the anchor's remaining fields and its crc, its readable-RAM map, the
      classification of Fiasco's memory descriptors and the `Modules.generic` line that keeps the UART's polling members for it, the root's watchdog
      arming and the card writer; and the hold's prompt, with its frames or after them: the line reader, the

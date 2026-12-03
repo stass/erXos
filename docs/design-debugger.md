@@ -298,7 +298,8 @@ gives the same answers after the board has gone.
 | **The hold reads readable RAM and writes nothing a request or a command names.** Every read, a request's or a command's, each step of a translation and each row of a walk among them, names a physical range and is refused unless the whole range lies in one range of the anchor's map, which holds only pages the boot map gives as RAM and none it excludes | the core computes the map at boot and refuses one it cannot state whole; one checked read against that map is the frames' and the commands' only way to memory; the request layout has no operation that writes and the command table no command that does; in the commands' core an address of the stopped machine is a type that converts to no pointer | the core's tests of the map, over virtual entries, exclusions inside a range and maps past the anchor's capacity, and of every range against every map; the line's fuzz target; the build that must fail when the commands' core dereferences a machine address |
 | **The prompt runs none of the stopped kernel's code.** A command calls no accessor, takes no lock and allocates nothing: it reads the stop's own records, which the kernel hands it by address, and memory through the checked read | the commands are a core that links against the checked read and the polled write and nothing else of either kernel | the core's host build, which links with those two seams alone; the commands' fuzz target over arbitrary memory |
 | **Every byte the prompt prints is printable ASCII, a line's end, or the line reader's erase sequence, and every command's output is bounded** | one printer: numbers it formats itself, words of the generated tables, and text read from the machine only through the kernel console's escaping function, `erx_log_escape`; the erase sequence is written by the line reader alone, for an erase alone; every command has a bound on what it reads and prints | the commands' fuzz target; the line reader's exhaustive test; each command's host test at its bound |
-| **Nothing sent before a stop ends its hold.** Only `reset` with the hold's token ends it, and the token is derived from the record the stop writes | the token is a pure function of the record's `uptime_ns`; a `reset` without it is answered and runs nothing, a frame with another is dropped | the line reader's exhaustive test; the cell that queues `reset` across the drain |\n| **A held machine's two readers agree.** Whatever the prompt answers for a command, `tools/erx debug -n` answers in the same lines from any target of the same stopped machine; what the prompt cannot answer it refuses by name, never with other lines | one command table, one set of ABI layouts and one walker file generate both | the comparison in `native_hold_prompt`, and on the host over a stop image the test builds |
+| **Nothing sent before a stop ends its hold.** Only `reset` with the hold's token ends it, and the token is derived from the record the stop writes | the token is a pure function of the record's `uptime_ns`; a `reset` without it is answered and runs nothing, a frame with another is dropped | the line reader's exhaustive test; the cell that queues `reset` across the drain |
+| **A held machine's two readers agree.** Whatever the prompt answers for a command, `tools/erx debug -n` answers in the same lines from any target of the same stopped machine; what the prompt cannot answer it refuses by name, never with other lines | one command table, one set of ABI layouts and one walker file generate both | the comparison in `native_hold_prompt`, and on the host over a stop image the test builds |
 | **After a stop whose census is complete, the console line has one user, the stop, until the machine ends.** After an incomplete census the stop's output is best effort, and its first line says so | every admitted CPU is parked before the first byte, and nothing resumes; a CPU that did not answer may still write the line, and no lock the leader takes can promise that it will not | the stop cells' transcripts; the cell with a silent CPU that prints; the kernel-lines case of [design-fiasco.md](design-fiasco.md#the-backends-cases) |
 | **A hold and a running hardware watchdog never meet** | `erx.hold=1` is honoured only in a boot that is not a trial and whose board watchdog nothing has started; in such a boot nothing starts it | the hold decision's host test over every flag, boot value and watchdog state |
 | **The host's debugger writes nothing to its target** | its request builders have a constructor for each request it sends and no other, and none writes memory or registers | a test that no public method builds a write |
@@ -1285,8 +1286,9 @@ falls in, with the offset into it, on a terminal and nothing else.
   then one name, about twenty reads of a few bytes for each address.
 * **When it is trusted.** The table is used only when its header names
   the anchor's build identifier and its counts fit its length; otherwise
-  every address prints bare and the first command that would have named
-  one prints `symbols: none` or `symbols: wrong build` once. An address
+  every address prints bare, and each command that would have named one
+  prints `symbols: none` or `symbols: wrong build` once, just before the
+  first line that holds such an address. An address
   inside no entry, or past its entry's size, prints bare.
 * **Never in a release image.** The image packer adds the table only to
   an image with the development flag, and refuses a release image that
@@ -1330,15 +1332,29 @@ Everything but the record starts at the anchor. A held board prints its
 address. For an image and a stub the tool first tries the address the
 bundle's image gives the anchor's symbol when the image lies where it was
 linked, and otherwise looks for the magic at every page of the target's
-RAM. It accepts a page only when its magic, version and CRC hold and its
-build identifier names a bundle. More than one such page is refused as
-ambiguous, with each address named: a domain can write a page that looks
-like an anchor into its own memory, but it cannot remove the kernel's, so
-a forgery makes two candidates and never a wrong answer.
+RAM. A page that bears the magic and whose build identifier names a
+bundle is a candidate, whether or not its version and CRC hold, and the
+tool accepts the anchor only when it finds one candidate and that one's
+version and CRC hold. More than one candidate is refused as ambiguous,
+with each address named: a domain can write a page that looks like an
+anchor into its own memory, but it cannot remove the kernel's, so a
+forgery makes two candidates and never a wrong answer, even beside a
+kernel page that the tool would refuse.
 
 A machine that did not stop itself, a hang that QEMU or a probe stopped,
-has an anchor whose stop word is zero. The tool then shows every CPU from
-the target's own registers and says that the machine did not stop itself.
+has an anchor whose stop word is zero, so none of its CPUs has a stop
+state, and the tool reads none of its stop slots and no crash record.
+Every command that shows a CPU then begins with the line `the machine did
+not stop itself: each CPU is shown from the target's own registers`, and
+gives each CPU the line of a CPU with registers less its state word,
+`cpu N pc ADDRESS sp ADDRESS`, N its place in the target's order (an
+image's register notes, a stub's threads); a target with no registers of
+its own refuses those commands ([Failure handling](#failure-handling)).
+`report` gives that line, the anchor's `build:` and the CPUs' lines, and
+none of a record's fields; `show panic` gives the first two; `regs` and
+`bt` need a CPU named, since none leads. A CPU of a stopped machine whose
+state has no registers is shown the same way after its state word, from
+its register note where the target has one.
 
 ### Commands
 
@@ -2512,6 +2528,12 @@ this design establishes, with the probe that settles it.
   `kern/arm/64/context-arm-64.cpp`; what the continuation's own frame
   holds was not read. Probe: `bt thread` of the seeded blocked thread in
   `native_hold_prompt`, which must reach its seeded frame.
+* P14. That a register note's place in a memory image, which may also be
+  its `pr_pid`, is the kernel's number of that CPU, by which the tool
+  joins a note to a stop slot and numbers the CPUs of a machine that did
+  not stop itself. Probe: the harness's image of a stop with a CPU
+  `unanswered` (part 2's QEMU cell), whose `cpus` must show that CPU's
+  note under the slot's number.
 
 ## References
 
