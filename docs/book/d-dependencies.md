@@ -257,13 +257,17 @@ A permissive license enters every build. A license that is not
 permissive enters only through one closed table, `LicenseCheck::TABLE`
 in `tools/lib/erx/license_check.rb`, whose every row names one input:
 its exact license, where the build reads it and which
-kinds of build take it. The table has one row: Doom's archive, a demo program that is never
-part of the system, in development builds only.
+kinds of build take it. Its rows are Doom's archive, a demo program that is never
+part of the system, in development builds only, and Cypress's files
+for the Pi 4's radio chip, each a data file of the application that
+loads it: the Bluetooth controller's patch, which is built, and the
+WiFi firmware, NVRAM and CLM files, which are designed
+([design.md, Licenses and notices](../design.md#licenses-and-notices)).
 
 The design admits a few more files by name and place, outside every
 program and EROFS image: the Pi 4's device tree, with its source
-beside it; the Raspberry Pi firmware in a board's boot partition; and
-Cypress's firmware files as data. Test images, never distributed, get
+beside it; and the Raspberry Pi firmware in a board's boot partition.
+Test images, never distributed, get
 an allowlist of their own for their test tools.
 
 So a copyleft file that comes back into any other image fails the

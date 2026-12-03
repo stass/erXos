@@ -676,6 +676,19 @@ also puts over a newest blob that never reads, under the generation the
 read still names, and ends a recovery, so no later read brings back a
 state it forgot.
 
+### WiFi
+
+| Part | Rungs | What clients keep |
+| --- | --- | --- |
+| the chip: a bring-up wait past its bound (function 2's ready bit, which is the firmware's ready signal, KSO, the HT clock), a control reply past 2.5 s, a read-back that differs, a refused CLM chunk, a command error | `domain_restart` alone, paced by the domain service's restarts of the row; the firmware is loaded afresh ([design-wifi.md](design-wifi.md#the-chip)) | the storage domain's data and line, the network domain's other links, the key holder's entries; `wlan0`'s link ends and is offered again |
+| the storage domain's `sdio` facet, absent or answering `failed` | an absent peer's pause, `wifi_attach_pause_ms` doubled to `wifi_attach_pause_max_ms` | as above |
+| the network domain, as the `ether` facet's server | an absent peer's pause, the same one, between offers | the association; the link, offered again with a new reference |
+
+The chip's state, the station's and the medium's are one conversation,
+so the stack has no in-process rung: rebuilding all three from a reset
+card is the one recovery
+([design-wifi.md](design-wifi.md#the-wifi-domain)).
+
 ### Networking
 
 The network stack is the model's source and keeps its ladder: a driver

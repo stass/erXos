@@ -73,6 +73,25 @@ host reads and writes the card's registers and data ports with SD
 commands. The design follows OpenBSD's ISC-licensed `bwfm(4)` driver,
 which does the whole host side.
 
+Bringing the chip up is a fixed sequence
+([design-wifi.md, The chip](../design-wifi.md#the-chip)). The host
+finds the chip's internal cores by walking a table the chip itself
+holds, its enumeration ROM, and reads the size of its RAM from the
+ARM core's registers; both are chip input, decoded by a pure module
+with a fuzz target. It writes the firmware image into that RAM through
+a 32 KiB window, 64 KiB to a list of SDIO transactions, reads every
+byte back and compares it, writes the board's settings, the NVRAM
+text, at the top of RAM, and starts the chip's processor. The firmware
+is running when the chip's second SDIO function reports ready and the
+first control request is answered, each within a deadline; a deadline
+that passes restarts the whole WiFi domain, which loads the firmware
+afresh. The host then hands over the per-country tables, the **CLM
+blob**, in chunks the firmware must each accept, and reads the
+firmware's version, its capabilities and the interface's hardware
+address. The firmware's address is used unless it is one every Pi
+shares, the NVRAM file's own; then the host sets a random, locally
+administered one.
+
 ### 18.1.2 Where the firmware is trusted, and where it is not
 
 > **Background: firmware blobs.** Most radio chips run code their

@@ -1987,7 +1987,7 @@ built out of tree, its own build scripts not run unless the row says so.
 | Monocypher's Ed25519 | the small verifier of update and package signatures | used under BSD-2-Clause | permanent | [monocypher/ORIGIN.md](../monocypher/ORIGIN.md) |
 | ctaes | constant-time AES for reference identities, without OpenSSL in the system domain | MIT | permanent | [ctaes/ORIGIN.md](../ctaes/ORIGIN.md) |
 | Raspberry Pi firmware | starts the boards and loads the kernel | Broadcom's binary license ([research](research-boards-storage.md#the-raspberry-pi-firmware-license)) | permanent, board-specific | `deps.lock`, copied unmodified |
-| CYW43455 WiFi firmware, NVRAM and CLM files | run by the Pi 4's WiFi chip ([design-wifi.md](design-wifi.md#the-chip)) | Cypress's binary license: object code only, unmodified, for Cypress chips, accepted by downloading ([design-wifi.md](design-wifi.md#sources)) | permanent, board-specific | `deps.lock`, copied unmodified with its license |
+| CYW43455 WiFi firmware, NVRAM and CLM files | run by the Pi 4's WiFi chip ([design-wifi.md](design-wifi.md#the-chip)) | Cypress's binary license, the `binary-redist-Cypress` text of firmware-nonfree's `copyright`: object code only, unmodified, for Cypress chips; whether its text and identifier are the Bluetooth patch's is [open](design-wifi.md#open-decisions) | permanent, board-specific | `RPi-Distro/firmware-nonfree`, the commit [open](design-wifi.md#open-decisions), pinned in `deps.lock` with the license's text; data files of `erx_wifi` in the Pi 4's images |
 | wpa_supplicant and hostapd | the supplicant's differential oracle and the test access point ([design-wifi.md](design-wifi.md#verification)) | BSD-3-Clause | test tools | `deps.lock` |
 | Cypress's `BCM4345C0.hcd` | the Pi 4's Bluetooth controller patch, loaded into the CYW43455's RAM at every bring-up ([design-bluetooth.md](design-bluetooth.md#the-bring-up)) | Cypress's Wireless Connectivity Devices Driver End User License Agreement (linux-firmware's `LICENSES/LICENCE.cypress`): object code only, unmodified, solely for use with Cypress chips; no notice condition on object code; accepted for this file | permanent, board-specific | `RPi-Distro/bluez-firmware` at `cdf61dc691a4`, `debian/firmware/broadcom/BCM4345C0.hcd`, SHA-256 `51c45e77ddad91a19e96dc8fb75295b2087c279940df2634b23baf71b6dea42c`, pinned in `deps.lock` with the license's text; a data file of `erx_bt` in the Pi 4's images |
 | Raspberry Pi `usbboot` secure-boot images | an installation's secure boot ([design-platforms.md](design-platforms.md#trust-in-the-boot)) | Apache-2.0, firmware license for its binaries | permanent, run by the board's owner | `deps.lock` |
@@ -2106,11 +2106,7 @@ copyleft license only for a file
   that the packer places on its own, outside every executable and every
   EROFS image: the Pi 4's device tree, which ships with its source beside
   it; it accepts the Raspberry Pi firmware's binary license for the
-  files of a board's boot partition; it accepts Cypress's binary license
-  for the CYW43455's firmware, NVRAM and CLM files in the WiFi
-  application's `priv/firmware` of a Raspberry Pi image
-  ([design-wifi.md](design-wifi.md#the-chip)), each for
-  those files and no other. Test images, which are never
+  files of a board's boot partition, for those files and no other. Test images, which are never
   distributed, have an allowlist of their own that adds the licenses of
   the test tools they carry, such as the Open POSIX Test Suite's
   GPL-2.0-or-later, and the packer refuses to mark a test image as a
@@ -2128,9 +2124,17 @@ Permissive License of l4re-core's `ldscripts/kip_addr.S`, enters every
 build. A license that is not permissive enters only from one closed
 table, `LicenseCheck::TABLE`, whose every row names one input by
 its status, its label, its exact license and where the build reads
-it, and the build kinds that take it. It has two rows: Doom's
+it, and the build kinds that take it. Its rows: Doom's
 archive, the `example`, under GPL-2.0-or-later at
-`build/doom/libdoom.a`, in development builds only; and the Pi 4's
+`build/doom/libdoom.a`, in development builds only; the Pi 4's WiFi
+firmware, NVRAM and CLM files, one row each, `permanent`, under
+Cypress's binary license at the paths the fetch step publishes their
+`deps.lock` pins, in every build kind, which the packer places
+unmodified as data files of `erx_wifi`'s `priv` in the images whose
+manifest names them, with the license's text in the image's notices
+([design-wifi.md](design-wifi.md#the-chip), "The files"; which text
+and which pin are
+[open](design-wifi.md#open-decisions)); and the Pi 4's
 Bluetooth patch, `BCM4345C0.hcd`, `permanent`, under Cypress's driver
 license (`LicenseRef-Cypress-driver`) at the path the fetch step
 publishes its `deps.lock` pin, in every build kind, which the packer

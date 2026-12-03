@@ -2462,7 +2462,10 @@ configuration keys, its tables and every process module are the same,
 and no module asks where it runs. The source is laid out by seam: `src/`
 holds the stack, which names no module of erXos's but `erx_bytes`, which
 both builds provide; `erxos/` holds the transports `erx_virtio_net` and
-`erx_genet` with `erx_genet`'s cores and PHY, and `erx_net_erxos`,
+`erx_genet` with `erx_genet`'s cores and PHY, the `ether` interface's
+module `erx_ether` and its transport `erx_net_ether`, since only
+another erXos domain lends a medium
+([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0)), and `erx_net_erxos`,
 built only into erXos's images; `portable/` holds `erx_bytes`,
 `erx_net_local` and the host transports with their NIFs' loaders, built
 only outside erXos, so a network domain can never be configured with the
@@ -4473,7 +4476,7 @@ recorded once, in each module's header and in
 | DHCP and the rest of the core | `erx_dhcp4_wire`, `erx_dhcp4_core` (from RFC 2131, 2132, 3396 and 3442, with `sbin/dhclient`'s option checks), `erx_net_rand` (the keyed generator each owner holds), `erx_net_grant_core` | P |
 | funnels | `erx_net_credit` (credited hand-over), `erx_net_clock` (the time, the one timer and the entropy of every process), `erx_net_admit` (the admission path, generated from `abi/services/net.txt`) | |
 | processes | `erx_net_if`, `erx_tcp_conn`, `erx_tcp_listen`, `erx_udp_sock`, `erx_icmp_sock`, `erx_net_grant`, `erx_net_tables`, `erx_dhcp4`, `erx_epmd`, `erx_net_tx` (the sockets' transmit edge), `erx_net_driver` | E |
-| seams | `erx_net_runtime` (the runtime seam's behaviour); erXos's `erx_virtio_net`, `erx_genet` and `erx_net_erxos` (in `erxos/`); the portable `erx_bytes` and `erx_net_local`, and the transports `erx_net_loop`, `erx_net_pipe`, `erx_tap` and `erx_netmap` with their NIF loaders (in `portable/`) | |
+| seams | `erx_net_runtime` (the runtime seam's behaviour); erXos's `erx_virtio_net`, `erx_genet`, `erx_ether`, `erx_net_ether` and `erx_net_erxos` (in `erxos/`); the portable `erx_bytes` and `erx_net_local`, and the transports `erx_net_loop`, `erx_net_pipe`, `erx_tap` and `erx_netmap` with their NIF loaders (in `portable/`) | |
 | C17 (in `c_src/`) | the per-byte primitives `erx_net_bytes`, `erx_inet_csum`, `erx_siphash`; `erx_tcp_cut` and `erx_tcp_merge` ([The fast path](#the-fast-path)); the host NIFs `erx_tap_nif.c`, `erx_netmap_nif.c` and `erx_netmap_ring.c` (the pure core that plans each netmap call) | |
 
 The packet-script runner `erx_net_script`, the virtual clock, the
@@ -7179,7 +7182,8 @@ Each with a test proving it catches a violation:
   `erts`, `kernel`, `stdlib`, their own application and `erx_bytes`, and
   `erx_net`'s also `erx_net_client`'s host-name rule, `erx_host_name:domain/1`,
   for the DHCP client's search list, so the rule has one copy; only
-  `erxos/` (`erx_virtio_net`, `erx_genet` and its modules, `erx_net_erxos`,
+  `erxos/` (`erx_virtio_net`, `erx_genet` and its modules, `erx_ether`,
+  `erx_net_ether`, `erx_net_erxos`,
   `erx_net_client_erxos`)
   calls erXos's modules or BIFs; and no include or file name reaches a
   path outside the app directory (N12);

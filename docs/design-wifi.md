@@ -85,9 +85,15 @@ In the order it happens:
    the ARM core started; then the CLM blob, the per-country channel and
    power tables, through the `clmload` variable in chunks (`bwfm.c:269,
    3090-3135`; brcmfmac `common.c:149-208`).
-3. **The chip's settings on this part.** Function 2's watermark is
-   `0x60` words, with the watermark enable and a message-busy control of
-   `0x50` (brcmfmac `sdio.c:54-57, 4322-4334`). No drive-strength table
+3. **The chip's settings on this part.** Function 2's watermark is 8:
+   OpenBSD writes 8 for every chip (`if_bwfm_sdio.c:450`), and brcmfmac
+   writes its default, 8, for every SDIO device id it has no case for
+   (`sdio.c:43, 4350-4352`). brcmfmac's one case that could be this
+   chip, device id 43455, writes `0x60` words instead, with the
+   watermark enable and a message-busy control of `0x50`
+   (`sdio.c:54-57, 4322-4334`); the 4345 id, which a 43455 may also
+   report, has no case (fact 29), and which of the two the Pi's chip
+   reports in its CIS is F18. No drive-strength table
    covers chip `0x4345`, so nothing is written (brcmfmac `sdio.c:3790-3830`,
    its default case; OpenBSD leaves a `TODO`); brcmfmac's 6 mA default
    only selects a row of that table (`sdio.c:4042-4046`). Save-and-restore is
@@ -809,7 +815,8 @@ the host:
 
 | Core | Decides |
 | --- | --- |
-| `erx_bwfm_boot` | the bring-up as a state machine whose actions are `sdio` step lists: block sizes, function 1, the chip's identity, cores and windows, KSO, the card-control reset, firmware and NVRAM writes and their read-back, the core start, function 2, watermark and interrupts, save-and-restore |
+| `erx_bwfm_boot` | the bring-up as a state machine whose actions are `sdio` step lists: block sizes, function 1, the chip's identity, cores and windows, KSO, the card-control reset, firmware and NVRAM writes and their read-back, the core start, function 2, watermark and interrupts, save-and-restore, the CLM chunks and the chip's description |
+| `erx_bwfm_chip` | the chip's enumeration ROM into its cores, each with its id, revision, base and wrapper, and the ARM core's bank registers into the RAM's size, as `bwfm_chip_dmp_erom_scan` and `bwfm_chip_tcm_ramsize` (`bwfm.c:1128-1242, 1533-1557`) |
 | `erx_bwfm_nvram` | the NVRAM text to the chip's form, as `bwfm_nvram_convert` (`bwfm.c:3009` onward) |
 | `erx_bwfm_sdpcm` | the hardware and software headers both ways, the transmit credit, read-ahead and glom |
 | `erx_bwfm_bcdc` | control requests and replies, matched by request id, and the data header |
@@ -822,24 +829,81 @@ runs `erx_bwfm_boot` to a running firmware, in OpenBSD's order
 ([What a FullMAC chip leaves to the host](#what-a-fullmac-chip-leaves-to-the-host),
 steps 1 to 3): block sizes 64 and 512, function 1 on and ready, the
 chip's id and revision through the backplane window
-(`if_bwfm_sdio.c:768-781, 912-950`), the PLL forced off, the cores read,
+(`if_bwfm_sdio.c:768-781, 912-950`), the PLL forced off, the cores read
+from the chip's enumeration ROM (below),
 KSO on the SDIO core from revision 12, the card-control reset bit and the
-PMU's resource reload, the ARM core halted, firmware written at
+PMU's resource reload, the ARM core halted and its RAM's size read from
+its banks, firmware written at
 `0x198000` and NVRAM at the top of RAM and both read back and compared,
-the core started (`if_bwfm_sdio.c:1045`), the HT clock awaited, the
+the core started at the firmware's first word, its reset vector
+(`if_bwfm_sdio.c:545, 1045`), the HT clock awaited, the
 host's protocol version written to the SDIO core's mailbox data word
-(`if_bwfm_sdio.c:438-442`; fact 29), function 2 enabled with the
-43455's watermark, the host interrupt mask, the card's
+(`if_bwfm_sdio.c:438-442`; fact 29), function 2 enabled and its ready
+bit awaited, the host interrupt mask, a watermark of 8 with neither
+brcmfmac's watermark enable nor its message-busy control, as OpenBSD
+writes it ([Context](#what-a-fullmac-chip-leaves-to-the-host), step 3),
+the card's
 interrupt enables for functions 1 and 2 and the master enable (SDIO
 Table 6-1), and save-and-restore where the chip reports it. The process
 accepts chip ID `0x4345` only when its revision is not 9, which is the
 43456 (`if_bwfm_sdio.c:377-381`), and refuses every other chip, since
 the image carries only the 43455's files. The boot log names the chip and
-revision, which is W0's line. Then the firmware's ready mailbox
-(`if_bwfm_sdio.c:650, 699-753`), the CLM blob in chunks, and the reads
-of `ver`, `clmver`, `cur_etheraddr` and `cap` (brcmfmac `common.c:298,
-378, 401`; `feature.c:228-252`), whose answers the station shows at
-`/proc` and the log records, which is W1's line.
+revision, which is W0's line. Then the reads of `ver` and
+`cur_etheraddr`, the CLM blob in chunks, and the reads of `clmver`,
+`cap` and `mfp` (brcmfmac `common.c:298, 378, 401`; `feature.c:228-252,
+332`), which make the chip's description
+([The seam](#the-seam-to-the-station)): the log records it, one line
+each for the firmware's version, the CLM's version, `cap` and the
+address, and the station shows it at `/proc`, which is W1's line.
+
+**The ROM and the RAM.** The cores are found as both drivers find them,
+by walking the chip's enumeration ROM from the pointer in the common
+core's register `0xfc` (`bwfmreg.h:34`; `bwfm.c:1128-1242`; brcmfmac
+`chip.c:905-962`), so no core's address is written into erXos. The
+chip process reads the ROM as one block of at most `bwfm_erom_bytes`,
+4,096, one CMD53 in one list, and `erx_bwfm_chip` decodes it with a
+cursor that every descriptor advances: a component without its second
+descriptor, an address descriptor that runs past the block, or a block
+with no end-of-table descriptor is refused, and so is a ROM that names
+no common core, no SDIO device core or no ARM CR4. Neither driver bounds
+the walk (it reads until the end-of-table descriptor); the bound is
+erXos's, since the ROM is chip input, and the board's ROM length is
+logged with W1's lines. The RAM's size is the sum of the CR4's banks,
+each `(bsz + 1)` blocks of 8 KiB, or 1 KiB where the bank says so, over
+the bank counts of its capability register (`bwfm.c:1533-1557`;
+`bwfmreg.h:86-94`). Its fields bound it, at most 30 banks of 1 MiB, so
+the top of RAM, `0x198000` plus the size, stays inside 32 bits with no
+check of its own; what keeps every write inside the RAM the chip claims
+is the size check of "The files" below.
+
+**The firmware's ready signal is function 2's ready bit, then its first
+answer.** Neither driver waits for anything else: OpenBSD enables
+function 2 after it starts the core and polls the function's ready bit
+for up to 5 s (`if_bwfm_sdio.c:443`; `sdmmc_io.c:246-248`), brcmfmac for
+up to 3 s (fact 29), and each then sends its first control request at
+once (`bwfm.c:256-264`; brcmfmac `common.c:298`). So the chip process
+waits for the ready bit within `wifi_ready_bound_ms` (below), then sends
+`ver` under the control deadline of 2.5 s ("Control", below); a
+firmware that never starts runs out one of the
+two, and either ends the chip process with the wait named in the log.
+That is the WiFi stack's one rung, `domain_restart`, which the domain
+service paces by its row's restarts
+([design-recovery.md](design-recovery.md#wifi)). The host mailbox's data
+word is read and acknowledged on each notice whose status raises it, as
+both drivers do (`if_bwfm_sdio.c:722-731`; brcmfmac `sdio.c:1108-1167`);
+its ready bits are counted, the protocol version beside them compared
+with the host's and a mismatch logged, as brcmfmac logs one, and nothing
+waits for them.
+
+Nothing reads the shared structure at the top of the chip's RAM. At its
+ready bits both drivers take from it only the address of the firmware's
+console, OpenBSD for a reader compiled only under `BWFM_DEBUG`
+(`if_bwfm_sdio.c:63, 650-676, 742-743`) and brcmfmac only under `DEBUG`
+(`sdio.c:1095-1106`); brcmfmac reads it otherwise only after a failure,
+for the firmware's trap record (`sdio.c:3120-3128`). No part of this
+design consumes the console or the trap record: a failure ends the
+domain and the firmware is loaded afresh, so neither reader, nor the
+parser of chip input each would need, is built.
 
 **Waits.** Every wait of the bring-up is the chip process's, a timer
 between `run` lists and never a step, so the SDIO host holds no list
@@ -858,15 +922,73 @@ one poll period. A wait that runs out ends the chip process with the wait named
 in the log, and the WiFi domain's restart attaches afresh
 ([Failure handling](#failure-handling)).
 
-**The files.** Firmware, NVRAM and CLM blob are files of `erx_wifi`'s
-`priv/firmware` directory, read with `file:read_file/1` at bring-up:
-`cyfmac43455-sdio-standard.bin`, `brcmfmac43455-sdio.txt` and
-`cyfmac43455-sdio.clm_blob`, each with the SHA-256 the fetch step pins
-([Sources](#sources)).
+**The files.** Firmware, NVRAM and CLM blob are data files of
+`erx_wifi`'s `priv` directory, placed there by the packer as it places
+the Bluetooth patch in `erx_bt`'s
+([design-bluetooth.md](design-bluetooth.md#the-bring-up)): the WiFi
+domain's row names each, `-erx_wifi firmware 'cyfmac43455-sdio-standard.bin'
+nvram 'brcmfmac43455-sdio.txt' clm 'cyfmac43455-sdio.clm_blob'`, the
+packer takes only the file its `deps.lock` pin fetched and verified,
+under that name, with no directory part, and the chip process reads
+each with `file:read_file/1` from `code:priv_dir(erx_wifi)` at
+bring-up. Which commit of firmware-nonfree is pinned, and which license
+text goes with the files, are [open](#open-decisions). Nothing checks a
+file's hash at run time: the fetch step verified it and the system
+partition's root hash covers it, so a second hash would re-check
+erXos's own output.
 The standard image, not the minimal one, which drops roaming, radar
 detection and antenna diversity to serve more clients as an access point
-(firmware-nonfree's `cypress/README.txt`). The process checks each
-file's size against the chip's RAM before it writes anything.
+(firmware-nonfree's `cypress/README.txt`). The process checks that the
+firmware and the converted NVRAM together fit the RAM the chip reported
+before it writes anything, so every write and read-back lies inside it.
+
+**Loading.** The firmware goes to RAM through the 32 KiB backplane
+window (`if_bwfm_sdio.h:74-76`; `if_bwfm_sdio.c:912-945`): a window's
+part is the window's address, three CMD52 writes, then CMD53s of 64-byte
+blocks, two to a full window since one carries at most 511 blocks, and
+a byte-mode CMD53 for a tail shorter than a block, padded to 4 bytes as
+OpenBSD pads it. A list carries two windows, 65,536 bytes, which is
+`sdio_bytes_max`, in at most a dozen steps, and its read-back is a list
+of the same shape whose answers the process compares with the bytes it
+sent; the NVRAM, about 2 KiB, is one list each way. The
+image and NVRAM bytes cross between the domains twice, once each way,
+which is the least the read-back both drivers make costs
+(`if_bwfm_sdio.c:499-545`); within the WiFi domain the lists are
+sub-binaries of the file's one binary, so nothing is copied to build
+them ([Performance](#performance)).
+
+**The CLM blob.** The blob goes to the firmware as `clmload` requests of
+at most 1,400 bytes each, the first flagged as the beginning and the
+last as the end, each with handler version 1 and a zero CRC
+(`bwfm.c:3090-3132`; brcmfmac `common.c:130-187`). The CLM is loaded
+when the firmware has answered every request with status 0, as
+OpenBSD takes a chunk's answer (`bwfm.c:3116-3121`); `clmver`, read
+next, is logged as the version the firmware then runs. A refused chunk
+ends the bring-up: the process reads `clmload_status` once and logs it
+with the chunk's number, as brcmfmac reads it only after a refusal
+(`common.c:176-185`), then ends, so the domain restarts and loads
+afresh. Neither driver reads the status after a load the firmware
+accepted, and the chip process does not either.
+
+**The address.** `wlan0`'s hardware address is what the firmware
+answers to `cur_etheraddr`, as both drivers read it (`bwfm.c:261-264`;
+brcmfmac `common.c:296-301`), unless that answer is not an address of
+this board's own: not unicast, Broadcom's default `00:90:4c:c5:12:38`,
+which brcmfmac replaces (`common.c:258, 303-311`), or the `macaddr` of
+the NVRAM text the process converted, which the pinned file gives every
+Pi alike (`brcmfmac43455-sdio.txt` line 9, `b8:27:eb:74:f2:6c`). Then
+the chip process makes a random address from `erx_bytes:entropy/1`, as
+the Bluetooth domain makes its own
+([design-bluetooth.md](design-bluetooth.md#the-identity-address)),
+unicast and locally administered (the first byte's two low bits `10`;
+IEEE 802's text for those bits is *unverified* here), sets it with
+`cur_etheraddr` before `up`, as OpenBSD sets the address in `bwfm_init`
+(`bwfm.c:458-459`) and brcmfmac its random one (`common.c:309`), and
+logs that it did. That address lasts until the domain's next start.
+Which of the two the Pi's chip gives is F17. OpenBSD's other source,
+the tree's `local-mac-address` appended to the NVRAM
+(`bwfm.c:3052-3064`), has none here: the board's WiFi node carries no
+such property (fact 9).
 
 **The bus.** On each interrupt notice the process runs one list: the
 SDIO core's interrupt status read and cleared, the mailbox read when
@@ -940,7 +1062,15 @@ header. Ethertype `0x888e` is EAPOL and goes to the station as an
 ([The seam](#the-seam-to-the-station)); any other
 frame, `0x886c` included, goes to the medium's client while the port is
 open and is dropped, counted as `port_closed`, while it is not. Frames
-from the medium's client go to the chip only while the port is open.
+from the medium's client go to the chip only while the port is open,
+and are dropped, counted as `port_closed`, with their credit returned, while it is not. The process
+grants the medium's client `wifi_ether_credit`, 64 frames, in its offer
+([The `ether` interface](#the-ether-interface-and-wlan0)): two lists of
+the bus's 32 frames, so the next list's frames are waiting while one
+runs, and the 64 frames the network driver hands a transport at once
+([design-network-stack.md](design-network-stack.md#the-driver),
+"Transmitting"). Frames beyond SDPCM's window wait in the process within
+that credit, about 97 KiB at the MTU.
 The station's frames, EAPOL ones, go to the chip in the order the station
 sent them, before any control request the station sent after them
 ([Concurrency](#concurrency-and-ordering)).
@@ -988,6 +1118,7 @@ firmware does both:
 
 | Indication | The standard's primitive | From |
 | --- | --- | --- |
+| `{chip, Chip}` | none: the device's description, sent once, before any other indication | the bring-up's reads: chip id and revision, the firmware's and the CLM's version strings, `cap`'s words, whether `mfp` answered, and `wlan0`'s address ([The chip](#the-chip), "The address") |
 | `started` | | `up` answered |
 | `{scan_result, Ref, Bss}`, `{scan_end, Ref, ok \| aborted \| timeout}` | MLME-SCAN.confirm | escan result events carrying the kept sync id; `timeout` is the chip process's own (below) |
 | `{connect_confirm, Ref, {ok, Sent} \| {failed, Status}}` | MLME-ASSOCIATE.confirm | the join's outcome and link-up events, for the BSS's address; `Sent` is the elements the firmware put in its association request, read from `assoc_info` and `assoc_req_ies` as brcmfmac reads them (`cfg80211.c:6494-6531`) |
@@ -996,6 +1127,21 @@ firmware does both:
 | `{eapol, Ref, Frame}` | MLME-EAPOL.indication | a data frame of ethertype `0x888e` from the BSS |
 | `{set_keys_confirm, Ref, Id, ok \| refused}` | MLME-SETKEYS.confirm | the `wsec_key` replies of request `Id` |
 | `{disconnected, Ref, By, Reason}` | MLME-DEAUTHENTICATE and -DISASSOCIATE.indication | link down, deauthentication and disassociation of the joined BSS |
+
+**The chip's description.** Once its firmware runs, and before it
+offers `wlan0`, the chip process sends the station `{chip, Chip}`,
+whose fields are the bring-up's reads, each a value the station never
+parses: the version strings as the bytes the firmware sent, cut at
+their first NUL, which reach `/proc` and the log only through each
+sink's escaping function ([Untrusted input](#untrusted-input)), `cap` as
+its list of words, `mfp` as a boolean. The station keeps it in its view,
+where the choice reads `sae_ext` and `mfp`
+([Choosing a network](#choosing-a-network)), and reports it at `/proc`
+([Control and inspection](#control-and-inspection)), so the station is
+the one reporter of `wifi` from the first running firmware on: before a
+country is configured it reports the chip and the radio `down` with the
+reason `no_country`, and no state of a join. A WiFi domain restart
+sends the description again with the reloaded firmware's answers.
 
 **One connection, and what tags an event.** The chip process keeps one
 connection for the seam: the reference of the station's last `connect`
@@ -2154,7 +2300,17 @@ The offering process's end ends the link: the driver's transport answers
 again; a later offer starts it anew. The driver's end, the network
 domain's end included, ends the medium's client: the chip process keeps
 its association and offers again once the network domain's facet
-answers, trying once a second. The network domain's `network_ctl` names
+answers. An absent network domain is an absent peer, so the chip
+process waits between offers by `erx_ladder`'s pause, the one its
+attach takes, `wifi_attach_pause_ms` doubled up to
+`wifi_attach_pause_max_ms`, and starts the pause afresh once an offer is
+answered ([design-recovery.md](design-recovery.md#the-ladder), "Waiting
+on an absent peer is a pause").
+
+The chip process offers once its firmware runs: `wlan0`'s address
+([The chip](#the-chip), "The address"), an MTU of 1,500 and a credit of
+`wifi_ether_credit`, then `link down`, which holds until the station
+opens its port. The network domain's `network_ctl` names
 no lent link: the unit `net` stays the link of its own network device
 ([design-network-stack.md](design-network-stack.md#the-process-tree)).
 
@@ -2301,7 +2457,7 @@ so that there PT, PWE and `rand` are never terms.
 | No card answers CMD5: power, pins or a missing chip | `attach` answers `no_card` | everything else | the WiFi domain logs one line naming the unknown facts and ends; the domain service's restart intensity paces the retries, then holds each next start until it is due |
 | A command times out or the card reports an error | the step's result | the attachment, until the client acts | the chip process ends, so the WiFi domain restarts and attaches afresh |
 | A CMD53 runs slowly, up to its one deadline, 1 s from its issue | the SDIO host's poll | EMMC2 and its line, which never wait on the SDIO host | none needed; a deadline is a device error |
-| The firmware fails its read-back, a bring-up wait runs out, or the firmware does not start or stops answering control | `erx_bwfm_boot`; the wait's bound; a 2.5 s control deadline | the storage and network domains | the WiFi domain restarts, reloading the firmware |
+| The firmware fails its read-back, a bring-up wait runs out, the ROM or a file does not fit, the firmware refuses a CLM chunk, or it does not start or stops answering control | `erx_bwfm_boot` and `erx_bwfm_chip`; the wait's bound, function 2's ready bit within 3 s first; a 2.5 s control deadline | the storage and network domains | the WiFi domain restarts, reloading the firmware |
 | A frame from the chip fails a check | the core | everything | the frame is dropped and counted; a bad header ends the read-ahead |
 | The firmware or the air floods EAPOL, SAE frames or scan results, or the station is held in a call to the holder | the chip process's credit; the BSS table's bound | the station, its queue at most the credit and a handful, and its join, which the access point's retransmissions complete | the excess is dropped and counted as `ind_dropped` and `bss_dropped`; nothing waits on it |
 | The firmware never ends a scan | the chip process's 10 s deadline | the radio | `scan_end` with `timeout` and the results found; the next choice runs |
@@ -2315,7 +2471,7 @@ so that there PT, PWE and `rand` are never terms.
 | The SDIO host faults | `erx_sdio_sup`; the client's monitor of its attachment's proxy | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; the attachment and its proxy end with it, so the chip process ends and the WiFi domain restarts, its `attach` answered `failed` until the next host registers, which it waits out with `erx_ladder`'s pause; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
 | The storage domain restarts | the attachment's monitor | the network domain | the WiFi domain ends with its attachment, and its restart waits for the storage domain's facet, as at boot |
 | The WiFi domain restarts | the offer's monitor in the network domain | `genet0` and every connection on it; the networks' entries | `wlan0`'s link ends; the new chip process offers again once its firmware runs, and the station joins with an empty memory |
-| The network domain restarts | the chip process's monitor of the driver | the association | the chip process offers again once a second until the network domain answers, with a new `Ref` |
+| The network domain restarts | the chip process's monitor of the driver | the association | the chip process offers again after `erx_ladder`'s pause until the network domain answers, with a new `Ref` |
 
 Each failure ends at most the conversation it is part of, and the
 recovery is a restart that exists already, the WiFi domain's, the
@@ -2337,11 +2493,8 @@ storage domain's or a link's, or the next choice.
 | `sdio` `{error, {I, {refused, register}}, []}` | step `I` writes function 0 other than by a CMD52 of `02h`, `04h` or `F0h` to `FFh` |
 | `sdio` `{error, {I, {device, D}}, Results}`, `{error, {I, {card, Flags}}, Results}` | the controller's or the card's error at step `I` |
 | `sdio` `{error, failed}` | no host is registered at `attach`, or the host or the attachment ended before it answered |
-
-A step that breaks more than one rule names the first in the check's
-order: its shape, its CMD53 length, its block size, the ranges of the
-commands it issues, its function, then the register it writes.
 | `sdio` `{error, {0, needs_attach}, []}` | a list after a device error, before the next attach |
+| the chip process's end at bring-up, named in its log line | `{wait, f1_ready \| f2_ready \| kso \| ht}` past its bound; `{control_timeout, Name}`; `readback` for a firmware or NVRAM that reads back otherwise; `too_large` for files that do not fit the RAM; `{erom, Reason}` for a ROM `erx_bwfm_chip` refuses; `{clm_refused, Chunk, Status}`; `{chip, Id, Rev}` for a chip that is not the 43455 |
 | `ether` `{error, busy}` | a second offer of a name whose link lives |
 | `ether` `{error, badarg}` | an address that is not unicast, an MTU outside 1,280 to 1,500, a credit outside 1 to 256 |
 | the key holder's `{error, full}` | a `set` for a new SSID at 16 entries |
@@ -2356,6 +2509,10 @@ commands it issues, its function, then the register it writes.
 | a BSS's verdict at `/proc` | `unknown`, `{held, bss \| secret_failed, Until}`, and the refusals `not_wanted`, `no_secret`, `keys_unavailable`, `sae_only`, `no_sae_ext`, `no_h2e`, `pmf_required`, `pmf_unavailable`, `akm_unsupported`, `cipher_unsupported` and `not_open` |
 | the station's reasons at `/proc` | `no_country`, `config {Line, Key}`, `config {Line, secret_in_file}`, `keys_unavailable`, and the last join's end: `connect {Status}`, `connect_timeout`, `sae {Status}`, `sae_confirm`, `sae_timeout`, `sae_rejected_group`, `connect_rsne`, `handshake {Check}`, `handshake_timeout`, `install_refused`, `disconnected {By, Reason}`, `short_link` |
 
+A step that breaks more than one rule names the first in the check's
+order: its shape, its CMD53 length, its block size, the ranges of the
+commands it issues, its function, then the register it writes.
+
 ## Untrusted input
 
 Every byte from the chip, the air through the chip, the configuration
@@ -2369,8 +2526,9 @@ the host:
 | --- | --- | --- |
 | `erx_sdio_card` | R4, R5 and R6 responses | `fuzz_sdio_card` |
 | `erx_sdio` | a request list, at the host | `fuzz_sdio_request` |
+| `erx_bwfm_chip` | the enumeration ROM's block and the ARM core's capability and bank words | `fuzz_bwfm_chip` |
 | `erx_bwfm_sdpcm` | function 2's headers, read-ahead and glom | `fuzz_bwfm_sdpcm` |
-| `erx_bwfm_bcdc` | control replies and data headers | `fuzz_bwfm_bcdc` |
+| `erx_bwfm_bcdc` | control replies, the string and word-list answers of `ver`, `clmver` and `cap` among them, and data headers | `fuzz_bwfm_bcdc` |
 | `erx_bwfm_event` | event frames, their data included | `fuzz_bwfm_event` |
 | `erx_bwfm_bss` | escan results and every information element | `fuzz_bwfm_bss` |
 | `erx_wpa_key` | EAPOL-Key frames and key data elements | `fuzz_wpa_key` |
@@ -2382,10 +2540,16 @@ the host:
 
 Every layout they read is declared once: `abi/formats/sdio.txt` (the
 CMD52 and CMD53 fields, R4 and R5, the CCCR and FBR offsets and which
-a client writes), `abi/formats/bwfm.txt` (SDPCM's headers, BCDC's, the
+a client writes), `abi/formats/bwfm.txt` (function 1's registers, the
+SDIO core's and the backplane's registers the bring-up reads and writes,
+the enumeration ROM's descriptors and `bwfm_erom_bytes`, the CR4's
+capability and bank fields, the `clmload` header and its flags, SDPCM's
+headers, BCDC's, the
 event message, the BSS record, the escan, join and key structures, the
 management-frame and authentication-status structures, the event
-numbers), `abi/formats/ieee80211.txt` (element ids, RSN and RSNXE
+numbers, and the chip's deadlines), `abi/formats/wifi.txt` (the chip
+process's waits and pauses and `wifi_ether_credit`),
+`abi/formats/ieee80211.txt` (element ids, RSN and RSNXE
 fields, suite selectors, the AKM table, EAPOL-Key frames and KDEs, the
 Transition Disable KDE and its bits, status and reason codes, SAE's
 elements) and `abi/formats/wpa_keys.txt` (the development holder's
@@ -2577,9 +2741,12 @@ naming this list, when one is against it.
 | **F14.** Whether the firmware puts an RSNXE in its association request, given one in the association request's element list or of its own | W5 on the board, from `connect_confirm`'s `Sent` under the `wpa3` profile; brcmfmac hands the firmware the RSN element through `wpaie` and only vendor-specific elements through that list (`cfg80211.c:2491-2495, 4908`) | message 2 repeats `Sent`, so the station agrees with the access point either way; if the firmware sends none, an SAE join's association request carries no RSNXE, and whether the access point then accepts hash-to-element is part of W5's probe |
 | **F15.** Whether the legacy controller's card-detect input shows the soldered-on chip | not in the tree: the slot is non-removable with no card-detect line (fact 8), and Linux drives the controller with its card detection marked broken (fact 19) | nothing depends on it: the attach sets the card-detect test bits before bus power, as EMMC2's start does ([design-storage.md](design-storage.md#the-sd-host-controller), step 3), so the controller keeps bus power, which it clears when it sees no card (SD Host Controller 4.20, 2.2.12, p.63), whichever way the input reads; on the board the attach brings the card up so, the input itself unread (`~/erxos-scratch/logs-w0/step6f/console.log`:336) |
 | **F16.** The legacy controller's Host Controller version | settled by the board: the specification code of its Host Controller Version register reads 2, version 3.00 (Host Controller 2.3.16, p.138), on every attach of the 2026-12-03 run (the SDIO host's base-clock line, `~/erxos-scratch/logs-w0/step6d/console.txt`:352, 368, 382) | the divider takes the 10-bit mode, as for EMMC2: 249,987,312 Hz to 400 kHz by 626 gives 399,340 Hz, the identification clock the same run's stop line names (:353) |
+| **F17.** Whether `cur_etheraddr` answers an address of the board's own or the NVRAM text's `macaddr`, which is the same on every Pi | W1 on the board; neither the tree nor the firmware's wiki says, and the board's WiFi node carries no address (fact 9). The firmware's board MAC address, tag `0x00010003` of its mailbox (the firmware wiki's "Mailbox property interface", lines 80-87), is the board's own address, which no domain but the root reaches | an answer of the board's own is `wlan0`'s address; the NVRAM's, or Broadcom's default, is replaced by a random one at each start of the domain ([The chip](#the-chip), "The address"), so two Pis on one network never share an address either way. A stable address in that case is [open](#open-decisions) |
+| **F18.** Which SDIO device id the chip's CIS reports, 4345 or 43455's | the board; the facts record names the ids and not their values (its open questions), and the host reads no CIS | nothing: the watermark is 8 under either id, the value both drivers write for a chip without brcmfmac's 43455 case ([Context](#what-a-fullmac-chip-leaves-to-the-host), step 3). brcmfmac's `0x60` with the message-busy control is a tuning of the receive path for that one id, and waits for [Performance](#performance)'s measurements |
 
-Drive strength, function 2's watermark, block sizes and save-and-restore
-are settled by brcmfmac's ISC sources ([Context](#what-a-fullmac-chip-leaves-to-the-host)).
+Drive strength, block sizes and save-and-restore are settled by
+brcmfmac's ISC sources, and function 2's watermark by the value both
+drivers share ([Context](#what-a-fullmac-chip-leaves-to-the-host)).
 
 ## Performance
 
@@ -2600,6 +2767,26 @@ WiFi domains for the status and its read, and one message to the network
 domain; a sent frame costs one message from the network domain and a
 list. The poll costs the storage domain one register read a millisecond
 while a client is attached.
+
+**Loading the firmware** ([The chip](#the-chip), "Loading") reads each
+file once from the system partition into one binary, and sends each
+byte of the image and the NVRAM to the storage domain once and takes
+it back once for the read-back, the least a read-back costs. In lists,
+an image of `S` bytes takes `ceil(S / 65,536)` writes and as many
+read-backs, the NVRAM one of each, and the CLM blob of `C` bytes
+`ceil(C / 1,400)` control requests: for the files of
+[Sources](#sources), an image of about 616 KB and a blob of 2,676
+bytes, 10 and 10 lists, 2 for the NVRAM and 2 requests. A list's steps
+are a dozen at most: five commands for each 32 KiB window, three of
+them the window's address, and a tail. The other lists of the bring-up, the
+identity, the ROM, the RAM's banks, the waits' polls and the control
+requests, are a handful each, outside the count. A counting test of
+`erx_bwfm` over the fake chip counts the lists and control requests of
+a load of synthetic files of 616,233, 2,048 and 2,676 bytes and fails
+above `2 x ceil(S / 65,536) + 2` lists for the files and
+`ceil(C / 1,400)` `clmload` requests; seeded, lists of one window each,
+which double the count, fail it.
+
 [todo-performance.md](todo-performance.md) holds the item and its
 measurement: firmware load time, TCP throughput both ways and UDP
 request-reply latency through an access point to a FreeBSD peer, and CPU
@@ -2610,7 +2797,8 @@ to an open port, which a scan of every channel dominates and a scan of
 the channels last joined would shorten, and the throughput on an
 access point of two bands joined by signal alone. The fixes on the
 table for the bus, in the order they are cheap: a poll
-period tuned to the measurement, high speed at 50 MHz, glom on transmit, a C bulk copy of the
+period tuned to the measurement, brcmfmac's 43455 watermark of `0x60`
+with its message-busy control (F18), high speed at 50 MHz, glom on transmit, a C bulk copy of the
 data port, the SoC's DMA controller on DREQ 11 as FreeBSD uses it
 (`bcm2835_sdhci.c:126`), and the chip process inside the network domain
 ([Alternatives considered](#alternatives-considered)).
@@ -2682,8 +2870,35 @@ code under test ran.
   window's top bit (`if_bwfm_sdio.c:1079-1080`); a length check against
   the 12 bytes of a header-first read; a frame's kind taken from its
   ethertype.
-* **`erx_bwfm_nvram`**: the pinned NVRAM file's conversion against a
-  golden computed by hand once. Seeded: comment lines kept.
+* **`erx_bwfm_nvram`**: a synthetic NVRAM text, with comments, carriage
+  returns, blank lines and a `macaddr` line, against a golden computed
+  by hand once, since a test carries none of Cypress's files; its
+  `macaddr` is the one the address check compares. Seeded: comment lines
+  kept; the length token's complement dropped.
+* **`erx_bwfm_chip`**: a ROM built from the generated descriptors,
+  with cores before and after components of no ports, gives the cores
+  and their bases; a ROM with no end inside `bwfm_erom_bytes`, a lone
+  component descriptor and a ROM missing the CR4 are refused; bank words
+  give the RAM size, 1 KiB banks included. Seeded: a walk that stops at
+  the block's end without the end descriptor and answers the cores so
+  far; the 1 KiB flag ignored.
+* **The bring-up over the fake chip**, `erx_bwfm` and `erx_bwfm_boot`
+  with the fake's fault plan, each case checking the rung, the log line
+  and the domain's clients as [design-recovery.md](design-recovery.md#the-rule)
+  asks: a silent function 2, KSO, HT clock or control reply runs out its
+  bound and ends the chip process with the wait named; a read-back that
+  differs once ends it before the core starts; a refused `clmload` chunk
+  ends it after one `clmload_status` read; a size past the RAM is
+  refused before any write; `gone` mid-load ends it and the domain; the
+  address of the chip's answer is offered, and an answer equal to the
+  NVRAM's `macaddr` or Broadcom's default is replaced by a locally
+  administered unicast address set before `up`; `{chip, _}` reaches the
+  station before any other indication, and the station's `wifi` shows
+  the chip and `no_country`; control characters in `ver` reach the log
+  and `/proc` escaped; the counting test of [Performance](#performance).
+  Seeded: each bound removed; the read-back compare skipped; the size
+  check after the first write; the shared address offered; the escaping
+  skipped.
 * **`erx_bwfm_mlme`**, over sequences of requests and events: an event
   becomes an indication only for the current connection; one
   confirmation per request; nothing of a connection after its
@@ -2832,11 +3047,17 @@ not serve. Seeded: one byte of the access point's nonce changed.
 
 **The fake chip and its air.** An Erlang process that plays the card
 behind the `sdio` interface (CCCR, backplane, firmware read-back, SDPCM,
-BCDC, events and frames) runs the whole WiFi domain in hosted mode and
-on QEMU `virt`, whose storage domain offers the fake through the same
-interface; the network stack's UDP and TCP suites run over `wlan0`
-unchanged, and the port test sends a frame both ways before and after
-the keys. Seeded: data frames forwarded while the port is closed.
+BCDC, events and frames, from synthetic firmware, NVRAM and CLM bytes)
+runs the whole WiFi domain in hosted mode and on QEMU `virt`, whose
+storage domain offers the fake through the same interface; the network
+stack's UDP and TCP suites run over `wlan0` unchanged, and the port test
+sends a frame both ways before and after the keys. Seeded: data frames
+forwarded while the port is closed. The `virt` image serves one
+consumer, the stack's suites over an open `wlan0`, which the first open
+network (W3) brings: until then the link stays down and the chip's
+cases, the offer and the bring-up's every bound included, need nothing
+of a guest, so they run in hosted mode alone, as the `sdio` interface's
+cases run over the stand-in card.
 
 Behind it stands a scripted air, the form iwd's tests take (iwd fact
 58): a scenario is data, access points with SSID, address, channel,
@@ -2902,7 +3123,7 @@ any machine.
   holder's two interfaces, the station's five operations and the
   administrator's two, served by the vault's purpose
   `{wpa, Service}` with its two facets ([Credentials](#credentials)).
-* `abi/formats/sdio.txt`, `abi/formats/bwfm.txt`,
+* `abi/formats/sdio.txt`, `abi/formats/bwfm.txt`, `abi/formats/wifi.txt`,
   `abi/formats/ieee80211.txt`, `abi/formats/wpa_keys.txt`: the layouts
   and tables above.
 * `abi/inspection.txt`: the paths `wifi`, `wifi scan` and
@@ -2925,12 +3146,16 @@ any machine.
   `crypto:sae_key/5`.
 * Erlang: `erx_sdio`, `erx_sdio_card`, `erx_sdio_host` and
   `erx_sdio_sup` in `erx_blk`; `erx_wifi` with `erx_bwfm` and its cores,
+  `erx_bwfm_chip` among them,
   `erx_wifi_mlme`, `erx_wifi_station`, `erx_wifi_sta`,
   `erx_wifi_choose`, `erx_wifi_join`, `erx_wifi_memory`, `erx_wpa_key`,
   `erx_wpa_kdf`, `erx_sae`, `erx_wpa_conf`, `erx_wifi_keys`,
   `erx_wpa_holder`, `erx_wpa_arith`, `erx_wifi_keys_dev` and `erx_wifi_fs`,
   over the report filter `erx_report` the domain takes at boot; `erx_wpa_secret` and the `wlankey` command;
-  `erx_ether` and `erx_net_ether` in `erx_net`.
+  `erx_ether` and `erx_net_ether` in `erx_net`'s `erxos/`, beside the
+  other transports of erXos's own devices, since only erXos's domains
+  lend a medium
+  ([design-network-stack.md](design-network-stack.md#two-places-four-seams)).
 * Host tooling: the test access point's profiles and the harness
   command that starts hostapd with one.
 * The dependency table: the Cypress CYW43455 firmware, NVRAM and CLM
@@ -3278,6 +3503,39 @@ it was chosen over:
      that need `wpa2-rekey`, `transition-td`, `twin` and the injected
      frames wait for the Linux host.
 
+## Open decisions
+
+1. **The firmware's pin and the license text that goes with it.**
+   [Sources](#sources) names firmware-nonfree at `5d2295b6`, whose
+   standard image has the SHA-256 `d608f866...`; the copy the research
+   read is of commit `b1833f18`, whose standard image is `eaff8d2b...`
+   and whose NVRAM and CLM blob hash as the pinned ones do. The files'
+   license is the `binary-redist-Cypress` stanza of firmware-nonfree's
+   `copyright` (from line 2139), headed "Cypress Wireless Connectivity
+   Devices Driver End User License Agreement (Source and Binary
+   Distribution)". Options: keep `5d2295b6`, or move the pin to the
+   commit a fetch is made from and edit Sources; and for the notice,
+   reuse the Bluetooth patch's license text and identifier,
+   `LicenseRef-Cypress-driver`, if the two texts are the same, or pin
+   the stanza's own text as the files' notice. Accepting the license is
+   a person's act, made by running the fetch step; no agent runs it.
+   Recommendation: pin the commit the fetch is made from, and reuse the
+   Bluetooth patch's identifier only if a comparison shows the two texts
+   identical. It blocks the files' rows in the packer and the board run,
+   nothing else.
+2. **A stable `wlan0` address, if the board needs one.** Only if F17
+   shows the chip answering the NVRAM's shared address does the chip
+   process make a random address, new at each start of the domain, so
+   each restart takes a new DHCP lease. A stable address needs a
+   board-unique source the WiFi domain does not hold: the firmware's
+   board MAC address (mailbox tag `0x00010003`), with the locally
+   administered bit set, carried from the root to the WiFi domain, or an
+   address kept in the WiFi domain's own files. Either is a path the
+   design does not have. Recommendation: settle F17 first; if the shared
+   address shows, keep the random address until a user meets the lease
+   churn, and then bring the path to the architecture as its own
+   question.
+
 ## Sources
 
 Read as data on 2026-11-14, and `driver_bsd.c` and `sme.c` of wpa_supplicant 2.12 on 2026-11-15; nothing was built or run. Each file with its
@@ -3392,6 +3650,19 @@ files the fetch step pins:
 ***BCM2711 ARM Peripherals***, build 2022-01-18
 (`d6e16ea089a1716e80621f99a26e130a2379f0a81d945dc22e4f80dc49dcdc78`):
 sections 4.2.1.3, 5.3 and 6.2.
+
+**The Raspberry Pi firmware's wiki**, `raspberrypi/firmware.wiki` at
+commit `c9e615a74d377a7e94ac2140336d1352941ef9a2`,
+`Mailbox-property-interface.md`
+(`1197d7f52ae2ce6b731bb1ea8e1fce93df4395983629994069e71d498160dd8b`),
+read on 2026-12-03: the board MAC address tag (lines 80-87) and the
+clocks (lines 235-255, 363-375).
+
+The OpenBSD 8.0 files above were read again on 2026-12-03 from the same
+`sys.tar.gz`, whose SHA-256 and whose files' SHA-256 match the tables,
+for the bring-up's ROM, RAM, mailbox and CLM lines; a copy of OpenBSD's
+`src` at a later commit, `928113c8`, has other line numbers and is not
+what this design cites.
 
 **In the tree:** OpenSSL 3.5.9's `crypto/ec/ec_mult.c` and
 `crypto/ec/ecp_nistz256.c`, and OTP 29.1.2's `lib/crypto`, each recorded
