@@ -878,7 +878,11 @@ each `(bsz + 1)` blocks of 8 KiB, or 1 KiB where the bank says so, over
 the bank counts of its capability register (`bwfm.c:1533-1557`;
 `bwfmreg.h:86-94`). Its fields bound it, at most 30 banks of 1 MiB, so
 the top of RAM, `0x198000` plus the size, stays inside 32 bits with no
-check of its own; what keeps every write inside the RAM the chip claims
+check of its own. The PMU's registers, which the resource reload and
+the save-and-restore check reach, are the common core's, or the PMU
+core's where the common core is of revision 35 or later and its
+extended capabilities set the AOB bit (`bwfm.c:1027-1040`;
+`bwfmreg.h:31-32`); what keeps every write inside the RAM the chip claims
 is the size check of "The files" below.
 
 **The firmware's ready signal is function 2's ready bit, then its first
@@ -2620,7 +2624,7 @@ storage domain's or a link's, or the next choice.
 | `sdio` `{error, {I, {device, D}}, Results}`, `{error, {I, {card, Flags}}, Results}` | the controller's or the card's error at step `I` |
 | `sdio` `{error, failed}` | no host is registered at `attach`, or the host or the attachment ended before it answered |
 | `sdio` `{error, {0, needs_attach}, []}` | a list after a device error, before the next attach |
-| the chip process's end at bring-up, named in its log line | `{wait, Name}` for a row of the waits' table ("Waits") past its bound; `{control_timeout, Name}`; `readback` for a firmware or NVRAM that reads back otherwise; `{nvram, too_large \| macaddr}` for an NVRAM text `erx_bwfm_nvram` refuses; `too_large` for files that do not fit the RAM; `{erom, Reason}` for a ROM `erx_bwfm_chip` refuses; `{clm_refused, Chunk, Status}`; `{chip, Id, Rev}` for a chip that is not the 43455 |
+| the chip process's end at bring-up, named in its log line | `{wait, Name}` for a row of the waits' table ("Waits") past its bound; `{control_timeout, Name}`; `readback` for a firmware or NVRAM that reads back otherwise; `{nvram, too_large \| macaddr}` for an NVRAM text `erx_bwfm_nvram` refuses; `too_large` for files that do not fit the RAM; `{erom, Reason}` for a ROM `erx_bwfm_chip` refuses; `{firmware, short}` for a firmware without its first word, the reset vector; `{files, Name, Reason}` for a file the process cannot read; `{clm_refused, Chunk, Status}`; `{chip, Id, Rev}` for a chip that is not the 43455 |
 | `ether` `{error, busy}` | a second offer of a name whose link lives |
 | `ether` `{error, badarg}` | an address that is not unicast, an MTU outside 1,280 to 1,500, a credit outside 1 to 256 |
 | the key holder's `{error, full}` | a `set` for a new SSID at 16 entries |
@@ -3078,7 +3082,9 @@ code under test ran.
   names the wait, the domain service counts one restart of the row, the
   next start loads the firmware afresh and offers `wlan0` again, and no
   list was sent after the wait ran out. A second case per row reaches
-  the state at the third poll, and the bring-up goes on. Seeded: one
+  the state at the last poll its bound allows, at most the third (the
+  second for a core's reset and release, whose 20 ms are two polls),
+  and the bring-up goes on. Seeded: one
   row's bound removed (its case meets the test's own deadline); a wait
   that logs and goes on as both drivers do at a core's reset (the
   bring-up continues and no restart is counted); `kso` without its

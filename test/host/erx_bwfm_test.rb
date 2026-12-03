@@ -6,18 +6,20 @@ require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
-# Runs the EUnit cases of the WiFi chip process's bring-up through the chip's identity
+# Runs the EUnit cases of the WiFi chip process's bring-up to function 2 ready
 # (test/erlang/erx_bwfm_tests.erl; docs/design-wifi.md, "The chip" and "Failure handling"):
-# erx_bwfm_boot alone, then erx_bwfm over the SDIO host and the stand-in card playing a
-# CYW43455, compiled from source on stock's emulator. Then each seeded fault is planted and
+# erx_bwfm_boot driven over the SDIO host and the stand-in card playing a CYW43455 chip,
+# then erx_bwfm over the same, compiled from source on stock's emulator. Then each seeded fault is planted and
 # must fail its case: the recovery's (an absent host paced, never given up on, its wait
 # logged once; the attachment's end taken; an ended facet no absent peer) and the
-# identity's (the bound, the 43456, the window).
+# bring-up's (a wait without its bound, a reset timeout ignored, KSO without its rewrite,
+# the HT clock not awaited, the size check removed, the read-back skipped, the window advanced a
+# block short, the 43456 accepted, the window's high byte).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk erx_wifi].freeze
-  TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_sdio_standin.erl
-             test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
+  TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_chip_tests.erl test/erlang/erx_sdio_standin.erl
+                 test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   BWFM = 'erlang/apps/erx_wifi/src/erx_bwfm.erl'
   BOOT = 'erlang/apps/erx_wifi/src/erx_bwfm_boot.erl'
@@ -46,15 +48,37 @@ class ErxBwfmTest < Minitest::Test
               from: '#state{attached = #{monitor := MRef}} = State) ->',
               to: '#state{attached = #{monitor := MRef, never := _}} = State) ->',
               case_name: 'host_restart_ends_the_chip_process_and_it_attaches_afresh_test_'),
-    Fault.new(name: 'the ready wait without its bound', source: BOOT,
-              from: 'true -> {{fail, {ready, timeout}}, done};', to: 'true -> {{wait, ?ERX_WIFI_WAIT_POLL_MS}, Boot};',
-              case_name: 'ready_wait_has_its_bound_test'),
+    Fault.new(name: 'a wait the boot core runs without its bound', source: BOOT,
+              from: "        false when Now >= Deadline -> fail({wait, Name});\n", to: '',
+              case_name: 'waits_test_'),
+    Fault.new(name: "a core's reset timeout ignored, as both drivers do", source: BOOT,
+              from: '        false when Now >= Deadline -> fail({wait, Name});',
+              to: "        false when Now >= Deadline, Name =:= core_reset -> advance(Boot);\n" \
+              '        false when Now >= Deadline -> fail({wait, Name});',
+              case_name: 'waits_test_'),
+    Fault.new(name: 'KSO without its rewrite at each poll', source: BOOT,
+              from: 'poll = [Write, {read, 1, ?ERX_BWFM_F1_SLEEP}]', to: 'poll = [{read, 1, ?ERX_BWFM_F1_SLEEP}]',
+              case_name: 'waits_test_'),
+    Fault.new(name: 'the HT clock not awaited', source: BOOT,
+              from: 'until = {all, ?ERX_BWFM_CLOCK_HT_AVAILABLE}}', to: 'until = {all, 0}}',
+              case_name: 'waits_test_'),
+    Fault.new(name: 'firmware written past the RAM: the size check removed', source: BOOT,
+              from: "    byte_size(Padded) + byte_size(Image) =< Ram orelse throw(too_large),\n", to: '',
+              case_name: 'files_fit_and_read_back_test'),
+    Fault.new(name: 'the read-back compare skipped', source: BOOT,
+              from: 'iolist_to_binary(Read) =:= iolist_to_binary([Chunk || {_Address, Chunk} <- Pieces]) orelse',
+              to: 'true orelse',
+              case_name: 'files_fit_and_read_back_test'),
+    Fault.new(name: 'the window advanced a block short', source: BOOT,
+              from: '[{Address, Chunk} | windows(Address + Length, Rest)].',
+              to: '[{Address, Chunk} | windows(Address + Length - ?BLOCK, Rest)].',
+              case_name: 'bring_up_runs_to_function_2_ready_test'),
     Fault.new(name: 'the 43456 accepted', source: BOOT,
-              from: 'identify(?ERX_BWFM_CHIP_43455, Rev) when Rev =/= ?ERX_BWFM_CHIP_43456_REV ->',
-              to: 'identify(?ERX_BWFM_CHIP_43455, Rev) ->',
+              from: 'Id =:= ?ERX_BWFM_CHIP_43455 andalso Rev =/= ?ERX_BWFM_CHIP_43456_REV orelse',
+              to: 'Id =:= ?ERX_BWFM_CHIP_43455 orelse',
               case_name: 'identity_and_answers_are_checked_test'),
     Fault.new(name: "the window's high byte from bits 23:16", source: BOOT,
-              from: '(Address bsr 24) band 16#FF', to: '(Address bsr 16) band 16#FF',
+              from: '(Base bsr 24) band 16#FF', to: '(Base bsr 16) band 16#FF',
               case_name: 'attach_reads_the_chip_id_test_')
   ].freeze
 

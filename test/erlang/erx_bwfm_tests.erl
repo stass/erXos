@@ -1,13 +1,14 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
-%% Host tests of the chip process's bring-up through the chip's identity
-%% (docs/design-wifi.md, "The chip" and "Failure handling"): erx_bwfm_boot, the pure core,
-%% then erx_bwfm over the SDIO host, erx_sdio_host, and the stand-in card,
-%% erx_sdio_standin, playing a CYW43455. A stand-in facet stands for the storage domain's
-%% facet and the attachment's proxy together: it finds the host by its registered name at
-%% each attach, answering failed while none is, and the host's end ends it `detached`, as
-%% the proxy ends.
+%% Host tests of the chip process's bring-up (docs/design-wifi.md, "The chip" and
+%% "Failure handling"): erx_bwfm_boot, the pure core, driven end to end over the SDIO
+%% host, erx_sdio_host, and the stand-in card, erx_sdio_standin, playing a CYW43455 chip
+%% with synthetic firmware and NVRAM, on a clock of its own that each wait advances; then
+%% erx_bwfm, the process, over the same card. A stand-in facet stands for the storage
+%% domain's facet and the attachment's proxy together: it finds the host by its registered
+%% name at each attach, answering failed while none is, and the host's end ends it
+%% `detached`, as the proxy ends.
 
 -module(erx_bwfm_tests).
 
@@ -20,63 +21,110 @@
 %% above bit 19 that the identity ignores.
 -define(CHIP_ID(Rev), (16#4345 bor (Rev bsl 16) bor (16#1 bsl 28))).
 -define(PACE, {20, 80}).
+%% The synthetic chip: its ROM's page, its cores' bases and wrappers, and the CR4's four
+%% banks, one of 64 blocks of 8 KiB and three of 1 KiB blocks, 800 KiB in all.
+-define(ROM, 16#18109000).
+-define(SDIO, 16#18002000).
+-define(CR4, 16#18003000).
+-define(WRAPPERS, [16#18100000, 16#18101000, 16#18102000, 16#18103000]).
+-define(BANKS, [16#3F, 16#27F, 16#27F, 16#21F]).
+-define(RAM, (800 * 1024)).
+-define(RAM_BASE, 16#198000).
+-define(NVRAM, <<"# a board\nboardflags=0x1\nmacaddr=b8:27:eb:00:00:01\n">>).
+%% The clock a driven bring-up gives up at, past every wait's bound.
+-define(STUCK_MS, 10000).
 
-%%% The core
+%%% The core, driven over the stand-in chip
 
-%% The answers a ready card and a 43455 give, in order, and the lists the core asks for.
-bring_up_runs_its_lists_in_order_test() ->
-    {{run, Sizes}, B0} = erx_bwfm_boot:start(),
-    ?assertEqual([{block_size, 1, 64}, {block_size, 2, 512}, {write, 0, 16#02, 16#02}], Sizes),
-    {{run, [{read, 0, 16#03}]}, B1} = erx_bwfm_boot:next({ok, [ok, ok, ok]}, 0, B0),
-    {{wait, ?ERX_WIFI_WAIT_POLL_MS}, B2} = erx_bwfm_boot:next({ok, [0]}, 5, B1),
-    {{run, [{read, 0, 16#03}]}, B3} = erx_bwfm_boot:next(waited, 15, B2),
-    {{run, Window}, B4} = erx_bwfm_boot:next({ok, [16#02]}, 16, B3),
-    ?assertEqual([{write, 1, 16#1000A, 16#00}, {write, 1, 16#1000B, 16#00}, {write, 1, 16#1000C, 16#18},
-                  {read, 1, 16#8000, 4, incr}], Window),
-    ?assertEqual({{up, #{id => 16#4345, rev => 6}}, done},
-                 erx_bwfm_boot:next({ok, [ok, ok, ok, <<(?CHIP_ID(6)):32/little>>]}, 17, B4)).
+%% The bring-up runs to a firmware whose function 2 is ready: the chip, its RAM, the
+%% NVRAM's address and save-and-restore; the files read back as written, the vector in
+%% word 0, and the last lists set the clocks, the watermark and the interrupt enables.
+bring_up_runs_to_function_2_ready_test() ->
+    {{up, Chip}, _Now, Lists} = drive(#{}, files(70001)),
+    ?assertEqual(#{id => 16#4345, rev => 6, ram => ?RAM, mac => <<16#B8, 16#27, 16#EB, 0, 0, 1>>,
+                   save_restore => true}, Chip),
+    Steps = lists:append([S || {_, S} <- Lists]),
+    ?assert(lists:member({write, 0, ?ERX_SDIO_CCCR_INT_ENABLE, 16#07}, Steps)),
+    ?assert(lists:member({write, 1, ?ERX_BWFM_F1_WATERMARK, 8}, Steps)),
+    ?assert(lists:member({write, 0, ?ERX_SDIO_CCCR_IO_ENABLE, 16#06}, Steps)),
+    {_, Last} = lists:last(Lists),
+    ?assertEqual({write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_FORCE_HT}, lists:last(Last)).
 
-%% Function 1 not ready within wifi_ready_bound_ms of its enable fails the bring-up; a read
-%% just inside the bound waits again.
-ready_wait_has_its_bound_test() ->
-    {_, B0} = erx_bwfm_boot:start(),
-    {_, B1} = erx_bwfm_boot:next({ok, [ok, ok, ok]}, 100, B0),
-    Last = 100 + ?ERX_WIFI_READY_BOUND_MS,
-    ?assertMatch({{wait, _}, _}, erx_bwfm_boot:next({ok, [0]}, Last - 1, B1)),
-    ?assertEqual({{fail, {ready, timeout}}, done}, erx_bwfm_boot:next({ok, [0]}, Last, B1)).
+%% Without save-and-restore the clock goes back to what the HT wait read.
+no_save_restore_restores_the_clock_test() ->
+    {{up, #{save_restore := false}}, _Now, Lists} = drive(#{sr => 0}, files(100)),
+    {_, Last} = lists:last(Lists),
+    ?assertMatch([{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, Clock}] when Clock band ?ERX_BWFM_CLOCK_FORCE_HT =:= 0, Last).
 
-%% The identity accepts chip 0x4345 at every revision but 9, the 43456, and nothing else; an
-%% answer of another shape, and the interface's errors, fail the bring-up.
+%% Loading costs one list for two windows each way (docs/design-wifi.md, "Performance"):
+%% a firmware of five windows takes four lists more than one of one window.
+load_takes_one_list_for_two_windows_each_way_test() ->
+    {{up, _}, _, Short} = drive(#{}, files(1000)),
+    {{up, _}, _, Long} = drive(#{}, files(1000 + 4 * ?ERX_BWFM_WINDOW_BYTES)),
+    ?assertEqual(4, length(Long) - length(Short)).
+
+%% A ROM whose pointer is not on a block boundary is read as blocks and a byte-mode tail,
+%% and walked whole.
+rom_off_a_block_boundary_is_read_whole_test() ->
+    ?assertMatch({{up, _}, _, _}, drive(#{rom_pointer => ?ROM + 4}, files(100))).
+
+%% Files that do not fit the RAM the chip reports fail the bring-up before anything is
+%% written to it; a block that reads back otherwise fails it as `readback`.
+files_fit_and_read_back_test() ->
+    {{fail, too_large}, _, Lists} = drive(#{banks => [16#200]}, files(1000)),
+    ?assertEqual([], [S || {_, Steps} <- Lists, {write, 1, _, Bytes, incr} = S <- Steps, byte_size(Bytes) > 4]),
+    ?assertMatch({{fail, readback}, _, _}, drive(#{corrupt => ?RAM_BASE + 40000}, files(70000))),
+    ?assertMatch({{fail, {firmware, short}}, _, _}, drive(#{}, #{firmware => <<1, 2>>, nvram => ?NVRAM})),
+    ?assertMatch({{fail, {nvram, macaddr}}, _, _}, drive(#{}, #{firmware => firmware(100), nvram => <<"macaddr=zz\n">>})).
+
+%% Each wait of the generated table, row by row: a chip that never reaches the row's state
+%% fails the bring-up with `{wait, Name}` within the row's bound and one poll of its
+%% change, and nothing runs after; one that reaches it at the last poll the bound allows,
+%% at most the third, goes on to the end.
+waits_test_() ->
+    [{atom_to_list(Name) ++ Case, {timeout, 60, fun() -> Check(Name, Bound) end}}
+     || {Name, Bound} <- maps:to_list(erx_abi_waits:wifi()),
+        {Case, Check} <- [{" never reached", fun silent/2}, {" reached late", fun late/2}]].
+
+silent(Name, Bound) ->
+    {Result, Now, Lists} = drive(#{late => #{Name => never}}, files(100)),
+    ?assertEqual({fail, {wait, Name}}, Result),
+    {_, Poll} = lists:last(Lists),
+    {Changed, _} = lists:last([L || {_, Steps} = L <- Lists, Steps =/= Poll]),
+    ?assert(Now - Changed >= Bound),
+    ?assert(Now - Changed =< Bound + ?ERX_WIFI_WAIT_POLL_MS).
+
+late(Name, Bound) ->
+    Late = min(3, Bound div ?ERX_WIFI_WAIT_POLL_MS),
+    ?assertMatch({{up, _}, _, _}, drive(#{late => #{Name => Late}}, files(100))).
+
+%% The identity accepts chip 0x4345 at every revision but 9, the 43456, and nothing else;
+%% an answer of another shape, and the interface's errors, fail the bring-up.
 identity_and_answers_are_checked_test() ->
-    Identity = identity_state(),
-    Id = fun(Word) -> element(1, erx_bwfm_boot:next({ok, [ok, ok, ok, <<Word:32/little>>]}, 0, Identity)) end,
-    ?assertEqual({up, #{id => 16#4345, rev => 0}}, Id(?CHIP_ID(0))),
-    ?assertEqual({fail, {chip, 16#4345, 9}}, Id(?CHIP_ID(9))),
-    ?assertEqual({fail, {chip, 16#4339, 1}}, Id(16#4339 bor (1 bsl 16))),
-    ?assertEqual({{fail, malformed}, done}, erx_bwfm_boot:next({ok, [ok, ok, ok, <<1, 2>>]}, 0, Identity)),
-    ?assertEqual({{fail, malformed}, done}, erx_bwfm_boot:next({ok, [ok, ok]}, 0, element(2, erx_bwfm_boot:start()))),
+    ?assertMatch({{fail, {chip, 16#4345, 9}}, _, _}, drive(#{id => ?CHIP_ID(9)}, files(100))),
+    ?assertMatch({{fail, {chip, 16#4339, 1}}, _, _}, drive(#{id => 16#4339 bor (1 bsl 16)}, files(100))),
+    ?assertMatch({{fail, {erom, rom_pointer}}, _, _}, drive(#{rom_pointer => ?ROM + 2}, files(100))),
+    {{run, _}, Boot} = erx_bwfm_boot:start(files(100)),
+    ?assertEqual({{fail, malformed}, done}, erx_bwfm_boot:next({ok, [ok, ok]}, 0, Boot)),
+    ?assertEqual({{fail, malformed}, done}, erx_bwfm_boot:next({ok, [ok, ok, ok, <<1>>]}, 0, Boot)),
+    ?assertEqual({{fail, malformed}, done}, erx_bwfm_boot:next(waited, 0, Boot)),
     ?assertEqual({{fail, {step, 3, {device, timeout}}}, done},
-                 erx_bwfm_boot:next({error, {3, {device, timeout}}, [ok, ok, ok]}, 0, Identity)),
-    ?assertEqual({{fail, failed}, done}, erx_bwfm_boot:next({error, failed}, 0, Identity)).
-
-identity_state() ->
-    {_, B0} = erx_bwfm_boot:start(),
-    {_, B1} = erx_bwfm_boot:next({ok, [ok, ok, ok]}, 0, B0),
-    {_, Identity} = erx_bwfm_boot:next({ok, [16#02]}, 0, B1),
-    Identity.
+                 erx_bwfm_boot:next({error, {3, {device, timeout}}, [ok, ok, ok]}, 0, Boot)),
+    ?assertEqual({{fail, failed}, done}, erx_bwfm_boot:next({error, failed}, 0, Boot)).
 
 %%% The process
 
-%% The chip process attaches, waits out function 1's two unready reads, reads the chip id
-%% through the window and logs `CYW43455 rev N`, then holds the attachment.
+%% The chip process attaches, waits out function 1's two unready reads, brings the chip up
+%% to function 2 ready and logs `CYW43455 rev N`, then holds the attachment.
 attach_reads_the_chip_id_test_() ->
     {timeout, 30, fun() ->
         capture_log(),
-        Card = cyw43455(#{ready => 2}),
+        Card = cyw43455(#{late => #{f1_ready => 2}}),
         Host = host(Card),
         Chip = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
-        ?assertEqual([16#00, 16#00, 16#18], [B || {1, A, B} <- cmd52_writes(Card), A >= 16#1000A, A =< 16#1000C]),
+        ?assertEqual([16#00, 16#00, 16#18],
+                     lists:sublist([B || {1, A, B} <- cmd52_writes(Card), A >= 16#1000A, A =< 16#1000C], 3)),
         ?assert(is_process_alive(Chip)),
         stop(Chip),
         stop(Host)
@@ -87,7 +135,7 @@ attach_reads_the_chip_id_test_() ->
 host_restart_ends_the_chip_process_and_it_attaches_afresh_test_() ->
     {timeout, 30, fun() ->
         capture_log(),
-        {ok, Sup} = erx_sdio_sup:start_link(cyw43455(#{ready => 0})),
+        {ok, Sup} = erx_sdio_sup:start_link(cyw43455(#{})),
         unlink(Sup),
         Host = whereis(erx_sdio_host),
         Chip = chip(),
@@ -118,7 +166,7 @@ absent_host_is_paced_test_() ->
         ?assertEqual([], [{Gap, Pause} || {Gap, Pause} <- lists:zip(Gaps, Paced), Gap < Pause]),
         ?assertEqual([], [Gap || Gap <- lists:nthtail(3, Gaps), Gap >= 2 * Cap]),
         ?assert(is_process_alive(Chip)),
-        Host = host(cyw43455(#{ready => 0})),
+        Host = host(cyw43455(#{})),
         ?assertEqual(<<"erx_bwfm: the SDIO host answers failed; asking again after a pause">>, next_line()),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
         stop(Chip),
@@ -151,10 +199,72 @@ ended_facet_ends_the_chip_process_test_() ->
         ?assertMatch({noproc, _}, down(MRef, Chip))
     end}.
 
+%% A wait past its bound ends the chip process with the wait named in its log line, the
+%% domain's one rung.
+wait_past_its_bound_ends_the_chip_process_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{late => #{core_reset => never}})),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertEqual({shutdown, {wait, core_reset}}, down(MRef, Chip)),
+        ?assertEqual(<<"erx_bwfm: bring-up failed: {wait,core_reset}">>, next_line()),
+        stop(Host)
+    end}.
+
 %%% Helpers
 
+%% The bring-up driven over a fresh host and stand-in chip: each list run on the host, each
+%% wait passed by advancing the clock; the result, the clock and every list with the clock
+%% it ran at.
+drive(Options, Files) ->
+    Host = host(cyw43455(Options)),
+    {ok, #{ref := Ref}} = erx_sdio_host:attach(Host, self(), ?CALL_MS),
+    try
+        drive(erx_bwfm_boot:start(Files), Host, Ref, 0, [])
+    after
+        stop(Host)
+    end.
+
+drive({{run, Steps}, Boot}, Host, Ref, Now, Lists) ->
+    drive(erx_bwfm_boot:next(erx_sdio_host:run(Host, Ref, Steps, ?CALL_MS), Now, Boot), Host, Ref, Now,
+          [{Now, Steps} | Lists]);
+drive({{wait, _Ms}, _Boot}, _Host, _Ref, Now, Lists) when Now > ?STUCK_MS ->
+    {stuck, Now, lists:reverse(Lists)};
+drive({{wait, Ms}, Boot}, Host, Ref, Now, Lists) ->
+    drive(erx_bwfm_boot:next(waited, Now + Ms, Boot), Host, Ref, Now + Ms, Lists);
+drive({Result, done}, _Host, _Ref, Now, Lists) ->
+    {Result, Now, lists:reverse(Lists)}.
+
+%% The stand-in chip: the ROM names the common, 802.11, SDIO (revision 21, so KSO runs)
+%% and CR4 cores with their wrappers; Options set the waits' lateness, the chip id, the
+%% ROM pointer, the banks, the save-and-restore word and a byte stored corrupt.
 cyw43455(Options) ->
-    erx_sdio_standin:card(maps:merge(#{functions => 2, backplane => #{?CHIPCOMMON => ?CHIP_ID(6)}}, Options)).
+    Rom = iolist_to_binary(
+            [[erx_bwfm_chip_tests:component(Id, 0, 1, Rev), erx_bwfm_chip_tests:address(Base, 0),
+              erx_bwfm_chip_tests:address(Wrapper, 2)]
+             || {{Id, Rev, Base}, Wrapper} <- lists:zip([{16#800, 40, ?CHIPCOMMON}, {16#812, 7, 16#18001000},
+                                                         {16#829, 21, ?SDIO}, {16#83E, 1, ?CR4}], ?WRAPPERS)]
+            ++ [<<16#F:32/little>>]),
+    Banks = maps:get(banks, Options, ?BANKS),
+    Pointer = maps:get(rom_pointer, Options, ?ROM),
+    Words = maps:from_list([{Pointer + 4 * N, W} || {N, W} <- lists:enumerate(0, [W || <<W:32/little>> <= Rom])]),
+    Cap = case length(Banks) of 4 -> 16#13; N -> N end,
+    erx_sdio_standin:card(
+      #{functions => 2,
+        backplane => Words#{?CHIPCOMMON => maps:get(id, Options, ?CHIP_ID(6)),
+                            ?CHIPCOMMON + ?ERX_BWFM_CHIP_ROM_POINTER => Pointer,
+                            ?CR4 + ?ERX_BWFM_CR4_CAP => Cap},
+        chip => #{late => maps:get(late, Options, #{}), wrappers => ?WRAPPERS, cr4 => ?CR4, banks => Banks,
+                  pmu => ?CHIPCOMMON, sr => maps:get(sr, Options, ?ERX_BWFM_PMU_SR_ENABLED),
+                  corrupt => maps:get(corrupt, Options, none)}}).
+
+%% A synthetic firmware of Size bytes, its first word the reset vector, and the NVRAM text.
+files(Size) ->
+    #{firmware => firmware(Size), nvram => ?NVRAM}.
+
+firmware(Size) ->
+    <<16#100:32/little, << <<(N rem 251)>> || N <- lists:seq(4, Size - 1) >>/binary>>.
 
 host(Card) ->
     {ok, Host} = erx_sdio_host:start_link(Card),
@@ -169,7 +279,7 @@ chip() ->
 
 chip(Facet) ->
     process_flag(trap_exit, true),
-    {ok, Chip} = erx_bwfm:start_link(#{facet => Facet, pace => ?PACE}),
+    {ok, Chip} = erx_bwfm:start_link(#{facet => Facet, files => fun() -> {ok, files(70000)} end, pace => ?PACE}),
     Chip.
 
 %% One stand-in facet per attach: failed while no host is registered; otherwise the host's

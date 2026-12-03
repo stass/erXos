@@ -7,6 +7,9 @@
 -module(erx_bwfm_chip_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+%% The descriptor builders, which the bring-up's tests use for their chip's ROM.
+-export([component/4, address/2]).
+
 -define(C, erx_bwfm_chip).
 -define(END, <<16#F:32/little>>).
 -define(MiB, (1024 * 1024)).

@@ -52,9 +52,11 @@ layout erx_sdio_cmd53_argument wire_le 4 4
 # The Card Common Control Registers of function 0 a host or client reads or writes (6.9,
 # Table 6-1, p.43): I/O Enable and I/O Ready, whose bit n is function n's (IOEn, IORn,
 # Table 6-2, p.44); I/O Abort, whose RES bit resets the card's I/O functions (4.4, p.30);
-# the bus interface control; and the card capability.
+# the interrupt enables, master in bit 0 and function n's in bit n (IENM, IENn, Table 6-2,
+# p.44); the bus interface control; and the card capability.
 limit sdio_cccr_io_enable u8 0x02
 limit sdio_cccr_io_ready u8 0x03
+limit sdio_cccr_int_enable u8 0x04
 limit sdio_cccr_io_abort u8 0x06
 limit sdio_cccr_bus_interface u8 0x07
 limit sdio_cccr_card_capability u8 0x08

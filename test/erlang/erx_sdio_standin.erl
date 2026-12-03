@@ -8,7 +8,7 @@
 %% time out a command or raise R5 flags, so each failure path and each deadline runs. As a
 %% CYW43455 it reports its function count, sets I/O Ready in CCCR 03h a number of reads
 %% after an enable, and answers a 4-byte read through function 1's backplane window from
-%% its backplane words.
+%% its backplane words. Given `chip`, it plays the chip's bring-up too (`chip/1` below).
 
 -module(erx_sdio_standin).
 
@@ -46,7 +46,9 @@ card(Options) ->
                                                    level => false, resp => 0, arg => 0, blk => 0,
                                                    blocks => [], written => <<>>, log => [],
                                                    detect => true, card_det => 0, force_card => 0, power_on => 0,
-                                                   capabilities => 0, slotisr_ver => 16#00020000},
+                                                   capabilities => 0, slotisr_ver => 16#00020000,
+                                                   chip => none, mem => #{}, settle => #{}, resets => #{},
+                                                   avail => 0, target => none},
                                                  Options)) end),
     #{stand_in => Player, role => sdio, peripheral => sdhci, clock => ?BASE_HZ}.
 
@@ -94,6 +96,9 @@ device({command, Word}, C) -> {ok, command(?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(Wor
 device({read_fifo, data, Count, Acc}, #{blocks := [Block | Rest], pending := P} = C) ->
     <<Words:(Count * 4)/binary, _/binary>> = <<Block/binary, 0:32>>,
     {<<Acc/binary, Words/binary>>, C#{blocks := Rest, pending := P bor next_block(Rest)}};
+device({write_fifo, data, Bytes}, #{blocks := [_ | Rest], pending := P, target := Target} = C) when Target =/= none ->
+    {ok, (stored(Target, Bytes, C))#{blocks := Rest, target := Target + byte_size(Bytes),
+                                    pending := P bor next_write(Rest)}};
 device({write_fifo, data, Bytes}, #{blocks := [_ | Rest], pending := P, written := W} = C) ->
     {ok, C#{blocks := Rest, written := <<W/binary, Bytes/binary>>, pending := P bor next_write(Rest)}};
 device({write, _Register, _Value}, C) -> {ok, C};
@@ -141,7 +146,8 @@ answer(52, #{arg := Arg, regs := Regs} = C) ->
     #{write := Write, function := Fn, address := Addr, data := Data, read_after_write := 0} =
         argument(erx_sdio_cmd52_argument, Arg),
     {Byte, Stored} = case Write of
-                         1 -> {Data, C#{regs := Regs#{{Fn, Addr} => Data}}};
+                         1 -> {Data, written(Fn, Addr, Data, maps:get({Fn, Addr}, Regs, 0),
+                                             C#{regs := Regs#{{Fn, Addr} => Data}})};
                          0 when Data =:= 0 -> register(Fn, Addr, C)
                      end,
     respond(r5(Addr, Byte, C), 0, Stored);
@@ -152,16 +158,21 @@ answer(53, #{arg := Arg, blk := Blk} = C) ->
                         0 -> {Blk band 16#3FF, 1};
                         1 -> {Blk band 16#3FF, Blk bsr 16}
                     end,
-    Blocks = case backplane(Fn, Addr, C) of
-                 {ok, Word} when Write =:= 0, Size =:= 4, Count =:= 1 -> [<<Word:32/little>>];
-                 _ -> [<< <<(B rem 256)>> || B <- lists:seq(N * Size, N * Size + Size - 1) >>
-                       || N <- lists:seq(0, Count - 1)]
+    {Blocks, Accessed} = case backplane(Fn, Addr, C) of
+                 {chip, Base} when Write =:= 0 ->
+                     {Bytes, Read} = memory(Base, Size * Count, C),
+                     {[binary:part(Bytes, N * Size, Size) || N <- lists:seq(0, Count - 1)], Read};
+                 {chip, Base} ->
+                     {[<<>> || _ <- lists:seq(1, Count)], C#{target := Base}};
+                 {ok, Word} when Write =:= 0, Size =:= 4, Count =:= 1 -> {[<<Word:32/little>>], C};
+                 _ -> {[<< <<(B rem 256)>> || B <- lists:seq(N * Size, N * Size + Size - 1) >>
+                       || N <- lists:seq(0, Count - 1)], C}
              end,
     First = case Write of
                 0 -> ?ERX_HW_SDHCI_INTERRUPT_DATA_AVAIL_MASK;
                 1 -> ?ERX_HW_SDHCI_INTERRUPT_SPACE_AVAIL_MASK
             end,
-    respond(r5(Addr, 0, C), First, C#{blocks := Blocks}).
+    respond(r5(Addr, 0, C), First, Accessed#{blocks := Blocks}).
 
 %% The card reads an argument as abi/formats/sdio.txt lays it out, so a word
 %% with a stuff bit set fails the case.
@@ -173,6 +184,8 @@ r5(Addr, Byte, #{flags := Flags}) -> maps:get(Addr, Flags, 0) bor Byte.
 
 %% A register's byte. CCCR 03h, I/O Ready, on a card that counts its reads, shows the
 %% functions 02h enables once that many reads have passed, and none for `never`.
+register(Fn, Addr, #{chip := Chip} = C) when Chip =/= none ->
+    chip_register(Fn, Addr, C);
 register(0, 16#03, #{ready := never} = C) ->
     {0, C};
 register(0, 16#03, #{ready := 0, regs := Regs} = C) ->
@@ -183,11 +196,14 @@ register(Fn, Addr, #{regs := Regs} = C) ->
     {maps:get({Fn, Addr}, Regs, 0), C}.
 
 %% The backplane word a function-1 access with the 4-byte flag reaches through the window
-%% its registers set, if the card has one there.
-backplane(1, Addr, #{regs := Regs, backplane := Backplane}) when Addr band ?ERX_BWFM_WINDOW_ACCESS_4B =/= 0 ->
+%% its registers set, if the card has one there; as a chip, the address it reaches.
+backplane(1, Addr, #{regs := Regs, backplane := Backplane} = C) when Addr band ?ERX_BWFM_WINDOW_ACCESS_4B =/= 0 ->
     Window = (maps:get({1, ?ERX_BWFM_F1_WINDOW_HIGH}, Regs, 0) bsl 24) bor (maps:get({1, ?ERX_BWFM_F1_WINDOW_MID}, Regs, 0) bsl 16)
         bor ((maps:get({1, ?ERX_BWFM_F1_WINDOW_LOW}, Regs, 0) band 16#80) bsl 8),
-    maps:find(Window bor (Addr band ?ERX_BWFM_WINDOW_OFFSET_MASK), Backplane);
+    case C of
+        #{chip := none} -> maps:find(Window bor (Addr band ?ERX_BWFM_WINDOW_OFFSET_MASK), Backplane);
+        _Chip -> {chip, Window bor (Addr band ?ERX_BWFM_WINDOW_OFFSET_MASK)}
+    end;
 backplane(_Fn, _Addr, _C) ->
     error.
 
@@ -197,3 +213,121 @@ respond(Response, Also, #{pending := P, delay := Delay} = C) ->
 
 writes(Record, Register) ->
     [V || {write, R, V} <- log(Record), R =:= Register].
+
+%%% The chip
+
+%% As a chip (`chip` given), the card plays the CYW43455's bring-up (docs/design-wifi.md,
+%% "The chip"): function 1 and 2's I/O Ready after their enables, the ALP and HT clocks
+%% after their requests, KSO's device-on after its writes, each core's reset control
+%% after a reset or a release is written, the CR4's bank information by the bank index
+%% last written, and the PMU's chip-control data, over a backplane whose bytes the host
+%% writes and reads back through function 1's window; a `corrupt` address stores its byte
+%% with bit 0 flipped. Each wait of the table settles a number of reads after its change
+%% (writes for `kso`), the `late` count for its row, 0 unless given, or never.
+chip_register(0, 16#03, #{regs := Regs} = C) ->
+    Enabled = maps:get({0, 16#02}, Regs, 0),
+    lists:foldl(fun({Bit, Wait}, {Ready, Acc}) when Enabled band Bit =/= 0 ->
+                        {Settled, Next} = settled(Wait, Wait, Acc),
+                        {Ready bor (case Settled of true -> Bit; false -> 0 end), Next};
+                   (_Off, Done) -> Done
+                end, {0, C}, [{2, f1_ready}, {4, f2_ready}]);
+chip_register(1, ?ERX_BWFM_F1_CHIP_CLOCK, #{regs := Regs} = C) ->
+    Clock = fun({Request, Wait, Bits}, Acc = #{avail := Avail}) ->
+                    case maps:get({1, ?ERX_BWFM_F1_CHIP_CLOCK}, Regs, 0) band Request =/= 0 of
+                        true ->
+                            case settled(Wait, Wait, Acc) of
+                                {true, Next} -> Next#{avail := Avail bor Bits};
+                                {false, Next} -> Next
+                            end;
+                        false -> Acc
+                    end
+            end,
+    Next = lists:foldl(Clock, C, [{?ERX_BWFM_CLOCK_ALP_REQUEST, alp, ?ERX_BWFM_CLOCK_ALP_AVAILABLE},
+                                  {?ERX_BWFM_CLOCK_HT_REQUEST, ht,
+                                   ?ERX_BWFM_CLOCK_HT_AVAILABLE bor ?ERX_BWFM_CLOCK_ALP_AVAILABLE}]),
+    {(maps:get({1, ?ERX_BWFM_F1_CHIP_CLOCK}, Regs, 0) band 16#3F) bor maps:get(avail, Next), Next};
+chip_register(1, ?ERX_BWFM_F1_SLEEP, #{regs := Regs, settle := Settle} = C) ->
+    Written = maps:get({1, ?ERX_BWFM_F1_SLEEP}, Regs, 0) band ?ERX_BWFM_SLEEP_KSO,
+    Awake = case {maps:find(kso, Settle), late(kso, C)} of
+                {{ok, Writes}, Late} when Late =/= never, Writes >= Late -> ?ERX_BWFM_SLEEP_DEVICE_ON;
+                _ -> 0
+            end,
+    {Written bor Awake, C};
+chip_register(Fn, Addr, #{regs := Regs} = C) ->
+    {maps:get({Fn, Addr}, Regs, 0), C}.
+
+%% A register write's effect on the waits: an enable starts its function's, a clock
+%% request its clock's, and each KSO write counts toward `kso` from the first.
+written(Fn, Addr, Data, Old, #{chip := Chip, settle := Settle} = C) when Chip =/= none ->
+    Starts = case {Fn, Addr} of
+                 {0, 16#02} -> [Wait || {Bit, Wait} <- [{2, f1_ready}, {4, f2_ready}],
+                                        Data band Bit =/= 0, Old band Bit =:= 0];
+                 {1, ?ERX_BWFM_F1_CHIP_CLOCK} ->
+                     [Wait || {Bit, Wait} <- [{?ERX_BWFM_CLOCK_ALP_REQUEST, alp}, {?ERX_BWFM_CLOCK_HT_REQUEST, ht}],
+                              Data band Bit =/= 0];
+                 _ -> []
+             end,
+    Counted = case {Fn, Addr} of
+                  {1, ?ERX_BWFM_F1_SLEEP} when Data band ?ERX_BWFM_SLEEP_KSO =/= 0 ->
+                      Settle#{kso => case maps:find(kso, Settle) of {ok, N} -> N + 1; error -> 0 end};
+                  _ -> Settle
+              end,
+    C#{settle := maps:merge(Counted, maps:from_keys(Starts, 0))};
+written(_Fn, _Addr, _Data, _Old, C) ->
+    C.
+
+%% Whether the wait Key, of the table's row Name, has settled at this read, counting it.
+settled(Key, Name, #{settle := Settle} = C) ->
+    Count = maps:get(Key, Settle, 0),
+    Late = late(Name, C),
+    {Late =/= never andalso Count >= Late, C#{settle := Settle#{Key => Count + 1}}}.
+
+late(Name, #{chip := #{late := Late}}) -> maps:get(Name, Late, 0);
+late(_Name, _C) -> 0.
+
+%% Bytes stored at Address, a reset control's write noted as the change of its wait.
+stored(Address, Bytes, #{chip := Chip, mem := Mem} = C) ->
+    Corrupt = maps:get(corrupt, Chip, none),
+    Stored = lists:foldl(fun({At, Byte}, Acc) when At =:= Corrupt -> Acc#{At => Byte bxor 1};
+                            ({At, Byte}, Acc) -> Acc#{At => Byte}
+                         end, Mem, lists:zip(lists:seq(Address, Address + byte_size(Bytes) - 1),
+                                             binary_to_list(Bytes))),
+    lists:foldl(fun(Wrapper, Acc) -> reset_written(Wrapper + ?ERX_BWFM_AGENT_RESET_CTL, Address, Bytes, Acc) end,
+                C#{mem := Stored}, maps:get(wrappers, Chip, [])).
+
+reset_written(Register, Register, <<Value:32/little>>, #{resets := Resets, settle := Settle} = C) ->
+    Mode = case Value band ?ERX_BWFM_AGENT_RESET of 0 -> core_release; _ -> core_reset end,
+    case maps:find(Register, Resets) of
+        {ok, Mode} -> C;
+        _ -> C#{resets := Resets#{Register => Mode}, settle := Settle#{{reset, Register} => 0}}
+    end;
+reset_written(_Register, _Address, _Bytes, C) ->
+    C.
+
+%% Length bytes from Address: a core's reset control, the CR4's bank information and the
+%% PMU's chip-control data as the chip answers them, otherwise what was written there or
+%% the backplane's initial words.
+memory(Address, 4, #{chip := Chip, resets := Resets} = C) when is_map_key(Address, Resets) ->
+    Mode = maps:get(Address, Resets),
+    {Settled, Next} = settled({reset, Address}, Mode, C),
+    Value = case {Mode, Settled} of
+                {core_reset, true} -> ?ERX_BWFM_AGENT_RESET;
+                {core_reset, false} -> 0;
+                {core_release, true} -> 0;
+                {core_release, false} -> ?ERX_BWFM_AGENT_RESET
+            end,
+    _ = Chip,
+    {<<Value:32/little>>, Next};
+memory(Address, 4, #{chip := #{cr4 := Cr4, banks := Banks}} = C) when Address =:= Cr4 + ?ERX_BWFM_CR4_BANK_INFO ->
+    <<Index:32/little>> = bytes(Cr4 + ?ERX_BWFM_CR4_BANK_INDEX, 4, C),
+    {<<(lists:nth(Index + 1, Banks)):32/little>>, C};
+memory(Address, 4, #{chip := #{pmu := Pmu, sr := Sr}} = C) when Address =:= Pmu + ?ERX_BWFM_PMU_CHIP_CONTROL_DATA ->
+    {<<Sr:32/little>>, C};
+memory(Address, Length, C) ->
+    {bytes(Address, Length, C), C}.
+
+bytes(Address, Length, #{mem := Mem, backplane := Words}) ->
+    << <<(case Mem of
+              #{At := Byte} -> Byte;
+              _ -> (maps:get(At band bnot 3, Words, 0) bsr (8 * (At band 3))) band 16#FF
+          end)>> || At <- lists:seq(Address, Address + Length - 1) >>.
