@@ -152,8 +152,8 @@ class ErxBlkSdTest < Minitest::Test
               from: "sd_argument({cmd, 49}, Arg, {write, <<Value, Rest/binary>>}) ->",
               to: "sd_argument({cmd, 4900}, Arg, {write, <<Value, Rest/binary>>}) ->", cases: "erx_blk_write_sd_tests"),
     Fault.new(name: "feed past the plan's blocks", source: WRITE,
-              from: "when is_integer(Index), Index >= 0, Index < Count ->",
-              to: "when is_integer(Index), Index >= 0, Index =< Count ->", cases: "erx_blk_sd_issue_tests"),
+              from: "sd_feed(Regs, #sd_plan{data = {write, Size, Count}, feed = Feed}, Index)\n  when is_integer(Index), Index >= 0, Index < Count ->",
+              to: "sd_feed(Regs, #sd_plan{data = {write, Size, Count}, feed = Feed}, Index)\n  when is_integer(Index), Index >= 0, Index =< Count ->", cases: "erx_blk_sd_issue_tests"),
     # The counting test's seed: a block fed one write/3 a word again, 128 calls a block
     # where the FIFO run makes one.
     Fault.new(name: 'a block fed a word a call', source: WRITE,
