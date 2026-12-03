@@ -14,6 +14,14 @@ module Erx
     # same line of help for every row the prompt has.
     module CommandEmitter
       HEADER = 'include/erx/core/abi_hold_commands.h'
+      # The struct's members in order, each a declaration and the row's value for it:
+      # the struct and every positional entry come from this one list, so they agree.
+      Field = Data.define(:declaration, :value)
+      FIELDS = [Field.new(declaration: 'const char *name', value: ->(row) { literal(row.name) }),
+                Field.new(declaration: 'const char *ddb', value: ->(row) { literal(row.ddb) }),
+                Field.new(declaration: 'const char *units', value: ->(row) { literal(row.units) }),
+                Field.new(declaration: 'uint8_t arity', value: ->(row) { row.arity.to_s }),
+                Field.new(declaration: 'const char *help', value: ->(row) { literal(row.help_line) })].freeze
 
       module_function
 
@@ -42,7 +50,7 @@ module Erx
          '} erx_hold_command_id_t;', '',
          "#define ERX_HOLD_COMMANDS #{rows.size}", '',
          'typedef struct erx_hold_command {',
-         "\tconst char *name;", "\tconst char *ddb;", "\tconst char *units;", "\tuint8_t arity;", "\tconst char *help;",
+         *FIELDS.map { |field| "\t#{field.declaration};" },
          '} erx_hold_command_t;', '',
          'static const erx_hold_command_t erx_hold_commands[ERX_HOLD_COMMANDS] = {',
          *rows.flat_map { |row| entry(row) },
@@ -50,12 +58,13 @@ module Erx
          '#endif /* ERX_CORE_ABI_HOLD_COMMANDS_H */', ''].join("\n")
       end
 
-      # Positional, not designated: C++17 has no designated initializers, and the
-      # entries follow the enum because both come from the same rows in order.
+      # Positional, not designated: C++17 has no designated initializers. The entries
+      # follow the enum because both come from the same rows in order, and the values
+      # follow the struct because both come from FIELDS. The help, the last and
+      # longest, takes a line of its own.
       def entry(row)
-        ["\t/* #{identifier(row)} */",
-         "\t{ #{[row.name, row.ddb, row.units].map { |text| literal(text) }.join(', ')}, #{row.arity},",
-         "\t    #{literal(row.help_line)} },"]
+        *short, help = FIELDS.map { |field| field.value.call(row) }
+        ["\t/* #{identifier(row)} */", "\t{ #{short.join(', ')},", "\t    #{help} },"]
       end
 
       def identifier(row) = "ERX_HOLD_COMMAND_#{row.name.upcase.tr(' ', '_')}"
