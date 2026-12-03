@@ -6,21 +6,22 @@
 The firmware's events as a pure core (docs/design-wifi.md, "The chip", its
 "Events"): an event-channel frame into one of a closed set of event records.
 
-`erx_bwfm_sdpcm` hands over only frames of the event channel, so nothing a radio
-peer sends on the data channel reaches this module (WF10). A frame is a BCDC data
+The chip process hands it only frames `erx_bwfm_sdpcm` tagged with the event
+channel, so nothing a radio peer sends on the data channel reaches it (WF10). A frame is a BCDC data
 header, read by `erx_bwfm_bcdc:data/1`, then an Ethernet frame whose header,
-Broadcom's header and event message are big-endian (bwfmreg.h:764-786), read
+Broadcom's header and event message are big-endian (bwfmreg.h:754-783), read
 through the generated codec of `bwfm_event`. The frame is taken only with the
 event ethertype, Broadcom's OUI and the event user subtype, as OpenBSD takes it
 (bwfm.c:2367-2374), and only when the message's data length fits the bytes after
 it; bytes past that length are the frame's padding. Its number must be one of
-the events the station sets in the firmware's mask (bwfm.c:492-500); any other
-is dropped as `unknown`, counted and never acted on.
+the eight events of OpenBSD's station mask (bwfm.c:492-500); any other is
+dropped as `unknown`, counted and never acted on.
 
 A record holds the event's kind, status, reason and address, and its data, which
-`erx_bwfm_bss` and `erx_bwfm_mlme` read. It holds no text: the firmware's
-interface name is padding in the layout, never read, so no string the firmware
-wrote reaches a log or `/proc` from here. The core keeps no state, so nothing
+`erx_bwfm_bss` and `erx_bwfm_mlme` read. It has no text field: the firmware's
+interface name is padding in the layout, never read. Its data is the firmware's
+bytes, an escan result's SSIDs among them, and reaches a log or `/proc` only
+through that sink's escaping. The core keeps no state, so nothing
 the chip sends grows anything.
 """.
 
@@ -30,7 +31,7 @@ the chip sends grows anything.
 
 -export_type([kind/0, event/0, reason/0]).
 
--doc "The events the station asks the firmware for (bwfmreg.h:662-722).".
+-doc "The eight events of OpenBSD's station mask (bwfm.c:492-500; bwfmreg.h:662-722).".
 -type kind() :: auth | deauth | assoc | disassoc | link | eapol | interface | escan_result.
 -doc """
 An event: its kind, the firmware's status and reason words, the address it
@@ -40,12 +41,12 @@ concerns, and its data, at most the frame's bytes.
                    address := <<_:48>>, data := binary()}.
 -doc """
 Why a frame was dropped, tagged with the layer that refused it so that a count
-names it: its BCDC header's reasons (`erx_bwfm_bcdc:reason/0`); or, tagged
+names it: its BCDC header's reasons (`erx_bwfm_bcdc:data_reason/0`); or, tagged
 `event`, shorter than the event's headers (`short`), another ethertype
 (`ethertype`), another OUI (`oui`), another user subtype (`subtype`), a data
 length past the frame (`length`), or a number outside `kind/0` (`unknown`).
 """.
--type reason() :: erx_bwfm_bcdc:reason() | {event, short | ethertype | oui | subtype | length | unknown}.
+-type reason() :: erx_bwfm_bcdc:data_reason() | {event, short | ethertype | oui | subtype | length | unknown}.
 
 -doc "An event-channel frame, its BCDC header first, as its record or a drop.".
 -spec decode(binary()) -> {ok, event()} | {drop, reason()}.
@@ -59,9 +60,9 @@ decode(Frame) ->
 ethernet({ok, Ethernet}) -> Ethernet;
 ethernet({drop, _Reason} = Drop) -> throw(Drop).
 
-event(<<Header:?ERX_BWFM_EVENT_SIZE/binary, Rest/binary>>) ->
+event(<<Header:?ERX_BWFM_EVENT_FRAME_SIZE/binary, Rest/binary>>) ->
     #{ethertype := Ethertype, oui := Oui, user_subtype := Subtype, type := Number, status := Status,
-      reason := Reason, data_length := Length, address := Address} = erx_abi_packed:decode(bwfm_event, Header),
+      reason := Reason, data_length := Length, address := Address} = erx_abi_packed:decode(bwfm_event_frame, Header),
     Ethertype =:= ?ERX_BWFM_ETHERTYPE_EVENT orelse throw({drop, {event, ethertype}}),
     Oui =:= <<?ERX_BWFM_OUI:24>> orelse throw({drop, {event, oui}}),
     Subtype =:= ?ERX_BWFM_USER_SUBTYPE_EVENT orelse throw({drop, {event, subtype}}),

@@ -4,7 +4,7 @@
 %% fuzz_bwfm_event (docs/design-wifi.md, "Untrusted input"): random event-channel frames,
 %% their data included, through erx_bwfm_event, each compared with a reference that reads
 %% the BCDC header and the event's fields by their byte offsets, big-endian
-%% (bwfmreg.h:331-341, 764-786). Frames are built mostly near a good one: the event
+%% (bwfmreg.h:331-341, 754-783). Frames are built mostly near a good one: the event
 %% ethertype, OUI and user subtype or another, a station event's number or any, a data
 %% length within the frame or past it, the name any bytes, the end cut. Every input answers
 %% a value; none raises. The seed comes from make check-fuzz.

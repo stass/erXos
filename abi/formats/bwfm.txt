@@ -232,11 +232,11 @@ limit bwfm_event_escan_result u32 69
 # Broadcom's header (its subtype, length and version, then the OUI and the user subtype,
 # 1 for an event); and the event message: its version and flags, then the event's
 # number, status, reason, authentication type and data length, the address it concerns,
-# the interface's name, index and BSS configuration (reg:764-786; bwfm.c:2367-2374). The
+# the interface's name, index and BSS configuration (reg:754-783; bwfm.c:2367-2374). The
 # data follows. Only the fields the station's records take are named; the rest, the
 # firmware's interface name among them, are padding, so no record carries text the
 # firmware wrote.
-layout bwfm_event packed_be 1 72
+layout bwfm_event_frame packed_be 1 72
   padding 0 12
   field ethertype u16 12
   padding 14 5

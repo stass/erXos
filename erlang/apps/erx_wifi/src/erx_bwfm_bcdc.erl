@@ -22,7 +22,7 @@ read through the generated codec, which refuses a flag bit no range names.
 
 -export([new/0, request/4, reply/2, data/1, data_header/1, text/1, words/1]).
 
--export_type([control/0, reason/0]).
+-export_type([control/0, reason/0, data_reason/0]).
 
 -define(CONTROL, ?ERX_BWFM_BCDC_CONTROL_SIZE).
 -define(DATA, ?ERX_BWFM_BCDC_DATA_SIZE).
@@ -40,6 +40,8 @@ names (`flags`); no request in flight (`unsolicited`); another request's id
 terminating zero (`text`).
 """.
 -type reason() :: {bcdc, short | flags | unsolicited | id | length | data_offset | text}.
+-doc "The reasons a data or event frame's header is dropped for, a subset of `reason/0`.".
+-type data_reason() :: {bcdc, short | flags | data_offset}.
 
 -doc "No request in flight; the first id is 0.".
 -spec new() -> control().
@@ -79,7 +81,7 @@ reply(Bytes, Control) ->
 A data or event frame's BCDC header: the bytes after it and its data offset,
 which counts 4-byte words (bwfm.c:1776-1790).
 """.
--spec data(binary()) -> {ok, binary()} | {drop, reason()}.
+-spec data(binary()) -> {ok, binary()} | {drop, data_reason()}.
 data(<<Header:?DATA/binary, Rest/binary>>) ->
     case erx_abi_layout:decode(bwfm_bcdc_data, Header) of
         {ok, #{data_offset := Words}} when Words * 4 =< byte_size(Rest) ->

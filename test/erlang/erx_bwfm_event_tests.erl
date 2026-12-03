@@ -1,7 +1,7 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
-%% erx_bwfm_event against frames built byte by byte, big-endian, from bwfmreg.h:764-786
+%% erx_bwfm_event against frames built byte by byte, big-endian, from bwfmreg.h:754-783
 %% (docs/design-wifi.md, "The chip", its "Events"), not from the generated codec, so a
 %% byte order or offset the layout got wrong fails here.
 
@@ -44,7 +44,7 @@ fields_are_big_endian_test() ->
 
 unknown_event_number_is_counted_test() ->
     [?assertEqual({drop, {event, unknown}}, ?E:decode(frame(#{type => Type}, <<>>)))
-     || Type <- [0, 1, 4, 138, 139, 187, 190, 16#10000000, 16#FFFFFFFF]].
+     || Type <- [0, 1, 4, 138, 139, 16#10000000, 16#FFFFFFFF]].
 
 data_length_past_the_frame_is_refused_test() ->
     ?assertEqual({drop, {event, length}}, ?E:decode(frame(#{length => 4}, <<"abc">>))),

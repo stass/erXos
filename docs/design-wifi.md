@@ -113,7 +113,7 @@ In the order it happens:
    frames carry a 4-byte BCDC header (`bwfmreg.h:314-342`).
 6. **Events.** Ethernet frames of ethertype `0x886c` with Broadcom's OUI
    carry an event message in big-endian fields: type, status, reason,
-   auth type, data length, address (`bwfmreg.h:764-786`; `bwfm.c:2367-2374`).
+   auth type, data length, address (`bwfmreg.h:754-783`; `bwfm.c:2367-2374`).
    The event numbers below 139 are OpenBSD's (`bwfmreg.h:659-731`); the
    Cypress firmware numbers its external-authentication and
    management-transmit events 187 to 190 (brcmfmac `cyw/core.c:17-21`),
@@ -1120,9 +1120,11 @@ whose channel is data or event, never control or glom
 (`if_bwfm_sdio.c:1294-1410`; brcmfmac `sdio.c:1427-1437`). A frame that
 fails a check is dropped and counted by its reason, tagged `sdpcm`, and a header that
 fails ends the read-ahead, so the next read starts from a header again.
-The software header of every accepted frame updates the firmware's maximum
-sequence number, and one that fails a check leaves it as it was, because a
-malformed frame must not move the window. Transmission takes at most the
+The software header of every accepted frame or superframe, not a glom
+subframe's, updates the firmware's maximum sequence number, and one that
+fails a check leaves it as it was, because a malformed frame must not move
+the window; OpenBSD takes the maximum before its data-offset and channel
+checks (`if_bwfm_sdio.c:1249`). Transmission takes at most the
 window between it and the next sequence number, at most 32 frames a list
 (`if_bwfm_sdio.c:1077-1093`).
 
@@ -1153,16 +1155,18 @@ layouts.
 **Events.** An event-channel frame is an Ethernet frame behind its BCDC
 header, which `erx_bwfm_event` takes only with ethertype `0x886c`,
 Broadcom's OUI, the event user subtype and an event message whose data
-length fits the frame (`bwfmreg.h:764-786`; `bwfm.c:2367-2374`; brcmfmac
+length fits the frame (`bwfmreg.h:754-783`; `bwfm.c:2367-2374`; brcmfmac
 `fweh.h:365-390`), and only for an event number the station sets in the
-firmware's mask. Anything else on the event channel is dropped and
+firmware's mask, OpenBSD's eight (`bwfm.c:492-500`) and, with `sae_ext`,
+events 187 to 190 (below). Anything else on the event channel is dropped and
 counted by its reason, tagged with the layer that refused it, as every
 drop of the chip's cores is, so a count names `bcdc`'s short header
 apart from `event`'s; a number outside the mask is counted as `unknown`
 and never acted on. A record holds the event's kind, status, reason,
-address and data, and no text: the firmware's interface name is padding
-in the layout, never read, so no string the firmware writes reaches a
-log or `/proc` through an event. Its record goes to
+address and data, and no text field: the firmware's interface name is
+padding in the layout, never read. The data is the firmware's bytes, an
+escan result's SSIDs among them, and reaches a log or `/proc` only
+through that sink's escaping. Its record goes to
 `erx_bwfm_mlme`, which makes an indication of it for the station only
 when it concerns the connection in flight
 ([The seam](#the-seam-to-the-station)).
