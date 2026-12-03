@@ -10,8 +10,9 @@ require_relative '../fixtures/erlang_build'
 # (test/erlang/erx_bwfm_tests.erl; docs/design-wifi.md, "The chip" and "Failure handling"):
 # erx_bwfm_boot alone, then erx_bwfm over the SDIO host and the stand-in card playing a
 # CYW43455, compiled from source on stock's emulator. Then each seeded fault is planted and
-# must fail its case: the recovery's (an absent host paced, never given up on; the
-# attachment's end taken) and the identity's (the bound, the 43456, the window).
+# must fail its case: the recovery's (an absent host paced, never given up on, its wait
+# logged once; the attachment's end taken; an ended facet no absent peer) and the
+# identity's (the bound, the 43456, the window).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk erx_wifi].freeze
@@ -20,16 +21,24 @@ class ErxBwfmTest < Minitest::Test
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   BWFM = 'erlang/apps/erx_wifi/src/erx_bwfm.erl'
   BOOT = 'erlang/apps/erx_wifi/src/erx_bwfm_boot.erl'
+  SDIO = 'erlang/apps/erx_blk/src/erx_sdio.erl'
 
   # Each fault: the module, the text replaced, its replacement, and the one case that must
   # fail with it.
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
     Fault.new(name: 'an absent host given up on', source: BWFM,
-              from: "        {error, failed} ->\n            {Ms, Pause}",
-              to: "        {error, failed} ->\n            {stop, {shutdown, failed}, State};\n" \
-                  "        {error, never} ->\n            {Ms, Pause}",
+              from: '{error, Absent} when Absent =:= failed; Absent =:= busy ->',
+              to: "{error, failed} ->\n            {stop, {shutdown, failed}, State};\n" \
+                  '        {error, Absent} when Absent =:= never ->',
               case_name: 'absent_host_is_paced_test_'),
+    Fault.new(name: 'the wait logged at every pause', source: BWFM,
+              from: "waiting_logged(_Absent, #state{waiting_logged = true} = State) ->\n    State;\n",
+              to: '', case_name: 'absent_host_is_paced_test_'),
+    Fault.new(name: 'an ended facet taken for an absent peer', source: SDIO,
+              from: '    case gen_server:call(Facet, attach, ?ATTACH_MS) of',
+              to: '    case try gen_server:call(Facet, attach, ?ATTACH_MS) catch exit:_ -> {error, failed} end of',
+              case_name: 'ended_facet_ends_the_chip_process_test_'),
     Fault.new(name: 'an absent host asked again without the pause', source: BWFM,
               from: 'erlang:send_after(Ms, self(), attach)', to: 'erlang:send_after(0 * Ms, self(), attach)',
               case_name: 'absent_host_is_paced_test_'),

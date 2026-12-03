@@ -700,10 +700,13 @@ registers, the facet answers `attach` `{error, failed}` too: then the
 client has no attachment, so the answer is an absent peer, which it
 waits out with `erx_ladder`'s pause before it asks again:
 `wifi_attach_pause_ms`, 1 s, the least time between two hosts' starts,
-doubled up to `wifi_attach_pause_max_ms`, 30 s. A facet not yet
-installed, at the WiFi domain's start or after the storage domain's
-restart, and one whose server has ended, for which `erx_sdio:attach/1`
-answers `{error, failed}` as well, are the same absent peer.
+doubled up to `wifi_attach_pause_max_ms`, 30 s. So is an attach
+answered `{error, busy}` while the previous incarnation's attachment is
+still ending. A facet not yet installed, at the WiFi domain's start or
+after the storage domain's restart, is waited for in the registry
+([design-system.md](design-system.md#waiting-for-a-grant)), and a facet
+that has ended fails the call, which ends the chip process, so the
+domain's restart is granted a new one.
 
 ## The WiFi domain
 

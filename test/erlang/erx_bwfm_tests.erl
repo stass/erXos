@@ -25,7 +25,7 @@
 
 %% The answers a ready card and a 43455 give, in order, and the lists the core asks for.
 bring_up_runs_its_lists_in_order_test() ->
-    {{run, Sizes}, B0} = erx_bwfm_boot:start(0),
+    {{run, Sizes}, B0} = erx_bwfm_boot:start(),
     ?assertEqual([{block_size, 1, 64}, {block_size, 2, 512}, {write, 0, 16#02, 16#02}], Sizes),
     {{run, [{read, 0, 16#03}]}, B1} = erx_bwfm_boot:next({ok, [ok, ok, ok]}, 0, B0),
     {{wait, ?ERX_WIFI_WAIT_POLL_MS}, B2} = erx_bwfm_boot:next({ok, [0]}, 5, B1),
@@ -39,7 +39,7 @@ bring_up_runs_its_lists_in_order_test() ->
 %% Function 1 not ready within wifi_ready_bound_ms of its enable fails the bring-up; a read
 %% just inside the bound waits again.
 ready_wait_has_its_bound_test() ->
-    {_, B0} = erx_bwfm_boot:start(0),
+    {_, B0} = erx_bwfm_boot:start(),
     {_, B1} = erx_bwfm_boot:next({ok, [ok, ok, ok]}, 100, B0),
     Last = 100 + ?ERX_WIFI_READY_BOUND_MS,
     ?assertMatch({{wait, _}, _}, erx_bwfm_boot:next({ok, [0]}, Last - 1, B1)),
@@ -54,13 +54,13 @@ identity_and_answers_are_checked_test() ->
     ?assertEqual({fail, {chip, 16#4345, 9}}, Id(?CHIP_ID(9))),
     ?assertEqual({fail, {chip, 16#4339, 1}}, Id(16#4339 bor (1 bsl 16))),
     ?assertEqual({{fail, malformed}, done}, erx_bwfm_boot:next({ok, [ok, ok, ok, <<1, 2>>]}, 0, Identity)),
-    ?assertEqual({{fail, malformed}, done}, erx_bwfm_boot:next({ok, [ok, ok]}, 0, element(2, erx_bwfm_boot:start(0)))),
+    ?assertEqual({{fail, malformed}, done}, erx_bwfm_boot:next({ok, [ok, ok]}, 0, element(2, erx_bwfm_boot:start()))),
     ?assertEqual({{fail, {step, 3, {device, timeout}}}, done},
                  erx_bwfm_boot:next({error, {3, {device, timeout}}, [ok, ok, ok]}, 0, Identity)),
     ?assertEqual({{fail, failed}, done}, erx_bwfm_boot:next({error, failed}, 0, Identity)).
 
 identity_state() ->
-    {_, B0} = erx_bwfm_boot:start(0),
+    {_, B0} = erx_bwfm_boot:start(),
     {_, B1} = erx_bwfm_boot:next({ok, [ok, ok, ok]}, 0, B0),
     {_, Identity} = erx_bwfm_boot:next({ok, [16#02]}, 0, B1),
     Identity.
@@ -100,12 +100,13 @@ host_restart_ends_the_chip_process_and_it_attaches_afresh_test_() ->
         Again = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
         stop(Again),
-        stop(Sup)
+        stop_sup(Sup)
     end}.
 
 %% While no host is registered the facet answers failed, an absent peer: the chip process
-%% asks again after the pause, doubling from its first wait to its cap, and never gives up;
-%% once a host registers, the next attach brings the card up.
+%% logs the wait once and asks again after the pause, doubling from its first wait to its
+%% cap and staying there, and never gives up; once a host registers, the next attach
+%% brings the card up.
 absent_host_is_paced_test_() ->
     {timeout, 30, fun() ->
         capture_log(),
@@ -115,8 +116,10 @@ absent_host_is_paced_test_() ->
         {First, Cap} = ?PACE,
         Paced = [min(First bsl N, Cap) || N <- lists:seq(0, length(Gaps) - 1)],
         ?assertEqual([], [{Gap, Pause} || {Gap, Pause} <- lists:zip(Gaps, Paced), Gap < Pause]),
+        ?assertEqual([], [Gap || Gap <- lists:nthtail(3, Gaps), Gap >= 2 * Cap]),
         ?assert(is_process_alive(Chip)),
         Host = host(cyw43455(#{ready => 0})),
+        ?assertEqual(<<"erx_bwfm: the SDIO host answers failed; asking again after a pause">>, next_line()),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
         stop(Chip),
         stop(Host)
@@ -135,6 +138,19 @@ no_card_ends_with_the_open_facts_test_() ->
         stop(Host)
     end}.
 
+%% A facet that has ended fails the attach call, which ends the chip process, so the
+%% domain's restart is granted a new facet; it is no absent peer to wait on.
+ended_facet_ends_the_chip_process_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Ended = spawn(fun() -> ok end),
+        MRef0 = monitor(process, Ended),
+        receive {'DOWN', MRef0, process, Ended, _} -> ok end,
+        Chip = chip(fun() -> {ok, Ended} end),
+        MRef = monitor(process, Chip),
+        ?assertMatch({noproc, _}, down(MRef, Chip))
+    end}.
+
 %%% Helpers
 
 cyw43455(Options) ->
@@ -148,9 +164,12 @@ host(Card) ->
 %% The chip process as erx_wifi_sup starts it, with a stand-in facet for each attach and a
 %% short pause; the test traps its end.
 chip() ->
-    process_flag(trap_exit, true),
     Test = self(),
-    {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> facet(Test) end, pace => ?PACE}),
+    chip(fun() -> {ok, facet(Test)} end).
+
+chip(Facet) ->
+    process_flag(trap_exit, true),
+    {ok, Chip} = erx_bwfm:start_link(#{facet => Facet, pace => ?PACE}),
     Chip.
 
 %% One stand-in facet per attach: failed while no host is registered; otherwise the host's
@@ -229,6 +248,13 @@ await_new(Name, Old, Tries) ->
         Pid when is_pid(Pid), Pid =/= Old -> ok;
         _ -> timer:sleep(10), await_new(Name, Old, Tries - 1)
     end.
+
+%% The SDIO host's supervisor stopped, and its host with it, before the next case attaches.
+stop_sup(Sup) ->
+    Host = whereis(erx_sdio_host),
+    HostRef = monitor(process, Host),
+    stop(Sup),
+    receive {'DOWN', HostRef, process, Host, _} -> ok end.
 
 stop(Pid) ->
     MRef = monitor(process, Pid),

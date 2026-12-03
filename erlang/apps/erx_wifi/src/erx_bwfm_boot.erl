@@ -21,7 +21,7 @@ fails it as `{chip, Id, Rev}`, since the image carries only the 43455's files.
 
 -include("generated/erx_abi.hrl").
 
--export([start/1, next/3]).
+-export([start/0, next/3]).
 
 -export_type([boot/0, action/0, reason/0]).
 
@@ -57,15 +57,16 @@ fails it as `{chip, Id, Rev}`, since the image carries only the 43455's files.
                 | {up, #{id := ?CYW43455, rev := 0..15}} | {fail, reason()}.
 -doc """
 Why the bring-up failed: function 1 not ready within its bound, a chip other than the
-43455, an answer of another shape than its list, or the `sdio` interface's error.
+43455, an answer of another shape than its list, a step's error with its index, or the
+run's own error (`failed` when the attachment ended, `stale`, `busy`).
 """.
 -type reason() :: {ready, timeout} | {chip, 0..16#FFFF, 0..15} | malformed
-                | {step, non_neg_integer(), term()} | term().
+                | {step, non_neg_integer(), term()} | atom().
 -type event() :: {ok, list()} | {error, {non_neg_integer(), term()}, list()} | {error, term()} | waited.
 
 -doc "The first action, once the card is attached: the block sizes and function 1 enabled.".
--spec start(integer()) -> {action(), boot()}.
-start(_Now) ->
+-spec start() -> {action(), boot()}.
+start() ->
     {{run, [{block_size, 1, ?F1_BLOCK}, {block_size, 2, ?F2_BLOCK}, {write, 0, ?CCCR_IOE, ?F1_BIT}]}, sizes}.
 
 -doc "The action after Event, at Now ms.".

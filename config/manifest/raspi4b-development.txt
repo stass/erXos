@@ -645,9 +645,12 @@ service bt_state
 # out with erx_ladder's pause a facet not yet installed. The application's end ends the
 # domain, and the domain service restarts it within restarts, 5 in 600 s, as the
 # Bluetooth domain's (docs/design-wifi.md, "Failure handling"). The runtime limits, the
-# share and the limits are the Bluetooth domain's, its 32 MiB not measured on either
-# board (docs/todo-performance.md); the runtime is the BeamAsm image. Its connections
-# quota holds what property 20 of docs/design-system.md counts.
+# share and the limits are the Bluetooth domain's, its 32 MiB and its share's 50 mcpu on
+# CPU 0 measured on neither board (docs/todo-performance.md); with the Bluetooth
+# domain's 50 mcpu and these, the configured domains' grants take 2,250 mcpu of the
+# 2,325 the media domain's comment counts from. The runtime is the interpreter image, as
+# the design names an interpreter domain, so the domain's spaces allow no JIT objects.
+# Its connections quota holds what property 20 of docs/design-system.md counts.
 runtime_limits wifi
   max_frame 131072
   max_message_heap 131072
@@ -690,7 +693,7 @@ domain wifi
   limits @limits.wifi
   kind service
   flags none
-  runtime @artifact.jit
+  runtime @artifact.emu
   release @artifact.wifi
   restarts 5
   restart_period_s 600

@@ -6,7 +6,7 @@
 The WiFi application and its top supervisor (docs/design-wifi.md, "The WiFi
 domain"). The domain row's `-eval` starts the application, permanent, once init
 holds the ready answer's facets; the supervisor starts the chip process,
-erx_bwfm, which finds its `wifi_sdio` facet at each attach.
+erx_bwfm, which waits for its `wifi_sdio` facet in the registry.
 
 The supervisor is one_for_all with intensity 0: it restarts nothing. The end of
 any of its processes ends it, so the permanent application stops and the domain
