@@ -131,6 +131,19 @@ module Erx
   # must fail the cells (Run#band boots them alone): erx_dom_plan_app_session keeping the
   # template's band, after which each of the app's schedulers takes its quantum in turn
   # with root's, and the work falls to about half.
+  #
+  # The data cell (docs/design-packaging.md, PK4 and Verification, the two apps) boots two
+  # fixture packages of one Erlang application (test/fixtures/app_data), both enabled and
+  # each declaring `needs data`, which the development machine's apps row offers:
+  # dataone and datatwo. Each session writes a file named after its package, holding that
+  # name, at the root of /data, which the storage service roots at apps/NAME/SIGNER/,
+  # sleeps so that the other's write has landed too, and logs what listing /data answered
+  # (DATA_LINE), which must be its own file alone. Root's session, whose /data is the
+  # volume's root, then types DATA_COMMANDS, which reads each file where its app's
+  # directory lies, apps/NAME/image/ for a package of the image. Seeded, by hand in the tree, a
+  # rebuilt image that must fail the cell (Run#data boots it alone): erx_storage_data's
+  # apps rule rooted at the volume's root, after which each session lists the volume's
+  # root, both files among it.
   module Kiosk
     NAME = 'dashboard'
     SERVED = /erx_storage_system: serving the system tree/n
@@ -383,6 +396,21 @@ module Erx
     ERLANG
     # The start tree's answer is an atom or {error,Posix}, so no capture holds a control byte.
     BAND_ANSWER = /erx_band: ([a-z_{},]+) (true|false) ([0-9]+) ([0-9]+) ([a-z_{},]+)\r*\n\z/n
+    DATA = '-data'
+    # The data cell's fixture, one Erlang application, erx_appdata, under two
+    # declarations, each package's name at RUNTIME_PACKAGE as the runtime cell's are.
+    DATA_FIXTURE = 'test/fixtures/app_data'
+    # A fixture package of the data cell: its name and its declaration in DATA_FIXTURE.
+    DataApp = Data.define(:name, :declaration)
+    DATA_APPS = [DataApp.new(name: 'dataone', declaration: 'one.txt'),
+                 DataApp.new(name: 'datatwo', declaration: 'two.txt')].freeze
+    # A session's line (erx_appdata): its package's name and what listing /data answered.
+    DATA_LINE = /erx_appdata: ([^ \r\n]+) ([^\r\n]+)\r?\n/n
+    # What root's session types once both lines are in: each app's file read at
+    # apps/NAME/image/NAME, then a last line, which the typed echo of the command does not
+    # match.
+    DATA_COMMANDS = "cat /data/apps/dataone/image/dataone /data/apps/datatwo/image/datatwo; echo 'data end'\r"
+    DATA_ENDS = /^data end\r*\n/n
     module_function
 
     # Plants the leak in the dashboard copy at app (ImageApps.packed's seed); raises when
@@ -398,7 +426,7 @@ module Erx
       File.write(path, source.sub(LEAK_ANCHOR, LEAK_LINE + LEAK_ANCHOR))
     end
 
-    # A fixture package's app directory under work, for app (a RuntimeApp, an SvcApp or a BandApp) of
+    # A fixture package's app directory under work, for app (a RuntimeApp, an SvcApp, a BandApp or a DataApp) of
     # fixture: the fixture's lib/ copied, so the packer's ebin/ never lands in the source
     # tree, the app's declaration as app.txt, and its name at RUNTIME_PACKAGE.
     def fixture_app(app, fixture:, work:, root:)
@@ -480,6 +508,48 @@ module Erx
       raise Error, "ls /svc lists svcnone, whose package does not declare serves svc; see #{serial}" if names.include?('svcnone')
       recorded = DisplayDomain.await_log(serial, wait_seconds: APP_STATUS_SECONDS) { |text| text[echoed..].match?(SVC_COMMANDED) }
       raise Error, "svcecho did not record the command hello; see #{serial}" unless recorded[echoed..].match?(SVC_COMMANDED)
+    end
+
+    # The data cell's points from the command shell on, over the serial log at serial: at
+    # the shell, one DATA_LINE for each of DATA_APPS listing its own file alone, then
+    # DATA_COMMANDS typed; at DATA_ENDS, each app's file as root reads it (check_data_answer).
+    def data_points(shell, serial:)
+      [shell.merge(verify: ->(_text) { check_data_lines(serial: serial) }, type: DATA_COMMANDS).freeze,
+       { name: 'data-answer', pattern: DATA_ENDS, seconds: APP_STATUS_SECONDS,
+         verify: ->(_line) { check_data_answer(serial: serial) } }.freeze]
+    end
+
+    # Each of DATA_APPS logged its line within RUNTIME_SECONDS of the shell, its listing
+    # of /data its own file alone.
+    def check_data_lines(serial:)
+      log = DisplayDomain.await_log(serial, wait_seconds: RUNTIME_SECONDS) do |text|
+        text.scan(DATA_LINE).map(&:first).uniq.size >= DATA_APPS.size
+      end
+      lines = log.scan(DATA_LINE).to_h
+      DATA_APPS.each do |app|
+        seen = lines[app.name]
+        raise Error, "#{app.name}'s session logged no erx_appdata line; see #{serial}" unless seen
+        raise Error, "#{app.name}'s session lists #{seen} at /data, not its own file alone; see #{serial}" unless
+          seen == "{ok,[\"#{app.name}\"]}"
+      end
+    end
+
+    # The answer to DATA_COMMANDS in the serial log at serial, the text after the
+    # command's last echo up to DATA_ENDS: each of DATA_APPS's files, in order, each
+    # holding its app's name, so each app's grant was rooted at apps/NAME/image/.
+    def check_data_answer(serial:)
+      log = File.binread(serial).b
+      typed = DATA_COMMANDS.chomp("\r")
+      echoed = log.rindex(typed)
+      raise Error, "root's shell did not echo the data commands; see #{serial}" unless echoed
+
+      answer = log[(echoed + typed.bytesize)..]
+      ends = answer.index(DATA_ENDS)
+      raise Error, "root's shell did not finish the data commands; see #{serial}" unless ends
+
+      read = answer[0...ends].lines.map(&:strip).grep(/\A[a-z]+\z/)
+      raise Error, "root read #{read.inspect} from the apps' directories, not #{DATA_APPS.map(&:name).inspect}; " \
+                   "see #{serial}" unless read == DATA_APPS.map(&:name)
     end
 
     # The runtime cell's check, on the first whole erx_flavor lines in the serial log at
@@ -731,11 +801,12 @@ module Erx
 
       # Packs the package once (ImageApps.packed_kiosk), then an image of it and one of its
       # altered copy, and boots each at one CPU, the altered cell whatever the first found,
-      # then the quotes cell, the keyboard cell, the front cell, the runtime cell, the svc cell and the
-      # band cell, whose packages are packed over the kiosk's SDK. Returns { "hvf-1cpu" => 'passed',
-      # "hvf-1cpu-altered" => 'passed', "hvf-1cpu-quotes" => 'passed', "hvf-1cpu-keyboard" => 'passed',
-      # "hvf-1cpu-front" => 'passed', "hvf-1cpu-runtime" => 'passed', "hvf-1cpu-svc" => 'passed',
-      # "hvf-1cpu-band" => 'passed' }, a cell that failed 'failed' with its reason in
+      # then the quotes cell, the keyboard cell, the front cell, the runtime cell, the svc cell, the
+      # data cell and the band cell, whose packages are packed over the kiosk's SDK. Returns
+      # { "hvf-1cpu" => 'passed', "hvf-1cpu-altered" => 'passed', "hvf-1cpu-quotes" => 'passed',
+      # "hvf-1cpu-keyboard" => 'passed', "hvf-1cpu-front" => 'passed', "hvf-1cpu-runtime" => 'passed',
+      # "hvf-1cpu-svc" => 'passed', "hvf-1cpu-data" => 'passed', "hvf-1cpu-band" => 'passed' }, a cell
+      # that failed 'failed' with its reason in
       # notes. trusted false seeds the quotes cell: its store trusts another root; front
       # false seeds the front cell: root's display grant has no front.
       def call(jobs: 4, build: true, trusted: true, front: true)
@@ -749,12 +820,14 @@ module Erx
         draw.call(WARM_MINUTE)
         shown = { 'hvf-1cpu' => package, "hvf-1cpu#{ALTERED}" => Kiosk.altered(package, directory: altered_directory) }
                 .to_h { |cell, packed| [cell, status(cell) { shown_boot(cell, packed, fiasco, work, draw: draw) }] }
-        quotes, fronted, runtime, svc, keyboard = [QUOTES, FRONT, RUNTIME, SVC, KEYBOARD].map { |suffix| "hvf-1cpu#{suffix}" }
+        quotes, fronted, runtime, svc, keyboard, appdata = [QUOTES, FRONT, RUNTIME, SVC, KEYBOARD, DATA]
+                                                           .map { |suffix| "hvf-1cpu#{suffix}" }
         shown.merge(quotes => status(quotes) { quotes_boot(quotes, package, fiasco, work, trusted: trusted) },
                     keyboard => status(keyboard) { keyboard_boot(keyboard, package, fiasco, work) },
                     fronted => status(fronted) { front_boot(fronted, package, fiasco, work, draw: draw, front: front) },
                     runtime => status(runtime) { runtime_boot(runtime, fiasco, work, sdk: kiosk.sdk) },
                     svc => status(svc) { svc_boot(svc, fiasco, work, sdk: kiosk.sdk) },
+                    appdata => status(appdata) { data_boot(appdata, fiasco, work, sdk: kiosk.sdk) },
                     **band_cells(fiasco, work, sdk: kiosk.sdk))
       end
 
@@ -807,6 +880,19 @@ module Erx
                                                                                            compiler: @compiler, linker: @linker).package
         cell = "hvf-1cpu#{KEYBOARD}"
         { cell => status(cell) { keyboard_boot(cell, package, fiasco, work) } }
+      end
+
+      # The data cell alone, in a work directory of its own over an SDK it exports there, as
+      # { "hvf-1cpu-data" => 'passed' } or 'failed' with its reason in notes: the boot a
+      # seeded tree takes (the module's comment) without the kiosk's other cells.
+      def data(jobs: 4, build: true)
+        fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
+        fiasco.build(jobs: jobs) if build
+        work = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/kiosk-data'))
+        sdk = ImageApps.exported_sdk(FileUtils.mkdir_p(File.join(work, 'sdk')).first, root: @root, runner: @runner,
+                                                                                       compiler: @compiler, linker: @linker)
+        cell = "hvf-1cpu#{DATA}"
+        { cell => status(cell) { data_boot(cell, fiasco, work, sdk: sdk) } }
       end
 
       # The soak on QEMU (docs/design-platforms.md, "On QEMU"): the quotes cell's image with
@@ -951,6 +1037,15 @@ module Erx
         packages = ImageApps.gather([app], into: FileUtils.mkdir_p(File.join(directory, 'packages')).first, sdk: sdk,
                                            signer: PackageKey.published, runner: @runner, root: @root, compiler: @compiler)
         boot(cell, packages, fiasco, work, cpus: cpus, enable: []) { |shell, *| Kiosk.band_points(shell) }
+      end
+
+      # The data cell's boot: DATA_APPS packed over sdk, both enabled (Kiosk.data_points).
+      def data_boot(cell, fiasco, work, sdk:)
+        directory = FileUtils.mkdir_p(File.join(work, "#{cell}-apps")).first
+        apps = DATA_APPS.map { |app| Kiosk.fixture_app(app, fixture: DATA_FIXTURE, work: directory, root: @root) }
+        packages = ImageApps.gather(apps, into: FileUtils.mkdir_p(File.join(directory, 'packages')).first, sdk: sdk,
+                                          signer: PackageKey.published, runner: @runner, root: @root, compiler: @compiler)
+        boot(cell, packages, fiasco, work) { |shell, serial, _socket, _directory| Kiosk.data_points(shell, serial: serial) }
       end
 
       # The quotes cell's boot against the fixture answering answers, its root in the

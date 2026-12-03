@@ -56,7 +56,7 @@ class BtDomainTest < Minitest::Test
   def test_the_app_cell_offers_ble_and_nus_to_apps_in_place_of_the_echo_domain
     source = Erx::BtDomain.app_manifest(PLATFORM.manifest_source(ROOT), platform: PLATFORM)
     apps = source[source.index("\napps\n")..][/\A\napps\n(?:  [^\n]*\n)+/]
-    assert_includes apps, "  services display net ble\n"
+    assert_includes apps, "  services data display net ble\n"
     assert_includes apps, "  gatt nus\n"
     refute_includes source, "domain echo\n"
     refute_includes source, "facet ble\n"

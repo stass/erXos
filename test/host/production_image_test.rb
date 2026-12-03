@@ -183,7 +183,7 @@ class ProductionImageTest < Minitest::Test
   # card's manifest keeps the board's apps row, as QEMU's medium's does.
   def test_a_medium_refuses_what_its_kind_does_not_carry
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b')
-    assert_match(/^apps\n  memory [0-9]+\n  max 4\n  services display net\n/, pi.manifest_source(ROOT))
+    assert_match(/^apps\n  memory [0-9]+\n  max 4\n  services data display net\n/, pi.manifest_source(ROOT))
     local = Erx::ImageApps.plan([], enable: [], local: true)
     builders = Erx::ImageApps.plan([CLOCK], enable: [])
     card = 'the raspi4b card is the one the website offers: it carries the kiosk alone and takes no app, signer or --local'

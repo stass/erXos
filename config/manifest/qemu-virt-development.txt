@@ -277,14 +277,14 @@ principal system
   ceiling_limits @limits.native
 # The apps row (docs/design-packaging.md, "The apps row"): 131 MiB, two apps of the
 # default 64 MiB with their sessions' outer 1 MiB and the outer budget of one that has
-# ended; max 4, which the archive's room beside root_memory bounds; and the display and
+# ended; max 4, which the archive's room beside root_memory bounds; and data, the display and
 # net, which the build grants the app template. Each app is a principal with a domains
 # quota of one, so max_domains is the seven configured domains, the system principal's one session
 # and the four apps.
 apps
   memory 137363456
   max 4
-  services display net
+  services data display net
 machine
   flags development
   host "erxos"

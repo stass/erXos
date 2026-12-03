@@ -631,7 +631,7 @@ Flags carry no authority.
 | Need | How it is met | Where it is designed | Built |
 | --- | --- | --- | --- |
 | memory beyond 64 MiB | the declaration's `memory`, carved from `users` when the session starts; refused `no_memory` when `users` cannot hold it | [design-app-model.md](design-app-model.md#memory) | no: step 9 of its order of work ([OD4](#open-decisions)) |
-| a place for snapshots | `needs data`: `/data`, the app's own directory, `noexec` | [design-packaging.md](design-packaging.md#where-an-apps-files-lie) | no: `tree apps`, which 0.2 takes |
+| a place for snapshots | `needs data`: `/data`, the app's own directory, `noexec` | [design-packaging.md](design-packaging.md#where-an-apps-files-lie) | yes |
 | a tree with `status`, `ctl` and files | `serves svc` | [design-app-trees.md](design-app-trees.md) | no ([todo-apps.md](todo-apps.md)) |
 | `service NAME CMD` | writes `CMD ...` to the app's `ctl` | [design-app-trees.md](design-app-trees.md#what-the-commands-show) | no: it lands with the first app whose tree has a `ctl`, which this is |
 | BeamAsm | none today | [OD2](#open-decisions) | no |
@@ -640,8 +640,7 @@ Flags carry no authority.
 | installing at run time (the Pi) | `cp NAME.app /apps/` | [design-packaging.md](design-packaging.md#installing-updating-and-removing) | no: track A's part 3, after 0.2 |
 
 No need is granted per app. The development manifests offer `data` in
-their `apps` row once `tree apps` exists, as they offer every service
-an app can safely hold
+their `apps` row, as they offer every service an app can safely hold
 ([design-app-model.md](design-app-model.md#what-an-app-holds)); the
 demo asks for nothing else of the row. It holds no `net`: unkernel_beam
 starts no network unless asked (`net => false`, `src/uk_vm.erl:774`),

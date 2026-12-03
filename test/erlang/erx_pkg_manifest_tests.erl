@@ -66,15 +66,16 @@ refused_test() ->
 
 %% The host's check packs QEMU virt's apps row with the app template's rows it
 %% derives: the template's packages and system rows and one row for each of the
-%% row's services, the display and the network, each a row of its own.
+%% row's services, data, the display and the network, each a row of its own.
 packed_manifest_test() ->
     {ok, #{apps := #{memory := 137363456, max := 4, packages_row := Packages, system_row := System,
-                     services := [#{name := <<"display">>, windows := true, row := Display},
+                     services := [#{name := <<"data">>, windows := false, row := Data},
+                                  #{name := <<"display">>, windows := true, row := Display},
                                   #{name := <<"net">>, windows := false, row := Net}],
                      ble := none},
            packages := [#{name := <<"clock">>, enabled := true}, #{name := <<"quotes">>, enabled := false}],
            signers := [{<<"ops">>, _}]}} = erx_pkg_manifest:system_config(manifest("admitted")),
-    ?assertEqual(4, length(lists:usort([Packages, System, Display, Net]))).
+    ?assertEqual(5, length(lists:usort([Packages, System, Data, Display, Net]))).
 
 %% The same row offering ble with gatt nus: the template's ble row is no
 %% service a need may name, so admission refuses a need of ble (step 6); it is
@@ -84,9 +85,9 @@ ble_is_no_need_test() ->
     {ok, #{apps := #{packages_row := Packages, system_row := System, services := Services,
                      ble := #{row := Ble, gatt := Gatt}}}} =
         erx_pkg_manifest:system_config(manifest("ble")),
-    ?assertEqual([<<"display">>, <<"net">>], [Name || #{name := Name} <- Services]),
+    ?assertEqual([<<"data">>, <<"display">>, <<"net">>], [Name || #{name := Name} <- Services]),
     ?assertEqual([<<"nus">>], Gatt),
-    ?assertEqual(5, length(lists:usort([Packages, System, Ble | [Row || #{row := Row} <- Services]]))).
+    ?assertEqual(6, length(lists:usort([Packages, System, Ble | [Row || #{row := Row} <- Services]]))).
 
 library(Max) ->
     {ok, #{template => 0, first => 2, max => Max, memory => ?MIB}}.

@@ -1,0 +1,4 @@
+app datatwo
+  applications erx_appdata
+  needs data
+  license "BSD-2-Clause"

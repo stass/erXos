@@ -169,14 +169,14 @@ Raspberry Pi's reads:
 apps
   memory 3063939072
   max 4
-  services display net
+  services data display net
 ```
 
 It says that all apps together share 2922 MiB, room for two apps of
-about 1.42 GiB each, that one boot holds at most four apps, and that an app may ask for the display and the network,
-nothing else ([design-packaging.md, The `apps` row](../design-packaging.md#the-apps-row)).
+about 1.42 GiB each, that one boot holds at most four apps, and that an app may ask for its own directory on the data partition, the
+display and the network, nothing else ([design-packaging.md, The `apps` row](../design-packaging.md#the-apps-row)).
 QEMU `virt`'s development manifest has a row with four apps and the
-same two services (`config/manifest/qemu-virt-development.txt`). A board
+same three services (`config/manifest/qemu-virt-development.txt`). A board
 that lets apps handle Bluetooth services adds `ble` to `services` and a
 `gatt` line naming the services it offers, as the Bluetooth suite's QEMU
 cell does for the terminal echo; the Raspberry Pi 4's row offers none,
@@ -423,8 +423,8 @@ which fits within the row's 2922 MiB. It needs `display` and `net`, both
 of the row. Admission keeps the `packages` and `system` rows and the
 two it needs, and records the signer, `image`.
 
-Suppose the author adds `data` to `needs`, hoping for a directory
-on the data partition. Question 6 fails with `{not_offered, data}`, since
+Suppose the author adds `home` to `needs`, hoping for a user's home
+directory. Question 6 fails with `{not_offered, home}`, since
 the Pi's row does not offer it, and the app never starts. Nothing else
 needs judging. A declaration can only name what the row offers, so
 the build's proof over the row is the proof over every app it admits.

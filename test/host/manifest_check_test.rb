@@ -1520,9 +1520,10 @@ class ManifestCheckTest < Minitest::Test
     window = "window seeded\n  holder @domain.pins\n  device \"/emmc2bus/mmc@7e340000\"\n  role data\n  partition 0\n" \
              "  image none\n"
     # The data volume's window moves, and bt_state, which its holder serves, goes with
-    # root's grant of the control tree that needs it.
+    # root's grant of the control tree that needs it, as does the apps row's data, which
+    # only the volume's holder serves.
     storeless = Erx::Manifest::Edit.without(pi_source, ['service bt_state', 'facet bluetooth_root'])
-    unheld = changed(storeless.sub(/^window data\n(?:  .*\n)*/, ''))
+    unheld = changed(without_apps_data(storeless).sub(/^window data\n(?:  .*\n)*/, ''))
     refused(Erx::Manifest::Invalid, 'unit.holder', unheld + pi_pins_domain + window + pi_unit('gpio', '@domain.pins'),
             pi_context, message: /domain pins .*a row of windows names it/)
   end
@@ -1980,9 +1981,10 @@ class ManifestCheckTest < Minitest::Test
 
   # A state service served by another domain than the data volume's would hand the
   # bond keys to a domain the design never gives them, the network domain here, even
-  # beside a service of its own named data.
+  # beside a service of its own named data, which the apps row then does not offer, since
+  # its name would name two services.
   def test_a_state_service_another_domain_than_the_data_volume_s_serves_is_refused
-    moved = pi_shipped.sub(state_service('bt_state'), state_service('bt_state', server: '@domain.network'))
+    moved = without_apps_data(pi_shipped).sub(state_service('bt_state'), state_service('bt_state', server: '@domain.network'))
     [moved, moved + "service netdata\n  name \"data\"\n  server @domain.network\n  interface files\n"].each do |source|
       refused(Erx::Manifest::Invalid, 'service.server', source, pi_context,
               message: /service bt_state is served by the holder of the data volume's windows, which its server is not/)
@@ -2115,7 +2117,8 @@ class ManifestCheckTest < Minitest::Test
   end
 
   # The development manifest grants the storage domain's data, a files facet, to the
-  # system domain and to root's session template, under one name.
+  # system domain, to root's session template and, through the apps row, to the app
+  # template, under one name.
   def test_the_storage_domain_grants_data_to_the_system_and_root_s_session
     view = @codec.open('manifest', admit(@source).bytes)
     services = view.count('services').times.map { |index| view.fetch('services', index) }
@@ -2127,7 +2130,15 @@ class ManifestCheckTest < Minitest::Test
                  .select { |row| row.fetch('service') == data }
                  .map { |row| [view.string(row.fetch('name')), row.fetch('grantee_kind')] }
     kinds = %w[system session].map { |kind| @codec.member('mf_grantee', kind) }
-    assert_equal kinds.map { |kind| ['data', kind] }.sort, grants.sort
+    assert_equal [*kinds, kinds.last].map { |kind| ['data', kind] }.sort, grants.sort
+  end
+
+  # source with its apps row offering no data.
+  def without_apps_data(source)
+    offered = source.scan("  services data display net\n").size
+    raise "the apps row offers data #{offered} times" unless offered == 1
+
+    source.sub("  services data display net\n", "  services display net\n")
   end
 
   def test_services_sort_by_encoded_name

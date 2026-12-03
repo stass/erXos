@@ -77,11 +77,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   packages' session outer budgets in the `apps` budget sum, an enabled row meeting property 17's display
   and planning clauses, and admission on the host (`erx_app_admit:admit/4` on the packed manifest);
   clause 1's inspect scope; clause 2's counts in the principal table and the session-name atoms.
-* [Medium] apps, `data` on the development manifests' `apps` rows (`config/manifest/*-development.txt`): the
-  build derives the app template's `data` row with `tree apps` and the storage service roots it at
-  `apps/NAME/SIGNER/` ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)), but neither
-  board names `data` in `services`, so no app's session mounts `/data` and the QEMU half of PK4's two-apps
-  test waits on it.
+* [Medium] apps, no space bound on an app's `data` directory (`erx_storage_data`, the `apps` rule;
+  [design-packaging.md](design-packaging.md#where-an-apps-files-lie)): every app that needs `data` writes to
+  the one data volume that also holds root's home, `/data/etc/rc.conf`, `packages/`, the bond store and
+  `ssh/`, with no quota or reserve, so one app can fill it and make the system's writes fail with `enospc`.
+  A security residual: a per-app quota, or a reserve the system's grants keep, in the storage service.
 * [Medium] apps, what the boot view guards of an app's authority (`liberx/system/dom_boot_view.c`,
   `boot_app_grants`): it requires the template's facet rows to be exactly the rows the `apps` row names,
   each once, but not what the `apps` row itself grants: a manifest the check did not pack could name

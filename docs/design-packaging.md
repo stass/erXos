@@ -470,15 +470,16 @@ The row's size follows from how the build counts it:
   When the archive grows past the room `max` leaves it, the packer
   refuses the image, and the board's `max` is lowered then; a `max` set
   from the archive's size would change with every build.
-* `services` is `display net`: the display and the network, which both
-  boards serve and the examples need. Neither row offers `ble`: QEMU
+* `services` is `data display net`: each app's own directory on the
+  data partition, the display and the network, which both boards serve
+  and the examples need. Neither row offers `ble`: QEMU
   `virt`'s development machine has no Bluetooth, and the Raspberry Pi
   4's Nordic UART service, `nus`, is `bleuart`'s, root's shell over the
   radio, an app of the board's manifest that runs on a builder's own
   card and is off on the published one
   ([design-bluetooth.md](design-bluetooth.md#the-console)), and a
-  service has one holder (PK13). Neither offers `data`, whose grant
-  is each app's own directory
+  service has one holder (PK13). An app's `data` grant reaches only
+  its own directory
   ([Where an app's files lie](#where-an-apps-files-lie)).
 * `memory` is not multiplied by `max`: it is one wall, carved from
   `root_memory` and counted by property 4, that the apps running at
@@ -2746,8 +2747,11 @@ request, for the races between a publication and a command.
   header, so the build's file check never sees it, after which the
   `/app` mount is refused and nothing is shown; `--enable` dropped,
   which leaves the screen blank;
-* two apps, neither of which sees the other's domains, or, once each
-  app's `data` grant is rooted at its own directory, its files;
+* two apps, neither of which sees the other's domains or files; for the
+  files, the kiosk suite's data cell (`tools/lib/erx/kiosk.rb`) boots
+  two fixture packages that each need `data`, write a file under `/data`
+  and list their own alone. Seeded: the storage service's `apps` rule rooted at
+  the volume's root;
 * the principal's wall, on both kernels: two apps fit the `apps` budget
   and a third is refused `no_memory`; an app whose session retired
   starts again. Seeded: the wall not destroyed at the retire, and a
