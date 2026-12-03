@@ -29,8 +29,12 @@
  * one, and only object_impl.h's owners read it.
  */
 typedef struct erx_fiasco_caller	erx_fiasco_caller_t;
-/* The admitted space argument, generated/wire.h's erx_fiasco_arg_space_t, which includes this header first. */
+/*
+ * The admitted space and object arguments, generated/wire.h's erx_fiasco_arg_space_t and
+ * erx_fiasco_arg_object_t, which includes this header first.
+ */
 struct erx_fiasco_arg_space;
+struct erx_fiasco_arg_object;
 
 /*
  * Admits a request's capability fields, as plan names them in the words the decoder
@@ -119,13 +123,20 @@ int	erx_fiasco_object_find(uint32_t task, uint64_t handle, erx_ktype_t type, uin
  */
 void	erx_fiasco_object_drain(void);
 
-/* The bodies of erx_cap_dup, erx_cap_close and erx_object_destroy for the calling task. */
-int	erx_fiasco_cap_dup_body(uint32_t task, uint64_t handle, uint64_t *copy) ERX_WARN_UNUSED_RESULT;
-int	erx_fiasco_cap_close_body(uint32_t task, uint64_t handle) ERX_WARN_UNUSED_RESULT;
-int	erx_fiasco_object_destroy_body(uint32_t task, uint64_t handle) ERX_WARN_UNUSED_RESULT;
-/* The body of erx_cap_pass for its caller: service.h says what it does. */
+/*
+ * The effects of erx_cap_dup, erx_cap_close, erx_object_destroy and erx_cap_pass for their
+ * caller, on the entries and spaces admission took (docs/design-fiasco.md, "What a body can
+ * reach"), each with no second lookup; service.h says what each does. A duplicate holds
+ * the rights of its source entry that mask keeps.
+ */
+int	erx_fiasco_cap_dup_body(const erx_fiasco_caller_t *caller, const struct erx_fiasco_arg_object *cap, uint32_t mask,
+	    uint64_t *copy) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_cap_close_body(const erx_fiasco_caller_t *caller, const struct erx_fiasco_arg_object *cap)
+	    ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_object_destroy_body(const erx_fiasco_caller_t *caller, const struct erx_fiasco_arg_object *object)
+	    ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request,
-	    const struct erx_fiasco_arg_space *to) ERX_WARN_UNUSED_RESULT;
+	    const struct erx_fiasco_arg_space *from, const struct erx_fiasco_arg_space *to) ERX_WARN_UNUSED_RESULT;
 
 /*
  * The entries in use in task's handle table: what a test compares before and after

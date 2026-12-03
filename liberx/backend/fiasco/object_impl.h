@@ -35,9 +35,10 @@ struct erx_fiasco_caller {
 };
 
 /*
- * The root's own close of a value in its own table, after an effect has deleted the
- * object its handle named, as task_join's of the space it joined: the entry step alone
- * (docs/design-fiasco.md, "What a body can reach"), so it frees that entry too.
+ * The root's own close of a value in its own table, of a handle its own effect was just
+ * given, as an image entry's slice's once the record is kept, or after an effect has
+ * deleted the object its handle named, as task_join's of the space it joined: the entry
+ * step alone (docs/design-fiasco.md, "What a body can reach"), so it frees that entry too.
  */
 int	erx_fiasco_object_root_close(uint64_t handle) ERX_WARN_UNUSED_RESULT;
 

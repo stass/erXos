@@ -2255,7 +2255,7 @@ code_drop_refused(uint32_t id, erx_dom_code_t *row)
 
 	if (erx_mem_create(ERX_CAP_SELF, ERX_PAGE_SIZE, 0, &gone) != ERX_OK)
 		return (false);
-	status = erx_cap_dup(gone, &stale);
+	status = erx_cap_dup(gone, UINT32_MAX, &stale);
 	(void)erx_object_destroy(gone);
 	if (status != ERX_OK)
 		return (false);
@@ -2314,7 +2314,7 @@ code_run(uint32_t program)
 	    erx_dom_lib_code_drop(&lib, created.id, 0) == ERX_EINVAL &&
 	    erx_dom_lib_code_drop(&lib, created.id, ERX_CODE_OBJECTS_MAX + 1) == ERX_EINVAL &&
 	    code_drop_refused(created.id, row);
-	passed = passed && erx_cap_dup(row->objects[0], &kept) == ERX_OK && code_value_give(created.id, first) &&
+	passed = passed && erx_cap_dup(row->objects[0], UINT32_MAX, &kept) == ERX_OK && code_value_give(created.id, first) &&
 	    erx_dom_lib_start(&lib, created.id) == ERX_OK;
 	if (passed) {
 		passed = end_wait(&report) && report.id == created.id;
@@ -2332,7 +2332,7 @@ code_run(uint32_t program)
 		for (uint32_t index = 0; index < ERX_CODE_OBJECTS_MAX; index++)
 			passed = passed && row->objects[index] == ERX_CAP_NULL;
 	}
-	passed = passed && erx_cap_dup(kept, &scratch) == ERX_ESTALE;
+	passed = passed && erx_cap_dup(kept, UINT32_MAX, &scratch) == ERX_ESTALE;
 	if (kept != ERX_CAP_NULL)
 		(void)erx_cap_close((erx_cap_t){ .raw = kept });
 	return (passed);

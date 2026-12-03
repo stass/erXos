@@ -23,8 +23,7 @@ erx_fiasco_body_irq_create(const erx_fiasco_caller_t *caller,
     const erx_fiasco_irq_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
     erx_fiasco_reply_t *reply)
 {
-	(void)budget;
-	return (erx_fiasco_irq_create_body(caller, request, reply));
+	return (erx_fiasco_irq_create_body(caller, request, budget, reply));
 }
 
 int

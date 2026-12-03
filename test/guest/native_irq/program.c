@@ -137,7 +137,7 @@ inspect_only(void)
 
 	if (erx_irq_trigger(handles[HOLDER_INSPECT]) != ERX_ESTALE || erx_irq_ack(handles[HOLDER_INSPECT]) != ERX_ESTALE)
 		return (90);
-	if (erx_cap_dup(handles[HOLDER_INSPECT], &copy) != ERX_OK)
+	if (erx_cap_dup(handles[HOLDER_INSPECT], UINT32_MAX, &copy) != ERX_OK)
 		return (91);
 	if (erx_irq_trigger(copy) != ERX_ESTALE || erx_irq_ack(copy) != ERX_ESTALE)
 		return (92);

@@ -1074,9 +1074,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `CONTROL` and an affinity for `CONFIGURE` (the wire rows of `abi/erx_abi.txt`, `thread_start` and
   `thread_set_affinity`). A connection's
   peer side, a program's lane side, a pipe's ring and the time page, each passed without `WRITE`, map read-only
-  and take no copy. But a group's and an interrupt's create still record their type's whole mask, and these ask the lookup for
-  no right: the budget those raw creates charge (`object.c`, `object_budget_raw`) and a pass (`object.c`,
-  `erx_fiasco_cap_pass_body`, no `GIVE`). The only
+  and take no copy. These ask the lookup for
+  no right: a pass (`object.c`,
+  `erx_fiasco_cap_pass_body`, no `GIVE`, and a copying pass no `DUP`). The only
   other right enforced is destroy, as creator-only (`object.c`, `erx_fiasco_object_destroy_body`). A build check,
   `handle-add-callers`, keeps `erx_backend_handle_add` to the create and the one copy, by file: within `object.c`
   only review keeps it to the create. Development builds run trusted code only; the gap blocks release. The work left of the
@@ -1087,13 +1087,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   a constant at each lookup (once a create records its kind's default set, a physical window's creator holds
   no `PHYS`, so `function_api`'s `dma_addr` of one, `device_cases.c`, expects `ERX_ERIGHTS`, not
   `ERX_ETYPE`); the *a creator's pass* and *writable
-  peer side* cases, and a budget carved through an entry without `SPACES`, with their seeded faults. A
-  duplicate's mask needs a path end to end, since `erx_cap_dup` takes none (`service.h:148`), so a duplicate
-  keeps every right of its source, and its request carries only the caller and the handle (`abi/erx_abi.txt`,
-  `erx_fiasco_cap_request`): give `erx_cap_dup` the mask erXos's kernel's call takes (`include/erx/cap.h`), a
-  generated request with a mask field, the decoder and the dispatch (`service.c`, `ERX_FIASCO_CALL_CAP_DUP`)
-  passing it to the body's copy, and its callers passing their masks, with the
-  *rights shrink* case's first clause, a duplicate with a narrower mask, as its test. The design admits every
+  peer side* cases, and a budget carved through an entry without `SPACES`, with their seeded faults. The design admits every
   call's handles before its body by a plan generated from `wire fiasco_call` ([design-fiasco.md](design-fiasco.md#handles),
   "Admission"): a `caller root|any` member on every member, checked before admission, in place of the root-only
   checks of eleven bodies; the admission loop in `handles.c` with the lookup static and no

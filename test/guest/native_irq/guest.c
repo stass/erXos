@@ -468,7 +468,7 @@ case_closed_handle(void)
 {
 	uint64_t copy;
 
-	if (erx_cap_dup(irq_soft, &copy) != ERX_OK)
+	if (erx_cap_dup(irq_soft, UINT32_MAX, &copy) != ERX_OK)
 		fail("erx: irq: the doorbell was not duplicated FAILED\n");
 	trigger(copy);
 	if (wait_label(false) != LABEL_SOFT)
@@ -499,7 +499,7 @@ case_destroyed_handle(void)
 	uint64_t again;
 	uint32_t taken;
 
-	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &made, NULL) != ERX_OK || erx_cap_dup(made, &copy) != ERX_OK)
+	if (erx_irq_create(ERX_CAP_SELF, 0, ERX_IRQ_SOFT, 0, &made, NULL) != ERX_OK || erx_cap_dup(made, UINT32_MAX, &copy) != ERX_OK)
 		fail("erx: irq: the doorbell and its copy were not made FAILED\n");
 	if (erx_object_destroy(made) != ERX_OK)
 		fail("erx: irq: the doorbell was not destroyed FAILED\n");
@@ -513,7 +513,7 @@ case_destroyed_handle(void)
 	/* The new doorbell's entry, or one of its copies', takes the copy's number again. */
 	again = other;
 	for (taken = 0; ERX_BACKEND_HANDLE_NUMBER(again) != ERX_BACKEND_HANDLE_NUMBER(copy) && taken < DESTROYED_DUPS; taken++) {
-		if (erx_cap_dup(other, &dups[taken]) != ERX_OK)
+		if (erx_cap_dup(other, UINT32_MAX, &dups[taken]) != ERX_OK)
 			fail("erx: irq: the new doorbell was not duplicated FAILED\n");
 		again = dups[taken];
 	}
@@ -640,7 +640,7 @@ moved_check(uint64_t task)
 {
 	uint64_t copy, desc = 0;
 
-	if (erx_cap_dup(irq_soft, &copy) != ERX_OK)
+	if (erx_cap_dup(irq_soft, UINT32_MAX, &copy) != ERX_OK)
 		fail("erx: irq: the doorbell to move was not duplicated FAILED\n");
 	(void)erx_msg_item_desc_rights_set(&desc, ERX_HR_TRIGGER);
 	(void)erx_msg_item_desc_move_set(&desc, 1);

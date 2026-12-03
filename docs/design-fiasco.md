@@ -651,12 +651,12 @@ fault that test must catch:
     the lookup's `ERX_ESTALE`. Seeded fault: the dispatch's check moved after admission, under which
     it answers `ERX_ESTALE`.
   * Own threads and thread entries: in the `native_threads` suite a task starts a thread it made
-    and moves its affinity through its own-task value, each `ERX_OK`; a creator's duplicate of its
-    first-thread entry masked without `CONTROL` starts nothing, `ERX_ERIGHTS`; and a pass of the
+    and moves its affinity through its own-task value, each `ERX_OK`; in the `native_space` suite a
+    creator's duplicate of its first-thread entry masked without `CONTROL` starts nothing, `ERX_ERIGHTS`; and a pass of the
     creator's first-thread entry answers `ERX_ENOTSUP` and leaves the target's table as it was.
     Seeded faults: `fiasco_own_thread` declared without `CONTROL`, under which the own start
-    answers `ERX_ERIGHTS`; the thread entry's plan for `thread_start` naming no right, under which
-    the masked duplicate starts the thread; and `object_pass_type` letting a thread through, under
+    answers `ERX_ERIGHTS`; the thread entry's plan for `thread_start` naming no right, or the duplicate's
+    copy ignoring its mask, under each of which the masked duplicate starts the thread; and `object_pass_type` letting a thread through, under
     which the pass makes an entry in the target.
   * The boundary, from the files bodies live in: the `admit-callers` build check keeps calls of
     `erx_fiasco_object_admit` to `object.c` and the generated dispatch, and the `impl-includes`

@@ -23,11 +23,8 @@ erx_fiasco_body_group_create(const erx_fiasco_caller_t *caller,
     const erx_fiasco_group_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
     erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
-	(void)budget;
-	return (erx_fiasco_group_create_body(task, erx_fiasco_arg_raw(request->budget),
-	    &reply->first));
+	(void)request;
+	return (erx_fiasco_group_create_body(caller, budget, &reply->first));
 }
 
 int

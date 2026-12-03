@@ -594,9 +594,9 @@ delays a closed slot from naming another object.
 Each entry stores its rights. A duplicate or a pass makes its new
 entry through one copy (`erx_backend_handle_copy` in `handles.c`):
 a pass records the source entry's rights within the caller's mask,
-less the right to destroy, and a duplicate, whose call takes no mask
-here, the source's rights, so no copy holds a right its source
-lacks. A mapping asks the one lookup for the right to map and for
+less the right to destroy, and a duplicate the source's rights
+within its own mask, so no copy holds a right its source lacks.
+A mapping asks the one lookup for the right to map and for
 the rights to read, write or execute that its protection gives; a
 copy asks for the right to write its destination and to read its
 source, and a supply for the right to supply its destination; the

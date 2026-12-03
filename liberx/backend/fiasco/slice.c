@@ -123,7 +123,7 @@ erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
 	if (status != ERX_OK)
 		return (status);
 	erx_fiasco_object_keep(*object);
-	(void)erx_fiasco_cap_close_body(ERX_FIASCO_TASK_ROOT, handle);
+	(void)erx_fiasco_object_root_close(handle);
 	erx_fiasco_vm_slice_code(*object);
 	erx_fiasco_cache_make_coherent(fill.window, (size_t)fill.size);
 	return (ERX_OK);

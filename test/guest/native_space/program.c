@@ -399,7 +399,7 @@ mode_shrink(uint64_t argument)
 	uint64_t copy, gate, mem, child, time_value, mem_value, pc, thread, label, desc = 0;
 	erx_fault_t record;
 
-	if (erx_cap_dup(time_page, &copy) != ERX_OK)
+	if (erx_cap_dup(time_page, UINT32_MAX, &copy) != ERX_OK)
 		return (80);
 	if (clock_ask(copy) != ERX_ERIGHTS)
 		return (81);

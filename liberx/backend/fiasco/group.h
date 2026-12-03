@@ -39,7 +39,8 @@ int	erx_group_create(uint64_t budget, uint64_t parent, uint64_t *group) ERX_WARN
 int	erx_group_take_ready(uint32_t max) ERX_WARN_UNUSED_RESULT;
 
 /* The service's group bodies. */
-int	erx_fiasco_group_create_body(uint32_t task, uint64_t budget, uint64_t *group);
+int	erx_fiasco_group_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget,
+	    uint64_t *group) ERX_WARN_UNUSED_RESULT;
 /*
  * Before a thread's kernel objects: the record of the admitted group a thread created in
  * task joins, or ERX_FIASCO_GROUP_NONE for an absent one (ERX_CAP_NULL). A group homed
@@ -106,7 +107,7 @@ int	erx_irq_trigger(uint64_t irq) ERX_WARN_UNUSED_RESULT;
  * (abi/erx_abi.txt, erx_fiasco_irq_create_request).
  */
 int	erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_irq_create_request_t *request,
-	    erx_fiasco_reply_t *reply);
+	    const erx_fiasco_arg_budget_t *budget, erx_fiasco_reply_t *reply) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq,
 	    const erx_fiasco_arg_object_t *target, uint64_t label);
 int	erx_fiasco_irq_unbind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq);
@@ -118,8 +119,8 @@ int	erx_fiasco_irq_unbind_body(const erx_fiasco_caller_t *caller, const erx_fias
  * otherwise. ERX_ENOMEM when Fiasco does not map it.
  */
 int	erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t rights) ERX_WARN_UNUSED_RESULT;
-/* Empties the IRQ slot of task's entry handle, at its close. */
-void	erx_fiasco_irq_unplace(uint32_t task, uint64_t handle);
+/* Empties the IRQ slot of task's entry numbered entry (a handle's number), at its close. */
+void	erx_fiasco_irq_unplace(uint32_t task, uint32_t entry);
 #ifdef ERX_FIASCO_TEST_HOOKS
 /* Places at Fiasco's last object-space slot and past it (irq.c); NULL, or the failure line. */
 const char	*erx_fiasco_test_object_space_probe(uint64_t irq);

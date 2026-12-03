@@ -277,11 +277,17 @@ erx_fiasco_irq_msi_frame(const erx_mf_msi_frame_t *frame)
 
 int
 erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_irq_create_request_t *request,
-    erx_fiasco_reply_t *reply)
+    const erx_fiasco_arg_budget_t *budget, erx_fiasco_reply_t *reply)
 {
+	static const erx_create_kind_t kinds[] = {
+		[ERX_IRQ_SOFT] = ERX_KIND_SOFTWARE_IRQ,
+		[ERX_IRQ_LINE] = ERX_KIND_LINE_IRQ,
+		[ERX_IRQ_MSI] = ERX_KIND_MSI_IRQ,
+	};
 	const irq_make_t make = { .request = request, .reply = reply };
+	uint32_t record;
 
-	if (request->kind != ERX_IRQ_SOFT && request->kind != ERX_IRQ_LINE && request->kind != ERX_IRQ_MSI)
+	if (request->kind >= sizeof(kinds) / sizeof(kinds[0]))
 		return (ERX_EINVAL);
 	/* A line and an MSI are the root's alone. */
 	if (!erx_fiasco_caller_root(caller) && request->kind != ERX_IRQ_SOFT)
@@ -289,7 +295,7 @@ erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_i
 	/* A line names its interrupt; an MSI's is the frame's to choose, so it names none. */
 	if (request->selector > UINT32_MAX || (request->kind == ERX_IRQ_MSI && request->selector != 0))
 		return (ERX_EINVAL);
-	return (erx_fiasco_object_create(caller->task, ERX_K_IRQ, request->budget.raw, irq_fill, &make, &reply->first));
+	return (erx_fiasco_object_make(caller, kinds[request->kind], budget, irq_fill, &make, &reply->first, &record));
 }
 
 /*
@@ -379,9 +385,9 @@ erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t r
 }
 
 void
-erx_fiasco_irq_unplace(uint32_t task, uint64_t handle)
+erx_fiasco_irq_unplace(uint32_t task, uint32_t entry)
 {
-	const uint32_t index = ERX_BACKEND_HANDLE_NUMBER(handle) - 1;
+	const uint32_t index = entry - 1;
 
 	(void)l4_task_unmap(erx_fiasco_task_cap(task), l4_obj_fpage(erx_fiasco_irq_slot_cap(index), 0, L4_CAP_FPAGE_RWSD),
 	    L4_FP_ALL_SPACES);

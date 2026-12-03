@@ -250,7 +250,7 @@ case_first_thread_handle(void)
 	}
 	/* Each step's answer, said in order, against what it must be. */
 	if (result == ERX_OK) {
-		got[0] = erx_cap_dup(thread, &copy);
+		got[0] = erx_cap_dup(thread, UINT32_MAX, &copy);
 		got[1] = erx_thread_start(thread ^ (UINT64_C(1) << ERX_CAP_SLOT_BITS));
 		got[2] = erx_cap_close((erx_cap_t){ .raw = thread });
 		got[3] = erx_cap_close((erx_cap_t){ .raw = thread });

@@ -168,6 +168,7 @@ typedef struct erx_backend_admitted {
 	erx_ktype_t	type;		/* the record's type, or the type a reserved value resolved by; 0 for nothing */
 	uint32_t	index;		/* the record's index, or the own thread's; else 0 */
 	uint32_t	entry;		/* the number of the entry that reached it, or 0 */
+	uint64_t	generation;	/* that entry's generation when it was admitted, or 0 */
 	uint32_t	rights;		/* the entry's rights, or those the reserved value carries */
 } erx_backend_admitted_t;
 
@@ -254,15 +255,16 @@ void	erx_backend_handles_test_lookup(void);
 #endif
 
 /*
- * Adds an entry to to's table naming what handle names in from's, holding the rights of
- * handle's entry that mask keeps, and gives the record and the rights the copy holds. It
- * is the one way an entry is made from another, a duplicate (to is from) or a pass, so a
- * copy never holds a right its source lacks. erx_backend_handle_find's refusals, then
- * erx_backend_handle_add's.
+ * Adds an entry to to's table naming the record source names, holding the rights of
+ * source's entry that mask keeps, and gives the rights the copy holds. source is an
+ * argument erx_backend_handles_admit took from an entry in the request being served, so
+ * the copy needs no second lookup; a reserved value names no entry, ERX_ESTALE, and
+ * nothing is copied from what it carries. It is the one way an entry is made from
+ * another, a duplicate (to is the table that admitted source) or a pass, so a copy never
+ * holds a right its source lacks. Then erx_backend_handle_add's refusals.
  */
-int	erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_handles_t *from, uint64_t handle,
-	    erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *index, uint32_t *rights)
-	    ERX_WARN_UNUSED_RESULT;
+int	erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_admitted_t *source,
+	    erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *rights) ERX_WARN_UNUSED_RESULT;
 
 /*
  * Frees handle's entry, whether or not its object still lives: the lookup's entry step
@@ -274,6 +276,16 @@ int	erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend
  */
 int	erx_backend_handle_close(erx_backend_grow_table_t *objects, erx_backend_handles_t *, uint64_t handle,
 	    bool *freed, uint32_t *index) ERX_WARN_UNUSED_RESULT;
+
+/*
+ * Frees the entry of handles that argument, admitted from it in the request being
+ * served, names, as erx_backend_handle_close frees one, with no second lookup: its
+ * record is live, so *freed and *index are always set. A reserved value names no entry,
+ * and an entry no longer in use at the generation admission saw (an argument paired with
+ * another table, or closed already) is not freed again: ERX_ESTALE for both.
+ */
+int	erx_backend_handle_close_admitted(erx_backend_grow_table_t *objects, erx_backend_handles_t *,
+	    const erx_backend_admitted_t *argument, bool *freed, uint32_t *index) ERX_WARN_UNUSED_RESULT;
 
 /*
  * Closes every entry in use, as erx_backend_handle_close does, and calls unheld with

@@ -141,13 +141,15 @@ int	erx_mem_child(uint64_t parent, uint64_t budget, uint64_t offset, uint64_t si
 /*
  * Handle calls (docs/design-fiasco.md, "Capabilities in Fiasco's object space"): a
  * handle that names no entry in use at its generation, or whose object has gone, is
- * ERX_ESTALE. A dup into a full table is ERX_ELIMIT. A close frees the entry, a stale one too,
+ * ERX_ESTALE. A dup needs ERX_HR_DUP and makes a copy holding the rights of cap's entry
+ * that mask (ERX_HR_*) keeps, so never one the entry lacks; UINT32_MAX keeps them all.
+ * A dup into a full table is ERX_ELIMIT. A close frees the entry, a stale one too,
  * and the object goes with its last handle unless it is mapped. A destroy from a task
  * other than the object's creator's, or of an object the root keeps, is ERX_ERIGHTS,
  * and of a group that still has threads ERX_ENOTSUP; a destroy revokes every mapping
  * of the object, and the handles to a destroyed object stay, answering ERX_ESTALE.
  */
-int	erx_cap_dup(uint64_t cap, uint64_t *copy) ERX_WARN_UNUSED_RESULT;
+int	erx_cap_dup(uint64_t cap, uint32_t mask, uint64_t *copy) ERX_WARN_UNUSED_RESULT;
 int	erx_cap_close(erx_cap_t cap) ERX_WARN_UNUSED_RESULT;
 int	erx_object_destroy(uint64_t object) ERX_WARN_UNUSED_RESULT;
 

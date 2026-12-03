@@ -544,9 +544,13 @@ erx_mem_child(uint64_t parent, uint64_t budget, uint64_t offset, uint64_t size, 
 }
 
 int
-erx_cap_dup(uint64_t cap, uint64_t *copy)
+erx_cap_dup(uint64_t cap, uint32_t mask, uint64_t *copy)
 {
-	const erx_fiasco_cap_request_t request = { .caller = erx_fiasco_thread_self()->index, .cap.raw = cap };
+	const erx_fiasco_cap_dup_request_t request = {
+		.caller = erx_fiasco_thread_self()->index,
+		.cap.raw = cap,
+		.mask = mask,
+	};
 	erx_fiasco_reply_t reply;
 	const int status = erx_fiasco_service_call(ERX_FIASCO_CALL_CAP_DUP, &request, sizeof(request), &reply);
 

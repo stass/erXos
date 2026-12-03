@@ -28,6 +28,7 @@
 #include "liberx/backend/fiasco/group.h"
 #include "liberx/backend/fiasco/launcher.h"
 #include "liberx/backend/fiasco/log.h"
+#include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/park.h"
 #include "liberx/backend/fiasco/root_open.h"
 #include "liberx/backend/fiasco/service.h"
@@ -655,6 +656,42 @@ case_first_thread(void)
 }
 
 /*
+ * A created space's first thread through its creator's entry (docs/design-fiasco.md,
+ * "Rights", "Passing a handle"): a duplicate masked without CONTROL starts nothing,
+ * ERX_ERIGHTS, and a duplicate of that copy with every right in its mask regains none; a
+ * copy masked without DUP is not duplicated again, ERX_ERIGHTS;
+ * and a pass of the entry into the space is ERX_ENOTSUP, since no thread handle passes,
+ * leaving the item as written and every table as it was. The thread never starts, so
+ * the task is dropped, and its pages come back.
+ */
+static void
+case_first_thread_entry(void)
+{
+	const uint64_t before = erx_fiasco_vm_free_pages();
+	uint64_t space, thread = ERX_CAP_NULL, masked = ERX_CAP_NULL, again = ERX_CAP_NULL, undup = ERX_CAP_NULL, refused;
+	uint32_t used;
+	bool passed;
+
+	if (erx_fiasco_launch_make(program_entry, 0, &space, &program_pc) != ERX_OK) {
+		say_case("first_thread_entry", false);
+		return;
+	}
+	passed = erx_thread_create(ERX_CAP_SELF, space, 0, ERX_THREAD_CLASS_WORKER, &thread) == ERX_OK;
+	passed = say_step("first_thread_entry", "masked", passed &&
+	    erx_cap_dup(thread, UINT32_MAX & ~ERX_HR_CONTROL, &masked) == ERX_OK &&
+	    erx_thread_start(masked) == ERX_ERIGHTS && erx_cap_dup(masked, UINT32_MAX, &again) == ERX_OK &&
+	    erx_thread_start(again) == ERX_ERIGHTS && erx_cap_dup(thread, UINT32_MAX & ~ERX_HR_DUP, &undup) == ERX_OK &&
+	    erx_cap_dup(undup, UINT32_MAX, &refused) == ERX_ERIGHTS);
+	used = erx_fiasco_object_handles_used_all();
+	item_put(0, thread, ERX_HR_CONTROL, false);
+	passed = say_step("first_thread_entry", "pass", passed && erx_cap_pass(ERX_CAP_SELF, space, 1) == ERX_ENOTSUP &&
+	    item_word(0, 1) == thread && erx_fiasco_object_handles_used_all() == used);
+	passed = handle_close(masked) == ERX_OK && handle_close(again) == ERX_OK && handle_close(undup) == ERX_OK && passed;
+	task_drop(space);
+	say_case("first_thread_entry", passed && erx_fiasco_vm_free_pages() == before);
+}
+
+/*
  * What the budget calls answer: a create under the root's budget or a carved one; a
  * kind that is neither wall nor elastic, or a parent that names no budget, refused; a
  * resize recorded unchecked, the root's own budget refused, since ERX_CAP_SELF carries
@@ -811,7 +848,7 @@ case_passing(void)
 	uint64_t mem = ERX_CAP_NULL, moved = ERX_CAP_NULL, gate = ERX_CAP_NULL, held, task = 0, small = 0;
 	int64_t status = INT64_MIN;
 	bool passed = erx_mem_create(ERX_CAP_SELF, SHARED_PAGES * PAGE, 0, &mem) == ERX_OK &&
-	    object_fill(mem, SHARED_PAGES, ROOT_PATTERN) && erx_cap_dup(mem, &moved) == ERX_OK &&
+	    object_fill(mem, SHARED_PAGES, ROOT_PATTERN) && erx_cap_dup(mem, UINT32_MAX, &moved) == ERX_OK &&
 	    erx_gate_create(ERX_CAP_SELF, &gate) == ERX_OK && task_make(&task, SHARED_ADDR, SHARED_PAGES) &&
 	    erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, 4, &small) == ERX_OK;
 
@@ -984,11 +1021,11 @@ case_budget_held(void)
 	 * object is then gone, and no further copy is made.
 	 */
 	deadline = erx_fiasco_clock_ns() + WAIT_NS;
-	while (passed && erx_cap_dup(mem, &copy) == ERX_OK) {
+	while (passed && erx_cap_dup(mem, UINT32_MAX, &copy) == ERX_OK) {
 		const int closed = handle_close(copy);
 
 		if (closed == ERX_ESTALE) {
-			passed = say_step(name, "stale_copy_ends", erx_cap_dup(mem, &copy) == ERX_ESTALE);
+			passed = say_step(name, "stale_copy_ends", erx_cap_dup(mem, UINT32_MAX, &copy) == ERX_ESTALE);
 			break;
 		}
 		passed = say_step(name, "copy_close", closed == ERX_OK) &&
@@ -1629,6 +1666,7 @@ erx_fiasco_root_main(void)
 	case_released();
 	case_stop_steps();
 	case_first_thread();
+	case_first_thread_entry();
 	case_budget_calls();
 	case_budget_destroy();
 	case_groups();

@@ -193,19 +193,13 @@ erx_backend_handles_admit(const erx_backend_grow_table_t *objects, const erx_bac
 }
 
 int
-erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_handles_t *from, uint64_t handle,
-    erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *index, uint32_t *rights)
+erx_backend_handle_copy(erx_backend_grow_table_t *objects, const erx_backend_admitted_t *source,
+    erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *rights)
 {
-	static const erx_backend_admit_alternative_t any = { .type = ERX_BACKEND_TYPE_ANY, .rights = 0 };
-	const erx_backend_handle_entry_t *entry;
-	const int status = handle_lookup(objects, from, handle, &any, 1, &entry);
-
-	if (status != ERX_OK)
-		return (status);
-	/* The add takes a free entry and moves none, so entry stays the source's even when to is from. */
-	*index = entry->object - 1;
-	*rights = entry->rights & mask;
-	return (erx_backend_handle_add(objects, to, *index, *rights, copy));
+	if (source->named != ERX_BACKEND_NAMED_RECORD || source->entry == 0)
+		return (ERX_ESTALE);
+	*rights = source->rights & mask;
+	return (erx_backend_handle_add(objects, to, source->index, *rights, copy));
 }
 
 int
@@ -217,6 +211,17 @@ erx_backend_handle_close(erx_backend_grow_table_t *objects, erx_backend_handles_
 	if (entry == NULL)
 		return (ERX_ESTALE);
 	entry_close(objects, handles, (uint32_t)(handle & ERX_BACKEND_HANDLE_NUMBER_MASK), freed, index);
+	return (ERX_OK);
+}
+
+int
+erx_backend_handle_close_admitted(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles,
+    const erx_backend_admitted_t *argument, bool *freed, uint32_t *index)
+{
+	if (argument->named != ERX_BACKEND_NAMED_RECORD || argument->entry == 0 ||
+	    entry_step(handles, argument->generation << ERX_CAP_SLOT_BITS | argument->entry) == NULL)
+		return (ERX_ESTALE);
+	entry_close(objects, handles, argument->entry, freed, index);
 	return (ERX_OK);
 }
 
@@ -359,6 +364,7 @@ entry_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t
 		.type = erx_backend_object_at(objects, entry->object - 1)->type,
 		.index = entry->object - 1,
 		.entry = ERX_BACKEND_HANDLE_NUMBER(value),
+		.generation = value >> ERX_CAP_SLOT_BITS,
 		.rights = entry->rights,
 	};
 	return (ERX_OK);

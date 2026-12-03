@@ -53,9 +53,11 @@ group_fill(uint32_t index, const void *request)
  * that thread's task its home (erx_fiasco_group_admit).
  */
 int
-erx_fiasco_group_create_body(uint32_t task, uint64_t budget, uint64_t *group)
+erx_fiasco_group_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget, uint64_t *group)
 {
-	return (erx_fiasco_object_create(task, ERX_K_GROUP, budget, group_fill, NULL, group));
+	uint32_t record;
+
+	return (erx_fiasco_object_make(caller, ERX_KIND_NEW_GROUP, budget, group_fill, NULL, group, &record));
 }
 
 int

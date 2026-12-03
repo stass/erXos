@@ -42,7 +42,9 @@
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
 
+static int	object_admitted_close(uint32_t, const erx_backend_admitted_t *, bool *, uint32_t *);
 static int	object_entry_close(uint32_t, uint64_t, bool *, uint32_t *);
+static void	object_entry_unplace(uint32_t, uint32_t, uint32_t);
 static int	object_entry_place(uint32_t, uint32_t, uint64_t, uint32_t);
 static erx_backend_handles_t *object_handles_of(uint32_t);
 static int	object_budget_raw(uint32_t, uint64_t, uint64_t *);
@@ -51,6 +53,7 @@ static int	object_make(uint32_t, erx_ktype_t, uint64_t, uint32_t, erx_fiasco_obj
 	    uint32_t *);
 static int	object_pass_item(const erx_fiasco_caller_t *, uint32_t, erx_msg_item_t *);
 static int	object_pass_type(erx_ktype_t);
+static bool	object_space_own(const erx_fiasco_arg_space_t *);
 static void	object_later(uint32_t);
 static void	object_release(uint32_t);
 static void	object_unheld(uint32_t);
@@ -265,7 +268,13 @@ erx_fiasco_admitted_type(const erx_backend_admitted_t *argument)
 int
 erx_fiasco_object_root_close(uint64_t handle)
 {
-	return (erx_fiasco_cap_close_body(ERX_FIASCO_TASK_ROOT, handle));
+	uint32_t index;
+	bool freed;
+	const int status = object_entry_close(ERX_FIASCO_TASK_ROOT, handle, &freed, &index);
+
+	if (status == ERX_OK && freed)
+		object_unheld(index);
+	return (status);
 }
 
 bool
@@ -316,45 +325,45 @@ erx_fiasco_object_unmapped(uint32_t index)
 		erx_fiasco_object_end(index);
 }
 
-/*
- * A copy of handle in task's own table. erx_cap_dup carries no mask on this backend, so
- * the copy keeps every right of its source and gains none.
- */
+/* A copy, in the caller's own table, of the entry cap was admitted from, holding its rights that mask keeps. */
 int
-erx_fiasco_cap_dup_body(uint32_t task, uint64_t handle, uint64_t *copy)
+erx_fiasco_cap_dup_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_object_t *cap, uint32_t mask,
+    uint64_t *copy)
 {
-	erx_backend_handles_t *const handles = object_handles_of(task);
-	uint32_t index, rights;
-	const int status = erx_backend_handle_copy(&object_records, handles, handle, handles, UINT32_MAX, copy, &index,
-	    &rights);
+	uint32_t rights;
+	const int status = erx_backend_handle_copy(&object_records, &cap->admitted, object_handles_of(caller->task), mask,
+	    copy, &rights);
 
-	return (status == ERX_OK ? object_entry_place(task, index, *copy, rights) : status);
+	return (status == ERX_OK ? object_entry_place(caller->task, cap->admitted.index, *copy, rights) : status);
 }
 
 int
-erx_fiasco_cap_close_body(uint32_t task, uint64_t handle)
+erx_fiasco_cap_close_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_object_t *cap)
 {
 	uint32_t index;
 	bool freed;
-	const int status = object_entry_close(task, handle, &freed, &index);
+	const int status = object_admitted_close(caller->task, &cap->admitted, &freed, &index);
 
 	if (status == ERX_OK && freed)
 		object_unheld(index);
 	return (status);
 }
 
-/* No pass conveys the delete right, so only the creator's task destroys. */
+/*
+ * The admitted object's end, from its creator's task alone: no pass conveys DESTROY, and
+ * a duplicate is the holder's own, so the check stands for a right this backend does not
+ * pass. A record the root keeps never ends by a destroy.
+ */
 int
-erx_fiasco_object_destroy_body(uint32_t task, uint64_t handle)
+erx_fiasco_object_destroy_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_object_t *object)
 {
-	uint32_t index;
-	const int status = erx_fiasco_object_find(task, handle, ERX_BACKEND_TYPE_ANY, 0, &index);
+	const uint32_t index = object->admitted.index;
 	const erx_backend_object_t *record;
 
-	if (status != ERX_OK)
-		return (status);
+	if (object->admitted.named != ERX_BACKEND_NAMED_RECORD || object->admitted.entry == 0)
+		return (ERX_ESTALE);
 	record = erx_backend_object_at(&object_records, index);
-	if (record->creator != task || record->kept != 0)
+	if (record->creator != caller->task || record->kept != 0)
 		return (ERX_ERIGHTS);
 	/* A group never goes before its threads, which end only by their own exit or with their task. */
 	if (record->type == ERX_K_GROUP && erx_fiasco_group_home_has_threads(index))
@@ -388,21 +397,21 @@ object_unheld(uint32_t index)
 }
 
 /*
- * The creator's case, from any task: to's handle is in the caller's table only if the
- * caller created that space, since no space handle passes. The items are copied out of
- * the caller's public UTCB once, since its task can write them while the service reads,
- * and each is checked and passed from that copy before its result is written back.
+ * The creator's case, from any task: from is the caller's own space, and to a space the
+ * caller created, since no space handle passes. The items are copied out of the caller's
+ * public UTCB once, since its task can write them while the service reads, and each is
+ * checked and passed from that copy before its result is written back.
  */
 int
 erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request,
-    const erx_fiasco_arg_space_t *to)
+    const erx_fiasco_arg_space_t *from, const erx_fiasco_arg_space_t *to)
 {
 	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(caller->task, caller->thread);
 	erx_msg_item_t items[ERX_MSG_CAPS];
 	uint32_t target;
 	int status;
 
-	if (request->from.raw != ERX_CAP_SELF || request->to.raw == ERX_CAP_SELF)
+	if (!object_space_own(from) || object_space_own(to))
 		return (ERX_ENOTSUP);
 	if (thread == NULL || request->count > ERX_MSG_CAPS)
 		return (ERX_EINVAL);
@@ -473,7 +482,7 @@ object_pass_item(const erx_fiasco_caller_t *caller, uint32_t to, erx_msg_item_t 
 	const uint32_t mask = (uint32_t)erx_msg_item_desc_rights_get(item->desc);
 	const uint64_t move = erx_msg_item_desc_move_get(item->desc);
 	uint64_t sent = 0, value = ERX_CAP_NULL;
-	uint32_t index, closed, rights;
+	uint32_t closed, rights;
 	erx_ktype_t type = 0;
 	bool freed;
 	int status;
@@ -490,12 +499,12 @@ object_pass_item(const erx_fiasco_caller_t *caller, uint32_t to, erx_msg_item_t 
 		type = admitted.type;
 		status = object_pass_type(type);
 	}
-	/* The type is checked before anything is added; the copy then looks the handle up again. */
+	/* The type is checked before anything is added, and the copy is of the entry admitted. */
 	if (status == ERX_OK)
-		status = erx_backend_handle_copy(&object_records, object_handles_of(from), item->cap.raw,
-		    object_handles_of(to), mask & ~ERX_HR_DESTROY, &value, &index, &rights);
+		status = erx_backend_handle_copy(&object_records, &admitted, object_handles_of(to), mask & ~ERX_HR_DESTROY,
+		    &value, &rights);
 	if (status == ERX_OK)
-		status = object_entry_place(to, index, value, rights);
+		status = object_entry_place(to, admitted.index, value, rights);
 	if (status != ERX_OK)
 		return (status);
 	/*
@@ -503,7 +512,7 @@ object_pass_item(const erx_fiasco_caller_t *caller, uint32_t to, erx_msg_item_t 
 	 * entry, one service thread runs every request, and to's new entry names the record.
 	 */
 	if (move != 0)
-		(void)object_entry_close(from, item->cap.raw, &freed, &closed);
+		(void)object_admitted_close(from, &admitted, &freed, &closed);
 	item->desc = 0;
 	(void)erx_msg_item_desc_type_set(&item->desc, type);
 	(void)erx_msg_item_desc_rights_set(&item->desc, rights);
@@ -531,6 +540,18 @@ object_pass_type(erx_ktype_t type)
 	default:
 		return (ERX_ENOTSUP);
 	}
+}
+
+/*
+ * Whether an admitted space is the caller's own, which only ERX_CAP_SELF names, so the
+ * argument names no entry's record: no task holds an entry naming its own space, since
+ * only a space's creator holds one and no space handle passes, and the root's own space
+ * has no record (service_task.c reads a space argument the same way).
+ */
+static bool
+object_space_own(const erx_fiasco_arg_space_t *space)
+{
+	return (erx_fiasco_arg_space_record(space) == NULL);
 }
 
 /*
@@ -608,23 +629,44 @@ object_entry_place(uint32_t task, uint32_t index, uint64_t handle, uint32_t righ
 }
 
 /*
- * Every entry a call frees goes here, a close, a move's close and a failed placement's
- * undo alike: the core's close, then, for an entry of a live IRQ record, the empty of its
- * IRQ slot. The slot of an entry whose IRQ object went is empty already, since the destroy
- * deleted the object. *freed and *index are the core's.
+ * Every entry a call frees goes through one of these two, which differ only in how they
+ * reach it: a request's close and a move's close free the entry admission took, and the
+ * root's own close of a value and a failed placement's undo the entry a value names, by
+ * the entry step alone. Each is the core's close, then, for an entry of a live IRQ
+ * record, the empty of its IRQ slot. The slot of an entry whose IRQ object went is empty
+ * already, since the destroy deleted the object. *freed and *index are the core's.
  */
+static int
+object_admitted_close(uint32_t task, const erx_backend_admitted_t *argument, bool *freed, uint32_t *index)
+{
+	uint32_t record = UINT32_MAX;
+	const int status = erx_backend_handle_close_admitted(&object_records, object_handles_of(task), argument, freed,
+	    &record);
+
+	if (status == ERX_OK)
+		object_entry_unplace(task, argument->entry, record);
+	*index = record;
+	return (status);
+}
+
 static int
 object_entry_close(uint32_t task, uint64_t handle, bool *freed, uint32_t *index)
 {
 	uint32_t record = UINT32_MAX;
 	const int status = erx_backend_handle_close(&object_records, object_handles_of(task), handle, freed, &record);
 
-	if (status != ERX_OK)
-		return (status);
-	if (record != UINT32_MAX && erx_backend_object_at(&object_records, record)->type == ERX_K_IRQ)
-		erx_fiasco_irq_unplace(task, handle);
+	if (status == ERX_OK)
+		object_entry_unplace(task, ERX_BACKEND_HANDLE_NUMBER(handle), record);
 	*index = record;
-	return (ERX_OK);
+	return (status);
+}
+
+/* The IRQ slot of task's entry numbered entry emptied, when record, the live one it named or UINT32_MAX, is an IRQ object. */
+static void
+object_entry_unplace(uint32_t task, uint32_t entry, uint32_t record)
+{
+	if (record != UINT32_MAX && erx_backend_object_at(&object_records, record)->type == ERX_K_IRQ)
+		erx_fiasco_irq_unplace(task, entry);
 }
 
 static erx_backend_handles_t *

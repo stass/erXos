@@ -126,6 +126,29 @@ source_give(uintptr_t page)
 
 static const erx_backend_grow_pages_t source = { .take = source_take, .give = source_give };
 
+/*
+ * The core's one copy of the entry value names in from, admitted first as the service
+ * admits a duplicate's or a pass's handle: an argument of any type needing no right, so
+ * every value, a reserved one included, goes to the lookup. *index is the record.
+ */
+static int
+copy_value(erx_backend_grow_table_t *objects, const erx_backend_handles_t *from, uint64_t value,
+    erx_backend_handles_t *to, uint32_t mask, uint64_t *copy, uint32_t *index, uint32_t *rights)
+{
+	static const erx_backend_admit_alternative_t any = { .type = ERX_BACKEND_TYPE_ANY, .rights = 0 };
+	static const erx_backend_admit_field_t field = { .word = 0, .null = false, .count = 1, .alternatives = &any };
+	static const erx_backend_admit_plan_t plan = { .caller = ERX_BACKEND_CALLER_ANY, .count = 1, .fields = &field };
+	static const uint64_t no_threads[1];
+	const erx_backend_admit_facts_t facts = { .threads_live = no_threads };
+	erx_backend_admitted_t admitted;
+	const int status = erx_backend_handles_admit(objects, from, &facts, &plan, &value, &admitted);
+
+	if (status != ERX_OK)
+		return (status);
+	*index = admitted.index;
+	return (erx_backend_handle_copy(objects, &admitted, to, mask, copy, rights));
+}
+
 static uint64_t
 value_of(uint32_t number, uint64_t generation)
 {
@@ -289,7 +312,7 @@ apply(erx_backend_grow_table_t *objects, erx_backend_handles_t *handles, model_t
 		model_give(model, number, model->serials++, handle);
 		return;
 	case OP_DUP:
-		status = erx_backend_handle_copy(objects, handles, value, handles, UINT32_MAX, &handle, &dup_index,
+		status = copy_value(objects, handles, value, handles, UINT32_MAX, &handle, &dup_index,
 		    &dup_rights);
 		if (model_find(model, value) != ERX_OK) {
 			check(status == model_find(model, value), "a dup of a bad handle answered otherwise", value);
@@ -615,17 +638,17 @@ case_refusals(void)
 	    &found) == ERX_ERIGHTS, "a right the entry lacks was granted", 0);
 	check(erx_backend_handle_find(&objects, &handles, handle, ERX_K_MEMORY, RIGHTS, &found) == ERX_OK &&
 	    found == index, "the rights the entry holds were refused", found);
-	check(erx_backend_handle_copy(&objects, &handles, handle, &handles, UINT32_MAX, &copy, &found, &copy_rights) ==
+	check(copy_value(&objects, &handles, handle, &handles, UINT32_MAX, &copy, &found, &copy_rights) ==
 	    ERX_OK && found == index && copy_rights == RIGHTS &&
 	    erx_backend_handle_find(&objects, &handles, copy, ERX_K_MEMORY, RIGHTS, &found) == ERX_OK &&
 	    erx_backend_handle_find(&objects, &handles, copy, ERX_K_MEMORY, ERX_HR_WRITE, &found) ==
 	    ERX_ERIGHTS, "a dup's rights are not its source's", copy);
-	check(erx_backend_handle_copy(&objects, &handles, handle, &handles, ERX_HR_READ, &narrow, &found, &copy_rights) ==
+	check(copy_value(&objects, &handles, handle, &handles, ERX_HR_READ, &narrow, &found, &copy_rights) ==
 	    ERX_OK && copy_rights == ERX_HR_READ &&
 	    erx_backend_handle_find(&objects, &handles, narrow, ERX_K_MEMORY, ERX_HR_MAP, &found) ==
 	    ERX_ERIGHTS, "a copy kept a right its mask left out", narrow);
 	erx_backend_handles_init(&other, 1, &source);
-	check(erx_backend_handle_copy(&objects, &handles, handle, &other, RIGHTS | ERX_HR_WRITE, &theirs, &found,
+	check(copy_value(&objects, &handles, handle, &other, RIGHTS | ERX_HR_WRITE, &theirs, &found,
 	    &copy_rights) == ERX_OK && found == index && copy_rights == RIGHTS &&
 	    erx_backend_handle_find(&objects, &other, theirs, ERX_K_MEMORY, ERX_HR_WRITE, &found) ==
 	    ERX_ERIGHTS, "a copy into another table gained a right its source lacks", theirs);
@@ -633,7 +656,7 @@ case_refusals(void)
 	    erx_backend_handle_close(&objects, &handles, narrow, &freed, &found) == ERX_OK && !freed,
 	    "a copy's close failed", theirs);
 	erx_backend_handles_clear(&other);
-	check(erx_backend_handle_copy(&objects, &handles, ERX_CAP_NULL, &handles, UINT32_MAX, &copy, &found,
+	check(copy_value(&objects, &handles, ERX_CAP_NULL, &handles, UINT32_MAX, &copy, &found,
 	    &copy_rights) == ERX_ESTALE &&
 	    erx_backend_handle_close(&objects, &handles, ERX_CAP_NULL, &freed, &found) == ERX_ESTALE,
 	    "the null handle was dup'd or closed", 0);
@@ -743,7 +766,7 @@ case_thread_handle_names_no_entry(void)
 	for (uint32_t at = 0; at < ERX_FIASCO_TASK_THREADS; at++) {
 		const uint64_t thread = erx_fiasco_thread_handle(at);
 
-		check(erx_backend_handle_copy(&objects, &handles, thread, &handles, UINT32_MAX, &copy, &found, &rights) ==
+		check(copy_value(&objects, &handles, thread, &handles, UINT32_MAX, &copy, &found, &rights) ==
 		    ERX_ESTALE,
 		    "a thread handle duplicated an entry", thread);
 		check(erx_backend_handle_close(&objects, &handles, thread, &freed, &found) == ERX_ESTALE,
@@ -1006,6 +1029,48 @@ case_admission_reserved(void)
 }
 
 /*
+ * The core's copy and close of an admitted argument: an entry's copy holds the entry's
+ * rights the mask keeps and names its record, and the close frees the entry admitted,
+ * once: a second close of the same argument finds it free, ERX_ESTALE;
+ * an argument a reserved value gave names no entry, so neither copies what it carries
+ * (the own space's rights here) nor closes anything: ERX_ESTALE, the table as it was.
+ */
+static void
+case_admission_copy_and_close(void)
+{
+	static const erx_backend_admit_alternative_t any = { .type = ERX_BACKEND_TYPE_ANY, .rights = 0 };
+	static const erx_backend_admit_alternative_t space = { .type = ERX_K_SPACE, .rights = 0 };
+	admission_t a;
+	erx_backend_admitted_t source, own, copied;
+	uint64_t copy = 0, none = 0;
+	uint32_t rights = 0, used, index = UINT32_MAX;
+	bool freed = true;
+
+	admission_open(&a, "admission_copy_and_close");
+	check(admit_one(&a, &any, 1, false, a.memory, &source) == ERX_OK, "an entry was not admitted", 0);
+	check(erx_backend_handle_copy(&a.objects, &source, &a.handles, ERX_HR_READ | ERX_HR_JIT, &copy, &rights) ==
+	    ERX_OK && rights == ERX_HR_READ, "a copy holds other than its entry's rights the mask keeps", rights);
+	check(admit_one(&a, &any, 1, false, copy, &copied) == ERX_OK && copied.index == a.memory_index &&
+	    copied.rights == ERX_HR_READ, "a copy names another record or holds other rights", copied.index);
+	used = erx_backend_handles_used(&a.handles);
+	check(erx_backend_handle_close_admitted(&a.objects, &a.handles, &copied, &freed, &index) == ERX_OK && !freed &&
+	    index == a.memory_index && erx_backend_handles_used(&a.handles) == used - 1,
+	    "an admitted close freed other than its entry", index);
+	check(erx_backend_handle_close_admitted(&a.objects, &a.handles, &copied, &freed, &index) == ERX_ESTALE &&
+	    erx_backend_handles_used(&a.handles) == used - 1, "an admitted entry was freed twice", used);
+	check(admit_one(&a, &any, 1, false, copy, &copied) == ERX_ESTALE, "a closed copy was admitted", copy);
+
+	check(admit_one(&a, &space, 1, false, ERX_CAP_SELF, &own) == ERX_OK && own.entry == 0,
+	    "the own space was not admitted", 0);
+	own.rights = UINT32_MAX;
+	used = erx_backend_handles_used(&a.handles);
+	check(erx_backend_handle_copy(&a.objects, &own, &a.handles, UINT32_MAX, &none, &rights) == ERX_ESTALE &&
+	    erx_backend_handle_close_admitted(&a.objects, &a.handles, &own, &freed, &index) == ERX_ESTALE &&
+	    erx_backend_handles_used(&a.handles) == used, "a reserved value's argument was copied or closed", used);
+	close_tables(&a.objects, &a.handles);
+}
+
+/*
  * A request of three fields: the first refusal answers, whatever follows it; an admitted
  * request gives each field its own argument, from its own word, with one lookup for each
  * argument that is not a reserved value, the cost "What admission costs" states.
@@ -1053,6 +1118,7 @@ main(void)
 	case_admission_any();
 	case_admission_reserved();
 	case_admission_request();
+	case_admission_copy_and_close();
 	case_stale_after_reuse();
 	case_reuse_order();
 	case_retirement();
