@@ -46,6 +46,27 @@ arguments_test() ->
     ?assertEqual(0, argument(send_relative_addr)),
     ?assertEqual(16#00010000, argument({select, 1})).
 
+%% The argument layouts of abi/formats/sdio.txt against words written out by
+%% hand from the same figures: a read-after-write CMD52 of 5Ah to function 1's
+%% 1000Ah, and a 3-block incrementing CMD53 write to function 2's 8000h. The
+%% stuff bits, CMD52's 26 and 8, are named by no range and refused.
+argument_layouts_test() ->
+    Direct = #{write => 1, function => 1, read_after_write => 1, address => 16#1000A, data => 16#5A},
+    ?assertEqual(<<16#9A00145A:32/little>>,
+                 erx_abi_layout:encode(erx_sdio_cmd52_argument, #{argument => Direct})),
+    ?assertEqual({ok, #{argument => Direct}},
+                 erx_abi_layout:decode(erx_sdio_cmd52_argument, <<16#9A00145A:32/little>>)),
+    Extended = #{write => 1, function => 2, block_mode => 1, increment => 1, address => 16#8000, count => 3},
+    ?assertEqual(<<16#AD000003:32/little>>,
+                 erx_abi_layout:encode(erx_sdio_cmd53_argument, #{argument => Extended})),
+    ?assertEqual({ok, #{argument => Extended}},
+                 erx_abi_layout:decode(erx_sdio_cmd53_argument, <<16#AD000003:32/little>>)),
+    [?assertEqual({error, {padding, erx_sdio_cmd52_argument}},
+                  erx_abi_layout:decode(erx_sdio_cmd52_argument, <<Stuff:32/little>>))
+     || Stuff <- [1 bsl 26, 1 bsl 8]],
+    ?assertError(_, erx_abi_layout:encode(erx_sdio_cmd53_argument,
+                                          #{argument => Extended#{address := 16#20000}})).
+
 words_test() ->
     Index = fun(Step) -> ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(maps:get(word, command(Step))) end,
     ?assertEqual([5, 3, 7, 52, 53],

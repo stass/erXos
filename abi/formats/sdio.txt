@@ -21,3 +21,30 @@ limit sdio_spin_us u32 100
 # once, unheld.
 limit sdio_host_hold_ms u32 1000
 limit sdio_restart_window_s u32 60
+
+# CMD52's argument, IO_RW_DIRECT (SDIO Simplified Specification 3.00, 5.1, Figure 5-1,
+# p.35): the write flag in bit 31, the function in 30:28 (function 0 the common I/O
+# area), the read-after-write flag in 27, the register address in 25:9 (the first
+# 128K of the function), and the byte written in 7:0, 0 for a read. Bits 26 and 8 are
+# stuff bits, which no range names, so a word with either set is refused.
+layout erx_sdio_cmd52_argument wire_le 4 4
+  field argument u32 0
+    bits data 0 7
+    bits address 9 25
+    bits read_after_write 27 27
+    bits function 28 30
+    bits write 31 31
+
+# CMD53's argument, IO_RW_EXTENDED (5.3, Figure 5-4, p.38): the write flag in bit 31,
+# the function in 30:28, block mode in 27, the op code in 26 (1 an incrementing
+# address, 0 a fixed one, Table 5-2, p.38), the start address in 25:9, and the byte or
+# block count in 8:0, where 0 is 512 bytes in byte mode and a transfer only an abort
+# ends in block mode (Table 5-3, p.39).
+layout erx_sdio_cmd53_argument wire_le 4 4
+  field argument u32 0
+    bits count 0 8
+    bits address 9 25
+    bits increment 26 26
+    bits block_mode 27 27
+    bits function 28 30
+    bits write 31 31

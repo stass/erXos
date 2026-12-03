@@ -486,18 +486,12 @@ sd_feed(_Regs, _Plan, Index) ->
 %% nor index, as R3; R5 and R6 have R1's form; CMD7's R1b adds busy on DAT0
 %% (FreeBSD mmcreg.h:87-94). The arguments are the SDIO Simplified
 %% Specification's (Part E1 version 3.00, "SDIO" below): CMD5's S18R in bit 24
-%% and I/O OCR in 23:0 (3.2, Figure 3-4, p.23); CMD52's write flag in bit 31,
-%% function in 30:28, read-after-write in 27, register address in 25:9 and
-%% data byte in 7:0 (5.1, Figure 5-1, p.35); CMD53's write flag, function,
-%% block mode in 27, op code (incrementing address) in 26, address in 25:9
-%% and count in 8:0 (5.3, Figure 5-4, p.38).
+%% and I/O OCR in 23:0 (3.2, Figure 3-4, p.23). CMD52's and CMD53's arguments
+%% are the layouts erx_sdio_cmd52_argument and erx_sdio_cmd53_argument of
+%% abi/formats/sdio.txt (5.1, Figure 5-1, p.35; 5.3, Figure 5-4, p.38), which
+%% erx_abi_layout encodes (sdio_argument/2).
 %% A step this table does not build is refused, so no SD memory command
 %% reaches the I/O card, and sdio_issue/2 issues only on a record of kind sdio.
--define(SDIO_WRITE, 16#80000000).
--define(SDIO_FUNCTION_SHIFT, 28).
--define(SDIO_BLOCK_MODE, 16#08000000).
--define(SDIO_INCREMENT, 16#04000000).
--define(SDIO_ADDRESS_SHIFT, 9).
 -define(SDIO_ADDRESS_MAX, 16#1FFFF).
 %% A byte-mode CMD53 carries 1 to 512 bytes, 512 written as a count of 0; a
 %% block-mode one 1 to 511 blocks, since a count of 0 is the transfer that only
@@ -549,17 +543,18 @@ sdio_plan(send_relative_addr) ->
 sdio_plan({select, Rca}) when is_integer(Rca), Rca >= 1, Rca =< 16#FFFF ->
     {ok, sdio_plan_of(7, Rca bsl 16, r1b, none, none)};
 sdio_plan({direct, read, Fn, Addr}) when ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr) ->
-    {ok, sdio_plan_of(52, sdio_target(Fn, Addr), r5, none, none)};
+    {ok, sdio_plan_of(52, sdio_direct(read, Fn, Addr, 0), r5, none, none)};
 sdio_plan({direct, write, Fn, Addr, Byte})
   when ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr), is_integer(Byte), Byte >= 0, Byte =< 255 ->
-    {ok, sdio_plan_of(52, ?SDIO_WRITE bor sdio_target(Fn, Addr) bor Byte, r5, none, none)};
+    {ok, sdio_plan_of(52, sdio_direct(write, Fn, Addr, Byte), r5, none, none)};
 sdio_plan({extended, Direction, Fn, Addr, Mode, Data})
   when (Direction =:= read orelse Direction =:= write), ?IS_SDIO_FUNCTION(Fn), ?IS_SDIO_ADDRESS(Addr),
        (Mode =:= incr orelse Mode =:= fixed) ->
     case sdio_extent(Direction, Data) of
-        {ok, ModeBit, Count, Blocks, Feed} ->
-            Arg = sdio_direction(Direction) bor sdio_target(Fn, Addr) bor ModeBit
-                bor sdio_increment(Mode) bor Count,
+        {ok, BlockMode, Count, Blocks, Feed} ->
+            Arg = sdio_argument(erx_sdio_cmd53_argument,
+                                #{write => sdio_write(Direction), function => Fn, block_mode => BlockMode,
+                                  increment => sdio_increment(Mode), address => Addr, count => Count}),
             {ok, sdio_plan_of(53, Arg, r5, Blocks, Feed)};
         refused ->
             {error, {sdio_refused, {length, Direction}}}
@@ -567,7 +562,7 @@ sdio_plan({extended, Direction, Fn, Addr, Mode, Data})
 sdio_plan(_Step) ->
     {error, {sdio_refused, malformed}}.
 
-%% A CMD53's data: the mode bit, the argument's count field, the controller's
+%% A CMD53's data: the block mode bit, the argument's count field, the controller's
 %% block size and count, and the bytes a write feeds.
 sdio_extent(read, {bytes, N}) when is_integer(N), N >= 1, N =< ?SDIO_BYTES_MAX ->
     {ok, 0, N rem ?SDIO_BYTES_MAX, {read, N, 1}, none};
@@ -576,12 +571,12 @@ sdio_extent(write, {bytes, Bytes}) when is_binary(Bytes), byte_size(Bytes) >= 1,
     N = byte_size(Bytes),
     {ok, 0, N rem ?SDIO_BYTES_MAX, {write, N, 1}, Bytes};
 sdio_extent(read, {blocks, Size, Count}) when ?IS_SDIO_BLOCKS(Size, Count) ->
-    {ok, ?SDIO_BLOCK_MODE, Count, {read, Size, Count}, none};
+    {ok, 1, Count, {read, Size, Count}, none};
 sdio_extent(write, {blocks, Size, Bytes}) when is_integer(Size), Size >= 1, is_binary(Bytes),
                                                byte_size(Bytes) rem Size =:= 0,
                                                ?IS_SDIO_BLOCKS(Size, byte_size(Bytes) div Size) ->
     Count = byte_size(Bytes) div Size,
-    {ok, ?SDIO_BLOCK_MODE, Count, {write, Size, Count}, Bytes};
+    {ok, 1, Count, {write, Size, Count}, Bytes};
 sdio_extent(_Direction, _Data) ->
     refused.
 
@@ -615,12 +610,23 @@ Largest (docs/design-wifi.md, "The `sdio` interface").
 sdio_block_size(Size, Largest) ->
     ?IS_SDIO_BLOCK_SIZE(Size) andalso Size =< Largest.
 
-sdio_target(Fn, Addr) -> (Fn bsl ?SDIO_FUNCTION_SHIFT) bor (Addr bsl ?SDIO_ADDRESS_SHIFT).
+%% A CMD52 never asks to read after its write: the R5 of a write carries the
+%% byte written.
+sdio_direct(Direction, Fn, Addr, Byte) ->
+    sdio_argument(erx_sdio_cmd52_argument,
+                  #{write => sdio_write(Direction), function => Fn, read_after_write => 0,
+                    address => Addr, data => Byte}).
 
-sdio_direction(read) -> 0;
-sdio_direction(write) -> ?SDIO_WRITE.
+%% An argument word from its layout's ranges. The plan's guards have bounded
+%% every value, so the encoder refuses none.
+sdio_argument(Layout, Ranges) ->
+    <<Argument:32/little>> = erx_abi_layout:encode(Layout, #{argument => Ranges}),
+    Argument.
 
-sdio_increment(incr) -> ?SDIO_INCREMENT;
+sdio_write(read) -> 0;
+sdio_write(write) -> 1.
+
+sdio_increment(incr) -> 1;
 sdio_increment(fixed) -> 0.
 
 %% Every SDIO command, built without Auto CMD12: a counted CMD53 needs no stop

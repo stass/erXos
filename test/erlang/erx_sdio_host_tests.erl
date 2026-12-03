@@ -109,9 +109,9 @@ answer(5, C) -> respond(?R4 bor ?READY, 0, C);
 answer(3, C) -> respond(16#00010000, 0, C);
 answer(7, C) -> respond(0, ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK, C);
 answer(52, #{arg := Arg, regs := Regs} = C) ->
-    {Write, Fn, Addr} = fields(Arg),
+    #{write := Write, function := Fn, address := Addr, data := Data} = argument(erx_sdio_cmd52_argument, Arg),
     Byte = case Write of
-               1 -> Arg band 16#FF;
+               1 -> Data;
                0 -> maps:get({Fn, Addr}, Regs, 0)
            end,
     Stored = case Write of
@@ -120,10 +120,10 @@ answer(52, #{arg := Arg, regs := Regs} = C) ->
              end,
     respond(r5(Addr, Byte, C), 0, Stored);
 answer(53, #{arg := Arg, blk := Blk} = C) ->
-    {Write, _Fn, Addr} = fields(Arg),
-    {Size, Count} = case Arg band (1 bsl 27) of
+    #{write := Write, address := Addr, block_mode := BlockMode} = argument(erx_sdio_cmd53_argument, Arg),
+    {Size, Count} = case BlockMode of
                         0 -> {Blk band 16#3FF, 1};
-                        _ -> {Blk band 16#3FF, Blk bsr 16}
+                        1 -> {Blk band 16#3FF, Blk bsr 16}
                     end,
     Blocks = [<< <<(B rem 256)>> || B <- lists:seq(N * Size, N * Size + Size - 1) >> || N <- lists:seq(0, Count - 1)],
     First = case Write of
@@ -132,7 +132,11 @@ answer(53, #{arg := Arg, blk := Blk} = C) ->
             end,
     respond(r5(Addr, 0, C), First, C#{blocks := Blocks}).
 
-fields(Arg) -> {Arg bsr 31, (Arg bsr 28) band 7, (Arg bsr 9) band 16#1FFFF}.
+%% The card reads an argument as abi/formats/sdio.txt lays it out, so a word
+%% with a stuff bit set fails the case.
+argument(Layout, Arg) ->
+    {ok, #{argument := Fields}} = erx_abi_layout:decode(Layout, <<Arg:32/little>>),
+    Fields.
 
 r5(Addr, Byte, #{flags := Flags}) -> maps:get(Addr, Flags, 0) bor Byte.
 
@@ -195,8 +199,10 @@ attach_brings_the_card_up_test() ->
 
 regs(Record) ->
     %% The card's registers follow from the CMD52 writes the host made.
-    maps:from_list([{{(A bsr 28) band 7, (A bsr 9) band 16#1FFFF}, A band 16#FF}
-                    || A <- arguments(Record), A bsr 31 =:= 1]).
+    maps:from_list([{{Fn, Addr}, Byte}
+                    || A <- arguments(Record),
+                       #{write := 1, function := Fn, address := Addr, data := Byte}
+                           <- [argument(erx_sdio_cmd52_argument, A)]]).
 
 arguments(Record) ->
     {Args, _} = lists:foldl(fun({write, arg, A}, {Acc, _}) -> {Acc, A};
