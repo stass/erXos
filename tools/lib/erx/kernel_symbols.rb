@@ -81,17 +81,23 @@ module Erx
     def self.preferred(aliases) = aliases.min_by { |symbol| [symbol.weak? ? 1 : 0, symbol.name] }
     private_class_method :preferred
 
-    # The functions of the image at path, read by the toolchain's llvm-nm and
-    # llvm-cxxfilt as subprocesses of runner.
-    def self.read(path, toolchain:, runner:)
+    # The functions of the image at path, its names demangled.
+    def self.read(path, toolchain:, runner:) = project(listing(path, toolchain: toolchain, runner: runner, demangled: true))
+
+    # The listing listed reads of the image at path, from the toolchain's llvm-nm
+    # and, when demangled, llvm-cxxfilt, run as subprocesses of runner.
+    def self.listing(path, toolchain:, runner:, demangled: false)
       Dir.mktmpdir('erx-kernel-symbols-') do |directory|
         listed = File.join(directory, 'listed')
-        demangled = File.join(directory, 'demangled')
         runner.run([toolchain.program('nm'), '--defined-only', '--print-size', path],
                    name: 'kernel-symbols-nm', deadline: 60, stdout: listed)
-        runner.run([toolchain.program('cxxfilt'), '--no-strip-underscore'],
-                   name: 'kernel-symbols-cxxfilt', deadline: 60, stdin: listed, stdout: demangled)
-        project(BoundedFile.read(demangled, maximum: LISTING_BYTES_MAX))
+        if demangled
+          names = File.join(directory, 'demangled')
+          runner.run([toolchain.program('cxxfilt'), '--no-strip-underscore'],
+                     name: 'kernel-symbols-cxxfilt', deadline: 60, stdin: listed, stdout: names)
+          listed = names
+        end
+        BoundedFile.read(listed, maximum: LISTING_BYTES_MAX)
       end
     end
 

@@ -256,7 +256,8 @@ module Erx
          *leader_lines, *(@record.key?('trace') ? trace(nil) : []), *@text.map { |line| "text: #{line}" }]
       end
 
-      # Said first, before anything a CPU that may still run could have changed.
+      # Said before anything a CPU that may still run could have changed, after only
+      # the line that says why addresses are numbers (answer).
       def unanswered_warnings
         @cpus.select { |entry| entry.fetch('state') == UNANSWERED }.map do |entry|
           "cpu #{entry.fetch('cpu')} did not answer the stop and may still run: what follows may have changed while it was read"

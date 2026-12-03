@@ -44,7 +44,7 @@ class OracleQemuTest < Minitest::Test
     FileUtils.remove_entry(@directory)
   end
 
-  def command_error(state) = Erx::CommandError.new('state' => state, 'log' => '/logs/qemu-tcg.log')
+  def command_error(state) = Erx::CommandError.new('argv' => ['qemu-system-aarch64'], 'state' => state, 'log' => '/logs/qemu-tcg.log')
 
   def guest(qemu) = Erx::OracleQemu.boot_guest(qemu, directory: File.join(@directory, 'guest'), accel: 'tcg')
 

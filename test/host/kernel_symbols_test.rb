@@ -78,39 +78,37 @@ class KernelSymbolsTest < Minitest::Test
     end
   end
 
-  def take(root, kernel) = Erx::DebugBundle.take(root: root, kernel: kernel, directory: File.join(root, 'build/image/kernel'))
+  def take(root, kernel, toolchain, runner)
+    Erx::DebugBundle.take(root: root, kernel: kernel, directory: File.join(root, 'build/image/kernel'), toolchain: toolchain, runner: runner)
+  end
 
   def test_the_bundle_is_written_whole_under_its_build_identifier
     with_kernel do |root, kernel, toolchain, runner|
-      taken = take(root, kernel)
-      final = Erx::DebugBundle.write(root: root, build_id: '0123456789ABCDEF', taken: taken, toolchain: toolchain, runner: runner)
+      taken = take(root, kernel, toolchain, runner)
+      final = Erx::DebugBundle.write(root: root, build_id: '0123456789ABCDEF', taken: taken)
       assert_equal File.join(root, 'build/debug/0123456789abcdef'), final
       assert_equal 'debug image', File.read(Erx::DebugBundle.kernel(root: root, build_id: '0123456789abcdef'))
       assert_equal ['0123456789abcdef'], Dir.children(File.join(root, Erx::DebugBundle::DIRECTORY))
       error = assert_raises(Erx::Error) { Erx::DebugBundle.kernel(root: root, build_id: 'fedcba9876543210') }
       assert_match(/build fedcba9876543210 has no debug bundle in #{File.join(root, 'build/debug')}/, error.message)
-      assert_raises(Erx::Error) do
-        Erx::DebugBundle.write(root: root, build_id: '../escape0000000', taken: taken, toolchain: toolchain, runner: runner)
-      end
+      assert_raises(Erx::Error) { Erx::DebugBundle.write(root: root, build_id: '../escape0000000', taken: taken) }
       # A tool that fails is named in the reason.
       error = assert_raises(Erx::CommandError) { Erx::KernelSymbols.read(taken.debug, toolchain: toolchain, runner: runner) }
       assert_match(/\Allvm-nm \S+; log: /, error.message)
       File.delete(Erx::Fiasco.debug_image(kernel))
-      assert_raises(Erx::Error) { take(root, kernel) }
+      assert_raises(Erx::Error) { take(root, kernel, toolchain, runner) }
     end
   end
 
-  # A relinked kernel beside the debug image of an earlier link: no bundle, and
-  # the refusal says why. Seeded fault: the debuglink comparison skipped writes it.
+  # A relinked kernel beside the debug image of an earlier link: refused before
+  # anything is packed, so no bundle, and the refusal says why. Seeded fault:
+  # the debuglink comparison skipped takes the pair.
   def test_a_debug_image_the_kernel_was_not_linked_with_gets_no_bundle
     with_kernel(linked: 'the image linked with the kernel', beside: "an earlier link's image") do |root, kernel, toolchain, runner|
-      taken = take(root, kernel)
-      error = assert_raises(Erx::Error) do
-        Erx::DebugBundle.write(root: root, build_id: '00000000000000bb', taken: taken, toolchain: toolchain, runner: runner)
-      end
-      assert_match(%r{/fiasco was linked with a debug image of CRC-32 0x\h{8}, not \S+/kernel\.debug \(0x\h{8}\): no debug bundle is written for build 00000000000000bb},
+      error = assert_raises(Erx::Error) { take(root, kernel, toolchain, runner) }
+      assert_match(%r{/fiasco was linked with a debug image of CRC-32 0x\h{8}, not \S+/fiasco\.debug \(0x\h{8}\): its debug bundle would name addresses wrongly},
                    error.message)
-      assert_empty Dir.glob(File.join(root, Erx::DebugBundle::DIRECTORY, '*'))
+      assert_raises(NameError) { Erx::DebugBundle::Taken }
     end
   end
 
@@ -124,7 +122,7 @@ class KernelSymbolsTest < Minitest::Test
     toolchain = Erx::FiascoToolchain.from_environment
     Dir.mktmpdir('kernel-symbols-test') do |root|
       runner = Erx::Runner.new(owner_root: root, log_dir: File.join(root, 'logs'))
-      Erx::DebugBundle.write(root: root, build_id: '00000000000000aa', taken: take(root, kernel), toolchain: toolchain, runner: runner)
+      Erx::DebugBundle.write(root: root, build_id: '00000000000000aa', taken: take(root, kernel, toolchain, runner))
       symbols = Erx::KernelSymbols.read(Erx::DebugBundle.kernel(root: root, build_id: '00000000000000aa'), toolchain: toolchain, runner: runner)
       assert_operator symbols.functions.size, :>, 1000
       panic = symbols.functions.find { |function| function.name == 'panic' }

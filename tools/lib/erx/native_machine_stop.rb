@@ -4,7 +4,6 @@
 
 require 'stringio'
 require_relative 'boot_image'
-require_relative 'bounded_file'
 require_relative 'build_kind'
 require_relative 'crash_frame'
 require_relative 'debug'
@@ -39,8 +38,6 @@ module Erx
   # nothing.
   module NativeMachineStop
     MEMORY_MIB = 512
-    # The most of llvm-nm's listing of a test kernel the judge reads.
-    SYMBOLS_BYTES = 64 << 20
     CPUS = 4
     LEADER = 2
     # The seeded panic's message (fiasco/kernel/src/kern/app_cpu_thread.cpp).
@@ -270,18 +267,16 @@ module Erx
                           memory_mib: MEMORY_MIB, checkpoints: NativeMachineStop.checkpoints(variant),
                           machine_end: variant.machine_end?)
         serial = File.expand_path(report.fetch('serial_log'), @root)
-        record = NativeMachineStop.judge(File.binread(serial), variant: variant, symbols: symbols(kernel, variant))
+        record = NativeMachineStop.judge(File.binread(serial), variant: variant, symbols: symbols(kernel))
         NativeMachineStop.trace_printed(serial, record)
         record
       end
 
       # The symbols of the test kernel's ELF with symbols, which its build leaves
       # beside it.
-      def symbols(kernel, variant)
-        nm = FiascoToolchain.new(compiler: @compiler, linker: @linker).program('nm')
-        result = @runner.run([nm, '--defined-only', '--print-size', Fiasco.debug_image(kernel)],
-                             name: "machine-stop-#{variant.name}-symbols", deadline: 60)
-        NativeMachineStop.kernel_symbols(BoundedFile.read(result.fetch('log'), maximum: SYMBOLS_BYTES))
+      def symbols(kernel)
+        toolchain = FiascoToolchain.new(compiler: @compiler, linker: @linker)
+        NativeMachineStop.kernel_symbols(KernelSymbols.listing(Fiasco.debug_image(kernel), toolchain: toolchain, runner: @runner))
       end
     end
   end

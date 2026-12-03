@@ -745,8 +745,9 @@ module Erx
                                                       place: machine.root_address)
         # The kernel and the image its bundle holds, copied together; the receipt binds
         # the pack to the bytes of that copy, so the pack refuses a kernel relinked since.
-        taken = DebugBundle.take(root: @root, kernel: @fiasco.kernel_path, directory: File.join(directory, 'kernel'))
-        kernel = assembled_receipt(@fiasco.kernel_path, name: 'kernel', directory: directory, bytes: taken.kernel)
+        taken = DebugBundle.take(root: @root, kernel: @fiasco.kernel_path, directory: File.join(directory, 'kernel'),
+                                 toolchain: FiascoToolchain.new(compiler: @compiler, linker: @linker), runner: @runner)
+        kernel = assembled_receipt(@fiasco.kernel_path, name: 'kernel', directory: directory, hashed: taken.kernel)
         sigma0 = assembled_receipt(@fiasco.sigma0_path, name: 'sigma0', directory: directory)
         archive = File.join(directory, 'image.erxpack')
         File.write(self.class.sources_path(archive), sources)
@@ -805,8 +806,7 @@ module Erx
         end
         write_record(single, revision: revision, facts: facts, packages: packages) if record
         build_id = header.fetch('build_id').unpack1('H*')
-        DebugBundle.write(root: @root, build_id: build_id, taken: taken, toolchain: FiascoToolchain.new(compiler: @compiler, linker: @linker),
-                          runner: @runner)
+        DebugBundle.write(root: @root, build_id: build_id, taken: taken)
 
         Built.new(single: single, archive: archive, first_stage: @fiasco.first_stage_path(machine.platform),
                   index_hash: header.fetch('index_hash').unpack1('H*'), build_id: build_id,
@@ -2367,9 +2367,9 @@ module Erx
     end
 
     # A receipt that says the kernel or sigma0 comes from Fiasco's audited build.
-    # Its artifact is named by artifact and hashed from bytes, a copy of it the build took.
-    def assembled_receipt(artifact, name:, directory:, bytes: artifact)
-      receipt = { 'version' => 1, 'kind' => 'assembled', 'artifact' => self.class.reference(artifact, root: @root, bytes: bytes),
+    # Its artifact is named by artifact and hashed from hashed, a copy of it the build took.
+    def assembled_receipt(artifact, name:, directory:, hashed: artifact)
+      receipt = { 'version' => 1, 'kind' => 'assembled', 'artifact' => self.class.reference(artifact, root: @root, hashed: hashed),
                   'components' => [reference(File.join(@root, 'build/fiasco/receipt.json'))],
                   'producer' => reference(File.join(@root, 'tools/lib/erx/fiasco.rb')) }
       path = File.join(directory, "#{name}.receipt.json")
@@ -2488,8 +2488,8 @@ module Erx
     end
 
     # A receipt's reference to the file at path: its path, relative when it lies under
-    # root, and the SHA-256 of bytes, the file itself or a copy of it the build took.
-    def self.reference(path, root:, bytes: path) = { 'path' => path.delete_prefix("#{root}/"), 'sha256' => Digest::SHA256.file(bytes).hexdigest }
+    # root, and the SHA-256 of hashed, the file itself or a copy of it the build took.
+    def self.reference(path, root:, hashed: path) = { 'path' => path.delete_prefix("#{root}/"), 'sha256' => Digest::SHA256.file(hashed).hexdigest }
 
     def reference(path) = self.class.reference(path, root: @root)
 

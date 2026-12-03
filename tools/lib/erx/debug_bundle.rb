@@ -5,6 +5,7 @@
 require 'fileutils'
 require 'tmpdir'
 require 'zlib'
+require_relative 'bounded_file'
 require_relative 'error'
 require_relative 'fiasco'
 require_relative 'output_directory'
@@ -17,9 +18,9 @@ module Erx
   # build and of no other. A bundle is the directory build/debug/BUILD_ID,
   # holding the kernel's image with its debug information as kernel.debug.
   # That image is the one linked with the packed kernel: both are copied
-  # together when the build takes the kernel to pack (take), and the writer
-  # refuses a pair whose kernel's .gnu_debuglink, the CRC-32 the link writes
-  # of its debug image, is not the bundled image's.
+  # together when the build takes the kernel to pack (take), which refuses a
+  # pair whose kernel's .gnu_debuglink, the CRC-32 the link writes of its debug
+  # image, is not that image's.
   module DebugBundle
     DIRECTORY = 'build/debug'
     KERNEL = 'kernel.debug'
@@ -37,13 +38,17 @@ module Erx
       File.join(File.expand_path(root), DIRECTORY, build_id.downcase)
     end
 
-    # A kernel and its image with debug information as the build took them for its pack.
+    # A kernel and the image with debug information it was linked with, as the
+    # build took them for its pack; only take makes one.
     Taken = Data.define(:kernel, :debug)
+    private_constant :Taken
 
     # Copies kernel and its image with debug information (Fiasco.debug_image) into
     # directory, made afresh under root: the kernel the build packs and the image its
-    # bundle holds.
-    def take(root:, kernel:, directory:)
+    # bundle holds. Refuses, before anything is packed, a pair whose kernel's
+    # .gnu_debuglink, read with the toolchain's llvm-objcopy as a subprocess of
+    # runner, does not hold the CRC-32 of that image.
+    def take(root:, kernel:, directory:, toolchain:, runner:)
       debug = Fiasco.debug_image(kernel)
       raise Error, "#{debug}: the kernel's image with debug information is not built" unless File.file?(debug)
 
@@ -51,25 +56,20 @@ module Erx
       taken = Taken.new(kernel: File.join(directory, File.basename(kernel)), debug: File.join(directory, KERNEL))
       FileUtils.cp(kernel, taken.kernel)
       FileUtils.cp(debug, taken.debug)
-      taken
+      linked = debuglink_crc(taken.kernel, toolchain: toolchain, runner: runner)
+      copied = Zlib.crc32(File.binread(taken.debug))
+      return taken if linked == copied
+
+      raise Error, format('%<kernel>s was linked with a debug image of CRC-32 0x%<linked>08x, not %<debug>s (0x%<copied>08x): ' \
+                          'its debug bundle would name addresses wrongly', kernel: kernel, linked: linked, debug: debug, copied: copied)
     end
 
     # Writes the bundle of the boot image whose build identifier is build_id from
-    # taken, once the kernel's .gnu_debuglink, read with the toolchain's llvm-objcopy
-    # as a subprocess of runner, names taken's debug image. The bundle appears whole
-    # or not at all, and replaces one an earlier build of the same identifier wrote;
-    # when two builds of it write at once, either one's stands, since the same
-    # identifier is the same image.
-    def write(root:, build_id:, taken:, toolchain:, runner:)
+    # taken. The bundle appears whole or not at all, and replaces one an earlier
+    # build of the same identifier wrote; when two builds of it write at once,
+    # either one's stands, since the same identifier is the same image.
+    def write(root:, build_id:, taken:)
       final = directory(root: root, build_id: build_id)
-      linked = debuglink_crc(taken.kernel, toolchain: toolchain, runner: runner)
-      bundled = Zlib.crc32(File.binread(taken.debug))
-      unless linked == bundled
-        raise Error, format('%<kernel>s was linked with a debug image of CRC-32 0x%<linked>08x, not %<debug>s (0x%<bundled>08x): ' \
-                            'no debug bundle is written for build %<id>s', kernel: taken.kernel, linked: linked,
-                                                                           debug: taken.debug, bundled: bundled, id: build_id)
-      end
-
       staging = "#{final}.#{Process.pid}.new"
       OutputDirectory.fresh(root: root, path: staging)
       FileUtils.cp(taken.debug, File.join(staging, KERNEL))
@@ -92,19 +92,19 @@ module Erx
     end
 
     # The CRC-32 an ELF image's .gnu_debuglink section holds: the debug image's
-    # name, its NUL and padding to four bytes, then the CRC, little-endian as the
+    # name and its NUL, padded to four bytes, then the CRC, little-endian as the
     # kernel's ELF class is.
     def debuglink_crc(image, toolchain:, runner:)
       Dir.mktmpdir('erx-debuglink-') do |scratch|
         section = File.join(scratch, 'debuglink')
         runner.run([toolchain.program('objcopy'), "--dump-section=.gnu_debuglink=#{section}", image, File.join(scratch, 'copy')],
                    name: 'debug-bundle-debuglink', deadline: 60)
-        bytes = File.binread(section, DEBUGLINK_BYTES_MAX + 1)
-        name_end = bytes.index("\0")
-        raise Error, "#{image}: its .gnu_debuglink is not a name, padding and a CRC-32" unless
-          name_end && bytes.bytesize <= DEBUGLINK_BYTES_MAX && bytes.bytesize == ((name_end + 4) & ~3) + 4
+        bytes = BoundedFile.read(section, maximum: DEBUGLINK_BYTES_MAX)
+        named = bytes.index("\0")
+        padded = named && ((named + 4) & ~3)
+        raise Error, "#{image}: its .gnu_debuglink is not a name, padding and a CRC-32" unless padded && bytes.bytesize == padded + 4
 
-        bytes.byteslice(-4, 4).unpack1('V')
+        bytes.byteslice(padded, 4).unpack1('V')
       end
     end
     private_class_method :debuglink_crc
