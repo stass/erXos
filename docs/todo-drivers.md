@@ -956,9 +956,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   [design-board-sensors.md](design-board-sensors.md#device-clocks)): the root asks the firmware for the EMMC clock's
   measured rate through the controller's clock row and the record carries it; the board answers 250,000,496 Hz and
   the SDIO host clocks the bus from it, and the attach stops at a CRC error. The attach logs the controller's version,
-  which picks the divider's mode, and a stopped attach logs its command and card clock. Still open: the version (a 2.00
-  controller cannot reach 400 kHz from 250 MHz, so its attach is refused and the rate would have to come down),
-  whether that rate is the one the controller divides (an identified card at the derived divider settles it) and
+  which picks the divider's mode, and a stopped attach logs its command and card clock. The controller is 3.00 (F16), and the attach
+  stops at CMD5 with the command CRC error, which CMD5's R4 cannot raise with its CRC check off, so it is probably the
+  CMD line conflict the controller marks with both CRC and timeout set (Host Controller 2.2.19, p.84, Table 2-26):
+  report that pair apart from a CRC in `erx_sdio_host:detail/1`, then settle F1 and F2. Still open: whether that rate is the one the controller divides (an identified card at the derived divider settles it) and
   whether `config.txt` moves the rate; rerun on the board; blocks F1, F2, M4 and F15 until a board run shows the attach
   past CMD5.
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR and
