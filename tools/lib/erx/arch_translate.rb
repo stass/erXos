@@ -67,7 +67,8 @@ module Erx
     }.freeze
     # The smallest page any granule gives: a range inside one such page lies
     # in one page of every half, so a reader that cuts its reads at its
-    # multiples meets read's one-page rule whatever the translation word says.
+    # multiples knows which page a read that fails was of, whatever the
+    # translation word says.
     PAGE_MIN = 1 << HALVES.values.flat_map { |half| half.granules.values }.min
     # TnSZ's range: 16 gives 48-bit addresses, 39 the smallest the walk
     # takes without the small-table extension.
@@ -85,6 +86,11 @@ module Erx
     BLOCK_LEVELS = { 12 => [1, 2], 14 => [2], 16 => [2] }.freeze
     LAST_LEVEL = 3
     DESCRIPTOR = 8
+
+    # Where an address translates to: its physical address, and the bytes
+    # from it to the end of the page or block that holds it.
+    Mapped = Data.define(:address, :left)
+    private_constant :Mapped
 
     # How a half's addresses are translated: input bits, granule's page
     # shift, the output size, and whether the half's walks are disabled.
@@ -106,18 +112,26 @@ module Erx
 
     # length bytes at address of the half (:kernel or :space) whose tables
     # start at root, under the translation word, from memory through the
-    # map ram; the walk, then the checked read of the range it ends at. The
-    # range must lie in one page.
+    # map ram: for each page or block the range crosses, the walk to it and
+    # the checked read of the part that lies in it. The first part that
+    # cannot be read raises.
     def read(ram:, memory:, root:, translation:, half:, address:, length:)
       checked = CheckedRead.new(ram: ram, memory: memory)
-      checked.read(physical(checked, root: root, translation: translation, half: half, address: address), length)
+      bytes = ''.b
+      while bytes.bytesize < length
+        at = address + bytes.bytesize
+        mapped = physical(checked, root: root, translation: translation, half: half, address: at)
+        bytes << checked.read(mapped.address, [mapped.left, length - bytes.bytesize].min)
+      end
+      bytes
     end
 
     # length bytes at a physical address, from memory through the map ram.
     def read_physical(ram:, memory:, address:, length:) = CheckedRead.new(ram: ram, memory: memory).read(address, length)
 
-    # The physical address address translates to, each descriptor read
-    # through checked; at most one read a level, four levels at most.
+    # Where address translates to: the physical address and how many bytes
+    # of the page or block the walk ends at lie from it on. Each descriptor
+    # is read through checked; at most one read a level, four levels at most.
     def physical(checked, root:, translation:, half:, address:)
       form = form(translation, half)
       raise Unread, NOT_MAPPED if form.disabled || !form.covers?(address)
@@ -130,7 +144,9 @@ module Erx
         entry = checked.read(table + (index * DESCRIPTOR), DESCRIPTOR).unpack1('Q<')
         case kind(entry, level, form.granule)
         when :table then table = output(entry, form.granule, form)
-        when :block, :page then return output(entry, shift, form) | (address & ((1 << shift) - 1))
+        when :block, :page
+          inside = address & ((1 << shift) - 1)
+          return Mapped.new(address: output(entry, shift, form) | inside, left: (1 << shift) - inside)
         else raise Unread, NOT_MAPPED
         end
       end

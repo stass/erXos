@@ -109,6 +109,21 @@ class ArchTranslateTest < Minitest::Test
     assert_equal T::NOT_MAPPED, answer(built.with(half: :space))
   end
 
+  # A range that runs off the end of its page continues in the next virtual
+  # page, whatever lies physically after the first: here the next page is
+  # not mapped, while the physical page after the first holds bytes.
+  def test_a_range_past_its_page_is_read_through_the_next_page_s_translation
+    built = walk(through(4, :page))
+    physical = built.answer.unpack1('Q<')
+    built.memory.write((physical | 0xfff) + 1, 'NEIGHBOUR'.b)
+    last = built.address | 0xfff
+    read = ->(length) { T.read(ram: FUZZ::RAM, memory: built.memory, root: built.root, translation: built.translation, half: :kernel,
+                               address: last - 3, length: length) }
+    error = assert_raises(T::Unread) { read.call(8) }
+    assert_equal T::NOT_MAPPED, error.message
+    assert_equal "\0".b * 4, read.call(4)
+  end
+
   def test_a_word_the_walk_cannot_use_is_refused_naming_what
     built = walk(through(4, :page))
     kernel = T::HALVES.fetch(:kernel)
