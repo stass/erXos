@@ -31,7 +31,7 @@ struct Right : Shared {
 	short right;
 };
 
-enum Colour : unsigned char { red = 1, green = 2, blue = 0xff };
+enum Colour : unsigned char { red = 1, green = 2, blue = 0xff, crimson = 1 };
 
 enum Sign : int { minus = -1, plus = 1 };
 

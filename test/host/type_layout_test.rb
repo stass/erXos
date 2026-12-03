@@ -40,7 +40,7 @@ class TypeLayoutTest < Minitest::Test
     link = L::Record.new(name: 'fx::Link', size: 16, members: [member('next', 0, scalar('pointer', 8, target: 'fx::Link')),
                                                                 member('prev', 8, scalar('pointer', 8, target: 'fx::Link'))])
     word = L::Record.new(name: 'Word', size: 4, members: [member('whole', 0, u32), member('bytes', 0, L::Elements.new(element: scalar('unsigned', 1), counts: [4]))])
-    colour = scalar('enum', 1, enumerators: { 1 => 'red', 2 => 'green', 0xff => 'blue' })
+    colour = scalar('enum', 1, enumerators: { 1 => %w[red crimson], 2 => %w[green], 0xff => %w[blue] })
     expected = L::Record.new(name: 'Node', size: 136, members: [
       base(L::Record.new(name: 'Left', size: 16, members: [base(shared, 0), member('left', 8, scalar('signed', 4))]), 0),
       base(L::Record.new(name: 'Right', size: 16, members: [base(shared, 0), member('right', 8, scalar('signed', 2))]), 16),

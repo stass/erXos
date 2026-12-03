@@ -56,6 +56,7 @@ module Erx
     SCOPES = [*RECORDS, 'DW_TAG_namespace'].freeze
     NAMED = [*RECORDS, 'DW_TAG_typedef', 'DW_TAG_enumeration_type'].freeze
     POINTERS = %w[DW_TAG_pointer_type DW_TAG_reference_type DW_TAG_rvalue_reference_type].freeze
+    PARTS = %w[DW_TAG_inheritance DW_TAG_member].freeze
     QUALIFIERS = %w[DW_TAG_typedef DW_TAG_const_type DW_TAG_volatile_type DW_TAG_restrict_type DW_TAG_atomic_type].freeze
     INTEGERS = { 'DW_ATE_unsigned' => 'unsigned', 'DW_ATE_unsigned_char' => 'unsigned', 'DW_ATE_UTF' => 'unsigned',
                  'DW_ATE_signed' => 'signed', 'DW_ATE_signed_char' => 'signed', 'DW_ATE_boolean' => 'bool' }.freeze
@@ -65,7 +66,7 @@ module Erx
     # a unit) and its children's offsets.
     Entry = Data.define(:tag, :attributes, :parent, :children)
     # How a single dump lays out a class it only declares: it cannot, and refuses.
-    UNDEFINED = ->(name, _own) { raise Refused, "#{name} is only declared in the dump" }
+    UNDEFINED = ->(name) { raise Refused, "#{name} is only declared in the dump" }
     ENTRY = /\A0x(\h{8,16}):( +)(DW_TAG_\w+|NULL)\z/
     ATTRIBUTE = /\A +(DW_AT_\w+)\t\((.*)\)\z/
 
@@ -78,11 +79,12 @@ module Erx
     # the dumper's text cannot give.
     def project(dump, name:, declared: UNDEFINED) = Tree.new(dump, declared: declared).definitions(name)
 
-    # The offsets of the units that define name, from a listing of its
-    # entries with their parents (--name=PATTERN --regex --show-parents).
-    def units(listing, name:)
+    # The offsets of the units that define each of names, by name, from one
+    # listing of their entries with their parents (--name=PATTERN...
+    # --regex --show-parents).
+    def units(listing, names:)
       tree = Tree.new(listing, declared: UNDEFINED)
-      tree.defining(name).map { |offset| tree.unit(offset) }.uniq
+      names.to_h { |name| [name, tree.defining(name).map { |offset| tree.unit(offset) }.uniq] }
     end
 
     # The one layout of name: its definitions folded when their layouts are
@@ -107,10 +109,13 @@ module Erx
     # A name compared as typed: without its spaces.
     def bare(name) = name.delete(' ')
 
-    # The layouts of one image's types, each read once: a name's units from
-    # one listing of the dumper's, each unit's dump once, and a class a unit
-    # only declares (clang describes a class with a vtable whole only where
-    # its key function is) from the units that define it.
+    # The layouts of one image's types, each read once: each unit's dump
+    # once, and a class a unit only declares (clang describes a class with a
+    # vtable whole only where its key function is) from the units that define
+    # it. A name's units come from a listing of the dumper's, which costs a
+    # pass over the whole image however many names it looks up, so the names
+    # a layout needs are looked up together, one pass for each depth of
+    # classes declared in one unit and defined in another.
     class Library
       def initialize(path, dumper:, runner:)
         @path = path
@@ -118,23 +123,34 @@ module Erx
         @runner = runner
         @layouts = {}
         @trees = {}
+        @units = {}
       end
 
-      # The layout of name, typed without spaces; own is its last part as
-      # the dumper names it, where a unit's declaration gives it.
-      def layout(name, own = nil)
-        @layouts[name] ||= TypeLayout.fold(units(name, own).flat_map { |unit| tree(unit).definitions(name) }, name: name)
+      # The layout of name, typed without spaces.
+      def layout(name)
+        @layouts[name] ||= begin
+          look_up(name)
+          TypeLayout.fold(@units.fetch(name).flat_map { |unit| tree(unit).definitions(name) }, name: name)
+        end
       end
 
       private
 
-      # The units that define name: the dumper looks its last part up
-      # exactly where it is known or has no character but a word's, and
-      # otherwise by a pattern that allows the spaces a typed name lacks.
-      def units(name, own)
-        exact = own || last(name).then { |part| part if part.match?(/\A\w+\z/) }
-        lookup = exact ? ["--name=#{exact}"] : ["--name=#{pattern(last(name))}", '--regex']
-        TypeLayout.units(dump([@dumper, *lookup, '--show-parents', @path]), name: name)
+      # Records the units that define name and every class their definitions
+      # only declare, the names of one depth in one listing. The dumper looks
+      # a name up exactly by its last part where that has no character but a
+      # word's or a unit's declaration gives it as the dumper spells it, and
+      # otherwise alone, by a pattern that allows the spaces a typed name
+      # lacks: a pattern costs a pass for each name. Tree#declared only saves
+      # passes: a class it misses is looked up when its layout is asked for.
+      def look_up(name)
+        own = last(name)
+        wanted = { name => (own if own.match?(/\A\w+\z/)) }
+        until (wanted = wanted.reject { |known, _| @units.key?(known) }).empty?
+          lookup = wanted.values.all? ? wanted.values.map { |exact| "--name=#{exact}" } : ["--name=#{pattern(own)}", '--regex']
+          @units.merge!(TypeLayout.units(dump([@dumper, *lookup, '--show-parents', @path]), names: wanted.keys))
+          wanted = wanted.keys.flat_map { |each| @units[each].flat_map { |unit| tree(unit).declared(each) } }.to_h
+        end
       end
 
       def tree(unit)
@@ -198,25 +214,56 @@ module Erx
 
       # The offsets of the entries that define name: a class, structure,
       # union or typedef of that qualified name that is not a declaration.
+      # The text's every definition is indexed by name once, when the first
+      # name is asked for.
       def defining(name)
-        @entries.filter_map do |offset, entry|
-          offset if NAMED.include?(entry.tag) && !entry.attributes.key?('DW_AT_declaration') &&
-                    qualified(offset)&.then { |found| TypeLayout.bare(found) } == name
-        end
+        @defining ||= @entries.keys.select { |offset| NAMED.include?(fetch(offset).tag) && !fetch(offset).attributes.key?('DW_AT_declaration') }
+                              .group_by { |offset| qualified(offset)&.then { |found| TypeLayout.bare(found) } }.transform_values(&:freeze)
+        @defining.fetch(name, [])
       end
 
       # The offset of the unit an entry lies in, and that unit's name.
       def unit(offset) = (parent = fetch(offset).parent) ? unit(parent) : offset
       def unit_name(offset) = string(fetch(unit(offset)), 'DW_AT_name')
 
+      # The classes this unit only declares that the layouts of name's
+      # definitions reach through bases, members, arrays, typedefs and
+      # qualifiers, as resolve does: each its qualified name typed without
+      # spaces and its own name as the dumper spells it.
+      def declared(name)
+        seen = {}
+        pending = [*defining(name)]
+        found = []
+        until pending.empty?
+          offset = pending.pop
+          next if seen.key?(offset)
+
+          seen[offset] = true
+          entry = fetch(offset)
+          case entry.tag
+          when *RECORDS
+            next found << [TypeLayout.bare(named(offset)), string(entry, 'DW_AT_name')] if entry.attributes.key?('DW_AT_declaration')
+
+            pending.concat(entry.children.map { |child| fetch(child) }.select { |child| PARTS.include?(child.tag) && !child.attributes.key?('DW_AT_declaration') }
+                                .map { |child| reference(child) })
+          when *QUALIFIERS, 'DW_TAG_array_type' then pending << reference(entry) if entry.attributes.key?('DW_AT_type')
+          end
+        end
+        found
+      end
+
       # The type the entry at offset gives, once per entry.
       def type(offset) = @types[offset] ||= resolve(offset)
 
       private
 
+      # An entry once: a listing prints a parent again before each of its
+      # matching children, and the first printing records the child.
       def enter(offset, tag, parent)
-        @entries[parent].children << offset if parent && !@entries[parent].children.include?(offset)
-        @entries[offset] ||= Entry.new(tag: tag, attributes: {}, parent: parent, children: [])
+        return offset if @entries.key?(offset)
+
+        @entries[parent].children << offset if parent
+        @entries[offset] = Entry.new(tag: tag, attributes: {}, parent: parent, children: [])
         offset
       end
 
@@ -248,18 +295,20 @@ module Erx
         pointee.tag == 'DW_TAG_subroutine_type' ? 2 * POINTER_BYTES : POINTER_BYTES
       end
 
-      # Each enumerator by its value's bits at the enumeration's size, so a
-      # negative one matches the bytes memory holds.
+      # The enumerators' names by their value's bits at the enumeration's
+      # size, so a negative one matches the bytes memory holds; names that
+      # share a value in the order the enumeration declares them.
       def enumeration(entry)
         size = size(entry)
         enumerators = entry.children.map { |child| fetch(child) }.select { |child| child.tag == 'DW_TAG_enumerator' }
-                           .to_h { |child| [number(child, 'DW_AT_const_value') & ((1 << (8 * size)) - 1), string(child, 'DW_AT_name')] }
+                           .group_by { |child| number(child, 'DW_AT_const_value') & ((1 << (8 * size)) - 1) }
+                           .transform_values { |children| children.map { |child| string(child, 'DW_AT_name') }.freeze }
         signed = entry.attributes.key?('DW_AT_type') && type(reference(entry)).signed
         Scalar.new(encoding: 'enum', size: size, enumerators: enumerators.freeze, signed: signed)
       end
 
       def record(offset, entry)
-        return @declared.call(TypeLayout.bare(named(offset)), string(entry, 'DW_AT_name')) if entry.attributes.key?('DW_AT_declaration')
+        return @declared.call(TypeLayout.bare(named(offset))) if entry.attributes.key?('DW_AT_declaration')
 
         members = entry.children.map { |child| fetch(child) }.filter_map do |child|
           case child.tag
