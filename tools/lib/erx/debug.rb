@@ -7,6 +7,7 @@ require_relative 'debug_bundle'
 require_relative 'fiasco_toolchain'
 require_relative 'kernel_symbols'
 require_relative 'line_escape'
+require_relative 'memory_image'
 require_relative 'runner'
 
 module Erx
@@ -15,11 +16,13 @@ module Erx
   # none is given, or with - for the command one command a line of standard
   # input. The target is a file: a crash record's bytes, a console log that
   # holds its crash frame, or a memory image, told apart by the first bytes.
-  # This build reads crash records; a memory image, a console, a stub and a
-  # recorded run are refused as unsupported targets.
+  # This build reads crash records, and of a memory image its CPUs' register
+  # notes (MemoryImage), not its anchor; a console, a stub and a recorded run
+  # are refused as unsupported targets.
   #
   # Every byte of a target is untrusted. CrashFrame reads and checks the
-  # record before any command sees it, a command that needs what the target
+  # record, and MemoryImage the image's headers, segments and notes, before
+  # any command sees them, a command that needs what the target
   # lacks is refused with the need named, and every line printed passes
   # through LineEscape in run, the one place output is written.
   #
@@ -61,10 +64,11 @@ module Erx
     def run(arguments, out: $stdout, err: $stderr, input: $stdin, root: ROOT)
       numeric = arguments.first == '-n'
       path, *words = numeric ? arguments.drop(1) : arguments
-      target = open_target(path, numeric: numeric, root: root)
-      emit(out, ["target: #{target.name}"])
-      commands = words == ['-'] ? input.each_line.lazy.map(&:split).reject(&:empty?) : [words.empty? ? ['report'] : words]
-      commands.map { |command| run_one(target, command, out: out, err: err) }.to_a.all? ? 0 : 1
+      with_target(path, numeric: numeric, root: root) do |target|
+        emit(out, ["target: #{target.name}"])
+        commands = words == ['-'] ? input.each_line.lazy.map(&:split).reject(&:empty?) : [words.empty? ? ['report'] : words]
+        commands.map { |command| run_one(target, command, out: out, err: err) }.to_a.all? ? 0 : 1
+      end
     rescue Refusal => error
       emit(out, error.lines)
       err.puts(Terminal.escape(error.message))
@@ -87,13 +91,34 @@ module Erx
     def emit(out, lines) = lines.each { |line| out.puts(LineEscape.escape(line)) }
     private_class_method :emit
 
-    def open_target(path, numeric:, root:)
+    # Yields the target the file at path holds, open while the block runs: a
+    # memory image, read by position, or a crash record, read whole.
+    def with_target(path, numeric:, root:)
       raise Refusal, USAGE if path.nil? || path == '-'
       raise Refusal, "#{path}: consoles, stubs and recorded runs are unsupported targets of this tool" if path.start_with?('--')
 
-      bytes = File.open(path, 'rb') { |file| file.read(TARGET_BYTES_MAX + 1) } || ''.b
+      File.open(path, 'rb') do |file|
+        if file.read(IMAGE_MAGIC.bytesize) == IMAGE_MAGIC
+          yield open_image(path, file, numeric: numeric)
+        else
+          file.rewind
+          yield open_record(path, file.read(TARGET_BYTES_MAX + 1) || ''.b, numeric: numeric, root: root)
+        end
+      end
+    end
+    private_class_method :with_target
+
+    # An image's build is named by its anchor alone, so its addresses are numbers.
+    def open_image(path, file, numeric:)
+      ImageTarget.new(name: "memory image #{path}", image: MemoryImage.open(file),
+                      names: Names.new(cut: numeric) { raise Error, "a memory image names its build in its anchor, which this tool does not read" })
+    rescue MemoryImage::Refused => error
+      raise Refusal, "#{path}: no valid memory image: #{error.message}"
+    end
+    private_class_method :open_image
+
+    def open_record(path, bytes, numeric:, root:)
       raise Refusal, "#{path}: longer than #{TARGET_BYTES_MAX} bytes" if bytes.bytesize > TARGET_BYTES_MAX
-      raise Refusal, "#{path}: a memory image, an unsupported target: this tool reads crash records" if bytes.start_with?(IMAGE_MAGIC)
 
       result = bytes.start_with?(RECORD_MAGIC) ? CrashFrame.read_record(bytes) : CrashFrame.read(bytes)
       unless result.status == :valid
@@ -105,7 +130,7 @@ module Erx
       RecordTarget.new(name: "crash record #{path}", record: result.record, text: result.text,
                        names: Names.new(cut: numeric) { bundle_symbols(root: root, build_id: build_id) })
     end
-    private_class_method :open_target
+    private_class_method :open_record
 
     # The kernel's functions of build_id's bundle in the tree at root, read with
     # the LLVM tools of the build's toolchain (ERX_CLANG, ERX_LLD).
@@ -202,6 +227,60 @@ module Erx
       value
     end
 
+    # The registers of erx_regs in the layout's order, an array field's members numbered.
+    REGISTERS = ABI::Generated::SCHEMA.types.fetch('erx_regs').fields.map { |field| [field.name, field.count] }.freeze
+
+    # A word as its name and its value, and the function and offset it falls at
+    # when names (a Names) says it is in the kernel's code.
+    def address_line(name, value, names:) = [name, format('0x%016x', value), *names.at(value)].join(' ')
+
+    # One line a register of regs, erx_regs values, in the layout's order.
+    def register_lines(regs, names:)
+      REGISTERS.flat_map do |name, count|
+        values = count ? regs.fetch(name).each_with_index.map { |value, index| ["#{name}#{index}", value] } : [[name, regs.fetch(name)]]
+        values.map { |label, value| address_line(label, value, names: names) }
+      end
+    end
+
+    # A memory image, checked (MemoryImage): this build serves regs from the
+    # image's register notes, a CPU a note in the file's order. Every other
+    # command is refused: the image's CPU states, crash record, build and
+    # translation roots are reached through its anchor, which this build
+    # does not read.
+    class ImageTarget
+      attr_reader :name
+
+      def initialize(name:, image:, names:)
+        @name = name
+        @image = image
+        @names = names
+      end
+
+      def answer(command, arguments)
+        return [*@names.none_once, *Debug.register_lines(registers_of(arguments), names: @names)] if command.name == 'regs'
+        if %w[cpus memory].include?(command.need)
+          raise Refusal, "#{command.name} needs the image's anchor, which this tool does not read: it reads the image's register notes alone"
+        end
+
+        raise Refusal, "#{command.name} needs #{command.need_words}: a memory image holds none"
+      end
+
+      private
+
+      # The registers of the CPU arguments name. Without the anchor no CPU is
+      # known to be the leader, so one must be named.
+      def registers_of(arguments)
+        cpus = @image.cpus
+        raise Refusal, 'regs needs CPUs: the image holds no register note' if cpus.empty?
+        raise Refusal, "regs of a memory image needs a CPU named: without the image's anchor no CPU is known to lead" if arguments.empty?
+
+        cpu = Debug.number(arguments.first, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu')
+        raise Refusal, "cpu #{cpu} has no register note in the image, which holds #{cpus.size}" if cpu >= cpus.size
+
+        cpus.fetch(cpu)
+      end
+    end
+
     # One crash record, checked: the commands it serves, from what it holds.
     class RecordTarget
       SCHEMA = CrashFrame::SCHEMA
@@ -220,8 +299,6 @@ module Erx
       BOOT_VALUES = SCHEMA.types.fetch('boot_value').members.invert.freeze
       BOOT_SLOTS = SCHEMA.types.fetch('boot_slot').members.invert.freeze
       EVENT_ARGS = SCHEMA.types.fetch('trace_event').args.to_h { |event, args| [event, args.map(&:name)] }.freeze
-      # The registers of erx_regs in the layout's order, an array field's members numbered.
-      REGISTERS = SCHEMA.types.fetch('erx_regs').fields.map { |field| [field.name, field.count] }.freeze
       UNANSWERED = CrashFrame::CODEC.member('stop_cpu_state', 'unanswered')
       WAITING = CrashFrame::CODEC.member('stop_cpu_state', 'waiting')
       COUNT_MAX = 0xffff_ffff
@@ -318,12 +395,7 @@ module Erx
       def frames = @record.fetch('frames', []).first(@record.fetch('nframes'))
       def frame_lines = frames.each_with_index.map { |pc, index| address("##{index}", pc) }
 
-      def register_lines
-        regs = @record.fetch('regs')
-        REGISTERS.flat_map do |name, count|
-          count ? regs.fetch(name).each_with_index.map { |value, index| address("#{name}#{index}", value) } : [address(name, regs.fetch(name))]
-        end
-      end
+      def register_lines = Debug.register_lines(@record.fetch('regs'), names: @names)
 
       # The leader's registers when the record keeps them, else the words of the CPU's entry.
       def registers(cpu)
@@ -396,9 +468,7 @@ module Erx
          *args, *flags].join(' ')
       end
 
-      # A word as its name and its value, and the function and offset it falls at when it
-      # names the kernel's code.
-      def address(name, value) = [name, format('0x%016x', value), *@names.at(value)].join(' ')
+      def address(name, value) = Debug.address_line(name, value, names: @names)
 
       def cpu_argument(arguments)
         arguments.empty? ? @leader : Debug.number(arguments.first, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu')

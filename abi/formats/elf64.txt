@@ -13,12 +13,16 @@ limit elf_ei_pad u32 9
 limit elf_osabi_none u8 0
 limit elf_et_exec u16 2
 limit elf_et_dyn u16 3
+# A core file, the form of a memory image (docs/design-debugger.md, "Targets").
+limit elf_et_core u16 4
 limit elf_pt_load u32 1
 limit elf_pt_dynamic u32 2
 limit elf_pt_interp u32 3
 limit elf_pt_note u32 4
 limit elf_pt_phdr u32 6
 limit elf_pt_tls u32 7
+# The note type of a CPU's registers in a core file.
+limit elf_nt_prstatus u32 1
 limit elf_pf_x u32 1
 limit elf_pf_w u32 2
 limit elf_pf_r u32 4

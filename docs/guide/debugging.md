@@ -151,11 +151,13 @@ record, alone or from a console log that holds its frame:
 `tools/erx debug LOG` prints its report, and `cpus`, `regs [CPU]`, `bt`,
 `log [N]` and `trace [N]` after the file name print one part of it;
 `trace` merges the record's trace tail by time and counts each gap.
+Of a memory image, the ELF core QEMU's `dump-guest-memory` writes, it
+reads each CPU's registers: `tools/erx debug IMAGE regs CPU`.
 Addresses are numbers, without symbols. Designed, not built, it also
 reads:
 
-* a memory image, which the harness takes of every failing QEMU run and
-  reports on;
+* the rest of a memory image, which the harness takes of every failing
+  QEMU run and reports on;
 * a board that holds after its stop, when its command line carries
   `erx.hold=1`, over the console wire you already have;
 * QEMU's stub or a recorded QEMU run, which add breakpoints, watchpoints

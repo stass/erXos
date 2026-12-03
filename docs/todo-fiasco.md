@@ -108,18 +108,21 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      root halts outside an ordered shutdown, showing the stop's lines with the cause `halt` that the platform control object's shutdown carries; the nested run's seeded fault, a test kernel whose claim ignores the depth, whose run must fail;
   2. the rest of `tools/erx debug` (`tools/lib/erx/debug.rb`; over a crash record, alone or in a console log, it serves `report`, `show panic`,
      `cpus`, `regs`, `bt`, `log`, `trace` and `help`, checked by `test/host/debug_test.rb`, the fuzz target `tools/fuzz/debug_record.rb` and the
-     `native_machine_stop` judge's print of `trace`; its command table is the `command` rows of `abi/kernel.txt`, which the ABI generator
+     `native_machine_stop` judge's print of `trace`, and over a memory image `regs CPU` from its register notes, through the reader of the ELF
+     core's headers, segments and notes (`tools/lib/erx/memory_image.rb`, checked by `test/host/memory_image_test.rb` and the fuzz target
+     `tools/fuzz/memory_image.rb`); its command table is the `command` rows of `abi/kernel.txt`, which the ABI generator
      writes as the tool's table and as the prompt's, `include/erx/core/abi_hold_commands.h`, for part 3; a command with a second form (`bt thread ID`, `watch PATH
      ATTRIBUTE`, `when PATH ATTRIBUTE`) needs forms in the row's arguments: a row's words give its arity, the most arguments the
      tool's parser and the prompt's table accept, so a wider arity alone would let `bt 1 2` through; each form has to be matched
      whole by the tool's parser and carried in the prompt's C table, and `watch` and `when` then read the debug bundle): the rest of the debug bundle (`tools/lib/erx/debug_bundle.rb`, which holds the kernel's image with its
      debug information, from which `bt`, `regs`, `cpus` and `report` name addresses, `tools/lib/erx/kernel_symbols.rb`): the root task's image,
-     the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; a published build's
-     bundle kept with its release records and found by the tool (decision 4: the tool looks in the tree's `build/debug` alone); source lines
-     beside a frame's full name, which needs a tool choice (`llvm-symbolizer` is not named by the design); build/debug holds one bundle per
-     image identifier and is never pruned, and a bundle's `kernel.debug` keeps the build host's paths in its debug information (both matter once
-     published bundles are kept); the memory image
-     reader (the ELF core's headers, segments and register notes) and the anchor reader and search, each with its fuzz target; the commands
+     the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; the anchor reader
+     and search, with its fuzz target, which serve an image's other commands (until part 3 the kernel's anchor keeps its crc zero, which
+     every reader refuses, so these are checked on images the tests build); that the reader takes QEMU's own image (PT_LOAD segments by
+     physical address in `p_paddr`, one `CORE` NT_PRSTATUS note a CPU in the CPUs' order, notes padded to four bytes) is unverified until
+     the harness's image below, and a CPU is its note's place in the file, which `pr_pid` may confirm; the register note's layout
+     (`erx_elf64_prstatus`, from musl's `struct elf_prstatus`) is checked against musl by nothing, which needs musl's AArch64 include path
+     in the foreign ELF test; and the image target maps the reader's refusals at read time to its own once a command reads memory; the commands
      that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `x`, `whatis`, `audit`, `save`), `bt` of a CPU other than
      the leader, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a
      failing QEMU run (`dump-guest-memory` into the run's log directory at `--erx-held` or at the deadline, then `tools/erx debug IMAGE
@@ -138,6 +141,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   needs the fork's kernel trace rings ([design-fiasco.md](design-fiasco.md#the-kernels-trace-rings)), and the
   brief form's new fields change `abi/kernel.txt` as design-debugger.md says. What waits is its unverified
   facts, each with the probe that settles it, P10 and P11 with parts 1 and 3.
+* [Low] First release build, `tools/lib/erx/debug_bundle.rb` and `tools/lib/erx/debug.rb`: the debug bundles of
+  published builds ([design-debugger.md](design-debugger.md#the-bundle)). A published build's bundle is kept with its
+  release records and found by the tool (decision 4: the tool looks in the tree's `build/debug` alone); `build/debug`
+  holds one bundle per image identifier and is never pruned, and a bundle's `kernel.debug` keeps the build host's paths
+  in its debug information, which matter once published bundles are kept; and source lines beside a frame's full name,
+  which need a tool choice the design does not make (`llvm-symbolizer` is not named).
 * [Medium] First release build, `kernel/core/crash.c` and `fiasco/kernel/src/erx/erx_machine_stop.cpp`: the
   debugger's brief form ([design-debugger.md](design-debugger.md)). The crash core still writes the old 128-byte brief
   record (`abi/kernel.txt`'s `erx_crash_brief`, refused `ncpus` and `nframes`); the design's `erx_crash_header`,

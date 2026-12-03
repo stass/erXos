@@ -8,6 +8,7 @@ require 'stringio'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/debug'
 require_relative '../../tools/fuzz/debug_record'
+require_relative '../../tools/fuzz/memory_image'
 
 # tools/erx debug over crash records (docs/design-debugger.md, "The host's
 # debugger"): each command a record serves prints the seeded values, a record
@@ -203,10 +204,41 @@ class DebugTest < Minitest::Test
     assert_match(/length/, err)
   end
 
-  def test_a_memory_image_is_refused_as_unsupported
+  def image
+    Erx::MemoryImageFuzz.core(segments: [Erx::MemoryImageFuzz::Segment.new(physical: 0x4000_0000, bytes: 'x' * 64)],
+                              cpus: [Erx::MemoryImageFuzz.registers(0x1000), Erx::MemoryImageFuzz.registers(LEADER_PC)])
+  end
+
+  def test_a_memory_images_registers_come_from_its_register_notes
+    lines, status, = debug(image, 'regs', '1')
+    assert_equal 0, status
+    assert_equal 34, lines.size
+    assert_equal ["gpr0 0x#{format('%016x', LEADER_PC)}", "gpr30 0x#{format('%016x', LEADER_PC + 30)}",
+                  "sp 0x#{format('%016x', LEADER_PC + 0x100)}", "pc 0x#{format('%016x', LEADER_PC + 0x200)}",
+                  'state 0x00000000000003c5'], lines.values_at(0, 30, 31, 32, 33)
+    _, status, err = debug(image, 'regs', '2')
+    assert_equal 1, status
+    assert_match(/cpu 2 has no register note in the image, which holds 2/, err)
+    _, status, err = debug(image, 'regs')
+    assert_equal 1, status
+    assert_match(/needs a CPU named: without the image's anchor/, err)
+  end
+
+  def test_a_memory_image_refuses_what_needs_its_anchor
+    [%w[report], %w[cpus], %w[bt 0], %w[x 0]].each do |command|
+      _, status, err = debug(image, *command)
+      assert_equal 1, status, command
+      assert_match(/needs the image's anchor/, err, command)
+    end
+    _, status, err = debug(image, 'stop')
+    assert_equal 1, status
+    assert_match(/stop needs control: a memory image/, err)
+  end
+
+  def test_a_malformed_memory_image_is_refused_with_why
     _, status, err = debug("\x7fELF#{"\0" * 60}", 'report')
     assert_equal 1, status
-    assert_match(/memory image.*unsupported/, err)
+    assert_match(/no valid memory image: .*class 0/, err)
   end
 
   # A frame whose text holds what a terminal would act on is refused, and the

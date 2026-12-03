@@ -36,6 +36,15 @@ layout erx_stop_regs wire_le 8 296
   field space_root u64 272
   field cause u64 280
   field addr u64 288
+# One CPU's register note (NT_PRSTATUS) in a memory image, the ELF core QEMU's
+# dump-guest-memory writes (docs/design-debugger.md, "Targets"): musl's struct
+# elf_prstatus (musl/include/sys/procfs.h) on AArch64, whose pr_reg is x0 to
+# x30, sp, pc and pstate (musl/arch/aarch64/bits/user.h), the order of
+# erx_regs. The tool reads pr_reg alone.
+layout erx_elf64_prstatus wire_le 8 392
+  padding 0 112
+  field pr_reg erx_regs 112
+  padding 384 8
 layout erx_saved_thread native 16 816
   field gpr u64 0 count 31
   field sp u64 248
