@@ -426,11 +426,20 @@ the kernel's rule: every later firmware call of the boot answers
 `ERX_ETIMEDOUT` at once
 ([design-kernel.md](design-kernel.md#firmware-requests)).
 
-The rate is read once per boot. Whether `config.txt` changes the EMMC
-clock, and whether the firmware changes it while the board runs, is
-stated by no source read for this design and is unverified; a board
-probe that reads the clock row's answer and the controller's measured
-behavior settles it ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4).
+The rate is read once per boot. Whether the Pi 4's firmware answers this
+tag for id 1 at all is an unverified board fact: Linux reads the clock
+manager's EMMC clock instead and registers no firmware clock for EMMC
+(the clean-room facts record
+`sources-gpl-facts/linux-pi-sdhci-clock-v6.19.14/FACTS.md`, facts 1, 6
+and 12), while FreeBSD asks the firmware with `0x00030002` and id 1. An
+ignored tag, a rate of 0 or no answer leaves the record without a clock
+and the SDIO host refuses, so a firmware that does not answer costs
+Wi-Fi, never a wrong rate. The firmware may also change the PLL that
+feeds a clock on over-temperature or under-voltage without notice (the
+record's fact 18); whether the EMMC clock is fed from it on the Pi 4,
+and whether `config.txt` changes the EMMC clock, is unverified. A board
+run that reads the clock row's answer and the controller's measured
+behavior settles both ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4).
 
 ## The kernel call
 
