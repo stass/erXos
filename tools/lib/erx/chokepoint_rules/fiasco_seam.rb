@@ -98,8 +98,8 @@ module Erx
     # in the root would name the root's own table (include/erx/dom_lib.h does); a header not
     # listed here is refused until it is.
     FIASCO_BODY_STANDARD_HEADERS = %w[stdbool.h stddef.h stdint.h].freeze
-    FIASCO_BODY_PUBLIC_HEADERS = %w[abi.h cdefs.h core/abi_crash.h core/crash.h core/dt.h
-                                    core/rng.h core/rng200.h core/rng_seed.h
+    FIASCO_BODY_PUBLIC_HEADERS = %w[abi.h cdefs.h core/abi_boot.h core/abi_crash.h core/boot_handoff.h core/boot_pair.h
+                                    core/boot_range.h core/crash.h core/dt.h core/rng.h core/rng200.h core/rng_seed.h
                                     core/watchdog.h watchdog.h].map { |header| "erx/#{header}" }.freeze
     FIASCO_BODY_HEADERS = %w[
       core/entropy_line.h core/grow_table.h core/handles.h core/vm_table.h
