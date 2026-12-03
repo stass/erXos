@@ -429,14 +429,20 @@ of the CCCR's register `06h`, since CMD0 does not reset an I/O card
 of functions and the memory-present bit; CMD5 with the 3.3 V window
 until the card reports ready, with S18R, the request to switch to
 1.8 V, always clear, so the card's signalling never leaves 3.3 V, which
-the platform could not undo (3.2-3.3, p.23-24); CMD3 for its address;
-CMD7 to select it; the 4-bit bus through the bus-interface control
-register `07h` (4.5, p.30; Table 6-1, p.43), after the card capability
-register `08h` shows a full-speed card or a low-speed card with 4-bit
-support (`LSC`, `4BLS`, 6.9); and the card clock at 25 MHz for a full-speed
-card, while a low-speed card, whose clock tops out at 400 kHz (6.9), stays at
-the identification clock. That is
-OpenBSD's order (`sdmmc_io.c:73-132, 673-686, 688, 873-884`). Every
+the platform could not undo (3.2-3.3, p.23-24); CMD3 for its address,
+whose status an I/O-only card gives in bits 15-13 alone (4.3, Table 4-4,
+p.29); CMD7 to select it; the card capability register `08h`, which
+shows a full-speed card or a low-speed card with or without 4-bit
+support (`LSC` bit 6, `4BLS` bit 7, Table 6-2, p.47); the bus-interface
+control register `07h` read and written back with its width set to the
+4-bit bus unless the card is a low-speed card without 4-bit support
+(4.5, p.30; Table 6-1, p.43), and with CD Disable set, which disconnects
+the card-detect pull-up on DAT[3] and must be set before any CMD53
+(Table 6-2, p.45-46); and the card clock at 25 MHz for a full-speed
+card, while a low-speed card, whose clock range ends at 400 kHz (2.1,
+p.14), stays at the identification clock. The order of the steps is
+OpenBSD's (`sdmmc_io.c:73-132, 673-686, 688, 873-884`); CD Disable and
+the write of `07h` for a 1-bit card are the specification's. Every
 command before the last step runs at the 400 kHz identification clock,
 Linux's initial rate on this controller (fact 15). Linux's core issues
 the same I/O reset first and then CMD0 and CMD8 (fact 31); the host
@@ -465,7 +471,7 @@ process, exactly as it has without WiFi.
 **One poll.** The status enable, `irpt_mask`, admits the events the
 command wait takes and the card interrupt; status bits set without a
 signal, which is what a poll reads. A poll is EMMC2's delivery
-(`erx_blk_sd.erl:302-316`) without the line's answer: it reads
+(`erx_blk_sdhci:service/2`) without the line's answer: it reads
 `interrupt` once, writes that snapshot's one-to-clear bits back
 (`erx_blk_sd_host:ack_mask/0`), and only then hands the snapshot to the
 command wait, when a command is in flight, and performs the wait's
@@ -481,8 +487,8 @@ rule below, whatever else the snapshot carries.
 **Transactions.** The host runs a client's transaction list by polling
 through each command and each block. Every command, a CMD53 with all its
 blocks, has one deadline: the SD driver's 1 s from its issue
-(`erx_blk_sd.erl:57-59, 231`), which is also the most an SDIO register
-access may take (SDIO 6.2, p.39).
+(`erx_blk_sd`'s `STEP_MS`, the deadline it gives `erx_blk_sdhci:issue/4`),
+which is also the most an SDIO register access may take (SDIO 6.2, p.40).
 
 **The card interrupt.** An SDIO interrupt is level-sensitive: a function
 holds it until the host removes its cause, and it reaches the bus only

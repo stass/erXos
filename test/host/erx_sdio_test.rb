@@ -15,12 +15,13 @@ class ErxSdioTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk].freeze
   TESTS = %w[test/erlang/erx_sdio_card_tests.erl test/erlang/erx_blk_write_sdio_tests.erl
-             test/erlang/stand_in/erx_device.erl].freeze
+             test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   CARD = 'erlang/apps/erx_blk/src/erx_sdio_card.erl'
   WRITE = 'erlang/apps/erx_blk/src/erx_blk_write.erl'
   HOST = 'erlang/apps/erx_blk/src/erx_blk_sd_host.erl'
   REGS = 'erlang/apps/erx_blk/src/erx_blk_sd_regs.erl'
+  SDHCI = 'erlang/apps/erx_blk/src/erx_blk_sdhci.erl'
 
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
@@ -46,7 +47,12 @@ class ErxSdioTest < Minitest::Test
               cases: 'erx_sdio_card_tests'),
     # The bus width written without keeping the register's other bits.
     Fault.new(name: 'bus interface register overwritten', source: CARD,
-              from: 'Width4 = (Bus band bnot ?BUS_WIDTH_MASK) bor ?BUS_WIDTH_4,', to: 'Width4 = ?BUS_WIDTH_4,',
+              from: 'Written = (Bus band bnot ?BUS_WIDTH_MASK) bor bus_bits(Width) bor ?CD_DISABLE,',
+              to: 'Written = bus_bits(Width) bor ?CD_DISABLE,',
+              cases: 'erx_sdio_card_tests'),
+    # CD Disable left as the card holds it: the first CMD53 would run with DAT3's pull-up on.
+    Fault.new(name: 'CD Disable not set', source: CARD,
+              from: 'bor bus_bits(Width) bor ?CD_DISABLE,', to: 'bor bus_bits(Width),',
               cases: 'erx_sdio_card_tests'),
     # A count of zero in block mode, the transfer only an abort ends.
     Fault.new(name: 'block mode admits 512 blocks', source: WRITE,
@@ -60,7 +66,7 @@ class ErxSdioTest < Minitest::Test
     # The handle's kind taken from the caller instead of the record's role: a caller could
     # issue SD commands through an SDIO record's handle.
     Fault.new(name: 'the kind taken from the caller', source: REGS,
-              from: '{ok, Kind} ?= kind_of(maps:get(role, Record, none)),',
+              from: '{ok, Kind} ?= kind_of(Record),',
               to: '{ok, Kind} ?= {ok, maps:get(kind, Record, sd)},',
               cases: 'erx_blk_write_sdio_tests'),
     # An SDIO plan issued on an SD record.
@@ -81,6 +87,11 @@ class ErxSdioTest < Minitest::Test
     Fault.new(name: 'multi-block wait one block short', source: HOST,
               from: 'lists:duplicate(Count, buffer_read_ready) ++ [transfer_complete];',
               to: 'lists:duplicate(Count - 1, buffer_read_ready) ++ [transfer_complete];',
+              cases: 'erx_blk_write_sdio_tests'),
+    # A read block taken in whole words only, its last partial word not read: a block of 6
+    # bytes would leave its last 2 in the data port, ahead of the next block's.
+    Fault.new(name: 'read block without its partial word', source: SDHCI,
+              from: '(Size + 3) div 4', to: 'Size div 4',
               cases: 'erx_blk_write_sdio_tests')
   ].freeze
 

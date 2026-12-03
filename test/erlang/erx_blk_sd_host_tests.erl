@@ -557,5 +557,5 @@ ended({fail, _Event}) -> ok.
 
 %% A handle on EMMC2's record, opened through the device stand-in.
 regs() ->
-    {ok, Regs} = erx_blk_sd_regs:open(#{role => block}),
+    {ok, Regs} = erx_blk_sd_regs:open(#{role => block, peripheral => sdhci}),
     Regs.

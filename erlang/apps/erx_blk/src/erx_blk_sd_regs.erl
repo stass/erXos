@@ -10,11 +10,13 @@ so every write other than to `data` goes through spaced/2, which makes it
 at least 6 us after the one before it. 6 us is two periods of the 400 kHz
 identification clock and a microsecond, U-Boot's rule, at every clock.
 
-A handle holds the device and the time of the last spaced write; the
-device process and erx_blk_write pass it along, so the command register's
-write, which erx_blk_write alone makes, is spaced like every other. The
-wait spins on Erlang's monotonic clock: it is at most 6 us, shorter than
-any timer.
+A handle is made only by open/1, which opens the device of an SD host
+controller's record and takes the handle's kind, the card protocol, from
+the record itself, so no caller names it. It holds the device, the kind and
+the time of the last spaced write; the device process, erx_blk_sdhci and
+erx_blk_write pass it along, so the command register's write, which
+erx_blk_write alone makes, is spaced like every other. The wait spins on
+Erlang's monotonic clock: it is at most 6 us, shorter than any timer.
 """.
 
 -export([open/1, device/1, kind/1, spaced/2, write/3, write_field/4, remaining_us/2]).
@@ -32,22 +34,23 @@ any timer.
 
 -doc """
 Opens Record's device and makes a handle for it, with no write made yet, whose
-kind is the record's role: sd for a block record, sdio for an sdio record. A
-record of any other role is refused before the device is opened, so no caller
-names a handle's kind.
+kind follows from the record's role and peripheral: sd for a block sdhci
+record, sdio for an sdio sdhci record. Any other record, a block record of
+another peripheral among them, is refused as `{record, Role, Peripheral}`
+before the device is opened, so no caller names a handle's kind.
 """.
 -spec open(erx_device_record:spec()) ->
-          {ok, regs()} | {error, {role, term()} | atom() | {atom() | {status, integer()}, term()}}.
+          {ok, regs()} | {error, {record, term(), term()} | atom() | {atom() | {status, integer()}, term()}}.
 open(Record) ->
     maybe
-        {ok, Kind} ?= kind_of(maps:get(role, Record, none)),
+        {ok, Kind} ?= kind_of(Record),
         {ok, Dev} ?= erx_device:open(Record),
         {ok, #regs{dev = Dev, kind = Kind}}
     end.
 
-kind_of(block) -> {ok, sd};
-kind_of(sdio) -> {ok, sdio};
-kind_of(Role) -> {error, {role, Role}}.
+kind_of(#{role := block, peripheral := sdhci}) -> {ok, sd};
+kind_of(#{role := sdio, peripheral := sdhci}) -> {ok, sdio};
+kind_of(Record) -> {error, {record, maps:get(role, Record, none), maps:get(peripheral, Record, none)}}.
 
 -doc "The card protocol of the record the handle writes.".
 -spec kind(regs()) -> kind().

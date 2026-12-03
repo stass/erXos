@@ -21,7 +21,7 @@
 start_reaches_the_first_command_test() ->
     erx_device:script(#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
                         {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),
-    ?assertEqual(ignore, erx_blk_sd:init(#{role => block, memory => {object, 0, 1 bsl 20}})),
+    ?assertEqual(ignore, erx_blk_sd:init(#{role => block, peripheral => sdhci, memory => {object, 0, 1 bsl 20}})),
     Calls = [Op || {_Us, Op} <- erx_device:calls()],
     ?assertMatch([_ | _], [Word || {command, Word} <- Calls]),
     %% The interrupt enables come before the first command.
@@ -37,7 +37,7 @@ start_sets_the_derived_timeout_counter_test() ->
 start_counters() ->
     erx_device:script(#{present => [?PRESENT], capabilities => [?CAPABILITIES], slotisr_ver => [?VERSION],
                         {control1, clock_int_stable} => [1], {control0, power_on} => [1]}),
-    ignore = erx_blk_sd:init(#{role => block, memory => {object, 0, 1 bsl 20}}),
+    ignore = erx_blk_sd:init(#{role => block, peripheral => sdhci, memory => {object, 0, 1 bsl 20}}),
     lists:usort([?ERX_HW_SDHCI_CONTROL1_TIMEOUT_GET(Word)
                  || {_Us, {write, control1, Word}} <- erx_device:calls(),
                     ?ERX_HW_SDHCI_CONTROL1_CLOCK_INT_EN_GET(Word) =:= 1]).

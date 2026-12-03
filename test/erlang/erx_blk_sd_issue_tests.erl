@@ -160,5 +160,5 @@ probe_timeout_plan_test() ->
 
 %% A handle on a record of Role, opened through the device stand-in.
 regs(Role) ->
-    {ok, Regs} = erx_blk_sd_regs:open(#{role => Role}),
+    {ok, Regs} = erx_blk_sd_regs:open(#{role => Role, peripheral => sdhci}),
     Regs.

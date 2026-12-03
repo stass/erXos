@@ -224,7 +224,8 @@ act_one(Regs, {Plan, _Shape, Feed}, write_block, #{fed := Fed} = Got) ->
     end.
 
 %% One block of Size bytes from `data` appended to Bytes: whole 32-bit words, the last
-%% one's padding beyond Size dropped, the mirror of erx_blk_write's padded feed.
+%% one's bytes beyond Size, which the controller leaves undefined, dropped (Host
+%% Controller 1.7.1 (8), p.7); the mirror of erx_blk_write's padded feed.
 append_block(Dev, Size, Bytes) ->
     Words = erx_device:read_fifo(Dev, data, (Size + 3) div 4, <<>>),
     <<Bytes/binary, (binary:part(Words, 0, Size))/binary>>.

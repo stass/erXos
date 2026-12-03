@@ -51,10 +51,12 @@ refusals_test() ->
     ?assertEqual({fail, no_card}, lists:last(run(Probe ++ [timeout]))),
     ?assertEqual({fail, memory_present}, lists:last(run(Probe ++ [{answer, ?MEMORY bor ?FUNCTIONS(1) bor ?OCR_3V3}]))),
     ?assertEqual({fail, no_functions}, lists:last(run(Probe ++ [{answer, ?OCR_3V3}]))),
-    ?assertEqual({fail, {voltage, 16#80}}, lists:last(run(Probe ++ [{answer, ?FUNCTIONS(1) bor 16#80}]))),
+    %% OCR bits 7-0 are reserved (SDIO Table 3-1, p.23): not part of the window.
+    ?assertEqual({fail, {voltage, 16#8000}}, lists:last(run(Probe ++ [{answer, ?FUNCTIONS(1) bor 16#80F0}]))),
     Up = Probe ++ [{answer, ?FUNCTIONS(1) bor ?OCR_3V3}, {answer, ?READY bor ?FUNCTIONS(1) bor ?OCR_3V3}],
     ?assertEqual({fail, {rca, 0}}, lists:last(run(Up ++ [{answer, ?R6(0)}]))),
     ?assertEqual({fail, {r6, ?R6(1) bor 16#4000}}, lists:last(run(Up ++ [{answer, ?R6(1) bor 16#4000}]))),
+    ?assertEqual({fail, {r6, ?R6(1) bor 16#2000}}, lists:last(run(Up ++ [{answer, ?R6(1) bor 16#2000}]))),
     ?assertEqual({fail, {card, [illegal_command, out_of_range]}},
                  lists:last(run(Up ++ [{answer, ?R6(1)}, {answer, 0}, {answer, 16#4100}]))),
     ?assertEqual({fail, {timeout, select}}, lists:last(run(Up ++ [{answer, ?R6(1)}, timeout]))),
@@ -68,12 +70,29 @@ not_ready_test() ->
     ?assertEqual(100, length([A || {issue, {io_send_op_cond, ?OCR_3V3}} = A <- Actions])),
     ?assertEqual({fail, not_ready}, lists:last(Actions)).
 
-%% A low-speed card without 4-bit support stays on one bit at 400 kHz; one
-%% with it gets the 4-bit bus at 400 kHz.
+%% An SDIO card's R6 status is bits 15-13 alone; bits 12-0 are undefined and
+%% ignored (SDIO 4.3, Table 4-4, p.29), so a card that sets them is selected.
+r6_undefined_bits_test() ->
+    Up = [{answer, 0}, waited, {answer, ?FUNCTIONS(1) bor ?OCR_3V3}, {answer, ?READY bor ?FUNCTIONS(1) bor ?OCR_3V3}],
+    ?assertEqual({issue, {select, 1}}, lists:last(run(Up ++ [{answer, ?R6(1) bor 16#1FFF}]))).
+
+%% The bus write sets CD Disable, bit 7 of register 07h, which must be set
+%% before any CMD53 (SDIO Table 6-2, p.46), whatever the register held; the
+%% register's bits 6-2 are kept and its width bits replaced.
+cd_disable_test() ->
+    Up = [{answer, 0}, waited, {answer, ?FUNCTIONS(1) bor ?OCR_3V3}, {answer, ?READY bor ?FUNCTIONS(1) bor ?OCR_3V3},
+          {answer, ?R6(1)}, {answer, 0}, {answer, 16#03}],
+    ?assertEqual({issue, {direct, write, 0, 7, 16#82}}, lists:last(run(Up ++ [{answer, 16#00}]))),
+    ?assertEqual({issue, {direct, write, 0, 7, 16#E2}}, lists:last(run(Up ++ [{answer, 16#61}]))).
+
+%% A low-speed card without 4-bit support stays on one bit at 400 kHz, with
+%% CD Disable set as for any card; one with it gets the 4-bit bus at 400 kHz.
 low_speed_test() ->
     Up = [{answer, 0}, waited, {answer, ?FUNCTIONS(1) bor ?OCR_3V3}, {answer, ?READY bor ?FUNCTIONS(1) bor ?OCR_3V3},
           {answer, ?R6(7)}, {answer, 0}],
-    ?assertMatch({done, #{bus_width := 1, clock_hz := 400000}}, lists:last(run(Up ++ [{answer, 16#40}]))),
+    OneBit = run(Up ++ [{answer, 16#40}, {answer, 16#02}, {answer, 16#80}]),
+    ?assertEqual({issue, {direct, write, 0, 7, 16#80}}, lists:nth(length(OneBit) - 1, OneBit)),
+    ?assertMatch({done, #{bus_width := 1, clock_hz := 400000}}, lists:last(OneBit)),
     ?assertMatch({done, #{bus_width := 4, clock_hz := 400000}},
                  lists:last(run(Up ++ [{answer, 16#C0}, {answer, 0}, {answer, 2}]))).
 
@@ -83,7 +102,7 @@ over_test() ->
     ?assertEqual({fail, {unexpected, over, waited}}, element(1, ?C:step(S1, waited))).
 
 parsers_test() ->
-    ?assertEqual({ok, #{ready => true, functions => 7, memory => true, ocr => 16#00FFFFF0}}, ?C:r4(16#FFFFFFFF)),
+    ?assertEqual({ok, #{ready => true, functions => 7, memory => true, ocr => 16#00FFFF00}}, ?C:r4(16#FFFFFFFF)),
     ?assertEqual({error, malformed}, ?C:r4(1 bsl 32)),
     ?assertEqual({ok, 16#5A}, ?C:r5(16#FFFF305A)),
     ?assertEqual({error, {card, [com_crc_error, illegal_command, error, function_number, out_of_range]}},
@@ -94,7 +113,7 @@ parsers_test() ->
 
 %% Every class of answer a phase tells apart, and the events that are not answers.
 alphabet() ->
-    Answers = [0, ?R6(1), 16#40, 16#C0, 16#80, 16#4000, 16#0200,
+    Answers = [0, ?R6(1), ?R6(1) bor 16#2000, ?R6(1) bor 16#1FFF, 16#40, 16#C0, 16#80, 16#4000, 16#0200,
                ?FUNCTIONS(2) bor ?OCR_WIDE, ?READY bor ?FUNCTIONS(2) bor ?OCR_WIDE,
                ?FUNCTIONS(1) bor 16#80, ?MEMORY bor ?FUNCTIONS(1) bor ?OCR_3V3],
     [{answer, W} || W <- Answers] ++ [timeout, {error, crc}, waited, {answer, -1}, garbage].

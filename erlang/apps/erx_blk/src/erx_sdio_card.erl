@@ -16,24 +16,23 @@ ignored and whose answer is followed by 100 ms for the card to settle
 number of functions and the memory-present bit; CMD5 with the card's part of
 the 3.3 V window until it reports ready, at most 100 times 10 ms apart
 (sdmmc_io.c:701-716), never asking for 1.8 V; CMD3 for its address; CMD7 to
-select it; the card capability register 08h; and the 4-bit bus through the
-bus interface control register 07h, read, changed in its width bits alone
-and written back (sdmmc_io.c:873-884), unless the card is a low-speed card
-without 4-bit support. The machine ends with the card, its bus width and the
-clock it takes, which the host then sets on the controller: 25 MHz for a
-full-speed card, the 400 kHz identification clock for a low-speed one.
+select it; the card capability register 08h; and the bus interface control
+register 07h, read, its width bits set to the 4-bit bus unless the card is a
+low-speed card without 4-bit support (sdmmc_io.c:873-884), its CD Disable
+bit set, which must be set before any CMD53 (SDIO Table 6-2, p.46), and
+written back. The machine ends with the card, its bus width and the clock
+it takes, which the host then sets on the controller: 25 MHz for a
+full-speed card, the 400 kHz identification clock for a low-speed one,
+whose clock range ends there (SDIO 2.1, p.14).
 
 A card that answers no CMD5 is `no_card`, as OpenBSD treats the same silence
 (sdmmc_io.c:88-92); a card with memory, or with no I/O function, is refused,
 since the slot holds an I/O card.
 
-The SDIO specification is not among the sources read: the R4 and R5 fields
-and the CCCR's registers rest on OpenBSD's sdmmc_ioreg.h:23-84 and FreeBSD's
-mmcreg.h:162-188, 558-583. Where the two disagree, the R4's function count
-is OpenBSD's three bits (FreeBSD masks two) and its memory-present bit is
-FreeBSD's bit 27 alone (OpenBSD masks bits 27 to 24). The 4-bit-support bit of register
-08h, 4BLS, is bit 7, which neither BSD names: it is unverified until the
-specification or the board settles it.
+The fields are the SDIO Simplified Specification's (Part E1 version 3.00,
+"SDIO" below): R4 (3.3, p.24), its I/O OCR (Table 3-1, p.23), R5 (5.2.1 and
+Table 5-1, p.36-37), the SDIO-only card's R6 (4.3, Table 4-4, p.29) and the
+CCCR (6.9, Table 6-1, p.43; Table 6-2, p.44-47).
 """.
 
 -export([new/0, step/2, r4/1, r5/1]).
@@ -42,26 +41,40 @@ specification or the board settles it.
 
 -define(IS_WORD(W), (is_integer(W) andalso W >= 0 andalso W =< 16#FFFFFFFF)).
 
-%% R4, CMD5's answer: ready (the C bit) in 31, the number of I/O functions in
-%% 30:28, memory present in 27, the I/O OCR's voltage window in 23:4.
+%% R4, CMD5's answer, as the response register holds bits 39-8 of it (SDIO
+%% 3.3, Figure 3-5, p.24): ready (the C bit) in 31, the number of I/O
+%% functions in 30:28, memory present in 27, the I/O OCR's voltage window in
+%% 23:8, since its bits 7-0 are reserved (Table 3-1, p.23). Bit 24, S18A, is
+%% not read, since S18R is never set.
 -define(R4_READY, 16#80000000).
 -define(R4_FUNCTIONS_SHIFT, 28).
 -define(R4_MEMORY_PRESENT, 16#08000000).
--define(R4_OCR, 16#00FFFFF0).
+-define(R4_OCR, 16#00FFFF00).
 %% The 3.3 V window the host offers: 3.2-3.3 V and 3.3-3.4 V, OCR bits 20 and
-%% 21 (Physical Layer 5.1, Table 5-1); the slot stays at 3.3 V.
+%% 21 (SDIO Table 3-1, p.23); the slot stays at 3.3 V.
 -define(OCR_3V3, 16#00300000).
+%% An SDIO-only card's R6: the new address in 31:16 and three status bits,
+%% COM_CRC_ERROR 15, ILLEGAL_COMMAND 14 and ERROR 13; bits 12-0 are
+%% undefined and ignored (SDIO 4.3, Table 4-4, p.29).
+-define(R6_ERRORS, 16#E000).
 %% R5, CMD52's and CMD53's answer: the response flags in 15:8 and the data
-%% byte in 7:0 (mmcreg.h:182-188, 325). The current state, 13:12, is no error.
+%% byte in 7:0 (SDIO 5.2.1, Figure 5-2 and Table 5-1, p.36-37). The current
+%% state, 13:12, is no error; bit 10 is reserved.
 -define(R5_FLAGS, [{16#8000, com_crc_error}, {16#4000, illegal_command}, {16#0800, error},
                    {16#0200, function_number}, {16#0100, out_of_range}]).
-%% CCCR registers of function 0 and their bits (sdmmc_ioreg.h:64-74; mmcreg.h:564-571).
+%% CCCR registers of function 0 and their bits (SDIO Table 6-1, p.43; Table
+%% 6-2, p.44-47).
 -define(CCCR_IO_ABORT, 16#06).
-%% The I/O abort register's RES bit, which resets the card's I/O functions.
+%% The I/O abort register's RES bit, which resets the card's I/O functions
+%% (SDIO 4.4, p.30).
 -define(IO_ABORT_RES, 16#08).
 -define(CCCR_BUS_INTERFACE, 16#07).
+%% Bus width in 1:0, 00b one bit and 10b four; CD Disable in bit 7, which
+%% disconnects DAT3's card-detect pull-up (Table 6-2, p.45-46).
 -define(BUS_WIDTH_MASK, 16#03).
+-define(BUS_WIDTH_1, 16#00).
 -define(BUS_WIDTH_4, 16#02).
+-define(CD_DISABLE, 16#80).
 -define(CCCR_CARD_CAPABILITY, 16#08).
 -define(CAPABILITY_LSC, 16#40).
 -define(CAPABILITY_4BLS, 16#80).
@@ -75,7 +88,8 @@ specification or the board settles it.
 -type phase() :: reset | settle | probe | ready | retry | address | select | capability
                | bus_read | bus_write | over.
 -record(sdio, {phase = reset :: phase(), tries = 0 :: 0..?READY_TRIES, ocr = 0 :: non_neg_integer(),
-               functions = 0 :: 0..7, rca = 0 :: 0..16#FFFF, low_speed = false :: boolean()}).
+               functions = 0 :: 0..7, rca = 0 :: 0..16#FFFF, low_speed = false :: boolean(),
+               width = undefined :: undefined | 1 | 4}).
 -opaque state() :: #sdio{}.
 
 %% What the host reports of each step: the command's answer, the response
@@ -132,14 +146,11 @@ step(#sdio{phase = ready, tries = Tries} = S, {answer, W}) when ?IS_WORD(W) ->
     end;
 step(#sdio{phase = retry} = S, waited) ->
     ready(S);
-%% CMD3's R6 carries card status bits 23, 22, 19 and 12-0, refused as the SD
-%% path refuses them (erx_blk_sd_card:r6/1, r1_error_mask/0).
 step(#sdio{phase = address} = S, {answer, W}) when ?IS_WORD(W) ->
-    Errors = erx_blk_sd_card:r1_error_mask(),
-    case erx_blk_sd_card:r6(W) of
-        {ok, #{rca := 0}} -> fail(S, {rca, 0});
-        {ok, #{status := Status}} when Status band Errors =/= 0 -> fail(S, {r6, W});
-        {ok, #{rca := Rca}} -> {{issue, {select, Rca}}, S#sdio{phase = select, rca = Rca}}
+    case {W bsr 16, W band ?R6_ERRORS} of
+        {0, _} -> fail(S, {rca, 0});
+        {_, Errors} when Errors =/= 0 -> fail(S, {r6, W});
+        {Rca, 0} -> {{issue, {select, Rca}}, S#sdio{phase = select, rca = Rca}}
     end;
 step(#sdio{phase = select} = S, {answer, W}) when ?IS_WORD(W) ->
     {{issue, {direct, read, 0, ?CCCR_CARD_CAPABILITY}}, S#sdio{phase = capability}};
@@ -159,15 +170,20 @@ step(#sdio{phase = Phase} = S, Event) ->
 %% The register read or written in the capability and bus phases.
 card_register(#sdio{phase = capability} = S, Capability) ->
     LowSpeed = Capability band ?CAPABILITY_LSC =/= 0,
-    case LowSpeed andalso Capability band ?CAPABILITY_4BLS =:= 0 of
-        true -> done(S#sdio{low_speed = true}, 1);
-        false -> {{issue, {direct, read, 0, ?CCCR_BUS_INTERFACE}}, S#sdio{phase = bus_read, low_speed = LowSpeed}}
-    end;
-card_register(#sdio{phase = bus_read} = S, Bus) ->
-    Width4 = (Bus band bnot ?BUS_WIDTH_MASK) bor ?BUS_WIDTH_4,
-    {{issue, {direct, write, 0, ?CCCR_BUS_INTERFACE, Width4}}, S#sdio{phase = bus_write}};
+    Width = case LowSpeed andalso Capability band ?CAPABILITY_4BLS =:= 0 of
+                true -> 1;
+                false -> 4
+            end,
+    {{issue, {direct, read, 0, ?CCCR_BUS_INTERFACE}},
+     S#sdio{phase = bus_read, low_speed = LowSpeed, width = Width}};
+card_register(#sdio{phase = bus_read, width = Width} = S, Bus) ->
+    Written = (Bus band bnot ?BUS_WIDTH_MASK) bor bus_bits(Width) bor ?CD_DISABLE,
+    {{issue, {direct, write, 0, ?CCCR_BUS_INTERFACE, Written}}, S#sdio{phase = bus_write}};
 card_register(#sdio{phase = bus_write} = S, _Written) ->
-    done(S, 4).
+    done(S).
+
+bus_bits(1) -> ?BUS_WIDTH_1;
+bus_bits(4) -> ?BUS_WIDTH_4.
 
 probe(S) ->
     {{issue, {io_send_op_cond, 0}}, S#sdio{phase = probe}}.
@@ -175,7 +191,7 @@ probe(S) ->
 ready(#sdio{ocr = Ocr, tries = Tries} = S) ->
     {{issue, {io_send_op_cond, Ocr}}, S#sdio{phase = ready, tries = Tries + 1}}.
 
-done(#sdio{ocr = Ocr, functions = Functions, rca = Rca, low_speed = LowSpeed} = S, Width) ->
+done(#sdio{ocr = Ocr, functions = Functions, rca = Rca, low_speed = LowSpeed, width = Width} = S) ->
     Clock = case LowSpeed of
                 true -> ?IDENTIFICATION_HZ;
                 false -> ?FULL_SPEED_HZ

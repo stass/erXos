@@ -56,7 +56,7 @@ through(Words) ->
                         {resp, 2} => [lists:nth(3, Cid), lists:nth(3, Csd)],
                         {resp, 3} => [lists:nth(4, Cid), lists:nth(4, Csd)]}),
     lists:foreach(fun(_) -> self() ! {erx_irq, dev, 0} end, Flat),
-    ?assertEqual(ignore, erx_blk_sd:init(#{role => block, memory => {object, 0, 1 bsl 20}})),
+    ?assertEqual(ignore, erx_blk_sd:init(#{role => block, peripheral => sdhci, memory => {object, 0, 1 bsl 20}})),
     flush(),
     [(Word bsr 24) band 63 || {_Us, {command, Word}} <- erx_device:calls()].
 

@@ -483,12 +483,13 @@ sd_feed(_Regs, _Plan, Index) ->
 %% the commands the SDIO host issues to the legacy controller's I/O card, each
 %% with the response the controller takes. R4, CMD5's I/O OCR, has neither CRC
 %% nor index, as R3; R5 and R6 have R1's form; CMD7's R1b adds busy on DAT0
-%% (FreeBSD mmcreg.h:87-94). The SDIO specification is not among the sources
-%% read, so CMD5, CMD52 and CMD53 and their argument fields rest on OpenBSD's
-%% sdmmc_ioreg.h:23-50 and FreeBSD's mmcreg.h:542-547, which agree: CMD52's
-%% write flag in bit 31, function in 30:28, read-after-write in 27, register
-%% address in 25:9 and data byte in 7:0; CMD53's write flag, function, block
-%% mode in 27, incrementing address in 26, address in 25:9 and count in 8:0.
+%% (FreeBSD mmcreg.h:87-94). The arguments are the SDIO Simplified
+%% Specification's (Part E1 version 3.00, "SDIO" below): CMD5's S18R in bit 24
+%% and I/O OCR in 23:0 (3.2, Figure 3-4, p.23); CMD52's write flag in bit 31,
+%% function in 30:28, read-after-write in 27, register address in 25:9 and
+%% data byte in 7:0 (5.1, Figure 5-1, p.35); CMD53's write flag, function,
+%% block mode in 27, op code (incrementing address) in 26, address in 25:9
+%% and count in 8:0 (5.3, Figure 5-4, p.38).
 %% A step this table does not build is refused, so no SD memory command
 %% reaches the I/O card, and sdio_issue/2 issues only on a record of kind sdio.
 -define(SDIO_WRITE, 16#80000000).
@@ -499,15 +500,16 @@ sd_feed(_Regs, _Plan, Index) ->
 -define(SDIO_ADDRESS_MAX, 16#1FFFF).
 %% A byte-mode CMD53 carries 1 to 512 bytes, 512 written as a count of 0; a
 %% block-mode one 1 to 511 blocks, since a count of 0 is the transfer that only
-%% an abort ends, which the table never builds. 2,048 bytes is the largest
-%% block a function's block size register names.
+%% an abort ends, which the table never builds (SDIO Table 5-3, p.39). 2,048
+%% bytes is the largest block a function's block size register names (SDIO
+%% Table 6-2, p.49; Table 6-4, p.55).
 -define(SDIO_BYTES_MAX, 512).
 -define(SDIO_BLOCKS_MAX, 511).
 -define(SDIO_BLOCK_SIZE_MAX, 2048).
 %% CMD5's argument is a part of the 3.3 V window, OCR bits 20 and 21 (3.2-3.3 V
-%% and 3.3-3.4 V, Physical Layer 5.1, Table 5-1), the slot's only voltage; S18R,
-%% bit 24, the request to switch to 1.8 V, is outside it, so no CMD5 the table
-%% builds asks for 1.8 V or another voltage (sdmmc_ioreg.h:61; mmcreg.h:164).
+%% and 3.3-3.4 V, SDIO Table 3-1, p.23), the slot's only voltage; S18R, bit 24,
+%% the request to switch to 1.8 V, is outside it, so no CMD5 the table builds
+%% asks for 1.8 V or another voltage.
 -define(SDIO_OCR_3V3, 16#00300000).
 -define(IS_SDIO_FUNCTION(F), (is_integer(F) andalso F >= 0 andalso F =< 7)).
 -define(IS_SDIO_BLOCKS(Size, Count), (is_integer(Size) andalso Size >= 1 andalso Size =< ?SDIO_BLOCK_SIZE_MAX
@@ -625,8 +627,9 @@ sdio_issue(Regs, #sdio_plan{command = Command}) ->
 
 -doc """
 Block Index of a CMD53 write plan's bytes into `data`, in whole 32-bit words,
-the last padded with zeros: the controller sends the block's bytes alone, and
-the data port takes only whole words.
+the last padded with zeros: the data port takes only whole words, and the
+controller keeps a block's bytes alone, ignoring the excess of the last write
+(Host Controller 1.7.1 (8), p.7).
 """.
 -spec sdio_feed(erx_blk_sd_regs:regs(), sdio_plan(), term()) -> ok | {error, {feed, term()}}.
 sdio_feed(Regs, #sdio_plan{data = {write, Size, Count}, feed = Feed}, Index)

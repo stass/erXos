@@ -2,12 +2,14 @@
 %% SPDX-License-Identifier: BSD-2-Clause
 
 %% erx_blk_write's SDIO table (docs/design-wifi.md, "Commands go through
-%% erx_blk_write"): each command's argument against the fields of OpenBSD's
-%% sdmmc_ioreg.h:28-50 written out by hand, its response and data phase, the
-%% byte and block limits of CMD53, every refusal, and the two kinds: an SDIO
-%% plan issues only on a handle of kind sdio and an SD plan only on one of
-%% kind sd, both refused before any access (the recording stand-in for the
-%% device NIF, test/erlang/stand_in/erx_device.erl, sees nothing).
+%% erx_blk_write"): each command's argument against the fields of the SDIO
+%% Simplified Specification (5.1, p.35; 5.3, p.38) written out by hand, its
+%% response and data phase, the byte and block limits of CMD53, every refusal,
+%% and the two kinds: an SDIO plan issues only on a handle of kind sdio and an
+%% SD plan only on one of kind sd, both refused before any access (the
+%% recording stand-in for the device NIF, test/erlang/stand_in/erx_device.erl,
+%% sees nothing). Then erx_blk_sdhci:issue/4 runs a multi-block CMD53 read and
+%% write through the SDIO table on the stand-in.
 
 -module(erx_blk_write_sdio_tests).
 
@@ -86,15 +88,51 @@ refusals_test() ->
                {cmd, 17, 0}, {cmd, 0, 0}, garbage],
     [?assertMatch({error, {sdio_refused, _}}, ?W:sdio_plan(Step)) || Step <- Refused].
 
-%% A handle takes its kind from the record it opens: EMMC2's block record is sd, the legacy
-%% controller's sdio record is sdio, and a record of any other role opens nothing.
+%% A handle takes its kind from the record it opens: EMMC2's block sdhci record is sd, the
+%% legacy controller's sdio sdhci record is sdio, and a record of any other role or
+%% peripheral, a virtio block record among them, opens nothing.
 record_kind_test() ->
     erx_device:script(#{}),
     ?assertEqual(sd, erx_blk_sd_regs:kind(regs(block))),
     ?assertEqual(sdio, erx_blk_sd_regs:kind(regs(sdio))),
-    ?assertEqual({error, {role, net}}, erx_blk_sd_regs:open(#{role => net})),
-    ?assertEqual({error, {role, none}}, erx_blk_sd_regs:open(#{})),
+    ?assertEqual({error, {record, net, sdhci}}, erx_blk_sd_regs:open(#{role => net, peripheral => sdhci})),
+    ?assertEqual({error, {record, block, virtio_blk}},
+                 erx_blk_sd_regs:open(#{role => block, peripheral => virtio_blk})),
+    ?assertEqual({error, {record, sdio, none}}, erx_blk_sd_regs:open(#{role => sdio})),
+    ?assertEqual({error, {record, none, none}}, erx_blk_sd_regs:open(#{})),
     ?assertEqual([], erx_device:calls()).
+
+%% erx_blk_sdhci:issue/4 on an sdio handle, through the SDIO table: a CMD53 read of three
+%% 6-byte blocks takes two words per block from `data` and keeps the first six bytes of
+%% each, and a 2-block write feeds block 0, then block 1, each padded to whole words.
+%% Every interrupt word is delivered as a line message the test posts to itself.
+sdhci_issue_test() ->
+    Blocks = [<<B:8, (B + 1):8, (B + 2):8, (B + 3):8, (B + 4):8, (B + 5):8>> || B <- [16#10, 16#20, 16#30]],
+    Words = [W || Block <- Blocks, <<W:32/little>> <= <<Block/binary, 16#EE, 16#EE>>],
+    Read = plan({extended, read, 1, 16#100, incr, {blocks, 6, 3}}),
+    Cc = ?ERX_HW_SDHCI_INTERRUPT_RESPONSE_MASK,
+    Rr = ?ERX_HW_SDHCI_INTERRUPT_DATA_AVAIL_MASK,
+    Wr = ?ERX_HW_SDHCI_INTERRUPT_SPACE_AVAIL_MASK,
+    Tc = ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK,
+    ?assertEqual({data, 16#1000, iolist_to_binary(Blocks)},
+                 sdhci_issue(Read, #{data => Words, {resp, 0} => [16#1000], interrupt => [Cc, Rr, Rr, Rr bor Tc]})),
+    #{word := ReadWord} = ?W:sdio_command(Read),
+    ?assert(lists:member({command, ReadWord}, [Op || {_Us, Op} <- erx_device:calls()])),
+    Write = plan({extended, write, 1, 16#100, incr, {blocks, 6, <<1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12>>}}),
+    ?assertEqual({response, 16#1000},
+                 sdhci_issue(Write, #{{resp, 0} => [16#1000], interrupt => [Cc, Wr, Wr, Tc]})),
+    ?assertEqual([<<1, 2, 3, 4, 5, 6, 0, 0>>, <<7, 8, 9, 10, 11, 12, 0, 0>>],
+                 [B || {_Us, {write_fifo, data, B}} <- erx_device:calls()]).
+
+%% Issues Plan on an sdio handle with Script's reads, one line delivery per interrupt word.
+sdhci_issue(Plan, #{interrupt := Interrupts} = Script) ->
+    erx_device:script(Script#{present => [0]}),
+    Regs = regs(sdio),
+    Dev = erx_blk_sd_regs:device(Regs),
+    {ok, Irq} = erx_irq_line:attach(Dev, 0),
+    [self() ! {erx_irq, Dev, 0} || _ <- Interrupts],
+    {Answer, _Regs} = erx_blk_sdhci:issue(Regs, Plan, {line, Irq, 0}, 1000),
+    Answer.
 
 kinds_test() ->
     erx_device:script(#{}),
@@ -136,5 +174,5 @@ feed_test() ->
 
 %% A handle on a record of Role, opened through the device stand-in.
 regs(Role) ->
-    {ok, Regs} = erx_blk_sd_regs:open(#{role => Role}),
+    {ok, Regs} = erx_blk_sd_regs:open(#{role => Role, peripheral => sdhci}),
     Regs.

@@ -548,6 +548,10 @@ design does not have, to be deleted so no side-by-side table can show it under s
   retired before the next create. The suite passes today; either the comment is wrong or the order is
   a race. Settle by sizing the case as `system_domain` does (`SystemDomain::ROOM`) or by waiting for
   the kill's retirement before the next create, and correct the comment.
+* [Low] the device record fuzz target (`tools/fuzz/erx_device_record.rb`): its seeded fault
+  "keeping a drive number named twice" passes at `--seed 7` (caught at seed 1), so whether the
+  target guards drives/2's duplicate refusal depends on the seed; the generator should make a
+  repeated drive number in every run, as its other seeds' faults are made.
 * [Medium] host tests, `test/fixtures/erlang_build.rb` and each `test/host/*_test.rb` that lists its
   test modules (`TESTS`): the list is kept by hand, so a test module that starts calling another test
   module fails only when the case runs, with `undef` (`erx_f2fs_volume_test.rb` lacked

@@ -45,7 +45,7 @@ r4() ->
     W = word(),
     case ?C:r4(W) of
         {ok, #{ready := Ready, functions := F, memory := M, ocr := Ocr}} ->
-            {Ready, F, M, Ocr} =:= {bit(W, 31), (W bsr 28) band 7, bit(W, 27), W band 16#00FFFFF0}
+            {Ready, F, M, Ocr} =:= {bit(W, 31), (W bsr 28) band 7, bit(W, 27), W band 16#00FFFF00}
                 orelse error({r4, W}),
             accepted;
         {error, malformed} when not is_integer(W); W < 0; W > ?MASK32 ->
