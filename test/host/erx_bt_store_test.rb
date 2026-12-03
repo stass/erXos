@@ -20,6 +20,8 @@ class ErxBtStoreTest < Minitest::Test
   DEADLINE_SECONDS = '300'
   STATE = 'erlang/apps/erx_bt/src/erx_bt_state.erl'
   STORE = 'erlang/apps/erx_bt/src/erx_bt_store.erl'
+  # Where the cases' waiter sends a link's request to the store.
+  WAITER_SEND = 'Store ! {erx_bt_link, Link, Request}'
   STATE_FILE = 'erlang/apps/erx_bt/src/erx_bt_state_file.erl'
   PRIVATE_FILE = 'erlang/apps/erx/src/erx_private_file.erl'
 
@@ -293,12 +295,17 @@ class ErxBtStoreTest < Minitest::Test
   # refuses a bond, ends the store at failure/1, before the store answers the link or
   # tells the window. The store reports only the class of what it raised, keeping its
   # terms and stack out of every report, so the case sees the store end `raised error` on
-  # the keep that the unmodified store answers `bonds_full`.
+  # the keep that the unmodified store answers `bonds_full`. The cases' waiter pauses
+  # after it sends a request, so the store has ended before the waiter waits: the reason
+  # still reaches it, because the waiter watches the store before it asks.
   def test_a_stray_reason_fails_at_its_producer
     anchor = '{error, failure(bonds_full)}'
     source = File.binread(File.join(ErlangBuild::ROOT, STORE))
+    tests = File.binread(File.join(ErlangBuild::ROOT, TESTS.first))
     assert_equal 1, source.scan(anchor).size, 'stray reason anchor is not unique'
-    output, status = run_cases({ STORE => source.sub(anchor) { anchor.sub('bonds_full', 'bonds_ful') } },
+    assert_equal 1, tests.scan(WAITER_SEND).size, 'waiter anchor is not unique'
+    output, status = run_cases({ STORE => source.sub(anchor) { anchor.sub('bonds_full', 'bonds_ful') },
+                                 TESTS.first => tests.sub(WAITER_SEND) { "#{WAITER_SEND},\n    timer:sleep(500)" } },
                                ErlangBuild.eunit_spec(TESTS, 'keep_refuses_a_kept_identity_and_a_ninth_bond_test'))
     refute status.success?, 'a stray reason passed'
     assert_match(/keep_refuses_a_kept_identity_and_a_ninth_bond_test[^\n]*\*failed\*(?:(?!erx_bt_store_tests: ).)*?store_down,\s*{shutdown,\s*{raised,\s*error,/m, output)

@@ -359,13 +359,20 @@ fake_link() ->
 
 paired(N) -> maps:with([identity, irk, ltk, level], bond(N)).
 
-keep(Link, N) ->
-    erx_bt_store ! {erx_bt_link, Link, {keep, 7, paired(N), #{{nus, tx} => notify, {nus, rx} => none}}}.
+keep_request(N) -> {keep, 7, paired(N), #{{nus, tx} => notify, {nus, rx} => none}}.
 
-%% The store's answer to a `keep`, or, if the store ends first, why it ended, so a failure
-%% in the store names its own function.
-kept(Link) ->
-    Monitor = monitor(process, erx_bt_store),
+%% The store's answer when Link asks it to keep bond(N).
+keep(Link, N) -> link_asks(Link, keep_request(N)).
+
+%% The store's answer to Link's request, or, if the store ends first, why it ended, so a
+%% failure in the store names its own function. The monitor is set before the request
+%% is sent, so it sees the store's own reason however soon the store ends; set after, it
+%% could find the store gone and see only `noproc`. A send to the pid, unlike one to the
+%% name, does not raise when the store is already gone.
+link_asks(Link, Request) ->
+    Store = whereis(erx_bt_store),
+    Monitor = monitor(process, Store),
+    Store ! {erx_bt_link, Link, Request},
     receive
         {link, Link, {store, {kept, Answer}}} -> demonitor(Monitor, [flush]), Answer;
         {'DOWN', Monitor, process, _, Why} -> {store_down, Why}
@@ -384,8 +391,7 @@ start_reading_none_makes_the_address_test() ->
     ?assertEqual(read, erx_bt_store:known()),
     ?assertEqual(Address, erx_bt_store:address()),
     Link = fake_link(),
-    keep(Link, 1),
-    {ok, Id} = kept(Link),
+    {ok, Id} = keep(Link, 1),
     ?assertEqual(#{address => Address, bonds => [(bond(1))#{id := Id, subscriptions := #{{<<"nus">>, <<"tx">>} => notify}}]},
                  medium(Script)),
     stop(Store).
@@ -409,8 +415,7 @@ start_unread(Get, Reason) ->
     ?assertEqual({unknown, start}, erx_bt_store:known()),
     ?assertEqual(none, erx_bt_store:resolve({public, <<0, 0, 0, 0, 0, 1>>})),
     Link = fake_link(),
-    keep(Link, 2),
-    ?assertEqual({error, unavailable}, kept(Link)),
+    ?assertEqual({error, unavailable}, keep(Link, 2)),
     ?assertEqual({failed, unavailable}, outcome(Link)),
     ?assertEqual({error, eio}, erx_bt_store:forget(id(1))),
     ?assertEqual([{public, <<0, 0, 0, 0, 0, 1>>}], identities(medium(Script))),
@@ -425,14 +430,12 @@ start_unread(Get, Reason) ->
 unconfirmed_put_reads_before_the_next_change_test() ->
     {Store, Script} = start(blob([]), [], [landed]),
     First = fake_link(),
-    keep(First, 1),
-    ?assertEqual({error, unavailable}, kept(First)),
+    ?assertEqual({error, unavailable}, keep(First, 1)),
     ?assertEqual({failed, unavailable}, outcome(First)),
     ?assertMatch(#{store := unknown, reason := store_unavailable, bonds := []}, erx_bt_store:facts()),
     ?assertEqual({unknown, put}, erx_bt_store:known()),
     Second = fake_link(),
-    keep(Second, 2),
-    ?assertMatch({ok, <<_:256>>}, kept(Second)),
+    ?assertMatch({ok, <<_:256>>}, keep(Second, 2)),
     ?assertEqual([identity(1), identity(2)], identities(medium(Script))),
     ?assertEqual(identities(medium(Script)), [I || {I, _} <- maps:get(bonds, erx_bt_store:facts())]),
     ?assertEqual(read, erx_bt_store:known()),
@@ -448,7 +451,7 @@ keep_of_a_dead_link_still_reaches_the_window_test() ->
     Link = spawn(fun() -> ok end),
     Monitor = monitor(process, Link),
     receive {'DOWN', Monitor, _, _, _} -> ok end,
-    keep(Link, 1),
+    erx_bt_store ! {erx_bt_link, Link, keep_request(1)},
     ?assertMatch({bonded, #{id := <<_:256>>, address := <<0, 0, 0, 0, 0, 1>>, type := public, level := authenticated}}, outcome(Link)),
     ?assertEqual([identity(1)], identities(medium(Script))),
     ?assertMatch(#{links := 0}, erx_bt_store:facts()),
@@ -457,11 +460,9 @@ keep_of_a_dead_link_still_reaches_the_window_test() ->
 keep_refuses_a_kept_identity_and_a_ninth_bond_test() ->
     {Store, Script} = start(blob([bond(N) || N <- lists:seq(1, 8)]), [], []),
     Link = fake_link(),
-    keep(Link, 3),
-    ?assertEqual({error, already_bonded}, kept(Link)),
+    ?assertEqual({error, already_bonded}, keep(Link, 3)),
     ?assertEqual({failed, already_bonded}, outcome(Link)),
-    keep(Link, 9),
-    ?assertEqual({error, bonds_full}, kept(Link)),
+    ?assertEqual({error, bonds_full}, keep(Link, 9)),
     ?assertEqual({failed, bonds_full}, outcome(Link)),
     ?assertEqual(8, length(identities(medium(Script)))),
     stop(Store).
@@ -514,8 +515,7 @@ bonds_are_records_in_the_order_of_their_ids_test() ->
     {Store, _} = start(blob([(bond(1))#{id := id(9)}, bond(2)]), [], [lost]),
     ?assertEqual({ok, [record(id(2), 2), record(id(9), 1)]}, erx_bt_store:bonds()),
     Link = fake_link(),
-    keep(Link, 3),
-    ?assertEqual({error, unavailable}, kept(Link)),
+    ?assertEqual({error, unavailable}, keep(Link, 3)),
     ?assertEqual({unknown, put}, erx_bt_store:known()),
     ?assertEqual({ok, [record(id(2), 2), record(id(9), 1)]}, erx_bt_store:bonds()),
     stop(Store),
@@ -531,8 +531,7 @@ bond_id_is_drawn_at_keep_test() ->
     {Store, Script} = start(none, [], []),
     Pair = fun() ->
                    Link = fake_link(),
-                   keep(Link, 1),
-                   {ok, Id} = kept(Link),
+                   {ok, Id} = keep(Link, 1),
                    ?assertEqual({bonded, record(Id, 1)}, outcome(Link)),
                    Id
            end,
@@ -555,8 +554,7 @@ bond_id_owes_nothing_to_a_lost_state_test() ->
     {Store, _} = start(blob([bond(1)]), [garbage], []),
     ?assertEqual(ok, erx_bt_store:forget(all)),
     Link = fake_link(),
-    keep(Link, 2),
-    {ok, Id} = kept(Link),
+    {ok, Id} = keep(Link, 2),
     ?assertNotEqual(maps:get(id, bond(1)), Id),
     stop(Store).
 
@@ -571,8 +569,7 @@ bond_id_drawn_again_on_a_clash_test() ->
              end,
     {Store, Script} = start(blob([bond(1)]), [], [], 500, #{id_source => Source}),
     Link = fake_link(),
-    keep(Link, 2),
-    {ok, Id} = kept(Link),
+    {ok, Id} = keep(Link, 2),
     ?assertNotEqual(maps:get(id, bond(1)), Id),
     ?assertEqual([id(1), Id], [Kept || #{id := Kept} <- maps:get(bonds, medium(Script))]),
     stop(Store).
@@ -584,8 +581,7 @@ two_identities_of_one_address_test() ->
     {Store, Script} = start(none, [], []),
     Pair = fun(Type) ->
                    Link = fake_link(),
-                   erx_bt_store ! {erx_bt_link, Link, {keep, 7, (paired(1))#{identity := {Type, Octets}}, #{}}},
-                   {ok, Id} = kept(Link),
+                   {ok, Id} = link_asks(Link, {keep, 7, (paired(1))#{identity := {Type, Octets}}, #{}}),
                    Id
            end,
     Public = Pair(public),
@@ -608,17 +604,14 @@ subscriptions_and_served_change_the_links_bond_test() ->
     Test = self(),
     Link = spawn(fun() -> _ = erx_bt_store:resolve(identity(1)), forward(Test, link) end),
     wait_links(1),
-    erx_bt_store ! {erx_bt_link, Link, {subscriptions, #{{nus, tx} => indicate}}},
-    ?assertEqual({ok, id(1)}, kept(Link)),
+    ?assertEqual({ok, id(1)}, link_asks(Link, {subscriptions, #{{nus, tx} => indicate}})),
     erx_bt_store ! {erx_bt_link, Link, {served, <<3:256>>}},
     #{bonds := [Bond]} = (fun W() -> case medium(Script) of #{bonds := [#{hash := <<3:256>>}]} = M -> M;
                                                             _ -> timer:sleep(10), W() end end)(),
     ?assertEqual(#{{<<"nus">>, <<"tx">>} => indicate}, maps:get(subscriptions, Bond)),
-    erx_bt_store ! {erx_bt_link, Link, {subscriptions, #{}}},
-    ?assertEqual({error, unavailable}, kept(Link)),
+    ?assertEqual({error, unavailable}, link_asks(Link, {subscriptions, #{}})),
     Stranger = fake_link(),
-    erx_bt_store ! {erx_bt_link, Stranger, {subscriptions, #{}}},
-    ?assertEqual({error, unavailable}, kept(Stranger)),
+    ?assertEqual({error, unavailable}, link_asks(Stranger, {subscriptions, #{}})),
     stop(Store).
 
 %% Every backend call ends at bt_store_timeout_ms itself: a get at the start, a put of a
@@ -632,8 +625,7 @@ backend_that_never_answers_test_() ->
         stop(Hung),
         {Store, _} = start(blob([]), [], [hang], ?ERX_BT_STORE_TIMEOUT_MS),
         Link = fake_link(),
-        keep(Link, 1),
-        ?assertEqual({error, unavailable}, kept(Link)),
+        ?assertEqual({error, unavailable}, keep(Link, 1)),
         ?assertEqual({failed, unavailable}, outcome(Link)),
         ?assertMatch(#{store := unknown, reason := store_unavailable}, erx_bt_store:facts()),
         stop(Store),
@@ -643,8 +635,7 @@ backend_that_never_answers_test_() ->
         Test = self(),
         Writer = spawn(fun() -> _ = erx_bt_store:resolve(identity(1)), forward(Test, link) end),
         wait_links(1),
-        erx_bt_store ! {erx_bt_link, Writer, {subscriptions, #{{nus, tx} => notify}}},
-        ?assertEqual({error, unavailable}, kept(Writer)),
+        ?assertEqual({error, unavailable}, link_asks(Writer, {subscriptions, #{{nus, tx} => notify}})),
         ?assertMatch(#{store := unknown, reason := store_unavailable}, erx_bt_store:facts()),
         ?assertMatch(#{subscriptions := Kept} when map_size(Kept) =:= 0, erx_bt_store:resolve(identity(1))),
         stop(Bonded)
@@ -944,7 +935,7 @@ explore(Known, Request, Put, Reread) ->
                        unknown_put -> {[read, Reread], [lost, Put]}
                    end,
     {Store, Script} = start(blob([bond(1)]), Gets, Puts),
-    Known =:= unknown_put andalso begin L = fake_link(), keep(L, 9), {error, unavailable} = kept(L) end,
+    Known =:= unknown_put andalso begin L = fake_link(), {error, unavailable} = keep(L, 9) end,
     Answer = request(Request),
     Expected = model(Known, Request, Put, Reread),
     Case = {Known, Request, Put, Reread},
@@ -953,8 +944,8 @@ explore(Known, Request, Put, Reread) ->
     Store1 =:= read andalso ?assertEqual({Case, identities(medium(Script))}, {Case, [I || {I, _} <- Bonds]}),
     stop(Store).
 
-request(keep_new) -> L = fake_link(), keep(L, 2), unnamed(kept(L), outcome(L));
-request(keep_kept) -> L = fake_link(), keep(L, 1), unnamed(kept(L), outcome(L));
+request(keep_new) -> L = fake_link(), Kept = keep(L, 2), unnamed(Kept, outcome(L));
+request(keep_kept) -> L = fake_link(), Kept = keep(L, 1), unnamed(Kept, outcome(L));
 request(forget_one) -> erx_bt_store:forget(id(1));
 request(forget_missing) -> erx_bt_store:forget(id(5));
 request(forget_all) -> erx_bt_store:forget(all).
@@ -1008,8 +999,7 @@ failed_forget_all_after_an_unread_start_changes_nothing_test() ->
     {Store, Script} = start(blob([bond(1)]), [unavailable], [lost]),
     ?assertEqual({error, eio}, erx_bt_store:forget(all)),
     Link = fake_link(),
-    keep(Link, 2),
-    ?assertEqual({error, unavailable}, kept(Link)),
+    ?assertEqual({error, unavailable}, keep(Link, 2)),
     ?assertEqual(#{address => ?ADDRESS, bonds => [bond(1)]}, medium(Script)),
     ?assertMatch(#{store := unknown}, erx_bt_store:facts()),
     stop(Store).
@@ -1047,8 +1037,7 @@ forget_all_over_an_unreadable_file() ->
 kept_bonds_resolve_after_an_unconfirmed_put_test() ->
     {Store, _} = start(blob([bond(1)]), [], [lost]),
     Link = fake_link(),
-    keep(Link, 2),
-    ?assertEqual({error, unavailable}, kept(Link)),
+    ?assertEqual({error, unavailable}, keep(Link, 2)),
     ?assertMatch(#{store := unknown}, erx_bt_store:facts()),
     ?assertMatch(#{identity := {public, <<0, 0, 0, 0, 0, 1>>}}, erx_bt_store:resolve(identity(1))),
     stop(Store).
@@ -1066,8 +1055,7 @@ late_put_to_the_slot(Restarted) ->
     Backend = #{get => fun() -> ask(Slot, {get, self()}) end, put => held_put(Front)},
     Store = start_backend(Backend, 300),
     Link = fake_link(),
-    keep(Link, 2),
-    ?assertEqual({error, unavailable}, kept(Link)),
+    ?assertEqual({error, unavailable}, keep(Link, 2)),
     Forgetting = case Restarted of
                      true -> stop(Store), start_backend(Backend, 300);
                      false -> Store
@@ -1096,8 +1084,7 @@ late_put_to_the_development_file_test() ->
     Backend = #{get => fun() -> erx_bt_state_file:get(Dir) end, put => held_put(Storage)},
     Store = start_backend(Backend, 300),
     Link = fake_link(),
-    keep(Link, 2),
-    ?assertEqual({error, unavailable}, kept(Link)),
+    ?assertEqual({error, unavailable}, keep(Link, 2)),
     ?assertEqual(ok, erx_bt_store:forget(id(1))),
     Storage ! release,
     ?assertMatch({error, _}, receive {landed, Late} -> Late after 5000 -> not_landed end),
@@ -1124,14 +1111,12 @@ stale_put_fails_the_change_and_reads_before_the_next_test() ->
     {Store, Script} = start(blob([bond(1)]), [], []),
     2 = ask(Script, {publish, blob([bond(1), bond(3)]), self()}),
     First = fake_link(),
-    keep(First, 2),
-    ?assertEqual({error, unavailable}, kept(First)),
+    ?assertEqual({error, unavailable}, keep(First, 2)),
     ?assertEqual({failed, unavailable}, outcome(First)),
     ?assertMatch(#{store := unknown, reason := store_stale, bonds := [_]}, erx_bt_store:facts()),
     ?assertEqual({unknown, put}, erx_bt_store:known()),
     Second = fake_link(),
-    keep(Second, 2),
-    ?assertMatch({ok, <<_:256>>}, kept(Second)),
+    ?assertMatch({ok, <<_:256>>}, keep(Second, 2)),
     ?assertEqual([identity(1), identity(3), identity(2)], identities(medium(Script))),
     ?assertMatch(#{store := read, reason := none, bonds := [_, _, _]}, erx_bt_store:facts()),
     stop(Store).
@@ -1150,8 +1135,7 @@ state_file_step_failing_under_the_store_test() ->
     ok = filelib:ensure_dir(Obstacle),
     ok = file:write_file(Obstacle, <<>>),
     First = fake_link(),
-    keep(First, 2),
-    ?assertEqual({error, unavailable}, kept(First)),
+    ?assertEqual({error, unavailable}, keep(First, 2)),
     ?assertEqual({failed, unavailable}, outcome(First)),
     ?assertMatch(#{store := unknown}, erx_bt_store:facts()),
     {ok, Left} = file:list_dir(Dir),
@@ -1160,8 +1144,7 @@ state_file_step_failing_under_the_store_test() ->
     ok = file:delete(Obstacle),
     ok = file:del_dir(filename:dirname(Obstacle)),
     Second = fake_link(),
-    keep(Second, 2),
-    ?assertMatch({ok, <<_:256>>}, kept(Second)),
+    ?assertMatch({ok, <<_:256>>}, keep(Second, 2)),
     {ok, _, Kept} = erx_bt_state_file:get(Dir),
     ?assertMatch({ok, #{bonds := [_, _]}}, erx_bt_state:decode(Kept)),
     stop(Store),
