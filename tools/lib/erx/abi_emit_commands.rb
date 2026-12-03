@@ -31,7 +31,9 @@ module Erx
          ' * name order. A command answers to name and, where it is not NULL, to ddb;',
          ' * units, where it is not NULL, holds the letters it takes after a slash;',
          ' * arity is the most arguments it takes; help is its line of help, the',
-         ' * same line the tool prints for it, text to print as data.',
+         ' * same line the tool prints for it, text to print as data. Each entry lists',
+         ' * those fields in that order, at the index its identifier names: the table',
+         ' * is plain C17 and C++17, as every seam header is.',
          ' */',
          '#ifndef ERX_CORE_ABI_HOLD_COMMANDS_H', '#define ERX_CORE_ABI_HOLD_COMMANDS_H', '',
          '#include <stddef.h>', '#include <stdint.h>', '',
@@ -48,11 +50,12 @@ module Erx
          '#endif /* ERX_CORE_ABI_HOLD_COMMANDS_H */', ''].join("\n")
       end
 
+      # Positional, not designated: C++17 has no designated initializers, and the
+      # entries follow the enum because both come from the same rows in order.
       def entry(row)
-        ["\t[#{identifier(row)}] = {",
-         "\t\t.name = #{literal(row.name)},", "\t\t.ddb = #{literal(row.ddb)},", "\t\t.units = #{literal(row.units)},",
-         "\t\t.arity = #{row.arity},", "\t\t.help = #{literal(row.help_line)},",
-         "\t},"]
+        ["\t/* #{identifier(row)} */",
+         "\t{ #{[row.name, row.ddb, row.units].map { |text| literal(text) }.join(', ')}, #{row.arity},",
+         "\t    #{literal(row.help_line)} },"]
       end
 
       def identifier(row) = "ERX_HOLD_COMMAND_#{row.name.upcase.tr(' ', '_')}"
