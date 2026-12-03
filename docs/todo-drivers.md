@@ -957,11 +957,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   it. On the board the rate is the one the controller divides: with the slot's pins in ALT3 the card comes up at
   20,833,374 Hz, 250,000,496 Hz divided by 12 (the SDIO host's `card up` line,
   `~/erxos-scratch/logs-w0/step6f/console.log`:335-336). Still open: whether `config.txt` moves the rate.
-* [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR and
-  FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not layouts of
-  `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments are. Declare them there as `wire_le` layouts with `bits`
+* [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR's
+  bits, the FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not
+  layouts of `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments and the CCCR's offsets are. Declare them there as `wire_le` layouts with `bits`
   ranges, which `erx_abi_layout` codes as maps ([design-abi.md](design-abi.md#layouts-in-erlang)), and replace the
   macros with the generated codec.
+* [Low] WiFi, the frame cores' unnamed bits ([design-wifi.md](design-wifi.md#the-chip)): `erx_bwfm_sdpcm` and
+  `erx_bwfm_bcdc` refuse, as `flags`, a header that sets a bit neither driver names (the SDPCM channel byte's bits
+  6:4, the BCDC control flags' 11:2, the data header's flags 1:0, priority 7:3 and second flags 7:4). W1's board
+  run confirms the firmware sets none; a bit it does set gets a named range in `abi/formats/bwfm.txt`.
 * [Low] pin control, the host link's overlay (`hw/dts/raspi4b-uart3.dtso`): remove `pinctrl-names` and `pinctrl-0`,
   which nothing reads and which state rows 4 and 5 of the header map a second time.
 * [Low] pin control, `erx_pins_bcm2711` (`erlang/apps/erx_pins/src/erx_pins_bcm2711.erl`): a pin's field is read

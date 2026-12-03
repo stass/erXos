@@ -135,13 +135,17 @@ layout bwfm_sdpcm_hw wire_le 4 4
   field length u16 0
   field check u16 2
 
-# SDPCM's software header: the sequence number, the channel in the low 4 bits of the
-# channel byte, the next frame's length in 16-byte units, the data's offset from the
-# frame's start, flow control, the highest sequence number the chip takes, and a
-# reserved word (h:164-178).
+# SDPCM's software header: the sequence number, the channel byte, the next frame's
+# length in 16-byte units, the data's offset from the frame's start, flow control, the
+# highest sequence number the chip takes, and a reserved word (h:164-178). The channel
+# byte holds the channel in its low 4 bits (h:167-172) and, in bit 7, the flag that
+# marks a glom descriptor (brcmfmac sdio.c:1343); neither driver names bits 4 to 6,
+# so a header with one set is refused.
 layout bwfm_sdpcm_sw wire_le 4 8
   field sequence u8 0
   field channel u8 1
+    bits number 0 3
+    bits glom_descriptor 7 7
   field next_length u8 2
   field data_offset u8 3
   field flow_control u8 4
@@ -152,34 +156,47 @@ limit bwfm_channel_control u8 0
 limit bwfm_channel_event u8 1
 limit bwfm_channel_data u8 2
 limit bwfm_channel_glom u8 3
-limit bwfm_channel_mask u8 0x0f
+# A frame's length is 16 bits, so one read is at most 65,536 bytes once rounded, the
+# buffer OpenBSD reads into (if_bwfm_sdio.c:266); a glom's subframes together are
+# bounded by it. A data or event frame is at most 2,048 bytes, brcmfmac's
+# MAX_RX_DATASZ (sdio.c:304, 1419-1425). A list sends at most 32 frames
+# (if_bwfm_sdio.c:1093).
+limit bwfm_frame_bytes u32 65536
+limit bwfm_data_bytes u32 2048
+limit bwfm_list_frames u32 32
 
 # BCDC's control header: the command, the length, the flags and the status; the flags
 # carry an error bit, the set bit, the interface in bits 15:12 and the request's id in
-# bits 31:16 (reg:314-329). The commands that get and set a named variable (reg:310-311).
+# bits 31:16, and no driver names bits 11:2, so a reply with one set is refused
+# (reg:314-329). The commands that get and set a named variable (reg:310-311).
 layout bwfm_bcdc_control wire_le 4 16
   field command u32 0
   field length u32 4
   field flags u32 8
+    bits error 0 0
+    bits set 1 1
+    bits interface 12 15
+    bits id 16 31
   field status u32 12
-limit bwfm_bcdc_error u32 0x1
-limit bwfm_bcdc_set u32 0x2
-limit bwfm_bcdc_interface_shift u32 12
-limit bwfm_bcdc_interface_mask u32 0xf
-limit bwfm_bcdc_id_shift u32 16
-limit bwfm_bcdc_id_mask u32 0xffff
 limit bwfm_command_get_var u32 262
 limit bwfm_command_set_var u32 263
-# BCDC's data header: the flags, with the protocol version in bits 7:4, the priority, the
-# interface in the low 4 bits of the second flags, and the data's offset in 4-byte words
+# BCDC's data header: the flags, with the checksum-good bit of a received frame in
+# bit 2, the checksum-needed bit of a sent one in bit 3 and the protocol version in
+# bits 7:4; the priority in bits 2:0; the interface in the low 4 bits of the second
+# flags; and the data's offset in 4-byte words. No driver names the other bits, so a
+# header with one set is refused
 # (reg:331-341).
 layout bwfm_bcdc_data wire_le 4 4
   field flags u8 0
+    bits sum_good 2 2
+    bits sum_needed 3 3
+    bits version 4 7
   field priority u8 1
+    bits user_priority 0 2
   field flags2 u8 2
+    bits interface 0 3
   field data_offset u8 3
 limit bwfm_bcdc_version u8 2
-limit bwfm_bcdc_version_shift u8 4
 # The control deadline: brcmfmac waits 2.5 s for a control reply (FreeBSD brcmfmac
 # sdio.c:39-40), where OpenBSD waits 1 s (bwfm.c:1707).
 limit bwfm_control_ms u32 2500
