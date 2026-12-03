@@ -14,19 +14,10 @@
 -define(EVENT_REASONS, [short, ethertype, oui, subtype, length, unknown]).
 -define(BCDC_REASONS, [short, flags, data_offset]).
 
-%% An event frame: the BCDC data header (version 2, offset 0), the Ethernet header,
-%% Broadcom's header and the event message, then Data, with the fields Over replaces.
+%% An event frame as the fake chip sends it (erx_bwfm_fake:event_frame/1), from ?ADDRESS,
+%% then Data, with the fields Over replaces.
 frame(Over, Data) ->
-    F = maps:merge(#{ethertype => 16#886c, oui => <<0, 16#10, 16#18>>, subtype => 1, type => 16,
-                     status => 0, reason => 0, length => byte_size(Data), name => <<"wlan0", 0:88>>},
-                   Over),
-    #{ethertype := Ethertype, oui := Oui, subtype := Subtype, type := Type, status := Status,
-      reason := Reason, length := Length, name := Name} = F,
-    <<16#20, 0, 0, 0,
-      16#ff, 16#ff, 16#ff, 16#ff, 16#ff, 16#ff, 0, 16#10, 16#18, 1, 2, 3, Ethertype:16,
-      16#8000:16, (Length + 48):16, 0, Oui/binary, Subtype:16,
-      2:16, 0:16, Type:32, Status:32, Reason:32, 0:32, Length:32, ?ADDRESS/binary, Name:16/binary, 0, 0,
-      Data/binary>>.
+    erx_bwfm_fake:event_frame(maps:merge(#{address => ?ADDRESS, data => Data}, Over)).
 
 link_event_decodes_to_its_record_test() ->
     ?assertEqual({ok, #{kind => link, status => 1, reason => 2, address => ?ADDRESS, data => <<"abc">>}},

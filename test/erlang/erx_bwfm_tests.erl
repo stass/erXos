@@ -15,6 +15,8 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
+-export([boot/3, files/1]).
+
 -define(CALL_MS, 30000).
 -define(CHIPCOMMON, 16#18000000).
 %% A CYW43455's chip id register: id 0x4345, revision 6, and a package and core count
@@ -249,10 +251,14 @@ drive(Options, Files) ->
     Host = host(cyw43455(Options)),
     {ok, #{ref := Ref}} = erx_sdio_host:attach(Host, self(), ?CALL_MS),
     try
-        drive(erx_bwfm_boot:start(Files), Host, Ref, 0, [])
+        boot(Host, Ref, Files)
     after
         stop(Host)
     end.
+
+%% The bring-up of Files driven over an attached Host; the fake chip's tests run it too.
+boot(Host, Ref, Files) ->
+    drive(erx_bwfm_boot:start(Files), Host, Ref, 0, []).
 
 drive({{run, Steps}, Boot}, Host, Ref, Now, Lists) ->
     drive(erx_bwfm_boot:next(erx_sdio_host:run(Host, Ref, Steps, ?CALL_MS), Now, Boot), Host, Ref, Now,
@@ -264,33 +270,11 @@ drive({{wait, Ms}, Boot}, Host, Ref, Now, Lists) ->
 drive({Result, done}, _Host, _Ref, Now, Lists) ->
     {Result, Now, lists:reverse(Lists)}.
 
-%% The stand-in chip: the ROM names the common, 802.11, SDIO (revision 21, so KSO runs)
-%% and CR4 cores with their wrappers, and a PMU in the common core (of revision 28 unless
-%% given, a synthetic value); Options set the waits' lateness, the chip id, the ROM
-%% pointer, the banks, the common core's and the PMU's capabilities, the save-and-restore
-%% word and a byte stored corrupt.
+%% The fake chip (erx_bwfm_fake:card/1), whose Options set the waits' lateness, the chip
+%% id, the ROM pointer, the banks, the capabilities, the save-and-restore word and a byte
+%% stored corrupt.
 cyw43455(Options) ->
-    Rom = iolist_to_binary(
-            [[erx_bwfm_chip_tests:component(Id, 0, 1, Rev), erx_bwfm_chip_tests:address(Base, 0),
-              erx_bwfm_chip_tests:address(Wrapper, 2)]
-             || {{Id, Rev, Base}, Wrapper} <- lists:zip([{16#800, 40, ?CHIPCOMMON}, {16#812, 7, 16#18001000},
-                                                         {16#829, 21, ?SDIO}, {16#83E, 1, ?CR4}], ?WRAPPERS)]
-            ++ [<<16#F:32/little>>]),
-    Banks = maps:get(banks, Options, ?BANKS),
-    Pointer = maps:get(rom_pointer, Options, ?ROM),
-    Words = maps:from_list([{Pointer + 4 * N, W} || {N, W} <- lists:enumerate(0, [W || <<W:32/little>> <= Rom])]),
-    Cap = case length(Banks) of 4 -> 16#13; N -> N end,
-    erx_sdio_standin:card(
-      #{functions => 2,
-        backplane => Words#{?CHIPCOMMON => maps:get(id, Options, ?CHIP_ID(6)),
-                            ?CHIPCOMMON + ?ERX_BWFM_CHIP_ROM_POINTER => Pointer,
-                            ?CHIPCOMMON + ?ERX_BWFM_CHIP_CAPABILITIES => maps:get(capabilities, Options,
-                                                                                  ?ERX_BWFM_CHIP_PMU),
-                            ?CHIPCOMMON + ?ERX_BWFM_PMU_CAPABILITIES => maps:get(pmu_capabilities, Options, 28),
-                            ?CR4 + ?ERX_BWFM_CR4_CAP => Cap},
-        chip => #{late => maps:get(late, Options, #{}), wrappers => ?WRAPPERS, cr4 => ?CR4, banks => Banks,
-                  pmu => ?CHIPCOMMON, sr => maps:get(sr, Options, ?ERX_BWFM_PMU_SR_ENABLED),
-                  corrupt => maps:get(corrupt, Options, none)}}).
+    erx_bwfm_fake:card(Options).
 
 %% A synthetic firmware of Size bytes, its first word the reset vector, and the NVRAM text.
 files(Size) ->

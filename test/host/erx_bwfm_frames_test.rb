@@ -20,7 +20,7 @@ class ErxBwfmFramesTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_wifi].freeze
   TESTS = %w[test/erlang/erx_bwfm_sdpcm_tests.erl test/erlang/erx_bwfm_bcdc_tests.erl
-             test/erlang/erx_bwfm_event_tests.erl].freeze
+             test/erlang/erx_bwfm_event_tests.erl test/erlang/erx_bwfm_fake.erl].freeze
   SDPCM = 'erlang/apps/erx_wifi/src/erx_bwfm_sdpcm.erl'
   BCDC = 'erlang/apps/erx_wifi/src/erx_bwfm_bcdc.erl'
   EVENT = 'erlang/apps/erx_wifi/src/erx_bwfm_event.erl'

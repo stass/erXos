@@ -22,11 +22,14 @@ class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk erx_wifi].freeze
   TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_chip_tests.erl test/erlang/erx_sdio_standin.erl
+                 test/erlang/erx_bwfm_fake.erl test/erlang/erx_bwfm_fake_tests.erl test/erlang/erx_fault_plan.erl
                  test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   BWFM = 'erlang/apps/erx_wifi/src/erx_bwfm.erl'
   BOOT = 'erlang/apps/erx_wifi/src/erx_bwfm_boot.erl'
   SDIO = 'erlang/apps/erx_blk/src/erx_sdio.erl'
+  SDPCM = 'erlang/apps/erx_wifi/src/erx_bwfm_sdpcm.erl'
+  BCDC = 'erlang/apps/erx_wifi/src/erx_bwfm_bcdc.erl'
 
   # Each fault: the module, the text replaced, its replacement, and the one case that must
   # fail with it.
@@ -106,13 +109,19 @@ class ErxBwfmTest < Minitest::Test
               case_name: 'save_restore_needs_pmu_revision_17_test'),
     Fault.new(name: "the PMU's capabilities read without the common core's PMU bit", source: BOOT,
               from: 'when Capabilities band ?ERX_BWFM_CHIP_PMU =/= 0 ->', to: 'when Capabilities >= 0 ->',
-              case_name: 'save_restore_needs_pmu_revision_17_test')
+              case_name: 'save_restore_needs_pmu_revision_17_test'),
+    Fault.new(name: 'the window one frame wider than the chip granted', source: SDPCM,
+              from: 'min(open(Window), ?ERX_BWFM_LIST_FRAMES)', to: 'min(open(Window) + 1, ?ERX_BWFM_LIST_FRAMES)',
+              case_name: 'window_is_honoured_and_can_stall_test'),
+    Fault.new(name: 'a reply taken whatever its id', source: BCDC,
+              from: "{Waited, _} when Waited =/= Id -> throw({drop, {bcdc, id}});\n        ", to: '',
+              case_name: 'reply_of_another_id_is_dropped_test')
   ].freeze
 
   def test_bring_up_passes_under_eunit
     Dir.mktmpdir('erx-bwfm-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: LOG)
-      output, status = eunit(work, 'erx_bwfm_tests')
+      output, status = eunit(work, '[erx_bwfm_tests, erx_bwfm_fake_tests]')
       assert ErlangBuild.eunit_passed?(output, status), output
     end
   end

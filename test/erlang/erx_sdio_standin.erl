@@ -8,7 +8,9 @@
 %% time out a command or raise R5 flags, so each failure path and each deadline runs. As a
 %% CYW43455 it reports its function count, sets I/O Ready in CCCR 03h a number of reads
 %% after an enable, and answers a 4-byte read through function 1's backplane window from
-%% its backplane words. Given `chip`, it plays the chip's bring-up too (`chip/1` below).
+%% its backplane words. Given `chip`, it plays the chip's bring-up too (`chip_register/3` below),
+%% and with the chip's `firmware` what runs after it, function 2 and the SDIO core's
+%% interrupt status and mailbox, which erx_bwfm_fake plays.
 
 -module(erx_sdio_standin).
 
@@ -66,6 +68,10 @@ play(C) ->
     receive
         {set, Key, Value} -> play(C#{Key := Value});
         {log, From} -> From ! {log, maps:get(log, C)}, play(C);
+        {firmware, From, Message} ->
+            {Answer, Next} = erx_bwfm_fake:info(Message, firmware(C)),
+            _ = [From ! {firmware, Answer} || From =/= none],
+            play(firmware(Next, C));
         {erx_device, Caller, Call} ->
             {Answer, Next} = device(Call, C),
             Caller ! {erx_device, Answer},
@@ -84,10 +90,10 @@ device({write_field, control0, Field, V}, C) when Field =:= card_det; Field =:= 
 device({read, present}, C) -> {0, C};
 device({read, capabilities}, #{capabilities := Word} = C) -> {Word, C};
 device({read, slotisr_ver}, #{slotisr_ver := Word} = C) -> {Word, C};
-device({read, interrupt}, #{hidden := Hidden, level := Level} = C) when Hidden > 0 ->
-    {card_bit(Level, C), C#{hidden := Hidden - 1}};
-device({read, interrupt}, #{pending := P, level := Level} = C) ->
-    {P bor card_bit(Level, C), C};
+device({read, interrupt}, #{hidden := Hidden} = C) when Hidden > 0 ->
+    {card_bit(level(C), C), C#{hidden := Hidden - 1}};
+device({read, interrupt}, #{pending := P} = C) ->
+    {P bor card_bit(level(C), C), C};
 device({read, {resp, 0}}, #{resp := R} = C) -> {R, C};
 device({write, interrupt, V}, #{pending := P} = C) -> {ok, C#{pending := P band bnot V}};
 device({write, arg, A}, C) -> {ok, C#{arg := A}};
@@ -96,6 +102,13 @@ device({command, Word}, C) -> {ok, command(?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(Wor
 device({read_fifo, data, Count, Acc}, #{blocks := [Block | Rest], pending := P} = C) ->
     <<Words:(Count * 4)/binary, _/binary>> = <<Block/binary, 0:32>>,
     {<<Acc/binary, Words/binary>>, C#{blocks := Rest, pending := P bor next_block(Rest)}};
+device({write_fifo, data, Bytes}, #{blocks := [_ | Rest], pending := P, target := {f2, Acc}} = C) ->
+    Frame = <<Acc/binary, Bytes/binary>>,
+    Next = case Rest of
+               [] -> firmware(erx_bwfm_fake:f2_write(Frame, firmware(C)), C#{target := none});
+               _ -> C#{target := {f2, Frame}}
+           end,
+    {ok, Next#{blocks := Rest, pending := P bor next_write(Rest)}};
 device({write_fifo, data, Bytes}, #{blocks := [_ | Rest], pending := P, target := Target} = C) when Target =/= none ->
     {ok, (stored(Target, Bytes, C))#{blocks := Rest, target := Target + byte_size(Bytes),
                                     pending := P bor next_write(Rest)}};
@@ -103,6 +116,26 @@ device({write_fifo, data, Bytes}, #{blocks := [_ | Rest], pending := P, written 
     {ok, C#{blocks := Rest, written := <<W/binary, Bytes/binary>>, pending := P bor next_write(Rest)}};
 device({write, _Register, _Value}, C) -> {ok, C};
 device({write_field, _Register, _Field, _Value}, C) -> {ok, C}.
+
+%% The card interrupt's level: as a chip with a firmware, the firmware's while CCCR 04h
+%% enables function 1's interrupt and the master (SDIO 3.00, Table 6-1, p.43); otherwise
+%% the `level` the test sets.
+level(#{chip := #{firmware := Fw}, regs := Regs}) ->
+    maps:get({0, 16#04}, Regs, 0) band 3 =:= 3 andalso erx_bwfm_fake:level(Fw);
+level(#{level := Level}) ->
+    Level.
+
+%% What the card does with a command: a chip whose firmware has gone times out every one.
+mode(#{chip := #{firmware := Fw}, mode := Mode}) ->
+    case erx_bwfm_fake:gone(Fw) of
+        true -> timeout;
+        false -> Mode
+    end;
+mode(#{mode := Mode}) ->
+    Mode.
+
+firmware(#{chip := #{firmware := Fw}}) -> Fw.
+firmware(Fw, #{chip := Chip} = C) -> C#{chip := Chip#{firmware := Fw}}.
 
 %% 1 while the controller takes a card as inserted, else 0.
 inserted(#{force_card := 1, card_det := Level}) -> Level;
@@ -123,8 +156,8 @@ next_block(_) -> ?ERX_HW_SDHCI_INTERRUPT_DATA_AVAIL_MASK.
 next_write([]) -> ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK;
 next_write(_) -> ?ERX_HW_SDHCI_INTERRUPT_SPACE_AVAIL_MASK.
 
-command(Index, #{mode := Mode} = C) ->
-    case Mode of
+command(Index, C) ->
+    case mode(C) of
         silent -> C;
         {silent, Index} -> C;
         timeout -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK};
@@ -159,6 +192,11 @@ answer(53, #{arg := Arg, blk := Blk} = C) ->
                         1 -> {Blk band 16#3FF, Blk bsr 16}
                     end,
     {Blocks, Accessed} = case backplane(Fn, Addr, C) of
+                 f2 when Write =:= 0 ->
+                     {Bytes, Fw} = erx_bwfm_fake:f2_read(Size * Count, firmware(C)),
+                     {[binary:part(Bytes, N * Size, Size) || N <- lists:seq(0, Count - 1)], firmware(Fw, C)};
+                 f2 ->
+                     {[<<>> || _ <- lists:seq(1, Count)], C#{target := {f2, <<>>}}};
                  {chip, Base} when Write =:= 0 ->
                      {Bytes, Read} = memory(Base, Size * Count, C),
                      {[binary:part(Bytes, N * Size, Size) || N <- lists:seq(0, Count - 1)], Read};
@@ -204,6 +242,8 @@ backplane(1, Addr, #{regs := Regs, backplane := Backplane} = C) when Addr band ?
         #{chip := none} -> maps:find(Window bor (Addr band ?ERX_BWFM_WINDOW_OFFSET_MASK), Backplane);
         _Chip -> {chip, Window bor (Addr band ?ERX_BWFM_WINDOW_OFFSET_MASK)}
     end;
+backplane(2, _Addr, #{chip := #{firmware := _}}) ->
+    f2;
 backplane(_Fn, _Addr, _C) ->
     error.
 
@@ -299,8 +339,25 @@ stored(Address, Bytes, #{chip := Chip, mem := Mem} = C) ->
                             ({At, Byte}, Acc) -> Acc#{At => Byte}
                          end, Mem, lists:zip(lists:seq(Address, Address + byte_size(Bytes) - 1),
                                              binary_to_list(Bytes))),
-    lists:foldl(fun(Wrapper, Acc) -> reset_written(Wrapper + ?ERX_BWFM_AGENT_RESET_CTL, Address, Bytes, Acc) end,
-                C#{mem := Stored}, maps:get(wrappers, Chip, [])).
+    Reset = lists:foldl(fun(Wrapper, Acc) -> reset_written(Wrapper + ?ERX_BWFM_AGENT_RESET_CTL, Address, Bytes, Acc) end,
+                        C#{mem := Stored}, maps:get(wrappers, Chip, [])),
+    firmware_written(Address, Bytes, Reset).
+
+%% As a chip with a firmware: a word written to an SDIO core register goes to the
+%% firmware, and the CR4's I/O control written without its halt once the vector is at
+%% address 0 starts it.
+firmware_written(Address, <<Value:32/little>>, #{chip := #{firmware := Fw, sdio := Sdio, cr4_wrapper := Cr4},
+                                                 mem := Mem} = C) ->
+    if
+        Address >= Sdio, Address < Sdio + 16#1000 ->
+            firmware(erx_bwfm_fake:core_write(Address - Sdio, Value, Fw), C);
+        Address =:= Cr4 + ?ERX_BWFM_AGENT_IO_CTL, Value band ?ERX_BWFM_AGENT_CPU_HALT =:= 0, is_map_key(0, Mem) ->
+            firmware(erx_bwfm_fake:started(Fw), C);
+        true ->
+            C
+    end;
+firmware_written(_Address, _Bytes, C) ->
+    C.
 
 reset_written(Register, Register, <<Value:32/little>>, #{resets := Resets, settle := Settle} = C) ->
     Mode = case Value band ?ERX_BWFM_AGENT_RESET of 0 -> core_release; _ -> core_reset end,
@@ -325,6 +382,11 @@ memory(Address, 4, #{chip := Chip, resets := Resets} = C) when is_map_key(Addres
             end,
     _ = Chip,
     {<<Value:32/little>>, Next};
+memory(Address, 4, #{chip := #{sdio := Sdio, firmware := Fw}} = C) when Address >= Sdio, Address < Sdio + 16#1000 ->
+    case erx_bwfm_fake:core_read(Address - Sdio, Fw) of
+        none -> {bytes(Address, 4, C), C};
+        Word -> {<<Word:32/little>>, C}
+    end;
 memory(Address, 4, #{chip := #{cr4 := Cr4, banks := Banks}} = C) when Address =:= Cr4 + ?ERX_BWFM_CR4_BANK_INFO ->
     <<Index:32/little>> = bytes(Cr4 + ?ERX_BWFM_CR4_BANK_INDEX, 4, C),
     {<<(lists:nth(Index + 1, Banks)):32/little>>, C};

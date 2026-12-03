@@ -1,0 +1,360 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+-module(erx_bwfm_fake).
+-moduledoc """
+The fake chip (docs/design-wifi.md, "Verification", "The fake chip and its
+air"): a CYW43455 behind the `sdio` interface, past its bring-up. It is the
+stand-in card's chip (test/erlang/erx_sdio_standin.erl, `chip`), which plays
+the CCCR, function 1's window into the backplane, the cores' reset and halt
+registers, the RAM the read-back returns, the clocks and KSO; card/1 builds
+that chip with a firmware, the part this module plays: what starts when the
+CR4 is released from its halt with a vector at address 0.
+
+The firmware raises the mailbox's firmware-ready bit as it starts, holds the
+SDIO core's interrupt status and host mask, and drives the card interrupt
+while a status bit the mask admits is set and the CCCR enables function 1's
+interrupt and the master. Function 2 carries SDPCM both ways. Each frame the
+host writes is checked byte by byte against what the chip took: length and
+complement, headers, data offset, the sequence number the chip expects next
+and the window granted by the last frame the host read; a frame that fails,
+or a control request whose BCDC length is not its body's, is logged and
+dropped. A control request is answered by its id from the firmware's variables (`ver`,
+`clmver`, `cap`, `cur_etheraddr`, `clmload_status` and any variable set),
+a set stored, `clmload` chunks kept, any other command answered with its own
+bytes; a data frame is kept for sent/1. The frames the chip sends, each a
+whole SDPCM frame with the next sequence number and the window the chip
+grants, are read from a queue as a FIFO: a read takes the head frame's next
+bytes, zeros past its end, and a frame read to its end leaves the queue; a
+frame the host stops reading part way stays at the head, its rest read next
+(the fake's choice: neither driver uses the chip's read-terminate bit, so
+what a chip does with an abandoned frame is unverified).
+
+Everything the firmware sends is built here byte by byte, never through the
+generated codecs the driver uses, so the fake does not share a bug with the
+code under test.
+
+The faults are erx_fault_plan's, asked at each exchange: `fwready`, the
+firmware's start (`{error, _}` raises the firmware-halted bit instead, a
+`{wrong_once, Word}` puts Word in the mailbox); `{control, Name}`, each
+control request, Name the variable's name for a get or set of one, else the
+command's number (`{error, Status}` answers the firmware's error status, a
+`{wrong_once, Answer}` queues Answer, a list of BCDC replies, or Answer
+applied to the right reply's bytes, in its place); and `data`, each data
+frame the host sends (`silent` drops it). `silent` sends nothing, `{late, Ms}`
+sends the answer Ms late, and `gone` takes the card away: every command
+after it times out. The window the chip grants is `window` frames past the
+one it expects; configure/3 with 0 stalls the host, and every change sends
+an empty frame that carries the new grant.
+""".
+
+-include("generated/erx_abi.hrl").
+
+%% The card and the test's knobs.
+-export([card/1, configure/3, event/2, data/2, glom/2, raw/2, sent/1, log/1, event_frame/1]).
+%% The firmware's model, which the stand-in card calls as the chip.
+-export([firmware/1, started/1, core_read/2, core_write/3, f2_read/2, f2_write/2, level/1, gone/1, info/2]).
+
+-define(CHIPCOMMON, 16#18000000).
+-define(CHIP_ID(Rev), (16#4345 bor (Rev bsl 16) bor (16#1 bsl 28))).
+-define(ROM, 16#18109000).
+-define(SDIO, 16#18002000).
+-define(CR4, 16#18003000).
+-define(WRAPPERS, [16#18100000, 16#18101000, 16#18102000, 16#18103000]).
+-define(BANKS, [16#3F, 16#27F, 16#27F, 16#21F]).
+-define(HEADERS, 12).
+%% The fake's own answer to a variable it does not hold or a buffer too short for one,
+%% not a number taken from any firmware.
+-define(UNKNOWN, -1).
+
+%%% The card
+
+-doc """
+The stand-in card playing the chip: the ROM names the common, 802.11, SDIO
+(revision 21, so KSO runs) and CR4 cores with their wrappers, the CR4's
+four banks give 800 KiB, and a PMU sits in the common core (of revision 28
+unless given, a synthetic value). Options set the waits' lateness (`late`),
+the chip id, the ROM pointer, the banks, the common core's and the PMU's
+capabilities, the save-and-restore word, a byte stored corrupt, and the
+firmware's: `plan`, its erx_fault_plan rules, `window`, `vars`, overriding
+its variables.
+""".
+card(Options) ->
+    Rom = iolist_to_binary(
+            [[erx_bwfm_chip_tests:component(Id, 0, 1, Rev), erx_bwfm_chip_tests:address(Base, 0),
+              erx_bwfm_chip_tests:address(Wrapper, 2)]
+             || {{Id, Rev, Base}, Wrapper} <- lists:zip([{16#800, 40, ?CHIPCOMMON}, {16#812, 7, 16#18001000},
+                                                         {16#829, 21, ?SDIO}, {16#83E, 1, ?CR4}], ?WRAPPERS)]
+            ++ [<<16#F:32/little>>]),
+    Banks = maps:get(banks, Options, ?BANKS),
+    Pointer = maps:get(rom_pointer, Options, ?ROM),
+    Words = maps:from_list([{Pointer + 4 * N, W} || {N, W} <- lists:enumerate(0, [W || <<W:32/little>> <= Rom])]),
+    Cap = case length(Banks) of 4 -> 16#13; N -> N end,
+    erx_sdio_standin:card(
+      #{functions => 2,
+        backplane => Words#{?CHIPCOMMON => maps:get(id, Options, ?CHIP_ID(6)),
+                            ?CHIPCOMMON + ?ERX_BWFM_CHIP_ROM_POINTER => Pointer,
+                            ?CHIPCOMMON + ?ERX_BWFM_CHIP_CAPABILITIES => maps:get(capabilities, Options,
+                                                                                  ?ERX_BWFM_CHIP_PMU),
+                            ?CHIPCOMMON + ?ERX_BWFM_PMU_CAPABILITIES => maps:get(pmu_capabilities, Options, 28),
+                            ?CR4 + ?ERX_BWFM_CR4_CAP => Cap},
+        chip => #{late => maps:get(late, Options, #{}), wrappers => ?WRAPPERS, cr4 => ?CR4, banks => Banks,
+                  pmu => ?CHIPCOMMON, sr => maps:get(sr, Options, ?ERX_BWFM_PMU_SR_ENABLED),
+                  corrupt => maps:get(corrupt, Options, none), sdio => ?SDIO,
+                  cr4_wrapper => lists:last(?WRAPPERS), firmware => firmware(Options)}}).
+
+-doc "Sets the firmware's `window` (0 stalls the host) or adds a fault plan rule (`rule`).".
+configure(Card, Key, Value) -> call(Card, {configure, Key, Value}).
+-doc "Queues an event frame of Fields (event_frame/1).".
+event(Card, Fields) -> call(Card, {queue, [{event, Fields}]}).
+-doc "Queues a data frame carrying Ethernet, behind a BCDC data header.".
+data(Card, Ethernet) -> call(Card, {queue, [{data, Ethernet}]}).
+-doc "Queues a glom descriptor and its superframe of Subframes, each `{event, Fields}` or `{data, Ethernet}`.".
+glom(Card, Subframes) -> call(Card, {queue, [{glom, Subframes}]}).
+-doc "Queues Bytes as they are, a frame the test built.".
+raw(Card, Bytes) -> call(Card, {queue, [{raw, Bytes}]}).
+-doc "The Ethernet frames the host sent, oldest first.".
+sent(Card) -> call(Card, sent).
+-doc "What the firmware took and refused, oldest first.".
+log(Card) -> call(Card, log).
+
+call(Card, Message) ->
+    erx_sdio_standin:player(Card) ! {firmware, self(), Message},
+    receive {firmware, Answer} -> Answer after 5000 -> error(no_answer) end.
+
+-doc """
+An event frame as the chip sends it on the event channel: the BCDC data
+header, the Ethernet header to the broadcast address with Broadcom's
+ethertype 0x886c, Broadcom's header and the event message, big-endian
+(OpenBSD's bwfmreg.h:754-783), then the data, built byte by byte so that a
+byte order or offset the generated layout got wrong fails. Fields: `type` (16, link), `status`, `reason`, `address`, `data`,
+and, to build a malformed one, `ethertype`, `oui`, `subtype`, `length`, `name`.
+""".
+event_frame(Fields) ->
+    Data = maps:get(data, Fields, <<>>),
+    F = maps:merge(#{ethertype => 16#886c, oui => <<0, 16#10, 16#18>>, subtype => 1, type => 16,
+                     status => 0, reason => 0, length => byte_size(Data), name => <<"wlan0", 0:88>>,
+                     address => <<2, 0, 0, 0, 0, 1>>},
+                   Fields),
+    #{ethertype := Ethertype, oui := Oui, subtype := Subtype, type := Type, status := Status,
+      reason := Reason, length := Length, name := Name, address := Address} = F,
+    <<16#20, 0, 0, 0,
+      16#ff, 16#ff, 16#ff, 16#ff, 16#ff, 16#ff, 0, 16#10, 16#18, 1, 2, 3, Ethertype:16,
+      16#8000:16, (Length + 48):16, 0, Oui/binary, Subtype:16,
+      2:16, 0:16, Type:32, Status:32, Reason:32, 0:32, Length:32, Address/binary, Name:16/binary, 0, 0,
+      Data/binary>>.
+
+%%% The firmware, as the stand-in's chip calls it
+
+-doc "A firmware not yet started, under Options' `plan`, `window` and `vars`.".
+firmware(Options) ->
+    #{plan => erx_fault_plan:new(maps:get(plan, Options, [])), started => false, gone => false,
+      status => 0, mask => 0, mailbox => 0, rx => [], partial => false, seq => 0, expect => 16#FF, granted => 0,
+      window => maps:get(window, Options, 8), sent => [], log => [],
+      vars => maps:merge(#{<<"ver">> => <<"wl0: fake 7.45.0 FWID 01-0\n">>, <<"clmver">> => <<"fake clm 1">>,
+                           <<"cap">> => <<"ap sta wme 802.11d 802.11h mfp">>,
+                           <<"cur_etheraddr">> => <<2, 0, 0, 0, 0, 1>>, <<"clmload_status">> => <<0:32>>},
+                         maps:get(vars, Options, #{}))}.
+
+-doc "The firmware's start, when the CR4 leaves its halt with the vector written: once.".
+started(#{started := true} = Fw) -> Fw;
+started(Fw) -> exchange(fwready, Fw#{started := true}, fun ready/2).
+
+ready(pass, Fw) -> mailbox(?ERX_BWFM_TO_HOST_FIRMWARE_READY, Fw);
+ready({error, _Why}, Fw) -> mailbox(?ERX_BWFM_TO_HOST_FIRMWARE_HALT, Fw);
+ready({wrong_once, Word}, Fw) -> mailbox(Word, Fw).
+
+mailbox(Word, #{status := Status} = Fw) ->
+    Fw#{mailbox := Word, status := Status bor ?ERX_BWFM_INT_HOST_MAILBOX}.
+
+-doc "An SDIO core register's word, at its offset in the core, or `none` for the backplane's.".
+core_read(?ERX_BWFM_SDIO_INT_STATUS, #{status := Status}) -> Status;
+core_read(?ERX_BWFM_SDIO_HOST_INT_MASK, #{mask := Mask}) -> Mask;
+core_read(?ERX_BWFM_SDIO_TO_HOST_MAILBOX_DATA, #{mailbox := Word}) -> Word;
+core_read(_Offset, _Fw) -> none.
+
+-doc "An SDIO core register written: the status clears the bits written, the mask is replaced.".
+core_write(?ERX_BWFM_SDIO_INT_STATUS, Value, #{status := Status} = Fw) -> Fw#{status := Status band bnot Value};
+core_write(?ERX_BWFM_SDIO_HOST_INT_MASK, Value, Fw) -> Fw#{mask := Value};
+core_write(?ERX_BWFM_SDIO_TO_CHIP_MAILBOX, Value, Fw) -> note({to_chip_mailbox, Value}, Fw);
+core_write(_Offset, _Value, Fw) -> Fw.
+
+-doc "Whether the firmware asserts function 1's interrupt.".
+level(#{gone := true}) -> false;
+level(#{status := Status, mask := Mask}) -> Status band Mask =/= 0.
+
+-doc "Whether the card has gone, so every command times out.".
+gone(#{gone := Gone}) -> Gone.
+
+-doc "Length bytes of function 2: the head frame's next bytes, zeros past its end.".
+f2_read(Length, #{rx := []} = Fw) ->
+    {<<0:(Length * 8)>>, Fw};
+f2_read(Length, #{rx := [Head | Rest]} = Fw) ->
+    Seen = seen(Head, Fw),
+    case Length >= byte_size(Head) of
+        true ->
+            {<<Head/binary, 0:((Length - byte_size(Head)) * 8)>>, Seen#{rx := Rest, partial := false}};
+        false ->
+            <<Read:Length/binary, Left/binary>> = Head,
+            {Read, Seen#{rx := [Left | Rest], partial := true}}
+    end.
+
+%% A frame's grant, its software header's largest sequence number, binds the host once the
+%% host has read it, so the frames it sends are checked against the grant it holds.
+seen(<<_:9/binary, Max, _/binary>>, #{partial := false} = Fw) -> Fw#{granted := Max};
+seen(_Head, Fw) -> Fw.
+
+-doc "A write to function 2: one SDPCM frame, padding after it.".
+f2_write(<<Length:16/little, Check:16/little, Seq, Channel, _Next, Offset, _Flow, _Max, _:16, _/binary>> = Bytes,
+         #{expect := Expect, granted := Granted} = Fw) ->
+    Window = (Granted - Seq) band 16#FF,
+    if
+        Length bxor Check =/= 16#FFFF; Length < ?HEADERS; Length > byte_size(Bytes) -> note({bad, length}, Fw);
+        Offset < ?HEADERS; Offset > Length -> note({bad, data_offset}, Fw);
+        Seq =/= Expect -> note({bad, {sequence, Seq, Expect}}, Fw);
+        Window < 1; Window > 127 -> note({bad, {credit, Seq, Granted}}, Fw);
+        true -> taken(Channel, binary:part(Bytes, Offset, Length - Offset), Fw#{expect := (Seq + 1) band 16#FF})
+    end;
+f2_write(_Short, Fw) ->
+    note({bad, short}, Fw).
+
+-doc "A message to the firmware from the test or from its own late answers.".
+info({configure, window, Window}, Fw) -> {ok, queue([empty], Fw#{window := Window})};
+info({configure, rule, Rule}, #{plan := Plan} = Fw) -> {ok, Fw#{plan := erx_fault_plan:add(Rule, Plan)}};
+info({queue, Items}, Fw) -> {ok, queue(Items, Fw)};
+info({late, Fun}, Fw) -> {ok, Fun(Fw)};
+info(sent, #{sent := Sent} = Fw) -> {lists:reverse(Sent), Fw};
+info(log, #{log := Log} = Fw) -> {lists:reverse(Log), Fw}.
+
+%%% What the host sends
+
+taken(?ERX_BWFM_CHANNEL_CONTROL, <<_Command:32/little, Length:32/little, _/binary>> = Bcdc, Fw)
+  when Length =/= byte_size(Bcdc) - 16 ->
+    note({bad, bcdc_length}, Fw);
+taken(?ERX_BWFM_CHANNEL_CONTROL, <<Command:32/little, Length:32/little, Flags:32/little, _Status:32/little,
+                                   Body/binary>>, Fw) ->
+    Name = name(Command, Body),
+    exchange({control, Name}, Fw, fun(Fault, F) -> control(Fault, Command, Length, Flags, Name, Body, F) end);
+taken(?ERX_BWFM_CHANNEL_DATA, <<_Flags, _Priority, _Flags2, Words, Rest/binary>>, Fw) when Words * 4 =< byte_size(Rest) ->
+    <<_:Words/binary-unit:32, Ethernet/binary>> = Rest,
+    exchange(data, Fw, fun(pass, #{sent := Sent} = F) -> F#{sent := [Ethernet | Sent]};
+                          (_Dropped, F) -> F
+                       end);
+taken(Channel, _Payload, Fw) ->
+    note({bad, {payload, Channel}}, Fw).
+
+%% A variable's name for a get or a set of one, the text before its zero; any other
+%% command by its number.
+name(Command, Body) when Command =:= ?ERX_BWFM_COMMAND_GET_VAR; Command =:= ?ERX_BWFM_COMMAND_SET_VAR ->
+    hd(binary:split(Body, <<0>>));
+name(Command, _Body) ->
+    Command.
+
+%% The reply to a control request, or the fault's answer in its place.
+control(Fault, Command, Length, Flags, Name, Body, #{vars := Vars} = Fw) ->
+    Set = (Flags bsr 1) band 1,
+    {Status, Answer, Next} =
+        case {Command, Set} of
+            {?ERX_BWFM_COMMAND_GET_VAR, 0} ->
+                case maps:find(Name, Vars) of
+                    {ok, Value} when byte_size(Value) =< byte_size(Body) ->
+                        {0, <<Value/binary, 0:((byte_size(Body) - byte_size(Value)) * 8)>>, Fw};
+                    _ -> {?UNKNOWN, Body, Fw}
+                end;
+            {?ERX_BWFM_COMMAND_SET_VAR, 1} ->
+                case binary:split(Body, <<0>>) of
+                    [Name, Value] -> {0, Body, note({set, Name, Value}, Fw#{vars := Vars#{Name => Value}})};
+                    [_Unnamed] -> {?UNKNOWN, Body, note({bad, name}, Fw)}
+                end;
+            _ ->
+                {0, Body, note({command, Command, Body}, Fw)}
+        end,
+    Reply = fun(S) -> reply(Command, Length, Flags, S, Answer) end,
+    case Fault of
+        pass -> queue([{control, Reply(Status)}], Next);
+        {error, Error} -> queue([{control, Reply(Error)}], Next);
+        {wrong_once, Wrong} -> queue([{control, R} || R <- wrong(erx_fault_plan:wrong_answer(Wrong, Reply(Status)))], Next)
+    end.
+
+wrong(Replies) when is_list(Replies) -> Replies;
+wrong(Reply) -> [Reply].
+
+%% A BCDC reply: the request's command, length and flags, the error bit set with a
+%% nonzero status, then the body.
+reply(Command, Length, Flags, Status, Body) ->
+    Error = case Status of 0 -> 0; _ -> 1 end,
+    <<Command:32/little, Length:32/little, (Flags bor Error):32/little, Status:32/little-signed, Body/binary>>.
+
+%% A BCDC data header, version 2, no offset.
+bcdc_data() -> <<16#20, 0, 0, 0>>.
+
+%%% What the chip sends
+
+%% Items queued as frames, in order: each carries the chip's next sequence number and
+%% the window it grants past the frame it expects; a glom is its descriptor, then the
+%% superframe, whose headers and first subframe the descriptor's first length counts.
+queue(Items, Fw) ->
+    lists:foldl(fun queue_one/2, Fw, Items).
+
+queue_one({raw, Bytes}, #{rx := Rx, status := Status} = Fw) ->
+    Fw#{rx := Rx ++ [Bytes], status := Status bor ?ERX_BWFM_INT_FRAME};
+queue_one(empty, Fw) ->
+    push(frame(?ERX_BWFM_CHANNEL_CONTROL, <<>>, Fw), Fw);
+queue_one({glom, Subframes}, Fw) ->
+    Payloads = [{Kind, payload(Kind, Item)} || {Kind, Item} <- Subframes],
+    [First | Rest] = [?HEADERS + byte_size(Payload) || {_Kind, Payload} <- Payloads],
+    Lengths = << <<L:16/little>> || L <- [?HEADERS + First | Rest] >>,
+    Described = push(frame(?ERX_BWFM_CHANNEL_GLOM bor 16#80, Lengths, Fw), Fw),
+    Super = header(?ERX_BWFM_CHANNEL_GLOM, ?HEADERS + First + lists:sum(Rest), Described),
+    {Frames, Counted} = lists:mapfoldl(fun({Kind, Payload}, F) -> {frame(channel(Kind), Payload, F), next_seq(F)} end,
+                                       next_seq(Described), Payloads),
+    queue_one({raw, iolist_to_binary([Super | Frames])}, Counted);
+queue_one({Kind, Item}, Fw) ->
+    push(frame(channel(Kind), payload(Kind, Item), Fw), Fw).
+
+%% A frame the chip built, which advances its sequence number.
+push(Frame, Fw) ->
+    queue_one({raw, Frame}, next_seq(Fw)).
+
+%% A frame's payload: a control reply as built, an event from its fields, an Ethernet
+%% frame behind a BCDC data header.
+payload(control, Reply) -> Reply;
+payload(event, Fields) -> event_frame(Fields);
+payload(data, Ethernet) -> <<(bcdc_data())/binary, Ethernet/binary>>.
+
+next_seq(#{seq := Seq} = Fw) -> Fw#{seq := (Seq + 1) band 16#FF}.
+
+channel(control) -> ?ERX_BWFM_CHANNEL_CONTROL;
+channel(event) -> ?ERX_BWFM_CHANNEL_EVENT;
+channel(data) -> ?ERX_BWFM_CHANNEL_DATA.
+
+frame(Channel, Payload, Fw) ->
+    <<(header(Channel, ?HEADERS + byte_size(Payload), Fw))/binary, Payload/binary>>.
+
+%% The hardware and software headers: the length and its complement, the sequence
+%% number, the channel, no read-ahead, the data right after, and the grant.
+header(Channel, Length, #{seq := Seq} = Fw) ->
+    <<Length:16/little, (bnot Length band 16#FFFF):16/little, Seq, Channel, 0, ?HEADERS, 0, (grant(Fw)), 0:16>>.
+
+grant(#{expect := Expect, window := Window}) -> (Expect + Window) band 16#FF.
+
+%%% Faults
+
+%% An exchange of Kind under the plan: Act applied to `pass` or the fault, `silent`
+%% sending nothing, `{late, Ms}` acting Ms later, `gone` taking the card away.
+exchange(Kind, #{plan := Plan} = Fw, Act) ->
+    {Fault, Next} = erx_fault_plan:ask(Kind, Plan),
+    Asked = note({Kind, Fault}, Fw#{plan := Next}),
+    case Fault of
+        silent -> Asked;
+        gone -> Asked#{gone := true};
+        {late, Ms} ->
+            Player = self(),
+            _ = erlang:send_after(Ms, Player, {firmware, none, {late, fun(#{gone := true} = F) -> F;
+                                                                               (F) -> Act(pass, F)
+                                                                            end}}),
+            Asked;
+        _ -> Act(Fault, Asked)
+    end.
+
+note(Entry, #{log := Log} = Fw) -> Fw#{log := [Entry | Log]}.
