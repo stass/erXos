@@ -2160,8 +2160,9 @@ module Erx
       # every drive's volumes and each drive's ctl, which ejects it (docs/design-drives.md,
       # "Paths" and "Commands"), so no app takes it. One of the inspect interface is
       # unsupported until the scope an app principal gets is checked to be its own, never
-      # all. One of any other interface files_grant checks is unsupported until the
-      # storage service's `tree apps` roots its grant at the app's own directory.
+      # all. One of any other interface files_grant checks is invalid, since its grant
+      # would reach its whole tree, except the data partition's storage service, whose
+      # derived row carries tree apps (app_service_facets).
       def check_apps(tables)
         invalid('a facet of the source carries a tree, which only the rows the build derives may', 'facet.parameter') if
           records('facet').any? { |record| record.parameters.any? { |key, _value| key.value == 'tree' } }
@@ -2178,8 +2179,9 @@ module Erx
                   "every drive's volumes and ctl", 'apps.services') if interface == fetch_interface('media')
           unsupported("services names #{name}, of the inspect interface, whose scope for an app is not checked", 'apps.services') if
             interface == fetch_interface('inspect')
-          unsupported("services names #{name}, of a files interface, whose grant no tree apps roots yet", 'apps.services') if
-            grant_checker(interface) == 'files_grant'
+          invalid("services names #{name}, of a files interface, whose grant would reach its whole tree: only the data " \
+                  "partition's service roots an app's grant at its own directory", 'apps.services') if
+            grant_checker(interface) == 'files_grant' && !data_service?(service_rows.fetch(matching.first))
           declared = declared_parameters(interface) ||
                      invalid("services names #{name}, whose interface no ABI file declares", 'apps.services')
           required = declared.select { |_key, parameter| parameter.fetch(:cardinality) == 'one' }.keys
@@ -2213,6 +2215,17 @@ module Erx
       # Whether a service row is of the ble interface, which ble_grant holds to the one
       # service named ble.
       def ble_service?(service_row) = service_row.fetch('interface') == fetch_interface('ble')
+
+      # Whether a service row is the data partition's storage service, whose apps rule
+      # roots an app's grant at apps/NAME/SIGNER/ (docs/design-packaging.md, "Where an
+      # app's files lie"): the service named data_service, of an interface files_grant
+      # checks. Its server must also hold the data volume's windows (check_state_servers),
+      # since the name alone, which any domain may serve, does not make the tree the
+      # storage domain's.
+      def data_service?(service_row)
+        service_row.fetch('name') == @codec.fixed_bytes('data_service') &&
+          grant_checker(service_row.fetch('interface')) == 'files_grant'
+      end
 
       # The quantities of a facet row the build derives for a service of interface: all
       # its interface's (grant_quantities), and queue, which resolves to system_queue as a
@@ -2251,15 +2264,20 @@ module Erx
       # The rows an apps row asks for (docs/design-packaging.md, "The apps row"): the app
       # template's grant of each service of app_services, which states no parameter but
       # the ble service's, whose services are the apps row's gatt, sorted as a set's
-      # values are (pack_parameters); none without an apps row. Answers each row as
-      # well_known_facets does.
+      # values are (pack_parameters), and the data partition's storage service's, which
+      # carries tree apps, so it roots each app's grant at the app's own directory; none
+      # without an apps row. Answers each row as well_known_facets does.
       def app_service_facets(tables, app_services)
         return [] if @apps == NO_APPS
 
         service_rows = tables.fetch('services')
         template = [grantee_kind('session'), app_template_index(tables)]
         app_services.map do |service|
-          values = ble_service?(service_rows.fetch(service)) ? { 'services' => @apps.gatt.map(&:b).sort.freeze } : {}
+          row = service_rows.fetch(service)
+          values = if ble_service?(row) then { 'services' => @apps.gatt.map(&:b).sort.freeze }
+                   elsif data_service?(row) then { 'tree' => 'apps' }
+                   else {}
+                   end
           derived_facet(service_rows, template, service, values)
         end
       end
@@ -2312,10 +2330,19 @@ module Erx
       # holder of the data volume's windows, the one domain that mounts the volume, and by
       # no other, which would otherwise hold the keys a state service keeps
       # (check_and_place). The window, not a service named data, which any domain may
-      # serve, names that domain.
+      # serve, names that domain; so the data service an apps row names, whose rows root
+      # each app's grant at its own directory only on the storage domain's tree
+      # (data_service?), is served by that holder too.
       def check_state_servers(tables)
-        role = @codec.member('mf_window_role', 'data')
-        holders = tables.fetch('windows').select { |row| row.fetch('role') == role }.map { |row| row.fetch('holder') }.uniq
+        holders = data_volume_holders(tables)
+        service_rows = tables.fetch('services')
+        tables.fetch('app_services').map { |row| service_rows.fetch(row.fetch('service')) }.select { |row| data_service?(row) }
+              .each do |row|
+          next if holders == [row.fetch('server')]
+
+          invalid("apps names service #{row.fetch('name')}, whose server is not the holder of the data volume's windows, so " \
+                  "nothing roots an app's grant at its own directory", 'apps.services')
+        end
         WELL_KNOWN.select(&:store).each do |known|
           name = name_of(known)
           tables.fetch('services').select { |row| row.fetch('name') == name }.each do |row|
@@ -2324,6 +2351,13 @@ module Erx
             invalid("service #{name} is served by the holder of the data volume's windows, which its server is not", 'service.server')
           end
         end
+      end
+
+      # The domains that hold the data volume's windows: one, the domain that mounts the
+      # volume, in a manifest whose data windows are all held by one.
+      def data_volume_holders(tables)
+        role = @codec.member('mf_window_role', 'data')
+        tables.fetch('windows').select { |row| row.fetch('role') == role }.map { |row| row.fetch('holder') }.uniq
       end
 
       # The well-known services' source clauses, over granted: every facet row but the
@@ -2343,9 +2377,14 @@ module Erx
       # One granted row of the well-known service known, with its resolved parameter
       # values: refused for a service whose rows only the build derives, and for one with
       # SourceGrants unless its grantee is the system domain or a template its root
-      # setting accepts and, for a read_only one, it states ro.
+      # setting accepts and, for a read_only one, it states ro. A row that states a tree,
+      # which only a row the build derives does (check_apps), is rooted below its
+      # service's tree and is not that rule's: the app template's data row, rooted at
+      # each app's own directory (docs/design-packaging.md, property 19's tenth clause).
       def check_granted_row(known, row, stated, tables)
         name = name_of(known)
+        return if stated.key?('tree')
+
         case known.source
         in :any then nil
         in :none

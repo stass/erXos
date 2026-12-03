@@ -1242,12 +1242,12 @@ class ManifestDomainsTest < Minitest::Test
             message: /not the name of one service/)
     refused(Erx::Manifest::Invalid, 'apps.services', for_apps(@source + self.class.apps(services: 'data data'), 8),
             message: /twice/)
-    # Seed: a service of the files interface that passes the name checks above, whose
-    # grant no tree apps roots at the app's directory.
-    refused(Erx::Manifest::Unsupported, 'apps.services',
+    # Seed: a service of the files interface that passes the name checks above, other
+    # than the data partition's, whose grant would reach its whole tree.
+    refused(Erx::Manifest::Invalid, 'apps.services',
             for_apps(with_display(grants: [], served: "service b\n  server @domain.beta\n  interface files\n") +
                       self.class.apps(services: 'b'), 8),
-            message: /services names b, of a files interface, whose grant/)
+            message: /services names b, of a files interface, whose grant would reach its whole tree/)
     # Seed: a service of the media interface, whatever its name, which no app takes.
     refused(Erx::Manifest::Invalid, 'apps.services',
             for_apps(with_display(grants: [], served: "service b\n  server @domain.beta\n  interface media\n") +
@@ -1262,6 +1262,32 @@ class ManifestDomainsTest < Minitest::Test
     inspect = "service seen\n  server system\n  interface inspect\n"
     refused(Erx::Manifest::Unsupported, 'apps.services', for_apps(@source + inspect + self.class.apps(services: 'seen'), 8),
             message: /services names seen, of the inspect interface, whose scope for/)
+  end
+
+  # An apps row may name the data partition's storage service, the service named
+  # data_service, whose row the build derives for the app template with tree apps, which
+  # roots each app's grant at apps/NAME/SIGNER/ (docs/design-packaging.md, "Where an
+  # app's files lie"), when its server is the holder of the data volume's windows. A
+  # service of that name served by another domain is refused, since nothing would root
+  # its grant at the app's directory. Seeded: the row derived without its tree.
+  def test_an_apps_row_s_data_service_is_rooted_at_the_app_s_directory
+    name = @codec.fixed_bytes('data_service').delete("\0")
+    source = lambda do |server|
+      data = "service #{name}\n  server #{server}\n  interface files\n"
+      for_apps(@source.sub("window data\n  holder system", "window data\n  holder @domain.beta") + data +
+               self.class.apps(services: name), 8)
+    end
+    refused(Erx::Manifest::Invalid, 'apps.services', source.call('@domain.alpha'),
+            message: /apps names service #{name}, whose server is not the holder of the data volume's windows/)
+    view = @codec.open('manifest', admit(source.call('@domain.beta')).bytes)
+    services = view.each('services').map { |row| view.string(row.fetch('name')) }
+    parameters = view.each('facet_parameters').to_a
+    first = view.header.fetch('facet_parameters').fetch('offset')
+    app_services = view.each('app_services').to_a
+    assert_equal [name], app_services.map { |row| services.fetch(row.fetch('service')) }
+    span = view.each('facets').to_a.fetch(app_services.first.fetch('facet')).fetch('parameters')
+    assert_equal [@codec.member('files_tree', 'apps')],
+                 parameters[(span.fetch('offset') - first) / 32, span.fetch('count')].map { |row| row.fetch('scalar') }
   end
 
   # Seed: a service whose ABI file gives a parameter no default, which an app's row,

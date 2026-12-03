@@ -15,7 +15,8 @@ class ErxPrincipalTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   CORE = 'erlang/apps/erx_domain/src/erx_principal.erl'
   APPLICATIONS = %w[erx erx_files erx_domain].freeze
-  TESTS = %w[test/erlang/erx_principal_tests.erl].freeze
+  # erx_bytes for stock, whose SHA-256 erx_pkg_header:signer_id/1 takes at registration.
+  TESTS = %w[test/erlang/host_bytes/erx_bytes.erl test/erlang/erx_principal_tests.erl].freeze
 
   # Each fault replaces passages of erx_principal, each [from, to]; the case named in
   # caught_by must fail.
@@ -23,8 +24,8 @@ class ErxPrincipalTest < Minitest::Test
 
   FAULTS = [
     Fault.new(name: 'an unregister that frees an entry within the boot',
-              edits: [['-export([new/1, register/2, registry/1, app/2, fetch_name/2]).',
-                       '-export([new/1, register/2, registry/1, app/2, fetch_name/2, unregister/2]).'],
+              edits: [['-export([new/1, register/2, registry/1, app/2, fetch_name/2, mint_limits/3]).',
+                       '-export([new/1, register/2, registry/1, app/2, fetch_name/2, mint_limits/3, unregister/2]).'],
                       ["    maps:find(Name, Names).\n",
                        "    maps:find(Name, Names).\n\nunregister(Name, \#{names := Names} = Apps) ->\n" \
                        "    Apps\#{names := maps:remove(Name, Names)}.\n"]],
@@ -34,9 +35,9 @@ class ErxPrincipalTest < Minitest::Test
               caught_by: 'a_name_registered_again_keeps_its_entry_and_signer_test'),
     Fault.new(name: 'credentials kept on an app principal',
               edits: [['rows := Rows, ble := Ble, display := Display}},', 'rows := Rows, display := Display} = Admitted},'],
-                      ['Record = #{entry => Entry, signer => Signer, memory => Memory, runtime => Runtime, serves => Serves,' \
-                       "\n                       rows => Rows, ble => Ble, app => App},",
-                       'Record = Admitted#{entry => Entry, app => App},']],
+                      ['Record = #{entry => Entry, signer => Signer, signer_id => erx_pkg_header:signer_id(Checked),' \
+                       "\n                       memory => Memory, runtime => Runtime, serves => Serves, rows => Rows, ble => Ble, app => App},",
+                       'Record = Admitted#{entry => Entry, signer_id => erx_pkg_header:signer_id(Checked), app => App},']],
               caught_by: 'a_record_holds_no_credentials_test'),
     Fault.new(name: 'a refusal of the entry rule answered ok',
               edits: [["{error, _} = Refused ->\n            Refused", "{error, _} ->\n            {ok, Apps}"]],

@@ -486,3 +486,31 @@ what_a_mount_starts_ends_with_the_mint_test() ->
         exit(Mint, kill),
         ?assertEqual(ended, receive {'DOWN', Down, _, _, _} -> ended after ?WAIT -> running end)
     end).
+
+%% The signer (docs/design-system.md, "Parameters the domain service computes at the
+%% mint") ------------------------------------------------------------------
+
+%% A mint whose limits carry a signer, an app's data grant's, hands it to the tree's
+%% subtree/3 in the grantee beside the principal, on both of a grant's starts: one whose
+%% tree is held already and one whose root is pending until the tree's outcome; it
+%% reaches no other option of the grant, which starts.
+the_signer_reaches_the_subtree_rule_test_() ->
+    Signer = <<"00112233445566778899aabbccddeeff">>,
+    Limits = #{rights => rw, tree => apps, signer => Signer},
+    [{"held", fun() ->
+          with_grants([{subtree, apps}, {observer, self()}], fun(Grants) ->
+              {ok, _Grant, <<"apps">>} = grant(Grants, Limits, connection()),
+              ?assertEqual(#{client => ?GRANTEE, principal => ?PRINCIPAL, signer => Signer}, asked_grantee())
+          end)
+      end},
+     {"pending", fun() ->
+          with_mint(none, fun(Mint) ->
+              {ok, _Grant, <<"test">>} = mint(Mint, 1, Limits),
+              ok = erx_fs_mint:outcome(Mint, {ok, [{subtree, apps}, {observer, self()}]}),
+              ?assertEqual(#{client => erx_kernel_records:system_domain(), principal => ?PRINCIPAL, signer => Signer},
+                           asked_grantee())
+          end)
+      end}].
+
+asked_grantee() ->
+    receive {tree_subtree, apps, Grantee} -> Grantee after ?WAIT -> error(not_asked) end.

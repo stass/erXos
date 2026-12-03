@@ -17,9 +17,13 @@ holds, numbered for the whole boot (`erx_dom_apps_place`), so a record is
 keyed by its name and holds its entry. An entry is never freed within a
 boot: there is no unregister, and a name keeps its entry and signer until
 the machine reboots, so the names and entries the registry holds stay
-within `max` (PK9). A record holds six things and nothing else: the
-app's entry; its signer; its declared memory, which each of its sessions'
-own budgets holds; the indices of the app template's facet rows its
+within `max` (PK9). A record holds nine things and nothing else: the
+app's entry; its signer; its SIGNER, the name of its data directory
+(erx_pkg_header:signer_id/1), computed once here from the key that verified
+the package's seal and carried by every mint of a grant whose row carries
+`tree apps` (mint_limits/3); its declared memory, which each of its sessions'
+own budgets holds; the runtime its sessions run and whether they serve a
+tree (erx_pkg_header:runtime/0, serves/0); the indices of the app template's facet rows its
 admission kept, which each of its sessions is granted whole; the `ble` row
 with the GATT services its admission gave it, to which each session's grant
 of that row is narrowed (PK13), or `none`
@@ -33,12 +37,13 @@ starts a session of one (AP2).
 """.
 
 -export([register_app/1, app_registry/0]).
--export([new/1, register/2, registry/1, app/2, fetch_name/2]).
+-export([new/1, register/2, registry/1, app/2, fetch_name/2, mint_limits/3]).
 -export_type([apps/0, app/0, reason/0]).
 
 -doc "An app principal's record.".
 -type app() :: #{entry := non_neg_integer(),
                  signer := erx_pkg_header:authenticator(),
+                 signer_id := erx_pkg_header:signer_id(),
                  memory := pos_integer(),
                  runtime := erx_pkg_header:runtime(),
                  serves := erx_pkg_header:serves(),
@@ -82,7 +87,7 @@ new(Max) when is_integer(Max), Max >= 0 ->
     #{max => Max, names => #{}}.
 
 -doc """
-`Apps` with the record of `Package`'s app: the signer, memory, runtime, the tree its
+`Apps` with the record of `Package`'s app: the signer and SIGNER, memory, runtime, the tree its
 sessions serve, rows and ble of
 its admission and the app's record of its place and header, with whether
 its program has a window, which it has when the admission kept a
@@ -93,7 +98,7 @@ and a registered one writes its record again in its own entry, with its
 own signer only.
 """.
 -spec register(erx_pkg_plan:published(), apps()) -> {ok, apps()} | {error, reason()}.
-register(#{name := Name, place := Place, checked := #{header := #{layout := Layout, start := Start}},
+register(#{name := Name, place := Place, checked := #{header := #{layout := Layout, start := Start}} = Checked,
            admitted := #{signer := Signer, memory := Memory, runtime := Runtime, serves := Serves,
                          rows := Rows, ble := Ble, display := Display}},
          #{max := Max, names := Names} = Apps) ->
@@ -101,8 +106,8 @@ register(#{name := Name, place := Place, checked := #{header := #{layout := Layo
         {ok, Entry} ->
             App = #{place => place(Place, Name), layout => Layout, start => Start,
                     window => Display =/= none},
-            Record = #{entry => Entry, signer => Signer, memory => Memory, runtime => Runtime, serves => Serves,
-                       rows => Rows, ble => Ble, app => App},
+            Record = #{entry => Entry, signer => Signer, signer_id => erx_pkg_header:signer_id(Checked),
+                       memory => Memory, runtime => Runtime, serves => Serves, rows => Rows, ble => Ble, app => App},
             {ok, Apps#{names := Names#{Name => Record}}};
         {error, _} = Refused ->
             Refused
@@ -129,6 +134,25 @@ the start of an app's session reads.
 -spec app(binary(), apps()) -> {ok, app()} | error.
 app(Name, #{names := Names}) ->
     maps:find(Name, Names).
+
+-doc """
+`Limits` as the mint of a grant to a session of the principal named `Name`
+carries them (docs/design-system.md, "Parameters the domain service computes
+at the mint"): where the grant's row carries `tree apps`, with `signer`, the
+SIGNER `Name`'s record keeps, from which and `Name` the storage service roots
+the grant at `apps/NAME/SIGNER/`; unchanged for any other row. A name no app
+holds gets no signer, and the storage service refuses its grant. Only the
+app template's rows carry `tree apps` (property 19), and no row can state
+`signer`, a parameter no service declares, so only this function sets it.
+""".
+-spec mint_limits(map(), binary(), apps()) -> map().
+mint_limits(#{tree := apps} = Limits, Name, Apps) ->
+    case app(Name, Apps) of
+        {ok, #{signer_id := Signer}} -> Limits#{signer => Signer};
+        error -> Limits
+    end;
+mint_limits(Limits, _Name, _Apps) ->
+    Limits.
 
 -doc """
 The name of the app registered in entry `Entry`; it raises for an entry no

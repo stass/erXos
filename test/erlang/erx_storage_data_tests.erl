@@ -17,6 +17,7 @@
 -export([log/2]).
 -export([a_tree_reaches_only_its_own/3, a_state_tree_reaches_only_its_own/3,
          a_home_reaches_only_its_own/3, a_home_grant_never_leaves_its_root/3,
+         two_apps_reach_only_their_own/3, a_root_that_names_dot_dot_is_refused/3,
          a_grant_without_its_root_is_not_started/3,
          a_large_directory_lists_and_empties_through_a_grant/3]).
 
@@ -32,11 +33,15 @@
 %% The files the fs bench's directory cells make, and one more.
 -define(LARGE_ENTRIES, 2001).
 
+%% Two signers' SIGNERs, as erx_pkg_header:signer_id/1 names a key's.
+-define(SIGNER_A, <<"00112233445566778899aabbccddeeff">>).
+-define(SIGNER_B, <<"ffeeddccbbaa99887766554433221100">>).
+
 -doc "The layout's cases, each run by run/2.".
 cases() ->
     [a_home_reaches_only_its_own, a_home_grant_never_leaves_its_root, a_tree_reaches_only_its_own,
-     a_state_tree_reaches_only_its_own, a_grant_without_its_root_is_not_started,
-     a_large_directory_lists_and_empties_through_a_grant].
+     a_state_tree_reaches_only_its_own, two_apps_reach_only_their_own, a_root_that_names_dot_dot_is_refused,
+     a_grant_without_its_root_is_not_started, a_large_directory_lists_and_empties_through_a_grant].
 
 -doc "Case over a fresh volume of Start's backend, after the mount step made its layout.".
 run(Case, Start) ->
@@ -54,6 +59,8 @@ a_home_reaches_only_its_own_test() -> run(a_home_reaches_only_its_own, fun f2fs/
 a_home_grant_never_leaves_its_root_test() -> run(a_home_grant_never_leaves_its_root, fun f2fs/0).
 a_tree_reaches_only_its_own_test() -> run(a_tree_reaches_only_its_own, fun f2fs/0).
 a_state_tree_reaches_only_its_own_test() -> run(a_state_tree_reaches_only_its_own, fun f2fs/0).
+two_apps_reach_only_their_own_test() -> run(two_apps_reach_only_their_own, fun f2fs/0).
+a_root_that_names_dot_dot_is_refused_test() -> run(a_root_that_names_dot_dot_is_refused, fun f2fs/0).
 a_grant_without_its_root_is_not_started_test() -> run(a_grant_without_its_root_is_not_started, fun f2fs/0).
 a_large_directory_lists_and_empties_through_a_grant_test_() ->
     {timeout, 300, fun() -> run(a_large_directory_lists_and_empties_through_a_grant, fun f2fs/0) end}.
@@ -763,6 +770,66 @@ home_grant(Module, Volume, User) ->
     {ok, <<"data">>, Root, {?ERX_P9_QTDIR, _, _}} = Module:root(Grant),
     {Grant, Root}.
 
+%% An app's data grant (docs/design-packaging.md, "Where an app's files lie", PK4) is
+%% rooted at apps/NAME/SIGNER/ of the data tree alone, made by the grant's start: two
+%% apps of different names, or of one name under two signers, each see their own
+%% directory and nothing of the other's files nor of the volume's; the data grant finds
+%% each at its path; the same app's grant again finds its files. A grantee without a
+%% principal or a signer, either one not a single path name, or a tree other than data,
+%% roots nothing.
+two_apps_reach_only_their_own(Module, Volume, _Stop) ->
+    Data = grant(Module, Volume, data),
+    {ok, <<"data">>, Top, _} = Module:root(Data),
+    ok = made(Module, Top, <<"secret">>, Data),
+    App = fun({Name, Signer}) ->
+                  {ok, Args} = Module:subtree(erx_storage_data:args(Module, Volume, data), apps,
+                                              app_grantee(Name, Signer)),
+                  {ok, Fs} = Module:init(Args),
+                  {ok, <<"data">>, Root, {?ERX_P9_QTDIR, _, RootPath}} = Module:root(Fs),
+                  {Fs, Root, RootPath}
+          end,
+    Apps = [{<<"clock">>, ?SIGNER_A}, {<<"clock">>, ?SIGNER_B}, {<<"notes">>, ?SIGNER_A}],
+    Note = fun({Name, Signer}) -> <<Name/binary, "-", Signer/binary>> end,
+    Granted = [{Key, App(Key)} || Key <- Apps],
+    lists:foreach(fun({{Name, Signer} = Key, {Fs, Root, RootPath}}) ->
+                          RootPath = walked(Data, Top, [<<"apps">>, Name, Signer]),
+                          [] = listed(Module, Root, Fs),
+                          ok = made(Module, Root, Note(Key), Fs)
+                  end, Granted),
+    lists:foreach(fun({Key, {Fs, Root, _}}) ->
+                          Own = Note(Key),
+                          [Own] = listed(Module, Root, Fs),
+                          [{error, enoent}] = lists:usort([Module:walk(Root, Name, Fs)
+                                                          || Name <- [<<"secret">>, <<"apps">>, <<"clock">>, <<"notes">>
+                                                                      | [Note(Other) || Other <- Apps, Other =/= Key]]]),
+                          [{error, einval}] = lists:usort(escapes(Module, Root, Own, Fs))
+                  end, Granted),
+    {Again, AgainRoot, _} = App(hd(Apps)),
+    {ok, _, {0, _, _}} = Module:walk(AgainRoot, Note(hd(Apps)), Again),
+    DataArgs = erx_storage_data:args(Module, Volume, data),
+    Bad = [<<>>, <<".">>, <<"..">>, <<"a/b">>, <<"../root">>, <<"a", 0, "b">>],
+    Refused = [Module:subtree(DataArgs, apps, app_grantee(Name, ?SIGNER_A)) || Name <- Bad] ++
+              [Module:subtree(DataArgs, apps, app_grantee(<<"clock">>, Signer)) || Signer <- Bad] ++
+              [Module:subtree(DataArgs, apps, #{client => 5, principal => <<"clock">>}),
+               Module:subtree(DataArgs, apps, #{client => 5, signer => ?SIGNER_A}),
+               Module:subtree(DataArgs, apps, #{client => 5}),
+               Module:subtree(erx_storage_data:args(Module, Volume, home), apps, app_grantee(<<"clock">>, ?SIGNER_A)),
+               Module:subtree(erx_storage_data:args(Module, Volume, packages), apps,
+                              app_grantee(<<"clock">>, ?SIGNER_A))],
+    [{error, einval}] = lists:usort(Refused),
+    ok.
+
+%% A grant whose root names `..` anywhere, which no rule answers, is refused at its
+%% start's root/1 (erx_f2fs_request:name/1), so no root climbs out of where its path
+%% names, even to a directory the volume holds.
+a_root_that_names_dot_dot_is_refused(Module, Volume, _Stop) ->
+    [{error, einval}] = lists:usort([begin
+                                         {ok, Fs} = Module:init({Volume, Root, #{}}),
+                                         Module:root(Fs)
+                                     end || Root <- [<<"/bt/..">>, <<"/packages/../bt">>, <<"/..">>,
+                                                     <<"/packages/installed/../..">>, <<"/packages/./installed">>]]),
+    ok.
+
 %% A grant whose root the volume lacks fails its start at root/1 rather than fixing a
 %% made-up root, and a grant of a volume that has ended answers eio.
 a_grant_without_its_root_is_not_started(Module, Volume, Stop) ->
@@ -905,6 +972,10 @@ grant_pages(Grant, Fid, Offset, Seen) ->
         {ok, []} -> lists:append(lists:reverse(Seen));
         {ok, Page} -> grant_pages(Grant, Fid, element(2, lists:last(Page)), [Page | Seen])
     end.
+
+%% The grantee of an app's data grant: the app's name and its signer as its mint names
+%% them (docs/design-system.md, "Parameters the domain service computes at the mint").
+app_grantee(Name, Signer) -> #{client => 5, principal => Name, signer => Signer}.
 
 %% A grant of Tree as its mint starts one: the tree's arguments, with no row's tree.
 grant(Module, Volume, Tree) ->

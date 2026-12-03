@@ -29,17 +29,29 @@ admitted(Signer, Memory) ->
 package(Name, Admitted) ->
     package(Name, installed, Admitted).
 
-package(Name, Place, Admitted) ->
+package(Name, Place, #{signer := Signer} = Admitted) ->
     #{name => Name, place => Place, admitted => Admitted,
-      checked => #{header => #{name => Name, layout => ?LAYOUT, start => ?START},
-                   signer => image, sha256 => <<0:256>>, extent => 1}}.
+      checked => checked(Name, Signer)}.
+
+%% The file check's answer for a package of Name sealed by Signer, whose key is
+%% Signer's own (key/1).
+checked(Name, Signer) ->
+    #{header => #{name => Name, layout => ?LAYOUT, start => ?START, key => key(Signer)},
+      signer => Signer, sha256 => <<0:256>>, extent => 1}.
+
+%% A 32-byte key of its own for each signer.
+key(Signer) -> crypto:hash(sha256, term_to_binary(Signer)).
+
+%% The SIGNER of a package Signer sealed.
+signer_id(Signer) -> erx_pkg_header:signer_id(checked(<<"any">>, Signer)).
 
 register(Name, Admitted, Apps) ->
     erx_principal:register(package(Name, Admitted), Apps).
 
 %% The record `Name`'s registration as an installed package writes.
 record(Name, Entry, Signer, Memory) ->
-    #{entry => Entry, signer => Signer, memory => Memory, runtime => jit, serves => svc, rows => [0, 2], ble => ?BLE,
+    #{entry => Entry, signer => Signer, signer_id => signer_id(Signer), memory => Memory, runtime => jit,
+      serves => svc, rows => [0, 2], ble => ?BLE,
       app => #{place => {packages, [<<Name/binary, ".app">>]}, layout => ?LAYOUT, start => ?START,
                window => true}}.
 
@@ -89,8 +101,8 @@ no_entry_is_freed_within_a_boot_test() ->
                           {<<"notes">>, admitted(development, 8 * ?MIB)}]),
     ?assertEqual({error, apps_full},
                  register(<<"chess">>, admitted(<<"vendor">>, 8 * ?MIB), Apps)),
-    ?assertEqual([{app, 2}, {app_registry, 0}, {fetch_name, 2}, {module_info, 0}, {module_info, 1}, {new, 1},
-                  {register, 2}, {register_app, 1}, {registry, 1}],
+    ?assertEqual([{app, 2}, {app_registry, 0}, {fetch_name, 2}, {mint_limits, 3}, {module_info, 0}, {module_info, 1},
+                  {new, 1}, {register, 2}, {register_app, 1}, {registry, 1}],
                  lists:sort(erx_principal:module_info(exports))).
 
 without_an_apps_row_nothing_registers_test() ->
@@ -116,3 +128,22 @@ the_record_keeps_the_app_record_with_its_place_test() ->
                    window => false}, Clock),
     ?assertEqual(<<"kiosk">>, erx_principal:fetch_name(0, Apps)),
     ?assertEqual(<<"clock">>, erx_principal:fetch_name(1, Apps)).
+
+%% PK4's mint half (docs/design-system.md, "Parameters the domain service computes at
+%% the mint"): a grant whose row carries tree apps is minted with the signer its app's
+%% record keeps, so one name under two signers gives two roots and two names under one
+%% signer differ by name; a row of another tree, or none, carries no signer, and a name
+%% no app holds gets none, so the storage service refuses its grant.
+the_mint_names_the_app_s_signer_on_a_tree_apps_row_test() ->
+    One = registered(4, [{<<"clock">>, admitted(<<"vendor">>, 8 * ?MIB)},
+                         {<<"notes">>, admitted(<<"vendor">>, 8 * ?MIB)}]),
+    Other = registered(4, [{<<"clock">>, admitted(development, 8 * ?MIB)}]),
+    Row = #{rights => rw, tree => apps},
+    Vendor = signer_id(<<"vendor">>),
+    ?assertEqual(Row#{signer => Vendor}, erx_principal:mint_limits(Row, <<"clock">>, One)),
+    ?assertEqual(Row#{signer => Vendor}, erx_principal:mint_limits(Row, <<"notes">>, One)),
+    ?assertEqual(Row#{signer => signer_id(development)}, erx_principal:mint_limits(Row, <<"clock">>, Other)),
+    ?assertNotEqual(Vendor, signer_id(development)),
+    ?assertEqual(Row, erx_principal:mint_limits(Row, <<"chess">>, One)),
+    [?assertEqual(Limits, erx_principal:mint_limits(Limits, <<"clock">>, One))
+     || Limits <- [#{rights => rx, tree => installed}, #{rights => rw}, #{}]].

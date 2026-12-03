@@ -158,7 +158,9 @@ mint_request(_System, _Service, _Message) ->
 -doc """
 The answer to one granted request, in a domain whose system domain's id is System: a
 grant under Grants for Grantee, whose principal is named Principal, with the options
-Limits give it, rooted for that grantee where Limits state a tree, exported to Grantee
+Limits give it, rooted for that grantee, and for the signer Limits carry for an app's
+data grant (docs/design-system.md, "Parameters the domain service computes at the
+mint"), where Limits state a tree, exported to Grantee
 through Exports (erx_dist, or a host test's stand-in) before this returns; or the
 refusal, which leaves no grant.
 """.
@@ -167,8 +169,8 @@ refusal, which leaves no grant.
 grant(Grants, System, Grantee, Principal, Limits, Exports) ->
     case connection_to(System, Grantee) of
         {ok, Connection} ->
-            erx_fs_grants:grant(Grants, Limits, #{client => Grantee, principal => Principal,
-                                                  ends_with => Connection, exports => Exports});
+            Binding = #{client => Grantee, principal => Principal, ends_with => Connection, exports => Exports},
+            erx_fs_grants:grant(Grants, Limits, maps:merge(maps:with([signer], Limits), Binding));
         {error, _} = Refused ->
             Refused
     end.

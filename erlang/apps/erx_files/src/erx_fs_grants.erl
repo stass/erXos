@@ -55,9 +55,10 @@ Of a facet row's limits and parameters a grant applies five (grant_options/1):
 %% The limits an own grant (own/1,2) starts with, from which its facet's rights follow.
 -define(OWN, #{rights => rw}).
 
-%% The grantee a tree's subtree/3 roots a grant for: the domain the grant is for, and
-%% the name of its principal where the grant's mint named one (erx_fs_mint).
--type grantee() :: #{client := erx_fs_grant:client(), principal => binary()}.
+%% The grantee a tree's subtree/3 roots a grant for: the domain the grant is for, the
+%% name of its principal where the grant's mint named one, and the signer where its
+%% limits carry one, an app's data grant's (erx_fs_mint).
+-type grantee() :: #{client := erx_fs_grant:client(), principal => binary(), signer => binary()}.
 %% A tree's subtree rules (erx_storage_data): for a facet row's `tree`, the path a
 %% grant for the grantee roots at, or einval.
 -type rules() :: #{atom() => fun((grantee()) -> {ok, binary()} | {error, einval})}.
@@ -124,7 +125,7 @@ server names, `{ok, Pid, Tree}`, the reply a mint sends for it
 would refuse, is the answer and leaves no grant.
 """.
 -spec grant(pid(), map(), #{client := pos_integer(), ends_with := port() | pid() | none,
-                            exports := module(), principal => binary()}) ->
+                            exports := module(), principal => binary(), signer => binary()}) ->
           {ok, pid(), binary()} | {error, term()}.
 grant(Grants, Limits, #{client := Client, ends_with := _, exports := _} = Binding)
   when is_integer(Client), Client > 0 ->
@@ -228,8 +229,7 @@ grant_spec(Start) ->
 -doc false.
 -spec start_grant(module(), term(), map()) -> {ok, pid(), erx_fs:grant_handle()} | {error, term()}.
 start_grant(Module, Args, Options) ->
-    Grantee = maps:with([client, principal], Options),
-    {Rights, Rest} = maps:take(rights, maps:remove(principal, Options)),
+    {Grantee, Rights, Rest} = split_options(Options),
     case maps:take(tree, Rest) of
         error -> erx_fs:start_link(Module, Args, Rights, Rest);
         {Tree, FsOptions} -> start_rooted(Module, erx_fs:subtree(Module, Args, Tree, Grantee), Rights, FsOptions)
@@ -238,8 +238,7 @@ start_grant(Module, Args, Options) ->
 -doc false.
 -spec start_pending_grant(module(), binary(), map()) -> {ok, pid(), erx_fs:grant_handle()} | {error, term()}.
 start_pending_grant(Module, Tree, Options) ->
-    Grantee = maps:with([client, principal], Options),
-    {Rights, Rest} = maps:take(rights, maps:remove(principal, Options)),
+    {Grantee, Rights, Rest} = split_options(Options),
     case maps:take(tree, Rest) of
         error ->
             erx_fs:start_pending(Module, Tree, Rights, Rest);
@@ -249,6 +248,12 @@ start_pending_grant(Module, Tree, Options) ->
 
 start_rooted(Module, {ok, Rooted}, Rights, FsOptions) -> erx_fs:start_link(Module, Rooted, Rights, FsOptions);
 start_rooted(_Module, {error, einval} = Refused, _Rights, _FsOptions) -> Refused.
+
+%% A grant's options split, for both of its starts: the grantee a subtree rule roots it
+%% for, and its rights with the options erx_fs takes, which name no principal or signer.
+split_options(Options) ->
+    {Rights, Rest} = maps:take(rights, maps:without([principal, signer], Options)),
+    {maps:with([client, principal, signer], Options), Rights, Rest}.
 
 -doc """
 subtree/3 of a tree whose grant arguments are its volume, the path of its root and its

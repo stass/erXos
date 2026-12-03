@@ -23,9 +23,9 @@ seal, which `erx_bytes:ed25519_verify/3` checks over every byte of the
 header before the signature.
 """.
 
--export([decode/2, layout/2, check_file/2]).
+-export([decode/2, layout/2, check_file/2, signer_id/1]).
 -export_type([decoded/0, start/0, runtime/0, serves/0, reason/0, authority/0, signer/0, authenticator/0, checked/0,
-              check_reason/0]).
+              check_reason/0, signer_id/0]).
 
 -include("generated/erx_abi.hrl").
 
@@ -133,6 +133,15 @@ otherwise the trusted signer whose seal it carries.
 -type authenticator() :: image | signer().
 
 -doc """
+SIGNER, the name an app's data directory, `apps/NAME/SIGNER/`, takes from
+the key that verified its package's seal (docs/design-packaging.md, "Where
+an app's files lie"): `image` for a package of the image, otherwise the
+first 16 bytes of the SHA-256 of that public key in lowercase hexadecimal,
+32 characters.
+""".
+-type signer_id() :: binary().
+
+-doc """
 A file the file check accepted: its decoded header, the signer that
 authenticates it, the SHA-256 of the header's bytes and the header's
 extent, the bytes before the image.
@@ -175,6 +184,18 @@ check_file({Name, Length, Bytes}, Authority) when is_binary(Name) ->
         {error, _} = Error ->
             Error
     end.
+
+-doc """
+The SIGNER of a file the file check accepted, computed from its
+authenticator and its header's key alone, so a package of the image names
+no key and every trusted key, the development key's as any other's, names
+its own directory.
+""".
+-spec signer_id(checked()) -> signer_id().
+signer_id(#{signer := image}) ->
+    <<"image">>;
+signer_id(#{header := #{key := Key}}) ->
+    binary:encode_hex(binary:part(erx_bytes:sha256(Key), 0, 16), lowercase).
 
 authenticate(Name, Bytes, #{name := App, header_length := HeaderLength,
                             layout := #{image_offset := Extent}} = Decoded,

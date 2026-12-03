@@ -2094,15 +2094,19 @@ mint_act({introduce, Tag, ServerId, GranteeId}, State) ->
             ok = reply({mints, Tag}, Result),
             Next
     end;
-mint_act({mint, Tag, Mint, Name, GranteeId, Limits}, #{core := Core, mint_config := #{owner := Owner}} = State) ->
+mint_act({mint, Tag, Mint, Name, GranteeId, Limits},
+         #{core := Core, apps := Apps, mint_config := #{owner := Owner}} = State) ->
     %% Sent by the server's domain pid, never by the service: a send carries its
     %% sender's pid, which the runtime then exports to the receiving domain, and the
     %% domain pid is the one process of the system domain its domain already holds.
     %% The request names no process to reply to either: the server replies through
     %% that domain pid (erx_facet:minted/2). The core asks only a mint its server's
-    %% ready incarnation owns, so Owner(Mint) is that server, and it is ready.
+    %% ready incarnation owns, so Owner(Mint) is that server, and it is ready. An app's
+    %% data grant carries its signer beside its principal (erx_principal:mint_limits/3).
     {ok, #{pid := Pid, ref := Ref}} = erx_domain_core:fetch(Owner(Mint), Core),
-    Pid ! {Ref, mint, Mint, {erx_facet_mint, Tag, Name, GranteeId, principal_name(GranteeId, State), Limits}},
+    Principal = principal_name(GranteeId, State),
+    Pid ! {Ref, mint, Mint, {erx_facet_mint, Tag, Name, GranteeId, Principal,
+                             erx_principal:mint_limits(Limits, Principal, Apps)}},
     State;
 mint_act({install, Tag, ?ERX_SYSTEM_DOMAIN_ID, Name, Interface, Facet}, #{agent := Agent} = State) ->
     %% The system domain's agent writes its registry, as every domain's does, and answers

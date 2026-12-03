@@ -77,10 +77,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   packages' session outer budgets in the `apps` budget sum, an enabled row meeting property 17's display
   and planning clauses, and admission on the host (`erx_app_admit:admit/4` on the packed manifest);
   clause 1's inspect scope; clause 2's counts in the principal table and the session-name atoms.
-* [Medium] apps, a files service on the `apps` row (`tools/lib/erx/manifest.rb`, `check_apps`): refused as
-  unsupported until the storage service's `tree` parameter roots a grant at the app's own directory
-  (`tree apps`, [design-packaging.md](design-packaging.md#where-an-apps-files-lie)); then `data`
-  joins the development manifests' `services`.
+* [Medium] apps, `data` on the development manifests' `apps` rows (`config/manifest/*-development.txt`): the
+  build derives the app template's `data` row with `tree apps` and the storage service roots it at
+  `apps/NAME/SIGNER/` ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)), but neither
+  board names `data` in `services`, so no app's session mounts `/data` and the QEMU half of PK4's two-apps
+  test waits on it.
 * [Medium] apps, what the boot view guards of an app's authority (`liberx/system/dom_boot_view.c`,
   `boot_app_grants`): it requires the template's facet rows to be exactly the rows the `apps` row names,
   each once, but not what the `apps` row itself grants: a manifest the check did not pack could name
@@ -155,9 +156,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   and the domain service's start (`erx_domain:start_app/2`, which sends the app's record as
   `{Ref, app, App}` once the session's namespace is in place), and the start service's package rows
   (`erx_starter:packages/2`) with their keepers, the only starters of an app's sessions (PK7), exist. What
-  remains: the app principal's CPU group under an apps group, which Fiasco's flat groups leave out; a `tree
-  apps` grant's root `apps/NAME/SIGNER/`, whose signer is the registry record's and outside the plan, so
-  the plan's PK10 comparison does not cover it; the rest of the file-backed EROFS mount of
+  remains: the app principal's CPU group under an apps group, which Fiasco's flat groups leave out; the rest of the file-backed EROFS mount of
   [todo-system-partition.md](todo-system-partition.md), whose `{erofs, app}` source `erx_app`
   mounts `/app` with. A native app's start is built in `erx_app` (`/app/` and the header's `program`, a
   `relative_path` the reader checks, through `erx_prog_handler:start/1` with the record's `window` on the
@@ -485,10 +484,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   it, and the `{own, Name, Grant}` request form and the name it keeps go. It changes the opaque
   `erx_fs:grant_handle()` and the `{grant, Pid, Tree}` provider every reader of a table matches.
 
-* [Medium] apps, an app's directory ([design-packaging.md](design-packaging.md#invariants), PK4): until
-  the storage service roots an app's `data` grant at `apps/NAME/SIGNER/` (`tree apps`), apps hold no `data`
-  grant (the files-service item under Major initiatives) and the directory half of PK4's QEMU test waits; and
-  `service NAME purge` answers `enotsup` until the storage service offers `remove_app`.
+* [Medium] apps, an app's directory ([design-packaging.md](design-packaging.md#invariants), PK4): `service
+  NAME purge` answers `enotsup` until the storage service offers `remove_app`.
 
 * [High] apps, the file check under `{signers, Keys}`, `erlang/apps/erx/src/erx_pkg_header.erl`
   (`check_file/2`; [design-packaging.md](design-packaging.md#the-package)): no signature is checked,

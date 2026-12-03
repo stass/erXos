@@ -56,3 +56,19 @@ tree_levels_test_() ->
     [?_assertEqual(Want, erx_verity_tree:levels(Image))
      || {Image, Want} <- [{1, []}, {2, [1]}, {129, [2, 1]}, {16385, [129, 2, 1]},
                           {16#ffffffff, [33554432, 262144, 2048, 16, 1]}]].
+
+%% SIGNER, the name an app's data directory takes from the key that verified its seal
+%% (docs/design-packaging.md, "Where an app's files lie"): `image` for a package of the
+%% image, whatever key its header carries, and otherwise the first 16 bytes of the
+%% SHA-256 of that key in lowercase hexadecimal, the development key's as any other's,
+%% so two keys give two names.
+signer_id_test_() ->
+    Key = fun(N) -> binary:copy(<<N>>, 32) end,
+    Checked = fun(Signer, K) -> #{signer => Signer, header => #{key => K}} end,
+    Hex = fun(K) -> binary:encode_hex(binary:part(crypto:hash(sha256, K), 0, 16), lowercase) end,
+    [?_assertEqual(<<"image">>, erx_pkg_header:signer_id(Checked(image, Key(1)))),
+     ?_assertEqual(Hex(Key(1)), erx_pkg_header:signer_id(Checked(<<"vendor">>, Key(1)))),
+     ?_assertEqual(Hex(Key(2)), erx_pkg_header:signer_id(Checked(development, Key(2)))),
+     ?_assertEqual(32, byte_size(erx_pkg_header:signer_id(Checked(development, Key(2))))),
+     ?_assertNotEqual(erx_pkg_header:signer_id(Checked(<<"vendor">>, Key(1))),
+                      erx_pkg_header:signer_id(Checked(<<"vendor">>, Key(2))))].

@@ -29,9 +29,13 @@ the grant roots at, or `{error, einval}`. The file system's `subtree/3`
 applies the map and roots a grant nowhere else; the rooted grant's arguments
 carry no rules, so nothing roots within it. The rules: `installed` within
 `packages`, the same root for every grantee, where the app template's grant
-roots; and `home` within `home`, the home of the grantee's user
+roots; `home` within `home`, the home of the grantee's user
 (erx_ns:home_place/1), refused for a name that is not one path name, and made
-when the volume lacks it, so a user's first login creates the home. The home
+when the volume lacks it, so a user's first login creates the home; and `apps`
+within `data`, the app's own directory `apps/NAME/SIGNER/`
+(docs/design-packaging.md, "Where an app's files lie"), NAME the grantee's
+principal and SIGNER the signer its mint carries, refused unless both are
+there and each is one path name, and made when the volume lacks it. The home
 tree has no root of its own (root `none`, which the file system's init
 refuses), so a home grant whose row states no tree is not started.
 
@@ -354,13 +358,14 @@ made() -> [Path || Place <- trees() ++ [installed], Path <- [place(Place)], is_b
 
 rules(_Module, _Volume, packages) -> #{installed => fun(_Grantee) -> {ok, place(installed)} end};
 rules(Module, Volume, home) -> #{home => fun(Grantee) -> home(Module, Volume, Grantee) end};
+rules(Module, Volume, data) -> #{apps => fun(Grantee) -> app_data(Module, Volume, Grantee) end};
 rules(_Module, _Volume, _Tree) -> #{}.
 
 %% The home of Grantee's user, made when the volume lacks it.
 home(Module, Volume, #{principal := User}) ->
     case erx_ns:home_place(User) of
         {ok, {Home, _Options}} ->
-            ok = made_home(Module, Volume, Home),
+            ok = made_place(Module, Volume, Home),
             {ok, Home};
         {error, einval} = Refused ->
             Refused
@@ -368,8 +373,26 @@ home(Module, Volume, #{principal := User}) ->
 home(_Module, _Volume, _Grantee) ->
     {error, einval}.
 
-%% A home the volume lacks, made.
-made_home(Module, Volume, Home) -> made(make_path(Module, Volume, Home), Home).
+%% The app's own directory, apps/NAME/SIGNER, made when the volume lacks it.
+app_data(Module, Volume, #{principal := Name, signer := Signer}) ->
+    case one_name(Name) andalso one_name(Signer) of
+        true ->
+            Place = <<"/apps/", Name/binary, "/", Signer/binary>>,
+            ok = made_place(Module, Volume, Place),
+            {ok, Place};
+        false ->
+            {error, einval}
+    end;
+app_data(_Module, _Volume, _Grantee) ->
+    {error, einval}.
+
+%% Whether Name is one path name: not empty, . or .., and holding no / or NUL.
+one_name(Name) ->
+    is_binary(Name) andalso Name =/= <<>> andalso Name =/= <<".">> andalso Name =/= <<"..">>
+        andalso binary:match(Name, [<<"/">>, <<0>>]) =:= nomatch.
+
+%% A grant's root the volume lacks, made.
+made_place(Module, Volume, Place) -> made(make_path(Module, Volume, Place), Place).
 
 -doc """
 The mount step's directories: each of made/0 that Volume, a read-write volume
@@ -391,7 +414,7 @@ made({error, Reason}, Path) ->
 %% Each directory on Path that the volume lacks, made through Module's own
 %% callbacks on a grant of the whole volume, whose every walk and make the
 %% calling process forgets before it answers. The callers, the volume's holder and a
-%% grant rooting a home before its tree starts, hold no node of the volume, so the
+%% grant rooting a home or an app's directory before its tree starts, hold no node of the volume, so the
 %% forgets drop no hold of theirs.
 make_path(Module, Volume, Path) ->
     {ok, Fs} = Module:init({Volume, ?ROOT, #{}}),
