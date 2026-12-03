@@ -19,8 +19,9 @@ mailbox's data word when the status raises it, before any frame is read, so a
 frame that arrives after the clear raises the next notice; then function 2's
 frames, at most `bwfm_list_frames` a notice, each header first or by the last
 frame's read-ahead, checked by erx_bwfm_sdpcm and routed by its channel; then
-`rearm`. A notice that stops at the cap with frames left sends the process
-`more`, behind the messages already in its mailbox. The data word's ready and
+`rearm`. A notice that stops at the cap sends the process `more`, behind the
+messages already in its mailbox, in place of the rearm, so one trigger at a time
+leads to the next list. The data word's ready and
 halt bits are counted and a protocol version other than the host's is logged.
 
 Control ("Control"): one BCDC request in flight, under erx_bwfm_bcdc's id, sent
@@ -222,9 +223,17 @@ took(Name, {error, Status}) ->
 %% the answer taken and a request the window held sent.
 bus(State) ->
     Read = frames(mailbox(State), ?ERX_BWFM_LIST_FRAMES),
-    _ = run(Read, [rearm]),
-    [self() ! more || Read#state.more],
+    next_trigger(Read),
     send(answered(Read)).
+
+%% Exactly one trigger for the next list: the card rearmed once function 2 has nothing
+%% more, or, at the cap, the message `more` and no rearm, so a card still asserting its
+%% interrupt adds no second trigger.
+next_trigger(#state{more = true}) ->
+    self() ! more;
+next_trigger(State) ->
+    _ = run(State, [rearm]),
+    ok.
 
 mailbox(State) ->
     Status = word(run(State, [core_read(State, ?ERX_BWFM_SDIO_INT_STATUS)])) band ?TAKEN,
@@ -242,15 +251,18 @@ mailbox(State) ->
     end.
 
 %% The data word's ready and halt bits counted; at a ready bit, the firmware's protocol
-%% version compared with the host's and a mismatch logged (brcmfmac sdio.c:1143-1152).
+%% version compared with the host's and a mismatch counted, the first logged, so a firmware
+%% cannot fill the kernel log with it (brcmfmac sdio.c:1143-1152).
 host_word(Word, State) ->
     Version = (Word bsr ?ERX_BWFM_SDPCM_VERSION_SHIFT) band ?ERX_BWFM_SDPCM_VERSION_MASK,
     Ready = Word band (?ERX_BWFM_TO_HOST_FIRMWARE_READY bor ?ERX_BWFM_TO_HOST_DEVICE_READY) =/= 0,
+    Mismatch = Ready andalso Version =/= ?ERX_BWFM_SDPCM_VERSION,
+    First = not maps:is_key(version_mismatch, State#state.counts),
     _ = [log("the firmware's protocol version is ~b, the host's ~b", [Version, ?ERX_BWFM_SDPCM_VERSION])
-         || Ready, Version =/= ?ERX_BWFM_SDPCM_VERSION],
-    lists:foldl(fun count/2, State, [Bit || {Bit, Mask} <- [{ready, ?ERX_BWFM_TO_HOST_FIRMWARE_READY},
-                                                            {halt, ?ERX_BWFM_TO_HOST_FIRMWARE_HALT}],
-                                           Word band Mask =/= 0]).
+         || Mismatch, First],
+    lists:foldl(fun count/2, State, [Bit || {Bit, true} <- [{ready, Word band ?ERX_BWFM_TO_HOST_FIRMWARE_READY =/= 0},
+                                                            {halt, Word band ?ERX_BWFM_TO_HOST_FIRMWARE_HALT =/= 0},
+                                                            {version_mismatch, Mismatch}]]).
 
 %% Function 2's frames, at most Left: header first, or the read-ahead the last frame gave.
 frames(State, 0) ->

@@ -170,6 +170,8 @@ host_restart_ends_the_chip_process_and_it_attaches_afresh_test_() ->
         Host = whereis(erx_sdio_host),
         Chip = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        %% The firmware answered, so no list is in flight: the monitor alone sees the end.
+        ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
         MRef = monitor(process, Chip),
         ?assertExit(_, gen_server:call(Host, defect)),
         ?assertEqual({shutdown, detached}, down(MRef, Chip)),
