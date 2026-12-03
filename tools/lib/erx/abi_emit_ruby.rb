@@ -48,7 +48,7 @@ module Erx
         # (Erx::ABI::ThemeEmitter), read from the model, and the DMA marks the C
         # encoders' (Erx::ABI::MarksEmitter). A wire's requests are the Fiasco
         # backend's C; its values reach Ruby as its enum.
-        attributes = @schema.each_pair.to_h.reject { |name, _value| %i[types inputs inspection web elements theme marks wires].include?(name) }
+        attributes = @schema.each_pair.to_h.reject { |name, _value| %i[types inputs inspection web elements theme marks wires waits].include?(name) }
         rendered = attributes.map { |key, item| "#{key}: #{value(item)}" }
         rendered << 'types: types.freeze'
         rendered << 'inputs: {}.freeze'

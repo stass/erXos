@@ -104,7 +104,8 @@ module Erx
                    'erlang/apps/erx/src/generated/erx_abi_events.erl' => events(schema),
                    'erlang/apps/erx/src/generated/erx_abi_errno.erl' => errnos(schema),
                    'erlang/apps/erx/src/generated/erx_abi_signals.erl' => signals(schema),
-                   'erlang/apps/erx/src/generated/erx_abi_translations.erl' => translations(schema) }
+                   'erlang/apps/erx/src/generated/erx_abi_translations.erl' => translations(schema),
+                   'erlang/apps/erx/src/generated/erx_abi_waits.erl' => waits(schema) }
         # Beside erx_prog_grammar, the program protocol's other generated module.
         result['otp/erts/preloaded/src/erx_prog.erl'] = program_status(schema) if schema.faults&.any?
         result['erlang/apps/erx/src/generated/erx_abi_termios.erl'] = termios(schema.termios) if schema.termios
@@ -606,6 +607,27 @@ module Erx
         exports = schema.translations.map { |translation| "#{translation.name}/1" }
         [NOTICE, '-module(erx_abi_translations).',
          '-moduledoc "The translations of the ABI file, each a function from a source value to its target\'s value.".',
+         "-export([#{exports.join(', ')}]).", '', *functions.flatten].join("\n")
+      end
+
+      # erx_abi_waits: for each group of wait rows a function of its name that
+      # gives the group's waits, each name with its bound in milliseconds, so a
+      # driver's waits and their bounds are read from the ABI file and its tests
+      # run them row by row (docs/design-wifi.md, "Waits").
+      def waits(schema)
+        functions = schema.waits.map do |group, rows|
+          unless group.match?(/\A[a-z][a-z0-9_]*\z/) && !RESERVED_FUNCTIONS.include?(group)
+            raise SchemaError, "wait group #{group} cannot name an Erlang function"
+          end
+
+          entries = rows.map { |name, bound| "#{name} => #{bound}" }.join(",\n      ")
+          ["%% #{group}: each wait of the group with its bound in milliseconds.",
+           "-spec #{group}() -> \#{atom() => pos_integer()}.",
+           "#{group}() ->\n    \#{#{entries}}.", '']
+        end
+        exports = schema.waits.keys.map { |group| "#{group}/0" }
+        [NOTICE, '-module(erx_abi_waits).',
+         '-moduledoc "The wait rows of the ABI file, each group a function of its waits\' bounds.".',
          "-export([#{exports.join(', ')}]).", '', *functions.flatten].join("\n")
       end
 

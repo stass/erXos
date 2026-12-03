@@ -152,7 +152,7 @@ module Erx
                         :constants, :rights, :objects, :kinds, :caps, :calls,
                         :readers, :translations, :services, :projections,
                         :protocols, :inspection, :ui, :draw, :input_records, :web, :theme, :inputs, :statuses, :signals, :faults,
-                        :errnos, :elements, :termios, :marks, :commands, :wires, :units,
+                        :errnos, :elements, :termios, :marks, :commands, :wires, :units, :waits,
                         keyword_init: true) do
       # The enums with args lines, in type order: the ones the generator
       # emits event tables for.
@@ -175,11 +175,11 @@ module Erx
       TOP_LEVEL = %w[abi arch trap reg limit scalar enum flags bytes layout
                      status right type kind cap call wire reader translation service
                      projection protocol inspection ui draw input web theme signal reserved_signal realtime
-                     signal_set fault errno elements termios target command unit prefix].freeze
+                     signal_set fault errno elements termios target command unit prefix wait].freeze
       # The declarations that define no name of their own; every other one's first
       # argument is the name it defines.
       UNNAMED = %w[abi arch trap reg cap inspection ui draw input web theme signal reserved_signal realtime
-                   signal_set fault errno termios service command unit prefix].freeze
+                   signal_set fault errno termios service command unit prefix wait].freeze
       # What a prefixed file may declare: the kinds whose every generated name
       # begins with the name declared.
       PREFIXED_KINDS = %w[limit layout].freeze
@@ -319,7 +319,7 @@ module Erx
                    errnos: errnos, elements: elements.sort_by(&:name).freeze,
                    termios: validate_termios(by_kind), marks: marks,
                    commands: commands,
-                   units: DebugUnits.validate(by_kind, commands)).freeze
+                   units: DebugUnits.validate(by_kind, commands), waits: waits(by_kind, constants)).freeze
         freeze_value(result)
       end
 
@@ -448,6 +448,22 @@ module Erx
 
       # Each status's name and its value, in declaration order; the
       # constants hold them too, under their C names.
+      # The wait rows (`wait GROUP NAME BOUND`): each group's waits, by name, with
+      # the value of the limit that bounds each (docs/design-wifi.md, "Waits"). A
+      # bound is a positive limit; a name comes once in its group.
+      def waits(by_kind, constants)
+        by_kind.fetch('wait', []).each_with_object({}) do |declaration, groups|
+          arity(declaration.line, 4)
+          no_members(declaration)
+          group, name, bound = declaration.args.map { |word| Syntax.identifier(word, line: declaration.line) }
+          limit = constants[bound] || declaration.fail!("wait #{name}: #{bound} is not a limit")
+          declaration.fail!("wait #{name}: its bound must be positive") unless limit.value.positive?
+          rows = groups[group] ||= {}
+          declaration.fail!("wait #{name} comes twice in #{group}") if rows.key?(name)
+          rows[name] = limit.value
+        end.transform_values { |rows| rows.sort.to_h.freeze }.sort.to_h.freeze
+      end
+
       def status_values(by_kind)
         by_kind.fetch('status', []).to_h { |item| [item.args[0], Syntax.integer(item.args[1], line: item.line)] }.freeze
       end

@@ -89,6 +89,44 @@ limit bwfm_chip_43456_rev u32 9
 # The enumeration ROM is read as one block of at most this many bytes, erXos's bound,
 # since neither driver bounds its walk (docs/design-wifi.md, "The ROM and the RAM").
 limit bwfm_erom_bytes u32 4096
+# The ROM is a table of 32-bit descriptors whose low 4 bits give the type: a component,
+# a master port, an address (bit 3 set when a second word carries the address's high
+# 32 bits) or the end of the table (reg:120-128). A component is two descriptors, its
+# part number, which is the core's id, then its ports, wrappers and revision
+# (reg:129-144). An address descriptor gives a base, the port's kind (a slave port, or
+# a slave or master wrapper) and its size, 4 or 8 KiB, or a size descriptor following
+# (reg:149-163). Every bit of these words is named, so no word is refused for its bits.
+limit bwfm_dmp_type_component u8 0x1
+limit bwfm_dmp_type_master_port u8 0x3
+limit bwfm_dmp_type_address u8 0x5
+limit bwfm_dmp_type_wide u8 0x8
+limit bwfm_dmp_type_end u8 0xf
+limit bwfm_dmp_slave u8 0
+limit bwfm_dmp_slave_wrapper u8 2
+limit bwfm_dmp_master_wrapper u8 3
+limit bwfm_dmp_size_4k u8 0
+limit bwfm_dmp_size_8k u8 1
+limit bwfm_dmp_size_descriptor u8 3
+layout bwfm_dmp_component wire_le 4 8
+  field part u32 0
+    bits type 0 3
+    bits core_class 4 7
+    bits id 8 19
+    bits designer 20 31
+  field ports u32 4
+    bits ports_type 0 3
+    bits master_ports 4 8
+    bits slave_ports 9 13
+    bits master_wrappers 14 18
+    bits slave_wrappers 19 23
+    bits revision 24 31
+layout bwfm_dmp_address wire_le 4 4
+  field address u32 0
+    bits type 0 3
+    bits size 4 5
+    bits port_kind 6 7
+    bits port 8 11
+    bits base 12 31 shift 12
 
 # A core's agent (wrapper) registers, at their offsets in the agent: I/O control, with
 # the clock, the forced gated clock and the CR4's halt, and reset control, with its reset

@@ -863,7 +863,9 @@ by walking the chip's enumeration ROM from the pointer in the common
 core's register `0xfc` (`bwfmreg.h:34`; `bwfm.c:1128-1242`; brcmfmac
 `chip.c:905-962`), so no core's address is written into erXos. The
 chip process reads the ROM as one block of at most `bwfm_erom_bytes`,
-4,096, one CMD53 in one list, and `erx_bwfm_chip` decodes it with a
+4,096, in one list, one CMD53 for each 32 KiB backplane window the
+block touches, since an access past a window's end would reach function
+1's own registers, and `erx_bwfm_chip` decodes it with a
 cursor that every descriptor advances: a component without its second
 descriptor, an address descriptor that runs past the block, or a block
 with no end-of-table descriptor is refused, and so is a ROM that names
@@ -1018,8 +1020,9 @@ reads, and a board that pins another file meets the same checks.
   it (`bwfm.c:3075`) and would write a wrong count silently, and the RAM
   check of "The files" does not catch that, since a wrapped count still
   fits.
-* **`macaddr`.** The line whose bytes before its first `=` are
-  `macaddr` must give six fields of two hexadecimal digits joined by
+* **`macaddr`.** The variable, a line as the firmware reads it between
+  NULs, so that a NUL inside a line starts one, whose bytes before its
+  first `=` are `macaddr` must give six fields of two hexadecimal digits joined by
   `:`, and nothing more. Any other value, or a second such line, is
   refused as `macaddr`: the address check below compares the chip's
   answer with this value, and a value the converter could not read

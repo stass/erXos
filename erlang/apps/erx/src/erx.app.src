@@ -38,7 +38,7 @@
              erx_abi_reader,
              erx_abi_signals,
              erx_abi_termios,
-             erx_abi_translations,
+             erx_abi_translations, erx_abi_waits,
              erx_actions,
              erx_app_records,
              erx_area,

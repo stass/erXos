@@ -112,6 +112,7 @@ The declaration forms are:
 | `reader NAME ROOT_LAYOUT MAX_BYTES` | bounded tables and references described below |
 | `target NAME cpu\|device [needs_binding]` | a structure a DMA region may hold and its writer, in a format file of `abi/formats` ([What the formats say](design-device-dma.md#what-the-formats-say)) |
 | `translation NAME SOURCE TARGET` | a directed mapping for one named consumer context, from a closed enum or a base integer type to a closed enum; `erx_abi_translations` gives each as a function of its name from a source value to its target's value, or `none` |
+| `wait GROUP NAME BOUND` | one bounded wait of a driver's bring-up: its name, unique in its group, and the positive `limit` that bounds it in milliseconds; `erx_abi_waits` gives each group as a function of its name, a map of its waits' bounds, which the driver runs and its tests run row by row ([design-wifi.md](design-wifi.md#the-chip), Waits) |
 | `service NAME NUMBER` | a named interface, its operation identifiers and its typed manifest-parameter declarations; callable operations retain the admission contract of the service design |
 | `inspection SCHEMA` | the inspection schema, with its units, value types, backend reporters, kinds and paths as members described in [Inspection schema](#inspection-schema); exactly one, in `inspection.txt` |
 | `trap OPCODE IMMEDIATE` | the architecture's trap operation and its immediate, checked by its binding |
