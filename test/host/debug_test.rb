@@ -529,14 +529,15 @@ class DebugTest < Minitest::Test
   end
 
   # A stop image of the threads, words merged over thread_words; walkers
-  # is the anchor's walker words field, record the crash record.
-  def threads_image(words: {}, walkers: RAM + ANCHOR::AT[:walkers], record: ANCHOR.record)
+  # is the anchor's walker words field, record the crash record and stop
+  # the anchor's stop word.
+  def threads_image(words: {}, walkers: RAM + ANCHOR::AT[:walkers], record: ANCHOR.record, stop: 3)
     entry = ->(table, index, target) { [AT.fetch(table) + (index * 8), [target | 3].pack('Q<')] }
     tables = [entry.(:kernel_l0, 0, RAM + AT[:l1]), entry.(:l1, 1, RAM + AT[:l2]), entry.(:l2, 0, RAM + AT[:l3]),
               *PAGES.map { |page, at| entry.(:l3, (page >> 12) & 0x1ff, RAM + at) }]
     memory = thread_words.merge(words).map { |address, value| [PAGES.fetch(address & ~0xfff) + (address & 0xfff), [value].pack('Q<')] }
     page = ANCHOR.anchor_page('ram' => [[RAM, 64 * 4096]], 'translation' => TRANSLATION, 'kernel_root' => RAM + AT[:kernel_l0],
-                              'walkers' => walkers)
+                              'walkers' => walkers, 'stop' => stop)
     gpr = Erx::MemoryImageFuzz.registers(0x2000).fetch('gpr').dup.tap { |words| words[29] = RUNNING + 0xf00 }
     running = Erx::MemoryImageFuzz.registers(0x2000).merge('gpr' => gpr, 'pc' => RUN_PC, 'sp' => RUNNING + 0xe00)
     slots = { 1 => ANCHOR::SLOTS[1].merge(regs: Erx::MemoryImageFuzz.registers(0x1000).merge('state' => 0)),
@@ -549,8 +550,9 @@ class DebugTest < Minitest::Test
   def leader_record(frames) = Erx::DebugRecordFuzz.stop_record(leader: 2, cpus: [{ 'state' => 'stopped' }], trace: [], text: "panic\n", frames: frames)
 
   # debug over bytes in a tree whose bundle of BUILD holds WALKERS (BOUND
-  # replaced by bound) and a kernel whose Kobject_dbg::_kobjects lies at LIST.
-  def threads_debug(bytes, *command, bound: 16)
+  # replaced by bound, without its context line unless context) and a
+  # kernel whose Kobject_dbg::_kobjects lies at LIST.
+  def threads_debug(bytes, *command, bound: 16, context: true)
     compiler = ENV.fetch('ERX_CLANG', '')
     skip 'the threads need ERX_CLANG and ERX_LLD' if compiler.empty? || ENV.fetch('ERX_LLD', '').empty?
 
@@ -562,7 +564,7 @@ class DebugTest < Minitest::Test
       assert system(compiler, '--target=aarch64-none-elf', '-c', source, '-o', "#{source}.o")
       assert system(ENV.fetch('ERX_LLD'), "--section-start=.data=0x#{LIST.to_s(16)}", "#{source}.o", '-o',
                     File.join(bundle, Erx::DebugBundle::KERNEL), err: File::NULL)
-      File.write(File.join(bundle, Erx::DebugWalkers::RESOLVED), WALKERS.sub('BOUND', bound.to_s))
+      File.write(File.join(bundle, Erx::DebugWalkers::RESOLVED), WALKERS.sub('BOUND', bound.to_s).then { |text| context ? text : text.sub(/^context .*\n/, '') })
       debug(bytes, *command, root: root)
     end
   end
@@ -611,7 +613,34 @@ class DebugTest < Minitest::Test
   # Seeded fault: the record's frames read past its zero return address.
   def test_bt_of_the_leader_gives_the_records_frames_to_the_first_zero
     image = threads_image(record: leader_record([LEADER_PC, 0, 0xffff_0000_0008_0100]))
-    [%w[bt], %w[bt 2]].each { |command| assert_equal [format('#0 0x%016x', LEADER_PC)], threads_debug(image, *command).first, command.join(' ') }
+    [%w[bt], %w[bt 2], %w[bt 0x2], %w[bt thread 5]].each do |command|
+      assert_equal [format('#0 0x%016x', LEADER_PC)], threads_debug(image, *command).first, command.join(' ')
+    end
+  end
+
+  # Without stop slots no thread is known to run: each is `unknown` with
+  # its pc, and a saved context, perhaps stale, is not walked.
+  def test_threads_of_a_machine_that_did_not_stop_itself_are_placed_nowhere
+    lines, status, err = threads_debug(threads_image(stop: 0), 'threads')
+    assert_equal 0, status, err
+    assert_equal ['thread 5 0xffff000040009000 unknown state 0x0000000000000001 Thread_ready wait unsupported pc unknown',
+                  'thread 6 0xffff00004000a000 unknown state 0x0000000000000008 Thread_receive_wait wait unsupported pc unknown'], lines[1, 2]
+    _, status, err = threads_debug(threads_image(stop: 0), 'bt', 'thread', '6')
+    assert_equal 1, status
+    assert_match(/bt thread: the machine did not stop itself: where its threads run is unknown/, err)
+  end
+
+  # A saved stack outside the kernel's space: the line's pc is unknown and
+  # the backtrace is x's line for the address; a walk with no context line
+  # is refused.
+  def test_what_cannot_be_read_is_unknown_and_a_walk_without_a_context_is_refused
+    image = threads_image(words: { SWITCHED + 72 => 0xffff_0000_4100_0000 })
+    lines, = threads_debug(image, 'threads')
+    assert_equal 'thread 6 0xffff00004000a000 switched out state 0x0000000000000008 Thread_receive_wait wait unsupported pc unknown', lines[2]
+    assert_equal ['0xffff000041000000  outside the stack'], threads_debug(image, 'bt', 'thread', '6').first
+    _, status, err = threads_debug(threads_image, 'threads', context: false)
+    assert_equal 1, status
+    assert_match(/the walk of kind thread has no context line: no thread has a saved stack to show/, err)
   end
 
   # The walk's end after the rows it kept: a link back to a row read, a

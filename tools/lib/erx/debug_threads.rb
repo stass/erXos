@@ -34,9 +34,12 @@ module Erx
     # walk is the resolved thread walk (DebugWalkers::Resolved), start the
     # address of its symbol in the kernel's space, words the kernel's
     # walker words in walk's only order, cpus the Cpu of each slot with
-    # registers, read the kernel space's checked read and names the
+    # registers (nil on a machine that did not stop itself), read the kernel
+    # space's checked read and names the
     # Debug::Names addresses are printed with.
     def initialize(walk:, start:, words:, cpus:, read:, names:)
+      raise Refused, 'the walk of kind thread has no context line: no thread has a saved stack to show' if walk.context.nil?
+
       @walk = walk
       @read = read
       @names = names
@@ -45,7 +48,7 @@ module Erx
       @unrecorded = classes.select { |_, word| word.zero? }.map(&:first)
       @result = DebugWalk.rows(walk, start: start, read: read, classes: classes.reject { |_, word| word.zero? }.to_h(&:reverse))
       listed = @result.rows.to_h { |row| [row.address, row] }
-      @running = cpus.filter_map { |cpu| [cpu.thread, cpu] if listed.key?(cpu.thread) }.to_h
+      @running = (cpus || []).filter_map { |cpu| [cpu.thread, cpu] if listed.key?(cpu.thread) }.to_h
     end
 
     # The thread a CPU's slot names: `thread ID ADDRESS` when the walk lists
@@ -69,12 +72,15 @@ module Erx
       [line(row), *(yield(cpu.number) if cpu)]
     end
 
-    # The backtrace of the thread of ID word: a running thread's is its
-    # CPU's, a switched-out one's starts at its saved context.
+    # The CPU the thread of ID word runs on, or nil.
+    def running(word) = @running[row_of(word).address]
+
+    # The backtrace of a switched-out thread of ID word, from its saved
+    # context; refused on a machine that did not stop itself, where a
+    # thread may run and its saved context be stale.
     def thread_backtrace(word)
       row = row_of(word)
-      cpu = @running[row.address]
-      return cpu_backtrace(cpu) if cpu
+      raise Refused, 'the machine did not stop itself: where its threads run is unknown, and a saved context may be stale' if @cpus.nil?
       return [DebugX.unread(space: nil, address: row.context.address, why: row.context.why)] if row.context.is_a?(DebugWalk::Unknown)
 
       frame_lines(DebugWalk.switched(@walk.context, saved: row.context, read: @read, stack: DebugWalk.block(row.address, @walk.context.stack)))
@@ -106,10 +112,17 @@ module Erx
     # program counter: the CPU's for a running thread, else the saved one.
     def line(row)
       cpu = @running[row.address]
-      where = cpu ? "running on cpu#{cpu.number}" : 'switched out'
-      head = ['thread', id(row), hexadecimal(row.address), where, *KEYS.flat_map { |key| attribute(row, key) }]
-      pc = cpu ? cpu.pc : saved_pc(row)
+      head = ['thread', id(row), hexadecimal(row.address), where(cpu), *KEYS.flat_map { |key| attribute(row, key) }]
+      pc = cpu ? cpu.pc : (saved_pc(row) unless @cpus.nil?)
       pc.nil? ? [*head, 'pc', 'unknown'].join(' ') : @names.line(head, [['pc', pc]])
+    end
+
+    # Where a thread is: on the CPU whose slot names it, else switched out;
+    # unknown without stop slots.
+    def where(cpu)
+      return "running on cpu#{cpu.number}" if cpu
+
+      @cpus.nil? ? 'unknown' : 'switched out'
     end
 
     def id(row) = row.id.is_a?(DebugWalk::Unknown) ? 'unknown' : row.id.to_s

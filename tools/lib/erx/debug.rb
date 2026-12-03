@@ -370,6 +370,9 @@ module Erx
       # Whether the crash record holds the leader's frames.
       def record_frames? = !@record.nil? && !frames.empty?
 
+      # The leader's backtrace from the crash record, a line a frame.
+      def record_backtrace = frame_lines
+
       def answer(command, arguments)
         serve = SERVES[command.name]
         raise Refusal, "#{command.name} needs #{command.need_words}: #{@holds}" if serve.nil?
@@ -605,13 +608,14 @@ module Erx
         return @names.command { threads.threads } if command.name == 'threads' && machine
         return @names.command { thread(*arguments) } if command.name == 'thread' && machine
         return @names.command { thread_backtrace(*arguments) } if command.name == 'bt thread' && machine
-        return @names.command { backtrace(*arguments) } if command.name == 'bt' && machine && !record_backtrace?(arguments)
+        return @names.command { backtrace(*arguments) } if command.name == 'bt' && machine
         return machine.answer(command, arguments) if machine
         return @names.command { notes_registers(arguments) } if command.name == 'regs'
 
         raise Refusal, "#{command.name} needs the image's anchor and what it names: #{@why}"
-      rescue MemoryImage::Refused, DebugAnchor::Refused, DebugX::Refused, ArchTranslate::Refused, TypeLayout::Refused,
-             DebugPrint::Refused, DebugThreads::Refused, DebugWalkers::Refused, KernelSymbols::Refused => error
+      rescue Refusal
+        raise
+      rescue Error => error
         raise Refusal, "#{command.name}: #{error.message}"
       end
 
@@ -658,14 +662,18 @@ module Erx
       # lists it, else the word bare, as it is when the walk is unavailable.
       def thread_label(word)
         threads.label(word)
-      rescue Refusal, Error, SystemCallError
+      rescue Error, SystemCallError
         format('thread 0x%016x', word)
       end
 
       # The kernel's threads (DebugThreads), walked once: the walk of kind
       # thread of the anchor's build's bundle, from its symbol, over the
-      # kernel's space, with the kernel's walker words and the stop slots.
+      # kernel's space, with the kernel's walker words and the stop slots,
+      # none on a machine that did not stop itself. A refusal is kept, so
+      # the walk is tried once.
       def threads
+        raise @threads_refused if @threads_refused
+
         @threads ||= begin
           raise Refusal, "the kernel's threads need its walker words, and the anchor names none: the walk is unavailable" if @anchor.walkers.zero?
 
@@ -673,7 +681,8 @@ module Erx
           size = ABI::Generated::CODEC.layout_size('erx_debug_walkers')
           bytes = ArchTranslate.read_physical(ram: @anchor.ram, memory: @image, address: @anchor.walkers, length: size)
           words = ABI::Generated::CODEC.decode_layout('erx_debug_walkers', bytes).fetch('word').first(walk.only.size)
-          DebugThreads.new(walk: walk, start: @object.call(@anchor.build_id, walk.symbol), words: words, cpus: slot_cpus,
+          DebugThreads.new(walk: walk, start: @object.call(@anchor.build_id, walk.symbol), words: words,
+                           cpus: (slot_cpus if @anchor.stopped?),
                            read: reader(nil), names: @names)
         rescue ArchTranslate::Unread => error
           raise Refusal, format("the kernel's walker words at p:0x%016x cannot be read: %s", @anchor.walkers, error.message)
@@ -682,6 +691,9 @@ module Erx
         rescue Error, SystemCallError => error
           raise Refusal, "the kernel's threads need the build's walkers and symbols: #{error.message}"
         end
+      rescue Refusal => error
+        @threads_refused = error
+        raise
       end
 
       # Each published slot with registers as the backtrace reads it.
@@ -706,25 +718,28 @@ module Erx
         end
       end
 
-      # Whether bt is the leader's from the crash record: no argument, or the
-      # leader named, on a machine whose record holds its frames.
-      def record_backtrace?(arguments)
-        leader = machine.leader
-        named = arguments.empty? || arguments.first == leader.to_s
-        !leader.nil? && named && machine.record_frames?
-      end
-
       # bt thread ID: the thread's backtrace.
       def thread_backtrace(word = nil)
         raise Refusal, 'bt thread needs an ID' if word.nil?
 
-        threads.thread_backtrace(Debug.number(word, max: (1 << 64) - 1, what: 'thread ID'))
+        id = Debug.number(word, max: (1 << 64) - 1, what: 'thread ID')
+        cpu = threads.running(id)
+        cpu ? cpu_backtrace(cpu.number) : threads.thread_backtrace(id)
       end
 
-      # bt from memory: a CPU's from its stop slot, the leader's when none is named.
+      # bt: a CPU's backtrace, the leader's when none is named.
       def backtrace(word = nil)
         cpu = word ? Debug.number(word, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu') : machine.leader
         raise Refusal, 'bt needs a CPU named: the machine did not stop itself, so no CPU leads' if cpu.nil?
+
+        cpu_backtrace(cpu)
+      end
+
+      # A CPU's backtrace: the leader's from the crash record when it holds
+      # its frames, since its stop has run on that stack since; else from
+      # the CPU's stop slot.
+      def cpu_backtrace(cpu)
+        return machine.record_backtrace if cpu == machine.leader && machine.record_frames?
 
         found = slot_cpus.find { |each| each.number == cpu }
         raise Refusal, "bt: cpu #{cpu} published no stop slot with registers" if found.nil?
