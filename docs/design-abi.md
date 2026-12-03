@@ -336,7 +336,8 @@ input creates one.
 `decode/2` returns `{ok, Map}` or `{error, Error}`: `{size, Layout}` for
 bytes of another size, `{padding, Layout}` for a padding byte that is not
 zero or a set bit of a `bits` field that no range names (the map has no
-place for it, so such a bit is padding), and `{Type, Value}` for an enum value no member holds, a flags
+place for it, so such a bit is padding: a format whose writer may set a
+bit, a device's reserved field included, names a range for it), and `{Type, Value}` for an enum value no member holds, a flags
 value with a bit its type does not declare, a combination its `allow`
 line does not list, a scalar outside its range, or bytes that differ from
 their type's fixed value. Each refusal is one throw out of the clause that

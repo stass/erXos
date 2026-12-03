@@ -18,10 +18,12 @@ require_relative '../../tools/lib/erx/abi'
 # combination its allow line does not list, a scalar past its range, bytes that differ
 # from their fixed value, a padding byte that is not zero, and bytes of the wrong size.
 # The C reader's encoder writes back, byte for byte, every such layout's sample its
-# decoder read.
+# decoder read, and every bits field's word that C's setters write from a sample of its
+# ranges' values, erx_abi_layout encodes from the same values and decodes back to them.
 # Seeded faults in the generated code (the padding check, the enum check, the flags
-# mask, the scalar's range and the fixed value's comparison dropped) must each fail the
-# sample's expression.
+# mask, the scalar's range, the fixed value's comparison, the unnamed-bit check and each
+# bound of a bits range dropped) must each fail the sample's expression, and a range read
+# one bit narrower must fail the comparison with C.
 class AbiLayoutTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   ENUMS_PATH = 'erlang/apps/erx/src/generated/erx_abi_enums.erl'
@@ -111,7 +113,8 @@ class AbiLayoutTest < Minitest::Test
     ['fixed(_Type, Expected, Expected) ->', 'fixed(_Type, Expected, _Bytes) ->'],
     ['unnamed(sample_word, Control, 16#fffffc0e),', ''],
     ['Value band ((1 bsl Shift) - 1) =:= 0', 'true'],
-    ['Value bsr Shift =< Mask', 'true']
+    ['Value bsr Shift =< Mask', 'true'],
+    ['Value >= 0, Value band ((1 bsl Shift) - 1)', 'Value band ((1 bsl Shift) - 1)']
   ].freeze
 
   def schema(body)
@@ -219,8 +222,8 @@ class AbiLayoutTest < Minitest::Test
   # Every bits range of the ABI's fixed wire_le layouts, against C's accessors: C's
   # setters write each range's value into a zero word and its getters read the values
   # back, and erx_abi_layout encodes the same values to the same words and decodes those
-  # words to the same values. The Erlang codec of a schema whose one range is a bit
-  # narrower, a seeded off-by-one width, must fail on C's words.
+  # words to the same values. A decoder whose one range read is a bit narrower, a seeded
+  # off-by-one width, must fail the comparison for that range's layout.
   def test_every_bits_field_of_the_abi_codes_the_words_c_sets
     model = Erx::ABI::Model.validate(Erx::ABI::Sources.read(root: ROOT, architecture: 'aarch64'))
     layouts = BitsSamples.layouts(model)
@@ -229,16 +232,18 @@ class AbiLayoutTest < Minitest::Test
     output, status = run_bits_cases(model, layouts, words)
     assert status.success?, output
     assert_match(/#{layouts.size} layouts, wrong: \[\]/, output)
-    output, status = run_bits_cases(model, layouts, words, codec: BitsSamples.narrowed(model, layouts.first))
+    output, status = run_bits_cases(model, layouts, words, fault: NARROWER_READ)
     refute status.success?, "a range one bit narrower passed:\n#{output}"
+    assert_match(/wrong: \[\{erx_msg_item,/, output)
   end
 
   # The fixed wire_le layouts with bits fields and, for each of their ranges, a value with
   # the range's top bit set, so a range one bit too narrow loses it.
+  # erx_msg_item's type range, bits 32 to 39, read as seven bits.
+  NARROWER_READ = ['type => (Desc bsr 32) band 16#ff,', 'type => (Desc bsr 32) band 16#7f,'].freeze
+
   module BitsSamples
     PATTERN = 0x9e37_79b9_7f4a_7c15
-    # The codec's input with one layout replaced.
-    Codec = Data.define(:type_order, :types)
 
     module_function
 
@@ -250,24 +255,13 @@ class AbiLayoutTest < Minitest::Test
 
     def fields(layout) = layout.fields.reject { |field| field.bits.empty? }
 
-    def value(bits)
-      width = bits.fetch(:high) - bits.fetch(:low) + 1
-      (((PATTERN >> bits.fetch(:low)) | (1 << (width - 1))) & ((1 << width) - 1)) << bits.fetch(:shift)
+    # A range row's sample value.
+    def value(range)
+      width = range.fetch(:high) - range.fetch(:low) + 1
+      (((PATTERN >> range.fetch(:low)) | (1 << (width - 1))) & ((1 << width) - 1)) << range.fetch(:shift)
     end
 
-    def values_term(field) = "\#{#{field.bits.map { |bits| "'#{bits.fetch(:name)}' => #{value(bits)}" }.join(', ')}}"
-
-    # The model's codec with the layout's first range wider than one bit one bit narrower.
-    def narrowed(model, layout)
-      wide = ->(bits) { bits.fetch(:high) > bits.fetch(:low) }
-      field = layout.fields.find { |item| item.bits.any?(&wide) }
-      range = field.bits.find(&wide)
-      narrower = field.dup.tap do |copy|
-        copy.bits = field.bits.map { |bits| bits.equal?(range) ? bits.merge(high: bits.fetch(:high) - 1) : bits }
-      end
-      changed = layout.dup.tap { |copy| copy.fields = layout.fields.map { |item| item.equal?(field) ? narrower : item } }
-      Codec.new(type_order: model.type_order, types: model.types.merge(layout.name => changed))
-    end
+    def values_term(field) = "\#{#{field.bits.map { |range| "'#{range.fetch(:name)}' => #{value(range)}" }.join(', ')}}"
   end
 
   # Each bits field's word, as C's setters make it from the samples' values, by layout and
@@ -306,10 +300,10 @@ class AbiLayoutTest < Minitest::Test
     end
   end
 
-  # Runs every case on the codec of the model, or of the codec given: the layout's
+  # Runs every case on the model's codec, with a fault seeded if one is given: the layout's
   # sample with its bits fields set to the samples' values encodes each field to C's word
   # and decodes back to the same map.
-  def run_bits_cases(model, layouts, words, codec: model)
+  def run_bits_cases(model, layouts, words, fault: nil)
     Dir.mktmpdir('erx-abi-bits-cases-') do |work|
       file = File.join(work, 'cases.terms')
       terms = layouts.map do |layout|
@@ -340,7 +334,7 @@ class AbiLayoutTest < Minitest::Test
         io:format("~b layouts, wrong: ~p~n", [length(Cases), Wrong]),
         halt(case Wrong of [] -> 0; _ -> 1 end).
       ERLANG
-      run_generated(model, expression, codec: codec)
+      run_generated(model, expression, fault: fault)
     end
   end
 
@@ -413,7 +407,9 @@ class AbiLayoutTest < Minitest::Test
     def pattern(field) = (1..field.type.size).sum { |index| ((field.offset + index) % 256) << (8 * (index - 1)) }
 
     # The bits a field's ranges name; any other bit of a bits field is padding.
-    def named(field) = field.bits.sum { |bits| ((1 << (bits.fetch(:high) - bits.fetch(:low) + 1)) - 1) << bits.fetch(:low) }
+    def named(field)
+      field.bits.map { |range| ((1 << (range.fetch(:high) - range.fetch(:low) + 1)) - 1) << range.fetch(:low) }.reduce(0, :|)
+    end
 
     # The field's first element at a value its type does not admit, with the error
     # decode/2 gives for it; nil for a field whose type admits every value.
@@ -455,13 +451,12 @@ class AbiLayoutTest < Minitest::Test
 
   def layout_module(model) = Erx::ABI::LayoutEmitter.outputs(model).fetch(Erx::ABI::LayoutEmitter::ERLANG_PATH)
 
-  # Compiles erx_abi_enums of the model and erx_abi_layout of the codec, the model's
-  # unless another is given, with one text of the layout module replaced when a fault is
-  # seeded, and evaluates the expression on them; a crash in the expression halts with a
-  # failure status.
-  def run_generated(model, expression, fault: nil, codec: model)
+  # Compiles erx_abi_enums and erx_abi_layout of the model, with one text of the layout
+  # module replaced when a fault is seeded, and evaluates the expression on them; a crash
+  # in the expression halts with a failure status.
+  def run_generated(model, expression, fault: nil)
     Dir.mktmpdir('erx-abi-layout-') do |work|
-      text = layout_module(codec)
+      text = layout_module(model)
       enums = Erx::ABI::ErlangEmitter.outputs(model).fetch(ENUMS_PATH)
       if fault
         assert_includes text + enums, fault.first

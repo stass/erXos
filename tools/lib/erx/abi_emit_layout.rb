@@ -104,7 +104,8 @@ module Erx
       end
 
       def integer(field) = field.type.integer
-      def bits(field) = field.type.size * 8
+      # A field's width in bits.
+      def word_bits(field) = field.type.size * 8
 
       # A bits field's ranges, in their declared order.
       def ranges(field)
@@ -115,7 +116,7 @@ module Erx
       end
 
       # The bits of a bits field's word that no range names.
-      def unnamed(field) = ((1 << bits(field)) - 1) & ~ranges(field).sum(&:placed)
+      def unnamed(field) = ((1 << word_bits(field)) - 1) & ~ranges(field).map(&:placed).reduce(0, :|)
 
       def hex(value) = "16##{value.to_s(16)}"
 
@@ -192,13 +193,13 @@ module Erx
         name = variable(field)
         element = PackedEmitter::ELEMENT
         case shape(field)
-        in :integer then segment("(#{checker(integer(field))}(#{name}, #{bits(field)}))", integer(field))
+        in :integer then segment("(#{checker(integer(field))}(#{name}, #{word_bits(field)}))", integer(field))
         in :bits then segment("(#{ranges_word(field)})", integer(field), signed: false)
         in :scalar then segment("(#{checked_call(field, name)})", integer(field))
         in :fixed then "(#{checked_call(field, name)})/binary"
         in :coded then segment("(erx_abi_enums:value(#{atom(field.type.name)}, #{name}))", integer(field))
         in :integers
-          checked = segment("(#{checker(integer(field))}(#{element}, #{bits(field)}))", integer(field))
+          checked = segment("(#{checker(integer(field))}(#{element}, #{word_bits(field)}))", integer(field))
           "(<< <<#{checked}>>\n         || #{element} <- count(#{name}, #{field.count}) >>)/binary"
         in :bytes then "(bytes(#{name}, #{field.size}))/binary"
         in :binaries then "(binaries(#{name}, #{field.count}, #{field.type.size}))/binary"
