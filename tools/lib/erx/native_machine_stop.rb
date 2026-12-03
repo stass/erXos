@@ -33,7 +33,9 @@ module Erx
   # `spin-held` run is the leader-wait run on a spinlock of the test kernel's instead
   # (erx_test_stop_spin_lock), whose pass sleeps in wfe until an event: CPU 1 waits
   # on it, and the leader's wait on it ends only because each of its passes sets the
-  # event the next one waits for. A kernel without the stop prints its panic and
+  # event the next one waits for. In the `nested` run the leader faults inside the
+  # record's writer, so it enters the stop again at depth two, prints
+  # `erx: nested stop` and resets, with no crash frame. A kernel without the stop prints its panic and
   # records no CPU entries, or none at all; one whose stop waits for the lock prints
   # nothing.
   module NativeMachineStop
@@ -56,8 +58,10 @@ module Erx
     # variant allows it `waiting`, and nil spares it.
     # handled is whether at least one CPU must be `stopped`, so that the request's
     # handler is shown publishing a CPU that took it.
-    Variant = Data.define(:name, :defines, :states, :census_line, :end_line, :lock, :handled) do
-      def initialize(end_line: CrashFrame::RESET_LINE, lock: nil, handled: false, **fields) = super
+    # nested is whether the leader faults inside the record's writer, so the run
+    # ends in a nested stop with no crash frame (judge_nested).
+    Variant = Data.define(:name, :defines, :states, :census_line, :end_line, :lock, :handled, :nested) do
+      def initialize(end_line: CrashFrame::RESET_LINE, lock: nil, handled: false, nested: false, **fields) = super
       def machine_end? = end_line == CrashFrame::RESET_LINE
     end
 
@@ -71,6 +75,9 @@ module Erx
     # the request's handler runs (Kernel_thread::idle_op), so two idle CPUs the request
     # wakes at once contend for it, and the one that waits parks `waiting` on it.
     RCU_STATE = '_ZN3Rcu4_rcuE'
+    # The nested run's end (docs/design-debugger.md, "The stop", step 1): the
+    # leader's second entry prints this one line and resets, nothing between them.
+    NESTED_END = /^erx: nested stop\r*\nerx: end reset\r*\n\z/n
     # A CPU that answered the census.
     ANSWERED = %w[stopped waiting].freeze
 
@@ -91,7 +98,10 @@ module Erx
                   defines: ['-DERX_TEST_MACHINE_STOP', '-DERX_TEST_MACHINE_STOP_SPIN_HELD',
                             '-DERX_TEST_MACHINE_STOP_LEADER_WAIT'].freeze,
                   states: [nil, 'waiting', 'leader', 'unanswered'].freeze,
-                  census_line: SPIN_HELD_CENSUS, end_line: END_LOCK_WAIT, lock: 'erx_test_stop_spin_lock')
+                  census_line: SPIN_HELD_CENSUS, end_line: END_LOCK_WAIT, lock: 'erx_test_stop_spin_lock'),
+      Variant.new(name: 'nested',
+                  defines: ['-DERX_TEST_MACHINE_STOP', '-DERX_TEST_MACHINE_STOP_NESTED'].freeze,
+                  states: nil, census_line: nil, nested: true)
     ].freeze
 
     module_function
@@ -197,8 +207,11 @@ module Erx
     private_class_method :c_name
 
     # Holds one run's serial log to the stop, and each waiting CPU's lock to the test
-    # kernel's symbols. Raises on the first disagreement.
+    # kernel's symbols. Raises on the first disagreement. Returns the record, or nil
+    # for the nested run, which has none.
     def judge(serial, variant: VARIANTS.first, symbols: {})
+      return judge_nested(serial, variant) if variant.nested
+
       result = CrashFrame.read(serial)
       raise Error, "machine stop #{variant.name}: #{CrashFrame.report(result).join(' / ')}" unless result.status == :valid
 
@@ -216,6 +229,21 @@ module Erx
       raise Error, "machine stop #{variant.name}: the record's #{problems.join('; ')} disagree" unless problems.empty?
 
       record
+    end
+
+    # The nested run (docs/design-debugger.md, "Failure handling", a fault inside the
+    # stop on the leader): the seed's panic, then the fault in the record's writer,
+    # which the leader's second entry ends with its one line and the reset, so no
+    # crash frame is printed. A kernel whose claim ignores the depth ends silently or
+    # never ends, and never prints that line.
+    def judge_nested(serial, variant)
+      problems = []
+      problems << 'no machine stop seed' unless serial.match?(/^erx: machine stop seed\r?\n/n)
+      problems << 'a crash frame' unless CrashFrame.read(serial).status == :absent
+      problems << 'no nested stop and reset at the end' unless NESTED_END.match?(serial)
+      raise Error, "machine stop #{variant.name}: #{problems.join('; ')}" unless problems.empty?
+
+      nil
     end
 
     # That tools/erx debug FRAME trace, over the serial log at path, prints each
@@ -268,7 +296,7 @@ module Erx
                           machine_end: variant.machine_end?)
         serial = File.expand_path(report.fetch('serial_log'), @root)
         record = NativeMachineStop.judge(File.binread(serial), variant: variant, symbols: symbols(kernel))
-        NativeMachineStop.trace_printed(serial, record)
+        NativeMachineStop.trace_printed(serial, record) if record
         record
       end
 

@@ -149,14 +149,60 @@ static constexpr uint64_t Ask_again_ns = 1000000;
 
 struct alignas(Panic_stack_bytes) Panic_stack { unsigned char bytes[Panic_stack_bytes]; };
 
-// What a stop's entry hands the leader on its panic stack: the registers the
-// stop records, which are the call site's for a panic and the trap's frame
-// for a trap, whose call site's registers go to site, and the record's fault
-// field, zero but for a trap. A CPU that parks with its own registers keeps
-// the state it publishes and the slot's aux here.
+// The stop's per-CPU state, each CPU's depth and stop slot, and a CPU's entry
+// into a stop path. enter is the one routine every claim and every park goes
+// through first (docs/design-debugger.md, "The stop", step 1): it counts the
+// entry in the CPU's depth and returns the CPU's number with the depth it now
+// has. The depths and the slots are private here, and publish, the one writer
+// of a slot, is a member of what enter returns, so the claim reads its depth
+// from it and no CPU writes its slot before its depth counts the entry; a CPU
+// that faults after any write to its slot claims at depth two or more.
+//
+// The type is trivial, so the Entry arrays that hold one are zero-filled data
+// and never initialised at run time: Fiasco builds without thread-safe
+// statics, and a first-use initialiser run by two CPUs entering the stop at
+// once would zero one's entry under the other. An Entry's value is the one its
+// path stored from enter before it switches to the panic stack.
+class Stop_cpu
+{
+public:
+  static Stop_cpu enter(unsigned cpu)
+  {
+    Stop_cpu entered;
+    entered._cpu = cpu;
+    entered._depth = ++depths[cpu];
+    return entered;
+  }
+
+  unsigned cpu() const { return _cpu; }
+  uint32_t depth() const { return _depth; }
+
+  // The CPU's slot: its registers and aux, then its state last with release
+  // ordering, which the leader reads first with acquire.
+  void publish(erx_stop_cpu_state_t state, erx_stop_regs_t const &regs, uint64_t aux) const
+  {
+    erx_machine_stop_slot_t *const slot = &slots[_cpu];
+    slot->aux = aux;
+    slot->regs = regs;
+    __atomic_store_n(&slot->state, state, __ATOMIC_RELEASE);
+  }
+
+  static erx_machine_stop_slot_t const &slot(unsigned cpu) { return slots[cpu]; }
+
+private:
+  friend struct Entry;
+  Stop_cpu() = default;
+
+  // Each CPU's depth and stop slot, written by that CPU alone.
+  static inline uint32_t depths[ERX_CPU_LIMIT] = {};
+  static inline erx_machine_stop_slot_t slots[ERX_CPU_LIMIT] = {};
+  unsigned _cpu;
+  uint32_t _depth;
+};
+
 struct Entry
 {
-  unsigned cpu;
+  Stop_cpu entered;
   erx_stop_cpu_state_t state;
   uint64_t aux;
   char const *format;
@@ -165,6 +211,8 @@ struct Entry
   erx_stop_regs_t regs;
   erx_stop_regs_t site;
 };
+static_assert(__is_trivially_constructible(Entry),
+              "a stop's entries are zero-filled data, never initialised at run time");
 
 }
 
@@ -176,9 +224,7 @@ alignas(ERX_PAGE_SIZE) static erx_debug_anchor_t erx_debug_anchor = {
   0, 0, 0, {}, {}, {}
 };
 
-static erx_machine_stop_slot_t erx_stop_slots[ERX_CPU_LIMIT];
 static uint64_t erx_stop_admitted;
-static uint32_t erx_stop_depth[ERX_CPU_LIMIT];
 // Each admitted CPU's hardware identifier plus one; zero for no CPU.
 static uint64_t erx_stop_hwid[ERX_CPU_LIMIT];
 static Panic_stack erx_panic_stacks[Config::Max_num_cpus];
@@ -216,14 +262,6 @@ erx_stop_cpu()
   return cpu < Config::Max_num_cpus ? cpu : cxx::int_value<Cpu_number>(current_cpu());
 }
 
-// Every claim and every park goes through here first, so a CPU that faults
-// after any write to its slot claims at depth two or more.
-static uint32_t
-erx_stop_deeper(unsigned cpu)
-{
-  return ++erx_stop_depth[cpu];
-}
-
 [[noreturn]] static void
 erx_stop_park()
 {
@@ -233,9 +271,6 @@ erx_stop_park()
       Proc::pause();
     }
 }
-
-static void erx_stop_publish(unsigned cpu, erx_stop_cpu_state_t state,
-                             erx_stop_regs_t const &regs, uint64_t aux);
 
 // The one park of a CPU that publishes the registers of its own call site,
 // at its admission or in a lock's wait: its depth first, then the move to
@@ -247,27 +282,16 @@ erx_stop_park_here(unsigned cpu, erx_stop_cpu_state_t state, uint64_t aux)
   Proc::cli();
   static Entry entries[Config::Max_num_cpus];
   Entry *const entry = &entries[cpu];
-  (void)erx_stop_deeper(cpu);
-  entry->cpu = cpu;
+  entry->entered = Stop_cpu::enter(cpu);
   entry->state = state;
   entry->aux = aux;
   erx_machine_stop_switch(&entry->regs, erx_panic_stacks[cpu].bytes + Panic_stack_bytes,
                           [](void *arg)
                             {
                               Entry *const e = static_cast<Entry *>(arg);
-                              erx_stop_publish(e->cpu, e->state, e->regs, e->aux);
+                              e->entered.publish(e->state, e->regs, e->aux);
                               erx_stop_park();
                             }, entry);
-}
-
-static void
-erx_stop_publish(unsigned cpu, erx_stop_cpu_state_t state,
-                 erx_stop_regs_t const &regs, uint64_t aux)
-{
-  erx_machine_stop_slot_t *slot = &erx_stop_slots[cpu];
-  slot->aux = aux;
-  slot->regs = regs;
-  __atomic_store_n(&slot->state, state, __ATOMIC_RELEASE);
 }
 
 // The last line names the end, unless the end is a nested stop's silent one,
@@ -308,7 +332,7 @@ erx_stop_published(uint64_t asked)
   uint64_t published = 0;
   for (unsigned cpu = 0; cpu < ERX_CPU_LIMIT; ++cpu)
     if ((asked >> cpu) & 1
-        && erx_machine_stop_published(__atomic_load_n(&erx_stop_slots[cpu].state,
+        && erx_machine_stop_published(__atomic_load_n(&Stop_cpu::slot(cpu).state,
                                                        __ATOMIC_ACQUIRE)))
       published |= uint64_t{1} << cpu;
   return published;
@@ -515,11 +539,11 @@ erx_stop_report(erx_crash_input_t const &input, erx_regs_t const &regs,
 erx_stop_lead(void *arg)
 {
   Entry *const entry = static_cast<Entry *>(arg);
-  unsigned const cpu = entry->cpu;
+  unsigned const cpu = entry->entered.cpu();
   erx_stop_regs_t const &regs = entry->regs;
   // The leader's own slot, for a reader of the slots; the census counts none
   // of the leader's.
-  erx_stop_publish(cpu, ERX_STOP_CPU_STATE_LEADER, regs, 0);
+  entry->entered.publish(ERX_STOP_CPU_STATE_LEADER, regs, 0);
   erx_stop_begin(Step_census);
   erx_stop_leader_t const leader = erx_stop_census(cpu);
   // The console's lock, a bounded number of tries, kept to the machine's
@@ -534,6 +558,13 @@ erx_stop_lead(void *arg)
   int const length = vsnprintf(erx_stop_message, sizeof(erx_stop_message),
                                entry->format, *entry->args);
   erx_stop_begin(Step_record);
+#ifdef ERX_TEST_MACHINE_STOP_NESTED
+  // The nested run's test kernel only (tools/lib/erx/native_machine_stop.rb):
+  // a kernel-mode load from an unmapped address inside the record's writer,
+  // so the leader enters the stop again at depth two and ends the machine
+  // with `erx: nested stop`. The address is 8, as the kernel trap seed's.
+  (void)*reinterpret_cast<Mword const volatile *>(Mword{8});
+#endif
   Erx_console_ring::close_at_stop();
 
   static erx_crash_cpu_t cpus[ERX_CRASH_CPUS];
@@ -542,7 +573,7 @@ erx_stop_lead(void *arg)
     {
       // The census's last look decides who answered; a slot published since
       // stays out, so the record agrees with the census.
-      erx_machine_stop_slot_t const *slot = &erx_stop_slots[other];
+      erx_machine_stop_slot_t const *slot = &Stop_cpu::slot(other);
       erx_stop_cpu_state_t const published = __atomic_load_n(&slot->state, __ATOMIC_ACQUIRE);
       erx_stop_cpu_state_t const state = erx_machine_stop_final(&leader, other, published);
       if (other == cpu)
@@ -601,12 +632,12 @@ erx_stop_enter(erx_stop_regs_t const *trapped, erx_fault_t const &fault,
   unsigned const cpu = erx_stop_cpu();
   if (cpu >= Config::Max_num_cpus)
     erx_stop_end(cpu, false);
-  uint32_t const depth = erx_stop_deeper(cpu);
+  Stop_cpu const entered = Stop_cpu::enter(cpu);
   uint32_t observed = 0;
   (void)__atomic_compare_exchange_n(&erx_debug_anchor.stop, &observed,
                                     erx_machine_stop_word(cpu), false,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
-  erx_stop_claim_t const claim = erx_machine_stop_claim(observed, cpu, depth);
+  erx_stop_claim_t const claim = erx_machine_stop_claim(observed, cpu, entered.depth());
   if (claim == ERX_STOP_NESTED)
     {
       erx_stop_nested_line();
@@ -620,7 +651,7 @@ erx_stop_enter(erx_stop_regs_t const *trapped, erx_fault_t const &fault,
   va_list copy;
   va_copy(copy, args);
   Entry *const entry = &entries[cpu];
-  entry->cpu = cpu;
+  entry->entered = entered;
   entry->format = format;
   entry->args = &copy;
   entry->fault = fault;
@@ -631,7 +662,7 @@ erx_stop_enter(erx_stop_regs_t const *trapped, erx_fault_t const &fault,
     : +[](void *arg)
         {
           Entry *const e = static_cast<Entry *>(arg);
-          erx_stop_publish(e->cpu, ERX_STOP_CPU_STATE_CONCURRENT, e->regs, 0);
+          e->entered.publish(ERX_STOP_CPU_STATE_CONCURRENT, e->regs, 0);
           erx_stop_park();
         };
   erx_machine_stop_switch(trapped ? &entry->site : &entry->regs,
@@ -819,7 +850,7 @@ Erx_machine_stop::request()
   // next ask from an interrupt.
   if (!state || !frame)
     return;
-  (void)erx_stop_deeper(cpu);
+  Stop_cpu const entered = Stop_cpu::enter(cpu);
   erx_stop_regs_t regs = {};
   Erx_stop_live live;
   erx_machine_stop_live(&live);
@@ -832,7 +863,7 @@ Erx_machine_stop::request()
   regs.regs.sp = (frame->pstate & 0xf) == 0 ? live.user_sp : erx_irq_sp[cpu];
   regs.regs.pc = frame->pc;
   regs.regs.state = frame->pstate;
-  erx_stop_publish(cpu, state, regs, 0);
+  entered.publish(state, regs, 0);
   erx_stop_park();
 }
 

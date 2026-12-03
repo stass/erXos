@@ -124,6 +124,28 @@ class NativeMachineStopTest < Minitest::Test
     assert_includes M.trace_problems(record({ 0 => [0] }, time_ns: UPTIME + 1), STOPPED), '1 trace records newer than the stop'
   end
 
+  # The nested run (docs/design-debugger.md, "Failure handling"): the seed, then the
+  # nested stop's one line directly before the reset's, and no crash frame.
+  NESTED = M::VARIANTS.find(&:nested)
+  NESTED_SERIAL = "boot\r\nerx: machine stop seed\r\nerx: nested stop\r\nerx: end reset\r\n"
+
+  def test_the_nested_run_passes_on_its_line_and_the_reset
+    assert_nil M.judge(NESTED_SERIAL, variant: NESTED)
+  end
+
+  # Seeds: a claim that ignores the depth ends silently, with neither line; a line
+  # between the nested stop's and the reset's; a crash frame printed before them.
+  def test_the_nested_run_refuses_a_silent_end_or_a_frame
+    silent = "boot\r\nerx: machine stop seed\r\n"
+    between = "boot\r\nerx: machine stop seed\r\nerx: nested stop\r\nerx: kernel stop: cpu 2 leader\r\nerx: end reset\r\n"
+    bytes = Erx::DebugRecordFuzz.stop_record(cpus: [{ 'state' => 'leader' }], trace: [], text: '')
+    framed = "boot\r\nerx: machine stop seed\r\n#{Erx::CrashFrameFuzz.frame_of(bytes)}erx: nested stop\r\nerx: end reset\r\n"
+    { silent => /no nested stop and reset at the end\z/, between => /no nested stop and reset at the end\z/,
+      framed => /: a crash frame\z/ }.each do |serial, problem|
+      assert_match problem, assert_raises(Erx::Error) { M.judge(serial, variant: NESTED) }.message
+    end
+  end
+
   # tools/erx debug FRAME trace prints every record of the tail; a record the
   # print left out, seeded here as one the file does not hold, is named.
   def test_the_debug_tool_prints_the_tail
