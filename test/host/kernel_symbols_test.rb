@@ -78,8 +78,11 @@ class KernelSymbolsTest < Minitest::Test
     end
   end
 
+  # A walker file with no walks: its resolved file needs no debug information.
   def take(root, kernel, toolchain, runner)
-    Erx::DebugBundle.take(root: root, kernel: kernel, directory: File.join(root, 'build/image/kernel'), toolchain: toolchain, runner: runner)
+    walkers = File.join(root, 'walkers.txt')
+    File.write(walkers, "# no walks\n")
+    Erx::DebugBundle.take(root: root, kernel: kernel, directory: File.join(root, 'build/image/kernel'), toolchain: toolchain, runner: runner, walkers: walkers)
   end
 
   def test_the_bundle_is_written_whole_under_its_build_identifier

@@ -57,6 +57,8 @@ module Erx
     NAMED = [*RECORDS, 'DW_TAG_typedef', 'DW_TAG_enumeration_type'].freeze
     POINTERS = %w[DW_TAG_pointer_type DW_TAG_reference_type DW_TAG_rvalue_reference_type].freeze
     PARTS = %w[DW_TAG_inheritance DW_TAG_member].freeze
+    # A class's static member: a variable it declares (DWARF 5), or a member it declares (DWARF 4).
+    STATICS = %w[DW_TAG_variable DW_TAG_member].freeze
     QUALIFIERS = %w[DW_TAG_typedef DW_TAG_const_type DW_TAG_volatile_type DW_TAG_restrict_type DW_TAG_atomic_type].freeze
     INTEGERS = { 'DW_ATE_unsigned' => 'unsigned', 'DW_ATE_unsigned_char' => 'unsigned', 'DW_ATE_UTF' => 'unsigned',
                  'DW_ATE_signed' => 'signed', 'DW_ATE_signed_char' => 'signed', 'DW_ATE_boolean' => 'bool' }.freeze
@@ -183,6 +185,34 @@ module Erx
       def pattern(name) = "^#{name.chars.map { |char| char.match?(/\w/) ? char : "[#{char}]" }.join(' *')}$"
     end
 
+    # Every type of one image from one dump of its whole debug information,
+    # parsed once: for a build step that needs many types and the inheritance
+    # of every class (the walkers), where Library's dumps of single units
+    # would cost more. A class one unit only declares comes from the units
+    # that define it, in the same text.
+    class Image
+      def initialize(path, dumper:, runner:)
+        @layouts = {}
+        text = Dir.mktmpdir('erx-type-layout-') do |directory|
+          out = File.join(directory, 'dump')
+          runner.run([dumper, '--debug-info', '--show-children', path], name: 'type-layout-dwarfdump', deadline: 300, stdout: out)
+          BoundedFile.read(out, maximum: DUMP_BYTES_MAX)
+        end
+        @tree = Tree.new(text, declared: method(:layout))
+      end
+
+      # The one layout of a class, structure or union, typed without spaces.
+      def layout(name) = @layouts[name] ||= TypeLayout.fold(@tree.definitions(name), name: name)
+
+      # The one layout of any type name names.
+      def type(name) = TypeLayout.fold(@tree.types(name), name: name)
+
+      # The one layout of the type of name's static member member.
+      def static_member(name, member) = TypeLayout.fold(@tree.static_member(name, member), name: "#{name}::#{member}")
+
+      def derived(base) = @tree.derived(base)
+    end
+
     # The entries of a dumper's text by offset, and the layouts they give.
     class Tree
       def initialize(text, declared:)
@@ -204,12 +234,37 @@ module Erx
 
       # The definitions of name in the text, each with its layout.
       def definitions(name)
-        defining(name).map do |offset|
-          layout = type(offset)
-          raise Refused, "#{name} is not a class, structure or union" unless layout.is_a?(Record)
+        types(name).each { |each| raise Refused, "#{name} is not a class, structure or union" unless each.layout.is_a?(Record) }
+      end
 
-          Definition.new(unit: unit_name(offset), layout: layout)
+      # The definitions of name of any type, each with its layout.
+      def types(name) = defining(name).map { |offset| Definition.new(unit: unit_name(offset), layout: type(offset)) }
+
+      # The definitions of the type of name's static member member, a
+      # variable each definition of name declares.
+      def static_member(name, member)
+        defining(name).filter_map do |offset|
+          found = fetch(offset).children.find { |child| STATICS.include?(fetch(child).tag) && string(fetch(child), 'DW_AT_name') == member }
+          found && Definition.new(unit: unit_name(offset), layout: type(reference(fetch(found))))
         end
+      end
+
+      # The qualified names, typed without spaces, of the classes the text
+      # defines that derive from base, directly or through other classes, by
+      # the inheritance entries of every definition.
+      def derived(base)
+        bases = @entries.each_value.select { |entry| entry.tag == 'DW_TAG_inheritance' && !fetch(entry.parent).attributes.key?('DW_AT_declaration') }
+                        .group_by { |entry| bare_name(reference(entry)) }
+                        .transform_values { |entries| entries.filter_map { |entry| bare_name(entry.parent) }.uniq }
+        found = []
+        pending = [base]
+        until pending.empty?
+          bases.fetch(pending.shift, []).reject { |name| found.include?(name) }.each do |name|
+            found << name
+            pending << name
+          end
+        end
+        found
       end
 
       # The offsets of the entries that define name: a class, structure,
@@ -363,6 +418,7 @@ module Erx
 
       # The qualified name of a type that must have one: a class a unit only
       # declares, looked up by it, and a base part, shown by it.
+      def bare_name(offset) = qualified(offset)&.then { |found| TypeLayout.bare(found) }
       def named(offset) = qualified(offset) || raise(Refused, format('the %s at 0x%08x has no name', fetch(offset).tag, offset))
 
       def size(entry) = number(entry, 'DW_AT_byte_size') || raise(Refused, "#{entry.tag} has no size")

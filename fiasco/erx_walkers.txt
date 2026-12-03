@@ -1,0 +1,18 @@
+# The walkers of Fiasco's kernel (docs/design-debugger.md, "Walkers" and
+# "On Fiasco"): read by tools/lib/erx/debug_walkers.rb, which checks each
+# line against abi/inspection.txt and the kernel's debug information and
+# writes them resolved into the debug bundle. A renamed field fails the
+# build at its line here.
+
+# The kernel's threads: every kernel object is on Kobject_dbg's list, and
+# the rows are the objects whose most derived class is a thread class.
+walk thread
+  from symbol Kobject_dbg::_kobjects
+  step list Kobject_dbg._dli_next
+  base Thread
+  only Thread_object
+  only Kernel_thread
+  only App_cpu_thread
+  bound 4096
+  id Kobject_dbg._dbg_id
+  attr state kernel Context_base._state flags Thread_state

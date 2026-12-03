@@ -131,9 +131,10 @@ module Erx
       end
     end
 
-    # The value field names and the offset in record of the part its
-    # pointer points at, the part of that type innermost around the field.
-    def link(values, record:, name:, field:)
+    # The one value of values (those of the type name) that field names: a
+    # path of members, base parts and [I]s, from which base parts may be left
+    # out. The walkers resolve their fields through it too.
+    def field(values, name:, field:)
       steps = field.scan(/\[[^\]]*\]|[^.\[]+/).map { |text| Step.new(text: text, base: false) }
       raise Refused, "not a field path: #{field}" unless label(steps) == field
 
@@ -145,7 +146,13 @@ module Erx
       raise Refused, "#{field} names no member of #{name}" if found.empty?
       raise Refused, "#{field} names #{found.size} members of #{name}: #{found.first(2).map(&:label).join(', ')}" if found.size > 1
 
-      value = found.first
+      found.first
+    end
+
+    # The value field names and the offset in record of the part its
+    # pointer points at, the part of that type innermost around the field.
+    def link(values, record:, name:, field:)
+      value = field(values, name: name, field: field)
       raise Refused, "#{field} is not a pointer" unless value.type.encoding == 'pointer'
 
       part = value.parts.reverse.find { |each| each.name && each.name == value.type.target } ||

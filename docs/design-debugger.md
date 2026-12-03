@@ -233,9 +233,9 @@ by something erXos already has:
    memory; a memory image is the largest; a held board, a stub and a
    replay are images read on demand.
 4. **The bundle.** What the build knows about one build of the system:
-   symbols, the layouts of the types a reader names, and the **walkers**,
-   declarations that say where the rows of each inspection kind lie in
-   memory.
+   symbols, the debug information a reader lays a type out from, and the
+   **walkers**, declarations that say where the rows of each inspection
+   kind lie in memory, resolved against that information.
 5. **A view.** An inspection record, of the schema `/proc` shows, that a
    walker read from a target's memory, each value with the status the
    schema already has for it.
@@ -723,9 +723,11 @@ identifier the boot image's header carries:
   whose image does not name its debug image (on Fiasco, the CRC-32 the kernel's link writes
   into its `.gnu_debuglink` is not that of `kernel.debug`), so a stale
   debug image beside a relinked kernel names no frame wrongly;
-* the **layout table**: for every type a walker or the tool names, its
-  size, and each named field's offset, size and encoding;
-* the walkers, checked and resolved;
+* the walkers, checked and resolved against the image's debug
+  information (`walkers.txt` for the kernel's image): the bundle's one
+  type file, which holds each class, part and field a walk reads, with
+  its offset, size and encoding. `print` and `list` lay out any other
+  type from the debug image on demand ([Walkers](#walkers));
 * the host's inspection table, which is the schema's.
 
 The tool takes the build identifier from the anchor, or from the record's
@@ -1464,9 +1466,14 @@ kernels.
 ### Walkers
 
 **Layouts come from the build.** The build runs LLVM's DWARF dumper, a
-subprocess like the other LLVM binary tools, over each image of the
-bundle and writes the layout table of the types the walkers name. It is
-generated into the build tree, never checked in. `print` and `list` lay
+subprocess like the other LLVM binary tools, once over each image of the
+bundle that has a walker file, reads every type of the image from that
+one dump, and resolves the walker file against it (**The resolved
+file**, below). The resolved file is the image's one
+type file in the bundle, generated into the build tree, never checked
+in, and made again only when the debug image, the walker file, the
+inspection schema or the generator changes, so a build that relinks no
+kernel pays nothing for it. `print` and `list` lay
 out any type of the kernel's image on demand through the same dumper:
 the units whose definition of the name has the same qualified name, each
 unit's dump once, and a class a unit only declares from the units that
@@ -1530,21 +1537,45 @@ every row and writes the bundle:
 | Line | Meaning |
 | --- | --- |
 | `walk KIND [in SPACE]` | the rows of an inspection kind; SPACE is `kernel`, `root`, or a field of the enclosing row that names a space |
-| `from symbol NAME`, `from WALK FIELD`, `from slot FIELD` | where the walk starts: a symbol of the image, a field of another walk's row, or the object a capability slot of the row's space names, resolved through that space's capability table |
+| `from symbol NAME`, `from WALK FIELD`, `from slot FIELD` | where the walk starts: a symbol of the image, a field of another walk's row, or the object a capability slot of the row's space names, resolved through that space's capability table; for a list, the head is the one part of the symbol's object whose type is the one LINK points at, found as `list` finds a link's part, and a symbol whose object holds no such part, or two, is refused |
 | `step array COUNT`, `step list LINK`, `step table FIRST LAST`, `step once` | how it goes from row to row; a list whose head is a sentinel inside the list object ends when a link returns to it, and a link names the link member inside the next row, from which the row lies at the generated adjustment |
 | `only TYPE` | for an image in C++, keep the rows whose most derived class is TYPE, by the word at the start of the row's polymorphic base compared with the one recorded from a live object of TYPE ([On Fiasco](#on-fiasco)) |
+| `base CLASS` | for an image in C++ with `only` lines, the class every `only` class derives from: the generator refuses a class the image defines that derives from CLASS and that no `only` line names, and an `only` class that does not derive from CLASS, so a new class of the kind's rows fails the build instead of going missing from the view |
 | `bound N` | the most rows it reads |
 | `id FIELD` | the row's identifier in its path |
 | `attr KEY REPORTER FIELD [as MAP \| flags ENUM]` | the field that holds an attribute, the reporter whose state it is, and for an enumeration the map from the image's values to the schema's atoms; for a word of combinable flags, the enumeration of the image's debug information that names its bits, shown as the word and its set bits' names, and `unsupported` to `inspect` |
 | `context FIELD LAYOUT` | for a thread, where its saved registers lie, so `bt` can start there |
-| `map NAME VALUE ATOM...` | such a map |
+| `map NAME ENUMERATOR ATOM` | one entry of such a map: an enumerator of the field's enumeration and the schema's atom for it |
 
+A FIELD is `TYPE.PATH`, a class and a path in it as `print` shows one.
 The generator refuses a kind, key or reporter the schema does not
 declare, a reporter the attribute does not admit, a symbol, type or field
 the image's debug information does not hold, a field whose shape cannot
 carry the attribute's type, a map that leaves a value of the field's
-enumeration unmapped, and a walk without a bound. So a field renamed in
-the kernel fails the build at the walker's line.
+enumeration unmapped, a list head that is not one part of its symbol, a
+class the `base` line's check finds unnamed, and a walk without a bound.
+So a field renamed in the kernel fails the build at the walker's line.
+
+**The resolved file.** The generator writes each walk with every name
+resolved to numbers, one line of words for each fact, so a reader needs
+no debug information and does no arithmetic but adding an offset:
+
+| Line | Meaning |
+| --- | --- |
+| `walk KIND` | a walk begins |
+| `from symbol NAME head OFF` | the start's symbol, and the offset in its object of the list's head |
+| `step list TYPE.PATH link OFF node OFF` | the link: its offset in TYPE, and the offset in TYPE of the part the link points at, so a row's TYPE lies at the link's value less `node` |
+| `base CLASS` | the base the `only` check was made against |
+| `only CLASS size N TYPE OFF...` | a class of the rows, its size, and the offset in it of each TYPE a field line names |
+| `bound N` | the most rows read |
+| `id TYPE.PATH OFF SIZE ENC` | the identifier's field: its offset in TYPE, its size and its encoding |
+| `attr KEY REPORTER TYPE.PATH OFF SIZE ENC [bits SHIFT WIDTH] flags ENUM` | an attribute's field, as `id`'s, with a bit field's place |
+| `flag ENUM VALUE NAME` | a single-bit enumerator of the flags' enumeration, its value in hexadecimal; a value with two names has two lines |
+| `end` | the walk ends |
+
+The words are a closed set and the file is the build's own output, read
+only by erXos's own tools, so its reader has no fuzz target, as the
+dumper's has none.
 
 The `from slot` step is what joins the two halves of erXos on Fiasco. The
 erXos model lives in the root's tables, which name a kernel object by the
@@ -2053,8 +2084,11 @@ kernel's own types in the pass that compiles the kernel:
   walk keeps an object whose word is among those recorded and steps
   past any other. Calling the object's own type function
   (`_cxx_dyn_type`) would run the stopped kernel's code, which the
-  prompt never does. The walker generator refuses an image whose debug
-  information has a concrete class derived from `Thread` that the
+  prompt never does. The walk's `base Thread` line names the class the
+  fork's threads share (`Thread_object` derives from `Thread`,
+  `Kernel_thread` from `Thread_object`, `App_cpu_thread` from
+  `Kernel_thread`), and the walker generator refuses an image whose
+  debug information defines a class derived from `Thread` that the
   `only` lines do not name, so a new thread class fails the build until
   someone says where its word is recorded.
 * **A row's number and state.** A row's ID is `_dbg_id`, the value the
