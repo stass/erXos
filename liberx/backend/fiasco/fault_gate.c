@@ -21,6 +21,7 @@
 #include "liberx/backend/core/grow_table.h"
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/fiasco/fault_gate.h"
+#include "liberx/backend/fiasco/fault_gate_impl.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
@@ -198,9 +199,7 @@ erx_fiasco_gate_free(uint32_t index)
 int
 erx_fiasco_gate_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget, uint64_t *gate)
 {
-	uint32_t record;
-
-	return (erx_fiasco_object_make(caller, ERX_KIND_NEW_GATE, budget, gate_fill, NULL, gate, &record));
+	return (erx_fiasco_object_create(caller, ERX_KIND_NEW_GATE, budget, gate_fill, NULL, gate));
 }
 
 /*

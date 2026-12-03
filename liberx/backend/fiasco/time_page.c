@@ -22,8 +22,10 @@
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/time.h"
+#include "liberx/backend/fiasco/time_impl.h"
 #include "liberx/backend/fiasco/time_table.h"
 #include "liberx/backend/runtime_entry.h"
+#include "liberx/backend/fiasco/vm_impl.h"
 
 /*
  * Set once on the root's first thread before the service starts, and never again, so a

@@ -168,19 +168,6 @@ erx_backend_handle_add(erx_backend_grow_table_t *objects, erx_backend_handles_t 
 }
 
 int
-erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles, uint64_t handle,
-    erx_ktype_t type, uint32_t needed, uint32_t *index)
-{
-	const erx_backend_admit_alternative_t alternative = { .type = type, .rights = needed };
-	const erx_backend_handle_entry_t *entry;
-	const int status = handle_lookup(objects, handles, handle, &alternative, 1, &entry);
-
-	if (status == ERX_OK)
-		*index = entry->object - 1;
-	return (status);
-}
-
-int
 erx_backend_handles_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *handles,
     const erx_backend_admit_facts_t *facts, const erx_backend_admit_plan_t *plan, const uint64_t *words,
     erx_backend_admitted_t *admitted)

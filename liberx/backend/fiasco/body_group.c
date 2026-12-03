@@ -20,7 +20,7 @@
 
 int
 erx_fiasco_body_group_create(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_group_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_group_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
     erx_fiasco_reply_t *reply)
 {
 	(void)request;
@@ -29,7 +29,7 @@ erx_fiasco_body_group_create(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_group_configure(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_group_configure_request_t *request, const erx_fiasco_arg_group_t *group,
+    const erx_fiasco_group_configure_view_t *request, const erx_fiasco_arg_group_t *group,
     erx_fiasco_reply_t *reply)
 {
 	(void)caller;
@@ -45,7 +45,7 @@ erx_fiasco_body_group_configure(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_dispatcher_set(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_dispatcher_request_t *request, const erx_fiasco_arg_thread_t *thread,
+    const erx_fiasco_dispatcher_view_t *request, const erx_fiasco_arg_thread_t *thread,
     erx_fiasco_reply_t *reply)
 {
 	(void)request;

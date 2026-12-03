@@ -47,6 +47,7 @@
 #include "liberx/backend/core/park_table.h"
 #include "liberx/backend/core/vm_table.h"
 #include "liberx/backend/fiasco/group.h"
+#include "liberx/backend/fiasco/group_impl.h"
 #include "liberx/backend/fiasco/msi_lines.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
@@ -56,6 +57,7 @@
 #include "liberx/backend/fiasco/service_wire.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_impl.h"
 
 /* What a slot's group holds while the object is bound to none. */
 #define IRQ_UNBOUND	0u
@@ -80,7 +82,7 @@ static irq_object_t irq_objects[ERX_FIASCO_IRQS_MAX];
 
 /* What a create's fill reads, and the reply an MSI's message goes to. */
 typedef struct irq_make {
-	const erx_fiasco_irq_create_request_t *request;
+	const erx_fiasco_irq_create_view_t *request;
 	erx_fiasco_reply_t *reply;
 } irq_make_t;
 /* The manifest's MSI frame: its lines and its doorbell, no lines until the root sets it. */
@@ -199,7 +201,7 @@ irq_msi_held(uint32_t line, const void *context)
 
 /* The interrupt id an object of the request's kind fires from: a line's selector, or the frame's lowest free line. */
 static int
-irq_line_choose(const erx_fiasco_irq_create_request_t *request, uint32_t *line)
+irq_line_choose(const erx_fiasco_irq_create_view_t *request, uint32_t *line)
 {
 	switch (request->kind) {
 	case ERX_IRQ_LINE:
@@ -234,7 +236,7 @@ static int
 irq_fill(uint32_t record, const void *argument)
 {
 	const irq_make_t *const make = argument;
-	const erx_fiasco_irq_create_request_t *const request = make->request;
+	const erx_fiasco_irq_create_view_t *const request = make->request;
 	const uint32_t kind = (uint32_t)request->kind;
 	irq_object_t *object = irq_objects;
 	uint32_t line;
@@ -276,7 +278,7 @@ erx_fiasco_irq_msi_frame(const erx_mf_msi_frame_t *frame)
 }
 
 int
-erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_irq_create_request_t *request,
+erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_irq_create_view_t *request,
     const erx_fiasco_arg_budget_t *budget, erx_fiasco_reply_t *reply)
 {
 	static const erx_create_kind_t kinds[] = {
@@ -285,7 +287,6 @@ erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_i
 		[ERX_IRQ_MSI] = ERX_KIND_MSI_IRQ,
 	};
 	const irq_make_t make = { .request = request, .reply = reply };
-	uint32_t record;
 
 	if (request->kind >= sizeof(kinds) / sizeof(kinds[0]))
 		return (ERX_EINVAL);
@@ -295,7 +296,7 @@ erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_i
 	/* A line names its interrupt; an MSI's is the frame's to choose, so it names none. */
 	if (request->selector > UINT32_MAX || (request->kind == ERX_IRQ_MSI && request->selector != 0))
 		return (ERX_EINVAL);
-	return (erx_fiasco_object_make(caller, kinds[request->kind], budget, irq_fill, &make, &reply->first, &record));
+	return (erx_fiasco_object_create(caller, kinds[request->kind], budget, irq_fill, &make, &reply->first));
 }
 
 /*

@@ -32,8 +32,8 @@
  * Free entries are taken first in, first out, and a table grows by a page only when
  * none is free.
  *
- * Every use of a handle goes through erx_backend_handles_admit, erx_backend_handle_find,
- * or erx_backend_handle_close for the holder's own entry, and so through the one lookup:
+ * Every use of a handle goes through erx_backend_handles_admit, or, for a close of the
+ * holder's own entry by its value, erx_backend_handle_close, and so through the one lookup:
  * the entry's number within the table, the entry in use and the value's generation
  * equal to the entry's, then the record live at the entry's record generation, each
  * failing ERX_ESTALE; then the type, ERX_ETYPE; then the rights, ERX_ERIGHTS.
@@ -58,7 +58,7 @@
 #define ERX_BACKEND_HANDLE_NUMBER_MASK	((UINT64_C(1) << ERX_CAP_SLOT_BITS) - 1)
 #define ERX_BACKEND_HANDLE_NUMBER(handle)	((uint32_t)((handle) & ERX_BACKEND_HANDLE_NUMBER_MASK))
 
-/* A plan's `any`, and erx_backend_handle_find's: a live object of any type will do. Neither a type number nor a state. */
+/* A plan's `any`: a live object of any type will do. Neither a type number nor a state. */
 #define ERX_BACKEND_TYPE_ANY	(UINT32_MAX - 1)
 
 /* The last value of an entry's generation, the most a handle's generation bits hold. */
@@ -222,16 +222,6 @@ int	erx_backend_handle_add(erx_backend_grow_table_t *objects, erx_backend_handle
 	    uint32_t rights, uint64_t *handle) ERX_WARN_UNUSED_RESULT;
 
 /*
- * The record a handle names, which must be of type, or of any live type for
- * ERX_BACKEND_TYPE_ANY, through an entry holding every right of needed. ERX_ESTALE
- * for a value that names no entry in use at its generation, or whose object has gone;
- * ERX_ETYPE for a live object of another type; ERX_ERIGHTS for an entry that lacks a
- * right of needed.
- */
-int	erx_backend_handle_find(const erx_backend_grow_table_t *objects, const erx_backend_handles_t *, uint64_t handle,
-	    erx_ktype_t type, uint32_t needed, uint32_t *index) ERX_WARN_UNUSED_RESULT;
-
-/*
  * Admits a request's capability fields, as plan names them, into one argument each, in
  * the request's order: admitted holds plan->count of them, and words every word a
  * field names, as the decoder accepted them. ERX_CAP_NULL is no object on a field that
@@ -279,10 +269,12 @@ int	erx_backend_handle_close(erx_backend_grow_table_t *objects, erx_backend_hand
 
 /*
  * Frees the entry of handles that argument, admitted from it in the request being
- * served, names, as erx_backend_handle_close frees one, with no second lookup: its
- * record is live, so *freed and *index are always set. A reserved value names no entry,
- * and an entry no longer in use at the generation admission saw (an argument paired with
- * another table, or closed already) is not freed again: ERX_ESTALE for both.
+ * served, names, as erx_backend_handle_close frees one: the entry step alone, at the
+ * generation admission saw, so an entry closed since (or an argument paired with another
+ * table) is not freed again, and a reserved value, which names no entry: ERX_ESTALE for
+ * both. *freed and *index are set as erx_backend_handle_close sets them: *index only while
+ * the record is still the object the entry was made for, which a destroy earlier in the
+ * same request may have ended.
  */
 int	erx_backend_handle_close_admitted(erx_backend_grow_table_t *objects, erx_backend_handles_t *,
 	    const erx_backend_admitted_t *argument, bool *freed, uint32_t *index) ERX_WARN_UNUSED_RESULT;

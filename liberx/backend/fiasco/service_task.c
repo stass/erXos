@@ -33,16 +33,21 @@
 #include "liberx/backend/core/grow_table.h"
 #include "liberx/backend/fiasco/budget.h"
 #include "liberx/backend/fiasco/fault_gate.h"
+#include "liberx/backend/fiasco/fault_gate_impl.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service_task.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/slice.h"
+#include "liberx/backend/fiasco/slice_impl.h"
 #include "liberx/backend/fiasco/thread.h"
+#include "liberx/backend/fiasco/thread_impl.h"
 #include "liberx/backend/fiasco/time.h"
+#include "liberx/backend/fiasco/time_impl.h"
 #include "liberx/backend/fiasco/trace.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_impl.h"
 #include "liberx/backend/fiasco/vm_rules.h"
 
 /* The two slots of a pair of the root's slot pool. */
@@ -53,7 +58,7 @@ typedef enum pair_slot {
 
 /* What erx_space_create hands the fill of its space record. */
 typedef struct task_create {
-	const erx_fiasco_space_create_request_t *request;
+	const erx_fiasco_space_create_view_t *request;
 	const erx_fiasco_arg_budget_t *budget;		/* the admitted budget */
 	/* A domain's space create's bands, checked, less its own index, and its domain record; NULL for any other create. */
 	const erx_fiasco_task_band_t *bands;
@@ -396,7 +401,7 @@ task_objects_make(uint32_t task)
  * task_fill_space, then the handle added, all through object.c's one create path.
  */
 int
-erx_fiasco_task_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_space_create_request_t *request,
+erx_fiasco_task_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_space_create_view_t *request,
     const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault,
     uint64_t *space)
 {
@@ -406,7 +411,7 @@ erx_fiasco_task_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_
 
 /* The launcher's create, from the root: a test task, whose fault gate may be none. */
 int
-erx_fiasco_task_create_test_body(const erx_fiasco_caller_t *caller, const erx_fiasco_space_create_request_t *request,
+erx_fiasco_task_create_test_body(const erx_fiasco_caller_t *caller, const erx_fiasco_space_create_view_t *request,
     const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault,
     uint64_t *space)
 {
@@ -417,7 +422,7 @@ erx_fiasco_task_create_test_body(const erx_fiasco_caller_t *caller, const erx_fi
 /* A domain's space: only the domain library, in the root, makes a domain row. */
 int
 erx_fiasco_task_create_domain_body(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_domain_space_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_domain_space_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
     const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault, uint64_t *space)
 {
 	erx_fiasco_domain_band_t domain;
@@ -432,10 +437,9 @@ erx_fiasco_task_create_domain_body(const erx_fiasco_caller_t *caller,
 static int
 task_create(const erx_fiasco_caller_t *from, task_create_t *create, uint64_t *space)
 {
-	const erx_fiasco_space_create_request_t *const request = create->request;
+	const erx_fiasco_space_create_view_t *const request = create->request;
 	const uint64_t flags = request->flags, cap_limit = request->cap_limit;
 	const uint32_t caller = from->task;
-	uint32_t record;
 	int status;
 
 	if ((flags & ~(uint64_t)ERX_SPACE_JIT) != 0 || cap_limit < 2 ||
@@ -453,7 +457,7 @@ task_create(const erx_fiasco_caller_t *from, task_create_t *create, uint64_t *sp
 	if ((flags & ERX_SPACE_JIT) != 0 && caller != ERX_FIASCO_TASK_ROOT &&
 	    (erx_fiasco_task(caller)->flags & ERX_SPACE_JIT) == 0)
 		return (ERX_ERIGHTS);
-	return (erx_fiasco_object_make(from, ERX_KIND_NEW_SPACE, create->budget, task_fill_space, create, space, &record));
+	return (erx_fiasco_object_create(from, ERX_KIND_NEW_SPACE, create->budget, task_fill_space, create, space));
 }
 
 /*
@@ -1060,8 +1064,8 @@ erx_fiasco_task_stop_body(const erx_fiasco_caller_t *caller, const erx_fiasco_ar
 }
 
 int
-erx_fiasco_task_join_body(const erx_fiasco_caller_t *caller, const erx_fiasco_task_join_request_t *request,
-    const erx_fiasco_arg_space_t *space, int64_t *status, uint64_t *ended)
+erx_fiasco_task_join_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space,
+    int64_t *status, uint64_t *ended)
 {
 	const uint32_t named = task_named(caller, space);
 
@@ -1073,68 +1077,64 @@ erx_fiasco_task_join_body(const erx_fiasco_caller_t *caller, const erx_fiasco_ta
 	}
 	*status = erx_fiasco_task(named)->status;
 	task_delete_tree(named);
-	/* The deletion ended the space's record and left its entry stale; the root's own close frees it. */
-	return (erx_fiasco_object_root_close(request->task.raw));
+	/* The deletion ended the space's record and left its entry stale; the close of that entry frees it. */
+	return (erx_fiasco_object_space_close(caller, space));
 }
 
 int
-erx_fiasco_task_mem_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
+erx_fiasco_task_mem_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_view_t *request,
     const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
-	uint32_t record;
-
 	if ((request->flags & ~(uint64_t)ERX_MEM_JIT) != 0 || request->size == 0 ||
 	    (request->size & ERX_BACKEND_VM_PAGE_MASK) != 0)
 		return (ERX_EINVAL);
 	if ((request->flags & ERX_MEM_JIT) != 0 && (erx_fiasco_task(caller->task)->flags & ERX_SPACE_JIT) == 0)
 		return (ERX_ERIGHTS);
-	return (erx_fiasco_object_make(caller, (request->flags & ERX_MEM_JIT) != 0 ? ERX_KIND_JIT_MEMORY :
-	    ERX_KIND_SHARED_MEMORY, budget, task_fill_pages, request, mem, &record));
+	return (erx_fiasco_object_create(caller, (request->flags & ERX_MEM_JIT) != 0 ? ERX_KIND_JIT_MEMORY :
+	    ERX_KIND_SHARED_MEMORY, budget, task_fill_pages, request, mem));
 }
 
 static int
 task_fill_pages(uint32_t object, const void *request)
 {
-	const erx_fiasco_mem_create_request_t *const pages = request;
+	const erx_fiasco_mem_create_view_t *const pages = request;
 
 	return (erx_fiasco_vm_object_create(object, pages->size, (pages->flags & ERX_MEM_JIT) != 0));
 }
 
 int
-erx_fiasco_task_mem_paged_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
+erx_fiasco_task_mem_paged_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_view_t *request,
     const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
 	const int status = erx_fiasco_vm_paged_rule(request->flags, request->size, erx_fiasco_caller_root(caller));
-	uint32_t record;
 
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_make(caller, (request->flags & ERX_MEM_CODE) != 0 ? ERX_KIND_PAGED_CODE_MEMORY :
-	    ERX_KIND_PAGED_MEMORY, budget, task_fill_paged, request, mem, &record));
+	return (erx_fiasco_object_create(caller, (request->flags & ERX_MEM_CODE) != 0 ? ERX_KIND_PAGED_CODE_MEMORY :
+	    ERX_KIND_PAGED_MEMORY, budget, task_fill_paged, request, mem));
 }
 
 static int
 task_fill_paged(uint32_t object, const void *request)
 {
-	const erx_fiasco_mem_create_request_t *const paged = request;
+	const erx_fiasco_mem_create_view_t *const paged = request;
 
 	return (erx_fiasco_vm_paged_create(object, paged->size, (paged->flags & ERX_MEM_CODE) != 0));
 }
 
 /* A child's request and its parent's record, which the fill reads. */
 typedef struct task_child {
-	const erx_fiasco_mem_child_request_t	*request;
+	const erx_fiasco_mem_child_view_t	*request;
 	uint32_t				parent;
 } task_child_t;
 
 int
-erx_fiasco_task_mem_child_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_child_request_t *request,
+erx_fiasco_task_mem_child_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_child_view_t *request,
     const erx_fiasco_arg_memory_t *parent, const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
 	const task_child_t child = { .request = request, .parent = *erx_fiasco_arg_memory_record(parent) };
-	uint32_t record;
 
-	return (erx_fiasco_object_make(caller, ERX_KIND_COW_CHILD, budget, task_fill_child, &child, mem, &record));
+	return (erx_fiasco_object_create(caller, ERX_KIND_COW_CHILD, budget, task_fill_child, &child, mem));
 }
 
 static int
@@ -1154,7 +1154,7 @@ erx_fiasco_task_mem_seal_body(const erx_fiasco_arg_memory_t *mem)
 static int
 task_fill_physical(uint32_t object, const void *request)
 {
-	const erx_fiasco_mem_physical_request_t *const physical = request;
+	const erx_fiasco_mem_physical_view_t *const physical = request;
 
 	return (erx_fiasco_vm_physical_create(object, physical->base, physical->size));
 }
@@ -1162,7 +1162,7 @@ task_fill_physical(uint32_t object, const void *request)
 static int
 task_fill_contiguous(uint32_t object, const void *request)
 {
-	const erx_fiasco_mem_contiguous_request_t *const contiguous = request;
+	const erx_fiasco_mem_contiguous_view_t *const contiguous = request;
 
 	return (erx_fiasco_vm_contiguous_create(object, contiguous->size, contiguous->cpu, contiguous->bus,
 	    contiguous->last));
@@ -1175,24 +1175,22 @@ task_fill_contiguous(uint32_t object, const void *request)
  * drivers make theirs, and the domain library makes every other holder's and passes it.
  */
 int
-erx_fiasco_task_mem_physical_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_physical_request_t *request,
+erx_fiasco_task_mem_physical_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_physical_view_t *request,
     const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
-	uint32_t record;
 	int status;
 
 	status = request->attr > UINT32_MAX ? ERX_EINVAL :
 	    erx_backend_physical_check(request->base, request->size, (uint32_t)request->attr);
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_make(caller, ERX_KIND_PHYSICAL_MEMORY, budget, task_fill_physical, request, mem, &record));
+	return (erx_fiasco_object_create(caller, ERX_KIND_PHYSICAL_MEMORY, budget, task_fill_physical, request, mem));
 }
 
 int
 erx_fiasco_task_mem_contiguous_body(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_contiguous_request_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
+    const erx_fiasco_mem_contiguous_view_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem)
 {
-	uint32_t record;
 	int status;
 
 	status = erx_backend_contiguous_check(request->size);
@@ -1200,8 +1198,7 @@ erx_fiasco_task_mem_contiguous_body(const erx_fiasco_caller_t *caller,
 		status = erx_backend_dma_range_check(request->cpu, request->bus, request->last);
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_make(caller, ERX_KIND_CONTIGUOUS_MEMORY, budget, task_fill_contiguous, request, mem,
-	    &record));
+	return (erx_fiasco_object_create(caller, ERX_KIND_CONTIGUOUS_MEMORY, budget, task_fill_contiguous, request, mem));
 }
 
 /*
@@ -1211,7 +1208,7 @@ erx_fiasco_task_mem_contiguous_body(const erx_fiasco_caller_t *caller,
  * without them.
  */
 int
-erx_fiasco_task_vm_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_vm_map_request_t *request,
+erx_fiasco_task_vm_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_vm_map_view_t *request,
     const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_memory_t *mem)
 {
 	uint32_t needed, target;
@@ -1274,23 +1271,5 @@ uint32_t
 erx_fiasco_test_pool_free(void)
 {
 	return (erx_slot_pool_free_count(&task_pairs) + erx_slot_pool_free_count(&thread_pairs));
-}
-
-/* Admits space from the root as a space argument that needs no right, then reads its task's count. */
-uint64_t
-erx_fiasco_test_refused(uint64_t space)
-{
-	static const erx_backend_admit_alternative_t spaces[] = { { .type = ERX_K_SPACE } };
-	static const erx_backend_admit_field_t field = { .word = 0, .count = 1, .alternatives = spaces };
-	static const erx_backend_admit_plan_t plan = { .caller = ERX_BACKEND_CALLER_ROOT, .count = 1, .fields = &field };
-	erx_backend_admitted_t admitted;
-	uint32_t task = ERX_FIASCO_TASK_ROOT;
-
-	if (erx_fiasco_object_admit(&(const erx_fiasco_caller_t){ .task = ERX_FIASCO_TASK_ROOT }, &plan, &space,
-	    &admitted) != ERX_OK)
-		return (UINT64_MAX);
-	if (admitted.named == ERX_BACKEND_NAMED_RECORD)
-		task = *task_space_of(admitted.index) - 1;
-	return (atomic_load_explicit(&erx_fiasco_task(task)->refused, memory_order_relaxed));
 }
 #endif

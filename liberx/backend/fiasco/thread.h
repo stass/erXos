@@ -71,7 +71,6 @@ typedef struct erx_fiasco_thread_record {
 
 /* The calling thread's record, through its native UTCB's first user word. */
 erx_fiasco_thread_record_t *erx_fiasco_thread_self(void);
-erx_fiasco_thread_record_t *erx_fiasco_thread_record(uint32_t);
 /* The calling thread's public UTCB: the start of its record. */
 erx_utcb_t *erx_utcb_self(void);
 
@@ -96,15 +95,6 @@ bool		erx_fiasco_semaphore_down(uint64_t semaphore, uint64_t deadline);
 void		erx_fiasco_test_semaphore_up(uint64_t);
 void		erx_fiasco_test_ipc_sleep_us(uint64_t);
 #endif
-
-/*
- * Where each index's native UTCB is in the table's area, and its capabilities in
- * the root. Index 0, the first thread, has the kernel-given UTCB instead, which is
- * why a claim starts at 1.
- */
-uint64_t	erx_fiasco_thread_native_slot(uint32_t);
-uint64_t	erx_fiasco_thread_semaphore_cap(uint32_t);
-uint64_t	erx_fiasco_thread_cap(uint32_t);
 
 /* The first thread's kernel-given UTCB: its area holds the service's and the watchdog's too. */
 void		*erx_fiasco_thread_first_utcb(void);

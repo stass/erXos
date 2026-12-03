@@ -20,7 +20,7 @@
 
 int
 erx_fiasco_body_space_create(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_space_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_space_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
     const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault,
     erx_fiasco_reply_t *reply)
 {
@@ -29,7 +29,7 @@ erx_fiasco_body_space_create(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_test_space_create(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_space_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_space_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
     const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault,
     erx_fiasco_reply_t *reply)
 {
@@ -38,7 +38,7 @@ erx_fiasco_body_test_space_create(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_domain_space_create(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_domain_space_create_request_t *request,
+    const erx_fiasco_domain_space_create_view_t *request,
     const erx_fiasco_arg_budget_t *space_budget, const erx_fiasco_arg_space_t *space_parent,
     const erx_fiasco_arg_gate_t *space_fault, erx_fiasco_reply_t *reply)
 {
@@ -48,7 +48,7 @@ erx_fiasco_body_domain_space_create(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_space_stop(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_space_stop_request_t *request, const erx_fiasco_arg_space_t *space,
+    const erx_fiasco_space_stop_view_t *request, const erx_fiasco_arg_space_t *space,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;
@@ -57,8 +57,9 @@ erx_fiasco_body_space_stop(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_task_join(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_task_join_request_t *request, const erx_fiasco_arg_space_t *task,
+    const erx_fiasco_task_join_view_t *request, const erx_fiasco_arg_space_t *task,
     erx_fiasco_reply_t *reply)
 {
-	return (erx_fiasco_task_join_body(caller, request, task, (int64_t *)(void *)&reply->first, &reply->second));
+	(void)request;
+	return (erx_fiasco_task_join_body(caller, task, (int64_t *)(void *)&reply->first, &reply->second));
 }

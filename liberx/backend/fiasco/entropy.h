@@ -12,6 +12,7 @@
 #include "erx/core/dt.h"
 #include "erx/core/rng200.h"
 #include "liberx/backend/core/entropy_line.h"
+#include "liberx/backend/fiasco/generated/wire.h"
 
 /*
  * The entropy calls' bodies (docs/design-fiasco.md, "The call table"): the kernel's
@@ -43,6 +44,6 @@ void	erx_fiasco_entropy_init(erx_fiasco_seeds_t *seeds, erx_entropy_rule_t rule)
 /* The next two words of output. */
 int	erx_fiasco_entropy_read_body(uint64_t *first, uint64_t *second);
 /* Mixes in the request's bytes. More than its four words hold is ERX_EINVAL. */
-int	erx_fiasco_entropy_add_body(const erx_fiasco_entropy_add_request_t *request);
+int	erx_fiasco_entropy_add_body(const erx_fiasco_entropy_add_view_t *request);
 
 #endif /* ERX_FIASCO_ENTROPY_H */

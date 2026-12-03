@@ -41,30 +41,6 @@ int	erx_group_take_ready(uint32_t max) ERX_WARN_UNUSED_RESULT;
 /* The service's group bodies. */
 int	erx_fiasco_group_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget,
 	    uint64_t *group) ERX_WARN_UNUSED_RESULT;
-/*
- * Before a thread's kernel objects: the record of the admitted group a thread created in
- * task joins, or ERX_FIASCO_GROUP_NONE for an absent one (ERX_CAP_NULL). A group homed
- * in another task, or a homeless one while task is another group's home, is ERX_ENOTSUP.
- * caller is the calling task, whose home group ERX_CAP_SELF names.
- */
-int	erx_fiasco_group_admit(uint32_t caller, uint32_t task, const erx_fiasco_arg_group_t *group, uint32_t *record);
-/*
- * The group record a present group argument names, from its record accessor's answer:
- * an entry's record, or for ERX_CAP_SELF, which reaches the caller's home group through
- * no entry, that home group, which admission found there (a caller with none is refused
- * ERX_EINVAL before the body). The root service serves one request at a time, so the
- * home admission read is the one this reads.
- */
-uint32_t	erx_fiasco_group_named(uint32_t caller, const uint32_t *record);
-/* Once the thread exists: makes task the home of what admit gave. */
-void	erx_fiasco_group_join(uint32_t task, uint32_t record);
-/*
- * Whether the record's home task has any thread; always so for the root. Such a group
- * outlives its handles and refuses its destroy, and goes with its home.
- */
-bool	erx_fiasco_group_home_has_threads(uint32_t record);
-/* The release of a record that ends: its binds go, and its home, if any, is a home no more. */
-void	erx_fiasco_group_free(uint32_t record);
 /* Names the caller's dispatcher, one of its own threads, once; a second is ERX_EINVAL. */
 int	erx_fiasco_dispatcher_set_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread);
 
@@ -106,21 +82,11 @@ int	erx_irq_trigger(uint64_t irq) ERX_WARN_UNUSED_RESULT;
  * object in its first word and the message's address and data in its second and third
  * (abi/erx_abi.txt, erx_fiasco_irq_create_request).
  */
-int	erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_irq_create_request_t *request,
+int	erx_fiasco_irq_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_irq_create_view_t *request,
 	    const erx_fiasco_arg_budget_t *budget, erx_fiasco_reply_t *reply) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_irq_bind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq,
 	    const erx_fiasco_arg_object_t *target, uint64_t label);
 int	erx_fiasco_irq_unbind_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_irq_t *irq);
-/*
- * The one placement of an IRQ capability in a holder (docs/design-fiasco.md, "Handles"),
- * which every create, duplicate and pass of an IRQ entry ends in: the record's object goes
- * to the IRQ slot of the new entry, handle, in task's object space, with Fiasco's read right
- * alone, when the entry's rights hold ERX_HR_TRIGGER or ERX_HR_ACK, and nothing goes there
- * otherwise. ERX_ENOMEM when Fiasco does not map it.
- */
-int	erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t rights) ERX_WARN_UNUSED_RESULT;
-/* Empties the IRQ slot of task's entry numbered entry (a handle's number), at its close. */
-void	erx_fiasco_irq_unplace(uint32_t task, uint32_t entry);
 #ifdef ERX_FIASCO_TEST_HOOKS
 /* Places at Fiasco's last object-space slot and past it (irq.c); NULL, or the failure line. */
 const char	*erx_fiasco_test_object_space_probe(uint64_t irq);
@@ -132,11 +98,5 @@ const char	*erx_fiasco_test_object_space_probe(uint64_t irq);
  * ERX_ENOTSUP.
  */
 bool	erx_fiasco_irq_msi_frame(const erx_mf_msi_frame_t *frame) ERX_WARN_UNUSED_RESULT;
-/* What an IRQ record's end gives back: its bind goes, then its kernel object. */
-void	erx_fiasco_irq_free(uint32_t record);
-/* Makes every waiting bind to the group record once its home and the home's dispatcher both exist. */
-void	erx_fiasco_irq_group_ready(uint32_t record);
-/* A group's end: every bind to it goes, so its objects stay, unbound. */
-void	erx_fiasco_irq_group_end(uint32_t record);
 
 #endif /* ERX_FIASCO_GROUP_H */

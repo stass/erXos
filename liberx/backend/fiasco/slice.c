@@ -28,9 +28,11 @@
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/slice.h"
+#include "liberx/backend/fiasco/slice_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/verdict.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_impl.h"
 
 #define SLICE_PAGE_MASK		((uint64_t)ERX_PAGE_SIZE - 1)
 /* A domain release's files lie under domains/<name>/, which a task's paths come without. */
@@ -47,7 +49,7 @@ typedef struct slice_fill {
 	uint32_t	first, count;
 } slice_fill_t;
 
-static int	slice_run(const erx_fiasco_image_slice_request_t *, slice_fill_t *);
+static int	slice_run(const erx_fiasco_image_slice_view_t *, slice_fill_t *);
 static bool	slice_holds_image(const slice_fill_t *);
 static int	slice_fill(uint32_t, const void *);
 static size_t	slice_prefix(const uint8_t *, size_t);
@@ -58,11 +60,10 @@ static erx_blake3_ctx_t slice_hasher;
 static erx_fiasco_verdicts_t slice_verdicts;
 
 int
-erx_fiasco_slice_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_image_slice_request_t *request,
+erx_fiasco_slice_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_image_slice_view_t *request,
     const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_memory_t *image, uint64_t *slice)
 {
 	slice_fill_t fill;
-	uint32_t record;
 	int status;
 
 	if (erx_fiasco_arg_memory_record(image) != NULL)
@@ -75,7 +76,7 @@ erx_fiasco_slice_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco
 		status = ERX_ERANGE;
 	if (status != ERX_OK)
 		return (status);
-	return (erx_fiasco_object_make(caller, ERX_KIND_IMAGE_SLICE, budget, slice_fill, &fill, slice, &record));
+	return (erx_fiasco_object_create(caller, ERX_KIND_IMAGE_SLICE, budget, slice_fill, &fill, slice));
 }
 
 /*
@@ -110,7 +111,7 @@ erx_fiasco_image_check(uint64_t image, uint64_t entry)
 int
 erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
 {
-	const erx_fiasco_image_slice_request_t request = { .caller = ERX_FIASCO_TASK_ROOT, .first = entry, .count = 1 };
+	const erx_fiasco_image_slice_view_t request = { .caller = ERX_FIASCO_TASK_ROOT, .first = entry, .count = 1 };
 	slice_fill_t fill;
 	uint64_t handle;
 	int status;
@@ -135,7 +136,7 @@ erx_fiasco_slice_image(uint32_t entry, uint32_t *object)
  * stays inside it too.
  */
 static int
-slice_run(const erx_fiasco_image_slice_request_t *request, slice_fill_t *fill)
+slice_run(const erx_fiasco_image_slice_view_t *request, slice_fill_t *fill)
 {
 	const erx_pack_view_t *const archive = erx_fiasco_task_archive();
 	erx_pack_entry_t first, last;
@@ -184,7 +185,7 @@ slice_fill(uint32_t object, const void *request)
  * holding SUPPLY; each src through one holding READ.
  */
 int
-erx_fiasco_mem_copy_body(const erx_fiasco_mem_copy_request_t *request, const erx_fiasco_arg_memory_t *dst,
+erx_fiasco_mem_copy_body(const erx_fiasco_mem_copy_view_t *request, const erx_fiasco_arg_memory_t *dst,
     const erx_fiasco_arg_memory_t *src, uint64_t *done)
 {
 	*done = request->done;
@@ -193,7 +194,7 @@ erx_fiasco_mem_copy_body(const erx_fiasco_mem_copy_request_t *request, const erx
 }
 
 int
-erx_fiasco_mem_supply_body(const erx_fiasco_mem_copy_request_t *request, const erx_fiasco_arg_memory_t *dst,
+erx_fiasco_mem_supply_body(const erx_fiasco_mem_copy_view_t *request, const erx_fiasco_arg_memory_t *dst,
     const erx_fiasco_arg_memory_t *src, uint64_t *done)
 {
 	*done = request->done;
@@ -208,7 +209,7 @@ erx_fiasco_mem_supply_body(const erx_fiasco_mem_copy_request_t *request, const e
  * erx_release_check makes, so a file already checked is not hashed again.
  */
 int
-erx_fiasco_release_entry_body(const erx_fiasco_caller_t *caller, const erx_fiasco_release_entry_request_t *request,
+erx_fiasco_release_entry_body(const erx_fiasco_caller_t *caller, const erx_fiasco_release_entry_view_t *request,
     const erx_fiasco_arg_memory_t *release, erx_fiasco_reply_t *reply)
 {
 	const erx_pack_view_t *const archive = erx_fiasco_task_archive();

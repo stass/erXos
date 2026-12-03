@@ -33,21 +33,24 @@
 #include "erx/abi.h"
 #include "liberx/backend/fiasco/budget_impl.h"
 #include "liberx/backend/fiasco/fault_gate.h"
+#include "liberx/backend/fiasco/fault_gate_impl.h"
 #include "liberx/backend/fiasco/generated/wire_impl.h"
 #include "liberx/backend/fiasco/group.h"
+#include "liberx/backend/fiasco/group_impl.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_impl.h"
 
 static int	object_admitted_close(uint32_t, const erx_backend_admitted_t *, bool *, uint32_t *);
 static int	object_entry_close(uint32_t, uint64_t, bool *, uint32_t *);
+static int	object_close(uint32_t, const erx_backend_admitted_t *);
 static void	object_entry_unplace(uint32_t, uint32_t, uint32_t);
 static int	object_entry_place(uint32_t, uint32_t, uint64_t, uint32_t);
 static erx_backend_handles_t *object_handles_of(uint32_t);
-static int	object_budget_raw(uint32_t, uint64_t, uint64_t *);
 static int	object_facts(uint32_t, erx_backend_admit_facts_t *, uint64_t *);
 static int	object_make(uint32_t, erx_ktype_t, uint64_t, uint32_t, erx_fiasco_object_fill_t, const void *, uint64_t *,
 	    uint32_t *);
@@ -142,19 +145,23 @@ erx_fiasco_object_drain(void)
 }
 
 int
-erx_fiasco_object_make(const erx_fiasco_caller_t *caller, erx_create_kind_t kind, const erx_fiasco_arg_budget_t *budget,
-    erx_fiasco_object_fill_t fill, const void *request, uint64_t *handle, uint32_t *record)
+erx_fiasco_object_create(const erx_fiasco_caller_t *caller, erx_create_kind_t kind, const erx_fiasco_arg_budget_t *budget,
+    erx_fiasco_object_fill_t fill, const void *request, uint64_t *handle)
 {
+	uint32_t record;
+
 	return (object_make(caller->task, erx_kind_ktype(kind), erx_fiasco_arg_budget_charged(budget),
-	    erx_kind_default_mask(kind), fill, request, handle, record));
+	    erx_kind_default_mask(kind), fill, request, handle, &record));
 }
 
 int
 erx_fiasco_object_carve(const erx_fiasco_caller_t *caller, erx_create_kind_t kind, const erx_fiasco_arg_budget_t *budget,
-    uint32_t parent_rights, erx_fiasco_object_fill_t fill, const void *request, uint64_t *handle, uint32_t *record)
+    uint32_t parent_rights, erx_fiasco_object_fill_t fill, const void *request, uint64_t *handle)
 {
+	uint32_t record;
+
 	return (object_make(caller->task, erx_kind_ktype(kind), erx_fiasco_arg_budget_charged(budget),
-	    erx_kind_default_mask(kind) & (parent_rights | ERX_HR_DESTROY), fill, request, handle, record));
+	    erx_kind_default_mask(kind) & (parent_rights | ERX_HR_DESTROY), fill, request, handle, &record));
 }
 
 int
@@ -163,19 +170,6 @@ erx_fiasco_object_root_make(erx_create_kind_t kind, erx_fiasco_object_fill_t fil
 {
 	return (object_make(ERX_FIASCO_TASK_ROOT, erx_kind_ktype(kind), ERX_BACKEND_BUDGET_ROOT, erx_kind_default_mask(kind),
 	    fill, request, handle, record));
-}
-
-int
-erx_fiasco_object_create(uint32_t task, erx_ktype_t type, uint64_t budget, erx_fiasco_object_fill_t fill, const void *request,
-    uint64_t *handle)
-{
-	uint64_t charged;
-	uint32_t record;
-	int status = object_budget_raw(task, budget, &charged);
-
-	if (status != ERX_OK)
-		return (status);
-	return (object_make(task, type, charged, erx_ktype_rights_mask(type), fill, request, handle, &record));
 }
 
 uint64_t
@@ -217,11 +211,9 @@ erx_fiasco_object_capacity(void)
 }
 
 uint32_t
-erx_fiasco_object_handles_used(uint32_t task)
+erx_fiasco_object_handles_used_root(void)
 {
-	const erx_backend_handles_t *const handles = object_handles_of(task);
-
-	return (handles != NULL ? erx_backend_handles_used(handles) : 0);
+	return (erx_backend_handles_used(object_handles_of(ERX_FIASCO_TASK_ROOT)));
 }
 
 uint32_t
@@ -283,24 +275,6 @@ erx_fiasco_caller_root(const erx_fiasco_caller_t *caller)
 	return (caller->task == ERX_FIASCO_TASK_ROOT);
 }
 
-uint32_t
-erx_fiasco_caller_task(const erx_fiasco_caller_t *caller)
-{
-	return (caller->task);
-}
-
-uint32_t
-erx_fiasco_caller_thread(const erx_fiasco_caller_t *caller)
-{
-	return (caller->thread);
-}
-
-int
-erx_fiasco_object_find(uint32_t task, uint64_t handle, erx_ktype_t type, uint32_t needed, uint32_t *index)
-{
-	return (erx_backend_handle_find(&object_records, object_handles_of(task), handle, type, needed, index));
-}
-
 void
 erx_fiasco_object_mapped(uint32_t index)
 {
@@ -340,13 +314,13 @@ erx_fiasco_cap_dup_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_
 int
 erx_fiasco_cap_close_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_object_t *cap)
 {
-	uint32_t index;
-	bool freed;
-	const int status = object_admitted_close(caller->task, &cap->admitted, &freed, &index);
+	return (object_close(caller->task, &cap->admitted));
+}
 
-	if (status == ERX_OK && freed)
-		object_unheld(index);
-	return (status);
+int
+erx_fiasco_object_space_close(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space)
+{
+	return (object_close(caller->task, &space->admitted));
 }
 
 /*
@@ -403,7 +377,7 @@ object_unheld(uint32_t index)
  * checked and passed from that copy before its result is written back.
  */
 int
-erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_request_t *request,
+erx_fiasco_cap_pass_body(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_pass_view_t *request,
     const erx_fiasco_arg_space_t *from, const erx_fiasco_arg_space_t *to)
 {
 	erx_fiasco_thread_record_t *const thread = erx_fiasco_task_record(caller->task, caller->thread);
@@ -583,30 +557,6 @@ object_make(uint32_t task, erx_ktype_t type, uint64_t charged, uint32_t rights, 
 	return (status);
 }
 
-/* The budget erx_fiasco_object_create's raw budget value names, as object.h says. */
-static int
-object_budget_raw(uint32_t task, uint64_t handle, uint64_t *charged)
-{
-	uint32_t index;
-	int status;
-
-	if (handle == ERX_CAP_SELF || handle == ERX_CAP_NULL) {
-		const uint32_t space = erx_fiasco_task(task)->tree.space;
-
-		/* The root has no space record and is charged to its own budget; a live task always has one. */
-		if (task == ERX_FIASCO_TASK_ROOT)
-			*charged = ERX_BACKEND_BUDGET_ROOT;
-		else if (space != 0)
-			*charged = erx_backend_object_at(&object_records, space - 1)->budget;
-		else
-			return (ERX_EINVAL);
-		return (ERX_OK);
-	}
-	status = erx_fiasco_object_find(task, handle, ERX_K_BUDGET, 0, &index);
-	if (status == ERX_OK)
-		*charged = index;
-	return (status);
-}
 
 /*
  * Every entry a call adds ends here: an IRQ entry in irq.c's one placement, and no other
@@ -658,6 +608,19 @@ object_entry_close(uint32_t task, uint64_t handle, bool *freed, uint32_t *index)
 	if (status == ERX_OK)
 		object_entry_unplace(task, ERX_BACKEND_HANDLE_NUMBER(handle), record);
 	*index = record;
+	return (status);
+}
+
+/* A request's close of the entry admission took, and the end of what it was the last holder of. */
+static int
+object_close(uint32_t task, const erx_backend_admitted_t *argument)
+{
+	uint32_t index;
+	bool freed;
+	const int status = object_admitted_close(task, argument, &freed, &index);
+
+	if (status == ERX_OK && freed)
+		object_unheld(index);
 	return (status);
 }
 
@@ -721,6 +684,27 @@ erx_fiasco_object_end(uint32_t index)
 }
 
 #ifdef ERX_FIASCO_TEST_HOOKS
+/*
+ * Admits space from the root as a space argument that needs no right, then reads the
+ * refused count of the task it names: the root's for ERX_CAP_SELF.
+ */
+uint64_t
+erx_fiasco_test_refused(uint64_t space)
+{
+	static const erx_backend_admit_alternative_t spaces[] = { { .type = ERX_K_SPACE } };
+	static const erx_backend_admit_field_t field = { .word = 0, .count = 1, .alternatives = spaces };
+	static const erx_backend_admit_plan_t plan = { .caller = ERX_BACKEND_CALLER_ROOT, .count = 1, .fields = &field };
+	const erx_fiasco_caller_t root = { .task = ERX_FIASCO_TASK_ROOT };
+	erx_fiasco_arg_space_t argument;
+	uint32_t task;
+
+	if (erx_fiasco_object_admit(&root, &plan, &space, &argument.admitted) != ERX_OK)
+		return (UINT64_MAX);
+	/* Only the task it names: the count is read whether or not the task still runs. */
+	(void)erx_fiasco_task_space_live(&root, &argument, &task);
+	return (atomic_load_explicit(&erx_fiasco_task(task)->refused, memory_order_relaxed));
+}
+
 void
 erx_fiasco_test_object_age(void)
 {

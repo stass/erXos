@@ -111,7 +111,75 @@ class AbiFiascoWireTest < Minitest::Test
     end
   end
 
+  # A request that is not whole words would lose its tail to the decoder's word count.
+  def test_a_request_that_is_not_whole_words_is_refused
+    member = @wire.members.first
+    short = member.request.dup.tap { |layout| layout.size = member.request.size + 4 }
+    error = assert_raises(Erx::Error) do
+      Erx::ABI::FiascoWireEmitter::Row.new(schema: @schema, wire: @wire, member: member.with(request: short))
+    end
+    assert_match(/not whole words/, error.message)
+  end
+
+  # A body cannot reach past admission (docs/design-fiasco.md, "What a body can reach"): a
+  # body file as the root compiles it fails to build with a body that hands a memory
+  # argument to an effect taking a space, ends an object by its record's index, reads a
+  # capability field's word from its request, or turns a request word into a task index;
+  # unchanged, each builds.
+  BODY_SEEDS = {
+    'a memory argument where a space belongs' =>
+      ['body_memory.c',
+       "int seeded(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_memory_t *mem);\n" \
+       "int\nseeded(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_memory_t *mem)\n{\n" \
+       "\treturn (erx_fiasco_task_stop_body(caller, mem, 0));\n}\n", /incompatible pointer types/],
+    'an object end by its index' =>
+      ['body_memory.c', "void seeded(void);\nvoid\nseeded(void)\n{\n\terx_fiasco_object_end(3);\n}\n",
+       /undeclared function 'erx_fiasco_object_end'/],
+    "a capability field's word read from the request" =>
+      ['body_memory.c',
+       "uint64_t seeded(const erx_fiasco_mem_create_view_t *request);\n" \
+       "uint64_t\nseeded(const erx_fiasco_mem_create_view_t *request)\n{\n\treturn (request->budget.raw);\n}\n",
+       /no member named 'budget'/],
+    'a request word mapped into a task as its index' =>
+      ['body_time.c',
+       "int seeded(const erx_fiasco_image_slice_view_t *request);\n" \
+       "int\nseeded(const erx_fiasco_image_slice_view_t *request)\n{\n" \
+       "\treturn (erx_fiasco_time_page_map((uint32_t)request->first));\n}\n",
+       /undeclared function 'erx_fiasco_time_page_map'/],
+    "a task's capability by a request word" =>
+      ['body_thread.c',
+       "uint64_t seeded(const erx_fiasco_image_slice_view_t *request);\n" \
+       "uint64_t\nseeded(const erx_fiasco_image_slice_view_t *request)\n{\n" \
+       "\treturn (erx_fiasco_task_cap((uint32_t)request->first));\n}\n",
+       /undeclared function 'erx_fiasco_task_cap'/],
+    "an image slice of a request word's entry" =>
+      ['body_image.c',
+       "int seeded(const erx_fiasco_image_slice_view_t *request, uint32_t *object);\n" \
+       "int\nseeded(const erx_fiasco_image_slice_view_t *request, uint32_t *object)\n{\n" \
+       "\treturn (erx_fiasco_slice_image((uint32_t)request->first, object));\n}\n",
+       /undeclared function 'erx_fiasco_slice_image'/]
+  }.freeze
+
+  def test_a_body_reaches_no_record_but_through_an_admitted_argument
+    BODY_SEEDS.values.map(&:first).uniq.each { |body| assert_empty compile_body(body, ''), "#{body} does not build as it is" }
+    built = BODY_SEEDS.reject { |_, (body, seed, error)| compile_body(body, seed).match?(error) }.keys
+    assert_empty built, "a body file built with each of these"
+  end
+
   private
+
+  # The compiler's errors for the body file with text appended, as the root compiles it; empty when it builds.
+  def compile_body(body, text)
+    fiasco = Erx::Fiasco.new(root: ROOT, runner: nil, compiler: '')
+    headers = fiasco.user_include_directories.flat_map { |path| ['-isystem', path] }
+    Dir.mktmpdir('erx-fiasco-body-') do |directory|
+      source = File.join(directory, body)
+      File.write(source, File.read(File.join(ROOT, 'liberx/backend/fiasco', body)) + text)
+      output, status = Open3.capture2e(ENV.fetch('ERX_CLANG', 'clang'), *Erx::NativeRoot::FLAGS, *headers, '-fsyntax-only',
+                                       source, chdir: ROOT, stdin_data: '')
+      status.success? ? '' : output
+    end
+  end
 
   def seeded_outputs(seed = SEED)
     Dir.mktmpdir('erx-fiasco-wire-') do |directory|
@@ -191,7 +259,7 @@ class AbiFiascoWireTest < Minitest::Test
       plan = body[/^\tif \((\w+)\.caller == ERX_BACKEND_CALLER_ROOT && !erx_fiasco_caller_root\(caller\)\)\n\t\treturn \(ERX_ENOTSUP\);$/, 1]
       admitted = body[/erx_fiasco_object_admit\(caller,\s+&(\w+),\s+words,/, 1]
       checked_first = admitted.nil? || body.index('erx_fiasco_caller_root').to_i < body.index('erx_fiasco_object_admit')
-      call, called = body.match(/return \((\w+)\(caller, &request,(.*?)reply\)\);/m)&.captures
+      call, called = body.match(/return \((\w+)\(caller, &view,(.*?)reply\)\);/m)&.captures
       arguments = called.to_s.scan(/&\(const (\w+)\)\{ \.admitted = admitted\[(\d+)\] \}/).map { |type, index| [type, index.to_i] }
       [name, Entry.new(request: request, plan: plan, admitted: admitted, checked_first: checked_first, body: call,
                               arguments: arguments)]

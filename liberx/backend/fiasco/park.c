@@ -29,6 +29,7 @@
 #include "liberx/backend/fiasco/receive.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/thread.h"
+#include "liberx/backend/fiasco/thread_impl.h"
 #include "liberx/backend/fiasco/umtx.h"
 
 static void park_lock(void *);

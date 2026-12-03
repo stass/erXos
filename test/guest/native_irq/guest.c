@@ -494,7 +494,7 @@ static void
 case_destroyed_handle(void)
 {
 	static uint64_t dups[DESTROYED_DUPS];
-	const uint32_t before = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT);
+	const uint32_t before = erx_fiasco_object_handles_used_root();
 	uint64_t made, copy, other;
 	uint64_t again;
 	uint32_t taken;
@@ -503,7 +503,7 @@ case_destroyed_handle(void)
 		fail("erx: irq: the doorbell and its copy were not made FAILED\n");
 	if (erx_object_destroy(made) != ERX_OK)
 		fail("erx: irq: the doorbell was not destroyed FAILED\n");
-	if (erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT) != before)
+	if (erx_fiasco_object_handles_used_root() != before)
 		fail("erx: irq: a destroyed doorbell's entries stayed taken FAILED\n");
 	if (erx_irq_trigger(copy) != ERX_ESTALE || erx_irq_bind(copy, ERX_CAP_SELF, LABEL_OTHER) != ERX_ESTALE ||
 	    erx_cap_close((erx_cap_t){ .raw = copy }) != ERX_ESTALE || erx_cap_close((erx_cap_t){ .raw = made }) != ERX_ESTALE)
@@ -524,7 +524,7 @@ case_destroyed_handle(void)
 	for (uint32_t at = 0; at < taken; at++)
 		if (erx_cap_close((erx_cap_t){ .raw = dups[at] }) != ERX_OK)
 			fail("erx: irq: a copy of the new doorbell was not closed FAILED\n");
-	if (erx_object_destroy(other) != ERX_OK || erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT) != before)
+	if (erx_object_destroy(other) != ERX_OK || erx_fiasco_object_handles_used_root() != before)
 		fail("erx: irq: the new doorbell's entry outlived its destroy FAILED\n");
 	say("erx: irq: a destroyed handle answers stale\n");
 }

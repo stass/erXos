@@ -53,6 +53,7 @@
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/page_pool.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_impl.h"
 #include "liberx/backend/fiasco/vm_rules.h"
 #include "liberx/backend/core/vm_table.h"
 

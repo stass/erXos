@@ -20,7 +20,7 @@
 
 /* A mask is a set of rights, ERX_HR_*, which fills 32 bits; a word with more set is malformed. */
 int
-erx_fiasco_body_cap_dup(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_dup_request_t *request,
+erx_fiasco_body_cap_dup(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_dup_view_t *request,
     const erx_fiasco_arg_object_t *cap, erx_fiasco_reply_t *reply)
 {
 	if (request->mask > UINT32_MAX)
@@ -30,7 +30,7 @@ erx_fiasco_body_cap_dup(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_
 
 int
 erx_fiasco_body_cap_close(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_cap_request_t *request, const erx_fiasco_arg_object_t *cap,
+    const erx_fiasco_cap_view_t *request, const erx_fiasco_arg_object_t *cap,
     erx_fiasco_reply_t *reply)
 {
 	(void)request;
@@ -40,7 +40,7 @@ erx_fiasco_body_cap_close(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_object_destroy(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_cap_request_t *request, const erx_fiasco_arg_object_t *cap,
+    const erx_fiasco_cap_view_t *request, const erx_fiasco_arg_object_t *cap,
     erx_fiasco_reply_t *reply)
 {
 	(void)request;
@@ -50,7 +50,7 @@ erx_fiasco_body_object_destroy(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_cap_pass(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_cap_pass_request_t *request, const erx_fiasco_arg_space_t *from,
+    const erx_fiasco_cap_pass_view_t *request, const erx_fiasco_arg_space_t *from,
     const erx_fiasco_arg_space_t *to, erx_fiasco_reply_t *reply)
 {
 	(void)reply;
@@ -59,7 +59,7 @@ erx_fiasco_body_cap_pass(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_object_info(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_object_info_request_t *request, const erx_fiasco_arg_space_t *object,
+    const erx_fiasco_object_info_view_t *request, const erx_fiasco_arg_space_t *object,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;

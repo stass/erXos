@@ -71,8 +71,6 @@ uint64_t	 erx_fiasco_cpus_online(void);
  * reply's status, with *reply holding the rest.
  */
 uint64_t	erx_fiasco_service_gate(void);
-/* In the root, the capability that names a task's space. */
-uint64_t	erx_fiasco_task_cap(uint32_t task);
 /* In the root, the semaphore a task's end ups, for the launcher's wait. */
 /* In the root, the service thread, which every gate is bound to. */
 uint64_t	erx_fiasco_service_thread(void);
@@ -243,16 +241,16 @@ void	erx_fiasco_task_crash_write(const erx_fault_t *fault);
  * window, the object report, and the thread calls (docs/design-fiasco.md, "Thread
  * creation").
  */
-int	erx_fiasco_debug_log_body(uint32_t task, const erx_fiasco_debug_log_request_t *request);
-int	erx_fiasco_task_write_body(uint32_t task, const erx_fiasco_task_write_request_t *request);
-int	erx_fiasco_log_read_body(const erx_fiasco_log_read_request_t *request, erx_fiasco_reply_t *reply);
-int	erx_fiasco_log_take_body(const erx_fiasco_log_take_request_t *request, erx_fiasco_reply_t *reply);
-int	erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_object_info_request_t *request,
+int	erx_fiasco_debug_log_body(const erx_fiasco_caller_t *caller, const erx_fiasco_debug_log_view_t *request);
+int	erx_fiasco_task_write_body(const erx_fiasco_caller_t *caller, const erx_fiasco_task_write_view_t *request);
+int	erx_fiasco_log_read_body(const erx_fiasco_log_read_view_t *request, erx_fiasco_reply_t *reply);
+int	erx_fiasco_log_take_body(const erx_fiasco_log_take_view_t *request, erx_fiasco_reply_t *reply);
+int	erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_object_info_view_t *request,
 	    const erx_fiasco_arg_space_t *object);
-int	erx_fiasco_thread_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_create_request_t *request,
+int	erx_fiasco_thread_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_create_view_t *request,
 	    const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group_arg,
 	    erx_fiasco_reply_t *reply);
-int	erx_fiasco_thread_start_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_start_request_t *request,
+int	erx_fiasco_thread_start_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_start_view_t *request,
 	    const erx_fiasco_arg_thread_t *thread);
 int	erx_fiasco_thread_set_affinity_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_thread_t *thread,
 	    uint64_t mask);
@@ -274,12 +272,6 @@ uint32_t erx_fiasco_test_pool_free(void);
 uint64_t erx_fiasco_test_dropped(void);
 /* Every message the service received: a direct ring or ack leaves it unchanged. */
 uint64_t erx_fiasco_test_received(void);
-/*
- * How many of a task's messages the decoder refused (erx_fiasco_wire_decode): the root's
- * for ERX_CAP_SELF, else the task a space handle of the root's names, until its join;
- * UINT64_MAX for a handle that names none.
- */
-uint64_t erx_fiasco_test_refused(uint64_t space);
 uint32_t erx_fiasco_test_cpu_count(void);
 int erx_fiasco_test_thread_priority(uint32_t, uint32_t, uint64_t);
 /*

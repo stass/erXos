@@ -39,7 +39,9 @@
 #include "liberx/backend/fiasco/exception.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/fault_gate.h"
+#include "liberx/backend/fiasco/fault_gate_impl.h"
 #include "liberx/backend/fiasco/group.h"
+#include "liberx/backend/fiasco/group_impl.h"
 #include "liberx/backend/fiasco/log.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
@@ -51,9 +53,11 @@
 #include "liberx/backend/fiasco/slice.h"
 #include "liberx/backend/fiasco/service_wire.h"
 #include "liberx/backend/fiasco/thread.h"
+#include "liberx/backend/fiasco/thread_impl.h"
 #include "liberx/backend/fiasco/time.h"
 #include "liberx/backend/fiasco/trace.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_impl.h"
 
 #define SERVICE_STACK_BYTES	16384u
 /* A thread the fault cannot name. */
@@ -368,7 +372,7 @@ service_log_reply(const erx_log_copy_result_t *copied, erx_fiasco_reply_t *reply
 
 /* Any reader of the root but the console: a copy from the caller's own cursor. */
 int
-erx_fiasco_log_read_body(const erx_fiasco_log_read_request_t *request, erx_fiasco_reply_t *reply)
+erx_fiasco_log_read_body(const erx_fiasco_log_read_view_t *request, erx_fiasco_reply_t *reply)
 {
 	erx_log_copy_result_t copied;
 
@@ -415,7 +419,7 @@ service_log_kernel_lines(void)
  * carries them (docs/design-fiasco.md, "The kernel's lines").
  */
 int
-erx_fiasco_log_take_body(const erx_fiasco_log_take_request_t *request, erx_fiasco_reply_t *reply)
+erx_fiasco_log_take_body(const erx_fiasco_log_take_view_t *request, erx_fiasco_reply_t *reply)
 {
 	erx_log_copy_result_t copied;
 
@@ -434,7 +438,7 @@ erx_fiasco_log_take_body(const erx_fiasco_log_take_request_t *request, erx_fiasc
  * place, as erx_log_read's records are, so only the root may ask.
  */
 int
-erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_object_info_request_t *request,
+erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_object_info_view_t *request,
     const erx_fiasco_arg_space_t *object)
 {
 	erx_info_facts_t facts = { 0 };
@@ -457,7 +461,8 @@ erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_
 	case ERX_INFO_GROUP:
 		return (ERX_ENOTSUP);
 	case ERX_INFO_BUDGET:
-		if (request->object.raw != ERX_CAP_SELF)
+		/* The caller's own budget alone: ERX_CAP_SELF, the one value of a space that names no entry. */
+		if (erx_fiasco_arg_absent(object) || erx_fiasco_arg_space_record(object) != NULL)
 			return (ERX_ENOTSUP);
 		facts.budget_used = erx_fiasco_vm_used_pages();
 		break;
@@ -477,8 +482,9 @@ erx_fiasco_object_info_body(const erx_fiasco_caller_t *caller, const erx_fiasco_
  * several console writes, so another writer's bytes can fall between them.
  */
 int
-erx_fiasco_debug_log_body(uint32_t task, const erx_fiasco_debug_log_request_t *request)
+erx_fiasco_debug_log_body(const erx_fiasco_caller_t *caller, const erx_fiasco_debug_log_view_t *request)
 {
+	const uint32_t task = caller->task;
 	const erx_fiasco_thread_record_t *const record = erx_fiasco_task_record(task, (uint32_t)request->caller);
 	const uint64_t args[ERX_TRAP_ARG_COUNT] = { request->len };
 	uint64_t results[ERX_TRAP_RESULT_COUNT];
@@ -498,8 +504,9 @@ erx_fiasco_debug_log_body(uint32_t task, const erx_fiasco_debug_log_request_t *r
  * labelled, escaped record calls erx_debug_log instead.
  */
 int
-erx_fiasco_task_write_body(uint32_t task, const erx_fiasco_task_write_request_t *request)
+erx_fiasco_task_write_body(const erx_fiasco_caller_t *caller, const erx_fiasco_task_write_view_t *request)
 {
+	const uint32_t task = caller->task;
 	const erx_fiasco_thread_record_t *const record = erx_fiasco_task_record(task, (uint32_t)request->caller);
 	char text[ERX_UTCB_BYTES_MAX];
 
@@ -529,7 +536,7 @@ erx_fiasco_task_write_body(uint32_t task, const erx_fiasco_task_write_request_t 
  * charged to the admitted budget.
  */
 int
-erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fiasco_thread_create_request_t *request,
+erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fiasco_thread_create_view_t *request,
     const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_group_t *group_arg,
     erx_fiasco_reply_t *reply)
 {
@@ -539,7 +546,7 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	erx_fiasco_task_t *row;
 	uint64_t *start;
 	const uint32_t caller = calling->task;
-	uint32_t index, group, first, task = caller;
+	uint32_t index, group, task = caller;
 	int status;
 
 	if (erx_fiasco_arg_space_record(space) != NULL) {
@@ -580,8 +587,8 @@ erx_fiasco_thread_create_body(const erx_fiasco_caller_t *calling, const erx_fias
 	}
 	/* The creator's entry last, so a refusal of it deletes only what this create made. */
 	if (task != caller) {
-		status = erx_fiasco_object_make(calling, ERX_KIND_NEW_THREAD, budget, erx_fiasco_task_first_fill, &task,
-		    &reply->first, &first);
+		status = erx_fiasco_object_create(calling, ERX_KIND_NEW_THREAD, budget, erx_fiasco_task_first_fill, &task,
+		    &reply->first);
 		if (status != ERX_OK) {
 			erx_fiasco_thread_delete(task, index);
 			return (status);
@@ -633,7 +640,7 @@ service_thread_target(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_th
  * the starting registers its creator wrote, as on erXos's kernel.
  */
 int
-erx_fiasco_thread_start_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_start_request_t *request,
+erx_fiasco_thread_start_body(const erx_fiasco_caller_t *caller, const erx_fiasco_thread_start_view_t *request,
     const erx_fiasco_arg_thread_t *thread)
 {
 	const erx_fiasco_thread_record_t *record;

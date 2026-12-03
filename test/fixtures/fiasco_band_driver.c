@@ -38,7 +38,7 @@ print_bands(const char *name, int status, const erx_fiasco_task_band_t *bands, c
 static void
 domain_create(const char *name, uint32_t band, uint32_t space_band, uint32_t slice_us, uint64_t cpuset)
 {
-	const erx_fiasco_domain_space_create_request_t request = { .band = band, .space_band = space_band,
+	const erx_fiasco_domain_space_create_view_t request = { .band = band, .space_band = space_band,
 	    .cpuset = cpuset, .slice_us = slice_us, .capacity_first = 5, .rate_mcpu = 1500 };
 	erx_fiasco_domain_band_t domain = { 0 };
 	erx_fiasco_task_band_t bands = { 0 };

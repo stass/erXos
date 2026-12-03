@@ -2173,7 +2173,7 @@ domain_run(const erx_dom_spec_t *spec, run_action_t action, erx_dom_end_kind_t k
 static uint32_t
 handles_used(void)
 {
-	return (erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT));
+	return (erx_fiasco_object_handles_used_root());
 }
 
 /* The connection rows the view holds. */

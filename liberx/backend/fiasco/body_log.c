@@ -20,27 +20,23 @@
 
 int
 erx_fiasco_body_debug_log(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_debug_log_request_t *request, erx_fiasco_reply_t *reply)
+    const erx_fiasco_debug_log_view_t *request, erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
 	(void)reply;
-	return (erx_fiasco_debug_log_body(task, request));
+	return (erx_fiasco_debug_log_body(caller, request));
 }
 
 int
 erx_fiasco_body_task_write(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_task_write_request_t *request, erx_fiasco_reply_t *reply)
+    const erx_fiasco_task_write_view_t *request, erx_fiasco_reply_t *reply)
 {
-	const uint32_t task = erx_fiasco_caller_task(caller);
-
 	(void)reply;
-	return (erx_fiasco_task_write_body(task, request));
+	return (erx_fiasco_task_write_body(caller, request));
 }
 
 int
 erx_fiasco_body_log_read(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_log_read_request_t *request, erx_fiasco_reply_t *reply)
+    const erx_fiasco_log_read_view_t *request, erx_fiasco_reply_t *reply)
 {
 	(void)caller;
 	return (erx_fiasco_log_read_body(request, reply));
@@ -48,7 +44,7 @@ erx_fiasco_body_log_read(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_log_take(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_log_take_request_t *request, erx_fiasco_reply_t *reply)
+    const erx_fiasco_log_take_view_t *request, erx_fiasco_reply_t *reply)
 {
 	(void)caller;
 	return (erx_fiasco_log_take_body(request, reply));
@@ -56,7 +52,7 @@ erx_fiasco_body_log_take(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_machine_end(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_machine_end_request_t *request, erx_fiasco_reply_t *reply)
+    const erx_fiasco_machine_end_view_t *request, erx_fiasco_reply_t *reply)
 {
 	(void)caller;
 	(void)reply;

@@ -20,7 +20,7 @@
 
 int
 erx_fiasco_body_irq_create(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_irq_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_irq_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
     erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_irq_create_body(caller, request, budget, reply));
@@ -28,7 +28,7 @@ erx_fiasco_body_irq_create(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_irq_bind(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_irq_bind_request_t *request, const erx_fiasco_arg_irq_t *irq,
+    const erx_fiasco_irq_bind_view_t *request, const erx_fiasco_arg_irq_t *irq,
     const erx_fiasco_arg_object_t *target, erx_fiasco_reply_t *reply)
 {
 	(void)reply;
@@ -37,7 +37,7 @@ erx_fiasco_body_irq_bind(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_irq_unbind(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_irq_request_t *request, const erx_fiasco_arg_irq_t *irq,
+    const erx_fiasco_irq_view_t *request, const erx_fiasco_arg_irq_t *irq,
     erx_fiasco_reply_t *reply)
 {
 	(void)request;

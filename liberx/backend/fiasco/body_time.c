@@ -20,7 +20,7 @@
 
 int
 erx_fiasco_body_time_set_offset(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_time_set_offset_request_t *request, const erx_fiasco_arg_memory_t *time_page,
+    const erx_fiasco_time_set_offset_view_t *request, const erx_fiasco_arg_memory_t *time_page,
     erx_fiasco_reply_t *reply)
 {
 	(void)caller;

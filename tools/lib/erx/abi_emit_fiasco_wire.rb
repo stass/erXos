@@ -16,9 +16,11 @@ module Erx
     #   and one general type for an argument of several types or of any; the
     #   accessors a body reads an argument through (its rights, whether it is
     #   absent, and a general argument's object type); the dispatch; and each
-    #   member's body prototype, which takes the caller, the request, one
-    #   admitted argument for each capability field in the request's order,
-    #   and the reply last.
+    #   member's body prototype, which takes the caller, the request's view,
+    #   one admitted argument for each capability field in the request's
+    #   order, and the reply last. A view is the request without its
+    #   capability fields, so a body reaches a capability only as an admitted
+    #   argument and never reads the word a caller wrote for one.
     # * wire_impl.h: the complete argument types, for wire.c and object.c.
     # * wire_admitted.h: what an owner module reads of an argument, the
     #   record it names; object_impl.h, which no body file includes, and
@@ -26,8 +28,9 @@ module Erx
     # * wire.c: the accessors; each member's admission plan, in handles.h's
     #   types, and its entry, which refuses a caller its plan does not allow
     #   (ERX_ENOTSUP), admits the request's words by that plan when it has
-    #   capability fields, and calls that member's body; and the dispatch
-    #   from call number to entry.
+    #   capability fields, and calls that member's body with the request's
+    #   view; each request's view of its fields; and the dispatch from call
+    #   number to entry.
     #
     # Every part of a member comes from one Row built from its wire row, and
     # a member's plan, entry and dispatch case are emitted together, so an
@@ -53,6 +56,53 @@ module Erx
 
       def argument_type(object) = "erx_fiasco_arg_#{object}_t"
 
+      # Every request layout the rows take, and every layout nested in one,
+      # inner first, so each view is defined before a view that holds it.
+      def view_layouts(rows)
+        rows.map(&:request).flat_map { |layout| nested_layouts(layout) }.uniq(&:name)
+      end
+
+      def nested_layouts(layout)
+        inner = layout.fields.select { |field| nested?(field) }.flat_map { |field| nested_layouts(field.type) }
+        [*inner, layout]
+      end
+
+      def capability?(field) = field.type.name == 'cap'
+      def nested?(field) = field.type.is_a?(Layout) && !capability?(field)
+
+      # A request layout's view: erx_fiasco_X_view for erx_fiasco_X_request.
+      def view_tag(layout) = "#{CEmitter.name(layout.name).delete_suffix('_request')}_view"
+      def view_type(layout) = "#{view_tag(layout)}_t"
+      def view_function(layout) = "wire_#{view_tag(layout).delete_prefix('erx_fiasco_')}"
+
+      # The fields a view keeps, by name: all but the capability fields, a
+      # nested layout through its own view. An array would need a copy of its
+      # own, and no request has one, so a request with an array is refused.
+      def view_fields(layout)
+        layout.fields.reject { |field| capability?(field) }.to_h do |field|
+          if field.array?
+            raise Error, "wire #{WIRE}: #{layout.name}.#{field.name} is an array, which a request's view does not copy"
+          end
+
+          [field, nested?(field) ? view_type(field.type) : CEmitter.c_type(field.type)]
+        end
+      end
+
+      def view_definition(layout)
+        ["typedef struct #{view_tag(layout)} #{view_type(layout)};", "struct #{view_tag(layout)} {",
+         *view_fields(layout).map { |field, type| "\t#{type}\t#{field.name};" }, '};', '']
+      end
+
+      # A request's view, field by field.
+      def view_converter(layout)
+        fields = view_fields(layout).keys.map do |field|
+          value = nested?(field) ? "#{view_function(field.type)}(&request->#{field.name})" : "request->#{field.name}"
+          "\t\t.#{field.name} = #{value},"
+        end
+        ["static #{view_type(layout)}", "#{view_function(layout)}(const #{CEmitter.c_type(layout)} *request)", '{',
+         "\tconst #{view_type(layout)} view = {", *fields, "\t};", '', "\treturn (view);", '}', '']
+      end
+
       # The object types the rows' arguments take, general last.
       def argument_objects(rows)
         objects = rows.flat_map { |row| row.arguments.map(&:object) }.uniq
@@ -74,6 +124,11 @@ module Erx
          ' */',
          *argument_objects(rows).map { |object| "typedef struct erx_fiasco_arg_#{object}\t#{argument_type(object)};" }, '',
          *accessor_declarations(argument_objects(rows)),
+         '/*',
+         ' * What a body reads of a request: its fields but its capability fields, which reach',
+         ' * the body only as admitted arguments (docs/design-fiasco.md, "What a body can reach").',
+         ' */',
+         *view_layouts(rows).flat_map { |layout| view_definition(layout) },
          '/*',
          ' * Runs a request the decoder accepted: admits its capability fields by its',
          " * member's plan, then calls that member's body, whose status it returns. words are",
@@ -172,6 +227,7 @@ module Erx
          '#include "liberx/backend/fiasco/generated/wire_impl.h"', '',
          *accessor_definitions(argument_objects(rows)),
          *record_definitions(argument_objects(rows)),
+         *view_layouts(rows).flat_map { |layout| view_converter(layout) },
          *definitions.flatten,
          'int',
          'erx_fiasco_wire_dispatch(const erx_fiasco_caller_t *caller, uint32_t call, const uint64_t *words,',
@@ -187,7 +243,14 @@ module Erx
       class Row
         attr_reader :arguments
 
+        def request = @member.request
+
         def initialize(schema:, wire:, member:)
+          unless (member.request.size % WORD_BYTES).zero?
+            raise Error, "wire #{wire.name}: #{member.name}'s request #{member.request.name} is " \
+                         "#{member.request.size} bytes, not whole words, so the decoder's word count would drop its tail"
+          end
+
           @schema = schema
           @member = member
           @name = member.name
@@ -204,7 +267,7 @@ module Erx
         def words_case = ["\tcase #{@constant}:\t/* #{@member.request.name} */", "\t\treturn (#{words});"]
 
         def prototype
-          parameters = ['const erx_fiasco_caller_t *caller', "const #{request_type} *request",
+          parameters = ['const erx_fiasco_caller_t *caller', "const #{FiascoWireEmitter.view_type(request)} *request",
                         *@arguments.map { |argument| "const #{FiascoWireEmitter.argument_type(argument.object)} *#{argument.name}" },
                         'erx_fiasco_reply_t *reply']
           wrapped("int\t#{body}(", parameters, ');')
@@ -262,15 +325,16 @@ module Erx
         # reads the request's capability fields, so a task's call of a root
         # member is ERX_ENOTSUP whatever its handles name; then admits the
         # request's words by the plan, when it has capability fields, copies
-        # them into its request and calls its body. The copy, not a cast of
-        # the words, is how they become the request's typed fields (some are
-        # not words) without reading one type through another; the root is
-        # freestanding, hence __builtin_memcpy.
+        # them into its request and calls its body with the request's view.
+        # The copy, not a cast of the words, is how they become the request's
+        # typed fields (some are not words) without reading one type through
+        # another; the root is freestanding, hence __builtin_memcpy.
         def entry
           locals = if @arguments.empty?
-                     ["\t#{request_type} request;"]
+                     ["\t#{request_type} request;", "\t#{FiascoWireEmitter.view_type(request)} view;"]
                    else
-                     ["\terx_backend_admitted_t admitted[#{@arguments.size}];", "\t#{request_type} request;", "\tint status;"]
+                     ["\terx_backend_admitted_t admitted[#{@arguments.size}];", "\t#{request_type} request;",
+                      "\t#{FiascoWireEmitter.view_type(request)} view;", "\tint status;"]
                    end
           admit = if @arguments.empty?
                     []
@@ -288,7 +352,8 @@ module Erx
                    ')').gsub(/^\t    /, '    '),
            '{', *locals, '', *check, *admit,
            "\t__builtin_memcpy(&request, words, sizeof(request));",
-           wrapped("\treturn (#{body}(", ['caller', '&request', *handed, 'reply'], '));'), '}', '']
+           "\tview = #{FiascoWireEmitter.view_function(request)}(&request);",
+           wrapped("\treturn (#{body}(", ['caller', '&view', *handed, 'reply'], '));'), '}', '']
         end
 
         # A call or prototype filled to 100 columns, a tab counting eight, its

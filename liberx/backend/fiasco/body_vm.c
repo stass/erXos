@@ -21,7 +21,7 @@
 
 int
 erx_fiasco_body_vm_reserve(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_vm_flagged_request_t *request, const erx_fiasco_arg_space_t *space,
+    const erx_fiasco_vm_flagged_view_t *request, const erx_fiasco_arg_space_t *space,
     erx_fiasco_reply_t *reply)
 {
 	if (request->flags > UINT32_MAX)
@@ -33,7 +33,7 @@ erx_fiasco_body_vm_reserve(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_vm_commit(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_vm_range_request_t *request, const erx_fiasco_arg_space_t *space,
+    const erx_fiasco_vm_range_view_t *request, const erx_fiasco_arg_space_t *space,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;
@@ -43,7 +43,7 @@ erx_fiasco_body_vm_commit(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_vm_decommit(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_vm_range_request_t *request, const erx_fiasco_arg_space_t *space,
+    const erx_fiasco_vm_range_view_t *request, const erx_fiasco_arg_space_t *space,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;
@@ -53,7 +53,7 @@ erx_fiasco_body_vm_decommit(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_vm_release(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_vm_range_request_t *request, const erx_fiasco_arg_space_t *space,
+    const erx_fiasco_vm_range_view_t *request, const erx_fiasco_arg_space_t *space,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;
@@ -63,7 +63,7 @@ erx_fiasco_body_vm_release(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_space_protect(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_vm_flagged_request_t *request, const erx_fiasco_arg_space_t *space,
+    const erx_fiasco_vm_flagged_view_t *request, const erx_fiasco_arg_space_t *space,
     erx_fiasco_reply_t *reply)
 {
 	(void)reply;
@@ -75,7 +75,7 @@ erx_fiasco_body_space_protect(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_vm_map(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_vm_map_request_t *request, const erx_fiasco_arg_space_t *space,
+    const erx_fiasco_vm_map_view_t *request, const erx_fiasco_arg_space_t *space,
     const erx_fiasco_arg_memory_t *mem, erx_fiasco_reply_t *reply)
 {
 	(void)reply;

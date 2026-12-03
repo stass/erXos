@@ -21,7 +21,7 @@
 
 int
 erx_fiasco_body_image_map(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_image_map_request_t *request, const erx_fiasco_arg_space_t *space,
+    const erx_fiasco_image_map_view_t *request, const erx_fiasco_arg_space_t *space,
     const erx_fiasco_arg_memory_t *image, erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_task_image_map_body(caller, space, image, request->entry,
@@ -30,7 +30,7 @@ erx_fiasco_body_image_map(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_image_slice(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_image_slice_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_image_slice_view_t *request, const erx_fiasco_arg_budget_t *budget,
     const erx_fiasco_arg_memory_t *image, erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_slice_create_body(caller, request, budget, image, &reply->first));
@@ -38,7 +38,7 @@ erx_fiasco_body_image_slice(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_release_entry(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_release_entry_request_t *request, const erx_fiasco_arg_memory_t *release,
+    const erx_fiasco_release_entry_view_t *request, const erx_fiasco_arg_memory_t *release,
     erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_release_entry_body(caller, request, release, reply));

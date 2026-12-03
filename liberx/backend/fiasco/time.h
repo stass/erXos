@@ -36,8 +36,6 @@ _Static_assert(ERX_FIASCO_TIME_PAGE_ADDR + ERX_PAGE_SIZE <= ERX_EXEC_WINDOW_BASE
 const char	*erx_fiasco_time_init(void);
 /* The root's handle to the page's object, which its boot information names. */
 uint64_t	erx_fiasco_time_object(void);
-/* On the service: maps the page read-only at its address in a new task, which reserved it. */
-int		erx_fiasco_time_page_map(uint32_t task) ERX_WARN_UNUSED_RESULT;
 
 /* The page: its window address in the root (time_page.c), ERX_FIASCO_TIME_PAGE_ADDR in a task (task_start.c). */
 const erx_time_page_t *erx_time_page(void);

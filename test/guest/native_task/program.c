@@ -31,6 +31,7 @@
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/task_start.h"
 #include "liberx/backend/fiasco/thread.h"
+#include "liberx/backend/fiasco/thread_impl.h"
 #include "liberx/backend/fiasco/umtx.h"
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/generated/calls.h"

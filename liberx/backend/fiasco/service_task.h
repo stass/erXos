@@ -26,14 +26,14 @@
  * gate. Only the test create's row admits ERX_CAP_NULL as the fault gate, a test task's
  * having none; the test and domain creates are `caller root` on the wire.
  */
-int	erx_fiasco_task_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_space_create_request_t *request,
+int	erx_fiasco_task_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_space_create_view_t *request,
 	    const erx_fiasco_arg_budget_t *budget, const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault,
 	    uint64_t *space) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_task_create_test_body(const erx_fiasco_caller_t *caller,
-	    const erx_fiasco_space_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+	    const erx_fiasco_space_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
 	    const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault, uint64_t *space) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_task_create_domain_body(const erx_fiasco_caller_t *caller,
-	    const erx_fiasco_domain_space_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+	    const erx_fiasco_domain_space_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
 	    const erx_fiasco_arg_space_t *parent, const erx_fiasco_arg_gate_t *fault, uint64_t *space) ERX_WARN_UNUSED_RESULT;
 int	erx_fiasco_task_image_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space,
 	    const erx_fiasco_arg_memory_t *image, uint64_t entry, uint64_t *start) ERX_WARN_UNUSED_RESULT;
@@ -45,9 +45,9 @@ int	erx_fiasco_task_stop_body(const erx_fiasco_caller_t *caller, const erx_fiasc
  * its status, its deletion with every space below it, and the root's own close of the
  * handle request names, whose object the deletion ended.
  */
-int	erx_fiasco_task_join_body(const erx_fiasco_caller_t *caller, const erx_fiasco_task_join_request_t *request,
-	    const erx_fiasco_arg_space_t *space, int64_t *status, uint64_t *ended) ERX_WARN_UNUSED_RESULT;
-int	erx_fiasco_task_mem_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
+int	erx_fiasco_task_join_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_space_t *space,
+	    int64_t *status, uint64_t *ended) ERX_WARN_UNUSED_RESULT;
+int	erx_fiasco_task_mem_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_view_t *request,
 	    const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
 /*
  * erx_mem_create_paged and erx_mem_seal (docs/design-fiasco.md, "The call table"):
@@ -56,17 +56,17 @@ int	erx_fiasco_task_mem_create_body(const erx_fiasco_caller_t *caller, const erx
  * the admitted parent, charged to its budget, erx_fiasco_vm_child_create's refusals and
  * results; erx_mem_dma_addr's device address of the admitted object.
  */
-int	erx_fiasco_task_mem_paged_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_request_t *request,
+int	erx_fiasco_task_mem_paged_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_create_view_t *request,
 	    const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
 int	erx_fiasco_task_mem_seal_body(const erx_fiasco_arg_memory_t *mem);
-int	erx_fiasco_task_mem_child_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_child_request_t *request,
+int	erx_fiasco_task_mem_child_body(const erx_fiasco_caller_t *caller, const erx_fiasco_mem_child_view_t *request,
 	    const erx_fiasco_arg_memory_t *parent, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
 int	erx_fiasco_task_mem_dma_body(const erx_fiasco_arg_memory_t *mem, uint64_t offset, uint64_t *addr);
 int	erx_fiasco_task_mem_physical_body(const erx_fiasco_caller_t *caller,
-	    const erx_fiasco_mem_physical_request_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
+	    const erx_fiasco_mem_physical_view_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
 int	erx_fiasco_task_mem_contiguous_body(const erx_fiasco_caller_t *caller,
-	    const erx_fiasco_mem_contiguous_request_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
-int	erx_fiasco_task_vm_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_vm_map_request_t *request,
+	    const erx_fiasco_mem_contiguous_view_t *request, const erx_fiasco_arg_budget_t *budget, uint64_t *mem);
+int	erx_fiasco_task_vm_map_body(const erx_fiasco_caller_t *caller, const erx_fiasco_vm_map_view_t *request,
 	    const erx_fiasco_arg_space_t *space, const erx_fiasco_arg_memory_t *mem);
 
 #endif /* ERX_FIASCO_SERVICE_TASK_H */

@@ -10,6 +10,7 @@
 
 #include "erx/abi.h"
 #include "erx/core/seat.h"
+#include "liberx/backend/fiasco/generated/wire.h"
 
 /*
  * The bands of the Fiasco backend (docs/design-fiasco.md, "Bands"). A band is an erx_band_t:
@@ -63,7 +64,7 @@ erx_fiasco_band_levels_t	erx_fiasco_band_levels(erx_band_t band);
  * *domain are left as they were. A domain row names itself, so its domain, the new task's
  * index, is written by the fill that picks the index.
  */
-int	erx_fiasco_band_domain(const erx_fiasco_domain_space_create_request_t *request, erx_fiasco_task_band_t *row,
+int	erx_fiasco_band_domain(const erx_fiasco_domain_space_create_view_t *request, erx_fiasco_task_band_t *row,
 	    erx_fiasco_domain_band_t *domain);
 
 /*

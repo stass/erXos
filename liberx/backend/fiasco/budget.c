@@ -73,13 +73,12 @@ erx_fiasco_budget_create(const erx_fiasco_caller_t *caller, const erx_fiasco_arg
     uint64_t guarantee, uint64_t cap, uint64_t *budget)
 {
 	const budget_row_t row = { .kind = kind, .guarantee = guarantee, .cap = cap };
-	uint32_t record;
 
 	if (kind != ERX_BUDGET_WALL && kind != ERX_BUDGET_ELASTIC)
 		return (ERX_EINVAL);
 	/* The new record is charged to parent, the budget it is carved from. */
 	return (erx_fiasco_object_carve(caller, ERX_KIND_CARVED_BUDGET, parent, erx_fiasco_arg_rights(parent), budget_fill,
-	    &row, budget, &record));
+	    &row, budget));
 }
 
 /*

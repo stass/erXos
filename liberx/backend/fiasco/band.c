@@ -52,7 +52,7 @@ erx_fiasco_band_levels(erx_band_t band)
 }
 
 int
-erx_fiasco_band_domain(const erx_fiasco_domain_space_create_request_t *request, erx_fiasco_task_band_t *row,
+erx_fiasco_band_domain(const erx_fiasco_domain_space_create_view_t *request, erx_fiasco_task_band_t *row,
     erx_fiasco_domain_band_t *domain)
 {
 	if (erx_band_name(request->band) == NULL || erx_band_name(request->space_band) == NULL ||

@@ -21,7 +21,7 @@
 
 int
 erx_fiasco_body_mem_create(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_mem_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
     erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_task_mem_create_body(caller, request, budget, &reply->first));
@@ -29,7 +29,7 @@ erx_fiasco_body_mem_create(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_mem_create_paged(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_create_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_mem_create_view_t *request, const erx_fiasco_arg_budget_t *budget,
     erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_task_mem_paged_body(caller, request, budget, &reply->first));
@@ -37,7 +37,7 @@ erx_fiasco_body_mem_create_paged(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_mem_create_physical(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_physical_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_mem_physical_view_t *request, const erx_fiasco_arg_budget_t *budget,
     erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_task_mem_physical_body(caller, request, budget, &reply->first));
@@ -45,7 +45,7 @@ erx_fiasco_body_mem_create_physical(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_mem_create_contiguous(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_contiguous_request_t *request, const erx_fiasco_arg_budget_t *budget,
+    const erx_fiasco_mem_contiguous_view_t *request, const erx_fiasco_arg_budget_t *budget,
     erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_task_mem_contiguous_body(caller, request, budget, &reply->first));
@@ -53,7 +53,7 @@ erx_fiasco_body_mem_create_contiguous(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_mem_dma_addr(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_dma_request_t *request, const erx_fiasco_arg_memory_t *mem,
+    const erx_fiasco_mem_dma_view_t *request, const erx_fiasco_arg_memory_t *mem,
     erx_fiasco_reply_t *reply)
 {
 	(void)caller;
@@ -62,14 +62,14 @@ erx_fiasco_body_mem_dma_addr(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_mem_child(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_child_request_t *request, const erx_fiasco_arg_memory_t *parent,
+    const erx_fiasco_mem_child_view_t *request, const erx_fiasco_arg_memory_t *parent,
     const erx_fiasco_arg_budget_t *budget, erx_fiasco_reply_t *reply)
 {
 	return (erx_fiasco_task_mem_child_body(caller, request, parent, budget, &reply->first));
 }
 
 int
-erx_fiasco_body_mem_seal(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_request_t *request,
+erx_fiasco_body_mem_seal(const erx_fiasco_caller_t *caller, const erx_fiasco_cap_view_t *request,
     const erx_fiasco_arg_memory_t *cap, erx_fiasco_reply_t *reply)
 {
 	(void)caller;
@@ -80,7 +80,7 @@ erx_fiasco_body_mem_seal(const erx_fiasco_caller_t *caller, const erx_fiasco_cap
 
 int
 erx_fiasco_body_mem_copy(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_copy_request_t *request, const erx_fiasco_arg_memory_t *dst,
+    const erx_fiasco_mem_copy_view_t *request, const erx_fiasco_arg_memory_t *dst,
     const erx_fiasco_arg_memory_t *src, erx_fiasco_reply_t *reply)
 {
 	(void)caller;
@@ -89,7 +89,7 @@ erx_fiasco_body_mem_copy(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_mem_supply(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_mem_copy_request_t *request, const erx_fiasco_arg_memory_t *dst,
+    const erx_fiasco_mem_copy_view_t *request, const erx_fiasco_arg_memory_t *dst,
     const erx_fiasco_arg_memory_t *src, erx_fiasco_reply_t *reply)
 {
 	(void)caller;

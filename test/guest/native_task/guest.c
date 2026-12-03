@@ -230,7 +230,7 @@ case_first_thread_handle(void)
 {
 	uint64_t gate = ERX_CAP_NULL, space = 0, pc = 0, thread = ERX_CAP_NULL, copy = ERX_CAP_NULL;
 	int result = erx_gate_create(ERX_CAP_SELF, &gate);
-	const uint32_t used = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT);
+	const uint32_t used = erx_fiasco_object_handles_used_root();
 	enum { STEPS = 13 };
 	static const int expected[STEPS] = { ERX_OK, ERX_ESTALE, ERX_OK, ERX_ESTALE, ERX_ESTALE, ERX_ENOTSUP, ERX_ESTALE,
 	    ERX_OK, ERX_ESTALE, ERX_ESTALE, ERX_OK, ERX_ENOTSUP, ERX_ENOTSUP };
@@ -270,7 +270,7 @@ case_first_thread_handle(void)
 	}
 	got[8] = erx_thread_start(copy);
 	got[9] = erx_cap_close((erx_cap_t){ .raw = copy });
-	got[10] = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT) == used ? ERX_OK : ERX_ELIMIT;
+	got[10] = erx_fiasco_object_handles_used_root() == used ? ERX_OK : ERX_ELIMIT;
 	if (gate != ERX_CAP_NULL && erx_object_destroy(gate) != ERX_OK)
 		result = ERX_EINVAL;
 	for (size_t step = 0; step < STEPS; step++) {
@@ -293,7 +293,7 @@ static void
 case_space_named(void)
 {
 	uint64_t gate = ERX_CAP_NULL, space = 0, none = 0, reserved = 0;
-	const uint32_t used = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT);
+	const uint32_t used = erx_fiasco_object_handles_used_root();
 	enum { STEPS = 7 };
 	static const int expected[STEPS] = { ERX_ESTALE, ERX_OK, ERX_OK, ERX_OK, ERX_EINVAL, ERX_OK, ERX_OK };
 	int got[STEPS] = { ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_EINVAL, ERX_OK, ERX_EINVAL, ERX_EINVAL };
@@ -309,7 +309,7 @@ case_space_named(void)
 		got[4] = erx_vm_reserve(space, 0, ERX_PAGE_SIZE, 0, &reserved);
 		got[5] = erx_fiasco_task_join(space, &status);
 	}
-	got[6] = erx_fiasco_object_handles_used(ERX_FIASCO_TASK_ROOT) == used + 1 ? ERX_OK : ERX_ELIMIT;
+	got[6] = erx_fiasco_object_handles_used_root() == used + 1 ? ERX_OK : ERX_ELIMIT;
 	if (gate != ERX_CAP_NULL && erx_object_destroy(gate) != ERX_OK)
 		matched = false;
 	for (size_t step = 0; step < STEPS; step++) {

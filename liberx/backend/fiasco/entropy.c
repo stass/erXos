@@ -63,7 +63,7 @@ erx_fiasco_entropy_read_body(uint64_t *first, uint64_t *second)
 }
 
 int
-erx_fiasco_entropy_add_body(const erx_fiasco_entropy_add_request_t *request)
+erx_fiasco_entropy_add_body(const erx_fiasco_entropy_add_view_t *request)
 {
 	const uint64_t words[] = { request->word0, request->word1, request->word2, request->word3 };
 	erx_rng_digest_t digest;

@@ -33,6 +33,9 @@
  */
 
 #define ERX_FIASCO_TASK_ROOT		0u
+
+/* In the root, the capability that names a task's space. */
+uint64_t	erx_fiasco_task_cap(uint32_t task);
 /* The words of erx_fiasco_task_thread_map's map, a bit for each thread index. */
 #define ERX_FIASCO_TASK_THREAD_MAP_WORDS	((ERX_FIASCO_TASK_THREADS + 63) / 64)
 /* A stopped task's status when a fault ended it. */

@@ -22,6 +22,7 @@
 #include "liberx/backend/core/handles.h"
 #include "liberx/backend/core/object_info.h"
 #include "liberx/backend/fiasco/group.h"
+#include "liberx/backend/fiasco/group_impl.h"
 #include "liberx/backend/fiasco/object.h"
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/park.h"
@@ -55,9 +56,7 @@ group_fill(uint32_t index, const void *request)
 int
 erx_fiasco_group_create_body(const erx_fiasco_caller_t *caller, const erx_fiasco_arg_budget_t *budget, uint64_t *group)
 {
-	uint32_t record;
-
-	return (erx_fiasco_object_make(caller, ERX_KIND_NEW_GROUP, budget, group_fill, NULL, group, &record));
+	return (erx_fiasco_object_create(caller, ERX_KIND_NEW_GROUP, budget, group_fill, NULL, group));
 }
 
 int

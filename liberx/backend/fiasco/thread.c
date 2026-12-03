@@ -30,6 +30,7 @@
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/thread.h"
+#include "liberx/backend/fiasco/thread_impl.h"
 #include "liberx/backend/fiasco/thread_claim.h"
 #include "liberx/backend/fiasco/thread_offsets.h"
 #include "liberx/backend/fiasco/time_table.h"

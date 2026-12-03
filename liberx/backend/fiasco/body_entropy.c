@@ -20,7 +20,7 @@
 
 int
 erx_fiasco_body_entropy_read(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_entropy_read_request_t *request, erx_fiasco_reply_t *reply)
+    const erx_fiasco_entropy_read_view_t *request, erx_fiasco_reply_t *reply)
 {
 	(void)caller;
 	(void)request;
@@ -29,7 +29,7 @@ erx_fiasco_body_entropy_read(const erx_fiasco_caller_t *caller,
 
 int
 erx_fiasco_body_entropy_add(const erx_fiasco_caller_t *caller,
-    const erx_fiasco_entropy_add_request_t *request, erx_fiasco_reply_t *reply)
+    const erx_fiasco_entropy_add_view_t *request, erx_fiasco_reply_t *reply)
 {
 	(void)caller;
 	(void)reply;
