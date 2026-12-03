@@ -47,9 +47,14 @@ class MachineStopTest < Minitest::Test
     'a census asked at the last clock reading never runs out' =>
       [STOP, 'return (now_ns < since_ns || now_ns - since_ns >= CENSUS_NS);',
        'return (since_ns < 2 * CENSUS_NS && (now_ns < since_ns || now_ns - since_ns >= CENSUS_NS));', 'stop 2 cpus'],
-    "the leader's lock wait never runs out" =>
-      [STOP, 'return (passes < ERX_STOP_LOCK_TRIES ? ERX_STOP_WAIT_AGAIN : ERX_STOP_WAIT_END);',
-       'return ((void)passes, ERX_STOP_WAIT_AGAIN);', 'lock pass'],
+    "the leader's lock window never closes" =>
+      [STOP, 'window.wait = census_expired(window.since_ns, now_ns) ? ERX_STOP_WAIT_END : ERX_STOP_WAIT_AGAIN;',
+       'window.wait = ERX_STOP_WAIT_AGAIN;', 'lock pass'],
+    "a reading before the lock window's start does not end it" =>
+      [STOP, 'return (now_ns < since_ns || now_ns - since_ns >= CENSUS_NS);',
+       'return (now_ns >= since_ns && now_ns - since_ns >= CENSUS_NS);', 'lock pass'],
+    "a new lock waits in the last lock's window" =>
+      [STOP, '} else if (window.lock != lock) {', '} else if (window.lock == 0) {', 'lock pass'],
     "the root's end takes any cause" =>
       [STOP, "\tdefault:\n\t\treturn (end);\n\t}\n\tif (record", "\tdefault:\n\t\tend.cause = (uint32_t)cause;\n\t}\n\tif (record",
        'root end'],

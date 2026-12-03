@@ -76,16 +76,6 @@ erx_machine_stop_check(erx_stop_point_t point, uint32_t word, uint32_t cpu)
 	return (ERX_STOP_CPU_STATE_STOPPED);
 }
 
-erx_stop_wait_t
-erx_machine_stop_lock_pass(uint32_t word, uint32_t cpu, uint32_t passes)
-{
-	if (word == 0)
-		return (ERX_STOP_WAIT_ON);
-	if (erx_machine_stop_check(ERX_STOP_AT_LOCK_WAIT, word, cpu) != 0)
-		return (ERX_STOP_WAIT_PARK);
-	return (passes < ERX_STOP_LOCK_TRIES ? ERX_STOP_WAIT_AGAIN : ERX_STOP_WAIT_END);
-}
-
 erx_stop_admission_t
 erx_machine_stop_admission_begin(uint32_t cpu)
 {
@@ -114,13 +104,29 @@ erx_machine_stop_leader_begin(uint32_t cpu)
 }
 
 /*
- * Whether the census has run out of time: the reading lies outside its window, from the
- * request's time up to, but not including, the bound after it.
+ * Whether a window has run out: the reading lies outside it, from its start up to, but
+ * not including, the bound after it. The census's window starts at the request, a lock
+ * wait's at its first pass.
  */
 static bool
 census_expired(uint64_t since_ns, uint64_t now_ns)
 {
 	return (now_ns < since_ns || now_ns - since_ns >= CENSUS_NS);
+}
+
+erx_stop_lock_window_t
+erx_machine_stop_lock_next(erx_stop_lock_window_t window, uint32_t word, uint32_t cpu, uint64_t lock, uint64_t now_ns)
+{
+	if (word == 0) {
+		window.wait = ERX_STOP_WAIT_ON;
+	} else if (erx_machine_stop_check(ERX_STOP_AT_LOCK_WAIT, word, cpu) != 0) {
+		window.wait = ERX_STOP_WAIT_PARK;
+	} else if (window.lock != lock) {
+		window = (erx_stop_lock_window_t){ .lock = lock, .since_ns = now_ns, .wait = ERX_STOP_WAIT_AGAIN };
+	} else {
+		window.wait = census_expired(window.since_ns, now_ns) ? ERX_STOP_WAIT_END : ERX_STOP_WAIT_AGAIN;
+	}
+	return (window);
 }
 
 erx_stop_leader_t

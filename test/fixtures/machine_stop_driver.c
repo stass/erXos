@@ -609,23 +609,59 @@ check_census_clock(void)
 	printf("census clock: %s%s\n", why == NULL ? "ok" : "FAIL ", why == NULL ? "" : why);
 }
 
-/* A pass of a lock's wait: run on, park, or for the leader try again until its passes run out. */
+/* What a pass from the window given does; the window it returns is dropped. */
+static erx_stop_wait_t
+lock_wait(erx_stop_lock_window_t window, uint32_t word, uint64_t lock, uint64_t now_ns)
+{
+	return (erx_machine_stop_lock_next(window, word, 1, lock, now_ns).wait);
+}
+
+/*
+ * A pass of a lock's wait: run on, park, or for the leader try again while the clock
+ * reads inside the window of the lock it waits for, which a pass on another lock opens
+ * afresh in place of the last. The windows start at 1000 and at the last reading whose
+ * window closes before the clock wraps.
+ */
 static void
 check_lock_pass(void)
 {
 	const char *why = NULL;
-	uint32_t own = erx_machine_stop_word(1), other = erx_machine_stop_word(0);
+	const uint32_t own = erx_machine_stop_word(1), other = erx_machine_stop_word(0);
+	const uint64_t a = 0x1000, b = 0x2000;
+	const erx_stop_lock_window_t none = { 0 };
+	const uint64_t starts[] = { 1000, UINT64_MAX - CENSUS_NS };
 
-	if (erx_machine_stop_lock_pass(0, 1, ERX_STOP_LOCK_TRIES) != ERX_STOP_WAIT_ON)
-		why = "a pass without a stop does not wait on";
-	else if (erx_machine_stop_lock_pass(other, 1, ERX_STOP_LOCK_TRIES) != ERX_STOP_WAIT_PARK)
-		why = "a pass of another CPU's stop does not park";
-	else if (erx_machine_stop_lock_pass(own, 1, 0) != ERX_STOP_WAIT_AGAIN ||
-	    erx_machine_stop_lock_pass(own, 1, ERX_STOP_LOCK_TRIES - 1) != ERX_STOP_WAIT_AGAIN)
-		why = "the leader's pass within its bound does not try again";
-	else if (erx_machine_stop_lock_pass(own, 1, ERX_STOP_LOCK_TRIES) != ERX_STOP_WAIT_END ||
-	    erx_machine_stop_lock_pass(own, 1, UINT32_MAX) != ERX_STOP_WAIT_END)
-		why = "the leader's wait does not run out at its bound";
+	if (lock_wait(none, 0, a, 0) != ERX_STOP_WAIT_ON ||
+	    erx_machine_stop_lock_next(none, 0, 1, a, 5).lock != 0)
+		why = "a pass without a stop does not wait on, or opens a window";
+	else if (lock_wait(none, other, a, 0) != ERX_STOP_WAIT_PARK ||
+	    erx_machine_stop_lock_next(none, other, 1, a, 5).lock != 0)
+		why = "a pass of another CPU's stop does not park, or opens a window";
+	for (size_t i = 0; i < sizeof(starts) / sizeof(starts[0]) && why == NULL; i++) {
+		const uint64_t t = starts[i];
+		erx_stop_lock_window_t w = erx_machine_stop_lock_next(none, own, 1, a, t);
+
+		if (w.wait != ERX_STOP_WAIT_AGAIN || w.lock != a || w.since_ns != t)
+			why = "the leader's first pass does not open a window at its reading";
+		else if (lock_wait(w, own, a, t) != ERX_STOP_WAIT_AGAIN ||
+		    lock_wait(w, own, a, t + CENSUS_NS - 1) != ERX_STOP_WAIT_AGAIN)
+			why = "the leader's pass inside its window does not try again";
+		else if (erx_machine_stop_lock_next(w, own, 1, a, t + CENSUS_NS - 1).since_ns != t)
+			why = "a pass inside the window moves its start";
+		else if (lock_wait(w, own, a, t + CENSUS_NS) != ERX_STOP_WAIT_END ||
+		    (t + 2 * CENSUS_NS > t && lock_wait(w, own, a, t + 2 * CENSUS_NS) != ERX_STOP_WAIT_END))
+			why = "the leader's wait does not end at its window's bound";
+		else if (lock_wait(w, own, a, t - 1) != ERX_STOP_WAIT_END || lock_wait(w, own, a, 0) != ERX_STOP_WAIT_END)
+			why = "a reading earlier than the window's start does not end the wait";
+		else if (lock_wait(w, own, b, t + CENSUS_NS) != ERX_STOP_WAIT_AGAIN ||
+		    erx_machine_stop_lock_next(w, own, 1, b, t + CENSUS_NS).since_ns != t + CENSUS_NS ||
+		    erx_machine_stop_lock_next(w, own, 1, b, t + CENSUS_NS).lock != b)
+			why = "a pass on another lock does not open a fresh window for it";
+		else if (lock_wait(w, 0, a, t + CENSUS_NS) != ERX_STOP_WAIT_ON ||
+		    lock_wait(w, other, a, t + CENSUS_NS) != ERX_STOP_WAIT_PARK ||
+		    erx_machine_stop_lock_next(w, other, 1, b, 0).lock != a)
+			why = "a window changes what another CPU's pass does, or another CPU's pass changes it";
+	}
 	printf("lock pass: %s%s\n", why == NULL ? "ok" : "FAIL ", why == NULL ? "" : why);
 }
 

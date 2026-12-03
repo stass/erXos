@@ -841,8 +841,9 @@ return:
 **What the core decides.** `kernel/core/machine_stop.c` holds the stop's
 decisions as pure functions: the claim, over the observed word, the CPU
 and its depth; the admission, over the observed word; the census step,
-over the CPUs asked and those published, the time and the bound; each
-CPU's final state; the readable-RAM map, from a boot map's entries;
+over the CPUs asked and those published, the time and the bound; the
+leader's lock wait, over its lock's window, the observed word, the CPU,
+the lock and the time; each CPU's final state; the readable-RAM map, from a boot map's entries;
 whether the boot allows a hold; the hold's line reader, over its state
 and one received byte; and the hold's step, over one finished line. It
 reads no hardware and no global state, builds for the host, and its
@@ -856,7 +857,9 @@ kernel supplies: the checked read and the polled write
 **Order.** The leader stops the others before it prints, so after a
 complete census a report never interleaves with a console driver still
 writing. The order costs up to the census bound of silence when a CPU
-does not answer, which the record then names.
+does not answer, which the record then names, and up to the same bound
+again when that CPU holds the console's lock, whose take waits out its
+own window before the report prints without it.
 
 ### Stopping every CPU
 
@@ -881,11 +884,25 @@ state:
   ([design-kernel.md](design-kernel.md#execution-model-and-locking)), so
   one loop carries the check; the Fiasco fork carries it in Fiasco's
   spinlock and in its printf lock ([On Fiasco](#on-fiasco)). The leader's
-  own word never parks it as `waiting`; its lock waits are bounded
-  instead: none of its passes sleeps, and past a fixed number of passes
-  in all it says `erx: end lock wait at` and the step it had begun
-  (`claim`, `census`, `lock`, `record`, `report` or `reset`), so a wait before the
-  record shows, and parks, as a reset that fails ends.
+  own word never parks it as `waiting`; its lock waits are bounded in
+  time instead. None of its passes sleeps, and its wait for a lock has
+  a window, the census's: from the first pass that finds that lock held
+  up to `stop_census_ms` after it, read on the same counter. Every lock
+  the leader waits for is held with interrupts
+  masked, and a CPU masked that long is one the census calls
+  `unanswered`, so the bound is one fact with the census's. A pass that
+  reads the counter outside its lock's window, or earlier than the
+  window's start, ends the wait: the leader says `erx: end lock wait at`
+  and the step it had begun (`claim`, `census`, `lock`, `record`,
+  `report` or `reset`), so a wait before the record shows, and parks, as
+  a reset that fails ends. The window is for the lock the leader last
+  waited for: a wait on another lock opens a fresh one in its place,
+  and a later wait on the same lock keeps it, so that lock ends the wait
+  at its first held pass once its window has closed. The leader waits
+  for few locks, in a fixed order ([On Fiasco](#on-fiasco)), so its
+  waits in all are bounded by one window for each change of lock. The
+  take of the console's lock is such a wait, and when its window closes
+  it prints without the lock instead.
 * **Its own stop**, when it fails while another CPU leads the stop:
   `concurrent`.
 * **Its admission**, when it starts while the machine is stopped, or
@@ -1807,7 +1824,8 @@ compare-and-swap without bound, and a second take by the owner nests
 (`kern/libc_backend_lock.cc`). Every print of the kernel's takes it
 (`lib/libc/glue/`, `lib/libc/src/stdio/vfprintf.c`). The word is private
 to its file, so the fork adds the bounded take there: the same
-compare-and-swap, a fixed number of times. Its loop is a lock's wait like a
+compare-and-swap, until the lock's window closes as for any lock the
+leader waits for. Its loop is a lock's wait like a
 spinlock's, so each pass that finds the word held checks the stop word
 too, and a waiter parks as `waiting` with the word's address. After its
 claim the leader's path reads the counter, the online mask and its own
@@ -1815,8 +1833,10 @@ memory and writes the interrupt controller and the UART; the reset masks
 interrupts and calls the firmware. It takes the printf lock for the line
 a failed reset prints, and a spinlock only in the reset of a board
 without PSCI, whose register mapping takes one; a CPU parked while it
-holds either never gives it back, so the leader's waits are bounded by
-one constant, and end as [Stopping every CPU](#stopping-every-cpu) says. A
+holds either never gives it back, so each of the leader's waits is
+bounded by its lock's window, the census's bound read on the census's
+counter, which `CONFIG_SYNC_CLOCK` reads directly with no interrupt,
+and ends as [Stopping every CPU](#stopping-every-cpu) says. A
 spinlock's pass sleeps until an event, so each of the leader's passes
 sets the event the next one waits for.
 

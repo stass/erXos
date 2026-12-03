@@ -30,8 +30,8 @@ void __libc_backend_printf_unlock(__libc_backend_printf_lock_t);
 
 void __libc_backend_printf_local_force_unlock(void);
 
-/* erXos: the stop's bounded take, which it never undoes. */
-int __libc_backend_printf_take_bounded(unsigned tries);
+/* erXos: the stop's take, bounded by its window, which it never undoes. */
+int __libc_backend_printf_take_stop(void);
 
 __END_DECLS
 

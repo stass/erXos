@@ -4475,7 +4475,7 @@ leaves the ring only whole, and the route closes before a stop prints its first 
   `Thread::system_abort` and `terminate`'s exit question have no caller and are gone. So a stop's report never enters
   the ring: neither a full ring nor a take on another CPU can hold it back, and it reaches the UART with no running log
   service or driver. `closed` is final: nothing moves the route back, so a take that races a stop cannot hide the stop's lines.
-* **Closing writes the ring out.** Holding the printf lock, which a stop's leader takes with a bounded number of tries before the close and keeps to the machine's end, the close sets the route to `closed` and then writes the ring's
+* **Closing writes the ring out.** Holding the printf lock, which a stop's leader takes, bounded by its lock's window ([design-debugger.md](design-debugger.md#stopping-every-cpu)), before the close and keeps to the machine's end, the close sets the route to `closed` and then writes the ring's
   whole lines to the UART in the order the kernel printed them, each in the form a take gives the log: `fiasco: `, the line
   through the log core's one escaping function (`erx_log_escape`, `include/erx/log.h`, which `erx_cores.a` already holds),
   and a carriage return and newline, after a line `fiasco: N kernel lines lost` if the ring lost any. Bytes the root or `sigma0` wrote

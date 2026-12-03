@@ -59,6 +59,9 @@ public:
 // unless another CPU leads a stop, and then publishes this CPU as `waiting`
 // and parks (kern/arm/64/spin_lock-arm-64.cpp, kern/libc_backend_lock.cc).
 extern "C" void erx_machine_stop_lock_wait(void const *lock);
+// A failed pass of the leader's take of the printf lock: whether the take
+// tries again, false once the lock's window has closed.
+extern "C" bool erx_machine_stop_lock_again(void const *lock);
 
 IMPLEMENTATION:
 
@@ -559,13 +562,14 @@ erx_stop_lead(void *arg)
   entry->entered.publish(ERX_STOP_CPU_STATE_LEADER, regs, 0);
   erx_stop_begin(Step_census);
   erx_stop_leader_t const leader = erx_stop_census(cpu);
-  // The console's lock, a bounded number of tries, kept to the machine's
-  // end; a leader that failed while it held the lock holds it already. A
-  // CPU that did not answer may hold it for good, so a failed take prints
-  // without it, best effort, and never waits. It is taken before the
-  // message is formatted, so a trap there finds the lock its own.
+  // The console's lock, taken within its window as every lock the leader
+  // waits for, and kept to the machine's end; a leader that failed while it
+  // held the lock holds it already. A CPU that did not answer may hold it
+  // for good, so a take whose window closes prints without it, best
+  // effort. It is taken before the message is formatted, so a trap there
+  // finds the lock its own.
   erx_stop_begin(Step_lock);
-  bool const locked = __libc_backend_printf_take_bounded(ERX_STOP_LOCK_TRIES) != 0;
+  bool const locked = __libc_backend_printf_take_stop() != 0;
   // The message is formatted once every CPU is asked, so an argument that
   // faults is a nested stop after the census, not before it.
   int const length = vsnprintf(erx_stop_message, sizeof(erx_stop_message),
@@ -919,48 +923,66 @@ Erx_machine_stop::request()
 }
 
 // The stop word's one load is the whole cost of a pass on a healthy machine.
-// Another CPU's stop parks the waiter. The leader's own waits are bounded,
-// as erx_machine_stop_lock_pass decides, since a CPU parked while it holds a
-// lock never gives it back. After its claim the leader takes the printf
-// lock for a line a failed reset prints, and a spinlock only in the reset
-// of a board without PSCI (platform_reset_dt's Kmem_mmio::map); the rest of
-// its path reads the counter, the online mask and its own memory and writes
-// the interrupt controller and the UART. Each of its passes sets the event
-// the next pass's wfe waits for, so it never sleeps, and past
-// ERX_STOP_LOCK_TRIES passes in all it says where it was and parks, as a
-// failed reset ends.
-extern "C" void
-erx_machine_stop_lock_wait(void const *lock)
+// Another CPU's stop parks the waiter. The leader's own waits are bounded in
+// time, as erx_machine_stop_lock_next decides over the census's clock, since a
+// CPU parked while it holds a lock never gives it back. After its claim the
+// leader waits for the printf lock in its take before the report and in the
+// line a failed reset prints, and for a spinlock only in the reset of a board
+// without PSCI (platform_reset_dt's Kmem_mmio::map); the rest of its path reads the
+// counter, the online mask and its own memory and writes the interrupt
+// controller and the UART. Each of its passes sets the event the next pass's
+// wfe waits for, so it never sleeps. The window is the leader's alone: each
+// CPU keeps its own, and only the leader's pass ever opens one. A CPU's pass
+// reads the clock before the step decides whether it parks, a cost paid only
+// under a stop.
+static erx_stop_wait_t
+erx_stop_lock_pass(void const *lock)
 {
   uint32_t const word = __atomic_load_n(&erx_debug_anchor.stop, __ATOMIC_ACQUIRE);
   if (word == 0)
-    return;
+    return ERX_STOP_WAIT_ON;
   unsigned const cpu = erx_stop_cpu();
   if (cpu >= Config::Max_num_cpus)
-    return;
-  // Written by the leader alone, read by every CPU that finds the word set.
-  static uint32_t leader_passes;
-  uint32_t const passes = __atomic_load_n(&leader_passes, __ATOMIC_RELAXED);
-  switch (erx_machine_stop_lock_pass(word, cpu, passes))
+    return ERX_STOP_WAIT_ON;
+  static erx_stop_lock_window_t windows[Config::Max_num_cpus];
+  windows[cpu] = erx_machine_stop_lock_next(windows[cpu], word, cpu, reinterpret_cast<uintptr_t>(lock),
+                                            erx_stop_clock_ns());
+  switch (windows[cpu].wait)
     {
     case ERX_STOP_WAIT_ON:
-      return;
-    case ERX_STOP_WAIT_PARK:
-      erx_stop_park_here(cpu, ERX_STOP_CPU_STATE_WAITING, reinterpret_cast<uintptr_t>(lock));
-      // erx_stop_park_here never returns, so no CPU but the leader counts.
-    case ERX_STOP_WAIT_AGAIN:
-      __atomic_store_n(&leader_passes, passes + 1, __ATOMIC_RELAXED);
-      erx_machine_stop_wake();
-      return;
     case ERX_STOP_WAIT_END:
       break;
+    case ERX_STOP_WAIT_AGAIN:
+      erx_machine_stop_wake();
+      break;
+    case ERX_STOP_WAIT_PARK:
+      erx_stop_park_here(cpu, ERX_STOP_CPU_STATE_WAITING, reinterpret_cast<uintptr_t>(lock));
     }
+  return windows[cpu].wait;
+}
+
+// Once the lock's window has closed the leader says where it was and parks,
+// as a failed reset ends.
+extern "C" void
+erx_machine_stop_lock_wait(void const *lock)
+{
+  if (erx_stop_lock_pass(lock) != ERX_STOP_WAIT_END)
+    return;
   static char const line[] = "erx: end lock wait at ";
   Erx_console_ring::write_uart(line, sizeof(line) - 1);
   Step_word const *const step = erx_stop_begun;
   Erx_console_ring::write_uart(step->text, step->length);
   Erx_console_ring::write_uart("\n", 1);
   erx_stop_park();
+}
+
+// Only the leader takes the printf lock this way: any other CPU parks in its
+// pass under a stop, and a pass that finds no stop, or no CPU number, ends
+// the take, which then prints without the lock.
+extern "C" bool
+erx_machine_stop_lock_again(void const *lock)
+{
+  return erx_stop_lock_pass(lock) == ERX_STOP_WAIT_AGAIN;
 }
 
 // Called by the interrupt entry (kern/arm/64/ivt.S) before it dispatches,

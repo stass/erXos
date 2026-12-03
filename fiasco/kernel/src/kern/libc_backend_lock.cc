@@ -47,24 +47,26 @@ extern "C" unsigned int __libc_backend_printf_lock()
 }
 
 // The stop's take (docs/design-debugger.md, "The stop", step 6): the same
-// compare-and-swap at most tries times, with interrupts already masked.
-// Nonzero if this CPU holds the lock, already or now. The stop never gives it
-// back, and a failed take is the stop's best-effort output, never a wait.
-extern "C" int __libc_backend_printf_take_bounded(unsigned tries)
+// compare-and-swap, with interrupts already masked, until the stop's window
+// for the lock closes. Nonzero if this CPU holds the lock, already or now.
+// The stop never gives it back, and a failed take is the stop's best-effort
+// output, never a wait past the window.
+extern "C" int __libc_backend_printf_take_stop(void)
 {
   Mword pid = cxx::int_value<Cpu_phys_id>(Proc::cpu_id());
 
   if (access_once(&__libc_backend_printf_spinlock) == pid)
     return 1;
 
-  for (unsigned i = 0; i < tries; ++i)
+  for (;;)
     {
       if (access_once(&__libc_backend_printf_spinlock) == ~0UL
           && cas(&__libc_backend_printf_spinlock, ~0UL, pid))
         return 1;
+      if (!erx_machine_stop_lock_again(&__libc_backend_printf_spinlock))
+        return 0;
       Proc::pause();
     }
-  return 0;
 }
 
 extern "C" void __libc_backend_printf_unlock(unsigned int state)

@@ -25,7 +25,7 @@ _ZN8Kconsole2_cE console-ring erx_console_ring.cpp
 _ZN8Koptions1oEv boot-handoff erx_handoff.cpp
 _ZdlPv console-ring erx_console_ring.cpp
 __libc_backend_printf_lock console-ring erx_console_ring.cpp
-__libc_backend_printf_take_bounded machine-stop erx_machine_stop.cpp
+__libc_backend_printf_take_stop machine-stop erx_machine_stop.cpp
 __libc_backend_printf_unlock console-ring erx_console_ring.cpp
 memcpy machine-stop erx_machine_stop.cpp
 panic boot-handoff erx_handoff.cpp
