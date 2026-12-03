@@ -124,8 +124,8 @@ class NativeMachineStopTest < Minitest::Test
   # every published slot's thread after the frame, and each must name the thread the
   # CPU ran, taken before its move to a panic stack, which names no thread.
   PANIC_LISTING = "ffff000080100000 0000000000008000 b _ZL16erx_panic_stacks\n#{LISTING}".freeze
-  THREAD_LINES = "erx: machine stop seed: cpu 0 thread 0xffff00004a3b2000\r\n" \
-                 "erx: machine stop seed: cpu 2 thread 0xffff00004a3b8000\r\n"
+  THREAD_LINES = "erx: machine stop slot: cpu 0 thread 0xffff00004a3b2000\r\n" \
+                 "erx: machine stop slot: cpu 2 thread 0xffff00004a3b8000\r\n"
 
   def test_each_slot_names_a_thread_off_the_panic_stacks
     assert_empty M.thread_problems(THREAD_LINES, M.kernel_symbols(PANIC_LISTING))
@@ -134,11 +134,11 @@ class NativeMachineStopTest < Minitest::Test
   # Seeds: the thread taken on the panic stack; no slot line; no thread; no symbol.
   def test_a_slot_on_a_panic_stack_or_without_a_thread_is_named
     symbols = M.kernel_symbols(PANIC_LISTING)
-    on_stack = "#{THREAD_LINES}erx: machine stop seed: cpu 3 thread 0xffff000080104000\r\n"
+    on_stack = "#{THREAD_LINES}erx: machine stop slot: cpu 3 thread 0xffff000080104000\r\n"
     assert_equal ['cpu 3 thread 0xffff000080104000 on a panic stack'], M.thread_problems(on_stack, symbols)
     assert_equal ['no slot thread printed'], M.thread_problems("boot\r\n", symbols)
     assert_equal ['cpu 1 thread 0x0 names no thread'],
-                 M.thread_problems("erx: machine stop seed: cpu 1 thread 0x0000000000000000\r\n", symbols)
+                 M.thread_problems("erx: machine stop slot: cpu 1 thread 0x0000000000000000\r\n", symbols)
     assert_equal ['no single symbol erx_panic_stacks'], M.thread_problems(THREAD_LINES, {})
   end
 

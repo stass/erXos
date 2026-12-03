@@ -239,7 +239,8 @@ static_assert(__is_trivially_constructible(Entry),
 // page; the rest of it is completed with the hold (docs/design-debugger.md,
 // "The anchor"), and until then its crc is zero, which every reader refuses.
 alignas(ERX_PAGE_SIZE) static erx_debug_anchor_t erx_debug_anchor = {
-  .magic = ERX_DEBUG_ANCHOR_MAGIC_BYTES, .version = ERX_DEBUG_ANCHOR_VERSION
+  ERX_DEBUG_ANCHOR_MAGIC_BYTES, ERX_DEBUG_ANCHOR_VERSION, 0, {}, 0, 0, 0, 0, 0,
+  0, 0, 0, 0, {}, {}, {}
 };
 
 static uint64_t erx_stop_admitted;
@@ -488,7 +489,7 @@ erx_test_slot_threads(unsigned ncpus)
       if (__atomic_load_n(&slot.state, __ATOMIC_ACQUIRE) == 0)
         continue;
       char line[64];
-      int const length = snprintf(line, sizeof(line), "erx: machine stop seed: cpu %u thread 0x%016llx\n",
+      int const length = snprintf(line, sizeof(line), "erx: machine stop slot: cpu %u thread 0x%016llx\n",
                                   cpu, static_cast<unsigned long long>(slot.thread));
       if (length > 0 && size_t(length) < sizeof(line))
         Erx_console_ring::write_uart(line, size_t(length));

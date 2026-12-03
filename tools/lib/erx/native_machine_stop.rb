@@ -83,7 +83,7 @@ module Erx
     # The CPUs' panic stacks (erx/erx_machine_stop.cpp), where current() names no
     # thread, and the test kernel's line for each published slot's thread.
     PANIC_STACKS = 'erx_panic_stacks'
-    THREAD_LINE = /^erx: machine stop seed: cpu (\d+) thread 0x(\h{16})\r?$/n
+    THREAD_LINE = /^erx: machine stop slot: cpu (\d+) thread 0x(\h{16})\r?$/n
     # A CPU that answered the census.
     ANSWERED = %w[stopped waiting].freeze
 
@@ -199,7 +199,9 @@ module Erx
     # (erx/erx_machine_stop.cpp, erx_test_slot_threads): the thread the CPU ran,
     # taken before its move to a panic stack, so neither zero nor an address in one.
     def thread_problems(serial, symbols)
-      stacks = symbols[PANIC_STACKS] or return ["no single symbol #{PANIC_STACKS}"]
+      return ["no single symbol #{PANIC_STACKS}"] unless symbols[PANIC_STACKS]
+
+      stacks = symbols.fetch(PANIC_STACKS)
       lines = serial.scan(THREAD_LINE)
       return ['no slot thread printed'] if lines.empty?
 
@@ -214,7 +216,7 @@ module Erx
 
     # The leader's frames end at its thread's first record, whose return address the
     # thread's start zeroed with its frame pointer, before the record's limit: a
-    # chain that ends anywhere else ran past a frame record the kernel did not keep.
+    # chain that ends anywhere else ran on into frames that are not its thread's.
     def frame_problems(record)
       frames = record.fetch('frames').first(record.fetch('nframes'))
       return ['leader frames fill the record'] if frames.size >= CrashFrame::FRAMES_MAX
