@@ -434,10 +434,10 @@ fails the later ones too (the USB controller's notification, the
 Bluetooth power line, the CPU clock levels); the root's line for the
 clock, `no_answer`, is the one that names the cause.
 
-The rate is read once per boot. Whether the Pi 4's firmware answers this
-tag for id 1 at all is an unverified board fact: Linux reads the clock
-manager's EMMC clock instead and registers no firmware clock for EMMC
-(the clean-room facts record
+The rate is read once per boot. The Pi 4's firmware answers this tag
+for id 1: on the board, with the firmware of 2026-09-14, it answers
+250,000,496 Hz. Linux reads the clock manager's EMMC clock instead and
+registers no firmware clock for EMMC (the clean-room facts record
 `sources-gpl-facts/linux-pi-sdhci-clock-v6.19.14/FACTS.md`, facts 1, 6
 and 12), while FreeBSD asks the firmware with `0x00030002` and id 1. An
 ignored tag, a rate of 0 or no answer leaves the record without a clock
