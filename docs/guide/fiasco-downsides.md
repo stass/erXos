@@ -330,6 +330,20 @@ default idle state has not been checked.
 
 <!-- row 9e349fc70457 -->
 
+### FD36: A started thread outlives its last handle
+
+On erXos's kernel a thread is released when its last capability is
+closed, so a started thread whose only handle its creator closes ends.
+On Fiasco a creator's handle to a space's first thread ends the thread
+when it is closed only if the thread never started; a started one runs on
+until it exits or its task ends. erXos's own code holds a program's first
+thread's handle until the program ends, as erXos's kernel needs, so
+nothing behaves differently; but code that closed it early would work on
+Fiasco and end its thread on erXos's kernel, and no test on Fiasco would
+notice.
+
+<!-- row 49d151d4aa1d -->
+
 ## What a development build makes moot
 
 These rows need a hostile program on the machine to do harm, or are not
