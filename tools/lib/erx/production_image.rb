@@ -15,6 +15,7 @@ require_relative 'build_kind'
 require_relative 'build_path'
 require_relative 'compiler_rt'
 require_relative 'crash_frame'
+require_relative 'debug_bundle'
 require_relative 'dependency_status'
 require_relative 'deterministic_transcript'
 require_relative 'dev_key'
@@ -799,9 +800,11 @@ module Erx
           FileUtils.rm_f(unchecked)
         end
         write_record(single, revision: revision, facts: facts, packages: packages) if record
+        build_id = header.fetch('build_id').unpack1('H*')
+        DebugBundle.write(root: @root, build_id: build_id, kernel_debug: Fiasco.debug_image(@fiasco.kernel_path))
 
         Built.new(single: single, archive: archive, first_stage: @fiasco.first_stage_path(machine.platform),
-                  index_hash: header.fetch('index_hash').unpack1('H*'), build_id: header.fetch('build_id').unpack1('H*'),
+                  index_hash: header.fetch('index_hash').unpack1('H*'), build_id: build_id,
                   flags: flags, test_code: marked, report: report, release: release, erofs: erofs)
       end
     end

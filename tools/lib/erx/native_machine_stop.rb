@@ -282,7 +282,7 @@ module Erx
       # beside it.
       def symbols(kernel, variant)
         nm = FiascoToolchain.new(compiler: @compiler, linker: @linker).program('nm')
-        result = @runner.run([nm, '--defined-only', '--format=posix', "#{kernel}.debug"],
+        result = @runner.run([nm, '--defined-only', '--format=posix', Fiasco.debug_image(kernel)],
                              name: "machine-stop-#{variant.name}-symbols", deadline: 60)
         NativeMachineStop.kernel_symbols(BoundedFile.read(result.fetch('log'), maximum: SYMBOLS_BYTES))
       end

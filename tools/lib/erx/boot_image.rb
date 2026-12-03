@@ -7,6 +7,7 @@ require 'fileutils'
 require 'tmpdir'
 require_relative 'abi'
 require_relative 'boot_file'
+require_relative 'debug_bundle'
 require_relative 'fiasco'
 require_relative 'generated'
 require_relative 'output_directory'
@@ -57,9 +58,10 @@ module Erx
       ProductionImage::Machine.development(@platform)
                               .check_single_file(File.size(report.fetch('single_path')), load_address: @fiasco.first_stage_address(@platform))
       header = @codec.decode_layout('erx_pack_header', File.binread(report.fetch('path'), @codec.layout_size('erx_pack_header')))
+      build_id = header.fetch('build_id').unpack1('H*')
+      DebugBundle.write(root: @root, build_id: build_id, kernel_debug: Fiasco.debug_image(@kernel))
       Built.new(single: report.fetch('single_path'), archive: report.fetch('path'), first_stage: first_stage,
-                index_hash: header.fetch('index_hash').unpack1('H*'),
-                build_id: header.fetch('build_id').unpack1('H*'), flags: header.fetch('flags'))
+                index_hash: header.fetch('index_hash').unpack1('H*'), build_id: build_id, flags: header.fetch('flags'))
     end
 
     # The packer's BLAKE3 of a byte string.

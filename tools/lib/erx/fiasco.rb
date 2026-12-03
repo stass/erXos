@@ -235,6 +235,10 @@ module Erx
     # The kernel and sigma0 the recipe packs, once built: the kernel given to new, or the
     # development kernel.
     def kernel_path = @kernel || File.join(self.class.kernel_directory(root: @root, kind: BuildKind::DEVELOPMENT), 'fiasco')
+
+    # The kernel's image with its symbols and debug information, which Fiasco's build
+    # links beside the stripped kernel it boots.
+    def self.debug_image(kernel) = "#{kernel}.debug"
     def sigma0_path = File.join(@build, 'users/bin/arm64_armv8a/std/l4f/sigma0')
 
     # The kernel's name as uname -K shows it (BuildFacts): fiasco- and the first 12

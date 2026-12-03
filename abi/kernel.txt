@@ -43,6 +43,10 @@ limit boot_tree_max u32 1048576
 # map holds at most.
 limit stop_census_ms u32 100
 limit debug_ram_ranges u32 16
+# The longest function name the kernel symbol table keeps, in bytes, as the
+# prompt and the host's tool with -n print it (docs/design-debugger.md,
+# "Symbols").
+limit hold_symbol_name_max u32 64
 # One range of the readable-RAM map: whole pages from base, length bytes long.
 layout erx_ram_range wire_le 8 16
   field base u64 0

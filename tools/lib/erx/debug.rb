@@ -3,6 +3,8 @@
 # frozen_string_literal: true
 
 require_relative 'crash_frame'
+require_relative 'debug_bundle'
+require_relative 'kernel_symbols'
 require_relative 'line_escape'
 require_relative 'runner'
 
@@ -19,6 +21,13 @@ module Erx
   # record before any command sees it, a command that needs what the target
   # lacks is refused with the need named, and every line printed passes
   # through LineEscape in run, the one place output is written.
+  #
+  # Addresses are named from the debug bundle of the record's own build
+  # identifier (DebugBundle) and of no other: the kernel's functions, read
+  # from the bundle's kernel image by LLVM's tools beside ERX_CLANG, name an
+  # address that falls in one, in full, or with -n as the kernel symbol table
+  # keeps the name. Without that bundle every address prints as a number, and
+  # the first command that reads the build says why, once.
   module Debug
     # A refusal of a target or a command. lines, when given, are what the
     # target said of itself (a refused frame's report), printed before it.
@@ -42,17 +51,21 @@ module Erx
     # A console log longer than this is not read: a QEMU run's serial log is far shorter.
     TARGET_BYTES_MAX = 64 * 1024 * 1024
     USAGE = 'usage: tools/erx debug [-n] FILE [COMMAND [ARGUMENT...] | -]'
+    ROOT = File.expand_path('../../..', __dir__)
 
     module_function
 
-    # Runs tools/erx debug with arguments; the exit status.
-    def run(arguments, out: $stdout, err: $stderr, input: $stdin)
+    # Runs tools/erx debug with arguments; the exit status. bundles is the
+    # directory of the debug bundles, by build identifier; tools the directory
+    # of LLVM's binary tools, nil when none is known.
+    def run(arguments, out: $stdout, err: $stderr, input: $stdin, bundles: File.join(ROOT, DebugBundle::DIRECTORY),
+            tools: llvm_tools)
       numeric = arguments.first == '-n'
       path, *words = numeric ? arguments.drop(1) : arguments
-      target = open_target(path)
+      target = open_target(path, numeric: numeric, bundles: bundles, tools: tools)
       emit(out, ["target: #{target.name}"])
       commands = words == ['-'] ? input.each_line.lazy.map(&:split).reject(&:empty?) : [words.empty? ? ['report'] : words]
-      commands.map { |command| run_one(target, command, numeric: numeric, out: out, err: err) }.to_a.all? ? 0 : 1
+      commands.map { |command| run_one(target, command, out: out, err: err) }.to_a.all? ? 0 : 1
     rescue Refusal => error
       emit(out, error.lines)
       err.puts(Terminal.escape(error.message))
@@ -62,8 +75,8 @@ module Erx
       1
     end
 
-    def run_one(target, words, numeric:, out:, err:)
-      emit(out, answer(target, words, numeric: numeric))
+    def run_one(target, words, out:, err:)
+      emit(out, answer(target, words))
       true
     rescue Refusal => error
       err.puts(Terminal.escape(error.message))
@@ -75,7 +88,13 @@ module Erx
     def emit(out, lines) = lines.each { |line| out.puts(LineEscape.escape(line)) }
     private_class_method :emit
 
-    def open_target(path)
+    # LLVM's binary tools beside the build's clang, ERX_CLANG; nil when it is not set.
+    def llvm_tools
+      compiler = ENV.fetch('ERX_CLANG', '')
+      compiler.empty? ? nil : File.dirname(compiler)
+    end
+
+    def open_target(path, numeric:, bundles:, tools:)
       raise Refusal, USAGE if path.nil? || path == '-'
       raise Refusal, "#{path}: consoles, stubs and recorded runs are unsupported targets of this tool" if path.start_with?('--')
 
@@ -89,11 +108,46 @@ module Erx
         raise Refusal.new("#{path}: no valid crash record: #{result.status}#{" (#{detail})" unless detail.empty?}",
                           lines: result.lines.map(&:chomp))
       end
-      RecordTarget.new(name: "crash record #{path}", record: result.record, text: result.text)
+      build_id = result.record.fetch('build_id').unpack1('H*')
+      RecordTarget.new(name: "crash record #{path}", record: result.record, text: result.text,
+                       names: Names.of(build_id, bundles: bundles, tools: tools, cut: numeric))
     end
     private_class_method :open_target
 
-    def answer(target, words, numeric:)
+    # How a target's addresses are named: from the kernel's functions of the
+    # record's own build, or as numbers alone with the reason, said once.
+    class Names
+      # The names of build_id's bundle under bundles, read with the LLVM tools in tools.
+      def self.of(build_id, bundles:, tools:, cut:)
+        kernel = DebugBundle.kernel(bundles: bundles, build_id: build_id)
+        raise Error, 'ERX_CLANG is not set, so the LLVM tools that read the bundle are not found' if tools.nil?
+
+        runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
+        new(symbols: KernelSymbols.read(kernel, tools: tools, runner: runner), cut: cut)
+      rescue Error => error
+        new(why: error.message)
+      end
+
+      def initialize(symbols: nil, why: nil, cut: false)
+        @symbols = symbols
+        @why = why
+        @cut = cut
+      end
+
+      # The function and offset an address falls at, or nil.
+      def of(address) = @symbols&.name(address, cut: @cut)
+
+      # The line that says why addresses are numbers, the first time a command
+      # that reads the build asks; nothing after that, or with symbols.
+      def none_once
+        return [] if @symbols || @said
+
+        @said = true
+        ["symbols: none: #{@why}; addresses are numbers"]
+      end
+    end
+
+    def answer(target, words)
       raise Refusal, 'a command word is not valid UTF-8' unless words.all?(&:valid_encoding?)
 
       command, arguments = lookup(words)
@@ -103,7 +157,7 @@ module Erx
 
       return help_lines if command.name == 'help'
 
-      target.answer(command, arguments, numeric: numeric)
+      target.answer(command, arguments)
     end
     private_class_method :answer
 
@@ -147,12 +201,12 @@ module Erx
     class RecordTarget
       SCHEMA = CrashFrame::SCHEMA
       # Each command a record serves, with what answers it from the command's
-      # arguments and whether addresses are numbers alone; every other is refused.
-      SERVES = { 'report' => ->(_, numeric) { report(numeric: numeric) }, 'show panic' => ->(_, _) { panic_lines },
-                 'cpus' => ->(_, _) { cpus }, 'regs' => ->(arguments, _) { registers(cpu_argument(arguments)) },
-                 'bt' => ->(arguments, _) { backtrace(cpu_argument(arguments)) },
-                 'log' => ->(arguments, _) { log(count_argument(arguments)) },
-                 'trace' => ->(arguments, _) { trace(count_argument(arguments)) } }.freeze
+      # arguments; every other is refused.
+      SERVES = { 'report' => ->(_) { report }, 'show panic' => ->(_) { panic_lines },
+                 'cpus' => ->(_) { cpus }, 'regs' => ->(arguments) { registers(cpu_argument(arguments)) },
+                 'bt' => ->(arguments) { backtrace(cpu_argument(arguments)) },
+                 'log' => ->(arguments) { log(count_argument(arguments)) },
+                 'trace' => ->(arguments) { trace(count_argument(arguments)) } }.freeze
       # One record of the merged trace with the gap line before it, ordered by key: time, CPU and index.
       TraceItem = Data.define(:key, :lines)
       CAUSES = SCHEMA.types.fetch('crash_cause').members.invert.freeze
@@ -165,33 +219,35 @@ module Erx
       REGISTERS = SCHEMA.types.fetch('erx_regs').fields.map { |field| [field.name, field.count] }.freeze
       UNANSWERED = CrashFrame::CODEC.member('stop_cpu_state', 'unanswered')
       WAITING = CrashFrame::CODEC.member('stop_cpu_state', 'waiting')
-      NO_SYMBOLS = 'symbols: none: no debug bundle is read, so addresses are numbers'
       COUNT_MAX = 0xffff_ffff
 
       attr_reader :name
 
-      def initialize(name:, record:, text:)
+      # names is the Names the record's addresses are printed with.
+      def initialize(name:, record:, text:, names:)
         @name = name
         @record = record
         @text = text.split("\n")
         @cpus = record.fetch('cpus', [])
         @leader = record.fetch('cpu')
+        @names = names
       end
 
-      def answer(command, arguments, numeric:)
+      def answer(command, arguments)
         serve = SERVES[command.name]
         if serve.nil?
           raise Refusal, "#{command.name} needs #{command.need_words}: a crash record holds only its fields, " \
                          'CPU entries, trace tail and text'
         end
 
-        instance_exec(arguments, numeric, &serve)
+        lines = instance_exec(arguments, &serve)
+        command.build == 'nothing' ? lines : [*@names.none_once, *lines]
       end
 
       private
 
-      def report(numeric:)
-        [*unanswered_warnings, *(numeric ? [] : [NO_SYMBOLS]), *head_lines, *census, *@cpus.map { |entry| cpu_line(entry) },
+      def report
+        [*unanswered_warnings, *@names.none_once, *head_lines, *census, *@cpus.map { |entry| cpu_line(entry) },
          *leader_lines, *(@record.key?('trace') ? trace(nil) : []), *@text.map { |line| "text: #{line}" }]
       end
 
@@ -254,7 +310,7 @@ module Erx
 
       def leader_registers? = @record.key?('regs') && CrashFrame::REGISTER_CAUSES.include?(@record.fetch('cause'))
       def frames = @record.fetch('frames', []).first(@record.fetch('nframes'))
-      def frame_lines = frames.each_with_index.map { |pc, index| "##{index} #{format('0x%016x', pc)}" }
+      def frame_lines = frames.each_with_index.map { |pc, index| address("##{index}", pc) }
 
       def register_lines
         regs = @record.fetch('regs')
@@ -334,7 +390,9 @@ module Erx
          *args, *flags].join(' ')
       end
 
-      def address(name, value) = format('%s 0x%016x', name, value)
+      # A word as its name and its value, and the function and offset it falls at when it
+      # names the kernel's code.
+      def address(name, value) = [name, format('0x%016x', value), *@names.of(value)].join(' ')
 
       def cpu_argument(arguments)
         arguments.empty? ? @leader : Debug.number(arguments.first, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu')
