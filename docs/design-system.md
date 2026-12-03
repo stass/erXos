@@ -2805,7 +2805,13 @@ The record moves on these events, and on nothing else:
   session mark (below), through the server's
   domain pid, which the server's domain already holds, since a send
   exports its sender's pid to the receiving domain; the request names no
-  process to reply to. An error fails the operation;
+  process to reply to. Where the grant's facet row carries `tree apps`,
+  `Limits` also holds `signer`, a parameter the domain service computes
+  (below): the SIGNER the grantee's principal record keeps, with which,
+  and with `Principal` as NAME, the data partition's storage service
+  roots the grant at `apps/NAME/SIGNER/`
+  ([design-packaging.md](design-packaging.md#where-an-apps-files-lie)).
+  An error fails the operation;
 * **the mint's reply**, `{erx_facet_minted, Tag, Reply}`, which the server
   sends its own domain pid with `erx_facet:minted/2`, and the domain pid
   passes on as an answer of its domain, as it passes on
@@ -2952,7 +2958,7 @@ parameters are its facet row's, except a parameter the domain service
 computes at the mint: a value no facet row may set, which the domain
 service derives from its own records, with a pure function, each time it
 mints the grant or starts its facet, and carries in that mint. It is one
-mechanism, with five uses: `inspect`'s scope, which
+mechanism, with six uses: `inspect`'s scope, which
 `erx_domain_core:inspect_scope/4` gives from the grantee's principal, the
 manifest's system-shell principals, its development flag and whether
 the grantee holds `start`
@@ -2973,7 +2979,15 @@ and `erx_domain_core:app_session/4` gives each app's session that row
 with `services` replaced by the intersection of the row's set and the
 GATT services the app's record holds, which admission kept apart from
 every other app's ([design-packaging.md](design-packaging.md#an-apps-session),
-[design-bluetooth.md](design-bluetooth.md#the-ble-facet)); and a line's
+[design-bluetooth.md](design-bluetooth.md#the-ble-facet)); an app's
+grant whose row carries `tree apps`, its `signer`, SIGNER, which the
+domain service computes once, at the app's registration, from the key
+that verified its package's seal (`image` for a package of the image,
+otherwise the first 16 bytes of the SHA-256 of that public key, in
+hexadecimal, the build's development key's as any other's), keeps in
+the principal record and copies into every mint of that grant
+([design-packaging.md](design-packaging.md#where-an-apps-files-lie));
+and a line's
 `opening`, the system domain's process whose end ends the line's grant,
 which the line operation's request names
 ([A session's lines](#a-sessions-lines)). A service that

@@ -2504,8 +2504,9 @@ writes in Erlang form the `erx_files` application
 -callback init(Args :: term()) -> {ok, Fs :: term()} | {own, Tree :: term()}.
 %% A tree whose grants a facet row's `tree` (abi/services/files.txt) may root within it:
 %% the init Args of a grant rooted at the root Tree names for Grantee, the domain the
-%% grant is for and the principal its mint named, from which a root per principal, as
-%% `tree apps` is, follows. erx_fs_grants asks it before such a grant starts, and a tree
+%% grant is for, the principal its mint named and, for a grant whose row carries
+%% `tree apps`, the signer its mint's limits carry, from which a root per principal and
+%% signer, as `tree apps` is, follows. erx_fs_grants asks it before such a grant starts, and a tree
 %% without it starts no grant whose row states a tree.
 -callback subtree(Args :: term(), Tree :: atom(), Grantee :: erx_fs_grants:grantee()) ->
               {ok, Args1 :: term()} | {error, einval}.

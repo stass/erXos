@@ -338,10 +338,9 @@ board's source does not hold and the build record lists:
   quantity: `abi/services/windows.txt` declares `windows_default` and
   `windows_pixels_default`, `abi/services/files.txt` gives `rights` the
   default `rw`, `net` declares no parameter, and each of the three
-  declares the five quantities. A service of the files interface is
-  refused until the data partition's storage service roots a grant at
-  `tree apps`, since without it its grant would reach the whole tree
-  rather than the app's own directory. A service of the media interface,
+  declares the five quantities. A service of the files interface other
+  than the data partition's storage service is refused, since its grant
+  would reach the whole tree rather than the app's own directory. A service of the media interface,
   whatever its name, is never one an app takes: its grant reaches every
   drive's volumes and the `ctl` that ejects each drive
   ([design-drives.md](design-drives.md#paths),
@@ -478,8 +477,9 @@ The row's size follows from how the build counts it:
   radio, an app of the board's manifest that runs on a builder's own
   card and is off on the published one
   ([design-bluetooth.md](design-bluetooth.md#the-console)), and a
-  service has one holder (PK13). `data` waits for `tree apps`,
-  since a files service is refused until then.
+  service has one holder (PK13). Neither offers `data`, whose grant
+  is each app's own directory
+  ([Where an app's files lie](#where-an-apps-files-lie)).
 * `memory` is not multiplied by `max`: it is one wall, carved from
   `root_memory` and counted by property 4, that the apps running at
   once share, and the kernel refuses a start that does not fit. So it is
@@ -1052,9 +1052,16 @@ one directory of its own, `apps/`, apart from the users' homes,
 `root/` and `home/`, and the services' trees. A grant from a facet row that
 carries `tree apps` is rooted at `apps/NAME/SIGNER/`: `NAME` is the
 grantee's principal as the mint names it, the app's, and `SIGNER` is the
-signer its principal record holds, `image` for a package of the image
-and otherwise the first 16 bytes of the SHA-256 of the signer's public
-key, in hexadecimal. Property 19 lets only the rows the build derives
+`signer` the mint's limits carry, which the domain service computed at
+the app's registration from the key that verified its package's seal
+and its principal record keeps
+([design-system.md](design-system.md#facets-a-configured-domain-serves),
+"Parameters the domain service computes at the mint"): `image` for a
+package of the image and otherwise the first 16 bytes of the SHA-256 of
+the signer's public key, in hexadecimal, the build's development key's
+as any other's. A grant whose mint names no principal or no signer, or
+either one not a single path name, is refused (`einval`), as a home
+grant without a principal is. Property 19 lets only the rows the build derives
 for the app template carry `tree apps`.
 
 So the data belongs to the name and the signer together. A package of a
@@ -1097,7 +1104,9 @@ The principal service registers an app's principal with
 `erx_principal:register_app/1`, which only the package process calls, in
 a free entry of the `max` the domain library's principal table holds for
 apps. Its record holds the app's name, its signer (`image` for one of
-the image's), its declared memory and the app template's facet rows its
+the image's), SIGNER, the name of its data directory, computed once
+from the key that verified its seal ([Where an app's files
+lie](#where-an-apps-files-lie)), its declared memory and the app template's facet rows its
 admission kept, which its sessions hold, with the GATT services its
 `gatt` declares, to which they hold the `ble` row narrowed, and it is
 written only when a

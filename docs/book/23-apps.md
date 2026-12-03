@@ -661,10 +661,13 @@ image and otherwise a prefix of the hash of the signer's key
 ([design-packaging.md, Where an app's files lie](../design-packaging.md#where-an-apps-files-lie)).
 A package of the same name signed by another key finds an empty
 directory of its own: to the machine it is another app. No record keeps the signer beside the data: the path
-makes the separation. That apps get such a directory is
-designed and not built: the storage service cannot yet root a grant
-there, so the build refuses a files service on the `apps` row, and
-apps hold no files grant but the two read-only package grants.
+makes the separation. The domain service computes SIGNER once, when
+it registers the app, keeps it in the app's principal record and
+hands it to the storage service with every mint of the app's data
+grant, which the storage service roots at that directory. A board
+offers the grant by naming its data partition's service on its `apps`
+row; neither board does, so apps hold no files grant but the two
+read-only package grants.
 
 ### 23.5.4 The package lifetime
 
