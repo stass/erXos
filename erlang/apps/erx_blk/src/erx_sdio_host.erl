@@ -18,11 +18,14 @@ the signal enable `irpt_en` written zero and the status enable with the
 card interrupt out, power, the 400 kHz identification clock, then
 erx_sdio_card's bring-up, each command issued and polled within 1 s; at its
 end the controller's bus is set to the card's width and its clock to the
-card's. The client the attach names, the grantee's process the `sdio` facet
-forwards (erx_sdio), becomes the one client, under a monitor, with a fresh
-reference; the answer names the host's own process, which the client monitors, since
-the host's end, a restart included, ends the attachment (docs/design-wifi.md, "The
-attachment and its reference"). Another client's attach while one lives answers busy.
+card's. The client the attach names, the grantee's process the attachment's
+proxy forwards (erx_sdio_proxy), becomes the one client, which hears the notices;
+the process that made the call, that proxy, holds the attachment under a monitor,
+with a fresh reference, and its end ends the attachment. The client's own attach
+while attached replaces its attachment, telling the holder before to end unless it is the
+caller; another client's attach while one lives answers busy. The answer names no
+process: the client monitors the proxy, which ends with the host
+(docs/design-wifi.md, "The host's end").
 
 **A run** checks its list whole first (erx_sdio:check/2), against the
 functions the card reported, the block sizes programmed and the controller's
@@ -39,7 +42,7 @@ controller and the card.
 reads `interrupt` every 1 ms between lists, as each command's wait does
 within them, and the first poll that finds the card interrupt takes it out
 of the status enable and sends the client `{erx_sdio, Ref, interrupt}` once;
-a `rearm` step puts it back. The client's end ends the attachment: the card
+a `rearm` step puts it back. The holder's end ends the attachment: the card
 interrupt is masked and the reference forgotten.
 
 A card that misbehaves ends nothing: each of its failures is a result, so
@@ -83,11 +86,12 @@ attach restarts it at most once per hold.
 -type detail() :: timeout | crc | inhibit | {status, term()}.
 -type failure() :: {device, detail()} | {card, [atom()]} | {refused, term()}.
 
-%% The living attachment: its client, the client's monitor, the reference every run and
+%% The living attachment: its client, which hears the notices, its holder, the process whose
+%% end ends it, the holder's monitor, the reference every run and
 %% notice names, the block size last programmed per function, whether the card interrupt
 %% is armed and whether a poll is due, and whether a device error left the controller
 %% needing the next attach.
--record(client, {pid :: pid(), monitor :: reference(), ref :: reference(), functions :: 1..7,
+-record(client, {pid :: pid(), holder :: pid(), monitor :: reference(), ref :: reference(), functions :: 1..7,
                  sizes = #{} :: #{0..7 => pos_integer()}, armed = false :: boolean(),
                  due = false :: boolean(),
                  broken = false :: boolean()}).
@@ -102,14 +106,13 @@ start_link(Record) ->
 
 -doc """
 Resets the controller and the card, brings the card up and makes Client its
-one client, which the host monitors and sends its notices: the card's
-functions and I/O OCR, the attachment's reference and the host's pid, whose
-end is the attachment's end; no_card when nothing
-answers CMD5; busy while another client lives; or the device error that
-ended the bring-up.
+one client, which the host sends its notices, and the caller the attachment's
+holder, whose end ends it: the card's functions and I/O OCR and the attachment's
+reference; no_card when nothing answers CMD5; busy while another client lives;
+or the device error that ended the bring-up.
 """.
 -spec attach(gen_server:server_ref(), pid(), timeout()) ->
-          {ok, #{ref := reference(), host := pid(), functions := 1..7, ocr := non_neg_integer()}}
+          {ok, #{ref := reference(), functions := 1..7, ocr := non_neg_integer()}}
           | {error, no_card | busy | {device, term()}}.
 attach(Host, Client, Ms) ->
     gen_server:call(Host, {attach, Client}, Ms).
@@ -134,13 +137,14 @@ init(Record) ->
 
 handle_call({attach, Pid}, _From, #state{client = #client{pid = Other}} = S) when Other =/= Pid ->
     {reply, {error, busy}, S};
-handle_call({attach, Pid}, _From, #state{regs = Regs, base = Base} = S) when is_pid(Pid) ->
-    Detached = detach(S),
+handle_call({attach, Pid}, {Holder, _Tag}, #state{regs = Regs, base = Base} = S) when is_pid(Pid) ->
+    Detached = replaced(Holder, S),
     case bring_up(Regs, Base) of
         {ok, #{ocr := Ocr, functions := Functions}, Up} ->
             Ref = make_ref(),
-            Client = #client{pid = Pid, monitor = monitor(process, Pid), ref = Ref, functions = Functions},
-            {reply, {ok, #{ref => Ref, host => self(), functions => Functions, ocr => Ocr}},
+            Client = #client{pid = Pid, holder = Holder, monitor = monitor(process, Holder), ref = Ref,
+                             functions = Functions},
+            {reply, {ok, #{ref => Ref, functions => Functions, ocr => Ocr}},
              Detached#state{regs = Up, client = Client}};
         {error, Reason, Down} ->
             {reply, {error, Reason}, Detached#state{regs = Down}}
@@ -185,6 +189,15 @@ format_status(Status) ->
     erx_report:status(Status, #{state => keep, message => fun erx_report:reason_name/1}).
 
 %%% The attachment
+
+%% The client's attach while attached replaces its attachment: the one before ends, and its
+%% holder, the proxy that stood for it, is told so and ends too, unless the holder is the
+%% caller itself. A notice, not an exit signal: a holder that is no proxy only receives it.
+replaced(Holder, #state{client = #client{holder = Old}} = S) when Old =/= Holder ->
+    Old ! {erx_sdio_replaced, self()},
+    detach(S);
+replaced(_Holder, S) ->
+    detach(S).
 
 %% The attachment ended: the card interrupt masked and the client forgotten.
 detach(#state{client = none} = S) ->

@@ -255,8 +255,8 @@ issued([Step | Rest], Sizes) ->
     issued(Rest, case Step of {block_size, Fn, Size} -> Sizes#{Fn => Size}; _ -> Sizes end).
 
 %% The facet's admission of a request from the WiFi domain (erx_sdio:admit/3): any term is
-%% refused as badarg but an attach or a run of a reference and a list, which no host here
-%% takes, so each is refused as failed; nothing raises.
+%% refused as badarg but an attach, which no host here takes, so it is refused as failed; a
+%% run goes to the attachment's proxy, never to the facet; nothing raises.
 admit() ->
     Request = case rand:uniform(5) of
                   1 -> attach;
@@ -265,10 +265,7 @@ admit() ->
                   4 -> {lists:nth(rand:uniform(3), [run, attach, rearm]), make_ref(), word()};
                   _ -> request_step()
               end,
-    Shaped = Request =:= attach orelse (is_tuple(Request) andalso tuple_size(Request) =:= 3
-                                        andalso element(1, Request) =:= run
-                                        andalso is_reference(element(2, Request))
-                                        andalso is_list(element(3, Request))),
+    Shaped = Request =:= attach,
     case ?S:admit(Request, self(), state) of
         {refuse, failed, state} when Shaped -> accepted;
         {refuse, badarg, state} when not Shaped -> refused;

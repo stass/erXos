@@ -559,12 +559,14 @@ driver.
 manifest's service row `wifi_sdio` names the storage domain as its
 server, and one facet row grants it to the WiFi domain. One module,
 `erx_sdio`, is both sides: the client's calls and the host's decoder of
-requests, as `erx_driver_ctl` is for driver control.
+requests, as `erx_driver_ctl` is for driver control. The facet takes
+`attach` alone; `run` goes to the attachment's proxy its answer names
+([The host's end](#the-sdio-interface)).
 
 | Operation | Request | Answer |
 | --- | --- | --- |
-| `attach` | none | `{ok, #{ref := Ref, host := Host, functions := 1..7, ocr := Ocr}}`: the card is reset, identified and selected, and the caller is its one client, `Ref` naming this attachment and `Host` the host's process, whose end is the attachment's end; `{error, no_card}`; `{error, busy}` while another client is attached; `{error, {device, Detail}}`; `{error, failed}` while no host is registered or when the host ends before it answers |
-| `run` | `{Ref, Steps}` | `{ok, Results}`, one result per step; or `{error, {Index, Reason}, Results}`, the steps before `Index` done and their results, nothing after it run; `{error, stale}` when `Ref` is not the living attachment's; `{error, failed}` when no host is registered or the host ends before it answers |
+| `attach` | none | `{ok, #{ref := Ref, attachment := Attachment, monitor := Monitor, functions := 1..7, ocr := Ocr}}`: the card is reset, identified and selected, and the caller is its one client, `Ref` naming this attachment, `Attachment` its proxy in the storage domain, which takes its runs and whose end is the attachment's end, and `Monitor` the caller's monitor of it, which `erx_sdio:attach/1` sets before it returns; `{error, no_card}`; `{error, busy}` while another client is attached; `{error, {device, Detail}}`; `{error, failed}` while no host is registered or when the host ends before it answers |
+| `run` | `{Ref, Steps}`, to `Attachment` | `{ok, Results}`, one result per step; or `{error, {Index, Reason}, Results}`, the steps before `Index` done and their results, nothing after it run; `{error, stale}` when `Ref` is not the living attachment's; `{error, busy}` past the grant's `in_flight` lists unanswered; `{error, failed}` when the attachment ends before it answers |
 
 The steps, each one command on the card but the last two:
 
@@ -661,29 +663,39 @@ domain's end included, ends the attachment: the host masks the card
 interrupt, forgets `Ref`, and takes the next `attach`, which resets the
 card and makes a new reference, so a restarted client never meets a card
 half-configured by its predecessor and nothing addressed to the old
-attachment acts on the new one. The facet row's `in_flight` is 2: a
+attachment acts on the new one. The facet row's `in_flight` is 2, which
+the attachment's proxy keeps: a
 client may send its next list while one runs, and the host runs lists one
 after the other in arrival order, never interleaving their steps.
 
-**The host's end.** The answer to `attach` also names `Host`, the host's
-own process, and the client monitors it, as `ether`'s offering process
-monitors its driver
-([The `ether` interface and `wlan0`](#the-ether-interface-and-wlan0))
-and a drive's client its window proxy
-([design-recovery.md](design-recovery.md#who-holds-what)). The host's
-end, a restart by `erx_sdio_sup` included, ends the attachment, since
-the host that replaces it knows no `Ref`: the client takes the `'DOWN'`
-as its attachment's end, so the chip process ends and the WiFi domain
-restarts and attaches afresh. The `'DOWN'` carries the host's exit
-reason as it is, unlike a facet's end, which carries none
-([design-domains.md](design-domains.md#facets)); the host holds one
-attachment at a time and keeps none of a client's bytes in its state,
-and the manifest grants `wifi_sdio` to the WiFi domain alone, so the
-only domain that can monitor the host is the one whose bytes a reason
-may hold. A second grantee of `wifi_sdio` would break that, and needs a
-design that hands each attachment a process of its own. A `run` in
-flight when the host ends answers `{error, failed}`, beside the
-`'DOWN'`, and both end the attachment. From then until the successor
+**The host's end.** The answer to `attach` names the attachment's proxy,
+`erx_sdio_proxy`, a process of the storage domain that the facet starts
+for that `attach` under the grant's limits, as a drive's facet starts a
+window proxy
+([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)),
+and `erx_sdio:attach/1` monitors it in the caller before it returns, so
+no client is without the monitor
+([design-recovery.md](design-recovery.md#who-holds-what)). The proxy
+lives exactly as long as the attachment: the host holds the attachment
+for the proxy, under a monitor, and the proxy ends when the host ends, a
+restart by `erx_sdio_sup` included, since the host that replaces it
+knows no `Ref`; when the client ends; when the facet ends; and when the
+client's next `attach` replaces the attachment, which the host tells it.
+Each of those ends carries the one reason `detached`, and an end past
+the proxy's heap `killed`, as a facet's end carries no term of
+the service's ([design-domains.md](design-domains.md#facets)), so the
+`'DOWN'` the client sees holds neither the host's state nor any client's
+steps, whichever domains hold the grant. The proxy takes the
+attachment's runs through the facet's admission path and passes only
+`run` on, to the host it attached to; it is the one process of the
+storage domain the grantee can message for its attachment, so a stray
+message lands there and is dropped, and the host's mailbox holds no
+more of a client's than `in_flight` lists. A list takes no more hops
+than through the facet: one round trip between the domains and one
+within the storage domain. The client takes the `'DOWN'` as its
+attachment's end, so the chip process ends and the WiFi domain restarts
+and attaches afresh. A `run` in flight when the attachment ends answers
+`{error, failed}`, beside the `'DOWN'`. From then until the successor
 registers, the facet answers `attach` `{error, failed}` too: then the
 client has no attachment, so the answer is an absent peer, which it
 waits out with `erx_ladder`'s pause before it asks again.
@@ -2252,7 +2264,7 @@ so that there PT, PWE and `rand` are never terms.
 | The key holder answers `unavailable`, or not within 2 s | the station | the configuration, open networks of a block, the station's marks, and a port already open, until its next rekey asks for a PTK | a join that needed the answer ends with the class `none`; the names are `unavailable`, so every protected network and every SSID no block names reads `keys_unavailable` and no open BSS is admitted but by a statement; the station asks `names` again before each choice; `wlankey` reports `unavailable` |
 | The holder cannot publish a change: a trial boot, or a store that fails | the publication's answer | the change in the holder's memory, for a mark | `set` and `forget` answer `unavailable`; a mark is recorded and answered `pending`, enforced, and written at the next change the holder publishes ([The SAE-only mark](#the-sae-only-mark)) |
 | The holder restarts, the vault | the facet's answers | the entries and the `kept` marks, which are its file | the exchange in progress is lost with it: the join ends, and the next join starts a new one; a `pending` mark is lost, which the station logged as pending when it learned it |
-| The SDIO host faults | `erx_sdio_sup`; the client's monitor of the host | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; the attachment ends with it, so the chip process ends and the WiFi domain restarts, its `attach` answered `failed` until the next host registers, which it waits out with `erx_ladder`'s pause; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
+| The SDIO host faults | `erx_sdio_sup`; the client's monitor of its attachment's proxy | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; the attachment and its proxy end with it, so the chip process ends and the WiFi domain restarts, its `attach` answered `failed` until the next host registers, which it waits out with `erx_ladder`'s pause; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
 | The storage domain restarts | the attachment's monitor | the network domain | the WiFi domain ends with its attachment, and its restart waits for the storage domain's facet, as at boot |
 | The WiFi domain restarts | the offer's monitor in the network domain | `genet0` and every connection on it; the networks' entries | `wlan0`'s link ends; the new chip process offers again once its firmware runs, and the station joins with an empty memory |
 | The network domain restarts | the chip process's monitor of the driver | the association | the chip process offers again once a second until the network domain answers, with a new `Ref` |
@@ -2276,7 +2288,7 @@ storage domain's or a link's, or the next choice.
 | `sdio` `{error, {I, {refused, block_size}}, []}` | step `I` sets a block size outside 1 to the smaller of 2,048 and the controller's largest block |
 | `sdio` `{error, {I, {refused, register}}, []}` | step `I` writes function 0 other than by a CMD52 of `02h`, `04h` or `F0h` to `FFh` |
 | `sdio` `{error, {I, {device, D}}, Results}`, `{error, {I, {card, Flags}}, Results}` | the controller's or the card's error at step `I` |
-| `sdio` `{error, failed}` | no host is registered, or the host ended before it answered |
+| `sdio` `{error, failed}` | no host is registered at `attach`, or the host or the attachment ended before it answered |
 
 A step that breaks more than one rule names the first in the check's
 order: its shape, its CMD53 length, its block size, the ranges of the
@@ -2594,12 +2606,17 @@ code under test ran.
   `ignore`; and the counting test of [Performance](#performance): ten
   short commands answered at once take ten polls and no sleep, and ten
   answered at their second poll no sleep. The attach answer names the
-  host, and a client that monitors it hears a host restart while idle
-  and armed; the host binds the client its attach names, not the
-  process that made the call; a crash report holds none of a list's
+  attachment's proxy, never the host, and a client that monitors it
+  hears a host restart while idle and armed with the proxy's one
+  reason, not the host's; a message of the grantee's other than a run
+  stays in the proxy; a host restart ends every proxy, and a client's
+  end and its next attach each end its proxy; the host binds the client
+  its attach names, not the process that made the call, which holds the
+  attachment; a crash report holds none of a list's
   bytes. Seeded: the hold removed; a fixed intensity of 3; a host's
-  start failure returned; the wait's spin removed; the attach answered
-  without the host; the client taken from the call.
+  start failure returned; the wait's spin removed; the host's pid
+  handed out as the attachment; the proxy ending with the host's
+  reason; the client taken from the call.
 * **`erx_blk_write`'s SDIO table**: every command word has the fields of
   SDIO 5.1 and 5.3, checked against OpenBSD's encoding
   (`sdmmc_ioreg.h:27-50`); `sdio_issue/2` refuses an SD record and

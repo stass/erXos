@@ -83,20 +83,26 @@ commands_test() ->
     ?assertEqual({error, length}, ?S:commands({read, 1, 4, 600, incr}, #{})),
     ?assertEqual({error, malformed}, ?S:commands(rearm, #{})).
 
-%% The facet passes an attach as the caller's, and a run as it came, to the host it finds by
-%% name; while no host is registered it answers failed; any other request is badarg.
+%% The facet passes an attach as the caller's to a new proxy of the host it finds by name,
+%% which waits for that forward and ends with the host; while no host is registered it
+%% answers failed; any other request is badarg, a run included, which goes to the
+%% attachment's proxy and never to the facet.
 admit_test() ->
     Caller = self(),
     Ref = make_ref(),
-    ?assertEqual({refuse, failed, s}, ?S:admit(attach, Caller, s)),
+    S = #{limits => #{grantee => 7, exports => ?MODULE, max_request => 131072, in_flight => 2,
+                      max_heap_size => 65536}},
+    ?assertEqual({refuse, failed, S}, ?S:admit(attach, Caller, S)),
     Host = spawn(fun() -> receive stop -> ok end end),
     true = register(erx_sdio_host, Host),
     try
-        ?assertEqual({forward, Host, {attach, Caller}, s}, ?S:admit(attach, Caller, s)),
-        ?assertEqual({forward, Host, {run, Ref, [rearm]}, s}, ?S:admit({run, Ref, [rearm]}, Caller, s)),
-        ?assertEqual({refuse, badarg, s}, ?S:admit({run, not_a_ref, []}, Caller, s)),
-        ?assertEqual({refuse, badarg, s}, ?S:admit({run, Ref, not_a_list}, Caller, s)),
-        ?assertEqual({refuse, badarg, s}, ?S:admit({attach, Caller}, Caller, s))
+        {forward, Proxy, {attach, Caller}, S} = ?S:admit(attach, Caller, S),
+        ?assert(is_pid(Proxy) andalso Proxy =/= Host),
+        ?assertEqual({refuse, badarg, S}, ?S:admit({run, Ref, [rearm]}, Caller, S)),
+        ?assertEqual({refuse, badarg, S}, ?S:admit({attach, Caller}, Caller, S)),
+        ProxyRef = monitor(process, Proxy),
+        Host ! stop,
+        ?assertEqual(detached, receive {'DOWN', ProxyRef, process, Proxy, Reason} -> Reason after 5000 -> none end)
     after
         Host ! stop
     end.

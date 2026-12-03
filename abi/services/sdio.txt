@@ -6,7 +6,8 @@
 # takes a list of steps, each a CMD52 or CMD53 on one of the card's functions, a block
 # size or a rearm of the card interrupt, which the host checks whole before it runs any
 # (erx_sdio:check/2). A facet row says operations none and the facet's admit/3 passes
-# only requests of the two operations' shapes; the host decides the rest.
+# only attach; run goes to the attachment's proxy the answer names (erx_sdio_proxy),
+# which passes only requests of its shape; the host decides the rest.
 # A list holds at most sdio_steps_max steps and sdio_bytes_max bytes of CMD53 data in
 # all, erXos's choice: room for a 43455's largest frame, padded to whole 512-byte blocks,
 # with its register steps, and small enough that one list holds the host's one process

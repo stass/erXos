@@ -26,6 +26,7 @@ class ErxSdioTest < Minitest::Test
   SDIO_HOST = 'erlang/apps/erx_blk/src/erx_sdio_host.erl'
   SDIO_SUP = 'erlang/apps/erx_blk/src/erx_sdio_sup.erl'
   SDIO = 'erlang/apps/erx_blk/src/erx_sdio.erl'
+  SDIO_PROXY = 'erlang/apps/erx_blk/src/erx_sdio_proxy.erl'
 
   # Each fault: the module, the text replaced, its replacement, the cases that catch it (a
   # module, or the one case of the SDIO tests that guards it, run alone),
@@ -179,16 +180,22 @@ class ErxSdioTest < Minitest::Test
               from: "reaches({write, 0, _Addr, _Bytes, _Incr}) ->\n    {error, register};",
               to: "reaches({write, 0, _Addr, _Bytes, _Incr}) ->\n    ok;",
               cases: 'function_zero_writes_test'),
-    # The attach answer without the host: an idle client would not learn of the host's end.
-    Fault.new(name: 'attach answers without the host', source: SDIO_HOST,
-              from: '{reply, {ok, #{ref => Ref, host => self(), functions => Functions, ocr => Ocr}},',
-              to: '{reply, {ok, #{ref => Ref, functions => Functions, ocr => Ocr}},',
-              cases: 'host_end_reaches_an_idle_client_test_'),
-    # The client taken from the call rather than from the message: the facet, not the
-    # grantee's process, would become the client.
+    # The host's pid handed out as the attachment: its 'DOWN' would carry the host's state
+    # and the grantee could fill its mailbox.
+    Fault.new(name: "the host's pid handed out", source: SDIO_PROXY,
+              from: 'gen:reply(From, {ok, Attached#{attachment => self()}}),',
+              to: 'gen:reply(From, {ok, Attached#{attachment => maps:get(host, Waiting)}}),',
+              cases: 'host_end_reaches_an_idle_client_with_a_fixed_reason_test_'),
+    # The proxy ending with the host's reason: a client's 'DOWN' would carry the host's state.
+    Fault.new(name: "the proxy exits with the host's reason", source: SDIO_PROXY,
+              from: "ended_by({'DOWN', HostMonitor, process, _Host, _Reason}, \#{host_monitor := HostMonitor} = State) ->\n    ended(State);",
+              to: "ended_by({'DOWN', HostMonitor, process, _Host, Reason}, \#{host_monitor := HostMonitor}) ->\n    exit(Reason);",
+              cases: 'host_end_reaches_an_idle_client_with_a_fixed_reason_test_'),
+    # The client taken from the call rather than from the message: the proxy, not the
+    # grantee's process, would hear the notices.
     Fault.new(name: 'the client taken from the caller', source: SDIO_HOST,
-              from: 'handle_call({attach, Pid}, _From, #state{regs = Regs, base = Base} = S) when is_pid(Pid) ->',
-              to: 'handle_call({attach, _Named}, {Pid, _}, #state{regs = Regs, base = Base} = S) ->',
+              from: 'handle_call({attach, Pid}, {Holder, _Tag}, #state{regs = Regs, base = Base} = S) when is_pid(Pid) ->',
+              to: 'handle_call({attach, _Named}, {Holder, _Tag} = {Pid, _}, #state{regs = Regs, base = Base} = S) ->',
               cases: 'named_client_test'),
     # The block size step unbounded by the controller's largest block.
     Fault.new(name: 'block size past the controller', source: SDIO,

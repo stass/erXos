@@ -10,6 +10,9 @@
 
 -module(erx_sdio_host_tests).
 
+%% The export table's stand-in for the attachment proxies these tests start.
+-export([export/3, owner/1]).
+
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_hw_sdhci.hrl").
 -include("generated/erx_abi.hrl").
@@ -177,7 +180,7 @@ writes(Record, Register) ->
 attach_brings_the_card_up_test() ->
     Record = card(#{}),
     Host = host(Record),
-    ?assertMatch({ok, #{ref := _, host := Host, functions := 1, ocr := 16#00300000}}, ?H:attach(Host, self(), ?CALL_MS)),
+    ?assertMatch({ok, #{ref := _, functions := 1, ocr := 16#00300000}}, ?H:attach(Host, self(), ?CALL_MS)),
     Log = log(Record),
     %% The signal enable is written zero after the reset for all and never anything else.
     {Before, [_Reset | _]} = lists:splitwith(fun(Call) -> Call =/= {write_field, control1, reset_all, 1} end, Log),
@@ -343,8 +346,8 @@ await_attach(Host, Tries) ->
     end.
 
 %% The host binds the client its attach names, the grantee's process the facet forwards, and
-%% not the process that made the call: the named client hears the notices, the caller's end
-%% leaves the attachment living, and the named client's end ends it.
+%% not the process that made the call: the named client hears the notices, and the caller,
+%% the attachment's proxy in the storage domain, holds the attachment, whose end ends it.
 named_client_test() ->
     Record = card(#{}),
     Host = host(Record),
@@ -353,37 +356,129 @@ named_client_test() ->
                        receive {erx_sdio, _, interrupt} = Notice -> Self ! {client, Notice} end,
                        receive stop -> ok end
                    end),
-    Caller = spawn(fun() -> Self ! {attached, ?H:attach(Host, Client, ?CALL_MS)} end),
+    Caller = spawn(fun() ->
+                       Self ! {attached, ?H:attach(Host, Client, ?CALL_MS)},
+                       receive stop -> ok end
+                   end),
     {ok, #{ref := Ref}} = receive {attached, Attached} -> Attached end,
-    CallerEnd = monitor(process, Caller),
-    receive {'DOWN', CallerEnd, process, Caller, _} -> ok end,
     ok = set(Record, level, true),
     ?assertEqual({ok, [ok]}, ?H:run(Host, Ref, [rearm], ?CALL_MS)),
     ?assertEqual({erx_sdio, Ref, interrupt}, receive {client, Notice} -> Notice after 500 -> none end),
     ?assertEqual(none, notice(Ref, 50)),
     ?assertEqual({error, busy}, ?H:attach(Host, self(), ?CALL_MS)),
-    Client ! stop,
+    Caller ! stop,
     ok = await_attach(Host, 50),
+    Client ! stop,
     stop(Host).
 
-%% The attach answer names the host, and a client that monitors it hears the host's end while
-%% idle and armed, a restart by its supervisor included: the restarted host knows no
-%% attachment, so the old reference is stale (docs/design-wifi.md, "The attachment and its
-%% reference").
-host_end_reaches_an_idle_client_test_() ->
+%%% The attachment's proxy
+
+%% The proxy stands for the grant these tests play: the grantee's domain, its limits, the
+%% export table this module stands in for, and the facet, the test process itself.
+-define(GRANTEE, 7).
+
+export(_Proxy, [send], ?GRANTEE) -> ok.
+
+owner(_Name) -> ?GRANTEE.
+
+proxy(Host) ->
+    erx_sdio_proxy:start(Host, #{grantee => ?GRANTEE, exports => ?MODULE, max_request => 131072,
+                                 in_flight => 2, max_heap_size => 65536, facet => self()}).
+
+%% The facet's forward of the grantee's attach, the test process standing in for both.
+proxied_attach(Host) ->
+    Proxy = proxy(Host),
+    {Proxy, gen_server:call(Proxy, {attach, self()}, ?CALL_MS)}.
+
+%% A call of the grantee's to Pid, in its envelope.
+grantee_call(Pid, Request) ->
+    Alias = monitor(process, Pid, [{alias, demonitor}]),
+    Pid ! {erx_origin, ?GRANTEE, {'$gen_call', {self(), [alias | Alias]}, Request}},
+    receive
+        {[alias | Alias], Reply} -> demonitor(Alias, [flush]), Reply;
+        {'DOWN', Alias, process, Pid, Reason} -> {down, Reason}
+    after ?CALL_MS -> timeout
+    end.
+
+down(MRef, Pid) ->
+    receive {'DOWN', MRef, process, Pid, Reason} -> Reason after 5000 -> none end.
+
+%% The attach answer names the attachment's proxy, never the host, and a client that
+%% monitors it hears the host's end while idle and armed, with the proxy's one reason: the
+%% host's own carries its state (a call it has no clause for), which no client sees. The
+%% restarted host knows no attachment (docs/design-wifi.md, "The host's end").
+host_end_reaches_an_idle_client_with_a_fixed_reason_test_() ->
     {timeout, 30, fun() ->
         {ok, Sup} = erx_sdio_sup:start_link(card(#{})),
         unlink(Sup),
         Host = whereis(?H),
-        {ok, #{ref := Ref} = Attached} = ?H:attach(Host, self(), ?CALL_MS),
-        Named = maps:get(host, Attached, none),
-        ?assertEqual(Host, Named),
-        {ok, [ok]} = ?H:run(Host, Ref, [rearm], ?CALL_MS),
-        MRef = monitor(process, Named),
+        {Proxy, {ok, #{ref := Ref, attachment := Attachment}}} = proxied_attach(Host),
+        ?assertEqual(Proxy, Attachment),
+        ?assertNotEqual(Host, Attachment),
+        ?assertEqual({ok, [ok]}, grantee_call(Attachment, {run, Ref, [rearm]})),
+        MRef = monitor(process, Attachment),
+        HostRef = monitor(process, Host),
         ?assertExit(_, gen_server:call(Host, defect)),
-        ?assertEqual(down, receive {'DOWN', MRef, process, Host, _} -> down after 5000 -> none end),
+        ?assertMatch({function_clause, _}, down(HostRef, Host)),
+        ?assertEqual(detached, down(MRef, Attachment)),
         ok = await_new(?H, Host, 300),
         ?assertEqual({error, stale}, ?H:run(?H, Ref, [], ?CALL_MS)),
+        stop(Sup)
+    end}.
+
+%% What the grantee sends its attachment but a run stays there: a message of no call's shape,
+%% one outside the envelope, and a call the proxy answers badarg; a run reaches the host.
+stray_messages_stay_in_the_proxy_test() ->
+    Host = host(card(#{})),
+    {_Proxy, {ok, #{ref := Ref, attachment := Attachment}}} = proxied_attach(Host),
+    erlang:trace(Host, true, ['receive']),
+    Attachment ! {erx_origin, ?GRANTEE, stray},
+    Attachment ! stray,
+    ?assertEqual({error, badarg}, grantee_call(Attachment, {stray, Ref})),
+    ?assertEqual({ok, [0]}, grantee_call(Attachment, {run, Ref, [{read, 1, 0}]})),
+    erlang:trace(Host, false, ['receive']),
+    Received = receive_traces(Host, []),
+    ?assertEqual([], [M || M <- Received, contains_stray(M)]),
+    ?assertMatch([_ | _], [M || {'$gen_call', _, {run, R, _}} = M <- Received, R =:= Ref]),
+    ?assertEqual({message_queue_len, 0}, process_info(Attachment, message_queue_len)),
+    stop(Host).
+
+receive_traces(Host, Acc) ->
+    receive {trace, Host, 'receive', Message} -> receive_traces(Host, [Message | Acc])
+    after 100 -> lists:reverse(Acc)
+    end.
+
+contains_stray(stray) -> true;
+contains_stray(Tuple) when is_tuple(Tuple) -> contains_stray(tuple_to_list(Tuple));
+contains_stray([Head | Tail]) -> contains_stray(Head) orelse contains_stray(Tail);
+contains_stray(_) -> false.
+
+%% A host restart ends every proxy, the attachment's and one still waiting for its forward;
+%% the client's end ends its attachment through its proxy; and the client's attach while
+%% attached ends the proxy of the attachment before, each with the proxy's one reason.
+proxies_end_with_their_attachment_test_() ->
+    {timeout, 30, fun() ->
+        {ok, Sup} = erx_sdio_sup:start_link(card(#{})),
+        unlink(Sup),
+        Host = whereis(?H),
+        {First, {ok, _}} = proxied_attach(Host),
+        FirstRef = monitor(process, First),
+        {Second, {ok, _}} = proxied_attach(Host),
+        ?assertEqual(detached, down(FirstRef, First)),
+        Waiting = proxy(Host),
+        SecondRef = monitor(process, Second),
+        WaitingRef = monitor(process, Waiting),
+        ?assertExit(_, gen_server:call(Host, defect)),
+        ?assertEqual(detached, down(SecondRef, Second)),
+        ?assertEqual(detached, down(WaitingRef, Waiting)),
+        ok = await_new(?H, Host, 300),
+        Client = spawn(fun() -> receive stop -> ok end end),
+        Proxy = proxy(whereis(?H)),
+        ProxyRef = monitor(process, Proxy),
+        {ok, _} = gen_server:call(Proxy, {attach, Client}, ?CALL_MS),
+        Client ! stop,
+        ?assertEqual(detached, down(ProxyRef, Proxy)),
+        ok = await_attach(whereis(?H), 50),
         stop(Sup)
     end}.
 

@@ -7,22 +7,25 @@ The `sdio` interface (docs/design-wifi.md, "The `sdio` interface";
 abi/services/sdio.txt): both sides of the WiFi domain's way to the SDIO card,
 as erx_driver_ctl is for driver control.
 
-**The client's side** is attach/1 and run/3, gen_server calls to the facet the
-WiFi domain holds, and interrupt/2, which tells the host's interrupt notice
-for an attachment from any other message. A client takes a notice whose
-reference is not its own attachment's as nothing.
+**The client's side** is attach/1, a gen_server call to the facet the WiFi
+domain holds, which answers the attachment's proxy and the caller's monitor of
+it; run/3, a gen_server call to that proxy; and interrupt/2, which tells the
+host's interrupt notice for an attachment from any other message. A client
+takes a notice whose reference is not its own attachment's as nothing, and the
+'DOWN' of its monitor as its attachment's end.
 
 **The storage domain's side** is the mint, start_mint/0, a child of the storage
 domain's supervisor started when the domain's declaration names the
 `wifi_sdio` service, and the facet it starts for each grant to a domain other
 than the system domain, which ends with the mint and with this domain's
-connection to the grantee. The facet passes only an `attach` or a
-`{run, Ref, Steps}` with a reference and a list; it finds the host by its
-registered name at each request, answering `{error, failed}` while none is
-registered, as the facet answers a request whose host ends before it replies.
-It forwards `{attach, Caller}`, Caller the grantee's process that made the call,
-which becomes the host's client, hears its notices and is monitored by it, and
-`{run, Ref, Steps}` as it came.
+connection to the grantee. The facet passes only an `attach`; it finds the
+host by its registered name at each, answering `{error, failed}` while none is
+registered, starts a proxy of the host for the attachment, erx_sdio_proxy, under
+the grant's limits, and forwards it `{attach, Caller}`, Caller the grantee's
+process that made the call, which becomes the host's client and hears its
+notices. The proxy holds the attachment and takes its runs; a grant without
+`max_request`, `in_flight` and `max_heap_size` starts no facet, so no proxy
+runs unbounded.
 
 **The request check**, check/2, is the host's decoder of a list: it admits a
 list only if every step will be built by erx_blk_write's SDIO table, so a list
@@ -58,7 +61,7 @@ commands, for the check and the host's run alike.
 
 %% How long a client waits. An attach is the bring-up, each of its commands within 1 s; a
 %% run is at most the steps of the list in flight before it and its own, each at most two
-%% commands of 1 s (the facet row's in_flight, 2).
+%% commands of 1 s (the grant's in_flight, 2, which the attachment's proxy keeps).
 -define(ATTACH_MS, 30000).
 -define(RUN_MS, (2 * ?ERX_SDIO_STEPS_MAX * 2 * 1000)).
 %% A function's I/O block size register, in its FBR at N00h + 10h and 11h, low byte first;
@@ -69,27 +72,40 @@ commands, for the check and the host's run alike.
 
 -doc """
 Resets the card and makes the caller its one client: the card's function count,
-its I/O OCR, the attachment's reference and the host's pid, which the caller
-monitors, since the host's end, a restart included, is its attachment's end;
-`no_card`, `busy`, a device error, or `failed` while no host is registered, an
-absent peer the caller waits out with erx_ladder's pause.
+its I/O OCR, the attachment's reference, the attachment, its proxy in the storage
+domain, which takes its runs, and the caller's monitor of it, set before the
+answer returns, whose 'DOWN' is the attachment's end, the host's end and restart
+included, with the proxy's reason, `detached` (`noproc` when it ended before the
+monitor was set, `killed` past its heap), never a term of the host's; `no_card`, `busy`, a device
+error, or `failed` while no host is registered, an absent peer the caller waits
+out with erx_ladder's pause.
 """.
--spec attach(pid()) -> {ok, #{ref := reference(), host := pid(), functions := 1..7,
-                              ocr := non_neg_integer()}}
+-spec attach(pid()) -> {ok, #{ref := reference(), attachment := pid(), monitor := reference(),
+                              functions := 1..7, ocr := non_neg_integer()}}
                        | {error, term()}.
 attach(Facet) when is_pid(Facet) ->
-    gen_server:call(Facet, attach, ?ATTACH_MS).
+    case gen_server:call(Facet, attach, ?ATTACH_MS) of
+        {ok, #{attachment := Attachment} = Attached} when is_pid(Attachment) ->
+            {ok, Attached#{monitor => monitor(process, Attachment)}};
+        Refused ->
+            Refused
+    end.
 
 -doc """
-Runs Steps on the attachment Ref names: one result per step; or the index of the
-first step that failed, why, and the results before it, `{refused, Why}` for a
-list the check refused, which runs nothing; or `stale`; or `failed` when no host
-is registered or the host ends before it answers.
+Runs Steps on Attachment, whose reference is Ref: one result per step; or the
+index of the first step that failed, why, and the results before it,
+`{refused, Why}` for a list the check refused, which runs nothing; or `stale`;
+`busy` past the grant's runs in flight; or `failed` when the attachment ends
+before it answers.
 """.
 -spec run(pid(), reference(), [step()]) ->
           {ok, [byte() | binary() | ok]} | {error, {non_neg_integer(), term()}, list()} | {error, term()}.
-run(Facet, Ref, Steps) when is_pid(Facet), is_reference(Ref), is_list(Steps) ->
-    gen_server:call(Facet, {run, Ref, Steps}, ?RUN_MS).
+run(Attachment, Ref, Steps) when is_pid(Attachment), is_reference(Ref), is_list(Steps) ->
+    try
+        gen_server:call(Attachment, {run, Ref, Steps}, ?RUN_MS)
+    catch
+        exit:{Ended, {gen_server, call, _}} when Ended =/= timeout -> {error, failed}
+    end.
 
 -doc "Whether Message is the host's interrupt notice for the attachment Ref.".
 -spec interrupt(term(), reference()) -> boolean().
@@ -130,28 +146,27 @@ grant(System, System, _Limits) ->
 grant(_System, Grantee, Limits) ->
     case erx_connections:connection(Grantee) of
         {ok, Connection} ->
-            erx_facet:start(?MODULE, Limits#{grantee => Grantee, ends_with => [Connection, self()]}, #{});
+            erx_facet:start(?MODULE, Limits#{grantee => Grantee, ends_with => [Connection, self()],
+                                              exports => erx_dist}, #{});
         {error, _} = Error ->
             Error
     end.
 
 -doc false.
-init(_Grant) ->
-    {ok, #{}}.
+init(#{max_request := _, in_flight := _, max_heap_size := _} = Grant) ->
+    {ok, #{limits => maps:with([grantee, exports, max_request, in_flight, max_heap_size], Grant)}}.
 
 -doc false.
 admit(attach, Caller, S) ->
-    forward({attach, Caller}, S);
-admit({run, Ref, Steps} = Run, _Caller, S) when is_reference(Ref), is_list(Steps) ->
-    forward(Run, S);
+    case whereis(erx_sdio_host) of
+        undefined ->
+            {refuse, failed, S};
+        Host ->
+            #{limits := Limits} = S,
+            {forward, erx_sdio_proxy:start(Host, Limits#{facet => self()}), {attach, Caller}, S}
+    end;
 admit(_Request, _Caller, S) ->
     {refuse, badarg, S}.
-
-forward(Request, S) ->
-    case whereis(erx_sdio_host) of
-        undefined -> {refuse, failed, S};
-        Host -> {forward, Host, Request, S}
-    end.
 
 %%% The request check
 

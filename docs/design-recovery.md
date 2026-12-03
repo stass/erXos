@@ -432,9 +432,12 @@ Across domains a client holds a facet by its name in the capability
 registry, never by a pid. A client may monitor the process whose end is
 its attachment's end, which the facet's answer names, as `ether`'s
 offering process monitors the driver its offer answers
-([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0))
-and a drive's client the window proxy
-([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain)).
+([design-wifi.md](design-wifi.md#the-ether-interface-and-wlan0)),
+a drive's client the window proxy
+([design-drives.md](design-drives.md#how-the-grant-reaches-the-media-domain))
+and an `sdio` client its attachment's proxy, which ends with the SDIO
+host and with one reason of its own
+([design-wifi.md](design-wifi.md#the-sdio-interface)).
 The pid is the process the client's attachment lives in, a proxy or
 the driver itself, never the facet the client holds the service by,
 and its end is the client's cue to attach afresh through the facet.
