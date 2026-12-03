@@ -3,7 +3,10 @@
 # frozen_string_literal: true
 
 require 'fileutils'
+require 'tmpdir'
+require 'zlib'
 require_relative 'error'
+require_relative 'fiasco'
 require_relative 'output_directory'
 
 module Erx
@@ -13,11 +16,17 @@ module Erx
   # takes the identifier a crash record carries and finds the bundle of that
   # build and of no other. A bundle is the directory build/debug/BUILD_ID,
   # holding the kernel's image with its debug information as kernel.debug.
+  # That image is the one linked with the packed kernel: both are copied
+  # together when the build takes the kernel to pack (take), and the writer
+  # refuses a pair whose kernel's .gnu_debuglink, the CRC-32 the link writes
+  # of its debug image, is not the bundled image's.
   module DebugBundle
     DIRECTORY = 'build/debug'
     KERNEL = 'kernel.debug'
     # A build identifier as Built#build_id and the debugger print it.
     BUILD_ID = /\A\h{16}\z/
+    # A .gnu_debuglink section: a file name, its padding and a CRC.
+    DEBUGLINK_BYTES_MAX = 4096
 
     module_function
 
@@ -28,18 +37,42 @@ module Erx
       File.join(File.expand_path(root), DIRECTORY, build_id.downcase)
     end
 
-    # Writes the bundle of the boot image whose build identifier is build_id:
-    # kernel_debug, the packed kernel's image with its debug information. The
-    # bundle appears whole or not at all, and replaces one an earlier build of
-    # the same identifier wrote; when two builds of it write at once, either
-    # one's stands, since the same identifier is the same image.
-    def write(root:, build_id:, kernel_debug:)
-      raise Error, "#{kernel_debug}: the kernel's image with debug information is not built" unless File.file?(kernel_debug)
+    # A kernel and its image with debug information as the build took them for its pack.
+    Taken = Data.define(:kernel, :debug)
 
+    # Copies kernel and its image with debug information (Fiasco.debug_image) into
+    # directory, made afresh under root: the kernel the build packs and the image its
+    # bundle holds.
+    def take(root:, kernel:, directory:)
+      debug = Fiasco.debug_image(kernel)
+      raise Error, "#{debug}: the kernel's image with debug information is not built" unless File.file?(debug)
+
+      OutputDirectory.fresh(root: root, path: directory)
+      taken = Taken.new(kernel: File.join(directory, File.basename(kernel)), debug: File.join(directory, KERNEL))
+      FileUtils.cp(kernel, taken.kernel)
+      FileUtils.cp(debug, taken.debug)
+      taken
+    end
+
+    # Writes the bundle of the boot image whose build identifier is build_id from
+    # taken, once the kernel's .gnu_debuglink, read with the toolchain's llvm-objcopy
+    # as a subprocess of runner, names taken's debug image. The bundle appears whole
+    # or not at all, and replaces one an earlier build of the same identifier wrote;
+    # when two builds of it write at once, either one's stands, since the same
+    # identifier is the same image.
+    def write(root:, build_id:, taken:, toolchain:, runner:)
       final = directory(root: root, build_id: build_id)
+      linked = debuglink_crc(taken.kernel, toolchain: toolchain, runner: runner)
+      bundled = Zlib.crc32(File.binread(taken.debug))
+      unless linked == bundled
+        raise Error, format('%<kernel>s was linked with a debug image of CRC-32 0x%<linked>08x, not %<debug>s (0x%<bundled>08x): ' \
+                            'no debug bundle is written for build %<id>s', kernel: taken.kernel, linked: linked,
+                                                                           debug: taken.debug, bundled: bundled, id: build_id)
+      end
+
       staging = "#{final}.#{Process.pid}.new"
       OutputDirectory.fresh(root: root, path: staging)
-      FileUtils.cp(kernel_debug, File.join(staging, KERNEL))
+      FileUtils.cp(taken.debug, File.join(staging, KERNEL))
       FileUtils.rm_rf(final)
       begin
         File.rename(staging, final)
@@ -49,13 +82,31 @@ module Erx
       final
     end
 
-    # The kernel's image with debug information of build_id's bundle under
-    # bundles; raises naming why there is none.
-    def kernel(bundles:, build_id:)
-      path = File.join(bundles, build_id, KERNEL)
-      raise Error, "build #{build_id} has no debug bundle in #{bundles}" unless File.file?(path)
+    # The kernel's image with debug information of build_id's bundle in the tree at
+    # root; raises naming why there is none.
+    def kernel(root:, build_id:)
+      path = File.join(directory(root: root, build_id: build_id), KERNEL)
+      raise Error, "build #{build_id} has no debug bundle in #{File.dirname(path, 2)}" unless File.file?(path)
 
       path
     end
+
+    # The CRC-32 an ELF image's .gnu_debuglink section holds: the debug image's
+    # name, its NUL and padding to four bytes, then the CRC, little-endian as the
+    # kernel's ELF class is.
+    def debuglink_crc(image, toolchain:, runner:)
+      Dir.mktmpdir('erx-debuglink-') do |scratch|
+        section = File.join(scratch, 'debuglink')
+        runner.run([toolchain.program('objcopy'), "--dump-section=.gnu_debuglink=#{section}", image, File.join(scratch, 'copy')],
+                   name: 'debug-bundle-debuglink', deadline: 60)
+        bytes = File.binread(section, DEBUGLINK_BYTES_MAX + 1)
+        name_end = bytes.index("\0")
+        raise Error, "#{image}: its .gnu_debuglink is not a name, padding and a CRC-32" unless
+          name_end && bytes.bytesize <= DEBUGLINK_BYTES_MAX && bytes.bytesize == ((name_end + 4) & ~3) + 4
+
+        bytes.byteslice(-4, 4).unpack1('V')
+      end
+    end
+    private_class_method :debuglink_crc
   end
 end

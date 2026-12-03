@@ -33,7 +33,9 @@ module Erx
 
     def initialize(result)
       @result = result
-      super("command #{result.fetch('state')}; log: #{result.fetch('log')}")
+      # The program by its file name, so the reason says which tool failed.
+      program = File.basename(result.fetch('argv', ['command']).first)
+      super("#{program} #{result.fetch('state')}; log: #{result.fetch('log')}")
     end
   end
 

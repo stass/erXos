@@ -4,6 +4,7 @@
 
 require_relative 'crash_frame'
 require_relative 'debug_bundle'
+require_relative 'fiasco_toolchain'
 require_relative 'kernel_symbols'
 require_relative 'line_escape'
 require_relative 'runner'
@@ -55,14 +56,12 @@ module Erx
 
     module_function
 
-    # Runs tools/erx debug with arguments; the exit status. bundles is the
-    # directory of the debug bundles, by build identifier; tools the directory
-    # of LLVM's binary tools, nil when none is known.
-    def run(arguments, out: $stdout, err: $stderr, input: $stdin, bundles: File.join(ROOT, DebugBundle::DIRECTORY),
-            tools: llvm_tools)
+    # Runs tools/erx debug with arguments; the exit status. root is the tree
+    # whose build holds the debug bundles (DebugBundle).
+    def run(arguments, out: $stdout, err: $stderr, input: $stdin, root: ROOT)
       numeric = arguments.first == '-n'
       path, *words = numeric ? arguments.drop(1) : arguments
-      target = open_target(path, numeric: numeric, bundles: bundles, tools: tools)
+      target = open_target(path, numeric: numeric, root: root)
       emit(out, ["target: #{target.name}"])
       commands = words == ['-'] ? input.each_line.lazy.map(&:split).reject(&:empty?) : [words.empty? ? ['report'] : words]
       commands.map { |command| run_one(target, command, out: out, err: err) }.to_a.all? ? 0 : 1
@@ -88,13 +87,7 @@ module Erx
     def emit(out, lines) = lines.each { |line| out.puts(LineEscape.escape(line)) }
     private_class_method :emit
 
-    # LLVM's binary tools beside the build's clang, ERX_CLANG; nil when it is not set.
-    def llvm_tools
-      compiler = ENV.fetch('ERX_CLANG', '')
-      compiler.empty? ? nil : File.dirname(compiler)
-    end
-
-    def open_target(path, numeric:, bundles:, tools:)
+    def open_target(path, numeric:, root:)
       raise Refusal, USAGE if path.nil? || path == '-'
       raise Refusal, "#{path}: consoles, stubs and recorded runs are unsupported targets of this tool" if path.start_with?('--')
 
@@ -110,40 +103,52 @@ module Erx
       end
       build_id = result.record.fetch('build_id').unpack1('H*')
       RecordTarget.new(name: "crash record #{path}", record: result.record, text: result.text,
-                       names: Names.of(build_id, bundles: bundles, tools: tools, cut: numeric))
+                       names: Names.new(cut: numeric) { bundle_symbols(root: root, build_id: build_id) })
     end
     private_class_method :open_target
 
+    # The kernel's functions of build_id's bundle in the tree at root, read with
+    # the LLVM tools of the build's toolchain (ERX_CLANG, ERX_LLD).
+    def bundle_symbols(root:, build_id:)
+      kernel = DebugBundle.kernel(root: root, build_id: build_id)
+      runner = Runner.new(owner_root: root, log_dir: File.join(root, 'build/logs'))
+      KernelSymbols.read(kernel, toolchain: FiascoToolchain.from_environment, runner: runner)
+    end
+    private_class_method :bundle_symbols
+
     # How a target's addresses are named: from the kernel's functions of the
-    # record's own build, or as numbers alone with the reason, said once.
+    # record's own build, or as numbers alone with the reason, said once. read
+    # gives the functions, or raises naming why there are none; it runs once,
+    # when a command first asks for a name.
     class Names
-      # The names of build_id's bundle under bundles, read with the LLVM tools in tools.
-      def self.of(build_id, bundles:, tools:, cut:)
-        kernel = DebugBundle.kernel(bundles: bundles, build_id: build_id)
-        raise Error, 'ERX_CLANG is not set, so the LLVM tools that read the bundle are not found' if tools.nil?
-
-        runner = Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs'))
-        new(symbols: KernelSymbols.read(kernel, tools: tools, runner: runner), cut: cut)
-      rescue Error => error
-        new(why: error.message)
-      end
-
-      def initialize(symbols: nil, why: nil, cut: false)
-        @symbols = symbols
-        @why = why
+      def initialize(cut:, &read)
         @cut = cut
+        @read = read
       end
 
       # The function and offset an address falls at, or nil.
-      def of(address) = @symbols&.name(address, cut: @cut)
+      def at(address) = symbols&.name(address, cut: @cut)
 
       # The line that says why addresses are numbers, the first time a command
       # that reads the build asks; nothing after that, or with symbols.
       def none_once
-        return [] if @symbols || @said
+        return [] if symbols || @said
 
         @said = true
         ["symbols: none: #{@why}; addresses are numbers"]
+      end
+
+      private
+
+      def symbols
+        return @symbols if defined?(@symbols)
+
+        @symbols = begin
+          @read.call
+        rescue Error, SystemCallError => error
+          @why = error.message
+          nil
+        end
       end
     end
 
@@ -247,7 +252,7 @@ module Erx
       private
 
       def report
-        [*unanswered_warnings, *@names.none_once, *head_lines, *census, *@cpus.map { |entry| cpu_line(entry) },
+        [*unanswered_warnings, *head_lines, *census, *@cpus.map { |entry| cpu_line(entry) },
          *leader_lines, *(@record.key?('trace') ? trace(nil) : []), *@text.map { |line| "text: #{line}" }]
       end
 
@@ -392,7 +397,7 @@ module Erx
 
       # A word as its name and its value, and the function and offset it falls at when it
       # names the kernel's code.
-      def address(name, value) = [name, format('0x%016x', value), *@names.of(value)].join(' ')
+      def address(name, value) = [name, format('0x%016x', value), *@names.at(value)].join(' ')
 
       def cpu_argument(arguments)
         arguments.empty? ? @leader : Debug.number(arguments.first, max: CrashFrame::CPU_LIMIT - 1, what: 'cpu')

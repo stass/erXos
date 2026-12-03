@@ -9,6 +9,7 @@ require_relative 'abi'
 require_relative 'boot_file'
 require_relative 'debug_bundle'
 require_relative 'fiasco'
+require_relative 'fiasco_toolchain'
 require_relative 'generated'
 require_relative 'output_directory'
 require_relative 'pack_tools'
@@ -50,16 +51,19 @@ module Erx
       # The pack tools and the root compile against the generated tree.
       Generated.ensure(root: @root)
       OutputDirectory.fresh(root: @root, path: directory)
+      # The kernel packed and the image its bundle holds, copied together.
+      taken = DebugBundle.take(root: @root, kernel: @kernel, directory: File.join(directory, 'kernel'))
       recipe = File.join(directory, 'recipe')
       fixture = StructuralPack.build(root: @root, directory: recipe, codec: @codec, runner: @runner, tools: tools,
                                      compiler: @compiler, linker: @linker, external: external,
-                                     extra_files: extra_files(stand_in_root, programs, images, jit), first_stage: first_stage)
+                                     extra_files: extra_files(taken.kernel, stand_in_root, programs, images, jit), first_stage: first_stage)
       report = fixture.fetch('report')
       ProductionImage::Machine.development(@platform)
                               .check_single_file(File.size(report.fetch('single_path')), load_address: @fiasco.first_stage_address(@platform))
       header = @codec.decode_layout('erx_pack_header', File.binread(report.fetch('path'), @codec.layout_size('erx_pack_header')))
       build_id = header.fetch('build_id').unpack1('H*')
-      DebugBundle.write(root: @root, build_id: build_id, kernel_debug: Fiasco.debug_image(@kernel))
+      DebugBundle.write(root: @root, build_id: build_id, taken: taken, toolchain: FiascoToolchain.new(compiler: @compiler, linker: @linker),
+                        runner: @runner)
       Built.new(single: report.fetch('single_path'), archive: report.fetch('path'), first_stage: first_stage,
                 index_hash: header.fetch('index_hash').unpack1('H*'), build_id: build_id, flags: header.fetch('flags'))
     end
@@ -77,11 +81,11 @@ module Erx
 
     def first_stage = @fiasco.first_stage_path(@platform)
 
-    def extra_files(stand_in_root, programs, images, jit)
+    def extra_files(kernel, stand_in_root, programs, images, jit)
       stray = jit - images.keys
       raise Error, "jit names #{stray.join(', ')}, which images does not pack" unless stray.empty?
 
-      files =[{ path: @codec.fixed_bytes('boot_kernel_path'), snapshot: @kernel },
+      files = [{ path: @codec.fixed_bytes('boot_kernel_path'), snapshot: kernel },
                { path: @codec.fixed_bytes('boot_sigma0_path'), snapshot: @fiasco.sigma0_path }]
       files << { path: @codec.fixed_bytes('boot_stand_in_root_path'), snapshot: stand_in_root } if stand_in_root
       files.concat(programs.map { |path, file| { path: path, snapshot: file } })

@@ -33,16 +33,16 @@ class DebugTest < Minitest::Test
   end
 
   # The lines tools/erx debug prints for target bytes, its status and what it said on
-  # standard error. bundles is where it looks for debug bundles, none by default, and
+  # standard error. root is the tree whose build it looks for debug bundles in, none by default, and
   # the line saying there is none is left out unless none is true.
-  def debug(bytes, *command, numeric: true, bundles: nil, none: false)
+  def debug(bytes, *command, numeric: true, root: nil, none: false)
     Dir.mktmpdir('debug-test') do |directory|
       path = File.join(directory, 'target')
       File.binwrite(path, bytes)
       out = StringIO.new
       err = StringIO.new
       status = Erx::Debug.run([*(numeric ? ['-n'] : []), path, *command], out: out, err: err,
-                                                                       bundles: bundles || File.join(directory, 'bundles'))
+                                                                       root: root || directory)
       lines = out.string.lines.map(&:chomp).drop(1)
       [none ? lines : lines.grep_v(/\Asymbols: none: /), status, err.string]
     end
@@ -53,7 +53,7 @@ class DebugTest < Minitest::Test
   LONG = "erx_debug_test_a_function_whose_name_is_longer_than_the_symbol_table_keeps_#{'x' * 20}".freeze
   SOURCE = "long first(long a) { return a * 3 + 1; }\nlong #{LONG}(long a) { return first(a) * 5 + a; }\n".freeze
 
-  # A bundles directory holding, under build, an object of SOURCE as the kernel's
+  # A tree whose build holds the bundle of build, an object of SOURCE as the kernel's
   # image: its functions lie from address 0 in the order of SOURCE.
   def with_bundle(build: BUILD)
     compiler = ENV.fetch('ERX_CLANG', '')
@@ -62,26 +62,26 @@ class DebugTest < Minitest::Test
     Dir.mktmpdir('debug-test-bundle') do |directory|
       source = File.join(directory, 'kernel.c')
       File.write(source, SOURCE)
-      FileUtils.mkdir_p(File.join(directory, 'bundles', build))
-      kernel = File.join(directory, 'bundles', build, Erx::DebugBundle::KERNEL)
-      assert system(compiler, '--target=aarch64-none-elf', '-O1', '-ffreestanding', '-c', source, '-o', kernel)
-      yield File.join(directory, 'bundles')
+      bundle = Erx::DebugBundle.directory(root: directory, build_id: build)
+      FileUtils.mkdir_p(bundle)
+      assert system(compiler, '--target=aarch64-none-elf', '-O1', '-ffreestanding', '-c', source, '-o', File.join(bundle, Erx::DebugBundle::KERNEL))
+      yield directory
     end
   end
 
   def test_addresses_are_named_from_the_bundle_of_the_records_build
-    with_bundle do |bundles|
+    with_bundle do |root|
       named = record(frames: [0x4, 0x10])
-      lines, status, = debug(named, 'bt', numeric: false, bundles: bundles, none: true)
+      lines, status, = debug(named, 'bt', numeric: false, root: root, none: true)
       assert_equal 0, status
       assert_match(/\A#0 0x0000000000000004 first\+0x4\z/, lines.first)
       assert_match(/\A#1 0x0000000000000010 #{LONG}\+0x4\z/, lines.last)
-      cut, = debug(named, 'bt', bundles: bundles)
+      cut, = debug(named, 'bt', root: root)
       assert_match(/\A#1 0x0000000000000010 #{LONG[0, 64]}\+0x4\z/, cut.last)
-      registers, = debug(named, 'regs', bundles: bundles)
+      registers, = debug(named, 'regs', root: root)
       assert_includes registers, 'pc 0x0000000000000004 first+0x4'
       assert_includes registers, 'gpr0 0x0000000000001000'
-      report, = debug(named, 'report', numeric: false, bundles: bundles, none: true)
+      report, = debug(named, 'report', numeric: false, root: root, none: true)
       assert_includes report, '#0 0x0000000000000004 first+0x4'
       refute(report.any? { |line| line.start_with?('symbols: none') })
     end
@@ -90,10 +90,10 @@ class DebugTest < Minitest::Test
   # Seeded fault: a lookup that takes the only bundle there is, whatever its build,
   # names these frames.
   def test_a_record_of_another_build_is_never_named
-    with_bundle(build: '0123456789abcdef') do |bundles|
-      lines, status, = debug(record(frames: [0x4]), 'bt', bundles: bundles, none: true)
+    with_bundle(build: '0123456789abcdef') do |root|
+      lines, status, = debug(record(frames: [0x4]), 'bt', root: root, none: true)
       assert_equal 0, status
-      assert_equal ["symbols: none: build #{BUILD} has no debug bundle in #{bundles}; addresses are numbers", '#0 0x0000000000000004'],
+      assert_equal ["symbols: none: build #{BUILD} has no debug bundle in #{root}/build/debug; addresses are numbers", '#0 0x0000000000000004'],
                    lines
     end
   end
@@ -103,9 +103,9 @@ class DebugTest < Minitest::Test
       path = File.join(directory, 'target')
       File.binwrite(path, record)
       out = StringIO.new
-      Erx::Debug.run(['-n', path, '-'], out: out, err: StringIO.new, bundles: directory, input: StringIO.new("show panic\nbt\nregs\nreport\n"))
+      Erx::Debug.run(['-n', path, '-'], out: out, err: StringIO.new, root: directory, input: StringIO.new("show panic\nbt\nregs\nreport\n"))
       said = out.string.lines.grep(/\Asymbols: none: /)
-      assert_equal ["symbols: none: build #{BUILD} has no debug bundle in #{directory}; addresses are numbers\n"], said
+      assert_equal ["symbols: none: build #{BUILD} has no debug bundle in #{directory}/build/debug; addresses are numbers\n"], said
       assert_equal 'cause: panic', out.string.lines[1].chomp
     end
   end
@@ -160,11 +160,11 @@ class DebugTest < Minitest::Test
     assert_equal ['kernel trace rings did not record'], debug(none, 'trace').first
   end
 
-  def test_report_warns_first_of_a_cpu_that_did_not_answer
+  def test_report_warns_of_a_cpu_that_did_not_answer_after_the_symbols_line
     lines, status, = debug(record, numeric: false, none: true)
     assert_equal 0, status
-    assert_match(/\Acpu 3 did not answer the stop and may still run/, lines.first)
-    assert_match(/\Asymbols: none: build #{BUILD} has no debug bundle/, lines[1])
+    assert_match(/\Asymbols: none: build #{BUILD} has no debug bundle/, lines.first)
+    assert_match(/\Acpu 3 did not answer the stop and may still run/, lines[1])
     assert_includes lines, 'cpu 1 waiting pc 0xffff000000083000 sp 0xffff000000120000 lock 0xffff000000dead00'
     assert_includes lines, '#1 0xffff000000080100'
     assert_includes lines, 'text: log line'

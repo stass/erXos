@@ -59,13 +59,14 @@ class NativeMachineStopTest < Minitest::Test
   # The judge's hold on a waiting CPU's lock (docs/design-debugger.md, "The record's CPU
   # entries"): its aux is the address of the lock the variant names, from llvm-nm's
   # listing, in which a file-static C++ variable carries the _ZL mangling.
-  LISTING = "_ZL30__libc_backend_printf_spinlock d ffff00008004a0a8 8\n" \
-            "erx_test_stop_spin_lock B ffff000080052000 8\n_ZL3abcd d ffff000080000000 8\nmain T 1000\n"
+  LISTING = "ffff00008004a0a8 0000000000000008 d _ZL30__libc_backend_printf_spinlock\n" \
+            "ffff000080052000 0000000000000008 B erx_test_stop_spin_lock\nffff000080000000 0000000000000008 d _ZL3abcd\n" \
+            "0000000000001000 0000000000000000 T main\n"
   SPIN = M::VARIANTS.find { |variant| variant.name == 'spin-held' }
   SPIN_STATES = %w[stopped waiting leader unanswered].freeze
   STOPPED_RUN = M::VARIANTS.first
   # Rcu::_rcu, the global RCU state, 0x28 bytes, whose lock is at 0x11 in it.
-  RCU_LISTING = "_ZN3Rcu4_rcuE D ffff00008004a0b0 28\n#{LISTING}"
+  RCU_LISTING = "ffff00008004a0b0 0000000000000028 D _ZN3Rcu4_rcuE\n#{LISTING}"
 
   def entries(aux)
     { 'cpus' => [0, aux, 0, 0].each_with_index.map { |word, cpu| { 'cpu' => cpu, 'aux' => word } } }
@@ -115,7 +116,7 @@ class NativeMachineStopTest < Minitest::Test
                    M.lock_problems(entries(aux), SPIN_STATES, SPIN, symbols)
     end
     assert_equal ['no single symbol erx_test_stop_spin_lock'], M.lock_problems(entries(0), SPIN_STATES, SPIN, {})
-    twice = M.kernel_symbols("_ZL23erx_test_stop_spin_lock b ffff000080060000 8\n#{LISTING}")
+    twice = M.kernel_symbols("ffff000080060000 0000000000000008 b _ZL23erx_test_stop_spin_lock\n#{LISTING}")
     assert_equal ['no single symbol erx_test_stop_spin_lock'], M.lock_problems(entries(0xffff000080052000), SPIN_STATES, SPIN, twice)
   end
 

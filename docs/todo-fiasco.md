@@ -120,7 +120,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      the layout table, the walkers checked and resolved and the inspection table, each with the command that first reads it; a published build's
      bundle kept with its release records and found by the tool (decision 4: the tool looks in the tree's `build/debug` alone); source lines
      beside a frame's full name, which needs a tool choice (`llvm-symbolizer` is not named by the design); build/debug holds one bundle per
-     image identifier and is never pruned; the memory image
+     image identifier and is never pruned, and a bundle's `kernel.debug` keeps the build host's paths in its debug information (both matter once
+     published bundles are kept); the memory image
      reader (the ELF core's headers, segments and register notes) and the anchor reader and search, each with its fuzz target; the commands
      that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `x`, `whatis`, `audit`, `save`), `bt` of a CPU other than
      the leader, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a

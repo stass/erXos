@@ -714,7 +714,13 @@ under the build identifier, as the directory `build/debug/BUILD_ID`, the
 identifier the boot image's header carries:
 
 * each image with its debug information: the kernel's (on Fiasco,
-  `fiasco.debug`), as `kernel.debug`, and the root task's;
+  `fiasco.debug`), as `kernel.debug`, and the root task's. Each is the one
+  linked with the image the boot image packs: the build copies the two
+  together when it takes the image to pack, and packs that copy; the
+  writer refuses, with no bundle written, a pair whose packed image does
+  not name its debug image (on Fiasco, the CRC-32 the kernel's link writes
+  into its `.gnu_debuglink` is not that of `kernel.debug`), so a stale
+  debug image beside a relinked kernel names no frame wrongly;
 * the **layout table**: for every type a walker or the tool names, its
   size, and each named field's offset, size and encoding;
 * the walkers, checked and resolved;

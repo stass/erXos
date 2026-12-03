@@ -10,6 +10,7 @@ require_relative 'crash_frame'
 require_relative 'debug'
 require_relative 'fiasco'
 require_relative 'fiasco_toolchain'
+require_relative 'kernel_symbols'
 require_relative 'platform'
 require_relative 'qemu'
 require_relative 'runner'
@@ -181,18 +182,14 @@ module Erx
       end
     end
 
-    # The test kernel's symbols, name => the addresses of its object, from llvm-nm's POSIX
-    # listing of its ELF with symbols (fiasco.debug): one line per symbol, its name, type,
-    # address and size in hex, a symbol without a size an empty object. A file-static C++ variable goes by its C name, without the internal
-    # linkage's mangling _ZL<length>, and a name the listing gives twice has no address.
+    # The test kernel's symbols, name => the addresses of its object, from the listing
+    # of its ELF with symbols (fiasco.debug) KernelSymbols.listed reads. A file-static
+    # C++ variable goes by its C name, without the internal linkage's mangling
+    # _ZL<length>, and a name the listing gives twice has no address.
     def kernel_symbols(listing)
-      listing.each_line.each_with_object({}) do |line, symbols|
-        name, _type, value, size = line.split
-        next unless value&.match?(/\A\h{1,16}\z/) && (size.nil? || size.match?(/\A\h{1,16}\z/))
-
-        key = c_name(name)
-        address = value.to_i(16)
-        symbols[key] = symbols.key?(key) ? nil : address...(address + (size || '0').to_i(16))
+      KernelSymbols.listed(listing).each_with_object({}) do |symbol, symbols|
+        key = c_name(symbol.name)
+        symbols[key] = symbols.key?(key) ? nil : symbol.range
       end
     end
 
@@ -282,7 +279,7 @@ module Erx
       # beside it.
       def symbols(kernel, variant)
         nm = FiascoToolchain.new(compiler: @compiler, linker: @linker).program('nm')
-        result = @runner.run([nm, '--defined-only', '--format=posix', Fiasco.debug_image(kernel)],
+        result = @runner.run([nm, '--defined-only', '--print-size', Fiasco.debug_image(kernel)],
                              name: "machine-stop-#{variant.name}-symbols", deadline: 60)
         NativeMachineStop.kernel_symbols(BoundedFile.read(result.fetch('log'), maximum: SYMBOLS_BYTES))
       end
