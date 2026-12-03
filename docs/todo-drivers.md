@@ -356,8 +356,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   record (`manifest.rb` refuses a `clock` on an unclocked kind). Its timeout clock is
   unverified. The Pi 4's SDIO host finds its base clock through the same function
   (`erx_blk_sdhci:base_clock/2`), so a legacy-controller field the board shows wrong (design-wifi.md,
-  F4) meets the same gap; one the board shows zero needs the `brcm,bcm2835-sdhci` row
-  (`include/erx/device_kinds.h`) marked clocked and the measured rate in `raspi4b.json`.
+  F4) meets the same gap.
 * [Low] erx_blk_sd, EMMC2's timeout clock at the 50 MHz card clock: the board probe timed
   1 kHz at 25 MHz and 400 kHz only (research-sd-board-probe.md); when high speed is built,
   time one deliberate data timeout at 50 MHz. Counter 3's interval falls below the 1 s
@@ -953,6 +952,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the `sdio` record carries none of the quirks the design lists (32-bit access, the capabilities replaced, no
   high-speed enable, the base clock from `clock`), so `erx_sdio_host` holds the largest block, 1,024 bytes, as its
   own constant, and its clock is 0. The record and its kinds row take them as data.
+* [High] WiFi, the legacy controller's base clock ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4):
+  the board shows the `capabilities` base-clock field zero, and the `brcm,bcm2835-sdhci` row
+  (`include/erx/device_kinds.h`) is not marked clocked, so `raspi4b.json` cannot carry a rate and every
+  attach is refused with `no_base_clock` before CMD5. The rate the firmware sets is unmeasured:
+  `erx_blk_sd_probe:base_clock_hz/1` needs timed block reads of an identified card, which the SDIO host
+  cannot make before one. Blocks F1, F2, M4 and F15 on the board.
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR and
   FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not layouts of
   `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments are. Declare them there as `wire_le` layouts with `bits`
