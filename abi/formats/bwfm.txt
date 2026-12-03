@@ -86,8 +86,8 @@ limit bwfm_chip_rom_pointer u32 0xfc
 # The CYW43455 is chip 0x4345 at every revision but 9, which is the 43456 (c:377-381).
 limit bwfm_chip_43455 u32 0x4345
 limit bwfm_chip_43456_rev u32 9
-# The enumeration ROM is read as one block of at most this many bytes, erXos's bound,
-# since neither driver bounds its walk (docs/design-wifi.md, "The ROM and the RAM").
+# The enumeration ROM is read from its pointer to the end of the page of this many bytes
+# that holds it, erXos's bound, since neither driver bounds its walk (docs/design-wifi.md, "The ROM and the RAM").
 limit bwfm_erom_bytes u32 4096
 # The ROM is a table of 32-bit descriptors whose low 4 bits give the type: a component,
 # a master port, an address (bit 3 set when a second word carries the address's high

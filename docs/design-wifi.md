@@ -862,10 +862,11 @@ address, and the station shows it at `/proc`, which is W1's line.
 by walking the chip's enumeration ROM from the pointer in the common
 core's register `0xfc` (`bwfmreg.h:34`; `bwfm.c:1128-1242`; brcmfmac
 `chip.c:905-962`), so no core's address is written into erXos. The
-chip process reads the ROM as one block of at most `bwfm_erom_bytes`,
-4,096, in one list, one CMD53 for each 32 KiB backplane window the
-block touches, since an access past a window's end would reach function
-1's own registers, and `erx_bwfm_chip` decodes it with a
+chip process reads the ROM as one block, from its pointer to the end
+of the 4 KiB page that holds it (`bwfm_erom_bytes`, 4,096), in one list,
+so the read never passes the ROM's page, nor the 32 KiB backplane
+window that holds the page, past whose end an access would reach
+function 1's own registers; and `erx_bwfm_chip` decodes it with a
 cursor that every descriptor advances: a component without its second
 descriptor, an address descriptor that runs past the block, or a block
 with no end-of-table descriptor is refused, and so is a ROM that names

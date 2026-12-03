@@ -9,10 +9,10 @@ capability and bank words into the RAM's size, as OpenBSD's
 `bwfm_chip_dmp_erom_scan` and `bwfm_chip_tcm_ramsize` find them
 (bwfm.c:1128-1242, 1533-1557).
 
-Every word comes from the chip. The ROM is read as one block of
-`bwfm_erom_bytes`, in one read for each 32 KiB backplane window it touches
-(`rom_reads/1`), since an access past a window's end would reach function 1's
-own registers. The block is walked with a cursor that each descriptor
+Every word comes from the chip. The ROM is read as one block from its pointer
+to the end of the `bwfm_erom_bytes` (4 KiB) page that holds the pointer
+(`rom_read/1`), so the read never passes the page the ROM starts in, nor the
+32 KiB backplane window that holds it. The block is walked with a cursor that each descriptor
 advances: a component is two descriptors, an address descriptor one, or two
 when it is wide, and one or two more when a size descriptor follows it. A
 component without its second descriptor is refused, and so is a block that
@@ -31,12 +31,13 @@ without the common core, the SDIO device core or the ARM CR4.
 
 The RAM is the sum of the CR4's banks, `(size + 1)` blocks of 8 KiB, or of
 1 KiB where the bank says so, over the two 4-bit bank counts of its capability
-word: at most 30 banks of 1 MiB, so the top of RAM stays inside 32 bits.
+word, read together with them (`ram_size/2`): at most 30 banks of 1 MiB, so the
+top of RAM stays inside 32 bits.
 """.
 
 -include("generated/erx_abi.hrl").
 
--export([rom_reads/1, cores/1, banks/1, ram_size/1]).
+-export([rom_read/1, cores/1, banks/1, ram_size/2]).
 
 -export_type([name/0, core/0, cores/0, reason/0]).
 
@@ -47,8 +48,7 @@ word: at most 30 banks of 1 MiB, so the top of RAM stays inside 32 bits.
 -type core() :: #{revision := byte(), base := address(), wrapper := address() | none}.
 -type cores() :: #{name() => core()}.
 -doc """
-Why the chip was refused: a ROM pointer not word-aligned or whose block passes
-the top of the address space (`rom_pointer`), a block that ends before its
+Why the chip was refused: a ROM pointer not word-aligned (`rom_pointer`), a block that ends before its
 end-of-table descriptor (`no_end`), a component without its second descriptor
 (`component`), a core the bring-up uses named twice (`duplicate`), missing
 (`missing`), or without its base or its wrapper (`address`).
@@ -56,20 +56,14 @@ end-of-table descriptor (`no_end`), a component without its second descriptor
 -type reason() :: rom_pointer | no_end | component | address | {duplicate | missing, name()}.
 
 -doc """
-The reads of the ROM block from the common core's ROM pointer: `{Address,
-Length}`, one for each backplane window the block touches, in order.
+The read of the ROM block from the common core's ROM pointer: `{Address, Length}`,
+to the end of the 4 KiB page that holds the pointer.
 """.
--spec rom_reads(address()) -> {ok, [{address(), pos_integer()}, ...]} | {error, {chip, rom_pointer}}.
-rom_reads(Pointer) when Pointer band 3 =:= 0, Pointer + ?ERX_BWFM_EROM_BYTES =< 1 bsl 32 ->
-    {ok, reads(Pointer, ?ERX_BWFM_EROM_BYTES)};
-rom_reads(_Pointer) ->
+-spec rom_read(address()) -> {ok, {address(), 4..?ERX_BWFM_EROM_BYTES}} | {error, {chip, rom_pointer}}.
+rom_read(Pointer) when Pointer band 3 =:= 0 ->
+    {ok, {Pointer, ?ERX_BWFM_EROM_BYTES - Pointer rem ?ERX_BWFM_EROM_BYTES}};
+rom_read(_Pointer) ->
     {error, {chip, rom_pointer}}.
-
-reads(_Address, 0) ->
-    [];
-reads(Address, Bytes) ->
-    Length = min(Bytes, ?ERX_BWFM_WINDOW_BYTES - (Address band ?ERX_BWFM_WINDOW_OFFSET_MASK)),
-    [{Address, Length} | reads(Address + Length, Bytes - Length)].
 
 -doc "The ROM block's cores the bring-up uses, by name.".
 -spec cores(binary()) -> {ok, cores()} | {error, {chip, reason()}}.
@@ -191,9 +185,13 @@ banks(Cap) ->
     (Cap band ?ERX_BWFM_CR4_CAP_BANKS_A_MASK)
         + ((Cap band ?ERX_BWFM_CR4_CAP_BANKS_B_MASK) bsr ?ERX_BWFM_CR4_CAP_BANKS_B_SHIFT).
 
--doc "The RAM's size in bytes from each bank's information word, in bank order.".
--spec ram_size([0..16#FFFFFFFF]) -> non_neg_integer().
-ram_size(Banks) ->
+-doc """
+The RAM's size in bytes from the capability word and each of its banks' information
+words, in bank order, one for each bank the capability word counts.
+""".
+-spec ram_size(0..16#FFFFFFFF, [0..16#FFFFFFFF]) -> 0..30 * 1024 * 1024.
+ram_size(Cap, Banks) ->
+    length(Banks) =:= banks(Cap) orelse error(badarg, [Cap, Banks]),
     lists:sum([((Info band ?ERX_BWFM_CR4_BANK_SIZE_MASK) + 1) * block(Info) || Info <- Banks]).
 
 block(Info) when Info band ?ERX_BWFM_CR4_BANK_1K =/= 0 -> 1024;

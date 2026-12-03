@@ -1,9 +1,8 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
-%% EUnit cases of erx_bwfm_chip (docs/design-wifi.md, "The ROM and the RAM") and of the
-%% bring-up's wait table (docs/design-wifi.md, "Waits"), over synthetic enumeration ROMs
-%% built from descriptors as bwfmreg.h:120-163 lays them out.
+%% EUnit cases of erx_bwfm_chip (docs/design-wifi.md, "The ROM and the RAM"), over
+%% synthetic enumeration ROMs built from descriptors as bwfmreg.h:120-163 lays them out.
 
 -module(erx_bwfm_chip_tests).
 -include_lib("eunit/include/eunit.hrl").
@@ -88,21 +87,21 @@ component_without_wrappers_is_not_a_core_test() ->
                [component(16#83E, 0, 0, 3), address(16#18003000, 0)], ?END]),
     ?assertEqual({error, {chip, {missing, arm_cr4}}}, ?C:cores(Rom)).
 
-rom_reads_stay_in_one_window_test() ->
-    ?assertEqual({ok, [{16#18109000, 4096}]}, ?C:rom_reads(16#18109000)),
-    ?assertEqual({ok, [{16#18107C00, 1024}, {16#18108000, 3072}]}, ?C:rom_reads(16#18107C00)),
-    ?assertEqual({error, {chip, rom_pointer}}, ?C:rom_reads(16#18109002)),
-    ?assertEqual({error, {chip, rom_pointer}}, ?C:rom_reads(16#FFFFF004)).
+rom_read_ends_at_its_page_test() ->
+    ?assertEqual({ok, {16#18109000, 4096}}, ?C:rom_read(16#18109000)),
+    ?assertEqual({ok, {16#18107C00, 1024}}, ?C:rom_read(16#18107C00)),
+    ?assertEqual({ok, {16#18107FFC, 4}}, ?C:rom_read(16#18107FFC)),
+    ?assertEqual({ok, {16#FFFFF004, 4092}}, ?C:rom_read(16#FFFFF004)),
+    ?assertEqual({error, {chip, rom_pointer}}, ?C:rom_read(16#18109002)).
 
-rom_reads_property_test() ->
+rom_read_property_test() ->
     rand:seed(exsss, {5, 1, 1}),
     lists:foreach(
       fun(_) ->
-              Pointer = rand:uniform(1 bsl 30) * 4,
-              {ok, Reads} = ?C:rom_reads(Pointer),
-              ?assertEqual(4096, lists:sum([L || {_, L} <- Reads])),
-              ?assertEqual(Pointer, element(1, hd(Reads))),
-              [?assertEqual(A bsr 15, (A + L - 1) bsr 15) || {A, L} <- Reads]
+              Pointer = (rand:uniform(1 bsl 30) - 1) * 4,
+              {ok, {Pointer, Length}} = ?C:rom_read(Pointer),
+              ?assert(Length >= 4 andalso Length rem 4 =:= 0),
+              ?assertEqual(Pointer bsr 12, (Pointer + Length - 1) bsr 12)
       end, lists:seq(1, 2000)).
 
 ram_size_sums_the_banks_test() ->
@@ -110,9 +109,10 @@ ram_size_sums_the_banks_test() ->
     ?assertEqual(30, ?C:banks(16#FFFFFFFF)),
     ?assertEqual(0, ?C:banks(0)),
     %% The 43455's 800 KiB: one bank of 64 blocks of 8 KiB, three of 1 KiB blocks.
-    ?assertEqual(800 * 1024, ?C:ram_size([16#3F, 16#200 bor 16#7F, 16#200 bor 16#7F, 16#200 bor 16#1F])),
-    ?assertEqual(8192, ?C:ram_size([0])),
-    ?assertEqual(1024, ?C:ram_size([16#200])).
+    ?assertEqual(800 * 1024, ?C:ram_size(16#13, [16#3F, 16#200 bor 16#7F, 16#200 bor 16#7F, 16#200 bor 16#1F])),
+    ?assertEqual(8192, ?C:ram_size(1, [0])),
+    ?assertEqual(1024, ?C:ram_size(16#10, [16#200])),
+    ?assertError(badarg, ?C:ram_size(16#11, [0])).
 
 ram_size_property_test() ->
     rand:seed(exsss, {5, 1, 2}),
@@ -121,13 +121,9 @@ ram_size_property_test() ->
               Cap = rand:uniform(1 bsl 32) - 1,
               Count = ?C:banks(Cap),
               ?assert(Count =< 30),
-              Size = ?C:ram_size([rand:uniform(1 bsl 32) - 1 || _ <- lists:seq(1, Count)]),
+              Size = ?C:ram_size(Cap, [rand:uniform(1 bsl 32) - 1 || _ <- lists:seq(1, Count)]),
               ?assert(Size =< 30 * ?MiB),
               ?assert(16#198000 + Size < 1 bsl 32)
       end, lists:seq(1, 5000)),
-    ?assertEqual(30 * ?MiB, ?C:ram_size(lists:duplicate(30, 16#7F))).
+    ?assertEqual(30 * ?MiB, ?C:ram_size(16#FF, lists:duplicate(30, 16#7F))).
 
-%% The bring-up's seven waits and their bounds (docs/design-wifi.md, "Waits").
-wait_table_names_every_wait_with_its_bound_test() ->
-    ?assertEqual(#{f1_ready => 3000, alp => 1000, core_reset => 20, core_release => 20,
-                   kso => 1000, ht => 1000, f2_ready => 3000}, erx_abi_waits:wifi()).

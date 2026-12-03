@@ -153,6 +153,25 @@ class AbiSchemaTest < Minitest::Test
     assert_equal({ 4 => 'a', 5 => 'b' }, translation.map)
   end
 
+  # A wait row names its group, its name and the limit that bounds it
+  # (docs/design-wifi.md, "Waits"): the bound is a positive limit and a name
+  # comes once in its group, so the table erx_bwfm_boot runs has one bound a row.
+  def test_wait_rows_keep_their_groups_and_bounds
+    model = schema("limit poll_ms u32 10\nlimit ready_ms u32 3000\n" \
+                   "wait wifi f1_ready ready_ms\nwait wifi alp poll_ms\nwait bt reset ready_ms\n")
+    assert_equal({ 'bt' => { 'reset' => 3000 }, 'wifi' => { 'alp' => 10, 'f1_ready' => 3000 } }, model.waits)
+  end
+
+  def test_wait_row_refuses_a_bad_line
+    { "wait wifi alp missing_ms\n" => /alp: missing_ms is not a limit/,
+      "limit zero_ms u32 0\nwait wifi alp zero_ms\n" => /alp: its bound must be positive/,
+      "limit poll_ms u32 10\nwait wifi alp poll_ms\nwait wifi alp poll_ms\n" => /wait alp comes twice in wifi/,
+      "limit poll_ms u32 10\nwait wifi alp\n" => /expected 3 fields for wait/ }.each do |lines, message|
+      error = assert_raises(Erx::ABI::SchemaError) { schema(lines) }
+      assert_match(message, error.message)
+    end
+  end
+
   def test_integer_translation_refuses_a_bad_line
     { "  map 0x100 a\n" => /outside 0\.\.255/, "  omit 4 none\n" => /map lines only/,
       "  map 4 a\n  map 0x04 b\n" => /duplicate translation source/,

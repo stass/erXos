@@ -7,19 +7,18 @@ require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
 # Runs the EUnit cases of the chip's cores (test/erlang/erx_bwfm_chip_tests.erl and
-# erx_bwfm_nvram_tests.erl; docs/design-wifi.md, "The ROM and the RAM", "The NVRAM" and
-# "Waits"), compiled from source on stock's emulator. Then each seeded fault is planted and
+# erx_bwfm_nvram_tests.erl; docs/design-wifi.md, "The ROM and the RAM", and "The NVRAM"),
+# compiled from source on stock's emulator. Then each seeded fault is planted and
 # must fail its case: a ROM without an end accepted, a wide address's high word read as a
 # descriptor, a bank count read past its four bits, an NVRAM comment line kept, the word
-# count truncated to 8 bits, the token's complement dropped, a malformed macaddr accepted, a
-# second macaddr accepted, and a wait's bound removed from the generated table.
+# count truncated to 8 bits, the token's complement dropped, a malformed macaddr accepted, and a
+# second macaddr accepted.
 class ErxBwfmChipTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_wifi].freeze
   TESTS = %w[test/erlang/erx_bwfm_chip_tests.erl test/erlang/erx_bwfm_nvram_tests.erl].freeze
   CHIP = 'erlang/apps/erx_wifi/src/erx_bwfm_chip.erl'
   NVRAM = 'erlang/apps/erx_wifi/src/erx_bwfm_nvram.erl'
-  WAITS = File.join(Erx::Generated::OUTPUT, 'erlang/apps/erx/src/generated/erx_abi_waits.erl')
 
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
@@ -48,10 +47,7 @@ class ErxBwfmChipTest < Minitest::Test
               case_name: 'macaddr_forms_test'),
     Fault.new(name: 'a second macaddr accepted', source: NVRAM,
               from: '[_, _ | _] -> throw(macaddr)', to: '[Mac, _ | _] -> address(Mac)',
-              case_name: 'second_macaddr_is_refused_test'),
-    Fault.new(name: "a wait's bound removed", source: WAITS,
-              from: "      ht => 1000,\n", to: "",
-              case_name: 'wait_table_names_every_wait_with_its_bound_test')
+              case_name: 'second_macaddr_is_refused_test')
   ].freeze
 
   def test_chip_cores_pass_under_eunit

@@ -132,21 +132,20 @@ check({error, {chip, Reason}}) ->
     refused.
 
 cr4_round() ->
-    Count = ?C:banks(rand:uniform(1 bsl 32) - 1),
+    Cap = rand:uniform(1 bsl 32) - 1,
+    Count = ?C:banks(Cap),
     true = Count =< 30,
-    Size = ?C:ram_size([rand:uniform(1 bsl 32) - 1 || _ <- lists:seq(1, Count)]),
+    Size = ?C:ram_size(Cap, [rand:uniform(1 bsl 32) - 1 || _ <- lists:seq(1, Count)]),
     true = Size =< 30 * 1024 * 1024 andalso 16#198000 + Size < 1 bsl 32.
 
 pointer_round() ->
     Pointer = rand:uniform(1 bsl 32) - 1,
-    case ?C:rom_reads(Pointer) of
-        {ok, Reads} ->
-            true = Pointer band 3 =:= 0 andalso Pointer + 4096 =< 1 bsl 32,
-            4096 = lists:sum([L || {_, L} <- Reads]),
-            [true = A bsr 15 =:= (A + L - 1) bsr 15 || {A, L} <- Reads];
-        {error, {chip, rom_pointer}} ->
-            true = Pointer band 3 =/= 0 orelse Pointer + 4096 > 1 bsl 32
-    end.
+case ?C:rom_read(Pointer) of
+    {ok, {Pointer, Length}} ->
+        true = Pointer band 3 =:= 0 andalso Length >= 4 andalso Pointer bsr 12 =:= (Pointer + Length - 1) bsr 12;
+    {error, {chip, rom_pointer}} ->
+        true = Pointer band 3 =/= 0
+end.
 
 pick(List) -> lists:nth(rand:uniform(length(List)), List).
 
