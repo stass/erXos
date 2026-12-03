@@ -109,17 +109,35 @@ module Erx
                  .map { |site| Chokepoints::Site.new(glob: site) },
           seed: { 'liberx/system/dom_life.c' => "status = erx_dom_lib_session(lib, id, 0, \"x\", 1, pid, &created);\n" }
         ),
-        # The apply phase runs a plan only from the library's own entries,
-        # which planned it: no other file names erx_dom_lib_apply, so no
-        # caller applies a plan it built itself.
+        # dom_apply.h is the library's own: the apply phase runs a plan
+        # only from the library's entries, which planned it, so no caller applies
+        # a plan it built itself; and the device clocks are asked only as the
+        # root's view is built (erx_dom_boot_view), once, before the library is
+        # named or any device given, so no later caller resends a clock row or
+        # writes a live entry's clock (docs/design-board-sensors.md, "Device clocks").
         Chokepoints::Forbidden.new(
           name: 'dom-apply-private',
-          rule: "only the library's own entries (#{DOM_APPLY}, #{DOM_BOOT}) apply a plan with erx_dom_lib_apply",
+          rule: "only the library's own files (#{DOM_APPLY}, #{DOM_BOOT}) name #{DOM_APPLY_HEADER}'s entries, " \
+                'erx_dom_lib_apply and erx_dom_boot_clocks',
           design: 'docs/design-system.md#the-domain-library',
           scope: Chokepoints::Scope.new(own: true, extra: [GLUE, ERXOS_NIFS]),
-          pattern: /\berx_dom_lib_apply\b/,
+          pattern: /\berx_dom_(?:lib_apply|boot_clocks)\b/,
           sites: [DOM_APPLY, DOM_APPLY_HEADER, DOM_BOOT].map { |path| Chokepoints::Site.new(glob: path) },
-          seed: { 'otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c' => "status = erx_dom_lib_apply(lib, &plan, &created);\n" }
+          seed: { 'otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c' => "status = erx_dom_lib_apply(lib, &plan, &created);\n",
+                  'liberx/backend/fiasco/runtime_entry.c' => "erx_dom_boot_clocks(&library, library_tables.devices);\n" }
+        ),
+        # The root's view build, whose clock step asks the firmware for each device's clock
+        # (docs/design-board-sensors.md, "Device clocks"), runs once, in the root's start,
+        # before the library is named: no other file calls it, so no clock row is resent and
+        # no live entry rewritten.
+        Chokepoints::Forbidden.new(
+          name: 'dom-boot-view-root',
+          rule: "only the root's start (liberx/backend/fiasco/runtime_entry.c) calls erx_dom_boot_view",
+          design: 'docs/design-board-sensors.md#device-clocks',
+          scope: Chokepoints::Scope.new(own: true, extra: [GLUE, ERXOS_NIFS]),
+          pattern: /\berx_dom_boot_view\b/,
+          sites: ['liberx/backend/fiasco/runtime_entry.c', DOM_BOOT, DOM_LIB_HEADER].map { |path| Chokepoints::Site.new(glob: path) },
+          seed: { 'otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c' => "reason = erx_dom_boot_view(lib, manifest, pack, &tables);\n" }
         ),
         # A grant leaves the domain library only narrowed to the machine's CPUs: the three
         # places it leaves take erx_grant_effective_t, whose bytes only its header names, so

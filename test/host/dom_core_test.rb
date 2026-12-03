@@ -164,6 +164,8 @@ class DomCoreTest < Minitest::Test
     'a short clock answer is taken' =>
       ['length != ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW', 'length < sizeof(uint32_t)'],
     'a refused clock answer keeps the clock it had' => ["\tentry->clock = 0;\n", ''],
+    'the clock step writes every answer into the first entry' =>
+      ['erx_dom_device_entry_t *const entry = &devices[device];', 'erx_dom_device_entry_t *const entry = &devices[0];'],
     'a firmware row of another tag resolves' =>
       ['if (view->firmware[at].tag != tag)', 'if (view->firmware[at].tag != tag && false)'],
     'a plan takes its grants on every cpu' =>
@@ -442,7 +444,11 @@ class DomCoreTest < Minitest::Test
     'firmware clock_row_device 0 tag=0x30047 argument=0x1',
     'clock taken - clock=54000000', 'clock other_id malformed clock=0', 'clock short malformed clock=0',
     'clock no_clock no_clock clock=0', 'clock ignored ignored clock=0', 'clock outside malformed clock=0',
-    'clock late no_answer clock=0', 'clock busy refused clock=0'
+    'clock late no_answer clock=0', 'clock busy refused clock=0',
+    # The boot step asks each clock row once, in catalogue order, and pairs each answer with
+    # its own row's entry; a device with no clock row is not asked and keeps its entry.
+    'clocks ask tag=0x30047 argument=0x1', 'clocks ask tag=0x30047 argument=0x2',
+    'clocks 0 clock=7 refused=-', 'clocks 1 clock=54000000 refused=-', 'clocks 2 clock=0 refused=no_answer'
   ].freeze
 
   def test_a_firmware_row_resolves_only_on_the_allow_list

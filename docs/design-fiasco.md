@@ -4181,7 +4181,9 @@ row's notification, its first row; `erx_dom_lib_power`, a power line's phase of 
 at the phase's index, for a device whose manifest row carries the line's times alone
 ([design-bluetooth.md](design-bluetooth.md#the-power-line)); and `erx_dom_lib_cpu_clock`, one level of a CPU
 clock, the row the manifest's clock and level tables give for it, whose answer, at most the tag's window, the
-entry returns ([design-frequency.md](design-frequency.md#setting-a-level)). Any other request answers `ERX_ENOTSUP` before
+entry returns ([design-frequency.md](design-frequency.md#setting-a-level)). Beside them, the view's build asks each device's
+clock row once (`erx_dom_clocks`), before the library is live, and no entry sends it again
+([design-board-sensors.md](design-board-sensors.md#device-clocks)). Any other request answers `ERX_ENOTSUP` before
 anything reaches the mailbox, and the entry otherwise makes the call. Each runs outside the library's lock,
 which the call would otherwise hold for up to its deadline, and reads nothing written after the view's build;
 the caller of the bridge's entry then hands its status to the bridge's catalogue under the lock, where `ERX_ETIMEDOUT` marks the

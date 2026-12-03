@@ -9,7 +9,9 @@
  * failed creation and the record of an applied one in the view,
  * and the validation of a principal's configuration
  * (docs/design-system.md, "The domain library" and "Creating a domain").
- * Nothing here performs a kernel call; the apply phase performs a plan's
+ * Nothing here performs a kernel call, and the one firmware request,
+ * erx_dom_clocks', goes through the route its caller injects; the apply
+ * phase performs a plan's
  * steps in order and, when one fails, destroys what erx_dom_plan_undo
  * names.
  */
@@ -2200,6 +2202,24 @@ erx_dom_clock_set(erx_dom_device_entry_t *entry, const erx_mf_firmware_request_t
 		return ("no_clock");
 	entry->clock = hz;
 	return (NULL);
+}
+
+void
+erx_dom_clocks(const erx_dom_view_t *view, erx_dom_device_entry_t *devices, erx_dom_firmware_ask_t *ask)
+{
+	uint8_t answer[ERX_VC_WINDOW_MAX];
+	erx_mf_firmware_request_t row;
+	uint32_t length;
+	erx_status_t status;
+
+	for (uint32_t device = 0; device < view->ndevices; device++) {
+		erx_dom_device_entry_t *const entry = &devices[device];
+
+		if (erx_dom_clock_row(view, device, &row) != ERX_OK)
+			continue;
+		status = ask(&row, answer, &length);
+		entry->clock_refused = erx_dom_clock_set(entry, &row, status, answer, length);
+	}
 }
 
 uint8_t

@@ -38,6 +38,24 @@ class ChokepointsDomTest < Minitest::Test
     assert_equal ['dom-partial-entry-uncalled'], found.map(&:rule)
   end
 
+  # The device clocks are asked only as the root's view is built (dom_boot.c), through the
+  # library's private header: the root's start, which could resend a clock row after the
+  # library is live, and the NIF are refused.
+  def test_only_the_view_build_asks_the_device_clocks
+    private = [rule('dom-apply-private')]
+    call = "erx_dom_boot_clocks(lib, tables->devices);\n"
+    assert_empty evaluate(private, { Rules::DOM_BOOT => call, Rules::DOM_APPLY_HEADER => "void erx_dom_boot_clocks(void);\n" })
+    found = evaluate(private, { 'liberx/backend/fiasco/runtime_entry.c' => "x;\n#{call}" })
+    assert_equal ['dom-apply-private: liberx/backend/fiasco/runtime_entry.c:2'], found.map { |v| "#{v.rule}: #{v.path}:#{v.line}" }
+    refute_empty evaluate(private, { Rules::DOM_NIF => call })
+    # The view build itself, which carries the step, is the root's start's alone.
+    build = [rule('dom-boot-view-root')]
+    view = "reason = erx_dom_boot_view(&library, manifest, pack, &library_tables);\n"
+    assert_empty evaluate(build, { 'liberx/backend/fiasco/runtime_entry.c' => view })
+    refute_empty evaluate(build, { Rules::DOM_NIF => view })
+    refute_empty evaluate(build, { Rules::DOM_APPLY => view })
+  end
+
   # An effective grant's bytes are its header's, so no file writes a declared grant into one.
   def test_only_the_grant_header_names_the_effective_bytes
     opaque = [rule('grant-effective-opaque')]

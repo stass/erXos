@@ -27,9 +27,9 @@
  *
  * Every entry runs under the caller's one library lock, the fault thread's
  * erx_dom_lib_record included, so the view and the handles change only under
- * it. erx_dom_lib_take and the firmware entries, erx_dom_lib_bridge_firmware
- * and erx_dom_lib_power, alone take no lock: the first waits at the gate, the
- * others up to a firmware request's deadline.
+ * it. erx_dom_lib_take and the firmware entries, erx_dom_lib_bridge_firmware,
+ * erx_dom_lib_power and erx_dom_lib_cpu_clock, alone take no lock: the first
+ * waits at the gate, the others up to a firmware request's deadline.
  *
  * Handles: each object a creation makes has one handle in the root's table,
  * kept in the domain's erx_dom_handles_t with the budget it is charged to.
@@ -497,15 +497,6 @@ erx_status_t	erx_dom_lib_power(const erx_dom_lib_t *, uint32_t device, uint32_t 
  */
 erx_status_t	erx_dom_lib_cpu_clock(const erx_dom_lib_t *, uint32_t clock, uint32_t level,
 		    uint8_t answer[ERX_VC_WINDOW_MAX], uint32_t *length) ERX_WARN_UNUSED_RESULT;
-/*
- * erx_dom_lib_device_clock: asks the firmware for device row device's clock by its clock
- * row (erx_dom_clock_row) and takes the answer into *entry, that row's catalogue entry,
- * with erx_dom_clock_set (docs/design-board-sensors.md, "Device clocks"). The root's start
- * alone calls it, once per row, after the view is built and before any device is given.
- * Returns NULL for a clock taken and for a row with no clock row, whose entry it leaves as
- * it was, and otherwise erx_dom_clock_set's word for why the clock is 0.
- */
-const char	*erx_dom_lib_device_clock(const erx_dom_lib_t *, uint32_t device, erx_dom_device_entry_t *entry);
 
 /*
  * The status a firmware request of host bridge row bridge answered, to its catalogue
@@ -517,7 +508,10 @@ void		erx_dom_lib_pci_firmware(erx_dom_lib_t *, uint32_t bridge, erx_status_t st
 /*
  * The root's view: erx_dom_view_build over every entry of the opened boot
  * image, each judged by erx_dom_boot_image from the bytes the archive holds
- * at its start (liberx/system/dom_boot.c).
+ * at its start (liberx/system/dom_boot.c), and then each device's clock asked
+ * of the firmware into its catalogue entry (erx_dom_clocks), once, while the
+ * view is still the root's alone: an answer refused leaves the entry's clock 0
+ * and its clock_refused the word the root prints.
  */
 const char	*erx_dom_boot_view(erx_dom_lib_t *, const erx_manifest_view_t *,
 		    const erx_pack_view_t *, const erx_dom_boot_tables_t *tables);

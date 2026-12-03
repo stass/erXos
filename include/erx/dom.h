@@ -329,8 +329,12 @@ typedef struct erx_dom_device_entry {
 	uint64_t	offset;		/* its registers' offset into ranges[0] */
 	uint64_t	size;		/* and their bytes, as the manifest gives them */
 	uint32_t	clock;		/* its clock in hertz, as the manifest gives
-					 * it; 0 for a device whose driver
-					 * reads none */
+					 * it or its clock row's answer wrote it
+					 * (erx_dom_clocks); 0 for a device whose
+					 * driver reads none */
+	const char	*clock_refused;	/* why its clock row's answer left clock
+					 * 0, erx_dom_clock_set's fixed word, for
+					 * the root's line; NULL otherwise */
 	bool		power_line;	/* its manifest row carries a power line's
 					 * times, so its rows are the line's phases
 					 * (docs/design-bluetooth.md, "The power
@@ -859,8 +863,8 @@ erx_status_t	erx_dom_power_row(const erx_dom_view_t *view, uint32_t device, uint
 
 /*
  * A device's clock (docs/design-board-sensors.md, "Device clocks"), which the root's
- * start alone asks for, once, before any device is given; the domain library offers no
- * entry that sends it. erx_dom_clock_row: device's clock row, its one
+ * view build alone asks for, once, before any device is given; the domain library offers
+ * no entry that sends it. erx_dom_clock_row: device's clock row, its one
  * GET_CLOCK_RATE_MEASURED row, which only a clock row of the platform record gives:
  * ERX_EINVAL for a row past the catalogue, ERX_ENOTSUP for a device with none. Pure.
  */
@@ -879,6 +883,20 @@ erx_status_t	erx_dom_clock_row(const erx_dom_view_t *view, uint32_t device,
  */
 const char	*erx_dom_clock_set(erx_dom_device_entry_t *entry, const erx_mf_firmware_request_t *row,
 		    erx_status_t status, const uint8_t *answer, uint32_t length);
+/*
+ * erx_dom_clocks: the clock step of the root's view build. For each of view's devices
+ * with a clock row, in catalogue order, asks the firmware once through ask and takes the
+ * answer into that device's own entry of devices, the catalogue view->devices names,
+ * with erx_dom_clock_set, recording its word in the entry's clock_refused; an entry with
+ * no clock row is neither asked for nor written. devices is the same storage as
+ * view->devices, which the view keeps const. ask is the library's one route to the
+ * firmware on the target (liberx/system/dom_apply.c) and a scripted firmware on the
+ * host; on every return it sets *length, and answer holds that many valid bytes.
+ */
+typedef erx_status_t	erx_dom_firmware_ask_t(const erx_mf_firmware_request_t *row,
+			    uint8_t answer[ERX_VC_WINDOW_MAX], uint32_t *length);
+void		erx_dom_clocks(const erx_dom_view_t *view, erx_dom_device_entry_t *devices,
+		    erx_dom_firmware_ask_t *ask);
 
 /*
  * The objects a plan names. The first group is what the plan makes; the

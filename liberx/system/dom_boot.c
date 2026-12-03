@@ -63,8 +63,13 @@ const char *
 erx_dom_boot_view(erx_dom_lib_t *lib, const erx_manifest_view_t *manifest, const erx_pack_view_t *pack,
     const erx_dom_boot_tables_t *tables)
 {
+	const char *reason;
+
 	boot_files(pack, tables->files);
-	return (erx_dom_view_build(lib, manifest, pack->header.nentries, tables));
+	if ((reason = erx_dom_view_build(lib, manifest, pack->header.nentries, tables)) != NULL)
+		return (reason);
+	erx_dom_boot_clocks(lib, tables->devices);
+	return (NULL);
 }
 
 const char *

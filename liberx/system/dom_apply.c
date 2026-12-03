@@ -1596,18 +1596,10 @@ erx_dom_lib_cpu_clock(const erx_dom_lib_t *lib, uint32_t clock, uint32_t level, 
 	return (lib_firmware(&record, answer, length));
 }
 
-const char *
-erx_dom_lib_device_clock(const erx_dom_lib_t *lib, uint32_t device, erx_dom_device_entry_t *entry)
+void
+erx_dom_boot_clocks(const erx_dom_lib_t *lib, erx_dom_device_entry_t *devices)
 {
-	uint8_t answer[ERX_VC_WINDOW_MAX];
-	erx_mf_firmware_request_t record;
-	uint32_t length;
-	erx_status_t status;
-
-	if (erx_dom_clock_row(&lib->view, device, &record) != ERX_OK)
-		return (NULL);
-	status = lib_firmware(&record, answer, &length);
-	return (erx_dom_clock_set(entry, &record, status, answer, length));
+	erx_dom_clocks(&lib->view, devices, lib_firmware);
 }
 
 /* Written once, by the root's start, before any thread that reads it runs. */

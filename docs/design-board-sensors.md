@@ -404,18 +404,22 @@ device whose kind is not clocked, for a device whose row carries a rate
 of its own, and a second clock row for one device, and requires one for
 a clocked kind's row that carries no rate.
 
-**The root's start sends it.** After the tree's facts join the device
-catalogue and before any device is given, the system domain's root
-task sends each device's clock row once, through the call every row
-takes, and writes the rate it answers into the device's entry, so the
-holder's record carries it in `clock` as a rate the record wrote would
-be carried ([design-system.md](design-system.md#the-root-task)). No
-domain and no service chooses to send it, and the domain library offers
-no entry that sends it again. The root takes an answer only when the
+**The root's start sends it.** As the system domain's root task builds
+the domain library's view, while the device catalogue is still the
+root's alone and before any device is given, the view build sends each
+device's clock row once, through the call every row takes, and writes
+the rate it answers into the device's entry, so the holder's record
+carries it in `clock` as a rate the record wrote would be carried
+([design-system.md](design-system.md#the-root-task)). No domain and no
+service chooses to send it, and the domain library offers no entry
+that sends it again: the step is part of the view build, and the
+build check `dom-apply-private` holds its one route to the firmware to
+the library's own files. The root takes an answer only when the
 call returned `ERX_OK` with exactly the tag's 8 bytes, the first word
-echoing the row's clock id and the second a rate above 0; the pure
-check is the domain library's `erx_dom_clock_set`, which the host
-tests drive. Any other answer, an ignored tag (`ERX_ENOTSUP`), one
+echoing the row's clock id and the second a rate above 0; the step
+and its check are the domain library's `erx_dom_clocks` and
+`erx_dom_clock_set`, which the host tests drive over a scripted
+firmware. Any other answer, an ignored tag (`ERX_ENOTSUP`), one
 outside the interface (`ERX_EPROTO`), no answer (`ERX_ETIMEDOUT`), an id
 that does not echo or a rate of 0, which the firmware answers for a
 clock it does not have, leaves the entry's `clock` 0 and prints one
@@ -424,7 +428,11 @@ driver that finds no clock refuses to run with its own reason, the SDIO
 host's `no_base_clock`; nothing supplies a default. A timeout follows
 the kernel's rule: every later firmware call of the boot answers
 `ERX_ETIMEDOUT` at once
-([design-kernel.md](design-kernel.md#firmware-requests)).
+([design-kernel.md](design-kernel.md#firmware-requests)). The clock row
+comes before the requests the domains make, so its timeout costs the boot 1 s and
+fails the later ones too (the USB controller's notification, the
+Bluetooth power line, the CPU clock levels); the root's line for the
+clock, `no_answer`, is the one that names the cause.
 
 The rate is read once per boot. Whether the Pi 4's firmware answers this
 tag for id 1 at all is an unverified board fact: Linux reads the clock

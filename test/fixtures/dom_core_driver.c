@@ -1575,11 +1575,13 @@ firmware_case(const char *name, erx_status_t status, const erx_mf_firmware_reque
 }
 
 /*
- * A device's clock row (erx_dom_clock_row) and the firmware's answer to it
- * (erx_dom_clock_set; docs/design-board-sensors.md, "Device clocks"). Device 0
- * has a notification and then its clock row, device 1 no clock row. Each answer
- * case starts from an entry whose clock is 7, so a refused answer shows the clock
- * cleared, and prints "clock NAME REASON clock=HZ", "-" for an answer taken.
+ * A device's clock row (erx_dom_clock_row), the firmware's answer to it
+ * (erx_dom_clock_set) and the boot step that pairs them (erx_dom_clocks;
+ * docs/design-board-sensors.md, "Device clocks"). Device 0 has a notification
+ * row alone, so the lookup is by tag; devices 1 and 2 have a clock row each, as
+ * the generator writes one, for clocks 1 and 2. Each answer case starts from an
+ * entry whose clock is 7, so a refused answer shows the clock cleared, and prints
+ * "clock NAME REASON clock=HZ", "-" for an answer taken.
  */
 static void
 clock_case(const char *name, const erx_mf_firmware_request_t *row, erx_status_t status, const uint8_t answer[8],
@@ -1591,25 +1593,41 @@ clock_case(const char *name, const erx_mf_firmware_request_t *row, erx_status_t 
 	printf("clock %s %s clock=%u\n", name, reason == NULL ? "-" : reason, (unsigned)entry.clock);
 }
 
+/* The scripted firmware of the boot step: clock 1 runs at 54 MHz, and any other is not answered. */
+static erx_status_t
+clock_ask(const erx_mf_firmware_request_t *row, uint8_t answer[ERX_VC_WINDOW_MAX], uint32_t *length)
+{
+	static const uint8_t rate[8] = { 1, 0, 0, 0, 0x80, 0xf9, 0x37, 0x03 };
+
+	printf("clocks ask tag=0x%x argument=0x%x\n", (unsigned)row->tag, (unsigned)row->arguments[0]);
+	*length = 0;
+	if (row->arguments[0] != 1)
+		return (ERX_ETIMEDOUT);
+	memcpy(answer, rate, sizeof(rate));
+	*length = sizeof(rate);
+	return (ERX_OK);
+}
+
 static int
 clocks(void)
 {
-	static const erx_dom_device_entry_t entries[2];
+	static erx_dom_device_entry_t entries[3] = { { .clock = 7 }, { .clock = 7 }, { .clock = 7 } };
 	static const erx_mf_firmware_request_t rows[] = {
 		{ .device = 0, .tag = ERX_FW_TAG_NOTIFY_XHCI_RESET, .arguments = { 0x100000 } },
-		{ .device = 0, .tag = ERX_FW_TAG_GET_CLOCK_RATE_MEASURED, .arguments = { 1 } },
+		{ .device = 1, .tag = ERX_FW_TAG_GET_CLOCK_RATE_MEASURED, .arguments = { 1 } },
+		{ .device = 2, .tag = ERX_FW_TAG_GET_CLOCK_RATE_MEASURED, .arguments = { 2 } },
 	};
 	/* 54 MHz, 0x0337f980, for clock 1; then another id, then a rate of 0. */
 	static const uint8_t rate[8] = { 1, 0, 0, 0, 0x80, 0xf9, 0x37, 0x03 };
 	static const uint8_t other[8] = { 2, 0, 0, 0, 0x80, 0xf9, 0x37, 0x03 };
 	static const uint8_t none[8] = { 1, 0, 0, 0, 0, 0, 0, 0 };
-	const erx_dom_view_t view = { .devices = entries, .ndevices = 2, .firmware = rows,
+	const erx_dom_view_t view = { .devices = entries, .ndevices = 3, .firmware = rows,
 	    .nfirmware = sizeof(rows) / sizeof(rows[0]) };
 	erx_mf_firmware_request_t row;
 
-	firmware_case("clock_row", erx_dom_clock_row(&view, 1, &row), &row);
-	firmware_case("clock_outside", erx_dom_clock_row(&view, 2, &row), &row);
-	firmware_case("clock_row_device", erx_dom_clock_row(&view, 0, &row), &row);
+	firmware_case("clock_row", erx_dom_clock_row(&view, 0, &row), &row);
+	firmware_case("clock_outside", erx_dom_clock_row(&view, 3, &row), &row);
+	firmware_case("clock_row_device", erx_dom_clock_row(&view, 1, &row), &row);
 	clock_case("taken", &row, ERX_OK, rate, 8);
 	clock_case("other_id", &row, ERX_OK, other, 8);
 	clock_case("short", &row, ERX_OK, rate, 4);
@@ -1618,6 +1636,12 @@ clocks(void)
 	clock_case("outside", &row, ERX_EPROTO, rate, 0);
 	clock_case("late", &row, ERX_ETIMEDOUT, rate, 0);
 	clock_case("busy", &row, ERX_EBUSY, rate, 0);
+	/* The boot step asks once per clock row, in catalogue order, and writes each answer
+	 * and refusal into that row's own entry; device 0's entry is left as it was. */
+	erx_dom_clocks(&view, entries, clock_ask);
+	for (uint32_t device = 0; device < view.ndevices; device++)
+		printf("clocks %u clock=%u refused=%s\n", (unsigned)device, (unsigned)entries[device].clock,
+		    entries[device].clock_refused == NULL ? "-" : entries[device].clock_refused);
 	return (0);
 }
 

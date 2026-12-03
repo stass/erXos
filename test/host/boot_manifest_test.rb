@@ -112,11 +112,13 @@ class BootManifestTest < Minitest::Test
 
   # The packer refuses the Pi 4's record with its firmware requests changed as the block says;
   # the refusal.
-  def assert_firmware_requests_refused(source)
+  # message, when given, is what the refusal must say, so a case refused for another reason fails.
+  def assert_firmware_requests_refused(source, message: nil)
     record = platform_record('raspi4b')
     rows = yield(record.fetch('firmware_requests'))
     error = assert_raises(Erx::Manifest::Invalid) { admitted(source, platform: 'raspi4b', record: record.merge('firmware_requests' => rows)) }
     assert_equal 'context.platform.firmware_requests', error.field
+    assert_match message, error.message if message
     error
   end
 
@@ -627,24 +629,39 @@ end
   # another clock row names is refused; so is the controller's row with a rate beside its
   # clock row, or with neither.
   SDIO_PATH = '/soc/mmc@7e300000'
+  EMMC2_PATH = '/emmc2bus/mmc@7e340000'
+  NOT_A_CLOCK = /a clock row is not a firmware clock of fw_device_clock .* whose kind is clocked/
 
   def test_a_device_clock_comes_only_from_its_clock_row
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
     rows = firmware_rows(admitted(pi, platform: 'raspi4b')).select { |row| row[1] == SDIO_PATH }
     assert_equal [['emmc_clock', SDIO_PATH, @codec.member('fw_tag', 'get_clock_rate_measured'),
                    @codec.member('fw_device_clock', 'emmc'), 0, 0]], rows
-    [{ 'firmware_clock' => 'emmc2' }, { 'tag' => 'get_clock_rate_measured' }].each do |bad|
-      assert_firmware_requests_refused(pi) { |given| given.map { |row| row.key?('firmware_clock') ? row.merge(bad) : row } }
+    # Each case below carries one fault, and the refusal names it.
+    clock_row = ->(row) { row.key?('firmware_clock') }
+    assert_firmware_requests_refused(pi, message: NOT_A_CLOCK) do |given|
+      given.map { |row| clock_row.call(row) ? row.merge('firmware_clock' => 'emmc2') : row }
     end
-    assert_firmware_requests_refused(pi) { |given| given + given.select { |row| row.key?('firmware_clock') } }
-    assert_firmware_requests_refused(pi) { |given| given + [{ 'device' => '/emmc2bus/mmc@7e340000', 'firmware_clock' => 'emmc' }] }
-    assert_firmware_requests_refused(pi) do |given|
-      given + [{ 'name' => 'emmc', 'device' => SDIO_PATH, 'tag' => 'get_clock_rate_measured', 'arguments' => [1] }]
+    assert_firmware_requests_refused(pi, message: /neither a request row/) do |given|
+      given.map { |row| clock_row.call(row) ? row.merge('tag' => 'get_clock_rate_measured') : row }
+    end
+    # A second clock row for the device also repeats its derived name; the device check speaks first.
+    assert_firmware_requests_refused(pi, message: /named by another firmware request/) { |given| given + given.select(&clock_row) }
+    # A record row may not carry the clock's tag, here to a device no other row names.
+    assert_firmware_requests_refused(pi, message: /a tag of fw_tag a record row may name/) do |given|
+      given + [{ 'name' => 'emmc', 'device' => EMMC2_PATH, 'tag' => 'get_clock_rate_measured', 'arguments' => [1] }]
     end
     record = platform_record('raspi4b')
     rated = record.merge('units' => record.fetch('units').map do |unit|
       unit.merge('devices' => unit.fetch('devices').map { |device| device['path'] == SDIO_PATH ? device.merge('clock' => 50_000_000) : device })
     end)
+    # The clock row moved to the unclocked EMMC2 controller, the SDIO row carrying its own rate.
+    moved = rated.merge('firmware_requests' => rated.fetch('firmware_requests').map do |row|
+      clock_row.call(row) ? row.merge('device' => EMMC2_PATH) : row
+    end)
+    error = assert_raises(Erx::Manifest::Invalid) { admitted(pi, platform: 'raspi4b', record: moved) }
+    assert_equal 'context.platform.firmware_requests', error.field
+    assert_match NOT_A_CLOCK, error.message
     unnamed = record.merge('firmware_requests' => record.fetch('firmware_requests').reject { |row| row.key?('firmware_clock') })
     [rated, unnamed].each do |bad|
       error = assert_raises(Erx::Manifest::Invalid) { admitted(pi, platform: 'raspi4b', record: bad) }
