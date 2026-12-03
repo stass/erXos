@@ -186,6 +186,9 @@ module Erx
     # The head of the record the Bluetooth domain's controller process leaves when it ends,
     # up to its pid.
     BT_HCI_END = 'error: label: {gen_server,terminate}, name: erx_bt_hci, process: <'
+    # The record the WiFi domain's chip process (erx_bwfm) leaves on the model when the SDIO
+    # host's attach fails because the legacy controller cleared its bus power.
+    WIFI_LINE = 'erx_bwfm: attach refused: {device,{status,{power,off}}}'
     # The least share of the screen the background shows under the splash: erx_splash's mark
     # and dots fit in 384 by 189 pixels, under a quarter of FB's 640 by 480, so a screen
     # painted only in part, or in other colours, falls short of it.
@@ -274,13 +277,21 @@ module Erx
     # element, so the cell checks that the line writer opened the line and its reset was
     # refused, not why. A refusal the core holds final (etimedout) leaves the unusable
     # record instead and does not match. The controller group restarts once per hold and
-    # the record repeats (docs/design-bluetooth.md, "Failure handling").
+    # the record repeats (docs/design-bluetooth.md, "Failure handling"). The model has no
+    # card on the legacy SD controller either, and a controller that sees no card clears its
+    # bus power (SD Host Controller 4.20, 2.2.12), as EMMC2's with no card does for the
+    # storage domain's line: the SDIO host's bring-up stops at its power step, before CMD5,
+    # so the WiFi domain's attach answers a device error rather than no_card. The chip
+    # process logs the refusal and ends, which ends the domain, and the domain service
+    # restarts it within its intensity, then holds each next start until it is due
+    # (docs/design-wifi.md, "Failure handling"), so the record repeats.
     CONFIGURED_LINES = {
       'storage' => /#{NativeRoot::DOMAIN_RECORD.source}erx_blk: the SD card is not driven: /n,
       'network' => memory_fault_restart('network'),
       'pcie' => memory_fault_restart('pcie'),
       'display' => /#{NativeRoot::DOMAIN_RECORD.source}#{Regexp.escape(DRIVER_LINE)}\r*$/n,
-      'bt' => /#{NativeRoot::DOMAIN_RECORD.source}#{Regexp.escape(BT_HCI_END)}[\d.]+>, reason: line_reset_refused\b/n
+      'bt' => /#{NativeRoot::DOMAIN_RECORD.source}#{Regexp.escape(BT_HCI_END)}[\d.]+>, reason: line_reset_refused\b/n,
+      'wifi' => /#{NativeRoot::DOMAIN_RECORD.source}#{Regexp.escape(WIFI_LINE)}\r*$/n
     }.freeze
     # The configured domains whose line a boot logs once, since they start once and never end.
     STARTED_ONCE = %w[display].freeze
