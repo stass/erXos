@@ -953,10 +953,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   own constant, and its clock is 0. The record and its kinds row take them as data.
 * [Medium] WiFi, the legacy controller's base clock ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4;
   [design-board-sensors.md](design-board-sensors.md#device-clocks)): the root asks the firmware for the EMMC clock's
-  measured rate through the controller's clock row and the record carries it, and the SDIO host clocks the bus from
-  it. On the board the rate is the one the controller divides: with the slot's pins in ALT3 the card comes up at
-  20,833,374 Hz, 250,000,496 Hz divided by 12 (the SDIO host's `card up` line,
-  `~/erxos-scratch/logs-w0/step6f/console.log`:335-336). Still open: whether `config.txt` moves the rate.
+  configured rate through the controller's clock row and the record carries it, and the SDIO host clocks the bus from
+  it. On the board the firmware answers 250,000,000 Hz configured and 250,000,496 Hz measured, and from the measured
+  base the card came up at 20,833,374 Hz, divided by 12. Still open: a board run showing the card at 25,000,000 Hz,
+  the configured base divided by 10; whether a throttle or a PLL change only lowers the EMMC clock, the premise of
+  the configured base; and whether `config.txt` moves the rate.
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR's
   bits, the FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not
   layouts of `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments and the CCCR's offsets are. Declare them there as `wire_le` layouts with `bits`

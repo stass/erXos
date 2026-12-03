@@ -482,7 +482,7 @@ end
   # notification, index 0 of its PCIe bridge's row, and UART0's power row as two rows of
   # UART0's device: bt_off, SET_GPIO_STATE with pin 128 and state 0, at index 0, and bt_on,
   # state 1, at index 1 (docs/design-bluetooth.md, "The power line"), and the legacy SD
-  # controller's clock row as its one row, emmc_clock, GET_CLOCK_RATE_MEASURED with the EMMC
+  # controller's clock row as its one row, emmc_clock, GET_CLOCK_RATE with the EMMC
   # clock's id 1 (docs/design-board-sensors.md, "Device clocks").
   def test_the_firmware_requests_are_the_platform_record_s_rows
     assert_equal 0, admitted.byteslice(480, 8).unpack1('x4L<')
@@ -490,7 +490,7 @@ end
     assert_equal [['vl805_notify', '/scb/pcie@7d500000', 0x0003_0058, 0x0010_0000, 0, 0],
                   ['bt_off', '/soc/serial@7e201000', 0x0003_8041, 128, 0, 0],
                   ['bt_on', '/soc/serial@7e201000', 0x0003_8041, 128, 1, 0],
-                  ['emmc_clock', '/soc/mmc@7e300000', 0x0003_0047, 1, 0, 0],
+                  ['emmc_clock', '/soc/mmc@7e300000', 0x0003_0002, 1, 0, 0],
                   ['arm_600', nil, 0x0003_8002, 3, 600_000_000, 0],
                   ['arm_1500', nil, 0x0003_8002, 3, 1_500_000_000, 0]], firmware_rows(admitted(pi, platform: 'raspi4b'))
   end
@@ -626,7 +626,7 @@ end
   end
 
   # The legacy SD controller's clock comes from the firmware (docs/design-board-sensors.md,
-  # "Device clocks"): its clock row becomes the device's one get_clock_rate_measured row,
+  # "Device clocks"): its clock row becomes the device's one get_clock_rate row,
   # asking for the EMMC clock's id, and its device row carries no rate of its own. A clock
   # row naming a clock fw_device_clock does not declare, a device of an unclocked kind or one
   # another clock row names is refused; so is the controller's row with a rate beside its
@@ -638,7 +638,7 @@ end
   def test_a_device_clock_comes_only_from_its_clock_row
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
     rows = firmware_rows(admitted(pi, platform: 'raspi4b')).select { |row| row[1] == SDIO_PATH }
-    assert_equal [['emmc_clock', SDIO_PATH, @codec.member('fw_tag', 'get_clock_rate_measured'),
+    assert_equal [['emmc_clock', SDIO_PATH, 0x0003_0002,
                    @codec.member('fw_device_clock', 'emmc'), 0, 0]], rows
     # Each case below carries one fault, and the refusal names it.
     clock_row = ->(row) { row.key?('firmware_clock') }
@@ -646,13 +646,13 @@ end
       given.map { |row| clock_row.call(row) ? row.merge('firmware_clock' => 'emmc2') : row }
     end
     assert_firmware_requests_refused(pi, message: /neither a request row/) do |given|
-      given.map { |row| clock_row.call(row) ? row.merge('tag' => 'get_clock_rate_measured') : row }
+      given.map { |row| clock_row.call(row) ? row.merge('tag' => 'get_clock_rate') : row }
     end
     # A second clock row for the device also repeats its derived name; the device check speaks first.
     assert_firmware_requests_refused(pi, message: /named by another firmware request/) { |given| given + given.select(&clock_row) }
     # A record row may not carry the clock's tag, here to a device no other row names.
     assert_firmware_requests_refused(pi, message: /a tag of fw_tag a record row may name/) do |given|
-      given + [{ 'name' => 'emmc', 'device' => EMMC2_PATH, 'tag' => 'get_clock_rate_measured', 'arguments' => [1] }]
+      given + [{ 'name' => 'emmc', 'device' => EMMC2_PATH, 'tag' => 'get_clock_rate', 'arguments' => [1] }]
     end
     record = platform_record('raspi4b')
     rated = record.merge('units' => record.fetch('units').map do |unit|

@@ -22,7 +22,7 @@ require_relative '../fixtures/generated_tree'
 # the pin the request wrote (docs/design-bluetooth.md, "The power line"). SET_CLOCK_RATE's
 # request is its three words in a 12-byte value buffer, and its 8-byte answer, the id and
 # the rate, is copied whole (docs/design-frequency.md, "CPU clocks and levels").
-# GET_CLOCK_RATE_MEASURED, a device's clock row, asks with the clock's id and takes only its
+# GET_CLOCK_RATE, a device's clock row, asks with the clock's id and takes only its
 # whole 8-byte answer, the id and the rate (docs/design-board-sensors.md, "Device clocks").
 # Seeded faults
 # must each change a pinned answer.
@@ -56,8 +56,8 @@ class VcPropertyTest < Minitest::Test
       ['spec->request_bytes > spec->window_bytes ? spec->request_bytes : spec->window_bytes', 'spec->window_bytes'],
     "the least answer taken from the request's 12 bytes, so a level's 8-byte answer is ERX_EPROTO" =>
       ['.least_bytes = ERX_VC_SET_CLOCK_RATE_LEAST', '.least_bytes = ERX_VC_SET_CLOCK_RATE_REQUEST'],
-    "the measured rate's least answer one word, so a short clock answer is taken" =>
-      ['.least_bytes = ERX_VC_GET_CLOCK_RATE_MEASURED_LEAST', '.least_bytes = 4'],
+    "the clock rate's least answer one word, so a short clock answer is taken" =>
+      ['.least_bytes = ERX_VC_GET_CLOCK_RATE_LEAST', '.least_bytes = 4'],
     'the copy from the tag header' => ['&words[ERX_VC_VALUE_WORD]', '&words[ERX_VC_VALUE_WORD - 1]']
   }.freeze
 
@@ -65,7 +65,7 @@ class VcPropertyTest < Minitest::Test
   MODEL_ANSWER = '00000020 80000000 00012345 00000008'
   GPIO_ANSWER = '00000020 80000000 00038041 00000008'
   CLOCK_ANSWER = '00000024 80000000 00038002 0000000c'
-  MEASURED_ANSWER = '00000020 80000000 00030047 00000008'
+  RATE_ANSWER = '00000020 80000000 00030002 00000008'
 
   # The requests the tests pin, and the answers the design gives them.
   ANSWERS = [
@@ -118,19 +118,21 @@ class VcPropertyTest < Minitest::Test
     # the rate, 1200 MHz, which the core passes on as the firmware wrote it.
     ["answer clock #{CLOCK_ANSWER} 80000008 00000003 59682f00 00000000", 'answer 0 8 03000000002f6859'],
     ["answer clock #{CLOCK_ANSWER} 80000008 00000003 47868c00 00000000", 'answer 0 8 03000000008c8647'],
-    # The EMMC clock's measured rate, id 1: eight words, 32 bytes, the id in an 8-byte
+    # The EMMC clock's configured rate, id 1: eight words, 32 bytes, the id in an 8-byte
     # value buffer, the window's size; its answer, the id and 54 MHz, copied whole; a
     # one-word answer is below its least, ERX_EPROTO; an ignored tag ERX_ENOTSUP.
-    ['request measured 00000001', 'request 00000020 00000000 00030047 00000008 00000000 00000001 00000000 00000000'],
-    ["answer measured #{MEASURED_ANSWER} 80000008 00000001 0337f980", 'answer 0 8 0100000080f93703'],
-    ["answer measured #{MEASURED_ANSWER} 80000004 00000001 0337f980", 'answer -18 0 0000000000000000'],
-    ["answer measured #{MEASURED_ANSWER} 00000008 00000001 0337f980", 'answer -12 0 0000000000000000'],
-    # Only a member of fw_tag has a declaration: NOTIFY_XHCI_RESET's and SET_GPIO_STATE's
-    # identifiers, and not a tag the firmware knows that erXos does not send, nor the end tag.
+    ['request get_rate 00000001', 'request 00000020 00000000 00030002 00000008 00000000 00000001 00000000 00000000'],
+    ["answer get_rate #{RATE_ANSWER} 80000008 00000001 0337f980", 'answer 0 8 0100000080f93703'],
+    ["answer get_rate #{RATE_ANSWER} 80000004 00000001 0337f980", 'answer -18 0 0000000000000000'],
+    ["answer get_rate #{RATE_ANSWER} 00000008 00000001 0337f980", 'answer -12 0 0000000000000000'],
+    # Only a member of fw_tag has a declaration: the four tags erXos sends, and not a tag
+    # the firmware knows that erXos does not send, the measured clock rate among them, nor
+    # the end tag.
     ['tag 00030058', 'tag 1'],
     ['tag 00038041', 'tag 1'],
     ['tag 00038002', 'tag 1'],
-    ['tag 00030047', 'tag 1'],
+    ['tag 00030002', 'tag 1'],
+    ['tag 00030047', 'tag 0'],
     ['tag 00030006', 'tag 0'],
     ['tag 00000000', 'tag 0']
   ].freeze

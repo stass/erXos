@@ -215,7 +215,7 @@ row and the call:
   A device's clock is written as a clock row, the device and a member
   of the closed set `fw_device_clock`, whose declaration gives the
   firmware's clock id; the generator derives the device's one row,
-  `get_clock_rate_measured` with that id ([Device clocks](#device-clocks)).
+  `get_clock_rate` with that id ([Device clocks](#device-clocks)).
 * **The call**, `erx_firmware_request(resource (CARVE), index)`, sends
   row `index` among the rows of what the resource names, a device's
   resource naming that device's rows and the root resource naming the
@@ -305,7 +305,8 @@ them.
 | `get_temperature` | `0x00030006` | machine | 4 bytes: the id | 8 | 8 | `id_value` |
 | `get_max_temperature` | `0x0003000a` | machine | 4 bytes: the id | 8 | 8 | `id_value` |
 | `get_voltage` | `0x00030003` | machine | 4 bytes: the id | 8 | 8 | `id_value` |
-| `get_clock_rate_measured` | `0x00030047` | machine, or a device as its clock row alone ([Device clocks](#device-clocks)) | 4 bytes: the id | 8 | 8 | `id_value` |
+| `get_clock_rate` | `0x00030002` | a device, as its clock row alone ([Device clocks](#device-clocks)) | 4 bytes: the id | 8 | 8 | `id_value` |
+| `get_clock_rate_measured` | `0x00030047` | machine | 4 bytes: the id | 8 | 8 | `id_value` |
 | `gencmd` | `0x00030080` | machine | 64 bytes: an error word of 0 and a command of the closed set, NUL-terminated and zero-padded | 64 | 4 | `gencmd` |
 | `set_clock_rate` | `0x00038002` | machine, as a CPU clock's level alone ([design-frequency.md](design-frequency.md#cpu-clocks-and-levels)) | 12 bytes: the clock's id, the rate in hertz and a word of 0 | 8 | 8 | `id_value` |
 | the notification tags | as [design-usb.md](design-usb.md#the-vl805s-firmware) and [design-bluetooth.md](design-bluetooth.md#the-power-line) give them | device | as they give them | 0 | 0 | none |
@@ -394,12 +395,27 @@ a **clock row** of its firmware requests, with a member of the closed
 set `fw_device_clock` of `abi/formats/vc_property.txt`, whose value is
 the firmware's clock id: `emmc`, id 1, the base clock of that
 controller (wiki, lines 235-255). The generator derives the device's
-one row: `get_clock_rate_measured`, tag `0x00030047`, with the id. That
-tag answers the rate the clock runs at, which respects clamping,
-throttling and the clock's divider limits, where "Get clock rate",
-`0x00030002`, answers the last rate asked for (wiki, lines 298-310 and
-363-375); the controller divides what it is fed, so the measured rate
-is the fact the driver needs. The generator refuses a clock row for a
+one row: `get_clock_rate`, tag `0x00030002`, with the id, which
+answers the clock's configured rate, "the last requested value" (wiki,
+lines 298-310 and 375), as FreeBSD asks for the same controller's clock
+(`bcm2835_sdhci.c:244`, through `bcm2835_mbox.c:486-501`). The
+configured rate is the base the driver divides from. The card's limit
+the divider is chosen against is a nominal rate, so a measurement's
+offset from the configured rate, a few hertz in 250 MHz on the board,
+changes nothing the driver needs; the firmware deriving the configured
+rate from the crystal by a fixed ratio, which would make that offset
+noise alone, is unverified. "Get clock rate measured", `0x00030047`,
+respects clamping and throttling (wiki, lines 363-375), so an answer
+taken while the firmware throttles under-reports the rate, and a
+divider chosen from it would overclock the card once the clock is
+restored. The choice rests on throttling only lowering a clock below
+its configured rate, so that a divider chosen from the configured rate
+keeps the card at or below its nominal limit whatever the firmware does
+later; the wiki does not state that direction, and it is unverified for
+the EMMC clock. Reading the clock manager's EMMC clock and its PLL
+from their registers, as Linux does, is not done: those registers are
+undocumented, and reading them gives the driver nothing at run time that
+the firmware's answer does not. The generator refuses a clock row for a
 device whose kind is not clocked, for a device whose row carries a rate
 of its own, and a second clock row for one device, and requires one for
 a clocked kind's row that carries no rate.
@@ -436,16 +452,21 @@ clock, `no_answer`, is the one that names the cause.
 
 The rate is read once per boot. The Pi 4's firmware answers this tag
 for id 1: on the board, with the firmware of 2026-09-14, it answers
-250,000,496 Hz. Linux reads the clock manager's EMMC clock instead and
-registers no firmware clock for EMMC (the clean-room facts record
-`sources-gpl-facts/linux-pi-sdhci-clock-v6.19.14/FACTS.md`, facts 1, 6
-and 12), while FreeBSD asks the firmware with `0x00030002` and id 1. An
-ignored tag, a rate of 0 or no answer leaves the record without a clock
-and the SDIO host refuses, so a firmware that does not answer costs
-Wi-Fi, never a wrong rate. The firmware may also change the PLL that
-feeds a clock on over-temperature or under-voltage without notice (the
-record's fact 18); whether the EMMC clock is fed from it on the Pi 4,
-and whether `config.txt` changes the EMMC clock, is unverified. A board
+250,000,000 Hz, where the measured tag answers 250,000,496 Hz. From
+the configured rate the SDIO host's 25 MHz rule divides by 10, to
+25,000,000 Hz; from the measured one it would divide by 12, to
+20,833,374 Hz. Linux reads the clock manager's EMMC clock
+instead and registers no firmware clock for EMMC (the clean-room facts
+record `sources-gpl-facts/linux-pi-sdhci-clock-v6.19.14/FACTS.md`,
+facts 1, 6 and 12), while FreeBSD asks the firmware with `0x00030002`
+and id 1, as erXos does. An ignored tag, a rate of 0 or no answer
+leaves the record without a clock and the SDIO host refuses, so a
+firmware that does not answer costs Wi-Fi, never a wrong rate. The
+firmware may also change the PLL that feeds a clock on over-temperature
+or under-voltage without notice (the record's fact 18); whether the
+EMMC clock is fed from that PLL on the Pi 4, whether such a change only
+lowers it, as the choice of the configured rate assumes, and whether
+`config.txt` changes the EMMC clock, is unverified. A board
 run that reads the clock row's answer and the controller's measured
 behavior settles both ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4).
 
@@ -1058,7 +1079,10 @@ dozen small terms; `/proc` reads copy it and send no request.
   `bcm2835_firmware.c`
   (`7473dfefa39b16de0fe86e03bfbd6fab79fbb905330e0de1fc857adfeb321bc7`),
   `bcm2835_firmware.h`
-  (`9dfeb72a9a56556531afab024d80d45baaba40bc07351b970f651325b3d339a7`).
+  (`9dfeb72a9a56556531afab024d80d45baaba40bc07351b970f651325b3d339a7`),
+  `bcm2835_sdhci.c`
+  (`28c9af6fa2f549dbfc5bd239b0edd592da2df83833e021f76ff599826d8de56f`,
+  as [design-wifi.md](design-wifi.md#sources) records it).
   The hashes of `bcm2835_mbox.c` and `bcm2835_mbox_prop.h` equal those
   design-usb records.
 * No Linux, QEMU or U-Boot source was read for this design. What QEMU's

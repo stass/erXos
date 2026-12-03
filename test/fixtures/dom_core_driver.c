@@ -1614,8 +1614,8 @@ clocks(void)
 	static erx_dom_device_entry_t entries[3] = { { .clock = 7 }, { .clock = 7 }, { .clock = 7 } };
 	static const erx_mf_firmware_request_t rows[] = {
 		{ .device = 0, .tag = ERX_FW_TAG_NOTIFY_XHCI_RESET, .arguments = { 0x100000 } },
-		{ .device = 1, .tag = ERX_FW_TAG_GET_CLOCK_RATE_MEASURED, .arguments = { 1 } },
-		{ .device = 2, .tag = ERX_FW_TAG_GET_CLOCK_RATE_MEASURED, .arguments = { 2 } },
+		{ .device = 1, .tag = ERX_FW_TAG_GET_CLOCK_RATE, .arguments = { 1 } },
+		{ .device = 2, .tag = ERX_FW_TAG_GET_CLOCK_RATE, .arguments = { 2 } },
 	};
 	/* 54 MHz, 0x0337f980, for clock 1; then another id, then a rate of 0. */
 	static const uint8_t rate[8] = { 1, 0, 0, 0, 0x80, 0xf9, 0x37, 0x03 };

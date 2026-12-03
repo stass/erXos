@@ -162,7 +162,7 @@ class DomCoreTest < Minitest::Test
        "return (bridge->answered != 0 && layout->confirmed && layout->state == ERX_PCIE_STATE_READY ? layout : NULL);"],
     'a clock answer of another id is taken' => ['if (id != row->arguments[0])', 'if (id != row->arguments[0] && id == 0)'],
     'a short clock answer is taken' =>
-      ['length != ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW', 'length < sizeof(uint32_t)'],
+      ['length != ERX_VC_GET_CLOCK_RATE_WINDOW', 'length < sizeof(uint32_t)'],
     'a refused clock answer keeps the clock it had' => ["\tentry->clock = 0;\n", ''],
     'the clock step writes every answer into the first entry' =>
       ['erx_dom_device_entry_t *const entry = &devices[device];', 'erx_dom_device_entry_t *const entry = &devices[0];'],
@@ -441,13 +441,13 @@ class DomCoreTest < Minitest::Test
     # taken only whole, echoing the id and with a rate, and any other leaves no clock
     # (docs/design-board-sensors.md, "Device clocks").
     "firmware clock_row #{ENOTSUP}", "firmware clock_outside #{EINVAL}",
-    'firmware clock_row_device 0 tag=0x30047 argument=0x1',
+    'firmware clock_row_device 0 tag=0x30002 argument=0x1',
     'clock taken - clock=54000000', 'clock other_id malformed clock=0', 'clock short malformed clock=0',
     'clock no_clock no_clock clock=0', 'clock ignored ignored clock=0', 'clock outside malformed clock=0',
     'clock late no_answer clock=0', 'clock busy refused clock=0',
     # The boot step asks each clock row once, in catalogue order, and pairs each answer with
     # its own row's entry; a device with no clock row is not asked and keeps its entry.
-    'clocks ask tag=0x30047 argument=0x1', 'clocks ask tag=0x30047 argument=0x2',
+    'clocks ask tag=0x30002 argument=0x1', 'clocks ask tag=0x30002 argument=0x2',
     'clocks 0 clock=7 refused=-', 'clocks 1 clock=54000000 refused=-', 'clocks 2 clock=0 refused=no_answer'
   ].freeze
 

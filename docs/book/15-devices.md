@@ -861,9 +861,12 @@ designed and not built.
 A clock the firmware sets is asked the same way. The Pi 4's older SD
 controller, the Wi-Fi chip's bus, does not report the rate of the
 clock it is fed, so the platform record names it in a clock row, and
-the root task asks the firmware for that clock's measured rate once,
+the root task asks the firmware for that clock's configured rate once,
 before any device is given, and writes the answer into the
-controller's device record. An answer the root refuses, or none,
+controller's device record. It asks for the rate the firmware
+configured, not the rate it measures: a measurement taken while the
+firmware throttles the clock reads low, and a divider chosen from it
+would run the card too fast once the clock is restored. An answer the root refuses, or none,
 leaves the record without a clock, and the controller's driver
 refuses to run rather than guess a rate
 ([design-board-sensors.md](../design-board-sensors.md#device-clocks)).

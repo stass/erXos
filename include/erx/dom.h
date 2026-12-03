@@ -865,7 +865,7 @@ erx_status_t	erx_dom_power_row(const erx_dom_view_t *view, uint32_t device, uint
  * A device's clock (docs/design-board-sensors.md, "Device clocks"), which the root's
  * view build alone asks for, once, before any device is given; the domain library offers
  * no entry that sends it. erx_dom_clock_row: device's clock row, its one
- * GET_CLOCK_RATE_MEASURED row, which only a clock row of the platform record gives:
+ * GET_CLOCK_RATE row, which only a clock row of the platform record gives:
  * ERX_EINVAL for a row past the catalogue, ERX_ENOTSUP for a device with none. Pure.
  */
 erx_status_t	erx_dom_clock_row(const erx_dom_view_t *view, uint32_t device,

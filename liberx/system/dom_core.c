@@ -2156,7 +2156,7 @@ erx_dom_clock_row(const erx_dom_view_t *view, uint32_t device, erx_mf_firmware_r
 		return (ERX_EINVAL);
 	/* The generator writes at most one row of the tag per device, and only from a clock row. */
 	for (uint32_t at = 0; at < view->nfirmware; at++) {
-		if (view->firmware[at].device == device && view->firmware[at].tag == ERX_FW_TAG_GET_CLOCK_RATE_MEASURED) {
+		if (view->firmware[at].device == device && view->firmware[at].tag == ERX_FW_TAG_GET_CLOCK_RATE) {
 			*row = view->firmware[at];
 			return (ERX_OK);
 		}
@@ -2178,7 +2178,7 @@ erx_dom_clock_set(erx_dom_device_entry_t *entry, const erx_mf_firmware_request_t
 {
 	uint32_t id, hz;
 
-	_Static_assert(ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW == 2 * sizeof(uint32_t), "the answer is the id and the rate");
+	_Static_assert(ERX_VC_GET_CLOCK_RATE_WINDOW == 2 * sizeof(uint32_t), "the answer is the id and the rate");
 	entry->clock = 0;
 	switch (status) {
 	case ERX_OK:
@@ -2192,7 +2192,7 @@ erx_dom_clock_set(erx_dom_device_entry_t *entry, const erx_mf_firmware_request_t
 	default:
 		return ("refused");
 	}
-	if (length != ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW)
+	if (length != ERX_VC_GET_CLOCK_RATE_WINDOW)
 		return ("malformed");
 	id = answer_word(answer, 0);
 	hz = answer_word(answer, sizeof(uint32_t));

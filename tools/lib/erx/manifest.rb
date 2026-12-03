@@ -1288,7 +1288,7 @@ module Erx
       # each set_gpio_state with the line's pin and its state in that phase, named after the
       # line (bt_power gives bt_off and bt_on). A clock row names a device of the roster of a
       # clocked kind, which no other row names, and a firmware clock of the closed set
-      # fw_device_clock; it becomes the device's one row, get_clock_rate_measured with the
+      # fw_device_clock; it becomes the device's one row, get_clock_rate with the
       # clock's id, named after the clock (emmc gives emmc_clock), which the root's start sends
       # (docs/design-board-sensors.md, "Device clocks"). Every row carries vc_row_words argument words, 0 past the tag's request. A
       # row is packed when the manifest places its device, with that device's row, so its
@@ -1355,7 +1355,7 @@ module Erx
         end
       end
 
-      # A clock row's one row: a device of a clocked kind asks for its firmware clock's measured
+      # A clock row's one row: a device of a clocked kind asks for its firmware clock's configured
       # rate, so the root writes it into the device's record (device_clock refuses a rate beside it).
       def firmware_clock_row(row, roster)
         clock, path = row.values_at('firmware_clock', 'device')
@@ -1365,8 +1365,8 @@ module Erx
           invalid("a clock row is not a firmware clock of fw_device_clock (#{clocks.keys.join(', ')}) " \
                   "and a device of the platform's roster whose kind is clocked", FIRMWARE_FIELD)
         end
-        { 'name' => "#{clock}_clock", 'device' => path, 'tag' => 'get_clock_rate_measured',
-          'arguments' => firmware_words('get_clock_rate_measured', [clocks.fetch(clock)]) }
+        { 'name' => "#{clock}_clock", 'device' => path, 'tag' => 'get_clock_rate',
+          'arguments' => firmware_words('get_clock_rate', [clocks.fetch(clock)]) }
       end
 
       # A power line's two rows. Its pin word is never 0, so a buffer the firmware left
