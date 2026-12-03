@@ -3,6 +3,7 @@
 # frozen_string_literal: true
 
 require 'minitest/autorun'
+require 'fileutils'
 require 'tmpdir'
 require_relative '../../tools/lib/erx/debug_walkers'
 require_relative '../../tools/lib/erx/fiasco_toolchain'
@@ -105,6 +106,46 @@ class DebugWalkersTest < Minitest::Test
   def test_a_repeated_walk_or_attribute_is_refused
     assert_equal 'walkers.txt:10: a second walk of thread', refusal(WALK + WALK)
     assert_equal 'walkers.txt:10: a second attr state line', refusal("#{WALK}  attr state kernel Context.state flags State\n")
+  end
+
+  Toolchain = Data.define(:dumper) do
+    def program(_name) = dumper
+  end
+
+  # The bundle's type file is a memoized step (BuildMemo): it runs again when
+  # any input its key names changes, and is reused otherwise. Each input is
+  # changed in turn; one left out of the key is reused here and fails.
+  def test_the_walker_step_runs_again_when_any_input_changes
+    skip 'this host reuses no build memo record' unless Erx::BuildMemo::REUSE
+    Dir.mktmpdir('debug-walkers-memo') do |directory|
+      files = %w[walkers.txt kernel.debug dwarfdump inspection.txt].to_h { |name| [name, File.join(directory, name)] }
+      files.each_value { |path| File.write(path, "# #{File.basename(path)}\n") }
+      inputs = { source: files.fetch('walkers.txt'), debug: files.fetch('kernel.debug'), inspection: files.fetch('inspection.txt'),
+                 code: { 'a.rb' => '1' } }
+      # Each run of the step stores an entry under its key; a reuse stores none.
+      entries = File.join(directory, Erx::BuildMemo::OUTPUT, W::MEMO_STEP)
+      runs = -> { Dir.children(entries).count { |name| !name.start_with?('.') } }
+      write = lambda do |**changed|
+        W.write(root: directory, output: File.join(directory, 'out.txt'), toolchain: Toolchain.new(dumper: files.fetch('dwarfdump')),
+                runner: nil, **inputs, **changed)
+      end
+      2.times { write.call }
+      assert_equal 1, runs.call, 'unchanged inputs reuse the step'
+      changes = { 'kernel.debug' => -> { File.write(files.fetch('kernel.debug'), 'relinked') },
+                  'walkers.txt' => -> { File.write(files.fetch('walkers.txt'), "# edited\n") },
+                  'dwarfdump' => -> { File.write(files.fetch('dwarfdump'), 'another dumper') },
+                  'inspection.txt' => -> { File.write(files.fetch('inspection.txt'), 'another schema') },
+                  'code' => -> { inputs[:code] = { 'a.rb' => '2' } } }
+      changes.each_with_index do |(name, change), index|
+        change.call
+        write.call
+        assert_equal index + 2, runs.call, "a changed #{name} runs the step again"
+      end
+      copy = File.join(directory, 'elsewhere.txt')
+      FileUtils.cp(files.fetch('walkers.txt'), copy)
+      write.call(source: copy)
+      assert_equal changes.size + 2, runs.call, "the walker file's name is in the key"
+    end
   end
 
   def test_the_header_names_no_host_path

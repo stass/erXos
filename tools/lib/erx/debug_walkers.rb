@@ -90,13 +90,14 @@ module Erx
     # code and the dumper are those of a run it kept, and resolved and kept
     # otherwise. The code is every Ruby file of the tools library
     # (Generated::CODE), which holds the generator, the type reader and the
-    # emitter of the inspection table it checks against.
-    def write(root:, source:, debug:, output:, toolchain:, runner:)
+    # emitter of the inspection table it checks against. inspection and code
+    # are the tree's own; a test names others to see each one in the key.
+    def write(root:, source:, debug:, output:, toolchain:, runner:, inspection: File.join(TREE, INSPECTION), code: Generated::CODE)
       dumper = toolchain.program('dwarfdump')
       memo = BuildMemo.new(root: root)
       key = BuildMemo.key({ 'image' => Digest::SHA256.file(debug).hexdigest, 'dumper' => BuildMemo.program_identity(dumper),
                             'walkers' => Digest::SHA256.file(source).hexdigest, 'source' => shown_source(source),
-                            'inspection' => Digest::SHA256.file(File.join(TREE, INSPECTION)).hexdigest, 'code' => Generated::CODE })
+                            'inspection' => Digest::SHA256.file(inspection).hexdigest, 'code' => code })
       return output if memo.restore(MEMO_STEP, key: key, outputs: [output])
 
       text = File.read(source)
