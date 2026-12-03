@@ -145,6 +145,8 @@ end
 
   def browser_only = Erx::Runtime::BROWSER_TESTS.map { |path| File.join(Erx::ROOT, path) }
 
+  def bumble_usb_only = Erx::Runtime::BUMBLE_USB_TESTS.map { |path| File.join(Erx::ROOT, path) }
+
   def fat_interop_only = Erx::Runtime::FAT_INTEROP_TESTS.map { |path| File.join(Erx::ROOT, path) }
 
 def test_check_runs_the_document_checks
@@ -193,7 +195,7 @@ end
       assert_equal 0, status, output
     end
     discovered = Dir.glob(File.join(Erx::ROOT, 'test/host/*_test.rb'))
-    assert_equal (discovered - hosted_only - browser_only - fat_interop_only).sort,
+    assert_equal (discovered - hosted_only - browser_only - bumble_usb_only - fat_interop_only).sort,
                  step_commands(commands, 'host-tests').map { |argv, _options| argv.last }.sort
     hosted_only.each do |path|
       assert_includes output, "host-tests: #{path}: not run on this host: #{Erx::Runtime::HOST_RULE}"
@@ -201,10 +203,13 @@ end
     browser_only.each do |path|
       assert_includes output, "host-tests: #{path}: not run on this host: #{Erx::Runtime::BROWSER_RULE}"
     end
+    bumble_usb_only.each do |path|
+      assert_includes output, "host-tests: #{path}: not run on this host: #{Erx::Runtime::BUMBLE_USB_RULE}"
+    end
     fat_interop_only.each do |path|
       assert_includes output, "host-tests: #{path}: not run on this host: #{Erx::Runtime::FAT_INTEROP_RULE}"
     end
-    assert_includes output, "checks passed; #{hosted_only.size + browser_only.size + fat_interop_only.size} test " \
+    assert_includes output, "checks passed; #{hosted_only.size + browser_only.size + bumble_usb_only.size + fat_interop_only.size} test " \
                             'files not run on this host (listed above)'
   end
 

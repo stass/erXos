@@ -9,11 +9,12 @@ require_relative '../../tools/lib/erx/runtime'
 
 # Which host test files the check runs on each host: on macOS on arm64 with
 # ERX_FAT_INTEROP set all of them; elsewhere all but the hosted runtime's off
-# macOS, the browser tests off macOS on arm64 and the FAT interop test off macOS
+# macOS, the browser and Bumble USB tests off macOS on arm64 and the FAT interop test off macOS
 # or unasked, which are named as not run.
 class RuntimeHostTestPlanTest < Minitest::Test
   OTHER = 'test/host/test_pool_test.rb'
-  LISTED = [*Erx::Runtime::HOSTED_ONLY_TESTS, *Erx::Runtime::BROWSER_TESTS, *Erx::Runtime::FAT_INTEROP_TESTS].freeze
+  LISTED = [*Erx::Runtime::HOSTED_ONLY_TESTS, *Erx::Runtime::BROWSER_TESTS, *Erx::Runtime::BUMBLE_USB_TESTS,
+            *Erx::Runtime::FAT_INTEROP_TESTS].freeze
   ASKED = { 'ERX_FAT_INTEROP' => 'quick' }.freeze
 
   def setup
@@ -56,14 +57,16 @@ class RuntimeHostTestPlanTest < Minitest::Test
       assert_equal [File.join(@root, OTHER)], result.run, platform
       assert_equal [*under(@root, Erx::Runtime::HOSTED_ONLY_TESTS).map { |path| [path, Erx::Runtime::HOST_RULE] },
                     *under(@root, Erx::Runtime::BROWSER_TESTS).map { |path| [path, Erx::Runtime::BROWSER_RULE] },
+                    *under(@root, Erx::Runtime::BUMBLE_USB_TESTS).map { |path| [path, Erx::Runtime::BUMBLE_USB_RULE] },
                     *under(@root, Erx::Runtime::FAT_INTEROP_TESTS).map { |path| [path, Erx::Runtime::FAT_INTEROP_RULE] }],
                    result.not_run.map { |entry| [entry.path, entry.reason] }, platform
     end
   end
 
-  def test_macos_on_x86_64_leaves_out_only_the_browser_tests
+  def test_macos_on_x86_64_leaves_out_only_the_tests_pinned_for_arm64
     result = plan('x86_64-darwin24')
-    assert_equal under(@root, Erx::Runtime::BROWSER_TESTS), result.not_run.map(&:path)
+    assert_equal under(@root, [*Erx::Runtime::BROWSER_TESTS, *Erx::Runtime::BUMBLE_USB_TESTS]),
+                 result.not_run.map(&:path).sort
     assert_equal paths - result.not_run.map(&:path), result.run
   end
 

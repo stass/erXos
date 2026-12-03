@@ -179,6 +179,21 @@ module Erx
     FAT_INTEROP_RULE = 'runs on macOS only, and only when ERX_FAT_INTEROP is set (quick or all)'
     FAT_INTEROP_TESTS = %w[test/host/erx_fat_interop_test.rb].freeze
 
+    # The Bumble USB transport test builds an environment with the libusb-package
+    # wheel, which deps.lock pins for one host, so it runs where that pin applies.
+    BUMBLE_USB_RULE = "deps.lock pins the libusb-package wheel of Bumble's USB transport for another host"
+    BUMBLE_USB_TESTS = %w[test/host/bumble_environment_test.rb].freeze
+    BUMBLE_USB_PIN = 'bumble-libusb-package'
+
+    # Whether deps.lock's pin id applies to a host of platform. The lock is this tree's.
+    def self.pinned_for?(id, platform)
+      lock = File.expand_path('../../../deps.lock', __dir__)
+      pin = DependencySchema.parse(File.binread(lock)).find { |source| source.fetch('id') == id }
+      raise Error, "deps.lock pins no source #{id}" unless pin
+
+      DependencySchema.for_host?(pin, platform: platform)
+    end
+
     # Test files only some hosts run: the files, why another host leaves them out,
     # and whether a host of platform (a RUBY_PLATFORM) whose environment is env runs
     # them.
@@ -188,6 +203,8 @@ module Erx
                    runs_on: ->(platform, _env) { host_supported?(platform: platform) }),
       HostOnly.new(paths: BROWSER_TESTS, reason: BROWSER_RULE,
                    runs_on: ->(platform, _env) { DependencySchema::HOSTS.fetch('darwin-arm64').match?(platform) }),
+      HostOnly.new(paths: BUMBLE_USB_TESTS, reason: BUMBLE_USB_RULE,
+                   runs_on: ->(platform, _env) { pinned_for?(BUMBLE_USB_PIN, platform) }),
       HostOnly.new(paths: FAT_INTEROP_TESTS, reason: FAT_INTEROP_RULE,
                    runs_on: ->(platform, env) { platform.include?('darwin') && env.key?('ERX_FAT_INTEROP') }),
     ].freeze
