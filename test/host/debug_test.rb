@@ -114,7 +114,7 @@ class DebugTest < Minitest::Test
   end
 
   def test_commands_that_need_more_than_a_record_are_refused_by_need
-    { %w[threads] => 'memory', %w[x 0x1000] => 'memory', %w[continue] => 'control', %w[now] => 'time',
+    { %w[threads] => 'memory', %w[x 0x1000] => 'memory', %w[x/g 0x1000] => 'memory', %w[continue] => 'control', %w[now] => 'time',
       %w[reset] => 'a held board' }.each do |command, need|
       _, status, err = debug(record, *command)
       assert_equal 1, status, command.join(' ')
@@ -124,7 +124,7 @@ class DebugTest < Minitest::Test
 
   def test_arguments_out_of_their_bounds_are_refused
     [%w[regs 16], %w[regs 4], %w[regs 3], %w[trace 0], %w[trace 0x1ffffffffffffffff], %w[trace 1 2], %w[bogus],
-     %w[regs -1]].each do |command|
+     %w[regs -1], %w[x/z 0x1000], %w[x/ 0x1000], %w[x/bh 0x1000], %w[cpus/b]].each do |command|
       _, status, err = debug(record, *command)
       assert_equal 1, status, command.join(' ')
       refute_empty err, command.join(' ')

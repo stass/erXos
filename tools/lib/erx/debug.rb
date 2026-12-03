@@ -31,53 +31,11 @@ module Erx
       end
     end
 
-    # A command: its name, the other names it answers to (FreeBSD ddb's), its
-    # arguments as help shows them, how many it takes at most, what it needs of
-    # a target and its line of help.
-    Command = Data.define(:name, :aliases, :usage, :arity, :need, :help)
-    NEEDS = { nothing: 'nothing', cpus: 'CPUs', memory: 'memory', control: 'control', time: 'time',
-              held: 'a held board' }.freeze
-
-    def self.command(name, need, help, usage: '', arity: 0, aliases: []) =
-      Command.new(name: name, aliases: aliases, usage: usage, arity: arity, need: need, help: help)
-
-    COMMANDS = [
-      command('report', :cpus, 'the cause, message and build; each CPU; the leader\'s registers and backtrace; the trace and the text'),
-      command('help', :nothing, 'the commands, a line each'),
-      command('show panic', :cpus, 'the cause, the message, the build and the leader\'s CPU'),
-      command('cpus', :cpus, 'each CPU: number, state, program counter, stack pointer and a waiting CPU\'s lock'),
-      command('regs', :cpus, 'one CPU\'s registers, the leader\'s when none is named', usage: '[CPU]', arity: 1,
-                                                                                     aliases: ['show registers']),
-      command('bt', :cpus, 'a backtrace, the leader\'s when no CPU is named', usage: '[CPU]', arity: 1, aliases: ['where']),
-      command('threads', :memory, 'every thread the kernel\'s image holds, a line each', aliases: ['show threads']),
-      command('thread', :memory, 'one thread, with its saved registers', usage: 'ID', arity: 1, aliases: ['show thread']),
-      command('inspect', :memory, 'the record of an inspection path', usage: 'PATH', arity: 1),
-      command('export', :memory, 'every path the walkers answer, a file each', usage: 'DIRECTORY', arity: 1),
-      command('log', :memory, 'the last lines of the kernel log, from a crash record its text', usage: '[N]', arity: 1,
-                                                                                                aliases: ['show msgbuf']),
-      command('trace', :memory, 'the last trace records of every CPU, merged by time', usage: '[N]', arity: 1),
-      command('print', :memory, 'memory as a type of the bundle', usage: 'TYPE ADDRESS', arity: 2),
-      command('list', :memory, 'a linked list of a type through a field', usage: 'TYPE ADDRESS FIELD [N]', arity: 4),
-      command('x', :memory, 'COUNT units of memory in hexadecimal', usage: '[/bhlg] ADDRESS[,COUNT]', arity: 1),
-      command('whatis', :memory, 'what an address is', usage: 'ADDRESS', arity: 1),
-      command('audit', :memory, 'every row of every kind, checked against the schema'),
-      command('save', :memory, 'every page read at this moment, as a memory image', usage: 'FILE', arity: 1),
-      command('stop', :control, 'stop the whole machine'),
-      command('continue', :control, 'resume the whole machine'),
-      command('detach', :control, 'leave the stub'),
-      command('break', :control, 'a hardware breakpoint', usage: 'ADDRESS', arity: 1),
-      command('watch', :control, 'a hardware watchpoint', usage: 'ADDRESS LENGTH read|write|access', arity: 3),
-      command('delete', :control, 'remove a breakpoint or watchpoint', usage: 'N', arity: 1),
-      command('now', :time, 'the instruction count of this moment'),
-      command('at', :time, 'move to an instruction count', usage: 'COUNT', arity: 1),
-      command('back', :time, 'run backwards to the last break or watch'),
-      command('when', :time, 'run backwards to the last write of a range', usage: 'ADDRESS LENGTH', arity: 2),
-      command('reset', :held, 'end a held machine, which resets', usage: 'TOKEN', arity: 1)
-    ].freeze
-    # Each name a command answers to, as its words.
-    BY_WORDS = COMMANDS.flat_map { |entry| [entry.name, *entry.aliases].map { |name| [name.split, entry] } }.to_h.freeze
-    # x takes its unit size after a slash, as ddb's does.
-    UNIT_SIZE = %r{\Ax/[bhlg]\z}
+    # The command table, the command rows of abi/kernel.txt (ABI::DebugCommand),
+    # each with what it needs of a target and its line of help.
+    TABLE = ABI::Generated::SCHEMA.commands
+    # Each name a command answers to, its own and ddb's, as its words.
+    BY_WORDS = TABLE.flat_map { |entry| [entry.name, entry.ddb].compact.map { |name| [name.split, entry] } }.to_h.freeze
 
     RECORD_MAGIC = [CrashFrame::CODEC.constant('crash_magic')].pack('Q<').freeze
     IMAGE_MAGIC = "\x7fELF".b.freeze
@@ -151,7 +109,7 @@ module Erx
 
     # The command words name and the arguments after them; a refusal for an unknown name.
     def lookup(words)
-      head = words.first.match?(UNIT_SIZE) ? ['x'] : words.first(1)
+      head = [unit_name(words.first)]
       two = BY_WORDS[words.first(2)]
       return [two, words.drop(2)] if two && words.size >= 2
 
@@ -162,12 +120,16 @@ module Erx
     end
     private_class_method :lookup
 
-    def help_lines
-      COMMANDS.map do |entry|
-        also = entry.aliases.empty? ? '' : " (also #{entry.aliases.join(', ')})"
-        "#{[entry.name, entry.usage].reject(&:empty?).join(' ')}: #{entry.help}#{also}; needs #{NEEDS.fetch(entry.need)}"
-      end
+    # A word that is a command's name, a slash and one of its unit letters
+    # (ddb's x/b) as that name; any other word as it is.
+    def unit_name(word)
+      name, unit = word.split('/', 2)
+      command = BY_WORDS[[name]]
+      unit&.size == 1 && command&.units&.include?(unit) ? name : word
     end
+    private_class_method :unit_name
+
+    def help_lines = TABLE.map(&:help_line)
     private_class_method :help_lines
 
     # A decimal number, or hexadecimal after 0x, at most max; a refusal names what for.
@@ -219,7 +181,7 @@ module Erx
       def answer(command, arguments, numeric:)
         serve = SERVES[command.name]
         if serve.nil?
-          raise Refusal, "#{command.name} needs #{NEEDS.fetch(command.need)}: a crash record holds only its fields, " \
+          raise Refusal, "#{command.name} needs #{command.need_words}: a crash record holds only its fields, " \
                          'CPU entries, trace tail and text'
         end
 

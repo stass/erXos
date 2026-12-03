@@ -863,3 +863,48 @@ layout erx_boot_handoff wire_le 8 2464
   field tree_start u64 2408
   field tree_size u64 2416
   field cpu_id u64 2424 count cpu_id_word
+
+# The debugger's commands (docs/design-debugger.md, "Commands"): one set,
+# the tool's and a held machine's prompt's, so the two answer to the same
+# names and print the same line of help. One line each:
+#
+#   command NAME NEED PLACE DDB ARGUMENTS HELP
+#
+# NAME is the words the command is typed as, and DDB the name FreeBSD's ddb
+# has for it where that differs (- where it does not); NEED is what it needs
+# of a target: nothing, cpus, memory, control, time, or held for a held
+# board; PLACE is prompt for a command the held machine's prompt has as well
+# as the tool, which then needs nothing, CPUs, memory or a held board, and
+# tool for the tool's alone; ARGUMENTS are as help shows them (- for none),
+# the first [/LETTERS] when the name takes unit letters after a slash; HELP
+# is the help line's text. The generator writes the tool's table from every
+# row and the kernel's prompt table from the prompt's.
+command at time tool - COUNT "move to an instruction count"
+command audit memory tool - - "every row of every kind, checked against the schema"
+command back time tool - - "run backwards to the last break or watch"
+command break control tool - ADDRESS "a hardware breakpoint"
+command bt cpus prompt where [CPU] "a backtrace, the leader's when no CPU is named"
+command continue control tool - - "resume the whole machine"
+command cpus cpus prompt - - "each CPU: number, state, program counter, stack pointer and a waiting CPU's lock"
+command delete control tool - N "remove a breakpoint or watchpoint"
+command detach control tool - - "leave the stub"
+command export memory tool - DIRECTORY "every path the walkers answer, a file each"
+command help nothing prompt - - "the commands, a line each"
+command inspect memory tool - PATH "the record of an inspection path"
+command list memory tool - "TYPE ADDRESS FIELD [N]" "a linked list of a type through a field"
+command log memory prompt "show msgbuf" [N] "the last lines of the kernel log"
+command now time tool - - "the instruction count of this moment"
+command print memory tool - "TYPE ADDRESS" "memory as a type of the bundle"
+command regs cpus prompt "show registers" [CPU] "one CPU's registers, the leader's when none is named"
+command report cpus tool - - "the cause, message and build; each CPU; the leader's registers and backtrace; the trace and the text"
+command reset held prompt - TOKEN "end a held machine, which resets"
+command save memory tool - FILE "every page read at this moment, as a memory image"
+command "show panic" cpus prompt - - "the cause, the message, the build and the leader's CPU"
+command stop control tool - - "stop the whole machine"
+command thread memory prompt "show thread" ID "one thread, with its saved registers"
+command threads memory prompt "show threads" - "every thread the kernel's image holds, a line each"
+command trace memory prompt - [N] "the last trace records of every CPU, merged by time"
+command watch control tool - "ADDRESS LENGTH read|write|access" "a hardware watchpoint"
+command whatis memory tool - ADDRESS "what an address is"
+command when time tool - "ADDRESS LENGTH" "run backwards to the last write of a range"
+command x memory prompt - "[/bhlg] ADDRESS[,COUNT]" "COUNT units of memory in hexadecimal"
