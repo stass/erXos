@@ -32,12 +32,16 @@ module Erx
   #   bound N                     the most rows the walk reads
   #   id TYPE.FIELD               the row's identifier
   #   attr KEY REPORTER TYPE.FIELD flags ENUM
-  #   context TYPE.FIELD LAYOUT   where a thread's saved registers lie
+  #   context TYPE.FIELD LAYOUT stack CLASS::NAME
+  #                               where a thread's saved registers lie
   #
   # A walk has at most one context line. LAYOUT is one of LAYOUTS: switch_stack,
   # a pointer to the stack a switched-out thread left at its last switch, the
   # continuation address at it and the frame pointer eight bytes above
   # (Fiasco's Context._kernel_sp; docs/design-debugger.md, "A thread's registers").
+  # CLASS::NAME is the enumerator that gives a thread's stack its size: the
+  # stack is the block of that many bytes, a power of two, aligned to its
+  # size, that holds the thread (Fiasco's Context_base::Size, context_of).
   #
   # A field is TYPE.PATH: a path as print and list take one (DebugPrint.field)
   # in TYPE, a class that is a part of every `only` class once.
@@ -48,7 +52,8 @@ module Erx
     SOURCE = 'fiasco/erx_walkers.txt'
     RESOLVED = 'walkers.txt'
     BOUND_MAX = 65_536
-    LAYOUTS = %w[switch_stack].freeze
+    SWITCH_STACK = 'switch_stack'
+    LAYOUTS = [SWITCH_STACK].freeze
     INSPECTION = 'abi/inspection.txt'
     # The tree this generator is part of, whose inspection schema it checks against.
     TREE = File.expand_path('../../..', __dir__)
@@ -61,8 +66,21 @@ module Erx
 
     Line = Data.define(:number, :words)
     Walk = Data.define(:kind, :line, :lines)
-    # A field resolved in its TYPE: where it lies and how its value reads.
-    Field = Data.define(:type, :path, :offset, :size, :encoding, :bits)
+    # A field resolved in its TYPE: where it lies and how its value reads;
+    # bits is a bit field's TypeLayout::Bits, nil for a whole value.
+    Field = Data.define(:type, :path, :offset, :size, :encoding, :bits) do
+      # The bytes the value occupies from offset: a bit field's, as print reads them.
+      def length = bits ? (bits.shift + bits.width).ceildiv(8) : size
+    end
+
+    # The resolved file read back (docs/design-debugger.md, "The resolved
+    # file"): a class of the rows with its size and the offset in it of each
+    # TYPE; an attribute with its flags as [value, name] pairs; the saved
+    # context with its layout and the size of a thread's stack; and a walk.
+    Only = Data.define(:name, :size, :parts)
+    Attribute = Data.define(:key, :reporter, :field, :flags)
+    Context = Data.define(:field, :layout, :stack)
+    Resolved = Data.define(:kind, :symbol, :head, :type, :link, :node, :only, :bound, :id, :context, :attributes)
 
     module_function
 
@@ -118,6 +136,88 @@ module Erx
       output
     end
 
+    # The Resolved walks of a resolved file's text, by kind: the one reader
+    # of what resolve writes. The file is the build's own output, so a line
+    # of another shape means a bundle from another generator, refused
+    # naming the line.
+    def read(text)
+      walks = {}
+      open = nil
+      text.each_line.with_index(1) do |raw, number|
+        words = raw.sub(/#.*/, '').split
+        next if words.empty?
+
+        if open && words == ['end']
+          walks[open.fetch(:kind)] = closed(open, number)
+          open = nil
+        else
+          open = begin
+            read_line(open, words)
+          rescue ArgumentError, NoMatchingPatternError
+            nil
+          end
+          raise Refused, "#{RESOLVED}:#{number}: `#{words.join(' ')}` is not a resolved walker line; take the bundle again" unless open
+        end
+      end
+      raise Refused, "#{RESOLVED}: the last walk has no end line; take the bundle again" if open
+
+      walks
+    end
+
+    # The open walk (a hash of its lines so far) with words added, or nil
+    # for words of no known shape.
+    def read_line(open, words)
+      case [open, words]
+      in [nil, ['walk', kind]] then { kind: kind, only: {}, attributes: [], flags: {}, context: nil }
+      in [nil, _] then nil
+      in [_, ['from', 'symbol', symbol, 'head', head]] then open.merge(symbol: symbol, head: decimal(head))
+      in [_, ['step', 'list', path, 'link', link, 'node', node]]
+        open.merge(type: path.split('.').first, link: decimal(link), node: decimal(node))
+      in [_, ['base', _]] then open
+      in [_, ['only', name, 'size', size, *parts]] if parts.size.even?
+        parts = parts.each_slice(2).to_h { |type, at| [type, decimal(at)] }
+        open.merge(only: open[:only].merge(name => Only.new(name: name, size: decimal(size), parts: parts)))
+      in [_, ['bound', bound]] then open.merge(bound: decimal(bound))
+      in [_, ['id', *words]] then open.merge(id: resolved_field(words))
+      in [_, ['context', *words, layout, 'stack', stack]] if LAYOUTS.include?(layout)
+        open.merge(context: Context.new(field: resolved_field(words), layout: layout, stack: decimal(stack)))
+      in [_, ['attr', key, reporter, *words, 'flags', enum]]
+        open.merge(attributes: [*open[:attributes], Attribute.new(key: key, reporter: reporter, field: resolved_field(words), flags: enum)])
+      in [_, ['flag', enum, value, name]] then open.merge(flags: open[:flags].merge(enum => [*open[:flags][enum], [Integer(value, 16), name]]))
+      else nil
+      end
+    end
+    private_class_method :read_line
+
+    def closed(open, number)
+      missing = %i[symbol type bound id].reject { |key| open.key?(key) }
+      raise Refused, "#{RESOLVED}:#{number}: the walk of #{open[:kind]} has no #{missing.join(', ')}; take the bundle again" unless missing.empty?
+      raise Refused, "#{RESOLVED}:#{number}: the walk of #{open[:kind]} keeps no class; take the bundle again" if open[:only].empty?
+      types = [open[:type], open[:id].type, *open[:context]&.field&.type, *open[:attributes].map { |each| each.field.type }]
+      open[:only].each_value do |only|
+        lacking = types - only.parts.keys
+        raise Refused, "#{RESOLVED}:#{number}: #{only.name} gives no offset of #{lacking.join(', ')}; take the bundle again" unless lacking.empty?
+      end
+
+      flags = open.delete(:flags)
+      Resolved.new(**open, attributes: open[:attributes].map { |each| each.with(flags: flags.fetch(each.flags, []).freeze) })
+    end
+    private_class_method :closed
+
+    def decimal(word) = Integer(word, 10)
+    private_class_method :decimal
+
+    def resolved_field(words)
+      case words
+      in [name, offset, size, encoding]
+        type, path = name.split('.', 2)
+        Field.new(type: type, path: path, offset: decimal(offset), size: decimal(size), encoding: encoding, bits: nil)
+      in [name, offset, size, encoding, 'bits', shift, width]
+        resolved_field([name, offset, size, encoding]).with(bits: TypeLayout::Bits.new(shift: decimal(shift), width: decimal(width)))
+      end
+    end
+    private_class_method :resolved_field
+
     def refuse(source, line, why) = raise(Refused, "#{source}:#{line.number}: #{why}")
 
     # The walker file's name as the resolved file's header gives it: its
@@ -134,7 +234,7 @@ module Erx
       # Each line's shape: a lowercase word is itself, an uppercase one any word.
       SHAPES = { 'from' => 'from symbol CLASS::MEMBER', 'step' => 'step list TYPE.FIELD', 'base' => 'base CLASS',
                  'only' => 'only CLASS', 'bound' => 'bound N', 'id' => 'id TYPE.FIELD',
-                 'attr' => 'attr KEY REPORTER TYPE.FIELD flags ENUM', 'context' => 'context TYPE.FIELD LAYOUT' }.transform_values(&:split).freeze
+                 'attr' => 'attr KEY REPORTER TYPE.FIELD flags ENUM', 'context' => 'context TYPE.FIELD LAYOUT stack CLASS::NAME' }.transform_values(&:split).freeze
       ONCE = %w[from step base bound id].freeze
 
       def initialize(walk, source:, image:)
@@ -259,14 +359,19 @@ module Erx
         found
       end
 
-      # The context line, if the walk has one: a pointer field and its layout.
+      # The context line, if the walk has one: a pointer field, its layout
+      # and the size of a thread's stack.
       def context
         @walk.lines['context'].map do |line|
-          _, text, layout = line.words
+          _, text, layout, _, constant = line.words
           refuse(line, "#{layout} is not a context layout: #{LAYOUTS.join(', ')}") unless LAYOUTS.include?(layout)
           found = field(line, text)
           refuse(line, "#{text} is #{found.encoding}, not a pointer to a saved stack") unless found.encoding == 'pointer'
-          "context #{shown(found)} #{layout}"
+          scope, _, name = constant.rpartition('::')
+          refuse(line, "#{constant} is not CLASS::NAME") unless CLASS.match?(scope) && name.match?(/\A\w+\z/)
+          stack = at(line) { @image.constant(scope, name) }
+          refuse(line, "#{constant} is #{stack}, not a power of two") unless stack.positive? && (stack & (stack - 1)).zero?
+          "context #{shown(found)} #{layout} stack #{stack}"
         end
       end
 

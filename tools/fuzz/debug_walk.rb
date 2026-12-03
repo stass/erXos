@@ -27,7 +27,7 @@ module Erx
     PAGES = 16
     OBJECT = 0x200
     BOUND = 24
-    WALK = K.parse(<<~TEXT).fetch('thread')
+    WALK = DebugWalkers.read(<<~TEXT).fetch('thread')
       walk thread
       from symbol List::head head 16
       step list Debug.link link 8 node 8
@@ -36,7 +36,7 @@ module Erx
       only Idle size 256 Debug 136 Context 0
       bound #{BOUND}
       id Debug.id 24 8 unsigned
-      context Context.sp 40 8 pointer switch_stack
+      context Context.sp 40 8 pointer switch_stack stack 4096
       attr state kernel Context.state 8 4 unsigned bits 3 5 flags State
       end
     TEXT
@@ -110,8 +110,10 @@ module Erx
 
       stack = (BASE + PAGE)...(BASE + (2 * PAGE))
       frames = K.frames(pc: 0, fp: BASE + random.rand(3 * PAGE), read: read, stack: stack)
-      raise 'a backtrace past its bound' if frames.pcs.size > K::FRAMES_MAX
-      raise 'an end outside the closed set' unless ENDS.include?(frames.end.kind)
+      switched = K.switched(WALK.context, saved: BASE + random.rand(3 * PAGE), read: read, stack: stack)
+      raise 'a backtrace past its bound' if [frames, switched].any? { |each| each.pcs.size > K::FRAMES_MAX }
+      raise 'a zero return address kept as a frame' if [frames, switched].any? { |each| each.pcs.drop(1).include?(0) }
+      raise 'an end outside the closed set' unless [frames, switched].all? { |each| ENDS.include?(each.end.kind) }
     end
 
     def run(seconds:, seed:)

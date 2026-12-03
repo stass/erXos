@@ -35,6 +35,7 @@ struct Debug : Item {
 enum State : unsigned long { st_ready = 1, st_wait = 2, st_both = 3, st_dead = 8, st_gone = 8 };
 
 struct Context {
+	enum { Size = 0x4000 };
 	unsigned long *kernel_sp;
 	unsigned long state;
 };
@@ -64,4 +65,4 @@ struct Loose {
 	} anon;
 } loose;
 
-extern "C" void walker_probe(void) {}
+extern "C" unsigned long walker_probe(void) { return Context::Size; }

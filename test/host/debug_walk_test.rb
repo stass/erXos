@@ -13,6 +13,7 @@ require_relative '../../tools/lib/erx/debug_walk'
 # class. Each test plants one corruption and expects the walk's end word.
 class DebugWalkTest < Minitest::Test
   K = Erx::DebugWalk
+  W = Erx::DebugWalkers
   BASE = 0xffff_0000_1000_0000
   SIZE = 0x10000
   RESOLVED = <<~TEXT
@@ -26,7 +27,7 @@ class DebugWalkTest < Minitest::Test
     only App_cpu_thread size 672 Kobject_dbg 536 Context 0 Context_base 0
     bound 4096
     id Kobject_dbg._dbg_id 32 8 unsigned
-    context Context._kernel_sp 72 8 pointer switch_stack
+    context Context._kernel_sp 72 8 pointer switch_stack stack 8192
     attr state kernel Context_base._state 8 8 unsigned flags Thread_state
     flag Thread_state 0x1 Thread_ready
     flag Thread_state 0x2 Thread_cancel
@@ -39,7 +40,7 @@ class DebugWalkTest < Minitest::Test
   KOBJECT = 536
 
   def setup
-    @walk = K.parse(RESOLVED).fetch('thread')
+    @walk = W.read(RESOLVED).fetch('thread')
     @memory = "\0".b * SIZE
     nodes = OBJECTS.map { |object, _, _| object + KOBJECT + 8 }
     [LIST, *nodes].zip([*nodes, LIST]).each { |node, following| put(node, following) }
@@ -67,7 +68,8 @@ class DebugWalkTest < Minitest::Test
 
   def test_the_parsed_walk_keeps_every_resolved_fact
     assert_equal ['Kobject_dbg::_kobjects', 0, 'Kobject_dbg', 8, 8, 4096], [@walk.symbol, @walk.head, @walk.type, @walk.link, @walk.node, @walk.bound]
-    assert_equal K::Field.new(type: 'Context', path: '_kernel_sp', offset: 72, size: 8, encoding: 'pointer', bits: nil), @walk.context.field
+    assert_equal W::Context.new(field: W::Field.new(type: 'Context', path: '_kernel_sp', offset: 72, size: 8, encoding: 'pointer', bits: nil),
+                                layout: 'switch_stack', stack: 8192), @walk.context
     assert_equal [[1, 'Thread_ready'], [2, 'Thread_cancel']], @walk.attributes.first.flags
   end
 
@@ -108,6 +110,15 @@ class DebugWalkTest < Minitest::Test
     assert_equal [5], result.rows.map(&:id)
   end
 
+  # Seeded fault: a bit field read at its type's size: the bytes past the
+  # ones it occupies are unreadable, and the field is shown unknown.
+  def test_a_bit_field_is_read_at_the_bytes_it_occupies
+    field = W::Field.new(type: 'Kobject_dbg', path: 'bits', offset: SIZE - KOBJECT - 0x2000 - 1, size: 8, encoding: 'unsigned',
+                         bits: Erx::TypeLayout::Bits.new(shift: 4, width: 4))
+    put(BASE + SIZE - 8, 0xa5 << 56)
+    assert_equal 0xa, walk(@walk.with(id: field)).rows.first.id
+  end
+
   def test_an_unreadable_field_is_unknown_and_the_walk_goes_on
     walk = @walk.with(id: @walk.id.with(offset: 0xf000))
     result = walk(walk)
@@ -118,7 +129,11 @@ class DebugWalkTest < Minitest::Test
   # A thread's stack is its block; frames at saved stack pointer 0x1f00.
   STACK = (BASE + 0x2000)...(BASE + 0x4000)
 
-  def frames(sp: BASE + 0x3f00) = K.switched('switch_stack', saved: sp, read: read, stack: STACK)
+  def frames(sp: BASE + 0x3f00) = K.switched(@walk.context, saved: sp, read: read, stack: STACK)
+
+  def test_a_threads_stack_is_the_block_that_holds_it
+    assert_equal STACK, K.block(BASE + 0x2000 + 0x1234, 8192)
+  end
 
   def test_a_switched_out_thread_starts_at_its_continuation
     put(BASE + 0x3f00, 0x4000_1000)
@@ -129,17 +144,41 @@ class DebugWalkTest < Minitest::Test
     assert_equal K::Frames.new(pcs: [0x4000_1000, 0x4000_2000, 0x4000_3000], end: K::End.new(kind: :end, address: nil, why: nil)), frames
   end
 
-  # Never run: the continuation alone was stored, and the word above it is
-  # no frame pointer inside the stack, so the backtrace is cut after it.
-  def test_a_never_run_thread_is_cut_after_one_frame
+  # Never run: the continuation alone was stored, with a zero frame pointer
+  # above it, so the backtrace is that continuation and ends `end`.
+  def test_a_never_run_thread_ends_after_its_continuation
+    put(BASE + 0x3f00, 0x4000_1000)
+    assert_equal K::Frames.new(pcs: [0x4000_1000], end: K::End.new(kind: :end, address: nil, why: nil)), frames
+  end
+
+  def test_a_frame_pointer_that_leaves_the_stack_cuts_the_backtrace
     put(BASE + 0x3f00, 0x4000_1000)
     put(BASE + 0x3f08, 0x55)
     assert_equal K::Frames.new(pcs: [0x4000_1000], end: K::End.new(kind: :cut, address: 0x55, why: 'outside the stack')), frames
   end
 
+  # Seeded fault: the first frame record held only inside the block: one
+  # at the saved pair itself is read.
+  def test_the_first_frame_record_lies_above_the_saved_pair
+    put(BASE + 0x3f00, 0x4000_1000)
+    put(BASE + 0x3f08, BASE + 0x3f00)
+    assert_equal K::Frames.new(pcs: [0x4000_1000], end: K::End.new(kind: :cut, address: BASE + 0x3f00, why: 'outside the stack')), frames
+  end
+
+  # Seeded fault: a zero return address kept as a frame: the outermost
+  # record, which holds zeros, prints a frame 0x0.
+  def test_a_zero_return_address_ends_the_backtrace
+    put(BASE + 0x3f00, 0x4000_1000)
+    put(BASE + 0x3f08, BASE + 0x3f40)
+    put(BASE + 0x3f48, 0x4000_2000)
+    put(BASE + 0x3f40, BASE + 0x3f80)
+    assert_equal K::Frames.new(pcs: [0x4000_1000, 0x4000_2000], end: K::End.new(kind: :end, address: nil, why: nil)), frames
+  end
+
   def test_a_frame_pointer_that_does_not_climb_cuts_the_backtrace
     put(BASE + 0x3f08, BASE + 0x3f40)
     put(BASE + 0x3f40, BASE + 0x3f40)
+    put(BASE + 0x3f48, 0x4000_2000)
     assert_equal [:cut, BASE + 0x3f40], [frames.end.kind, frames.end.address]
     assert_equal 2, frames.pcs.size
   end
@@ -147,6 +186,7 @@ class DebugWalkTest < Minitest::Test
   def test_a_backtrace_is_truncated_at_its_bound
     pointers = (0...K::FRAMES_MAX).map { |index| BASE + 0x2100 + (index * 16) }
     pointers.each_cons(2) { |at, above| put(at, above) }
+    pointers.each { |at| put(at + 8, 0x4000_1000) }
     put(pointers.last, BASE + 0x3000)
     result = K.frames(pc: 1, fp: pointers.first, read: read, stack: STACK)
     assert_equal [K::FRAMES_MAX, :truncated, pointers.last], [result.pcs.size, result.end.kind, result.end.address]
@@ -169,7 +209,7 @@ class DebugWalkTest < Minitest::Test
   end
 
   def test_a_line_of_another_generator_is_refused
-    error = assert_raises(K::Refused) { K.parse(RESOLVED.sub('bound 4096', 'bound 4096 rows')) }
+    error = assert_raises(W::Refused) { W.read(RESOLVED.sub('bound 4096', 'bound 4096 rows')) }
     assert_equal 'walkers.txt:9: `bound 4096 rows` is not a resolved walker line; take the bundle again', error.message
   end
 end
