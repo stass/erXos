@@ -35,6 +35,14 @@
 %% are tested against a recording stand-in for the device NIF
 %% (test/erlang/stand_in/erx_device.erl).
 %%
+%% The legacy controller's I/O card has a table of its own, the SDIO table
+%% (docs/design-wifi.md, "Commands go through erx_blk_write"): sdio_plan/1 alone builds
+%% CMD5, CMD3, CMD7, CMD52 and CMD53 into an sdio_plan(), sdio_issue/2 issues one only
+%% through a register handle of kind sdio and sd_issue/2 an SD plan only through one of
+%% kind sd, and sdio_feed/3 alone writes a CMD53's bytes. So no SD memory command reaches
+%% the I/O card and no SDIO command reaches the memory card. The SDIO table is tested and
+%% fuzzed on the host (test/erlang/erx_blk_write_sdio_tests.erl and erx_sdio_fuzz.erl).
+%%
 %% A USB medium's act is a Bulk-Only command wrapper (CBW) whose command writes the
 %% medium, then that command's data phase on bulk-out (docs/design-usb.md, "The block
 %% transport"). The BOT engine names a command of erx_usb_bot_core, never its bytes, and
@@ -371,14 +379,14 @@ sd_address(Sector, #{addressing := byte}) -> Sector * ?SD_BLOCK;
 sd_address(Sector, #{addressing := block}) -> Sector.
 
 sd_plan_of(Index, Arg, Response, Blocks, Feed) ->
-    #sd_plan{command = sd_build(Index, Arg, Response, Blocks, true), response = Response, data = Blocks,
+    #sd_plan{command = sd_build(Index, Arg, Response, Blocks, auto_cmd12), response = Response, data = Blocks,
              feed = Feed}.
 
 %% The command: the cmdtm word from the generated field macros, transfer mode
-%% and command, DMA always off; blksizecnt for a data command. AutoStop sets
-%% Auto CMD12 on a multiple-block transfer, which SD memory needs and a counted
-%% CMD53 does not.
-sd_build(Index, Arg, Response, Blocks, AutoStop) ->
+%% and command, DMA always off; blksizecnt for a data command. Stop is
+%% auto_cmd12 for SD memory, whose multiple-block transfer needs Auto CMD12, and
+%% no_stop for the I/O card, whose counted CMD53 does not.
+sd_build(Index, Arg, Response, Blocks, Stop) ->
     {Resp, Crc, IndexCheck} = sd_response(Response),
     Data = case Blocks of none -> 0; _ -> 1 end,
     Command = ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_PUT(Index)
@@ -387,7 +395,7 @@ sd_build(Index, Arg, Response, Blocks, AutoStop) ->
         bor ?ERX_HW_SDHCI_CMDTM_CMD_CRC_PUT(Crc)
         bor ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_CHECK_PUT(IndexCheck)
         bor ?ERX_HW_SDHCI_CMDTM_CMD_DATA_PUT(Data),
-    #{argument => Arg, word => Command bor sd_mode(Blocks, AutoStop), blksizecnt => sd_blksizecnt(Blocks),
+    #{argument => Arg, word => Command bor sd_mode(Blocks, Stop), blksizecnt => sd_blksizecnt(Blocks),
       dat => Blocks =/= none orelse Response =:= r1b}.
 
 sd_response(none) -> {?ERX_HW_SDHCI_CMDTM_CMD_RESP_NONE, 0, 0};
@@ -399,15 +407,15 @@ sd_response(r1b) -> {?ERX_HW_SDHCI_CMDTM_CMD_RESP_BITS48_BUSY, 1, 1}.
 %% The transfer mode (sdhci.c:1730-1743): block count enabled for every data
 %% command, multiple blocks and Auto CMD12 for more than one, the direction;
 %% TRNS_DMA is never set, and erx_device:command/2 refuses a word that sets it.
-sd_mode(none, _AutoStop) ->
+sd_mode(none, _Stop) ->
     0;
-sd_mode({Direction, _Size, Count}, AutoStop) ->
+sd_mode({Direction, _Size, Count}, Stop) ->
     Multiple = case Count of 1 -> 0; _ -> 1 end,
     Read = case Direction of read -> 1; write -> 0 end,
-    Stop = case AutoStop of true -> Multiple; false -> 0 end,
+    AutoCmd12 = case Stop of auto_cmd12 -> Multiple; no_stop -> 0 end,
     ?ERX_HW_SDHCI_CMDTM_TRNS_BLK_CNT_EN_PUT(1)
         bor ?ERX_HW_SDHCI_CMDTM_TRNS_MULTI_PUT(Multiple)
-        bor ?ERX_HW_SDHCI_CMDTM_TRNS_ACMD12_PUT(Stop)
+        bor ?ERX_HW_SDHCI_CMDTM_TRNS_ACMD12_PUT(AutoCmd12)
         bor ?ERX_HW_SDHCI_CMDTM_TRNS_READ_PUT(Read).
 
 sd_blksizecnt(none) ->
@@ -485,7 +493,6 @@ sd_feed(_Regs, _Plan, Index) ->
 %% reaches the I/O card, and sdio_issue/2 issues only on a record of kind sdio.
 -define(SDIO_WRITE, 16#80000000).
 -define(SDIO_FUNCTION_SHIFT, 28).
--define(SDIO_RAW, 16#08000000).
 -define(SDIO_BLOCK_MODE, 16#08000000).
 -define(SDIO_INCREMENT, 16#04000000).
 -define(SDIO_ADDRESS_SHIFT, 9).
@@ -497,10 +504,11 @@ sd_feed(_Regs, _Plan, Index) ->
 -define(SDIO_BYTES_MAX, 512).
 -define(SDIO_BLOCKS_MAX, 511).
 -define(SDIO_BLOCK_SIZE_MAX, 2048).
-%% CMD5's argument is the I/O OCR's voltage window, bits 23:4; S18R, bit 24,
-%% the request to switch to 1.8 V, is outside it, so no CMD5 the table builds
-%% asks for 1.8 V (sdmmc_ioreg.h:61; mmcreg.h:164).
--define(SDIO_OCR_WINDOW, 16#00FFFFF0).
+%% CMD5's argument is a part of the 3.3 V window, OCR bits 20 and 21 (3.2-3.3 V
+%% and 3.3-3.4 V, Physical Layer 5.1, Table 5-1), the slot's only voltage; S18R,
+%% bit 24, the request to switch to 1.8 V, is outside it, so no CMD5 the table
+%% builds asks for 1.8 V or another voltage (sdmmc_ioreg.h:61; mmcreg.h:164).
+-define(SDIO_OCR_3V3, 16#00300000).
 -define(IS_SDIO_FUNCTION(F), (is_integer(F) andalso F >= 0 andalso F =< 7)).
 -define(IS_SDIO_BLOCKS(Size, Count), (is_integer(Size) andalso Size >= 1 andalso Size =< ?SDIO_BLOCK_SIZE_MAX
                                       andalso is_integer(Count) andalso Count >= 1 andalso Count =< ?SDIO_BLOCKS_MAX)).
@@ -530,7 +538,7 @@ sd_feed(_Regs, _Plan, Index) ->
 -opaque sdio_plan() :: #sdio_plan{}.
 
 -spec sdio_plan(term()) -> {ok, sdio_plan()} | {error, {sdio_refused, term()}}.
-sdio_plan({io_send_op_cond, Ocr}) when is_integer(Ocr), Ocr >= 0, Ocr band (bnot ?SDIO_OCR_WINDOW) =:= 0 ->
+sdio_plan({io_send_op_cond, Ocr}) when is_integer(Ocr), Ocr >= 0, Ocr band (bnot ?SDIO_OCR_3V3) =:= 0 ->
     {ok, sdio_plan_of(5, Ocr, r4, none, none)};
 sdio_plan(send_relative_addr) ->
     {ok, sdio_plan_of(3, 0, r6, none, none)};
@@ -581,10 +589,10 @@ sdio_direction(write) -> ?SDIO_WRITE.
 sdio_increment(incr) -> ?SDIO_INCREMENT;
 sdio_increment(fixed) -> 0.
 
-%% CMD53's transfer mode: the block count enabled, multiple blocks for more
-%% than one, no Auto CMD12, since a counted CMD53 needs no stop, the direction.
+%% Every SDIO command, built without Auto CMD12: a counted CMD53 needs no stop
+%% command, and the others move no data.
 sdio_plan_of(Index, Arg, Response, Blocks, Feed) ->
-    #sdio_plan{command = sd_build(Index, Arg, sd_response_class(Response), Blocks, false),
+    #sdio_plan{command = sd_build(Index, Arg, sd_response_class(Response), Blocks, no_stop),
                response = Response, data = Blocks, feed = Feed}.
 
 sd_response_class(r4) -> r3;

@@ -352,15 +352,17 @@ divider(Base, Target) when is_integer(Base), Base > 0, is_integer(Target), Targe
 divider(_, _) ->
     {error, bad_clock}.
 
-%%% One identification command
+%%% One command
 
 -doc """
-The wait for one identification command, from its plan's shape
-(erx_blk_write:sd_shape/1). It has two tracks, as FreeBSD keeps cmd_done and
+The wait for one command, from its plan's shape (erx_blk_write:sd_shape/1 for
+an SD identification command, sdio_shape/1 for an SDIO host's command). It
+has two tracks, as FreeBSD keeps cmd_done and
 data_done (sdhci.c:1878, 1921-1923, 2047, 2057-2059). The command track is
 command complete, which every command raises. The data track is transfer
-complete for a busy response (R1b); the buffer event and then transfer
-complete for a data block; and there is none for any other command. The
+complete for a busy response (R1b); one buffer event for each block and then
+transfer complete for a data command, one block for SD identification and
+up to 511 for a block-mode CMD53; and there is none for any other command. The
 tracks advance independently, since a controller may raise transfer
 complete before command complete (sdhci.c:2026-2033), and the command is
 answered once both are empty.

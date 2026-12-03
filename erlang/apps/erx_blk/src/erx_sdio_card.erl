@@ -29,8 +29,9 @@ since the slot holds an I/O card.
 
 The SDIO specification is not among the sources read: the R4 and R5 fields
 and the CCCR's registers rest on OpenBSD's sdmmc_ioreg.h:23-84 and FreeBSD's
-mmcreg.h:162-188, 558-583 (/Users/stas/erxos-scratch/wifi-w0-facts.md lists
-where they disagree and which is taken). The 4-bit-support bit of register
+mmcreg.h:162-188, 558-583. Where the two disagree, the R4's function count
+is OpenBSD's three bits (FreeBSD masks two) and its memory-present bit is
+FreeBSD's bit 27 alone (OpenBSD masks bits 27 to 24). The 4-bit-support bit of register
 08h, 4BLS, is bit 7, which neither BSD names: it is unverified until the
 specification or the board settles it.
 """.
@@ -56,7 +57,8 @@ specification or the board settles it.
                    {16#0200, function_number}, {16#0100, out_of_range}]).
 %% CCCR registers of function 0 and their bits (sdmmc_ioreg.h:64-74; mmcreg.h:564-571).
 -define(CCCR_IO_ABORT, 16#06).
--define(CCCR_RES, 16#08).
+%% The I/O abort register's RES bit, which resets the card's I/O functions.
+-define(IO_ABORT_RES, 16#08).
 -define(CCCR_BUS_INTERFACE, 16#07).
 -define(BUS_WIDTH_MASK, 16#03).
 -define(BUS_WIDTH_4, 16#02).
@@ -82,7 +84,7 @@ specification or the board settles it.
 -type card() :: #{ocr := non_neg_integer(), functions := 1..7, rca := 1..16#FFFF,
                   bus_width := 1 | 4, clock_hz := pos_integer()}.
 -type reason() :: no_card | memory_present | no_functions | {voltage, non_neg_integer()}
-                | not_ready | {rca, 0} | {card, [atom()]} | {timeout, phase()}
+                | not_ready | {rca, 0} | {r6, 0..16#FFFFFFFF} | {card, [atom()]} | {timeout, phase()}
                 | {device, term()} | {unexpected, phase(), term()}.
 -type action() :: {issue, erx_blk_write:sdio_step()} | {wait, pos_integer()}
                 | {done, card()} | {fail, reason()}.
@@ -90,7 +92,7 @@ specification or the board settles it.
 -doc "The bring-up from the controller's reset: its first action and state.".
 -spec new() -> {action(), state()}.
 new() ->
-    {{issue, {direct, write, 0, ?CCCR_IO_ABORT, ?CCCR_RES}}, #sdio{}}.
+    {{issue, {direct, write, 0, ?CCCR_IO_ABORT, ?IO_ABORT_RES}}, #sdio{}}.
 
 -doc """
 The next action once Event ends the last one. `done` and `fail` end the
@@ -103,7 +105,9 @@ step(#sdio{phase = over} = S, Event) ->
 %% The reset's failure is ignored; only an answer is followed by the settle.
 step(#sdio{phase = reset} = S, {answer, W}) when ?IS_WORD(W) ->
     {{wait, ?RESET_SETTLE_MS}, S#sdio{phase = settle}};
-step(#sdio{phase = reset} = S, Event) when Event =:= timeout; element(1, Event) =:= error ->
+step(#sdio{phase = reset} = S, timeout) ->
+    probe(S);
+step(#sdio{phase = reset} = S, {error, _Reason}) ->
     probe(S);
 step(#sdio{phase = settle} = S, waited) ->
     probe(S);
@@ -128,19 +132,22 @@ step(#sdio{phase = ready, tries = Tries} = S, {answer, W}) when ?IS_WORD(W) ->
     end;
 step(#sdio{phase = retry} = S, waited) ->
     ready(S);
+%% CMD3's R6 carries card status bits 23, 22, 19 and 12-0, refused as the SD
+%% path refuses them (erx_blk_sd_card:r6/1, r1_error_mask/0).
 step(#sdio{phase = address} = S, {answer, W}) when ?IS_WORD(W) ->
+    Errors = erx_blk_sd_card:r1_error_mask(),
     case erx_blk_sd_card:r6(W) of
         {ok, #{rca := 0}} -> fail(S, {rca, 0});
+        {ok, #{status := Status}} when Status band Errors =/= 0 -> fail(S, {r6, W});
         {ok, #{rca := Rca}} -> {{issue, {select, Rca}}, S#sdio{phase = select, rca = Rca}}
     end;
 step(#sdio{phase = select} = S, {answer, W}) when ?IS_WORD(W) ->
     {{issue, {direct, read, 0, ?CCCR_CARD_CAPABILITY}}, S#sdio{phase = capability}};
-step(#sdio{phase = Phase} = S, {answer, W}) when ?IS_WORD(W), Phase =:= capability;
-                                                ?IS_WORD(W), Phase =:= bus_read;
-                                                ?IS_WORD(W), Phase =:= bus_write ->
+step(#sdio{phase = Phase} = S, {answer, W})
+  when ?IS_WORD(W), (Phase =:= capability orelse Phase =:= bus_read orelse Phase =:= bus_write) ->
     case r5(W) of
         {ok, Byte} -> card_register(S, Byte);
-        {error, Flags} -> fail(S, Flags)
+        {error, Card} -> fail(S, Card)
     end;
 step(#sdio{phase = Phase} = S, timeout) when Phase =/= settle, Phase =/= retry ->
     fail(S, {timeout, Phase});

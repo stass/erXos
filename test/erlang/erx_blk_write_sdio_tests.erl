@@ -93,6 +93,30 @@ kinds_test() ->
     ?assertEqual({error, {sd_refused, kind}}, ?W:sd_issue(erx_blk_sd_regs:new(dev, sdio), SdPlan)),
     ?assertEqual([], erx_device:calls()).
 
+%% An SDIO plan issues through a handle of kind sdio: arg, then the command.
+issue_test() ->
+    erx_device:script(#{present => [0]}),
+    Plan = plan({direct, read, 1, 16#1000A}),
+    {ok, _} = ?W:sdio_issue(erx_blk_sd_regs:new(dev, sdio), Plan),
+    #{word := Word} = ?W:sdio_command(Plan),
+    Ops = [Op || {_Us, Op} <- erx_device:calls()],
+    ?assertEqual([{write, arg, 16#12001400}, {command, Word}], lists:nthtail(length(Ops) - 2, Ops)).
+
+%% A block-mode CMD53's wait: a buffer event per block, then transfer complete.
+multi_block_wait_test() ->
+    Shape = ?W:sdio_shape(plan({extended, read, 2, 0, fixed, {blocks, 64, 3}})),
+    W0 = erx_blk_sd_host:command(Shape),
+    {continue, [read_response], W1} = erx_blk_sd_host:command_step(W0, [command_complete]),
+    {continue, [read_block, read_block], W2} =
+        erx_blk_sd_host:command_step(W1, [buffer_read_ready, buffer_read_ready]),
+    ?assertEqual([buffer_read_ready, transfer_complete], erx_blk_sd_host:awaited(W2)),
+    ?assertMatch({fail, _}, erx_blk_sd_host:command_step(W2, [transfer_complete])),
+    ?assertEqual({done, [read_block]},
+                 erx_blk_sd_host:command_step(W2, [buffer_read_ready, transfer_complete])),
+    WriteShape = ?W:sdio_shape(plan({extended, write, 2, 0, incr, {blocks, 64, <<0:(3 * 64 * 8)>>}})),
+    ?assertEqual([command_complete, buffer_write_ready, buffer_write_ready, buffer_write_ready, transfer_complete],
+                 erx_blk_sd_host:awaited(erx_blk_sd_host:command(WriteShape))).
+
 feed_test() ->
     erx_device:script(#{}),
     Plan = plan({extended, write, 1, 0, incr, {bytes, <<1, 2, 3, 4, 5>>}}),

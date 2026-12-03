@@ -19,6 +19,7 @@ class ErxSdioTest < Minitest::Test
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   CARD = 'erlang/apps/erx_blk/src/erx_sdio_card.erl'
   WRITE = 'erlang/apps/erx_blk/src/erx_blk_write.erl'
+  HOST = 'erlang/apps/erx_blk/src/erx_blk_sd_host.erl'
 
   # Each fault: the module, the text replaced, its replacement, and the cases that catch it.
   Fault = Data.define(:name, :source, :from, :to, :cases)
@@ -28,7 +29,7 @@ class ErxSdioTest < Minitest::Test
               from: '{ok, #{ready := false}} when Tries < ?READY_TRIES ->',
               to: '{ok, #{ready := false}} when Tries >= 0 ->',
               cases: 'erx_sdio_card_tests'),
-    # The card's OCR passed whole: a card offering 1.8 V would be asked for it.
+    # The card's OCR passed whole: a card offering voltages below 3.2 V would be asked for them.
     Fault.new(name: 'CMD5 window not narrowed to 3.3 V', source: CARD,
               from: '{false, _, Window} -> ready(S#sdio{ocr = Window, functions = Functions})',
               to: '{false, _, _Window} -> ready(S#sdio{ocr = Ocr, functions = Functions})',
@@ -52,13 +53,27 @@ class ErxSdioTest < Minitest::Test
               cases: 'erx_blk_write_sdio_tests'),
     # CMD53 with Auto CMD12, which an I/O card does not take.
     Fault.new(name: 'CMD53 with Auto CMD12', source: WRITE,
-              from: 'sd_build(Index, Arg, sd_response_class(Response), Blocks, false)',
-              to: 'sd_build(Index, Arg, sd_response_class(Response), Blocks, true)',
+              from: 'sd_build(Index, Arg, sd_response_class(Response), Blocks, no_stop)',
+              to: 'sd_build(Index, Arg, sd_response_class(Response), Blocks, auto_cmd12)',
               cases: 'erx_blk_write_sdio_tests'),
     # An SDIO plan issued on an SD record.
     Fault.new(name: 'SDIO plan on an SD record', source: WRITE,
               from: "        sdio -> issue(Regs, Command);\n        _Other -> {error, {sdio_refused, kind}}",
               to: "        _Any -> issue(Regs, Command)",
+              cases: 'erx_blk_write_sdio_tests'),
+    # An SD plan issued on an SDIO record.
+    Fault.new(name: 'SD plan on an SDIO record', source: WRITE,
+              from: "        sd -> issue(Regs, Command);\n        _Other -> {error, {sd_refused, kind}}",
+              to: "        _Any -> issue(Regs, Command)",
+              cases: 'erx_blk_write_sdio_tests'),
+    # The table's CMD5 guard widened to the whole OCR and S18R: a caller could ask for 1.8 V.
+    Fault.new(name: 'CMD5 guard admits S18R', source: WRITE,
+              from: '-define(SDIO_OCR_3V3, 16#00300000).', to: '-define(SDIO_OCR_3V3, 16#01FFFFF0).',
+              cases: 'erx_blk_write_sdio_tests'),
+    # A block-mode CMD53's wait one buffer event short: the last block left unread.
+    Fault.new(name: 'multi-block wait one block short', source: HOST,
+              from: 'lists:duplicate(Count, buffer_read_ready) ++ [transfer_complete];',
+              to: 'lists:duplicate(Count - 1, buffer_read_ready) ++ [transfer_complete];',
               cases: 'erx_blk_write_sdio_tests')
   ].freeze
 

@@ -7,8 +7,8 @@
 %% covers every class of answer each phase tells apart: every reachable state
 %% answers every event with a well-formed action, every step it issues is one
 %% erx_blk_write's SDIO table builds, no CMD5 asks for 1.8 V, CMD5 is issued
-%% at most 101 times, and the graph of states is acyclic, so every bring-up
-%% ends.
+%% at most 101 times (the probe and 100 polls, not_ready_test), and the graph
+%% of states is acyclic, so every bring-up ends.
 
 -module(erx_sdio_card_tests).
 
@@ -54,6 +54,7 @@ refusals_test() ->
     ?assertEqual({fail, {voltage, 16#80}}, lists:last(run(Probe ++ [{answer, ?FUNCTIONS(1) bor 16#80}]))),
     Up = Probe ++ [{answer, ?FUNCTIONS(1) bor ?OCR_3V3}, {answer, ?READY bor ?FUNCTIONS(1) bor ?OCR_3V3}],
     ?assertEqual({fail, {rca, 0}}, lists:last(run(Up ++ [{answer, ?R6(0)}]))),
+    ?assertEqual({fail, {r6, ?R6(1) bor 16#4000}}, lists:last(run(Up ++ [{answer, ?R6(1) bor 16#4000}]))),
     ?assertEqual({fail, {card, [illegal_command, out_of_range]}},
                  lists:last(run(Up ++ [{answer, ?R6(1)}, {answer, 0}, {answer, 16#4100}]))),
     ?assertEqual({fail, {timeout, select}}, lists:last(run(Up ++ [{answer, ?R6(1)}, timeout]))),
