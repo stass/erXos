@@ -187,8 +187,7 @@ module Erx
 
     # The answer of the walk: the bytes read, why none were, or :refused.
     def answer(walk)
-      checked = ArchTranslate::CheckedRead.new(ram: RAM, memory: walk.memory)
-      ArchTranslate.read(checked, root: walk.root, translation: walk.translation, half: walk.half, address: walk.address, length: 8)
+      ArchTranslate.read(ram: RAM, memory: walk.memory, root: walk.root, translation: walk.translation, half: walk.half, address: walk.address, length: 8)
     rescue ArchTranslate::Unread => error
       error.message
     rescue ArchTranslate::Refused

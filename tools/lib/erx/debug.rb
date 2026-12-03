@@ -620,12 +620,12 @@ module Erx
       # How a request's lines are read: a physical address through the
       # checked read alone, a virtual one through its space's walk first.
       def reader(request)
-        checked = ArchTranslate::CheckedRead.new(ram: @anchor.ram, memory: @image)
-        return checked.method(:read) if request.space == 'p'
+        ram = @anchor.ram
+        return ->(address, length) { ArchTranslate.read_physical(ram: ram, memory: @image, address: address, length: length) } if request.space == 'p'
 
         root, half = space(request)
         lambda do |address, length|
-          ArchTranslate.read(checked, root: root, translation: @anchor.translation, half: half, address: address, length: length)
+          ArchTranslate.read(ram: ram, memory: @image, root: root, translation: @anchor.translation, half: half, address: address, length: length)
         end
       end
 
@@ -634,7 +634,10 @@ module Erx
       # in when it stopped, from its stop slot.
       def space(request)
         case request.space
-        when nil then [@anchor.kernel_root, :kernel]
+        when nil
+          raise Refusal, 'x: the anchor names no kernel root' if @anchor.kernel_root.zero?
+
+          [@anchor.kernel_root, :kernel]
         when 'root'
           raise Refusal, 'x: the anchor names no root task space' if @anchor.root_task_root.zero?
 

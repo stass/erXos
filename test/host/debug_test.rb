@@ -392,7 +392,7 @@ class DebugTest < Minitest::Test
     { %w[x] => 'x: needs an address', %w[x q:0] => 'x: not an address: q:0', %w[x 0,0] => 'x: a count of zero reads nothing',
       %w[x/b 0,4097] => 'x: 4097 units of 1 bytes are more than hold_read_max, 4096 bytes',
       %w[x 0xfffffffffffffff8,2] => 'x: the range from 0xfffffffffffffff8 runs past the top of the address space',
-      %w[x/h 1] => 'x: 0x0000000000000001 is not a multiple of 2 bytes', %w[x cpu64:0] => 'x: cpu64 is past the CPU limit 64',
+      %w[x/h 1] => 'x: 0x0000000000000001 is not a multiple of 2 bytes', %w[x cpu64:0] => 'x: cpu64 is past the CPU limit 64', %w[x cpu01:0] => 'x: not an address: cpu01:0',
       %w[x cpu3:0] => 'x: cpu 3 published no stop slot with registers, so its space is unknown',
       %w[x/z 0] => 'unknown command: x/z' }.each do |command, said|
       got, status, err = anchored(image, *command)

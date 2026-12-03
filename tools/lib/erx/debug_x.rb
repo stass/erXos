@@ -4,6 +4,7 @@
 
 require_relative 'abi'
 require_relative 'arch_translate'
+require_relative 'memory_image'
 require_relative 'generated_abi'
 
 module Erx
@@ -25,11 +26,11 @@ module Erx
     PRINTABLE = (0x20..0x7e)
     READ_MAX = ABI::Generated::SCHEMA.constants.fetch('hold_read_max').value
     CPU_LIMIT = ABI::Generated::SCHEMA.constants.fetch('cpu_limit').value
-    ADDRESS_SPACE = 2**64
-    # [SPACE:]ADDRESS[,COUNT]: the space p, root or cpuN; the address in
+    # [SPACE:]ADDRESS[,COUNT]: the space p, root or cpuN, N without leading
+    # zeros, so it prints as the prompt sizes it; the address in
     # hexadecimal, with 0x or without; the count decimal, or hexadecimal
     # after 0x.
-    ARGUMENT = /\A(?:(?<space>p|root|cpu(?<cpu>\d{1,4})):)?(?:0x)?(?<address>\h{1,16})(?:,(?<count>0x\h{1,16}|\d{1,20}))?\z/
+    ARGUMENT = /\A(?:(?<space>p|root|cpu(?<cpu>0|[1-9]\d{0,3})):)?(?:0x)?(?<address>\h{1,16})(?:,(?<count>0x\h{1,16}|\d{1,20}))?\z/
 
     class Refused < Error; end
 
@@ -80,7 +81,7 @@ module Erx
       raise Refused, "cpu#{request.cpu} is past the CPU limit #{CPU_LIMIT}" if match[:cpu] && request.cpu >= CPU_LIMIT
       raise Refused, 'a count of zero reads nothing' if count.zero?
       raise Refused, "#{count} units of #{unit.bytes} bytes are more than hold_read_max, #{READ_MAX} bytes" if unit.bytes * count > READ_MAX
-      raise Refused, format('the range from 0x%016x runs past the top of the address space', request.address) if request.stop > ADDRESS_SPACE
+      raise Refused, format('the range from 0x%016x runs past the top of the address space', request.address) if request.stop > MemoryImage::ADDRESS_SPACE
       raise Refused, format('0x%016x is not a multiple of %d bytes', request.address, unit.bytes) unless (request.address % unit.bytes).zero?
 
       request

@@ -118,9 +118,8 @@ class ArchTranslateTest < Minitest::Test
                 '49-bit addresses' => (built.translation & ~(0x3f << kernel.size_at)) | (15 << kernel.size_at),
                 '24-bit addresses' => (built.translation & ~(0x3f << kernel.size_at)) | (40 << kernel.size_at) }
     spoiled.each do |said, word|
-      checked = T::CheckedRead.new(ram: FUZZ::RAM, memory: built.memory)
       error = assert_raises(T::Refused) do
-        T.read(checked, root: built.root, translation: word, half: :kernel, address: built.address, length: 8)
+        T.read(ram: FUZZ::RAM, memory: built.memory, root: built.root, translation: word, half: :kernel, address: built.address, length: 8)
       end
       assert_match(/#{said}/, error.message)
       assert_equal 0, built.memory.reads, said

@@ -15,7 +15,9 @@ module Erx
   # reads a physical range only when one range of the anchor's readable-RAM
   # map holds it whole. Every read of a target's memory goes through
   # CheckedRead, the walk's descriptors and the bytes it ends at alike, so
-  # nothing outside readable RAM is ever read.
+  # nothing outside readable RAM is ever read. The two public reads take
+  # the map and the target's raw reader and build the checked read
+  # themselves, so no caller can hand the walk an unchecked one.
   #
   # Two answers come back. A line that cannot be read raises Unread with
   # its why, `not mapped` (the tables give no translation) or `not memory`
@@ -51,6 +53,7 @@ module Erx
         memory.read(physical, length) || raise(Unread, NOT_HERE)
       end
     end
+    private_constant :CheckedRead
 
     # The two halves of the address space: the kernel's, under TTBR1_EL1 and
     # TCR_EL1's T1SZ, TG1 and EPD1, whose addresses have their top bits set;
@@ -84,7 +87,7 @@ module Erx
     Form = Data.define(:half, :size, :granule, :output, :disabled) do
       # The bits each level resolves, and the level the walk starts at.
       def stride = granule - 3
-      def start = LAST_LEVEL + 1 - (-(-(size - granule) / stride))
+      def start = LAST_LEVEL + 1 - (size - granule).ceildiv(stride)
       # The lowest bit of the address a level's index takes.
       def shift(level) = granule + (stride * (LAST_LEVEL - level))
 
@@ -98,11 +101,16 @@ module Erx
     module_function
 
     # length bytes at address of the half (:kernel or :space) whose tables
-    # start at root, under the translation word; the walk, then the checked
-    # read of the range it ends at. The range must lie in one page.
-    def read(checked, root:, translation:, half:, address:, length:)
+    # start at root, under the translation word, from memory through the
+    # map ram; the walk, then the checked read of the range it ends at. The
+    # range must lie in one page.
+    def read(ram:, memory:, root:, translation:, half:, address:, length:)
+      checked = CheckedRead.new(ram: ram, memory: memory)
       checked.read(physical(checked, root: root, translation: translation, half: half, address: address), length)
     end
+
+    # length bytes at a physical address, from memory through the map ram.
+    def read_physical(ram:, memory:, address:, length:) = CheckedRead.new(ram: ram, memory: memory).read(address, length)
 
     # The physical address address translates to, each descriptor read
     # through checked; at most one read a level, four levels at most.
@@ -113,6 +121,7 @@ module Erx
       table = root & ROOT_MASK & ~(DESCRIPTOR - 1)
       (form.start..LAST_LEVEL).each do |level|
         shift = form.shift(level)
+        # A level takes stride bits of the address, the first only those left below size.
         index = (address >> shift) & ((1 << [form.stride, form.size - shift].min) - 1)
         entry = checked.read(table + (index * DESCRIPTOR), DESCRIPTOR).unpack1('Q<')
         case kind(entry, level, form.granule)
@@ -166,6 +175,6 @@ module Erx
 
       Form.new(half: fields, size: size, granule: granule, output: output, disabled: translation[fields.disabled_at] == 1)
     end
-    private_class_method :kind, :output, :form
+    private_class_method :physical, :kind, :output, :form
   end
 end

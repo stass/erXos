@@ -110,7 +110,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      `cpus`, `regs`, `bt`, `log`, `trace` and `help`, checked by `test/host/debug_test.rb`, the fuzz target `tools/fuzz/debug_record.rb` and the
      `native_machine_stop` judge's print of `trace`, and over a memory image `regs CPU` from its register notes, through the reader of the ELF
      core's headers, segments and notes (`tools/lib/erx/memory_image.rb`, checked by `test/host/memory_image_test.rb` and the fuzz target
-     `tools/fuzz/memory_image.rb`); its command table is the `command` rows of `abi/kernel.txt`, which the ABI generator
+     `tools/fuzz/memory_image.rb`), and `x` in each space through the translation walk and the readable-RAM map check of
+     `tools/lib/erx/arch_translate.rb` (`test/host/arch_translate_test.rb`, the fuzz target `tools/fuzz/arch_translate.rb`), printing
+     through `tools/lib/erx/debug_x.rb`, whose lines `kernel/core/hold_x.c` prints alike for part 3's prompt (`test/host/hold_x_test.rb`); its command table is the `command` rows of `abi/kernel.txt`, which the ABI generator
      writes as the tool's table and as the prompt's, `include/erx/core/abi_hold_commands.h`, for part 3; a command with a second form (`bt thread ID`, `watch PATH
      ATTRIBUTE`, `when PATH ATTRIBUTE`) needs forms in the row's arguments: a row's words give its arity, the most arguments the
      tool's parser and the prompt's table accept, so a wider arity alone would let `bt 1 2` through; each form has to be matched
@@ -126,7 +128,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
      the harness's image below, and a CPU is its note's place in the file, which `pr_pid` may confirm (design-debugger.md's P14); the register note's layout
      (`erx_elf64_prstatus`, from musl's `struct elf_prstatus`) is checked against musl by nothing, which needs musl's AArch64 include path
      in the foreign ELF test; the commands
-     that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `x`, `whatis`, `audit`, `save`), `bt` of a CPU other than
+     that need memory (`threads`, `thread`, `inspect`, `export`, `print`, `list`, `whatis`, `audit`, `save`), `bt` of a CPU other than
      the leader and of a CPU of a machine that did not stop itself, and `log` and `trace` from whole rings, over the stop image of the verification row; the harness's image and report on a
      failing QEMU run (`dump-guest-memory` into the run's log directory at `--erx-held` or at the deadline, then `tools/erx debug IMAGE
      report` into the run's log), which needs part 3's hold for the first and the image reader for both; and the `native_machine_stop`
@@ -138,7 +140,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   3. the hold and `erx.hold=1`, in the kernel, with the anchor's remaining fields and its crc (sealed after the glue's setup zeroes the crash buffer, as design-debugger.md's invariant "A stop's record is its boot's" needs), its readable-RAM map, the
      classification of Fiasco's memory descriptors and the `Modules.generic` line that keeps the UART's polling members for it, the root's watchdog
      arming and the card writer; and the hold's prompt, with its frames or after them: the line reader, the
-     commands' core, the command table, the kernel image's walker table that the generator writes through
+     commands' core (its `x` through the walk as a pure C17 function of a root, the anchor's translation word and an address over the
+     hold's checked read, held to the tool's `ArchTranslate` by one host test over the model's tables), the command table, the kernel image's walker table that the generator writes through
      Fiasco's offset list with the `MEMBER_OFFSET()` lines of `Kobject` and `Kobject_dbg`, the slots' thread
      field, the token, the root's record handed to the stop, and the kernel symbol table with the image packer's
      rule for it (P12, P13);
