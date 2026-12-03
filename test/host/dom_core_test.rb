@@ -160,6 +160,10 @@ class DomCoreTest < Minitest::Test
     'a give that waits for an answered report' =>
       ["return (layout->confirmed && layout->state == ERX_PCIE_STATE_READY ? layout : NULL);",
        "return (bridge->answered != 0 && layout->confirmed && layout->state == ERX_PCIE_STATE_READY ? layout : NULL);"],
+    'a clock answer of another id is taken' => ['if (id != row->arguments[0])', 'if (id != row->arguments[0] && id == 0)'],
+    'a short clock answer is taken' =>
+      ['length != ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW', 'length < sizeof(uint32_t)'],
+    'a refused clock answer keeps the clock it had' => ["\tentry->clock = 0;\n", ''],
     'a firmware row of another tag resolves' =>
       ['if (view->firmware[at].tag != tag)', 'if (view->firmware[at].tag != tag && false)'],
     'a plan takes its grants on every cpu' =>
@@ -430,7 +434,15 @@ class DomCoreTest < Minitest::Test
     'firmware bridge 0 tag=0x30058 argument=0x100000', "firmware bridge_power_tag #{ENOTSUP}",
     'firmware line 0 tag=0x38041 argument=0x80', "firmware line_notify_tag #{ENOTSUP}",
     "firmware line_past_rows #{ENOTSUP}", "firmware no_line #{ENOTSUP}", "firmware no_catalogue #{ENOTSUP}",
-    "firmware outside #{EINVAL}", "firmware outside_line #{EINVAL}"
+    "firmware outside #{EINVAL}", "firmware outside_line #{EINVAL}",
+    # A device's clock row, found by its tag among the device's rows; the firmware's answer
+    # taken only whole, echoing the id and with a rate, and any other leaves no clock
+    # (docs/design-board-sensors.md, "Device clocks").
+    "firmware clock_row #{ENOTSUP}", "firmware clock_outside #{EINVAL}",
+    'firmware clock_row_device 0 tag=0x30047 argument=0x1',
+    'clock taken - clock=54000000', 'clock other_id malformed clock=0', 'clock short malformed clock=0',
+    'clock no_clock no_clock clock=0', 'clock ignored ignored clock=0', 'clock outside malformed clock=0',
+    'clock late no_answer clock=0', 'clock busy refused clock=0'
   ].freeze
 
   def test_a_firmware_row_resolves_only_on_the_allow_list

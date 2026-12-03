@@ -414,12 +414,12 @@ domain and no service chooses to send it, and the domain library offers
 no entry that sends it again. The root takes an answer only when the
 call returned `ERX_OK` with exactly the tag's 8 bytes, the first word
 echoing the row's clock id and the second a rate above 0; the pure
-check is the domain library's `erx_dom_clock_answer`, which the host
+check is the domain library's `erx_dom_clock_set`, which the host
 tests drive. Any other answer, an ignored tag (`ERX_ENOTSUP`), one
 outside the interface (`ERX_EPROTO`), no answer (`ERX_ETIMEDOUT`), an id
 that does not echo or a rate of 0, which the firmware answers for a
 clock it does not have, leaves the entry's `clock` 0 and prints one
-root line naming the device, the clock and the reason. A clocked
+root line naming the device and the reason. A clocked
 driver that finds no clock refuses to run with its own reason, the SDIO
 host's `no_base_clock`; nothing supplies a default. A timeout follows
 the kernel's rule: every later firmware call of the boot answers

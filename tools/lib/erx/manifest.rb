@@ -1286,12 +1286,17 @@ module Erx
       # its off and on times in milliseconds, which the line service waits; it becomes the
       # device's rows, one per phase of the closed set fw_power_phase at the phase's value,
       # each set_gpio_state with the line's pin and its state in that phase, named after the
-      # line (bt_power gives bt_off and bt_on). Every row carries vc_row_words argument words, 0 past the tag's request. A
+      # line (bt_power gives bt_off and bt_on). A clock row names a device of the roster of a
+      # clocked kind, which no other row names, and a firmware clock of the closed set
+      # fw_device_clock; it becomes the device's one row, get_clock_rate_measured with the
+      # clock's id, named after the clock (emmc gives emmc_clock), which the root's start sends
+      # (docs/design-board-sensors.md, "Device clocks"). Every row carries vc_row_words argument words, 0 past the tag's request. A
       # row is packed when the manifest places its device, with that device's row, so its
       # index among its device's rows is the record's; a row of a device the manifest leaves
       # out is not packed, since no request can name it.
       FIRMWARE_REQUEST_FIELDS = %w[arguments device name tag].freeze
       FIRMWARE_POWER_FIELDS = %w[device off_ms on_ms power_line].freeze
+      FIRMWARE_CLOCK_FIELDS = %w[device firmware_clock].freeze
       FIRMWARE_FIELD = 'context.platform.firmware_requests'
 
       def firmware_requests(devices)
@@ -1301,8 +1306,8 @@ module Erx
                          .to_h { |device| [device.fetch('path'), device] }
         expanded = rows.flat_map { |row| firmware_rows(row, roster) }
         named = rows.map { |row| row.fetch('device') }
-        rows.select { |row| row.key?('power_line') }.each do |row|
-          invalid("the power row's device #{row.fetch('device')} is named by another firmware request", FIRMWARE_FIELD) unless
+        rows.select { |row| row.key?('power_line') || row.key?('firmware_clock') }.each do |row|
+          invalid("the power or clock row's device #{row.fetch('device')} is named by another firmware request", FIRMWARE_FIELD) unless
             named.count(row.fetch('device')) == 1
         end
         names = expanded.map { |row| row.fetch('name') }
@@ -1322,8 +1327,9 @@ module Erx
         case row.keys.sort
         when FIRMWARE_REQUEST_FIELDS then [firmware_request_row(row, roster)]
         when FIRMWARE_POWER_FIELDS then firmware_power_rows(row, roster)
-        else invalid("a firmware request is neither a request row (#{FIRMWARE_REQUEST_FIELDS.join(', ')}) " \
-                     "nor a power row (#{FIRMWARE_POWER_FIELDS.join(', ')})", FIRMWARE_FIELD)
+        when FIRMWARE_CLOCK_FIELDS then [firmware_clock_row(row, roster)]
+        else invalid("a firmware request is neither a request row (#{FIRMWARE_REQUEST_FIELDS.join(', ')}), " \
+                     "a power row (#{FIRMWARE_POWER_FIELDS.join(', ')}) nor a clock row (#{FIRMWARE_CLOCK_FIELDS.join(', ')})", FIRMWARE_FIELD)
         end
       end
 
@@ -1347,6 +1353,20 @@ module Erx
             place_addresses(device).include?(arguments.first)
         else false
         end
+      end
+
+      # A clock row's one row: a device of a clocked kind asks for its firmware clock's measured
+      # rate, so the root writes it into the device's record (device_clock refuses a rate beside it).
+      def firmware_clock_row(row, roster)
+        clock, path = row.values_at('firmware_clock', 'device')
+        clocks = @codec.schema.types.fetch('fw_device_clock').members
+        device = roster[path]
+        unless clocks.key?(clock) && device && device.fetch('selector') == @codec.member('mf_selector', 'dt') && clocked?(device)
+          invalid("a clock row is not a firmware clock of fw_device_clock (#{clocks.keys.join(', ')}) " \
+                  "and a device of the platform's roster whose kind is clocked", FIRMWARE_FIELD)
+        end
+        { 'name' => "#{clock}_clock", 'device' => path, 'tag' => 'get_clock_rate_measured',
+          'arguments' => firmware_words('get_clock_rate_measured', [clocks.fetch(clock)]) }
       end
 
       # A power line's two rows. Its pin word is never 0, so a buffer the firmware left
@@ -1630,8 +1650,10 @@ module Erx
       def device_clock(device)
         clock = device.fetch('clock', 0)
         named = "#{device['compatible']} device #{device['path'].inspect}"
-        if clocked?(device)
-          invalid("#{named} lacks its clock in hertz", 'context.platform.devices') unless clock.is_a?(Integer) && clock.positive?
+        if clocked?(device) && clock_row?(device)
+          invalid("#{named} carries a clock beside the clock row that asks the firmware for it", 'context.platform.devices') unless clock == 0
+        elsif clocked?(device)
+          invalid("#{named} lacks its clock in hertz or a clock row", 'context.platform.devices') unless clock.is_a?(Integer) && clock.positive?
         else
           invalid("#{named} carries a clock, which no driver of its kind reads", 'context.platform.devices') unless clock == 0
         end
@@ -1647,6 +1669,14 @@ module Erx
           request.is_a?(Hash) && request.key?('power_line') && request['device'] == device.fetch('path')
         end
         row ? row.values_at('off_ms', 'on_ms') : [0, 0]
+      end
+
+      # Whether a clock row of the platform's firmware requests names device, whose clock the
+      # root then asks the firmware for (docs/design-board-sensors.md, "Device clocks").
+      def clock_row?(device)
+        Array(@context.platform.fetch('firmware_requests', [])).any? do |request|
+          request.is_a?(Hash) && request.key?('firmware_clock') && request['device'] == device.fetch('path')
+        end
       end
 
       # Whether device, a normalized platform row, is of a kind whose row carries a clock: a

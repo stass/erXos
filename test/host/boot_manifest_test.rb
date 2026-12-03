@@ -479,26 +479,29 @@ end
   # erx_mf_firmware_request); QEMU virt's record has none. The Pi 4's are the VL805's
   # notification, index 0 of its PCIe bridge's row, and UART0's power row as two rows of
   # UART0's device: bt_off, SET_GPIO_STATE with pin 128 and state 0, at index 0, and bt_on,
-  # state 1, at index 1 (docs/design-bluetooth.md, "The power line").
+  # state 1, at index 1 (docs/design-bluetooth.md, "The power line"), and the legacy SD
+  # controller's clock row as its one row, emmc_clock, GET_CLOCK_RATE_MEASURED with the EMMC
+  # clock's id 1 (docs/design-board-sensors.md, "Device clocks").
   def test_the_firmware_requests_are_the_platform_record_s_rows
     assert_equal 0, admitted.byteslice(480, 8).unpack1('x4L<')
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
     assert_equal [['vl805_notify', '/scb/pcie@7d500000', 0x0003_0058, 0x0010_0000, 0, 0],
                   ['bt_off', '/soc/serial@7e201000', 0x0003_8041, 128, 0, 0],
                   ['bt_on', '/soc/serial@7e201000', 0x0003_8041, 128, 1, 0],
+                  ['emmc_clock', '/soc/mmc@7e300000', 0x0003_0047, 1, 0, 0],
                   ['arm_600', nil, 0x0003_8002, 3, 600_000_000, 0],
                   ['arm_1500', nil, 0x0003_8002, 3, 1_500_000_000, 0]], firmware_rows(admitted(pi, platform: 'raspi4b'))
   end
 
   # The Pi 4's record yields, after its device rows, the machine rows arm_600 and arm_1500
   # above and one cpu_clocks row of CPUs 0 to 3, the firmware's arm clock (id 3), two
-  # levels and the second sustained, whose first row is arm_600's, index 3; QEMU virt's
+  # levels and the second sustained, whose first row is arm_600's, index 4; QEMU virt's
   # record yields no clock and no level (docs/design-frequency.md, "CPU clocks and levels").
   # Seeded fault: a record that lists 1500 before 600 is refused, so level 0 is never the top.
   def test_the_pi_4_s_cpu_clock_is_its_record_s
     assert_equal [[], []], cpu_clock_rows(admitted)
     clocks, levels = cpu_clock_rows(admitted(pi_source, platform: 'raspi4b'))
-    assert_equal [['arm', 15, 3, 0, 2, 1, 3]], clocks
+    assert_equal [['arm', 15, 3, 0, 2, 1, 4]], clocks
     assert_equal [[600, 600_000_000, 0, 0], [1500, 1_500_000_000, 0, 0]], levels
     assert_cpu_clocks_refused(pi_source) { |clocks| clocks.map { |clock| clock.merge('levels' => [1500, 600]) } }
   end
@@ -615,6 +618,38 @@ end
     end
     error = assert_firmware_requests_refused(pi) { |rows| rows + rows.select { |row| row.key?('power_line') } }
     assert_match(/named by another firmware request/, error.message)
+  end
+
+  # The legacy SD controller's clock comes from the firmware (docs/design-board-sensors.md,
+  # "Device clocks"): its clock row becomes the device's one get_clock_rate_measured row,
+  # asking for the EMMC clock's id, and its device row carries no rate of its own. A clock
+  # row naming a clock fw_device_clock does not declare, a device of an unclocked kind or one
+  # another clock row names is refused; so is the controller's row with a rate beside its
+  # clock row, or with neither.
+  SDIO_PATH = '/soc/mmc@7e300000'
+
+  def test_a_device_clock_comes_only_from_its_clock_row
+    pi = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
+    rows = firmware_rows(admitted(pi, platform: 'raspi4b')).select { |row| row[1] == SDIO_PATH }
+    assert_equal [['emmc_clock', SDIO_PATH, @codec.member('fw_tag', 'get_clock_rate_measured'),
+                   @codec.member('fw_device_clock', 'emmc'), 0, 0]], rows
+    [{ 'firmware_clock' => 'emmc2' }, { 'tag' => 'get_clock_rate_measured' }].each do |bad|
+      assert_firmware_requests_refused(pi) { |given| given.map { |row| row.key?('firmware_clock') ? row.merge(bad) : row } }
+    end
+    assert_firmware_requests_refused(pi) { |given| given + given.select { |row| row.key?('firmware_clock') } }
+    assert_firmware_requests_refused(pi) { |given| given + [{ 'device' => '/emmc2bus/mmc@7e340000', 'firmware_clock' => 'emmc' }] }
+    assert_firmware_requests_refused(pi) do |given|
+      given + [{ 'name' => 'emmc', 'device' => SDIO_PATH, 'tag' => 'get_clock_rate_measured', 'arguments' => [1] }]
+    end
+    record = platform_record('raspi4b')
+    rated = record.merge('units' => record.fetch('units').map do |unit|
+      unit.merge('devices' => unit.fetch('devices').map { |device| device['path'] == SDIO_PATH ? device.merge('clock' => 50_000_000) : device })
+    end)
+    unnamed = record.merge('firmware_requests' => record.fetch('firmware_requests').reject { |row| row.key?('firmware_clock') })
+    [rated, unnamed].each do |bad|
+      error = assert_raises(Erx::Manifest::Invalid) { admitted(pi, platform: 'raspi4b', record: bad) }
+      assert_equal 'context.platform.devices', error.field
+    end
   end
 
   def test_an_incomplete_or_empty_msi_frame_is_refused_at_the_packer

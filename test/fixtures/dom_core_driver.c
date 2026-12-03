@@ -1574,6 +1574,53 @@ firmware_case(const char *name, erx_status_t status, const erx_mf_firmware_reque
 		printf("firmware %s %d\n", name, (int)status);
 }
 
+/*
+ * A device's clock row (erx_dom_clock_row) and the firmware's answer to it
+ * (erx_dom_clock_set; docs/design-board-sensors.md, "Device clocks"). Device 0
+ * has a notification and then its clock row, device 1 no clock row. Each answer
+ * case starts from an entry whose clock is 7, so a refused answer shows the clock
+ * cleared, and prints "clock NAME REASON clock=HZ", "-" for an answer taken.
+ */
+static void
+clock_case(const char *name, const erx_mf_firmware_request_t *row, erx_status_t status, const uint8_t answer[8],
+    uint32_t length)
+{
+	erx_dom_device_entry_t entry = { .clock = 7 };
+	const char *const reason = erx_dom_clock_set(&entry, row, status, answer, length);
+
+	printf("clock %s %s clock=%u\n", name, reason == NULL ? "-" : reason, (unsigned)entry.clock);
+}
+
+static int
+clocks(void)
+{
+	static const erx_dom_device_entry_t entries[2];
+	static const erx_mf_firmware_request_t rows[] = {
+		{ .device = 0, .tag = ERX_FW_TAG_NOTIFY_XHCI_RESET, .arguments = { 0x100000 } },
+		{ .device = 0, .tag = ERX_FW_TAG_GET_CLOCK_RATE_MEASURED, .arguments = { 1 } },
+	};
+	/* 54 MHz, 0x0337f980, for clock 1; then another id, then a rate of 0. */
+	static const uint8_t rate[8] = { 1, 0, 0, 0, 0x80, 0xf9, 0x37, 0x03 };
+	static const uint8_t other[8] = { 2, 0, 0, 0, 0x80, 0xf9, 0x37, 0x03 };
+	static const uint8_t none[8] = { 1, 0, 0, 0, 0, 0, 0, 0 };
+	const erx_dom_view_t view = { .devices = entries, .ndevices = 2, .firmware = rows,
+	    .nfirmware = sizeof(rows) / sizeof(rows[0]) };
+	erx_mf_firmware_request_t row;
+
+	firmware_case("clock_row", erx_dom_clock_row(&view, 1, &row), &row);
+	firmware_case("clock_outside", erx_dom_clock_row(&view, 2, &row), &row);
+	firmware_case("clock_row_device", erx_dom_clock_row(&view, 0, &row), &row);
+	clock_case("taken", &row, ERX_OK, rate, 8);
+	clock_case("other_id", &row, ERX_OK, other, 8);
+	clock_case("short", &row, ERX_OK, rate, 4);
+	clock_case("no_clock", &row, ERX_OK, none, 8);
+	clock_case("ignored", &row, ERX_ENOTSUP, rate, 0);
+	clock_case("outside", &row, ERX_EPROTO, rate, 0);
+	clock_case("late", &row, ERX_ETIMEDOUT, rate, 0);
+	clock_case("busy", &row, ERX_EBUSY, rate, 0);
+	return (0);
+}
+
 static int
 firmwares(void)
 {
@@ -1600,7 +1647,7 @@ firmwares(void)
 	firmware_case("no_catalogue", erx_dom_bridge_row(&fw, 4, &row), &row);
 	firmware_case("outside", erx_dom_bridge_row(&fw, 5, &row), &row);
 	firmware_case("outside_line", erx_dom_power_row(&fw, 5, 0, &row), &row);
-	return (0);
+	return (clocks());
 }
 
 /* One effective grant: its cpuset, quota and rate, or the reason it has none. */

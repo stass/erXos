@@ -18,7 +18,9 @@
  * CMSIS-SVD peripheral the device NIF opens. Every row names both. CLOCKED
  * says whether the kind's driver divides its rates from a clock only the
  * board knows: a platform row of a clocked kind carries that clock in hertz,
- * every other row's clock is 0, and the manifest check refuses a row that
+ * or 0 when a clock row of the platform's firmware requests names it, whose
+ * answer the root writes at boot (docs/design-board-sensors.md, "Device
+ * clocks"); every other row's clock is 0, and the manifest check refuses a row that
  * disagrees (docs/design-abi.md, "Devices and partition windows"). The
  * host tools read the rows through tools/lib/erx/device_kinds.rb, which
  * refuses a row it cannot read or a name longer than a record holds
@@ -57,7 +59,7 @@ static const erx_device_kind_t erx_device_kinds[] = {
 	{ ERX_MF_DEVICE_ROLE_NETWORK, "virtio,mmio", "net", "virtio_net", false },
 	{ ERX_MF_DEVICE_ROLE_NETWORK, "brcm,bcm2711-genet-v5", "net", "genet", false },
 	{ ERX_MF_DEVICE_ROLE_BLOCK, "brcm,bcm2711-emmc2", "block", "sdhci", false },
-	{ ERX_MF_DEVICE_ROLE_SDIO, "brcm,bcm2835-sdhci", "sdio", "sdhci", false },
+	{ ERX_MF_DEVICE_ROLE_SDIO, "brcm,bcm2835-sdhci", "sdio", "sdhci", true },
 	{ ERX_MF_DEVICE_ROLE_GPU, "virtio,mmio", "gpu", "virtio_mmio", false },
 	{ ERX_MF_DEVICE_ROLE_INPUT, "virtio,mmio", "input", "virtio_input", false },
 	{ ERX_MF_DEVICE_ROLE_SERIAL, "virtio,mmio", "line", "virtio_mmio", false },

@@ -781,6 +781,15 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   address, and otherwise one shared runner of the protocol that a host test drives over a model mailbox. The
   request's deadline also rests on a nonzero counter frequency: `erx_fiasco_clock_ns` reads 0 when CNTFRQ_EL0 does,
   so an unanswered request would poll forever; refuse that frequency where the root starts.
+* [Medium] domain library, `erx_dom_lib_device_clock` ([design-board-sensors.md](design-board-sensors.md#device-clocks)):
+  the rule that only the root's start sends a device's clock row, once, before any give, has no chokepoint check: the
+  entry is public in `include/erx/dom_lib.h`, so a later caller could resend it (a hung request then fails the VL805
+  notification, the Bluetooth line and the CPU levels for the boot) and write a live entry's clock unlocked. Make the
+  clocks a boot-only step of the library or add a Forbidden rule with `runtime_entry.c` its one caller, seeded in
+  `erx_domain_lib_nif.c`. No host test drives the entry or the root's `device_clocks`; the entry's `entry` argument
+  is the caller's pairing. `docs/design-fiasco.md` (the firmware entries' list) and `dom_lib.h`'s lock list omit
+  `erx_dom_lib_cpu_clock` and `erx_dom_lib_device_clock`. A timeout of the clock row, which comes first, costs the
+  boot 1 s and the USB controller's notification, and only the SDIO line names it.
 * [Medium] ABI, `abi/erx_abi.txt` and `abi/manifest.txt` ([design-kernel.md](design-kernel.md#firmware-requests),
   [design-board-sensors.md](design-board-sensors.md#the-requests)): no `erx_firmware_request` in the machine
   family; the system manifest's firmware request record and the closed set `fw_tag` carry the device rows and the CPU clocks' levels only, and

@@ -78,10 +78,18 @@ limit vc_deadline_ns u64 1000000000
 # does not have (the firmware wiki's "Mailbox property interface", lines 377-393;
 # docs/design-frequency.md, "CPU clocks and levels"). Its rows come only from a CPU
 # clock's levels, never from a record row.
+# GET_CLOCK_RATE_MEASURED asks a firmware clock's rate as it runs: its request is one word,
+# the clock's id of fw_device_clock below, and its answer is two words, the id and the rate
+# in hertz, which respects clamping, throttling and the clock's divider limits, where GET
+# CLOCK RATE (0x00030002) gives the last rate asked for; the rate is 0 for a clock the
+# firmware does not have (the firmware wiki's "Mailbox property interface", lines 298-310
+# and 363-375; docs/design-board-sensors.md, "Device clocks"). A device's row of it comes
+# only from the device's clock row, never from a record row.
 enum fw_tag u32
   value notify_xhci_reset 0x00030058
   value set_gpio_state 0x00038041
   value set_clock_rate 0x00038002
+  value get_clock_rate_measured 0x00030047
 limit vc_notify_xhci_reset_request u32 4
 limit vc_notify_xhci_reset_window u32 0
 limit vc_notify_xhci_reset_least u32 0
@@ -95,6 +103,20 @@ limit vc_set_clock_rate_window u32 8
 limit vc_set_clock_rate_least u32 8
 limit vc_set_clock_rate_result_word u32 0
 limit vc_set_clock_rate_skip_turbo u32 0
+limit vc_get_clock_rate_measured_request u32 4
+limit vc_get_clock_rate_measured_window u32 8
+limit vc_get_clock_rate_measured_least u32 8
+limit vc_get_clock_rate_measured_result_word u32 0
+
+# The firmware clocks a device's clock row may name (docs/design-board-sensors.md, "Device
+# clocks"), a closed set, each member's value the firmware's clock id (the firmware wiki's
+# "Mailbox property interface", lines 235-255): EMMC, the base clock of the Raspberry Pi
+# 4's legacy SD controller, the Wi-Fi chip's SDIO bus. The manifest generator derives the
+# device's one row, get_clock_rate_measured with the id, named after the clock (emmc gives
+# emmc_clock), and the root's start sends it once and writes the answer into the device's
+# record (erx_dom_clock_set).
+enum fw_device_clock u32
+  value emmc 1
 
 # The firmware clocks a CPU clock of a platform record may name (docs/design-frequency.md,
 # "CPU clocks and levels"), a closed set, each member's value the firmware's clock id: ARM,

@@ -47,6 +47,7 @@ int	main(int, char **, char **);
 static const char	*gather_args(const erx_boot_handoff_view_t *, const erx_boot_manifest_t *, size_t *);
 static const char	*library_view(const erx_manifest_view_t *, const erx_pack_view_t *);
 static const char	*library_up(const erx_boot_handoff_view_t *, uint64_t);
+static void		 device_clocks(void);
 static const char	*console_refusal(const erx_boot_manifest_t *, const erx_boot_handoff_view_t *);
 static size_t		 line_append(char *, size_t, erx_boot_words_t);
 static const char	*device_give(const erx_boot_device_t *, const erx_dom_device_entry_t *, char *, size_t, size_t *);
@@ -155,6 +156,7 @@ erx_fiasco_program_start(const erx_boot_handoff_view_t *handoff, const erx_manif
 	reason = tree_facts(tree);
 	if (reason != NULL)
 		return (reason);
+	device_clocks();
 	reason = gather_args(handoff, &manifest, &nargs);
 	if (reason != NULL)
 		return (reason);
@@ -473,6 +475,36 @@ erx_fiasco_program_tree(erx_dt_t *tree, const erx_manifest_view_t *manifest, erx
 }
 
 /*
+ * Asks the firmware for each device's clock that a clock row names
+ * (docs/design-board-sensors.md, "Device clocks"), once, after the tree's facts and before
+ * any device is given, so the holder's record carries the rate in its clock. An answer the
+ * library refuses leaves the clock 0 and prints "erx: firmware clock: PATH: WHY", the
+ * manifest's node path and the library's fixed word, so no byte of the answer reaches the
+ * console; the device's driver then refuses with its own reason.
+ */
+static void
+device_clocks(void)
+{
+	static const char before[] = "erx: firmware clock: ";
+
+	for (uint32_t index = 0; index < library.view.ndevices; index++) {
+		erx_dom_device_entry_t *const entry = &library_tables.devices[index];
+		const char *const why = erx_dom_lib_device_clock(&library, index, entry);
+		size_t length = 0;
+
+		if (why == NULL)
+			continue;
+		while (why[length] != 0)
+			length++;
+		erx_fiasco_console_write(before, sizeof(before) - 1);
+		erx_fiasco_console_write(entry->path, entry->path_len);
+		erx_fiasco_console_write(": ", 2);
+		erx_fiasco_console_write(why, length);
+		erx_fiasco_console_write("\n", 1);
+	}
+}
+
+/*
  * Joins the accepted tree's facts to the catalogue's entries once, before any device is
  * given (docs/design-device-tree.md, "Facts into records"). A row of a kind a runtime
  * drives (its role_word is set) that asks (erx_boot_row_asks) has its facts read from
@@ -606,6 +638,8 @@ device_give(const erx_boot_device_t *device, const erx_dom_device_entry_t *entry
 	    absent, tree_line, sizeof(tree_line))) != 0)
 		erx_fiasco_console_write(tree_line, line_length);
 	given = erx_boot_device_given(device, &window, facts, window_handle, line_handle, memory_handle);
+	/* The entry's clock, which a clock row's answer wrote (device_clocks), as every holder's record takes it. */
+	given.clock = entry->clock;
 	*length = erx_boot_given_words(&given, words, capacity);
 	return (NULL);
 }

@@ -497,6 +497,15 @@ erx_status_t	erx_dom_lib_power(const erx_dom_lib_t *, uint32_t device, uint32_t 
  */
 erx_status_t	erx_dom_lib_cpu_clock(const erx_dom_lib_t *, uint32_t clock, uint32_t level,
 		    uint8_t answer[ERX_VC_WINDOW_MAX], uint32_t *length) ERX_WARN_UNUSED_RESULT;
+/*
+ * erx_dom_lib_device_clock: asks the firmware for device row device's clock by its clock
+ * row (erx_dom_clock_row) and takes the answer into *entry, that row's catalogue entry,
+ * with erx_dom_clock_set (docs/design-board-sensors.md, "Device clocks"). The root's start
+ * alone calls it, once per row, after the view is built and before any device is given.
+ * Returns NULL for a clock taken and for a row with no clock row, whose entry it leaves as
+ * it was, and otherwise erx_dom_clock_set's word for why the clock is 0.
+ */
+const char	*erx_dom_lib_device_clock(const erx_dom_lib_t *, uint32_t device, erx_dom_device_entry_t *entry);
 
 /*
  * The status a firmware request of host bridge row bridge answered, to its catalogue

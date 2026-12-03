@@ -858,6 +858,29 @@ erx_status_t	erx_dom_power_row(const erx_dom_view_t *view, uint32_t device, uint
 		    erx_mf_firmware_request_t *row) ERX_WARN_UNUSED_RESULT;
 
 /*
+ * A device's clock (docs/design-board-sensors.md, "Device clocks"), which the root's
+ * start alone asks for, once, before any device is given; the domain library offers no
+ * entry that sends it. erx_dom_clock_row: device's clock row, its one
+ * GET_CLOCK_RATE_MEASURED row, which only a clock row of the platform record gives:
+ * ERX_EINVAL for a row past the catalogue, ERX_ENOTSUP for a device with none. Pure.
+ */
+erx_status_t	erx_dom_clock_row(const erx_dom_view_t *view, uint32_t device,
+		    erx_mf_firmware_request_t *row) ERX_WARN_UNUSED_RESULT;
+/*
+ * erx_dom_clock_set: takes the firmware's answer to entry's clock row row, the call's
+ * status and the length bytes it copied into answer, into entry's clock. Only an
+ * ERX_OK answer of exactly the tag's window whose first word echoes the row's clock id
+ * and whose second, the rate in hertz, is above 0 is taken; any other leaves the clock
+ * 0, so a clocked driver refuses rather than guess. Returns NULL for an answer taken, or
+ * why the clock is 0, one fixed word: "ignored" (ERX_ENOTSUP), "no_answer"
+ * (ERX_ETIMEDOUT), "malformed" (ERX_EPROTO, a short answer or another id), "no_clock" (a
+ * rate of 0, the firmware's answer for a clock it does not have) or "refused" (any other
+ * status). Writes entry's clock alone.
+ */
+const char	*erx_dom_clock_set(erx_dom_device_entry_t *entry, const erx_mf_firmware_request_t *row,
+		    erx_status_t status, const uint8_t *answer, uint32_t length);
+
+/*
  * The objects a plan names. The first group is what the plan makes; the
  * second is what the library already holds, which a plan only refers to.
  */

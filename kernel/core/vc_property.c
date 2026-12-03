@@ -40,6 +40,12 @@ _Static_assert(ERX_VC_SET_CLOCK_RATE_REQUEST % sizeof(uint32_t) == 0 &&
     ERX_VC_SET_CLOCK_RATE_WINDOW <= ERX_VC_WINDOW_MAX &&
     ERX_VC_SET_CLOCK_RATE_LEAST <= ERX_VC_SET_CLOCK_RATE_WINDOW,
     "SET_CLOCK_RATE's declaration fits the buffer");
+_Static_assert(ERX_VC_GET_CLOCK_RATE_MEASURED_REQUEST % sizeof(uint32_t) == 0 &&
+    ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW % sizeof(uint32_t) == 0 &&
+    ERX_VC_GET_CLOCK_RATE_MEASURED_REQUEST <= ERX_VC_ROW_WORDS * sizeof(uint32_t) &&
+    ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW <= ERX_VC_WINDOW_MAX &&
+    ERX_VC_GET_CLOCK_RATE_MEASURED_LEAST <= ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW,
+    "GET_CLOCK_RATE_MEASURED's declaration fits the buffer");
 
 static const erx_vc_tag_t vc_notify_xhci_reset = {
 	.tag = ERX_FW_TAG_NOTIFY_XHCI_RESET,
@@ -65,6 +71,14 @@ static const erx_vc_tag_t vc_set_clock_rate = {
 	.result_word = ERX_VC_SET_CLOCK_RATE_RESULT_WORD != 0,
 };
 
+static const erx_vc_tag_t vc_get_clock_rate_measured = {
+	.tag = ERX_FW_TAG_GET_CLOCK_RATE_MEASURED,
+	.request_bytes = ERX_VC_GET_CLOCK_RATE_MEASURED_REQUEST,
+	.window_bytes = ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW,
+	.least_bytes = ERX_VC_GET_CLOCK_RATE_MEASURED_LEAST,
+	.result_word = ERX_VC_GET_CLOCK_RATE_MEASURED_RESULT_WORD != 0,
+};
+
 const erx_vc_tag_t *
 erx_vc_tag_of(uint32_t tag)
 {
@@ -75,6 +89,8 @@ erx_vc_tag_of(uint32_t tag)
 		return (&vc_set_gpio_state);
 	case ERX_FW_TAG_SET_CLOCK_RATE:
 		return (&vc_set_clock_rate);
+	case ERX_FW_TAG_GET_CLOCK_RATE_MEASURED:
+		return (&vc_get_clock_rate_measured);
 	default:
 		return (NULL);
 	}

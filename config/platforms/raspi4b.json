@@ -199,6 +199,10 @@
       "power_line": "bt_power",
       "off_ms": 300,
       "on_ms": 500
+    },
+    {
+      "device": "/soc/mmc@7e300000",
+      "firmware_clock": "emmc"
     }
   ],
   "units": [

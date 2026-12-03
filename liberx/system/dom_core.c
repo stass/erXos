@@ -2147,6 +2147,61 @@ erx_dom_power_row(const erx_dom_view_t *view, uint32_t device, uint32_t phase, e
 	return (firmware_row(view, device, phase, ERX_FW_TAG_SET_GPIO_STATE, row));
 }
 
+erx_status_t
+erx_dom_clock_row(const erx_dom_view_t *view, uint32_t device, erx_mf_firmware_request_t *row)
+{
+	if (device >= view->ndevices)
+		return (ERX_EINVAL);
+	/* The generator writes at most one row of the tag per device, and only from a clock row. */
+	for (uint32_t at = 0; at < view->nfirmware; at++) {
+		if (view->firmware[at].device == device && view->firmware[at].tag == ERX_FW_TAG_GET_CLOCK_RATE_MEASURED) {
+			*row = view->firmware[at];
+			return (ERX_OK);
+		}
+	}
+	return (ERX_ENOTSUP);
+}
+
+/* The little-endian word at byte at of answer, which the caller has bounded. */
+static uint32_t
+answer_word(const uint8_t *answer, uint32_t at)
+{
+	return ((uint32_t)answer[at] | (uint32_t)answer[at + 1] << 8 | (uint32_t)answer[at + 2] << 16 |
+	    (uint32_t)answer[at + 3] << 24);
+}
+
+const char *
+erx_dom_clock_set(erx_dom_device_entry_t *entry, const erx_mf_firmware_request_t *row, erx_status_t status,
+    const uint8_t *answer, uint32_t length)
+{
+	uint32_t id, hz;
+
+	_Static_assert(ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW == 2 * sizeof(uint32_t), "the answer is the id and the rate");
+	entry->clock = 0;
+	switch (status) {
+	case ERX_OK:
+		break;
+	case ERX_ENOTSUP:
+		return ("ignored");
+	case ERX_ETIMEDOUT:
+		return ("no_answer");
+	case ERX_EPROTO:
+		return ("malformed");
+	default:
+		return ("refused");
+	}
+	if (length != ERX_VC_GET_CLOCK_RATE_MEASURED_WINDOW)
+		return ("malformed");
+	id = answer_word(answer, 0);
+	hz = answer_word(answer, sizeof(uint32_t));
+	if (id != row->arguments[0])
+		return ("malformed");
+	if (hz == 0)
+		return ("no_clock");
+	entry->clock = hz;
+	return (NULL);
+}
+
 uint8_t
 erx_dom_pci_route(const erx_dom_device_entry_t *entry, const erx_pcie_function_t *function)
 {
