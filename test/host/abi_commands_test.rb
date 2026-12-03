@@ -70,7 +70,7 @@ class AbiCommandsTest < Minitest::Test
     lines = run_printer
     assert_equal expected, lines[0...-1]
     assert_equal [prompt.index { |row| row.name == 'show panic' }, prompt.index { |row| row.name == 'x' }].join(' '), lines.last
-    assert_equal %w[bt cpus help log regs reset show\ panic thread threads trace x], prompt.map(&:name)
+    assert_equal %w[bt bt\ thread cpus help log regs reset show\ panic thread threads trace x], prompt.map(&:name)
   end
 
   def test_x_takes_its_unit_letters_and_reset_needs_a_held_board
