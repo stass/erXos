@@ -55,13 +55,15 @@ header(Name, Memory, Needs, Gatt) ->
       abi_version => ?ERX_ABI_VERSION, arch => ?ERX_ARCH_MACHINE_ARCH_BYTES}.
 
 %% Admits Header signed by Signer against Manifest, registers it in Apps, and plans
-%% its session from the registered record; answers the plan and the registry.
+%% its session from the registered record; answers the plan and the registry. The
+%% checked header carries the key that verified its seal, 32 bytes of Signer's own.
 started(Header, Signer, Manifest, Apps) ->
     #{name := Name} = Header,
     {ok, Admitted} = erx_app_admit:admit(#{header => Header, signer => Signer}, Manifest,
                                          erx_principal:registry(Apps), #{}),
-    Checked = #{header => Header#{layout => #{}, start => {applications, [Name]}}, signer => Signer,
-                sha256 => <<0:256>>, extent => 1},
+    Checked = #{header => Header#{layout => #{}, start => {applications, [Name]},
+                                  key => crypto:hash(sha256, term_to_binary(Signer))},
+                signer => Signer, sha256 => <<0:256>>, extent => 1},
     {ok, Registered} = erx_principal:register(#{name => Name, place => installed, checked => Checked,
                                                 admitted => Admitted}, Apps),
     {ok, Record} = erx_principal:app(Name, Registered),

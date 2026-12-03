@@ -15,7 +15,8 @@ class ErxAppSessionTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   CORE = 'erlang/apps/erx_domain/src/erx_domain_core.erl'
   APPLICATIONS = %w[erx erx_files erx_domain].freeze
-  TESTS = %w[test/erlang/erx_app_session_tests.erl].freeze
+  # erx_bytes for stock, whose SHA-256 erx_pkg_header:signer_id/1 takes at registration.
+  TESTS = %w[test/erlang/host_bytes/erx_bytes.erl test/erlang/erx_app_session_tests.erl].freeze
 
   # Each fault replaces passages of erx_domain_core, each [from, to]; the case named in
   # caught_by must fail.
