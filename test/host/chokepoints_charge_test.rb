@@ -17,7 +17,7 @@ class ChokepointsChargeTest < Minitest::Test
   # service fails the check, alone.
   def test_each_charging_call_in_the_service_fails
     ['l4_task_map(t, L4_BASE_TASK_CAP, p, c)', 'l4_factory_create_irq(L4_BASE_FACTORY_CAP, c)',
-     'l4_task_add_ku_mem(L4_BASE_TASK_CAP, &a)'].each do |call|
+     'l4_task_add_ku_mem(L4_BASE_TASK_CAP, &a)', 'l4sigma0_map_iomem(L4_BASE_PAGER_CAP, b, w, s, 0)'].each do |call|
       enforce_seeded(CHARGE, 'liberx/backend/fiasco/service.c', "int f(void) { return l4_error(#{call}); }\n")
     end
   end
@@ -27,7 +27,8 @@ class ChokepointsChargeTest < Minitest::Test
   def test_charge_c_and_the_freeing_calls_pass
     assert_empty evaluate([rule('fiasco-charge')], {
       'liberx/backend/fiasco/charge.c' => "void f(void) { l4_task_map(t, s, p, c); l4_factory_create(f, L4_PROTO_SEMAPHORE, c);\n" \
-                                          "l4_factory_create_gate(f, c, t, l); l4_task_add_ku_mem(t, &a); }\n",
+                                          "l4_factory_create_gate(f, c, t, l); l4_task_add_ku_mem(t, &a);\n" \
+                                          "l4sigma0_map_iomem(L4_BASE_PAGER_CAP, b, w, s, 0); }\n",
       'liberx/backend/fiasco/vm.c' => "void f(void) { l4_task_unmap(t, p, L4_FP_ALL_SPACES); l4_task_delete_obj(t, c); }\n"
     })
   end

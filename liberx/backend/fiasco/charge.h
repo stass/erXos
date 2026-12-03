@@ -25,6 +25,13 @@
 /* Maps the root's window page at window into task at addr, with Fiasco's page rights. */
 int	erx_fiasco_charge_map(uint64_t task, uintptr_t window, unsigned rights, uint64_t addr) ERX_WARN_UNUSED_RESULT;
 /*
+ * Has sigma0 map size bytes of device memory at physical base into the root at window, all
+ * page-aligned, uncached. The quota's refusal is ERX_ENOMEM, and sigma0's refusal of a range
+ * it does not hold as I/O memory, RAM among them, ERX_ERANGE. sigma0 keeps the chunks it
+ * mapped before a refused one, so on either the caller unmaps the whole window.
+ */
+int	erx_fiasco_charge_iomem(uint64_t base, uint64_t size, uint64_t window) ERX_WARN_UNUSED_RESULT;
+/*
  * The placements: each places one kind of the root's capabilities in task, and names no
  * capability, so what a task holds is a gate, a semaphore or an IRQ and never a task
  * capability, the premise of the range table's raise (docs/design-fiasco.md, "The range

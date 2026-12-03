@@ -20,8 +20,9 @@
 /*
  * Maps the device page at physical address page, page-aligned, into the root for
  * the root's own use and gives its address in *window. The mapping lasts the root's
- * life. Past the root's own pages of the device window is ERX_ENOMEM, and sigma0's
- * refusal ERX_ERANGE. It works before erx_fiasco_vm_init.
+ * life. Past the root's own pages of the device window is ERX_ENOMEM, and so is the root's
+ * quota refusing sigma0's map; sigma0's refusal is ERX_ERANGE; either maps nothing. It works
+ * before erx_fiasco_vm_init.
  */
 int	erx_fiasco_vm_device_page(uint64_t page, uintptr_t *window) ERX_WARN_UNUSED_RESULT;
 

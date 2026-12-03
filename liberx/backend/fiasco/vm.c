@@ -481,18 +481,19 @@ erx_fiasco_vm_object_seal(uint32_t index)
 	return (ERX_OK);
 }
 
-/* Maps size bytes of device memory at base into the root at window, all page-aligned. */
+/*
+ * Maps size bytes of device memory at base into the root at window, all page-aligned, or,
+ * refused (erx_fiasco_charge_iomem), unmaps the whole window, since sigma0 keeps the chunks
+ * before the refused one.
+ */
 static int
 device_map(uint64_t base, uint64_t size, uint64_t window)
 {
-	const int status = l4sigma0_map_iomem(L4_BASE_PAGER_CAP, (l4_addr_t)base, (l4_addr_t)window, (l4_addr_t)size, 0);
+	const int status = erx_fiasco_charge_iomem(base, size, window);
 
-	/*
-	 * sigma0's library leaves the calling thread's receive window armed. Every receive of the
-	 * root closes the window first (receive.h); the root's other threads make only
-	 * calls to trusted partners.
-	 */
-	return (status == 0 ? ERX_OK : ERX_ERANGE);
+	if (status != ERX_OK)
+		vm_unmap_range(L4_BASE_TASK_CAP, window, window + size);
+	return (status);
 }
 
 /*
@@ -509,8 +510,11 @@ erx_fiasco_vm_physical_create(uint32_t object, uint64_t base, uint64_t size)
 	if (status != ERX_OK)
 		return (status);
 	status = device_map(base, size, window);
-	if (status == ERX_OK)
-		status = object_over_run(object, size, ERX_FIASCO_VM_PHYSICAL, (uintptr_t)window);
+	if (status != ERX_OK) {
+		erx_fiasco_device_window_give(&vm_device_window, window);
+		return (status);
+	}
+	status = object_over_run(object, size, ERX_FIASCO_VM_PHYSICAL, (uintptr_t)window);
 	if (status != ERX_OK) {
 		vm_unmap_range(L4_BASE_TASK_CAP, window, window + size);
 		erx_fiasco_device_window_give(&vm_device_window, window);

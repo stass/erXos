@@ -28,6 +28,13 @@
  *  - An added kernel-user area answers ENomem when it cannot allocate
  *    (kern/task.cpp:262,278); EExists and EInval answer an area in use or
  *    malformed (:280,283).
+ *  - sigma0's I/O-memory map is a map item sigma0 sends the root, so the root's quota
+ *    refuses it with the same Map_failed, which the kernel gives the receiver in the
+ *    receive phase (kern/thread-ipc.cpp:483-487; abi/l4_error.cpp), and sigma0's
+ *    library folds into its IPC failure, keeping the code in the thread's error word
+ *    (charge_verdict.h). sigma0's refusal of a range no one region of its I/O memory
+ *    holds, RAM among them, is ERX_ERANGE; a misaligned request and any other IPC error
+ *    answer arguments only the root supplies.
  * A root defect taken for a refusal fails safe: the call is undone and answers ERX_ENOMEM.
  */
 
@@ -37,6 +44,8 @@
 #include <l4/sys/ipc.h>
 #include <l4/sys/task.h>
 #include <l4/sys/types.h>
+#include <l4/sys/utcb.h>
+#include <l4/sigma0/sigma0.h>
 
 #include <stddef.h>
 #include <stdint.h>
@@ -59,6 +68,11 @@ static int	place(uint32_t, uint64_t, unsigned, uint64_t);
 
 _Static_assert(MAP_REFUSED == -(2000 + 16), "a map's refusal is Map_failed, 16, in the IPC error range");
 _Static_assert(CREATE_REFUSED == -12, "a create's refusal is ENOMEM, 12");
+_Static_assert(-L4SIGMA0_IPCERROR == ERX_FIASCO_SIGMA0_IPC_FAILED, "sigma0's library answers an IPC failure -2");
+_Static_assert(-L4SIGMA0_NOFPAGE == ERX_FIASCO_SIGMA0_UNHELD, "sigma0's library answers sigma0's refusal -3");
+_Static_assert(L4_IPC_ERROR_MASK == 0x1f, "an IPC error code is the error word's low five bits");
+_Static_assert(L4_IPC_REMAPFAILED == ERX_FIASCO_IPC_RECEIVE_MAP_FAILED &&
+    L4_IPC_REMAPFAILED == (L4_IPC_SEMAPFAILED | 1), "a map refused in the receive phase is Map_failed with the receive bit");
 
 int
 erx_fiasco_charge_map(uint64_t task, uintptr_t window, unsigned rights, uint64_t addr)
@@ -66,6 +80,32 @@ erx_fiasco_charge_map(uint64_t task, uintptr_t window, unsigned rights, uint64_t
 	return (charged(l4_task_map((l4_cap_idx_t)task, L4_BASE_TASK_CAP, l4_fpage(window, L4_PAGESHIFT, rights),
 	    l4_map_control(addr, 0, 0)),
 	    MAP_REFUSED, "map"));
+}
+
+int
+erx_fiasco_charge_iomem(uint64_t base, uint64_t size, uint64_t window)
+{
+	/*
+	 * sigma0's library leaves the calling thread's receive window armed. Every receive of the
+	 * root closes the window first (receive.h); the root's other threads make only
+	 * calls to trusted partners.
+	 */
+	const int library = l4sigma0_map_iomem(L4_BASE_PAGER_CAP, (l4_addr_t)base, (l4_addr_t)window, (l4_addr_t)size, 0);
+	const uint64_t error = library == ERX_FIASCO_SIGMA0_IPC_FAILED ? l4_utcb_tcr()->error & L4_IPC_ERROR_MASK : 0;
+
+	switch (erx_fiasco_charge_iomem_verdict(library, error)) {
+	case ERX_FIASCO_CHARGE_TAKEN:
+		return (ERX_OK);
+	case ERX_FIASCO_CHARGE_REFUSED:
+		return (ERX_ENOMEM);
+	case ERX_FIASCO_CHARGE_UNHELD:
+		return (ERX_ERANGE);
+	case ERX_FIASCO_CHARGE_DEFECT:
+		break;
+	}
+	if (library == ERX_FIASCO_SIGMA0_IPC_FAILED)
+		charge_defect("sigma0 map's IPC", -(l4_ret_t)error);
+	charge_defect("sigma0 map", library);
 }
 
 int
@@ -160,6 +200,7 @@ charged(l4_msgtag_t tag, l4_ret_t refusal, const char *step)
 		return (ERX_OK);
 	case ERX_FIASCO_CHARGE_REFUSED:
 		return (ERX_ENOMEM);
+	case ERX_FIASCO_CHARGE_UNHELD:
 	case ERX_FIASCO_CHARGE_DEFECT:
 		break;
 	}
@@ -182,9 +223,9 @@ charge_defect(const char *step, l4_ret_t status)
 	do
 		digits[count++] = (char)('0' + magnitude % 10);
 	while ((magnitude /= 10) != 0);
-	line_add(line, &used, sizeof(line), "erx: charge: the kernel answered the step ");
+	line_add(line, &used, sizeof(line), "erx: charge: the step ");
 	line_add(line, &used, sizeof(line), step);
-	line_add(line, &used, sizeof(line), " with -");
+	line_add(line, &used, sizeof(line), " answered -");
 	while (count > 0 && used < sizeof(line) - 1)
 		line[used++] = digits[--count];
 	line_add(line, &used, sizeof(line), ", not its quota's refusal\n");

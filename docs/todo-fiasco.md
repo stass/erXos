@@ -219,17 +219,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service_task.c` (`:515-526`): `erx_image_map` answers
   `ERX_ENOMEM` for any failure of the slice lookup or of a segment's share or load; pass on the slice's and the
   reserve's own statuses ([design-fiasco.md](design-fiasco.md#the-call-table)).
-* [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/vm.c` (`device_map`): sigma0's `l4sigma0_map_iomem` sends a
-  map item into the root, which charges the root's quota, outside `charge.c` and unseen by the `fiasco-charge`
-  rule; a driver domain reaches it through a physical create, and its refusal answers `ERX_ERANGE`. Route
-  sigma0's receives through `charge.c` with the same verdict, or name them in
-  [design-fiasco.md](design-fiasco.md#the-construction) as the one exception, answered `ERX_ENOMEM`. Which
-  status of `l4sigma0_map_iomem` is the quota's refusal and which is sigma0's own (RAM, a range it does not hold)
-  is defined only by sigma0's server and library, which live in `fiasco/l4re-core` and are not read here; the
-  fix waits on a record of those statuses made outside the tree.
 * [Low] 0.2 on Fiasco, the charge path: a refused object map keeps the mapping table's grown room
   (`vm_table.c`, `erx_backend_vm_map_object`); the `fiasco-charge` rule misses a raw
-  IPC that spells the factory's or task's protocol as a number; the undo of a no-access page's fresh map keeps a
+  IPC that spells the factory's, task's or sigma0's protocol as a number; the boot's sigma0 takes (`l4sigma0_map_anypage`, `_mem`, `_kip`) charge the root outside `charge.c`, and `vm.c`'s `window_grow` takes any refusal, the quota's or an IPC defect, for the end of RAM; the undo of a no-access page's fresh map keeps a
   write another thread made meanwhile; an IRQ handle's entry is written before its placement is accepted
   (`object.c`, `object_entry_place`), and is closed on a refusal.
 * [Low] readability, `liberx/backend/core/vm_table.c`: no mutant keeps a fresh mark past its call (`page_move`'s

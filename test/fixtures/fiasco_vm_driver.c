@@ -1507,6 +1507,49 @@ check_charge_verdicts(void)
 }
 
 /*
+ * sigma0's answers to an I/O-memory map into the root (docs/design-fiasco.md, "The
+ * construction"): every chunk mapped; the root's quota refusing a chunk's page table or
+ * mapping node, after some chunks or none, which arrives as the library's IPC failure with the
+ * receive's map failure in the error word; sigma0's refusal of a range it does not hold, RAM
+ * among them, also with the map failure an earlier refusal left in the error word; and every
+ * other answer, a defect of the root's, which must never pass for either refusal: a
+ * misaligned request, an IPC failure of another kind, and a status the library never gives.
+ */
+static void
+check_iomem_verdicts(void)
+{
+	enum { IPC = ERX_FIASCO_SIGMA0_IPC_FAILED };
+	static const struct {
+		int64_t library;
+		uint64_t error;
+		const char *what;
+	} defects[] = {
+		{ -1, 0, "a misaligned request passed for the quota's refusal" },
+		{ -1, ERX_FIASCO_IPC_RECEIVE_MAP_FAILED, "a misaligned request passed for the quota's refusal" },
+		{ IPC, 0, "an IPC failure other than the receive's map failure passed for the quota's refusal" },
+		{ IPC, ERX_FIASCO_IPC_RECEIVE_MAP_FAILED - 1, "an IPC failure other than the receive's map failure passed for the quota's refusal" },
+		{ IPC, 0x04, "an IPC failure other than the receive's map failure passed for the quota's refusal" },
+		{ IPC, 0x13, "an IPC failure other than the receive's map failure passed for the quota's refusal" },
+		{ 1, 0, "a status sigma0's library never gives passed" }
+	};
+
+	current_case = "sigma0 map verdicts";
+	if (erx_fiasco_charge_iomem_verdict(0, 0) != ERX_FIASCO_CHARGE_TAKEN ||
+	    erx_fiasco_charge_iomem_verdict(0, ERX_FIASCO_IPC_RECEIVE_MAP_FAILED) != ERX_FIASCO_CHARGE_TAKEN)
+		fail("a sigma0 map every chunk of which was mapped was not taken", 0);
+	if (erx_fiasco_charge_iomem_verdict(IPC, ERX_FIASCO_IPC_RECEIVE_MAP_FAILED) != ERX_FIASCO_CHARGE_REFUSED)
+		fail("the quota's refusal of a sigma0 map was not a refusal", 0);
+	if (erx_fiasco_charge_iomem_verdict(ERX_FIASCO_SIGMA0_UNHELD, 0) != ERX_FIASCO_CHARGE_UNHELD ||
+	    erx_fiasco_charge_iomem_verdict(ERX_FIASCO_SIGMA0_UNHELD, ERX_FIASCO_IPC_RECEIVE_MAP_FAILED) != ERX_FIASCO_CHARGE_UNHELD)
+		fail("sigma0's refusal of a range it does not hold was not one", 0);
+	for (size_t i = 0; i < sizeof(defects) / sizeof(defects[0]); i++) {
+		if (erx_fiasco_charge_iomem_verdict(defects[i].library, defects[i].error) != ERX_FIASCO_CHARGE_DEFECT)
+			fail(defects[i].what, defects[i].error);
+		checks++;
+	}
+}
+
+/*
  * Every three-page range of every kind, committed or protected to each mapped state,
  * with the kernel refusing each fresh map the call makes in turn: the call answers
  * ERX_ENOMEM and changes nothing, the pool holding every page it took. The same call
@@ -1631,6 +1674,7 @@ main(int argc, char **argv)
 	check_mappings();
 	check_shed();
 	check_charge_verdicts();
+	check_iomem_verdicts();
 	check_refused_maps();
 	check_refused_object_map();
 	erx_backend_grow_table_clear(&table.runs);

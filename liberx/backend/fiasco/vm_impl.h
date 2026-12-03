@@ -67,7 +67,8 @@ void	erx_fiasco_vm_object_free(uint32_t object);
 /*
  * An object over a device's registers, mapped at a fresh range of the device window and
  * from there anywhere its task reserves. No free range of its size is ERX_ENOMEM;
- * sigma0's refusal, which RAM gets, is ERX_ERANGE. Its arguments are checked already.
+ * the root's quota refusing sigma0's map ERX_ENOMEM, and sigma0's refusal, which RAM gets,
+ * ERX_ERANGE, each with the range unmapped and given back. Its arguments are checked already.
  */
 int	erx_fiasco_vm_physical_create(uint32_t object, uint64_t base, uint64_t size) ERX_WARN_UNUSED_RESULT;
 /*
