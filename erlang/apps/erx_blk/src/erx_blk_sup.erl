@@ -7,7 +7,9 @@
 %% owners of the shared interrupt lines its record names, from erx_irq_line:owners/1 (the
 %% Pi 4's EMMC2 shares its line with the legacy SD controller, docs/design-storage.md, "The
 %% SD controller's line"), rest_for_one; then the partition process, erx_blk_service,
-%% which admits the partition table and holds the windows. erx_blk is a library
+%% which admits the partition table and holds the windows; then the SDIO host's supervisor,
+%% erx_sdio_sup (docs/design-wifi.md, "Supervision"), temporary, so its end ends nothing
+%% here. erx_blk is a library
 %% application: the storage domain's supervisor, erx_storage_sup, starts this supervisor
 %% as its first child, and /data on the data window after it. A machine without a disk
 %% starts no device process: erx_blk:start_link/0 returns ignore, and the partition
@@ -50,7 +52,13 @@ init([]) ->
                 shutdown => 2000,
                 type => worker,
                 modules => [erx_blk_service]},
-    {ok, {#{strategy => rest_for_one, intensity => 0, period => 1}, Owners ++ [Device, Service]}}.
+    Sdio = #{id => erx_sdio_sup,
+             start => {erx_sdio_sup, start_link, []},
+             restart => temporary,
+             shutdown => infinity,
+             type => supervisor,
+             modules => [erx_sdio_sup]},
+    {ok, {#{strategy => rest_for_one, intensity => 0, period => 1}, Owners ++ [Device, Service, Sdio]}}.
 
 %% The shared lines of the chosen record, each with the record and its index there; none
 %% when no record is chosen, so that erx_blk:start_link/0 alone reports why.

@@ -529,16 +529,29 @@ and none needs a rule of its own:
 ### Supervision
 
 The SDIO host, `erx_sdio_host`, is the one child of `erx_sdio_sup`,
-which restarts it at most 3 times in 60 s and is itself a `temporary`
-child of `erx_blk_sup`, started after the block driver. A card or
-controller error is a transaction's result, never the host's end, so a
-misbehaving card ends nothing. A fault of the host itself, a bug,
-restarts it, and the restarted host resets the controller at its first
-attach; past the supervisor's intensity WiFi is gone until the storage
-domain's next start, with one log line, and because the supervisor is
-temporary its end ends nothing else in the storage domain. Neither case
-leaves anything on the line, since the host never enabled a signal. The
-driver-control facet's unit `block` keeps naming the block driver.
+itself a `temporary` child of `erx_blk_sup`, started after the block
+driver. A card or controller error is a transaction's result, never the
+host's end, so a misbehaving card ends nothing. A fault of the host
+itself, a bug, restarts it, and the restarted host resets the
+controller at its first attach. The host is a driver and lives at
+least its hold, `sdio_host_hold_ms` (1 s), once its start has returned,
+whatever ends it but its supervisor's stop: a host that ends sooner
+waits out the rest in `terminate/2` (`erx_driver_hold`,
+[design-recovery.md](design-recovery.md#restarts-are-paced)). So a
+defect met at every attach restarts the host at most once per hold, for
+as long as the storage domain runs, and each restart is logged as any
+process's crash is, at most once per hold. `erx_sdio_sup` counts
+restarts over `sdio_restart_window_s` (60) and takes its intensity
+from the hold (`erx_driver_hold:starts_within/2`), so holds alone never
+exhaust it. A supervisor that ends anyway has met a defect rather than
+the card, a host whose own start fails on a restart, and since it is
+temporary its end ends nothing else in the storage domain; WiFi then
+stays down until the storage domain's next start. A start of
+`erx_sdio_sup` that fails, its host's included, is one log line and
+`ignore`, so `erx_blk_sup`, and with it `/data`, starts without WiFi.
+No end leaves anything on the line, since the host never enabled a
+signal. The driver-control facet's unit `block` keeps naming the block
+driver.
 
 ## The `sdio` interface
 
@@ -582,7 +595,10 @@ limits, each checked on its own:
 
 So a length is carried in byte mode when it is at most both 512 and the
 function's block size, otherwise in block mode when it is a multiple of
-the block size, and is refused when it is neither; the client pads as OpenBSD pads a frame
+the block size, and is refused when it is neither. One pure function,
+`erx_sdio_host:mode/2`, makes that decision for both the request
+decoder's whole-list check and the host's run, so a list the check
+admits never stops at a step's mode. The client pads as OpenBSD pads a frame
 longer than 512 bytes to a multiple of 512 (`if_bwfm_sdio.c:1121`).
 Linux's core draws the same lines, byte mode within 512 bytes, the
 controller's largest block and the function's largest block from its
@@ -2206,7 +2222,7 @@ so that there PT, PWE and `rand` are never terms.
 | The key holder answers `unavailable`, or not within 2 s | the station | the configuration, open networks of a block, the station's marks, and a port already open, until its next rekey asks for a PTK | a join that needed the answer ends with the class `none`; the names are `unavailable`, so every protected network and every SSID no block names reads `keys_unavailable` and no open BSS is admitted but by a statement; the station asks `names` again before each choice; `wlankey` reports `unavailable` |
 | The holder cannot publish a change: a trial boot, or a store that fails | the publication's answer | the change in the holder's memory, for a mark | `set` and `forget` answer `unavailable`; a mark is recorded and answered `pending`, enforced, and written at the next change the holder publishes ([The SAE-only mark](#the-sae-only-mark)) |
 | The holder restarts, the vault | the facet's answers | the entries and the `kept` marks, which are its file | the exchange in progress is lost with it: the join ends, and the next join starts a new one; a `pending` mark is lost, which the station logged as pending when it learned it |
-| The SDIO host faults | `erx_sdio_sup` | EMMC2, `/data` and line 126, on which the host never signalled | restarted 3 times in 60 s, then WiFi stays down until the storage domain's next start |
+| The SDIO host faults | `erx_sdio_sup` | EMMC2, `/data` and line 126, on which the host never signalled | restarted at most once per `sdio_host_hold_ms`, for as long as the storage domain runs; a supervisor ended by a defect, a host whose start fails, leaves WiFi down until the storage domain's next start |
 | The storage domain restarts | the attachment's monitor | the network domain | the WiFi domain ends with its attachment, and its restart waits for the storage domain's facet, as at boot |
 | The WiFi domain restarts | the offer's monitor in the network domain | `genet0` and every connection on it; the networks' entries | `wlan0`'s link ends; the new chip process offers again once its firmware runs, and the station joins with an empty memory |
 | The network domain restarts | the chip process's monitor of the driver | the association | the chip process offers again once a second until the network domain answers, with a new `Ref` |
@@ -2471,7 +2487,13 @@ Every byte to and from the chip passes the legacy controller's data port
 as 32-bit register accesses in the storage domain, on a 4-bit bus at
 25 MHz, at most 12.5 MB/s on the wire. Every non-data register write is
 spaced by 6 us, two to a command, so a short command costs about 15 us
-before its data. A received frame waits up to one poll period,
+before its data. A command's wait polls again at once while less than
+`sdio_spin_us` (100 us) has passed since the issue or the last poll
+that moved it, which covers a short command and a 512-byte block's
+41 us on the wire with room, and every `sdio_poll_ms` past that: a short
+command that the card answers within the spin costs no sleep, and one
+poll once the card has answered, which a counting test of
+`erx_sdio_host` checks over the stand-in card. A received frame waits up to one poll period,
 `sdio_poll_ms` (1 ms), before the host sees the card interrupt, then
 costs, beyond its bytes, one list round trip between the storage and
 WiFi domains for the status and its read, and one message to the network
@@ -2524,6 +2546,14 @@ code under test ran.
   that sets the card interrupt in `irpt_en`; a host that ignores `Ref`; a
   poll that never writes back (a second command complete); a poll that
   writes back after the wait's actions (the CMD53 misses its deadline).
+  Over the stand-in card, a host that meets a defect four times in a
+  row restarts each time no sooner than its hold, and its supervisor
+  lives on; a host that cannot start leaves `erx_sdio_sup`'s start
+  `ignore`; and the counting test of [Performance](#performance): ten
+  short commands answered at once take ten polls and no sleep, and ten
+  answered 15 us late no sleep. Seeded: the hold removed; a fixed
+  intensity of 3; a host's start failure returned; the wait's spin
+  removed.
 * **`erx_blk_write`'s SDIO table**: every command word has the fields of
   SDIO 5.1 and 5.3, checked against OpenBSD's encoding
   (`sdmmc_ioreg.h:27-50`); `sdio_issue/2` refuses an SD record and

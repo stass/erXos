@@ -1,0 +1,444 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% Host tests of the SDIO host, erx_sdio_host, and its supervisor, erx_sdio_sup
+%% (docs/design-wifi.md, "The SDIO host in the storage domain"), over a stand-in card: a
+%% process that plays the legacy controller with an SDIO card behind it through the device
+%% stand-in's played form (test/erlang/stand_in/erx_device.erl). The card answers the
+%% bring-up, CMD52 and CMD53 from its registers, and can stop answering, time out a command
+%% or raise R5 flags, so each failure path and each deadline runs.
+
+-module(erx_sdio_host_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_hw_sdhci.hrl").
+-include("generated/erx_abi.hrl").
+
+-define(H, erx_sdio_host).
+-define(CALL_MS, 30000).
+-define(BASE_HZ, 100000000).
+%% The card's R4: one function, the 3.3 V window, and ready in bit 31 once asked with it.
+-define(R4, (16#10000000 bor 16#00300000)).
+-define(READY, 16#80000000).
+
+%%% The stand-in card
+
+%% A card as the player holds it: its registers by {Function, Address}, what it does with
+%% a command (normal, silent: no event at all; timeout: the controller's command timeout;
+%% each optionally only for one command index), its R5 flags by address, the controller's
+%% pending `interrupt` bits, how many microseconds after a command its answer shows there
+%% and from when, the card interrupt's level, a transfer's remaining blocks and every call
+%% the host made.
+card(Options) ->
+    Player = spawn_link(fun() -> play(maps:merge(#{regs => #{}, mode => normal, flags => #{}, pending => 0,
+                                                   delay => 0, shown => none,
+                                                   level => false, resp => 0, arg => 0, blk => 0,
+                                                   blocks => [], written => <<>>, log => []},
+                                                 Options)) end),
+    #{stand_in => Player, role => sdio, peripheral => sdhci, clock => ?BASE_HZ}.
+
+player(#{stand_in := Player}) -> Player.
+
+set(Record, Key, Value) ->
+    player(Record) ! {set, Key, Value},
+    ok.
+
+log(Record) ->
+    player(Record) ! {log, self()},
+    receive {log, Log} -> lists:reverse(Log) end.
+
+play(C) ->
+    receive
+        {set, Key, Value} -> play(C#{Key := Value});
+        {log, From} -> From ! {log, maps:get(log, C)}, play(C);
+        {erx_device, Caller, Call} ->
+            {Answer, Next} = device(Call, C),
+            Caller ! {erx_device, Answer},
+            play(Next#{log := [Call | maps:get(log, Next)]})
+    end.
+
+device({read_field, control1, clock_int_stable}, C) -> {1, C};
+device({read_field, control1, _Reset}, C) -> {0, C};
+device({read_field, control0, power_on}, C) -> {1, C};
+device({read, present}, C) -> {0, C};
+device({read, interrupt}, #{pending := P, level := Level, shown := Shown} = C) ->
+    Pending = case Shown =:= none orelse erlang:monotonic_time(microsecond) >= Shown of
+                  true -> P;
+                  false -> 0
+              end,
+    {Pending bor card_bit(Level, C), C};
+device({read, {resp, 0}}, #{resp := R} = C) -> {R, C};
+device({write, interrupt, V}, #{pending := P} = C) -> {ok, C#{pending := P band bnot V}};
+device({write, arg, A}, C) -> {ok, C#{arg := A}};
+device({write, blksizecnt, V}, C) -> {ok, C#{blk := V}};
+device({command, Word}, C) -> {ok, command(?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(Word), C)};
+device({read_fifo, data, Count, Acc}, #{blocks := [Block | Rest], pending := P} = C) ->
+    <<Words:(Count * 4)/binary, _/binary>> = <<Block/binary, 0:32>>,
+    {<<Acc/binary, Words/binary>>, C#{blocks := Rest, pending := P bor next_block(Rest)}};
+device({write_fifo, data, Bytes}, #{blocks := [_ | Rest], pending := P, written := W} = C) ->
+    {ok, C#{blocks := Rest, written := <<W/binary, Bytes/binary>>, pending := P bor next_write(Rest)}};
+device({write, _Register, _Value}, C) -> {ok, C};
+device({write_field, _Register, _Field, _Value}, C) -> {ok, C}.
+
+%% The card interrupt shows in `interrupt` only while the status enable admits it.
+card_bit(true, #{log := Log}) ->
+    case [V || {write, irpt_mask, V} <- Log] of
+        [Mask | _] when Mask band ?ERX_HW_SDHCI_IRPT_MASK_CARD_INT_MASK =/= 0 -> ?ERX_HW_SDHCI_INTERRUPT_CARD_INT_MASK;
+        _ -> 0
+    end;
+card_bit(false, _C) -> 0.
+
+next_block([]) -> ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK;
+next_block(_) -> ?ERX_HW_SDHCI_INTERRUPT_DATA_AVAIL_MASK.
+
+next_write([]) -> ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK;
+next_write(_) -> ?ERX_HW_SDHCI_INTERRUPT_SPACE_AVAIL_MASK.
+
+command(Index, #{mode := Mode} = C) ->
+    case Mode of
+        silent -> C;
+        {silent, Index} -> C;
+        timeout -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK};
+        {timeout, Index} -> C#{pending := ?ERX_HW_SDHCI_INTERRUPT_TIMEOUT_MASK};
+        _ -> answer(Index, C)
+    end.
+
+answer(5, #{arg := 0} = C) -> respond(?R4, 0, C);
+answer(5, C) -> respond(?R4 bor ?READY, 0, C);
+answer(3, C) -> respond(16#00010000, 0, C);
+answer(7, C) -> respond(0, ?ERX_HW_SDHCI_INTERRUPT_DATA_END_MASK, C);
+answer(52, #{arg := Arg, regs := Regs} = C) ->
+    {Write, Fn, Addr} = fields(Arg),
+    Byte = case Write of
+               1 -> Arg band 16#FF;
+               0 -> maps:get({Fn, Addr}, Regs, 0)
+           end,
+    Stored = case Write of
+                 1 -> C#{regs := Regs#{{Fn, Addr} => Byte}};
+                 0 -> C
+             end,
+    respond(r5(Addr, Byte, C), 0, Stored);
+answer(53, #{arg := Arg, blk := Blk} = C) ->
+    {Write, _Fn, Addr} = fields(Arg),
+    {Size, Count} = case Arg band (1 bsl 27) of
+                        0 -> {Blk band 16#3FF, 1};
+                        _ -> {Blk band 16#3FF, Blk bsr 16}
+                    end,
+    Blocks = [<< <<(B rem 256)>> || B <- lists:seq(N * Size, N * Size + Size - 1) >> || N <- lists:seq(0, Count - 1)],
+    First = case Write of
+                0 -> ?ERX_HW_SDHCI_INTERRUPT_DATA_AVAIL_MASK;
+                1 -> ?ERX_HW_SDHCI_INTERRUPT_SPACE_AVAIL_MASK
+            end,
+    respond(r5(Addr, 0, C), First, C#{blocks := Blocks}).
+
+fields(Arg) -> {Arg bsr 31, (Arg bsr 28) band 7, (Arg bsr 9) band 16#1FFFF}.
+
+r5(Addr, Byte, #{flags := Flags}) -> maps:get(Addr, Flags, 0) bor Byte.
+
+respond(Response, Also, #{pending := P, delay := Delay} = C) ->
+    C#{resp := Response, pending := P bor ?ERX_HW_SDHCI_INTERRUPT_RESPONSE_MASK bor Also,
+      shown := erlang:monotonic_time(microsecond) + Delay}.
+
+%%% Helpers
+
+host(Record) ->
+    {ok, Host} = ?H:start_link(Record),
+    unlink(Host),
+    Host.
+
+attached(Options) ->
+    Record = card(Options),
+    Host = host(Record),
+    {ok, #{ref := Ref}} = ?H:attach(Host, ?CALL_MS),
+    {Record, Host, Ref}.
+
+stop(Pid) ->
+    MRef = monitor(process, Pid),
+    unlink(Pid),
+    exit(Pid, kill),
+    receive {'DOWN', MRef, process, Pid, _} -> ok end,
+    ok = await_unregistered(?H, 50).
+
+await_unregistered(_Name, 0) -> timeout;
+await_unregistered(Name, Tries) ->
+    case whereis(Name) of
+        undefined -> ok;
+        _ -> timer:sleep(10), await_unregistered(Name, Tries - 1)
+    end.
+
+timed(Fun) ->
+    T0 = erlang:monotonic_time(millisecond),
+    Result = Fun(),
+    {Result, erlang:monotonic_time(millisecond) - T0}.
+
+writes(Record, Register) ->
+    [V || {write, R, V} <- log(Record), R =:= Register].
+
+%%% Bring-up
+
+attach_brings_the_card_up_test() ->
+    Record = card(#{}),
+    Host = host(Record),
+    ?assertMatch({ok, #{ref := _, functions := 1, ocr := 16#00300000}}, ?H:attach(Host, ?CALL_MS)),
+    Log = log(Record),
+    %% The signal enable is written zero after the reset for all and never anything else.
+    {Before, [_Reset | _]} = lists:splitwith(fun(Call) -> Call =/= {write_field, control1, reset_all, 1} end, Log),
+    ?assertEqual([], [V || {write, irpt_en, V} <- Before]),
+    ?assertEqual([0], lists:usort([V || {write, irpt_en, V} <- Log])),
+    %% The card interrupt stays out of the status enable until a rearm.
+    ?assertEqual([], [V || {write, irpt_mask, V} <- Log, V band ?ERX_HW_SDHCI_IRPT_MASK_CARD_INT_MASK =/= 0]),
+    %% CCCR 07h written with the 4-bit width and CD Disable; the controller's bus 4 bits wide.
+    ?assertEqual(16#82, maps:get({0, 7}, regs(Record))),
+    ?assert(lists:member({write_field, control0, bus_4bit, 1}, Log)),
+    stop(Host).
+
+regs(Record) ->
+    %% The card's registers follow from the CMD52 writes the host made.
+    maps:from_list([{{(A bsr 28) band 7, (A bsr 9) band 16#1FFFF}, A band 16#FF}
+                    || A <- arguments(Record), A bsr 31 =:= 1]).
+
+arguments(Record) ->
+    {Args, _} = lists:foldl(fun({write, arg, A}, {Acc, _}) -> {Acc, A};
+                               ({command, W}, {Acc, A}) when ?ERX_HW_SDHCI_CMDTM_CMD_INDEX_GET(W) =:= 52 -> {[A | Acc], A};
+                               (_, Acc) -> Acc
+                            end, {[], 0}, log(Record)),
+    lists:reverse(Args).
+
+no_card_test() ->
+    Record = card(#{mode => timeout}),
+    Host = host(Record),
+    ?assertEqual({error, no_card}, ?H:attach(Host, ?CALL_MS)),
+    stop(Host).
+
+%% A card that stops answering CMD5 altogether meets the 1 s deadline of the command.
+silent_card_meets_the_command_deadline_test_() ->
+    {timeout, 20, fun() ->
+        Record = card(#{mode => {silent, 5}}),
+        Host = host(Record),
+        {Answer, Ms} = timed(fun() -> ?H:attach(Host, ?CALL_MS) end),
+        ?assertEqual({error, {device, timeout}}, Answer),
+        ?assert(Ms >= 1000 andalso Ms < 3000),
+        stop(Host)
+    end}.
+
+%%% Transactions
+
+run_test() ->
+    {Record, Host, Ref} = attached(#{}),
+    ok = set(Record, regs, #{{1, 16#1000} => 16#5A}),
+    ?assertEqual({ok, [16#5A, ok, ok, <<0, 1, 2, 3, 4, 5>>, <<0:8, 1, 2, 3>>]},
+                 ?H:run(Host, Ref, [{read, 1, 16#1000}, {write, 1, 16#1001, 7}, {block_size, 1, 64},
+                                     {read, 1, 0, 6, incr}, {read, 1, 0, 4, fixed}], ?CALL_MS)),
+    %% The function's block size went to its FBR, 110h and 111h.
+    ?assertMatch(#{{0, 16#110} := 64, {0, 16#111} := 0}, regs(Record)),
+    %% A length above the block size and a multiple of it goes in block mode.
+    {ok, [Bytes]} = ?H:run(Host, Ref, [{read, 1, 0, 192, incr}], ?CALL_MS),
+    ?assertEqual(192, byte_size(Bytes)),
+    ?assertEqual(64 bor (3 bsl 16), lists:last(writes(Record, blksizecnt))),
+    ?assertEqual({ok, [ok]}, ?H:run(Host, Ref, [{write, 1, 0, <<1:(128 * 8)>>, incr}], ?CALL_MS)),
+    stop(Host).
+
+card_error_keeps_the_attachment_test() ->
+    {Record, Host, Ref} = attached(#{}),
+    ok = set(Record, flags, #{16#20 => 16#4000}),
+    ?assertEqual({error, {1, {card, [illegal_command]}}, [0]},
+                 ?H:run(Host, Ref, [{read, 1, 16#10}, {read, 1, 16#20}, {read, 1, 16#30}], ?CALL_MS)),
+    ?assertEqual({ok, [0]}, ?H:run(Host, Ref, [{read, 1, 16#10}], ?CALL_MS)),
+    stop(Host).
+
+device_error_needs_attach_test() ->
+    {Record, Host, Ref} = attached(#{}),
+    ok = set(Record, mode, {timeout, 52}),
+    ?assertEqual({error, {1, {device, timeout}}, [ok]},
+                 ?H:run(Host, Ref, [rearm, {read, 1, 0}, {read, 1, 1}], ?CALL_MS)),
+    ok = set(Record, mode, normal),
+    ?assertEqual({error, {0, needs_attach}, []}, ?H:run(Host, Ref, [{read, 1, 0}], ?CALL_MS)),
+    %% The next attach resets the controller and the card and gives a new reference.
+    {ok, #{ref := Ref2}} = ?H:attach(Host, ?CALL_MS),
+    ?assertNotEqual(Ref, Ref2),
+    ?assertEqual({error, stale}, ?H:run(Host, Ref, [{read, 1, 0}], ?CALL_MS)),
+    ?assertEqual({ok, [0]}, ?H:run(Host, Ref2, [{read, 1, 0}], ?CALL_MS)),
+    stop(Host).
+
+%% A card that stops answering in the middle of a CMD53 meets the command's one deadline.
+transfer_deadline_test_() ->
+    {timeout, 20, fun() ->
+        {Record, Host, Ref} = attached(#{}),
+        ok = set(Record, mode, {silent, 53}),
+        {Answer, Ms} = timed(fun() -> ?H:run(Host, Ref, [{read, 1, 0}, {read, 1, 0, 4, incr}], ?CALL_MS) end),
+        ?assertEqual({error, {1, {device, timeout}}, [0]}, Answer),
+        ?assert(Ms >= 1000 andalso Ms < 3000),
+        ?assertEqual({error, {0, needs_attach}, []}, ?H:run(Host, Ref, [{read, 1, 0}], ?CALL_MS)),
+        stop(Host)
+    end}.
+
+%% A short command costs one poll when the card has answered by then, and no sleep when it
+%% answers within the spin, sdio_spin_us; one about 15 us late is the short command of
+%% docs/design-wifi.md, "Performance". Sleeps are counted as the host's calls of timer:sleep/1.
+short_command_cost_test() ->
+    Reads = lists:duplicate(10, {read, 1, 0}),
+    {Record, Host, Ref} = attached(#{}),
+    Before = polls(Record),
+    {{ok, _}, Sleeps} = sleeps(Host, fun() -> ?H:run(Host, Ref, Reads, ?CALL_MS) end),
+    ?assertEqual({10, 0}, {polls(Record) - Before, Sleeps}),
+    ok = set(Record, delay, 15),
+    {{ok, _}, LateSleeps} = sleeps(Host, fun() -> ?H:run(Host, Ref, Reads, ?CALL_MS) end),
+    ?assertEqual(0, LateSleeps),
+    stop(Host).
+
+polls(Record) ->
+    length([read || {read, interrupt} <- log(Record)]).
+
+sleeps(Pid, Fun) ->
+    1 = erlang:trace_pattern({timer, sleep, 1}, true, [local]),
+    1 = erlang:trace(Pid, true, [call]),
+    Result = Fun(),
+    1 = erlang:trace(Pid, false, [call]),
+    1 = erlang:trace_pattern({timer, sleep, 1}, false, [local]),
+    TRef = erlang:trace_delivered(Pid),
+    receive {trace_delivered, Pid, TRef} -> ok end,
+    {Result, count_sleeps(Pid, 0)}.
+
+count_sleeps(Pid, N) ->
+    receive {trace, Pid, call, {timer, sleep, _}} -> count_sleeps(Pid, N + 1)
+    after 0 -> N
+    end.
+
+%% A CMD53's mode: bytes up to the function's block size and the wire's 512, else whole
+%% blocks of that size; with no block size programmed, bytes up to 512 only.
+mode_test() ->
+    ?assertEqual(bytes, ?H:mode(512, none)),
+    ?assertEqual(refused, ?H:mode(513, none)),
+    ?assertEqual(bytes, ?H:mode(64, 64)),
+    ?assertEqual({blocks, 64, 2}, ?H:mode(128, 64)),
+    ?assertEqual(refused, ?H:mode(100, 64)),
+    ?assertEqual(bytes, ?H:mode(512, 1024)),
+    ?assertEqual(refused, ?H:mode(600, 1024)),
+    ?assertEqual({blocks, 1024, 2}, ?H:mode(2048, 1024)).
+
+%%% The attachment
+
+busy_and_client_end_test() ->
+    Record = card(#{}),
+    Host = host(Record),
+    Self = self(),
+    Client = spawn(fun() -> Self ! {attached, ?H:attach(Host, ?CALL_MS)}, receive stop -> ok end end),
+    {ok, #{ref := Ref}} = receive {attached, A} -> A end,
+    ?assertEqual({error, busy}, ?H:attach(Host, ?CALL_MS)),
+    ?assertEqual({error, stale}, ?H:run(Host, make_ref(), [{read, 0, 0}], ?CALL_MS)),
+    Client ! stop,
+    ok = await_attach(Host, 50),
+    ?assertEqual({error, stale}, ?H:run(Host, Ref, [{read, 0, 0}], ?CALL_MS)),
+    stop(Host).
+
+await_attach(_Host, 0) -> timeout;
+await_attach(Host, Tries) ->
+    case ?H:attach(Host, ?CALL_MS) of
+        {ok, _} -> ok;
+        {error, busy} -> timer:sleep(10), await_attach(Host, Tries - 1)
+    end.
+
+%%% The card interrupt
+
+card_interrupt_test_() ->
+    {timeout, 20, fun() ->
+        {Record, Host, Ref} = attached(#{}),
+        ok = set(Record, level, true),
+        %% Not rearmed: no notice.
+        ?assertEqual(none, notice(Ref, 50)),
+        {ok, [ok]} = ?H:run(Host, Ref, [rearm], ?CALL_MS),
+        ?assertEqual(interrupt, notice(Ref, 500)),
+        %% One notice per rearm, however long the card holds its level.
+        ?assertEqual(none, notice(Ref, 100)),
+        ?assertEqual(0, lists:last(writes(Record, irpt_mask)) band ?ERX_HW_SDHCI_IRPT_MASK_CARD_INT_MASK),
+        {ok, [ok]} = ?H:run(Host, Ref, [rearm], ?CALL_MS),
+        ?assertEqual(interrupt, notice(Ref, 500)),
+        ?assertEqual(none, notice(Ref, 100)),
+        stop(Host)
+    end}.
+
+%% A card interrupt a command's poll finds is a notice too.
+card_interrupt_during_a_list_test() ->
+    {Record, Host, Ref} = attached(#{}),
+    {ok, [ok, 0]} = ?H:run(Host, Ref, [rearm, {read, 1, 0}], ?CALL_MS),
+    ok = set(Record, level, true),
+    {ok, [0]} = ?H:run(Host, Ref, [{read, 1, 0}], ?CALL_MS),
+    ?assertEqual(interrupt, notice(Ref, 500)),
+    ?assertEqual(none, notice(Ref, 50)),
+    stop(Host).
+
+notice(Ref, Ms) ->
+    receive {erx_sdio, Ref, interrupt} -> interrupt after Ms -> none end.
+
+client_end_masks_the_card_interrupt_test() ->
+    Record = card(#{}),
+    Host = host(Record),
+    Self = self(),
+    Client = spawn(fun() ->
+                       {ok, #{ref := Ref}} = ?H:attach(Host, ?CALL_MS),
+                       {ok, [ok]} = ?H:run(Host, Ref, [rearm], ?CALL_MS),
+                       Self ! armed
+                   end),
+    receive armed -> ok end,
+    MRef = monitor(process, Client),
+    receive {'DOWN', MRef, process, Client, _} -> ok end,
+    %% A call after the client's end and past its pending poll, so the host has taken both.
+    timer:sleep(20),
+    ?assertEqual({error, stale}, ?H:run(Host, make_ref(), [], ?CALL_MS)),
+    ?assertEqual(0, lists:last(writes(Record, irpt_mask)) band ?ERX_HW_SDHCI_IRPT_MASK_CARD_INT_MASK),
+    ?assertMatch({ok, _}, ?H:attach(Host, ?CALL_MS)),
+    stop(Host).
+
+%%% Supervision
+
+%% The start touches no device: over a card that never answers, it returns at once.
+start_touches_no_device_test() ->
+    Silent = spawn(fun() -> receive never -> ok end end),
+    {Started, Ms} = timed(fun() -> erx_sdio_sup:start_link(#{stand_in => Silent, role => sdio,
+                                                              peripheral => sdhci, clock => ?BASE_HZ}) end),
+    ?assertMatch({ok, _}, Started),
+    ?assert(Ms < 1000),
+    {ok, Sup} = Started,
+    stop(Sup).
+
+%% A host that cannot start is one log line and ignore, so erx_blk_sup, whose child the
+%% supervisor is, still starts: here a record of another peripheral, which the host refuses
+%% to open. The caller traps exits, as erx_blk_sup does, and takes the failed start's exit.
+start_failure_is_ignore_test() ->
+    Record = maps:put(peripheral, virtio, card(#{})),
+    Trapped = process_flag(trap_exit, true),
+    ?assertEqual(ignore, erx_sdio_sup:start_link(Record)),
+    ?assertEqual(undefined, whereis(erx_sdio_sup)),
+    receive {'EXIT', _Sup, _Failed} -> ok after 1000 -> ok end,
+    process_flag(trap_exit, Trapped).
+
+%% A fault of the host restarts it no sooner than its hold after its start, so the supervisor
+%% outlives any number of such faults (docs/design-recovery.md, "Restarts are paced"): here
+%% four, past the three in 60 s a fixed intensity would allow.
+host_restarts_are_paced_test_() ->
+    {timeout, 30, fun() ->
+        {ok, Sup} = erx_sdio_sup:start_link(card(#{})),
+        unlink(Sup),
+        Waits = [crash_and_wait() || _ <- [1, 2, 3, 4]],
+        ?assertEqual([], [Ms || Ms <- Waits, Ms < ?ERX_SDIO_HOST_HOLD_MS div 2]),
+        ?assert(is_process_alive(Sup)),
+        stop(Sup)
+    end}.
+
+%% A defect of the host, a call it has no clause for, and the milliseconds until the next
+%% host is registered.
+crash_and_wait() ->
+    Host = whereis(?H),
+    true = is_pid(Host),
+    {ok, Ms} = timed(fun() ->
+                         ?assertExit(_, gen_server:call(Host, defect)),
+                         await_new(?H, Host, 300)
+                     end),
+    Ms.
+
+await_new(_Name, _Old, 0) -> timeout;
+await_new(Name, Old, Tries) ->
+    case whereis(Name) of
+        New when is_pid(New), New =/= Old -> ok;
+        _ -> timer:sleep(10), await_new(Name, Old, Tries - 1)
+    end.
