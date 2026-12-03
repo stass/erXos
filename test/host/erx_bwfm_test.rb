@@ -14,7 +14,9 @@ require_relative '../fixtures/erlang_build'
 # logged once; the attachment's end taken; an ended facet no absent peer) and the
 # bring-up's (a wait without its bound, a reset timeout ignored, KSO without its rewrite,
 # the HT clock not awaited, the size check removed, the read-back skipped, the window advanced a
-# block short, the 43456 accepted, the window's high byte).
+# block short, the 43456 accepted, the window's high byte, the pull-ups left on, the clock
+# kept after the reload, the download without ALP, HT asked for over the download's clock,
+# save-and-restore below PMU revision 17).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk erx_wifi].freeze
@@ -79,7 +81,24 @@ class ErxBwfmTest < Minitest::Test
               case_name: 'identity_and_answers_are_checked_test'),
     Fault.new(name: "the window's high byte from bits 23:16", source: BOOT,
               from: '(Base bsr 24) band 16#FF', to: '(Base bsr 16) band 16#FF',
-              case_name: 'attach_reads_the_chip_id_test_')
+              case_name: 'attach_reads_the_chip_id_test_'),
+    Fault.new(name: 'the pull-ups left on', source: BOOT,
+              from: "?ERX_BWFM_CLOCK_FORCE_ALP},\n            {write, 1, ?ERX_BWFM_F1_PULLUP, 0}\n",
+              to: "?ERX_BWFM_CLOCK_FORCE_ALP}\n",
+              case_name: 'clock_and_pull_up_steps_test'),
+    Fault.new(name: 'the clock kept after the reload', source: BOOT,
+              from: "\n           ++ [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, 0}]};", to: '};',
+              case_name: 'clock_and_pull_up_steps_test'),
+    Fault.new(name: 'the download without ALP asked for', source: BOOT,
+              from: 'card_reset, files, download_clock,', to: 'card_reset, files,',
+              case_name: 'clock_and_pull_up_steps_test'),
+    Fault.new(name: "HT asked for over the download's clock", source: BOOT,
+              from: '[{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, 0}, {write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_HT_REQUEST}',
+              to: '[{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_HT_REQUEST}',
+              case_name: 'clock_and_pull_up_steps_test'),
+    Fault.new(name: 'save-and-restore below PMU revision 17', source: BOOT,
+              from: 'when Revision >= ?ERX_BWFM_PMU_SR_REVISION ->', to: 'when Revision >= 0 ->',
+              case_name: 'save_restore_needs_pmu_revision_17_test')
   ].freeze
 
   def test_bring_up_passes_under_eunit

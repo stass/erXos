@@ -72,17 +72,18 @@ In the order it happens:
 1. **SDIO bring-up.** Block sizes 64 for function 1 and 512 for function
    2 (`if_bwfm_sdio.c:282-283`; brcmfmac `bcmsdh.c:44-45, 903-929`, no
    other size for this chip); function 1 on; the PLL forced off and the
-   ALP clock awaited; the chip's identity read through the backplane
+   ALP clock awaited, then forced, and the SDIO pull-ups turned off; the
+   chip's identity read through the backplane
    window; the cores enumerated; the SDIO core kept awake on core revision 12 and later;
-   a card reset made to reset the WLAN backplane too
-   (`if_bwfm_sdio.c:255-345`). Chip `0x4345` is the 43455 at every
+   a card reset made to reset the WLAN backplane too, and the clock
+   released (`if_bwfm_sdio.c:255-345, 1034-1039`). Chip `0x4345` is the 43455 at every
    revision but 9, which is the 43456 (`if_bwfm_sdio.c:377-381`;
    brcmfmac `sdio.c:651-652`). Its RAM starts at `0x198000` (brcmfmac
    `chip.c:713-715`).
-2. **Firmware.** The image into the chip's RAM, the NVRAM text,
-   converted, at its top, both read back and compared
-   (`if_bwfm_sdio.c:499-545`; `bwfm.c:3009` onward for the converter);
-   the ARM core started; then the CLM blob, the per-country channel and
+2. **Firmware.** With the ALP clock asked for again, the image into the
+   chip's RAM, the NVRAM text, converted, at its top, both read back and
+   compared (`if_bwfm_sdio.c:420-429, 499-548`; `bwfm.c:3009` onward for
+   the converter); the ARM core started and the clock released; then the CLM blob, the per-country channel and
    power tables, through the `clmload` variable in chunks (`bwfm.c:269,
    3090-3135`; brcmfmac `common.c:149-208`).
 3. **The chip's settings on this part.** Function 2's watermark is 8:
@@ -97,8 +98,9 @@ In the order it happens:
    covers chip `0x4345`, so nothing is written (brcmfmac `sdio.c:3790-3830`,
    its default case; OpenBSD leaves a `TODO`); brcmfmac's 6 mA default
    only selects a row of that table (`sdio.c:4042-4046`). Save-and-restore is
-   used when the PMU's chip-control register 3 has bit 2 set (brcmfmac
-   `chip.c:1426-1442`, `sdio.c:3436-3492`; `if_bwfm_sdio.c:452-461`).
+   used when the PMU is of revision 17 or later and its chip-control
+   register 3 has bit 2 set (brcmfmac `chip.c:1418-1420, 1426-1442`,
+   `sdio.c:3436-3492`; `bwfm.c:1389`; `if_bwfm_sdio.c:452-461`).
 4. **SDPCM framing.** Every frame on function 2 carries a 4-byte
    hardware header, a length and its complement, and an 8-byte software
    header: sequence number, channel (control, event, data, glom), next
@@ -829,16 +831,25 @@ runs `erx_bwfm_boot` to a running firmware, in OpenBSD's order
 ([What a FullMAC chip leaves to the host](#what-a-fullmac-chip-leaves-to-the-host),
 steps 1 to 3): block sizes 64 and 512, function 1 on and ready, the
 PLL forced off and the ALP clock awaited (`if_bwfm_sdio.c:294-297`;
-`bwfm.c:892`), the chip's id and revision through the backplane window
+`bwfm.c:892`), ALP forced and the SDIO pull-ups turned off
+(`if_bwfm_sdio.c:1034-1039`; brcmfmac `sdio.c:3880-3885`), the chip's id
+and revision through the backplane window
 (`if_bwfm_sdio.c:768-781, 912-950`), the cores read
-from the chip's enumeration ROM (below),
-KSO on the SDIO core from revision 12, the card-control reset bit and the
-PMU's resource reload, the ARM core halted, the 802.11 core disabled
-and the ARM core's RAM's size read from
-its banks, firmware written at
+from the chip's enumeration ROM (below), the ARM core halted, the 802.11
+core disabled and the ARM core's RAM's size read from its banks
+(`bwfm.c:957, 964-966`), the PMU's revision from its capabilities where
+the common core reports a PMU (`bwfm.c:980-985`; brcmfmac
+`chip.c:1104-1110`), KSO on the SDIO core from revision 12, the
+card-control reset bit and the PMU's resource reload, then the clock
+released (`if_bwfm_sdio.c:312-334`; brcmfmac `sdio.c:4526`), with no
+write for OpenBSD's disable of function 2 between them, since function 1's
+is the one bit I/O Enable holds (`if_bwfm_sdio.c:332`), the ALP clock
+asked for again and awaited for the download (`if_bwfm_sdio.c:420-421,
+506, 604-609`; brcmfmac `sdio.c:3393, 4233`), firmware written at
 `0x198000` and NVRAM at the top of RAM and both read back and compared,
 the core started at the firmware's first word, its reset vector
-(`if_bwfm_sdio.c:545, 1045`), the HT clock awaited, the
+(`if_bwfm_sdio.c:545, 1045`), the clock released (`if_bwfm_sdio.c:548,
+645`; brcmfmac `sdio.c:3421`) and the HT clock awaited, the
 host's protocol version written to the SDIO core's mailbox data word
 (`if_bwfm_sdio.c:438-442`; fact 29), function 2 enabled and its ready
 bit awaited, the host interrupt mask, a watermark of 8 with neither
@@ -932,7 +943,7 @@ with `{wait, Name}` in its log line. That is the WiFi stack's one rung,
 | Wait | The change | Each poll | Ends when | Bound | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | `f1_ready` | function 1's enable | reads `03h` | function 1's bit is set | 3 s, `wifi_ready_bound_ms` | facts 28, 29 |
-| `alp` | the ALP request and the PLL forced off, written to function 1's chip-clock register | reads that register | ALP or HT reads available | 1 s, `wifi_clock_bound_ms` | `if_bwfm_sdio.c:1008-1032`; brcmfmac `sdio.c:311-312, 3851-3878` |
+| `alp` | the ALP request and the PLL forced off, written to function 1's chip-clock register; before the download, the ALP request alone | reads that register | ALP or HT reads available | 1 s, `wifi_clock_bound_ms` | `if_bwfm_sdio.c:506, 604-609, 1008-1032`; brcmfmac `sdio.c:311-312, 3393, 3851-3878` |
 | `core_reset` | a core's agent reset written, when its first read shows the core out of reset | reads the agent's reset control | it reads exactly the reset value | 20 ms, `wifi_core_reset_bound_ms` | `bwfm.c:1068-1091`; brcmfmac `chip.c:359-375` |
 | `core_release` | the agent's reset cleared | writes the clear again, then reads | the reset bit reads clear | 20 ms, `wifi_core_reset_bound_ms` | `bwfm.c:1108-1118`; brcmfmac `chip.c:459-467` |
 | `kso` | KSO set on the SDIO core, from revision 12; first read at the first poll | writes KSO again, then reads | keep-on and device-on read set | 1 s, `wifi_clock_bound_ms` | fact 30 |
@@ -946,8 +957,11 @@ bring-up is a row, with its bound and its test, or it is not a wait.
 `core_reset` and `core_release` are the two halves of every core
 reset of the sequence, OpenBSD's `bwfm_chip_ai_disable` and
 `bwfm_chip_ai_reset` (`bwfm.c:1062-1125`): the CR4 halted and the
-802.11 core disabled, before and again after the card-control reset
-(`bwfm.c:957-962, 1288-1307`), and the CR4 started (`bwfm.c:1275-1285`).
+802.11 core disabled once, before KSO and the card-control reset
+(`bwfm.c:957, 1288-1307`), and the CR4 started (`bwfm.c:1275-1285`).
+`bwfm.c` halts the cores a second time only after a bus's reset hook
+(`bwfm.c:959-962`; brcmfmac `chip.c:1043-1048`), and neither driver's
+SDIO bus has one (`if_bwfm_sdio.c:186`; brcmfmac `sdio.c:3941-3946`).
 
 The bounds are Linux's and OpenBSD's choices, not the vendor's. Both
 waits on a function's ready bit take 3 s, the bound brcmfmac gives
@@ -2919,11 +2933,11 @@ one binary built for the load, at most 64 bytes.
 
 The rest of the bring-up is small and fixed. Its lists, over a chip
 that reaches every awaited state at its first read, are one wherever
-the next step needs an answer, about 25 by the order of "Bring-up":
+the next step needs an answer, about 22 by the order of "Bring-up":
 function 1, one; the clock and the identity, two; the ROM, one; the
-CR4's halt and the 802.11 core's disable, five, twice; the card-control
-reset and KSO with its one poll, three; the banks, two; the core's
-start, three; HT, function 2 and the interrupts, three. The budget is
+CR4's halt and the 802.11 core's disable, five; the banks, two; the
+PMU's revision, one; the card-control reset and KSO with its one poll,
+three; the ALP clock for the download, one; the core's start, three; HT, function 2 and the interrupts, three. The budget is
 32 lists. A wait costs one list more for each poll that does not yet
 find its state. Its control requests, outside `clmload`, are one for
 each variable and command it names and none twice: the five reads of

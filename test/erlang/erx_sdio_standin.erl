@@ -257,7 +257,8 @@ chip_register(Fn, Addr, #{regs := Regs} = C) ->
     {maps:get({Fn, Addr}, Regs, 0), C}.
 
 %% A register write's effect on the waits: an enable starts its function's, a clock
-%% request its clock's, and each KSO write counts toward `kso` from the first.
+%% request its clock's, the clock register written 0 releases both clocks, and each KSO
+%% write counts toward `kso` from the first.
 written(Fn, Addr, Data, Old, #{chip := Chip, settle := Settle} = C) when Chip =/= none ->
     Starts = case {Fn, Addr} of
                  {0, 16#02} -> [Wait || {Bit, Wait} <- [{2, f1_ready}, {4, f2_ready}],
@@ -272,7 +273,11 @@ written(Fn, Addr, Data, Old, #{chip := Chip, settle := Settle} = C) when Chip =/
                       Settle#{kso => case maps:find(kso, Settle) of {ok, N} -> N + 1; error -> 0 end};
                   _ -> Settle
               end,
-    C#{settle := maps:merge(Counted, maps:from_keys(Starts, 0))};
+    Avail = case {Fn, Addr, Data} of
+            {1, ?ERX_BWFM_F1_CHIP_CLOCK, 0} -> 0;
+            _ -> maps:get(avail, C)
+        end,
+C#{settle := maps:merge(Counted, maps:from_keys(Starts, 0)), avail := Avail};
 written(_Fn, _Addr, _Data, _Old, C) ->
     C.
 

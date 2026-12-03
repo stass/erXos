@@ -14,13 +14,15 @@
 # 95719d8's ISC-licensed brcmfmac, sdio.c, where named so.
 prefix bwfm
 
-# Function 1's registers (h:31-32, 41-44, 68-72).
+# Function 1's registers (h:31-32, 41-44, 67-72): the pull-up control written 0 after
+# ALP is forced (c:1039; brcmfmac sdio.c:3884-3885) among them.
 limit bwfm_f1_watermark u32 0x10008
 limit bwfm_f1_device_ctl u32 0x10009
 limit bwfm_f1_window_low u32 0x1000a
 limit bwfm_f1_window_mid u32 0x1000b
 limit bwfm_f1_window_high u32 0x1000c
 limit bwfm_f1_chip_clock u32 0x1000e
+limit bwfm_f1_pullup u32 0x1000f
 limit bwfm_f1_wake_ctl u32 0x1001e
 limit bwfm_f1_sleep u32 0x1001f
 # Function 2's watermark, the value both drivers write for a chip without brcmfmac's
@@ -94,6 +96,10 @@ limit bwfm_chip_id_mask u32 0xffff
 limit bwfm_chip_rev_shift u32 16
 limit bwfm_chip_rev_mask u32 0xf
 limit bwfm_chip_rom_pointer u32 0xfc
+# The common core's capabilities, whose PMU bit says the PMU's capabilities hold its
+# revision (reg:29-30; bwfm.c:980-985).
+limit bwfm_chip_capabilities u32 0x04
+limit bwfm_chip_capabilities_pmu u32 0x10000000
 # The common core's extended capabilities, whose AOB bit, from revision 35, puts the
 # PMU's registers in a core of their own (reg:31-32; bwfm.c:1027-1040).
 limit bwfm_chip_capabilities_ext u32 0xac
@@ -101,13 +107,18 @@ limit bwfm_chip_aob u32 0x40
 limit bwfm_chip_aob_revision u32 35
 # The PMU's registers (reg:42-51): its control, whose resource-reload field is
 # written 2 at bits 14:13 (c:321-325), and the chip-control address and data pair,
-# whose register 3 bit 2 says the 4345 saves and restores (bwfm.c:1384-1395).
+# whose register 3 bit 2 says the 4345 saves and restores (bwfm.c:1384-1395); and its
+# capabilities, whose low byte is its revision (reg:46-47), below 17 a PMU that
+# cannot save and restore (bwfm.c:1389; brcmfmac chip.c:1418-1420).
 limit bwfm_pmu_control u32 0x600
 limit bwfm_pmu_resource_reload u32 0x4000
 limit bwfm_pmu_chip_control_addr u32 0x650
 limit bwfm_pmu_chip_control_data u32 0x654
 limit bwfm_pmu_sr_register u32 3
 limit bwfm_pmu_sr_enabled u32 0x04
+limit bwfm_pmu_capabilities u32 0x604
+limit bwfm_pmu_revision_mask u32 0xff
+limit bwfm_pmu_sr_revision u32 17
 # The CYW43455 is chip 0x4345 at every revision but 9, which is the 43456 (c:377-381).
 limit bwfm_chip_43455 u32 0x4345
 limit bwfm_chip_43456_rev u32 9

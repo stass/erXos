@@ -6,14 +6,16 @@
 The chip's bring-up as a pure state machine (docs/design-wifi.md, "The chip", its
 "Bring-up", "The ROM and the RAM", "Waits" and "The files"), from the attached card
 to a firmware whose function 2 is ready, in OpenBSD's order: block sizes and
-function 1, the ALP clock, the chip's identity, its cores from the enumeration
-ROM, the ARM CR4 halted and the 802.11 core disabled, KSO, the card-control reset
-and the PMU's resource reload, the cores halted again, the RAM's size, the
+function 1, the ALP clock forced and the pull-ups off, the chip's identity, its
+cores from the enumeration ROM, the ARM CR4 halted and the 802.11 core disabled,
+the RAM's size, the PMU's revision, KSO, the card-control reset and the PMU's
+resource reload with the clock released, the ALP clock asked for again, the
 firmware at the RAM's base and the NVRAM at its top, each written and read back
-one backplane window at a time, the CR4 started at the firmware's first word, the
-HT clock, the protocol version in the SDIO core's mailbox, function 2, the
-interrupt mask, watermark and enables, and save-and-restore where the PMU's
-chip-control register 3 reports it.
+two backplane windows to a list, the CR4 started at the firmware's first word,
+the clock released and the HT clock awaited, the protocol version in the SDIO
+core's mailbox, function 2, the interrupt mask, watermark and enables, and
+save-and-restore where the PMU is of revision 17 or later and its chip-control
+register 3 reports it.
 
 Each answer is the next action for erx_bwfm to perform: an `sdio` step list to
 run, a wait before the next poll, the chip up, or the bring-up failed. The process
@@ -88,7 +90,7 @@ attachment ended, `stale`, `busy`).
 -opaque boot() :: #boot{}.
 
 %% The bring-up in order (docs/design-wifi.md, "Bring-up").
--define(PLAN, [f1, alp, identity, rom, halt, kso, card_reset, halt, ram, files,
+-define(PLAN, [f1, alp, identity, rom, halt, ram, pmu_revision, kso, card_reset, files, download_clock,
                {load, firmware}, {check, firmware}, {load, nvram}, {check, nvram}, activate,
                ht, f2, interrupts, save_restore_read, save_restore]).
 
@@ -175,19 +177,28 @@ begin_op(f1, _Facts) ->
       {write, 0, ?ERX_SDIO_CCCR_IO_ENABLE, ?FN_BIT(1)}, {read, 0, ?ERX_SDIO_CCCR_IO_READY}]};
 %% The ALP clock requested with the PLL forced off (if_bwfm_sdio.c:294-297, 1008-1032).
 begin_op(alp, _Facts) ->
-    Clock = [{read, 1, ?ERX_BWFM_F1_CHIP_CLOCK}],
-    {change, #wait{name = alp, poll = Clock,
-                   until = {any, ?ERX_BWFM_CLOCK_ALP_AVAILABLE bor ?ERX_BWFM_CLOCK_HT_AVAILABLE}},
-     [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_ALP_REQUEST bor ?ERX_BWFM_CLOCK_HW_REQUEST_OFF} | Clock]};
-%% ALP forced once available (if_bwfm_sdio.c:1034-1036); the chip id, the common core's
-%% extended capabilities and its ROM pointer.
+    alp_wait(?ERX_BWFM_CLOCK_ALP_REQUEST bor ?ERX_BWFM_CLOCK_HW_REQUEST_OFF);
+%% ALP forced once available and the SDIO pull-ups turned off (if_bwfm_sdio.c:1034-1039;
+%% brcmfmac sdio.c:3880-3885); the chip id, the common core's capabilities and extended
+%% capabilities, and its ROM pointer.
 begin_op(identity, _Facts) ->
-    {list, [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_HW_REQUEST_OFF bor ?ERX_BWFM_CLOCK_FORCE_ALP}
-            | backplane([{read, ?ERX_BWFM_CHIP_BASE}, {read, ?ERX_BWFM_CHIP_BASE + ?ERX_BWFM_CHIP_CAPABILITIES_EXT},
+    {list, [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_HW_REQUEST_OFF bor ?ERX_BWFM_CLOCK_FORCE_ALP},
+            {write, 1, ?ERX_BWFM_F1_PULLUP, 0}
+            | backplane([{read, ?ERX_BWFM_CHIP_BASE}, {read, ?ERX_BWFM_CHIP_BASE + ?ERX_BWFM_CHIP_CAPABILITIES},
+                         {read, ?ERX_BWFM_CHIP_BASE + ?ERX_BWFM_CHIP_CAPABILITIES_EXT},
                          {read, ?ERX_BWFM_CHIP_BASE + ?ERX_BWFM_CHIP_ROM_POINTER}])]};
 begin_op(rom, #{rom := {Address, Length}}) ->
     {list, backplane([{read, Address, Length}])};
-%% The CR4 halted and the 802.11 core disabled (bwfm.c:1288-1307): its halt bit as the
+%% The PMU's revision from its capabilities where the common core reports a PMU, 0 where it
+%% reports none (bwfm.c:980-985; brcmfmac chip.c:1104-1110).
+begin_op(pmu_revision, #{capabilities := Capabilities, pmu := Pmu})
+  when Capabilities band ?ERX_BWFM_CHIP_CAPABILITIES_PMU =/= 0 ->
+    {list, backplane([{read, Pmu + ?ERX_BWFM_PMU_CAPABILITIES}])};
+begin_op(pmu_revision, Facts) ->
+    {then, [], Facts#{pmu_revision => 0}};
+%% The CR4 halted and the 802.11 core disabled (bwfm.c:1288-1307), once: neither driver's
+%% SDIO bus has the reset hook after which they are halted again (bwfm.c:957-962;
+%% if_bwfm_sdio.c:186; brcmfmac chip.c:1043-1048, sdio.c:3941-3946). Its halt bit as the
 %% reset's first I/O control, as it reads now.
 begin_op(halt, #{cores := #{arm_cr4 := Cr4}}) ->
     {list, backplane([{read, io_ctl(Cr4)}])};
@@ -199,9 +210,13 @@ begin_op(kso, Facts) ->
     {then, [], Facts};
 begin_op(card_reset, #{pmu := Pmu}) ->
     {list, [{read, 0, ?ERX_BWFM_CCCR_CARD_CTL} | backplane([{read, Pmu + ?ERX_BWFM_PMU_CONTROL}])]};
+%% The card-control reset and the PMU's resource reload, then the clock released
+%% (if_bwfm_sdio.c:320-334; brcmfmac sdio.c:4526). OpenBSD's disable of function 2 between
+%% them (if_bwfm_sdio.c:332) is not written: I/O Enable holds function 1's bit alone since `f1`.
 begin_op({card_reset, Control, PmuControl}, #{pmu := Pmu}) ->
     {list, [{write, 0, ?ERX_BWFM_CCCR_CARD_CTL, Control bor ?ERX_BWFM_CARD_CTL_WLAN_RESET}
-            | backplane([{write, Pmu + ?ERX_BWFM_PMU_CONTROL, PmuControl bor ?ERX_BWFM_PMU_RESOURCE_RELOAD}])]};
+            | backplane([{write, Pmu + ?ERX_BWFM_PMU_CONTROL, PmuControl bor ?ERX_BWFM_PMU_RESOURCE_RELOAD}])]
+           ++ [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, 0}]};
 begin_op(ram, #{cores := #{arm_cr4 := #{base := Base}}}) ->
     {list, backplane([{read, Base + ?ERX_BWFM_CR4_CAP}])};
 begin_op({banks, Cap}, #{cores := #{arm_cr4 := #{base := Base}}} = Facts) ->
@@ -211,10 +226,18 @@ begin_op({banks, Cap}, #{cores := #{arm_cr4 := #{base := Base}}} = Facts) ->
                                                  {read, Base + ?ERX_BWFM_CR4_BANK_INFO}]
                                                 || Bank <- lists:seq(0, Banks - 1)]))}
     end;
-begin_op(save_restore_read, #{pmu := Pmu}) ->
+%% Save-and-restore is read only from the PMU's revision 17 (bwfm.c:1389; brcmfmac
+%% chip.c:1418-1420).
+begin_op(save_restore_read, #{pmu := Pmu, pmu_revision := Revision}) when Revision >= ?ERX_BWFM_PMU_SR_REVISION ->
     {list, backplane([{write, Pmu + ?ERX_BWFM_PMU_CHIP_CONTROL_ADDR, ?ERX_BWFM_PMU_SR_REGISTER},
                       {read, Pmu + ?ERX_BWFM_PMU_CHIP_CONTROL_DATA}])
            ++ [{read, 1, ?ERX_BWFM_F1_WAKE_CTL}]};
+begin_op(save_restore_read, Facts) ->
+    {then, [], Facts#{save_restore => false}};
+%% The ALP clock asked for again for the download, with the hardware's own request left
+%% on (if_bwfm_sdio.c:420-421, 506, 604-609; brcmfmac sdio.c:3393, 4233).
+begin_op(download_clock, _Facts) ->
+    alp_wait(?ERX_BWFM_CLOCK_ALP_REQUEST);
 begin_op(files, Facts) ->
     {then, [], placed(Facts)};
 %% A file is written, then read back, two backplane windows to a list.
@@ -230,10 +253,13 @@ begin_op({verify, Pieces}, _Facts) ->
 %% reset with its halt released (if_bwfm_sdio.c:1045-1053; bwfm.c:1275-1285).
 begin_op(activate, #{cores := #{sdio := #{base := Sdio}}, firmware := {_Base, <<Vector:32/little, _/binary>>}}) ->
     {list, backplane([{write, Sdio + ?ERX_BWFM_SDIO_INT_STATUS, ?WORD_MAX}, {write, 0, Vector}])};
+%% The download's clock released, then HT requested (if_bwfm_sdio.c:548, 645, 433;
+%% brcmfmac sdio.c:3421, 4246).
 begin_op(ht, _Facts) ->
     Clock = [{read, 1, ?ERX_BWFM_F1_CHIP_CLOCK}],
     {change, #wait{name = ht, poll = Clock, until = {all, ?ERX_BWFM_CLOCK_HT_AVAILABLE}},
-     [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_HT_REQUEST} | Clock]};
+     [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, 0}, {write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, ?ERX_BWFM_CLOCK_HT_REQUEST}
+      | Clock]};
 %% HT forced, the host's protocol version in the mailbox's data word, then function 2
 %% (if_bwfm_sdio.c:436-446).
 begin_op(f2, #{ht := Clock, cores := #{sdio := #{base := Sdio}}}) ->
@@ -278,14 +304,18 @@ begin_op({io_ctl, Core, Value}, Facts) ->
 
 %%% What each list's values tell
 
-take(identity, [<<Word:32/little>>, <<Extended:32/little>>, <<Pointer:32/little>>], Facts) ->
+take(identity, [<<Word:32/little>>, <<Capabilities:32/little>>, <<Extended:32/little>>, <<Pointer:32/little>>],
+     Facts) ->
     Id = Word band ?ERX_BWFM_CHIP_ID_MASK,
     Rev = (Word bsr ?ERX_BWFM_CHIP_REV_SHIFT) band ?ERX_BWFM_CHIP_REV_MASK,
     Id =:= ?ERX_BWFM_CHIP_43455 andalso Rev =/= ?ERX_BWFM_CHIP_43456_REV orelse throw({chip, Id, Rev}),
-    {[], Facts#{id => Id, rev => Rev, extended => Extended, rom => chip(erx_bwfm_chip:rom_read(Pointer))}};
+    {[], Facts#{id => Id, rev => Rev, capabilities => Capabilities, extended => Extended,
+                rom => chip(erx_bwfm_chip:rom_read(Pointer))}};
 take(rom, Parts, #{extended := Extended} = Facts) ->
     Cores = chip(erx_bwfm_chip:cores(iolist_to_binary(Parts))),
     {[], Facts#{cores => Cores, pmu => pmu(Cores, Extended)}};
+take(pmu_revision, [<<Capabilities:32/little>>], Facts) ->
+    {[], Facts#{pmu_revision => Capabilities band ?ERX_BWFM_PMU_REVISION_MASK}};
 take(halt, [<<IoCtl:32/little>>], #{cores := Cores} = Facts) ->
     Halt = ?ERX_BWFM_AGENT_CPU_HALT,
     Disable = [{disable, ieee80211, ?ERX_BWFM_AGENT_PHY_RESET bor ?ERX_BWFM_AGENT_PHY_CLOCK, ?ERX_BWFM_AGENT_PHY_CLOCK}
@@ -313,6 +343,14 @@ take({io_ctl, _Core, _Value}, [_IoCtl], Facts) -> {[], Facts};
 take({assert_reset, _Core, _PreReset}, _Values, Facts) -> {[], Facts};
 take(Op, [], Facts) when element(1, Op) =:= card_reset; element(1, Op) =:= write;
                          Op =:= interrupts; Op =:= save_restore -> {[], Facts}.
+
+%% The ALP clock asked for with Request, awaited as the table's `alp` row: until ALP or HT
+%% reads available.
+alp_wait(Request) ->
+    Clock = [{read, 1, ?ERX_BWFM_F1_CHIP_CLOCK}],
+    {change, #wait{name = alp, poll = Clock,
+                   until = {any, ?ERX_BWFM_CLOCK_ALP_AVAILABLE bor ?ERX_BWFM_CLOCK_HT_AVAILABLE}},
+     [{write, 1, ?ERX_BWFM_F1_CHIP_CLOCK, Request} | Clock]}.
 
 chip({ok, Value}) -> Value;
 chip({error, {chip, Reason}}) -> throw({erom, Reason}).
