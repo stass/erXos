@@ -1140,12 +1140,12 @@ thread's ID is the number the kernel's trace records carry for it, so a
 record of `trace` leads to a line of `threads` and from there to a
 backtrace. One rule gives it on both kernels: it is the value a trace
 record's `thread` field holds, which on erXos's kernel is the thread's
-object number and on Fiasco the object id plus one (`Kobject_dbg::_dbg_id`,
+object number and on Fiasco the object id (`Kobject_dbg::_dbg_id`,
 `kern/kobject_dbg.cpp`, as
 [design-fiasco.md](design-fiasco.md#the-kernels-trace-rings) gives the
-fork's rings), and the walker's `id` line names that field and that
-offset of one, so the prompt and the rings cannot disagree about a
-number.
+fork's rings). The fork numbers its objects from one so that 0 stays
+none; the walker's `id` line names that field, so the prompt and the
+rings read one number from one field.
 
 **The lines of `x`.** A unit is 1, 2, 4 or 8 bytes (/b, /h, /l, /g; /g
 when none is given), shown as its value in the machine's byte order;
@@ -2057,8 +2057,8 @@ kernel's own types in the pass that compiles the kernel:
   information has a concrete class derived from `Thread` that the
   `only` lines do not name, so a new thread class fails the build until
   someone says where its word is recorded.
-* **A row's number and state.** A row's ID is `_dbg_id` plus one, the
-  value the fork's trace records carry. Its state is `Context::_state`,
+* **A row's number and state.** A row's ID is `_dbg_id`, the value the
+  fork's trace records carry. Its state is `Context::_state`,
   a word of combinable `Thread_state` flags (`kern/thread_state.cpp`),
   not an enumeration. The prompt prints the word in hexadecimal and the
   names of its set bits, which the generator reads from the enumeration's

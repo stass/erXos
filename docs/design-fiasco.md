@@ -3436,9 +3436,10 @@ The `error` and `protocol` words are Fiasco's own numbers, shown as numbers: a t
 kinds would answer for codes the ABI has no word for. Whether the kernel's timer interrupt passes `Irq_chip::handle_irq`, and
 so appears as `irq` records, is unverified; `native_trace` counts them on an idle CPU.
 
-**Identity.** `thread`, `space` and every argument that names an object hold Fiasco's object id plus one
-(`Kobject_dbg::dbg_id`, `kern/kobject_dbg.cpp:43`, kept by `CONFIG_RT_DBG`), so 0 stays "none". The ids come from a counter
-that only increments (`kern/kobject_dbg.cpp:94`), so unlike the root's indices a kernel record names one object for the
+**Identity.** `thread`, `space` and every argument that names an object hold Fiasco's object id
+(`Kobject_dbg::dbg_id`, `kern/kobject_dbg.cpp:45`, kept by `CONFIG_RT_DBG`), which the fork numbers from one, so 0 stays
+"none" and the debugger's thread IDs read the same field ([design-debugger.md](design-debugger.md#on-fiasco)). The ids
+come from a counter that only increments (`kern/kobject_dbg.cpp:96`), so unlike the root's indices a kernel record names one object for the
 whole boot. They are not the root's indices, and nothing maps one onto the other: the trace shows a kernel id as it is, and
 adds the root's name for it (the task or thread the root's tables hold in that slot) only when the trace itself read the
 object's `object_create`, with its `slot`, and has read neither its `object_delete` nor another `object_create` into that
@@ -4992,7 +4993,8 @@ no test can drive the change:
 * **The kernel's trace rings.** Upstream's trace buffer leaves with the debugger, and the fork writes erXos's per-CPU
   trace rings in its place ([The kernel's trace rings](#the-kernels-trace-rings)). The C++ is one call of the glue's
   writer at each event's place (`kern/thread-ipc.cpp`, `kern/context.cpp`, `kern/timeslice_timeout.cpp`,
-  `kern/scheduler.cpp`, `kern/irq_chip.cpp`, `kern/factory.cpp`, `kern/kobject.cpp`), the `map_trace` operation of the
+  `kern/scheduler.cpp`, `kern/irq_chip.cpp`, `kern/factory.cpp`, `kern/kobject.cpp`), object ids numbered from one
+  (`kern/kobject_dbg.cpp`, one line), the `map_trace` operation of the
   platform control object (`kern/platform_control_object.cpp`), one line that lets the glue call
   `Task::map_ku_mem_chunk`, and the glue file `fiasco/kernel/src/erx/erx_trace.cpp`, which reaches the rings only through
   the C seam `include/erx/core/trace_kernel.h`: an estimate of

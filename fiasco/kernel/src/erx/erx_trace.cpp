@@ -76,12 +76,12 @@ Erx_trace::on()
   return _on;
 }
 
-// A thread's name in a record: Fiasco's object id plus one, so 0 stays
-// "none". Every Context is a Thread.
+// A thread's name in a record: Fiasco's object id, which the fork numbers
+// from one, so 0 stays "none". Every Context is a Thread.
 static Unsigned64
 trace_thread_id(Context const *ctx)
 {
-  return ctx ? Unsigned64{nonull_static_cast<Thread const *>(ctx)->dbg_info()->dbg_id()} + 1 : 0;
+  return ctx ? Unsigned64{nonull_static_cast<Thread const *>(ctx)->dbg_info()->dbg_id()} : 0;
 }
 
 // The space a thread runs in, named the same way; every Space is a Task's.
@@ -89,7 +89,7 @@ static Unsigned64
 trace_space_id(Context const *ctx)
 {
   Space *space = ctx ? ctx->space() : nullptr;
-  return space ? Unsigned64{static_cast<Task *>(space)->dbg_info()->dbg_id()} + 1 : 0;
+  return space ? Unsigned64{static_cast<Task *>(space)->dbg_info()->dbg_id()} : 0;
 }
 
 // Writes one record of event on the current CPU's ring, with the thread the

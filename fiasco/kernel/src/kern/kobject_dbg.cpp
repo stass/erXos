@@ -1,4 +1,7 @@
 // Modified by erXos: the kernel debugger's parts are deleted (docs/design-debugger.md).
+// Modified by erXos: ids are numbered from one, so 0 stays "none" in the
+// kernel's trace records and the debugger's thread IDs (docs/design-fiasco.md,
+// "The kernel's trace rings").
 //----------------------------------------------------------------------------
 INTERFACE[rt_dbg]:
 
@@ -90,7 +93,7 @@ Kobject_dbg::Kobject_dbg()
 {
   auto guard = lock_guard(&_kobjects_lock);
 
-  _dbg_id = _next_dbg_id++;
+  _dbg_id = ++_next_dbg_id;
   _kobjects->push_back(this);
 }
 
