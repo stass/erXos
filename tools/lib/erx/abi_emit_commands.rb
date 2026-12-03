@@ -29,10 +29,10 @@ module Erx
         rows = schema.commands.select(&:prompt)
         raise SchemaError, 'the command table has no prompt rows' if rows.empty?
 
-        { HEADER => header(rows) }
+        { HEADER => header(rows, schema) }
       end
 
-      def header(rows)
+      def header(rows, schema)
         [CEmitter::NOTICE,
          '/*',
          " * The commands of a held machine's prompt, abi/kernel.txt's prompt rows in",
@@ -55,6 +55,7 @@ module Erx
          'static const erx_hold_command_t erx_hold_commands[ERX_HOLD_COMMANDS] = {',
          *rows.flat_map { |row| entry(row) },
          '};', '',
+         *units(schema),
          '#endif /* ERX_CORE_ABI_HOLD_COMMANDS_H */', ''].join("\n")
       end
 
@@ -65,6 +66,40 @@ module Erx
       def entry(row)
         *short, help = FIELDS.map { |field| field.value.call(row) }
         ["\t/* #{identifier(row)} */", "\t{ #{short.join(', ')},", "\t    #{help} },"]
+      end
+
+      BESIDE = { nil => 'ERX_HOLD_BESIDE_NOTHING', 'text' => 'ERX_HOLD_BESIDE_TEXT',
+                 'symbol' => 'ERX_HOLD_BESIDE_SYMBOL' }.freeze
+
+      # x's units (DebugUnits) and its longest line, for the prompt's printer
+      # of a line, kernel/core/hold_x.c.
+      def units(schema)
+        units = schema.units
+        line_max = DebugUnits.line_max(units, cpu_limit: schema.constants.fetch('cpu_limit').value,
+                                              name_max: schema.constants.fetch('hold_symbol_name_max').value)
+        ['/*',
+         " * The units of x, abi/kernel.txt's unit rows in their order: a unit's letter,",
+         ' * its size, its hexadecimal digits, the most of it a line holds, the bytes',
+         " * of the aligned block a line shows, the width of a whole block's units one",
+         ' * space apart, and what the line shows beside them. ERX_HOLD_UNIT_DEFAULT is',
+         ' * the unit x takes when no letter is given, and ERX_HOLD_X_LINE_MAX the bytes',
+         " * of x's longest line, without its NUL.",
+         ' */',
+         'typedef enum {', *BESIDE.values.map { |name| "\t#{name}," }, '} erx_hold_beside_t;', '',
+         'typedef struct erx_hold_unit {',
+         "\tchar letter;", "\tuint8_t bytes;", "\tuint8_t digits;", "\tuint8_t per_line;", "\tuint8_t span;",
+         "\tuint8_t column;", "\terx_hold_beside_t beside;",
+         '} erx_hold_unit_t;', '',
+         "#define ERX_HOLD_UNITS #{units.size}",
+         "#define ERX_HOLD_UNIT_DEFAULT #{units.index(&:default)}",
+         "#define ERX_HOLD_X_LINE_MAX #{line_max}", '',
+         'static const erx_hold_unit_t erx_hold_units[ERX_HOLD_UNITS] = {',
+         *units.map do |unit|
+           "\t{ .letter = '#{unit.letter}', .bytes = #{unit.bytes}, .digits = #{unit.digits}, " \
+             ".per_line = #{unit.per_line}, .span = #{unit.span}, .column = #{unit.column}, " \
+             ".beside = #{BESIDE.fetch(unit.beside)} },"
+         end,
+         '};', '']
       end
 
       def identifier(row) = "ERX_HOLD_COMMAND_#{row.name.upcase.tr(' ', '_')}"

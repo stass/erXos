@@ -152,7 +152,7 @@ module Erx
                         :constants, :rights, :objects, :kinds, :caps, :calls,
                         :readers, :translations, :services, :projections,
                         :protocols, :inspection, :ui, :draw, :input_records, :web, :theme, :inputs, :statuses, :signals, :faults,
-                        :errnos, :elements, :termios, :marks, :commands, :wires,
+                        :errnos, :elements, :termios, :marks, :commands, :wires, :units,
                         keyword_init: true) do
       # The enums with args lines, in type order: the ones the generator
       # emits event tables for.
@@ -175,7 +175,7 @@ module Erx
       TOP_LEVEL = %w[abi arch trap reg limit scalar enum flags bytes layout
                      status right type kind cap call wire reader translation service
                      projection protocol inspection ui draw input web theme signal reserved_signal realtime
-                     signal_set fault errno elements termios target command].freeze
+                     signal_set fault errno elements termios target command unit].freeze
       # A capability alternative's keywords (Contracts.parse_capability).
       CAPABILITY_ANY = 'any'
       CAPABILITY_NULL = 'null'
@@ -309,7 +309,8 @@ module Erx
                    statuses: status_values(by_kind), signals: signals, faults: faults,
                    errnos: errnos, elements: elements.sort_by(&:name).freeze,
                    termios: validate_termios(by_kind), marks: marks,
-                   commands: validate_commands(by_kind)).freeze
+                   commands: commands = validate_commands(by_kind),
+                   units: DebugUnits.validate(by_kind, commands)).freeze
         freeze_value(result)
       end
 
@@ -402,7 +403,7 @@ module Erx
         definitions = {}
         declarations.each do |declaration|
           next if %w[abi arch trap reg cap inspection ui draw input web theme signal reserved_signal realtime signal_set
-                     fault errno termios service command].include?(declaration.kind)
+                     fault errno termios service command unit].include?(declaration.kind)
           name = Syntax.identifier(declaration.args.first, line: declaration.line)
           declaration.fail!("duplicate definition #{name}") if definitions.key?(name) || BASE_TYPES.key?(name)
           definitions[name] = declaration

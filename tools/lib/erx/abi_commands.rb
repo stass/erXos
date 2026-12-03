@@ -127,5 +127,84 @@ module Erx
         [units&.freeze, words.map(&:freeze).freeze]
       end
     end
+
+    # One unit of x (docs/design-debugger.md, "The lines of x"): its letter,
+    # its size in bytes, the most of it a line holds, what the line shows
+    # beside the units (nil, text or symbol) and whether x takes it when no
+    # letter is given. A line is the units of one aligned block of span bytes
+    # that the range holds.
+    DebugUnit = Struct.new(:letter, :bytes, :per_line, :beside, :default, keyword_init: true) do
+      # The hexadecimal digits of one unit.
+      def digits = bytes * 2
+
+      # The bytes of the block one line shows.
+      def span = bytes * per_line
+
+      # The width of a whole block's units, one space apart: the column /b pads to.
+      def column = (per_line * (digits + 1)) - 1
+    end
+
+    # The unit rows of abi/kernel.txt, one line each:
+    #
+    #   unit LETTER BYTES PER_LINE BESIDE [default]
+    #
+    # LETTER is one lower-case letter; BYTES 1, 2, 4 or 8; PER_LINE a count
+    # whose block, BYTES * PER_LINE, divides 16, so no line crosses a multiple
+    # of 16 bytes; BESIDE is -, text for a 1-byte unit or symbol for an 8-byte
+    # one; one row is the default. The letters are exactly those the command
+    # rows take after a slash, and the rows are kept in their order.
+    module DebugUnits
+      SIZES = [1, 2, 4, 8].freeze
+      BESIDE = { '-' => nil, 'text' => 'text', 'symbol' => 'symbol' }.freeze
+      # The size of a unit each BESIDE needs: text is a byte's, symbol an address's.
+      BESIDE_BYTES = { 'text' => 1, 'symbol' => 8 }.freeze
+      LETTER = /\A[a-z]\z/
+      COUNT = /\A[1-9][0-9]?\z/
+      # The spaces an address may be typed in before its colon, the longest
+      # of which is cpuN with the highest CPU number.
+      SPACES = %w[p root].freeze
+      NOT_READ = ['not mapped', 'not memory'].freeze
+
+      module_function
+
+      def validate(by_kind, commands)
+        units = by_kind.fetch('unit', []).map { |declaration| row(declaration) }
+        declarations = by_kind.fetch('unit', [])
+        letters = units.map(&:letter)
+        taken = commands.filter_map(&:units).uniq
+        declarations.first&.fail!("unit letters #{letters.join} are not the command rows' #{taken.join(', ')}") \
+          unless taken == [letters.join] || (taken.empty? && letters.empty?)
+        declarations.first&.fail!('exactly one unit row is the default') unless units.count(&:default) == 1 || units.empty?
+        units.map(&:freeze).freeze
+      end
+
+      def row(declaration)
+        declaration.fail!('unit does not take members') unless declaration.members.empty?
+        letter, bytes, per_line, beside, default, *rest = declaration.args
+        declaration.fail!('expected unit LETTER BYTES PER_LINE BESIDE [default]') unless beside && rest.empty?
+        declaration.fail!("invalid unit letter #{letter.inspect}") unless letter.match?(LETTER)
+        declaration.fail!("invalid unit size #{bytes}: one of #{SIZES.join(', ')}") unless SIZES.map(&:to_s).include?(bytes)
+        declaration.fail!("invalid units a line #{per_line}") unless per_line.match?(COUNT)
+        declaration.fail!("unknown beside #{beside}: one of #{BESIDE.keys.join(', ')}") unless BESIDE.key?(beside)
+        declaration.fail!("unknown word #{default}: default or nothing") unless default.nil? || default == 'default'
+        unit = DebugUnit.new(letter: letter.freeze, bytes: Integer(bytes), per_line: Integer(per_line),
+                             beside: BESIDE.fetch(beside), default: !default.nil?)
+        declaration.fail!("a line of #{letter} spans #{unit.span} bytes, which do not divide 16") unless (16 % unit.span).zero?
+        needs = BESIDE_BYTES[beside]
+        declaration.fail!("#{beside} beside needs #{needs}-byte units") if needs && needs != unit.bytes
+        unit
+      end
+
+      # The longest line of x: the address in its longest space, two spaces,
+      # then the longest of the units' lines and the lines of what was not read.
+      def line_max(units, cpu_limit:, name_max:)
+        space = [*SPACES, "cpu#{cpu_limit - 1}"].map { |word| word.size + 1 }.max
+        address = space + 2 + 16
+        bodies = units.map do |unit|
+          unit.column + { nil => 0, 'text' => 2 + 1 + unit.span + 1, 'symbol' => 1 + name_max + 3 + 16 }.fetch(unit.beside)
+        end
+        address + 2 + [*bodies, *NOT_READ.map(&:size)].max
+      end
+    end
   end
 end

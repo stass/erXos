@@ -47,6 +47,9 @@ limit debug_ram_ranges u32 16
 # prompt and the host's tool with -n print it (docs/design-debugger.md,
 # "Symbols").
 limit hold_symbol_name_max u32 64
+# The most bytes a read request of the hold or one x command reads
+# (docs/design-debugger.md, "The hold's frames", "The lines of x").
+limit hold_read_max u32 4096
 # One range of the readable-RAM map: whole pages from base, length bytes long.
 layout erx_ram_range wire_le 8 16
   field base u64 0
@@ -918,3 +921,21 @@ command watch control nothing tool - "ADDRESS LENGTH read|write|access" "a hardw
 command whatis memory bundle tool - ADDRESS "what an address is"
 command when time nothing tool - "ADDRESS LENGTH" "run backwards to the last write of a range"
 command x memory symbols prompt - "[/bhlg] ADDRESS[,COUNT]" "COUNT units of memory in hexadecimal"
+
+# The units of x (docs/design-debugger.md, "The lines of x"), the letters
+# its command row takes after a slash, one line each:
+#
+#   unit LETTER BYTES PER_LINE BESIDE [default]
+#
+# BYTES is the unit's size, shown as BYTES * 2 hexadecimal digits; PER_LINE
+# the most units a line holds, so a line is the units of one aligned block
+# of BYTES * PER_LINE bytes, which divides 16; BESIDE is what follows the
+# units: - for nothing, text for the block's bytes as ASCII (a 1-byte
+# unit's), symbol for a value's function and offset (an 8-byte unit's,
+# an address). default marks the unit x takes when none is given. The
+# generator writes them for the tool and as the prompt's table, with the
+# longest line they allow.
+unit b 1 16 text
+unit h 2 8 -
+unit l 4 4 -
+unit g 8 1 symbol default

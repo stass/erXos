@@ -1147,6 +1147,44 @@ fork's rings), and the walker's `id` line names that field and that
 offset of one, so the prompt and the rings cannot disagree about a
 number.
 
+**The lines of `x`.** A unit is 1, 2, 4 or 8 bytes (/b, /h, /l, /g; /g
+when none is given), shown as its value in the machine's byte order;
+COUNT is 1 when none is given. Before it reads anything x refuses, in
+one line, a COUNT of zero, more than hold_read_max bytes, a range past
+the top of the address space, and for /h, /l and /g an address that is
+not a multiple of the unit. No line crosses a multiple of 16 bytes of
+the address, so each lies in one page and is read whole, through one
+translation and one check of the map, or not at all. A line is the
+address of its first unit as it is typed (0x and 16 lowercase
+hexadecimal digits, after p:, root: or cpuN: when given in that space),
+two spaces, then: for /b, /h and /l the units of its 16-byte block that
+the range holds, each in 2, 4 or 8 lowercase hexadecimal digits, one
+space apart, and for /b that column padded with spaces to a whole
+block's width, two spaces and the bytes between | marks, 0x20 to 0x7e as
+themselves and every other byte as `.`; for /g one unit, 16 digits and,
+for a value in the kernel's code, a space and FUNCTION+0xOFFSET, last
+because a name can hold spaces. The first line that cannot be read is
+its address, two spaces and `not mapped` or `not memory`, and ends the
+command; it is an answer, not a refusal, and nothing is shown that was
+not read, or as zero. The tool checks the map before it reads any
+target, so an image answers as the prompt does and no stub or probe is
+asked for a device's page; its own `not here` is for a line the map
+allows and the target does not hold whole. A line holds only digits, the
+tables' words, the symbol table's printable names and the dot rule's
+bytes, so neither escape changes it. The prompt reads one line's bytes
+at a time and writes it through the polled write, with no buffer of
+hold_read_max bytes; its line buffer is sized from the qualifier, the
+widths and hold_symbol_name_max. The units are the `unit` rows of
+`abi/kernel.txt`, and `hold_read_max` (4,096) is the one limit of a read
+request and of `x`.
+
+```
+0xffff000040001000  7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00  |.ELF............|
+0xffff000040001000  464c457f 00010102 00000000 00000000
+p:0x0000000040002008  ffff000040012345 NAME+0x24
+0xffff000040003000  not mapped
+```
+
 `x` takes `ddb`'s sizes and its `ADDRESS,COUNT` form and prints
 hexadecimal alone. Unlike `ddb` it keeps no current address and no last
 format from one command to the next, and it has no radix variable.

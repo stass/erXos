@@ -1,0 +1,18 @@
+# The lines of x (docs/design-debugger.md, "The lines of x"), which the
+# tool's printer (tools/lib/erx/debug_x.rb) and the prompt's
+# (kernel/core/hold_x.c) must both print: test/host/hold_x_test.rb runs
+# both over every row. Tab-separated: the unit's letter or unread; the
+# space typed before the colon, - for none; the address in hexadecimal;
+# the bytes read in hexadecimal, or why nothing was; the symbol's name and
+# the value's offset in hexadecimal, - for none; the line.
+b	-	ffff000040001000	7f454c46020101000000000000000000	-	-	0xffff000040001000  7f 45 4c 46 02 01 01 00 00 00 00 00 00 00 00 00  |.ELF............|
+l	-	ffff000040001000	7f454c46020101000000000000000000	-	-	0xffff000040001000  464c457f 00010102 00000000 00000000
+g	p	0000000040002008	452301400000ffff	NAME	24	p:0x0000000040002008  ffff000040012345 NAME+0x24
+unread	-	ffff000040003000	not mapped	-	-	0xffff000040003000  not mapped
+b	-	ffff000040001008	68656c6c6f	-	-	0xffff000040001008  68 65 6c 6c 6f                                   |hello|
+b	-	ffff000040001010	1f7f80207e	-	-	0xffff000040001010  1f 7f 80 20 7e                                   |... ~|
+h	root	0000000000400000	010203040506	-	-	root:0x0000000000400000  0201 0403 0605
+l	cpu3	0000ffffd0001ffc	efbeadde	-	-	cpu3:0x0000ffffd0001ffc  deadbeef
+g	cpu3	0000ffffd0002000	0100000000000000	-	-	cpu3:0x0000ffffd0002000  0000000000000001
+g	-	ffff800000010000	001000000080ffff	operator new(unsigned long)	0	0xffff800000010000  ffff800000001000 operator new(unsigned long)+0x0
+unread	cpu1	ffffb00000000000	not memory	-	-	cpu1:0xffffb00000000000  not memory
