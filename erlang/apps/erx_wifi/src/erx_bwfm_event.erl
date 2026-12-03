@@ -1,0 +1,82 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+-module(erx_bwfm_event).
+-moduledoc """
+The firmware's events as a pure core (docs/design-wifi.md, "The chip", its
+"Events"): an event-channel frame into one of a closed set of event records.
+
+`erx_bwfm_sdpcm` hands over only frames of the event channel, so nothing a radio
+peer sends on the data channel reaches this module (WF10). A frame is a BCDC data
+header, read by `erx_bwfm_bcdc:data/1`, then an Ethernet frame whose header,
+Broadcom's header and event message are big-endian (bwfmreg.h:764-786), read
+through the generated codec of `bwfm_event`. The frame is taken only with the
+event ethertype, Broadcom's OUI and the event user subtype, as OpenBSD takes it
+(bwfm.c:2367-2374), and only when the message's data length fits the bytes after
+it; bytes past that length are the frame's padding. Its number must be one of
+the events the station sets in the firmware's mask (bwfm.c:492-500); any other
+is dropped as `unknown`, counted and never acted on.
+
+A record holds the event's kind, status, reason and address, and its data, which
+`erx_bwfm_bss` and `erx_bwfm_mlme` read. It holds no text: the firmware's
+interface name is padding in the layout, never read, so no string the firmware
+wrote reaches a log or `/proc` from here. The core keeps no state, so nothing
+the chip sends grows anything.
+""".
+
+-include("generated/erx_abi.hrl").
+
+-export([decode/1]).
+
+-export_type([kind/0, event/0, reason/0]).
+
+-doc "The events the station asks the firmware for (bwfmreg.h:662-722).".
+-type kind() :: auth | deauth | assoc | disassoc | link | eapol | interface | escan_result.
+-doc """
+An event: its kind, the firmware's status and reason words, the address it
+concerns, and its data, at most the frame's bytes.
+""".
+-type event() :: #{kind := kind(), status := non_neg_integer(), reason := non_neg_integer(),
+                   address := <<_:48>>, data := binary()}.
+-doc """
+Why a frame was dropped, tagged with the layer that refused it so that a count
+names it: its BCDC header's reasons (`erx_bwfm_bcdc:reason/0`); or, tagged
+`event`, shorter than the event's headers (`short`), another ethertype
+(`ethertype`), another OUI (`oui`), another user subtype (`subtype`), a data
+length past the frame (`length`), or a number outside `kind/0` (`unknown`).
+""".
+-type reason() :: erx_bwfm_bcdc:reason() | {event, short | ethertype | oui | subtype | length | unknown}.
+
+-doc "An event-channel frame, its BCDC header first, as its record or a drop.".
+-spec decode(binary()) -> {ok, event()} | {drop, reason()}.
+decode(Frame) ->
+    try
+        event(ethernet(erx_bwfm_bcdc:data(Frame)))
+    catch
+        throw:Drop -> Drop
+    end.
+
+ethernet({ok, Ethernet}) -> Ethernet;
+ethernet({drop, _Reason} = Drop) -> throw(Drop).
+
+event(<<Header:?ERX_BWFM_EVENT_SIZE/binary, Rest/binary>>) ->
+    #{ethertype := Ethertype, oui := Oui, user_subtype := Subtype, type := Number, status := Status,
+      reason := Reason, data_length := Length, address := Address} = erx_abi_packed:decode(bwfm_event, Header),
+    Ethertype =:= ?ERX_BWFM_ETHERTYPE_EVENT orelse throw({drop, {event, ethertype}}),
+    Oui =:= <<?ERX_BWFM_OUI:24>> orelse throw({drop, {event, oui}}),
+    Subtype =:= ?ERX_BWFM_USER_SUBTYPE_EVENT orelse throw({drop, {event, subtype}}),
+    Length =< byte_size(Rest) orelse throw({drop, {event, length}}),
+    {ok, #{kind => kind(Number), status => Status, reason => Reason, address => Address,
+           data => binary_part(Rest, 0, Length)}};
+event(_Short) ->
+    throw({drop, {event, short}}).
+
+kind(?ERX_BWFM_EVENT_AUTH) -> auth;
+kind(?ERX_BWFM_EVENT_DEAUTH) -> deauth;
+kind(?ERX_BWFM_EVENT_ASSOC) -> assoc;
+kind(?ERX_BWFM_EVENT_DISASSOC) -> disassoc;
+kind(?ERX_BWFM_EVENT_LINK) -> link;
+kind(?ERX_BWFM_EVENT_EAPOL) -> eapol;
+kind(?ERX_BWFM_EVENT_IF) -> interface;
+kind(?ERX_BWFM_EVENT_ESCAN_RESULT) -> escan_result;
+kind(_Number) -> throw({drop, {event, unknown}}).

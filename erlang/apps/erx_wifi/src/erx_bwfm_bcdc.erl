@@ -32,13 +32,14 @@ read through the generated codec, which refuses a flag bit no range names.
 -doc "The next request id and the request in flight, with the reply length it allows.".
 -opaque control() :: #control{}.
 -doc """
-Why a reply, a data frame or an answer was dropped: shorter than its header
-(`short`); a flag bit no range names (`flags`); no request in flight
-(`unsolicited`); another request's id (`id`); longer than the request allows
+Why a reply, a data frame or an answer was dropped, tagged `bcdc` so that a
+count names its layer: shorter than its header (`short`); a flag bit no range
+names (`flags`); no request in flight (`unsolicited`); another request's id
+(`id`); longer than the request allows
 (`length`); a data offset past the frame (`data_offset`); a text without its
 terminating zero (`text`).
 """.
--type reason() :: short | flags | unsolicited | id | length | data_offset | text.
+-type reason() :: {bcdc, short | flags | unsolicited | id | length | data_offset | text}.
 
 -doc "No request in flight; the first id is 0.".
 -spec new() -> control().
@@ -83,11 +84,11 @@ data(<<Header:?DATA/binary, Rest/binary>>) ->
     case erx_abi_layout:decode(bwfm_bcdc_data, Header) of
         {ok, #{data_offset := Words}} when Words * 4 =< byte_size(Rest) ->
             {ok, binary_part(Rest, Words * 4, byte_size(Rest) - Words * 4)};
-        {ok, _} -> {drop, data_offset};
-        {error, _} -> {drop, flags}
+        {ok, _} -> {drop, {bcdc, data_offset}};
+        {error, _} -> {drop, {bcdc, flags}}
     end;
 data(_Short) ->
-    {drop, short}.
+    {drop, {bcdc, short}}.
 
 -doc """
 The header of a frame to the chip, for interface 0 at Priority, the frame
@@ -105,15 +106,15 @@ A text answer, such as `ver`'s or `clmver`'s: the bytes before the first zero,
 refused without one. Its bytes are the firmware's; they reach a log or `/proc`
 only through that sink's escaping.
 """.
--spec text(binary()) -> {ok, binary()} | {drop, text}.
+-spec text(binary()) -> {ok, binary()} | {drop, reason()}.
 text(Body) ->
     case binary:match(Body, <<0>>) of
         {End, 1} -> {ok, binary_part(Body, 0, End)};
-        nomatch -> {drop, text}
+        nomatch -> {drop, {bcdc, text}}
     end.
 
 -doc "A word-list answer, such as `cap`'s: the text's words, split at spaces.".
--spec words(binary()) -> {ok, [binary()]} | {drop, text}.
+-spec words(binary()) -> {ok, [binary()]} | {drop, reason()}.
 words(Body) ->
     case text(Body) of
         {ok, Text} -> {ok, binary:split(Text, <<" ">>, [global, trim_all])};
@@ -124,19 +125,19 @@ match(<<Header:?CONTROL/binary, Body/binary>>, #control{pending = Pending}) ->
     #{flags := #{error := Error, id := Id}, status := Status} =
         case erx_abi_layout:decode(bwfm_bcdc_control, Header) of
             {ok, Decoded} -> Decoded;
-            {error, _} -> throw({drop, flags})
+            {error, _} -> throw({drop, {bcdc, flags}})
         end,
     case Pending of
-        none -> throw({drop, unsolicited});
-        {Waited, _} when Waited =/= Id -> throw({drop, id});
-        {_Waited, Allowed} -> byte_size(Body) =< Allowed orelse throw({drop, length})
+        none -> throw({drop, {bcdc, unsolicited}});
+        {Waited, _} when Waited =/= Id -> throw({drop, {bcdc, id}});
+        {_Waited, Allowed} -> byte_size(Body) =< Allowed orelse throw({drop, {bcdc, length}})
     end,
     case Error of
         0 -> {ok, Body};
         1 -> <<Signed:32/signed>> = <<Status:32>>, {error, Signed}
     end;
 match(_Short, #control{}) ->
-    throw({drop, short}).
+    throw({drop, {bcdc, short}}).
 
 set(get) -> 0;
 set(set) -> 1.

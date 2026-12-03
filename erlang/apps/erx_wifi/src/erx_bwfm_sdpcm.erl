@@ -56,8 +56,9 @@ the next length.
 """.
 -type frame() :: {channel(), binary()} | empty.
 -doc """
-Why a frame was dropped: its length and complement disagree (`checksum`); it
-declares less than its headers (`short`) or more than was read (`over_read`);
+Why a frame was dropped, tagged `sdpcm` so that a count names its layer: its
+length and complement disagree (`checksum`); it declares less than its headers
+(`short`) or more than was read (`over_read`);
 its software header sets a bit no range names (`flags`); its data offset is
 outside the frame (`data_offset`); a data or event frame is longer than
 `bwfm_data_bytes` (`too_long`); its channel is none the place takes
@@ -65,7 +66,7 @@ outside the frame (`data_offset`); a data or event frame is longer than
 than its headers or a superframe longer than `bwfm_frame_bytes`
 (`descriptor`).
 """.
--type reason() :: checksum | short | over_read | flags | data_offset | too_long | channel | descriptor.
+-type reason() :: {sdpcm, checksum | short | over_read | flags | data_offset | too_long | channel | descriptor}.
 
 -doc "The window before the chip's first frame.".
 -spec new() -> window().
@@ -172,20 +173,20 @@ accept(<<Hw:?ERX_BWFM_SDPCM_HW_SIZE/binary, Sw:?ERX_BWFM_SDPCM_SW_SIZE/binary, _
                  none -> throw(none);
                  Declared -> Declared
              end,
-    Length =< byte_size(Bytes) orelse throw({drop, over_read}),
+    Length =< byte_size(Bytes) orelse throw({drop, {sdpcm, over_read}}),
     #{channel := #{number := Number, glom_descriptor := Descriptor}, data_offset := Offset,
       next_length := NextLength, max_sequence := Max} = sw(Sw),
     Frame = binary_part(Bytes, 0, Length),
     {kind(Number, Descriptor, Offset, Frame), NextLength * 16, Max};
 accept(_Short) ->
-    throw({drop, short}).
+    throw({drop, {sdpcm, short}}).
 
 %% A frame of headers alone carries only the window and the next length
 %% (if_bwfm_sdio.c:1252-1255).
 kind(_Number, 0, _Offset, Frame) when byte_size(Frame) =:= ?HEADERS ->
     empty;
 kind(_Number, _Descriptor, Offset, Frame) when Offset < ?HEADERS; Offset > byte_size(Frame) ->
-    throw({drop, data_offset});
+    throw({drop, {sdpcm, data_offset}});
 kind(?ERX_BWFM_CHANNEL_CONTROL, 0, Offset, Frame) ->
     {control, payload(Offset, Frame)};
 kind(?ERX_BWFM_CHANNEL_GLOM, 1, _Offset, Frame) ->
@@ -194,7 +195,7 @@ kind(Number, 0, Offset, Frame) ->
     Channel = data_or_event(Number),
     {Channel, sized(Offset, Frame)};
 kind(_Number, _Descriptor, _Offset, _Frame) ->
-    throw({drop, channel}).
+    throw({drop, {sdpcm, channel}}).
 
 %% A glom descriptor follows the headers, as both drivers read it (if_bwfm_sdio.c:1294-1300;
 %% brcmfmac sdio.c:2026-2027): whole 16-bit lengths, each subframe at least its headers,
@@ -203,24 +204,24 @@ descriptor(<<_:?HEADERS/binary, Descriptor/binary>>) when Descriptor =/= <<>>, b
     [First | _] = Lengths = [Length || <<Length:16/little>> <= Descriptor],
     First >= 2 * ?HEADERS andalso lists:all(fun(Length) -> Length >= ?HEADERS end, Lengths)
         andalso lists:sum(Lengths) =< ?ERX_BWFM_FRAME_BYTES
-        orelse throw({drop, descriptor}),
+        orelse throw({drop, {sdpcm, descriptor}}),
     Lengths;
 descriptor(_Frame) ->
-    throw({drop, descriptor}).
+    throw({drop, {sdpcm, descriptor}}).
 
 superframe(<<Hw:?ERX_BWFM_SDPCM_HW_SIZE/binary, Sw:?ERX_BWFM_SDPCM_SW_SIZE/binary, _/binary>> = Bytes, Total) ->
-    Total =< byte_size(Bytes) orelse throw({drop, over_read}),
+    Total =< byte_size(Bytes) orelse throw({drop, {sdpcm, over_read}}),
     case hw(Hw) of
-        none -> throw({drop, short});
-        Length -> Length =< byte_size(Bytes) orelse throw({drop, over_read})
+        none -> throw({drop, {sdpcm, short}});
+        Length -> Length =< byte_size(Bytes) orelse throw({drop, {sdpcm, over_read}})
     end,
     case sw(Sw) of
         #{channel := #{number := ?ERX_BWFM_CHANNEL_GLOM, glom_descriptor := 0},
           next_length := NextLength, max_sequence := Max} -> {NextLength * 16, Max};
-        _ -> throw({drop, channel})
+        _ -> throw({drop, {sdpcm, channel}})
     end;
 superframe(_Short, _Total) ->
-    throw({drop, short}).
+    throw({drop, {sdpcm, short}}).
 
 split([], _Bytes) ->
     [];
@@ -233,10 +234,10 @@ split([Length | Rest], Bytes) ->
 subframe(Subframe) ->
     try accept(Subframe) of
         {{Channel, _} = Frame, _Next, _Max} when Channel =:= data; Channel =:= event -> {ok, Frame};
-        {empty, _Next, _Max} -> {drop, short};
-        _ -> {drop, channel}
+        {empty, _Next, _Max} -> {drop, {sdpcm, short}};
+        _ -> {drop, {sdpcm, channel}}
     catch
-        throw:none -> {drop, short};
+        throw:none -> {drop, {sdpcm, short}};
         throw:Drop -> Drop
     end.
 
@@ -245,26 +246,26 @@ subframe(Subframe) ->
 hw(Hw) ->
     case erx_abi_layout:decode(bwfm_sdpcm_hw, Hw) of
         {ok, #{length := 0, check := 0}} -> none;
-        {ok, #{length := Length, check := Check}} when Length bxor Check =/= 16#FFFF -> throw({drop, checksum});
-        {ok, #{length := Length}} when Length < ?HEADERS -> throw({drop, short});
+        {ok, #{length := Length, check := Check}} when Length bxor Check =/= 16#FFFF -> throw({drop, {sdpcm, checksum}});
+        {ok, #{length := Length}} when Length < ?HEADERS -> throw({drop, {sdpcm, short}});
         {ok, #{length := Length}} -> Length
     end.
 
 sw(Sw) ->
     case erx_abi_layout:decode(bwfm_sdpcm_sw, Sw) of
         {ok, Header} -> Header;
-        {error, _} -> throw({drop, flags})
+        {error, _} -> throw({drop, {sdpcm, flags}})
     end.
 
 data_or_event(?ERX_BWFM_CHANNEL_DATA) -> data;
 data_or_event(?ERX_BWFM_CHANNEL_EVENT) -> event;
-data_or_event(_Number) -> throw({drop, channel}).
+data_or_event(_Number) -> throw({drop, {sdpcm, channel}}).
 
 %% brcmfmac bounds a data or event frame's whole length (sdio.c:1419-1425).
 sized(Offset, Frame) when byte_size(Frame) =< ?ERX_BWFM_DATA_BYTES ->
     payload(Offset, Frame);
 sized(_Offset, _Frame) ->
-    throw({drop, too_long}).
+    throw({drop, {sdpcm, too_long}}).
 
 payload(Offset, Frame) ->
     binary_part(Frame, Offset, byte_size(Frame) - Offset).

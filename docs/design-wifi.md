@@ -1118,11 +1118,13 @@ glom a descriptor of whole 16-bit lengths whose sum fits the transfer,
 each subframe with headers of its own that pass the same checks and
 whose channel is data or event, never control or glom
 (`if_bwfm_sdio.c:1294-1410`; brcmfmac `sdio.c:1427-1437`). A frame that
-fails a check is dropped and counted by its reason, and a header that
+fails a check is dropped and counted by its reason, tagged `sdpcm`, and a header that
 fails ends the read-ahead, so the next read starts from a header again.
-Every software header updates the firmware's maximum sequence number,
-and transmission takes at most the window between it and the next
-sequence number, at most 32 frames a list (`if_bwfm_sdio.c:1077-1093`).
+The software header of every accepted frame updates the firmware's maximum
+sequence number, and one that fails a check leaves it as it was, because a
+malformed frame must not move the window. Transmission takes at most the
+window between it and the next sequence number, at most 32 frames a list
+(`if_bwfm_sdio.c:1077-1093`).
 
 **The channel is the frame's kind.** `erx_bwfm_sdpcm` returns each frame,
 and each glom subframe by its own software header, tagged with its
@@ -1150,9 +1152,17 @@ layouts.
 
 **Events.** An event-channel frame is an Ethernet frame behind its BCDC
 header, which `erx_bwfm_event` takes only with ethertype `0x886c`,
-Broadcom's OUI and an event message whose data length fits the frame
-(`bwfmreg.h:764-786`; brcmfmac `fweh.h:365-390`); anything else on the
-event channel is dropped and counted as `bad_event`. Its record goes to
+Broadcom's OUI, the event user subtype and an event message whose data
+length fits the frame (`bwfmreg.h:764-786`; `bwfm.c:2367-2374`; brcmfmac
+`fweh.h:365-390`), and only for an event number the station sets in the
+firmware's mask. Anything else on the event channel is dropped and
+counted by its reason, tagged with the layer that refused it, as every
+drop of the chip's cores is, so a count names `bcdc`'s short header
+apart from `event`'s; a number outside the mask is counted as `unknown`
+and never acted on. A record holds the event's kind, status, reason,
+address and data, and no text: the firmware's interface name is padding
+in the layout, never read, so no string the firmware writes reaches a
+log or `/proc` through an event. Its record goes to
 `erx_bwfm_mlme`, which makes an indication of it for the station only
 when it concerns the connection in flight
 ([The seam](#the-seam-to-the-station)).
@@ -3007,6 +3017,12 @@ code under test ran.
   window's top bit (`if_bwfm_sdio.c:1079-1080`); a length check against
   the 12 bytes of a header-first read; a frame's kind taken from its
   ethertype.
+* **`erx_bwfm_event`**: event frames built byte by byte, big-endian, each
+  station event to its kind, every refusal by its tagged reason, and
+  random interface names, escape and control bytes included, never in a
+  record. Seeded: the OUI unchecked; a data length past the frame
+  accepted; an unknown event number raising; the interface name carried
+  in a record.
 * **`erx_bwfm_nvram`**: a synthetic NVRAM text, with comments, carriage
   returns, blank lines, a last line without a newline and a `macaddr`
   line, against a golden computed by hand once, since a test carries

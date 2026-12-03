@@ -16,9 +16,10 @@ module Erx
           name: 'bwfm-names-in-the-chip',
           rule: 'only erx_bwfm and its cores name a register, command or event of abi/formats/bwfm.txt',
           design: 'docs/design-wifi.md#the-seam-to-the-station',
-          # The generated header and layout codec that carry the names.
+          # The generated header and layout codecs that carry the names.
           sites: %w[erlang/apps/erx_wifi/src/erx_bwfm.erl erlang/apps/erx_wifi/src/erx_bwfm_*.erl
-                    erlang/apps/erx/include/generated/erx_abi.hrl erlang/apps/erx/src/generated/erx_abi_layout.erl],
+                    erlang/apps/erx/include/generated/erx_abi.hrl erlang/apps/erx/src/generated/erx_abi_layout.erl
+                    erlang/apps/erx/src/generated/erx_abi_packed.erl],
           pattern: /\?'?ERX_BWFM_\w+|\bbwfm_\w+/,
           seed: { 'erlang/apps/erx_wifi/src/erx_wifi_sup.erl' => "-define(LOW, ?ERX_BWFM_F1_WINDOW_LOW).\n",
                   'erlang/apps/erx_net/src/seeded.erl' => "f(B) -> erx_abi_layout:decode(bwfm_sdpcm_sw, B).\n",

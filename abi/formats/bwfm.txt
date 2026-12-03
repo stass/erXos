@@ -227,3 +227,27 @@ limit bwfm_event_link u32 16
 limit bwfm_event_eapol u32 25
 limit bwfm_event_if u32 54
 limit bwfm_event_escan_result u32 69
+
+# An event frame, big-endian: the Ethernet header (the addresses, then the ethertype);
+# Broadcom's header (its subtype, length and version, then the OUI and the user subtype,
+# 1 for an event); and the event message: its version and flags, then the event's
+# number, status, reason, authentication type and data length, the address it concerns,
+# the interface's name, index and BSS configuration (reg:764-786; bwfm.c:2367-2374). The
+# data follows. Only the fields the station's records take are named; the rest, the
+# firmware's interface name among them, are padding, so no record carries text the
+# firmware wrote.
+layout bwfm_event packed_be 1 72
+  padding 0 12
+  field ethertype u16 12
+  padding 14 5
+  field oui u8 19 count 3
+  field user_subtype u16 22
+  padding 24 4
+  field type u32 28
+  field status u32 32
+  field reason u32 36
+  padding 40 4
+  field data_length u32 44
+  field address u8 48 count 6
+  padding 54 18
+limit bwfm_user_subtype_event u16 1

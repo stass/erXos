@@ -45,7 +45,7 @@ reply_round() ->
         {reply, _} ->
             busy =/= ?B:request(get, 1, <<>>, After) orelse error({still_busy, Bytes}),
             accepted;
-        {drop, _} ->
+        {drop, {bcdc, _}} ->
             busy =:= ?B:request(get, 1, <<>>, After) orelse error({not_in_flight, Bytes}),
             refused
     end.
@@ -58,13 +58,13 @@ advance(Control, N) ->
     advance(Idle, N - 1).
 
 reply_reference(Bytes, _Id, _Allowed) when byte_size(Bytes) < 16 ->
-    {drop, short};
+    {drop, {bcdc, short}};
 reply_reference(<<_:8/binary, Flags:32/little, _/binary>>, _Id, _Allowed) when Flags band bnot ?KNOWN_FLAGS =/= 0 ->
-    {drop, flags};
+    {drop, {bcdc, flags}};
 reply_reference(<<_:8/binary, Flags:32/little, _/binary>>, Id, _Allowed) when Flags bsr 16 =/= Id ->
-    {drop, id};
+    {drop, {bcdc, id}};
 reply_reference(<<_:16/binary, Body/binary>>, _Id, Allowed) when byte_size(Body) > Allowed ->
-    {drop, length};
+    {drop, {bcdc, length}};
 reply_reference(<<_:8/binary, Flags:32/little, Status:32/little-signed, Body/binary>>, _Id, _Allowed) ->
     case Flags band 1 of
         0 -> {reply, {ok, Body}};
@@ -80,11 +80,11 @@ data_round() ->
     Answer =:= Expected orelse error({data, Bytes, Answer, Expected}),
     case Answer of {ok, _} -> accepted; _ -> refused end.
 
-data_reference(Bytes) when byte_size(Bytes) < 4 -> {drop, short};
+data_reference(Bytes) when byte_size(Bytes) < 4 -> {drop, {bcdc, short}};
 data_reference(<<Flags, Priority, Flags2, _/binary>>) when Flags band 3 =/= 0; Priority band 16#F8 =/= 0;
                                                             Flags2 band 16#F0 =/= 0 ->
-    {drop, flags};
-data_reference(<<_:3/binary, Words, Rest/binary>>) when Words * 4 > byte_size(Rest) -> {drop, data_offset};
+    {drop, {bcdc, flags}};
+data_reference(<<_:3/binary, Words, Rest/binary>>) when Words * 4 > byte_size(Rest) -> {drop, {bcdc, data_offset}};
 data_reference(<<_:3/binary, Words, _:Words/binary-unit:32, Frame/binary>>) -> {ok, Frame}.
 
 text_round() ->
@@ -93,7 +93,7 @@ text_round() ->
     Words = ?B:words(Bytes),
     case binary:split(Bytes, <<0>>) of
         [_NoZero] ->
-            {Text, Words} =:= {{drop, text}, {drop, text}} orelse error({text, Bytes}),
+            {Text, Words} =:= {{drop, {bcdc, text}}, {drop, {bcdc, text}}} orelse error({text, Bytes}),
             refused;
         [Before, _] ->
             Expected = [W || W <- binary:split(Before, <<" ">>, [global]), W =/= <<>>],

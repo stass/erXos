@@ -6,32 +6,36 @@ require 'minitest/autorun'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
 
-# Runs the EUnit cases of the chip's frame cores (test/erlang/erx_bwfm_sdpcm_tests.erl and
-# erx_bwfm_bcdc_tests.erl; docs/design-wifi.md, "The chip" and "Verification"), compiled
-# from source on stock's emulator. Then each seeded fault is planted and must fail its
-# case: a length past the read accepted, a length taken without its complement, a
-# channel-byte bit no range names ignored, the transmit sequence not wrapped, the window's
-# top bit ignored, a frame's kind taken from its ethertype, a glom subframe of channel
-# control taken, a header-first frame checked against the 12 bytes read, and a reply of
-# another request's id taken.
+# Runs the EUnit cases of the chip's frame cores (test/erlang/erx_bwfm_sdpcm_tests.erl,
+# erx_bwfm_bcdc_tests.erl and erx_bwfm_event_tests.erl; docs/design-wifi.md, "The chip"
+# and "Verification"), compiled from source on stock's emulator. Then each seeded fault is
+# planted and must fail its case: a length past the read accepted, a length taken without
+# its complement, a channel-byte bit no range names ignored, the transmit sequence not
+# wrapped, the window's top bit ignored, a frame's kind taken from its ethertype, a glom
+# subframe of channel control taken, a header-first frame checked against the 12 bytes
+# read, a reply of another request's id taken, an event's data length past the frame
+# accepted, an event's OUI unchecked, an unknown event number crashing, and the firmware's
+# interface name carried in an event record, where a log line could show it.
 class ErxBwfmFramesTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_wifi].freeze
-  TESTS = %w[test/erlang/erx_bwfm_sdpcm_tests.erl test/erlang/erx_bwfm_bcdc_tests.erl].freeze
+  TESTS = %w[test/erlang/erx_bwfm_sdpcm_tests.erl test/erlang/erx_bwfm_bcdc_tests.erl
+             test/erlang/erx_bwfm_event_tests.erl].freeze
   SDPCM = 'erlang/apps/erx_wifi/src/erx_bwfm_sdpcm.erl'
   BCDC = 'erlang/apps/erx_wifi/src/erx_bwfm_bcdc.erl'
+  EVENT = 'erlang/apps/erx_wifi/src/erx_bwfm_event.erl'
 
   # Each fault: the module, the text replaced, its replacement, and the one case that must
   # fail with it.
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
     Fault.new(name: 'a length past the read accepted', source: SDPCM,
-              from: 'Length =< byte_size(Bytes) orelse throw({drop, over_read}),',
-              to: 'true orelse throw({drop, over_read}),',
+              from: 'Length =< byte_size(Bytes) orelse throw({drop, {sdpcm, over_read}}),',
+              to: 'true orelse throw({drop, {sdpcm, over_read}}),',
               case_name: 'over_declared_read_ahead_is_refused_test'),
     Fault.new(name: 'a length without its complement', source: SDPCM,
               from: "        {ok, \#{length := Length, check := Check}} when Length bxor Check =/= 16#FFFF -> " \
-                    "throw({drop, checksum});\n",
+                    "throw({drop, {sdpcm, checksum}});\n",
               to: '', case_name: 'length_is_checked_against_its_complement_test'),
     Fault.new(name: 'an unknown flag bit accepted', source: SDPCM,
               from: "sw(Sw) ->\n    case erx_abi_layout:decode(bwfm_sdpcm_sw, Sw) of",
@@ -57,9 +61,25 @@ class ErxBwfmFramesTest < Minitest::Test
               to: 'Length when Length =< ?HEADERS -> {ok, round_up(Length, 4) - ?HEADERS}',
               case_name: 'header_first_reads_a_1500_byte_frame_test'),
     Fault.new(name: "a reply of another request's id taken", source: BCDC,
-              from: '{Waited, _} when Waited =/= Id -> throw({drop, id});',
-              to: '{Waited, _} when Waited =/= Id, false -> throw({drop, id});',
-              case_name: 'reply_is_matched_by_its_id_test')
+              from: '{Waited, _} when Waited =/= Id -> throw({drop, {bcdc, id}});',
+              to: '{Waited, _} when Waited =/= Id, false -> throw({drop, {bcdc, id}});',
+              case_name: 'reply_is_matched_by_its_id_test'),
+    Fault.new(name: 'an event data length past the frame accepted', source: EVENT,
+              from: 'Length =< byte_size(Rest) orelse throw({drop, {event, length}}),',
+              to: 'true orelse throw({drop, {event, length}}),',
+              case_name: 'data_length_past_the_frame_is_refused_test'),
+    Fault.new(name: "an event's OUI unchecked", source: EVENT,
+              from: 'Oui =:= <<?ERX_BWFM_OUI:24>> orelse throw({drop, {event, oui}}),',
+              to: 'true orelse throw({drop, {event, oui}}),',
+              case_name: 'oui_is_checked_test'),
+    Fault.new(name: 'an unknown event number crashing', source: EVENT,
+              from: 'kind(_Number) -> throw({drop, {event, unknown}}).',
+              to: 'kind(Number) -> error({unknown, Number}).',
+              case_name: 'unknown_event_number_is_counted_test'),
+    Fault.new(name: "the firmware's interface name in an event record", source: EVENT,
+              from: 'address => Address,',
+              to: 'address => Address, name => binary_part(Header, 54, 16),',
+              case_name: 'record_carries_no_firmware_text_test')
   ].freeze
 
   def test_frame_cores_pass_under_eunit
