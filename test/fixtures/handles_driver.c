@@ -852,7 +852,7 @@ typedef struct admission {
 	uint32_t		  group_index;	/* also the home group */
 	uint32_t		  budget_index;	/* the budget the facts' space is charged to */
 	uint32_t		  space_index;	/* the facts' own space */
-	uint64_t		  live[(ERX_FIASCO_THREADS_MAX + 63) / 64];
+	uint64_t		  live[(ERX_FIASCO_TASK_THREADS + 63) / 64];
 	erx_backend_admit_facts_t facts;
 } admission_t;
 
@@ -888,7 +888,7 @@ admission_open(admission_t *a, const char *name)
 		.space = a->space_index + 1,
 		.budget = a->budget_index + 1,
 		.group = a->group_index + 1,
-		.threads = ERX_FIASCO_THREADS_MAX,
+		.threads = ERX_FIASCO_TASK_THREADS,
 		.thread_base = ERX_FIASCO_THREAD_HANDLE_BASE,
 		.threads_live = a->live,
 	};
@@ -1030,8 +1030,8 @@ case_admission_reserved(void)
 	check(ADMIT(&a, takes_thread_control, false, erx_fiasco_thread_handle(OWN_THREAD_GONE), &out) == ERX_EINVAL,
 	    "an own thread's handle with no thread at its index was admitted", OWN_THREAD_GONE);
 	check(lookups == 0, "a reserved value took a lookup", lookups);
-	check(ADMIT(&a, takes_thread_control, false, erx_fiasco_thread_handle(ERX_FIASCO_THREADS_MAX), &out) ==
-	    ERX_ESTALE, "a handle past the own threads was not the lookup's", ERX_FIASCO_THREADS_MAX);
+	check(ADMIT(&a, takes_thread_control, false, erx_fiasco_thread_handle(ERX_FIASCO_TASK_THREADS), &out) ==
+	    ERX_ESTALE, "a handle past the own threads was not the lookup's", ERX_FIASCO_TASK_THREADS);
 	check(ADMIT(&a, takes_thread_control, false, ERX_FIASCO_THREAD_HANDLE_BASE - 1, &out) == ERX_ESTALE,
 	    "a handle below the own threads was not the lookup's", 0);
 	check(ADMIT(&a, takes_memory, false, ERX_CAP_SELF, &out) == ERX_ESTALE &&

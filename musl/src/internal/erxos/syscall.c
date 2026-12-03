@@ -299,7 +299,7 @@ set_affinity(long tid, size_t size, const unsigned long *mask)
 
 	if (size < sizeof(unsigned long))
 		return (-EINVAL);
-	if (index >= ERX_FIASCO_THREADS_MAX)
+	if (index >= ERX_FIASCO_TASK_THREADS)
 		return (-ESRCH);
 	return (errno_of(erx_thread_set_affinity(erx_fiasco_thread_handle((uint32_t)index), mask[0])));
 }

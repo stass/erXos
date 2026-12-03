@@ -432,7 +432,7 @@ object_facts(uint32_t task, erx_backend_admit_facts_t *facts, uint64_t *live)
 		.space = space,
 		.budget = budget == ERX_BACKEND_BUDGET_ROOT ? 0 : (uint32_t)budget + 1,
 		.group = row->group,
-		.threads = ERX_FIASCO_THREADS_MAX,
+		.threads = ERX_FIASCO_TASK_THREADS,
 		.thread_base = ERX_FIASCO_THREAD_HANDLE_BASE,
 		.threads_live = live,
 	};

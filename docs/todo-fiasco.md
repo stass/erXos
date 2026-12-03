@@ -504,7 +504,7 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 * [Low] Admission, `liberx/backend/core/handles.h` (`erx_backend_admit_facts_t`): the own threads' handle base
   and count are run-time facts beside a bitmap the type does not size, because the core may not include
-  `service_wire.h`; with `ERX_FIASCO_THREADS_MAX` and `ERX_FIASCO_THREAD_HANDLE_BASE` as ABI facts, the
+  `service_wire.h`; with `ERX_FIASCO_THREAD_HANDLE_BASE` an ABI fact, as the count `ERX_FIASCO_TASK_THREADS` is, the
   facts take a bitmap of fixed size and the core asserts the base clear of every entry and reserved value.
 * [Medium] Object release, `liberx/backend/fiasco/object.c` (`object_release`): a record's type is the ABI's
   `erx_ktype_t`, a plain integer, so the release's switch has a default case and no build warning names a type

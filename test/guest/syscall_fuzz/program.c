@@ -98,7 +98,7 @@ static erx_sysfuzz_range_t range_irq[1];
 static erx_sysfuzz_range_t range_semaphore[2];
 static const erx_sysfuzz_range_t range_gate[] = { { L4_BASE_PAGER_CAP >> L4_CAP_SHIFT, 1 } };
 static const erx_sysfuzz_range_t range_empty[] = {
-	{ ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_THREADS_MAX, ERX_FIASCO_THREADS_MAX },
+	{ ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_TASK_THREADS, ERX_FIASCO_TASK_THREADS },
 	{ ERX_FIASCO_OBJ_SPACE_SLOTS, PAST_SLOTS },
 };
 static const erx_sysfuzz_range_t range_wait[] = { { 0, ERX_FIASCO_OBJ_SPACE_SLOTS } };
