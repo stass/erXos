@@ -65,13 +65,7 @@ module Erx
       raise Error, "chokepoint rules: #{unowned.join(', ')} has no owners in FIASCO_PRIVATE_OWNERS" unless unowned.empty?
     end
 
-    # An include of a backend private header: by its whole tree path for a kernel header's
-    # namesake, otherwise by any path ending in its name (include_of).
-    def self.fiasco_private_include(header)
-      return include_of(header) unless NAMESAKES.include?(header)
-
-      %r{#{INCLUDE}[<"]#{Regexp.escape(header)}[>"]}i
-    end
+    # Any include of a backend private header (fiasco_private_include).
     FIASCO_PRIVATE_INCLUDE = Regexp.union(FIASCO_PRIVATE_HEADERS.map { |header| fiasco_private_include(header) })
 
     # The request effects each owner module defines (a definition opens a line with its
@@ -119,31 +113,7 @@ module Erx
       %r{#{INCLUDE}(?!\s*(?:<(?:#{standard.source})>|"(?:#{quoted.source})"))\s*\S.*}
     end
 
-    # The body files and every header they reach through a quoted include, resolved by the
-    # names the compiler tries (beside the includer, from the tree's root, from include/), each
-    # in the tree or in the generated tree that mirrors it (build/gen, which the compiler also
-    # searches; Generated refuses a tree file at a generated path), so the generated wire.h and erx/abi.h are walked and named by the paths
-    # they mirror, as the chokepoint check names them. The queue grows as it is walked, and
-    # each file is read once, under the generated tree's lock.
-    def self.fiasco_body_reach
-      queue = Dir.glob('liberx/backend/fiasco/body_*.c', base: REPOSITORY).sort
-      reached = []
-      Generated.ensure(root: REPOSITORY) do |tree|
-        located = lambda do |path|
-          [REPOSITORY, tree.output].map { |base| File.join(base, path) }.find { |candidate| File.file?(candidate) }
-        end
-        queue.each do |path|
-          next if reached.include?(path)
-
-          reached << path
-          File.read(located.call(path)).scan(/^\s*#\s*include\s*"([^"]+)"/).flatten.each do |name|
-            found = [File.join(File.dirname(path), name), name, File.join('include', name)].find(&located)
-            queue << found if found
-          end
-        end
-      end
-      reached.sort.freeze
-    end
+    # The body files and every header they reach through a quoted include (fiasco_body_reach).
     FIASCO_BODY_REACH = fiasco_body_reach
     # The thin bodies' entry points each body file defines (a definition opens a line with its
     # name), which that file alone of the body files may name.
