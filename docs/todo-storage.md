@@ -206,15 +206,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Medium] Storage, a Pi 4 boot from EMMC2 with the card-detect test bits set before bus
-  power (`erx_blk_sdhci:power/1`; [design-storage.md](design-storage.md), "The SD host
-  controller", step 3): the host stand-in, whose controller clears bus power when it sees no
-  card (SD Host Controller 4.20, 2.2.12, p.63), and QEMU's raspi4b model run this order,
-  but no board has booted from its SD card with it. Boot the Pi 4 from EMMC2 and confirm
-  the root file system mounts. The model clears bus power with no card behind a controller
-  whatever the test bits select (`Raspi4bShell::WIFI_LINE`), so only the board shows
-  whether the WiFi domain's attach then reaches CMD5.
-
 * [High] Storage, a first boot's format against the boot timeout (`erx_storage_data` mount step,
   `erx_domain_srv` `{boot_timeout, Id}`): the storage domain mounts and formats `/data` in its
   start and reports ready only after it ([design-startup.md](design-startup.md#what-the-code-does-today)),
