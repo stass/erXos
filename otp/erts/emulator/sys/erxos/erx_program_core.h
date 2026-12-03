@@ -147,12 +147,20 @@ typedef struct {
 	uint64_t	lease_pages;	/* its pages, 1 to ERX_PROG_MEM_BYTES's; 0 with no lease */
 } erx_program_spec_t;
 
+/* What the session allows a start. */
+typedef struct {
+	uint64_t	pool;	/* the session's memory for programs' budgets */
+	uint32_t	quota;	/* the most program ports open at once (ERX_PROGRAMS_QUOTA in the driver) */
+	uint32_t	open;	/* the program ports open, the starting one's included */
+} erx_program_session_t;
+
 /*
  * ERX_OK; ERX_EINVAL for a malformed image path, a guarantee above the cap, slots out of
  * range, a lease's pages out of range, or pages with no lease; ERX_ERANGE
- * for a pid outside its range; ERX_ELIMIT for a cap above pool.
+ * for a pid outside its range; ERX_ELIMIT for a cap above the session's pool, or a start
+ * past its programs quota.
  */
-int	erx_program_spec_check(const erx_program_spec_t *spec, uint64_t pool);
+int	erx_program_spec_check(const erx_program_spec_t *spec, const erx_program_session_t *session);
 
 /*
  * A start's run. Its fields are the core's; error is the run's answer once it returned
@@ -170,7 +178,8 @@ typedef struct {
  * Checks the spec whole (erx_program_spec_check) and begins the run, which applies nothing
  * when the spec is refused: its first action is then ERX_PROGRAM_DONE with that error.
  */
-void	erx_program_start_begin(erx_program_start_t *run, const erx_program_spec_t *spec, uint64_t pool);
+void	erx_program_start_begin(erx_program_start_t *run, const erx_program_spec_t *spec,
+	    const erx_program_session_t *session);
 /*
  * The next action, given result, the outcome of the action the last call returned
  * (ERX_OK on the first call, where any other value is a failure with nothing to undo).

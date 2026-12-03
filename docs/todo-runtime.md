@@ -220,18 +220,24 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Medium] runtime, `liberx/system/dom_boot_view.c` (`BOOT_CAP_LIMIT`), `otp/erts/emulator/sys/erxos/erx_program_drv.c`:
-  derive the session handle table's size from declared limits. The table is a fixed 128 entries, a development
-  default; each running program holds about ten of them and pipes hold more, so a table of 64 refuses a fourth
-  concurrent program, and a four-stage pipeline fails with it. The figure should follow from declared limits: a
-  `programs_quota` of 32 beside `pipes_quota` (1024), `ERX_GATE_SINKS` at twice that, `program_session_handles`
-  (10), the handles of each pipe lane, and the runtime's own share counted by a test. None but `pipes_quota` is
-  declared yet. Package: the size computed from those limits; the
-  design edits (`design-runtime.md`, "Programs as ports", step 1, and `design-pipes.md`, the session's handles); the
-  driver refusing a start past the quota while it validates the spec; and three records: the Fiasco and erXos
-  difference in thread lifetime (a thread dies when its last capability closes on erXos's kernel, so the session's
-  entry for a program's first thread cannot be closed early) as an FD row in `design-fiasco.md`, a churn test that
-  counts the table's entries, and the root-pool table pages that Fiasco leaves uncharged as a security residual.
+* [Medium] runtime and system domain tests, the session handle table's counts
+  (`abi/erx_abi.txt`, `programs_quota` and the facts beside it; `erlang/apps/erx/src/erx_pipe.erl`;
+  `tools/lib/erx/system_domain.rb`, `CHURN_CYCLES`). The table is a ceiling summed from declared
+  shares, but only programs and lanes are held to theirs: a pipe whose writers are gone keeps its
+  lock page and read ends' doorbells while counting no lane, a read end beyond a pipe's first adds a
+  doorbell, and a connection's introduction takes three entries a party, none of them in a fact, so
+  a session that keeps read ends of drained pipes fills the table and a start within the quota
+  fails at a step with `elimit`. Make the bound hold by construction: `erx_pipe` counts pipes and
+  read ends as shares of their own beside lanes, and the connections' share becomes a fact. Two
+  figures are also not counted by a test: `session_runtime_handles`, the runtime's own entries, is
+  declared from the `programs` suite's evidence (a 64-entry table refused `spin_band`'s fourth
+  program at ten entries a program), and the system domain suite's connection churn runs
+  `CHURN_CYCLES` cycles of three capabilities a party, far fewer than a table's entries, so it
+  cannot find a party that leaves its capabilities in their slots. Both need a way to read a
+  domain's entries in use from a test, such as the domain's inspection record naming its handle
+  table's entries in use and limit, which `abi/inspection.txt` and its design must name first;
+  then the churn case compares each party's entries before and after its cycles, and a
+  `session_domain` case counts an idle session's entries against `session_runtime_handles`.
 
 * [Medium] Hosted runtime tests (`test/integration/runtime_device_test.rb`,
   `test_each_seeded_owner_fault_fails_its_case`): the seeds for `OWNER_ROUNDS` pass a

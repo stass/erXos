@@ -46,9 +46,10 @@ module Erx
   #   quantum (band_expression);
   # * many runs MANY_RUNS rounds, one after another, each an exit42 that reports 42 and a
   #   spin that port_close/1 ends, each port down before the next program starts. Every
-  #   program holds two of the gate worker's 64 registrations (ERX_GATE_SINKS) while it
-  #   lives, so a registration either end fails to give back makes a start past the
-  #   32nd fail. What else a start makes (budget, group, IRQ object, capability slots)
+  #   program holds two of the gate worker's registrations (ERX_GATE_SINKS, two for each
+  #   of programs_quota) while it lives, and its port one of the driver's open ports
+  #   until it closes, so a registration or a count either end fails to give back makes
+  #   a start past the quota fail. What else a start makes (budget, group, IRQ object, capability slots)
   #   must be given back too, though 2 * MANY_RUNS programs need not exhaust it;
   # * lvgl starts erx-lvgl, LVGL's renderer cross-built from the submodule
   #   (Lvgl::Program) and shipped as bin/erx-lvgl, with no descriptors: liberx takes its

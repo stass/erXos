@@ -141,6 +141,13 @@ _Static_assert(ERX_PROGRAM_INSTALLS <= ERX_PROGRAM_CAP_LIMIT, "the install fits 
 static _Atomic uint64_t labels_given;
 
 /*
+ * The session's program ports open, each counted from its start to its stop, the whole time
+ * it may hold entries of the session's handle table; a start past ERX_PROGRAMS_QUOTA is
+ * refused with ERX_ELIMIT before any step (erx_program_spec_check).
+ */
+static _Atomic uint32_t ports_open;
+
+/*
  * The channel's two sides, each one memory object in a lane side's layout
  * (erx_lane_side_bytes), named by their writer: the session's side holds the inbound ring
  * and the outbound reader page, the program's side the outbound ring and the inbound reader
@@ -162,19 +169,25 @@ typedef struct {
 	erx_program_end_t	end;		/* meaningful once the start answered ERX_OK */
 	uint64_t		anchor_label;	/* what the anchor's records are kept under */
 	uint64_t		image_label;	/* and the image's */
-	/* What the start made, each ERX_CAP_NULL, or address 0, until its step made it. */
-	uint64_t		side[CHANNEL_SIDES];	/* the channel's sides, by SESSION_SIDE and PROGRAM_SIDE */
-	uint64_t		side_addr[CHANNEL_SIDES]; /* and the session's mappings of them */
-	uint64_t		bell;		/* the program's doorbell */
-	uint64_t		data;		/* the program's data area */
-	uint64_t		data_addr;	/* and the session's mapping of it */
-	uint64_t		budget;
-	uint64_t		group;
-	uint64_t		irq;		/* the session's doorbell, the port's own IRQ object */
+	/*
+	 * What the start made, each ERX_CAP_NULL, or address 0, until its step made it. entries
+	 * is every entry of the session's handle table the program holds, as many as the ABI's
+	 * program_session_handles, which sizes the table (abi/erx_abi.txt, programs_quota).
+	 */
+	struct {
+		uint64_t	side[CHANNEL_SIDES];	/* the channel's sides, by SESSION_SIDE and PROGRAM_SIDE */
+		uint64_t	bell;		/* the program's doorbell */
+		uint64_t	data;		/* the program's data area */
+		uint64_t	budget;
+		uint64_t	group;
+		uint64_t	irq;		/* the session's doorbell, the port's own IRQ object */
+		uint64_t	anchor;
+		uint64_t	image;
+		uint64_t	thread;
+	}			entries;
+	uint64_t		side_addr[CHANNEL_SIDES]; /* the session's mappings of the sides */
+	uint64_t		data_addr;	/* and of the data area */
 	uint32_t		sink;		/* the event table's label for the port */
-	uint64_t		anchor;
-	uint64_t		image;
-	uint64_t		thread;
 	erx_area_lease_t	*lease;		/* the window's buffer, from its take to its return */
 	uint64_t		pc;		/* the image's entry, from erx_image_map */
 	/* What the install made of each copy: its value in the image's table, by install index. */
@@ -221,6 +234,8 @@ typedef struct {
 	erx_program_credit_t	credit;
 	erx_program_notice_t	*due;
 } program_t;
+_Static_assert(sizeof(((program_t *)0)->entries) == ERX_PROGRAM_SESSION_HANDLES * sizeof(uint64_t),
+    "a program holds the ABI's program_session_handles of the session's entries, which size its table");
 
 /*
  * The funnel's scratch for channel records, made once for the session at the first record and
@@ -372,7 +387,7 @@ static void
 channel_destroy(program_t *program)
 {
 	for (uint32_t side = 0; side < CHANNEL_SIDES; side++)
-		(void)destroy(&program->side[side]);
+		(void)destroy(&program->entries.side[side]);
 }
 
 /* Releases the session's mappings of the channel the start made. */
@@ -398,7 +413,7 @@ channel_create(program_t *program, uint64_t budget)
 {
 	for (uint32_t side = 0; side < CHANNEL_SIDES; side++) {
 		const int status = erx_mem_create(budget, erx_lane_side_bytes(ERX_PROGRAM_LANE), 0,
-		    &program->side[side]);
+		    &program->entries.side[side]);
 
 		if (status != ERX_OK) {
 			channel_destroy(program);
@@ -424,7 +439,7 @@ channel_map(program_t *program)
 		int status = erx_vm_reserve(ERX_CAP_SELF, 0, bytes, 0, &addr);
 
 		if (status == ERX_OK) {
-			status = erx_vm_map(ERX_CAP_SELF, addr, bytes, program->side[side], 0,
+			status = erx_vm_map(ERX_CAP_SELF, addr, bytes, program->entries.side[side], 0,
 			    erx_program_session_prot(channel_sides[side]));
 			if (status != ERX_OK)
 				(void)erx_vm_release(ERX_CAP_SELF, addr, bytes);
@@ -462,7 +477,7 @@ data_map(program_t *program)
 
 	if (status != ERX_OK)
 		return (status);
-	status = erx_vm_map(ERX_CAP_SELF, addr, data_bytes(program), program->data, 0,
+	status = erx_vm_map(ERX_CAP_SELF, addr, data_bytes(program), program->entries.data, 0,
 	    erx_program_session_prot(ERX_PROGRAM_INSTALL_DATA));
 	if (status != ERX_OK) {
 		(void)erx_vm_release(ERX_CAP_SELF, addr, data_bytes(program));
@@ -537,22 +552,22 @@ static int
 install(program_t *program)
 {
 	uint64_t handles[ERX_PROGRAM_INSTALLS] = {
-		[ERX_PROGRAM_ARG_BUDGET] = program->budget,
-		[ERX_PROGRAM_ARG_GROUP] = program->group,
-		[ERX_PROGRAM_ARG_DOORBELL] = program->irq,
-		[ERX_PROGRAM_INSTALL_DATA] = program->data,
+		[ERX_PROGRAM_ARG_BUDGET] = program->entries.budget,
+		[ERX_PROGRAM_ARG_GROUP] = program->entries.group,
+		[ERX_PROGRAM_ARG_DOORBELL] = program->entries.irq,
+		[ERX_PROGRAM_INSTALL_DATA] = program->entries.data,
 	};
 	uint32_t count;
 
 	for (uint32_t side = 0; side < CHANNEL_SIDES; side++)
-		handles[channel_sides[side]] = program->side[side];
+		handles[channel_sides[side]] = program->entries.side[side];
 	for (uint32_t first = 0; (count = erx_program_pass_batch(first, ERX_PROGRAM_INSTALLS)) > 0;
 	    first += count) {
 		int status;
 
 		for (uint32_t item = 0; item < count; item++)
 			pass_item(item, handles[first + item], erx_program_install_rights(first + item));
-		status = pass_items(program->image, count, &program->installed[first]);
+		status = pass_items(program->entries.image, count, &program->installed[first]);
 		if (status != ERX_OK)
 			return (status);
 	}
@@ -696,7 +711,7 @@ hands_install(program_t *program)
 
 		if (program->hand[at].copies == 0)
 			continue;
-		status = hand_pass(program->image, program->hand[at].taken, &program->hand_values[first]);
+		status = hand_pass(program->entries.image, program->hand[at].taken, &program->hand_values[first]);
 		if (status != ERX_OK)
 			return (status);
 		first += program->hand[at].copies;
@@ -709,7 +724,7 @@ static int
 hands_bind(program_t *program)
 {
 	for (uint32_t at = 0; at < program->hand_count; at++) {
-		const int status = hand_bind(program->hand[at].taken, program->group);
+		const int status = hand_bind(program->hand[at].taken, program->entries.group);
 
 		if (status != ERX_OK)
 			return (status);
@@ -798,39 +813,39 @@ apply(program_t *program, erx_program_action_t action)
 	case ERX_PROGRAM_CHANNEL_MAP:
 		return (channel_map(program));
 	case ERX_PROGRAM_BELL_CREATE:
-		return (erx_irq_create(boot->budget.raw, 0, ERX_IRQ_SOFT, 0, &program->bell, NULL));
+		return (erx_irq_create(boot->budget.raw, 0, ERX_IRQ_SOFT, 0, &program->entries.bell, NULL));
 	case ERX_PROGRAM_DATA_CREATE:
-		return (erx_mem_create(boot->budget.raw, data_bytes(program), 0, &program->data));
+		return (erx_mem_create(boot->budget.raw, data_bytes(program), 0, &program->entries.data));
 	case ERX_PROGRAM_DATA_MAP:
 		return (data_map(program));
 	case ERX_PROGRAM_BUDGET_CREATE:
 		return (erx_budget_create(boot->budget.raw, ERX_BUDGET_ELASTIC, program->spec.guarantee,
-		    program->spec.cap, &program->budget));
+		    program->spec.cap, &program->entries.budget));
 	case ERX_PROGRAM_GROUP_CREATE:
-		return (erx_group_create(program->budget, boot->spaces_group.raw, &program->group));
+		return (erx_group_create(program->entries.budget, boot->spaces_group.raw, &program->entries.group));
 	case ERX_PROGRAM_IRQ_CREATE:
-		return (erx_irq_create(boot->budget.raw, 0, ERX_IRQ_SOFT, 0, &program->irq, NULL));
+		return (erx_irq_create(boot->budget.raw, 0, ERX_IRQ_SOFT, 0, &program->entries.irq, NULL));
 	case ERX_PROGRAM_SINK_REGISTER:
 		return (erx_event_register_port(driver_mk_port(program->port), 0, &program->sink));
 	case ERX_PROGRAM_IRQ_BIND:
-		return (erx_irq_bind(program->irq, ERX_CAP_SELF, program->sink));
+		return (erx_irq_bind(program->entries.irq, ERX_CAP_SELF, program->sink));
 	case ERX_PROGRAM_GATE_REGISTER_ANCHOR:
-		return (erx_gate_worker_register(program->anchor_label, program->irq));
+		return (erx_gate_worker_register(program->anchor_label, program->entries.irq));
 	case ERX_PROGRAM_GATE_REGISTER_IMAGE:
-		return (erx_gate_worker_register(program->image_label, program->irq));
+		return (erx_gate_worker_register(program->image_label, program->entries.irq));
 	case ERX_PROGRAM_ANCHOR_CREATE:
-		return (erx_space_create(program->budget, ERX_CAP_SELF, erx_gate_worker_handle(),
-		    program->anchor_label, 0, ERX_PROGRAM_CAP_LIMIT, &program->anchor));
+		return (erx_space_create(program->entries.budget, ERX_CAP_SELF, erx_gate_worker_handle(),
+		    program->anchor_label, 0, ERX_PROGRAM_CAP_LIMIT, &program->entries.anchor));
 	case ERX_PROGRAM_IMAGE_CREATE:
-		return (erx_space_create(program->budget, program->anchor, erx_gate_worker_handle(),
-		    program->image_label, 0, erx_space_cap_limit_max(), &program->image));
+		return (erx_space_create(program->entries.budget, program->entries.anchor, erx_gate_worker_handle(),
+		    program->image_label, 0, erx_space_cap_limit_max(), &program->entries.image));
 	case ERX_PROGRAM_LEASE_MAP:
-		return (program->lease == NULL ? ERX_OK : erx_area_lease_map(program->lease, program->image));
+		return (program->lease == NULL ? ERX_OK : erx_area_lease_map(program->lease, program->entries.image));
 	case ERX_PROGRAM_IMAGE_MAP:
 		status = release_index(program, &index);
 		if (status != ERX_OK)
 			return (status);
-		return (erx_image_map(program->image, boot->release.raw, index, &program->pc));
+		return (erx_image_map(program->entries.image, boot->release.raw, index, &program->pc));
 	case ERX_PROGRAM_INSTALL:
 		return (install(program));
 	case ERX_PROGRAM_HANDS_INSTALL:
@@ -839,13 +854,13 @@ apply(program_t *program, erx_program_action_t action)
 		return (hands_bind(program));
 	case ERX_PROGRAM_BELL_BIND:
 		/* The channel's fixed label, which no pipe end's label equals (abi/protocols/prog.txt). */
-		return (erx_irq_bind(program->bell, program->group, ERX_PROG_CHANNEL_LABEL));
+		return (erx_irq_bind(program->entries.bell, program->entries.group, ERX_PROG_CHANNEL_LABEL));
 	case ERX_PROGRAM_THREAD_CREATE:
 		first_registers(program);
-		return (erx_thread_create(program->budget, program->image, program->group,
-		    ERX_THREAD_CLASS_WORKER, &program->thread));
+		return (erx_thread_create(program->entries.budget, program->entries.image, program->entries.group,
+		    ERX_THREAD_CLASS_WORKER, &program->entries.thread));
 	case ERX_PROGRAM_THREAD_START:
-		return (erx_thread_start(program->thread));
+		return (erx_thread_start(program->entries.thread));
 	case ERX_PROGRAM_WRITE:
 		/* The offered frame becomes the one written; frame_write writes it. */
 		program->frame = program->offered;
@@ -858,13 +873,13 @@ apply(program_t *program, erx_program_action_t action)
 		room(program);
 		return (ERX_OK);
 	case ERX_PROGRAM_THREAD_CLOSE:
-		return (close_cap(&program->thread));
+		return (close_cap(&program->entries.thread));
 	case ERX_PROGRAM_BELL_UNBIND:
-		return (erx_irq_bind(program->bell, ERX_CAP_NULL, 0));
+		return (erx_irq_bind(program->entries.bell, ERX_CAP_NULL, 0));
 	case ERX_PROGRAM_IMAGE_CLOSE:
-		return (close_cap(&program->image));
+		return (close_cap(&program->entries.image));
 	case ERX_PROGRAM_ANCHOR_DESTROY:
-		return (destroy(&program->anchor));
+		return (destroy(&program->entries.anchor));
 	case ERX_PROGRAM_GATE_UNREGISTER_IMAGE:
 		erx_gate_worker_unregister(program->image_label);
 		return (ERX_OK);
@@ -872,25 +887,25 @@ apply(program_t *program, erx_program_action_t action)
 		erx_gate_worker_unregister(program->anchor_label);
 		return (ERX_OK);
 	case ERX_PROGRAM_IRQ_UNBIND:
-		return (erx_irq_bind(program->irq, ERX_CAP_NULL, 0));
+		return (erx_irq_bind(program->entries.irq, ERX_CAP_NULL, 0));
 	case ERX_PROGRAM_SINK_UNREGISTER:
 		erx_event_unregister(program->sink);
 		return (ERX_OK);
 	case ERX_PROGRAM_IRQ_CLOSE:
 		/* The object is charged to the session's budget, which outlives the program. */
-		return (destroy(&program->irq));
+		return (destroy(&program->entries.irq));
 	case ERX_PROGRAM_GROUP_CLOSE:
-		return (close_cap(&program->group));
+		return (close_cap(&program->entries.group));
 	case ERX_PROGRAM_BUDGET_DESTROY:
-		return (destroy(&program->budget));
+		return (destroy(&program->entries.budget));
 	/* What the session made from its own budget, deleted only after the program's. */
 	case ERX_PROGRAM_DATA_UNMAP:
 		data_unmap(program);
 		return (ERX_OK);
 	case ERX_PROGRAM_DATA_DESTROY:
-		return (destroy(&program->data));
+		return (destroy(&program->entries.data));
 	case ERX_PROGRAM_BELL_DESTROY:
-		return (destroy(&program->bell));
+		return (destroy(&program->entries.bell));
 	case ERX_PROGRAM_CHANNEL_UNMAP:
 		/* A frame part-written or part-read goes with the lane it was in. */
 		frame_drop(program);
@@ -912,7 +927,7 @@ apply(program_t *program, erx_program_action_t action)
 		report(program, action.status);
 		return (ERX_OK);
 	case ERX_PROGRAM_STOP_ANCHOR:
-		return (erx_space_stop(program->anchor, action.status));
+		return (erx_space_stop(program->entries.anchor, action.status));
 	case ERX_PROGRAM_DONE:
 	case ERX_PROGRAM_CLOSE_PORT:
 		break;
@@ -974,7 +989,7 @@ frame_write(program_t *program)
 	status = erx_lane_put_armed(&program->writer, &item, &put);
 	/* A failed ring leaves the program waiting, which its end or the owner's close ends. */
 	if (put.ring)
-		(void)erx_irq_trigger(program->bell);
+		(void)erx_irq_trigger(program->entries.bell);
 	switch (status) {
 	case ERX_LANE_PUT_SHORT:
 		return (false);
@@ -1018,7 +1033,7 @@ input_take(program_t *program, erx_lane_part_t *part)
 		status = erx_lane_take_armed(&program->reader, into, room, part);
 	}
 	if (part->ring)
-		(void)erx_irq_trigger(program->bell);
+		(void)erx_irq_trigger(program->entries.bell);
 	return (status);
 }
 
@@ -1137,7 +1152,7 @@ input_run(program_t *program, bool to_stop)
 
 	for (uint32_t frames = 0; program->mapped && program->end.phase == ERX_PROGRAM_RUNNING;) {
 		if (!to_stop && frames == INPUT_ALLOWANCE) {
-			if (erx_irq_trigger(program->irq) == ERX_OK)
+			if (erx_irq_trigger(program->entries.irq) == ERX_OK)
 				return (INPUT_MORE);
 			/* frames passes the allowance, so the run reads on to the empty lane. */
 		}
@@ -1183,6 +1198,7 @@ static ErlDrvData
 program_start(ErlDrvPort port, char *command, SysDriverOpts *opts)
 {
 	program_t *program;
+	erx_program_session_t session = { .pool = PROGRAM_POOL, .quota = ERX_PROGRAMS_QUOTA };
 	erx_program_start_t run;
 	erx_program_act_t act;
 	int result = ERX_OK;
@@ -1206,7 +1222,9 @@ program_start(ErlDrvPort port, char *command, SysDriverOpts *opts)
 	set_port_control_flags(port, PORT_CONTROL_FLAG_BINARY);
 	program->image_label = atomic_fetch_add_explicit(&labels_given, 2, memory_order_relaxed) + 2;
 	program->anchor_label = program->image_label - 1;
-	erx_program_start_begin(&run, &program->spec, PROGRAM_POOL);
+	/* Counted until program_stop, which every port returned from here reaches. */
+	session.open = atomic_fetch_add_explicit(&ports_open, 1, memory_order_relaxed) + 1;
+	erx_program_start_begin(&run, &program->spec, &session);
 	while ((act = erx_program_start_next(&run, result)) != ERX_PROGRAM_DONE)
 		result = apply(program, (erx_program_action_t){ .act = act });
 	/* Installed and bound, or undone: the hand-offs go whatever the start answered. */
@@ -1228,6 +1246,7 @@ program_stop(ErlDrvData data)
 		driver_free(program->hand_values);
 	driver_free(program->due);
 	driver_free(program);
+	atomic_fetch_sub_explicit(&ports_open, 1, memory_order_relaxed);
 }
 
 /*
@@ -1493,7 +1512,7 @@ started_values(const program_t *program, size_t *len)
 static int
 pass_or_stop(program_t *program, const erx_pipe_hand_t *hand, uint64_t copies[])
 {
-	const int status = hand_pass(program->image, hand, copies);
+	const int status = hand_pass(program->entries.image, hand, copies);
 
 	if (status != ERX_OK)
 		(void)end_feed(program, (erx_program_input_t){ .kind = ERX_PROGRAM_STOP,
@@ -1539,7 +1558,7 @@ hand_install(program_t *program, uint64_t number, uint64_t expected, ErlDrvBinar
 	    (count > 0 && (copies = driver_alloc(count * sizeof(uint64_t))) == NULL)))
 		status = ERX_ENOMEM;
 	if (status == ERX_OK)
-		status = hand_bind(hand, program->group);
+		status = hand_bind(hand, program->entries.group);
 	if (status == ERX_OK)
 		status = pass_or_stop(program, hand, copies);
 	erx_pipe_hand_release(hand);

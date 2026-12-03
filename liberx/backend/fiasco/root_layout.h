@@ -82,6 +82,8 @@ _Static_assert(ERX_FIASCO_SLOT_FIRST + ERX_FIASCO_TASK_THREADS + ERX_FIASCO_SLOT
     "the plan names the ABI's fiasco_root_slots slots of the root's own, so the pool starts at fiasco_pool_slot");
 _Static_assert(ERX_FIASCO_POOL_PAIRS <= UINT16_MAX, "a pair's number, its index plus one, fits the 16 bits of erx_slot_pair_t");
 _Static_assert(ERX_FIASCO_CAP_LIMIT_MAX <= ERX_CAPS_MAX, "a window's bound is within erXos's own");
+_Static_assert(ERX_FIASCO_CAP_LIMIT_MAX >= ERX_DOMAIN_CAP_LIMIT,
+    "a domain's handle table, sized for a session's (abi/erx_abi.txt, programs_quota), fits a task's window");
 _Static_assert(ERX_FIASCO_CAP_LIMIT_MAX >= ERX_PROGRAM_CAP_LIMIT,
     "a program's image table, made with erx_space_cap_limit_max, holds at least program_cap_limit");
 

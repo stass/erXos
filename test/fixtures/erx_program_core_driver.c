@@ -13,7 +13,8 @@
  *                                      and past them
  *   handbatch FIRST COUNT              and for a hand-off of ERX_PIPE_HAND_COPIES_MAX copies
  *   handrights IN OUT                  erx_program_hand_rights's answer for each right alone and all of them
- *   start NAME ACT... = ERROR          a start's whole run, each action it returned in order
+ *   start NAME ACT... = ERROR          a start's whole run, each action it returned in order, in a
+ *                                      session of a quota of four programs
  *   end STATE INPUT... = STATE ACT:STATUS...
  *                                      one input in one state of the end, every state reachable
  *                                      from a started program by every input of the alphabet
@@ -61,11 +62,14 @@ spec_named_image(const char *image)
 }
 
 #define POOL	UINT64_C(1000)
+/* A session of a quota of four programs; each start is its only open port unless a run says so. */
+#define QUOTA	4u
+static const erx_program_session_t session = { .pool = POOL, .quota = QUOTA, .open = 1 };
 
 static void
 print_spec(const char *name, erx_program_spec_t spec)
 {
-	printf("spec %s %d\n", name, erx_program_spec_check(&spec, POOL));
+	printf("spec %s %d\n", name, erx_program_spec_check(&spec, &session));
 }
 
 static void
@@ -127,12 +131,13 @@ specs(void)
 
 /* One start's run, failing the fail_at-th action (0 for none), and every later one when undo_fails. */
 static void
-start_run(const char *name, erx_program_spec_t spec, unsigned fail_at, int undo_fails)
+start_run_open(const char *name, erx_program_spec_t spec, uint32_t open, unsigned fail_at, int undo_fails)
 {
+	const erx_program_session_t with = { .pool = POOL, .quota = QUOTA, .open = open };
 	erx_program_start_t run;
 	int result = ERX_OK;
 
-	erx_program_start_begin(&run, &spec, POOL);
+	erx_program_start_begin(&run, &spec, &with);
 	printf("start %s", name);
 	for (unsigned count = 1; count <= RUN_BOUND; count++) {
 		const erx_program_act_t act = erx_program_start_next(&run, result);
@@ -149,6 +154,12 @@ start_run(const char *name, erx_program_spec_t spec, unsigned fail_at, int undo_
 	exit(2);
 }
 
+static void
+start_run(const char *name, erx_program_spec_t spec, unsigned fail_at, int undo_fails)
+{
+	start_run_open(name, spec, 1, fail_at, undo_fails);
+}
+
 /*
  * Misuse the driver must not be able to turn into harm: a failure fed on the first call
  * has nothing to undo, and a result fed after DONE changes nothing.
@@ -160,14 +171,14 @@ start_misuse(void)
 	erx_program_start_t run;
 	erx_program_act_t act;
 
-	erx_program_start_begin(&run, &good, POOL);
+	erx_program_start_begin(&run, &good, &session);
 	printf("start first-call-fails");
 	for (int result = STEP_FAILURE; (act = erx_program_start_next(&run, result)) != ERX_PROGRAM_DONE;
 	    result = ERX_OK)
 		printf(" %d", (int)act);
 	printf(" = %d\n", run.error);
 
-	erx_program_start_begin(&run, &good, POOL);
+	erx_program_start_begin(&run, &good, &session);
 	printf("start after-done");
 	while ((act = erx_program_start_next(&run, ERX_OK)) != ERX_PROGRAM_DONE)
 		printf(" %d", (int)act);
@@ -187,6 +198,9 @@ starts(void)
 	start_run("ok", good, 0, 0);
 	start_misuse();
 	start_run("refused", spec_of(good_image, strlen(good_image), 1, 1, 2), 0, 0);
+	/* The quota's last program starts; one past it is refused before any step. */
+	start_run_open("quota-last", good, QUOTA, 0, 0);
+	start_run_open("past-quota", good, QUOTA + 1, 0, 0);
 	/* Past the last step a failure is never asked for, so its run is the one that succeeded. */
 	for (unsigned k = 1; k <= ERX_PROGRAM_THREAD_CREATE; k++) {
 		snprintf(name, sizeof(name), "fail-%u", k);

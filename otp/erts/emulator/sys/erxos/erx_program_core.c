@@ -91,7 +91,7 @@ image_path_valid(const uint8_t *path, size_t len)
 }
 
 int
-erx_program_spec_check(const erx_program_spec_t *spec, uint64_t pool)
+erx_program_spec_check(const erx_program_spec_t *spec, const erx_program_session_t *session)
 {
 	if (!image_path_valid(spec->image, spec->image_len))
 		return (ERX_EINVAL);
@@ -102,17 +102,17 @@ erx_program_spec_check(const erx_program_spec_t *spec, uint64_t pool)
 	if (spec->lease == 0 ? spec->lease_pages != 0 :
 	    spec->lease_pages < 1 || spec->lease_pages > ERX_PROG_MEM_BYTES / ERX_PAGE_SIZE)
 		return (ERX_EINVAL);
-	if (spec->cap > pool)
+	if (spec->cap > session->pool || session->open > session->quota)
 		return (ERX_ELIMIT);
 	return (ERX_OK);
 }
 
 void
-erx_program_start_begin(erx_program_start_t *run, const erx_program_spec_t *spec, uint64_t pool)
+erx_program_start_begin(erx_program_start_t *run, const erx_program_spec_t *spec, const erx_program_session_t *session)
 {
 	run->applied = 0;
 	run->undoing = 0;
-	run->error = erx_program_spec_check(spec, pool);
+	run->error = erx_program_spec_check(spec, session);
 	/* A refused spec ends the run before any step. */
 	run->over = run->error != ERX_OK;
 }

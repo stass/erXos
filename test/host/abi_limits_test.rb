@@ -59,6 +59,26 @@ class AbiLimitsTest < Minitest::Test
     assert_match(/the exec window meets the program memory place/, error.message)
   end
 
+  # Each domain's handle table (abi/erx_abi.txt, programs_quota): the generator derives it
+  # from what a session holds at once, and refuses a set of facts that leaves one out or
+  # sizes a table no kernel could make (seeds: a fact removed, a quota past caps_max).
+  def test_the_handle_table_is_derived_from_the_session_facts
+    constants = generate.constants
+    fact = ->(name) { constants.fetch(name).value }
+    assert_equal 1 + (fact['programs_quota'] * fact['program_session_handles']) +
+                 (fact['pipes_quota'] * fact['pipe_lane_session_handles']) +
+                 fact['session_runtime_handles'] + fact['code_objects_max'], fact['domain_cap_limit']
+    seed('abi/erx_abi.txt', "limit session_runtime_handles u32 64\n", '')
+    error = assert_raises(Erx::ABI::SchemaError) { generate }
+    assert_match(/a session's handle table needs the limits session_runtime_handles/, error.message)
+  end
+
+  def test_a_handle_table_past_caps_max_fails_generation
+    seed('abi/erx_abi.txt', 'limit pipes_quota u32 1024', 'limit pipes_quota u32 300000')
+    error = assert_raises(Erx::ABI::SchemaError) { generate }
+    assert_match(/a session's handle table of \d+ entries is past caps_max/, error.message)
+  end
+
   def test_the_pipe_check_builds_against_the_abi
     generate
     output, status = compile_pipe_check

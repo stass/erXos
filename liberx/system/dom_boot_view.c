@@ -57,19 +57,6 @@
 #include "erx/dom_lib.h"
 #include "liberx/backend/core/boot_manifest.h"
 
-/*
- * Each domain's handle table. The manifest names no size for it. A running
- * program holds about ten of the session's entries (the handles of its
- * start in erx_program_drv.c) and each pipe holds more, so 64 refused a
- * fourth concurrent program; 128 is a development default, a placeholder
- * for a figure derived from the declared ABI limits (docs/todo-runtime.md,
- * "derive the session handle table's size from declared limits"). The
- * table also holds the runtime's own handles and a session's
- * ERX_CODE_OBJECTS_MAX code objects' copies.
- */
-#define BOOT_CAP_LIMIT	128u
-_Static_assert(ERX_CODE_OBJECTS_MAX <= BOOT_CAP_LIMIT / 4, "a session's code objects leave most of its table");
-
 static bool	boot_place(size_t *, size_t, size_t, uint32_t, size_t *);
 static bool	boot_limits(const erx_manifest_view_t *, uint32_t, erx_runtime_limits_t *);
 static uint32_t	boot_apps_max(const erx_manifest_view_t *);
@@ -1604,7 +1591,8 @@ erx_dom_view_build(erx_dom_lib_t *lib, const erx_manifest_view_t *manifest, uint
 	lib->host = (const char *)manifest->bytes + header->strings.offset + header->host.offset;
 	lib->host_len = header->host.length;
 	lib->boot_timeout_s = header->boot_timeout_s;
-	lib->cap_limit = BOOT_CAP_LIMIT;
+	/* Each domain's handle table, sized for a session's programs, pipes and runtime (abi/erx_abi.txt). */
+	lib->cap_limit = ERX_DOMAIN_CAP_LIMIT;
 	lib->device_records = tables->device_records;
 	lib->pci_bridges = tables->pci_bridges;
 #ifdef ERX_DOM_TEST_HOOKS

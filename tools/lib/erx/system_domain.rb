@@ -396,12 +396,13 @@ module Erx
     # erts, the service lets the connection go, and the pair is introduced again. Each
     # introduction passes three capabilities into each party's handle table, so a party
     # that leaves even one of them in its slot when its port ends (docs/design-domains.md,
-    # "Introduction and connection down", step 1) fills its table within the cycles, one
-    # more than the table's entries (BOOT_CAP_LIMIT, read from the domain library's source),
-    # and an introduction is refused. SdChurn lists each cycle that did not answer
-    # {true,none,ok}, with its number.
-    BOOT_VIEW = File.expand_path('../../../liberx/system/dom_boot_view.c', __dir__)
-    CHURN_CYCLES = Integer(File.read(BOOT_VIEW)[/^#define BOOT_CAP_LIMIT\t(\d+)u$/, 1]) + 1
+    # "Introduction and connection down", step 1) uses up 3 * CHURN_CYCLES of its entries,
+    # far fewer than a party's table holds (abi/erx_abi.txt, domain_cap_limit), so a leak
+    # shows only once the case counts the parties' entries in use, which needs a way to
+    # read them (docs/todo-runtime.md, "the session handle table's counts"). The figure
+    # keeps the case short and means nothing more. SdChurn lists each cycle that did not
+    # answer {true,none,ok}, with its number.
+    CHURN_CYCLES = 129
     SERVICE_KILL_CHURN = "SdChurn=[{SdCi,SdCv}||SdCi<-lists:seq(1,#{CHURN_CYCLES})," \
                          'SdCv<-[{erpc:call(peer@erxos,erlang,disconnect_node,[erts@erxos],10000),SdNone(600),SdIntroAgain()}],' \
                          'SdCv=/={true,none,ok}]'

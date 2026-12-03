@@ -295,6 +295,7 @@ module Erx
         code_bounds(all_constants, types, abi.line) if all_constants.key?('code_modules_max')
         exec_window(all_constants, abi.line) if all_constants.key?('exec_window_base')
         fiasco_root_tables(all_constants, abi.line) if all_constants.key?('fiasco_obj_space_slots')
+        session_table(all_constants, abi.line) if all_constants.key?('programs_quota')
         Names.validate(types: types, constants: all_constants, calls: calls,
                        readers: readers, marks: marks, architecture: architecture, line: abi.line)
         result = Schema.new(version: version, architecture: architecture, types: types.freeze,
@@ -1420,6 +1421,24 @@ module Erx
         line.fail!('the exec window meets the program memory place') if base < memory + memory_bytes && memory < base + bytes
         add_constant(constants, 'exec_record_page', base + bytes - page, BASE_TYPES.fetch('u64'), line,
                      description: "the exec record's page, the loader's window's last")
+      end
+
+      # Each domain's handle table (docs/design-runtime.md, "Programs as ports"), derived once
+      # from what a session may hold at once (abi/erx_abi.txt, programs_quota): ERX_CAP_NULL's
+      # slot, its programs quota's programs and its pipes quota's lanes at their most entries
+      # each, its runtime's own entries and its code objects' copies. A table past caps_max
+      # could never be created.
+      def session_table(constants, line)
+        shares = [%w[programs_quota program_session_handles], %w[pipes_quota pipe_lane_session_handles],
+                  %w[session_runtime_handles], %w[code_objects_max]]
+        missing = (shares.flatten + ['caps_max']).reject { |name| constants.key?(name) }
+        line.fail!("a session's handle table needs the limits #{missing.join(', ')}") unless missing.empty?
+        fact = ->(name) { constants.fetch(name).value }
+        entries = 1 + shares.sum { |share| share.map(&fact).reduce(:*) }
+        caps_max = fact['caps_max']
+        line.fail!("a session's handle table of #{entries} entries is past caps_max (#{caps_max})") if entries > caps_max
+        add_constant(constants, 'domain_cap_limit', entries, BASE_TYPES.fetch('u32'), line,
+                     description: "each domain's handle table, sized for a session's")
       end
 
       # The Fiasco root's tables that its domains share (docs/design-fiasco.md, "Handles"

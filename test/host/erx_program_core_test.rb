@@ -258,6 +258,8 @@ class ErxProgramCoreTest < Minitest::Test
 
   # A seeded failure of the core, the check that must catch it, and the edit that plants it.
   MUTANTS = {
+    'a start past the programs quota is let through' =>
+      [:start_differences, 'session->open > session->quota', 'session->open > session->quota + 1'],
     'the channel is made after the budget' =>
       [:order_violations, KEPT_ROWS.join("\n\t"), ([KEPT_ROWS.last] + KEPT_ROWS[0..-2]).join("\n\t")],
     "the channel's destroy is skipped" =>
@@ -350,7 +352,8 @@ class ErxProgramCoreTest < Minitest::Test
   def start_differences(out)
     k = out[:constants]
     expected = { 'ok' => [STEPS, k.fetch('ok')], 'refused' => [[], k.fetch('erange')],
-                 'first-call-fails' => [[], k.fetch('step_failure')], 'after-done' => [STEPS, k.fetch('ok')] }
+                 'first-call-fails' => [[], k.fetch('step_failure')], 'after-done' => [STEPS, k.fetch('ok')],
+                 'quota-last' => [STEPS, k.fetch('ok')], 'past-quota' => [[], k.fetch('elimit')] }
     (1..STEPS.size).each do |step|
       run = [STEPS.first(step) + STEPS.first(step - 1).reverse.filter_map { UNDO[_1] }, k.fetch('step_failure')]
       expected["fail-#{step}"] = run

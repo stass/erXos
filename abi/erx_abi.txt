@@ -588,6 +588,33 @@ limit pipe_hand_copies_max u32 3136
 # it, since the gone writers of the read ends a program holds are lanes
 # of its session's pipes (docs/design-programs.md, Credit).
 limit pipes_quota u32 1024
+# A session's handle table (docs/design-runtime.md, "Programs as ports"),
+# from whose facts the generator derives domain_cap_limit, each domain's
+# table, ERX_CAP_NULL's slot and code_objects_max copies included
+# (tools/lib/erx/abi_model.rb, session_table). The figure is a ceiling
+# sized for a session at its quotas, not a share kept for any holder:
+# entries outside these facts (a pipe's lock page and read ends' doorbells
+# once its lanes are gone, a connection's introduction) take from the
+# same table, and a full table refuses an entry with elimit.
+#
+# The most program ports a session keeps open at once: erx_program_drv.c
+# refuses a start past it with elimit while it checks the spec, before any
+# kernel call, and the gate's event table holds two labels for each
+# (erx_gate_core.h, ERX_GATE_SINKS).
+limit programs_quota u32 32
+# A running program's entries: its channel's two sides, its doorbell, its
+# data area, its budget, its group, the port's IRQ object, its anchor, its
+# image and its first thread; erx_program_drv.c fails to build unless it
+# holds as many.
+limit program_session_handles u32 10
+# A pipe lane's entries at most, when it is its pipe's first: the lock
+# page, the lane's ring and reader page, and the doorbells of the pipe's
+# two ends (docs/design-pipes.md, Limits); a lane added to a pipe holds
+# three.
+limit pipe_lane_session_handles u32 5
+# The runtime's own entries: its boot handles and the objects it makes for
+# itself, its code objects' copies apart.
+limit session_runtime_handles u32 64
 limit pipe_none u32 0
 limit pipe_ring_first u32 65536
 limit pipe_ring_next u32 16384

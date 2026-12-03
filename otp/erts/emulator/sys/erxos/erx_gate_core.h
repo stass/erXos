@@ -19,8 +19,11 @@
 
 #include "erx/abi.h"
 
-/* Labels registered at once, two per program; a lookup searches, so the table stays small. */
-#define ERX_GATE_SINKS		64
+/*
+ * Labels registered at once, two for each program of the session's quota (abi/erx_abi.txt,
+ * programs_quota); a lookup searches, so the table stays small.
+ */
+#define ERX_GATE_SINKS		(2u * ERX_PROGRAMS_QUOTA)
 /*
  * Records a slot keeps until its port takes them. A program's image posts its exit record
  * and one per faulting thread, and its anchor its exit record, each under its own label.

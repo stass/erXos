@@ -1804,7 +1804,17 @@ since nothing a reader writes decides `EPIPE`.
 ([design-system.md](design-system.md#resource-policy)); a pipe at most 64
 read ends, and each write end at most 16 deposits; every object is charged
 to the session's budget, never to a program's, whose destruction at its
-end would delete it under the other holders. A program's budget is sized
+end would delete it under the other holders. The session's handle table
+holds every lane's objects: a lane holds at most five of its entries,
+when it is its pipe's first (the lock page, its ring and reader page and
+the doorbells of the pipe's two ends), and three when it joins a pipe;
+the table is sized for the quota's lanes at five each
+(`pipe_lane_session_handles`, [design-runtime.md](design-runtime.md#programs-as-ports)).
+The quota counts lanes, not entries: a pipe whose write ends are gone
+keeps its lock page and its read ends' doorbells while a read end
+remains, and a read end beyond a pipe's first adds a doorbell, so these
+take from what the table holds beyond the quota's lanes, and an object
+the full table refuses fails with `ENFILE`. A program's budget is sized
 for the quota, three
 capabilities and one lane's mappings for each lane it allows, so the
 capabilities a reader holds for lanes it has not drained never fill it

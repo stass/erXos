@@ -2478,7 +2478,28 @@ applied in this order, each step undoing the ones before it on failure:
    port, with the longest encoding of each capability value standing in
    for the values the install makes; the size of its data area; and the
    guarantee and cap of its budget and the limits of its group, which lie
-   within the session's pool for programs and the session's grant.
+   within the session's pool for programs and the session's grant. A
+   session runs at most its programs quota of programs at once
+   (`programs_quota` in `abi/erx_abi.txt`): the driver counts its open
+   program ports, each from its start to its stop, so a port whose start
+   was refused, or whose program ended, counts until it closes, and
+   refuses a start past the quota with `elimit` here, before any effect.
+   The quota is one of the facts the session's handle table is sized
+   from: a running program holds `program_session_handles` of the
+   session's entries, its channel's two sides, its doorbell, its data
+   area, its budget, its group, the port's IRQ object, its anchor, its
+   image and its first thread, which the driver holds until the program
+   ends; a lane of the session's pipes holds at most
+   `pipe_lane_session_handles` ([design-pipes.md](design-pipes.md#security));
+   and the runtime holds `session_runtime_handles` of its own and a copy
+   of each of its code objects. The ABI generator derives every domain's
+   table, `domain_cap_limit`, from these facts and fails a table past the
+   kernel's `caps_max`. The figure is a ceiling sized for a session at
+   its quotas, not a share kept for any holder: entries outside those
+   facts take from the same table, and an entry the full table refuses
+   fails its object with `elimit`, so a start within the quota can still
+   fail at a step. The table's pages are taken only as it fills, so the
+   ceiling reserves nothing.
    Once the spec is valid and names a buffer, the start takes its lease
    with `erx_area_lease_take`, which answers it only to the port of the
    lease's holder; the take is the start's first effect, so its undo,

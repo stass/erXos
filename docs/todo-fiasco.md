@@ -856,8 +856,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   charged to no budget. A program that duplicates its own capabilities therefore grows its table from
   the shared pool, up to `caps_max` entries, past its own budget, and can empty the pool, after
   which another program's install pass is refused and that program is stopped
-  (docs/design-pipes.md, "Hand-offs"). A Phase 1 residual, not to be rebuilt
-  in user mode: erXos's kernel charges a table's growth to the space's budget.
+  (docs/design-pipes.md, "Hand-offs"). A domain's own table grows from the same pool, uncharged,
+  up to `domain_cap_limit` entries (`liberx/system/dom_boot_view.c`), a few dozen pages a domain. A
+  Phase 1 residual, not to be rebuilt in user mode: erXos's kernel charges a table's growth to the
+  space's budget.
 * [Low] Fiasco backend, `liberx/backend/core/park_table.h` (`listed`) and `park_table.c`: a group holds at
   most 64 IRQ objects, since `listed` is a 64-bit map with one bit per object and the file
   asserts `ERX_BACKEND_PARK_OBJECTS_MAX <= 64`. A group that would need a 65th doorbell is refused with an error:
