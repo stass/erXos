@@ -17,6 +17,7 @@ limit sdio_spin_us u32 100
 # hold, for as long as the storage domain runs. erx_sdio_sup counts restarts over
 # sdio_restart_window_s and takes its intensity from the hold
 # (erx_driver_hold:starts_within/2), so holds alone never exhaust it (docs/design-recovery.md,
-# "Restarts are paced"). The hold stays below the host's shutdown time, 2 s.
+# "Restarts are paced"). The host does not trap exits, so its supervisor's stop ends it at
+# once, unheld.
 limit sdio_host_hold_ms u32 1000
 limit sdio_restart_window_s u32 60

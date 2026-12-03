@@ -2551,7 +2551,7 @@ code under test ran.
   lives on; a host that cannot start leaves `erx_sdio_sup`'s start
   `ignore`; and the counting test of [Performance](#performance): ten
   short commands answered at once take ten polls and no sleep, and ten
-  answered 15 us late no sleep. Seeded: the hold removed; a fixed
+  answered at their second poll no sleep. Seeded: the hold removed; a fixed
   intensity of 3; a host's start failure returned; the wait's spin
   removed.
 * **`erx_blk_write`'s SDIO table**: every command word has the fields of

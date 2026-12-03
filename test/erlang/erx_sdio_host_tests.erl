@@ -26,12 +26,12 @@
 %% A card as the player holds it: its registers by {Function, Address}, what it does with
 %% a command (normal, silent: no event at all; timeout: the controller's command timeout;
 %% each optionally only for one command index), its R5 flags by address, the controller's
-%% pending `interrupt` bits, how many microseconds after a command its answer shows there
-%% and from when, the card interrupt's level, a transfer's remaining blocks and every call
+%% pending `interrupt` bits, how many polls after a command its answer shows there and
+%% how many are left, the card interrupt's level, a transfer's remaining blocks and every call
 %% the host made.
 card(Options) ->
     Player = spawn_link(fun() -> play(maps:merge(#{regs => #{}, mode => normal, flags => #{}, pending => 0,
-                                                   delay => 0, shown => none,
+                                                   delay => 0, hidden => 0,
                                                    level => false, resp => 0, arg => 0, blk => 0,
                                                    blocks => [], written => <<>>, log => []},
                                                  Options)) end),
@@ -61,12 +61,10 @@ device({read_field, control1, clock_int_stable}, C) -> {1, C};
 device({read_field, control1, _Reset}, C) -> {0, C};
 device({read_field, control0, power_on}, C) -> {1, C};
 device({read, present}, C) -> {0, C};
-device({read, interrupt}, #{pending := P, level := Level, shown := Shown} = C) ->
-    Pending = case Shown =:= none orelse erlang:monotonic_time(microsecond) >= Shown of
-                  true -> P;
-                  false -> 0
-              end,
-    {Pending bor card_bit(Level, C), C};
+device({read, interrupt}, #{hidden := Hidden, level := Level} = C) when Hidden > 0 ->
+    {card_bit(Level, C), C#{hidden := Hidden - 1}};
+device({read, interrupt}, #{pending := P, level := Level} = C) ->
+    {P bor card_bit(Level, C), C};
 device({read, {resp, 0}}, #{resp := R} = C) -> {R, C};
 device({write, interrupt, V}, #{pending := P} = C) -> {ok, C#{pending := P band bnot V}};
 device({write, arg, A}, C) -> {ok, C#{arg := A}};
@@ -137,7 +135,7 @@ r5(Addr, Byte, #{flags := Flags}) -> maps:get(Addr, Flags, 0) bor Byte.
 
 respond(Response, Also, #{pending := P, delay := Delay} = C) ->
     C#{resp := Response, pending := P bor ?ERX_HW_SDHCI_INTERRUPT_RESPONSE_MASK bor Also,
-      shown := erlang:monotonic_time(microsecond) + Delay}.
+      hidden := Delay}.
 
 %%% Helpers
 
@@ -273,15 +271,15 @@ transfer_deadline_test_() ->
     end}.
 
 %% A short command costs one poll when the card has answered by then, and no sleep when it
-%% answers within the spin, sdio_spin_us; one about 15 us late is the short command of
-%% docs/design-wifi.md, "Performance". Sleeps are counted as the host's calls of timer:sleep/1.
+%% answers within the spin, sdio_spin_us, here at the second poll, which follows the first
+%% at once (docs/design-wifi.md, "Performance"). Sleeps are counted as the host's calls of timer:sleep/1.
 short_command_cost_test() ->
     Reads = lists:duplicate(10, {read, 1, 0}),
     {Record, Host, Ref} = attached(#{}),
     Before = polls(Record),
     {{ok, _}, Sleeps} = sleeps(Host, fun() -> ?H:run(Host, Ref, Reads, ?CALL_MS) end),
     ?assertEqual({10, 0}, {polls(Record) - Before, Sleeps}),
-    ok = set(Record, delay, 15),
+    ok = set(Record, delay, 1),
     {{ok, _}, LateSleeps} = sleeps(Host, fun() -> ?H:run(Host, Ref, Reads, ?CALL_MS) end),
     ?assertEqual(0, LateSleeps),
     stop(Host).

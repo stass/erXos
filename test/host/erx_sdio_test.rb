@@ -26,7 +26,8 @@ class ErxSdioTest < Minitest::Test
   SDIO_HOST = 'erlang/apps/erx_blk/src/erx_sdio_host.erl'
   SDIO_SUP = 'erlang/apps/erx_blk/src/erx_sdio_sup.erl'
 
-  # Each fault: the module, the text replaced, its replacement, the cases that catch it,
+  # Each fault: the module, the text replaced, its replacement, the cases that catch it (a
+  # module, or the one case of erx_sdio_host_tests that guards it, run alone),
   # and how they end: a failed case, or, for a deadline the fault takes away, a case that
   # outlives its EUnit timeout and is cancelled.
   Fault = Data.define(:name, :source, :from, :to, :cases, :ends) do
@@ -104,62 +105,62 @@ class ErxSdioTest < Minitest::Test
     Fault.new(name: 'signal enable written', source: SDHCI,
               from: 'mask(erx_blk_sd_regs:write(Regs, irpt_en, 0), false).',
               to: 'mask(erx_blk_sd_regs:write(Regs, irpt_en, erx_blk_sd_host:enable_mask()), false).',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'attach_brings_the_card_up_test'),
     Fault.new(name: 'polled wait without its deadline', source: SDHCI,
               from: 'case now_ms() < Deadline andalso word(Regs, Delivery, Deadline) of',
               to: 'case true andalso word(Regs, Delivery, Deadline) of',
-              cases: 'erx_sdio_host_tests', ends: :cancelled),
+              cases: 'silent_card_meets_the_command_deadline_test_', ends: :cancelled),
     Fault.new(name: 'command deadline of a minute', source: SDIO_HOST,
               from: '-define(STEP_MS, 1000).', to: '-define(STEP_MS, 60000).',
-              cases: 'erx_sdio_host_tests', ends: :cancelled),
+              cases: 'silent_card_meets_the_command_deadline_test_', ends: :cancelled),
     Fault.new(name: 'attach without the reset for all', source: SDIO_HOST,
               from: '{ok, Reset} ?= erx_blk_sdhci:reset(Regs, reset_all),', to: '{ok, Reset} ?= {ok, Regs},',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'attach_brings_the_card_up_test'),
     Fault.new(name: 'device error leaves the attachment running', source: SDIO_HOST,
               from: 'S#state{regs = erx_blk_sdhci:mask(Regs, false), client = C#client{broken = true, armed = false}};',
               to: 'S#state{regs = Regs, client = C};',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'device_error_needs_attach_test'),
     Fault.new(name: 'stale reference runs', source: SDIO_HOST,
               from: 'handle_call({run, Ref, Steps}, _From, #state{client = #client{ref = Ref}} = S) ->',
               to: 'handle_call({run, _Ref, Steps}, _From, #state{client = #client{}} = S) ->',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'device_error_needs_attach_test'),
     Fault.new(name: 'client end not taken', source: SDIO_HOST,
               from: "#state{client = #client{monitor = MRef}} = S) ->\n    {noreply, detach(S)};",
               to: "#state{client = #client{monitor = MRef}} = S) ->\n    {noreply, S};",
-              cases: 'erx_sdio_host_tests'),
+              cases: 'busy_and_client_end_test'),
     Fault.new(name: 'card interrupt left in the status enable at its notice', source: SDIO_HOST,
               from: 'S#state{regs = erx_blk_sdhci:mask(Regs, false), client = C#client{armed = false}};',
               to: 'S#state{regs = Regs, client = C#client{armed = false}};',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'card_interrupt_test_'),
     Fault.new(name: 'a poll not tied to its attachment', source: SDIO_HOST,
               from: 'handle_info({poll, Ref}, #state{regs = Regs, client = #client{ref = Ref} = C} = S) ->',
               to: 'handle_info({poll, _Ref}, #state{regs = Regs, client = C} = S) ->',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'client_end_masks_the_card_interrupt_test'),
     # The host's hold removed: a defect met at every attach would restart it at once, and
     # the supervisor would end at its intensity.
     Fault.new(name: 'host lives no hold', source: SDIO_HOST,
               from: 'erx_driver_hold:wait(Started, ?HOLD_MS).', to: 'ok = erx_driver_hold:wait(Started, 1).',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'host_restarts_are_paced_test_'),
     # A fixed intensity in place of the one the hold derives: the supervisor gives up.
     Fault.new(name: 'supervisor gives up at 3', source: SDIO_SUP,
               from: 'intensity => erx_driver_hold:starts_within(Period, ?ERX_SDIO_HOST_HOLD_MS),',
               to: 'intensity => 3 + 0 * erx_driver_hold:starts_within(Period, ?ERX_SDIO_HOST_HOLD_MS),',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'host_restarts_are_paced_test_'),
     # A host start's failure returned: erx_blk_sup, and with it the storage domain, fails.
     Fault.new(name: 'host start failure returned', source: SDIO_SUP,
               from: 'Failed -> log("the SDIO host is not started: ~0p", [Failed]), ignore',
               to: 'Failed -> Failed',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'start_failure_is_ignore_test'),
     # The polled wait sleeps after every empty poll: each short command pays a 1 ms sleep.
     Fault.new(name: 'polled wait without its spin', source: SDHCI,
               from: 'ok = back_off(now_us() - Since < SpinUs, PollMs, Deadline),',
               to: 'ok = back_off(now_us() - Since < 0 * SpinUs, PollMs, Deadline),',
-              cases: 'erx_sdio_host_tests'),
+              cases: 'short_command_cost_test'),
     # A byte-mode CMD53 longer than the function's block size.
     Fault.new(name: 'byte mode past the block size', source: SDIO_HOST,
               from: 'mode(Len, Size) when is_integer(Size), Len =< Size, Len =< ?BYTE_MODE_MAX -> bytes;',
               to: 'mode(Len, Size) when is_integer(Size), Len =< ?BYTE_MODE_MAX -> bytes;',
-              cases: 'erx_sdio_host_tests')
+              cases: 'mode_test')
   ].freeze
 
   def test_sdio_cores_pass_under_eunit
@@ -189,8 +190,9 @@ class ErxSdioTest < Minitest::Test
   private
 
   def eunit(work, cases)
+    spec = cases.match?(/_test_?\z/) ? ErlangBuild.eunit_spec(TESTS, cases) : cases
     ErlangBuild.capture_eunit('gtimeout', '-k', '10', '300', ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                              '-eval', ErlangBuild.eunit_eval(cases),
+                              '-eval', ErlangBuild.eunit_eval(spec),
                               chdir: work, stdin_data: '')
   end
 end
