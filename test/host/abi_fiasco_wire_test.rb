@@ -126,7 +126,8 @@ class AbiFiascoWireTest < Minitest::Test
   # argument to an effect taking a space, ends an object by its record's index, reads a
   # capability field's word from its request, turns a request word into a task index or an
   # own thread's, calls a task-side call that takes a raw handle (which in the root names the
-  # root's own table), or maps a device page; unchanged, each builds.
+  # root's own table), maps a device page, or hands a page to the root's page pool; unchanged,
+  # each builds.
   BODY_SEEDS = {
     'a memory argument where a space belongs' =>
       ['body_memory.c',
@@ -182,7 +183,13 @@ class AbiFiascoWireTest < Minitest::Test
        "bool seeded(const erx_fiasco_image_slice_view_t *request, uint32_t *index);\n" \
        "bool\nseeded(const erx_fiasco_image_slice_view_t *request, uint32_t *index)\n{\n" \
        "\treturn (erx_fiasco_thread_handle_index(request->first, index));\n}\n",
-       /undeclared function 'erx_fiasco_thread_handle_index'/]
+       /undeclared function 'erx_fiasco_thread_handle_index'/],
+    "a request word handed to the root's page pool as a page" =>
+      ['body_vm.c',
+       "void seeded(const erx_fiasco_image_slice_view_t *request);\n" \
+       "void\nseeded(const erx_fiasco_image_slice_view_t *request)\n{\n" \
+       "\terx_fiasco_vm_records.give((uintptr_t)request->first);\n}\n",
+       /undeclared identifier 'erx_fiasco_vm_records'/]
   }.freeze
 
   def test_a_body_reaches_no_record_but_through_an_admitted_argument

@@ -32,6 +32,7 @@
 #include "liberx/backend/fiasco/object_impl.h"
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_records_impl.h"
 
 /* What a budget record keeps besides its parent, which is its object record's budget. */
 typedef struct budget_row {

@@ -28,6 +28,7 @@
 #include "liberx/backend/fiasco/service_task_impl.h"
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
+#include "liberx/backend/fiasco/vm_records_impl.h"
 
 /*
  * A space's fault gate: none, as the launcher makes them; gone, once the gate its

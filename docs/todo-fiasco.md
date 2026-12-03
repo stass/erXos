@@ -1067,9 +1067,17 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `core/handles.h`, whose index-taking table functions it cannot call only because it holds no table pointer.
   Declare the dispatch and the admission entry in headers only `service.c`, `object.c` and the dispatch include and the table's raw functions in one only `handles.c`
   and `object.c` include.
+* [Medium] Fiasco backend, the boot inits in body headers (`object.h`, `budget.h`, `fault_gate.h`, `vm.h`):
+  `erx_fiasco_object_init`, `erx_fiasco_budget_init`, `erx_fiasco_gate_init` and `erx_fiasco_vm_init` are
+  declared in headers body files include, so a body that called one would rebuild the root's tables over the
+  pool and forget every record and handle table. Declare each in its owner's `_impl.h`, with `service_task.c`
+  and the root's boot, their callers, among the owners, so `fiasco-private-headers` keeps them from bodies.
 * [Medium] Fiasco backend, the bodies' build checks (`fiasco-private-headers`, `fiasco-body-includes` in
-  `fiasco_seam.rb`): both read include text, so a macro in an allowed header could hide a call, a namesake of a
-  kernel private header matches by its whole path only, and `service.h` repeats `api.h`'s prototypes by hand.
+  `fiasco_seam.rb`): both read include text, so a macro in an allowed header could hide a call (a pasted
+  `erx_fiasco_body_<call>` name gets past `fiasco-body-entry-callers` the same way), a namesake of a
+  kernel private header matches by its whole path only, a body file that declares a private header's symbol
+  itself (`extern const erx_backend_grow_pages_t erx_fiasco_vm_records;`) builds and links, and `service.h`
+  repeats `api.h`'s prototypes by hand.
   A check of each body's object file, its undefined symbols through `llvm-nm` or the compiler's `.d` files against
   the list of effects a body may call, reads what the body calls and replaces both lists; a seeded call from a
   body file would fail it.

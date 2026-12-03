@@ -40,6 +40,9 @@ module Erx
                                                   ../../../test/guest/native_task/program.c],
       'liberx/backend/fiasco/time_impl.h' => %w[service_task.c time_page.c],
       'liberx/backend/fiasco/vm_impl.h' => %w[irq.c object.c service.c service_task.c slice.c time_page.c vm.c],
+      # The root pool's take and give, whose give takes back any page it is handed: the modules that
+      # keep the service's own tables.
+      'liberx/backend/fiasco/vm_records_impl.h' => %w[budget.c fault_gate.c object.c service_task.c vm.c],
       # Any physical page into the root: vm.c and the device shims the root runs itself.
       'liberx/backend/fiasco/vm_device_impl.h' => %w[bcm2711_pins.c pm_wdt.c rng200.c vc_mbox.c vm.c
                                                      ../../../test/fixtures/fiasco_bcm2711_pins_driver.c],
@@ -97,7 +100,7 @@ module Erx
     # effects and the cores those bring. None declares a call that takes a raw handle, which
     # in the root would name the root's own table (include/erx/dom_lib.h does); a header not
     # listed here is refused until it is.
-    FIASCO_BODY_STANDARD_HEADERS = %w[stdbool.h stddef.h stdint.h].freeze
+    FIASCO_BODY_STANDARD_HEADERS = %w[stdatomic.h stdbool.h stddef.h stdint.h].freeze
     FIASCO_BODY_PUBLIC_HEADERS = %w[abi.h cdefs.h core/abi_boot.h core/abi_crash.h core/boot_handoff.h core/boot_pair.h
                                     core/boot_range.h core/crash.h core/dt.h core/rng.h core/rng200.h core/rng_seed.h
                                     core/watchdog.h watchdog.h].map { |header| "erx/#{header}" }.freeze
@@ -116,23 +119,40 @@ module Erx
       %r{#{INCLUDE}(?!\s*(?:<(?:#{standard.source})>|"(?:#{quoted.source})"))\s*\S.*}
     end
 
-    # The body files and every tree header they reach through a quoted include, resolved as
-    # the compiler resolves it (beside the includer, from the tree's root, from include/). The
-    # queue grows as it is walked, and each file is read once.
+    # The body files and every header they reach through a quoted include, resolved by the
+    # names the compiler tries (beside the includer, from the tree's root, from include/), each
+    # in the tree or in the generated tree that mirrors it (build/gen, which the compiler also
+    # searches; Generated refuses a tree file at a generated path), so the generated wire.h and erx/abi.h are walked and named by the paths
+    # they mirror, as the chokepoint check names them. The queue grows as it is walked, and
+    # each file is read once, under the generated tree's lock.
     def self.fiasco_body_reach
       queue = Dir.glob('liberx/backend/fiasco/body_*.c', base: REPOSITORY).sort
-      queue.each_with_object([]) do |path, reached|
-        next if reached.include?(path)
-
-        reached << path
-        File.read(File.join(REPOSITORY, path)).scan(/^\s*#\s*include\s*"([^"]+)"/).flatten.each do |name|
-          found = [File.join(File.dirname(path), name), name, File.join('include', name)]
-                  .find { |candidate| File.file?(File.join(REPOSITORY, candidate)) }
-          queue << found if found
+      reached = []
+      Generated.ensure(root: REPOSITORY) do |tree|
+        located = lambda do |path|
+          [REPOSITORY, tree.output].map { |base| File.join(base, path) }.find { |candidate| File.file?(candidate) }
         end
-      end.sort.freeze
+        queue.each do |path|
+          next if reached.include?(path)
+
+          reached << path
+          File.read(located.call(path)).scan(/^\s*#\s*include\s*"([^"]+)"/).flatten.each do |name|
+            found = [File.join(File.dirname(path), name), name, File.join('include', name)].find(&located)
+            queue << found if found
+          end
+        end
+      end
+      reached.sort.freeze
     end
     FIASCO_BODY_REACH = fiasco_body_reach
+    # The thin bodies' entry points each body file defines (a definition opens a line with its
+    # name), which that file alone of the body files may name.
+    FIASCO_BODY_ENTRIES = Dir.glob('liberx/backend/fiasco/body_*.c', base: REPOSITORY).sort
+                             .to_h do |path|
+                               [path, File.read(File.join(REPOSITORY, path)).scan(/^(erx_fiasco_body_\w+)\(/).flatten]
+                             end
+                             .reject { |_, entries| entries.empty? }
+                             .transform_values { |entries| /\A(?:#{entries.join('|')})\z/ }.freeze
 
     # What keeps Fiasco's interface behind its backend and the glue, with the
     # Fiasco backend's own pending rules: the seam every core and domain sits above.
@@ -306,6 +326,7 @@ module Erx
         liberx/backend/fiasco/vm.h
         liberx/backend/fiasco/vm_device_impl.h
         liberx/backend/fiasco/vm_impl.h
+        liberx/backend/fiasco/vm_records_impl.h
         liberx/backend/fiasco/vm_rules.c
         liberx/backend/fiasco/vm_rules.h
         liberx/backend/fiasco/object.c
@@ -689,7 +710,27 @@ module Erx
                   'liberx/backend/fiasco/body_time.c' => "#include <liberx/backend/api.h>\n",
                   'liberx/backend/fiasco/body_space.c' => "#include \"erx/dom_lib.h\"\n",
                   'liberx/backend/fiasco/body_gate.c' => "#include <budget_impl.h>\n",
-                  'liberx/backend/fiasco/budget.h' => "#include \"liberx/backend/api.h\"\n" }
+                  'liberx/backend/fiasco/budget.h' => "#include \"liberx/backend/api.h\"\n",
+                  'liberx/backend/fiasco/generated/wire.h' => "#include \"liberx/backend/fiasco/service.h\"\n" }
+        ),
+        # The thin bodies' entry points (erx_fiasco_body_<call>, which the generated wire.h
+        # declares) take a request's admitted arguments and run its effect; called from
+        # anywhere but the dispatch, they would run it with arguments admitted for another
+        # call, or none. Only the generated dispatch, wire.c, calls one, and wire.h declares
+        # them; a body file names only its own, which it defines.
+        Chokepoints::Forbidden.new(
+          name: 'fiasco-body-entry-callers',
+          rule: 'only the generated dispatch calls a body entry point (erx_fiasco_body_<call>); ' \
+                'a body file names only its own',
+          design: "#{FIASCO}#handles",
+          scope: ERXOS_C,
+          pattern: /\berx_fiasco_body_\w+/,
+          sites: [Chokepoints::Site.new(glob: 'liberx/backend/fiasco/generated/wire.[ch]'),
+                  *FIASCO_BODY_ENTRIES.map { |body, entries| Chokepoints::Site.new(glob: body, permits: entries) }],
+          seed: { 'liberx/backend/fiasco/service.c' =>
+                    "static const void *const f[] = {\nerx_fiasco_body_mem_seal,\n};\n",
+                  'liberx/backend/fiasco/body_vm.c' =>
+                    "void\nf(void)\n{\n\t(void)erx_fiasco_body_mem_seal(0, 0, 0, 0);\n}\n" }
         ),
         # A request's effects run only from its body file, which the dispatch calls with the
         # arguments admission gave; an owner's module calling another module's effect would run

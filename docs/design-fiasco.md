@@ -349,7 +349,9 @@ declares the record at an index and an object's end, keep and mapping counts, `b
 budget's sweeps, `service_task_impl.h` the task rows, `vm_impl.h` the range operations on a task's
 index, and `time_impl.h`, `thread_impl.h`, `slice_impl.h`, `group_impl.h` and `fault_gate_impl.h` the
 same for the time page, the threads, the slices, the groups and the fault gates; `vm_device_impl.h`
-maps any physical page into the root, so only `vm.c` and the root's device shims include it. Only owner
+maps any physical page into the root, so only `vm.c` and the root's device shims include it, and
+`vm_records_impl.h` gives the root pool's take and give, which only the modules that keep the service's
+tables include. Only owner
 modules include an `_impl.h`, and the generated `wire_impl.h` and `wire_admitted.h` only `object.c`,
 `object_impl.h` and the dispatch. A body file includes only the headers a fixed list names,
 `object.h`, the owners' public headers that declare effects over admitted arguments,
@@ -357,7 +359,8 @@ modules include an `_impl.h`, and the generated `wire_impl.h` and `wire_admitted
 task-side calls that take a raw handle (`erx_cap_close`, `erx_cap_dup`, `erx_space_create` and
 the others): in the root such a handle names the root's own table, so a body that called one
 would act for its caller on an object no admission checked. The `fiasco-private-headers` and
-`fiasco-body-includes` build checks keep both. So a body holds nothing that names an object or a
+`fiasco-body-includes` build checks keep both, and `fiasco-body-entry-callers` keeps the thin bodies'
+entry points, `erx_fiasco_body_<call>`, to the generated dispatch. So a body holds nothing that names an object or a
 task but its admitted arguments and its caller: no function it can call turns an integer into either,
 and no function it can see takes one but those residuals. Three things the checks do not reach are residuals of
 [the TODO](todo-fiasco.md): `object.h` declares `erx_fiasco_object_admit` and `wire.h` the dispatch, so a body could call
@@ -685,17 +688,20 @@ fault that test must catch:
     `erx_fiasco_object_admit` to `object.c` and the generated dispatch; `fiasco-private-headers` keeps
     every private header's include (`*_impl.h`, the generated `wire_impl.h` and `wire_admitted.h`) to its owner modules, and
     `vm_device_impl.h`'s to `vm.c` and the root's device shims; `fiasco-body-includes` fails a body
-    file, or a header it reaches, that includes a header outside the list of the standard headers, erXos's public
+    file, or a header it reaches in the tree or the generated tree (`wire.h`, `erx/abi.h`), that includes a header outside the list of the standard headers, erXos's public
     ones and the backend headers that declare no call taking a raw handle; and `fiasco-body-effect-callers` keeps
-    the calls of a request's effects (`erx_fiasco_*_body`) to the body files and each owner's own. Seeded bypasses, each
-    in a body file: a call of `erx_fiasco_object_admit` in `body_budget.c`, an include of `budget_impl.h` there
-    to reach a sweep, an include of `service.h` in `body_handle.c` to reach the task-side calls, and a call
-    of another owner's effect in `service_task.c`, each failing the build. A test that expects the build to
+    the calls of a request's effects (`erx_fiasco_*_body`) to the body files and each owner's own; and
+    `fiasco-body-entry-callers` keeps the calls of the thin bodies' entry points (`erx_fiasco_body_<call>`) to the
+    generated dispatch. Seeded bypasses: a call of `erx_fiasco_object_admit` in `body_budget.c`, an include of
+    `budget_impl.h` there to reach a sweep, an include of `service.h` in `body_handle.c`, or in the generated
+    `wire.h`, to reach the task-side calls, a call of another owner's effect in `service_task.c`, and a call of
+    `erx_fiasco_body_mem_seal` in `service.c`, each failing the build. A test that expects the build to
     fail (`test/host/abi_fiasco_wire_test.rb`) holds bodies that each fail to compile: one passing a memory argument
     where a space argument belongs, one calling an object's end by an integer index, one reading a request's
     capability word, which its view has no member for, and one calling the effects that take a task index,
     `erx_fiasco_time_page_map`, `erx_fiasco_task_cap` or `erx_fiasco_slice_image`, whose headers no body
-    includes. The dispatch's tie to its plans is the generator
+    includes, and one handing a request word to the root pool's `give`, which only the modules that keep the
+    service's tables reach (`vm_records_impl.h`). The dispatch's tie to its plans is the generator
     test of [Admission](#handles). The generator's refusals, a member without `caller`, a `cap`
     field no row names and a `call` member whose call takes a capability among them, are
     [design-abi.md](design-abi.md#verification)'s invalid-schema tests.
@@ -5221,7 +5227,7 @@ ran the code it claims to:
 | **Console handoff**, `dispatch_test.rb` and the console suite: each line once and in order across the take; a tab and an escape sequence logged after the take arrive escaped | the sink never switched: the service's write counter moves |
 | **Manifest check** | each kept property's seeded violation and each refusal's seeded record ([the table](#the-phase-1-manifest-check)) |
 | **Service decoder**: a fuzz target, and a task sending an unknown number, a wrong count, a bad index, a long payload | the word-count check removed |
-| **Chokepoints**: a Fiasco header outside the backend; `fiasco-charge`; `fiasco-admit-callers`; `fiasco-private-headers`; `fiasco-body-includes`; `fiasco-body-effect-callers` | the violation itself: an `l4_task_map`, an `l4_factory_create_irq` and an `l4_task_add_ku_mem` in `service.c` each fail the build, and so do a call of `erx_fiasco_object_admit` and an include of `budget_impl.h` in `body_budget.c` |
+| **Chokepoints**: a Fiasco header outside the backend; `fiasco-charge`; `fiasco-admit-callers`; `fiasco-private-headers`; `fiasco-body-includes`; `fiasco-body-effect-callers`; `fiasco-body-entry-callers` | the violation itself: an `l4_task_map`, an `l4_factory_create_irq` and an `l4_task_add_ku_mem` in `service.c` each fail the build, and so do a call of `erx_fiasco_object_admit` and an include of `budget_impl.h` in `body_budget.c`, an include of `service.h` in the generated `wire.h` and a reference to `erx_fiasco_body_mem_seal` in `service.c` |
 | **Production image**, `production_image`: device paths and windows against QEMU's tree; boots with the watchdog's numbers and exact argument count; refusals of an unknown `erx.` word and a small machine; the serial console; the TCG smoke boot with no host link | a wrong path, compatible or window; a console driver dropping input or output; a misread `root_memory` or a lost `-append`; a host link record handed without the word: eight more arguments and a root fault |
 | **The manifest's C reader**, `manifest_fuzz.c`: each table read back to its count | a row out of a table's range aborts it |
 | `make check-reproducible`: two builds byte-identical | a time or a build path reaching an output |

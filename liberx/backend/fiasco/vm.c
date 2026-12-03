@@ -55,6 +55,7 @@
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/backend/fiasco/vm_device_impl.h"
 #include "liberx/backend/fiasco/vm_impl.h"
+#include "liberx/backend/fiasco/vm_records_impl.h"
 #include "liberx/backend/fiasco/vm_rules.h"
 #include "liberx/backend/core/vm_table.h"
 

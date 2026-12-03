@@ -47,6 +47,7 @@
 #include "liberx/backend/fiasco/thread.h"
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/backend/fiasco/vm_impl.h"
+#include "liberx/backend/fiasco/vm_records_impl.h"
 
 static int	object_admitted_close(uint32_t, const erx_backend_admitted_t *, bool *, uint32_t *);
 static int	object_entry_close(uint32_t, uint64_t, bool *, uint32_t *);

@@ -10,7 +10,6 @@
 #include <stdint.h>
 
 #include "erx/cdefs.h"
-#include "liberx/backend/core/grow_table.h"
 #include "liberx/backend/core/vm_table.h"
 #include "liberx/backend/fiasco/generated/wire.h"
 #include "liberx/backend/fiasco/object.h"
@@ -54,8 +53,6 @@ uint64_t	erx_fiasco_vm_free_pages(void);
 uint64_t	erx_fiasco_vm_used_pages(void);
 /* How many pages the pool was built with, free or handed out. */
 uint64_t	erx_fiasco_vm_pool_pages(void);
-/* Pool pages for the service's own tables (docs/design-fiasco.md, "Table sizes"). */
-extern const erx_backend_grow_pages_t erx_fiasco_vm_records;
 
 /*
  * A range call's effect in the caller's own space or one it created, which the admitted

@@ -48,6 +48,7 @@
 #include "liberx/backend/fiasco/trace.h"
 #include "liberx/backend/fiasco/vm.h"
 #include "liberx/backend/fiasco/vm_impl.h"
+#include "liberx/backend/fiasco/vm_records_impl.h"
 #include "liberx/backend/fiasco/vm_rules.h"
 
 /* The two slots of a pair of the root's slot pool. */

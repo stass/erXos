@@ -5,6 +5,7 @@
 require_relative 'chokepoints'
 require_relative 'core_archive'
 require_relative 'declaration_files'
+require_relative 'generated'
 require_relative 'generated_abi'
 
 module Erx
