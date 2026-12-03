@@ -407,10 +407,10 @@ page_map_fresh(erx_backend_vm_table_t *table,
 	if (fresh == VM_FRESH_NOT)
 		return (true);
 	/* The plan counted this page, so the pool holds one for it. */
-	if (steps.take)
+	if (fresh == VM_FRESH_COMMITTED)
 		window = effects->take(addr);
 	if (effects->map(table->label, window, addr, steps.map) != 0) {
-		if (steps.take)
+		if (fresh == VM_FRESH_COMMITTED)
 			effects->give(window, addr);
 		return (false);
 	}

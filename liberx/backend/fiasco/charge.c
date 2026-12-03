@@ -61,9 +61,10 @@ _Static_assert(MAP_REFUSED == -(2000 + 16), "a map's refusal is Map_failed, 16, 
 _Static_assert(CREATE_REFUSED == -12, "a create's refusal is ENOMEM, 12");
 
 int
-erx_fiasco_charge_map(uint64_t task, l4_fpage_t page, uint64_t addr)
+erx_fiasco_charge_map(uint64_t task, uintptr_t window, unsigned rights, uint64_t addr)
 {
-	return (charged(l4_task_map((l4_cap_idx_t)task, L4_BASE_TASK_CAP, page, l4_map_control(addr, 0, 0)),
+	return (charged(l4_task_map((l4_cap_idx_t)task, L4_BASE_TASK_CAP, l4_fpage(window, L4_PAGESHIFT, rights),
+	    l4_map_control(addr, 0, 0)),
 	    MAP_REFUSED, "map"));
 }
 
@@ -181,7 +182,7 @@ charge_defect(const char *step, l4_ret_t status)
 	do
 		digits[count++] = (char)('0' + magnitude % 10);
 	while ((magnitude /= 10) != 0);
-	line_add(line, &used, sizeof(line), "erx: charge: the kernel answered a ");
+	line_add(line, &used, sizeof(line), "erx: charge: the kernel answered the step ");
 	line_add(line, &used, sizeof(line), step);
 	line_add(line, &used, sizeof(line), " with -");
 	while (count > 0 && used < sizeof(line) - 1)

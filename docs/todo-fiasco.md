@@ -223,12 +223,18 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   map item into the root, which charges the root's quota, outside `charge.c` and unseen by the `fiasco-charge`
   rule; a driver domain reaches it through a physical create, and its refusal answers `ERX_ERANGE`. Route
   sigma0's receives through `charge.c` with the same verdict, or name them in
-  [design-fiasco.md](design-fiasco.md#the-construction) as the one exception, answered `ERX_ENOMEM`.
+  [design-fiasco.md](design-fiasco.md#the-construction) as the one exception, answered `ERX_ENOMEM`. Which
+  status of `l4sigma0_map_iomem` is the quota's refusal and which is sigma0's own (RAM, a range it does not hold)
+  is defined only by sigma0's server and library, which live in `fiasco/l4re-core` and are not read here; the
+  fix waits on a record of those statuses made outside the tree.
 * [Low] 0.2 on Fiasco, the charge path: a refused object map keeps the mapping table's grown room
   (`vm_table.c`, `erx_backend_vm_map_object`); the `fiasco-charge` rule misses a raw
   IPC that spells the factory's or task's protocol as a number; the undo of a no-access page's fresh map keeps a
   write another thread made meanwhile; an IRQ handle's entry is written before its placement is accepted
   (`object.c`, `object_entry_place`), and is closed on a refusal.
+* [Low] readability, `liberx/backend/core/vm_table.c`: no mutant keeps a fresh mark past its call (`page_move`'s
+  rewrite), which needs a second call refused later in its range over a page the first committed; `count_takes`
+  keeps its own walk over the runs beside `pages_walk`.
 * [Medium] 0.2 on Fiasco, `liberx/backend/fiasco/service.h` (`:90`): paged objects are not offered, so
   `erx_mem_create_paged`, `erx_mem_supply` and `erx_mem_seal` answer `ERX_ENOTSUP` and no destination is ever
   sealed. Offer them as the call table's row says ([design-fiasco.md](design-fiasco.md#the-call-table)).

@@ -72,7 +72,7 @@ typedef struct erx_backend_vm_range {
  */
 typedef struct erx_backend_vm_page {
 	uint64_t	key;
-	uint64_t	window_and_state;	/* a window page's address, low bits the state and the state before the current call */
+	uint64_t	window_and_state;	/* a window page's address, low bits the state and the current call's fresh mark */
 } erx_backend_vm_page_t;
 
 /* A mapping record: [start, end) of the table shows the object's pages from offset on, with prot. */

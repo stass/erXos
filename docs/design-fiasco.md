@@ -2567,7 +2567,8 @@ removes one: an unmap names a task capability, and no task holds one. Fiasco pla
 (`Task::create`, `task.cpp:636-680`), and the root places in a task only three kinds, each through its own function of
 `charge.c` that names the kind and never a capability: the task's pager gate, its threads' semaphores and the IRQ objects
 of its handles. The one placement those reach is static in `charge.c`, the `fiasco-charge` rule keeps every map item
-there, and a call that names a capability does not build (`test/host/chokepoints_charge_test.rb`). So applying runs every fresh map of the plan first, in ascending address order,
+there (but a test guest's, which the root's receive refuses), the map takes a window page and no flexpage, and a
+call that names a capability does not build (`test/host/chokepoints_charge_test.rb`). So applying runs every fresh map of the plan first, in ascending address order,
 and only then the steps that cannot fail, also in ascending order. A fresh map Fiasco refuses unmaps the fresh maps before it,
 returns to the pool the pages the plan took, and answers `ERX_ENOMEM`; a committed page with no access whose fresh map is undone
 stays committed with no access, its contents kept. The call changes nothing, as a refused plan does, and the failure is the

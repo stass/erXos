@@ -22,8 +22,8 @@
  * unmapping and deleting alone, which take no kernel memory.
  */
 
-/* Maps the root's page, with the rights its flexpage carries, into task at addr. */
-int	erx_fiasco_charge_map(uint64_t task, l4_fpage_t page, uint64_t addr) ERX_WARN_UNUSED_RESULT;
+/* Maps the root's window page at window into task at addr, with Fiasco's page rights. */
+int	erx_fiasco_charge_map(uint64_t task, uintptr_t window, unsigned rights, uint64_t addr) ERX_WARN_UNUSED_RESULT;
 /*
  * The placements: each places one kind of the root's capabilities in task, and names no
  * capability, so what a task holds is a gate, a semaphore or an IRQ and never a task

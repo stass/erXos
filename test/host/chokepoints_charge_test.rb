@@ -52,6 +52,7 @@ class ChokepointsChargeTest < Minitest::Test
             'erx_fiasco_charge_place_irq(1, 0, 0)'
     assert_builds(kinds)
     refute_builds('erx_fiasco_charge_place(erx_fiasco_task_cap(2), erx_fiasco_task_cap(1), 0, 0)')
+    refute_builds('erx_fiasco_charge_map(erx_fiasco_task_cap(2), (l4_fpage_t){ 0 }, 0, 0)')
   end
 
   private

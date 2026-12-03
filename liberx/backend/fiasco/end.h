@@ -19,7 +19,8 @@
  */
 _Noreturn void	erx_fiasco_end(erx_fiasco_end_cause_t cause, const erx_fault_t *fault);
 /*
- * A refusal's end: line is a NUL-terminated fixed line of the root's own ending in a newline. On
+ * A refusal's end: line is a NUL-terminated line of the root's own, of fixed text and numbers the
+ * kernel answered, ending in a newline. On
  * the service thread, which owns the log, it follows the records the log still holds, so the
  * console shows them in the order written; on any other thread the ring is skipped, as at
  * every end off the service thread (end.c).

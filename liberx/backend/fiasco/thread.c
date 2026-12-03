@@ -153,6 +153,9 @@ erx_fiasco_irq_slot_cap(uint32_t index)
 uint64_t
 erx_fiasco_irq_object_cap(uint32_t irq)
 {
+	/* Past the IRQ objects lies the slot pool, which holds task capabilities. */
+	if (irq >= ERX_FIASCO_IRQS_MAX)
+		erx_fiasco_end_refused("erx: service: an IRQ object number past the machine's IRQ objects\n");
 	return (erx_fiasco_root_slot_cap(ERX_FIASCO_SLOT_IRQS + irq));
 }
 

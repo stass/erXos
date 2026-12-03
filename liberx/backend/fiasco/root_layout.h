@@ -93,7 +93,7 @@ uint64_t	erx_fiasco_root_slot_cap(uint32_t);
  * capability the root places there for an IRQ entry is what the holder triggers and acks.
  */
 uint64_t	erx_fiasco_irq_slot_cap(uint32_t index);
-/* The root's slot of the machine's IRQ object irq, below ERX_FIASCO_IRQS_MAX. */
+/* The root's slot of the machine's IRQ object irq; a number past ERX_FIASCO_IRQS_MAX ends the machine. */
 uint64_t	erx_fiasco_irq_object_cap(uint32_t irq);
 
 #endif /* ERX_FIASCO_ROOT_LAYOUT_H */

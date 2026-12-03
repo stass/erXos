@@ -74,7 +74,7 @@ class FiascoVmTest < Minitest::Test
     'a refused call left undone' => ['vm_table.c', '(void)pages_walk(table, effects, start, refused, target, page_unmap_fresh);', '(void)pages_walk(table, effects, refused, refused, target, page_unmap_fresh);', 'a page has the wrong rights'],
     'the fresh mark not stamped' => ['vm_table.c', '(uint64_t)steps.after | ((uint64_t)fresh << VM_FRESH_SHIFT);', '(uint64_t)steps.after;', 'a page has the wrong rights'],
     'a raise over no access taken for no fresh map' => ['vm_table.c', 'return (before == ERX_BACKEND_PAGE_NONE ? VM_FRESH_RIGHTS : VM_FRESH_NOT);', 'return (VM_FRESH_NOT);', 'a raise where no page is mapped'],
-    'an undo gives back a page the call did not take' => ['vm_table.c', 'return (before == ERX_BACKEND_PAGE_NONE ? VM_FRESH_RIGHTS : VM_FRESH_NOT);', 'return (before == ERX_BACKEND_PAGE_NONE ? VM_FRESH_COMMITTED : VM_FRESH_NOT);', "the pool's count does not add up"],
+    'rights over no access taken for a commit' => ['vm_table.c', 'return (before == ERX_BACKEND_PAGE_NONE ? VM_FRESH_RIGHTS : VM_FRESH_NOT);', 'return (before == ERX_BACKEND_PAGE_NONE ? VM_FRESH_COMMITTED : VM_FRESH_NOT);', 'a page lost its contents'],
     'a refused object map keeps its maps' => ['vm_table.c', "\t\t\t\teffects->unmap(table->label, addr + undone, VM_RIGHTS_ALL);\n", '', 'a refused object map left a page mapped'],
     'a splitting release takes no room' => ['vm_table.c', "\tif (request->op == ERX_BACKEND_VM_RELEASE && ranges_split(table, plan->start, end)) {\n", "\tif (false) {\n", "a run written outside the table's room"],
     'a reserve takes no room' => ['vm_table.c', "\treturn (plan_one_more_run(table, plan));\n", "\treturn (0);\n", "a run written outside the table's room"],

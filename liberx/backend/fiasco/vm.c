@@ -783,8 +783,7 @@ vm_no_unmap(uint32_t label, uint64_t addr, uint32_t rights)
 static int
 vm_map(uint32_t label, uintptr_t window, uint64_t addr, uint32_t prot)
 {
-	return (erx_fiasco_charge_map(erx_fiasco_task_cap(vm_label_task(label)), l4_fpage(window, L4_PAGESHIFT,
-	    fpage_rights(prot)), addr));
+	return (erx_fiasco_charge_map(erx_fiasco_task_cap(vm_label_task(label)), window, fpage_rights(prot), addr));
 }
 
 /* A raise of rights over a present entry takes no kernel memory, so its refusal is the root's defect. */

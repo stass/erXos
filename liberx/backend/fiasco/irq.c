@@ -378,10 +378,14 @@ int
 erx_fiasco_irq_place(uint32_t task, uint32_t record, uint64_t handle, uint32_t rights)
 {
 	const uint32_t index = ERX_BACKEND_HANDLE_NUMBER(handle) - 1;
+	const irq_object_t *const object = irq_of(record);
 
 	if ((rights & (ERX_HR_TRIGGER | ERX_HR_ACK)) == 0)
 		return (ERX_OK);
-	return (erx_fiasco_charge_place_irq(task, (uint32_t)(irq_of(record) - irq_objects), index));
+	/* Every live IRQ record has its object, so a record with none is the root's defect. */
+	if (object == NULL)
+		erx_fiasco_end_refused("erx: service: an IRQ record with no object\n");
+	return (erx_fiasco_charge_place_irq(task, (uint32_t)(object - irq_objects), index));
 }
 
 void
