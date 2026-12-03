@@ -113,6 +113,11 @@ module Erx
       missing = %i[symbol type bound id].reject { |key| open.key?(key) }
       raise Refused, "walkers.txt:#{number}: the walk of #{open[:kind]} has no #{missing.join(', ')}; take the bundle again" unless missing.empty?
       raise Refused, "walkers.txt:#{number}: the walk of #{open[:kind]} keeps no class; take the bundle again" if open[:only].empty?
+      types = [open[:type], open[:id].type, *open[:context]&.field&.type, *open[:attributes].map { |each| each.field.type }]
+      open[:only].each_value do |only|
+        lacking = types - only.parts.keys
+        raise Refused, "walkers.txt:#{number}: #{only.name} gives no offset of #{lacking.join(', ')}; take the bundle again" unless lacking.empty?
+      end
 
       flags = open.delete(:flags)
       Walk.new(**open, attributes: open[:attributes].map { |each| each.with(flags: flags.fetch(each.flags, []).freeze) })

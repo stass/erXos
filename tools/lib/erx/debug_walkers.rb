@@ -249,7 +249,7 @@ module Erx
       def id
         line = one('id')
         found = field(line, line.words[1])
-        refuse(line, "#{line.words[1]} is #{found.encoding}, not an integer") unless %w[unsigned signed].include?(found.encoding) && !found.bits
+        refuse(line, "#{line.words[1]} is #{found.encoding}, not an unsigned integer") unless found.encoding == 'unsigned' && !found.bits
         found
       end
 
