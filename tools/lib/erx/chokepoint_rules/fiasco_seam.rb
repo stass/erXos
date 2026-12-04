@@ -505,6 +505,11 @@ module Erx
                   # host test's driver and fuzz target, which never end a machine.
                   Chokepoints::Site.new(glob: 'include/erx/core/machine_stop.h'),
                   Chokepoints::Site.new(glob: 'kernel/core/machine_stop.c'),
+                  # The generated ABI headers define the words (the fiasco_pfc_shutdown rows of
+                  # abi/erx_abi.txt, their one source) and send nothing: they may hold the words,
+                  # never a platform control call.
+                  Chokepoints::Site.new(glob: 'include/erx/abi.h', permits: /\AERX_FIASCO_PFC_SHUTDOWN\w*\z/),
+                  Chokepoints::Site.new(glob: 'include/erx/core/abi_stop.h', permits: /\AERX_FIASCO_PFC_SHUTDOWN\w*\z/),
                   # The kernel's side, which decodes the request through the core and never sends one.
                   Chokepoints::Site.new(glob: 'fiasco/kernel/src/erx/erx_machine_stop.cpp'),
                   Chokepoints::Site.new(glob: 'test/fixtures/machine_stop_driver.c'),
