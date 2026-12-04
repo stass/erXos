@@ -38,10 +38,7 @@ envelopes (mint/3, lent/2).
 -export([mint_init/2]).
 -export([init/1, admit/3]).
 
--export_type([offered/0]).
 
--type offered() :: #{lladdr := <<_:48>>, mtu := ?ERX_ETHER_MTU_MIN..?ERX_ETHER_MTU_MAX,
-                     credit := 1..?ERX_ETHER_CREDIT_MAX}.
 
 %%% The network domain's side: the mint and its facets
 
@@ -128,7 +125,7 @@ started({ok, Sup, Ref}, #{credit := Credit}, S) ->
         {driver, Driver, worker, _} when is_pid(Driver) ->
             {reply, {ok, #{driver => Driver, ref => Ref, credit => Credit}}, S#{link := Sup}};
         _Ended ->
-            {refuse, failed, S}
+            {refuse, failed, S#{link := Sup}}
     end;
 started({error, {already_started, _Other}}, _Offered, S) ->
     {refuse, busy, S};
@@ -148,7 +145,7 @@ address other than zero, as `wlan0`'s own address is (docs/design-wifi.md, "The 
 "The address"); `mtu`, from ether_mtu_min to ether_mtu_max; and `credit`, from 1 to
 ether_credit_max frames (abi/services/ether.txt). Anything else is `error`.
 """.
--spec offered(term()) -> {ok, offered()} | error.
+-spec offered(term()) -> {ok, erx_ether_message:offer()} | error.
 offered(#{lladdr := <<Group:8, _:40>> = Lladdr, mtu := Mtu, credit := Credit} = Offer)
   when map_size(Offer) =:= 3, Group band 1 =:= 0, Lladdr =/= <<0:48>>,
        is_integer(Mtu), Mtu >= ?ERX_ETHER_MTU_MIN, Mtu =< ?ERX_ETHER_MTU_MAX,

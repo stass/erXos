@@ -127,6 +127,12 @@ goes to the document of the subsystem its component pointer names.
   intensity. Fix: charge the account in the driver's event step, and have the facet
   answer `busy` until the last link it started is `?HOLD_MS` old, a replacement of the
   lender's own link included, with a test of each.
+* [Low] The `wlan0` facet's replacement of its own link (erx_ether, `start_interface`)
+  ends the link by its name, after start_child found the name held by that link's pid:
+  if the link ends in between and another grantee's facet starts its link under the
+  name, the replacement ends that domain's link. Reachable only when the manifest grants
+  one lent name to two domains. Fix: start every link of one interface through its mint,
+  so the check and the replacement are one step.
 * [Low] The chip process's messages to the lent link's driver (erx_ether_lender:link/3,
   credit/3, plain sends to a process of the network domain) can suspend it on a busy
   distribution lane, so a network domain that stops reading can hold the process that

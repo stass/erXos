@@ -315,36 +315,38 @@ lend(Input, State) ->
     effects(fun(Running) -> lend_step(Input, Running) end, State).
 
 %% The core's answer to Input carried out, in order; an action that makes a handle the
-%% core needs hands it back as the next input.
+%% core needs answers the input that hands it back, given to the core once every action
+%% of the answer has run, so no action runs on a state its own answer did not make.
 lend_step(Input, #state{lend = Lend} = State) ->
     {Actions, Next} = erx_bwfm_lend:next(Input, Lend),
-    lists:foldl(fun lend_effect/2, State#state{lend = Next}, Actions).
+    {Inputs, Carried} = lists:foldl(fun lend_effect/2, {[], State#state{lend = Next}}, Actions),
+    lists:foldl(fun lend_step/2, Carried, lists:reverse(Inputs)).
 
-lend_effect({offer, Offer, Ms}, #state{find = Find} = State) ->
+lend_effect({offer, Offer, Ms}, {Inputs, #state{find = Find} = State}) ->
     case Find() of
-        undefined -> lend_step(no_facet, State);
-        Facet -> lend_step({asked, erx_ether_lender:offer(Facet, Offer), erlang:start_timer(Ms, self(), lend)}, State)
+        undefined -> {[no_facet | Inputs], State};
+        Facet -> {[{asked, erx_ether_lender:offer(Facet, Offer), erlang:start_timer(Ms, self(), lend)} | Inputs], State}
     end;
-lend_effect({pause, Ms}, State) ->
-    lend_step({paused, erlang:start_timer(Ms, self(), lend)}, State);
-lend_effect({abandon, Asked}, State) ->
-    lend_step({answer, erx_ether_lender:abandon(Asked)}, State);
-lend_effect({cancel, Timer}, State) ->
+lend_effect({pause, Ms}, {Inputs, State}) ->
+    {[{paused, erlang:start_timer(Ms, self(), lend)} | Inputs], State};
+lend_effect({abandon, Asked}, {Inputs, State}) ->
+    {[{answer, erx_ether_lender:abandon(Asked)} | Inputs], State};
+lend_effect({cancel, Timer}, {Inputs, State}) ->
     _ = erlang:cancel_timer(Timer),
-    State;
-lend_effect({link, Driver, Ref, Link}, State) ->
+    {Inputs, State};
+lend_effect({link, Driver, Ref, Link}, {Inputs, State}) ->
     ok = erx_ether_lender:link(Driver, Ref, Link),
-    State;
-lend_effect({monitor, Driver}, State) ->
+    {Inputs, State};
+lend_effect({monitor, Driver}, {Inputs, State}) ->
     _ = monitor(process, Driver),
-    State;
-lend_effect({credit, Driver, Ref, N}, State) ->
+    {Inputs, State};
+lend_effect({credit, Driver, Ref, N}, {Inputs, State}) ->
     ok = erx_ether_lender:credit(Driver, Ref, N),
-    State;
-lend_effect({log, Format, Arguments}, State) ->
+    {Inputs, State};
+lend_effect({log, Format, Arguments}, {Inputs, State}) ->
     log(Format, Arguments),
-    State;
-lend_effect({stop, Why}, _State) ->
+    {Inputs, State};
+lend_effect({stop, Why}, _Carried) ->
     throw({stop, Why}).
 
 %%% Effects

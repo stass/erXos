@@ -45,10 +45,10 @@ class ErxBwfmTest < Minitest::Test
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
     Fault.new(name: 'the offer without its deadline', source: BWFM,
-              from: 'erlang:start_timer(Ms, self(), lend)}, State)', to: 'make_ref()}, State)',
+              from: 'erx_ether_lender:offer(Facet, Offer), erlang:start_timer(Ms, self(), lend)}', to: 'erx_ether_lender:offer(Facet, Offer), make_ref()}',
               case_name: 'an_unanswered_offer_is_given_up_and_made_again_test_'),
     Fault.new(name: 'the re-offer pause removed', source: LEND,
-              from: 'Log ++ [{pause, Ms}]', to: 'Log ++ [{pause, 1}]',
+              from: '{[{pause, Ms}], L#lend{stage = {pausing, none}', to: '{[{pause, 1}], L#lend{stage = {pausing, none}',
               case_name: 'an_absent_peer_is_offered_again_after_the_pause_test_'),
     Fault.new(name: "a pause's timer matched by its stage alone", source: LEND,
               from: 'next({timeout, Timer}, #lend{stage = {pausing, Timer}, offer = Offer',

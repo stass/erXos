@@ -26,6 +26,7 @@ run([Seed]) ->
     %% accepted only when its three fields all are, about one round in twelve, and the
     %% lender's reader reads a message only in its envelope, about one in twenty.
     Targets = [{decode, fun decode_round/0, ?ROUNDS div 10}, {lender, fun lender_round/0, ?ROUNDS div 40},
+               {answer, fun answer_round/0, ?ROUNDS div 40},
                {offer, fun offer_round/0, ?ROUNDS div 20}],
     lists:foreach(fun({Name, Round, Floor}) ->
                           Accepted = length([ok || _ <- lists:seq(1, ?ROUNDS), Round() =:= accepted]),
@@ -64,6 +65,31 @@ lender_round() ->
                end,
     Answer =:= Expected orelse error({decode, lender, Received, Answer, Expected}),
     accepted(Answer).
+
+%% --- erx_ether_lender:answer/2 -------------------------------------------------------
+
+%% A facet's reply of a random shape to an offer made to this process, as the lender
+%% checks it: a link only of a driver on the facet's node, a reference and the credit
+%% offered, a refusal of the set as it is, anything else malformed.
+answer_round() ->
+    Asked = erx_ether_lender:offer(self(), #{lladdr => <<2, 0, 0, 0, 0, 1>>, mtu => 1500, credit => 2}),
+    {Tag, Request} = receive {'$gen_call', From, {offer, _}} -> From end,
+    Reply = pick([{ok, #{driver => pick([self(), far_pid(), any_term(0)]), ref => pick([make_ref(), any_term(0)]),
+                         credit => pick([2, 1, any_term(0)])}},
+                  {ok, maps:put(pick([extra, driver]), self(), #{ref => make_ref(), credit => 2})},
+                  {error, pick([busy, badarg, failed, gone, other])}, any_term(2)]),
+    Tag ! {Request, Reply},
+    Answer = receive Message -> erx_ether_lender:answer(Message, Asked) after 1000 -> no_answer end,
+    Expected = case Reply of
+                   {ok, #{driver := D, ref := R, credit := 2} = Link}
+                     when map_size(Link) =:= 3, is_pid(D), node(D) =:= node(), is_reference(R) -> Reply;
+                   {error, Why} when Why =:= busy; Why =:= badarg; Why =:= failed -> Reply;
+                   _ -> {error, malformed}
+               end,
+    Answer =:= Expected orelse error({answer, Reply, Answer, Expected}),
+    case Answer of {ok, _} -> accepted; _ -> refused end.
+
+far_pid() -> binary_to_term(<<131, 88, 118, 3:16, "a@b", 1:32, 0:32, 1:32>>).
 
 accepted({drop, _}) -> refused;
 accepted(other) -> refused;

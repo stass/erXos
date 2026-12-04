@@ -22,8 +22,11 @@ Each is in this module's envelope, the link's reference; the domain's envelope,
 -include("erx_net_eth.hrl").
 
 -export([send/3, decode/4]).
--export_type([sender/0, decoded/0]).
+-export_type([offer/0, sender/0, decoded/0]).
 
+-doc "An offer of a medium: its unicast address, its MTU and the credit it grants, in frames.".
+-type offer() :: #{lladdr := <<_:48>>, mtu := ?ERX_ETHER_MTU_MIN..?ERX_ETHER_MTU_MAX,
+                   credit := 1..?ERX_ETHER_CREDIT_MAX}.
 -doc "The side that sent a message: the lender of the medium or the link's driver.".
 -type sender() :: lender | driver.
 -doc """

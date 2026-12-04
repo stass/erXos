@@ -46,7 +46,7 @@ reference, so a timer of a stage that has passed does nothing.
     pause :: erx_ladder:pause(),
     stage = idle :: idle | offering | {pausing, reference() | none}
                   | {asking, erx_ether_lender:asked(), reference()} | {lent, pid(), reference()},
-    offer = none :: none | erx_ether_lender:offer(),
+    offer = none :: none | erx_ether_message:offer(),
     port = closed :: closed | open,
     %% Whether this run of waits has logged its reason.
     logged = false :: boolean(),
@@ -57,7 +57,7 @@ reference, so a timer of a stage that has passed does nothing.
 -type input() :: {chip, <<_:48>>} | no_facet | {asked, erx_ether_lender:asked(), reference()}
                | {paused, reference()} | {timeout, reference()} | {answer, erx_ether_lender:answer() | timeout}
                | {down, pid()} | {port, closed | open} | {message, erx_ether_message:decoded()}.
--type action() :: {offer, erx_ether_lender:offer(), pos_integer()} | {pause, pos_integer()}
+-type action() :: {offer, erx_ether_message:offer(), pos_integer()} | {pause, pos_integer()}
                 | {abandon, erx_ether_lender:asked()} | {cancel, reference()}
                 | {link, pid(), reference(), up | down} | {monitor, pid()}
                 | {credit, pid(), reference(), pos_integer()}
@@ -149,7 +149,10 @@ message({frames, Kept, Dropped}, #lend{stage = {lent, Driver, Ref}, port = Port}
 message({credit, _N}, L) ->
     {[], count({ether, over_credit}, 1, L)};
 message({drop, Why}, L) ->
-    {[], count({ether, Why}, 1, L)}.
+    {[], count({ether, Why}, 1, L)};
+message(_NoLinks, L) ->
+    %% Frames with no link, or a `link` message, which the driver never sends.
+    {[], count({ether, malformed}, 1, L)}.
 
 unsent(closed) -> port_closed;
 unsent(open) -> unrouted.

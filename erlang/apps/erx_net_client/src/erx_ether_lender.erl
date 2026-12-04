@@ -25,10 +25,8 @@ lender's own.
 
 -export([offer/2, answer/2, abandon/1]).
 -export([message/3, link/3, credit/3]).
--export_type([asked/0, answer/0, offer/0]).
+-export_type([asked/0, answer/0]).
 
--doc "The offer of a medium: its unicast address, its MTU and the credit it grants.".
--type offer() :: #{lladdr := <<_:48>>, mtu := pos_integer(), credit := 1..?ERX_ETHER_CREDIT_MAX}.
 -doc "An offer sent and not yet answered: its request, the facet's node and the credit offered.".
 -opaque asked() :: {asked, gen_server:request_id(), node(), pos_integer()}.
 -doc "An offer's answer: the link's driver, reference and credit, or why there is none.".
@@ -39,7 +37,7 @@ lender's own.
 Sends the offer of the medium to the network domain's facet Facet (erx_ether:offered/1 is
 the facet's check). The answer arrives as a message answer/2 recognizes.
 """.
--spec offer(pid(), offer()) -> asked().
+-spec offer(pid(), erx_ether_message:offer()) -> asked().
 offer(Facet, #{credit := Credit} = Offer) when is_pid(Facet) ->
     {asked, gen_server:send_request(Facet, {offer, Offer}), node(Facet), Credit}.
 
@@ -67,7 +65,9 @@ abandon({asked, Request, _Node, _Credit} = Asked) ->
 
 %% The facet's response as the lender takes it: a driver of the facet's node, so the
 %% network domain cannot name another domain's process, nor one of the lender's own when
-%% the facet is another domain's, as it always is; a reference; the credit offered.
+%% the facet is another domain's, as it always is: a domain is a node, and the facet
+%% the registry hands the lender is the serving domain's process; a reference; the
+%% credit offered.
 checked({reply, {ok, #{driver := Driver, ref := Ref, credit := Credit} = Link}}, {asked, _Request, Node, Credit})
   when map_size(Link) =:= 3, is_pid(Driver), node(Driver) =:= Node, is_reference(Ref) ->
     {ok, Link};
