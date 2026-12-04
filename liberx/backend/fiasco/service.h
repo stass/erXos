@@ -311,7 +311,23 @@ uint64_t erx_fiasco_test_empty_slot_call(void);
 #define ERX_FIASCO_TEST_KU_MEM_REFUSED	INT64_C(-22)
 int64_t erx_fiasco_test_ku_mem_add(uint64_t, unsigned);
 /* Places at Fiasco's last object-space slot and past it (irq.c); NULL, or the failure line. */
-const char	*erx_fiasco_test_object_space_probe(uint64_t irq);/*
+const char	*erx_fiasco_test_object_space_probe(uint64_t irq);
+/*
+ * The words of the root's UTCB area that a message the kernel let run past the service
+ * thread's message registers would reach and nothing else writes (the system-call fuzz
+ * campaign's UTCB canary, test/guest/syscall_fuzz/guest.c): the service thread's buffer
+ * registers from the first the kernel's page fault IPC leaves alone, and the first words
+ * of the next slot of the area, the watchdog thread's, unused in a root that starts none.
+ * Valid once the service has started.
+ */
+typedef struct {
+	volatile uint64_t	*br;
+	uint32_t		 br_words;
+	volatile uint64_t	*next;
+	uint32_t		 next_words;
+} erx_fiasco_test_utcb_watch_t;
+erx_fiasco_test_utcb_watch_t erx_fiasco_test_utcb_watch(void);
+/*
  * How many of a task's messages the decoder refused (erx_fiasco_wire_decode): the root's
  * for ERX_CAP_SELF, else the task a space handle of the root's names, until its join;
  * UINT64_MAX for a handle that names none.

@@ -37,8 +37,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <l4/sys/utcb.h>
-
 #include "erx/abi.h"
 #include "erx/core/boot_args.h"
 #include "erx/pack.h"
@@ -64,27 +62,13 @@
 /*
  * The root's UTCB canary. Every fuzz task's gate is bound to the root's service thread
  * (service_task.c, task_objects_make), so a message whose items the kernel lets run past
- * the sender's message registers is written, in the service thread's UTCB, past its own:
- * over the buffer descriptor, the buffer registers and the thread control registers, and
- * on into the next slot of the root's kernel-given UTCB area. A tag counts words and
- * items in six bits each, and each item takes two words, so such a write ends at word
- * TAG_COUNT_MAX + 2 * (TAG_COUNT_MAX - 1): the next slot's word UTCB_NEXT_WORDS - 1. The
- * root fills the words of that span nothing else writes, the buffer registers from
- * UTCB_BR_FIRST (the kernel's page fault IPC rewrites the descriptor and those before it)
- * and the next slot's first UTCB_NEXT_WORDS, with the canary's words, and checks them
- * after each task. The descriptor, the buffer registers before UTCB_BR_FIRST and the
- * thread control registers stay unwatched. The service has the area's second slot
- * (service.c, service_start), so the next is its third, inside the area: the watchdog
+ * the sender's message registers is written, in the service thread's UTCB, past its own,
+ * and on into the next slot of the root's UTCB area. The root fills the words of that
+ * span nothing else writes, which the backend names (erx_fiasco_test_utcb_watch), with
+ * the canary's words, and checks them after each task. The next slot is the watchdog
  * thread's (watchdog_thread.c) in a root that starts one, unused in this root, which
  * starts none and must not.
  */
-#define TAG_COUNT_MAX		63u
-#define UTCB_WORDS		(L4_UTCB_OFFSET / sizeof(uint64_t))
-#define UTCB_REACH_WORDS	(TAG_COUNT_MAX + 2u * (TAG_COUNT_MAX - 1u) + 1u)
-#define UTCB_NEXT_WORDS		(UTCB_REACH_WORDS - UTCB_WORDS)
-#define UTCB_BR_FIRST		2u
-#define UTCB_BR_WORDS		(sizeof(l4_utcb_br_u((l4_utcb_t *)0)->br) / sizeof(uint64_t))
-_Static_assert(UTCB_REACH_WORDS > UTCB_WORDS && UTCB_NEXT_WORDS < UTCB_WORDS, "a write runs into the next slot only");
 
 void erx_fiasco_root_main(void);
 
@@ -102,7 +86,7 @@ static uint64_t page_mem;
 static volatile uint64_t *canary;
 static erx_sysfuzz_reach_t reach;
 /* The service thread's buffer registers and the next UTCB slot, as the root watches them. */
-static volatile uint64_t *utcb_br, *utcb_next;
+static erx_fiasco_test_utcb_watch_t utcb_watch;
 static erx_msgtag_t tag;
 
 static void
@@ -279,19 +263,6 @@ pages_make(void)
 }
 
 /*
- * The service thread's UTCB is the slot after the root's first thread's, as service_start
- * binds it, and the next slot follows it.
- */
-static void
-utcb_canary_place(void)
-{
-	l4_utcb_t *const service = (l4_utcb_t *)((char *)l4_utcb() + L4_UTCB_OFFSET);
-
-	utcb_br = (volatile uint64_t *)l4_utcb_br_u(service)->br;
-	utcb_next = (volatile uint64_t *)(uintptr_t)((char *)service + L4_UTCB_OFFSET);
-}
-
-/*
  * The UTCB canary's word at index (the buffer registers first, then the next slot's
  * words) under key: the canary's words after the root canary's, with bit 3, a buffer
  * item's map type (fiasco/kernel/src/abi/l4_msg_item.cpp), clear, so no word the root
@@ -306,20 +277,20 @@ utcb_canary_word(uint64_t key, uint64_t index)
 static void
 utcb_canary_fill(uint64_t key)
 {
-	for (uint64_t word = UTCB_BR_FIRST; word < UTCB_BR_WORDS; word++)
-		utcb_br[word] = utcb_canary_word(key, word);
-	for (uint64_t word = 0; word < UTCB_NEXT_WORDS; word++)
-		utcb_next[word] = utcb_canary_word(key, UTCB_BR_WORDS + word);
+	for (uint64_t word = 0; word < utcb_watch.br_words; word++)
+		utcb_watch.br[word] = utcb_canary_word(key, word);
+	for (uint64_t word = 0; word < utcb_watch.next_words; word++)
+		utcb_watch.next[word] = utcb_canary_word(key, utcb_watch.br_words + word);
 }
 
 static bool
 utcb_canary_kept(uint64_t key)
 {
-	for (uint64_t word = UTCB_BR_FIRST; word < UTCB_BR_WORDS; word++)
-		if (utcb_br[word] != utcb_canary_word(key, word))
+	for (uint64_t word = 0; word < utcb_watch.br_words; word++)
+		if (utcb_watch.br[word] != utcb_canary_word(key, word))
 			return (false);
-	for (uint64_t word = 0; word < UTCB_NEXT_WORDS; word++)
-		if (utcb_next[word] != utcb_canary_word(key, UTCB_BR_WORDS + word))
+	for (uint64_t word = 0; word < utcb_watch.next_words; word++)
+		if (utcb_watch.next[word] != utcb_canary_word(key, utcb_watch.br_words + word))
 			return (false);
 	return (true);
 }
@@ -633,7 +604,7 @@ erx_fiasco_root_main(void)
 		stop_run("no program");
 	if (!pages_make())
 		stop_run("the run's page or the canary refused");
-	utcb_canary_place();
+	utcb_watch = erx_fiasco_test_utcb_watch();
 	if (erx_gate_create(ERX_CAP_SELF, &gate) != ERX_OK || erx_gate_bind(gate, ERX_CAP_SELF_THREAD, 0) != ERX_OK)
 		stop_run("the fault gate refused");
 	say("erx: sysfuzz: seed ");

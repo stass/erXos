@@ -6,7 +6,8 @@
 /*
  * The caller's side of the service's calls: each stub fills its request's layout
  * from abi/erx_abi.txt and sends it through the task's gate. No address crosses
- * except as a value.
+ * except as a value. Every task links this file as the root does, so a test hook
+ * that reaches the root's own effects (charge.c) lives in service.c, not here.
  */
 
 #include <stdatomic.h>
@@ -26,7 +27,6 @@
 #include "liberx/backend/core/entropy_read.h"
 #include "liberx/backend/core/gate.h"
 #include "liberx/backend/core/handles.h"
-#include "liberx/backend/fiasco/charge.h"
 #include "liberx/backend/fiasco/root_layout.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/thread.h"
@@ -35,16 +35,6 @@
 
 #ifdef ERX_FIASCO_TEST_HOOKS
 _Static_assert(ERX_FIASCO_TEST_EMPTY_SLOT_ERROR == L4_IPC_ENOT_EXISTENT, "Fiasco's error for an empty slot");
-_Static_assert(ERX_FIASCO_TEST_KU_MEM_REFUSED == -L4_EINVAL, "Fiasco's refusal of a UTCB area");
-
-/* Adds a UTCB area to the root's own space; an area Fiasco grants stays there for the root's life. */
-int64_t
-erx_fiasco_test_ku_mem_add(uint64_t address, unsigned order)
-{
-	l4_fpage_t area = l4_fpage(address, order, L4_FPAGE_RW);
-
-	return (erx_fiasco_charge_test_ku_mem(area));
-}
 
 /*
  * Slot 0 lies before Fiasco's base capabilities, the first of which is slot 1

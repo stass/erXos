@@ -20,6 +20,7 @@
 
 #include <l4/sigma0/sigma0.h>
 #include <l4/sys/consts.h>
+#include <l4/sys/err.h>
 #include <l4/sys/factory.h>
 #include <l4/sys/ipc.h>
 #include <l4/sys/scheduler.h>
@@ -797,6 +798,47 @@ erx_fiasco_cpus_online(void)
 }
 
 #ifdef ERX_FIASCO_TEST_HOOKS
+_Static_assert(ERX_FIASCO_TEST_KU_MEM_REFUSED == -L4_EINVAL, "Fiasco's refusal of a UTCB area");
+
+/* Adds a UTCB area to the root's own space; an area Fiasco grants stays there for the root's life. */
+int64_t
+erx_fiasco_test_ku_mem_add(uint64_t address, unsigned order)
+{
+	l4_fpage_t area = l4_fpage(address, order, L4_FPAGE_RW);
+
+	return (erx_fiasco_charge_test_ku_mem(area));
+}
+
+/*
+ * A tag counts words and items in six bits each, and each item takes two words, so a
+ * message run past the service thread's message registers ends at word
+ * TEST_TAG_COUNT_MAX + 2 * (TEST_TAG_COUNT_MAX - 1) of its UTCB: over the buffer
+ * descriptor, the buffer registers and the thread control registers, and on into the
+ * next slot of the area (service_start binds the service to the area's second slot, so
+ * the next is its third, inside the area). The kernel's page fault IPC rewrites the
+ * descriptor and the buffer registers before TEST_UTCB_BR_FIRST, so those, and the
+ * thread control registers, are not watched.
+ */
+#define TEST_TAG_COUNT_MAX	63u
+#define TEST_UTCB_WORDS		(L4_UTCB_OFFSET / sizeof(uint64_t))
+#define TEST_UTCB_REACH_WORDS	(TEST_TAG_COUNT_MAX + 2u * (TEST_TAG_COUNT_MAX - 1u) + 1u)
+#define TEST_UTCB_BR_FIRST	2u
+_Static_assert(TEST_UTCB_REACH_WORDS > TEST_UTCB_WORDS && TEST_UTCB_REACH_WORDS - TEST_UTCB_WORDS < TEST_UTCB_WORDS,
+    "a write runs into the next slot only");
+
+erx_fiasco_test_utcb_watch_t
+erx_fiasco_test_utcb_watch(void)
+{
+	volatile uint64_t *const br = (volatile uint64_t *)l4_utcb_br_u(service_utcb)->br;
+
+	return ((erx_fiasco_test_utcb_watch_t){
+		.br = br + TEST_UTCB_BR_FIRST,
+		.br_words = (uint32_t)(sizeof(l4_utcb_br_u(service_utcb)->br) / sizeof(uint64_t) - TEST_UTCB_BR_FIRST),
+		.next = (volatile uint64_t *)(void *)((char *)service_utcb + L4_UTCB_OFFSET),
+		.next_words = (uint32_t)(TEST_UTCB_REACH_WORDS - TEST_UTCB_WORDS),
+	});
+}
+
 bool
 erx_fiasco_test_thread_caps_gone(uint64_t thread)
 {
