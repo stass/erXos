@@ -80,6 +80,17 @@ class FuzzSeedTest < Minitest::Test
     end
   end
 
+  # A failed round may print raw bytes; prove matches both runs' output as text all the
+  # same, and returns the clean run's output scrubbed.
+  def test_prove_matches_output_with_raw_bytes
+    with_sources([MODULE]) do |paths|
+      clean = Erx::FuzzSeed.prove(seeds: [SEED], sources: paths, passes: /rounds ok/) do |planted|
+        planted.empty? ? ["\xff fuzz: 9 rounds ok\n", Status.new(true)] : ["\xfe{over_share, 3}\n", Status.new(false)]
+      end
+      assert_equal "� fuzz: 9 rounds ok\n", clean
+    end
+  end
+
   def test_refuses_a_seed_no_source_marks
     with_sources([MODULE.sub('erx-seed: over-share', 'erx-seed: other')]) do |paths|
       assert_match(/no source/, assert_raises(Erx::Error) { Erx::FuzzSeed.plant(SEED, sources: paths) }.message)

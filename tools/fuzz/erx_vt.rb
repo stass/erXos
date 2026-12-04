@@ -65,8 +65,7 @@ module ErxVtFuzz
       closure.compile(work: work, planted: planted)
       output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
                       '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
-      # A failed round may print raw bytes, which FuzzSeed matches as text.
-      [output.scrub, status]
+      [output, status]
     end
   end
 end

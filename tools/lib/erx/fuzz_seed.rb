@@ -50,14 +50,16 @@ module Erx
     # The seeded-fault check of a fuzz target: the run of the sources as they are must
     # succeed and print passes, and each seed's planted run must fail with its verdict.
     # The block runs the target with planted ({ path => text }, empty for the clean
-    # run) and returns [output, status]. Returns the clean run's output; raises
-    # Erx::Error naming the first seed not caught.
+    # run) and returns [output, status]. A failed round may print raw bytes, so each
+    # run's output is scrubbed of invalid UTF-8 before it is matched. Returns the
+    # clean run's output; raises Erx::Error naming the first seed not caught.
     def prove(seeds:, sources:, passes:)
-      output, status = yield({})
+      run = ->(planted) { yield(planted).then { |output, status| [output.scrub, status] } }
+      output, status = run.({})
       raise Error, "the clean fuzz run failed:\n#{output}" unless status.success? && output.match?(passes)
 
       seeds.each do |seed|
-        planted, planted_status = yield(plant(seed, sources: sources))
+        planted, planted_status = run.(plant(seed, sources: sources))
         next if !planted_status.success? && seed.caught?(planted) && !planted.match?(NOT_COMPILED)
 
         raise Error, "seed #{seed.name} (#{seed.fault}) was not caught:\n#{planted}"
