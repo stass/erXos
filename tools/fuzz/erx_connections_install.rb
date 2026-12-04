@@ -21,12 +21,6 @@ require_relative '../lib/erx/fuzz_warm'
 # grammar it checks a tree's name with, generated.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxConnectionsInstallFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_connections_install_fuzz'

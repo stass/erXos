@@ -17,12 +17,6 @@ require_relative '../lib/erx/fuzz_warm'
 # must fail: a session's write would then ask for the update service's end.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxMachineCtlFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_machine_ctl_fuzz'

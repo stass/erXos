@@ -18,12 +18,6 @@ require_relative '../lib/erx/fuzz_warm'
 # bound, which must fail: a holder could then hand the worker a path of any length.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxInspectQueryFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_inspect_query_fuzz'

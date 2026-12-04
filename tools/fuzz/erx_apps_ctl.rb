@@ -17,12 +17,6 @@ require_relative '../lib/erx/fuzz_warm'
 # on a write, which must fail: a longer write would then be read as a command.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxAppsCtlFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_apps_ctl_fuzz'

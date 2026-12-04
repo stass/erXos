@@ -31,12 +31,6 @@ require_relative '../lib/erx/fuzz_warm'
 # block shows the reference holds a domain to its whole set of drives or none.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxDeviceRecordFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_device_record_fuzz'

@@ -19,12 +19,6 @@ require_relative '../lib/erx/error'
 # inverse, which lets a raw 0x1b through and the target must catch.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxSvcStatusFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_svc_status_fuzz'

@@ -20,12 +20,6 @@ require_relative '../lib/erx/fuzz_warm'
 # volume is served over a sector of the table.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxMediaTableFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_media_table_fuzz'

@@ -18,12 +18,6 @@ require_relative '../lib/erx/fuzz_warm'
 # which must fail with the verdict the fault breaks.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxBtGattClientFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_bt_gatt_client_fuzz'

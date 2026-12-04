@@ -19,12 +19,6 @@ require_relative '../lib/erx/fuzz_warm'
 # target must find as a crash.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxWpaKeyFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_wpa_key_fuzz'

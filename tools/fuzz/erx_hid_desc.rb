@@ -19,12 +19,6 @@ require_relative '../lib/erx/fuzz_warm'
 # shows the generated descriptors cross that bound and the target sees a layout past it.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
-# Each seeded fault is planted at its erx-seed marker; the run of the planted copy
-# must fail with the verdict the fault breaks.
 module ErxHidDescFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_hid_desc_fuzz'
