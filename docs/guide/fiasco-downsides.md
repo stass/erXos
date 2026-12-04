@@ -10,6 +10,10 @@ is the one list of what it lacks, one row, named `FD` and a number, per
 difference. This page says in plain words what each row means for someone
 who runs erXos. The release notes carry the same text.
 
+Each row is a published downside of 0.2, with two further notes that their
+sections give: FD33 and FD35 are open decisions of the design, and FD32's
+entry patch is not in 0.2.
+
 ## A development build
 
 A development build prints `development build: trusted code only` at boot
@@ -304,6 +308,9 @@ makes it misbehave, may hang or panic Fiasco and end the machine instead of
 only the driver's domain. A development build runs trusted drivers, but a
 bug in one is as likely to cause this as an attack.
 
+Whether a release accepts this as a published downside is an open decision
+of the design, which recommends accepting it.
+
 <!-- row 8ea865ddd690 -->
 
 ### FD34: Replacing a module's code can end its domain
@@ -327,6 +334,9 @@ answers `{error, unsupported}`. That makes no difference on a board on
 mains power whose record states no cost, the Raspberry Pi 4 among them, and
 more power is drawn on a battery. Whether a platform replaces Fiasco's
 default idle state has not been checked.
+
+Whether a release accepts this as a published downside is an open decision
+of the design, which recommends accepting it for boards on mains power.
 
 <!-- row 9e349fc70457 -->
 
@@ -412,5 +422,8 @@ branch-history injection (Spectre v2 and Spectre-BHB), a program may steer
 Fiasco's, or another program's, speculative execution to leak memory through
 the caches. Arm's firmware records the Raspberry Pi 4's Cortex-A72 as open to
 both. It needs a hostile program on the machine.
+
+0.2 has this downside. A later release may carry a patch to Fiasco's entry
+if a measurement on the Raspberry Pi 4 shows it costs nothing measurable.
 
 <!-- row 9650dbb145f8 -->

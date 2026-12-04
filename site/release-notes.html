@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>erXos 0.1 release notes</title>
-<meta name="description" content="Release notes for erXos 0.1, a development preview for the Raspberry Pi 4 and QEMU: what works, how to start, and what it leaves out.">
+<title>erXos 0.2 release notes</title>
+<meta name="description" content="Release notes for erXos 0.2, a development build on the Fiasco kernel for the Raspberry Pi 4 and QEMU: what works, how to start, what it leaves out, and what Fiasco lacks.">
 <meta name="color-scheme" content="light dark">
 <link rel="stylesheet" href="{{fonts_css}}">
 <link rel="stylesheet" href="{{tokens_css}}">
@@ -33,14 +33,24 @@
 
 <section class="section" aria-labelledby="what-title">
   <header>
-    <span class="label"><b>01</b> / 0.1</span>
-    <h2 id="what-title">erXos 0.1, a preview.</h2>
+    <span class="label"><b>01</b> / 0.2</span>
+    <h2 id="what-title">erXos 0.2, a development build on Fiasco.</h2>
   </header>
   <div class="prose">
-    <p class="big">0.1 is a development preview of erXos for the Raspberry
-    Pi 4 and QEMU <code>virt</code>.</p>
-    <p>The downloads, and the build record beside each, name the commit they
-    were built from and the SHA-256 of every file.</p>
+    <p class="big">0.2 is a development build of erXos for the Raspberry Pi 4
+    and QEMU <code>virt</code>, on a modified Fiasco kernel. It prints
+    <code>development build: trusted code only</code> at boot, and it must
+    run trusted code only: your own programs and packages from a source you
+    trust, nothing from a stranger.</p>
+    <p>It adds USB, FAT32, Bluetooth LE and erXos's own F2FS file system to
+    what 0.1 had. Its kernel is Fiasco, an existing microkernel, not the
+    kernel erXos is designed around, so some guarantees of that design are
+    not there yet; <a href="#downsides">What Fiasco lacks</a> lists each one
+    in plain words. The Pi 4 card, with its build record beside it, names the
+    commit they were built from.</p>
+    <p>The notes of 0.1 are the page at the
+    <a href="https://github.com/stass/erXos/blob/v0.1/site/release-notes.html"><code>v0.1</code>
+    tag</a>.</p>
   </div>
 </section>
 
@@ -51,65 +61,87 @@
   </header>
   <div class="prose">
     <ul>
-      <li><strong>Erlang all the way up.</strong> Above the kernel, the
-      system is Erlang on OTP 29 in user mode: the system services, the
-      drivers, the network stack, the file systems and the shell.</li>
-      <li><strong>Domains.</strong> Storage, network, display and each login
-      session run their own Erlang runtime in an address space of their
-      own, and message each other as Erlang nodes do.</li>
-      <li><strong>A network stack in Erlang.</strong> A redesign of
-      FreeBSD's: Ethernet, ARP, IPv4, IPv6 neighbour discovery, ICMP, UDP,
-      TCP and DHCP, with <code>ifconfig</code>, <code>ping</code>,
-      <code>host</code> and <code>gen_tcp</code>.</li>
+      <li><strong>Erlang all the way up.</strong> The system services, the
+      drivers, the network stack, the file systems and the shell are Erlang on
+      OTP 29, in user mode. The kernel, Fiasco, is the only code in kernel
+      mode.</li>
+      <li><strong>Domains.</strong> Each domain runs its own Erlang runtime in
+      an address space of its own, and domains message each other as Erlang
+      nodes do. A domain that ends in a fault leaves an end line in the log
+      that names the instruction, the cause and the address.</li>
+      <li><strong>Two platforms.</strong> QEMU <code>virt</code> boots to the
+      command shell on 1 to 8 CPUs. The Raspberry Pi 4 (the 4 GB board)
+      boots from an SD card, with the serial console, the SD card and
+      Ethernet working; its bootloader must be dated 2022-12-01 or
+      later. The images are reproducible: the same source, tools and
+      settings build byte-identical images.</li>
       <li><strong>Drivers in Erlang.</strong> Each driver is a supervised
-      Erlang process over a thin device shim: the serial console, virtio
-      block, net, gpu, keyboard and tablet on QEMU, and the SD card, GENET
-      Ethernet and framebuffer on the Pi 4.</li>
-      <li><strong>SSH in Erlang.</strong> OTP's SSH daemon logs root in to
-      the command shell over the network.</li>
-      <li><strong>HTTPS.</strong> OTP's <code>ssl</code> and
-      <code>inets</code>, with a trust store, in every domain.</li>
-      <li><strong>Network time.</strong> <code>ntpd</code> sets the clock at
-      boot, and <code>ntpctl</code> steps it or shows its status.</li>
-      <li><strong>Graphics.</strong> A window server serves windows as
-      files; clients draw with Plan 9's draw protocol, and apps build their
-      interface from LVGL widgets.</li>
-      <li><strong>The kiosk.</strong> The screen shows a clock and a panel of
-      live quotes fetched over HTTPS, on QEMU's virtio-gpu and on the Pi's
-      HDMI0 through the firmware's framebuffer.</li>
+      Erlang process over a thin device shim: virtio block, net, gpu and
+      input on QEMU, and the SD card, GENET Ethernet and the firmware
+      framebuffer on the Pi 4.</li>
+      <li><strong>A network stack in Erlang.</strong> Ethernet, ARP, IPv4,
+      IPv6 neighbour discovery, ICMP, UDP, TCP and DHCP, with
+      <code>ifconfig</code>, <code>ping</code>, <code>host</code> and
+      <code>gen_tcp</code>. OTP's <code>ssl</code> and <code>inets</code>
+      are in every domain's release, with a trust store of five root
+      certificates, for HTTPS. <code>ntpd</code> sets the clock at boot on the Pi 4
+      image, and <code>ntpctl</code> steps it or shows its status.</li>
+      <li><strong>SSH to <code>rc</code>.</strong> <code>ssh -p 2222
+      root@HOST</code> gives root's command shell, and <code>ssh -p 2222
+      root@HOST COMMAND</code> runs one command with its status. Your key
+      comes from <code>authorized_keys</code> on the card's
+      <code>ERXOS</code> volume, which the first boot imports into
+      <code>/root</code>; the published images carry no key.</li>
       <li><strong>rc, in Erlang.</strong> The command shell has job control,
       text pipes and commands that follow FreeBSD's output
       (<code>ls</code>, <code>grep</code>, <code>ps</code>, <code>top</code>,
-      <code>dmesg</code> and more), and runs native programs in pipelines
-      with them. <code>erl</code> starts the Erlang shell.</li>
+      <code>dmesg</code> and more). A native program runs from
+      <code>rc</code> alone or in a pipeline with them, and
+      <code>erl</code> starts the Erlang shell.</li>
       <li><strong>A live machine.</strong> <code>/proc</code>,
       <code>erx:i()</code> and <code>erx:trace/1</code> show processes,
-      domains and kernel objects as they run.</li>
-      <li><strong>Verified system files.</strong> The system partition is an
-      EROFS image whose blocks are checked against a dm-verity tree as they
-      are read.</li>
-      <li><strong>Reproducible.</strong> The same commit builds
-      byte-identical images.</li>
-      <li><strong>SSH to <code>rc</code>.</strong> <code>ssh -p 2222
-      root@HOST</code> gives root's command shell, with <code>ps</code>,
-      <code>top</code> and <code>erl</code>. Your key comes from
-      <code>authorized_keys</code> on the card's <code>ERXOS</code> volume,
-      which the first boot copies into <code>/root/.ssh/authorized_keys</code>.</li>
-      <li><strong>The clock.</strong> On QEMU <code>virt</code> it is read
-      from the machine's real-time clock at boot. The Pi 4 has none, so its
-      clock starts at the build's date at each boot, which lets HTTPS work at
-      once, and <code>ntpd</code> then sets it from <code>pool.ntp.org</code>.
-      Root can set it with <code>date</code>.</li>
-      <li><strong>Files that survive.</strong> <code>/data</code> is a
-      littlefs volume on the card: a file survives a power cut once it is
-      closed.
-      Home directories are <code>/root</code> and <code>/home/NAME</code>.</li>
+      domains and kernel objects as they run. A value Fiasco cannot measure
+      reads as unsupported or partial, never as a made-up number.</li>
+      <li><strong>Files on F2FS.</strong> A storage domain serves
+      <code>/data</code> from erXos's F2FS, over the virtio block driver on
+      QEMU and the SD driver on the Pi 4; <code>/data</code> is there after a
+      power cycle on the Pi, and F2FS writes a checkpoint every 5 seconds, so
+      a write of the last seconds before a power cut can be lost. A test on QEMU kills the block driver in the middle of
+      a transfer, and the restarted domain mounts <code>/data</code> again
+      with every file synced before the kill intact. The first boot grows the
+      data partition to the end of the card and formats it. Home
+      directories are <code>/root</code> and <code>/home/NAME</code>.</li>
+      <li><strong>Checked system files.</strong> The system partition is an
+      EROFS image with a dm-verity hash tree. The reader mounts only blocks
+      that pass the tree, and a block that fails reads as an I/O error. This
+      finds a corrupted block; it does not stop someone who can write the
+      card from changing it.</li>
+      <li><strong>USB.</strong> A USB domain runs an xHCI driver in Erlang
+      on QEMU <code>virt</code> and on the Pi 4. A USB keyboard works on
+      both. A USB stick appears as the drive <code>disk0</code>; on QEMU
+      its FAT volume reads from root's session and
+      <code>eject</code> finishes the volume. On the Pi 4 a stick's FAT32
+      volume mounts, and a file written there reads back exact, though
+      slowly.</li>
+      <li><strong>Bluetooth LE.</strong> On the Pi 4 the Bluetooth domain
+      brings up the on-board controller; a phone's scan sees the board
+      advertising as <code>erxos</code>, and a Mac connects to it, again
+      after each disconnection, and discovers its services. On QEMU the
+      domain runs against an emulated controller. <code>bleuart</code>
+      gives a BLE client root's <code>rc</code> over Nordic's UART service;
+      it is off on the published card (see the limits below).</li>
+      <li><strong>Graphics and the kiosk.</strong> A window server serves
+      windows as files; clients draw with Plan 9's draw protocol, and apps
+      build their interface from LVGL widgets. The kiosk shows a clock and
+      live quotes. On the Pi 4 they are fetched over Ethernet and shown on
+      HDMI0 at 1920x1080; on QEMU's virtio-gpu the kiosk shows quotes from an
+      offline test server, or says why a quote has no data.</li>
+      <li><strong>Doom.</strong> Type <code>doom</code> in <code>rc</code>
+      on the card or the QEMU medium. It is an example, not part of
+      erXos.</li>
       <li><strong>Recovery.</strong> A fault of the system domain resets the
-      board, which boots back to the kiosk. On the Pi 4 the hardware
-      watchdog resets a hang of the kernel or the root within about 4
-      seconds.</li>
-      <li><strong>Doom.</strong> Type <code>doom</code> in <code>rc</code>.
-      It is an example, not part of erXos.</li>
+      board. On the Pi 4 the hardware watchdog
+      resets a hang once the root's watchdog thread runs.</li>
     </ul>
   </div>
 </section>
@@ -120,35 +152,40 @@
     <h2 id="start-title">Getting started.</h2>
   </header>
   <div class="prose">
-    <p>The steps are in the README's
-    <a href="https://github.com/stass/erXos#getting-started">Getting started</a>.
-    In short:</p>
+    <p>The steps are in the
+    <a href="https://github.com/stass/erXos/blob/master/docs/guide/getting-started.md">getting-started
+    guide</a>, on QEMU from a clean clone and on a Raspberry Pi 4 from the
+    published card. In short:</p>
     <ol>
-      <li>Download the Raspberry Pi 4 card, check its SHA-256, and write it to
-      a microSD card of at least 4 GB (<code>xz -dc card.img.xz | sudo dd
-      of=/dev/rdiskN bs=4m</code> on macOS). The Pi's bootloader must be from
-      2022-12-01 or later.</li>
+      <li>Download the Raspberry Pi 4 card, check its SHA-256 against its
+      build record, and write it to a microSD card of at least 1 GB. Everything on
+      the card is erased: check the disk's name and size twice. On macOS,
+      <code>diskutil unmountDisk /dev/diskN</code>, then
+      <code>xz -dc card.img.xz | sudo dd of=/dev/rdiskN bs=4m</code>. The Pi's bootloader must be from 2022-12-01 or later.</li>
       <li>Copy your public key, an <code>ssh-ed25519</code> line, to a file
       named <code>authorized_keys</code> in the root of the card's
       <code>ERXOS</code> volume. On macOS, insert the card again and run
       <code>cp ~/.ssh/id_ed25519.pub /Volumes/ERXOS/authorized_keys</code>,
-      then <code>diskutil eject /Volumes/ERXOS</code>. The published images carry no key, so
-      without this file no login works. The first boot copies the keys into
-      root's <code>/root/.ssh/authorized_keys</code>, and from then on SSH
-      reads only that copy.</li>
+      then <code>diskutil eject /Volumes/ERXOS</code>. Without this file no
+      SSH login works. The first boot copies the keys into root's
+      <code>/root/.ssh/authorized_keys</code>, and from then on SSH reads only
+      that copy.</li>
       <li>Put the card in the Pi with an Ethernet cable and a screen on HDMI0,
       and power it. The banner and the <code>%</code> prompt appear on the
       serial console (115200 baud) within a minute, then the kiosk on the
       screen.</li>
-      <li><code>ssh -p 2222 root@HOST</code>, then <code>date</code> to see
-      the time <code>ntpd</code> set.</li>
+      <li><code>ifconfig genet0</code> at the prompt shows the address the DHCP
+      server leased; then <code>ssh -p 2222 root@HOST</code>, and
+      <code>date</code> to see the time <code>ntpd</code> set.</li>
     </ol>
-    <p>For QEMU, from a clone run <code>make pack PLATFORM=qemu-virt</code>,
+    <p>For QEMU, from a clone run <code>make pack PLATFORM=qemu-virt</code> (the guide lists the fetch
+    and setup steps before it, and how to put your key on the medium),
     then <code>tools/erx boot --medium build/production-image/qemu-virt/medium.img</code>:
     QEMU shows the display in its window with the virtio keyboard and tablet,
     the serial console is on your terminal, and your port 2222 reaches the
     guest's SSH. Add <code>--print</code> for the plain
-    <code>qemu-system-aarch64</code> command. The page does not offer the medium for download yet.</p>
+    <code>qemu-system-aarch64</code> command. The page does not offer the medium
+    for download.</p>
   </div>
 </section>
 
@@ -158,57 +195,68 @@
     <h2 id="limits-title">Known limitations.</h2>
   </header>
   <div class="prose">
-    <p>Security. Each item names where the project records it.</p>
+    <p>Security. The one list, with every item pointing to its design section
+    or its <code>TODO.md</code> item, is
+    <a href="https://github.com/stass/erXos/blob/master/docs/guide/security-limits.md">Security
+    limits of 0.2</a>, and the page says which residuals it leaves out and
+    why. Keep the machine off networks and out of radio range of people you do
+    not trust, keep the card with you, and do not run code you did not write or
+    read on it. The main items:</p>
     <ul>
-      <li><strong>Trusted code only.</strong> Domains run in address spaces
-      of their own, but a development build carries development-only grants,
-      and its isolation is hardened and reviewed only for 0.2.</li>
+      <li><strong>Trusted code only.</strong> Fiasco and the root service do
+      not enforce every limit and right the design gives a domain, and a
+      development build carries grants a release build does not. Isolation
+      holds against mistakes, not against a program that means to break
+      out.</li>
+      <li><strong>No device is behind an IOMMU.</strong> A device that can write
+      all of memory by itself puts the domain that drives it in the trusted
+      base, so a flaw in the network, storage or USB domain reaches all
+      memory. The evidence of how each board's firmware leaves its DMA-capable
+      devices at handover is not recorded.</li>
+      <li><strong>Fiasco is not watched for upstream security fixes</strong>
+      in 0.2, and it does not refuse a mapping that is writable and
+      executable at once.</li>
+      <li><strong>The console logs root in with no login.</strong> Whoever
+      reaches the console line reaches root.</li>
       <li><strong>SSH runs in root's session.</strong> OTP's SSH daemon, its
-      transport and authentication included, runs with root's authority, so a
-      flaw in it that is reached before login is root's session. A separate
-      SSH domain comes in 0.2
-      (<a href="https://github.com/stass/erXos/blob/master/docs/design-ssh.md#stages">stages</a>).</li>
-      <li><strong>The login keys are readable in root's session.</strong> Root's
-      session holds a read-only grant of the card's keys for its first-boot import,
-      until 0.2's SSH domain removes it
-      (<a href="https://github.com/stass/erXos/blob/master/docs/design-ssh.md#invariants">H8</a>).</li>
-      <li><strong>The host key may be weak.</strong> When a boot's random seed is
-      only a counter, the SSH host key made at first boot comes from a weak seed
-      (<a href="https://github.com/stass/erXos/blob/master/docs/design-ssh.md#host-keys">host keys</a>).</li>
-      <li><strong>Network time is not authenticated.</strong> The NTP server
-      <code>ntpd</code> uses, or anyone on the path to it, sets the Pi's clock,
-      so it can hold it at the build's date and keep a certificate that
-      expired after the build accepted for the whole boot
-      (<a href="https://github.com/stass/erXos/blob/master/docs/design-time.md#security">time</a>).</li>
-      <li><strong>DMA.</strong> The evidence of how each board's firmware leaves
-      its DMA-capable devices at handover is not recorded.</li>
+      transport and authentication included, runs with root's authority on
+      port 2222, so a flaw in it that is reached before login is root's
+      session. The host key is a plain file on <code>/data</code> and may
+      come from a weak seed when the boot has no random seed. A flood of
+      unauthenticated connections can refuse others. A separate SSH domain on
+      port 22 comes in 0.3.</li>
+      <li><strong>Root's session reaches all of <code>/data</code>,</strong>
+      and an installed package's signature is not checked yet.</li>
+      <li><strong><code>bleuart</code> gives anyone in radio range root's
+      shell</strong> when it is on: no pairing, no login, no encryption. It
+      is off on the published card and on by default on a card you build
+      yourself.</li>
+      <li><strong>Network time is not authenticated</strong>, and the Pi 4's
+      clock starts at the build's date at each boot until <code>ntpd</code> or
+      root sets it, so a certificate that expired since the build is accepted
+      until then.</li>
+      <li><strong>Writing the card gives root.</strong> Whoever can write the
+      card can add a login key and make themselves root. Copying files to the
+      <code>ERXOS</code> volume, as step 2 does, can put data beside the
+      boot-selection record, and a card pulled mid-copy can tear the record;
+      the card then does not boot until it is written again.</li>
+      <li><strong>Hangs and console damage.</strong> A hang in the firmware or
+      early in Fiasco's boot stays until you cycle the power, and on the Pi 4
+      a kernel message can damage the console line.</li>
     </ul>
     <p>Behavior.</p>
     <ul>
-      <li><strong>The Pi 4's clock is approximate until <code>ntpd</code>
-      sets it.</strong> It starts at the build's date at each boot, and
-      <code>ntpd</code> sets it from <code>pool.ntp.org</code> once the
-      network is up. Until then, and for as long as no NTP server answers, a
-      certificate that expired after the build is still accepted, and the
-      time <code>ntpd</code> sets is not authenticated (Security above); root can
-      set the time with <code>date</code>, which is not kept across a
-      reboot.</li>
-      <li><strong>SSH is on port 2222</strong>, not 22, and gives an
-      interactive session only: a command given to <code>ssh</code> is
-      refused.</li>
-      <li><strong>Power-off.</strong> On the Pi, <code>halt</code> stops the
-      board; cycle the power to start it again.</li>
-      <li><strong>Recovery gaps.</strong> A hang before the root's watchdog
-      starts stays hung until the power is cycled, and a kernel panic that
-      early loops instead of resetting.</li>
-      <li><strong>Updates are by reflashing the card</strong>, which erases
-      <code>/data</code>. There is no update service and no trial boot.</li>
-      <li><strong>The Pi has no USB keyboard</strong> in 0.1, so Doom there
-      runs its demo loop, slowly, and no WiFi.</li>
-      <li><strong>Left to 0.2 and later.</strong> The release build without the
-      development banner, a login on the console, untrusted apps, the vault,
-      installing an app at run time (unless it
-      lands first), the desktop and toybox's applets.</li>
+      <li><strong>SSH is on port 2222</strong>, not 22.</li>
+      <li><strong>Pairing has not run on the Pi 4.</strong> A Bluetooth echo
+      app through an app's own grant is not built.</li>
+      <li><strong>No update service.</strong> No slot writer or update is
+      built; you update by writing the card again, which erases
+      <code>/data</code>.</li>
+      <li><strong>Not built yet.</strong> The rest of erXos's own kernel,
+      terminal input and sockets for programs, a Wi-Fi driver, the Pi 4's
+      header (GPIO, SPI, I2C) drivers and the POSIX-lite layer. Each has a
+      design document. The release build without the development banner, the
+      vault and untrusted apps are not in 0.2.</li>
     </ul>
   </div>
 </section>
@@ -232,6 +280,9 @@
     rows that change what a trusted program can do, how fast the machine runs
     and what you can see when something breaks, and input such as a packet or
     a USB device is still not trusted.</p>
+    <p>Every row is a published downside of 0.2. Two rows carry a further
+    note in their text: FD33 and FD35 are open decisions of the design, not
+    yet decided for a release, and FD32's entry patch is not in 0.2.</p>
     {{fiasco_downsides}}
   </div>
 </section>
@@ -245,16 +296,16 @@
     <p>erXos's own code is BSD-2-Clause. Every image carries a
     <code>NOTICES</code> file with the third-party notices. The Pi 4's device
     tree is GPL-2.0, shipped with its source; the Raspberry Pi firmware is
-    under Broadcom's license. The kernel, a modified Fiasco, is MIT, except
-    its debugger's object listing, which is GPL-2.0; the debugger is built in
-    for this preview. The browser demo's notices are in
-    <a href="v64/NOTICES.txt">v64/NOTICES.txt</a>. Imported source trees
-    in the repository each keep their notices and an <code>ORIGIN.md</code>
-    with where they came from. Doom is GPL-2.0-or-later and its Freedoom data
-    BSD-3-Clause; its source is <a href="https://github.com/stass/erxos-doom">erXos's fork of
-    doomgeneric</a> at commit <code>5d58740fb0022a43d6bb9066d535768c220f43aa</code>,
-    the one the images are built from. Each download links the erXos source
-    it was built from.</p>
+    under Broadcom's license, and the Bluetooth controller's patch file
+    under Cypress's license. The kernel, a modified Fiasco, is MIT; the one
+    GPL-2.0 file of upstream Fiasco's debugger is not imported. Imported
+    source trees in the repository each keep their notices and an
+    <code>ORIGIN.md</code> with where they came from. Doom is
+    GPL-2.0-or-later and its Freedoom data BSD-3-Clause; its source is
+    <a href="https://github.com/stass/erxos-doom">erXos's fork of
+    doomgeneric</a> at the commit the tree's gitlink records, the one the
+    images are built from. Each download links the erXos source it was built
+    from.</p>
   </div>
 </section>
 
