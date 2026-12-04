@@ -21,7 +21,7 @@
 -module(erx_f2fs_volume_tests).
 
 -export([oracle_images/1, oracle_written/1, oracle_compare/1, oracle_verdicts/1, oracle_churn_seed/1,
-         oracle_churn_facts/1, oracle_corpus/1, oracle_semantics/1, oracle_cuts/1]).
+         oracle_churn_facts/1, oracle_chain_refused/1, oracle_corpus/1, oracle_semantics/1, oracle_cuts/1]).
 %% A volume on a fresh medium, its reader and its checkpoint version, for
 %% the interpreter's volume backend (erx_f2fs_backend_volume).
 -export([fresh/0, fresh/1, start_on/2, root_of/1, stop/1, volume_reader/1, volume_reader/2, version/1]).
@@ -84,13 +84,15 @@ device_loop(Image, MaxSectors, Failing, Served) ->
     end.
 
 %% A volume over Image through a window of MaxSectors a request: the
-%% volume's start answer and the device.
-start(Image, MaxSectors, Allowance) ->
+%% volume's start answer and the device; start/4 asks for a mount in Mode.
+start(Image, MaxSectors, Allowance) -> start(Image, MaxSectors, Allowance, read_only).
+
+start(Image, MaxSectors, Allowance, Mode) ->
     ok = erx_fs_version:init(),
     Device = device(Image, MaxSectors),
     {ok, Window} = erx_blk_window:start_link({data, 0, byte_size(Image) div ?SECTOR}, Device,
                                              {MaxSectors, own_domain}),
-    {erx_f2fs_volume:start_link(Window, #{allowance => Allowance}), Device}.
+    {erx_f2fs_volume:start_link(Window, #{allowance => Allowance, mode => Mode}), Device}.
 
 start(Image) ->
     {{ok, Volume}, Device} = start(Image, 64, ?ALLOWANCE),
@@ -686,6 +688,24 @@ oracle_churn_facts([Directory]) ->
                    Freed(After),
                    #{version := V0, ino := I0, block_addr := A0} <- [maps:get(Nid, SeedNat)]],
     ok = file:write_file(filename:join(Directory, "facts.txt"), [LogLines, NatLines]).
+
+%% oracle_chain_refused([Directory, Ino]) checks cut.img in Directory, the
+%% image Linux left in the F2FS oracle guest when its power cut followed an
+%% fdatasync of the file it wrote, whose inode number Linux printed as Ino: the mount
+%% reader finds the roll-forward chain and names it, its first fsynced node
+%% the file's inode, and the volume refuses the image read-only and read-write
+%% alike ("The walk" of docs/design-f2fs.md). With the
+%% refusal left out the mount meets the chain as an interrupted
+%% checkpoint's blocks and mounts at its checkpoint, which fails here.
+oracle_chain_refused([Directory, Ino]) ->
+    {ok, Image} = file:read_file(filename:join(Directory, "cut.img")),
+    Nid = list_to_integer(Ino),
+    ?assertMatch({error, {walk, {chain, _Start, Nid}}}, mounted(Image)),
+    %% The stand-in device answers reads alone, so a start that wrote would
+    %% not answer.
+    ?assertMatch([{read_only, {{error, {refused, eintegrity}}, _}}, {read_write, {{error, {refused, eintegrity}}, _}}],
+                 [{Mode, start(Image, 64, ?ALLOWANCE, Mode)} || Mode <- [read_only, read_write]]),
+    ok.
 
 %% Every NAT entry on Image as Mounted reads it, by node id: each NAT
 %% block's in the copy the checkpoint selects, decoded once, under the

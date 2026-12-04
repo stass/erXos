@@ -6,7 +6,7 @@
 # runs it from the start of the batch disk, as the kernel command line's systemd.run
 # asks. tools/lib/erx/f2fs_oracle_guest.rb appends the `hashed` bytes, a `tools` line, a
 # `check` line per image, a `probe` line per format of Linux's own, a `churn` line per
-# read-write mount of a copy of an image, with Linux's churn or none, an `erlang` line and a `corpus` line per run of
+# read-write mount of a copy of an image, with Linux's churn, a cut or none, an `erlang` line and a `corpus` line per run of
 # the file-semantics corpus, and `finish`; the bytes after `finish` are never
 # read. Each image is a read-only loop device over its extent of the read-only batch disk,
 # so nothing the guest runs writes it; a churn writes only its copy on a scratch tmpfs. Every result is a line
@@ -141,20 +141,46 @@ workload() {
 	sync sparse d/big
 }
 
+# power_cut DEVICE IMAGE: Linux's power cut after an fdatasync (docs/design-f2fs.md, "The
+# Linux oracle guest"), at the root of the mounted copy. It writes a file, unmounts and
+# mounts the volume again, so the file is checkpointed, prints `ino` and the file's
+# inode number, which is its node id, appends a block, fdatasyncs it, and copies IMAGE,
+# the loop device's backing file, to IMAGE.cut while the volume is still mounted, so the
+# copy holds what a cut there leaves: the checkpoint and the roll-forward chain of that
+# fdatasync. Linux 7.0's fsync of the file took a checkpoint instead, on erXos's format
+# and Linux's own alike; its fdatasync of an append took none (erxos-history
+# g13-chain-2026-12-04).
+power_cut() {
+	set -e
+	cd /mnt/f2fs
+	head -c 16384 /dev/zero | tr '\0' u >fsynced
+	cd /
+	umount /mnt/f2fs
+	mount -t f2fs "$1" /mnt/f2fs
+	cd /mnt/f2fs
+	stat -c 'ino %i' fsynced
+	printf 'v%.0s' {1..4096} >>fsynced
+	sync -d fsynced
+	cp --sparse=always "$2" "$2.cut"
+}
+
 # churn NAME OFFSET SIZE WORKLOAD: the image at its extent of the batch disk copied to a
 # scratch tmpfs, mounted read-write, which runs Linux's recovery of it, and churned by
-# WORKLOAD, `workload` or `true` for none, its output and status as the `churn` step;
-# then, unmounted, printed, gzipped, and examined as erXos's are through a read-only
-# loop device, so the bytes examined are the bytes printed.
+# WORKLOAD, `workload`, `power_cut` or `true` for none, given the device and the copy's path,
+# its output and status as the `churn` step; then, unmounted, printed, gzipped, and
+# examined as erXos's are through a read-only loop device, so the bytes examined are
+# the bytes printed. A cut's image is the copy it took before the unmount.
 churn() {
 	name=$1 image=/mnt/probe/$1.img
-	mount -t tmpfs -o size=$(($3 / 1048576 + 16))M tmpfs /mnt/probe || exit 1
+	mount -t tmpfs -o size=$(($3 / 524288 + 16))M tmpfs /mnt/probe || exit 1
 	dd if="$batch" of="$image" iflag=skip_bytes,count_bytes skip="$2" count="$3" bs=1M conv=sparse status=none || exit 1
 	dev=$(losetup -f --show "$image") || exit 1
-	(set -e; mount -t f2fs "$dev" /mnt/f2fs; ("$4" "$dev"); umount /mnt/f2fs) 2>&1 | out churn "$name"
+	(set -e; mount -t f2fs "$dev" /mnt/f2fs; ("$4" "$dev" "$image"); umount /mnt/f2fs) 2>&1 | out churn "$name"
 	status churn "$name" "${PIPESTATUS[0]}"
 	if mountpoint -q /mnt/f2fs; then umount /mnt/f2fs || exit 1; fi
 	losetup -d "$dev"
+	# A cut that failed before its copy leaves the unmounted image, under its failed status.
+	if [ -e "$image.cut" ]; then mv "$image.cut" "$image" || exit 1; fi
 	gzip -1 -c "$image" | out image "$name"
 	dev=$(losetup -r -f --show "$image") || exit 1
 	examine "$name" "$dev"

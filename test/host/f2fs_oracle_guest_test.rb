@@ -18,14 +18,16 @@ require_relative '../../tools/lib/erx/runner'
 
 # The F2FS oracle guest (docs/design-f2fs.md, "The Linux oracle guest"): how the host reads
 # and judges what the guest prints, and how it lays out a batch; then, with
-# ERX_F2FS_ORACLE=1 and the guest's pins fetched, six boots. The first checks erXos's
+# ERX_F2FS_ORACLE=1 and the guest's pins fetched, eight boots. The first checks erXos's
 # fresh formats and Linux's own at the same sizes with fsck.f2fs and Linux's mount; the
 # second observes every corpus image in hostile-image guests and judges each by the
 # verdict table of docs/design-f2fs.md, "Corpora"; the
 # third checks and lists the images erXos's read-write volume wrote; the fourth runs the
 # file-semantics corpus over Linux's F2FS and tmpfs; the fifth has
-# Linux churn one of them read-write and checks it again; the sixth checks and lists the
-# power-cut harness's cut states, with and without Linux's recovery. Each boot's files
+# Linux churn one of them read-write and checks it again; the sixth and seventh have Linux
+# format an image and cut power after an fdatasync, which leaves a chain erXos's mount must
+# refuse; the eighth checks and
+# lists the power-cut harness's cut states, with and without Linux's recovery. Each boot's files
 # stay in build/f2fs-oracle/ until the next run.
 class F2fsOracleGuestTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
@@ -48,6 +50,14 @@ class F2fsOracleGuestTest < Minitest::Test
   CUT_TESTS = [*CORPUS_TESTS, 'test/erlang/erx_f2fs_harness.erl'].freeze
   # The cuts the harness keeps of each of its workloads for the guest.
   CUTS = 8
+  # The mount reader's chain refusal, and the seeded fault that leaves it out, so that a
+  # chain passes as an interrupted checkpoint's blocks (erx_f2fs_mount_test.rb seeds the
+  # same fault against the host's own chains).
+  MOUNT = 'erlang/apps/erx_f2fs/src/erx_f2fs_mount.erl'
+  REFUSAL = '            require(not has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),'
+  REFUSAL_LEFT_OUT = '            require(true orelse has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),'
+  # Linux's format the chain is cut on, in MiB.
+  CHAIN_MIB = 128
   # Each workload and file system whose trace differs from the model or from erXos's, as
   # LABEL KIND, each a documented difference with its reason in docs/design-f2fs.md.
   KNOWN_DIFFERENCES = [].freeze
@@ -267,11 +277,12 @@ class F2fsOracleGuestTest < Minitest::Test
       GUEST.write_batch(batch, body: "body\n", tools: tools, images: [GUEST::Image.new(name: 'one', path: image)],
                                probes: [GUEST::Probe.new(name: 'two', mib: 1024, arguments: %w[-s 2])],
                                churns: [GUEST::Churn.new(name: 'three', from: GUEST::Image.new(name: 'one', path: image)),
-                                        GUEST::Churn.new(name: 'five', from: GUEST::Image.new(name: 'one', path: image), writes: false)],
+                                        GUEST::Churn.new(name: 'five', from: GUEST::Image.new(name: 'one', path: image), kind: :recovery),
+                                        GUEST::Churn.new(name: 'six', from: GUEST::Image.new(name: 'one', path: image), kind: :cut)],
                                erlang: erlang, corpora: [GUEST::Corpus.new(name: 'four', kind: 'tmpfs')])
       text = File.binread(batch, 400)
       assert_equal "body\nhashed=#{GUEST::HASHED_BYTES}\ntools 1048576 10\ncheck one 3145728 1049088\nprobe two 1024 -s 2\n" \
-                   "churn three 3145728 1049088 workload\nchurn five 3145728 1049088 true\nerlang 2097152 20 /r /r/o /r/o/b boot /r/c /r/c/in\n" \
+                   "churn three 3145728 1049088 workload\nchurn five 3145728 1049088 true\nchurn six 3145728 1049088 power_cut\nerlang 2097152 20 /r /r/o /r/o/b boot /r/c /r/c/in\n" \
                    "corpus four tmpfs #{GUEST::CORPUS_SECONDS - 10}\nfinish\n", text[0, text.index("\0")]
       assert_equal 'T' * 10, File.binread(batch, 10, 1 << 20)
       assert_equal 'E' * 20, File.binread(batch, 20, 2 << 20)
@@ -497,6 +508,48 @@ class F2fsOracleGuestTest < Minitest::Test
     assert_empty cleared, "Linux cleared the ino of freed NAT entries: #{cleared.first(5).inspect}"
   end
 
+  # Linux's power cut after an fdatasync leaves a roll-forward chain, which erXos's mount
+  # refuses read-only and read-write, naming it (docs/plan.md, 0.2's exit criteria): a first
+  # boot formats Linux's own image; a second mounts a copy read-write, writes and
+  # checkpoints a file, appends to it, fdatasyncs it and copies the image before the
+  # unmount (oracle_guest.sh's power_cut). erXos's side checks the copy, then again with
+  # the refusal left out, a seeded fault under which the mount takes the chain for an
+  # interrupted checkpoint's blocks and mounts at the checkpoint, which must fail the check.
+  def test_erxos_refuses_the_chain_a_linux_cut_leaves
+    runner, directory = guest('chain')
+    trees = File.join(directory, 'trees')
+    Dir.mkdir(trees)
+    format = GUEST::Probe.new(name: 'linux', mib: CHAIN_MIB)
+    formatted, = GUEST.run(root: ROOT, runner: runner, images: [], probes: [format], directory: Erx::OutputDirectory.fresh(root: ROOT, path: File.join(directory, 'format')))
+    assert formatted.done, 'the formatting guest did not reach its end'
+    made = formatted.results.fetch(format.name, NOTHING)
+    assert_equal 0, made.statuses['mkfs'], escaped(made, 'mkfs')
+    File.binwrite(File.join(trees, 'linux.img'), GUEST.unpacked(made, bytes: CHAIN_MIB << 20))
+    linux = GUEST::Image.new(name: 'linux', path: File.join(trees, 'linux.img'), origin: :foreign)
+    cut = GUEST::Churn.new(name: 'cut', from: linux, kind: :cut)
+    batch, = GUEST.run(root: ROOT, runner: runner, images: [linux], churns: [cut],
+                       directory: Erx::OutputDirectory.fresh(root: ROOT, path: File.join(directory, 'cut')))
+    keep(directory, batch)
+    assert batch.done, 'the guest did not reach its end'
+    result = batch.results.fetch(cut.name, NOTHING)
+    assert_equal 0, result.statuses['churn'], "#{escaped(result, 'churn')}#{escaped(result, 'dmesg')}"
+    inode = result.outputs.fetch('churn')[/\Aino ([0-9]{1,10})$/, 1]
+    refute_nil inode, escaped(result, 'churn')
+    File.binwrite(File.join(trees, 'cut.img'), GUEST.unpacked(result, bytes: CHAIN_MIB << 20))
+    mount = File.read(File.join(ROOT, MOUNT))
+    assert_equal 1, mount.scan(REFUSAL).size, 'the seed no longer applies: the chain refusal left out'
+    { {} => true, { MOUNT => mount.sub(REFUSAL) { REFUSAL_LEFT_OUT } } => false }.each do |replaced, refused|
+      Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
+        ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS, replaced: replaced)
+        output, status = erxos_run(work, 'oracle_chain_refused', trees, inode, seconds: 60)
+        assert_equal refused, status.success?, Erx::LineEscape.escape(output)
+        # Left out, the refusal lets the mount reader mount the volume at its checkpoint.
+        assert output.include?('{pattern,"{ error , { walk , { chain') && output.include?('{value,{ok,'),
+               "the chain refusal left out failed elsewhere:\n#{Erx::LineEscape.escape(output)}" unless refused
+      end
+    end
+  end
+
   # The power cuts through Linux (docs/design-f2fs.md, "The power-cut harness" and "The
   # Linux oracle guest"): the harness's cut states of the corpus's fixed workloads and of a
   # generated one (oracle_cuts/1), each a state erXos's crash rule passed, pass fsck.f2fs as
@@ -516,7 +569,7 @@ class F2fsOracleGuestTest < Minitest::Test
         GUEST::Image.new(name: File.basename(path, '.img'), path: path)
       end
       assert_equal %w[directories files general1], images.map { |image| image.name.split('-').first }.uniq
-      recoveries = images.to_h { |image| [image, GUEST::Churn.new(name: "#{image.name}-rec", from: image, writes: false)] }
+      recoveries = images.to_h { |image| [image, GUEST::Churn.new(name: "#{image.name}-rec", from: image, kind: :recovery)] }
       control = GUEST::Probe.new(name: 'linux-data', mib: File.size(images.first.path) >> 20)
       batch, = GUEST.run(root: ROOT, runner: runner, images: images, probes: [control], churns: recoveries.values,
                          directory: directory)
@@ -600,12 +653,18 @@ class F2fsOracleGuestTest < Minitest::Test
   # Runs erx_f2fs_volume_tests:FUNCTION on stock's emulator over the modules compiled in
   # work, the arguments reaching it as plain arguments after -extra.
   def erxos(work, function, *arguments, seconds:)
-    output, status = Open3.capture2e(
+    output, status = erxos_run(work, function, *arguments, seconds: seconds)
+    assert status.success?, Erx::LineEscape.escape(output)
+  end
+
+  # erx_f2fs_volume_tests:function's run on stock's emulator over the modules in work: its
+  # output and status.
+  def erxos_run(work, function, *arguments, seconds:)
+    Open3.capture2e(
       { 'ERX_F2FS_CORPUS' => File.join(ROOT, 'build/third_party'), 'ERX_DEPS_LOCK' => File.join(ROOT, 'deps.lock') },
       'gtimeout', '-k', '10', seconds.to_s, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work, '-eval',
       "erx_f2fs_volume_tests:#{function}(init:get_plain_arguments()), halt(0).", '-extra', *arguments,
       chdir: work, stdin_data: ''
     )
-    assert status.success?, Erx::LineEscape.escape(output)
   end
 end

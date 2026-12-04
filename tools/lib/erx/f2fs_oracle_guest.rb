@@ -29,7 +29,8 @@ module Erx
   # the serial console; per probe it first formats a blank image with Linux's own
   # `mkfs.f2fs` and prints the image too; per churn it copies one of the batch's images
   # to a scratch tmpfs, mounts the copy read-write, which runs Linux's recovery, churns
-  # it or not, checks it as above and prints it too. The reader and judge here decide what the
+  # it, cuts its power after an fdatasync or neither, checks it as above and prints it too.
+  # The reader and judge here decide what the
   # lines mean; erx_f2fs_listing reads a mounted tree's record (record_reader/1). A batch holds images of one origin, so a hostile image that ends the guest
   # never takes erXos's verdicts with it. Linux and f2fs-tools are GPL and run
   # only as black boxes in the guest. Its pins are its own lock, test/f2fs/deps.lock,
@@ -67,9 +68,11 @@ module Erx
     BOOT_SECONDS = 120
     IMAGE_SECONDS = 10
     CHURN_SECONDS = 120
-    # A churn without Linux's workload, a recovery mount and unmount of a copy, then
-    # its image printed and checked.
+    # A churn without Linux's workload, a recovery mount and unmount of a copy, or with
+    # Linux's power cut, which writes a block, then its image printed and checked.
     RECOVERY_SECONDS = 30
+    # Each kind of churn and the guest's command it runs on the mounted copy.
+    CHURN_WORKLOADS = { churn: 'workload', recovery: 'true', cut: 'power_cut' }.freeze
     # A corpus run formats a file system and runs a workload for each of the corpus's
     # workloads; the guest's own deadline on it is CORPUS_SECONDS less ten.
     CORPUS_SECONDS = 600
@@ -119,21 +122,23 @@ module Erx
     end
 
     # One churn of a batch: Linux's read-write mount of a copy of image from, which the
-    # batch must hold, a mount that runs Linux's recovery, and, when writes, Linux's churn
-    # of it (oracle_guest.sh's workload); its results and the image it leaves under name.
-    Churn = Data.define(:name, :from, :writes) do
-      def initialize(name:, from:, writes: true)
+    # batch must hold, a mount that runs Linux's recovery, and then, by kind, Linux's churn
+    # of it (oracle_guest.sh's workload), nothing more (:recovery), or Linux's power cut
+    # after an fdatasync (oracle_guest.sh's power_cut), whose image is the copy taken before
+    # the unmount, with a roll-forward chain; its results and the image it leaves under name.
+    Churn = Data.define(:name, :from, :kind) do
+      def initialize(name:, from:, kind: :churn)
         raise Error, "f2fs oracle: churn name #{name.inspect} is not a short lowercase token" unless name.is_a?(String) && name.match?(NAME)
         raise Error, 'f2fs oracle: a churn starts from an image' unless from.is_a?(Image)
-        raise Error, 'f2fs oracle: a churn writes or not' unless [true, false].include?(writes)
+        raise Error, "f2fs oracle: a churn's kind is one of #{CHURN_WORKLOADS.keys.join(', ')}" unless CHURN_WORKLOADS.key?(kind)
 
         super
       end
 
       # The guest's command the churn runs on the mounted copy.
-      def workload = writes ? 'workload' : 'true'
+      def workload = CHURN_WORKLOADS.fetch(kind)
 
-      def seconds = writes ? CHURN_SECONDS : RECOVERY_SECONDS
+      def seconds = kind == :churn ? CHURN_SECONDS : RECOVERY_SECONDS
     end
 
     # One run of the file-semantics corpus in a batch: erx_f2fs_backend_posix's run of
