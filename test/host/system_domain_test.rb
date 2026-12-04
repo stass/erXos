@@ -20,9 +20,9 @@ class SystemDomainTest < Minitest::Test
   # control_table step hold a domain's ring; the manifest differs from MediumBoot's only in
   # that row's arguments, its one connection, the control table's one slot, erts's test
   # script (ECHO_BOOT), the second row, peer, and the echo checkpoint's service and facet
-  # rows, and in the system principal's domains quota, one less than MediumBoot's, whose
-  # room for two holds one domain the shell creates, where the suite's two are both
-  # configured rows, which take no place in it.
+  # rows. Both manifests have room for Suite::ROOM. The system principal's domains quota
+  # is one less than MediumBoot's, since the suite configures two rows where MediumBoot
+  # configures one, and a configured row takes no place in the quota.
   def test_the_configured_domains_stay_up_as_nodes_and_are_the_manifests_one_change
     row_args = Suite::DOMAIN_ROW[/^  args "(.*)"$/, 1].split
     medium_args = Erx::MediumBoot::DOMAIN_ARGS[0...-2]
@@ -33,7 +33,7 @@ class SystemDomainTest < Minitest::Test
     refute_includes row_args, 'start_distribution'
     assert_match(/^  restarts 0$/, Suite::DOMAIN_ROW)
     assert_equal Suite::DOMAIN_ROW[/^domain erts\n.*/m].sub("domain erts\n", "domain peer\n"), Suite::PEER_ROW
-    medium = Erx::MediumBoot.manifest(SITE)
+    medium = Erx::MediumBoot.manifest(SITE, domains: Suite::ROOM)
     ours = Suite.manifest(SITE)
     assert ours.end_with?(Suite::ECHO_ROW + Suite::PEER_ROW + Suite::ECHO_SERVICES)
     assert_equal Suite::DOMAIN_ROW, Suite::ECHO_ROW.sub("  release @artifact.echo\n", "  release @artifact.erts\n")

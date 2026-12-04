@@ -687,15 +687,21 @@ module Erx
     module_function
 
     # The machine both images boot on: MediumBoot's, 128 MiB larger, of which Fiasco
-    # keeps 54 MiB (Platform.fiasco_reserve). The re-grant image (Regrant) holds three
-    # domains' budgets in root_memory and carries the session release beside them, so its
+    # keeps 54 MiB (Platform.fiasco_reserve). Both images hold three domains' budgets in
+    # root_memory, and the re-grant image (Regrant) carries the session release beside them, so its
     # archive outgrows the room the medium machine leaves root_memory; such an archive
     # asks for a larger machine, never a smaller root_memory (docs/design-fiasco.md,
     # "The root startup rule").
     def machine(platform) = MediumBoot.machine(platform).with(memory_mib: 896)
 
-    # The manifest: MediumBoot's, room for two domains, with ECHO_ROW, PEER_ROW and ECHO_SERVICES for its rows.
-    def manifest(source) = MediumBoot.manifest(source, row: ECHO_ROW + PEER_ROW + ECHO_SERVICES)
+    # How many domains the manifest has room for: the two configured rows and SERVICE_KILL_LATER's
+    # later domain of peer. The later peer is no configured row, so it is admitted only beside
+    # the system principal's reserve, which keeps the ended configured peer's budgets for its
+    # restart (docs/design-system.md, "Domains per principal"), and needs room of its own.
+    ROOM = 3
+
+    # The manifest: MediumBoot's, with ECHO_ROW, PEER_ROW and ECHO_SERVICES for its rows and room for ROOM.
+    def manifest(source) = MediumBoot.manifest(source, row: ECHO_ROW + PEER_ROW + ECHO_SERVICES, domains: ROOM)
 
     # The request erx_domain:create/1 takes for SERVICE_KILL_LATER's later domain of peer:
     # the configured rows' runtime image and release, at domain's indexes in the image's
