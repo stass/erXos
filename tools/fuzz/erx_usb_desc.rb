@@ -22,6 +22,8 @@ module ErxUsbDescFuzz
   Erx::Generated.ensure(root: ROOT)
   DESC = 'erlang/apps/erx_usb/src/erx_usb_desc.erl'
   CLAIM = 'erlang/apps/erx_usb/src/erx_usb_claim.erl'
+  # The claim looks each device up in the generated quirks table.
+  QUIRKS = Erx::Generated.path('erlang/apps/erx_usb/src/erx_usb_quirks.erl', root: ROOT)
   SOURCES = %w[erx_hid_desc_tests erx_usb_desc_tests erx_usb_desc_fuzz]
             .map { |name| File.join(ROOT, "test/erlang/#{name}.erl") }.freeze
   INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
@@ -70,7 +72,7 @@ module ErxUsbDescFuzz
       paths = sources.map do |path, text|
         File.join(work, File.basename(path)).tap { |copy| File.binwrite(copy, text) }
       end
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, *paths, *SOURCES,
+      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, *paths, QUIRKS, *SOURCES,
                                        stdin_data: '')
       raise output unless status.success?
 
