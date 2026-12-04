@@ -134,6 +134,7 @@ percent(_Percent) -> throw(bad_data).
 %% the range of the decimal grammar.
 price(Value) ->
     case number(Value) of
+        %% erx-seed: quotes-price-bound
         Price when Price >= ?MIN_PRICE, Price < ?MAX_PRICE -> float(Price);
         _Outside -> throw(bad_data)
     end.

@@ -47,9 +47,7 @@ run([Seed, Directory]) ->
     Volumes =/= [] orelse error(no_seed_volumes),
     {ok, Hello} = file:read_file(filename:join([Directory, "tree", "hello.txt"])),
     %% Loaded before the first round counts atoms, since loading a module makes its atoms.
-    [{module, _} = code:ensure_loaded(Module) || Module <- [erx_fat, erx_fat_read, erx_fat_alloc, erx_fat_plan, erx_fat_dir,
-                                                             erx_fat_name, erx_fat_entry, erx_fat_case, atomics, binary, lists,
-                                                             maps, unicode, unicode_util, calendar, string, proplists, filename]],
+    ok = erx_fuzz_warm:closure(?MODULE),
     Mounted = lists:sum([round_of(lists:nth(rand:uniform(length(Volumes)), Volumes), Hello)
                          || _ <- lists:seq(1, ?ROUNDS)]),
     case Mounted >= ?MIN_MOUNTED of

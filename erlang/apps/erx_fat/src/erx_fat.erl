@@ -695,6 +695,7 @@ data_cluster(Clusters, Cluster) ->
 
 %% Whether Cluster is one of the Clusters clusters of the data area. No end-of-chain
 %% mark is: FAT16 has fewer than 16#fff6 clusters and FAT32 at most 16#0ffffff5.
+%% erx-seed: fat-link-range
 data_area(Clusters, Cluster) when is_integer(Cluster), Cluster >= 2, Cluster < Clusters + 2 -> true;
 data_area(_Clusters, _Cluster) -> false.
 

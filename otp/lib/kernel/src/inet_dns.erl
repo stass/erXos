@@ -201,6 +201,7 @@ do_decode(
     do_decode(
       Buffer, DnsHdr, QdList, AnBuf, AnCount, NsCount, ArCount, {Opcode,Mdns});
 do_decode(<<_/binary>>, _Mdns) ->
+    %% erx-seed: resolver-short-header
     throw(?DECODE_ERROR).
 
 

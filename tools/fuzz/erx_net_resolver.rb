@@ -17,61 +17,49 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 module ErxNetResolverFuzz
   ROOT = File.expand_path('../..', __dir__)
-  KERNEL = File.join(ROOT, 'otp/lib/kernel')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_net_resolver_fuzz.erl')
+  TARGET = 'erx_net_resolver_fuzz'
   DEADLINE_SECONDS = '300'
   PASSED = /^fuzz: \d+ inputs ok$/
 
-  Fault = Data.define(:what, :source, :anchor, :replacement, :marker)
-
+  INET_DNS = 'otp/lib/kernel/src/inet_dns.erl'
   FAULTS = {
-    'config' => Fault.new(what: 'a check without the label bound', source: 'erlang/apps/erx_net_client/src/erx_host_name.erl',
-                          anchor: 'label(Label) when byte_size(Label) >= 1, byte_size(Label) =< 63 ->',
-                          replacement: 'label(Label) when byte_size(Label) >= 1 ->', marker: 'config_accepted_bad'),
-    'dns' => Fault.new(what: 'a decoder whose short header raises', source: 'otp/lib/kernel/src/inet_dns.erl',
-                       anchor: "do_decode(<<_/binary>>, _Mdns) ->\n    throw(?DECODE_ERROR).",
-                       replacement: "do_decode(<<_/binary>>, _Mdns) ->\n    error(?DECODE_ERROR).", marker: 'decode_raised'),
-    'host' => Fault.new(what: 'host without the field escape', source: 'erlang/apps/erx_shell/src/erx_cmd_host.erl',
-                        anchor: "name(Name) ->\n    erx_text:escape_field(list_to_binary(Name)).",
-                        replacement: "name(Name) ->\n    list_to_binary(Name).", marker: 'host_unescaped')
+    'config' => Erx::FuzzSeed::Seed.new(name: 'resolver-label-bound', fault: 'a check without the label bound',
+                                        from: ', byte_size(Label) =< 63', to: '', verdict: 'config_accepted_bad'),
+    'dns' => Erx::FuzzSeed::Seed.new(name: 'resolver-short-header', fault: 'a decoder whose short header raises',
+                                     from: 'throw(?DECODE_ERROR)', to: 'error(?DECODE_ERROR)',
+                                     verdict: 'decode_raised'),
+    'host' => Erx::FuzzSeed::Seed.new(name: 'resolver-host-escape', fault: 'host without the field escape',
+                                      from: 'erx_text:escape_field(list_to_binary(Name))', to: 'list_to_binary(Name)',
+                                      verdict: 'host_unescaped')
   }.freeze
-
-  SOURCES = ['build/gen/erlang/apps/erx/src/erx_text_tables.erl', 'erlang/apps/erx/src/erx_text.erl',
-             'erlang/apps/erx_shell/src/erx_cmd.erl', 'erlang/apps/erx_shell/src/erx_cmd_host.erl',
-             'erlang/apps/erx_net_client/src/erx_inet.erl', 'erlang/apps/erx_net_client/src/erx_host_name.erl',
-             'otp/lib/kernel/src/inet_dns.erl'].freeze
 
   module_function
 
+  # The kernel's inet_dns is a stand-in for the emulator's own, whose copy the run
+  # replaces by the one compiled here.
   def run(target:, seed:)
     fault = FAULTS.fetch(target)
     Erx::Generated.ensure(root: ROOT)
-    texts = SOURCES.to_h { |path| [path, File.binread(File.join(ROOT, path))] }
-    output, status = fuzz(texts, target: target, seed: seed)
-    abort(output) unless status.success? && output.match?(PASSED)
-    raise "#{fault.source} lacks exactly one #{fault.anchor}" unless texts.fetch(fault.source).scan(fault.anchor).length == 1
-
-    faulty = texts.merge(fault.source => texts.fetch(fault.source).sub(fault.anchor) { fault.replacement })
-    output, = fuzz(faulty, target: target, seed: seed)
-    abort("#{fault.what} passed:\n#{output}") if output.match?(PASSED) || !output.include?(fault.marker)
-    puts "erx_net_resolver #{target}: every input passed, and #{fault.what} failed with #{fault.marker}"
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: [INET_DNS])
+    Erx::FuzzSeed.prove(seeds: [fault], sources: closure.sources, passes: PASSED) do |planted|
+      fuzz(closure, planted, target: target, seed: seed)
+    end
+    puts "erx_net_resolver #{target}: every input passed, and #{fault.fault} failed with #{fault.verdict}"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed run. The
   # kernel's inet_dns is replaced by the copy compiled here, so the run is -nostick.
-  def fuzz(texts, target:, seed:)
+  def fuzz(closure, planted, target:, seed:)
     Dir.mktmpdir('erx-net-resolver-fuzz') do |work|
-      paths = texts.map { |path, text| File.join(work, File.basename(path)).tap { |copy| File.binwrite(copy, text) } }
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', File.join(KERNEL, 'src'), '-I', File.join(KERNEL, 'include'),
-                                       '-o', work, *paths, TARGET_SOURCE, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-nostick', '-pa', work,
                       '-eval', 'code:purge(inet_dns), {module, inet_dns} = code:load_abs("inet_dns")',
-                      '-run', 'erx_net_resolver_fuzz', 'run', target, seed.to_s, '-s', 'init', 'stop',
+                      '-run', TARGET, 'run', target, seed.to_s, '-s', 'init', 'stop',
                       chdir: work, stdin_data: '')
     end
   end

@@ -10,6 +10,8 @@ require 'tmpdir'
 require_relative 'run_pack'
 require_relative 'manifest_seeds'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_manifest, the generated Erlang reader of the system manifest,
 # run differentially against the generated C reader on the same bytes. The corpus is the
@@ -17,28 +19,33 @@ require_relative '../lib/erx/generated'
 # under AddressSanitizer and UBSan) and the Erlang reader (test/erlang/erx_manifest_fuzz.erl,
 # on stock's emulator, ERX_ERL and ERX_ERLC) each give one verdict per manifest, accepted or
 # refused, and the two must agree on every one; the reason each gives is shown, not compared,
-# since the readers check in different orders. Decoded values are not compared. It then runs a
-# copy of the Erlang reader that admits reserved bits set in an integer field, which must
-# disagree: that shows the corpus reaches the reader's field checks and the comparison reads
-# the verdicts.
+# since the readers check in different orders. Decoded values are not compared. The Erlang
+# reader is compiled with every module it calls (Erx::FuzzWarm.closure). It then runs a
+# copy that admits reserved bits set in an integer field (the erx-seed marker of
+# erx_abi_reader.erl), which must disagree: that shows the corpus reaches the reader's
+# field checks and the comparison reads the verdicts. The planted run's status is that
+# comparison.
 module ErxManifestFuzz
   ROOT = File.expand_path('../..', __dir__)
   # The generated sources and headers named here are in build/gen.
   Erx::Generated.ensure(root: ROOT)
-  MODULE_SOURCE = File.join(ROOT, 'build/gen/erlang/apps/erx/src/generated/erx_manifest.erl')
-  # The one reader erx_manifest hands its spec to, where the seeded fault is planted.
-  READER_SOURCE = File.join(ROOT, 'erlang/apps/erx/src/erx_abi_reader.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_manifest_fuzz.erl')
-  # The package process's reader of the manifest's package records, which the target runs
-  # on every manifest the generated reader accepts, and the generated header it includes.
-  PACKAGE_READER = File.join(ROOT, 'erlang/apps/erx_starter/src/erx_pkg_manifest.erl')
-  INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
+  TARGET_MODULE = 'erx_manifest_fuzz'
   # The C reader's verdict program links the libFuzzer target's own sources, includes and
   # macros (tools/fuzz/manifest_target.rb), with a main of its own beside them.
   TARGET = Erx::PackFuzz.targets.to_h { |target| [target.kind, target] }.fetch('manifest')
   VERDICTS_SOURCE = 'tools/fuzz/manifest_verdicts.c'
-  RESERVED = 'ensure((Unsigned band maps:get(zero, Field)) =:= 0,'
-  WRONG_RESERVED = 'ensure((Unsigned band maps:get(zero, Field)) >= 0,'
+  # The Erlang reader's verdicts are compared with the C reader's, so a planted fault is
+  # caught when they disagree.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'manifest-reserved-bits',
+                            fault: 'a reader admitting reserved bits set in an integer field',
+                            from: '=:= 0,', to: '>= 0,', verdict: 'disagrees with the C reader')
+  ].freeze
+  AGREES = /^erx_manifest agrees with the C reader/
+  # What a run of the Erlang reader comes to: whether its verdicts agree with the C reader's.
+  Comparison = Data.define(:agrees) do
+    def success? = agrees
+  end
   INPUTS = 20_000
   RECORD_MAX = 32_768
   DEADLINE_SECONDS = '300'
@@ -85,22 +92,25 @@ module ErxManifestFuzz
   module_function
 
   def run(seed:)
-    source = File.binread(READER_SOURCE)
-    raise "no reserved-bits check in #{READER_SOURCE}" unless source.include?(RESERVED)
-
+    closure = Erx::FuzzWarm.closure(target: TARGET_MODULE, root: ROOT)
     Dir.mktmpdir('erx-manifest-fuzz') do |work|
       corpus = File.join(work, 'corpus.bin')
       inputs = Corpus.build(Erx::ManifestSeeds.all, random: Random.new(seed), count: INPUTS)
       File.binwrite(corpus, inputs.map { |bytes| [bytes.bytesize].pack('N') + bytes }.join)
       expected = c_verdicts(work, corpus)
-      found = erlang_verdicts(work, corpus, source)
-      abort(disagreements(inputs, expected, found)) unless outcomes(found) == outcomes(expected)
-      wrong = erlang_verdicts(work, corpus, source.sub(RESERVED, WRONG_RESERVED))
-      abort('a reader admitting reserved bits agreed with the C reader') if outcomes(wrong) == outcomes(expected)
-      accepted = expected.count("ok\n")
-      puts "erx_manifest agrees with the C reader on #{inputs.size} manifests (#{accepted} accepted), " \
+      Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: AGREES) do |planted|
+        compare(inputs, expected, erlang_verdicts(work, corpus, closure, planted))
+      end
+      puts "erx_manifest agrees with the C reader on #{inputs.size} manifests (#{expected.count("ok\n")} accepted), " \
            'and a reader admitting reserved bits does not'
     end
+  end
+
+  # The comparison's text and whether the readers agree, as a fuzz run's output and status.
+  def compare(inputs, expected, found)
+    return ["erx_manifest agrees with the C reader\n", Comparison.new(agrees: true)] if outcomes(found) == outcomes(expected)
+
+    [disagreements(inputs, expected, found), Comparison.new(agrees: false)]
   end
 
   def c_verdicts(work, corpus)
@@ -130,19 +140,13 @@ module ErxManifestFuzz
     program
   end
 
-  # The Erlang reader's verdicts, with reader_text as erx_abi_reader, compiled in a
-  # directory of its own.
-  def erlang_verdicts(work, corpus, reader_text)
+  # The Erlang reader's verdicts, compiled with planted (Erx::FuzzSeed.plant's result,
+  # empty for the reader as it is) in a directory of its own.
+  def erlang_verdicts(work, corpus, closure, planted)
     Dir.mktmpdir('erlang', work) do |directory|
-      reader_path = File.join(directory, 'erx_abi_reader.erl')
-      File.binwrite(reader_path, reader_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', directory, MODULE_SOURCE, reader_path,
-                                       PACKAGE_READER, TARGET_SOURCE,
-                                       stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: directory, planted: planted)
       output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell',
-                                       '-pa', directory, '-run', 'erx_manifest_fuzz', 'run', corpus,
+                                       '-pa', directory, '-run', TARGET_MODULE, 'run', corpus,
                                        '-s', 'init', 'stop', chdir: directory, stdin_data: '')
       abort(output) unless status.success? && output.match?(/^fuzz: \d+ manifests read$/)
       File.binread(File.join(directory, 'erlang-verdicts.txt')).lines

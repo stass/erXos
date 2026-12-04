@@ -552,6 +552,7 @@ check_leaf(Field, Value, Label, Offset, Role, Types) ->
             check_integer_type(Type, Value, Label, Offset),
             WidthMask = (1 bsl (maps:get(size, Type) * 8)) - 1,
             Unsigned = Value band WidthMask,
+            %% erx-seed: manifest-reserved-bits
             ensure((Unsigned band maps:get(zero, Field)) =:= 0,
                    reserved, Label, Offset),
             case maps:find(Role, maps:get(input_masks, Field)) of

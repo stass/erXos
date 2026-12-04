@@ -43,6 +43,7 @@ domain(Name) when is_binary(Name) ->
 domain(_) ->
     error.
 
+%% erx-seed: resolver-label-bound
 label(Label) when byte_size(Label) >= 1, byte_size(Label) =< 63 ->
     border(binary:first(Label)) andalso border(binary:last(Label))
         andalso lists:all(fun(C) -> border(C) orelse C =:= $- end, binary_to_list(Label));

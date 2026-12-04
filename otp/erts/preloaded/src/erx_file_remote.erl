@@ -107,6 +107,7 @@
 %% grant's end at the request's monitor.
 -define(DOWN(Monitor), {'DOWN', Monitor, process, _, _}).
 -define(BARE(Alias, Reply), {erx_9p, Alias, Reply}).
+%% erx-seed: file-remote-envelope-alias
 -define(ENVELOPED(Alias, Reply), {erx_origin, _, {erx_9p, Alias, Reply}}).
 
 %% The domain's umask, which a host's kernel would take off stock's modes.
@@ -1353,6 +1354,7 @@ walk_reply([_ | _], [{error, _} = Error | _], Kinds) ->
 %% chunk's last qid, enotdir on a file that is not a directory and enoent, the next name
 %% missing, on a directory.
 chunk_end(whole, Passed, [], _) -> {lists:reverse(Passed, []), ok};
+%% erx-seed: file-remote-chunk-memory
 chunk_end(whole, [directory | _] = Passed, Walks, Replies) -> walk_reply(Walks, Replies, Passed);
 chunk_end(_, [Kind | _] = Passed, _, _) when Kind =/= directory -> {lists:reverse(Passed, []), {error, enotdir}};
 chunk_end(_, Passed, _, _) -> {lists:reverse(Passed, []), {error, enoent}}.
@@ -1365,6 +1367,7 @@ kinds([Qid | Qids], Kinds) ->
     case {kind(Qid), Qids} of
         {directory, _} -> kinds(Qids, [directory | Kinds]);
         {Kind, []} -> {walked, [Kind | Kinds]};
+        %% erx-seed: file-remote-past-file
         {_, [_ | _]} -> past_a_file
     end.
 
@@ -1451,6 +1454,7 @@ refused([Request | Requests], Rights) ->
 dot_walk({walk, _, _, Names}) -> dot_names(Names);
 dot_walk(_) -> false.
 
+%% erx-seed: file-remote-dotdot
 dot_names([Name | _]) when Name =:= <<>>; Name =:= <<".">>; Name =:= <<"..">> -> true;
 dot_names([_ | Names]) -> dot_names(Names);
 dot_names(_) -> false.

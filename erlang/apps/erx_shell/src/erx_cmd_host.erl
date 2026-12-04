@@ -230,4 +230,5 @@ server_lines(Server, Address) ->
 
 %% A name as text: inet_dns gives a reply's names as lists of bytes.
 name(Name) ->
+    %% erx-seed: resolver-host-escape
     erx_text:escape_field(list_to_binary(Name)).

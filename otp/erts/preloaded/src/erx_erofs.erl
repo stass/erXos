@@ -158,6 +158,7 @@ order, up to and including the first that is not a directory, and how the
 walk ended, `erx_path`'s walk reply. A link ends the walk with `ok`.
 """.
 -spec walk(fs(), [name()]) -> {[kind()], ok | {error, posix()}}.
+%% erx-seed: erofs-walk-names
 walk(Fs, Names) when length(Names) =< ?ERX_NS_NAMES_MAX ->
     run(Fs, fun() -> walk(Fs, root(Fs), Names) end, fun(Posix) -> {[], {error, Posix}} end);
 walk(_, _) ->
@@ -305,6 +306,7 @@ run(#fs{log = Log}, Operation, Failed) ->
         throw:{?MODULE, Posix} ->
             Failed(Posix);
         throw:{?MODULE, Posix, Text, Args} ->
+            %% erx-seed: erofs-diagnostic
             _ = Log(diagnostic(Text, Args)),
             Failed(Posix)
     end.
@@ -368,6 +370,7 @@ search_blocks(Fs, Dir, Name, Low, High) ->
     {Last, _, _} = element(tuple_size(Entries), Entries),
     if
         Name < First -> search_blocks(Fs, Dir, Name, Low, Middle - 1);
+        %% erx-seed: erofs-search-direction
         Name > Last -> search_blocks(Fs, Dir, Name, Middle + 1, High);
         true -> search_entries(Entries, Name, 1, tuple_size(Entries))
     end.
@@ -408,6 +411,7 @@ dir_block(Fs, #inode{nid = Nid, size = Size} = Dir, Index) ->
 entries(_, [_End], _, _) ->
     [];
 entries(Bytes, [Start, End | Rest], Entry, {Nid, Index} = Where) ->
+    %% erx-seed: erofs-name-bound
     (Start < End andalso End =< byte_size(Bytes))
         orelse ?FAIL(eio, "inode ~b block ~b: entry ~b name runs past its block", [Nid, Index, Entry]),
     Raw = binary:part(Bytes, Start, End - Start),
@@ -585,6 +589,7 @@ superblock(Fs, Block0) ->
     u8(Sb, ?ERX_EROFS_SUPER_BLOCK_OFF_DIRBLKBITS) =:= 0
         orelse ?FAIL(enotsup, "block 0: directory blocks larger than a block are not implemented", []),
     Compat = u32(Sb, ?ERX_EROFS_SUPER_BLOCK_OFF_FEATURE_COMPAT),
+    %% erx-seed: erofs-checksum
     Compat band ?ERX_EROFS_COMPAT_SB_CHKSUM =:= 0 orelse checksum_matches(Block0)
         orelse ?FAIL(eio, "block 0: superblock CRC-32C mismatch", []),
     Blocks = u32(Sb, ?ERX_EROFS_SUPER_BLOCK_OFF_BLOCKS),

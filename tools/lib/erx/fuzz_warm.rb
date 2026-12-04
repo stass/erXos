@@ -67,11 +67,12 @@ module Erx
 
     # Where the tree's Erlang modules are: each application's sources and its erXos
     # layer (not erx_net's portable layer, which a standalone erx_net build takes),
-    # the shared test modules, the preloaded modules erXos adds to OTP (erx_*, which
+    # the shared test modules, the sources and tests of the examples' libraries (the
+    # dashboard's live quotes), the preloaded modules erXos adds to OTP (erx_*, which
     # stock's emulator lacks; OTP's own preloaded modules are the emulator's), and the
     # generated sources under build/gen.
     SOURCE_GLOBS = %w[erlang/apps/*/src/**/*.erl erlang/apps/*/erxos/*.erl test/erlang/*.erl
-                      otp/erts/preloaded/src/erx_*.erl].freeze
+                      examples/*/lib/*/{src,test}/*.erl otp/erts/preloaded/src/erx_*.erl].freeze
     # OTP's kernel headers (file.hrl), on the path of the preloaded modules as
     # otp/erts/preloaded/src/Makefile's KERNEL_INCLUDE puts them.
     KERNEL_INCLUDE = 'otp/lib/kernel/include'
