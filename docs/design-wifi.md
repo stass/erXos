@@ -3862,9 +3862,13 @@ any machine.
 * `abi/formats/sdio.txt`, `abi/formats/bwfm.txt`, `abi/formats/wifi.txt`,
   `abi/formats/ieee80211.txt`, `abi/formats/wpa_keys.txt`: the layouts
   and tables above.
-* `erx_wifi_elements`: the one walker of information elements, which
-  `erx_bwfm_bss` and `ifconfig` share ([Control and
-  inspection](#control-and-inspection), "`ifconfig`").
+* `erx_wifi_client`, a library application that starts no process, as
+  `erx_bt_client` is: its `erx_wifi_elements` is the one walker of
+  information elements, which `erx_bwfm_bss` and `ifconfig` share
+  ([Control and inspection](#control-and-inspection), "`ifconfig`").
+  `erx_wifi` depends on it, and every session release takes it with the
+  shell, which lists it as an optional application, so a session reads
+  elements without the WiFi stack.
 * `abi/inspection.txt`: the paths `wifi`, `wifi scan` and
   `wifi networks`, with each attribute's readers
   ([Control and inspection](#control-and-inspection)).

@@ -19,7 +19,7 @@ module ErxBwfmBssFuzz
   ROOT = File.expand_path('../..', __dir__)
   Erx::Generated.ensure(root: ROOT)
   DECODER = File.join(ROOT, 'erlang/apps/erx_wifi/src/erx_bwfm_bss.erl')
-  SOURCES = [File.join(ROOT, 'erlang/apps/erx_wifi/src/erx_wifi_elements.erl'),
+  SOURCES = [File.join(ROOT, 'erlang/apps/erx_wifi_client/src/erx_wifi_elements.erl'),
              Erx::Generated.path('erlang/apps/erx/src/generated/erx_abi_layout.erl', root: ROOT),
              File.join(ROOT, 'test/erlang/erx_bwfm_bss_fuzz.erl')].freeze
   INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)

@@ -16,7 +16,7 @@ class ErxBwfmBssTest < Minitest::Test
   TESTS = %w[test/erlang/erx_bwfm_bss_tests.erl].freeze
   DEADLINE_SECONDS = '120'
   DECODER = 'erlang/apps/erx_wifi/src/erx_bwfm_bss.erl'
-  WALKER = 'erlang/apps/erx_wifi/src/erx_wifi_elements.erl'
+  WALKER = 'erlang/apps/erx_wifi_client/src/erx_wifi_elements.erl'
   LAYOUT = File.join(Erx::Generated::OUTPUT, 'erlang/apps/erx/src/generated/erx_abi_layout.erl')
 
   Seed = Data.define(:fault, :file, :anchor, :replacement, :catching_case)

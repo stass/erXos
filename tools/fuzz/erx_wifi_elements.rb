@@ -19,7 +19,7 @@ require_relative '../lib/erx/generated'
 module ErxWifiElementsFuzz
   ROOT = File.expand_path('../..', __dir__)
   Erx::Generated.ensure(root: ROOT)
-  WALKER = File.join(ROOT, 'erlang/apps/erx_wifi/src/erx_wifi_elements.erl')
+  WALKER = File.join(ROOT, 'erlang/apps/erx_wifi_client/src/erx_wifi_elements.erl')
   SOURCES = [File.join(ROOT, 'test/erlang/erx_wifi_elements_fuzz.erl')].freeze
   INCLUDE = File.join(Erx::Generated::OUTPUT, 'erlang/apps/erx/include')
   BOUNDS = { "an element's length by the bytes that remain" => ' when Length =< byte_size(Rest) ->',

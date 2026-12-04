@@ -14,7 +14,7 @@ class ErxWifiElementsTest < Minitest::Test
   APPLICATIONS = %w[erx erx_wifi].freeze
   TESTS = %w[test/erlang/erx_wifi_elements_tests.erl].freeze
   DEADLINE_SECONDS = '120'
-  WALKER = 'erlang/apps/erx_wifi/src/erx_wifi_elements.erl'
+  WALKER = 'erlang/apps/erx_wifi_client/src/erx_wifi_elements.erl'
 
   Seed = Data.define(:fault, :anchor, :replacement, :catching_case)
 

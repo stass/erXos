@@ -1,0 +1,15 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% What reads WiFi's records outside the WiFi domain (docs/design-wifi.md, "Control and
+%% inspection"): erx_wifi_elements, the walker of information elements, which the chip
+%% process's erx_bwfm_bss and the shell's ifconfig both call, so the two never disagree
+%% on where an element ends. A library: it starts no process, so a session's release
+%% takes it without erx_wifi, whose start brings up the chip.
+{application, erx_wifi_client,
+ [{description, "erXos WiFi client"},
+  {vsn, "1"},
+  {modules, [erx_wifi_elements]},
+  {registered, []},
+  {applications, [kernel, stdlib, erx]},
+  {env, []}]}.
