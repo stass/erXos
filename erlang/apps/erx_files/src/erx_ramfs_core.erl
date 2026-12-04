@@ -1008,6 +1008,7 @@ hold(Ino, #tree{walked = Walked} = Tree) ->
 forget(Ino, #tree{walked = Walked} = Tree) ->
     case sets:is_element(Ino, Walked) of
         true ->
+            %% erx-seed: ramfs-forget-walked
             Tree1 = Tree#tree{walked = sets:del_element(Ino, Walked)},
             N = fetch(Ino, Tree1),
             charged(-freed_charge(Ino, N, Tree1), release(Ino, N, Tree1));
@@ -1025,6 +1026,7 @@ resize(#node{data = {file, Chunks}, size = Size, version = Version} = N,
                                    Chunks);
                false -> Chunks
            end,
+    %% erx-seed: ramfs-truncate-charge
     Charge = -(map_size(Chunks) - map_size(Kept)) * ?CHUNK_BYTES,
     Version1 = case NewSize =:= Size of
                    true -> Version;

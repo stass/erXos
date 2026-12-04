@@ -208,6 +208,7 @@ has memory, and its I/O OCR's voltage window.
 -spec r4(term()) -> {ok, #{ready := boolean(), functions := 0..7, memory := boolean(),
                            ocr := non_neg_integer()}} | {error, malformed}.
 r4(W) when ?IS_WORD(W) ->
+    %% erx-seed: sdio-r4-functions
     {ok, #{ready => W band ?R4_READY =/= 0, functions => (W bsr ?R4_FUNCTIONS_SHIFT) band 7,
            memory => W band ?R4_MEMORY_PRESENT =/= 0, ocr => W band ?R4_OCR}};
 r4(_) ->

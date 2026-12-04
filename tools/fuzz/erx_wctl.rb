@@ -6,49 +6,53 @@
 require 'open3'
 require 'optparse'
 require 'tmpdir'
+require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
-# The fuzz target of erx_wctl:parse/1, the parser of a window's wctl file, whose bytes
-# come from a client (docs/design-display.md, "Verification and testing"). It is compiled
-# from source and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), as
-# the module is and then as two copies that each drop one check, which must fail: one
-# without the 1,024-byte bound on a line, one without the top of the coordinate range.
-# That shows the reference and the inputs reach both checks.
+# The fuzz target of erx_wctl:parse/1, the parser of a window's wctl file, whose bytes come from
+# a client (test/erlang/erx_wctl_fuzz.erl, docs/design-display.md, "Verification and testing").
+# Each fault drops one check, which shows the reference and the inputs reach both. Compiled from
+# source with every module it calls (Erx::FuzzWarm.closure) and run alone on stock's emulator
+# (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the sources as they
+# are, then, for each seeded fault, the sources with the fault planted at its erx-seed marker,
+# which must fail with the verdict the fault breaks.
 module ErxWctlFuzz
   ROOT = File.expand_path('../..', __dir__)
-  ABI_INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_display/src/erx_wctl.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_wctl_fuzz.erl')
-  SEEDED = {
-    'the 1,024-byte bound' => ['byte_size(Bytes) =< ?ERX_WINDOWS_LINE_MAX', 'byte_size(Bytes) >= 0'],
-    'the coordinate range' => ['Sign * Magnitude =< ?ERX_WINDOWS_COORD_MAX', 'is_integer(Magnitude)']
-  }.freeze
+  TARGET = 'erx_wctl_fuzz'
   DEADLINE_SECONDS = '300'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'wctl-line-bound',
+                            fault: 'the 1,024-byte bound on a line dropped',
+                            from: 'byte_size(Bytes) =< ?ERX_WINDOWS_LINE_MAX',
+                            to: 'byte_size(Bytes) >= 0', verdict: 'disagrees_with_reference'),
+    Erx::FuzzSeed::Seed.new(name: 'wctl-coord-range',
+                            fault: 'the top of the coordinate range dropped',
+                            from: 'Sign * Magnitude =< ?ERX_WINDOWS_COORD_MAX',
+                            to: 'is_integer(Magnitude)', verdict: 'disagrees_with_reference')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok$/)
-    SEEDED.each do |check, (text, wrong)|
-      raise "no #{check} (#{text}) in #{MODULE_SOURCE}" unless source.include?(text)
-
-      output, status = fuzz(source.sub(text, wrong), seed: seed)
-      abort("a parser without #{check} passed:\n#{output}") if status.success? || !output.include?('disagrees_with_reference')
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    passes = /^fuzz: \d+ rounds ok$/
+output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts "erx_wctl:parse/1 agrees with its reference, and parsers without #{SEEDED.keys.join(' or ')} do not"
+    puts output[/^fuzz: .*$/]
+    puts "erx_wctl:parse/1 agrees with its reference, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-wctl-fuzz') do |work|
-      module_path = File.join(work, 'erx_wctl.erl')
-      File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERLC'), '-I', ABI_INCLUDE, '-o', work, module_path, TARGET_SOURCE, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_wctl_fuzz', 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

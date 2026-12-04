@@ -102,14 +102,17 @@ pieces(_Pieces, _Tokens, _Acc) ->
 %% U+10FFFF); any other byte is a byte token, and decoding resumes after it.
 line_bytes(<<>>, _Tokens, Acc) ->
     Acc;
+%% erx-seed: text-line-del
 line_bytes(<<C, Rest/binary>>, Tokens, Acc) when C >= 16#20, C < 16#7F ->
     line_bytes(Rest, Tokens, [C | Acc]);
 line_bytes(<<Point/utf8, Rest/binary>>, Tokens, Acc) ->
     line_bytes(Rest, Tokens, [line_char(Point, Tokens) | Acc]);
 line_bytes(<<B, Rest/binary>>, {_PointToken, ByteToken} = Tokens, Acc) ->
+    %% erx-seed: text-line-raw
     line_bytes(Rest, Tokens, [token(B, ByteToken) | Acc]).
 
 line_char(Point, {PointToken, _ByteToken}) ->
+    %% erx-seed: text-line-c0-only
     case unsafe(Point) of
         true -> token(Point, PointToken);
         false -> <<Point/utf8>>
@@ -123,11 +126,13 @@ escape_field(Bytes) when is_binary(Bytes) ->
 field(<<>>, _Token, Acc) ->
     Acc;
 field(<<$\\, Rest/binary>>, Token, Acc) ->
+    %% erx-seed: text-field-backslash
     field(Rest, Token, [<<"\\\\">> | Acc]);
 field(<<$\t, Rest/binary>>, Token, Acc) ->
     field(Rest, Token, [<<"\\t">> | Acc]);
 field(<<$\n, Rest/binary>>, Token, Acc) ->
     field(Rest, Token, [<<"\\n">> | Acc]);
+%% erx-seed: text-field-del
 field(<<C, Rest/binary>>, Token, Acc) when C >= 16#20, C < 16#7F ->
     field(Rest, Token, [C | Acc]);
 field(<<Point/utf8, Rest/binary>>, Token, Acc) ->
@@ -137,6 +142,7 @@ field(<<Point/utf8, Rest/binary>>, Token, Acc) ->
         false -> field(Rest, Token, [Encoded | Acc])
     end;
 field(<<B, Rest/binary>>, Token, Acc) ->
+    %% erx-seed: text-field-raw
     field(Rest, Token, [token(B, Token) | Acc]).
 
 -doc """
@@ -152,6 +158,7 @@ unescape_field(Text) when is_binary(Text) ->
     case unfield(Text, Prefix, []) of
         {ok, Acc} ->
             Bytes = iolist_to_binary(lists:reverse(Acc)),
+            %% erx-seed: text-field-inverse
             case escape_field(Bytes) =:= Text of
                 true -> {ok, Bytes};
                 false -> {error, noncanonical}

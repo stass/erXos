@@ -58,6 +58,7 @@ Parses one write to `wctl`. Returns the command, or `{error, einval}` for
 anything outside the grammar.
 """.
 -spec parse(binary()) -> {ok, command()} | {error, einval}.
+%% erx-seed: wctl-line-bound
 parse(Bytes) when is_binary(Bytes), byte_size(Bytes) =< ?ERX_WINDOWS_LINE_MAX ->
     case words(strip_newline(Bytes)) of
         {ok, Words} -> command(Words);
@@ -137,6 +138,7 @@ digits(Digits) ->
     end.
 
 in_range({ok, Magnitude}, Sign) when Sign * Magnitude >= ?ERX_WINDOWS_COORD_MIN,
+                                     %% erx-seed: wctl-coord-range
                                      Sign * Magnitude =< ?ERX_WINDOWS_COORD_MAX ->
     {ok, Sign * Magnitude};
 in_range(_, _) ->

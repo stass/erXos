@@ -267,6 +267,7 @@ reaches(_Step) ->
     ok.
 
 client_owned(16#02) -> ok;
+%% erx-seed: sdio-cccr-12h
 client_owned(16#04) -> ok;
 client_owned(Addr) when Addr >= 16#F0, Addr =< 16#FF -> ok;
 client_owned(_Addr) -> {error, register}.

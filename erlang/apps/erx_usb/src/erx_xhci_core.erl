@@ -909,6 +909,7 @@ derived preserve masks; FreeBSD's XHCI_PS_CLEAR, xhcireg.h:146, for PORTSC).
 """.
 -spec modify(non_neg_integer(), non_neg_integer(), non_neg_integer(), non_neg_integer()) -> non_neg_integer().
 modify(Read, Preserve, Mask, Bits) ->
+    %% erx-seed: xhci-register-write
     (Read band Preserve band bnot Mask) bor Bits.
 
 %% Capabilities
@@ -928,6 +929,7 @@ decode_capabilities(Words = #{hcsparams1 := Params1, hcsparams2 := Params2, hccp
                               pagesize := PageSize}, #{protocols := Count}) ->
     Ports = ?ERX_HW_XHCI_HCSPARAMS1_MAXPORTS_GET(Params1),
     try
+        %% erx-seed: xhci-page-size
         ?ERX_HW_XHCI_PAGESIZE_FOUR_KIB_GET(PageSize) =:= 1 orelse throw({unsupported, page_size}),
         Protocols = lists:foldl(fun(I, Acc) -> protocol_ports(I, Words, Ports, Acc) end,
                                 #{}, lists:seq(1, Count)),
@@ -952,8 +954,10 @@ protocol_ports(I, Words, Ports, Named) ->
     #{{protocol, I, revision} := Revision, {protocol, I, ports} := PortWord} = Words,
     First = ?ERX_HW_XHCI_PORTS_OFFSET_GET(PortWord),
     Count = ?ERX_HW_XHCI_PORTS_COUNT_GET(PortWord),
+    %% erx-seed: xhci-protocol-port-zero
     First >= 1 andalso Count >= 1 andalso First + Count - 1 =< Ports orelse throw({malformed, {protocol, I}}),
     Range = lists:seq(First, First + Count - 1),
+    %% erx-seed: xhci-shared-port
     lists:any(fun(Port) -> is_map_key(Port, Named) end, Range) andalso throw({malformed, {protocol, I}}),
     Major = ?ERX_HW_XHCI_REVISION_MAJOR_GET(Revision),
     maps:merge(Named, maps:from_list([{Port, Major} || Port <- Range])).
@@ -1643,6 +1647,7 @@ command_answer(_Kind, Code, _Extra) when not is_integer(Code) ->
 command_answer(enable_slot, ?ERX_XHCI_COMPLETION_SUCCESS, Slot) ->
     bounded(Slot, ?ERX_USB_DEVICES_MAX);
 command_answer(address_device, ?ERX_XHCI_COMPLETION_SUCCESS, Address) ->
+    %% erx-seed: xhci-address-max
     bounded(Address, ?ERX_USB_ADDRESS_MAX);
 command_answer(_Kind, ?ERX_XHCI_COMPLETION_SUCCESS, _Extra) ->
     ok;
@@ -1651,6 +1656,7 @@ command_answer(address_device, Code, _Extra) ->
 command_answer(_Kind, Code, _Extra) ->
     {error, completion(Code)}.
 
+%% erx-seed: xhci-slot-zero
 bounded(Value, Max) when is_integer(Value), Value >= 1, Value =< Max -> {ok, Value};
 bounded(_Value, _Max) -> malformed.
 

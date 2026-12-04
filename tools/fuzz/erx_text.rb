@@ -1,98 +1,81 @@
 # Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 # SPDX-License-Identifier: BSD-2-Clause
 # frozen_string_literal: true
-# erx-gate: fuzz seeded deadline=1500 targets=ErxTextFuzz::FAULTS
+# erx-gate: fuzz seeded deadline=1500 targets=ErxTextFuzz::SEEDS
 
 require 'open3'
 require 'optparse'
 require 'tmpdir'
-require_relative '../lib/erx/error'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
-# The fuzz targets of erx_text's line escape and field escape
-# (test/erlang/erx_text_fuzz.erl), one per escape, compiled from source with
-# the generated tables and run on stock's emulator (ERX_ERL and ERX_ERLC, the
-# oracle's). Each runs the module as it is, then copies of erx_text with one
-# fault the target must catch, which shows that it reaches each escape's
-# classes, its handling of invalid UTF-8 and its inverse: for the line
-# escape, one that lets DEL through, one that escapes only the C0 controls and
-# one that writes an invalid byte raw; for the field escape, one that lets DEL
-# through, one that writes an invalid byte raw, one that does not double a
-# backslash, and one whose inverse accepts text the escape does not write.
+# The fuzz targets of erx_text's line escape and field escape (test/erlang/erx_text_fuzz.erl),
+# one per escape, which reach each escape's classes, its handling of invalid UTF-8 and its
+# inverse. Compiled from source with every module it calls (Erx::FuzzWarm.closure) and run alone
+# on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs
+# the sources as they are, then, for each seeded fault, the sources with the fault planted at
+# its erx-seed marker, which must fail with the verdict the fault breaks.
 module ErxTextFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The generated sources and headers named here are in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  TABLES = File.join(ROOT, 'build/gen/erlang/apps/erx/src/erx_text_tables.erl')
-  TEXT_SOURCE = File.join(ROOT, 'erlang/apps/erx/src/erx_text.erl')
-  TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_text_fuzz.erl')
+  TARGET = 'erx_text_fuzz'
   DEADLINE_SECONDS = '150'
-  COMPILE_SECONDS = '60'
 
-  Fault = Data.define(:what, :anchor, :replacement, :markers)
-
-  FAULTS = {
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = {
     'line' => [
-      Fault.new(what: 'a line escape that lets DEL through',
-                anchor: 'line_bytes(<<C, Rest/binary>>, Tokens, Acc) when C >= 16#20, C < 16#7F ->',
-                replacement: 'line_bytes(<<C, Rest/binary>>, Tokens, Acc) when C >= 16#20, C =< 16#7F ->',
-                markers: %w[unsafe_output line_differs_from_reference]),
-      Fault.new(what: 'a line escape of the C0 controls only',
-                anchor: "    case unsafe(Point) of\n        true -> token(Point, PointToken);",
-                replacement: "    case unsafe(Point) andalso Point < 16#20 of\n        true -> token(Point, PointToken);",
-                markers: %w[unsafe_output line_differs_from_reference]),
-      Fault.new(what: 'a line escape that writes an invalid byte raw',
-                anchor: 'line_bytes(Rest, Tokens, [token(B, ByteToken) | Acc]).',
-                replacement: 'line_bytes(Rest, Tokens, [B | Acc]).', markers: %w[output_not_utf8])
+      Erx::FuzzSeed::Seed.new(name: 'text-line-del',
+                              fault: 'a line escape that lets DEL through',
+                              from: 'C < 16#7F',
+                              to: 'C =< 16#7F', verdict: ['unsafe_output', 'line_differs_from_reference']),
+      Erx::FuzzSeed::Seed.new(name: 'text-line-c0-only',
+                              fault: 'a line escape of the C0 controls only',
+                              from: 'unsafe(Point)',
+                              to: 'unsafe(Point) andalso Point < 16#20', verdict: ['unsafe_output', 'line_differs_from_reference']),
+      Erx::FuzzSeed::Seed.new(name: 'text-line-raw',
+                              fault: 'a line escape that writes an invalid byte raw',
+                              from: 'token(B, ByteToken)',
+                              to: 'B', verdict: 'output_not_utf8')
     ],
     'field' => [
-      Fault.new(what: 'a field escape that lets DEL through',
-                anchor: 'field(<<C, Rest/binary>>, Token, Acc) when C >= 16#20, C < 16#7F ->',
-                replacement: 'field(<<C, Rest/binary>>, Token, Acc) when C >= 16#20, C =< 16#7F ->',
-                markers: %w[unsafe_output]),
-      Fault.new(what: 'a field escape that writes an invalid byte raw',
-                anchor: "field(<<B, Rest/binary>>, Token, Acc) ->\n    field(Rest, Token, [token(B, Token) | Acc]).",
-                replacement: "field(<<B, Rest/binary>>, Token, Acc) ->\n    field(Rest, Token, [B | Acc]).",
-                markers: %w[output_not_utf8]),
-      Fault.new(what: 'a field escape that does not double a backslash',
-                anchor: 'field(Rest, Token, [<<"\\\\\\\\">> | Acc]);',
-                replacement: 'field(Rest, Token, [<<"\\\\">> | Acc]);', markers: %w[field_round_trip]),
-      Fault.new(what: 'an inverse that accepts text the field escape does not write',
-                anchor: 'case escape_field(Bytes) =:= Text of', replacement: 'case is_binary(Text) of',
-                markers: %w[field_unescape_not_inverse])
+      Erx::FuzzSeed::Seed.new(name: 'text-field-del',
+                              fault: 'a field escape that lets DEL through',
+                              from: 'C < 16#7F',
+                              to: 'C =< 16#7F', verdict: 'unsafe_output'),
+      Erx::FuzzSeed::Seed.new(name: 'text-field-raw',
+                              fault: 'a field escape that writes an invalid byte raw',
+                              from: 'token(B, Token)',
+                              to: 'B', verdict: 'output_not_utf8'),
+      Erx::FuzzSeed::Seed.new(name: 'text-field-backslash',
+                              fault: 'a field escape that does not double a backslash',
+                              from: "<<\"\\\\\\\\\">>",
+                              to: "<<\"\\\\\">>", verdict: 'field_round_trip'),
+      Erx::FuzzSeed::Seed.new(name: 'text-field-inverse',
+                              fault: 'an inverse that accepts text the field escape does not write',
+                              from: 'escape_field(Bytes) =:= Text',
+                              to: 'is_binary(Text)', verdict: 'field_unescape_not_inverse')
     ]
   }.freeze
 
   module_function
 
   def run(target:, seed:)
-    text = File.binread(TEXT_SOURCE)
-    output, status = fuzz(text, target: target, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ inputs ok$/)
-    FAULTS.fetch(target).each do |fault|
-      raise Erx::Error, "no #{fault.anchor} in erx_text" unless text.include?(fault.anchor)
-
-      # A block, so a backslash in the replacement is not a back-reference.
-      output, status = fuzz(text.sub(fault.anchor) { fault.replacement }, target: target, seed: seed)
-      if output.match?(/^fuzz: \d+ inputs ok$/) || fault.markers.none? { |marker| output.include?(marker) }
-        abort("#{fault.what} passed:\n#{output}")
-      end
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    passes = /^fuzz: \d+ inputs ok$/
+output = Erx::FuzzSeed.prove(seeds: SEEDS.fetch(target), sources: closure.sources, passes: passes) do |planted|
+      fuzz(closure, planted, target: target, seed: seed)
     end
-    puts "erx_text's #{target} escape keeps every property over its inputs, and none of " \
-         "#{FAULTS.fetch(target).map(&:what).join(', ')} does"
+    puts output[/^fuzz: .*$/]
+    puts "erx_text's #{target} escape keeps every property over its inputs, and #{SEEDS.fetch(target).size} seeded faults each fail their verdict"
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed run.
-  def fuzz(text_source, target:, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round.
+  def fuzz(closure, planted, target:, seed:)
     Dir.mktmpdir('erx-text-fuzz') do |work|
-      text = File.join(work, 'erx_text.erl').tap { |path| File.binwrite(path, text_source) }
-      output, status = Open3.capture2e('gtimeout', '-k', '10', COMPILE_SECONDS, ENV.fetch('ERX_ERLC'), '-o', work,
-                                       TABLES, text, TARGET_SOURCE, stdin_data: '')
-      raise Erx::Error, output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_text_fuzz', 'run', target, seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', target, seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
@@ -101,7 +84,7 @@ if $PROGRAM_NAME == __FILE__
   options = { seed: 1, target: nil }
   OptionParser.new do |flags|
     flags.on('--seed N', Integer) { |value| options[:seed] = value }
-    flags.on('--target NAME', ErxTextFuzz::FAULTS.keys) { |value| options[:target] = value }
+    flags.on('--target NAME', ErxTextFuzz::SEEDS.keys) { |value| options[:target] = value }
   end.parse!
   raise OptionParser::MissingArgument, '--target line or field' unless options[:target]
 

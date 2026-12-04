@@ -115,6 +115,7 @@ bitmap(Ports, Bytes) ->
     case Bytes of
         <<Head:Length/binary, _/binary>> ->
             Bits = binary:decode_unsigned(Head, little),
+            %% erx-seed: usb-hub-bitmap
             [Port || Port <- lists:seq(1, Ports), Bits band (1 bsl Port) =/= 0] ++
                 [hub || Bits band 1 =/= 0];
         _Short ->
@@ -133,6 +134,7 @@ hub_status(_Bytes) ->
 
 -doc "A port's status, changes and speed, from its 4-byte status and change words.".
 -spec port_status(binary(), parent()) -> {ok, port_state()} | {error, malformed_status}.
+%% erx-seed: usb-hub-port-status
 port_status(<<Status:16/little, Change:16/little>>, Parent) ->
     {ok, #{connected => has(Status, ?ERX_USB_PORT_STATUS_CONNECTION),
            enabled => has(Status, ?ERX_USB_PORT_STATUS_ENABLED),
