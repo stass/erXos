@@ -83,11 +83,14 @@ padding first. A frame is a sub-binary of `Bytes`.
 -spec frame(status(), binary()) -> result().
 frame(Status, Bytes) when is_integer(Status), Status >= 0, Status =< 16#ffffffff, is_binary(Bytes) ->
     if
+        %% erx-seed: genet-rx-too-long
         ?ERX_HW_GENET_RX_DESC_STATUS_BUFLEN_GET(Status) > byte_size(Bytes) -> {drop, too_long};
+        %% erx-seed: genet-rx-error-bit
         Status band ?STATUS_ERROR_MASK =/= 0 -> {drop, error_reason(Status)};
         Status band ?STATUS_SOP =:= 0 -> {drop, fragment};
         Status band ?STATUS_EOP =:= 0 -> {drop, fragment};
         byte_size(Bytes) < ?PAD + ?ETHER_HDR_LEN -> {drop, runt};
+        %% erx-seed: genet-rx-padding
         true -> {frame, binary:part(Bytes, ?PAD, byte_size(Bytes) - ?PAD)}
     end.
 

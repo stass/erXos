@@ -275,6 +275,7 @@ carry_out(Tag, Request, {forward, Grant, Sent}, Drawn, B) ->
 carry_out(Tag, {flush, _}, {chain, Target, Grant}, _Drawn, #bridge{slots = Slots, seq = Seq} = B) ->
     %% settle/1 sends it or holds it.
     Flush = #flush{target = Target, grant = Grant, seq = Seq},
+    %% erx-seed: hostlink-9p-chain-order
     {B#bridge{slots = Slots#{Tag => Flush}, seq = Seq + 1}, []}.
 
 %% The grant a request goes to and the request with the grant's fids, or the
@@ -327,6 +328,7 @@ renamed(Request, Named, Old, Grant, Drawn, #bridge{fids = Fids} = B) ->
 new_fid(Fid, #bridge{fids = Fids, pool = Pool}) ->
     if
         is_map_key(Fid, Fids) -> {error, einval};
+        %% erx-seed: hostlink-9p-pool
         map_size(Fids) >= Pool -> {error, emfile};
         true -> ok
     end.
@@ -489,6 +491,7 @@ settle_chain({_Tag, #request{}}, Chain, B) ->
         {_, _} -> {B, []}
     end;
 settle_chain(none, Chain, B) ->
+    %% erx-seed: hostlink-9p-chain-answered
     answer_head(Chain, B).
 
 send_flush(Tag, #flush{target = Target, grant = Grant} = Flush, #bridge{slots = Slots, alias = Fresh} = B) ->

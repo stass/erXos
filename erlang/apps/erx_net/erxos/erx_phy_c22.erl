@@ -275,6 +275,7 @@ resolution(Aux) when ?IS_WORD(Aux) ->
         ?RES_1000FD -> 1000;
         ?RES_100FD -> 100;
         ?RES_10FD -> 10;
+        %% erx-seed: phy-half-duplex
         _ -> none
     end.
 

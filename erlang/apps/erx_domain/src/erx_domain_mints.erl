@@ -839,6 +839,7 @@ authenticate(Row, {Id, _} = Incarnation, Provides, #{declared := Declared} = Sta
 %% Whether the incarnation {Id, Node} owns Pid: a send to Pid goes to Node, and its
 %% creation names Id.
 is_owned(Pid, {Id, Node}, #{owner := Owner}) ->
+    %% erx-seed: domain-mints-owner-node
     node(Pid) =:= Node andalso Owner(Pid) =:= Id.
 
 %% The facet a mint's reply for the grant Key installs, or refused (docs/design-system.md,
@@ -855,6 +856,7 @@ admitted(Reply, ServerId, Key, State) ->
     end.
 
 admitted_tree({ok, Pid, Tree}, ServerId, Key, State) when is_pid(Pid) ->
+    %% erx-seed: domain-mints-tree-name
     case is_owned_by(Pid, ServerId, State) andalso erx_9p_grammar:is_name(Tree) of
         true -> {ok, erx_fs_grants:facet(Pid, Tree, grant_limits(Key, State))};
         false -> refused
@@ -864,6 +866,7 @@ admitted_tree(_Reply, _ServerId, _Key, _State) ->
 
 admitted_message({ok, Pid}, ServerId, State) when is_pid(Pid) ->
     case is_owned_by(Pid, ServerId, State) of
+        %% erx-seed: domain-mints-refuse-own
         true -> {ok, Pid};
         false -> refused
     end;
@@ -875,6 +878,7 @@ admitted_message(_Reply, _ServerId, _State) ->
 is_owned_by(Pid, ServerId, #{rows := Rows, lines := Lines} = State) ->
     [Node] = [Node || _Row := {Id, ready, Node, _} <- Rows, Id =:= ServerId]
              ++ [Node || Id := {Node, _Lines} <- Lines, Id =:= ServerId],
+    %% erx-seed: domain-mints-any-facet
     is_owned(Pid, {ServerId, Node}, State).
 
 %% Each grant brought to its current pair.
@@ -984,6 +988,7 @@ grant_limits(Key, #{inputs := Inputs} = State) ->
 %% A grant's limits as its mint carries them: session => true for the marked grant, and
 %% no session for any other, whatever its facet row's limits hold.
 session_limits(Limits, true) -> Limits#{session => true};
+%% erx-seed: domain-mints-session
 session_limits(Limits, false) -> maps:remove(session, Limits).
 
 
@@ -995,6 +1000,7 @@ interface(Key, #{interfaces := Interfaces} = State) ->
     case grant_entry(Key, State) of
         #{service := drive} -> ?ERX_SERVICE_DRIVE;
         #{server := {app, _Name}} -> ?ERX_SERVICE_SVC;
+        %% erx-seed: domain-mints-interface
         #{server := Server, service := Service} -> maps:get({Server, Service}, Interfaces)
     end.
 

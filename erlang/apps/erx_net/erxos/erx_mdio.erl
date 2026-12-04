@@ -84,6 +84,7 @@ poll(Op, Word, Polls) when ?IS_U32(Word), is_integer(Polls), Polls >= 1 ->
     case {Word band ?BUSY =/= 0, Op} of
         {true, _} when Polls < ?MAX_POLLS -> {wait, Polls + 1};
         {true, _} -> {error, timeout};
+        %% erx-seed: mdio-read-failed
         {false, {read, _, _}} when Word band ?READ_FAILED =/= 0 -> {error, read_failed};
         {false, {read, _, _}} -> {ok, ?ERX_HW_GENET_MDIO_CMD_VALUE_GET(Word)};
         {false, {write, _, _, _}} -> ok

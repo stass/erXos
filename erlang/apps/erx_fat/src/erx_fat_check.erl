@@ -394,6 +394,7 @@ phase1(St = #st{cleared = Cleared}, Cluster, Value) ->
         {link, Next} ->
             case mark(Cleared, Next) of
                 false -> St;
+                %% erx-seed: fat-check-cross-link
                 true -> linked(finding(St, {crossed, Cluster, Next}), Cluster, mask(St#st.type))
             end;
         eof ->

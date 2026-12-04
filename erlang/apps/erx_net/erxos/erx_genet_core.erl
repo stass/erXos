@@ -387,6 +387,7 @@ frames(Completions, Mtu) ->
 frame({Status, Bytes}, Mtu, {Drops, Frames}) ->
     case erx_genet_rx:frame(Status, Bytes) of
         {frame, Frame} when byte_size(Frame) =< Mtu + ?ETHER_HDR_LEN -> {Drops, [Frame | Frames]};
+        %% erx-seed: genet-core-mtu
         {frame, _Long} -> {[{dropped, too_long} | Drops], Frames};
         {drop, Reason} -> {[{dropped, Reason} | Drops], Frames}
     end.

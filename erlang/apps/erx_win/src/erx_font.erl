@@ -297,9 +297,11 @@ glyphs(Table, {0, 0, W, H}) ->
     Entries = [{X, Top, Bottom, Left, Width}
                || <<X:16/little, Top, Bottom, Left:8/signed, Width>> <= Table],
     Glyphs = lists:zipwith(fun({X0, Top, Bottom, Left, Width}, {X1, _, _, _, _}) ->
+                                   %% erx-seed: font-bottom-row
                                    Rows = min(Bottom, H),
                                    {X0, X1, min(Top, Rows), Rows, Left, Width}
                            end, lists:droplast(Entries), tl(Entries)),
+    %% erx-seed: font-right-edge
     check(lists:all(fun({X0, X1, _, _, _, _}) -> X0 =< X1 andalso X1 =< W end, Glyphs), glyphs),
     Glyphs.
 

@@ -9,62 +9,52 @@ require 'tmpdir'
 require_relative '../lib/erx/generated'
 require_relative '../lib/erx/fsimg'
 require_relative '../../test/fixtures/fat_volumes'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of the FAT checker, erx_fat_check (test/erlang/erx_fat_check_fuzz.erl,
-# docs/design-fsck-fat.md "Fuzz target"), compiled from source with the FAT server's
-# library and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), over
-# the volumes erx_fat_check_tests lays out and those FatVolumes has fsimg write. It
-# runs the checker as it is, then a copy whose phase 1 does not end a chain that links
-# to a cluster linked to before, which must fail: a walk then follows a loop and the
-# round passes its deadline or its work bound.
+# docs/design-fsck-fat.md "Fuzz target"), over the volumes erx_fat_check_tests lays out and
+# those FatVolumes has fsimg write. The fault is a phase 1 that does not end a chain that links
+# to a cluster linked to before: a walk then follows a loop and the round passes its deadline or
+# its work bound. Compiled from source with every module it calls (Erx::FuzzWarm.closure) and
+# run alone on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted
+# build. It runs the sources as they are, then, for each seeded fault, the sources with the
+# fault planted at its erx-seed marker, which must fail with the verdict the fault breaks.
 module ErxFatCheckFuzz
   ROOT = File.expand_path('../..', __dir__)
-  CORE = 'erlang/apps/erx_fat/src/erx_fat_check.erl'
-  SOURCES = %w[erlang/apps/erx_fat/src/erx_fat.erl erlang/apps/erx_fat/src/erx_fat_alloc.erl
-               erlang/apps/erx_fat/src/erx_fat_read.erl erlang/apps/erx_fat/src/erx_fat_name.erl
-               erlang/apps/erx_fat/src/erx_fat_entry.erl erlang/apps/erx_fat/src/erx_fat_plan.erl
-               test/erlang/erx_fat_damage.erl
-               test/erlang/erx_fat_check_tests.erl test/erlang/erx_fat_check_fuzz.erl].freeze
-  # The case table erx_fat_name reads, which the build generates.
-  CASE = 'erlang/apps/erx_fat/src/erx_fat_case.erl'
-  CHECKED = '                true -> linked(finding(St, {crossed, Cluster, Next}), Cluster, mask(St#st.type))'
-  UNCHECKED = '                true -> St'
-  DEADLINE_SECONDS = '600'
-  VERDICTS = %w[hang work_bound].freeze
+  TARGET = 'erx_fat_check_fuzz'
+  DEADLINE_SECONDS = '900'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'fat-check-cross-link',
+                            fault: 'a chain that links to a cluster linked to before not ended',
+                            from: 'linked(finding(St, {crossed, Cluster, Next}), Cluster, mask(St#st.type))',
+                            to: 'St', verdict: ['hang', 'work_bound'])
+  ].freeze
 
   module_function
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    core = File.binread(File.join(ROOT, CORE))
-    raise "no cross-link cut in #{CORE}" unless core.scan(CHECKED).size == 1
-
-    Dir.mktmpdir('erx-fat-check-volumes') do |volumes|
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    passes = /^fuzz: \d+ rounds ok$/
+    output = Dir.mktmpdir('erx-fat-check-volumes') do |volumes|
       FatVolumes.write(volumes, root: ROOT)
-      output, status = fuzz(core, seed: seed, volumes: volumes)
-      abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok$/)
-      output, status = fuzz(core.sub(CHECKED, UNCHECKED), seed: seed, volumes: volumes)
-      if status.success? || VERDICTS.none? { |verdict| output.include?(verdict) }
-        abort("a checker that keeps cross-links passed:\n#{output}")
+      Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+        fuzz(closure, planted, volumes: volumes, seed: seed)
       end
     end
-    puts 'erx_fat_check ends, stays within its heap and reads only its volume, and the copy that keeps cross-links does not'
+    puts output[/^fuzz: .*$/]
+    puts "erx_fat_check ends, stays within its heap and reads only its volume, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
-  # In a directory of its own, which also takes the volume of a failed round.
-  def fuzz(core_text, seed:, volumes:)
+  # In a directory of its own, which also takes the crash dump of a failed round.
+  def fuzz(closure, planted, volumes:, seed:)
     Dir.mktmpdir('erx-fat-check-fuzz') do |work|
-      core_path = File.join(work, File.basename(CORE))
-      File.binwrite(core_path, core_text)
-      include = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', include, '-I', File.join(ROOT, File.dirname(CORE)),
-                                       '-o', work, core_path, *SOURCES.map { |source| File.join(ROOT, source) },
-                                       Erx::Generated.path(CASE, root: ROOT), stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_fat_check_fuzz', 'run', seed.to_s, volumes, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, volumes, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

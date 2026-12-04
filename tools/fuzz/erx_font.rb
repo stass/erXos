@@ -7,64 +7,59 @@ require 'fileutils'
 require 'open3'
 require 'optparse'
 require 'tmpdir'
-require_relative '../lib/erx/abi'
+require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
-# The fuzz target of erx_font:parse/1, the reader of Plan 9 subfont files,
-# which are untrusted (docs/design-display.md, "Erlang clients"). It runs
-# test/erlang/erx_font_fuzz.erl, which makes its well-formed files with
-# test/erlang/erx_font_tests.erl and loads what it accepts into
-# erx_draw_core, on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's),
-# in a directory holding the subfonts of display/font/fixed: first with
-# erx_font as it is, then as two copies that each let a glyph leave its
-# image, one by its columns and one by its rows, which must fail. That shows the inputs reach
-# both checks and the invariants catch what they let through.
+# The fuzz target of erx_font:parse/1, the reader of Plan 9 subfont files, which are untrusted
+# (docs/design-display.md, "Erlang clients"). test/erlang/erx_font_fuzz.erl makes its
+# well-formed files with test/erlang/erx_font_tests.erl and loads what it accepts into
+# erx_draw_core, in a directory holding the subfonts of display/font/fixed. The two faults each
+# let a glyph leave its image, one by its columns and one by its rows, which shows the inputs
+# reach both checks and the invariants catch what they let through. Compiled from source with
+# every module it calls (Erx::FuzzWarm.closure) and run alone on stock's emulator (ERX_ERL and
+# ERX_ERLC, the oracle's), so it needs no hosted build. It runs the sources as they are, then,
+# for each seeded fault, the sources with the fault planted at its erx-seed marker, which must
+# fail with the verdict the fault breaks.
 module ErxFontFuzz
   ROOT = File.expand_path('../..', __dir__)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_win/src/erx_font.erl')
-  SOURCES = %w[erlang/apps/erx_memdraw/src/erx_chan.erl erlang/apps/erx_win/src/erx_draw_image.erl
-               erlang/apps/erx_win/src/erx_draw_core.erl test/erlang/erx_font_tests.erl
-               test/erlang/erx_font_fuzz.erl].map { |path| File.join(ROOT, path) }.freeze
-  ABI_HEADER = 'erlang/apps/erx/include/generated/erx_abi.hrl'
+  TARGET = 'erx_font_fuzz'
+  # The subfonts the target loads, read from its working directory.
   FONTS = Dir.glob(File.join(ROOT, 'display/font/fixed/6x13.*')).freeze
-  SEEDED = {
-    'the right edge' => [' andalso X1 =< W end', ' end'],
-    'the bottom row' => ['Rows = min(Bottom, H)', 'Rows = Bottom']
-  }.freeze
   DEADLINE_SECONDS = '300'
+
+  # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'font-right-edge',
+                            fault: 'a glyph that leaves its image by its columns',
+                            from: ' andalso X1 =< W',
+                            to: '', verdict: 'breaks_invariant'),
+    Erx::FuzzSeed::Seed.new(name: 'font-bottom-row',
+                            fault: 'a glyph that leaves its image by its rows',
+                            from: 'min(Bottom, H)',
+                            to: 'Bottom', verdict: 'breaks_invariant')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok$/)
-    SEEDED.each do |check, (text, wrong)|
-      raise "#{check} (#{text}) is not once in #{MODULE_SOURCE}" unless source.scan(text).size == 1
-
-      output, status = fuzz(source.sub(text, wrong), seed: seed)
-      abort("a parser without #{check} passed:\n#{output}") if status.success? || !output.include?('breaks_invariant')
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    passes = /^fuzz: \d+ rounds ok$/
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts "erx_font:parse/1 keeps its invariants, and parsers without #{SEEDED.keys.join(' or ')} do not"
+    puts output[/^fuzz: .*$/]
+    puts "erx_font:parse/1 keeps its invariants, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
-    generated = Erx::ABI::Generator.plan(root: ROOT).files
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-font-fuzz') do |work|
-      File.binwrite(File.join(work, 'erx_draw_codec.erl'), generated.fetch(Erx::ABI::DrawEmitter::ERLANG_PATH))
-      # erx_draw_core includes the ABI header as generated/erx_abi.hrl.
-      FileUtils.mkdir_p(File.join(work, 'generated'))
-      File.binwrite(File.join(work, 'generated/erx_abi.hrl'), generated.fetch(ABI_HEADER))
-      File.binwrite(File.join(work, 'erx_font.erl'), module_text)
+      closure.compile(work: work, planted: planted)
       FileUtils.cp(FONTS, work)
-      output, status = Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERLC'), '-I', work,
-                                       '-o', work,
-                                       File.join(work, 'erx_draw_codec.erl'), File.join(work, 'erx_font.erl'),
-                                       *SOURCES, stdin_data: '')
-      raise output unless status.success?
-
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_font_fuzz', 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
