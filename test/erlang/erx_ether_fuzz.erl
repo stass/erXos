@@ -72,7 +72,7 @@ lender_round() ->
 %% checks it: a link only of a driver on the facet's node, a reference and the credit
 %% offered, a refusal of the set as it is, anything else malformed.
 answer_round() ->
-    Asked = erx_ether_lender:offer(self(), #{lladdr => <<2, 0, 0, 0, 0, 1>>, mtu => 1500, credit => 2}),
+    {ok, Asked} = erx_ether_lender:offer(self(), #{lladdr => <<2, 0, 0, 0, 0, 1>>, mtu => 1500, credit => 2}),
     {Tag, Request} = receive {'$gen_call', From, {offer, _}} -> From end,
     Reply = pick([{ok, #{driver => pick([self(), far_pid(), any_term(0)]), ref => pick([make_ref(), any_term(0)]),
                          credit => pick([2, 1, any_term(0)])}},

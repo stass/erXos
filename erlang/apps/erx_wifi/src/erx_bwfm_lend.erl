@@ -7,7 +7,8 @@ The lending of `wlan0` to the network domain (docs/design-wifi.md, "The `ether` 
 and `wlan0`"), the chip process's pure core: next/2 takes one input and answers the
 actions the chip process carries out, in order, and the next state. An action that makes
 a handle the core needs, a request or a timer, is answered by the chip process with the
-input that hands it over (`{asked, Asked, Timer}`, `{paused, Timer}`, `no_facet`, an
+input that hands it over (`{asked, Asked, Timer}`, `{paused, Timer}`, `no_facet`,
+`refused` for an offer its lane refused, an
 abandoned offer's `{answer, Answer}`), in the same step.
 
 Where the lending stands: `idle` until the chip's description gives the address;
@@ -18,7 +19,8 @@ reference, so a timer of a stage that has passed does nothing.
 
 * An offer answered with a link tells its driver the port's state before anything else,
   monitors it, and starts the pause afresh.
-* A facet not installed, an offer refused `busy` or `failed`, one whose facet ended
+* A facet not installed, an offer its lane refused, one refused `busy` or `failed`, one
+  whose facet ended
   (`gone`), one answered in no shape of the interface's (`malformed`, counted
   `{offer, malformed}`), one unanswered by its deadline, and the driver's end are an absent
   peer: the next offer follows the pause, the attach's, `wifi_attach_pause_ms` doubled up
@@ -54,7 +56,7 @@ reference, so a timer of a stage that has passed does nothing.
 }).
 
 -opaque lend() :: #lend{}.
--type input() :: {chip, <<_:48>>} | no_facet | {asked, erx_ether_lender:asked(), reference()}
+-type input() :: {chip, <<_:48>>} | no_facet | refused | {asked, erx_ether_lender:asked(), reference()}
                | {paused, reference()} | {timeout, reference()} | {answer, erx_ether_lender:answer() | timeout}
                | {down, pid()} | {port, closed | open} | {message, erx_ether_message:decoded()}.
 -type action() :: {offer, erx_ether_message:offer(), pos_integer()} | {pause, pos_integer()}
@@ -89,6 +91,8 @@ next({chip, Lladdr}, #lend{stage = idle, offer_ms = Ms} = L) ->
     {[{offer, Offer, Ms}], L#lend{stage = offering, offer = Offer}};
 next(no_facet, #lend{stage = offering} = L) ->
     wait(silent, L);
+next(refused, #lend{stage = offering} = L) ->
+    wait("its lane to the network domain refused the offer", L);
 next({asked, Asked, Timer}, #lend{stage = offering} = L) ->
     {[], L#lend{stage = {asking, Asked, Timer}}};
 next({paused, Timer}, #lend{stage = {pausing, none}} = L) ->

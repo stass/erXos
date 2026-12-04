@@ -423,7 +423,7 @@ the_lender_checks_the_facets_answer_test() ->
 %% The answer a stand-in facet gives an offer, as the lender reads it.
 answered(Reply) ->
     Facet = spawn(fun() -> receive {'$gen_call', From, {offer, _}} -> gen_server:reply(From, Reply) end end),
-    Asked = erx_ether_lender:offer(Facet, offer()),
+    {ok, Asked} = erx_ether_lender:offer(Facet, offer()),
     receive Message -> erx_ether_lender:answer(Message, Asked) after 5000 -> no_answer end.
 
 %% The facet's answer naming a driver of another node than the facet's, its own lender's
@@ -435,12 +435,60 @@ the_lender_takes_only_a_driver_of_the_facets_node_test() ->
     ?assertEqual({error, malformed}, answered({ok, #{driver => self(), ref => x, credit => 2}})),
     ?assertMatch({ok, #{credit := 2}}, answered({ok, #{driver => self(), ref => make_ref(), credit => 2}})),
     [?assertEqual({error, Why}, answered({error, Why})) || Why <- [busy, badarg, failed]],
-    %% A facet of another node answering with a driver of the lender's own node.
-    Asked = erx_ether_lender:offer(far_pid(), offer()),
-    {asked, Request, _, _} = Asked,
+    %% A facet of another node answering with a driver of the lender's own node: the
+    %% lender's offer of a far facet, made by hand, since no send reaches a node this one
+    %% is not connected to; the offer itself is refused, nothing sent.
+    ?assertEqual(refused, erx_ether_lender:offer(far_pid(), offer())),
     _ = receive {'DOWN', _, _, _, _} -> ok after 0 -> ok end,
+    Request = make_ref(),
+    Asked = {asked, Request, node(far_pid()), 2},
     ?assertEqual({error, malformed},
                  erx_ether_lender:answer({[alias | Request], {ok, #{driver => self(), ref => make_ref(), credit => 2}}}, Asked)).
+
+%% The lender sends gen_server's call message itself, because gen_server:send_request/2
+%% cannot send `nosuspend`, so both must stay gen's shapes: the lender's offer and
+%% gen_server:send_request/2's reach the facet in one shape, and the reply
+%% gen_server:reply/2 makes to each reaches its sender in one shape, which
+%% erx_ether_lender:answer/2 takes for the one and gen_server:check_response/2 for the
+%% other. A change of gen's call or reply fails here, not in a domain.
+the_lenders_offer_is_gens_call_test() ->
+    Test = self(),
+    Facet = spawn(fun() -> [receive {'$gen_call', From, _} = Call -> Test ! {called, Call},
+                                    gen_server:reply(From, {error, busy}) end || _ <- [1, 2]] end),
+    {ok, Asked} = erx_ether_lender:offer(Facet, offer()),
+    Lenders = receive {called, C1} -> C1 after 5000 -> none end,
+    ReplyToLender = receive R1 when not is_tuple(R1); element(1, R1) =/= called -> R1 after 5000 -> none end,
+    ReqId = gen_server:send_request(Facet, {offer, offer()}),
+    Gens = receive {called, C2} -> C2 after 5000 -> none end,
+    ReplyToGen = receive R2 when not is_tuple(R2); element(1, R2) =/= called -> R2 after 5000 -> none end,
+    ?assertEqual(shape(Gens), shape(Lenders)),
+    ?assertEqual(shape(ReplyToGen), shape(ReplyToLender)),
+    ?assertEqual({error, busy}, erx_ether_lender:answer(ReplyToLender, Asked)),
+    ?assertEqual({reply, {error, busy}}, gen_server:check_response(ReplyToGen, ReqId)).
+
+%% At its deadline the lender gives an offer up: an answer that has just arrived is still
+%% taken, checked; with none it is `timeout`, and an answer sent after that never arrives.
+abandon_takes_an_answer_just_arrived_test() ->
+    Test = self(),
+    Answering = spawn(fun() -> receive {'$gen_call', From, {offer, _}} ->
+                                       gen_server:reply(From, {error, busy}), Test ! replied end end),
+    {ok, Asked} = erx_ether_lender:offer(Answering, offer()),
+    receive replied -> ok after 5000 -> error(no_reply) end,
+    ?assertEqual({error, busy}, erx_ether_lender:abandon(Asked)),
+    Late = spawn(fun() -> receive {'$gen_call', From, {offer, _}} ->
+                                  receive go -> gen_server:reply(From, {error, busy}), Test ! replied end end end),
+    {ok, Unanswered} = erx_ether_lender:offer(Late, offer()),
+    ?assertEqual(timeout, erx_ether_lender:abandon(Unanswered)),
+    Late ! go,
+    receive replied -> ok after 5000 -> error(no_reply) end,
+    ?assertEqual(none, receive {[alias | _], _} = Reply -> Reply after 0 -> none end).
+
+%% Term with each reference made `ref`, so two requests' messages compare by shape.
+shape(Ref) when is_reference(Ref) -> ref;
+shape([Head | Tail]) -> [shape(Head) | shape(Tail)];
+shape(Tuple) when is_tuple(Tuple) -> list_to_tuple(shape(tuple_to_list(Tuple)));
+shape(Map) when is_map(Map) -> maps:map(fun(_Key, Value) -> shape(Value) end, Map);
+shape(Other) -> Other.
 
 %% The driver's messages reach the lender only in the domain's envelope; a bare one of this
 %% node, of the link's shape or not, is another's.

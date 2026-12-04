@@ -363,9 +363,11 @@ lend_effect({offer, Offer, Ms}, {Inputs, #state{find = Find} = State}) ->
     case Find() of
         undefined -> {[no_facet | Inputs], State};
         Facet ->
-            %% The deadline exists before the send, which never suspends the process.
-            Timer = erlang:start_timer(Ms, self(), lend),
-            {[{asked, erx_ether_lender:offer(Facet, Offer), Timer} | Inputs], State}
+            %% The send never suspends the process, so the deadline starts once it is sent.
+            case erx_ether_lender:offer(Facet, Offer) of
+                {ok, Asked} -> {[{asked, Asked, erlang:start_timer(Ms, self(), lend)} | Inputs], State};
+                refused -> {[refused | Inputs], State}
+            end
     end;
 lend_effect({pause, Ms}, {Inputs, State}) ->
     {[{paused, erlang:start_timer(Ms, self(), lend)} | Inputs], State};

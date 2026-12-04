@@ -15,8 +15,8 @@ process (docs/design-recovery.md, "Waiting on an absent peer is a pause"). No me
 of the lender's suspends it on a busy lane to the network domain: each is sent
 `nosuspend`. The offer is gen_server's call message, sent here because
 gen_server:send_request/2 cannot send without suspending; an offer the lane refuses is
-one never answered, which the lender's deadline gives up. A refused link/3 or credit/3
-answers `busy`, which the lender takes as the link's end. The answer
+`refused` at once, nothing sent, which the lender takes as an absent peer. A refused
+link/3 or credit/3 answers `busy`, which the lender takes as the link's end. The answer
 comes from another domain and is checked once, here: a link's driver on the facet's node,
 never the lender's own unless the facet is, its reference, and the credit offered; or a
 refusal of the interface's set. Anything else is `{error, malformed}`.
@@ -40,15 +40,27 @@ lender's own.
 
 -doc """
 Sends the offer of the medium to the network domain's facet Facet (erx_ether:offered/1 is
-the facet's check). The answer arrives as a message answer/2 recognizes.
+the facet's check): the offer asked, whose answer arrives as a message answer/2
+recognizes, or `refused` where the lane to the facet's domain refused the send, busy
+or not connected, and nothing was sent.
 """.
--spec offer(pid(), erx_ether_message:offer()) -> asked().
+-spec offer(pid(), erx_ether_message:offer()) -> {ok, asked()} | refused.
 offer(Facet, #{credit := Credit} = Offer) when is_pid(Facet) ->
-    %% The reply comes to an alias of the monitor, which the answer's recognition or the
-    %% deadline's abandon deactivates, so no answer arrives after either.
+    %% gen's call message, as gen:send_request/3 makes it, kept here because gen sends
+    %% it without `nosuspend` and the host tests run on stock OTP, whose gen has no
+    %% such option; the_lenders_offer_is_gens_call_test pins its shape and its reply's to
+    %% gen's. `noconnect`, as gen sends it: the message goes on the connection the
+    %% monitor uses and never starts another from the medium's process. The reply comes
+    %% to an alias of the monitor, which the answer's recognition or the deadline's
+    %% abandon deactivates, so no answer arrives after either.
     Request = monitor(process, Facet, [{alias, demonitor}]),
-    _ = erlang:send(Facet, {'$gen_call', {self(), [alias | Request]}, {offer, Offer}}, [nosuspend, noconnect]),
-    {asked, Request, node(Facet), Credit}.
+    case erlang:send(Facet, {'$gen_call', {self(), [alias | Request]}, {offer, Offer}}, [nosuspend, noconnect]) of
+        ok ->
+            {ok, {asked, Request, node(Facet), Credit}};
+        _BusyOrNotConnected ->
+            demonitor(Request, [flush]),
+            refused
+    end.
 
 -doc """
 The answer of the offer Asked if Message is it, checked: `gone` for a facet that ended

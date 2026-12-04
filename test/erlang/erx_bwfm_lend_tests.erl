@@ -61,6 +61,11 @@ no_facet_is_an_absent_peer_test() ->
     {[{offer, _, _}], Offering} = erx_bwfm_lend:next({chip, ?MAC}, erx_bwfm_lend:new(#{pace => ?PACE, offer_ms => 5000})),
     ?assertMatch({[{pause, 100}], _}, erx_bwfm_lend:next(no_facet, Offering)).
 
+%% An offer its lane refused, nothing sent, is an absent peer, logged once.
+a_refused_offer_is_an_absent_peer_test() ->
+    {[{offer, _, _}], Offering} = erx_bwfm_lend:next({chip, ?MAC}, erx_bwfm_lend:new(#{pace => ?PACE, offer_ms => 5000})),
+    ?assertMatch({[{log, _, _}, {pause, 100}], _}, erx_bwfm_lend:next(refused, Offering)).
+
 %% An answer of no shape is counted; a refusal is not.
 a_malformed_answer_is_counted_test() ->
     {_Timer, Asking} = asking(),
