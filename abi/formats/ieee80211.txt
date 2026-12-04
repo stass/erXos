@@ -193,6 +193,11 @@ limit sae_send_confirm_max u16 0xffff
 limit sae_password_identifier_max u32 64
 limit sae_rejected_groups_max u32 254
 
+# The capability field's privacy bit, which a BSS that protects its frames sets
+# (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, line 738): a BSS without it is
+# open, whatever its elements say.
+limit ieee80211_capinfo_privacy u16 0x0010
+
 # An RSN element's body (ieee80211.h, lines 1858-1900; the same release's
 # ieee80211_hostap.c, ieee80211_parse_rsn, lines 1425-1552, SHA-256
 # fc95f9eb7a59bb643c05d63d4d31856590c44147f10daabe7325b8c261015e67): the version, 1, then the

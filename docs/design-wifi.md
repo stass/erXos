@@ -1287,7 +1287,11 @@ ends the bring-up as `{control, version, Status}`, as OpenBSD's attach
 fails on it (`bwfm.c:256-259`). A BSS record carries a version of its
 own, seen only in a scan's results: a record of another version than
 the pinned firmware's is dropped and counted as `bss_version`, never
-decoded. The pinned firmware refuses `scan_ver` and answers the io
+decoded. `erx_bwfm_bss` refuses an escan result whole, by the name of
+the check it fails, `bss_version` among them, and the chip process
+counts the refusal by that name, tagged `bss`; on the pinned firmware
+a partial event carries one record, so a refusal drops the one BSS
+that failed. The pinned firmware refuses `scan_ver` and answers the io
 type 2, so the chip process sends version 0's escan parameters, reads
 802.11ac chanspecs and takes BSS records of version 109 (F19 of
 [Facts](#facts-this-design-does-not-have)).
@@ -3409,7 +3413,7 @@ code under test ran.
   element; RSN elements cut short, with suite counts past their element
   or a version other than 1, refused as `malformed` without a crash;
   the element bytes copied out of the frame. Seeded: a record length
-  below the fixed part accepted (the walk loops); an element range past
+  below the fixed part accepted; an element range past
   the record taken; `bss_count` trusted over `buflen`; an AKM count read
   past its element; the signal read unsigned; an SSID of 33 bytes
   accepted; `nrates` of 17 read; privacy without RSN read as open; a
