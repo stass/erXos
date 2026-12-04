@@ -7198,11 +7198,9 @@ Each with a test proving it catches a violation:
 * the modules in `src/` of `erx_net` and `erx_net_client` call only
   `erts`, `kernel`, `stdlib`, their own application and `erx_bytes`, and
   `erx_net`'s also `erx_net_client`'s host-name rule, `erx_host_name:domain/1`,
-  for the DHCP client's search list, so the rule has one copy; only
-  `erxos/` (`erx_virtio_net`, `erx_genet` and its modules, `erx_ether`,
-  `erx_net_ether`, `erx_net_erxos`,
-  `erx_net_client_erxos`, `erx_ether_lender`, `erx_ether_message`)
-  calls erXos's modules or BIFs; and no include or file name reaches a
+  for the DHCP client's search list, so the rule has one copy; only the
+  modules in each application's `erxos/` call erXos's modules or BIFs or
+  include erXos's generated headers; and no include or file name reaches a
   path outside the app directory (N12);
 * no `binary_to_atom`, `list_to_atom` or `binary_to_term` in `erx_net`;
 * only `erx_netmap` calls `erx_netmap_nif`, and only `erx_netmap_nif.c`

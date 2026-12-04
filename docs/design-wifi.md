@@ -2625,8 +2625,8 @@ an answer of no shape. The lender's side of the
 interface, the offer and the driver's messages taken out of their
 envelope by the link's reference, is `erx_ether_lender`, in the
 `erxos/` of the client application every domain boots, so the WiFi
-domain lends its medium without loading the network stack. The chip process's lending is
-a pure core, `erx_bwfm_lend`, whose timers are matched by their
+domain lends its medium without loading the network stack. The chip
+process's lending is a pure core, `erx_bwfm_lend`, whose timers are matched by their
 references, around the effects the chip process carries out; it counts
 what it drops of the driver's messages as the driver counts the
 lender's: one per frame of a frames message it reads, past the credit
