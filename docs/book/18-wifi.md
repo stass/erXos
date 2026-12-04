@@ -102,9 +102,13 @@ default, zero or a group address, the host sets a random, locally
 administered one instead and marks it as made, not reported. A random
 address meets another only by chance, and it lasts until the domain
 restarts, the same on every network joined meanwhile, so it does not
-hide one network's visits from another's. Last come the settings a
+hide one network's visits from another's. The host then asks which
+layout the firmware gives a scan's requests and records, and a
+firmware that answers one the host does not decode is refused at
+bring-up rather than misread later. Last come the settings a
 station needs, such as the event mask, power
-saving and no roaming of the firmware's own. Every request goes one at
+saving, how long the radio listens on each channel of a scan, and no
+roaming of the firmware's own. Every request goes one at
 a time, the next once the last is answered, and a refused setting ends
 the bring-up, except for the few settings, such as transmit beamforming and
 the offloads, whose refusal both reference drivers pass over.
@@ -214,6 +218,29 @@ timers and hands each step the time and 32 fresh random bytes, so no
 core reads a clock or a random source. The split follows the WLAN
 stack of Fuchsia, Google's operating system. The three modules are
 built, with host tests; the process is designed and not built.
+
+The radio stays off until the station has a country, because the
+rules for which channels a radio may use differ by country and the
+firmware's behaviour without one is not known
+([design-wifi.md, The country](../design-wifi.md#the-country)). An
+administrator sets it as on FreeBSD, `ifconfig wlan0 country GB`, and
+the command returns once the firmware has taken the code and the radio
+is up, or fails if the firmware refused it; `/proc/wifi` shows why the
+radio is down meanwhile. Unlike FreeBSD, erXos refuses a change of
+country while the radio is up, as busy, and applies it at the next
+start of the WiFi domain. A country set by the command lives only in
+the station, so a restart loses it; only a `country=` line of the
+configuration file survives one. Every scan then ends, by the firmware's report or by the
+chip process's own deadline of 10 s, after which it stops the
+firmware's scan. The firmware reports an access point once for each
+beacon it hears; the station keeps the strongest report of each
+address, and never more than the 64 strongest, so the table stays
+bounded however busy the air
+([design-wifi.md, Scanning and the
+lifecycle](../design-wifi.md#scanning-and-the-lifecycle)).
+`ifconfig wlan0 scan` prints the table in FreeBSD's columns, reading it
+from `/proc`, which shows every session what anyone in radio range
+sees and keeps the verdicts to the machine-wide view.
 
 ### 18.2.1 The choice
 

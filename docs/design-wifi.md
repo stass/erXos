@@ -230,8 +230,8 @@ The targets, smallest useful first, each with its consumer:
 | --- | --- | --- |
 | W0 | **The SDIO card up**: the legacy controller in SDIO mode, the card identified and selected, function 1 on, the chip's identity and revision read; the boot log names `CYW43455 rev N` | every later step; proves power, pins and the shared line |
 | W1 | **Firmware running**: firmware, NVRAM and CLM loaded and verified, function 2 ready, `ver`, `cap` and `cur_etheraddr` answered, events on; `wlan0` offered to the network domain, link down | W2 onward; the `/proc` view of the chip |
-| W2 | **Scan**: a scan, its results decoded into a BSS list at `/proc` with each BSS's verdict, `ifconfig wlan0 scan` printing FreeBSD's columns | choosing a network; W3; a front end that lists networks |
-| W3 | **An open network**: the choice and the join machine for an open network, link up, DHCPv4, ping, UDP and TCP as on GENET | a Pi without a cable; the stack's suites on a second medium |
+| W2 | **Scan**: a country set through `ctl`'s `country CC` or `ifconfig wlan0 country CC` and the radio up ([The country](#the-country)); a scan, its results decoded into a BSS list at `/proc` with each BSS's verdict, `ifconfig wlan0 scan` printing FreeBSD's columns; the lifecycle of [Scanning and the lifecycle](#scanning-and-the-lifecycle) up to the pick, which nothing yet joins; of `ctl`'s commands `scan` and `country`, the others answering `enotsup` | choosing a network; W3; a front end that lists networks |
+| W3 | **An open network**: the configuration file, read by `erx_wpa_conf` with its fuzz target `fuzz_wpa_conf` from the `wifi_etc` grant, so a country survives a WiFi domain restart; the rest of `ctl`'s commands; the choice and the join machine for an open network, link up, DHCPv4, ping, UDP and TCP as on GENET | a Pi without a cable; the stack's suites on a second medium |
 | W4 | **WPA2-PSK** (AKM 2, and AKM 6 where offered) with CCMP: the key holder and the `wlankey` command, the 4-way and group handshakes on the host, keys installed, group rekeying, the failure memory | most networks |
 | W5 | **WPA3-SAE** (AKM 8) with hash-to-element on group 19, then the same 4-way handshake, with management-frame protection and the Transition Disable mark | WPA3-only and transition networks |
 
@@ -809,7 +809,10 @@ chip's state, the station's and the medium's are one conversation, and
 rebuilding them together leaves no partial restart to reason about. A
 restart loses the scan table and the failure memory, which are caches,
 and nothing else: the configuration is a file and the networks' entries
-are the key holder's.
+are the key holder's. A country set through `ctl` lives only in the
+station, so a restart loses it as well: only a `country=` line of the
+file survives one, and until the file is read (W3) the radio comes back
+down with `no_country` until the country is set again.
 
 ## The chip
 
@@ -820,14 +823,14 @@ the host:
 | Core | Decides |
 | --- | --- |
 | `erx_bwfm_boot` | the bring-up as a state machine whose actions are `sdio` step lists: block sizes, function 1, the chip's identity, cores and windows, KSO, the card-control reset, firmware and NVRAM writes and their read-back, the core start, function 2, watermark and interrupts, save-and-restore |
-| `erx_bwfm_talk` | the firmware's conversation from `ver` to the chip's description, one request at a time: the address, the CLM chunks, `clmver`, `cap` and `mfp`, and the settings, with the refusals it passes over ("The address", "The CLM blob" and "Settings" below) |
+| `erx_bwfm_talk` | the firmware's conversation from `ver` to the chip's description, one request at a time: the address, the CLM chunks, `clmver`, `cap` and `mfp`, the escan's version and the chanspecs' form, and the settings, with the refusals it passes over ("The address", "The CLM blob" and "Settings" below) |
 | `erx_bwfm_chip` | the chip's enumeration ROM into its cores, each with its id, revision, base and wrapper, and the ARM core's bank registers into the RAM's size, as `bwfm_chip_dmp_erom_scan` and `bwfm_chip_tcm_ramsize` (`bwfm.c:1128-1242, 1533-1557`) |
 | `erx_bwfm_nvram` | the NVRAM text to the chip's form and its `macaddr`, as `bwfm_nvram_convert` (`bwfm.c:3009-3087`), within the bounds of "The NVRAM" below |
 | `erx_bwfm_bus` | the bus and control of the running firmware as a state machine whose inputs are a notice, a list's answers, a control request and a deadline, and whose actions are `sdio` step lists, the next trigger, a deadline, a reply and the process's end ("The bus" and "Control" below); it holds the window, the read-ahead, the request in flight and the drop counts |
 | `erx_bwfm_sdpcm` | the hardware and software headers both ways, the transmit credit, read-ahead and glom |
 | `erx_bwfm_bcdc` | control requests and replies, matched by request id, and the data header |
 | `erx_bwfm_event` | an event frame into a closed set of event records |
-| `erx_bwfm_bss` | an escan result's BSS records and their information elements |
+| `erx_bwfm_bss` | an escan result's BSS records: each field from one source, the SSID from the record's fixed part and the channel from its chanspec; of the elements, walked by `erx_wifi_elements`, RSN and RSNXE parsed for the choice and the rest kept as bytes |
 | `erx_bwfm_mlme` | the station's requests into control requests and frames, and event records into indications for the connection in flight, or a drop ([The seam](#the-seam-to-the-station)) |
 
 **Bring-up.** At its start the process attaches through `wifi_sdio` and
@@ -1266,10 +1269,35 @@ The station's frames, EAPOL ones, go to the chip in the order the station
 sent them, before any control request the station sent after them
 ([Concurrency](#concurrency-and-ordering)).
 
+**The scan's forms.** After `cap` and `mfp` the conversation reads the
+two answers an escan's layout depends on, as OpenBSD reads them
+(`bwfm.c:256-278`): the `scan_ver` variable, the version of the escan
+request's parameters, 0 or 2 (`bwfm.c:2258-2262`; brcmfmac
+`fwil_types.h:50-54`), and the io type that `BWFM_C_GET_VERSION`
+(`bwfmreg.h:247`) answers, which says whether chanspecs are in the
+802.11n or the 802.11ac encoding (`bwfm.c:1864, 1905`). A refused
+`scan_ver` reads as version 0, as OpenBSD reads a firmware without the
+variable (`bwfm.c:277-278`). The chip
+process decodes the forms the pinned firmware, 7.45.286, answers and no
+other: an answer of another form ends the bring-up as
+`{unsupported, Name, Value}`, naming the variable or command and what it
+answered, so a second firmware is a change to the cores that names its
+forms, never a record read in the wrong layout. A refused io-type read
+ends the bring-up as `{control, version, Status}`, as OpenBSD's attach
+fails on it (`bwfm.c:256-259`). A BSS record carries a version of its
+own, seen only in a scan's results: a record of another version than
+the pinned firmware's is dropped and counted as `bss_version`, never
+decoded. Which forms the firmware answers is F19 of
+[Facts](#facts-this-design-does-not-have).
+
 **Settings.** Before the station's first command the process sets what
 OpenBSD's `bwfm_init` sets (`bwfm.c:435-578`): the event mask, the
 power-save mode, the join preference, `mpc`, `txbf`, infrastructure
-mode, no access point, the offloads asked off (`arp_ol`, `arpoe`, `ndoe`);
+mode, no access point, the scan's dwell times, 40 ms a channel, 40 ms a
+channel while unassociated and 120 ms a passive channel
+(`BWFM_C_SET_SCAN_CHANNEL_TIME`, `BWFM_C_SET_SCAN_UNASSOC_TIME` and
+`BWFM_C_SET_SCAN_PASSIVE_TIME`, `bwfmreg.h:302-309`; `bwfmvar.h:63-65`;
+`bwfm.c:523-537`), the offloads asked off (`arp_ol`, `arpoe`, `ndoe`);
 and `roam_off` 1, so the firmware never roams on
 its own and the station chooses every BSS, as Raspberry Pi OS asks of
 brcmfmac with `roamoff=1` (`rpi-brcmfmac.conf`; brcmfmac
@@ -1304,6 +1332,7 @@ the next setting made: `txbf` (`bwfm.c:553`; brcmfmac
 `common.c:467-468`), `ap` 0 (`bwfm.c:556`; `cfg80211.c:5566-5568`) and
 the offloads `arp_ol`, `arpoe` and `ndoe` (`bwfm.c:559-561`; `core.c:113-134`).
 Any other refusal ends the bring-up as `{control, Name, Status}`: the
+three dwell times, which OpenBSD ends on (`bwfm.c:523-537`); the
 event mask, the power-save mode, `mpc` and `infra`, which one driver or
 both end on (`bwfm.c:469-551`; `common.c:420-460`;
 `cfg80211.c:1479-1484, 7982-7984`); the join preference, which OpenBSD
@@ -1326,7 +1355,7 @@ firmware does both:
 | Request | The standard's primitive | What `erx_bwfm` does |
 | --- | --- | --- |
 | `{start, Country}` | none: the radio's start | `country`, then `up` ([The country](#the-country)) |
-| `{scan, Ref, Spec}` | MLME-SCAN.request | an escan with a sync id it keeps for `Ref`; `Spec` names the SSIDs to probe for, those of blocks with `scan_ssid` |
+| `{scan, Ref, Spec}` | MLME-SCAN.request | an escan with a sync id it keeps for `Ref`; `Spec` names the SSIDs to probe for, those of blocks with `scan_ssid`: with none the scan is passive, as OpenBSD's is unless it looks for one network (`bwfm.c:2162-2173`), so the station sends no probe that a block did not ask for |
 | `{connect, Ref, Bss, AKM, PMF, Elements}` | MLME-JOIN, -AUTHENTICATE and -ASSOCIATE.request | `wpa_auth`, `wsec`, `auth`, `mfp`; of `Elements`, the station's RSN element and RSNXE, the RSN element in `wpaie` and the list as the association request's elements, as brcmfmac hands both (`cfg80211.c:2491-2495`); then `join` with the BSS's address (`bwfm.c:1985-2060`) |
 | `{auth_frame, Ref, Frame}` | an Authentication frame of MLME-AUTHENTICATE, sent by the host | `mgmt_frame`, with a packet id it keeps |
 | `{auth_result, Ref, ok \| failed}` | the host's verdict on external authentication | `auth_status` |
@@ -1340,8 +1369,8 @@ firmware does both:
 | Indication | The standard's primitive | From |
 | --- | --- | --- |
 | `{chip, Chip}` | none: the device's description, sent once, before any other indication | the bring-up's reads: chip id and revision, the firmware's and the CLM's version strings, `cap`'s words, whether `mfp` answered, and `wlan0`'s address ([The chip](#the-chip), "The address") |
-| `started` | | `up` answered |
-| `{scan_result, Ref, Bss}`, `{scan_end, Ref, ok \| aborted \| timeout}` | MLME-SCAN.confirm | escan result events carrying the kept sync id; `timeout` is the chip process's own (below) |
+| `started`, `{start_refused, Status}` | | `country` and `up` answered; or `country` refused, the interface left down ([The country](#the-country)) |
+| `{scan_result, Ref, Bss}`, `{scan_end, Ref, ok \| aborted \| timeout}` | MLME-SCAN.confirm | escan result events carrying the kept sync id: status 8, partial, carries records, possibly none; 0, success, ends the scan `ok`; 4, abort, ends it `aborted` (`bwfmreg.h:736-751`), where OpenBSD, which ends a scan only on success, ignores an abort while scanning (`bwfm.c:2616-2633`); any other status is counted by its number and the scan goes on, since a status erXos does not know is no evidence of an end; an escan the firmware refuses ends `aborted` at once; `timeout` is the chip process's own (below) |
 | `{connect_confirm, Ref, {ok, Sent} \| {failed, Status}}` | MLME-ASSOCIATE.confirm | the join's outcome and link-up events, for the BSS's address; `Sent` is the elements the firmware put in its association request, read from `assoc_info` and `assoc_req_ies` as brcmfmac reads them (`cfg80211.c:6494-6531`) |
 | `{auth_request, Ref}` | the request for external authentication | the firmware's external-authentication request event, for the BSS's address |
 | `{auth_frame, Ref, Frame}`, `{auth_tx, Ref, ok \| failed}` | MLME-AUTHENTICATE's frames | the received-frame event from that BSS; the transmit status of the kept packet id |
@@ -1406,10 +1435,20 @@ repeatable indications and that handful wait in its mailbox, whatever
 the firmware or the air sends.
 
 **A scan always ends.** The chip process answers every scan with one
-`scan_end`: the firmware's, or its own `timeout` 10 s after it started
-the escan, erXos's bound, to be tuned on the board; then it forgets the
-sync id, so a later result is dropped as `unexpected_event`. A
-firmware that never ends a scan costs one scan, not the radio.
+`scan_end`: the firmware's, or its own `timeout` `wifi_scan_ms` (10 s)
+after it started the escan, erXos's bound, to be tuned on the board. At
+its own timeout it first asks the firmware to abort the scan, as both
+drivers stop one: with an escan whose one channel is the chanspec
+`0xffff` (`bwfm.c:2265-2288`; brcmfmac `cfg80211.c:1174-1181`), and a
+sync id it keeps for nothing, so the abort's echo is dropped as
+`unexpected_event`; then it forgets the
+scan's sync id, so a later result is dropped the same way. A firmware
+that never ends a scan costs one scan, not the radio.
+
+Sync ids are the escan's 16 bits (`bwfmreg.h:565`). The chip process
+takes them in turn, skipping 0, which is the abort's and never a
+scan's, so an id comes back only after 65,535 later scans, long after
+the `wifi_scan_ms` within which a result of its scan can be taken.
 
 Nothing above the seam names a firmware variable, command or event
 number: only `erx_bwfm` and its cores name what `abi/formats/bwfm.txt`
@@ -1754,15 +1793,18 @@ never failed to bonuses for RSN and privacy
 
 ### Scanning and the lifecycle
 
-The lifecycle's own state is small: the radio, `down` or `up`; the scan
-in flight, if any, with the `ctl` writes waiting for it; `want`; the
-names; the marks; and the credit it owes the chip process.
+The lifecycle's own state is small: the radio, `down` or `up`, and
+while it is down its reason; the scan in flight, if any, with the `ctl`
+writes waiting for it; `want`; the names; the marks; and the credit it
+owes the chip process.
 
 * **The radio is down** until the chip process has been handed a
   country and reports the firmware's interface up
-  ([The country](#the-country)). While it is down the station takes the
-  configuration and the `ctl` commands that need no radio, and sends no
-  scan or connect.
+  ([The country](#the-country)): with the reason `no_country` before a
+  country is set, `starting` from `{start, Country}` to its answer, and
+  `country_refused` after `{start_refused, Status}`. While it is down
+  the station takes the configuration and the `ctl` commands that need
+  no radio, and sends no scan or connect.
 * **A scan runs only while the join machine is `idle` or `open`.** One
   scan is in flight at a time, and a `scan` command that finds one
   waits for it with the others. During a join the command fails with
@@ -1780,9 +1822,17 @@ names; the marks; and the credit it owes the chip process.
   choice whether or not `names` was written to `ctl`; the command only
   makes it take effect at once.
 * **A scan that ends**, by the firmware's end, an abort or the chip
-  process's `timeout`, replaces the BSS table with what it found: at
-  most `wifi_bss_max` (64) records, one per BSSID, the strongest kept
-  when more were seen and the rest counted as `bss_dropped`. With the
+  process's `timeout`, replaces the BSS table with what it found, once.
+  The firmware reports a BSS once for each beacon or probe response it
+  hears, and every report spends a unit of credit; the station merges
+  them as they come, keeping for each BSSID the whole record of its
+  strongest report, an equal signal keeping the record it has, and never
+  more than `wifi_bss_max` (64) BSSIDs: a new BSSID, with 64 kept, takes
+  the place of the weakest when it is stronger and is dropped otherwise,
+  and `bss_dropped` counts each BSSID evicted or dropped. So the air
+  cannot grow the scan's working set past 64 records, whatever it sends
+  in `wifi_scan_ms`, and at the end the table holds the strongest 64.
+  With the
   machine `idle` the lifecycle then asks the choice and joins its pick
   with a fresh reference; with the machine `open` it replaces the
   verdicts and changes nothing else.
@@ -2395,9 +2445,36 @@ join meanwhile.
 
 The station scans and joins only once a country is configured, from
 `country=CC` or from `ctl`'s `country CC`, which holds until the next
-configuration. It hands the country to the chip process, which sets it
-with the `country` variable (brcmfmac `cfg80211.c:8452-8462`) and only
-then issues `up`. With none configured the radio stays down with the
+configuration. A country is two letters `A` to `Z`, as brcmfmac takes
+only an ISO 3166 code (`cfg80211.c:8441-8446`); anything else fails the
+`ctl` write with `einval` and never reaches the chip process. The
+station hands the country to the chip process as `{start, Country}`,
+which sets it with the `country` variable (`cfg80211.c:8462`) and
+only then issues `up`. The variable is brcmfmac's
+`brcmf_fil_country_le` (`fwil_types.h:758-768`), 12 bytes: the code in
+a 4-byte `country_abbrev`, a little-endian 32-bit `rev`, and the code
+again in a 4-byte `ccode`, each code NUL-padded
+(`BRCMF_COUNTRY_BUF_SZ`, `fwil_types.h:146`). erXos sets
+`{CC, 0, CC}`, the ISO code with revision 0, which is what brcmfmac sets
+for chip `0x4345` when no table of the board's maps the code
+(`cfg80211.c:8123-8166`). It sets without reading first: brcmfmac reads
+the variable only to skip a code already set (`cfg80211.c:8146-8150,
+8452`), and each WiFi domain start begins from freshly loaded firmware.
+
+The `ctl` write is answered when the chip process answers the start,
+so no write reports a country the firmware did not take: `started`
+answers it `ok` and brings the radio up; `{start_refused, Status}`, a
+`country` the firmware refuses, as one its CLM blob lacks, answers it
+`einval`, leaves the country unset and the radio down with the reason
+`country_refused`, and the chip's interface down. A refused `up` ends
+the chip process as `{control, up, Status}`, as every setting of
+`bwfm_init` but those both drivers pass over does ([The chip](#the-chip),
+"Settings"). While a start is in flight or the radio is up, `country CC`
+fails with `ebusy`: whether the firmware keeps its country when it
+refuses a new one while up is not verified (F20), so a new country
+takes effect at the next WiFi domain start; a changed `country=` that
+`reconfigure` reads while the radio is up is kept for that start too. With none configured the
+radio stays down with the
 reason `no_country` at `/proc`, the chip's interface stays down, and
 `ctl`'s `scan` and `ssid` fail with `eio`. The firmware's behaviour
 with no country set, which country its CLM blob then applies and
@@ -2417,11 +2494,12 @@ write is one command of at most 4,096 bytes:
 | `ssid NAME open` | `want` becomes the open network `NAME` alone: an open BSS of that SSID is admitted whatever a block or the names say, and nothing else; its holds are cleared | at once |
 | `ssid -` | `want` becomes every known network, FreeBSD's way to clear the SSID (`ifconfig.8:2116-2123`) | at once |
 | `leave` | `want` becomes none; the station leaves its network | at once |
-| `country CC` | sets the country | at once |
+| `country CC` | sets the country and starts the radio ([The country](#the-country)) | when the chip process has started the radio or refused the country |
 | `names` | reads the names again: every secret hold ends, a join the new names no longer admit is left, and an idle station scans and chooses; `wlankey` writes it after each change | when the holder has answered |
 | `reconfigure` | reads the configuration and the names again, clears the memory, leaves and chooses afresh | when the file is read |
 
-A malformed command fails the write with `einval`. No command carries a
+A malformed command fails the write with `einval`, and a command of the
+table the build does not serve with `enotsup`. No command carries a
 secret, and none changes the holder's entries: those are `wpa_admin`'s
 ([Credentials](#credentials)).
 
@@ -2436,8 +2514,8 @@ domain serves"); each source is asked within a third of
 
 | Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
 | --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down, the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, and the chip process's counts, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`) |
-| `wifi scan` | each BSS's SSID, address, channel, signal, capabilities and elements: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped` among them, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`) |
+| `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bt connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
 | `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and its secret's hold and until when |
 
 Nothing stands in for a value the station does not have: before the
@@ -2478,9 +2556,27 @@ and reaches a sink only through that sink's escaping function.
 session can write it, as FreeBSD starts a scan only for root
 (`ifieee80211.c:4093-4097`), then prints `wifi scan` in FreeBSD's columns
 (`:4011-4066`), writing an SSID as `copy_essid` does, whole as `0x` and
-hexadecimal when any byte is outside `0x20` to `0x7e` (`:3671-3702`);
+hexadecimal when any byte is outside `0x20` to `0x7e`, cut to the
+column with `...` (`:3671-3702`);
 a `scan` refused as `ebusy` prints the last results, as for a session
-that cannot write. `ifconfig wlan0 list scan` prints without scanning;
+that cannot write. It reads `wifi scan` through `erx_inspector`, as
+`ntpctl`, `service` and `top` read theirs, so it sees what `/proc` shows
+its session and no more. The columns are those of `list_scan`'s two
+format strings (`:4025-4057`): `SSID/MESH ID` 32 wide, `BSSID`,
+`CHAN`, `RATE` as the highest rate, its basic-rate bit masked off,
+halved, in Mbit/s (`getmaxrate`, `:2604-2614`), ` S:N` as the signal and
+the noise in dBm, the values FreeBSD's `(rssi/2)+noise` and `noise`
+come to (`:4055`), `INT` the beacon interval, and `CAPS` the capability
+bits as `getcaps`' letters, `E`, `I`, `c`, `C`, `P`, `S`, `B`, `A`, `s`,
+`R` and `D` (`:2617-2646`); then the elements as `printies` prints them
+without `-v` (`:3875-3964`, called at `:4059-4060`), and nothing for an
+element it prints only with `-v`; every text an element carries, such
+as the device and model names `printwpsie` prints (`:3419`),
+reaches the terminal only through the console line's escaping
+function, since FreeBSD prints those raw. One pure module, `erx_wifi_elements`,
+walks the element bytes for both `erx_bwfm_bss` and `ifconfig`, with
+the ids of `abi/formats/ieee80211.txt`, so the two never disagree on
+where an element ends. `ifconfig wlan0 list scan` prints without scanning;
 `ifconfig wlan0 ssid NAME`, `ifconfig wlan0 ssid -` and `ifconfig wlan0
 country CC` write their commands, and `ifconfig wlan0 ssid NAME
 authmode open` writes `ssid NAME open`, with FreeBSD's `authmode`
@@ -2742,7 +2838,7 @@ so that there PT, PWE and `rand` are never terms.
 | **WF15.** Nothing above the seam to the chip names the firmware | the station speaks `erx_wifi_mlme`'s records; only `erx_bwfm` and its cores include the firmware's generated layouts, and nothing else calls them | a `wsec_key` built in the join machine | the build check, with a test that a planted call fails it |
 | **WF16.** No open BSS is admitted but by a statement that the network is open | `admit/4` admits an open BSS only under a block whose `key_mgmt` is `NONE` or under `want` `{open, SSID}`; the names are `unavailable` or `{ok, _}`, never empty for unavailable; a block is open or protected, never both | an impostor without protection joined under a saved SSID while the holder does not answer, after a `forget`, or under `ssid NAME` | the choice's property test, seeded below |
 | **WF17.** Only a session that holds `wpa_admin` adds, replaces or removes a network's secret | `wpa_key` has no such operation, and the release manifest check refuses `wpa_admin` granted to a configured domain and a `wifi` row without `wpa_key` | the station enrolling a network; `wpa_admin` in the WiFi domain's row | the interface's schema; the manifest check with a seeded manifest |
-| **WF18.** What the chip and the air send cannot grow the station's queue or table, or stop its scanning | the station's credit bounds `eapol`, `auth_frame` and `scan_result` indications; every other indication answers one request at most once; the BSS table holds at most `wifi_bss_max` records; the chip process ends every scan within 10 s | the station's mailbox growing while it waits for the holder; a scan without end that keeps the station from joining | the flood scenario with a stalled holder, seeded below |
+| **WF18.** What the chip and the air send cannot grow the station's queue or table, or stop its scanning | the station's credit bounds `eapol`, `auth_frame` and `scan_result` indications; every other indication answers one request at most once; the BSS table holds at most `wifi_bss_max` records; the chip process ends every scan within `wifi_scan_ms`, 10 s | the station's mailbox growing while it waits for the holder; a scan without end that keeps the station from joining | the flood scenario with a stalled holder, seeded below |
 
 ## Concurrency and ordering
 
@@ -2833,7 +2929,7 @@ storage domain's or a link's, or the next choice.
 | `sdio` `{error, {I, {device, D}}, Results}`, `{error, {I, {card, Flags}}, Results}` | the controller's or the card's error at step `I` |
 | `sdio` `{error, failed}` | no host is registered at `attach`, or the host or the attachment ended before it answered |
 | `sdio` `{error, {0, needs_attach}, []}` | a list after a device error, before the next attach |
-| the chip process's end at bring-up, named in its log line | `{wait, Name}` for a row of the waits' table ("Waits") past its bound; `{control_timeout, Name}`; `readback` for a firmware or NVRAM that reads back otherwise; `{nvram, too_large \| macaddr}` for an NVRAM text `erx_bwfm_nvram` refuses; `too_large` for files that do not fit the RAM; `{erom, Reason}` for a ROM `erx_bwfm_chip` refuses; `{firmware, short}` for a firmware without its first word, the reset vector; `{files, Name, Reason}` for a file the process cannot read; `{clm_refused, Chunk, Status}`; `{chip, Id, Rev}` for a chip that is not the 43455 |
+| the chip process's end at bring-up, named in its log line | `{wait, Name}` for a row of the waits' table ("Waits") past its bound; `{control_timeout, Name}`; `readback` for a firmware or NVRAM that reads back otherwise; `{nvram, too_large \| macaddr}` for an NVRAM text `erx_bwfm_nvram` refuses; `too_large` for files that do not fit the RAM; `{erom, Reason}` for a ROM `erx_bwfm_chip` refuses; `{firmware, short}` for a firmware without its first word, the reset vector; `{files, Name, Reason}` for a file the process cannot read; `{clm_refused, Chunk, Status}`; `{chip, Id, Rev}` for a chip that is not the 43455; `{control, Name, Status}` for a refused request the bring-up does not pass over, `up` among them; `{unsupported, Name, Value}` for an escan version or io type the chip process does not decode |
 | `ether` `{error, busy}` | a second offer of a name whose link lives |
 | `ether` `{error, badarg}` | an address that is not unicast or is zero ([The chip](#the-chip), "The address"), an MTU outside 1,280 to 1,500, a credit outside 1 to 256 |
 | the key holder's `{error, full}` | a `set` for a new SSID at 16 entries |
@@ -2842,11 +2938,12 @@ storage domain's or a link's, or the next choice.
 | the key holder's `pending` mark | a `mark` it recorded and could not yet publish ([The SAE-only mark](#the-sae-only-mark)) |
 | the key holder's refusal of a request | a field of the wrong length, a Rejected Groups list of an odd length, an AKM that is not one of the three, a `set` with neither secret; the facet ends the request with `badarg` |
 | `wlankey`'s refusals | a passphrase outside 8 to 63 printable ASCII characters and not 64 hexadecimal digits, an SAE password outside 1 to 128 bytes, an identifier over 64 bytes, an SSID outside 1 to 32 bytes; and the holder's `full` and `unavailable`, printed with the SSID |
-| `ctl` `einval` | a command that is not one of [the tree's](#control-and-inspection), `ssid` and `country` without a valid argument |
-| `ctl` `eio` | `scan` or `ssid` while the radio is down; `names` when the key holder answers `unavailable` |
-| `ctl` `ebusy` | `scan` while a join or a rekey is in progress |
+| `ctl` `einval` | a command that is not one of [the tree's](#control-and-inspection), `ssid` and `country` without a valid argument, a country other than two letters `A` to `Z`; and `country` when the firmware refuses it |
+| `ctl` `eio` | `scan` or `ssid` while the radio is down; `country` while it is down for `no_firmware`; `names` when the key holder answers `unavailable` |
+| `ctl` `ebusy` | `scan` while a join or a rekey is in progress; `country` while a start is in flight or the radio is up |
+| `ctl` `enotsup` | a command of [the tree's](#control-and-inspection) the build does not serve |
 | a BSS's verdict at `/proc` | `unknown`, `{held, bss \| secret_failed, Until}`, and the refusals `not_wanted`, `no_secret`, `keys_unavailable`, `sae_only`, `no_sae_ext`, `no_h2e`, `pmf_required`, `pmf_unavailable`, `akm_unsupported`, `cipher_unsupported` and `not_open` |
-| the station's reasons at `/proc` | `no_firmware`, `no_country`, `config {Line, Key}`, `config {Line, secret_in_file}`, `keys_unavailable`, and the last join's end: `connect {Status}`, `connect_timeout`, `sae {Status}`, `sae_confirm`, `sae_timeout`, `sae_rejected_group`, `connect_rsne`, `handshake {Check}`, `handshake_timeout`, `install_refused`, `disconnected {By, Reason}`, `short_link` |
+| the station's reasons at `/proc` | `no_firmware`, `no_country`, `starting`, `country_refused`, `config {Line, Key}`, `config {Line, secret_in_file}`, `keys_unavailable`, and the last join's end: `connect {Status}`, `connect_timeout`, `sae {Status}`, `sae_confirm`, `sae_timeout`, `sae_rejected_group`, `connect_rsne`, `handshake {Check}`, `handshake_timeout`, `install_refused`, `disconnected {By, Reason}`, `short_link` |
 
 A step that breaks more than one rule names the first in the check's
 order: its shape, its CMD53 length, its block size, the ranges of the
@@ -2870,7 +2967,8 @@ the host:
 | `erx_bwfm_sdpcm` | function 2's headers, read-ahead and glom | `fuzz_bwfm_sdpcm` |
 | `erx_bwfm_bcdc` | control replies, the string and word-list answers of `ver`, `clmver` and `cap` among them, and data headers | `fuzz_bwfm_bcdc` |
 | `erx_bwfm_event` | event frames, their data included | `fuzz_bwfm_event` |
-| `erx_bwfm_bss` | escan results and every information element | `fuzz_bwfm_bss` |
+| `erx_bwfm_bss` | escan results: the results header and each BSS record | `fuzz_bwfm_bss` |
+| `erx_wifi_elements` | every information element, of a BSS record and of what `ifconfig` reads from `/proc` | `fuzz_wifi_elements` |
 | `erx_wpa_key` | EAPOL-Key frames and key data elements | `fuzz_wpa_key` |
 | `erx_sae` | SAE commit and confirm bodies | `fuzz_sae` |
 | `erx_wpa_conf` | `wpa_supplicant.conf` | `fuzz_wpa_conf` |
@@ -2885,10 +2983,14 @@ SDIO core's and the backplane's registers the bring-up reads and writes,
 the enumeration ROM's descriptors and `bwfm_erom_bytes`, `bwfm_nvram_bytes`, the CR4's
 capability and bank fields, the `clmload` header and its flags, SDPCM's
 headers, BCDC's, the
-event message, the BSS record, the escan, join and key structures, the
+event message, the BSS record and the escan results' header, the escan, country, join
+and key structures, the event statuses, the scan's dwell-time commands, the
 management-frame and authentication-status structures, the event
 numbers, and the chip's deadlines), `abi/formats/wifi.txt` (the chip
-process's waits and pauses and `wifi_ether_credit`),
+process's waits and pauses and `wifi_ether_credit`; the scan's
+deadline `wifi_scan_ms`, 10,000; the lifecycle's `wifi_scan_min`, 1,000,
+and `wifi_scan_max`, 60,000; `wifi_bss_max`, 64; and `wifi_ind_credit`,
+32),
 `abi/formats/ieee80211.txt` (element ids, RSN and RSNXE
 fields, suite selectors, the AKM table, EAPOL-Key frames and KDEs, the
 Transition Disable KDE and its bits, status and reason codes, SAE's
@@ -3074,7 +3176,7 @@ naming this list, when one is against it.
 | **F7.** Byte-mode CMD53 limits and delays after function enable | settled by the facts record (facts 24 to 30) | byte mode within 512 bytes and the function's block size, as [The `sdio` interface](#the-sdio-interface) has it; the chip process's waits and their bounds ([The chip](#the-chip), "Waits") |
 | **F8.** Whether the Pi's firmware build offers `sae_ext` and the events 187 to 190, and `mfp`, and whether its external authentication and PMF work | the offer settled by the board: the pinned 7.45.286 build's `cap` names `sae_ext` and `mfp`, and `mfp` is answered; the events 187 to 190 are not shown by `cap`, and the exchange and PMF wait for W5, on the board | without them SAE networks are not candidates and WPA3 is reported unsupported; another licensed Cypress build is looked for before anything else ([SAE](#sae-and-protected-management-frames)) |
 | **F9.** Whether the firmware sends message 4 before applying a key requested after it | W4 on the board | the chip process keeps the order; if the firmware does not, the station waits for message 4's transmission before installing, a change to the station alone |
-| **F10.** What the firmware does with no country set, which country its CLM blob then applies, and whether it takes `country` while its interface is down | the board, with the pinned firmware and CLM blob | nothing transmits until a country is configured; if `country` is not taken while down, the order becomes `up`, `country`, then the first scan, still with no scan or join before the country |
+| **F10.** What the firmware does with no country set, which country its CLM blob then applies, and whether it takes `country` while its interface is down | the board, with the pinned firmware and CLM blob | nothing transmits until a country is configured; if `country` is not taken while down, the order becomes `up`, `country`, then the first scan, still with no scan or join before the country, and a refused `country` is followed by `down` before `{start_refused, Status}`, so the interface is down again when the station hears it |
 | **F11.** How a wrong PSK shows on this firmware: no message 3 until the deadline, or a deauthentication, and with which reason | W4 on the board, under the test access point's `wpa2-wrong` profile | both end the join in `keys` after message 2, the `secret` class either way ([Joining](#joining)); the reason at `/proc` is whichever the board shows |
 | **F12.** Whether a message 1 can reach the host before the event that confirms the association | W4 on the board; iwd and Fuchsia each keep one early EAPOL frame for this order (iwd fact 41; `state/mod.rs:124-126`) | a message 1 in `joining` is dropped and the access point's retransmission is taken in `keys`; if the board shows the early frame, the join machine keeps one EAPOL frame from `joining` and replays it at the confirmation, a change to the machine alone |
 | **F13.** Whether the firmware scans while associated | W2 and W3 on the board | a scan runs while the port is open; if the firmware refuses one, `scan` fails with `ebusy` there as it does during a join |
@@ -3083,6 +3185,8 @@ naming this list, when one is against it.
 | **F16.** The legacy controller's Host Controller version | settled by the board: the specification code of its Host Controller Version register reads 2, version 3.00 (Host Controller 2.3.16, p.138), on every attach of the 2026-12-03 run (the SDIO host's base-clock line, `~/erxos-scratch/logs-w0/step6d/console.txt`:352, 368, 382) | the divider takes the 10-bit mode, as for EMMC2: 249,987,312 Hz to 400 kHz by 626 gives 399,340 Hz, the identification clock the same run's stop line names (:353) |
 | **F17.** Whether `cur_etheraddr` answers an address of the board's own or the NVRAM text's `macaddr`, which is the same on every Pi | settled by the board: the board's own, the Pi's Ethernet address with its last octet one higher, not the NVRAM text's, so `wlan0`'s address is the chip's and stable across starts; neither the tree nor the firmware's wiki says, and the board's WiFi node carries no address (fact 9). The firmware's board MAC address, tag `0x00010003` of its mailbox (the firmware wiki's "Mailbox property interface", lines 80-87), is the board's own address, which no domain but the root reaches | an answer that could be the board's own is `wlan0`'s address, marked `chip`; the NVRAM's, Broadcom's default, zero or a group address is replaced by a random one at each start of the domain, marked `random` ([The chip](#the-chip), "The address"), so no two Pis use the address they all share, and two random addresses meet only by chance. A stable address in that case is [open](#open-decisions) |
 | **F18.** Which SDIO device id the chip's CIS reports, 4345 or 43455's | the board; the facts record names the ids and not their values (its open questions), and the host reads no CIS | nothing: the watermark is 8 under either id, the value both drivers write for a chip without brcmfmac's 43455 case ([Context](#what-a-fullmac-chip-leaves-to-the-host), step 3). brcmfmac's `0x60` with the message-busy control is a tuning of the receive path for that one id, and waits for [Performance](#performance)'s measurements |
+| **F19.** The escan's forms on the pinned firmware: what `scan_ver` answers, the io type `BWFM_C_GET_VERSION` answers, the `version` of each BSS record (`bwfmreg.h:346-376`), and whether the escan's end events, success and abort, carry the results header with its sync id | the early W2 board probe, with F10, before the chip's escan decoding is written | the chip process decodes the forms the probe records and ends the bring-up on any other ([The chip](#the-chip), "The scan's forms"); if the end events carry no sync id, an end event ends the one scan in flight, and the echo of an abort sent at a timeout can end the next scan early, `aborted`, which costs that scan and no more |
+| **F20.** Whether the firmware, refusing a `country` while its interface is up, keeps the country it had | the board | `country CC` fails with `ebusy` while the radio is up ([The country](#the-country)), so a refused change never leaves the radio on a country nobody knows; once this is settled, a change while up can be the one `country` request brcmfmac makes (`cfg80211.c:8462`) |
 
 Drive strength, block sizes and save-and-restore are settled by
 brcmfmac's ISC sources, and function 2's watermark by the value both
@@ -3142,15 +3246,16 @@ PMU's revision, one; the card-control reset and KSO with its one poll,
 three; the ALP clock for the download, one; the core's start, three; HT, function 2 and the interrupts, three. The budget is
 32 lists. A wait costs one list more for each poll that does not yet
 find its state. Its control requests, outside `clmload`, are one for
-each variable and command it names and none twice: the five reads of
-`ver`, `cur_etheraddr`, `clmver`, `cap` and `mfp`, the address's set
-where it is replaced, and the 13 of "Settings", 19 at most.
+each variable and command it names and none twice: the seven reads of
+`ver`, `cur_etheraddr`, `clmver`, `cap`, `mfp`, `scan_ver` and the io
+type, the address's set where it is replaced, and the 14 of
+"Settings", 22 at most.
 
 A counting test of `erx_bwfm` over the fake chip, whose waits each end
 at their first read, loads synthetic files of 616,233, 2,048 and 2,676
 bytes and fails on any of: more than `2 x ceil(S / 65,536) + 2` lists
 for the files, or 32 for the rest; more than `ceil(C / 1,400)` `clmload`
-requests, any other request sent twice, or more than 17 of them; RAM
+requests, any other request sent twice, or more than 22 of them; RAM
 bytes written or read by the fake other than
 `2 x (4 x ceil(S / 4) + N)`; a CMD53 write's data of more than 64 bytes that
 is not a sub-binary of the file's or the NVRAM image's binary, as
@@ -3162,6 +3267,26 @@ double the file lists; each window written twice, which doubles the
 bytes; the image copied into a new binary before
 it is split; `cap` read twice; the firmware file read again for its
 read-back.
+
+A scan costs little beside the air time its dwell times set. The
+radio's start, `{start, Country}`, is two control requests, `country`
+and `up`; a scan is one, `escan`, and one more, the abort, only when
+the chip process's own timeout ends it; each BSS record the firmware
+reports is one `scan_result` indication, and nothing is sent twice.
+`erx_bwfm_bss` copies each record's element bytes once, out of the
+event frame, so the station's table holds no reference into a frame of
+up to 2 KiB; the station replaces its table once a scan, at its end;
+and a read of `/proc`'s `wifi scan` is one `entries` call to the
+station. A counting test of `erx_bwfm` and the station over the fake
+chip, whose air reports each of N BSSs twice, N small enough that the
+credit never runs out, fails on more than two requests for the start,
+one for a scan the firmware ends and two for one it never ends, a
+number of `scan_result` indications other than 2N, a kept element
+binary whose
+`binary:referenced_byte_size/1` is not its `byte_size/1`, or more than
+one table replacement a scan. Seeded, each failing its own count: the
+escan sent again at the timeout; the elements kept as sub-binaries of
+the frame; the table replaced at every result.
 
 [todo-performance.md](todo-performance.md) holds the item and its
 measurement: firmware load time, TCP throughput both ways and UDP
@@ -3270,6 +3395,24 @@ code under test ran.
   record. Seeded: the OUI unchecked; a data length past the frame
   accepted; an unknown event number raising; the interface name carried
   in a record.
+* **`erx_bwfm_bss` and `erx_wifi_elements`**: escan results built byte
+  by byte from the generated layouts: the results header's `buflen`
+  checked against the event's data and `bss_count` against the records
+  that fit, as OpenBSD checks them (`bwfm.c:2644-2665`); a walk by each
+  record's `length`, at least the fixed part and at most what remains and
+  `bwfm_bss_info_max`; `ie_offset` and `ie_length` inside the record; an
+  SSID length of at most 32; `nrates` at most its 16-byte array; the
+  signal read signed; the channel from the chanspec in the form the
+  probe recorded (F19); `security` from the privacy bit and the RSN
+  element; RSN elements cut short, with suite counts past their element
+  or a version other than 1, refused as `malformed` without a crash;
+  the element bytes copied out of the frame. Seeded: a record length
+  below the fixed part accepted (the walk loops); an element range past
+  the record taken; `bss_count` trusted over `buflen`; an AKM count read
+  past its element; the signal read unsigned; an SSID of 33 bytes
+  accepted; `nrates` of 17 read; privacy without RSN read as open; a
+  record of another version decoded.
+  `fuzz_bwfm_bss` and `fuzz_wifi_elements` run at a fixed seed.
 * **`erx_bwfm_nvram`**: a synthetic NVRAM text, with comments, carriage
   returns, blank lines, a last line without a newline and a `macaddr`
   line, against a golden computed by hand once, since a test carries
@@ -3310,8 +3453,12 @@ code under test ran.
   so a chip refusing `toe` and `sup_wpa`, as the Pi 4's firmware does,
   still reaches the description. A refused `txbf` is logged and the
   conversation goes on; a refused `mpc` ends it with its status; a
-  refused `cur_etheraddr` is replaced.
-  Seeded: the control deadline removed; the read-back compare skipped;
+  refused `cur_etheraddr` is replaced. `scan_ver` and the io type are
+  read once each; a form the chip process does not decode ends it with
+  `{unsupported, Name, Value}`, a refused `scan_ver` reads as 0, and a
+  refused dwell time ends it with its status.
+  Seeded: an io type of the other form decoded as the known one; a
+  refused dwell time passed over; the control deadline removed; the read-back compare skipped;
   the size check after the first write; the shared address offered; a
   group address offered; the escaping skipped; a setting both drivers
   pass over ending the bring-up; any refused setting passed over; `toe`
@@ -3356,8 +3503,18 @@ code under test ran.
   `disconnected`, a late link-down of an earlier connection to the same
   BSS becoming the new one's single `disconnected`; every scan ends, by
   its end event or by `timeout` at 10 s; repeatable indications pass only
-  within the credit. Seeded: a second confirmation; a connection kept
-  after `disconnected`; no scan deadline.
+  within the credit; `{start, C}` answered `started`, or
+  `{start_refused, Status}` when `country` is refused; a passive escan
+  when `Spec` names no SSID; a refused escan ending `aborted` at once; a
+  status other than success, partial and abort counted and the scan
+  going on; at the timeout one abort with the reserved sync id, its echo
+  dropped, then `timeout`; a late result after the timeout dropped; a
+  second scan's results never reaching the first's `Ref`; sync ids
+  wrapping past 65,535 without taking 0. Seeded: a second confirmation;
+  a connection kept after `disconnected`; no scan deadline; credit
+  ignored; the sync id kept after the timeout; the abort sent with the
+  scan's own sync id; an unknown status ending the scan; a second
+  `scan_end`.
 * **`erx_wpa_kdf`**: PRF-SHA1, the PSK, KDF-SHA256 and the MICs against
   IEEE 802.11-2020 Annex J's vectors as wpa_supplicant's tests carry
   them, AES key unwrap against RFC 3394's.
@@ -3444,8 +3601,25 @@ code under test ran.
   read `keys_unavailable`; a `forget` leaves the joined network; a
   Transition Disable mark refuses a PSK impostor through `pending`,
   `unavailable` and a WiFi domain restart, asked again until `kept`.
-  Seeded: a hold at the first `secret` end; a `names` that keeps the
-  hold; a held BSS joined when nothing else is in range; the mark added
+  The scan's cases: no scan before a country, and `scan` answering
+  `eio`; `country` answered once the chip process answers, the radio
+  `starting` meanwhile, then `up` and the first scan; a refused country
+  answering `einval` with the radio down for `country_refused`; `country`
+  while starting or up answering `ebusy`; a second `scan` waiting for
+  the one in flight, both answered at its end; a `timeout` end replacing
+  the table with what was found; a BSS reported twice kept once, as its
+  stronger report, an equal one keeping the first; 1,000 BSSs leaving
+  the strongest 64, never more than 64 kept while the scan runs, and
+  `bss_dropped` counting the rest; the backoff
+  doubling from 1 s to 60 s while no scan yields a pick and starting
+  again when the radio comes up; credit returned after every step that
+  took any; with the names `unavailable`, every protected BSS
+  `keys_unavailable` (WF16). Seeded: an unbounded table; the working
+  set bounded only at the scan's end; the weakest
+  report kept; a duplicate counted as `bss_dropped`; a scan sent before
+  `started`; the backoff not doubling; the credit never returned (the
+  chip's flood stops the scans); a hold at the first `secret` end; a
+  `names` that keeps the hold; a held BSS joined when nothing else is in range; the mark added
   only on `kept`; a join kept that the view no longer admits.
 * **Diagnostics with marked secrets.** The station, the chip process over
   the fake chip, `erx_wifi_fs`, the development holder and `wlankey` run
@@ -3461,8 +3635,32 @@ code under test ran.
   `names` answer with the PMK; a `wlankey` that sends the passphrase.
 * **Inspection's readers**: a facet of scope `all` reads every attribute
   of the three paths; a principal-scoped facet reads only public ones and
-  gets `{error, scope}` for `wifi networks`. Seeded: the verdict declared
-  `visible any`.
+  gets `{error, scope}` for `wifi networks`; `wifi scan` is an empty
+  listing before the first scan and one record a BSS after it, and a
+  scoped reader sees each BSS without its verdict; an SSID and element
+  bytes with control, escape and bidirectional characters reach the
+  console and `/proc` escaped; the country is the error `unset` while
+  none is set; a station that misses its wait gives `{timeout, W}`.
+  Seeded: the verdict declared `visible any`; an SSID unescaped; the
+  country shown as a default while unset.
+* **`erx_wifi_fs`**, over the tree with a stand-in station: `scan`
+  answered at the scan's end; `country CC` answered when the station
+  answers; `einval` for a malformed line and for a country other than
+  two letters `A` to `Z`; `eio` for `scan` while the radio is down;
+  `enotsup` for a command the build does not serve; a writer's request
+  ended with the domain. Seeded: a scan answered at once; a lower-case
+  or three-letter country taken; a line over the interface's bound
+  reaching the station. `fuzz_wifi_ctl` runs at a fixed seed.
+* **`ifconfig`'s WiFi lines**: golden lines built from `list_scan`'s
+  format strings (`ifieee80211.c:4025-4057`) for synthetic BSSs: a
+  hidden SSID, a 32-byte SSID, an SSID with a control byte printed whole
+  as `0x` and hexadecimal, a 2.4 GHz and a 5 GHz channel, each
+  capability letter, the elements as `printies` prints them without
+  `-v`; a session without the `wifi` tree lists without scanning; a
+  radio down for `no_country` prints its reason; a WPS device name with
+  escape bytes printed escaped. Seeded: an SSID printed raw; a WPS
+  device name printed raw; `scan` written for a session without the tree; a column
+  wider than its format.
 * **`erx_wpa_conf`**: the subset parsed, left-out keys read from the
   default block, every refusal with its line, `psk` refused as
   `secret_in_file`, SAE with `ieee80211w=0` and `NONE` beside another AKM
@@ -3589,6 +3787,9 @@ any machine.
 * `abi/formats/sdio.txt`, `abi/formats/bwfm.txt`, `abi/formats/wifi.txt`,
   `abi/formats/ieee80211.txt`, `abi/formats/wpa_keys.txt`: the layouts
   and tables above.
+* `erx_wifi_elements`: the one walker of information elements, which
+  `erx_bwfm_bss` and `ifconfig` share ([Control and
+  inspection](#control-and-inspection), "`ifconfig`").
 * `abi/inspection.txt`: the paths `wifi`, `wifi scan` and
   `wifi networks`, with each attribute's readers
   ([Control and inspection](#control-and-inspection)).

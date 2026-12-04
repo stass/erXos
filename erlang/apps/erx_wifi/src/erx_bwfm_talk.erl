@@ -16,7 +16,7 @@ one request waiting in the bus's queue:
   the beginning and the last as the end, and after a refused chunk one read of
   `clmload_status`, then the end;
 * `clmver`, `cap` and `mfp`;
-* the 13 settings but `up`, the event mask extended when `cap` names `sae_ext`;
+* the 11 settings but `up`, the event mask extended when `cap` names `sae_ext`;
 * then the description.
 
 Every request must be answered with status 0, but for `mfp`, `cur_etheraddr`'s
