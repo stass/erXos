@@ -61,7 +61,7 @@ class FiascoConfigIntegrationTest < Minitest::Test
   def test_lazy_fpu_seeded_back_with_its_select_fails_the_check
     source = kernel_copy('seeded')
     seed(File.join(source, 'src/Kconfig'), after: "config HAS_FPU_OPTION\n\tbool\n\n", text: LAZY_OPTIONS)
-    seed(File.join(source, 'src/Kconfig'), after: "\tselect NO_FRAME_PTR\n", text: LAZY_SELECT)
+    seed(File.join(source, 'src/Kconfig'), after: "\tselect NDEBUG\n", text: LAZY_SELECT)
     seed(File.join(source, 'src/kern/arm/Kconfig'), after: "# ARCHSELECT:     HAS_FPU_OPTION\n",
                                                      text: LAZY_ARCHSELECT)
     resolved = resolve(source, name: 'seeded', defconfig: File.binread(DEFCONFIG) + "# CONFIG_LAZY_FPU is not set\n")
