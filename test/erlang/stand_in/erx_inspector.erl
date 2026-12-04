@@ -5,7 +5,8 @@
 %% domain that holds no inspect facet, so every query is answered `no_facet`,
 %% as erx_inspector:route/4 answers one outside the system domain, unless a
 %% test has set the persistent term `erx_inspector` to a fun from a path to
-%% the answer its facet would give.
+%% the answer its facet would give, and `erx_inspector_entries` likewise for
+%% the entries of a listing.
 
 -module(erx_inspector).
 
@@ -15,7 +16,7 @@ inspect(Path) -> inspect(Path, #{}).
 
 inspect(Path, _Options) -> (persistent_term:get(erx_inspector, fun(_) -> {error, no_facet} end))(Path).
 
-entries(_Path) -> {error, no_facet}.
+entries(Path) -> (persistent_term:get(erx_inspector_entries, fun(_) -> {error, no_facet} end))(Path).
 
 overview() -> [{[], inspect([])}, {[processes], entries([processes])}].
 

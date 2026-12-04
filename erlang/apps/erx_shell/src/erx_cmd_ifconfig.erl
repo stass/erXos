@@ -5,9 +5,11 @@
 -moduledoc """
 `ifconfig [-a] [interface]`: writes the network interfaces' state as FreeBSD's ifconfig
 does (sbin/ifconfig), every interface without an operand or under `-a`, and the one
-named otherwise. It shows and changes nothing else: any further operand, an address or
-a parameter to set, is a usage error, since interfaces are configured by the network
-domain's configuration and DHCP, not from the shell.
+named otherwise. Of the parameters FreeBSD's takes it takes three, all of `wlan0`'s
+(docs/design-wifi.md, "Control and inspection", "`ifconfig`"): `scan`, `list scan` and
+`country CC`. Any other further operand, an address or a parameter to set, is a usage
+error, since interfaces are configured by the network domain's configuration and DHCP,
+not from the shell.
 
 The state comes from the domain's grant, its `interfaces` operation through
 erx_inet:call/1, which checks the answer (erx_sock_admit); the command calls no module of
@@ -39,19 +41,72 @@ A name no interface has is reported as FreeBSD reports it, `ifconfig: interface 
 not exist`, with status 1; a grant that does not answer is reported as `ifconfig: network
 stack: ...`, with status 1.
 
-The selection and the layout are a pure core, select/2, flags/1 and interface/1, which
-the tests drive directly; run/2 asks the stack and writes the lines.
+`wlan0` also shows the 802.11 lines of FreeBSD's ieee80211_status
+(sbin/ifconfig/ifieee80211.c:5164) for the fields `/proc`'s `wifi` shows the session,
+read through erx_inspector as ntpctl reads its records: the country, written as
+print_regdomain writes it without `-v` (`:4846-4852`), while one is set. The lines
+stand before the `status` line, as FreeBSD writes a wireless interface's; that order
+follows its address families' registration (ifconfig.c:925-929, `:954-966`), which the
+link sets and no source erXos reads states, so it is unverified. `wifi` gives a session
+no joined BSS, so no `ssid` line is written.
+
+The WiFi parameters reach the WiFi domain's tree, `/svc/wifi`, and `/proc`, not the
+stack, so they work while the stack lists no `wlan0`:
+
+* `wlan0 scan` opens the tree's `ctl` through erx_svc_client:open/3, writes `scan` and
+  lists the results when the write answers, at the scan's end (scan_and_wait,
+  `:4068-4117`); open/3 sets no deadline, as a scan may take longer than
+  erx_svc_client:command/3 waits, and the station ends a scan by its own deadline. A
+  session that cannot write the file, a tree `/svc` does not hold or one it may not
+  write, and a scan refused `ebusy`, list the last results without scanning, as
+  FreeBSD lists its cache whatever its scan request answers (`:4093-4097`); any other
+  refusal, `enxio` while the radio is down among them, is reported with status 1.
+* `wlan0 list scan` lists without scanning: `/proc`'s `wifi scan`, one entries call,
+  in its order, in list_scan's columns (`:4011-4066`). A header comes before the first
+  BSS and none without one (`:4019-4020`). The SSID is written as copy_essid writes it
+  (`:3671-3702`): as it is when every byte is printable ASCII, `0x20` to `0x7e`, and
+  otherwise whole as `0x` and hexadecimal; a text longer than the column's 32 is cut to
+  29 and `...`. Unlike FreeBSD's, whose printf precision is the SSID's length and so
+  cuts the hexadecimal form of a short SSID, nothing else cuts it. So every byte from
+  the air reaches the terminal as printable ASCII. BSSID is the address as `/proc`
+  gives it, through the field escape; CHAN the channel; RATE the highest rate, its
+  basic-rate bit masked off, halved, in Mbit/s (getmaxrate, `:2604-2614`); S:N the
+  signal and the noise in dBm; INT the beacon interval; CAPS getcaps' letters
+  (`:2617-2646`), cut to four. Then each element printies names without `-v`
+  (`:3875-3964`) by its tag: the ids of `ieee80211_eid` other than the vendor
+  element's, three extension ids of `ieee80211_eid_ext` (printexties, `:3850-3871`)
+  and the vendor elements of `ieee80211_vendor_ie` (`:3752-3787`), walked by
+  erx_wifi_elements, so the WiFi domain and ifconfig agree where an element ends; a
+  list that does not walk names none. A listing `/proc` answers partial, or a BSS
+  record without every column's value, writes the rows it has and reports `partial`
+  with status 1; an error is reported with status 1.
+* `wlan0 country CC` writes `country CC` through erx_svc_client:command/3, within
+  `svc_wait_max`, as the station answers it once the chip confirms the country, and
+  reports a refusal, `einval` for anything but two letters `A` to `Z` and `ebusy` while
+  the radio is up among them, or an answer lost, with status 1. A session without the
+  tree is told `wifi not running?`, as btpair tells one without its tree.
+
+The selection and the layout are a pure core, select/2, flags/1, interface/2,
+ieee80211_status/1 and list_scan/1, which the tests drive directly, and scan/2 and
+country/2 take what the open and the write answered; run/2 asks the stack, `/proc` and
+the tree and writes the lines.
 """.
 
 -behaviour(erx_cmd).
 -erx_command(ifconfig).
--erx_usage("ifconfig [-a] [interface]").
+-erx_usage("ifconfig [-a] [interface] | ifconfig wlan0 scan | list scan | country CC").
 %% The network stack is a service of the system domain: a session reaches it
-%% only through its net facet.
+%% only through its net facet, which the shell checks for every operand, the WiFi
+%% parameters' too. They need no other facet declared: a session without the tree or
+%% the inspector is told so.
 -erx_needs([net]).
+%% erx_wifi_elements walks a BSS's elements.
+-erx_needs_apps([erx_wifi_client]).
+
+-include("generated/erx_abi.hrl").
 
 -export([run/2]).
--export([select/2, flags/1, interface/1]).
+-export([select/2, flags/1, interface/1, interface/2, ieee80211_status/1, list_scan/1, scan/2, country/2]).
 
 -export_type([interface/0]).
 
@@ -65,11 +120,28 @@ the tests drive directly; run/2 asks the stack and writes the lines.
                     {loopback, 16#8, <<"LOOPBACK">>},
                     {running, 16#40, <<"RUNNING">>}, {simplex, 16#800, <<"SIMPLEX">>},
                     {multicast, 16#8000, <<"MULTICAST">>}, {lower_up, 16#1000000, <<"LOWER_UP">>}]).
+%% The WiFi interface, the one the WiFi domain lends and its tree serves.
+-define(WLAN, <<"wlan0">>).
+%% getcaps' letters, in its order (ifieee80211.c:2617-2646).
+-define(CAPS, [{?ERX_IEEE80211_CAPINFO_ESS, $E}, {?ERX_IEEE80211_CAPINFO_IBSS, $I},
+               {?ERX_IEEE80211_CAPINFO_CF_POLLABLE, $c}, {?ERX_IEEE80211_CAPINFO_CF_POLLREQ, $C},
+               {?ERX_IEEE80211_CAPINFO_PRIVACY, $P}, {?ERX_IEEE80211_CAPINFO_SHORT_PREAMBLE, $S},
+               {?ERX_IEEE80211_CAPINFO_PBCC, $B}, {?ERX_IEEE80211_CAPINFO_CHNL_AGILITY, $A},
+               {?ERX_IEEE80211_CAPINFO_SHORT_SLOTTIME, $s}, {?ERX_IEEE80211_CAPINFO_RSN, $R},
+               {?ERX_IEEE80211_CAPINFO_DSSSOFDM, $D}]).
+%% The extension ids printexties names (ifieee80211.c:3850-3871).
+-define(EXT_TAGS, [?ERX_IEEE80211_EID_EXT_HECAP, ?ERX_IEEE80211_EID_EXT_HEOPER,
+                   ?ERX_IEEE80211_EID_EXT_MU_EDCA_PARAM_SET]).
+%% The SSID column's width, IEEE80211_NWID_LEN.
+-define(SSID_COLUMN, ?ERX_IEEE80211_SSID_MAX).
+-define(FAILED, {error, {reported, <<"1">>}}).
 
 %%% The command
 
 run(Args, Ctx) ->
     case erx_cmd:getopt(Args, "a") of
+        {ok, _Flags, [?WLAN | [_ | _] = Parameters]} ->
+            wlan(Parameters, Ctx);
         {ok, _Flags, Operands} when length(Operands) =< 1 ->
             show(Operands, Ctx);
         {ok, _Flags, _Operands} ->
@@ -83,15 +155,85 @@ show(Operands, Ctx) ->
         {ok, Interfaces} ->
             case select(Operands, Interfaces) of
                 {ok, Selected} ->
-                    erx_cmd:write(Ctx, [interface(I) || I <- Selected]);
+                    erx_cmd:write(Ctx, [interface(I, wireless(I)) || I <- Selected]);
                 {error, {no_interface, Name}} ->
                     erx_cmd:diagnostic(Ctx, [<<"ifconfig: interface ">>, Name, <<" does not exist">>]),
-                    {error, {reported, <<"1">>}}
+                    ?FAILED
             end;
         {error, Reason} ->
             erx_cmd:report(Ctx, <<"network stack">>, Reason),
-            {error, {reported, <<"1">>}}
+            ?FAILED
     end.
+
+%% wlan0's 802.11 lines, from `/proc`'s `wifi`; none for any other interface.
+wireless(#{name := ?WLAN}) -> ieee80211_status(erx_inspector:inspect([wifi]));
+wireless(#{}) -> [].
+
+wlan([<<"scan">>], Ctx) ->
+    scan(erx_svc_client:open(<<"wifi">>, <<"ctl">>, [write, raw, binary]), Ctx);
+wlan([<<"list">>, <<"scan">>], Ctx) ->
+    listed(Ctx);
+wlan([<<"country">>, Country], Ctx) ->
+    country(erx_svc_client:command(<<"wifi">>, <<"country ", Country/binary, $\n>>, ?ERX_SVC_WAIT_MAX), Ctx);
+wlan(_Parameters, _Ctx) ->
+    {error, usage}.
+
+-doc """
+`ifconfig wlan0 scan` over Opened, what opening the tree's `ctl` for writing answered:
+with the file, writes `scan` and lists the results once the write answers, at the scan's
+end, or at once when it answers `ebusy`, and reports any other refusal with status 1;
+without it, a tree `/svc` does not hold or one the session may not write, lists the last
+results without scanning.
+""".
+-spec scan({ok, file:io_device()} | {error, term()} | not_serving, erx_cmd:ctx()) ->
+          ok | {error, {reported, binary()}}.
+scan({ok, File}, Ctx) ->
+    case scanned(File) of
+        ok -> listed(Ctx);
+        {error, ebusy} -> listed(Ctx);
+        {error, Reason} -> failed(Ctx, <<"wlan0: scan">>, Reason)
+    end;
+scan(not_serving, Ctx) ->
+    listed(Ctx);
+scan({error, _Unopened}, Ctx) ->
+    listed(Ctx).
+
+%% Writes `scan` once to the opened `ctl` and closes it: the write's answer.
+scanned(File) ->
+    try file:write(File, <<"scan\n">>)
+    after file:close(File)
+    end.
+
+-doc """
+`ifconfig wlan0 country CC` from Answer, what writing `country CC` answered: nothing for
+`ok`; a refusal, a tree `/svc` does not hold, or an answer lost, reported with status 1.
+""".
+-spec country(ok | {error, file:posix()} | not_serving | unknown, erx_cmd:ctx()) ->
+          ok | {error, {reported, binary()}}.
+country(ok, _Ctx) ->
+    ok;
+country(not_serving, Ctx) ->
+    failed(Ctx, <<"wlan0: country">>, <<"wifi not running?">>);
+country(unknown, Ctx) ->
+    failed(Ctx, <<"wlan0: country">>, <<"outcome unknown">>);
+country({error, Reason}, Ctx) ->
+    failed(Ctx, <<"wlan0: country">>, Reason).
+
+%% The last scan's BSSs from `/proc`, written.
+listed(Ctx) ->
+    case list_scan(erx_inspector:entries([wifi, scan])) of
+        {ok, Lines} ->
+            erx_cmd:write(Ctx, Lines);
+        {partial, Lines} ->
+            ok = erx_cmd:write(Ctx, Lines),
+            failed(Ctx, <<"wlan0: list scan">>, partial);
+        {error, Reason} ->
+            failed(Ctx, <<"wlan0: list scan">>, Reason)
+    end.
+
+failed(Ctx, Subject, Reason) ->
+    erx_cmd:report(Ctx, Subject, Reason),
+    ?FAILED.
 
 %%% The core
 
@@ -116,24 +258,30 @@ flags(#{lladdr := none, link := Link}) ->
 flags(#{link := Link}) ->
     [up, broadcast, running, simplex, multicast] ++ [lower_up || Link =:= up].
 
--doc "The lines ifconfig writes for one interface.".
+-doc "The lines ifconfig writes for one interface with no 802.11 lines.".
 -spec interface(interface()) -> iodata().
-interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, addrs := Addrs} = I) ->
+interface(I) ->
+    interface(I, []).
+
+-doc "The lines ifconfig writes for one interface, its 802.11 lines Wireless among them.".
+-spec interface(interface(), iodata()) -> iodata().
+interface(#{name := Name, lladdr := Lladdr, mtu := Mtu, link := Link, addrs := Addrs} = I, Wireless) ->
     Flags = flags(I),
     Bits = lists:sum([Bit || {Flag, Bit, _} <- ?FLAG_BITS, lists:member(Flag, Flags)]),
     Names = [Text || {Flag, _, Text} <- ?FLAG_BITS, lists:member(Flag, Flags)],
     [erx_text:escape_field(Name), <<": flags=">>, hex(Bits, 1), $<,
      lists:join($,, Names), <<"> metric 0 mtu ">>, integer_to_binary(Mtu), $\n,
-     link_lines(Lladdr, [inet(A) || #{addr := {_, _, _, _}} = A <- Addrs], Link)].
+     link_lines(Lladdr, [inet(A) || #{addr := {_, _, _, _}} = A <- Addrs], Wireless, Link)].
 
-%% An Ethernet interface's address lines between its link-layer address and its media status;
-%% the loopback interface has neither, as FreeBSD 15 writes lo0: no AF_LINK address
-%% (if_getaddrlen 0, sys/netlink/route/iface.c:320) and no media (looioctl answers
-%% SIOCGIFMEDIA with EINVAL, if_loop.c:442, so media_status writes nothing).
-link_lines(none, Inet, _Link) ->
+%% An Ethernet interface's address lines and its 802.11 lines between its link-layer
+%% address and its media status; the loopback interface has neither, as FreeBSD 15 writes
+%% lo0: no AF_LINK address (if_getaddrlen 0, sys/netlink/route/iface.c:320) and no media
+%% (looioctl answers SIOCGIFMEDIA with EINVAL, if_loop.c:442, so media_status writes
+%% nothing).
+link_lines(none, Inet, _Wireless, _Link) ->
     Inet;
-link_lines(Lladdr, Inet, Link) ->
-    [<<"\tether ">>, ether(Lladdr), $\n, Inet, <<"\tstatus: ">>, status(Link), $\n].
+link_lines(Lladdr, Inet, Wireless, Link) ->
+    [<<"\tether ">>, ether(Lladdr), $\n, Inet, Wireless, <<"\tstatus: ">>, status(Link), $\n].
 
 %% ether_ntoa's layout: lower-case hex, two digits each, separated by colons.
 ether(Lladdr) ->
@@ -156,3 +304,124 @@ status(down) -> <<"no carrier">>.
 hex(N, Width) ->
     Digits = string:lowercase(integer_to_list(N, 16)),
     lists:duplicate(max(0, Width - length(Digits)), $0) ++ Digits.
+
+%%% The 802.11 lines
+
+-doc """
+wlan0's 802.11 lines from Answer, `/proc`'s `wifi` as the session sees it: the country
+while one is set, and nothing for a field the answer does not give.
+""".
+-spec ieee80211_status(erx_inspector:answer()) -> iodata().
+ieee80211_status({ok, #{attrs := #{country := {_Reporter, {ok, Country}}}}}) when is_binary(Country) ->
+    [<<"\tcountry ">>, erx_text:escape_field(Country), $\n];
+ieee80211_status(_Answer) ->
+    [].
+
+-doc """
+The lines `ifconfig wlan0 list scan` writes for Entries, `/proc`'s `wifi scan` as the
+session sees it: a header and a row for each BSS record that gives every column, and
+`partial` when the listing is partial or a record does not.
+""".
+-spec list_scan(erx_inspector:entries()) -> {ok | partial, iodata()} | {error, term()}.
+list_scan({Status, Records}) when Status =:= ok; Status =:= partial ->
+    Rows = [Row || Record <- Records, {ok, Row} <- [row(Record)]],
+    Whole = Status =:= ok andalso length(Rows) =:= length(Records),
+    {case Whole of true -> ok; false -> partial end, [header(Rows), Rows]};
+list_scan({error, Reason}) ->
+    {error, Reason}.
+
+%% list_scan's header, "%-32.32s  %-17.17s  %4s %4s   %-7s  %3s %4s\n", before the first
+%% row and only then (ifieee80211.c:4019-4032).
+header([]) ->
+    [];
+header(_Rows) ->
+    [left(<<"SSID/MESH ID">>, ?SSID_COLUMN), <<"  ">>, left(<<"BSSID">>, 17), <<"  ">>,
+     right(<<"CHAN">>, 4), $\s, right(<<"RATE">>, 4), <<"   ">>, left(<<" S:N">>, 7), <<"  ">>,
+     right(<<"INT">>, 3), $\s, right(<<"CAPS">>, 4), $\n].
+
+%% A BSS's row, "%-32.*s  %s  %3d  %3dM %4d:%-4d %4d %-4.4s", then its elements' tags
+%% (ifieee80211.c:4045-4060); a record without every column's value gives none.
+row(#{attrs := #{bssid := {_, {ok, Bssid}}, ssid := {_, {ok, Ssid}}, channel := {_, {ok, Channel}},
+                 signal := {_, {ok, Signal}}, noise := {_, {ok, Noise}}, beacon := {_, {ok, Beacon}},
+                 capability := {_, {ok, Capability}}, rates := {_, {ok, Rates}},
+                 elements := {_, {ok, Elements}}}})
+  when is_binary(Bssid), is_binary(Ssid), is_integer(Channel), is_integer(Signal), is_integer(Noise),
+       is_integer(Beacon), is_integer(Capability), is_list(Rates), is_binary(Elements) ->
+    {ok, [left(essid(Ssid), ?SSID_COLUMN), <<"  ">>, erx_text:escape_field(Bssid), <<"  ">>,
+          right(integer_to_binary(Channel), 3), <<"  ">>, right(integer_to_binary(max_rate(Rates)), 3),
+          <<"M ">>, right(integer_to_binary(Signal), 4), $:, left(integer_to_binary(Noise), 4), $\s,
+          right(integer_to_binary(Beacon), 4), $\s, left(cut(caps(Capability), 4), 4),
+          tags(Elements), $\n]};
+row(_Record) ->
+    short.
+
+%% copy_essid's text of an SSID (ifieee80211.c:3671-3702): the SSID itself when every
+%% byte is printable ASCII, else `0x` and its bytes in hexadecimal, whole; either cut to
+%% the column, 29 characters and `...`, past it.
+essid(Ssid) ->
+    Text = case lists:all(fun(Byte) -> Byte >= 16#20 andalso Byte =< 16#7e end, binary_to_list(Ssid)) of
+               true -> Ssid;
+               false -> <<"0x", (binary:encode_hex(Ssid, lowercase))/binary>>
+           end,
+    case byte_size(Text) > ?SSID_COLUMN of
+        true -> <<(binary:part(Text, 0, ?SSID_COLUMN - 3))/binary, "...">>;
+        false -> Text
+    end.
+
+%% getmaxrate: the highest rate without its basic-rate bit, halved, in Mbit/s; 0 for none,
+%% as FreeBSD's -1 / 2 comes to (ifieee80211.c:2604-2614).
+max_rate(Rates) ->
+    lists:max([0 | [Rate band ?ERX_IEEE80211_RATE_VAL || Rate <- Rates, is_integer(Rate)]]) div 2.
+
+%% getcaps' letters of a capability field.
+caps(Capability) ->
+    << <<Letter>> || {Bit, Letter} <- ?CAPS, Capability band Bit =/= 0 >>.
+
+%% The tag of each element printies names without -v, one space before each; none for a
+%% list that does not walk.
+tags(Elements) ->
+    case erx_wifi_elements:walk(Elements) of
+        {ok, Walked} -> [tag(Element) || Element <- Walked];
+        {error, _Malformed} -> []
+    end.
+
+%% A vendor element by its OUI and type, WME's only for its information or parameter
+%% subtype and a body of six bytes or more (ifieee80211.c:3752-3787); an extension element
+%% by the extension ids printexties names (:3850-3871); any other by its id of
+%% ieee80211_eid.
+tag({?ERX_IEEE80211_EID_VENDOR, <<Selector:32, Subtype, _Version, _/binary>>})
+  when Selector =:= ?ERX_IEEE80211_VENDOR_IE_WME ->
+    case Subtype =:= ?ERX_IEEE80211_WME_INFO_SUBTYPE orelse Subtype =:= ?ERX_IEEE80211_WME_PARAM_SUBTYPE of
+        true -> named(ieee80211_vendor_ie, Selector);
+        false -> []
+    end;
+tag({?ERX_IEEE80211_EID_VENDOR, <<Selector:32, _/binary>>}) when Selector =/= ?ERX_IEEE80211_VENDOR_IE_WME ->
+    named(ieee80211_vendor_ie, Selector);
+tag({?ERX_IEEE80211_EID_VENDOR, _Short}) ->
+    [];
+tag({?ERX_IEEE80211_EID_EXTENSION, <<Extension, _/binary>>}) ->
+    case lists:member(Extension, ?EXT_TAGS) of
+        true -> named(ieee80211_eid_ext, Extension);
+        false -> []
+    end;
+tag({Id, _Body}) ->
+    named(ieee80211_eid, Id).
+
+%% A member's name of the ABI enum Enum in upper case, FreeBSD's tag, after a space.
+named(Enum, Value) ->
+    case erx_abi_enums:name(Enum, Value) of
+        {ok, Name} -> [$\s, string:uppercase(atom_to_binary(Name))];
+        error -> []
+    end.
+
+%% Text cut to Width bytes, printf's precision.
+cut(Text, Width) ->
+    binary:part(Text, 0, min(byte_size(Text), Width)).
+
+%% Text padded with spaces to at least Width bytes, on the right as `%-Ns`, on the left as
+%% `%Ns`; printf never cuts a text to its width.
+left(Text, Width) ->
+    [Text, lists:duplicate(max(0, Width - byte_size(Text)), $\s)].
+
+right(Text, Width) ->
+    [lists:duplicate(max(0, Width - byte_size(Text)), $\s), Text].

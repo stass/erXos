@@ -3732,9 +3732,10 @@ code under test ran.
   as `0x` and hexadecimal, a 2.4 GHz and a 5 GHz channel, each
   capability letter, the elements as `printies` prints them without
   `-v`; a session without the `wifi` tree lists without scanning; a
-  radio down for `no_country` prints its reason; a WPS device name with
-  escape bytes printed escaped. Seeded: an SSID printed raw; a WPS
-  device name printed raw; `scan` written for a session without the tree; a column
+  radio down for `no_country` prints its reason; a WPS element whose
+  device name holds escape bytes written as its tag alone, since without
+  `-v` no element's text is written. Seeded: an SSID printed raw; a WPS
+  element's body written after its tag; `scan` written for a session without the tree; a column
   wider than its format.
 * **`erx_wpa_conf`**: the subset parsed, left-out keys read from the
   default block, every refusal with its line, `psk` refused as

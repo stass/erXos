@@ -113,11 +113,39 @@ limit wpa_key_info_encrypted u16 0x1000
 # element and the RSNXE (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, lines 1420
 # and 1617, SHA-256 d0ed96adf7d3e5afcc4debe25c57286db4dd54381b7589549ffecf3a2d325c99,
 # BSD-2-Clause); every other element stays bytes. The key data's elements below are
-# these two and the vendor-specific element (line 1594).
+# these two and the vendor-specific element (line 1594). The other ids are those
+# `ifconfig wlan0 list scan` names by a tag without `-v`, each named so that its upper
+# case is FreeBSD's tag (release/15.1.0 sbin/ifconfig/ifieee80211.c at 95719d8,
+# printies, lines 3875-3964, SHA-256
+# 2365247694a5fce50962a24cc05d3c3db25b64a2526b3d67924b84002dea8261; ids from
+# ieee80211.h, lines 1396-1569).
 enum ieee80211_eid u8
+  value bssload 11
+  value htcap 45
   value rsn 48
+  value apchanrep 51
+  value sup_op_class 59
+  value meshconf 113
+  value vhtcap 191
+  value vhtopmode 192
+  value vhtpwrenv 195
   value vendor 221
   value rsnxe 244
+# The vendor-specific elements ifconfig names by a tag, by their OUI and type as one
+# big-endian 32-bit integer, the element's first four body bytes (ieee80211.h, lines
+# 1830-1855 and 1914-1915; ifieee80211.c, iswpaoui to iswpsoui, lines 3752-3787): WPA
+# and WPS under 00-50-f2, WME's too, ATH and TDMA under Atheros's 00-03-7f. A WME
+# element is named only when its subtype, the fifth body byte, is its information
+# element's or its parameter element's (ieee80211.h, lines 1916-1917), and only with a
+# body of at least six bytes, the others with at least four.
+enum ieee80211_vendor_ie u32
+  value ath 0x00037f01
+  value tdma 0x00037f02
+  value wpa 0x0050f201
+  value wme 0x0050f202
+  value wps 0x0050f204
+limit ieee80211_wme_info_subtype u8 0
+limit ieee80211_wme_param_subtype u8 1
 
 # The key data's elements: the RSN element (ieee802_11_defs.h, line 344), the RSNXE
 # (line 495), and the vendor-specific element (line 488) that carries each KDE under
@@ -175,8 +203,14 @@ enum ieee80211_status u16
 # line 496) named by its extension id: the password identifier, the Rejected Groups
 # list and the anti-clogging token container (lines 514, 531-532).
 limit ieee80211_eid_extension u8 255
+# ifconfig names three more by a tag (ifieee80211.c, printexties, lines 3850-3871;
+# ieee80211.h, lines 1657-1660): HE Capabilities, HE Operation and the MU EDCA
+# Parameter Set.
 enum ieee80211_eid_ext u8
   value password_identifier 33
+  value hecap 35
+  value heoper 36
+  value mu_edca_param_set 38
   value rejected_groups 92
   value anti_clogging_token 93
 # The one group the station offers, 19, the NIST P-256 curve, whose scalar and each
@@ -193,10 +227,25 @@ limit sae_send_confirm_max u16 0xffff
 limit sae_password_identifier_max u32 64
 limit sae_rejected_groups_max u32 254
 
-# The capability field's privacy bit, which a BSS that protects its frames sets
-# (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, line 738): a BSS without it is
+# The capability field's bits (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, lines
+# 734-747), those ifconfig's CAPS column shows as a letter (ifieee80211.c, getcaps,
+# lines 2617-2646). A BSS that protects its frames sets privacy; a BSS without it is
 # open, whatever its elements say.
-limit ieee80211_capinfo_privacy u16 0x0010
+flags ieee80211_capinfo u16
+  bit ess 0
+  bit ibss 1
+  bit cf_pollable 2
+  bit cf_pollreq 3
+  bit privacy 4
+  bit short_preamble 5
+  bit pbcc 6
+  bit chnl_agility 7
+  bit short_slottime 10
+  bit rsn 11
+  bit dsssofdm 13
+# A supported rate's value, in units of 500 kbit/s, without its basic-rate bit
+# (ieee80211.h, line 1819).
+limit ieee80211_rate_val u8 0x7f
 
 # An RSN element's body (ieee80211.h, lines 1858-1900; the same release's
 # ieee80211_hostap.c, ieee80211_parse_rsn, lines 1425-1552, SHA-256

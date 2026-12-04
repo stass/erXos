@@ -1,7 +1,7 @@
 %% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
 %% SPDX-License-Identifier: BSD-2-Clause
 
-%% A stub file for erx_bt_pair's reader, shared by its cases, its fuzz target and
+%% A stub file for erx_bt_pair's reader, shared by its cases, its fuzz target, ifconfig's and
 %% btpair's cases: a process that answers file:read/2 through the io protocol from Data,
 %% or with Reply to every read when Data is `{reply, Reply}`, splits what it serves into
 %% reads as Plan says, and keeps every count asked and the octets served. Plan is `all`
