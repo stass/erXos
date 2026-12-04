@@ -71,6 +71,19 @@ goes to the document of the subsystem its component pointer names.
 
 ## Bugs by subsystem
 
+* [Medium] Platform records (tools/lib/erx/device_reach.rb, manifest.rb): a device row's
+  shape is checked in two places that differ. `DeviceReach` skips a row whose base or size
+  is not an address and compares the selector as the string `dt`, while
+  `Manifest#device_window` refuses a non-Integer base but takes a negative one (the codec
+  then refuses it) and accepts the selector as the codec's number, so a row written
+  `"selector": 1` is placed but never proven, and `header_probe.rb` formats an unchecked
+  base. One row reader that both call, normalizing the selector and checking base, size
+  and line as u64 address ranges, removes both copies.
+* [Medium] erx-virtio-input-core fuzz (tools/fuzz/erx_virtio_input_core.rb): the wheel
+  fault's verdict, `disagrees_with_reference`, holds at seed 1 but may be `out_of_bounds`
+  at another seed, since the target checks bounds each step and the reference only at the
+  stream's end. Compare each step's records with the reference's step, then delete
+  `in_bounds/1` or give it a seed of its own.
 * [Medium] erx_facet mint requests: the shape `{erx_origin, System, {erx_facet_mint, Tag,
   Service, Grantee, Principal, Limits}}` is parsed in seven places (erx_net_admit:mint/3,
   erx_driver_ctl, erx_winfs, erx_blk_drive, erx_sdio, erx_ble_facet, erx_session_line).

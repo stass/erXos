@@ -9,7 +9,7 @@ require 'tmpdir'
 require_relative '../lib/erx/generated'
 
 # The fuzz target of /dev's entry names and ctl writes, erx_devfs_core:find/2 and
-# command/1 (test/erlang/erx_devfs_fuzz.erl), compiled from source with the schema and
+# command/1 (test/erlang/erx_devfs_fuzz.erl), compiled from source with erx_inspector, the schema and
 # text modules they call (the generated ones from build/gen), and run alone on stock's
 # emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the
 # sources as they are, then a copy of erx_devfs_core whose command/1 takes any write that
