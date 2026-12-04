@@ -47,13 +47,11 @@ module Erx
     # (docs/design-runtime.md, edit 65), and the app template's start erx_app, once the
     # ready answer has also brought the app's record (docs/design-packaging.md,
     # "Starting an app"). The system release ships erx_session (SYSTEM_APPLICATIONS)
-    # and not erx_app, which only the app script holds. erx_wifi, the WiFi domain's
-    # (docs/design-wifi.md, "The WiFi domain"), is started by the wifi domain row's
-    # -eval, which runs once init holds the ready answer's facets. erx_ntpd, the ntpd session's
+    # and not erx_app, which only the app script holds. erx_ntpd, the ntpd session's
     # (docs/design-time.md, "Who does what"), is started by the ntpd template's -eval,
     # and erx_bleuart, the bleuart session's (docs/design-bluetooth.md, "The console"),
     # by the bleuart template's.
-    DOMAIN_ONLY = %w[erx_session erx_app erx_wifi erx_ntpd erx_bleuart].freeze
+    DOMAIN_ONLY = %w[erx_session erx_app erx_ntpd erx_bleuart].freeze
     raise Error, "DOMAIN_ONLY names what the release does not ship: #{DOMAIN_ONLY - APPLICATIONS}" unless
       (DOMAIN_ONLY - APPLICATIONS).empty?
     # OTP's applications that only the domains' runtime images run (DomainImageApps).
@@ -73,13 +71,16 @@ module Erx
     # LOADED it only loads. The bt script starts crypto, which erx_bt requires, so that it
     # can start erx_bt before init's ready report: erx_bt's start names the mint of ble,
     # which the report ends (docs/design-bluetooth.md, "The Bluetooth domain"); crypto
-    # runs no process, so its start only marks it started. The session script only loads
+    # runs no process, so its start only marks it started. The wifi script starts crypto,
+    # which erx_wifi requires, for the same reason: erx_wifi's start names the mint of the
+    # wifi tree (docs/design-wifi.md, "The WiFi domain"). The session script only loads
     # erx_fat and erx_media, which the media and storage scripts start, so newfs_msdos
     # runs their pure functions as its plan's verdict (docs/design-newfs-msdos.md, "A
     # plan, and the readers' verdict on it") and no drive process or FAT server starts in
     # a session.
     SCRIPT_START_TYPES = {
       'bt' => { 'crypto' => :start }.freeze,
+      'wifi' => { 'crypto' => :start }.freeze,
       'session' => { 'erx_fat' => :load, 'erx_media' => :load }.freeze
     }.freeze
 
@@ -216,8 +217,9 @@ module Erx
     #   space. The pcie QEMU suite's manifest names it (Erx::PcieDomain).
     # * wifi, the WiFi domain's (docs/design-wifi.md, "The WiFi domain"): crypto, which
     #   the supplicant's key arithmetic calls, erx_blk, a library application, whose
-    #   erx_sdio is the sdio interface's client, and erx_wifi (DOMAIN_ONLY), which the
-    #   row's -eval starts with what it requires. The Raspberry Pi 4's development
+    #   erx_sdio is the sdio interface's client, and erx_wifi, both started
+    #   (SCRIPT_START_TYPES), so that erx_wifi names the mint of the wifi tree before
+    #   init's ready report; the row's -eval starts the rest of the stack. The Raspberry Pi 4's development
     #   manifest names it for its WiFi domain.
     # * media, the media domain's (docs/design-drives.md, "Manifest rows"): FAT's read
     #   core, erx_fat, and the drives' readers, erx_media, never erx_storage or erx_blk;

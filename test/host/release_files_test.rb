@@ -175,13 +175,18 @@ class ReleaseFilesTest < Minitest::Test
   # The bt script starts erx_bt, so that its mint of ble is named before init's ready
   # report (docs/design-bluetooth.md, "The Bluetooth domain"), and crypto and
   # erx_bt_client, whose erx_bt_pair composes the control tree's lines, which erx_bt
-  # requires; every other script that holds crypto only loads it.
+  # requires; the wifi script starts crypto and erx_wifi for the same reason, its mint of
+  # the wifi tree (docs/design-wifi.md, "The WiFi domain"); every other script that holds
+  # crypto only loads it.
   def test_the_bt_script_starts_erx_bt_and_what_it_requires
     bt = Erx::ReleaseFiles::RELEASE_SCRIPTS.fetch('bt')
     assert(%w[crypto erx_bt_client erx_bt].all? do |application|
       bt.include?(application) && Erx::ReleaseFiles.started?(application, script: 'bt')
     end)
-    others = Erx::ReleaseFiles::RELEASE_SCRIPTS.select { |name, applications| name != 'bt' && applications.include?('crypto') }
+    assert(%w[crypto erx_wifi].all? { |application| Erx::ReleaseFiles.started?(application, script: 'wifi') })
+    others = Erx::ReleaseFiles::RELEASE_SCRIPTS.select do |name, applications|
+      !%w[bt wifi].include?(name) && applications.include?('crypto')
+    end
     refute_empty others
     others.each_key { |name| refute Erx::ReleaseFiles.started?('crypto', script: name), "the #{name} script starts crypto" }
   end

@@ -227,7 +227,9 @@ firmware's behaviour without one is not known
 administrator sets it as on FreeBSD, `ifconfig wlan0 country GB`, and
 the command returns once the firmware has taken the code and the radio
 is up, or fails if the firmware refused it; `/proc/wifi` shows why the
-radio is down meanwhile. Unlike FreeBSD, erXos refuses a change of
+radio is down meanwhile. The command is a line written to `ctl`, the one file of the
+`wifi` tree, which the WiFi domain serves to root's session at
+`/svc/wifi` and which answers the write only when the station does. Unlike FreeBSD, erXos refuses a change of
 country while the radio is up, as busy, and applies it at the next
 start of the WiFi domain. A country set by the command lives only in
 the station, so a restart loses it; only a `country=` line of the

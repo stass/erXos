@@ -639,9 +639,10 @@ service bt_state
   interface files
 # The WiFi domain's rows (docs/design-wifi.md, "The WiFi domain"): a service domain that
 # holds no device and reaches the card only through wifi_sdio, the storage domain's SDIO
-# host. Its release, wifi, loads crypto, erx_blk, whose erx_sdio is the sdio client, and
-# erx_wifi; the row's -eval starts erx_wifi, permanent, once init holds the ready
-# answer's facets, and its chip process, erx_bwfm, attaches through wifi_sdio, waiting
+# host. Its release, wifi, starts crypto and erx_wifi, whose top supervisor names the
+# mint of the wifi tree before init's ready report, and loads erx_blk, whose erx_sdio
+# is the sdio client; the row's -eval starts the rest of the stack once init holds the
+# ready answer's facets, and its chip process, erx_bwfm, attaches through wifi_sdio, waiting
 # out with erx_ladder's pause a facet not yet installed. The application's end ends the
 # domain, and the domain service restarts it within restarts, 5 in 600 s, as the
 # Bluetooth domain's (docs/design-wifi.md, "Failure handling"). The row's -erx_wifi
@@ -681,7 +682,7 @@ limits wifi
   grant @share.wifi
   spaces none
   lane 4096
-  connections 3
+  connections 4
   crash 0
   flags none
   runtime_limits @runtime_limits.wifi
@@ -700,7 +701,7 @@ domain wifi
   release @artifact.wifi
   restarts 5
   restart_period_s 600
-  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -erx_wifi firmware 'cyfmac43455-sdio-standard.bin' nvram 'brcmfmac43455-sdio.txt' clm 'cyfmac43455-sdio.clm_blob' -eval {ok,_}=application:ensure_all_started(erx_wifi,permanent)"
+  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -erx_wifi firmware 'cyfmac43455-sdio-standard.bin' nvram 'brcmfmac43455-sdio.txt' clm 'cyfmac43455-sdio.clm_blob' -eval ok=erx_wifi_top:start_stack()"
 # wifi_sdio: the SDIO host's `sdio` interface (docs/design-wifi.md, "The `sdio` interface"),
 # served by the storage domain, which holds the legacy controller's record, through the
 # mint it names when this row declares the service (erx_sdio), and granted to the WiFi
@@ -751,6 +752,27 @@ facet wlan0
   reductions 100000
   period_ns 1000000000
   max_heap_size 131072
+# wifi: the WiFi domain's tree, ctl alone (docs/design-wifi.md, "Control and
+# inspection"), a service tree of the svc interface (docs/design-app-trees.md) whose
+# mint the domain names before its ready report, as the Bluetooth domain names its
+# control tree's.
+service wifi
+  server @domain.wifi
+  interface svc
+# wifi_root: root's grant of the wifi tree, read-write, mounted at /svc/wifi, so an
+# administrator scans and sets the country with ifconfig (docs/design-wifi.md, "Control
+# and inspection"). Its quantities are the svc interface's (abi/services/svc.txt).
+facet wifi_root
+  name "wifi"
+  grantee @session.system
+  service @service.wifi
+  operations none
+  max_request 131072
+  in_flight 16
+  reductions 100000
+  period_ns 1000000000
+  max_heap_size 262144
+  parameter rights rw
 facet line
   grantee @domain.bt
   service @service.line

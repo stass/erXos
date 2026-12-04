@@ -419,7 +419,7 @@ From the development manifests' grants to `@session.system`:
 | `root_clock` | setting the clock | `date` |
 | `data_session`, `login_keys_session` | `/data`, root's login keys | files, `erx_ssh_dev` |
 | `net` | the network stack | `ifconfig`, `ping`, `erx_ssh_dev` |
-| `display_root`, `media`, `media_raw`, `bluetooth_root` | the display, media and Bluetooth services | their commands and apps |
+| `display_root`, `media`, `media_raw`, `bluetooth_root`, `wifi_root` | the display, media, Bluetooth and WiFi services | their commands and apps |
 
 The system domain keeps what only it holds: the system-shell facet and
 the system shell's records (V6), the driver-control facets

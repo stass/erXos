@@ -785,22 +785,34 @@ replaces a secret, so nothing it parses can add a network that outlives
 its restart.
 
 ```text
-erx_wifi_sup  (one_for_all, intensity 0: restarts nothing)
- |- erx_wifi_station    the station: the choice, the join machine with
- |                      the supplicant and SAE, the memory, the port,
- |                      what /proc shows; first, so the chip process
- |                      finds it
- |- erx_bwfm            the chip process: the card through wifi_sdio,
- |                      SDPCM and BCDC, events, data frames, the medium
- |- erx_wifi_fs         the wifi tree: ctl
- |- erx_wifi_keys_dev   development builds only: the key holder, serving
-                        wpa_admin to root's session
+erx_wifi_top  (one_for_all, intensity 0: restarts nothing)
+ |- erx_wifi_tree_mint  the mint of the wifi tree, from the boot script
+ |- erx_wifi_sup        (one_for_all, intensity 0), from the row's -eval
+ |   |- erx_wifi_station    the station: the choice, the join machine with
+ |   |                      the supplicant and SAE, the memory, the port,
+ |   |                      what /proc shows; first, so the chip process
+ |   |                      finds it
+ |   |- erx_bwfm            the chip process: the card through wifi_sdio,
+ |   |                      SDPCM and BCDC, events, data frames, the medium
+ |   |- erx_wifi_keys_dev   development builds only: the key holder,
+ |                          serving wpa_admin to root's session
+ |- erx_wifi_fs         the wifi tree's file service: ctl's waiting
+                        writes, handed to the station; the tree's preparer
 ```
 
-The domain row's `-eval` starts `erx_wifi`, permanent, once init holds
-the ready answer's facets, so its processes start after the domain's
-ready report and find `wifi_sdio` installed or wait for it.
-`erx_wifi_sup` restarts nothing: the end of any of its processes ends
+The domain's boot script starts `erx_wifi`, permanent, before init's
+ready report, and its top supervisor starts only the mint of the
+`wifi` tree, which must name itself before that report
+([design-system.md](design-system.md#facets-a-configured-domain-serves),
+"Providers"), as the Bluetooth domain starts its control tree's
+([design-bluetooth.md](design-bluetooth.md#the-bluetooth-domain)). The
+row's `-eval`, `ok=erx_wifi_top:start_stack()`, runs once init holds
+the ready answer's facets and starts the rest, so the station and the
+chip process start after the domain's ready report and find
+`wifi_sdio` installed or wait for it, and the file service last, after
+the station it hands the tree's commands to; its start sends the mint
+the tree's outcome. Neither supervisor restarts anything: the end of
+any of their processes ends
 the domain, and the domain service starts it again within its row's
 restarts, which loads the firmware afresh. That is the one recovery, as
 the storage domain's is
@@ -2517,8 +2529,14 @@ known (F10); until it is, nothing transmits without a country.
 ### Control and inspection
 
 **The tree.** The WiFi domain serves `wifi`, an `erx_fs` tree of the interface `svc` with one
-file, `ctl`, granted to root's session and mounted at `/svc/wifi`. A
-write is one command of at most 4,096 bytes:
+file, `ctl`, granted to root's session by the facet row `wifi_root`,
+read-write, and mounted at `/svc/wifi`. A write is one command of at
+most `svc_ctl_max` bytes, 4,096, words separated by spaces or tabs,
+with no other control byte than one trailing newline. A write waits
+for the station's answer as a waiting request of `erx_wifi_fs`
+([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
+"Waiting requests"), begun as it is handed to the station, so a flush is
+answered with the station's answer:
 
 | Command | Does | Answers |
 | --- | --- | --- |

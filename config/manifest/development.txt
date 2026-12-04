@@ -148,7 +148,7 @@ limits session
   grant @share.session
   spaces @share.session
   lane 65536
-  connections 11
+  connections 12
   crash 0
   flags spaces
   runtime_limits @runtime_limits.session
