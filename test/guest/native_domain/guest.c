@@ -202,6 +202,16 @@ say_count(const char *name, uint64_t value)
 	say("\n");
 }
 
+/* As request_for, for a domain the system domain gives SPACES, with a sub-space group of its grant. */
+static const erx_dom_spec_t *
+spaces_request(const char *word, uint32_t program)
+{
+	(void)request_for(word, program, 0);
+	request.flags = ERX_DOM_SPACES;
+	request.spaces = request.grant;
+	return (&request);
+}
+
 /* A request for a domain whose ERTS image boots the ERTS release with erts_args. */
 static const erx_dom_spec_t *
 erts_request(uint32_t runtime)
@@ -2818,10 +2828,12 @@ erx_fiasco_root_main(void)
 	say_case("library", true);
 	/*
 	 * The first run takes the root's and the service's tables' pages, and each runtime's
-	 * first map makes its image's slice, which the root keeps, so none of them is counted.
-	 * The runtimes' runs end at their spoiled boot pages.
+	 * first map makes its image's slice, which the root keeps, and the first sub-space a
+	 * domain makes grows the root's tables, so none of them is counted. The runtimes' runs end
+	 * at their spoiled boot pages.
 	 */
 	say_case("warm", domain_run(request_for("halt", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS) &&
+	    domain_run(spaces_request("own_budget", program), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS) &&
 	    domain_run(erts_request(erts), RUN_SPOIL, ERX_DOM_END_HALT, ERX_FIASCO_TASK_STATUS_BOOT_PAGE) &&
 	    domain_run(jit_request(jit, jit_reload_args, sizeof(jit_reload_args)), RUN_SPOIL, ERX_DOM_END_HALT,
 	    ERX_FIASCO_TASK_STATUS_BOOT_PAGE));
@@ -2831,6 +2843,12 @@ erx_fiasco_root_main(void)
 	case_end("lanes", request_for("halt", program, 1), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
 	/* The root-only domain form: a domain's own create is refused (program.c, space_check). */
 	case_end("space_refused", request_for("space", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	/*
+	 * A domain's own budget, without SPACES and with it, whose sub-space the domain's end
+	 * takes (program.c, own_budget_check).
+	 */
+	case_end("own_budget", request_for("own_budget", program, 0), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
+	case_end("own_budget_spaces", spaces_request("own_budget", program), RUN_PLAIN, ERX_DOM_END_HALT, HALT_STATUS);
 	case_code(program);
 	case_offline(program);
 	case_end("erts", erts_request(erts), RUN_PLAIN, ERX_DOM_END_HALT, 0);

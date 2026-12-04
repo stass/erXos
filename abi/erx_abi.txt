@@ -846,16 +846,20 @@ limit fiasco_task_threads u32 128
 limit fiasco_root_slots u32 3
 
 # What this backend's own reserved values carry (docs/design-fiasco.md,
-# "Handles"): ERX_CAP_SELF as a budget, the budget the caller's space is
-# charged to; ERX_CAP_SELF as a group, the caller's home group; and an
-# own-task thread value, one of the caller's own threads. No call creates
-# an object of these kinds.
+# "Handles"): ERX_CAP_SELF as a budget, in a task charged to a budget
+# record that record, which carries ALLOC alone, the one right every budget
+# the domain library installs holds and the one a thread's create needs, and
+# in the root, or a test task charged to it, the root's own budget; ERX_CAP_SELF as a group, the caller's home
+# group; and an own-task thread value, one of the caller's own threads. No
+# call creates an object of these kinds.
 kind fiasco_own_budget 28 budget
-  default alloc,spaces,carve,inspect,dup,give
+  default alloc
 kind fiasco_home_group 29 group
   default signal
 kind fiasco_own_thread 30 thread
   default control,configure
+kind fiasco_root_budget 31 budget
+  default alloc,spaces,carve,inspect,dup,give
 
 # The Phase 1 root service's wire, in a native UTCB's message registers
 # (docs/design-fiasco.md, "The root service"). A request's tag label is its

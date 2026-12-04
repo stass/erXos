@@ -13,6 +13,11 @@
 #define CODE_STATUS	60
 /* "space": a domain's erx_space_create_domain not refused (plus 2 when it made a space), or no grant or gate (plus 1). */
 #define SPACE_STATUS	80
+/*
+ * "own_budget": no gate to ask with (plus 1), ERX_CAP_SELF as a budget admitted for a
+ * sub-space (plus 2), or the installed budget answering otherwise than its SPACES says (plus 3).
+ */
+#define OWN_BUDGET_STATUS	90
 /* "code:" and the 16 lower-case hex digits of the copy the root writes into the boot page. */
 #define CODE_WORD	"code:"
 #define CODE_DIGITS	16

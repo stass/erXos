@@ -280,7 +280,8 @@ field_admit(const erx_backend_grow_table_t *objects, const erx_backend_handles_t
  * ERX_CAP_SELF names the own space, the own budget or the home group, and
  * ERX_CAP_SELF_THREAD and an own thread's handle a thread, each with the rights its
  * kind carries: reserved_space and reserved_thread, as on erXos's kernel, and the
- * wire's fiasco_own_budget, fiasco_home_group and fiasco_own_thread. NOT_RESERVED for any other value, and for every value on a type that
+ * wire's fiasco_own_budget (a record's, ALLOC alone) or fiasco_root_budget (the root's
+ * own), fiasco_home_group and fiasco_own_thread. NOT_RESERVED for any other value, and for every value on a type that
  * gives none a meaning, ERX_BACKEND_TYPE_ANY's included; ERX_EINVAL for a home group or
  * an own thread that is not there; then ERX_ERIGHTS for a right the alternative needs
  * that the value lacks.
@@ -303,8 +304,13 @@ reserved_admit(const erx_backend_admit_facts_t *facts, const erx_backend_admit_a
 	case ERX_K_BUDGET:
 		if (value != ERX_CAP_SELF)
 			return (NOT_RESERVED);
-		argument->named = facts->budget == 0 ? ERX_BACKEND_NAMED_ROOT_BUDGET : ERX_BACKEND_NAMED_RECORD;
-		argument->index = facts->budget == 0 ? 0 : facts->budget - 1;
+		if (facts->budget == 0) {
+			argument->named = ERX_BACKEND_NAMED_ROOT_BUDGET;
+			argument->rights = erx_kind_default_mask(ERX_KIND_FIASCO_ROOT_BUDGET);
+			break;
+		}
+		argument->named = ERX_BACKEND_NAMED_RECORD;
+		argument->index = facts->budget - 1;
 		argument->rights = erx_kind_default_mask(ERX_KIND_FIASCO_OWN_BUDGET);
 		break;
 	case ERX_K_GROUP:

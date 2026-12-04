@@ -813,7 +813,8 @@ case_thread_handle_names_no_entry(void)
  */
 #define OWN_THREAD_LIVE		3u	/* the one index the facts' own threads hold */
 #define OWN_THREAD_GONE		4u
-#define OWN_BUDGET		(ERX_HR_ALLOC | ERX_HR_SPACES | ERX_HR_CARVE | ERX_HR_INSPECT | ERX_HR_DUP | ERX_HR_GIVE)
+#define OWN_BUDGET		ERX_HR_ALLOC	/* a task own budget: what its threads need */
+#define ROOT_BUDGET		(ERX_HR_ALLOC | ERX_HR_SPACES | ERX_HR_CARVE | ERX_HR_INSPECT | ERX_HR_DUP | ERX_HR_GIVE)
 #define ADMIT(a, takes, null, value, out) \
 	admit_one((a), (takes), (uint32_t)(sizeof(takes) / sizeof((takes)[0])), (null), (value), (out))
 
@@ -826,6 +827,7 @@ static const erx_backend_admit_alternative_t takes_any[] = { { .type = ERX_BACKE
 static const erx_backend_admit_alternative_t takes_space[] = { { .type = ERX_K_SPACE, .rights = ERX_HR_MAP } };
 static const erx_backend_admit_alternative_t takes_space_destroy[] = { { .type = ERX_K_SPACE, .rights = ERX_HR_DESTROY } };
 static const erx_backend_admit_alternative_t takes_budget[] = { { .type = ERX_K_BUDGET, .rights = ERX_HR_ALLOC } };
+static const erx_backend_admit_alternative_t takes_budget_spaces[] = { { .type = ERX_K_BUDGET, .rights = ERX_HR_SPACES } };
 static const erx_backend_admit_alternative_t takes_budget_destroy[] = { { .type = ERX_K_BUDGET, .rights = ERX_HR_DESTROY } };
 static const erx_backend_admit_alternative_t takes_group[] = { { .type = ERX_K_GROUP, .rights = ERX_HR_SIGNAL } };
 static const erx_backend_admit_alternative_t takes_thread_control[] = { { .type = ERX_K_THREAD, .rights = ERX_HR_CONTROL } };
@@ -1012,6 +1014,8 @@ case_admission_reserved(void)
 	    "ERX_CAP_SELF is not the budget the own space is charged to", 0);
 	check(ADMIT(&a, takes_budget_destroy, false, ERX_CAP_SELF, &out) == ERX_ERIGHTS,
 	    "the own budget carried ERX_HR_DESTROY", 0);
+	check(ADMIT(&a, takes_budget_spaces, false, ERX_CAP_SELF, &out) == ERX_ERIGHTS,
+	    "a task own budget carried ERX_HR_SPACES, which its installed budget may lack", 0);
 	check(ADMIT(&a, takes_group, false, ERX_CAP_SELF, &out) == ERX_OK &&
 	    admitted_is(&out, ERX_BACKEND_NAMED_RECORD, ERX_K_GROUP, a.group_index, 0, ERX_HR_SIGNAL),
 	    "ERX_CAP_SELF is not the home group", 0);
@@ -1042,7 +1046,7 @@ case_admission_reserved(void)
 	check(ADMIT(&a, takes_group, false, ERX_CAP_SELF, &out) == ERX_EINVAL, "a home group was admitted with none", 0);
 	a.facts.budget = 0;
 	check(ADMIT(&a, takes_budget, false, ERX_CAP_SELF, &out) == ERX_OK &&
-	    admitted_is(&out, ERX_BACKEND_NAMED_ROOT_BUDGET, ERX_K_BUDGET, 0, 0, OWN_BUDGET),
+	    admitted_is(&out, ERX_BACKEND_NAMED_ROOT_BUDGET, ERX_K_BUDGET, 0, 0, ROOT_BUDGET),
 	    "ERX_CAP_SELF charged to the root's budget is not that budget", 0);
 	a.facts.space = 0;
 	check(ADMIT(&a, takes_space, false, ERX_CAP_SELF, &out) == ERX_OK &&

@@ -10,8 +10,8 @@
  * returns HALT_STATUS once the page reads as a domain's, "fault" stores
  * through a null pointer, "wait" sleeps until its domain is stopped, and
  * CODE_WORD followed by a code object's value in its table checks what the
- * session's copy allows (code_check), and "space" asks for a domain's space
- * (space_check).
+ * session's copy allows (code_check), "space" asks for a domain's space
+ * (space_check), and "own_budget" asks for a sub-space (own_budget_check).
  */
 
 #include <stdbool.h>
@@ -117,6 +117,34 @@ space_check(const erx_boot_info_t *info)
 	return (status == ERX_OK && space != ERX_CAP_NULL ? SPACE_STATUS + 2 : SPACE_STATUS);
 }
 
+/*
+ * What a domain's own budget allows (docs/design-system.md, "Authority"): SPACES only
+ * where the system domain gave it, on the budget it installed. ERX_CAP_SELF as a
+ * budget, the budget the domain's space is charged to, carries ALLOC alone in a task
+ * (docs/design-fiasco.md, "Reserved values"), so a sub-space asked for with it is
+ * ERX_ERIGHTS whatever the domain holds; one asked for with the installed budget is
+ * made exactly when the boot page names a sub-space group, which the domain library
+ * gives with SPACES. A sub-space made stays for the domain's end to take (guest.c,
+ * case_end). HALT_STATUS, else OWN_BUDGET_STATUS plus the step that failed.
+ */
+static int64_t
+own_budget_check(const erx_boot_info_t *info)
+{
+	const bool spaces = info->spaces_group.raw != ERX_CAP_NULL;
+	uint64_t gate, space = ERX_CAP_NULL;
+	int status;
+
+	if (erx_gate_create(info->budget.raw, &gate) != ERX_OK)
+		return (OWN_BUDGET_STATUS + 1);
+	if (erx_space_create(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &space) != ERX_ERIGHTS ||
+	    space != ERX_CAP_NULL)
+		return (OWN_BUDGET_STATUS + 2);
+	status = erx_space_create(info->budget.raw, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &space);
+	if (status != (spaces ? ERX_OK : ERX_ERIGHTS) || (space != ERX_CAP_NULL) != spaces)
+		return (OWN_BUDGET_STATUS + 3);
+	return (HALT_STATUS);
+}
+
 /* Whether text begins with prefix. */
 static bool
 word_starts(const char *text, const char *prefix)
@@ -155,6 +183,8 @@ erx_task_main(const uint64_t args[ERX_FIASCO_START_ARGS])
 		return (code_check(info, word + sizeof(CODE_WORD) - 1));
 	if (word_is(word, "space"))
 		return (space_check(info));
+	if (word_is(word, "own_budget"))
+		return (own_budget_check(info));
 	if (word_is(word, "fault"))
 		*(volatile uint64_t *)(uintptr_t)0 = 1;
 	for (;;)

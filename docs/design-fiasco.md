@@ -406,19 +406,28 @@ the same in every call, so a row states only whether its field admits `ERX_CAP_N
 | Value | Argument's type | Names | Rights it carries |
 | --- | --- | --- | --- |
 | `ERX_CAP_SELF` | space | the caller's own space | `reserved_space`'s: `MAP`, `THREADS`, `CAPS`, `STOP`, as on erXos's kernel |
-| `ERX_CAP_SELF` | budget | the budget the caller's own space is charged to; in the root, the root's own budget | `fiasco_own_budget`'s: `ALLOC`, `SPACES`, `CARVE`, `INSPECT`, `DUP`, `GIVE` |
+| `ERX_CAP_SELF` | budget | in a task charged to a budget record, that record | `fiasco_own_budget`'s: `ALLOC` |
+| `ERX_CAP_SELF` | budget | in the root, and in a task charged to it, the root's own budget | `fiasco_root_budget`'s: `ALLOC`, `SPACES`, `CARVE`, `INSPECT`, `DUP`, `GIVE` |
 | `ERX_CAP_SELF` | group | the caller's home group; `ERX_EINVAL` when it has none | `fiasco_home_group`'s: `SIGNAL` |
 | `ERX_CAP_SELF_THREAD` | thread | the calling thread | `reserved_thread`'s: `CONFIGURE`, as on erXos's kernel |
 | an own-task thread value, `ERX_FIASCO_THREAD_HANDLE_BASE` plus an index | thread | the caller's thread at that index ([Thread creation](#thread-creation)); `ERX_EINVAL` when the index holds none | `fiasco_own_thread`'s: `CONTROL`, `CONFIGURE` |
 | `ERX_CAP_NULL` | an argument whose row admits it | no object; the body gives the absence the meaning its row states | none |
 
 `reserved_space` and `reserved_thread` are the kinds `abi/kernel.txt` declares for erXos's
-kernel's reserved values; `fiasco_own_budget`, `fiasco_home_group` and `fiasco_own_thread` are
-three kinds the wire declares beside `fiasco_call` for this backend's, and no call creates an object
-of any of them. The own budget carries what a carved budget holds less `DESTROY`, since no task
-destroys the budget it is charged to, and less `CODE`, since no create here reads a budget's `CODE`
-(`mem_create_paged`'s row below), so a budget carved under it holds that set and the `DESTROY`
-every carve gives; the home group carries only what binding an IRQ object to it needs. An own-task
+kernel's reserved values; `fiasco_own_budget`, `fiasco_root_budget`, `fiasco_home_group` and
+`fiasco_own_thread` are four kinds the wire declares beside `fiasco_call` for this backend's, and no
+call creates an object of any of them. A task's own budget carries `ALLOC` alone: what a thread's
+create in its own space needs (`thread.c`'s reaper, `park.c` and musl's `clone.c` pass
+`ERX_CAP_SELF`), and the one right every budget the domain library installs holds
+([design-system.md](design-system.md#authority)), so the value gives a domain nothing its
+installed budget lacks; `SPACES`, `CARVE`, `DUP` and `GIVE`, which the system domain gives only to a
+domain it allows sub-spaces, a domain uses through the budget handle its boot page names, as on
+erXos's kernel. A sub-space holds the same `ALLOC` on the budget its creator charged it to, whether or
+not the creator installs a handle to it, as a session installs one in each program. The root's own budget carries what a carved budget holds less `DESTROY`, since no
+task destroys the budget it is charged to, and less `CODE`, since no create here reads a budget's
+`CODE` (`mem_create_paged`'s row below), so a budget carved under it holds that set and the
+`DESTROY` every carve gives; a test task the launcher charges to the root's own budget names it
+with the same rights. The home group carries only what binding an IRQ object to it needs. An own-task
 thread value stands for the capability erXos's kernel's `erx_thread_create` gives its caller, of
 the `new_thread` kind, less `INSPECT`, `DUP`, `GIVE` and `DESTROY`: it names no entry, so nothing
 copies, passes, inspects or deletes through it, as through the kernel's reserved values, where
@@ -475,7 +484,7 @@ caller depart from the kernel's, with the reason. "Or NULL" marks an argument th
 | `irq_create` | any | `budget`: budget (`ALLOC`) | no `resource (CARVE) or ERX_CAP_NULL`: a line or an MSI is the root's by the body's rule, a doorbell anyone's |
 | `group_create` | any | `budget`: budget (`ALLOC`) | no `parent (CONFIGURE)`: a group here is a record with a home task and a CPU set, and no quota is charged up a tree of groups (FD15), so a parent would name a group nothing reads; the function API takes the argument and drops it |
 | `release_entry` | any | `release`: memory (`READ`), since the entries' names and offsets are the slice's to read | the wire's own |
-| `budget_resize` | root | `budget`: budget (`DESTROY`) | only the domain library, in the root, resizes ([Budgets and groups as records](#budgets-and-groups-as-records)); in the root, `ERX_CAP_SELF` names the own budget, which carries no `DESTROY`, so `ERX_ERIGHTS` |
+| `budget_resize` | root | `budget`: budget (`DESTROY`) | only the domain library, in the root, resizes ([Budgets and groups as records](#budgets-and-groups-as-records)); in the root, `ERX_CAP_SELF` names the root's own budget, which carries no `DESTROY`, so `ERX_ERIGHTS` |
 | `irq_bind` | any | `irq`: IRQ object (`BIND`); `target`: group (`SIGNAL`) or thread (`CONFIGURE`) | no `ERX_CAP_NULL`: `irq_unbind` unbinds |
 | `irq_unbind` | any | `irq`: IRQ object (`BIND`), the right that binds it | the wire's own |
 | `object_info` | root | `object`: space (none), or NULL; each topic's own rules stay the body's | the report's window is the root's own memory; a topic names the caller's space, a space it created, or nothing |
@@ -5350,6 +5359,7 @@ Each test below names the seeded failure that proves it ran:
 | sub-space band | a session's program spinning every thread delays its own session's echo, in the interactive band, by no more than one quantum | the root gives a new space its creator's own band: the program runs in the interactive band and the echo waits out the spin |
 | app session band | a fixed piece of an interactive domain's ordinary work, on the CPU of an app's normal scheduler, does no less work, within a tenth, while that app spins every scheduler it has; its session's template names `interactive`, as the app template's `limits session` record does on every board | `erx_dom_plan_app_session` keeps the template's band: the app's scheduler takes its quantum in turn beside the work, which takes about twice as long |
 | root-only domain form | a domain's `domain_space_create` answers `ERX_ENOTSUP` and makes no task: the domain's object count is unchanged | the root-only check dropped: the domain's request makes a task |
+| own budget | a domain's `erx_space_create` with `ERX_CAP_SELF` as its budget answers `ERX_ERIGHTS`, with or without `ERX_DOM_SPACES`; with its installed budget it answers `ERX_ERIGHTS` without `ERX_DOM_SPACES` and makes the sub-space with it, and the domain's end returns every page and handle | `fiasco_own_budget` carrying `SPACES`: the domain makes a sub-space through `ERX_CAP_SELF` |
 | thread limit | a create past the domain's limit answers `ERX_ELIMIT` | the count skips a sub-space's threads |
 | whole-space pause | a paused space's write counter stops advancing until the resume, with one thread parked on its semaphore, one in a umtx wait and one faulted and held; a space with a thread that repointed its exception handler ends at the deadline and the requester gets `ERX_EDEAD`; the root serves another domain's request while the pause is pending | the root skips the last thread it created; `Exr_cancel` dropped: the parked thread never arrives and the deadline ends the space; the root waiting for the arrivals: the other domain's request is not answered before the deadline |
 | the wall clock | through the time page's handle without `WRITE`, a task's `erx_time_set_offset`, its read-and-write `erx_vm_map` of the page and its `erx_mem_copy` into the page each answer `ERX_ERIGHTS`, while a read-only map and a copy out of the page succeed, and the page's offset, multiplier and sequence are unchanged | `WRITE` dropped from `time_set_offset`'s row of the wire: the offset moves; the map body not asking the admitted rights for `WRITE`: the mapping is made; `WRITE` dropped from `mem_copy`'s `dst` row: the copy is made |

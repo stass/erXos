@@ -543,6 +543,14 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Medium] Admission, `liberx/backend/core/handles.c` (`reserved_admit`): `ERX_CAP_SELF` as a budget carries
+  `fiasco_root_budget`'s `SPACES`, `CARVE`, `DUP` and `GIVE` in every space charged to the root's own budget, not
+  in the root alone; only the root and the test tasks it launches are charged there today, by what each create
+  names, so one root-side create naming the system budget by a variable would give a space `CARVE` on the root's
+  uncapped budget. Key the set on the root (`facts->space == 0`) and give the test guests' creators a budget
+  handle (native_space's `mode_creator`, `mode_shrink`, `mode_rights`, `mode_maker`), or give the root a real
+  budget handle and drop the second kind, as the `fiasco-self-budget` item below plans
+  ([Handles](design-fiasco.md#handles)).
 * [Low] Admission, `liberx/backend/core/handles.h` (`erx_backend_admit_facts_t`): the own threads' handle base
   and count are run-time facts beside a bitmap the type does not size, because the core may not include
   `service_wire.h`; with `ERX_FIASCO_THREAD_HANDLE_BASE` an ABI fact, as the count `ERX_FIASCO_TASK_THREADS` is, the
