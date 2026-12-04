@@ -862,6 +862,7 @@ check(Volume = #fat{clusters = Clusters}, ReadRun, Max) ->
     Runs = {ReadRun, min(Max, ?RUN_MAX)},
     try
         fat_pass(Fat, Runs, fun(Cluster, Value) -> linked_once(Fat, Sets, Cluster, Value) end),
+        %% erx-seed: fat-alloc-ownership-names-pass
         names_pass(Fat, Sets),
         fat_pass(Fat, Runs, fun(Cluster, Value) -> held_allocated(Fat, Sets, Cluster, Value) end)
     catch
