@@ -6,7 +6,6 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
-require_relative '../../tools/fuzz/erx_log_facet'
 
 # Runs test/erlang/erx_log_facet_tests.erl, the EUnit cases of the log facet's request
 # decoder (docs/design-log.md, "Verification and testing", facet bounds), compiled from
@@ -55,15 +54,6 @@ class ErxLogFacetTest < Minitest::Test
         refute status.success?, "#{fault.name} passed #{CASES}:\n#{output}"
         assert_match(/Failed: [1-9]/, output, fault.name)
       end
-    end
-  end
-
-  # The fuzz target's seeded faults run only at the milestone gate; their texts are
-  # planted here, at every landing, so an edit of the decoder updates them too.
-  def test_fuzz_seeds_still_name_the_decoder
-    ErxLogFacetFuzz::SEEDS.each do |seed|
-      planted = Erx::FuzzSeed.plant(seed, sources: [File.join(ROOT, DECODER)])
-      assert_equal [File.join(ROOT, DECODER)], planted.keys, "fuzz seed #{seed.name}"
     end
   end
 

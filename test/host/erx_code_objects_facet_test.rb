@@ -6,7 +6,6 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
-require_relative '../../tools/fuzz/erx_code_objects_facet'
 
 # Runs test/erlang/erx_code_objects_facet_tests.erl, the EUnit cases of the code_objects
 # facet (docs/design-system.md, "Creating a domain", "The code_objects facet"), compiled
@@ -53,15 +52,6 @@ class ErxCodeObjectsFacetTest < Minitest::Test
         refute status.success?, "#{fault.name} passed #{CASES}:\n#{output}"
         assert_match(/Failed: [1-9]/, output, fault.name)
       end
-    end
-  end
-
-  # The fuzz target's seeded faults run only at the milestone gate; their texts are
-  # planted here, so an edit of the decoder cannot leave the target unable to run.
-  def test_fuzz_seeds_still_name_the_decoder
-    ErxCodeObjectsFacetFuzz::SEEDS.each do |seed|
-      planted = Erx::FuzzSeed.plant(seed, sources: [File.join(ROOT, FACET)])
-      assert_equal [File.join(ROOT, FACET)], planted.keys, "fuzz seed #{seed.name}"
     end
   end
 

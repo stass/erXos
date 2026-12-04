@@ -160,7 +160,9 @@ the first time.
   allowlist check. An Erlang fuzz target's seeded fault is planted at a
   comment `%% erx-seed: NAME` on the line above the line it breaks
   (`Erx::FuzzSeed`), so keep the comment with the line when you edit or
-  move it. A driver built on `Erx::FuzzWarm.closure` compiles every
+  move it; `make check` plants every driver's seeds without running a fuzzer
+  (`test/host/fuzz_seeds_test.rb`), so a seed whose text left its line fails
+  there. A driver built on `Erx::FuzzWarm.closure` compiles every
   module the target calls, found from the compiled code, and names only
   a module the target calls through a variable (`extra:`).
 * Where code does not touch hardware, it also builds for the host, so its
