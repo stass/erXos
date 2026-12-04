@@ -19,9 +19,10 @@ require_relative '../lib/erx/generated'
 module ErxGenetFuzz
   ROOT = File.expand_path('../..', __dir__)
   CORES = File.join(ROOT, 'erlang/apps/erx_net/erxos')
-  # The cores include the generated erx_hw_genet.hrl, in build/gen.
+  # The cores include the generated erx_hw_genet.hrl, in build/gen, and erx_net_eth.hrl.
   Erx::Generated.ensure(root: ROOT)
-  INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
+  INCLUDES = [Erx::Generated.path('erlang/apps/erx/include', root: ROOT),
+              File.join(ROOT, 'erlang/apps/erx_net/include')].flat_map { |path| ['-I', path] }.freeze
   Target = Data.define(:name, :modules, :mutants)
   # For each target: its Erlang module, the cores it compiles, and what each
   # seeded copy says, with the core, the text it replaces and the text it plants.
@@ -75,7 +76,7 @@ module ErxGenetFuzz
       paths = sources.map do |name, text|
         File.join(work, "#{name}.erl").tap { |path| File.binwrite(path, text) }
       end
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, *paths,
+      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), *INCLUDES, '-o', work, *paths,
                                        File.join(ROOT, 'test/erlang', "#{target}.erl"), stdin_data: '')
       raise output unless status.success?
 
