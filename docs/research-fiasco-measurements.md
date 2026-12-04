@@ -1,15 +1,24 @@
-# Fiasco measurements: the doorbell, the null request, a connection and lock-holder preemption under HVF
+# Fiasco measurements
 
-A point-in-time record of four measurements of
-[design-fiasco.md](design-fiasco.md#measurements) taken on QEMU `virt`:
-the doorbell from ring to wake on one CPU and across CPUs between two
-spaces, before and after the direct trigger, the null request, and a
-connection's setup by the domain library, and W6, ERTS's contended locks beside
-another runtime. Taken 2026-12-04. The section "Not
-measured here" lists the rest of that list.
+A point-in-time record of the measurements of
+[design-fiasco.md](design-fiasco.md#measurements) taken so far, four
+on QEMU `virt` under HVF and one on the Raspberry Pi 4: the doorbell from
+ring to wake on one CPU and across CPUs between two spaces, before and
+after the direct trigger, the null request, a connection's setup by the
+domain library, W6, ERTS's contended locks beside another runtime, and the
+boot with parks in place of spinning. Taken 2026-12-04. The section "Not
+measured here" lists the rest of that list. Each section states its commit,
+image and workload; the raw logs are in the separate history repository,
+`~/erxos-history`.
 
 ## Conditions
 
+* **Which measurement ran where:** the bullets below are those of the QEMU
+  measurements, "A doorbell from ring to wake, on one CPU" through
+  "Lock-holder preemption: W6 beside another runtime". "The boot with parks
+  in place of spinning" ran on the board, native, with no accelerator; its
+  host, board, firmware, clock setting, compiler and baseline are in the
+  section's "Images" and "Board and run" paragraphs.
 * **Host:** Apple M3 Max (Mac15,9), macOS 27.0.1, loaded by other work:
   the session records give one-minute load averages of 12.4 to 28.2; the
   two seeded boots' load was not recorded.
@@ -282,13 +291,77 @@ therefore upper bounds on what lock-holder preemption adds:
 HVF numbers only indicate; the same cells on the Raspberry Pi 4 settle
 them.
 
+## The boot with parks in place of spinning
+
+Measured on 2026-12-04 from commit c1be0d52c. Raw logs, the two lab patches and the scripts that
+drove the board: `pi4/2026-12-04-parks/` in the history repository, commit bd88d4b.
+
+**What it prices.** The rule that a wait blocks
+([design-fiasco.md](design-fiasco.md#scheduling), "A wait blocks"): ERTS's busy waiting is off in
+every runtime on Fiasco, so every idle moment of a scheduler is a park. The workload is the boot
+of the production image; the baseline is the same image with every runtime spinning before it
+parks as stock OTP's `very_short` does.
+
+**Images.** `tools/erx pack --medium --platform raspi4b`, built twice with Homebrew clang 23.1.3
+and the tree's own flags, the two builds differing only in ERTS:
+
+* *none*, what every runtime ships: `+sbwt none`, `+sbwtdcpu none`, `+sbwtdio none`, under which
+  no scheduler spins;
+* *very_short*, a lab build that never lands: `erts_sched_set_busy_wait_threshold`
+  (`erl_process.c`) gives every value stock's `very_short` spin counts (5000 spins before a
+  sleep, none on auxiliary work), so every scheduler of every runtime, dirty ones included, spins
+  before it parks.
+
+The boot image builds are `c0a61d5582db5dfa` (none) and `8a59abb40c8d87ab` (very_short), ERTS
+17.1.1 in both, as the console's `erx: boot image build` line and the slogan show.
+
+Both builds carry a second lab change that makes the card a benchmark's: `config.txt` holds the
+ARM clock as a bench set's does, `arm_freq=1500` with `force_turbo=1`
+([design-bench.md](design-bench.md)), and the kernel line holds `erx.trace=0`, so the trace rings
+are off. Every boot's console shows the clock at 1500 MHz and no trace-ring line.
+
+**Board and run.** The 4 GB Raspberry Pi 4 (board revision c03112), bootloader 13c4219f of
+2026-10-30 booting over HTTP, `start4.elf` 1.20260915 as `deps.lock` pins it. Twelve boots
+netbooted from one queue, alternating none and very_short, each ended by `reboot` typed at the
+console's command shell five seconds after its banner. The console came through a Glasgow UART at
+115200 baud (Glasgow 0.1.dev3129), each line stamped with the Mac's monotonic clock as it arrived.
+
+**Checkpoints.** Three of the four `tools/erx bench boot` takes under QEMU: the erXos banner, the system domain's
+`Erlang/OTP 29` slogan, and the command shell's banner, which ends the boot. The interval starts at
+the banner, so the firmware's download of the image is outside it.
+
+| interval | none, 6 boots | very_short, 6 boots |
+| --- | --- | --- |
+| banner to shell, median | 4.917 s | 4.961 s |
+| banner to shell, min to max | 4.529 to 5.715 s | 3.298 to 6.423 s |
+| banner to slogan, median | 849.5 ms | 845.5 ms |
+| banner to slogan, min to max | 844 to 854 ms | 836 to 857 ms |
+
+**Result.** On the board the rule costs the boot nothing that six boots of each can show. The
+system domain's start, the steady interval, lies 4 ms apart at the median against a spread of 10
+and 21 ms within the two images, where a price in proportion to HVF's, about 15 %, would be over
+100 ms. The whole
+boot resolves only to about a second: its medians lie 44 ms apart against a spread of 1.19 s
+(none) and 3.13 s (very_short).
+
+That spread comes mostly from when the console's session, the domain the shell waits for, starts:
+its runtime's first line came 2.99 s after the banner in the fastest boot and 5.83 s in the
+slowest, and the shell's banner followed it by 0.06 to 1.05 s (`slogan-to-shell.txt` in the
+history directory). The order in which the last domains start differs between boots: in boots 1
+and 3, both none, another domain, the one whose runtime starts with 106 arguments, started before
+the session, and those two have the latest session starts and the slowest shells of the none
+image; without them its median is 4.797 s. That the 48-argument runtime is the console's session
+is inferred from the shell's banner following it, not from a line that names it.
+
+Under HVF on one CPU, QEMU's boot to the release shell took 818.8 ms with spinning off against
+694.5 ms with `very_short` ([design-fiasco.md](design-fiasco.md#scheduling)); why the board, native
+on four CPUs, shows no such gap in the system domain's start is unverified, the design's reason for
+the HVF gap (a spinner's yield handing the one CPU to the thread that produces its work) being one
+that four CPUs would weaken. The count of parks in the boot was not taken, and the cost of a park
+on each wait between domains is not settled by a boot
+([todo-performance.md](todo-performance.md)).
+
 ## Not measured here
-
-Each has an item in [todo-performance.md](todo-performance.md):
-
-* the boot with parks in place of spinning, `+sbwt none` against
-  `very_short`, which the design takes on the Raspberry Pi 4 (the HVF
-  reading is in the item "a park for every idle moment").
 
 The null request with and without the branch-predictor patch, and the
 urgent scheduler's receipts, are outside 0.2 ([plan.md](plan.md)).

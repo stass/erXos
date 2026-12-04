@@ -2851,8 +2851,13 @@ with stock ERTS's spinning, 694.5 ms with `very_short` and 654.8 ms with `short`
 there a spinner's yield hands the one CPU to the thread that produces its work and saves both parks. That saving exists
 only while the thread yielded to finishes at once; the same yield to a thread with a slice of work is the 1 ms
 receipt above. What brings the saving back without the delay is a cheaper park, stage 4
-([Stages beyond bands](#stages-beyond-bands)), and the cost on the Raspberry Pi 4 itself is not measured
-([the performance watch list](todo-performance.md)).
+([Stages beyond bands](#stages-beyond-bands)). On the Raspberry Pi 4 itself, native on four CPUs with the
+ARM clock held at 1500 MHz and the trace rings off, six boots of each show no such price: from the erXos banner
+to the system domain's slogan a median of 849.5 ms with spinning off against 845.5 ms with every runtime at
+`very_short`, within a spread of 10 to 21 ms, while the whole boot to the command shell, 4.917 against 4.961 s,
+resolves only to about a second, mostly by when the console's session starts
+([the measurement](research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning)). A park on each
+wait between domains is not priced on the board ([the performance watch list](todo-performance.md)).
 
 **A yield.** `erx_yield` and musl's `sched_yield` through it call `l4_thread_yield`, which is a receive from the
 thread itself with a zero timeout. Upstream
@@ -5548,9 +5553,10 @@ Apple cores an HVF guest runs on are unverified.
 
 ## Measurements
 
-Each is taken with `tools/erx bench` before and after the change, with the host, accelerator,
-QEMU version, compiler, flags, workload and baseline recorded as CLAUDE.md requires, in
-[research-fiasco-measurements.md](research-fiasco-measurements.md) for those taken under QEMU:
+Each is taken with `tools/erx bench`, or on the board by a script that drives its console, before and
+after the change, with the host, accelerator, QEMU version where QEMU runs, compiler, flags, workload
+and baseline recorded as CLAUDE.md requires, in
+[research-fiasco-measurements.md](research-fiasco-measurements.md):
 
 * **a doorbell from ring to wake**, between two domains: a root round trip and a trigger before, a
   direct trigger after;
@@ -5570,7 +5576,8 @@ QEMU version, compiler, flags, workload and baseline recorded as CLAUDE.md requi
   switches ([Urgency](#urgency);
   [todo-performance.md](todo-performance.md));
 * **the boot with parks in place of spinning**, on the Raspberry Pi 4, with `+sbwt none` against
-  `very_short`, which prices the rule that a wait blocks ([Scheduling](#scheduling));
+  `very_short`, which prices the rule that a wait blocks ([Scheduling](#scheduling);
+  [research-fiasco-measurements.md](research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning));
 * **lock-holder preemption before stages 1 and 2**: the throughput of W6 of
   [design-scheduler.md](design-scheduler.md#performance), an ERTS domain contending for one ETS
   table and its process locks, against its lock-free control, alone, beside a domain that never

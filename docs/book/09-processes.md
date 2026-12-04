@@ -278,12 +278,21 @@ images E and F, in the project's history repository). Parking has a
 price: under HVF on one CPU of an Apple M3 Max under load, with QEMU
 11.1.3 and clang 23.1.3, the boot to the release shell takes a median
 of 818.8 ms with spinning off against 642.8 ms with stock ERTS's
-spinning, over 11 boots each (`bench/2026-11-22-spin/`, in the same
-repository). The design accepts that price. ERTS's locks follow the same
-rule where it matters most: a runtime whose rate gives it one CPU runs
-every thread on that CPU, so ERTS's own process locks and rwlocks never
-spin there, since the holder a
-spinner waits for cannot run until the spinner stops.
+spinning and 694.5 ms with its `very_short` spin, over 11 boots each
+(`bench/2026-11-22-spin/`, in the same repository). On the Raspberry
+Pi 4 itself, on four CPUs, six boots of each show no such price: the
+system domain's start, from the erXos banner to its slogan, takes a
+median of 849.5 ms with spinning off against 845.5 ms with every
+runtime at `very_short`, within a spread of 10 to 21 ms, while the
+whole boot to the command shell resolves only to about a second
+([the record's section "The boot with parks in place of
+spinning"](../research-fiasco-measurements.md#the-boot-with-parks-in-place-of-spinning);
+[design-fiasco.md, Scheduling](../design-fiasco.md#scheduling)).
+The design accepts the price where it shows. ERTS's locks follow the
+same rule where it matters most: a runtime whose rate gives it one CPU
+runs every thread on that CPU, so ERTS's own process locks and rwlocks
+never spin there, since the holder a spinner waits for cannot run until
+the spinner stops.
 
 The 1 ms slice is **Built**: the root service starts every thread with
 its domain grant's slice as its quantum, and the development manifests

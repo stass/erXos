@@ -2550,7 +2550,8 @@ Decided, and recorded where each applies, beyond the
   [the BCM2711's Ethernet controller, GENET v5](research-genet-bcm2711.md),
   [QEMU's virtio-input device](research-virtio-input-qemu.md),
   [the BCM2711's PCIe bridge and the VL805](research-brcmstb-pcie.md),
-  [the Raspberry Pi 4's WiFi slot](research-wifi-pi4.md).
+  [the Raspberry Pi 4's WiFi slot](research-wifi-pi4.md),
+  [Fiasco measurements](research-fiasco-measurements.md).
 * Erlang/OTP 29.1.2 source, `otp_src_29.1.2.tar.gz`, SHA-256
   `c79966661e35fe4aff8ec003db63682e3b33b10b672220d51bf93c0a9244b049`,
   read 2026-10-29.
