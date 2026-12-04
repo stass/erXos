@@ -310,8 +310,8 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   (Bumble's `hci_bridge` serving it as `tcp-client:127.0.0.1:PORT`) passed on a netbooted build of master 4ce7b53ef,
   and `echo`, `ls /` and a 492-octet `ls -1 /lib` came back complete and in order (erxos-history,
   board/2026-12-04-bleuart-shell, commit ee2909f).
-  Still open on the board: (a) that run's logs are not in erxos-history (its pi4/2026-11-25-pi-run-1 booted a build
-  without `bleuart`); and (b) pairing, which runs on the Pi 4's pairing card (`tools/erx pack
+  blew's eight rows passed on build n2753-79b4f426a284 (erxos-history, board/2026-12-03-bleuart, commit eff1f48).
+  Still open on the board: pairing, which runs on the Pi 4's pairing card (`tools/erx pack
   --bondcheck`, `BtDomain.pairing_card_manifest`), whose `bondcheck` answers a read on an unencrypted link
   Insufficient Authentication, with a phone and with a peer that starts pairing itself, as the Bumble peer's Pairing
   Request does (whether macOS starts pairing only at an Insufficient Authentication answer is unverified, and blew has
