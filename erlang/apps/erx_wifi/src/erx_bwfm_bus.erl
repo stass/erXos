@@ -180,17 +180,17 @@ ran(header, [<<Header:?HEADERS/binary>>], Bus) ->
         none -> finish(rearm, Bus);
         {drop, Reason} -> counted(count(Reason, Bus));
         {ok, 0} -> taken(erx_bwfm_sdpcm:frame(Header, Bus#bus.window), Bus);
-        {ok, More} -> await({rest, Header, More}, [f2_read(More)], Bus)
+        {ok, More} -> await({rest, Header, More}, f2_read(More), Bus)
     end;
-ran({rest, Header, More}, [Rest], Bus) when byte_size(Rest) =:= More ->
-    taken(erx_bwfm_sdpcm:frame(<<Header/binary, Rest/binary>>, Bus#bus.window), Bus);
-ran({ahead, Ahead}, [Bytes], Bus) when byte_size(Bytes) =:= Ahead ->
-    case erx_bwfm_sdpcm:frame(Bytes, Bus#bus.window) of
+ran({rest, Header, More}, Results, Bus) ->
+    taken(erx_bwfm_sdpcm:frame(<<Header/binary, (joined(Results, More))/binary>>, Bus#bus.window), Bus);
+ran({ahead, Ahead}, Results, Bus) ->
+    case erx_bwfm_sdpcm:frame(joined(Results, Ahead), Bus#bus.window) of
         {none, Window} -> finish(rearm, Bus#bus{window = Window, ahead = 0});
         Taken -> taken(Taken, Bus)
     end;
-ran({glom, Lengths, Total}, [Bytes], Bus) when byte_size(Bytes) =:= Total ->
-    case erx_bwfm_sdpcm:glom(Lengths, Bytes, Bus#bus.window) of
+ran({glom, Lengths, Total}, Results, Bus) ->
+    case erx_bwfm_sdpcm:glom(Lengths, joined(Results, Total), Bus#bus.window) of
         {{ok, Subframes, Next}, Window} ->
             counted(lists:foldl(fun({ok, Frame}, B) -> route(Frame, B);
                                       ({drop, Reason}, B) -> count(Reason, B)
@@ -208,9 +208,9 @@ ran(_Await, _Results, _Bus) ->
 frames(#bus{pass = #pass{left = 0}} = Bus) ->
     finish(more, Bus);
 frames(#bus{ahead = 0} = Bus) ->
-    await(header, [f2_read(?HEADERS)], Bus);
+    await(header, f2_read(?HEADERS), Bus);
 frames(#bus{ahead = Ahead} = Bus) ->
-    await({ahead, Ahead}, [f2_read(Ahead)], Bus).
+    await({ahead, Ahead}, f2_read(Ahead), Bus).
 
 %% A frame accepted and routed, a glom's superframe read next, or a drop; a drop ends
 %% the read-ahead, so the next read starts from a header.
@@ -218,7 +218,7 @@ taken({{ok, Frame, Next}, Window}, Bus) ->
     counted(route(Frame, Bus#bus{window = Window, ahead = Next}));
 taken({{glom, Lengths}, Window}, Bus) ->
     Total = lists:sum(Lengths),
-    await({glom, Lengths, Total}, [f2_read(Total)], Bus#bus{window = Window});
+    await({glom, Lengths, Total}, f2_read(Total), Bus#bus{window = Window});
 taken({{drop, Reason}, Window}, Bus) ->
     counted(count(Reason, Bus#bus{window = Window, ahead = 0}));
 taken({none, Window}, Bus) ->
@@ -325,8 +325,22 @@ prepend(First, {Effects, Then, Bus}) ->
 word([<<Word:32/little>>]) -> Word;
 word(_Results) -> throw({stop, {bus, malformed}}).
 
+%% Function 2's read of Length bytes: one step, or, for more than one block and not a
+%% whole number of them, its whole blocks and then the tail, since a CMD53 carries either
+%% at most one block's bytes or whole blocks (docs/design-wifi.md, "The `sdio`
+%% interface"). The FIFO's address is the same for both.
+f2_read(Length) when Length > ?ERX_BWFM_F2_BLOCK, Length rem ?ERX_BWFM_F2_BLOCK =/= 0 ->
+    Tail = Length rem ?ERX_BWFM_F2_BLOCK,
+    [{read, 2, 0, Length - Tail, incr}, {read, 2, 0, Tail, incr}];
 f2_read(Length) ->
-    {read, 2, 0, Length, incr}.
+    [{read, 2, 0, Length, incr}].
+
+%% A read's answers joined, each a binary, Length bytes in all.
+joined(Results, Length) ->
+    case lists:all(fun is_binary/1, Results) andalso iolist_size(Results) =:= Length of
+        true -> iolist_to_binary(Results);
+        false -> throw({stop, {bus, malformed}})
+    end.
 
 %% An SDIO core register through function 1's window, which start/1 left on the core.
 core_read(#bus{sdio = Sdio}, Offset) ->

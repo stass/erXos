@@ -288,6 +288,34 @@ limit bwfm_text_bytes u32 256
 # flight and those waiting behind it: the bring-up makes its 13 settings at once, its
 # longest burst (docs/design-wifi.md, "Control" and "Settings").
 limit bwfm_control_requests u32 13
+# The buffer `cap` is asked into: brcmfmac's (FreeBSD brcmfmac feature.c:226).
+limit bwfm_cap_bytes u32 768
+# The set commands of the settings, and the power-save mode a station sets
+# (bwfmreg.h:242-289; bwfm.c:540-552).
+limit bwfm_command_set_infra u32 20
+limit bwfm_command_set_pm u32 86
+limit bwfm_command_set_ap u32 118
+limit bwfm_pm_fast_ps u32 2
+# The join preference, two entries of type, length, RSSI gain and band: the 5 GHz band
+# boosted by 8, then RSSI (bwfmreg.h:592-605; bwfm.c:475-484).
+limit bwfm_join_pref_rssi u8 1
+limit bwfm_join_pref_rssi_delta u8 4
+limit bwfm_join_pref_rssi_boost u8 8
+limit bwfm_join_pref_band_5g u8 1
+# The event mask: one bit per event, OpenBSD's 18 bytes for events below 139
+# (bwfmreg.h:731-733); the extended mask's header, its version, the set-mask command,
+# the mask's length and a zero, then a mask that reaches the Cypress events 187 to 190,
+# 25 bytes, the least that covers brcmfmac's last Cypress event, 197 (FreeBSD
+# brcmfmac cyw/core.c:16-21, 79-99; cyw/fwil_types.h:13-37). brcmfmac's own extended
+# length is computed in a file not read here, unverified.
+limit bwfm_event_mask_bytes u32 18
+limit bwfm_event_mask_ext_bytes u32 25
+limit bwfm_eventmsgs_version u8 1
+limit bwfm_eventmsgs_set_mask u8 3
+limit bwfm_event_ext_auth_req u32 187
+limit bwfm_event_ext_auth_frame_rx u32 188
+limit bwfm_event_mgmt_frame_txs u32 189
+limit bwfm_event_mgmt_frame_txs_oc u32 190
 
 # The clmload header: the flags, the download type, the chunk's length and a CRC, then
 # the chunk; the first chunk flagged as the beginning, the last as the end, every one

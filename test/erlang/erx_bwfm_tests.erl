@@ -170,8 +170,11 @@ host_restart_ends_the_chip_process_and_it_attaches_afresh_test_() ->
         Host = whereis(erx_sdio_host),
         Chip = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
-        %% The firmware answered, so no list is in flight: the monitor alone sees the end.
+        %% The conversation ended, so no list is in flight: the monitor alone sees the end.
         ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
+        _ = description(Chip, 100),
+        [<<"erx_bwfm: address ", _/binary>>, <<"erx_bwfm: firmware clmver ", _/binary>>,
+         <<"erx_bwfm: firmware cap ", _/binary>>] = [next_line(), next_line(), next_line()],
         MRef = monitor(process, Chip),
         ?assertExit(_, gen_server:call(Host, defect)),
         ?assertEqual({shutdown, detached}, down(MRef, Chip)),
@@ -388,9 +391,180 @@ dropped_header_is_counted_and_the_next_frame_read_test_() ->
         ?assertEqual(1, await_count(unexpected_event, 1, 100))
     end).
 
+%% The conversation runs to the chip's description: one line for each of the firmware's
+%% texts and for the address the chip answered, the CLM in its chunks, the 13 settings
+%% made once each, the plain event mask, and `mfp` unanswered taken as no PMF.
+conversation_runs_to_the_description_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Card = cyw43455(#{}),
+        Host = host(Card),
+        Chip = chip(),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        ?assertEqual(<<"erx_bwfm: firmware ver wl0: fake 7.45.0 FWID 01-0\n">>, next_line()),
+        ?assertEqual(<<"erx_bwfm: address 02:00:00:00:00:01 (chip)">>, next_line()),
+        ?assertEqual(<<"erx_bwfm: firmware clmver fake clm 1">>, next_line()),
+        ?assertEqual(<<"erx_bwfm: firmware cap ap sta wme 802.11d 802.11h mfp">>, next_line()),
+        ?assertEqual(#{id => 16#4345, rev => 6, firmware => <<"wl0: fake 7.45.0 FWID 01-0\n">>,
+                       clm => <<"fake clm 1">>, cap => [<<"ap">>, <<"sta">>, <<"wme">>, <<"802.11d">>, <<"802.11h">>, <<"mfp">>],
+                       mfp => false, address => {chip, <<2, 0, 0, 0, 0, 1>>}}, description(Chip, 100)),
+        Log = erx_bwfm_fake:log(Card),
+        ?assertEqual([clm(2676)], [Clm || {clm, Clm} <- Log]),
+        ?assertEqual([], [Bad || {bad, _} = Bad <- Log]),
+        Requests = [Name || {{control, Name}, pass} <- Log],
+        ?assertEqual([<<"ver">>, <<"cur_etheraddr">>, <<"clmload">>, <<"clmload">>, <<"clmver">>, <<"cap">>, <<"mfp">>,
+                      <<"event_msgs">>, ?ERX_BWFM_COMMAND_SET_PM, <<"join_pref">>, <<"mpc">>, <<"txbf">>,
+                      ?ERX_BWFM_COMMAND_SET_INFRA, ?ERX_BWFM_COMMAND_SET_AP, <<"arp_ol">>, <<"arpoe">>, <<"ndoe">>,
+                      <<"toe">>, <<"sup_wpa">>, <<"roam_off">>], Requests),
+        Sets = maps:from_list([{Name, Value} || {set, Name, Value} <- Log]),
+        ?assertMatch(#{<<"roam_off">> := <<1:32/little>>, <<"sup_wpa">> := <<0:32>>, <<"mpc">> := <<1:32/little>>,
+                       <<"join_pref">> := <<4, 2, 8, 1, 1, 2, 0, 0>>}, Sets),
+        Mask = maps:get(<<"event_msgs">>, Sets),
+        ?assertEqual(18, byte_size(Mask)),
+        ?assertEqual([3, 5, 7, 11, 16, 25, 54, 69], [N || N <- lists:seq(0, 143), binary:at(Mask, N div 8) band (1 bsl (N rem 8)) =/= 0]),
+        ?assert(lists:member({command, ?ERX_BWFM_COMMAND_SET_PM, <<2:32/little>>}, Log)),
+        stop(Chip),
+        stop(Host)
+    end}.
+
+%% An answer that could not be this board's own, the NVRAM's shared address or Broadcom's
+%% default, is replaced by a random one, set before anything else and logged as random;
+%% `cap` naming `sae_ext` sets the extended mask with the Cypress events; `mfp` answered
+%% is the chip's PMF.
+a_shared_address_is_replaced_and_sae_ext_extends_the_mask_test_() ->
+    {timeout, 30, fun() ->
+        [begin
+             capture_log(),
+             Card = cyw43455(#{vars => #{<<"cur_etheraddr">> => Answer, <<"cap">> => <<"sta sae_ext">>,
+                                         <<"mfp">> => <<1:32/little>>}}),
+             Host = host(Card),
+             Chip = chip(),
+             ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+             ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
+             ?assertEqual(<<"erx_bwfm: address 02:02:03:04:05:06 (random)">>, next_line()),
+             ?assertMatch(#{address := {random, <<2, 2, 3, 4, 5, 6>>}, mfp := true}, description(Chip, 100)),
+             Sets = [{Name, Value} || {set, Name, Value} <- erx_bwfm_fake:log(Card)],
+             ?assertEqual({<<"cur_etheraddr">>, <<2, 2, 3, 4, 5, 6>>}, hd(Sets)),
+             {_, <<1, 3, 25, 0, Mask:25/binary>>} = lists:keyfind(<<"event_msgs_ext">>, 1, Sets),
+             ?assertEqual([3, 5, 7, 11, 16, 25, 54, 69, 187, 188, 189, 190],
+                          [N || N <- lists:seq(0, 199), binary:at(Mask, N div 8) band (1 bsl (N rem 8)) =/= 0]),
+             stop(Chip),
+             stop(Host)
+         end || Answer <- [<<16#B8, 16#27, 16#EB, 0, 0, 1>>, <<16#00, 16#90, 16#4C, 16#C5, 16#12, 16#38>>,
+                           <<1, 0, 0, 0, 0, 1>>, <<0:48>>]]
+    end}.
+
+%% A `cap` text longer than a log record is logged as one record cut to fit, and the
+%% description keeps every word.
+a_long_cap_is_logged_as_one_record_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Cap = iolist_to_binary(["sta" | lists:duplicate(150, " sae")]),
+        Host = host(cyw43455(#{vars => #{<<"cap">> => Cap}})),
+        Chip = chip(),
+        ?assertMatch(#{cap := Words} when length(Words) =:= 151, description(Chip, 100)),
+        Lines = [next_line() || _ <- lists:seq(1, 5)],
+        [Line] = [L || <<"erx_bwfm: firmware cap ", _/binary>> = L <- Lines],
+        ?assertEqual(?ERX_UTCB_BYTES_MAX, byte_size(Line)),
+        ?assertMatch(<<_:(?ERX_UTCB_BYTES_MAX - 3)/binary, "...">>, Line),
+        stop(Chip),
+        stop(Host)
+    end}.
+
+%% A refused CLM chunk is followed by one read of clmload_status, whose value ends the
+%% process beside the chunk's number and status.
+a_refused_clm_chunk_reads_its_status_and_ends_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Card = cyw43455(#{plan => [{{control, <<"clmload">>}, {error, -5}}]}),
+        Host = host(Card),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertEqual({shutdown, {clmload, 1, -5, -5}}, down(MRef, Chip)),
+        Requests = [Name || {{control, Name}, _} <- erx_bwfm_fake:log(Card)],
+        ?assertEqual([<<"clmload">>, <<"clmload_status">>], lists:nthtail(2, Requests)),
+        stop(Host)
+    end}.
+
+%% The card gone in the middle of the CLM load ends the process as a shutdown.
+gone_in_the_clm_load_ends_the_chip_process_test_() ->
+    {timeout, 60, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, <<"clmload">>}, gone}]})),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertMatch({shutdown, _}, down(MRef, Chip, 30000)),
+        stop(Host)
+    end}.
+
+%% G9's counting test (docs/design-wifi.md, "Performance"): over synthetic files of
+%% 616,233, 2,048 and 2,676 bytes, the bring-up takes at most 2 x ceil(S / 65,536) + 2
+%% lists for the files and 32 for the rest, moves 2 x (4 x ceil(S / 4) + N) RAM bytes,
+%% and writes only sub-binaries of the file's or the NVRAM image's binary but the tails
+%% and the parts of 64 bytes or less, which the emulator copies as heap binaries;
+%% the conversation sends ceil(C / 1,400) clmload requests and every other request once,
+%% 19 of them with the address replaced.
+counting_test_() ->
+    {timeout, 120, fun() ->
+        S = 616233,
+        %% The firmware copied to a binary of exactly S bytes, so its parts reference S.
+        Files = #{firmware => binary:copy(firmware(S)), nvram => nvram_text(2048), clm => clm(2676)},
+        {ok, Image, none} = erx_bwfm_nvram:convert(maps:get(nvram, Files)),
+        N = byte_size(Image),
+        {{up, _}, _, Lists} = drive(#{}, Files),
+        Ram = fun(Step) -> ram_bytes(Step) > 0 end,
+        %% A file list moves RAM bytes through a window on the RAM, whose high byte is 0;
+        %% the ROM's read is the common core's, at 0x18000000.
+        InRam = fun(Steps) -> lists:member({write, 1, ?ERX_BWFM_F1_WINDOW_HIGH, 0}, Steps) end,
+        {FileLists, Rest} = lists:partition(fun({_, Steps}) -> lists:any(Ram, Steps) andalso InRam(Steps) end, Lists),
+        ?assert(length(FileLists) =< 2 * ((S + 65535) div 65536) + 2),
+        ?assert(length(Rest) =< 32),
+        Steps = lists:append([Ss || {_, Ss} <- FileLists]),
+        ?assertEqual(2 * (4 * ((S + 3) div 4) + N), lists:sum([ram_bytes(St) || St <- Steps])),
+        ?assertEqual([], [byte_size(D) || {write, 1, _, D, _} <- Steps, byte_size(D) > 64,
+                                          binary:referenced_byte_size(D) =/= S,
+                                          binary:referenced_byte_size(D) =< byte_size(D)]),
+        capture_log(),
+        Card = cyw43455(#{vars => #{<<"cur_etheraddr">> => <<0:48>>}}),
+        Host = host(Card),
+        Test = self(),
+        Chip = chip(fun() -> {ok, facet(Test)} end, Files),
+        _ = description(Chip, 500),
+        Requests = [Name || {{control, Name}, _} <- erx_bwfm_fake:log(Card)],
+        {Clm, Others} = lists:partition(fun(Name) -> Name =:= <<"clmload">> end, Requests),
+        ?assert(length(Clm) =< (2676 + 1399) div 1400),
+        Twice = Others -- lists:usort(Others),
+        ?assertEqual([<<"cur_etheraddr">>], Twice),
+        ?assertEqual(19, length(Others)),
+        stop(Chip),
+        stop(Host)
+    end}.
+
 %%% Helpers
 
-%% Test run over a chip process past the firmware's first answer, then the trace, the chip
+%% A RAM byte count of a step: a CMD53 of function 1 longer than a register's word.
+ram_bytes({write, 1, _, Data, incr}) when byte_size(Data) > 4 -> byte_size(Data);
+ram_bytes({read, 1, _, Length, incr}) when Length > 4 -> Length;
+ram_bytes(_Step) -> 0.
+
+%% The chip process's description once the conversation ends, read from its state.
+description(Chip, 0) -> error({no_description, Chip});
+description(Chip, Tries) ->
+    State = sys:get_state(Chip),
+    case element(tuple_size(State), State) of
+        none -> timer:sleep(20), description(Chip, Tries - 1);
+        Description -> Description
+    end.
+
+%% An NVRAM text of Bytes bytes, 16-byte lines.
+nvram_text(Bytes) ->
+    iolist_to_binary([io_lib:format("k~4..0b=012345678~n", [I]) || I <- lists:seq(1, Bytes div 16)]).
+
+%% A CLM blob of Size bytes.
+clm(Size) ->
+    << <<(N rem 241)>> || N <- lists:seq(1, Size) >>.
+
+%% Test run over a chip process past the firmware's conversation, then the trace, the chip
 %% process and the host stopped, whether it passes or not.
 running(Test) ->
     {timeout, 30, fun() ->
@@ -400,6 +574,7 @@ running(Test) ->
         Chip = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
         ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
+        _ = description(Chip, 100),
         try
             Test(Card, Chip)
         after
@@ -475,7 +650,7 @@ cyw43455(Options) ->
 
 %% A synthetic firmware of Size bytes, its first word the reset vector, and the NVRAM text.
 files(Size) ->
-    #{firmware => firmware(Size), nvram => ?NVRAM}.
+    #{firmware => firmware(Size), nvram => ?NVRAM, clm => clm(2676)}.
 
 firmware(Size) ->
     <<16#100:32/little, << <<(N rem 251)>> || N <- lists:seq(4, Size - 1) >>/binary>>.
@@ -492,8 +667,12 @@ chip() ->
     chip(fun() -> {ok, facet(Test)} end).
 
 chip(Facet) ->
+    chip(Facet, files(70000)).
+
+chip(Facet, Files) ->
     process_flag(trap_exit, true),
-    {ok, Chip} = erx_bwfm:start_link(#{facet => Facet, files => fun() -> {ok, files(70000)} end, pace => ?PACE}),
+    {ok, Chip} = erx_bwfm:start_link(#{facet => Facet, files => fun() -> {ok, Files} end, pace => ?PACE,
+                                       entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}),
     Chip.
 
 %% One stand-in facet per attach: failed while no host is registered; otherwise the host's

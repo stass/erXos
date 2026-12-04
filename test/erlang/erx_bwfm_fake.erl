@@ -21,8 +21,9 @@ and the window granted by the last frame the host read; a frame that fails,
 or a control request whose BCDC length is not its body's, is logged and
 dropped. A control request is answered by its id from the firmware's variables (`ver`,
 `clmver`, `cap`, `cur_etheraddr`, `clmload_status` and any variable set),
-a set stored, `clmload` chunks kept, any other command answered with its own
-bytes; a data frame is kept for sent/1. The frames the chip sends, each a
+a set stored, `clmload` chunks checked and kept, a refused chunk's status left
+for `clmload_status`, any other command answered with its own bytes; a data
+frame whose BCDC header is of version 2 is kept for sent/1. The frames the chip sends, each a
 whole SDPCM frame with the next sequence number and the window the chip
 grants, are read from a queue as a FIFO: a read takes the head frame's next
 bytes, zeros past its end, and a frame read to its end leaves the queue; a
@@ -153,7 +154,8 @@ event_frame(Fields) ->
 -doc "A firmware not yet started, under Options' `plan`, `window` and `vars`.".
 firmware(Options) ->
     #{plan => erx_fault_plan:new(maps:get(plan, Options, [])), started => false, gone => false,
-      status => 0, mask => 0, mailbox => 0, rx => [], partial => false, seq => 0, expect => 16#FF, granted => 0,
+      status => 0, mask => 0, mailbox => 0, rx => [], clm => [], partial => false, seq => 0, expect => 16#FF,
+      granted => 0,
       window => maps:get(window, Options, 8), sent => [], log => [],
       vars => maps:merge(#{<<"ver">> => <<"wl0: fake 7.45.0 FWID 01-0\n">>, <<"clmver">> => <<"fake clm 1">>,
                            <<"cap">> => <<"ap sta wme 802.11d 802.11h mfp">>,
@@ -239,6 +241,8 @@ taken(?ERX_BWFM_CHANNEL_CONTROL, <<Command:32/little, Length:32/little, Flags:32
                                    Body/binary>>, Fw) ->
     Name = name(Command, Body),
     exchange({control, Name}, Fw, fun(Fault, F) -> control(Fault, Command, Length, Flags, Name, Body, F) end);
+taken(?ERX_BWFM_CHANNEL_DATA, <<Flags, _Priority, _Flags2, _Words, _/binary>>, Fw) when Flags bsr 4 =/= 2 ->
+    note({bad, bcdc_version}, Fw);
 taken(?ERX_BWFM_CHANNEL_DATA, <<_Flags, _Priority, _Flags2, Words, Rest/binary>>, Fw) when Words * 4 =< byte_size(Rest) ->
     <<_:Words/binary-unit:32, Ethernet/binary>> = Rest,
     exchange(data, Fw, fun(pass, #{sent := Sent} = F) -> F#{sent := [Ethernet | Sent]};
@@ -267,6 +271,7 @@ control(Fault, Command, Length, Flags, Name, Body, #{vars := Vars} = Fw) ->
                 end;
             {?ERX_BWFM_COMMAND_SET_VAR, 1} ->
                 case binary:split(Body, <<0>>) of
+                    [<<"clmload">>, Chunk] -> clmload(Chunk, Body, Fw);
                     [Name, Value] -> {0, Body, note({set, Name, Value}, Fw#{vars := Vars#{Name => Value}})};
                     [_Unnamed] -> {?UNKNOWN, Body, note({bad, name}, Fw)}
                 end;
@@ -275,10 +280,33 @@ control(Fault, Command, Length, Flags, Name, Body, #{vars := Vars} = Fw) ->
         end,
     Reply = fun(S) -> bcdc_reply(Command, Length, Flags, S, Answer) end,
     case Fault of
-        pass -> queue([{control, Reply(Status)}], Next);
-        {error, Error} -> queue([{control, Reply(Error)}], Next);
+        pass -> queue([{control, Reply(Status)}], refused(Name, Status, Next));
+        {error, Error} -> queue([{control, Reply(Error)}], refused(Name, Error, Next));
         {wrong_once, Wrong} -> queue([{control, R} || R <- wrong(erx_fault_plan:wrong_answer(Wrong, Reply(Status)))], Next)
     end.
+
+%% A CLM chunk, checked as the firmware's loader would take it: the CLM's type, handler
+%% version 1, a zero CRC, the length its chunk has, the beginning flag on the first chunk
+%% alone and nothing after the end; a chunk that fails is answered with the fake's
+%% status. The chunks are kept in order, `{clm, Chunks}` in the log once the end comes.
+clmload(<<Flags:16/little, Type:16/little, Length:32/little, Crc:32/little, Chunk/binary>>, Body,
+        #{clm := Loaded} = Fw)
+  when Type =:= 2, Crc =:= 0, Length =:= byte_size(Chunk), Flags band 16#F000 =:= 16#1000,
+       Flags band 16#0FF9 =:= 0, Loaded =/= done, (Flags band 2 =/= 0) =:= (Loaded =:= []) ->
+    Chunks = Loaded ++ [Chunk],
+    case Flags band 4 of
+        0 -> {0, Body, Fw#{clm := Chunks}};
+        _ -> {0, Body, note({clm, iolist_to_binary(Chunks)}, Fw#{clm := done})}
+    end;
+clmload(_Chunk, Body, Fw) ->
+    {?UNKNOWN, Body, note({bad, clmload}, Fw)}.
+
+%% A refused clmload leaves its status for clmload_status, as the firmware's loader keeps
+%% the reason of its last failure (brcmfmac common.c:176-185).
+refused(<<"clmload">>, Status, #{vars := Vars} = Fw) when Status =/= 0 ->
+    Fw#{vars := Vars#{<<"clmload_status">> => <<Status:32/little-signed>>}};
+refused(_Name, _Status, Fw) ->
+    Fw.
 
 wrong(Replies) when is_list(Replies) -> Replies;
 wrong(Reply) -> [Reply].

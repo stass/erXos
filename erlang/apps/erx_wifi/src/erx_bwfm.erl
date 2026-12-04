@@ -7,23 +7,27 @@ The chip process (docs/design-wifi.md, "The chip"): the one process that talks t
 the card, through the WiFi domain's `wifi_sdio` facet of the storage domain's SDIO
 host. Its start touches nothing; after it, the process waits for the facet in
 the registry, attaches, reads the firmware and the NVRAM text from `erx_wifi`'s
-`priv` directory under the names its `firmware` and `nvram` parameters give
-("The files"), runs the bring-up erx_bwfm_boot decides over them to a firmware
-whose function 2 is ready, logs the chip and its revision, `CYW43455 rev N`, and
-holds the attachment.
+`priv` directory under the names its `firmware` and `nvram` parameters give,
+and the CLM blob under its `clm` ("The files"), runs the bring-up
+erx_bwfm_boot decides over them to a firmware whose function 2 is ready, logs
+the chip and its revision, `CYW43455 rev N`, and holds the attachment.
 
 Once function 2 is ready the process runs the bus and control ("The bus",
 "Control") as erx_bwfm_bus, their pure core, decides them: the process hands
 the core each interrupt notice, each `more` it sent itself, the answers of
 each list the core asks it to read, each control request of the firmware
-conversation and each control deadline, and carries out the actions the core
+conversation and each control deadline, and carries out the effects the core
 answers, in order: it runs the lists, rearms the card, sends itself `more`,
-arms a deadline and takes the replies. The conversation's first request, the
-firmware's first answer that the design takes as its ready signal, reads
-`ver`, logged as one line, `firmware ver TEXT`, of the firmware's bytes up to
-their first NUL: the kernel log, the one sink, escapes every record's text, so
-the process hands the bytes over unchanged and in one record. What the bus
-drops is counted by the core and read with counts/0.
+arms a deadline and hands each reply to the conversation, then runs the read
+the core asks for. The conversation, erx_bwfm_boot's talk/3 and heard/3, reads
+`ver`, whose answer the design takes as the firmware's ready signal, and
+`cur_etheraddr`, loads the CLM blob, reads `clmver`, `cap` and `mfp`, makes the
+settings and ends in the chip's description, which the process holds. Each of
+the firmware's texts, `ver`, `clmver` and `cap`, is logged as one line,
+`firmware NAME TEXT`, of its bytes up to their first NUL: the kernel log, the one
+sink, escapes every record's text, so the process hands the bytes over unchanged
+and in one record; the address is logged with its source, `chip` or `random`.
+What the bus drops is counted by the core and read with counts/0.
 
 Recovery (docs/design-wifi.md, "Failure handling"; docs/design-recovery.md):
 
@@ -59,6 +63,7 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
 -record(state, {
     facet :: fun(() -> {ok, pid()}),   % waits for the wifi_sdio facet in the registry
     files :: fun(() -> {ok, erx_bwfm_boot:files()} | {error, term()}),
+    entropy :: fun((6) -> <<_:48>>),   % the random address's bytes
     pause :: erx_ladder:pause(),       % before the next attach of an absent peer
     %% Where the process is: attaching (the first, or the next after a pause), the
     %% bring-up waiting on its timer, or the firmware running over the bus.
@@ -66,18 +71,24 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
     waiting_logged = false :: boolean(),
     attached = none :: none | #{ref := reference(), attachment := pid(), monitor := reference()},
     %% The bus, once the firmware runs: erx_bwfm_bus, its pure core.
-    bus = none :: none | erx_bwfm_bus:bus()
+    bus = none :: none | erx_bwfm_bus:bus(),
+    %% The CLM blob until the conversation takes it, the conversation, and the chip's
+    %% description once it ends.
+    clm = <<>> :: binary(),
+    talk = none :: none | erx_bwfm_boot:talk(),
+    chip = none :: none | erx_bwfm_boot:description()
 }).
 
 -doc """
 Starts the chip process, registered under its module's name. Options: `facet`, a
 function that answers `{ok, Facet}` once the registry holds the `wifi_sdio` facet
 (erx_facets:await/3 with no deadline by default), `files`, a function that answers
-the firmware and NVRAM bytes (read from `priv` by default), and `pace`, the attach
-pause's first wait and cap in ms.
+the firmware, NVRAM and CLM bytes (read from `priv` by default), `entropy`, a
+function that answers six random bytes (erx_bytes:entropy/1 by default), and
+`pace`, the attach pause's first wait and cap in ms.
 """.
 -spec start_link(#{facet => fun(() -> {ok, pid()}), files => fun(() -> {ok, erx_bwfm_boot:files()} | {error, term()}),
-                   pace => {pos_integer(), pos_integer()}}) -> {ok, pid()}.
+                   entropy => fun((6) -> <<_:48>>), pace => {pos_integer(), pos_integer()}}) -> {ok, pid()}.
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
@@ -90,7 +101,9 @@ init(Options) ->
     {First, Cap} = maps:get(pace, Options, {?ERX_WIFI_ATTACH_PAUSE_MS, ?ERX_WIFI_ATTACH_PAUSE_MAX_MS}),
     Facet = maps:get(facet, Options, fun() -> erx_facets:await(wifi_sdio, none, infinity) end),
     Files = maps:get(files, Options, fun priv_files/0),
-    {ok, #state{facet = Facet, files = Files, pause = erx_ladder:pause(First, Cap)}, {continue, attach}}.
+    Entropy = maps:get(entropy, Options, fun erx_bytes:entropy/1),
+    {ok, #state{facet = Facet, files = Files, entropy = Entropy,
+                pause = erx_ladder:pause(First, Cap)}, {continue, attach}}.
 
 handle_continue(attach, State) ->
     attach(State).
@@ -134,7 +147,7 @@ attach(#state{facet = Await, files = Read} = State) ->
             Up = State#state{attached = maps:with([ref, attachment, monitor], Attached),
                              pause = erx_ladder:reset_pause(State#state.pause)},
             case Read() of
-                {ok, Files} -> act(erx_bwfm_boot:start(Files), Up);
+                {ok, #{clm := Clm} = Files} -> act(erx_bwfm_boot:start(Files), Up#state{clm = Clm});
                 {error, Why} -> act({{fail, Why}, done}, Up)
             end;
         {error, Absent} when Absent =:= failed; Absent =:= busy ->
@@ -163,18 +176,21 @@ act({{run, Steps}, Boot}, #state{attached = #{ref := Ref, attachment := Attachme
     act(erx_bwfm_boot:next(erx_sdio:run(Attachment, Ref, Steps), now_ms(), Boot), State);
 act({{wait, Ms}, Boot}, State) ->
     {noreply, State#state{phase = {waiting, Boot, erlang:start_timer(Ms, self(), waited)}}};
-act({{up, #{rev := Rev, sdio := Sdio}}, done}, State) ->
+act({{up, #{rev := Rev} = Chip}, done}, State) ->
     log("CYW43455 rev ~b", [Rev]),
-    effects(fun(Running) -> arm(Sdio, Running) end, State#state{phase = running});
+    effects(fun(Running) -> arm(Chip, Running) end, State#state{phase = running});
 act({{fail, Why}, done}, State) ->
     log("bring-up failed: ~0p", [Why]),
     {stop, {shutdown, Why}, State}.
 
 %%% The bus
 
-%% The bus armed and the conversation's first request, `ver`, made.
-arm(Sdio, State) ->
-    ask(get, ver, <<0:(?ERX_BWFM_TEXT_BYTES * 8)>>, carry(start(erx_bwfm_bus:start(Sdio)), State)).
+%% The bus armed and the firmware's conversation started over the chip, the CLM and six
+%% random bytes for an address the chip's answer may not give.
+arm(#{sdio := Sdio} = Chip, #state{clm = Clm, entropy = Entropy} = State) ->
+    Armed = carry(start(erx_bwfm_bus:start(Sdio)), State),
+    {Said, Talk} = erx_bwfm_boot:talk(Chip, Clm, Entropy(6)),
+    said(Said, Armed#state{clm = <<>>, talk = Talk}).
 
 %% The bus core's answer to Input carried out.
 bus(Input, #state{bus = Bus} = State) ->
@@ -211,21 +227,28 @@ effect({deadline, Asked}, State) ->
 effect({version, Version}, State) ->
     log("the firmware's protocol version is ~b, the host's ~b", [Version, ?ERX_BWFM_SDPCM_VERSION]),
     State;
-effect({reply, Name, Answer}, State) ->
-    took(Name, Answer, State).
+effect({reply, Name, Answer}, #state{talk = Talk} = State) ->
+    {Said, Heard} = erx_bwfm_boot:heard(Name, Answer, Talk),
+    said(Said, State#state{talk = Heard}).
 
-%% The firmware conversation's answers: `ver`'s text logged as one record of its bytes
-%% before the first NUL; a refused request ends the process.
-took(ver, {ok, Value}, State) ->
-    case erx_bwfm_bcdc:text(Value) of
-        {ok, Text} -> text_line(<<"firmware ver ">>, Text);
-        {drop, Reason} -> throw({stop, {control, ver, Reason}})
-    end,
+%% What the conversation says carried out in order: a request made, the firmware's text
+%% logged as one record of its bytes, unchanged, since the kernel log escapes them, the
+%% address logged with its source, the description held, or the end.
+said(Said, State) ->
+    lists:foldl(fun say/2, State, Said).
+
+say({ask, Kind, Name, Buffer}, State) ->
+    ask(Kind, Name, Buffer, State);
+say({text, Label, Text}, State) ->
+    text_line(Label, Text),
     State;
-took(_Name, {ok, _Value}, State) ->
+say({address, Source, Mac}, State) ->
+    log("address ~s (~s)", [lists:join($:, [io_lib:format("~2.16.0b", [B]) || <<B>> <= Mac]), Source]),
     State;
-took(Name, {error, Status}, _State) ->
-    throw({stop, {control, Name, Status}}).
+say({chip, Description}, State) ->
+    State#state{chip = Description};
+say({fail, Why}, _State) ->
+    throw({stop, Why}).
 
 %%% Effects
 
@@ -263,7 +286,8 @@ priv_files() ->
     maybe
         {ok, Firmware} ?= priv_file(firmware),
         {ok, Nvram} ?= priv_file(nvram),
-        {ok, #{firmware => Firmware, nvram => Nvram}}
+        {ok, Clm} ?= priv_file(clm),
+        {ok, #{firmware => Firmware, nvram => Nvram, clm => Clm}}
     end.
 
 priv_file(Parameter) ->
@@ -282,7 +306,15 @@ log(Format, Arguments) ->
     _ = erx_log:debug(["erx_bwfm: ", io_lib:format(Format, Arguments)]),
     ok.
 
-%% The firmware's text as one record, its bytes unchanged: the kernel log escapes them.
+%% The firmware's text as one record, its bytes unchanged: the kernel log escapes them. A
+%% record holds at most ERX_UTCB_BYTES_MAX bytes, so a longer text, which a firmware's
+%% `cap` may be, is cut to fit and ends in `...`.
 text_line(Label, Text) ->
-    _ = erx_log:debug([<<"erx_bwfm: ">>, Label, Text]),
+    Prefix = <<"erx_bwfm: ", Label/binary>>,
+    Room = ?ERX_UTCB_BYTES_MAX - byte_size(Prefix),
+    Fitted = case byte_size(Text) > Room of
+                 true -> <<(binary:part(Text, 0, Room - 3))/binary, "...">>;
+                 false -> Text
+             end,
+    _ = erx_log:debug([Prefix, Fitted]),
     ok.

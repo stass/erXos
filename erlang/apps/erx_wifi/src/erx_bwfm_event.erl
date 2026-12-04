@@ -27,9 +27,15 @@ the chip sends grows anything.
 
 -include("generated/erx_abi.hrl").
 
--export([decode/1]).
+-export([decode/1, mask/1]).
 
 -export_type([kind/0, event/0, reason/0]).
+
+%% The numbers of kind/0's events, and the Cypress events the extended mask adds.
+-define(EVENTS, [?ERX_BWFM_EVENT_AUTH, ?ERX_BWFM_EVENT_DEAUTH, ?ERX_BWFM_EVENT_ASSOC, ?ERX_BWFM_EVENT_DISASSOC,
+                 ?ERX_BWFM_EVENT_LINK, ?ERX_BWFM_EVENT_EAPOL, ?ERX_BWFM_EVENT_IF, ?ERX_BWFM_EVENT_ESCAN_RESULT]).
+-define(EXT_EVENTS, [?ERX_BWFM_EVENT_EXT_AUTH_REQ, ?ERX_BWFM_EVENT_EXT_AUTH_FRAME_RX,
+                     ?ERX_BWFM_EVENT_MGMT_FRAME_TXS, ?ERX_BWFM_EVENT_MGMT_FRAME_TXS_OC]).
 
 -doc "The eight events of OpenBSD's station mask (bwfm.c:492-500; bwfmreg.h:662-722).".
 -type kind() :: auth | deauth | assoc | disassoc | link | eapol | interface | escan_result.
@@ -56,6 +62,25 @@ decode(Frame) ->
     catch
         throw:Drop -> Drop
     end.
+
+-doc """
+The event mask the station sets: a bit for each of the eight events kind/0
+names, in OpenBSD's 18 bytes; or, with `sae_ext`, the extended mask's header and
+its 25 bytes, with the Cypress events 187 to 190 beside them (docs/design-wifi.md,
+"Settings").
+""".
+-spec mask(plain | extended) -> binary().
+mask(plain) ->
+    bits(?ERX_BWFM_EVENT_MASK_BYTES, ?EVENTS);
+mask(extended) ->
+    <<?ERX_BWFM_EVENTMSGS_VERSION, ?ERX_BWFM_EVENTMSGS_SET_MASK, ?ERX_BWFM_EVENT_MASK_EXT_BYTES, 0,
+      (bits(?ERX_BWFM_EVENT_MASK_EXT_BYTES, ?EVENTS ++ ?EXT_EVENTS))/binary>>.
+
+%% Bytes of a mask with the bit of each event number set, bit N % 8 of byte N / 8
+%% (bwfm.c:491).
+bits(Bytes, Numbers) ->
+    Set = lists:foldl(fun(N, Mask) -> Mask bor (1 bsl N) end, 0, Numbers),
+    <<Set:(Bytes * 8)/little>>.
 
 ethernet({ok, Ethernet}) -> Ethernet;
 ethernet({drop, _Reason} = Drop) -> throw(Drop).
