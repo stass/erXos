@@ -28,16 +28,16 @@ module ErxVirtioInputCoreFuzz
   SEEDS = [
     Erx::FuzzSeed::Seed.new(name: 'virtio-input-word-bound', fault: "an axis bound taken past its register's width",
                             from: 'when ?WORD(Min), ?WORD(Max) ->', to: 'when is_integer(Min), is_integer(Max) ->',
-                            verdict: 'disagrees_with_reference'),
+                            verdict: '{disagrees_with_reference,'),
     Erx::FuzzSeed::Seed.new(name: 'virtio-input-event-length', fault: 'an event record longer than the layout taken',
                             from: 'Value:32/little-signed>>', to: 'Value:32/little-signed, _/binary>>',
-                            verdict: 'disagrees_with_reference'),
+                            verdict: '{disagrees_with_reference,'),
     Erx::FuzzSeed::Seed.new(name: 'virtio-input-wheel-range', fault: 'wheel steps summed without their range check',
                             from: 'erx_input_codec:is_input_wheel(Sum + Steps)', to: 'true',
-                            verdict: %w[out_of_bounds disagrees_with_reference]),
+                            verdict: %w[{out_of_bounds, {disagrees_with_reference,]),
     Erx::FuzzSeed::Seed.new(name: 'virtio-input-counts', fault: 'counts that keep an entry per event dropped',
                             from: 'Counts#{Why := N + 1}', to: 'Counts#{Why := N + 1, {Why, N} => N}',
-                            verdict: 'state_grew')
+                            verdict: '{state_grew,')
   ].freeze
   DEADLINE_SECONDS = '120'
 
@@ -46,11 +46,9 @@ module ErxVirtioInputCoreFuzz
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
     closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
-    output, status = fuzz(closure, {}, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    SEEDS.each do |planted|
-      output, status = fuzz(closure, Erx::FuzzSeed.plant(planted, sources: closure.sources), seed: seed)
-      abort("#{planted.fault} passed:\n#{output}") if status.success? || !planted.caught?(output)
+    passes = /^fuzz: \d+ rounds ok, \d+ accepted$/
+    Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
     puts 'erx_virtio_input_core agrees with its reference, and each seeded fault fails'
   end

@@ -72,16 +72,19 @@ class FuzzWarmTest < Minitest::Test
   end
 
   # A tree in work: a fuzz module that calls a, which calls b and OTP's lists, and
-  # takes e only as a literal fun; c is called by nobody; d is a NIF module with a
-  # host stand-in.
+  # takes e only as a literal fun and m only as one in a literal map; c is called by
+  # nobody; d is a NIF module with a host stand-in.
   def write_tree(root)
     {
       'test/erlang/t_fuzz.erl' => "-module(t_fuzz).\n-export([run/0]).\n" \
-                                  "run() -> a_mod:f(), d_mod:g(), [fun e_mod:f/0].\n",
+                                  "run() -> a_mod:f(), d_mod:g(), [fun e_mod:f/0, \#{k => fun m_mod:f/0}].\n",
       'erlang/apps/b/src/e_mod.erl' => "-module(e_mod).\n-export([f/0]).\nf() -> 5.\n",
-      'erlang/apps/a/src/a_mod.erl' => "-module(a_mod).\n-include(\"a.hrl\").\n-export([f/0]).\nf() -> b_mod:f() + ?A.\n",
+      'erlang/apps/b/src/m_mod.erl' => "-module(m_mod).\n-export([f/0]).\nf() -> 6.\n",
+      'erlang/apps/a/src/a_mod.erl' => "-module(a_mod).\n-include(\"a.hrl\").\n-export([f/0]).\n" \
+                                       "f() -> b_mod:f() + ?A.\n",
       'erlang/apps/a/include/a.hrl' => "-define(A, 1).\n",
-      'erlang/apps/b/src/deep/b_mod.erl' => "-module(b_mod).\n-export([f/0]).\nf() -> length(lists:reverse([1])).\n",
+      'erlang/apps/b/src/deep/b_mod.erl' => "-module(b_mod).\n-export([f/0]).\n" \
+                                            "f() -> length(lists:reverse([1])).\n",
       'erlang/apps/b/src/c_mod.erl' => "-module(c_mod).\n-export([f/0]).\nf() -> 3.\n",
       'erlang/apps/b/src/d_mod.erl' => "-module(d_mod).\n-export([g/0]).\ng() -> erlang:nif_error(x).\n",
       'test/erlang/host_d/d_mod.erl' => "-module(d_mod).\n-export([g/0]).\ng() -> 4.\n"
@@ -113,14 +116,15 @@ class FuzzWarmTest < Minitest::Test
         closure = Erx::FuzzWarm.closure(target: 't_fuzz', root: work, stand_ins: ['test/erlang/host_d/d_mod.erl'])
         relative = closure.sources.map { |path| path.delete_prefix("#{work}/") }.sort
         assert_equal %w[erlang/apps/a/src/a_mod.erl erlang/apps/b/src/deep/b_mod.erl erlang/apps/b/src/e_mod.erl
-                        test/erlang/host_d/d_mod.erl test/erlang/t_fuzz.erl], relative
+                        erlang/apps/b/src/m_mod.erl test/erlang/host_d/d_mod.erl test/erlang/t_fuzz.erl], relative
         assert_includes closure.includes, File.join(work, 'erlang/apps/a/include')
       end
     end
   end
 
   # A planted copy compiles from work/planted and still finds the header beside its
-  # original; the compiled module is the planted one.
+  # original; the compiled module is the planted one, and a planted path outside the
+  # closure is refused.
   def test_closure_compiles_a_planted_copy
     with_erlc do |work|
       with_erl do
@@ -130,10 +134,12 @@ class FuzzWarmTest < Minitest::Test
         closure = Erx::FuzzWarm.closure(target: 't_fuzz', root: work, stand_ins: ['test/erlang/host_d/d_mod.erl'])
         out = File.join(work, 'out')
         Dir.mkdir(out)
-        planted = "-module(a_mod).\n-include(\"a_local.hrl\").\n-export([f/0]).\nf() -> ?L.\n"
+        planted = "-module(a_mod).\n-include(\"a_local.hrl\").\n-export([f/0]).\nf() -> planted_mark + ?L.\n"
         closure.compile(work: out, planted: { a => planted })
-        assert File.file?(File.join(out, 'a_mod.beam'))
+        assert_includes File.binread(File.join(out, 'a_mod.beam')), 'planted_mark'
         assert_equal planted, File.read(File.join(out, 'planted/a_mod.erl'))
+        stray = File.join(work, 'erlang/apps/b/src/c_mod.erl')
+        assert_raises(Erx::Error) { closure.compile(work: out, planted: { stray => planted }) }
       end
     end
   end

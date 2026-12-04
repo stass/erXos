@@ -59,6 +59,8 @@ fun_modules(Term, Acc) when is_function(Term) ->
     end;
 fun_modules(Term, Acc) when is_tuple(Term) ->
     fun_modules(tuple_to_list(Term), Acc);
+fun_modules(Term, Acc) when is_map(Term) ->
+    fun_modules(maps:to_list(Term), Acc);
 fun_modules([Head | Tail], Acc) ->
     fun_modules(Tail, fun_modules(Head, Acc));
 fun_modules(_Leaf, Acc) ->

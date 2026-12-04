@@ -85,7 +85,8 @@ goes to the document of the subsystem its component pointer names.
   stops check-fuzz; `git grep -L FuzzWarm.closure -- 'tools/fuzz/erx_*.rb'` lists them.
   Convert each as erx_bt_link.rb and erx_virtio_input_core.rb are: an
   `%% erx-seed: NAME` marker above each guarded line, an `Erx::FuzzSeed::Seed` whose
-  `from` is the smallest text of that line the fault changes, and
+  `from` is the smallest text of that line the fault changes and whose verdict keeps
+  its opening brace, `Erx::FuzzSeed.prove` running the clean and planted runs, and
   `Erx::FuzzWarm.closure` naming only the fuzz module and any host stand-in
   (test/erlang/host_*, stand_in, erx_pkg_stubs). A fault that spans lines is restated
   on one; one in a generated module, or a driver whose target is not an Erlang module

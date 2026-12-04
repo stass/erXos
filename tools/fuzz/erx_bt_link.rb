@@ -50,11 +50,8 @@ module ErxBtLinkFuzz
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
     closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
-    output, status = fuzz(closure, {}, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, /)
-    SEEDS.each do |planted|
-      output, status = fuzz(closure, Erx::FuzzSeed.plant(planted, sources: closure.sources), seed: seed)
-      abort("#{planted.fault}: the fuzz run passed:\n#{output}") if status.success? || !planted.caught?(output)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, /) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
     puts output[/^fuzz: .*$/]
     puts "erx_bt_link_core takes every ACL packet and every other party's message without a raise or an atom, " \

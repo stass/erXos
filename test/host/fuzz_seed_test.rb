@@ -47,9 +47,36 @@ class FuzzSeedTest < Minitest::Test
     refute SEED.caught?("{error,{state_grew,8}}\n")
   end
 
-  def test_c_marker
-    with_sources(["/* erx-seed: over-share */\nif (outstanding >= Share) return;\n"]) do |paths|
-      assert_includes Erx::FuzzSeed.plant(SEED, sources: paths).values.first, 'outstanding >= Share + 1'
+  def test_refuses_a_blank_verdict
+    assert_raises(Erx::Error) { SEED.with(verdict: '') }
+    assert_raises(Erx::Error) { SEED.with(verdict: []) }
+  end
+
+  # Two markers stacked would make the first seed's marked line the second marker.
+  def test_refuses_a_marker_above_a_marker
+    with_sources([MODULE.sub("%% erx-seed: over-share\n", "%% erx-seed: over-share\n%% erx-seed: other\n")]) do |paths|
+      assert_match(/marks another marker/,
+                   assert_raises(Erx::Error) { Erx::FuzzSeed.plant(SEED, sources: paths) }.message)
+    end
+  end
+
+  Status = Data.define(:ok) { def success? = ok }
+
+  # prove passes when the clean run passes and the planted run fails with its verdict;
+  # it refuses a planted run that passes, one that fails with another error, and one
+  # that fails only because a module was not compiled.
+  def test_prove
+    with_sources([MODULE]) do |paths|
+      prove = lambda do |planted_answer|
+        Erx::FuzzSeed.prove(seeds: [SEED], sources: paths, passes: /rounds ok/) do |planted|
+          planted.empty? ? ["fuzz: 9 rounds ok\n", Status.new(true)] : planted_answer
+        end
+      end
+      assert_equal "fuzz: 9 rounds ok\n", prove.(["{over_share, 3}\n", Status.new(false)])
+      [["ok\n", Status.new(true)], ["{state_grew, 3}\n", Status.new(false)],
+       ["{over_share, {undef, [{m2, f, []}]}}\n", Status.new(false)]].each do |answer|
+        assert_raises(Erx::Error) { prove.(answer) }
+      end
     end
   end
 

@@ -10,10 +10,11 @@ require 'open3'
 require 'tmpdir'
 
 module Erx
-  # The compile step of the Erlang fuzz targets. A target calls
-  # erx_fuzz_warm:closure(?MODULE) before its first round, so the module that
-  # defines it must be compiled beside the target: a driver calls compile,
-  # which adds it, and never runs erlc itself.
+  # The compile step of the Erlang fuzz targets: which sources a target compiles
+  # (closure) and compiling them. A target calls erx_fuzz_warm:closure(?MODULE)
+  # before its first round, so the module that defines it must be compiled beside
+  # the target: a driver compiles through compile, which adds it, and never runs
+  # erlc itself.
   module FuzzWarm
     SOURCE = File.expand_path('../../../test/erlang/erx_fuzz_warm.erl', __dir__)
     private_constant :SOURCE
@@ -40,14 +41,18 @@ module Erx
     # derived rather than listed: the target's module, every module of erXos's tree a
     # compiled module calls (read from its compiled file, its imports and literal
     # funs, as erx_fuzz_warm:closure/1 reads them to load), and every module those
-    # call in turn; not the warm-up module, which compile adds. A called module the tree does not have (OTP's) is the emulator's.
-    # includes is every application's include directory, in the tree and in
-    # build/gen, and the directory of every source, so a planted copy compiled from
-    # elsewhere still finds the headers beside its original.
+    # call in turn; not the warm-up module, which compile adds. A called module the
+    # tree does not have (OTP's) is the emulator's. includes is every application's
+    # include directory, in the tree and in build/gen, and the directory of every
+    # source, so a planted copy compiled from elsewhere still finds the headers beside
+    # its original.
     Closure = Data.define(:sources, :includes) do
       # Compiles the closure into work, each path of planted (Erx::FuzzSeed.plant's
       # result) from its planted text, written to work/planted.
       def compile(work:, planted: {})
+        stray = planted.keys - self.sources
+        raise Error, "planted sources outside the closure: #{stray.join(', ')}" unless stray.empty?
+
         sources = self.sources.map do |path|
           next path unless planted.key?(path)
 
@@ -70,23 +75,32 @@ module Erx
     # made with Erx::Generated.ensure; stand_ins: paths relative to root that replace
     # the tree's module of the same name, as a host build of a NIF module does.
     def closure(target:, root:, stand_ins: [])
+      root = File.expand_path(root)
       index = source_index(root).merge(stand_ins.to_h { |path| [File.basename(path, '.erl'), File.join(root, path)] })
+                                .except(File.basename(SOURCE, '.erl'))
       raise Error, "fuzz target #{target}: no module of that name in the tree" unless index.key?(target)
 
       includes = apps_includes(root)
-      sources = Dir.mktmpdir('erx-fuzz-closure') { |work| follow(work, index, [target], {}, includes) }
-      Closure.new(sources: sources.freeze, includes: (includes + sources.map { File.dirname(_1) }).uniq.freeze)
+      sources = Dir.mktmpdir('erx-fuzz-closure') do |work|
+        follow(work: work, index: index, pending: [target], found: {}, includes: includes)
+      end
+      Closure.new(sources: sources.freeze, includes: with_directories(includes, sources).freeze)
     end
 
     # Compiles pending, then each module they call that the index has and that is not
     # found yet, until no new one is called. found maps module to source.
-    def follow(work, index, pending, found, includes)
+    def follow(work:, index:, pending:, found:, includes:)
       found = found.merge(pending.to_h { |name| [name, index.fetch(name)] })
       compile(work: work, sources: pending.map { |name| found.fetch(name) },
-              include: (includes + found.values.map { File.dirname(_1) }).uniq)
+              include: with_directories(includes, found.values))
       called = callees(work, pending).select { |name| index.key?(name) && !found.key?(name) }
-      called.empty? ? found.values - [SOURCE] : follow(work, index, called, found, includes)
+      return found.values if called.empty?
+
+      follow(work: work, index: index, pending: called, found: found, includes: includes)
     end
+
+    # includes and the directory of each of sources, for the headers beside a source.
+    def with_directories(includes, sources) = (includes + sources.map { |path| File.dirname(path) }).uniq
 
     def callees(work, modules)
       output, status = Open3.capture2e('gtimeout', '-k', '10', CALLEES_SECONDS.to_s, ENV.fetch('ERX_ERL'), '-noshell',
@@ -114,6 +128,6 @@ module Erx
       [File.join(root, 'erlang/apps/*/include'), File.join(Generated.path('erlang/apps', root: root), '*/include')]
         .flat_map { |glob| Dir.glob(glob) }.sort
     end
-    private_class_method :follow, :callees, :source_index, :apps_includes
+    private_class_method :follow, :with_directories, :callees, :source_index, :apps_includes
   end
 end
