@@ -76,7 +76,7 @@ class ErxBwfmTest < Minitest::Test
               from: 'until = {all, ?ERX_BWFM_CLOCK_HT_AVAILABLE}}', to: 'until = {all, 0}}',
               case_name: 'waits_test_'),
     Fault.new(name: 'firmware written past the RAM: the size check removed', source: BOOT,
-              from: "    byte_size(Padded) + byte_size(Image) =< Ram orelse throw(too_large),\n", to: '',
+              from: "    Padded + byte_size(Image) =< Ram orelse throw(too_large),\n", to: '',
               case_name: 'files_fit_and_read_back_test'),
     Fault.new(name: 'the read-back compare skipped', source: BOOT,
               from: 'iolist_to_binary(Read) =:= iolist_to_binary([Chunk || {_Address, Chunk} <- Pieces]) orelse',

@@ -817,7 +817,8 @@ the host:
 
 | Core | Decides |
 | --- | --- |
-| `erx_bwfm_boot` | the bring-up as a state machine whose actions are `sdio` step lists: block sizes, function 1, the chip's identity, cores and windows, KSO, the card-control reset, firmware and NVRAM writes and their read-back, the core start, function 2, watermark and interrupts, save-and-restore, the CLM chunks and the chip's description |
+| `erx_bwfm_boot` | the bring-up as a state machine whose actions are `sdio` step lists: block sizes, function 1, the chip's identity, cores and windows, KSO, the card-control reset, firmware and NVRAM writes and their read-back, the core start, function 2, watermark and interrupts, save-and-restore |
+| `erx_bwfm_talk` | the firmware's conversation from `ver` to the chip's description, one request at a time: the address, the CLM chunks, `clmver`, `cap` and `mfp`, and the settings, with the refusals it passes over ("The address", "The CLM blob" and "Settings" below) |
 | `erx_bwfm_chip` | the chip's enumeration ROM into its cores, each with its id, revision, base and wrapper, and the ARM core's bank registers into the RAM's size, as `bwfm_chip_dmp_erom_scan` and `bwfm_chip_tcm_ramsize` (`bwfm.c:1128-1242, 1533-1557`) |
 | `erx_bwfm_nvram` | the NVRAM text to the chip's form and its `macaddr`, as `bwfm_nvram_convert` (`bwfm.c:3009-3087`), within the bounds of "The NVRAM" below |
 | `erx_bwfm_bus` | the bus and control of the running firmware as a state machine whose inputs are a notice, a list's answers, a control request and a deadline, and whose actions are `sdio` step lists, the next trigger, a deadline, a reply and the process's end ("The bus" and "Control" below); it holds the window, the read-ahead, the request in flight and the drop counts |
@@ -1176,17 +1177,18 @@ from the air that carries the event ethertype would be read as an event.
 Under the split, nothing a radio peer sends becomes a firmware event:
 what the air sends arrives on the data channel.
 
-**Control.** Requests come only through the chip process, which makes
-them in order and keeps them in one queue of at most
-`bwfm_control_requests`, 13, the bring-up's longest burst, its settings
-("Settings", below); a request past the bound ends the process. One BCDC
+**Control.** Requests come only through the chip process, which hands
+them to `erx_bwfm_bus` in order, only once the bus has carried out its
+last input's effects, and keeps them in one queue. Each caller makes its
+next request only once its last is answered, so the queue holds at most
+one request a caller and needs no bound of its own. One BCDC
 request is on the wire at a time, the queue's oldest, with a request id
 the reply must carry, and a reply of a length the request did not allow
 is refused; the next goes when it is answered. A control frame that
 arrives while the request's frame still waits for SDPCM's window answers
 nothing sent, and is dropped as unsolicited. A reply missing for 2.5 s,
-brcmfmac's wait (`sdio.c:40`), counted from when its request goes on the
-wire, ends the process. Callers are `erx_bwfm_mlme`, for
+brcmfmac's wait (`sdio.c:40`), counted from when its request becomes the
+one in flight, ends the process. Callers are `erx_bwfm_mlme`, for
 the station's requests, and the
 process's own bring-up; a variable's name and value are built by the
 caller from the generated layouts and never parsed back but by those
@@ -1245,6 +1247,21 @@ station hands it a country ([The country](#the-country)), and until then
 the chip runs its firmware and answers control with its interface down,
 and the station sends it no scan or join. Whether the firmware takes
 `country` while down is F10 of [Facts](#facts-this-design-does-not-have).
+
+The settings go one at a time, each once the last is answered. A
+refusal of a setting whose refusal both drivers pass over is logged and
+the next setting made: `txbf` (`bwfm.c:553`; brcmfmac
+`common.c:467-468`), `ap` 0 (`bwfm.c:556`; `cfg80211.c:5566-5568`) and
+the offloads `arp_ol`, `arpoe` and `ndoe` (`bwfm.c:559-561`; `core.c:113-134`).
+Any other refusal ends the bring-up as `{control, Name, Status}`: the
+event mask, the power-save mode, `mpc` and `infra`, which one driver or
+both end on (`bwfm.c:469-551`; `common.c:420-460`;
+`cfg80211.c:1479-1484, 7982-7984`); the join preference, which OpenBSD
+ends on and brcmfmac logs (`common.c:106-108`); `toe` and `sup_wpa` 0,
+which only OpenBSD sets, and passes over; and `roam_off`, which only
+brcmfmac sets, and ends on (`cfg80211.c:7095-7099`). A setting erXos
+makes is passed over only where both drivers make it and pass over its
+refusal.
 
 ### The seam to the station
 
@@ -2945,9 +2962,11 @@ them the window's address, and a tail. The bytes that cross are the
 image, its tail padded to 4 bytes, and the converted NVRAM,
 whose length is a multiple of 4 already, each once each way:
 `2 x (4 x ceil(S / 4) + N)` for an NVRAM image of `N` bytes. Within the
-WiFi domain every CMD53 write's data is a sub-binary of the file's one
-binary or of the converted NVRAM's, except the image's padded tail, the
-one binary built for the load, at most 64 bytes.
+WiFi domain every CMD53 write's data of more than 64 bytes is a part of
+the file's one binary or of the converted NVRAM's, never a copy; the
+image's padded tail, the one binary built for the load, is at most 64
+bytes, and so is every part the emulator copies into the process's heap
+instead of referencing.
 
 The rest of the bring-up is small and fixed. Its lists, over a chip
 that reaches every awaited state at its first read, are one wherever
@@ -2968,10 +2987,11 @@ bytes and fails on any of: more than `2 x ceil(S / 65,536) + 2` lists
 for the files, or 32 for the rest; more than `ceil(C / 1,400)` `clmload`
 requests, any other request sent twice, or more than 19 of them; RAM
 bytes written or read by the fake other than
-`2 x (4 x ceil(S / 4) + N)`; a CMD53 write's data, but the tail, that
+`2 x (4 x ceil(S / 4) + N)`; a CMD53 write's data of more than 64 bytes that
 is not a sub-binary of the file's or the NVRAM image's binary, as
 `binary:referenced_byte_size/1` tells; and calls of `file:read_file/1`
-by the chip process other than three, which call-count tracing counts.
+by the chip process's own reader of `priv` other than three, which
+call-count tracing counts.
 Seeded, each failing its own count: lists of one window each, which
 double the file lists; each window written twice, which doubles the
 bytes; the image copied into a new binary before
@@ -3068,8 +3088,8 @@ code under test ran.
   mailbox word, a read-ahead pair and a frame refused after its header,
   and random longer ones, keep a
   read and an end each last by their type, one trigger and at most 32
-  frames a pass, one request on the wire and the rest queued in order up
-  to `bwfm_control_requests`, a reply while the request is held dropped
+  frames a pass, one request on the wire and the rest queued in order, a
+  request taken only while no pass reads, a reply while the request is held dropped
   as unsolicited, every control frame
   inside the last grant, and a deadline that ends the process only for
   the request in flight; a request held until a frame opens the window;
@@ -3077,7 +3097,8 @@ code under test ran.
   a refused frame ending the read-ahead; a version mismatch logged once
   and counted each time. Seeded: two requests in flight at once; `more`
   and `rearm` both sent; the window ignored; a deadline matched by its
-  name alone.
+  name alone; a second request queued for the conversation; the
+  conversation's request handed to the bus from inside its effects.
 * **`erx_bwfm_event`**: event frames built byte by byte, big-endian, each
   station event to its kind, every refusal by its tagged reason, and
   random interface names, escape and control bytes included, never in a
@@ -3120,9 +3141,15 @@ code under test ran.
   station before any other indication, and the station's `wifi` shows
   the chip and `no_country`; control characters in `ver` reach the log
   and `/proc` escaped; the counting test of [Performance](#performance).
+  A refused `txbf` is logged and the conversation goes on; a refused
+  `toe` ends it with its status; a refused `cur_etheraddr` is replaced.
   Seeded: the control deadline removed; the read-back compare skipped;
   the size check after the first write; the shared address offered; a
-  zero answer offered; the escaping skipped.
+  group address offered; the escaping skipped; a setting both drivers
+  pass over ending the bring-up; any refused setting passed over; every
+  CLM chunk flagged as the beginning; the last not flagged as the end; a
+  refused chunk ending without its status read; function 2's read past a
+  block not split.
 * **The waits**, one case for each row of the waits' table
   ([The chip](#the-chip), "Waits"), run from the generated table so a
   row added has its case: the fake chip never reaches the row's state,

@@ -98,7 +98,12 @@ default, zero or a group address, the host sets a random, locally
 administered one instead and marks it as made, not reported. A random
 address meets another only by chance, and it lasts until the domain
 restarts, the same on every network joined meanwhile, so it does not
-hide one network's visits from another's.
+hide one network's visits from another's. Last come the settings a
+station needs, such as the event mask, power
+saving and no roaming of the firmware's own. Every request goes one at
+a time, the next once the last is answered, and a refusal ends the
+bring-up, except for the few settings, such as transmit beamforming and
+the offloads, whose refusal both reference drivers pass over.
 
 ### 18.1.2 Where the firmware is trusted, and where it is not
 
