@@ -1062,7 +1062,8 @@ reserve_retire(uint32_t id)
  * reserve, so it is refused; a 9 MiB one is admitted, and the restart
  * still fits, held to the budget alone. A survivor's connection keeps
  * a retired request's outer budget carved, which counts outside the
- * reserve; and a reserve whose sum wraps refuses every request.
+ * reserve, and a session is held to the reserve as a request is; and a
+ * reserve whose sum wraps refuses every request.
  */
 static void
 reserves(void)
@@ -1083,6 +1084,10 @@ reserves(void)
 	printf("record reserve_restart %d principal=%u,%llu\n",
 	    (int)erx_dom_plan_configured(&view, 7, 0, ERX_DOM_PID_NONE, &plan),
 	    principal.domains, (unsigned long long)principal.carved);
+	/* A session's 5 MiB are the budget's last 5, which are the reserve's. */
+	printf("record reserve_session_taken %d\n",
+	    (int)erx_dom_plan_session(&view, 9, 0, "sess", 4, NULL, 0,
+	    (erx_dom_pid_t){ 3, 1 }, &plan));
 
 	/* Request 5 retires while domain 9 holds their connection: 1 MiB remains. */
 	reset_view();
@@ -1100,6 +1105,55 @@ reserves(void)
 	reset_view();
 	configured.memory = UINT64_MAX - ERX_PAGE_SIZE + 1;
 	printf("record reserve_overflow %d\n", (int)reserve_request(8, 1));
+}
+
+/*
+ * Two principals, each with its configured row: principal 1's row of
+ * 30 MiB and 1 MiB, its session and the 1 MiB a survivor of its retired
+ * request holds are its own, so principal 2's request of 10 MiB and 1 MiB
+ * fits its 16 MiB beside its own reserve of 5 to the byte, and one of
+ * 11 MiB is refused.
+ */
+static void
+reserves_apart(void)
+{
+	static erx_dom_principal_t pair[2];
+	static erx_dom_configured_t rows[2];
+	erx_dom_plan_t plan;
+	erx_dom_spec_t req;
+
+	reset_view();
+	pair[0] = principal;
+	pair[1] = principal;
+	pair[1].number = 2;
+	pair[1].memory = 16 * MIB;
+	rows[0] = configured;
+	rows[0].memory = 30 * MIB;
+	rows[1] = configured;
+	rows[1].principal = 2;
+	view.principals = pair;
+	view.nprincipals = 2;
+	view.configured = rows;
+	view.nconfigured = 2;
+	if (reserve_request(5, 19) != ERX_OK ||
+	    erx_dom_plan_session(&view, 6, 0, "sess", 4, NULL, 0,
+	    (erx_dom_pid_t){ 3, 1 }, &plan) != ERX_OK ||
+	    erx_dom_plan_record(&view, &plan) != ERX_OK) {
+		failures++;
+		return;
+	}
+	connections[NCONNECTIONS - 1] = (erx_dom_connection_t){ .number = 50,
+	    .a = 5, .b = 9, .closing = true };
+	reserve_retire(5);
+	req = base_request();
+	req.id = 8;
+	req.principal = 2;
+	req.memory = 11 * MIB;
+	printf("record reserve_apart_over %d\n",
+	    (int)erx_dom_plan_request(&view, &req, NULL, 0, &plan));
+	req.memory = 10 * MIB;
+	printf("record reserve_apart %d\n",
+	    (int)erx_dom_plan_request(&view, &req, NULL, 0, &plan));
 }
 
 /*
@@ -1151,6 +1205,7 @@ records(void)
 	print_record("carve_overflow", erx_dom_plan_record(&view, &plan), &plan);
 	restarts();
 	reserves();
+	reserves_apart();
 	return (failures == 0 ? 0 : 1);
 }
 

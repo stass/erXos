@@ -137,7 +137,7 @@ static erx_status_t dom_check_sizes(const erx_dom_spec_t *,
 static erx_status_t dom_check_grants(const erx_dom_spec_t *,
 		    const erx_dom_view_t *, const erx_dom_principal_t *);
 static bool	dom_remains_hold(const erx_dom_view_t *, uint32_t);
-static bool	dom_keeps_reserve(const erx_dom_view_t *,
+static bool	dom_keeps_principal_reserve(const erx_dom_view_t *,
 		    const erx_dom_principal_t *, uint64_t);
 static erx_status_t dom_check_room(const erx_dom_spec_t *,
 		    const erx_dom_view_t *, const erx_dom_principal_t *,
@@ -510,15 +510,16 @@ dom_remains_hold(const erx_dom_view_t *view, uint32_t id)
 
 /*
  * Whether need, the bytes of a domain that is not configured, leaves its
- * principal's reserve (erx_dom_reserve) whole: the principal's carve
- * outside the reserve, need and the reserve fit its memory. Outside the
- * reserve is every record of the principal that is not configured, living
- * or ended and not yet retired, and every remains of it, a configured
+ * principal's memory reserve (erx_dom_principal_reserve) whole: the
+ * principal's carve outside the reserve, need and the reserve fit its
+ * memory. Outside the reserve is every record of the principal that is
+ * not configured, living or ended and not yet retired, and every
+ * remains of it, a configured
  * domain's too, since that domain's restart needs its whole share again.
  * Summed from the records at each call, so no count can drift from them.
  */
 static bool
-dom_keeps_reserve(const erx_dom_view_t *view,
+dom_keeps_principal_reserve(const erx_dom_view_t *view,
     const erx_dom_principal_t *principal, uint64_t need)
 {
 	const erx_dom_t *dom;
@@ -539,7 +540,7 @@ dom_keeps_reserve(const erx_dom_view_t *view,
 		    !dom_add(outside, remains->bytes, &outside))
 			return (false);
 	}
-	return (erx_dom_reserve(view, principal->number, &reserve) &&
+	return (erx_dom_principal_reserve(view, principal->number, &reserve) &&
 	    dom_add(outside, need, &total) && dom_add(total, reserve, &total) &&
 	    total <= principal->memory);
 }
@@ -547,10 +548,15 @@ dom_keeps_reserve(const erx_dom_view_t *view,
 /*
  * Room for the domain: a free record, an id neither a record nor remains
  * hold, the principal's quota, its budget, for a domain that is not
- * configured the principal's reserve (dom_keeps_reserve), for an app entry
- * the apps budget beside every app's sessions (dom_apps_hold),
- * and a free connection row for the system connection. Fills the plan's
- * slot and connection.
+ * configured the principal's memory reserve (dom_keeps_principal_reserve),
+ * for an app entry the apps budget beside every app's sessions
+ * (dom_apps_hold), and a free connection row for the system connection.
+ * Fills the plan's slot and connection. The carve check is every
+ * domain's, a configured domain's only memory check. For any other domain
+ * it is deliberately kept beside the reserve check, which implies it only
+ * while the configured records together carve no more than the reserve:
+ * a restart beside its ended predecessor, not yet retired, carves its
+ * row twice.
  */
 static erx_status_t
 dom_check_room(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
@@ -576,7 +582,7 @@ dom_check_room(const erx_dom_spec_t *spec, const erx_dom_view_t *view,
 	    !dom_add(principal->carved, need, &carved) ||
 	    carved > principal->memory ||
 	    (spec->origin.kind != ERX_DOM_CONFIGURED &&
-	    !dom_keeps_reserve(view, principal, need)) ||
+	    !dom_keeps_principal_reserve(view, principal, need)) ||
 	    (erx_dom_app_principal(view, principal->number) && !dom_apps_hold(view, need)))
 		return (ERX_ENOMEM);
 
@@ -677,7 +683,7 @@ erx_dom_in_quota(const erx_dom_origin_t *origin)
 }
 
 bool
-erx_dom_reserve(const erx_dom_view_t *view, uint32_t principal,
+erx_dom_principal_reserve(const erx_dom_view_t *view, uint32_t principal,
     uint64_t *reserve)
 {
 	const erx_dom_configured_t *row;
@@ -1422,9 +1428,12 @@ erx_dom_plan_record(erx_dom_view_t *view, const erx_dom_plan_t *plan)
 	    view->domains[plan->slot].id != 0)
 		return (ERX_EINVAL);
 	/*
-	 * A plan made against an older view may no longer leave system's
-	 * grant reserve. Its principal's memory needs no second look: every
-	 * entry plans, applies and records under the library's one lock.
+	 * Every entry of the library plans, applies and records under its one
+	 * lock, so a plan an entry records was made against this view, and the
+	 * principal's memory and memory reserve are not checked again here.
+	 * System's grant reserve is: a configured plan made against an older
+	 * view, which only a caller outside the library's entries can hold
+	 * (restart_stale in test/fixtures/dom_core_driver.c), is refused.
 	 */
 	if (spec->origin.kind == ERX_DOM_CONFIGURED &&
 	    !dom_system_reserve(view, &spec->grant))

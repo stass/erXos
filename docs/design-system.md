@@ -4112,10 +4112,12 @@ manifest row is its place, as it binds its name outside the `names`
 quota, so no session or creation holds the place a configured domain's
 restart needs, and a principal's quota is the number of its sessions
 that can live at once, which the manifest check counts (properties 18
-and 20). Memory is held the same way: each principal has a reserve,
-the memory and outer budgets of its configured rows
-(`erx_dom_reserve`), a sum the boot's view refuses if it passes 2^64
-bytes. The library's room check, the one place every domain is
+and 20). Memory is held the same way: each principal has a memory
+reserve, the memory and outer budgets of its configured rows
+(`erx_dom_principal_reserve`), a sum the boot's view refuses if it
+passes 2^64 bytes. It is memory only, unrelated to `system_reserve`,
+the part of `system`'s CPU that configured domains' grants leave.
+The library's room check, the one place every domain is
 admitted, admits a configured domain against its principal's budget
 alone, and any other domain only when its own two budgets, the reserve
 and its principal's carve outside the reserve fit within the budget,

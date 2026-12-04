@@ -1054,7 +1054,8 @@ boot_configured(erx_dom_view_t *view, const erx_manifest_view_t *manifest, erx_d
 		view->nconfigured = index + 1;
 	}
 	for (uint32_t index = 0; index < view->nprincipals; index++)
-		if (!erx_dom_reserve(view, view->principals[index].number, &reserve))
+		if (!erx_dom_principal_reserve(view,
+		    view->principals[index].number, &reserve))
 			return ("manifest: a principal's configured domains' budgets sum past 2^64 bytes");
 	return (boot_places(configured, view->nconfigured, manifest));
 }

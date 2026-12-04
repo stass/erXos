@@ -116,6 +116,15 @@ class DomCoreTest < Minitest::Test
       ["\t\t    dom->origin.kind != ERX_DOM_CONFIGURED &&\n\t\t    (!dom_add(outside", "\t\t    (!dom_add(outside"],
     'principal reserve forgets the remains' =>
       ["\t\t    !dom_add(outside, remains->bytes, &outside))\n\t\t\treturn (false);\n", "\t\t    false)\n\t\t\treturn (false);\n"],
+    'room spares sessions the principal reserve' =>
+      ["(spec->origin.kind != ERX_DOM_CONFIGURED &&\n", "(spec->origin.kind == ERX_DOM_REQUEST &&\n"],
+    'principal reserve counts another principals records' =>
+      ['dom->id != 0 && dom->principal == principal->number &&', 'dom->id != 0 &&'],
+    'principal reserve counts another principals remains' =>
+      ['remains->id != 0 && remains->principal == principal->number &&', 'remains->id != 0 &&'],
+    # The principal stays in the condition so that the mutant builds with no unused parameter.
+    'principal reserve sums another principals rows' =>
+      ["if (row->principal == principal &&\n", "if ((row->principal | principal) != 0 &&\n"],
     'reserve counts every origin' => ["\tif (dom->origin.kind != ERX_DOM_CONFIGURED)\n\t\treturn (false);\n", ''],
     'reserve counts an ended domain' => ["\tcase ERX_DOM_RUNNING:\n\t\treturn (true);\n\tcase ERX_DOM_FREE:\n\tcase ERX_DOM_ENDED:\n",
                                          "\tcase ERX_DOM_RUNNING:\n\tcase ERX_DOM_ENDED:\n\t\treturn (true);\n\tcase ERX_DOM_FREE:\n"],
@@ -255,7 +264,10 @@ class DomCoreTest < Minitest::Test
     'reserve_restart' => '0 principal=2,61865984',
     'reserve_remains' => "#{ENOMEM} principal=0,1048576",
     'reserve_remains_fits' => '0',
-    'reserve_overflow' => ENOMEM.to_s
+    'reserve_session_taken' => ENOMEM.to_s,
+    'reserve_overflow' => ENOMEM.to_s,
+    'reserve_apart_over' => ENOMEM.to_s,
+    'reserve_apart' => '0'
   }.freeze
 
   def test_each_record_moves_the_view_as_the_domain_then_lives
