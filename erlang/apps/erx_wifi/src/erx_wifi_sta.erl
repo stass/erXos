@@ -1,0 +1,217 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+-module(erx_wifi_sta).
+-moduledoc """
+The station's pure function (docs/design-wifi.md, "The station" and "Scanning and the
+lifecycle"): `step(State, Event, Ctx) -> {State, Actions}`, as far as the lifecycle is
+built. erx_wifi_station is the process around it, which performs the actions, owns the
+one timer and gives every step the time and a fresh reference in Ctx; this module reads
+nothing else.
+
+The radio is down until the chip process has been handed a country and has answered:
+`no_country` before a `ctl` `country CC`, `starting` from that command until the chip
+process answers `started` or `{start_refused, Status}`, and `country_refused` after a
+refusal; `no_firmware` where the chip process found none configured, which no country
+changes. The country is handed as `{start, Country}` once the chip has described itself,
+and the `ctl` write is answered with the chip process's answer, so no answer reports a
+country the firmware did not take. While a start is in flight or the radio is up a
+`country` write answers `ebusy` (F20).
+
+One scan is in flight at a time, and a `scan` write that finds one waits for it with the
+others; all are answered `ok` at its end, however it ended. The station scans when the
+radio comes up, on `scan`, and while `want` is not `none` every `wifi_scan_min` after
+each scan's end, doubling to `wifi_scan_max`. Each result is merged as it comes: per
+BSSID the whole record of the strongest report is kept, an equal signal keeping the one
+already kept, and never more than `wifi_bss_max` BSSIDs, a new one taking the weakest
+one's place only when it is stronger; `bss_dropped` counts each BSSID evicted or
+dropped. At the scan's end the table is replaced once, strongest first, with every BSS's
+verdict from erx_wifi_choose. Nothing joins the pick: the join machine is not part of
+this lifecycle, so the choice reads no configuration blocks, the names `unavailable` and
+no marks, and every protected BSS is `keys_unavailable` (WF16).
+
+Each indication the air may repeat (erx_wifi_mlme:repeatable/1), a `scan_result` here,
+spends a unit of the chip process's credit, so the step that takes one returns it with
+`{credit, 1}`, whatever scan a result belongs to; the station
+grants the chip process `wifi_ind_credit` units when the chip first describes itself.
+Of `ctl`'s commands only `scan` and `country` are served; every other answers `enotsup`.
+""".
+
+-export([new/0, step/3, view/1]).
+-export_type([state/0, event/0, action/0, ctx/0, command/0, answer/0, view/0]).
+
+-include("generated/erx_abi.hrl").
+
+-type ssid() :: erx_wifi_mlme:ssid().
+-type bssid() :: erx_wifi_mlme:bssid().
+-type country() :: erx_wifi_mlme:country().
+-type bss() :: erx_wifi_mlme:bss().
+-type from() :: gen_server:from().
+-type down() :: no_firmware | no_country | country_refused.
+
+-doc "A `ctl` command, as erx_wifi_fs parses a line of the tree's table.".
+-type command() :: scan | {country, country()} | {ssid, ssid()} | {ssid_open, ssid()} | ssid_any
+                 | leave | names | reconfigure.
+-doc "A `ctl` command's answer.".
+-type answer() :: ok | {error, einval | eio | ebusy | enotsup}.
+-doc """
+What a step takes: an indication of the chip process's (erx_wifi_mlme), the chip's
+description or its report that no firmware is configured, a `ctl` command with its
+writer, or the scan timer's deadline.
+""".
+-type event() :: erx_wifi_mlme:indication() | {chip, erx_bwfm_talk:description()}
+               | {radio, {down, no_firmware}} | {ctl, from(), command()} | {deadline, scan}.
+-doc "What a step asks of the process.".
+-type action() :: {chip, erx_wifi_mlme:request()} | {reply, from(), answer()} | {timer, scan, pos_integer()}
+                | {log, {start_refused, integer()}}.
+-doc "The step's inputs from the process: the time in milliseconds and a fresh reference.".
+-type ctx() :: #{now := integer(), ref := reference()}.
+-doc """
+The radio: up, starting with the country handed to the chip process and the writers
+waiting for its answer, or down with its reason.
+""".
+-type radio() :: up | {starting, country(), [from()]} | {down, down()}.
+-doc "A scan in flight: its reference, the writers waiting for its end, the BSSs found.".
+-type scan() :: #{ref := reference(), waiters := [from()], found := #{bssid() => bss()}}.
+-doc """
+The station: the chip's description, the country the firmware took, the radio, `want`,
+the failure memory, the scan in flight, the last scan's table with its verdicts, the
+next backoff interval and the counts.
+""".
+-type state() :: #{chip := none | erx_bwfm_talk:description(), country := none | country(),
+                     radio := radio(), want := erx_wifi_choose:want(), memory := erx_wifi_memory:memory(),
+                     scan := none | scan(), table := [{bss(), erx_wifi_choose:verdict()}],
+                     backoff := pos_integer(), counts := #{bss_dropped => pos_integer()}}.
+-doc """
+What the station reports: the chip's description or `none`, the country the firmware
+took or `none`, the radio, `want`, the last scan's table with each BSS's verdict, and
+the counts.
+""".
+-type view() :: #{chip := none | erx_bwfm_talk:description(), country := none | country(),
+                  radio := up | {down, down() | starting}, want := erx_wifi_choose:want(),
+                  table := [{bss(), erx_wifi_choose:verdict()}], counts := #{bss_dropped => pos_integer()}}.
+
+-doc "The station at its start: no chip, no country, wanting any network.".
+-spec new() -> state().
+new() ->
+    #{chip => none, country => none, radio => {down, no_country}, want => any,
+      memory => erx_wifi_memory:new(), scan => none, table => [], backoff => ?ERX_WIFI_SCAN_MIN,
+      counts => #{}}.
+
+-doc "The station after Event, and what the process is to do.".
+-spec step(state(), event(), ctx()) -> {state(), [action()]}.
+step(State, Event, Ctx) ->
+    {Next, Actions} = event(Event, State, Ctx),
+    {Next, Actions ++ credit(Event)}.
+
+-doc "What the station reports of State.".
+-spec view(state()) -> view().
+view(#{chip := Chip, country := Country, radio := Radio, want := Want, table := Table, counts := Counts}) ->
+    #{chip => Chip, country => Country, radio => view_radio(Radio), want => Want, table => Table, counts => Counts}.
+
+view_radio({starting, _, _}) -> {down, starting};
+view_radio(Radio) -> Radio.
+
+%% The credit the step took, returned: one unit for an indication the chip process
+%% charged one for.
+credit(Event) ->
+    case erx_wifi_mlme:repeatable(Event) of
+        true -> [{chip, {credit, 1}}];
+        false -> []
+    end.
+
+event({chip, Description}, #{chip := none, radio := Radio} = State, _Ctx) ->
+    Start = case Radio of
+                {starting, Country, _} -> [{chip, {start, Country}}];
+                _ -> []
+            end,
+    {State#{chip := Description}, [{chip, {credit, ?ERX_WIFI_IND_CREDIT}} | Start]};
+event({chip, Description}, State, _Ctx) ->
+    {State#{chip := Description}, []};
+event({radio, {down, no_firmware} = Down}, #{radio := Radio} = State, _Ctx) ->
+    {State#{radio := Down}, replies(starters(Radio), {error, eio})};
+event(started, #{radio := {starting, Country, Writers}} = State, Ctx) ->
+    {Up, Scan} = scan(State#{radio := up, country := Country}, [], Ctx),
+    {Up, replies(Writers, ok) ++ Scan};
+event({start_refused, Status}, #{radio := {starting, _, Writers}} = State, _Ctx) ->
+    {State#{radio := {down, country_refused}},
+     [{log, {start_refused, Status}} | replies(Writers, {error, einval})]};
+event({scan_result, Ref, Bss}, #{scan := #{ref := Ref, found := Found} = Scan, counts := Counts} = State, _Ctx) ->
+    {Kept, Dropped} = keep(Bss, Found),
+    {State#{scan := Scan#{found := Kept}, counts := count(bss_dropped, Dropped, Counts)}, []};
+event({scan_end, Ref, _End}, #{scan := #{ref := Ref, waiters := Waiters, found := Found}} = State, #{now := Now}) ->
+    #{verdicts := Table} = erx_wifi_choose:choose(choice_view(State, table(Found), Now)),
+    {Next, Timer} = backoff(State#{scan := none, table := Table}),
+    {Next, Timer ++ replies(Waiters, ok)};
+event({deadline, scan}, #{radio := up, scan := none, want := Want} = State, Ctx) when Want =/= none ->
+    scan(State, [], Ctx);
+event({ctl, From, Command}, State, Ctx) ->
+    ctl(Command, From, State, Ctx);
+event(_Unexpected, State, _Ctx) ->
+    %% An indication the state does not wait for: a result or an end of a scan no
+    %% longer in flight, an answer to no start, a deadline the state has outlived.
+    {State, []}.
+
+ctl(scan, From, #{radio := up, scan := none} = State, Ctx) ->
+    scan(State, [From], Ctx);
+ctl(scan, From, #{radio := up, scan := #{waiters := Waiters} = Scan} = State, _Ctx) ->
+    {State#{scan := Scan#{waiters := [From | Waiters]}}, []};
+ctl(scan, From, State, _Ctx) ->
+    {State, replies([From], {error, eio})};
+ctl({country, _}, From, #{radio := {down, no_firmware}} = State, _Ctx) ->
+    {State, replies([From], {error, eio})};
+ctl({country, Country}, From, #{radio := {down, _}, chip := Chip} = State, _Ctx) ->
+    Start = case Chip of
+                none -> [];
+                #{} -> [{chip, {start, Country}}]
+            end,
+    {State#{radio := {starting, Country, [From]}}, Start};
+ctl({country, _}, From, State, _Ctx) ->
+    {State, replies([From], {error, ebusy})};
+ctl(_Command, From, State, _Ctx) ->
+    {State, replies([From], {error, enotsup})}.
+
+%% A scan started with its waiting writers. It is passive: no configuration block asks
+%% to probe for its SSID.
+scan(State, Waiters, #{ref := Ref}) ->
+    {State#{scan := #{ref => Ref, waiters => Waiters, found => #{}}}, [{chip, {scan, Ref, #{ssids => []}}}]}.
+
+%% The next scan's timer after a scan's end, the interval doubling up to its cap.
+backoff(#{want := none} = State) ->
+    {State, []};
+backoff(#{backoff := Ms} = State) ->
+    {State#{backoff := min(2 * Ms, ?ERX_WIFI_SCAN_MAX)}, [{timer, scan, Ms}]}.
+
+%% Found with Bss merged in, and how many BSSIDs that dropped: a known BSSID keeps the
+%% stronger report, a new one is kept while there is room and otherwise takes the
+%% weakest one's place when it is stronger.
+keep(#{bssid := Bssid, signal := Signal} = Bss, Found) ->
+    case Found of
+        #{Bssid := #{signal := Kept}} when Signal > Kept -> {Found#{Bssid := Bss}, 0};
+        #{Bssid := _} -> {Found, 0};
+        #{} when map_size(Found) < ?ERX_WIFI_BSS_MAX -> {Found#{Bssid => Bss}, 0};
+        #{} ->
+            case lists:min([{Weak, Id} || Id := #{signal := Weak} <- Found]) of
+                {Weak, Weakest} when Weak < Signal -> {(maps:remove(Weakest, Found))#{Bssid => Bss}, 1};
+                _ -> {Found, 1}
+            end
+    end.
+
+%% The scan's table, strongest first, then by address.
+table(Found) ->
+    [Bss || {_, _, Bss} <- lists:sort([{-Signal, Id, Bss} || Id := #{signal := Signal} = Bss <- Found])].
+
+%% The choice's view: no configuration blocks, the names unavailable and no marks, as
+%% nothing here reads the configuration or asks the key holder.
+choice_view(#{chip := #{cap := Cap, mfp := Mfp}, want := Want, memory := Memory}, Bsss, Now) ->
+    #{blocks => #{}, names => unavailable, marks => [], bsss => Bsss, memory => Memory, want => Want,
+      chip => #{sae_ext => lists:member(<<"sae_ext">>, Cap), mfp => Mfp}, joined => none, now => Now}.
+
+starters({starting, _, Writers}) -> Writers;
+starters(_Radio) -> [].
+
+replies(Writers, Answer) ->
+    [{reply, From, Answer} || From <- Writers].
+
+count(_Reason, 0, Counts) -> Counts;
+count(Reason, N, Counts) -> maps:update_with(Reason, fun(C) -> C + N end, N, Counts).

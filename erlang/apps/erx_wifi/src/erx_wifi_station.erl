@@ -3,56 +3,90 @@
 
 -module(erx_wifi_station).
 -moduledoc """
-The station (docs/design-wifi.md, "The station"), as far as it is built: the process
-that keeps the chip's description and reports what `/proc/wifi` shows of the chip and
-the radio. erx_wifi_sup starts it before the chip process, which sends it `{chip,
-Description}` once its firmware runs and before it offers `wlan0` ("The chip's
-description"), to the station's registered name, so a chip process that finds no
-station ends instead of leaving `/proc` without its chip.
+The station (docs/design-wifi.md, "The station"): the process around erx_wifi_sta's
+pure step, which decides everything. The process performs the step's actions, sending a
+request to the chip process, answering a `ctl` writer or logging a refused start; owns
+the one timer, the scan's; and gives each step the time and a fresh reference.
 
-The station keeps the description as the chip process sent it and parses none of it:
-the firmware's texts stay the bytes the firmware sent, which reach a sink only through
-that sink's escaping function. No country is configured yet, so the radio is `down`
-with the reason `no_country`, and the country is unset; where the chip process found no
-firmware configured it says so, `{radio, {down, no_firmware}}`, and the radio is down with
-that reason, which no country changes. view/1 answers the view; the
-chip is `none` until the description has come. A second description replaces the first.
+erx_wifi_sup starts it before the chip process, which sends it `{chip, Description}`
+once its firmware runs and before it offers `wlan0` ("The chip's description"), to the
+station's registered name, so a chip process that finds no station ends instead of
+leaving `/proc` without its chip. The chip process's indications (erx_wifi_mlme) arrive
+as messages too, and the station's requests go to the chip process's registered name.
+
+The description is kept as the chip process sent it and none of it is parsed: the
+firmware's texts stay the bytes the firmware sent, which reach a sink only through that
+sink's escaping function. view/1 answers erx_wifi_sta's view; ctl/1 is a `ctl` write,
+answered when the step answers it.
 """.
 -behaviour(gen_server).
 
--export([start_link/0, view/1]).
+-export([start_link/0, start_link/1, view/1, ctl/1]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 -export_type([view/0]).
 
--doc """
-What the station reports: the chip's description or `none` before it has come, the
-country or `none` while none is set, and the radio's state with its reason.
-""".
--type view() :: #{chip := none | erx_bwfm_talk:description(), country := none,
-                  radio := {down, no_country | no_firmware}}.
+-doc "What the station reports: erx_wifi_sta's view.".
+-type view() :: erx_wifi_sta:view().
 
--doc "Starts the station, registered under its module's name.".
+-doc "Starts the station, registered under its module's name, with the default options.".
 -spec start_link() -> {ok, pid()}.
 start_link() ->
-    gen_server:start_link({local, ?MODULE}, ?MODULE, [], []).
+    start_link(#{}).
+
+-doc """
+Starts the station, registered under its module's name. Options: `chip`, where the
+station's requests go (erx_bwfm's registered name by default).
+""".
+-spec start_link(#{chip => pid() | atom()}) -> {ok, pid()}.
+start_link(Options) ->
+    gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
 -doc "The station's view, answered within Wait milliseconds or exiting as gen_server:call/3 does.".
 -spec view(timeout()) -> view().
 view(Wait) ->
     gen_server:call(?MODULE, view, Wait).
 
-init([]) ->
-    {ok, #{chip => none, country => none, radio => {down, no_country}}}.
+-doc """
+One `ctl` command, answered when the station answers it: `scan` at the scan's end,
+`country` when the chip process has started the radio or refused the country.
+""".
+-spec ctl(erx_wifi_sta:command()) -> erx_wifi_sta:answer().
+ctl(Command) ->
+    gen_server:call(?MODULE, {ctl, Command}, infinity).
 
-handle_call(view, _From, View) ->
-    {reply, View, View}.
+init(Options) ->
+    {ok, #{sta => erx_wifi_sta:new(), chip => maps:get(chip, Options, erx_bwfm), timer => none}}.
 
-handle_cast(_Request, View) ->
-    {noreply, View}.
+handle_call(view, _From, #{sta := Sta} = Station) ->
+    {reply, erx_wifi_sta:view(Sta), Station};
+handle_call({ctl, Command}, From, Station) ->
+    {noreply, step({ctl, From, Command}, Station)}.
 
-handle_info({chip, #{} = Description}, View) ->
-    {noreply, View#{chip := Description}};
-handle_info({radio, {down, no_firmware} = Radio}, View) ->
-    {noreply, View#{radio := Radio}};
-handle_info(_Message, View) ->
-    {noreply, View}.
+handle_cast(_Request, Station) ->
+    {noreply, Station}.
+
+%% The scan timer's deadline, taken only from the timer last set: a cancelled one's
+%% message may already be queued.
+handle_info({timeout, Timer, scan}, #{timer := Timer} = Station) ->
+    {noreply, step({deadline, scan}, Station#{timer := none})};
+handle_info({timeout, _Stale, scan}, Station) ->
+    {noreply, Station};
+handle_info(Indication, Station) ->
+    {noreply, step(Indication, Station)}.
+
+step(Event, #{sta := Sta} = Station) ->
+    {Next, Actions} = erx_wifi_sta:step(Sta, Event, #{now => erlang:monotonic_time(millisecond), ref => make_ref()}),
+    lists:foldl(fun act/2, Station#{sta := Next}, Actions).
+
+act({chip, Request}, #{chip := Chip} = Station) ->
+    Chip ! Request,
+    Station;
+act({reply, From, Answer}, Station) ->
+    gen_server:reply(From, Answer),
+    Station;
+act({timer, scan, Ms}, #{timer := Old} = Station) ->
+    Old =:= none orelse erlang:cancel_timer(Old),
+    Station#{timer := erlang:start_timer(Ms, self(), scan)};
+act({log, {start_refused, Status}}, Station) ->
+    logger:notice("wifi: the firmware refused the country, status ~b", [Status]),
+    Station.

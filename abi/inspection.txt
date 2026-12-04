@@ -107,7 +107,7 @@ inspection 1
   atoms wifi_address_source chip random
   text wifi_country 2
   atoms wifi_radio up down
-  atoms wifi_radio_reason no_country no_firmware
+  atoms wifi_radio_reason no_country starting country_refused no_firmware
   text wifi_count_reason 32
   tuple wifi_count wifi_count_reason count
   list wifi_counts wifi_count 64

@@ -37,7 +37,7 @@ class ErxWifiRecordsTest < Minitest::Test
              replacement: 'attr counts wifi_counts reporters runtime visible any',
              catching_case: 'a_scoped_reader_sees_only_the_public_attributes_test'),
     Seed.new(fault: 'an unset country shown as a made-up one', file: RECORDS,
-             anchor: '#{country => {error, unset},', replacement: '#{country => {ok, <<"US">>},',
+             anchor: 'country(none) -> {error, unset};', replacement: 'country(none) -> {ok, <<"US">>};',
              catching_case: 'before_the_description_test'),
     Seed.new(fault: 'the station started after the chip', file: SUP,
              anchor: '[#{id => erx_wifi_station, start => {erx_wifi_station, start_link, []}},' \

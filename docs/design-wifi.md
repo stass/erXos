@@ -1427,7 +1427,8 @@ their confirmed installation.
 
 **Credit.** Three indications are the air's or the firmware's to
 repeat: `scan_result`, `eapol` and a received `auth_frame`. The station
-grants the chip process `wifi_ind_credit`, 32 of them, when it starts,
+grants the chip process `wifi_ind_credit`, 32 of them, when the chip
+process first describes itself,
 and after each step that took any returns as many with `{credit, N}`;
 the chip process spends one per such indication and drops one that
 finds none, counted as `ind_dropped` by kind. Dropping the newest is
@@ -1469,8 +1470,9 @@ features, and erXos has one chip.
 
 `erx_wifi_station` is one process around one pure function,
 `erx_wifi_sta:step(State, Event, Ctx) -> {State, Actions}`. The process
-performs the actions, owns the timers, and gives every step the time
-and 32 fresh random bytes in `Ctx`; the function reads nothing else.
+performs the actions, owns the timers, and gives every step the time,
+a fresh reference for a request it may make and 32 fresh random bytes
+in `Ctx`; the function reads nothing else.
 It is made of three parts, each a pure module with one job, and a thin
 lifecycle around them:
 

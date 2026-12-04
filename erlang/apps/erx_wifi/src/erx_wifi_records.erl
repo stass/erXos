@@ -15,8 +15,9 @@ words, one space between them, as the bytes the firmware sent, which `/proc` and
 other sink escape, `mfp`,
 and the address in its colon form with its source, `chip` or `random`. Before the
 description has come each of them is `unknown`. The country, while none is set, is
-`{error, unset}`, and the radio is `down` with the reason `no_country`, or `no_firmware`
-where the chip process found no firmware configured. The counts are
+`{error, unset}`; the radio is `up`, its reason `{error, unset}`, or `down` with its
+reason: `no_country`, `starting`, `country_refused`, or `no_firmware` where the chip
+process found no firmware configured. The counts are
 each tagged reason as its words, `sdpcm checksum` for `{sdpcm, checksum}`, with its count,
 in the words' order, and `keeper` names the chip process that counted them, since the
 counts start again with it; the schema shows both to the machine-wide scope alone.
@@ -60,10 +61,17 @@ wifi(Station, Counts) ->
 
 %% The station's attributes: the chip's from its description, unknown before it has come;
 %% the country and the radio from the station's own state.
-station({ok, #{chip := Chip, country := none, radio := {Radio, Reason}}}) ->
-    (chip(Chip))#{country => {error, unset}, radio => {ok, Radio}, radio_reason => {ok, Reason}};
+station({ok, #{chip := Chip, country := Country, radio := Radio}}) ->
+    maps:merge(chip(Chip), (radio(Radio))#{country => country(Country)});
 station(Missed) when Missed =:= unknown; element(1, Missed) =:= timeout ->
     #{Key => Missed || Key <- [country, radio, radio_reason | chip_keys()]}.
+
+country(none) -> {error, unset};
+country(Country) -> {ok, Country}.
+
+%% The radio and why it is down; an up radio has no reason.
+radio(up) -> #{radio => {ok, up}, radio_reason => {error, unset}};
+radio({down, Reason}) -> #{radio => {ok, down}, radio_reason => {ok, Reason}}.
 
 chip(#{id := Id, rev := Rev, firmware := Firmware, clm := Clm, cap := Cap, mfp := Mfp,
        address := {Source, Mac}}) ->

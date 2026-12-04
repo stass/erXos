@@ -1,0 +1,174 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% erx_wifi_sta's lifecycle (docs/design-wifi.md, "Scanning and the lifecycle", "The
+%% country" and "Verification"), as scenarios over the pure step with a scripted time:
+%% the radio down until the chip process answers a country, `ctl`'s answers, one scan
+%% in flight, the table merged per BSSID and bounded while the scan runs, the backoff,
+%% the credit and the verdicts with the names unavailable.
+-module(erx_wifi_sta_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+
+-define(CC, <<"DE">>).
+
+description() ->
+    #{id => 16#4345, rev => 6, firmware => <<"fw">>, clm => <<"clm">>, cap => [<<"sta">>], mfp => true,
+      address => {chip, <<2, 0, 0, 0, 0, 1>>}}.
+
+writer(Tag) -> {self(), Tag}.
+
+step(State, Event) -> step(State, Event, 0).
+step(State, Event, Now) -> erx_wifi_sta:step(State, Event, #{now => Now, ref => make_ref()}).
+
+%% Steps State through Events, ignoring the actions.
+steps(State, Events) ->
+    lists:foldl(fun(Event, S) -> element(1, step(S, Event)) end, State, Events).
+
+scan_ref(Actions) ->
+    [Ref] = [Ref || {chip, {scan, Ref, #{ssids := []}}} <- Actions],
+    Ref.
+
+%% A station with the radio up and its first scan in flight, and that scan's reference.
+up() ->
+    Described = steps(erx_wifi_sta:new(), [{chip, description()}, {ctl, writer(country), {country, ?CC}}]),
+    {Up, Actions} = step(Described, started),
+    {Up, scan_ref(Actions)}.
+
+rsn() ->
+    {rsn, #{akms => [psk], pairwise => [ccmp], group => ccmp, mfpc => false, mfpr => false}}.
+
+bss(Id, Signal) -> bss(Id, Signal, <<>>).
+bss(Id, Signal, Elements) ->
+    #{bssid => <<Id:48>>, ssid => <<"net">>, signal => Signal, noise => -95, channel => 6, beacon => 100,
+      capability => 16#11, rates => <<>>, elements => Elements, security => rsn(), h2e => false}.
+
+table(State) -> [Bss || {Bss, _} <- maps:get(table, erx_wifi_sta:view(State))].
+
+radio(State) -> maps:get(radio, erx_wifi_sta:view(State)).
+
+no_scan_before_a_country_test() ->
+    {Described, Granted} = step(erx_wifi_sta:new(), {chip, description()}),
+    ?assertEqual([{chip, {credit, 32}}], Granted),
+    ?assertEqual({down, no_country}, radio(Described)),
+    ?assertEqual({Described, [{reply, writer(s), {error, eio}}]}, step(Described, {ctl, writer(s), scan})),
+    ?assertEqual({Described, []}, step(Described, {deadline, scan})).
+
+a_country_is_answered_when_the_chip_process_answers_test() ->
+    Described = steps(erx_wifi_sta:new(), [{chip, description()}]),
+    {Starting, Start} = step(Described, {ctl, writer(c), {country, ?CC}}),
+    ?assertEqual([{chip, {start, ?CC}}], Start),
+    ?assertMatch(#{radio := {down, starting}, country := none}, erx_wifi_sta:view(Starting)),
+    ?assertEqual({Starting, [{reply, writer(s), {error, eio}}]}, step(Starting, {ctl, writer(s), scan})),
+    ?assertEqual({Starting, []}, step(Starting, {deadline, scan})),
+    ?assertEqual({Starting, [{reply, writer(f), {error, ebusy}}]},
+                 step(Starting, {ctl, writer(f), {country, <<"FR">>}})),
+    {Up, Started} = step(Starting, started),
+    ?assertMatch([{reply, {_, c}, ok}, {chip, {scan, _, #{ssids := []}}}], Started),
+    ?assertMatch(#{radio := up, country := ?CC}, erx_wifi_sta:view(Up)),
+    ?assertEqual({Up, [{reply, writer(f), {error, ebusy}}]}, step(Up, {ctl, writer(f), {country, <<"FR">>}})).
+
+a_country_written_before_the_chip_is_described_is_handed_once_it_is_test() ->
+    {Starting, Waiting} = step(erx_wifi_sta:new(), {ctl, writer(c), {country, ?CC}}),
+    ?assertEqual([], Waiting),
+    ?assertEqual({down, starting}, radio(Starting)),
+    {Described, Actions} = step(Starting, {chip, description()}),
+    ?assertEqual([{chip, {credit, 32}}, {chip, {start, ?CC}}], Actions),
+    ?assertMatch({_, []}, step(Described, {chip, description()})).
+
+a_refused_country_leaves_the_radio_down_test() ->
+    Starting = steps(erx_wifi_sta:new(), [{chip, description()}, {ctl, writer(c), {country, ?CC}}]),
+    {Refused, Actions} = step(Starting, {start_refused, -20}),
+    ?assertEqual([{log, {start_refused, -20}}, {reply, writer(c), {error, einval}}], Actions),
+    ?assertMatch(#{radio := {down, country_refused}, country := none}, erx_wifi_sta:view(Refused)),
+    ?assertMatch({_, [{reply, _, {error, eio}}]}, step(Refused, {ctl, writer(s), scan})),
+    ?assertMatch({_, [{chip, {start, <<"FR">>}}]}, step(Refused, {ctl, writer(c), {country, <<"FR">>}})).
+
+no_firmware_refuses_a_country_test() ->
+    Starting = steps(erx_wifi_sta:new(), [{ctl, writer(c), {country, ?CC}}]),
+    {None, Actions} = step(Starting, {radio, {down, no_firmware}}),
+    ?assertEqual([{reply, writer(c), {error, eio}}], Actions),
+    ?assertEqual({None, [{reply, writer(d), {error, eio}}]}, step(None, {ctl, writer(d), {country, ?CC}})).
+
+a_second_scan_waits_for_the_one_in_flight_test() ->
+    {Up, Ref} = up(),
+    {Waiting, []} = step(Up, {ctl, writer(a), scan}),
+    {Both, []} = step(Waiting, {ctl, writer(b), scan}),
+    {Ended, Actions} = step(Both, {scan_end, Ref, ok}),
+    ?assertEqual([], [Scan || {chip, {scan, _, _}} = Scan <- Actions]),
+    ?assertEqual(lists:sort([writer(a), writer(b)]), lists:sort([From || {reply, From, ok} <- Actions])),
+    {_, Again} = step(Ended, {ctl, writer(c), scan}),
+    ?assertMatch([{chip, {scan, _, _}}], Again).
+
+a_scan_end_replaces_the_table_with_what_it_found_test() ->
+    {Up, Ref} = up(),
+    Found = steps(Up, [{scan_result, Ref, bss(1, -60)}, {scan_result, Ref, bss(2, -50)}]),
+    {TimedOut, _} = step(Found, {scan_end, Ref, timeout}),
+    ?assertEqual([bss(2, -50), bss(1, -60)], table(TimedOut)),
+    {Scanning, Actions} = step(TimedOut, {ctl, writer(s), scan}),
+    Next = scan_ref(Actions),
+    {Aborted, _} = step(steps(Scanning, [{scan_result, Next, bss(3, -70)}]), {scan_end, Next, aborted}),
+    ?assertEqual([bss(3, -70)], table(Aborted)).
+
+a_bss_reported_twice_is_kept_once_as_its_stronger_report_test() ->
+    {Up, Ref} = up(),
+    Merged = steps(Up, [{scan_result, Ref, bss(1, -70, <<"a">>)}, {scan_result, Ref, bss(1, -50, <<"b">>)},
+                        {scan_result, Ref, bss(1, -50, <<"c">>)}, {scan_result, Ref, bss(1, -80, <<"d">>)}]),
+    {Ended, _} = step(Merged, {scan_end, Ref, ok}),
+    ?assertEqual([bss(1, -50, <<"b">>)], table(Ended)),
+    ?assertEqual(#{}, maps:get(counts, erx_wifi_sta:view(Ended))).
+
+a_thousand_bsss_leave_the_strongest_64_test() ->
+    {Up, Ref} = up(),
+    rand:seed(exsss, {1, 2, 3}),
+    Ids = [Id || {_, Id} <- lists:sort([{rand:uniform(), Id} || Id <- lists:seq(1, 1000)])],
+    %% The bound holds while the scan runs, so the case reads the scan's working set,
+    %% which the view does not show until the end.
+    Scanned = lists:foldl(fun(Id, State) ->
+                                  {Next, _} = step(State, {scan_result, Ref, bss(Id, -Id)}),
+                                  #{scan := #{found := Found}} = Next,
+                                  ?assert(map_size(Found) =< 64),
+                                  Next
+                          end, Up, Ids),
+    %% A newcomer as strong as the weakest kept, -64, takes no place.
+    {Ended, _} = step(steps(Scanned, [{scan_result, Ref, bss(2000, -64)}]), {scan_end, Ref, ok}),
+    ?assertEqual([bss(Id, -Id) || Id <- lists:seq(1, 64)], table(Ended)),
+    ?assertEqual(#{bss_dropped => 937}, maps:get(counts, erx_wifi_sta:view(Ended))).
+
+the_backoff_doubles_from_1_s_to_60_s_test() ->
+    {Up, Ref} = up(),
+    {_, _, Intervals} =
+        lists:foldl(fun(_, {State, Scan, Acc}) ->
+                            {Ended, Ending} = step(State, {scan_end, Scan, ok}),
+                            [Ms] = [Ms || {timer, scan, Ms} <- Ending],
+                            {Due, Scanning} = step(Ended, {deadline, scan}),
+                            {Due, scan_ref(Scanning), [Ms | Acc]}
+                    end, {Up, Ref, []}, lists:seq(1, 9)),
+    ?assertEqual([1000, 2000, 4000, 8000, 16000, 32000, 60000, 60000, 60000], lists:reverse(Intervals)).
+
+a_deadline_finds_the_scan_in_flight_test() ->
+    {Up, _Ref} = up(),
+    ?assertEqual({Up, []}, step(Up, {deadline, scan})).
+
+every_result_returns_its_credit_test() ->
+    {Up, Ref} = up(),
+    {Found, Taken} = step(Up, {scan_result, Ref, bss(1, -60)}),
+    ?assertEqual([{chip, {credit, 1}}], Taken),
+    {Stale, Late} = step(Found, {scan_result, make_ref(), bss(2, -40)}),
+    ?assertEqual([{chip, {credit, 1}}], Late),
+    ?assertEqual(Found, Stale),
+    ?assertEqual({Found, []}, step(Found, {scan_end, make_ref(), ok})),
+    {_, Ending} = step(Found, {scan_end, Ref, ok}),
+    ?assertEqual([], [Credit || {chip, {credit, _}} = Credit <- Ending]).
+
+with_the_names_unavailable_every_protected_bss_is_keys_unavailable_test() ->
+    {Up, Ref} = up(),
+    Protected = [bss(1, -40), (bss(2, -50))#{security := legacy}],
+    {Ended, _} = step(steps(Up, [{scan_result, Ref, Bss} || Bss <- Protected]), {scan_end, Ref, ok}),
+    ?assertEqual([{Bss, {refused, keys_unavailable}} || Bss <- Protected], maps:get(table, erx_wifi_sta:view(Ended))).
+
+commands_not_served_answer_enotsup_test() ->
+    {Up, _} = up(),
+    [?assertEqual({State, [{reply, writer(x), {error, enotsup}}]}, step(State, {ctl, writer(x), Command}))
+     || State <- [erx_wifi_sta:new(), Up],
+        Command <- [{ssid, <<"net">>}, {ssid_open, <<"net">>}, ssid_any, leave, names, reconfigure]].

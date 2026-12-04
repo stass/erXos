@@ -25,6 +25,7 @@ only through that sink's escaping function. erx_wifi_choose decides from the
 security fields; `/proc` and ifconfig show the rest.
 """.
 
+-export([repeatable/1]).
 -export_type([request/0, indication/0, country/0, spec/0, scan_end/0, bss/0, bssid/0, ssid/0]).
 
 -doc "A BSS's address.".
@@ -60,3 +61,14 @@ firmware's status, which the station only reports.
 """.
 -type indication() :: started | {start_refused, integer()} | {scan_result, reference(), bss()}
                     | {scan_end, reference(), scan_end()}.
+
+-doc """
+Whether an indication is one of the three the air or the firmware may repeat, a
+`scan_result`, an `eapol` or a received `auth_frame`: the chip process spends a unit
+of the station's credit on each and the station returns it ("Credit").
+""".
+-spec repeatable(term()) -> boolean().
+repeatable({scan_result, _, _}) -> true;
+repeatable({eapol, _, _}) -> true;
+repeatable({auth_frame, _, _}) -> true;
+repeatable(_Indication) -> false.

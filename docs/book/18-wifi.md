@@ -214,10 +214,11 @@ The station is three pure modules
 station's process passes values between them.*
 
 A thin process, `erx_wifi_station`, performs their actions, owns the
-timers and hands each step the time and 32 fresh random bytes, so no
-core reads a clock or a random source. The split follows the WLAN
+timers and hands each step the time, a fresh reference and 32 fresh
+random bytes, so no core reads a clock or a random source. The split follows the WLAN
 stack of Fuchsia, Google's operating system. The three modules are
-built, with host tests; the process is designed and not built.
+built, with host tests; the process runs the radio's start and the
+scans; the join machine is designed and not built into it.
 
 The radio stays off until the station has a country, because the
 rules for which channels a radio may use differ by country and the

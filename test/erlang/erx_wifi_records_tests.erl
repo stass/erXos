@@ -85,7 +85,7 @@ collect_asks_the_processes_test_() ->
         ?assertEqual({runtime, unknown}, maps:get(chip, Absent)),
         ?assertEqual({runtime, unknown}, maps:get(counts, Absent)),
         process_flag(trap_exit, true),
-        {ok, Station} = erx_wifi_station:start_link(),
+        {ok, Station} = erx_wifi_station:start_link(#{chip => self()}),
         {ok, #{attrs := Before}} = erx_wifi_records:collect([wifi]),
         ?assertEqual({runtime, unknown}, maps:get(chip, Before)),
         ?assertEqual({runtime, {ok, down}}, maps:get(radio, Before)),
@@ -126,6 +126,20 @@ no_firmware_test() ->
     #{attrs := Attrs} = record({ok, #{chip => none, country => none, radio => {down, no_firmware}}},
                                {ok, {self(), #{}}}),
     ?assertEqual({runtime, {ok, no_firmware}}, maps:get(radio_reason, Attrs)).
+
+%% The radio while its start is in flight, after a refused country, and up with the
+%% country the firmware took, which has no reason.
+the_radio_through_its_start_test() ->
+    Attrs = fun(Country, Radio) ->
+                    #{attrs := A} = record({ok, #{chip => none, country => Country, radio => Radio}}, {ok, {self(), #{}}}),
+                    maps:with([country, radio, radio_reason], A)
+            end,
+    ?assertEqual(#{country => {runtime, {error, unset}}, radio => {runtime, {ok, down}},
+                   radio_reason => {runtime, {ok, starting}}}, Attrs(none, {down, starting})),
+    ?assertEqual(#{country => {runtime, {error, unset}}, radio => {runtime, {ok, down}},
+                   radio_reason => {runtime, {ok, country_refused}}}, Attrs(none, {down, country_refused})),
+    ?assertEqual(#{country => {runtime, {ok, <<"DE">>}}, radio => {runtime, {ok, up}},
+                   radio_reason => {runtime, {error, unset}}}, Attrs(<<"DE">>, up)).
 
 %%% Helpers
 
