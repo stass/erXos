@@ -569,7 +569,7 @@ facet.
 **The firmware's supplicant, or its own SAE.** The firmware can run
 WPA2's handshake, which would hide the checks of section 18.3.2 inside
 a blob, and SAE from a password, which would hand the password to the
-chip. erXos turns the first off and refuses the second; a firmware
+chip. erXos never turns the first on and refuses the second; a firmware
 without external SAE means WPA3 is reported unsupported.
 
 **One score, or separate parts.** The station could rank access points

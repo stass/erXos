@@ -502,9 +502,9 @@ conversation_runs_to_the_description_test_() ->
         ?assertEqual([<<"ver">>, <<"cur_etheraddr">>, <<"clmload">>, <<"clmload">>, <<"clmver">>, <<"cap">>, <<"mfp">>,
                       <<"event_msgs">>, ?ERX_BWFM_COMMAND_SET_PM, <<"join_pref">>, <<"mpc">>, <<"txbf">>,
                       ?ERX_BWFM_COMMAND_SET_INFRA, ?ERX_BWFM_COMMAND_SET_AP, <<"arp_ol">>, <<"arpoe">>, <<"ndoe">>,
-                      <<"toe">>, <<"sup_wpa">>, <<"roam_off">>], Requests),
+                      <<"roam_off">>], Requests),
         Sets = maps:from_list([{Name, Value} || {set, Name, Value} <- Log]),
-        ?assertMatch(#{<<"roam_off">> := <<1:32/little>>, <<"sup_wpa">> := <<0:32>>, <<"mpc">> := <<1:32/little>>,
+        ?assertMatch(#{<<"roam_off">> := <<1:32/little>>, <<"mpc">> := <<1:32/little>>,
                        <<"join_pref">> := <<4, 2, 8, 1, 1, 2, 0, 0>>}, Sets),
         Mask = maps:get(<<"event_msgs">>, Sets),
         ?assertEqual(18, byte_size(Mask)),
@@ -597,14 +597,27 @@ a_setting_both_drivers_pass_over_is_logged_test_() ->
         stop(Host)
     end}.
 
-%% A setting whose refusal a driver ends on, `toe`, ends the process with its status.
+%% A setting whose refusal a driver ends on, `mpc`, ends the process with its status.
 a_setting_refused_ends_the_bring_up_test_() ->
     {timeout, 30, fun() ->
         capture_log(),
-        Host = host(cyw43455(#{plan => [{{control, <<"toe">>}, {error, -23}}]})),
+        Host = host(cyw43455(#{plan => [{{control, <<"mpc">>}, {error, -23}}]})),
         Chip = chip(),
         MRef = monitor(process, Chip),
-        ?assertEqual({shutdown, {control, toe, -23}}, down(MRef, Chip)),
+        ?assertEqual({shutdown, {control, mpc, -23}}, down(MRef, Chip)),
+        stop(Host)
+    end}.
+
+%% The Pi 4's firmware, 7.45.286, refuses `toe` and `sup_wpa` with -23 (unsupported); the
+%% process sets neither, so a chip refusing both still reaches the description.
+the_settings_the_pi_firmware_refuses_are_not_made_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, <<"toe">>}, {error, -23}},
+                                        {{control, <<"sup_wpa">>}, {error, -23}}]})),
+        Chip = chip(),
+        ?assertMatch(#{mfp := false}, description(Chip, 100)),
+        stop(Chip),
         stop(Host)
     end}.
 
@@ -652,7 +665,7 @@ files_are_written_from_their_binaries_test_() ->
     end}.
 
 %% The conversation sends ceil(C / 1,400) clmload requests and every other request once,
-%% 19 of them with the address replaced.
+%% 17 of them with the address replaced.
 conversation_sends_each_request_once_test_() ->
     {timeout, 120, fun() ->
         capture_log(),
@@ -665,7 +678,7 @@ conversation_sends_each_request_once_test_() ->
         {Clm, Others} = lists:partition(fun(Name) -> Name =:= <<"clmload">> end, Requests),
         ?assert(length(Clm) =< (2676 + 1399) div 1400),
         ?assertEqual([<<"cur_etheraddr">>], Others -- lists:usort(Others)),
-        ?assertEqual(19, length(Others)),
+        ?assertEqual(17, length(Others)),
         stop(Chip),
         stop(Host)
     end}.

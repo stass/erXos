@@ -115,7 +115,7 @@ look is erXos's own.
 | F2FS (Lee and others 2015) | The read-write file system's design, implemented in Erlang | [Chapter 16](16-storage.md#164-erxoss-f2fs) |
 | Merkle's hash tree (1987) | Each block of a read-only system image checked against one root hash | [Chapter 16](16-storage.md#162-read-only-system-images) |
 | The Raspberry Pi firmware's `tryboot` | Updates through two slots and a trial boot | [Chapter 16](16-storage.md#166-updates-through-two-slots) |
-| OpenBSD's `bwfm(4)` | The WiFi driver's model, the chip's supplicant off | [Chapter 18](18-wifi.md#181-wifi-on-the-cyw43455) |
+| OpenBSD's `bwfm(4)` | The WiFi driver's model, the handshakes in the host | [Chapter 18](18-wifi.md#181-wifi-on-the-cyw43455) |
 | Fuchsia's WLAN stack | Policy apart from the state machine, its transitions written once | [Chapter 18](18-wifi.md#182-the-station-three-pure-parts) |
 | wpa_supplicant | The states of SAE's public half | [Chapter 18](18-wifi.md#183-keys) |
 | Cheshire and Baker, COBS (1999) | The framing of the host link over a serial line | [Chapter 21](21-live-machine.md#214-how-code-gets-into-a-domain) |

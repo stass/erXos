@@ -951,13 +951,10 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the `sdio` record carries none of the quirks the design lists (32-bit access, the capabilities replaced, no
   high-speed enable, the base clock from `clock`), so `erx_sdio_host` holds the largest block, 1,024 bytes, as its
   own constant, and its clock is 0. The record and its kinds row take them as data.
-* [Medium] WiFi, the legacy controller's base clock ([design-wifi.md](design-wifi.md#facts-this-design-does-not-have), F4;
-  [design-board-sensors.md](design-board-sensors.md#device-clocks)): the root asks the firmware for the EMMC clock's
-  configured rate through the controller's clock row and the record carries it, and the SDIO host clocks the bus from
-  it. On the board the firmware answers 250,000,000 Hz configured and 250,000,496 Hz measured, and from the measured
-  base the card came up at 20,833,374 Hz, divided by 12. Still open: a board run showing the card at 25,000,000 Hz,
-  the configured base divided by 10; whether a throttle or a PLL change only lowers the EMMC clock, the premise of
-  the configured base; and whether `config.txt` moves the rate.
+* [Medium] WiFi, the firmware's supplicant ([design-wifi.md](design-wifi.md#the-chip), Settings): the bring-up never
+  turns it on but cannot turn it off, since the Pi 4's firmware refuses `sup_wpa` with -23. Whether a firmware that
+  has one starts with it off is unverified; a W4 board join that shows every EAPOL frame reaching the station settles
+  it for 7.45.286. A firmware that took the handshake itself holds no PMK, so it would fail the join (inferred).
 * [Medium] WiFi, the SDIO fields as ABI ([design-wifi.md](design-wifi.md#untrusted-input)): R4 and R5, the CCCR's
   bits, the FBR offsets and the client's function-0 registers are macros in `erx_sdio_card` and `erx_sdio`, not
   layouts of `abi/formats/sdio.txt` as the CMD52 and CMD53 arguments and the CCCR's offsets are. Declare them there as `wire_le` layouts with `bits`

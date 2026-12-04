@@ -46,8 +46,8 @@ next request, the description, or the end.
 %% The settings whose refusal both drivers pass over: `txbf` (OpenBSD bwfm.c:553; brcmfmac
 %% common.c:467-468), `ap` 0 (bwfm.c:556; cfg80211.c:5566-5568) and the offloads (bwfm.c:
 %% 559-561; core.c:113-134). Every other setting's refusal ends the bring-up, as one driver
-%% or both end theirs (bwfm.c:469-551; common.c:420-460; cfg80211.c:1479-1484, 7982-7984,
-%% 7095-7099), or as only OpenBSD makes it (`toe`, `sup_wpa` 0) or only brcmfmac (`roam_off`).
+%% or both end theirs (bwfm.c:469-551; common.c:420-460; cfg80211.c:1479-1484, 7982-7984),
+%% and `roam_off`'s, which only brcmfmac makes and ends on (cfg80211.c:7095-7099).
 -define(PASSED_OVER, [txbf, ap, arp_ol, arpoe, ndoe]).
 
 -doc """
@@ -165,7 +165,8 @@ setting(Notes, [], Talk) ->
 setting(Notes, [{Kind, Name, Buffer} | Left], Talk) ->
     ask(Kind, Name, Buffer, Notes, Talk#talk{doing = {settings, Left}}).
 
-%% The settings of OpenBSD's bwfm_init but `up` (bwfm.c:435-578), and `roam_off`.
+%% The settings of OpenBSD's bwfm_init but `up`, `toe` and `sup_wpa` 0 (bwfm.c:435-578), and
+%% `roam_off`. The Pi 4's firmware refuses `toe` and `sup_wpa` (docs/design-wifi.md, "Settings").
 settings(Extended) ->
     Off = <<0:32/little>>,
     On = <<1:32/little>>,
@@ -179,8 +180,7 @@ settings(Extended) ->
                         ?ERX_BWFM_JOIN_PREF_RSSI, 2, 0, 0>>},
      {set, mpc, On}, {set, txbf, On},
      {{set, ?ERX_BWFM_COMMAND_SET_INFRA}, infra, On}, {{set, ?ERX_BWFM_COMMAND_SET_AP}, ap, Off},
-     {set, arp_ol, Off}, {set, arpoe, Off}, {set, ndoe, Off}, {set, toe, Off},
-     {set, sup_wpa, Off}, {set, roam_off, On}].
+     {set, arp_ol, Off}, {set, arpoe, Off}, {set, ndoe, Off}, {set, roam_off, On}].
 
 ask(Kind, Name, Buffer, Notes, Talk) ->
     {Notes, {ask, Kind, Name, Buffer}, Talk#talk{asked = Name}}.

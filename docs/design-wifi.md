@@ -32,7 +32,7 @@ Decisions every reader needs:
   legal transitions are one table, and a failure memory that can only
   postpone a candidate the choice admitted ([The station](#the-station)).
 * **The host runs the handshakes and installs each key once.** The
-  firmware's supplicant is off, as OpenBSD turns it off; the station
+  host never turns the firmware's supplicant on; the station
   installs only a key that differs from its slot's, so no retransmitted
   or replayed message reinstalls a key ([The supplicant](#the-supplicant)).
 * **No password equivalent enters the domain that parses the air.** A
@@ -126,7 +126,8 @@ In the order it happens:
    its RSN element in `wpaie` (`bwfm.c:1985-2060`) and installs keys with
    `wsec_key` (`bwfm.c:2834-2937`). OpenBSD turns the firmware's
    supplicant off: it "can handle the WPA handshake for us, but we
-   honestly want to do this ourselves" (`bwfm.c:565-569`).
+   honestly want to do this ourselves" (`bwfm.c:565-569`). erXos makes no
+   supplicant setting ([The chip](#the-chip), "Settings").
 
 No 802.11 frame parsing, rate control, software CCMP, MLME or regulatory
 database is the host's: the CLM blob holds the rules and the host names
@@ -1268,8 +1269,8 @@ sent them, before any control request the station sent after them
 **Settings.** Before the station's first command the process sets what
 OpenBSD's `bwfm_init` sets (`bwfm.c:435-578`): the event mask, the
 power-save mode, the join preference, `mpc`, `txbf`, infrastructure
-mode, no access point, every offload asked off (`arp_ol`, `arpoe`, `ndoe`,
-`toe`) and `sup_wpa` 0; and `roam_off` 1, so the firmware never roams on
+mode, no access point, the offloads asked off (`arp_ol`, `arpoe`, `ndoe`);
+and `roam_off` 1, so the firmware never roams on
 its own and the station chooses every BSS, as Raspberry Pi OS asks of
 brcmfmac with `roamoff=1` (`rpi-brcmfmac.conf`; brcmfmac
 `cfg80211.c:7095`). When `cap` names `sae_ext`, the mask is set through
@@ -1281,6 +1282,22 @@ the chip runs its firmware and answers control with its interface down,
 and the station sends it no scan or join. Whether the firmware takes
 `country` while down is F10 of [Facts](#facts-this-design-does-not-have).
 
+Two settings of `bwfm_init` it does not make: `toe` 0 and `sup_wpa` 0
+(`bwfm.c:562, 569`). The Pi 4's firmware, 7.45.286, answers both with
+-23, unsupported, and the bring-up would end on the first of them
+(`{control, toe, -23}` in `console-boot1-wifi-w0.log` and then
+`{control, sup_wpa, -23}` in `console-all.log`, on the Pi 4,
+`~/erxos-history/board/2026-12-04-wifi-w1/`, commit `f1e3057`); brcmfmac, in
+FreeBSD's ISC copy, makes neither setting: it never sets `toe` (it only reads
+`toe_ol`, `core.c:619`) and sets `sup_wpa` only to 1, for its firmware
+supplicant (`cfg80211.c:2561-2567`). Whether the supplicant runs in the
+host or in the firmware is settled by the station package, which runs
+it in the host ([The supplicant](#the-supplicant)); the bring-up never
+turns the firmware's supplicant on, and whether a firmware that has one
+starts with it off is unverified
+([Alternatives considered](#alternatives-considered), "The firmware's
+supplicant").
+
 The settings go one at a time, each once the last is answered. A
 refusal of a setting whose refusal both drivers pass over is logged and
 the next setting made: `txbf` (`bwfm.c:553`; brcmfmac
@@ -1290,8 +1307,7 @@ Any other refusal ends the bring-up as `{control, Name, Status}`: the
 event mask, the power-save mode, `mpc` and `infra`, which one driver or
 both end on (`bwfm.c:469-551`; `common.c:420-460`;
 `cfg80211.c:1479-1484, 7982-7984`); the join preference, which OpenBSD
-ends on and brcmfmac logs (`common.c:106-108`); `toe` and `sup_wpa` 0,
-which only OpenBSD sets, and passes over; and `roam_off`, which only
+ends on and brcmfmac logs (`common.c:106-108`); and `roam_off`, which only
 brcmfmac sets, and ends on (`cfg80211.c:7095-7099`). A setting erXos
 makes is passed over only where both drivers make it and pass over its
 refusal.
@@ -2436,9 +2452,14 @@ has secrets for and how its joins have failed: the verdicts, the saved
 networks, the holds and the reasons. Nor does `/proc` show a session
 the hardware address, an identifier of the device that follows the
 machine across networks, as it shows no session the Bluetooth addresses
-([design-bluetooth.md](design-bluetooth.md#inspection)); `ifconfig`
-reads it from the network stack, whose interface list gives it to every
-holder of `net` ([design-network-stack.md](design-network-stack.md#the-grant)). The machine-wide scope is the
+([design-bluetooth.md](design-bluetooth.md#inspection)). `ifconfig`
+shows it to every holder of `net`, as FreeBSD's `ifconfig` shows any
+user an interface's address: it reads it from the network stack, whose
+interface list gives it to every holder of `net`
+([design-network-stack.md](design-network-stack.md#the-grant)), and only
+`/proc`'s `wifi` limits it to the machine-wide scope, which keeps it from
+sessions without `net` and no more.
+The machine-wide scope is the
 system shell's and, in a development build, root's session's
 ([design-live.md](design-live.md#inspection), "Scopes"); a
 scoped facet gets the public attributes of `wifi` and `wifi scan` and
@@ -3047,7 +3068,7 @@ naming this list, when one is against it.
 | **F1.** Whether GPIO 34 to 39 are in ALT3 when the firmware starts the kernel | settled by the board: they are inputs, GPFSEL3 reading `0x00000fc0` (fields 12 to 29 zero) at every boot of four runs ([research-bluetooth-pi4.md](research-bluetooth-pi4.md#2026-11-23-the-firmware-leaves-uart0s-flow-control-pins-unset)); the tree gives the slot GPIO 34 to 39 in ALT3, the clock on 34 with no pull and 35 to 39 pulled up, and says nothing of their state at handover (fact 33) | so the slot's pins are set as UART0's are: on-board rows of the board's pin table, with the pulls the tree states, which the system domain's pin driver sets at its start, before the WiFi domain exists ([design-pinctrl.md](design-pinctrl.md#at-start)). The root's boot write, the implementation that driver replaces, sets their functions and those pulls; with the functions alone the card already came up at 4 bits on the board (`~/erxos-scratch/logs-w0/step6f/console.log`:277, 336), and with the pulls written and read back as well it comes up the same: `on-board pins set: 10 rows`, `card up, 4-bit bus at 20833374 Hz`, `CYW43455 rev 6`, while USB (`disk0`), Bluetooth over UART0, whose rows keep their pulls, and the CPU clock (`arm: 1500`) come up as before (`~/erxos-scratch/logs-w0/step6j/board/console.txt`:292, 351, 352, 329, 362, 304; console.log SHA-256 b56ea80f19f759c9...). A `gpio=` line is suspect for them: the firmware leaves UART0's GPIO 30 and 31 inputs whatever such a line asks ([research-bluetooth-pi4.md](research-bluetooth-pi4.md#2026-11-23-the-firmware-leaves-uart0s-flow-control-pins-unset)) |
 | **F2.** `WL_REG_ON`: its line, polarity, power sequence and state at handover | the facts record for all but the state (facts 1 to 5): a line of the firmware's GPIO expander, not a SoC pin, and active-low, so the chip runs while the line is high. The state at handover is not in the tree (fact 7); settled by the board: high. With nothing in erXos touching the expander, the chip answers CMD5, the card comes up and the chip names itself, `CYW43455 rev 6`, on the 2026-12-03 run (`~/erxos-scratch/logs-w0/step6f/console.log`:336-337) | No domain reaches the expander (PL2), so nothing in erXos powers the chip: the design depends on the firmware leaving `WL_REG_ON` high at handover, as it does. Were it low, the chip would answer no CMD5 and W0 would fail with `no_card`; the design adds no access to the firmware's mailbox or the expander, implicit or otherwise; how the chip gets power returns to the architecture as a decision of its own, taken before anything is built for it |
 | **F3.** A host-wake out-of-band interrupt line | settled by the facts record: there is none (facts 9 and 10) | none is used: the SDIO host polls the card's in-band interrupt |
-| **F4.** The legacy controller's base clock | the board shows the base-clock field of `capabilities` zero after the reset for all (the SDIO host's base-clock line), as FreeBSD and Linux treating the controller's capabilities as missing implies (fact 20); the tree names the clock manager's EMMC clock with no rate, which the firmware sets, and Linux takes the rate from its clock framework (facts 21 and 34); the firmware names that clock EMMC, id 1, and gives its configured rate to `get_clock_rate`, `0x00030002`, and its measured rate, which falls while the firmware throttles, to `0x00030047` (the firmware wiki's "Mailbox property interface", lines 235-255, 298-310 and 363-375) | as EMMC2's, through the one function: the field, read and logged at each attach, gives none, so the rate is the platform record's `clock` for the unit's entry, which the `brcm,bcm2835-sdhci` row of the device kinds, marked clocked, carries, and which the root writes at boot from the firmware's answer to the controller's clock row ([design-board-sensors.md](design-board-sensors.md#device-clocks)); with no clock the SDIO host refuses to attach (`no_base_clock`). The root asks the configured rate, as FreeBSD does (`bcm2835_sdhci.c:244`): a measured base taken while the firmware throttles under-reports the rate and lets the divider overclock the card once the clock is restored, and the choice assumes throttling only lowers the clock below its configured rate (unverified for EMMC); Linux reads the clock manager's registers instead, which are undocumented (the clean-room record `sources-gpl-facts/linux-pi-sdhci-clock-v6.19.14/FACTS.md`, facts 1, 6, 12 and 18). The Pi 4's firmware answers id 1 with 250,000,000 Hz configured and 250,000,496 Hz measured (firmware of 2026-09-14, `a8698392`): from the configured base the 25 MHz rule divides by 10, to 25,000,000 Hz, where from the measured one it would divide by 12, to 20,833,374 Hz. Unverified is whether `config.txt` or an over-temperature or under-voltage change of the feeding PLL moves the clock after the root asks, once per boot; a refused or zero answer leaves no clock and the attach refused |
+| **F4.** The legacy controller's base clock | the board shows the base-clock field of `capabilities` zero after the reset for all (the SDIO host's base-clock line), as FreeBSD and Linux treating the controller's capabilities as missing implies (fact 20); the tree names the clock manager's EMMC clock with no rate, which the firmware sets, and Linux takes the rate from its clock framework (facts 21 and 34); the firmware names that clock EMMC, id 1, and gives its configured rate to `get_clock_rate`, `0x00030002`, and its measured rate, which falls while the firmware throttles, to `0x00030047` (the firmware wiki's "Mailbox property interface", lines 235-255, 298-310 and 363-375) | as EMMC2's, through the one function: the field, read and logged at each attach, gives none, so the rate is the platform record's `clock` for the unit's entry, which the `brcm,bcm2835-sdhci` row of the device kinds, marked clocked, carries, and which the root writes at boot from the firmware's answer to the controller's clock row ([design-board-sensors.md](design-board-sensors.md#device-clocks)); with no clock the SDIO host refuses to attach (`no_base_clock`). The root asks the configured rate, as FreeBSD does (`bcm2835_sdhci.c:244`): a measured base taken while the firmware throttles under-reports the rate and lets the divider overclock the card once the clock is restored, and the choice assumes throttling only lowers the clock below its configured rate (unverified for EMMC); Linux reads the clock manager's registers instead, which are undocumented (the clean-room record `sources-gpl-facts/linux-pi-sdhci-clock-v6.19.14/FACTS.md`, facts 1, 6, 12 and 18). The Pi 4's firmware answers id 1 with 250,000,000 Hz configured and 250,000,496 Hz measured (firmware of 2026-09-14, `a8698392`): from the configured base the 25 MHz rule divides by 10, to 25,000,000 Hz, where from the measured one it would divide by 12, to 20,833,374 Hz. The board confirms the configured base: the SDIO host logs the record's clock as 250,000,000 Hz and then `card up, 4-bit bus at 25000000 Hz` (`~/erxos-history/board/2026-12-04-wifi-w1/console-boot1-wifi-w0.log`, lines 338-339, commit `f1e3057`). Unverified is whether `config.txt` or an over-temperature or under-voltage change of the feeding PLL moves the clock after the root asks, once per boot; a refused or zero answer leaves no clock and the attach refused |
 | **F5.** The bus width and maximum clock the tree gives the slot | settled by the facts record: 4 bits, limited by the controller's base clock (facts 12 to 15) | 4 bits at 25 MHz, which every full-speed SDIO card supports, after identification at 400 kHz; 50 MHz waits for [Performance](#performance) |
 | **F6.** Quirks of Linux's driver for this controller, beyond FreeBSD's and OpenBSD's | settled by the facts record: none beyond them (facts 16 to 23) | [The legacy controller's record](#the-legacy-controllers-record) carries them; the spacing stays 6 us after every non-data write |
 | **F7.** Byte-mode CMD53 limits and delays after function enable | settled by the facts record (facts 24 to 30) | byte mode within 512 bytes and the function's block size, as [The `sdio` interface](#the-sdio-interface) has it; the chip process's waits and their bounds ([The chip](#the-chip), "Waits") |
@@ -3129,7 +3150,7 @@ A counting test of `erx_bwfm` over the fake chip, whose waits each end
 at their first read, loads synthetic files of 616,233, 2,048 and 2,676
 bytes and fails on any of: more than `2 x ceil(S / 65,536) + 2` lists
 for the files, or 32 for the rest; more than `ceil(C / 1,400)` `clmload`
-requests, any other request sent twice, or more than 19 of them; RAM
+requests, any other request sent twice, or more than 17 of them; RAM
 bytes written or read by the fake other than
 `2 x (4 x ceil(S / 4) + N)`; a CMD53 write's data of more than 64 bytes that
 is not a sub-binary of the file's or the NVRAM image's binary, as
@@ -3285,12 +3306,16 @@ code under test ran.
   station before any other indication, and the station's `wifi` shows
   the chip and `no_country`; control characters in `ver` reach the log
   and `/proc` escaped; the counting test of [Performance](#performance).
-  A refused `txbf` is logged and the conversation goes on; a refused
-  `toe` ends it with its status; a refused `cur_etheraddr` is replaced.
+  The settings asked are exactly the list of "Settings", in its order,
+  so a chip refusing `toe` and `sup_wpa`, as the Pi 4's firmware does,
+  still reaches the description. A refused `txbf` is logged and the
+  conversation goes on; a refused `mpc` ends it with its status; a
+  refused `cur_etheraddr` is replaced.
   Seeded: the control deadline removed; the read-back compare skipped;
   the size check after the first write; the shared address offered; a
   group address offered; the escaping skipped; a setting both drivers
-  pass over ending the bring-up; any refused setting passed over; every
+  pass over ending the bring-up; any refused setting passed over; `toe`
+  set again; every
   CLM chunk flagged as the beginning; the last not flagged as the end; a
   refused chunk ending without its status read; function 2's read past a
   block not split.
@@ -3797,7 +3822,7 @@ the only window this design has onto iwd.
 | Idea | From | What erXos does, and why it differs |
 | --- | --- | --- |
 | The supplicant asks an agent for the PTK and never holds the PMK | 9front's `aux/wpa` and factotum (`wpa.c:474-520`) | the key holder, a purpose of the vault, which is itself made after factotum (decision 1). It also does SAE's two secret steps, which 9front lacks, and keeps the PMK an exchange agrees, so the WiFi domain holds no PMK of any kind |
-| The firmware's supplicant off; the host runs the handshakes | OpenBSD's `bwfm` (`bwfm.c:565-569`) | the same, in Erlang, in a domain instead of the kernel |
+| The host runs the handshakes, not the firmware's supplicant | OpenBSD's `bwfm` (`bwfm.c:565-569`) | the same, in Erlang, in a domain instead of the kernel; the firmware's supplicant is never turned on rather than turned off, since the Pi 4's firmware refuses `sup_wpa` ([The chip](#the-chip), "Settings") |
 | One program holds the whole station, with no supplicant beside it and no protocol between them | iwd (fact 1); OpenBSD's net80211 | the station is one process whose parts are pure functions, where iwd's are modules around one event loop and callbacks (fact 8) |
 | Policy apart from the connection's state machine, and roaming apart from both | Fuchsia's policy component, SME and roam monitor | three functions and one process, where Fuchsia has four components and the protocols between them |
 | The legal transitions written once, and nothing else legal | Fuchsia's `statemachine!` (`state/mod.rs:138-150`) | one Erlang term that the dispatch looks up and the exhaustive test covers edge by edge. Fuchsia's fails at compile time; this fails in the landing gate's test, and lists events as well as states |
