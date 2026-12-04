@@ -43,10 +43,12 @@ module Erx
       end.freeze
     end
 
-    # The refusals for record's device-tree rows, given blocks (see blocks), in row order.
+    # The refusals for record's device-tree rows, given blocks (see blocks), in row order. A
+    # row whose base or size is not an address range is the row reader's to refuse; this
+    # proof neither places a block at it nor measures one against it.
     def errors(record, blocks:)
       rows = record.fetch('units').flat_map { |unit| unit.fetch('devices') }
-                   .select { |row| row['selector'] == 'dt' && row['size'].is_a?(Integer) && row['size'].positive? }
+                   .select { |row| row['selector'] == 'dt' && address_range?(row) }
       rows.flat_map do |row|
         block = blocks[row['compatible']]
         next [] if block.nil?
@@ -63,6 +65,10 @@ module Erx
     # blocks for root, parsed once per tool run: every platform record that loads reads the
     # same SVD files, and tests load records many times.
     def known_blocks(root) = (@known_blocks ||= {})[File.expand_path(root)] ||= blocks(root: root)
+
+    def address_range?(row)
+      row['base'].is_a?(Integer) && !row['base'].negative? && row['size'].is_a?(Integer) && row['size'].positive?
+    end
 
     def page_end(row) = (row['base'] + row['size'] + PAGE_SIZE - 1) / PAGE_SIZE * PAGE_SIZE
 

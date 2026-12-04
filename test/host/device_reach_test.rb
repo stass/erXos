@@ -39,6 +39,16 @@ class DeviceReachTest < Minitest::Test
     assert_match(%r{/soc/serial@7e215040.*meets /soc/spi@7e215080}, errors.first)
   end
 
+  # A row whose base is no address (as a hand-edited or damaged record may have) is left to
+  # the reader of the record's rows: the proof neither places a block at it nor measures
+  # another block against it, and raises no TypeError.
+  def test_a_row_without_an_address_is_left_out
+    record = raspi4b
+    gpio = record.fetch('units').find { |unit| unit['key'] == 'gpio' }.fetch('devices').first
+    gpio['base'] = [gpio['base']]
+    assert_equal [], Erx::DeviceReach.errors(record, blocks: Erx::DeviceReach.blocks(root: ROOT))
+  end
+
   # A row whose block would run onto the next page, which the row's range does not cover
   # (and onto UART0 there).
   def test_a_block_past_its_rows_pages_is_refused
