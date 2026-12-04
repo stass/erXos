@@ -350,12 +350,15 @@ within(Encoded, Struct) ->
 
 %%% Helpers
 
-%% Random bytes, or a long line and a run of the termios's VREPRINT, whose
-%% echo with ECHO, ICANON and IEXTEN passes one call's bound many times.
+%% Random bytes; a long line and a run of the termios's VREPRINT, whose
+%% echo with ECHO, ICANON and IEXTEN passes one call's bound many times; or
+%% one byte more than the input holds, so every round that receives it meets
+%% the input bound.
 random_input(#{cc := #{vreprint := Reprint}}) ->
     case rand:uniform(8) of
         1 -> <<(binary:copy(<<$a>>, 1000))/binary,
                (binary:copy(<<Reprint>>, 40))/binary>>;
+        2 -> binary:copy(<<$a>>, ?MAX_INPUT + 1);
         _ -> random_bytes()
     end.
 
