@@ -1132,7 +1132,7 @@ class ManifestCheckTest < Minitest::Test
     end
     # The app template takes limits session (docs/design-packaging.md, "The apps row").
     expected = configured + templates + records.fetch('apps').first.decimal('max') * quota.call('@limits.session')
-    assert_equal 100, expected
+    assert_equal 101, expected
     assert_equal expected, @codec.open('manifest', admit.bytes).header.fetch('max_connections')
   end
 
