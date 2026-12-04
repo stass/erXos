@@ -545,23 +545,24 @@ module Erx
     Licensed = Data.define(:name, :status, :label, :license)
 
     # Judges each of names, the files of a boot partition on platform, by the closure's one
-    # license rule (LicenseCheck.select) at its place, boot/NAME, and raises at the first
+    # license rule (LicenseCheck.select_boot_file) as a file of that partition, and raises at the first
     # refused, naming it and its license (docs/design.md, "Licenses and notices"). The
     # bootable file is not judged here: it is the image's, whose closure the pack has judged
-    # (PackProvenance), or on a set another system's kernel, which no published medium holds.
+    # (PackProvenance), the header probe's card's erXos program, or on a set another
+    # system's kernel; none of them is a published medium's unjudged file.
     def check_licenses(names, platform:, build_kind:, dependencies:, root:)
       names.reject { |name| name == KERNEL }
            .map { |name| licensed(name, platform: platform, dependencies: dependencies, root: root) }
            .each do |file|
-        LicenseCheck.select(file.license, status: file.status, label: file.label,
-                                          path: "#{LicenseCheck::BOOT_PARTITION}/#{file.name}", build_kind: build_kind)
+        LicenseCheck.select_boot_file(file.license, status: file.status, label: file.label, name: file.name,
+                                                    build_kind: build_kind)
       end
     end
 
     # The recorded license of name, a file of the layout (plan): a fetched artifact's is its
     # deps.lock pin's, the firmware's, BL31's and the board tree's; config.txt and
     # cmdline.txt are erXos's, written by this module; an overlay is compiled from erXos's
-    # source, whose SPDX declaration it takes. Any other name has no recorded provenance.
+    # source, whose license it takes as the pack judges an erXos file (Attribution.for_own_file). Any other name has no recorded provenance.
     def licensed(name, platform:, dependencies:, root:)
       board = BoardTree.board(platform)
       firmware = FIRMWARE.find { |id| dependencies.pinned(id).fetch('filename') == name }
@@ -576,9 +577,8 @@ module Erx
         raise Error, "boot partition: #{name} has no recorded provenance" unless board.overlays.key?(overlay)
 
         source = board.overlays.fetch(overlay)
-        license = Attribution.spdx(BoundedFile.read(File.join(root, source), maximum: MAX_FILE)) ||
-                  raise(Error, "boot partition: #{name}'s source #{source} declares no license")
-        own_file(name, license)
+        own_file(name, Attribution.for_own_file(bytes: BoundedFile.read(File.join(root, source), maximum: MAX_FILE))
+                                  .fetch('license'))
       end
     end
     private_class_method :licensed

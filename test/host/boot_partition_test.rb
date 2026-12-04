@@ -21,7 +21,7 @@ class BootPartitionTest < Minitest::Test
   # file the layout places there: the firmware under Broadcom's license, the board's tree
   # under GPL-2.0, BL31 under TF-A's, and erXos's own config.txt, cmdline.txt and overlay.
   def test_the_partitions_files_pass_the_license_check
-    BUILD_KINDS.each do |kind|
+    Erx::BuildKind::ALL.each do |kind|
       names = card_names(kind)
       assert_includes names, 'start4.elf'
       assert_includes names, 'bcm2711-rpi-4-b.dtb'
@@ -52,6 +52,29 @@ class BootPartitionTest < Minitest::Test
                                                        dependencies: real, root: ROOT)
     end
     assert_match(/stray\.bin has no recorded provenance/, error.message)
+  end
+
+  # The boot partition's exemptions are for those files there and no other: another file
+  # pinned under Broadcom's firmware license is refused in the partition, and the image's
+  # closure (LicenseCheck.select) does not take a firmware file's license under its label.
+  def test_the_boot_exemptions_name_their_files_alone
+    other = Erx::BootPartition::FIRMWARE.map { |id| [id, 'start4x.elf'] }.to_h
+    real = dependencies
+    renamed = Object.new
+    renamed.define_singleton_method(:pinned) do |id|
+      source = real.pinned(id)
+      id == 'rpi-firmware-start4' ? source.merge('filename' => other.fetch(id)) : source
+    end
+    error = assert_raises(Erx::Error) do
+      Erx::BootPartition.check_licenses(['start4x.elf'], platform: PI, build_kind: 'development',
+                                                         dependencies: renamed, root: ROOT)
+    end
+    assert_match(/rpi-firmware-start4 start4x\.elf \(LicenseRef-Broadcom-firmware\)/, error.message)
+    error = assert_raises(Erx::Error) do
+      Erx::LicenseCheck.select('LicenseRef-Broadcom-firmware', status: 'permanent', label: 'rpi-firmware-start4 start4.elf',
+                                                               path: 'start4.elf', build_kind: 'development')
+    end
+    assert_match(/has no permitted grant/, error.message)
   end
 
   # The Pi 4's card (docs/design-header-io.md, "Verification"): the firmware's settings of
@@ -523,8 +546,6 @@ def test_refuses_a_file_the_volume_cannot_hold
 end
 
   private
-
-  BUILD_KINDS = %w[development release].freeze
 
   def dependencies = Erx::Dependencies.new(root: ROOT, runner: Erx::Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs')))
 

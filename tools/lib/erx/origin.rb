@@ -625,14 +625,14 @@ module Erx
     def declared_expression(line) = line[SPDX_LINE, 1].sub(/[ \t]*(?:\*\/|-->).*\z/n, '').strip
     private_class_method :declared_expression
 
-    # The SPDX declaration of a sidecar, or of a text file of erXos's (BootPartition reads
-    # an overlay's source by it); nil when bytes are absent, binary or declare none.
+    # A sidecar's SPDX declaration.
     def spdx(bytes)
       return nil if bytes.nil? || bytes.include?("\0")
 
       line = bytes.b[SPDX_LINE]
       line && declared_expression(line)
     end
+    private_class_method :spdx
   end
 
   class Origin

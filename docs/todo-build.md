@@ -784,7 +784,10 @@ design does not have, to be deleted so no side-by-side table can show it under s
   `LICENSE.tf-a` is TF-A's `docs/license.rst` alone, whose BSD-3-Clause text carries only TF-A's placeholder
   copyright, and none of the notices of the third-party code BL31 links (TF-A's libc, libfdt, compiler-rt's
   builtins). The website offers the card, so BL31's link closure needs its notices beside the armstub, as
-  the packer gathers them for the boot image (`NOTICES`).
+  the packer gathers them for the boot image (`NOTICES`). The license check judges BL31 by its
+  `trusted-firmware-a` pin alone, not by the objects it links as `docs/design.md` ("Licenses and notices")
+  states: build it with a linker map and judge each object of that closure through `LicenseCheck`, so a
+  TF-A configuration that links a copyleft-only file is refused.
 * [Medium] build, the Raspberry Pi 4's card (`tools/lib/erx/boot_partition.rb`): `docs/design.md` ("Licenses
   and notices") says the same `NOTICES` sits beside the boot image in each slot's boot partition, but the
   card's layout has none beside `kernel8.img`; the production image's `NOTICES` is only inside the image
