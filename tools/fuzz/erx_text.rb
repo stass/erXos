@@ -63,7 +63,7 @@ module ErxTextFuzz
     Erx::Generated.ensure(root: ROOT)
     closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
     passes = /^fuzz: \d+ inputs ok$/
-output = Erx::FuzzSeed.prove(seeds: SEEDS.fetch(target), sources: closure.sources, passes: passes) do |planted|
+    output = Erx::FuzzSeed.prove(seeds: SEEDS.fetch(target), sources: closure.sources, passes: passes) do |planted|
       fuzz(closure, planted, target: target, seed: seed)
     end
     puts output[/^fuzz: .*$/]

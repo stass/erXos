@@ -42,7 +42,7 @@ module ErxSdioFuzz
     Erx::Generated.ensure(root: ROOT)
     closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
     passes = /^fuzz: \d+ rounds ok, \d+ targets$/
-output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: passes) do |planted|
       fuzz(closure, planted, seed: seed)
     end
     puts output[/^fuzz: .*$/]
