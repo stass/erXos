@@ -396,7 +396,7 @@ module Erx
       at = points.index { |point| point.fetch(:name) == 'image-identity' }
       raise Error, 'the production checkpoints name no image-identity' unless at
       raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-    
+
       erlang, image_answer = image_checkpoints(ProductionImage::Run::ERLANG_SHELL, release)
       *data_list, data_list_answer = data_list_checkpoints(image_answer)
       *crc32c, crc32c_answer = crc32c_checkpoints(data_list_answer)
@@ -405,7 +405,7 @@ module Erx
        points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze, erlang,
        *data_list, *crc32c, *domain_lib, *command_shell_checkpoints(domain_lib_answer)].freeze
     end
-    
+
     # A first boot's /data under a boot timeout shorter than its format
     # (docs/design-startup.md, "Tests", the QEMU first-boot cell): Run boots with
     # FORMAT_BOOT_TIMEOUT_S as the machine's boot timeout and the medium's writes throttled
@@ -413,24 +413,28 @@ module Erx
     # After the shell's line previous, which comes once the storage domain runs and while
     # it formats, the person lists /data in the system domain; the listing waits for the
     # format, held at the grant whose root is pending, and must name the volume's
-    # `packages` directory, which the first mount makes. It answers {data_list,true,S}, S
-    # the seconds it waited. {error,enoent}, a grant not installed yet, is asked again once
-    # a second, up to DATA_LIST_TRIES times. A storage domain whose start waited on the
-    # format would miss its ready report, be stopped at the timeout and format again at
-    # every restart, so no listing would name the volume; a mint that answered only after
-    # its mount would fail the grant at the mint core's deadline. The line starts with a
-    # binding, so its echo does not start {data_list, and only the answer matches.
+    # `packages` directory, which the first mount makes. The listing is sent once the
+    # system domain's namespace is in place (erx_domain:system_namespace/0), its data grant
+    # installed, and answers {data_list,{reply,ok},true,S}, S the seconds the listing
+    # waited, which must be FORMAT_BOOT_TIMEOUT_S or more, so it was held across the
+    # format. A storage domain whose start waited on the format would miss its ready
+    # report, be stopped at the timeout and format again at every restart, so no listing
+    # would name the volume; a mint that answered only after its mount would fail the grant
+    # at the mint core's deadline. The line starts with a binding, so its echo does not
+    # start {data_list, and only the answer matches.
     def data_list_checkpoints(previous)
-      list = 'DlList=fun DlL(0)->{error,enoent};DlL(DlN)->case file:list_dir("/data") of ' \
-             '{error,enoent}->timer:sleep(1000),DlL(DlN-1);DlR->DlR end end,' \
-             "{DlUs,DlAns}=timer:tc(DlList,[#{DATA_LIST_TRIES}])," \
-             '{data_list,case DlAns of {ok,DlNames}->lists:member("packages",DlNames);_->DlAns end,DlUs div 1000000}.' + "\r"
-      whole = /\A#{ProductionImage::Run::SHELL_PROMPT}\{data_list,true,[0-9]+\}\r*\n\z/n
+      list = 'DlNs=gen_server:wait_response(erx_domain:system_namespace(),infinity),' \
+             '{DlUs,DlAns}=timer:tc(file,list_dir,["/data"]),' \
+             '{data_list,DlNs,case DlAns of {ok,DlNames}->lists:member("packages",DlNames);_->DlAns end,DlUs div 1000000}.' + "\r"
+      whole = /\A#{ProductionImage::Run::SHELL_PROMPT}\{data_list,\{reply,ok\},true,(?<seconds>[0-9]+)\}\r*\n\z/n
       [previous.merge(type: list).freeze,
        { name: 'data-list', pattern: /\A#{ProductionImage::Run::SHELL_PROMPT}\{data_list,/n, seconds: 600,
-         verify: ->(text) { raise Error, "the listing of /data answered #{text.inspect}" unless whole.match?(text) } }.freeze]
+         verify: lambda { |text|
+           held = whole.match(text)
+           raise Error, "the listing of /data answered #{text.inspect}" unless held && Integer(held[:seconds]) >= FORMAT_BOOT_TIMEOUT_S
+         } }.freeze]
     end
-    
+
     # After the shell's line previous, the person types CRC32C_EXPRESSION, and its answer
     # must be CRC32C_ANSWER whole.
     def crc32c_checkpoints(previous)
@@ -530,11 +534,9 @@ module Erx
     # that makes the first boot's format outlast it (data_list_checkpoints). The format
     # of the packed 128 MiB data partition writes 1,040 blocks of 4 KiB
     # (erx_f2fs_format:plan/2), about 87 s at 48 KiB a second, over four times the
-    # timeout, which still gives every domain's ready report under HVF its time. The
-    # listing asks again for a grant not installed yet up to DATA_LIST_TRIES times.
+    # timeout; a domain under HVF reports ready in a few seconds.
     FORMAT_BOOT_TIMEOUT_S = 20
     FORMAT_WRITE_BPS = 48 << 10
-    DATA_LIST_TRIES = 30
 
     # At the Erlang shell's banner, the person types an expression that waits for the
     # storage domain to run erx_storage, and so the block driver, and then, at that node
@@ -632,7 +634,7 @@ module Erx
       # (MediumBoot.data_list_checkpoints). Returns { "hvf-<n>cpu" => 'passed' }; any
       # disagreement raises.
       def call(cpus:, jobs: 4, build: true)
-        manifest = @machine.with(boot_timeout_s: FORMAT_BOOT_TIMEOUT_S).with_boot_timeout(@manifest)
+        manifest = Manifest::Edit.set(@manifest, { %w[machine boot_timeout_s] => FORMAT_BOOT_TIMEOUT_S })
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
         directory = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/medium-boot/image'))

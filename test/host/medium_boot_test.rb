@@ -56,11 +56,13 @@ class MediumBootTest < Minitest::Test
     assert_equal "#{run}\r", typed.fetch('domain-lib-1')
     assert_match merged.find { |point| point.fetch(:name) == 'domain-lib-1' }.fetch(:pattern), "domain_lib_1\r\n"
     assert_equal "erx_shell:start().\r", typed.fetch('domain-lib')
-    assert_match(/\ADlList=fun .*file:list_dir\("\/data"\).*\.\r\z/, typed.fetch('image-md5'))
+    assert_match(/\ADlNs=gen_server:wait_response\(erx_domain:system_namespace\(\),infinity\),.*list_dir,\["\/data"\].*\.\r\z/,
+                 typed.fetch('image-md5'))
     listing = merged.find { |point| point.fetch(:name) == 'data-list' }
     refute_match listing.fetch(:pattern), "#{typed.fetch('image-md5').chomp("\r")}\r\n"
-    listing.fetch(:verify).call("(erxos@erxos)3> {data_list,true,87}\r\n")
-    ["{data_list,false,0}\r\n", "{data_list,{error,eio},10}\r\n"].each do |line|
+    listing.fetch(:verify).call("(erxos@erxos)3> {data_list,{reply,ok},true,87}\r\n")
+    # A listing not held across the format, one that does not name the volume, and an error.
+    ["{data_list,{reply,ok},true,0}\r\n", "{data_list,{reply,ok},false,87}\r\n", "{data_list,{reply,ok},{error,eio},87}\r\n"].each do |line|
       assert_raises(Erx::Error, line) { listing.fetch(:verify).call(line) }
     end
     assert_match merged.find { |point| point.fetch(:name) == 'erlang-shell' }.fetch(:pattern),
