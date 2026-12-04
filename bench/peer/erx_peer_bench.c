@@ -1537,6 +1537,7 @@ wake_cells(void)
 	peer_print_unsupported("wake-same-cpu", "same-cpu", WAKE_UNREADABLE);
 #endif
 	peer_print_unsupported("trigger-take", "same-cpu", NO_COUNTERPART);
+	peer_print_unsupported("trigger-take", "cross-cpu", NO_COUNTERPART);
 	if (cpus == 1) {
 		peer_print_unsupported("wake-cross-cpu", "cross-cpu", ONE_CPU);
 		print_clock(NULL, 0);
