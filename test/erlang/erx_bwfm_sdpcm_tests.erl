@@ -8,6 +8,7 @@
 
 -module(erx_bwfm_sdpcm_tests).
 -include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_abi.hrl").
 
 -define(S, erx_bwfm_sdpcm).
 -define(CONTROL, 0).
@@ -142,6 +143,14 @@ glom_descriptor_is_checked_test() ->
     ?assertEqual({drop, {sdpcm, descriptor}}, Desc(<<24:16/little, 11:16/little>>)),
     ?assertEqual({drop, {sdpcm, descriptor}}, Desc(<<65535:16/little, 12:16/little>>)),
     ?assertMatch({glom, [65524, 12]}, Desc(<<65524:16/little, 12:16/little>>)).
+
+%% A glom names at most a pass's frames, bwfm_list_frames, since the bus counts each
+%% subframe as one: one more is refused whole.
+glom_names_at_most_a_passs_frames_test() ->
+    Desc = fun(N) -> drops(frame(?GLOM, << <<24:16/little>> || _ <- lists:seq(1, N) >>,
+                                 #{channel => ?GLOM bor 16#80})) end,
+    ?assertMatch({glom, [_ | _]}, Desc(?ERX_BWFM_LIST_FRAMES)),
+    ?assertEqual({drop, {sdpcm, descriptor}}, Desc(?ERX_BWFM_LIST_FRAMES + 1)).
 
 window_opens_from_the_chips_largest_sequence_test() ->
     New = ?S:new(),

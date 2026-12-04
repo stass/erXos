@@ -12,6 +12,11 @@ and the CLM blob under its `clm` ("The files"), runs the bring-up
 erx_bwfm_boot decides over them to a firmware whose function 2 is ready, logs
 the chip and its revision, `CYW43455 rev N`, and holds the attachment.
 
+Where the WiFi domain's row names no firmware, which the image does not supply until
+its files are pinned, the bring-up only identifies the chip: the process logs `CYW43455
+rev N`, tells the station the radio is `{down, no_firmware}`, which `/proc/wifi`
+shows, and holds the attachment without restarting, until the attachment ends.
+
 Once function 2 is ready the process runs the bus and control ("The bus",
 "Control") as erx_bwfm_bus, their pure core, decides them: the process hands
 the core each interrupt notice, each `more` it sent itself, the answers of
@@ -56,9 +61,13 @@ Recovery (docs/design-wifi.md, "Failure handling"; docs/design-recovery.md):
   Name}`, a chip other than the 43455, files that do not fit, a read-back that
   differs) ends it with the reason in the log;
 * once the firmware runs, a list the host refuses or answers in another shape
-  ends it as `{bus, Why}`, a control reply missing past its deadline as
-  `{control_timeout, Name}`, and a refused control request as `{control, Name,
-  Status}`;
+  ends it as `{bus, Why}`, a control reply missing past its deadline, or read
+  after it, as `{control_timeout, Name}`, a refused control request as `{control,
+  Name, Status}`, and the firmware's halt bit in the mailbox's data word as
+  `firmware_halt`;
+* a message to the lent link's driver is sent without suspending the process: one
+  the network domain's lane refuses ends the link, and the offer is made again
+  after the pause;
 * the attachment's end ends it: erx_sdio:attach/1 sets the monitor, whose 'DOWN'
   arrives when the SDIO host restarts or the storage domain ends; and a facet
   that has ended fails the attach call, which ends it too.
@@ -75,13 +84,14 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
 
 -record(state, {
     facet :: fun(() -> {ok, pid()}),   % waits for the wifi_sdio facet in the registry
-    files :: fun(() -> {ok, erx_bwfm_boot:files()} | {error, term()}),
+    files :: fun(() -> {ok, erx_bwfm_boot:files()} | none | {error, term()}),
     entropy :: fun((6) -> <<_:48>>),   % the random address's bytes
     station :: pid() | atom(),         % where the chip's description goes
     pause :: erx_ladder:pause(),       % before the next attach of an absent peer
     %% Where the process is: attaching (the first, or the next after a pause), the
     %% bring-up waiting on its timer, or the firmware running over the bus.
-    phase = attaching :: attaching | {waiting, erx_bwfm_boot:boot(), reference()} | running,
+    %% With no firmware configured, the chip identified is where the process stays.
+    phase = attaching :: attaching | {waiting, erx_bwfm_boot:boot(), reference()} | running | identified,
     waiting_logged = false :: boolean(),
     attached = none :: none | #{ref := reference(), attachment := pid(), monitor := reference()},
     %% The bus, once the firmware runs: erx_bwfm_bus, its pure core.
@@ -100,14 +110,15 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
 Starts the chip process, registered under its module's name. Options: `facet`, a
 function that answers `{ok, Facet}` once the registry holds the `wifi_sdio` facet
 (erx_facets:await/3 with no deadline by default), `files`, a function that answers
-the firmware, NVRAM and CLM bytes (read from `priv` by default), `entropy`, a
+the firmware, NVRAM and CLM bytes, or `none` where no firmware is configured (read
+from `priv` by default), `entropy`, a
 function that answers six random bytes (erx_bytes:entropy/1 by default), `lend`, a
 function that answers the `wlan0` facet or `undefined` (erx_facets:find/1 by default),
 `pace`, the pause's first wait and cap in ms, for the attach and the offer alike,
 `offer_ms`, the offer's deadline (`wifi_offer_ms` by default), and `station`, where the
 chip's description goes (erx_wifi_station's registered name by default).
 """.
--spec start_link(#{facet => fun(() -> {ok, pid()}), files => fun(() -> {ok, erx_bwfm_boot:files()} | {error, term()}),
+-spec start_link(#{facet => fun(() -> {ok, pid()}), files => fun(() -> {ok, erx_bwfm_boot:files()} | none | {error, term()}),
                    entropy => fun((6) -> <<_:48>>), lend => fun(() -> pid() | undefined),
                    pace => {pos_integer(), pos_integer()}, offer_ms => pos_integer(),
                    station => pid() | atom()}) -> {ok, pid()}.
@@ -200,6 +211,7 @@ attach(#state{facet = Await, files = Read} = State) ->
                              pause = erx_ladder:reset_pause(State#state.pause)},
             case Read() of
                 {ok, #{clm := Clm} = Files} -> act(erx_bwfm_boot:start(Files), Up#state{clm = Clm});
+                none -> act(erx_bwfm_boot:start(none), Up);
                 {error, Why} -> act({{fail, Why}, done}, Up)
             end;
         {error, Absent} when Absent =:= failed; Absent =:= busy ->
@@ -225,12 +237,18 @@ waiting_logged(Absent, State) ->
 %%% The bring-up
 
 act({{run, Steps}, Boot}, #state{attached = #{ref := Ref, attachment := Attachment}} = State) ->
-    act(erx_bwfm_boot:next(erx_sdio:run(Attachment, Ref, Steps), now_ms(), Boot), State);
+    Answer = erx_sdio:run(Attachment, Ref, Steps),
+    act(erx_bwfm_boot:next(Answer, now_ms(), Boot), State);
 act({{wait, Ms}, Boot}, State) ->
     {noreply, State#state{phase = {waiting, Boot, erlang:start_timer(Ms, self(), waited)}}};
 act({{up, #{rev := Rev} = Chip}, done}, State) ->
     log("CYW43455 rev ~b", [Rev]),
     effects(fun(Running) -> arm(Chip, Running) end, State#state{phase = running});
+act({{identified, #{rev := Rev}}, done}, #state{station = Station} = State) ->
+    log("CYW43455 rev ~b", [Rev]),
+    log("no firmware configured: the radio stays down", []),
+    Station ! {radio, {down, no_firmware}},
+    {noreply, State#state{phase = identified}};
 act({{fail, Why}, done}, State) ->
     log("bring-up failed: ~0p", [Why]),
     {stop, {shutdown, Why}, State}.
@@ -255,7 +273,7 @@ bus(Input, State) ->
 %% conversation made on hearing a reply among the effects, handed to the core only now
 %% that the core waits for its next input.
 step(Input, #state{bus = Bus} = State) ->
-    {Requests, Carried} = carry(erx_bwfm_bus:next(Input, Bus), State),
+    {Requests, Carried} = carry(erx_bwfm_bus:next(Input, now_ms(), Bus), State),
     hand(Requests, Carried).
 
 hand(Requests, State) ->
@@ -270,7 +288,8 @@ carry({Effects, Then, Bus}, State) ->
     then(Then, Requests, Done#state{bus = Bus}).
 
 then({read, Steps}, Requests, #state{bus = Bus} = State) ->
-    {More, Read} = carry(erx_bwfm_bus:next({ran, run(State, Steps)}, Bus), State),
+    Answers = run(State, Steps),
+    {More, Read} = carry(erx_bwfm_bus:next({ran, Answers}, now_ms(), Bus), State),
     {Requests ++ More, Read};
 then(done, Requests, State) ->
     {Requests, State};
@@ -343,7 +362,10 @@ lend_step(Input, #state{lend = Lend} = State) ->
 lend_effect({offer, Offer, Ms}, {Inputs, #state{find = Find} = State}) ->
     case Find() of
         undefined -> {[no_facet | Inputs], State};
-        Facet -> {[{asked, erx_ether_lender:offer(Facet, Offer), erlang:start_timer(Ms, self(), lend)} | Inputs], State}
+        Facet ->
+            %% The deadline exists before the send, which never suspends the process.
+            Timer = erlang:start_timer(Ms, self(), lend),
+            {[{asked, erx_ether_lender:offer(Facet, Offer), Timer} | Inputs], State}
     end;
 lend_effect({pause, Ms}, {Inputs, State}) ->
     {[{paused, erlang:start_timer(Ms, self(), lend)} | Inputs], State};
@@ -353,19 +375,22 @@ lend_effect({cancel, Timer}, {Inputs, State}) ->
     _ = erlang:cancel_timer(Timer),
     {Inputs, State};
 lend_effect({link, Driver, Ref, Link}, {Inputs, State}) ->
-    ok = erx_ether_lender:link(Driver, Ref, Link),
-    {Inputs, State};
+    {sent(erx_ether_lender:link(Driver, Ref, Link), Driver, Inputs), State};
 lend_effect({monitor, Driver}, {Inputs, State}) ->
     _ = monitor(process, Driver),
     {Inputs, State};
 lend_effect({credit, Driver, Ref, N}, {Inputs, State}) ->
-    ok = erx_ether_lender:credit(Driver, Ref, N),
-    {Inputs, State};
+    {sent(erx_ether_lender:credit(Driver, Ref, N), Driver, Inputs), State};
 lend_effect({log, Format, Arguments}, {Inputs, State}) ->
     log(Format, Arguments),
     {Inputs, State};
 lend_effect({stop, Why}, _Carried) ->
     throw({stop, Why}).
+
+%% A message to the driver that its lane refused, rather than suspend the process, is the
+%% link's end: the core hears it as the driver's, and offers again after the pause.
+sent(ok, _Driver, Inputs) -> Inputs;
+sent(busy, Driver, Inputs) -> [{down, Driver} | Inputs].
 
 %%% Effects
 
@@ -396,13 +421,18 @@ run(#state{attached = #{ref := Ref, attachment := Attachment}}, Steps) ->
         {error, Why} -> throw({stop, {bus, Why}})
     end.
 
-%% The files under the names the domain's row gives `erx_wifi`'s parameters.
+%% The files under the names the domain's row gives `erx_wifi`'s parameters, or `none`
+%% where the row names no firmware.
 priv_files() ->
     maybe
+        {ok, _Name} ?= application:get_env(erx_wifi, firmware),
         {ok, Firmware} ?= priv_file(firmware),
         {ok, Nvram} ?= priv_file(nvram),
         {ok, Clm} ?= priv_file(clm),
         {ok, #{firmware => Firmware, nvram => Nvram, clm => Clm}}
+    else
+        undefined -> none;
+        {error, _Why} = Error -> Error
     end.
 
 priv_file(Parameter) ->

@@ -18,7 +18,8 @@ save-and-restore where the PMU is of revision 17 or later and its chip-control
 register 3 reports it.
 
 Each answer is the next action for erx_bwfm to perform: an `sdio` step list to
-run, a wait before the next poll, the chip up, or the bring-up failed. The process
+run, a wait before the next poll, the chip up, the chip identified where no
+firmware is configured, or the bring-up failed. The process
 feeds back each list's answer as erx_sdio:run/3 gave it, or `waited` once a wait
 has passed, with the monotonic time in ms.
 
@@ -27,9 +28,10 @@ answer it takes, a wait of the table, or a step that only decides (the size chec
 or expands into further operations (a core's reset). Every wait is a row of
 `erx_abi_waits:wifi/0`: the list that makes the change ends with a read of the
 register unless the row's first read waits for the first poll, each poll runs the
-row's list every `wifi_wait_poll_ms` as a timer between lists, and a wait that has
-not reached its state at its bound, counted from the answer of the list that made
-the change, fails the bring-up as `{wait, Name}`. There is no second outcome: a
+row's list every `wifi_wait_poll_ms` as a timer between lists, and a wait whose
+timer or poll answer comes past its bound, counted from the answer of the
+list that made the change, fails the bring-up as `{wait, Name}` whatever that
+answer reads, so a late timer or a slow card cannot stretch the bound. There is no second outcome: a
 core that misses its reset ends the bring-up, where both drivers print and go on.
 
 Everything the card answers is untrusted. An answer of another shape than its list
@@ -64,7 +66,8 @@ CR4's reset vector, as `{firmware, short}`.
 -type chip() :: #{id := ?ERX_BWFM_CHIP_43455, rev := 0..?ERX_BWFM_CHIP_REV_MASK, ram := pos_integer(),
                   mac := <<_:48>> | none, save_restore := boolean(), sdio := non_neg_integer()}.
 -doc "What erx_bwfm does next.".
--type action() :: {run, [erx_sdio:step()]} | {wait, pos_integer()} | {up, chip()} | {fail, reason()}.
+-type action() :: {run, [erx_sdio:step()]} | {wait, pos_integer()} | {up, chip()}
+                | {identified, #{id := ?ERX_BWFM_CHIP_43455, rev := 0..?ERX_BWFM_CHIP_REV_MASK}} | {fail, reason()}.
 -doc """
 Why the bring-up failed: a wait of the table past its bound, a chip other than the
 43455, a ROM refused, files that do not fit or a firmware without its reset vector,
@@ -90,14 +93,21 @@ attachment ended, `stale`, `busy`).
 -opaque boot() :: #boot{}.
 
 %% The bring-up in order (docs/design-wifi.md, "Bring-up").
--define(PLAN, [f1, alp, identity, rom, halt, ram, pmu_revision, kso, card_reset, files, download_clock,
-               {load, firmware}, {check, firmware}, {load, nvram}, {check, nvram}, activate,
-               ht, f2, interrupts, save_restore_read, save_restore]).
+%% Its first operations identify the chip, and are all the bring-up takes with no files.
+-define(IDENTIFY, [f1, alp, identity]).
+-define(PLAN, ?IDENTIFY ++ [rom, halt, ram, pmu_revision, kso, card_reset, files, download_clock,
+                            {load, firmware}, {check, firmware}, {load, nvram}, {check, nvram}, activate,
+                            ht, f2, interrupts, save_restore_read, save_restore]).
 
--doc "The first action, once the card is attached, over the caller's files.".
--spec start(files()) -> {action(), boot()}.
+-doc """
+The first action, once the card is attached, over the caller's files; with `none`, no
+firmware configured, the bring-up only identifies the chip and ends there.
+""".
+-spec start(files() | none) -> {action(), boot()}.
 start(#{firmware := Firmware, nvram := Nvram}) when is_binary(Firmware), is_binary(Nvram) ->
-    advance(#boot{todo = ?PLAN, facts = #{files => {Firmware, Nvram}}, doing = none}).
+    advance(#boot{todo = ?PLAN, facts = #{files => {Firmware, Nvram}}, doing = none});
+start(none) ->
+    advance(#boot{todo = ?IDENTIFY, facts = #{files => none}, doing = none}).
 
 -doc "The action after Event, at Now ms.".
 -spec next(event(), integer(), boot()) -> {action(), boot()} | {action(), done}.
@@ -105,6 +115,8 @@ next({error, {Index, Why}, _Results}, _Now, _Boot) ->
     fail({step, Index, Why});
 next({error, Why}, _Now, _Boot) ->
     fail(Why);
+next(waited, Now, #boot{doing = {sleeping, #wait{name = Name}, Deadline}}) when Now > Deadline ->
+    fail({wait, Name});
 next(waited, _Now, #boot{doing = {sleeping, #wait{poll = Steps} = Wait, Deadline}} = Boot) ->
     {{run, Steps}, Boot#boot{doing = {{poll, Wait, Deadline}, Steps}}};
 next({ok, Results}, Now, #boot{doing = {Doing, Steps}} = Boot) ->
@@ -136,6 +148,11 @@ took({list, Op}, Values, _Now, #boot{facts = Facts, todo = Todo} = Boot) ->
     advance(Boot#boot{todo = Ops ++ Todo, facts = Taken});
 took({change, #wait{name = Name} = Wait}, Values, Now, Boot) ->
     took({poll, Wait, Now + maps:get(Name, erx_abi_waits:wifi())}, Values, Now, Boot);
+%% A state read past the bound fails the wait even where it reached the state: the bound
+%% holds for when the card answered, not for when the poll was issued. One not reached by
+%% the bound fails it too.
+took({poll, #wait{name = Name}, Deadline}, _Values, Now, _Boot) when Now > Deadline ->
+    fail({wait, Name});
 took({poll, #wait{name = Name, until = Until} = Wait, Deadline}, Values, Now, #boot{facts = Facts} = Boot) ->
     case reached(Until, Values) of
         {true, Value} -> advance(Boot#boot{facts = Facts#{Name => Value}});
@@ -166,6 +183,8 @@ advance(#boot{todo = [Op | Todo], facts = Facts} = Boot) ->
         {change, Wait, Steps} -> {{run, Steps}, Boot#boot{todo = Todo, doing = {{change, Wait}, Steps}}};
         {then, Ops, Next} -> advance(Boot#boot{todo = Ops ++ Todo, facts = Next})
     end;
+advance(#boot{todo = [], facts = #{files := none} = Facts}) ->
+    {{identified, maps:with([id, rev], Facts)}, done};
 advance(#boot{todo = [], facts = Facts}) ->
     #{cores := #{sdio := #{base := Sdio}}} = Facts,
     {{up, (maps:with([id, rev, ram, mac, save_restore], Facts))#{sdio => Sdio}}, done}.

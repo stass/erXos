@@ -44,8 +44,28 @@ class ErxBwfmTest < Minitest::Test
   # fail with it.
   Fault = Data.define(:name, :source, :from, :to, :case_name)
   FAULTS = [
+Fault.new(name: 'an absent firmware ending the application', source: BWFM,
+          from: 'none -> act(erx_bwfm_boot:start(none), Up);',
+          to: 'none -> act({{fail, {files, firmware, unset}}, done}, Up);',
+          case_name: 'no_firmware_identifies_the_chip_and_stays_up_test_'),
+Fault.new(name: 'a state read past its bound taken', source: BOOT,
+          from: 'took({poll, #wait{name = Name}, Deadline}, _Values, Now, _Boot) when Now > Deadline ->',
+          to: 'took({poll, #wait{name = Name}, Deadline}, _Values, Now, _Boot) when Now > Deadline, false ->',
+          case_name: 'a_state_read_past_its_bound_fails_the_wait_test'),
+Fault.new(name: 'a reply read past its deadline taken', source: BUS,
+          from: '{{reply, _Answer}, _Next} when Now > Due ->',
+          to: '{{reply, _Answer}, _Next} when Now > Due, false ->',
+          case_name: 'a_reply_read_past_its_deadline_ends_the_process_test'),
+Fault.new(name: 'a glom counted as one frame', source: BUS,
+          from: 'counted(length(Subframes),',
+          to: 'counted(1,',
+          case_name: 'a_glom_flood_counts_each_subframe_test'),
+Fault.new(name: "the firmware's halt only counted", source: BUS,
+          from: 'host_word(Word, _Bus) when Word band ?ERX_BWFM_TO_HOST_FIRMWARE_HALT =/= 0 ->',
+          to: 'host_word(Word, _Bus) when Word band ?ERX_BWFM_TO_HOST_FIRMWARE_HALT =/= 0, false ->',
+          case_name: 'a_firmware_halt_ends_the_process_test'),
     Fault.new(name: 'the offer without its deadline', source: BWFM,
-              from: 'erx_ether_lender:offer(Facet, Offer), erlang:start_timer(Ms, self(), lend)}', to: 'erx_ether_lender:offer(Facet, Offer), make_ref()}',
+              from: 'Timer = erlang:start_timer(Ms, self(), lend),', to: 'Timer = make_ref(),',
               case_name: 'an_unanswered_offer_is_given_up_and_made_again_test_'),
     Fault.new(name: 'the re-offer pause removed', source: LEND,
               from: '{[{pause, Ms}], L#lend{stage = {pausing, none}', to: '{[{pause, 1}], L#lend{stage = {pausing, none}',
@@ -93,7 +113,15 @@ class ErxBwfmTest < Minitest::Test
               to: '#state{attached = #{monitor := MRef, never := _}} = State) ->',
               case_name: 'host_restart_ends_the_chip_process_and_it_attaches_afresh_test_'),
     Fault.new(name: 'a wait the boot core runs without its bound', source: BOOT,
-              from: "        false when Now >= Deadline -> fail({wait, Name});\n", to: '',
+              from: "_Values, Now, _Boot) when Now > Deadline ->\n    fail({wait, Name});\n" \
+                    "took({poll, #wait{name = Name, until = Until} = Wait, Deadline}, Values, Now, " \
+                    "#boot{facts = Facts} = Boot) ->\n    case reached(Until, Values) of\n" \
+                    "        {true, Value} -> advance(Boot#boot{facts = Facts\#{Name => Value}});\n" \
+                    "        false when Now >= Deadline -> fail({wait, Name});\n",
+              to: "_Values, Now, _Boot) when Now > Deadline, false ->\n    fail({wait, Name});\n" \
+                  "took({poll, #wait{name = Name, until = Until} = Wait, Deadline}, Values, Now, " \
+                  "#boot{facts = Facts} = Boot) ->\n    case reached(Until, Values) of\n" \
+                  "        {true, Value} -> advance(Boot#boot{facts = Facts\#{Name => Value}});\n",
               case_name: 'waits_test_'),
     Fault.new(name: "a core's reset timeout ignored, as both drivers do", source: BOOT,
               from: '        false when Now >= Deadline -> fail({wait, Name});',

@@ -144,6 +144,37 @@ identity_and_answers_are_checked_test() ->
                  erx_bwfm_boot:next({error, {3, {device, timeout}}, [ok, ok, ok]}, 0, Boot)),
     ?assertEqual({{fail, failed}, done}, erx_bwfm_boot:next({error, failed}, 0, Boot)).
 
+%% A wait's state read past its bound fails the wait whatever it reads, and so does a
+%% poll's timer that comes past it: f1_ready read ready at 10 s fails its 3 s bound.
+a_state_read_past_its_bound_fails_the_wait_test() ->
+    Bound = maps:get(f1_ready, erx_abi_waits:wifi()),
+    {{run, Change}, Boot} = erx_bwfm_boot:start(files(100)),
+    Unready = [ok || _ <- lists:droplast(Change)] ++ [0],
+    {{wait, _}, Sleeping} = erx_bwfm_boot:next({ok, Unready}, 0, Boot),
+    ?assertEqual({{fail, {wait, f1_ready}}, done}, erx_bwfm_boot:next(waited, Bound + 1, Sleeping)),
+    {{run, [_Poll]}, Polling} = erx_bwfm_boot:next(waited, 10, Sleeping),
+    ?assertEqual({{fail, {wait, f1_ready}}, done}, erx_bwfm_boot:next({ok, [2]}, 10000, Polling)),
+    ?assertMatch({{run, _}, _}, erx_bwfm_boot:next({ok, [2]}, Bound - 1, Polling)).
+
+%% With no firmware configured the bring-up identifies the chip and ends there: its lists
+%% are the full bring-up's first ones, through the identity's, and nothing after them.
+no_files_identify_the_chip_test() ->
+    {Result, _Now, Lists} = drive(#{}, none),
+    ?assertEqual({identified, #{id => 16#4345, rev => 6}}, Result),
+    {{up, _}, _, Full} = drive(#{}, files(100)),
+    ?assertEqual(Lists, lists:sublist(Full, length(Lists))),
+    {_, Identity} = lists:last(Lists),
+    ?assertMatch([_, {write, 1, ?ERX_BWFM_F1_PULLUP, 0} | _], Identity).
+
+%% A firmware's text is cut at the buffer it was asked into, so the description holds no
+%% more than /proc's text row: the reply's buffer carries the variable's name as well.
+a_text_past_its_buffer_is_cut_at_it_test() ->
+    Chip = #{id => 16#4345, rev => 6, ram => 16#80000, mac => none, save_restore => false, sdio => 0},
+    {[], {ask, get, ver, _}, Talk} = erx_bwfm_talk:start(Chip, <<>>, <<1, 2, 3, 4, 5, 6>>),
+    Long = binary:copy(<<"v">>, ?ERX_BWFM_TEXT_BYTES + 3),
+    {Notes, _Next, _Heard} = erx_bwfm_talk:heard({ok, <<Long/binary, 0>>}, Talk),
+    ?assertEqual([{text, <<"firmware ver ">>, binary:part(Long, 0, ?ERX_BWFM_TEXT_BYTES)}], Notes).
+
 %%% The process
 
 %% The chip process attaches, waits out function 1's two unready reads, brings the chip up
@@ -246,6 +277,41 @@ wait_past_its_bound_ends_the_chip_process_test_() ->
         MRef = monitor(process, Chip),
         ?assertEqual({shutdown, {wait, core_reset}}, down(MRef, Chip)),
         ?assertEqual(<<"erx_bwfm: bring-up failed: {wait,core_reset}">>, next_line()),
+        stop(Host)
+    end}.
+
+%% With no firmware configured, which the image does not supply until its files are
+%% pinned, the process identifies the chip, tells the station the radio is down for it,
+%% and stays up holding the attachment: an absent firmware never ends the application.
+no_firmware_identifies_the_chip_and_stays_up_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{})),
+        Test = self(),
+        process_flag(trap_exit, true),
+        {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> {ok, facet(Test)} end, pace => ?PACE,
+                                           lend => fun() -> undefined end, station => Test}),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        ?assertEqual(<<"erx_bwfm: no firmware configured: the radio stays down">>, next_line()),
+        ?assertEqual({radio, {down, no_firmware}}, receive {radio, _} = Radio -> Radio after 5000 -> none end),
+        timer:sleep(200),
+        ?assert(is_process_alive(Chip)),
+        ?assertEqual(#{}, erx_bwfm:counts()),
+        stop(Chip),
+        stop(Host)
+    end}.
+
+%% The firmware's halt bit ends the chip process with its own reason, the ladder's first
+%% rung: the WiFi domain restarts and reloads the firmware.
+firmware_halt_ends_the_chip_process_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{fwready, {error, halted}}]})),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        ?assertEqual({shutdown, firmware_halt}, down(MRef, Chip)),
+        ?assertEqual(<<"erx_bwfm: the firmware's conversation ended: firmware_halt">>, next_line()),
         stop(Host)
     end}.
 

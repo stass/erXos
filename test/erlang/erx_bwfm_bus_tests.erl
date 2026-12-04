@@ -10,7 +10,8 @@
 %%
 %% Every sequence of four inputs, and random longer ones, keep the core's invariants:
 %%
-%% * each pass ends with exactly one trigger, `rearm` or `more`, and reads at most 32 frames;
+%% * each pass ends with exactly one trigger, `rearm` or `more`, and reads fewer than twice
+%%   32 frames, a glom's subframes each a frame, `more` once it has read 32;
 %% * requests queue in order; one is on the wire at a time, its
 %%   deadline armed as it goes, and no control frame is written while an earlier one waits
 %%   for its reply;
@@ -18,7 +19,8 @@
 %% * every control frame written is inside the window the chip granted last;
 %% * a deadline ends the process only for the request in flight.
 %%
-%% That a read is last and an end alone is the shape of next/2's answer.
+%% That a read is last and an end alone is the shape of next/3's answer. The model's time is
+%% the chip's `now`, 0 but where a case sets it.
 
 -module(erx_bwfm_bus_tests).
 
@@ -36,7 +38,7 @@
 
 %% The model chip and what the test saw of the core.
 -record(chip, {
-    rx = [] :: [{binary(), byte() | none}],  % frames queued, each with its grant
+    rx = [] :: [{binary(), byte() | none, pos_integer()}],  % frames queued, each with its grant and its frames
     partial = false :: boolean(),            % the head was read in part
     status = 0 :: non_neg_integer(),
     word = 0 :: non_neg_integer(),
@@ -51,7 +53,8 @@
     reads = [] :: [non_neg_integer()],       % function 2's read lengths, oldest first
     logged = 0 :: non_neg_integer(),         % the version effects
     triggers = 0 :: non_neg_integer(),       % rearm and more in the pass
-    stopped = none :: none | term()
+    stopped = none :: none | term(),
+    now = 0 :: integer()                     % the time each input is handed over at
 }).
 
 %%% The invariants, exhaustively and at random
@@ -77,7 +80,7 @@ random_sequences_keep_the_invariants_test_() ->
 no_credit_holds_a_request_until_the_window_opens_test() ->
     {Bus, Chip} = run([request, reply, notice]),
     ?assertMatch([_], Chip#chip.writes),
-    {Held, done, Holding} = erx_bwfm_bus:next({request, get, v, <<0:32>>}, Bus),
+    {Held, done, Holding} = next({request, get, v, <<0:32>>}, Bus),
     ?assertEqual([{deadline, 2}], Held),
     Asking = {Holding, Chip#chip{asked = 2, made = 1, inflight = held}},
     {_, Waiting} = run([notice, notice], Asking),
@@ -89,9 +92,9 @@ no_credit_holds_a_request_until_the_window_opens_test() ->
 a_flood_is_read_32_frames_a_pass_test() ->
     {Bus, Chip} = run([]),
     Flooded = lists:foldl(fun(_, C) -> queue(event, C) end, Chip, lists:seq(1, 70)),
-    {Bus1, C1} = pass(erx_bwfm_bus:next(notice, Bus), Flooded#chip{frames = 0, triggers = 0}),
-    {Bus2, C2} = pass(erx_bwfm_bus:next(notice, Bus1), C1#chip{frames = 0, triggers = 0}),
-    {Bus3, C3} = pass(erx_bwfm_bus:next(notice, Bus2), C2#chip{frames = 0, triggers = 0}),
+    {Bus1, C1} = pass(next(notice, Bus), Flooded#chip{frames = 0, triggers = 0}),
+    {Bus2, C2} = pass(next(notice, Bus1), C1#chip{frames = 0, triggers = 0}),
+    {Bus3, C3} = pass(next(notice, Bus2), C2#chip{frames = 0, triggers = 0}),
     ?assertEqual([?LIST, ?LIST, 70 - 2 * ?LIST], [C1#chip.frames, C2#chip.frames, C3#chip.frames]),
     ?assertEqual(#{unexpected_event => 70}, erx_bwfm_bus:counts(Bus3)).
 
@@ -108,15 +111,15 @@ requests_wait_in_order_test() ->
 %% once the core waits for its next input.
 a_request_while_a_pass_reads_is_refused_test() ->
     {Bus, _Chip} = run([]),
-    {[], {read, _}, Reading} = erx_bwfm_bus:next(notice, Bus),
-    ?assertError(function_clause, erx_bwfm_bus:next({request, get, v, <<0:32>>}, Reading)).
+    {[], {read, _}, Reading} = next(notice, Bus),
+    ?assertError(function_clause, next({request, get, v, <<0:32>>}, Reading)).
 
 %% A reply that arrives while the request's frame is still held answers nothing sent: it
 %% is dropped as unsolicited, and the request stays in flight.
 a_reply_to_a_held_request_is_unsolicited_test() ->
     {Bus, Chip} = run([request, reply, notice, request]),
     ?assertEqual(held, Chip#chip.inflight),
-    Held = Chip#chip{rx = [{frame(?ERX_BWFM_CHANNEL_CONTROL, reply(1), 0, ?GRANT), ?GRANT}],
+    Held = Chip#chip{rx = [{frame(?ERX_BWFM_CHANNEL_CONTROL, reply(1), 0, ?GRANT), ?GRANT, 1}],
                      status = ?ERX_BWFM_INT_FRAME},
     {Dropped, After} = input(notice, Bus, Held),
     ?assertEqual(#{{bcdc, unsolicited} => 1}, erx_bwfm_bus:counts(Dropped)),
@@ -126,23 +129,23 @@ a_reply_to_a_held_request_is_unsolicited_test() ->
 %% is ignored.
 deadline_ends_only_the_request_in_flight_test() ->
     {Bus, _} = run([request]),
-    ?assertEqual({[], {stop, {control_timeout, v}}, Bus}, erx_bwfm_bus:next({deadline, 1}, Bus)),
+    ?assertEqual({[], {stop, {control_timeout, v}}, Bus}, next({deadline, 1}, Bus)),
     {Answered, _} = run([request, reply, notice]),
-    ?assertEqual({[], done, Answered}, erx_bwfm_bus:next({deadline, 1}, Answered)).
+    ?assertEqual({[], done, Answered}, next({deadline, 1}, Answered)).
 
 %% An earlier request's deadline, whose timer was not cancelled, is ignored while a
 %% later request is in flight.
 an_earlier_deadline_is_ignored_test() ->
     {Bus, _} = run([request, reply, notice, request]),
-    ?assertEqual({[], done, Bus}, erx_bwfm_bus:next({deadline, 1}, Bus)),
-    ?assertMatch({[], {stop, {control_timeout, v}}, _}, erx_bwfm_bus:next({deadline, 2}, Bus)).
+    ?assertEqual({[], done, Bus}, next({deadline, 1}, Bus)),
+    ?assertMatch({[], {stop, {control_timeout, v}}, _}, next({deadline, 2}, Bus)).
 
 %% A frame refused after its header ends the read-ahead the frame before it gave: the
 %% next read is a header.
 a_refused_frame_ends_the_read_ahead_test() ->
     {Bus, Chip} = run([]),
     Event = frame(?ERX_BWFM_CHANNEL_EVENT, erx_bwfm_fake:event_frame(#{}), 0, 0),
-    Queued = Chip#chip{rx = [{frame(?ERX_BWFM_CHANNEL_DATA, data(), 3, 0), 0}, {refused(48, 0), none}, {Event, 0}]},
+    Queued = Chip#chip{rx = [{frame(?ERX_BWFM_CHANNEL_DATA, data(), 3, 0), 0, 1}, {refused(48, 0), none, 1}, {Event, 0, 1}]},
     {Read, Done} = input(notice, Bus, Queued),
     ?assertMatch([12, _, 48, 12 | _], Done#chip.reads),
     ?assertEqual(#{port_closed => 1, {sdpcm, data_offset} => 1, unexpected_event => 1}, erx_bwfm_bus:counts(Read)).
@@ -159,10 +162,59 @@ a_version_mismatch_is_logged_once_and_counted_each_time_test() ->
 %% A read answered in another shape ends the process.
 a_malformed_answer_ends_the_process_test() ->
     {Bus, _} = run([]),
-    {[], {read, _}, Reading} = erx_bwfm_bus:next(notice, Bus),
-    ?assertMatch({[], {stop, {bus, malformed}}, _}, erx_bwfm_bus:next({ran, [<<0:16>>]}, Reading)).
+    {[], {read, _}, Reading} = next(notice, Bus),
+    ?assertMatch({[], {stop, {bus, malformed}}, _}, next({ran, [<<0:16>>]}, Reading)).
+
+%% Each glom subframe counts against the pass's 32 frames: a flood of gloms of two
+%% subframes each is read 16 gloms a pass.
+a_glom_flood_counts_each_subframe_test() ->
+    {Bus, Chip} = run([]),
+    Flooded = lists:foldl(fun(_, C) -> queue(glom, C) end, Chip, lists:seq(1, 40)),
+    {Bus1, C1} = pass(next(notice, Bus), Flooded#chip{frames = 0, triggers = 0}),
+    {_Bus2, C2} = pass(next(notice, Bus1), C1#chip{frames = 0, triggers = 0}),
+    ?assertEqual([?LIST, ?LIST], [C1#chip.frames, C2#chip.frames]).
+
+%% A reply read past its request's deadline ends the process as the deadline's timer would,
+%% however long the pass that read it took; one read at the deadline is taken.
+a_reply_read_past_its_deadline_ends_the_process_test() ->
+    {Bus, Chip} = run([request, reply]),
+    Late = Chip#chip{now = ?ERX_BWFM_CONTROL_MS + 1, frames = 0, triggers = 0},
+    {_, Ended} = pass(erx_bwfm_bus:next(notice, Late#chip.now, Bus), Late),
+    ?assertEqual({control_timeout, v}, Ended#chip.stopped),
+    OnTime = Chip#chip{now = ?ERX_BWFM_CONTROL_MS, frames = 0, triggers = 0},
+    {_, Answered} = pass(erx_bwfm_bus:next(notice, OnTime#chip.now, Bus), OnTime),
+    ?assertEqual({none, [v]}, {Answered#chip.stopped, Answered#chip.replies}).
+
+%% The firmware's halt bit in the mailbox's data word ends the process, so the recovery
+%% ladder restarts the chip.
+a_firmware_halt_ends_the_process_test() ->
+    {Bus, Chip} = run([]),
+    Halted = Chip#chip{status = ?ERX_BWFM_INT_HOST_MAILBOX, word = ?ERX_BWFM_TO_HOST_FIRMWARE_HALT},
+    {_, Ended} = pass(next(notice, Bus), Halted),
+    ?assertEqual(firmware_halt, Ended#chip.stopped).
+
+%% An isolated header-first frame with the interrupt status set costs six lists between the
+%% domains (docs/design-wifi.md, "Costs"): the status, its clear, the header, the rest of the
+%% frame, the empty header that ends the reads, and the rearm.
+a_received_frame_costs_six_lists_test() ->
+    {Bus, Chip} = run([event]),
+    ?assertEqual(6, lists_of(next(notice, Bus), Chip)).
+
+lists_of({Effects, Then, Bus}, Chip) ->
+    Own = length([E || E <- Effects, E =:= rearm orelse is_tuple(E) andalso element(1, E) =:= write]),
+    case Then of
+        {read, Steps} ->
+            {Answers, Read} = answer(Steps, apply_all(Effects, Chip)),
+            Own + 1 + lists_of(next({ran, Answers}, Bus), Read);
+        done ->
+            Own
+    end.
 
 %%% The driver
+
+%% The core's next answer at the model's start time.
+next(Input, Bus) ->
+    erx_bwfm_bus:next(Input, 0, Bus).
 
 sequences(0) -> [[]];
 sequences(N) -> [[Input | Rest] || Input <- ?INPUTS, Rest <- sequences(N - 1)].
@@ -179,23 +231,23 @@ run(Inputs, Start) ->
                 end, Start, Inputs).
 
 input(notice, Bus, Chip) ->
-    pass(erx_bwfm_bus:next(notice, Bus), Chip#chip{frames = 0, triggers = 0});
+    pass(next(notice, Bus), Chip#chip{frames = 0, triggers = 0});
 input(request, Bus, Chip) ->
     input({request, v}, Bus, Chip);
 input({request, Name}, Bus, #chip{made = Made} = Chip) ->
-    {Effects, done, Next} = erx_bwfm_bus:next({request, get, Name, <<0:32>>}, Bus),
+    {Effects, done, Next} = next({request, get, Name, <<0:32>>}, Bus),
     ?assertEqual([], [E || E <- Effects, not is_tuple(E) orelse not lists:member(element(1, E), [deadline, write])]),
     {Next, apply_all(Effects, Chip#chip{made = Made + 1})};
 input(deadline, Bus, #chip{asked = 0} = Chip) ->
     {Bus, Chip};
 input(deadline, Bus, #chip{inflight = none, asked = Asked} = Chip) ->
-    ?assertEqual({[], done, Bus}, erx_bwfm_bus:next({deadline, Asked}, Bus)),
+    ?assertEqual({[], done, Bus}, next({deadline, Asked}, Bus)),
     {Bus, Chip};
 input(deadline, Bus, #chip{asked = Asked} = Chip) ->
-    ?assertEqual({[], {stop, {control_timeout, v}}, Bus}, erx_bwfm_bus:next({deadline, Asked}, Bus)),
+    ?assertEqual({[], {stop, {control_timeout, v}}, Bus}, next({deadline, Asked}, Bus)),
     {Bus, Chip#chip{stopped = {control_timeout, v}}};
 input(stale_deadline, Bus, #chip{asked = Asked} = Chip) when Asked >= 2 ->
-    ?assertEqual({[], done, Bus}, erx_bwfm_bus:next({deadline, Asked - 1}, Bus)),
+    ?assertEqual({[], done, Bus}, next({deadline, Asked - 1}, Bus)),
     {Bus, Chip};
 input(stale_deadline, Bus, Chip) ->
     {Bus, Chip};
@@ -217,10 +269,10 @@ pass({Effects, Then, Bus}, Chip) ->
             {Bus, Applied#chip{stopped = Why}};
         {read, Steps} ->
             {Answers, Read} = answer(Steps, Applied),
-            pass(erx_bwfm_bus:next({ran, Answers}, Bus), Read);
+            pass(erx_bwfm_bus:next({ran, Answers}, Read#chip.now, Bus), Read);
         done ->
             ?assertEqual(1, Applied#chip.triggers),
-            ?assert(Applied#chip.frames =< ?LIST),
+            ?assert(Applied#chip.frames < 2 * ?LIST),
             {Bus, Applied}
     end.
 
@@ -270,8 +322,8 @@ f2_read(Length, #chip{reads = Reads} = Chip) ->
 
 read(Length, #chip{rx = []} = Chip) ->
     {<<0:(Length * 8)>>, Chip};
-read(Length, #chip{rx = [{Head, Grant} | Rest], partial = Partial, frames = Frames} = Chip) ->
-    Started = Chip#chip{frames = Frames + case Partial of true -> 0; false -> 1 end},
+read(Length, #chip{rx = [{Head, Grant, Weight} | Rest], partial = Partial, frames = Frames} = Chip) ->
+    Started = Chip#chip{frames = Frames + case Partial of true -> 0; false -> Weight end},
     case Length >= byte_size(Head) of
         true ->
             Granted = case Grant of none -> Chip#chip.granted; _ -> Grant end,
@@ -279,13 +331,16 @@ read(Length, #chip{rx = [{Head, Grant} | Rest], partial = Partial, frames = Fram
              Started#chip{rx = Rest, partial = false, granted = Granted}};
         false ->
             <<Read:Length/binary, Left/binary>> = Head,
-            {Read, Started#chip{rx = [{Left, Grant} | Rest], partial = true}}
+            {Read, Started#chip{rx = [{Left, Grant, Weight} | Rest], partial = true}}
     end.
 
 %%% The chip's frames
 
+%% Each queued frame with the frames the core counts it as: a glom its two subframes.
 queue(Kind, #chip{rx = Rx, grant = Grant} = Chip) ->
-    Chip#chip{rx = Rx ++ frames(Kind, Grant, Chip), status = Chip#chip.status bor ?ERX_BWFM_INT_FRAME}.
+    Weight = case Kind of glom -> 2; _ -> 1 end,
+    Chip#chip{rx = Rx ++ [{Bytes, G, Weight} || {Bytes, G} <- frames(Kind, Grant, Chip)],
+              status = Chip#chip.status bor ?ERX_BWFM_INT_FRAME}.
 
 frames(empty, Grant, _Chip) ->
     [{frame(?ERX_BWFM_CHANNEL_CONTROL, <<>>, 0, Grant), Grant}];

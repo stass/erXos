@@ -11,10 +11,12 @@ domain's inspection agent calls through erx_inspector for the paths the schema m
 `[wifi]` is the chip and the radio from the station's view (erx_wifi_station:view/1), and
 the counts from the chip process (erx_bwfm:counts/1). The chip's attributes are its
 description's fields: the id, the revision, the firmware's and the CLM's texts and `cap`'s
-words as the bytes the firmware sent, which `/proc` and every other sink escape, `mfp`,
+words, one space between them, as the bytes the firmware sent, which `/proc` and every
+other sink escape, `mfp`,
 and the address in its colon form with its source, `chip` or `random`. Before the
 description has come each of them is `unknown`. The country, while none is set, is
-`{error, unset}`, and the radio is `down` with the reason `no_country`. The counts are
+`{error, unset}`, and the radio is `down` with the reason `no_country`, or `no_firmware`
+where the chip process found no firmware configured. The counts are
 each tagged reason as its words, `sdpcm checksum` for `{sdpcm, checksum}`, with its count,
 in the words' order, and `keeper` names the chip process that counted them, since the
 counts start again with it; the schema shows both to the machine-wide scope alone.
@@ -65,7 +67,8 @@ station(Missed) when Missed =:= unknown; element(1, Missed) =:= timeout ->
 
 chip(#{id := Id, rev := Rev, firmware := Firmware, clm := Clm, cap := Cap, mfp := Mfp,
        address := {Source, Mac}}) ->
-    #{chip => {ok, Id}, revision => {ok, Rev}, firmware => {ok, Firmware}, clm => {ok, Clm}, cap => {ok, Cap},
+    #{chip => {ok, Id}, revision => {ok, Rev}, firmware => {ok, Firmware}, clm => {ok, Clm},
+      cap => {ok, iolist_to_binary(lists:join(<<" ">>, Cap))},
       mfp => {ok, Mfp}, address => {ok, erx_bwfm:address_text(Mac)}, address_source => {ok, Source}};
 chip(none) ->
     #{Key => unknown || Key <- chip_keys()}.

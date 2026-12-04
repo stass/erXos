@@ -115,30 +115,31 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
-* [Medium] The lent link's driver (erlang/apps/erx_net/erxos/erx_net_ether.erl), what a
-  lender can make the network domain spend: the driver runs under the `wlan0` facet
-  row's heap limit and ends with the facet, but does not charge the facet's reduction
-  account or pause on it (docs/design-domains.md, "Processes a facet starts"), so a
-  lender's messages, an over-credit one of 256 entries included, cost the driver
-  unpaced CPU; and a kill at the heap limit cannot be trapped, so it skips the
-  driver's one-second hold, and a lender that floods, is killed and offers again, or
-  offers again over its own link, churns the link (its supervisor, interface, DHCP client and a supervisor report
-  each round) at a rate it chooses, since a temporary link counts against no
-  intensity. Fix: charge the account in the driver's event step, and have the facet
-  answer `busy` until the last link it started is `?HOLD_MS` old, a replacement of the
-  lender's own link included, with a test of each.
+* [Medium] What a grantee can make the serving domain spend through the WiFi domain's
+  two facets: the lent link's driver (erlang/apps/erx_net/erxos/erx_net_ether.erl) and the
+  SDIO host's proxy (erlang/apps/erx_blk/src/erx_sdio_proxy.erl) run under their facet
+  row's heap limit and end with the facet, but neither charges the facet's reduction
+  account or pauses on it (docs/design-domains.md, "Processes a facet starts"): the
+  driver takes a lender's messages, an over-credit one of 256 entries included, and the
+  proxy forwards runs bounded only by their count in flight, so a grantee's continuous
+  valid traffic costs the network or storage domain unpaced CPU. And a kill at the
+  driver's heap limit cannot be trapped, so it skips the driver's one-second hold, and a
+  lender that floods, is killed and offers again, or offers again over its own link,
+  churns the link (its supervisor, interface, DHCP client and a supervisor report each
+  round) at a rate it chooses, since a temporary link counts against no intensity. Fix:
+  charge the account in the driver's event step and in the proxy's forward, and have the
+  `wlan0` facet answer `busy` until the last link it started is `?HOLD_MS` old, a
+  replacement of the lender's own link included, with a test of each.
 * [Low] The `wlan0` facet's replacement of its own link (erx_ether, `start_interface`)
   ends the link by its name, after start_child found the name held by that link's pid:
   if the link ends in between and another grantee's facet starts its link under the
   name, the replacement ends that domain's link. Reachable only when the manifest grants
   one lent name to two domains. Fix: start every link of one interface through its mint,
   so the check and the replacement are one step.
-* [Low] The chip process's messages to the lent link's driver (erx_ether_lender:link/3,
-  credit/3, plain sends to a process of the network domain) can suspend it on a busy
-  distribution lane, so a network domain that stops reading can hold the process that
-  is also the medium, which the design says it never does (docs/design-wifi.md, "The
-  `ether` interface and `wlan0`"). Fix: send with `nosuspend` and treat a refused send
-  as the link's end, re-offering after the pause, with a test that fills the lane.
+* [Low] The chip process's `nosuspend` sends to the network domain (erx_ether_lender:
+  offer/2, link/3, credit/3) have no host test of a refused send: no lane on the host
+  fills. Fix: a test over a peer node whose distribution buffer is held full, showing an
+  offer given up at its deadline and a refused link message ending the link.
 * [Medium] erx_blk_sd_probe, the board probe's controller steps (development setting
   only): no host test shows that `probe_controller/1` sets the start's clock and counter
   again after a step raises; the catch path and the restore run outside a `try`, so

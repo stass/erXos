@@ -11,7 +11,12 @@ the mint, its facets and the driver, is erx_ether's.
 An offer is asynchronous: offer/2 sends it, answer/2 recognizes its answer among the
 lender's messages, and abandon/1 gives it up at the lender's own deadline, so a network
 domain whose facet stops answering never holds the lender, which is also the medium's
-process (docs/design-recovery.md, "Waiting on an absent peer is a pause"). The answer
+process (docs/design-recovery.md, "Waiting on an absent peer is a pause"). No message
+of the lender's suspends it on a busy lane to the network domain: each is sent
+`nosuspend`. The offer is gen_server's call message, sent here because
+gen_server:send_request/2 cannot send without suspending; an offer the lane refuses is
+one never answered, which the lender's deadline gives up. A refused link/3 or credit/3
+answers `busy`, which the lender takes as the link's end. The answer
 comes from another domain and is checked once, here: a link's driver on the facet's node,
 never the lender's own unless the facet is, its reference, and the credit offered; or a
 refusal of the interface's set. Anything else is `{error, malformed}`.
@@ -28,7 +33,7 @@ lender's own.
 -export_type([asked/0, answer/0]).
 
 -doc "An offer sent and not yet answered: its request, the facet's node and the credit offered.".
--opaque asked() :: {asked, gen_server:request_id(), node(), pos_integer()}.
+-opaque asked() :: {asked, reference(), node(), pos_integer()}.
 -doc "An offer's answer: the link's driver, reference and credit, or why there is none.".
 -type answer() :: {ok, #{driver := pid(), ref := reference(), credit := pos_integer()}}
                 | {error, busy | badarg | failed | gone | malformed}.
@@ -39,7 +44,11 @@ the facet's check). The answer arrives as a message answer/2 recognizes.
 """.
 -spec offer(pid(), erx_ether_message:offer()) -> asked().
 offer(Facet, #{credit := Credit} = Offer) when is_pid(Facet) ->
-    {asked, gen_server:send_request(Facet, {offer, Offer}), node(Facet), Credit}.
+    %% The reply comes to an alias of the monitor, which the answer's recognition or the
+    %% deadline's abandon deactivates, so no answer arrives after either.
+    Request = monitor(process, Facet, [{alias, demonitor}]),
+    _ = erlang:send(Facet, {'$gen_call', {self(), [alias | Request]}, {offer, Offer}}, [nosuspend, noconnect]),
+    {asked, Request, node(Facet), Credit}.
 
 -doc """
 The answer of the offer Asked if Message is it, checked: `gone` for a facet that ended
@@ -47,9 +56,9 @@ before it answered; `no_reply` for any other message.
 """.
 -spec answer(term(), asked()) -> answer() | no_reply.
 answer(Message, {asked, Request, _Node, _Credit} = Asked) ->
-    case gen_server:check_response(Message, Request) of
+    case response(Message, Request) of
         no_reply -> no_reply;
-        Response -> checked(Response, Asked)
+        Response -> demonitor(Request, [flush]), checked(Response, Asked)
     end.
 
 -doc """
@@ -58,10 +67,20 @@ arrived, otherwise `timeout`, after which no answer of it is delivered.
 """.
 -spec abandon(asked()) -> answer() | timeout.
 abandon({asked, Request, _Node, _Credit} = Asked) ->
-    case gen_server:receive_response(Request, 0) of
-        timeout -> timeout;
-        Response -> checked(Response, Asked)
+    demonitor(Request, [flush]),
+    receive
+        {[alias | Request], Reply} -> checked({reply, Reply}, Asked);
+        {erx_origin, _Domain, {[alias | Request], Reply}} -> checked({reply, Reply}, Asked)
+    after 0 ->
+        timeout
     end.
+
+%% The facet's reply to the call Request, in the domain's envelope or not, or the facet's
+%% end before it answered, as gen_server's own requests take them.
+response({[alias | Request], Reply}, Request) -> {reply, Reply};
+response({erx_origin, _Domain, {[alias | Request], Reply}}, Request) -> {reply, Reply};
+response({'DOWN', Request, process, Facet, Why}, Request) -> {error, {Why, Facet}};
+response(_Message, _Request) -> no_reply.
 
 %% The facet's response as the lender takes it: a driver of the facet's node, so the
 %% network domain cannot name another domain's process, nor one of the lender's own when
@@ -90,12 +109,12 @@ message({erx_origin, _Domain, {erx_ether, _Ref, _What, _Value} = Message}, Ref, 
 message(_Message, _Ref, _Mtu) ->
     other.
 
--doc "Tells the driver Driver of the link Ref the medium's state, the latest only.".
--spec link(pid(), reference(), up | down) -> ok.
+-doc "Tells the driver Driver of the link Ref the medium's state, the latest only; `busy` where its lane refused the message.".
+-spec link(pid(), reference(), up | down) -> ok | busy.
 link(Driver, Ref, State) when State =:= up; State =:= down ->
-    erx_ether_message:send(Driver, Ref, {link, State}).
+    erx_ether_message:send_nosuspend(Driver, Ref, {link, State}).
 
--doc "Returns N units of the credit the driver Driver of the link Ref used.".
--spec credit(pid(), reference(), 1..?ERX_ETHER_CREDIT_MAX) -> ok.
+-doc "Returns N units of the credit the driver Driver of the link Ref used; `busy` where its lane refused the message.".
+-spec credit(pid(), reference(), 1..?ERX_ETHER_CREDIT_MAX) -> ok | busy.
 credit(Driver, Ref, N) ->
-    erx_ether_message:send(Driver, Ref, {credit, N}).
+    erx_ether_message:send_nosuspend(Driver, Ref, {credit, N}).

@@ -13,7 +13,9 @@ station ends instead of leaving `/proc` without its chip.
 The station keeps the description as the chip process sent it and parses none of it:
 the firmware's texts stay the bytes the firmware sent, which reach a sink only through
 that sink's escaping function. No country is configured yet, so the radio is `down`
-with the reason `no_country`, and the country is unset. view/1 answers the view; the
+with the reason `no_country`, and the country is unset; where the chip process found no
+firmware configured it says so, `{radio, {down, no_firmware}}`, and the radio is down with
+that reason, which no country changes. view/1 answers the view; the
 chip is `none` until the description has come. A second description replaces the first.
 """.
 -behaviour(gen_server).
@@ -27,7 +29,7 @@ What the station reports: the chip's description or `none` before it has come, t
 country or `none` while none is set, and the radio's state with its reason.
 """.
 -type view() :: #{chip := none | erx_bwfm_talk:description(), country := none,
-                  radio := {down, no_country}}.
+                  radio := {down, no_country | no_firmware}}.
 
 -doc "Starts the station, registered under its module's name.".
 -spec start_link() -> {ok, pid()}.
@@ -50,5 +52,7 @@ handle_cast(_Request, View) ->
 
 handle_info({chip, #{} = Description}, View) ->
     {noreply, View#{chip := Description}};
+handle_info({radio, {down, no_firmware} = Radio}, View) ->
+    {noreply, View#{radio := Radio}};
 handle_info(_Message, View) ->
     {noreply, View}.

@@ -95,18 +95,19 @@ inspection 1
   tuple bt_pair_failure @bt_pair_reason count
   list bt_pair_failures bt_pair_failure 14
   # The WiFi chip (docs/design-wifi.md, "Control and inspection"): its id and
-  # revision, and its texts as the firmware sent them, cut at their first NUL,
-  # never UTF-8 checked: each sink escapes them. A count's reason is its tag's
-  # words, such as "sdpcm checksum", and the list holds a reason only once
+  # revision, and its texts as the firmware sent them, cut at their first NUL
+  # and at the buffer each was asked into, `cap` as its words with one space
+  # between them, and never UTF-8 checked: each sink escapes them. A count's
+  # reason is its tag's words, such as "sdpcm checksum", and the list holds a reason only once
   # something has been counted for it.
   integer wifi_chip_id 0 @bwfm_chip_id_mask
   integer wifi_chip_rev 0 @bwfm_chip_rev_mask
   text wifi_text @bwfm_text_bytes
-  list wifi_cap wifi_text 128
+  text wifi_cap @bwfm_cap_bytes
   atoms wifi_address_source chip random
   text wifi_country 2
   atoms wifi_radio up down
-  atoms wifi_radio_reason no_country
+  atoms wifi_radio_reason no_country no_firmware
   text wifi_count_reason 32
   tuple wifi_count wifi_count_reason count
   list wifi_counts wifi_count 64

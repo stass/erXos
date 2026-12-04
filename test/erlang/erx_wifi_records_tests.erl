@@ -30,7 +30,7 @@ before_the_description_test() ->
 the_description_test() ->
     #{attrs := Attrs} = record(view(description(<<"wl0: 7.45.0">>)), {ok, {self(), #{}}}),
     ?assertEqual(#{chip => {ok, 16#4345}, revision => {ok, 6}, firmware => {ok, <<"wl0: 7.45.0">>},
-                   clm => {ok, <<"clm 1">>}, cap => {ok, [<<"sta">>, <<"mfp">>]}, mfp => {ok, true},
+                   clm => {ok, <<"clm 1">>}, cap => {ok, <<"sta mfp">>}, mfp => {ok, true},
                    address => {ok, <<"02:0a:0b:0c:0d:fe">>}, address_source => {ok, random}},
                  maps:from_list([{Key, Value} || Key <- ?CHIP_KEYS, {runtime, Value} <- [maps:get(Key, Attrs)]])).
 
@@ -108,6 +108,24 @@ collect_asks_the_processes_test_() ->
 the_station_starts_before_the_chip_test() ->
     {ok, {_Flags, Children}} = erx_wifi_sup:init([]),
     ?assertEqual([erx_wifi_station, erx_bwfm], [Id || #{id := Id} <- Children]).
+
+%% Every description the driver accepts fits /proc's rows: `cap` as the most words its
+%% buffer holds, one byte and a space each, or one word as long as the buffer, shown as
+%% the words with one space between them, and texts as long as theirs; none of them is
+%% refused as invalid.
+the_largest_answers_fit_test() ->
+    Words = [<<"w">> || _ <- lists:seq(1, (?ERX_BWFM_CAP_BYTES + 1) div 2)],
+    Long = binary:copy(<<"c">>, ?ERX_BWFM_CAP_BYTES),
+    Text = binary:copy(<<"t">>, ?ERX_BWFM_TEXT_BYTES),
+    [?assertMatch(#{attrs := #{cap := {runtime, {ok, Shown}}}},
+                  record(view((description(Text))#{cap := Cap, clm := Text}), {ok, {self(), #{}}}))
+     || {Cap, Shown} <- [{Words, iolist_to_binary(lists:join(<<" ">>, Words))}, {[Long], Long}]].
+
+%% With no firmware configured the radio is down for it.
+no_firmware_test() ->
+    #{attrs := Attrs} = record({ok, #{chip => none, country => none, radio => {down, no_firmware}}},
+                               {ok, {self(), #{}}}),
+    ?assertEqual({runtime, {ok, no_firmware}}, maps:get(radio_reason, Attrs)).
 
 %%% Helpers
 

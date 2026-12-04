@@ -1,15 +1,19 @@
 # Chapter 18. WiFi
 
-> **Status.** Built as pure Erlang cores with host tests, driving no
-> radio: the station's choice of a network, its join machine, its
-> failure memory, the request module `erx_wifi_keys`, the public half
-> of the WPA3 SAE exchange, the EAPOL-Key codec and the WPA key
-> arithmetic. Designed: the SDIO host in the storage domain, the chip
-> process and its firmware, the station's process, the key holder,
-> SAE's three functions in OTP's `crypto`, the Transition Disable
-> report, the `/proc` display of verdicts, the `wlan0` medium,
-> `wpa_supplicant.conf`, `wlankey` and `ifconfig wlan0`. No WiFi
-> driver runs on a board.
+> **Status.** Built, with host tests over a stand-in chip: the SDIO
+> host in the storage domain, the chip process's bring-up, its bus and
+> control, the lending of `wlan0` to the network domain, and `/proc/wifi`'s
+> chip and radio. On the Raspberry Pi 4 the host and the bring-up
+> identify the chip, `CYW43455 rev 6`; no image carries the firmware
+> files yet, so there the bring-up stops at the chip's identity and the
+> radio is down for `no_firmware`. Built as pure Erlang cores with host
+> tests, driving no radio: the station's choice of a network, its join
+> machine, its failure memory, the request module `erx_wifi_keys`, the
+> public half of the WPA3 SAE exchange, the EAPOL-Key codec and the WPA
+> key arithmetic. Designed: the station's process, the key holder, SAE's
+> three functions in OTP's `crypto`, the Transition Disable report, the
+> `/proc` display of verdicts, `wpa_supplicant.conf`, `wlankey` and
+> `ifconfig wlan0`. No WiFi network is joined on a board.
 
 **Background needed.** [Chapter 3](03-erlang.md): processes, NIFs and
 supervisors. [Chapter 6](06-construction.md), section 6.3: state
@@ -185,7 +189,10 @@ domain is waited out with a pause between offers, and an offer from the
 WiFi domain replaces the link it holds, so a link it gave up on never
 keeps the name.
 
-All of section 18.1 is designed and not built.
+Section 18.1 is built and tested on the host over a stand-in chip,
+and on the Raspberry Pi 4 as far as the chip's identity: the image
+carries no firmware files until their pin is chosen, so the bring-up
+stops there and `/proc/wifi` shows the radio down for `no_firmware`.
 
 ## 18.2 The station: three pure parts
 

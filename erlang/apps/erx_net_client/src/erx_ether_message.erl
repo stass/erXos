@@ -21,7 +21,7 @@ Each is in this module's envelope, the link's reference; the domain's envelope,
 -include("generated/erx_abi.hrl").
 -include("erx_net_eth.hrl").
 
--export([send/3, decode/4]).
+-export([send/3, send_nosuspend/3, decode/4]).
 -export_type([offer/0, sender/0, decoded/0]).
 
 -doc "An offer of a medium: its unicast address, its MTU and the credit it grants, in frames.".
@@ -43,6 +43,18 @@ credit return, the lender's link state, or the reason the message is dropped who
 send(To, Ref, {What, Value}) ->
     To ! {erx_ether, Ref, What, Value},
     ok.
+
+-doc """
+send/3's message, sent without suspending the sender: `busy` where the lane to To's
+domain refused it, so a process that must never wait on another domain, the lender's,
+learns the message did not go.
+""".
+-spec send_nosuspend(pid(), reference(), {credit, 1..?ERX_ETHER_CREDIT_MAX} | {link, up | down}) -> ok | busy.
+send_nosuspend(To, Ref, {What, Value}) ->
+    case erlang:send(To, {erx_ether, Ref, What, Value}, [nosuspend]) of
+        ok -> ok;
+        nosuspend -> busy
+    end.
 
 -doc """
 One message Sender sent on the link Ref, of the MTU Mtu, with the domain's envelope taken

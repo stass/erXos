@@ -62,8 +62,9 @@ length and complement disagree (`checksum`); it declares less than its headers
 its software header sets a bit no range names (`flags`); its data offset is
 outside the frame (`data_offset`); a data or event frame is longer than
 `bwfm_data_bytes` (`too_long`); its channel is none the place takes
-(`channel`); or a glom descriptor is empty, odd, names a subframe shorter
-than its headers or a superframe longer than `bwfm_frame_bytes`
+(`channel`); or a glom descriptor is empty, odd, names more subframes than
+`bwfm_list_frames`, a subframe shorter than its headers or a superframe longer
+than `bwfm_frame_bytes`
 (`descriptor`).
 """.
 -type reason() :: {sdpcm, checksum | short | over_read | flags | data_offset | too_long | channel | descriptor}.
@@ -199,8 +200,10 @@ kind(_Number, _Descriptor, _Offset, _Frame) ->
 
 %% A glom descriptor follows the headers, as both drivers read it (if_bwfm_sdio.c:1294-1300;
 %% brcmfmac sdio.c:2026-2027): whole 16-bit lengths, each subframe at least its headers,
-%% the first also the superframe's, all of them within one read.
-descriptor(<<_:?HEADERS/binary, Descriptor/binary>>) when Descriptor =/= <<>>, byte_size(Descriptor) rem 2 =:= 0 ->
+%% the first also the superframe's, all of them within one read, and at most a pass's
+%% frames, `bwfm_list_frames`, since the bus counts each subframe as a frame.
+descriptor(<<_:?HEADERS/binary, Descriptor/binary>>)
+  when Descriptor =/= <<>>, byte_size(Descriptor) rem 2 =:= 0, byte_size(Descriptor) =< 2 * ?ERX_BWFM_LIST_FRAMES ->
     [First | _] = Lengths = [Length || <<Length:16/little>> <= Descriptor],
     First >= 2 * ?HEADERS andalso lists:all(fun(Length) -> Length >= ?HEADERS end, Lengths)
         andalso lists:sum(Lengths) =< ?ERX_BWFM_FRAME_BYTES

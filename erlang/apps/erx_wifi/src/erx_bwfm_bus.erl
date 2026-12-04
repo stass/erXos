@@ -15,8 +15,9 @@ request's deadline. A notice starts a pass: one list reads the SDIO core's
 interrupt status; the next clears the bits read, and reads and acknowledges the
 host mailbox's data word when the status raises it, before any frame is read,
 so a frame that arrives after the clear raises the next notice; then function
-2's frames, at most `bwfm_list_frames` a pass, each header first or by the last
-frame's read-ahead, checked by erx_bwfm_sdpcm and routed by its channel. A pass
+2's frames, at most `bwfm_list_frames` a pass, a glom's subframes each a frame,
+each header first or by the last frame's read-ahead, checked by erx_bwfm_sdpcm
+and routed by its channel. A pass
 ends with exactly one trigger for the next: `rearm` once function 2 has nothing
 more, or `more` at the cap and no rearm, so a card still asserting its
 interrupt adds no second trigger. Then a request the window held is sent, the
@@ -25,6 +26,12 @@ reply the pass took is delivered, and the next request waiting goes in flight.
 What follows the effects is the input's `then`: a read whose answers the
 process owes the core before any other input, nothing, or the process's end.
 So a read is last and an end is alone by the type, not by the order of a list.
+
+Every input comes with the chip process's monotonic time in ms when it is handed
+over, and a control request in flight holds its absolute deadline,
+`bwfm_control_ms` after the time it went in flight: a reply that the pass reads
+after it ends the process as `{control_timeout, Name}`, as its timer would, so a
+slow pass cannot stretch the deadline.
 
 Control: the requests come only from the chip process, in the order it makes
 them, and only while no pass is reading. Each caller makes its next request
@@ -42,9 +49,11 @@ What the bus drops is counted by its tagged reason: a frame erx_bwfm_sdpcm
 refuses, a control frame that is not the reply in flight, an event frame
 erx_bwfm_event refuses or, with no connection to take it, `unexpected_event`,
 and a data frame while the port is closed, `port_closed`; and the data word's
-ready and halt bits and a protocol version other than the host's, the first
-mismatch also as a `version` effect for the log, so a firmware cannot fill the
-kernel log with it (brcmfmac sdio.c:1143-1152).
+ready bit and a protocol version other than the host's, the first mismatch also
+as a `version` effect for the log, so a firmware cannot fill the kernel log with
+it (brcmfmac sdio.c:1143-1152). The data word's halt bit is the firmware's
+trap, after which it answers nothing: it ends the process as `firmware_halt`,
+the first rung of the recovery ladder (docs/design-wifi.md, "Failure handling").
 
 A read whose answers do not have the shape it asked for and a request too
 long for a frame end the process.
@@ -52,7 +61,7 @@ long for a frame end the process.
 
 -include("generated/erx_abi.hrl").
 
--export([start/1, next/2, counts/1]).
+-export([start/1, next/3, counts/1]).
 
 -export_type([bus/0, input/0, effect/0, then/0, kind/0, answer/0, reason/0]).
 
@@ -80,6 +89,8 @@ long for a frame end the process.
     held = none :: none | binary(),                  % its frame, while the window holds it
     waiting = queue:new() :: queue:queue({kind(), atom(), binary()}),  % behind it, oldest first
     asked = 0 :: non_neg_integer(),                  % the requests sent
+    due = none :: none | integer(),                  % the request in flight's deadline
+    now = 0 :: integer(),                            % the time of the input taken
     pass = idle :: idle | #pass{},
     counts = #{} :: #{term() => pos_integer()}
 }).
@@ -112,7 +123,7 @@ core's next input, wait for the next input, or end.
 -doc "A reply: the firmware's value or error status.".
 -type answer() :: {ok, binary()} | {error, integer()}.
 -doc "Why the bus ends the process.".
--type reason() :: {bus, malformed} | {control_timeout, atom()} | {control, atom(), too_long}.
+-type reason() :: {bus, malformed} | {control_timeout, atom()} | {control, atom(), too_long} | firmware_halt.
 
 -doc """
 The bus of the firmware whose SDIO core is at Sdio, and the list that arms it:
@@ -127,11 +138,11 @@ start(Sdio) ->
                rearm]}],
      #bus{sdio = Sdio}}.
 
--doc "The effects that follow Input, what the process does then, and the bus after it.".
--spec next(input(), bus()) -> {[effect()], then(), bus()}.
-next(Input, Bus) ->
+-doc "The effects that follow Input, handed over at Now ms, what the process does then, and the bus after it.".
+-spec next(input(), integer(), bus()) -> {[effect()], then(), bus()}.
+next(Input, Now, Bus) ->
     try
-        step(Input, Bus)
+        step(Input, Bus#bus{now = Now})
     catch
         throw:{stop, Why} -> {[], {stop, Why}, Bus}
     end.
@@ -188,9 +199,10 @@ ran({ahead, Ahead}, Results, Bus) ->
 ran({glom, Lengths, Total}, Results, Bus) ->
     case erx_bwfm_sdpcm:glom(Lengths, joined(Results, Total), Bus#bus.window) of
         {{ok, Subframes, Next}, Window} ->
-            counted(lists:foldl(fun({ok, Frame}, B) -> route(Frame, B);
-                                      ({drop, Reason}, B) -> count(Reason, B)
-                                   end, Bus#bus{window = Window, ahead = Next}, Subframes));
+            counted(length(Subframes),
+                    lists:foldl(fun({ok, Frame}, B) -> route(Frame, B);
+                                   ({drop, Reason}, B) -> count(Reason, B)
+                                end, Bus#bus{window = Window, ahead = Next}, Subframes));
         {{drop, Reason}, Same} ->
             counted(count(Reason, Bus#bus{window = Same, ahead = 0}))
     end;
@@ -220,10 +232,14 @@ taken({{drop, Reason}, Window}, Bus) ->
 taken({none, Window}, Bus) ->
     counted(Bus#bus{window = Window, ahead = 0}).
 
-%% One more frame of the pass read, a glom with its subframes counting as one, and the
-%% next read.
-counted(#bus{pass = #pass{left = Left} = Pass} = Bus) ->
-    frames(Bus#bus{pass = Pass#pass{left = Left - 1}}).
+%% One more frame of the pass read, or a glom's N subframes, each a frame, and the next
+%% read. A glom's subframes are routed whole, at most `bwfm_list_frames` of them
+%% (erx_bwfm_sdpcm), so a pass routes fewer than twice the cap.
+counted(Bus) ->
+    counted(1, Bus).
+
+counted(N, #bus{pass = #pass{left = Left} = Pass} = Bus) ->
+    frames(Bus#bus{pass = Pass#pass{left = max(0, Left - N)}}).
 
 %% A control frame is the reply in flight or dropped, and so is one while the request's
 %% frame is still held, since it answers nothing sent; an event frame goes to
@@ -233,12 +249,15 @@ route(empty, Bus) ->
     Bus;
 route({control, _Bytes}, #bus{held = Held} = Bus) when Held =/= none ->
     count({bcdc, unsolicited}, Bus);
-route({control, Bytes}, #bus{control = Control, pass = Pass} = Bus) ->
+route({control, Bytes}, #bus{control = Control, pass = Pass, due = Due, now = Now} = Bus) ->
     Tag = erx_bwfm_bcdc:pending(Control),
     case erx_bwfm_bcdc:reply(Bytes, Control) of
+        {{reply, _Answer}, _Next} when Now > Due ->
+            {Name, _Asked} = Tag,
+            throw({stop, {control_timeout, Name}});
         {{reply, Answer}, Next} ->
             {Name, _Asked} = Tag,
-            Bus#bus{control = Next, pass = Pass#pass{reply = [{reply, Name, Answer}]}};
+            Bus#bus{control = Next, due = none, pass = Pass#pass{reply = [{reply, Name, Answer}]}};
         {{drop, Reason}, Next} ->
             count(Reason, Bus#bus{control = Next})
     end;
@@ -257,29 +276,31 @@ finish(Trigger, #bus{pass = #pass{reply = Reply}} = Bus) ->
     {Asked, Asking} = ask(Sent),
     {[Trigger | Send] ++ Reply ++ Asked, done, Asking}.
 
-%% The data word's ready and halt bits counted; at a ready bit, the firmware's protocol
-%% version compared with the host's and a mismatch counted, the first also logged.
+%% The data word's halt bit ends the process; its ready bit is counted, and the firmware's
+%% protocol version compared with the host's and a mismatch counted, the first also logged.
+host_word(Word, _Bus) when Word band ?ERX_BWFM_TO_HOST_FIRMWARE_HALT =/= 0 ->
+    throw({stop, firmware_halt});
 host_word(Word, Bus) ->
     Version = (Word bsr ?ERX_BWFM_SDPCM_VERSION_SHIFT) band ?ERX_BWFM_SDPCM_VERSION_MASK,
     Ready = Word band (?ERX_BWFM_TO_HOST_FIRMWARE_READY bor ?ERX_BWFM_TO_HOST_DEVICE_READY) =/= 0,
     Mismatch = Ready andalso Version =/= ?ERX_BWFM_SDPCM_VERSION,
     First = Mismatch andalso not maps:is_key(version_mismatch, Bus#bus.counts),
     Bits = [Bit || {Bit, true} <- [{ready, Word band ?ERX_BWFM_TO_HOST_FIRMWARE_READY =/= 0},
-                                   {halt, Word band ?ERX_BWFM_TO_HOST_FIRMWARE_HALT =/= 0},
                                    {version_mismatch, Mismatch}]],
     {[{version, Version} || First], lists:foldl(fun count/2, Bus, Bits)}.
 
 %%% Control
 
-%% The oldest request waiting put in flight, with its deadline, when none is; its frame
-%% sent if the window lets it go.
-ask(#bus{control = Control, waiting = Waiting, asked = Asked} = Bus) ->
+%% The oldest request waiting put in flight, with its deadline, its timer's and its own
+%% absolute one, when none is; its frame sent if the window lets it go.
+ask(#bus{control = Control, waiting = Waiting, asked = Asked, now = Now} = Bus) ->
     case {erx_bwfm_bcdc:pending(Control), queue:out(Waiting)} of
         {none, {{value, {Kind, Name, Buffer}}, Behind}} ->
             {Command, Payload} = command(Kind, Name, Buffer),
             Set = case Kind of get -> get; _ -> set end,
             {ok, Frame, Next} = erx_bwfm_bcdc:request(Set, Command, Payload, {Name, Asked + 1}, Control),
-            {Send, Sent} = send(Bus#bus{control = Next, held = Frame, waiting = Behind, asked = Asked + 1}),
+            {Send, Sent} = send(Bus#bus{control = Next, held = Frame, waiting = Behind, asked = Asked + 1,
+                                        due = Now + ?ERX_BWFM_CONTROL_MS}),
             {[{deadline, Asked + 1} | Send], Sent};
         _InFlightOrNoneWaiting ->
             {[], Bus}

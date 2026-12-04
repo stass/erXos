@@ -78,18 +78,25 @@ answer returns, whose 'DOWN' is the attachment's end, the host's end and restart
 included, with the proxy's reason, `detached` (`noproc` when it ended before the
 monitor was set, `killed` past its heap), never a term of the host's; `no_card`, `busy`, a device
 error, or `failed` while no host is registered, an absent peer the caller waits
-out with erx_ladder's pause. A facet that has ended fails the call: the caller's
-domain restarts and is granted a new one.
+out with erx_ladder's pause. The answer comes from the storage domain and is
+checked whole, once, here: exactly the reference, the attachment on the facet's
+node, the function count and the 24-bit OCR, or `{error, Why}`; anything else is
+`{error, malformed}`. A facet that has ended fails the call: the caller's domain
+restarts and is granted a new one.
 """.
 -spec attach(pid()) -> {ok, #{ref := reference(), attachment := pid(), monitor := reference(),
-                              functions := 1..7, ocr := non_neg_integer()}}
+                              functions := 1..7, ocr := 0..16#FFFFFF}}
                        | {error, term()}.
 attach(Facet) when is_pid(Facet) ->
     case gen_server:call(Facet, attach, ?ATTACH_MS) of
-        {ok, #{attachment := Attachment} = Attached} when is_pid(Attachment) ->
+        {ok, #{ref := Ref, attachment := Attachment, functions := Functions, ocr := Ocr} = Attached}
+          when map_size(Attached) =:= 4, is_reference(Ref), is_pid(Attachment), node(Attachment) =:= node(Facet),
+               is_integer(Functions), Functions >= 1, Functions =< 7, is_integer(Ocr), Ocr >= 0, Ocr =< 16#FFFFFF ->
             {ok, Attached#{monitor => monitor(process, Attachment)}};
-        Refused ->
-            Refused
+        {error, _Why} = Refused ->
+            Refused;
+        _Other ->
+            {error, malformed}
     end.
 
 -doc """

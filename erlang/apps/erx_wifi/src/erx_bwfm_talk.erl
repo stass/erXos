@@ -53,7 +53,8 @@ next request, the description, or the end.
 -doc """
 The chip's description, `{chip, _}`'s fields: its id and revision, the firmware's
 and the CLM's version texts and `cap`'s words, each the firmware's bytes before
-their first NUL, whether `mfp` answered, and wlan0's address with its source.
+their first NUL and within the buffer it was asked into, whether `mfp` answered,
+and wlan0's address with its source.
 """.
 -type description() :: #{id := ?ERX_BWFM_CHIP_43455, rev := 0..?ERX_BWFM_CHIP_REV_MASK, firmware := binary(),
                          clm := binary(), cap := [binary()], mfp := boolean(),
@@ -110,7 +111,7 @@ heard(Answer, #talk{doing = Doing} = Talk) ->
     end.
 
 heard(ver, {ok, Value}, Talk) ->
-    Text = text(ver, Value),
+    Text = text(ver, Value, ?ERX_BWFM_TEXT_BYTES),
     ask(get, cur_etheraddr, <<0:48>>, [{text, <<"firmware ver ">>, Text}],
         Talk#talk{firmware = Text, doing = address});
 heard(address, Answer, #talk{chip = #{mac := Nvram}, random = Random} = Talk) ->
@@ -127,11 +128,11 @@ heard({clm, Chunk}, {error, Status}, Talk) ->
 heard({clm_refused, Chunk, Status}, Answer, _Talk) ->
     throw({clmload, Chunk, Status, clm_status(Answer)});
 heard(clmver, {ok, Value}, Talk) ->
-    Text = text(clmver, Value),
+    Text = text(clmver, Value, ?ERX_BWFM_TEXT_BYTES),
     ask(get, cap, <<0:(?ERX_BWFM_CAP_BYTES * 8)>>, [{text, <<"firmware clmver ">>, Text}],
         Talk#talk{clm_version = Text, doing = cap});
 heard(cap, {ok, Value}, Talk) ->
-    Text = text(cap, Value),
+    Text = text(cap, Value, ?ERX_BWFM_CAP_BYTES),
     ask(get, mfp, <<0:32>>, [{text, <<"firmware cap ">>, Text}],
         Talk#talk{cap = binary:split(Text, <<" ">>, [global, trim_all]), doing = mfp});
 heard(mfp, Answer, #talk{cap = Cap} = Talk) ->
@@ -191,10 +192,13 @@ description(#talk{chip = #{id := Id, rev := Rev}, firmware = Firmware, clm_versi
 text_buffer() ->
     <<0:(?ERX_BWFM_TEXT_BYTES * 8)>>.
 
-%% A text answer's bytes before its first NUL; one without a NUL ends the conversation.
-text(Name, Value) ->
+%% A text answer's bytes before its first NUL, and at most the Bytes the value was asked
+%% into: the reply's buffer is the request's, the variable's name and its NUL included, so
+%% a text runs past Bytes only into the room the name took, which no sink is sized for; one
+%% without a NUL ends the conversation.
+text(Name, Value, Bytes) ->
     case erx_bwfm_bcdc:text(Value) of
-        {ok, Text} -> Text;
+        {ok, Text} -> binary:part(Text, 0, min(byte_size(Text), Bytes));
         {drop, Reason} -> throw({control, Name, Reason})
     end.
 

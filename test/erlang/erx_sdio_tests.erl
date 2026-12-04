@@ -112,3 +112,23 @@ interrupt_test() ->
     ?assert(?S:interrupt({erx_origin, 3, {erx_sdio, Ref, interrupt}}, Ref)),
     ?assertNot(?S:interrupt({erx_origin, 3, {erx_sdio, make_ref(), interrupt}}, Ref)),
     ?assertNot(?S:interrupt({erx_sdio, Ref, interrupt}, Ref)).
+
+%% The facet's answer to an attach comes from the storage domain and is checked whole:
+%% the reference, the attachment, the card's fields and nothing else, or a refusal;
+%% anything else is `malformed`, never a map with a key missing.
+attach_answer_is_checked_whole_test() ->
+    Valid = #{ref => make_ref(), attachment => self(), functions => 2, ocr => 16#300000},
+    {ok, Attached} = attach_answering({ok, Valid}),
+    ?assertEqual(Valid, maps:without([monitor], Attached)),
+    demonitor(maps:get(monitor, Attached)),
+    ?assertEqual({error, no_card}, attach_answering({error, no_card})),
+    [?assertEqual({error, malformed}, attach_answering(Answer))
+     || Answer <- [{ok, #{attachment => self()}}, {ok, maps:remove(ref, Valid)}, {ok, Valid#{ref := 1}},
+                   {ok, Valid#{functions := 0}}, {ok, Valid#{functions := 8}}, {ok, Valid#{ocr := -1}},
+                   {ok, Valid#{ocr := 16#1000000}}, {ok, Valid#{extra => 1}}, {ok, Valid#{attachment := ref}},
+                   ok, {ok, []}, {error, a, b}]].
+
+%% erx_sdio:attach/1 over a facet that answers Answer.
+attach_answering(Answer) ->
+    Facet = spawn(fun() -> receive {'$gen_call', From, attach} -> gen_server:reply(From, Answer) end end),
+    erx_sdio:attach(Facet).

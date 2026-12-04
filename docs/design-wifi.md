@@ -1008,7 +1008,13 @@ packer takes only the file its `deps.lock` pin fetched and verified,
 under that name, with no directory part, and the chip process reads
 each with `file:read_file/1` from `code:priv_dir(erx_wifi)` at
 bring-up. Which commit of firmware-nonfree is pinned, and which license
-text goes with the files, are [open](#open-decisions). Nothing checks a
+text goes with the files, are [open](#open-decisions). Until they are
+pinned no image supplies the files, and a row that names no firmware is
+a defined state, not a failure: the bring-up stops once the chip is
+identified, after W0's line `CYW43455 rev N`, the station reports the
+radio `down` with the reason `no_firmware` at `/proc/wifi`, and the chip
+process holds the attachment without restarting; a row that names the
+files brings the chip up as below. Nothing checks a
 file's hash at run time: the fetch step verified it and the system
 partition's root hash covers it, so a second hash would re-check
 erXos's own output.
@@ -1127,7 +1133,7 @@ function 2 has nothing more. The status is cleared before any frame is read, so 
 that arrives after the clear raises the next notice rather than being
 lost behind it. A card whose interrupt is still asserted at the rearm
 brings the next notice at the next poll, and a list that stops at 32
-frames sends the process a message for the next list in place of the
+frames, each subframe of a glom one of them, sends the process a message for the next list in place of the
 rearm, behind the messages already in its mailbox, so one trigger at a
 time leads to the next list and a firmware that always has
 another frame cannot keep the process from its mailbox, where the
@@ -1148,6 +1154,8 @@ Then the whole frame is checked before any field is used: a data offset
 inside the frame, a length of at most 2,048 bytes for a data or event
 frame, brcmfmac's `MAX_RX_DATASZ` (`sdio.c:304, 1419-1425`), and for a
 glom a descriptor of whole 16-bit lengths whose sum fits the transfer,
+naming at most `bwfm_list_frames` subframes, a list's frames, since each
+subframe counts against the list's 32 and a glom is routed whole,
 each subframe with headers of its own that pass the same checks and
 whose channel is data or event, never control or glom
 (`if_bwfm_sdio.c:1294-1410`; brcmfmac `sdio.c:1427-1437`). A frame that
@@ -1162,8 +1170,11 @@ window between it and the next sequence number, at most 32 frames a list
 (`if_bwfm_sdio.c:1077-1093`).
 
 The process answers `erx_bwfm:counts/1` with every drop count of the
-bus and the medium and the mailbox's ready and halt bits counted, within
-the caller's wait, the source of the chip's counts at `/proc`.
+bus and the medium and the mailbox's ready bits counted, within the
+caller's wait, the source of the chip's counts at `/proc`. The halt bit is the
+firmware's trap, after which it answers nothing: it ends the process as
+`firmware_halt`, the ladder's first rung, so the WiFi domain restarts and
+reloads the firmware.
 
 **The channel is the frame's kind.** `erx_bwfm_sdpcm` returns each frame,
 and each glom subframe by its own software header, tagged with its
@@ -1191,7 +1202,10 @@ is refused; the next goes when it is answered. A control frame that
 arrives while the request's frame still waits for SDPCM's window answers
 nothing sent, and is dropped as unsolicited. A reply missing for 2.5 s,
 brcmfmac's wait (`sdio.c:40`), counted from when its request becomes the
-one in flight, ends the process. Callers are `erx_bwfm_mlme`, for
+one in flight, ends the process, and so does its reply read after the
+2.5 s: the core holds the request's absolute deadline and the time each
+input is handed over, so a receive list slowed by the card cannot
+stretch the deadline past its timer. Callers are `erx_bwfm_mlme`, for
 the station's requests, and the
 process's own bring-up; a variable's name and value are built by the
 caller from the generated layouts and never parsed back but by those
@@ -2560,7 +2574,7 @@ attach takes, `wifi_attach_pause_ms` doubled up to
 `wifi_attach_pause_max_ms`, and starts the pause afresh once an offer
 makes a link ([design-recovery.md](design-recovery.md#the-ladder), "Waiting
 on an absent peer is a pause"). The chip process never waits in the
-call: it sends the offer and keeps its own deadline, `wifi_offer_ms`,
+call: it arms its own deadline, `wifi_offer_ms`, then sends the offer,
 5 s, since a link starts without waiting on any device, so a facet
 that lives but stops answering never holds the process that is also
 the medium. An offer unanswered by then is given up, its late answer
@@ -2582,7 +2596,13 @@ a pure core, `erx_bwfm_lend`, whose timers are matched by their
 references, around the effects the chip process carries out; it counts
 what it drops of the driver's messages as the driver counts the
 lender's: one per frame of a frames message it reads, past the credit
-or not, and one per other message it drops.
+or not, and one per other message it drops. Every message the chip
+process sends the network domain, the offer, the link's state and the
+credit it returns, is sent `nosuspend`, so a network domain that stops
+reading its lane never suspends the process that is also the medium: an
+offer the lane refuses is one never answered, given up at its deadline,
+and a refused link or credit message ends the link as the driver's end
+does, the offer made again after the pause.
 
 The chip process offers once its firmware runs: `wlan0`'s address
 ([The chip](#the-chip), "The address"), an MTU of 1,500 and a credit of
@@ -2741,7 +2761,7 @@ so that there PT, PWE and `rand` are never terms.
 | No card answers CMD5: power, pins or a missing chip | `attach` answers `no_card` | everything else | the WiFi domain logs one line naming the unknown facts and ends; the domain service's restart intensity paces the retries, then holds each next start until it is due |
 | A command times out or the card reports an error | the step's result | the attachment, until the client acts | the chip process ends, so the WiFi domain restarts and attaches afresh |
 | A CMD53 runs slowly, up to its one deadline, 1 s from its issue | the SDIO host's poll | EMMC2 and its line, which never wait on the SDIO host | none needed; a deadline is a device error |
-| The firmware fails its read-back, a bring-up wait runs out, the ROM or a file does not fit, the firmware refuses a CLM chunk, or it does not start or stops answering control | `erx_bwfm_boot` and `erx_bwfm_chip`; the wait's bound, function 2's ready bit within 3 s first; a 2.5 s control deadline | the storage and network domains | the WiFi domain restarts, reloading the firmware |
+| The firmware fails its read-back, a bring-up wait runs out, the ROM or a file does not fit, the firmware refuses a CLM chunk, it does not start or stops answering control, or it raises its halt bit | `erx_bwfm_boot` and `erx_bwfm_chip`; the wait's bound, function 2's ready bit within 3 s first; a 2.5 s control deadline | the storage and network domains | the WiFi domain restarts, reloading the firmware |
 | A frame from the chip fails a check | the core | everything | the frame is dropped and counted; a bad header ends the read-ahead |
 | The firmware or the air floods EAPOL, SAE frames or scan results, or the station is held in a call to the holder | the chip process's credit; the BSS table's bound | the station, its queue at most the credit and a handful, and its join, which the access point's retransmissions complete | the excess is dropped and counted as `ind_dropped` and `bss_dropped`; nothing waits on it |
 | The firmware never ends a scan | the chip process's 10 s deadline | the radio | `scan_end` with `timeout` and the results found; the next choice runs |
@@ -2791,7 +2811,7 @@ storage domain's or a link's, or the next choice.
 | `ctl` `eio` | `scan` or `ssid` while the radio is down; `names` when the key holder answers `unavailable` |
 | `ctl` `ebusy` | `scan` while a join or a rekey is in progress |
 | a BSS's verdict at `/proc` | `unknown`, `{held, bss \| secret_failed, Until}`, and the refusals `not_wanted`, `no_secret`, `keys_unavailable`, `sae_only`, `no_sae_ext`, `no_h2e`, `pmf_required`, `pmf_unavailable`, `akm_unsupported`, `cipher_unsupported` and `not_open` |
-| the station's reasons at `/proc` | `no_country`, `config {Line, Key}`, `config {Line, secret_in_file}`, `keys_unavailable`, and the last join's end: `connect {Status}`, `connect_timeout`, `sae {Status}`, `sae_confirm`, `sae_timeout`, `sae_rejected_group`, `connect_rsne`, `handshake {Check}`, `handshake_timeout`, `install_refused`, `disconnected {By, Reason}`, `short_link` |
+| the station's reasons at `/proc` | `no_firmware`, `no_country`, `config {Line, Key}`, `config {Line, secret_in_file}`, `keys_unavailable`, and the last join's end: `connect {Status}`, `connect_timeout`, `sae {Status}`, `sae_confirm`, `sae_timeout`, `sae_rejected_group`, `connect_rsne`, `handshake {Check}`, `handshake_timeout`, `install_refused`, `disconnected {By, Reason}`, `short_link` |
 
 A step that breaks more than one rule names the first in the check's
 order: its shape, its CMD53 length, its block size, the ranges of the
@@ -3047,9 +3067,14 @@ command that the card answers within the spin costs no sleep, and one
 poll once the card has answered, which a counting test of
 `erx_sdio_host` checks over the stand-in card. A received frame waits up to one poll period,
 `sdio_poll_ms` (1 ms), before the host sees the card interrupt, then
-costs, beyond its bytes, one list round trip between the storage and
-WiFi domains for the status and its read, and one message to the network
-domain; a sent frame costs one message from the network domain and a
+costs, beyond its bytes, six list round trips between the storage and
+WiFi domains for an isolated frame read header first: the interrupt
+status, its clear, the header, the rest of the frame, the empty header
+that ends the reads and the rearm, which a counting test of
+`erx_bwfm_bus` checks; a frame in the last one's read-ahead costs one
+read in place of the header and the rest, and the status, its clear, the
+empty header and the rearm are shared by every frame of a list; and one
+message to the network domain; a sent frame costs one message from the network domain and a
 list. The poll costs the storage domain one register read a millisecond
 while a client is attached.
 

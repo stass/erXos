@@ -46,6 +46,10 @@ class ErxSdioTest < Minitest::Test
                         "    Level = erx_blk_sd_regs:write_field(Powered, control0, card_det, 1),\n" \
                         "    On = erx_blk_sd_regs:write_field(Level, control0, force_card, 1),\n"
   FAULTS = [
+Fault.new(name: "an attach answer's fields unchecked", source: SDIO,
+          from: 'when map_size(Attached) =:= 4, is_reference(Ref),',
+          to: 'when is_map(Attached),',
+          case_name: 'attach_answer_is_checked_whole_test'),
     # CMD5 polled without a bound: a card that never reports ready would hold the host forever.
     Fault.new(name: 'CMD5 polled without a bound', source: CARD,
               from: '{ok, #{ready := false}} when Tries < ?READY_TRIES ->',
