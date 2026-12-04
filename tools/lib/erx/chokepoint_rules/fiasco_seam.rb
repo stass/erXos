@@ -53,8 +53,8 @@ module Erx
       'liberx/backend/fiasco/service_task_impl.h' =>
         [*%w[budget.c charge.c fault_gate.c group.c irq.c object.c root.c root_open.c runtime_entry.c service.c service_task.c
              slice.c time_page.c trace.c vm.c watchdog_thread.c],
-         *%w[native_bench/guest.c native_bench/vm.c native_domain/guest.c native_irq/guest.c native_libc_test/guest.c
-             native_space/guest.c native_task/guest.c].map { |guest| "../../../test/guest/#{guest}" }]
+         *%w[native_bench/guest.c native_bench/vm.c native_domain/guest.c native_domain/library.c native_irq/guest.c
+             native_libc_test/guest.c native_space/guest.c native_task/guest.c].map { |guest| "../../../test/guest/#{guest}" }]
     }.to_h do |header, owners|
       # Each owner is named from the backend's directory; a site matches its tree path.
       [header, owners.map { |owner| File.expand_path(owner, '/liberx/backend/fiasco').delete_prefix('/') }.freeze]
@@ -411,6 +411,8 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/native_bench/sched.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_bench/vm.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_bench/vm_task.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/native_bench/wake_task.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/native_bench/connect.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_bench/nullcall_time.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_bench/cycles.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_bench/program.c'),
@@ -421,6 +423,7 @@ module Erx
                   Chokepoints::Site.new(glob: 'test/guest/native_space/program.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/guest.c'),
                   Chokepoints::Site.new(glob: 'test/guest/native_domain/program.c'),
+                  Chokepoints::Site.new(glob: 'test/guest/native_domain/library.c'),
                   # The peer bench's erXos build reads the counter through erx_fiasco_counter, the
                   # one read a linked program may make (docs/design-bench.md, "The program's clock
                   # and placement").
