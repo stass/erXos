@@ -138,7 +138,6 @@ LLVMFuzzerTestOneInput(const uint8_t *bytes, size_t length)
 		.pack_flags = request.pack_flags,
 		.group = { .raw = request.group },
 		.release_addr = request.release_addr,
-		.effective = effective,
 		.node = node,
 		.node_len = node_len,
 		.args = args,
@@ -152,7 +151,7 @@ LLVMFuzzerTestOneInput(const uint8_t *bytes, size_t length)
 	if (page == NULL)
 		abort();
 	memset(page, PAGE_FILL, request.page_size);
-	status = erx_boot_info_build(&inputs, page, request.page_size);
+	status = erx_boot_info_build(&inputs, &effective, page, request.page_size);
 	if (status == ERX_BOOT_INFO_OK) {
 		check_the_page(&request, &inputs, page, request.page_size);
 	} else {

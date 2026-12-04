@@ -508,18 +508,28 @@ class DomCoreTest < Minitest::Test
     assert_equal '0 grant=0x3 spaces=0x1', plans.fetch('configured_4')
   end
 
-  # The three places a grant leaves the domain library take only an effective grant, so a
-  # path that hands one of them the grant as declared, assigned or wrapped in an initializer,
-  # does not build.
+  # The three places a grant leaves the domain library take only an effective grant, each as
+  # an argument of its own, so a path that hands one of them the grant as declared, wrapped in
+  # an initializer, or no grant at all, does not build. As a member of the boot inputs or of
+  # the domain row it could be left out of an initializer, giving quota 0 and period 0, which
+  # the page's rate divides by.
   APPLY = 'liberx/system/dom_apply.c'
+  BOOT_GRANT = '&plan->grant, (void *)(uintptr_t)addr'
+  ROW_GRANT = '}, &apply->plan->grant, &handle);'
   DECLARED_GRANT = {
-    'the domain row' => ['.effective = apply->plan->grant }', '.effective = apply->plan->spec.grant }'],
-    'the boot page' => ['inputs.effective = plan->grant;', 'inputs.effective = spec->grant;'],
+    'the domain row' => [ROW_GRANT, '}, &apply->plan->spec.grant, &handle);'],
+    'the boot page' => [BOOT_GRANT, '&spec->grant, (void *)(uintptr_t)addr'],
     "the group's configuration" => ['&apply->plan->spaces : &apply->plan->grant));',
                                     '&apply->plan->spec.spaces : &apply->plan->spec.grant));'],
-    'the boot page in braces' => ['inputs.effective = plan->grant;', 'inputs.effective = (erx_grant_effective_t){ spec->grant };'],
+    'the boot page in braces' => [BOOT_GRANT, '&(erx_grant_effective_t){ spec->grant }, (void *)(uintptr_t)addr'],
     'the boot page as a designated member' =>
-      ['inputs.effective = plan->grant;', 'inputs.effective = (erx_grant_effective_t){ .grant = spec->grant };']
+      [BOOT_GRANT, '&(erx_grant_effective_t){ .grant = spec->grant }, (void *)(uintptr_t)addr'],
+    'the boot page without its grant' => [BOOT_GRANT, '(void *)(uintptr_t)addr'],
+    'the boot inputs carrying the grant' =>
+      ["\tinputs.hwcap2 = apply->lib->hwcap2;\n", "\tinputs.hwcap2 = apply->lib->hwcap2;\n\tinputs.effective = plan->grant;\n"],
+    'the domain row without its grant' => [ROW_GRANT, '}, &handle);'],
+    'the domain row carrying the grant' =>
+      [ROW_GRANT, ', .effective = apply->plan->grant }, &apply->plan->grant, &handle);']
   }.freeze
 
   def test_a_declared_grant_does_not_leave_the_library

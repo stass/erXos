@@ -53,11 +53,21 @@ effective_grant(uint64_t cpuset, uint32_t capacity_mcpu)
 	return (effective);
 }
 
+/* The grant every page of this driver carries, made afresh by each call. */
+static const erx_grant_effective_t *
+good_grant(void)
+{
+	static erx_grant_effective_t grant;
+
+	grant = effective_grant(0xf, 4000);
+	return (&grant);
+}
+
 static erx_boot_inputs_t
 good_inputs(void)
 {
 	return ((erx_boot_inputs_t){ .domain_id = 4, .flags = ERX_BOOT_ROOT, .pack_flags = 7, .group = { .raw = ERX_CAP_SELF },
-	    .release_addr = 0x1000, .effective = effective_grant(0xf, 4000),
+	    .release_addr = 0x1000,
 	    .hwcap = 0x3, .hwcap2 = 0x80, .node = "system@host", .node_len = 11,
 	    .args = good_args, .nargs = COUNT(good_args), .env = good_env, .nenv = COUNT(good_env),
 	    .limits = { .max_frame = 9 } });
@@ -69,7 +79,7 @@ test_round_trip(void)
 	erx_boot_inputs_t inputs = good_inputs();
 	erx_boot_view_t view;
 
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "a good page is refused");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "a good page is refused");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "a page the builder wrote is refused");
 	CHECK(view.info.version == ERX_BOOT_VERSION && view.info.abi_version == ERX_ABI_VERSION, "versions");
 	CHECK(view.info.domain_id == 4 && view.info.flags == ERX_BOOT_ROOT && view.info.pack_flags == 7, "header fields");
@@ -85,7 +95,7 @@ test_round_trip(void)
 
 	inputs.flags = 0;
 	inputs.budget = (erx_cap_t){ .raw = 9 };
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "a child page is refused");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "a child page is refused");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK && view.info.node_off == ERX_BOOT_INFO_SIZE,
 	    "a child's strings follow the fixed part");
 	CHECK(view.info.budget.raw == 9, "a domain's page does not carry the budget its install gave");
@@ -95,7 +105,7 @@ test_round_trip(void)
 	inputs.node_len = 8;
 	inputs.system_node = "system@host";
 	inputs.system_node_len = 11;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "a domain's page is refused");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "a domain's page is refused");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "a domain's page does not read back");
 	CHECK(view.info.system_connection.peer_node_len == 11 &&
 	    memcmp(page + view.info.system_connection.peer_node_off, "system@host", 11) == 0, "system node");
@@ -104,7 +114,7 @@ test_round_trip(void)
 	    "system node: the args moved");
 	inputs.system_node = "system";
 	inputs.system_node_len = 6;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_NODE, "system node: a name without a host is accepted");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_NODE, "system node: a name without a host is accepted");
 }
 
 /*
@@ -119,7 +129,7 @@ test_domain_pid(void)
 	erx_boot_view_t view;
 	erx_boot_info_t info;
 
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the system page");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "the system page");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "the system page does not read back");
 	for (size_t at = 0; at < ERX_BOOT_CONNECTION_SIZE; at++)
 		CHECK(page[ERX_BOOT_INFO_OFF_SYSTEM_CONNECTION + at] == 0, "the system page's connection: byte %zu is set", at);
@@ -131,7 +141,7 @@ test_domain_pid(void)
 	inputs.system_node_len = 11;
 	inputs.system_connection = (erx_boot_connection_t){ .label = 3, .peer = 4, .domain_pid_number = 0xfffffffe,
 	    .domain_pid_serial = 0x80000001, .ctl_slots = 7 };
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "a domain's page is refused");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "a domain's page is refused");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "a domain's page does not read back");
 	CHECK(view.info.system_connection.domain_pid_number == 0xfffffffe &&
 	    view.info.system_connection.domain_pid_serial == 0x80000001 && view.info.system_connection.peer == 4 &&
@@ -144,10 +154,10 @@ test_domain_pid(void)
 	/* The node as its own peer. */
 	inputs.system_node = "web@host";
 	inputs.system_node_len = 8;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_PEER, "the node as its own peer is built");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_PEER, "the node as its own peer is built");
 	inputs.system_node = "system@host";
 	inputs.system_node_len = 11;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the domain's page");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "the domain's page");
 	memcpy(&info, page, sizeof(info));
 	memcpy(page + info.system_connection.peer_node_off, "web@host", 8);
 	info.system_connection.peer_node_len = 8;
@@ -156,9 +166,9 @@ test_domain_pid(void)
 
 	/* A connection with no peer that is not all zero; its empty name's offset points anywhere. */
 	inputs.system_node_len = 0;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_PEER, "a connection with no peer is built");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_PEER, "a connection with no peer is built");
 	inputs.system_connection = (erx_boot_connection_t){ 0 };
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "a domain with no connection");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "a domain with no connection");
 	for (size_t at = 0; at < ERX_BOOT_CONNECTION_SIZE; at++) {
 		const size_t off = ERX_BOOT_INFO_OFF_SYSTEM_CONNECTION + at;
 		const bool name_off = at >= ERX_BOOT_CONNECTION_OFF_PEER_NODE_OFF && at < ERX_BOOT_CONNECTION_OFF_PEER_NODE_LEN;
@@ -181,16 +191,16 @@ test_strings_limit(void)
 	inputs.args = &word;
 	inputs.nargs = 1;
 	inputs.nenv = 0;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "strings limit: exactly the limit is refused");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "strings limit: exactly the limit is refused");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "strings limit: the reader refuses the limit");
 	word.length++;
 	memset(page, 0xa5, sizeof(page));
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_STRINGS, "strings limit: one past it is accepted");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_STRINGS, "strings limit: one past it is accepted");
 	word.length = SIZE_MAX;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_STRINGS, "strings limit: a huge length is accepted");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_STRINGS, "strings limit: a huge length is accepted");
 	inputs.nargs = 0;
 	inputs.node_len = SIZE_MAX;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_STRINGS, "strings limit: a huge node is accepted");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_STRINGS, "strings limit: a huge node is accepted");
 	for (size_t at = 0; at < sizeof(page); at++)
 		CHECK(page[at] == 0xa5, "a refused build left the page untouched: byte %zu moved", at);
 }
@@ -204,10 +214,10 @@ test_too_small(void)
 
 	for (size_t size = 0; size < need; size++) {
 		memset(page, 0xa5, sizeof(page));
-		CHECK(erx_boot_info_build(&inputs, page, size) == ERX_BOOT_INFO_TOO_SMALL, "a page of %zu bytes is accepted", size);
+		CHECK(erx_boot_info_build(&inputs, good_grant(), page, size) == ERX_BOOT_INFO_TOO_SMALL, "a page of %zu bytes is accepted", size);
 		CHECK(page[0] == 0xa5, "a refused build left the page untouched: size %zu", size);
 	}
-	CHECK(erx_boot_info_build(&inputs, page, need) == ERX_BOOT_INFO_OK, "the exact size is refused");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, need) == ERX_BOOT_INFO_OK, "the exact size is refused");
 	for (size_t size = 0; size <= need; size++) {
 		uint8_t *copy = malloc(size == 0 ? 1 : size);
 
@@ -245,13 +255,13 @@ test_words(void)
 
 		inputs.args = &cases[at].part;
 		inputs.nargs = 1;
-		status = erx_boot_info_build(&inputs, page, sizeof(page));
+		status = erx_boot_info_build(&inputs, good_grant(), page, sizeof(page));
 		CHECK(status == cases[at].args, "word list %s as args: %d", cases[at].name, status);
 		inputs.args = good_args;
 		inputs.nargs = COUNT(good_args);
 		inputs.env = &cases[at].part;
 		inputs.nenv = 1;
-		status = erx_boot_info_build(&inputs, page, sizeof(page));
+		status = erx_boot_info_build(&inputs, good_grant(), page, sizeof(page));
 		CHECK(status == cases[at].env, "word list %s as env: %d", cases[at].name, status);
 	}
 }
@@ -275,7 +285,7 @@ test_nodes_and_flags(void)
 
 		inputs.node = nodes[at].node;
 		inputs.node_len = nodes[at].length;
-		CHECK((erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK) == nodes[at].good, "node %zu", at);
+		CHECK((erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK) == nodes[at].good, "node %zu", at);
 	}
 	for (uint32_t flags = 0; flags < 256; flags++) {
 		erx_boot_inputs_t inputs = good_inputs();
@@ -283,9 +293,9 @@ test_nodes_and_flags(void)
 		erx_boot_info_t info;
 
 		inputs.flags = flags;
-		CHECK((erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK) == ((flags & ~known) == 0), "build flags %u", flags);
+		CHECK((erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK) == ((flags & ~known) == 0), "build flags %u", flags);
 		inputs.flags = ERX_BOOT_ROOT;
-		CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the root page");
+		CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "the root page");
 		memcpy(&info, page, sizeof(info));
 		info.flags = flags | ERX_BOOT_ROOT;
 		memcpy(page, &info, sizeof(info));
@@ -318,7 +328,7 @@ test_spans(void)
 				uint64_t total;
 				bool inside;
 
-				CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
+				CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
 				memcpy(page + fields[f][0], &offs[o], sizeof(uint32_t));
 				memcpy(page + fields[f][1], &lens[l], sizeof(uint32_t));
 				memcpy(&info, page, sizeof(info));
@@ -354,14 +364,14 @@ test_header_corruption(void)
 	erx_boot_view_t view;
 
 	for (size_t at = 0; at < COUNT(cases); at++) {
-		CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
+		CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
 		page[cases[at].offset] ^= 0x40;
 		CHECK(erx_boot_info_read(page, sizeof(page), &view) == cases[at].status, "header offset %zu", cases[at].offset);
 	}
 	inputs.limits.reserved = 1;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_RESERVED, "limits' reserved word in a build");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_RESERVED, "limits' reserved word in a build");
 	inputs.limits.reserved = 0;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
 	page[ERX_BOOT_INFO_OFF_LIMITS + ERX_RUNTIME_LIMITS_OFF_RESERVED] = 1;
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_RESERVED, "limits' reserved word in a read");
 }
@@ -425,7 +435,7 @@ test_holder_records(void)
 	args[1] = (erx_boot_words_t){ words, used + pair };
 	inputs.args = args;
 	inputs.nargs = COUNT(args);
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "holder: the page is refused");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "holder: the page is refused");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "holder: the page does not read back");
 	CHECK(view.info.args_len == good_args[0].length + used + pair &&
 	    memcmp(view.args + good_args[0].length, record, used + pair) == 0, "holder: the records moved in the page");
@@ -556,7 +566,7 @@ check_vector(const char *node, size_t node_len, const char *flag)
 	inputs.node_len = node_len;
 	inputs.limits.processes = 4096;
 	inputs.limits.atoms = 65536;
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "the view");
 	CHECK(erx_boot_argv_plan(&view, &plan) == NULL, "erts flags: a good page refused");
 	CHECK(plan.argc == COUNT(words), "erts flags: argc is %zu", plan.argc);
@@ -710,12 +720,13 @@ rated_page(uint32_t processes, uint32_t atoms, uint64_t cpuset, uint32_t rate_mc
 	const erx_share_t declared = { .quota_ns = (uint64_t)rate_mcpu * (period_ns / 1000), .period_ns = period_ns,
 	    .cpuset = cpuset };
 	erx_boot_inputs_t inputs = good_inputs();
+	erx_grant_effective_t effective;
 
 	inputs.limits.processes = processes;
 	inputs.limits.atoms = atoms;
 	inputs.spaces_group.raw = spaces ? 9 : ERX_CAP_NULL;
-	CHECK(erx_grant_effective(&declared, UINT64_MAX, &inputs.effective) == NULL, "the rated grant");
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
+	CHECK(erx_grant_effective(&declared, UINT64_MAX, &effective) == NULL, "the rated grant");
+	CHECK(erx_boot_info_build(&inputs, &effective, page, sizeof(page)) == ERX_BOOT_INFO_OK, "the page");
 	CHECK(erx_boot_info_read(page, sizeof(page), view) == ERX_BOOT_INFO_OK, "the view");
 	CHECK(view->info.rate_mcpu == rate_mcpu, "the page's rate is %u, not the grant's %u", view->info.rate_mcpu, rate_mcpu);
 }
@@ -839,7 +850,7 @@ framebuffer_of(const char *words, size_t length, erx_boot_framebuffer_t *out)
 
 	inputs.args = args;
 	inputs.nargs = COUNT(args);
-	CHECK(erx_boot_info_build(&inputs, page, sizeof(page)) == ERX_BOOT_INFO_OK, "framebuffer record: page refused");
+	CHECK(erx_boot_info_build(&inputs, good_grant(), page, sizeof(page)) == ERX_BOOT_INFO_OK, "framebuffer record: page refused");
 	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "framebuffer record: page unread");
 	return (erx_boot_framebuffer(&view, out));
 }

@@ -49,7 +49,6 @@ check_the_page_says_the_same(const erx_share_t *system_share, const erx_boot_man
 	}
 	const erx_boot_inputs_t inputs = {
 		.flags = ERX_BOOT_ROOT,
-		.effective = effective,
 		.node = manifest->node,
 		.node_len = manifest->node_len,
 		.args = &manifest->system_args,
@@ -58,7 +57,7 @@ check_the_page_says_the_same(const erx_share_t *system_share, const erx_boot_man
 	};
 	erx_boot_view_t view;
 
-	if (erx_boot_info_build(&inputs, page, sizeof(page)) != ERX_BOOT_INFO_OK)
+	if (erx_boot_info_build(&inputs, &effective, page, sizeof(page)) != ERX_BOOT_INFO_OK)
 		return;
 	if (erx_boot_info_read(page, sizeof(page), &view) != ERX_BOOT_INFO_OK)
 		abort();

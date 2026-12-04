@@ -191,18 +191,15 @@ static bool
 dom_grant_rate(const erx_grant_t *grant, uint64_t *rate)
 {
 	static const uint8_t zero[sizeof(grant->padding_0)];
-	uint64_t most;
 
 	if (grant->cpuset == 0 ||
 	    memcmp(grant->padding_0, zero, sizeof(zero)) != 0)
 		return (false);
-	if (grant->quota_ns != ERX_QUOTA_NONE) {
-		if (grant->period_ns < ERX_PERIOD_MIN || grant->period_ns > ERX_PERIOD_MAX)
-			return (false);
-		most = erx_grant_most_ns(grant->period_ns, grant->cpuset);
-		if (grant->quota_ns > most)
-			return (false);
-	}
+	if (!erx_grant_period_in_range(grant))
+		return (false);
+	if (grant->quota_ns != ERX_QUOTA_NONE &&
+	    grant->quota_ns > erx_grant_most_ns(grant->period_ns, grant->cpuset))
+		return (false);
 	*rate = erx_grant_rate_mcpu(grant);
 	return (true);
 }

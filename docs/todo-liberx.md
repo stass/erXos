@@ -182,13 +182,13 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
-* [Medium] the effective grant, an omitted member (`liberx/backend/core/boot_info.h`, `erx_boot_inputs_t`'s
-  `effective`; `liberx/backend/api.h`'s `erx_space_domain_t`): a designated initializer that leaves the
-  effective grant out still builds and gives a grant of quota 0, period 0 and an empty CPU set, which
-  `erx_boot_info_build` divides by in `erx_grant_rate_mcpu` (UBSan's division by zero; on AArch64 a silent
-  rate of 0). The boot manifest fuzz target built its page that way. Make the effective grant a required
-  parameter of `erx_boot_info_build` (and of the space-domain row's builder) rather than a member, so leaving
-  it out does not compile: five call sites and the boot information driver's calls.
+* [Medium] the effective grant, a zeroed or unfilled value (`include/erx/grant.h`, `erx_grant_effective_t`):
+  `erx_boot_info_build` and `erx_space_create_domain` take the grant as a required argument, so leaving it out
+  does not build, but an `erx_grant_effective_t` initialized to `{ 0 }`, or declared and never passed to
+  `erx_grant_effective`, still does: zeros give quota 0 and period 0, which `erx_grant_rate_mcpu` divides by,
+  and an unfilled one writes stack bytes into a domain's boot page. Every caller fills it today. Store the
+  bytes so that all zeros decode to an in-range grant (the period as its offset from `ERX_PERIOD_MIN`), whose
+  rate of 0 `erx_boot_pool_plan` already refuses.
 * [Medium] the domain library, a plan refusal's text (`otp/erts/emulator/nifs/erxos/erx_domain_lib_nif.c`,
   `refusal_error`): no test checks the `{error, {einval, Text}}` the four creating NIFs answer, nor the
   configured-domain log line that prints it; the host plan test and the `native_domain` guest's `offline`

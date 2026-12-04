@@ -96,14 +96,16 @@ static int64_t
 space_check(const erx_boot_info_t *info)
 {
 	const erx_share_t grant = { .quota_ns = ERX_QUOTA_NONE, .cpuset = info->cpuset, .slice_us = ERX_SLICE_MIN_US };
-	erx_space_domain_t domain = { .band = ERX_BAND_APP, .space_band = ERX_BAND_APP };
+	const erx_space_domain_t domain = { .band = ERX_BAND_APP, .space_band = ERX_BAND_APP };
+	erx_grant_effective_t effective;
 	uint64_t gate, space = ERX_CAP_NULL;
 	int status;
 
-	if (erx_grant_effective(&grant, info->cpuset, &domain.effective) != NULL ||
+	if (erx_grant_effective(&grant, info->cpuset, &effective) != NULL ||
 	    erx_gate_create(info->budget.raw, &gate) != ERX_OK)
 		return (SPACE_STATUS + 1);
-	status = erx_space_create_domain(info->budget.raw, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &domain, &space);
+	status = erx_space_create_domain(info->budget.raw, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &domain, &effective,
+	    &space);
 	(void)erx_cap_close((erx_cap_t){ .raw = gate });
 	return (status == ERX_ENOTSUP && space == ERX_CAP_NULL ? HALT_STATUS : SPACE_STATUS);
 }

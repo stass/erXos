@@ -187,7 +187,7 @@ build_plan(const erx_boot_inputs_t *inputs, size_t *args_len, size_t *env_len, s
 }
 
 erx_boot_info_status_t
-erx_boot_info_build(const erx_boot_inputs_t *inputs, void *page, size_t size)
+erx_boot_info_build(const erx_boot_inputs_t *inputs, const erx_grant_effective_t *effective, void *page, size_t size)
 {
 	const size_t fixed = fixed_size(inputs->flags);
 	size_t args_len = 0, env_len = 0, total = 0;
@@ -200,7 +200,7 @@ erx_boot_info_build(const erx_boot_inputs_t *inputs, void *page, size_t size)
 		return (ERX_BOOT_INFO_TOO_SMALL);
 
 	const size_t args_off = fixed + inputs->node_len + inputs->system_node_len;
-	const erx_share_t grant = erx_grant_effective_read(&inputs->effective);
+	const erx_share_t grant = erx_grant_effective_read(effective);
 	erx_boot_connection_t system = inputs->system_connection;
 	/* The system page's budget is the root's own, which a budget argument names ERX_CAP_SELF. */
 	const erx_cap_t budget = (inputs->flags & ERX_BOOT_ROOT) != 0 ? (erx_cap_t){ .raw = ERX_CAP_SELF } :

@@ -150,8 +150,8 @@ module Erx
           scope: Chokepoints::Scope.new(own: true, extra: [GLUE, ERXOS_NIFS]),
           pattern: /\bgrant_opaque\b/,
           sites: [Chokepoints::Site.new(glob: 'include/erx/grant.h')],
-          seed: { 'liberx/system/dom_apply.c' => "inputs.effective.grant_opaque[0] = 1;\n",
-                  'test/fixtures/boot_info_driver.c' => "bzero(inputs.effective.grant_opaque, 48);\n" }
+          seed: { 'liberx/system/dom_apply.c' => "plan->grant.grant_opaque[0] = 1;\n",
+                  'test/fixtures/boot_info_driver.c' => "bzero(grant.grant_opaque, 48);\n" }
         ),
         # A firmware request's tag and argument are the manifest's (docs/design-fiasco.md,
         # "The firmware request"): the backend's form takes its row as a value, so only the

@@ -2029,8 +2029,10 @@ crash record.
 ### Boot information
 
 The ABI's `erx_boot_info` layout is kept. One pure function,
-`erx_boot_info_build(inputs, page, size)` in `liberx/backend/core/`, writes the page and returns a
-reason on refusal, with checked arithmetic on every offset. Each entry only gathers its inputs, and
+`erx_boot_info_build(inputs, effective, page, size)` in `liberx/backend/core/`, writes the page and returns a
+reason on refusal, with checked arithmetic on every offset. The effective grant, which gives the page its
+`cpuset` and `rate_mcpu`, is an argument of its own that only `erx_grant_effective` makes, not a field of
+the inputs, so an entry that leaves it out does not build. Each entry only gathers its inputs, and
 `erx_boot_info` then returns the same fields on both backends, validated by the same reader:
 
 | Field | The native root | The hosted entry |

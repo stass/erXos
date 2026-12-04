@@ -224,7 +224,6 @@ main(int argc, char **argv)
 		.domain_id = ERX_SYSTEM_DOMAIN_ID,
 		.flags = ERX_BOOT_ROOT,
 		.pack_flags = erx_release_pack_flags(),
-		.effective = effective,
 		.space = { .raw = ERX_CAP_SELF },
 		.group = { .raw = ERX_CAP_SELF },
 		.release_addr = (uint64_t)(uintptr_t)erx_release_addr(),
@@ -235,7 +234,7 @@ main(int argc, char **argv)
 		.limits = manifest.limits,
 	};
 
-	status = erx_boot_info_build(&inputs, boot_page, sizeof(boot_page));
+	status = erx_boot_info_build(&inputs, &effective, boot_page, sizeof(boot_page));
 	if (status != ERX_BOOT_INFO_OK)
 		fail(erx_boot_info_reason(status));
 	free(args);

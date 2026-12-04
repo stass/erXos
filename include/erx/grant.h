@@ -12,6 +12,7 @@
  * scheduler core, the domain library and the backends all include it.
  */
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include "erx/abi.h"
@@ -19,13 +20,15 @@
 /*
  * A domain's effective grant: its grant with the cpuset narrowed to the machine's CPUs,
  * never empty, and the quota lowered to what that set can spend in a period, never zero.
- * The three places a grant leaves the domain library take only this type: the group's
- * configuration, the Fiasco domain row (erx_space_domain_t) and the boot page's builder
- * (erx_boot_inputs_t). It holds the grant as opaque bytes that only this header names
+ * The three places a grant leaves the domain library take only this type, each as an
+ * argument of its own so that leaving it out does not build: the group's configuration,
+ * the Fiasco domain row (erx_space_create_domain) and the boot page's builder
+ * (erx_boot_info_build). It holds the grant as opaque bytes that only this header names
  * (chokepoint grant-effective-opaque): erx_grant_effective fills them and
  * erx_grant_effective_read gives the grant back. So a declared grant assigned, passed by
  * pointer, wrapped in braces or given as a designated member where an effective grant is
- * wanted does not build; a cast or copy of a whole struct into one is left to review.
+ * wanted does not build; a cast or copy of a whole struct into one, and one zeroed or
+ * never filled, are left to review.
  */
 typedef struct erx_grant_effective {
 	_Alignas(erx_share_t) unsigned char grant_opaque[sizeof(erx_share_t)];
@@ -67,6 +70,19 @@ erx_grant_rate_mcpu(const erx_share_t *grant)
 }
 
 /*
+ * Whether a grant's period is one erx_rate_mcpu can divide by: a capped grant's lies within
+ * ERX_PERIOD_MIN..ERX_PERIOD_MAX, and an uncapped grant's is never read. The one statement of
+ * that range: erx_grant_effective and the domain library's rating of a declared grant both
+ * refuse a grant it rejects.
+ */
+static inline bool
+erx_grant_period_in_range(const erx_share_t *grant)
+{
+	return (grant->quota_ns == ERX_QUOTA_NONE ||
+	    (grant->period_ns >= ERX_PERIOD_MIN && grant->period_ns <= ERX_PERIOD_MAX));
+}
+
+/*
  * The most a capped grant on cpuset can spend in a period of period_ns: the period on each
  * of its CPUs. A period within ERX_PERIOD_MAX times at most 64 CPUs fits.
  */
@@ -97,8 +113,7 @@ erx_grant_effective(const erx_share_t *grant, uint64_t cpus, erx_grant_effective
 	narrowed.cpuset = grant->cpuset & cpus;
 	if (narrowed.cpuset == 0)
 		return ("the grant's CPU set names no CPU this machine has");
-	if (narrowed.quota_ns != ERX_QUOTA_NONE &&
-	    (narrowed.period_ns < ERX_PERIOD_MIN || narrowed.period_ns > ERX_PERIOD_MAX))
+	if (!erx_grant_period_in_range(&narrowed))
 		return ("the grant's period is outside ERX_PERIOD_MIN..ERX_PERIOD_MAX");
 	if (narrowed.quota_ns == 0)
 		return ("the grant's quota is 0: its runtime could never run");

@@ -134,6 +134,7 @@ erx_fiasco_program_start(const erx_boot_handoff_view_t *handoff, const erx_manif
 {
 	const erx_manifest_view_t *const view = erx_manifest_accepted_view(accepted);
 	erx_boot_inputs_t inputs = { 0 };
+	erx_grant_effective_t effective;
 	erx_cpu_features_t features;
 	erx_boot_manifest_t manifest;
 	erx_boot_info_status_t status;
@@ -161,7 +162,7 @@ erx_fiasco_program_start(const erx_boot_handoff_view_t *handoff, const erx_manif
 	if (reason != NULL)
 		return (reason);
 	/* The system domain's page takes the system share as every domain's takes its grant. */
-	reason = erx_grant_effective(&view->header.system_share, cpus_online, &inputs.effective);
+	reason = erx_grant_effective(&view->header.system_share, cpus_online, &effective);
 	if (reason != NULL)
 		return (reason);
 	if (erx_group_create(ERX_CAP_SELF, 0, &group) != ERX_OK)
@@ -187,7 +188,7 @@ erx_fiasco_program_start(const erx_boot_handoff_view_t *handoff, const erx_manif
 	inputs.args = arg_words;
 	inputs.nargs = nargs;
 	inputs.limits = manifest.limits;
-	status = erx_boot_info_build(&inputs, boot_page, sizeof(boot_page));
+	status = erx_boot_info_build(&inputs, &effective, boot_page, sizeof(boot_page));
 	if (status != ERX_BOOT_INFO_OK)
 		return (erx_boot_info_reason(status));
 	reason = library_up(handoff, cpus_online);

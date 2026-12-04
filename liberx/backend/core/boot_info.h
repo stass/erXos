@@ -54,8 +54,6 @@ typedef struct erx_boot_inputs {
 	uint32_t		 domain_id;
 	uint32_t		 flags;
 	uint32_t		 pack_flags;
-	erx_grant_effective_t	 effective;	/* the page's cpuset and rate: the grant on
-							 * this machine's CPUs, never an empty set */
 	erx_cap_t		 budget;	/* a domain's: the values its installs gave; the
 						 * builder writes ERX_CAP_SELF, the root's own,
 						 * in the system page */
@@ -144,8 +142,14 @@ typedef struct erx_boot_argv_plan {
 	size_t			lead_len;
 } erx_boot_argv_plan_t;
 
-/* Writes the page, or refuses and leaves it untouched. size is what page holds. */
-erx_boot_info_status_t	erx_boot_info_build(const erx_boot_inputs_t *inputs, void *page, size_t size) ERX_WARN_UNUSED_RESULT;
+/*
+ * Writes the page, or refuses and leaves it untouched. size is what page holds. effective gives
+ * the page's cpuset and rate: the grant on this machine's CPUs, which only erx_grant_effective
+ * makes. It is an argument, not a field of inputs, so a build that leaves it out does not
+ * compile rather than writing a grant of quota 0 and period 0 that the rate divides by.
+ */
+erx_boot_info_status_t	erx_boot_info_build(const erx_boot_inputs_t *inputs, const erx_grant_effective_t *effective,
+			    void *page, size_t size) ERX_WARN_UNUSED_RESULT;
 /* Checks every field and string of size bytes at page, at any alignment. */
 erx_boot_info_status_t	erx_boot_info_read(const void *page, size_t size, erx_boot_view_t *view) ERX_WARN_UNUSED_RESULT;
 const char		*erx_boot_info_reason(erx_boot_info_status_t status);

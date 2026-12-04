@@ -354,9 +354,10 @@ erx_space_create(uint64_t budget, uint64_t parent, uint64_t fault, uint64_t labe
 
 int
 erx_space_create_domain(uint64_t budget, uint64_t parent, uint64_t fault, uint64_t label, uint32_t flags,
-    uint32_t cap_limit, const erx_space_domain_t *domain, uint64_t *space)
+    uint32_t cap_limit, const erx_space_domain_t *domain, const erx_grant_effective_t *effective,
+    uint64_t *space)
 {
-	const erx_share_t grant = erx_grant_effective_read(&domain->effective);
+	const erx_share_t grant = erx_grant_effective_read(effective);
 	const erx_fiasco_domain_space_create_request_t request = { .space = { .caller = erx_fiasco_thread_self()->index,
 	    .budget.raw = budget, .parent.raw = parent, .fault.raw = fault, .label = label, .flags = flags, .cap_limit = cap_limit },
 	    .band = domain->band, .space_band = domain->space_band, .cpuset = grant.cpuset,

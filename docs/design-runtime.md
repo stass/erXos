@@ -1170,7 +1170,7 @@ a pool or narrows a mask anywhere else.
 | Fact | Decided by | From | Read by |
 | --- | --- | --- | --- |
 | the machine's CPUs | the kernel, at boot; none comes or goes after it, since neither kernel supports CPU hotplug ([design-kernel.md](design-kernel.md#requirements), [design-scheduler.md](design-scheduler.md#requirements)) | the CPUs that came up | the machine record's `cpus_online`, a CPU set; the domain library's bring-up, once |
-| a domain's effective grant | `erx_grant_effective`, in the domain library's pure core, `liberx/system/dom_core.c` | the domain's grant and the machine's CPUs | the domain's group, its domain row on Fiasco and its boot information page; the system domain's page through the same function |
+| a domain's effective grant | `erx_grant_effective`, a pure inline function of `include/erx/grant.h`, which the domain library's core calls | the domain's grant and the machine's CPUs | the domain's group, its domain row on Fiasco and its boot information page; the system domain's page through the same function |
 | the runtime's pool | `erx_boot_pool_plan`, in `liberx/backend/core/boot_info.c`, for the defaults; `erx_runtime_settings_check`, for the counts ERTS starts with | the page's `rate_mcpu`, then ERTS's parsed settings | ERTS's leading flags, the runtime's executor line and the counting tests |
 | where each thread runs | `erx_seat_cpu`, a C17 core in `kernel/core/seat.c`, called by whoever starts the thread: the root on Fiasco, erXos's kernel itself | the group's run, the thread's slot and its affinity | the kernel |
 

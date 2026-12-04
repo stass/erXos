@@ -270,7 +270,7 @@ apply_step(apply_t *apply, const erx_dom_step_t *step, uint32_t width)
 		status = erx_space_create_domain(budget, apply_object(apply, step->target),
 		    apply_object(apply, step->aux), step->label, step->flags,
 		    apply->lib->cap_limit, &(erx_space_domain_t){ .band = apply->plan->spec.band,
-		    .space_band = apply->plan->spec.space_band, .effective = apply->plan->grant }, &handle);
+		    .space_band = apply->plan->spec.space_band }, &apply->plan->grant, &handle);
 		break;
 	case ERX_DOM_STEP_GROUP:
 		return (apply_group(apply, step));
@@ -601,7 +601,6 @@ apply_bootinfo(apply_t *apply)
 	inputs.pack_flags = apply->lib->pack_flags;
 	inputs.hwcap = apply->lib->hwcap;
 	inputs.hwcap2 = apply->lib->hwcap2;
-	inputs.effective = plan->grant;
 	inputs.budget = (erx_cap_t){ .raw = apply->installed[ERX_DOM_OBJ_BUDGET] };
 	/*
 	 * No install names a space to itself: a domain names its own as every
@@ -648,7 +647,7 @@ apply_bootinfo(apply_t *apply)
 	status = erx_vm_map(ERX_CAP_SELF, addr, ERX_PAGE_SIZE, page, 0, ERX_PROT_RW);
 	if (status == ERX_OK) {
 		const erx_boot_info_status_t built = erx_boot_info_build(&inputs,
-		    (void *)(uintptr_t)addr, ERX_PAGE_SIZE);
+		    &plan->grant, (void *)(uintptr_t)addr, ERX_PAGE_SIZE);
 
 		if (built != ERX_BOOT_INFO_OK)
 			status = ERX_EINVAL;
