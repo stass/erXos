@@ -378,8 +378,9 @@ module Erx
         runner.run([RbConfig.ruby, File.join(ROOT, 'test/host/abi_erlang_test.rb'),
                     '--name', 'test_production_fuzz_entry_refuses_mutations_without_vm_exception'],
                    name: 'fuzz-erlang-manifest', deadline: 180, chdir: ROOT, env: environment)
+        # Above FULL_DEADLINE (test/host/erx_tcp_explore_test.rb) by the file's other runs.
         runner.run([RbConfig.ruby, File.join(ROOT, 'test/host/erx_tcp_explore_test.rb')],
-                   name: 'explore-erx-tcp', deadline: 900, chdir: ROOT,
+                   name: 'explore-erx-tcp', deadline: 1100, chdir: ROOT,
                    env: environment.merge('ERX_TCP_EXPLORE' => 'full'))
         runner.run([RbConfig.ruby, File.join(ROOT, 'test/host/erx_hostlink_session_test.rb')],
                    name: 'explore-erx-hostlink-session', deadline: 900, chdir: ROOT,

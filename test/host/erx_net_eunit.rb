@@ -45,8 +45,10 @@ module ErxNetEunit
   # sources: further erXos sources to compile with the stack, paths from the root,
   # such as erx_driver_ctl, whose facet acts on the stack's tree.
   # tap: true builds the tap transport's NIF library into erx_net's priv/.
-  def assert_erx_net_eunit(*modules, extra: [], sources: [], pkt: false, tap: false)
-    output, status = run_erx_net_eunit(modules, extra: extra, sources: sources, pkt: pkt, tap: tap, fault: {}, c_fault: {})
+  # deadline: the whole run's bound in seconds, for a run that takes longer than DEADLINE.
+  def assert_erx_net_eunit(*modules, extra: [], sources: [], pkt: false, tap: false, deadline: DEADLINE)
+    output, status = run_erx_net_eunit(modules, extra: extra, sources: sources, pkt: pkt, tap: tap, fault: {}, c_fault: {},
+                                                deadline: deadline)
     assert status.success?, output
   end
 
@@ -68,7 +70,9 @@ module ErxNetEunit
 
   private
 
-  def run_erx_net_eunit(modules, extra:, pkt:, tap:, fault:, c_fault:, sources: [])
+  def run_erx_net_eunit(modules, extra:, pkt:, tap:, fault:, c_fault:, sources: [], deadline: DEADLINE)
+    raise ArgumentError, "deadline must be a positive Integer, got #{deadline.inspect}" unless deadline.is_a?(Integer) && deadline.positive?
+
     Dir.mktmpdir('erx-net-eunit') do |work|
       ebin = Erx::ErxNetHost.lay_out(work, erl: ENV.fetch('ERX_ERL'), tap: tap, c_src: faulty_c_src(work, c_fault))
       # The generated headers (the ABI's limits, the GENET register table), regenerated when
@@ -86,7 +90,7 @@ module ErxNetEunit
       compiled = [*application, *(extra + modules).map { |name| File.join(TESTS, "#{name}.erl") }]
       erlc(ebin, compiled, includes: includes, flags: Erx::ErlangApps::FLAGS)
 
-      ErlangBuild.capture_eunit('gtimeout', '-k', '10', DEADLINE.to_s, ENV.fetch('ERX_ERL'), '-noshell', '-pa', ebin,
+      ErlangBuild.capture_eunit('gtimeout', '-k', '10', deadline.to_s, ENV.fetch('ERX_ERL'), '-noshell', '-pa', ebin,
                                 '-eval', eunit_call(modules, preload: preloaded(compiled, tap)), chdir: work, stdin_data: '')
     end
   end

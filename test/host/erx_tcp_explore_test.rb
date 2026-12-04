@@ -14,6 +14,12 @@ require_relative 'erx_net_eunit'
 class ErxTcpExploreTest < Minitest::Test
   include ErxNetEunit
 
+  # The full exploration's bound in seconds, for the `full` mode alone: its sixteen runs took 594 s
+  # (the slowest, urgent, 185 s of its 280 s case timeout, 840 s scaled) and this whole file 707 s,
+  # on the Apple Silicon development host with other builds running, 2026-12-04. The bound is about
+  # 1.5 times the 594 s; explore-erx-tcp's step deadline in tools/erx must stay above it by the
+  # file's other runs (about 115 s).
+  FULL_DEADLINE = 900
   NEWER_WINDOW = 'Wl1 < Seq orelse (Wl1 =:= Seq andalso (Wl2 < Ack orelse (Wl2 =:= Ack andalso Win > SndWnd))).'
   ANY_WINDOW = 'Wl1 =/= Seq orelse Wl2 =/= Ack orelse Win =/= SndWnd.'
   WINDOW_TAKEN = 'true -> Tcb0#tcb{snd_wnd = Win, snd_wl1'
@@ -44,7 +50,8 @@ class ErxTcpExploreTest < Minitest::Test
   NO_LOWER_BOUND = 'Lifted >= min(Una, Lifted) andalso Lifted < SndMax.'
 
   def test_the_base_and_wrapped_runs_keep_every_property
-    assert_erx_net_eunit(:erx_tcp_explore_tests, extra: [:erx_tcp_explore])
+    deadline = ENV['ERX_TCP_EXPLORE'] == 'full' ? FULL_DEADLINE : DEADLINE
+    assert_erx_net_eunit(:erx_tcp_explore_tests, extra: [:erx_tcp_explore], deadline: deadline)
   end
 
   def test_a_window_update_without_the_wl1_wl2_rule_is_caught
