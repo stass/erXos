@@ -1431,7 +1431,9 @@ grants the chip process `wifi_ind_credit`, 32 of them, when the chip
 process first describes itself,
 and after each step that took any returns as many with `{credit, N}`;
 the chip process spends one per such indication and drops one that
-finds none, counted as `ind_dropped` by kind. Dropping the newest is
+finds none, counted as `ind_dropped` by kind; units returned past the
+grant are dropped, counted as `over_credit`, so it never holds more
+than `wifi_ind_credit`. Dropping the newest is
 the policy for each because each has a retry of its own: an access
 point sends its EAPOL-Key and SAE frames again, and a scan that lost
 results lists fewer BSSs until the next. Every other indication answers
@@ -1443,14 +1445,24 @@ the firmware or the air sends.
 
 **A scan always ends.** The chip process answers every scan with one
 `scan_end`: the firmware's, or its own `timeout` `wifi_scan_ms` (10 s)
-after it started the escan, erXos's bound, to be tuned on the board. At
+after the station asked for the scan, erXos's bound, to be tuned on the
+board; an input handed over at or after that time finds the scan timed
+out, so a result queued ahead of the timer cannot stretch it. At
 its own timeout it first asks the firmware to abort the scan, as both
 drivers stop one: with an escan whose one channel is the chanspec
 `0xffff` (`bwfm.c:2265-2288`; brcmfmac `cfg80211.c:1174-1181`), and a
 sync id it keeps for nothing, so the abort's echo is dropped as
 `unexpected_event`; then it forgets the
-scan's sync id, so a later result is dropped the same way. A firmware
+scan's sync id, so a later result is dropped the same way. A scan
+whose escan still waits behind the chip process's earlier requests has
+nothing to abort, and its escan is withdrawn instead. A firmware
 that never ends a scan costs one scan, not the radio.
+
+A status word of the firmware's, an event's or a refused request's, is
+counted by its number while it fits in a byte, which holds every
+status the firmware defines (`bwfmreg.h:736-752`), and as `other`
+past it, so a firmware that sends arbitrary statuses cannot grow the
+counts without bound.
 
 Sync ids are the escan's 16 bits (`bwfmreg.h:565`). The chip process
 takes them in turn, skipping 0, which is the abort's and never a
