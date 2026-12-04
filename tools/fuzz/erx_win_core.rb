@@ -48,9 +48,12 @@ module ErxWinCoreFuzz
 
   module_function
 
+  # The reader under test, which the target calls as erx_win_core:Reader(Input).
+  EXTRA = %w[erx_win_core].freeze
+
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, extra: EXTRA)
     output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok$/) do |planted|
       fuzz(closure, planted, seed: seed)
     end

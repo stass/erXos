@@ -43,9 +43,9 @@ module Erx
     # funs, as erx_fuzz_warm:closure/1 reads them to load), and every module those
     # call in turn; not the warm-up module, which compile adds. A called module the
     # tree does not have (OTP's) is the emulator's. includes is every application's
-    # include directory, in the tree and in build/gen, and the directory of every
-    # source, so a planted copy compiled from elsewhere still finds the headers beside
-    # its original.
+    # include directory, in the tree and in build/gen, OTP's kernel headers, and the
+    # directory of every source, so a planted copy compiled from elsewhere still finds
+    # the headers beside its original.
     Closure = Data.define(:sources, :includes) do
       # Compiles the closure into work, each path of planted (Erx::FuzzSeed.plant's
       # result) from its planted text, written to work/planted.
@@ -67,22 +67,31 @@ module Erx
 
     # Where the tree's Erlang modules are: each application's sources and its erXos
     # layer (not erx_net's portable layer, which a standalone erx_net build takes),
-    # the shared test modules, and the generated sources under build/gen.
-    SOURCE_GLOBS = %w[erlang/apps/*/src/**/*.erl erlang/apps/*/erxos/*.erl test/erlang/*.erl].freeze
+    # the shared test modules, the preloaded modules erXos adds to OTP (erx_*, which
+    # stock's emulator lacks; OTP's own preloaded modules are the emulator's), and the
+    # generated sources under build/gen.
+    SOURCE_GLOBS = %w[erlang/apps/*/src/**/*.erl erlang/apps/*/erxos/*.erl test/erlang/*.erl
+                      otp/erts/preloaded/src/erx_*.erl].freeze
+    # OTP's kernel headers (file.hrl), on the path of the preloaded modules as
+    # otp/erts/preloaded/src/Makefile's KERNEL_INCLUDE puts them.
+    KERNEL_INCLUDE = 'otp/lib/kernel/include'
     CALLEES_SECONDS = 60
 
     # target: the fuzz module's name; root: the tree, whose build/gen the caller has
     # made with Erx::Generated.ensure; stand_ins: paths relative to root that replace
-    # the tree's module of the same name, as a host build of a NIF module does.
-    def closure(target:, root:, stand_ins: [])
+    # the tree's module of the same name, as a host build of a NIF module does; extra:
+    # names of the tree's modules the target reaches only by a call whose module is a
+    # variable (a backend in a map, M:F(A)), which no compiled file names as a callee.
+    def closure(target:, root:, stand_ins: [], extra: [])
       root = File.expand_path(root)
       index = source_index(root).merge(stand_ins.to_h { |path| [File.basename(path, '.erl'), File.join(root, path)] })
                                 .except(File.basename(SOURCE, '.erl'))
-      raise Error, "fuzz target #{target}: no module of that name in the tree" unless index.key?(target)
+      missing = [target, *extra].reject { |name| index.key?(name) }
+      raise Error, "fuzz target #{target}: no module named #{missing.join(', ')} in the tree" unless missing.empty?
 
       includes = apps_includes(root)
       sources = Dir.mktmpdir('erx-fuzz-closure') do |work|
-        follow(work: work, index: index, pending: [target], found: {}, includes: includes)
+        follow(work: work, index: index, pending: [target, *extra].uniq, found: {}, includes: includes)
       end
       Closure.new(sources: sources.freeze, includes: with_directories(includes, sources).freeze)
     end
@@ -126,7 +135,7 @@ module Erx
 
     def apps_includes(root)
       [File.join(root, 'erlang/apps/*/include'), File.join(Generated.path('erlang/apps', root: root), '*/include')]
-        .flat_map { |glob| Dir.glob(glob) }.sort
+        .flat_map { |glob| Dir.glob(glob) }.sort + Dir.glob(File.join(root, KERNEL_INCLUDE))
     end
     private_class_method :follow, :with_directories, :callees, :source_index, :apps_includes
   end

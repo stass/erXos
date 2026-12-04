@@ -161,6 +161,7 @@ the first time.
   comment `%% erx-seed: NAME` on the line above the line it breaks
   (`Erx::FuzzSeed`), so keep the comment with the line when you edit or
   move it. A driver built on `Erx::FuzzWarm.closure` compiles every
-  module the target calls, found from the compiled code, and names none.
+  module the target calls, found from the compiled code, and names only
+  a module the target calls through a variable (`extra:`).
 * Where code does not touch hardware, it also builds for the host, so its
   unit tests, fuzz targets and sanitizers run there.

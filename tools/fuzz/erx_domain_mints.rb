@@ -21,8 +21,6 @@ require_relative '../lib/erx/fuzz_warm'
 module ErxDomainMintsFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_domain_mints_fuzz'
-  # erx_facets is a preloaded module of the erts tree, which the closure does not index; it builds the facet a reply installs.
-  STAND_INS = %w[otp/erts/preloaded/src/erx_facets.erl].freeze
   DEADLINE_SECONDS = '300'
 
   # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
@@ -61,7 +59,7 @@ module ErxDomainMintsFuzz
 
   def run(target:, seed:)
     Erx::Generated.ensure(root: ROOT)
-    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
     passes = /^fuzz: \d+ sequences ok$/
     output = Erx::FuzzSeed.prove(seeds: SEEDS.fetch(target), sources: closure.sources, passes: passes) do |planted|
       fuzz(closure, planted, target: target, seed: seed)

@@ -39,9 +39,12 @@ module ErxF2fsTracesFuzz
 
   module_function
 
+  # The model backend, which the target hands erx_f2fs_interp in a map, so no call names it.
+  EXTRA = %w[erx_f2fs_backend_model].freeze
+
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, extra: EXTRA)
     output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
       fuzz(closure, planted, seed: seed)
     end

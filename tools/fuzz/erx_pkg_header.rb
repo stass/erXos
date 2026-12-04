@@ -22,8 +22,6 @@ require_relative 'package_seeds'
 module ErxPkgHeaderFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_pkg_header_fuzz'
-  # erx_verity_tree is a preloaded module, outside the closure's source index.
-  STAND_INS = %w[otp/erts/preloaded/src/erx_verity_tree.erl].freeze
   DEADLINE_SECONDS = '300'
   # Image sizes and the tree each takes: 128 hashes to a block.
   IMAGES = { 1 => 0, 3 => 1, 129 => 3 }.freeze
@@ -51,7 +49,7 @@ module ErxPkgHeaderFuzz
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
     Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ inputs ok, [1-9]\d* accepted$/) do |planted|
       fuzz(closure, planted, seed: seed)
     end

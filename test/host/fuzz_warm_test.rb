@@ -144,6 +144,33 @@ class FuzzWarmTest < Minitest::Test
     end
   end
 
+  # erXos's own preloaded modules are in the closure and compile with OTP's kernel
+  # include directory, as the preloaded Makefile compiles them; OTP's own preloaded
+  # modules are the emulator's. A module reached only by a dynamic call is named in
+  # extra, and an extra module the tree does not have is refused.
+  def test_closure_takes_preloaded_modules_and_extra_ones
+    with_erlc do |work|
+      with_erl do
+        write_tree(work)
+        {
+          'test/erlang/p_fuzz.erl' => "-module(p_fuzz).\n-export([run/1]).\n" \
+                                      "run(M) -> erx_p:f(), prim_q:f(), M:f().\n",
+          'otp/erts/preloaded/src/erx_p.erl' => "-module(erx_p).\n-include(\"file.hrl\").\n-export([f/0]).\n" \
+                                                "f() -> ?K.\n",
+          'otp/erts/preloaded/src/prim_q.erl' => "-module(prim_q).\n-export([f/0]).\nf() -> 8.\n",
+          'otp/lib/kernel/include/file.hrl' => "-define(K, 7).\n"
+        }.each do |relative, text|
+          FileUtils.mkdir_p(File.dirname(File.join(work, relative)))
+          File.write(File.join(work, relative), text)
+        end
+        closure = Erx::FuzzWarm.closure(target: 'p_fuzz', root: work, extra: ['c_mod'])
+        relative = closure.sources.map { |path| path.delete_prefix("#{work}/") }.sort
+        assert_equal %w[erlang/apps/b/src/c_mod.erl otp/erts/preloaded/src/erx_p.erl test/erlang/p_fuzz.erl], relative
+        assert_raises(Erx::Error) { Erx::FuzzWarm.closure(target: 'p_fuzz', root: work, extra: ['no_mod']) }
+      end
+    end
+  end
+
   # Two sources of one module name leave the closure unable to tell which a call means.
   def test_closure_refuses_a_module_defined_twice
     with_erlc do |work|

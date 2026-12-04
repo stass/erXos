@@ -17,15 +17,13 @@ require_relative '../lib/erx/fuzz_warm'
 # against a model. Compiled from source and run on stock's emulator (ERX_ERL and ERX_ERLC,
 # the oracle's). It runs the agent as it is, then a copy that installs from any domain's
 # envelope, which the target must catch. The agent writes the registry through its owner,
-# erx_facets, a preloaded module stock's emulator lacks, compiled beside it with the 9P
-# grammar it checks a tree's name with, generated.
+# erx_facets, a preloaded module stock's emulator lacks, which the closure compiles
+# beside it with the generated 9P grammar it checks a tree's name with.
 # Each seeded fault is planted at its erx-seed marker; the run of the planted copy
 # must fail with the verdict the fault breaks.
 module ErxConnectionsInstallFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_connections_install_fuzz'
-  STAND_INS = %w[otp/erts/preloaded/src/erx_facets.erl
-                  build/gen/otp/erts/preloaded/src/erx_9p_grammar.erl].freeze
   DEADLINE_SECONDS = '300'
 
   SEEDS = [
@@ -38,7 +36,7 @@ module ErxConnectionsInstallFuzz
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
     output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ sequences ok$/) do |planted|
       fuzz(closure, planted, seed: seed)
     end

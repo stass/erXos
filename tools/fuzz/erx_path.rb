@@ -22,8 +22,6 @@ require_relative '../lib/erx/fuzz_warm'
 module ErxPathFuzz
   ROOT = File.expand_path('../..', __dir__)
   TARGET = 'erx_path_fuzz'
-  # erx_path is preloaded in the emulator of the target, not in an application of the tree.
-  STAND_INS = %w[otp/erts/preloaded/src/erx_path.erl].freeze
 
   DEADLINE_SECONDS = '300'
 
@@ -68,7 +66,7 @@ module ErxPathFuzz
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT)
     output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ resolutions ok$/) do |planted|
       fuzz(closure, planted, seed: seed)
     end

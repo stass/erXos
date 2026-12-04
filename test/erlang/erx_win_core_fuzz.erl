@@ -23,20 +23,18 @@ run([Seed]) ->
     rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
     {ok, Mouse} = re:compile(?MOUSE),
     {ok, Wctl} = re:compile(?WCTL),
-    Readers = #{ctl => fun erx_win_core:ctl/1, wctl => fun erx_win_core:wctl/1,
-                mouse => fun erx_win_core:mouse/1, kbd => fun erx_win_core:kbd/1},
     References = #{ctl => fun ctl_reference/1, wctl => fun(B) -> wctl_reference(B, Wctl) end,
                    mouse => fun(B) -> mouse_reference(B, Mouse) end, kbd => fun kbd_reference/1},
     lists:foreach(fun(_) ->
-                          [round_of(Reader, Input, Readers, References)
+                          [round_of(Reader, Input, References)
                            || Reader <- [ctl, wctl, mouse, kbd],
                               Input <- [random_bytes(), valid(Reader), cut(valid(Reader)),
                                         padded(valid(Reader)), mutated(valid(Reader))]]
                   end, lists:seq(1, ?ROUNDS)),
     io:format("fuzz: ~b rounds ok~n", [?ROUNDS]).
 
-round_of(Reader, Input, Readers, References) ->
-    Got = try (maps:get(Reader, Readers))(Input)
+round_of(Reader, Input, References) ->
+    Got = try erx_win_core:Reader(Input)
           catch Class:Reason -> erlang:error({raised, Reader, Input, Class, Reason})
           end,
     Expected = (maps:get(Reader, References))(Input),
