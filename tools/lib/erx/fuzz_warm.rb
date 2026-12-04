@@ -38,9 +38,9 @@ module Erx
 
     # The sources a fuzz target compiles and the include path they compile with, both
     # derived rather than listed: the target's module, every module of erXos's tree a
-    # compiled module calls (read from the imports of its compiled file, as
-    # erx_fuzz_warm:closure/1 reads them to load), and every module those call in
-    # turn. A called module the tree does not have (OTP's) is the emulator's.
+    # compiled module calls (read from its compiled file, its imports and literal
+    # funs, as erx_fuzz_warm:closure/1 reads them to load), and every module those
+    # call in turn; not the warm-up module, which compile adds. A called module the tree does not have (OTP's) is the emulator's.
     # includes is every application's include directory, in the tree and in
     # build/gen, and the directory of every source, so a planted copy compiled from
     # elsewhere still finds the headers beside its original.
@@ -85,7 +85,7 @@ module Erx
       compile(work: work, sources: pending.map { |name| found.fetch(name) },
               include: (includes + found.values.map { File.dirname(_1) }).uniq)
       called = callees(work, pending).select { |name| index.key?(name) && !found.key?(name) }
-      called.empty? ? found.values : follow(work, index, called, found, includes)
+      called.empty? ? found.values - [SOURCE] : follow(work, index, called, found, includes)
     end
 
     def callees(work, modules)

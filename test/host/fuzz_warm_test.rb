@@ -70,11 +70,14 @@ class FuzzWarmTest < Minitest::Test
       .map { |path| path.delete_prefix("#{ROOT}/") }
   end
 
-  # A tree in work: a fuzz module that calls a, which calls b and OTP's lists; c is
-  # called by nobody; d is a NIF module with a host stand-in.
+  # A tree in work: a fuzz module that calls a, which calls b and OTP's lists, and
+  # takes e only as a literal fun; c is called by nobody; d is a NIF module with a
+  # host stand-in.
   def write_tree(root)
     {
-      'test/erlang/t_fuzz.erl' => "-module(t_fuzz).\n-export([run/0]).\nrun() -> a_mod:f(), d_mod:g().\n",
+      'test/erlang/t_fuzz.erl' => "-module(t_fuzz).\n-export([run/0]).\n" \
+                                  "run() -> a_mod:f(), d_mod:g(), [fun e_mod:f/0].\n",
+      'erlang/apps/b/src/e_mod.erl' => "-module(e_mod).\n-export([f/0]).\nf() -> 5.\n",
       'erlang/apps/a/src/a_mod.erl' => "-module(a_mod).\n-include(\"a.hrl\").\n-export([f/0]).\nf() -> b_mod:f() + ?A.\n",
       'erlang/apps/a/include/a.hrl' => "-define(A, 1).\n",
       'erlang/apps/b/src/deep/b_mod.erl' => "-module(b_mod).\n-export([f/0]).\nf() -> length(lists:reverse([1])).\n",
@@ -108,8 +111,8 @@ class FuzzWarmTest < Minitest::Test
         write_tree(work)
         closure = Erx::FuzzWarm.closure(target: 't_fuzz', root: work, stand_ins: ['test/erlang/host_d/d_mod.erl'])
         relative = closure.sources.map { |path| path.delete_prefix("#{work}/") }.sort
-        assert_equal %w[erlang/apps/a/src/a_mod.erl erlang/apps/b/src/deep/b_mod.erl test/erlang/host_d/d_mod.erl
-                        test/erlang/t_fuzz.erl], relative
+        assert_equal %w[erlang/apps/a/src/a_mod.erl erlang/apps/b/src/deep/b_mod.erl erlang/apps/b/src/e_mod.erl
+                        test/erlang/host_d/d_mod.erl test/erlang/t_fuzz.erl], relative
         assert_includes closure.includes, File.join(work, 'erlang/apps/a/include')
       end
     end
