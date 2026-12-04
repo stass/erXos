@@ -166,7 +166,7 @@ ctl_opens_for_writing_alone_test() ->
     stop(S).
 
 %% A flush of a write the station holds waits for the station's answer, which settles it;
-%% a grant that ends drops its writes, and the station's late answer reaches no one.
+%% a grant that ends drops its writes, and the station's late answer ends nothing.
 a_flushed_scan_is_settled_by_the_stations_answer_test() ->
     #{grant := Grant, fs := Fs} = S = service(),
     Write = write(Grant, 2, <<"scan">>),
@@ -176,11 +176,12 @@ a_flushed_scan_is_settled_by_the_stations_answer_test() ->
     answer(From, ok),
     ?assertMatch({ok, 4, _}, reply_within(Write, 1000)),
     ?assertEqual(ok, reply_within(Flush, 1000)),
-    Dropped = write(Grant, 3, <<"scan">>),
+    _ = write(Grant, 3, <<"scan">>),
     {scan, Late} = taken(1000),
     kill(Grant),
     answer(Late, ok),
-    ?assertEqual(none, reply_within(Dropped, 200)),
+    %% The service has taken the late answer, which it ignores, before this call.
+    ?assertEqual({error, einval}, gen_server:call(Fs, ping, 1000)),
     ?assert(is_process_alive(Fs)),
     stop(S).
 

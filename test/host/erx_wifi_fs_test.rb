@@ -14,6 +14,7 @@ require_relative '../fixtures/erlang_build'
 class ErxWifiFsTest < Minitest::Test
   FS = 'erlang/apps/erx_wifi/src/erx_wifi_fs.erl'
   TREE = 'erlang/apps/erx_wifi/src/erx_wifi_fs_tree.erl'
+  SVC = 'erlang/apps/erx_files/src/erx_svc.erl'
   TESTS = %w[test/erlang/erx_wifi_fs_tests.erl].freeze
   ROOT = File.expand_path('../..', __dir__)
 
@@ -35,9 +36,9 @@ class ErxWifiFsTest < Minitest::Test
     Seed.new(fault: 'a three-letter country taken', file: FS,
              anchor: '[<<"country">>, <<A, B>> = Country]', replacement: '[<<"country">>, <<A, B, _/binary>> = Country]',
              failure: failed('malformed_lines_never_reach_the_station')),
-    Seed.new(fault: 'a line over svc_ctl_max reaching the station', file: FS,
-             anchor: 'when byte_size(Bytes) > ?ERX_SVC_CTL_MAX ->',
-             replacement: 'when byte_size(Bytes) > 2 * ?ERX_SVC_CTL_MAX ->',
+    Seed.new(fault: 'a line over svc_ctl_max reaching the station', file: SVC,
+             anchor: 'ctl_line(0, Bytes) when byte_size(Bytes) =< ?ERX_SVC_CTL_MAX ->',
+             replacement: 'ctl_line(0, Bytes) when byte_size(Bytes) =< 2 * ?ERX_SVC_CTL_MAX ->',
              failure: failed('a_line_over_svc_ctl_max_never_reaches_the_station'))
   ].freeze
 

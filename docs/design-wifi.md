@@ -2536,7 +2536,10 @@ with no other control byte than one trailing newline. A write waits
 for the station's answer as a waiting request of `erx_wifi_fs`
 ([design-files.md](design-files.md#serving-the-erx_fs-behaviour),
 "Waiting requests"), begun as it is handed to the station, so a flush is
-answered with the station's answer:
+answered with the station's answer. A `scan` write lasts at most the scan's
+deadline past its start, 10 s, and a `country` write until the chip
+process answers the start, which follows the chip's description; the
+station's end ends the file service with it, and so the domain:
 
 | Command | Does | Answers |
 | --- | --- | --- |

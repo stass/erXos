@@ -30,41 +30,31 @@ every grant of the tree serves from that pid.
 -behaviour(gen_server).
 
 -include("erx_fs_waits.hrl").
--include("generated/erx_abi.hrl").
 
--export([parse/1, start_link/0, start_mint/0]).
+-export([parse/2, start_link/0, start_mint/0]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 -doc """
-What one `ctl` write Bytes asks (docs/design-wifi.md, "Control and inspection"): the line
-is at most `svc_ctl_max` bytes, holds no control byte but a tab and one trailing
-newline, and its words are separated by spaces and tabs. `scan` is `scan`; `country CC`
-is `{country, CC}` for two letters `A` to `Z`. The table's other commands, `ssid`,
-`leave`, `names` and `reconfigure`, are not served and answer `{error, enotsup}` by their
-first word; anything else is `{error, einval}`.
+What one `ctl` write of Bytes at Offset asks (docs/design-wifi.md, "Control and
+inspection"): the line erx_svc:ctl_line/2 takes, a write at offset 0 of at most
+`svc_ctl_max` bytes with no newline but a last one, its words separated by spaces and
+tabs. `scan` is `scan`; `country CC` is `{country, CC}` for two letters `A` to `Z`, a
+copy, so the station keeps no part of the write. The table's other commands, `ssid`,
+`leave`, `names` and `reconfigure`, are not served and answer `{error, enotsup}` by
+their first word; anything else is `{error, einval}`.
 """.
--spec parse(binary()) -> {ok, scan | {country, erx_wifi_mlme:country()}} | {error, einval | enotsup}.
-parse(Bytes) when byte_size(Bytes) > ?ERX_SVC_CTL_MAX ->
-    {error, einval};
-parse(Bytes) ->
-    Line = case Bytes of
-               <<Body:(byte_size(Bytes) - 1)/binary, $\n>> -> Body;
-               _ -> Bytes
-           end,
-    case binary:match(Line, controls()) of
-        nomatch -> command(binary:split(Line, [<<" ">>, <<"\t">>], [global, trim_all]));
-        _ -> {error, einval}
+-spec parse(non_neg_integer(), binary()) -> {ok, scan | {country, erx_wifi_mlme:country()}} | {error, einval | enotsup}.
+parse(Offset, Bytes) ->
+    maybe
+        {ok, Line} ?= erx_svc:ctl_line(Offset, Bytes),
+        command(binary:split(Line, [<<" ">>, <<"\t">>], [global, trim_all]))
     end.
 
 command([<<"scan">>]) -> {ok, scan};
-command([<<"country">>, <<A, B>> = Country]) when A >= $A, A =< $Z, B >= $A, B =< $Z -> {ok, {country, Country}};
+command([<<"country">>, <<A, B>> = Country]) when A >= $A, A =< $Z, B >= $A, B =< $Z -> {ok, {country, binary:copy(Country)}};
 command([Word | _]) when Word =:= <<"ssid">>; Word =:= <<"leave">>; Word =:= <<"names">>; Word =:= <<"reconfigure">> ->
     {error, enotsup};
 command(_Words) -> {error, einval}.
-
-%% Every C0 control but the tab, and DEL.
-controls() ->
-    [<<C>> || C <- lists:seq(0, 31) ++ [127], C =/= $\t].
 
 -doc """
 Starts the service under `erx_wifi_top`, after the station, registered as `erx_wifi_fs`,
@@ -102,9 +92,10 @@ handle_cast(_Request, Waits) ->
 
 -doc false.
 handle_info(?ERX_FS_WAIT(Wait, {ctl, Command, Size, Offset} = Write), Waits) ->
+    Begun = erx_fs_waits:began(Wait, erx_fs_waits:hold(?ERX_FS_WAIT(Wait, Write), Waits)),
     Fs = self(),
-    _ = spawn_link(fun() -> Fs ! {answered, Wait, written(erx_wifi_station:ctl(Command), Size, Offset)} end),
-    {noreply, erx_fs_waits:began(Wait, erx_fs_waits:hold(?ERX_FS_WAIT(Wait, Write), Waits))};
+    _ = spawn_link(fun() -> Fs ! {answered, Wait, erx_svc:result(erx_wifi_station:ctl(Command), Size, Offset)} end),
+    {noreply, Begun};
 handle_info({answered, Wait, Result}, Waits) ->
     {noreply, erx_fs_waits:answer(Wait, Result, Waits)};
 handle_info(Message, Waits) ->
@@ -115,8 +106,3 @@ handle_info(Message, Waits) ->
         {dropped, Dropped} -> {noreply, Dropped};
         unknown -> {noreply, Waits}
     end.
-
-%% The write's answer: the whole line written for the station's `ok`, its refusal
-%% otherwise.
-written(ok, Size, Offset) -> {ok, Size, Offset};
-written({error, _} = Refused, _Size, _Offset) -> Refused.

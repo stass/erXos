@@ -194,6 +194,20 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Low] WiFi, a `country CC` write before the chip has described itself
+  (`erlang/apps/erx_wifi/src/erx_wifi_sta.erl`, the `starting` radio;
+  docs/design-wifi.md "Control and inspection"): the write, its flush and
+  its fid's clunk wait for the chip's description, which waits out a
+  missing `wifi_sdio` with a paced ladder and no deadline, and every later
+  `country` answers `ebusy` meanwhile. Give the wait the domain's start
+  deadline, or answer such a write `ebusy` at once.
+* [Low] WiFi, the commands the station does not serve are refused twice:
+  `erx_wifi_fs:parse/2` answers `enotsup` for `ssid`, `leave`, `names` and
+  `reconfigure` by their first word, and the station's catch-all for the
+  same set is unreachable from the tree. When W3 gives `ssid` its grammar,
+  the parser produces every `erx_wifi_sta:command()` and the station alone
+  answers `enotsup`.
+
 * [Medium] WiFi, the firmware files on the board (`erlang/apps/erx_wifi/src/erx_bwfm.erl`,
   `config/manifest/raspi4b-development.txt`; docs/design-wifi.md "The chip", "The files"):
   the Pi 4 images pack the CYW43455 firmware, NVRAM text and CLM blob from their `deps.lock`
