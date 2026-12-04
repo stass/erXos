@@ -46,6 +46,7 @@ restarts; with none registered it refuses with `{error, unavailable}`.
 -spec decode(term()) -> {ok, erx_clock_core:facet_request()} | {error, badarg}.
 decode({sample, W, Distance, Stratum, Server} = Sample)
   when ?IS_OFFSET(W), is_integer(Distance), Distance >= 0, Distance < ?ERX_CLOCK_DISTANCE_MAX_NS,
+       %% erx-seed: clock-facet-stratum-zero
        is_integer(Stratum), Stratum >= 1, Stratum =< 15 ->
     case address(Server) of
         true -> {ok, Sample};
@@ -53,6 +54,7 @@ decode({sample, W, Distance, Stratum, Server} = Sample)
     end;
 decode({set, W} = Set) when ?IS_OFFSET(W) ->
     {ok, Set};
+%% erx-seed: clock-facet-short-raises
 decode(_Request) ->
     {error, badarg}.
 

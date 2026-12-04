@@ -7,62 +7,55 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz targets of the SD host controller's pure cores, one per parser of what the card
 # or the controller writes and one per state machine (test/erlang/erx_blk_sd_fuzz.erl),
-# compiled from source and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the
-# oracle's), so they need no hosted build. They run the modules as they are, then a copy
-# of erx_blk_sd_card without READ_BL_LEN's upper bound, which must fail: the CSD target then
-# finds an admitted card whose last byte address does not fit 32 bits. The SD table of
-# erx_blk_write is fuzzed with them, against its reference list.
+# compiled from source with every module they call (Erx::FuzzWarm.closure) and run alone on
+# stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so they need no hosted build. They
+# run the modules as they are, then, for each seeded fault, the sources with the fault
+# planted at its erx-seed marker, which must fail with the verdict the fault breaks: a
+# card's CSD that admits READ_BL_LEN above 11 gives an admitted card whose last byte
+# address does not fit 32 bits.
 module ErxBlkSdFuzz
   ROOT = File.expand_path('../..', __dir__)
-  CARD = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_sd_card.erl')
-  HOST = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_sd_host.erl')
-  FUZZ = File.join(ROOT, 'test/erlang/erx_blk_sd_fuzz.erl')
-  # The write path's SD table and the request range it uses.
-  WRITE = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_write.erl')
-  REQUEST = File.join(ROOT, 'erlang/apps/erx_blk/src/erx_blk_request.erl')
-  # erx_blk_sd_host includes the generated erx_hw_sdhci.hrl, in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-  BOUNDED = 'when Len >= 9, Len =< 11 ->'
-  UNBOUNDED = 'when Len >= 9 ->'
+  TARGET = 'erx_blk_sd_fuzz'
+  STAND_INS = [].freeze
+  # Each run is under this deadline, and tools/erx gives the whole runner its own.
   DEADLINE_SECONDS = '240'
+
+  # Each verdict is matched with its opening brace so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'blk-sd-read-bl-len',
+                            fault: 'a CSD admitted with READ_BL_LEN above 11',
+                            from: ', Len =< 11', to: '', verdict: '{last_address_overflow,')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    card = File.binread(CARD)
-    raise "no READ_BL_LEN bound in #{CARD}" unless card.include?(BOUNDED)
-
-    output, status = fuzz(card, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ targets$/)
-    puts output
-    output, status = fuzz(card.sub(BOUNDED, UNBOUNDED), seed: seed)
-    abort("admitting READ_BL_LEN above 11 passed:\n#{output}") if status.success? ||
-                                                           !output.include?('last_address_overflow')
-    puts 'erx_blk_sd parsers agree with their references, and admitting READ_BL_LEN above 11 does not'
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ targets$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts output[/^fuzz: .*$/]
+    puts "erx_blk_sd parsers agree with their references, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(card_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-blk-sd-fuzz') do |work|
-      card_path = File.join(work, 'erx_blk_sd_card.erl')
-      File.binwrite(card_path, card_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, card_path, HOST, WRITE, REQUEST, FUZZ,
-                                       stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_blk_sd_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  options = { seed: 1 }
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
-  ErxBlkSdFuzz.run(seed: options.fetch(:seed))
+  seed = 1
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
+  ErxBlkSdFuzz.run(seed: seed)
 end

@@ -561,6 +561,7 @@ commands' 32-bit argument. The capacity is in 512-byte sectors.
           {ok, #{addressing := byte | block, sectors := pos_integer()}}
               | {error, term()}.
 admit(false, #{structure := 0, read_bl_len := Len, c_size := CSize, c_size_mult := Mult})
+  %% erx-seed: blk-sd-read-bl-len
   when Len >= 9, Len =< 11 ->
     Bytes = (CSize + 1) bsl (Mult + 2 + Len),
     {ok, #{addressing => byte, sectors => Bytes div ?BLOCK}};

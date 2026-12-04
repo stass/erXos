@@ -7,53 +7,50 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of /dev's entry names and ctl writes, erx_devfs_core:find/2 and
-# command/1 (test/erlang/erx_devfs_fuzz.erl), compiled from source with erx_inspector, the schema and
-# text modules they call (the generated ones from build/gen), and run alone on stock's
-# emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the
-# sources as they are, then a copy of erx_devfs_core whose command/1 takes any write that
-# starts with "reset", which must fail: "reset now" or "resetx" would then restart a
-# driver.
+# command/1 (test/erlang/erx_devfs_fuzz.erl), compiled from source with every module it
+# calls (Erx::FuzzWarm.closure), erx_inspector and the generated schema and text modules
+# among them, and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it
+# needs no hosted build. It runs the sources as they are, then, for each seeded fault, the
+# sources with the fault planted at its erx-seed marker, which must fail with the verdict
+# the fault breaks: a command/1 that takes any write starting with "reset" would restart a
+# driver on "reset now" or "resetx".
 module ErxDevfsFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The generated sources and headers named here are in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  CORE = 'erlang/apps/erx_domain/src/erx_devfs_core.erl'
-  GENERATED = %w[erlang/apps/erx/src/generated/erx_schema.erl erlang/apps/erx/src/erx_text_tables.erl]
-              .map { |source| Erx::Generated.path(source, root: ROOT) }.freeze
-  INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-  SOURCES = %w[erlang/apps/erx/src/erx_inspector.erl erlang/apps/erx/src/erx_text.erl
-                test/erlang/erx_devfs_fuzz.erl].freeze
-  EXACT_RESET = '<<"reset\n">> -> {ok, restart};'
-  PREFIX_RESET = '<<"reset", _/binary>> -> {ok, restart};'
+  TARGET = 'erx_devfs_fuzz'
+  STAND_INS = [].freeze
+  # Each run is under this deadline, and tools/erx gives the whole runner its own.
   DEADLINE_SECONDS = '120'
+
+  # Each verdict is matched with its opening brace so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'devfs-reset-prefix',
+                            fault: 'a ctl write that only starts with reset taken as reset',
+                            from: '<<"reset\n">>', to: '<<"reset", _/binary>>',
+                            verdict: '{command_disagrees,')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    core = File.binread(File.join(ROOT, CORE))
-    raise "no exact reset spelling in #{CORE}" unless core.include?(EXACT_RESET)
-
-    output, status = fuzz(core, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    output, status = fuzz(core.sub(EXACT_RESET, PREFIX_RESET), seed: seed)
-    abort("a write that only starts with reset passed:\n#{output}") if status.success? || !output.include?('command_disagrees')
-    puts 'erx_devfs_core reads each /dev name and ctl write in its one spelling, and a prefix of reset does not pass'
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts output[/^fuzz: .*$/]
+    puts "erx_devfs_core reads each /dev name and ctl write in its one spelling, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(core_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-devfs-fuzz') do |work|
-      core_path = File.join(work, 'erx_devfs_core.erl')
-      File.binwrite(core_path, core_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, core_path,
-                                       *GENERATED, *SOURCES.map { |source| File.join(ROOT, source) }, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_devfs_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

@@ -222,6 +222,7 @@ bond_id(Id) -> only(fun is_id_digit/1, Id).
 is_bond_id(<<_:256>> = Id) -> lists:all(fun is_id_digit/1, binary_to_list(Id));
 is_bond_id(_Term) -> false.
 
+%% erx-seed: bt-ctl-id-upper-case
 is_id_digit(C) -> C >= $0 andalso C =< $9 orelse C >= $a andalso C =< $f.
 
 %% Text, when Allowed holds for each of its octets.

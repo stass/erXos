@@ -184,6 +184,7 @@ bounded_list(_Tail, _Left, _Elements) -> {error, not_a_list}.
 
 is_hash(Hash) -> is_binary(Hash) andalso byte_size(Hash) =:= 32.
 
+%% erx-seed: code-request-name-bound
 is_name(Name) when is_binary(Name), byte_size(Name) > 0, byte_size(Name) =< ?NAME_MAX ->
     lists:all(fun is_name_byte/1, binary_to_list(Name));
 is_name(_Name) ->

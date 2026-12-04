@@ -7,55 +7,56 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of the code service's reader of requests and manifests,
-# erx_code_store:read_request/1 (test/erlang/erx_code_request_fuzz.erl), compiled from source
-# and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no
-# hosted build. It runs the module as it is, then a copy that drops the bound on a module
-# name's length, which must fail: that shows the reference holds names to 255 bytes.
+# erx_code_store:read_request/1 (test/erlang/erx_code_request_fuzz.erl), compiled from
+# source with every module it calls (Erx::FuzzWarm.closure) and run alone on stock's
+# emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted build. It runs the
+# sources as they are, then, for each seeded fault, the sources with the fault planted at
+# its erx-seed marker, which must fail with the verdict the fault breaks: the reference
+# holds a name to 255 bytes.
 module ErxCodeRequestFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The store reads its bounds from the generated ABI header, in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-  INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-  MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_code/src/erx_code_store.erl')
-  SOURCES = [File.join(ROOT, 'test/erlang/erx_code_request_fuzz.erl'),
-             File.join(ROOT, 'test/erlang/host_bytes/erx_bytes.erl')].freeze
-  BOUND = 'byte_size(Name) =< ?NAME_MAX'
-  UNBOUNDED = 'true'
+  TARGET = 'erx_code_request_fuzz'
+  # erx_bytes is a NIF on the target; the host build is its stand-in.
+    STAND_INS = %w[test/erlang/host_bytes/erx_bytes.erl].freeze
+  # Each run is under this deadline, and tools/erx gives the whole runner its own.
   DEADLINE_SECONDS = '300'
+
+  # Each verdict is matched with its opening brace so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'code-request-name-bound',
+                            fault: "a module name's length not bounded",
+                            from: 'byte_size(Name) =< ?NAME_MAX', to: 'true',
+                            verdict: '{disagrees_with_reference,')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    raise "no name bound in #{MODULE_SOURCE}" unless source.include?(BOUND)
-
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    output, status = fuzz(source.sub(BOUND, UNBOUNDED), seed: seed)
-    abort("reading a name of any length passed:\n#{output}") if status.success? ||
-                                                            !output.include?('disagrees_with_reference')
-    puts 'erx_code_store:read_request/1 agrees with its reference, and reading a name of any length does not'
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts output[/^fuzz: .*$/]
+    puts "erx_code_store:read_request/1 agrees with its reference, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(module_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-code-request-fuzz') do |work|
-      module_path = File.join(work, 'erx_code_store.erl')
-      File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, *SOURCES, stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_code_request_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  options = { seed: 1 }
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
-  ErxCodeRequestFuzz.run(seed: options.fetch(:seed))
+  seed = 1
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
+  ErxCodeRequestFuzz.run(seed: seed)
 end

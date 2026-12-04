@@ -89,6 +89,7 @@ command(Bytes) when is_binary(Bytes), byte_size(Bytes) =< ?MAX_CTL ->
         <<"start">> -> {ok, start};
         <<"start\n">> -> {ok, start};
         <<"reset">> -> {ok, restart};
+        %% erx-seed: devfs-reset-prefix
         <<"reset\n">> -> {ok, restart};
         _Other -> {error, einval}
     end;

@@ -91,6 +91,7 @@ plan({read, Offset, Count}, #{length := Length} = Volume, Piece)
   when is_integer(Offset), Offset >= 0, Offset rem ?SECTOR =:= 0,
        is_integer(Count), Count >= 0, Count rem ?SECTOR =:= 0, Count =< ?ERX_P9_IO_MAX ->
     First = Offset div ?SECTOR,
+    %% erx-seed: media-raw-file-end
     Sectors = max(0, min(Count div ?SECTOR, Length - First)),
     placed([{read, Sector, N} || {Sector, N} <- pieces(First, Sectors, Piece)], Volume);
 plan({write, Offset, Bytes}, #{length := Length} = Volume, Piece)
@@ -106,6 +107,7 @@ plan(_Request, _Volume, _Piece) ->
 %% Sectors from First split into pieces of at most Piece sectors.
 pieces(_First, 0, _Piece) -> [];
 pieces(First, Sectors, Piece) ->
+    %% erx-seed: media-raw-piece-bound
     N = min(Sectors, Piece),
     [{First, N} | pieces(First + N, Sectors - N, Piece)].
 

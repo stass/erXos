@@ -7,49 +7,49 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
 require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of the control tree's ctl file, erx_bt_fs_tree:parse/1
-# (test/erlang/erx_bt_ctl_fuzz.erl), compiled from source and run alone on stock's
-# emulator (ERX_ERL and ERX_ERLC, the oracle's), with erx_bt_pair, whose id/1 checks a
-# bond's id, so it needs no hosted build. It runs the sources as they are, then a copy
-# of erx_bt_pair that takes upper-case digits in an id, which must fail: an id is
-# written in lower case, and one in another case names no bond.
+# (test/erlang/erx_bt_ctl_fuzz.erl), compiled from source with every module it calls
+# (Erx::FuzzWarm.closure), erx_bt_pair among them, whose id/1 checks a bond's id, and run
+# alone on stock's emulator (ERX_ERL and ERX_ERLC, the oracle's), so it needs no hosted
+# build. It runs the sources as they are, then, for each seeded fault, the sources with the
+# fault planted at its erx-seed marker, which must fail with the verdict the fault breaks:
+# an id is written in lower case, and one in another case names no bond.
 module ErxBtCtlFuzz
   ROOT = File.expand_path('../..', __dir__)
-  TREE = 'erlang/apps/erx_bt/src/erx_bt_fs_tree.erl'
-  FUZZ = 'test/erlang/erx_bt_ctl_fuzz.erl'
-  PAIR = 'erlang/apps/erx_bt_client/src/erx_bt_pair.erl'
-  CLAUSE = 'is_id_digit(C) -> C >= $0 andalso C =< $9 orelse C >= $a andalso C =< $f.'
-  SEEDED = 'is_id_digit(C) -> C >= $0 andalso C =< $9 orelse C >= $a andalso C =< $f orelse C >= $A andalso C =< $F.'
+  TARGET = 'erx_bt_ctl_fuzz'
+  STAND_INS = [].freeze
+  # Each run is under this deadline, and tools/erx gives the whole runner its own.
   DEADLINE_SECONDS = '120'
-  VERDICT = 'disagrees_with_writer'
+
+  # Each verdict is matched with its opening brace so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'bt-ctl-id-upper-case',
+                            fault: 'an id check that takes upper-case digits',
+                            from: ' C =< $f.', to: ' C =< $f orelse C >= $A andalso C =< $F.',
+                            verdict: '{disagrees_with_writer,')
+  ].freeze
 
   module_function
 
   def run(seed:)
     Erx::Generated.ensure(root: ROOT)
-    pair = File.binread(File.join(ROOT, PAIR))
-    raise "no clause #{CLAUSE} in #{PAIR}" unless pair.scan(CLAUSE).size == 1
-
-    output, status = fuzz(pair, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    output, status = fuzz(pair.sub(CLAUSE, SEEDED), seed: seed)
-    abort("an id check that takes upper-case digits passed:\n#{output}") if status.success? || !output.include?(VERDICT)
-    puts "erx_bt_fs_tree takes ctl's commands alone, and an id check that takes upper-case digits does not pass"
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
+    end
+    puts output[/^fuzz: .*$/]
+    puts "erx_bt_fs_tree takes ctl's commands alone, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
   # In a directory of its own, which also takes the crash dump of a failed round.
-  def fuzz(pair_text, seed:)
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-bt-ctl-fuzz') do |work|
-      pair_path = File.join(work, File.basename(PAIR))
-      File.binwrite(pair_path, pair_text)
-      include = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
-      Erx::FuzzWarm.compile(work: work, sources: [File.join(ROOT, TREE), pair_path, File.join(ROOT, FUZZ)], include: include)
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_bt_ctl_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end

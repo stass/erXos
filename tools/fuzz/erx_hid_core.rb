@@ -7,72 +7,57 @@ require 'open3'
 require 'optparse'
 require 'tmpdir'
 require_relative '../lib/erx/generated'
+require_relative '../lib/erx/fuzz_seed'
+require_relative '../lib/erx/fuzz_warm'
 
 # The fuzz target of erx_hid_core, the HID function's fold (test/erlang/erx_hid_core_fuzz.erl),
-# compiled from source with the parser whose layouts it folds against, the descriptor's
-# cases and fuzz target it draws layouts from, and the generated translations and input
-# record modules it calls, and run alone on stock's emulator (ERX_ERL and ERX_ERLC, the
-# oracle's). It runs the module as it is, then each seeded copy, which must fail with its
-# marker: one that normalizes a position without clamping it to its logical range, and
-# one that hands on wheel steps without their record range; each shows a device's value
-# outside its declared range reaches a record only through the clamp.
+# compiled from source with every module it calls (Erx::FuzzWarm.closure), the parser whose
+# layouts it folds against, the descriptor's cases and fuzz target it draws layouts from, and
+# the generated translations and input record modules among them, and run alone on stock's
+# emulator (ERX_ERL and ERX_ERLC, the oracle's). It runs the sources as they are, then, for
+# each seeded fault, the sources with the fault planted at its erx-seed marker, which must
+# fail with the verdict the fault breaks: a position normalized without clamping it to its
+# logical range, and wheel steps handed on without their record range; each shows a device's
+# value outside its declared range reaches a record only through the clamp.
 module ErxHidCoreFuzz
   ROOT = File.expand_path('../..', __dir__)
-  # The generated header named here is in build/gen.
-  Erx::Generated.ensure(root: ROOT)
-MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_usb/src/erx_hid_core.erl')
-GENERATED = File.join(ROOT, 'build/gen/erlang/apps/erx/src/generated')
-SOURCES = [File.join(ROOT, 'erlang/apps/erx_usb/src/erx_hid_desc.erl'),
-           *%w[erx_abi_translations erx_input_codec].map { |name| File.join(GENERATED, "#{name}.erl") },
-           *%w[erx_hid_desc_tests erx_hid_desc_fuzz erx_hid_core_fuzz].map { |name| File.join(ROOT, "test/erlang/#{name}.erl") }].freeze
-INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
-Seed = Data.define(:fault, :anchor, :replacement, :marker)
-SEEDS = [
-  Seed.new(fault: 'a position normalized without its clamp',
-           anchor: 'R#report{x = erx_input_codec:axis(V, Min, Max)}',
-           replacement: 'R#report{x = V}',
-           marker: 'out_of_bounds'),
-  Seed.new(fault: 'wheel steps handed on without their record range',
-           anchor: 'wheel(Steps) -> [{wheel, erx_input_codec:wheel(Steps)}].',
-           replacement: 'wheel(Steps) -> [{wheel, Steps}].',
-           marker: 'out_of_bounds')
-].freeze
+  TARGET = 'erx_hid_core_fuzz'
+  STAND_INS = [].freeze
+  # Each run is under this deadline, and tools/erx gives the whole runner its own.
   DEADLINE_SECONDS = '300'
+  # Each verdict is matched with its opening brace so one is not read inside another.
+  SEEDS = [
+    Erx::FuzzSeed::Seed.new(name: 'hid-core-axis-clamp', fault: 'a position normalized without its clamp',
+                            from: 'erx_input_codec:axis(V, Min, Max)', to: 'V', verdict: 'out_of_bounds:'),
+    Erx::FuzzSeed::Seed.new(name: 'hid-core-wheel-range',
+                            fault: 'wheel steps handed on without their record range',
+                            from: 'erx_input_codec:wheel(Steps)', to: 'Steps', verdict: 'out_of_bounds:')
+  ].freeze
 
   module_function
 
   def run(seed:)
-    source = File.binread(MODULE_SOURCE)
-    output, status = fuzz(source, seed: seed)
-    abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
-    SEEDS.each do |planted|
-      raise "seed anchor for #{planted.fault} is not unique" unless source.scan(planted.anchor).size == 1
-
-      output, status = fuzz(source.sub(planted.anchor) { planted.replacement }, seed: seed)
-      abort("#{planted.fault} passed:\n#{output}") if status.success? || !output.include?(planted.marker)
+    Erx::Generated.ensure(root: ROOT)
+    closure = Erx::FuzzWarm.closure(target: TARGET, root: ROOT, stand_ins: STAND_INS)
+    output = Erx::FuzzSeed.prove(seeds: SEEDS, sources: closure.sources, passes: /^fuzz: \d+ rounds ok, \d+ accepted$/) do |planted|
+      fuzz(closure, planted, seed: seed)
     end
-    puts 'erx_hid_core keeps every record in bounds under fuzzing, and each seeded fault fails'
+    puts output[/^fuzz: .*$/]
+    puts "erx_hid_core keeps every record in bounds under fuzzing, and #{SEEDS.size} seeded faults each fail their verdict"
   end
 
-  # In a directory of its own, which also takes the crash dump of a failed round. The
-  # seeded copy may leave a variable unused, so nothing here compiles with -Werror.
-  def fuzz(module_text, seed:)
+  # In a directory of its own, which also takes the crash dump of a failed round.
+  def fuzz(closure, planted, seed:)
     Dir.mktmpdir('erx-hid-core-fuzz') do |work|
-      module_path = File.join(work, 'erx_hid_core.erl')
-      File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, *SOURCES,
-                                       stdin_data: '')
-      raise output unless status.success?
-
+      closure.compile(work: work, planted: planted)
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
-                      '-run', 'erx_hid_core_fuzz', 'run', seed.to_s, '-s', 'init', 'stop',
-                      chdir: work, stdin_data: '')
+                      '-run', TARGET, 'run', seed.to_s, '-s', 'init', 'stop', chdir: work, stdin_data: '')
     end
   end
 end
 
 if $PROGRAM_NAME == __FILE__
-  options = { seed: 1 }
-  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| options[:seed] = value } }.parse!
-  ErxHidCoreFuzz.run(seed: options.fetch(:seed))
+  seed = 1
+  OptionParser.new { |flags| flags.on('--seed N', Integer) { |value| seed = value } }.parse!
+  ErxHidCoreFuzz.run(seed: seed)
 end

@@ -55,6 +55,7 @@ queue are kept out of a crash dump.
 
 -doc "Request when the interface takes it, or `{error, badarg}`.".
 -spec decode(term()) -> {ok, request()} | {error, badarg}.
+%% erx-seed: login-facet-root-line-argument
 decode(root_line) ->
     {ok, root_line};
 decode(cookie) ->
@@ -65,11 +66,14 @@ decode({key_ok, User, KeyBlob} = Request) ->
         {error, badarg} -> {error, badarg}
     end;
 decode({login_key, User, Exchange, ?ERX_SSH_ED25519_NAME_BYTES, KeyBlob, Sig, Peer})
+  %% erx-seed: login-facet-peer-bound
   when is_binary(Peer), byte_size(Peer) =< ?ERX_LOGIN_PEER_MAX ->
     case erx_ssh_wire:key_login(Exchange, KeyBlob, Sig) of
+        %% erx-seed: login-facet-user-unchecked
         {ok, KeyLogin} -> user(User, {login_key, User, KeyLogin, Peer});
         {error, badarg} -> {error, badarg}
     end;
+%% erx-seed: login-facet-short-raises
 decode(_Request) ->
     {error, badarg}.
 

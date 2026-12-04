@@ -85,6 +85,7 @@ descriptors(<<Word:4/binary, Rest/binary>> = Bytes, Cores) ->
             descriptors(Next, [core(Component, Ports) | Cores]);
         _Other -> descriptors(Rest, Cores)
     end;
+%% erx-seed: bwfm-chip-rom-end
 descriptors(_Bytes, _Cores) -> throw(no_end).
 
 %% Every descriptor's type is its low 4 bits (bwfmreg.h:121), read through the address

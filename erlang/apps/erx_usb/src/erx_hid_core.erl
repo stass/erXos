@@ -261,6 +261,7 @@ moves(#report{dx = DX, dy = DY, x = X, y = Y}, Moved) ->
         ++ [{pointer, abs, X, Y} || Moved].
 
 wheel(0) -> [];
+%% erx-seed: hid-core-wheel-range
 wheel(Steps) -> [{wheel, erx_input_codec:wheel(Steps)}].
 
 edges(Old, New) ->
@@ -294,6 +295,7 @@ variable(buttons, Usage, _, _, R) -> R#report{held = [erx_abi_translations:hid_b
 variable(x, _, V, #{relative := true}, R) -> R#report{dx = R#report.dx + V};
 variable(y, _, V, #{relative := true}, R) -> R#report{dy = R#report.dy + V};
 %% An absolute axis's range has its maximum above its minimum, as role/2 requires.
+%% erx-seed: hid-core-axis-clamp
 variable(x, _, V, #{min := Min, max := Max}, R) -> R#report{x = erx_input_codec:axis(V, Min, Max)};
 variable(y, _, V, #{min := Min, max := Max}, R) -> R#report{y = erx_input_codec:axis(V, Min, Max)};
 variable(wheel, _, V, _, R) -> R#report{wheel = R#report.wheel + V};
