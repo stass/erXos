@@ -109,12 +109,12 @@ take({rsn, Body}, Data) ->
     Data#{rsn := <<?ERX_WPA_KEY_DATA_TAG_RSN, (byte_size(Body)), Body/binary>>};
 take({rsnxe, Body}, Data) ->
     Data#{rsnxe := <<?ERX_WPA_KEY_DATA_TAG_RSNXE, (byte_size(Body)), Body/binary>>};
-take({vendor, <<?ERX_WPA_KDE_OUI:24, Type, Kde/binary>>}, Data) when Type =:= ?ERX_WPA_KDE_TYPE_GTK ->
+take({vendor, <<?ERX_IEEE80211_OUI:24, Type, Kde/binary>>}, Data) when Type =:= ?ERX_WPA_KDE_TYPE_GTK ->
     require(byte_size(Kde) =:= ?ERX_WPA_GTK_KDE_SIZE, {length, gtk}),
     require(maps:get(gtk, Data) =:= none, {duplicate, gtk}),
     #{key_info := KeyInfo, gtk := Gtk} = erx_abi_packed:decode(erx_wpa_gtk_kde, Kde),
     Data#{gtk := #{id => KeyInfo band ?ERX_WPA_GTK_KDE_ID_MASK, tx => bit(KeyInfo, ?ERX_WPA_GTK_KDE_TX), key => Gtk}};
-take({vendor, <<?ERX_WPA_KDE_OUI:24, Type, Kde/binary>>}, Data) when Type =:= ?ERX_WPA_KDE_TYPE_IGTK ->
+take({vendor, <<?ERX_IEEE80211_OUI:24, Type, Kde/binary>>}, Data) when Type =:= ?ERX_WPA_KDE_TYPE_IGTK ->
     require(byte_size(Kde) =:= ?ERX_WPA_IGTK_KDE_SIZE, {length, igtk}),
     require(maps:get(igtk, Data) =:= none, {duplicate, igtk}),
     #{key_id := Id, ipn := <<Ipn:48/little>>, igtk := Igtk} = erx_abi_packed:decode(erx_wpa_igtk_kde, Kde),

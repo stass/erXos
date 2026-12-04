@@ -3,7 +3,8 @@
 # IEEE 802.11's values that the WiFi domain's supplicant reads and writes
 # (docs/design-wifi.md, "The supplicant"): the AKM table, the sizes of the keys and
 # nonces, the EAPOL-Key frame, its Key Information bits, and the key data's elements
-# and KDEs. A value erXos has no use for is not entered.
+# and KDEs, and the RSN element and RSNXE a BSS carries. A value erXos has no use for
+# is not entered.
 #
 # The sources are wpa_supplicant 2.12 (https://w1.fi/releases/wpa_supplicant-2.12.tar.gz,
 # SHA-256 08e23937e16d0155e55cab2b51f51fbe10d80a1aa91c4e15442645059b737ef6), under the
@@ -108,7 +109,8 @@ limit wpa_key_info_encrypted u16 0x1000
 
 # The key data's elements: the RSN element (ieee802_11_defs.h, line 344), the RSNXE
 # (line 495), and the vendor-specific element (line 488) that carries each KDE under
-# the 00-0f-ac OUI with its data type (wpa_common.h, lines 135-151, 356). The padding
+# the 00-0f-ac OUI, ieee80211_oui below, with its data type (wpa_common.h, lines
+# 135-151, 356). The padding
 # of encrypted key data, 0xdd and zero bytes, starts at a vendor element of length
 # zero or a 0xdd that is the last byte (wpa_common.c, lines 4096-4102): the end
 # marker, after which nothing is read. A lone last byte other than 0xdd, which
@@ -122,7 +124,6 @@ elements wpa_key_data packed_le wpa_key_data_tag u8 end vendor
   element rsn once bytes 2 255
   element vendor many bytes 1 255
   element rsnxe once bytes 1 255
-limit wpa_kde_oui u32 0x000fac
 enum wpa_kde_type u8
   value gtk 1
   value igtk 9
@@ -183,3 +184,32 @@ limit sae_kck_size u32 32
 limit sae_send_confirm_max u16 0xffff
 limit sae_password_identifier_max u32 64
 limit sae_rejected_groups_max u32 254
+
+# The information elements of a BSS, tag, length and body records whose body is at
+# most 255 bytes, which erx_wifi_elements walks for the BSS decoder and ifconfig
+# (docs/design-wifi.md, "Control and inspection"). Of their ids it parses two, the RSN
+# element and the RSNXE (FreeBSD release/15.1.0 sys/net80211/ieee80211.h, lines 1420
+# and 1617, SHA-256 d0ed96adf7d3e5afcc4debe25c57286db4dd54381b7589549ffecf3a2d325c99,
+# BSD-2-Clause); every other element stays bytes.
+enum ieee80211_eid u8
+  value rsn 48
+  value rsnxe 244
+# An RSN element's body (ieee80211.h, lines 1858-1900; the same release's
+# ieee80211_hostap.c, ieee80211_parse_rsn, lines 1425-1552, SHA-256
+# fc95f9eb7a59bb643c05d63d4d31856590c44147f10daabe7325b8c261015e67): the version, 1, then the
+# group cipher suite, a count of pairwise cipher suites and the suites, and a count of
+# AKM suites and the suites, every integer little-endian; then, if the body goes on,
+# the RSN capabilities, whose bits 6 and 7 are MFPR and MFPC. A suite is an OUI and a
+# type: under the standard's OUI, 00-0f-ac, the AKMs of ieee80211_akm and the ciphers
+# TKIP and CCMP-128.
+limit ieee80211_oui u32 0x000fac
+limit ieee80211_rsn_version u16 1
+enum ieee80211_cipher u8
+  value tkip 2
+  value ccmp 4
+limit ieee80211_rsn_cap_mfpr u16 0x0040
+limit ieee80211_rsn_cap_mfpc u16 0x0080
+# The RSNXE's first byte: the length of its capabilities less one in bits 0-3, and
+# SAE's hash-to-element in bit 5 (ieee802_11_defs.h, line 632, as docs/design-wifi.md,
+# "SAE and protected management frames", cites it).
+limit ieee80211_rsnxe_h2e u8 0x20

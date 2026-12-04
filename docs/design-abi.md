@@ -366,9 +366,10 @@ records).
 ### Element sequences
 
 An element sequence is records of a tag, a length and a body of that
-many bytes, repeated to the end of a buffer: IEEE 802.11's information
-elements, and the key data elements of an EAPOL-Key frame
-([design-wifi.md](design-wifi.md)). `elements NAME STORAGE TAG_ENUM
+many bytes, repeated to the end of a buffer, such as the key data
+elements of an EAPOL-Key frame ([design-wifi.md](design-wifi.md)). A
+BSS's information elements, which `ifconfig` lists whole, are walked by
+`erx_wifi_elements` instead. `elements NAME STORAGE TAG_ENUM
 LENGTH_TYPE [end MEMBER]` declares one:
 
 * `STORAGE` is `packed_le` or `packed_be`, the byte order of the tag and

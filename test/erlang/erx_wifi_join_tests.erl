@@ -453,10 +453,10 @@ group_1(#{akm := Akm, counter := Counter, ptk := #{kck := Kck, kek := Kek}, gtk 
     frame(Akm, Info, Counter, <<0:256>>, 9, wrap(Kek, pad(group_kdes(Gtk, Igtk, Pmf))), Kck).
 
 group_kdes({GtkId, Gtk}, {IgtkId, Igtk}, Pmf) ->
-    GtkKde = <<16#dd, 22, ?ERX_WPA_KDE_OUI:24, ?ERX_WPA_KDE_TYPE_GTK, (GtkId bor ?ERX_WPA_GTK_KDE_TX), 0, Gtk/binary>>,
+    GtkKde = <<16#dd, 22, ?ERX_IEEE80211_OUI:24, ?ERX_WPA_KDE_TYPE_GTK, (GtkId bor ?ERX_WPA_GTK_KDE_TX), 0, Gtk/binary>>,
     case Pmf of
         none -> GtkKde;
-        _ -> <<GtkKde/binary, 16#dd, 28, ?ERX_WPA_KDE_OUI:24, ?ERX_WPA_KDE_TYPE_IGTK, IgtkId:16/little, 3:48/little,
+        _ -> <<GtkKde/binary, 16#dd, 28, ?ERX_IEEE80211_OUI:24, ?ERX_WPA_KDE_TYPE_IGTK, IgtkId:16/little, 3:48/little,
                Igtk/binary>>
     end.
 

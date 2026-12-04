@@ -34,9 +34,8 @@ the elements, and this module decides from their values.
 
 -type bssid() :: <<_:48>>.
 -type ssid() :: binary().
--type akm() :: psk | psk_sha256 | sae.
+-type akm() :: erx_wifi_elements:akm().
 -type pmf() :: none | capable | required.
--type cipher() :: ccmp | tkip | {other, non_neg_integer()}.
 %% A network block of the configuration, every key filled in: open (`[none]`) or
 %% protected (a non-empty list of AKMs), never both; SAE never with `ieee80211w` 0.
 -type block() :: #{key_mgmt := [none] | [akm(), ...], ieee80211w := 0..2, priority := integer(),
@@ -46,10 +45,8 @@ the elements, and this module decides from their values.
 %% What admit/4 knows of an SSID's secrets: which the names list, and whether the
 %% names or the station's marks make it SAE-only; `unavailable` lists none.
 -type keys() :: unavailable | #{psk := boolean(), sae := boolean(), sae_only := boolean()}.
-%% The RSN element's values: the AKM suites (one the station does not support is
-%% `{other, Type}`), the ciphers, and RSN capabilities' MFPC and MFPR.
--type rsn() :: #{akms := [akm() | {other, non_neg_integer()}], pairwise := [cipher()], group := cipher(),
-                 mfpc := boolean(), mfpr := boolean()}.
+%% The RSN element's values, as erx_wifi_elements reads them.
+-type rsn() :: erx_wifi_elements:rsn().
 %% A scanned BSS: `open` without the privacy bit, `legacy` with it and no RSN element
 %% (WEP or WPA1), else its RSN element; `h2e` is the RSNXE's hash-to-element bit.
 -type bss() :: #{bssid := bssid(), ssid := ssid(), signal := integer(),

@@ -11,7 +11,8 @@
 %% erx_bwfm_event, and lends wlan0 as erx_bwfm_lend decides, through erx_ether_lender
 %% of the client application every domain boots, erx_net_client. erx_wifi_station keeps
 %% the chip's description and erx_wifi_records collects /proc/wifi from it.
-%% The other modules are pure cores: the station's choice, join machine and
+%% The other modules are pure cores: the walker of information elements,
+%% erx_wifi_elements, the station's choice, join machine and
 %% failure memory, erx_wifi_choose, erx_wifi_join and erx_wifi_memory, the key holder's
 %% requests, erx_wifi_keys, SAE's erx_sae, and the supplicant's erx_wpa_kdf, the key
 %% arithmetic over OTP's crypto, and erx_wpa_key, the EAPOL-Key codec.
@@ -20,7 +21,7 @@
   {vsn, "1"},
   {modules, [erx_bwfm, erx_bwfm_bcdc, erx_bwfm_boot, erx_bwfm_bus, erx_bwfm_chip, erx_bwfm_event, erx_bwfm_lend, erx_bwfm_nvram,
              erx_bwfm_sdpcm, erx_bwfm_talk, erx_sae,
-             erx_wifi_choose, erx_wifi_join, erx_wifi_keys, erx_wifi_memory, erx_wifi_records, erx_wifi_station, erx_wifi_sup,
+             erx_wifi_choose, erx_wifi_elements, erx_wifi_join, erx_wifi_keys, erx_wifi_memory, erx_wifi_records, erx_wifi_station, erx_wifi_sup,
              erx_wpa_kdf, erx_wpa_key]},
   {registered, [erx_bwfm, erx_wifi_station, erx_wifi_sup]},
   {mod, {erx_wifi_sup, []}},

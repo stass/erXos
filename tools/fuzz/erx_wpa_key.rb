@@ -36,7 +36,7 @@ module ErxWpaKeyFuzz
     output, status = fuzz(source, seed: seed)
     abort(output) unless status.success? && output.match?(/^fuzz: \d+ rounds ok, \d+ accepted$/)
     output, status = fuzz(source.sub(BOUND, ''), seed: seed)
-    abort("dropping the key data length's bound passed:\n#{output}") if status.success? || !output.include?('crash')
+    abort("dropping the key data length's bound passed:\n#{output}") if status.success? || !output.include?('{crash,')
     puts 'erx_wpa_key refuses every mutated frame and key data without a crash, and finds the dropped bound'
   end
 
