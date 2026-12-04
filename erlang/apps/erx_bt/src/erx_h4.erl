@@ -37,6 +37,7 @@ split(Bytes) when is_binary(Bytes) ->
 
 split(<<?ERX_H4_INDICATOR_EVENT, Code, Length, Parameters:Length/binary, Rest/binary>>, Packets) ->
     split(Rest, [{event, Code, Parameters} | Packets]);
+%% erx-seed: bt-hci-acl-bound
 split(<<?ERX_H4_INDICATOR_ACL, _:16, Length:16/little, _/binary>>, _Packets) when Length > ?ERX_BT_ACL_RX_MAX ->
     {error, {acl_too_long, Length}};
 split(<<?ERX_H4_INDICATOR_ACL, Word:16/little, Length:16/little, Data:Length/binary, Rest/binary>>, Packets) ->

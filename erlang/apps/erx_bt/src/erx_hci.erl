@@ -151,6 +151,7 @@ decode(?ERX_HCI_EVENT_HARDWARE_ERROR, <<Code>>) ->
     {hardware_error, Code};
 %% Num_Handles, then each Handle[i] beside its Num_Completed_Packets[i] (7.7.19; the
 %% order of arrayed parameters is section 5.2's).
+%% erx-seed: bt-hci-completed-count
 decode(?ERX_HCI_EVENT_NUMBER_OF_COMPLETED_PACKETS, <<Count, Pairs/binary>>) when byte_size(Pairs) =:= Count * 4 ->
     {number_of_completed_packets, [{handle(Handle), Packets} || <<Handle:16/little, Packets:16/little>> <= Pairs]};
 decode(?ERX_HCI_EVENT_LE_META, <<Subevent, Parameters/binary>>) ->
@@ -168,11 +169,13 @@ decode(Code, _) ->
 %% Complete carries no valid parameter but its Status (4.5.1, Table 4.1), so nothing after
 %% the Status is read, whatever it holds; only a successful one is read whole, its handle
 %% and its peer's address type checked.
+%% erx-seed: bt-hci-failed-connection
 le_event(?ERX_HCI_LE_SUBEVENT_CONNECTION_COMPLETE, <<Status, _/binary>>) when Status =/= ?ERX_HCI_STATUS_SUCCESS ->
     {le_connection_complete, {failed, Status}};
 le_event(?ERX_HCI_LE_SUBEVENT_CONNECTION_COMPLETE,
          <<_Success, Handle:16/little, _Role, PeerType, Peer:6/binary, _Interval:16, _Latency:16, _Timeout:16,
            _ClockAccuracy>>) ->
+    %% erx-seed: bt-hci-peer-type
     {le_connection_complete, handle(Handle), {peer_type(PeerType), reverse(Peer)}};
 le_event(?ERX_HCI_LE_SUBEVENT_CONNECTION_UPDATE_COMPLETE,
          <<Status, Handle:16/little, _Interval:16, _Latency:16, _Timeout:16>>) ->
@@ -189,6 +192,7 @@ le_event(Subevent, _) ->
 %% A Connection_Handle's meaningful bits, at most hci_handle_max (5.4.2); a reserved
 %% handle makes the event malformed.
 handle(Word) when Word band ?HANDLE_MASK =< ?ERX_HCI_HANDLE_MAX -> Word band ?HANDLE_MASK;
+%% erx-seed: bt-hci-reserved-handle
 handle(_Word) -> throw(malformed).
 
 %% Peer_Address_Type (7.7.65.1): the controller resolves no address for erXos, so a peer
@@ -219,12 +223,14 @@ return(read_bd_addr, <<_, Address:6/binary>>) -> {ok, reverse(Address)};
 %% LE Read Buffer Size [v1] (7.8.2) and Read Buffer Size (7.4.5): the ACL length and
 %% count from host to controller.
 return(le_read_buffer_size, <<_, Length:16/little, Packets>>) -> {ok, {Length, Packets}};
+%% erx-seed: bt-hci-buffer-size-tail
 return(read_buffer_size, <<_, Length:16/little, _SyncLength, Packets:16/little, _SyncPackets:16>>) ->
     {ok, {Length, Packets}};
 %% LE Long Term Key Request Reply and Negative Reply (7.8.25, 7.8.26): the handle the
 %% command named, which a reserved handle makes malformed.
 return(Name, <<_, Word:16/little>>) when Name =:= le_long_term_key_request_reply;
                                          Name =:= le_long_term_key_request_negative_reply ->
+    %% erx-seed: bt-hci-ltk-handle
     try {ok, handle(Word)} catch throw:malformed -> malformed end;
 %% The commands that return their status alone.
 return(Name, <<_>>) when Name =:= reset; Name =:= set_event_mask; Name =:= host_buffer_size;

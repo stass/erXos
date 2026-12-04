@@ -91,6 +91,7 @@ admit(Request, Caller, #{services := Services} = Grant) ->
     case named(Request) of
         error -> {refuse, badarg, Grant};
         reply -> forward(true, Request, Caller, Grant);
+        %% erx-seed: ble-facet-service
         {service, Service} -> forward(lists:member(Service, Services), Request, Caller, Grant)
     end.
 
@@ -117,12 +118,14 @@ named({reply, Req, Answer}) when is_reference(Req) ->
         true -> reply;
         false -> error
     end;
+%% erx-seed: ble-facet-named-fallback
 named(_Request) ->
     error.
 
 answer(ok) -> true;
 answer({error, value_not_allowed}) -> true;
 answer({error, Code})
+  %% erx-seed: ble-facet-reply-code
   when is_integer(Code), Code >= ?ERX_ATT_APPLICATION_ERROR_MIN, Code =< ?ERX_ATT_APPLICATION_ERROR_MAX ->
     true;
 answer(_Answer) -> false.

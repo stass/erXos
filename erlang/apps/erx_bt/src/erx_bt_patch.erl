@@ -48,6 +48,7 @@ parse(Bytes) ->
 parse(<<?ERX_BT_PATCH_LAUNCH_RAM:16/little, Length, Payload:Length/binary>>, _Offset, Records) ->
     lists:reverse([{?ERX_BT_PATCH_LAUNCH_RAM, Payload} | Records]);
 parse(<<?ERX_BT_PATCH_LAUNCH_RAM:16/little, Length, _Payload:Length/binary, _Rest/binary>>, Offset, _Records) ->
+    %% erx-seed: bt-hci-patch-launch-not-last
     throw({launch_not_last, Offset});
 parse(<<?ERX_BT_PATCH_WRITE_RAM:16/little, Length, Payload:Length/binary, Rest/binary>>, Offset, Records) ->
     parse(Rest, Offset + 3 + Length, [{?ERX_BT_PATCH_WRITE_RAM, Payload} | Records]);
@@ -56,4 +57,5 @@ parse(<<>>, _Offset, _Records) ->
 parse(<<Opcode:16/little, _/binary>>, Offset, _Records) when Opcode =/= ?ERX_BT_PATCH_WRITE_RAM, Opcode =/= ?ERX_BT_PATCH_LAUNCH_RAM ->
     throw({foreign_opcode, Offset, Opcode});
 parse(_Bytes, Offset, _Records) ->
+    %% erx-seed: bt-hci-patch-truncated
     throw({truncated, Offset}).

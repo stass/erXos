@@ -100,6 +100,7 @@ source(Specs, []) when Specs =/= [], length(Specs) =< ?ERX_CODE_MODULES_MAX ->
             end,
     All = Sized ++ [Final],
     case lists:all(fun valid/1, All)
+        %% erx-seed: cmd-load-bound
         andalso lists:sum([Size || {_, Size} <- All, is_integer(Size)]) =< ?ERX_CODE_LOAD_BYTES_MAX of
         true -> {ok, {input, All}};
         false -> {error, usage}

@@ -127,6 +127,7 @@ trailing newline, or `{error, einval}` for anything else, a write longer than
 """.
 -spec parse(binary()) -> {ok, mode()} | {error, einval}.
 parse(Bytes) when byte_size(Bytes) > ?ERX_BT_PAIR_WRITE_MAX -> {error, einval};
+%% erx-seed: bt-window-display
 parse(<<"display">>) -> {ok, display};
 parse(<<"display\n">>) -> {ok, display};
 parse(<<"nodisplay">>) -> {ok, nodisplay};

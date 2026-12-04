@@ -1536,6 +1536,7 @@ text(Bin) ->
             {data(Utf8), Left};
         {error, Utf8, <<Bad, Rest/binary>>} ->
             {Later, Left} = text(Rest),
+            %% erx-seed: console-input-latin1
             {data(Utf8) ++ data(latin1(<<Bad>>)) ++ Later, Left}
     end.
 
