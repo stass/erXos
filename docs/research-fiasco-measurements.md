@@ -183,10 +183,26 @@ has no p99. A connect is about 30 null requests' worth of time on the
 service's CPU (`root-same-space`, 250.0 ns at the median), so its cost
 is in the bodies, Fiasco's factory creates, placements and destroys,
 not in the round trips. No before is taken: the bench runs only the
-library whose creations go through the domains' factories. The
-session's 4-CPU boot was refused, its `CLOCK` line carrying no
-calibration of the pair the boot asks for; the guest was changed to
-calibrate it after this run, and no 4-CPU boot was taken.
+library whose creations go through the domains' factories.
+
+The same command was run again on the landed form of the change, erXos
+`878b674c5`, at 18:40 UTC with the host at one-minute load 12 (the
+conditions above otherwise), and booted both forms. The 4-CPU boot's
+`CLOCK` line carries the calibration of the pair (CPUs 0 and 3), and
+both cells are measured, at 10 and 8 requests. Raw data: history
+repository, commit `aecc003`, the session records
+`bench/qemu-hvf-Mac15,9-{1,4}cpu-erxos/20261204T1840*-878b674c54dc-*`.
+
+| Cell | Boot | min | p50 | max | root requests |
+| --- | --- | --- | --- | --- | --- |
+| `connect` | 1 CPU | 7,208.3 ns | 7,291.7 ns | 9,083.3 ns | 10 |
+| `disconnect` | 1 CPU | 8,041.7 ns | 8,208.3 ns | 10,416.7 ns | 8 |
+| `connect` | 4 CPUs | 7,250.0 ns | 7,375.0 ns | 35,541.7 ns | 10 |
+| `disconnect` | 4 CPUs | 8,208.3 ns | 8,375.0 ns | 13,583.3 ns | 8 |
+
+The root's thread runs on the service's CPU in both forms, so the
+4-CPU medians sit within one 24 MHz tick or two of the 1-CPU ones; the
+4-CPU connect's maximum is one outlier of 100 samples.
 
 ## Not measured here
 
