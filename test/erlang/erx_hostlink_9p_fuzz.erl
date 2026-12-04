@@ -18,7 +18,10 @@ and pending requests stay within their bounds.
 
 It also checks the order of the answers as a host sees them: it keeps the
 tags the host has in use, from each request the bridge admitted (one it did
-not count as discarded) until its answer. A version in the session is
+not count as discarded) until its answer. A message the codec refuses whose
+tag it could read takes its tag when the tag is free, since the session is
+open and its answer is `einval` (docs/design-live.md, "Files between the
+host and the machine"). A version in the session is
 refused, so its answer must be an error, and it frees no tag. An answer on
 a tag not in use fails, and so does an answer on a tag after the
 `Rflush` of a flush that named it, until the host uses the tag again: the
@@ -97,6 +100,7 @@ admitted({host, Bytes, _}, Before, After, Host) ->
         {ok, _, _} when Discarded -> Host;
         {ok, Tag, {flush, Old}} -> Host#{Tag => {Id, flush_of(Old, Host)}};
         {ok, Tag, _} -> Host#{Tag => {Id, request}};
+        {error, {malformed, Tag}} when not is_map_key(Tag, Host) -> Host#{Tag => {Id, request}};
         {error, _} -> Host
     end;
 admitted(_Event, _Before, _After, Host) ->
