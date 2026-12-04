@@ -115,13 +115,22 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
-* [Low] An offer of `wlan0` answered after the chip process's deadline (`wifi_offer_ms`)
-  starts a link whose answer the chip process never sees: that link's driver monitors
-  the chip process and stays `down`, and every later offer is answered `busy` until the
-  network domain's facet ends. Only a network domain slower than 5 s to start a link
-  reaches it; ending the chip process at the deadline, which ends the late link with
-  it, is the fix if one is seen (erlang/apps/erx_wifi/src/erx_bwfm.erl; docs/design-wifi.md,
-  "The `ether` interface and `wlan0`").
+* [Medium] An offer of `wlan0` answered after the chip process's deadline
+  (`wifi_offer_ms`) starts a link nobody answers: the facet starts the link inside its
+  own call (erx_ether, `start_interface`), so a start slower than 5 s is abandoned, the
+  late link's driver monitors the live chip process and stays `down`, and every later
+  offer is answered `busy`, re-offered silently every 30 s, so wlan0 never comes up
+  until the network domain restarts. Fix by construction: an offer from the lender of
+  the live link replaces that link, or the driver ends when the lender's first `link`
+  message does not come within a bound; log `busy` once meanwhile
+  (erlang/apps/erx_wifi/src/erx_bwfm.erl; erlang/apps/erx_net/erxos/erx_ether.erl;
+  docs/design-wifi.md, "The `ether` interface and `wlan0`").
+* [Medium] The chip process takes the `wlan0` facet's answer, from another domain,
+  unchecked (erx_ether_lender:answer/2, abandon/1): an answer of another shape ends
+  the chip process, and a `driver` that is a local pid or an atom makes it send link
+  messages without an envelope to a process the network domain chose. Check the
+  answer in erx_ether_lender: a pid of another node, a reference, the offer's credit,
+  a refusal from the closed set, anything else `{error, malformed}`.
 * [Medium] The lent link's driver (erlang/apps/erx_net/erxos/erx_net_ether.erl), what a
   lender can make the network domain spend: the driver runs under the `wlan0` facet
   row's heap limit and ends with the facet, but does not charge the facet's reduction

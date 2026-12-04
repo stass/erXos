@@ -51,7 +51,8 @@ module Erx
   #   payload byte is copied only where the fast path's design says
   #   (docs/design-network-stack.md, "Copies");
   # * origin: in erx_net and erx_net_client, only erx_net_admit,
-  #   erx_sock_admit and erx_ether_lender, the ether lender's side, name the atom erx_origin, bare or quoted, so only they take
+  #   erx_sock_admit and erx_ether_lender, the ether lender's side, name the atom
+  #   erx_origin, bare or quoted, so only they take
   #   apart the envelope of a message from another domain (D18).
   #
   # Like the chokepoints' Erlang rules these read the source text with comments removed, and
