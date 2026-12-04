@@ -24,6 +24,8 @@ module ErxVirtioInputCoreFuzz
   Erx::Generated.ensure(root: ROOT)
   MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_fb/src/erx_virtio_input_core.erl')
   FUZZ_SOURCE = File.join(ROOT, 'test/erlang/erx_virtio_input_core_fuzz.erl')
+  # The core reads its events through the generated input codec.
+  CODEC_SOURCE = Erx::Generated.path('erlang/apps/erx/src/generated/erx_input_codec.erl', root: ROOT)
   INCLUDE = File.join(ROOT, 'build/gen/erlang/apps/erx/include')
   Seed = Data.define(:fault, :anchor, :replacement, :marker)
   SEEDS = [
@@ -36,9 +38,9 @@ module ErxVirtioInputCoreFuzz
              replacement: 'Value:32/little-signed, _/binary>>) -> typed(Type, Code, Value);',
              marker: 'disagrees_with_reference'),
     Seed.new(fault: 'wheel steps summed without their range check',
-             anchor: 'case is_wheel(Sum + Steps) of',
+             anchor: 'case erx_input_codec:is_input_wheel(Sum + Steps) of',
              replacement: 'case true of',
-             marker: 'out_of_bounds'),
+             marker: 'disagrees_with_reference'),
     Seed.new(fault: 'counts that keep an entry per event dropped',
              anchor: 'F#fold{counts = Counts#{Why := N + 1}}',
              replacement: 'F#fold{counts = Counts#{Why := N + 1, {Why, N} => N}}',
@@ -67,8 +69,8 @@ module ErxVirtioInputCoreFuzz
     Dir.mktmpdir('erx-virtio-input-core-fuzz') do |work|
       module_path = File.join(work, 'erx_virtio_input_core.erl')
       File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, FUZZ_SOURCE,
-                                       stdin_data: '')
+      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, CODEC_SOURCE,
+                                       FUZZ_SOURCE, stdin_data: '')
       raise output unless status.success?
 
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
