@@ -47,9 +47,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   or refuse a configured restart while its own row's remains exist. A
   change to the decided admission shape, for the advisors.
 * [Medium] The principal's memory reserve assumes one record per configured
-  row; `dom_check_origin` checks only the row's range, and the
-  `restart_stale` cases of `test/fixtures/dom_core_driver.c` record two of
-  one row. Refusing a configured plan whose row already has a record
+  row; `dom_check_origin` checks only the row's range, not
+  whether the row already has a record. Refusing a configured plan
+  whose row already has a record
   (living, or ended and not retired) would make the reserve hold by
   construction; the domain service retires before it restarts, so the
   refusal would bind only a service bug.

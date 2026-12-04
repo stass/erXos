@@ -106,7 +106,6 @@ class DomCoreTest < Minitest::Test
     'a unit given twice passes the check' => ['if (other->unit == give->unit)', 'if (false)'],
     'request strings tail kept' => ['memset(spec->strings + used, 0, sizeof(spec->strings) - used);', '(void)used;'],
     'record forgets the principal domain count' => ["\tprincipal->domains++;\n", ''],
-    'record skips the reserve' => ["\tif (spec->origin.kind == ERX_DOM_CONFIGURED &&\n\t    !dom_system_reserve(view, &spec->grant))\n\t\treturn (ERX_EINVAL);\n", ''],
     'record forgets the grant' => ["\tdom->grant = spec->grant;\n", ''],
     'room skips the principal reserve' =>
       ["(spec->origin.kind != ERX_DOM_CONFIGURED &&\n", "(false &&\n"],
@@ -256,8 +255,6 @@ class DomCoreTest < Minitest::Test
     'restart_held_retire' => '0',
     'restart_held' => '0 principal=0,1048576',
     'restart_held_same_id' => EINVAL.to_s,
-    'restart_stale' => EINVAL.to_s,
-    'restart_stale_fits' => '0',
     'reserve_beside_live' => '0',
     'reserve_taken' => ENOMEM.to_s,
     'reserve_fits' => '0',

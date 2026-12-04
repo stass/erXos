@@ -579,8 +579,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   the applier, so one function should write the whole record from the plan and the
   apply's made objects; dropping `const` on the view's tables lets every planner write
   them, so give the record functions their own writable tables and keep the planners'
-  view const; and a stale partial-boot plan (no connection number) passes record's
-  re-checks, which a view generation stamped into each plan would refuse whole. The host
+  view const; and record trusts that a plan was made against its view (a stale
+  partial-boot or configured plan passes its re-checks), which a view generation stamped
+  into each plan would make hold by construction. The host
   planner records each plan at once and meets none of these. Found by MF1b's review.
 * [Low] domain library, `liberx/system/dom_apply.c` (`erx_dom_lib_record`): the record
   enters `ERX_DOM_ENDED` whatever `teardown_apply` and its own-budget destroy returned,

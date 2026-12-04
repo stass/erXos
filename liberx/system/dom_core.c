@@ -1428,16 +1428,13 @@ erx_dom_plan_record(erx_dom_view_t *view, const erx_dom_plan_t *plan)
 	    view->domains[plan->slot].id != 0)
 		return (ERX_EINVAL);
 	/*
-	 * Every entry of the library plans, applies and records under its one
-	 * lock, so a plan an entry records was made against this view, and the
-	 * principal's memory and memory reserve are not checked again here.
-	 * System's grant reserve is: a configured plan made against an older
-	 * view, which only a caller outside the library's entries can hold
-	 * (restart_stale in test/fixtures/dom_core_driver.c), is refused.
+	 * Every caller records a plan straight after making it, against this
+	 * view: the library's entries plan and apply in one call under its one
+	 * lock (only they name erx_dom_lib_apply, by the dom-apply-private
+	 * chokepoint rule), and the host planner and the fuzz target do so
+	 * single-threaded. So the principal's memory, its memory reserve and
+	 * system's grant reserve are not checked again here.
 	 */
-	if (spec->origin.kind == ERX_DOM_CONFIGURED &&
-	    !dom_system_reserve(view, &spec->grant))
-		return (ERX_EINVAL);
 	/* The slot's id is 0, so this also refuses an id of 0. */
 	for (uint32_t index = 0; index < view->max_domains; index++)
 		if (view->domains[index].id == spec->id)

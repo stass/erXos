@@ -926,8 +926,6 @@ configured_plan(void)
  * three CPUs of headroom: while the first domain lives a second plan of
  * its row is past the reserve, and once it has ended, or ended and been
  * retired, the restart fits, since only a living record's grant counts.
- * Two plans made against the same view each fit it alone; once the first
- * is recorded, the second no longer leaves the reserve.
  */
 static void
 restarts(void)
@@ -991,23 +989,6 @@ restarts(void)
 	/* The connection rows still name 6, so no new domain takes the id. */
 	printf("record restart_held_same_id %d\n",
 	    (int)erx_dom_plan_configured(&view, 6, 0, ERX_DOM_PID_NONE, &again));
-
-	reset_view();
-	configured.grant = grant(ERX_QUOTA_NONE, 0x3, 50);
-	if (erx_dom_plan_configured(&view, 6, 0, ERX_DOM_PID_NONE, &plan) != ERX_OK ||
-	    erx_dom_plan_configured(&view, 7, 0, ERX_DOM_PID_NONE, &again) != ERX_OK ||
-	    erx_dom_plan_record(&view, &plan) != ERX_OK) {
-		failures++;
-		return;
-	}
-	/* Only the reserve stands between the second plan and its record. */
-	again.slot = plan.slot + 1;
-	again.connection_row = plan.connection_row + 1;
-	again.connection = view.next_connection;
-	printf("record restart_stale %d\n", (int)erx_dom_plan_record(&view, &again));
-	configured.grant = grant(UINT64_C(5000000), 0x3, 50);
-	again.spec.grant = configured.grant;
-	printf("record restart_stale_fits %d\n", (int)erx_dom_plan_record(&view, &again));
 }
 
 /* Plans request id of mib MiB and a 1 MiB outer budget into plan; its status. */

@@ -1321,12 +1321,13 @@ bool		erx_dom_app_principal(const erx_dom_view_t *, uint32_t number);
  * configured domain's plan before planning the next; the apply phase,
  * which the domain library's run-time half brings (DL2), is to call it
  * once a plan's steps have all succeeded, so the view the host plans
- * against and the one the boot keeps move by the same function.
+ * against and the one the boot keeps move by the same function. Each
+ * caller records a plan straight after making it, against the same view,
+ * so the plan's memory and grant reserves are not checked again.
  * ERX_OK; ERX_EINVAL, with the view unchanged, for a plan that does not
  * fit the view: a slot or row out of range or taken, an id a record
  * holds, an unknown principal, a connection number not the view's next,
- * a carve past 64 bits, or a configured domain's grant that no longer
- * leaves system's reserve.
+ * or a carve past 64 bits.
  */
 erx_status_t	erx_dom_plan_record(erx_dom_view_t *, const erx_dom_plan_t *plan);
 
