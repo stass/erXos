@@ -157,6 +157,10 @@ the first time.
   confirm the check fails. `make check-native-seeds`, `make
   check-qemu-mutant` and `make check-license-seed` do this for the
   native suites, the benchmarks' guests, the QEMU gate and the license
-  allowlist check.
+  allowlist check. An Erlang fuzz target's seeded fault is planted at a
+  comment `%% erx-seed: NAME` on the line above the line it breaks
+  (`Erx::FuzzSeed`), so keep the comment with the line when you edit or
+  move it. A driver built on `Erx::FuzzWarm.closure` compiles every
+  module the target calls, found from the compiled code, and names none.
 * Where code does not touch hardware, it also builds for the host, so its
   unit tests, fuzz targets and sanitizers run there.
