@@ -4856,6 +4856,76 @@ into its root (`NativeRoot::DOMAIN_LIBRARY_GUEST`) and the release file
 in its image. On erXos's kernel the creations and placements are kernel
 calls, and the figures become the kernel calls each operation makes.
 
+### 7. `lockhold`: a runtime's locks beside another runtime
+
+[design-scheduler.md](design-scheduler.md#performance) names W6, the
+lock-holder workload of E-S6, and
+[design-fiasco.md](design-fiasco.md#measurements) asks what lock-holder
+preemption costs on Fiasco before stages 1 and 2 of its scheduler.
+`tools/erx bench lockhold [--cpus N]` times it, one boot of QEMU's
+`virt` under HVF at N CPUs, 4 by default:
+
+| Operation | Exact act | Correct result | Profile |
+| --- | --- | --- | --- |
+| `ets-counter` | two processes per online scheduler of the victim domain, released together: half update one key of one `set` table they share, made without `write_concurrency`, 1,000 times; half spawn a process, send it a message and take its reply, 1,000 times; a sample is the round from the release to the last report | every process reports | expensive, placement `runtime` |
+| `own-counter` | the lock-free control: the same processes, each updater on a table of its own and each exchanger sending to itself | the same | expensive, placement `runtime` |
+
+Load cells: `idle`; `spinner`, a neighbour domain with one process per
+online scheduler that loops without blocking, so its executors never
+park; and `w6`, a neighbour domain running `ets-counter`'s processes
+without end. The figure is the operations a second at the median round,
+every process's 1,000 over the round.
+
+The victim and the neighbour are domains the guest creates with
+`erx_domain:create` from the system domain, each on the system
+principal's grant narrowed to the N CPUs, so both runs
+cover the same N CPUs at the same base level. A runtime starts one
+scheduler per whole CPU of its rate
+([design-runtime.md](design-runtime.md#starting-a-runtime)), and the
+manifest check keeps every principal's grant within the users share and
+the system and users shares together within the machine's CPUs
+([design-system.md](design-system.md#the-manifest)), so the users share's
+0.9 CPU starts one scheduler. The boot's manifest therefore exchanges the
+two shares' rates: the users share, which the system principal's grant
+names, takes the system share's 3.1 CPUs over every CPU, whose run is
+all four, and the system share takes 0.9 CPU. The configured service
+domains' grants must fit the system share less its reserve, so the
+manifest leaves out the network domain, as the narrow cells' manifest
+does, and moves the storage domain, which serves the system partition,
+from the users share to the configured domain's eighth of a CPU. A requested
+domain fits its principal's grant on its own, so two of them overlap, as
+E-S6's oversubscription asks. The manifest makes room for its configured
+domain, which halts at boot, and two created ones; the guest stops a
+neighbour and waits for its end before the next load creates another.
+At one CPU both domains start one scheduler on CPU 0, so every wait for
+a lock finds its holder off the CPU or about to be.
+
+A condition of the bench: the system domain runs on the 0.9-CPU share,
+so it starts one scheduler, and the shell that drives the cells, the
+domain service and every system service share it. Nothing it runs during
+a round is on the victim's path, but its threads take CPU time on the
+same CPUs at their own base level, and the cells hold only within this
+boot.
+
+What each pair bounds: `spinner` less `idle` is what the victim loses
+when a runtime that never blocks takes its CPUs, and `w6` less `idle`
+what it loses to a runtime that blocks and contends as it does. The
+control's own difference is the CPU share the neighbour takes, so the
+contended operation's loss beyond its control's is the part lock-holder
+preemption adds, the most stages 1 and 2 can win back. That holds only
+while the control's round is longer than the grant's slice: a shorter
+round's median runs unpreempted, as at one CPU, and the contended
+operation's whole loss is then the bound. The cells set no
+figure beside another system and are not part of the landing gate.
+
+**What it needs.** An Erlang module `bench/erx_lockhold_bench.erl`, run
+in the system domain, which creates the domains, loads itself into them
+by erpc and stops them; `Erx::LockholdBench`, which builds the `system_domain`
+suite's test image with that manifest and types the guest's lines at the
+system's Erlang shell; and nothing new in the system: the domain
+service's `erx_domain:create` and stop are the ones the medium boot's
+cells use.
+
 ### Next
 
 `lifecycle` follows, with E-D3's `domain-lifecycle` and GP's `spawn`:

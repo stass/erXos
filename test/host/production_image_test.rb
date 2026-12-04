@@ -1369,6 +1369,17 @@ class ProductionImageTest < Minitest::Test
     assert_raises(Erx::Error) { verify.call("#3 0.500000 debug space 0: erx: erts: 4 schedulers and 4 dirty CPU schedulers hold executor slots\n") }
   end
 
+  # The runtime starts a scheduler per whole CPU of its rate, rounded up (erx_boot_pool_plan,
+  # liberx/backend/core/boot_info.c), so a system share of 0.9 CPU over four CPUs runs one:
+  # a count taken from the share's CPUs alone says four and fails.
+  def test_a_system_share_below_its_cpus_counts_schedulers_from_its_rate
+    source = PLATFORM.manifest_source(ROOT)
+    small = Erx::Manifest::Edit.set(source, { ['share system', 'quota_ns'] => 9_000_000, ['share system', 'capacity_mcpu'] => 900 })
+    assert_equal 1, Erx::ProductionImage::Run.schedulers(small, cpus: 4)
+    assert_equal 4, Erx::ProductionImage::Run.schedulers(source, cpus: 4)
+    assert_equal 1, Erx::ProductionImage::Run.schedulers(source, cpus: 1)
+  end
+
   # A stopped pet ends the machine about the pet deadline later: at once or much later is a fault.
   def test_a_stopped_pet_must_end_the_machine_about_the_pet_deadline_later
     run = Erx::ProductionImage::Run.allocate

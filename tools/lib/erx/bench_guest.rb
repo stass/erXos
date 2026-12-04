@@ -84,9 +84,8 @@ module Erx
     # loaded. With node, the module loads there, by erpc, instead of in the shell's node.
     def load_lines(beam, module_name: 'erx_otp_bench', prefix: 'B', node: nil)
       pieces = beam.bytes.each_slice(CHUNK_BYTES).map { |slice| "<<#{slice.join(',')}>>" }
-      names = pieces.each_index.map { |index| "#{prefix}#{index}" }
-      binds = pieces.zip(names).map { |piece, name| "#{name} = #{piece}, ok.\r" }
-      load = [module_name, "\"#{module_name}.beam\"", "iolist_to_binary([#{names.join(',')}])"].join(',')
+      binds = pieces.zip(piece_names(beam, prefix: prefix)).map { |piece, name| "#{name} = #{piece}, ok.\r" }
+      load = [module_name, "\"#{module_name}.beam\"", bound_beam(beam, prefix: prefix)].join(',')
       loaded, digest = if node
                          ["erpc:call(#{node},code,load_binary,[#{load}])", "erpc:call(#{node},#{module_name},module_info,[md5])"]
                        else
@@ -94,6 +93,12 @@ module Erx
                        end
       binds + ["{module,#{module_name}}=#{loaded},io:format(\"G3BEAM ~s~n\",[binary:encode_hex(#{digest},lowercase)]).\r"]
     end
+
+    # The expression that joins the pieces load_lines binds under prefix back into beam,
+    # for a later line that passes the object code on.
+    def bound_beam(beam, prefix:) = "iolist_to_binary([#{piece_names(beam, prefix: prefix).join(',')}])"
+
+    def piece_names(beam, prefix:) = beam.bytes.each_slice(CHUNK_BYTES).each_with_index.map { |_, index| "#{prefix}#{index}" }
 
     # Everything typed at the Erlang shell, in order. The first line is typed at the Erlang
     # shell's banner; each later line is typed when the answer to the one before it has

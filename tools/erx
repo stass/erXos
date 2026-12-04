@@ -49,6 +49,7 @@ begin
   require_relative 'lib/erx/bench_bytes'
   require_relative 'lib/erx/blk_bench'
   require_relative 'lib/erx/fs_bench'
+  require_relative 'lib/erx/lockhold_bench'
   require_relative 'lib/erx/system_bench'
   require_relative 'lib/erx/bench_g3'
   require_relative 'lib/erx/bench_g5'
@@ -1674,6 +1675,7 @@ module Erx
       return bench_board(name, arguments) if arguments.any? { |argument| argument == '--env' || argument.start_with?('--env=') }
       return bench_blk(arguments) if name == 'blk'
       return bench_fs(arguments) if name == 'fs'
+      return bench_lockhold(arguments) if name == 'lockhold'
 
       options = {}
       OptionParser.new do |flags|
@@ -2055,6 +2057,27 @@ module Erx
         Terminal.puts("bench fs: #{cell.fetch('operation')}: #{cell.fetch('status')} #{figure}")
       end
       Terminal.puts("bench fs: #{report.fetch('report')}") if report.key?('report')
+      report.fetch('complete') ? 0 : 1
+    end
+
+    # tools/erx bench lockhold [--cpus N]: W6, an ERTS domain's contended locks alone and
+    # beside a neighbour domain on the same CPUs (LockholdBench), one boot of QEMU's virt
+    # under HVF at N CPUs, 4 by default, with the benchmarks' kernel words. The exit status
+    # is nonzero unless every cell was measured or unsupported.
+    def self.bench_lockhold(arguments)
+      options = { cpus: BenchSuite::BOOTS.fetch(LockholdBench::BOOT).cpus }
+      OptionParser.new do |flags|
+        flags.on('--cpus N', Integer) { |value| options[:cpus] = value }
+      end.parse!(arguments)
+      raise OptionParser::InvalidArgument, 'unexpected arguments' unless arguments.empty?
+      raise OptionParser::InvalidArgument, '--cpus is 1 to 4' unless (1..4).cover?(options.fetch(:cpus))
+
+      report = LockholdBench::Run.new(root: ROOT).call(cpus: options.fetch(:cpus))
+      report.fetch('cells').each do |cell|
+        figure = cell.slice('ops_per_second', 'median_us', 'max_us').map { |key, value| "#{key} #{value}" }.join(', ')
+        Terminal.puts("bench lockhold: #{cell.fetch('operation')} #{cell.fetch('load')}: #{cell.fetch('status')} #{figure}")
+      end
+      Terminal.puts("bench lockhold: #{report.fetch('report')}") if report.key?('report')
       report.fetch('complete') ? 0 : 1
     end
 

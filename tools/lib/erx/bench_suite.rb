@@ -83,7 +83,9 @@ module Erx
     # time the block driver through the storage domain's data window; it runs on demand
     # only (tools/erx bench blk, Erx::BlkBench), on QEMU's virt and raspi4b and on a board.
     # The fs boot's cells time the data file system through `file` in the system domain; it
-    # runs on demand only (tools/erx bench fs, Erx::FsBench), on QEMU's virt.
+    # runs on demand only (tools/erx bench fs, Erx::FsBench), on QEMU's virt. The lockhold
+    # boot's cells time an ERTS domain's contended locks beside a neighbour domain; it runs
+    # on demand only (tools/erx bench lockhold, Erx::LockholdBench), on QEMU's virt.
     Boot = Data.define(:kind, :cpus, :layer) do
       def gate = !kind.nil?
     end
@@ -92,7 +94,8 @@ module Erx
       'xdomain' => Boot.new(kind: 'qemu-hvf', cpus: 4, layer: 'Erlang'),
       'posix' => Boot.new(kind: nil, cpus: 4, layer: 'program'),
       'blk' => Boot.new(kind: nil, cpus: 1, layer: 'driver'),
-      'fs' => Boot.new(kind: nil, cpus: 1, layer: 'file system')
+      'fs' => Boot.new(kind: nil, cpus: 1, layer: 'file system'),
+      'lockhold' => Boot.new(kind: nil, cpus: 4, layer: 'Erlang')
     }.freeze
 
     # A benchmark: its operations by name and its landing cells per boot, each naming a

@@ -1419,10 +1419,12 @@ module Erx
                /\Aerx: root task: on-board pins set: #{rows} rows\r?\n\z/n)]
       end
 
-      # Schedulers are one per CPU of the system's share on this machine.
+      # Schedulers are one per whole CPU of the system share's rate, rounded up, and at most
+      # one per CPU of the share on this machine (erx_boot_pool_plan, liberx/backend/core/boot_info.c).
       def self.schedulers(manifest_source, cpus:)
-        share = Manifest::Edit.value(manifest_source, record: 'share system', field: 'cpuset')
-        (share & ((1 << cpus) - 1)).to_s(2).count('1')
+        share = Manifest::Edit.referenced(manifest_source, record: 'machine', field: 'system_share')
+        on_machine = (share.decimal('cpuset') & ((1 << cpus) - 1)).to_s(2).count('1')
+        [on_machine, share.decimal('quota_ns').ceildiv(share.decimal('period_ns'))].min
       end
 
       # A line of the group's report, a debug log record of the root's space, which the

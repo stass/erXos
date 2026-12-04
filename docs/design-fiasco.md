@@ -5571,8 +5571,18 @@ QEMU version, compiler, flags, workload and baseline recorded as CLAUDE.md requi
   [todo-performance.md](todo-performance.md));
 * **the boot with parks in place of spinning**, on the Raspberry Pi 4, with `+sbwt none` against
   `very_short`, which prices the rule that a wait blocks ([Scheduling](#scheduling));
-* **lock-holder preemption without stage 2**: ERTS's spin time on its own locks with several
-  domains on one CPU, which prices stages 1 and 2.
+* **lock-holder preemption before stages 1 and 2**: the throughput of W6 of
+  [design-scheduler.md](design-scheduler.md#performance), an ERTS domain contending for one ETS
+  table and its process locks, against its lock-free control, alone, beside a domain that never
+  blocks and beside a second W6 domain, both on the same CPUs at the same base level, at four CPUs
+  and at one (`tools/erx bench lockhold`, [design-bench.md](design-bench.md)). The never-blocking
+  neighbour less alone bounds what a runtime loses when another takes its CPUs; the second W6
+  less alone, E-S6's case, adds a neighbour that also blocks, so each runtime's waits meet its own
+  holders preempted by the other; the
+  contended cell's loss beyond its control's is the part lock-holder preemption adds, the most
+  stages 1 and 2 can win back. At one CPU every wait finds its holder off the CPU, the blocked
+  case. Stage 1's status words serve this and also stealing at once from the run queue of a
+  preempted executor ([design-scheduler.md](design-scheduler.md#status-words-and-capacity)).
 
 ## What erXos's kernel keeps and drops
 
