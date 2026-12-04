@@ -55,8 +55,8 @@ stack, so they work while the stack lists no `wlan0`:
 
 * `wlan0 scan` writes `scan` to the tree's `ctl` through erx_svc_client:command/3 and
   lists the results when the write answers, at the scan's end (scan_and_wait,
-  `:4068-4117`). The station ends a scan `wifi_scan_ms` after its start, so the write
-  waits that and a second more; a station that has not answered by then is an outcome
+  `:4068-4117`). The write waits `wifi_scan_answer_ms`, the station's bound for
+  answering a scan; a station that has not answered by then is an outcome
   unknown, reported with status 1 as `country` reports one. A tree `/svc` does not hold
   or one the session may not write, and a scan refused `ebusy`, list the last results
   without scanning, as FreeBSD lists its cache whatever its scan request answers
@@ -133,10 +133,8 @@ the tree and writes the lines.
 %% The extension ids printexties names (ifieee80211.c:3850-3871).
 -define(EXT_TAGS, [?ERX_IEEE80211_EID_EXT_HECAP, ?ERX_IEEE80211_EID_EXT_HEOPER,
                    ?ERX_IEEE80211_EID_EXT_MU_EDCA_PARAM_SET]).
-%% How long `scan` waits for the station's answer: the station ends a scan wifi_scan_ms
-%% after its start, and answers within a second of that.
--define(SCAN_SLACK, 1000).
--define(SCAN_WAIT, ?ERX_WIFI_SCAN_MS + ?SCAN_SLACK).
+%% How long `scan` waits for the station's answer: its bound for a scan.
+-define(SCAN_WAIT, ?ERX_WIFI_SCAN_ANSWER_MS).
 %% The SSID column's width, IEEE80211_NWID_LEN.
 -define(SSID_COLUMN, ?ERX_IEEE80211_SSID_MAX).
 -define(FAILED, {error, {reported, <<"1">>}}).

@@ -52,3 +52,8 @@ limit wifi_scan_max u32 60000
 limit wifi_bss_max u32 64
 limit wifi_ind_credit u32 32
 limit wifi_scan_ssids u32 16
+# The longest the station takes to answer a `scan` written to ctl (docs/design-wifi.md,
+# "Scanning and the lifecycle"): the key holder's call it may be in when the write
+# arrives, 2 s ("Concurrency and ordering"), before it takes the write and starts the
+# scan, then wifi_scan_ms until the chip process ends a scan the firmware has not.
+limit wifi_scan_answer_ms u32 12000

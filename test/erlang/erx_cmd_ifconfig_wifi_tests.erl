@@ -202,11 +202,12 @@ a_radio_down_reports_its_reason_and_lists_nothing_test() ->
 a_session_that_may_not_write_lists_without_scanning_test() ->
     ?assertMatch({0, <<"SSID/MESH ID", _/binary>>, <<>>, _}, scan(answers({error, erofs}))).
 
-%% The write waits past the station's own scan deadline, wifi_scan_ms, and no longer
-%% than svc_wait_max past it; a station that never answers is then an outcome unknown.
+%% The write waits the station's answer bound for a scan, wifi_scan_answer_ms, within
+%% the longest any command waits, svc_command_max; a station that never answers is then
+%% an outcome unknown.
 a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test() ->
     {Status, Out, Err, [{<<"scan\n">>, Wait}]} = scan(fun never_answers/1),
-    ?assert(is_integer(Wait) andalso Wait > ?ERX_WIFI_SCAN_MS andalso Wait =< ?ERX_WIFI_SCAN_MS + ?ERX_SVC_WAIT_MAX),
+    ?assert(is_integer(Wait) andalso Wait >= ?ERX_WIFI_SCAN_ANSWER_MS andalso Wait =< ?ERX_SVC_COMMAND_MAX),
     ?assertEqual({?FAILURE, <<>>, <<"ifconfig: wlan0: scan: outcome unknown\n">>}, {Status, Out, Err}).
 
 a_country_answered_is_quiet_and_each_failure_is_reported_test() ->

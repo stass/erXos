@@ -214,12 +214,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   access point, so a long-lived chip process can still make `/proc/wifi` answer
   `failed` as a whole. Declare the count reasons once (an enum or one closed type)
   and derive the list's bound from its size.
-* [Low] WiFi, `ifconfig wlan0 scan`'s wait (`erx_cmd_ifconfig.erl`, `SCAN_WAIT`) is
-  `wifi_scan_ms` plus a second, but the station may hold the `scan` write behind a
-  key-holder call of up to 2 s before its scan's clock starts (design-wifi.md, "A key
-  request is answered before the next event"), so a slow holder makes a completed scan
-  print `outcome unknown`. It fails safe; state the station's answer bound for `scan` as a
-  limit in `abi/formats/wifi.txt` and wait that.
 * [Low] WiFi, `eio` for definite refusals: `country` with the radio down for
   `no_firmware` answers `eio` (`erx_wifi_sta.erl`, ctl/4 and the `no_firmware`
   event), and docs/design-wifi.md's errno table gives `ssid` while the radio is

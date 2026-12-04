@@ -23,8 +23,12 @@ enum svc_rights u8
   value ro 1
   value rw 2
 # The bounds of a reader of a service's tree (docs/design-app-trees.md, "Reading with a
-# deadline"): the longest a system command waits on a tree, in milliseconds; the most
-# bytes it reads of a status file; and the most bytes it writes to a ctl file.
+# deadline"): the longest a system command waits for a read, in milliseconds; the
+# longest it waits for a command's answer, in milliseconds, which covers the longest
+# operation a ctl command starts and answers at its end, WiFi's `scan`
+# (wifi_scan_answer_ms, abi/formats/wifi.txt); the most bytes it reads of a status
+# file; and the most bytes it writes to a ctl file.
 limit svc_wait_max u32 5000
+limit svc_command_max u32 12000
 limit svc_status_max u32 65536
 limit svc_ctl_max u32 4096

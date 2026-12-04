@@ -305,9 +305,10 @@ facet's rights. Its row carries `links none`, the word of an interface's
 row that says no link in a grant of it is followed; `media` carries the
 same word, and the generator derives from it the set of interfaces
 `erx_facets:table/1` marks, so neither `media` nor `svc` is named in the
-resolver. The same file declares the three bounds of a reader of a
-service tree: `svc_wait_max`, 5,000 ms, the longest a read waits; `svc_status_max`, 65,536 bytes;
-and `svc_ctl_max`, 4,096 bytes.
+resolver. The same file declares the four bounds of a reader of a
+service tree: `svc_wait_max`, 5,000 ms, the longest a read waits;
+`svc_command_max`, 12,000 ms, the longest a command waits;
+`svc_status_max`, 65,536 bytes; and `svc_ctl_max`, 4,096 bytes.
 
 A service row names the interface as any row does:
 
@@ -815,11 +816,14 @@ states how long it may wait:
   an errno the file protocol never answers for a handler that ended
   (the start table's, [design-apps.md](design-apps.md#interfaces)).
   Every other answer is the write's own. A read waits at most
-  `svc_wait_max`; a command's deadline is any finite one, since some
-  commands are answered at the end of the operation they start, and
-  its caller derives it from that operation's own bound, as `ifconfig`
-  waits for WiFi's `scan` past `wifi_scan_ms`
-  ([design-wifi.md](design-wifi.md#control-and-inspection)).
+  `svc_wait_max`. Some commands are answered at the end of the
+  operation they start, so a command's caller derives its deadline
+  from that operation's own bound, as `ifconfig` waits for WiFi's
+  `scan` for `wifi_scan_answer_ms`
+  ([design-wifi.md](design-wifi.md#control-and-inspection)), and a
+  command waits at most `svc_command_max`, sized to the longest such
+  bound. A deadline past its bound is refused before anything is
+  written, so no wait is longer than the interface declares.
 * `open(Name, File, Modes)` opens the file in the calling process and returns
   its descriptor, for a command that holds a file open with a person,
   such as `btpair`'s pairing window. It sets no deadline: the caller is

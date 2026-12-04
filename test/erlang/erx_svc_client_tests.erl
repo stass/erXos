@@ -260,10 +260,12 @@ a_command_is_one_write_to_the_trees_ctl_test() ->
     end).
 
 %% A command answered at its operation's end, as `scan` is, waits the deadline its
-%% caller derives from that operation's own bound, past svc_wait_max.
+%% caller derives from that operation's own bound, past svc_wait_max and up to
+%% svc_command_max.
 a_command_may_wait_past_svc_wait_max_test() ->
+    ?assert(?ERX_SVC_COMMAND_MAX > ?ERX_SVC_WAIT_MAX),
     with_tree(#{<<"/svc/app/ctl">> => {ctl, ok}}, fun() ->
-        ?assertEqual(ok, erx_svc_client:command(?MODULE, <<"app">>, <<"scan\n">>, ?ERX_SVC_WAIT_MAX + 1)),
+        ?assertEqual(ok, erx_svc_client:command(?MODULE, <<"app">>, <<"scan\n">>, ?ERX_SVC_COMMAND_MAX)),
         ?assertEqual([<<"scan\n">>], settled(acted))
     end).
 
@@ -323,6 +325,6 @@ a_bound_past_the_interfaces_limits_is_refused_test() ->
         ?assertError(function_clause,
                      erx_svc_client:command(?MODULE, <<"app">>, <<"ping">>, infinity)),
         ?assertError(function_clause,
-                     erx_svc_client:command(?MODULE, <<"app">>, <<"ping">>, 16#100000000)),
+                     erx_svc_client:command(?MODULE, <<"app">>, <<"ping">>, ?ERX_SVC_COMMAND_MAX + 1)),
         ?assertEqual([], settled(opens))
     end).

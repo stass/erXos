@@ -42,8 +42,12 @@ class ErxCmdIfconfigWifiTest < Minitest::Test
                           '    [named(ieee80211_vendor_ie, Selector), Rest];',
              catching_case: 'a_wps_device_name_is_never_written_test'),
     Seed.new(fault: 'the scan written with no deadline, so a stuck station hangs the command',
-             anchor: '-define(SCAN_WAIT, ?ERX_WIFI_SCAN_MS + ?SCAN_SLACK).',
+             anchor: '-define(SCAN_WAIT, ?ERX_WIFI_SCAN_ANSWER_MS).',
              replacement: '-define(SCAN_WAIT, infinity).',
+             catching_case: 'a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test'),
+    Seed.new(fault: 'the scan waits past svc_command_max, so erx_svc_client refuses it unwritten',
+             anchor: '-define(SCAN_WAIT, ?ERX_WIFI_SCAN_ANSWER_MS).',
+             replacement: '-define(SCAN_WAIT, ?ERX_SVC_COMMAND_MAX + 1).',
              catching_case: 'a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test')
   ].freeze
 

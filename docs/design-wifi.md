@@ -2612,8 +2612,9 @@ and reaches a sink only through that sink's escaping function.
 **`ifconfig`.** `ifconfig wlan0 scan` writes `scan` to `ctl` when the
 session can write it, as FreeBSD starts a scan only for root
 (`ifieee80211.c:4093-4097`), waiting for its answer through
-`erx_svc_client:command/3` for `wifi_scan_ms` and a second more, past
-the station's own end of the scan, and reporting a write still
+`erx_svc_client:command/3` for `wifi_scan_answer_ms`, the station's
+bound for answering a scan: the key holder's call it may be in, then
+`wifi_scan_ms` until the chip process ends the scan; and reporting a write still
 unanswered then as `outcome unknown` with status 1, as `country` does;
 then it prints `wifi scan` in FreeBSD's columns
 (`:4011-4066`), writing an SSID as `copy_essid` does, whole as `0x` and
@@ -3052,7 +3053,8 @@ numbers, and the chip's deadlines), `abi/formats/wifi.txt` (the chip
 process's waits and pauses and `wifi_ether_credit`; the scan's
 deadline `wifi_scan_ms`, 10,000; the lifecycle's `wifi_scan_min`, 1,000,
 and `wifi_scan_max`, 60,000; `wifi_bss_max`, 64; `wifi_ind_credit`,
-32; and `wifi_scan_ssids`, 16),
+32; `wifi_scan_ssids`, 16; and the station's bound for answering
+a `scan`, `wifi_scan_answer_ms`, 12,000),
 `abi/formats/ieee80211.txt` (element ids, RSN and RSNXE
 fields, suite selectors, the AKM table, EAPOL-Key frames and KDEs, the
 Transition Disable KDE and its bits, status and reason codes, SAE's
@@ -3741,8 +3743,8 @@ code under test ran.
   `-v` no element's text is written. Seeded: an SSID printed raw; a WPS
   element's body written after its tag; `scan` written for a session without the tree; a column
   wider than its format. A station that never answers `scan` is an outcome unknown with
-  status 1 once the write's deadline, past `wifi_scan_ms`, runs out; seeded: the write
-  without a deadline.
+  status 1 once the write's deadline, `wifi_scan_answer_ms`, runs out; seeded: the write
+  without a deadline; a deadline past `svc_command_max`.
 * **`erx_wpa_conf`**: the subset parsed, left-out keys read from the
   default block, every refusal with its line, `psk` refused as
   `secret_in_file`, SAE with `ieee80211w=0` and `NONE` beside another AKM

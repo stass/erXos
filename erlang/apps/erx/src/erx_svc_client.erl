@@ -18,7 +18,9 @@ read/4 and command/3 make their call in a process of their own, linked
 to the caller, and wait for it until the deadline their caller gives: a
 read at most `svc_wait_max` milliseconds, a command as long as the
 operation it starts, which its caller derives from that operation's own
-bound, `wifi_scan_ms` for WiFi's `scan`. At the deadline the process is killed,
+bound, `wifi_scan_answer_ms` for WiFi's `scan`, and at most `svc_command_max`.
+A deadline past its bound is refused before anything is written or
+spawned. At the deadline the process is killed,
 which ends its fids at the grant (docs/design-files.md, "Fid owners"),
 and its answer goes to an alias that ended with the wait; the caller's
 own end, an interrupt's included, ends it through the link, and the
@@ -51,17 +53,13 @@ are other errnos (docs/design-app-trees.md, "Reading with a deadline").
 -type name() :: binary().
 -doc "A relative path within a service's tree.".
 -type file() :: binary().
-%% The longest wait `receive ... after` takes; a longer one would fail only after the
-%% writer was spawned, so it is refused first.
--define(COMMAND_WAIT_LIMIT, 16#FFFFFFFF).
-
 -doc "Milliseconds a read may wait, at most `svc_wait_max`.".
 -type deadline() :: 0..?ERX_SVC_WAIT_MAX.
--doc "Milliseconds a command may wait: as long as the operation it starts, within what `receive ... after` takes.".
--type command_deadline() :: 0..?COMMAND_WAIT_LIMIT.
+-doc "Milliseconds a command may wait: as long as the operation it starts, at most `svc_command_max`.".
+-type command_deadline() :: 0..?ERX_SVC_COMMAND_MAX.
 
 -define(DEADLINE(D), is_integer(D), D >= 0, D =< ?ERX_SVC_WAIT_MAX).
--define(COMMAND_DEADLINE(D), is_integer(D), D >= 0, D =< ?COMMAND_WAIT_LIMIT).
+-define(COMMAND_DEADLINE(D), is_integer(D), D >= 0, D =< ?ERX_SVC_COMMAND_MAX).
 
 %%% The calls
 
