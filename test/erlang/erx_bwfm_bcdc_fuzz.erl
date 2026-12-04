@@ -43,10 +43,10 @@ reply_round() ->
     Answer =:= Expected orelse error({reply, Bytes, Answer, Expected}),
     case Answer of
         {reply, _} ->
-            busy =/= ?B:request(get, 1, <<>>, tag, After) orelse error({still_busy, Bytes}),
+            none =:= ?B:pending(After) orelse error({still_in_flight, Bytes}),
             accepted;
         {drop, {bcdc, _}} ->
-            busy =:= ?B:request(get, 1, <<>>, tag, After) orelse error({not_in_flight, Bytes}),
+            none =/= ?B:pending(After) orelse error({not_in_flight, Bytes}),
             refused
     end.
 
@@ -90,14 +90,12 @@ data_reference(<<_:3/binary, Words, _:Words/binary-unit:32, Frame/binary>>) -> {
 text_round() ->
     Bytes = << <<(pick([$a, $b, $\s, 0, 1, 255]))>> || _ <- lists:seq(1, rand:uniform(20) - 1) >>,
     Text = ?B:text(Bytes),
-    Words = ?B:words(Bytes),
     case binary:split(Bytes, <<0>>) of
         [_NoZero] ->
-            {Text, Words} =:= {{drop, {bcdc, text}}, {drop, {bcdc, text}}} orelse error({text, Bytes}),
+            Text =:= {drop, {bcdc, text}} orelse error({text, Bytes}),
             refused;
         [Before, _] ->
-            Expected = [W || W <- binary:split(Before, <<" ">>, [global]), W =/= <<>>],
-            {Text, Words} =:= {{ok, Before}, {ok, Expected}} orelse error({text, Bytes, Text, Words}),
+            Text =:= {ok, Before} orelse error({text, Bytes, Text}),
             accepted
     end.
 

@@ -1,0 +1,209 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+-module(erx_bwfm_talk).
+-moduledoc """
+The firmware's conversation as a pure core (docs/design-wifi.md, "The chip",
+its "Bring-up", "The CLM blob", "The address" and "Settings"): from a running
+firmware's first request to the chip's description. It makes one request at a
+time and the next only once the last is answered, so it never has more than
+one request waiting in the bus's queue:
+
+* `ver`;
+* `cur_etheraddr`, set to the random address when the answer, or its refusal,
+  could not be this board's own;
+* the CLM blob in `clmload` chunks of at most 1,400 bytes, the first flagged as
+  the beginning and the last as the end, and after a refused chunk one read of
+  `clmload_status`, then the end;
+* `clmver`, `cap` and `mfp`;
+* the 13 settings but `up`, the event mask extended when `cap` names `sae_ext`;
+* then the description.
+
+Every request but `mfp` must be answered with status 0, but for the settings
+whose refusal both OpenBSD and brcmfmac pass over: `txbf`, `ap` 0 and the
+offloads `arp_ol`, `arpoe` and `ndoe`, whose refusal is logged and the next
+setting made. `mfp` answered at all is the chip's PMF.
+
+start/3 starts it over the chip the bring-up reported, the CLM's bytes and six
+random bytes; heard/2 takes the reply to its request. Each answers the lines
+for the log, in order (a text of the firmware's after its label, the address
+with its source, a setting refused and passed over), then what follows: the
+next request, the description, or the end.
+""".
+
+-include("generated/erx_abi.hrl").
+
+-export([start/3, heard/2]).
+
+-export_type([talk/0, note/0, next/0, description/0, reason/0]).
+
+%% An answer to cur_etheraddr that could be this board's own (docs/design-wifi.md, "The
+%% address"): unicast, not zero, not Broadcom's default (brcmfmac common.c:258) and not the
+%% NVRAM text's, which every Pi shares.
+-define(BROADCOM_DEFAULT, <<16#00, 16#90, 16#4C, 16#C5, 16#12, 16#38>>).
+
+%% The settings whose refusal both drivers pass over: `txbf` (OpenBSD bwfm.c:553; brcmfmac
+%% common.c:467-468), `ap` 0 (bwfm.c:556; cfg80211.c:5566-5568) and the offloads (bwfm.c:
+%% 559-561; core.c:113-134). Every other setting's refusal ends the bring-up, as one driver
+%% or both end theirs (bwfm.c:469-551; common.c:420-460; cfg80211.c:1479-1484, 7982-7984,
+%% 7095-7099), or as only OpenBSD makes it (`toe`, `sup_wpa` 0) or only brcmfmac (`roam_off`).
+-define(PASSED_OVER, [txbf, ap, arp_ol, arpoe, ndoe]).
+
+-doc """
+The chip's description, `{chip, _}`'s fields: its id and revision, the firmware's
+and the CLM's version texts and `cap`'s words, each the firmware's bytes before
+their first NUL, whether `mfp` answered, and wlan0's address with its source.
+""".
+-type description() :: #{id := ?ERX_BWFM_CHIP_43455, rev := 0..?ERX_BWFM_CHIP_REV_MASK, firmware := binary(),
+                         clm := binary(), cap := [binary()], mfp := boolean(),
+                         address := {chip | random, <<_:48>>}}.
+-doc """
+A line for the log: a text of the firmware's after its label, logged as one
+record; the address with its source; a setting refused and passed over, with
+the firmware's status.
+""".
+-type note() :: {text, binary(), binary()} | {address, chip | random, <<_:48>>} | {passed_over, atom(), integer()}.
+-doc "What follows a reply: the next request, the description, or the end.".
+-type next() :: {ask, erx_bwfm_bus:kind(), atom(), binary()} | {chip, description()} | {fail, reason()}.
+-doc """
+Why the conversation ends: a request refused with the firmware's status, or
+answered with a text without its NUL; a CLM chunk refused, with its number,
+its status and what `clmload_status` read.
+""".
+-type reason() :: {control, atom(), integer() | erx_bwfm_bcdc:reason()}
+                | {clmload, pos_integer(), integer(), integer() | {unread, erx_bwfm_bus:answer()}}.
+
+-type setting() :: {erx_bwfm_bus:kind(), atom(), binary()}.
+%% The conversation: the chip, the random address, the CLM still to send and the chunks
+%% sent, what the description holds so far, the request in flight and where it stands.
+-record(talk, {
+    chip :: erx_bwfm_boot:chip(),
+    random :: <<_:48>>,
+    clm :: binary(),
+    chunk = 0 :: non_neg_integer(),
+    firmware = <<>> :: binary(),
+    address :: {chip | random, <<_:48>>} | undefined,
+    clm_version = <<>> :: binary(),
+    cap = [] :: [binary()],
+    mfp = false :: boolean(),
+    asked :: atom(),
+    doing :: ver | address | set_address | {clm, pos_integer()} | {clm_refused, pos_integer(), integer()}
+           | clmver | cap | mfp | {settings, [setting()]} | done
+}).
+-opaque talk() :: #talk{}.
+
+-doc "The first request, over the chip the bring-up reported, the CLM blob and six random bytes.".
+-spec start(erx_bwfm_boot:chip(), binary(), <<_:48>>) -> {[note()], next(), talk()}.
+start(Chip, Clm, <<First, Rest:5/binary>>) when is_binary(Clm) ->
+    %% Unicast and locally administered: the first byte's two low bits 10.
+    Random = <<((First band 16#FC) bor 16#02), Rest/binary>>,
+    ask(get, ver, text_buffer(), [], #talk{chip = Chip, clm = Clm, random = Random, doing = ver}).
+
+-doc "What follows the reply Answer to the request in flight.".
+-spec heard(erx_bwfm_bus:answer(), talk()) -> {[note()], next(), talk()}.
+heard(Answer, #talk{doing = Doing} = Talk) ->
+    try
+        heard(Doing, Answer, Talk)
+    catch
+        throw:Why -> {[], {fail, Why}, Talk#talk{doing = done}}
+    end.
+
+heard(ver, {ok, Value}, Talk) ->
+    Text = text(ver, Value),
+    ask(get, cur_etheraddr, <<0:48>>, [{text, <<"firmware ver ">>, Text}],
+        Talk#talk{firmware = Text, doing = address});
+heard(address, Answer, #talk{chip = #{mac := Nvram}, random = Random} = Talk) ->
+    case own(Answer, Nvram) of
+        {ok, Mac} -> clm([{address, chip, Mac}], Talk#talk{address = {chip, Mac}});
+        other -> ask(set, cur_etheraddr, Random, [], Talk#talk{doing = set_address})
+    end;
+heard(set_address, {ok, _}, #talk{random = Random} = Talk) ->
+    clm([{address, random, Random}], Talk#talk{address = {random, Random}});
+heard({clm, _Chunk}, {ok, _}, Talk) ->
+    clm([], Talk);
+heard({clm, Chunk}, {error, Status}, Talk) ->
+    ask(get, clmload_status, <<0:32>>, [], Talk#talk{doing = {clm_refused, Chunk, Status}});
+heard({clm_refused, Chunk, Status}, Answer, _Talk) ->
+    throw({clmload, Chunk, Status, clm_status(Answer)});
+heard(clmver, {ok, Value}, Talk) ->
+    Text = text(clmver, Value),
+    ask(get, cap, <<0:(?ERX_BWFM_CAP_BYTES * 8)>>, [{text, <<"firmware clmver ">>, Text}],
+        Talk#talk{clm_version = Text, doing = cap});
+heard(cap, {ok, Value}, Talk) ->
+    Text = text(cap, Value),
+    ask(get, mfp, <<0:32>>, [{text, <<"firmware cap ">>, Text}],
+        Talk#talk{cap = binary:split(Text, <<" ">>, [global, trim_all]), doing = mfp});
+heard(mfp, Answer, #talk{cap = Cap} = Talk) ->
+    setting([], settings(lists:member(<<"sae_ext">>, Cap)), Talk#talk{mfp = element(1, Answer) =:= ok});
+heard({settings, Left}, {ok, _}, Talk) ->
+    setting([], Left, Talk);
+heard({settings, Left}, {error, Status}, #talk{asked = Name} = Talk) ->
+    lists:member(Name, ?PASSED_OVER) orelse throw({control, Name, Status}),
+    setting([{passed_over, Name, Status}], Left, Talk);
+heard(_Doing, {error, Status}, #talk{asked = Name}) ->
+    throw({control, Name, Status}).
+
+%% The next CLM chunk, after Notes, or `clmver` once the blob is loaded.
+clm(Notes, #talk{clm = <<>>} = Talk) ->
+    ask(get, clmver, text_buffer(), Notes, Talk#talk{doing = clmver});
+clm(Notes, #talk{clm = Clm, chunk = Sent} = Talk) ->
+    Size = min(byte_size(Clm), ?ERX_BWFM_DLOAD_MAX),
+    <<Chunk:Size/binary, Rest/binary>> = Clm,
+    Flags = ?ERX_BWFM_DLOAD_HANDLER_1
+        bor case Sent of 0 -> ?ERX_BWFM_DLOAD_BEGIN; _ -> 0 end
+        bor case Rest of <<>> -> ?ERX_BWFM_DLOAD_END; _ -> 0 end,
+    Header = erx_abi_layout:encode(bwfm_dload, #{flags => Flags, type => ?ERX_BWFM_DLOAD_TYPE_CLM,
+                                                 length => Size, crc => 0}),
+    ask(set, clmload, <<Header/binary, Chunk/binary>>, Notes,
+        Talk#talk{clm = Rest, chunk = Sent + 1, doing = {clm, Sent + 1}}).
+
+%% The next setting, after Notes, or the description once every setting is answered.
+setting(Notes, [], Talk) ->
+    {Notes, {chip, description(Talk)}, Talk#talk{doing = done}};
+setting(Notes, [{Kind, Name, Buffer} | Left], Talk) ->
+    ask(Kind, Name, Buffer, Notes, Talk#talk{doing = {settings, Left}}).
+
+%% The settings of OpenBSD's bwfm_init but `up` (bwfm.c:435-578), and `roam_off`.
+settings(Extended) ->
+    Off = <<0:32/little>>,
+    On = <<1:32/little>>,
+    Events = case Extended of
+                 true -> {set, event_msgs_ext, erx_bwfm_event:mask(extended)};
+                 false -> {set, event_msgs, erx_bwfm_event:mask(plain)}
+             end,
+    [Events,
+     {{set, ?ERX_BWFM_COMMAND_SET_PM}, pm, <<?ERX_BWFM_PM_FAST_PS:32/little>>},
+     {set, join_pref, <<?ERX_BWFM_JOIN_PREF_RSSI_DELTA, 2, ?ERX_BWFM_JOIN_PREF_RSSI_BOOST, ?ERX_BWFM_JOIN_PREF_BAND_5G,
+                        ?ERX_BWFM_JOIN_PREF_RSSI, 2, 0, 0>>},
+     {set, mpc, On}, {set, txbf, On},
+     {{set, ?ERX_BWFM_COMMAND_SET_INFRA}, infra, On}, {{set, ?ERX_BWFM_COMMAND_SET_AP}, ap, Off},
+     {set, arp_ol, Off}, {set, arpoe, Off}, {set, ndoe, Off}, {set, toe, Off},
+     {set, sup_wpa, Off}, {set, roam_off, On}].
+
+ask(Kind, Name, Buffer, Notes, Talk) ->
+    {Notes, {ask, Kind, Name, Buffer}, Talk#talk{asked = Name}}.
+
+description(#talk{chip = #{id := Id, rev := Rev}, firmware = Firmware, clm_version = Clm, cap = Cap, mfp = Mfp,
+                  address = Address}) ->
+    #{id => Id, rev => Rev, firmware => Firmware, clm => Clm, cap => Cap, mfp => Mfp, address => Address}.
+
+text_buffer() ->
+    <<0:(?ERX_BWFM_TEXT_BYTES * 8)>>.
+
+%% A text answer's bytes before its first NUL; one without a NUL ends the conversation.
+text(Name, Value) ->
+    case erx_bwfm_bcdc:text(Value) of
+        {ok, Text} -> Text;
+        {drop, Reason} -> throw({control, Name, Reason})
+    end.
+
+own({ok, <<Mac:6/binary, _/binary>>}, Nvram) ->
+    case binary:first(Mac) band 1 =:= 0 andalso not lists:member(Mac, [<<0:48>>, ?BROADCOM_DEFAULT, Nvram]) of
+        true -> {ok, Mac};
+        false -> other
+    end;
+own(_ShortOrRefused, _Nvram) ->
+    other.
+
+clm_status({ok, <<Status:32/little-signed, _/binary>>}) -> Status;
+clm_status(Answer) -> {unread, Answer}.

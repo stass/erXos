@@ -27,9 +27,10 @@ process owes the core before any other input, nothing, or the process's end.
 So a read is last and an end is alone by the type, not by the order of a list.
 
 Control: the requests come only from the chip process, in the order it makes
-them, and wait in a queue of at most `bwfm_control_requests`, the one in
-flight among them; a request past the bound ends the process. One is in
-flight on the wire, erx_bwfm_bcdc's, under the caller's name and the count of
+them, and only while no pass is reading. Each caller makes its next request
+only once its last is answered, so the queue holds at most one request a
+caller, and the core has no bound of its own to keep. One is in flight on
+the wire, erx_bwfm_bcdc's, under the caller's name and the count of
 requests sent, which tags its deadline, armed as it goes in flight, so a
 deadline that fires after its request was answered names no request and is
 ignored. A request's frame goes as soon as SDPCM's window lets it; the frame
@@ -45,8 +46,8 @@ ready and halt bits and a protocol version other than the host's, the first
 mismatch also as a `version` effect for the log, so a firmware cannot fill the
 kernel log with it (brcmfmac sdio.c:1143-1152).
 
-A read whose answers do not have the shape it asked for, a request too long
-for a frame and a request past the queue's bound end the process.
+A read whose answers do not have the shape it asked for and a request too
+long for a frame end the process.
 """.
 
 -include("generated/erx_abi.hrl").
@@ -111,7 +112,7 @@ core's next input, wait for the next input, or end.
 -doc "A reply: the firmware's value or error status.".
 -type answer() :: {ok, binary()} | {error, integer()}.
 -doc "Why the bus ends the process.".
--type reason() :: {bus, malformed} | {control_timeout, atom()} | {control, atom(), too_long | too_many}.
+-type reason() :: {bus, malformed} | {control_timeout, atom()} | {control, atom(), too_long}.
 
 -doc """
 The bus of the firmware whose SDIO core is at Sdio, and the list that arms it:
@@ -146,14 +147,9 @@ step(notice, #bus{pass = idle} = Bus) ->
     await(status, [core_read(Bus, ?ERX_BWFM_SDIO_INT_STATUS)], Bus#bus{pass = #pass{}});
 step({ran, Results}, #bus{pass = #pass{await = Await} = Pass} = Bus) ->
     ran(Await, Results, Bus#bus{pass = Pass#pass{await = none}});
-step({request, Kind, Name, Buffer}, #bus{waiting = Waiting} = Bus) ->
-    case outstanding(Bus) < ?ERX_BWFM_CONTROL_REQUESTS of
-        true ->
-            {Effects, Asking} = ask(Bus#bus{waiting = queue:in({Kind, Name, Buffer}, Waiting)}),
-            {Effects, done, Asking};
-        false ->
-            throw({stop, {control, Name, too_many}})
-    end;
+step({request, Kind, Name, Buffer}, #bus{pass = idle, waiting = Waiting} = Bus) ->
+    {Effects, Asking} = ask(Bus#bus{waiting = queue:in({Kind, Name, Buffer}, Waiting)}),
+    {Effects, done, Asking};
 step({deadline, Asked}, #bus{control = Control} = Bus) ->
     case erx_bwfm_bcdc:pending(Control) of
         {Name, Asked} -> throw({stop, {control_timeout, Name}});
@@ -294,10 +290,6 @@ ask(#bus{control = Control, waiting = Waiting, asked = Asked} = Bus) ->
 command(get, Name, Buffer) -> {?ERX_BWFM_COMMAND_GET_VAR, <<(atom_to_binary(Name))/binary, 0, Buffer/binary>>};
 command(set, Name, Buffer) -> {?ERX_BWFM_COMMAND_SET_VAR, <<(atom_to_binary(Name))/binary, 0, Buffer/binary>>};
 command({set, Command}, _Name, Buffer) -> {Command, Buffer}.
-
-%% The requests made and not answered: the one in flight and those waiting.
-outstanding(#bus{control = Control, waiting = Waiting}) ->
-    queue:len(Waiting) + case erx_bwfm_bcdc:pending(Control) of none -> 0; _ -> 1 end.
 
 %% The request in flight sent once the window lets it go.
 send(#bus{held = none} = Bus) ->

@@ -45,9 +45,9 @@ CR4's reset vector, as `{firmware, short}`.
 
 -include("generated/erx_abi.hrl").
 
--export([start/1, next/3, talk/3, heard/3]).
+-export([start/1, next/3]).
 
--export_type([boot/0, action/0, reason/0, files/0, chip/0, talk/0, said/0, description/0]).
+-export_type([boot/0, action/0, reason/0, files/0, chip/0]).
 
 %% A function's bit in I/O Enable and I/O Ready, and the master interrupt enable (SDIO
 %% 3.00, Table 6-2, p.44).
@@ -88,42 +88,6 @@ attachment ended, `stale`, `busy`).
                doing :: {{list, term()} | {poll, #wait{}, integer()} | {change, #wait{}}, [erx_sdio:step()]}
                       | {sleeping, #wait{}, integer()} | none}).
 -opaque boot() :: #boot{}.
-
-%% An answer to cur_etheraddr that could be this board's own (docs/design-wifi.md, "The
-%% address"): unicast, not zero, not Broadcom's default (brcmfmac common.c:258) and not the
-%% NVRAM text's, which every Pi shares.
--define(BROADCOM_DEFAULT, <<16#00, 16#90, 16#4C, 16#C5, 16#12, 16#38>>).
-
--doc """
-The chip's description, `{chip, _}`'s fields: its id and revision, the firmware's
-and the CLM's version texts and `cap`'s words, each the firmware's bytes before
-their first NUL, whether `mfp` answered, and wlan0's address with its source.
-""".
--type description() :: #{id := ?ERX_BWFM_CHIP_43455, rev := 0..?ERX_BWFM_CHIP_REV_MASK, firmware := binary(),
-                         clm := binary(), cap := [binary()], mfp := boolean(),
-                         address := {chip | random, <<_:48>>}}.
--doc """
-What the chip process does in the conversation: make a request, log a text of the
-firmware's after its label as one record, log the address with its source, hold
-the description, or end.
-""".
--type said() :: {ask, erx_bwfm_bus:kind(), atom(), binary()} | {text, binary(), binary()}
-              | {address, chip | random, <<_:48>>} | {chip, description()} | {fail, talk_reason()}.
--doc """
-Why the conversation ends: a request refused with the firmware's status, or
-answered with a text without its NUL or out of turn; a CLM chunk refused, with
-its number, its status and what `clmload_status` read.
-""".
--type talk_reason() :: {control, atom(), integer() | erx_bwfm_bcdc:reason() | unexpected}
-                     | {clmload, pos_integer(), integer(), integer() | {unread, term()}}.
-
-%% The conversation: the chip, the CLM still to send and the chunks sent, the random
-%% address, what the description holds so far, and the reply it waits on.
--record(talk, {chip :: chip(), clm :: binary(), chunk = 0 :: non_neg_integer(), random :: <<_:48>>,
-               said = #{} :: map(),
-               doing :: ver | address | set_address | {clm, pos_integer()} | {clm_refused, pos_integer(), integer()}
-                      | clmver | cap | mfp | {settings, [atom()]} | done}).
--opaque talk() :: #talk{}.
 
 %% The bring-up in order (docs/design-wifi.md, "Bring-up").
 -define(PLAN, [f1, alp, identity, rom, halt, ram, pmu_revision, kso, card_reset, files, download_clock,
@@ -289,16 +253,16 @@ begin_op(files, Facts) ->
     {then, [], placed(Facts)};
 %% A file is written, then read back, two backplane windows to a list.
 begin_op({load, File}, Facts) ->
-    {then, [{write, Pieces} || Pieces <- pairs(windows(maps:get(File, Facts)))], Facts};
+    {then, [{write, Pieces} || Pieces <- lists_of(maps:get(File, Facts))], Facts};
 begin_op({check, File}, Facts) ->
-    {then, [{verify, Pieces} || Pieces <- pairs(windows(maps:get(File, Facts)))], Facts};
+    {then, [{verify, Pieces} || Pieces <- lists_of(maps:get(File, Facts))], Facts};
 begin_op({write, Pieces}, _Facts) ->
     {list, backplane([{write, Address, Chunk} || {Address, Chunk} <- Pieces])};
 begin_op({verify, Pieces}, _Facts) ->
     {list, backplane([{read, Address, byte_size(Chunk)} || {Address, Chunk} <- Pieces])};
 %% The SDIO core's interrupts cleared and the reset vector at address 0, then the CR4
 %% reset with its halt released (if_bwfm_sdio.c:1045-1053; bwfm.c:1275-1285).
-begin_op(activate, #{cores := #{sdio := #{base := Sdio}}, firmware := {_Base, <<Vector:32/little, _/binary>>}}) ->
+begin_op(activate, #{cores := #{sdio := #{base := Sdio}}, firmware := [{_Base, <<Vector:32/little, _/binary>>} | _]}) ->
     {list, backplane([{write, Sdio + ?ERX_BWFM_SDIO_INT_STATUS, ?WORD_MAX}, {write, 0, Vector}])};
 %% The download's clock released, then HT requested (if_bwfm_sdio.c:548, 645, 433;
 %% brcmfmac sdio.c:3421, 4246).
@@ -405,22 +369,41 @@ pmu(#{common := #{revision := Revision, base := Common}} = Cores, Extended) ->
 
 %% The files placed, once they fit: the firmware, its tail padded to 4 bytes as OpenBSD
 %% pads it, at the RAM's base and the converted NVRAM, a whole number of words, at its top,
-%% both inside the RAM the chip reported.
+%% both inside the RAM the chip reported, each as the regions its bytes fill.
 placed(#{files := {Firmware, Text}, ram := Ram} = Facts) ->
     {Image, Mac} = case erx_bwfm_nvram:convert(Text) of
                        {ok, Converted, Address} -> {Converted, Address};
                        {error, Reason} -> throw(Reason)
                    end,
     byte_size(Firmware) >= 4 orelse throw({firmware, short}),
-    Padded = <<Firmware/binary, 0:((-byte_size(Firmware)) band 3)/unit:8>>,
-    byte_size(Padded) + byte_size(Image) =< Ram orelse throw(too_large),
+    Padded = 4 * ((byte_size(Firmware) + 3) div 4),
+    Padded + byte_size(Image) =< Ram orelse throw(too_large),
     Top = ?ERX_BWFM_CR4_RAM_BASE + Ram,
-    maps:remove(files, Facts#{firmware => {?ERX_BWFM_CR4_RAM_BASE, Padded},
-                              nvram => {Top - byte_size(Image), Image}, mac => Mac}).
+    maps:remove(files, Facts#{firmware => regions(?ERX_BWFM_CR4_RAM_BASE, Firmware),
+                              nvram => [{Top - byte_size(Image), Image}], mac => Mac}).
 
-%% Bytes at Address cut at each backplane window's end, and the pieces two to a list.
-windows({Address, Bytes}) ->
-    windows(Address, Bytes).
+%% The firmware at Base as regions of the file's own bytes, never copied, but for a
+%% firmware that needs padding: its whole blocks, then its last part block with the
+%% padding, at most 64 bytes, the one binary built for the load.
+regions(Base, Firmware) when byte_size(Firmware) rem 4 =:= 0 ->
+    [{Base, Firmware}];
+regions(Base, Firmware) ->
+    Whole = byte_size(Firmware) - byte_size(Firmware) rem ?BLOCK,
+    <<Body:Whole/binary, Tail/binary>> = Firmware,
+    [{Address, Bytes} || {Address, Bytes} <- [{Base, Body}, {Base + Whole, <<Tail/binary, 0:((-byte_size(Tail)) band 3)/unit:8>>}],
+                         Bytes =/= <<>>].
+
+%% A file's regions cut at each backplane window's end, the pieces in one window
+%% together, two windows to a list.
+lists_of(Regions) ->
+    Pieces = lists:append([windows(Address, Bytes) || {Address, Bytes} <- Regions]),
+    [lists:append(Pair) || Pair <- pairs(by_window(Pieces))].
+
+by_window([]) ->
+    [];
+by_window([{First, _} | _] = Pieces) ->
+    {Same, Rest} = lists:splitwith(fun({Address, _}) -> ?WINDOW_BASE(Address) =:= ?WINDOW_BASE(First) end, Pieces),
+    [Same | by_window(Rest)].
 
 windows(_Address, <<>>) ->
     [];
@@ -481,132 +464,3 @@ access({write, _Address, Bytes}, Offset) ->
 transfers(Offset, Length) ->
     Blocked = min(Length div ?BLOCK, ?ERX_SDIO_CMD53_ARGUMENT_ARGUMENT_COUNT_MAX) * ?BLOCK,
     [{At, Part} || {At, Part} <- [{Offset, Blocked}, {Offset + Blocked, Length - Blocked}], Part > 0].
-
-%%% The firmware's conversation
-
--doc """
-The conversation that takes a running firmware to the chip's description
-(docs/design-wifi.md, "Bring-up", "The CLM blob", "The address", "Settings"):
-`ver`; `cur_etheraddr`, set to the random address when the answer could not be
-this board's own; the CLM blob in `clmload` chunks of at most 1,400 bytes, the
-first flagged as the beginning and the last as the end, and after a refused
-chunk one read of `clmload_status`, then the end; `clmver`, `cap` and `mfp`; the
-13 settings but `up`, made at once, the event mask extended when `cap` names
-`sae_ext`; and, once every setting is answered, the description. Every request
-but `mfp` must be answered with status 0; `mfp` answered at all is the chip's PMF.
-
-talk/3 starts it over the chip the bring-up reported, the CLM's bytes and six
-random bytes; heard/3 takes each reply. Each answers what the chip process does,
-in order: a request to make, a line of the firmware's text for the log, the
-address and its source, the description, or the end.
-""".
--spec talk(chip(), binary(), <<_:48>>) -> {[said()], talk()}.
-talk(Chip, Clm, <<First, Rest:5/binary>>) when is_binary(Clm) ->
-    %% Unicast and locally administered: the first byte's two low bits 10.
-    Random = <<((First band 16#FC) bor 16#02), Rest/binary>>,
-    {[{ask, get, ver, <<0:(?ERX_BWFM_TEXT_BYTES * 8)>>}],
-     #talk{chip = Chip, clm = Clm, random = Random, doing = ver}}.
-
--doc "What follows the reply Answer to the request Name.".
--spec heard(atom(), erx_bwfm_bus:answer(), talk()) -> {[said()], talk()}.
-heard(Name, Answer, #talk{doing = Doing} = Talk) ->
-    try
-        said(Doing, Name, Answer, Talk)
-    catch
-        throw:Why -> {[{fail, Why}], Talk#talk{doing = done}}
-    end.
-
-said(ver, ver, {ok, Value}, Talk) ->
-    Text = text(ver, Value),
-    {[{text, <<"firmware ver ">>, Text}, {ask, get, cur_etheraddr, <<0:48>>}],
-     known(firmware, Text, Talk#talk{doing = address})};
-said(address, cur_etheraddr, {ok, Answer}, #talk{chip = #{mac := Nvram}, random = Random} = Talk) ->
-    case own(Answer, Nvram) of
-        {ok, Mac} ->
-            clm([{address, chip, Mac}], known(address, {chip, Mac}, Talk));
-        other ->
-            {[{address, random, Random}, {ask, set, cur_etheraddr, Random}],
-             known(address, {random, Random}, Talk#talk{doing = set_address})}
-    end;
-said(set_address, cur_etheraddr, {ok, _}, Talk) ->
-    clm([], Talk);
-said({clm, _Chunk}, clmload, {ok, _}, Talk) ->
-    clm([], Talk);
-said({clm, Chunk}, clmload, {error, Status}, Talk) ->
-    {[{ask, get, clmload_status, <<0:32>>}], Talk#talk{doing = {clm_refused, Chunk, Status}}};
-said({clm_refused, Chunk, Status}, clmload_status, Answer, _Talk) ->
-    throw({clmload, Chunk, Status, clm_status(Answer)});
-said(clmver, clmver, {ok, Value}, Talk) ->
-    Text = text(clmver, Value),
-    {[{text, <<"firmware clmver ">>, Text}, {ask, get, cap, <<0:(?ERX_BWFM_CAP_BYTES * 8)>>}],
-     known(clm, Text, Talk#talk{doing = cap})};
-said(cap, cap, {ok, Value}, Talk) ->
-    Text = text(cap, Value),
-    Words = binary:split(Text, <<" ">>, [global, trim_all]),
-    {[{text, <<"firmware cap ">>, Text}, {ask, get, mfp, <<0:32>>}], known(cap, Words, Talk#talk{doing = mfp})};
-said(mfp, mfp, Answer, #talk{said = #{cap := Words}} = Talk) ->
-    Settings = settings(lists:member(<<"sae_ext">>, Words)),
-    {[{ask, Kind, Name, Buffer} || {Kind, Name, Buffer} <- Settings],
-     known(mfp, element(1, Answer) =:= ok, Talk#talk{doing = {settings, [Name || {_, Name, _} <- Settings]}})};
-said({settings, Left}, Name, {ok, _}, #talk{chip = #{id := Id, rev := Rev}, said = Said} = Talk) ->
-    case lists:member(Name, Left) of
-        true when Left =:= [Name] -> {[{chip, Said#{id => Id, rev => Rev}}], Talk#talk{doing = done}};
-        true -> {[], Talk#talk{doing = {settings, lists:delete(Name, Left)}}};
-        false -> throw({control, Name, unexpected})
-    end;
-said(_Doing, Name, {error, Status}, _Talk) ->
-    throw({control, Name, Status});
-said(_Doing, Name, _Answer, _Talk) ->
-    throw({control, Name, unexpected}).
-
-%% The next CLM chunk, after Said, or `clmver` once the blob is loaded.
-clm(Said, #talk{clm = <<>>} = Talk) ->
-    {Said ++ [{ask, get, clmver, <<0:(?ERX_BWFM_TEXT_BYTES * 8)>>}], Talk#talk{doing = clmver}};
-clm(Said, #talk{clm = Clm, chunk = Sent} = Talk) ->
-    Size = min(byte_size(Clm), ?ERX_BWFM_DLOAD_MAX),
-    <<Chunk:Size/binary, Rest/binary>> = Clm,
-    Flags = ?ERX_BWFM_DLOAD_HANDLER_1
-        bor case Sent of 0 -> ?ERX_BWFM_DLOAD_BEGIN; _ -> 0 end
-        bor case Rest of <<>> -> ?ERX_BWFM_DLOAD_END; _ -> 0 end,
-    Header = erx_abi_layout:encode(bwfm_dload, #{flags => Flags, type => ?ERX_BWFM_DLOAD_TYPE_CLM,
-                                                 length => Size, crc => 0}),
-    {Said ++ [{ask, set, clmload, <<Header/binary, Chunk/binary>>}],
-     Talk#talk{clm = Rest, chunk = Sent + 1, doing = {clm, Sent + 1}}}.
-
-%% The settings of OpenBSD's bwfm_init but `up` (bwfm.c:435-578), and `roam_off`.
-settings(Extended) ->
-    Off = <<0:32/little>>,
-    On = <<1:32/little>>,
-    Events = case Extended of
-                 true -> {set, event_msgs_ext, erx_bwfm_event:mask(extended)};
-                 false -> {set, event_msgs, erx_bwfm_event:mask(plain)}
-             end,
-    [Events,
-     {{set, ?ERX_BWFM_COMMAND_SET_PM}, pm, <<?ERX_BWFM_PM_FAST_PS:32/little>>},
-     {set, join_pref, <<?ERX_BWFM_JOIN_PREF_RSSI_DELTA, 2, ?ERX_BWFM_JOIN_PREF_RSSI_BOOST, ?ERX_BWFM_JOIN_PREF_BAND_5G,
-                        ?ERX_BWFM_JOIN_PREF_RSSI, 2, 0, 0>>},
-     {set, mpc, On}, {set, txbf, On},
-     {{set, ?ERX_BWFM_COMMAND_SET_INFRA}, infra, On}, {{set, ?ERX_BWFM_COMMAND_SET_AP}, ap, Off},
-     {set, arp_ol, Off}, {set, arpoe, Off}, {set, ndoe, Off}, {set, toe, Off},
-     {set, sup_wpa, Off}, {set, roam_off, On}].
-
-%% A text answer's bytes before its first NUL; one without a NUL ends the conversation.
-text(Name, Value) ->
-    case erx_bwfm_bcdc:text(Value) of
-        {ok, Text} -> Text;
-        {drop, Reason} -> throw({control, Name, Reason})
-    end.
-
-own(<<Mac:6/binary, _/binary>>, Nvram) ->
-    case binary:first(Mac) band 1 =:= 0 andalso not lists:member(Mac, [<<0:48>>, ?BROADCOM_DEFAULT, Nvram]) of
-        true -> {ok, Mac};
-        false -> other
-    end;
-own(_Short, _Nvram) ->
-    other.
-
-clm_status({ok, <<Status:32/little-signed, _/binary>>}) -> Status;
-clm_status(Answer) -> {unread, Answer}.
-
-known(Key, Value, #talk{said = Said} = Talk) ->
-    Talk#talk{said = Said#{Key => Value}}.

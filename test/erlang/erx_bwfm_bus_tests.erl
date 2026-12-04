@@ -11,7 +11,7 @@
 %% Every sequence of four inputs, and random longer ones, keep the core's invariants:
 %%
 %% * each pass ends with exactly one trigger, `rearm` or `more`, and reads at most 32 frames;
-%% * requests queue in order up to `bwfm_control_requests`; one is on the wire at a time, its
+%% * requests queue in order; one is on the wire at a time, its
 %%   deadline armed as it goes, and no control frame is written while an earlier one waits
 %%   for its reply;
 %% * a reply is delivered only for a request whose frame was sent;
@@ -27,7 +27,6 @@
 
 -define(SDIO, 16#18002000).
 -define(LIST, ?ERX_BWFM_LIST_FRAMES).
--define(BOUND, ?ERX_BWFM_CONTROL_REQUESTS).
 %% The chip's grant before any window event: 255 closes the window once the first request,
 %% which the host's own start lets go, has gone.
 -define(GRANT, 255).
@@ -105,11 +104,12 @@ requests_wait_in_order_test() ->
     ?assertEqual([a, b, c], Answered#chip.replies),
     ?assertEqual([0, 1, 2], [Id || {_Seq, Id} <- Answered#chip.writes]).
 
-%% Requests past the bound end the process, naming the request.
-a_request_past_the_bound_ends_the_process_test() ->
-    {Bus, Chip} = run(lists:duplicate(?BOUND, request)),
-    ?assertEqual(none, Chip#chip.stopped),
-    ?assertMatch({[], {stop, {control, w, too_many}}, _}, erx_bwfm_bus:next({request, set, w, <<>>}, Bus)).
+%% A request is taken only while no pass is reading: the chip process hands one over only
+%% once the core waits for its next input.
+a_request_while_a_pass_reads_is_refused_test() ->
+    {Bus, _Chip} = run([]),
+    {[], {read, _}, Reading} = erx_bwfm_bus:next(notice, Bus),
+    ?assertError(function_clause, erx_bwfm_bus:next({request, get, v, <<0:32>>}, Reading)).
 
 %% A reply that arrives while the request's frame is still held answers nothing sent: it
 %% is dropped as unsolicited, and the request stays in flight.
@@ -182,9 +182,6 @@ input(notice, Bus, Chip) ->
     pass(erx_bwfm_bus:next(notice, Bus), Chip#chip{frames = 0, triggers = 0});
 input(request, Bus, Chip) ->
     input({request, v}, Bus, Chip);
-input({request, Name}, Bus, #chip{made = ?BOUND} = Chip) ->
-    ?assertMatch({[], {stop, {control, Name, too_many}}, _}, erx_bwfm_bus:next({request, get, Name, <<0:32>>}, Bus)),
-    {Bus, Chip#chip{stopped = too_many}};
 input({request, Name}, Bus, #chip{made = Made} = Chip) ->
     {Effects, done, Next} = erx_bwfm_bus:next({request, get, Name, <<0:32>>}, Bus),
     ?assertEqual([], [E || E <- Effects, not is_tuple(E) orelse not lists:member(element(1, E), [deadline, write])]),

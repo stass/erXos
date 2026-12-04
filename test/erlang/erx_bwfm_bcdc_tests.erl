@@ -31,12 +31,13 @@ request_header_test() ->
 
 one_request_in_flight_test() ->
     {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<"ver", 0>>, tag, ?B:new()),
-    ?assertEqual(busy, ?B:request(get, ?GET_VAR, <<"cap", 0>>, tag, Pending)).
+    ?assertEqual(tag, ?B:pending(Pending)),
+    ?assertError(function_clause, ?B:request(get, ?GET_VAR, <<"cap", 0>>, tag, Pending)).
 
 reply_is_matched_by_its_id_test() ->
     {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<"ver", 0, 0:32>>, tag, ?B:new()),
     {{drop, {bcdc, id}}, Still} = ?B:reply(reply_bytes(id_flags(1), 0, <<"late">>), Pending),
-    ?assertEqual(busy, ?B:request(get, ?GET_VAR, <<>>, tag, Still)),
+    ?assertEqual(tag, ?B:pending(Still)),
     {{reply, {ok, <<"v7", 0>>}}, Idle} = ?B:reply(reply_bytes(id_flags(0), 0, <<"v7", 0>>), Still),
     ?assertMatch({ok, _, _}, ?B:request(get, ?GET_VAR, <<>>, tag, Idle)).
 
@@ -83,12 +84,9 @@ data_header_and_offset_test() ->
 data_header_written_test() ->
     ?assertEqual(<<16#20, 5, 0, 0>>, ?B:data_header(5)).
 
-text_and_words_test() ->
+text_test() ->
     ?assertEqual({ok, <<"wl0: version 7.45.265">>}, ?B:text(<<"wl0: version 7.45.265", 0, "junk", 0>>)),
-    ?assertEqual({drop, {bcdc, text}}, ?B:text(<<"no end">>)),
-    ?assertEqual({ok, [<<"sta">>, <<"wme">>, <<"802.11d">>]}, ?B:words(<<"sta wme  802.11d ", 0, 0>>)),
-    ?assertEqual({ok, []}, ?B:words(<<0>>)),
-    ?assertEqual({drop, {bcdc, text}}, ?B:words(<<"sta">>)).
+    ?assertEqual({drop, {bcdc, text}}, ?B:text(<<"no end">>)).
 
 mutated_replies_never_crash_test() ->
     rand:seed(exsss, {26, 12, 5}),

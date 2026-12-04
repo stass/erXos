@@ -497,48 +497,146 @@ gone_in_the_clm_load_ends_the_chip_process_test_() ->
         stop(Host)
     end}.
 
-%% G9's counting test (docs/design-wifi.md, "Performance"): over synthetic files of
-%% 616,233, 2,048 and 2,676 bytes, the bring-up takes at most 2 x ceil(S / 65,536) + 2
-%% lists for the files and 32 for the rest, moves 2 x (4 x ceil(S / 4) + N) RAM bytes,
-%% and writes only sub-binaries of the file's or the NVRAM image's binary but the tails
-%% and the parts of 64 bytes or less, which the emulator copies as heap binaries;
-%% the conversation sends ceil(C / 1,400) clmload requests and every other request once,
-%% 19 of them with the address replaced.
-counting_test_() ->
+%% A setting whose refusal both drivers pass over, `txbf`, is logged and the next setting
+%% made, and the conversation reaches the description.
+a_setting_both_drivers_pass_over_is_logged_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, <<"txbf">>}, {error, -23}}]})),
+        Chip = chip(),
+        ?assertMatch(#{mfp := false}, description(Chip, 100)),
+        ?assertEqual(ok, await_line(<<"erx_bwfm: the firmware refused txbf with -23; passed over">>, 10)),
+        stop(Chip),
+        stop(Host)
+    end}.
+
+%% A setting whose refusal a driver ends on, `toe`, ends the process with its status.
+a_setting_refused_ends_the_bring_up_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, <<"toe">>}, {error, -23}}]})),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertEqual({shutdown, {control, toe, -23}}, down(MRef, Chip)),
+        stop(Host)
+    end}.
+
+%% A refused `cur_etheraddr` could not be this board's address: it is replaced.
+a_refused_address_is_replaced_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, <<"cur_etheraddr">>}, {error, -23}}]})),
+        Chip = chip(),
+        ?assertMatch(#{address := {random, <<2, 2, 3, 4, 5, 6>>}}, description(Chip, 100)),
+        stop(Chip),
+        stop(Host)
+    end}.
+
+%% G9's counting test (docs/design-wifi.md, "Performance"), each count its own case so
+%% that each seeded fault fails its own, over synthetic files of 616,233, 2,048 and
+%% 2,676 bytes.
+-define(S, 616233).
+
+%% At most 2 x ceil(S / 65,536) + 2 lists for the files and 32 for the rest.
+files_take_their_lists_test_() ->
     {timeout, 120, fun() ->
-        S = 616233,
-        %% The firmware copied to a binary of exactly S bytes, so its parts reference S.
-        Files = #{firmware => binary:copy(firmware(S)), nvram => nvram_text(2048), clm => clm(2676)},
-        {ok, Image, none} = erx_bwfm_nvram:convert(maps:get(nvram, Files)),
-        N = byte_size(Image),
-        {{up, _}, _, Lists} = drive(#{}, Files),
-        Ram = fun(Step) -> ram_bytes(Step) > 0 end,
-        %% A file list moves RAM bytes through a window on the RAM, whose high byte is 0;
-        %% the ROM's read is the common core's, at 0x18000000.
-        InRam = fun(Steps) -> lists:member({write, 1, ?ERX_BWFM_F1_WINDOW_HIGH, 0}, Steps) end,
-        {FileLists, Rest} = lists:partition(fun({_, Steps}) -> lists:any(Ram, Steps) andalso InRam(Steps) end, Lists),
-        ?assert(length(FileLists) =< 2 * ((S + 65535) div 65536) + 2),
-        ?assert(length(Rest) =< 32),
-        Steps = lists:append([Ss || {_, Ss} <- FileLists]),
-        ?assertEqual(2 * (4 * ((S + 3) div 4) + N), lists:sum([ram_bytes(St) || St <- Steps])),
-        ?assertEqual([], [byte_size(D) || {write, 1, _, D, _} <- Steps, byte_size(D) > 64,
-                                          binary:referenced_byte_size(D) =/= S,
-                                          binary:referenced_byte_size(D) =< byte_size(D)]),
+        #{file_lists := FileLists, rest := Rest} = loaded(),
+        ?assert(length(FileLists) =< 2 * ((?S + 65535) div 65536) + 2),
+        ?assert(length(Rest) =< 32)
+    end}.
+
+%% 2 x (4 x ceil(S / 4) + N) RAM bytes moved, each byte once each way.
+files_cross_once_each_way_test_() ->
+    {timeout, 120, fun() ->
+        #{steps := Steps, nvram := N} = loaded(),
+        ?assertEqual(2 * (4 * ((?S + 3) div 4) + N), lists:sum([ram_bytes(St) || St <- Steps]))
+    end}.
+
+%% Every write of more than 64 bytes, the size up to which the emulator copies a part
+%% into the process's heap, is a part of the firmware file's binary or of the NVRAM
+%% image's; the padded tail is at most 64 bytes.
+files_are_written_from_their_binaries_test_() ->
+    {timeout, 120, fun() ->
+        #{steps := Steps, nvram := N} = loaded(),
+        ?assertEqual([], [{byte_size(D), binary:referenced_byte_size(D)}
+                          || {write, 1, _, D, _} <- Steps, byte_size(D) > 64,
+                             not lists:member(binary:referenced_byte_size(D), [?S, N])])
+    end}.
+
+%% The conversation sends ceil(C / 1,400) clmload requests and every other request once,
+%% 19 of them with the address replaced.
+conversation_sends_each_request_once_test_() ->
+    {timeout, 120, fun() ->
         capture_log(),
         Card = cyw43455(#{vars => #{<<"cur_etheraddr">> => <<0:48>>}}),
         Host = host(Card),
         Test = self(),
-        Chip = chip(fun() -> {ok, facet(Test)} end, Files),
+        Chip = chip(fun() -> {ok, facet(Test)} end, counted_files()),
         _ = description(Chip, 500),
         Requests = [Name || {{control, Name}, _} <- erx_bwfm_fake:log(Card)],
         {Clm, Others} = lists:partition(fun(Name) -> Name =:= <<"clmload">> end, Requests),
         ?assert(length(Clm) =< (2676 + 1399) div 1400),
-        Twice = Others -- lists:usort(Others),
-        ?assertEqual([<<"cur_etheraddr">>], Twice),
+        ?assertEqual([<<"cur_etheraddr">>], Others -- lists:usort(Others)),
         ?assertEqual(19, length(Others)),
         stop(Chip),
         stop(Host)
     end}.
+
+%% The chip process reads each of its three files once from `priv`, counted by call-count
+%% tracing of file:read_file/1 over its own default reader: a directory named for the
+%% application, with an `ebin` on the code path and the files in its `priv`.
+files_are_read_once_each_test_() ->
+    {timeout, 60, fun() ->
+        capture_log(),
+        {ok, Cwd} = file:get_cwd(),
+        App = filename:join([Cwd, "wifi-files", "erx_wifi"]),
+        ok = filelib:ensure_path(filename:join(App, "ebin")),
+        ok = filelib:ensure_path(filename:join(App, "priv")),
+        maps:foreach(fun(Name, Bytes) ->
+                         ok = file:write_file(filename:join([App, "priv", Name]), Bytes),
+                         ok = application:set_env(erx_wifi, Name, atom_to_list(Name))
+                     end, files(70000)),
+        true = code:add_patha(filename:join(App, "ebin")),
+        Host = host(cyw43455(#{})),
+        Test = self(),
+        _ = erlang:trace_pattern({file, read_file, 1}, true, [call_count]),
+        try
+            {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> {ok, facet(Test)} end, pace => ?PACE,
+                                               entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}),
+            _ = description(Chip, 100),
+            ?assertEqual({call_count, 3}, erlang:trace_info({file, read_file, 1}, call_count)),
+            stop(Chip)
+        after
+            _ = erlang:trace_pattern({file, read_file, 1}, false, [call_count]),
+            _ = code:del_path(filename:join(App, "ebin")),
+            stop(Host)
+        end
+    end}.
+
+%% The bring-up over the counted files, its lists split into the files' and the rest's:
+%% a file list moves RAM bytes through a window on the RAM, whose high byte is 0; the
+%% ROM's read is the common core's, at 0x18000000.
+loaded() ->
+    Files = counted_files(),
+    {ok, Image, none} = erx_bwfm_nvram:convert(maps:get(nvram, Files)),
+    {{up, _}, _, Lists} = drive(#{}, Files),
+    Ram = fun(Step) -> ram_bytes(Step) > 0 end,
+    InRam = fun(Steps) -> lists:member({write, 1, ?ERX_BWFM_F1_WINDOW_HIGH, 0}, Steps) end,
+    {FileLists, Rest} = lists:partition(fun({_, Steps}) -> lists:any(Ram, Steps) andalso InRam(Steps) end, Lists),
+    #{file_lists => FileLists, rest => Rest, steps => lists:append([Ss || {_, Ss} <- FileLists]),
+      nvram => byte_size(Image)}.
+
+%% The firmware copied to a binary of exactly S bytes, so its parts reference S.
+counted_files() ->
+    #{firmware => binary:copy(firmware(?S)), nvram => nvram_text(2048), clm => clm(2676)}.
+
+%% Log lines taken until Line, at most Tries of them.
+await_line(_Line, 0) -> none;
+await_line(Line, Tries) ->
+    case next_line() of
+        Line -> ok;
+        _Other -> await_line(Line, Tries - 1)
+    end.
 
 %%% Helpers
 

@@ -19,10 +19,13 @@ each list the core asks it to read, each control request of the firmware
 conversation and each control deadline, and carries out the effects the core
 answers, in order: it runs the lists, rearms the card, sends itself `more`,
 arms a deadline and hands each reply to the conversation, then runs the read
-the core asks for. The conversation, erx_bwfm_boot's talk/3 and heard/3, reads
-`ver`, whose answer the design takes as the firmware's ready signal, and
-`cur_etheraddr`, loads the CLM blob, reads `clmver`, `cap` and `mfp`, makes the
-settings and ends in the chip's description, which the process holds. Each of
+the core asks for. The effects run while the state holds no bus, so the
+request the conversation makes on hearing a reply goes to the core only after
+them, once the core waits for its next input. The conversation,
+erx_bwfm_talk, reads `ver`, whose answer the design takes as the firmware's
+ready signal, and `cur_etheraddr`, loads the CLM blob, reads `clmver`, `cap`
+and `mfp`, makes the settings one at a time and ends in the chip's
+description, which the process holds. Each of
 the firmware's texts, `ver`, `clmver` and `cap`, is logged as one line,
 `firmware NAME TEXT`, of its bytes up to their first NUL: the kernel log, the one
 sink, escapes every record's text, so the process hands the bytes over unchanged
@@ -75,8 +78,8 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
     %% The CLM blob until the conversation takes it, the conversation, and the chip's
     %% description once it ends.
     clm = <<>> :: binary(),
-    talk = none :: none | erx_bwfm_boot:talk(),
-    chip = none :: none | erx_bwfm_boot:description()
+    talk = none :: none | erx_bwfm_talk:talk(),
+    chip = none :: none | erx_bwfm_talk:description()
 }).
 
 -doc """
@@ -186,75 +189,84 @@ act({{fail, Why}, done}, State) ->
 %%% The bus
 
 %% The bus armed and the firmware's conversation started over the chip, the CLM and six
-%% random bytes for an address the chip's answer may not give.
+%% random bytes for an address the chip's answer may not give; its first request goes
+%% to the core once the arming list is carried out.
 arm(#{sdio := Sdio} = Chip, #state{clm = Clm, entropy = Entropy} = State) ->
-    Armed = carry(start(erx_bwfm_bus:start(Sdio)), State),
-    {Said, Talk} = erx_bwfm_boot:talk(Chip, Clm, Entropy(6)),
-    said(Said, Armed#state{clm = <<>>, talk = Talk}).
+    {Effects, Bus} = erx_bwfm_bus:start(Sdio),
+    {[], Armed} = carry({Effects, done, Bus}, State),
+    {Notes, Next, Talk} = erx_bwfm_talk:start(Chip, Clm, Entropy(6)),
+    {Asked, Started} = talked(Notes, Next, [], Armed#state{clm = <<>>, talk = Talk}),
+    hand(Asked, Started).
 
 %% The bus core's answer to Input carried out.
-bus(Input, #state{bus = Bus} = State) ->
-    effects(fun(Running) -> carry(erx_bwfm_bus:next(Input, Bus), Running) end, State).
+bus(Input, State) ->
+    effects(fun(Running) -> step(Input, Running) end, State).
 
-%% A request of the firmware conversation.
-ask(Kind, Name, Buffer, #state{bus = Bus} = State) ->
-    carry(erx_bwfm_bus:next({request, Kind, Name, Buffer}, Bus), State).
+%% Input handed to the core and its answer carried out; then the request the
+%% conversation made on hearing a reply among the effects, handed to the core only now
+%% that the core waits for its next input.
+step(Input, #state{bus = Bus} = State) ->
+    {Asked, Carried} = carry(erx_bwfm_bus:next(Input, Bus), State),
+    hand(Asked, Carried).
+
+hand(Asked, State) ->
+    lists:foldl(fun step/2, State, Asked).
 
 %% The core's effects carried out in order, then what follows them: a read whose
-%% answers are its next input, nothing, or the end it names.
+%% answers are its next input, nothing, or the end it names. The effects run while the
+%% state holds no bus, so none of them can hand the core an input; they answer the
+%% requests the conversation made, for step/2 to hand over after them.
 carry({Effects, Then, Bus}, State) ->
-    then(Then, lists:foldl(fun effect/2, State#state{bus = Bus}, Effects)).
+    {Asked, Done} = lists:foldl(fun effect/2, {[], State#state{bus = none}}, Effects),
+    then(Then, Asked, Done#state{bus = Bus}).
 
-then({read, Steps}, #state{bus = Bus} = State) ->
-    carry(erx_bwfm_bus:next({ran, run(State, Steps)}, Bus), State);
-then(done, State) ->
-    State;
-then({stop, Why}, _State) ->
+then({read, Steps}, Asked, #state{bus = Bus} = State) ->
+    {More, Read} = carry(erx_bwfm_bus:next({ran, run(State, Steps)}, Bus), State),
+    {Asked ++ More, Read};
+then(done, Asked, State) ->
+    {Asked, State};
+then({stop, Why}, _Asked, _State) ->
     throw({stop, Why}).
 
-effect({write, Steps}, State) ->
+effect({write, Steps}, {Asked, State}) ->
     _ = run(State, Steps),
-    State;
-effect(rearm, State) ->
+    {Asked, State};
+effect(rearm, {Asked, State}) ->
     _ = run(State, [rearm]),
-    State;
-effect(more, State) ->
+    {Asked, State};
+effect(more, {Asked, State}) ->
     self() ! more,
-    State;
-effect({deadline, Asked}, State) ->
+    {Asked, State};
+effect({deadline, Asked}, {Made, State}) ->
     _ = erlang:start_timer(?ERX_BWFM_CONTROL_MS, self(), {control, Asked}),
-    State;
-effect({version, Version}, State) ->
+    {Made, State};
+effect({version, Version}, {Asked, State}) ->
     log("the firmware's protocol version is ~b, the host's ~b", [Version, ?ERX_BWFM_SDPCM_VERSION]),
-    State;
-effect({reply, Name, Answer}, #state{talk = Talk} = State) ->
-    {Said, Heard} = erx_bwfm_boot:heard(Name, Answer, Talk),
-    said(Said, State#state{talk = Heard}).
+    {Asked, State};
+effect({reply, _Name, Answer}, {Asked, #state{talk = Talk} = State}) ->
+    {Notes, Next, Heard} = erx_bwfm_talk:heard(Answer, Talk),
+    talked(Notes, Next, Asked, State#state{talk = Heard}).
 
-%% What the conversation says carried out in order: a request made, the firmware's text
-%% logged as one record of its bytes, unchanged, since the kernel log escapes them, the
-%% address logged with its source, the description held, or the end.
-said(Said, State) ->
-    lists:foldl(fun say/2, State, Said).
+%% What the conversation answers carried out: each note logged, the firmware's text as
+%% one record of its bytes, unchanged, since the kernel log escapes them, the address
+%% with its source, a setting passed over with its status; then its next request kept
+%% for the core, the description held, or the end.
+talked(Notes, Next, Asked, State) ->
+    lists:foreach(fun note/1, Notes),
+    case Next of
+        {ask, Kind, Name, Buffer} -> {Asked ++ [{request, Kind, Name, Buffer}], State};
+        {chip, Description} -> {Asked, State#state{chip = Description}};
+        {fail, Why} -> throw({stop, Why})
+    end.
 
-say({ask, Kind, Name, Buffer}, State) ->
-    ask(Kind, Name, Buffer, State);
-say({text, Label, Text}, State) ->
-    text_line(Label, Text),
-    State;
-say({address, Source, Mac}, State) ->
-    log("address ~s (~s)", [lists:join($:, [io_lib:format("~2.16.0b", [B]) || <<B>> <= Mac]), Source]),
-    State;
-say({chip, Description}, State) ->
-    State#state{chip = Description};
-say({fail, Why}, _State) ->
-    throw({stop, Why}).
+note({text, Label, Text}) ->
+    text_line(Label, Text);
+note({address, Source, Mac}) ->
+    log("address ~s (~s)", [lists:join($:, [io_lib:format("~2.16.0b", [B]) || <<B>> <= Mac]), Source]);
+note({passed_over, Name, Status}) ->
+    log("the firmware refused ~s with ~b; passed over", [Name, Status]).
 
 %%% Effects
-
-start({Effects, Bus}) ->
-    {Effects, done, Bus}.
-
 
 %% A step of the running firmware, whose failures end the process with their reason.
 effects(Step, State) ->

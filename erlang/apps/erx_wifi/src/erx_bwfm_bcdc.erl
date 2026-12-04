@@ -20,7 +20,7 @@ read through the generated codec, which refuses a flag bit no range names.
 
 -include("generated/erx_abi.hrl").
 
--export([new/0, request/5, pending/1, reply/2, data/1, data_header/1, text/1, words/1]).
+-export([new/0, request/5, pending/1, reply/2, data/1, data_header/1, text/1]).
 
 -export_type([control/0, reason/0, data_reason/0]).
 
@@ -50,19 +50,17 @@ new() ->
 
 -doc """
 A control request of Command, to get or set, carrying Payload, for interface 0,
-and the reply it waits for, under the caller's Tag; `busy` while another is in
-flight.
+and the reply it waits for, under the caller's Tag. It is made only while no
+request is in flight, which the bus core keeps.
 """.
--spec request(get | set, non_neg_integer(), binary(), term(), control()) -> {ok, binary(), control()} | busy.
+-spec request(get | set, non_neg_integer(), binary(), term(), control()) -> {ok, binary(), control()}.
 request(Kind, Command, Payload, Tag, #control{id = Id, pending = none}) ->
     Header = erx_abi_layout:encode(bwfm_bcdc_control,
                                    #{command => Command, length => byte_size(Payload),
                                      flags => #{error => 0, set => set(Kind), interface => 0, id => Id},
                                      status => 0}),
     {ok, <<Header/binary, Payload/binary>>,
-     #control{id = (Id + 1) rem (?ERX_BWFM_BCDC_CONTROL_FLAGS_ID_MAX + 1), pending = {Id, byte_size(Payload), Tag}}};
-request(_Kind, _Command, _Payload, _Tag, #control{}) ->
-    busy.
+     #control{id = (Id + 1) rem (?ERX_BWFM_BCDC_CONTROL_FLAGS_ID_MAX + 1), pending = {Id, byte_size(Payload), Tag}}}.
 
 -doc "The tag of the request in flight, `none` when there is none.".
 -spec pending(control()) -> term().
@@ -119,14 +117,6 @@ text(Body) ->
     case binary:match(Body, <<0>>) of
         {End, 1} -> {ok, binary_part(Body, 0, End)};
         nomatch -> {drop, {bcdc, text}}
-    end.
-
--doc "A word-list answer, such as `cap`'s: the text's words, split at spaces.".
--spec words(binary()) -> {ok, [binary()]} | {drop, reason()}.
-words(Body) ->
-    case text(Body) of
-        {ok, Text} -> {ok, binary:split(Text, <<" ">>, [global, trim_all])};
-        Drop -> Drop
     end.
 
 match(<<Header:?CONTROL/binary, Body/binary>>, #control{pending = Pending}) ->
