@@ -536,6 +536,7 @@ a_refused_address_is_replaced_test_() ->
 %% that each seeded fault fails its own, over synthetic files of 616,233, 2,048 and
 %% 2,676 bytes.
 -define(S, 616233).
+-define(SPARE, 1000).
 
 %% At most 2 x ceil(S / 65,536) + 2 lists for the files and 32 for the rest.
 files_take_their_lists_test_() ->
@@ -554,13 +555,13 @@ files_cross_once_each_way_test_() ->
 
 %% Every write of more than 64 bytes, the size up to which the emulator copies a part
 %% into the process's heap, is a part of the firmware file's binary or of the NVRAM
-%% image's; the padded tail is at most 64 bytes.
+%% image's binary, never a copy; the padded tail is at most 64 bytes.
 files_are_written_from_their_binaries_test_() ->
     {timeout, 120, fun() ->
         #{steps := Steps, nvram := N} = loaded(),
         ?assertEqual([], [{byte_size(D), binary:referenced_byte_size(D)}
                           || {write, 1, _, D, _} <- Steps, byte_size(D) > 64,
-                             not lists:member(binary:referenced_byte_size(D), [?S, N])])
+                             not lists:member(binary:referenced_byte_size(D), [?S + ?SPARE, N])])
     end}.
 
 %% The conversation sends ceil(C / 1,400) clmload requests and every other request once,
@@ -596,20 +597,22 @@ files_are_read_once_each_test_() ->
                          ok = file:write_file(filename:join([App, "priv", Name]), Bytes),
                          ok = application:set_env(erx_wifi, Name, atom_to_list(Name))
                      end, files(70000)),
-        true = code:add_patha(filename:join(App, "ebin")),
-        Host = host(cyw43455(#{})),
         Test = self(),
-        _ = erlang:trace_pattern({file, read_file, 1}, true, [call_count]),
         try
+            true = code:add_patha(filename:join(App, "ebin")),
+            Host = host(cyw43455(#{})),
+            _ = erlang:trace_pattern({file, read_file, 1}, true, [call_count]),
             {ok, Chip} = erx_bwfm:start_link(#{facet => fun() -> {ok, facet(Test)} end, pace => ?PACE,
                                                entropy => fun(6) -> <<1, 2, 3, 4, 5, 6>> end}),
             _ = description(Chip, 100),
             ?assertEqual({call_count, 3}, erlang:trace_info({file, read_file, 1}, call_count)),
-            stop(Chip)
+            stop(Chip),
+            stop(Host)
         after
             _ = erlang:trace_pattern({file, read_file, 1}, false, [call_count]),
             _ = code:del_path(filename:join(App, "ebin")),
-            stop(Host)
+            _ = [application:unset_env(erx_wifi, Name) || Name <- [firmware, nvram, clm]],
+            _ = file:del_dir_r(filename:dirname(App))
         end
     end}.
 
@@ -626,9 +629,11 @@ loaded() ->
     #{file_lists => FileLists, rest => Rest, steps => lists:append([Ss || {_, Ss} <- FileLists]),
       nvram => byte_size(Image)}.
 
-%% The firmware copied to a binary of exactly S bytes, so its parts reference S.
+%% The firmware as the first S bytes of a binary ?SPARE bytes longer, so its parts, and only
+%% they, reference S + ?SPARE bytes: a copy of the image references S.
 counted_files() ->
-    #{firmware => binary:copy(firmware(?S)), nvram => nvram_text(2048), clm => clm(2676)}.
+    Backing = binary:copy(<<(firmware(?S))/binary, 0:(?SPARE * 8)>>),
+    #{firmware => binary:part(Backing, 0, ?S), nvram => nvram_text(2048), clm => clm(2676)}.
 
 %% Log lines taken until Line, at most Tries of them.
 await_line(_Line, 0) -> none;

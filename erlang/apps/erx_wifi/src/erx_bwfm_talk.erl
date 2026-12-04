@@ -19,8 +19,9 @@ one request waiting in the bus's queue:
 * the 13 settings but `up`, the event mask extended when `cap` names `sae_ext`;
 * then the description.
 
-Every request but `mfp` must be answered with status 0, but for the settings
-whose refusal both OpenBSD and brcmfmac pass over: `txbf`, `ap` 0 and the
+Every request must be answered with status 0, but for `mfp`, `cur_etheraddr`'s
+read, whose refusal is replaced like any answer that could not be this board's
+address, and the settings whose refusal both OpenBSD and brcmfmac pass over: `txbf`, `ap` 0 and the
 offloads `arp_ol`, `arpoe` and `ndoe`, whose refusal is logged and the next
 setting made. `mfp` answered at all is the chip's PMF.
 

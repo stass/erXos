@@ -376,8 +376,8 @@ placed(#{files := {Firmware, Text}, ram := Ram} = Facts) ->
                        {error, Reason} -> throw(Reason)
                    end,
     byte_size(Firmware) >= 4 orelse throw({firmware, short}),
-    Padded = 4 * ((byte_size(Firmware) + 3) div 4),
-    Padded + byte_size(Image) =< Ram orelse throw(too_large),
+    Placed = 4 * ((byte_size(Firmware) + 3) div 4),
+    Placed + byte_size(Image) =< Ram orelse throw(too_large),
     Top = ?ERX_BWFM_CR4_RAM_BASE + Ram,
     maps:remove(files, Facts#{firmware => regions(?ERX_BWFM_CR4_RAM_BASE, Firmware),
                               nvram => [{Top - byte_size(Image), Image}], mac => Mac}).
@@ -390,11 +390,11 @@ regions(Base, Firmware) when byte_size(Firmware) rem 4 =:= 0 ->
 regions(Base, Firmware) ->
     Whole = byte_size(Firmware) - byte_size(Firmware) rem ?BLOCK,
     <<Body:Whole/binary, Tail/binary>> = Firmware,
-    [{Address, Bytes} || {Address, Bytes} <- [{Base, Body}, {Base + Whole, <<Tail/binary, 0:((-byte_size(Tail)) band 3)/unit:8>>}],
-                         Bytes =/= <<>>].
+    Padded = <<Tail/binary, 0:((-byte_size(Tail)) band 3)/unit:8>>,
+    [{Address, Bytes} || {Address, Bytes} <- [{Base, Body}, {Base + Whole, Padded}], Bytes =/= <<>>].
 
-%% A file's regions cut at each backplane window's end, the pieces in one window
-%% together, two windows to a list.
+%% A file's step lists: its regions cut at each backplane window's end, the pieces in one
+%% window together, two windows to a list.
 lists_of(Regions) ->
     Pieces = lists:append([windows(Address, Bytes) || {Address, Bytes} <- Regions]),
     [lists:append(Pair) || Pair <- pairs(by_window(Pieces))].

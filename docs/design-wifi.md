@@ -1086,8 +1086,10 @@ brcmfmac `common.c:296-301`), when that answer could be this board's
 own: unicast, not zero, not Broadcom's default `00:90:4c:c5:12:38`,
 which brcmfmac replaces (`common.c:258, 303-311`), and not the NVRAM
 text's `macaddr`, which the pinned file gives every Pi alike
-(`brcmfmac43455-sdio.txt` line 9, `b8:27:eb:74:f2:6c`). Any other answer
-is replaced: the chip process makes a random address from
+(`brcmfmac43455-sdio.txt` line 9, `b8:27:eb:74:f2:6c`). Any other answer,
+and a refusal, is replaced; both drivers end on a refusal (`bwfm.c:261-264`;
+`common.c:298-302`), but a refused read leaves the interface no address of
+the board's own, which is the case the random address exists for: the chip process makes a random address from
 `erx_bytes:entropy/1`, as the Bluetooth domain makes its own
 ([design-bluetooth.md](design-bluetooth.md#the-identity-address)),
 unicast and locally administered (the first byte's two low bits `10`;
@@ -1235,7 +1237,7 @@ sent them, before any control request the station sent after them
 **Settings.** Before the station's first command the process sets what
 OpenBSD's `bwfm_init` sets (`bwfm.c:435-578`): the event mask, the
 power-save mode, the join preference, `mpc`, `txbf`, infrastructure
-mode, no access point, every offload off (`arp_ol`, `arpoe`, `ndoe`,
+mode, no access point, every offload asked off (`arp_ol`, `arpoe`, `ndoe`,
 `toe`) and `sup_wpa` 0; and `roam_off` 1, so the firmware never roams on
 its own and the station chooses every BSS, as Raspberry Pi OS asks of
 brcmfmac with `roamoff=1` (`rpi-brcmfmac.conf`; brcmfmac

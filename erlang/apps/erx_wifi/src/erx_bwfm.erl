@@ -195,8 +195,8 @@ arm(#{sdio := Sdio} = Chip, #state{clm = Clm, entropy = Entropy} = State) ->
     {Effects, Bus} = erx_bwfm_bus:start(Sdio),
     {[], Armed} = carry({Effects, done, Bus}, State),
     {Notes, Next, Talk} = erx_bwfm_talk:start(Chip, Clm, Entropy(6)),
-    {Asked, Started} = talked(Notes, Next, [], Armed#state{clm = <<>>, talk = Talk}),
-    hand(Asked, Started).
+    {Requests, Started} = talked(Notes, Next, [], Armed#state{clm = <<>>, talk = Talk}),
+    hand(Requests, Started).
 
 %% The bus core's answer to Input carried out.
 bus(Input, State) ->
@@ -206,56 +206,56 @@ bus(Input, State) ->
 %% conversation made on hearing a reply among the effects, handed to the core only now
 %% that the core waits for its next input.
 step(Input, #state{bus = Bus} = State) ->
-    {Asked, Carried} = carry(erx_bwfm_bus:next(Input, Bus), State),
-    hand(Asked, Carried).
+    {Requests, Carried} = carry(erx_bwfm_bus:next(Input, Bus), State),
+    hand(Requests, Carried).
 
-hand(Asked, State) ->
-    lists:foldl(fun step/2, State, Asked).
+hand(Requests, State) ->
+    lists:foldl(fun step/2, State, Requests).
 
 %% The core's effects carried out in order, then what follows them: a read whose
 %% answers are its next input, nothing, or the end it names. The effects run while the
 %% state holds no bus, so none of them can hand the core an input; they answer the
 %% requests the conversation made, for step/2 to hand over after them.
 carry({Effects, Then, Bus}, State) ->
-    {Asked, Done} = lists:foldl(fun effect/2, {[], State#state{bus = none}}, Effects),
-    then(Then, Asked, Done#state{bus = Bus}).
+    {Requests, Done} = lists:foldl(fun effect/2, {[], State#state{bus = none}}, Effects),
+    then(Then, Requests, Done#state{bus = Bus}).
 
-then({read, Steps}, Asked, #state{bus = Bus} = State) ->
+then({read, Steps}, Requests, #state{bus = Bus} = State) ->
     {More, Read} = carry(erx_bwfm_bus:next({ran, run(State, Steps)}, Bus), State),
-    {Asked ++ More, Read};
-then(done, Asked, State) ->
-    {Asked, State};
-then({stop, Why}, _Asked, _State) ->
+    {Requests ++ More, Read};
+then(done, Requests, State) ->
+    {Requests, State};
+then({stop, Why}, _Requests, _State) ->
     throw({stop, Why}).
 
-effect({write, Steps}, {Asked, State}) ->
+effect({write, Steps}, {Requests, State}) ->
     _ = run(State, Steps),
-    {Asked, State};
-effect(rearm, {Asked, State}) ->
+    {Requests, State};
+effect(rearm, {Requests, State}) ->
     _ = run(State, [rearm]),
-    {Asked, State};
-effect(more, {Asked, State}) ->
+    {Requests, State};
+effect(more, {Requests, State}) ->
     self() ! more,
-    {Asked, State};
-effect({deadline, Asked}, {Made, State}) ->
+    {Requests, State};
+effect({deadline, Asked}, {Requests, State}) ->
     _ = erlang:start_timer(?ERX_BWFM_CONTROL_MS, self(), {control, Asked}),
-    {Made, State};
-effect({version, Version}, {Asked, State}) ->
+    {Requests, State};
+effect({version, Version}, {Requests, State}) ->
     log("the firmware's protocol version is ~b, the host's ~b", [Version, ?ERX_BWFM_SDPCM_VERSION]),
-    {Asked, State};
-effect({reply, _Name, Answer}, {Asked, #state{talk = Talk} = State}) ->
+    {Requests, State};
+effect({reply, _Name, Answer}, {Requests, #state{talk = Talk} = State}) ->
     {Notes, Next, Heard} = erx_bwfm_talk:heard(Answer, Talk),
-    talked(Notes, Next, Asked, State#state{talk = Heard}).
+    talked(Notes, Next, Requests, State#state{talk = Heard}).
 
 %% What the conversation answers carried out: each note logged, the firmware's text as
 %% one record of its bytes, unchanged, since the kernel log escapes them, the address
 %% with its source, a setting passed over with its status; then its next request kept
 %% for the core, the description held, or the end.
-talked(Notes, Next, Asked, State) ->
+talked(Notes, Next, Requests, State) ->
     lists:foreach(fun note/1, Notes),
     case Next of
-        {ask, Kind, Name, Buffer} -> {Asked ++ [{request, Kind, Name, Buffer}], State};
-        {chip, Description} -> {Asked, State#state{chip = Description}};
+        {ask, Kind, Name, Buffer} -> {Requests ++ [{request, Kind, Name, Buffer}], State};
+        {chip, Description} -> {Requests, State#state{chip = Description}};
         {fail, Why} -> throw({stop, Why})
     end.
 
