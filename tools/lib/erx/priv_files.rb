@@ -8,7 +8,7 @@ require_relative 'manifest'
 module Erx
   # Third-party data files an application reads from its own priv/ directory, which an
   # image carries only when its manifest names them (docs/design-bluetooth.md, "The
-  # bring-up"; docs/design.md, "Licenses and notices"). Each kind of file is a row of
+  # bring-up"; docs/design-wifi.md, "The chip"; docs/design.md, "Licenses and notices"). Each kind of file is a row of
   # TABLE: the application, the application key of a domain row's arguments whose value
   # names the file (`-erx_bt patch 'BCM4345C0.hcd'`), the deps.lock file source that pins
   # it and the one that pins its license's text. The file packed is the one the fetch step
@@ -32,7 +32,17 @@ module Erx
     # code:priv_dir(erx_bt) (docs/design-bluetooth.md, "The Pi 4's patch and its license").
     BT_PATCH = Kind.new(application: 'erx_bt', key: 'patch', source: 'cypress-bt-bcm4345c0',
                         license_source: 'cypress-bt-license')
-    TABLE = [BT_PATCH].freeze
+    # The Pi 4's WiFi firmware, CLM blob and NVRAM text, which erx_bwfm reads from
+    # code:priv_dir(erx_wifi) under its firmware, clm and nvram parameters
+    # (docs/design-wifi.md, "The chip", "The files"); the Bluetooth patch's license text
+    # covers them too.
+    WIFI_FIRMWARE = Kind.new(application: 'erx_wifi', key: 'firmware', source: 'cypress-wifi-cyfmac43455-firmware',
+                             license_source: 'cypress-bt-license')
+    WIFI_CLM = Kind.new(application: 'erx_wifi', key: 'clm', source: 'cypress-wifi-cyfmac43455-clm',
+                        license_source: 'cypress-bt-license')
+    WIFI_NVRAM = Kind.new(application: 'erx_wifi', key: 'nvram', source: 'cypress-wifi-brcmfmac43455-nvram',
+                          license_source: 'cypress-bt-license')
+    TABLE = [BT_PATCH, WIFI_FIRMWARE, WIFI_CLM, WIFI_NVRAM].freeze
 
     # The value init gives the application: an Erlang quoted atom of a plain file name,
     # with no directory part, so that joined onto the priv directory it names a file in it.
@@ -67,14 +77,14 @@ module Erx
       end
     end
 
-    # The fetched file of source id; the refusal of one not fetched says that fetching it
-    # accepts the file's license, whose text the kind's license source pins.
+    # The fetched file of source id; the refusal of one not fetched names the command that
+    # fetches it with its license's text, which the kind's license source pins.
     def fetched(dependencies, id, kind:)
       dependencies.fetched_file(id)
     rescue Error => e
       raise Error, "#{kind.flag} #{kind.key} needs #{id}: #{e.message.sub(/; run .*\z/m, '')}; run " \
-                   "`ruby tools/erx fetch --source #{kind.source} --source #{kind.license_source}`, which accepts " \
-                   "the license whose text #{kind.license_source} pins"
+                   "`ruby tools/erx fetch --source #{kind.source} --source #{kind.license_source}`, which fetches " \
+                   "it with its license's text"
     end
     private_class_method :fetched
 

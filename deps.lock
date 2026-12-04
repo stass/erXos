@@ -373,6 +373,36 @@
       "status": "permanent"
     },
     {
+      "id": "cypress-wifi-cyfmac43455-firmware",
+      "kind": "file",
+      "version": "b1833f18a816",
+      "url": "https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/b1833f18a816cf8fd73ca86e27f9eecea11bf991/debian/added-firmware/cypress/cyfmac43455-sdio-standard.bin",
+      "sha256": "eaff8d2b6d2501bb5c477ba343900c7487af915898eac13bc91b33b1285dadce",
+      "filename": "cyfmac43455-sdio-standard.bin",
+      "license": "LicenseRef-Cypress-driver",
+      "status": "permanent"
+    },
+    {
+      "id": "cypress-wifi-cyfmac43455-clm",
+      "kind": "file",
+      "version": "b1833f18a816",
+      "url": "https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/b1833f18a816cf8fd73ca86e27f9eecea11bf991/debian/added-firmware/cypress/cyfmac43455-sdio.clm_blob",
+      "sha256": "9823842cae9fb9a5dd1e5fb31f595516ec7deee341354bef30bb3026eee29cc1",
+      "filename": "cyfmac43455-sdio.clm_blob",
+      "license": "LicenseRef-Cypress-driver",
+      "status": "permanent"
+    },
+    {
+      "id": "cypress-wifi-brcmfmac43455-nvram",
+      "kind": "file",
+      "version": "b1833f18a816",
+      "url": "https://raw.githubusercontent.com/RPi-Distro/firmware-nonfree/b1833f18a816cf8fd73ca86e27f9eecea11bf991/debian/added-firmware/brcm/brcmfmac43455-sdio.txt",
+      "sha256": "ca709be81a78bdb6932936374f39943acbd7af07fae6151011127599a3ce9e3d",
+      "filename": "brcmfmac43455-sdio.txt",
+      "license": "LicenseRef-Cypress-driver",
+      "status": "permanent"
+    },
+    {
       "id": "rpi-firmware-start4",
       "kind": "file",
       "version": "1.20260915",

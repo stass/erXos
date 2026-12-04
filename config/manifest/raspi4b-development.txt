@@ -644,7 +644,10 @@ service bt_state
 # answer's facets, and its chip process, erx_bwfm, attaches through wifi_sdio, waiting
 # out with erx_ladder's pause a facet not yet installed. The application's end ends the
 # domain, and the domain service restarts it within restarts, 5 in 600 s, as the
-# Bluetooth domain's (docs/design-wifi.md, "Failure handling"). The runtime limits, the
+# Bluetooth domain's (docs/design-wifi.md, "Failure handling"). The row's -erx_wifi
+# words name the chip's firmware, NVRAM text and CLM blob, which the image build packs
+# into erx_wifi's priv from their deps.lock pins (docs/design-wifi.md, "The chip", "The
+# files"). The runtime limits, the
 # share and the limits are the Bluetooth domain's, its 32 MiB and its share's 50 mcpu on
 # CPU 0 measured on neither board (docs/todo-performance.md); with the Bluetooth
 # domain's 50 mcpu and these, the configured domains' grants take 2,250 mcpu of the
@@ -697,7 +700,7 @@ domain wifi
   release @artifact.wifi
   restarts 5
   restart_period_s 600
-  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -eval {ok,_}=application:ensure_all_started(erx_wifi,permanent)"
+  args "-- -root / -bindir /bin -progname erl -home / -nouser -nocookie -no_epmd -proto_dist erx -erx_wifi firmware 'cyfmac43455-sdio-standard.bin' nvram 'brcmfmac43455-sdio.txt' clm 'cyfmac43455-sdio.clm_blob' -eval {ok,_}=application:ensure_all_started(erx_wifi,permanent)"
 # wifi_sdio: the SDIO host's `sdio` interface (docs/design-wifi.md, "The `sdio` interface"),
 # served by the storage domain, which holds the legacy controller's record, through the
 # mint it names when this row declares the service (erx_sdio), and granted to the WiFi

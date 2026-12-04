@@ -24,6 +24,14 @@ class PrivFilesTest < Minitest::Test
   PATCH = "\x4c\xfc\x03abc\x4e\xfc\x00".b
   LICENSE_TEXT = "stand-in for the Cypress driver license\n"
   BT_ARGS = %w[-- -root / -eval ok=erx_bt_top:start_stack()].freeze
+  # The WiFi domain's files by the key that names each: the source that pins it and its name.
+  WIFI_FILES = { 'firmware' => %w[cypress-wifi-cyfmac43455-firmware cyfmac43455-sdio-standard.bin],
+                 'nvram' => %w[cypress-wifi-brcmfmac43455-nvram brcmfmac43455-sdio.txt],
+                 'clm' => %w[cypress-wifi-cyfmac43455-clm cyfmac43455-sdio.clm_blob] }.freeze
+  WIFI_ARGS = ['-erx_wifi', *WIFI_FILES.flat_map { |key, (_, name)| [key, "'#{name}'"] }, '-eval', 'ok'].freeze
+  WIFI_NAMED = [Erx::PrivFiles::Named.new(kind: Erx::PrivFiles::WIFI_FIRMWARE, name: 'cyfmac43455-sdio-standard.bin'),
+                Erx::PrivFiles::Named.new(kind: Erx::PrivFiles::WIFI_CLM, name: 'cyfmac43455-sdio.clm_blob'),
+                Erx::PrivFiles::Named.new(kind: Erx::PrivFiles::WIFI_NVRAM, name: 'brcmfmac43455-sdio.txt')].freeze
 
   def setup
     @root = File.realpath(Dir.mktmpdir('erx-priv-files-'))
@@ -31,7 +39,8 @@ class PrivFilesTest < Minitest::Test
     FileUtils.mkdir_p(@cache)
     @patch = pin('cypress-bt-bcm4345c0', 'BCM4345C0.hcd', PATCH, license: 'LicenseRef-Cypress-driver')
     @license = pin('cypress-bt-license', 'LICENCE.cypress', LICENSE_TEXT, license: 'LicenseRef-Cypress-driver')
-    File.write(File.join(@root, 'deps.lock'), JSON.generate('version' => 1, 'sources' => [@patch, @license]))
+    @wifi = WIFI_FILES.map { |key, (id, name)| pin(id, name, "stand-in #{key}\n".b, license: 'LicenseRef-Cypress-driver') }
+    File.write(File.join(@root, 'deps.lock'), JSON.generate('version' => 1, 'sources' => [@patch, @license, *@wifi]))
   end
 
   def teardown
@@ -122,17 +131,47 @@ end
   def test_an_unpinned_or_unfetched_patch_is_refused
     named = Erx::PrivFiles.named([bt_row('-erx_bt', 'patch', "'BCM4345C0.hcd'")])
     error = assert_raises(Erx::Error) { Erx::PrivFiles.place(named, dependencies: dependencies) }
-    assert_match(/source cypress-bt-bcm4345c0 is not fetched; .*fetch --source cypress-bt-bcm4345c0 --source cypress-bt-license`, which accepts/, error.message)
+    assert_match(/source cypress-bt-bcm4345c0 is not fetched; .*fetch --source cypress-bt-bcm4345c0 --source cypress-bt-license`, which fetches it with/, error.message)
     File.write(File.join(@root, 'deps.lock'), JSON.generate('version' => 1, 'sources' => [@license]))
     assert_raises(Erx::Error) { Erx::PrivFiles.place(named, dependencies: dependencies) }
   end
 
-  # The boards' manifests: the Pi 4's Bluetooth row names its patch and manufacturer, and
-  # QEMU virt's names none, so its images and the browser demo carry no patch.
-  def test_the_pi_4_manifest_names_the_patch_and_qemu_virt_none
+  # The WiFi domain's row names its three files in one -erx_wifi flag, as init reads
+  # several pairs of one application; each is placed from its own pin, under its pin's
+  # license, with the one license text as its notice, and is the input LicenseCheck admits.
+  def test_the_wifi_row_places_its_three_files_each_admitted_by_the_license_table
+    named = Erx::PrivFiles.named([WIFI_ARGS])
+    assert_equal WIFI_NAMED, named
+    placed = Erx::PrivFiles.place(named, dependencies: fetched)
+    assert_equal %w[erx_wifi], placed.map(&:application).uniq
+    placed.zip(named).each do |file, name|
+      assert_equal File.join(@root, 'build/third_party', name.kind.source, name.name), file.path
+      assert_equal "stand-in #{name.kind.key}\n", File.read(file.path)
+      assert_equal "#{name.kind.source} #{name.name}", file.label
+      assert_equal LICENSE_TEXT, File.read(file.notice)
+      Erx::BuildKind::ALL.each do |kind|
+        assert Erx::LicenseCheck.exempt?(status: file.status, label: file.label, license: file.license,
+                                         path: file.path.delete_prefix("#{@root}/"), build_kind: kind), [name, kind].inspect
+      end
+    end
+  end
+
+  # Seeded fault: the minimal image, a file of the same directory that the pin does not
+  # name, is refused rather than packed under the standard image's pin.
+  def test_a_wifi_firmware_other_than_the_pinned_one_is_refused
+    named = Erx::PrivFiles.named([['-erx_wifi', 'firmware', "'cyfmac43455-sdio-minimal.bin'"]])
+    error = assert_raises(Erx::Error) { Erx::PrivFiles.place(named, dependencies: fetched) }
+    assert_match(/-erx_wifi firmware names cyfmac43455-sdio-minimal\.bin, but deps\.lock pins cyfmac43455-sdio-standard\.bin/,
+                 error.message)
+  end
+
+  # The boards' manifests: the Pi 4's Bluetooth row names its patch and manufacturer and
+  # its WiFi row the chip's three files, and QEMU virt's names none, so its images and the
+  # browser demo carry no Cypress file.
+  def test_the_pi_4_manifest_names_the_patch_and_wifi_files_and_qemu_virt_none
     pi = Erx::Platform.load(root: ROOT, name: 'raspi4b').manifest_source(ROOT)
     named = Erx::PrivFiles.named(Erx::Manifest.domain_args(source: pi, codec: codec))
-    assert_equal [Erx::PrivFiles::Named.new(kind: Erx::PrivFiles::BT_PATCH, name: 'BCM4345C0.hcd')], named
+    assert_equal [Erx::PrivFiles::Named.new(kind: Erx::PrivFiles::BT_PATCH, name: 'BCM4345C0.hcd'), *WIFI_NAMED], named
     virt = Erx::Platform.development(ROOT).manifest_source(ROOT)
     assert_empty Erx::PrivFiles.named(Erx::Manifest.domain_args(source: virt, codec: codec))
   end

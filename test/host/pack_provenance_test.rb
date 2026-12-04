@@ -576,6 +576,25 @@ class PackProvenanceTest < Minitest::Test
     end
   end
 
+  # Each of the Pi 4's WiFi files enters every build kind under Cypress's driver license at
+  # its own path alone; another license on it, or one file under another's path, is refused
+  # (LicenseCheck::WIFI_FIRMWARE, WIFI_CLM, WIFI_NVRAM).
+  def test_the_wifi_files_enter_under_their_license_at_their_paths_alone
+    files = { 'cypress-wifi-cyfmac43455-firmware' => 'cyfmac43455-sdio-standard.bin',
+              'cypress-wifi-cyfmac43455-clm' => 'cyfmac43455-sdio.clm_blob',
+              'cypress-wifi-brcmfmac43455-nvram' => 'brcmfmac43455-sdio.txt' }
+    files.to_a.product(%w[development release]).each do |(source, name), kind|
+      input = { license: 'LicenseRef-Cypress-driver', label: "#{source} #{name}", status: 'permanent' }
+      record = resolve_registered_at("build/third_party/#{source}/#{name}", build_kind: kind, **input).first
+      assert_equal 'LicenseRef-Cypress-driver', record.fetch('license')
+      [["build/third_party/#{source}/#{name}", input.merge(license: 'LicenseRef-Cypress-firmware')],
+       ["build/third_party/#{source}/cyfmac43455-sdio-minimal.bin", input]].each do |at, changed|
+        error = assert_raises(Erx::Error, [source, at, kind].inspect) { resolve_registered_at(at, build_kind: kind, **changed) }
+        assert_match(/no permitted grant/, error.message)
+      end
+    end
+  end
+
   # The Doom example's archive, attributed whole under the label the image build gives it, as
   # the one input of an image registered as example, at the path the image build writes it
   # (EXAMPLE_ARCHIVE) unless at names another.

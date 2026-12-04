@@ -50,17 +50,30 @@ module Erx
     EXAMPLE = Row.new(status: DependencyStatus::EXAMPLE, label: EXAMPLE_LABEL, licenses: EXAMPLE_LICENSES,
                       path: EXAMPLE_ARCHIVE, build_kinds: DEVELOPMENT_ONLY)
 
-    # The Pi 4's Bluetooth controller patch, a data file of erx_bt's priv/ in the images
-    # whose manifest names it (PrivFiles::BT_PATCH), under Cypress's driver license, which
-    # is accepted for this one file (docs/design-bluetooth.md, "The Pi 4's patch and its
-    # license"): the file the fetch step verified against its deps.lock pin, under the
-    # label PrivFiles gives it, in every build kind.
-    BT_PATCH = Row.new(status: DependencyStatus::PERMANENT, label: 'cypress-bt-bcm4345c0 BCM4345C0.hcd',
-                       licenses: ['LicenseRef-Cypress-driver'].freeze,
-                       path: 'build/third_party/cypress-bt-bcm4345c0/BCM4345C0.hcd', build_kinds: BuildKind::ALL)
+    # A data file of the Pi 4's radio chip that PrivFiles places in an application's priv/
+    # in the images whose manifest names it, under Cypress's driver license, which is
+    # accepted for these files alone: the file the fetch step verified against the deps.lock
+    # pin source, named file, at the path the fetch step publishes it, under the label
+    # PrivFiles gives it, in every build kind.
+    def self.cypress_file(source, file)
+      Row.new(status: DependencyStatus::PERMANENT, label: "#{source} #{file}",
+              licenses: ['LicenseRef-Cypress-driver'].freeze, path: "build/third_party/#{source}/#{file}",
+              build_kinds: BuildKind::ALL)
+    end
+    private_class_method :cypress_file
+
+    # The Bluetooth controller patch (PrivFiles::BT_PATCH; docs/design-bluetooth.md, "The
+    # Pi 4's patch and its license").
+    BT_PATCH = cypress_file('cypress-bt-bcm4345c0', 'BCM4345C0.hcd')
+
+    # The WiFi firmware, CLM blob and NVRAM text (PrivFiles::WIFI_FIRMWARE, WIFI_CLM and
+    # WIFI_NVRAM; docs/design-wifi.md, "The chip", "The files").
+    WIFI_FIRMWARE = cypress_file('cypress-wifi-cyfmac43455-firmware', 'cyfmac43455-sdio-standard.bin')
+    WIFI_CLM = cypress_file('cypress-wifi-cyfmac43455-clm', 'cyfmac43455-sdio.clm_blob')
+    WIFI_NVRAM = cypress_file('cypress-wifi-brcmfmac43455-nvram', 'brcmfmac43455-sdio.txt')
 
     # The closed table of such inputs (docs/design.md, "Licenses and notices").
-    TABLE = [EXAMPLE, BT_PATCH].freeze
+    TABLE = [EXAMPLE, BT_PATCH, WIFI_FIRMWARE, WIFI_CLM, WIFI_NVRAM].freeze
 
     module_function
 
