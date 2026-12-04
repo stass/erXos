@@ -22,8 +22,8 @@ class ErxEtherTest < Minitest::Test
   FAULTS = {
     # A message of another link taken as this one's: a frame sent to a link that ended would
     # act on the offer that replaced it.
-    stale_ref_accepted: [TRANSPORT, 'lent(erx_ether:decode(Message, Ref, Mtu), T);',
-                         'lent(erx_ether:decode(Message, element(2, Message), Mtu), T);',
+    stale_ref_accepted: [TRANSPORT, "ref = Ref, mtu = Mtu} = T) ->\n    lent(erx_ether:decode(Message, Ref, Mtu), T);",
+                         "mtu = Mtu} = T) ->\n    lent(erx_ether:decode(Message, element(2, Message), Mtu), T);",
                          /a_stale_message_is_dropped_and_counted/],
     # A frames message past the credit the driver granted, taken: the driver's mailbox is
     # no longer bounded by its credit.

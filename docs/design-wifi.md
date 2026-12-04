@@ -2432,7 +2432,7 @@ medium. So the name, and the right to offer it, are the manifest's.
 
 | Operation | Request | Answer |
 | --- | --- | --- |
-| `offer` | `#{lladdr := <<_:48>>, mtu := 1280..1500, credit := 1..256}` | `{ok, #{driver := pid(), ref := Ref, credit := pos_integer()}}`; `{error, busy}` while an offer of this name lives; `{error, badarg}` |
+| `offer` | `#{lladdr := <<_:48>>, mtu := 1280..1500, credit := 1..256}` | `{ok, #{driver := pid(), ref := Ref, credit := pos_integer()}}`; `{error, busy}` while an offer of this name lives; `{error, badarg}`; `{error, failed}` when the link does not start |
 
 An offer starts the interface's link, a `temporary` child of
 `erx_net_interfaces`: `erx_net_driver` over the transport `erx_net_ether`,
@@ -2467,7 +2467,9 @@ than that credit is dropped whole as `over_credit`; the units of a
 message within it return at once, since the driver hands its batch on in
 the step that reads it; and a credit message returning more units than
 the driver has sent and not had back is dropped as `over_credit`, so
-neither side ever holds more than the other granted. A frames message
+the driver never holds more of the lender's credit than it granted;
+the receiving check bounds one message, not what a lender that ignores
+its credit queues across messages ([TODO.md](../TODO.md)). A frames message
 holds at most `ether_credit_max` entries, the bound the decoder checks
 before it walks the list. A message in another domain's envelope is
 dropped as `stranger`, and one of no message's shape as `malformed`.

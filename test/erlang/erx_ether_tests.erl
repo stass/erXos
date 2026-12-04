@@ -114,7 +114,7 @@ driver(Credit, Medium) ->
     {ok, #{state := down}, Tx} = erx_net_driver:attach(Driver, erx_net_credit:new(64)),
     {Driver, Ref, Tx}.
 
-stop(Driver) -> unlink(Driver), exit(Driver, shutdown).
+stop(Driver) -> gen_server:stop(Driver).
 
 received_frames_go_up_and_their_credit_returns() ->
     {Driver, Ref, _Tx} = driver(2, self()),

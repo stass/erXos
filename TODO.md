@@ -110,6 +110,13 @@ goes to the document of the subsystem its component pointer names.
 
 ## Security residuals
 
+* [Medium] erx_net_ether, the lent link's receive credit: the driver checks that one
+  frames message holds no more than the credit it granted and returns its units at once,
+  so a lender that sends without waiting for its credit queues without bound in the
+  driver's mailbox, and the network domain's end takes every link and grant. Give the
+  driver the grant's `max_heap_size` and have it end with the facet that started it
+  (docs/design-domains.md, "Processes a facet starts"), with the `wlan0` facet row that
+  states it (docs/design-wifi.md, "The `ether` interface and `wlan0`").
 * [Medium] erx_blk_sd_probe, the board probe's controller steps (development setting
   only): no host test shows that `probe_controller/1` sets the start's clock and counter
   again after a step raises; the catch path and the restore run outside a `try`, so
