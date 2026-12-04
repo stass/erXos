@@ -70,7 +70,7 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
 
 -include("generated/erx_abi.hrl").
 
--export([start_link/1, counts/0, counts/1]).
+-export([start_link/1, counts/0, counts/1, address_text/1]).
 -export([init/1, handle_continue/2, handle_call/3, handle_cast/2, handle_info/2]).
 
 -record(state, {
@@ -315,9 +315,15 @@ talked(Notes, Next, Requests, #state{station = Station} = State) ->
 note({text, Label, Text}) ->
     text_line(Label, Text);
 note({address, Source, Mac}) ->
-    log("address ~s (~s)", [lists:join($:, [io_lib:format("~2.16.0b", [B]) || <<B>> <= Mac]), Source]);
+    log("address ~s (~s)", [address_text(Mac), Source]);
 note({passed_over, Name, Status}) ->
     log("the firmware refused ~s with ~b; passed over", [Name, Status]).
+
+%% wlan0's hardware address in its colon form, as `ifconfig` prints an ether address: the
+%% one form this log and /proc/wifi (erx_wifi_records) show.
+-spec address_text(<<_:48>>) -> binary().
+address_text(Mac) ->
+    iolist_to_binary(lists:join($:, [io_lib:format("~2.16.0b", [Octet]) || <<Octet>> <= Mac])).
 
 %%% wlan0
 

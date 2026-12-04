@@ -66,16 +66,12 @@ station(Missed) when Missed =:= unknown; element(1, Missed) =:= timeout ->
 chip(#{id := Id, rev := Rev, firmware := Firmware, clm := Clm, cap := Cap, mfp := Mfp,
        address := {Source, Mac}}) ->
     #{chip => {ok, Id}, revision => {ok, Rev}, firmware => {ok, Firmware}, clm => {ok, Clm}, cap => {ok, Cap},
-      mfp => {ok, Mfp}, address => {ok, address(Mac)}, address_source => {ok, Source}};
+      mfp => {ok, Mfp}, address => {ok, erx_bwfm:address_text(Mac)}, address_source => {ok, Source}};
 chip(none) ->
     #{Key => unknown || Key <- chip_keys()}.
 
 chip_keys() ->
     [chip, revision, firmware, clm, cap, mfp, address, address_source].
-
-%% An address in its colon form, as `ifconfig` prints an ether address.
-address(Mac) ->
-    iolist_to_binary(lists:join($:, [io_lib:format("~2.16.0b", [Octet]) || <<Octet>> <= Mac])).
 
 %% The counts, each tagged reason as its words with its count, in the words' order.
 counts({ok, {Keeper, Counts}}) ->

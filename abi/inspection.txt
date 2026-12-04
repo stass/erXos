@@ -75,14 +75,17 @@ inspection 1
   # ntpd's sample from that server, "rtc" for the keeper's reading at boot,
   # "root" for a set.
   text clock_from 80
+  # A hardware address, a per-device identifier: six octets in hex joined by
+  # colons, as a Bluetooth address ("AA:BB:CC:DD:EE:FF") and wlan0's ether
+  # address ("02:0a:0b:0c:0d:fe", as ifconfig prints one) are written.
+  text hw_address 17
   # The Bluetooth stack (docs/design-bluetooth.md, "Inspection"): the
-  # controller's bring-up stage, what its bring-up read, an address as
-  # "AA:BB:CC:DD:EE:FF", a connection by its number, a bond by its id in hex,
-  # and the levels a link and a bond reach.
+  # controller's bring-up stage, what its bring-up read, an address as a
+  # hw_address, a connection by its number, a bond by its id in hex, and the
+  # levels a link and a bond reach.
   atoms bt_stage bringup ready
   integer bt_octet 0 255
   integer bt_word 0 0xffff
-  text bt_address 17
   integer bt_connection_id 0 0xffffffff
   text bt_bond_id 64
   atoms bt_link_level open encrypted authenticated bonded
@@ -100,7 +103,6 @@ inspection 1
   integer wifi_chip_rev 0 @bwfm_chip_rev_mask
   text wifi_text @bwfm_text_bytes
   list wifi_cap wifi_text 128
-  text wifi_address 17
   atoms wifi_address_source chip random
   text wifi_country 2
   atoms wifi_radio up down
@@ -292,8 +294,8 @@ inspection 1
     attr lmp_version bt_octet reporters runtime visible all build all projections shell,host,proc,web
     attr lmp_subversion bt_word reporters runtime visible all build all projections shell,host,proc,web
     attr patch name reporters runtime visible all build all projections shell,host,proc,web
-    attr address bt_address reporters runtime visible all build all projections shell,host,proc,web
-    attr identity bt_address reporters runtime visible all build all projections shell,host,proc,web
+    attr address hw_address reporters runtime visible all build all projections shell,host,proc,web
+    attr identity hw_address reporters runtime visible all build all projections shell,host,proc,web
     attr keeper proc_id reporters runtime visible all build all projections shell,host,proc,web
     attr framing_errors count reporters runtime visible all build all projections shell,host,proc,web
     attr dropped_events count reporters runtime visible all build all projections shell,host,proc,web
@@ -303,16 +305,16 @@ inspection 1
 
   # A connection of the Bluetooth domain, and a bond it keeps, never a key.
   kind bt_connection
-    attr peer bt_address reporters runtime visible all build all projections shell,host,proc,web
+    attr peer hw_address reporters runtime visible all build all projections shell,host,proc,web
     attr bond bt_bond_id reporters runtime visible all build all projections shell,host,proc,web
-    attr identity bt_address reporters runtime visible all build all projections shell,host,proc,web
+    attr identity hw_address reporters runtime visible all build all projections shell,host,proc,web
     attr level bt_link_level reporters runtime visible all build all projections shell,host,proc,web
     attr mtu bt_word reporters runtime visible all build all projections shell,host,proc,web
     attr subscriptions count reporters runtime visible all build all projections shell,host,proc,web
 
   kind bt_bond
     attr id bt_bond_id reporters runtime visible all build all projections shell,host,proc,web
-    attr identity bt_address reporters runtime visible all build all projections shell,host,proc,web
+    attr identity hw_address reporters runtime visible all build all projections shell,host,proc,web
     attr level bt_bond_level reporters runtime visible all build all projections shell,host,proc,web
 
   # The WiFi chip and its radio, reported by the runtime of the configured
@@ -326,8 +328,8 @@ inspection 1
     attr clm wifi_text reporters runtime visible any build all projections shell,host,proc,web
     attr cap wifi_cap reporters runtime visible any build all projections shell,host,proc,web
     attr mfp boolean reporters runtime visible any build all projections shell,host,proc,web
-    attr address wifi_address reporters runtime visible any build all projections shell,host,proc,web
-    attr address_source wifi_address_source reporters runtime visible any build all projections shell,host,proc,web
+    attr address hw_address reporters runtime visible all build all projections shell,host,proc,web
+    attr address_source wifi_address_source reporters runtime visible all build all projections shell,host,proc,web
     attr country wifi_country reporters runtime visible any build all projections shell,host,proc,web
     attr radio wifi_radio reporters runtime visible any build all projections shell,host,proc,web
     attr radio_reason wifi_radio_reason reporters runtime visible any build all projections shell,host,proc,web

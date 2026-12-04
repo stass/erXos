@@ -2393,7 +2393,7 @@ domain serves"); each source is asked within a third of
 
 | Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
 | --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, hardware address and its source, `chip` or `random`, country), the radio and why it is down, the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | the reason of the last join's end, the counters by reason, and the chip process's counts, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`) |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down, the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, and the chip process's counts, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`) |
 | `wifi scan` | each BSS's SSID, address, channel, signal, capabilities and elements: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
 | `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and its secret's hold and until when |
 
@@ -2406,7 +2406,12 @@ running `unknown`, for its own attributes alone.
 
 What a session may not read is what tells which networks the machine
 has secrets for and how its joins have failed: the verdicts, the saved
-networks, the holds and the reasons. The machine-wide scope is the
+networks, the holds and the reasons. Nor does `/proc` show a session
+the hardware address, an identifier of the device that follows the
+machine across networks, as it shows no session the Bluetooth addresses
+([design-bluetooth.md](design-bluetooth.md#inspection)); `ifconfig`
+reads it from the network stack, whose interface list gives it to every
+holder of `net` ([design-network-stack.md](design-network-stack.md#the-grant)). The machine-wide scope is the
 system shell's and, in a development build, root's session's
 ([design-live.md](design-live.md#inspection), "Scopes"); a
 scoped facet gets the public attributes of `wifi` and `wifi scan` and

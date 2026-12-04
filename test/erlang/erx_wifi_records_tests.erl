@@ -53,14 +53,16 @@ counts_are_named_by_their_words_test() ->
         record(view(none), {ok, {self(), #{{sdpcm, checksum} => 3, ready => 1, {ether, port_closed} => 2}}}),
     ?assertEqual({runtime, {ok, [{<<"ether port_closed">>, 2}, {<<"ready">>, 1}, {<<"sdpcm checksum">>, 3}]}}, Counts).
 
-%% A scoped reader reaches `[wifi]` and sees every attribute but the counts, which the
-%% machine-wide scope alone reads.
+%% A scoped reader reaches `[wifi]` and sees every attribute but the hardware address with
+%% its source, a per-device identifier, and the counts; the machine-wide scope reads them all.
 a_scoped_reader_sees_only_the_public_attributes_test() ->
     Record = record(view(description(<<"wl0">>)), {ok, {self(), #{ready => 1}}}),
     ?assertEqual({ok, machine}, erx_inspector:declared_reachable([wifi], erx_schema:resolve([wifi]), [7])),
     #{attrs := Scoped} = erx_inspector:scoped(Record, machine, [7]),
     #{attrs := All} = erx_inspector:scoped(Record, machine, all),
-    ?assertEqual([counts, keeper], lists:sort(maps:keys(All) -- maps:keys(Scoped))),
+    ?assertEqual([address, address_source, counts, keeper], lists:sort(maps:keys(All) -- maps:keys(Scoped))),
+    ?assertMatch(#{address := {runtime, {ok, <<"02:0a:0b:0c:0d:fe">>}},
+                   address_source := {runtime, {ok, random}}}, All),
     ?assert(maps:is_key(chip, Scoped)).
 
 %% The firmware's text reaches the record as the bytes it sent, controls included, and the

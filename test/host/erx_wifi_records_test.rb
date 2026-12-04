@@ -26,6 +26,12 @@ class ErxWifiRecordsTest < Minitest::Test
   Seed = Data.define(:fault, :file, :anchor, :replacement, :catching_case)
 
   SEEDS = [
+    Seed.new(fault: 'the address visible to a session', file: INSPECTION,
+             anchor: "attr address hw_address reporters runtime visible all build all projections shell,host,proc,web\n" \
+                     '    attr address_source',
+             replacement: "attr address hw_address reporters runtime visible any build all projections shell,host,proc,web\n" \
+                          '    attr address_source',
+             catching_case: 'a_scoped_reader_sees_only_the_public_attributes_test'),
     Seed.new(fault: 'the counts visible to a session', file: INSPECTION,
              anchor: 'attr counts wifi_counts reporters runtime visible all',
              replacement: 'attr counts wifi_counts reporters runtime visible any',
