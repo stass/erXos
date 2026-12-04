@@ -30,8 +30,8 @@ module ErxBtLinkFuzz
 
   FAULTS = [
     Fault.new(fault: 'a frame on a channel the link does not serve not taken',
-              anchor: 'channel(_Cid, _Payload, _Now, #core{dropped = Dropped} = Core) ->',
-              replacement: 'channel(16#7FFF, _Payload, _Now, #core{dropped = Dropped} = Core) ->',
+              anchor: 'channel(_Cid, _Payload, _Now, Core) ->',
+              replacement: 'channel(16#7FFF, _Payload, _Now, Core) ->',
               verdict: '{core_raised,'),
     Fault.new(fault: "the hand-over past the link's share of the controller's buffers",
               anchor: 'when Outstanding >= Share ->',
