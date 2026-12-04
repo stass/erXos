@@ -99,7 +99,8 @@ inspection 1
   # and at the buffer each was asked into, `cap` as its words with one space
   # between them, and never UTF-8 checked: each sink escapes them. A count's
   # reason is one of what the chip process and the station count, a layer's drops
-  # named with the layer first (sdpcm_checksum), and the list holds a reason only
+  # named with the layer first (sdpcm_checksum), a firmware status as
+  # escan_status_ and its name in bwfm_event_status, and the list holds a reason only
   # once something has been counted for it, so at most one count for each.
   integer wifi_chip_id 0 @bwfm_chip_id_mask
   integer wifi_chip_rev 0 @bwfm_chip_rev_mask
@@ -109,7 +110,7 @@ inspection 1
   text wifi_country 2
   atoms wifi_radio up down
   atoms wifi_radio_reason no_country starting country_refused no_firmware
-  atoms wifi_count_reason abort_refused bcdc_data_offset bcdc_flags bcdc_id bcdc_length bcdc_short bcdc_unsolicited bss_buflen bss_chanspec bss_count bss_dropped bss_elements_duplicate_rsn bss_elements_duplicate_rsnxe bss_elements_other bss_elements_overrun bss_elements_rsn_overrun bss_elements_rsn_truncated bss_elements_rsn_version bss_elements_rsnxe_truncated bss_elements_truncated bss_ie_range bss_length bss_nrates bss_results_version bss_ssid_len bss_truncated bss_version escan_refused escan_status_attempt escan_status_cs_abort escan_status_error escan_status_fail escan_status_newassoc escan_status_newscan escan_status_no_ack escan_status_no_networks escan_status_nochans escan_status_other escan_status_quiet_11h escan_status_suppress escan_status_timeout escan_status_unsolicited ether_malformed ether_over_credit ether_port_closed ether_stale ether_too_long ether_unrouted event_ethertype event_length event_oui event_short event_subtype event_unknown ind_dropped_scan_result offer_malformed over_credit port_closed ready scan_ssids sdpcm_channel sdpcm_checksum sdpcm_data_offset sdpcm_descriptor sdpcm_flags sdpcm_over_read sdpcm_short sdpcm_too_long unexpected_event version_mismatch
+  atoms wifi_count_reason abort_refused bcdc_data_offset bcdc_flags bcdc_id bcdc_length bcdc_short bcdc_unsolicited bss_buflen bss_chanspec bss_count bss_dropped bss_elements_duplicate_rsn bss_elements_duplicate_rsnxe bss_elements_other bss_elements_overrun bss_elements_rsn_overrun bss_elements_rsn_truncated bss_elements_rsn_version bss_elements_rsnxe_truncated bss_elements_truncated bss_ie_range bss_length bss_nrates bss_results_version bss_ssid_len bss_truncated bss_version escan_refused escan_status_@bwfm_event_status escan_status_other ether_malformed ether_over_credit ether_port_closed ether_stale ether_too_long ether_unrouted event_ethertype event_length event_oui event_short event_subtype event_unknown ind_dropped_scan_result offer_malformed over_credit port_closed ready scan_ssids sdpcm_channel sdpcm_checksum sdpcm_data_offset sdpcm_descriptor sdpcm_flags sdpcm_over_read sdpcm_short sdpcm_too_long unexpected_event version_mismatch
   tuple wifi_count wifi_count_reason count
   list wifi_counts wifi_count wifi_count_reason
   # `want` as the station holds it (docs/design-wifi.md, "Scanning and the

@@ -157,6 +157,17 @@ class AbiInspectionTest < Minitest::Test
     model(attr + "  tuple bad #{(['index'] * 16).join(' ')}\n")
   end
 
+  # An atoms type may take a root enum's members under a prefix, so those atoms follow
+  # the enum and cannot fall behind it.
+  def test_an_atoms_type_may_take_an_enums_members_under_a_prefix
+    attr = with_attr('n keyed reporters kernel visible any build all projections shell')
+    keyed = model(attr + "  atoms why short colour_@colour\n  list keyed why why\n")
+    assert_equal %w[short colour_blue colour_red], keyed.inspection.types.fetch('why').atoms
+    assert_refused(attr + "  atoms why short x_@mode\n", /x_@mode names mode, not a root enum/)
+    assert_refused(attr + "  atoms why short x_@nothing\n", /x_@nothing names nothing, not a root enum/)
+    assert_refused(attr + "  atoms why colour_red colour_@colour\n", /duplicate atom/)
+  end
+
   # A list keyed by a closed set holds at most one element a member of it, so its
   # maximum is that set's size, derived from its atoms type, never written twice.
   def test_a_lists_maximum_may_be_the_size_of_an_atoms_type

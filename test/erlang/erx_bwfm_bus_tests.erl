@@ -99,7 +99,7 @@ a_flood_is_read_32_frames_a_pass_test() ->
     {Bus3, C3} = pass(next(notice, Bus2), C2#chip{frames = 0, triggers = 0}),
     ?assertEqual([?LIST, ?LIST, 70 - 2 * ?LIST], [C1#chip.frames, C2#chip.frames, C3#chip.frames]),
     ?assertEqual(70, C3#chip.events),
-    ?assertEqual(#{}, erx_bwfm_bus:counts(Bus3)).
+    ?assertEqual([], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Bus3))).
 
 %% A request made while one is in flight waits, and goes, with its deadline, once the
 %% first is answered; the replies come in the order of the requests.
@@ -125,7 +125,7 @@ a_reply_to_a_held_request_is_unsolicited_test() ->
     Held = Chip#chip{rx = [{frame(?ERX_BWFM_CHANNEL_CONTROL, reply(1), 0, ?GRANT), ?GRANT, 1}],
                      status = ?ERX_BWFM_INT_FRAME},
     {Dropped, After} = input(notice, Bus, Held),
-    ?assertEqual(#{bcdc_unsolicited => 1}, erx_bwfm_bus:counts(Dropped)),
+    ?assertEqual([{bcdc_unsolicited, 1}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Dropped))),
     ?assertEqual({held, [v]}, {After#chip.inflight, After#chip.replies}).
 
 %% The deadline of the request in flight ends the process; one whose request was answered
@@ -152,7 +152,7 @@ a_refused_frame_ends_the_read_ahead_test() ->
     {Read, Done} = input(notice, Bus, Queued),
     ?assertMatch([12, _, 48, 12 | _], Done#chip.reads),
     ?assertEqual(1, Done#chip.events),
-    ?assertEqual(#{port_closed => 1, sdpcm_data_offset => 1}, erx_bwfm_bus:counts(Read)).
+    ?assertEqual([{port_closed, 1}, {sdpcm_data_offset, 1}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Read))).
 
 %% A firmware of another protocol version is logged once and counted at each ready bit.
 a_version_mismatch_is_logged_once_and_counted_each_time_test() ->
@@ -161,7 +161,7 @@ a_version_mismatch_is_logged_once_and_counted_each_time_test() ->
     {Bus1, C1} = input(notice, Bus, Chip#chip{status = ?ERX_BWFM_INT_HOST_MAILBOX, word = Word}),
     {Bus2, C2} = input(notice, Bus1, C1#chip{status = ?ERX_BWFM_INT_HOST_MAILBOX, word = Word}),
     ?assertEqual(1, C2#chip.logged),
-    ?assertEqual(#{ready => 2, version_mismatch => 2}, erx_bwfm_bus:counts(Bus2)).
+    ?assertEqual([{ready, 2}, {version_mismatch, 2}], erx_wifi_counts:to_list(erx_bwfm_bus:counts(Bus2))).
 
 %% A read answered in another shape ends the process.
 a_malformed_answer_ends_the_process_test() ->

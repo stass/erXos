@@ -129,11 +129,10 @@ chip_keys() ->
     [chip, revision, firmware, clm, cap, mfp, address, address_source].
 
 %% The counts, the chip process's and the station's, each reason with its count, in the
-%% reasons' order. They are whole only when both sources answered, and
-%% otherwise the missing source's status. The station's one key, `bss_dropped`, is none of
-%% the chip process's, so the merge loses nothing. `keeper` is the chip process's alone.
+%% reasons' order, a reason both count summed. They are whole only when both sources
+%% answered, and otherwise the missing source's status. `keeper` is the chip process's alone.
 counts({ok, #{counts := Station}}, {ok, {Keeper, Chip}}) ->
-    #{counts => {ok, lists:sort([{Reason, Count} || Reason := Count <- maps:merge(Chip, Station)])},
+    #{counts => {ok, erx_wifi_counts:to_list(erx_wifi_counts:merge(Chip, Station))},
       keeper => {ok, erx_inspector:proc_id(Keeper)}};
 counts(Missed, {ok, {Keeper, _Chip}}) ->
     #{counts => Missed, keeper => {ok, erx_inspector:proc_id(Keeper)}};

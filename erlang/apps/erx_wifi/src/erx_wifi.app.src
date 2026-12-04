@@ -26,7 +26,7 @@
   {vsn, "1"},
   {modules, [erx_bwfm, erx_bwfm_bcdc, erx_bwfm_boot, erx_bwfm_bss, erx_bwfm_bus, erx_bwfm_chip, erx_bwfm_event, erx_bwfm_lend, erx_bwfm_mlme, erx_bwfm_nvram,
              erx_bwfm_sdpcm, erx_bwfm_talk, erx_sae,
-             erx_wifi_choose, erx_wifi_fs, erx_wifi_fs_tree, erx_wifi_join, erx_wifi_keys, erx_wifi_memory, erx_wifi_mlme, erx_wifi_records, erx_wifi_sta, erx_wifi_station, erx_wifi_sup, erx_wifi_top,
+             erx_wifi_choose, erx_wifi_counts, erx_wifi_fs, erx_wifi_fs_tree, erx_wifi_join, erx_wifi_keys, erx_wifi_memory, erx_wifi_mlme, erx_wifi_records, erx_wifi_sta, erx_wifi_station, erx_wifi_sup, erx_wifi_top,
              erx_wpa_kdf, erx_wpa_key]},
   {registered, [erx_bwfm, erx_wifi_fs, erx_wifi_station, erx_wifi_sup, erx_wifi_top, erx_wifi_tree_mint]},
   {mod, {erx_wifi_top, []}},

@@ -81,7 +81,7 @@ next backoff interval and the counts.
 -type state() :: #{chip := none | erx_bwfm_talk:description(), country := none | country(),
                      radio := radio(), want := erx_wifi_choose:want(), memory := erx_wifi_memory:memory(),
                      scan := none | scan(), table := [{bss(), erx_wifi_choose:verdict()}],
-                     backoff := pos_integer(), counts := #{bss_dropped => pos_integer()}}.
+                     backoff := pos_integer(), counts := erx_wifi_counts:counts()}.
 -doc """
 What the station reports: the chip's description or `none`, the country the firmware
 took or `none`, the radio, `want`, the last scan's table with each BSS's verdict, and
@@ -89,14 +89,14 @@ the counts.
 """.
 -type view() :: #{chip := none | erx_bwfm_talk:description(), country := none | country(),
                   radio := up | {down, down() | starting}, want := erx_wifi_choose:want(),
-                  table := [{bss(), erx_wifi_choose:verdict()}], counts := #{bss_dropped => pos_integer()}}.
+                  table := [{bss(), erx_wifi_choose:verdict()}], counts := erx_wifi_counts:counts()}.
 
 -doc "The station at its start: no chip, no country, wanting any network.".
 -spec new() -> state().
 new() ->
     #{chip => none, country => none, radio => {down, no_country}, want => any,
       memory => erx_wifi_memory:new(), scan => none, table => [], backoff => ?ERX_WIFI_SCAN_MIN,
-      counts => #{}}.
+      counts => erx_wifi_counts:new()}.
 
 -doc "The station after Event, and what the process is to do.".
 -spec step(state(), event(), ctx()) -> {state(), [action()]}.
@@ -138,7 +138,7 @@ event({start_refused, Status}, #{radio := {starting, _, Writers}} = State, _Ctx)
      [{log, {start_refused, Status}} | replies(Writers, {error, einval})]};
 event({scan_result, Ref, Bss}, #{scan := #{ref := Ref, found := Found} = Scan, counts := Counts} = State, _Ctx) ->
     {Kept, Dropped} = keep(Bss, Found),
-    {State#{scan := Scan#{found := Kept}, counts := count(bss_dropped, Dropped, Counts)}, []};
+    {State#{scan := Scan#{found := Kept}, counts := erx_wifi_counts:add(bss_dropped, Dropped, Counts)}, []};
 event({scan_end, Ref, _End}, #{scan := #{ref := Ref, waiters := Waiters, found := Found}} = State, #{now := Now}) ->
     #{verdicts := Table} = erx_wifi_choose:choose(choice_view(State, table(Found), Now)),
     {Next, Timer} = backoff(State#{scan := none, table := Table}),
@@ -215,5 +215,3 @@ starters(_Radio) -> [].
 replies(Writers, Answer) ->
     [{reply, From, Answer} || From <- Writers].
 
-count(Reason, 0, Counts) when ?ERX_IS_WIFI_COUNT_REASON(Reason) -> Counts;
-count(Reason, N, Counts) when ?ERX_IS_WIFI_COUNT_REASON(Reason) -> maps:update_with(Reason, fun(C) -> C + N end, N, Counts).

@@ -155,12 +155,12 @@ start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
 -doc "What the bus, the seam and the medium dropped, each reason with its count, and the data word's bits counted.".
--spec counts() -> #{atom() => pos_integer()}.
+-spec counts() -> erx_wifi_counts:counts().
 counts() ->
     counts(5000).
 
 -doc "counts/0's answer within Wait milliseconds, or an exit as gen_server:call/3's.".
--spec counts(timeout()) -> #{atom() => pos_integer()}.
+-spec counts(timeout()) -> erx_wifi_counts:counts().
 counts(Wait) ->
     gen_server:call(?MODULE, counts, Wait).
 
@@ -183,8 +183,8 @@ handle_continue(attach, State) ->
 handle_call(counts, _From, #state{bus = none, lend = Lend} = State) ->
     {reply, erx_bwfm_lend:dropped(Lend), State};
 handle_call(counts, _From, #state{bus = Bus, mlme = Mlme, lend = Lend} = State) ->
-    {reply, maps:merge(maps:merge(erx_bwfm_bus:counts(Bus), erx_bwfm_mlme:counts(Mlme)), erx_bwfm_lend:dropped(Lend)),
-     State};
+    Counts = erx_wifi_counts:merge(erx_bwfm_bus:counts(Bus), erx_bwfm_mlme:counts(Mlme)),
+    {reply, erx_wifi_counts:merge(Counts, erx_bwfm_lend:dropped(Lend)), State};
 handle_call(_Request, _From, State) ->
     {reply, {error, badarg}, State}.
 

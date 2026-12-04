@@ -187,6 +187,17 @@ module Erx
           value
         end
 
+        # An atoms type's word: an atom, or PREFIX@ENUM, PREFIX followed by each member
+        # name of the root enum ENUM, so atoms that name an enum's members follow it.
+        def enum_atoms(word, line)
+          prefix, enum = word.split('@', 2)
+          return [plain(word, line)] if enum.nil?
+
+          type = @root.fetch(:types)[enum]
+          line.fail!("#{word} names #{enum}, not a root enum") unless type.is_a?(EnumType) && !type.flags
+          type.members.keys.map { |member| plain(prefix + member, line) }
+        end
+
         # Only labels and scopes are quoted, and they always are.
         def tokens(line, count, quoted: [])
           line.fail!("expected #{count - 1} fields for #{line.words.first}") unless line.tokens.size == count
@@ -296,9 +307,8 @@ module Erx
             InspectionType.new(name: name, form: 'text', maximum: count(words[2], line, MAX_TEXT),
                                utf8: !utf8.nil?, member: true)
           when 'atoms'
-            atoms = words.drop(2)
+            atoms = words.drop(2).flat_map { |word| enum_atoms(word, line) }
             line.fail!('expected atoms NAME ATOM...') if atoms.empty?
-            atoms.each { |atom| plain(atom, line) }
             line.fail!('duplicate atom in a closed set') unless atoms.uniq.size == atoms.size
             InspectionType.new(name: name, form: 'atoms', atoms: atoms, member: true)
           when 'list'

@@ -90,7 +90,7 @@ requests behind it wait here, in order.
     scan = none :: none | #scan{},
     last_id = 0 :: 0..?SYNC_ID_MAX,                  % the sync id taken last
     credit = 0 :: 0..?ERX_WIFI_IND_CREDIT,
-    counts = #{} :: #{atom() => pos_integer()}
+    counts = erx_wifi_counts:new() :: erx_wifi_counts:counts()
 }).
 -doc "The seam's start and scan: the requests, the scan in flight, the credit and the drops.".
 -opaque mlme() :: #mlme{}.
@@ -137,7 +137,7 @@ next(Input, Now, Mlme) ->
     end.
 
 -doc "What the core dropped or passed over, each reason with its count.".
--spec counts(mlme()) -> #{atom() => pos_integer()}.
+-spec counts(mlme()) -> erx_wifi_counts:counts().
 counts(#mlme{counts = Counts}) ->
     Counts.
 
@@ -279,21 +279,13 @@ ssid(Ssid) ->
     #{length => byte_size(Ssid), ssid => <<Ssid/binary, 0:((32 - byte_size(Ssid)) * 8)>>}.
 
 %% A status the scan carries on past as a count names it: escan_status_ and its name in
-%% bwfm_event_status, else escan_status_other.
-reason(?ERX_BWFM_EVENT_STATUS_FAIL) -> escan_status_fail;
-reason(?ERX_BWFM_EVENT_STATUS_TIMEOUT) -> escan_status_timeout;
-reason(?ERX_BWFM_EVENT_STATUS_NO_NETWORKS) -> escan_status_no_networks;
-reason(?ERX_BWFM_EVENT_STATUS_NO_ACK) -> escan_status_no_ack;
-reason(?ERX_BWFM_EVENT_STATUS_UNSOLICITED) -> escan_status_unsolicited;
-reason(?ERX_BWFM_EVENT_STATUS_ATTEMPT) -> escan_status_attempt;
-reason(?ERX_BWFM_EVENT_STATUS_NEWSCAN) -> escan_status_newscan;
-reason(?ERX_BWFM_EVENT_STATUS_NEWASSOC) -> escan_status_newassoc;
-reason(?ERX_BWFM_EVENT_STATUS_QUIET_11H) -> escan_status_quiet_11h;
-reason(?ERX_BWFM_EVENT_STATUS_SUPPRESS) -> escan_status_suppress;
-reason(?ERX_BWFM_EVENT_STATUS_NOCHANS) -> escan_status_nochans;
-reason(?ERX_BWFM_EVENT_STATUS_CS_ABORT) -> escan_status_cs_abort;
-reason(?ERX_BWFM_EVENT_STATUS_ERROR) -> escan_status_error;
-reason(_Status) -> escan_status_other.
+%% bwfm_event_status, else escan_status_other. abi/inspection.txt declares the first as
+%% escan_status_@bwfm_event_status, so every name the enum gives is a declared reason.
+reason(Status) ->
+    case erx_abi_enums:name(bwfm_event_status, Status) of
+        {ok, Name} -> binary_to_atom(<<"escan_status_", (atom_to_binary(Name))/binary>>);
+        error -> escan_status_other
+    end.
 
-count(Reason, #mlme{counts = Counts} = Mlme) when ?ERX_IS_WIFI_COUNT_REASON(Reason) ->
-    Mlme#mlme{counts = maps:update_with(Reason, fun(N) -> N + 1 end, 1, Counts)}.
+count(Reason, #mlme{counts = Counts} = Mlme) ->
+    Mlme#mlme{counts = erx_wifi_counts:bump(Reason, Counts)}.

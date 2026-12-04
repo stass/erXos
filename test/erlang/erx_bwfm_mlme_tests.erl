@@ -82,7 +82,7 @@ a_scan_of_too_many_ssids_ends_aborted_at_once_test() ->
     Ssids = [<<"ssid", (integer_to_binary(N))/binary>> || N <- lists:seq(1, ?ERX_WIFI_SCAN_SSIDS)],
     {Over, M1} = next({request, {scan, Ref, #{ssids => [<<"one more">> | Ssids]}}}, granted()),
     ?assertEqual([{indicate, {scan_end, Ref, aborted}}], Over),
-    ?assertEqual(#{scan_ssids => 1}, erx_bwfm_mlme:counts(M1)),
+    ?assertEqual([{scan_ssids, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M1))),
     {[{request, set, escan, Escan}, {deadline, _}], _} = next({request, {scan, make_ref(), #{ssids => Ssids}}}, M1),
     ?assertEqual(72 + 36 * ?ERX_WIFI_SCAN_SSIDS, byte_size(Escan)).
 
@@ -92,7 +92,7 @@ a_scan_of_too_many_ssids_ends_aborted_at_once_test() ->
 an_event_of_another_kind_is_unexpected_test() ->
     {_Ref, M1} = scanning(),
     {[], M2} = next({event, link}, M1),
-    ?assertEqual(#{unexpected_event => 1}, erx_bwfm_mlme:counts(M2)).
+    ?assertEqual([{unexpected_event, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M2))).
 
 %% Results of the kept sync id reach the scan's Ref in order; success ends it `ok` and
 %% forgets the id, so a second end event of the same id is dropped.
@@ -104,7 +104,7 @@ the_firmwares_success_ends_the_scan_once_test() ->
     ?assertEqual([{indicate, {scan_end, Ref, ok}}], Ended),
     {Again, M4} = next({escan_result, ?SUCCESS, {1, [bss(3)]}}, M3),
     ?assertEqual([], Again),
-    ?assertEqual(#{unexpected_event => 1}, erx_bwfm_mlme:counts(M4)).
+    ?assertEqual([{unexpected_event, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M4))).
 
 the_firmwares_abort_ends_the_scan_aborted_test() ->
     {Ref, M1} = scanning(),
@@ -116,7 +116,7 @@ an_unknown_status_is_counted_and_the_scan_goes_on_test() ->
     {Ref, M1} = scanning(),
     {Other, M2} = next({escan_result, 5, {1, [bss(1)]}}, M1),
     ?assertEqual([{indicate, {scan_result, Ref, bss(1)}}], Other),
-    ?assertEqual(#{escan_status_no_ack => 1}, erx_bwfm_mlme:counts(M2)),
+    ?assertEqual([{escan_status_no_ack, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M2))),
     ?assertMatch({[{indicate, {scan_end, Ref, ok}}], _}, next({escan_result, ?SUCCESS, {1, []}}, M2)).
 
 %% A firmware that sends arbitrary statuses cannot grow the counts: a status bwfm.txt
@@ -124,10 +124,10 @@ an_unknown_status_is_counted_and_the_scan_goes_on_test() ->
 unnamed_statuses_are_counted_as_other_test() ->
     {_Ref, M1} = scanning(),
     {_, M2} = feed_all([{escan_result, Status, {1, []}} || Status <- [14, 17, 255, 16#ffffffff]], M1),
-    ?assertEqual(#{escan_status_other => 4}, erx_bwfm_mlme:counts(M2)),
+    ?assertEqual([{escan_status_other, 4}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M2))),
     {_, M3} = feed_all([{escan_result, ?SUCCESS, {1, []}}, {request, {scan, make_ref(), #{ssids => []}}},
                         {reply, {error, -16#7fffffff}}], M2),
-    ?assertMatch(#{escan_refused := 1}, erx_bwfm_mlme:counts(M3)).
+    ?assertEqual(1, erx_wifi_counts:count(escan_refused, erx_bwfm_mlme:counts(M3))).
 
 %% Another sync id's results and data the decoder refused reach no scan.
 other_sync_ids_and_refused_data_are_dropped_test() ->
@@ -135,7 +135,7 @@ other_sync_ids_and_refused_data_are_dropped_test() ->
     {Effects, M2} = feed_all([{escan_result, ?PARTIAL, {2, [bss(1)]}}, {escan_result, ?SUCCESS, {0, []}},
                               {escan_result, ?SUCCESS, {drop, bss_length}}], M1),
     ?assertEqual([], Effects),
-    ?assertEqual(#{unexpected_event => 2, bss_length => 1}, erx_bwfm_mlme:counts(M2)).
+    ?assertEqual([{bss_length, 1}, {unexpected_event, 2}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M2))).
 
 %% A refused escan ends its scan `aborted` at once; its deadline later ends nothing.
 a_refused_escan_ends_the_scan_aborted_at_once_test() ->
@@ -144,7 +144,7 @@ a_refused_escan_ends_the_scan_aborted_at_once_test() ->
     {Refused, M2} = next({reply, {error, -4}}, M1),
     ?assertEqual([{indicate, {scan_end, Ref, aborted}}], Refused),
     ?assertEqual({[], done, M2}, erx_bwfm_mlme:next(deadline, ?SCAN_MS, M2)),
-    ?assertEqual(#{escan_refused => 1}, erx_bwfm_mlme:counts(M2)).
+    ?assertEqual([{escan_refused, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M2))).
 
 %%% The deadline
 
@@ -159,7 +159,7 @@ the_deadline_aborts_under_id_0_then_answers_timeout_test() ->
     {Late, M4} = feed_all([?OK, {escan_result, ?ABORT, {0, []}}, {escan_result, ?PARTIAL, {1, [bss(2)]}},
                            {escan_result, ?SUCCESS, {1, []}}, deadline], M3),
     ?assertEqual([], Late),
-    ?assertEqual(#{unexpected_event => 3}, erx_bwfm_mlme:counts(M4)).
+    ?assertEqual([{unexpected_event, 3}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M4))).
 
 %% An input handed over at the deadline, its timer still queued behind it, finds the scan
 %% already timed out: a result cannot stretch a scan past its deadline.
@@ -167,7 +167,7 @@ a_result_handed_over_at_the_deadline_is_late_test() ->
     {Ref, M1} = scanning(),
     {Effects, done, M2} = erx_bwfm_mlme:next({escan_result, ?PARTIAL, {1, [bss(1)]}}, ?SCAN_MS, M1),
     ?assertEqual([{request, set, escan, abort()}, {indicate, {scan_end, Ref, timeout}}], Effects),
-    ?assertEqual(#{unexpected_event => 1}, erx_bwfm_mlme:counts(M2)).
+    ?assertEqual([{unexpected_event, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M2))).
 
 %% The scan the station starts on hearing a timeout takes the next sync id, and its escan
 %% waits for the abort's reply; the first scan's late results never reach it.
@@ -213,7 +213,7 @@ the_core_starts_with_no_credit_test() ->
     {_, M1} = next({request, {scan, Ref, #{ssids => []}}}, erx_bwfm_mlme:new()),
     {_, M2} = next(?OK, M1),
     {[], M3} = next({escan_result, ?PARTIAL, {1, [bss(1)]}}, M2),
-    ?assertEqual(#{ind_dropped_scan_result => 1}, erx_bwfm_mlme:counts(M3)).
+    ?assertEqual([{ind_dropped_scan_result, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M3))).
 
 %% 32 results pass and the rest are dropped and counted; the units the station returns let
 %% as many more pass; units past the grant are dropped and counted.
@@ -221,12 +221,12 @@ results_pass_only_within_the_credit_test() ->
     {_Ref, M1} = scanning(),
     {Flood, M2} = next({escan_result, ?PARTIAL, {1, [bss(N) || N <- lists:seq(1, 40)]}}, M1),
     ?assertEqual(?CREDIT, length(Flood)),
-    ?assertEqual(#{ind_dropped_scan_result => 40 - ?CREDIT}, erx_bwfm_mlme:counts(M2)),
+    ?assertEqual([{ind_dropped_scan_result, 40 - ?CREDIT}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M2))),
     {[], M3} = next({request, {credit, 10}}, M2),
     {More, M4} = next({escan_result, ?PARTIAL, {1, [bss(N) || N <- lists:seq(1, 12)]}}, M3),
     ?assertEqual(10, length(More)),
     {[], M5} = next({request, {credit, ?CREDIT + 1}}, M4),
-    ?assertEqual(#{ind_dropped_scan_result => 10, over_credit => 1}, erx_bwfm_mlme:counts(M5)),
+    ?assertEqual([{ind_dropped_scan_result, 10}, {over_credit, 1}], erx_wifi_counts:to_list(erx_bwfm_mlme:counts(M5))),
     {Capped, _} = next({escan_result, ?PARTIAL, {1, [bss(N) || N <- lists:seq(1, 40)]}}, M5),
     ?assertEqual(?CREDIT, length(Capped)).
 

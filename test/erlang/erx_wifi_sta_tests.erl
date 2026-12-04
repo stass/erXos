@@ -116,7 +116,7 @@ a_bss_reported_twice_is_kept_once_as_its_stronger_report_test() ->
                         {scan_result, Ref, bss(1, -50, <<"c">>)}, {scan_result, Ref, bss(1, -80, <<"d">>)}]),
     {Ended, _} = step(Merged, {scan_end, Ref, ok}),
     ?assertEqual([bss(1, -50, <<"b">>)], table(Ended)),
-    ?assertEqual(#{}, maps:get(counts, erx_wifi_sta:view(Ended))).
+    ?assertEqual([], erx_wifi_counts:to_list(maps:get(counts, erx_wifi_sta:view(Ended)))).
 
 a_thousand_bsss_leave_the_strongest_64_test() ->
     {Up, Ref} = up(),
@@ -133,7 +133,7 @@ a_thousand_bsss_leave_the_strongest_64_test() ->
     %% A newcomer as strong as the weakest kept, -64, takes no place.
     {Ended, _} = step(steps(Scanned, [{scan_result, Ref, bss(2000, -64)}]), {scan_end, Ref, ok}),
     ?assertEqual([bss(Id, -Id) || Id <- lists:seq(1, 64)], table(Ended)),
-    ?assertEqual(#{bss_dropped => 937}, maps:get(counts, erx_wifi_sta:view(Ended))).
+    ?assertEqual([{bss_dropped, 937}], erx_wifi_counts:to_list(maps:get(counts, erx_wifi_sta:view(Ended)))).
 
 the_backoff_doubles_from_1_s_to_60_s_test() ->
     {Up, Ref} = up(),

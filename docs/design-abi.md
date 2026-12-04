@@ -736,7 +736,7 @@ its name, never by its position, so adding a member renumbers nothing.
 | `unit NAME LABEL` | a unit, and the quoted label a renderer prints after a value of it |
 | `integer NAME MIN MAX [unit UNIT]` | an integer within the inclusive bounds, each a literal or a `@limit` |
 | `text NAME MAX [utf8]` | bytes as reported, at most MAX of them, MAX a literal or a `@limit`; `utf8` refuses bytes that are not valid UTF-8 |
-| `atoms NAME ATOM...` | one atom of a closed set |
+| `atoms NAME ATOM...` | one atom of a closed set; an ATOM written `PREFIX@ENUM` stands for PREFIX followed by each member name of the root enum ENUM, so atoms that name an enum's members follow it |
 | `list NAME TYPE MAX` | at most MAX values of TYPE, MAX a literal or a `@limit` and at most 1,000, or the name of an `atoms` type, whose number of atoms MAX then is, for a list of that type or of tuples whose first value is of it; `erx_abi.hrl` then gives that type's guard, `?ERX_IS_NAME(Term)`, through which the list's producers draw its keys |
 | `tuple NAME TYPE...` | two to 16 values of the listed types, in order |
 | `backend NAME CATEGORY LABEL SCOPE` | a reporter that stands in for the reporter category CATEGORY, `kernel`, `service` or `runtime`; LABEL is the quoted name renderers print for it and SCOPE the quoted statement of what it can see |

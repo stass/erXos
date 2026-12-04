@@ -96,7 +96,7 @@ long for a frame end the process.
     asked = 0 :: non_neg_integer(),                  % the requests sent
     now = 0 :: integer(),                            % the time of the input taken
     pass = idle :: idle | #pass{},
-    counts = #{} :: #{atom() => pos_integer()}
+    counts = erx_wifi_counts:new() :: erx_wifi_counts:counts()
 }).
 -doc "The bus of a running firmware: its window, the requests, the pass and the drops.".
 -opaque bus() :: #bus{}.
@@ -153,7 +153,7 @@ next(Input, Now, Bus) ->
     end.
 
 -doc "What the bus dropped, each reason with its count, and the data word's bits counted.".
--spec counts(bus()) -> #{atom() => pos_integer()}.
+-spec counts(bus()) -> erx_wifi_counts:counts().
 counts(#bus{counts = Counts}) ->
     Counts.
 
@@ -286,7 +286,7 @@ host_word(Word, Bus) ->
     Version = (Word bsr ?ERX_BWFM_SDPCM_VERSION_SHIFT) band ?ERX_BWFM_SDPCM_VERSION_MASK,
     Ready = Word band (?ERX_BWFM_TO_HOST_FIRMWARE_READY bor ?ERX_BWFM_TO_HOST_DEVICE_READY) =/= 0,
     Mismatch = Ready andalso Version =/= ?ERX_BWFM_SDPCM_VERSION,
-    First = Mismatch andalso not maps:is_key(version_mismatch, Bus#bus.counts),
+    First = Mismatch andalso erx_wifi_counts:count(version_mismatch, Bus#bus.counts) =:= 0,
     Readied = case Word band ?ERX_BWFM_TO_HOST_FIRMWARE_READY of
                   0 -> Bus;
                   _ -> count(ready, Bus)
@@ -373,5 +373,5 @@ core_write(#bus{sdio = Sdio}, Offset, Value) ->
 core_address(Sdio, Offset) ->
     ((Sdio + Offset) band ?ERX_BWFM_WINDOW_OFFSET_MASK) bor ?ERX_BWFM_WINDOW_ACCESS_4B.
 
-count(Reason, #bus{counts = Counts} = Bus) when ?ERX_IS_WIFI_COUNT_REASON(Reason) ->
-    Bus#bus{counts = maps:update_with(Reason, fun(N) -> N + 1 end, 1, Counts)}.
+count(Reason, #bus{counts = Counts} = Bus) ->
+    Bus#bus{counts = erx_wifi_counts:bump(Reason, Counts)}.

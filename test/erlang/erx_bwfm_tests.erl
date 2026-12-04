@@ -312,7 +312,7 @@ no_firmware_identifies_the_chip_and_stays_up_test_() ->
         ?assertEqual({radio, {down, no_firmware}}, receive {radio, _} = Radio -> Radio after 5000 -> none end),
         timer:sleep(200),
         ?assert(is_process_alive(Chip)),
-        ?assertEqual(#{}, erx_bwfm:counts()),
+        ?assertEqual([], erx_wifi_counts:to_list(erx_bwfm:counts())),
         stop(Chip),
         stop(Host)
     end}.
@@ -347,7 +347,7 @@ firmware_version_reaches_the_log_as_one_record_test_() ->
         ?assertEqual(<<"erx_bwfm: firmware ver wl0\e]0;owned\a\r\nerx_bwfm: forged">>, Line),
         Shown = erx_text:escape_line(Line),
         ?assertEqual(nomatch, re:run(Shown, <<"[\\x00-\\x1f\\x7f]">>)),
-        ?assertEqual(#{ready => 1}, erx_bwfm:counts()),
+        ?assertEqual([{ready, 1}], erx_wifi_counts:to_list(erx_bwfm:counts())),
         ?assert(is_process_alive(Chip)),
         stop(Chip),
         stop(Host)
@@ -361,7 +361,7 @@ firmware_ready_bit_is_not_waited_for_test_() ->
         Chip = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
         ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
-        ?assertEqual(#{}, erx_bwfm:counts()),
+        ?assertEqual([], erx_wifi_counts:to_list(erx_bwfm:counts())),
         stop(Chip),
         stop(Host)
     end}.
@@ -400,7 +400,7 @@ control_replies_are_matched_test_() ->
         Chip2 = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
         ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
-        ?assertEqual(#{ready => 1, bcdc_id => 1}, erx_bwfm:counts()),
+        ?assertEqual([{bcdc_id, 1}, {ready, 1}], erx_wifi_counts:to_list(erx_bwfm:counts())),
         stop(Chip2),
         stop(Host2)
     end}.
@@ -807,7 +807,7 @@ wlan0_is_offered_and_offered_again_after_its_link_ends_test_() ->
 an_unanswered_offer_is_given_up_and_made_again_test_() ->
     lending(fun(_Card, _Chip) ->
         {First, _, _Unanswered} = next_offer(),
-        ?assert(is_map(erx_bwfm:counts())),
+        ?assert(is_list(erx_wifi_counts:to_list(erx_bwfm:counts()))),
         {At, _, From} = next_offer(),
         ?assert(At - First >= ?OFFER_MS),
         ok = await_line(<<"erx_bwfm: wlan0 not lent: the network domain did not answer its offer in 300 ms; "
@@ -827,7 +827,7 @@ refusals_are_paced_and_badarg_ends_test_() ->
         ?assert(At - Refused >= element(1, ?PACE)),
         gen_server:reply(Odd, {ok, #{driver => self(), ref => make_ref()}}),
         {_, _, Bad} = next_offer(),
-        ?assertMatch(#{offer_malformed := 1}, erx_bwfm:counts()),
+        ?assertEqual(1, erx_wifi_counts:count(offer_malformed, erx_bwfm:counts())),
         MRef = monitor(process, Chip),
         gen_server:reply(Bad, {error, badarg}),
         ?assertEqual({shutdown, {offer, badarg}}, receive {'DOWN', MRef, _, _, Why} -> Why after 5000 -> alive end)
@@ -849,8 +849,9 @@ frames_from_the_driver_are_dropped_while_the_port_is_closed_test_() ->
         Chip ! {erx_origin, 3, {erx_ether, Ref, frames, lists:duplicate(?ERX_WIFI_ETHER_CREDIT + 1, ethernet(60))}},
         Chip ! {erx_origin, 3, {erx_ether, Ref, frames, not_a_list}},
         ?assertEqual(1, await_count(ether_malformed, 1, 100)),
-        ?assertMatch(#{ether_port_closed := 2, ether_stale := 1,
-                       ether_over_credit := ?ERX_WIFI_ETHER_CREDIT + 2}, erx_bwfm:counts()),
+        Counts = erx_bwfm:counts(),
+        ?assertEqual([?ERX_WIFI_ETHER_CREDIT + 2, 2, 1],
+                     [erx_wifi_counts:count(Reason, Counts) || Reason <- [ether_over_credit, ether_port_closed, ether_stale]]),
         ?assertEqual([], [Message || {driver, _, Message} <- drain()])
     end).
 
@@ -979,9 +980,9 @@ frame(Channel, Payload, Next) ->
     <<Length:16/little, (bnot Length band 16#FFFF):16/little, 0, Channel, Next, 12, 0, 16#20, 0:16, Payload/binary>>.
 
 %% The count of Reason once it reaches Want, or what it is when the tries run out.
-await_count(Reason, _Want, 0) -> maps:get(Reason, erx_bwfm:counts(), 0);
+await_count(Reason, _Want, 0) -> erx_wifi_counts:count(Reason, erx_bwfm:counts());
 await_count(Reason, Want, Tries) ->
-    case maps:get(Reason, erx_bwfm:counts(), 0) of
+    case erx_wifi_counts:count(Reason, erx_bwfm:counts()) of
         Want -> Want;
         _ -> timer:sleep(20), await_count(Reason, Want, Tries - 1)
     end.

@@ -64,8 +64,8 @@ class ErxBwfmMlmeTest < Minitest::Test
              replacement: '    credit = ?ERX_WIFI_IND_CREDIT :: 0..?ERX_WIFI_IND_CREDIT,',
              catching_case: 'the_core_starts_with_no_credit_test'),
     Seed.new(fault: "a status bwfm.txt does not name counted by its number",
-             anchor: 'reason(_Status) -> escan_status_other.',
-             replacement: 'reason(Status) -> Status.',
+             anchor: 'error -> escan_status_other',
+             replacement: 'error -> Status',
              catching_case: 'unnamed_statuses_are_counted_as_other_test')
   ].freeze
 

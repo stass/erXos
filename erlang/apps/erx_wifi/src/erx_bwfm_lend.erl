@@ -52,7 +52,7 @@ reference, so a timer of a stage that has passed does nothing.
     port = closed :: closed | open,
     %% Whether this run of waits has logged its reason.
     logged = false :: boolean(),
-    dropped = #{} :: #{atom() => pos_integer()}
+    dropped = erx_wifi_counts:new() :: erx_wifi_counts:counts()
 }).
 
 -opaque lend() :: #lend{}.
@@ -81,7 +81,7 @@ link_ref(#lend{stage = {lent, _Driver, Ref}}) -> Ref;
 link_ref(#lend{}) -> none.
 
 -doc "What the lending dropped, each reason with its count.".
--spec dropped(lend()) -> #{atom() => pos_integer()}.
+-spec dropped(lend()) -> erx_wifi_counts:counts().
 dropped(#lend{dropped = Dropped}) -> Dropped.
 
 -doc "The actions Input asks for, in order, and the next state.".
@@ -167,10 +167,8 @@ reason(too_long) -> ether_too_long;
 reason(stale) -> ether_stale;
 reason(malformed) -> ether_malformed.
 
-count(Key, 0, L) when ?ERX_IS_WIFI_COUNT_REASON(Key) ->
-    L;
-count(Key, N, #lend{dropped = Dropped} = L) when ?ERX_IS_WIFI_COUNT_REASON(Key) ->
-    L#lend{dropped = maps:update_with(Key, fun(Count) -> Count + N end, N, Dropped)}.
+count(Key, N, #lend{dropped = Dropped} = L) ->
+    L#lend{dropped = erx_wifi_counts:add(Key, N, Dropped)}.
 
 link_state(closed) -> down;
 link_state(open) -> up.

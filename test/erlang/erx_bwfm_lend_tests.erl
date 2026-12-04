@@ -70,9 +70,9 @@ a_refused_offer_is_an_absent_peer_test() ->
 a_malformed_answer_is_counted_test() ->
     {_Timer, Asking} = asking(),
     {_, Answered} = erx_bwfm_lend:next({answer, {error, malformed}}, Asking),
-    ?assertEqual(#{offer_malformed => 1}, erx_bwfm_lend:dropped(Answered)),
+    ?assertEqual([{offer_malformed, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Answered))),
     {_, Busy} = erx_bwfm_lend:next({answer, {error, busy}}, Asking),
-    ?assertEqual(#{}, erx_bwfm_lend:dropped(Busy)).
+    ?assertEqual([], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Busy))).
 
 %% An offer refused badarg is the chip process's own fault and ends it.
 badarg_ends_the_chip_process_test() ->
@@ -122,19 +122,19 @@ the_drivers_messages_are_counted_test() ->
     Ref = make_ref(),
     Lent = lent(Driver, Ref),
     {[{credit, Driver, Ref, 3}], Closed} = erx_bwfm_lend:next({message, {frames, [<<1>>, <<2>>], [too_long]}}, Lent),
-    ?assertEqual(#{ether_port_closed => 2, ether_too_long => 1}, erx_bwfm_lend:dropped(Closed)),
+    ?assertEqual([{ether_port_closed, 2}, {ether_too_long, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Closed))),
     {[], Empty} = erx_bwfm_lend:next({message, {frames, [], []}}, Closed),
     ?assertEqual(erx_bwfm_lend:dropped(Closed), erx_bwfm_lend:dropped(Empty)),
     Past = lists:duplicate(?ERX_WIFI_ETHER_CREDIT + 1, <<1>>),
     {[], Over} = erx_bwfm_lend:next({message, {frames, Past, []}}, Lent),
-    ?assertEqual(#{ether_over_credit => ?ERX_WIFI_ETHER_CREDIT + 1}, erx_bwfm_lend:dropped(Over)),
+    ?assertEqual([{ether_over_credit, ?ERX_WIFI_ETHER_CREDIT + 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Over))),
     {[{credit, Driver, Ref, ?ERX_WIFI_ETHER_CREDIT}], _} =
         erx_bwfm_lend:next({message, {frames, lists:duplicate(?ERX_WIFI_ETHER_CREDIT, <<1>>), []}}, Lent),
     {[], Returned} = erx_bwfm_lend:next({message, {credit, 1}}, Lent),
-    ?assertEqual(#{ether_over_credit => 1}, erx_bwfm_lend:dropped(Returned)),
+    ?assertEqual([{ether_over_credit, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Returned))),
     {[], Stale} = erx_bwfm_lend:next({message, {drop, stale}}, Lent),
     {[], Malformed} = erx_bwfm_lend:next({message, {drop, malformed}}, Stale),
-    ?assertEqual(#{ether_stale => 1, ether_malformed => 1}, erx_bwfm_lend:dropped(Malformed)),
+    ?assertEqual([{ether_malformed, 1}, {ether_stale, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Malformed))),
     {[{link, Driver, Ref, up}], Open} = erx_bwfm_lend:next({port, open}, Lent),
     {[{credit, Driver, Ref, 1}], Unrouted} = erx_bwfm_lend:next({message, {frames, [<<1>>], []}}, Open),
-    ?assertEqual(#{ether_unrouted => 1}, erx_bwfm_lend:dropped(Unrouted)).
+    ?assertEqual([{ether_unrouted, 1}], erx_wifi_counts:to_list(erx_bwfm_lend:dropped(Unrouted))).

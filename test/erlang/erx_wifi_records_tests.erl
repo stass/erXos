@@ -21,7 +21,7 @@ firmware's texts as bytes in the record and escaped by the `/proc` sink.
 %% Before the description has come every chip attribute is unknown, the country is unset
 %% and the radio is down for no country; nothing made up stands in for any of them.
 before_the_description_test() ->
-    #{attrs := Attrs} = record(view(none), {ok, {self(), #{}}}),
+    #{attrs := Attrs} = record(view(none), {ok, {self(), counts(#{})}}),
     ?assertEqual([unknown], lists:usort([Value || Key <- ?CHIP_KEYS, {runtime, Value} <- [maps:get(Key, Attrs)]])),
     ?assertEqual({runtime, {error, unset}}, maps:get(country, Attrs)),
     ?assertEqual({runtime, {ok, down}}, maps:get(radio, Attrs)),
@@ -31,7 +31,7 @@ before_the_description_test() ->
 
 %% The description gives each chip attribute, the address in its colon form with its source.
 the_description_test() ->
-    #{attrs := Attrs} = record(view(description(<<"wl0: 7.45.0">>)), {ok, {self(), #{}}}),
+    #{attrs := Attrs} = record(view(description(<<"wl0: 7.45.0">>)), {ok, {self(), counts(#{})}}),
     ?assertEqual(#{chip => {ok, 16#4345}, revision => {ok, 6}, firmware => {ok, <<"wl0: 7.45.0">>},
                    clm => {ok, <<"clm 1">>}, cap => {ok, <<"sta mfp">>}, mfp => {ok, true},
                    address => {ok, <<"02:0a:0b:0c:0d:fe">>}, address_source => {ok, random}},
@@ -41,7 +41,7 @@ the_description_test() ->
 %% for its own attributes only; the counts, which both sources give, are the station's
 %% status when it misses, and the chip process stays their keeper.
 missed_sources_test() ->
-    #{attrs := Late} = record({timeout, 166}, {ok, {self(), #{ready => 1}}}),
+    #{attrs := Late} = record({timeout, 166}, {ok, {self(), counts(#{ready => 1})}}),
     ?assertEqual([{timeout, 166}],
                  lists:usort([V || Key <- [country, radio, radio_reason, want | ?CHIP_KEYS], {runtime, V} <- [maps:get(Key, Late)]])),
     ?assertEqual({runtime, {timeout, 166}}, maps:get(counts, Late)),
@@ -55,21 +55,24 @@ missed_sources_test() ->
 %% Each count is its reason with its count, in the reasons' order.
 counts_are_named_by_their_reasons_test() ->
     #{attrs := #{counts := Counts}} =
-        record(view(none), {ok, {self(), #{sdpcm_checksum => 3, ready => 1, ether_port_closed => 2}}}),
+        record(view(none), {ok, {self(), counts(#{sdpcm_checksum => 3, ready => 1, ether_port_closed => 2})}}),
     ?assertEqual({runtime, {ok, [{ether_port_closed, 2}, {ready, 1}, {sdpcm_checksum, 3}]}}, Counts).
 
 %% Every reason a producer counts is a member of wifi_count_reason and every member is
 %% one a producer counts, so /proc/wifi's counts, keyed by the reasons, stay within the
 %% list's bound, the declaration's size. A producer's reasons are the atoms it counts by
-%% name, drops a frame by (`{drop, Reason}`) and maps a closed set to (its reason/1).
+%% name (its count wrapper's or erx_wifi_counts's first argument), drops a frame by
+%% (`{drop, Reason}`) and answers from its reason/1; erx_bwfm_mlme's reason/1 also names
+%% each firmware status escan_status_ and its name in bwfm_event_status.
 every_counted_reason_is_declared_test() ->
     {ok, {atoms, Declared}} = erx_schema:type(wifi_count_reason),
-    ?assertEqual(lists:sort(Declared), lists:usort(lists:flatmap(fun counted/1, ?PRODUCERS))).
+    Statuses = [list_to_atom("escan_status_" ++ atom_to_list(Name)) || {Name, _} <- ?ERX_BWFM_EVENT_STATUS_MEMBERS],
+    ?assertEqual(lists:sort(Declared), lists:usort(Statuses ++ lists:flatmap(fun counted/1, ?PRODUCERS))).
 
 %% A scoped reader reaches `[wifi]` and sees every attribute but the hardware address with
 %% its source, a per-device identifier, and the counts; the machine-wide scope reads them all.
 a_scoped_reader_sees_only_the_public_attributes_test() ->
-    Record = record(view(description(<<"wl0">>)), {ok, {self(), #{ready => 1}}}),
+    Record = record(view(description(<<"wl0">>)), {ok, {self(), counts(#{ready => 1})}}),
     ?assertEqual({ok, machine}, erx_inspector:declared_reachable([wifi], erx_schema:resolve([wifi]), [7])),
     #{attrs := Scoped} = erx_inspector:scoped(Record, machine, [7]),
     #{attrs := All} = erx_inspector:scoped(Record, machine, all),
@@ -82,7 +85,7 @@ a_scoped_reader_sees_only_the_public_attributes_test() ->
 %% `/proc` sink escapes them: no byte of its status file is a control but tab and newline.
 firmware_text_is_bytes_until_the_sink_test() ->
     Text = <<"wl0: ", 27, "]8;;http://x", 7, "x", 16#9b, "2J", 16#ff>>,
-    #{attrs := #{firmware := Firmware}} = Record = record(view(description(Text)), {ok, {self(), #{}}}),
+    #{attrs := #{firmware := Firmware}} = Record = record(view(description(Text)), {ok, {self(), counts(#{})}}),
     ?assertEqual({runtime, {ok, Text}}, Firmware),
     Status = erx_procfs_core:status({ok, Record}, development),
     ?assertEqual([], [B || <<B>> <= Status, B < 32, B =/= $\t, B =/= $\n]),
@@ -131,19 +134,19 @@ the_largest_answers_fit_test() ->
     Long = binary:copy(<<"c">>, ?ERX_BWFM_CAP_BYTES),
     Text = binary:copy(<<"t">>, ?ERX_BWFM_TEXT_BYTES),
     [?assertMatch(#{attrs := #{cap := {runtime, {ok, Shown}}}},
-                  record(view((description(Text))#{cap := Cap, clm := Text}), {ok, {self(), #{}}}))
+                  record(view((description(Text))#{cap := Cap, clm := Text}), {ok, {self(), counts(#{})}}))
      || {Cap, Shown} <- [{Words, iolist_to_binary(lists:join(<<" ">>, Words))}, {[Long], Long}]].
 
 %% With no firmware configured the radio is down for it.
 no_firmware_test() ->
-    #{attrs := Attrs} = record(station(#{radio => {down, no_firmware}}), {ok, {self(), #{}}}),
+    #{attrs := Attrs} = record(station(#{radio => {down, no_firmware}}), {ok, {self(), counts(#{})}}),
     ?assertEqual({runtime, {ok, no_firmware}}, maps:get(radio_reason, Attrs)).
 
 %% The radio while its start is in flight, after a refused country, and up with the
 %% country the firmware took, which has no reason.
 the_radio_through_its_start_test() ->
     Attrs = fun(Country, Radio) ->
-                    #{attrs := A} = record(station(#{country => Country, radio => Radio}), {ok, {self(), #{}}}),
+                    #{attrs := A} = record(station(#{country => Country, radio => Radio}), {ok, {self(), counts(#{})}}),
                     maps:with([country, radio, radio_reason], A)
             end,
     ?assertEqual(#{country => {runtime, {error, unset}}, radio => {runtime, {ok, down}},
@@ -157,7 +160,7 @@ the_radio_through_its_start_test() ->
 %% SSID's bytes, which the sinks escape.
 want_is_shown_as_it_is_test() ->
     Want = fun(W) ->
-                   #{attrs := #{want := Shown}} = record(station(#{want => W}), {ok, {self(), #{}}}),
+                   #{attrs := #{want := Shown}} = record(station(#{want => W}), {ok, {self(), counts(#{})}}),
                    Shown
            end,
     ?assertEqual({runtime, {ok, <<"any">>}}, Want(any)),
@@ -170,13 +173,13 @@ want_is_shown_as_it_is_test() ->
 %% them.
 the_counts_hold_the_station_s_test() ->
     #{attrs := #{counts := Counts}} =
-        record(station(#{counts => #{bss_dropped => 936}}), {ok, {self(), #{ind_dropped_scan_result => 4}}}),
+        record(station(#{counts => counts(#{bss_dropped => 936})}), {ok, {self(), counts(#{ind_dropped_scan_result => 4})}}),
     ?assertEqual({runtime, {ok, [{bss_dropped, 936}, {ind_dropped_scan_result, 4}]}}, Counts).
 
 %% The seam's core counts a firmware status by its name; /proc/wifi shows the names.
 a_firmware_status_count_reads_as_its_name_test() ->
-    Chip = #{escan_status_no_ack => 1, escan_refused => 2, escan_status_other => 3},
-    #{attrs := #{counts := Counts}} = record(station(#{counts => #{}}), {ok, {self(), Chip}}),
+    Chip = counts(#{escan_status_no_ack => 1, escan_refused => 2, escan_status_other => 3}),
+    #{attrs := #{counts := Counts}} = record(station(#{counts => counts(#{})}), {ok, {self(), Chip}}),
     ?assertEqual({runtime, {ok, [{escan_refused, 2}, {escan_status_no_ack, 1}, {escan_status_other, 3}]}}, Counts).
 
 %% However many distinct statuses the firmware sends, in events and in refusals, the
@@ -190,7 +193,7 @@ any_firmware_statuses_fit_the_wifi_record_test() ->
     Mlme = lists:foldl(fun(Input, M) -> {_, done, Next} = erx_bwfm_mlme:next(Input, 0, M), Next end,
                        erx_bwfm_mlme:new(), Inputs),
     #{attrs := #{counts := Counts}} =
-        record(station(#{counts => #{}}), {ok, {self(), erx_bwfm_mlme:counts(Mlme)}}),
+        record(station(#{counts => counts(#{})}), {ok, {self(), erx_bwfm_mlme:counts(Mlme)}}),
     ?assertMatch({runtime, {ok, [_ | _]}}, Counts).
 
 %% Before the first scan `wifi scan` is an empty listing.
@@ -309,7 +312,11 @@ view(Chip) ->
 %% counts, with Fields in place of those.
 station(Fields) ->
     {ok, maps:merge(#{chip => none, country => none, radio => {down, no_country}, want => any, table => [],
-                      counts => #{}}, Fields)}.
+                      counts => counts(#{})}, Fields)}.
+
+%% The counts of each reason in Map, as a producer holds them.
+counts(Map) ->
+    maps:fold(fun erx_wifi_counts:add/3, erx_wifi_counts:new(), Map).
 
 scan_records(Table) ->
     {ok, Records} = erx_wifi_records:scan(station(#{table => Table})),
@@ -358,13 +365,26 @@ counted(Module) ->
 
 reasons({call, _, {atom, _, count}, [{atom, _, Reason} | Rest]}) ->
     [Reason | reasons(Rest)];
+reasons({call, _, {remote, _, {atom, _, erx_wifi_counts}, _}, [{atom, _, Reason} | Rest]}) ->
+    [Reason | reasons(Rest)];
 reasons({tuple, _, [{atom, _, drop}, {atom, _, Reason}]}) ->
     [Reason];
 reasons({function, _, reason, 1, Clauses}) ->
-    [Reason || {clause, _, _, _, Body} <- Clauses, {atom, _, Reason} <- [lists:last(Body)]];
+    answers(Clauses);
 reasons(Form) when is_tuple(Form) ->
     reasons(tuple_to_list(Form));
 reasons(Forms) when is_list(Forms) ->
     lists:flatmap(fun reasons/1, Forms);
 reasons(_Leaf) ->
+    [].
+
+%% The atoms a reason/1 answers: the last expression of each of its clauses, a case's
+%% within them included, that is an atom.
+answers({clause, _, _, _, Body}) ->
+    [Reason || {atom, _, Reason} <- [lists:last(Body)]] ++ answers(Body);
+answers(Form) when is_tuple(Form) ->
+    answers(tuple_to_list(Form));
+answers(Forms) when is_list(Forms) ->
+    lists:flatmap(fun answers/1, Forms);
+answers(_Leaf) ->
     [].
