@@ -86,18 +86,29 @@ restarts and is granted a new one.
 """.
 -spec attach(pid()) -> {ok, #{ref := reference(), attachment := pid(), monitor := reference(),
                               functions := 1..7, ocr := 0..16#FFFFFF}}
-                       | {error, term()}.
+                       | {error, no_card | busy | failed | eperm | badarg | {device, term()} | malformed}.
 attach(Facet) when is_pid(Facet) ->
     case gen_server:call(Facet, attach, ?ATTACH_MS) of
         {ok, #{ref := Ref, attachment := Attachment, functions := Functions, ocr := Ocr} = Attached}
           when map_size(Attached) =:= 4, is_reference(Ref), is_pid(Attachment), node(Attachment) =:= node(Facet),
                is_integer(Functions), Functions >= 1, Functions =< 7, is_integer(Ocr), Ocr >= 0, Ocr =< 16#FFFFFF ->
             {ok, Attached#{monitor => monitor(process, Attachment)}};
-        {error, _Why} = Refused ->
-            Refused;
+        {error, Why} = Refused ->
+            case refusal(Why) of
+                true -> Refused;
+                false -> {error, malformed}
+            end;
         _Other ->
             {error, malformed}
     end.
+
+%% The refusals of an attach: the facet's own (erx_facet's `failed`, `busy`, `eperm`,
+%% `badarg`) and the host's (`no_card`, `busy`, a device error, whose detail is an
+%% atom or a status read from the controller).
+refusal(Why) when Why =:= no_card; Why =:= busy; Why =:= failed; Why =:= eperm; Why =:= badarg -> true;
+refusal({device, Detail}) when is_atom(Detail) -> true;
+refusal({device, {status, Status}}) when is_atom(Status); is_integer(Status) -> true;
+refusal(_Other) -> false.
 
 -doc """
 Runs Steps on Attachment, whose reference is Ref: one result per step; or the
