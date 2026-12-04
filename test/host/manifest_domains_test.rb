@@ -2071,4 +2071,20 @@ class ManifestDomainsTest < Minitest::Test
       refused(Erx::Manifest::Invalid, field, source, message: message)
     end
   end
+
+  # A release build offers no root_line (docs/design-bluetooth.md, "The console"): the
+  # row that packs in a development build is refused in a release one, so no release
+  # image hands anyone the console's root session. check_mode, which holds a release
+  # manifest to its own flags, is left out, as for front above.
+  def test_a_release_manifest_lists_no_root_line
+    release = Class.new(Erx::Manifest::Check) { private def check_mode(development:, partial:) = nil }
+    context = Erx::Manifest::Context.new(**ManifestContextFixture.arguments(@codec).merge(platform: @platform),
+                                         build_kind: 'release')
+    source = (with_login + login_grant('lg', **BLEUART_LOGIN)).sub('flags development', 'flags none')
+    parsed = Erx::Manifest::Frontend.parse(source, version: @codec.constant('manifest_version'))
+    error = assert_raises(Erx::Manifest::Invalid) { release.new(parsed, codec: @codec, context: context, planner: @planner).check }
+    assert_equal 'facet.operations', error.field, error.message
+    assert_match(/login grant lg to session template bleuart lists root_line, which only a development build offers/,
+                 error.message)
+  end
 end

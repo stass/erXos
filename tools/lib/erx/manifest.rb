@@ -3188,7 +3188,9 @@ module Erx
 
           holder = fetch_login_holder(row, tables)
           named = "login grant #{row.fetch('name')} to #{login_holder_named(holder)}"
-          check_login_row(named, holder, given, login_operation_names(service, numbers))
+          names = login_operation_names(service, numbers)
+          check_login_build(named, names)
+          check_login_row(named, holder, given, names)
           check_login_quantities(named, row, service)
           holder
         end
@@ -3216,6 +3218,14 @@ module Erx
       def login_operation_names(service, numbers)
         declared = service_declaration(service.fetch('interface')).fetch(:operations).invert
         numbers.map { |number| declared.fetch(number) }
+      end
+
+      # root_line hands its holder the console's root session with no login, which only a
+      # development build logs in at boot (docs/design-bluetooth.md, "The console"), so a
+      # release manifest that lists it is refused and no release image offers it.
+      def check_login_build(named, names)
+        invalid("#{named} lists root_line, which only a development build offers", 'facet.operations') if
+          names.include?('root_line') && !BuildKind.development?(@context.build_kind)
       end
 
       # A login row against its holder's entry of LOGIN_HOLDERS: the same line, operations

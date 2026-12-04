@@ -3354,10 +3354,7 @@ reads the bond check's `bonded` value again without pairing.
   development store keeps bonds.
 * **(e) Release.** The store's release backend, the vault's state slot
   ([design-system.md](design-system.md#state-slots)), which waits for
-  [M11](#m11-security-closure)'s vault, and the manifest check that
-  refuses `root_line` in a release manifest
-  ([design-bluetooth.md](design-bluetooth.md#decisions), 2),
-  and the Pi 4 on erXos's kernel at
+  [M11](#m11-security-closure)'s vault, and the Pi 4 on erXos's kernel at
   [M12](#m12-storage-networking-boards), where the firmware notification
   is a kernel operation.
 
