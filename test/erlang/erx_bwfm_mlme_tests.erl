@@ -38,7 +38,7 @@
 %%% The start
 
 start_sets_the_country_then_up_and_answers_started_test() ->
-    {Country, M1} = next({request, {start, <<"DE">>}}, erx_bwfm_mlme:new()),
+    {Country, M1} = next({request, {start, <<"DE">>}}, granted()),
     ?assertEqual([{request, set, country, <<"DE", 0, 0, 0:32, "DE", 0, 0>>}], Country),
     {Up, M2} = next(?OK, M1),
     ?assertEqual([{request, {set, ?ERX_BWFM_COMMAND_UP}, up, <<1:32/little>>}], Up),
@@ -47,14 +47,14 @@ start_sets_the_country_then_up_and_answers_started_test() ->
 %% A refused country is answered with the firmware's status and no `up`; the station may
 %% then start again with another country.
 a_refused_country_is_answered_start_refused_test() ->
-    {_, M1} = next({request, {start, <<"XX">>}}, erx_bwfm_mlme:new()),
+    {_, M1} = next({request, {start, <<"XX">>}}, granted()),
     {Refused, M2} = next({reply, {error, -20}}, M1),
     ?assertEqual([{indicate, {start_refused, -20}}], Refused),
     {Again, _} = next({request, {start, <<"US">>}}, M2),
     ?assertMatch([{request, set, country, <<"US", _/binary>>}], Again).
 
 a_refused_up_ends_the_process_test() ->
-    {_, M1} = next({request, {start, <<"DE">>}}, erx_bwfm_mlme:new()),
+    {_, M1} = next({request, {start, <<"DE">>}}, granted()),
     {_, M2} = next(?OK, M1),
     ?assertMatch({[], {stop, {control, up, -1}}, _}, erx_bwfm_mlme:next({reply, {error, -1}}, 0, M2)).
 
@@ -65,17 +65,34 @@ a_refused_up_ends_the_process_test() ->
 %% wifi_scan_ms after the request.
 a_scan_without_ssids_is_one_passive_escan_test() ->
     ?assertMatch({[{request, set, escan, _}, {deadline, 500 + ?SCAN_MS}], done, _},
-                 erx_bwfm_mlme:next({request, {scan, make_ref(), #{ssids => []}}}, 500, erx_bwfm_mlme:new())),
-    {[{request, set, escan, Escan} | _], _} = next({request, {scan, make_ref(), #{ssids => []}}}, erx_bwfm_mlme:new()),
+                 erx_bwfm_mlme:next({request, {scan, make_ref(), #{ssids => []}}}, 500, granted())),
+    {[{request, set, escan, Escan} | _], _} = next({request, {scan, make_ref(), #{ssids => []}}}, granted()),
     ?assertEqual(params(1, ?ERX_BWFM_SCAN_TYPE_PASSIVE, 0, 0), Escan).
 
 a_scan_naming_ssids_is_active_and_probes_for_them_test() ->
     {[{request, set, escan, Escan} | _], _} =
-        next({request, {scan, make_ref(), #{ssids => [<<"home">>, <<"cafe">>]}}}, erx_bwfm_mlme:new()),
+        next({request, {scan, make_ref(), #{ssids => [<<"home">>, <<"cafe">>]}}}, granted()),
     ?assertEqual(<<(params(1, ?ERX_BWFM_SCAN_TYPE_ACTIVE, 0, 2))/binary,
                    4:32/little, "home", 0:(28 * 8), 4:32/little, "cafe", 0:(28 * 8)>>, Escan).
 
+%% A Spec of more SSIDs than wifi_scan_ssids is answered aborted at once, with no
+%% escan, and counted; one of wifi_scan_ssids is one escan.
+a_scan_of_too_many_ssids_ends_aborted_at_once_test() ->
+    Ref = make_ref(),
+    Ssids = [<<"ssid", (integer_to_binary(N))/binary>> || N <- lists:seq(1, ?ERX_WIFI_SCAN_SSIDS)],
+    {Over, M1} = next({request, {scan, Ref, #{ssids => [<<"one more">> | Ssids]}}}, granted()),
+    ?assertEqual([{indicate, {scan_end, Ref, aborted}}], Over),
+    ?assertEqual(#{scan_ssids => 1}, erx_bwfm_mlme:counts(M1)),
+    {[{request, set, escan, Escan}, {deadline, _}], _} = next({request, {scan, make_ref(), #{ssids => Ssids}}}, M1),
+    ?assertEqual(72 + 36 * ?ERX_WIFI_SCAN_SSIDS, byte_size(Escan)).
+
 %%% The scan's results and end
+
+%% An event of a kind the core serves no request for is counted, never indicated.
+an_event_of_another_kind_is_unexpected_test() ->
+    {_Ref, M1} = scanning(),
+    {[], M2} = next({event, link}, M1),
+    ?assertEqual(#{unexpected_event => 1}, erx_bwfm_mlme:counts(M2)).
 
 %% Results of the kept sync id reach the scan's Ref in order; success ends it `ok` and
 %% forgets the id, so a second end event of the same id is dropped.
@@ -123,7 +140,7 @@ other_sync_ids_and_refused_data_are_dropped_test() ->
 %% A refused escan ends its scan `aborted` at once; its deadline later ends nothing.
 a_refused_escan_ends_the_scan_aborted_at_once_test() ->
     Ref = make_ref(),
-    {_, M1} = next({request, {scan, Ref, #{ssids => []}}}, erx_bwfm_mlme:new()),
+    {_, M1} = next({request, {scan, Ref, #{ssids => []}}}, granted()),
     {Refused, M2} = next({reply, {error, -4}}, M1),
     ?assertEqual([{indicate, {scan_end, Ref, aborted}}], Refused),
     ?assertEqual({[], done, M2}, erx_bwfm_mlme:next(deadline, ?SCAN_MS, M2)),
@@ -185,10 +202,18 @@ sync_ids_wrap_past_65535_without_0_test() ->
                                           next({request, {scan, make_ref(), #{ssids => []}}}, M),
                                       {_, Ended} = feed_all([?OK, {escan_result, ?SUCCESS, {Id, []}}], Scanning),
                                       {Id, Ended}
-                              end, erx_bwfm_mlme:new(), lists:seq(1, 16#ffff + 2)),
+                              end, granted(), lists:seq(1, 16#ffff + 2)),
     ?assertEqual(lists:seq(1, 16#ffff) ++ [1, 2], Ids).
 
 %%% The credit
+
+%% The core holds no credit until the station grants it: a result before is dropped.
+the_core_starts_with_no_credit_test() ->
+    Ref = make_ref(),
+    {_, M1} = next({request, {scan, Ref, #{ssids => []}}}, erx_bwfm_mlme:new()),
+    {_, M2} = next(?OK, M1),
+    {[], M3} = next({escan_result, ?PARTIAL, {1, [bss(1)]}}, M2),
+    ?assertEqual(#{{ind_dropped, scan_result} => 1}, erx_bwfm_mlme:counts(M3)).
 
 %% 32 results pass and the rest are dropped and counted; the units the station returns let
 %% as many more pass; units past the grant are dropped and counted.
@@ -215,7 +240,7 @@ results_pass_only_within_the_credit_test() ->
 %% id, the ids whose escan went and the refs ended; the credit the station holds back; the
 %% aborts owed and made; and the time.
 -record(model, {
-    mlme = erx_bwfm_mlme:new() :: erx_bwfm_mlme:mlme(),
+    mlme = granted() :: erx_bwfm_mlme:mlme(),
     radio = down :: down | starting | up,
     asked = none :: none | {atom(), binary()},
     answering = none :: none | binary(),
@@ -369,6 +394,11 @@ escan(_Kind, _Name, _Buffer, Model) ->
 
 %%% Helpers
 
+%% A core whose credit the station has granted, as it does at the chip's first description.
+granted() ->
+    {[], done, Mlme} = erx_bwfm_mlme:next({request, {credit, ?CREDIT}}, 0, erx_bwfm_mlme:new()),
+    Mlme.
+
 next(Input, Mlme) ->
     {Effects, done, Next} = erx_bwfm_mlme:next(Input, 0, Mlme),
     {Effects, Next}.
@@ -379,7 +409,7 @@ feed_all(Inputs, Mlme) ->
 %% A scan of sync id 1 started at 0, its escan answered.
 scanning() ->
     Ref = make_ref(),
-    {_, M1} = next({request, {scan, Ref, #{ssids => []}}}, erx_bwfm_mlme:new()),
+    {_, M1} = next({request, {scan, Ref, #{ssids => []}}}, granted()),
     {[], M2} = next(?OK, M1),
     {Ref, M2}.
 

@@ -11,6 +11,9 @@
 -module(erx_bwfm_bss_tests).
 -include_lib("eunit/include/eunit.hrl").
 
+%% The record builder, for the fake chip's air (erx_bwfm_seam_tests).
+-export([record/1]).
+
 -define(B, erx_bwfm_bss).
 -define(ADDRESS, <<2, 0, 0, 0, 0, 1>>).
 -define(SYNC_ID, 7).
@@ -87,14 +90,17 @@ a_partial_event_decodes_to_its_bss_test() ->
 the_success_event_is_the_header_alone_test() ->
     ?assertEqual({ok, ?SYNC_ID, []}, ?B:decode(results([]))).
 
-%% Records follow each other by their lengths, a record's bytes past its elements
-%% included.
-records_follow_by_their_lengths_test() ->
-    First = record(#{bssid => <<2, 0, 0, 0, 0, 2>>, tail => <<0, 0, 0, 0>>}),
+%% The pinned firmware sends one record an event (F19): an event of two well-formed
+%% records, counted as two, is a batched form the decoder does not take.
+a_batched_event_is_refused_test() ->
+    First = record(#{bssid => <<2, 0, 0, 0, 0, 2>>}),
     Second = record(#{bssid => <<2, 0, 0, 0, 0, 3>>, ssid => <<>>, elements => <<>>}),
-    {ok, ?SYNC_ID, Bsss} = ?B:decode(results([First, Second])),
-    ?assertEqual([{<<2, 0, 0, 0, 0, 2>>, <<"home">>}, {<<2, 0, 0, 0, 0, 3>>, <<>>}],
-                 [{Bssid, Ssid} || #{bssid := Bssid, ssid := Ssid} <- Bsss]).
+    ?assertEqual({error, bss_count}, ?B:decode(results([First, Second]))).
+
+%% A record's bytes past its elements are within its length.
+a_record_holds_bytes_past_its_elements_test() ->
+    ?assertMatch({ok, ?SYNC_ID, [#{bssid := ?ADDRESS, ssid := <<"home">>}]},
+                 ?B:decode(results([record(#{tail => <<0, 0, 0, 0>>})]))).
 
 %% Bytes past buflen are not the results and are not read.
 bytes_past_buflen_are_not_read_test() ->

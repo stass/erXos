@@ -22,8 +22,15 @@ or a control request whose BCDC length is not its body's, is logged and
 dropped. A control request is answered by its id from the firmware's variables (`ver`,
 `clmver`, `cap`, `cur_etheraddr`, `clmload_status` and any variable set),
 a set stored, `clmload` chunks checked and kept, a refused chunk's status left
-for `clmload_status`, any other command answered with its own bytes; a data
-frame whose BCDC header is of version 2 is kept for sent/1. The frames the chip sends, each a
+for `clmload_status`, `BWFM_C_GET_VERSION` answered with the io type (`io_type`,
+802.11ac's 2 unless given), any other command answered with its own bytes; a data
+frame whose BCDC header is of version 2 is kept for sent/1. An `escan` that starts a
+scan (a sync id other than 0) is answered, then the air plays: each BSS record of
+`air`, bytes the test built, as a partial event (status 8) of one record under the
+scan's sync id, all queued at once, so the host reads them a list at a time, then the
+end, a success event (status 0) of the header alone. An `escan` of sync id 0, the
+abort, is answered and nothing more: what the firmware sends after an abort is
+unverified (F19). The frames the chip sends, each a
 whole SDPCM frame with the next sequence number and the window the chip
 grants, are read from a queue as a FIFO: a read takes the head frame's next
 bytes, zeros past its end, and a frame read to its end leaves the queue; a
@@ -42,7 +49,9 @@ control request, Name the variable's name for a get or set of one, else the
 command's number (`{error, Status}` answers the firmware's error status, a
 `{wrong_once, Answer}` queues Answer, a list of BCDC replies, or Answer
 applied to the right reply's bytes, in its place); and `data`, each data
-frame the host sends (`silent` drops it). `silent` sends nothing, `{late, Ms}`
+frame the host sends (`silent` drops it); and `scan_end`, each scan's end event
+(`silent` is a scan the firmware never ends, `{error, Status}` an end of that status).
+`silent` sends nothing, `{late, Ms}`
 sends the answer Ms late, and `gone` takes the card away: every command
 after it times out. The window the chip grants is `window` frames past the
 one it expects; configure/3 with 0 stalls the host, and every change sends
@@ -80,7 +89,7 @@ unless given, a synthetic value). Options set the waits' lateness (`late`),
 the chip id, the ROM pointer, the banks, the common core's and the PMU's
 capabilities, the save-and-restore word, a byte stored corrupt, and the
 firmware's: `plan`, its erx_fault_plan rules, `window`, `vars`, overriding
-its variables.
+its variables, `io_type` and `air`.
 """.
 card(Options) ->
     Rom = iolist_to_binary(
@@ -106,7 +115,7 @@ card(Options) ->
                   corrupt => maps:get(corrupt, Options, none), sdio => ?SDIO,
                   cr4_wrapper => lists:last(?WRAPPERS), firmware => firmware(Options)}}).
 
--doc "Sets the firmware's `window` (0 stalls the host) or adds a fault plan rule (`rule`).".
+-doc "Sets the firmware's `window` (0 stalls the host) or `air`, or adds a fault plan rule (`rule`).".
 configure(Card, Key, Value) -> call(Card, {configure, Key, Value}).
 -doc "Queues an event frame of Fields (event_frame/1).".
 event(Card, Fields) -> call(Card, {queue, [{event, Fields}]}).
@@ -155,7 +164,7 @@ event_frame(Fields) ->
 firmware(Options) ->
     #{plan => erx_fault_plan:new(maps:get(plan, Options, [])), started => false, gone => false,
       status => 0, mask => 0, mailbox => 0, rx => [], clm => [], partial => false, seq => 0, expect => 16#FF,
-      granted => 0,
+      granted => 0, io_type => maps:get(io_type, Options, 2), air => maps:get(air, Options, []),
       window => maps:get(window, Options, 8), sent => [], log => [],
       vars => maps:merge(#{<<"ver">> => <<"wl0: fake 7.45.0 FWID 01-0\n">>, <<"clmver">> => <<"fake clm 1">>,
                            <<"cap">> => <<"ap sta wme 802.11d 802.11h mfp">>,
@@ -226,6 +235,7 @@ f2_write(_Short, Fw) ->
 
 -doc "A message to the firmware from the test or from its own late answers.".
 info({configure, window, Window}, Fw) -> {ok, queue([empty], Fw#{window := Window})};
+info({configure, air, Records}, Fw) -> {ok, Fw#{air := Records}};
 info({configure, rule, Rule}, #{plan := Plan} = Fw) -> {ok, Fw#{plan := erx_fault_plan:add(Rule, Plan)}};
 info({queue, Items}, Fw) -> {ok, queue(Items, Fw)};
 info({late, Fun}, Fw) -> {ok, Fun(Fw)};
@@ -269,6 +279,9 @@ control(Fault, Command, Length, Flags, Name, Body, #{vars := Vars} = Fw) ->
                         {0, <<Value/binary, 0:((byte_size(Body) - byte_size(Value)) * 8)>>, Fw};
                     _ -> {?UNKNOWN, Body, Fw}
                 end;
+            {?ERX_BWFM_COMMAND_GET_VERSION, 0} ->
+                #{io_type := IoType} = Fw,
+                {0, <<IoType:32/little, 0:((byte_size(Body) - 4) * 8)>>, Fw};
             {?ERX_BWFM_COMMAND_SET_VAR, 1} ->
                 case binary:split(Body, <<0>>) of
                     [<<"clmload">>, Chunk] -> clmload(Chunk, Body, Fw);
@@ -280,7 +293,7 @@ control(Fault, Command, Length, Flags, Name, Body, #{vars := Vars} = Fw) ->
         end,
     Reply = fun(S) -> bcdc_reply(Command, Length, Flags, S, Answer) end,
     case Fault of
-        pass -> queue([{control, Reply(Status)}], refused(Name, Status, Next));
+        pass -> scan(Name, Status, queue([{control, Reply(Status)}], refused(Name, Status, Next)));
         {error, Error} -> queue([{control, Reply(Error)}], refused(Name, Error, Next));
         {wrong_once, Wrong} -> queue([{control, R} || R <- wrong(erx_fault_plan:wrong_answer(Wrong, Reply(Status)))], Next)
     end.
@@ -307,6 +320,25 @@ refused(<<"clmload">>, Status, #{vars := Vars} = Fw) when Status =/= 0 ->
     Fw#{vars := Vars#{<<"clmload_status">> => <<Status:32/little-signed>>}};
 refused(_Name, _Status, Fw) ->
     Fw.
+
+%% The air of an escan taken that starts a scan: its records as partial events, then its
+%% end under the `scan_end` exchange.
+scan(<<"escan">>, 0, #{vars := #{<<"escan">> := <<_Version:32, _Action:16, SyncId:16/little, _/binary>>}} = Fw)
+  when SyncId =/= 0 ->
+    #{air := Air} = Fw,
+    Played = queue([{event, escan_event(8, SyncId, [Record])} || Record <- Air], Fw),
+    exchange(scan_end, Played, fun(pass, F) -> queue([{event, escan_event(0, SyncId, [])}], F);
+                                  ({error, Status}, F) -> queue([{event, escan_event(Status, SyncId, [])}], F)
+                               end);
+scan(_Name, _Status, Fw) ->
+    Fw.
+
+%% An escan_result event of Status carrying the results header, version 109, and Records.
+escan_event(Status, SyncId, Records) ->
+    Body = iolist_to_binary(Records),
+    #{type => 69, status => Status,
+      data => <<(12 + byte_size(Body)):32/little, 109:32/little, SyncId:16/little, (length(Records)):16/little,
+                Body/binary>>}.
 
 wrong(Replies) when is_list(Replies) -> Replies;
 wrong(Reply) -> [Reply].

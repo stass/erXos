@@ -49,6 +49,7 @@
     made = 0 :: non_neg_integer(),           % the requests made and not answered
     inflight = none :: none | held | sent,   % the request in flight, and whether its frame went
     replies = [] :: [atom()],                % the requests answered, by their name
+    events = 0 :: non_neg_integer(),         % the events delivered
     frames = 0 :: non_neg_integer(),         % frames the pass started to read
     reads = [] :: [non_neg_integer()],       % function 2's read lengths, oldest first
     logged = 0 :: non_neg_integer(),         % the version effects
@@ -88,7 +89,8 @@ no_credit_holds_a_request_until_the_window_opens_test() ->
     {_, Opened} = run([open, notice], Asking),
     ?assertMatch([_, _], Opened#chip.writes).
 
-%% A flood is read 32 frames a pass: `more` until the queue is empty, then the rearm.
+%% A flood is read 32 frames a pass: `more` until the queue is empty, then the rearm;
+%% each event is delivered once and none is dropped.
 a_flood_is_read_32_frames_a_pass_test() ->
     {Bus, Chip} = run([]),
     Flooded = lists:foldl(fun(_, C) -> queue(event, C) end, Chip, lists:seq(1, 70)),
@@ -96,7 +98,8 @@ a_flood_is_read_32_frames_a_pass_test() ->
     {Bus2, C2} = pass(next(notice, Bus1), C1#chip{frames = 0, triggers = 0}),
     {Bus3, C3} = pass(next(notice, Bus2), C2#chip{frames = 0, triggers = 0}),
     ?assertEqual([?LIST, ?LIST, 70 - 2 * ?LIST], [C1#chip.frames, C2#chip.frames, C3#chip.frames]),
-    ?assertEqual(#{unexpected_event => 70}, erx_bwfm_bus:counts(Bus3)).
+    ?assertEqual(70, C3#chip.events),
+    ?assertEqual(#{}, erx_bwfm_bus:counts(Bus3)).
 
 %% A request made while one is in flight waits, and goes, with its deadline, once the
 %% first is answered; the replies come in the order of the requests.
@@ -148,7 +151,8 @@ a_refused_frame_ends_the_read_ahead_test() ->
     Queued = Chip#chip{rx = [{frame(?ERX_BWFM_CHANNEL_DATA, data(), 3, 0), 0, 1}, {refused(48, 0), none, 1}, {Event, 0, 1}]},
     {Read, Done} = input(notice, Bus, Queued),
     ?assertMatch([12, _, 48, 12 | _], Done#chip.reads),
-    ?assertEqual(#{port_closed => 1, {sdpcm, data_offset} => 1, unexpected_event => 1}, erx_bwfm_bus:counts(Read)).
+    ?assertEqual(1, Done#chip.events),
+    ?assertEqual(#{port_closed => 1, {sdpcm, data_offset} => 1}, erx_bwfm_bus:counts(Read)).
 
 %% A firmware of another protocol version is logged once and counted at each ready bit.
 a_version_mismatch_is_logged_once_and_counted_each_time_test() ->
@@ -287,6 +291,8 @@ apply_one({deadline, Tag}, #chip{inflight = Inflight, asked = Asked} = Chip) ->
 apply_one({reply, Name, _Answer}, #chip{inflight = Inflight, made = Made, replies = Replies} = Chip) ->
     ?assertEqual(sent, Inflight),
     Chip#chip{inflight = none, made = Made - 1, replies = Replies ++ [Name]};
+apply_one({event, #{kind := _}}, #chip{events = Events} = Chip) ->
+    Chip#chip{events = Events + 1};
 apply_one({version, _}, #chip{logged = Logged} = Chip) ->
     Chip#chip{logged = Logged + 1};
 apply_one({write, Steps}, Chip) ->

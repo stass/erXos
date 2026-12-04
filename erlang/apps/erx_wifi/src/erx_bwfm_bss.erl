@@ -24,7 +24,8 @@ one route, a `malformed` throw caught at decode/1:
 * `truncated`: the data ends inside the results header.
 * `results_version`: a results header of another version than 109.
 * `buflen`: the header's buflen is shorter than the header or longer than the data.
-* `bss_count`: the header's count is not the number of records within buflen.
+* `bss_count`: the header's count is more than one, or not the number of records
+  within buflen.
 * `bss_length`: a record's length is shorter than the fixed part, longer than what
   remains, or longer than `bwfm_bss_info_max`.
 * `bss_version`: a record of another version than 109.
@@ -33,8 +34,9 @@ one route, a `malformed` throw caught at decode/1:
 * `chanspec`: a chanspec that names no control channel from 1 to 255.
 * `{elements, Reason}`: erx_wifi_elements refused the elements.
 
-On the pinned firmware each partial event carries one record, so refusing an event
-drops the one BSS that failed.
+The pinned firmware sends one record a partial event and none at the end (F19), so
+the decoder takes those forms only: a count of 0 or 1, and an event of more records
+is refused as `bss_count`. Refusing an event drops the one BSS that failed.
 """.
 
 -include("generated/erx_abi.hrl").
@@ -59,12 +61,13 @@ malformed(Reason) ->
     throw({malformed, Reason}).
 
 %% The header states the results' version, their length, buflen, which includes the
-%% header, and the count of records; the records are read within buflen alone, and must
-%% be its count.
+%% header, and the count of records, at most the one record the pinned firmware sends; the
+%% records are read within buflen alone, and must be its count.
 results(<<Header:?ERX_BWFM_ESCAN_RESULTS_SIZE/binary, _/binary>> = Data) ->
     {ok, #{version := Version, buflen := Buflen, sync_id := SyncId, bss_count := Count}} =
         erx_abi_layout:decode(bwfm_escan_results, Header),
     Version =:= ?ERX_BWFM_BSS_VERSION orelse malformed(results_version),
+    Count =< 1 orelse malformed(bss_count),
     Bsss = records(within(Data, Buflen)),
     length(Bsss) =:= Count orelse malformed(bss_count),
     {SyncId, Bsss};
@@ -125,7 +128,7 @@ read(Elements) ->
 %% numbers apart, and its sideband the index of the control channel in the block from
 %% the lowest, as the sideband names LLL to UUU order them (bwfmreg.h:210-232) and
 %% OpenBSD's bwfm_spec2chan_d11ac places 40 and 80 MHz (bwfm.c:1940-1981); 160 MHz
-%% follows the same order.
+%% is read in the same order, which no source states (docs/design-wifi.md, "The scan's forms").
 channel(#{channel := Centre, sideband := Sideband, bandwidth := Bandwidth}) ->
     Width = width(Bandwidth),
     Channel = Centre - 2 * (Width - 1) + 4 * Sideband,

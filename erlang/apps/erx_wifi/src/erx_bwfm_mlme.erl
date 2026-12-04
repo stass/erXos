@@ -12,8 +12,8 @@ deadline.
 
 The inputs are the station's requests (erx_wifi_mlme:request/0), the bus's reply
 to this core's control request in flight, an escan_result event with its data
-decoded by erx_bwfm_bss, and the scan's deadline, each with the chip process's
-monotonic time in ms when it is handed over.
+decoded by erx_bwfm_bss, the kind of any other event, and the scan's deadline,
+each with the chip process's monotonic time in ms when it is handed over.
 
 * `{start, Country}` sets `country` to `{Country, 0, Country}` and then issues
   `up`, and is answered `started`; a refused `country` is answered
@@ -24,13 +24,17 @@ monotonic time in ms when it is handed over.
 * `{scan, Ref, Spec}` is one escan, passive unless Spec names SSIDs, under a
   fresh sync id kept for Ref. Sync ids are taken in turn from 1 to 65,535 and
   never 0, the abort's, so an id comes back only after 65,535 later scans. The
-  station sends a scan only once its last has ended.
+  station sends a scan only once its last has ended. A Spec naming more than
+  `wifi_scan_ssids` SSIDs is answered `aborted` at once, with no escan, and
+  counted as `scan_ssids`, so no escan outgrows a control frame.
 * An escan_result event carrying the kept sync id gives a `scan_result` for each
   of its records, then by its status: success ends the scan `ok`, abort ends it
   `aborted`, partial carries on, and any other status is counted by its number
   and the scan carries on, since a status not known here is no evidence of an
   end. An event of any other sync id, the abort's echo among them, is dropped
-  as `unexpected_event`, and data erx_bwfm_bss refused is counted by its reason.
+  as `unexpected_event`, and data erx_bwfm_bss refused is counted by its reason,
+  tagged `bss`. An event of another kind concerns no request the core serves
+  and is counted as `unexpected_event`.
 * An escan the firmware refuses ends its scan `aborted` at once.
 * A scan not ended `wifi_scan_ms` after the station asked for it times out at
   the first input handed over at or after that time, its deadline's timer among
@@ -49,8 +53,9 @@ byte, signed for a control reply's and unsigned for an event's, which holds ever
 status the firmware defines, and as `other` past it, so a firmware that sends
 arbitrary statuses cannot grow the counts without bound.
 
-Credit: the station grants `wifi_ind_credit` units when the chip process starts
-and returns spent ones with `{credit, N}`. Each `scan_result` spends one; a
+Credit: the core starts with none; the station grants `wifi_ind_credit` units
+when the chip process first describes itself and returns spent ones with
+`{credit, N}`. Each `scan_result` spends one; a
 result that finds none is dropped and counted as `{ind_dropped, scan_result}`.
 Units returned past the grant are dropped and counted as `over_credit`, so the
 results waiting in the station's mailbox stay within the grant whatever it sends.
@@ -82,7 +87,7 @@ requests behind it wait here, in order.
     waiting = [] :: [{purpose(), erx_bwfm_bus:kind(), atom(), binary()}],  % behind it, oldest first
     scan = none :: none | #scan{},
     last_id = 0 :: 0..?SYNC_ID_MAX,                  % the sync id taken last
-    credit = ?ERX_WIFI_IND_CREDIT :: 0..?ERX_WIFI_IND_CREDIT,
+    credit = 0 :: 0..?ERX_WIFI_IND_CREDIT,
     counts = #{} :: #{term() => pos_integer()}
 }).
 -doc "The seam's start and scan: the requests, the scan in flight, the credit and the drops.".
@@ -93,14 +98,14 @@ An escan_result event's data as erx_bwfm_bss decodes it: the sync id its
 results' header carries and its records, or a drop with its reason, one of a
 closed set that carries none of the firmware's values.
 """.
--type results() :: {0..?SYNC_ID_MAX, [erx_wifi_mlme:bss()]} | {drop, term()}.
+-type results() :: {0..?SYNC_ID_MAX, [erx_wifi_mlme:bss()]} | {drop, {bss, erx_bwfm_bss:error()}}.
 -doc """
 What the chip process hands the core: a request of the station's; the reply to
 the core's request the bus holds; an escan_result event's status with its
-decoded data; or the scan's deadline.
+decoded data; the kind of an event of another kind; or the scan's deadline.
 """.
 -type input() :: {request, erx_wifi_mlme:request()} | {reply, erx_bwfm_bus:answer()}
-               | {escan_result, non_neg_integer(), results()} | deadline.
+               | {escan_result, non_neg_integer(), results()} | {event, erx_bwfm_event:kind()} | deadline.
 -doc """
 What the chip process carries out: a control request for the bus, an indication
 for the station, or a timer that hands the core `deadline` at the absolute
@@ -113,7 +118,7 @@ monotonic time Due in ms.
 -doc "Why the core ends the process: `up` refused with the firmware's status.".
 -type reason() :: {control, up, integer()}.
 
--doc "The core of a chip process whose firmware has just been brought up, with the station's whole credit.".
+-doc "The core of a chip process whose firmware has just been brought up, with no credit until the station grants it.".
 -spec new() -> mlme().
 new() ->
     #mlme{}.
@@ -140,6 +145,8 @@ step({request, {start, Country}}, _Now, Mlme) ->
     Code = <<Country/binary, 0, 0>>,
     ask(country, set, country, erx_abi_layout:encode(bwfm_country, #{country_abbrev => Code, rev => 0, ccode => Code}),
         Mlme);
+step({request, {scan, Ref, #{ssids := Ssids}}}, _Now, Mlme) when length(Ssids) > ?ERX_WIFI_SCAN_SSIDS ->
+    {[{indicate, {scan_end, Ref, aborted}}], count(scan_ssids, Mlme)};
 step({request, {scan, Ref, #{ssids := Ssids}}}, Now, #mlme{scan = none, last_id = Last} = Mlme) ->
     Id = Last rem ?SYNC_ID_MAX + 1,
     Due = Now + ?ERX_WIFI_SCAN_MS,
@@ -161,6 +168,8 @@ step({escan_result, Status, {Id, Records}}, _Now, #mlme{scan = #scan{id = Id}} =
     {Ends, Next} = ended(Status, Spent),
     {Results ++ Ends, Next};
 step({escan_result, _Status, {_OtherId, _Records}}, _Now, Mlme) ->
+    {[], count(unexpected_event, Mlme)};
+step({event, _Kind}, _Now, Mlme) ->
     {[], count(unexpected_event, Mlme)};
 step(deadline, _Now, Mlme) ->
     {[], Mlme}.

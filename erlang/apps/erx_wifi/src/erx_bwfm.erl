@@ -37,6 +37,25 @@ sink, escapes every record's text, so the process hands the bytes over unchanged
 and in one record; the address is logged with its source, `chip` or `random`.
 What the bus drops is counted by the core and read with counts/1.
 
+Once the description is held, the process runs the seam to the station ("The seam to
+the station") as erx_bwfm_mlme, its pure core, decides it: the conversation hands the
+bus over to the core when it ends, so each reply goes to the one caller whose request
+is in flight, the conversation's until the description and the core's after it. The
+process hands the core the station's requests, `{credit, N}`, `{start, Country}` and
+`{scan, Ref, Spec}`, each reply to the core's requests, each event the bus takes, an
+escan result with its data decoded by erx_bwfm_bss, and the scan's deadline, and
+carries out the effects it answers, in order: it hands each control request to the bus,
+once the bus has carried out the effects of its own input, sends each indication to
+the station and arms a timer for the deadline, an absolute time on the process's
+clock. The station's requests are trusted: only the station, in the WiFi domain,
+sends them (a message from another domain arrives wrapped and matches none), and
+one of another shape ends the process. The core starts with no
+credit: the station grants it when the description reaches it. An escan result that
+erx_bwfm_bss refuses reaches the core as a drop by the check's name, tagged `bss`, a
+closed set of names that carries none of the firmware's values. The station's process
+and this one end together (erx_wifi_sup restarts nothing), so a station never meets
+a chip process that has already described itself to another.
+
 Once the description is held, the process lends the medium, `wlan0`, to the network
 domain ("The `ether` interface and `wlan0`") through erx_ether_lender, as erx_bwfm_lend,
 the lending's pure core, decides: the process hands the core the description's address,
@@ -62,9 +81,11 @@ Recovery (docs/design-wifi.md, "Failure handling"; docs/design-recovery.md):
   differs) ends it with the reason in the log;
 * once the firmware runs, a list the host refuses or answers in another shape
   ends it as `{bus, Why}`, a control reply missing past its deadline, or read
-  after it, as `{control_timeout, Name}`, a refused control request as `{control,
-  Name, Status}`, and the firmware's halt bit in the mailbox's data word as
-  `firmware_halt`;
+  after it, as `{control_timeout, Name}`, a refused control request of the
+  bring-up's own as `{control, Name, Status}`, `up` among them, a scan form the
+  process does not decode as `{unsupported, Name, Value}`, and the firmware's halt
+  bit in the mailbox's data word as `firmware_halt`; a refused `country` or
+  `escan` is the seam's, answered to the station;
 * a message to the lent link's driver is sent without suspending the process: one
   the network domain's lane refuses ends the link, and the offer is made again
   after the pause;
@@ -103,6 +124,10 @@ service, paced by its row's restarts, is granted a new facet and attaches afresh
     %% description once it ends.
     clm = <<>> :: binary(),
     talk = none :: none | erx_bwfm_talk:talk(),
+    %% The seam's core, which takes the bus over once the conversation ends.
+    mlme = none :: none | erx_bwfm_mlme:mlme(),
+    clock :: fun(() -> integer()),     % the monotonic time in ms every core is handed
+    timer :: fun((non_neg_integer(), deadline) -> reference()),  % arms the scan's deadline
     chip = none :: none | erx_bwfm_talk:description()
 }).
 
@@ -115,17 +140,21 @@ from `priv` by default), `entropy`, a
 function that answers six random bytes (erx_bytes:entropy/1 by default), `lend`, a
 function that answers the `wlan0` facet or `undefined` (erx_facets:find/1 by default),
 `pace`, the pause's first wait and cap in ms, for the attach and the offer alike,
-`offer_ms`, the offer's deadline (`wifi_offer_ms` by default), and `station`, where the
-chip's description goes (erx_wifi_station's registered name by default).
+`offer_ms`, the offer's deadline (`wifi_offer_ms` by default), `station`, where the
+chip's description and the seam's indications go (erx_wifi_station's registered name
+by default), `clock`, the monotonic time in ms the cores are handed (now_ms/0 by
+default), which a test may run ahead, and `timer`, which arms a timer of Ms that
+sends the process Message (erlang:start_timer/3 by default), which a test may watch.
 """.
 -spec start_link(#{facet => fun(() -> {ok, pid()}), files => fun(() -> {ok, erx_bwfm_boot:files()} | none | {error, term()}),
                    entropy => fun((6) -> <<_:48>>), lend => fun(() -> pid() | undefined),
                    pace => {pos_integer(), pos_integer()}, offer_ms => pos_integer(),
-                   station => pid() | atom()}) -> {ok, pid()}.
+                   station => pid() | atom(), clock => fun(() -> integer()),
+                   timer => fun((non_neg_integer(), deadline) -> reference())}) -> {ok, pid()}.
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
--doc "What the bus and the medium dropped, each tagged reason with its count, and the data word's bits counted.".
+-doc "What the bus, the seam and the medium dropped, each tagged reason with its count, and the data word's bits counted.".
 -spec counts() -> #{term() => pos_integer()}.
 counts() ->
     counts(5000).
@@ -143,7 +172,8 @@ init(Options) ->
     Find = maps:get(lend, Options, fun() -> erx_facets:find(wlan0) end),
     Lend = erx_bwfm_lend:new(#{pace => {First, Cap}, offer_ms => maps:get(offer_ms, Options, ?ERX_WIFI_OFFER_MS)}),
     {ok, #state{facet = Facet, files = Files, entropy = Entropy, find = Find, lend = Lend,
-                station = maps:get(station, Options, erx_wifi_station),
+                station = maps:get(station, Options, erx_wifi_station), clock = maps:get(clock, Options, fun now_ms/0),
+                timer = maps:get(timer, Options, fun(Ms, Message) -> erlang:start_timer(Ms, self(), Message) end),
                 pause = erx_ladder:pause(First, Cap)},
      {continue, attach}}.
 
@@ -152,8 +182,9 @@ handle_continue(attach, State) ->
 
 handle_call(counts, _From, #state{bus = none, lend = Lend} = State) ->
     {reply, erx_bwfm_lend:dropped(Lend), State};
-handle_call(counts, _From, #state{bus = Bus, lend = Lend} = State) ->
-    {reply, maps:merge(erx_bwfm_bus:counts(Bus), erx_bwfm_lend:dropped(Lend)), State};
+handle_call(counts, _From, #state{bus = Bus, mlme = Mlme, lend = Lend} = State) ->
+    {reply, maps:merge(maps:merge(erx_bwfm_bus:counts(Bus), erx_bwfm_mlme:counts(Mlme)), erx_bwfm_lend:dropped(Lend)),
+     State};
 handle_call(_Request, _From, State) ->
     {reply, {error, badarg}, State}.
 
@@ -174,8 +205,8 @@ handle_info(Message, #state{lend = Lend} = State) ->
 
 info(attach, #state{phase = attaching, attached = none} = State) ->
     attach(State);
-info({timeout, Timer, waited}, #state{phase = {waiting, Boot, Timer}} = State) ->
-    act(erx_bwfm_boot:next(waited, now_ms(), Boot), State);
+info({timeout, Timer, waited}, #state{phase = {waiting, Boot, Timer}, clock = Clock} = State) ->
+    act(erx_bwfm_boot:next(waited, Clock(), Boot), State);
 info({'DOWN', MRef, process, _Attachment, _Detached}, #state{attached = #{monitor := MRef}} = State) ->
     log("the card's attachment ended", []),
     {stop, {shutdown, detached}, State};
@@ -183,6 +214,15 @@ info({timeout, _Timer, {control, Asked}}, #state{phase = running} = State) ->
     bus({deadline, Asked}, State);
 info(more, #state{phase = running} = State) ->
     bus(notice, State);
+%% The seam's inputs, once the conversation has handed it the bus (talk = none).
+info({timeout, _Timer, deadline}, #state{phase = running, talk = none} = State) ->
+    seam(deadline, State);
+info({start, _Country} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
+info({credit, _N} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
+info({scan, _Ref, _Spec} = Message, #state{phase = running, talk = none} = State) ->
+    seam({request, Message}, State);
 info({timeout, Timer, lend}, State) ->
     lend({timeout, Timer}, State);
 info({'DOWN', _MRef, process, Driver, _Why}, State) ->
@@ -236,9 +276,9 @@ waiting_logged(Absent, State) ->
 
 %%% The bring-up
 
-act({{run, Steps}, Boot}, #state{attached = #{ref := Ref, attachment := Attachment}} = State) ->
+act({{run, Steps}, Boot}, #state{attached = #{ref := Ref, attachment := Attachment}, clock = Clock} = State) ->
     Answer = erx_sdio:run(Attachment, Ref, Steps),
-    act(erx_bwfm_boot:next(Answer, now_ms(), Boot), State);
+    act(erx_bwfm_boot:next(Answer, Clock(), Boot), State);
 act({{wait, Ms}, Boot}, State) ->
     {noreply, State#state{phase = {waiting, Boot, erlang:start_timer(Ms, self(), waited)}}};
 act({{up, #{rev := Rev} = Chip}, done}, State) ->
@@ -262,7 +302,7 @@ arm(#{sdio := Sdio} = Chip, #state{clm = Clm, entropy = Entropy} = State) ->
     {Effects, Bus} = erx_bwfm_bus:start(Sdio),
     {[], Armed} = carry({Effects, done, Bus}, State),
     {Notes, Next, Talk} = erx_bwfm_talk:start(Chip, Clm, Entropy(6)),
-    {Requests, Started} = talked(Notes, Next, [], Armed#state{clm = <<>>, talk = Talk}),
+    {Requests, Started} = talked(Notes, Next, [], Armed#state{clm = <<>>, talk = Talk, mlme = erx_bwfm_mlme:new()}),
     hand(Requests, Started).
 
 %% The bus core's answer to Input carried out.
@@ -272,8 +312,8 @@ bus(Input, State) ->
 %% Input handed to the core and its answer carried out; then the request the
 %% conversation made on hearing a reply among the effects, handed to the core only now
 %% that the core waits for its next input.
-step(Input, #state{bus = Bus} = State) ->
-    {Requests, Carried} = carry(erx_bwfm_bus:next(Input, now_ms(), Bus), State),
+step(Input, #state{bus = Bus, clock = Clock} = State) ->
+    {Requests, Carried} = carry(erx_bwfm_bus:next(Input, Clock(), Bus), State),
     hand(Requests, Carried).
 
 hand(Requests, State) ->
@@ -287,9 +327,9 @@ carry({Effects, Then, Bus}, State) ->
     {Requests, Done} = lists:foldl(fun effect/2, {[], State#state{bus = none}}, Effects),
     then(Then, Requests, Done#state{bus = Bus}).
 
-then({read, Steps}, Requests, #state{bus = Bus} = State) ->
+then({read, Steps}, Requests, #state{bus = Bus, clock = Clock} = State) ->
     Answers = run(State, Steps),
-    {More, Read} = carry(erx_bwfm_bus:next({ran, Answers}, now_ms(), Bus), State),
+    {More, Read} = carry(erx_bwfm_bus:next({ran, Answers}, Clock(), Bus), State),
     {Requests ++ More, Read};
 then(done, Requests, State) ->
     {Requests, State};
@@ -311,23 +351,30 @@ effect({deadline, Asked}, {Requests, State}) ->
 effect({version, Version}, {Requests, State}) ->
     log("the firmware's protocol version is ~b, the host's ~b", [Version, ?ERX_BWFM_SDPCM_VERSION]),
     {Requests, State};
+%% A reply goes to the caller whose request is in flight: the seam's core once the
+%% conversation has ended (talk = none), the conversation before.
+effect({reply, _Name, Answer}, {Requests, #state{talk = none} = State}) ->
+    seam_step({reply, Answer}, Requests, State);
 effect({reply, _Name, Answer}, {Requests, #state{talk = Talk} = State}) ->
     {Notes, Next, Heard} = erx_bwfm_talk:heard(Answer, Talk),
-    talked(Notes, Next, Requests, State#state{talk = Heard}).
+    talked(Notes, Next, Requests, State#state{talk = Heard});
+effect({event, Event}, {Requests, State}) ->
+    seam_step(event(Event), Requests, State).
 
 %% What the conversation answers carried out: each note logged, the firmware's text as
 %% one record of its bytes, unchanged, since the kernel log escapes them, the address
 %% with its source, a setting passed over with its status; then its next request kept
 %% for the core, the description held and sent to the station before wlan0 is offered,
-%% or the end. The station is a registered name, so a station not running ends the
-%% process (badarg) rather than leave /proc without its chip.
+%% with the bus handed to the seam's core, or the end. The station is a registered
+%% name, so a station not running ends the process (badarg) rather than leave /proc
+%% without its chip.
 talked(Notes, Next, Requests, #state{station = Station} = State) ->
     lists:foreach(fun note/1, Notes),
     case Next of
         {ask, Kind, Name, Buffer} -> {Requests ++ [{request, Kind, Name, Buffer}], State};
         {chip, #{address := {_Source, Mac}} = Description} ->
             Station ! {chip, Description},
-            {Requests, lend_step({chip, Mac}, State#state{chip = Description})};
+            {Requests, lend_step({chip, Mac}, State#state{talk = none, chip = Description})};
         {fail, Why} -> throw({stop, Why})
     end.
 
@@ -343,6 +390,44 @@ note({passed_over, Name, Status}) ->
 -spec address_text(<<_:48>>) -> binary().
 address_text(Mac) ->
     iolist_to_binary(lists:join($:, [io_lib:format("~2.16.0b", [Octet]) || <<Octet>> <= Mac])).
+
+%%% The seam
+
+%% The seam's core's answer to Input carried out for a message, then its requests handed
+%% to the bus, which waits for its next input.
+seam(Input, State) ->
+    effects(fun(Running) ->
+                {Requests, Carried} = seam_step(Input, [], Running),
+                hand(Requests, Carried)
+            end, State).
+
+%% The seam's core's answer to Input carried out in order after Requests: a control
+%% request kept for the bus, an indication sent to the station, a timer armed for the
+%% scan's deadline, Due on the process's clock, or the end.
+seam_step(Input, Requests, #state{mlme = Mlme, clock = Clock} = State) ->
+    case erx_bwfm_mlme:next(Input, Clock(), Mlme) of
+        {Effects, done, Next} -> lists:foldl(fun seam_effect/2, {Requests, State#state{mlme = Next}}, Effects);
+        {[], {stop, Why}, _Mlme} -> throw({stop, Why})
+    end.
+
+seam_effect({request, Kind, Name, Buffer}, {Requests, State}) ->
+    {Requests ++ [{request, Kind, Name, Buffer}], State};
+seam_effect({indicate, Indication}, {Requests, #state{station = Station} = State}) ->
+    Station ! Indication,
+    {Requests, State};
+seam_effect({deadline, Due}, {Requests, #state{clock = Clock, timer = Timer} = State}) ->
+    _ = Timer(max(0, Due - Clock()), deadline),
+    {Requests, State}.
+
+%% An event as the seam's core takes it: an escan result with its data decoded, a refusal
+%% by its check's name, or the kind of any other event.
+event(#{kind := escan_result, status := Status, data := Data}) ->
+    case erx_bwfm_bss:decode(Data) of
+        {ok, SyncId, Bsss} -> {escan_result, Status, {SyncId, Bsss}};
+        {error, Why} -> {escan_result, Status, {drop, {bss, Why}}}
+    end;
+event(#{kind := Kind}) ->
+    {event, Kind}.
 
 %%% wlan0
 
@@ -446,6 +531,7 @@ priv_file(Parameter) ->
         {error, Why} -> {error, {files, Parameter, Why}}
     end.
 
+%% The monotonic time in ms, the clock every core is handed by default.
 now_ms() ->
     erlang:monotonic_time(millisecond).
 

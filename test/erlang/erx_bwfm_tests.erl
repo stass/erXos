@@ -15,7 +15,7 @@
 -include_lib("eunit/include/eunit.hrl").
 -include("generated/erx_abi.hrl").
 
--export([boot/3, files/1]).
+-export([boot/3, files/1, cyw43455/1, host/1, facet/1, capture_log/0, stop/1, down/2]).
 
 -define(CALL_MS, 30000).
 -define(CHIPCOMMON, 16#18000000).
@@ -500,8 +500,11 @@ conversation_runs_to_the_description_test_() ->
         ?assertEqual([], [Bad || {bad, _} = Bad <- Log]),
         Requests = [Name || {{control, Name}, pass} <- Log],
         ?assertEqual([<<"ver">>, <<"cur_etheraddr">>, <<"clmload">>, <<"clmload">>, <<"clmver">>, <<"cap">>, <<"mfp">>,
-                      <<"event_msgs">>, ?ERX_BWFM_COMMAND_SET_PM, <<"join_pref">>, <<"mpc">>, <<"txbf">>,
-                      ?ERX_BWFM_COMMAND_SET_INFRA, ?ERX_BWFM_COMMAND_SET_AP, <<"arp_ol">>, <<"arpoe">>, <<"ndoe">>,
+                      <<"scan_ver">>, ?ERX_BWFM_COMMAND_GET_VERSION, <<"event_msgs">>,
+                      ?ERX_BWFM_COMMAND_SET_PM, <<"join_pref">>, <<"mpc">>, <<"txbf">>,
+                      ?ERX_BWFM_COMMAND_SET_INFRA, ?ERX_BWFM_COMMAND_SET_AP, ?ERX_BWFM_COMMAND_SET_SCAN_CHANNEL_TIME,
+                      ?ERX_BWFM_COMMAND_SET_SCAN_UNASSOC_TIME, ?ERX_BWFM_COMMAND_SET_SCAN_PASSIVE_TIME,
+                      <<"arp_ol">>, <<"arpoe">>, <<"ndoe">>,
                       <<"roam_off">>], Requests),
         Sets = maps:from_list([{Name, Value} || {set, Name, Value} <- Log]),
         ?assertMatch(#{<<"roam_off">> := <<1:32/little>>, <<"mpc">> := <<1:32/little>>,
@@ -510,6 +513,10 @@ conversation_runs_to_the_description_test_() ->
         ?assertEqual(18, byte_size(Mask)),
         ?assertEqual([3, 5, 7, 11, 16, 25, 54, 69], [N || N <- lists:seq(0, 143), binary:at(Mask, N div 8) band (1 bsl (N rem 8)) =/= 0]),
         ?assert(lists:member({command, ?ERX_BWFM_COMMAND_SET_PM, <<2:32/little>>}, Log)),
+        ?assertEqual([<<40:32/little>>, <<40:32/little>>, <<120:32/little>>],
+                     [Ms || Command <- [?ERX_BWFM_COMMAND_SET_SCAN_CHANNEL_TIME, ?ERX_BWFM_COMMAND_SET_SCAN_UNASSOC_TIME,
+                                        ?ERX_BWFM_COMMAND_SET_SCAN_PASSIVE_TIME],
+                            {command, C, Ms} <- Log, C =:= Command]),
         stop(Chip),
         stop(Host)
     end}.
@@ -608,6 +615,37 @@ a_setting_refused_ends_the_bring_up_test_() ->
         stop(Host)
     end}.
 
+%% A refused dwell time ends the bring-up, as OpenBSD's does.
+a_refused_dwell_time_ends_the_bring_up_test_() ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Host = host(cyw43455(#{plan => [{{control, ?ERX_BWFM_COMMAND_SET_SCAN_PASSIVE_TIME}, {error, -23}}]})),
+        Chip = chip(),
+        MRef = monitor(process, Chip),
+        ?assertEqual({shutdown, {control, scan_passive_time, -23}}, down(MRef, Chip)),
+        stop(Host)
+    end}.
+
+%% The scan's forms: a refused scan_ver reads as version 0 (every case above); a
+%% scan_ver or io type of another value than the one the process decodes ends the
+%% bring-up by its name and value, and a refused io-type read by its status.
+a_scan_form_not_decoded_ends_the_bring_up_test_() ->
+    Ends = fun(Card) ->
+               capture_log(),
+               Host = host(cyw43455(Card)),
+               Chip = chip(),
+               MRef = monitor(process, Chip),
+               Down = down(MRef, Chip),
+               stop(Host),
+               Down
+           end,
+    {timeout, 60, fun() ->
+        ?assertEqual({shutdown, {unsupported, io_type, 1}}, Ends(#{io_type => 1})),
+        ?assertEqual({shutdown, {unsupported, scan_ver, 2}}, Ends(#{vars => #{<<"scan_ver">> => <<2:32/little>>}})),
+        ?assertEqual({shutdown, {control, io_type, -23}},
+                     Ends(#{plan => [{{control, ?ERX_BWFM_COMMAND_GET_VERSION}, {error, -23}}]}))
+    end}.
+
 %% The Pi 4's firmware, 7.45.286, refuses `toe` and `sup_wpa` with -23 (unsupported); the
 %% process sets neither, so a chip refusing both still reaches the description.
 the_settings_the_pi_firmware_refuses_are_not_made_test_() ->
@@ -665,7 +703,8 @@ files_are_written_from_their_binaries_test_() ->
     end}.
 
 %% The conversation sends ceil(C / 1,400) clmload requests and every other request once,
-%% 17 of them with the address replaced.
+%% 22 of them with the address replaced: the seven reads, the address's set and the 14
+%% settings.
 conversation_sends_each_request_once_test_() ->
     {timeout, 120, fun() ->
         capture_log(),
@@ -678,7 +717,7 @@ conversation_sends_each_request_once_test_() ->
         {Clm, Others} = lists:partition(fun(Name) -> Name =:= <<"clmload">> end, Requests),
         ?assert(length(Clm) =< (2676 + 1399) div 1400),
         ?assertEqual([<<"cur_etheraddr">>], Others -- lists:usort(Others)),
-        ?assertEqual(17, length(Others)),
+        ?assertEqual(22, length(Others)),
         stop(Chip),
         stop(Host)
     end}.

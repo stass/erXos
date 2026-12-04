@@ -28,6 +28,7 @@ class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_net_client erx_blk erx_wifi].freeze
   TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_lend_tests.erl test/erlang/erx_bwfm_bus_tests.erl test/erlang/erx_bwfm_chip_tests.erl
+                 test/erlang/erx_bwfm_seam_tests.erl test/erlang/erx_bwfm_bss_tests.erl
                  test/erlang/erx_sdio_standin.erl test/erlang/erx_bwfm_fake.erl test/erlang/erx_bwfm_fake_tests.erl
                  test/erlang/erx_fault_plan.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
@@ -36,6 +37,9 @@ class ErxBwfmTest < Minitest::Test
   BUS = 'erlang/apps/erx_wifi/src/erx_bwfm_bus.erl'
   BOOT = 'erlang/apps/erx_wifi/src/erx_bwfm_boot.erl'
   TALK = 'erlang/apps/erx_wifi/src/erx_bwfm_talk.erl'
+  MLME = 'erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl'
+  BSS = 'erlang/apps/erx_wifi/src/erx_bwfm_bss.erl'
+  STA = 'erlang/apps/erx_wifi/src/erx_wifi_sta.erl'
   SDIO = 'erlang/apps/erx_blk/src/erx_sdio.erl'
   SDPCM = 'erlang/apps/erx_wifi/src/erx_bwfm_sdpcm.erl'
   BCDC = 'erlang/apps/erx_wifi/src/erx_bwfm_bcdc.erl'
@@ -198,8 +202,8 @@ class ErxBwfmTest < Minitest::Test
               to: '{_, {{value, {Kind, Name, Buffer}}, Behind}} ->',
               case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
     Fault.new(name: '`more` and `rearm` both sent', source: BUS,
-              from: '{[Trigger | Send] ++ Reply ++ Asked, done, Asking}',
-              to: '{[Trigger, rearm | Send] ++ Reply ++ Asked, done, Asking}',
+              from: '{[Trigger | Send] ++ lists:reverse(Taken) ++ Asked, done, Asking}',
+              to: '{[Trigger, rearm | Send] ++ lists:reverse(Taken) ++ Asked, done, Asking}',
               case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
     Fault.new(name: 'a deadline matched by its name alone', source: BUS,
               from: '{Name, Asked, _Due} -> throw({stop, {control_timeout, Name}});',
@@ -273,6 +277,42 @@ class ErxBwfmTest < Minitest::Test
     Fault.new(name: 'requests sent newest first', source: BUS,
               from: 'queue:in({Kind, Name, Buffer}, Waiting)', to: 'queue:in_r({Kind, Name, Buffer}, Waiting)',
               case_name: 'requests_wait_in_order_test'),
+    Fault.new(name: 'an io type of the other form decoded as the known one', source: TALK,
+              from: '        ?ERX_BWFM_IO_TYPE_D11AC -> setting(', to: '        _IoType -> setting(',
+              case_name: 'a_scan_form_not_decoded_ends_the_bring_up_test_'),
+    Fault.new(name: 'a refused dwell time passed over', source: TALK,
+              from: '-define(PASSED_OVER, [txbf, ap, arp_ol, arpoe, ndoe]).',
+              to: '-define(PASSED_OVER, [txbf, ap, arp_ol, arpoe, ndoe, scan_passive_time]).',
+              case_name: 'a_refused_dwell_time_ends_the_bring_up_test_'),
+    Fault.new(name: "the scan's deadline never handed to the seam", source: BWFM,
+              from: "info({timeout, _Timer, deadline}, #state{phase = running, talk = none} = State) ->\n    seam(deadline, State);",
+              to: "info({timeout, _Timer, deadline}, #state{phase = running, talk = none} = State) ->\n    {noreply, State};",
+              case_name: 'a_scan_never_ended_times_out_with_its_results_test_'),
+    Fault.new(name: "the scan's deadline timer never armed", source: BWFM,
+              from: '    _ = Timer(max(0, Due - Clock()), deadline),',
+              to: '    _ = {Timer, Due, Clock},',
+              case_name: 'a_scan_never_ended_times_out_with_its_results_test_'),
+    Fault.new(name: 'the table replaced at every result', source: STA,
+              from: '    {State#{scan := Scan#{found := Kept}, counts := count(bss_dropped, Dropped, Counts)}, []};',
+              to: '    {State#{scan := Scan#{found := Kept}, table := table(Kept), ' \
+                  'counts := count(bss_dropped, Dropped, Counts)}, []};',
+              case_name: 'start_then_scan_through_the_station_test_'),
+    Fault.new(name: 'the credit ignored', source: MLME,
+              from: '#mlme{credit = Credit, scan = #scan{ref = Ref}} = Mlme}) when Credit > 0 ->',
+              to: '#mlme{credit = Credit, scan = #scan{ref = Ref}} = Mlme}) when Credit > -1000000 ->',
+              case_name: 'a_flood_passes_within_the_credit_test_'),
+    Fault.new(name: 'the escan sent again at the timeout', source: MLME,
+              from: 'false -> ask(abort, set, escan, escan(?ABORT_ID, [?ERX_BWFM_CHANSPEC_ABORT], []), Mlme)',
+              to: 'false -> ask(abort, set, escan, escan(Id, [], []), Mlme)',
+              case_name: 'the_scan_costs_what_the_design_states_test_'),
+    Fault.new(name: 'the elements kept as parts of the frame', source: BSS,
+              from: '    Elements = binary:copy(elements(Record, IeOffset, IeLength)),',
+              to: '    Elements = elements(Record, IeOffset, IeLength),',
+              case_name: 'the_scan_costs_what_the_design_states_test_'),
+    Fault.new(name: 'a refused request of the seam ending the chip process', source: BWFM,
+              from: "effect({reply, _Name, Answer}, {Requests, #state{talk = none} = State}) ->\n    seam_step({reply, Answer}, Requests, State);",
+              to: "effect({reply, _Name, {error, S}}, {_Requests, #state{talk = none}}) ->\n    throw({stop, {control, seam, S}});\neffect({reply, _Name, Answer}, {Requests, #state{talk = none} = State}) ->\n    seam_step({reply, Answer}, Requests, State);",
+              case_name: 'a_refused_country_leaves_the_radio_down_test_'),
     Fault.new(name: 'the window ignored', source: SDPCM,
               from: "    case open(Window) of\n        0 ->\n            no_credit;",
               to: "    case open(Window) + 1 of\n        0 ->\n            no_credit;",
@@ -282,7 +322,8 @@ class ErxBwfmTest < Minitest::Test
   def test_bring_up_passes_under_eunit
     Dir.mktmpdir('erx-bwfm-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: LOG)
-      output, status = eunit(work, '[erx_bwfm_tests, erx_bwfm_lend_tests, erx_bwfm_bus_tests, erx_bwfm_fake_tests]')
+      output, status = eunit(work, '[erx_bwfm_tests, erx_bwfm_lend_tests, erx_bwfm_bus_tests, erx_bwfm_fake_tests, ' \
+                                   'erx_bwfm_seam_tests]')
       assert ErlangBuild.eunit_passed?(output, status), output
     end
   end

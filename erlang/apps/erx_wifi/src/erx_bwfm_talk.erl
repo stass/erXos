@@ -16,10 +16,16 @@ one request waiting in the bus's queue:
   the beginning and the last as the end, and after a refused chunk one read of
   `clmload_status`, then the end;
 * `clmver`, `cap` and `mfp`;
-* the 11 settings but `up`, the event mask extended when `cap` names `sae_ext`;
+* the scan's forms: `scan_ver`, whose refusal reads as version 0, and the io
+  type `BWFM_C_GET_VERSION` answers, named `io_type`; the chip process
+  decodes version 0's escan and the 802.11ac io type, 2, the forms the
+  pinned firmware answers (F19), and any other answer ends the conversation
+  as `{unsupported, Name, Value}`;
+* the 14 settings but `up`, the three scan dwell times among them, the event
+  mask extended when `cap` names `sae_ext`;
 * then the description.
 
-Every request must be answered with status 0, but for `mfp`, `cur_etheraddr`'s
+Every request must be answered with status 0, but for `mfp`, `scan_ver`, `cur_etheraddr`'s
 read, whose refusal is replaced like any answer that could not be this board's
 address, and the settings whose refusal both OpenBSD and brcmfmac pass over: `txbf`, `ap` 0 and the
 offloads `arp_ol`, `arpoe` and `ndoe`, whose refusal is logged and the next
@@ -69,11 +75,13 @@ the firmware's status.
 -type next() :: {ask, erx_bwfm_bus:kind(), atom(), binary()} | {chip, description()} | {fail, reason()}.
 -doc """
 Why the conversation ends: a request refused with the firmware's status, or
-answered with a text without its NUL; a CLM chunk refused, with its number,
-its status and what `clmload_status` read.
+answered with a text without its NUL or a word too short; a CLM chunk refused,
+with its number, its status and what `clmload_status` read; a scan form of
+another value than the one the chip process decodes.
 """.
--type reason() :: {control, atom(), integer() | erx_bwfm_bcdc:reason()}
-                | {clmload, pos_integer(), integer(), integer() | {unread, erx_bwfm_bus:answer()}}.
+-type reason() :: {control, atom(), integer() | short | erx_bwfm_bcdc:reason()}
+                | {clmload, pos_integer(), integer(), integer() | {unread, erx_bwfm_bus:answer()}}
+                | {unsupported, scan_ver | io_type, non_neg_integer()}.
 
 -type setting() :: {erx_bwfm_bus:kind(), atom(), binary()}.
 %% The conversation: the chip, the random address, the CLM still to send and the chunks
@@ -90,7 +98,7 @@ its status and what `clmload_status` read.
     mfp = false :: boolean(),
     asked :: atom(),
     doing :: ver | address | set_address | {clm, pos_integer()} | {clm_refused, pos_integer(), integer()}
-           | clmver | cap | mfp | {settings, [setting()]} | done
+           | clmver | cap | mfp | scan_ver | io_type | {settings, [setting()]} | done
 }).
 -opaque talk() :: #talk{}.
 
@@ -135,8 +143,20 @@ heard(cap, {ok, Value}, Talk) ->
     Text = text(cap, Value, ?ERX_BWFM_CAP_BYTES),
     ask(get, mfp, <<0:32>>, [{text, <<"firmware cap ">>, Text}],
         Talk#talk{cap = binary:split(Text, <<" ">>, [global, trim_all]), doing = mfp});
-heard(mfp, Answer, #talk{cap = Cap} = Talk) ->
-    setting([], settings(lists:member(<<"sae_ext">>, Cap)), Talk#talk{mfp = element(1, Answer) =:= ok});
+heard(mfp, Answer, Talk) ->
+    ask(get, scan_ver, <<0:32>>, [], Talk#talk{mfp = element(1, Answer) =:= ok, doing = scan_ver});
+heard(scan_ver, {error, _Unsupported}, Talk) ->
+    io_type(Talk);
+heard(scan_ver, Answer, Talk) ->
+    case word(scan_ver, Answer) of
+        ?ERX_BWFM_SCAN_PARAMS_VERSION -> io_type(Talk);
+        Other -> throw({unsupported, scan_ver, Other})
+    end;
+heard(io_type, {ok, _} = Answer, #talk{cap = Cap} = Talk) ->
+    case word(io_type, Answer) of
+        ?ERX_BWFM_IO_TYPE_D11AC -> setting([], settings(lists:member(<<"sae_ext">>, Cap)), Talk);
+        Other -> throw({unsupported, io_type, Other})
+    end;
 heard({settings, Left}, {ok, _}, Talk) ->
     setting([], Left, Talk);
 heard({settings, Left}, {error, Status}, #talk{asked = Name} = Talk) ->
@@ -159,14 +179,23 @@ clm(Notes, #talk{clm = Clm, chunk = Sent} = Talk) ->
     ask(set, clmload, <<Header/binary, Chunk/binary>>, Notes,
         Talk#talk{clm = Rest, chunk = Sent + 1, doing = {clm, Sent + 1}}).
 
+%% The io type, read by the command whose name in OpenBSD is BWFM_C_GET_VERSION.
+io_type(Talk) ->
+    ask({get, ?ERX_BWFM_COMMAND_GET_VERSION}, io_type, <<0:32>>, [], Talk#talk{doing = io_type}).
+
+%% A word answer's value, unsigned; an answer too short for one ends the conversation.
+word(_Name, {ok, <<Word:32/little, _/binary>>}) -> Word;
+word(Name, {ok, _Short}) -> throw({control, Name, short}).
+
 %% The next setting, after Notes, or the description once every setting is answered.
 setting(Notes, [], Talk) ->
     {Notes, {chip, description(Talk)}, Talk#talk{doing = done}};
 setting(Notes, [{Kind, Name, Buffer} | Left], Talk) ->
     ask(Kind, Name, Buffer, Notes, Talk#talk{doing = {settings, Left}}).
 
-%% The settings of OpenBSD's bwfm_init but `up`, `toe` and `sup_wpa` 0 (bwfm.c:435-578), and
-%% `roam_off`. The Pi 4's firmware refuses `toe` and `sup_wpa` (docs/design-wifi.md, "Settings").
+%% The settings of OpenBSD's bwfm_init but `up`, `toe` and `sup_wpa` 0 (bwfm.c:435-578), the
+%% scan's dwell times among them (bwfm.c:523-537), and `roam_off`, in the order of
+%% docs/design-wifi.md's "Settings". The Pi 4's firmware refuses `toe` and `sup_wpa`.
 settings(Extended) ->
     Off = <<0:32/little>>,
     On = <<1:32/little>>,
@@ -180,6 +209,9 @@ settings(Extended) ->
                         ?ERX_BWFM_JOIN_PREF_RSSI, 2, 0, 0>>},
      {set, mpc, On}, {set, txbf, On},
      {{set, ?ERX_BWFM_COMMAND_SET_INFRA}, infra, On}, {{set, ?ERX_BWFM_COMMAND_SET_AP}, ap, Off},
+     {{set, ?ERX_BWFM_COMMAND_SET_SCAN_CHANNEL_TIME}, scan_channel_time, <<?ERX_BWFM_SCAN_CHANNEL_MS:32/little>>},
+     {{set, ?ERX_BWFM_COMMAND_SET_SCAN_UNASSOC_TIME}, scan_unassoc_time, <<?ERX_BWFM_SCAN_UNASSOC_MS:32/little>>},
+     {{set, ?ERX_BWFM_COMMAND_SET_SCAN_PASSIVE_TIME}, scan_passive_time, <<?ERX_BWFM_SCAN_PASSIVE_MS:32/little>>},
      {set, arp_ol, Off}, {set, arpoe, Off}, {set, ndoe, Off}, {set, roam_off, On}].
 
 ask(Kind, Name, Buffer, Notes, Talk) ->

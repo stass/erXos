@@ -424,6 +424,9 @@ layout bwfm_escan_params wire_le 4 72
     bits channels 0 15
     bits ssids 16 31
 limit bwfm_escan_version u32 1
+# The scan_ver of the parameters above, 0, which a firmware that refuses scan_ver is
+# read as having (bwfm.c:277-278); the one version the chip process decodes.
+limit bwfm_scan_params_version u32 0
 limit bwfm_escan_action_start u16 1
 limit bwfm_chanspec_abort u16 0xffff
 limit bwfm_bss_type_any u8 2
