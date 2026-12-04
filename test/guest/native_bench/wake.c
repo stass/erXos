@@ -16,7 +16,8 @@
  *
  * Every interval is ticks of erx_fiasco_counter. A wrong result in a cell is that cell's
  * failed status. Built with ERX_BENCH_SEED_LOST_WAKE, the root skips one wake of
- * wake-same-cpu, which must come back as a failed cell with one lost wake.
+ * wake-same-cpu, which must come back as a failed cell with one lost wake. Built with
+ * ERX_BENCH_SEED_TRIGGER_REQUEST, every ring makes a root round trip first (ring_doorbell).
  */
 
 #include <stdatomic.h>
@@ -31,6 +32,7 @@
 #include "liberx/backend/fiasco/park.h"
 #include "liberx/backend/fiasco/service.h"
 #include "liberx/backend/fiasco/thread.h"
+#include "liberx/generated/calls.h"
 #include "test/guest/bench/bench_periodic.h"
 #include "test/guest/native_bench/bench_root.h"
 
@@ -92,6 +94,25 @@ static uint64_t periodic_first, periodic_period;
 /* The stamps park_deadlines took before it ended, published with periodic_result. */
 static size_t periodic_taken;
 static _Atomic uint32_t periodic_result;
+
+/*
+ * A's ring of the doorbell: the direct trigger. Built with ERX_BENCH_SEED_TRIGGER_REQUEST, each
+ * ring first makes one root round trip, nullcall's request that the decoder refuses before any
+ * body runs. That models the doorbell that went through the service, the "before" of
+ * trigger-take's before and after (docs/design-fiasco.md, "Measurements").
+ */
+static int
+ring_doorbell(uint64_t bell)
+{
+#ifdef ERX_BENCH_SEED_TRIGGER_REQUEST
+	const uint64_t caller = erx_fiasco_thread_self()->index;
+	erx_fiasco_reply_t reply;
+
+	if (erx_fiasco_service_call(ERX_FIASCO_CALL_VM_COMMIT, &caller, sizeof(caller), &reply) != ERX_EINVAL)
+		bench_fail("erx: bench: the decoder answered the seed's request FAILED\n");
+#endif
+	return (erx_irq_trigger(bell));
+}
 
 static uint64_t
 group_epoch(void)
@@ -279,7 +300,7 @@ handshake_a(uint32_t index, poke_t poke)
 		await(&shake->ready, number, slot, true);
 		poked = erx_fiasco_counter();
 		if (poke == POKE_TRIGGER)
-			status = erx_irq_trigger(doorbell);
+			status = ring_doorbell(doorbell);
 		else if (index != 0 || poke != POKE_WAKE || number != SEED_SKIPPED)
 			status = erx_executor_wake(slot);
 		if (status != ERX_OK)

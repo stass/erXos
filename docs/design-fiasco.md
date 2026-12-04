@@ -5539,7 +5539,8 @@ Apple cores an HVF guest runs on are unverified.
 ## Measurements
 
 Each is taken with `tools/erx bench` before and after the change, with the host, accelerator,
-QEMU version, compiler, flags, workload and baseline recorded as CLAUDE.md requires:
+QEMU version, compiler, flags, workload and baseline recorded as CLAUDE.md requires, in
+[research-fiasco-measurements.md](research-fiasco-measurements.md) for those taken under QEMU:
 
 * **a doorbell from ring to wake**, between two domains: a root round trip and a trigger before, a
   direct trigger after;

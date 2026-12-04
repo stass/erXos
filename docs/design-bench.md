@@ -5059,7 +5059,7 @@ benchmark back to its design rather than letting it land.
 
 | Benchmark | Seed, which reports its executions | Expected change |
 | --- | --- | --- |
-| `wake` | the doorbell trigger stub made to send a root request, the Fiasco design's own seed for its direct doorbell case | `trigger-take`'s median rises by about one `nullcall` round trip |
+| `wake` | the wake guest's ring made to send a root request before its trigger (`ERX_BENCH_SEED_TRIGGER_REQUEST`), the Fiasco design's own seed for its direct doorbell case | `trigger-take`'s median rises by about one `nullcall` round trip |
 | `wake` | the deadline handed to `erx_park` made 1 ms later than the one the cell records | `park-deadline`'s lateness rises by about 1 ms at every phase |
 | `sched` | the root giving a thread its task row's slice, the quantum case's seed | the run checks that `share-equal`'s longest gap is, in every window, at least N - 1 times Fiasco's 10 ms default, 30 ms with four spinners, against about N - 1 turns of up to two 1 ms ticks unseeded. The growth is not tenfold: an unseeded turn is rounded up to the tick and a seeded one barely, so under HVF on one CPU, with four spinners, the seeded gaps were 33 to 36 ms against 6 to 12 ms unseeded, about 5.5 times (QEMU `virt`, 24 MHz counter, the second-task suite's share case; host load average 5 to 15; QEMU version and compiler unrecorded). On four CPUs the seeded gap is unmeasured |
 | `nullcall` | a 1 us busy wait in the decoder's refusal | the median rises by about 1 us |
