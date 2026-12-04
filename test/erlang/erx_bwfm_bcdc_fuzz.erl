@@ -32,7 +32,7 @@ reply_round() ->
     Control = advance(?B:new(), rand:uniform(3) - 1),
     Allowed = rand:uniform(64) - 1,
     {ok, <<_:8/binary, RequestFlags:32/little, _/binary>>, Pending} =
-        ?B:request(pick([get, set]), rand:uniform(300), rand:bytes(Allowed), Control),
+        ?B:request(pick([get, set]), rand:uniform(300), rand:bytes(Allowed), tag, Control),
     Id = pick([RequestFlags bsr 16, RequestFlags bsr 16, rand:uniform(65536) - 1]),
     Flags = Id bsl 16 bor pick([0, 0, 1, 2, 3, 1 bsl (rand:uniform(12) - 1), rand:uniform(16) bsl 12]),
     Body = rand:bytes(max(0, Allowed + pick([0, -1, 1, -5]))),
@@ -43,17 +43,17 @@ reply_round() ->
     Answer =:= Expected orelse error({reply, Bytes, Answer, Expected}),
     case Answer of
         {reply, _} ->
-            busy =/= ?B:request(get, 1, <<>>, After) orelse error({still_busy, Bytes}),
+            busy =/= ?B:request(get, 1, <<>>, tag, After) orelse error({still_busy, Bytes}),
             accepted;
         {drop, {bcdc, _}} ->
-            busy =:= ?B:request(get, 1, <<>>, After) orelse error({not_in_flight, Bytes}),
+            busy =:= ?B:request(get, 1, <<>>, tag, After) orelse error({not_in_flight, Bytes}),
             refused
     end.
 
 advance(Control, 0) ->
     Control;
 advance(Control, N) ->
-    {ok, <<_:8/binary, Flags:32/little, _/binary>>, Pending} = ?B:request(get, 1, <<>>, Control),
+    {ok, <<_:8/binary, Flags:32/little, _/binary>>, Pending} = ?B:request(get, 1, <<>>, tag, Control),
     {{reply, _}, Idle} = ?B:reply(<<0:64, (Flags band 16#FFFF0000):32/little, 0:32>>, Pending),
     advance(Idle, N - 1).
 

@@ -20,7 +20,7 @@ read through the generated codec, which refuses a flag bit no range names.
 
 -include("generated/erx_abi.hrl").
 
--export([new/0, request/4, reply/2, data/1, data_header/1, text/1, words/1]).
+-export([new/0, request/5, pending/1, reply/2, data/1, data_header/1, text/1, words/1]).
 
 -export_type([control/0, reason/0, data_reason/0]).
 
@@ -28,8 +28,8 @@ read through the generated codec, which refuses a flag bit no range names.
 -define(DATA, ?ERX_BWFM_BCDC_DATA_SIZE).
 
 -type id() :: 0..?ERX_BWFM_BCDC_CONTROL_FLAGS_ID_MAX.
--record(control, {id = 0 :: id(), pending = none :: none | {id(), non_neg_integer()}}).
--doc "The next request id and the request in flight, with the reply length it allows.".
+-record(control, {id = 0 :: id(), pending = none :: none | {id(), non_neg_integer(), term()}}).
+-doc "The next request id and the request in flight, with the reply length it allows and its caller's tag.".
 -opaque control() :: #control{}.
 -doc """
 Why a reply, a data frame or an answer was dropped, tagged `bcdc` so that a
@@ -50,18 +50,24 @@ new() ->
 
 -doc """
 A control request of Command, to get or set, carrying Payload, for interface 0,
-and the reply it waits for; `busy` while another is in flight.
+and the reply it waits for, under the caller's Tag; `busy` while another is in
+flight.
 """.
--spec request(get | set, non_neg_integer(), binary(), control()) -> {ok, binary(), control()} | busy.
-request(Kind, Command, Payload, #control{id = Id, pending = none}) ->
+-spec request(get | set, non_neg_integer(), binary(), term(), control()) -> {ok, binary(), control()} | busy.
+request(Kind, Command, Payload, Tag, #control{id = Id, pending = none}) ->
     Header = erx_abi_layout:encode(bwfm_bcdc_control,
                                    #{command => Command, length => byte_size(Payload),
                                      flags => #{error => 0, set => set(Kind), interface => 0, id => Id},
                                      status => 0}),
     {ok, <<Header/binary, Payload/binary>>,
-     #control{id = (Id + 1) rem (?ERX_BWFM_BCDC_CONTROL_FLAGS_ID_MAX + 1), pending = {Id, byte_size(Payload)}}};
-request(_Kind, _Command, _Payload, #control{}) ->
+     #control{id = (Id + 1) rem (?ERX_BWFM_BCDC_CONTROL_FLAGS_ID_MAX + 1), pending = {Id, byte_size(Payload), Tag}}};
+request(_Kind, _Command, _Payload, _Tag, #control{}) ->
     busy.
+
+-doc "The tag of the request in flight, `none` when there is none.".
+-spec pending(control()) -> term().
+pending(#control{pending = none}) -> none;
+pending(#control{pending = {_Id, _Allowed, Tag}}) -> Tag.
 
 -doc """
 A control-channel frame: the reply to the request in flight, its body or the
@@ -131,8 +137,8 @@ match(<<Header:?CONTROL/binary, Body/binary>>, #control{pending = Pending}) ->
         end,
     case Pending of
         none -> throw({drop, {bcdc, unsolicited}});
-        {Waited, _} when Waited =/= Id -> throw({drop, {bcdc, id}});
-        {_Waited, Allowed} -> byte_size(Body) =< Allowed orelse throw({drop, {bcdc, length}})
+        {Waited, _, _} when Waited =/= Id -> throw({drop, {bcdc, id}});
+        {_Waited, Allowed, _} -> byte_size(Body) =< Allowed orelse throw({drop, {bcdc, length}})
     end,
     case Error of
         0 -> {ok, Body};

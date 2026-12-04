@@ -348,7 +348,86 @@ event_flood_is_read_a_list_at_a_time_and_counted_test_() ->
         stop(Host)
     end}.
 
+%% A data frame is routed by its channel alone and, with the port closed, counted.
+data_frame_is_counted_while_the_port_is_closed_test_() ->
+    running(fun(Card, _Chip) ->
+        ok = erx_bwfm_fake:data(Card, ethernet(16)),
+        ?assertEqual(1, await_count(port_closed, 1, 100))
+    end).
+
+%% A glom's subframes are each routed by their own channel.
+glom_subframes_are_routed_each_by_its_channel_test_() ->
+    running(fun(Card, _Chip) ->
+        ok = erx_bwfm_fake:glom(Card, [{event, #{}}, {data, ethernet(16)}]),
+        ?assertEqual(1, await_count(port_closed, 1, 100)),
+        ?assertEqual(1, await_count(unexpected_event, 1, 100))
+    end).
+
+%% A frame whose header gives the next frame's length is followed by one read of that
+%% length, not a header first.
+read_ahead_takes_the_next_frame_in_one_read_test_() ->
+    running(fun(Card, Chip) ->
+        Second = data_frame(32, 0),
+        48 = byte_size(Second),
+        erlang:trace(Chip, true, [send]),
+        ok = erx_bwfm_fake:raw(Card, <<(data_frame(16, 3))/binary, Second/binary>>),
+        ?assertEqual(2, await_count(port_closed, 2, 100)),
+        erlang:trace(Chip, false, [send]),
+        Reads = f2_reads(drain()),
+        ?assert(lists:member(48, Reads)),
+        ?assertNot(lists:member(48 - 12, Reads))
+    end).
+
+%% A header that fails its check is dropped and counted, and the next read starts from a
+%% header again.
+dropped_header_is_counted_and_the_next_frame_read_test_() ->
+    running(fun(Card, _Chip) ->
+        Event = erx_bwfm_fake:event_frame(#{}),
+        ok = erx_bwfm_fake:raw(Card, <<24:16/little, 0:16, 0:64, (frame(?ERX_BWFM_CHANNEL_EVENT, Event, 0))/binary>>),
+        ?assertEqual(1, await_count({sdpcm, checksum}, 1, 100)),
+        ?assertEqual(1, await_count(unexpected_event, 1, 100))
+    end).
+
 %%% Helpers
+
+%% Test run over a chip process past the firmware's first answer, then the trace, the chip
+%% process and the host stopped, whether it passes or not.
+running(Test) ->
+    {timeout, 30, fun() ->
+        capture_log(),
+        Card = cyw43455(#{}),
+        Host = host(Card),
+        Chip = chip(),
+        ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
+        ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
+        try
+            Test(Card, Chip)
+        after
+            erlang:trace(Chip, false, [send]),
+            stop(Chip),
+            stop(Host)
+        end
+    end}.
+
+%% The lengths of function 2's reads in the lists the chip process sent, from its trace.
+f2_reads(Messages) ->
+    [Length || {trace, _, send, {'$gen_call', _, {run, _, Steps}}, _} <- Messages,
+               {read, 2, 0, Length, incr} <- Steps].
+
+%% An Ethernet frame of Size bytes, broadcast.
+ethernet(Size) ->
+    <<16#ff:48, 2, 0, 0, 0, 0, 1, 16#08, 0, 0:((Size - 14) * 8)>>.
+
+%% A data frame of an Ethernet frame of Size bytes behind its BCDC header, giving Next
+%% 16-byte units as the next frame's read-ahead.
+data_frame(Size, Next) ->
+    frame(?ERX_BWFM_CHANNEL_DATA, <<(erx_bwfm_bcdc:data_header(0))/binary, (ethernet(Size))/binary>>, Next).
+
+%% A frame the chip sends: the length and its complement, the channel, the next length,
+%% the data right after the headers, and a grant.
+frame(Channel, Payload, Next) ->
+    Length = 12 + byte_size(Payload),
+    <<Length:16/little, (bnot Length band 16#FFFF):16/little, 0, Channel, Next, 12, 0, 16#20, 0:16, Payload/binary>>.
 
 %% The count of Reason once it reaches Want, or what it is when the tries run out.
 await_count(Reason, _Want, 0) -> maps:get(Reason, erx_bwfm:counts(), 0);

@@ -5,8 +5,9 @@
 %% supplicant. erx_wifi_sup, the application's top supervisor, starts the chip process,
 %% erx_bwfm, which reaches the card through the sdio interface's client, erx_sdio of
 %% the library application erx_blk, and runs the bring-up its core, erx_bwfm_boot,
-%% decides, its frames through SDPCM and BCDC, erx_bwfm_sdpcm and erx_bwfm_bcdc, and
-%% the firmware's events through erx_bwfm_event.
+%% decides, its bus and control as erx_bwfm_bus decides them, its frames through SDPCM
+%% and BCDC, erx_bwfm_sdpcm and erx_bwfm_bcdc, and the firmware's events through
+%% erx_bwfm_event.
 %% The other modules are pure cores: the station's choice, join machine and
 %% failure memory, erx_wifi_choose, erx_wifi_join and erx_wifi_memory, the key holder's
 %% requests, erx_wifi_keys, SAE's erx_sae, and the supplicant's erx_wpa_kdf, the key
@@ -14,8 +15,8 @@
 {application, erx_wifi,
  [{description, "erXos WiFi"},
   {vsn, "1"},
-  {modules, [erx_bwfm, erx_bwfm_bcdc, erx_bwfm_boot, erx_bwfm_chip, erx_bwfm_event, erx_bwfm_nvram, erx_bwfm_sdpcm, erx_sae,
-             erx_wifi_choose, erx_wifi_join, erx_wifi_keys, erx_wifi_memory, erx_wifi_sup, erx_wpa_kdf,
+  {modules, [erx_bwfm, erx_bwfm_bcdc, erx_bwfm_boot, erx_bwfm_bus, erx_bwfm_chip, erx_bwfm_event, erx_bwfm_nvram,
+             erx_bwfm_sdpcm, erx_sae, erx_wifi_choose, erx_wifi_join, erx_wifi_keys, erx_wifi_memory, erx_wifi_sup, erx_wpa_kdf,
              erx_wpa_key]},
   {registered, [erx_bwfm, erx_wifi_sup]},
   {mod, {erx_wifi_sup, []}},

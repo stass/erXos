@@ -20,8 +20,8 @@ module ErxBwfmBcdcFuzz
   Erx::Generated.ensure(root: ROOT)
   INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
   LAYOUT = Erx::Generated.path('erlang/apps/erx/src/generated/erx_abi_layout.erl', root: ROOT)
-  CHECKED = '{Waited, _} when Waited =/= Id -> throw({drop, {bcdc, id}});'
-  UNCHECKED = '{Waited, _} when Waited =/= Id, false -> throw({drop, {bcdc, id}});'
+  CHECKED = '{Waited, _, _} when Waited =/= Id -> throw({drop, {bcdc, id}});'
+  UNCHECKED = '{Waited, _, _} when Waited =/= Id, false -> throw({drop, {bcdc, id}});'
   DEADLINE_SECONDS = '240'
 
   module_function

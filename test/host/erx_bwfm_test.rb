@@ -9,7 +9,8 @@ require_relative '../fixtures/erlang_build'
 # Runs the EUnit cases of the WiFi chip process's bring-up and its bus over the fake chip
 # (test/erlang/erx_bwfm_tests.erl; docs/design-wifi.md, "The chip" and "Failure handling"):
 # erx_bwfm_boot driven over the SDIO host and the stand-in card playing a CYW43455 chip,
-# then erx_bwfm over the same, compiled from source on stock's emulator. Then each seeded fault is planted and
+# then erx_bwfm over the same, and erx_bwfm_bus, the bus's pure core, over a model chip
+# (test/erlang/erx_bwfm_bus_tests.erl), compiled from source on stock's emulator. Then each seeded fault is planted and
 # must fail its case: the recovery's (an absent host paced, never given up on, its wait
 # logged once; the attachment's end taken; an ended facet no absent peer) and the
 # bring-up's (a wait without its bound, a reset timeout ignored, KSO without its rewrite,
@@ -19,15 +20,18 @@ require_relative '../fixtures/erlang_build'
 # save-and-restore below PMU revision 17, the revision without its mask, the PMU's
 # capabilities read without the common core's PMU bit), and the running firmware's (the
 # control deadline removed, the 32-frame cap of a notice removed, the firmware's text logged
-# past its first NUL).
+# past its first NUL), and the bus core's (two requests in flight at once, `more` and `rearm`
+# both sent, the window ignored, a deadline matched by its name alone, a refused frame keeping
+# the read-ahead, a version mismatch logged at every ready bit).
 class ErxBwfmTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   APPLICATIONS = %w[erx erx_blk erx_wifi].freeze
-  TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_chip_tests.erl test/erlang/erx_sdio_standin.erl
-                 test/erlang/erx_bwfm_fake.erl test/erlang/erx_bwfm_fake_tests.erl test/erlang/erx_fault_plan.erl
-                 test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
+  TESTS = %w[test/erlang/erx_bwfm_tests.erl test/erlang/erx_bwfm_bus_tests.erl test/erlang/erx_bwfm_chip_tests.erl
+                 test/erlang/erx_sdio_standin.erl test/erlang/erx_bwfm_fake.erl test/erlang/erx_bwfm_fake_tests.erl
+                 test/erlang/erx_fault_plan.erl test/erlang/stand_in/erx_device.erl test/erlang/stand_in/erx_irq_line.erl].freeze
   LOG = { 'erlang/apps/erx/src/erx_log.erl' => File.read(File.join(ROOT, 'test/fixtures/erx_log_standin.erl')) }.freeze
   BWFM = 'erlang/apps/erx_wifi/src/erx_bwfm.erl'
+  BUS = 'erlang/apps/erx_wifi/src/erx_bwfm_bus.erl'
   BOOT = 'erlang/apps/erx_wifi/src/erx_bwfm_boot.erl'
   SDIO = 'erlang/apps/erx_blk/src/erx_sdio.erl'
   SDPCM = 'erlang/apps/erx_wifi/src/erx_bwfm_sdpcm.erl'
@@ -116,24 +120,47 @@ class ErxBwfmTest < Minitest::Test
               from: 'min(open(Window), ?ERX_BWFM_LIST_FRAMES)', to: 'min(open(Window) + 1, ?ERX_BWFM_LIST_FRAMES)',
               case_name: 'window_is_honoured_and_can_stall_test'),
     Fault.new(name: 'a reply taken whatever its id', source: BCDC,
-              from: "{Waited, _} when Waited =/= Id -> throw({drop, {bcdc, id}});\n        ", to: '',
+              from: "{Waited, _, _} when Waited =/= Id -> throw({drop, {bcdc, id}});\n        ", to: '',
               case_name: 'reply_of_another_id_is_dropped_test'),
     Fault.new(name: 'the control deadline removed', source: BWFM,
-              from: 'Timer = erlang:start_timer(?ERX_BWFM_CONTROL_MS, self(), control),', to: 'Timer = make_ref(),',
+              from: 'erlang:start_timer(?ERX_BWFM_CONTROL_MS, self(), {control, Asked})', to: 'Asked',
               case_name: 'control_reply_missing_ends_the_chip_process_test_'),
-    Fault.new(name: 'the 32-frame cap of a notice removed', source: BWFM,
-              from: "frames(State, 0) ->\n    State#state{more = true};\n", to: '',
+    Fault.new(name: 'the 32-frame cap of a notice removed', source: BUS,
+              from: "frames(#bus{pass = #pass{left = 0}} = Bus) ->\n    finish(more, Bus);\n", to: '',
               case_name: 'event_flood_is_read_a_list_at_a_time_and_counted_test_'),
     Fault.new(name: "the firmware's text logged past its first NUL", source: BWFM,
               from: '{ok, Text} -> text_line(<<"firmware ver ">>, Text);',
               to: '{ok, _Text} -> text_line(<<"firmware ver ">>, Value);',
-              case_name: 'firmware_version_reaches_the_log_as_one_record_test_')
+              case_name: 'firmware_version_reaches_the_log_as_one_record_test_'),
+    Fault.new(name: 'two requests in flight at once', source: BCDC,
+              from: 'request(Kind, Command, Payload, Tag, #control{id = Id, pending = none}) ->',
+              to: 'request(Kind, Command, Payload, Tag, #control{id = Id}) ->',
+              case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
+    Fault.new(name: '`more` and `rearm` both sent', source: BUS,
+              from: '{[Trigger | Send] ++ Reply, Sent}', to: '{[Trigger, rearm | Send] ++ Reply, Sent}',
+              case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_'),
+Fault.new(name: 'a deadline matched by its name alone', source: BUS,
+          from: '{Name, Asked} -> throw({stop, {control_timeout, Name}});',
+          to: '{Name, _} -> throw({stop, {control_timeout, Name}});',
+          case_name: 'an_earlier_deadline_is_ignored_test'),
+Fault.new(name: 'a refused frame keeping the read-ahead', source: BUS,
+          from: 'counted(count(Reason, Bus#bus{window = Window, ahead = 0}));',
+          to: 'counted(count(Reason, Bus#bus{window = Window}));',
+          case_name: 'a_refused_frame_ends_the_read_ahead_test'),
+Fault.new(name: 'a version mismatch logged at every ready bit', source: BUS,
+          from: 'First = Mismatch andalso not maps:is_key(version_mismatch, Bus#bus.counts),',
+          to: 'First = Mismatch,',
+          case_name: 'a_version_mismatch_is_logged_once_and_counted_each_time_test'),
+    Fault.new(name: 'the window ignored', source: SDPCM,
+              from: "    case open(Window) of\n        0 ->\n            no_credit;",
+              to: "    case open(Window) + 1 of\n        0 ->\n            no_credit;",
+              case_name: 'every_sequence_of_four_inputs_keeps_the_invariants_test_')
   ].freeze
 
   def test_bring_up_passes_under_eunit
     Dir.mktmpdir('erx-bwfm-test') do |work|
       ErlangBuild.compile(work, applications: APPLICATIONS, tests: TESTS, replaced: LOG)
-      output, status = eunit(work, '[erx_bwfm_tests, erx_bwfm_fake_tests]')
+      output, status = eunit(work, '[erx_bwfm_tests, erx_bwfm_bus_tests, erx_bwfm_fake_tests]')
       assert ErlangBuild.eunit_passed?(output, status), output
     end
   end

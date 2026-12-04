@@ -203,7 +203,7 @@ send(#{window := Window} = Bus, Channel, Payload) ->
 
 request(#{control := Control} = Bus, Kind, Name, Buffer) ->
     Command = case Kind of get -> ?ERX_BWFM_COMMAND_GET_VAR; set -> ?ERX_BWFM_COMMAND_SET_VAR end,
-    {ok, Request, Next} = erx_bwfm_bcdc:request(Kind, Command, <<Name/binary, 0, Buffer/binary>>, Control),
+    {ok, Request, Next} = erx_bwfm_bcdc:request(Kind, Command, <<Name/binary, 0, Buffer/binary>>, Name, Control),
     send(Bus#{control := Next}, control, Request).
 
 %% A request and the last answer the control core takes from the frames that follow.

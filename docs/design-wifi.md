@@ -820,6 +820,7 @@ the host:
 | `erx_bwfm_boot` | the bring-up as a state machine whose actions are `sdio` step lists: block sizes, function 1, the chip's identity, cores and windows, KSO, the card-control reset, firmware and NVRAM writes and their read-back, the core start, function 2, watermark and interrupts, save-and-restore, the CLM chunks and the chip's description |
 | `erx_bwfm_chip` | the chip's enumeration ROM into its cores, each with its id, revision, base and wrapper, and the ARM core's bank registers into the RAM's size, as `bwfm_chip_dmp_erom_scan` and `bwfm_chip_tcm_ramsize` (`bwfm.c:1128-1242, 1533-1557`) |
 | `erx_bwfm_nvram` | the NVRAM text to the chip's form and its `macaddr`, as `bwfm_nvram_convert` (`bwfm.c:3009-3087`), within the bounds of "The NVRAM" below |
+| `erx_bwfm_bus` | the bus and control of the running firmware as a state machine whose inputs are a notice, a list's answers, a control request and a deadline, and whose actions are `sdio` step lists, the next trigger, a deadline, a reply and the process's end ("The bus" and "Control" below); it holds the window, the read-ahead, the request in flight and the drop counts |
 | `erx_bwfm_sdpcm` | the hardware and software headers both ways, the transmit credit, read-ahead and glom |
 | `erx_bwfm_bcdc` | control requests and replies, matched by request id, and the data header |
 | `erx_bwfm_event` | an event frame into a closed set of event records |
@@ -1156,6 +1157,10 @@ checks (`if_bwfm_sdio.c:1249`). Transmission takes at most the
 window between it and the next sequence number, at most 32 frames a list
 (`if_bwfm_sdio.c:1077-1093`).
 
+The process answers `erx_bwfm:counts/0` with every drop count of the
+bus and the mailbox's ready and halt bits counted, the source of the
+chip's counters at `/proc`.
+
 **The channel is the frame's kind.** `erx_bwfm_sdpcm` returns each frame,
 and each glom subframe by its own software header, tagged with its
 SDPCM channel: `{control, Bytes}`, `{event, Bytes}` or `{data, Bytes}`,
@@ -1173,7 +1178,8 @@ what the air sends arrives on the data channel.
 
 **Control.** One BCDC request is in flight at a time, with a request id
 the reply must carry, and a reply of a length the request did not allow
-is refused. A reply missing for 2.5 s, brcmfmac's wait
+is refused. A second request while one is in flight is refused to its
+caller as `busy`. A reply missing for 2.5 s, brcmfmac's wait
 (`sdio.c:40`), ends the process. Callers are `erx_bwfm_mlme`, for
 the station's requests, and the
 process's own bring-up; a variable's name and value are built by the
@@ -3049,6 +3055,21 @@ code under test ran.
   window's top bit (`if_bwfm_sdio.c:1079-1080`); a length check against
   the 12 bytes of a header-first read; a frame's kind taken from its
   ethertype.
+* **`erx_bwfm_bus`**, over a model chip that answers the reads it asks
+  for: every sequence of four inputs from notices, requests,
+  deadlines, a reply, another id's reply, an event, a
+  data frame, a glom, a bad header, a closed and an opened window, a
+  mailbox word, a read-ahead pair and a frame refused after its header,
+  and random longer ones, keep a
+  read last in its list, one trigger and at most 32 frames a pass, one
+  request in flight with a second answered `busy`, every control frame
+  inside the last grant, and a deadline that ends the process only for
+  the request in flight; a request held until a frame opens the window;
+  a flood read 32 frames a pass; an earlier request's deadline ignored;
+  a refused frame ending the read-ahead; a version mismatch logged once
+  and counted each time. Seeded: two requests in flight at once; `more`
+  and `rearm` both sent; the window ignored; a deadline matched by its
+  name alone.
 * **`erx_bwfm_event`**: event frames built byte by byte, big-endian, each
   station event to its kind, every refusal by its tagged reason, and
   random interface names, escape and control bytes included, never in a

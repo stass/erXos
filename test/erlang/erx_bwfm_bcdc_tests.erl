@@ -20,28 +20,28 @@ id_flags(Id) ->
     Id bsl 16.
 
 request_header_test() ->
-    {ok, Get, _} = ?B:request(get, ?GET_VAR, <<"ver", 0, 0:(60 * 8)>>, ?B:new()),
+    {ok, Get, _} = ?B:request(get, ?GET_VAR, <<"ver", 0, 0:(60 * 8)>>, tag, ?B:new()),
     ?assertEqual(<<?GET_VAR:32/little, 64:32/little, 0:32/little, 0:32/little>>, binary_part(Get, 0, 16)),
     ?assertEqual(80, byte_size(Get)),
-    {ok, _, Next} = ?B:request(get, ?GET_VAR, <<>>, ?B:new()),
+    {ok, _, Next} = ?B:request(get, ?GET_VAR, <<>>, tag, ?B:new()),
     {{reply, _}, Idle} = ?B:reply(reply_bytes(id_flags(0), 0, <<>>), Next),
-    {ok, Set, _} = ?B:request(set, ?SET_VAR, <<"mpc", 0, 1:32/little>>, Idle),
+    {ok, Set, _} = ?B:request(set, ?SET_VAR, <<"mpc", 0, 1:32/little>>, tag, Idle),
     ?assertEqual(<<?SET_VAR:32/little, 8:32/little, (id_flags(1) bor 2):32/little, 0:32/little>>,
                  binary_part(Set, 0, 16)).
 
 one_request_in_flight_test() ->
-    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<"ver", 0>>, ?B:new()),
-    ?assertEqual(busy, ?B:request(get, ?GET_VAR, <<"cap", 0>>, Pending)).
+    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<"ver", 0>>, tag, ?B:new()),
+    ?assertEqual(busy, ?B:request(get, ?GET_VAR, <<"cap", 0>>, tag, Pending)).
 
 reply_is_matched_by_its_id_test() ->
-    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<"ver", 0, 0:32>>, ?B:new()),
+    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<"ver", 0, 0:32>>, tag, ?B:new()),
     {{drop, {bcdc, id}}, Still} = ?B:reply(reply_bytes(id_flags(1), 0, <<"late">>), Pending),
-    ?assertEqual(busy, ?B:request(get, ?GET_VAR, <<>>, Still)),
+    ?assertEqual(busy, ?B:request(get, ?GET_VAR, <<>>, tag, Still)),
     {{reply, {ok, <<"v7", 0>>}}, Idle} = ?B:reply(reply_bytes(id_flags(0), 0, <<"v7", 0>>), Still),
-    ?assertMatch({ok, _, _}, ?B:request(get, ?GET_VAR, <<>>, Idle)).
+    ?assertMatch({ok, _, _}, ?B:request(get, ?GET_VAR, <<>>, tag, Idle)).
 
 reply_longer_than_the_request_allows_is_refused_test() ->
-    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<"ver", 0>>, ?B:new()),
+    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<"ver", 0>>, tag, ?B:new()),
     ?assertMatch({{drop, {bcdc, length}}, _}, ?B:reply(reply_bytes(0, 0, <<"ver", 0, 1>>), Pending)),
     ?assertMatch({{reply, {ok, <<"ver", 0>>}}, _}, ?B:reply(reply_bytes(0, 0, <<"ver", 0>>), Pending)).
 
@@ -49,26 +49,26 @@ reply_without_a_request_is_unsolicited_test() ->
     ?assertMatch({{drop, {bcdc, unsolicited}}, _}, ?B:reply(reply_bytes(0, 0, <<>>), ?B:new())).
 
 short_reply_test() ->
-    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<>>, ?B:new()),
+    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<>>, tag, ?B:new()),
     ?assertMatch({{drop, {bcdc, short}}, _}, ?B:reply(<<1, 2, 3>>, Pending)).
 
 error_status_is_a_signed_word_test() ->
-    {ok, _, Pending} = ?B:request(set, ?SET_VAR, <<"x", 0>>, ?B:new()),
+    {ok, _, Pending} = ?B:request(set, ?SET_VAR, <<"x", 0>>, tag, ?B:new()),
     ?assertMatch({{reply, {error, -23}}, _}, ?B:reply(reply_bytes(1, 16#FFFFFFE9, <<>>), Pending)).
 
 flag_bits_no_range_names_are_refused_test() ->
-    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<>>, ?B:new()),
+    {ok, _, Pending} = ?B:request(get, ?GET_VAR, <<>>, tag, ?B:new()),
     [?assertMatch({{drop, {bcdc, flags}}, _}, ?B:reply(reply_bytes(1 bsl Bit, 0, <<>>), Pending)) || Bit <- lists:seq(2, 11)].
 
 request_id_wraps_at_16_bits_test() ->
     Last = lists:foldl(fun(Id, Control) ->
-                               {ok, Request, Pending} = ?B:request(get, ?GET_VAR, <<>>, Control),
+                               {ok, Request, Pending} = ?B:request(get, ?GET_VAR, <<>>, tag, Control),
                                <<_:8/binary, Flags:32/little, _/binary>> = Request,
                                ?assertEqual(Id band 16#FFFF, Flags bsr 16),
                                {{reply, _}, Idle} = ?B:reply(reply_bytes(id_flags(Id band 16#FFFF), 0, <<>>), Pending),
                                Idle
                        end, ?B:new(), lists:seq(0, 16#10001)),
-    {ok, <<_:8/binary, Flags:32/little, _/binary>>, _} = ?B:request(get, ?GET_VAR, <<>>, Last),
+    {ok, <<_:8/binary, Flags:32/little, _/binary>>, _} = ?B:request(get, ?GET_VAR, <<>>, tag, Last),
     ?assertEqual(2, Flags bsr 16).
 
 data_header_and_offset_test() ->
@@ -94,7 +94,7 @@ mutated_replies_never_crash_test() ->
     rand:seed(exsss, {26, 12, 5}),
     Reasons = [{bcdc, R} || R <- [short, flags, unsolicited, id, length]],
     lists:foreach(fun(_) ->
-                          {ok, _, Pending} = ?B:request(get, ?GET_VAR, rand:bytes(rand:uniform(8)), ?B:new()),
+                          {ok, _, Pending} = ?B:request(get, ?GET_VAR, rand:bytes(rand:uniform(8)), tag, ?B:new()),
                           Bytes = rand:bytes(rand:uniform(32) - 1),
                           case ?B:reply(Bytes, Pending) of
                               {{drop, Reason}, _} -> ?assert(lists:member(Reason, Reasons));
