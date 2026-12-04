@@ -18,7 +18,7 @@ module Erx
     # such references, which key InspectionSchema#types.
     # NUMBERS, for an ABI enum's atoms only, maps each atom to its number.
     InspectionType = Struct.new(:name, :form, :minimum, :maximum, :multiple, :unit,
-                                :utf8, :atoms, :numbers, :element, :elements, :member, keyword_init: true)
+                                :utf8, :atoms, :numbers, :element, :elements, :keys, :member, keyword_init: true)
     InspectionStopgap = Struct.new(:name, :category, :label, :scope, keyword_init: true)
     # A trace row (docs/design-live.md, "Tracing") and the one reporter, a
     # category or a stopgap name, that its collector assigns to its events.
@@ -304,7 +304,8 @@ module Erx
           when 'list'
             line.fail!('expected list NAME TYPE MAX') unless words.size == 4
             InspectionType.new(name: name, form: 'list', element: reference(words[2], line),
-                               maximum: list_maximum(words[3], words[2], line), member: true)
+                               maximum: list_maximum(words[3], words[2], line),
+                               keys: (words[3] unless counted?(words[3])), member: true)
           when 'tuple'
             elements = words.drop(2)
             line.fail!("a tuple holds 2 to #{MAX_TUPLE} values") unless elements.size.between?(2, MAX_TUPLE)
@@ -323,11 +324,12 @@ module Erx
           value
         end
 
-        # A list's MAX: a count, or the name of an atoms type whose size it is. A list
-        # bounded so holds that type's atoms, or tuples keyed by one, so it has at most
-        # one element for each member of the closed set when its producer keys it.
+        # A list's MAX: a count, or the name of an atoms type whose size it is, its KEYS.
+        # A list bounded so holds that type's atoms, or tuples keyed by one, so it has at
+        # most one element for each member of the closed set when its producer keys it;
+        # the producers draw the keys through the type's guard in erx_abi.hrl.
         def list_maximum(word, element, line)
-          return count(word, line, MAX_LIST) if word.start_with?('@') || word.match?(/\A-?[0-9]/)
+          return count(word, line, MAX_LIST) if counted?(word)
           line.fail!("#{word} is not an atoms type") unless @names[word] == 'atoms'
           key = @names[element] == 'tuple' ? unquoted(line_of(element))[2] : element
           line.fail!("a list bounded by #{word} holds #{word} or tuples keyed by it") unless key == word
@@ -336,6 +338,9 @@ module Erx
           line.fail!("atoms type #{word} has more than #{MAX_LIST} atoms for a list's bound") unless atoms <= MAX_LIST
           atoms
         end
+
+        # A bound written as a count or a root limit, not as a type's name.
+        def counted?(word) = word.start_with?('@') || word.match?(/\A-?[0-9]/)
 
         def count(word, line, maximum)
           value = bound(word, line)

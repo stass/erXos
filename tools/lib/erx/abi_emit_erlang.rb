@@ -164,6 +164,7 @@ module Erx
         schema.signals.sets.sort.each { |name, signals| lines << signal_set_members(schema, name, signals) }
         lines << tree_services(schema) << files_grant_services(schema) << links_none_services(schema)
         lines << session_lines(schema) << drive_grants(schema) << tree_quantities(schema)
+        lines.concat(key_guards(schema))
         (lines + ['', '-endif.', '']).join("\n")
       end
 
@@ -275,9 +276,25 @@ module Erx
       # ?ERX_IS_<ENUM>(Term): a guard test true exactly when Term is one of
       # the enum's member names, so a clause head admits the members without
       # spelling them. A guard has no side effects, so Term repeats freely.
-      def enum_guard(type)
-        macro = Names.macro("is_#{type.name}")
-        tests = member_names(type).map { |member| "(Term) =:= #{literal(atom(member))}" }
+      def enum_guard(type) = guard(type.name, member_names(type))
+
+      # ?ERX_IS_<KEYS>(Term) for each atoms type of the inspection schema that bounds a
+      # list (docs/design-abi.md): the list's producers key it only through this guard,
+      # so the list holds at most one element for each atom, its declared bound.
+      def key_guards(schema)
+        return [] unless schema.inspection
+
+        types = schema.inspection.types
+        types.values.filter_map(&:keys).uniq.sort.map do |name|
+          raise SchemaError, "inspection type #{name} and an ABI type share a guard" if schema.types.key?(name)
+
+          guard(name, types.fetch(name).atoms)
+        end
+      end
+
+      def guard(name, members)
+        macro = Names.macro("is_#{name}")
+        tests = members.map { |member| "(Term) =:= #{literal(atom(member))}" }
         compact = "-define(#{macro}(Term), (#{tests.join(' orelse ')}))."
         return compact if compact.bytesize <= 100
 

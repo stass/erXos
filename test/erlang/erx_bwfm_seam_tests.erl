@@ -87,7 +87,7 @@ a_flood_passes_within_the_credit_test_() ->
         ?assertEqual(?ERX_WIFI_IND_CREDIT, length(indications(?ERX_WIFI_IND_CREDIT))),
         ?assertEqual({scan_end, Ref, ok}, indication(?WAIT)),
         ?assertEqual(none, indication(200)),
-        ?assertEqual(1000 - ?ERX_WIFI_IND_CREDIT, maps:get({ind_dropped, scan_result}, erx_bwfm:counts()))
+        ?assertEqual(1000 - ?ERX_WIFI_IND_CREDIT, maps:get(ind_dropped_scan_result, erx_bwfm:counts()))
     end).
 
 %% The card gone in the middle of a scan ends the chip process, and with it the domain.
@@ -98,14 +98,14 @@ gone_in_a_scan_ends_the_chip_process_test_() ->
         ?assertMatch({shutdown, _}, ?T:down(MRef, Chip))
     end).
 
-%% An escan result erx_bwfm_bss refuses is counted by its check's name, tagged `bss`.
+%% An escan result erx_bwfm_bss refuses is counted by its check's name, `bss_` first.
 a_refused_escan_result_is_counted_by_its_check_test_() ->
     station_test(#{air => [record(1, -50), erx_bwfm_bss_tests:record(#{version => 108})]}, fun(_Card, Chip) ->
         Ref = make_ref(),
         Chip ! {scan, Ref, #{ssids => []}},
         ?assertMatch([{scan_result, Ref, _}], indications(1)),
         ?assertEqual({scan_end, Ref, ok}, indication(?WAIT)),
-        ?assertEqual(1, maps:get({bss, bss_version}, erx_bwfm:counts()))
+        ?assertEqual(1, maps:get(bss_version, erx_bwfm:counts()))
     end).
 
 %%% The scan's counts (docs/design-wifi.md, "Performance")

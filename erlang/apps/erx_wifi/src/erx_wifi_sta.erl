@@ -215,5 +215,5 @@ starters(_Radio) -> [].
 replies(Writers, Answer) ->
     [{reply, From, Answer} || From <- Writers].
 
-count(_Reason, 0, Counts) -> Counts;
-count(Reason, N, Counts) -> maps:update_with(Reason, fun(C) -> C + N end, N, Counts).
+count(Reason, 0, Counts) when ?ERX_IS_WIFI_COUNT_REASON(Reason) -> Counts;
+count(Reason, N, Counts) when ?ERX_IS_WIFI_COUNT_REASON(Reason) -> maps:update_with(Reason, fun(C) -> C + N end, N, Counts).

@@ -125,7 +125,7 @@ a_reply_to_a_held_request_is_unsolicited_test() ->
     Held = Chip#chip{rx = [{frame(?ERX_BWFM_CHANNEL_CONTROL, reply(1), 0, ?GRANT), ?GRANT, 1}],
                      status = ?ERX_BWFM_INT_FRAME},
     {Dropped, After} = input(notice, Bus, Held),
-    ?assertEqual(#{{bcdc, unsolicited} => 1}, erx_bwfm_bus:counts(Dropped)),
+    ?assertEqual(#{bcdc_unsolicited => 1}, erx_bwfm_bus:counts(Dropped)),
     ?assertEqual({held, [v]}, {After#chip.inflight, After#chip.replies}).
 
 %% The deadline of the request in flight ends the process; one whose request was answered
@@ -152,7 +152,7 @@ a_refused_frame_ends_the_read_ahead_test() ->
     {Read, Done} = input(notice, Bus, Queued),
     ?assertMatch([12, _, 48, 12 | _], Done#chip.reads),
     ?assertEqual(1, Done#chip.events),
-    ?assertEqual(#{port_closed => 1, {sdpcm, data_offset} => 1}, erx_bwfm_bus:counts(Read)).
+    ?assertEqual(#{port_closed => 1, sdpcm_data_offset => 1}, erx_bwfm_bus:counts(Read)).
 
 %% A firmware of another protocol version is logged once and counted at each ready bit.
 a_version_mismatch_is_logged_once_and_counted_each_time_test() ->

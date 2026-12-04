@@ -19,8 +19,8 @@ domain's inspection agent calls through erx_inspector for the paths the schema m
   its reason: `no_country`, `starting`, `country_refused`, or `no_firmware` where the
   chip process found no firmware configured. `want` is shown as the station holds it:
   `any`, `none`, or `only` or `open` and the SSID. The counts are the chip process's
-  and the station's `bss_dropped`, each tagged reason as its words, `sdpcm checksum`
-  for `{sdpcm, checksum}`, with its count, in the words' order. `keeper` names the
+  and the station's `bss_dropped`, each reason, a member of `wifi_count_reason`, with
+  its count, in the reasons' order. `keeper` names the
   chip process. The counts start again with it, and with the station too, since the
   supervisor starts and ends the two together. The schema shows the counts and
   `keeper` to the machine-wide scope alone.
@@ -128,12 +128,12 @@ chip(none) ->
 chip_keys() ->
     [chip, revision, firmware, clm, cap, mfp, address, address_source].
 
-%% The counts, the chip process's and the station's, each tagged reason as its words with
-%% its count, in the words' order. They are whole only when both sources answered, and
+%% The counts, the chip process's and the station's, each reason with its count, in the
+%% reasons' order. They are whole only when both sources answered, and
 %% otherwise the missing source's status. The station's one key, `bss_dropped`, is none of
 %% the chip process's, so the merge loses nothing. `keeper` is the chip process's alone.
 counts({ok, #{counts := Station}}, {ok, {Keeper, Chip}}) ->
-    #{counts => {ok, lists:sort([{words(Reason), Count} || Reason := Count <- maps:merge(Chip, Station)])},
+    #{counts => {ok, lists:sort([{Reason, Count} || Reason := Count <- maps:merge(Chip, Station)])},
       keeper => {ok, erx_inspector:proc_id(Keeper)}};
 counts(Missed, {ok, {Keeper, _Chip}}) ->
     #{counts => Missed, keeper => {ok, erx_inspector:proc_id(Keeper)}};
@@ -147,10 +147,6 @@ chip_counts() ->
         undefined -> exit(noproc);
         Chip -> {Chip, erx_bwfm:counts(?WAIT)}
     end.
-
-%% A count's tag as words (`escan_status no_networks`).
-words(Reason) when is_atom(Reason) -> atom_to_binary(Reason);
-words({Layer, Reason}) -> <<(words(Layer))/binary, " ", (words(Reason))/binary>>.
 
 %% The record of a scanned BSS with its verdict, keyed by its address in colon form.
 bss(#{bssid := Bssid, ssid := Ssid, channel := Channel, signal := Signal, noise := Noise, beacon := Beacon,

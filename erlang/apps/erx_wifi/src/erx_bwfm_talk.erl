@@ -231,7 +231,7 @@ text_buffer() ->
 text(Name, Value, Bytes) ->
     case erx_bwfm_bcdc:text(Value) of
         {ok, Text} -> binary:part(Text, 0, min(byte_size(Text), Bytes));
-        {drop, Reason} -> throw({control, Name, Reason})
+        {error, unterminated} -> throw({control, Name, unterminated})
     end.
 
 own({ok, <<Mac:6/binary, _/binary>>}, Nvram) ->

@@ -23,6 +23,7 @@ class ErxWifiRecordsTest < Minitest::Test
   SUP = 'erlang/apps/erx_wifi/src/erx_wifi_sup.erl'
   PROCFS = 'erlang/apps/erx_files/src/erx_procfs_core.erl'
   INSPECTION = 'abi/inspection.txt'
+  MLME = 'erlang/apps/erx_wifi/src/erx_bwfm_mlme.erl'
   SCHEMA = File.join(Erx::Generated::OUTPUT, Erx::ABI::InspectionEmitter::ERLANG_PATH)
 
   Seed = Data.define(:fault, :file, :anchor, :replacement, :catching_case)
@@ -51,6 +52,9 @@ class ErxWifiRecordsTest < Minitest::Test
              anchor: 'attr verdict wifi_verdict reporters runtime visible all',
              replacement: 'attr verdict wifi_verdict reporters runtime visible any',
              catching_case: 'a_scoped_reader_sees_no_verdict_test'),
+    Seed.new(fault: 'a reason counted outside the declaration', file: MLME,
+             anchor: 'count(abort_refused, Mlme)', replacement: 'count(abort_failed, Mlme)',
+             catching_case: 'every_counted_reason_is_declared_test'),
     Seed.new(fault: 'an SSID unescaped by the /proc sink', file: PROCFS,
              anchor: '[erx_text:escape_field(Field) || Field <- Fields]', replacement: 'Fields',
              catching_case: 'ssid_and_elements_reach_the_sink_escaped_test')

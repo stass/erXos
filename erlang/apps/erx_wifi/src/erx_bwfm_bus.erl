@@ -44,10 +44,11 @@ requests sent, which tags its deadline, armed as it goes in flight, so a
 deadline that fires after its request was answered names no request and is
 ignored. A request's frame goes as soon as SDPCM's window lets it; the frame
 is held until then, and a control frame that arrives while it is held answers
-nothing sent and is dropped as `{bcdc, unsolicited}`. A deadline's timer is not
+nothing sent and is dropped as `bcdc_unsolicited`. A deadline's timer is not
 cancelled when its request is answered: its tag no longer matches.
 
-What the bus drops is counted by its tagged reason: a frame erx_bwfm_sdpcm
+What the bus drops is counted by its reason, a member of /proc/wifi's
+`wifi_count_reason`: a frame erx_bwfm_sdpcm
 refuses, a control frame that is not the reply in flight, an event frame
 erx_bwfm_event refuses, and a data frame while the port is closed, `port_closed`; and the data word's
 ready bit and a protocol version other than the host's, the first mismatch also
@@ -95,7 +96,7 @@ long for a frame end the process.
     asked = 0 :: non_neg_integer(),                  % the requests sent
     now = 0 :: integer(),                            % the time of the input taken
     pass = idle :: idle | #pass{},
-    counts = #{} :: #{term() => pos_integer()}
+    counts = #{} :: #{atom() => pos_integer()}
 }).
 -doc "The bus of a running firmware: its window, the requests, the pass and the drops.".
 -opaque bus() :: #bus{}.
@@ -151,8 +152,8 @@ next(Input, Now, Bus) ->
         throw:{stop, Why} -> {[], {stop, Why}, Bus}
     end.
 
--doc "What the bus dropped, each tagged reason with its count, and the data word's bits counted.".
--spec counts(bus()) -> #{term() => pos_integer()}.
+-doc "What the bus dropped, each reason with its count, and the data word's bits counted.".
+-spec counts(bus()) -> #{atom() => pos_integer()}.
 counts(#bus{counts = Counts}) ->
     Counts.
 
@@ -252,7 +253,7 @@ counted(N, #bus{pass = #pass{left = Left} = Pass} = Bus) ->
 route(empty, Bus) ->
     Bus;
 route({control, _Bytes}, #bus{held = Held} = Bus) when Held =/= none ->
-    count({bcdc, unsolicited}, Bus);
+    count(bcdc_unsolicited, Bus);
 route({control, Bytes}, #bus{control = Control, pass = Pass, now = Now} = Bus) ->
     case {erx_bwfm_bcdc:reply(Bytes, Control), erx_bwfm_bcdc:pending(Control)} of
         {{{reply, _Answer}, _Next}, {Name, _Asked, Due}} when Now > Due ->
@@ -286,9 +287,15 @@ host_word(Word, Bus) ->
     Ready = Word band (?ERX_BWFM_TO_HOST_FIRMWARE_READY bor ?ERX_BWFM_TO_HOST_DEVICE_READY) =/= 0,
     Mismatch = Ready andalso Version =/= ?ERX_BWFM_SDPCM_VERSION,
     First = Mismatch andalso not maps:is_key(version_mismatch, Bus#bus.counts),
-    Bits = [Bit || {Bit, true} <- [{ready, Word band ?ERX_BWFM_TO_HOST_FIRMWARE_READY =/= 0},
-                                   {version_mismatch, Mismatch}]],
-    {[{version, Version} || First], lists:foldl(fun count/2, Bus, Bits)}.
+    Readied = case Word band ?ERX_BWFM_TO_HOST_FIRMWARE_READY of
+                  0 -> Bus;
+                  _ -> count(ready, Bus)
+              end,
+    Counted = case Mismatch of
+                  true -> count(version_mismatch, Readied);
+                  false -> Readied
+              end,
+    {[{version, Version} || First], Counted}.
 
 %%% Control
 
@@ -366,5 +373,5 @@ core_write(#bus{sdio = Sdio}, Offset, Value) ->
 core_address(Sdio, Offset) ->
     ((Sdio + Offset) band ?ERX_BWFM_WINDOW_OFFSET_MASK) bor ?ERX_BWFM_WINDOW_ACCESS_4B.
 
-count(Reason, #bus{counts = Counts} = Bus) ->
+count(Reason, #bus{counts = Counts} = Bus) when ?ERX_IS_WIFI_COUNT_REASON(Reason) ->
     Bus#bus{counts = maps:update_with(Reason, fun(N) -> N + 1 end, 1, Counts)}.

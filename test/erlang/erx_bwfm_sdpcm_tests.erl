@@ -53,18 +53,18 @@ empty_header_means_no_frame_test() ->
 
 length_is_checked_against_its_complement_test() ->
     Bad = frame(?CONTROL, <<"abcd">>, #{check => 16#FFFF}),
-    ?assertEqual({drop, {sdpcm, checksum}}, ?S:header(binary_part(Bad, 0, 12))),
-    ?assertEqual({drop, {sdpcm, checksum}}, drops(Bad)).
+    ?assertEqual({drop, sdpcm_checksum}, ?S:header(binary_part(Bad, 0, 12))),
+    ?assertEqual({drop, sdpcm_checksum}, drops(Bad)).
 
 length_below_the_headers_is_short_test() ->
-    ?assertEqual({drop, {sdpcm, short}}, ?S:header(binary_part(frame(?CONTROL, <<>>, #{length => 11}), 0, 12))),
-    ?assertEqual({drop, {sdpcm, short}}, drops(<<1, 2, 3>>)).
+    ?assertEqual({drop, sdpcm_short}, ?S:header(binary_part(frame(?CONTROL, <<>>, #{length => 11}), 0, 12))),
+    ?assertEqual({drop, sdpcm_short}, drops(<<1, 2, 3>>)).
 
 over_declared_read_ahead_is_refused_test() ->
     %% A read-ahead of 32 bytes whose header declares 40.
     Read = frame(?CONTROL, binary:copy(<<1>>, 20), #{length => 40}),
     ?assertEqual(32, byte_size(Read)),
-    ?assertEqual({drop, {sdpcm, over_read}}, drops(Read)),
+    ?assertEqual({drop, sdpcm_over_read}, drops(Read)),
     ?assertMatch({ok, {control, _}, 0}, drops(<<Read/binary, 0:64>>)).
 
 next_length_is_the_read_ahead_in_16_byte_units_test() ->
@@ -72,34 +72,34 @@ next_length_is_the_read_ahead_in_16_byte_units_test() ->
     ?assertMatch({ok, empty, 4080}, drops(frame(?DATA, <<>>, #{next => 255}))).
 
 data_offset_must_lie_inside_the_frame_test() ->
-    ?assertEqual({drop, {sdpcm, data_offset}}, drops(frame(?DATA, <<"abcd">>, #{offset => 11}))),
-    ?assertEqual({drop, {sdpcm, data_offset}}, drops(frame(?DATA, <<"abcd">>, #{offset => 17}))),
+    ?assertEqual({drop, sdpcm_data_offset}, drops(frame(?DATA, <<"abcd">>, #{offset => 11}))),
+    ?assertEqual({drop, sdpcm_data_offset}, drops(frame(?DATA, <<"abcd">>, #{offset => 17}))),
     ?assertMatch({ok, {data, <<>>}, 0}, drops(frame(?DATA, <<"abcd">>, #{offset => 16}))),
     ?assertMatch({ok, {data, <<"cd">>}, 0}, drops(frame(?DATA, <<"abcd">>, #{offset => 14}))).
 
 data_and_event_frames_are_bounded_control_is_not_test() ->
     Long = binary:copy(<<7>>, 2048 - 12 + 1),
-    ?assertEqual({drop, {sdpcm, too_long}}, drops(frame(?DATA, Long))),
-    ?assertEqual({drop, {sdpcm, too_long}}, drops(frame(?EVENT, Long))),
+    ?assertEqual({drop, sdpcm_too_long}, drops(frame(?DATA, Long))),
+    ?assertEqual({drop, sdpcm_too_long}, drops(frame(?EVENT, Long))),
     ?assertMatch({ok, {data, _}, 0}, drops(frame(?DATA, binary_part(Long, 0, 2048 - 12)))),
     ?assertMatch({ok, {control, Long}, 0}, drops(frame(?CONTROL, Long))).
 
 channel_is_the_frames_kind_test() ->
     ?assertMatch({ok, {event, <<"e">>}, 0}, drops(frame(?EVENT, <<"e">>))),
     ?assertMatch({ok, {control, <<"c">>}, 0}, drops(frame(?CONTROL, <<"c">>))),
-    ?assertEqual({drop, {sdpcm, channel}}, drops(frame(4, <<"x">>))),
-    ?assertEqual({drop, {sdpcm, channel}}, drops(frame(15, <<"x">>))),
+    ?assertEqual({drop, sdpcm_channel}, drops(frame(4, <<"x">>))),
+    ?assertEqual({drop, sdpcm_channel}, drops(frame(15, <<"x">>))),
     %% A glom superframe's header arriving where a frame is read.
-    ?assertEqual({drop, {sdpcm, channel}}, drops(frame(?GLOM, <<"xx">>))),
+    ?assertEqual({drop, sdpcm_channel}, drops(frame(?GLOM, <<"xx">>))),
     %% The descriptor flag on a channel other than glom.
-    ?assertEqual({drop, {sdpcm, channel}}, drops(frame(?DATA, <<"x">>, #{channel => ?DATA bor 16#80}))).
+    ?assertEqual({drop, sdpcm_channel}, drops(frame(?DATA, <<"x">>, #{channel => ?DATA bor 16#80}))).
 
 event_shaped_frame_on_the_data_channel_is_data_test() ->
     Shaped = event_shaped(),
     ?assertMatch({ok, {data, Shaped}, 0}, drops(frame(?DATA, Shaped))).
 
 channel_byte_bits_no_range_names_are_refused_test() ->
-    [?assertEqual({drop, {sdpcm, flags}}, drops(frame(?DATA, <<"x">>, #{channel => ?DATA bor Bit})))
+    [?assertEqual({drop, sdpcm_flags}, drops(frame(?DATA, <<"x">>, #{channel => ?DATA bor Bit})))
      || Bit <- [16#10, 16#20, 16#40]].
 
 glom_descriptor_and_superframe_test() ->
@@ -122,26 +122,26 @@ glom_subframes_of_control_or_glom_are_dropped_test() ->
     Lengths = [12 + byte_size(Control), byte_size(Glom), byte_size(Good)],
     Super = <<(frame(?GLOM, <<>>, #{length => lists:sum(Lengths)}))/binary, Control/binary, Glom/binary,
               Good/binary>>,
-    ?assertMatch({{ok, [{drop, {sdpcm, channel}}, {drop, {sdpcm, channel}}, {ok, {data, <<"dd">>}}], 0}, _},
+    ?assertMatch({{ok, [{drop, sdpcm_channel}, {drop, sdpcm_channel}, {ok, {data, <<"dd">>}}], 0}, _},
                  ?S:glom(Lengths, Super, ?S:new())).
 
 glom_superframe_header_is_checked_test() ->
     Sub = frame(?DATA, <<"dd">>),
     Lengths = [12 + byte_size(Sub)],
     Wrong = <<(frame(?DATA, <<>>, #{length => 12}))/binary, Sub/binary>>,
-    ?assertMatch({{drop, {sdpcm, channel}}, _}, ?S:glom(Lengths, Wrong, ?S:new())),
+    ?assertMatch({{drop, sdpcm_channel}, _}, ?S:glom(Lengths, Wrong, ?S:new())),
     Short = <<(frame(?GLOM, <<>>))/binary, Sub/binary>>,
-    ?assertMatch({{drop, {sdpcm, over_read}}, _}, ?S:glom(Lengths ++ [100], Short, ?S:new())),
+    ?assertMatch({{drop, sdpcm_over_read}, _}, ?S:glom(Lengths ++ [100], Short, ?S:new())),
     Bad = <<(frame(?GLOM, <<>>, #{check => 0}))/binary, Sub/binary>>,
-    ?assertMatch({{drop, {sdpcm, checksum}}, _}, ?S:glom(Lengths, Bad, ?S:new())).
+    ?assertMatch({{drop, sdpcm_checksum}, _}, ?S:glom(Lengths, Bad, ?S:new())).
 
 glom_descriptor_is_checked_test() ->
     Desc = fun(Bytes) -> drops(frame(?GLOM, Bytes, #{channel => ?GLOM bor 16#80})) end,
-    ?assertEqual({drop, {sdpcm, descriptor}}, Desc(<<>>)),
-    ?assertEqual({drop, {sdpcm, descriptor}}, Desc(<<24, 0, 1>>)),
-    ?assertEqual({drop, {sdpcm, descriptor}}, Desc(<<23:16/little>>)),
-    ?assertEqual({drop, {sdpcm, descriptor}}, Desc(<<24:16/little, 11:16/little>>)),
-    ?assertEqual({drop, {sdpcm, descriptor}}, Desc(<<65535:16/little, 12:16/little>>)),
+    ?assertEqual({drop, sdpcm_descriptor}, Desc(<<>>)),
+    ?assertEqual({drop, sdpcm_descriptor}, Desc(<<24, 0, 1>>)),
+    ?assertEqual({drop, sdpcm_descriptor}, Desc(<<23:16/little>>)),
+    ?assertEqual({drop, sdpcm_descriptor}, Desc(<<24:16/little, 11:16/little>>)),
+    ?assertEqual({drop, sdpcm_descriptor}, Desc(<<65535:16/little, 12:16/little>>)),
     ?assertMatch({glom, [65524, 12]}, Desc(<<65524:16/little, 12:16/little>>)).
 
 %% A glom names at most a pass's frames, bwfm_list_frames, since the bus counts each
@@ -150,7 +150,7 @@ glom_names_at_most_a_passs_frames_test() ->
     Desc = fun(N) -> drops(frame(?GLOM, << <<24:16/little>> || _ <- lists:seq(1, N) >>,
                                  #{channel => ?GLOM bor 16#80})) end,
     ?assertMatch({glom, [_ | _]}, Desc(?ERX_BWFM_LIST_FRAMES)),
-    ?assertEqual({drop, {sdpcm, descriptor}}, Desc(?ERX_BWFM_LIST_FRAMES + 1)).
+    ?assertEqual({drop, sdpcm_descriptor}, Desc(?ERX_BWFM_LIST_FRAMES + 1)).
 
 window_opens_from_the_chips_largest_sequence_test() ->
     New = ?S:new(),
@@ -170,7 +170,7 @@ window_whose_top_bit_is_set_is_closed_test() ->
     ?assertEqual(0, ?S:credit(Shut)).
 
 dropped_frame_leaves_the_window_test() ->
-    {{drop, {sdpcm, checksum}}, Window} = ?S:frame(frame(?CONTROL, <<>>, #{max => 50, check => 1}), ?S:new()),
+    {{drop, sdpcm_checksum}, Window} = ?S:frame(frame(?CONTROL, <<>>, #{max => 50, check => 1}), ?S:new()),
     ?assertEqual(1, ?S:credit(Window)).
 
 sequence_wraps_and_the_window_follows_it_test() ->
@@ -222,7 +222,8 @@ pad_beyond_4(_Length) ->
 
 mutated_frames_never_crash_test() ->
     rand:seed(exsss, {26, 12, 4}),
-    Reasons = [{sdpcm, R} || R <- [checksum, short, over_read, flags, data_offset, too_long, channel, descriptor]],
+    Reasons = [sdpcm_checksum, sdpcm_short, sdpcm_over_read, sdpcm_flags, sdpcm_data_offset, sdpcm_too_long,
+               sdpcm_channel, sdpcm_descriptor],
     lists:foreach(fun(_) ->
                           Base = frame(lists:nth(rand:uniform(4), [0, 1, 2, 3]), rand:bytes(rand:uniform(64))),
                           At = rand:uniform(byte_size(Base)) - 1,

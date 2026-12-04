@@ -51,7 +51,7 @@ clock. The station's requests are trusted: only the station, in the WiFi domain,
 sends them (a message from another domain arrives wrapped and matches none), and
 one of another shape ends the process. The core starts with no
 credit: the station grants it when the description reaches it. An escan result that
-erx_bwfm_bss refuses reaches the core as a drop by the check's name, tagged `bss`, a
+erx_bwfm_bss refuses reaches the core as a drop by the check's name, `bss_` first, a
 closed set of names that carries none of the firmware's values. The station's process
 and this one end together (erx_wifi_sup restarts nothing), so a station never meets
 a chip process that has already described itself to another.
@@ -154,13 +154,13 @@ sends the process Message (erlang:start_timer/3 by default), which a test may wa
 start_link(Options) ->
     gen_server:start_link({local, ?MODULE}, ?MODULE, Options, []).
 
--doc "What the bus, the seam and the medium dropped, each tagged reason with its count, and the data word's bits counted.".
--spec counts() -> #{term() => pos_integer()}.
+-doc "What the bus, the seam and the medium dropped, each reason with its count, and the data word's bits counted.".
+-spec counts() -> #{atom() => pos_integer()}.
 counts() ->
     counts(5000).
 
 -doc "counts/0's answer within Wait milliseconds, or an exit as gen_server:call/3's.".
--spec counts(timeout()) -> #{term() => pos_integer()}.
+-spec counts(timeout()) -> #{atom() => pos_integer()}.
 counts(Wait) ->
     gen_server:call(?MODULE, counts, Wait).
 
@@ -425,7 +425,7 @@ seam_effect({deadline, Due}, {Requests, #state{clock = Clock, timer = Timer} = S
 event(#{kind := escan_result, status := Status, data := Data}) ->
     case erx_bwfm_bss:decode(Data) of
         {ok, SyncId, Bsss} -> {escan_result, Status, {SyncId, Bsss}};
-        {error, Why} -> {escan_result, Status, {drop, {bss, Why}}}
+        {error, Why} -> {escan_result, Status, {drop, erx_bwfm_bss:reason(Why)}}
     end;
 event(#{kind := Kind}) ->
     {event, Kind}.

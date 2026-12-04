@@ -400,7 +400,7 @@ control_replies_are_matched_test_() ->
         Chip2 = chip(),
         ?assertEqual(<<"erx_bwfm: CYW43455 rev 6">>, next_line()),
         ?assertMatch(<<"erx_bwfm: firmware ver ", _/binary>>, next_line()),
-        ?assertEqual(#{ready => 1, {bcdc, id} => 1}, erx_bwfm:counts()),
+        ?assertEqual(#{ready => 1, bcdc_id => 1}, erx_bwfm:counts()),
         stop(Chip2),
         stop(Host2)
     end}.
@@ -471,7 +471,7 @@ dropped_header_is_counted_and_the_next_frame_read_test_() ->
     running(fun(Card, _Chip) ->
         Event = erx_bwfm_fake:event_frame(#{}),
         ok = erx_bwfm_fake:raw(Card, <<24:16/little, 0:16, 0:64, (frame(?ERX_BWFM_CHANNEL_EVENT, Event, 0))/binary>>),
-        ?assertEqual(1, await_count({sdpcm, checksum}, 1, 100)),
+        ?assertEqual(1, await_count(sdpcm_checksum, 1, 100)),
         ?assertEqual(1, await_count(unexpected_event, 1, 100))
     end).
 
@@ -827,7 +827,7 @@ refusals_are_paced_and_badarg_ends_test_() ->
         ?assert(At - Refused >= element(1, ?PACE)),
         gen_server:reply(Odd, {ok, #{driver => self(), ref => make_ref()}}),
         {_, _, Bad} = next_offer(),
-        ?assertMatch(#{{offer, malformed} := 1}, erx_bwfm:counts()),
+        ?assertMatch(#{offer_malformed := 1}, erx_bwfm:counts()),
         MRef = monitor(process, Chip),
         gen_server:reply(Bad, {error, badarg}),
         ?assertEqual({shutdown, {offer, badarg}}, receive {'DOWN', MRef, _, _, Why} -> Why after 5000 -> alive end)
@@ -848,9 +848,9 @@ frames_from_the_driver_are_dropped_while_the_port_is_closed_test_() ->
         Chip ! {erx_origin, 3, {erx_ether, Ref, credit, 1}},
         Chip ! {erx_origin, 3, {erx_ether, Ref, frames, lists:duplicate(?ERX_WIFI_ETHER_CREDIT + 1, ethernet(60))}},
         Chip ! {erx_origin, 3, {erx_ether, Ref, frames, not_a_list}},
-        ?assertEqual(1, await_count({ether, malformed}, 1, 100)),
-        ?assertMatch(#{{ether, port_closed} := 2, {ether, stale} := 1,
-                       {ether, over_credit} := ?ERX_WIFI_ETHER_CREDIT + 2}, erx_bwfm:counts()),
+        ?assertEqual(1, await_count(ether_malformed, 1, 100)),
+        ?assertMatch(#{ether_port_closed := 2, ether_stale := 1,
+                       ether_over_credit := ?ERX_WIFI_ETHER_CREDIT + 2}, erx_bwfm:counts()),
         ?assertEqual([], [Message || {driver, _, Message} <- drain()])
     end).
 

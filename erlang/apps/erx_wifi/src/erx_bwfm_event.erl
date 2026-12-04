@@ -46,13 +46,14 @@ concerns, and its data, at most the frame's bytes.
 -type event() :: #{kind := kind(), status := non_neg_integer(), reason := non_neg_integer(),
                    address := <<_:48>>, data := binary()}.
 -doc """
-Why a frame was dropped, tagged with the layer that refused it so that a count
-names it: its BCDC header's reasons (`erx_bwfm_bcdc:data_reason/0`); or, tagged
-`event`, shorter than the event's headers (`short`), another ethertype
+Why a frame was dropped, named with the layer that refused it first so that a
+count names it: its BCDC header's reasons (`erx_bwfm_bcdc:data_reason/0`); or,
+with `event_` before each name below, shorter than the event's headers (`short`), another ethertype
 (`ethertype`), another OUI (`oui`), another user subtype (`subtype`), a data
 length past the frame (`length`), or a number outside `kind/0` (`unknown`).
 """.
--type reason() :: erx_bwfm_bcdc:data_reason() | {event, short | ethertype | oui | subtype | length | unknown}.
+-type reason() :: erx_bwfm_bcdc:data_reason()
+                | event_short | event_ethertype | event_oui | event_subtype | event_length | event_unknown.
 
 -doc "An event-channel frame, its BCDC header first, as its record or a drop.".
 -spec decode(binary()) -> {ok, event()} | {drop, reason()}.
@@ -88,14 +89,14 @@ ethernet({drop, _Reason} = Drop) -> throw(Drop).
 event(<<Header:?ERX_BWFM_EVENT_FRAME_SIZE/binary, Rest/binary>>) ->
     #{ethertype := Ethertype, oui := Oui, user_subtype := Subtype, type := Number, status := Status,
       reason := Reason, data_length := Length, address := Address} = erx_abi_packed:decode(bwfm_event_frame, Header),
-    Ethertype =:= ?ERX_BWFM_ETHERTYPE_EVENT orelse throw({drop, {event, ethertype}}),
-    Oui =:= <<?ERX_BWFM_OUI:24>> orelse throw({drop, {event, oui}}),
-    Subtype =:= ?ERX_BWFM_USER_SUBTYPE_EVENT orelse throw({drop, {event, subtype}}),
-    Length =< byte_size(Rest) orelse throw({drop, {event, length}}),
+    Ethertype =:= ?ERX_BWFM_ETHERTYPE_EVENT orelse throw({drop, event_ethertype}),
+    Oui =:= <<?ERX_BWFM_OUI:24>> orelse throw({drop, event_oui}),
+    Subtype =:= ?ERX_BWFM_USER_SUBTYPE_EVENT orelse throw({drop, event_subtype}),
+    Length =< byte_size(Rest) orelse throw({drop, event_length}),
     {ok, #{kind => kind(Number), status => Status, reason => Reason, address => Address,
            data => binary_part(Rest, 0, Length)}};
 event(_Short) ->
-    throw({drop, {event, short}}).
+    throw({drop, event_short}).
 
 kind(?ERX_BWFM_EVENT_AUTH) -> auth;
 kind(?ERX_BWFM_EVENT_DEAUTH) -> deauth;
@@ -105,4 +106,4 @@ kind(?ERX_BWFM_EVENT_LINK) -> link;
 kind(?ERX_BWFM_EVENT_EAPOL) -> eapol;
 kind(?ERX_BWFM_EVENT_IF) -> interface;
 kind(?ERX_BWFM_EVENT_ESCAN_RESULT) -> escan_result;
-kind(_Number) -> throw({drop, {event, unknown}}).
+kind(_Number) -> throw({drop, event_unknown}).

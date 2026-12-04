@@ -14,6 +14,9 @@ firmware's texts as bytes in the record and escaped by the `/proc` sink.
 
 -define(WAIT, (?ERX_INSPECT_AGENT_WAIT div 3)).
 -define(CHIP_KEYS, [chip, revision, firmware, clm, cap, mfp, address, address_source]).
+%% The modules whose reasons /proc/wifi counts: the chip process's and the station's.
+-define(PRODUCERS, [erx_bwfm_bus, erx_bwfm_sdpcm, erx_bwfm_bcdc, erx_bwfm_event, erx_bwfm_mlme, erx_bwfm_bss,
+                    erx_bwfm_lend, erx_wifi_sta]).
 
 %% Before the description has come every chip attribute is unknown, the country is unset
 %% and the radio is down for no country; nothing made up stands in for any of them.
@@ -49,11 +52,19 @@ missed_sources_test() ->
     #{attrs := Slow} = record(view(none), {timeout, 166}),
     ?assertEqual({runtime, {timeout, 166}}, maps:get(counts, Slow)).
 
-%% Each count is its tagged reason's words with its count, in the words' order.
-counts_are_named_by_their_words_test() ->
+%% Each count is its reason with its count, in the reasons' order.
+counts_are_named_by_their_reasons_test() ->
     #{attrs := #{counts := Counts}} =
-        record(view(none), {ok, {self(), #{{sdpcm, checksum} => 3, ready => 1, {ether, port_closed} => 2}}}),
-    ?assertEqual({runtime, {ok, [{<<"ether port_closed">>, 2}, {<<"ready">>, 1}, {<<"sdpcm checksum">>, 3}]}}, Counts).
+        record(view(none), {ok, {self(), #{sdpcm_checksum => 3, ready => 1, ether_port_closed => 2}}}),
+    ?assertEqual({runtime, {ok, [{ether_port_closed, 2}, {ready, 1}, {sdpcm_checksum, 3}]}}, Counts).
+
+%% Every reason a producer counts is a member of wifi_count_reason and every member is
+%% one a producer counts, so /proc/wifi's counts, keyed by the reasons, stay within the
+%% list's bound, the declaration's size. A producer's reasons are the atoms it counts by
+%% name, drops a frame by (`{drop, Reason}`) and maps a closed set to (its reason/1).
+every_counted_reason_is_declared_test() ->
+    {ok, {atoms, Declared}} = erx_schema:type(wifi_count_reason),
+    ?assertEqual(lists:sort(Declared), lists:usort(lists:flatmap(fun counted/1, ?PRODUCERS))).
 
 %% A scoped reader reaches `[wifi]` and sees every attribute but the hardware address with
 %% its source, a per-device identifier, and the counts; the machine-wide scope reads them all.
@@ -156,19 +167,17 @@ want_is_shown_as_it_is_test() ->
     ?assertEqual({runtime, {ok, <<"open ", Longest/binary>>}}, Want({open, Longest})).
 
 %% The counts are the chip process's and the station's in one list, `bss_dropped` among
-%% them, each by its words.
+%% them.
 the_counts_hold_the_station_s_test() ->
     #{attrs := #{counts := Counts}} =
-        record(station(#{counts => #{bss_dropped => 936}}), {ok, {self(), #{{ind_dropped, scan_result} => 4}}}),
-    ?assertEqual({runtime, {ok, [{<<"bss_dropped">>, 936}, {<<"ind_dropped scan_result">>, 4}]}}, Counts).
+        record(station(#{counts => #{bss_dropped => 936}}), {ok, {self(), #{ind_dropped_scan_result => 4}}}),
+    ?assertEqual({runtime, {ok, [{bss_dropped, 936}, {ind_dropped_scan_result, 4}]}}, Counts).
 
 %% The seam's core counts a firmware status by its name; /proc/wifi shows the names.
 a_firmware_status_count_reads_as_its_name_test() ->
-    Chip = #{{escan_status, no_ack} => 1, escan_refused => 2, {escan_status, other} => 3},
+    Chip = #{escan_status_no_ack => 1, escan_refused => 2, escan_status_other => 3},
     #{attrs := #{counts := Counts}} = record(station(#{counts => #{}}), {ok, {self(), Chip}}),
-    ?assertEqual({runtime, {ok, [{<<"escan_refused">>, 2}, {<<"escan_status no_ack">>, 1},
-                                 {<<"escan_status other">>, 3}]}},
-                 Counts).
+    ?assertEqual({runtime, {ok, [{escan_refused, 2}, {escan_status_no_ack, 1}, {escan_status_other, 3}]}}, Counts).
 
 %% However many distinct statuses the firmware sends, in events and in refusals, the
 %% seam's core keeps few enough count keys for /proc/wifi's list to hold them all.
@@ -341,3 +350,21 @@ asked() ->
 description(Firmware) ->
     #{id => 16#4345, rev => 6, firmware => Firmware, clm => <<"clm 1">>, cap => [<<"sta">>, <<"mfp">>], mfp => true,
       address => {random, <<2, 10, 11, 12, 13, 254>>}}.
+
+%% The reasons Module counts, read from its compiled forms.
+counted(Module) ->
+    {ok, {Module, [{abstract_code, {raw_abstract_v1, Forms}}]}} = beam_lib:chunks(code:which(Module), [abstract_code]),
+    reasons(Forms).
+
+reasons({call, _, {atom, _, count}, [{atom, _, Reason} | Rest]}) ->
+    [Reason | reasons(Rest)];
+reasons({tuple, _, [{atom, _, drop}, {atom, _, Reason}]}) ->
+    [Reason];
+reasons({function, _, reason, 1, Clauses}) ->
+    [Reason || {clause, _, _, _, Body} <- Clauses, {atom, _, Reason} <- [lists:last(Body)]];
+reasons(Form) when is_tuple(Form) ->
+    reasons(tuple_to_list(Form));
+reasons(Forms) when is_list(Forms) ->
+    lists:flatmap(fun reasons/1, Forms);
+reasons(_Leaf) ->
+    [].

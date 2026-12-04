@@ -95,65 +95,65 @@ replace(Bytes) ->
 
 %% The design's checks, read by byte offsets.
 reference(Bytes) when byte_size(Bytes) < 12 ->
-    {drop, {sdpcm, short}};
+    {drop, sdpcm_short};
 reference(<<0:16, 0:16, _/binary>>) ->
     none;
 reference(<<Length:16/little, Check:16/little, _/binary>>) when Length bxor Check =/= 16#FFFF ->
-    {drop, {sdpcm, checksum}};
+    {drop, sdpcm_checksum};
 reference(<<Length:16/little, _/binary>>) when Length < 12 ->
-    {drop, {sdpcm, short}};
+    {drop, sdpcm_short};
 reference(<<Length:16/little, _/binary>> = Bytes) when Length > byte_size(Bytes) ->
-    {drop, {sdpcm, over_read}};
+    {drop, sdpcm_over_read};
 reference(<<_:5/binary, ChannelByte, _/binary>>) when ChannelByte band 16#70 =/= 0 ->
-    {drop, {sdpcm, flags}};
+    {drop, sdpcm_flags};
 reference(<<Length:16/little, _:3/binary, ChannelByte, NextLength, Offset, _/binary>> = Bytes) ->
     Frame = binary_part(Bytes, 0, Length),
     Channel = ChannelByte band 16#0F,
     Descriptor = ChannelByte bsr 7,
     Kind = if
                Length =:= 12, Descriptor =:= 0 -> empty;
-               Offset < 12; Offset > Length -> {drop, {sdpcm, data_offset}};
+               Offset < 12; Offset > Length -> {drop, sdpcm_data_offset};
                Channel =:= 0, Descriptor =:= 0 -> {control, tail(Frame, Offset)};
                Channel =:= 3, Descriptor =:= 1 -> descriptor(tail(Frame, 12));
-               Channel =:= 1 orelse Channel =:= 2, Descriptor =:= 0, Length > 2048 -> {drop, {sdpcm, too_long}};
+               Channel =:= 1 orelse Channel =:= 2, Descriptor =:= 0, Length > 2048 -> {drop, sdpcm_too_long};
                Channel =:= 1, Descriptor =:= 0 -> {event, tail(Frame, Offset)};
                Channel =:= 2, Descriptor =:= 0 -> {data, tail(Frame, Offset)};
-               true -> {drop, {sdpcm, channel}}
+               true -> {drop, sdpcm_channel}
            end,
     case Kind of
-        {drop, {sdpcm, _}} -> Kind;
+        {drop, _Reason} -> Kind;
         {glom, _} -> Kind;
         _ -> {ok, Kind, NextLength * 16}
     end.
 
 descriptor(Bytes) when Bytes =:= <<>>; byte_size(Bytes) rem 2 =/= 0 ->
-    {drop, {sdpcm, descriptor}};
+    {drop, sdpcm_descriptor};
 descriptor(Bytes) ->
     [First | _] = Lengths = [L || <<L:16/little>> <= Bytes],
     case First >= 24 andalso lists:min(Lengths) >= 12 andalso lists:sum(Lengths) =< 65536 of
         true -> {glom, Lengths};
-        false -> {drop, {sdpcm, descriptor}}
+        false -> {drop, sdpcm_descriptor}
     end.
 
-superframe(_Super, Total, Read) when Total > Read -> {drop, {sdpcm, over_read}};
-superframe(<<0:16, 0:16, _/binary>>, _Total, _Read) -> {drop, {sdpcm, short}};
+superframe(_Super, Total, Read) when Total > Read -> {drop, sdpcm_over_read};
+superframe(<<0:16, 0:16, _/binary>>, _Total, _Read) -> {drop, sdpcm_short};
 superframe(<<Length:16/little, Check:16/little, _/binary>>, _Total, _Read) when Length bxor Check =/= 16#FFFF ->
-    {drop, {sdpcm, checksum}};
-superframe(<<Length:16/little, _/binary>>, _Total, _Read) when Length < 12 -> {drop, {sdpcm, short}};
-superframe(<<Length:16/little, _/binary>>, _Total, Read) when Length > Read -> {drop, {sdpcm, over_read}};
-superframe(<<_:5/binary, ChannelByte, _/binary>>, _Total, _Read) when ChannelByte band 16#70 =/= 0 -> {drop, {sdpcm, flags}};
+    {drop, sdpcm_checksum};
+superframe(<<Length:16/little, _/binary>>, _Total, _Read) when Length < 12 -> {drop, sdpcm_short};
+superframe(<<Length:16/little, _/binary>>, _Total, Read) when Length > Read -> {drop, sdpcm_over_read};
+superframe(<<_:5/binary, ChannelByte, _/binary>>, _Total, _Read) when ChannelByte band 16#70 =/= 0 -> {drop, sdpcm_flags};
 superframe(<<_:5/binary, 3, _/binary>>, _Total, _Read) -> ok;
-superframe(_Super, _Total, _Read) -> {drop, {sdpcm, channel}}.
+superframe(_Super, _Total, _Read) -> {drop, sdpcm_channel}.
 
 next(<<_:6/binary, NextLength, _/binary>>) -> NextLength * 16.
 
 sub_reference(Subframe) ->
     case reference(Subframe) of
-        none -> {drop, {sdpcm, short}};
+        none -> {drop, sdpcm_short};
         {ok, {Channel, _} = Frame, _} when Channel =:= data; Channel =:= event -> {ok, Frame};
-        {ok, empty, _} -> {drop, {sdpcm, short}};
-        {glom, _} -> {drop, {sdpcm, channel}};
-        {ok, _, _} -> {drop, {sdpcm, channel}};
+        {ok, empty, _} -> {drop, sdpcm_short};
+        {glom, _} -> {drop, sdpcm_channel};
+        {ok, _, _} -> {drop, sdpcm_channel};
         Drop -> Drop
     end.
 

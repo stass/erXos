@@ -12,8 +12,8 @@
 -define(E, erx_bwfm_event).
 -define(ADDRESS, <<2, 0, 0, 0, 0, 1>>).
 -define(KEYS, [address, data, kind, reason, status]).
--define(EVENT_REASONS, [short, ethertype, oui, subtype, length, unknown]).
--define(BCDC_REASONS, [short, flags, data_offset]).
+-define(REASONS, [event_short, event_ethertype, event_oui, event_subtype, event_length, event_unknown,
+                  bcdc_short, bcdc_flags, bcdc_data_offset]).
 
 %% An event frame as the fake chip sends it (erx_bwfm_fake:event_frame/1), from ?ADDRESS,
 %% then Data, with the fields Over replaces.
@@ -35,39 +35,39 @@ fields_are_big_endian_test() ->
                  ?E:decode(frame(#{status => 16#01020304}, <<>>))).
 
 unknown_event_number_is_counted_test() ->
-    [?assertEqual({drop, {event, unknown}}, ?E:decode(frame(#{type => Type}, <<>>)))
+    [?assertEqual({drop, event_unknown}, ?E:decode(frame(#{type => Type}, <<>>)))
      || Type <- [0, 1, 4, 138, 139, 16#10000000, 16#FFFFFFFF]].
 
 data_length_past_the_frame_is_refused_test() ->
-    ?assertEqual({drop, {event, length}}, ?E:decode(frame(#{length => 4}, <<"abc">>))),
-    ?assertEqual({drop, {event, length}}, ?E:decode(frame(#{length => 16#FFFFFFFF}, <<"abc">>))).
+    ?assertEqual({drop, event_length}, ?E:decode(frame(#{length => 4}, <<"abc">>))),
+    ?assertEqual({drop, event_length}, ?E:decode(frame(#{length => 16#FFFFFFFF}, <<"abc">>))).
 
 data_stops_at_its_length_test() ->
     ?assertMatch({ok, #{data := <<"ab">>}}, ?E:decode(frame(#{length => 2}, <<"abc">>))),
     ?assertMatch({ok, #{data := <<>>}}, ?E:decode(frame(#{length => 0}, <<"abc">>))).
 
 oui_is_checked_test() ->
-    [?assertEqual({drop, {event, oui}}, ?E:decode(frame(#{oui => Oui}, <<>>)))
+    [?assertEqual({drop, event_oui}, ?E:decode(frame(#{oui => Oui}, <<>>)))
      || Oui <- [<<1, 16#10, 16#18>>, <<0, 16#11, 16#18>>, <<0, 16#10, 16#19>>, <<16#18, 16#10, 0>>]].
 
 ethertype_and_subtype_are_checked_test() ->
-    ?assertEqual({drop, {event, ethertype}}, ?E:decode(frame(#{ethertype => 16#888e}, <<>>))),
-    ?assertEqual({drop, {event, ethertype}}, ?E:decode(frame(#{ethertype => 16#6c88}, <<>>))),
-    ?assertEqual({drop, {event, subtype}}, ?E:decode(frame(#{subtype => 2}, <<>>))),
-    ?assertEqual({drop, {event, subtype}}, ?E:decode(frame(#{subtype => 16#0100}, <<>>))).
+    ?assertEqual({drop, event_ethertype}, ?E:decode(frame(#{ethertype => 16#888e}, <<>>))),
+    ?assertEqual({drop, event_ethertype}, ?E:decode(frame(#{ethertype => 16#6c88}, <<>>))),
+    ?assertEqual({drop, event_subtype}, ?E:decode(frame(#{subtype => 2}, <<>>))),
+    ?assertEqual({drop, event_subtype}, ?E:decode(frame(#{subtype => 16#0100}, <<>>))).
 
 short_frames_are_refused_by_their_layer_test() ->
     Frame = frame(#{}, <<>>),
-    ?assertEqual({drop, {bcdc, short}}, ?E:decode(binary_part(Frame, 0, 3))),
-    ?assertEqual({drop, {event, short}}, ?E:decode(binary_part(Frame, 0, 4))),
-    ?assertEqual({drop, {event, short}}, ?E:decode(binary_part(Frame, 0, byte_size(Frame) - 1))),
+    ?assertEqual({drop, bcdc_short}, ?E:decode(binary_part(Frame, 0, 3))),
+    ?assertEqual({drop, event_short}, ?E:decode(binary_part(Frame, 0, 4))),
+    ?assertEqual({drop, event_short}, ?E:decode(binary_part(Frame, 0, byte_size(Frame) - 1))),
     ?assertMatch({ok, _}, ?E:decode(Frame)).
 
 %% The BCDC header's data offset is honoured before the event is read.
 bcdc_data_offset_is_skipped_test() ->
     <<_:4/binary, Event/binary>> = frame(#{}, <<"x">>),
     ?assertMatch({ok, #{data := <<"x">>}}, ?E:decode(<<16#20, 0, 0, 1, 0:32, Event/binary>>)),
-    ?assertEqual({drop, {bcdc, data_offset}}, ?E:decode(<<16#20, 0, 0, 255, Event/binary>>)).
+    ?assertEqual({drop, bcdc_data_offset}, ?E:decode(<<16#20, 0, 0, 255, Event/binary>>)).
 
 %% Whatever the firmware writes as the interface name, control and escape bytes
 %% included, the record holds no text of it.
@@ -91,8 +91,7 @@ mutated_frames_never_crash_test() ->
                               {ok, Event} ->
                                   ?assertEqual(?KEYS, lists:sort(maps:keys(Event))),
                                   ?assert(byte_size(maps:get(data, Event)) < byte_size(Bytes));
-                              {drop, {event, Reason}} -> ?assert(lists:member(Reason, ?EVENT_REASONS));
-                              {drop, {bcdc, Reason}} -> ?assert(lists:member(Reason, ?BCDC_REASONS))
+                              {drop, Reason} -> ?assert(lists:member(Reason, ?REASONS))
                           end
                   end, lists:seq(1, 3000)).
 

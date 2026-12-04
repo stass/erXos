@@ -57,7 +57,7 @@ reply_of_another_id_is_dropped_test() ->
                        0:(byte_size(Body) * 8)>>, Right]
             end,
     Bus = ready(up(#{plan => [{{control, <<"ver">>}, {wrong_once, Stale}}]})),
-    {[{drop, {bcdc, id}}, {reply, {ok, Ver}}], Bus1} = control_all(Bus, get, <<"ver">>, <<0:(64 * 8)>>),
+    {[{drop, bcdc_id}, {reply, {ok, Ver}}], Bus1} = control_all(Bus, get, <<"ver">>, <<0:(64 * 8)>>),
     ?assertMatch({ok, <<"wl0: fake", _/binary>>}, erx_bwfm_bcdc:text(Ver)),
     done(Bus1).
 
@@ -126,7 +126,7 @@ window_is_honoured_and_can_stall_test() ->
 malformed_frame_is_dropped_test() ->
     Bus = ready(up(#{})),
     ok = erx_bwfm_fake:raw(card(Bus), <<16:16/little, 0:16, 0, 0, 0, 12, 0, 0, 0:16, 16#FFFFFFFF:32>>),
-    {[{drop, {sdpcm, checksum}}, {drop, {sdpcm, checksum}}], Bus1} = frames(Bus),
+    {[{drop, sdpcm_checksum}, {drop, sdpcm_checksum}], Bus1} = frames(Bus),
     done(Bus1).
 
 %% A frame out of sequence or past the window is refused by the fake and logged.

@@ -41,11 +41,15 @@ is refused as `bss_count`. Refusing an event drops the one BSS that failed.
 
 -include("generated/erx_abi.hrl").
 
--export([decode/1]).
--export_type([error/0]).
+-export([decode/1, reason/1]).
+-export_type([error/0, reason/0]).
 
 -type error() :: truncated | results_version | buflen | bss_count | bss_length | bss_version | ssid_len
                | nrates | ie_range | chanspec | {elements, erx_wifi_elements:error()}.
+-type reason() :: bss_truncated | bss_results_version | bss_buflen | bss_ssid_len | bss_nrates | bss_ie_range
+                | bss_chanspec | bss_count | bss_length | bss_version | bss_elements_truncated | bss_elements_overrun
+                | bss_elements_duplicate_rsn | bss_elements_duplicate_rsnxe | bss_elements_rsn_version
+                | bss_elements_rsn_truncated | bss_elements_rsn_overrun | bss_elements_rsnxe_truncated | bss_elements_other.
 
 -doc "The sync id of an escan result's data and its BSSs, in the firmware's order.".
 -spec decode(binary()) -> {ok, 0..16#ffff, [erx_wifi_mlme:bss()]} | {error, error()}.
@@ -56,6 +60,34 @@ decode(Data) when is_binary(Data) ->
     catch
         throw:{malformed, Reason} -> {error, Reason}
     end.
+
+-doc """
+An error as /proc/wifi counts it, a member of `wifi_count_reason`: `bss_` and its name, the
+elements' errors as `bss_elements_` and theirs flattened, and `bss_count`, `bss_length` and
+`bss_version` as they are; an elements error not named here is `bss_elements_other`.
+""".
+-spec reason(error()) -> reason().
+reason(truncated) -> bss_truncated;
+reason(results_version) -> bss_results_version;
+reason(buflen) -> bss_buflen;
+reason(ssid_len) -> bss_ssid_len;
+reason(nrates) -> bss_nrates;
+reason(ie_range) -> bss_ie_range;
+reason(chanspec) -> bss_chanspec;
+reason(bss_count) -> bss_count;
+reason(bss_length) -> bss_length;
+reason(bss_version) -> bss_version;
+reason({elements, truncated}) -> bss_elements_truncated;
+reason({elements, overrun}) -> bss_elements_overrun;
+reason({elements, {duplicate, rsn}}) -> bss_elements_duplicate_rsn;
+reason({elements, {duplicate, rsnxe}}) -> bss_elements_duplicate_rsnxe;
+reason({elements, {rsn, version}}) -> bss_elements_rsn_version;
+reason({elements, {rsn, truncated}}) -> bss_elements_rsn_truncated;
+reason({elements, {rsn, overrun}}) -> bss_elements_rsn_overrun;
+reason({elements, {rsnxe, truncated}}) -> bss_elements_rsnxe_truncated;
+%% An elements error this mapping does not name yet, so an access point's element never
+%% stops the chip process.
+reason({elements, _Other}) -> bss_elements_other.
 
 malformed(Reason) ->
     throw({malformed, Reason}).

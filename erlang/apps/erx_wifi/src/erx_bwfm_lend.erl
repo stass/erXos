@@ -22,18 +22,18 @@ reference, so a timer of a stage that has passed does nothing.
 * A facet not installed, an offer its lane refused, one refused `busy` or `failed`, one
   whose facet ended
   (`gone`), one answered in no shape of the interface's (`malformed`, counted
-  `{offer, malformed}`), one unanswered by its deadline, and the driver's end are an absent
+  `offer_malformed`), one unanswered by its deadline, and the driver's end are an absent
   peer: the next offer follows the pause, the attach's, `wifi_attach_pause_ms` doubled up
   to `wifi_attach_pause_max_ms`. The first of a run of such waits is logged with its
   reason, but for a facet not yet installed, which is waited for silently, as the attach
   waits for its own; the rest are silent until a link is made.
 * An offer refused `badarg` is the chip process's own fault and ends it.
 * The driver's messages, read by erx_ether_lender:message/3: while the port is closed the
-  frames are dropped and their credit returned at once, each counted `{ether,
-  port_closed}`, and each entry the decoder drops by its reason; with the port open, since
+  frames are dropped and their credit returned at once, each counted
+  `ether_port_closed`, and each entry the decoder drops by its reason; with the port open, since
   the chip process holds no data path to the chip, they are dropped the same way, counted
-  `{ether, unrouted}`. A frames message past the credit is dropped whole, each of its
-  entries counted `{ether, over_credit}`; a credit return, since the chip process sends
+  `ether_unrouted`. A frames message past the credit is dropped whole, each of its
+  entries counted `ether_over_credit`; a credit return, since the chip process sends
   the driver no frames, is over the credit too; a stale or malformed message counts one,
   as the driver counts what it drops.
 """.
@@ -52,7 +52,7 @@ reference, so a timer of a stage that has passed does nothing.
     port = closed :: closed | open,
     %% Whether this run of waits has logged its reason.
     logged = false :: boolean(),
-    dropped = #{} :: #{{ether | offer, atom()} => pos_integer()}
+    dropped = #{} :: #{atom() => pos_integer()}
 }).
 
 -opaque lend() :: #lend{}.
@@ -80,8 +80,8 @@ asked(#lend{}) -> none.
 link_ref(#lend{stage = {lent, _Driver, Ref}}) -> Ref;
 link_ref(#lend{}) -> none.
 
--doc "What the lending dropped, each tagged reason with its count.".
--spec dropped(lend()) -> #{{ether | offer, atom()} => pos_integer()}.
+-doc "What the lending dropped, each reason with its count.".
+-spec dropped(lend()) -> #{atom() => pos_integer()}.
 dropped(#lend{dropped = Dropped}) -> Dropped.
 
 -doc "The actions Input asks for, in order, and the next state.".
@@ -122,7 +122,7 @@ answered({ok, #{driver := Driver, ref := Ref}}, #lend{port = Port, pause = Pause
 answered({error, badarg}, L) ->
     {[{log, "the network domain refused wlan0's offer as badarg", []}, {stop, {offer, badarg}}], L};
 answered({error, malformed}, L) ->
-    wait("the network domain answered its offer in no known shape", count({offer, malformed}, 1, L));
+    wait("the network domain answered its offer in no known shape", count(offer_malformed, 1, L));
 answered({error, Absent}, L) ->
     wait(io_lib:format("the network domain answered ~s", [Absent]), L);
 answered(timeout, #lend{offer_ms = Ms} = L) ->
@@ -145,25 +145,31 @@ message({frames, Kept, Dropped}, #lend{stage = {lent, Driver, Ref}, port = Port}
         0 ->
             {[], L};
         Units when Units > ?ERX_WIFI_ETHER_CREDIT ->
-            {[], count({ether, over_credit}, Units, L)};
+            {[], count(ether_over_credit, Units, L)};
         Units ->
-            Counted = lists:foldl(fun(Why, Acc) -> count({ether, Why}, 1, Acc) end, L, Dropped),
-            {[{credit, Driver, Ref, Units}], count({ether, unsent(Port)}, length(Kept), Counted)}
+            Counted = lists:foldl(fun(Why, Acc) -> count(reason(Why), 1, Acc) end, L, Dropped),
+            {[{credit, Driver, Ref, Units}], unsent(Port, length(Kept), Counted)}
     end;
 message({credit, _N}, L) ->
-    {[], count({ether, over_credit}, 1, L)};
+    {[], count(ether_over_credit, 1, L)};
 message({drop, Why}, L) ->
-    {[], count({ether, Why}, 1, L)};
+    {[], count(reason(Why), 1, L)};
 message(_NoLinks, L) ->
     %% Frames with no link, or a `link` message, which the driver never sends.
-    {[], count({ether, malformed}, 1, L)}.
+    {[], count(ether_malformed, 1, L)}.
 
-unsent(closed) -> port_closed;
-unsent(open) -> unrouted.
+%% Frames the driver sent while the port is closed, or open with no data path to the chip.
+unsent(closed, N, L) -> count(ether_port_closed, N, L);
+unsent(open, N, L) -> count(ether_unrouted, N, L).
 
-count(_Key, 0, L) ->
+%% What erx_ether_message drops by, as a count names it.
+reason(too_long) -> ether_too_long;
+reason(stale) -> ether_stale;
+reason(malformed) -> ether_malformed.
+
+count(Key, 0, L) when ?ERX_IS_WIFI_COUNT_REASON(Key) ->
     L;
-count(Key, N, #lend{dropped = Dropped} = L) ->
+count(Key, N, #lend{dropped = Dropped} = L) when ?ERX_IS_WIFI_COUNT_REASON(Key) ->
     L#lend{dropped = maps:update_with(Key, fun(Count) -> Count + N end, N, Dropped)}.
 
 link_state(closed) -> down;

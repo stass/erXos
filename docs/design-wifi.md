@@ -1188,7 +1188,7 @@ subframe counts against the list's 32 and a glom is routed whole,
 each subframe with headers of its own that pass the same checks and
 whose channel is data or event, never control or glom
 (`if_bwfm_sdio.c:1294-1410`; brcmfmac `sdio.c:1427-1437`). A frame that
-fails a check is dropped and counted by its reason, tagged `sdpcm`, and a header that
+fails a check is dropped and counted by its reason, named `sdpcm_` first, and a header that
 fails ends the read-ahead, so the next read starts from a header again.
 The software header of every accepted frame or superframe, not a glom
 subframe's, updates the firmware's maximum sequence number, and one that
@@ -1272,10 +1272,10 @@ header. Ethertype `0x888e` is EAPOL and goes to the station as an
 frame, `0x886c` included, goes to the medium's client while the port is
 open and is dropped, counted as `port_closed`, while it is not. Frames
 from the medium's client go to the chip only while the port is open,
-and are dropped, counted as `port_closed`, with their credit returned, while it is not; the
-medium's drops are tagged `ether`, beside `{ether, port_closed}` a message of an ended link
-as `stale`, one of no shape as `malformed`, and frames past the credit, or a credit
-returned while the process has sent the client no frames, as `over_credit`. The process
+and are dropped, counted as `ether_port_closed`, with their credit returned, while it is not; the
+medium's drops are named `ether_` first, beside `ether_port_closed` a message of an ended link
+as `ether_stale`, one of no shape as `ether_malformed`, and frames past the credit, or a credit
+returned while the process has sent the client no frames, as `ether_over_credit`. The process
 grants the medium's client `wifi_ether_credit`, 64 frames, in its offer
 ([The `ether` interface](#the-ether-interface-and-wlan0)): two lists of
 the bus's 32 frames, so the next list's frames are waiting while one
@@ -1307,7 +1307,9 @@ own, seen only in a scan's results: a record of another version than
 the pinned firmware's is dropped and counted as `bss_version`, never
 decoded. `erx_bwfm_bss` refuses an escan result whole, by the name of
 the check it fails, `bss_version` among them, and the chip process
-counts the refusal by that name, tagged `bss`, a closed set of names
+counts the refusal by that name with `bss_` before it (`bss_chanspec`;
+`bss_version` and its like as they are, the elements' refusals as
+`bss_elements_rsn_version` and the like), a closed set of names
 that carries none of the firmware's values. The pinned firmware sends
 one record a partial event and none in the success event (F19), and
 `erx_bwfm_bss` takes those forms only: a `bss_count` of 0 or 1, and an
@@ -1456,7 +1458,7 @@ grants the chip process `wifi_ind_credit`, 32 of them, when the chip
 process first describes itself,
 and after each step that took any returns as many with `{credit, N}`;
 the chip process spends one per such indication and drops one that
-finds none, counted as `ind_dropped` by kind; units returned past the
+finds none, counted as `ind_dropped_scan_result`; units returned past the
 grant are dropped, counted as `over_credit`, so it never holds more
 than `wifi_ind_credit`. Dropping the newest is
 the policy for each because each has a retry of its own: an access
@@ -1486,7 +1488,8 @@ that never ends a scan costs one scan, not the radio.
 The counts' keys are a closed set, so a firmware that sends arbitrary
 statuses cannot grow them without bound: an
 event's status is counted by its name in `bwfmreg.h:736-752`
-(`escan_status no_networks`), a number not named there as `other`,
+(`escan_status_no_networks`), a number not named there as
+`escan_status_other`,
 and a refused escan or abort by its request alone (`escan_refused`),
 since no source erXos reads names a control reply's statuses.
 
@@ -2571,7 +2574,7 @@ domain serves"); each source is asked within a third of
 
 | Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
 | --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped` among them, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`), a firmware status as its name (`escan_status no_networks`) |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped_scan_result` among them, `erx_bwfm:counts/1`'s, each by its reason, a member of `abi/inspection.txt`'s `wifi_count_reason` (`sdpcm_checksum`, a firmware status as `escan_status_no_networks`); the producers count only through that type's generated guard, so the list holds at most one count a member |
 | `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bt connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
 | `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and its secret's hold and until when |
 
@@ -2956,7 +2959,7 @@ so that there PT, PWE and `rand` are never terms.
 | A CMD53 runs slowly, up to its one deadline, 1 s from its issue | the SDIO host's poll | EMMC2 and its line, which never wait on the SDIO host | none needed; a deadline is a device error |
 | The firmware fails its read-back, a bring-up wait runs out, the ROM or a file does not fit, the firmware refuses a CLM chunk, it does not start or stops answering control, or it raises its halt bit | `erx_bwfm_boot` and `erx_bwfm_chip`; the wait's bound, function 2's ready bit within 3 s first; a 2.5 s control deadline | the storage and network domains | the WiFi domain restarts, reloading the firmware |
 | A frame from the chip fails a check | the core | everything | the frame is dropped and counted; a bad header ends the read-ahead |
-| The firmware or the air floods EAPOL, SAE frames or scan results, or the station is held in a call to the holder | the chip process's credit; the BSS table's bound | the station, its queue at most the credit and a handful, and its join, which the access point's retransmissions complete | the excess is dropped and counted as `ind_dropped` and `bss_dropped`; nothing waits on it |
+| The firmware or the air floods EAPOL, SAE frames or scan results, or the station is held in a call to the holder | the chip process's credit; the BSS table's bound | the station, its queue at most the credit and a handful, and its join, which the access point's retransmissions complete | the excess is dropped and counted as `ind_dropped_scan_result` and `bss_dropped`; nothing waits on it |
 | The firmware never ends a scan | the chip process's 10 s deadline | the radio | `scan_end` with `timeout` and the results found; the next choice runs |
 | A handshake or SAE message fails a check | the core | the association, until its deadline | dropped and counted; a deadline or a deauthenticating check ends the join |
 | A join ends before its port has stayed open `wifi_short_link` | the join machine, with the end's class | the other access points and networks | the memory holds the BSS, and after three ends of the `secret` class the SSID's secret; the station scans at once and joins the next candidate ([Failure memory](#failure-memory)) |
@@ -3454,7 +3457,7 @@ code under test ran.
   name alone; a second request queued for the conversation; the
   conversation's request handed to the bus from inside its effects.
 * **`erx_bwfm_event`**: event frames built byte by byte, big-endian, each
-  station event to its kind, every refusal by its tagged reason, and
+  station event to its kind, every refusal by its reason, and
   random interface names, escape and control bytes included, never in a
   record. Seeded: the OUI unchecked; a data length past the frame
   accepted; an unknown event number raising; the interface name carried

@@ -36,7 +36,7 @@ class ErxBwfmMlmeTest < Minitest::Test
              replacement: 'escan(Mlme#mlme.last_id, [?ERX_BWFM_CHANSPEC_ABORT], [])',
              catching_case: 'the_deadline_aborts_under_id_0_then_answers_timeout_test'),
     Seed.new(fault: 'an unknown status ending the scan',
-             anchor: "ended(Status, Mlme) ->\n    {[], count({escan_status, status_name(Status)}, Mlme)}.",
+             anchor: "ended(Status, Mlme) ->\n    {[], count(reason(Status), Mlme)}.",
              replacement: "ended(_Status, Mlme) ->\n    finish(ok, Mlme).",
              catching_case: 'an_unknown_status_is_counted_and_the_scan_goes_on_test'),
     Seed.new(fault: 'a second scan_end',
@@ -64,8 +64,8 @@ class ErxBwfmMlmeTest < Minitest::Test
              replacement: '    credit = ?ERX_WIFI_IND_CREDIT :: 0..?ERX_WIFI_IND_CREDIT,',
              catching_case: 'the_core_starts_with_no_credit_test'),
     Seed.new(fault: "a status bwfm.txt does not name counted by its number",
-             anchor: '        false -> other',
-             replacement: '        false -> Status',
+             anchor: 'reason(_Status) -> escan_status_other.',
+             replacement: 'reason(Status) -> Status.',
              catching_case: 'unnamed_statuses_are_counted_as_other_test')
   ].freeze
 

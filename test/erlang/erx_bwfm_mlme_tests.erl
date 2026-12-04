@@ -116,7 +116,7 @@ an_unknown_status_is_counted_and_the_scan_goes_on_test() ->
     {Ref, M1} = scanning(),
     {Other, M2} = next({escan_result, 5, {1, [bss(1)]}}, M1),
     ?assertEqual([{indicate, {scan_result, Ref, bss(1)}}], Other),
-    ?assertEqual(#{{escan_status, no_ack} => 1}, erx_bwfm_mlme:counts(M2)),
+    ?assertEqual(#{escan_status_no_ack => 1}, erx_bwfm_mlme:counts(M2)),
     ?assertMatch({[{indicate, {scan_end, Ref, ok}}], _}, next({escan_result, ?SUCCESS, {1, []}}, M2)).
 
 %% A firmware that sends arbitrary statuses cannot grow the counts: a status bwfm.txt
@@ -124,7 +124,7 @@ an_unknown_status_is_counted_and_the_scan_goes_on_test() ->
 unnamed_statuses_are_counted_as_other_test() ->
     {_Ref, M1} = scanning(),
     {_, M2} = feed_all([{escan_result, Status, {1, []}} || Status <- [14, 17, 255, 16#ffffffff]], M1),
-    ?assertEqual(#{{escan_status, other} => 4}, erx_bwfm_mlme:counts(M2)),
+    ?assertEqual(#{escan_status_other => 4}, erx_bwfm_mlme:counts(M2)),
     {_, M3} = feed_all([{escan_result, ?SUCCESS, {1, []}}, {request, {scan, make_ref(), #{ssids => []}}},
                         {reply, {error, -16#7fffffff}}], M2),
     ?assertMatch(#{escan_refused := 1}, erx_bwfm_mlme:counts(M3)).
@@ -133,9 +133,9 @@ unnamed_statuses_are_counted_as_other_test() ->
 other_sync_ids_and_refused_data_are_dropped_test() ->
     {_Ref, M1} = scanning(),
     {Effects, M2} = feed_all([{escan_result, ?PARTIAL, {2, [bss(1)]}}, {escan_result, ?SUCCESS, {0, []}},
-                              {escan_result, ?SUCCESS, {drop, {bss, short}}}], M1),
+                              {escan_result, ?SUCCESS, {drop, bss_length}}], M1),
     ?assertEqual([], Effects),
-    ?assertEqual(#{unexpected_event => 2, {bss, short} => 1}, erx_bwfm_mlme:counts(M2)).
+    ?assertEqual(#{unexpected_event => 2, bss_length => 1}, erx_bwfm_mlme:counts(M2)).
 
 %% A refused escan ends its scan `aborted` at once; its deadline later ends nothing.
 a_refused_escan_ends_the_scan_aborted_at_once_test() ->
@@ -213,7 +213,7 @@ the_core_starts_with_no_credit_test() ->
     {_, M1} = next({request, {scan, Ref, #{ssids => []}}}, erx_bwfm_mlme:new()),
     {_, M2} = next(?OK, M1),
     {[], M3} = next({escan_result, ?PARTIAL, {1, [bss(1)]}}, M2),
-    ?assertEqual(#{{ind_dropped, scan_result} => 1}, erx_bwfm_mlme:counts(M3)).
+    ?assertEqual(#{ind_dropped_scan_result => 1}, erx_bwfm_mlme:counts(M3)).
 
 %% 32 results pass and the rest are dropped and counted; the units the station returns let
 %% as many more pass; units past the grant are dropped and counted.
@@ -221,12 +221,12 @@ results_pass_only_within_the_credit_test() ->
     {_Ref, M1} = scanning(),
     {Flood, M2} = next({escan_result, ?PARTIAL, {1, [bss(N) || N <- lists:seq(1, 40)]}}, M1),
     ?assertEqual(?CREDIT, length(Flood)),
-    ?assertEqual(#{{ind_dropped, scan_result} => 40 - ?CREDIT}, erx_bwfm_mlme:counts(M2)),
+    ?assertEqual(#{ind_dropped_scan_result => 40 - ?CREDIT}, erx_bwfm_mlme:counts(M2)),
     {[], M3} = next({request, {credit, 10}}, M2),
     {More, M4} = next({escan_result, ?PARTIAL, {1, [bss(N) || N <- lists:seq(1, 12)]}}, M3),
     ?assertEqual(10, length(More)),
     {[], M5} = next({request, {credit, ?CREDIT + 1}}, M4),
-    ?assertEqual(#{{ind_dropped, scan_result} => 10, over_credit => 1}, erx_bwfm_mlme:counts(M5)),
+    ?assertEqual(#{ind_dropped_scan_result => 10, over_credit => 1}, erx_bwfm_mlme:counts(M5)),
     {Capped, _} = next({escan_result, ?PARTIAL, {1, [bss(N) || N <- lists:seq(1, 40)]}}, M5),
     ?assertEqual(?CREDIT, length(Capped)).
 
@@ -326,13 +326,13 @@ input(abort, #model{scan = {_, Id, _}} = Model) ->
 input(other_status, #model{scan = {_, Id, _}} = Model) ->
     feed({escan_result, 6, {Id, [bss(4)]}}, Model);
 input(dropped, Model) ->
-    feed({escan_result, ?SUCCESS, {drop, {bss, length}}}, Model);
+    feed({escan_result, ?SUCCESS, {drop, bss_length}}, Model);
 input(deadline, #model{scan = {_, _, Due}, now = Now} = Model) ->
     feed(deadline, Model#model{now = max(Now, Due)});
 input(deadline, Model) ->
     feed(deadline, Model);
 input(tick, #model{now = Now} = Model) ->
-    feed({escan_result, 3, {drop, {bss, tick}}}, Model#model{now = Now + ?SCAN_MS div 3});
+    feed({escan_result, 3, {drop, bss_chanspec}}, Model#model{now = Now + ?SCAN_MS div 3});
 input(_NotNow, Model) ->
     Model.
 

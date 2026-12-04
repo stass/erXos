@@ -48,30 +48,30 @@ frame() ->
 
 %% The BCDC data header: unnamed flag bits refused, then the data offset in words.
 reference(Bytes) when byte_size(Bytes) < 4 ->
-    {drop, {bcdc, short}};
+    {drop, bcdc_short};
 reference(<<Flags, Priority, Flags2, _/binary>>) when Flags band 3 =/= 0; Priority band 16#F8 =/= 0;
                                                      Flags2 band 16#F0 =/= 0 ->
-    {drop, {bcdc, flags}};
+    {drop, bcdc_flags};
 reference(<<_:3/binary, Words, Rest/binary>>) when Words * 4 > byte_size(Rest) ->
-    {drop, {bcdc, data_offset}};
+    {drop, bcdc_data_offset};
 reference(<<_:3/binary, Words, _:Words/binary-unit:32, Event/binary>>) ->
     event(Event).
 
 event(Event) when byte_size(Event) < 72 ->
-    {drop, {event, short}};
+    {drop, event_short};
 event(<<_:12/binary, Ethertype:16, _/binary>>) when Ethertype =/= 16#886c ->
-    {drop, {event, ethertype}};
+    {drop, event_ethertype};
 event(<<_:19/binary, Oui:3/binary, _/binary>>) when Oui =/= ?OUI ->
-    {drop, {event, oui}};
+    {drop, event_oui};
 event(<<_:22/binary, Subtype:16, _/binary>>) when Subtype =/= 1 ->
-    {drop, {event, subtype}};
+    {drop, event_subtype};
 event(<<_:44/binary, Length:32, _:24/binary, Rest/binary>>) when Length > byte_size(Rest) ->
-    {drop, {event, length}};
+    {drop, event_length};
 event(<<_:28/binary, Type:32, Status:32, Reason:32, _:4/binary, Length:32, Address:6/binary, _:18/binary,
         Data:Length/binary, _/binary>>) ->
     case ?KINDS of
         #{Type := Kind} -> {ok, #{kind => Kind, status => Status, reason => Reason, address => Address, data => Data}};
-        #{} -> {drop, {event, unknown}}
+        #{} -> {drop, event_unknown}
     end.
 
 %% Mostly whole; else the end cut.
