@@ -79,8 +79,11 @@ module Erx
     # names the header, its field functions and its field values, never an accessor, so no
     # register is read or written outside the shim. Both peripheral rules read this one list.
     # A shim's site, from its file and its device's generated header name.
-    ROOT_BOARD_SHIM = lambda do |path, device, accessors: '\w+'|
-      Chokepoints::Site.new(glob: path, permits: %r{\A(?:#\s*include\s*"erx/hw/#{device}\.h"|erx_#{device}_#{accessors})\z})
+    # A shim may also name some of its header's values (constants), such as the block's size.
+    ROOT_BOARD_SHIM = lambda do |path, device, accessors: '\w+', constants: nil|
+      values = constants ? "|ERX_#{device.upcase}_(?:#{constants})" : ''
+      Chokepoints::Site.new(glob: path,
+                            permits: %r{\A(?:#\s*include\s*"erx/hw/#{device}\.h"|erx_#{device}_#{accessors}#{values})\z})
     end
     # A pure core's site: the header, its field functions and its field values.
     ROOT_BOARD_CORE = lambda do |path, device, fields: 'set'|
@@ -94,10 +97,14 @@ module Erx
       ROOT_BOARD_SHIM.call('liberx/backend/fiasco/vc_mbox.c', 'vc_mbox'),
       # The mailbox routine also reads the status it is fed through the field getters.
       ROOT_BOARD_CORE.call('kernel/core/vc_mailbox.c', 'vc_mbox', fields: '(?:get|set)'),
-      # The pins' shim reaches the function-select registers alone.
+      # The pins' shim reaches the function-select and pull registers alone, and maps the
+      # block by its size.
       ROOT_BOARD_SHIM.call('liberx/backend/fiasco/bcm2711_pins.c', 'bcm2711_gpio',
-                           accessors: 'gpfsel[0-5]_(?:read|write)'),
-      ROOT_BOARD_CORE.call('kernel/core/bcm2711_pins.c', 'bcm2711_gpio')
+                           accessors: '(?:gpfsel[0-5]|pup_pdn[0-3])_(?:read|write)', constants: 'BLOCK_SIZE'),
+      ROOT_BOARD_CORE.call('kernel/core/bcm2711_pins.c', 'bcm2711_gpio'),
+      # The shim's host test sizes its stand-in block from the header and reaches no device.
+      Chokepoints::Site.new(glob: 'test/fixtures/fiasco_bcm2711_pins_driver.c',
+                            permits: %r{\A(?:#\s*include\s*"erx/hw/bcm2711_gpio\.h"|ERX_BCM2711_GPIO_BLOCK_SIZE)\z})
     ].freeze
     ROOT_BOARD_TEXT = "the root's board device shims and cores on Fiasco"
     # The xHCI harness's stand-in controller answers the device NIF's register accesses and

@@ -44,6 +44,8 @@ the facet's check): the offer asked, whose answer arrives as a message answer/2
 recognizes, or `refused` where the lane to the facet's domain refused the send, busy
 or not connected, and nothing was sent.
 """.
+%% gen's reply tag [alias | Request] is an improper list by its protocol.
+-dialyzer({no_improper_lists, offer/2}).
 -spec offer(pid(), erx_ether_message:offer()) -> {ok, asked()} | refused.
 offer(Facet, #{credit := Credit} = Offer) when is_pid(Facet) ->
     %% gen's call message, as gen:send_request/3 makes it, kept here because gen sends
