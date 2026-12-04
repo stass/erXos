@@ -846,12 +846,13 @@ limit fiasco_task_threads u32 128
 limit fiasco_root_slots u32 3
 
 # What this backend's own reserved values carry (docs/design-fiasco.md,
-# "Handles"): ERX_CAP_SELF as a budget, in a task charged to a budget
-# record that record, which carries ALLOC alone, the one right every budget
-# the domain library installs holds and the one a thread's create needs, and
-# in the root, or a test task charged to it, the root's own budget; ERX_CAP_SELF as a group, the caller's home
-# group; and an own-task thread value, one of the caller's own threads. No
-# call creates an object of these kinds.
+# "Handles"). ERX_CAP_SELF as a budget, in a task charged to a budget
+# record, is that record with ALLOC alone: the one right every budget the
+# domain library installs holds, and the one a thread's create needs. In the
+# root, or a test task charged to it, it is the root's own budget.
+# ERX_CAP_SELF as a group is the caller's home group, and an own-task thread
+# value one of the caller's own threads. No call creates an object of these
+# kinds.
 kind fiasco_own_budget 28 budget
   default alloc
 kind fiasco_home_group 29 group

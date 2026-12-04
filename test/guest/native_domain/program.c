@@ -86,16 +86,16 @@ code_check(const erx_boot_info_t *info, const char *hex)
  * erx_space_create_domain is the root's alone (docs/design-fiasco.md, the admission
  * table's domain_space_create row): a domain's call answers ERX_ENOTSUP and makes no
  * task, so the space value the stub writes only on success stays ERX_CAP_NULL. Each
- * argument is one the domain's own rights admit: ERX_CAP_SELF as the budget, whose
- * fiasco_own_budget kind carries ALLOC and SPACES (the installed budget holds SPACES
- * only for a domain marked ERX_DOM_SPACES); its own space; a gate it makes for the
- * faults; the app band. So with the caller rule gone the root makes the task and the
- * stub returns its space, rather than admission refusing an argument. Fiasco's backend
- * keeps no per-domain object count yet (the object limits belong to the release
- * build), so the space returned is how the run sees a task made; the root's table and
- * pages after the run (guest.c, case_end) show that nothing outlived the domain.
- * HALT_STATUS when refused; else SPACE_STATUS plus 1 when no grant or gate could be
- * made to ask with, plus 2 when the root made a space, and SPACE_STATUS otherwise.
+ * argument is one the domain's own rights admit: the budget its boot page names, which
+ * the domain library gives ALLOC and SPACES because guest.c asks for this domain with
+ * ERX_DOM_SPACES; its own space; a gate it makes for the faults; the app band. So with
+ * the caller rule gone the root makes the task and the stub returns its space, rather
+ * than admission refusing an argument. Fiasco's backend keeps no per-domain object
+ * count yet (the object limits belong to the release build), so the space returned is
+ * how the run sees a task made; the root's table and pages after the run (guest.c,
+ * case_end) show that nothing outlived the domain. HALT_STATUS when refused; else
+ * SPACE_STATUS plus 1 when no grant or gate could be made to ask with, plus 2 when the
+ * root made a space, and SPACE_STATUS otherwise.
  */
 static int64_t
 space_check(const erx_boot_info_t *info)
@@ -109,8 +109,8 @@ space_check(const erx_boot_info_t *info)
 	if (erx_grant_effective(&grant, info->cpuset, &effective) != NULL ||
 	    erx_gate_create(info->budget.raw, &gate) != ERX_OK)
 		return (SPACE_STATUS + 1);
-	status = erx_space_create_domain(ERX_CAP_SELF, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &domain, &effective,
-	    &space);
+	status = erx_space_create_domain(info->budget.raw, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &domain,
+	    &effective, &space);
 	(void)erx_cap_close((erx_cap_t){ .raw = gate });
 	if (status == ERX_ENOTSUP && space == ERX_CAP_NULL)
 		return (HALT_STATUS);
@@ -140,6 +140,7 @@ own_budget_check(const erx_boot_info_t *info)
 	    space != ERX_CAP_NULL)
 		return (OWN_BUDGET_STATUS + 2);
 	status = erx_space_create(info->budget.raw, ERX_CAP_SELF, gate, 0, 0, ERX_PROGRAM_CAP_LIMIT, &space);
+	(void)erx_cap_close((erx_cap_t){ .raw = gate });
 	if (status != (spaces ? ERX_OK : ERX_ERIGHTS) || (space != ERX_CAP_NULL) != spaces)
 		return (OWN_BUDGET_STATUS + 3);
 	return (HALT_STATUS);
