@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "erx/boot_words.h"
+#include "erx/core/seat.h"
 #include "liberx/backend/core/boot_info.h"
 
 #define BOOT_PROGRAM		"beam"
@@ -405,15 +406,17 @@ pair_append(char *words, size_t used, uint32_t created, uint32_t online)
 const char *
 erx_boot_pool_plan(const erx_boot_info_t *info, erx_boot_pool_t *pool)
 {
-	const uint32_t cpus = (uint32_t)__builtin_popcountll(info->cpuset);
-	const uint32_t rate_cpus = (uint32_t)(((uint64_t)info->rate_mcpu + MCPU_PER_CPU - 1) / MCPU_PER_CPU);
-	const uint32_t schedulers = rate_cpus < ERX_BOOT_ERTS_SCHEDULERS_MAX ? rate_cpus : ERX_BOOT_ERTS_SCHEDULERS_MAX;
+	const uint64_t cpus = (uint64_t)__builtin_popcountll(info->cpuset);
+	uint32_t run, schedulers;
 
-	if (rate_cpus == 0)
+	if (info->rate_mcpu == 0)
 		return ("the page's rate is 0: its runtime could never run");
-	if (rate_cpus > cpus)
+	if (info->rate_mcpu > cpus * MCPU_PER_CPU)
 		return ("the page's rate is past a thousand for each CPU of its cpuset");
+	run = erx_seat_run(info->cpuset, 0, info->rate_mcpu).length;
+	schedulers = run < ERX_BOOT_ERTS_SCHEDULERS_MAX ? run : ERX_BOOT_ERTS_SCHEDULERS_MAX;
 	*pool = (erx_boot_pool_t){
+		.run = run,
 		.schedulers = schedulers,
 		.dirty_io = ERX_BOOT_ERTS_DIRTY_IO,
 		.threads = 2 * schedulers + ERX_BOOT_ERTS_DIRTY_IO + POOL_HELPERS +

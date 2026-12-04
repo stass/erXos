@@ -17,6 +17,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
+ * Modified by erXos: the early init answers the run, which the process locks spin by (edit 87
+ * of docs/design-runtime.md).
+ *
  * %CopyrightEnd%
  */
 
@@ -1664,7 +1667,8 @@ erts_pre_early_init_cpu_topology(int *max_dcg_p,
 				 int *conf_p,
 				 int *onln_p,
 				 int *avail_p,
-				 int *quota_p)
+				 int *quota_p,
+				 int *run_p)
 {
     cpu_groups_maps = NULL;
     no_cpu_groups_callbacks = 0;
@@ -1672,6 +1676,7 @@ erts_pre_early_init_cpu_topology(int *max_dcg_p,
     *max_dcg_p = ERTS_MAX_FLXCTR_GROUPS;
     cpuinfo = erts_cpu_info_create();
     get_logical_processors(conf_p, onln_p, avail_p, quota_p);
+    *run_p = erts_get_cpu_run(cpuinfo);
 }
 
 void

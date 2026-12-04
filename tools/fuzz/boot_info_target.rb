@@ -23,7 +23,7 @@ good = page.call("--\0-boot\0start\0")
 framebuffer = page.call("--\0-boot\0start\0-erx_record\0framebuffer\0" "7\0" "64\0" "8294400\0" "1920\0" "1080\0" "7680\0x8r8g8b8\0")
 corrupt = ->(field, value) { good.dup.tap { |bytes| bytes[at.fetch(field), 4] = [value].pack('L<') } }
 Erx::PackFuzz.declare_target(
-  sources: ['liberx/backend/core/boot_info.c'],
+  sources: ['liberx/backend/core/boot_info.c', 'kernel/core/seat.c'],
   includes: [*Erx::PackFuzz::INCLUDES, '.'],
   seeds: Erx::PackFuzz.indexed_seeds([good, framebuffer, good[0, 300], corrupt.call(:args_off, 0xffffffff),
                                       corrupt.call(:args_len, 3000), corrupt.call(:node_len, 0),

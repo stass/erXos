@@ -105,12 +105,15 @@ typedef struct erx_boot_view {
 
 /*
  * A runtime's pool: S normal schedulers and S dirty CPU schedulers, all created and all
- * online, S being the page's rate rounded up to whole CPUs and at most
- * ERX_BOOT_ERTS_SCHEDULERS_MAX; ERX_BOOT_ERTS_DIRTY_IO dirty I/O schedulers; and T, the
+ * online, S being the run's length capped at ERX_BOOT_ERTS_SCHEDULERS_MAX;
+ * ERX_BOOT_ERTS_DIRTY_IO dirty I/O schedulers; and T, the
  * threads the runtime's space holds once its start is done when no flag of the page changes
- * a count, which the counting tests compare with the root's count.
+ * a count, which the counting tests compare with the root's count. The run is the CPUs its
+ * threads run on at once: the length erx_seat_run (erx/core/seat.h) gives the page's cpuset
+ * and rate, which is the root's run on Fiasco and the longest erXos's kernel gives it.
  */
 typedef struct erx_boot_pool {
+	uint32_t	run;		/* the run's length, 1 to the cpuset's CPUs */
 	uint32_t	schedulers;	/* S: -S S:S and -SDcpu S:S */
 	uint32_t	dirty_io;	/* -SDio */
 	uint32_t	threads;	/* T */

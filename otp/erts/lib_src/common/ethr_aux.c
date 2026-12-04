@@ -250,7 +250,8 @@ ethr_init_common__(ethr_init_data *id)
     if (res != 0)
 	return res;
 
-    res = ethr_mutex_lib_init(erts_get_cpu_configured(ethr_cpu_info__));
+    /* erXos (edit 87): locks spin only where their holder can run beside them. */
+    res = ethr_mutex_lib_init(erts_get_cpu_run(ethr_cpu_info__));
     if (res != 0)
 	return res;
 

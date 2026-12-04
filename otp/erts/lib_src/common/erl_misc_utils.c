@@ -18,7 +18,8 @@
  * limitations under the License.
  *
  * Modified by erXos: CPU counts from the boot information page, no affinity reader,
- * and sleeps on a umtx.
+ * and sleeps on a umtx; erts_get_cpu_run gives the CPUs the threads run on at once
+ * (edit 87 of docs/design-runtime.md).
  *
  * %CopyrightEnd%
  */
@@ -194,6 +195,7 @@ struct erts_cpu_info_t_ {
     int available;
     int topology_size;
     int quota;
+    int run;
     erts_cpu_topology_t *topology;
 #if defined(ERTS_HAVE_MISC_UTIL_AFFINITY_MASK__)
     char *affinity_str;
@@ -257,6 +259,7 @@ erts_cpu_info_create(void)
     cpuinfo->online = -1;
     cpuinfo->available = -1;
     cpuinfo->quota = -1;
+    cpuinfo->run = -1;
     erts_cpu_info_update(cpuinfo, 1);
     return cpuinfo;
 }
@@ -281,15 +284,22 @@ erts_cpu_info_destroy(erts_cpu_info_t *cpuinfo)
     }
 }
 
-/* The CPUs of the program's share, which erl_main has read the page for already. */
-static int
-boot_cpus(void)
+/*
+ * The program's share, which erl_main has read the page for and admitted already: the CPUs
+ * of its cpuset, and the run, those its threads run on at once (erx_boot_pool_t).
+ */
+static void
+boot_cpus(int *cpus, int *run)
 {
     erx_boot_view_t view;
+    erx_boot_pool_t pool;
 
+    *cpus = *run = 0;
     if (erx_boot_info_read(erx_boot_info(), ERX_PAGE_SIZE, &view) != ERX_BOOT_INFO_OK)
-	return 0;
-    return __builtin_popcountll(view.info.cpuset);
+	return;
+    *cpus = __builtin_popcountll(view.info.cpuset);
+    if (erx_boot_pool_plan(&view.info, &pool) == NULL)
+	*run = (int) pool.run;
 }
 
 int
@@ -301,6 +311,7 @@ erts_cpu_info_update(erts_cpu_info_t *cpuinfo,
     int online = 0;
     int available = 0;
     int quota = 0;
+    int run = 0;
     erts_cpu_topology_t *old_topology;
     int old_topology_size;
 #if defined(ERTS_HAVE_MISC_UTIL_AFFINITY_MASK__)
@@ -308,7 +319,8 @@ erts_cpu_info_update(erts_cpu_info_t *cpuinfo,
 #endif
 
     /* erXos: the program's share is all the CPUs it has, whatever the machine holds. */
-    configured = online = available = boot_cpus();
+    boot_cpus(&configured, &run);
+    online = available = configured;
 
     if (online > configured)
 	online = configured;
@@ -329,8 +341,11 @@ erts_cpu_info_update(erts_cpu_info_t *cpuinfo,
     quota = read_cpu_quota(online);
     if (cpuinfo->quota != quota)
 	changed = 1;
+    if (cpuinfo->run != run)
+	changed = 1;
 
     cpuinfo->configured = configured;
+    cpuinfo->run = run;
     cpuinfo->online = online;
     cpuinfo->available = available;
     cpuinfo->quota = quota;
@@ -370,6 +385,18 @@ erts_get_cpu_configured(erts_cpu_info_t *cpuinfo)
     if (cpuinfo->configured <= 0)
 	return -ENOTSUP;
     return cpuinfo->configured;
+}
+
+/* erXos (edit 87): the CPUs the program's threads run on at once, its run, which decides
+ * whether its locks spin. */
+int
+erts_get_cpu_run(erts_cpu_info_t *cpuinfo)
+{
+    if (!cpuinfo)
+	return -EINVAL;
+    if (cpuinfo->run <= 0)
+	return -ENOTSUP;
+    return cpuinfo->run;
 }
 
 int

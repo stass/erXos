@@ -371,6 +371,12 @@ its count within its limit on every queue kind, a dirty queue's holding at
 the limit, so a backlog keeps waking a waiting dirty scheduler. `+swt low`
 and `very_low` divide the decay by their power of two, as stock's mask
 means; stock shifts by a negative count, which is undefined.
+87. ERTS's spinning locks follow the run it starts with, the pool's `run`,
+not the cpuset's CPU count: on a run of one CPU no process lock, rwlock or
+parent's wait for its child spins. `erts_debug:get_internal_state(spin_settings)`
+answers `{ProcessLockSpins, RwlocksNeverSpin, ChildWaitSpins}`, which the
+`system_domain` suite reads in a domain of one CPU's run on a four-CPU
+cpuset and in the system domain.
 
 **Threads, CPUs, memory and time** ([Threads and synchronisation](#threads-and-synchronisation),
 [Memory](#memory), [Time](#time), [What ERTS imports](#what-erts-imports)).
@@ -1247,7 +1253,11 @@ and which the kernel clamps to the group's effective cpuset and its
 quota per period, so it never exceeds the rate.
 
 **The pool.** `erx_boot_pool_plan` derives every count ERTS starts with
-from the page. `S`, the rate rounded up to whole CPUs and at most half of
+from the page. The pool's run is the length `erx_seat_run` gives the
+page's cpuset and rate, the same call on the same grant as the root's run
+([Seats](#cpus-and-threads)), so the rate rounded up to whole CPUs; it is
+the CPUs a runtime's threads run on at once when it starts, and ERTS's
+lock spinning follows it (edit 87). `S`, the run's length capped at half of
 `group_executors_max`, which `boot_info.h` derives rather than states, is
 the number of normal schedulers and of dirty CPU schedulers, all created
 and all online; dirty I/O schedulers are 2. `S` never exceeds the
@@ -1329,7 +1339,8 @@ a position in the group's run, and runs on the CPU at that position:
   empty. It is a pure function of three values in `kernel/core/seat.c`,
   behind `include/erx/core/seat.h`, which erXos's kernel builds, Fiasco links
   through `erx_cores.a`, and the root links too, as it does the console
-  ring's core. Whoever starts a thread calls it: erXos's kernel in
+  ring's core; every runtime links it through `boot_info.c`, whose pool
+  takes its run from it ([The pool](#cpus-and-threads)). Whoever starts a thread calls it: erXos's kernel in
   `erx_thread_create`, where it assigns the slot, and the root on
   Fiasco, in `service_sched_param` (`liberx/backend/fiasco/service.c`),
   which then hands Fiasco a one-CPU mask, so Fiasco's own choice within
@@ -1719,7 +1730,13 @@ ERTS's scheduler is the second level, kept whole except at these points:
   `+sbwt none`, with `very_short` selectable; E-S1 measures both. On
   Fiasco `none` is the only setting, since a spinning executor there
   hears of its work later than a parked one
-  ([design-fiasco.md](design-fiasco.md#scheduling)).
+  ([design-fiasco.md](design-fiasco.md#scheduling)). ERTS's own spinning
+  locks, its process locks, its rwlocks and a parent's wait for the
+  thread it creates, spin only when the run it starts with is longer
+  than one CPU: on one, every thread of the runtime shares that CPU, so
+  a holder the waiter spins against cannot run, whatever the cpuset
+  (edit 87). On Fiasco the run is fixed for the runtime's life.
+  `logical_processors` still reports the cpuset.
 * **The safe point.** At each entry to `erts_schedule`, between processes,
   the adapter does, in this order: if the status area's `ready` is not
   zero, take the group's ready list and dispatch each label through the

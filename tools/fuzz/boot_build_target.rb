@@ -14,7 +14,7 @@ node = 'system@host'
 args = "--\0-boot\0"
 env = "A=1\0B=2"
 Erx::PackFuzz.declare_target(
-  sources: ['liberx/backend/core/boot_info.c'],
+  sources: ['liberx/backend/core/boot_info.c', 'kernel/core/seat.c'],
   includes: [*Erx::PackFuzz::INCLUDES, '.'],
   seeds: Erx::PackFuzz.indexed_seeds([request.call([node, args, 'start', env, 'C=3']),
                                       request.call([node, '', '', '', ''], flags: 0),

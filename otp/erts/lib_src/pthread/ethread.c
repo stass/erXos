@@ -19,7 +19,8 @@
  *
  * Modified by erXos: the monotonic clock is erx_clock_ns, and the host's version is not asked for;
  * a thread whose options say executor is made by erx_pthread_create_executor;
- * ethr_child_wait_spin_count answers how many times a parent spins (edit 87).
+ * a parent spins for its child, as ethr_child_wait_spin_count answers, only on a run of
+ * more than one CPU (edit 87).
  *
  * %CopyrightEnd%
  */
@@ -285,7 +286,8 @@ ethr_init(ethr_init_data *id)
 	goto error;
 
     child_wait_spin_count = ETHR_CHILD_WAIT_SPIN_COUNT;
-    if (erts_get_cpu_configured(ethr_cpu_info__) == 1)
+    /* erXos (edit 87): a parent spins only where its child can run beside it. */
+    if (erts_get_cpu_run(ethr_cpu_info__) == 1)
 	child_wait_spin_count = 0;
 
     res = pthread_key_create(&ethr_ts_event_key__, ethr_ts_event_destructor__);

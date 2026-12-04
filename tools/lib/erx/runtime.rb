@@ -38,7 +38,7 @@ module Erx
     # domain service's NIF module links where no domain library is built: the library's refusing
     # entries, the crash dump reader and hosted's refusals of the calls only a library makes.
     LIBERX_SOURCES = [*HostedSources::ALL.reject { |source| source.start_with?(HostedSources::GUEST) },
-                      'liberx/backend/core/boot_info.c', 'liberx/backend/core/boot_manifest.c',
+                      'liberx/backend/core/boot_info.c', 'liberx/backend/core/boot_manifest.c', 'kernel/core/seat.c',
                       'liberx/backend/hosted/start.c', 'liberx/erx_lane.c', 'liberx/erx_funnel.c',
                       'liberx/erx_etf.c', 'liberx/erx_pipe_check.c', 'liberx/erx_pipe_core.c', 'liberx/erx_pipe_run.c',
                       'liberx/system/dom_lib_none.c', 'liberx/system/dom_dump.c',

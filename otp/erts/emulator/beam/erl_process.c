@@ -726,10 +726,10 @@ erts_pre_init_process(void)
 
 /* initialize the scheduler */
 void
-erts_init_process(int ncpu, int proc_tab_size, int legacy_proc_tab)
+erts_init_process(int run_cpus, int proc_tab_size, int legacy_proc_tab)
 {
 
-    erts_init_proc_lock(ncpu);
+    erts_init_proc_lock(run_cpus);
 
     init_proclist_alloc();
 

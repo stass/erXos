@@ -38,8 +38,8 @@ class BootInfoTest < Minitest::Test
     'an empty word let through' => [INFO, 'if (word == 0)', 'if (false)', 'word list'],
     'the process table flag dropped' => [INFO, "\tused = text_append(words, used, \"-P\");\n\tused = decimal_append(words, used, limits->processes);\n", "", 'erts flags'],
     'processes not a power of two let through' => [INFO, 'if (processes == 0 || (processes & (processes - 1)) != 0)', 'if (processes == 0)', 'erts refusal'],
-    'the pool sized from the CPUs of the cpuset' => [INFO, 'rate_cpus = (uint32_t)(((uint64_t)info->rate_mcpu + MCPU_PER_CPU - 1) / MCPU_PER_CPU);', 'rate_cpus = (uint32_t)__builtin_popcountll(info->cpuset);', 'pool: rate 900 on 0xf gives S 4'],
-    'a rate past the CPUs of the cpuset let through' => [INFO, 'if (rate_cpus > cpus)', 'if ((void)cpus, false)', 'pool refusal: a rate past'],
+    'the pool sized from the CPUs of the cpuset' => [INFO, 'run = erx_seat_run(info->cpuset, 0, info->rate_mcpu).length;', 'run = (uint32_t)cpus;', 'pool: rate 900 on 0xf gives a run of 4'],
+    'a rate past the CPUs of the cpuset let through' => [INFO, 'if (info->rate_mcpu > cpus * MCPU_PER_CPU)', 'if ((void)cpus, false)', 'pool refusal: a rate past'],
     'a raised process table admitted' => [INFO, 'if (settings->processes > limits->processes)', 'if (false)', 'admit'],
     'the given record without its memory size' => [MANIFEST, 'number_put(words, capacity, &used, given->memory_size)', 'true', 'holder'],
     'the system_image record without its tree length' => [MANIFEST, 'number_put(words, capacity, &used, row->tree_length)', 'true', 'system_image'],
@@ -69,7 +69,7 @@ class BootInfoTest < Minitest::Test
     output
   end
 
-  def sources = [INFO, ARGS, WATCHDOG, MANIFEST].map { |source| File.join(ROOT, source) } +
+  def sources = [INFO, ARGS, WATCHDOG, MANIFEST, 'kernel/core/seat.c'].map { |source| File.join(ROOT, source) } +
                 [Erx::Generated.path('liberx/generated/abi_reader.c', root: ROOT)]
 
   def test_the_page_and_the_command_line_at_every_limit

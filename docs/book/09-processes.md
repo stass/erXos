@@ -279,7 +279,11 @@ price: under HVF on one CPU of an Apple M3 Max under load, with QEMU
 11.1.3 and clang 23.1.3, the boot to the release shell takes a median
 of 818.8 ms with spinning off against 642.8 ms with stock ERTS's
 spinning, over 11 boots each (`bench/2026-11-22-spin/`, in the same
-repository). The design accepts that price.
+repository). The design accepts that price. ERTS's locks follow the same
+rule where it matters most: a runtime whose rate gives it one CPU runs
+every thread on that CPU, so ERTS's own process locks and rwlocks never
+spin there, since the holder a
+spinner waits for cannot run until the spinner stops.
 
 The 1 ms slice is **Built**: the root service starts every thread with
 its domain grant's slice as its quantum, and the development manifests

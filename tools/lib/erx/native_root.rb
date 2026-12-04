@@ -155,7 +155,7 @@ module Erx
     # it keeps its own flags inside an extended pattern, whose # would otherwise open a comment.
     DOMAIN_RECORD = /\#\d+ \d+\.\d+ debug space \d+(?: dropped \d+)?: /n
     DOMAIN_RUNTIME = [*(TASK - ["#{BACKEND}/root_mem.c"]), "#{BACKEND}/libc_start.c", "#{BACKEND}/domain_entry.c", *OUTPUT_LINE,
-                      "#{BACKEND}/runtime_main.c", 'liberx/backend/core/boot_info.c', 'liberx/backend/core/boot_manifest.c',
+                      "#{BACKEND}/runtime_main.c", 'liberx/backend/core/boot_info.c', 'kernel/core/seat.c', 'liberx/backend/core/boot_manifest.c',
                       BackendCore::REFUSED, 'liberx/backend/core/object_info.c', 'kernel/core/log.c', "#{BACKEND}/api_names.c",
                       "#{BACKEND}/task_refused.c", 'liberx/system/dom_lib_none.c', "#{BACKEND}/release_task.c", 'liberx/release_fs.c', 'liberx/system/dom_dump.c',
                       'kernel/crypto/blake3/blake3.c', 'kernel/crypto/blake3/blake3_portable.c', *CONNECTION, *PIPE].freeze

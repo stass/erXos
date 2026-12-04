@@ -6,7 +6,7 @@ require_relative 'manifest_seeds'
 
 # What the boot information page takes from the system manifest, then the page it makes.
 Erx::PackFuzz.declare_target(
-  sources: ['liberx/backend/core/boot_manifest.c', 'liberx/backend/core/boot_info.c'],
+  sources: ['liberx/backend/core/boot_manifest.c', 'liberx/backend/core/boot_info.c', 'kernel/core/seat.c'],
   includes: [*Erx::PackFuzz::INCLUDES, '.'],
   seeds: Erx::ManifestSeeds.all
 )

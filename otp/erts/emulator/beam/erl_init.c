@@ -18,7 +18,8 @@
  * limitations under the License.
  *
  * Modified by erXos: starts the event table and the export table's locks in place of check_io, has no +IO options,
- * and puts a fatal exit's slogan in the domain's crash area.
+ * and puts a fatal exit's slogan in the domain's crash area; erl_init sizes the process
+ * locks' spinning by the run (edit 87).
  *
  * %CopyrightEnd%
  */
@@ -89,7 +90,7 @@ extern void ConNormalExit(void);
 extern void ConWaitForExit(void);
 #endif
 
-static void erl_init(int ncpu,
+static void erl_init(int run_cpus,
 		     int proc_tab_sz,
 		     int legacy_proc_tab,
 		     int port_tab_sz,
@@ -249,7 +250,7 @@ void erl_error(const char *fmt, va_list args)
 static int early_init(int *argc, char **argv);
 
 static void
-erl_init(int ncpu,
+erl_init(int run_cpus,
 	 int proc_tab_sz,
 	 int legacy_proc_tab,
 	 int port_tab_sz,
@@ -267,7 +268,7 @@ erl_init(int ncpu,
     erts_proc_sig_queue_init(); /* Must be after erts_bif_unique_init(); */
     erts_init_time(time_correction, time_warp_mode);
     erts_init_sys_common_misc();
-    erts_init_process(ncpu, proc_tab_sz, legacy_proc_tab);
+    erts_init_process(run_cpus, proc_tab_sz, legacy_proc_tab);
     erts_init_scheduling(no_schedulers,
 			 no_schedulers_online,
 			 no_dirty_cpu_schedulers,
@@ -773,6 +774,7 @@ early_init(int *argc, char **argv) /*
     int ncpuonln;
     int ncpuavail;
     int ncpuquota;
+    int run_cpus;
     int schdlrs;
     int schdlrs_onln;
     int schdlrs_percentage = 100;
@@ -808,12 +810,14 @@ early_init(int *argc, char **argv) /*
 
     erts_initialized = 0;
 
+    /* erXos (edit 87): the process locks spin by the run, not by the cpuset. */
     erts_pre_early_init_cpu_topology(&max_decentralized_counter_groups,
                                      &max_reader_groups,
 				     &ncpu,
 				     &ncpuonln,
 				     &ncpuavail,
-				     &ncpuquota);
+				     &ncpuquota,
+				     &run_cpus);
 
     ignore_break = 0;
     replace_intr = 0;
@@ -1280,7 +1284,7 @@ early_init(int *argc, char **argv) /*
     erts_ets_always_compress = false;
     erts_dist_buf_busy_limit = ERTS_DE_BUSY_LIMIT;
 
-    return ncpu;
+    return run_cpus;
 }
 
 
@@ -1292,7 +1296,7 @@ erl_start(int argc, char **argv)
     int have_break_handler = 1;
     char envbuf[21]; /* enough for any 64-bit integer */
     size_t envbufsz;
-    int ncpu = early_init(&argc, argv);
+    int run_cpus = early_init(&argc, argv);
     int proc_tab_sz = ERTS_DEFAULT_MAX_PROCESSES;
     int port_tab_sz = ERTS_DEFAULT_MAX_PORTS;
     int port_tab_sz_ignore_files = 0;
@@ -2515,7 +2519,7 @@ erl_start(int argc, char **argv)
     if (erts_dio_sched_thread_suggested_stack_size < ERTS_SCHED_THREAD_MIN_STACK_SIZE)
         erts_dio_sched_thread_suggested_stack_size = ERTS_SCHED_THREAD_MIN_STACK_SIZE;
 
-    erl_init(ncpu,
+    erl_init(run_cpus,
 	     proc_tab_sz,
 	     legacy_proc_tab,
 	     port_tab_sz,

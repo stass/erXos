@@ -220,6 +220,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
 
 ## Bugs by subsystem
 
+* [Low] runtime, ERTS's lock spinning on erXos's kernel (edit 87 of `docs/design-runtime.md`,
+  `otp/erts/lib_src/common/erl_misc_utils.c`, `erts_get_cpu_run`). ERTS decides once, at its
+  start, from the run its rate gives; on erXos's kernel the run follows the capacity the
+  policy publishes, so a group whose capacity drops to one CPU keeps spinning. Re-decide at
+  the safe point where the capacity sequence changes, or spin only while the capacity word
+  allows more than one CPU. Fiasco's run is fixed for the runtime's life.
 * [Medium] runtime and system domain tests, the session handle table's counts
   (`abi/erx_abi.txt`, `programs_quota` and the facts beside it; `erlang/apps/erx/src/erx_pipe.erl`;
   `tools/lib/erx/system_domain.rb`, `CHURN_CYCLES`). The table is a ceiling summed from declared

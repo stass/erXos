@@ -120,9 +120,9 @@ module Erx
     # raised. SdPeers: each domain's id with its node() and creation, as it answers them.
     SERVICE_KILL_ASK = 'SdAsk=fun(SdN,SdF,SdA)->try erpc:call(SdN,erlang,SdF,SdA,10000) catch SdC:SdR->{SdC,SdR} end end,' \
                        'SdPeers=fun(SdL)->[{SdI,SdAsk(SdN,node,[]),SdAsk(SdN,system_info,[creation])}||{SdI,SdN,_}<-SdL] end'
-    # SdSpin: whether node N's locks spin, from erts_debug's spin_settings (edit 87 of
-    # docs/design-runtime.md): false when none does, true when the process locks, the
-    # rwlocks and a parent's wait for its child all do, else the settings themselves. A
+    # SdSpin: whether node N's ERTS spins, from erts_debug's spin_settings (edit 87 of
+    # docs/design-runtime.md): false when neither the process locks, the rwlocks nor a
+    # parent's wait for its child does, true when all do, else the settings themselves. A
     # domain spins only on a run of more than one CPU, so erts, whose eighth share runs on
     # one CPU of four, never spins, and the system domain, whose rate covers every CPU of
     # the cell, spins exactly when the cell has more than one.
@@ -577,7 +577,8 @@ module Erx
                           'SdL=SdWait(600),' \
                           "io:format(\"~0kp~n\",[{service_kill,SdL,#{SERVICE_KILL_SYSTEM},SdPeers(SdL)," \
                           "SdForged(#{DOMAINS.fetch('erts')},erts@erxos)," \
-                          '{SdSpin(erts@erxos),SdSpin(node())=:=(erlang:system_info(logical_processors)>1)}}])',
+                          '{SdSpin(erts@erxos),case {SdSpin(node()),erlang:system_info(logical_processors)>1} of ' \
+                          '{SdSx,SdSx}->true;SdSy->SdSy end}}])',
       'control-table' => "#{SERVICE_KILL_TABLE},io:format(\"~0kp~n\",[{control_table,SdHolding,SdFull,SdPaused()>SdP0,SdStray,SdIntro,SdHeld}])",
       'introduced' => "#{SERVICE_KILL_INTRODUCED},io:format(\"~0kp~n\",[{introduced,SdUps,SdNodes,SdServing,SdPong}])",
       'hostile' => "#{SERVICE_KILL_HOSTILE},io:format(\"~0kp~n\",[{hostile,SdZr,SdZw,SdZad,SdZdd,SdZx,SdZvs,SdZpong,SdZph}])",

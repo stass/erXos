@@ -17,6 +17,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
+ * Modified by erXos: the early init answers the run (edit 87 of docs/design-runtime.md).
+ *
  * %CopyrightEnd%
  */
 
@@ -35,7 +37,8 @@ erts_pre_early_init_cpu_topology(int *max_dcg_p,
 				 int *conf_p,
 				 int *onln_p,
 				 int *avail_p,
-				 int *quota_p);
+				 int *quota_p,
+				 int *run_p);
 void
 erts_early_init_cpu_topology(int no_schedulers,
 			     int *max_main_threads_p,

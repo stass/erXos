@@ -763,11 +763,12 @@ erts_plan(uint32_t processes, uint32_t atoms, uint64_t cpuset, uint32_t rate_mcp
 
 /*
  * The pool a grant gives (docs/design-runtime.md, "The pool"): S schedulers and S dirty CPU
- * ones, from the rate rounded up to whole CPUs, never from the cpuset; T threads, one more
+ * ones, from the run, the rate rounded up to whole CPUs, never from the cpuset, and at most
+ * the executor bound, which the run is not; T threads, one more
  * with a sub-space group; and the flags -S S:S and -SDcpu S:S.
  */
 static void
-check_pool(uint64_t cpuset, uint32_t rate_mcpu, uint32_t schedulers, uint32_t threads)
+check_pool(uint64_t cpuset, uint32_t rate_mcpu, uint32_t run, uint32_t schedulers, uint32_t threads)
 {
 	char lead[ERX_BOOT_ERTS_WORDS_MAX];
 	erx_boot_argv_plan_t plan;
@@ -777,6 +778,8 @@ check_pool(uint64_t cpuset, uint32_t rate_mcpu, uint32_t schedulers, uint32_t th
 
 	rated_page(1024, 8192, cpuset, rate_mcpu, false, &view);
 	CHECK(erx_boot_pool_plan(&view.info, &pool) == NULL, "pool: a good grant refused");
+	CHECK(pool.run == run, "pool: rate %u on %#llx gives a run of %u, not %u", rate_mcpu,
+	    (unsigned long long)cpuset, pool.run, run);
 	CHECK(pool.schedulers == schedulers && pool.dirty_io == ERX_BOOT_ERTS_DIRTY_IO && pool.threads == threads,
 	    "pool: rate %u on %#llx gives S %u, %u dirty I/O and T %u, not S %u and T %u", rate_mcpu,
 	    (unsigned long long)cpuset, pool.schedulers, pool.dirty_io, pool.threads, schedulers, threads);
@@ -820,11 +823,11 @@ test_erts_limits(void)
 	erx_boot_argv_plan_t plan;
 	erx_boot_erts_settings_t settings;
 
-	check_pool(0xf, 900, 1, 10);
-	check_pool(0xf, 3100, 4, 16);
-	check_pool(0x1, 1000, 1, 10);
-	check_pool(0xff, 2001, 3, 14);
-	check_pool(UINT64_MAX, 64000, ERX_BOOT_ERTS_SCHEDULERS_MAX, 2 * ERX_BOOT_ERTS_SCHEDULERS_MAX + 8);
+	check_pool(0xf, 900, 1, 1, 10);
+	check_pool(0xf, 3100, 4, 4, 16);
+	check_pool(0x1, 1000, 1, 1, 10);
+	check_pool(0xff, 2001, 3, 3, 14);
+	check_pool(UINT64_MAX, 64000, 64, ERX_BOOT_ERTS_SCHEDULERS_MAX, 2 * ERX_BOOT_ERTS_SCHEDULERS_MAX + 8);
 	CHECK(ERX_BOOT_ERTS_SCHEDULERS_MAX == 32, "pool: the executor bound is %u, not half of 64 slots",
 	    (unsigned)ERX_BOOT_ERTS_SCHEDULERS_MAX);
 	check_pool_refused(0xf, 0, "a rate of 0");
@@ -836,6 +839,7 @@ test_erts_limits(void)
 		    "pool refusal: a capped grant whose period is %llu has an effective grant", (unsigned long long)bad.period_ns);
 	}
 	check_pool_refused(0x3, 2001, "a rate past a thousand per CPU of the cpuset");
+	check_pool_refused(0, 1000, "a rate on an empty cpuset");
 	CHECK(erts_plan(131072, 262144, 0x15, 1500, &plan) == NULL, "erts flags: a good page refused");
 	CHECK(plan.limits.processes == 131072 && plan.limits.atoms == 262144, "erts flags: the tables are not the limits");
 	CHECK(plan.lead_len == sizeof(lead) && memcmp(plan.lead, lead, sizeof(lead)) == 0, "erts flags: the words are not %s",
