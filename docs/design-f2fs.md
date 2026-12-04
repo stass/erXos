@@ -2929,9 +2929,14 @@ copies in a tree the host declares (inline and block files and
 directories, sparse files reaching the double indirect node, hard links,
 symlinks of both forms, device nodes, FIFOs, deep hash levels, inline
 xattrs beside inline data) and unmounts; erXos must read the tree back
-equal. Then the guest writes, `fsync`s and is killed on every image:
-erXos's replay of Linux's chain must give the tree Linux's own remount of
-a copy gives. Then erXos writes to each writable image and Linux checks
+equal. Then the guest takes a power cut on a copy of Linux's own format:
+it checkpoints a file, appends a block, `fdatasync`s it and copies the
+image while the volume is still mounted, so the copy holds Linux's
+checkpoint and the roll-forward chain of that `fdatasync`, as a cut there
+leaves them (Linux's `fsync` of a file takes a checkpoint instead and
+leaves no chain). erXos's replay of the chain must give the tree Linux's
+own remount of a copy gives, and a mount without replay refuses the
+chain, read-only mounts included. Then erXos writes to each writable image and Linux checks
 it as above, so every image travels both ways. The images are cached in
 the build tree, keyed by the pins and the declaration, never committed.
 

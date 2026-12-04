@@ -6,6 +6,7 @@ require 'minitest/autorun'
 require 'open3'
 require 'tmpdir'
 require_relative '../fixtures/erlang_build'
+require_relative '../fixtures/f2fs_chain_refusal'
 require_relative '../../tools/lib/erx/dependencies'
 
 # F2FS's mount, erx_f2fs_mount (docs/design-f2fs.md, "Mount"): its EUnit cases on stock's
@@ -129,8 +130,8 @@ class ErxF2fsMountTest < Minitest::Test
              replacement: "                   true -> Version;",
              failure: /\(the version and CRC under CRC_RECOVERY\)[^\n]*failed/),
     Seed.new(fault: 'an fsynced block passed as an interrupted checkpoint\'s',
-             anchor: '            require(not has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),',
-             replacement: '            require(true orelse has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),',
+             anchor: F2fsChainRefusal::ANCHOR,
+             replacement: F2fsChainRefusal::LEFT_OUT,
              failure: /a_chain_fails_the_mount[^\n]*failed/),
     Seed.new(fault: 'the walk ending at its first matching block',
              anchor: '            walk(Volume, Next, [Address | Read], Blocks)',

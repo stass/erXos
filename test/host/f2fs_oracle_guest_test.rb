@@ -10,6 +10,7 @@ require 'open3'
 require 'tmpdir'
 require 'zlib'
 require_relative '../fixtures/erlang_build'
+require_relative '../fixtures/f2fs_chain_refusal'
 require_relative '../../tools/lib/erx/data_volume'
 require_relative '../../tools/lib/erx/f2fs_oracle_guest'
 require_relative '../../tools/lib/erx/line_escape'
@@ -50,12 +51,8 @@ class F2fsOracleGuestTest < Minitest::Test
   CUT_TESTS = [*CORPUS_TESTS, 'test/erlang/erx_f2fs_harness.erl'].freeze
   # The cuts the harness keeps of each of its workloads for the guest.
   CUTS = 8
-  # The mount reader's chain refusal, and the seeded fault that leaves it out, so that a
-  # chain passes as an interrupted checkpoint's blocks (erx_f2fs_mount_test.rb seeds the
-  # same fault against the host's own chains).
+  # The mount reader, whose chain refusal F2fsChainRefusal seeds out.
   MOUNT = 'erlang/apps/erx_f2fs/src/erx_f2fs_mount.erl'
-  REFUSAL = '            require(not has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),'
-  REFUSAL_LEFT_OUT = '            require(true orelse has(Flag, ?ERX_F2FS_NODE_MARK_FSYNC),'
   # Linux's format the chain is cut on, in MiB.
   CHAIN_MIB = 128
   # Each workload and file system whose trace differs from the model or from erXos's, as
@@ -537,8 +534,8 @@ class F2fsOracleGuestTest < Minitest::Test
     refute_nil inode, escaped(result, 'churn')
     File.binwrite(File.join(trees, 'cut.img'), GUEST.unpacked(result, bytes: CHAIN_MIB << 20))
     mount = File.read(File.join(ROOT, MOUNT))
-    assert_equal 1, mount.scan(REFUSAL).size, 'the seed no longer applies: the chain refusal left out'
-    { {} => true, { MOUNT => mount.sub(REFUSAL) { REFUSAL_LEFT_OUT } } => false }.each do |replaced, refused|
+    assert_equal 1, mount.scan(F2fsChainRefusal::ANCHOR).size, 'the seed no longer applies: the chain refusal left out'
+    { {} => true, { MOUNT => mount.sub(F2fsChainRefusal::ANCHOR) { F2fsChainRefusal::LEFT_OUT } } => false }.each do |replaced, refused|
       Dir.mktmpdir('erx-f2fs-oracle-erlang') do |work|
         ErlangBuild.compile(work, applications: %w[erx erx_files erx_blk erx_f2fs], tests: TESTS, replaced: replaced)
         output, status = erxos_run(work, 'oracle_chain_refused', trees, inode, seconds: 60)
