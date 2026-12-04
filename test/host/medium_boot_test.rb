@@ -46,7 +46,7 @@ class MediumBootTest < Minitest::Test
   def test_the_boot_value_line_follows_the_image_line_and_must_name_the_slot
     points = [{ name: 'banner' }, { name: 'image-identity' }, { name: 'root-identity' }, { name: 'release-shell' }]
     merged = Boot.checkpoints(points, Choice.new(slot: :b, offset: 0, length: 64), release: release, domain: DOMAIN, grant: GRANT)
-    assert_equal %w[banner image-identity boot-value root-identity release-shell erlang-shell image-md5 crc32c domain-lib-1 domain-lib] +
+    assert_equal %w[banner image-identity boot-value root-identity release-shell erlang-shell image-md5 data-list crc32c domain-lib-1 domain-lib] +
                  Boot::COMMAND_SHELL.map { |point| point.fetch(:name) }, merged.map { |point| point.fetch(:name) }
     typed = merged.to_h { |point| [point.fetch(:name), point[:type]] }
     assert_equal "erl\r", typed.fetch('release-shell')
@@ -56,6 +56,13 @@ class MediumBootTest < Minitest::Test
     assert_equal "#{run}\r", typed.fetch('domain-lib-1')
     assert_match merged.find { |point| point.fetch(:name) == 'domain-lib-1' }.fetch(:pattern), "domain_lib_1\r\n"
     assert_equal "erx_shell:start().\r", typed.fetch('domain-lib')
+    assert_match(/\ADlList=fun .*file:list_dir\("\/data"\).*\.\r\z/, typed.fetch('image-md5'))
+    listing = merged.find { |point| point.fetch(:name) == 'data-list' }
+    refute_match listing.fetch(:pattern), "#{typed.fetch('image-md5').chomp("\r")}\r\n"
+    listing.fetch(:verify).call("(erxos@erxos)3> {data_list,true,87}\r\n")
+    ["{data_list,false,0}\r\n", "{data_list,{error,eio},10}\r\n"].each do |line|
+      assert_raises(Erx::Error, line) { listing.fetch(:verify).call(line) }
+    end
     assert_match merged.find { |point| point.fetch(:name) == 'erlang-shell' }.fetch(:pattern),
                  "Eshell V16.0 (type help(). for help)\r\n"
     verify = merged.fetch(2).fetch(:verify)
@@ -116,14 +123,14 @@ class MediumBootTest < Minitest::Test
     assert_raises(Erx::Error) { Boot.image_checkpoints({ name: 'erlang-shell' }, release.take(1)) }
   end
 
-  # After the image's answer the shell runs the CRC-32C primitive, and only the answer
+  # After the listing of /data the shell runs the CRC-32C primitive, and only the answer
   # the bitwise model gives passes: RFC 3720's check value, the chunked value, and the
   # refusal of one call over 65536 bytes.
   def test_the_shell_runs_the_crc32c_primitive_and_must_print_the_models_values
     merged = Boot.checkpoints([{ name: 'image-identity' }, Erx::ProductionImage::Run::RELEASE_SHELL],
                               Choice.new(slot: :a, offset: 0, length: 64), release: release, domain: DOMAIN, grant: GRANT)
-    image_answer, crc = %w[image-md5 crc32c].map { |name| merged.find { |point| point.fetch(:name) == name } }
-    assert_equal "#{Boot::CRC32C_EXPRESSION}\r", image_answer.fetch(:type)
+    listing, crc = %w[data-list crc32c].map { |name| merged.find { |point| point.fetch(:name) == name } }
+    assert_equal "#{Boot::CRC32C_EXPRESSION}\r", listing.fetch(:type)
     assert_equal '{crc32c,"%X","%X",badarg}' % [crc32c('123456789'), crc32c('erXos' * 20_000)], Boot::CRC32C_ANSWER
     assert_equal 0xE3069283, crc32c('123456789')
     refute_match crc.fetch(:pattern), "3> #{Boot::CRC32C_EXPRESSION}\r\n"

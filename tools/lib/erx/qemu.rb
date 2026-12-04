@@ -356,10 +356,12 @@ module Erx
     # a cloud image's), be read-only to the guest (access :read) or take the guest's
     # writes into a temporary file QEMU discards at exit (:snapshot), so the image is
     # never written, and carry a serial a Linux guest names it by
-    # (/dev/disk/by-id/virtio-SERIAL); every other board attaches only a raw, writable
-    # disk with no serial.
-    Disk = Data.define(:path, :format, :access, :serial) do
-      def initialize(path:, format: 'raw', access: :write, serial: nil)
+    # (/dev/disk/by-id/virtio-SERIAL), and take the guest's writes at no more than
+    # write_bps bytes a second (QEMU's throttling.bps-write), a slow medium for a test
+    # whose step must outlast a deadline; every other board attaches only a raw, writable
+    # disk with no serial and no throttle.
+    Disk = Data.define(:path, :format, :access, :serial, :write_bps) do
+      def initialize(path:, format: 'raw', access: :write, serial: nil, write_bps: nil)
         unless path.is_a?(String) && path.start_with?('/') && !path.match?(/[\0,]/)
           raise Error, 'a disk image path is absolute and holds no comma'
         end
@@ -367,15 +369,18 @@ module Erx
         raise Error, 'a disk is written (:write), read-only (:read) or a snapshot (:snapshot)' unless %i[write read snapshot].include?(access)
         raise Error, 'a disk serial is 1 to 20 lowercase letters and digits' unless serial.nil? || serial.match?(/\A[a-z0-9]{1,20}\z/)
 
-        super(path: path.dup.freeze, format: format, access: access, serial: serial)
+        raise Error, 'a disk write throttle is a positive count of bytes a second' unless write_bps.nil? || (write_bps.is_a?(Integer) && write_bps.positive?)
+
+        super(path: path.dup.freeze, format: format, access: access, serial: serial, write_bps: write_bps)
       end
 
-      # Whether every board attaches it: raw, written and without a serial.
-      def plain? = format == 'raw' && access == :write && serial.nil?
+      # Whether every board attaches it: raw, written, without a serial and unthrottled.
+      def plain? = format == 'raw' && access == :write && serial.nil? && write_bps.nil?
 
       # Its -drive options, with no front end of its own, as id.
       def drive(id)
-        ["file=#{path}", "format=#{format}", 'if=none', "id=#{id}", *({ read: 'readonly=on', snapshot: 'snapshot=on' }[access])].join(',')
+        ["file=#{path}", "format=#{format}", 'if=none', "id=#{id}", *({ read: 'readonly=on', snapshot: 'snapshot=on' }[access]),
+         *("throttling.bps-write=#{write_bps}" if write_bps)].join(',')
       end
     end
     # The sizes QEMU's SD card model is given: it takes an image of a power-of-two size up
@@ -532,7 +537,7 @@ module Erx
       raise Error, 'disks are QemuPlan::Disk values' unless disks.is_a?(Array) && disks.all?(Disk)
       raise Error, "#{board.base} takes no disk" unless disks.empty? || board.card_bus
       raise Error, "#{board.base} takes one disk, its SD card" if disks.size > 1
-      raise Error, "#{board.base}'s card is a raw, written disk with no serial" unless disks.all?(&:plain?)
+      raise Error, "#{board.base}'s card is a raw, written disk with no serial and no throttle" unless disks.all?(&:plain?)
       raise Error, "#{board.base} runs under TCG alone" unless accel == 'tcg'
       asked = refused.compact.keys
       raise Error, "#{board.base} takes no #{asked.join(', ')}" unless asked.empty?

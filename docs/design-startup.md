@@ -88,23 +88,24 @@ defers interrupt-driven bring-up to hooks after attach, and has
 One measurement bears on the design: a Raspberry Pi 4 first boot
 formatted a 60,316 MiB data partition in 37.4 s at 8 KiB SD requests,
 and its storage domain reported ready at about 54 s against the 60 s
-boot timeout, so a slower card is stopped mid-format at every boot
-([todo-storage.md](todo-storage.md)); under this design the format
-meets no deadline.
+boot timeout, so a slower card would be stopped mid-format at every
+boot; under this design the format meets no deadline, which the medium
+boot's QEMU suite checks by formatting under a boot timeout shorter
+than its format ([Tests](#tests)).
 
 ## What the code does today
 
 A domain's facets come in the answer to its connection agent's report,
 and `kernel`'s start waits for them, so every application after
 `kernel` starts holding them. The PCIe enumerator, the USB controllers
-and the Bluetooth stack start from `-eval`. `erx_fs_mint` mounts before
-answering. The storage domain mounts and formats `/data` in its start
-and starts a data mint only when the volume is present; a window ask
-that fails for any reason, its deadline included, starts no data tree
-for the run (`erx_storage_data.erl:120-166`). It starts no `system`
-mint without a `system` window, and a refused `system` image is served
-as a `none` tree whose every walk answers `eio`
-([design-storage.md](design-storage.md#the-system-tree)). The Bluetooth
+and the Bluetooth stack start from `-eval`. A files mint answers at
+once with a pending root ([The pending root](#the-pending-root)). The
+storage domain starts its data mints and then the volume's holder,
+whose start returns before it asks for the data window; the holder
+then mounts the volume, formatting it on a first boot, and sends each
+data mint its outcome (`erx_storage_data.erl:126-156`), and the
+`system` and `login_keys` mints ask for their windows in their
+preparers, after their starts. The Bluetooth
 store waits for its grant and reads in its `init/1`
 (`erx_bt_store.erl:206-220`), and the window process asks the store in
 its own (`erx_bt_fs.erl:93-96`).
@@ -531,7 +532,7 @@ first; each fails against the tree it replaces.
 | `erx_pcie_sup_tests`, the PCIe domain's start | with a `pci_bus` stand-in that answers `report` only once the test declares the domain ready, the top supervisor's start returns within a second and the enumerator's `report` is answered after the declaration | `report` called from the enumerator's start: the start does not return, the cycle through the domain's own ready report |
 | `erx_starter_tests` | with the data grant's mount held, the rows start at their published defaults 10 s after the namespace answer, and the held read's answer then makes the table from the file, stopping a row it disables; with the answer first, a timer that fires after it changes nothing | no bound on the first read: no row starts while the mount is held; the timer not cancelled: the late timer replaces the file's table with the defaults |
 | QEMU `pcie` suite | the block, network and console cells boot with each device a virtio-pci function, `/data` mounted and the network up | the network driver started before the agent report's answer is installed: the bring-up finds no `pci` facet |
-| QEMU first-boot cell | a first boot's `ls /data` at root's first prompt waits for the format and lists the volume | the mint's answer held until the mount: on a held format the operation fails at the mint core's deadline and `ls /data` answers `eio` |
+| QEMU first-boot cell, the `medium_boot` suite | under a boot timeout shorter than the format, the medium's writes throttled, a first boot's listing of `/data` in the system domain, sent once the storage domain runs and while it formats, waits for the format and lists the volume | the mint's answer held until the mount: on a held format the operation fails at the mint core's deadline and the listing answers `eio`; the data window asked for in the holder's start: the storage domain is stopped at the boot timeout at every boot and the listing never lists the volume |
 
 ## Order of work
 

@@ -387,7 +387,8 @@ module Erx
     # prints "erx: boot image build ..." and then "erx: boot value ...". The boot ends at
     # the console's command shell, where the person starts the Erlang shell. There the
     # person reads a release file from the system partition's image at the storage domain
-    # (image_checkpoints), runs the CRC-32C primitive (crc32c_checkpoints), and
+    # (image_checkpoints), lists /data while its first boot's format runs
+    # (data_list_checkpoints), runs the CRC-32C primitive (crc32c_checkpoints), and
     # then starts a nested command shell and types at it (command_shell_checkpoints),
     # whose lines read the mounts. Each list takes the line before it and sets what the
     # person types there.
@@ -395,15 +396,41 @@ module Erx
       at = points.index { |point| point.fetch(:name) == 'image-identity' }
       raise Error, 'the production checkpoints name no image-identity' unless at
       raise Error, 'the production checkpoints do not end at the shell' unless points.last.fetch(:name) == 'release-shell'
-
+    
       erlang, image_answer = image_checkpoints(ProductionImage::Run::ERLANG_SHELL, release)
-      *crc32c, crc32c_answer = crc32c_checkpoints(image_answer)
+      *data_list, data_list_answer = data_list_checkpoints(image_answer)
+      *crc32c, crc32c_answer = crc32c_checkpoints(data_list_answer)
       *domain_lib, domain_lib_answer = domain_lib_checkpoints(crc32c_answer, domain, grant: grant)
       [*points[0..at], boot_value_checkpoint(choice), *points[(at + 1)...-1],
        points.last.merge(type: ProductionImage::Run::ERL_LINE).freeze, erlang,
-       *crc32c, *domain_lib, *command_shell_checkpoints(domain_lib_answer)].freeze
+       *data_list, *crc32c, *domain_lib, *command_shell_checkpoints(domain_lib_answer)].freeze
     end
-
+    
+    # A first boot's /data under a boot timeout shorter than its format
+    # (docs/design-startup.md, "Tests", the QEMU first-boot cell): Run boots with
+    # FORMAT_BOOT_TIMEOUT_S as the machine's boot timeout and the medium's writes throttled
+    # to FORMAT_WRITE_BPS, so the format of the fresh data partition outlasts the timeout.
+    # After the shell's line previous, which comes once the storage domain runs and while
+    # it formats, the person lists /data in the system domain; the listing waits for the
+    # format, held at the grant whose root is pending, and must name the volume's
+    # `packages` directory, which the first mount makes. It answers {data_list,true,S}, S
+    # the seconds it waited. {error,enoent}, a grant not installed yet, is asked again once
+    # a second, up to DATA_LIST_TRIES times. A storage domain whose start waited on the
+    # format would miss its ready report, be stopped at the timeout and format again at
+    # every restart, so no listing would name the volume; a mint that answered only after
+    # its mount would fail the grant at the mint core's deadline. The line starts with a
+    # binding, so its echo does not start {data_list, and only the answer matches.
+    def data_list_checkpoints(previous)
+      list = 'DlList=fun DlL(0)->{error,enoent};DlL(DlN)->case file:list_dir("/data") of ' \
+             '{error,enoent}->timer:sleep(1000),DlL(DlN-1);DlR->DlR end end,' \
+             "{DlUs,DlAns}=timer:tc(DlList,[#{DATA_LIST_TRIES}])," \
+             '{data_list,case DlAns of {ok,DlNames}->lists:member("packages",DlNames);_->DlAns end,DlUs div 1000000}.' + "\r"
+      whole = /\A#{ProductionImage::Run::SHELL_PROMPT}\{data_list,true,[0-9]+\}\r*\n\z/n
+      [previous.merge(type: list).freeze,
+       { name: 'data-list', pattern: /\A#{ProductionImage::Run::SHELL_PROMPT}\{data_list,/n, seconds: 600,
+         verify: ->(text) { raise Error, "the listing of /data answered #{text.inspect}" unless whole.match?(text) } }.freeze]
+    end
+    
     # After the shell's line previous, the person types CRC32C_EXPRESSION, and its answer
     # must be CRC32C_ANSWER whole.
     def crc32c_checkpoints(previous)
@@ -499,6 +526,16 @@ module Erx
     # The storage domain's node, which runs the block driver.
     STORAGE_NODE = 'storage@erxos'
 
+    # The machine's boot timeout in Run's boots, and the throttle on the medium's writes
+    # that makes the first boot's format outlast it (data_list_checkpoints). The format
+    # of the packed 128 MiB data partition writes 1,040 blocks of 4 KiB
+    # (erx_f2fs_format:plan/2), about 87 s at 48 KiB a second, over four times the
+    # timeout, which still gives every domain's ready report under HVF its time. The
+    # listing asks again for a grant not installed yet up to DATA_LIST_TRIES times.
+    FORMAT_BOOT_TIMEOUT_S = 20
+    FORMAT_WRITE_BPS = 48 << 10
+    DATA_LIST_TRIES = 30
+
     # At the Erlang shell's banner, the person types an expression that waits for the
     # storage domain to run erx_storage, and so the block driver, and then, at that node
     # over erpc, opens the system partition's EROFS image on the system window, checked
@@ -558,14 +595,15 @@ module Erx
 
     # The Slot of a fresh copy of written's medium (ProductionImage#build_medium) in
     # directory, for a boot of machine with cpus, display and the image's manifest as
-    # firmware_tree takes them. Raises when the slot chosen is not built's packed image.
-    def slot(written, built:, runner:, qemu:, machine:, cpus:, directory:, display: nil, manifest: nil)
+    # firmware_tree takes them, the medium's writes throttled to write_bps bytes a second
+    # when it is given (QemuPlan::Disk). Raises when the slot chosen is not built's packed image.
+    def slot(written, built:, runner:, qemu:, machine:, cpus:, directory:, display: nil, manifest: nil, write_bps: nil)
       medium = written.fresh(directory: directory)
       choice = BootRecord.read(medium)
       image = BootRecord.extract(medium, choice, output: File.join(directory, 'slot.boot'))
       raise Error, 'the slot parser chose a file that is not the packed image' unless FileUtils.compare_file(image, built.single)
 
-      disks = [QemuPlan::Disk.new(path: medium)].freeze
+      disks = [QemuPlan::Disk.new(path: medium, write_bps: write_bps)].freeze
       tree = firmware_tree(runner: runner, qemu: qemu, machine: machine, image: image, disks: disks, choice: choice, cpus: cpus,
                            directory: directory, display: display, manifest: manifest)
       Slot.new(disks: disks, choice: choice, image: image, tree: tree, manifest: manifest)
@@ -589,20 +627,23 @@ module Erx
       end
 
       # Packs the production image and its release medium once, then boots each CPU
-      # count from a fresh copy of the medium. Returns { "hvf-<n>cpu" => 'passed' }; any
+      # count from a fresh copy of the medium, its boot timeout FORMAT_BOOT_TIMEOUT_S and its
+      # writes throttled to FORMAT_WRITE_BPS, so the first boot's format outlasts the timeout
+      # (MediumBoot.data_list_checkpoints). Returns { "hvf-<n>cpu" => 'passed' }; any
       # disagreement raises.
       def call(cpus:, jobs: 4, build: true)
+        manifest = @machine.with(boot_timeout_s: FORMAT_BOOT_TIMEOUT_S).with_boot_timeout(@manifest)
         fiasco = Fiasco.new(root: @root, runner: @runner, compiler: @compiler)
         fiasco.build(jobs: jobs) if build
         directory = ProductionImage.clear_directory(root: @root, path: File.join(@root, 'build/medium-boot/image'))
         built, written = ProductionImage.new(root: @root, runner: @runner, compiler: @compiler, linker: @linker, machine: @machine,
                                              fiasco: fiasco)
-                                        .build_medium(directory: directory, machine: @machine, manifest_source: @manifest)
+                                        .build_medium(directory: directory, machine: @machine, manifest_source: manifest)
         codec = ABI::Codec.new(ABI::Generator.plan(root: @root).schema)
         domain = MediumBoot.domain_in(built.archive, codec: codec)
         cpus.to_h do |count|
-          boot(count, built, written, boot_directory(count)) do |points, choice|
-            MediumBoot.checkpoints(points, choice, release: built.release, domain: domain, grant: MediumBoot.created_grant(@manifest))
+          boot(count, built, written, boot_directory(count), manifest: manifest, write_bps: FORMAT_WRITE_BPS) do |points, choice|
+            MediumBoot.checkpoints(points, choice, release: built.release, domain: domain, grant: MediumBoot.created_grant(manifest))
           end
           ["hvf-#{count}cpu", 'passed']
         end
@@ -622,7 +663,7 @@ module Erx
                                         .build_medium(directory: directory, machine: @machine, manifest_source: @manifest)
         directory = boot_directory(1)
         report, timed_out = begin
-          [boot(1, built, written, directory) { |points, _choice| [*points[0...-1], *yield(points.last)] }, nil]
+          [boot(1, built, written, directory, manifest: @manifest) { |points, _choice| [*points[0...-1], *yield(points.last)] }, nil]
         rescue TranscriptTimeout => e
           [BenchGuest.read_report(File.join(directory, 'boot', 'report.json')), e.message]
         end
@@ -638,11 +679,13 @@ module Erx
       end
 
       # Boots count CPUs from a fresh copy of the medium in directory, QEMU's files under
-      # its boot/, with the checkpoints the block makes of the production ones and the
-      # slot chosen; answers Qemu#run's report.
-      def boot(count, built, written, directory)
-        slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: count, directory: directory)
-        points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: WATCHDOG, cpus: count, manifest_source: @manifest,
+      # its boot/, with the checkpoints the block makes of the production ones of manifest,
+      # the image's, and the slot chosen, the medium's writes throttled to write_bps when it
+      # is given; answers Qemu#run's report.
+      def boot(count, built, written, directory, manifest:, write_bps: nil)
+        slot = MediumBoot.slot(written, built: built, runner: @runner, qemu: @qemu, machine: @machine, cpus: count, directory: directory,
+                                        write_bps: write_bps)
+        points = ProductionImage::Run.checkpoints(built, root: @root, watchdog: WATCHDOG, cpus: count, manifest_source: manifest,
                                                   memory_mib: @machine.memory_mib)
         Qemu.new(root: @root, runner: @runner, program: @qemu)
             .run(platform: @machine.platform, accel: 'hvf', cpus: count, image: slot.image, memory_mib: @machine.memory_mib, directory: File.join(directory, 'boot'),
