@@ -174,6 +174,10 @@ module Erx
         liberx/backend/fiasco/body_time.c
         liberx/backend/fiasco/body_vm.c
         liberx/backend/fiasco/cache.h
+        liberx/backend/fiasco/charge.c
+        liberx/backend/fiasco/charge.h
+        liberx/backend/fiasco/charge_verdict.c
+        liberx/backend/fiasco/charge_verdict.h
         liberx/backend/fiasco/console.c
         liberx/backend/fiasco/console.h
         liberx/backend/fiasco/console_warn.c
