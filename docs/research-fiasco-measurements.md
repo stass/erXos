@@ -1,10 +1,11 @@
-# Fiasco measurements: the doorbell, the null request and a connection under HVF
+# Fiasco measurements: the doorbell, the null request, a connection and lock-holder preemption under HVF
 
-A point-in-time record of three measurements of
+A point-in-time record of four measurements of
 [design-fiasco.md](design-fiasco.md#measurements) taken on QEMU `virt`:
 the doorbell from ring to wake on one CPU and across CPUs between two
 spaces, before and after the direct trigger, the null request, and a
-connection's setup by the domain library. Taken 2026-12-04. The section "Not
+connection's setup by the domain library, and W6, ERTS's contended locks beside
+another runtime. Taken 2026-12-04. The section "Not
 measured here" lists the rest of that list.
 
 ## Conditions
@@ -204,15 +205,90 @@ The root's thread runs on the service's CPU in both forms, so the
 4-CPU medians sit within one 24 MHz tick or two of the 1-CPU ones; the
 4-CPU connect's maximum is one outlier of 100 samples.
 
+## Lock-holder preemption: W6 beside another runtime
+
+Taken 2026-12-04 from 19:36 to 19:54 UTC on the same host, QEMU and
+compiler, with `erx.trace=0`. The host's one-minute load average was not
+recorded at each start: it was 7.51 at 19:50, between the 1-CPU and the
+spin-off runs, and 4.70 just after the spin-off run, with at most two
+other QEMU guests running and at least 60 % of memory free at each start.
+Baseline: erXos `c71ec28f0` with the `lockhold` bench of
+[design-bench.md](design-bench.md), section 7, added on top; ERTS built
+as the system image's runtime (`-O2 -g`, each run's complete flags in
+its result), each created domain with 160 MiB. The normal runtime's
+image is `11b112733d77d607...`; the spin-off image's hash is in its
+result. Raw data in the history
+repository, commit `8a03cf4`: `bench/2026-12-04-lockhold/`, one directory
+per run with its result, serial log and run log, the runners, and in
+`superseded/` the runs whose created domains asked for `+S` and halted.
+
+Workload: `tools/erx bench lockhold --cpus N`, the landing profile (10
+warm-up rounds, 100 timed, 1,000 operations a process a round). The
+victim and the neighbour are ERTS domains made by `erx_domain:create`
+on the system principal's grant narrowed to the N CPUs: at 4 CPUs 3.1
+CPUs over all four, each starting 4 schedulers; at 1 CPU one CPU, each
+starting one. `ets-counter` contends for one ETS table and its
+processes' locks; `own-counter` is its lock-free control. The figure is
+operations a second at the median round. The spin-off variant is the
+same tree with ERTS's mutexes never spinning (`no_spin = 1` in
+`ethr_mutex.c`) and no process-lock spin count, a throwaway build for
+the floor stage 1 could reach.
+
+| Runtime | CPUs | Operation | `idle` | `spinner` | `w6` |
+| --- | --- | --- | --- | --- | --- |
+| normal | 4 | `ets-counter` | 4,825,213 | 1,986,159 (-58.8 %) | 3,329,578 (-31.0 %) |
+| normal | 4 | `own-counter` | 47,666,146 | 43,126,917 (-9.5 %) | 41,793,571 (-12.3 %) |
+| normal | 1 | `ets-counter` | 2,400,361 | 1,097,017 (-54.3 %) | 1,100,715 (-54.1 %) |
+| normal | 1 | `own-counter` | 30,169,553 | 30,418,251 (+0.8 %) | 30,808,571 (+2.1 %) |
+| spin-off | 4 | `ets-counter` | 5,071,315 | 1,985,789 (-60.8 %) | 4,160,887 (-18.0 %) |
+| spin-off | 4 | `own-counter` | 48,472,510 | 43,136,451 (-11.0 %) | 33,856,558 (-30.2 %) |
+
+The medians of the rounds were 1,658.0 us (`ets-counter`) and 167.8 us
+(`own-counter`) alone at 4 CPUs, 833.2 and 66.3 us at 1 CPU. One
+`ets-counter` round beside the spinner at 4 CPUs took 2.35 s; the next
+longest of that cell was within a few milliseconds of its median.
+
+What each difference bounds, one boot per form, so no spread is known
+and every reading is an indication. Every control round, 167.8 us at
+4 CPUs and 66.3 us at 1, is shorter than the grant's 1 ms slice, so a
+control's median round can run unpreempted and its difference may
+understate the CPU the neighbour takes; the subtractions below are
+therefore upper bounds on what lock-holder preemption adds:
+
+* **4 CPUs, beside a runtime that contends as the victim does (`w6`).**
+  The contended operation loses 31.0 %, its control 12.3 %: 18.7 points
+  beyond the CPU the neighbour takes are what lock-holder preemption and
+  spinning against preempted holders cost here, the most stages 1 and 2
+  can win back for this load. With spinning off, the contended operation
+  loses 18.0 % against its control's 30.2 %, so nothing beyond the
+  control is left, which points at spinning against preempted holders
+  for the 18.7 points. The control itself moved from -12.3 % to -30.2 %
+  between the two boots, more than the effect, unexplained; more boots
+  settle it.
+* **4 CPUs, beside a runtime that never blocks (`spinner`).** The
+  contended operation loses 58.8 %, its control 9.5 %, and the spin-off
+  variant loses the same (60.8 % against 11.0 %): about 49 points beyond
+  the control that spinning does not explain. They bound what a holder
+  preempted by a busy neighbour costs its waiters who block, which
+  waiting without spinning does not win back.
+* **1 CPU.** The contended operation loses about 54 % beside either
+  neighbour, its control nothing. The control's round, 66 us, is shorter
+  than the grant's 1 ms slice, so its median round runs without being
+  preempted and its difference does not measure the CPU the neighbour
+  takes, as section 7 of design-bench.md assumes: at 1 CPU the difference
+  bounds the contended operation's whole loss, preemption and sharing
+  together, from above.
+
+HVF numbers only indicate; the same cells on the Raspberry Pi 4 settle
+them.
+
 ## Not measured here
 
 Each has an item in [todo-performance.md](todo-performance.md):
 
 * the boot with parks in place of spinning, `+sbwt none` against
   `very_short`, which the design takes on the Raspberry Pi 4 (the HVF
-  reading is in the item "a park for every idle moment");
-* lock-holder preemption without stage 2: no workload times ERTS's spin
-  time on its own locks.
+  reading is in the item "a park for every idle moment").
 
 The null request with and without the branch-predictor patch, and the
 urgent scheduler's receipts, are outside 0.2 ([plan.md](plan.md)).
