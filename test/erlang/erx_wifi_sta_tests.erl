@@ -51,7 +51,7 @@ no_scan_before_a_country_test() ->
     {Described, Granted} = step(erx_wifi_sta:new(), {chip, description()}),
     ?assertEqual([{chip, {credit, 32}}], Granted),
     ?assertEqual({down, no_country}, radio(Described)),
-    ?assertEqual({Described, [{reply, writer(s), {error, eio}}]}, step(Described, {ctl, writer(s), scan})),
+    ?assertEqual({Described, [{reply, writer(s), {error, enxio}}]}, step(Described, {ctl, writer(s), scan})),
     ?assertEqual({Described, []}, step(Described, {deadline, scan})).
 
 a_country_is_answered_when_the_chip_process_answers_test() ->
@@ -59,7 +59,7 @@ a_country_is_answered_when_the_chip_process_answers_test() ->
     {Starting, Start} = step(Described, {ctl, writer(c), {country, ?CC}}),
     ?assertEqual([{chip, {start, ?CC}}], Start),
     ?assertMatch(#{radio := {down, starting}, country := none}, erx_wifi_sta:view(Starting)),
-    ?assertEqual({Starting, [{reply, writer(s), {error, eio}}]}, step(Starting, {ctl, writer(s), scan})),
+    ?assertEqual({Starting, [{reply, writer(s), {error, enxio}}]}, step(Starting, {ctl, writer(s), scan})),
     ?assertEqual({Starting, []}, step(Starting, {deadline, scan})),
     ?assertEqual({Starting, [{reply, writer(f), {error, ebusy}}]},
                  step(Starting, {ctl, writer(f), {country, <<"FR">>}})),
@@ -81,7 +81,7 @@ a_refused_country_leaves_the_radio_down_test() ->
     {Refused, Actions} = step(Starting, {start_refused, -20}),
     ?assertEqual([{log, {start_refused, -20}}, {reply, writer(c), {error, einval}}], Actions),
     ?assertMatch(#{radio := {down, country_refused}, country := none}, erx_wifi_sta:view(Refused)),
-    ?assertMatch({_, [{reply, _, {error, eio}}]}, step(Refused, {ctl, writer(s), scan})),
+    ?assertMatch({_, [{reply, _, {error, enxio}}]}, step(Refused, {ctl, writer(s), scan})),
     ?assertMatch({_, [{chip, {start, <<"FR">>}}]}, step(Refused, {ctl, writer(c), {country, <<"FR">>}})).
 
 no_firmware_refuses_a_country_test() ->

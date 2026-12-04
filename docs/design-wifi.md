@@ -1199,7 +1199,7 @@ window between it and the next sequence number, at most 32 frames a list
 (`if_bwfm_sdio.c:1077-1093`).
 
 The process answers `erx_bwfm:counts/1` with every drop count of the
-bus and the medium and the mailbox's ready bits counted, within the
+bus, the medium and the seam's core, and the mailbox's ready bits counted, within the
 caller's wait, the source of the chip's counts at `/proc`. The halt bit is the
 firmware's trap, after which it answers nothing: it ends the process as
 `firmware_halt`, the ladder's first rung, so the WiFi domain restarts and
@@ -2521,7 +2521,9 @@ takes effect at the next WiFi domain start; a changed `country=` that
 `reconfigure` reads while the radio is up is kept for that start too. With none configured the
 radio stays down with the
 reason `no_country` at `/proc`, the chip's interface stays down, and
-`ctl`'s `scan` and `ssid` fail with `eio`. The firmware's behaviour
+`ctl`'s `scan` fails with `enxio`, as FreeBSD's net80211 answers a
+scan request while no interface of the radio runs
+(`ieee80211_ioctl.c:2641-2644`), and `ssid` with `eio`. The firmware's behaviour
 with no country set is not verified for the pinned firmware: its
 `country` reads `US` then, but whether it transmits under it is not
 known (F10); until it is, nothing transmits without a country.
@@ -2568,7 +2570,7 @@ domain serves"); each source is asked within a third of
 
 | Path | Every session reads (`visible any`) | Only the machine-wide scope reads (`visible all`) |
 | --- | --- | --- |
-| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped` among them, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`) |
+| `wifi` | the chip (id, revision, firmware and CLM versions, `cap`, `mfp`, country), the radio and why it is down (`no_firmware`, `no_country`, `starting` or `country_refused`), the join machine's state, `want`, and the joined BSS with its SSID, channel, AKM, PMF and signal: what `ifconfig wlan0` shows any FreeBSD user | `wlan0`'s hardware address and its source, `chip` or `random`; the reason of the last join's end, the counters by reason, `bss_dropped` among them, and the chip process's counts, `ind_dropped` among them, `erx_bwfm:counts/1`'s, each reason as its tag's words (`sdpcm checksum`), a firmware status as its number (`escan_status 5`) |
 | `wifi scan` | a listing, one record for each BSS of the table keyed by its address, `hw_address`, as `bt connections` lists its records ([design-bluetooth.md](design-bluetooth.md#inspection)): its SSID, text of at most 32 bytes; its channel, signal and noise in dBm, beacon interval, capability bits and rates; and its elements, the element bytes as the access point sent them, at most what one BSS record of `bwfm_bss_info_max` (2,048 bytes) holds: what `ifconfig wlan0 list scan` lists to any user, and anyone in range of the radio sees | each BSS's verdict ([Choosing a network](#choosing-a-network)) |
 | `wifi networks` | nothing | one record for each known network: its SSID, whether a block, a secret or both make it known, which secrets the holder has for it and never the secret, the SAE-only mark and its state, its priority, and its secret's hold and until when |
 
@@ -2993,7 +2995,8 @@ storage domain's or a link's, or the next choice.
 | the key holder's refusal of a request | a field of the wrong length, a Rejected Groups list of an odd length, an AKM that is not one of the three, a `set` with neither secret; the facet ends the request with `badarg` |
 | `wlankey`'s refusals | a passphrase outside 8 to 63 printable ASCII characters and not 64 hexadecimal digits, an SAE password outside 1 to 128 bytes, an identifier over 64 bytes, an SSID outside 1 to 32 bytes; and the holder's `full` and `unavailable`, printed with the SSID |
 | `ctl` `einval` | a command that is not one of [the tree's](#control-and-inspection), `ssid` and `country` without a valid argument, a country other than two letters `A` to `Z`; and `country` when the firmware refuses it |
-| `ctl` `eio` | `scan` or `ssid` while the radio is down; `country` while it is down for `no_firmware`; `names` when the key holder answers `unavailable` |
+| `ctl` `enxio` | `scan` while the radio is down |
+| `ctl` `eio` | `ssid` while the radio is down; `country` while it is down for `no_firmware`; `names` when the key holder answers `unavailable` |
 | `ctl` `ebusy` | `scan` while a join or a rekey is in progress; `country` while a start is in flight or the radio is up |
 | `ctl` `enotsup` | a command of [the tree's](#control-and-inspection) the build does not serve |
 | a BSS's verdict at `/proc` | `unknown`, `{held, bss \| secret_failed, Until}`, and the refusals `not_wanted`, `no_secret`, `keys_unavailable`, `sae_only`, `no_sae_ext`, `no_h2e`, `pmf_required`, `pmf_unavailable`, `akm_unsupported`, `cipher_unsupported` and `not_open` |
@@ -3673,7 +3676,7 @@ code under test ran.
   Transition Disable mark refuses a PSK impostor through `pending`,
   `unavailable` and a WiFi domain restart, asked again until `kept`.
   The scan's cases: no scan before a country, and `scan` answering
-  `eio`; `country` answered once the chip process answers, the radio
+  `enxio`; `country` answered once the chip process answers, the radio
   `starting` meanwhile, then `up` and the first scan; a refused country
   answering `einval` with the radio down for `country_refused`; `country`
   while starting or up answering `ebusy`; a second `scan` waiting for
@@ -3717,7 +3720,7 @@ code under test ran.
 * **`erx_wifi_fs`**, over the tree with a stand-in station: `scan`
   answered at the scan's end; `country CC` answered when the station
   answers; `einval` for a malformed line and for a country other than
-  two letters `A` to `Z`; `eio` for `scan` while the radio is down;
+  two letters `A` to `Z`; `enxio` for `scan` while the radio is down;
   `enotsup` for a command the build does not serve; a writer's request
   ended with the domain. Seeded: a scan answered at once; a lower-case
   or three-letter country taken; a line over the interface's bound
@@ -4290,6 +4293,7 @@ was not read.
 | --- | --- |
 | `sys/arm/broadcom/bcm2835/bcm2835_sdhci.c` | `28c9af6fa2f549dbfc5bd239b0edd592da2df83833e021f76ff599826d8de56f` |
 | `sbin/ifconfig/ifieee80211.c` | `2365247694a5fce50962a24cc05d3c3db25b64a2526b3d67924b84002dea8261` |
+| `sys/net80211/ieee80211_ioctl.c` | `6de2c2d714b01a491373005baa8ae9ef81d56e80f08af44f173cae315f4f2c66` |
 | `brcmfmac/bcmsdh.c` | `cec9e1a48113b009562d55348e69bfc55bd97caf1baa49fea237ec323988d8d3` |
 | `brcmfmac/cfg80211.c` | `bc08b5b8ca4afef281a53a43610afdf7903ad11106dccd19202afce9c69974bd` |
 | `brcmfmac/chip.c` | `38a2c3e657bdae2467f6077381fbe7171ea0b7fa9bd88a2e10d9a1225c39efbc` |

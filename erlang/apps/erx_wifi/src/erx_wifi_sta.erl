@@ -53,7 +53,7 @@ Of `ctl`'s commands only `scan` and `country` are served; every other answers `e
 -type command() :: scan | {country, country()} | {ssid, ssid()} | {ssid_open, ssid()} | ssid_any
                  | leave | names | reconfigure.
 -doc "A `ctl` command's answer.".
--type answer() :: ok | {error, einval | eio | ebusy | enotsup}.
+-type answer() :: ok | {error, einval | eio | enxio | ebusy | enotsup}.
 -doc """
 What a step takes: an indication of the chip process's (erx_wifi_mlme), the chip's
 description or its report that no firmware is configured, a `ctl` command with its
@@ -157,7 +157,9 @@ ctl(scan, From, #{radio := up, scan := none} = State, Ctx) ->
 ctl(scan, From, #{radio := up, scan := #{waiters := Waiters} = Scan} = State, _Ctx) ->
     {State#{scan := Scan#{waiters := [From | Waiters]}}, []};
 ctl(scan, From, State, _Ctx) ->
-    {State, replies([From], {error, eio})};
+    %% The radio is down, so nothing runs to scan with: FreeBSD's net80211 answers that
+    %% ENXIO (ieee80211_ioctl.c, ieee80211_scanreq); eio on a ctl reads as "unknown".
+    {State, replies([From], {error, enxio})};
 ctl({country, _}, From, #{radio := {down, no_firmware}} = State, _Ctx) ->
     {State, replies([From], {error, eio})};
 ctl({country, Country}, From, #{radio := {down, _}, chip := Chip} = State, _Ctx) ->

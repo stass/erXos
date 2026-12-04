@@ -385,8 +385,9 @@ note({address, Source, Mac}) ->
 note({passed_over, Name, Status}) ->
     log("the firmware refused ~s with ~b; passed over", [Name, Status]).
 
-%% wlan0's hardware address in its colon form, as `ifconfig` prints an ether address: the
-%% one form this log and /proc/wifi (erx_wifi_records) show.
+%% A hardware address in its colon form, as `ifconfig` prints an ether address: the one
+%% form of every address erXos's WiFi shows, wlan0's in this log and at /proc/wifi, and
+%% each BSSID at /proc/wifi/scan (erx_wifi_records).
 -spec address_text(<<_:48>>) -> binary().
 address_text(Mac) ->
     iolist_to_binary(lists:join($:, [io_lib:format("~2.16.0b", [Octet]) || <<Octet>> <= Mac])).

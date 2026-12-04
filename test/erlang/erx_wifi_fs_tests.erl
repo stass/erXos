@@ -96,13 +96,13 @@ a_scan_is_answered_at_the_scans_end_test() ->
     ?assertMatch({ok, 4, _}, reply_within(Second, 1000)),
     stop(S).
 
-%% The station's refusal fails the write: eio for a scan with the radio down.
+%% The station's refusal fails the write: enxio for a scan with the radio down.
 the_stations_refusal_fails_the_write_test() ->
     #{grant := Grant} = S = service(),
     Write = write(Grant, 2, <<"scan">>),
     {scan, From} = taken(1000),
-    answer(From, {error, eio}),
-    ?assertEqual({error, eio}, reply_within(Write, 1000)),
+    answer(From, {error, enxio}),
+    ?assertEqual({error, enxio}, reply_within(Write, 1000)),
     stop(S).
 
 %% `country CC` reaches the station as two upper-case letters and is answered when the

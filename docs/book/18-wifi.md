@@ -2,18 +2,23 @@
 
 > **Status.** Built, with host tests over a stand-in chip: the SDIO
 > host in the storage domain, the chip process's bring-up, its bus and
-> control, the lending of `wlan0` to the network domain, and `/proc/wifi`'s
-> chip and radio. On the Raspberry Pi 4 the host and the bring-up
-> identify the chip, `CYW43455 rev 6`; the Pi 4's images carry the
-> firmware files, and the bring-up past the chip's identity is not yet
-> run on the board. Built as pure Erlang cores with host
-> tests, driving no radio: the station's choice of a network, its join
-> machine, its failure memory, the request module `erx_wifi_keys`, the
-> public half of the WPA3 SAE exchange, the EAPOL-Key codec and the WPA
-> key arithmetic. Designed: the station's process, the key holder, SAE's
-> three functions in OTP's `crypto`, the Transition Disable report, the
-> `/proc` display of verdicts, `wpa_supplicant.conf`, `wlankey` and
-> `ifconfig wlan0`. No WiFi network is joined on a board.
+> control, the lending of `wlan0` to the network domain, the station's
+> process, which sets the country, brings the radio up, scans and keeps
+> the scan's table, the escan's decoding, `/proc/wifi` with the chip,
+> the radio and `want`, `/proc/wifi/scan` with each BSS's verdict, and
+> the `wifi` tree's `ctl` at `/svc/wifi`, which takes `scan` and
+> `country`. On the Raspberry Pi 4 the host and the bring-up identify
+> the chip, `CYW43455 rev 6`, and the Pi 4's images carry the firmware
+> files; a lab probe ran the settings, `country`, `up` and a scan on
+> the board, but the station and the chip process's scanning have not
+> run there. Built as pure Erlang cores with host tests, driving no
+> radio: the station's choice of a network, its join machine, its
+> failure memory, the request module `erx_wifi_keys`, the public half
+> of the WPA3 SAE exchange, the EAPOL-Key codec and the WPA key
+> arithmetic. Designed: joining, the key holder, SAE's three functions
+> in OTP's `crypto`, the Transition Disable report,
+> `wpa_supplicant.conf`, `wlankey` and `ifconfig wlan0`. No WiFi
+> network is joined on a board.
 
 **Background needed.** [Chapter 3](03-erlang.md): processes, NIFs and
 supervisors. [Chapter 6](06-construction.md), section 6.3: state

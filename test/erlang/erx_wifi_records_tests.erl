@@ -162,6 +162,16 @@ the_counts_hold_the_station_s_test() ->
         record(station(#{counts => #{bss_dropped => 936}}), {ok, {self(), #{{ind_dropped, scan_result} => 4}}}),
     ?assertEqual({runtime, {ok, [{<<"bss_dropped">>, 936}, {<<"ind_dropped scan_result">>, 4}]}}, Counts).
 
+%% The seam's core counts a firmware status by its number (erx_bwfm_mlme's counted/1), so a
+%% count's tag may end in an integer or `other`; /proc/wifi still answers, the number as
+%% its decimal words.
+a_firmware_status_count_reads_as_its_number_test() ->
+    Chip = #{{escan_status, 5} => 1, {escan_refused, -4} => 2, {abort_refused, other} => 3},
+    #{attrs := #{counts := Counts}} = record(station(#{counts => #{}}), {ok, {self(), Chip}}),
+    ?assertEqual({runtime, {ok, [{<<"abort_refused other">>, 3}, {<<"escan_refused -4">>, 2},
+                                 {<<"escan_status 5">>, 1}]}},
+                 Counts).
+
 %% Before the first scan `wifi scan` is an empty listing.
 an_empty_listing_before_a_scan_test() ->
     ?assertEqual([], scan_records([])),
