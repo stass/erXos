@@ -6,6 +6,7 @@
 require 'open3'
 require 'optparse'
 require 'tmpdir'
+require_relative '../lib/erx/generated'
 
 # The fuzz target of erx_mini_uart:console_uart/1, the parse of the console's device words
 # that the boot information carries to init's arguments on the Raspberry Pi 4, compiled from
@@ -17,6 +18,9 @@ require 'tmpdir'
 # holds the entry to its line's mark.
 module ErxMiniUartConsoleUartFuzz
   ROOT = File.expand_path('../..', __dir__)
+  # The module includes the generated erx_hw_mini_uart.hrl, in build/gen.
+  Erx::Generated.ensure(root: ROOT)
+  INCLUDE = Erx::Generated.path('erlang/apps/erx/include', root: ROOT)
   MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_uart/src/erx_mini_uart.erl')
   TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_mini_uart_console_uart_fuzz.erl')
   # What each seeded copy says, the text it replaces and the text it plants.
@@ -48,7 +52,8 @@ module ErxMiniUartConsoleUartFuzz
     Dir.mktmpdir('erx-mini-uart-fuzz') do |work|
       module_path = File.join(work, 'erx_mini_uart.erl')
       File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-o', work, module_path, TARGET_SOURCE, stdin_data: '')
+      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-I', INCLUDE, '-o', work, module_path, TARGET_SOURCE,
+                                       stdin_data: '')
       raise output unless status.success?
 
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
