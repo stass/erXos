@@ -328,6 +328,7 @@ Error in process &lt;0.150.0&gt; with exit value:
       <div class="box"><span class="status-tag on">ON</span><strong>Raspberry Pi 4</strong><p>Boots from an SD card, with Ethernet, HDMI and a serial console, at its full 1500 MHz.</p></div>
       <div class="box"><span class="status-tag on">ON</span><strong>In the browser</strong><p>The console above, on an AArch64 emulator.</p></div>
       <div class="box"><span class="status-tag on">ON</span><strong>Domains</strong><p>Storage, network, display and each session run their own Erlang runtime, in user mode.</p></div>
+      <div class="box"><span class="status-tag on">ON</span><strong>PCIe</strong><p>An enumerator in Erlang, in a domain of its own, on QEMU <code>virt</code> and the Pi 4; a USB domain behind it runs an xHCI driver.</p></div>
       <div class="box"><span class="status-tag on">ON</span><strong>Drivers in Erlang</strong><p>Console, virtio block, net, gpu and input, and the Pi's SD card, Ethernet and framebuffer.</p></div>
       <div class="box"><span class="status-tag on">ON</span><strong>Network</strong><p>A TCP/IP stack in Erlang, with DHCP, HTTPS and SSH, which gives rc or runs a command with its exit status.</p></div>
       <div class="box"><span class="status-tag on">ON</span><strong>Graphics</strong><p>Windows, Plan 9's draw protocol and LVGL widgets; the kiosk shows live quotes.</p></div>
@@ -342,8 +343,6 @@ Error in process &lt;0.150.0&gt; with exit value:
     <div class="status-grid">
       <div class="box dash"><span class="status-tag next">NEXT</span><strong>erXos's kernel</strong><p>Begun as host-tested C cores.</p></div>
       <div class="box dash"><span class="status-tag next">NEXT</span><strong>Programs</strong><p>Native programs run in pipelines with Erlang commands; terminal input and sockets come next.</p></div>
-      <div class="box dash"><span class="status-tag next">NEXT</span><strong>F2FS</strong><p>The data file system. Its on-disk reader is written; the file system is next.</p></div>
-      <div class="box dash"><span class="status-tag next">NEXT</span><strong>PCIe</strong><p>An enumerator in Erlang, in a domain of its own, on QEMU <code>virt</code> and the Pi 4.</p></div>
       <div class="box dash"><span class="status-tag next">NEXT</span><strong>Updates</strong><p>A new system goes to the spare slot and commits after a healthy trial boot.</p></div>
       <div class="box dash"><span class="status-tag next">NEXT</span><strong>Raspberry Pi 5</strong><p>The next board.</p></div>
       <div class="box dash"><span class="status-tag next">NEXT</span><strong>USB, Bluetooth and WiFi</strong><p>A USB keyboard works through an xHCI driver in Erlang, on QEMU <code>virt</code> and on the Pi 4, and on <code>virt</code> the Bluetooth domain brings up a controller. A USB stick is served, read and written in a QEMU suite on <code>virt</code>, where root reads a file from its FAT volume at <code>/media/disk0/s1</code> and ejects it with <code>echo eject &gt; /media/disk0/ctl</code>. The Bluetooth domain brings up the on-board controller, advertises, and serves its GATT table to a connected Mac. <code>bleuart</code> gives a BLE client root&rsquo;s <code>rc</code> over Nordic&rsquo;s UART service, turned on and off with <code>service bleuart enable|disable|start|stop</code>; it is on for the development card, off for the published card, tested against Bumble on QEMU and run from a Mac on the Pi 4. On the Pi 4 a USB stick&rsquo;s FAT32 volume is written and read back, still slowly. Pairing on the board and WiFi are next.</p></div>
@@ -583,7 +582,7 @@ diskutil eject /dev/diskN</code></pre>
         </div>
       </article>
     </div>
-    <p class="download-note">Read the <a href="release-notes.html">release notes</a> first: 0.1 is a development preview that runs trusted code only. The console above runs on v64: <a href="v64/LICENSE.txt">license</a>, <a href="v64/NOTICES.txt">third-party code</a>; its terminal is xterm.js: <a href="xterm/LICENSE.txt">license</a>.</p>
+    <p class="download-note">Read the <a href="release-notes.html">release notes</a> first: 0.2 is a development build that runs trusted code only. The notes of 0.1, the earlier preview, are at the <a href="https://github.com/stass/erXos/blob/v0.1/site/release-notes.html"><code>v0.1</code> tag</a>. The console above runs on v64: <a href="v64/LICENSE.txt">license</a>, <a href="v64/NOTICES.txt">third-party code</a>; its terminal is xterm.js: <a href="xterm/LICENSE.txt">license</a>.</p>
   </div>
 </section>
 

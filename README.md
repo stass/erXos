@@ -294,8 +294,8 @@ Eshell V17.1.1 (type help(). for help)
   the board at 1500 MHz, its sustained level, so it keeps full speed
   past the first minute; `/proc/cpufreq/arm/status` shows its state.
   The board needs a bootloader dated 2022-12-01 or later. When the
-  device tree carries no random seed, the system domain seeds its
-  generator from the board's RNG200 hardware entropy source.
+  device tree carries fewer than 32 bytes of random seed, the system domain
+  adds the board's RNG200 hardware entropy source to its generator's seed.
 * Boot images are reproducible, for the QEMU disk image and the Pi 4's
   SD card alike.
 
@@ -477,8 +477,9 @@ Eshell V17.1.1 (type help(). for help)
   output byte-clean, and exits with the command's status. The
   first boot imports the `authorized_keys` of the card's FAT volume into
   root's home. The network suite logs in through a host port forward,
-  and root's login there reboots the machine; `tools/erx boot` gives its
-  guest no network device yet.
+  and root's login there reboots the machine. `tools/erx boot --medium` gives its
+  guest QEMU's user network, with host port 2222 forwarded to the guest's SSH
+  port; `tools/erx boot` with no `--medium` gives its guest no network device.
 * OTP's `ssl` and `inets` are in every domain release, with a trust store
   of five root certificates, which every release with `public_key` carries
   as `priv/cacerts.pem` for `public_key:cacerts_get/0`. Host tests fetch over HTTPS from
@@ -600,7 +601,7 @@ Eshell V17.1.1 (type help(). for help)
 
 0.1, published on the [website](https://stass.github.io/erXos/), is a
 development preview ([plan](docs/plan.md#01-the-preview),
-[release notes](site/release-notes.html)): it prints `development build:
+[release notes](https://github.com/stass/erXos/blob/v0.1/site/release-notes.html)): it prints `development build:
 trusted code only` at boot and must run trusted code only. It runs on
 QEMU `virt` and on a Raspberry Pi 4. Read the release notes' known
 limitations before you put it on a network.
@@ -650,8 +651,14 @@ for download yet; build it as above.
 * `ps` and `top` list your session's processes; `erl` starts an Erlang
   shell, where `erx:i()` prints the machine, its CPUs and processes.
 * Your home directory is `/root` for root, and `/home/NAME` for other
-  users. Files under `/data` and in the home directories survive a power
-  cut once they are closed.
+  users. A change to a file under `/data` or in a home directory reaches
+  the card at the next checkpoint, at most about 5 seconds later, so a power cut
+  loses at most that much; closing a file does not sync it, and `fsync` makes a
+  file's bytes and names durable at once. A file renamed over an old one is
+  the old file whole until the checkpoint that commits the rename and the new
+  file whole after it. All of this holds only where the medium honours flushes;
+  a card that loses writes it acknowledged can lose more
+  ([design-f2fs.md](docs/design-f2fs.md#what-is-durable-when)).
 
 **Doom.** The QEMU release medium and the Pi 4 card carry Doom as
 `/bin/doom`: type `doom` in `rc`. It is an example, not part of erXos: doomgeneric under

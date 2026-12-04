@@ -1367,15 +1367,14 @@ on QEMU `virt`; the SD card, GENET Ethernet and the firmware
 framebuffer on the Raspberry Pi 4), the device NIF with the virtio and
 GENET descriptor forms and the check of every DMA plan, the device tree
 reader's DMA facts, the unit rule, the driver-control facet and both
-drivers' restarts. Built, and unexercised because no PCIe domain runs:
-the give of a PCIe function. Built as pure code with host tests: the
-PCIe enumerator's parts, USB's cores and decoders, the TRB descriptor
-form, and the check of the Pi 4's header map. Built: the root's setting
-of the Pi 4's on-board pins at boot. Designed: the running PCIe
-and USB domains, MSI delivery, virtio over PCIe, the SD controller's
+drivers' restarts. Built: the PCIe domain and a USB domain behind it, with an xHCI driver in
+Erlang on QEMU `virt` and the Pi 4; the give of a PCIe function; USB's cores
+and decoders and the TRB descriptor form. Built as pure code with host tests:
+the check of the Pi 4's header map. Built: the root's setting
+of the Pi 4's on-board pins at boot. Designed: MSI delivery, virtio over PCIe, the SD controller's
 ADMA2 form, the pin driver, which takes over the root's setting of
-pins, the Pi 4's header drivers, `/proc/sensors` and the service that
-sets the processor's clock.
+pins, the Pi 4's header drivers and `/proc/sensors`; the service that sets
+the processor's clock is built, and its readings and caps are designed.
 
 1. **A driver is a process.** Kill the network driver's process
    mid-transfer from the shell; its supervisor restarts it, the device
@@ -1476,9 +1475,9 @@ harness reads; the system partition as an EROFS image with a dm-verity
 hash tree, read only through blocks that pass the tree, and the
 partition's packages served as the `system` tree; the pure FAT reader
 for root's login keys on the card; erXos's F2FS's power-cut harness,
-run on the host. Designed: the slot writer, updates with a trial boot and a
-commit, the reset count, the vault's storage domain, the FAT server, drives
-and the media domain.
+run on the host; the FAT server, the media domain and drives of FAT and EROFS
+volumes. Designed: the slot writer, updates with a trial boot and a
+commit, the reset count, the vault's storage domain and drives' F2FS volumes.
 
 1. **Storage as a service.** Storage runs in a domain of its own, in
    Erlang, over the block driver; a bug in a file system crashes a
@@ -1635,14 +1634,14 @@ cores), chapter 15 (drivers and devices).
 
 **Status.** Built, with host tests, and its bring-up also on QEMU `virt` against a Bumble
 virtual controller, and run on the Pi 4 as far as advertising (the controller comes
-up and a phone's scan sees the board; no connection, GATT access or pairing has run
-there): the H4 framing and HCI codec, the controller
+up, a phone's scan sees the board, a Mac connects and reads its GATT table and
+`bleuart` serves root's shell; pairing has not run there): the H4 framing and HCI codec, the controller
 process with its supervision, the patch reader, advertising data and the identity address,
 the line tree with its keeper, its power cycle and its `line` file grant, the `ble`
 facet's mint, the GATT server with its table and gate, the registry, the serial
-service's declaration, and pairing and bonding. Designed: connections, GATT and pairing
-on the Pi 4, advertised service UUIDs, an installed app's `ble` grant, a service's state belonging to
-its handler, the app that handles the serial service, and tests against a Bumble peer.
+service's declaration, and pairing and bonding. Built: `bleuart`, root's shell over the serial service. Designed: pairing
+on the Pi 4, an installed app's `ble` grant, a service's state belonging to
+its handler and tests against a Bumble peer that pairs.
 
 1. **Bluetooth Low Energy, peripheral first.** What the role is, what
    erXos offers a phone that connects to it, and what it does not offer.

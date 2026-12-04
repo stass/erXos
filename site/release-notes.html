@@ -222,7 +222,8 @@
       transport and authentication included, runs with root's authority on
       port 2222, so a flaw in it that is reached before login is root's
       session. The host key is a plain file on <code>/data</code> and may
-      come from a weak seed when the boot has no random seed. A flood of
+      come from a weak seed: the boot that makes it prints
+      <code>erx: entropy: quality: low</code> when its seed is short. A flood of
       unauthenticated connections can refuse others. A separate SSH domain on
       port 22 comes in 0.3.</li>
       <li><strong>Root's session reaches all of <code>/data</code>,</strong>

@@ -2,7 +2,7 @@
 
 > **Status.** Built, with host tests, and its bring-up also on QEMU
 > `virt` against a Bumble virtual controller, and run on the Raspberry
-> Pi 4 as far as advertising: the
+> Pi 4 as far as a connection, GATT access and `bleuart`: the
 > H4 framing and the HCI codec, the controller process with its
 > supervision, the patch reader, the advertising data with the
 > served services' UUIDs, the identity address, the line tree with its keeper in the system domain, its
@@ -13,16 +13,16 @@
 > attaches a handler to a service and delivers each write to it; the
 > serial service's declaration and its table, the client library an
 > app handles a service with and the serial service's byte stream over
-> it, tested on the host only; and pairing and bonding
+> it, tested on the host; and pairing and bonding
 > with the pairing window and the bond store. On the Pi 4 the controller
 > comes up and a phone's scan sees the board advertising under the name
 > `erxos`, and a Mac connects to it, discovers its GATT table and has a
 > read of the serial service's write-only characteristic refused; an echo
-> through an app and pairing have not run on the board. Designed: an installed app's own `ble` grant, the rule that a service's
+> through an app and pairing have not run on the board. Built: `bleuart`, root's shell over the serial
+> service, a row of the start table, tested on QEMU `virt` against a Bumble central and run from a Mac
+> and from a Bumble peer on a dongle on the Pi 4. Designed: an installed app's own `ble` grant, the rule that a service's
 > state belongs to its handler beyond its owner's check of sets and
-> notifications, `bleuart`, root's shell over the serial service,
-> and tests against a Bumble peer that scans, connects, reads, streams
-> and pairs. Also designed and not built: the control tree's place at
+> notifications, and tests against a Bumble peer that pairs. Also designed and not built: the control tree's place at
 > `/svc/bluetooth` and the `btpair` command, without which no
 > image can pair; an id for each bond, which a handler hears in place of
 > an address, and the list of bonds; a service's own octets in the
@@ -94,7 +94,7 @@ The design offers a phone four things
 
 Of these, the advertised name and services, the table of characteristics
 with the level each requires, and pairing and bonding are built. The app
-side of characteristics and the serial stream are designed and not built.
+side of characteristics and the serial stream are built and tested on the host and on QEMU.
 
 The central role, which scans and connects, is designed as a later
 stage with two users: HID over GATT, for keyboards and mice, and apps
@@ -233,8 +233,7 @@ table, on by default on a builder's own card and off on the published
 one, where `service bleuart enable` turns it on
 ([chapter 23](23-apps.md#2312-what-starts-without-a-person)), and a
 release manifest cannot grant its line. While it is off the machine
-does not advertise the serial service. `bleuart` is designed and not
-built.
+does not advertise the serial service. `bleuart` is built.
 
 The build makes a release of the stack, `erx_bt`, for a domain named
 `bt`. The Raspberry Pi 4's development manifest names that domain and
@@ -503,7 +502,7 @@ configuration and one function. The declarations, the table, the gate,
 the registry and pairing are **Built**, with host tests. What is
 designed and not built is said where it comes up: an installed app's
 own grant, the rule that a service's state belongs to its handler, the
-app that handles the serial service, the control tree's place and
+control tree's place and
 grant, the bonds' ids, the advertised payload and apps as centrals.
 
 The maker of a device plugs in at four places, each with one home
@@ -829,7 +828,7 @@ the controller. Above the controller, a table built once from checked-in
 declarations, one gate and pairing in a window someone opens decide
 what a phone may do. This is built and tested on the host, and its
 bring-up on QEMU against a Bumble controller, and on the Pi 4 it
-advertises, but no phone has connected, read or paired there; an
+advertises, a Mac connects, discovers and reads, and `bleuart` serves root's shell, but no phone has paired there; an
 installed app's grant, a service's handler as the owner of its state
 and advertised service UUIDs are designed. So is the rest of what a
 device's maker uses: the control tree at `/svc/bluetooth` with `btpair`, a

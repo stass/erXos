@@ -12,11 +12,13 @@
 > display domain; the give of a PCIe function; USB's cores and
 > decoders and the TRB descriptor form. Built as pure code with host
 > tests: the check of the Pi 4's header map. Built: the root's setting
-> of the Pi 4's on-board pins at boot. Designed: MSI delivery, virtio
+> of the Pi 4's on-board pins at boot. Built: the service that sets the processor's
+> clock, which holds each clock at its sustained level, and `/proc/cpufreq`.
+> Designed: the clock's readings, its caps, `/svc/cpufreq/ctl`, MSI delivery, virtio
 > over PCIe, the SD controller's ADMA2 form, the device NIF's FIFO
 > runs and its posting of many buffers in one call, the pin driver, which
 > takes over the root's setting of pins, the Pi 4's header drivers,
-> `/proc/sensors`, the service that sets the processor's clock, and
+> `/proc/sensors`, and
 > recovery ladders in every driver's core, with paced resets and
 > restarts and fault injection at every layer.
 
@@ -877,10 +879,11 @@ The rate of a processor's clock decides how much work it does in a
 slice of time, and on many boards software must ask for the rate. The
 Pi 4's firmware runs the cores at 1500 MHz for the first minute after
 power-on. From then on it runs them at 600 MHz unless the operating
-system has set a rate through the mailbox. erXos sets none, so a Pi 4
-does CPU-bound work 2.5 times slower after its first minute.
+system has set a rate through the mailbox. erXos's frequency service sets the sustained rate at boot, so a Pi 4
+keeps its 1500 MHz past the first minute and does CPU-bound work 2.5 times
+faster than on a card that sets none.
 
-The design removes that with a model that is not the Pi's alone
+The service's model is not the Pi's alone
 ([design-frequency.md](../design-frequency.md#the-construction-bounds-and-the-cheapest-level-that-is-fast-enough)).
 In it a **CPU clock** is the processors that share one control of how
 fast they run, together with that control. A **level** is a number on
@@ -911,8 +914,9 @@ what it asked for, what the firmware said it set, and the measured rate
 among the readings. It shows them at `/proc/cpufreq`, and it sets the
 level again only when the firmware lost the setting and reports no
 limit of its own. Root limits a clock by writing one line to
-`/svc/cpufreq/ctl`. The service, its rows and `/proc/cpufreq` are built;
-the readings and `/svc/cpufreq/ctl` are designed.
+`/svc/cpufreq/ctl`. The service, which holds its own floor at the sustained level, its rows and
+`/proc/cpufreq` are built and measured on the Pi 4; the readings, the caps and
+`/svc/cpufreq/ctl` are designed.
 
 ## 15.9 What fails, and what it reaches
 

@@ -15,13 +15,13 @@
 > the EROFS reader in every runtime reads only blocks that pass the
 > tree, and the storage domain serves the partition's packages as the
 > `system` tree. The pure FAT reader that finds root's login keys on
-> the card is built.
+> the card is built. So are drives: the media domain serves the FAT and EROFS
+> volumes of a USB stick or a second disk at `/media`, ejects them, mounts them
+> in a session, and `fsck_fat` and `newfs_msdos` check and make a FAT volume
+> over a drive's raw sectors, `fsck_fat` repairing as well as checking.
 > **Designed:** the slot writer, updates with a trial boot and a
-> commit, the reset count, the vault's storage domain, drives, whose
-> FAT and EROFS volumes the media domain serves at `/media`, checking
-> and repairing a drive's FAT volume with `fsck_fat` over its raw sectors,
-> making one with `newfs_msdos`,
-> the metadata cache that F2FS and the FAT server share,
+> commit, the reset count, the vault's storage domain, drives that carry an
+> F2FS volume, the metadata cache that F2FS and the FAT server share,
 > the SD driver's discard, high speed on the SD card, block drivers that reset their devices and
 > restart without ending their domain, and a storage domain that reports ready before its
 > volume mounts, its grants holding requests until it has.
@@ -734,7 +734,7 @@ Since the batches
 keep every cluster in one file only on a volume that starts so, it
 mounts a volume writable only after checking that no two names share a
 cluster and that every directory's `..` names its parent. The FAT server
-is designed and not built.
+is built.
 
 A volume that fails those conditions mounts read-only. One that a
 pulled stick left marked dirty, and that is otherwise consistent, has
@@ -760,7 +760,7 @@ any it cannot name. So a stick pulled during a repair loses nothing,
 and the next run finishes it. The repair is accepted only if the FAT
 server's own ownership check passes on its result, so a repaired volume
 mounts writable. Any other program, a `dd` or a user's own repairer, can
-open the same files. This is designed and not built.
+open the same files. This is built.
 
 `newfs_msdos` makes a FAT16 or FAT32 volume on the same files, or in an
 image, with FreeBSD's command line
@@ -788,7 +788,7 @@ last, after a flush, so it holds its old bytes until every other sector
 is written. Formatting a stick's `data` file gives a stick with no partition table,
 which erXos and FreeBSD read; making a table is `gpart`'s job. The FAT
 server's test images come from both this formatter and fsimg, each
-checking the other. This is designed and not built.
+checking the other. This is built.
 
 ### 16.5.2 Drives
 
@@ -824,8 +824,8 @@ a **volume**, gets
 one process, in which a probe that follows FreeBSD's `fstyp` names its
 file system from its own bytes, so a stick formatted as exFAT or ext4
 is refused by that name, and the volume is then mounted: FAT behind
-the FAT server, EROFS behind the same decoder the system uses, and
-erXos's F2FS behind its volume process. Sessions that hold the
+the FAT server and EROFS behind the same decoder the system uses; a drive's F2FS
+volume, behind a volume process of its own, is designed and not built. Sessions that hold the
 `media` facet, which each board's manifest grants root's session
 alone, see the
 drives at `/media/disk0/s1` and so on, beside
@@ -872,9 +872,9 @@ system's own images unchanged. Compressed EROFS images are refused by
 name. No drive serves littlefs: the probe names a littlefs stick and
 refuses it, as it refuses any format it has no module for
 ([design-drives.md, littlefs, named and
-refused](../design-drives.md#littlefs-named-and-refused)). Drives are designed
-and not built; the USB stick's transport and its medium's lifetime
-are built, and so is the virtio device process's medium reference.
+refused](../design-drives.md#littlefs-named-and-refused)). Drives are built for FAT and EROFS
+volumes, with the USB stick's transport, its medium's lifetime and the virtio
+device process's medium reference; a drive's F2FS volume is designed and not built.
 
 ### 16.5.3 The SD host controller
 
