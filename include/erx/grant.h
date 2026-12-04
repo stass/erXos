@@ -27,8 +27,13 @@
  * (chokepoint grant-effective-opaque): erx_grant_effective fills them and
  * erx_grant_effective_read gives the grant back. So a declared grant assigned, passed by
  * pointer, wrapped in braces or given as a designated member where an effective grant is
- * wanted does not build; a cast or copy of a whole struct into one, and one zeroed or
- * never filled, are left to review.
+ * wanted does not build; a cast or copy of a whole struct into one is left to review, and
+ * one never filled to the compiler (-Wuninitialized-const-pointer). The bytes hold the
+ * period as its distance above ERX_PERIOD_MIN, so a value zeroed rather than made reads
+ * back as quota 0 over ERX_PERIOD_MIN on no CPU: never a period of 0 to divide by, and
+ * refused where it is used, by the empty CPU set or the rate of 0 (the Fiasco domain row,
+ * the group's configuration, the boot page's pool). Only erx_grant_effective writes any
+ * other value.
  */
 typedef struct erx_grant_effective {
 	_Alignas(erx_share_t) unsigned char grant_opaque[sizeof(erx_share_t)];
@@ -120,17 +125,20 @@ erx_grant_effective(const erx_share_t *grant, uint64_t cpus, erx_grant_effective
 	most = erx_grant_most_ns(narrowed.period_ns, narrowed.cpuset);
 	if (narrowed.quota_ns != ERX_QUOTA_NONE && narrowed.quota_ns > most)
 		narrowed.quota_ns = most;
+	/* May wrap for an uncapped grant, whose period is not range-checked; the read undoes it. */
+	narrowed.period_ns -= ERX_PERIOD_MIN;
 	__builtin_memcpy(effective->grant_opaque, &narrowed, sizeof(narrowed));
 	return (NULL);
 }
 
-/* The effective grant erx_grant_effective wrote. */
+/* The effective grant erx_grant_effective wrote, its period restored. */
 static inline erx_share_t
 erx_grant_effective_read(const erx_grant_effective_t *effective)
 {
 	erx_share_t grant;
 
 	__builtin_memcpy(&grant, effective->grant_opaque, sizeof(grant));
+	grant.period_ns += ERX_PERIOD_MIN;
 	return (grant);
 }
 

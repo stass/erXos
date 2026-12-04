@@ -73,6 +73,26 @@ good_inputs(void)
 	    .limits = { .max_frame = 9 } });
 }
 
+/*
+ * A grant zeroed rather than made by erx_grant_effective: its bytes decode to quota 0 over
+ * ERX_PERIOD_MIN on no CPU, so the page carries a rate of 0, which the pool refuses, rather
+ * than a period of 0 to divide by.
+ */
+static void
+test_zeroed_grant(void)
+{
+	const erx_grant_effective_t zeroed = { 0 };
+	erx_boot_inputs_t inputs = good_inputs();
+	erx_boot_view_t view;
+	erx_boot_pool_t pool;
+
+	CHECK(erx_grant_effective_read(&zeroed).period_ns == ERX_PERIOD_MIN, "a zeroed grant: a period other than ERX_PERIOD_MIN");
+	CHECK(erx_boot_info_build(&inputs, &zeroed, page, sizeof(page)) == ERX_BOOT_INFO_OK, "a zeroed grant: no page");
+	CHECK(erx_boot_info_read(page, sizeof(page), &view) == ERX_BOOT_INFO_OK, "a zeroed grant: the page is refused");
+	CHECK(view.info.rate_mcpu == 0, "a zeroed grant: a rate of %u", view.info.rate_mcpu);
+	CHECK(erx_boot_pool_plan(&view.info, &pool) != NULL, "a zeroed grant: the pool is accepted");
+}
+
 static void
 test_round_trip(void)
 {
@@ -889,6 +909,7 @@ main(int argc, char **argv)
 		return (2);
 	test_framebuffer_record();
 	test_round_trip();
+	test_zeroed_grant();
 	test_domain_pid();
 	test_strings_limit();
 	test_too_small();
