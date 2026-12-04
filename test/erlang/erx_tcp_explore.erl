@@ -709,9 +709,15 @@ taken(#in{seq = Seq, ack = Ack, flags = Flags, data = Data, opts = Opts} = In, T
         true -> dropped
     end.
 
-%% The sequence number the window update sees: past what trimming drops below rcv_nxt
-%% (tcp_input.c's `th_seq += todrop`).
-seen(#in{seq = Seq, data = Data}, #tcb{rcv_nxt = RcvNxt}) ->
+%% The sequence number the window update sees: in SYN-RECEIVED past a SYN before rcv_nxt,
+%% which the trim removes first (tcp_input.c:2260-2268, the peer's SYN-ACK completing a
+%% simultaneous open; a synchronized state drops a SYN earlier, at :2201), then past what
+%% trimming drops below rcv_nxt (`th_seq += todrop`).
+seen(#in{seq = Seq0, flags = Flags, data = Data}, #tcb{state = State, rcv_nxt = RcvNxt}) ->
+    Seq = case State =:= syn_received andalso Flags band ?TH_SYN =/= 0 andalso Seq0 < RcvNxt of
+              true -> Seq0 + 1;
+              false -> Seq0
+          end,
     Seq + min(max(RcvNxt - Seq, 0), byte_size(Data)).
 
 %% RFC 5961 section 5.2's lowest acceptable ACK, raised to just past the ISS until snd_una is

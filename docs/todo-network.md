@@ -390,15 +390,6 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   does; FreeBSD's connect also returns the first EHOSTUNREACH (`tcp_usrreq.c:540`), which
   the stack does not.
 
-* [High] erx_net TCP, the explorer's `window` dimension at its full depth 5
-  (`ERX_TCP_EXPLORE=full`, `test/erlang/erx_tcp_explore_tests.erl`, `dimension_runs_test_`; the
-  landing gate's depth 3 does not reach it): property `sent_within_peer_window` fails, with and
-  without sequence wrap, on `[connect, SYN (below), SYN-ACK (just_below, ack at_max), ACK (seq
-  at, ack at_una, win_zero), send]`: after the zero window the 4-byte `send` is transmitted at
-  snd_una, a 4-byte segment where the property allows at most a 1-byte probe. Either
-  `erx_tcp_output` sends into a zero window after a simultaneous open or the explorer's peer
-  model (`window_offered/5`, which takes the first window from the SYN's own right edge) judges
-  a window the stack did not take; not yet told apart.
 * [Medium] erx_net TCP explorer (`test/erlang/erx_tcp_explore.erl`): the sack run requires only
   hits a connection without SACK also gives. Add a property that judges a scoreboard hole (a
   hole is retransmitted before new data, say) and require it; a hole first appears at depth 4,
