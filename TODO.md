@@ -299,7 +299,7 @@ document's "residual risks accepted" paragraph.
 * [Inspection and logging](docs/todo-inspection.md#planned-features): the inspector, /proc, logging and the live tree.
   9 items (1 High, 8 Low).
 * [Website and book](docs/todo-site.md#planned-features): the website, the book and the user guide.
-  18 items (8 Medium, 10 Low).
+  19 items (9 Medium, 10 Low).
 * [Build, tooling and tests](docs/todo-build.md#planned-features): the build, the host tools, the test harnesses and the gates.
   11 items (7 Medium, 4 Low).
 

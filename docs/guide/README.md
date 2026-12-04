@@ -8,6 +8,9 @@ the ground up.
 
 ## Using erXos
 
+* [Getting started](getting-started.md): from nothing to the console, the kiosk
+  and an SSH login, on QEMU from a clean clone and on a Raspberry Pi 4 from
+  the published card.
 * [Raspberry Pi 4](raspberry-pi-4.md): write the card, boot the board,
   check its SD card and Ethernet, load code over SSH, and netboot builds
   from a Mac.
@@ -25,8 +28,8 @@ the ground up.
   Fiasco in plain words, which of them a development build makes moot and
   which still matter.
 
-Building the system and running it in QEMU is in the
-[top-level README](../../README.md#getting-started).
+Building the system and running it in QEMU is in
+[Getting started](getting-started.md).
 
 ## Developing erXos
 

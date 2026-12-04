@@ -1664,8 +1664,8 @@ website's browser demo runs 0.1's image.
   browser demo ([site/README.md](../site/README.md)); the QEMU medium is
   built from source.
 * **Documentation.** The getting-started steps for the Pi and for QEMU
-  are in the README, grown from its "Boot erXos" and "Raspberry Pi 4 SD
-  card" and from
+  are in [the getting-started guide](guide/getting-started.md), grown from
+  the README's "Boot erXos" and "Raspberry Pi 4 SD card" and from
   [the Raspberry Pi 4 guide](guide/raspberry-pi-4.md).
   The release notes are a page the website publishes beside the
   downloads, its source under `site/`. They carry 0.1's known

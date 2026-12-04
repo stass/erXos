@@ -609,60 +609,13 @@ To work on erXos, start with the
 [developer's guide](docs/guide/developing.md): the loop from setup to a
 landed change, with pages on loading code, debugging, tracing and testing.
 
-**Raspberry Pi 4.** You need a 4 GB Pi 4, a microSD card of at least 1 GB,
-an Ethernet cable and, for the kiosk, a screen on the HDMI0 port. A 3.3 V
-USB-serial adapter gives you the console
-([the wiring](docs/guide/raspberry-pi-4.md#what-you-need)).
+**Step by step.** [Getting started](docs/guide/getting-started.md) takes you from
+nothing to the console, the kiosk and an SSH login twice: on QEMU from a
+clean clone, and on a Raspberry Pi 4 from the published card, including how
+to put your public key on the card or the QEMU medium, since the published
+images carry no login key. Port 2222, not 22, is where SSH listens.
 
-1. Download the card image from the website, or build it with
-   `make pack PLATFORM=raspi4b` (see
-   [Raspberry Pi 4 SD card](#raspberry-pi-4-sd-card)). The build record
-   beside it names the unpacked card's SHA-256: check it with
-   `xz -dc sdcard.img.xz | shasum -a 256`.
-2. The Pi's bootloader must be from 2022-12-01 or later; the steps to
-   update it are in
-   [the Raspberry Pi 4 guide](docs/guide/raspberry-pi-4.md#update-the-bootloader-once).
-3. Write the card, a `.img.xz` file of 718 MiB unpacked, to a microSD
-   card of 1 GB or more. Raspberry Pi Imager writes the `.img.xz` as it
-   is. Or, on macOS, with `diskN` the card in `diskutil list` (everything
-   on it is erased, so check the size twice) and Homebrew's `xz`:
-
-   ```sh
-   diskutil unmountDisk /dev/diskN
-   xz -dc sdcard.img.xz | sudo dd of=/dev/rdiskN bs=4m
-   diskutil eject /dev/diskN
-   ```
-
-4. To log in over SSH, put your public key on the card before the first
-   boot: copy a file named `authorized_keys`, with one `ssh-ed25519` key
-   per line, to the root directory of the FAT volume labelled `ERXOS`.
-   On macOS, insert the card again, then:
-
-   ```sh
-   cp ~/.ssh/id_ed25519.pub /Volumes/ERXOS/authorized_keys
-   diskutil eject /Volumes/ERXOS
-   ```
-
-   The published card has no key, so without this file no SSH login
-   works. The first boot copies its keys into root's home,
-   `/root/.ssh/authorized_keys`, and from then on SSH reads only that
-   copy: edit it to add or remove a key, or delete it to take the card's
-   file again at the next boot.
-5. Put the card in the Pi, connect the Ethernet cable and the screen,
-   and power it. The serial console shows the banner and the shell's
-   `%` prompt within a minute; the screen shows the kiosk, a clock with a
-   quotes panel.
-6. From another machine on the same network:
-
-   ```sh
-   ssh -p 2222 root@BOARD-ADDRESS
-   ```
-
-   You get `rc`, the command shell. Port 2222, not 22, is where 0.1
-   listens. BOARD-ADDRESS is the address your network's DHCP server gave
-   the board; your router lists it.
-
-**QEMU.** From a clone of the repository,
+**The QEMU medium.** From a clone of the repository,
 
 ```sh
 make pack PLATFORM=qemu-virt
