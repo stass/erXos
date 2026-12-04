@@ -72,8 +72,31 @@ module Erx
     WIFI_CLM = cypress_file('cypress-wifi-cyfmac43455-clm', 'cyfmac43455-sdio.clm_blob')
     WIFI_NVRAM = cypress_file('cypress-wifi-brcmfmac43455-nvram', 'brcmfmac43455-sdio.txt')
 
+    # The directory of a board's boot partition beside its image (BootPartition::PARTITION).
+    # A file of the boot partition is judged at its place there, boot/NAME, since the rows
+    # below accept its license for the files the packer places in that partition on their
+    # own, outside every executable and every EROFS image, and for no other.
+    BOOT_PARTITION = 'boot'
+
+    # The Raspberry Pi firmware, under Broadcom's binary license, each file as deps.lock
+    # pins it, in every build kind: files of a board's boot partition.
+    BOOT_FIRMWARE = { 'rpi-firmware-start4' => 'start4.elf', 'rpi-firmware-fixup4' => 'fixup4.dat',
+                      'rpi-firmware-license' => 'LICENCE.broadcom' }.map do |source, name|
+      Row.new(status: DependencyStatus::PERMANENT, label: "#{source} #{name}",
+              licenses: ['LicenseRef-Broadcom-firmware'].freeze, path: "#{BOOT_PARTITION}/#{name}",
+              build_kinds: BuildKind::ALL)
+    end.freeze
+
+    # The Pi 4's device tree, compiled from Linux's GPL-2.0 source (BoardTree), which ships
+    # in the boot partition as a file of its own with that source and GPL-2.0's text beside
+    # it, in every build kind.
+    BOARD_TREE = %w[bcm2711-rpi-4-b.dtb bcm2711-rpi-4-b.dts LICENSE.linux-dts].map do |name|
+      Row.new(status: DependencyStatus::PERMANENT, label: "linux-dts #{name}", licenses: ['GPL-2.0'].freeze,
+              path: "#{BOOT_PARTITION}/#{name}", build_kinds: BuildKind::ALL)
+    end.freeze
+
     # The closed table of such inputs (docs/design.md, "Licenses and notices").
-    TABLE = [EXAMPLE, BT_PATCH, WIFI_FIRMWARE, WIFI_CLM, WIFI_NVRAM].freeze
+    TABLE = [EXAMPLE, BT_PATCH, WIFI_FIRMWARE, WIFI_CLM, WIFI_NVRAM, *BOOT_FIRMWARE, *BOARD_TREE].freeze
 
     module_function
 

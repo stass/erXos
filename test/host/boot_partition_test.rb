@@ -17,6 +17,43 @@ class BootPartitionTest < Minitest::Test
   ROOT = File.expand_path('../..', __dir__)
   PI = Erx::Platform.load(root: ROOT, name: 'raspi4b')
 
+  # The card's boot partition passes the closure's license check (LicenseCheck) with every
+  # file the layout places there: the firmware under Broadcom's license, the board's tree
+  # under GPL-2.0, BL31 under TF-A's, and erXos's own config.txt, cmdline.txt and overlay.
+  def test_the_partitions_files_pass_the_license_check
+    BUILD_KINDS.each do |kind|
+      names = card_names(kind)
+      assert_includes names, 'start4.elf'
+      assert_includes names, 'bcm2711-rpi-4-b.dtb'
+      assert_includes names, 'overlays/uart3.dtbo'
+      Erx::BootPartition.check_licenses(names, platform: PI, build_kind: kind, dependencies: dependencies, root: ROOT)
+    end
+  end
+
+  # The seed: a file of the boot partition recorded under GPL-2.0 other than the board's
+  # tree, the firmware's start4.elf as a deps.lock that pinned it so would record it, is
+  # refused, naming the file and its license; so is a file whose provenance the layout
+  # does not know.
+  def test_a_partition_file_recorded_under_gpl_is_refused
+    real = dependencies
+    gpl = Object.new
+    gpl.define_singleton_method(:pinned) do |id|
+      source = real.pinned(id)
+      id == 'rpi-firmware-start4' ? source.merge('license' => 'GPL-2.0-only') : source
+    end
+    error = assert_raises(Erx::Error) do
+      Erx::BootPartition.check_licenses(card_names('development'), platform: PI, build_kind: 'development',
+                                                                   dependencies: gpl, root: ROOT)
+    end
+    assert_match(/rpi-firmware-start4 start4\.elf \(GPL-2\.0-only\): license expression has no permitted grant/,
+                 error.message)
+    error = assert_raises(Erx::Error) do
+      Erx::BootPartition.check_licenses(['stray.bin'], platform: PI, build_kind: 'development',
+                                                       dependencies: real, root: ROOT)
+    end
+    assert_match(/stray\.bin has no recorded provenance/, error.message)
+  end
+
   # The Pi 4's card (docs/design-header-io.md, "Verification"): the firmware's settings of
   # the boot description's table first, enable_uart on every card and the ARM's JTAG on a
   # development card; BSC1's, UART3's and SPI0's pins from the header map, none for the
@@ -486,6 +523,20 @@ def test_refuses_a_file_the_volume_cannot_hold
 end
 
   private
+
+  BUILD_KINDS = %w[development release].freeze
+
+  def dependencies = Erx::Dependencies.new(root: ROOT, runner: Erx::Runner.new(owner_root: ROOT, log_dir: File.join(ROOT, 'build/logs')))
+
+  # The names of a card's boot partition of kind, as plan lays them out; the paths are
+  # not read.
+  def card_names(kind)
+    tree = Erx::BoardTree::Built.new(board: '/b/board.dtb', source: '/b/board.dts', license: '/b/LICENSE',
+                                     model: '/b/model.dtb', overlays: { 'uart3' => '/b/uart3.dtbo' })
+    firmware = Erx::BootPartition::FIRMWARE.to_h { |id| [dependencies.pinned(id).fetch('filename'), "/f/#{id}"] }
+    Erx::BootPartition.plan(platform: PI, build_kind: kind, bootable: '/i/kernel', bl31: '/t/bl31.bin',
+                            bl31_license: '/t/license.rst', tree: tree, firmware: firmware).keys
+  end
 
   FSIMG = Erx::Fsimg.locate(root: ROOT)
 

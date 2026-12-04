@@ -16,6 +16,9 @@ require_relative 'boot_partition_settings'
 require_relative 'build_kind'
 require_relative 'bounded_file'
 require_relative 'json_input'
+require_relative 'license_check'
+require_relative 'dependency_status'
+require_relative 'origin'
 require_relative 'build_path'
 require_relative 'dependencies'
 require_relative 'device_kinds'
@@ -537,6 +540,59 @@ module Erx
       CardSettings::Card.new(arm_clock_hz: (platform.arm_clock_hz if bench), memory_mib: total_mem_mib(platform))
     end
 
+    # The license a file of the boot partition is recorded under, with the status and
+    # label it is registered under (LicenseCheck): name is its name in the partition.
+    Licensed = Data.define(:name, :status, :label, :license)
+
+    # Judges each of names, the files of a boot partition on platform, by the closure's one
+    # license rule (LicenseCheck.select) at its place, boot/NAME, and raises at the first
+    # refused, naming it and its license (docs/design.md, "Licenses and notices"). The
+    # bootable file is not judged here: it is the image's, whose closure the pack has judged
+    # (PackProvenance), or on a set another system's kernel, which no published medium holds.
+    def check_licenses(names, platform:, build_kind:, dependencies:, root:)
+      names.reject { |name| name == KERNEL }
+           .map { |name| licensed(name, platform: platform, dependencies: dependencies, root: root) }
+           .each do |file|
+        LicenseCheck.select(file.license, status: file.status, label: file.label,
+                                          path: "#{LicenseCheck::BOOT_PARTITION}/#{file.name}", build_kind: build_kind)
+      end
+    end
+
+    # The recorded license of name, a file of the layout (plan): a fetched artifact's is its
+    # deps.lock pin's, the firmware's, BL31's and the board tree's; config.txt and
+    # cmdline.txt are erXos's, written by this module; an overlay is compiled from erXos's
+    # source, whose SPDX declaration it takes. Any other name has no recorded provenance.
+    def licensed(name, platform:, dependencies:, root:)
+      board = BoardTree.board(platform)
+      firmware = FIRMWARE.find { |id| dependencies.pinned(id).fetch('filename') == name }
+      overlay = name[%r{\Aoverlays/(.+)\.dtbo\z}, 1]
+      case name
+      when CONFIG, CMDLINE then own_file(name, Attribution::ERXOS_LICENSE)
+      when ARMSTUB, ARMSTUB_LICENSE then pinned_file(name, Bl31::SOURCE_ID, dependencies)
+      when board.file, BoardTree.source_file(board), BoardTree::LICENSE_FILE
+        pinned_file(name, BoardTree::SOURCE_ID, dependencies)
+      else
+        return pinned_file(name, firmware, dependencies) if firmware
+        raise Error, "boot partition: #{name} has no recorded provenance" unless board.overlays.key?(overlay)
+
+        source = board.overlays.fetch(overlay)
+        license = Attribution.spdx(BoundedFile.read(File.join(root, source), maximum: MAX_FILE)) ||
+                  raise(Error, "boot partition: #{name}'s source #{source} declares no license")
+        own_file(name, license)
+      end
+    end
+    private_class_method :licensed
+
+    def own_file(name, license) = Licensed.new(name: name, status: DependencyStatus::PERMANENT, label: "erXos #{name}",
+                                               license: license)
+    private_class_method :own_file
+
+    def pinned_file(name, id, dependencies)
+      source = dependencies.pinned(id)
+      Licensed.new(name: name, status: source.fetch('status'), label: "#{id} #{name}", license: source.fetch('license'))
+    end
+    private_class_method :pinned_file
+
     # The plan and the build record of bootable's partition on platform: BL31 and the
     # board's tree built, the firmware as deps.lock pins it, verified against its pinned
     # hashes.
@@ -550,6 +606,7 @@ module Erx
                   bl31: Bl31.ensure(root: root, runner: runner, compiler: compiler, linker: linker),
                   tree: BoardTree.build(root: root, runner: runner, platform: platform, compiler: compiler, revision: revision)
                                  .then { |built| boot_cpu_only ? BoardTree.boot_cpu_only(built, runner: runner) : built })
+      check_licenses(plan.keys, platform: platform, build_kind: build_kind, dependencies: dependencies, root: root)
       [plan, record(root: root, runner: runner, revision: revision, platform: platform,
                     firmware: pinned.map(&:first), compiler: compiler, linker: linker, bootable_record: bootable_record)]
     end
