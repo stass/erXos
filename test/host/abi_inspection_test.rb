@@ -157,6 +157,17 @@ class AbiInspectionTest < Minitest::Test
     model(attr + "  tuple bad #{(['index'] * 16).join(' ')}\n")
   end
 
+  # A list keyed by a closed set holds at most one element a member of it, so its
+  # maximum is that set's size, derived from its atoms type, never written twice.
+  def test_a_lists_maximum_may_be_the_size_of_an_atoms_type
+    attr = with_attr('n keyed reporters kernel visible any build all projections shell')
+    keyed = model(attr + "  atoms why short long odd\n  tuple why_count why index\n  list keyed why_count why\n")
+    assert_equal 3, keyed.inspection.types.fetch('keyed').maximum
+    assert_refused(attr + "  tuple why_count index index\n  list keyed why_count why_count\n",
+                   /why_count is not an atoms type/)
+    assert_refused(attr + "  list keyed index nothing\n", /nothing is not an atoms type/)
+  end
+
   # No form takes an arbitrary term or an atom from the input, and a name
   # that is not a declared type, a built-in or a root type is not a type.
   def test_no_type_admits_an_arbitrary_term_or_an_input_atom
