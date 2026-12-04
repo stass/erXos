@@ -306,7 +306,7 @@ row that says no link in a grant of it is followed; `media` carries the
 same word, and the generator derives from it the set of interfaces
 `erx_facets:table/1` marks, so neither `media` nor `svc` is named in the
 resolver. The same file declares the three bounds of a reader of a
-service tree: `svc_wait_max`, 5,000 ms; `svc_status_max`, 65,536 bytes;
+service tree: `svc_wait_max`, 5,000 ms, the longest a read waits; `svc_status_max`, 65,536 bytes;
 and `svc_ctl_max`, 4,096 bytes.
 
 A service row names the interface as any row does:
@@ -814,7 +814,12 @@ states how long it may wait:
   known, and no service gives it as a definite refusal: each refusal is
   an errno the file protocol never answers for a handler that ended
   (the start table's, [design-apps.md](design-apps.md#interfaces)).
-  Every other answer is the write's own.
+  Every other answer is the write's own. A read waits at most
+  `svc_wait_max`; a command's deadline is any finite one, since some
+  commands are answered at the end of the operation they start, and
+  its caller derives it from that operation's own bound, as `ifconfig`
+  waits for WiFi's `scan` past `wifi_scan_ms`
+  ([design-wifi.md](design-wifi.md#control-and-inspection)).
 * `open(Name, File, Modes)` opens the file in the calling process and returns
   its descriptor, for a command that holds a file open with a person,
   such as `btpair`'s pairing window. It sets no deadline: the caller is

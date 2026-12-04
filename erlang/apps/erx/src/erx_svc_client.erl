@@ -15,8 +15,10 @@ one or more names joined by `/`, so no caller reaches outside the tree
 it names.
 
 read/4 and command/3 make their call in a process of their own, linked
-to the caller, and wait for it until the deadline their caller gives, at
-most `svc_wait_max` milliseconds. At the deadline the process is killed,
+to the caller, and wait for it until the deadline their caller gives: a
+read at most `svc_wait_max` milliseconds, a command as long as the
+operation it starts, which its caller derives from that operation's own
+bound, `wifi_scan_ms` for WiFi's `scan`. At the deadline the process is killed,
 which ends its fids at the grant (docs/design-files.md, "Fid owners"),
 and its answer goes to an alias that ended with the wait; the caller's
 own end, an interrupt's included, ends it through the link, and the
@@ -49,10 +51,13 @@ are other errnos (docs/design-app-trees.md, "Reading with a deadline").
 -type name() :: binary().
 -doc "A relative path within a service's tree.".
 -type file() :: binary().
--doc "Milliseconds a call may wait, at most `svc_wait_max`.".
+-doc "Milliseconds a read may wait, at most `svc_wait_max`.".
 -type deadline() :: 0..?ERX_SVC_WAIT_MAX.
+-doc "Milliseconds a command may wait: finite, as long as the operation it starts.".
+-type command_deadline() :: non_neg_integer().
 
 -define(DEADLINE(D), is_integer(D), D >= 0, D =< ?ERX_SVC_WAIT_MAX).
+-define(COMMAND_DEADLINE(D), is_integer(D), D >= 0).
 
 %%% The calls
 
@@ -73,7 +78,7 @@ have reached the server and its answer is lost. A `Line` longer than
 `svc_ctl_max` answers `{error, einval}` and is not written, so one write
 holds it whatever the server's largest write.
 """.
--spec command(name(), binary(), deadline()) ->
+-spec command(name(), binary(), command_deadline()) ->
           ok | {error, file:posix()} | not_serving | unknown.
 command(Name, Line, Deadline) ->
     command(file, Name, Line, Deadline).
@@ -102,9 +107,9 @@ read(Files, Name, File, Max, Deadline)
 
 -doc false.
 command(_Files, _Name, Line, Deadline)
-  when is_binary(Line), byte_size(Line) > ?ERX_SVC_CTL_MAX, ?DEADLINE(Deadline) ->
+  when is_binary(Line), byte_size(Line) > ?ERX_SVC_CTL_MAX, ?COMMAND_DEADLINE(Deadline) ->
     {error, einval};
-command(Files, Name, Line, Deadline) when is_binary(Line), ?DEADLINE(Deadline) ->
+command(Files, Name, Line, Deadline) when is_binary(Line), ?COMMAND_DEADLINE(Deadline) ->
     within(Name, <<"ctl">>,
            fun(Path) ->
                    Answer = waited(fun() -> write_ctl(Files, Name, Path, Line) end,

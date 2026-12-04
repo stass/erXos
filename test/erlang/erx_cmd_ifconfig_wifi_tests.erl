@@ -7,12 +7,13 @@ EUnit cases of ifconfig's WiFi parameters (erx_cmd_ifconfig; docs/design-wifi.md
 "Control and inspection", "`ifconfig`"): golden lines of `list scan` for synthetic BSS
 records, each line written out from FreeBSD's format strings
 (sbin/ifconfig/ifieee80211.c:4024-4054) with its padding counted by hand, a header only
-before a first BSS, partial listings, wlan0's country line, `scan` over a stub `ctl`
-(erx_bt_pair_stub) and `country` for each answer, and whole command lines through the shell
+before a first BSS, partial listings, wlan0's country line, `scan` over a stand-in station
+(a fun) and `country` for each answer, and whole command lines through the shell
 in a session without the tree, which the host's `/svc` is.
 """.
 
 -include_lib("eunit/include/eunit.hrl").
+-include("generated/erx_abi.hrl").
 
 -define(FAILURE, 1).
 
@@ -155,36 +156,58 @@ with_listing(Fun) ->
     after persistent_term:erase(erx_inspector_entries)
     end.
 
-%% The status, standard output and standard error of scan/2 over Opened.
-scan(Opened) ->
-    Status = with_listing(fun() -> erx_cmd_ifconfig:scan(Opened, ctx()) end),
-    {status(Status), shown(out), shown(err)}.
+%% The status, standard output and standard error of scan/2 over Command, a stand-in for
+%% erx_svc_client:command/3 on the tree's `ctl`, and the lines and waits it was given.
+scan(Command) ->
+    Me = self(),
+    Status = with_listing(fun() ->
+                                  erx_cmd_ifconfig:scan(fun(Line, Wait) ->
+                                                                Me ! {commanded, Line, Wait},
+                                                                Command(Wait)
+                                                        end, ctx())
+                          end),
+    {status(Status), shown(out), shown(err), commanded([])}.
 
-scanned(Write) ->
-    Stub = erx_bt_pair_stub:start(<<>>, all, Write),
-    {Status, Out, Err} = scan({ok, Stub}),
-    {Status, Out, Err, Stub}.
+%% A station that answers Answer.
+answers(Answer) -> fun(_Wait) -> Answer end.
+
+%% A station that never answers, on a virtual clock: a finite wait runs out at once and
+%% the client answers `unknown`, as erx_svc_client:command/3 does at its deadline; a wait
+%% without one would never end, so the case fails instead of waiting.
+never_answers(Wait) when is_integer(Wait) -> unknown;
+never_answers(Wait) -> error({waits_forever, Wait}).
+
+commanded(Acc) ->
+    receive {commanded, Line, Wait} -> commanded([{Line, Wait} | Acc])
+    after 0 -> lists:reverse(Acc)
+    end.
 
 a_scan_is_written_and_then_listed_test() ->
-    {Status, Out, Err, Stub} = scanned(ok),
+    {Status, Out, Err, Commanded} = scan(answers(ok)),
     ?assertEqual({0, <<>>}, {Status, Err}),
     ?assertMatch(<<"SSID/MESH ID", _/binary>>, Out),
-    ?assertEqual(<<"scan\n">>, erx_bt_pair_stub:written(Stub)),
-    ?assert(erx_bt_pair_stub:closed(Stub)).
+    ?assertMatch([{<<"scan\n">>, _}], Commanded).
 
 a_busy_scan_lists_the_last_results_test() ->
-    {Status, Out, Err, _Stub} = scanned({error, ebusy}),
+    {Status, Out, Err, _} = scan(answers({error, ebusy})),
     ?assertEqual({0, <<>>}, {Status, Err}),
     ?assertMatch(<<"SSID/MESH ID", _/binary>>, Out).
 
 a_radio_down_reports_its_reason_and_lists_nothing_test() ->
-    {Status, Out, Err, Stub} = scanned({error, enxio}),
+    {Status, Out, Err, _} = scan(answers({error, enxio})),
     ?assertEqual({?FAILURE, <<>>}, {Status, Out}),
-    ?assertEqual(<<"ifconfig: wlan0: scan: no such device or address\n">>, Err),
-    ?assert(erx_bt_pair_stub:closed(Stub)).
+    ?assertEqual(<<"ifconfig: wlan0: scan: no such device or address\n">>, Err).
 
+%% A read-only grant refuses the write `erofs` before the server (docs/design-app-trees.md).
 a_session_that_may_not_write_lists_without_scanning_test() ->
-    ?assertMatch({0, <<"SSID/MESH ID", _/binary>>, <<>>}, scan({error, eacces})).
+    ?assertMatch({0, <<"SSID/MESH ID", _/binary>>, <<>>, _}, scan(answers({error, erofs}))).
+
+%% The write waits past the station's own scan deadline, wifi_scan_ms, and no longer
+%% than svc_wait_max past it; a station that never answers is then an outcome unknown.
+a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test() ->
+    {Status, Out, Err, [{<<"scan\n">>, Wait}]} = scan(fun never_answers/1),
+    ?assert(is_integer(Wait) andalso Wait > ?ERX_WIFI_SCAN_MS andalso Wait =< ?ERX_WIFI_SCAN_MS + ?ERX_SVC_WAIT_MAX),
+    ?assertEqual({?FAILURE, <<>>, <<"ifconfig: wlan0: scan: outcome unknown\n">>}, {Status, Out, Err}).
 
 a_country_answered_is_quiet_and_each_failure_is_reported_test() ->
     Country = fun(Answer) -> {erx_cmd_ifconfig:country(Answer, ctx()), shown(out), shown(err)} end,

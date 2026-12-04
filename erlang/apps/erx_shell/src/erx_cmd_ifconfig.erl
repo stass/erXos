@@ -53,14 +53,15 @@ no joined BSS, so no `ssid` line is written.
 The WiFi parameters reach the WiFi domain's tree, `/svc/wifi`, and `/proc`, not the
 stack, so they work while the stack lists no `wlan0`:
 
-* `wlan0 scan` opens the tree's `ctl` through erx_svc_client:open/3, writes `scan` and
+* `wlan0 scan` writes `scan` to the tree's `ctl` through erx_svc_client:command/3 and
   lists the results when the write answers, at the scan's end (scan_and_wait,
-  `:4068-4117`); open/3 sets no deadline, as a scan may take longer than
-  erx_svc_client:command/3 waits, and the station ends a scan by its own deadline. A
-  session that cannot write the file, a tree `/svc` does not hold or one it may not
-  write, and a scan refused `ebusy`, list the last results without scanning, as
-  FreeBSD lists its cache whatever its scan request answers (`:4093-4097`); any other
-  refusal, `enxio` while the radio is down among them, is reported with status 1.
+  `:4068-4117`). The station ends a scan `wifi_scan_ms` after its start, so the write
+  waits that and a second more; a station that has not answered by then is an outcome
+  unknown, reported with status 1 as `country` reports one. A tree `/svc` does not hold
+  or one the session may not write, and a scan refused `ebusy`, list the last results
+  without scanning, as FreeBSD lists its cache whatever its scan request answers
+  (`:4093-4097`); any other refusal, `enxio` while the radio is down among them, is
+  reported with status 1.
 * `wlan0 list scan` lists without scanning: `/proc`'s `wifi scan`, one entries call,
   in its order, in list_scan's columns (`:4011-4066`). A header comes before the first
   BSS and none without one (`:4019-4020`). The SSID is written as copy_essid writes it
@@ -87,8 +88,8 @@ stack, so they work while the stack lists no `wlan0`:
   tree is told `wifi not running?`, as btpair tells one without its tree.
 
 The selection and the layout are a pure core, select/2, flags/1, interface/2,
-ieee80211_status/1 and list_scan/1, which the tests drive directly, and scan/2 and
-country/2 take what the open and the write answered; run/2 asks the stack, `/proc` and
+ieee80211_status/1 and list_scan/1, which the tests drive directly; scan/2 takes the write it
+makes as a function, and country/2 what the write answered; run/2 asks the stack, `/proc` and
 the tree and writes the lines.
 """.
 
@@ -132,6 +133,10 @@ the tree and writes the lines.
 %% The extension ids printexties names (ifieee80211.c:3850-3871).
 -define(EXT_TAGS, [?ERX_IEEE80211_EID_EXT_HECAP, ?ERX_IEEE80211_EID_EXT_HEOPER,
                    ?ERX_IEEE80211_EID_EXT_MU_EDCA_PARAM_SET]).
+%% How long `scan` waits for the station's answer: the station ends a scan wifi_scan_ms
+%% after its start, and answers within a second of that.
+-define(SCAN_SLACK, 1000).
+-define(SCAN_WAIT, ?ERX_WIFI_SCAN_MS + ?SCAN_SLACK).
 %% The SSID column's width, IEEE80211_NWID_LEN.
 -define(SSID_COLUMN, ?ERX_IEEE80211_SSID_MAX).
 -define(FAILED, {error, {reported, <<"1">>}}).
@@ -170,7 +175,7 @@ wireless(#{name := ?WLAN}) -> ieee80211_status(erx_inspector:inspect([wifi]));
 wireless(#{}) -> [].
 
 wlan([<<"scan">>], Ctx) ->
-    scan(erx_svc_client:open(<<"wifi">>, <<"ctl">>, [write, raw, binary]), Ctx);
+    scan(fun(Line, Wait) -> erx_svc_client:command(<<"wifi">>, Line, Wait) end, Ctx);
 wlan([<<"list">>, <<"scan">>], Ctx) ->
     listed(Ctx);
 wlan([<<"country">>, Country], Ctx) ->
@@ -179,29 +184,22 @@ wlan(_Parameters, _Ctx) ->
     {error, usage}.
 
 -doc """
-`ifconfig wlan0 scan` over Opened, what opening the tree's `ctl` for writing answered:
-with the file, writes `scan` and lists the results once the write answers, at the scan's
-end, or at once when it answers `ebusy`, and reports any other refusal with status 1;
-without it, a tree `/svc` does not hold or one the session may not write, lists the last
-results without scanning.
+`ifconfig wlan0 scan` through Command, which writes a line to the tree's `ctl` once and
+waits at most the milliseconds it is given, as erx_svc_client:command/3 does: lists the
+results once the write answers, at the scan's end, or at once when it answers `ebusy`;
+lists the last results without scanning for a tree `/svc` does not hold or a read-only
+grant's `erofs`; reports an outcome unknown and any other refusal with status 1.
 """.
--spec scan({ok, file:io_device()} | {error, term()} | not_serving, erx_cmd:ctx()) ->
-          ok | {error, {reported, binary()}}.
-scan({ok, File}, Ctx) ->
-    case scanned(File) of
+-spec scan(fun((binary(), pos_integer()) -> ok | {error, file:posix()} | not_serving | unknown),
+           erx_cmd:ctx()) -> ok | {error, {reported, binary()}}.
+scan(Command, Ctx) ->
+    case Command(<<"scan\n">>, ?SCAN_WAIT) of
         ok -> listed(Ctx);
         {error, ebusy} -> listed(Ctx);
+        {error, erofs} -> listed(Ctx);
+        not_serving -> listed(Ctx);
+        unknown -> failed(Ctx, <<"wlan0: scan">>, <<"outcome unknown">>);
         {error, Reason} -> failed(Ctx, <<"wlan0: scan">>, Reason)
-    end;
-scan(not_serving, Ctx) ->
-    listed(Ctx);
-scan({error, _Unopened}, Ctx) ->
-    listed(Ctx).
-
-%% Writes `scan` once to the opened `ctl` and closes it: the write's answer.
-scanned(File) ->
-    try file:write(File, <<"scan\n">>)
-    after file:close(File)
     end.
 
 -doc """

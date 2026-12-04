@@ -9,15 +9,14 @@ require_relative '../fixtures/erlang_build'
 
 # Runs test/erlang/erx_cmd_ifconfig_wifi_tests.erl, the EUnit cases of ifconfig's WiFi
 # parameters (erx_cmd_ifconfig): golden `list scan` lines, the listing's status, wlan0's
-# country line, `scan` over a stub ctl, `country`, and a session without the tree,
+# country line, `scan` over a stand-in station, `country`, and a session without the tree,
 # against the erx, erx_net_client, erx_shell and erx_wifi_client applications compiled
 # from source with warnings as errors on stock's emulator (ERX_ERL and ERX_ERLC). Then
 # each seeded fault (docs/design-wifi.md, "Verification", `ifconfig`'s WiFi lines),
 # applied to a copy of the module, must fail the case named for it.
 class ErxCmdIfconfigWifiTest < Minitest::Test
   APPLICATIONS = %w[erx erx_net_client erx_shell erx_wifi_client].freeze
-  TESTS = %w[test/erlang/stand_in/erx_inspector.erl test/erlang/erx_cmd_ifconfig_wifi_tests.erl
-             test/erlang/erx_bt_pair_stub.erl].freeze
+  TESTS = %w[test/erlang/stand_in/erx_inspector.erl test/erlang/erx_cmd_ifconfig_wifi_tests.erl].freeze
   DEADLINE_SECONDS = '120'
   MODULE = 'erlang/apps/erx_shell/src/erx_cmd_ifconfig.erl'
 
@@ -29,8 +28,8 @@ class ErxCmdIfconfigWifiTest < Minitest::Test
              replacement: '{ok, [left(Ssid, ?SSID_COLUMN),',
              catching_case: 'an_ssid_with_a_control_byte_is_written_whole_in_hex_test'),
     Seed.new(fault: 'a session without the tree taken for a refused scan, so it reports instead of listing',
-             anchor: "scan(not_serving, Ctx) ->\n    listed(Ctx);",
-             replacement: "scan(not_serving, Ctx) ->\n    failed(Ctx, <<\"wlan0: scan\">>, not_serving);",
+             anchor: 'not_serving -> listed(Ctx);',
+             replacement: 'not_serving -> failed(Ctx, <<"wlan0: scan">>, not_serving);',
              catching_case: 'a_session_without_the_tree_lists_without_scanning_test'),
     Seed.new(fault: 'CAPS not cut to its column, so the row overflows its width',
              anchor: 'left(cut(caps(Capability), 4), 4)',
@@ -41,7 +40,11 @@ class ErxCmdIfconfigWifiTest < Minitest::Test
                      '    named(ieee80211_vendor_ie, Selector);',
              replacement: "<<Selector:32, Rest/binary>>}) when Selector =/= ?ERX_IEEE80211_VENDOR_IE_WME ->\n" \
                           '    [named(ieee80211_vendor_ie, Selector), Rest];',
-             catching_case: 'a_wps_device_name_is_never_written_test')
+             catching_case: 'a_wps_device_name_is_never_written_test'),
+    Seed.new(fault: 'the scan written with no deadline, so a stuck station hangs the command',
+             anchor: '-define(SCAN_WAIT, ?ERX_WIFI_SCAN_MS + ?SCAN_SLACK).',
+             replacement: '-define(SCAN_WAIT, infinity).',
+             catching_case: 'a_stuck_station_is_an_outcome_unknown_after_the_scan_deadline_test')
   ].freeze
 
   def test_ifconfig_wifi_cases_pass_under_eunit

@@ -2611,7 +2611,11 @@ and reaches a sink only through that sink's escaping function.
 
 **`ifconfig`.** `ifconfig wlan0 scan` writes `scan` to `ctl` when the
 session can write it, as FreeBSD starts a scan only for root
-(`ifieee80211.c:4093-4097`), then prints `wifi scan` in FreeBSD's columns
+(`ifieee80211.c:4093-4097`), waiting for its answer through
+`erx_svc_client:command/3` for `wifi_scan_ms` and a second more, past
+the station's own end of the scan, and reporting a write still
+unanswered then as `outcome unknown` with status 1, as `country` does;
+then it prints `wifi scan` in FreeBSD's columns
 (`:4011-4066`), writing an SSID as `copy_essid` does, whole as `0x` and
 hexadecimal when any byte is outside `0x20` to `0x7e`, cut to the
 column with `...` (`:3671-3702`);

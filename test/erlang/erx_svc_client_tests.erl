@@ -259,6 +259,14 @@ a_command_is_one_write_to_the_trees_ctl_test() ->
         ?assertMatch([{<<"/svc/app/ctl">>, _}, {<<"/svc/refusing/ctl">>, _}], got(opens))
     end).
 
+%% A command answered at its operation's end, as `scan` is, waits the deadline its
+%% caller derives from that operation's own bound, past svc_wait_max.
+a_command_may_wait_past_svc_wait_max_test() ->
+    with_tree(#{<<"/svc/app/ctl">> => {ctl, ok}}, fun() ->
+        ?assertEqual(ok, erx_svc_client:command(?MODULE, <<"app">>, <<"scan\n">>, ?ERX_SVC_WAIT_MAX + 1)),
+        ?assertEqual([<<"scan\n">>], settled(acted))
+    end).
+
 a_command_cut_off_is_unknown_and_not_repeated_test() ->
     with_tree(#{<<"/svc/app/ctl">> => {ctl, {late, 3 * ?SHORT}}}, fun() ->
         {Answer, Took} = timed(fun() -> erx_svc_client:command(?MODULE, <<"app">>, <<"ping">>, ?SHORT) end),
