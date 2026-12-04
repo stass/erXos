@@ -1168,7 +1168,7 @@ identifier.
 
 ### Stages
 
-1. **Crypto and `rc` in root's session** (1b-G; 0.1 ships this stage).
+1. **Crypto and `rc` in root's session** (1b-G; 0.1 and 0.2 ship this stage).
    [design-crypto.md](design-crypto.md)
    whole; `crypto`, `public_key`, `asn1` and `ssh` imported with their edits and carried by every domain's runtime image; in a development build,
    `erx_ssh_dev:start(Port)` run in root's session starts `ssh:daemon` in
@@ -1256,7 +1256,7 @@ identifier.
    the import or replaced, so editing it adds and removes keys, and
    deleting it imports the medium's keys again at the next boot. Root's
    session can write the copy, so whatever runs in it can add a login
-   that lasts: a limitation of 0.1, stated with its known limitations,
+   that lasts: a limitation of 0.1 and 0.2, stated with its known limitations,
    which stage 2 removes with the copy. The image build writes the
    development key's public line, without its comment, into the system
    release and every domain release at `abi/erx_abi.txt`'s
@@ -1359,7 +1359,7 @@ change.
 | **H5.** The system domain runs no OpenSSL; neither it nor the vault parses an SSH packet, and the vault decodes no SSH structure | the facet's decoder compares two fixed-format blobs against their one layout and takes five length-prefixed strings, each checked against the bytes that remain, in Erlang; the facet hashes the input as given with `erx_bytes:sha256/1` and checks Ed25519 with the update verifier, which alone decodes a key's bytes as a point; the vault sees lookups, passphrases, 32-byte exchange hashes and key blobs the principal service has already decoded |
 | **H6.** The host key never changes silently | it is made only when absent, and a corrupt one stops the daemon |
 | **H7.** A key login names one exchange that began after the facet chose its cookie and that carried this machine's host key | the facet derives the session identifier from the exchange input itself, finds its own outstanding cookie and the host key in that input, and retires the cookie at the login |
-| **H8.** Before the vault, root's login keys are the keys of the medium's `authorized_keys` and nothing else, read at each key login by the principal service's one lookup, and no copy of them is kept; no domain can write the medium's file; and the only grants of `login_keys` are read-only, the system domain's and, for stage 1's import, the system principal's session template's, and serve only key blobs. Stage 1's daemon, which checks keys itself against a copy in root's home that root's session can write, is the one exception, a limitation of 0.1 that stage 2 deletes with the copy and that grant | the slot writer's record windows are one sector each, the reader refuses a volume whose FATs or root directory cover either sector, and the reader's `record_volume` window is not writable; the manifest check makes `login_keys`' server the holder of that window and its grants read-only and the system domain's or root's session template's; the storage domain decodes the lines and serves 51-byte blobs; the principal service's lookup reads at most 817 bytes of blobs at each login, keeps nothing, and takes them only through `erx_login:medium_keys/1`, which checks each with `erx_ssh_wire` and refuses the whole file for a fault |
+| **H8.** Before the vault, root's login keys are the keys of the medium's `authorized_keys` and nothing else, read at each key login by the principal service's one lookup, and no copy of them is kept; no domain can write the medium's file; and the only grants of `login_keys` are read-only, the system domain's and, for stage 1's import, the system principal's session template's, and serve only key blobs. Stage 1's daemon, which checks keys itself against a copy in root's home that root's session can write, is the one exception, a limitation of 0.1 and 0.2 that stage 2 deletes with the copy and that grant | the slot writer's record windows are one sector each, the reader refuses a volume whose FATs or root directory cover either sector, and the reader's `record_volume` window is not writable; the manifest check makes `login_keys`' server the holder of that window and its grants read-only and the system domain's or root's session template's; the storage domain decodes the lines and serves 51-byte blobs; the principal service's lookup reads at most 817 bytes of blobs at each login, keeps nothing, and takes them only through `erx_login:medium_keys/1`, which checks each with `erx_ssh_wire` and refuses the whole file for a fault |
 
 ## Failure handling
 
