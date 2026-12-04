@@ -17,6 +17,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
+ * Modified by erXos: ethr_mutex_lib_no_spin answers whether locks never spin (edit 87 of
+ * docs/design-runtime.md).
+ *
  * %CopyrightEnd%
  */
 
@@ -85,6 +88,13 @@ do {								\
 #  define ETHR_MTX_Q_LOCK(QL) EnterCriticalSection((QL))
 #  define ETHR_MTX_Q_UNLOCK(QL) LeaveCriticalSection((QL))
 #endif
+
+/* erXos (edit 87): whether this library's locks never spin. */
+int
+ethr_mutex_lib_no_spin(void)
+{
+    return no_spin;
+}
 
 int
 ethr_mutex_lib_init(int cpu_conf)

@@ -120,6 +120,16 @@ module Erx
     # raised. SdPeers: each domain's id with its node() and creation, as it answers them.
     SERVICE_KILL_ASK = 'SdAsk=fun(SdN,SdF,SdA)->try erpc:call(SdN,erlang,SdF,SdA,10000) catch SdC:SdR->{SdC,SdR} end end,' \
                        'SdPeers=fun(SdL)->[{SdI,SdAsk(SdN,node,[]),SdAsk(SdN,system_info,[creation])}||{SdI,SdN,_}<-SdL] end'
+    # SdSpin: whether node N's locks spin, from erts_debug's spin_settings (edit 87 of
+    # docs/design-runtime.md): false when none does, true when the process locks, the
+    # rwlocks and a parent's wait for its child all do, else the settings themselves. A
+    # domain spins only on a run of more than one CPU, so erts, whose eighth share runs on
+    # one CPU of four, never spins, and the system domain, whose rate covers every CPU of
+    # the cell, spins exactly when the cell has more than one.
+    SERVICE_KILL_SPIN = 'SdSpin=fun(SdN)->SdG=fun(SdF,SdA)->erpc:call(SdN,erts_debug,SdF,SdA,10000) end,' \
+                        'SdG(set_internal_state,[available_internal_state,true]),' \
+                        'case SdG(get_internal_state,[spin_settings]) of {0,true,0}->false;' \
+                        '{SdSp,false,SdSc} when SdSp>0,SdSc>0->true;SdSo->SdSo end end'
     # The system node's name and creation, and the connected nodes. That the node was
     # alive before the domain service started follows from the configured domains running:
     # the service opened their sides at its start, which a runtime that is no node cannot.
@@ -562,11 +572,12 @@ module Erx
     # Each step starts with a binding, so the shell's echo of it starts with no answer, and
     # only the printed answers match.
     SERVICE_KILL_STEPS = {
-      'domain-running' => "#{SERVICE_KILL_LIVES},#{SERVICE_KILL_WAIT},#{SERVICE_KILL_ASK},#{SERVICE_KILL_DEATHS}," \
+      'domain-running' => "#{SERVICE_KILL_LIVES},#{SERVICE_KILL_WAIT},#{SERVICE_KILL_ASK},#{SERVICE_KILL_SPIN},#{SERVICE_KILL_DEATHS}," \
                           "#{SERVICE_KILL_FORGED},#{SERVICE_KILL_WATCH},#{SERVICE_KILL_CALL},#{SERVICE_KILL_BURST}," \
                           'SdL=SdWait(600),' \
                           "io:format(\"~0kp~n\",[{service_kill,SdL,#{SERVICE_KILL_SYSTEM},SdPeers(SdL)," \
-                          "SdForged(#{DOMAINS.fetch('erts')},erts@erxos)}])",
+                          "SdForged(#{DOMAINS.fetch('erts')},erts@erxos)," \
+                          '{SdSpin(erts@erxos),SdSpin(node())=:=(erlang:system_info(logical_processors)>1)}}])',
       'control-table' => "#{SERVICE_KILL_TABLE},io:format(\"~0kp~n\",[{control_table,SdHolding,SdFull,SdPaused()>SdP0,SdStray,SdIntro,SdHeld}])",
       'introduced' => "#{SERVICE_KILL_INTRODUCED},io:format(\"~0kp~n\",[{introduced,SdUps,SdNodes,SdServing,SdPong}])",
       'hostile' => "#{SERVICE_KILL_HOSTILE},io:format(\"~0kp~n\",[{hostile,SdZr,SdZw,SdZad,SdZdd,SdZx,SdZvs,SdZpong,SdZph}])",
@@ -584,7 +595,7 @@ module Erx
       lives = DOMAINS.map { |name, id| "{#{id},#{name}@erxos,ready}" }.join(',')
       nodes = [*DOMAINS.keys.map { |name| "#{name}@erxos" }, *MANIFEST_NODES].sort.join(',')
       peers = DOMAINS.map { |name, id| "{#{id},#{name}@erxos,#{id}}" }.join(',')
-      "{service_kill,[#{lives}],#{SYSTEM_NODE},#{SYSTEM_CREATION},[#{nodes}],[#{peers}],{2,erts@erxos}}".freeze
+      "{service_kill,[#{lives}],#{SYSTEM_NODE},#{SYSTEM_CREATION},[#{nodes}],[#{peers}],{2,erts@erxos},{false,true}}".freeze
     end
     SERVICE_KILL_START = /\A#{PROMPT}\{service_kill,/n
     # Typed ahead of the service kill: SdEcho waits up to 60 s for the system domain's

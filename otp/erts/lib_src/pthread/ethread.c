@@ -18,7 +18,8 @@
  * limitations under the License.
  *
  * Modified by erXos: the monotonic clock is erx_clock_ns, and the host's version is not asked for;
- * a thread whose options say executor is made by erx_pthread_create_executor.
+ * a thread whose options say executor is made by erx_pthread_create_executor;
+ * ethr_child_wait_spin_count answers how many times a parent spins (edit 87).
  *
  * %CopyrightEnd%
  */
@@ -254,6 +255,13 @@ ethr_x86_cpuid__(int *eax, int *ebx, int *ecx, int *edx)
  * Exported functions
  * --------------------------------------------------------------------------
  */
+
+/* erXos (edit 87): how many times a parent spins for the child it creates. */
+int
+ethr_child_wait_spin_count(void)
+{
+    return child_wait_spin_count;
+}
 
 int
 ethr_init(ethr_init_data *id)

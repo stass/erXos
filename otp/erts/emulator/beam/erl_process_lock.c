@@ -17,6 +17,9 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
+ * Modified by erXos: erts_proc_lock_spin_count answers the spin count, which follows the
+ * run (edit 87 of docs/design-runtime.md).
+ *
  * %CopyrightEnd%
  */
 
@@ -111,6 +114,17 @@ static struct {
 #endif
 
 erts_pix_lock_t erts_pix_locks[ERTS_NO_OF_PIX_LOCKS];
+
+/* erXos (edit 87): how many times a scheduler spins for a process lock. */
+int
+erts_proc_lock_spin_count(void)
+{
+#if ERTS_PROC_LOCK_OWN_IMPL
+    return proc_lock_spin_count;
+#else
+    return 0;
+#endif
+}
 
 void
 erts_init_proc_lock(int cpus)

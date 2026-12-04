@@ -17,6 +17,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
+ * Modified by erXos: declares ethr_mutex_lib_no_spin (edit 87 of docs/design-runtime.md).
+ *
  * %CopyrightEnd%
  */
 
@@ -784,6 +786,7 @@ ETHR_INLINE_MTX_FUNC_NAME_(ethr_rwmutex_rwunlock)(ethr_rwmutex *rwmtx)
 #endif /* pthread_rwlock */
 
 int ethr_mutex_lib_init(int);
+int ethr_mutex_lib_no_spin(void);
 int ethr_mutex_lib_late_init(int, int);
 
 #endif /* #ifndef ETHR_MUTEX_H__ */

@@ -17,6 +17,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
+ * Modified by erXos: declares erts_proc_lock_spin_count (edit 87 of docs/design-runtime.md).
+ *
  * %CopyrightEnd%
  */
 
@@ -522,6 +524,7 @@ erts_proc_lock_flags_cmpxchg(erts_proc_lock_t *lck, ErtsProcLocks new,
 extern erts_pix_lock_t erts_pix_locks[ERTS_NO_OF_PIX_LOCKS];
 
 void erts_init_proc_lock(int cpus);
+int erts_proc_lock_spin_count(void);
 void erts_proc_lock_prepare_proc_lock_waiter(void);
 #if ERTS_PROC_LOCK_OWN_IMPL
 void erts_proc_lock_failed(Process *,

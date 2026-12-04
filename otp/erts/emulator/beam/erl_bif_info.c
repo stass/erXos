@@ -19,7 +19,8 @@
  *
  * Modified by erXos: statistics(runtime) fails with notsup where CPU time is unsupported, kernel_poll is false and check_io is empty;
  * set_internal_state(jit_alias, How) runs BeamAsm's alias probe. A magic reference is
- * told by its thing, not its words (edit 17 of docs/design-runtime.md).
+ * told by its thing, not its words (edit 17 of docs/design-runtime.md); get_internal_state(spin_settings)
+ * answers the lock spin settings (edit 87).
  *
  * %CopyrightEnd%
  */
@@ -4413,6 +4414,13 @@ BIF_RETTYPE erts_debug_get_internal_state_1(BIF_ALIST_1)
 	}
 	else if (ERTS_IS_ATOM_STR("available_internal_state", BIF_ARG_1)) {
 	    BIF_RET(am_true);
+	}
+	else if (ERTS_IS_ATOM_STR("spin_settings", BIF_ARG_1)) {
+	    /* erXos (edit 87): {ProcessLockSpins, LocksNeverSpin, ChildWaitSpins}. */
+	    Eterm *hp = HAlloc(BIF_P, 4);
+	    BIF_RET(TUPLE3(hp, make_small(erts_proc_lock_spin_count()),
+			   ethr_mutex_lib_no_spin() ? am_true : am_false,
+			   make_small(ethr_child_wait_spin_count())));
 	}
 	else if (ERTS_IS_ATOM_STR("force_heap_frags", BIF_ARG_1)) {
 #ifdef FORCE_HEAP_FRAGS

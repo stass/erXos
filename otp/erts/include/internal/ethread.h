@@ -17,7 +17,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  *
- * Modified by erXos: ethr_thr_opts takes executor.
+ * Modified by erXos: ethr_thr_opts takes executor; ethr_child_wait_spin_count answers how
+ * many times a parent spins for its child (edit 87 of docs/design-runtime.md).
  *
  * %CopyrightEnd%
  */
@@ -527,6 +528,7 @@ int ethr_win_get_errno__(void);
 #endif
 
 int ethr_init(ethr_init_data *);
+int ethr_child_wait_spin_count(void);
 int ethr_late_init(ethr_late_init_data *);
 int ethr_install_exit_handler(void (*funcp)(void));
 int ethr_thr_create(ethr_tid *, void * (*)(void *), void *, ethr_thr_opts *);
