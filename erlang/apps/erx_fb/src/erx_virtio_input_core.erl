@@ -122,6 +122,7 @@ length means the device broke the layout: a record of another length than the la
 `{error, {length, N}}`; a well-formed record the driver does not use is `{drop, Why}`.
 """.
 -spec event(binary()) -> {ok, event()} | {drop, drop()} | {error, {length, non_neg_integer()}}.
+%% erx-seed: virtio-input-event-length
 event(<<Type:16/little, Code:16/little, Value:32/little-signed>>) -> typed(Type, Code, Value);
 event(Bytes) -> {error, {length, byte_size(Bytes)}}.
 
@@ -157,6 +158,7 @@ fuzz, flat and res are not read.
 """.
 -spec absinfo(read()) -> {ok, range() | none} | {error, {size, 0..255} | {range, integer(), integer()} | {read, term()}}.
 absinfo({0, Min, Max}) when ?WORD(Min), ?WORD(Max) -> {ok, none};
+%% erx-seed: virtio-input-word-bound
 absinfo({?ERX_VIRTIO_INPUT_ABSINFO_SIZE, Min, Max}) when ?WORD(Min), ?WORD(Max) ->
     case {signed(Min), signed(Max)} of
         {Low, High} when Low < High -> {ok, {Low, High}};
@@ -259,6 +261,7 @@ step({ok, {abs, y, V}}, #fold{axes = {_, {Min, Max}}, position = {X, _}} = F) ->
 
 count(Why, #fold{counts = Counts} = F) ->
     #{Why := N} = Counts,
+    %% erx-seed: virtio-input-counts
     F#fold{counts = Counts#{Why := N + 1}}.
 
 %% The update's relative sum moved by {DX, DY}; when that lies past a record's range,
@@ -273,6 +276,7 @@ move({DX, DY} = Move, #fold{rel = {SX, SY}} = F) ->
 
 %% The same for the wheel, with Steps already within a record's range.
 wheel(Steps, #fold{wheel = Sum} = F) ->
+    %% erx-seed: virtio-input-wheel-range
     case erx_input_codec:is_input_wheel(Sum + Steps) of
         true -> {[], F#fold{wheel = Sum + Steps}};
         false ->

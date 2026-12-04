@@ -48,16 +48,17 @@ class FuzzWarmTest < Minitest::Test
   end
 
   # A target that calls erx_fuzz_warm: is compiled by a driver that names it and that
-  # reaches erlc only through compile: a driver that runs erlc itself can forget the
-  # warm-up module, which shows only at check-fuzz. A target no driver names fails here.
+  # reaches erlc only through compile, its own or a closure's: a driver that runs erlc
+  # itself can forget the warm-up module, which shows only at check-fuzz. A target no
+  # driver names fails here.
   def test_warming_targets_compile_through_the_helper
     drivers = Erx::FuzzDrivers::DIRECTORIES.flat_map { |directory| Dir[File.join(ROOT, directory, '*.rb')] }
     warming_targets.each do |target|
-      named_by = drivers.select { |driver| File.read(driver).include?(target) }
+      named_by = drivers.select { |driver| File.read(driver).include?(File.basename(target, '.erl')) }
       refute_empty named_by, "no fuzz driver names #{target}"
       named_by.each do |driver|
         code = File.readlines(driver).grep_v(/\A\s*#/).join
-        assert_includes code, 'Erx::FuzzWarm.compile', "#{driver} must compile through Erx::FuzzWarm.compile"
+        assert_match(/Erx::FuzzWarm\.(?:compile|closure)/, code, "#{driver} must compile through Erx::FuzzWarm")
         refute_match(/ERX_ERLC/, code, "#{driver} must not run erlc itself")
       end
     end

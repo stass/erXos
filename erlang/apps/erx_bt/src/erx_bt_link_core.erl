@@ -266,6 +266,7 @@ facts(#core{} = Core) ->
 
 input({hci, Event}, Now, Core) ->
     {Actions, Next} = hci(Event, Now, Core),
+    %% erx-seed: bt-link-taken
     {[{hci, taken} | Actions], Next};
 input({window, {admission, Tag, {open, _Mode, _Fresh}}}, Now, #core{key = {_, _}} = Core) ->
     smp({admission, Tag, bonded}, Now, Core);
@@ -441,6 +442,7 @@ channel(?ERX_L2CAP_CID_LE_SIGNALING, Frame, _Now, Core) ->
         {reply, Reply} -> queue(?ERX_L2CAP_CID_LE_SIGNALING, Reply, droppable, Core);
         drop -> {[], Core}
     end;
+%% erx-seed: bt-link-foreign-channel
 channel(_Cid, _Payload, _Now, Core) ->
     {[{count, dropped_frames}], Core}.
 
@@ -484,6 +486,7 @@ configuration(Ref, Key, Kind, _Now, #core{bond = {kept, _Id, none}} = Core) ->
 configuration(Ref, Key, Kind, _Now, #core{bond = {keeping, none}} = Core) ->
     {[], Core#core{bond = {keeping, {Ref, Key, Kind}}}};
 configuration(Ref, _Key, _Kind, Now, #core{bond = none} = Core) ->
+    %% erx-seed: bt-link-store-unbonded
     att(erx_gatt_server:reply(Ref, ok, server(Core), Core#core.bearer), Now, Core).
 
 %% Asks the store to keep the link's configuration with the change; the store's `kept`
@@ -575,6 +578,7 @@ security(#core{encrypted = Encrypted, key = Key, bond = Bond}) ->
             end,
     [{registry, {security, #{level => Level, bond => bond_id(Bond)}}}].
 
+%% erx-seed: bt-link-bond-id
 bond_id({kept, Id, _Write}) -> Id;
 bond_id(_Bond) -> none.
 
@@ -601,6 +605,7 @@ full(Queue) -> queue:len(Queue) >= ?ERX_BT_NOTIFY_QUEUE.
 
 %% Hands packets over while the outstanding packets are below the share: the rest of the
 %% frame being handed over, then the next frame's.
+%% erx-seed: bt-link-over-share
 hand_over(Acc, #core{outstanding = Outstanding, share = Share} = Core) when Outstanding >= Share ->
     {lists:reverse(Acc), Core};
 hand_over(Acc, #core{current = [{Boundary, Data} | Rest], outstanding = Outstanding} = Core) ->

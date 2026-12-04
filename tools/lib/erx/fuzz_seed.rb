@@ -21,8 +21,12 @@ module Erx
   module FuzzSeed
     # name: the marker's name; fault: what the planted copy does wrong, in prose;
     # from, to: the text of the marked line replaced and its replacement; verdict:
-    # what the fuzz run of the planted copy must print to count as caught.
-    Seed = Data.define(:name, :fault, :from, :to, :verdict)
+    # what the fuzz run of the planted copy must print to count as caught, or a list
+    # of such texts when the seed of the run decides which check meets the fault first.
+    Seed = Data.define(:name, :fault, :from, :to, :verdict) do
+      # Whether a failed run's output shows the fault caught.
+      def caught?(output) = Array(verdict).any? { |text| output.include?(text) }
+    end
 
     MARKER = %r{\A[ \t]*(?:%+|/\*|//)[ \t]*erx-seed:[ \t]*([a-z0-9][a-z0-9-]*)[ \t]*(?:\*/)?[ \t]*\n}
     private_constant :MARKER

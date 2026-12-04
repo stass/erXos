@@ -38,6 +38,15 @@ class FuzzSeedTest < Minitest::Test
     end
   end
 
+  # A seed whose fault one of two checks may meet first counts either as caught.
+  def test_caught_takes_any_of_its_verdicts
+    either = SEED.with(verdict: %w[out_of_bounds disagrees_with_reference])
+    assert either.caught?("{error,{out_of_bounds,{wheel,-129}}}\n")
+    assert either.caught?("{error,{disagrees_with_reference,fold}}\n")
+    refute either.caught?("{error,{state_grew,8}}\n")
+    refute SEED.caught?("{error,{state_grew,8}}\n")
+  end
+
   def test_c_marker
     with_sources(["/* erx-seed: over-share */\nif (outstanding >= Share) return;\n"]) do |paths|
       assert_includes Erx::FuzzSeed.plant(SEED, sources: paths).values.first, 'outstanding >= Share + 1'

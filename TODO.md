@@ -79,11 +79,22 @@ goes to the document of the subsystem its component pointer names.
   `"selector": 1` is placed but never proven, and `header_probe.rb` formats an unchecked
   base. One row reader that both call, normalizing the selector and checking base, size
   and line as u64 address ranges, removes both copies.
-* [Medium] erx-virtio-input-core fuzz (tools/fuzz/erx_virtio_input_core.rb): the wheel
-  fault's verdict, `disagrees_with_reference`, holds at seed 1 but may be `out_of_bounds`
-  at another seed, since the target checks bounds each step and the reference only at the
-  stream's end. Compare each step's records with the reference's step, then delete
-  `in_bounds/1` or give it a seed of its own.
+* [Medium] check-fuzz's Erlang drivers (tools/fuzz/erx_*.rb): 112 of the 114 still
+  plant their seeded faults by copying source text as anchors and list the modules and
+  include directories they compile by hand, so an edit to a guarded line or a new call
+  stops check-fuzz; `git grep -L FuzzWarm.closure -- 'tools/fuzz/erx_*.rb'` lists them.
+  Convert each as erx_bt_link.rb and erx_virtio_input_core.rb are: an
+  `%% erx-seed: NAME` marker above each guarded line, an `Erx::FuzzSeed::Seed` whose
+  `from` is the smallest text of that line the fault changes, and
+  `Erx::FuzzWarm.closure` naming only the fuzz module and any host stand-in
+  (test/erlang/host_*, stand_in, erx_pkg_stubs). A fault that spans lines is restated
+  on one; one in a generated module, or a driver whose target is not an Erlang module
+  of the tree, stays as it is. When none is left, `FuzzWarm.compile` becomes private.
+* [Low] erx-virtio-input-core fuzz (tools/fuzz/erx_virtio_input_core.rb): the wheel
+  fault is caught as `out_of_bounds` or as `disagrees_with_reference`, by seed, since the
+  target checks bounds each step and the reference only at the stream's end, so its seed
+  takes both verdicts. Comparing each step's records with the reference's step would
+  give it one and delete `in_bounds/1`.
 * [Medium] erx_facet mint requests: the shape `{erx_origin, System, {erx_facet_mint, Tag,
   Service, Grantee, Principal, Limits}}` is parsed in seven places (erx_net_admit:mint/3,
   erx_driver_ctl, erx_winfs, erx_blk_drive, erx_sdio, erx_ble_facet, erx_session_line).
