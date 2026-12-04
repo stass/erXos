@@ -388,9 +388,11 @@ module Erx
         runner.run([RbConfig.ruby, File.join(ROOT, 'test/host/erx_pipe_test.rb')],
                    name: 'explore-erx-pipe', deadline: 900, chdir: ROOT,
                    env: environment.merge('ERX_PIPE_EXPLORE_DEPTH' => 'full'))
+        # The full interleaving exploration took 1400 s on the Apple Silicon development host with
+        # other builds running, 2026-12-04; the bound is about 1.5 times that.
         runner.run([RbConfig.ruby, File.join(ROOT, 'test/host/pipe_core_test.rb'),
                     '-n', 'test_every_interleaving_keeps_the_invariants'],
-                   name: 'explore-pipe-core', deadline: 3600, chdir: ROOT,
+                   name: 'explore-pipe-core', deadline: 2100, chdir: ROOT,
                    env: environment.merge('ERX_PIPE_EXPLORE' => 'full'))
       end
       require_relative 'fuzz/run_pack'
