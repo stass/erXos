@@ -1,0 +1,21 @@
+# Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+# SPDX-License-Identifier: BSD-2-Clause
+# The ether interface (docs/design-wifi.md, "The `ether` interface and `wlan0`"): a domain
+# that drives a network medium lends it to the network domain, which serves one service
+# row of this interface per interface it lends, named after the interface (wlan0) and
+# granted to the domain that has the medium. offer starts the interface's link, a
+# temporary child of erx_net_interfaces whose driver runs erx_net_ether over the offering
+# process; the answer names the driver, the link's reference and the credit the driver
+# grants. A facet row says operations none and the facet's admit/3 passes only offer
+# (erx_ether); the link's own messages pass between the two introduced processes, checked
+# at the driver by erx_ether:decode/3.
+# An offer's address is unicast, its MTU from ether_mtu_min to ether_mtu_max, the
+# Ethernet MTUs a lent medium may carry, and its credit from 1 to ether_credit_max frames,
+# the most a frames message may hold, so that what one message carries is bounded before
+# it is walked.
+service ether 28
+  served_as message
+  operation offer 1
+limit ether_mtu_min u32 1280
+limit ether_mtu_max u32 1500
+limit ether_credit_max u32 256

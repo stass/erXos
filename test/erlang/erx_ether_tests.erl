@@ -1,0 +1,237 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% The `ether` interface's network side (docs/design-wifi.md, "The `ether` interface and
+%% `wlan0`", "Verification"): the offer's check and the message decoder (erx_ether), the
+%% transport erx_net_ether under a driver, and the facet starting the link under a stack.
+%% The test process plays the lending domain, sending in the envelope `{erx_origin, D, Msg}`
+%% that the lender's messages arrive in, and, for the driver's cases, the interface.
+-module(erx_ether_tests).
+
+-include_lib("eunit/include/eunit.hrl").
+
+-behaviour(erx_net_runtime).
+-export([serve/1, start_grant/2, children/1]).
+
+-define(LENDER, 7).
+-define(MAC, <<16#02, 0, 0, 0, 0, 16#01>>).
+%% The offer every case starts from: a unicast address, the largest MTU, a credit of 2.
+offer() -> #{lladdr => ?MAC, mtu => 1500, credit => 2}.
+
+%% The stack's runtime in these cases: no grants, no children of its own.
+serve(_MaxRequest) -> ok.
+start_grant(_Grantee, _Limits) -> {error, enotsup}.
+children(_Interfaces) -> [].
+
+%% --- The offer's check -------------------------------------------------------------
+
+offer_admits_exactly_the_interfaces_ranges_test() ->
+    ?assertEqual({ok, offer()}, erx_ether:offer(offer())),
+    ?assertMatch({ok, _}, erx_ether:offer((offer())#{mtu := 1280, credit := 256})),
+    ?assertMatch({ok, _}, erx_ether:offer((offer())#{mtu := 1500, credit := 1})),
+    Refused = [(offer())#{lladdr := <<16#03, 0, 0, 0, 0, 1>>},     % a group address
+               (offer())#{lladdr := <<255, 255, 255, 255, 255, 255>>},
+               (offer())#{lladdr := <<2, 0, 0, 0, 1>>},
+               (offer())#{mtu := 1279}, (offer())#{mtu := 1501}, (offer())#{mtu := 1500.0},
+               (offer())#{credit := 0}, (offer())#{credit := 257},
+               (offer())#{extra => 1}, maps:remove(credit, offer()), [], {offer, offer()}],
+    [?assertEqual({Offer, error}, {Offer, erx_ether:offer(Offer)}) || Offer <- Refused].
+
+%% --- The decoder -------------------------------------------------------------------
+
+decode_reads_each_message_of_the_link_test() ->
+    Ref = make_ref(),
+    Long = binary:copy(<<0>>, 1515),
+    ?assertEqual({frames, [<<1>>, binary:copy(<<0>>, 1514)], [too_long, malformed]},
+                 erx_ether:decode({erx_ether, Ref, frames, [<<1>>, Long, x, binary:copy(<<0>>, 1514)]}, Ref, 1500)),
+    ?assertEqual({frames, [], []}, erx_ether:decode({erx_ether, Ref, frames, []}, Ref, 1500)),
+    ?assertMatch({frames, _, []}, erx_ether:decode({erx_ether, Ref, frames, lists:duplicate(256, <<1>>)}, Ref, 1500)),
+    ?assertEqual({drop, malformed}, erx_ether:decode({erx_ether, Ref, frames, lists:duplicate(257, <<1>>)}, Ref, 1500)),
+    ?assertEqual({drop, malformed}, erx_ether:decode({erx_ether, Ref, frames, [<<1>> | <<2>>]}, Ref, 1500)),
+    ?assertEqual({credit, 1}, erx_ether:decode({erx_ether, Ref, credit, 1}, Ref, 1500)),
+    ?assertEqual({credit, 256}, erx_ether:decode({erx_ether, Ref, credit, 256}, Ref, 1500)),
+    [?assertEqual({drop, malformed}, erx_ether:decode({erx_ether, Ref, credit, N}, Ref, 1500)) || N <- [0, 257, -1, a]],
+    ?assertEqual({link, up}, erx_ether:decode({erx_ether, Ref, link, up}, Ref, 1500)),
+    ?assertEqual({link, down}, erx_ether:decode({erx_ether, Ref, link, down}, Ref, 1500)),
+    ?assertEqual({drop, malformed}, erx_ether:decode({erx_ether, Ref, link, sideways}, Ref, 1500)),
+    ?assertEqual({drop, stale}, erx_ether:decode({erx_ether, make_ref(), frames, [<<1>>]}, Ref, 1500)),
+    ?assertEqual({drop, stale}, erx_ether:decode({erx_ether, make_ref(), link, up}, Ref, 1500)),
+    [?assertEqual({drop, malformed}, erx_ether:decode(M, Ref, 1500))
+     || M <- [{erx_ether, Ref, other, 1}, {erx_ether, Ref, frames}, {other, Ref, link, up}, ok, <<>>,
+              {erx_ether, make_ref(), other, 1}]].
+
+%% --- The transport: what the link's messages do ------------------------------------
+
+%% The transport's init in the case's process, with the case as the facet.
+transport(Credit) ->
+    Tag = make_ref(),
+    {ok, Info, T} = erx_net_ether:init((offer())#{credit := Credit, medium => self(), lender => ?LENDER,
+                                               exports => erx_dist, started => {self(), Tag}}),
+    receive {Tag, Driver, Ref} -> ?assertEqual(self(), Driver), {Info, Ref, T} after 0 -> error(not_started) end.
+
+lent(Ref, What, Value) -> {erx_origin, ?LENDER, {erx_ether, Ref, What, Value}}.
+
+transport_is_down_until_the_lenders_first_link_message_test() ->
+    {Info, Ref, T0} = transport(2),
+    ?assertEqual(#{link => ethernet, lladdr => ?MAC, mtu => 1500, state => down, tx_limit => 2,
+                   finish => none}, Info),
+    {[{link, up}], T1} = erx_net_ether:event(lent(Ref, link, up), T0),
+    {[{link, down}], _} = erx_net_ether:event(lent(Ref, link, down), T1).
+
+transport_drops_a_message_of_another_link_or_domain_test() ->
+    {_Info, Ref, T} = transport(2),
+    ?assertMatch({[{dropped, stale}], _}, erx_net_ether:event(lent(make_ref(), frames, [<<1>>]), T)),
+    ?assertMatch({[{dropped, stranger}], _},
+                 erx_net_ether:event({erx_origin, ?LENDER + 1, {erx_ether, Ref, frames, [<<1>>]}}, T)),
+    ?assertMatch({[{dropped, malformed}], _}, erx_net_ether:event(lent(Ref, frames, x), T)),
+    ?assertMatch({[], _}, erx_net_ether:event({erx_ether, Ref, frames, [<<1>>]}, T)),
+    ?assertEqual(nothing, nothing(erx_ether)).
+
+%% --- The driver over the transport ---------------------------------------------------
+
+driver_test_() ->
+    {setup,
+     fun() -> {ok, Pid} = erx_net_tables:start_link(), unlink(Pid), Pid end,
+     fun(Pid) -> exit(Pid, kill) end,
+     fun(_) ->
+             [?_test(received_frames_go_up_and_their_credit_returns()),
+              ?_test(a_frames_message_past_the_credit_is_dropped_whole()),
+              ?_test(transmits_stay_within_the_lenders_credit()),
+              ?_test(a_stale_message_is_dropped_and_counted()),
+              {timeout, 10, ?_test(the_lenders_end_stops_the_driver_with_far_end())}]
+     end}.
+
+%% A driver of wlan0 over the transport, the case its lender (unless Medium names another)
+%% and its interface; answers the driver, the link's reference and the transmit credit.
+driver(Credit, Medium) ->
+    flush(),
+    Tag = make_ref(),
+    {ok, Driver} = erx_net_driver:start_link(wlan0, erx_net_ether,
+                                             (offer())#{credit := Credit, medium => Medium, lender => ?LENDER,
+                                                     exports => erx_dist, started => {self(), Tag}}),
+    unlink(Driver),
+    Ref = receive {Tag, Driver, R} -> R after 1000 -> error(not_started) end,
+    {ok, #{state := down}, Tx} = erx_net_driver:attach(Driver, erx_net_credit:new(64)),
+    {Driver, Ref, Tx}.
+
+stop(Driver) -> unlink(Driver), exit(Driver, shutdown).
+
+received_frames_go_up_and_their_credit_returns() ->
+    {Driver, Ref, _Tx} = driver(2, self()),
+    Driver ! lent(Ref, link, up),
+    ?assertEqual({link, Driver, up}, receive {link, Driver, _} = L -> L after 1000 -> none end),
+    Driver ! lent(Ref, frames, [<<1>>, <<2>>]),
+    ?assertEqual({frames, Driver, [<<1>>, <<2>>]}, receive {frames, Driver, _} = F -> F after 1000 -> none end),
+    ?assertEqual({erx_ether, Ref, credit, 2}, receive {erx_ether, Ref, credit, _} = C -> C after 1000 -> none end),
+    stop(Driver).
+
+a_frames_message_past_the_credit_is_dropped_whole() ->
+    {Driver, Ref, _Tx} = driver(2, self()),
+    Driver ! lent(Ref, frames, [<<1>>, <<2>>, <<3>>]),
+    ?assertEqual(#{over_credit => 3}, erx_net_driver:counters(Driver)),
+    ?assertEqual(nothing, nothing(frames)),
+    ?assertEqual(nothing, nothing(erx_ether)),
+    stop(Driver).
+
+transmits_stay_within_the_lenders_credit() ->
+    {Driver, Ref, Tx} = driver(2, self()),
+    ok = erx_net_credit:hand(Driver, Tx, 2, {transmit, [<<1>>, [<<2>>, <<3>>]]}),
+    ?assertEqual({erx_ether, Ref, frames, [<<1>>, <<2, 3>>]},
+                 receive {erx_ether, Ref, frames, _} = F -> F after 1000 -> none end),
+    %% The lender's credit is spent: the next frame waits for the lender's return.
+    ok = erx_net_credit:hand(Driver, Tx, 1, {transmit, [<<4>>]}),
+    ?assertEqual(nothing, nothing(erx_ether)),
+    %% Returning more than is outstanding is refused, so nothing leaves on it.
+    Driver ! lent(Ref, credit, 3),
+    ?assertEqual(#{over_credit => 1}, erx_net_driver:counters(Driver)),
+    ?assertEqual(nothing, nothing(erx_ether)),
+    Driver ! lent(Ref, credit, 1),
+    ?assertEqual({erx_ether, Ref, frames, [<<4>>]}, receive {erx_ether, Ref, frames, _} = G -> G after 1000 -> none end),
+    stop(Driver).
+
+a_stale_message_is_dropped_and_counted() ->
+    {Driver, Ref, _Tx} = driver(2, self()),
+    Driver ! lent(make_ref(), frames, [<<1>>]),
+    Driver ! lent(make_ref(), link, up),
+    Driver ! lent(Ref, credit, 1),
+    ?assertEqual(#{stale => 2, over_credit => 1}, erx_net_driver:counters(Driver)),
+    ?assertEqual(nothing, nothing(frames)),
+    ?assertEqual(nothing, nothing(link)),
+    stop(Driver).
+
+the_lenders_end_stops_the_driver_with_far_end() ->
+    Medium = spawn(fun() -> receive stop -> ok end end),
+    {Driver, _Ref, _Tx} = driver(2, Medium),
+    Monitor = monitor(process, Driver),
+    Medium ! stop,
+    ?assertEqual({shutdown, far_end}, receive {'DOWN', Monitor, _, _, Why} -> Why after 3000 -> none end).
+
+%% --- The facet: an offer starts the link -----------------------------------------------
+
+facet_test_() ->
+    {setup,
+     fun() ->
+             {ok, Stack} = erx_net_sup:start_link(#{interfaces => [], runtime => ?MODULE}),
+             unlink(Stack),
+             Stack
+     end,
+     fun(Stack) -> proc_lib:stop(Stack, shutdown, infinity) end,
+     fun(_) ->
+             [{timeout, 15, ?_test(an_offer_starts_a_temporary_link_and_its_end_frees_the_name())},
+              ?_test(the_facet_refuses_what_it_does_not_admit())]
+     end}.
+
+facet() ->
+    {ok, S} = erx_ether:init(#{grantee => ?LENDER, exports => erx_dist, max_request => 256,
+                               interface => #{name => wlan0, ip4 => #{addr => <<10, 0, 0, 2>>, plen => 24}}}),
+    S.
+
+%% A lender: a process of its own, which the case ends to end the link.
+lender() -> spawn(fun() -> receive stop -> ok end end).
+
+an_offer_starts_a_temporary_link_and_its_end_frees_the_name() ->
+    S = facet(),
+    Lender = lender(),
+    {reply, {ok, #{driver := Driver, ref := Ref, credit := 2}}, S} = erx_ether:admit({offer, offer()}, Lender, S),
+    ?assert(is_process_alive(Driver)),
+    ?assertMatch([{wlan0, Link, supervisor, _}] when is_pid(Link),
+                 [C || {wlan0, _, _, _} = C <- supervisor:which_children(erx_net_interfaces)]),
+    ?assertEqual({refuse, busy, S}, erx_ether:admit({offer, offer()}, lender(), S)),
+    Lender ! stop,
+    ?assertEqual([], links_gone()),
+    Again = lender(),
+    {reply, {ok, #{driver := Driver2, ref := Ref2}}, S} = erx_ether:admit({offer, offer()}, Again, S),
+    ?assertNotEqual(Ref, Ref2),
+    ?assertNotEqual(Driver, Driver2),
+    Again ! stop,
+    ?assertEqual([], links_gone()).
+
+the_facet_refuses_what_it_does_not_admit() ->
+    S = facet(),
+    ?assertEqual({refuse, badarg, S}, erx_ether:admit({offer, (offer())#{lladdr := <<1, 0, 0, 0, 0, 1>>}}, lender(), S)),
+    ?assertEqual({refuse, badarg, S}, erx_ether:admit({offer, (offer())#{mtu := 9000}}, lender(), S)),
+    ?assertEqual({refuse, badarg, S}, erx_ether:admit({offer, (offer())#{credit := 300}}, lender(), S)),
+    ?assertEqual({refuse, badarg, S}, erx_ether:admit(offer, lender(), S)),
+    ?assertEqual([], [C || {wlan0, _, _, _} = C <- supervisor:which_children(erx_net_interfaces)]).
+
+%% --- Helpers -------------------------------------------------------------------------
+
+flush() -> receive _ -> flush() after 0 -> ok end.
+
+nothing(Tag) ->
+    receive Msg when element(1, Msg) =:= Tag -> {unexpected, Msg} after 50 -> nothing end.
+
+%% The links of wlan0 under the stack once none is left, or after 5 s those still there.
+links_gone() ->
+    polled(fun() -> [C || {wlan0, _, _, _} = C <- supervisor:which_children(erx_net_interfaces)] end,
+           fun(Children) -> Children =:= [] end).
+
+%% Reads through Read every 10 ms until Done holds or 5 s have passed; answers the last read.
+polled(Read, Done) -> polled(Read, Done, erlang:monotonic_time(millisecond) + 5000).
+
+polled(Read, Done, Deadline) ->
+    Value = Read(),
+    case Done(Value) orelse erlang:monotonic_time(millisecond) >= Deadline of
+        true -> Value;
+        false -> timer:sleep(10), polled(Read, Done, Deadline)
+    end.
