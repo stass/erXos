@@ -18,7 +18,7 @@
 -define(LENDER, 7).
 -define(MAC, <<16#02, 0, 0, 0, 0, 16#01>>).
 %% The wlan0 facet row's heap limit in words (config/manifest/raspi4b-development.txt).
--define(HEAP, 32768).
+-define(HEAP, 131072).
 %% The offer every case starts from: a unicast address, the largest MTU, a credit of 2.
 offer() -> #{lladdr => ?MAC, mtu => 1500, credit => 2}.
 
@@ -110,7 +110,8 @@ driver_test_() ->
               ?_test(a_stale_message_is_dropped_and_counted()),
               {timeout, 10, ?_test(the_lenders_end_stops_the_driver_with_far_end())},
               {timeout, 10, ?_test(the_facets_end_stops_the_driver())},
-              {timeout, 10, ?_test(a_lender_past_its_credit_is_killed_at_the_heap_limit())}]
+              {timeout, 10, ?_test(a_lender_past_its_credit_is_killed_at_the_heap_limit())},
+              {timeout, 30, ?_test(a_lender_within_its_credit_streams_under_the_heap_limit())}]
      end}.
 
 %% A driver of wlan0 over the transport, the case its lender (unless Medium names another),
@@ -194,16 +195,45 @@ the_facets_end_stops_the_driver() ->
 %% the driver takes them, here while the driver is held: each message is within the
 %% credit, so only the facet row's heap limit bounds the queue, and the driver is killed
 %% at it rather than holding the network domain's memory.
+%% Forty messages of 64 full frames hold about 21,000 heap words and 3.9 MB of binaries,
+%% so only a limit that counts the binaries the driver holds reaches the kill.
 a_lender_past_its_credit_is_killed_at_the_heap_limit() ->
-    {Driver, Ref, _Tx} = driver(2, self()),
+    {Driver, Ref, _Tx} = driver(64, self()),
     Monitor = monitor(process, Driver),
     ok = sys:suspend(Driver),
-    Frame = binary:copy(<<16#5a>>, 60),
-    [Driver ! lent(Ref, frames, [Frame, Frame]) || _ <- lists:seq(1, 4 * ?HEAP div 10)],
+    Frames = full_frames(),
+    [Driver ! lent(Ref, frames, Frames) || _ <- lists:seq(1, 40)],
     %% The kill may come while the resume is answered.
     try sys:resume(Driver, 1000) catch exit:_Killed -> ok end,
     ?assertEqual(killed, receive {'DOWN', Monitor, _, _, Why} -> Why after 3000 -> none end),
     flush().
+
+%% A lender that keeps to its credit streams 64 full frames each way per round, the
+%% chip process's credit, and the driver lives through 300 rounds, about 58 MB: the
+%% limit leaves room for the binary heap's least size and its growth.
+a_lender_within_its_credit_streams_under_the_heap_limit() ->
+    {Driver, Ref, Tx} = driver(64, self()),
+    Monitor = monitor(process, Driver),
+    Frames = full_frames(),
+    [stream_round(Driver, Ref, Tx, Frames) || _ <- lists:seq(1, 300)],
+    ?assertEqual(nothing, nothing('DOWN')),
+    demonitor(Monitor, [flush]),
+    stop(Driver),
+    flush().
+
+%% One round of streaming: the lender's frames up and their credit back, then the stack's
+%% frames out and the lender's credit for them.
+stream_round(Driver, Ref, Tx, Frames) ->
+    Driver ! lent(Ref, frames, Frames),
+    {erx_ether, Ref, credit, 64} = receive {erx_ether, Ref, credit, _} = C -> C after 3000 -> none end,
+    ok = erx_net_credit:hand(Driver, Tx, 64, {transmit, Frames}),
+    {erx_ether, Ref, frames, Out} = receive {erx_ether, Ref, frames, _} = F -> F after 3000 -> none end,
+    Driver ! lent(Ref, credit, length(Out)),
+    receive {frames, Driver, _} -> ok after 0 -> ok end.
+
+%% A credit's worth of frames at the MTU and the Ethernet header, each a shared binary.
+full_frames() ->
+    lists:duplicate(64, binary:copy(<<16#5a>>, 1514)).
 
 %% --- The facet: an offer starts the link -----------------------------------------------
 

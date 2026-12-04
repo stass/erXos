@@ -174,7 +174,7 @@ by the network domain and granted to the WiFi domain, is the one place
 that says the interface exists and is lent
 ([design-wifi.md, The `ether` interface and
 `wlan0`](../design-wifi.md#the-ether-interface-and-wlan0)). The network
-domain starts a listener for each such row and nothing else: until the
+domain starts the service's mint for each such row and nothing else: until the
 WiFi domain offers its medium there is no `wlan0`, as on FreeBSD
 before the interface is created, and once it is offered it takes its
 address by DHCP, as every interface does. The link's driver, a process

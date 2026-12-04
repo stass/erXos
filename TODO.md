@@ -122,6 +122,17 @@ goes to the document of the subsystem its component pointer names.
   under its own `erx_ladder` deadline (docs/design-recovery.md), with a stand-in facet
   that stops answering and a test of that rung (docs/design-wifi.md, "The `ether`
   interface and `wlan0`").
+* [Medium] The lent link's driver (erlang/apps/erx_net/erxos/erx_net_ether.erl), what a
+  lender can make the network domain spend: the driver runs under the `wlan0` facet
+  row's heap limit and ends with the facet, but does not charge the facet's reduction
+  account or pause on it (docs/design-domains.md, "Processes a facet starts"), so a
+  lender's messages, an over-credit one of 256 entries included, cost the driver
+  unpaced CPU; and a kill at the heap limit cannot be trapped, so it skips the
+  driver's one-second hold, and a lender that floods, is killed and offers again
+  churns the link (its supervisor, interface, DHCP client and a supervisor report
+  each round) at a rate it chooses, since a temporary link counts against no
+  intensity. Fix: charge the account in the driver's event step, and have the facet
+  answer `busy` until the last link it started is `?HOLD_MS` old, with a test of each.
 * [Medium] erx_blk_sd_probe, the board probe's controller steps (development setting
   only): no host test shows that `probe_controller/1` sets the start's clock and counter
   again after a step raises; the catch path and the restore run outside a `try`, so

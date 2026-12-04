@@ -2457,10 +2457,13 @@ only the mint and, once the domain service has asked for it, the facet.
 
 The facet row of `wlan0`, granted to the `wifi` domain, says operations
 `none`, as the interface declares, `in_flight` 1, one offer at a time,
-and `max_heap_size` 32,768 words, 256 KiB on a 64-bit runtime: room for
+and `max_heap_size` 131,072 words, 1 MiB on a 64-bit runtime: room for
 two credits of `wifi_ether_credit` frames at 1,514 bytes, 193,792 bytes,
 the lender's frames queued toward the driver and the driver's own
-toward the lender. The link's driver runs with it, counting the
+toward the lender, at the binary heap's growth of up to 2.16 times what
+is live, beside its least size, 46,422 words, which a collection counts
+whatever is live (`erx_media_medium:memory_costs/0`), about 99,000
+words, rounded up to a power of two. The link's driver runs with it, counting the
 binaries it holds, and monitors the facet and ends with it
 ([design-domains.md](design-domains.md#facets), "Processes
 a facet starts"), so a lender that sends past its credit ends its own
@@ -2516,7 +2519,8 @@ Ethernet header as `too_long` and one that is not a binary as
 The offering process's end ends the link: the driver's transport answers
 `{stop, far_end}` and the link supervisor, temporary, is not started
 again; a later offer starts it anew. The facet's end ends it the same
-way, `{stop, facet}`, and so does the driver's kill at its heap limit.
+way, `{stop, facet}`; the driver's kill at its heap limit ends it at
+once, without the driver's hold.
 The driver's end, the network
 domain's end included, ends the medium's client: the chip process keeps
 its association and offers again once the network domain's facet

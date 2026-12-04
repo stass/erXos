@@ -72,6 +72,10 @@ class ErxEtherTest < Minitest::Test
     # bound in the network domain.
     heap_limit_dropped: [TRANSPORT, 'kill => true, error_logger => false,', 'kill => false, error_logger => false,',
                          /a_lender_past_its_credit_is_killed_at_the_heap_limit/],
+    # The binaries the driver holds left out of its heap limit: frames, shared binaries,
+    # queue past it.
+    binaries_uncounted: [TRANSPORT, 'include_shared_binaries => true', 'include_shared_binaries => false',
+                         /a_lender_past_its_credit_is_killed_at_the_heap_limit/],
     # The facet not monitored: the driver outlives the grant that started it.
     facet_monitor_dropped: [TRANSPORT, "    _ = erlang:monitor(process, Facet),\n", '',
                             /the_facets_end_stops_the_driver/],

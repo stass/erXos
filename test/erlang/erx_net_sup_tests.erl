@@ -232,10 +232,13 @@ erxos_units() ->
 units_of(Interfaces) ->
     %% A domain that declares no lent interface, so the runtime starts no ether mint.
     persistent_term:put(erx_serves, []),
-    [{net, _}, {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, Units]}}] =
-        erx_net_erxos:children(Interfaces),
-    persistent_term:erase(erx_serves),
-    Units.
+    try
+        [{net, _}, {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, Units]}}] =
+            erx_net_erxos:children(Interfaces),
+        Units
+    after
+        persistent_term:erase(erx_serves)
+    end.
 
 %% The interface's link supervisor, or undefined while it is stopped; the lo0 the stack
 %% starts beside it is another child.

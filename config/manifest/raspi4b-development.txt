@@ -729,9 +729,13 @@ facet wifi_sdio
 # wlan0 exists only once the WiFi domain's chip process offers it, and takes DHCP. The
 # facet admits offer alone, one at a time (in_flight 1); max_request 1,024 holds an
 # offer's map many times over; reductions and period_ns are every interface's; and
-# max_heap_size, 256 KiB on a 64-bit runtime, two credits of wifi_ether_credit frames at
-# 1,514 bytes, is the link's driver's heap limit, at which it is killed, so a lender that
-# ignores its credit ends its own link and nothing else.
+# max_heap_size, 1 MiB on a 64-bit runtime, is the link's driver's heap limit, at which it
+# is killed, so a lender that ignores its credit ends its own link and nothing else: two
+# credits of wifi_ether_credit frames at 1,514 bytes, 193,792 bytes, at the binary heap's
+# growth of up to 2.16 times what is live, beside the binary heap's least size, 46,422
+# words, which a collection counts whatever is live (erx_media_medium:memory_costs/0),
+# about 99,000 words, rounded up to a power of two. The reductions bound the facet alone
+# (TODO.md, the lent link's driver).
 service wlan0
   server @domain.network
   interface ether
@@ -743,7 +747,7 @@ facet wlan0
   in_flight 1
   reductions 100000
   period_ns 1000000000
-  max_heap_size 32768
+  max_heap_size 131072
 facet line
   grantee @domain.bt
   service @service.line
