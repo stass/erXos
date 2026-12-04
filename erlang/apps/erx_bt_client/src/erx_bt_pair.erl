@@ -135,6 +135,7 @@ inside a line, or the read's own error.
 next(#reader{held = Held} = Reader) ->
     case binary:split(Held, <<"\n">>) of
         [Line, Rest] -> {line, Line, Reader#reader{held = Rest}};
+        %% erx-seed: bt-pair-overlong
         [_] when byte_size(Held) > ?ERX_BT_PAIR_LINE_MAX -> overlong;
         %% erx-seed: bt-pair-line-bound
         [_] -> read(Reader, ?ERX_BT_PAIR_LINE_MAX + 1 - byte_size(Held))

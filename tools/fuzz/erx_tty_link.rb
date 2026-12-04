@@ -30,7 +30,7 @@ module ErxTtyLinkFuzz
     Erx::FuzzSeed::Seed.new(name: 'tty-link-input-bound', fault: 'the 4 KiB input bound removed',
                             from: ', byte_size(Bytes) =< ?MAX_INPUT', to: '', verdict: 'fuzz_failure,input_over_bound'),
     Erx::FuzzSeed::Seed.new(name: 'tty-link-window-size', fault: 'the window size bounds loosened',
-                            from: 'Rows >= 1', to: 'Rows >= 0', verdict: 'fuzz_failure,size_out_of_range'),
+                            from: 'Rows >= 1, Rows =< ?ERX_CONSOLE_SIDE_MAX,', to: 'Rows >= 0,', verdict: 'fuzz_failure,size_out_of_range'),
     Erx::FuzzSeed::Seed.new(name: 'tty-link-held-bound', fault: 'the 4 KiB held bound doubled',
                             from: '?MAX_HELD', to: '2 * ?MAX_HELD', verdict: 'fuzz_failure,held_over_bound'),
     Erx::FuzzSeed::Seed.new(name: 'tty-link-numbering', fault: 'the output numbering skipping one',

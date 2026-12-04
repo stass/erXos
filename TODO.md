@@ -94,6 +94,11 @@ goes to the document of the subsystem its component pointer names.
   block returns that comparison as the run's status. quotes' example sources join the
   closure only through a stand-in or a source glob of the closure. When none is
   left, `FuzzWarm.compile` becomes private.
+* [Medium] fuzz seeds at landing (test/host): a seed whose `from` leaves its marked
+  line is refused only when check-fuzz plants it, at the milestone gate. One host test
+  that loads each driver using Erx::FuzzSeed and calls FuzzSeed.plant for every seed,
+  with no erlc, would refuse it at landing for all of them and replace the per-driver
+  planting checks of erx_code_objects_facet_test and erx_log_facet_test.
 * [Low] rc.conf bound (erlang/apps/erx_starter/src/erx_start_table.erl): the
   rc_conf fuzz seeds guard ?ERX_START_RC_CONF_MAX at parse_rc_conf and at set's input
   and result, and erx_start_table_test.rb's seeded fault guards read_answered's; no

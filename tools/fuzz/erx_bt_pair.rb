@@ -25,7 +25,10 @@ module ErxBtPairFuzz
 
   # Each verdict is matched with its opening brace where it has one, so one is not read inside another.
   SEEDS = [
-    Erx::FuzzSeed::Seed.new(name: 'bt-pair-line-bound', fault: 'a buffer bound checked only at a newline',
+    Erx::FuzzSeed::Seed.new(name: 'bt-pair-overlong', fault: 'a buffer bound checked only at a newline',
+                            from: 'byte_size(Held) > ?ERX_BT_PAIR_LINE_MAX', to: 'false',
+                            verdict: 'disagrees_with_model'),
+    Erx::FuzzSeed::Seed.new(name: 'bt-pair-line-bound', fault: 'a read that asks for a whole line whatever is held',
                             from: '?ERX_BT_PAIR_LINE_MAX + 1 - byte_size(Held))', to: '?ERX_BT_PAIR_LINE_MAX + 1)',
                             verdict: 'disagrees_with_model')
   ].freeze
