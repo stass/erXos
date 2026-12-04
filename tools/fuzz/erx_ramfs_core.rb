@@ -6,6 +6,7 @@
 require 'open3'
 require 'optparse'
 require 'tmpdir'
+require_relative '../lib/erx/generated'
 
 # The fuzz target of erx_ramfs_core, the pure tree behind each domain's /tmp: random
 # request sequences through step/4 with check/1 after every step
@@ -17,8 +18,13 @@ require 'tmpdir'
 # the sequences reach truncation and forgets, and that check/1 reads the charge.
 module ErxRamfsCoreFuzz
   ROOT = File.expand_path('../..', __dir__)
+  Erx::Generated.ensure(root: ROOT)
   MODULE_SOURCE = File.join(ROOT, 'erlang/apps/erx_files/src/erx_ramfs_core.erl')
   TARGET_SOURCE = File.join(ROOT, 'test/erlang/erx_ramfs_core_fuzz.erl')
+  # erx_fs, whose open_permitted/3 the core asks, includes erx_fs_waits.hrl and the generated erx_abi.hrl.
+  FS_SOURCE = File.join(ROOT, 'erlang/apps/erx_files/src/erx_fs.erl')
+  INCLUDES = ['-I', File.join(ROOT, 'erlang/apps/erx/include'),
+              '-I', Erx::Generated.path('erlang/apps/erx/include', root: ROOT)].freeze
   TRUNCATE_CHARGE = 'Charge = -(map_size(Chunks) - map_size(Kept)) * ?CHUNK_BYTES,'
   KEPT_CHARGE = 'Charge = 0 * map_size(Kept) * map_size(Chunks),'
   FORGET_WALKED = 'Tree1 = Tree#tree{walked = sets:del_element(Ino, Walked)},'
@@ -47,7 +53,8 @@ module ErxRamfsCoreFuzz
     Dir.mktmpdir('erx-ramfs-core-fuzz') do |work|
       module_path = File.join(work, 'erx_ramfs_core.erl')
       File.binwrite(module_path, module_text)
-      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), '-o', work, module_path, TARGET_SOURCE, stdin_data: '')
+      output, status = Open3.capture2e(ENV.fetch('ERX_ERLC'), *INCLUDES, '-o', work, module_path, FS_SOURCE,
+                                       TARGET_SOURCE, stdin_data: '')
       raise output unless status.success?
 
       Open3.capture2e('gtimeout', '-k', '10', DEADLINE_SECONDS, ENV.fetch('ERX_ERL'), '-noshell', '-pa', work,
