@@ -43,8 +43,8 @@ The mints of the services the stack provides; the domain holds no grant of its o
   touches a grant. The driver, a temporary child of the link, is not the controlled
   object: a stop would remove it for good.
 * one mint of each interface another domain lends this one (erx_ether:start_mint/1),
-  named after it: one for each `ether` service the domain's declaration names
-  (erx_serves:declared/0), the manifest's service row being the one source of the fact
+  named after it: one for each `ether` service the domain's declaration names among
+  the names it can lend, `wlan0` (erx_serves:declared/0), the manifest's service row being the one source of the fact
   that the interface exists and is lent (docs/design-wifi.md, "The `ether` interface
   and `wlan0`"). Its link takes DHCP, the default of every interface. A lent interface
   is never one of Interfaces, which are the stack's own: no link of it starts before
@@ -56,11 +56,15 @@ children(Interfaces) ->
      {network_ctl, {erx_driver_ctl, start_mint, [network_ctl, units(Interfaces)]}}
      | [{Name, {erx_ether, start_mint, [#{name => Name, ip4 => dhcp}]}} || Name <- lent()]].
 
-%% The names of the interfaces lent to this domain, each an atom made from the
-%% declaration's words, which the packer took from the manifest's service rows, so the
-%% atoms are as many as the rows.
+%% The names of the interfaces lent to this domain: of the names this runtime can lend,
+%% those the declaration gives an ether row. The names are the runtime's own, as the
+%% storage domain's trees are (erx_storage_data), so no atom is made from the domain's
+%% arguments, and no module of erx_net makes one (docs/design-network-stack.md, "Build
+%% checks").
+-define(LENDABLE, [wlan0]).
+
 lent() ->
-    [binary_to_atom(Name) || {Name, ?ERX_SERVICE_ETHER} <- erx_serves:declared()].
+    [Name || Name <- ?LENDABLE, lists:member({atom_to_binary(Name), ?ERX_SERVICE_ETHER}, erx_serves:declared())].
 
 %% The unit `net`, the one unit the network domain holds, is the link supervisor of its one
 %% interface, a permanent child of `erx_net_interfaces` under the name the transport gave

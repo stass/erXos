@@ -2443,9 +2443,11 @@ interface of the network domain takes.
 The manifest's service row is the one source of the fact that `wlan0`
 exists and is lent. The network domain's runtime starts one mint of
 this interface for each `ether` service the domain's declaration names
+among the names it can lend, `wlan0`,
 (`erx_serves:declared/0`; [design-system.md](design-system.md#facets-a-configured-domain-serves),
 "The declaration"), named after the service, as the storage domain
-starts the mint of `wifi_sdio`: `erx_net_erxos:children/1`, after the
+starts the mint of `wifi_sdio`, so the domain makes no atom from its
+arguments: `erx_net_erxos:children/1`, after the
 interfaces supervisor and before the domain's ready report
 ([design-network-stack.md](design-network-stack.md#two-places-four-seams)).
 A lent name is never an entry of the stack's `interfaces` key, so no

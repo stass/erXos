@@ -85,8 +85,9 @@ class ErxEtherTest < Minitest::Test
                          /the_units_never_see_a_lent_interface/],
     # A mint for a service of another interface: the domain would serve a name the
     # manifest lends it under no ether row.
-    other_interface_lent: [RUNTIME, '{Name, ?ERX_SERVICE_ETHER} <- erx_serves:declared()',
-                           '{Name, _} <- erx_serves:declared()', /a_declared_ether_service_starts_its_mint/]
+    other_interface_lent: [RUNTIME, 'lists:member({atom_to_binary(Name), ?ERX_SERVICE_ETHER}, erx_serves:declared())',
+                           'lists:keymember(atom_to_binary(Name), 1, erx_serves:declared())',
+                           /a_declared_ether_service_starts_its_mint/]
   }.freeze
 
   def test_ether_passes_under_eunit
