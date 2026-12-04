@@ -99,13 +99,16 @@ class SystemDomainTest < Minitest::Test
      good_echo.sub('echo_facet,true', 'echo_facet,false')].each do |bad|
       assert_raises(Erx::Error) { echo.fetch(:verify).call("#{bad}\r\n") }
     end
+    # The running checkpoint's last field is the spin tuple: an erts that spins on its one
+    # CPU, or a system domain whose spinning disagrees with the cell's CPU count, each fails.
     good = '{service_kill,[{5,erts@erxos,ready},{7,peer@erxos,ready}],system@erxos,4,' \
-           '[erts@erxos,network@erxos,peer@erxos,storage@erxos],[{5,erts@erxos,5},{7,peer@erxos,7}],{2,erts@erxos}}'
+           '[erts@erxos,network@erxos,peer@erxos,storage@erxos],[{5,erts@erxos,5},{7,peer@erxos,7}],{2,erts@erxos},{false,true}}'
     running.fetch(:verify).call("1> #{good}\r\n")
     ['timeout', good.sub('system@erxos,4', 'nonode@nohost,0'), good.sub('peer@erxos,storage', 'storage'),
      good.sub('network@erxos,', ''),
      good.sub('{7,peer@erxos,7}', '{7,{error,{erpc,noconnection}},{error,{erpc,noconnection}}}'),
-     good.sub('{7,peer@erxos,ready}', '{7,peer@erxos,running}'), good.sub('{2,erts@erxos}', '{3,erts@erxos}')].each do |line|
+     good.sub('{7,peer@erxos,ready}', '{7,peer@erxos,running}'), good.sub('{2,erts@erxos}', '{3,erts@erxos}'),
+     good.sub('{false,true}', '{true,true}'), good.sub('{false,true}', '{false,{true,false}}')].each do |line|
       assert_raises(Erx::Error) { running.fetch(:verify).call("#{line}\r\n") }
     end
     # The control table: the introduction's record through the full lane and the paused
