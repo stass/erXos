@@ -198,6 +198,10 @@ module Erx
           type.members.keys.map { |member| plain(prefix + member, line) }
         end
 
+        # The atoms an atoms type's LINE declares, each PREFIX@ENUM word expanded: the
+        # members of the type and the bound of every list keyed by it.
+        def closed_set(line) = unquoted(line).drop(2).flat_map { |word| enum_atoms(word, line) }
+
         # Only labels and scopes are quoted, and they always are.
         def tokens(line, count, quoted: [])
           line.fail!("expected #{count - 1} fields for #{line.words.first}") unless line.tokens.size == count
@@ -307,7 +311,7 @@ module Erx
             InspectionType.new(name: name, form: 'text', maximum: count(words[2], line, MAX_TEXT),
                                utf8: !utf8.nil?, member: true)
           when 'atoms'
-            atoms = words.drop(2).flat_map { |word| enum_atoms(word, line) }
+            atoms = closed_set(line)
             line.fail!('expected atoms NAME ATOM...') if atoms.empty?
             line.fail!('duplicate atom in a closed set') unless atoms.uniq.size == atoms.size
             InspectionType.new(name: name, form: 'atoms', atoms: atoms, member: true)
@@ -344,7 +348,7 @@ module Erx
           key = @names[element] == 'tuple' ? unquoted(line_of(element))[2] : element
           line.fail!("a list bounded by #{word} holds #{word} or tuples keyed by it") unless key == word
 
-          atoms = unquoted(line_of(word)).drop(2).size
+          atoms = closed_set(line_of(word)).size
           line.fail!("atoms type #{word} has more than #{MAX_LIST} atoms for a list's bound") unless atoms <= MAX_LIST
           atoms
         end

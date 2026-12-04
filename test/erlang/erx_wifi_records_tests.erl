@@ -196,6 +196,15 @@ any_firmware_statuses_fit_the_wifi_record_test() ->
         record(station(#{counts => counts(#{})}), {ok, {self(), erx_bwfm_mlme:counts(Mlme)}}),
     ?assertMatch({runtime, {ok, [_ | _]}}, Counts).
 
+%% The complete counter list, one count for every declared reason, `PREFIX@ENUM`'s
+%% expansions among them, passes /proc/wifi's record check: the list's bound is the
+%% number of reasons the declaration names, not the number of words it is written in.
+every_declared_reason_fits_the_wifi_record_test() ->
+    {ok, {atoms, Declared}} = erx_schema:type(wifi_count_reason),
+    All = counts(maps:from_keys(Declared, 1)),
+    #{attrs := #{counts := Counts}} = record(station(#{counts => counts(#{})}), {ok, {self(), All}}),
+    ?assertEqual({runtime, {ok, [{Reason, 1} || Reason <- lists:sort(Declared)]}}, Counts).
+
 %% Before the first scan `wifi scan` is an empty listing.
 an_empty_listing_before_a_scan_test() ->
     ?assertEqual([], scan_records([])),
