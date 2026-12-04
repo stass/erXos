@@ -92,7 +92,9 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   `erx_vcpu_control` or `erx_vcpu_resume` and no bind of an IRQ object to a thread, so `liberx`'s signals in
   programs have no delivery on Fiasco. Build the call table's row as
   [vCPU upcalls on Fiasco](design-fiasco.md#vcpu-upcalls-on-fiasco) states, for Track P
-  ([plan.md](plan.md)).
+  ([plan.md](plan.md)). The function-API case `irq_thread_target` (`test/guest/function_api/irq_cases.c`)
+  pins today's `ERX_ENOTSUP` for a bind to the caller's own thread, which the call table's IRQ row admits,
+  and changes with the build.
 * [High] 0.2 on Fiasco, the kernel debugger's replacement ([design-debugger.md](design-debugger.md)): the fork
   has no JDB, no console input and no `jdb_object.cpp` (GPL-2.0-only); a panic, a failed assertion and
   `kdb_ke` and a kernel trap stop every CPU, print the report and the crash record and reset, and the rest of the stop is to come. To land,

@@ -188,6 +188,11 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   case check only the refusal record. The reason reaches Erlang as English text, so a caller cannot tell a
   CPU set from a quota or a period without matching it; returning the facts as a term (an enum from
   `erx_grant_effective`, formatted at the log sink) would make both testable on the host.
+* [Low] liberx, `erx_thread_set_clear_word` (`liberx/backend/api.h`, `fiasco/thread.c`, `hosted/thread.c`):
+  a handle that names no thread is `ERX_EINVAL`, where `erx_thread_start` and `erx_thread_set_affinity`
+  answer the same handle `ERX_ESTALE`, as the call table's admission does for every handle
+  ([design-fiasco.md](design-fiasco.md#the-call-table)). Answer `ERX_ESTALE` in both backends and in the
+  `bad_handle_refused` case of `test/guest/function_api/cases.c`.
 * [Low] the domain library, `liberx/system/dom_core.c`: each of the five plan entries zeroes the plan
   itself before `dom_plan`, which relies on it for the refusal and every field it fills; one private
   helper that zeroes and then plans would make a sixth entry unable to forget it.

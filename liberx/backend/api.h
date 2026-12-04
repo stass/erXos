@@ -74,9 +74,9 @@ uint64_t erx_vm_free_pages(void);
  */
 int	erx_thread_create(uint64_t budget, uint64_t space, uint64_t group, uint64_t thread_class,
 	    uint64_t *thread) ERX_WARN_UNUSED_RESULT;
-/* Starting a thread twice, or a handle that names none, is ERX_EINVAL. */
+/* Starting a thread twice is ERX_EINVAL; a handle that names none is ERX_ESTALE. */
 int	erx_thread_start(uint64_t thread) ERX_WARN_UNUSED_RESULT;
-/* An empty mask, one that names no CPU, or a handle that names no thread is ERX_EINVAL. */
+/* An empty mask, or one that names no CPU, is ERX_EINVAL; a handle that names no thread is ERX_ESTALE. */
 int	erx_thread_set_affinity(uint64_t thread, uint64_t mask) ERX_WARN_UNUSED_RESULT;
 /* The word set to 0 and woken once the thread can no longer run. A bad handle is ERX_EINVAL. */
 int	erx_thread_set_clear_word(uint64_t thread, uint64_t word) ERX_WARN_UNUSED_RESULT;
