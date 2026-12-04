@@ -306,10 +306,12 @@ each item has a `[Severity]` tag and a component pointer, and a closed item is d
   relay a client's bytes to its tty and the tty's output back over stand-ins for the serial handler, the line and
   the tty (`test/host/erx_bleuart_test.rb`), and check `root_line` itself (`test/host/erx_login_test.rb`).
   On the board, blew driven by `tools/ble_board_check.rb` passed every bleuart row (prompt and `echo`, `ps`, `top`
-  with Ctrl-C, reconnection) on build n2753-79b4f426a284.
+  with Ctrl-C, reconnection) on build n2753-79b4f426a284. `test/bt/peer/bleuart_peer.py shell` over the dongle
+  (Bumble's `hci_bridge` serving it as `tcp-client:127.0.0.1:PORT`) passed on a netbooted build of master 4ce7b53ef,
+  and `echo`, `ls /` and a 492-octet `ls -1 /lib` came back complete and in order (erxos-history,
+  board/2026-12-04-bleuart-shell, commit ee2909f).
   Still open on the board: (a) that run's logs are not in erxos-history (its pi4/2026-11-25-pi-run-1 booted a build
-  without `bleuart`); (b) `test/bt/peer/bleuart_peer.py shell` over the dongle against a development card, which
-  has run only `absent`, on that older build; and (c) pairing, which runs on the Pi 4's pairing card (`tools/erx pack
+  without `bleuart`); and (b) pairing, which runs on the Pi 4's pairing card (`tools/erx pack
   --bondcheck`, `BtDomain.pairing_card_manifest`), whose `bondcheck` answers a read on an unencrypted link
   Insufficient Authentication, with a phone and with a peer that starts pairing itself, as the Bumble peer's Pairing
   Request does (whether macOS starts pairing only at an Insufficient Authentication answer is unverified, and blew has
