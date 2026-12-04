@@ -2461,6 +2461,16 @@ other:
 The credits cross as messages, as the network stack's rule requires
 between domains
 ([design-network-stack.md](design-network-stack.md#credited-queues)).
+The driver grants the lender the credit the lender offered, so the
+answer's `credit` is the offer's. A frames message holding more frames
+than that credit is dropped whole as `over_credit`; the units of a
+message within it return at once, since the driver hands its batch on in
+the step that reads it; and a credit message returning more units than
+the driver has sent and not had back is dropped as `over_credit`, so
+neither side ever holds more than the other granted. A frames message
+holds at most `ether_credit_max` entries, the bound the decoder checks
+before it walks the list. A message in another domain's envelope is
+dropped as `stranger`, and one of no message's shape as `malformed`.
 The transport's row in the stack's driver table: `link` `ethernet`,
 `lladdr` and `mtu` from the offer, `state` from the link messages,
 `down` until the first, `tx_limit` the credit the offering process

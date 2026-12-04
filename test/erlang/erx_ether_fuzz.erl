@@ -1,0 +1,170 @@
+%% Copyright (c) 2026, Stanislav Sedov <stas@deglitch.com>
+%% SPDX-License-Identifier: BSD-2-Clause
+
+%% fuzz_ether (tools/fuzz/erx_ether.rb): random terms of the `ether` messages' shapes and
+%% beside them, through erx_ether:decode/3 and erx_ether:offer/1, each answer compared with
+%% a reference that reads the message with the plain list and map functions, so a bound,
+%% a range or a reference the decoder gets wrong differs from it. Neither function may
+%% raise on any term.
+-module(erx_ether_fuzz).
+
+-export([run/1]).
+
+-define(ROUNDS, 20000).
+-define(CREDIT_MAX, 256).
+-define(MTU_MIN, 1280).
+-define(MTU_MAX, 1500).
+
+run([Seed]) ->
+    rand:seed(exsss, {20, 26, list_to_integer(Seed)}),
+    %% Each target with the least share of its rounds that must be accepted: an offer is
+    %% accepted only when its three fields all are, about one round in twelve.
+    Targets = [{decode, fun decode_round/0, ?ROUNDS div 10}, {offer, fun offer_round/0, ?ROUNDS div 20}],
+    lists:foreach(fun({Name, Round, Floor}) ->
+                          Accepted = length([ok || _ <- lists:seq(1, ?ROUNDS), Round() =:= accepted]),
+                          Accepted >= Floor orelse error({too_few_accepted, Name, Accepted}),
+                          io:format("fuzz ~p: ~p rounds ok, ~p accepted~n", [Name, ?ROUNDS, Accepted])
+                  end, Targets),
+    io:format("fuzz: ~p rounds ok, ~p targets~n", [?ROUNDS * length(Targets), length(Targets)]).
+
+%% --- decode/3 ----------------------------------------------------------------------
+
+decode_round() ->
+    Ref = make_ref(),
+    Mtu = pick([?MTU_MIN, ?MTU_MAX, ?MTU_MIN + rand:uniform(?MTU_MAX - ?MTU_MIN)]),
+    Message = message(Ref),
+    Answer = erx_ether:decode(Message, Ref, Mtu),
+    Expected = decode_reference(Message, Ref, Mtu),
+    Answer =:= Expected orelse error({decode, Message, Answer, Expected}),
+    case Answer of
+        {drop, _} -> refused;
+        _ -> accepted
+    end.
+
+message(Ref) ->
+    case rand:uniform(8) of
+        1 -> any_term(3);
+        _ ->
+            What = pick([frames, frames, credit, link, any_term(1)]),
+            {pick([erx_ether, erx_ether, erx_ether, other]), pick([Ref, Ref, Ref, make_ref(), any_term(1)]), What,
+             case rand:uniform(4) of 1 -> value(); _ -> value(What) end}
+    end.
+
+value(frames) -> frames_list();
+value(credit) -> pick([1, rand:uniform(?CREDIT_MAX), ?CREDIT_MAX, 0, ?CREDIT_MAX + 1]);
+value(link) -> pick([up, down]);
+value(_What) -> value().
+
+value() ->
+    case rand:uniform(6) of
+        1 -> pick([up, down, sideways]);
+        2 -> pick([0, 1, ?CREDIT_MAX, ?CREDIT_MAX + 1, -1, rand:uniform(300)]);
+        3 -> improper(frames_list());
+        _ -> frames_list()
+    end.
+
+frames_list() ->
+    N = pick([0, 1, rand:uniform(8), ?CREDIT_MAX - 1, ?CREDIT_MAX, ?CREDIT_MAX + 1, rand:uniform(300)]),
+    [frame() || _ <- lists:seq(1, N)].
+
+frame() ->
+    case rand:uniform(10) of
+        1 -> any_term(1);
+        2 -> binary:copy(<<0>>, pick([?MTU_MIN + 13, ?MTU_MIN + 14, ?MTU_MIN + 15, ?MTU_MAX + 14, ?MTU_MAX + 15]));
+        _ -> rand:bytes(rand:uniform(64))
+    end.
+
+improper([]) -> <<>>;
+improper(List) -> lists:droplast(List) ++ lists:last(List).
+
+decode_reference({erx_ether, Ref, What, Value}, Ref, Mtu) ->
+    message_reference(What, Value, Mtu);
+decode_reference({erx_ether, Other, What, _}, _Ref, _Mtu) ->
+    case is_reference(Other) andalso lists:member(What, [frames, credit, link]) of
+        true -> {drop, stale};
+        false -> {drop, malformed}
+    end;
+decode_reference(_Message, _Ref, _Mtu) ->
+    {drop, malformed}.
+
+message_reference(frames, Frames, Mtu) ->
+    case is_list(Frames) andalso proper(Frames) andalso length(Frames) =< ?CREDIT_MAX of
+        true ->
+            Kept = [F || F <- Frames, is_binary(F), byte_size(F) =< Mtu + 14],
+            Dropped = [reason(F, Mtu) || F <- Frames, not (is_binary(F) andalso byte_size(F) =< Mtu + 14)],
+            {frames, Kept, Dropped};
+        false ->
+            {drop, malformed}
+    end;
+message_reference(credit, N, _Mtu) ->
+    case is_integer(N) andalso N >= 1 andalso N =< ?CREDIT_MAX of
+        true -> {credit, N};
+        false -> {drop, malformed}
+    end;
+message_reference(link, State, _Mtu) ->
+    case lists:member(State, [up, down]) of
+        true -> {link, State};
+        false -> {drop, malformed}
+    end;
+message_reference(_What, _Value, _Mtu) ->
+    {drop, malformed}.
+
+reason(Frame, _Mtu) when is_binary(Frame) -> too_long;
+reason(_Frame, _Mtu) -> malformed.
+
+proper(List) ->
+    try length(List) of _ -> true catch error:badarg -> false end.
+
+%% --- offer/1 -----------------------------------------------------------------------
+
+offer_round() ->
+    Offer = offer(),
+    Answer = erx_ether:offer(Offer),
+    Expected = offer_reference(Offer),
+    Answer =:= Expected orelse error({offer, Offer, Answer, Expected}),
+    case Answer of
+        error -> refused;
+        _ -> accepted
+    end.
+
+offer() ->
+    Base = #{lladdr => pick([<<(rand:uniform(256) - 1), (rand:bytes(5))/binary>>, <<2, 0, 0, 0, 0, 1>>, <<((rand:uniform(128) - 1) * 2), (rand:bytes(5))/binary>>,
+                             <<16#02, (rand:bytes(5))/binary>>, rand:bytes(rand:uniform(8)), any_term(1)]),
+             mtu => pick([?MTU_MIN - 1, ?MTU_MIN, ?MTU_MAX, ?MTU_MAX + 1, 1400, ?MTU_MIN + rand:uniform(?MTU_MAX - ?MTU_MIN), 1400.0, any_term(1)]),
+             credit => pick([0, 1, 64, rand:uniform(?CREDIT_MAX), ?CREDIT_MAX, ?CREDIT_MAX + 1, any_term(1)])},
+    case rand:uniform(6) of
+        1 -> maps:remove(pick([lladdr, mtu, credit]), Base);
+        2 -> Base#{pick([extra, 1, <<>>]) => any_term(1)};
+        3 -> any_term(2);
+        _ -> Base
+    end.
+
+offer_reference(Offer) when is_map(Offer) ->
+    Keys = lists:sort(maps:keys(Offer)) =:= [credit, lladdr, mtu],
+    case Keys andalso {maps:get(lladdr, Offer), maps:get(mtu, Offer), maps:get(credit, Offer)} of
+        {<<First, _:5/binary>>, Mtu, Credit}
+          when First rem 2 =:= 0, is_integer(Mtu), is_integer(Credit) ->
+            case lists:member(Mtu, lists:seq(?MTU_MIN, ?MTU_MAX))
+                 andalso lists:member(Credit, lists:seq(1, ?CREDIT_MAX)) of
+                true -> {ok, Offer};
+                false -> error
+            end;
+        _ ->
+            error
+    end;
+offer_reference(_Offer) ->
+    error.
+
+%% --- Terms -------------------------------------------------------------------------
+
+any_term(0) ->
+    pick([ok, 0, -1, 1.5, <<>>, rand:bytes(3), make_ref(), self(), []]);
+any_term(Depth) ->
+    case rand:uniform(4) of
+        1 -> list_to_tuple([any_term(Depth - 1) || _ <- lists:seq(1, rand:uniform(4))]);
+        2 -> [any_term(Depth - 1) || _ <- lists:seq(1, rand:uniform(3))];
+        3 -> #{any_term(0) => any_term(Depth - 1)};
+        _ -> any_term(0)
+    end.
+
+pick(Choices) -> lists:nth(rand:uniform(length(Choices)), Choices).
